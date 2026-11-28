@@ -146,6 +146,8 @@ private:
     void rewriteHeader(const std::string& headerJson);
 
     std::FILE* m_file = nullptr;
+    std::string m_path;
+    std::size_t m_writtenBytes = 0;  ///< File bytes known whole: complete rows only.
     std::vector<char> m_buffer;
     std::vector<Row> m_rows;  ///< Reused each frame, so a frame does not allocate.
     fled_writer m_writer{};

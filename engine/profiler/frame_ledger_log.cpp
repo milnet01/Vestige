@@ -13,6 +13,8 @@
 
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
 
 namespace Vestige
 {
@@ -115,6 +117,8 @@ bool FrameLedgerLog::open(const std::string& path, const std::string& runId,
     {
         return false;
     }
+    m_path = path;
+    m_writtenBytes = 0;
     m_frame = 0;
     m_lastFrameStartSec = 0.0;
     m_warnedBadRow = false;
@@ -282,13 +286,17 @@ void FrameLedgerLog::writePending()
     if (std::fwrite(bytes, 1, pending, m_file) != pending || std::fflush(m_file) != 0)
     {
         // Rows are already lost. Stop here, leaving no close line, so the file
-        // reads as the unfinished run it is.
+        // reads as the unfinished run it is. A short write can end it mid-row,
+        // which frameledger refuses outright, so cut back to the last whole row.
         Logger::warning("Frame log: writing failed; logging stopped");
         std::fclose(m_file);
         m_file = nullptr;
+        std::error_code ec;
+        std::filesystem::resize_file(m_path, m_writtenBytes, ec);
         return;
     }
     fled_consume(&m_writer, pending);
+    m_writtenBytes += pending;
 }
 
 } // namespace Vestige

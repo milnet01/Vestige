@@ -13,11 +13,17 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <csignal>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/resource.h>
+#endif
 
 using namespace Vestige;
 
@@ -331,6 +337,61 @@ TEST(FrameLedgerLogOpen, CloseReplacesThePaddedHeaderInPlace)
     EXPECT_NE(kept.find("# frameledger-close"), std::string::npos);
 
     std::filesystem::remove(path);
+}
+
+// 3D_E-0992: a write the disk cuts short must not leave half a row, which
+// frameledger refuses as a broken file instead of reading an unfinished run.
+TEST(FrameLedgerLogOpen, AShortWriteEndsTheFileOnAWholeRow)
+{
+#if defined(__unix__) || defined(__APPLE__)
+    const std::string path = (std::filesystem::temp_directory_path()
+                              / ("vestige_frame_ledger_short_" + Testing::vestigeTestStamp()
+                                 + ".csv"))
+                                 .string();
+    // The file-size limit makes the system cut a write short at a byte that
+    // falls mid-row; the first half-buffer flush fits, the second does not.
+    const rlim_t limit = 800003;
+    rlimit saved{};
+    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &saved), 0);
+    void (*savedSignal)(int) = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit capped = saved;
+    capped.rlim_cur = limit;
+    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &capped), 0);
+
+    FrameLedgerLog log;
+    const bool opened = log.open(path, "run", "{\"schema\":1}");
+    FrameLedgerFrame frame;
+    frame.times.cpuSpanMs = 4.0;
+    for (int i = 0; i < 40000 && log.isOpen(); ++i)
+    {
+        frame.times.frameStartSec = i * 0.01;
+        log.writeFrame(frame);
+    }
+    const bool stoppedLogging = !log.isOpen();
+    log.close();
+
+    setrlimit(RLIMIT_FSIZE, &saved);
+    std::signal(SIGXFSZ, savedSignal);
+
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    const std::string text = buffer.str();
+    in.close();
+    std::filesystem::remove(path);
+
+    ASSERT_TRUE(opened);
+    EXPECT_TRUE(stoppedLogging);
+    ASSERT_FALSE(text.empty());
+    EXPECT_LT(text.size(), static_cast<std::size_t>(limit));
+    EXPECT_EQ(text.back(), '\n');
+    const std::size_t lastStart = text.rfind('\n', text.size() - 2) + 1;
+    const std::string lastLine = text.substr(lastStart, text.size() - 1 - lastStart);
+    EXPECT_EQ(std::count(lastLine.begin(), lastLine.end(), ','), 6) << lastLine;
+    EXPECT_EQ(text.find("# frameledger-close"), std::string::npos);
+#else
+    GTEST_SKIP() << "needs a POSIX file-size limit to cut a write short";
+#endif
 }
 
 TEST(FrameLedgerHeader, DeviceNameDropsTheDriverDetails)

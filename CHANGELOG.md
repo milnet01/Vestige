@@ -25,6 +25,15 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-11-28 Fixed — a failed frame-log write no longer leaves half a row (3D_E-0992)
+
+When a write to the frame log came up short, as on a full disk, the file
+could end partway through a row. frameledger then refused the whole file
+as broken, when it should read it as an unfinished run. The log now cuts
+the file back to the last row written in full. Test:
+`FrameLedgerLogOpen.AShortWriteEndsTheFileOnAWholeRow` in
+`test_frame_ledger_log` (POSIX only; skipped on Windows).
+
 ### 2026-11-28 Fixed — the frame log's GPU figures are the rendering card's (3D_E-1019)
 
 On Linux the frame log's `gpu_busy_pct` and `gpu_clock_mhz` came from the

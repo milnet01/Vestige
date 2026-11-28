@@ -8347,13 +8347,22 @@ shipped that have no invocation path at all.
   Kind: chore.
   Source: frameledger release v0.7.0, 2026-11-19.
 
-- 📋 [3D_E-0992] **Frame log: can a short write leave a torn last row.**
+- ✅ [3D_E-0992] **Frame log: can a short write leave a torn last row.**
   Raised by a reviewer reading engine/profiler/frame_ledger_log.cpp
   (writePending), not reproduced: if the buffered fwrite is cut short
   (disk full), the file may end in a partial row, which frameledger
   reads as a breach. First step: a test that makes the write fail part
   way and reads the file back. A kill mid-write cannot be prevented;
   a short write the engine sees can be.
+  Reproduced and fixed 2026-11-28. A short write did leave a torn row,
+  and frameledger refused the whole file (exit 3) where a run cut on a
+  row boundary reads as unfinished (exit 2). writePending now counts
+  the bytes written whole and, on a failed write, resize_file()s the
+  closed file back to them. Test (POSIX; RLIMIT_FSIZE cuts the write
+  mid-row): FrameLedgerLogOpen.AShortWriteEndsTheFileOnAWholeRow, red
+  (file ended "run,,6235,frame,pres") then green. Not covered:
+  rewriteHeader overwrites in place, so a disk-full there is unlikely;
+  a failed in-place write could still mix two headers.
   **Layman:** Check whether a full disk can leave a half-written last line in the frame log, which the analyser would then refuse.
   Kind: investigate.
   Source: frameledger FLED-0040 code review, 2026-11-20.
