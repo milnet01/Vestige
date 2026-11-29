@@ -8484,6 +8484,10 @@ shipped that have no invocation path at all.
   template renames an export other projects include: tell DOOM Ants and
   ExperiRays first.
   Done when: each name and comment says what the code does.
+  DOOM Ants, 2026-11-29 (DOOM-0388): DOOM exports its own
+  library copy (shaders/formulas/library.json) and calls nothing named
+  spot_cone_falloff, so a rename does not reach it; telling ExperiRays
+  first is still owed.
   **Layman:** Three formula names and notes describe something other than what they compute.
   Kind: doc-fix.
   Source: exray-0005-part2-review-2026-11-21.
@@ -8656,7 +8660,7 @@ shipped that have no invocation path at all.
   Source: 3D_E-1019 follow-up, 2026-11-28.
   Lanes: profiler.
 
-- 📋 [3D_E-1022] **Find why the first flythrough runs after a rebuild stall for up to 0.8 s a frame.**
+- 🚫 [3D_E-1022] **Find why the first flythrough runs after a rebuild stall for up to 0.8 s a frame.**
   At 2af2d48, Release, headless cage, RX 6600 idle and the machine held:
   run 1 had 135 frames over 16.667 ms (longest 787 ms, top pass
   gpu/Shadow or gpu/PostProcess), run 2 had 76, and runs 3 and 4 had none.
@@ -8669,6 +8673,16 @@ shipped that have no invocation path at all.
   folder) on an unchanged binary and see whether run 1 stalls again.
   Run files: /mnt/Emulators/.claude/Scratchpad/Vestige/floor-0816/.
   CPU / GPU placement: none yet; this item finds the cause.
+  Not reproduced, 2026-11-29, same binary (2af2d48 code), machine
+  held, GPU idle: warm control, empty MESA_SHADER_CACHE_DIR twice,
+  assets and binary evicted from the page cache twice, 1.6 GB of
+  unwritten data queued, and a fresh relink run twice. All seven
+  runs pass the floor with no frame over 16.667 ms. The slow runs'
+  headers are the only ones whose gpu_busy_pct start reading was
+  high (12 % and 99 %; every clean run 0-3 %), so another GPU user
+  was most likely active; not the engine. Reopen if a run starting
+  on an idle GPU stalls. floor had warned on the 99 % run; the
+  warning was missed because only the verdict was read.
   **Layman:** Right after the engine is rebuilt, its first runs freeze for up to almost a second at a time; later runs are smooth.
   Kind: investigate.
   Source: 3D_E-0816 floor reading 2026-11-29.
