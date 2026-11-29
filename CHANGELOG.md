@@ -25,6 +25,16 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-11-29 Added — the frame log says which quality preset ran (3D_E-0821)
+
+The run file's header now carries frameledger's `tier` field: the quality
+preset's name, such as `high`. frameledger compare refuses to match two runs
+whose tier differs, so a Low run is no longer read against an Ultra one.
+A named preset always sets the same options, but Custom does not, so a
+Custom run's tier also lists its graphics options. Tests:
+`FrameLedgerHeader.WritesTheTierOnlyWhenKnown` and `FrameLedgerTier.*` in
+`test_frame_ledger_log`.
+
 ### 2026-11-28 Fixed — a failed frame-log write no longer leaves half a row (3D_E-0992)
 
 When a write to the frame log came up short, as on a full disk, the file

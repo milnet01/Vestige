@@ -6835,7 +6835,7 @@ shipped that have no invocation path at all.
   Source: 3D_E-0786 first run file 2026-10-31.
   Lanes: profiler.
 
-- 📋 [3D_E-0821] **The run file's header has no inputs or machine-load fields, so frameledger compare needs an override and cannot warn about a busy GPU.**
+- ✅ [3D_E-0821] **The run file's header has no inputs or machine-load fields, so frameledger compare needs an override and cannot warn about a busy GPU.**
   FLED-0001 optional and required fields left empty by 3D_E-0786: inputs is
   [] (check warns inputs_empty; compare treats two empty lists as unknown);
   load, gpu_busy_pct and gpu_clock_mhz are absent. Each of those three needs
@@ -6846,6 +6846,12 @@ shipped that have no invocation path at all.
   whose inputs are both [] (FLED-0001 § 4.2, § 4.10), not just warns.
   So do this item before collecting the interleaved run sets owed to
   frameledger; otherwise every compare needs --override inputs=REASON.
+  2026-11-29: inputs shipped as 3D_E-0972, load and GPU busy as
+  3D_E-0968 (Linux) and 3D_E-0971 (Windows). The rest, the quality
+  tier, now ships: the header's `tier` is the preset's name, and
+  Custom's also lists its graphics options, since compare blocks on
+  tier. No ray_tracing field: the engine has no ray-tracing setting.
+  Headless run: tier "high", frameledger check passes.
   **Layman:** Run files do not yet say what content ran or how busy the machine was.
   Kind: enhancement.
   Source: 3D_E-0786 first run file 2026-10-31.

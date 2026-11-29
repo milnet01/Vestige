@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include "core/settings.h"
 #include "profiler/cpu_profiler.h"
 #include "profiler/frame_ledger_log.h"
 #include "profiler/gpu_timer.h"
@@ -233,6 +234,37 @@ TEST(FrameLedgerHeader, SaysTheFramesArePipelined)
     EXPECT_EQ(nlohmann::json::parse(frameLedgerHeaderJson(info))["pipelined"], true);
     info.vsync = true;
     EXPECT_EQ(nlohmann::json::parse(frameLedgerHeaderJson(info))["pipelined"], true);
+}
+
+// 3D_E-0821: frameledger compare refuses to match runs whose tier differs, so
+// a Low run is never read against an Ultra one. No tier, no field.
+TEST(FrameLedgerHeader, WritesTheTierOnlyWhenKnown)
+{
+    FrameLedgerRunInfo info;
+    info.runId = "r";
+    EXPECT_FALSE(nlohmann::json::parse(frameLedgerHeaderJson(info)).contains("tier"));
+    info.tier = "high";
+    EXPECT_EQ(nlohmann::json::parse(frameLedgerHeaderJson(info))["tier"], "high");
+}
+
+TEST(FrameLedgerTier, IsTheNamedPresetsName)
+{
+    DisplaySettings display;
+    selectQualityPreset(display, QualityPreset::Low);
+    EXPECT_EQ(frameLedgerTier(display), "low");
+    selectQualityPreset(display, QualityPreset::Ultra);
+    EXPECT_EQ(frameLedgerTier(display), "ultra");
+}
+
+// Two Custom setups are different work, so they must not share a tier.
+TEST(FrameLedgerTier, CustomNamesItsOptions)
+{
+    DisplaySettings display;
+    selectQualityPreset(display, QualityPreset::Custom);
+    const std::string before = frameLedgerTier(display);
+    EXPECT_EQ(before.rfind("custom ", 0), 0u) << before;
+    display.graphics.bloom = !display.graphics.bloom;
+    EXPECT_NE(frameLedgerTier(display), before);
 }
 
 // 3D_E-0968: the load fields need both ends of the run. Until then the header

@@ -7,6 +7,7 @@
 #include "profiler/frame_ledger_log.h"
 
 #include "core/logger.h"
+#include "core/settings.h"
 #include "profiler/performance_profiler.h"
 
 #include <nlohmann/json.hpp>
@@ -80,12 +81,28 @@ std::string frameLedgerHeaderJson(const FrameLedgerRunInfo& info)
         header["inputs"].push_back(
             {{"name", input.name}, {"hash", "sha256:" + input.sha256}, {"bytes", input.bytes}});
     }
+    if (!info.tier.empty())
+    {
+        header["tier"] = info.tier;
+    }
     const MachineLoad& load = info.load;
     addStartEnd(header, "load", load.loadStart, load.loadEnd, load.loadPeak);
     addStartEnd(header, "gpu_busy_pct", load.gpuBusyStart, load.gpuBusyEnd, load.gpuBusyPeak);
     addStartEnd(header, "gpu_clock_mhz", load.gpuClockStartMhz, load.gpuClockEndMhz, -1.0);
     // A driver string is outside our control: replace bad UTF-8, never throw.
     return header.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+std::string frameLedgerTier(const DisplaySettings& display)
+{
+    const std::string name = qualityPresetToString(display.qualityPreset);
+    if (display.qualityPreset != QualityPreset::Custom)
+    {
+        return name;
+    }
+    nlohmann::json options;
+    graphicsToJson(display.graphics, options);
+    return name + " " + options.dump();
 }
 
 std::string frameLedgerDeviceName(const std::string& glRenderer)

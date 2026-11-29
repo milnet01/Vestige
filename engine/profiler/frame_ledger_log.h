@@ -24,6 +24,7 @@ namespace Vestige
 {
 
 class PerformanceProfiler;
+struct DisplaySettings;
 struct GpuPassTiming;
 struct ProfileEntry;
 
@@ -45,6 +46,7 @@ struct FrameLedgerRunInfo
     bool vsync = false;
     std::string display;
     std::string scene;
+    std::string tier;  ///< frameLedgerTier()'s name; empty leaves the field out.
     std::string startedUtc;
     std::string os;
     MachineLoad load;  ///< Known in full only after the last frame.
@@ -56,6 +58,11 @@ struct FrameLedgerRunInfo
 ///        `load`, `gpu_busy_pct` and `gpu_clock_mhz` each appear only once both
 ///        their start and their end are known.
 std::string frameLedgerHeaderJson(const FrameLedgerRunInfo& info);
+
+/// @brief The header's `tier`: the quality preset's name, which frameledger
+///        compare refuses to match across. A named preset fixes every graphics
+///        option, but Custom does not, so Custom's name also lists them.
+std::string frameLedgerTier(const DisplaySettings& display);
 
 /// @brief Room `FrameLedgerLog::open` keeps after the header for the three
 ///        load fields and the `inputs` list, which `close` writes once the

@@ -1591,6 +1591,7 @@ void Engine::openFrameLog()
     const char* backends = std::getenv("WLR_BACKENDS");
     info.display = (backends && std::strcmp(backends, "headless") == 0) ? "headless" : "onscreen";
     info.scene = m_frameLogScene;
+    info.tier = frameLedgerTier(m_settings.display);
     info.startedUtc = started;
 #ifdef _WIN32
     info.os = "windows";
