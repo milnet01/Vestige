@@ -25,6 +25,13 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-11-29 Fixed — exported shader files' fingerprint now covers the maths (3D_E-0997)
+
+- **The `library hash:` line of a Formula Workbench shader export changes
+  when any formula's maths changes.** It used to cover only names,
+  descriptions, inputs and coefficients, so two different libraries could
+  carry the same fingerprint. Every export's hash changes once.
+
 ### 2026-11-29 Added — the frame log says which quality preset ran (3D_E-0821)
 
 The run file's header now carries frameledger's `tier` field: the quality

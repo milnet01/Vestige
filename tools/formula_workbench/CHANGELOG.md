@@ -6,6 +6,10 @@ All notable changes to the Formula Workbench are documented in this file.
 
 ### Fixed
 
+- **The banner's library hash covers the maths (3D_E-0997).** The
+  `library hash:` line of an `--export-glsl` file is now taken over the
+  `--dump-library` text, so a change to any formula's expression, tier
+  or output type changes it. Every export's hash changes once.
 - **The plot follows an edited data point (3D_E-0874).** Changing a
   value in the data editor now redraws the plot and its residuals. A
   data set with a point that lacks the plotted input no longer rebuilds
@@ -13,9 +17,7 @@ All notable changes to the Formula Workbench are documented in this file.
 - **A dumped library exports (3D_E-0995).** `--dump-library` now writes
   each formula whole, expressions included, and `--export-glsl` loads
   that file. Each entry keeps the fields earlier dumps had
-  (`default_coefficients`, and `unit` and `source` even when empty). The
-  banner's library hash is unchanged: it is still taken over the
-  metadata alone, so it does not change when only an expression does.
+  (`default_coefficients`, and `unit` and `source` even when empty).
 - **`--export-glsl` refuses an argument it does not know (3D_E-0979).**
   A mistyped flag used to be ignored, and the export ran without it.
 

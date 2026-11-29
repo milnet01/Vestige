@@ -149,7 +149,7 @@ void dumpLibraryJson(const FormulaLibrary& library);
 
 /// @brief The text ``--dump-library`` writes: each formula whole, so
 /// ``--export-glsl`` loads it (3D_E-0995), plus the metadata fields earlier
-/// dumps carried.
+/// dumps carried. The export banner's library hash is taken over it.
 std::string dumpLibraryJsonString(const FormulaLibrary& library);
 std::optional<int> runDumpLibraryCli(int argc, char** argv);
 
@@ -172,7 +172,7 @@ std::optional<int> runDumpLibraryCli(int argc, char** argv);
 std::optional<int> runExportGlslCli(int argc, char** argv);
 
 /// @brief Serialise a FormulaLibrary's metadata (no expressions) to a JSON
-/// string. The export banner's library hash is taken over it. Exposed so the GUI's Suggestions
+/// string. Exposed so the GUI's Suggestions
 /// panel (§3.6 GUI) can pipe it through to ``llm_rank.py`` without
 /// writing to stdout.
 std::string libraryToJsonString(const FormulaLibrary& library);

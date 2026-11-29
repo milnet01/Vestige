@@ -159,6 +159,45 @@ TEST(FormulaExportCli, DumpKeepsTheFieldsItsReadersUse_0995)
 }
 
 // ---------------------------------------------------------------------------
+// 3D_E-0997 — the banner's library hash covers the maths
+// ---------------------------------------------------------------------------
+
+/// The `// library hash: ...` line of an export's combined file.
+std::string bannerHash(const fs::path& outDir)
+{
+    const std::string text = slurp(outDir / "formulas.glsl");
+    const std::string key = "// library hash: ";
+    const size_t at = text.find(key);
+    if (at == std::string::npos) return "";
+    return text.substr(at, text.find('\n', at) - at);
+}
+
+TEST(FormulaExportCli, AnExpressionChangeChangesTheLibraryHash_0997)
+{
+    ScratchDir dir("hash_expr");
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    auto j = nlohmann::json::parse(dumpLibraryJsonString(library));
+    std::ofstream(dir.path / "same.json") << j.dump(2);
+
+    // Change one tier's expression of the first formula, nothing else.
+    auto& expressions = j["formulas"][0]["expressions"];
+    ASSERT_FALSE(expressions.empty());
+    auto& expr = expressions.begin().value();
+    expr = nlohmann::json{{"op", "+"}, {"left", expr}, {"right", 1.0}};
+    std::ofstream(dir.path / "changed.json") << j.dump(2);
+
+    ASSERT_EQ(runExport({"--export-glsl", (dir.path / "same.json").string(),
+                         "--out", (dir.path / "same").string()}).value_or(-1), 0);
+    ASSERT_EQ(runExport({"--export-glsl", (dir.path / "changed.json").string(),
+                         "--out", (dir.path / "changed").string()}).value_or(-1), 0);
+
+    const std::string same = bannerHash(dir.path / "same");
+    ASSERT_FALSE(same.empty());
+    EXPECT_NE(same, bannerHash(dir.path / "changed"));
+}
+
+// ---------------------------------------------------------------------------
 // 3D_E-0979 — flags
 // ---------------------------------------------------------------------------
 
