@@ -1,7 +1,7 @@
 {
-  "$comment": "Reference case for inverse_square_falloff (atten = 1 / (constant + linear*d + quadratic*d^2)). Three free coefficients — the most multi-parameter fit in the reference set to date. Shape is a rational function; LM has to resolve the constant/linear/quadratic contributions simultaneously from a single-variable sweep.",
+  "$comment": "Reference case for polynomial_distance_falloff (atten = 1 / (constant + linear*d + quadratic*d^2)). Three free coefficients — the most multi-parameter fit in the reference set to date. Shape is a rational function; LM has to resolve the constant/linear/quadratic contributions simultaneously from a single-variable sweep.",
 
-  "formula_name": "inverse_square_falloff",
+  "formula_name": "polynomial_distance_falloff",
 
   "canonical_coefficients": {
     "constant":  1.0,

@@ -39,7 +39,7 @@ public:
     static FormulaDefinition createWaterAbsorption();
 
     // Lighting
-    static FormulaDefinition createInverseSquareFalloff();
+    static FormulaDefinition createPolynomialDistanceFalloff();
     static FormulaDefinition createExponentialFog();
 
     // Physics

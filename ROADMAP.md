@@ -8475,7 +8475,7 @@ shipped that have no invocation path at all.
   Source: 3D_E-0995 follow-up, 2026-11-21.
   Lanes: formula.
 
-- 📋 [3D_E-0999] **Formula Workbench: inverse_square_falloff is named for a curve it is not, spot_cone_falloff lacks the shader's guard, the GLSL prelude cites a missing AUDIT.md.**
+- ✅ [3D_E-0999] **Formula Workbench: inverse_square_falloff is named for a curve it is not, spot_cone_falloff lacks the shader's guard, the GLSL prelude cites a missing AUDIT.md.**
   Found reviewing EXRAY-0005 part 2, 2026-11-21. inverse_square_falloff
   (engine/formula/physics_templates.cpp) is the constant/linear/quadratic
   polynomial; spot_cone_falloff has no 0.001 epsilon guard where
@@ -8488,6 +8488,12 @@ shipped that have no invocation path at all.
   library copy (shaders/formulas/library.json) and calls nothing named
   spot_cone_falloff, so a rename does not reach it; telling ExperiRays
   first is still owed.
+  Shipped 2026-11-29. Renamed polynomial_distance_falloff (with its
+  reference case); spot_cone_falloff divides by max(inner - outer,
+  0.001); prelude comment says why, no AUDIT.md. ExperiRays asked first:
+  nothing there uses either name. Test
+  SpotConeFalloffEqualCutoffsGiveHardEdge_0999 red (0 inside the cone),
+  then green.
   **Layman:** Three formula names and notes describe something other than what they compute.
   Kind: doc-fix.
   Source: exray-0005-part2-review-2026-11-21.

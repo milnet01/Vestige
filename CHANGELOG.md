@@ -25,6 +25,17 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-11-29 Fixed — three Formula Workbench formulas say what they compute (3D_E-0999)
+
+- **`inverse_square_falloff` is now `polynomial_distance_falloff`.** It
+  computes 1 / (constant + linear·d + quadratic·d²), not inverse-square.
+  A preset or shader export that names the old formula needs the new name.
+- **`spot_cone_falloff` matches the shader when the inner and outer cones
+  are equal.** It now divides by at least 0.001, as `scene.frag.glsl`
+  does, so it gives a hard edge instead of 0 inside the cone.
+- The shared GLSL prelude's comment no longer cites a file that does not
+  exist. Every export's library hash changes once.
+
 ### 2026-11-29 Fixed — exported shader files' fingerprint now covers the maths (3D_E-0997)
 
 - **The `library hash:` line of a Formula Workbench shader export changes

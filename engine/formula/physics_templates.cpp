@@ -54,7 +54,7 @@ std::vector<FormulaDefinition> PhysicsTemplates::createAll()
     all.push_back(createBuoyancy());
     all.push_back(createCausticDepthFade());
     all.push_back(createWaterAbsorption());
-    all.push_back(createInverseSquareFalloff());
+    all.push_back(createPolynomialDistanceFalloff());
     all.push_back(createExponentialFog());
     all.push_back(createHookeSpring());
     all.push_back(createCoulombFriction());
@@ -416,14 +416,17 @@ FormulaDefinition PhysicsTemplates::createWaterAbsorption()
 // Lighting formulas
 // ---------------------------------------------------------------------------
 
-FormulaDefinition PhysicsTemplates::createInverseSquareFalloff()
+FormulaDefinition PhysicsTemplates::createPolynomialDistanceFalloff()
 {
-    // atten = 1 / (constant + linear*d + quadratic*d^2)
+    // atten = 1 / (constant + linear*d + quadratic*d^2), as scene.frag.glsl
+    // lights points and spots. Not physical inverse-square: that is
+    // 1/d^2 alone, which this matches in shape only at large d.
     FormulaDefinition def;
-    def.name = "inverse_square_falloff";
+    def.name = "polynomial_distance_falloff";
     def.category = "lighting";
     def.description = "Light attenuation with configurable constant, linear, and "
-                      "quadratic terms. Standard OpenGL attenuation model.";
+                      "quadratic terms (the classic fixed-function OpenGL model). "
+                      "Not physical inverse-square falloff.";
     def.inputs = {
         {"distance", VT::FLOAT, "m", 1.0f}
     };
@@ -887,8 +890,9 @@ FormulaDefinition PhysicsTemplates::createACESTonemap()
 FormulaDefinition PhysicsTemplates::createSpotConeFalloff()
 {
     // Spot light cone intensity falloff:
-    // intensity = saturate((theta - outerCutoff) / (innerCutoff - outerCutoff))
+    // intensity = saturate((theta - outerCutoff) / max(innerCutoff - outerCutoff, 0.001))
     // theta = dot(lightDir, spotDir) (cosine of angle to spot center).
+    // The 0.001 floor is scene.frag.glsl's: equal cutoffs give a hard edge.
     FormulaDefinition def;
     def.name = "spot_cone_falloff";
     def.category = "lighting";
@@ -903,34 +907,26 @@ FormulaDefinition PhysicsTemplates::createSpotConeFalloff()
         {"outerCutoff", 0.9063f}   // cos(25 degrees)
     };
 
-    // saturate((theta - outerCutoff) / (innerCutoff - outerCutoff))
-    def.expressions[QT::FULL] =
-        fn("saturate",
+    auto coneT = []()
+    {
+        return fn("saturate",
             binOp("/",
                 binOp("-", var("theta"), var("outerCutoff")),
-                binOp("-", var("innerCutoff"), var("outerCutoff"))));
+                binOp("max",
+                    binOp("-", var("innerCutoff"), var("outerCutoff")),
+                    lit(0.001f))));
+    };
+
+    def.expressions[QT::FULL] = coneT();
 
     // APPROXIMATE: smoothstep-like blend for softer edges.
-    // t = saturate((theta - outerCutoff) / (innerCutoff - outerCutoff))
-    // result = t * t * (3 - 2 * t)
+    // t = the FULL value; result = t * t * (3 - 2 * t)
     // This is slightly more expensive but produces smoother light edges.
-    auto t_approx = fn("saturate",
-        binOp("/",
-            binOp("-", var("theta"), var("outerCutoff")),
-            binOp("-", var("innerCutoff"), var("outerCutoff"))));
-    auto t2 = fn("saturate",
-        binOp("/",
-            binOp("-", var("theta"), var("outerCutoff")),
-            binOp("-", var("innerCutoff"), var("outerCutoff"))));
-    auto t3 = fn("saturate",
-        binOp("/",
-            binOp("-", var("theta"), var("outerCutoff")),
-            binOp("-", var("innerCutoff"), var("outerCutoff"))));
     def.expressions[QT::APPROXIMATE] =
         binOp("*",
-            binOp("*", std::move(t_approx), std::move(t2)),
+            binOp("*", coneT(), coneT()),
             binOp("-", lit(3.0f),
-                binOp("*", lit(2.0f), std::move(t3))));
+                binOp("*", lit(2.0f), coneT())));
 
     def.source = "Standard spot light model; matches scene.frag.glsl spot calculation";
     def.accuracy = 1.0f;

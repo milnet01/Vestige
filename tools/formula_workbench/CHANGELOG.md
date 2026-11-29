@@ -6,6 +6,12 @@ All notable changes to the Formula Workbench are documented in this file.
 
 ### Fixed
 
+- **Three formulas say what they compute (3D_E-0999).**
+  `inverse_square_falloff` is renamed `polynomial_distance_falloff`, with
+  its reference case, since it is the constant/linear/quadratic curve.
+  `spot_cone_falloff` divides by `max(innerCutoff - outerCutoff, 0.001)`,
+  as `scene.frag.glsl` does. The GLSL prelude's comment drops its
+  citation of a missing `AUDIT.md`.
 - **The banner's library hash covers the maths (3D_E-0997).** The
   `library hash:` line of an `--export-glsl` file is now taken over the
   `--dump-library` text, so a change to any formula's expression, tier

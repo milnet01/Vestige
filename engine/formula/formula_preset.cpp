@@ -233,7 +233,7 @@ void FormulaPresetLibrary::registerBuiltinPresets()
     //   fresnel_schlick:         F0
     //   beer_lambert:            alpha
     //   exponential_fog:         density
-    //   inverse_square_falloff:  constant, linear, quadratic
+    //   polynomial_distance_falloff:  constant, linear, quadratic
     //   wet_darkening:           darkFactor
     //   buoyancy:                g
     //   hooke_spring:            k
@@ -269,7 +269,7 @@ void FormulaPresetLibrary::registerBuiltinPresets()
             {"fresnel_schlick",
              {{"F0", 0.02f}},
              "Low reflectance for dry sandy surfaces"},
-            {"inverse_square_falloff",
+            {"polynomial_distance_falloff",
              {{"constant", 0.5f}, {"linear", 0.09f}, {"quadratic", 0.05f}},
              "Sharp light falloff in clear desert air"},
         };
@@ -392,7 +392,7 @@ void FormulaPresetLibrary::registerBuiltinPresets()
             {"fresnel_schlick",
              {{"F0", 0.06f}},
              "Slightly boosted reflections for stylized sheen"},
-            {"inverse_square_falloff",
+            {"polynomial_distance_falloff",
              {{"constant", 2.0f}, {"linear", 0.02f}, {"quadratic", 0.005f}},
              "Softer light falloff for flatter shading"},
         };
@@ -413,7 +413,7 @@ void FormulaPresetLibrary::registerBuiltinPresets()
             {"exponential_fog",
              {{"density", 0.08f}},
              "Heavy atmospheric haze for painterly depth"},
-            {"inverse_square_falloff",
+            {"polynomial_distance_falloff",
              {{"constant", 3.0f}, {"linear", 0.01f}, {"quadratic", 0.002f}},
              "Very soft light falloff for diffused look"},
             {"fresnel_schlick",
@@ -475,7 +475,7 @@ void FormulaPresetLibrary::registerBuiltinPresets()
             {"wet_darkening",
              {{"darkFactor", 0.0f}},
              "Dry interior surfaces"},
-            {"inverse_square_falloff",
+            {"polynomial_distance_falloff",
              {{"constant", 1.0f}, {"linear", 0.14f}, {"quadratic", 0.07f}},
              "Accurate point light falloff for interiors"},
         };
@@ -502,7 +502,7 @@ void FormulaPresetLibrary::registerBuiltinPresets()
             {"wet_darkening",
              {{"darkFactor", 0.0f}},
              "Dry desert climate"},
-            {"inverse_square_falloff",
+            {"polynomial_distance_falloff",
              {{"constant", 1.0f}, {"linear", 0.22f}, {"quadratic", 0.2f}},
              "Warm oil lamp / candle lighting with faster falloff"},
             {"fresnel_schlick",

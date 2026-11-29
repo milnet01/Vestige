@@ -1257,6 +1257,27 @@ TEST(PhysicsTemplates, SpotConeFalloffEvaluates)
     EXPECT_NEAR(mid, 0.5f, 0.05f);
 }
 
+// scene.frag.glsl divides by max(inner - outer, 0.001), so equal cutoffs
+// give a hard edge. Without that guard the formula's safe division
+// returns 0 and the whole cone goes dark.
+TEST(PhysicsTemplates, SpotConeFalloffEqualCutoffsGiveHardEdge_0999)
+{
+    auto def = PhysicsTemplates::createSpotConeFalloff();
+    ExpressionEvaluator eval;
+    std::unordered_map<std::string, float> coeffs = {
+        {"innerCutoff", 0.9f}, {"outerCutoff", 0.9f}};
+    ExpressionEvaluator::VariableMap inside = {{"theta", 0.95f}};
+    ExpressionEvaluator::VariableMap outside = {{"theta", 0.85f}};
+
+    for (auto tier : {QualityTier::FULL, QualityTier::APPROXIMATE})
+    {
+        EXPECT_NEAR(eval.evaluate(*def.getExpression(tier), inside, coeffs),
+                    1.0f, 1e-5f);
+        EXPECT_NEAR(eval.evaluate(*def.getExpression(tier), outside, coeffs),
+                    0.0f, 1e-5f);
+    }
+}
+
 TEST(PhysicsTemplates, EaseInSineEvaluates)
 {
     auto def = PhysicsTemplates::createEaseInSine();
@@ -1320,9 +1341,9 @@ TEST(PhysicsTemplates, FastNegExpEvaluates)
 // Existing formulas — APPROXIMATE tier tests
 // ===========================================================================
 
-TEST(PhysicsTemplates, InverseSquareFalloffApproximate)
+TEST(PhysicsTemplates, PolynomialDistanceFalloffApproximate)
 {
-    auto def = PhysicsTemplates::createInverseSquareFalloff();
+    auto def = PhysicsTemplates::createPolynomialDistanceFalloff();
     EXPECT_TRUE(def.hasTier(QualityTier::APPROXIMATE));
 
     ExpressionEvaluator eval;

@@ -55,7 +55,7 @@ TEST(SensitivityAnalyzer, AerodynamicDragCdHighSensitivity)
 
 TEST(SensitivityAnalyzer, InverseSquareQuadraticDominatesAtFarDistance)
 {
-    auto falloff = PhysicsTemplates::createInverseSquareFalloff();
+    auto falloff = PhysicsTemplates::createPolynomialDistanceFalloff();
     ExpressionEvaluator::VariableMap inputs = {
         {"distance", 10.0f}  // Far distance — quadratic term dominates
     };
@@ -143,7 +143,7 @@ TEST(SensitivityAnalyzer, SingleCoefficientCorrectDerivative)
 
 TEST(SensitivityAnalyzer, SortByImpactWorks)
 {
-    auto falloff = PhysicsTemplates::createInverseSquareFalloff();
+    auto falloff = PhysicsTemplates::createPolynomialDistanceFalloff();
     ExpressionEvaluator::VariableMap inputs = {{"distance", 5.0f}};
 
     SensitivityAnalyzer analyzer;
@@ -335,7 +335,7 @@ TEST(FormulaDocGenerator, AllTemplateNamesAppearInFullDoc)
         "buoyancy",
         "caustic_depth_fade",
         "water_absorption",
-        "inverse_square_falloff",
+        "polynomial_distance_falloff",
         "exponential_fog",
         "hooke_spring",
         "coulomb_friction",

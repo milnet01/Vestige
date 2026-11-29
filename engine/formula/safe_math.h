@@ -93,7 +93,7 @@ inline const char* glslPrelude()
 {
     return
         "// Vestige SafeMath prelude — matches engine/formula/safe_math.h.\n"
-        "// See AUDIT.md §H12 / FIXPLAN E4 and AUDIT M11 for motivation.\n"
+        "// Degenerate inputs stay finite, as in the evaluator the fitter uses.\n"
         "float safeDiv(float l, float r) { return (r == 0.0) ? 0.0 : (l / r); }\n"
         "float safeSqrt(float x) { return sqrt(abs(x)); }\n"
         "float safeLog(float x) { return (x > 0.0) ? log(x) : 0.0; }\n"

@@ -39,7 +39,7 @@ TEST(CodegenCpp, SnakeToCamelCase)
     EXPECT_EQ(CodegenCpp::toCppFunctionName("aerodynamic_drag"), "aerodynamicDrag");
     EXPECT_EQ(CodegenCpp::toCppFunctionName("fresnel_schlick"), "fresnelSchlick");
     EXPECT_EQ(CodegenCpp::toCppFunctionName("beer_lambert"), "beerLambert");
-    EXPECT_EQ(CodegenCpp::toCppFunctionName("inverse_square_falloff"), "inverseSquareFalloff");
+    EXPECT_EQ(CodegenCpp::toCppFunctionName("polynomial_distance_falloff"), "polynomialDistanceFalloff");
     EXPECT_EQ(CodegenCpp::toCppFunctionName("simple"), "simple");
 }
 
