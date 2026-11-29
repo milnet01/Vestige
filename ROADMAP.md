@@ -8451,7 +8451,7 @@ shipped that have no invocation path at all.
   Kind: accessibility.
   Source: 3D_E-0994 follow-up, 2026-11-20.
 
-- 📋 [3D_E-0997] **The --export-glsl banner's library hash does not change when only an expression changes.**
+- ✅ [3D_E-0997] **The --export-glsl banner's library hash does not change when only an expression changes.**
   Read and run 2026-11-21. runExportGlslCli hashes libraryToJsonString,
   which is formulaMetaToJson per formula: name, category, description,
   inputs, default coefficients, source; no expression, tier or output
@@ -8462,6 +8462,9 @@ shipped that have no invocation path at all.
   ExperiRays first.
   Done when: a library differing only in one expression exports with a
   different hash, proven by a test that fails first.
+  Shipped 2026-11-29 (7059202): the banner hashes dumpLibraryJsonString.
+  Test AnExpressionChangeChangesTheLibraryHash_0997 red then green. DOOM
+  Ants and ExperiRays told.
   **Layman:** The fingerprint printed at the top of exported shader files ignores the formulas' maths, so two different libraries can carry the same fingerprint.
   Kind: fix.
   Source: 3D_E-0995 follow-up, 2026-11-21.
