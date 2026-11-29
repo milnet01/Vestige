@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1021 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1022 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -6757,6 +6757,11 @@ shipped that have no invocation path at all.
   was not read: Firefox and Spotify held the GPU 20-90 % busy.
   CPU / GPU placement: GPU, per-fragment ALU in the existing terrain
   shader; no CPU work.
+  2026-11-29: the 60 FPS floor read at 2af2d48, Release, headless cage
+  on the RX 6600, GPU idle 15 s at 0 % first, peers held. Runs 3 and 4
+  pass the floor (25/25 windows; slowest 10.3 and 10.1 ms mean; no frame
+  over 16.667 ms). Runs 1 and 2, the first after the rebuild, fail with
+  frames up to 787 ms; filed as 3D_E-1022.
   **Layman:** Bare ground looked wet in strong sun, so it was made more matt by eye; the real reason still needs finding.
   Kind: investigate.
   Source: 3D_E-0808 fix 2026-10-31.
@@ -8650,6 +8655,24 @@ shipped that have no invocation path at all.
   Kind: fix.
   Source: 3D_E-1019 follow-up, 2026-11-28.
   Lanes: profiler.
+
+- 📋 [3D_E-1022] **Find why the first flythrough runs after a rebuild stall for up to 0.8 s a frame.**
+  At 2af2d48, Release, headless cage, RX 6600 idle and the machine held:
+  run 1 had 135 frames over 16.667 ms (longest 787 ms, top pass
+  gpu/Shadow or gpu/PostProcess), run 2 had 76, and runs 3 and 4 had none.
+  GPU busy peaked at 39 % in run 1, so the frames were waiting, not
+  drawing. The stalls are spread across the whole run, not only at load.
+  The slow runs also lasted longer (50 windows against 25).
+  Suspects, untested: Mesa's shader disk cache, cold after the rebuild;
+  the page cache holding the 78 MB of models; the engine's own program
+  cache. Next: clear Mesa's cache (MESA_SHADER_CACHE_DIR to an empty
+  folder) on an unchanged binary and see whether run 1 stalls again.
+  Run files: /mnt/Emulators/.claude/Scratchpad/Vestige/floor-0816/.
+  CPU / GPU placement: none yet; this item finds the cause.
+  **Layman:** Right after the engine is rebuilt, its first runs freeze for up to almost a second at a time; later runs are smooth.
+  Kind: investigate.
+  Source: 3D_E-0816 floor reading 2026-11-29.
+  Lanes: renderer, profiler.
 
 ## 0.3.0 — An editor a builder can use
 
