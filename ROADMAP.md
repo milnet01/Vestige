@@ -6884,6 +6884,13 @@ shipped that have no invocation path at all.
   3 high, 12 medium, 16 low; 7 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files, kept outside the public repository because some leads are security relevant: /mnt/Games/Scripts/Linux/Vestige_private/readability-2026-10-31/lane-01-settings.md, leads.md, message-1.md.
   2026-11-01: HIGH comments fixed. Open: one table per settings
   wire-string set (refactor).
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 4 prior findings shown fixed (a few only in part; the
+  report says which): settings.cpp:686 HIGH (3D_E-0823); settings.h:522
+  HIGH (3D_E-0823); settings_apply.h:695 HIGH (3D_E-0823);
+  settings.cpp:752 MEDIUM (3D_E-0823). Still open, re-found as 11
+  findings: R-08-1, R-08-2, R-08-3, R-08-4, R-08-5, R-08-8, R-08-10,
+  R-08-13, R-08-14, R-08-18, R-08-20.
   **Layman:** A cold read of the settings code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6892,6 +6899,13 @@ shipped that have no invocation path at all.
 - 🚧 [3D_E-0824] **Readability review: engine loop findings and possible bugs to work through.**
   3 high, 17 medium, 13 low; 13 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-02-core-loop.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 5 prior findings shown fixed: engine.cpp:561 MEDIUM
+  (ToggleFullscreen/F12 mislabel); i_system.h:71 HIGH; i_system.h:38
+  HIGH; first_person_controller.cpp:281 MEDIUM; engine.h:219 MEDIUM.
+  Still open, re-found as 15 findings: R-06-1, R-06-2, R-06-3, R-06-5,
+  R-06-9, R-07-1, R-07-2, R-07-4, R-07-5, R-07-10, R-07-11, R-07-12,
+  R-07-14, R-07-15, R-07-17.
   **Layman:** A cold read of the main engine loop found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6902,6 +6916,19 @@ shipped that have no invocation path at all.
   2026-11-01: HIGH single-edit comments fixed; cubemap channel handling,
   two unresized buffers and the stale scene pointer fixed. Open: the GI
   gate disagreement and the rest of the list.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 8 prior findings shown fixed (a few only in part; the
+  report says which): motion_overlay_prev_world.h:40 HIGH (3D_E-0825);
+  renderer.cpp:3477 HIGH (two disagreeing dynamic-GI gates; 3D_E-0825);
+  renderer.cpp:4798 HIGH (initFramebuffers vs resizeRenderTarget lists;
+  3D_E-0825); renderer.cpp:1685 HIGH (cached render-data pointer cleared
+  only under TAA); renderer.cpp:2967 HIGH (point-shadow names array
+  sized 2); renderer.cpp:3726 HIGH (geometryOnly "proxy for captures"
+  comment); skybox.cpp:132 HIGH (cubemap upload without alignment/grey
+  expansion); skybox.cpp:183 MEDIUM (self-contradicting 512 MB comment).
+  Still open, re-found as 17 findings: R-19-9, R-20-2, R-21-1, R-21-2,
+  R-21-4, R-21-5, R-21-7, R-21-8, R-21-9, R-21-10, R-21-11, R-21-12,
+  R-21-16, R-21-18, R-21-21, R-22-11, R-22-18.
   **Layman:** A cold read of the frame rendering code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6911,6 +6938,21 @@ shipped that have no invocation path at all.
   5 high, 10 medium, 20 low; 13 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-04-renderer-light.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Open includes the
   duplicated capture code and lighting uniform block.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 8 prior findings shown fixed (a few only in part; the
+  report says which): fog.h:188 HIGH (3D_E-0826); environment_map.cpp:21
+  HIGH (3D_E-0826); cascaded_shadow_map.h:134 HIGH (3D_E-0826);
+  cascaded_shadow_map.cpp:224 MEDIUM (3D_E-0826);
+  gpu_particle_system.cpp:50 HIGH (3D_E-0826/0827); texture.cpp:151-181
+  HIGH (format/parameter/storage/upload block copied into loadFromFile,
+  both loadFromMemory overloads and part of loadFrom;
+  terrain_renderer.cpp:223 HIGH (terrain's light block lacks the Mesa
+  fallback else); text_renderer.cpp:592 MEDIUM, "height-map copy lost
+  the glyph cap": the loop now caps through toVisualCodepoints(text,
+  MAX_GLYPHS_PER_CALL). Still open, re-found as 17 findings: R-19-4,
+  R-19-5, R-19-7, R-19-11, R-19-12, R-19-28, R-20-7, R-20-9, R-20-13,
+  R-20-20, R-20-21, R-20-24, R-21-14, R-21-20, R-22-24, R-22-25,
+  R-22-28.
   **Layman:** A cold read of the lighting code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6919,6 +6961,13 @@ shipped that have no invocation path at all.
 - 🚧 [3D_E-0827] **Readability review: renderer content findings and possible bugs to work through.**
   4 high, 20 medium, 18 low; 13 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-05-renderer-content.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): no prior finding shown fixed. Still open, re-found as
+  35 findings: R-19-10, R-19-15, R-19-16, R-19-17, R-19-19, R-19-21,
+  R-19-22, R-19-23, R-19-31, R-19-36, R-19-37, R-20-1, R-20-3, R-20-4,
+  R-20-6, R-20-14, R-20-16, R-20-23, R-22-1, R-22-2, R-22-3, R-22-4,
+  R-22-5, R-22-6, R-22-7, R-22-8, R-22-10, R-22-14, R-22-15, R-22-17,
+  R-22-19, R-22-20, R-22-21, R-22-32, R-22-34.
   **Layman:** A cold read of the mesh, plant, terrain and water drawing code found copies that disagree and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6927,6 +6976,17 @@ shipped that have no invocation path at all.
 - 🚧 [3D_E-0828] **Readability review: shader findings and possible bugs to work through.**
   4 high, 21 medium, 20 low; 13 possible bugs, unchecked. 16 shaders got an outline only and 13 were read in part. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-06-shaders.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 5 prior findings shown fixed (a few only in part; the
+  report says which): screen_quad.frag.glsl:59 HIGH (u_sunDirection
+  comment); particle_simulate.comp.glsl:378 HIGH (kill comment);
+  particle_simulate.comp.glsl:39 MEDIUM (std140 vs "32 bytes");
+  particle_gpu.vert.glsl:70 MEDIUM (dead-slot "safety" comment);
+  taa_resolve.frag.glsl:169 MEDIUM (NaN claim). Still open, re-found as
+  27 findings: R-01-1, R-01-3, R-01-4, R-01-6, R-01-9, R-01-10, R-01-11,
+  R-01-12, R-01-13, R-01-15, R-01-16, R-01-17, R-01-18, R-01-20, R-02-1,
+  R-02-2, R-02-3, R-02-5, R-02-6, R-02-7, R-02-10, R-02-11, R-02-14,
+  R-02-17, R-02-19, R-02-22, R-02-23.
   **Layman:** A cold read of the shaders found copies that disagree and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6936,6 +6996,17 @@ shipped that have no invocation path at all.
   4 high, 18 medium, 15 low; 17 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-07-physics.md, leads.md, message-1.md.
   2026-11-01: HIGH comments fixed; GPU cloth setDamping fixed. Rest of
   the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 5 prior findings shown fixed (a few only in part; the
+  report says which): cloth_solver_backend.h:75 HIGH (Chebyshev "blends
+  successive iterates"); cloth_simulator.cpp:300 LOW (MAX_TRAVEL "match
+  COLLISION_MARGIN" pointed at the wrong literal);
+  gpu_cloth_simulator.h:303 HIGH (3D_E-0829); gpu_cloth_simulator.h:136
+  HIGH (3D_E-0829); rigid_body.cpp:192 MEDIUM (3D_E-0829). Still open,
+  re-found as 22 findings: R-16-2, R-16-4, R-16-5, R-16-6, R-16-7,
+  R-16-8, R-16-9, R-16-12, R-16-14, R-16-24, R-17-1, R-17-3, R-17-5,
+  R-17-6, R-17-7, R-17-10, R-17-12, R-17-13, R-17-15, R-17-17, R-17-18,
+  R-17-20.
   **Layman:** A cold read of the physics code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6945,6 +7016,16 @@ shipped that have no invocation path at all.
   6 high, 23 medium, 14 low; 18 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-08-experimental.md, leads.md, message-1.md.
   2026-11-01: HIGH comments fixed. Open: grab rule, NO_ENTRY exclusion
   and motion sample rate behaviour fixes.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 4 prior findings shown fixed (a few only in part; the
+  report says which): feature_vector.cpp:139 HIGH (comment claimed root-
+  relative position); motion_matcher.cpp:137 HIGH (hard-coded 30 Hz
+  sample rate); ragdoll.h:58 HIGH (boneWorldMatrices contract);
+  grab_system.cpp:197 HIGH (look-at and grab diverged on grab distance).
+  Still open, re-found as 25 findings: R-14-2, R-14-3, R-14-5, R-14-6,
+  R-14-7, R-14-8, R-14-9, R-14-10, R-14-12, R-14-14, R-14-15, R-14-16,
+  R-14-17, R-14-18, R-14-19, R-14-21, R-14-23, R-14-24, R-14-25,
+  R-14-26, R-14-27, R-14-28, R-14-32, R-14-39, R-14-42.
   **Layman:** A cold read of the experimental code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6954,6 +7035,15 @@ shipped that have no invocation path at all.
   4 high, 15 medium, 10 low; 15 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-09-animation.md, leads.md, message-1.md.
   2026-11-01: HIGH comments fixed; non-looping ping-pong clips stop.
   Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 4 prior findings shown fixed (a few only in part; the
+  report says which): skeleton_animator.cpp:115 HIGH (STEP past last key
+  returned second-to-last); skeleton_animator.h:26 HIGH
+  (APPLY_TO_TRANSFORM); sprite_animation.cpp:229 HIGH (non-looping
+  ping-pong never stops); sprite_animation.h:84 HIGH (currentClipName
+  empty after stop). Still open, re-found as 12 findings: R-03-1,
+  R-03-2, R-03-4, R-03-5, R-03-6, R-03-7, R-03-8, R-03-9, R-03-10,
+  R-03-11, R-03-12, R-03-14.
   **Layman:** A cold read of the animation code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6963,6 +7053,20 @@ shipped that have no invocation path at all.
   8 high, 16 medium, 10 low; 13 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-10-audio.md, leads.md, message-1.md.
   2026-11-01: HIGH comments fixed. Open: one shared start-a-sound
   sequence (refactor).
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 10 prior findings shown fixed (a few only in part;
+  the report says which): audio_engine.h:312 HIGH (stopSound doc claims
+  alIsSource check); audio_engine.cpp:830 HIGH (five copies of the
+  start-a-sound sequence, velocity not reset); audio_ambient.cpp:59 HIGH
+  (peak spacing wrong); audio_ambient.h:69 HIGH (window ranges);
+  audio_engine.cpp:556 HIGH (bound buffer survives deletion);
+  audio_clip.cpp:27 HIGH (frame limit only guards WAV);
+  acoustic_bake.h:44 MEDIUM (reflectionOrder cost); audio_engine.cpp:637
+  MEDIUM (claim-a-slot loop copied 3 times); audio_source_component.h:67
+  HIGH (3D_E-0832); material_sound_bank.h:33 HIGH (3D_E-0832). Still
+  open, re-found as 19 findings: R-04-1, R-04-2, R-04-3, R-04-4, R-04-7,
+  R-04-8, R-04-10, R-04-13, R-05-1, R-05-2, R-05-3, R-05-4, R-05-5,
+  R-05-6, R-05-7, R-05-10, R-05-11, R-05-12, R-05-13.
   **Layman:** A cold read of the audio code found copies that disagree and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6972,6 +7076,15 @@ shipped that have no invocation path at all.
   4 high, 7 medium, 22 low; 13 possible bugs, unchecked. 6 headers not read. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-11-formula.md, leads.md, message-1.md.
   2026-11-01: shared-input conversion and unsupported formula functions
   fixed, with a work limit. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 3 prior findings shown fixed (a few only in part; the
+  report says which): node_graph.cpp:842 HIGH (comment/categoriser
+  listed tan, asin, acos, atan, log2); physics_templates.cpp:671 HIGH (k
+  = 0.125 vs roughness 0.5 comment); node_graph.cpp:523 HIGH (visited
+  never cleared, diamonds mistaken for cycles). Still open, re-found as
+  17 findings: R-15-2, R-15-5, R-15-6, R-15-7, R-15-9, R-15-11, R-15-13,
+  R-15-14, R-15-15, R-15-16, R-15-18, R-15-19, R-15-22, R-15-25,
+  R-15-27, R-15-29, R-15-30.
   **Layman:** A cold read of the formula code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6980,6 +7093,13 @@ shipped that have no invocation path at all.
 - 🚧 [3D_E-0834] **Readability review: Formula Workbench findings and possible bugs to work through.**
   2 high, 20 medium, 20 low; 15 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-12-workbench.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 1 prior finding shown fixed: async_driver.h:98 HIGH
+  ("Bytes drained ... NOT included in stdout_text"). Still open,
+  re-found as 21 findings: R-30-1, R-30-2, R-30-3, R-30-4, R-30-5,
+  R-30-6, R-30-7, R-30-8, R-30-9, R-30-10, R-30-11, R-30-12, R-30-15,
+  R-30-16, R-30-17, R-30-18, R-30-20, R-30-21, R-30-22, R-30-23,
+  R-30-24.
   **Layman:** A cold read of the Formula Workbench found copies that disagree and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -6992,6 +7112,14 @@ shipped that have no invocation path at all.
   undo and dirty tracking fixed in several places; hidden windows and
   panels reachable. Fixes that have no automated test have not been
   tried by hand in the running editor.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 3 prior findings shown fixed: editor.cpp:1339 HIGH
+  ("history was cleared by the apply path");
+  cutout_opening_command.cpp:19 HIGH ("guard against dangling pointer");
+  entity_actions.h:117 HIGH ("Uses world-space positions"). Still open,
+  re-found as 16 findings: R-09-1, R-09-2, R-09-3, R-09-4, R-09-7,
+  R-09-8, R-09-9, R-09-10, R-09-11, R-09-13, R-09-15, R-09-18, R-09-20,
+  R-09-23, R-11-3, R-11-23.
   **Layman:** A cold read of the editor's main code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7001,6 +7129,15 @@ shipped that have no invocation path at all.
   2 high, 13 medium, 18 low; 12 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-14-panels-content.md, leads.md, message-1.md.
   2026-11-01: HIGH comments fixed; first-run wizard applies the picked
   template. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 2 prior findings shown fixed (a few only in part; the
+  report says which): engine/editor/panels/panel_registry.h:22 HIGH
+  ("for free"); engine/editor/panels/inspector_panel.cpp:364 HIGH
+  (hand-written transform undo bracket). Still open, re-found as 22
+  findings: R-10-1, R-10-2, R-10-6, R-10-7, R-10-8, R-10-10, R-10-11,
+  R-10-12, R-10-13, R-10-14, R-10-15, R-10-17, R-10-18, R-10-21,
+  R-10-23, R-10-27, R-11-9, R-11-10, R-11-11, R-11-12, R-11-13,
+  R-11-14.
   **Layman:** A cold read of the inspector and asset panels found copies that disagree and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7009,6 +7146,21 @@ shipped that have no invocation path at all.
 - 🚧 [3D_E-0837] **Readability review: other panels findings and possible bugs to work through.**
   4 high, 14 medium, 22 low; 18 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-15-panels-other.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 6 prior findings shown fixed (a few only in part; the
+  report says which): engine/editor/panels/welcome_panel.cpp:28 HIGH
+  ("legacy flag file no longer read");
+  engine/editor/panels/first_run_wizard.h:230 HIGH (filtered index
+  applied to unfiltered list);
+  engine/editor/panels/script_editor_panel.cpp:347 HIGH (false "name
+  gets populated" claim); engine/editor/panels/ui_runtime_panel.h:125
+  HIGH (setMenuPreview rebuilds automatically);
+  engine/editor/panels/audio_panel.h:249 MEDIUM (engine-side AudioSystem
+  "consults" this panel); engine/editor/panels/environment_panel.h:30
+  MEDIUM (history parameter discarded). Still open, re-found as 20
+  findings: R-10-3, R-10-4, R-10-5, R-10-9, R-10-19, R-10-20, R-10-25,
+  R-10-26, R-11-1, R-11-2, R-11-4, R-11-5, R-11-6, R-11-7, R-11-8,
+  R-11-15, R-11-16, R-11-17, R-11-18, R-11-20.
   **Layman:** A cold read of the remaining editor panels found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7018,6 +7170,17 @@ shipped that have no invocation path at all.
   2 high, 18 medium, 16 low; 13 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-16-editor-tools.md, leads.md, message-1.md.
   2026-11-01: ed9294c closes the colour gradient cap and caps built-in
   mesh key segments. Remaining findings still open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 5 prior findings shown fixed (a few only in part; the
+  report says which): engine/editor/widgets/color_gradient.cpp:104 HIGH
+  (unbounded stop loop); engine/editor/tools/room_tool.h:37 HIGH ("click
+  a corner"); engine/editor/tools/stair_tool.cpp:127 MEDIUM (truncating
+  step count); engine/editor/tools/wall_tool.cpp:69 MEDIUM (midpoint.y =
+  height * 0.5f); engine/editor/tools/cutout_tool.cpp:53 MEDIUM ("verify
+  ... visible wall" accepts any mesh). Still open, re-found as 21
+  findings: R-09-5, R-11-22, R-12-1, R-12-2, R-12-3, R-12-4, R-12-5,
+  R-12-6, R-12-7, R-12-8, R-12-9, R-12-10, R-12-11, R-12-12, R-12-13,
+  R-12-15, R-12-16, R-12-17, R-12-18, R-12-19, R-12-21.
   **Layman:** A cold read of the editor tools found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7027,6 +7190,16 @@ shipped that have no invocation path at all.
   3 high, 35 medium, 24 low; 12 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-17-scene-nav.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
   User decided 2026-11-01: autosave recovery brings back terrain and music too.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 3 prior findings shown fixed (a few only in part; the
+  report says which): sprite_component.h:75 HIGH (y-sort doc inverted);
+  mesh_renderer.cpp:22 MEDIUM (constructor left bounds zero; setMesh
+  kept old bounds); engine/navigation/nav_mesh_builder.cpp:102 HIGH
+  (prior lane-17, 3D_E-0839). Still open, re-found as 25 findings:
+  R-23-1, R-23-2, R-23-3, R-23-4, R-23-5, R-23-6, R-23-7, R-23-8,
+  R-23-9, R-23-10, R-23-11, R-23-13, R-23-16, R-23-17, R-23-18, R-23-19,
+  R-23-20, R-23-21, R-23-22, R-23-23, R-23-24, R-23-26, R-31-9, R-31-11,
+  R-31-18.
   **Layman:** A cold read of the scene and navigation code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7035,6 +7208,15 @@ shipped that have no invocation path at all.
 - 🚧 [3D_E-0840] **Readability review: environment findings and possible bugs to work through.**
   4 high, 7 medium, 22 low; 12 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-18-environment.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 4 prior findings shown fixed (a few only in part; the
+  report says which): environment_forces.h:7 HIGH (3D_E-0840);
+  terrain.cpp:1029 HIGH (3D_E-0840, reversed sand edges uncommented);
+  foliage_manager.cpp:143 HIGH (3D_E-0840, radius test copied in manager
+  and chunk); environment_forces.h:112 MEDIUM (3D_E-0840, hashNoise had
+  no smooth field). Still open, re-found as 15 findings: R-13-1, R-13-2,
+  R-13-3, R-13-6, R-13-7, R-13-9, R-13-10, R-13-11, R-13-12, R-13-14,
+  R-13-15, R-13-16, R-13-17, R-13-18, R-13-19.
   **Layman:** A cold read of the terrain and environment code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7043,6 +7225,13 @@ shipped that have no invocation path at all.
 - 🚧 [3D_E-0841] **Readability review: scripting findings and possible bugs to work through.**
   6 high, 15 medium, 18 low; 11 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-19-scripting.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 2 prior findings shown fixed (a few only in part; the
+  report says which): latent_nodes.cpp:86 HIGH (comment/tooltip said
+  Update fires every frame); script_component.h:27 HIGH (addScript
+  implied the graph loads and runs). Still open, re-found as 13
+  findings: R-24-1, R-24-2, R-24-3, R-24-4, R-24-6, R-24-7, R-24-8,
+  R-24-9, R-24-10, R-24-12, R-24-13, R-24-14, R-24-17.
   **Layman:** A cold read of the visual scripting code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7051,6 +7240,16 @@ shipped that have no invocation path at all.
 - 🚧 [3D_E-0842] **Readability review: systems and input findings and possible bugs to work through.**
   4 high, 14 medium, 13 low; 10 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-20-systems.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 7 prior findings shown fixed (a few only in part; the
+  report says which): audio_occlusion_system.h:33 HIGH (3D_E-0842);
+  physics2d_system.h:15 HIGH (3D_E-0842); physics2d_system.cpp:68 HIGH
+  (3D_E-0842); sprite_system.cpp:64 MEDIUM (3D_E-0842);
+  sprite_system.cpp:161 MEDIUM (3D_E-0842); sprite_system.cpp:238 MEDIUM
+  (3D_E-0842); engine/input/input_bindings.cpp:452 HIGH (prior lane-20,
+  3D_E-0842). Still open, re-found as 16 findings: R-25-2, R-25-3,
+  R-25-4, R-25-5, R-25-6, R-25-10, R-25-11, R-25-12, R-25-13, R-25-14,
+  R-25-15, R-25-18, R-25-19, R-25-20, R-31-3, R-31-4.
   **Layman:** A cold read of the systems and input code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7060,6 +7259,16 @@ shipped that have no invocation path at all.
   2 high, 21 medium, 15 low; 11 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-21-ui.md, leads.md, message-1.md.
   2026-11-01: HIGH comments fixed; HUD slots kept on screen. Rest of the
   list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 6 prior findings shown fixed (a few only in part; the
+  report says which): menu_prefabs.cpp:581 HIGH ("positive-X inset from
+  right edge" comments); subtitle.h:129 HIGH (bracket convention);
+  subtitle_renderer.cpp:125 MEDIUM (stacking formula);
+  settings_page_layout.h:37 MEDIUM (row limit unstated);
+  accessibility_settings_page.cpp:38 MEDIUM (UI-scale lists);
+  subtitle.cpp:25 MEDIUM (ASCII-only helper). Still open, re-found as 13
+  findings: R-26-1, R-26-2, R-26-3, R-26-4, R-26-9, R-26-11, R-26-12,
+  R-26-13, R-26-16, R-26-18, R-26-20, R-26-22, R-31-1.
   **Layman:** A cold read of the menu, accessibility and translation code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7071,6 +7280,17 @@ shipped that have no invocation path at all.
   and the asset path check, which particle textures now pass. Remaining
   findings still open, including the two copies of material save and
   load.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 6 prior findings shown fixed (a few only in part; the
+  report says which): entity_serializer.cpp:58 HIGH (is_absolute check);
+  material_library.cpp:68 HIGH (two diverged material save/load copies);
+  gltf_loader.cpp:665 MEDIUM (JOINTS_0 index before validation);
+  procedural_mesh.cpp:280 MEDIUM (reveal comment vs normal);
+  engine/resource/resource_manager.cpp:44 and .h:114 HIGH (prior
+  lane-22, 3D_E-0844; also close-ledger.md);
+  engine/resource/resource_manager.cpp:131 MEDIUM (prior lane-22,
+  3D_E-0844). Still open, re-found as 8 findings: R-27-5, R-27-7,
+  R-27-8, R-27-9, R-27-10, R-27-15, R-27-16, R-31-2.
   **Layman:** A cold read of the file loading and resource code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7079,6 +7299,13 @@ shipped that have no invocation path at all.
 - 🚧 [3D_E-0845] **Readability review: update and profiler findings and possible bugs to work through.**
   3 high, 10 medium, 9 low; 13 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-23-update-profiler.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 3 prior findings shown fixed (a few only in part; the
+  report says which): memory_tracker.h:16 HIGH (3D_E-0845);
+  performance_profiler.h:77 HIGH (3D_E-0845);
+  engine/update/update_key.h:11 HIGH (prior lane-23, 3D_E-0845). Still
+  open, re-found as 7 findings: R-18-1, R-18-3, R-18-6, R-18-7, R-31-19,
+  R-31-20, R-32-7.
   **Layman:** A cold read of the update and profiler code found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7088,6 +7315,18 @@ shipped that have no invocation path at all.
   4 high, 20 medium, 10 low; 14 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-24-audit-core.md, leads.md, message-1.md.
   2026-11-01: HIGH comments fixed; audit web page reads the configured
   folder. Open: uncapped build output in run_shell_cmd.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 8 prior findings shown fixed (a few only in part; the
+  report says which): config.py:371 MEDIUM (3D_E-0846, shallow copy of
+  DEFAULTS); audit.py:531 MEDIUM (3D_E-0846, --ci skipping SARIF);
+  runner.py:135 HIGH (3D_E-0846, overrides vs auto-demotion);
+  tools/audit/lib/utils.py:121 HIGH (prior lane-24, 3D_E-0846);
+  tools/audit/lib/utils.py:31 MEDIUM (3D_E-0846);
+  tools/audit/web/app.py:257 HIGH (3D_E-0846);
+  tools/audit/web/app.py:263 MEDIUM (3D_E-0846);
+  tools/audit/web/audit_bridge.py:34 MEDIUM (3D_E-0846). Still open,
+  re-found as 10 findings: R-28-1, R-28-3, R-28-5, R-28-6, R-28-12,
+  R-28-13, R-28-22, R-29-5, R-29-6, R-29-7.
   **Layman:** A cold read of the audit tool found copies that disagree and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7097,6 +7336,17 @@ shipped that have no invocation path at all.
   2 high, 20 medium, 24 low; 12 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-25-audit-tiers.md, leads.md, message-1.md.
   2026-11-01: HIGH comments fixed. Open: the multiline pattern option is
   never read.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 4 prior findings shown fixed (a few only in part; the
+  report says which): tier2_patterns.py:117 HIGH (3D_E-0847, multiline
+  key never read); tier1_cppcheck.py:77 MEDIUM (3D_E-0847, log said
+  falling back to text parsing but cmd always --xml);
+  tier4_dead_public_api.py:217 MEDIUM (3D_E-0847);
+  tools/audit/lib/tier4_deadcode.py:193 HIGH (3D_E-0847). Still open,
+  re-found as 24 findings: R-28-4, R-28-9, R-28-14, R-28-15, R-29-10,
+  R-29-11, R-29-12, R-29-13, R-29-14, R-29-15, R-29-16, R-29-18,
+  R-29-19, R-29-21, R-29-22, R-29-23, R-29-24, R-29-25, R-29-26,
+  R-29-27, R-29-29, R-29-30, R-29-31, R-29-32.
   **Layman:** A cold read of the audit tool's checks found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7104,6 +7354,12 @@ shipped that have no invocation path at all.
 
 - 📋 [3D_E-0848] **Readability review: Python tools findings and possible bugs to work through.**
   0 high, 11 medium, 10 low; 9 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-26-tools-python.md, leads.md, message-1.md.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 2 prior findings shown fixed (a few only in part; the
+  report says which): tools/fps_floor.py:38 MEDIUM (prior lane-26,
+  3D_E-0848); tools/asset_prep/split_tree_packs.py:103 MEDIUM (prior
+  lane-26, 3D_E-0848). Still open, re-found as 9 findings: R-32-2,
+  R-32-3, R-32-4, R-32-5, R-32-6, R-32-9, R-32-13, R-32-14, R-32-16.
   **Layman:** A cold read of the Python tools found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7112,6 +7368,9 @@ shipped that have no invocation path at all.
 - 📋 [3D_E-0849] **Readability review: cursor bridge findings and possible bugs to work through.**
   0 high, 2 medium, 7 low; 7 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-27-tools-ts.md, leads.md, message-1.md.
   User decided 2026-11-01: leave path normalising until the bridge is next worked on.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): no prior finding shown fixed. Still open, re-found as
+  1 finding: R-32-8.
   **Layman:** A cold read of the cursor bridge tool found small issues and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
@@ -7121,6 +7380,10 @@ shipped that have no invocation path at all.
   1 high, 6 medium, 13 low; 7 possible bugs, unchecked. Do not re-review: fold in directly with close-findings. Files: Vestige_private/readability-2026-10-31/lane-28-shell-build.md, leads.md, message-1.md.
   2026-11-01: HIGH single-edit comments fixed. Rest of the list open.
   User decided 2026-11-01: a deletion-only commit needs a CHANGELOG entry only when a user could notice the removal.
+  2026-12-03 full review (docs/private/reviews/2026-12-03/04-review-
+  readability.md): 1 prior finding shown fixed: scripts/final_launch_sweep.sh:12
+  HIGH (prior lane-28, 3D_E-0850). Still open, re-found as 7 findings:
+  R-31-5, R-31-6, R-31-7, R-31-8, R-31-16, R-32-11, R-32-12.
   **Layman:** A cold read of the scripts and build files found comments that mislead and possible bugs to check.
   Kind: review-fix.
   Source: review-readability 2026-10-31 at 7b2a81d.
