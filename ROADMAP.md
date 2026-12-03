@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1022 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1359 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -8956,6 +8956,8777 @@ shipped that have no invocation path at all.
   Kind: investigate.
   Source: 3D_E-0816 floor reading 2026-11-29.
   Lanes: renderer, profiler.
+
+### Full-codebase review, 2026-12-03
+
+Every finding from the 2026-12-03 review (code, tests, delivery, readability,
+documents, dependencies, static analysis), merged, deduplicated and verified.
+Order: security, bugs and broken features, performance, dependencies, wiring in
+the experimental features, then small findings grouped by area and review type.
+Each item names its review type in its body. Security items have neutral titles;
+their details stay private until the fix ships (SECURITY.md). Fixes go in one
+area batch per session, each proven by a test that fails first, with no push
+until every batch is done.
+
+- 📋 [3D_E-1023] **Security hardening in the audit tool (review finding C-001).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-001) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1024] **Security hardening in the build, CI and packaging (review finding C-002).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-002) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1025] **Security hardening in the renderer and shaders (review finding C-003).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-003) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1026] **Security hardening in the audio (review finding C-004).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-004) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1027] **Security hardening in the environment (review finding C-005).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-005) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1028] **Security hardening in the renderer and shaders (review finding C-006).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-006) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1029] **Security hardening in the resources, loaders and utils (review finding C-007).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-007) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1030] **Security hardening in the scene (review finding C-008).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-008) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: scene.
+
+- 📋 [3D_E-1031] **Security hardening in the cursor bridge (review finding C-009).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-009) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: cursor-bridge.
+
+- 📋 [3D_E-1032] **Security hardening in the audio (review finding C-010).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-010) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1033] **Security hardening in the editor (review finding C-011).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-011) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1034] **Security hardening in the renderer and shaders (review finding C-012).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-012) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1035] **Security hardening in the renderer and shaders (review finding C-013).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-013) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1036] **Security hardening in the scripting (review finding C-014).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-014) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: scripting.
+
+- 📋 [3D_E-1037] **Security hardening in the resources, loaders and utils (review finding C-015).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-015) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1038] **Security hardening in the cursor bridge (review finding C-016).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (C-016) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: cursor-bridge.
+
+- 📋 [3D_E-1039] **Security hardening in the core and app (review finding U-B02-5).**
+  Review type: Codebase. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (U-B02-5) and stay
+  private until the fix ships (SECURITY.md). Done when: a test fails
+  before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1040] **Security hardening in the release workflow (review finding CC-zizmor-ti).**
+  Review type: Debt. Details are kept in
+  docs/private/reviews/2026-12-03/02-review-code.md (Tool findings
+  judged, zizmor) and stay private until the fix ships (SECURITY.md).
+  Done when: the workflow check passes with no such finding.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1041] **Security update for a third-party library (review finding DEP-01).**
+  Review type: Debt. Details are kept in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md (DEP-01) and
+  stay private until the fix ships (SECURITY.md). Done when: a test
+  fails before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1042] **Security update for a third-party library (review finding DEP-02).**
+  Review type: Debt. Details are kept in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md (DEP-02) and
+  stay private until the fix ships (SECURITY.md). Done when: a test
+  fails before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1043] **Security update for a third-party library (review finding DEP-03).**
+  Review type: Debt. Details are kept in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md (DEP-03) and
+  stay private until the fix ships (SECURITY.md). Done when: a test
+  fails before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1044] **Security update for a third-party library (review finding DEP-04).**
+  Review type: Debt. Details are kept in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md (DEP-04) and
+  stay private until the fix ships (SECURITY.md). Done when: a test
+  fails before the fix and passes after.
+  **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
+  Kind: security.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1045] **A build from the public source has the meadow trees.**
+  Review type: Codebase. Finding D-01 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: public assets: `glTF: cannot stat file:
+  …/nature/gameready/birch/birch_birch_4_lod0.gltf`, `Tree renderer: 9
+  species loaded`, `Meadow tree species failed to load; trees skipped`,
+  `Meadow trees placed: 0`. Local assets: `10 species loaded`, `Meadow
+  trees placed: 69`.
+  Fix: ship the birch model under
+  `assets/models/nature/gameready/birch/` with its licence row, or drop
+  birch from the public species list; make a missing species skip only
+  that species. A ctest that loads the meadow from tracked files only
+  would have caught it. Not on the roadmap (queries "birch",
+  "nature_local").
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Anyone building from the public source, and the next release, gets a meadow with no trees because the tree models are missing.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1046] **Quit to Desktop, the main-menu Quit and Esc on the main menu close the game.**
+  Review type: Codebase. Finding D-02 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: log `[UISystem] QuitToDesktop: Paused -> Exiting` (and `MainMenu
+  -> Exiting`). The menu disappears, the meadow keeps drawing, the
+  process keeps running until demoreel stops it (recordings continue 6+
+  s after the click). Nothing reads `GameScreen::Exiting`: the only uses
+  are engine/core/engine.cpp:1002 (ignored in the Esc switch) and
+  engine/systems/ui_system.cpp:368 (builds nothing).
+  Fix: when the screen becomes Exiting, stop the main loop (`m_isRunning
+  = false`). Add an engine-level test that the Exiting transition ends
+  the run. Not on the roadmap.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Choosing Quit leaves the menu gone but the game still running, so you must kill it by hand.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1047] **New Walkthrough and Continue in the main menu start the walkthrough.**
+  Review type: Codebase. Finding D-03 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: log `NewWalkthrough: MainMenu -> Loading`; the menu disappears
+  and the frozen meadow shows; Esc produces no further screen change.
+  `GameScreenIntent::LoadingComplete` has no production sender (only
+  engine/editor/panels/ui_runtime_panel.cpp:33, a debug panel).
+  Fix: send LoadingComplete after the scene is ready (or go straight to
+  Playing). Not on the roadmap.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Clicking New Walkthrough or Continue just shows a frozen meadow and nothing else happens.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1048] **Pause-menu Save, Save As and Load work.**
+  Review type: Codebase. Finding D-04 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: the button highlights; no log line, no file, no message.
+  engine/ui/menu_prefabs.cpp:232–239 leaves them without an intent on
+  purpose.
+  Fix: disable or hide them until saving exists, or label them "coming".
+  Also covers: C-264.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** These pause-menu buttons light up when clicked but save and load nothing.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1049] **An installed copy of the engine finds its assets and opens normally.**
+  Review type: Codebase. Finding D-05 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: a "pick a folder" file dialog instead of the editor.
+  app/CMakeLists.txt:35–41 installs only `bin/vestige`,
+  `bin/vestige-editor` and the `.desktop`;
+  engine/utils/asset_locator.cpp:56–60 looks for
+  `<prefix>/share/vestige/assets`, which nothing installs.
+  Fix: `install(DIRECTORY ${CMAKE_BINARY_DIR}/bin/assets DESTINATION
+  share/vestige)`, and exclude third-party install rules
+  (`EXCLUDE_FROM_ALL` on the FetchContent deps).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** After installing the engine, it asks you to pick a folder instead of starting, because it cannot find its files.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1050] **Opening a .scene file from the desktop loads it in the editor.**
+  Review type: Codebase. Finding D-06 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: exit 2, `Unknown argument: …/foo.scene`.
+  app/cli_args.cpp:381–387 rejects every bare argument; only `--scene
+  PATH` loads a file. No MIME type definition for
+  `application/x-vestige-scene` ships either.
+  Fix: accept a single positional path as `--scene`, or change `Exec=`
+  to `vestige-editor --scene %f` (and drop `%f` handling when none is
+  given). Ship a shared-mime-info XML or drop the MimeType line.
+  Also covers: C-269, C-367.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Double-clicking a scene file fails with an error instead of opening it.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1051] **The welcome wizard stays dismissed once the update question is answered.**
+  Review type: Codebase. Finding D-08 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: control: `onboarding.hasCompletedFirstRun: true`. After
+  answering "No": `{"hasCompletedFirstRun": false, "completedAt": ""}`
+  and `updates.mode: "off"`; on relaunch "Welcome to Vestige" opens
+  again.
+  Fix: keep one Settings owner (sync onboarding into the editor's
+  applied/pending copies, or have the wizard go through SettingsEditor).
+  Test: wizard close, then update answer, then reload from disk. Not on
+  the roadmap.
+  Also covers: C-021.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The first-run welcome wizard returns on every launch after you answer the update question.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1052] **Player Settings has a language choice.**
+  Review type: Codebase. Finding D-09 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: the player modal has Display, Audio, Controls, Accessibility
+  only; the editor Settings window has a "Language" tab. A `--player`
+  user can change language only by editing settings.json. The tables
+  themselves work: German and Hebrew screens render (Hebrew glyphs
+  right-to-left in each string; the layout stays left-to-right).
+  Fix: add a Language row to the player Accessibility or Display page.
+  Not on the roadmap (3D_E-0759 shipped without it).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Players in the game cannot change the language; only the editor offers it.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1053] **Visual scripting and the 2D features are fully working, not empty shells.**
+  Review type: Codebase. Finding D-10 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: README row to "Editor shell; authoring and runtime planned
+  (3D_E-S0042)" and the node count; for 2D, either wire
+  `SpriteSystem::render` into the frame and step the 2D controller, or
+  mark the 9F slices partial on the roadmap and README.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Visual scripting and 2D tools are advertised but only partly connected, so they do little for a user.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1054] **IK, animation state machines, rigid bodies and joints are live in the engine.**
+  Review type: Codebase. Finding D-11 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: README rows to name what a user can reach today; an "Add
+  Component" menu (D-12) is the missing entry for most of these.
+  Also covers: C-169, C-170.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** These features exist as code but nothing turns them on, so users cannot use them.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1055] **The editor has an Add Component button.**
+  Review type: Codebase. Finding D-12 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: an Add Component combo in the Inspector driven by
+  ComponentSerializerRegistry.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** You cannot add a component to an object in the editor.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1056] **Music ducks under speech and captions show in shipped content.**
+  Review type: Codebase. Finding D-13 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: ship a default `mix_graph.json` with Voice→Music (and SFX→Ambient
+  if wanted) and say in the CHANGELOG that captions need a
+  `captions.json`; or ship one for the meadow sounds.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Music never lowers when someone speaks, and captions never appear in the game as shipped.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1057] **The distance-fade curve choice and Doppler pitch shift change what you hear.**
+  Review type: Codebase. Finding D-14 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: call `setDistanceModel` from the per-source state or remove the
+  combo; derive listener and source velocity from frame-to-frame
+  positions.
+  Also covers: C-400.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Choosing a sound fade curve does nothing, and moving sounds never change pitch.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1058] **Audio features work for every sound source, not only hand-placed emitters.**
+  Review type: Codebase. Finding D-15 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: README audio row to state these conditions, or route the other
+  sound kinds through the same per-source pass; link the ambient clock
+  to a scene time-of-day.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Several sound promises only work on emitters placed by hand, not on other sounds.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1059] **Notifications, interaction prompts and the UI Layout and theme panel work in the game.**
+  Review type: Codebase. Finding D-16 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: pass the runtime canvas and theme to the panel; push a toast from
+  at least one event (settings saved, screenshot taken); README row to
+  drop "interaction prompts" until something places one.
+  Also covers: C-039.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Pop-up notifications, prompts and theme settings are promised but never show up on screen.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1060] **Each accessibility setting has a visible or audible effect.**
+  Review type: Codebase. Finding D-17 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: README wording; nothing user-visible is wrong beyond the claim.
+  Also covers: C-168, C-038, C-416.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Some accessibility options can be switched on but change nothing for the player.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1061] **The Ultra quality setting looks better than High.**
+  Review type: Codebase. Finding D-18 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: README to say Ultra is reserved, or hide it from the dropdown.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Choosing Ultra gives exactly the same picture as High.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1062] **Every rendering feature can be turned on from a scene or a menu.**
+  Review type: Codebase. Finding D-19 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: a public demo or editor toggle for each, or mark them engine-only
+  in README/CHANGELOG.
+  Also covers: C-187.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Some graphics features exist but nothing a user can reach turns them on.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1063] **The Fog panel and UI Layout sit in sensible menus, and fog settings are saved.**
+  Review type: Codebase. Finding D-20 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: CHANGELOG menu path; serialize fog settings with the scene or
+  drop "per-scene".
+  Also covers: C-025.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Fog settings are lost on saving and two panels are in an odd menu.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1064] **Formula Workbench opens with its windows laid out side by side.**
+  Review type: Codebase. Finding D-21 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: only "Discover via PySR" is visible, over the other windows;
+  tools/formula_workbench/workbench.cpp sets no first-use position or
+  dock layout for "Template Browser", "Data Editor", "Fitting Controls"
+  and the rest, so they stack at ImGui's default spot. The repo root's
+  untracked `imgui.ini` hides this on the maintainer's machine.
+  Fix: a default dock layout (`DockBuilder`) on first launch.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Formula Workbench opens with every window piled on one spot, so you only see one.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1065] **Workbench 1.17.0 fitting options and the S0004 feature work in the real Workbench.**
+  Review type: Codebase. Finding D-22 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What:
+  Fix: expose them in "Fitting Controls", or say in the CHANGELOG they
+  are reference-harness features.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** These new Workbench features work only in the test setup, not for a person using it.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1066] **The main menu does not name a chapter the public build lacks.**
+  Review type: Codebase. Finding D-23 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: "CHAPTER I THE TABERNACLE" (assets/localization/en.json:9) over
+  the meadow. CHANGELOG.md:1731 (3D_E-0744) promised "no invented
+  session details". Version text "v0.1.76 OPENGL 4.5 MIT" is correct.
+  Fix: take the caption from the loaded scene's name, or drop it.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The main menu says Chapter I The Tabernacle over the meadow, though that content is not there.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1067] **Start empty and new templates show only the objects in the scene.**
+  Review type: Codebase. Finding D-24 in
+  docs/private/reviews/2026-12-03/03-verify-delivery.md.
+  What: the Hierarchy holds only Ground, Sun, Camera (or
+  `SideScrollerWorld`), but the viewport keeps drawing the meadow's
+  terrain, grass field and trees, which belong to the renderer rather
+  than the scene and are not cleared on scene replacement.
+  Fix: clear terrain, grass, foliage and tree renderers on scene
+  replacement (SceneUnloadedEvent), or make them scene entities.
+  Also covers: C-029, C-020, C-019.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A new empty scene still draws the meadow's terrain, grass and trees that are not in it.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: engine.
+
+- 📋 [3D_E-1068] **Sliders, dropdowns and key-binding rows show a focus ring when tabbed to.**
+  Review type: Codebase. Finding C-017 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/ui/ui_dropdown.cpp:146.
+  What: UISlider, UIDropdown and UIKeybindRow render no keyboard focus
+  ring; only UIButton and UICheckbox read `focused`. All three set
+  interactive = true, so the Tab walker puts them in tab order.
+  Impact: A keyboard-only player tabbing through Settings cannot see
+  which slider, dropdown or key binding is selected.
+  Fix: Draw the focusRingOffset/focusRingThickness accent border when
+  `focused` in all three render functions.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Keyboard-only players cannot see which slider, dropdown or key binding is selected in Settings.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: ui.
+
+- 📋 [3D_E-1069] **Scene music starts cleanly even if its sound channel was used before.**
+  Review type: Codebase. Finding C-018 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/audio/audio_music_player.cpp:151.
+  What: The music layer takes a pooled OpenAL source and queues buffers
+  on it without resetting state the previous owner left behind:
+  AL_LOOPING, AL_SOURCE_RELATIVE, AL_POSITION and rolloff. Neither
+  releaseSource nor claimFreeSource resets them.
+  Impact: If the channel last played a looping scene sound, the music
+  loops its first fraction of a second forever. Mono or ambisonic music
+  can also sound as if it is coming from the old sound's position.
+  Fix: In playLayer, set AL_LOOPING false, AL_SOURCE_RELATIVE true,
+  position and velocity to 0 and rolloff to 0 (or reset looping in
+  releaseSource).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Music can loop a tiny fraction of a second forever if the channel last played a looping sound.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1070] **Opening a scene with --scene no longer adds the meadow's pond and props.**
+  Review type: Codebase. Finding C-019 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/engine.cpp:1361.
+  What: setupDemoScene sets m_meadowSceneActive (:3132) before the
+  --scene load, and nothing clears it when the load succeeds. So
+  finalizeMeadowTerrain still runs after initializeAll, adding the Pond,
+  props and ambience to the user's loaded scene and reshaping the
+  terrain into the meadow.
+  Impact: Opening a scene with --scene (or baking its acoustics) shows a
+  pond, rocks and logs the scene never had, on meadow-shaped ground, and
+  the acoustic bake includes them.
+  Fix: Clear m_meadowSceneActive when the --scene load succeeds, or skip
+  setupDemoScene when startupScene is set.
+  Part of delivery failure D-24.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A scene opened from the command line shows a pond, rocks and logs that were never in it.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1071] **Choosing the demo scene in the first-run wizard gives the full meadow.**
+  Review type: Codebase. Finding C-020 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/engine.cpp:538.
+  What: The wizard's Apply-demo callback runs only setupDemoScene. Its
+  Scene::Replacement empties the scene and puts back only the Sun. The
+  pond, props and ambience come from finalizeMeadowTerrain, which only
+  start-up calls. From --biblical-demo, m_terrainEnabled also stays
+  false.
+  Impact: Choosing 'demo scene' in the first-run wizard gives an almost
+  empty meadow (sky and sun, no pond or props). From the biblical demo,
+  there is no ground at all.
+  Fix: In the callback, also run finalizeMeadowTerrain when the terrain
+  is initialised, and reset m_terrainEnabled to true.
+  Part of delivery failure D-24.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The wizard's demo scene is nearly empty, with just sky and sun and no pond or props.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1072] **Restore All Defaults keeps accessibility settings such as UI scale and high contrast.**
+  Review type: Codebase. Finding C-022 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/settings_editor.cpp:146.
+  What: restoreAllDefaults resets every category except onboarding and
+  schemaVersion. Accessibility (UI scale, high contrast, subtitles,
+  colour filter, photosensitive caps) and updates (mode, skippedVersion)
+  are reset too, which breaks design §5 item 7 and the accepted decision
+  5 ('Restore All Defaults spares Accessibility').
+  Impact: A partially-sighted user who clicks 'Restore All Defaults' in
+  the editor loses their 2.0x UI scale and high contrast straight away
+  (applied live), and for good after Apply. The update prompt also comes
+  back.
+  Fix: Save and restore m_pending.accessibility (and updates) across the
+  reset, as onboarding already is.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A low-vision user who clicks Restore All Defaults loses their large UI scale and high-contrast mode.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1073] **Undoing a gizmo drag on an imported model part returns it to where it was.**
+  Review type: Codebase. Finding C-023 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/editor.cpp:2157.
+  What: At drag start the gizmo saves position, rotation and scale. For
+  an entity with a matrix override (every imported glTF node), those are
+  stale defaults. The drag clears the override, and
+  TransformCommand::undo writes the stale values back and clears the
+  override again.
+  Impact: Drag an imported model part with the gizmo, press Ctrl+Z, and
+  it jumps to its parent's origin with no rotation instead of going back
+  to where it was.
+  Fix: At drag start, save the override matrix when hasMatrixOverride().
+  On drag end, push a CompositeCommand of ClearMatrixOverrideCommand(id,
+  saved) plus the TransformCommand, so undo puts the matrix back.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Dragging an imported model part and pressing Undo throws it to its parent's origin.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1074] **Clicking a recent scene whose file is gone shows an error and does not crash.**
+  Review type: Codebase. Finding C-024 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/file_menu.cpp:651.
+  What: `paths` is a reference to RecentFiles::m_paths. On a clean scene
+  a click runs handleUnsavedChanges -> proceedWithPendingAction ->
+  openRecentScene in the loop body. That calls removePath (file missing:
+  the vector shrinks) or addPath (erase+insert), so the range-for's
+  cached iterators go invalid and `path.string()` at line 661 can read a
+  destroyed element.
+  Impact: Clicking a recent scene whose file was moved or deleted can
+  make the editor read freed memory: a crash or garbage in the menu.
+  Fix: Record the clicked path, break out of the loop, and act on it
+  after the loop (or iterate over a copy).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Clicking a moved or deleted recent scene can crash the editor or show garbage.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1075] **A newly created empty entity can be undone, renamed, deleted and re-parented.**
+  Review type: Codebase. Finding C-026 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/hierarchy_panel.cpp:368.
+  What: Create Empty Entity attaches the new entity with
+  parent->addChild(), which never inserts it into Scene::m_entityIndex,
+  so every findEntityById lookup for it returns null.
+  Impact: After 'Create Empty Entity', undo does nothing, F2 rename,
+  delete and drag-reparent silently fail, and the Inspector cannot show
+  the new entity until the scene is reloaded.
+  Fix: Create it through Scene::createEntity, or call
+  scene->registerEntityRecursive(ptr) right after addChild.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** After Create Empty Entity, undo, rename, delete and drag-to-reparent silently do nothing.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1076] **Changes to mesh, camera, audio, pressure plate and texture filter fields can be undone.**
+  Review type: Codebase. Finding C-027 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/inspector_panel.cpp:403.
+  What: Mesh Renderer flags, Camera fields, every Audio Source field,
+  every Pressure Plate field and the texture filter are written straight
+  to the component without a CommandHistory entry, so they have no undo
+  and never mark the scene dirty.
+  Impact: Changing these fields cannot be undone. If they are the only
+  changes, quitting gives no 'unsaved changes' prompt and auto-save
+  skips them, so the work is lost.
+  Fix: Wrap each section in EditTracker/DragUndo and push a
+  ComponentPropertyCommand, as the Rigid Body section does.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** These field edits cannot be undone and do not count as unsaved changes when quitting.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1077] **Dragging a model from the Model Viewer into the scene places it.**
+  Review type: Codebase. Finding C-028 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/model_viewer_panel.cpp:266.
+  What: The 'Drag to Place' button emits a MODEL_PATH drag payload that
+  no drop target in the engine accepts.
+  Impact: Dragging a model from the Model Viewer into the scene does
+  nothing.
+  Fix: Accept MODEL_PATH in the viewport drop target and instantiate the
+  model, or remove the button.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Dragging a model out of the Model Viewer into the scene does nothing.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1078] **Saving a scene with a non-ASCII file name works on Windows.**
+  Review type: Codebase. Finding C-030 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/scene_serializer.cpp:696.
+  What: dump() with the default strict handler throws type_error 316 on
+  invalid UTF-8. The scene name is set from selectedPath.stem().string()
+  (file_menu.cpp:610), which is ANSI-code-page bytes under MSVC, so a
+  name like 'Café' is invalid UTF-8 and Save As throws with nothing
+  catching it.
+  Impact: On Windows, saving a scene under a non-ASCII file name stops
+  the editor, and the unsaved work is lost.
+  Fix: Build names from u8string() and dump with
+  error_handler_t::replace inside a try that returns success=false.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** On Windows, saving a scene with an accented or non-English name stops the editor and loses work.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1079] **The Environment brush Path mode paints paths.**
+  Review type: Codebase. Finding C-031 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/tools/brush_tool.h:40.
+  What: BrushTool::Mode::PATH is selectable in the Environment panel,
+  but neither stampAt nor endStroke has a PATH branch, so a Path-mode
+  stroke does nothing.
+  Impact: Choosing 'Path' in the Environment brush and painting silently
+  does nothing: no path, no error, no undo entry.
+  Fix: Remove 'Path' from the panel combo and the enum (paths have their
+  own PathTool), or implement PATH stamping.
+  Also covers: R-12-3.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Choosing Path in the Environment brush and painting does nothing at all.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1080] **Large cloths simulate on the graphics card when it is available.**
+  Review type: Codebase. Finding C-032 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/physics/cloth_component.cpp:25.
+  What: ClothComponent::setShaderPath has no production caller, so
+  m_shaderPath is always empty and the factory replaces any GPU choice
+  with the CPU backend; the GPU cloth path promised by the physics spec
+  never runs.
+  Impact: Large cloths always simulate on the CPU, with a log warning,
+  so the GPU cloth speed-up the engine was built for is never used.
+  Fix: Give ClothComponent the engine's shader directory by default, or
+  set it where engine.cpp creates the cloths.
+  Also covers: C-655.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Large cloths always run on the processor, so the faster graphics-card cloth is never used.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1081] **Footsteps, sound blocking and collisions use the real surface material of what they touch.**
+  Review type: Codebase. Finding C-033 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/physics/static_collider_bodies.cpp:66.
+  What: No body the running engine creates is tagged with a surface
+  material or entity id; user-data stays 0, which unpacks to
+  SurfaceMaterial::Default and entity 0.
+  Impact: Footsteps always play the default sound, audio occlusion
+  always uses the default wall material, and collision events name
+  entity 0, in every scene.
+  Fix: Give each static collider and the terrain collider a material and
+  entity id and call setBodyTags after createStaticBody.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Footsteps always sound the same and walls always block sound the same way, whatever they are made of.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1082] **SMAA anti-aliasing no longer feeds the sky colour into dynamic indirect light.**
+  Review type: Codebase. Finding C-034 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/renderer.cpp:1041.
+  What: In SMAA mode the neighbourhood pass binds m_taaSceneFbo, which
+  has 4 draw buffers with all colour masks writable, and glClear
+  overwrites attachments 1-3 (including the GI injection source att3)
+  with the clear colour; the dynamic-GI inject dispatched later in the
+  same endFrame reads att3.
+  Impact: With SMAA selected and dynamic GI on, the indirect bounce
+  light is fed the background/sky clear colour (or undefined data)
+  instead of this frame's direct lighting, so GI colours the scene
+  wrongly.
+  Fix: Dispatch the GI inject before the SMAA passes, or restrict
+  m_taaSceneFbo's draw buffer to GL_COLOR_ATTACHMENT0 for the SMAA
+  neighbourhood and god-ray writes and restore it afterwards.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** With SMAA and dynamic lighting on, bounce light picks up the sky colour and looks wrong.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1083] **Script variables meant to be shared across entities, scenes or saves are shared.**
+  Review type: Codebase. Finding C-035 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/scripting/script_context.cpp:227.
+  What: getVariable/setVariable send Entity, Scene, Application and
+  Saved scopes to the graph blackboard. ScriptInstance::initialize keeps
+  only GRAPH-scoped VariableDefs. The scene, app and entity blackboards
+  are never read or written by any caller.
+  Impact: Variables meant to be shared across entities, scenes or saves
+  are actually private to each graph instance and reset with it.
+  Non-graph variable defaults in a loaded script are dropped.
+  Fix: Route each scope to its owning blackboard (ScriptComponent /
+  ScriptingSystem) and add a scope pin to Get/SetVariable, or cut the
+  spec down to Flow and Graph.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Variables meant to be shared between objects or saves stay private to each script.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: scripting.
+
+- 📋 [3D_E-1084] **The On Destroy script node fires when its entity is destroyed.**
+  Review type: Codebase. Finding C-036 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/scripting/scripting_system.cpp:443.
+  What: OnDestroy subscribes to EntityDestroyedEvent, but no code in
+  engine/ ever publishes that event, so the node can never fire.
+  Impact: A script author who wires logic to 'On Destroy' gets nothing:
+  the logic silently never runs when the entity is removed.
+  Fix: Publish EntityDestroyedEvent(id) in Scene::removeEntity before
+  removal (and give the OnDestroy lambda the same re-entry guard the
+  other subscribe helpers have).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Script logic wired to On Destroy never runs.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: scripting.
+
+- 📋 [3D_E-1085] **Deleting a 2D physics object also removes its collider.**
+  Review type: Codebase. Finding C-037 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/systems/physics2d_system.cpp:325.
+  What: A 2D entity deleted mid-scene keeps its Jolt body:
+  Scene::removeEntity never notifies Physics2DSystem,
+  update()/syncTransforms skip the missing entity without reaping it,
+  and onSceneUnload only visits surviving entities, so the body and its
+  m_bodyByEntity entry live until shutdown().
+  Impact: After deleting a 2D physics object in the editor or from a
+  script, an invisible collider stays in the world. Other objects bump
+  into it, and it persists across scene changes until the engine closes.
+  Fix: In update(), destroy the body and erase the entry when
+  findEntityById returns null, and have onSceneUnload destroy every
+  entry left in m_bodyByEntity.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** After deleting a 2D object, an invisible collider stays behind and still blocks things.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: systems.
+
+- 📋 [3D_E-1086] **Captions stay readable over bright scenery and follow high-contrast mode.**
+  Review type: Codebase. Finding C-038 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/ui/subtitle_renderer.cpp:21.
+  What: The caption plate is a fixed 50%-alpha black, and styleFor does
+  not consult UITheme, so high-contrast mode never reaches captions.
+  Over a white scene the plate blends to mid-grey: my own calculation
+  gives white text about 4.0:1 and amber narrator text about 1.57:1,
+  below the 4.5:1 in spec line 519.
+  Impact: Over bright scenery, captions (on by default) can be hard or
+  impossible to read, especially narrator lines, and turning on high
+  contrast does not help.
+  Fix: Make the plate opaque or at least 0.85 alpha, and let
+  high-contrast mode override the plate and text colours.
+  Part of delivery failure D-17.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Captions can be hard to read over a white scene, and high-contrast mode does not help.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: ui.
+
+- 📋 [3D_E-1087] **Notifications the game pushes appear as on-screen toasts.**
+  Review type: Codebase. Finding C-039 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/ui/ui_notification_toast.cpp:157.
+  What: Nothing copies NotificationQueue entries into the HUD toast
+  widgets. UISystem::update only calls m_notifications.advance, so the
+  toasts built by buildDefaultHud keep alpha 0 and render nothing.
+  Impact: A game that pushes notifications as ui_system.h documents sees
+  no toast on screen. The engine itself pushes none today.
+  Fix: In UISystem::update, after advance(), call updateFromNotification
+  on each HUD toast slot from m_notifications.active(), and zero the
+  alpha of unused slots.
+  Part of delivery failure D-16.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A game that sends notifications never shows them on screen.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: ui.
+
+- 📋 [3D_E-1088] **A freshly updated Windows editor that crashes soon after start is not rolled back to nothing.**
+  Review type: Codebase. Finding C-040 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/update/update_installer.cpp:345.
+  What: The Windows swap helper's rollback deletes the new install
+  whenever the new build exits non-zero within 20 s. But the new build
+  has already deleted <install>.old 3 s after starting, so the following
+  Rename-Item of $old fails and no install is left.
+  Impact: A Windows user whose freshly updated editor crashes between
+  about 3 and 20 seconds after starting is left with no Vestige folder
+  at all, and the helper cannot start anything.
+  Fix: In the catch block, delete $Install only when Test-Path $old
+  succeeds, and stop cleanupAfterUpdate deleting .old until the helper's
+  window has closed (e.g. let the helper delete .old on success).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A Windows user whose updated editor crashes within 20 seconds can be left with no working install.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: update.
+
+- 📋 [3D_E-1089] **A scene or prefab with one wrongly typed field loads with a warning, not a shutdown.**
+  Review type: Codebase. Finding C-041 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/utils/entity_serializer.cpp:225.
+  What: nlohmann's value()/get<> throw json::type_error on a wrong-typed
+  field. Nothing between deserializeEntityRecursive and app/main.cpp
+  catches it. In a scene load the old scene has already been cleared
+  (`replacement.emplace(scene)`).
+  Impact: Opening a scene or prefab with one wrongly typed field (e.g.
+  "constant":"x") shuts the whole engine down with "Engine stopped on an
+  error", losing unsaved editor work. A bad startup scene stops the
+  engine from starting.
+  Fix: Wrap each `entry->deserialize(...)` call
+  (entity_serializer.cpp:1000) in try/catch(const
+  nlohmann::json::exception&), log it, skip that component and count a
+  warning.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Opening a scene with one wrongly typed value shuts the whole engine down.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1090] **Spiral stairs placed in the editor are visible from outside and above.**
+  Review type: Codebase. Finding C-042 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/utils/procedural_mesh.cpp:790.
+  What: In generateSpiralStairs the tread, riser, inner-edge and
+  outer-edge quads are wound clockwise relative to their normals (the
+  tread's geometric normal works out to (0,-(ro-ri)·ro·sinΔ,0), pointing
+  down, against a +Y normal), unlike generateStraightStairs.
+  Impact: Spiral stairs placed in the editor are back-face culled from
+  outside: the treads vanish when seen from above and the staircase
+  renders inside-out.
+  Fix: Reverse the vertex order of the spiral quads (or mirror the angle
+  direction) so each is CCW seen from its normal side.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Spiral stairs appear to vanish from above because their faces point the wrong way.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1091] **A CVE affecting all versions of a dependency is reported as affecting it.**
+  Review type: Codebase. Finding C-043 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/audit/lib/tier5_nvd.py:186.
+  What: A vulnerable cpeMatch with version '*' and no range bounds
+  (meaning all versions) is turned into exact=None, so version_in_range
+  returns False (:124) and cve_affects_version returns False.
+  Impact: A CVE that affects every version of a dependency is labelled
+  '[unaffected@X]' and sorted last in the audit report, so a real
+  vulnerability looks like noise.
+  Fix: Treat '*' with no bounds as affected, and return None (unknown)
+  for '-' or an unparseable version.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The dependency audit labels a vulnerability that hits every version as not affecting us.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1092] **A network failure or rate limit in the CVE check is not recorded as no vulnerabilities.**
+  Review type: Codebase. Finding C-044 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/audit/lib/tier5_nvd.py:277.
+  What: No back-off happens; query_nvd returns [] on 429, any HTTP or
+  network error or an oversize body, and run_nvd_queries caches that []
+  as a fresh result for cache_ttl.
+  Impact: One network outage or rate limit makes every dependency read
+  as 'no CVEs' for up to 7 days.
+  Fix: Return None or raise on failure, never cache it, and retry a 429
+  after a delay.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** One network outage makes every dependency look clean for up to a week.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1093] **The nightly audit runs its CVE lookups even without the web-search library.**
+  Review type: Codebase. Finding C-045 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/audit/lib/tier5_research.py:95.
+  What: run() returns before the NVD block (:158-164) whenever
+  ddgs/duckduckgo-search is not importable, though NVD needs only
+  urllib.
+  Impact: The nightly full audit, whose header says it does daily CVE
+  research, runs no NVD query at all; the report only says the search
+  library is missing.
+  Fix: Call run_nvd_queries whether or not DDGS or the web query list is
+  present.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The nightly audit says it does CVE research but runs no CVE lookup when one library is missing.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1094] **A corrupt Workbench fit-history file is kept, not replaced by a single new entry.**
+  Review type: Codebase. Finding C-046 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/formula_workbench/workbench.cpp:1574.
+  What: FitHistory::load() clears m_entries and returns false on a
+  corrupt or different-schema_version file; the return value is ignored
+  and export then calls record()+save(), replacing the file with a
+  single entry.
+  Impact: A developer's whole fit history is silently and permanently
+  replaced by one entry on the next export after the file gets damaged
+  or comes from a newer workbench.
+  Fix: If load() returns false, skip the history write (or copy the file
+  to .bak first) and say so in the status bar.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A damaged fit-history file makes the next export silently erase your whole fit history.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1095] **One wrongly typed value in the sound bank file no longer stops the engine from starting.**
+  Review type: Codebase. Finding C-047 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/audio/procedural/material_sound_bank.cpp:57.
+  What: nlohmann value() throws type_error on a wrong-typed key, or when
+  a modes element is not an object (:66). applyDoc and loadFromFile
+  catch nothing, and JsonSizeCap catches only parse errors. Correction:
+  the error is caught by main()'s catch(std::exception)
+  (app/main.cpp:39), which logs a fatal error and returns 1, so this is
+  a fatal startup error rather than an uncaught crash.
+  Impact: One badly typed value in the sound bank file stops the engine
+  from starting, although the code comments say a bad bank is harmless.
+  Fix: Parse into a local copy inside try/catch(const
+  nlohmann::json::exception&), check is_number()/is_object() before
+  value(), and swap the copy in only on success.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A single bad value in the sound bank file stops the engine from starting.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1096] **A malformed or hostile .scene file shows an error instead of stopping the editor.**
+  Review type: Codebase. Finding C-048 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/scene_serializer.cpp:479.
+  What: nlohmann json::value() throws type_error when the key exists
+  with the wrong type. Only parse_error is caught (line 70), so a scene
+  with e.g. "format_version":"3" throws out of the editor. The same
+  applies at line 507 (name), the music block (326, 336, 337; reached
+  after the scene was already replaced) and readMetadata 585-591
+  (reached from saveScene over an existing file and from the recovery
+  modal).
+  Impact: Opening a malformed or hostile .scene file makes the editor
+  stop with a fatal error, and any unsaved work is lost.
+  Fix: Check is_number_integer()/is_string() before each value(), or
+  wrap the envelope and music reads in try/catch(const json::exception&)
+  and return success=false.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Opening a malformed scene file crashes the editor and loses unsaved work.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1097] **Bad foliage or density values in a scene show a load error and do not stop the editor.**
+  Review type: Codebase. Finding C-049 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/environment/foliage_chunk.cpp:334.
+  What: std::stoul on a non-numeric key, get<float>() on non-number
+  pos/tint/rot elements, item.value(...) on a mistyped field, and
+  DensityMap::deserialize's j.value/get<float> all throw; nothing on the
+  loadScene path catches them (scene_serializer's only catch is
+  parse_error in openAndParseSceneJson; engine.cpp:466 and
+  file_menu.cpp:562 have no try).
+  Impact: One bad value in a scene's foliage or density data makes the
+  whole editor/game stop (main.cpp logs 'Engine stopped on an error' and
+  exits), losing unsaved work, instead of skipping the bad entry.
+  Fix: Type-check values (is_number/is_string, std::from_chars for the
+  key) or wrap FoliageManager::deserialize in try/catch that logs and
+  skips.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** One bad value in a scene's foliage or density data stops the whole program.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1098] **A terrain with zero or negative spacing opens safely and the brush does not freeze the editor.**
+  Review type: Codebase. Finding C-050 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/environment/terrain.cpp:580.
+  What: spacingX/spacingZ/heightScale are read from scene JSON
+  (deserializeSettings) and never validated; validateJsonConfig checks
+  only width/depth/gridResolution/maxLodLevels, and initialize checks
+  only width/depth>=3. spacingX<=0 (or tiny) makes the raycast for-loop
+  never reach maxDist; spacing 0 also divides by zero in worldToTexel
+  and casts inf/NaN to int in getHeight (UB).
+  Impact: Opening a scene whose terrain has "spacingX": 0 (or negative)
+  and turning on the terrain brush freezes the editor permanently;
+  height queries on that terrain return garbage.
+  Fix: Reject non-finite or <= epsilon spacingX/spacingZ and non-finite
+  heightScale in validateJsonConfig and initialize.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Opening a scene with zero terrain spacing and using the brush freezes the editor.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1099] **Rebuilding an older release does not become the latest release.**
+  Review type: Codebase. Finding C-051 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: .github/workflows/release.yml:487.
+  What: A workflow_dispatch rebuild of an older tag, which RELEASING.md
+  § Rebuilding an existing tag documents, reaches the publish job and
+  marks that older release as Latest.
+  Impact: After rebuilding an old version, the GitHub 'latest' download
+  page, the AppImage zsync channel and the engine's update check all
+  point at the old release instead of the newest one.
+  Fix: Pass --latest only when TAG is the highest v* tag, otherwise
+  --latest=false.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Rebuilding an old version makes it the one shown on the latest-download page and update channel.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1100] **Cut-out models such as fences and leaf cards cast shadows shaped like their visible parts.**
+  Review type: Codebase. Finding C-052 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/shadow_depth.frag.glsl:44.
+  What: The directional shadow caster has no alpha test, and the shadow
+  pass does not filter out MASK materials. Cut-out glTF materials
+  therefore write their whole quad into the depth and flux maps.
+  point_shadow_depth.frag has no alpha test either.
+  Impact: Fences, leaf cards and other cut-out models cast solid
+  rectangular shadows and wrong bounce light.
+  Fix: Add u_alphaMode/u_alphaCutoff and a texture-alpha discard to
+  shadow_depth.frag and point_shadow_depth.frag, and set them per batch
+  in the shadow pass.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Fences and leaf cards cast solid rectangular shadows and give wrong bounce light.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1101] **Switching animation clips resets limbs and facial shapes that the new clip does not move.**
+  Review type: Codebase. Finding C-053 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/animation/skeleton_animator.cpp:582.
+  What: playIndex/crossfadeToIndex never reset the local T/R/S or
+  morph-weight buffers, and advanceAndSample writes only channels the
+  new clip animates, so joints the new clip does not animate keep the
+  previous clip's pose.
+  Impact: In the editor's model viewer, switching from one clip to
+  another can leave limbs or facial weights frozen in the old clip's
+  pose instead of the rest pose.
+  Fix: On a clip change, reset local T/R/S from each joint's bind
+  transform and morph weights from their defaults before sampling.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** In the model viewer, switching clips can leave limbs or faces frozen in the old pose.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: animation.
+
+- 📋 [3D_E-1102] **A sound that fails to start is not retried every frame.**
+  Review type: Codebase. Finding C-054 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/audio/audio_engine.cpp:893.
+  What: An auto-play source that fails to start is retried every frame
+  with no backoff or failure cache. A failed reverb IR load is likewise
+  retried each frame, because m_attachedIrPath is not updated.
+  Impact: One missing, corrupt or over-long clip, or a full source pool,
+  causes repeated file work and log lines every frame. The caption
+  announcer is also called on every try; whether captions de-duplicate
+  was not checked.
+  Fix: Remember failed paths until a flush or path change, and back off
+  retries when the source pool is full.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** One missing or broken clip, or a full voice pool, causes repeated file work and log spam each frame.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1103] **Scene music retries when no sound channel was free at its start.**
+  Review type: Codebase. Finding C-055 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/audio/audio_music_player.cpp:160.
+  What: When acquireSource returns 0 (pool full, nothing lower priority
+  to evict), the layer is still marked active, never retries, and
+  update() takes the headless wall-clock branch, decoding chunks that
+  are thrown away.
+  Impact: Scene music can stay silent for the whole scene if many sounds
+  are playing when it starts, while still spending CPU on decoding.
+  Fix: Leave active=false when no source is granted, or retry
+  acquireSource in update.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Scene music can stay silent for the whole scene if the channels were all busy at the start.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1104] **One mistyped value in settings.json no longer resets every setting.**
+  Review type: Codebase. Finding C-056 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/settings.cpp:1093.
+  What: A json::exception from fromJson (e.g. "vsync": 1) makes
+  loadFromDisk return defaults with MigrationError and no .corrupt copy.
+  The log even says the file is left untouched, but nothing stops a
+  later save from overwriting it.
+  Impact: One mistyped value in settings.json silently resets every
+  setting. Because defaults have onboarding unfinished, the first-run
+  wizard re-opens, and closing it saves the defaults over the user's
+  real file, so the whole file is lost with no copy.
+  Fix: Write a .corrupt (or .bak) copy for every non-Ok load status, and
+  ideally catch type errors per field instead of per file.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A single wrong value in the settings file silently resets all your settings and the wizard returns.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1105] **Undoing Ctrl+G grouping puts the objects back in their original order.**
+  Review type: Codebase. Finding C-057 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/commands/group_entities_command.cpp:153.
+  What: Undo re-inserts children at sibling indices saved before any
+  child was removed, in reverse selection order. That is right only when
+  the selection lists siblings last-to-first, so the usual first-to-last
+  selection scrambles their order.
+  Impact: Group a few objects with Ctrl+G and undo: they come back under
+  the right parent but in a different order in the Hierarchy panel.
+  Fix: Re-insert the children in ascending oldSiblingIndex order within
+  each parent.
+  Also covers: R-09-14.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** After undoing a group, the objects return under the right parent but in a different order.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1106] **Grouping imported model parts does not make them jump.**
+  Review type: Codebase. Finding C-058 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/commands/group_entities_command.cpp:98.
+  What: For a child with a matrix override, only position is rewritten,
+  and the override ignores position. The matrix, which was relative to
+  the old parent, now applies under a group placed at the centroid.
+  Impact: Grouping imported model parts makes them jump: each moves by
+  the group's offset, plus the old parent's transform if it had one.
+  Fix: For override children, set the override to inverse(groupWorld) *
+  oldWorldMatrix, and save and restore the old override for undo and
+  redo.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Grouping imported model parts makes each one move away from where it was.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1107] **A failed crash recovery keeps the autosave file.**
+  Review type: Codebase. Finding C-059 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/file_menu.cpp:929.
+  What: When recovery fails for any reason (newer format after a
+  downgrade, stat or open error, a missing header), the autosave, which
+  is the only copy of the unsaved work, is deleted.
+  Impact: If crash recovery fails once, the user's unsaved work is gone
+  for good.
+  Fix: Keep the autosave (or rename it to .failed) and tell the user,
+  instead of deleting it.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** If crash recovery fails once, the autosave is thrown away and the unsaved work is gone.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1108] **Using the wizard from the Help menu asks before discarding unsaved edits.**
+  Review type: Codebase. Finding C-060 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/first_run_wizard.cpp:105.
+  What: The wizard can be reopened from the Help menu. Its Start empty,
+  Show demo and Create actions replace the scene with no unsaved-changes
+  check and leave FileMenu's scene path, music, foliage and terrain as
+  they were.
+  Impact: Using the wizard from Help on an edited scene discards the
+  edits without asking, and the next Ctrl+S overwrites the previously
+  opened scene file.
+  Fix: Run the wizard's scene operations through
+  FileMenu::runAfterUnsavedCheck and a FileMenu new-scene reset.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Using the wizard from Help on an edited scene discards the edits without asking.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1109] **Importing a model marks the scene as changed, so quitting asks to save.**
+  Review type: Codebase. Finding C-061 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/import_dialog.cpp:191.
+  What: An import adds entities without a CommandHistory command or
+  markDirty, and FileMenu::isDirty reads only CommandHistory, so a clean
+  scene stays 'clean' after an import.
+  Impact: Import a model into a saved scene and quit: no save prompt and
+  no autosave, so the import is lost silently.
+  Fix: Run the import as a CreateEntityCommand or call
+  markUnsavedChange() after a successful import.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Importing a model into a saved scene and quitting gives no save prompt, and the import is lost.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1110] **Dragging a curve point adds one undo step, not hundreds.**
+  Review type: Codebase. Finding C-062 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/inspector_panel.cpp:1434.
+  What: While a curve handle is dragged, drawCurveEditor returns true
+  every frame. Its button is not tracked, so shouldCommit() is true
+  every frame and a particle undo command is pushed every frame. Speed
+  Curve at line 1445 is the same.
+  Impact: Dragging a curve point for about 3 seconds fills the 200-step
+  undo history with near-identical steps and pushes out all earlier undo
+  history. The saved-version-lost flag then keeps the scene dirty.
+  Fix: Bracket the curve and gradient editors with GroupUndo, or have
+  the widget report an active state the tracker can see.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Dragging a curve point for a few seconds floods the undo history and pushes real edits out.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1111] **Typing a width or height in Settings applies only when you finish typing.**
+  Review type: Codebase. Finding C-063 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/settings_editor_panel.cpp:234.
+  What: InputInt reports each keystroke, so partial numbers (1, 19, 192
+  while typing 1920) are applied to the live video mode. Height at the
+  next InputInt behaves the same.
+  Impact: Typing a new width or height in Settings can make the window
+  jump to a tiny or odd size, or switch display mode, before you finish
+  typing.
+  Fix: Hold the typed value locally and apply it on
+  IsItemDeactivatedAfterEdit, keeping the step buttons immediate.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Typing a new window size makes the window jump to tiny or odd sizes while you type.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1112] **Flatten Terrain, Reset Splatmap and the clear and fill buttons ask first and can be undone.**
+  Review type: Codebase. Finding C-064 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/terrain_panel.cpp:235.
+  What: Flatten Terrain, Reset Splatmap, Clear All Foliage and the
+  density map's Fill All and Clear All overwrite data at once, with no
+  confirmation and no CommandHistory entry.
+  Impact: One misclick wipes the whole terrain heightmap, splatmap,
+  foliage or density map, and Ctrl+Z cannot bring it back.
+  Fix: Wrap these actions in undoable commands, or at least add a
+  confirmation dialog.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** One misclick wipes the terrain, splatmap, foliage or density map, and Ctrl+Z cannot restore it.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1113] **Negative wall opening sizes and positions are refused when typed.**
+  Review type: Codebase. Finding C-065 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/tools/cutout_tool.cpp:212.
+  What: Typed negative width, sill height or xPosition reach WallOpening
+  unchanged (negative xOffset/yOffset or width<=0). readOpenings refuses
+  those, so the whole wall recipe fails to load.
+  Impact: A typed negative opening value produces a wall that disappears
+  entirely the next time the scene is opened.
+  Fix: Clamp the four fields (ImGuiSliderFlags_AlwaysClamp or std::clamp
+  in applyOpening) before building the WallOpening.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Typing a negative opening value makes the wall vanish the next time the scene is opened.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1114] **Typing 0 or a very large Samples per Segment in the path tool is clamped to a safe value.**
+  Review type: Codebase. Finding C-066 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/tools/path_tool.cpp:178.
+  What: Ctrl+click typed values are not clamped. A typed 0 makes the
+  preview compute 0/0 = NaN, which passes glm::clamp and reaches
+  static_cast<int>(std::floor(NaN)) in CatmullRomSpline::evaluate
+  (undefined). A saved value outside 1..64 is refused by
+  MeshRecipe::fromJson. A huge value makes the per-frame preview loop
+  and sample() reserve billions of points.
+  Impact: Typing 0 for Samples/Segment can crash or garble the preview.
+  Typing 65 or more builds a path that disappears when the scene is
+  reopened. A huge number can freeze the editor or exhaust memory.
+  Fix: Pass ImGuiSliderFlags_AlwaysClamp to the DragInt (or
+  std::clamp(samplesPerSegment, 2, 50) after it).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Typing 0 for Samples per Segment can crash the preview, and 65 or more makes the path vanish.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1115] **Typing 0 or a tiny stair step height is clamped to a safe value.**
+  Review type: Codebase. Finding C-067 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/tools/stair_tool.cpp:125.
+  What: A typed stepHeight of 0 makes getStepCount(), called every frame
+  by the panel, run static_cast<int>(std::round(totalHeight/0)) =
+  int(inf), which is undefined. The recipe stores the raw riseHeight, so
+  0, a negative, or more than 1024 steps is refused on load
+  (readLength>0, stepCountOk).
+  Impact: Typing 0 or a tiny step height shows a garbage step count, or
+  worse. The placed stairs look fine (the generator clamps internally)
+  but vanish when the scene is reopened.
+  Fix: Use ImGuiSliderFlags_AlwaysClamp on the stair fields, and refuse
+  placement when totalHeight/stepHeight > 1024.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Typing 0 for step height shows a garbage step count.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1116] **Terrain height lookups at the last row, column or off the map edge return the edge height.**
+  Review type: Codebase. Finding C-068 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/environment/terrain.cpp:135.
+  What: fx/fz are computed from the unclamped ix/iz, then ix/iz are
+  clamped; at tx==width-1 it returns texel width-2 instead of the edge,
+  and off-map queries return a repeating blend of the last two texels
+  rather than the clamped edge height spec §10 promises. getNormal
+  (157-163) has the same bug.
+  Impact: Objects or the camera standing on the last terrain row/column,
+  or off the map edge, get a slightly wrong height and normal.
+  Fix: Clamp tx/tz to [0,width-1] first, then derive ix (clamped to
+  width-2) and fx = tx - ix.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Objects or the camera on the map edge get a slightly wrong ground height.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1117] **Formulas using mod give the same result in the shader as in the Workbench fit.**
+  Review type: Codebase. Finding C-069 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/formula/codegen_glsl.cpp:110.
+  What: GLSL mod is floored (x - y*floor(x/y)); the evaluator the fitter
+  uses (expression_eval.cpp:76) and the C++ codegen use std::fmod, which
+  truncates, so the paths disagree for negative operands. mod(x,0) is
+  NaN in the evaluator and undefined in GLSL, with no SafeMath guard.
+  Impact: A formula using mod gives different results in the shader than
+  in the Workbench fit for negative inputs.
+  Fix: Add a SafeMath::safeMod with one defined semantics and a matching
+  GLSL prelude function, and emit it from both generators.
+  Also covers: R-15-11.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A formula using mod gives different results in the shader than in the fit for negative numbers.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: formula.
+
+- 📋 [3D_E-1118] **Exporting a formula that negates a negative constant produces valid code.**
+  Review type: Codebase. Finding C-070 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/formula/codegen_glsl.cpp:129.
+  What: negate wraps its argument as "(-" + arg + ")"; when arg is a
+  negative literal or inlined negative coefficient (floatLiteral gives
+  "-0.5"), the output is (--0.5), a pre-decrement on a literal. It is a
+  compile error in GLSL (and in C++ at codegen_cpp.cpp:119).
+  Impact: Exporting a formula that negates a negative constant or fitted
+  coefficient produces a shader (or header) that fails to compile.
+  Fix: Emit "(-(" + arg + "))" in both generators.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Exporting a formula with a negated negative constant gives code that does not compile or is wrong.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: formula.
+
+- 📋 [3D_E-1119] **Fitting a CSV whose columns do not match the formula shows an error and does not crash.**
+  Review type: Codebase. Finding C-071 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/formula/curve_fitter.cpp:32.
+  What: computeResiduals lets 'Undefined variable' (and 'dot')
+  exceptions escape from CurveFitter::fit/fitWeighted. The Workbench
+  imports any CSV header without checking it covers the formula's
+  inputs, and calls fit without a try.
+  Impact: Importing a CSV whose column names don't match the selected
+  formula's inputs, then pressing Fit Coefficients (or running
+  validation), crashes the Formula Workbench.
+  Fix: Catch std::runtime_error in fitWeighted and return
+  converged=false with statusMessage, or check input coverage in
+  Workbench::importCsv.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Importing a CSV with wrong column names and pressing Fit crashes the Workbench.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: formula.
+
+- 📋 [3D_E-1120] **Thin blocking props under 10 cm still stop the walker.**
+  Review type: Codebase. Finding C-072 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/physics/static_collider_bodies.cpp:59.
+  What: Any blocking prop with an axis under 10 cm total gets no
+  collision body, with no log line, and the CHANGELOG entry for this
+  change does not name the skip.
+  Impact: The walker passes straight through thin walls, panels, fences
+  and signs.
+  Fix: Build the box with a convex radius no larger than the smallest
+  half-extent (keeping a small positive floor), or at least log the skip
+  and name it in CHANGELOG.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The walker passes straight through thin walls, panels, fences and signs.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1121] **A missing or broken light-probe shader shows an error and does not crash the engine.**
+  Review type: Codebase. Finding C-073 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/light_probe.cpp:163.
+  What: If LightProbeManager::initialize fails (shader file missing or
+  fails to compile), its result is ignored. addProbe then skips
+  probe->initialize, so the probe keeps a null shader pointer and FBO 0,
+  and generateIrradiance dereferences null.
+  Impact: With a missing or broken irradiance/prefilter shader file, the
+  engine starts and then crashes while building the demo scene's tent
+  light probe.
+  Fix: Check m_initialized in addProbe/generateProbe (or the return of
+  initialize in Renderer) and have generateFromCubemap return with
+  m_ready=false when the shaders are null or m_captureFbo is 0.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** If a light-probe shader is missing, the engine starts and then crashes while placing probes.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1122] **Models with unusual surface data no longer show black or flickering speckles.**
+  Review type: Codebase. Finding C-074 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/mesh.cpp:84.
+  What: The final Gram-Schmidt pass normalises without a zero-length
+  guard. It produces NaN when the accumulated tangent is zero or
+  parallel to the normal: a vertex whose contributions cancel (mirrored
+  UVs), a vertex only in skipped or zero-area triangles, an unreferenced
+  vertex, or a file-supplied zero normal (line 80 normalises it to NaN).
+  Impact: Some models from glTF/OBJ files can show black or flickering
+  speckles. Because TAA reuses previous frames, those bad pixels can
+  smear or linger.
+  Fix: If length2 of the normal or the orthogonalised tangent is below
+  an epsilon, use the same perpendicular fallback as the degenerate-UV
+  branch (lines 50-53).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Some glTF and OBJ models show black or flickering speckles.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1123] **A script that spawns and destroys an entity in the same frame leaves nothing behind.**
+  Review type: Codebase. Finding C-075 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/scene/scene.cpp:265.
+  What: During an update, createEntity/duplicateEntity queue the attach
+  so the new entity has no parent; removeEntity checks the parent before
+  the deferral branch and returns false, so a same-frame
+  spawn-then-destroy is silently ignored.
+  Impact: A script that spawns an entity and destroys it in the same
+  frame leaves the entity alive in the scene permanently.
+  Fix: In removeEntity, when m_updateDepth > 0, push the id to
+  m_pendingRemovals before the parent check (the drain already handles
+  it after adds).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Spawning and destroying an entity in one frame leaves the entity alive in the scene.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: scene.
+
+- 📋 [3D_E-1124] **A failed script-file save leaves the previous file intact.**
+  Review type: Codebase. Finding C-076 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/scripting/script_graph.cpp:470.
+  What: Opening the ofstream empties the existing file. The stream state
+  after `file << toJson().dump(4)` is never checked (streams don't throw
+  by default), so a failed write still logs 'Saved' and returns true.
+  Impact: If a save fails (disk full, I/O error), the user's script file
+  is left empty or cut short while the editor clears its unsaved-changes
+  mark, so the work is lost.
+  Fix: Write to a temp file, flush, check good(), then rename it over
+  the original.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** If saving fails, for example on a full disk, your script file is left empty or cut short.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: scripting.
+
+- 📋 [3D_E-1125] **Greek and Hebrew captions wrap and cut at the right width.**
+  Review type: Codebase. Finding C-077 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/ui/subtitle.cpp:139.
+  What: wrapSubtitleText and truncateWithEllipsis measure line length in
+  UTF-8 bytes. With a 40-'char' limit and a 2-line cap, Greek and Hebrew
+  text (2 bytes per letter) gets about 20 letters per line and is cut
+  with an ellipsis at about 40 letters.
+  Impact: Players using Greek or Hebrew see captions wrapped at half
+  width and cut off early with '…'.
+  Fix: Count UTF-8 code points (skip continuation bytes) in
+  wrapSubtitleText and truncateWithEllipsis.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Greek and Hebrew captions wrap at half width and are cut off early.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: ui.
+
+- 📋 [3D_E-1126] **Morph-target animations with two or more targets play on skinned models.**
+  Review type: Codebase. Finding C-078 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/utils/gltf_loader.cpp:1469.
+  What: A `weights` output accessor is SCALAR with count = T·M. Setting
+  components = M and passing it to readFloatAccessor asks
+  validateAccessorData for count elements of 4·M bytes (stride 4·M),
+  i.e. T·M·M floats.
+  Impact: Morph-target (blend-shape) animations with two or more targets
+  on skinned models are silently dropped, or play garbage weights read
+  from unrelated buffer bytes.
+  Fix: Read the weights output with componentsPerElement = 1 and check
+  values.size() == T*M.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Blend-shape animations with two or more targets are silently dropped.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1127] **Spiral stairs show their undersides and end faces correctly.**
+  Review type: Codebase. Finding C-079 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/utils/procedural_mesh.cpp:807.
+  What: The quad labelled 'Bottom of tread' has all four corners at
+  angle1, so it is the vertical end face, yet it gets normal (0,-1,0).
+  No step has an underside face.
+  Impact: Seen from below, spiral stairs show holes, and the end faces
+  are lit as if they faced down.
+  Fix: Add a real underside quad at stepY with a -Y normal, and give the
+  angle1 end face a tangential normal with matching winding.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Seen from below, spiral stairs show holes, and end faces are lit wrongly.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1128] **A scan tier that crashes is reported as failed, not as a clean pass.**
+  Review type: Codebase. Finding C-080 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/audit/lib/runner.py:359.
+  What: Tiers 2/3/4/6 are added to tiers_run before they execute and an
+  exception is only logged (runner.py:370-371), so the report renders
+  'No pattern matches found.' / 'No subsystems flagged. Every discovered
+  engine/<name>/ directory has ... coverage'. A Tier-1 build exception
+  leaves tier1_summary {} and agent_playbook.py:71 defaults build_ok to
+  True.
+  Impact: A scan that crashed shows up in the report as a clean pass,
+  and the exit code can be 0.
+  Fix: Record failed tiers separately and show 'TIER FAILED' in the
+  report and the exit code.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A scan that crashed shows up as a clean pass and can exit with success.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1129] **A corrupt audit statistics file is kept and reported, not overwritten with an empty one.**
+  Review type: Codebase. Finding C-081 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/audit/lib/stats.py:170.
+  What: A schema mismatch or corrupt .audit_stats.json is logged and
+  replaced by an empty object, which the runner then saves over the
+  file; save_stats writes in place, not atomically.
+  Impact: The tool's accumulated per-rule history (used for
+  auto-demotion and self-triage) can be silently wiped by an older tool
+  version, a corrupt file, or an interrupted write.
+  Fix: On a load error, back up the file or refuse to save, and write
+  through a temp file plus os.replace.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The audit tool's accumulated per-rule history can be silently wiped.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1130] **Version numbers like 1.0.0-rc1 and 3.4 compare correctly in the CVE check.**
+  Review type: Codebase. Finding C-082 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/audit/lib/tier5_nvd.py:67.
+  What: Every digit run is kept, so '1.0.0-rc1' becomes (1,0,0,1)
+  despite the docstring (:57-59); unequal-length tuples compare wrongly,
+  e.g. pinned (3,4) < start (3,4,0).
+  Impact: A CVE whose range starts exactly at a pinned version written
+  with fewer parts (GLFW is pinned as '3.4') is tagged unaffected and
+  pushed to the bottom of the report.
+  Fix: Cut the string at the first '-' or '+', and zero-pad both tuples
+  to equal length before comparing.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Some pinned versions are compared wrongly, so a real vulnerability can be missed.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1131] **The cursor bridge's close-others command keeps the files you named on Windows.**
+  Review type: Codebase. Finding C-083 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/cursor_bridge/extension/src/extension.ts:98.
+  What: ide_close_others compares the caller's paths with Uri.fsPath as
+  exact strings. On Windows fsPath lowercases the drive letter (c:\...),
+  so a kept path written C:\... never matches and that tab is closed.
+  The same exact compare in groupShowing (:48) makes ide_focus fail and
+  ide_open_file open a duplicate tab.
+  Impact: On Windows, asking the AI to 'close everything except these
+  files' can close the very files you wanted kept. Focus can also fail
+  with 'not currently open'.
+  Fix: Normalise both sides through vscode.Uri.file(p).fsPath (and fold
+  case on Windows) before comparing.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** On Windows, asking the AI to close everything except some files can close the very files you wanted kept.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: cursor-bridge.
+
+- 📋 [3D_E-1132] **Benchmark data rows with nan, inf or trailing text are rejected.**
+  Review type: Codebase. Finding C-084 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/formula_workbench/benchmark.cpp:168.
+  What: std::stof accepts 'nan' and 'inf' and parses '1.5abc' as 1.5, so
+  these rows are kept, against the header (benchmark.h:79) which says
+  non-numeric cells drop the row. A NaN reaches the fit error;
+  computeAicBic's `sse <= 0.0` guard is false for NaN, so the AIC is
+  NaN, and the AIC comparator in rankBenchmarkEntries (line 366) is then
+  not a valid ordering for std::sort.
+  Impact: One bad cell silently corrupts every fit and leaderboard, in
+  both the GUI and the CLI. In the worst case sorting the leaderboard is
+  undefined behaviour.
+  Fix: Parse with stof(cell, &pos), require pos == cell.size() and
+  std::isfinite, and skip the row otherwise.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** One bad data cell silently corrupts every fit and leaderboard.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1133] **Dragging a formula template onto the Workbench node canvas adds it.**
+  Review type: Codebase. Finding C-085 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/formula_workbench/formula_node_editor_panel.cpp:246.
+  What: BeginDragDropTarget is called right after BeginChild with no
+  item in between. The last item is then the child's title bar, which
+  has zero height because child windows have no title bar, so it is
+  never hovered and the drop target never accepts.
+  Impact: Dragging a formula template from the catalog onto the node
+  canvas does nothing; only clicking it to load works.
+  Fix: Call BeginDragDropTarget after EndChild(), or use
+  BeginDragDropTargetCustom with the child's rectangle.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Dragging a template onto the canvas does nothing; only clicking it works.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1134] **Applying a preset to the library keeps the data points you loaded.**
+  Review type: Codebase. Finding C-086 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/formula_workbench/workbench.cpp:1019.
+  What: Apply Preset to Library re-runs selectFormula to refresh
+  coefficients, and selectFormula clears m_dataPoints and all
+  fit/visualisation state; undo restores coefficients only.
+  Impact: Applying a preset silently wipes the data points the user
+  loaded or typed in, and Undo does not bring them back.
+  Fix: After applyPreset, copy the formula's coefficients into
+  m_coefficients directly instead of calling selectFormula.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Applying a preset silently wipes your loaded data points and Undo does not bring them back.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1135] **A script that waits forever on a condition cannot grow memory without limit.**
+  Review type: Codebase. Finding C-087 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/scripting/script_instance.cpp:94.
+  What: The queue of waiting script actions has no cap. A
+  WaitForCondition triggered from OnUpdate whose condition never becomes
+  true adds one action every frame forever. Timeline and MoveTo accept
+  any finite Duration (isCountableDuration), so 1e30 never counts down
+  (1e30 - dt == 1e30) and never completes.
+  Impact: A badly built or crafted script slowly leaks memory, and the
+  per-frame cost of ticking the queue keeps growing.
+  Fix: Cap pending actions per instance (or one per node) and clamp
+  latent durations with the same 3600 s limit scheduleDelay uses.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A badly built script slowly leaks memory and slows every frame.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: scripting.
+
+- 📋 [3D_E-1136] **A water surface with wavelength 0 in a scene file renders safely.**
+  Review type: Codebase. Finding C-088 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/water.vert.glsl:43.
+  What: wavelength is loaded from the scene file with no check. A value
+  of 0 makes w infinite, and the sin/cos of phase then turn the vertex
+  position and normal into NaN.
+  Impact: A scene file with wavelength 0 makes that water surface
+  disappear or render as garbage.
+  Fix: Reject or clamp wavelength <= 0 at load (for example max(wl,
+  0.1)), and guard it in the shader with max(wl, 1e-3).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A scene file with wavelength 0 makes the water vanish or render as garbage.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1137] **The Room and cutout dialogs close when play mode starts.**
+  Review type: Codebase. Finding C-089 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/editor.cpp:1750.
+  What: The room and cutout dialogs are drawn after the EDIT-mode block
+  of drawPanels, so they also run in PLAY mode. There drawPanels gets a
+  null scene, and dereferencing it is undefined behaviour. toggleMode
+  does not close the tools.
+  Impact: Open Room Tool (Dimensions) or the cutout dialog, press Escape
+  to enter play mode, and the editor most likely crashes.
+  Fix: Draw both dialogs only when m_mode == EDIT and scene and
+  m_resourceManager are non-null, or cancel the tools in
+  setMode/toggleMode.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Opening the Room or cutout dialog and then pressing Escape to play can crash the editor.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1138] **Opening a scene with bad terrain settings does not keep the previous scene's terrain.**
+  Review type: Codebase. Finding C-090 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/scene_serializer.cpp:792.
+  What: The bool result is ignored; on validation failure the previous
+  scene's terrain stays live and the side-file heightmap/splatmap still
+  load into it if the size matches.
+  Impact: Opening a scene with bad terrain settings silently shows the
+  previous scene's terrain (possibly with the new scene's height data),
+  instead of reporting an error.
+  Fix: Check the return value; on failure, log a warning, reset or
+  disable the terrain, and skip the side-files.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A scene with bad terrain settings shows the previous scene's terrain, possibly with wrong painting.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1139] **One wrongly typed key binding in settings.json no longer discards all settings.**
+  Review type: Codebase. Finding C-091 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/input/input_bindings_wire.cpp:27.
+  What: j.value throws json::type_error when the key exists with the
+  wrong type ("device":5, or "scancode":"x" at :28), contrary to the
+  input spec's no-throw promise. One bad binding aborts the whole
+  settings parse.
+  Impact: One wrong-typed key binding in settings.json makes the engine
+  ignore ALL the user's settings (graphics, audio, controls) and start
+  with defaults.
+  Fix: Check is_string()/is_number_integer() before reading each field
+  and fall back to the default.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** One bad key binding makes the engine ignore all your saved settings.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1140] **Screenshots save to a folder that exists, on Windows and Linux.**
+  Review type: Codebase. Finding C-092 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/frame_diagnostics.cpp:317.
+  What: The default output folder is $HOME/Pictures/Screenshots, or /tmp
+  when HOME is unset (usual on Windows, where /tmp does not exist). The
+  folder is never created, so stbi_write_png fails when it is missing.
+  Impact: Pressing F11 or using the menu screenshot saves nothing on
+  Windows, or on Linux when ~/Pictures/Screenshots does not exist. Only
+  an error appears in the log.
+  Fix: Use a per-platform pictures or app-data folder and call
+  std::filesystem::create_directories before writing.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Pressing F11 or using the screenshot menu saves nothing on Windows, or when the folder is missing.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1141] **A malformed material preset shows an error and leaves the material unchanged.**
+  Review type: Codebase. Finding C-093 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/utils/material_library.cpp:85.
+  What: apply throws json::type_error on a wrong-typed field into the
+  ImGui handler (inspector_panel.cpp:605) after part of the target
+  material has been changed. listPresets uses the throwing fs::exists
+  and directory_iterator overloads (:94, :99).
+  Impact: Loading a malformed material preset in the editor shuts the
+  engine down (the error reaches main), losing unsaved work. A
+  permissions error on the materials folder does the same.
+  Fix: Catch nlohmann::json::exception around apply, apply to a copy
+  first, and use the error_code overloads in listPresets.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Loading a malformed material preset shuts down the editor part way through changing the material.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1142] **Duplicating an object keeps its disabled particle, pressure plate and interaction components disabled.**
+  Review type: Codebase. Finding C-094 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/scene/particle_emitter.cpp:192.
+  What: The clone() methods of ParticleEmitterComponent,
+  GPUParticleEmitter, PressurePlateComponent and InteractableComponent
+  do not copy the enabled flag, and Entity::clone does not restore it.
+  Impact: Duplicating an object with one of these components switched
+  off gives a copy with it switched on.
+  Fix: Copy the enabled state in all four clone methods.
+  Also covers: R-23-11, C-530.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A copy of an object with one of these components switched off has it switched on.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: scene.
+
+- 📋 [3D_E-1143] **A damaged or crafted foliage entry in a scene file shows a load error and does not close the program.**
+  Review type: Codebase. Finding C-095 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/environment/foliage_chunk.cpp:334.
+  What: A non-numeric or oversized foliage key in a scene file makes
+  std::stoul throw, and no handler exists between here and main.
+  Impact: Opening a damaged or crafted scene closes the program, losing
+  unsaved work, instead of showing a load error. Wrongly typed values in
+  the same block would throw the same way.
+  Fix: Parse the key with std::from_chars and skip bad entries, and
+  catch exceptions around environment deserialization in loadScene.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Opening a damaged or crafted scene closes the program and loses unsaved work instead of showing a load error.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1144] **Find out whether a minimised editor window breaks ImGui, and fix it if so.**
+  Review type: Codebase. Finding U-B01-4 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/engine.cpp:2087.
+  What: Lane claim: while the window is minimised, each loop pass calls
+  ImGui::NewFrame (and m_profiler.beginFrame) and then skips
+  Editor::endFrame (ImGui::Render) and the profiler's endFrame.
+  Impact: If it holds: a debug build may stop on an ImGui assert when
+  the window is minimised, or ImGui and profiler state may build up.
+  Fix: Move the minimised check above prepareFrame and beginFrame, or
+  end both frames before the continue.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor might stop on an error or misbehave while its window is minimised.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1145] **Placing a path with zero samples per segment is safe.**
+  Review type: Codebase. Finding U-B23-8 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/utils/procedural_mesh.cpp:957.
+  What: generatePath divides by an unclamped samplesPerSegment, unlike
+  sample()'s max(…,1). With 0, t at i=0 is NaN; glm::clamp passes NaN
+  through, and evaluateTangent casts floor(NaN) to int (UB, then a
+  likely out-of-bounds read).
+  Impact: If a 0 ever reaches it, placing a path could crash the editor.
+  Fix: Clamp samplesPerSegment to at least 1 at the top of generatePath
+  (and path_tool.cpp:128).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** If a zero ever reaches it, placing a path could crash the editor.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1146] **The shadow depth-range pass reduces within each group before using atomics.**
+  Review type: Codebase. Finding C-096 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/depth_reduce.comp.glsl:41.
+  What: Every non-sky pixel does an atomicMin and an atomicMax on the
+  same 8-byte buffer, with no reduction inside the workgroup first. The
+  cost has not been measured, and the lane's High rating is not
+  supported by a measurement.
+  Impact: Some GPU time may be wasted every frame on shadow depth-range
+  finding, which is on by default.
+  Fix: Reduce each 16x16 group in shared memory, then do one atomicMin
+  and one atomicMax per group, and time it before and after.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Some GPU time may be wasted every frame finding the shadow depth range.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1147] **The grass shader does its clump search once per blade, not once per vertex.**
+  Review type: Codebase. Finding C-097 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/grass.vert.glsl:212.
+  What: A 3x3 hashed clump search that depends only on the blade root
+  and cell size runs for each of the blade's 2*segments+1 vertices, in
+  both the visible and shadow programs.
+  Impact: The grass costs more graphics time than it needs to. The
+  amount is unmeasured.
+  Fix: Compute the clump result once per blade and store it, keeping
+  parity with grass_clump.h.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The grass costs more graphics time than it needs to.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1148] **Ambient occlusion costs less per pixel at full window resolution.**
+  Review type: Codebase. Finding C-098 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/ssao.frag.glsl:69.
+  What: Ambient occlusion takes 64 projected depth samples per pixel at
+  full window resolution, every frame while enabled. This is a tuning
+  cost rather than incorrect behaviour.
+  Impact: Lower frame rate headroom, more so at high resolutions. The
+  amount is unmeasured.
+  Fix: Try fewer samples or half resolution and compare screenshots and
+  timings.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Ambient occlusion lowers frame-rate headroom, especially at high resolutions.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1149] **The Tabernacle light-probe bake avoids one pause per probe per bounce.**
+  Review type: Codebase. Finding C-099 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/engine.cpp:5312.
+  What: The bake renders six faces per probe and then blocks on one
+  buffer map per probe, repeated for up to three radiosity bounces (it
+  can stop after two). Correction to the lane: removing the per-probe
+  map stall is already named in 3D_E-S0163, so it is not new.
+  Impact: Longer loading of the Tabernacle scene, which is opt-in
+  (--biblical-demo). The time is not measured.
+  Fix: Under 3D_E-S0163, keep several readbacks in flight or project on
+  the GPU so probes do not each force a sync.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The opt-in Tabernacle scene takes longer to load than needed.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1150] **Autosave in the editor no longer freezes the frame while it re-reads and writes.**
+  Review type: Codebase. Finding C-100 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/file_menu.cpp:738.
+  What: The autosave runs synchronously inside the editor frame: it
+  re-parses the old autosave, serialises the scene, writes the terrain
+  files and scene with durable atomic writes, then writes the .path
+  file.
+  Impact: While there are unsaved changes, the editor can freeze briefly
+  every two minutes. The length of the freeze has not been measured.
+  Fix: Take a snapshot on the main thread, then serialise and write it
+  on a worker, keeping the current commit order.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor can freeze briefly every two minutes while there are unsaved changes.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1151] **Folders of large images show thumbnails without stuttering the editor or holding full-size copies.**
+  Review type: Codebase. Finding C-101 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/asset_browser_panel.cpp:200.
+  What: One full-resolution image per frame is read, decoded and
+  uploaded on the UI thread to make a thumbnail, and it stays in the
+  shared texture cache.
+  Impact: Opening a folder of large images can make the editor stutter
+  and use extra memory. Neither has been measured.
+  Fix: Decode a downscaled thumbnail off the main thread into its own
+  small texture.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Opening a folder of large images can make the editor stutter and use extra memory.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1152] **Opening a large scene loads its entities in parallel.**
+  Review type: Codebase. Finding C-102 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/scene_serializer.cpp:515.
+  What: Entities are deserialised serially on the UI thread, so texture
+  loads and procedural mesh builds happen one after another.
+  Impact: Opening a large scene leaves the window frozen until
+  everything has loaded. The duration has not been measured.
+  Fix: Collect the asset paths first, decode them on workers, then build
+  entities and upload to the GPU on the main thread.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Opening a large scene leaves the window frozen until everything has loaded.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1153] **Vegetation chunk bounds are computed once, not rescanned several times a frame.**
+  Review type: Codebase. Finding C-103 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/environment/foliage_chunk.cpp:218.
+  What: getBounds() rescans every foliage, scatter and tree instance in
+  a chunk on each call, and it is called several times per frame.
+  Impact: Frame CPU time grows with the amount of painted vegetation.
+  The size of the cost has not been measured.
+  Fix: Cache each chunk's min and max Y, updating it on add, remove,
+  deserialize and edits through getFoliageMutable; the two foliage
+  renderer loops only use the centre's X and Z, so they need no Y scan.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Frame time grows with the amount of painted vegetation.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1154] **GPU memory reading for the performance panel does not cause a frame spike.**
+  Review type: Codebase. Finding C-104 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/profiler/memory_tracker.cpp:188.
+  What: Every 60th frame, while the performance panel is open or a log
+  keeps profiling on, the main thread opens and reads every fdinfo
+  entry, copies matching text twice (text.str()) and re-reads the card's
+  fixed VRAM total. The cost has not been measured.
+  Impact: Possible small periodic frame-time spike while profiling,
+  including inside frame-log budget runs.
+  Fix: Measure it first; if it matters, read on a sampler thread and
+  read the VRAM total only once.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Profiling may cause a small periodic frame-time spike.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: profiler.
+
+- 📋 [3D_E-1155] **The renderer no longer scans all vegetation each frame for a height range it does not use.**
+  Review type: Codebase. Finding C-105 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/foliage_renderer.cpp:244.
+  What: FoliageChunk::getBounds() scans every foliage, scatter and tree
+  instance to find the height range. The renderer (lines 116 and 244)
+  uses only the X/Z centre, which follows from the chunk's grid
+  position.
+  Impact: Processor time is spent every frame walking all vegetation
+  several times over; the size of the cost is unmeasured.
+  Fix: Take the centre from the grid coordinates in the renderer, and
+  cache the chunk's Y range, updating it when instances change.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Processor time is spent every frame walking all vegetation several times over.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1156] **The light-probe bake waits for the graphics card once per batch, not once per probe.**
+  Review type: Codebase. Finding C-106 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/renderer.cpp:2720.
+  What: The readback buffer is mapped immediately after the six
+  glGetTextureSubImage requests, inside the per-probe loop, so the CPU
+  waits for the GPU once per probe in every capture.
+  Impact: Longer load of the Tabernacle scene; how much of the bake time
+  is this waiting is unmeasured.
+  Fix: Keep several readback buffers in flight and project each probe's
+  data later.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The Tabernacle scene loads slower than needed while waiting on the graphics card.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1157] **Instanced draws use separate buffer regions instead of rewriting one shared spot.**
+  Review type: Codebase. Finding C-107 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/renderer.cpp:3621.
+  What: Every instanced batch in the scene, cascade and point-shadow
+  passes rewrites offset 0 of one shared buffer between draws; line 3626
+  does the same for the previous-frame buffer. The project has measured
+  that this pattern makes radeonsi flush and wait on tree uploads; the
+  cost in these passes is unmeasured.
+  Impact: Possible lost frame time every frame on AMD/Mesa, growing with
+  the number of instanced batches.
+  Fix: Give each batch and pass its own slice of a per-frame ring
+  buffer, as the tree renderer does.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Frame time may be lost every frame on AMD graphics, growing with the number of instanced batches.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1158] **The shadow pass gathers and uploads foliage and trees once per frame, not once per cascade.**
+  Review type: Codebase. Finding C-108 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/renderer.cpp:4076.
+  What: Inside the cascade loop, all chunks are gathered, and foliage
+  and trees are re-bucketed by camera distance, re-uploaded and redrawn
+  for each rebuilt cascade. Neither caster culls against the cascade's
+  volume.
+  Impact: Extra CPU and GPU work each frame in vegetated scenes,
+  including the default meadow. The size is not measured.
+  Fix: Bucket and upload once per frame, then cull chunks against each
+  cascade's volume before drawing.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Vegetated scenes, including the default meadow, do extra processor and graphics work each frame.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1159] **Loading a textured model decodes each image once.**
+  Review type: Codebase. Finding C-109 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/utils/gltf_loader.cpp:1527.
+  What: The tinygltf image callback fully decodes each bufferView and
+  external-URI image to RGBA, then loadTextures decodes the same image
+  again (bufferView at line 264, URI through loadTexture at line 227 on
+  a cache miss). The first copy stays in gltfModel until load returns.
+  Impact: Loading or importing a textured model takes extra time and
+  temporary memory; the amount has not been measured.
+  Fix: Have the callback skip or defer decoding for images the engine
+  decodes itself, while still decoding data-URI images that use the
+  raw-pixel branch.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Loading or importing a textured model takes extra time and temporary memory.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1160] **Textures and tree models load in parallel instead of one after another.**
+  Review type: Codebase. Finding C-110 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/utils/gltf_loader.cpp:227.
+  What: Images are read, decoded and uploaded one after another on the
+  loading thread, and tree LOD models are also loaded in series.
+  Impact: The player or editor user may wait longer than necessary on
+  texture-heavy loads; the gain from parallel decoding is unmeasured.
+  Fix: Decode on worker threads and upload in image-index order on the
+  GL thread, after removing the double decode.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Texture-heavy loads take longer than they need to.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1161] **Shadow casters no longer compute bounce-light colour that nothing reads.**
+  Review type: Codebase. Finding C-111 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/shadow_depth.frag.glsl:44.
+  What: Shadow casters compute and write an RGBA16F bounce-light colour
+  that no engine code reads. This is deliberate staging: the Phase 13
+  design shipped the write (G1) and its first consumer (G2) is still
+  pending.
+  Impact: Extra graphics work and graphics memory in the shadow pass
+  with no visible effect today.
+  Fix: Attach and write the flux targets only while something consumes
+  them, keeping the alpha discards and point-light depth writes.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Shadow rendering does extra work with no visible effect.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1162] **The editor console no longer copies the whole log every frame.**
+  Review type: Codebase. Finding C-112 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/editor.cpp:1230.
+  What: getEntries() returns the whole log deque by value under the log
+  mutex, and the console then builds a string and a Selectable for every
+  matching entry each frame, with no clipping. The result of
+  ImGui::Begin is ignored, so the work also runs when the Console tab is
+  hidden.
+  Impact: The editor spends CPU time and memory allocations on the log
+  every frame while the console is enabled, which it is by default. The
+  amount is not measured.
+  Fix: Skip the body when the window is not visible, refresh the
+  snapshot only when the log changes, and use ImGuiListClipper.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor spends processor time and memory on the log every frame while the console is open.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1163] **The asset tree lists each folder once and reuses the result.**
+  Review type: Codebase. Finding C-113 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/asset_browser_panel.cpp:391.
+  What: Every drawn tree node lists its whole folder each frame, and
+  open nodes list it again at line 422. listDirectory builds the full
+  list and reads each regular file's write time before the loop can
+  break.
+  Impact: The editor does disk work on every frame even when idle,
+  growing with the number of files in the visible folders. The cost has
+  not been measured.
+  Fix: Cache the tree's folder list, refresh it on the existing poll or
+  on navigation, and skip drawing when Begin returns false.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor does disk work on every frame even when idle, growing with the number of files.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1164] **The shadow passes no longer allocate and shade colour targets nothing reads.**
+  Review type: Codebase. Finding C-114 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/cascaded_shadow_map.cpp:43.
+  What: The shadow passes allocate, clear and shade RGBA16F flux colour
+  targets that no engine code reads. They are staged for a GI feature
+  the roadmap records as parked until 0.4.0 work starts (user decision
+  2026-11-21).
+  Impact: Video memory and shadow-pass GPU time are spent on output that
+  is never shown. By the default sizes this is 128 MiB for the cascades
+  plus 96 MiB for two point cubemaps; the time cost is not measured.
+  Fix: Render depth only (keeping alpha cut-out discard) and allocate
+  and write flux only once a consumer is enabled.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Video memory and shadow GPU time are spent on output that is never shown.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1165] **The shadow pass uploads the camera-distance grass set once per frame, not once per cascade.**
+  Review type: Codebase. Finding C-115 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/foliage_renderer.cpp:267.
+  What: renderShadow re-filters, re-copies and re-uploads the same
+  camera-distance grass set (uploadInstances at line 307) for each
+  rebuilt cascade, although the set does not depend on the cascade.
+  Impact: Repeated processor work and graphics-memory uploads every
+  frame; the size is unmeasured.
+  Fix: Gather and upload once per frame and reuse the range for each
+  cascade, making sure a buffer wrap cannot discard it.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Grass data is repeatedly filtered and uploaded each frame.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1166] **Trees that cannot land in a shadow cascade are skipped when drawing it.**
+  Review type: Codebase. Finding C-116 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/tree_renderer.cpp:704.
+  What: Every tree within billboardDistance + fadeRange (195 m at High)
+  is drawn into every rebuilt cascade, with no test against that
+  cascade's light volume.
+  Impact: The graphics card processes tree geometry that cannot land in
+  the shadow map being drawn; the saving is unmeasured.
+  Fix: Cull chunks or trees against each cascade's light frustum.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The graphics card processes tree geometry that cannot appear in the shadow being drawn.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1167] **Alpha-cut pixels are rejected before lighting and shadows are computed.**
+  Review type: Codebase. Finding C-117 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/scene.frag.glsl:1333.
+  What: Alpha-masked pixels are discarded only after all lights, shadows
+  and image-based lighting have been computed, in both the PBR and
+  Blinn-Phong paths.
+  Impact: Cut-out materials cost more than they should. The share of
+  rejected pixels is unmeasured.
+  Fix: Discard as soon as alpha is known, after checking that later
+  texture sampling is unaffected.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Cut-out materials cost more graphics time than they should.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1168] **Soft shadows are not computed on surfaces facing away from the sun.**
+  Review type: Codebase. Finding C-118 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/scene.frag.glsl:846.
+  What: The soft-shadow lookup runs even when NdotL is 0. With no
+  subsurface scattering, everything it multiplies is then already zero.
+  Impact: Wasted graphics time on surfaces facing away from the sun.
+  Fix: Skip the lookup when NdotL <= 0 and subsurface strength is 0 in
+  the scene shader, and when NdotL <= 0 in the terrain shader.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Graphics time is wasted on surfaces facing away from the sun.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1169] **Morph-weight animation finds its keyframe without scanning from the start each time.**
+  Review type: Codebase. Finding C-119 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/animation/skeleton_animator.cpp:126.
+  What: Morph-weight channels find the current keyframe by scanning from
+  the first key on every sample, so the cost grows with playback
+  position and keyframe count.
+  Impact: Characters with long morph-target animations cost some extra
+  CPU time each frame; not measured, and likely small for short clips.
+  Fix: Find the keyframe with std::upper_bound, as joint channels do,
+  keeping the hold-last-key behaviour.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Characters with long morph-target animations cost extra processor time each frame.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: animation.
+
+- 📋 [3D_E-1170] **The first play of a sound no longer decodes and uploads it on the calling frame.**
+  Review type: Codebase. Finding C-120 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/audio/audio_engine.cpp:519.
+  What: The first play of a clip decodes the whole file, measures its
+  loudness and uploads it to OpenAL synchronously on the calling frame.
+  Impact: A possible hitch the first time a sound plays, larger for long
+  clips or when many start together. The size is unmeasured.
+  Fix: Decode and measure at scene load or on a job thread, keeping only
+  the OpenAL upload on the main thread.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The first time a sound plays can cause a small hitch, more so for long clips.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1171] **Music layers decode off the main thread and skip silent layers.**
+  Review type: Codebase. Finding C-121 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/audio/audio_music_player.cpp:255.
+  What: Music layers are read and Vorbis-decoded serially on the main
+  thread, including layers at zero gain, with a scratch vector allocated
+  per chunk.
+  Impact: Periodic extra frame time while music plays, and extra load
+  time when layers are primed. The size is unmeasured.
+  Fix: If measurement justifies it, decode on a worker into a ready
+  queue and keep the OpenAL queue calls on the main thread.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Music playback adds periodic frame time and load time.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1172] **Meadow props and tree species load in parallel at launch.**
+  Review type: Codebase. Finding C-122 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/engine.cpp:3442.
+  What: Meadow prop models, and tree species through loadSpecies, are
+  loaded one after another on the main thread during startup.
+  Impact: The user waits at launch of the default scene while models
+  load in series. The time is unmeasured.
+  Fix: Parse files and decode images on JobSystem workers, then do GL
+  uploads and instantiation on the main thread in the same order.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Launching the default scene takes longer while models load one by one.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1173] **Double-clicking an asset in the browser loads it without freezing the editor.**
+  Review type: Codebase. Finding C-123 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/editor.cpp:1457.
+  What: A double-click in the asset browser loads a model, or a texture
+  at line 1449, synchronously inside the UI frame.
+  Impact: The editor freezes while a large asset loads; the duration is
+  not measured.
+  Fix: Decode on a worker thread and do the GL upload on the main
+  thread.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor freezes while a large model or texture loads from the asset browser.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1174] **Autosave writes the scene without pausing the editor frame.**
+  Review type: Codebase. Finding C-124 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/editor.cpp:1683.
+  What: Every 120 s while the scene is dirty, autosave calls
+  SceneSerializer::saveScene, including terrain side files,
+  synchronously inside the UI frame.
+  Impact: The editor can hitch periodically while the user is working;
+  the length of the pause is not measured and depends on scene size.
+  Fix: Take the scene snapshot on the main thread and do the file
+  writing on a worker.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor can hitch periodically while you work.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1175] **Autosave serialises and writes the scene in the background.**
+  Review type: Codebase. Finding C-125 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/file_menu.cpp:792.
+  What: Auto-save serialises and writes the whole scene synchronously
+  from the editor's frame tick.
+  Impact: The editor may hitch every two minutes while there are unsaved
+  changes; the length is unmeasured.
+  Fix: Take the snapshot on the main thread and do the dump and file
+  write on a worker.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor may hitch every two minutes while there are unsaved changes.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1176] **The acoustic bake runs in the background with the editor responsive.**
+  Review type: Codebase. Finding C-126 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/audio_panel.cpp:501.
+  What: The acoustic bake is called synchronously from the UI draw and
+  returns its finished result.
+  Impact: The editor waits for the whole bake after the click; how long
+  is unmeasured.
+  Fix: If a timing shows it is long, run it as a background job with
+  progress.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor waits for the whole acoustic bake after you click.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1177] **Opening an HDRI decodes the file once and off the editor frame.**
+  Review type: Codebase. Finding C-127 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/hdri_viewer_panel.cpp:115.
+  What: Opening an .hdr decodes the file in Texture::loadFromFile and
+  again in Skybox::loadEquirectangular (line 124), both on the UI
+  thread.
+  Impact: The editor freezes while an HDRI opens; the length is
+  unmeasured.
+  Fix: Decode once and build both previews from that buffer, or decode
+  on a worker thread.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor freezes while an HDRI sky image opens.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1178] **Model import runs in the background with a progress display.**
+  Review type: Codebase. Finding C-128 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/import_dialog.cpp:206.
+  What: Model import, including OBJ through loadMesh, runs synchronously
+  in the UI frame with no progress display.
+  Impact: Importing a large model freezes the editor until it finishes.
+  The duration has not been measured.
+  Fix: Parse and decode on a worker, then upload and instantiate on the
+  main thread.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Importing a large model freezes the editor until it finishes.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1179] **The material inspector checks the preset folder once, not every frame.**
+  Review type: Codebase. Finding C-129 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/inspector_panel.cpp:588.
+  What: While a material is shown in the inspector, every frame checks
+  the preset folder on disk and, if it exists, iterates it, builds the
+  name strings and sorts them.
+  Impact: The editor does repeated disk work while sitting idle with a
+  mesh selected; how much it slows things has not been measured.
+  Fix: Cache the list and refresh it on selection change, after Save and
+  when the combo opens, re-checking the selected index.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor does repeated disk work while sitting idle with a mesh selected.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1180] **The navmesh bake runs in the background.**
+  Review type: Codebase. Finding C-130 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/navigation_panel.cpp:97.
+  What: The navmesh bake runs synchronously inside the panel's draw.
+  Impact: The editor stops responding from the click until the bake
+  finishes.
+  Fix: Snapshot the geometry, bake on a worker and show progress.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor stops responding from the click until the navmesh bake finishes.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1181] **Script graph connections look up their nodes without searching every frame.**
+  Review type: Codebase. Finding C-131 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/script_editor_panel.cpp:327.
+  What: Every frame, each connection does two linear searches through
+  all nodes (source and target).
+  Impact: The script editor could become sluggish with a large graph
+  open; the size at which this shows is unmeasured.
+  Fix: Resolve node and pin ids once when the graph is loaded or edited,
+  or build an id-to-node map, and invalidate it on every mutation.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The script editor could become sluggish with a large graph open.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1182] **The update window draws only the release-note lines that are visible.**
+  Review type: Codebase. Finding C-132 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/update_dialog.cpp:347.
+  What: While the update offer is open, every parsed release-note line
+  is submitted and text-wrapped each frame, with no clipping of
+  off-screen lines.
+  Impact: The editor may use more CPU per frame while the update window
+  is open, more so for a very old install. The size is not measured.
+  Fix: Skip off-screen lines using line heights cached per width and
+  scale, keeping the scroll height correct.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor may use extra processor time while the update window is open.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1183] **Saving over an existing file does not re-parse it just to keep its created date.**
+  Review type: Codebase. Finding C-133 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/scene_serializer.cpp:622.
+  What: Every save over an existing file, including autosave, reads and
+  fully parses that file only to keep its created timestamp.
+  Impact: Saving takes longer as the scene file grows. The extra time
+  has not been measured.
+  Fix: Remember created from load for the same path, and fall back to
+  reading the file only when saving over a different one.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Saving takes longer as the scene file grows.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1184] **Opening a scene parses the file once, not twice.**
+  Review type: Codebase. Finding C-134 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/scene_serializer.cpp:768.
+  What: The full load parses the scene file in loadSceneEntities and
+  then parses it again for music, environment and terrain.
+  Impact: Opening a scene spends extra time and memory parsing it twice.
+  Recovery parses it once more for the dialog's timestamp.
+  Fix: Have loadSceneEntities hand its parsed JSON back to loadScene.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Opening a scene spends extra time and memory parsing it twice.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1185] **A large foliage brush stamp no longer freezes the editor.**
+  Review type: Codebase. Finding C-135 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/tools/brush_tool.cpp:272.
+  What: One stamp generates and inserts all of its instances
+  synchronously on the UI thread. The count is pi * radius^2 * density,
+  and the sliders allow 30 m and 20 per square metre.
+  Impact: At large brush settings the editor may freeze briefly on each
+  stamp; the length has not been measured.
+  Fix: Measure at maximum settings, then cap instances per stamp or
+  spread a stamp over several frames.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** At large brush settings the editor may freeze briefly on each stamp.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1186] **Releasing the mouse after a sculpt stroke rebuilds the terrain once, not twice.**
+  Review type: Codebase. Finding C-136 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/tools/terrain_brush.cpp:175.
+  What: endStroke runs TerrainSculptCommand through history.execute,
+  whose applyHeights already rewrites the dirty region, uploads it,
+  recomputes normals and calls buildQuadtree. Line 175 then rebuilds the
+  quadtree a second time.
+  Impact: Releasing the mouse after a sculpt stroke does the terrain
+  rebuild work twice; any hitch from it has not been measured.
+  Fix: Delete the second buildQuadtree call in endStroke, and optionally
+  make the command's first execute skip re-applying the stroke.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Letting go after a sculpt stroke does the terrain rebuild work twice.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1187] **Autosave of a heavily painted scene no longer pauses the editor.**
+  Review type: Codebase. Finding C-137 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/environment/density_map.cpp:219.
+  What: Autosave builds the whole scene JSON, including density texels
+  and foliage, dumps it and writes the terrain side files synchronously
+  on the UI thread.
+  Impact: The editor may pause at each autosave on a heavily painted
+  scene. The length of the pause has not been measured.
+  Fix: Snapshot the data on the UI thread, then serialize and write on a
+  worker.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor may pause at each autosave on a heavily painted scene.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1188] **Undoing a large paint stroke or redoing a large erase is fast.**
+  Review type: Codebase. Finding C-138 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/environment/foliage_manager.cpp:231.
+  What: removeFoliage does a linear search of the chunk's per-type list
+  for every instance being removed, so the work grows with removed count
+  times list size.
+  Impact: Undoing a large paint stroke, or redoing a large erase, may
+  freeze the editor briefly. Not measured.
+  Fix: Group references by chunk and type and remove them in one pass
+  with a position lookup, keeping one removal per reference.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Undoing a large paint stroke may freeze the editor briefly.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1189] **Changing one blocking box does not rebuild every static physics body.**
+  Review type: Codebase. Finding C-139 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/physics/static_collider_bodies.cpp:66.
+  What: A change to any box destroys every static body and creates each
+  again, one at a time with a new shape, in a single frame.
+  Impact: Possible hitch at startup and just after a blocking prop is
+  added, moved or deleted. The length has not been measured.
+  Fix: Use Jolt's batch add and remove, or rebuild only the boxes that
+  changed.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A hitch may appear at startup or after a blocking prop is added, moved or deleted.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1190] **HDRI sky conversion to a cubemap runs on the graphics card, not a processor loop.**
+  Review type: Codebase. Finding C-140 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/skybox.cpp:298.
+  What: The equirectangular-to-cubemap conversion is a serial per-texel
+  CPU loop with trigonometry and four samples per texel, which is
+  data-parallel work suited to the GPU.
+  Impact: Adds to the wait when a scene with an HDRI sky loads, or when
+  an HDRI is loaded in the editor. The time is not measured.
+  Fix: Do the conversion in a shader pass, keeping the size cap and
+  value clamping.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Loading a scene with an HDRI sky takes longer than it should.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1191] **Pond reflection and refraction draw terrain at a detail suited to their small targets.**
+  Review type: Codebase. Finding C-141 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/terrain_renderer.cpp:103.
+  What: Water refraction and reflection draw terrain with the same grid
+  resolution, LOD ranges and ground quality as the main view, into
+  smaller targets.
+  Impact: Possibly more terrain detail than the pond can show; the
+  saving is unmeasured.
+  Fix: Try coarser LOD ranges and Low ground quality in the two water
+  passes and compare GPU timers and images.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The pond draws more terrain detail than it can show.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1192] **A sound that cannot get a voice is not retried every frame.**
+  Review type: Codebase. Finding C-142 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/systems/audio_system.cpp:309.
+  What: A start returning source 0 is not marked as fired and is removed
+  by the reap pass, so it is retried next frame with no back-off.
+  Impact: A missing sound file is re-read every frame, and a full voice
+  pool causes a retry every frame. The caption announcer is also called
+  on each retry.
+  Fix: Apply a back-off like ambientRetryDelay to failed auto-plays.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A missing sound file is re-read every frame, and a full voice pool causes a retry every frame.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: systems.
+
+- 📋 [3D_E-1193] **Impact sounds are capped per frame and a voice is acquired before sound is synthesised.**
+  Review type: Codebase. Finding C-143 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/systems/impact_audio_system.cpp:106.
+  What: Every qualifying collision onset synthesises samples before a
+  voice is acquired, with no per-frame cap; the work is wasted if no
+  voice is available.
+  Impact: Many objects landing at once may cause a frame hitch; not
+  measured.
+  Fix: Cap strikes per frame, or check that a voice can be obtained
+  before synthesising, keeping the random-number draw order in mind.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Many objects landing at once may cause a frame hitch.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: systems.
+
+- 📋 [3D_E-1194] **A reverb impulse file that fails to load is not retried every frame.**
+  Review type: Codebase. Finding C-144 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/systems/reverb_system.cpp:271.
+  What: When loadReverbIr returns 0, m_attachedIrPath is left unchanged,
+  so the condition winnerIr != m_attachedIrPath stays true and the load
+  is retried every frame. Same at :345 in driveFromBakedProbes. Each
+  retry runs validatePath (path resolve plus sandbox canonicalisation)
+  and AudioClip::loadFromFile; only successes are cached.
+  Impact: One missing, corrupt or wrongly named reverb impulse file
+  makes the engine hit the disk and try to decode it about 60 times a
+  second, as long as the player stands in that zone. A wrong extension
+  or a path outside the sandbox also floods the log with one line per
+  frame.
+  Fix: Remember the last failed IR path and skip the reload until the
+  winning path changes.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** One missing or wrongly named reverb file makes the engine retry the disk every frame.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: systems.
+
+- 📋 [3D_E-1195] **A broken room-echo file is remembered as failed and not reloaded each frame.**
+  Review type: Codebase. Finding C-145 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/systems/reverb_system.cpp:271.
+  What: m_attachedIrPath is set only when the load succeeds, so a
+  missing or corrupt impulse response is reloaded every frame while its
+  zone or probe wins; line 345 has the same pattern.
+  Impact: A scene with one broken room-echo file does repeated file work
+  every frame while the player is in that area.
+  Fix: Remember the failed path and clear it on scene change or re-bake.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A scene with one broken room-echo file does repeated file work while the player is in that room.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: systems.
+
+- 📋 [3D_E-1196] **New room-echo files load ahead of time, not in the frame the player enters the area.**
+  Review type: Codebase. Finding C-146 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/systems/reverb_system.cpp:345.
+  What: On a change of winning probe or zone, an impulse response not in
+  the pool is read, decoded and uploaded synchronously in the per-frame
+  update.
+  Impact: There may be a hitch when first walking into a new acoustic
+  area; not measured.
+  Fix: Preload the scene's impulse responses within the pool's byte
+  limit when the index loads.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** There may be a hitch when first walking into a new acoustic area.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: systems.
+
+- 📋 [3D_E-1197] **On Windows zip installs, the old install folder is deleted off the main thread.**
+  Review type: Codebase. Finding C-147 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/update/update_installer.cpp:519.
+  What: On Windows zip installs, the previous install folder is deleted
+  synchronously on the main thread about 3 seconds into the session.
+  Impact: On the first editor start after an update, the program may
+  freeze briefly. The length is not measured and needs a Windows run.
+  Fix: Delete on a worker thread, and only after the swap script's
+  20-second watch window, because the script needs .old to roll back.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** On the first editor start after an update, the program may freeze briefly.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: update.
+
+- 📋 [3D_E-1198] **Pressing Fit in the Formula Workbench runs the fit once, not once per iteration cap.**
+  Review type: Codebase. Finding C-148 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/formula_workbench/workbench.cpp:1195.
+  What: runFit calls the fitter once for each iteration cap (1, 2, 4 ...
+  max) just to record R-squared, then runs the full-cap fit again; at
+  the default of 200 that is 10 calls. The extra work depends on when
+  the fit converges: about 3 times one fit if it runs all 200
+  iterations, more if it converges early, so it is not 10 full fits.
+  Impact: Pressing Fit in the Formula Workbench does several times the
+  necessary work on the UI thread; how long the window stalls has not
+  been measured.
+  Fix: Have CurveFitter record R-squared per iteration and run a single
+  fit, or at least reuse the last history step as the final result.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Pressing Fit does several times the necessary work on the UI thread.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1199] **Reverb settings are sent to the audio library only when they change.**
+  Review type: Codebase. Finding C-149 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/audio/audio_engine.cpp:1478.
+  What: On the parametric backend, seven reverb values are set and the
+  effect is re-attached every frame even when unchanged.
+  Impact: Redundant audio-library work every frame. What it costs inside
+  OpenAL is unmeasured.
+  Fix: Skip the push when the parameters equal the last ones sent,
+  resetting that record when the effect is recreated.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The audio library is given the same reverb settings and re-attached every frame.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1200] **The physics collider set is rebuilt only when the scene changes.**
+  Review type: Codebase. Finding C-150 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/engine.cpp:1979.
+  What: Every frame with physics initialised, the whole scene tree and
+  every tree instance are gathered into boxes, then all boxes are hashed
+  byte by byte, only to detect whether anything changed.
+  Impact: CPU time is spent every frame on an unchanged scene, growing
+  with the number of props and trees. The amount is unmeasured.
+  Fix: Regather only when a scene or foliage revision number changes,
+  after tracing every writer of transforms, active flags, mesh bounds
+  and trees.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Processor time is spent every frame hashing an unchanged scene's colliders.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1201] **The legacy controller builds no colliders while it is disabled.**
+  Review type: Codebase. Finding C-151 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/engine.cpp:2048.
+  What: The legacy-controller path rebuilds the scene and tree colliders
+  even when the controller is disabled, and update() then returns
+  without reading them.
+  Impact: Wasted CPU every frame in editor mode, menus, the demo
+  fly-through and visual tests. The amount is unmeasured.
+  Fix: Skip the gather and the update call when the controller is
+  disabled.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Processor time is wasted every frame in editor mode, menus and the demo fly-through.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1202] **The navmesh overlay reuses its line buffer instead of rebuilding it each frame.**
+  Review type: Codebase. Finding C-152 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/core/engine.cpp:2565.
+  What: While the navmesh overlay is on, every frame creates a new
+  unreserved vector, re-walks all tiles and polygons into it, and
+  submits each edge, although the mesh does not change between frames.
+  Impact: The editor does repeated allocation and CPU work each frame
+  while the overlay is shown; the size of the cost is not measured.
+  Fix: Cache the segment list and rebuild it only on bake, clear or a
+  change of overlay lift.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor does repeated allocation and processor work each frame while the overlay is shown.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1203] **The Console skips its per-frame work while collapsed or hidden.**
+  Review type: Codebase. Finding C-153 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/editor.cpp:1177.
+  What: The return value of Begin is ignored, so the log copy and
+  per-line string building run even when the Console is collapsed or is
+  an unselected dock tab.
+  Impact: The editor pays the Console's per-frame cost while the Console
+  is not visible. The time cost has not been measured.
+  Fix: Run the body only when Begin returns true, still calling End in
+  both cases.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The editor pays the Console's cost even when the Console cannot be seen.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1204] **The hierarchy panel draws only the rows in view.**
+  Review type: Codebase. Finding C-154 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/panels/hierarchy_panel.cpp:467.
+  What: Every row under an open node is built each frame, including rows
+  scrolled out of view. Each row also does a linear selection lookup and
+  builds an id string.
+  Impact: With many entities listed, and especially many selected, the
+  editor spends processor time on rows nobody can see; the size is
+  unmeasured.
+  Fix: Flatten the visible tree and use ImGuiListClipper, and use a set
+  for the selection test if a profile shows it matters.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** With many entities listed, the editor spends time on rows nobody can see.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1205] **Terrain sculpting recomputes normals without per-frame temporary buffers.**
+  Review type: Codebase. Finding C-155 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/editor/tools/terrain_brush.cpp:250.
+  What: Each frame of a sculpt drag recomputes normals on the CPU over
+  the brush square plus a one-texel border, allocates temporary buffers
+  for heights and normals, and uploads both.
+  Impact: Editor only: sculpting with a large brush may lower the frame
+  rate; not measured.
+  Fix: Profile at large radius first; then reuse the buffers and, if
+  still costly, decide whether to compute the normal texture on the GPU
+  under CODING_STANDARDS section 17.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Sculpting with a large brush may lower the editor frame rate.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1206] **Normal-mapped cloth recomputes tangents only when needed.**
+  Review type: Codebase. Finding C-156 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/physics/cloth_component.cpp:98.
+  What: Every stepped frame, each normal-mapped cloth recomputes
+  tangents over all its triangles and vertices on the CPU.
+  Impact: Extra CPU time per frame in the Tabernacle; size unmeasured.
+  Fix: Profile first, and if it matters derive the tangents in the
+  shader or a compute pass.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The Tabernacle spends extra processor time each frame recomputing cloth tangents.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1207] **Per-frame TAA entity data is reused without freeing and allocating a node per entity.**
+  Review type: Codebase. Finding C-157 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/motion_overlay_prev_world.h:58.
+  What: The unordered_map is emptied and refilled each frame, freeing
+  and allocating one node per entity.
+  Impact: Steady per-frame heap churn under TAA, the default setting;
+  size unmeasured.
+  Fix: Keep the nodes and mark entries with a frame stamp, or reuse flat
+  arrays.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** TAA, the default setting, causes steady per-frame memory churn.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1208] **Particle emitters draw from separate buffer regions instead of rewriting one spot.**
+  Review type: Codebase. Finding C-158 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/particle_renderer.cpp:329.
+  What: Every emitter in the loop rewrites offset 0 of the same four
+  instance buffers between draws.
+  Impact: The graphics driver may have to wait or make a hidden copy
+  each time there is more than one emitter. The cost is unmeasured.
+  Fix: Give each emitter its own slice of the buffers, using a running
+  offset or buffer orphaning.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The graphics driver may have to wait each time there is more than one emitter.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1209] **Point-light shadows skip faces and lights that do not need redrawing.**
+  Review type: Codebase. Finding C-159 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/renderer.cpp:4170.
+  What: Each casting point light redraws every shadow-caster batch into
+  all six faces every frame, with no face or range culling and no reuse
+  when nothing moved. Instance matrices are re-uploaded for each face.
+  Impact: Wasted GPU and CPU time in any scene with a shadow-casting
+  point light. The size is not measured.
+  Fix: Cull casters by light range and face frustum, and skip redrawing
+  lights and casters that have not changed.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Any scene with a shadow-casting point light wastes GPU and processor time.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1210] **Point-light shadow batches are drawn only into the cube faces they can reach.**
+  Review type: Codebase. Finding C-160 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/renderer.cpp:4176.
+  What: Every shadow-casting batch is drawn into all six cube faces of
+  every shadow point light, with no face or range culling.
+  Impact: Extra GPU and CPU work every frame in scenes with
+  shadow-casting point lights.
+  Fix: Cull casters against each face's frustum, as the cascade loop
+  does.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Scenes with shadow-casting point lights do extra GPU and processor work every frame.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1211] **Point-light shadow batches upload their matrices once, not once per cube face.**
+  Review type: Codebase. Finding C-161 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/renderer.cpp:4189.
+  What: The upload sits inside the six-face loop and the batch loop, so
+  each batch's unchanged matrices are sent again for every cube face of
+  every shadow-casting point light.
+  Impact: Extra CPU and driver work each frame in scenes with
+  point-light shadows; size unmeasured.
+  Fix: Upload each batch once into its own range or buffer, then draw
+  all six faces from it.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Scenes with point-light shadows do extra processor and driver work each frame.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1212] **Terrain nodes are drawn instanced rather than one draw call each.**
+  Review type: Codebase. Finding C-162 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/terrain_renderer.cpp:253.
+  What: Each selected terrain node gets its own draw call and three
+  uniform updates, although the file describes the grid as instanced.
+  Impact: Extra processor time submitting terrain in the main and water
+  passes; the node count and cost are unmeasured.
+  Fix: Put node data in an instance buffer and issue one instanced draw,
+  after measuring the submit cost.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The processor spends extra time submitting terrain in the main and water passes.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1213] **Live particles are simulated on the graphics card instead of the processor.**
+  Review type: Codebase. Finding C-163 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/scene/particle_emitter.cpp:144.
+  What: The live particle path simulates every particle on the CPU,
+  while CODING_STANDARDS §17 puts per-particle work on the GPU. The GPU
+  pipeline is never wired up.
+  Impact: Frame time grows with particle count. The size is unmeasured,
+  and the built-in scene has only an altar fire (600 maximum) and two
+  torches.
+  Fix: Measure it, then either do the planned GPU promotion (3D_E-S0592)
+  or record why these emitters stay on the CPU.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Frame time grows with particle count.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: scene.
+
+- 📋 [3D_E-1214] **A water grid resolution outside 2 to 256 does not rebuild the mesh every frame.**
+  Review type: Codebase. Finding C-164 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/scene/water_surface.cpp:44.
+  What: buildMesh stores the clamped resolution (2..256) but
+  rebuildMeshIfNeeded compares it to the unclamped config value, so any
+  out-of-range gridResolution never matches and the GL mesh is destroyed
+  and rebuilt on every draw.
+  Impact: A water surface whose scene file has gridResolution outside
+  2..256 deletes and re-uploads up to 65k vertices every frame, costing
+  frame time for no visual change.
+  Fix: Compare m_builtResolution against
+  std::clamp(m_config.gridResolution, 2, 256), or clamp at load.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** A water surface with an out-of-range grid resolution re-uploads a large mesh over and over.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: scene.
+
+- 📋 [3D_E-1215] **The Workbench data table draws only the rows in view.**
+  Review type: Codebase. Finding C-165 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: tools/formula_workbench/workbench.cpp:353.
+  What: The data table submits every row each frame, doing a map lookup
+  and building a new label string per cell, with no ImGuiListClipper.
+  Impact: With a large dataset loaded, the Workbench does needless work
+  every frame and may feel sluggish (not measured).
+  Fix: Use ImGuiListClipper, and fill missing variables when data is
+  imported rather than through operator[] during drawing.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** With a large dataset loaded, the Workbench does needless work every frame.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1216] **Find out whether the motion-matching search stays within its time budget.**
+  Review type: Codebase. Finding U-B20-13 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/experimental/animation/motion_database.cpp:330.
+  What: Lane claim: the O(N·M) brute-force exclusion re-search runs on
+  most searches and per-search vectors are allocated, threatening the 50
+  µs budget.
+  Impact: Not hit by any user today; would only matter after activation.
+  Fix: Pass the exclusion window into the KD-tree search and reuse
+  buffers.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today; it would matter only after motion matching is switched on.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1217] **Lip sync and eye control allocate nothing per frame.**
+  Review type: Codebase. Finding U-B20-19 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/experimental/animation/lip_sync.cpp:490.
+  What: Lane claim: per-frame map and string allocations in lip sync
+  (and eye_controller computeWeights) break the design's 'No allocations
+  per frame'.
+  Impact: Not hit by any user today; would cost per-frame allocations
+  per lip-synced character after activation.
+  Fix: Use pre-sized arrays indexed by blend-shape id.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today; it would cost allocations per lip-synced character once active.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1218] **Find out whether auto-exposure readback makes the processor wait for the graphics card.**
+  Review type: Codebase. Finding U-P04-4 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/renderer.cpp:1286.
+  What: Claim: with two buffers and no fence, the buffer being read was
+  filled only one frame earlier, so the map may block on the GPU.
+  Impact: If it blocks, a CPU wait every frame while auto-exposure is
+  on.
+  Fix: Use three or more buffers with a fence and skip the read until
+  the fence has signalled.
+  Needs a run to settle: CPU timer (or CPU profiler scope) around
+  glMapNamedBufferRange in --no-vsync Release flythrough; also gdb break
+  on drmSyncobjWait.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** If it waits, the processor stalls every frame while auto-exposure is on.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1219] **Find out whether rewriting the shared instance buffer stalls the AMD driver.**
+  Review type: Codebase. Finding U-P05-1 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/renderer.cpp:3621.
+  What: Lane claim: one shared instance buffer is rewritten at offset 0
+  per batch and pass while earlier draws may still read it, making
+  radeonsi flush and wait.
+  Impact: Possible frame-time stalls in scenes with many instanced
+  batches; not shown.
+  Fix: Only if a Tabernacle run shows waits, give each upload its own
+  buffer range.
+  Needs a run to settle: GALLIUM_HUD or gdb wait count on Tabernacle
+  scene.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Scenes with many instanced batches may see frame-time stalls.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1220] **Find out whether reading the shadow depth range makes the processor wait.**
+  Review type: Codebase. Finding U-P05-3 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/depth_reducer.cpp:106.
+  What: Lane claim: the depth-bounds buffer is mapped synchronously with
+  no fence, so the main thread waits if the GPU has not finished that
+  dispatch.
+  Impact: Possible hitch when the GPU is running behind.
+  Fix: Fence each dispatch and keep the previous bounds until the fence
+  has signalled.
+  Needs a run to settle: CPU timer around readBounds; gdb break on
+  drmSyncobjWait under --no-vsync.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** There may be a hitch when the graphics card is running behind.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1221] **Find out whether rewriting the cloth vertex buffer in place causes driver waits.**
+  Review type: Codebase. Finding U-P05-4 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/dynamic_mesh.cpp:142.
+  What: Lane claim: the whole cloth vertex buffer is overwritten in
+  place while earlier draws may still read it.
+  Impact: Possible driver waits in cloth scenes such as the Tabernacle.
+  Fix: If waits are measured, use a ring of buffer regions or orphan the
+  buffer.
+  Needs a run to settle: gdb or GALLIUM_HUD buffer-wait count on a cloth
+  scene (Tabernacle).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Cloth scenes such as the Tabernacle may see driver waits.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1222] **Find out whether the instance ring buffers wrap several times a frame.**
+  Review type: Codebase. Finding U-P06-8 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/renderer/tree_renderer.cpp:318.
+  What: Lane claim: instance ring buffers are sized for one upload
+  rather than a frame's total, so they may wrap and discard storage
+  several times a frame (also foliage_renderer.cpp:711), and may grow
+  mid-frame.
+  Impact: Possible frame-time spikes if wraps are frequent; not shown.
+  Fix: Count wraps and grows per frame before changing any sizes.
+  Needs a run to settle: Per-frame wrap and grow counters plus frame log
+  in a tree/foliage scene.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Frame-time spikes may occur if the wraps are frequent.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1223] **Find out whether terrain drawing is slowed by three ground samples and slope reads.**
+  Review type: Codebase. Finding U-P09-6 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/terrain.frag.glsl:440.
+  What: Lane claim: three ground samples live at once raise register
+  pressure, and slopes cost three times the texture reads.
+  Impact: Possibly slower terrain drawing; not shown.
+  Fix: Measure first; if confirmed, accumulate projections into one
+  result and skip negligible ones.
+  Needs a run to settle: AMD_DEBUG=ps,stats on terrain.frag and the
+  Terrain GpuTimer pass.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Terrain drawing may be slower than needed.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1224] **Find out whether the large scene shader limits how many pixels the GPU handles at once.**
+  Review type: Codebase. Finding U-P09-7 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/scene.frag.glsl:1164.
+  What: Lane claim: one large uniform-branched scene shader may limit
+  how many pixels the GPU processes at once.
+  Impact: Possibly slower scene drawing; not shown.
+  Fix: Collect shader statistics before considering specialised
+  variants.
+  Needs a run to settle: AMD_DEBUG=ps,stats on scene.frag; Scene
+  GpuTimer pass vs variant build.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Scene drawing may be slower than needed.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1225] **Find out whether unused paths in the composite shader slow every pixel.**
+  Review type: Codebase. Finding U-P10-2 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/screen_quad.frag.glsl:279.
+  What: The lane claims the composite shader's unused optional paths
+  still count toward register use on every pixel.
+  Impact: Possibly slower final compositing; not shown.
+  Fix: Collect shader register and wave statistics with and without the
+  optional paths before changing anything.
+  Needs a run to settle: AMD_DEBUG=ps,stats on screen_quad.frag;
+  Composite GpuTimer pass.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Final compositing may be slower than needed.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1226] **Find out whether the bloom nine-sample array costs registers on every pixel.**
+  Review type: Codebase. Finding U-P10-3 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/taa_resolve.frag.glsl:83.
+  What: The lane claims a nine-sample array held between two loops costs
+  registers on every pixel.
+  Impact: Probably none; not shown.
+  Fix: Accumulate mean and sqMean in the sampling loop if shader
+  statistics show a difference.
+  Needs a run to settle: AMD_DEBUG=ps,stats before/after rewriting to
+  running mean/sqMean.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Probably no visible effect.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1227] **Find out whether first-mip bloom code slows every later bloom mip.**
+  Review type: Codebase. Finding U-P10-6 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: assets/shaders/bloom_downsample.frag.glsl:120.
+  What: The lane claims the first-mip-only threshold and Karis code
+  burdens every later bloom mip.
+  Impact: Possibly a little GPU time in bloom; not shown.
+  Fix: Split into two shader variants only if statistics show a gain.
+  Needs a run to settle: AMD_DEBUG=ps,stats; Bloom GpuTimer pass.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Bloom may use a little extra GPU time.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1228] **Find out whether rewriting the cloth vertex buffer each step makes the driver wait.**
+  Review type: Codebase. Finding U-P18-2 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/physics/cloth_component.cpp:101.
+  What: Lane claim: rewriting the same vertex buffer at offset 0 each
+  step may make the driver wait for an earlier draw.
+  Impact: Possibly an occasional slow frame; not shown.
+  Fix: If a wait is measured, ring-buffer or orphan the dynamic vertex
+  buffer.
+  Needs a run to settle: gdb or GALLIUM_HUD wait count on a cloth scene.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The player may see an occasional slow frame in cloth scenes.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1229] **GPU cloth steps avoid blocking on read-backs from the graphics card.**
+  Review type: Codebase. Finding U-P18-4 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/physics/gpu_cloth_simulator.cpp:1054.
+  What: Lane claim: every GPU cloth step blocks on a GPU read-back,
+  followed by position and normal read-backs.
+  Impact: None in the engine today; it would matter if the GPU backend
+  were connected.
+  Fix: Read the statistics a frame late through a fenced buffer and draw
+  from the GPU buffers directly.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today; it would matter if the GPU cloth backend were connected.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1230] **GPU cloth pin edits upload in one write, not one per pinned particle.**
+  Review type: Codebase. Finding U-P18-8 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/physics/gpu_cloth_simulator.cpp:395.
+  What: Lane claim: one GL write per pinned particle on any pin edit.
+  Impact: None in the engine today.
+  Fix: Merge adjacent pin indices into ranged writes.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1231] **Several GPU cloths share one set of compute shaders.**
+  Review type: Codebase. Finding U-P18-9 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/physics/gpu_cloth_simulator.cpp:500.
+  What: Lane claim: each GPU cloth instance loads its own set of compute
+  shaders.
+  Impact: None in the engine today; it would add load time with several
+  GPU cloths.
+  Fix: Share one loaded shader set among instances.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today; several GPU cloths would add load time.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1232] **The motion-matching search avoids a second full scan when the first match is excluded.**
+  Review type: Codebase. Finding U-P20-1 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/experimental/animation/motion_database.cpp:330.
+  What: Lane claim: when the first match falls in the excluded window, a
+  second full linear scan runs after the first search.
+  Impact: None in the shipped program today. A future motion-matching
+  user could pay for two searches.
+  Fix: Apply the exclusion inside the single search.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today; a future motion-matching user could pay for two searches.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1233] **Each motion-matching search reuses its buffers instead of allocating and refilling them.**
+  Review type: Codebase. Finding U-P20-2 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/experimental/animation/motion_database.cpp:314.
+  What: Lane claim: every search allocates and refills the tag array,
+  copies the query and weights, and takes a sqrt per dimension.
+  Impact: None in the shipped program today.
+  Fix: Precompute the tag variants and square-rooted weights at build
+  and mirror time.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1234] **Lip sync looks up its mapped shapes without scanning and hashing strings every frame.**
+  Review type: Codebase. Finding U-P20-3 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/experimental/animation/facial_animation.cpp:250.
+  What: Lane claim: each frame walks all mapped shapes with string
+  hashing and prefix compares, and the eye weight map is cleared and
+  refilled.
+  Impact: None in the shipped program today.
+  Fix: Resolve shape names to indices once in mapBlendShapes and merge
+  flat arrays.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1235] **The animation blend target map is reused each frame instead of rebuilt.**
+  Review type: Codebase. Finding U-P20-4 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/experimental/animation/lip_sync.cpp:575.
+  What: Lane claim: each frame builds a new string-keyed target map,
+  then clears and reinserts the animator's weights.
+  Impact: None in the shipped program today.
+  Fix: Use fixed per-shape arrays.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1236] **Motion matching converts only the bones it needs and avoids copying the velocity array.**
+  Review type: Codebase. Finding U-P20-5 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/experimental/animation/motion_matcher.cpp:202.
+  What: Lane claim: every bone is converted and the whole velocity array
+  copied, though only a few are needed.
+  Impact: None in the shipped program today.
+  Fix: Convert only the root and the schema's bones (after fixing entry
+  9).
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1237] **Audio analysis blocks reuse their buffers and skip the FFT when classed silent.**
+  Review type: Codebase. Finding U-P20-6 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/experimental/animation/audio_analyzer.cpp:59.
+  What: Lane claim: each block allocates two buffers, recomputes the
+  Hann window and runs the FFT, even when classed silent.
+  Impact: None in the shipped program today.
+  Fix: Keep the window and buffers as members and skip the FFT on
+  silence, setting the centroid to a defined value.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1238] **Mirrored motion databases skip the first normalise and tree build that is thrown away.**
+  Review type: Codebase. Finding U-P20-7 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/experimental/animation/motion_preprocessor.cpp:38.
+  What: Lane claim: with mirroring on, the first normalise and KD-tree
+  build are done and then discarded.
+  Impact: A slower database build for anyone who uses mirroring; no
+  shipped path does.
+  Fix: Mirror before the single extract, normalise and tree pass.
+  Unreached today; real once the feature is wired in (user decision
+  2026-12-03).
+  Done when: a test fails before the fix and passes after.
+  **Layman:** Nobody is affected today; mirroring would give a slower database build.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1239] **Find out whether the sprite flush rewriting one vertex buffer causes occasional slow frames.**
+  Review type: Codebase. Finding U-P30-1 in
+  docs/private/reviews/2026-12-03/02-review-code.md.
+  Where: engine/ui/sprite_batch_renderer.cpp:176.
+  What: Lane claim: every sprite flush rewrites offset 0 of the one
+  vertex buffer while an earlier draw may still be reading it, so the
+  driver may stall waiting for the GPU.
+  Impact: If the driver does wait, the player could see an occasional
+  slow frame while the HUD, menus or captions are showing. This has not
+  been observed or measured.
+  Fix: Measure first; if buffer waits show up, orphan the buffer before
+  each upload or give each flush and in-flight frame its own region.
+  Needs a run to settle: Release play run with HUD and captions; CPU
+  timer around glBufferSubData in flush, or GALLIUM_HUD buffer-wait
+  counters.
+  Done when: a test fails before the fix and passes after.
+  **Layman:** The HUD, menus or captions might cause an occasional slow frame.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: ui.
+
+- 📋 [3D_E-1240] **tinygltf is updated to v3.1.0.**
+  Review type: Debt. Finding DEP-05 in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md.
+  Where: external/CMakeLists.txt.
+  What: A major behind, and behind its own 2.x line (v2.9.7); no pin
+  reason.
+  Fix: Bump, rebuild, run the full suite; record any hold reason at the
+  pin site.
+  Done when: built and the full suite passes on the new version.
+  **Layman:** None; a library update.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1241] **Jolt Physics is updated to v5.7.0.**
+  Review type: Debt. Finding DEP-06 in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md.
+  Where: external/CMakeLists.txt.
+  What: A minor behind; no pin reason.
+  Fix: Bump, rebuild, run the full suite; record any hold reason at the
+  pin site.
+  Done when: built and the full suite passes on the new version.
+  **Layman:** None; a library update.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1242] **Dear ImGui docking is updated to v1.93.1-docking.**
+  Review type: Debt. Finding DEP-07 in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md.
+  Where: external/CMakeLists.txt.
+  What: 534 commits behind the tag; the stated reason ('no release
+  tags') is now false.
+  Fix: Bump, rebuild, run the full suite; record any hold reason at the
+  pin site.
+  Done when: built and the full suite passes on the new version.
+  **Layman:** None; a library update.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1243] **ImPlot is updated to v1.1.**
+  Review type: Debt. Finding DEP-08 in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md.
+  Where: external/CMakeLists.txt.
+  What: The pin's own trigger has fired: v1.1 holds the AddRect fix
+  (checked 2026-12-03).
+  Fix: Bump, rebuild, run the full suite; record any hold reason at the
+  pin site.
+  Done when: built and the full suite passes on the new version.
+  **Layman:** None; a library update.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1244] **dr_wav is updated to 0.14.6 and dr_flac to 0.13.4.**
+  Review type: Debt. Finding DEP-09 in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md.
+  Where: external/dr_libs.
+  What: Patch releases behind.
+  Fix: Bump, rebuild, run the full suite; record any hold reason at the
+  pin site.
+  Done when: built and the full suite passes on the new version.
+  **Layman:** None; a library update.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1245] **The softprops release action is updated to v3.0.5.**
+  Review type: Debt. Finding DEP-10 in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md.
+  Where: .github/workflows/release.yml.
+  What: A patch behind (Dependabot watches it).
+  Fix: Bump, rebuild, run the full suite; record any hold reason at the
+  pin site.
+  Done when: built and the full suite passes on the new version.
+  **Layman:** None; a build-tool update.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1246] **The cursor bridge's Node types, TypeScript and VS Code types are updated, or their caps get written reasons.**
+  Review type: Debt. Finding DEP-11 in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md.
+  Where: tools/cursor_bridge/extension/package.json.
+  What: Majors behind with no recorded reason for the range caps.
+  Fix: Bump, rebuild, run the full suite; record any hold reason at the
+  pin site.
+  Done when: built and the full suite passes on the new version.
+  **Layman:** None; a library update.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1247] **The SMAA notice and the cmake-setup action label state the real versions and reasons.**
+  Review type: Debt. Finding DEP-12 in
+  docs/private/reviews/2026-12-03/00-check-dependencies.md.
+  Where: THIRD_PARTY_NOTICES.md.
+  What: SMAA's notice says 'no release tags' (upstream has v2.6-v2.8);
+  ci.yml labels actions-setup-cmake '# v2' though it is v2.2.0. Pins are
+  current; the reasons are wrong.
+  Fix: Bump, rebuild, run the full suite; record any hold reason at the
+  pin site.
+  Done when: built and the full suite passes on the new version.
+  **Layman:** None; wording in two notices is out of date.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: dependencies.
+
+- 📋 [3D_E-1248] **Motion matching runs in the engine, not only in tests.**
+  Review type: Codebase. Motion matching lives in engine/experimental/
+  (motion_matcher, motion_database, motion_preprocessor, feature_vector,
+  kd_tree, trajectory_predictor, inertialization, mirror_generator) with
+  no production caller. User decision 2026-12-03: every experimental
+  feature is wired into the engine; none is deleted. Wire it in: an
+  engine system or component that drives it, editor access, a demo use,
+  and a test that runs it through the engine. Readability's earlier
+  advice to delete fracture and breakable_component is overruled. Fix
+  first, or with it: U-B20-13, U-P20-1, U-P20-2, U-P20-5, U-P20-7.
+  **Layman:** Motion matching is written but nothing in the engine uses it yet; this connects it.
+  Kind: feature.
+  Source: user-decision-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1249] **Lip sync runs in the engine, not only in tests.**
+  Review type: Codebase. Lip sync lives in engine/experimental/
+  (lip_sync, audio_analyzer, viseme_map) with no production caller. User
+  decision 2026-12-03: every experimental feature is wired into the
+  engine; none is deleted. Wire it in: an engine system or component
+  that drives it, editor access, a demo use, and a test that runs it
+  through the engine. Readability's earlier advice to delete fracture
+  and breakable_component is overruled. Fix first, or with it: U-B20-19,
+  U-P20-4, U-P20-6.
+  **Layman:** Lip sync is written but nothing in the engine uses it yet; this connects it.
+  Kind: feature.
+  Source: user-decision-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1250] **Facial expressions and eye movement runs in the engine, not only in tests.**
+  Review type: Codebase. Facial expressions and eye movement lives in
+  engine/experimental/ (facial_animation, facial_presets,
+  eye_controller) with no production caller. User decision 2026-12-03:
+  every experimental feature is wired into the engine; none is deleted.
+  Wire it in: an engine system or component that drives it, editor
+  access, a demo use, and a test that runs it through the engine.
+  Readability's earlier advice to delete fracture and
+  breakable_component is overruled. Fix first, or with it: U-P20-3.
+  **Layman:** Facial expressions and eye movement is written but nothing in the engine uses it yet; this connects it.
+  Kind: feature.
+  Source: user-decision-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1251] **Ragdolls runs in the engine, not only in tests.**
+  Review type: Codebase. Ragdolls lives in engine/experimental/
+  (ragdoll, ragdoll_preset) with no production caller. User decision
+  2026-12-03: every experimental feature is wired into the engine; none
+  is deleted. Wire it in: an engine system or component that drives it,
+  editor access, a demo use, and a test that runs it through the engine.
+  Readability's earlier advice to delete fracture and
+  breakable_component is overruled.
+  **Layman:** Ragdolls is written but nothing in the engine uses it yet; this connects it.
+  Kind: feature.
+  Source: user-decision-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1252] **Grabbing and carrying objects runs in the engine, not only in tests.**
+  Review type: Codebase. Grabbing and carrying objects lives in
+  engine/experimental/ (grab_system) with no production caller. User
+  decision 2026-12-03: every experimental feature is wired into the
+  engine; none is deleted. Wire it in: an engine system or component
+  that drives it, editor access, a demo use, and a test that runs it
+  through the engine. Readability's earlier advice to delete fracture
+  and breakable_component is overruled.
+  **Layman:** Grabbing and carrying objects is written but nothing in the engine uses it yet; this connects it.
+  Kind: feature.
+  Source: user-decision-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1253] **Stasis (freezing objects in time) runs in the engine, not only in tests.**
+  Review type: Codebase. Stasis (freezing objects in time) lives in
+  engine/experimental/ (stasis_system) with no production caller. User
+  decision 2026-12-03: every experimental feature is wired into the
+  engine; none is deleted. Wire it in: an engine system or component
+  that drives it, editor access, a demo use, and a test that runs it
+  through the engine. Readability's earlier advice to delete fracture
+  and breakable_component is overruled.
+  **Layman:** Stasis (freezing objects in time) is written but nothing in the engine uses it yet; this connects it.
+  Kind: feature.
+  Source: user-decision-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1254] **Dismemberment runs in the engine, not only in tests.**
+  Review type: Codebase. Dismemberment lives in engine/experimental/
+  (dismemberment, dismemberment_zones) with no production caller. User
+  decision 2026-12-03: every experimental feature is wired into the
+  engine; none is deleted. Wire it in: an engine system or component
+  that drives it, editor access, a demo use, and a test that runs it
+  through the engine. Readability's earlier advice to delete fracture
+  and breakable_component is overruled.
+  **Layman:** Dismemberment is written but nothing in the engine uses it yet; this connects it.
+  Kind: feature.
+  Source: user-decision-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1255] **Fracture and breakable objects runs in the engine, not only in tests.**
+  Review type: Codebase. Fracture and breakable objects lives in
+  engine/experimental/ (fracture, breakable_component) with no
+  production caller. User decision 2026-12-03: every experimental
+  feature is wired into the engine; none is deleted. Wire it in: an
+  engine system or component that drives it, editor access, a demo use,
+  and a test that runs it through the engine. Readability's earlier
+  advice to delete fracture and breakable_component is overruled.
+  **Layman:** Fracture and breakable objects is written but nothing in the engine uses it yet; this connects it.
+  Kind: feature.
+  Source: user-decision-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1256] **Review 2026-12-03: 11 small code findings in the animation and navigation.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-169 engine/animation/animation_state_machine.h:61 —
+    AnimationStateMachine has no production caller; Fix: Wire it into a
+    character/animation component or move it to experimental/ and
+    correct the README and spec.
+  - C-170 engine/animation/ik_solver.h:47 — The IK solvers
+    (solveTwoBoneIK, solveLookAtIK, solveFootIK) have no caller outside
+    engine/animation/ik_solver.* and tests. Fix: Wire it into the
+    animator pipeline or demote it to experimental/ and correct the
+    docs.
+  - C-171 engine/animation/tween.h:169 — TweenManager and its tweens are
+    never constructed by engine code; Fix: Wire it in (e.g. register as
+    a component usable from scripts/editor) or demote it.
+  - C-199 engine/animation/easing.cpp:268 — Newton-Raphson with no
+    bracketing/bisection fallback diverges for small x on curves like
+    (0,0,0,1), and the result is clamped to 1. Fix: Fall back to
+    bisection on [0,1] when Newton leaves the interval or fails to
+    converge.
+  - C-247 engine/navigation/nav_mesh_query.cpp:119 — A path longer than
+    MAX_PATH_POLYS (256) is truncated by Detour with DT_BUFFER_TOO_SMALL
+    and no DT_PARTIAL_RESULT, so partial stays false; Fix: Treat
+    DT_BUFFER_TOO_SMALL from findPath or findStraightPath as partial (or
+    add a truncated flag) and check findStraightPath's status.
+  - C-337 — security hardening; details private until fixed (SECURITY.md).
+  - C-392 engine/animation/animation_state_machine.cpp:91 — start()
+    enters state 0 and applies its speed and loop even if its clipIndex
+    is invalid; Fix: Apply the same clip-index guard in start() and
+    leave m_currentState at -1 on failure.
+  - C-393 engine/animation/skeleton_animator.cpp:34 — A clip whose
+    keyframes all sit at t=0 (a static pose, valid in glTF) has duration
+    0 and is never sampled; Fix: Sample at t=0 when duration is 0 rather
+    than returning.
+  - C-394 engine/animation/tween.cpp:250 — On a ONCE tween's final
+    update, an event callback that calls stop()/cancelTarget still lets
+    onComplete fire, against the tween.h:175-176 promise. Fix: Skip
+    onComplete when the tween was stopped during this update (e.g.
+  - C-625 engine/navigation/nav_mesh_builder.cpp:107 —
+    collectSceneGeometry reads each entity's index and vertex buffers
+    back from the GPU into new vectors, so a mesh shared by several
+    entities is read once per entity. Fix: Cache the read-back data per
+    distinct mesh for the duration of one bake.
+  - C-654 engine/navigation/nav_mesh_builder.cpp:102 — Bake readback
+    leaves GL_ARRAY_BUFFER bound to the mesh VBO and sets the VAO to 0
+    rather than restoring the previous bindings. Fix: Save the previous
+    VAO and array-buffer bindings and restore them after readback.
+  **Layman:** Small code problems found in the animation and navigation, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: animation.
+
+- 📋 [3D_E-1257] **Review 2026-12-03: 13 small code findings in the audio (part 1 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-200 engine/audio/acoustic_baker.cpp:317 — The geometry fingerprint
+    is computed and written to the index but nothing reads it; Fix:
+    Compare against the existing index's fingerprint before baking and
+    on load.
+  - C-201 engine/audio/audio_engine.cpp:1292 — Spec §7/§10 promise
+    ALC_CONNECTED polling with m_available flipping false on disconnect;
+    Fix: Poll alcGetIntegerv(ALC_CONNECTED) in pollAndHandleDeviceChange
+    and flip m_available (or correct the spec).
+  - C-202 engine/audio/audio_engine.cpp:318 — If alGenSources fails at
+    init, the engine logs a warning, empties the pool and still marks
+    itself available, contrary to spec §10 (Logger::error +
+    m_available=false). Fix: On alGenSources failure, log an error, tear
+    down the context and return false.
+  - C-203 engine/audio/audio_engine.cpp:535 — The AL error flag is not
+    cleared before alGenBuffers/upload in loadBuffer, loadReverbIr or
+    playSynth, and the music player never reads AL errors, so any
+    earlier unrelated error makes the next good load fail. Fix: Call
+    alGetError() once before alGenBuffers in each of the three paths,
+    and check errors after music uploads and queues.
+  - C-204 engine/audio/audio_engine.cpp:548 — Loudness is measured with
+    libebur128's default channel map: 4-channel ambisonic audio is
+    weighted as L/R/Ls/Rs, and for 8-channel 7.1 indices 6-7 are UNUSED,
+    so the side channels are ignored. Fix: Call ebur128_set_channel per
+    layout in integratedLoudnessLufs, or skip measuring ambisonic clips.
+  - C-205 engine/audio/audio_mixer.h:199 — The doc says effectiveGain
+    includes distance and occlusion, but the only producer,
+    audio_engine.cpp:716, uses resolveSourceGain(bus, sourceVolume,
+    duck) only, so faint distant voices are not preferred for eviction.
+    Fix: Multiply the distance-attenuation and occlusion gain into
+    c.effectiveGain, or narrow the doc comment.
+  - C-206 engine/audio/audio_music_player.cpp:184 — stopLayer releases
+    the source (AL_BUFFER 0 unqueues everything) but does not put the
+    buffers back in freeBuffers or credit the unplayed frames as
+    consumed, so a later playLayer queues nothing and stays silent while
+    reporting ... Fix: In stopLayer, refill freeBuffers from buffers and
+    set totalFramesConsumed = totalFramesDecoded.
+  - C-207 engine/audio/procedural/material_sound_bank.cpp:164 — Design
+    §5a calls for a small random change to each mode's gain and decay on
+    every strike, and for harder strikes to shift weight toward higher
+    modes. Fix: Use sample() to vary each mode's g/d by a few percent
+    and add the brightness tilt driven by approach speed, or record it
+    as deferred in the ...
+  - C-286 engine/audio/acoustic_baker.cpp:345 — The editor's Bake
+    Acoustics button runs triangle extraction, facet merge, probe bake
+    and WAV writes synchronously on the UI thread. Fix: Run the pure
+    bake and the file writes as a background job with a progress state,
+    keeping Jolt extraction on the main thread.
+  - C-287 engine/audio/audio_engine.cpp:1517 — A reverb impulse response
+    not already pooled is read, decoded, uploaded and attached on the
+    frame where the winning probe or zone changes. Fix: Preload the
+    scene's probe IRs into the pool when the probe index is loaded,
+    after measuring whether load or attach is the cost.
+  - C-338 — security hardening; details private until fixed (SECURITY.md).
+  - C-339 — security hardening; details private until fixed (SECURITY.md).
+  - C-395 engine/audio/acoustic_bake.cpp:26 — The α table lacks the
+    `TODO: revisit via Formula Workbench` marker that reverb design §10
+    requires; Fix: Add `// TODO: revisit via Formula Workbench` at
+    absorptionFor.
+  **Layman:** Small code problems found in the audio, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1258] **Review 2026-12-03: 13 small code findings in the audio (part 2 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-396 engine/audio/acoustic_bake.cpp:273 — A hand-set tail gain with
+    no `TODO: revisit via Formula Workbench` marker, which reverb design
+    §10 requires on the tail generator (project Rule 6). Fix: Add the
+    `TODO: revisit via Formula Workbench` comment at the tail generator.
+  - C-397 engine/audio/acoustic_bake.h:80 — Doc-side defect: reverb
+    design §6.2 step 3 says 'Output normalised mono … float PCM' but the
+    code deliberately does not normalise, with a stated reason; Fix:
+    Update design §6.2 step 3 to say IRs keep physical amplitudes.
+  - C-398 engine/audio/acoustic_baker.cpp:108 — acoustics_index.json is
+    rewritten in place after the IR WAVs are overwritten, so a crash or
+    write failure leaves truncated JSON or new IRs paired with an old
+    index. Fix: Write to a temp file in the same folder, then rename
+    over the index.
+  - C-399 engine/audio/audio_attenuation.h:13 — The Linear model's doc
+    formula leaves out rolloff; Fix: Change the doc formula to clamp01(1
+    - rolloff·(d - refDist)/(maxDist - refDist)).
+  - C-400 engine/audio/audio_attenuation.h:22 — The headers say
+    computeAttenuation and computeDopplerPitchRatio drive priority
+    sorting, culling and the editor preview, but neither has a caller
+    outside tests. Fix: Wire computeAttenuation into eviction (see
+    finding 3), or reword the header and engine comments.
+  - C-401 engine/audio/audio_clip.cpp:201 — A truncated WAV is accepted
+    with m_frameCount still set to the header count, so the zero-filled
+    tail plays as silence and skews the loudness reading. Fix: Set
+    m_frameCount to framesRead and shrink m_samples, or reject the file.
+  - C-402 engine/audio/audio_clip.cpp:88 — Doc-side defect: spec §10
+    still says getALFormat only returns mono/stereo and multichannel
+    files are rejected; Fix: Update spec.md's failure-mode row to list
+    1/2/4/6/8-channel support.
+  - C-403 engine/audio/audio_doppler.cpp:61 — The code clamps velocities
+    from both sides, while the OpenAL 1.1 formula clamps only from
+    above, although the header says the two must agree. Fix: Drop the
+    lower clamp, or document the deviation in audio_doppler.h.
+  - C-404 engine/audio/audio_music_player.cpp:277 — With a live device,
+    a layer that got no source keeps decoding, discards the audio and
+    never tries to acquire a source again. Fix: Retry acquiring a source
+    while the layer is active, and skip or limit decoding until one is
+    held.
+  - C-405 engine/audio/audio_occlusion.cpp:23 — The occlusion
+    coefficient table (:22-29) is hand-picked and has no reference data,
+    but has no 'TODO: revisit via Formula Workbench' marker, which the
+    project's rule 6 requires. Fix: Add the 'TODO: revisit via Formula
+    Workbench' comment above the table.
+  - C-406 engine/audio/procedural/material_sound_bank.h:87 — The doc
+    says a lookup falls back to Default and then to the built-in thud.
+    Fix: Reword the doc to say omitted materials keep the built-in thud,
+    and clamp an out-of-range index to Default rather than the last enum
+    value.
+  - C-612 engine/audio/acoustic_baker.cpp:146 — Facet merging compares
+    every triangle linearly against every facet found so far. Fix: If
+    profiling shows it, bucket facets by material and quantised plane
+    while keeping the match order.
+  - C-613 engine/audio/audio_mix_monitor.cpp:96 — Once the history is
+    full (2048 samples plus two seconds at the sample rate), each new
+    block erases from the front and shifts the rest of the vector. Fix:
+    Use a fixed circular buffer and unroll it when read.
+  **Layman:** Small code problems found in the audio, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1259] **Review 2026-12-03: 5 small code findings in the audio (part 3 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-637 engine/audio/audio_engine.cpp:584 — The clip cache is bounded
+    by entry count only, and decodeCapped grows its vector without
+    reserving. Fix: Add a byte limit like the IR pool's, and consider
+    streaming long ambient beds.
+  - C-675 — security hardening; details private until fixed (SECURITY.md).
+  - C-699 — security hardening; details private until fixed (SECURITY.md).
+  - U-P16-9 engine/audio/audio_engine.cpp:489 — Lane claim: every play,
+    including cache hits, resolves the path and sandbox roots on disk
+    before the cache lookup. Fix: Only if measured, canonicalise the
+    roots once in setSandboxRoots without weakening the check. (Needs a
+    run to settle: The code is as described: validation
+    (weakly_canonical on the path and on each root, ...)
+  - U-P23-3 engine/audio/audio_engine.cpp:489 — Lane claim: the
+    file-system sandbox check runs before the buffer cache lookup on
+    every file playback and re-resolves the roots each time. Fix: If
+    measured to matter, stop re-canonicalising the stored roots; (Needs
+    a run to settle: This duplicates U-009 (audio_engine.cpp:489).)
+  **Layman:** Small code problems found in the audio, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1260] **Review 2026-12-03: 14 small code findings in the audit tool (part 1 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-191 tools/audit/lib/tier1_build.py:126 — Only ctest '***Failed'
+    lines become findings; Fix: Match \*\*\*(Failed|Exception|Timeout)
+    and add a HIGH finding when rc != 0 and no test finding was
+    produced.
+  - C-270 tools/audit/audit.py:313 —
+    --suppress-add/--verified-*/--stats-*/--self-triage use the current
+    folder as root, while the audit run resolves root from the config
+    folder plus project.root '../..'. Fix: Resolve the root through
+    load_config the same way the run does.
+  - C-271 tools/audit/lib/tier1_clangtidy.py:300 — A missing clang-tidy
+    binary returns rc -1 with a 'No such file' message, which is neither
+    a timeout nor matched by _BARE_ERROR_RE/_ABANDONED_FILE_RE, so the
+    run reports zero findings; Fix: Treat rc == -1 without a timeout, or
+    cppcheck output with no XML, as a HIGH 'analysis did not run'
+    finding.
+  - C-272 tools/audit/lib/tier1_clangtidy.py:353 — clang-tidy analyses
+    only the first max_files (50) .cpp files, engine first, and files
+    outside engine/app/tests are dropped; Fix: Default to no cap, or
+    emit a finding saying 'analysed N of M files'.
+  - C-273 tools/audit/lib/tier3_changes.py:69 — When base_ref (default
+    HEAD~1) does not resolve, Tier 3 is skipped with only a log line and
+    no finding; Fix: Emit a finding when base_ref does not resolve, and
+    set fetch-depth: 2 in audit-full.yml.
+  - C-274 tools/audit/lib/tier4_dead_public_api.py:81 — The blocklist's
+    rationale says the deadcode unused_functions pass would catch
+    blocklisted names, but that pass is inert for C/C++, so names like
+    update, render, load and save are checked by nothing. Fix: Give the
+    deadcode Phase 3 a working check, or remove the claim and narrow the
+    blocklist.
+  - C-275 tools/audit/lib/tier4_per_frame_alloc.py:290 — A loop is
+    pushed at the current depth on its keyword line; Fix: Pop a loop
+    only after its own opening brace has been entered.
+  - C-276 tools/audit/lib/tier4_stats.py:227 — A header that owns GPU
+    handles but has no destructor gets status 'OK', and the class name
+    is the first 'class\s+\w+' match in the file, which can be a forward
+    declaration or enum class. Fix: Give a GPU-owning class with no
+    destructor a failing status, and take the name from the class
+    definition.
+  - C-277 tools/audit/lib/trends.py:203 — Runs that skip Tier 1 tests
+    (--no-tests gives {'skipped_by_request': True}) or Tier 4 store 0
+    for tests/LOC/files; Fix: Store None for values not collected and
+    skip deltas where either side is None.
+  - C-278 tools/audit/lib/utils.py:64 — On TimeoutExpired,
+    subprocess.run kills only its direct child (the shell, or
+    ctest/cmake), so the processes it started (tests, compilers) keep
+    running after the audit gives up. Fix: Start the child with
+    start_new_session=True and kill its whole process group (os.killpg)
+    on timeout.
+  - C-279 tools/audit/web/app.py:145 — Every /api/events connection
+    takes from one shared queue. Fix: Give each subscriber its own
+    queue, or keep the final event in the session and let the page
+    recover it by polling /api/status.
+  - C-280 tools/audit/web/app.py:263 — /api/report, /api/reports and
+    /api/reports/<file> always take the report path from the default
+    config. Fix: Store the report_path of the last run's config in
+    AuditSession and use it in these endpoints.
+  - C-281 tools/audit/web/templates/index.html:625 — README.md:358
+    promises a Stats tab showing uniform-shader sync, include analysis
+    and complexity hotspots. Fix: Render ad.uniform_sync,
+    ad.include_analysis and ad.complexity, or correct the README.
+  - C-333 — security hardening; details private until fixed (SECURITY.md).
+  **Layman:** Small code problems found in the audit tool, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1261] **Review 2026-12-03: 19 small code findings in the audit tool (part 2 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-334 — security hardening; details private until fixed (SECURITY.md).
+  - C-354 — security hardening; details private until fixed (SECURITY.md).
+  - C-355 — security hardening; details private until fixed (SECURITY.md).
+  - C-356 — security hardening; details private until fixed (SECURITY.md).
+  - C-560 tools/audit/audit.py:377 — The --self-triage help says it
+    'Runs an audit first if no stats file exists yet', but the code
+    prints a message and exits 1. Fix: Change the help text
+    (README.md:222 already describes it without the auto-run).
+  - C-561 tools/audit/audit.py:434 — --init writes the generated config
+    with no existence check and no backup. Fix: Refuse when the file
+    exists unless --force is given.
+  - C-562 tools/audit/audit.py:509 — 'Compared against:' names the
+    reports folder, not the *_results.json sidecar actually loaded. Fix:
+    Have load_previous_results return the chosen path and show that.
+  - C-563 tools/audit/lib/config.py:138 — The comment says every other
+    readability-* check stays active, but the default checks string
+    enables only bugprone/performance/modernize, so the -readability-*
+    exclusions do nothing; Fix: Add readability-* to the default string
+    or correct the comment.
+  - C-564 tools/audit/lib/config.py:380 — A config whose top level is a
+    list or scalar reaches _deep_merge, which calls overlay.items() and
+    raises AttributeError; Fix: Check that the loaded value is a dict,
+    then log and exit 1.
+  - C-565 tools/audit/lib/report.py:69 — include_json is assigned but
+    never read, so the report.include_json_blocks option has no effect.
+    Fix: Implement the option or remove it from the defaults and the
+    config.
+  - C-566 tools/audit/lib/runner.py:106 — Tier 5 has no try/except,
+    unlike every other tier, and audit.py main does not catch around
+    runner.run(). Fix: Wrap _run_tier5 in try/except and log, as the
+    other tiers do.
+  - C-567 tools/audit/lib/runner.py:87 — 'cancelled' is sent only when
+    Stop happens before Tier 1 starts. Fix: After runner.run(), have the
+    bridge send 'cancelled' whenever the cancel flag is set.
+  - C-568 tools/audit/lib/tier1_build.py:76 — The build timeout is
+    hard-coded at 300 s (:36); Fix: Make the build timeout configurable
+    like test_timeout and report a timeout as a timeout.
+  - C-569 tools/audit/lib/tier1_clangtidy.py:74 — shlex.split raises
+    ValueError on an unbalanced quote, uncaught here, at :284
+    (fallback_flags) and tier1_cppcheck.py:39 (args). Fix: Catch
+    ValueError and fall back.
+  - C-570 tools/audit/lib/tier1_clangtidy.py:79 — An OSError on
+    mkdir/write is uncaught although the docstring promises falling back
+    to the original database; Fix: Catch OSError and return None, and
+    write via a temp file plus rename.
+  - C-571 tools/audit/lib/tier2_patterns.py:96 — A bad exclude_pattern
+    is silently dropped (pass), so the pattern runs unfiltered, while a
+    bad main regex is logged. Fix: Log the invalid exclude_pattern as
+    the main regex is logged.
+  - C-572 tools/audit/lib/tier3_changes.py:93 — For a rename,
+    name-status yields the new path but numstat keys the line as 'old =>
+    new' or 'dir/{a => b}', so the lookup misses and the file gets
+    +0/-0. Fix: Pass --no-renames to both git diff calls, or parse the
+    brace form.
+  - C-573 tools/audit/lib/tier4_duplication.py:406 — Lines are summed
+    per clone pair, so a block cloned N ways is counted N(N-1)/2 times
+    and duplication_pct can exceed 100. Fix: Count the union of covered
+    lines per file.
+  - C-574 tools/audit/lib/tier4_includes.py:185 — The first clause has
+    no path boundary, so 'shader.h' can resolve to e.g. Fix: Require key
+    == include_path or key.endswith('/' + include_path).
+  **Layman:** Small code problems found in the audit tool, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1262] **Review 2026-12-03: 13 small code findings in the audit tool (part 3 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-575 tools/audit/lib/tier4_uniforms.py:21 — Setter calls through a
+    pointer ('->setMat4("u_…")') are not matched. Fix: Match
+    (?:\.|->)set….
+  - C-576 tools/audit/lib/tier5_nvd.py:464 — Naive local timestamps; a
+    negative age (clock moved back or entry written in a later timezone)
+    counts as fresh. tier5_research.py:191 has the same. Fix: Use
+    timezone-aware UTC timestamps and treat a negative age as stale.
+  - C-577 tools/audit/lib/utils.py:222 — git ls-files without -z quotes
+    non-ASCII paths (core.quotePath default), so the suffix check sees
+    '.cpp"' and silently drops those files. Fix: Pass -z and split on
+    '\0'.
+  - C-578 tools/audit/web/app.py:106 — /api/run never checks that
+    project_root is a directory or that config_path exists
+    (AUDIT_TOOL_STANDARDS.md:460). Fix: In /api/run, return 400 unless
+    project_root is a directory and config_path is an existing file, and
+    have load_config raise an ordinary ...
+  - C-579 tools/audit/web/app.py:200 — /api/init reads the old config
+    into memory, then generate_config overwrites the file in place
+    (auto_config.py:966). Fix: Write the backup first, then write to a
+    temporary file and rename it over the original.
+  - C-580 tools/audit/web/app.py:318 — JSON fields are not type-checked:
+    a non-string path, project_root or output_path raises TypeError
+    outside any try. Fix: Check isinstance(..., str) on JSON fields,
+    read with errors="replace", and turn exceptions into JSON error
+    responses.
+  - C-581 tools/audit/web/app.py:339 — PUT /api/config rewrites the .bak
+    on every save, so a second save replaces the original with the first
+    edit. Fix: Use one shared backup helper that keeps the existing
+    backup, or only writes it when the content changed, with one naming
+    scheme.
+  - C-582 tools/audit/web/templates/index.html:266 — Inline onclick
+    handlers here and at lines 722, 839-841 and 916-917 go against
+    AUDIT_TOOL_STANDARDS.md line 435 ("Event handling via
+    addEventListener, not inline onclick"). Fix: Bind these handlers
+    with addEventListener.
+  - C-670 tools/audit/lib/tier6_coverage.py:135 — The whole file is read
+    and then cut to 4 KB, so the cap saves nothing and includes past 4
+    KB are missed. Fix: Search the whole text, or read only the first 4
+    KB if a cap is wanted.
+  - C-697 — security hardening; details private until fixed (SECURITY.md).
+  - C-714 — security hardening; details private until fixed (SECURITY.md).
+  - C-715 — security hardening; details private until fixed (SECURITY.md).
+  - U-B36-7 tools/audit/lib/tier1_cppcheck.py:91 — Lane: xmltodict
+    parses an empty <errors></errors> to None, so .get raises
+    AttributeError on a clean cppcheck run. Fix: Use
+    (results.get('errors') or {}).get('error') or [].
+  **Layman:** Small code problems found in the audit tool, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1263] **Review 2026-12-03: 6 small code findings in the build, CI and packaging.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-324 — security hardening; details private until fixed (SECURITY.md).
+  - C-361 .github/workflows/release.yml:109 — Stale comments:
+    release.yml:109 and 322 say workflow_call, but the trigger is
+    workflow_dispatch; Fix: Correct the trigger names in the three
+    comments.
+  - C-362 .github/workflows/release.yml:50 — A tag push yields the group
+    release-refs/tags/vX, and a dispatch for the same tag yields
+    release-vX, so the two runs are not serialised as the comment
+    claims. Fix: Key the group on the tag name with refs/tags/ stripped
+    in both cases.
+  - C-363 .github/workflows/release.yml:96 — The release job uses a bare
+    apt-get with no step timeout, while other workflows use the
+    retrying, timeout-bounded ./.github/actions/apt-install. Fix: Use
+    ./.github/actions/apt-install with a step timeout-minutes.
+  - C-672 — security hardening; details private until fixed (SECURITY.md).
+  - C-673 — security hardening; details private until fixed (SECURITY.md).
+  **Layman:** Small code problems found in the build, CI and packaging, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1264] **Review 2026-12-03: 15 small code findings in the core and app (part 1 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-168 engine/accessibility/post_process_accessibility.cpp:21 — The
+    one-click accessibility preset that the header and ROADMAP
+    S0118/S0119 describe has no caller in the engine. Fix: Wire a preset
+    button to mutate(postProcess = safeDefaults()), or withdraw the
+    header and ROADMAP claim.
+  - C-172 engine/core/event.h:27 — WindowCloseEvent is never published
+    (no glfwSetWindowCloseCallback anywhere), so the subscriber at
+    engine.cpp:890 is dead code and ARCHITECTURE §3 overstates. Fix:
+    Delete the event and its engine.cpp:890 subscriber (the shouldClose
+    poll already covers it), or publish from a close callback and drop
+    the ...
+  - C-196 app/main.cpp:76 — In batch modes (--visual-test,
+    --bake-acoustics, --stills, demo) the native folder picker is still
+    offered when no asset root is found. Fix: Pass a picker that returns
+    "" when visualTestMode, bakeAcousticsAndExit or demoFlythroughMode
+    is set, and correct the 'Never blocks ...
+  - C-208 engine/core/engine.cpp:1341 — docs/engine/core/spec.md:297
+    says the engine 'continues running without the failing system'. Fix:
+    Update the spec's error-table row to match the code (abort cold
+    start).
+  - C-209 engine/core/settings.cpp:725 — Window size has only a lower
+    bound. Fix: Clamp to the monitor's largest video mode in
+    setVideoMode, or to a sane maximum in validate.
+  - C-210 engine/core/settings_apply.h:665 — This comment (and
+    engine.h:332/478) says camera shake and flash overlay consume the
+    photosensitive caps. Fix: Mark the comments 'pending S0645/S0651'
+    and hide or label the two sliders until a consumer exists.
+  - C-211 engine/core/settings_migration.cpp:28 — A settings file from a
+    newer build is refused as a whole: migrate returns false,
+    loadFromDisk returns defaults with MigrationError, writes no backup,
+    and the next save overwrites the newer file. Fix: Back the file up
+    (e.g. settings.json.vN) before any save after a MigrationError, and
+    make the settings.h comment and the design agree with ...
+  - C-212 engine/core/window.cpp:189 — getWindowStatePath uses only
+    XDG_CONFIG_HOME/HOME. Fix: Use %APPDATA% (or the engine's config-dir
+    helper) on Windows, and skip saving rather than fall back to /tmp.
+  - C-213 engine/core/window.cpp:245 — The throwing fs::exists overload
+    runs from the Window constructor (via restoreWindowState at :93)
+    after glfwCreateWindow and s_instance=this. Fix: Use
+    fs::exists(statePath, ec) and return on error.
+  - C-288 engine/core/engine.cpp:5324 — Tabernacle setup captures the
+    whole SH probe grid once and then re-captures it for up to three
+    bounces (it may stop after two on convergence), all during loading.
+    Fix: Time it first; if large, save the baked grid to disk or move
+    the SH projection to the GPU.
+  - C-325 — security hardening; details private until fixed (SECURITY.md).
+  - C-340 — security hardening; details private until fixed (SECURITY.md).
+  - C-367 app/CMakeLists.txt:40 — cmake --install installs a desktop
+    file naming Icon=vestige and MimeType=application/x-vestige-scene,
+    but installs neither the icon nor a MIME definition. Fix: Install
+    packaging/vestige.png under share/icons/hicolor/256x256/apps (and a
+    MIME XML when scene opening exists).
+  - C-391 engine/accessibility/photosensitive_safety.h:56 — The comment
+    misstates WCAG 2.3.1. Fix: Quote WCAG 2.3.1's own definitions of
+    general flash and red flash thresholds.
+  - C-407 engine/core/engine.cpp:1466 — The controls help line lists
+    four F7 anti-aliasing modes, but the key cycles through five,
+    including FXAA. Fix: Add FXAA to the F7 entry in the help string.
+  **Layman:** Small code problems found in the core and app, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1265] **Review 2026-12-03: 15 small code findings in the core and app (part 2 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-408 engine/core/engine.cpp:2077 — The frame and start-up order in
+    docs/engine/core/spec.md is out of date. Fix: Rewrite spec §5's
+    frame and cold-start lists to match run() and initialize().
+  - C-409 engine/core/engine.h:322 — The header comment says nothing
+    ticks the subtitle queue yet, but run() ticks it every frame. Fix:
+    Update the comment to say run() ticks the queue (and say what still
+    renders it, if anything).
+  - C-410 engine/core/event_bus.cpp:56 — clearAll frees m_listeners even
+    mid-dispatch, while publish iterates a reference to that vector and
+    runs a std::function stored in it. Fix: When m_dispatchDepth > 0,
+    tombstone all entries and defer the clear to drainPending.
+  - C-411 engine/core/event_bus.h:96 — A throwing callback skips
+    --m_dispatchDepth and drainPending, leaving the bus permanently 'in
+    dispatch' (adds queued forever, unsubscribes only tombstoned). Fix:
+    Decrement m_dispatchDepth through an RAII guard.
+  - C-412 engine/core/first_person_controller.h:174 — The class is
+    implicitly copy-constructible, and m_actionMap points at its own
+    m_defaultActionMap (set in the constructor), so a copy would point
+    into the source. Fix: Delete the copy and move constructors.
+  - C-413 engine/core/job_system.cpp:35 — An exception thrown inside a
+    job on an enkiTS worker thread escapes the thread function and calls
+    std::terminate, with nothing logged. Fix: Catch at ExecuteRange,
+    log, and record the error on the handle.
+  - C-414 engine/core/logger.cpp:118 — Log names are precise to the
+    second and opened with trunc, so two instances started in the same
+    second in the same working directory share and truncate one file.
+    Fix: Add the PID to the filename.
+  - C-415 engine/core/settings.h:521 — fromJson can also throw
+    json::type_error part-way, leaving *this half-filled, which the
+    'returns false only when migration fails' contract does not mention.
+    Fix: Document the throw, or parse into a temporary and swap on
+    success.
+  - C-416 engine/core/settings_apply.cpp:217 — reducedMotion is applied
+    only to UISystem (applyAccessibilityBatch). Fix: Correct the core
+    spec sentence (or wire reducedMotion into the renderer and camera
+    consumers).
+  - C-417 engine/core/system_registry.h:146 — Comments and docs no
+    longer match the code: init and shutdown run in phase-sorted order,
+    not registration order; Fix: Update the header and comment to say
+    phase order (stable within a phase) and remove the auto-activation
+    line.
+  - C-418 engine/core/window.cpp:80 — glGetString results (GL_VERSION
+    here, GL_RENDERER at :81) go into std::string unchecked; Fix:
+    Null-check both and log "unknown".
+  - C-419 engine/core/window_state.cpp:55 — On Windows long is 32-bit,
+    so an x near INT_MAX from window.json plus width/2 (up to 4096)
+    overflows a signed long: undefined behaviour. Fix: Compute in
+    int64_t and range-check x/y when parsing.
+  - C-471 engine/localization/supported_languages.h:26 — 3D_E-0024 (line
+    79 and INV-4 at line 187) names a supportedLanguages() span; Fix:
+    Update 3D_E-0024 to name kSupportedLanguages / isSupportedLanguage.
+  - C-614 engine/core/engine.cpp:215 — Launch recursively walks both
+    config.assetPath and "assets"; Fix: Skip the second walk when
+    std::filesystem::equivalent says the folders match, and de-duplicate
+    the roots.
+  - C-615 engine/core/engine.cpp:3055 — For every entity, the selection
+    list is searched linearly before checking whether the entity has a
+    light at all. Fix: Check for a light component first, then search
+    the selection.
+  **Layman:** Small code problems found in the core and app, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1266] **Review 2026-12-03: 9 small code findings in the core and app (part 3 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-653 engine/localization/string_table.cpp:74 — Each translation hit
+    calls contains() and then get(), each building a std::string and
+    hashing it. Fix: Use a transparent hash with string_view lookup and
+    a single find that reports hit or miss.
+  - C-674 — security hardening; details private until fixed (SECURITY.md).
+  - C-676 — security hardening; details private until fixed (SECURITY.md).
+  - C-677 — security hardening; details private until fixed (SECURITY.md).
+  - C-700 — security hardening; details private until fixed (SECURITY.md).
+  - C-701 — security hardening; details private until fixed (SECURITY.md).
+  - U-B03-18 engine/core/input_manager.cpp:184 — Lane claim: keys that
+    arrive as GLFW_KEY_UNKNOWN are tracked only by scancode, GLFW's
+    focus-loss release covers only known keycodes, so such a key held
+    across alt-tab stays down. Fix: Clear m_keyDownByScancode from a
+    window-focus callback on focus loss.
+  - U-P01-5 engine/core/engine.cpp:5381 — Lane claim: the old install
+    folder is deleted recursively on the main thread about 3 s after
+    launch. Fix: Run the delete as a JobSystem task. (Needs a run to
+    settle: The code is as described: a synchronous remove_all for
+    WindowsZip installs from ...)
+  - U-P01-6 engine/core/engine.cpp:1487 — Lane claim: the screenshot
+    reads back the framebuffer and writes files synchronously on the
+    main thread. Fix: Keep the readback on the GL thread and move PNG
+    encoding, pixel statistics and file writing to a worker. (Needs a
+    run to settle: The code is as described: FrameDiagnostics::capture
+    does glReadPixels, PNG encoding, statistics ...)
+  **Layman:** Small code problems found in the core and app, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1267] **Review 2026-12-03: 6 small code findings in the cursor bridge.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-282 tools/cursor_bridge/extension/src/extension.ts:198 — With
+    several Cursor windows open, the first one owns the port and
+    silently gets every command. Fix: Retry listen on a timer after
+    EADDRINUSE, and include the window's workspace folder in replies so
+    the caller can see which window answered.
+  - C-357 — security hardening; details private until fixed (SECURITY.md).
+  - C-583 tools/cursor_bridge/extension/src/extension.ts:104 —
+    tabGroups.close returns a success flag that is discarded, and the
+    reply always reports closed: toClose.length. Fix: Check the returned
+    boolean and report it, or recount the open tabs afterwards.
+  - C-584 tools/cursor_bridge/extension/src/extension.ts:130 —
+    ide_reveal_in_explorer only checks that path is truthy, not that it
+    is a string as ide_open_file (:61) and ide_focus (:70) do. Fix: Use
+    the same typeof args.path !== 'string' check as the two siblings.
+  - C-585 tools/cursor_bridge/mcp_server/src/index.ts:178 — An unknown
+    tool name is returned as an isError tool result rather than a
+    JSON-RPC protocol error, which is what the MCP spec says to use for
+    unknown tools. Fix: Throw McpError(ErrorCode.InvalidParams, `unknown
+    tool: ${name}`).
+  - U-B39-9 tools/cursor_bridge/mcp_server/src/index.ts:27 — Lane claim:
+    ide_open_file can block on an editor dialog for longer than 5 s, so
+    the MCP side reports a timeout for an open that then succeeds. Fix:
+    Word the timeout as 'outcome unknown', or give ide_open_file a
+    longer timeout. (Needs a run to settle: The fixed 5 s timer is real
+    (index.ts:27, 41-47).)
+  **Layman:** Small code problems found in the cursor bridge, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: cursor-bridge.
+
+- 📋 [3D_E-1268] **Review 2026-12-03: 12 small code findings in the documents.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-166 ARCHITECTURE.md:347 — The architecture doc promises
+    MemoryTracker allocation counts, but nothing outside tests calls
+    recordAlloc/recordFree, so CPU counts are always zero. Fix: Change
+    ARCHITECTURE §16 to say MemoryTracker reports GPU VRAM (CPU counters
+    unwired), or wire an allocation hook.
+  - C-364 AUDIT_STANDARDS.md:131 — §6a says report.py does the Tier 6
+    detection (it only renders it; Fix: Correct both statements (route
+    to review-contract as the lane suggests).
+  - C-365 AUDIT_STANDARDS.md:138 — Per-push CI runs only Tier 1; Fix:
+    Update the doc to say Tier 1 runs per push and all tiers nightly.
+  - C-366 AUDIT_STANDARDS.md:39 — The doc says no shared .clang-tidy
+    exists, but one is checked in and the audit defers to it. Fix:
+    Update AUDIT_STANDARDS.md to point at the repo-root .clang-tidy.
+  - C-383 docs/engine/editor/spec.md:64 — The spec is out of date. It
+    says 13 concrete commands and names none of group_entities,
+    cutout_opening, density_paint, clear_matrix_override or
+    component_property. §5 step 3 (spec.md:292) says Delete calls ...
+    Fix: Update the spec's command list and §5 shortcut flow (route via
+    review-contract or a doc edit).
+  - C-384 docs/engine/environment/spec.md:379 — paintScatter places
+    instances randomly with no minimum-spacing check, contradicting the
+    spec. Fix: Correct the spec, or add the spacing check to
+    paintScatter.
+  - C-385 docs/engine/navigation/spec.md:171 — Documentation defect: the
+    nav spec says VERTEX_STRIDE = 56 is hard-coded at
+    nav_mesh_builder.cpp:102, but the code derives it from
+    sizeof(Vertex) and offsetof at :113-114. Fix: Update spec section 4
+    line 171 and Open Q7 (line 339) to say the stride comes from
+    sizeof(Vertex).
+  - C-386 docs/engine/physics/spec.md:366 — The physics spec is stale
+    against the code in several places (breakable cadence, two-world UB,
+    debug-group marker, convex-hull error path). Fix: Update spec §4,
+    §5, §8, §10 and §15 to match the code.
+  - C-387 docs/engine/renderer/spec.md:291 — Spec §4 lists API that the
+    headers do not have: Taa::resolve,
+    Camera::processKeyboard/processMouse/processScroll,
+    Framebuffer::getColorTexture, SamplerFallback sampler2D(), and Mesh
+    as GL_STATIC_DRAW (the code uses immutable ... Fix: Update spec §4
+    to match the current headers.
+  - C-388 docs/engine/renderer/spec.md:359 — The spec's TerrainRenderer
+    API sketch takes const Scene&, but the code takes const Terrain&
+    (and scene data). Fix: Update the spec §4 sketch to the real
+    signatures.
+  - C-389 docs/phases/phase_10_meadow_gpu_grass_design.md:412 — The
+    design says grass casts no shadows, but GrassRenderer::renderShadow
+    ships and is called from the renderer's shadow pass. Fix: Update
+    design §5.4 to record that grass casts shadows.
+  - C-390 docs/phases/phase_10_perf_regression_gate_design.md:95 — The
+    design doc says time_s counts from open(); Fix: Update phase_10 §4
+    to 'seconds since the first sample' and drop the line-number
+    citation.
+  **Layman:** Small code problems found in the documents, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: docs.
+
+- 📋 [3D_E-1269] **Review 2026-12-03: 14 small code findings in the editor (part 1 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-173 engine/editor/panels/tilemap_panel.cpp:126 — The help text
+    promises click-to-paint and right-click-to-erase, but
+    paintCell/eraseCell (tilemap_panel.cpp:21/31) have no caller in
+    engine/. Fix: Route viewport clicks into paintCell/eraseCell as
+    undoable commands, or remove the promise.
+  - C-174 engine/editor/panels/ui_layout_panel.cpp:76 — The editor's
+    only draw call passes null canvas and theme, and getUILayoutPanel()
+    has no caller, so the element inspector and theme editor can never
+    render. Fix: Pass the live UISystem canvas and theme from
+    Editor::draw.
+  - C-214 engine/editor/editor.cpp:163 — The editor builds its own
+    config folder from HOME, falling back to /tmp/vestige. Fix: Use
+    ConfigPath::getConfigDir() for configDir.
+  - C-215 engine/editor/editor_camera.cpp:136 — The Right View preset
+    sets yaw 180. Fix: Set m_targetYaw = 0.0f in setRightView().
+  - C-216 engine/editor/entity_actions.cpp:297 — groupEntities reparents
+    every selected id under the new group without filtering out
+    descendants of other selected ids, so a selected child is pulled out
+    of its selected parent. Fix: Run ids through
+    filterToRootEntities(scene, ids) first.
+  - C-217 engine/editor/file_menu.cpp:226 — Don't Save + Quit marks the
+    scene clean and quits but never removes the autosave written while
+    it was dirty, so the next launch offers it as crash recovery. Fix:
+    Call deleteAutoSave() on the QUIT path after Don't Save, or on clean
+    shutdown.
+  - C-218 engine/editor/file_menu.cpp:828 — Every editor process uses
+    one fixed autosave path with no lock, so two running editors
+    overwrite each other's autosave, and a second instance offers the
+    first one's live autosave as recovery (Discard deletes it). Fix: Use
+    a per-process autosave name, or take a lock file.
+  - C-219 engine/editor/panels/asset_browser_panel.cpp:205 — The browser
+    keeps only the raw GL texture name and drops the shared_ptr. Fix:
+    Store the shared_ptr<Texture> in the thumbnail cache instead of the
+    raw id.
+  - C-220 engine/editor/panels/environment_panel.cpp:83 — Typed brush
+    density has no upper bound (only density<0.1 is clamped at :84).
+    Fix: Clamp the density upper bound (e.g.
+  - C-221 engine/editor/panels/hierarchy_panel.cpp:442 — Entity state
+    (inactive, light, emissive, mesh) is shown only by text colour. Fix:
+    Add a text or glyph prefix for each state, for example '[off]' or a
+    light icon.
+  - C-222 engine/editor/panels/history_panel.cpp:53 — The current
+    history entry is marked only by highlight colour and redo entries
+    only by grey text; Fix: Prefix the current entry with a glyph such
+    as '>' and tag redo entries in text.
+  - C-223 engine/editor/panels/import_dialog.cpp:239 — createMaterial
+    returns the existing material when the name is taken, so every OBJ
+    import with the same file stem shares one material, and lines
+    240-242 reset the earlier import's edits. Fix: Name the material
+    after the entity id, as entity_factory.cpp:29 does.
+  - C-224 engine/editor/panels/script_editor_panel.cpp:259 — Persisted
+    node positions come from one settings file for the panel and are
+    keyed only by node id. Fix: Key persisted positions by script path
+    plus node id, or use a settings file per script.
+  - C-225 engine/editor/panels/terrain_panel.cpp:278 — Quick save/load
+    use fixed file names relative to the process working directory, not
+    the project folder (also :283/288/293). Fix: Resolve the paths
+    against the project or asset root, or use a file dialog, and show
+    the result in the panel.
+  **Layman:** Small code problems found in the editor, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1270] **Review 2026-12-03: 15 small code findings in the editor (part 2 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-226 engine/editor/panels/update_dialog.cpp:357 —
+    ImGui::Indent(0.0f) indents by style.IndentSpacing (21 by default),
+    so top-level notes lines (indent 0) are indented 21 px while
+    first-level nested bullets (indent 1) get only 16 px. Fix: Skip
+    Indent/Unindent when line.indent is 0.
+  - C-227 engine/editor/recent_files.cpp:57 — The throwing fs::exists
+    runs on each path string read from recent_files.json. Fix: Use the
+    std::error_code overload of fs::exists and skip entries that fail.
+  - C-289 engine/editor/commands/terrain_sculpt_command.cpp:29 — Pushing
+    the command re-applies heights the brush already applied, re-uploads
+    textures, recomputes normals and rebuilds the quadtree; Fix: Make
+    the first execute a no-op, as the foliage commands do, and keep the
+    rebuild in endStroke and on undo and redo.
+  - C-290 engine/editor/editor.cpp:1679 — Every edit-mode frame builds
+    the title string and calls glfwSetWindowTitle, whether or not the
+    title changed. Fix: Remember the last title and call GLFW only when
+    it differs.
+  - C-291 engine/editor/panels/hierarchy_panel.cpp:706 — matchesFilter
+    searches a whole subtree, and drawEntityNode calls it again for each
+    child at every level. Fix: Compute the matching set once per frame
+    in a bottom-up pass, lowercasing the filter once.
+  - C-292 engine/editor/panels/localization_debug_panel.cpp:41 — Each
+    draw of the open panel copies and sorts all English keys and looks
+    each one up in the active table, including when the active language
+    is English. Fix: Cache the list and rebuild it when the panel opens
+    or the language changes.
+  - C-293 engine/editor/scene_serializer.cpp:163 — Serialising each mesh
+    and populated texture slot does a linear search of the resource
+    cache by pointer. Fix: Build a pointer-to-key map once per save.
+  - C-308 engine/editor/file_menu.cpp:384 — The window title is rebuilt
+    and set every editor frame, whether or not it changed. Fix: Remember
+    the last title and skip the call when it is unchanged.
+  - C-309 engine/editor/panels/hdri_viewer_panel.cpp:319 — The flat
+    preview is cleared and redrawn every frame with no dirty check, and
+    Begin's result is ignored. Fix: Redraw only when exposure, yaw,
+    pitch, size or texture changes, and return early when Begin is
+    false.
+  - C-310 engine/editor/panels/sprite_panel.cpp:81 — frameNames() builds
+    a new vector of string copies each frame, and every row is submitted
+    without clipping. Fix: Cache the names when the atlas loads and draw
+    them with ImGuiListClipper.
+  - C-326 — security hardening; details private until fixed (SECURITY.md).
+  - C-420 engine/editor/editor.cpp:1162 — The bool returned by
+    savePrefab is ignored, and spec §10 promises a notification on
+    failure. Fix: Check the return value and call showNotification on
+    failure.
+  - C-421 engine/editor/editor.cpp:2342 — Ctrl+G checks only that two or
+    more ids are selected. Fix: Count the ids that resolve before
+    pushing, or let commands report a no-op so CommandHistory skips
+    them.
+  - C-422 engine/editor/editor_camera.cpp:130 — Orbiting lets yaw grow
+    without limit, and the view presets then set an absolute yaw. Fix:
+    Wrap the target to the equivalent angle nearest the current m_yaw
+    before setting it.
+  - C-423 engine/editor/entity_factory.h:94 — The comment says 10 steps
+    but createStairs uses 3.0/0.178, which stairStepCount rounds to 17.
+    Fix: Correct both comments to 17 steps and the second skip.
+  **Layman:** Small code problems found in the editor, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1271] **Review 2026-12-03: 14 small code findings in the editor (part 3 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-424 engine/editor/panels/first_run_wizard.cpp:449 — A row picked
+    under 'More templates' stays selected after the box is unticked, and
+    selectedTemplate() resolves against the featured+more list
+    regardless of m_showMore, so Create applies a template the user can
+    no longer see. Fix: Reset or clamp m_selectedIndex when m_showMore
+    is turned off.
+  - C-425 engine/editor/panels/hdri_viewer_panel.cpp:246 — 'Set as Scene
+    Environment' has no failure branch, so the panel gives no feedback
+    when the load fails. Fix: Add an else branch that warns in the panel
+    and log.
+  - C-426 engine/editor/panels/hierarchy_panel.cpp:543 — The visibility
+    and lock buttons are single-letter icon buttons with no tooltip,
+    against spec.md:439 (icon-only items carry a tooltip). Fix: Add
+    ImGui::SetItemTooltip after each button.
+  - C-427 engine/editor/panels/inspector_panel.cpp:1277 —
+    pushParticleUndo (and pushWaterSurfaceUndo at 1651) push without a
+    before==after check, contrary to the comment, so a drag that ends on
+    its starting value still records an undo step. Fix: Return early
+    when oldConfig == newConfig, adding operator== to the configs if
+    needed.
+  - C-428 engine/editor/panels/settings_editor_panel.cpp:1078 — When
+    Apply fails to save, the SaveStatus value is thrown away, it is
+    logged only as a warning, and nothing is shown in the panel. Fix:
+    Log the status at error level and show a 'Save failed' message in
+    the footer.
+  - C-429 engine/editor/panels/settings_editor_panel.h:8 — The header
+    comment describes six tabs and a read-only binding table, but the
+    code has seven tabs (Updates) and working rebind capture. Fix:
+    Update the header comment to list seven tabs and describe live
+    rebinding.
+  - C-430 engine/editor/panels/texture_viewer_panel.cpp:593 — Only the
+    constructor uses the error_code overload; Fix: Iterate manually with
+    increment(ec) and use is_regular_file(ec).
+  - C-431 engine/editor/panels/texture_viewer_panel.cpp:62 — ::tolower
+    is passed a plain char; Fix: Use a lambda that casts to unsigned
+    char before calling std::tolower.
+  - C-432 engine/editor/panels/tilemap_panel.cpp:105 — Width and height
+    typed in the panel are bounded only by TilemapLayer::resize's 0x7FFF
+    clamp, allowing about 1.07e9 cells in one allocation. Fix: Clamp
+    width and height in the panel to a sane editor limit (e.g.
+  - C-433 engine/editor/panels/tilemap_panel.cpp:74 — The label buffer
+    is 64 bytes; Fix: Use ImGui::PushID(i) and pass the plain name.
+  - C-434 engine/editor/panels/ui_runtime_panel.cpp:126 — Toggling any
+    one HUD checkbox applies all four stored values. Fix: Seed
+    m_hudVisible from the live canvas, or write only the toggled
+    element.
+  - C-435 engine/editor/panels/ui_runtime_panel.h:23 — The header says
+    the Menus tab composites an offscreen preview, but the code says
+    that composite is pending and shows only a text readout. Fix:
+    Correct the header comment to say the composite is pending.
+  - C-436 engine/editor/panels/update_dialog.cpp:457 — When AppImage
+    relaunch (execv) fails after apply has already renamed the new file
+    over $APPIMAGE, the Failed dialog still says the update was not
+    installed and the version is unchanged. Fix: Choose the message by
+    stage, so that a relaunch failure after a successful apply says the
+    update is installed and takes effect on the next ...
+  - C-437 engine/editor/prefab_system.cpp:125 — listPrefabs uses the
+    throwing fs::exists, fs::is_directory and directory_iterator. Fix:
+    Use the error_code forms and return an empty list on error.
+  **Layman:** Small code problems found in the editor, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1272] **Review 2026-12-03: 14 small code findings in the editor (part 4 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-438 engine/editor/prefab_system.cpp:51 — The file-name sanitiser
+    replaces path and wildcard characters but lets through Windows
+    reserved device names (CON, NUL, COM1 and so on) and control
+    characters below 0x20. Fix: Reject or rename reserved device stems
+    and replace characters below 0x20.
+  - C-439 engine/editor/prefab_system.cpp:73 — savePrefab overwrites any
+    existing prefab of the same file name without asking. Fix: Check
+    whether filePath exists and ask before overwriting, or make the name
+    unique.
+  - C-440 engine/editor/recent_files.cpp:145 — removePath uses the
+    throwing fs::absolute, unlike addPath, which was moved to the
+    error_code overload for the same crash. Fix: Use fs::absolute(path,
+    ec) and fall back to path, as addPath does.
+  - C-441 engine/editor/scene_serializer.cpp:252 — Stale side files are
+    matched only by '<stem>.heightmap.' prefix and '.r32' suffix, so
+    saving scene 'a' also deletes the terrain side files of a scene
+    whose stem starts with 'a.heightmap.'. Fix: Require the middle
+    segment to be an epoch token (digits-digits) before deleting.
+  - C-442 engine/editor/scene_serializer.cpp:768 — loadScene parses the
+    file a second time for music, foliage and terrain. Fix: Parse once
+    and pass the json from loadSceneEntities through.
+  - C-443 engine/editor/tools/brush_preview.cpp:68 — render() ignores
+    the documented surface normal, so the preview ring is always
+    horizontal. Fix: Build the model matrix from the normal (or drop the
+    parameter) and correct the spec's pulse claim.
+  - C-444 engine/editor/tools/cutout_tool.cpp:111 — Only xOffset is
+    clamped. An opening wider than the wall is stored at full width and
+    the generator trims it to the wall width, cutting a full-width hole
+    with no warning. Fix: Clamp openingWidth to wall->width (or refuse
+    with a warning) before building the opening.
+  - C-445 engine/editor/tools/room_tool.cpp:91 — Typed out-of-range room
+    dimensions (and roof width/depth/peak/overhang at
+    roof_tool.cpp:106-109) go straight into
+    createWall/createFloor/createRoof. Fix: Add
+    ImGuiSliderFlags_AlwaysClamp to these DragFloat calls.
+  - C-446 engine/editor/widgets/curve_editor_widget.cpp:161 — A
+    right-click delete during a left-drag does not adjust dragIndex.
+    Fix: Apply the same indexAfterRemoval adjustment to
+    dragIndex/dragStop (and store it) after removal.
+  - C-447 engine/editor/widgets/gradient_editor_widget.cpp:62 — Gradient
+    stop colours (scene-loaded via ColorGradient::fromJson, never
+    clamped) are converted to int unclamped. Fix: std::clamp each
+    channel to [0,1] before multiplying by 255.
+  - C-448 engine/editor/widgets/node_editor_widget.cpp:118 —
+    NodeEditor.json is truncated and rewritten in place rather than
+    written atomically, though engine/utils/atomic_write.h exists. Fix:
+    Write via engine/utils/atomic_write.h (temp file, fsync, rename).
+  - C-616 engine/editor/editor.cpp:968 — While the Prefabs submenu is
+    open, the prefab directory is scanned and sorted every frame. Fix:
+    List the files once when the submenu opens.
+  - C-617 engine/editor/panels/audio_panel.cpp:377 — The Zones tab walks
+    the whole scene three times per frame, and the Sources tab submits
+    full widgets for every source without clipping. Fix: Fill all three
+    zone lists from one walk and clip the source list.
+  - C-618 engine/editor/panels/settings_editor_panel.cpp:309 — Any
+    settings change pushes every apply sink, including the anti-aliasing
+    setter, which writes an info log line each time. Fix: Log the
+    anti-aliasing mode only when it changes.
+  **Layman:** Small code problems found in the editor, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1273] **Review 2026-12-03: 13 small code findings in the editor (part 5 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-619 engine/editor/panels/validation_panel.cpp:60 — Every
+    validation result row is submitted each frame with no clipping. Fix:
+    Use ImGuiListClipper.
+  - C-620 engine/editor/tools/path_tool.cpp:113 — Every frame the
+    unchanged spline is sampled, then evaluated again at each of the
+    same positions for the width markers, and sampled once more in
+    drawConfigPanel for the length. Fix: Use samples[i] for the width
+    markers and reuse one sample list for the length, or cache until the
+    path changes.
+  - C-621 engine/editor/tools/terrain_brush.cpp:88 — beginStroke copies
+    the whole heightmap (or splatmap, at line 77) one bounds-checked
+    call per texel, even though only a dirty region is kept. Fix:
+    Bulk-copy the arrays, or snapshot tiles when first touched.
+  - C-622 engine/editor/widgets/gradient_editor_widget.cpp:60 — The
+    gradient bar does a linear stop search and adds one rectangle per
+    pixel column every frame, and also draws a marker per stop. Fix:
+    Draw one multi-colour rectangle per stop interval and lower the stop
+    cap.
+  - C-638 engine/editor/command_history.h:78 — Undo history is trimmed
+    by command count only, while terrain and density commands hold
+    before and after snapshots of varying size. Fix: Add a byte budget
+    alongside the count if measurement shows it is needed.
+  - C-639 engine/editor/material_preview.cpp:93 —
+    MaterialPreview::render changes the clear colour, the bound program
+    and the texture on unit 0 without restoring them. Fix: Save the
+    clear colour with glGetFloatv(GL_COLOR_CLEAR_VALUE) and restore it
+    at exit, as text_renderer.cpp:633 does.
+  - C-640 engine/editor/panels/asset_browser_panel.cpp:468 — All entries
+    are laid out each frame with no clipping, and an active search
+    copies and lowercases every name each frame. Fix: Clip to the
+    visible rows and refilter only when the search text or the entries
+    change.
+  - C-641 engine/editor/panels/audio_panel.cpp:704 — The spectrum is
+    recomputed every drawn frame even with no new sound, allocating
+    several vectors and recalculating the 2048-point window table each
+    time. Fix: Reuse the last magnitudes when there is no new signal
+    (still applying the bar decay), and cache the window table and
+    buffers.
+  - C-642 engine/editor/panels/audio_panel.cpp:893 — The HRTF dataset
+    list is queried from the audio driver and allocated every frame the
+    debug view is drawn. Fix: Query on tab activation and after a device
+    or HRTF reset.
+  - C-643 engine/editor/panels/hdri_viewer_panel.cpp:123 — Closing the
+    viewer keeps the HDR texture, cubemap and framebuffers until the
+    next open or editor shutdown; Fix: Release the HDRI resources on
+    close if reopening with the last content is not wanted.
+  - C-644 engine/editor/panels/history_panel.cpp:50 — Every frame builds
+    a label and calls getDescription() for every command in history,
+    even when the History tab is hidden. Fix: Skip drawing when the
+    window is not visible and clip the rows.
+  - C-645 engine/editor/panels/inspector_panel.cpp:430 — While no
+    material widget is held, the whole material is copied every frame;
+    Fix: Change only if a profile shows it: take the snapshot when a
+    widget is first activated, before its value changes.
+  - C-646 engine/editor/panels/inspector_panel.cpp:637 — IsAnyItemActive
+    is true for any held widget in the whole interface, so the material
+    preview is redrawn during unrelated drags. Fix: Mark the preview
+    dirty only when the material changed or a widget in the material
+    group is active.
+  **Layman:** Small code problems found in the editor, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1274] **Review 2026-12-03: 9 small code findings in the editor (part 6 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-647 engine/editor/panels/model_viewer_panel.cpp:306 — Begin's
+    result is ignored, so a playing model keeps rendering while its
+    window is collapsed or on a hidden tab. Fix: Skip the render when
+    Begin is false, deciding separately whether animation time still
+    advances.
+  - C-648 engine/editor/panels/texture_viewer_panel.cpp:533 — The
+    texture's internal format, fixed per texture, is queried from the
+    driver every frame, after a glBindTexture. Fix: Query once in
+    openTexture and store the result.
+  - C-649 engine/editor/tools/brush_tool.cpp:217 — The stroke's instance
+    list is passed by value into the undo command and the original is
+    then cleared, so it is copied needlessly. Fix: std::move the foliage
+    vectors into the commands after the empty() checks.
+  - C-678 — security hardening; details private until fixed (SECURITY.md).
+  - C-679 — security hardening; details private until fixed (SECURITY.md).
+  - C-702 — security hardening; details private until fixed (SECURITY.md).
+  - U-B13-4 engine/editor/panels/settings_editor_panel.cpp:988 — Lane
+    claim: opening the rebind modal with Space or Enter through keyboard
+    navigation captures that same key as the new binding, because there
+    is no held-key guard like the gamepad one. Fix: Snapshot held keys
+    on the modal's first frame and ignore them, as m_gamepadSeen does
+    for the gamepad.
+  - U-B14-19 engine/editor/panels/hdri_viewer_panel.cpp:323 — Lane
+    claim: viewer panels leave depth-test, clear colour and the
+    GL_TEXTURE_2D binding changed (also model_viewer_panel.cpp:392,
+    texture_viewer_panel.cpp:463). Fix: Snapshot and restore the
+    depth-test state alongside the FBO and viewport.
+  - U-P15-4 engine/editor/widgets/node_editor_widget.cpp:139 — Lane
+    claim: each node-editor settings save writes the file, copies the
+    payload and parses it all again as JSON on the UI thread. Fix: If
+    measured as costly, defer the id merge until it is queried and
+    debounce the write while keeping a final flush. (Needs a run to
+    settle: Each save does the truncating file write and a full re-parse
+    (node_editor_widget.cpp:118-143).)
+  **Layman:** Small code problems found in the editor, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1275] **Review 2026-12-03: 15 small code findings in the environment.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-175 engine/environment/foliage_manager.cpp:466 —
+    FoliageManager::clearAlongPath and DensityMap::clearAlongPath have
+    no non-test caller; Fix: Wire it to a path tool or mark it unwired
+    in the spec, and guard clearRadius <= 0.
+  - C-228 engine/environment/terrain.cpp:42 — Spec §4 (spec.md:374) and
+    §10 (495) say initialize rejects non-power-of-two-plus-one
+    dimensions and zero spacing; Fix: Add the (n-1) power-of-two check
+    (and maxLodLevels >= 1) to initialize, or correct the spec.
+  - C-311 engine/environment/foliage_chunk.cpp:109 — getFoliageTypeIds()
+    returns a newly allocated vector that the renderers only loop over
+    once, per in-range chunk, per pass. Fix: Add a visitor or const map
+    accessor for the renderers and keep the copying form for the erase
+    path, which modifies the map while looping.
+  - C-312 engine/environment/foliage_manager.cpp:615 — Finished JSON
+    subtrees held in named locals are assigned without std::move, so
+    they are deep-copied here and in FoliageChunk::serialize. Fix:
+    std::move each local array or object into its parent.
+  - C-449 engine/environment/biome_preset.cpp:128 —
+    serializeUserPresets/deserializeUserPresets and
+    SplinePath::generateStreamMesh have no caller in engine/, so user
+    biome presets never persist. Fix: Wire preset save/load into the
+    editor, or mark them unwired in the spec.
+  - C-450 engine/environment/density_map.h:77 — The width doc comment is
+    stacked above snapshot()'s own @brief, leaving getWidth()
+    undocumented. Fix: Move the comment above getWidth().
+  - C-451 engine/environment/environment_forces.cpp:261 — Hand-set
+    coefficients (drag Cd 0.47, flutter terms at 207-208, wet/dry rates
+    at 215/221) lack the project-rule 'TODO: revisit via Formula
+    Workbench' comment. Fix: Add the TODO comment beside each hand-set
+    coefficient.
+  - C-452 engine/environment/foliage_manager.cpp:234 — removeFoliage
+    (used by PaintFoliageCommand undo/redo) removes the first instance
+    within 1 mm, while the sibling removeOneAt in foliage_chunk.cpp is
+    deliberately exact. Fix: Use exact position equality, as removeOneAt
+    does.
+  - C-453 engine/environment/terrain.h:129 — The doc says RGB8, but the
+    texture is created as GL_RGB16 (terrain.cpp:422); Fix: Change the
+    comment and spec to RGB16.
+  - C-623 engine/environment/terrain.cpp:247 — buildNode scans every
+    texel in its region and then recurses into children that scan the
+    same texels again. Fix: Scan only leaf nodes and combine min and max
+    upwards.
+  - C-624 engine/environment/terrain_material_set.cpp:175 — Twelve
+    independent ground maps are decoded one after another on the loading
+    thread. Fix: Decode on worker threads, setting the per-thread stb
+    flip flag in each, then upload on the GL thread.
+  - C-650 engine/environment/density_map.h:79 — Each density stroke that
+    changes anything keeps a whole-map before copy and after copy in the
+    undo history, whatever the brush size. Fix: Store only the changed
+    rectangle, as the terrain commands do.
+  - C-651 engine/environment/terrain.h:305 — Splat weights are held as
+    four floats per texel on the CPU while the GPU texture is RGBA8, and
+    a paint stroke copies the whole array. Fix: Only if large terrains
+    are in real use, consider 16-bit weights with a format migration.
+  - C-680 — security hardening; details private until fixed (SECURITY.md).
+  - C-703 — security hardening; details private until fixed (SECURITY.md).
+  **Layman:** Small code problems found in the environment, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1276] **Review 2026-12-03: 12 small code findings in the experimental features (part 1 of 4).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-176 engine/experimental/animation/motion_database.cpp:231 — For a
+    root yawed by θ, forward = (-sinθ,0,-cosθ), so rootRotY = -θ; Fix:
+    Use atan2(-forward.x, -forward.z) in both motion_database.cpp:231
+    and motion_matcher.cpp:234.
+  - C-177 engine/experimental/animation/motion_matcher.cpp:128 —
+    playIndex resets m_currentTime to 0, so the matched clipTime is
+    discarded and every transition restarts the clip; Fix: Seek the
+    animator to result.clipTime after selecting the clip, and honour
+    mirrored (or drop mirroring).
+  - C-178 engine/experimental/animation/motion_matcher.cpp:201 — The
+    query pose is built from skinning matrices (global * inverseBind),
+    while database poses are model-space joint globals, so query bone
+    features are in a different space from every database row. Fix:
+    Build the query from the animator's global joint transforms, not the
+    skinning matrices.
+  - C-179 engine/experimental/animation/motion_matcher.cpp:38 — The
+    matcher calls Inertialization::start and update but never apply, so
+    the recorded offsets are never applied to any pose and transitions
+    are not blended. Fix: After sampling the animator pose, call
+    m_inertialization.apply on its positions/rotations.
+  - C-180 engine/experimental/physics/fracture.cpp:249 —
+    clipConvexByPlane treats the cell as a point cloud. Fix: Clip a real
+    polyhedron (faces/edges), or reduce to the convex hull after each
+    clip.
+  - C-181 engine/experimental/physics/ragdoll.cpp:296 — GetPose returns
+    the root's translation in rootOffset, with zero translation in
+    matrix 0 and every other body's translation relative to the root.
+    Fix: Add rootOffset to each matrix's translation before toGlm.
+  - C-182 engine/experimental/physics/ragdoll.cpp:332 — A joint with no
+    body inherits only from its direct parent's body. Fix: Walk joints
+    parent-first, keeping a computed world transform per joint, and
+    compose parentWorld*localBind from it whether or not the parent ...
+  - C-183 engine/experimental/physics/ragdoll.cpp:602 — toJoltPose
+    writes world-space matrices into SkeletonPose joint states, which
+    Jolt treats as parent-local. Fix: Convert each part's world matrix
+    to parent-relative (inverse(parentWorld)*world) before FromMatrix,
+    or fill GetJointMatrices() and call ...
+  - C-229 engine/experimental/animation/facial_animation.cpp:242 —
+    Calling setEmotion(A) during an A->B transition snapshots the
+    blended source but sets target = A == current, so mergeAndApply uses
+    t = 1 and jumps straight to A's preset. Fix: Track 'transition
+    active' separately from the emotion ids (e.g.
+  - C-230 engine/experimental/animation/feature_vector.cpp:142 — Bone
+    position features are not made root-relative (the rootPosition
+    parameter is unused), although the design says features are relative
+    to the root joint. Fix: Subtract the root position from p before the
+    yaw rotation.
+  - C-231 engine/experimental/animation/lip_sync.cpp:257 —
+    loadTrackFromTSV destroys the loaded track before validating; Fix:
+    Build into a local LipSyncTrack, sort it, and swap it in only on
+    success, as the JSON path does.
+  - C-232 engine/experimental/animation/motion_database.cpp:170 —
+    sampleClip composes globals in joint storage order, so for skeletons
+    not stored parent-first it reads parent globals that have not been
+    computed yet. Fix: Iterate skeleton.m_updateOrder (falling back to
+    storage order when empty), as SkeletonAnimator::computeBoneMatrices
+    does.
+  **Layman:** Small code problems found in the experimental features, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1277] **Review 2026-12-03: 17 small code findings in the experimental features (part 2 of 4).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-233 engine/experimental/animation/motion_database.cpp:257 — A
+    trajectory look-ahead past the end of the clip falls back to the
+    current frame instead of clamping to the clip's last frame, so the
+    final up-to-1 s of each clip encodes a zero trajectory. Fix: Clamp
+    to the last frame of the same clip/mirror side rather than to f.
+  - C-234 engine/experimental/animation/motion_matcher.cpp:103 — The
+    transition gate compares the best match's absolute cost with 0.02;
+    Fix: Compute the current frame's cost and transition when
+    currentCost - result.cost exceeds the threshold.
+  - C-235 engine/experimental/physics/breakable_component.cpp:37 —
+    fracture() ignores the impulse and breakImpulse, sets a flag and
+    logs; Fix: Implement the threshold and fragment spawning, or change
+    the header to say it only sets a flag.
+  - C-236 engine/experimental/physics/dismemberment.cpp:132 — Straddling
+    triangles go whole to one side rather than being split. Fix: Split
+    straddling triangles at t and emit both halves.
+  - C-237 engine/experimental/physics/dismemberment.cpp:45 —
+    zone.cutPlaneOffset is never applied, so the cap always sits at the
+    bone's matrix origin. Fix: Apply cutPlaneOffset along the bone axis,
+    and make the comment and header agree on raw global joint
+    transforms.
+  - C-238 engine/experimental/physics/fracture.cpp:326 — Candidate faces
+    come only from triples among the first 30 points. Fix: Reduce the
+    point set to hull vertices and then use all of them, or use a proper
+    hull algorithm.
+  - C-239 engine/experimental/physics/fracture.cpp:412 — Every fragment
+    face is flagged interior, including faces on the original surface.
+    Fix: Flag a face interior only when its plane matches a bisector,
+    not an AABB face.
+  - C-240 engine/experimental/physics/grab_system.cpp:89 — No mass check
+    follows the comment. Fix: Compare the body's mass against
+    interactable->maxGrabMass in tryGrab or canGrab.
+  - C-241 engine/experimental/physics/ragdoll.cpp:102 — The Jolt
+    skeleton is built in preset order, but Jolt requires parents before
+    children. Fix: Sort parts topologically before AddJoint, or reject
+    an out-of-order preset.
+  - C-242 engine/experimental/physics/ragdoll.cpp:204 — m_state is never
+    set to KINEMATIC anywhere, so the DriveToPoseUsingKinematics branch
+    is unreachable. Fix: Add a setState or a mode parameter.
+  - C-243 engine/experimental/physics/ragdoll.cpp:522 — The constraint's
+    twist axis is the part's local X, but capsule shapes are Jolt
+    CapsuleShapes along local Y with no rotation applied. Fix: Derive
+    one bone axis and use it for both the capsule orientation and the
+    twist axis.
+  - C-244 engine/experimental/physics/stasis_system.cpp:168 — Each
+    frame, slow-motion bodies have their velocity reset to entry
+    snapshot × timeScale. Fix: Scale this frame's integrated velocity
+    change (or use the gravity factor and damping) instead of resetting
+    to the snapshot.
+  - C-327 — security hardening; details private until fixed (SECURITY.md).
+  - C-328 — security hardening; details private until fixed (SECURITY.md).
+  - C-341 — security hardening; details private until fixed (SECURITY.md).
+  - C-454 engine/experimental/animation/audio_analyzer.cpp:141 —
+    Hand-tuned viseme thresholds (centroid/RMS cut-offs here and at :92,
+    :129-158; Fix: Add the TODO comment next to each hand-coded
+    coefficient block.
+  - C-455 engine/experimental/animation/eye_controller.cpp:201 —
+    setHorizontalLimit/setVerticalLimit accept 0 unchecked; Fix: Clamp
+    the limits to a small positive minimum in the setters.
+  **Layman:** Small code problems found in the experimental features, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1278] **Review 2026-12-03: 16 small code findings in the experimental features (part 3 of 4).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-456 engine/experimental/animation/eye_controller.cpp:206 — The
+    gaze speed is used as a frame-rate-dependent exponential blend
+    factor with an unexplained ×5, not the 'degrees per second' the
+    header documents. Fix: Implement a true deg/s rate limit, or correct
+    the documentation and make the blend frame-rate independent.
+  - C-457 engine/experimental/animation/feature_vector.cpp:137 — Bone
+    features whose index is out of range for the pose are skipped
+    without writing, while getDimensionCount still counts them, so later
+    features (e.g. Fix: Write zeros for skipped slots so the layout is
+    fixed.
+  - C-458 engine/experimental/animation/inertialization.cpp:105 — The
+    rotation velocity offset is always zero, so rotation offsets decay
+    without the angular-velocity term the design calls for. Fix: Compute
+    the angular velocity offset from source and destination rotation
+    deltas.
+  - C-459 engine/experimental/animation/lip_sync.cpp:524 — Amplitude
+    mode scales linearly by rms/0.3, while the design specifies jawOpen
+    = smoothstep(0.01, 0.3, rms); Fix: Use m_analyzer.getJawOpenWeight()
+    as the scale.
+  - C-460 engine/experimental/animation/lip_sync.h:67 — The usage docs
+    tell callers to call feedAudioSamples from the audio callback, while
+    update() reads the same unsynchronised m_analyzer on the game
+    thread, which would be a data race. Fix: Document game-thread-only
+    use, or add a lock-free sample hand-off.
+  - C-461 engine/experimental/animation/lip_sync.h:90 — The doc says
+    loadTrack accepts .tsv, but loadTrack always parses the content as
+    JSON. Fix: Dispatch on the extension to loadTrackFromTSV, or remove
+    '(or .tsv)' from the doc.
+  - C-462 engine/experimental/animation/mirror_generator.cpp:62 —
+    std::isupper is passed a plain char from a bone name; Fix: Cast to
+    unsigned char before calling std::isupper.
+  - C-463 engine/experimental/animation/motion_matcher.cpp:104 —
+    m_framesSinceTransition is incremented once per update() call and
+    compared with the database sample rate (30), so the forced
+    re-evaluation delay depends on the frame rate, not one second. Fix:
+    Accumulate elapsed time and compare it with 1.0 s.
+  - C-464 engine/experimental/animation/motion_matcher.cpp:154 — The
+    frame-advance check compares only clipIndex; Fix: Also require
+    getFrameInfo(newFrame).mirrored to equal the current frame's.
+  - C-465 engine/experimental/physics/breakable_component.cpp:53 —
+    std::hash<float> is implementation-defined and differs between
+    libstdc++ and MSVC, so the 'reproducible' fracture seed differs
+    between the Linux and Windows builds. Fix: Hash the float bit
+    patterns with a fixed mixing function.
+  - C-466 engine/experimental/physics/dismemberment_zones.cpp:33 —
+    Damage is not validated. NaN makes health NaN, so `health <= 0` is
+    never true and the zone can never sever; std::clamp passes NaN
+    through to damageVisualScale. Negative damage raises health above
+    maxHealth. Fix: Ignore non-finite or negative damage.
+  - C-467 engine/experimental/physics/stasis_system.h:26 — The comment
+    says remaining time, but the field is the total duration; Fix:
+    Reword to 'Total stasis time (0 = indefinite)'.
+  - C-681 — security hardening; details private until fixed (SECURITY.md).
+  - C-682 — security hardening; details private until fixed (SECURITY.md).
+  - C-704 — security hardening; details private until fixed (SECURITY.md).
+  - C-705 — security hardening; details private until fixed (SECURITY.md).
+  **Layman:** Small code problems found in the experimental features, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1279] **Review 2026-12-03: 2 small code findings in the experimental features (part 4 of 4).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-719 engine/experimental/animation/motion_matcher.cpp:128 —
+    playIndex resets the clip time to 0, and the matcher never applies
+    the matched clipTime (or the mirrored flag) to the animator. Fix:
+    Set the animator's playback time to result.clipTime after playIndex.
+  - C-720 engine/experimental/animation/motion_matcher.cpp:201 — The
+    query takes positions and rotations from skinning matrices (global
+    times inverse bind), while the database stores model-space joint
+    transforms. Fix: Build the query from the animator's global joint
+    transforms.
+  **Layman:** Small code problems found in the experimental features, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1280] **Review 2026-12-03: 9 small code findings in the formula library.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-184 engine/formula/lut_loader.cpp:23 — The LUT quality tier
+    (LutGenerator/LutLoader) has no non-test caller, and no template
+    authors a QualityTier::LUT expression, so getExpression(LUT) falls
+    back to FULL. Fix: Wire a runtime LutLoader consumer, or mark the
+    LUT tier as unimplemented in the spec.
+  - C-245 engine/formula/codegen_cpp.cpp:55 — Codegen
+    (codegen_cpp.cpp:55, codegen_glsl.cpp:68) looks up coefficients
+    before inputs, while the evaluator checks variables first
+    (expression_eval.cpp:47). Fix: Reject a coefficient whose name
+    matches an input, in FormulaDefinition::fromJson and applyPreset.
+  - C-246 engine/formula/codegen_glsl.cpp:176 —
+    CodegenGlsl::generateFunction emits an unknown variable as a bare
+    name without the undefined-variable check
+    CodegenCpp::generateFunction has, so it can bind to a shader global
+    or uniform, or fail far from the formula at fault. Fix: Apply the
+    same collectVariables/inputs/coefficients check before emitting.
+  - C-313 engine/formula/node_graph.cpp:650 — toExpressionTree
+    deep-copies the whole graph only to call validate, which is const.
+    Fix: Call validate directly on this, and if it still shows in a
+    profile, build the tree once per frame or only when the graph
+    changes.
+  - C-342 — security hardening; details private until fixed (SECURITY.md).
+  - C-468 engine/formula/audio_templates.cpp:68 — Hand-set seed
+    coefficients (here, at audio_templates.cpp:98-101 and 133-135, and
+    physics_templates.cpp:966-968) carry no 'TODO: revisit via Formula
+    Workbench' comment, as the project rule requires. Fix: Add the TODO
+    comment beside each hand-set coefficient.
+  - C-469 engine/formula/codegen_glsl.cpp:240 — toGlslFunctionName keeps
+    a leading '_' (codegen_glsl.cpp:329-331), so '_foo' gives guard
+    VESTIGE_FORMULA_FN__foo and the comment is false. Fix: Detect
+    duplicate converted names in generateFile and fail, and correct the
+    comment.
+  - C-470 engine/formula/formula.cpp:229 — qualityTierFromString returns
+    FULL for any unknown string (formula.cpp:28-33), so a misspelt tier
+    key is stored as FULL and, depending on key order, overwrites the
+    real FULL expression. Fix: Reject or warn on an unknown tier key
+    instead of mapping it to FULL.
+  - C-652 engine/formula/node_graph.cpp:465 — The cycle check scans
+    every connection for every processed node, and tree building scans
+    the connections again for every input. Fix: Remove the per-frame
+    calls first (finding 1), and index connections by node only if a
+    profile still shows this.
+  **Layman:** Small code problems found in the formula library, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: formula.
+
+- 📋 [3D_E-1281] **Review 2026-12-03: 14 small code findings in the physics (part 1 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-185 engine/physics/deformable_mesh.cpp:12 —
+    DeformableMesh::applyImpact has no production caller although the
+    spec lists denting as in scope. Fix: Wire it to the collision-event
+    bus or mark it experimental in the spec.
+  - C-186 engine/physics/rigid_body.cpp:67 — The 3D RigidBody component
+    is never added to any entity and createBody is never called outside
+    tests, so the whole entity-attached rigid-body feature is dead. Fix:
+    Create/destroy the body on scene load, entity add and entity remove
+    (and serialise the component), or mark RigidBody experimental in the
+    ...
+  - C-248 engine/physics/gpu_cloth_simulator.cpp:463 — GPU initialize
+    floors the substep count at 1 but never caps it at MAX_SUBSTEPS, and
+    simulate loops m_substeps times (:851); Fix: Use
+    std::clamp(config.substeps, 1, MAX_SUBSTEPS) at :463.
+  - C-249 engine/physics/gpu_cloth_simulator.cpp:701 — The dihedral SSBO
+    is immutable storage without GL_DYNAMIC_STORAGE_BIT, so
+    glNamedBufferSubData in setDihedralBendCompliance (:149) raises
+    GL_INVALID_OPERATION and the GPU keeps the old compliance while the
+    getter reports the new ... Fix: Pass GL_DYNAMIC_STORAGE_BIT at :701,
+    as the constraints SSBO does at :643.
+  - C-250 engine/physics/physics_world.cpp:287 — The BodyID from
+    CreateAndAddBody is never checked; Fix: Log an error on an invalid
+    ID and have StaticColliderBodies skip and count failures.
+  - C-251 engine/physics/rigid_body.cpp:281 — Kinematic bodies are
+    teleported via SetPositionAndRotation (physics_world.cpp:385-392),
+    so they have no velocity and cannot carry or push dynamic bodies
+    properly. Fix: Use BodyInterface::MoveKinematic(id, pos, rot, dt).
+  - C-294 engine/physics/cloth_simulator.cpp:846 — The ring search loops
+    over the full (2r+1)^3 cube each ring and skips the interior, so the
+    work per particle grows about as R^4 in the cell distance to the
+    nearest pin instead of R^3; Fix: Visit only the six faces of each
+    ring's shell, and fall back to brute force over the pins past a
+    small ring count.
+  - C-314 engine/physics/cloth_component.cpp:84 — `steps` counts
+    simulate() calls even when they return early because the cloth is
+    asleep. Fix: Skip the copy and upload when the cloth was asleep both
+    before and after the step loop, still uploading on the frame it
+    falls asleep.
+  - C-329 — security hardening; details private until fixed (SECURITY.md).
+  - C-472 engine/physics/cloth_backend_factory.h:70 — The factory doc
+    promises a CPU fallback on any GPU failure, but it returns the GPU
+    object before initialize; Fix: Correct the comment (or make
+    initialize report shader failure so the component can fall back).
+  - C-473 engine/physics/cloth_constraint_graph.cpp:499 — On an exact
+    tie the GPU LRA builder keeps the first pin in m_pinIndices
+    insertion order, while the CPU (cloth_simulator.cpp:873) prefers the
+    lowest pin index. Fix: Add the CPU's '|| (d2 == bestDist2 && p <
+    bestPin)' tie-break.
+  - C-474 engine/physics/cloth_simulator.cpp:1136 — A hand-picked
+    coefficient with no reference data and no 'TODO: revisit via Formula
+    Workbench' (project rule 6). Fix: Add the TODO comment.
+  - C-475 engine/physics/cloth_simulator.cpp:1148 — initialize never
+    validates compliances, so a negative config compliance makes
+    alphaTilde negative and can zero or flip denom; Fix: Reject or clamp
+    negative and non-finite compliances in both initialize paths.
+  - C-476 engine/physics/cloth_simulator.cpp:1149 — The Rayleigh damping
+    term does not match Macklin et al. Fix: Either implement the paper's
+    formula with a fitted β, or delete the term and its claim.
+  **Layman:** Small code problems found in the physics, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1282] **Review 2026-12-03: 16 small code findings in the physics (part 2 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-477 engine/physics/cloth_simulator.cpp:403 — A hand-picked
+    rest-blend factor with no Formula Workbench TODO; Fix: Hoist it to
+    one shared constant carrying the TODO.
+  - C-478 engine/physics/cloth_simulator.cpp:634 — A zero, negative or
+    NaN radius becomes 0 and is kept; Fix: Return early unless radius
+    and height are positive and finite, as addSphereCollider does.
+  - C-479 engine/physics/cloth_simulator.cpp:998 — The CPU constraint
+    count includes dihedral constraints; Fix: Drop the dihedral term
+    from the CPU count (a separate getDihedralConstraintCount already
+    exists at :1004).
+  - C-480 engine/physics/cloth_solver_backend.h:283 — The interface
+    comment says friction has no lasting effect, but the CPU
+    applyFriction now corrects positions (3D_E-0875); Fix: Rewrite the
+    friction block to say friction acts on positions at each contact.
+  - C-481 engine/physics/cloth_wind_model.cpp:40 — setWind stores
+    strength unvalidated; Fix: Ignore non-finite strengths and clamp to
+    at least 0.
+  - C-482 engine/physics/collider_generator.cpp:11 —
+    ColliderGenerator::fromMesh has no production caller. Fix: Wire it
+    into cloth setup or drop it from the spec's scope table.
+  - C-483 engine/physics/fabric_material.cpp:110 — A 'feels right'
+    divisor with no Formula Workbench TODO (rule 6). Fix: Add the TODO
+    comment.
+  - C-484 engine/physics/fabric_material.cpp:155 —
+    FabricMaterial::friction is never carried into the preset
+    (ClothPresetConfig has no friction field), though the header says
+    the properties map directly to cloth parameters. Fix: Add friction
+    to ClothPresetConfig and apply it via setFriction where presets are
+    applied.
+  - C-485 engine/physics/gpu_cloth_simulator.cpp:350 — rebuildLRA reads
+    m_positionMirror without readbackPositionsIfDirty(), so after a
+    simulate() with no read in between it builds tethers from stale
+    positions. Fix: Call readbackPositionsIfDirty() before
+    generateLraConstraints.
+  - C-486 engine/physics/gpu_cloth_simulator.cpp:859 — spec.md promises
+    a glPushDebugGroup("ClothCompute::<phase>") around each compute
+    dispatch; Fix: Wrap each pass in an RAII debug group.
+  - C-487 engine/physics/gpu_cloth_simulator.h:12 — The file header says
+    simulate() is a no-op skeleton; Fix: Delete the stale Step 2
+    paragraph.
+  - C-488 engine/physics/physics_debug.cpp:85 — The debug box uses only
+    the local-bounds extent at the body position, ignoring rotation and
+    the local-bounds centre; Fix: Draw
+    shape->GetWorldSpaceBounds(centre-of-mass transform, scale) and drop
+    the sleep filter.
+  - C-489 engine/physics/physics_world.cpp:238 — A fixedTimestep <= 0
+    makes the step loop spin forever (accumulator clamped to 0, 0 >= 0,
+    subtract 0), and a NaN deltaTime poisons the accumulator; Fix:
+    Reject fixedTimestep <= 0 in initialize and ignore non-finite or
+    negative dt in update.
+  - C-490 engine/physics/physics_world.cpp:833 — rayCast and sphereCast
+    never reset outBodyId on a miss and do not reject a zero-length
+    direction, contrary to spec.md:529. Fix: Set outBodyId =
+    JPH::BodyID() first and return false for a near-zero direction.
+  - C-491 engine/physics/physics_world.h:347 — withBodyPair returns an
+    empty handle with no log line for an invalid bodyB (the
+    fixed-to-world pair case) or a failed lock (lines 361, 375); Fix:
+    Add Logger::warning on each early return.
+  - C-492 engine/physics/rigid_body.cpp:91 — Box, sphere and capsule
+    size rejects (lines 91, 95, 99) return with no log, while the
+    convex-hull reject logs. Fix: Log a warning on each reject.
+  **Layman:** Small code problems found in the physics, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1283] **Review 2026-12-03: 9 small code findings in the physics (part 3 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-626 engine/physics/cloth_component.cpp:72 — Up to four full
+    simulate() calls run in one frame, each repeating wind precompute,
+    sleep statistics and normal recomputation, though only the final
+    normals are drawn. Fix: Recompute normals once after the step loop
+    and consider a lower step cap.
+  - C-627 engine/physics/cloth_simulator.cpp:527 — pinParticle scans the
+    pin list and unpinParticle runs remove_if over it, and scene setup
+    pins every particle then unpins all but the top row, which is
+    quadratic. Fix: Pin only the top row in the scene setup, or index
+    pins by particle.
+  - C-628 engine/physics/cloth_wind_model.cpp:177 — The early-out
+    ignores a zero gust. Fix: When the gust is exactly zero, skip the
+    noise, zero the particle cache and keep the precomputed flag set so
+    drag still runs.
+  - C-629 engine/physics/terrain_height_field.cpp:40 — The full height
+    array is copied and the whole height field shape rebuilt
+    synchronously on the main thread at load and after each settled
+    terrain edit. Fix: Measure it first; if it is large, build the shape
+    on a worker thread or update only the edited region.
+  - C-656 engine/physics/cloth_component.cpp:87 — On the GPU backend,
+    each frame that steps, getPositions and getNormals each stall on
+    glGetNamedBufferSubData and allocate a staging vector; Fix: Draw
+    directly from the SSBO, or at least reuse a member staging buffer.
+  - C-683 — security hardening; details private until fixed (SECURITY.md).
+  - C-684 — security hardening; details private until fixed (SECURITY.md).
+  - C-685 — security hardening; details private until fixed (SECURITY.md).
+  - C-706 — security hardening; details private until fixed (SECURITY.md).
+  **Layman:** Small code problems found in the physics, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1284] **Review 2026-12-03: 10 small code findings in the profiler and test harness.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-252 engine/profiler/machine_load.cpp:405 — parseDrmEngineNs sums
+    own ns over every drm-engine-* key; Fix: For the peak, subtract only
+    the engine gpu_busy_percent measures (drm-engine-gfx) and keep the
+    all-engine sum for renderingCardPath.
+  - C-253 engine/profiler/memory_tracker.cpp:204 — VRAM total is read
+    from hard-coded card1 then card0, while used VRAM is summed over
+    every DRM device (processVramBytes); Fix: Choose the card via
+    renderingCardPath (or its pdev) and read both used and total from
+    that card only.
+  - C-263 engine/testing/visual_test_runner.cpp:230 — The throwing
+    create_directories overload is used and its result ignored; Fix: Use
+    the error_code overload, log and go to DONE on failure, and add a
+    suffix when the folder exists.
+  - C-303 engine/testing/demo_flythrough.cpp:46 — Each fly-through frame
+    recomputes unchanging spline lengths: four getLength(512) walks
+    (travelSeconds at line 58, lines 62 and 64, and totalSeconds at line
+    80), plus the arc-length lookups. Fix: Compute both path lengths
+    once after the keys are added (or cache them, invalidated by
+    addKey).
+  - C-304 engine/testing/demo_flythrough.cpp:62 — Each frame re-measures
+    the fixed camera paths (travelSeconds, both getLength(512) calls,
+    and totalSeconds() again) and evaluateByArcLength then walks them
+    again. Fix: Compute path lengths and a distance table once when the
+    keys are set.
+  - C-493 engine/profiler/gpu_timer.h:5 — File brief says
+    double-buffered; Fix: Change the @brief to 'Triple-buffered'.
+  - C-494 engine/profiler/machine_load.cpp:737 — windowStart is reset
+    even when the own-GPU read failed or busyReadings==0, while
+    gpuNsBefore is not advanced, so the next sample attributes two
+    windows of own engine time to one window. Fix: Move windowStart =
+    now inside the branch that advances gpuNsBefore.
+  - C-495 engine/profiler/memory_tracker.h:26 — The header says VRAM
+    used is unknown off Linux, but readGpuVram has a Windows DXGI path
+    that reports it. Fix: Update the comment to describe the Windows
+    DXGI path.
+  - C-496 engine/profiler/profile_log.cpp:244 — fputs/fputc/fflush
+    results in flush() and fclose in close() (line 120) are never
+    checked, unlike FrameLedgerLog::writePending. Fix: Check the write
+    and flush results, warn once and close the file on failure.
+  - U-P23-6 engine/profiler/frame_ledger_log.cpp:261 — Lane claim: about
+    512 KiB is written and flushed on the main thread during a recorded
+    run. Fix: Only if measured to stall, hand the buffer to a writer
+    thread. (Needs a run to settle: The code is as described:
+    writePending does fwrite plus fflush of about 512 KiB when the 1 MiB
+    ...)
+  **Layman:** Small code problems found in the profiler and test harness, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: profiler.
+
+- 📋 [3D_E-1285] **Review 2026-12-03: 12 small code findings in the renderer and shaders (part 1 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-167 assets/shaders/particle_simulate.comp.glsl:401 — Under
+    glClipControl(GL_ZERO_TO_ONE) with the reverse-Z infinite
+    projection, ndc.z is already the stored depth. Fix: Use `float
+    particleDepth = ndc.z;`, and wire up or delete
+    GPUParticleEmitter::enableDepthCollision.
+  - C-187 engine/renderer/renderer.cpp:3506 — The MDI branch is dead:
+    m_mdiEnabled is initialised false and never written, and
+    MeshPool::registerMesh has no caller in engine/. Fix: Either wire
+    mesh-pool population and enable the flag, or delete/fence the branch
+    and correct the :3525 comment.
+  - C-197 assets/shaders/cloth_dihedral.comp.glsl:93 — The dihedral
+    gradients use normalised face normals times |E|, where Bridson's
+    form has |E|·N/|N|². Fix: Use Bridson's |E|·N/|N|² gradients (or
+    exact angle gradients) with a signed dihedral angle, changing the
+    CPU and GPU together.
+  - C-198 assets/shaders/tree_mesh.frag.glsl:196 — The tree leaves copy
+    the backlit translucency formula inline but leave out the
+    sun-above-horizon smoothstep that grassTranslucency gained under
+    3D_E-0874. Fix: Multiply by smoothstep(0.0, 0.1, L.y), or copy
+    grassTranslucency and register the copy in the shader-copies test.
+  - C-254 engine/renderer/color_vision_filter.cpp:29 — The
+    protan/deutan/tritan matrices are the widely copied Coblis/ColorJack
+    RGB matrices, not projection matrices from Viénot/Brettel/Mollon
+    1999 Table 3 as the comment and header claim. Fix: Either replace
+    them with matrices derived from Viénot 1999 / Machado 2009 for
+    linear RGB, or correct the citation.
+  - C-255 engine/renderer/foliage_renderer.cpp:575 — uploadRGBA8 is
+    documented to return 0 on GL failure (foliage_renderer.h:157) but
+    never checks glGetError, and glCreateTextures always yields a name,
+    so the 'GL upload failed' branch in setTypeTexture is dead. Fix:
+    Check w/h against GL_MAX_TEXTURE_SIZE and return 0 (deleting the
+    name) when glGetError() != GL_NO_ERROR after storage/upload.
+  - C-256 engine/renderer/text_renderer.cpp:340 — Only GL_BLEND_SRC_RGB
+    and GL_BLEND_DST_RGB are saved (327-328, 427-428), and the restore
+    uses glBlendFunc, which also sets the alpha factors to the RGB ones.
+    Fix: Save GL_BLEND_SRC_ALPHA/GL_BLEND_DST_ALPHA and restore with
+    glBlendFuncSeparate, as sprite_renderer.cpp:208 does, or use
+    ScopedBlendState.
+  - C-257 engine/renderer/texture.cpp:143 — Spec §10 promises
+    GL_OUT_OF_MEMORY detection after glTextureStorage*/glBufferStorage,
+    ending in Logger::fatal. Fix: Check glGetError for GL_OUT_OF_MEMORY
+    after the storage calls on load and resize paths and return failure
+    (or follow spec §10), or amend ...
+  - C-258 engine/renderer/tree_renderer.cpp:197 — The throwing
+    std::filesystem::exists overload is used here and at :211 on species
+    paths; Fix: Use the exists(path, std::error_code&) overload and skip
+    the tier on error.
+  - C-295 engine/renderer/grass_renderer.cpp:103 — buildField scatters,
+    samples and sorts independent chunks serially; Fix: Time buildField
+    first, then build chunks in parallel with ordered concatenation,
+    reserve the vector and precompute sort keys.
+  - C-296 engine/renderer/particle_renderer.cpp:212 — A failed load
+    returns 0 without being cached, so the next draw tries the load
+    again and logs the warning again. Fix: Cache the failure and warn
+    once.
+  - C-297 engine/renderer/renderer.cpp:2427 — The environment maps are
+    generated at renderer startup from the procedural sky and again when
+    the scene loads its HDRI. Fix: Create the BRDF table once and keep
+    it, and optionally defer the first build when a scene will replace
+    the sky.
+  **Layman:** Small code problems found in the renderer and shaders, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1286] **Review 2026-12-03: 18 small code findings in the renderer and shaders (part 2 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-315 engine/renderer/foliage_renderer.cpp:126 — getFoliageTypeIds()
+    returns a new vector, so each in-range chunk with foliage allocates
+    memory in each pass (lines 126 and 254). Fix: Iterate the chunk's
+    foliage map directly.
+  - C-316 engine/renderer/renderer.cpp:3248 — Batches are built even
+    when m_shadowCasters is empty; Fix: Build the batches only when
+    m_shadowCasters is non-empty.
+  - C-317 engine/renderer/renderer.cpp:3995 — Each rebuilt cascade
+    copies every surviving RenderItem by value, including two 4x4
+    matrices each, then rebuilds the instance batches from the copies.
+    Fix: Cull to a list of pointers or indices, or batch once and filter
+    per cascade.
+  - C-318 engine/renderer/renderer.cpp:4047 — Each skinned item's bone
+    palette is re-uploaded to offset 0 of one buffer for every cascade,
+    every point-shadow face (4214) and the scene draw. Fix: Upload all
+    palettes once per frame and bind a range per draw.
+  - C-319 engine/renderer/text_renderer.cpp:270 — Every flush and every
+    font run overwrites offset 0 of the one text buffer. Fix: Append at
+    a running offset or orphan the buffer, keeping the flush order.
+  - C-320 engine/renderer/tree_renderer.cpp:658 — Translate, rotate and
+    scale matrices of static trees are rebuilt in every main, reflection
+    and shadow pass. Fix: Reject whole chunks by distance first, and
+    consider storing each tree's matrix with invalidation on edit.
+  - C-330 — security hardening; details private until fixed (SECURITY.md).
+  - C-343 — security hardening; details private until fixed (SECURITY.md).
+  - C-344 — security hardening; details private until fixed (SECURITY.md).
+  - C-368 assets/shaders/contact_shadows.frag.glsl:170 — A hand-coded
+    coefficient with no 'TODO: revisit via Formula Workbench' comment,
+    as project rule 6 requires. Fix: Add the rule-6 TODO comment.
+  - C-369 assets/shaders/equirect_preview.frag.glsl:31 — Pitch is
+    applied as a latitude offset then clamped, not as a rotation of the
+    view direction. Fix: Rotate dir about the X axis by u_pitch before
+    converting back with atan/asin.
+  - C-370 assets/shaders/foliage.frag.glsl:164 — A hand-coded shadow
+    strength with no rule-6 TODO. Fix: Add the rule-6 TODO comment at
+    each copy.
+  - C-371 assets/shaders/grass.frag.glsl:4 — The header comment says
+    grass does not cast shadows in v1, but a grass shadow caster now
+    exists and is loaded. Fix: Update the header to name
+    grass_shadow.frag.glsl as the caster (3D_E-0042).
+  - C-372 assets/shaders/grass.vert.glsl:240 — Hand-coded wind sway
+    constants with no rule-6 TODO. Fix: Add the rule-6 TODO comment.
+  - C-373 assets/shaders/scene.frag.glsl:401 — A hand-coded
+    normal-offset distance with no rule-6 TODO. Fix: Add the rule-6 TODO
+    comment.
+  - C-374 assets/shaders/scene.frag.glsl:725 — Point and spot light
+    directions divide by distance with no zero guard, at lines 725, 759,
+    888 and 951. Fix: Use safeNormalize(toLight, N) or divide by
+    max(dist, 1e-6).
+  - C-375 assets/shaders/screen_quad.frag.glsl:5 — The @brief claims SSR
+    and TAA integration, which the composite shader does not contain.
+    Fix: Drop 'SSR, and TAA' from the @brief.
+  - C-376 assets/shaders/ssao_blur.frag.glsl:5 — The file comment calls
+    the blur bilateral, but the code is a plain 4x4 box blur with no
+    depth weight. Fix: Correct the comment, or add a depth weight if a
+    bilateral blur was intended.
+  **Layman:** Small code problems found in the renderer and shaders, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1287] **Review 2026-12-03: 15 small code findings in the renderer and shaders (part 3 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-377 assets/shaders/taa_resolve.frag.glsl:136 — These are
+    hand-tuned coefficients with no reference and no 'TODO: revisit via
+    Formula Workbench' comment, which project rule 6 requires: 0.5 here,
+    4.0 at line 140, and 0.3 at particle_simulate.comp.glsl:407. Fix:
+    Add the required TODO comment beside each coefficient.
+  - C-378 assets/shaders/tree_mesh.vert.glsl:57 — Hand-coded tree sway
+    constants with no rule-6 TODO. Fix: Add the rule-6 TODO comment in
+    both copies.
+  - C-379 assets/shaders/tree_shadow.frag.glsl:56 — The shadow caster
+    tests raw texel alpha, while the visible pass first scales alpha up
+    by mip level to keep distant canopies dense. Fix: Apply the same
+    `texAlpha *= 1.0 + calcMipLevel(uv*texSize)*0.25` rescale in the
+    caster.
+  - C-380 assets/shaders/volumetric_inject.comp.glsl:114 — The GPU FBM
+    loop takes the raw u_noiseOctaves, while the CPU twin it claims to
+    pin clamps it to [1,5]. Fix: Clamp octaves to [1,5] at upload in
+    volumetric_fog_pass.cpp:248 (or in fogDensityNoise).
+  - C-381 assets/shaders/water.frag.glsl:282 — A hand-coded specular
+    scale with no rule-6 TODO. Fix: Add the rule-6 TODO comment.
+  - C-382 assets/shaders/water.vert.glsl:5 — The file comment says
+    Gerstner waves, but the code is a sum of sines that moves vertices
+    vertically only. Fix: Reword the comment to 'sum-of-sines height
+    displacement'.
+  - C-497 engine/renderer/cascaded_shadow_map.cpp:267 — The light-space
+    Z extension factor (0.5) and the SDSM margins 0.9/1.1 are
+    hand-picked constants with no rule-6 TODO. Fix: Add the rule-6 TODO
+    marker next to these constants.
+  - C-498 engine/renderer/cascaded_shadow_map.cpp:370 — Split distances
+    are recomputed for every cascade each frame (moved by SDSM), but a
+    cascade whose mask bit is clear keeps its old matrix. Fix: Keep the
+    previous split for cascades whose mask bit is clear (include splits
+    in the lockstep contract).
+  - C-499 engine/renderer/color_grading_presets.cpp:14 — Hand-picked
+    colour-grading coefficients lack the 'TODO: revisit via Formula
+    Workbench' marker that project rule 6 requires. Fix: Add the rule-6
+    TODO marker above the preset functions.
+  - C-500 engine/renderer/depth_reducer.cpp:94 — readBounds runs in
+    renderScene (renderer.cpp:3212) before dispatch in endFrame
+    (renderer.cpp:952). Fix: Correct the comments to say two frames
+    (reading the newest buffer would risk the sync stall the
+    double-buffering avoids).
+  - C-501 engine/renderer/environment_map.cpp:97 — generate() deletes
+    the working IBL maps before rebuilding. Fix: Build into temporary
+    textures and swap them in only on success (or drop the isReady()
+    gate on regeneration).
+  - C-502 engine/renderer/fog.cpp:241 — A hand-picked attenuation
+    constant without the rule-6 TODO, while fog.h's header says the
+    module has no coefficients. Fix: Add the rule-6 marker and correct
+    fog.h's 'no coefficients' sentence.
+  - C-503 engine/renderer/fog.h:298 — The comment says volumetric fog
+    will consult reduceMotionFog once slice 11.6 ships, but it already
+    does. Fix: Update the comment to say volumetric fog freezes noise
+    drift and volume turbulence under reduceMotionFog.
+  - C-504 engine/renderer/foliage_renderer.h:145 — The doc says 12
+    vertices; createStarMesh pushes 3 quads x 6 = 18 vertices. Fix:
+    Change 12 to 18.
+  - C-505 engine/renderer/font.cpp:105 — The FreeType error is ignored.
+    Fix: Check the FT_Set_Pixel_Sizes error and write metrics only after
+    the load succeeds.
+  **Layman:** Small code problems found in the renderer and shaders, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1288] **Review 2026-12-03: 15 small code findings in the renderer and shaders (part 4 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-506 engine/renderer/frame_diagnostics.cpp:137 — Global pack
+    alignment is set to 1 and never restored, against the project's rule
+    that GL state must be restored. Fix: Save GL_PACK_ALIGNMENT before
+    the read and restore it after.
+  - C-507 engine/renderer/gpu_particle_system.h:91 — The header says
+    ping-pong buffers are used, but there is a single particle SSBO.
+    Fix: Correct the comment.
+  - C-508 engine/renderer/grass_renderer.cpp:127 — Each chunk restarts
+    its candidate grid at its own min edge with inclusive max bounds, so
+    seams get a denser candidate row (or a duplicated row when spacing
+    divides the chunk exactly). Fix: Step one global lattice x0 +
+    k*cellSpacing and assign points to chunks with half-open ranges.
+  - C-509 engine/renderer/grass_renderer.cpp:334 — GrassRenderer::render
+    forces depth test and depth mask on and does not restore them,
+    unlike its blend and cull state which use RAII guards. Fix: Save and
+    restore depth test and depth mask, as with the cull guard.
+  - C-510 engine/renderer/mesh.cpp:176 — Mesh::upload (and
+    DynamicMesh::create, dynamic_mesh.cpp:66) calls glNamedBufferStorage
+    with size 0 for empty input, which is GL_INVALID_VALUE. Fix: Return
+    early on empty vertices or indices, and reset m_localBounds in
+    cleanup().
+  - C-511 engine/renderer/renderer.cpp:3342 — Hand-tuned coefficients
+    (PCSS light size 2.0, SDSM LERP_SPEED 0.15 at :3215, MIN_DEPTH_RANGE
+    15.0 at :3223, auto-exposure constants renderer.h:758-761) carry no
+    'TODO: revisit via Formula Workbench' comment. Fix: Add the TODO
+    comment at each site (or fit them in the Workbench).
+  - C-512 engine/renderer/renderer.cpp:3726 — spec.md is stale in five
+    places: step 4.4 orders the skybox before opaque (code: after); Fix:
+    Update spec.md §3/§5 to match the code.
+  - C-513 engine/renderer/renderer.cpp:3838 — Spec step 2 (spec.md:403)
+    and spec.md:559 say Engine::run calls
+    clearPointLights/addPointLight/addSpotLight/setDirectionalLight each
+    frame, but none has a caller in engine/; Fix: Update the spec to
+    describe applySceneLights, and deprecate or document the unused
+    setters.
+  - C-514 engine/renderer/skybox.cpp:130 — loadCubemap has no size cap
+    and no width==height check. Fix: Add the equirect path's
+    file/dimension caps plus a width==height check before creating
+    storage.
+  - C-515 engine/renderer/smaa.cpp:35 — Framebuffer only offers RGBA8 or
+    RGBA16F, so the SMAA edge target is RGBA8; Fix: Correct the comments
+    to RGBA8.
+  - C-516 engine/renderer/sprite_renderer.h:14 — SpriteInstance is four
+    glm::vec4 plus one float = 68 bytes, not 80. Fix: Change the comment
+    to 68 bytes, or add a static_assert on sizeof.
+  - C-517 engine/renderer/sprite_renderer.h:89 — The comment says end()
+    restores the active shader, but end() restores only the depth mask
+    and blend state. Fix: Correct the comment, or restore
+    GL_CURRENT_PROGRAM.
+  - C-518 engine/renderer/taa.h:34 — getJitterOffset returns
+    halton(idx,2/3) - 0.5, pixel units in [-0.5, 0.5]; Fix: Change the
+    comment to 'pixel units in [-0.5, 0.5]'.
+  - C-519 engine/renderer/terrain_renderer.cpp:197 — Hand-tuned
+    triplanar coefficients (:197-200) carry no `TODO: revisit via
+    Formula Workbench` comment, as the project rule requires. Fix: Add
+    the Formula Workbench TODO comment above the block.
+  - C-520 engine/renderer/tree_renderer.cpp:676 — For a species without
+    a mid mesh, the shadow pass casts full LOD0 out to
+    billboardDistance, while the visible pass already switches to the
+    impostor after lodDistance+fadeRange; Fix: Decide which is intended;
+    either fade the no-mid caster out at lodDistance or correct the
+    header.
+  **Layman:** Small code problems found in the renderer and shaders, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1289] **Review 2026-12-03: 16 small code findings in the renderer and shaders (part 5 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-521 engine/renderer/tree_renderer.h:66 — init() creates no
+    billboard quad (only shaders and two instance buffers); Fix: Correct
+    both doc comments.
+  - C-522 engine/renderer/volumetric_fog_pass.h:70 — An explicitly
+    empirical shadow-bias constant without the rule-6 TODO. Fix: Add the
+    rule-6 TODO marker.
+  - C-523 engine/renderer/water_renderer.cpp:176 — Hand-tuned foam
+    distance, soft-edge distance (:177) and normalStr 2.5f (:319) have
+    no Formula Workbench TODO. Fix: Add the Formula Workbench TODO
+    comments.
+  - C-524 engine/renderer/water_renderer.cpp:249 — Water sets
+    glDepthMask(GL_FALSE) at :106 and forces GL_TRUE on exit instead of
+    restoring the caller's value; Fix: Read GL_DEPTH_WRITEMASK on entry
+    and restore it on exit.
+  - C-609 assets/shaders/brdf_lut.frag.glsl:86 — The BRDF lookup table
+    depends on no scene input, yet each EnvironmentMap::generate call
+    deletes and recomputes it. Fix: Build the table once and keep it
+    across regenerations.
+  - C-610 assets/shaders/prefilter.frag.glsl:81 — At roughness 0 every
+    importance sample gives H = N and mip level 0, so 1024 reads return
+    the same value. Fix: Take a single sample when u_roughness is 0.
+  - C-611 assets/shaders/smaa_edge.frag.glsl:92 — The tone compression
+    and pow run on every tap: 3 for a discarded pixel and 7 for an edge
+    pixel, so neighbouring pixels recompute the same values. Fix:
+    Compute the compressed luma once into a small target and sample
+    that, if a GPU timing justifies it.
+  - C-630 engine/renderer/frame_diagnostics.cpp:186 — The screenshot
+    readback, PNG encoding and pixel statistics all run on the render
+    thread. Fix: Keep the readback on the render thread and move
+    encoding and statistics to a worker.
+  - C-657 engine/renderer/ibl_prefilter.cpp:114 — The IBL face pass (and
+    the prefilter loop at ibl_prefilter.h:113) disables culling, then
+    forces it on instead of restoring the caller's prior state. Fix: Use
+    the existing ScopedCullFace guard (or save and restore
+    GL_CULL_FACE).
+  - C-658 engine/renderer/mesh.h:31 — The single Vertex layout gives
+    every mesh 32 bytes of bone data out of 100, whether or not it is
+    skinned. Fix: Move skinning data to a second vertex stream used only
+    by skinned meshes.
+  - C-659 engine/renderer/renderer.cpp:1687 — In TAA mode the
+    unordered_map is cleared and refilled every frame, allocating a node
+    per entity with a non-zero id. Fix: Update entries in place and
+    evict stale ones.
+  - C-660 engine/renderer/renderer.cpp:4866 — The resize event rebuilds
+    the render targets at window size during event polling, and the same
+    frame's resize step then rebuilds them at the viewport panel size
+    (edit mode) or the scaled play resolution (play mode). Fix: Stop
+    resizing from the WindowResizeEvent handler and leave it to the
+    per-frame step in engine.cpp, which covers both modes.
+  - C-661 engine/renderer/renderer.cpp:750 — TAA and SMAA objects, with
+    their screen-sized targets, are both created at start-up whatever
+    anti-aliasing mode is selected. Fix: Create the targets when a mode
+    is applied from settings, not during play.
+  - C-662 engine/renderer/taa.cpp:37 — The motion-vector target has a
+    depth buffer that is cleared but never tested, and uses RGBA16F
+    although only two channels are read. Fix: Remove the depth
+    attachment and the depth clear bit, and use a two-channel format if
+    Framebuffer supports one.
+  - C-663 engine/renderer/texture.cpp:462 — Normal maps are generated by
+    a single-threaded per-pixel Sobel loop on the CPU. Fix: Bake the two
+    label normal maps as asset files.
+  - C-686 — security hardening; details private until fixed (SECURITY.md).
+  **Layman:** Small code problems found in the renderer and shaders, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1290] **Review 2026-12-03: 6 small code findings in the renderer and shaders (part 6 of 6).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-687 — security hardening; details private until fixed (SECURITY.md).
+  - C-688 — security hardening; details private until fixed (SECURITY.md).
+  - C-717 engine/renderer/renderer.cpp:774 — The multi-draw path is
+    dormant: the mesh pool is never filled and the enable flag stays
+    false. Fix: Either wire it up with per-upload buffer ranges or
+    remove it.
+  - U-B08-6 engine/renderer/debug_draw.cpp:247 — Lane claim: when no
+    scene depth texture is given, nothing is bound for u_sceneDepth.
+    Fix: Bind sharedSamplerFallback().getSampler2D() in the else
+    branches. (Needs a run to settle: The conditional binds are as
+    described (debug_draw.cpp:245-256;)
+  - U-P04-7 engine/renderer/renderer.cpp:3692 — Claim: cloth ignores
+    isWarmingUp(), so its first draw can happen mid-walk and cost a slow
+    frame. Fix: Skip the cloth culling test during warm-up. (Needs a run
+    to settle: The missing warm-up bypass is real: the cloth loop culls
+    unconditionally ...)
+  - U-P06-10 engine/renderer/water_renderer.cpp:186 — Lane claim: the
+    water mesh and resized planar targets are created on the first frame
+    water is seen, rather than at scene load. Fix: If a frame log shows
+    a spike, build the mesh and size the targets during scene load.
+    (Needs a run to settle: The mechanism holds: the mesh rebuild and
+    planar-target resize happen on the first frame water ...)
+  **Layman:** Small code problems found in the renderer and shaders, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1291] **Review 2026-12-03: 18 small code findings in the resources, loaders and utils (part 1 of 2).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-195 — security hardening; details private until fixed (SECURITY.md).
+  - C-267 engine/utils/atomic_write.cpp:232 — Every writer of a target
+    uses the same <target>.tmp, opened with O_TRUNC, so two concurrent
+    writers can interleave and the rename can publish a mixed file,
+    against the header's 'never a truncated hybrid' promise. Fix: Use a
+    unique temp name per write (mkstemp in the target directory, or pid
+    plus a counter) opened with O_EXCL.
+  - C-268 engine/utils/obj_loader.cpp:110 — Positive OBJ indices are not
+    checked against the list size. Fix: Map out-of-range indices to -1
+    in resolveObjIndex, warn once per file, and skip faces whose
+    position index is invalid.
+  - C-298 engine/resource/resource_manager.cpp:435 — findTexturePath and
+    findMeshKey (line 314) scan their whole cache for each lookup, once
+    per mesh entity and per filled texture slot during serialisation.
+    Fix: Keep a pointer-to-key map beside each cache, or build one for
+    each save.
+  - C-305 engine/utils/entity_serializer.cpp:923 — The finished child
+    array is copy-assigned at every recursion level; Fix: Use std::move
+    on all three assignments.
+  - C-332 — security hardening; details private until fixed (SECURITY.md).
+  - C-350 — security hardening; details private until fixed (SECURITY.md).
+  - C-351 — security hardening; details private until fixed (SECURITY.md).
+  - C-352 — security hardening; details private until fixed (SECURITY.md).
+  - C-525 engine/resource/resource_manager.cpp:360 — A
+    `__builtin_plane_<size>` key from a scene accepts nan, inf and
+    negative sizes; Fix: Reject non-finite or <= 0 sizes and fall back
+    to the default plane.
+  - C-550 engine/utils/aabb.h:22 — The doc comment says 'centered at
+    origin' and 'half-extents'; Fix: Change the comment to 'centered at
+    center with the given full size'.
+  - C-551 engine/utils/asset_locator.cpp:207 — A picked asset folder
+    whose path contains a newline is saved verbatim; Fix: Refuse to
+    save, or escape, a path containing \n or \r.
+  - C-552 engine/utils/atomic_write.cpp:257 — On POSIX a failed rename
+    unlinks the .tmp, but atomic_write.h:53 says it is 'left for
+    inspection', and the Windows branch keeps it. Fix: Make POSIX keep
+    the .tmp as the header and Windows do, or change the header.
+  - C-553 engine/utils/cube_loader.cpp:131 — DOMAIN_MIN/DOMAIN_MAX lines
+    are skipped, so a LUT whose input domain is not [0,1] is applied as
+    if it were. Fix: Parse the domain lines and warn (or reject) when
+    they are not 0 and 1.
+  - C-554 engine/utils/gltf_loader.cpp:319 —
+    docs/engine/resource/spec.md says glTF loading calls createMaterial
+    per material and loadTexture for every embedded image, and that
+    texture cache keys are the raw filePath (a 'known §32 violation').
+    Fix: Update spec.md (around lines 130, 133 and 156, plus Open Q4) to
+    match the current code.
+  - C-555 engine/utils/gltf_loader.cpp:336 — The glTF material loader
+    ignores texCoord (UV set), texture samplers (wrap and filter modes),
+    normalTexture.scale and occlusionTexture.strength. Fix: Honour these
+    fields, or at least warn when they differ from the defaults.
+  - C-556 engine/utils/material_json.cpp:151 — Reading a JSON double
+    such as 1e300 as float or int converts out of range, which is
+    undefined behaviour in C++. Fix: Read numbers through one helper
+    that fetches a double, rejects non-finite or out-of-range values,
+    then casts.
+  - C-557 engine/utils/obj_loader.cpp:261 — glm::vec3 has no
+    zero-initialising default constructor without GLM_FORCE_CTOR_INIT,
+    and none is defined. Fix: Use `glm::vec3 pos(0.0f);` (and the same
+    for tex/norm) and warn when the stream fails.
+  **Layman:** Small code problems found in the resources, loaders and utils, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1292] **Review 2026-12-03: 7 small code findings in the resources, loaders and utils (part 2 of 2).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-635 engine/utils/obj_loader.cpp:300 — For faces with four or more
+    corners the fan parses some tokens repeatedly, and every parse
+    builds a string stream. Fix: Parse each token once per face and use
+    std::from_chars, keeping the current handling of malformed input.
+  - C-668 engine/utils/gltf_loader.cpp:1007 — The CPU morph deltas are
+    kept in the cached model after upload to the GPU, and no production
+    code reads them. Fix: Remove the field, keeping only any weights
+    that are needed.
+  - C-669 engine/utils/gltf_loader.cpp:1443 — Channels that share one
+    time accessor each read and store their own copy of the timestamps.
+    Fix: Share one immutable timestamp array per input accessor.
+  - C-689 — security hardening; details private until fixed (SECURITY.md).
+  - C-695 — security hardening; details private until fixed (SECURITY.md).
+  - C-711 — security hardening; details private until fixed (SECURITY.md).
+  - X-02 engine/resource/lru_cache.h:65 — insertAndEnforceCache pushes a
+    new order node and overwrites the map entry without checking for an
+    existing key, so a reinserted key leaves a stale order node and a
+    later eviction can erase the live entry. Fix: Move an existing key's
+    node to the front instead of pushing a second one;
+  **Layman:** Small code problems found in the resources, loaders and utils, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1293] **Review 2026-12-03: 12 small code findings in the scene.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-188 engine/scene/gpu_particle_emitter.cpp:317 — GPUParticleEmitter
+    is never constructed outside its own files,
+    ParticleRenderer::renderGPU has no caller, emission position is
+    hard-coded to the origin, and update() returns with no CPU fallback
+    when GPU init failed. Fix: Either wire construction, a renderGPU
+    call and the owner's world matrix into buildEmissionParams, or
+    remove the class and the spec claim.
+  - C-259 engine/scene/camera_component.cpp:154 —
+    getCamera/syncToCamera/syncFromCamera copy entity rotation.y to
+    Camera yaw directly, but the entity treats rotation 0 as facing -Z
+    while Camera yaw 0 faces +X, a 90 degree disagreement; Fix: Convert
+    with yaw = -90 - rotation.y (sign checked by a test) or derive
+    yaw/pitch from the world forward vector.
+  - C-299 engine/scene/entity.cpp:39 — Every active entity recomputes
+    its world matrix each frame, with no check for whether anything
+    changed. Fix: Profile first, and add change tracking only if this
+    shows up.
+  - C-300 engine/scene/scene.cpp:412 — Each visible mesh entity without
+    its own SkeletonAnimator looks it up on every ancestor, each frame,
+    including static meshes that will never have one. Fix: Pass the
+    nearest ancestor animator down the recursion.
+  - C-345 — security hardening; details private until fixed (SECURITY.md).
+  - C-526 engine/scene/character_controller_2d_component.h:72 — The doc
+    says the physics system argument is null-safe, but the parameter is
+    a reference and cannot be null. Fix: Drop the null-safe clause from
+    the comment.
+  - C-527 engine/scene/game_templates_2d.h:57 — The template doc says
+    Ground is a tilemap with an edge-chain collider, but the code builds
+    a static body with a Box collider and no tilemap. Fix: Update the
+    comment to describe the 40x1 static box collider.
+  - C-528 engine/scene/gpu_particle_emitter.cpp:47 — A non-looping GPU
+    emitter returns before simulate/compact once its duration passes, so
+    live particles stop updating instead of finishing their lifetimes,
+    unlike the CPU emitter. Fix: Skip only the emit step after expiry
+    and keep simulate/compact running.
+  - C-529 — security hardening; details private until fixed (SECURITY.md).
+  - C-531 engine/scene/particle_emitter.h:105 — The doc comment says
+    resize resets count to 0, but the implementation deliberately
+    preserves live particles up to the new capacity. Fix: Change the
+    comment to say live particles are kept, truncated to the new
+    capacity.
+  - C-707 — security hardening; details private until fixed (SECURITY.md).
+  - U-P24-8 engine/scene/scene.cpp:178 — Lane claim: finding an entity
+    by name is a linear search of the scene tree. Fix: Have scripts keep
+    the entity ID after the first lookup. (Needs a run to settle: The
+    linear search is real (scene.cpp:172-179), and FindEntityByName is
+    non-memoizable, so it ...)
+  **Layman:** Small code problems found in the scene, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: scene.
+
+- 📋 [3D_E-1294] **Review 2026-12-03: 18 small code findings in the scripting.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-260 engine/scripting/script_context.cpp:171 — Hitting the node or
+    call-depth cap only skips the current node. Fix: Set a sticky
+    aborted flag on the context, log once, and have triggerOutput and
+    the loop nodes check it.
+  - C-261 engine/scripting/script_graph.cpp:326 — nextNodeId and
+    nextConnectionId are taken from the file without being raised above
+    the highest loaded id. Fix: After loading, set both counters to
+    max(loaded value, highest id + 1).
+  - C-301 engine/scripting/script_graph.cpp:252 — validate() finds
+    duplicate ids by comparing every node pair, and first runs a linear
+    findNode for both ends of every connection. Fix: Build one hashed id
+    set and use it for both the duplicate check and the connection-end
+    checks.
+  - C-331 — security hardening; details private until fixed (SECURITY.md).
+  - C-346 — security hardening; details private until fixed (SECURITY.md).
+  - C-347 — security hardening; details private until fixed (SECURITY.md).
+  - C-532 engine/scripting/blackboard.cpp:101 — The spec says a full
+    blackboard refuses new keys silently, but the code logs a warning.
+    Fix: Update spec lines 294 and 362 to say the warning is logged.
+  - C-533 engine/scripting/flow_nodes.cpp:423 — FlipFlop flips its state
+    only after firing downstream, so an execution path that loops back
+    into the same FlipFlop sees the old state and fires the same branch
+    again. Fix: Flip the state before calling triggerOutput.
+  - C-534 engine/scripting/pure_nodes.cpp:52 — The log-once key is just
+    the node id. Fix: Key on (graph or instance identity, nodeId).
+  - C-535 engine/scripting/script_graph.cpp:324 — The file's version is
+    read but never compared with CURRENT_VERSION, so a file in a newer
+    format is parsed as if it were v1. Fix: Refuse (or warn about) a
+    version above CURRENT_VERSION.
+  - C-536 engine/scripting/script_templates.cpp:129 — The Checkpoint
+    template comment says the variable is Saved-scoped, but SetVariable
+    always writes GRAPH scope. Fix: Fix the comment and spec Open Q3
+    (send to review-contract).
+  - C-537 engine/scripting/scripting_system.h:48 — The doc comment (and
+    spec line 292) says shutdown clears the node registry. Fix: Correct
+    the comment and spec §5 (send to review-contract).
+  - C-690 — security hardening; details private until fixed (SECURITY.md).
+  - C-691 — security hardening; details private until fixed (SECURITY.md).
+  - C-692 — security hardening; details private until fixed (SECURITY.md).
+  - C-708 — security hardening; details private until fixed (SECURITY.md).
+  - U-B28-6 engine/scripting/script_graph.cpp:340 — Lane: oversized
+    node/connection/variable arrays are cut down and a partial graph
+    loads, instead of the file being refused as spec §10 says. Fix:
+    Return failure when any count exceeds its cap, or update the spec to
+    say the arrays are cut down.
+  - X-03 engine/scripting/script_graph.cpp:422 — The comment says the
+    check rejects '..' components; Fix: Make the comment list every
+    rejected form.
+  **Layman:** Small code problems found in the scripting, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: scripting.
+
+- 📋 [3D_E-1295] **Review 2026-12-03: 13 small code findings in the systems.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-262 engine/systems/physics2d_system.h:15 — The systems spec lists
+    collision-event publishing on the EventBus as Physics2DSystem scope
+    (spec.md:37) and cites system_events.h for its collision events
+    (spec.md:506). Fix: Either implement the 2D Enter/Exit events, or
+    mark them as planned in spec.md §2 and §13.
+  - C-302 engine/systems/reverb_system.cpp:411 — The acoustic bake and
+    the navmesh bake run synchronously from editor button handlers. Fix:
+    Snapshot the input, bake as a background job and show progress.
+  - C-348 — security hardening; details private until fixed (SECURITY.md).
+  - C-538 engine/systems/audio_occlusion_system.cpp:220 — The systems
+    spec omits six systems (Ambient, AudioOcclusion, Footstep,
+    ImpactAudio, Music, Reverb), and its threading section (spec.md:380)
+    says every system method is main-thread-only while this system fans
+    ray casts out to job ... Fix: Add the six systems and the occlusion
+    system's worker fan-out to the systems spec (doc-side change).
+  - C-539 engine/systems/audio_occlusion_system.h:32 — The comment
+    claims the 512-ray budget is never exceeded within shipped ranges.
+    Fix: Correct both comments to describe the current eligibility rule
+    and the parallel job path.
+  - C-540 engine/systems/audio_system.h:72 — spec.md:141 declares
+    activeSources() as returning unordered_map<uint32_t, unsigned int>,
+    but the code returns a map of AudioSourceTracker::TrackedSource.
+    Fix: Update spec.md §4's activeSources signature and close §15 Q6.
+  - C-541 engine/systems/navigation_system.h:22 — The class doc says
+    agents with NavAgentComponent follow computed paths, but
+    NavigationSystem::update is an empty placeholder. Fix: Reword the
+    header to say agent path-following is not implemented yet.
+  - C-542 engine/systems/physics2d_system.cpp:377 — Object layers are
+    raw integers (0/1 at :377-382) and the body is created with
+    bodyInterface.CreateAndAddBody directly (:403), contrary to
+    CODING_STANDARDS §30. Fix: Use the named physics_layers.h constants,
+    and add a PhysicsWorld creation entry point that accepts
+    mAllowedDOFs.
+  - C-631 engine/systems/audio_occlusion_system.cpp:411 — Rays are cast
+    for any spatial, in-range source with audible settings, including
+    finished one-shots and idle sources with no live voice. Fix: Skip
+    sources whose auto-play has finished and that have no live voice,
+    measuring once when a sound starts.
+  - C-632 engine/systems/reverb_system.cpp:217 — Reverb walks the whole
+    scene twice per frame, and the audio, occlusion and ambient systems
+    each walk it again to find a few components. Fix: Keep per-type
+    component lists only if larger scenes show a cost.
+  - C-664 engine/systems/ambient_system.cpp:233 — Each frame every
+    ambient zone is copied, including its std::string clipPath, and the
+    path is copied again into the frames vector. Fix: Have the mix input
+    hold only the numbers it needs, or a pointer to the zone, and let
+    the frame record borrow the path.
+  - C-665 engine/systems/audio_system.cpp:221 — The audio-related
+    systems each walk the whole scene every frame: occlusion, ambient
+    and audio once each, and reverb once or twice, even with no audio
+    components. Fix: Share one per-frame list of audio-source entities
+    (ambient looks for a different component and needs its own list).
+  - C-709 — security hardening; details private until fixed (SECURITY.md).
+  **Layman:** Small code problems found in the systems, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: systems.
+
+- 📋 [3D_E-1296] **Review 2026-12-03: 14 small code findings in the small tools.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-285 tools/localization_audit.py:93 — A source file that cannot be
+    decoded as UTF-8, or cannot be read, is skipped with `continue` and
+    no message, so the strict CI gate never checks it. Fix: Record an
+    'unreadable' violation instead of continuing, as input_poll_audit.py
+    does.
+  - C-321 tools/asset_prep/split_tree_packs.py:108 — The post-export
+    downscale only globs *.png, so a JPEG texture written by the glTF
+    exporter would skip the 1024/512 caps. Fix: Also glob *.jpg and
+    *.jpeg in downscale_written.
+  - C-353 — security hardening; details private until fixed (SECURITY.md).
+  - C-558 tools/asset_prep/fetch_polyhaven_trees.py:8 — The docstring
+    tells the user to run tools/asset_prep/decimate_trees.py, which does
+    not exist. Fix: Remove the instruction or restore the decimation
+    script.
+  - C-559 tools/asset_prep/split_tree_packs.py:18 — The module docstring
+    (lines 18-19) and the comment at line 147 say textures are
+    downscaled in Blender before export. Fix: Rewrite the docstring and
+    the line 147 comment to describe the post-export mogrify pass.
+  - C-604 tools/hook-on-version-edit.sh:59 — The root CHANGELOG.md's
+    first section heading is always [Unreleased], so the hook exits
+    before comparing versions and its drift check never fires. Fix:
+    Compare against the first numbered ## [X.Y.Z] heading, and require
+    gawk explicitly.
+  - C-605 tools/localization_audit.py:108 — Any whole-word `tr(`
+    anywhere on a line exempts the entire line from check 1, so a
+    hard-coded literal on the same line as a tr() call is never flagged.
+    Fix: Blank out the tr(...) spans before matching the sink patterns,
+    instead of skipping the whole line.
+  - C-606 tools/shader_lint.py:136 — A wrong --glslang path raises
+    FileNotFoundError inside the thread pool. Fix: Check
+    shutil.which(args.glslang) in main() and return 2 with a message if
+    it is missing.
+  - C-607 tools/shader_lint.py:76 — An undecodable or unreadable shader
+    is skipped silently, so neither regex check runs on it. Fix: Append
+    a violation for an unreadable shader instead of continuing.
+  - C-608 tools/shader_lint.py:83 — Check 1 only flags a #version line
+    that has the wrong value. Fix: After scanning a file, add a
+    violation when no #version line was seen.
+  - C-696 — security hardening; details private until fixed (SECURITY.md).
+  - C-712 — security hardening; details private until fixed (SECURITY.md).
+  - C-713 — security hardening; details private until fixed (SECURITY.md).
+  - U-B38-5 — security hardening; details private until fixed (SECURITY.md).
+  **Layman:** Small code problems found in the small tools, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: tools-misc.
+
+- 📋 [3D_E-1297] **Review 2026-12-03: 11 small code findings in the UI.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-189 engine/ui/subtitle.h:243 — No settings field or apply path
+    calls setNarratorStyle, so the Italic narrator style promised in
+    spec line 508 cannot be chosen. Fix: Add a narrator-style setting
+    and push it to SubtitleQueue::setNarratorStyle in the settings apply
+    sinks, or drop the promise from the spec.
+  - C-190 engine/ui/ui_fps_counter.cpp:14 — UIFpsCounter::tick has no
+    production caller, although docs/engine/ui/spec.md line 339 says
+    UISystem::update ticks it. Fix: Tick the HUD counter from
+    UISystem::update, as the spec describes.
+  - C-265 engine/ui/ui_dropdown.cpp:201 — In the open list, the selected
+    option differs only by text colour. Fix: Add a prefix glyph or a
+    left accent strip on the selected row.
+  - C-349 — security hardening; details private until fixed (SECURITY.md).
+  - C-543 engine/ui/caption_map.cpp:90 — The throwing overload of
+    std::filesystem::exists can raise filesystem_error (e.g. Fix: Use
+    the std::error_code overload and treat an error as 'no captions'.
+  - C-544 engine/ui/graphics_settings_page.cpp:312 — The SaveStatus
+    returned by SettingsEditor::apply is discarded, so the Settings
+    screen never reports a failed save. Fix: Check the SaveStatus, log
+    it, and show a short status line or toast on failure.
+  - C-545 engine/ui/graphics_settings_page.cpp:345 — Closing the game
+    Settings modal calls SettingsEditor::revert(), which resets all
+    pending edits to the last applied state. Fix: Snapshot the pending
+    settings when Settings opens and restore that snapshot on close,
+    instead of calling revert().
+  - C-546 engine/ui/menu_prefabs.h:14 — The header still says
+    per-category Settings controls are left to each game, but the engine
+    now ships the pages through wireSettingsScreen. Fix: Update the
+    menu_prefabs.h status notes (and the UI spec) to match the shipped
+    pages.
+  - C-633 engine/ui/subtitle_renderer.cpp:133 — While any caption is on
+    screen, every frame re-composes, re-tokenises, re-wraps and
+    re-measures each active caption, although its text has not changed.
+    Fix: If a profile shows it matters, cache the composed and wrapped
+    text per caption, refresh it on enqueue or language change, and
+    recompute ...
+  - C-710 — security hardening; details private until fixed (SECURITY.md).
+  - U-B30-10 engine/ui/ui_overlay_gl_state.h:32 — Lane claim: the
+    overlay leaks glBlendFunc and never sets viewport, scissor or
+    stencil, against CODING_STANDARDS §31. Fix: Save and restore the
+    blend function in UIOverlayGlState, and set viewport and scissor on
+    entry.
+  **Layman:** Small code problems found in the UI, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: ui.
+
+- 📋 [3D_E-1298] **Review 2026-12-03: 9 small code findings in the updater.**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-266 engine/update/update_installer.cpp:255 — The temp AppImage is
+    flushed but never fsync'd, and the result of closing it (ofstream
+    destructor at :247) is never checked, before it is renamed over
+    $APPIMAGE. Fix: Write with open/write/fsync/close, checking each
+    result, then rename, then fsync the parent folder.
+  - C-547 engine/update/update_installer.cpp:410 — The
+    temp_directory_path error code is never checked. Fix: Check ec after
+    temp_directory_path and return an error.
+  - C-548 engine/update/update_installer.cpp:497 — If the inner fork()
+    fails, the intermediate child still exits 0, so openInBrowser
+    returns true. Fix: Have the intermediate child call _exit(1) when
+    the inner fork fails, and use posix_spawnp, or resolve the xdg-open
+    path before forking and ...
+  - C-549 engine/update/update_service.h:8 — The header comment says the
+    service runs on a job-system worker. Fix: Change the comment to say
+    the work runs on the dialog's own std::thread, with results posted
+    back through runOnMainThread.
+  - C-634 engine/update/update_service.cpp:77 — The two changelog
+    downloads run one after the other, and each get() creates and
+    destroys its own curl handle, so the connection is not reused. Fix:
+    Reuse one curl handle in the transport, or fetch the two changelogs
+    concurrently.
+  - C-666 engine/update/update_service.cpp:136 — The verified asset is
+    copied out of file.body into result.bytes instead of moved, so the
+    whole download is in memory twice at peak. Fix: Move or swap the
+    body into the result (or correct spec line 427 to say memory), so
+    that only one copy exists.
+  - C-667 engine/update/update_service.cpp:136 — The verified download
+    is copied into result.bytes while file.body is still alive, and the
+    body was grown by append without a reserve. Fix: Reserve from the
+    known asset size and move a single buffer into the result, which
+    needs matching body and result types.
+  - C-693 — security hardening; details private until fixed (SECURITY.md).
+  - C-694 — security hardening; details private until fixed (SECURITY.md).
+  **Layman:** Small code problems found in the updater, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: update.
+
+- 📋 [3D_E-1299] **Review 2026-12-03: 15 small code findings in the Formula Workbench (part 1 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-192 tools/formula_workbench/reference_harness.h:190 — README step
+    4 tells consuming projects to wire the reference harness into their
+    CI, but reference_harness.cpp is not even compiled into the
+    formula_workbench executable and no CLI verb runs it; Fix: Add a
+    --run-reference-cases <dir> CLI verb with a non-zero exit on
+    failure, or reword README step 4 to say the gate is this repo's test
+    ...
+  - C-193 tools/formula_workbench/workbench.cpp:135 — The Quit menu item
+    body is only a comment; Fix: Have the Workbench expose a
+    quit-requested flag that main.cpp's loop checks, or call
+    glfwSetWindowShouldClose on the current context window.
+  - C-194 tools/formula_workbench/workbench.cpp:1365 — openFileDialog()
+    reads the dialog's popen pipe synchronously from inside the ImGui
+    render call, so no frames are drawn and no events are polled until
+    the dialog closes. Fix: Run the dialog on a worker thread or poll
+    the pipe without blocking, then call importCsv on the UI thread.
+  - C-283 tools/formula_workbench/pysr_parser.cpp:296 — ptr and ec are
+    discarded; readNumber accepts ".", "1e", "1e+" and out-of-range
+    exponents, so a failed or partial from_chars yields 0.0f or a prefix
+    value with no error. Fix: Throw a parse error when ec != std::errc{}
+    or ptr != text end.
+  - C-284 tools/formula_workbench/reference_harness.cpp:90 —
+    loadReferenceCase only guards `in >> j`; Fix: Put the whole body of
+    loadReferenceCase inside the try and turn json exceptions into
+    errorOut + nullopt.
+  - C-306 tools/formula_workbench/benchmark.cpp:294 — runBenchmark fits
+    each library formula one after another, and batch mode also
+    processes the CSV files one at a time. Fix: If a timed run shows it
+    matters, run fits on a bounded set of worker threads and collect
+    results in order, after checking that ...
+  - C-307 tools/formula_workbench/workbench.cpp:528 — runFit and
+    runValidation (called at line 761) run the fitter synchronously on
+    the UI thread, with no progress or cancel, and Max Iterations has no
+    clamp. Fix: Measure the pause first; if it matters, fit on a worker
+    thread from a snapshot of the inputs.
+  - C-322 tools/formula_workbench/formula_node_editor_panel.cpp:72 —
+    While the node editor panel is open, every frame copies the
+    coefficient map, converts the graph to an expression tree (copying
+    and validating the whole graph) and re-evaluates every sample. Fix:
+    Recompute only when the graph, template, sweep variable, range or
+    sample count changes, and reuse one tree for the variable list.
+  - C-323 tools/formula_workbench/plot_cache_guard.cpp:34 — Every frame
+    with a formula selected and data present, the guard compares all
+    data points, including each point's variable map, against a stored
+    full copy of the dataset. Fix: Keep a data revision number that
+    every writer of m_dataPoints increments, and compare that instead
+    (this includes the in-place edits in the ...
+  - C-335 — security hardening; details private until fixed (SECURITY.md).
+  - C-336 — security hardening; details private until fixed (SECURITY.md).
+  - C-358 — security hardening; details private until fixed (SECURITY.md).
+  - C-359 — security hardening; details private until fixed (SECURITY.md).
+  - C-360 — security hardening; details private until fixed (SECURITY.md).
+  - C-586 tools/formula_workbench/async_driver.cpp:240 — Between
+    cancel() loading the pid and calling kill(), the worker can clear
+    and reap the child, so SIGTERM can reach a recycled pid. Fix: Use
+    pidfd_open/pidfd_send_signal.
+  **Layman:** Small code problems found in the Formula Workbench, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1300] **Review 2026-12-03: 16 small code findings in the Formula Workbench (part 2 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-587 tools/formula_workbench/benchmark.cpp:1164 — The pipes are
+    created without O_CLOEXEC, and the child allocates
+    (c_argv.push_back) between fork and exec while worker threads exist.
+    Fix: Use pipe2(O_CLOEXEC) and build argv before fork.
+  - C-588 tools/formula_workbench/benchmark.cpp:253 — runBenchmark loads
+    its starting guesses from .fit_history.json in the current folder,
+    so the same CSV can give different leaderboards depending on where
+    the program is launched. Fix: Document this, or add a --no-history
+    flag for batch and CI runs.
+  - C-589 tools/formula_workbench/benchmark.cpp:520 — --help lists only
+    --self-benchmark and --output. Fix: List every command in the help
+    text, and reject unknown flags when --self-benchmark is given.
+  - C-590 tools/formula_workbench/benchmark.cpp:57 — The comment says
+    the CSV loader is a separate copy of importCsv and that the two
+    behave differently. Fix: Delete lines 57-60.
+  - C-591 tools/formula_workbench/benchmark.cpp:614 — The report write
+    to --output is never checked, so the program returns exitCode (0)
+    even when the write fails. Fix: Close the stream, check f.fail(),
+    and return 1 on failure.
+  - C-592 tools/formula_workbench/fit_history.cpp:189 — save() truncates
+    and rewrites the history file in place with no temp file and rename.
+    Fix: Write to m_path + ".tmp" and rename over the original.
+  - C-593 tools/formula_workbench/formula_node_editor_panel.h:62 — The
+    doc says a graph with no variables returns an error. Fix: Update the
+    doc to describe the flat-line behaviour.
+  - C-594 tools/formula_workbench/reference_cases/buoyancy.json:24 —
+    Three test-case notes give wrong numbers. Fix: Correct the three
+    notes.
+  - C-595 tools/formula_workbench/reference_harness.h:144 — Doc says
+    max_abs_error_max defaults to +infinity, but the struct default is 0
+    and the loader sets infinity only inside the expected block; Fix:
+    Default rmse_max and max_abs_error_max to
+    std::numeric_limits<float>::infinity() in the struct.
+  - C-596 tools/formula_workbench/scripts/llm_rank.py:45 — The comment
+    says the cost log is written 'at the project root', but the relative
+    path puts it in whatever folder the program was launched from. Fix:
+    Anchor the path (to the script's folder, or a user data folder), or
+    correct the comment.
+  - C-597 tools/formula_workbench/scripts/pysr_driver.py:107 — The
+    Python _load_csv keeps rows of any length and does not trim headers,
+    while its comment claims it matches the C++ loader. Fix: Skip any
+    row whose length differs from the header's, and strip the header
+    names.
+  - C-598 tools/formula_workbench/workbench.cpp:1184 — maxIterations
+    comes from an unclamped ImGui::InputInt; Fix: Clamp maxIterations to
+    a sane range (e.g.
+  - C-599 tools/formula_workbench/workbench.cpp:1353 — kdialog exits
+    non-zero on Cancel, so the || runs zenity and a second file dialog
+    opens. Fix: Choose the dialog with `command -v kdialog` first
+    instead of chaining on its exit status.
+  - C-600 tools/formula_workbench/workbench.cpp:1560 — Only is_open() is
+    checked; Fix: Flush and check the stream after writing;
+  - C-601 tools/formula_workbench/workbench.cpp:1606 — The save() result
+    is ignored though the comment at :1569-1571 says failures are logged
+    to the status bar. Fix: Check save()'s return value and set
+    m_statusMessage on failure.
+  - C-602 tools/formula_workbench/workbench.cpp:2194 — The temp CSV uses
+    default stream precision (6 significant digits), so floats lose
+    precision, and header names are written without CSV quoting. Fix:
+    Set out.precision(9) with the classic locale and quote header names
+    that contain ',' or '"'.
+  **Layman:** Small code problems found in the Formula Workbench, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1301] **Review 2026-12-03: 9 small code findings in the Formula Workbench (part 3 of 3).**
+  Review type: Codebase. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - C-603 tools/formula_workbench/workbench.h:256 — Stale comments:
+    import is wired; Fix: Update the three comments to match the code.
+  - C-636 tools/formula_workbench/benchmark.cpp:155 — The GUI CSV import
+    reads and parses the whole file synchronously on the interface
+    thread. Fix: Only if measured as noticeable, load the file on a
+    worker thread.
+  - C-671 tools/formula_workbench/workbench.cpp:675 — Every frame,
+    needsRebuild compares each data point's observed value and variable
+    map with a stored copy of the whole dataset. Fix: If profiling shows
+    it, bump a revision number wherever the data changes and compare
+    that instead.
+  - C-698 — security hardening; details private until fixed (SECURITY.md).
+  - C-716 — security hardening; details private until fixed (SECURITY.md).
+  - U-B33-8 tools/formula_workbench/async_driver.cpp:139 — Claim:
+    cancel() signals only the direct child, so a grandchild that
+    inherited stdout keeps the pipe open, the reader never gets EOF and
+    ~AsyncDriverJob hangs. Fix: If grandchildren are confirmed,
+    setpgid(0,0) in the child and signal the process group. (Needs a run
+    to settle: The mechanism holds: there is no process group
+    (benchmark.cpp:1170-1199) and kill() targets only ...)
+  - U-B33-9 tools/formula_workbench/async_driver.cpp:124 — Claim:
+    SIGPIPE is never ignored, so if llm_rank.py exits before reading
+    stdin while the write is blocked, the workbench is killed by
+    SIGPIPE. Fix: signal(SIGPIPE, SIG_IGN) at startup and treat EPIPE as
+    a driver error. (Needs a run to settle: The mechanism is real: there
+    is no SIGPIPE handling (no signal() in tools/formula_workbench),
+    ...)
+  - U-B33-18 tools/formula_workbench/markdown_render.cpp:434 — Claim: an
+    LLM table header with 512+ cells trips ImGui's column-count assert.
+    Fix: Clamp nCols to a sane maximum before BeginTable.
+  - U-B34-5 tools/formula_workbench/benchmark.cpp:725 — Lane claim:
+    llm_rank.py exits 2 before reading stdin when the key is missing, so
+    if the formula-list JSON is bigger than the pipe buffer the parent
+    gets SIGPIPE and dies; Fix: Ignore SIGPIPE (or use
+    MSG_NOSIGNAL-style handling) around the write, and retry on EINTR.
+    (Needs a run to settle: This is the same question as U-009
+    (async_driver.cpp:124) for the CLI path.)
+  **Layman:** Small code problems found in the Formula Workbench, listed one by one.
+  Kind: review-fix.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1302] **Review 2026-12-03: 19 small test findings in the animation and navigation.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-11 tests/test_animation_curve.cpp:113 — AnimationCurve::fromJson
+    MAX_KEYFRAMES=65536 (AUDIT M26, hostile scene files) and the <2-key
+    default fallback have no test anywhere in tests/. Fix: Add over-cap
+    and 0/1-key tests.
+  - T-51 tests/test_cubicspline.cpp:127 — "Vec3WithTangents": at s=0.5
+    in/out tangent terms cancel; Fix: Asymmetric tangents, interval !=
+    1.
+  - T-52 tests/test_crossfade.cpp:139 — No pose read; deleting the
+    frozen-snapshot branch (skeleton_animator.cpp:673-680) stays green.
+    Fix: Assert pose after update.
+  - T-68 tests/test_cubicspline.cpp:189 — Start returns val0, already
+    unit; Fix: Delete.
+  - T-72 tests/test_facial_animation.cpp:501 — Blink alone already about
+    1.0; Fix: Partial blink.
+  - T-73 tests/test_facial_animation.cpp:618 — Same setup as :501; adds
+    nothing. Fix: Fold or delete.
+  - T-98 tests/test_ik_solver.cpp:37 — Only "reachable" test; flipping
+    the angle sign in solveTwoBoneIK stays green; no test checks the end
+    effector lands on target. Fix: FK and EXPECT_NEAR target.
+  - T-99 tests/test_ik_solver.cpp:111 — Passes when half == full (blend
+    branch deleted). Fix: Strict margin or compare to nlerp.
+  - T-106 tests/test_ik_solver.cpp:250 — Expected exactly 1; 45 degree
+    turn (0.707) passes. Fix: EXPECT_NEAR 1.
+  - T-113 tests/test_lip_sync_sandbox.cpp:79 — Outside file holds `{}`
+    which loadTrack rejects anyway; Fix: Valid one-cue JSON; assert
+    outside false and inside true.
+  - T-115 tests/test_motion_matching.cpp:1073 — Zero query matches some
+    frame; Fix: Assert matched frame.
+  - T-116 tests/test_motion_matching.cpp:182 — Passes if any of 27
+    outputs nonzero. Fix: Assert slots.
+  - T-117 tests/test_motion_matching.cpp:1029 — One clip, all frames
+    LOCOMOTION; Fix: Second clip with other tag.
+  - T-120 tests/test_lip_sync_sandbox.cpp:66 — "StartsEmpty" sets then
+    reads. Fix: Delete.
+  - T-126 tests/test_motion_matching.cpp:988,996 — Constant and bitwise
+    OR assertions. Fix: Delete.
+  - T-127 tests/test_morph_target_pipeline.cpp:186,215 — Field readback.
+    Fix: Keep defaults.
+  - T-137 tests/test_navigation_panel.cpp:66 — Function returns on its
+    first line (`if (!m_navMesh) return;`, nav_mesh_builder.cpp:381);
+    Fix: Move into GL fixture after a bake.
+  - T-181 tests/test_skeleton_animator.cpp:316 — Source never updated;
+    `= m_currentTime` in clone() (skeleton_animator.cpp:486) stays
+    green. Fix: update(0.3f) before clone.
+  - T-183 tests/test_skeleton.cpp:69-91 — Field readback. Fix: Delete.
+  **Layman:** Small test problems found in the animation and navigation, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: animation.
+
+- 📋 [3D_E-1303] **Review 2026-12-03: 21 small test findings in the audio.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-02 tests/test_audio_analyzer.cpp:182 — Equal passes (always X
+    passes); Fix: Assert exact visemes.
+  - T-03 tests/test_acoustics_index_load.cpp:162 — Both guards are true
+    at once; Fix: Split into two cases, one guard each.
+  - T-08 tests/test_audio_air_absorption.cpp:66 — Float accumulation
+    ends before 1.0, so 100% humidity is never tested. Fix: Integer step
+    loop.
+  - T-12 tests/test_audio_buffer_cache.cpp:71 — Shrinking the limit
+    below current size (setBufferCacheLimit -> enforce) is never tested
+    although the same file opens the null device (:94). Fix: Load 3, set
+    limit 1, assert size 1 and MRU kept.
+  - T-13 tests/test_acoustic_baker.cpp:200,254;
+    test_acoustics_index_load.cpp:37; test_asset_locator.cpp:70;
+    writeTestWav callers (tests/audio_device_helpers.h:62) — Fixed
+    unstamped names; two concurrent suite runs overwrite each other.
+    Fix: Use vestigeTestStamp().
+  - T-15 tests/test_audio_engine_sandbox.cpp:83 — Engine never
+    initialised, loadBuffer returns 0 at `!m_available`; Fix: Assert
+    resolveSandboxedPath (public, audio_engine.h:127) accepts/rejects.
+  - T-16 tests/test_audio_music_player.cpp:148 — Not an Ogg file:
+    stb_vorbis fails and returns false even with the sandbox block
+    deleted. Fix: Sandbox root excluding a valid kFixture, then load it.
+  - T-17 tests/test_audio_engine_sandbox.cpp:86-99 —
+    resolveSandboxedPath is public and exposes it; Fix: Add
+    accept/reject cases through resolveSandboxedPath.
+  - T-18 tests/test_audio_loudness.cpp:159 — Unmeasured path returns 1.0
+    anyway; Fix: Measure a loud WAV on null device first.
+  - T-19 tests/test_audio_panel.cpp:294 — Headless engine returns false
+    regardless; Fix: Use null device like PreviewPlaysAndStops.
+  - T-20 tests/test_audio_doppler.cpp:223 — Removing the clamp gives
+    about 0.333, still passes; Fix: EXPECT_NEAR 0.5; far above 1 for
+    approach.
+  - T-21 tests/test_audio_source_state.cpp:239 — "Composition order":
+    correct gain 0.1836 vs bound 0.216; Fix: Compute exact expected.
+  - T-22 tests/test_audio_stop_sound.cpp:41 — Uninitialised engine has
+    empty pool, loops zero times; Fix: Null device, play, stop, check
+    ticket.
+  - T-24 tests/test_audio_music_player.cpp:138 — Deleting playSound2D at
+    audio_music_player.cpp:486 (stingers dropped) stays green. Fix:
+    Device-gated variant asserting playing.
+  - T-25 tests/test_audio_panel_zone_ids.cpp:94 — Nothing asserts the
+    Zones tab was selected; Fix: ASSERT selected tab id.
+  - T-26 tests/test_audio_stop_sound.cpp:105 — Clamps exist
+    (audio_engine.cpp:1073,1086), stored value never read. Fix: Assert
+    via getter.
+  - T-27 tests/test_audio_engine_sandbox.cpp:93 — Pins nothing
+    GetSandboxRootsStartsEmpty does. Fix: Delete or replace.
+  - T-28 tests/test_audio_output_mode.cpp:82 — Exact EXPECT_EQ tests
+    over the same 10 inputs already exist. Fix: Delete.
+  - T-29 tests/test_audio_source_component.cpp:21,45,60,81 —
+    Public-field readback. Fix: Delete, keep ClonePreserves*.
+  - T-30 tests/test_audio_panel.cpp:509 — Editor pointer never observed.
+    Fix: Rename or observe.
+  - T-206 tests/audio_device_helpers.h:62 — Fixed names, 21 callers with
+    distinct names, but concurrent runs collide. Fix: Prefix stamp.
+  **Layman:** Small test problems found in the audio, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1304] **Review 2026-12-03: 27 small test findings in the audit tool (part 1 of 2).**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-210 tools/audit/tests/test_diff_report.py:69 — No file with stem
+    == current_stem; Fix: Create `<stem>.json`.
+  - T-211 tools/audit/tests/test_html_report.py:123 (:120) — Inlined CSS
+    always contains .badge-*; Fix: Assert emitted span.
+  - T-212 tools/audit/tests/test_agent_playbook.py:98 — Fixed Phase-2
+    text always contains "CRITICAL or HIGH". Fix: Assert gate sentence.
+  - T-213 tools/audit/tests/test_ci_output.py:57-82 — Exact counts are
+    5/10/10; lowering caps to 1 stays green. Fix: `==`.
+  - T-214 tools/audit/tests/test_ci_output.py:120-137,150 — Row labels
+    printed unconditionally; Fix: Assert `| Critical
+  - T-215 tools/audit/tests/test_audit_cli.py:66 — If unset, no undo
+    recorded; Fix: setenv then delenv or patched environ.
+  - T-216 tools/audit/tests/test_audit_cli.py:164 — Shape-rejection and
+    server-rejection both return 2 with "rejected"; Fix: Assert
+    shape-only text.
+  - T-217 tools/audit/tests/test_report.py:345 — Any cap 1-19 passes.
+    Fix: Count entries.
+  - T-218 tools/audit/tests/test_auto_config.py:134 — Unknown languages
+    fall back to cpp; Fix: Language-specific extension.
+  - T-219 tools/audit/tests/test_suppress.py:116 — Not a prefix of the
+    key; prefix matching stays green. Fix: Use key[:8].
+  - T-220 tools/audit/tests/test_audit_cli.py:60 — Body identical to
+    :30-33. Fix: Delete or give NO_COLOR="".
+  - T-221 tools/audit/tests/test_audit_cli.py:83,138 — Two interpreter
+    starts grepping the same text. Fix: One fixture.
+  - T-222 tools/audit/tests/test_tier2_python_and_excludes.py:224 — git
+    -C walks up to an enclosing repo: fails with --basetemp inside the
+    checkout. Fix: GIT_CEILING_DIRECTORIES.
+  - T-223 tools/audit/lib/tier3_changes.py `_scan_diff_for_security`;
+    tier1_cppcheck `_parse_xml` and TIMEOUT path — Security scan of
+    added diff lines, cppcheck XML parsing and timeout finding untested.
+    Fix: Canned-input unit tests.
+  - T-224 tools/audit/tests/test_tier4_file_read_gcount.py:209 — Scanner
+    keeps only C++ extensions; Fix: Exempt file on a listed extension.
+  - T-225 tools/audit/tests/test_tier4_per_frame_alloc.py:258 — Same:
+    .py never listed, no body. Fix: Same.
+  - T-226 tools/audit/tests/test_tier4_token_shingle.py:172 — Loop never
+    runs: exempt file has 0 tokens (<min_tokens 80) and <2 files remain,
+    so early return. Fix: Real tokens, second file.
+  - T-227 tools/audit/tests/test_tier4_duplication.py:212 — No non-empty
+    check. Fix: `assert findings`.
+  - T-228 tools/audit/tests/test_tier4_refactoring.py:319 — 20 functions
+    exceed the 15 cap yet empty findings pass. Fix: Assert non-empty.
+  - T-229 tools/audit/tests/test_tier4_refactoring.py:328 — 0==0 if all
+    detectors regress. Fix: Assert lists non-empty.
+  - T-230 tools/audit/tests/test_tier4_per_frame_alloc.py:91 — Any brace
+    passes; no-depth scanner stays green. Fix: `end ==
+    text.rindex("}")`.
+  - T-231 tools/audit/tests/test_tier4_per_frame_alloc.py:107 — Dropping
+    string handling still yields one body. Fix: Assert end index.
+  - T-232 tools/audit/tests/test_tier4_file_read_gcount.py:196 —
+    _READ_RE `\.read\s*\(` cannot match `.read_text(`, so `.read_text`
+    exclusion unreachable here. Fix: Use a matching line.
+  - T-233 tools/audit/tests/test_web_app.py:89 — project_root also
+    unsafe so 403 either way; Fix: In-root project_root.
+  - T-234 tools/audit/tests/test_web_app.py:149 — 409 before validation;
+    500 hides a crash. Fix: `== 200`.
+  - T-235 tools/audit/tests/test_web_app.py:118-184 — On a validator
+    regression the real session.start launches a background audit with
+    the hostile ref; Fix: Monkeypatch start, assert not called.
+  - T-236 tools/audit/tests/test_web_app.py:50 — Path("") cannot raise
+    TypeError; Fix: Input raising ValueError (NUL).
+  **Layman:** Small test problems found in the audit tool, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1305] **Review 2026-12-03: 6 small test findings in the audit tool (part 2 of 2).**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-237 tools/audit/tests/test_tier5_improvements.py:168 — Exactly 2
+    is correct; `[]` passes. Fix: `== 2`.
+  - T-238 tools/audit/tests/test_tier6_coverage.py:173 — Name inverted
+    vs assertion; Fix: Rename.
+  - T-239 tools/audit/tests/test_tier4_cognitive.py:67 — Name inverted.
+    Fix: Rename.
+  - T-240 tools/audit/tests/test_web_esc.py:46 — `esc` returning ''
+    passes. Fix: Assert entities.
+  - T-241 tools/audit/tests/test_trends.py:163 — Slice-before-sort
+    passes. Fix: Assert which three.
+  - X-01 tools/audit/tests — tools/audit/tests (pytest, 916 tests) is
+    run by no gate: neither scripts/local-ci.sh, .github/workflows nor
+    tests/CMakeLists.txt run it. Fix: Add a pytest stage to local-ci.sh
+    and ci.yml.
+  **Layman:** Small test problems found in the audit tool, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1306] **Review 2026-12-03: 3 small test findings in the build, CI and packaging.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-198 tests/CMakeLists.txt:807
+    (tests/process/locked_scene_keeps_demo.py:57) —
+    ProcessLockedScenePathKeepsTheDemo takes 60 s (CostData), against
+    about 32 s for the 4 shards; Fix: Quit after init / frame-limited
+    path.
+  - T-207 tests/CMakeLists.txt:454 — Stale: lines 484-502 split into 4
+    shards. Fix: Rewrite.
+  - T-208 tests/gl_test_fixture.h:11 — No such function; the skip is in
+    GLTestFixture::SetUp. Fix: Drop clause.
+  **Layman:** Small test problems found in the build, CI and packaging, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1307] **Review 2026-12-03: 23 small test findings in the core and app.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-09 tests/test_async_driver.cpp:361 — Fixed sleep guesses a state;
+    Fix: Wait on an observable.
+  - T-14 tests/test_async_driver.cpp:30 — About 11 .py scripts per run
+    left in /tmp (RAM here). Fix: Remove at test end.
+  - T-35 tests/test_camera_component.cpp:94 — Comment says
+    ProjectionMatrixStructure covers it but that tests Camera, a
+    different function; Fix: Assert [0][0],[1][1],[2][3],[3][2].
+  - T-36 tests/test_camera_component.cpp:118 — Infinite reverse-Z
+    passes. Fix: Compare to glm::perspective.
+  - T-44 tests/test_camera_2d.cpp:64 — Expected exactly (5,-5); bounds
+    accept never moved or wrong edge. Fix: EXPECT_FLOAT_EQ.
+  - T-48 tests/test_camera_mode.cpp:183 — All code under test is the
+    test's own stub; Fix: Delete.
+  - T-50 tests/test_cli_args.cpp:194 — Leaks if parseArgs throws; Fix:
+    RAII remover.
+  - T-60 tests/test_domain_systems.cpp:78,94,111,129,166,192 — Six
+    no-assertion accessor tests. Fix: Assert a default or delete.
+  - T-112 tests/test_localization_service.cpp:44 — Three tests
+    (:66,:145,:168) write en.json/he.json into one fixed unstamped
+    folder; Fix: vestigeTestStamp + cleanup.
+  - T-114 tests/test_logger.cpp:87 — Deleting `if (level < s_level)
+    return;` (logger.cpp:142) stays green; Fix: Assert entries
+    size/level.
+  - T-118 tests/test_input_bindings.cpp:874 — max vs sum-then-clamp
+    indistinguishable. Fix: 0.3 and 0.4, expect 0.4.
+  - T-122 tests/test_input_bindings.cpp:493 — Passes with zero
+    assertions where no key has a scancode. Fix: Count and GTEST_SKIP.
+  - T-123 tests/test_input_bindings.cpp:752 — Repeats checks at
+    :329,336,344. Fix: Delete.
+  - T-128 tests/test_localization_format.cpp:63 — Breaks scratch-path
+    rule; one user so no self-collision. Fix: vestigeTestStamp.
+  - T-151 tests/test_post_process_accessibility.cpp:76 — Dropping
+    godRays/dynamicGi/reduceMotionGi from operator== stays green. Fix:
+    Flip all.
+  - T-165 tests/test_settings.cpp:1716 — The AND gate is computed in the
+    test from a value the test set false; Fix: Test the real gate
+    (extract if needed).
+  - T-174 tests/test_settings.cpp:1089 — Swapped middle gains pass. Fix:
+    Assert all six.
+  - T-175 tests/test_settings.cpp:2902,2891 — Default mode already Ask;
+    whole-file reject stays green. Fix: ASSERT_TRUE, check
+    skippedVersion.
+  - T-176 tests/test_run_inputs.cpp:28 — No pid. Fix: vestigeTestStamp.
+  - T-187 tests/test_stop_signal.cpp:43 — After an ASSERT failure
+    handlers stay installed for the shard. Fix: RAII guard.
+  - T-191 tests/test_timer.cpp:35 — update() called microseconds after
+    construction; Fix: Clock seam.
+  - T-192 tests/test_timer.cpp:127 — At 20 ms nothing is clamped; Fix:
+    Frame > 0.25 s via seam.
+  - T-193 tests/test_system_registry.cpp:545,574-591 — Measurement never
+    shown; `isOverBudget(){return false;}` stays green; local MockSystem
+    unused (:576). Fix: Busy-wait mock, assert true branch.
+  **Layman:** Small test problems found in the core and app, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1308] **Review 2026-12-03: 10 small test findings in the editor.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-04 tests/test_architectural_tools.cpp:295 — Tool never reaches
+    CONFIGURE, so `showingDialog(){return false;}` stays green. Fix:
+    Drive to CONFIGURE and EXPECT_TRUE.
+  - T-10 tests/test_architectural_tools.cpp:144,241,279,342,396;
+    tests/test_advanced_physics.cpp:327,428 — Assign a public field and
+    read it back. Fix: Delete.
+  - T-53 tests/test_command_history.cpp:204 — Deleting `m_currentIndex
+    -= trimCount` (command_history.cpp:46) stays green though next undo
+    indexes out of range. Fix: Assert getCurrentIndex and undo MAX
+    times.
+  - T-56 tests/test_editor_viewers.cpp:112 — Fixed shared path with
+    remove_all; Fix: vestigeTestStamp().
+  - T-63 tests/test_editor_viewers.cpp:159 — A clamp passes "wraps".
+    Fix: EXPECT 10.
+  - T-64 tests/test_cutout_opening_command.cpp:59 — True whatever the
+    command does; Fix: Sanitiser job or no-op indication.
+  - T-71 tests/test_file_menu.cpp:159 — Duplicate-guard removal stays
+    green (dirty branch taken twice). Fix: markClean between calls.
+  - T-111 tests/test_history_panel_scroll.cpp:98 — No check wheel
+    reached 0 first. Fix: ASSERT_EQ before undo.
+  - T-130 tests/test_inspector_transform_undo.cpp:86 — Up to about 9,900
+    ImGui frames per call; Fix: Needs timing.
+  - T-177 tests/test_script_editor_open.cpp:43,64,88 — ASSERT failure
+    leaves dir in /tmp (RAM). Fix: RAII/fixture.
+  **Layman:** Small test problems found in the editor, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1309] **Review 2026-12-03: 8 small test findings in the environment.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-58 tests/test_density_map.cpp:324 — Halved spawns pass. Fix:
+    Compare to no-map manager.
+  - T-59 tests/test_density_map.cpp:62 — Clamping instead of ignoring
+    stays green. Fix: Assert in-range texels unchanged.
+  - T-104 tests/test_grass_clump.cpp:137 — Dropping the cellZ term stays
+    green. Fix: 2D sample.
+  - T-131 tests/test_mirrored_winding_render.cpp:137 — Cost unmeasured.
+    Fix: Needs timing.
+  - T-189 tests/test_terrain_size_caps.cpp:21 (to :82, also :30) — If
+    the cap regresses, deserializeSettings tail-calls initialize()
+    (terrain.cpp:737-760 reads then `return initialize(config)`),
+    resizing about 819M texels (about 26 GB touched) in a shard holding
+    the GL context on a 32 GB ... Fix: Assert on
+    Terrain::validateJsonConfig directly;
+  - T-196 tests/test_tilemap.cpp:29 — 13 dirs per run in /tmp;
+    concurrent-run race. Fix: Stamp + TearDown.
+  - T-200 tests/test_water_surface.cpp:93,104,117 — Three field-readback
+    tests. Fix: Delete.
+  - T-204 tests/test_underwater_parity.cpp:39 — Searches the whole file
+    after the if text, not inside the block. Fix: Brace-extracted block.
+  **Layman:** Small test problems found in the environment, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1310] **Review 2026-12-03: 15 small test findings in the formula library.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-78 tests/test_formula_compiler.cpp:1089 — 4-byte file; loader
+    returns false at short header read (lut_loader.cpp:23) before the
+    magic check; deleting the magic check stays green. Fix: Full valid
+    file with patched magic.
+  - T-79 tests/test_formula_compiler.cpp:745,757,713 — Under banner
+    "Generated expressions must match" but never call codegen; Fix: Run
+    emitted GLSL or delete/rename.
+  - T-80 tests/test_formula_node_editor_panel.cpp:158 — Passes for a
+    constant output (slope 0); Fix: Assert slope > 0.
+  - T-81 tests/test_formula_node_editor_panel.cpp:217 — Only variable is
+    the swept t; Fix: Use a template with unbound vars.
+  - T-82 tests/test_formula_node_editor_panel.cpp:143 — Comment says it
+    picks Cd; `.front()`->`.back()` stays green. Fix: EXPECT_EQ name.
+  - T-83 tests/test_formula_tools.cpp:371 — "ShowsApproxAvailability"
+    checks only names; Fix: Assert each row's cell.
+  - T-84 tests/test_formula_tools.cpp:358 — Tautology on literal list;
+    Fix: Loop over formulas.
+  - T-86 tests/test_formula_library.cpp:1121 — At x=0,t=0,phase=0
+    sin(...)=0 for any amplitude/k/omega; Fix: Evaluate at nonzero
+    point.
+  - T-88 tests/test_formula_tools.cpp:231 — 1.079 s measured; default
+    iteration counts for every template; asserts only sign bits and
+    size()>0. Fix: Iterations parameter.
+  - T-89 tests/test_formula_tools.cpp:178 — Min of 100 single evaluates;
+    Fix: Assert avg > 0. (Needs a run to settle: Test passes on Linux
+    (run).)
+  - T-90 tests/test_formula_compiler.cpp:874 — No pid; concurrent runs
+    collide. Fix: vestigeTestStamp().
+  - T-91 tests/test_formula_library.cpp:627 — Dropping the expression
+    clone loop (formula.cpp:59) stays green. Fix: Mutate expression.
+  - T-92 tests/test_formula_library.cpp:992 — "CategoriesAreCorrect"
+    checks count only. Fix: Compare names.
+  - T-93 tests/test_formula_library.cpp:1360 — Comment "approximately
+    similar", only (0,1) bounds. Fix: EXPECT_NEAR vs full.
+  - T-96 tests/test_formula_compiler.cpp:1044-1099 — loadFromFile
+    version check, dimensions 1..3 check, totalSamples overflow guard
+    and AUDIT M24 MAX_LUT_SAMPLES (64M, protects against 8 GB
+    allocation) untested. Fix: Patch header of a valid file per case.
+  **Layman:** Small test problems found in the formula library, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: formula.
+
+- 📋 [3D_E-1311] **Review 2026-12-03: 27 small test findings in the physics (part 1 of 2).**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-01 tests/test_advanced_physics.cpp:1195 — `>=` passes if falloff
+    is removed (all three displace equally) or applyImpact does nothing.
+    Fix: Use EXPECT_GT and assert disp0 > 0.
+  - T-05 tests/test_advanced_physics.cpp:1140,1144,1151,1164,1174 —
+    Guards skip assertions silently if a zone disappears; Fix: ASSERT_GE
+    then sever several zones.
+  - T-06 tests/test_advanced_physics.cpp:650 — "FractureOnlyOnce":
+    deleting the `if (m_fractured) return;` guard stays green. Fix:
+    Assert one log entry after two calls.
+  - T-07 tests/test_advanced_physics.cpp:926 — A split copying every
+    vertex to both sides passes. Fix: Assert counts.
+  - T-31 tests/test_cloth_simulator.cpp:334 — x0 is corner particle
+    (about -1.5), mean x starts at 0; Fix: Compare to starting mean x.
+  - T-32 tests/test_cloth_simulator.cpp:199 — Default wind 0, so nothing
+    stretches the cloth; Fix: Apply a load.
+  - T-33 tests/test_cloth_simulation_collision.cpp:71 — No assertion;
+    no-op clear passes. Fix: Mirror ClearSphereColliders.
+  - T-34 tests/test_cloth_simulation_collision.cpp:141 — Hanging 1.8 m
+    never folds or reaches ground; Fix: Force contact, add control.
+  - T-37 tests/test_cloth_backend_factory.cpp:80 — A fresh
+    GpuClothSimulator is also not initialised. Fix: dynamic_cast to
+    ClothSimulator.
+  - T-38 tests/test_cloth_cpu_gpu_parity.cpp:777 — No positive
+    control/skip; with GPU pipeline unavailable all 9 pass for the wrong
+    reason. Fix: Init valid config first, skip if fails.
+  - T-39 tests/test_cloth_presets.cpp:216,227,238,250 — Only stored
+    config checked; Fix: Assert solver-visible effect.
+  - T-41 tests/test_cloth_simulator.cpp:626 — Only "positions unchanged"
+    asserted; Fix: Change positions first.
+  - T-42 tests/test_cloth_simulator.cpp:861 — LRA effect and pinned
+    positions not asserted. Fix: Assert distances.
+  - T-46 tests/test_cloth_cpu_gpu_parity.cpp:587 — Same 120-frame base
+    GPU drape recomputed 3 times. Fix: Hoist before loop.
+  - T-57 tests/test_cloth_wind_model.cpp:200 — Asserts only elapsed/gust
+    zero; Fix: Trajectory vs fresh model.
+  - T-65 tests/test_cloth_solver_improvements.cpp:30 — Double counting
+    passes. Fix: EXPECT_EQ.
+  - T-66 tests/test_cloth_solver_improvements.cpp:326,359 —
+    "StaysFinite" checks one component of one particle. Fix: Scan all.
+  - T-67 tests/test_cloth_solver_backend.cpp:25 — Tautology. Fix: Delete
+    line.
+  - T-76 tests/test_environment_forces.cpp:122 — >= 0 always true;
+    zeroed gust passes; seed 54321 equals default so deterministic
+    assertion possible. Fix: Pin a range with non-zero floor.
+  - T-107 tests/test_gpu_cloth_simulator.cpp:113,233,242,315,378 — Pins
+    enum to literals, not to shader layout(binding); Fix:
+    glGetProgramResourceiv like test_gpu_particle_layout.cpp.
+  - T-108 tests/test_gpu_cloth_simulator.cpp:144,103 —
+    Compiler/tautology; about 0.15 s each. Fix: Delete.
+  - T-110 tests/test_gpu_cloth_simulator.cpp:1076 — 2.03 s measured
+    (CTestCostData), 2700 GPU calls to get past a scripted calm. Fix:
+    Start wind clock past calm.
+  - T-143 tests/test_physics_constraint.cpp:104 — Two identical boxes
+    fall side by side at constant distance 2 with no constraint. Fix:
+    Differential motion.
+  - T-144 tests/test_physics_constraint.cpp:139 — Same flaw. Fix: Pull
+    one body apart.
+  - T-145 tests/test_physics_constraint.cpp:411 — Ignoring the
+    application point stays green. Fix: Assert angular velocity.
+  - T-146 tests/test_physics_constraint.cpp:557 — Both above 0.99
+    (0.99875, 0.99499): does not straddle the old threshold, so cannot
+    detect the old bug. Fix: Axes 0.985 and 0.995.
+  - T-147 tests/test_physics_constraint.cpp:255 — 0.5 equals the
+    unconstrained resting height. Fix: EXPECT_NEAR 2.0.
+  **Layman:** Small test problems found in the physics, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1312] **Review 2026-12-03: 6 small test findings in the physics (part 2 of 2).**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-148 tests/test_physics_constraint.cpp:74,206,213 — Reads back a
+    setter; no rotation/limit exercised. Fix: Assert body motion.
+  - T-149 tests/test_rigid_body.cpp:506 — syncTransform ignores STATIC
+    bodies so it cannot fail; Fix: Read body position, add dynamic.
+  - T-157 tests/test_physics_fixed_step_callback.cpp:109,91 — Empty
+    update passes; zero-call passes. Fix: Observe movement; callCount.
+  - T-158 tests/test_pressure_plate.cpp:66-92,167;
+    test_point_shadow_map.cpp:22,45,52;
+    test_post_process_accessibility.cpp:118,133 — Tests the compiler.
+    Fix: Delete.
+  - T-159 tests/test_rigid_body.cpp:116 — Shape never checked. Fix:
+    Check extent.
+  - T-184 tests/test_stasis_system.cpp:68-82 — Delete. Fix: Read.
+  **Layman:** Small test problems found in the physics, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1313] **Review 2026-12-03: 6 small test findings in the profiler and test harness.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-23 tests/test_benchmark.cpp:416 — Presence only; "exactly
+    once"/prelude once claims unverified (duplicate emission = GLSL
+    redefinition error stays green). Fix: Count occurrences == 1.
+  - T-55 tests/test_cpu_profiler.cpp:211 — Real clock; any 25 ms
+    deschedule fails under `ctest -j` with llvmpipe load; 55 ms sleeping
+    in total. Fix: Injectable clock.
+  - T-87 tests/test_framebuffer.cpp:33,53,69,82 — Aggregate field
+    readback x4 (+4 test costs). Fix: Delete.
+  - T-119 tests/test_memory_tracker.cpp:116,124 — Only passes if
+    process-wide counter is 0 at SetUp; Fix: Drain in SetUp.
+  - T-124 tests/test_memory_tracker.cpp:93 — Weaker copy of
+    PeakBytesTracksMaximum. Fix: Delete.
+  - T-129 tests/test_machine_load.cpp:157 — Same across runs; remove_all
+    throws if held. Fix: vestigeTestStamp.
+  **Layman:** Small test problems found in the profiler and test harness, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: profiler.
+
+- 📋 [3D_E-1314] **Review 2026-12-03: 27 small test findings in the renderer and shaders (part 1 of 2).**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-40 tests/test_cascaded_shadow_map.cpp:318,241 — NaN != 0 is true;
+    removing the up-vector fallback (cascaded_shadow_map.cpp:222-227)
+    stays green. Fix: isfinite && !=0.
+  - T-45 tests/test_bloom_parity.cpp:194 — About 1.3 ULP; GLSL allows
+    2.5 ULP; can fail on hardware GL, passes on llvmpipe. Fix: Relative
+    tolerance. (Needs a run to settle: Arithmetic holds: cases reach 100
+    (hdr-highlight), float ULP at ~99-100 is 7.6e-6, tolerance ...)
+  - T-47 tests/test_bloom.cpp:29 — Three Composite* tests exercise a
+    helper defined in the test; Fix: Delete or parity-test.
+  - T-49 tests/test_bloom_parity.cpp:8,15-21,47 — Stale: brightPass
+    removed 2026-05-02. Fix: Cut the paragraphs.
+  - T-54 tests/test_color_grading.cpp:204 (13 tests; also 31-66, 80-110,
+    116-149) — Re-implemented .cube parser, helper LUT builders and
+    glm::mix; Fix: Drive CubeLoader::load through a temp file;
+  - T-74 tests/test_emissive_lighting.cpp:31 — Field readback. Fix:
+    Delete or test clone().
+  - T-85 tests/test_gi.cpp:174 — Parallax alone differs; z or
+    prev-matrix mutations stay green. Fix: Compare to CPU projection.
+  - T-95 tests/test_frustum_culling.cpp:16 — Wrong-axis planes pass.
+    Fix: Inside/outside points or delete.
+  - T-97 tests/test_frustum_culling.cpp:176 — Stale; GLTestFixture
+    provides one. Fix: Fix comment.
+  - T-100 tests/test_gi_probe_math.cpp:61 — Holds even if distance is
+    ignored. Fix: Same constants, EXPECT_NEAR formula.
+  - T-101 tests/test_gi_probe_gpu.cpp:68 — giRsmFluxPoint
+    (point_shadow_depth.frag.glsl) has no GPU parity test anywhere. Fix:
+    Twin test.
+  - T-102 tests/test_ibl.cpp:30-347 — All 17 tests run only functions
+    defined in the test file; Fix: Delete; test the LUT via the parity
+    harness.
+  - T-103 tests/test_gpu_particle_system.cpp:40-185 — Ten tests
+    write/read plain struct fields (about 1.45 s per run). Fix: Delete,
+    keep defaults tests.
+  - T-109 tests/test_gpu_particle_system.cpp:443-561 — Exact count known
+    (2,3,2); Fix: EXPECT_EQ or delete.
+  - T-139 tests/test_particle_data.cpp:260 — True max 2.3; doubled
+    radius passes. Fix: Tight bound.
+  - T-140 tests/test_particle_data.cpp:231 — Emission deterministic;
+    extra spawns pass. Fix: EXPECT_EQ.
+  - T-150 tests/test_pom.cpp:78-127 — Four tests of a copy in the test;
+    Fix: Delete or GL parity.
+  - T-152 tests/test_quality_manager.cpp:264 — Value about 0.05;
+    constant F0 or 0 passes. Fix: Relative or 0.005.
+  - T-153 tests/test_quality_manager.cpp:311 — APPROX fallback passes.
+    Fix: EXPECT_EQ FULL.
+  - T-156 tests/test_renderer_view_override.cpp:44 — Same-line text
+    only. Fix: Assert every u_view arg is m_lastView.
+  - T-160 tests/test_point_shadow_skinning.cpp:92 — On failure
+    VBO/VAO/SSBO/texture/FBO leak into the shard's shared GL context.
+    Fix: RAII.
+  - T-172 tests/test_scoped_shadow_depth_state.cpp:137 — No early exit;
+    trivially true; repeats :111-112. Fix: Real early exit or delete.
+  - T-173 tests/test_scoped_shadow_depth_state.cpp:196;
+    test_scoped_cull_face.cpp:116 — Mock returns the same snapshot; Fix:
+    Per-call counter.
+  - T-179 tests/test_ssao.cpp:15 — No engine header: all five tests call
+    copies in the file; Fix: Expose as free function or delete.
+  - T-180 tests/test_subsurface_parity.cpp:34 — Header claims constants
+    drift fails; Fix: Read them from the shader.
+  - T-182 tests/test_sh_probe_grid.cpp:118 — Clamp (50) claimed; bound
+    50x looser; clamp 10000 still passes. Fix: Tight DC expectation.
+  - T-185 tests/test_subsurface.cpp:60,85 — Concurrent runs delete each
+    other's dir. Fix: Stamp.
+  **Layman:** Small test problems found in the renderer and shaders, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1315] **Review 2026-12-03: 6 small test findings in the renderer and shaders (part 2 of 2).**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-186 tests/test_sprite_atlas.cpp:24, test_sprite_panel.cpp:25,
+    test_sprite_renderer.cpp:36; tests/sprite_test_helpers.h:28-41 — No
+    pid, never deleted (about 20 dirs/run in /tmp RAM); Fix: Stamp +
+    remove.
+  - T-188 tests/test_skybox_cubemap_load.cpp:68,116,139;
+    equirect_size:53; hdr_range:85,97 — Temp PNG/HDR left on failure.
+    Fix: RAII.
+  - T-190 tests/test_transparency.cpp:136-171 — Four tests of static
+    helpers defined in the test (:22,:36); Fix: Delete or point at real
+    code.
+  - T-194 tests/test_text_rendering.cpp:172 — Returns null at
+    `!m_initialized` before the empty check; Fix: Initialised renderer.
+  - T-201 tests/test_volumetric_fog_gpu.cpp:452 — "Must be slot 3": any
+    slot 0-3 gives same result. Fix: Lit matrices in slots 0-2.
+  - T-202 tests/test_volumetric_fog_gpu.cpp:575 — Only finiteness
+    asserted; deleting the warning stays green. Fix:
+    countWarningsContaining == 1.
+  **Layman:** Small test problems found in the renderer and shaders, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1316] **Review 2026-12-03: 8 small test findings in the resources, loaders and utils.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-43 tests/test_bvh.cpp:80 — Clamp to vertex B or C satisfies x+z=1;
+    Fix: Assert x and z.
+  - T-62 tests/test_cube_loader_hardening.cpp:73 — "StartsEmpty" sets
+    then reads; Fix: Drop/rename.
+  - T-121 tests/test_json_size_cap.cpp:78 — Over-cap files 4-8x cap; `sz
+    > maxBytes+1` or `> 2*maxBytes` stays green (OOM guard). Fix: Add
+    exactly maxBytes+1.
+  - T-142 tests/test_resource_manager_sandbox.cpp:71,79 — Target is
+    evil.txt which the loader rejects anyway (same file :95-96 shows
+    .txt loads null with no sandbox); Fix: Point at a valid .obj/.gltf;
+  - T-154 tests/test_procedural_mesh.cpp:367 — One step is 0.279 <
+    tolerance; Fix: Tolerance 0.01.
+  - T-155 tests/test_resource_manager_lru.cpp:151 — Eviction skips held
+    entries, so a wrongly evicting reinsert cannot be seen; Fix: Drop
+    handles, assert order.size()==2.
+  - T-195 tests/test_texture_filter.cpp:39 — Default equals expected;
+    move not carrying filter passes. Fix: setFilterMode(NEAREST) first.
+  - T-197 tests/test_texture_reload.cpp:156 — ASSERT failure
+    (:186,187,190) leaves a live ImGui context in the shard plus temp
+    dirs (the other 3 tests too). Fix: Fixture SetUp/TearDown as
+    test_terrain_panel_tabs.cpp:39-71.
+  **Layman:** Small test problems found in the resources, loaders and utils, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1317] **Review 2026-12-03: 6 small test findings in the scene.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-69 tests/test_entity_serializer_depth_cap.cpp:59,69,101 — Too-deep
+    children are dropped silently, root still returned: cap set to 1
+    keeps all four tests green; Fix: Use measureDepth, EXPECT_EQ
+    127/128.
+  - T-70 tests/test_entity_serializer_depth_cap.cpp:5 — No test reaches
+    countJsonEntities (scene_serializer.cpp:114, callers :435,:722).
+    Fix: Load a 200-deep chain via SceneSerializer.
+  - T-77 tests/test_entity_serializer_depth_cap.cpp:121 — Dropped
+    children stay green. Fix: EXPECT_EQ children 5000.
+  - T-161 tests/test_scene_envelope_atomicity.cpp:328-365 — Hook returns
+    before touching the filesystem, so "target untouched / no .tmp" is
+    true by construction; Fix: Real failure (target is a directory) or
+    hook after temp write.
+  - T-170 tests/test_scene_serializer.cpp:276,282 — Names claim
+    loadScene; stale "needs GL" comments (:122,146,156) while loadScene
+    is called in this non-GL fixture (:194,406). loadScene on
+    missing/invalid file untested here. Fix: Call loadScene.
+  - T-171 tests/test_scene_serializer.cpp:64 — Exact duplicate of :276;
+    never tests an empty file. Fix: Write zero-byte file or delete one.
+  **Layman:** Small test problems found in the scene, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: scene.
+
+- 📋 [3D_E-1318] **Review 2026-12-03: 14 small test findings in the scripting.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-132 tests/test_node_library.cpp:909 — SwitchString has no
+    "Selector" pin (input is "Value", no Match set); Fix: Set
+    Value/Match 1, connect sinks, exact count.
+  - T-133 tests/test_node_library.cpp:999 — Open input never shown to
+    open (4 vs 3 nodes both pass). Fix: EXPECT_EQ 4 or read _open.
+  - T-134 tests/test_node_library.cpp:582 — Callees are PrintToScreen
+    which never reads entryPin; Fix: Fan to two Gates via different
+    pins.
+  - T-135 tests/test_node_library.cpp:779 — Clamped reset false every
+    run; Fix: Connect sinks, nodesExecuted()==2.
+  - T-136 tests/test_node_library.cpp:271 — Infinite projected to 0: `r
+    = FLT_MAX` stays green. Fix: EXPECT_FLOAT_EQ 0.
+  - T-138 tests/test_node_graph.cpp:710 — If the 100000-visit cap
+    regresses, builds a 2^61 tree and fills RAM instead of failing. Fix:
+    Lower to 18-20.
+  - T-162 tests/test_script_graph.cpp:219-249 — All inputs are missing
+    or non-JSON, so empty comes back with the traversal guard removed.
+    Fix: Valid .vscript through each rejected path form + positive
+    control.
+  - T-163 tests/test_script_context.cpp:68 — Branch counts itself;
+    always-False stays green. Fix: Exact count or observable.
+  - T-164 tests/test_script_context.cpp:100 — Both pins wired to a
+    PrintToScreen: 2 either way. Fix: Distinguishable paths.
+  - T-166 tests/test_script_context.cpp:264 — Generation check under
+    test is a lambda written in the test; Fix: Real Timeline or delete.
+  - T-167 tests/test_script_value.cpp:160 — JsonRoundTrip checks type
+    only; Fix: EXPECT_EQ(original, restored).
+  - T-168 tests/test_script_compiler.cpp:449 — Other wording for
+    rejecting execution cycles stays green. Fix: No ERROR containing
+    "cycle".
+  - T-169 tests/test_script_templates.cpp:131,165;
+    test_script_compiler.cpp:79 — A template added later is unchecked,
+    comment claims otherwise. Fix: COUNT sentinel.
+  - T-178 tests/test_script_compiler.cpp:387 — 0.98 s; claim that 10k
+    nodes blew the old stack is unverified (may fit in 8 MB, so the test
+    may never have gone red). Fix: Small-stack thread. (Needs a run to
+    settle: Test passes.)
+  **Layman:** Small test problems found in the scripting, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: scripting.
+
+- 📋 [3D_E-1319] **Review 2026-12-03: 5 small test findings in the UI.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-94 tests/test_game_screen.cpp:224 — Repeats
+    PlayingRejectsInvalidIntents Resume case. Fix: Delete.
+  - T-125 tests/test_menu_prefabs.cpp:148 — Other tests already do. Fix:
+    Delete.
+  - T-141 tests/test_notification_queue.cpp:43 — Covered by
+    LabelsAreStable. Fix: Delete.
+  - T-203 tests/test_ui_overlay_gl_state.cpp:50 — UIOverlayGlState
+    restores depth, blend and cull; Fix: Cover all three, both
+    directions.
+  - T-205 tests/test_ui_text_scale.cpp:74-84 — Two tests use no GL
+    (DropdownList...:253, SettingsRowLabels...:290) yet pay it and skip
+    without GL. Fix: SetUpTestSuite; plain TEST for the two.
+  **Layman:** Small test problems found in the UI, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: ui.
+
+- 📋 [3D_E-1320] **Review 2026-12-03: 1 small test findings in the updater.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-199 tests/test_update_service.cpp:214 — 200 MiB string built,
+    copied into the fake route, hashed and signed, copied again in
+    FakeTransport::get (:43): about 600 MiB peak in one shard, though
+    the download is refused before signature checks. Fix: Fake with
+    declared size, no real body.
+  **Layman:** Small test problems found in the updater, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: update.
+
+- 📋 [3D_E-1321] **Review 2026-12-03: 2 small test findings in the Formula Workbench.**
+  Review type: Test. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - T-61 tests/test_curve_fitter.cpp:484 — Cannot tell the
+    initial-residual guard fired; Fix: Assert !converged, iterations==0,
+    message.
+  - T-75 tests/test_fit_diagnostics.cpp:122,141 —
+    "CarriesNothingFromEarlierFit": function is pure, priming cannot
+    matter. Fix: Drop/rename.
+  **Layman:** Small test problems found in the Formula Workbench, listed one by one.
+  Kind: test.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1322] **Review 2026-12-03: 4 small readability findings in the animation and navigation.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-03-3 engine/animation/skeleton_animator.cpp:111 — For non-cubic
+    data `at()` ignores `element`, so STEP asks for value as `at(k, 1,
+    m)` (:145) but LINEAR as `at(k, 0, m)` (:177). Fix: Pass 1
+    everywhere a value is meant, or name the constant.
+  - R-03-13 engine/animation/sprite_animation.h:66 — A Reverse clip
+    starts on its last frame (cpp:95-98). Fix: Say Reverse clips start
+    on their last frame.
+  - R-03-15 engine/animation/skeleton_animator.cpp:309 — Section banner
+    sits above `addRootWrapTravel`. Fix: Rename the banner.
+  - R-03-16 engine/animation/animation_state_machine.h:59 — Code calls
+    `crossfadeToIndex` (cpp:131), then `setSpeed`/`setLooping`. Fix:
+    Name `crossfadeToIndex`.
+  **Layman:** Small readability problems found in the animation and navigation, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: animation.
+
+- 📋 [3D_E-1323] **Review 2026-12-03: 16 small readability findings in the audio.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-04-6 engine/audio/acoustic_bake.h:65-86 — The long doc block for
+    `bakeProbeIr` (65-82) runs into the next `@brief`, so Doxygen
+    attaches it to `kMaxImageSources`; Fix: Reorder the two blocks.
+  - R-04-9 engine/audio/audio_attenuation.h:33; audio_doppler.h:42 —
+    Project CLAUDE.md has no Rule 11 (rules 1-8; Fix: "Rule 6".
+  - R-04-11 engine/audio/audio_engine.cpp:612-637 (flushBufferCache) vs
+    :576-604 (enforceBufferCacheLimit) — Same "skip an attached buffer,
+    delete it, erase cache and loudness entries" body; Fix: One
+    `tryEvictCached(orderIt)` helper.
+  - R-04-12 engine/audio/audio_attenuation.cpp:74-84;
+    engine/utils/entity_serializer.cpp:558-576 — Two hand-kept
+    enum-to-string lists that already differ: fallback "None" here vs
+    "InverseDistance" there; Fix: Serializer calls the label function
+    and parses against it;
+  - R-04-14 engine/audio/audio_engine.cpp:505-506 — Cost argument uses
+    the default limit; Fix: State cost as O(cache size) at the
+    configured limit.
+  - R-04-15 engine/audio/audio_engine.h:413-418 (also h:134-139,
+    cpp:312-317) — The binding rule (call from one thread) is buried in
+    an account of a removed design. Fix: One clause per site, history
+    elsewhere.
+  - R-04-16 engine/audio/acoustic_bake.cpp:125 and :217 — The
+    reflection-order cap 8 is a bare literal in both places and in docs
+    (acoustic_bake.h:44, :89). Fix: Named `kMaxReflectionOrder`.
+  - R-04-17 engine/audio/audio_ambient.h:43-45 (also file header line
+    14) — "Evaluated first" implies order-dependence; Fix: Point to the
+    shadow rule.
+  - R-05-8 engine/audio/audio_music_player.cpp:342-489 — 148-line loop
+    body mixes gain push, device/headless buffer fork, analysis tap,
+    refill, underrun resume, stingers; Fix: Extract step 3 and the tap
+    bracket into named helpers.
+  - R-05-9 engine/audio/audio_music_player.cpp:250-251 — Cites
+    audio_music_stream.cpp:106-107 (now `plan.trackFinished = true;`);
+    Fix: Cite function, not lines.
+  - R-05-14 engine/audio/audio_mixer.h:211-217 — voiceKeepScore's
+    docblock sits above MAX_SCORED_AGE_SECONDS; Fix: Move doc below the
+    constant, use the constant name.
+  - R-05-15 engine/audio/audio_music_player.h:53-57 — Comment describes
+    an include/header-only define that is not there, then says it
+    forward-declares. Fix: Keep only "forward-declared to keep stb out
+    of the header".
+  - R-05-16 engine/audio/audio_spectrum.h:9; audio_music_stream.cpp:48,
+    :101 — "rule 3b" and "lane-10 lead" resolve to nothing a stranger
+    can open. Fix: Name the rule's home/drop;
+  - R-05-17 engine/audio/audio_reverb.cpp:21, :43; audio_reverb.h:54-60
+    — Generic preset numbers appear in the case, the fallback and the
+    struct defaults; Fix: Return ReverbParams{} from both.
+  - R-05-18 engine/audio/audio_source_component.cpp:11-30 — Hand-copied
+    field list skips reverbSend with no comment; Fix: One-line comment
+    naming the omission, or clone by *this and reset reverbSend.
+  - R-05-19 engine/audio/procedural/phisem.h:11-12, :37 vs
+    material_sound_bank.h:15, :96, :114, :118 — Same injected sampler
+    documented (0,1] in phisem.h and [0,1) in material_sound_bank.h.
+    Fix: State one range.
+  **Layman:** Small readability problems found in the audio, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: audio.
+
+- 📋 [3D_E-1324] **Review 2026-12-03: 19 small readability findings in the audit tool.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-28-7 tools/audit/lib/runner.py:66 — AUDIT.md` and `FIXPLAN.md` do
+    not exist; Fix: One-clause reasons; fix help text.
+  - R-28-8 tools/audit/lib/auto_config.py:322 —
+    docs/AUDIT_2026-04-19.md` has no "detector-N" headings; Fix: Cite
+    the doc and item number.
+  - R-28-10 tools/audit/lib/tier4_cognitive.py:20 — Not shared:
+    tier4_refactoring.py:88 has its own `_EXT_TO_LANG`. Fix: Import one.
+  - R-28-11 tools/audit/lib/tier4_cognitive.py:276 — Else-if body brace
+    is not counted as control, but plain else is; Fix: Comment why or
+    open a nesting level.
+  - R-28-16 tools/audit/lib/auto_config.py:944 — detect_project`
+    re-declares blocks from config.py; Fix: Build from `DEFAULTS`.
+  - R-28-17 tools/audit/lib/tier4_build_audit.py:161-166 — Differs from
+    `auto_config._is_in_artifact_dir` on which CMake files count (e.g.
+    Fix: Shared walker.
+  - R-28-18 tools/audit/lib/tier4_complexity.py:108 — Fixed 25 ignores
+    the configured threshold; Fix: Derive or name the constant.
+  - R-28-19 tools/audit/lib/tier1_build.py:43 — Hard-codes `external/`
+    (first test redundant) while the other parsers use
+    `config.exclude_dirs`. Fix: Use `config.exclude_dirs`.
+  - R-28-20 tools/audit/lib/tier1_build.py:4 — No sanitizer run exists;
+    `build.sanitizer` (config.py:74, auto_config.py:999/1010) is read by
+    nothing. Fix: Drop wording; drop or mark the key.
+  - R-28-21 tools/audit/lib/tier2_patterns.py:75 — No such mapping
+    built; `_filter_files` runs per pattern. Fix: Delete.
+  - R-28-23 tools/audit/audit.py:269 — Stale test count, repeated at
+    tier1_build.py:103,152. Fix: Drop the number.
+  - R-29-1 tools/audit/lib/tier5_nvd.py:123 (caller 164-192) — The
+    caller does not: `any_match_seen` is already True (line 178), so
+    `cve_affects_version` returns False (line 192). Fix: Return a third
+    state or correct the comment.
+  - R-29-2 tools/audit/lib/tier5_nvd.py:58 — Docstring says pre-release
+    suffixes are dropped. Fix: Stop the parse at the first
+    non-separator, or fix the docstring.
+  - R-29-4 tools/audit/lib/utils.py:6 (also utils.py:30;
+    tier5_nvd.py:262,342,344; trends.py:166;
+    web/app.py:60,97,182,218,272,295,300,322) — AUDIT.md and FIXPLAN.md
+    do not exist (both gitignored, .gitignore:166/:169). Fix: Replace
+    each with the tools/audit/CHANGELOG.md entry or the reason itself.
+  - R-29-8 tools/audit/web/app.py:62 (also 218-220, 272, 295-296) —
+    History narration ("previously no check", "was already hardened in
+    2.0.0") buries the present rule. Fix: Cut each to the present-tense
+    reason.
+  - R-29-17 tools/audit/lib/tier4_duplication.py:318 (vs 285) —
+    ClonePair.lines` is a non-blank stripped-line count from
+    `_find_clones` (`match_len`) but a span of original line numbers
+    after `_merge_overlapping`. Fix: Pick one unit and name it.
+  - R-29-20 tools/audit/lib/tier4_duplication.py:122 — re.sub(r'[^\n]',
+    '', text)` replaces with nothing, so `a/*x*/b` becomes `ab`. Fix:
+    Replace with a space or fix comment.
+  - R-29-28 tools/audit/lib/tier4_file_read_gcount.py:44 — Name and
+    finding text say gcount; Fix: Rename e.g. `_READ_CHECKED_RE`; reword
+    detail.
+  - R-29-33 tools/audit/lib/utils.py:247 — Counts non-empty lines only,
+    but tier4_stats stores it as LOC and compares with
+    `complexity_threshold`; Fix: Rename `count_nonblank_lines`.
+  **Layman:** Small readability problems found in the audit tool, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: audit-tool.
+
+- 📋 [3D_E-1325] **Review 2026-12-03: 1 small readability findings in the build, CI and packaging.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-31-15 scripts/wintest.sh:8 — Lines 8-9 say Wine exposes no GL 4.5
+    context; Fix: Say tests skip because local-ci sets the env var.
+  **Layman:** Small readability problems found in the build, CI and packaging, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1326] **Review 2026-12-03: 25 small readability findings in the core and app (part 1 of 2).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-06-4 engine/core/engine.cpp:595-598, 965-966, 1474-1491 —
+    Rebindable hotkey ids are three hand lists (registration, kHotkeys
+    filter, runEngineHotkey). Fix: One table of
+    {id,label,default,handler}.
+  - R-06-6 engine/core/engine.cpp:1303 — False: the if-chain at ~952-961
+    filters only while ImGui wants the keyboard, and it lets
+    F1/F2/F11/F12 through to a switch with no case for them. Fix:
+    "default is reached by every key this switch does not handle".
+  - R-06-7 engine/core/engine.cpp:2937-2946 vs setupTabernacleScene
+    4291-4314, 5151 — Layout constants re-derived ~1,300 lines from the
+    original; Fix: Hoist constants to one file-scope block.
+  - R-06-8 engine/core/engine.cpp:3245-3254, 3356-3362, 3423-3430 (vs
+    442-450) — "use <x>_local/file if present" is three lambdas; Fix:
+    One localOverridePath helper with the error-code exists.
+  - R-06-10 engine/core/engine.cpp:3086-5353 (scene builders) vs 1-3084
+    — Two reasons to change in one file: engine start-up/loop/shutdown
+    and ~2,270 lines of demo-scene content. Fix: Move the scene builders
+    to their own file(s).
+  - R-06-11 engine/core/engine.cpp:2991 — Code draws five arrows
+    (3005-3013). Fix: Say five.
+  - R-06-12 engine/core/engine.cpp:163 — Line numbers into engine.h are
+    stale (members now at 248, 263). Fix: Drop line numbers.
+  - R-06-13 engine/core/engine.cpp:2776 (+ system_registry.h:160, same
+    claim in R-07-16) — Citation does not resolve. Fix: Cite
+    CHANGELOG/spec.
+  - R-06-14 engine/core/engine.cpp:4455, 4570-4571 — SSS has shipped
+    (ROADMAP 3D_E-S0121 is ✅, ROADMAP.md:1072). Fix: State why the veil
+    still uses emission, or use SSS.
+  - R-06-15 engine/core/engine.cpp:3865 — setupDemoScene loads a CC0
+    HDRI; Fix: Give current reason.
+  - R-06-16 engine/core/engine.cpp:3411 — Trees are now TreeRenderer;
+    Fix: Rewrite header.
+  - R-06-17 engine/core/engine.cpp:3616 — Variable holds the shrub_02
+    bushes; Fix: Rename to bush.
+  - R-06-18 engine/core/engine.cpp:4382-4391, 4973 — Comment wrong three
+    ways; `whiteLinenMat` is never used and loads three textures for
+    nothing. Fix: Delete whiteLinenMat, fix comment.
+  - R-06-19 engine/core/engine.cpp:4629-4637 — Loop takes pillars 0 and
+    1; Fix: Align comment and loop.
+  - R-06-20 engine/core/engine.cpp:4991 — Code builds 56 panels; figure
+    is history. Fix: Keep the current reason.
+  - R-06-21 engine/core/engine.cpp:4217 vs 3999-4144 — Second hand-kept
+    list of object positions; Fix: Erase foliage per entity as created.
+  - R-06-22 engine/core/engine.cpp:1117, 1480-1482 — Bare 5 (and `% 3` +
+    names[]) not tied to the enum; Fix: Derive from the enum or
+    static_assert.
+  - R-06-23 engine/core/engine.cpp:1730 ff., 1942 — Step labels in run()
+    skip 3a/3c; Fix: Renumber.
+  - R-06-24 engine/core/engine.cpp:3303-3307 — Repeats 3298-3302 with
+    history. Fix: One paragraph.
+  - R-06-25 engine/core/engine.cpp:3324-3331, 3212, 3214, 5303-5306,
+    5347-5348 — Paragraphs describe deleted code. Fix: Move history to
+    CHANGELOG.
+  - R-07-3 engine/core/first_person_controller.cpp:305-309, 319-323,
+    399-404 — Player box built three times; Fix: One helper.
+  - R-07-6 engine/core/window_state.h:17 — Real file is window.json
+    (window.cpp:192). Fix: Fix name.
+  - R-07-7 engine/core/window_state.h:37-38 — Only width/height errors
+    cause empty result. Fix: Reword.
+  - R-07-8 engine/core/system_events.h:88-89 — Nothing subscribes to
+    AudioPlayEvent; Fix: Say no subscriber yet, or wire it.
+  - R-07-9 engine/core/system_events.h:50, 65, 73 —
+    TerrainModifiedEvent, WeatherChangedEvent, EntityDestroyedEvent have
+    no publisher; Fix: Mark "not yet published" or publish.
+  **Layman:** Small readability problems found in the core and app, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1327] **Review 2026-12-03: 14 small readability findings in the core and app (part 2 of 2).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-07-13 engine/core/system_registry.h:30 — Field never written or
+    read. Fix: Delete or measure.
+  - R-07-16 engine/core/system_registry.h:160;
+    first_person_controller.h:183 — No AUDIT.md contains H17; Pe7 is a
+    ROADMAP id. Fix: Cite CHANGELOG/ROADMAP.
+  - R-07-18 engine/core/first_person_controller.cpp:129 — Branch also
+    runs in walk mode with no terrain. Fix: "Fly mode, or walk mode with
+    no terrain".
+  - R-07-19 engine/core/engine_paths.h:34 — Design doc not named. Fix:
+    Name phase_10_procedural_audio_design.md §6.
+  - R-07-20 engine/core/input_manager.h:33-36 — isKeyDown reads the
+    keyboard directly, forbidden for gameplay by input spec §12; Fix:
+    One doc line.
+  - R-08-9 engine/core/settings.h:401-404 — Says migration + post-parse
+    hook together detect the flag file; Fix: Fix.
+  - R-08-11 engine/core/settings.cpp:779, 823, 831, 839, 890 — Fallback
+    literals copy struct defaults in settings.h. Fix: Read from
+    default-constructed section.
+  - R-08-12 engine/core/settings.cpp:476 (also 470, 483) — Restates
+    default values that go stale. Fix: Drop numbers.
+  - R-08-19 engine/core/settings_apply.h:140-143, 263-265, 709-711 —
+    Sink inventories incomplete. Fix: Trim or complete.
+  - R-08-21 engine/core/settings.cpp:687-705 — Four one-line
+    single-caller wrappers inside validate. Fix: Inline.
+  - R-31-10 app/main.cpp:23 — Comment sits on the `runEngine` forward
+    declaration and justifies `main`'s catch; Fix: Move to main's `try`;
+    drop line numbers.
+  - R-31-12 engine/CMakeLists.txt:413 — engine_pch.h:10-17 deliberately
+    does NOT precompile STL (GCC 13 -Warray-bounds under -Werror). Fix:
+    Drop "and the hot STL containers".
+  - R-31-13 engine/CMakeLists.txt:442 (also 437) — Comment sits above
+    the frameledger include; Fix: Move comment down; give frameledger
+    its own.
+  - R-31-14 engine/accessibility/post_process_accessibility.h:129 (also
+    .cpp:44) — Names no document; several docs have a §11.2. Fix: Name
+    docs/phases/phase_10_rendering_design.md §11.2.
+  **Layman:** Small readability problems found in the core and app, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: core.
+
+- 📋 [3D_E-1328] **Review 2026-12-03: 18 small readability findings in the editor (part 1 of 2).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-08-6 engine/editor/panels/settings_editor_panel.cpp:230-231 —
+    Promises a combobox of 8 resolutions; Fix: "width and height as free
+    integers".
+  - R-08-7 engine/editor/panels/settings_editor_panel.cpp:256-263 —
+    Second copy of preset strings with bare `5`; Fix: Build from
+    qualityPresetLabel over enum range.
+  - R-08-15 engine/editor/panels/settings_editor_panel.cpp:21-23 — Also
+    glfwJoystickIsGamepad/glfwGetGamepadState at 54-70. Fix: Name both.
+  - R-08-16 engine/editor/panels/settings_editor_panel.cpp:937-949 vs
+    1024-1033 (drawRebindModal 900ff) — Slot-to-setter switch twice;
+    Fix: Extract setSlotBinding / captureBinding.
+  - R-08-17 engine/editor/panels/settings_editor_panel.cpp:339, 373,
+    388, 417, 434, 451, 482 — Help-marker pattern seven times; Fix:
+    Local helpMarker().
+  - R-09-6 engine/editor/editor.cpp:1038-1040`;
+    `entity_factory.cpp:202-242`; `entity_factory.h:68 — One
+    particle-preset set is kept by hand in five places (id array, label
+    array, literal bound `7`, the string chain in the factory, the doc
+    list). Fix: One table of {id, label, factory function} used by menu
+    and factory.
+  - R-09-12 engine/editor/editor.cpp:174 — Neither AUDIT.md nor FIXPLAN
+    exists; Fix: Drop the two labels or point at the CHANGELOG entry.
+  - R-09-16 engine/editor/editor_camera.h:21-22 — Listed under "when
+    viewport is hovered", but Numpad and F are handled in
+    `engine.cpp:1167-1211`, not in `EditorCamera::processInput`, and are
+    not hover-gated. Fix: Say the engine key handler and View menu own
+    those keys.
+  - R-09-17 engine/editor/editor.cpp:541-553`;
+    `engine/core/engine.cpp:1191-1211`; `editor_camera.cpp:18 — "Focus
+    on selection or scene centre" is written twice; Fix: Named constant
+    on `EditorCamera` plus one `focusSelection()`.
+  - R-09-19 engine/editor/editor.cpp:30-35, 184-189`;
+    `engine/scripting/scripting_system.cpp:692-706 — The six node-family
+    registrations are a second hand-kept copy of
+    `ScriptingSystem::registerCoreNodes`. Fix: One exported "register
+    all node types" function.
+  - R-09-21 engine/editor/commands/group_entities_command.h:52-55 — It
+    is `undo()` that stashes the group
+    (`group_entities_command.cpp:184-194`). Fix: "the undo path".
+  - R-09-22 engine/editor/file_menu.h:34` (history at `:172-176`;
+    similar at `group_entities_command.h:7-21`,
+    `command_history.h:55-68`) — FileMenu no longer owns a dirty flag;
+    Fix: Say dirty state comes from `CommandHistory`;
+  - R-10-16 engine/editor/panels/inspector_panel.cpp:1486 — 5E-3 is
+    "Over-Lifetime Modifiers & Curve/Gradient Widgets"
+    (`docs/phases/phase_05e_design.md:281`), already shipped and has no
+    texture browser. Fix: Drop the pointer or cite a live item.
+  - R-10-22 engine/editor/panels/environment_panel.cpp:66-67`;
+    `inspector_panel.cpp:533-541, 1891-1893`; `audio_panel.cpp:411, 597
+    — Dropdown label arrays with hard-coded counts mirror enums with no
+    guard; Fix: static_assert` beside each array or a label function.
+  - R-10-24 engine/editor/panels/first_run_wizard.h:22-26 — "8 of them"
+    but the test file has 20 `TEST` lines; Fix: Drop the count.
+  - R-11-19 engine/editor/panels/ui_layout_panel.cpp:59-63` vs `:19-34 —
+    Second hand-kept list of `Anchor` names beside `anchorName()`; Fix:
+    Build Combo labels from `anchorName()`.
+  - R-11-21 engine/editor/panels/performance_panel.cpp:95-103 — Any cap
+    other than 60 with vsync off is shown as "[Uncapped]"; Fix: Compute
+    the label from the actual cap.
+  - R-12-14 engine/editor/tools/room_tool.h:60`; `room_tool.cpp:124-127
+    — Empty body ("No preview visualization") and no caller; Fix: Delete
+    declaration and body.
+  **Layman:** Small readability problems found in the editor, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1329] **Review 2026-12-03: 1 small readability findings in the editor (part 2 of 2).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-12-20 engine/editor/widgets/curve_editor_widget.cpp:68 — The loop
+    `i = 1..3` draws 3 inner lines each way (4×4 cells). Fix: "3 inner
+    lines each way (4×4 cells)".
+  **Layman:** Small readability problems found in the editor, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: editor.
+
+- 📋 [3D_E-1330] **Review 2026-12-03: 3 small readability findings in the environment.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-13-4 engine/environment/foliage_manager.cpp:474` vs
+    `engine/environment/density_map.cpp:143-155 —
+    DensityMap::clearAlongPath` was fixed to measure with the same 256
+    samples `evaluateByArcLength` walks (`spline_path.cpp:129`, private
+    `kSamples`) and says why. Fix: A `SplinePath` arc-length function
+    that uses its own sample count, called from both clear routines.
+  - R-13-8 engine/environment/terrain.cpp:416-430` vs `:512-523` (splat:
+    `:441-444` vs `:541-544`) — Normal encoding plus the
+    unpack-alignment bracket exists in `createGpuTextures` and
+    `updateNormalMapRegion`; Fix: createGpuTextures` allocates storage
+    only, then calls the region updaters for the whole map.
+  - R-13-13 engine/environment/spline_path.cpp:276` (+
+    `spline_path.h:85`) — generatePathMesh` and `generateStreamMesh` are
+    near-copies (UV scale 2 vs 4, height offset) with no comment why.
+    Fix: Delete both, or merge into one function taking offset and
+    tiling.
+  **Layman:** Small readability problems found in the environment, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: environment.
+
+- 📋 [3D_E-1331] **Review 2026-12-03: 16 small readability findings in the experimental features.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-14-1 engine/experimental/animation/motion_matcher.cpp:99,154,166`
+    and `motion_database.cpp:333-334,343-344` vs
+    `motion_database.cpp:253-255 — The "same clip?" test exists in two
+    forms. Fix: One helper "same clip and same side" used at all sites.
+  - R-14-11 engine/experimental/physics/dismemberment.h:71 — The
+    parameter has no default; Fix: Drop "(default 0.1)".
+  - R-14-13 engine/experimental/physics/dismemberment_zones.h:25 —
+    Severed when `health <= 0` (`dismemberment_zones.cpp:39`); Fix:
+    "Starting health; severed at 0".
+  - R-14-20 engine/experimental/physics/ragdoll.cpp:429` (+
+    `ragdoll.h:133`) — Private helper has no caller; Fix: Delete it.
+  - R-14-22 engine/experimental/physics/ragdoll.cpp:300 — Nothing is
+    interpolated; one level of parent x local bind, deeper gaps get
+    identity (:329-333, comment there says "bind pose"). Fix: "use
+    parent body x local bind;
+  - R-14-29 engine/experimental/animation/motion_database.cpp:312 — Bit
+    31 is reserved here but `MotionTags` (`.h:30-41`, highest bit 0x80
+    NO_ENTRY) does not say so; Fix: Declare the reserved bit inside
+    `MotionTags`.
+  - R-14-30 engine/experimental/animation/motion_database.h:143 — "Kept
+    for reference", only assigned (`motion_database.cpp:24`), never read
+    or exposed. Fix: Remove.
+  - R-14-31 engine/experimental/animation/audio_analyzer.h:65 — Written
+    (`audio_analyzer.cpp:37`), never read. Fix: Remove.
+  - R-14-33 engine/experimental/animation/audio_analyzer.h:22` (+
+    `.cpp:7-8`) — The FFT now lives in `audio/audio_spectrum.h`
+    (`audio_analyzer.cpp:11`). Fix: Point at `computeFFT` in
+    `audio_spectrum`.
+  - R-14-34 engine/experimental/animation/viseme_map.cpp:24` vs `:50-111
+    — Two hand-kept name lists for `Viseme`: this unsized array and the
+    `name` fields of the `std::array<..., COUNT>` `s_shapes`. Fix: Size
+    the array `[COUNT]` with a static_assert or derive from `s_shapes`.
+  - R-14-35 engine/experimental/animation/facial_presets.cpp:32 — get()`
+    indexes by position; Fix: Assert `presets[i].emotion == i` once.
+  - R-14-36 engine/experimental/animation/facial_animation.h:93` (+ :27)
+    — "Batch 7" resolves only to `docs/phases/phase_07_facial_design.md`
+    (history); Fix: Name `LipSyncPlayer`.
+  - R-14-37 engine/experimental/animation/inertialization.cpp:84 — No
+    `AUDIT.md` at repo root; Fix: Cite 3D_E-S0188.
+  - R-14-38 engine/experimental/animation/feature_vector.h:92 —
+    Parameter unused (`feature_vector.cpp:118` `/*rootPosition*/`; Fix:
+    Mark unused or remove.
+  - R-14-40 engine/experimental/animation/kd_tree.cpp:132 — Unnamed,
+    undocumented threshold below which the tree is never used. Fix:
+    Named public constant.
+  - R-14-41 engine/experimental/animation/lip_sync.cpp:64 — Amplitude
+    mode runs before the PLAYING check, so `pause()`/`stop()` do not
+    affect it; Fix: One comment, or gate on state.
+  **Layman:** Small readability problems found in the experimental features, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: experimental.
+
+- 📋 [3D_E-1332] **Review 2026-12-03: 11 small readability findings in the formula library.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-15-1 engine/formula/codegen_cpp.cpp:78` (30 sites in
+    engine/formula; list in lane return) — AUDIT.md` and `FIXPLAN.md` do
+    not exist (gitignored, `.gitignore:166,169`); Fix: Point each at its
+    CHANGELOG entry or the formula spec section, or keep only the
+    reason.
+  - R-15-3 engine/formula/codegen_glsl.cpp:320-355` vs
+    `codegen_cpp.cpp:258-290 — toGlslFunctionName` and
+    `toCppFunctionName` are copies; Fix: One function calls the other.
+  - R-15-8 engine/formula/physics_templates.cpp:613` (also :449-456,
+    :1172-1177) — Three APPROXIMATE tiers hard-code a coefficient
+    (wet_darkening 0.5, polynomial_distance_falloff constant -> 1.0,
+    exposure_ev 0.833) and silently ignore preset overrides
+    (`formula_preset.cpp:266-268,273,396,417,479,506`). Fix: Use
+    `var(...)` or document on each tier that presets are ignored.
+  - R-15-12 engine/formula/node_graph.cpp:1240` (+ :666,
+    `node_graph.h:183`) — hasCycleDFS` is dead (only caller is itself);
+    Fix: Delete both.
+  - R-15-17 engine/formula/curve_fitter.h:49 — 1 - SS_res/SS_tot`
+    (`curve_fitter.cpp:218-219`) is negative for fits worse than the
+    mean. Fix: Say it can be negative.
+  - R-15-20 engine/formula/formula_library.h:77` (+ :8) — Also registers
+    the audio templates (`formula_library.cpp:188-194`); Fix: Update
+    both lines.
+  - R-15-21 engine/formula/codegen_glsl.h:88 — The prelude also defines
+    `safePow` (`safe_math.h:69,100`). Fix: Add it or say "the SafeMath
+    helpers".
+  - R-15-23 engine/formula/lut_loader.h:54 — toIndex` maps from axis
+    min/max (`lut_loader.cpp:191-199`); Fix: "input in the axis's own
+    units".
+  - R-15-24 engine/formula/physics_templates.cpp:341 — Headline formula
+    is the APPROXIMATE tier; Fix: Headline the FULL formula.
+  - R-15-26 engine/formula/physics_templates.cpp:960 — The code ships
+    the fitted cubic 1.233 t^2 - 0.233 t^3, not t^2; Fix: Describe the
+    shipped polynomial.
+  - R-15-28 engine/formula/codegen_glsl.cpp:281` (also :199-206 and
+    `codegen_cpp.cpp:204-211`) — generateSnippet` rewrites the
+    signature/body `generateFunction` builds; Fix: generateFunction`
+    takes the coefficient map.
+  **Layman:** Small readability problems found in the formula library, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: formula.
+
+- 📋 [3D_E-1333] **Review 2026-12-03: 18 small readability findings in the physics (part 1 of 2).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-16-3 engine/physics/cloth_simulator.cpp:871` vs
+    `cloth_constraint_graph.cpp:488-508 — Two nearest-pin LRA builders.
+    Fix: Same tie-break in the GPU helper plus a cross-comment, or one
+    routine.
+  - R-16-10 engine/physics/cloth_simulator.h:85-89` (and :83) —
+    GpuClothSimulator` exists; Fix: Drop "future"/"transitional"
+    sentences;
+  - R-16-11 engine/physics/cloth_component.h:39 — clone()` copies
+    policy, shader path, material, preset type, enabled; Fix: Say what
+    is copied and that the caller supplies `ClothConfig` to
+    `initialize()`.
+  - R-16-13 engine/physics/cloth_simulator.cpp:163-206 — Grid-constraint
+    loop mirrored by `generateGridConstraints`
+    (`cloth_constraint_graph.cpp:105-168`, its doc says "Mirrors ...
+    Fix: One line naming the copies.
+  - R-16-15 engine/physics/cloth_simulator.cpp:897 — Next line says ring
+    expansion is "unbounded by problem size"; Fix: Say it is reached
+    when the 4096-ring cap is hit.
+  - R-16-16 engine/physics/cloth_simulator.cpp:30 — Lane recalls A&S
+    4.4.45 as about 7e-5 rad and did not measure. Fix: Measure and state
+    the bound.
+  - R-16-17 engine/physics/cloth_constraint_graph.cpp:192 — Nothing is
+    re-derived: it sorts an index array and reads the parallel
+    `assignedColour` array, which is what the comment says it avoids.
+    Fix: "sorts indices by `assignedColour`".
+  - R-16-18 engine/physics/cloth_wind_model.h:53` (and :58) —
+    initialize`/`reset` no longer have gust blocks; Fix: Drop the
+    "Mirrors ..." clauses.
+  - R-16-19 engine/physics/cloth_component.h:25` (also :5, :55) — The
+    component owns an `IClothSolverBackend` that may be GPU
+    (`cloth_component.cpp:25` calls `createClothSolverBackend`). Fix:
+    Say CPU or GPU backend; name `createClothSolverBackend`.
+  - R-16-20 engine/physics/cloth_backend_factory.h:8 —
+    ClothComponent::initialize()` already uses the factory. Fix: Drop
+    the "future call site" clause.
+  - R-16-21 engine/physics/cloth_component.cpp:30` (also
+    `cloth_simulator.cpp:92,596`, `gpu_cloth_simulator.cpp:183`,
+    `rigid_body.cpp:279`) — "lane-07 lead" names the 2026-10-31 review's
+    file outside the tree
+    (`Vestige_private/readability-2026-10-31/lane-07-physics.md`); Fix:
+    Drop the tag or cite the 3D_E id that closed it.
+  - R-16-22 engine/physics/cloth_presets.cpp:8 — Header scale: 0.03
+    near-critically damped, 0.05+ overdamped. Fix: Make header and
+    per-preset notes agree.
+  - R-16-23 engine/physics/fabric_material.cpp:109 — 120/5000 = 0.024;
+    no preset derives from GSM; `heavyDrape` 0.10
+    (`cloth_presets.cpp:62`) would need 500 GSM. Fix: State the divisor
+    is hand-tuned;
+  - R-17-2 engine/physics/gpu_cloth_simulator.cpp:578 — The comment says
+    "exactly one slot" and that adding friction "keeps the block
+    alignment unchanged". Fix: Correct the slot arithmetic;
+  - R-17-4 engine/physics/gpu_cloth_simulator.cpp:1036 — A second "6."
+    after "7." (cpp:1015); Fix: Renumber (8, or unnumbered since it is
+    outside the substep loop).
+  - R-17-8 engine/physics/gpu_cloth_simulator.cpp:162, 170, 172 (and
+    cloth_simulator.cpp:1034, 1049, 1051) — The rule "accelerated modes
+    need at least S+1 iterations" is hand-written six times in two
+    backends. Fix: One shared constexpr or `minSolverIterations(mode)`
+    in cloth_solver_backend.h.
+  - R-17-9 engine/physics/gpu_cloth_simulator.cpp:492-568 — Eleven
+    copies of the same load-and-log block; Fix: Loop over a table of
+    {Shader&, filename}.
+  - R-17-11 engine/physics/gpu_cloth_simulator.cpp:1397 — The comment
+    gives a reason to keep the flag; Fix: State why a reload is needed,
+    or drop the line.
+  **Layman:** Small readability problems found in the physics, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1334] **Review 2026-12-03: 4 small readability findings in the physics (part 2 of 2).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-17-14 engine/physics/physics_world.cpp:611-621 (also :626-636,
+    :641-650) — Handle lookup plus generation check exists three times
+    (two getters and `removeConstraint`). Fix: Share one lookup.
+  - R-17-16 engine/physics/physics_world.h:213 — Returns every handle,
+    disabled and broken included; Fix: "All registered constraint
+    handles, enabled or not."
+  - R-17-19 engine/physics/rigid_body.cpp:279 (also
+    gpu_cloth_simulator.cpp:183) — Cites its own file by a moved line
+    number; Fix: Drop the cite or use a roadmap id.
+  - R-17-21 engine/physics/physics_layers.h:40 — The name reads as "any
+    character" but means the player. Fix: Controller uses
+    `PLAYER_CHARACTER` explicitly, or takes the layer from config.
+  **Layman:** Small readability problems found in the physics, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: physics.
+
+- 📋 [3D_E-1335] **Review 2026-12-03: 9 small readability findings in the profiler and test harness.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-18-4 engine/profiler/memory_tracker.cpp:94 (also :110-118,
+    :157-171, :186-197; machine_load.cpp:54-73, :95-109, :117-125,
+    :391-395, :465-476) — Two independent readers of `/proc/self/fdinfo`
+    parse the same keys and have diverged: client id is a string in one,
+    an unsigned number in the other; Fix: One shared fdinfo-record
+    parser giving pdev, client id, engine ns and VRAM.
+  - R-18-5 engine/profiler/profile_log.cpp:202 (also :132-135;
+    frame_ledger_log.cpp:237, :266-276) — ProfileLog::sample` and
+    `FrameLedgerLog::sample/writeFrame` read the same profiler frame and
+    have diverged: unnamed scope becomes "?" vs "unnamed"; Fix: Note at
+    each site how and why the two differ, or extract one shared "read
+    this frame" step.
+  - R-18-8 engine/profiler/machine_load.cpp:76 — The sample length is
+    the product `GPU_READINGS_PER_SAMPLE × GPU_READING_GAP` (cpp:79-80),
+    which the comment does not name. Fix: State the two constants
+    together must make about one second.
+  - R-18-9 engine/profiler/performance_profiler.h:90 — Exists only
+    because the public member `getCpuProfiler()` (h:41) hides the free
+    function of the same name; Fix: Call `Vestige::getCpuProfiler()` at
+    the three sites, or comment why.
+  - R-18-10 engine/profiler/performance_profiler.h:86 (also
+    performance_profiler.cpp:69) — History in a doc comment ("used to
+    stop the VRAM reads"); Fix: Keep one clause on why `setKeptOn`
+    exists;
+  - R-18-11 engine/profiler/gpu_timer.cpp:170 (also gpu_timer.h:25, :66;
+    profile_log.cpp:127, :161) — Comments spell out values of
+    `BUFFER_COUNT` ("2 frames ago", "needs 3 frames"), `MAX_PASSES`
+    ("≤16 GPU passes", private to GpuTimer) and `HISTORY_SIZE`
+    ("300-frame"). Fix: Name the constants.
+  - R-18-12 engine/profiler/machine_load.h:48 — On Windows
+    `readCpuTimes` (machine_load.cpp:149-162) fills `CpuTicks` with 100
+    ns ticks and `busy` excludes only idle, not iowait; Fix: Say unit
+    and `busy` vary by platform.
+  - R-18-13 engine/profiler/frame_ledger_log.cpp:31 — Hand-kept copy of
+    a literal private to the vendored `fled_open`
+    (external/frameledger/frameledger.h:262); Fix: Check at `open` that
+    the buffer begins with `HEADER_PREFIX`, or note the copy.
+  - R-18-14 engine/profiler/memory_tracker.h:46 — The CPU heap side
+    (three atomics, CAS loops, `getCpu*`) is reached only from tests.
+    Fix: Wire it up or remove it; record the decision on the roadmap.
+    Removal breaks tests/test_memory_tracker.cpp.
+  **Layman:** Small readability problems found in the profiler and test harness, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: profiler.
+
+- 📋 [3D_E-1336] **Review 2026-12-03: 17 small readability findings in the renderer and shaders (part 1 of 4).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-01-2 assets/shaders/foliage.vert.glsl:50;
+    foliage_shadow.vert.glsl:40 — Instance rotation and wind sway
+    (foliage.vert:37-55) are copied into foliage_shadow.vert:27-45
+    inline. Fix: Link foliage.vert into the shadow program (shaders.md
+    option a, as for grass), or extract a registered function plus a
+    pointer comment in ...
+  - R-01-5 assets/shaders/particle_simulate.comp.glsl:96 — Declared,
+    never used in shaders, tests or scripts. Fix: Comment it ("type 10
+    is a no-op marker;
+  - R-01-7 assets/shaders/particle_emit.comp.glsl:78 — Line 70-71 says
+    `randomFloat` can return exactly 1.0, so `randomRange` returns [lo,
+    hi]. Fix: "[lo, hi]".
+  - R-01-8 assets/shaders/cloth_constraints.comp.glsl:20 — Shipped
+    presets run fewer: cloth_presets.cpp 6, 6, 8, 4, 4; Fix: State the
+    substep range the claim was checked at, or drop it.
+  - R-01-14 assets/shaders/bloom_downsample.frag.glsl:19 —
+    test_bloom.cpp tests `bloomLuminance`; Fix: Cite
+    test_bloom_parity.cpp (and fix its header).
+  - R-01-19 assets/shaders/gi_inject.comp.glsl:8 (also cas.frag.glsl:9,
+    fxaa.frag.glsl:15/17) — "design §N" never names the document. Fix:
+    Name the file in each citation.
+  - R-01-21 assets/shaders/particle.frag.glsl:10 — Both vertex shaders
+    write it; Fix: Remove or mark reserved.
+  - R-01-22 assets/shaders/cloth_velocity_stats.comp.glsl:37 — Workgroup
+    size appears as four literals: 22 (`local_size_x = 256`), 30
+    (`s_sum[256]`), 37 (`256u`), 47 (`128u`). Fix: One named constant or
+    `gl_WorkGroupSize.x`.
+  - R-01-23 assets/shaders/god_rays.frag.glsl:16 — Header says exposed
+    per-scene; Fix: "to be exposed (TODO 11.10)".
+  - R-02-4 assets/shaders/scene.frag.glsl:527 — calcPointShadow` maps
+    index 0 to map 0 and everything else to `samplePointShadow1`. Fix:
+    Comment that exactly two maps are wired, add a branch per map when
+    it grows.
+  - R-02-8 assets/shaders/tree_shadow.frag.glsl:66;
+    grass_shadow.frag:41; foliage_shadow.frag:37;
+    point_shadow_depth.frag:55 (vs named `giRsmFluxDirectional` at
+    shadow_depth.frag:44) — Flux formula is a named, CPU-pinned function
+    only in shadow_depth.frag; Fix: Call a registered
+    `giRsmFluxDirectional` copy in each caster (point and grass as
+    `differ` entries).
+  - R-02-12 assets/shaders/volumetric_inject.comp.glsl:185 — Fog design
+    §12.2 (phase_10_fog_design.md:484) says the F_turb/octave literals
+    "**must** remain literals for the CPU-GPU parity extractor". Fix:
+    Replace the TODO with "must stay literal for the parity extractor
+    (fog design §12.2)".
+  - R-02-15 assets/shaders/water.frag.glsl:166 — Contradicts lines 48
+    and 149 ("2 FBM calls x 2 octaves"); Fix: State once that totals
+    include the distortion call.
+  - R-02-18 assets/shaders/terrain.frag.glsl:131 — Fades at the end of
+    the whole shadow distance (`u_cascadeSplits[count-1]`), no cascade
+    blending. Fix: "Fade shadow out near max shadow distance".
+  - R-02-20 assets/shaders/scene.frag.glsl:42 (also 852, 1291, 1111,
+    790, 985; taa_resolve:19; scene.vert:155; terrain.frag:46, 181, 238;
+    tree shaders) — Bare "design §N" never names the document; Fix: Name
+    the doc once per file header.
+  - R-02-21 assets/shaders/screen_quad.frag.glsl:41 (and :258) — §4 is
+    the froxel architecture; Fix: Cite §0 or the research doc.
+  - R-19-1 engine/renderer/framebuffer.cpp:420 (sites:
+    framebuffer.h:25-27, :127-129; cpp:30-41, 54-65, 116-148, 152-180,
+    210-216, 295-311, 408-429) — Each extra colour attachment is
+    hand-copied into about nine places. Fix: Hold extras in an array
+    indexed by slot and loop everywhere.
+  **Layman:** Small readability problems found in the renderer and shaders, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1337] **Review 2026-12-03: 18 small readability findings in the renderer and shaders (part 2 of 4).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-19-2 engine/renderer/framebuffer.cpp:421 — A five-line bug history
+    ("~16.6 MB") sits above a rule that is just "free attachment 3".
+    Fix: Move history to the commit or CHANGELOG.
+  - R-19-3 engine/renderer/cascaded_shadow_map.h:144 — The banner covers
+    `computeSplitDistances`, `computeFrustumCorners`,
+    `computeCascadeMatrix`, `computeBoundsMatrix`. Fix: Limit the note
+    to `computeSplitDistances`.
+  - R-19-6 engine/renderer/cascaded_shadow_map.h:123 (also cpp:39-41) —
+    Describes a consumer that does not exist: ROADMAP Phase 13 G2
+    runtime probe injection is parked. Fix: Say "written for the planned
+    G2 inject pass;
+  - R-19-8 engine/renderer/cascaded_shadow_map.cpp:150 — The throttle
+    schedule (cascades 0-1 every frame; Fix: One line on why.
+  - R-19-13 engine/renderer/fog.cpp:30 — exp(-0) is 1, not NaN; the real
+    reason is the preceding line ("never fog behind the camera"). Fix:
+    Drop the NaN clause.
+  - R-19-14 engine/renderer/fog.h:212 — The doc block for `composeFog`
+    sits above `struct FogCompositeInputs`; Fix: Move it.
+  - R-19-18 engine/renderer/foliage_renderer.h:157 — uploadRGBA8`
+    (cpp:572-592) never checks errors and never returns 0, so the "GL
+    upload failed" fallback in `setTypeTexture` is reachable only by a
+    decode failure. Fix: Check and return 0, or delete the claim.
+  - R-19-20 engine/renderer/foliage_renderer.cpp:319 (also :618, :643,
+    h:37, h:115) — "design §4.1/§4.2" names no document. Fix: Name the
+    file once in the header.
+  - R-19-24 engine/renderer/gpu_particle_system.cpp:463 (also :473,
+    :481, :489; h:49-63; cpp:65-75; particle_simulate.comp.glsl:50-52) —
+    Capacities 16 (behaviours) and 8 (keys) are bare literals in
+    `BehaviorBlock`, `BehaviorBlockGPU`, the upload clamps and the
+    shader. Fix: Shared named constants plus a static_assert on the
+    CPU/GPU array sizes.
+  - R-19-25 engine/renderer/gpu_particle_system.h:38 — It is a storage
+    buffer (SSBO, std430), as h:209 and cpp:191 say. Fix: Say storage
+    buffer (std430).
+  - R-19-26 engine/renderer/frame_diagnostics.cpp:125 (also
+    editor/editor.cpp:729, core/engine.cpp:1480,
+    screen_quad.frag.glsl:343-351) — Tone-map mode is a bare int kept by
+    hand in four places; Fix: A `TonemapMode` enum with one name table.
+  - R-19-27 engine/renderer/frame_diagnostics.cpp:88 (labels :282-287,
+    comment :51) — Histogram bucket edges are written three times
+    (comment, code, report labels). Fix: One edges array.
+  - R-19-29 engine/renderer/environment_map.cpp:115 (blocks :113-136) —
+    The "check glGetError, log the pass name" block is repeated four
+    times in `generate`. Fix: A `logGlError(passName)` helper.
+  - R-19-32 engine/renderer/grass_renderer.h:157 — Unused; segment
+    counts come from `grassLodForDistance`. Its doc ("G2 uses this
+    single tier") is history. Fix: Delete.
+  - R-19-33 engine/renderer/grass_renderer.cpp:92 — The 0.6 is clump max
+    height (1.6) minus 1, defined in grass_clump.h:127 and
+    grass.vert.glsl:97 (`0.6 + 1.0 * … // 0.6–1.6`). Fix: Derive the pad
+    from a named max-clump-height constant in grass_clump.h.
+  - R-19-34 engine/renderer/bloom_downsample_karis.h:15 — A history
+    paragraph in the file header. Fix: Keep one clause; move history to
+    CHANGELOG.
+  - R-19-35 engine/renderer/color_grading_presets.h:10 — Audit-history
+    paragraph in the header. Fix: Drop it (lines 6-8 give the reason).
+  - R-20-5 engine/renderer/ibl_prefilter.h:80 (twin
+    ibl_prefilter.cpp:80-118) — The prefilter loop repeats the per-face
+    loop of `runIblFacePass` and has diverged: the face pass attaches
+    `captureRbo` as depth and checks completeness; Fix: Give the
+    prefilter loop the same attach-and-check, or build both on one face
+    loop;
+  **Layman:** Small readability problems found in the renderer and shaders, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1338] **Review 2026-12-03: 20 small readability findings in the renderer and shaders (part 3 of 4).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-20-8 engine/renderer/light_utils.h:63 — temp` is in hundreds of
+    kelvin, not kelvin; Fix: Rename to `hundredsOfKelvin`.
+  - R-20-10 engine/renderer/light.h:90 (also point_shadow_map.h:27) —
+    MAX_POINT_LIGHTS`, `MAX_SPOT_LIGHTS`, `MAX_POINT_SHADOW_LIGHTS` are
+    hand-kept twins of `scene.frag.glsl:9-11` with no pointer either way
+    (scene.vert.glsl:82 does point `MAX_MORPH_TARGETS` at C++). Fix: A
+    comment naming the shader at each C++ site, and the reverse.
+  - R-20-11 engine/renderer/radiosity_baker.h:22 — bake()` never reads
+    `config.normalBias`; Fix: Have `bake` apply it, or remove the field.
+  - R-20-12 engine/renderer/radiosity_baker.cpp:72 (also
+    radiosity_baker.h:29) — The only caller's initial capture is 32×32
+    (engine.cpp:5312), so the speed-up is about 4×; Fix: Correct both.
+  - R-20-15 engine/renderer/particle_renderer.h:100 — Soft particles use
+    depth only; Fix: Fix the comment and use or drop the stream.
+  - R-20-17 engine/renderer/motion_overlay_prev_world.h:52 — The name
+    points at an overlay pass that no longer exists (the header says so
+    at :5-9, :38-42); Fix: Rename after what it maintains;
+  - R-20-18 engine/renderer/motion_vector_math.h:10 — Points at deleted
+    shaders; Fix: Name the live shader and the design file.
+  - R-20-19 engine/renderer/normal_matrix.h:11 — Project CLAUDE.md Rule
+    3 is "Modular and minimal"; Fix: Cite the real rule or drop it.
+  - R-20-22 engine/renderer/mesh.cpp:677 — The code hard-codes
+    `normalize(0,1,1)`; Fix: Say it is hard-coded for this shape.
+  - R-21-3 renderer.cpp:4005-4063 vs 4176-4229 — The directional-shadow
+    batch loop is copied in the point-shadow pass and has drifted (mesh
+    bound once vs per instance; Fix: One private
+    `drawShadowBatches(Shader&)`.
+  - R-21-6 renderer.cpp:2611-2642 vs 2478-2549 — captureSHGrid repeats
+    captureLightProbe (FBO/RBO creation, completeness check, TARGETS/UPS
+    tables, captureProj, viewport save + renderBakeShadows with
+    word-for-word the same comment at 2521/2667, per-face draw). Fix:
+    Extract a cube-capture helper.
+  - R-21-13 renderer.h:379 (also renderer.cpp:1515, renderer.h:769) — §6
+    of that file is "Mist / ground-fog volumes"; Fix: Correct section
+    numbers/file (composition rationale is in phase_10_fog_research.md,
+    unchecked).
+  - R-21-17 renderer.h:1003-1009 — 7-line history of removed code
+    (3D_E-0641) buries the current rule. Fix: Cut to one line or move to
+    CHANGELOG.
+  - R-21-19 renderer.h:697 (write at renderer.cpp:533) — Written, never
+    read; sample count is set by setAntiAliasMode
+    (renderer.cpp:2294-2303), overriding the `msaaSamples` argument of
+    initFramebuffers; the doc at renderer.h:76 "(1 = off, 4 = 4x)"
+    misleads. Fix: Delete the member; document the AA mode governs it.
+  - R-21-22 renderer.h:499-500 and 551-553 — Duplicate @brief on one
+    declaration (lines 497-501) and on setFoliageShadowCaster (549-554).
+    Fix: Remove the duplicate line.
+  - R-21-23 sh_probe_grid.h:17-20 — Renderer`, `Shader`,
+    `SceneRenderData`, `Camera` forward-declared; Fix: Remove unused
+    forward declarations.
+  - R-21-24 renderer.cpp:4452-4453 — Lead: editor picking and outline
+    (4452-4750) share the 4,870-line file with the frame pipeline. Fix:
+    Consider a separate file if git history shows separate co-change.
+  - R-22-9 text_renderer.h:246 — FLOATS_PER_VERT is 8 (h:252): 8 x 6 x
+    8192 x 4 = about 1.57 MB. Fix: Drop figures or derive.
+  - R-22-12 text_renderer.cpp:104 (also 469) — Same unresolvable AUDIT
+    citation. Fix: As R-22-11.
+  - R-22-13 text_renderer.cpp:156 (also tree_renderer.cpp:14) — Project
+    CLAUDE.md rule 3 is "Modular and minimal"; Fix: Drop the rule
+    number.
+  **Layman:** Small readability problems found in the renderer and shaders, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1339] **Review 2026-12-03: 12 small readability findings in the renderer and shaders (part 4 of 4).**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-22-16 sprite_renderer.h:92 — MAX_INSTANCES_PER_DRAW (10000) is the
+    per-draw chunk size; Fix: Describe as the largest chunk per draw
+    call.
+  - R-22-22 terrain_renderer.h:67 — init does not create the mesh; Fix:
+    Say it is built on first render.
+  - R-22-23 terrain_renderer.h:167 — Caustics state duplicated in
+    Renderer (renderer.h:995-997) and TerrainRenderer (h:161-169); Fix:
+    One parameters struct owned by Renderer.
+  - R-22-26 volumetric_fog_pass.h:98 (summaries h:7, h:34) — init loads
+    four shaders (gi_inject.comp.glsl added for R4). Fix: Name all four.
+  - R-22-27 volumetric_fog.h:122 — Octave count is params.octaves
+    clamped 1..5 (cpp:206); Fix: Drop "3-octave".
+  - R-22-29 texture.cpp:29 — Docstring sits above kMaxTextureSize; Fix:
+    Move the line.
+  - R-22-30 texture.cpp:247 (loadFromFile 182-218 vs compressed
+    loadFromMemory 245-280) — Post-decode steps (2-channel re-decode,
+    size check, createAndUpload, log) repeated; Fix: One helper taking
+    the decoded buffer.
+  - R-22-31 water_renderer.cpp:372 (also 410-419, 453-462;
+    renderer.cpp:4424-4433; texture.cpp:23-26) — "256x256 repeat-wrapped
+    trilinear mipmapped texture from CPU pixels" built four times; Fix:
+    One helper (format, size, pixels).
+  - R-22-33 water_fbo.cpp:29 — Move ctor and move assignment list all
+    ten members four times; Fix: std::exchange/swap.
+  - R-22-35 water_renderer.cpp:99 — Seven-line history comment buries
+    the rule (blend by RAII, depth mask forced TRUE, not restored); Fix:
+    One line for the rule.
+  - R-22-36 smaa.h:64-65, taa.h:74-75 — m_width/m_height written in ctor
+    and resize, never read. Fix: Delete or use.
+  - R-22-37 taa.h:8-10, smaa.h:9 — Includes (anti_alias_mode.h,
+    shader.h) not used by either header (no `AntiAliasMode`/`Shader`
+    token). Fix: Move includes to the .cpp where needed.
+  **Layman:** Small readability problems found in the renderer and shaders, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1340] **Review 2026-12-03: 17 small readability findings in the resources, loaders and utils.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-27-1 engine/utils/entity_serializer.cpp:54 — Only `texturePath`
+    (:417) passes `sanitizeAssetPath`; Fix: Sanitize those fields or
+    reword the comment.
+  - R-27-2 engine/utils/entity_serializer.cpp:548 — Private copies of
+    four enum-name tables that engine/audio exports (`audioBusLabel`,
+    `audioBusFromString(name, out)` audio_mixer.h:79/85; Fix: Use the
+    audio module's functions.
+  - R-27-4 engine/utils/gltf_loader.cpp:522 — "byteStride or element
+    size" written 17 times; Fix: Return base, stride, count together.
+  - R-27-6 engine/utils/gltf_loader.cpp:1704 — gltfFilePath` is
+    `std::filesystem::path(filePath)` (:1555); Fix: Drop the
+    parenthesis.
+  - R-27-11 engine/utils/gltf_loader.cpp:1497 — Tags H7/H8 (:421)/H9
+    (:1393) resolve to unrelated findings in docs/AUDIT_2026-04-19.md.
+    Fix: Drop the tags.
+  - R-27-12 engine/utils/gltf_loader.cpp:806 — if` with an empty body
+    (:807-810); Fix: Delete or implement.
+  - R-27-13 engine/utils/gltf_loader.cpp:1459 — Line-distance already
+    wrong; Fix: "sampler.output may be -1;
+  - R-27-14 engine/utils/gltf_loader.cpp:829 — History on the first of
+    three identical morph-delta loops; Fix: One line.
+  - R-27-17 engine/utils/asset_locator.h:22 — Project Rule 7 is CPU vs
+    GPU placement. Fix: Drop "Rule 7".
+  - R-27-18 engine/utils/entity_serializer.cpp:530 — Line-number
+    citation drifted (enum is at :66-74). Fix: Cite by name.
+  - R-27-19 engine/utils/obj_loader.cpp:19 — Documents `VertexKey`, not
+    the hash (`VertexKeyHash` :34). Fix: Reword.
+  - R-27-20 engine/utils/procedural_mesh.cpp:327 — Banners say
+    `create*`, code under them is `generate*`. Fix: Rename banners.
+  - R-27-21 engine/utils/mesh_recipe.h:44 — width` also used by stairs
+    and path (mesh_recipe.cpp:206,223). Fix: List users per field.
+  - R-27-22 engine/utils/mesh_recipe.cpp:93 — Repeats the value of
+    `kMaxLength` (`:99` too). Fix: "at most kMaxLength".
+  - R-27-23 engine/utils/material_json.cpp:164 — "Both old copies" no
+    longer exist; Fix: Keep only the first clause.
+  - R-27-24 engine/utils/config_path.h:15 — Platform list omits the
+    `VESTIGE_CONFIG_DIR` override checked first (config_path.cpp:87-97).
+    Fix: Add it first.
+  - R-31-17 engine/resource/resource_manager.h:179 — Constant beneath is
+    1024; the arithmetic is not stated. Fix: State it or drop 256.
+  **Layman:** Small readability problems found in the resources, loaders and utils, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: resources.
+
+- 📋 [3D_E-1341] **Review 2026-12-03: 6 small readability findings in the scene.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-23-12 gpu_particle_emitter.cpp:118 (also 120, 305; 248, 266, 284;
+    gpu_particle_system.h:49,53; gpu_particle_system.cpp:65,70,463,473)
+    — Caps 16 (behaviours) and 8 (keys) are bare literals in many
+    places. Fix: Named constants in gpu_particle_system.h.
+  - R-23-14 camera_component.cpp:79 vs renderer/camera.cpp:43-58 —
+    Matrix hand-copied; near plane differs (Camera hard-codes 0.1f at
+    camera.cpp:44; component uses its field). Depth-convention change
+    must be made twice. Fix: One shared reverse-Z projection function.
+  - R-23-15 scene.cpp:144-151 — Hand-kept list of every SceneRenderData
+    collection (scene.h:66-88); Fix: A `clear()` member next to the
+    fields.
+  - R-23-25 scene.h:56 — Unresolvable citation (AUDIT.md/FIXPLAN.md
+    absent; Fix: Drop the label, keep the reason.
+  - R-23-27 camera_2d_component.h:63 — Default is 1.0e6f (h:64). Fix:
+    "effectively unlimited (1e6)".
+  - R-23-28 camera_mode.h:63 — CameraComponent defaults to DEFAULT_FOV =
+    45 (renderer/camera.h:18); Fix: Use DEFAULT_FOV or state why 75.
+  **Layman:** Small readability problems found in the scene, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: scene.
+
+- 📋 [3D_E-1342] **Review 2026-12-03: 9 small readability findings in the scripting.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-24-5 event_nodes.cpp:149-152 — The EventBus path never calls this
+    execute; Fix: Say execute runs only via fireEvent and bypasses the
+    filter.
+  - R-24-11 flow_nodes.cpp:228 (caps 33, 39; comments 22-30;
+    script_context.h:153-158) — The 10,000 cap and the "chain cap is ten
+    times the loop cap" rule are restated in four places (constants in
+    an anonymous namespace, this tooltip, flow_nodes.cpp:25-30,
+    script_context.h:154-157); Fix: Build the tooltip from the constant;
+  - R-24-15 action_nodes.cpp:376 (also 400, 424) — Phase 9E-4 shipped
+    (ROADMAP 3D_E-S0061 is done at ROADMAP.md:798; Fix: "not yet wired",
+    no phase.
+  - R-24-16 node_type_registry.h:59-61 (rule text 55-57) — memoizable`
+    is not last (inputIndexByName/outputIndexByName follow it); Fix:
+    State the current rule; drop the placement claim.
+  - R-24-18 script_templates.h:28 (diagram :68; description :223) —
+    Template sets score to literal 1 (script_templates.cpp:92), never
+    increments. Fix: "sets score to 1".
+  - R-24-19 script_value.h:132 — getType() maps every uint32_t to ENTITY
+    regardless of the flag (cpp:69-85); Fix: Document uint32_t always
+    means entity, or make getType honour the flag.
+  - R-24-20 scripting_system.cpp:692-706 (and editor/editor.cpp:30-35,
+    184-189) — The six registration functions are declared and called in
+    two hand-kept lists (runtime and editor) while the *_nodes.h headers
+    go unused; Fix: One shared `registerAllNodeTypes(registry)`.
+  - R-24-21 scripting_system.cpp:203-207 — Steps jump 3 to 5; step 4
+    missing. Fix: Renumber.
+  - R-24-22 script_instance.h:24 — No reference anywhere in the tree
+    (earlier audit JSON also flagged it). Fix: Delete.
+  **Layman:** Small readability problems found in the scripting, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: scripting.
+
+- 📋 [3D_E-1343] **Review 2026-12-03: 8 small readability findings in the systems.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-25-1 engine/systems/sprite_system.cpp:24 — The engine is reverse-Z
+    (clear depth 0, GEQUAL), so this range sits near the near plane, in
+    front of 3D geometry, not "just in front of the far plane". Fix:
+    Rewrite the comment for reverse-Z.
+  - R-25-7 engine/systems/audio_occlusion_system.cpp:97-154` and
+    `:191-265 — Ray-target maths and the fold to
+    blocked-fraction/nearest-blocker are written twice (single and
+    batch). Fix: Delegate single to batch, or share helpers.
+  - R-25-8 engine/systems/audio_system.cpp:214 — The "this playback is
+    still ours" ticket check is copied at audio_system.cpp:86-90,
+    :214-219, ambient_system.cpp:247-252 and
+    `editor/panels/audio_panel.cpp:116,127`, in two variants. Fix: One
+    `AudioEngine` helper `ownsPlayback(source, ticket, requirePlaying)`.
+  - R-25-9 engine/systems/reverb_system.cpp:342 — IR swap (load, attach,
+    dip wet gain to 0) and wet-gain slew are copied in the zone path
+    (265-279, 255-256) and baked-probe path (343-352, 357-358). Fix:
+    Extract one "attach IR with dip" helper.
+  - R-25-16 engine/systems/physics2d_system.cpp:216 — Five of seven
+    comment lines describe the replaced "prior forEachEntity filter
+    chain"; Fix: Keep one line; history to the commit.
+  - R-25-17 engine/systems/audio_system.cpp:165 — A 9-line history
+    paragraph is fused with the AX13 `kBusActiveVolume` explanation and
+    sits above the constant, not above the loop at :221. Fix: Split: one
+    why-line above the constant, one above `forEachEntity`.
+  - R-25-21 engine/systems/footstep_system.cpp:28 — §7/§8/§9` cited in
+    footstep_system.cpp:28,120,127 and impact_audio_system.h:29,53 /
+    .cpp:21 without naming the document (it is
+    `docs/phases/phase_10_procedural_audio_design.md`). Fix: Name the
+    doc once per file header.
+  - R-25-22 engine/systems/particle_system.h:19 — Real classes are
+    `ParticleEmitterComponent` and `GPUParticleEmitter`; Fix: Use real
+    names.
+  **Layman:** Small readability problems found in the systems, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: systems.
+
+- 📋 [3D_E-1344] **Review 2026-12-03: 1 small readability findings in the small tools.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-32-10 tools/asset_prep/fetch_sketchfab_trees.py:74 — out_root` and
+    its docstring promise reuse by a water-plants fetcher; Fix: Remove
+    the parameter or restore its caller.
+  **Layman:** Small readability problems found in the small tools, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: tools-misc.
+
+- 📋 [3D_E-1345] **Review 2026-12-03: 15 small readability findings in the UI.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-26-5 engine/ui/menu_prefabs.cpp:285 — Two hand-kept category lists
+    differ: fixed sidebar (menu_prefabs.cpp:281-287, five incl. Fix: One
+    shared list, or drop the fixed path.
+  - R-26-6 engine/ui/graphics_settings_page.cpp:280 —
+    restorePageDefaults` lists the four Controls fields by hand, far
+    from the controls page. Fix: Move reset next to the controls.
+  - R-26-7 engine/ui/controls_settings_page.cpp:36 — Sensitivity 0.1-10
+    and dead zone 0-0.9 written in controls_settings_page.cpp:37-39,
+    settings_editor_panel.cpp:534/546/552, settings.cpp:797/804/811
+    (load clamp). Fix: Shared limits in `core/settings.h`.
+  - R-26-8 engine/ui/audio_settings_page.cpp:50 — Bus count bare `6`
+    here, `audio_settings_page.h:32`, `kHeadphoneRow = 6`; Fix: Take
+    size from `busGains`;
+  - R-26-10 engine/ui/graphics_settings_page.cpp:130 — Positional fill
+    of `GraphicsSettingsPage` with neighbouring same-type fields; Fix:
+    Assign by name.
+  - R-26-14 engine/ui/subtitle_renderer.h:131 — Header says caller owns
+    `batch.end()`; Fix: State that it flushes.
+  - R-26-15 engine/ui/ui_dropdown.h:29 — Class comment says `render`
+    draws the open list, clicks are left to the caller, box is 40 px;
+    Fix: Rewrite to match members.
+  - R-26-17 engine/ui/ui_element.h:165 — Nothing fires or connects
+    `onHover`. Fix: Say never fired, or remove (spec names it).
+  - R-26-19 engine/ui/graphics_settings_page.cpp:88 — Hand-kept copy of
+    the footer text keys built in menu_prefabs.cpp:428-469. Fix: Keys
+    next to the footer.
+  - R-26-21 engine/ui/ui_element.h:100 — accessible` is a function
+    (ui_element.h:102). Fix: accessible().label`.
+  - R-26-23 engine/ui/ui_notification_toast.cpp:197 — Always 1.0 but
+    reads as theme-scaled. Fix: 1.0f`.
+  - R-26-24 engine/ui/ui_theme.h:16 — UITheme::plumbline()` exists
+    (ui_theme.cpp:62). Fix: Point to it.
+  - R-26-25 engine/ui/ui_theme.h:176 — Function clamps itself
+    (ui_theme.cpp:27). Fix: Say it clamps.
+  - R-26-26 engine/ui/ui_fps_counter.h:23 — Says fixed `"%.0f FPS"`;
+    text comes from `ui.hud.fps` (ui_fps_counter.cpp:46). Fix: Name the
+    key.
+  - R-26-27 engine/ui/ui_accessible.h:13 — Stale test count. Fix: Name
+    the test file.
+  **Layman:** Small readability problems found in the UI, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: ui.
+
+- 📋 [3D_E-1346] **Review 2026-12-03: 1 small readability findings in the updater.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-32-15 engine/update/notes_markup.cpp:34 (also
+    update_installer.cpp:273, 383; update_service.cpp:108;
+    profiler/performance_profiler.h:86) — "lane-23 lead" points to a
+    file outside the repo (Vestige_private). Fix: Drop the label or use
+    a roadmap id.
+  **Layman:** Small readability problems found in the updater, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: update.
+
+- 📋 [3D_E-1347] **Review 2026-12-03: 3 small readability findings in the Formula Workbench.**
+  Review type: Debt. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - R-30-13 tools/formula_workbench/fit_history.h:14 — --self-benchmark`
+    never reads history AIC/BIC (only a coefficient seed); Fix: Say §3.3
+    uses history for initial guesses only.
+  - R-30-14 tools/formula_workbench/reference_harness.h:102 (header
+    18-22) — Header says mode 2 is for five zero-coefficient builtins;
+    Fix: Rewrite mode 2 text from the .cpp comment.
+  - R-30-19 tools/formula_workbench/scripts/pysr_driver.py:52 (also
+    llm_rank.py:108-120; benchmark.cpp:176-189) — Three readers of one
+    CSV format; Fix: One shared Python loader with the C++ row rules.
+  **Layman:** Small readability problems found in the Formula Workbench, listed one by one.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+  Lanes: workbench.
+
+- 📋 [3D_E-1348] **Review 2026-12-03: 22 small document findings in the documents (part 1 of 2).**
+  Review type: Document. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - D-07  — README Controls table disagrees with the app for three keys
+    Fix: correct the table (Ctrl sprint, Shift down, F10 auto-exposure,
+    F12 performance panel, Ctrl+Shift+F fullscreen viewport);
+  - L-01 (Q5, wrong) README.md:79-80 vs README.md:85 / roadmap 3D_E-0035
+    — (Q5, wrong) README.md:79-80 vs README.md:85 / roadmap 3D_E-0035.
+  - L-02 (Q5/Q4, stale) docs/phases/phase_09e3_design.md:4 and
+    docs/phases/phase_09e_design.md:4 — (Q5/Q4, stale)
+    docs/phases/phase_09e3_design.md:4 and
+    docs/phases/phase_09e_design.md:4.
+  - L-03 (Q4, stale) docs/phases Status lines that still say
+    "implementation proceeds" — (Q4, stale) docs/phases Status lines
+    that still say "implementation proceeds".
+  - L-04 (Q4, stale) 3D_E-0729 (🚧, 65 days, last commit 2026-10-12) —
+    (Q4, stale) 3D_E-0729 (🚧, 65 days, last commit 2026-10-12).
+  - L-05 (Q4, unclear) 3D_E-0823..0847, 0850 (28 items, 🚧, last dated
+    note 2026-11-01) — (Q4, unclear) 3D_E-0823..0847, 0850 (28 items, 🚧,
+    last dated note 2026-11-01).
+  - L-06 (Q1, unclear) 3D_E-0770 shipped ✅ — (Q1, unclear) 3D_E-0770
+    shipped ✅.
+  - L-07 (Q3, stale) CHANGELOG has no section for tags v0.1.61..v0.1.69
+    and v0.1.71..v0.1.74 — (Q3, stale) CHANGELOG has no section for tags
+    v0.1.61..v0.1.69 and v0.1.71..v0.1.74.
+  - L-08 (Q3, stale) CHANGELOG sections `[0.1.0]` to `[0.1.5]`
+    (CHANGELOG.md:13494-13705) have no tag — (Q3, stale) CHANGELOG
+    sections `[0.1.0]` to `[0.1.5]` (CHANGELOG.md:13494-13705) have no
+    tag.
+  - L-09 (Q5, stale) README.md:105 vs assets/localization — (Q5, stale)
+    README.md:105 vs assets/localization.
+  - M-01 R1 (both lanes) README.md:164 / CONTRIBUTING.md:46 — R1 (both
+    lanes) README.md:164 / CONTRIBUTING.md:46 "On Debian/Ubuntu:" and
+    "`libgl1-mesa-dev`, `xorg-dev`, ALSA dev headers".
+  - M-02 R1 (both lanes) CONTRIBUTING.md:30 and :135 — R1 (both lanes)
+    CONTRIBUTING.md:30 and :135 "`python3 tools/audit/audit.py -t 1 2
+    3`".
+  - M-03 R1 (both lanes) CONTRIBUTING.md:151 — R1 (both lanes)
+    CONTRIBUTING.md:151 "scripts/local-ci.sh # full mirror — the push
+    gate".
+  - M-04 R1 (both lanes) CONTRIBUTING.md:223 — R1 (both lanes)
+    CONTRIBUTING.md:223 "run the cross-built binaries on the `wintest`
+    box (a real Windows 10 machine with a GTX 1050, in
+    `~/.ssh/config`)".
+  - M-05 R2 (lane B) TESTING.md:82 — R2 (lane B) TESTING.md:82 "Extract
+    the release archive and launch the editor:".
+  - M-07 R3 (both lanes) README.md:128 / TESTING.md:84-85 — R3 (both
+    lanes) README.md:128 / TESTING.md:84-85 README: "run `vestige.exe`
+    (or `vestige-editor.cmd`)".
+  - M-08 R3 (both lanes) README.md:289, 292; CONTRIBUTING.md:30, 119,
+    135, 166, 306 — R3 (both lanes) README.md:289, 292;
+  - M-09 R3 (lane A, partly B) README.md:82-89; TESTING.md:164-165 — R3
+    (lane A, partly B) README.md:82-89;
+  - M-10 R3 (lane A) README.md:140, 214, 215, 238 — R3 (lane A)
+    README.md:140, 214, 215, 238 "drop into the walkthrough", "`--play`
+    first-person walkthrough", "`--player` walkthrough as a game",
+    "Toggle between editor and first-person play mode".
+  - M-11 R4 (lane A) README.md:174 — R4 (lane A) README.md:174
+    "**Windows:** Visual Studio 2019+ with the C++ workload." Question:
+    which shell, and do the `cmake` commands at lines 181-182 work as
+    written (multi-config generator, Release vs Debug)? Nothing says.
+  - M-12 R4 (lane B) CONTRIBUTING.md:29-30 — R4 (lane B)
+    CONTRIBUTING.md:29-30 "confirm it reports nothing new from your
+    change".
+  - M-13 R4 (lane B) CONTRIBUTING.md:98-99 — R4 (lane B)
+    CONTRIBUTING.md:98-99 "**Use the Formula Workbench** ...
+  **Layman:** Small document problems found in the documents, listed one by one.
+  Kind: doc-fix.
+  Source: full-review-2026-12-03.
+  Lanes: docs.
+
+- 📋 [3D_E-1349] **Review 2026-12-03: 18 small document findings in the documents (part 2 of 2).**
+  Review type: Document. Each finding is written out in full in
+  docs/private/reviews/2026-12-03/ under its id.
+  - M-14 R4 (lane B) TESTING.md:142 — R4 (lane B) TESTING.md:142 "**OS,
+    GPU vendor and driver version, CPU, Vestige version** — please fill
+    those in." Question: where does a non-developer read the Vestige
+    version or the driver version on Windows or Linux? No command ...
+  - M-15 R4 (lane A) CONTRIBUTING.md:33 — R4 (lane A) CONTRIBUTING.md:33
+    "**Open a PR** with a clear description of *what* changed and
+    *why*." Question: fork or branch, which base branch, any
+    commit-subject convention? Lines 285-298 say what to expect after
+    the PR but ...
+  - F-01 wrong (dead anchor) CONTRIBUTING.md:27-28 — wrong (dead anchor)
+    CONTRIBUTING.md:27-28 "([feedback policy](CLAUDE.md#key-rules)".
+  - F-03 wrong (counts/contradiction) README.md:161,174 vs
+    CONTRIBUTING.md:41-43 — wrong (counts/contradiction)
+    README.md:161,174 vs CONTRIBUTING.md:41-43 "GCC 9+, Clang 10+, or
+    MSVC 2019+" against "GCC 13+, Clang 18+, or MSVC 19.36+ ...
+  - F-04 stale (counts) README.md:107 — stale (counts) README.md:107 "70
+    registered node types".
+  - F-05 stale (symbols) ARCHITECTURE.md:30, :71 — stale (symbols)
+    ARCHITECTURE.md:30, :71 "eventBus.dispatchAll();" and "dispatched
+    once per frame in `dispatchAll()`".
+  - F-06 stale (symbols) ARCHITECTURE.md:294 — stale (symbols)
+    ARCHITECTURE.md:294 "`RigidBody::syncToEntity()`".
+  - F-07 stale (symbols) ARCHITECTURE.md:353 — stale (symbols)
+    ARCHITECTURE.md:353 "`FileWatcher` ...
+  - F-08 stale (counts) tools/audit/README.md:3 — stale (counts)
+    tools/audit/README.md:3 "Runs 5 audit tiers" while its own table at
+    :70-78 lists tiers 1 to 6.
+  - F-09 stale (counts) CONTRIBUTING.md:135 — stale (counts)
+    CONTRIBUTING.md:135 "`-t 1 2 3` # Quick local check (build + static
+    analysis + pattern scan)".
+  - F-10 stale (symbols) README.md:258 — stale (symbols) README.md:258
+    "tools/ audit/, formula_workbench/ (standalone tooling)".
+  - F-11 stale (citations)
+    docs/phases/phase_10_audio_reverb_design.md:427 — stale (citations)
+    docs/phases/phase_10_audio_reverb_design.md:427
+    "(`engine/systems/audio_occlusion_system.cpp:498`)".
+  - F-12 stale (citations)
+    docs/phases/phase_10_meadow_benchmark_scene_design.md:166 — stale
+    (citations)
+    docs/phases/phase_10_meadow_benchmark_scene_design.md:166 "`else` at
+    `:144`" for `app/main.cpp`, which has 143 lines (`out_of_range`).
+  - F-13 wrong (markup)
+    docs/phases/phase_10_audio_spectrum_viewer_design.md:573 — wrong
+    (markup) docs/phases/phase_10_audio_spectrum_viewer_design.md:573
+    code fence opened and never closed (doc_citations
+    `unterminated_fence`;
+  - F-14 stale (markup) docs/engine/navigation/spec.md:222,
+    docs/phases/phase_10_rendering_design.md:24,
+    phase_11a_design.md:432/438, phase_11b_design.md:240,
+    docs/reviews/3D_E-0024-interface-languages-loop-log.md:10 — stale
+    (markup) docs/engine/navigation/spec.md:222,
+    docs/phases/phase_10_rendering_design.md:24,
+    phase_11a_design.md:432/438, phase_11b_design.md:240,
+    docs/reviews/3D_E-0024-interface-languages-loop-log.md:10 table rows
+    whose cell ...
+  - F-15 stale (markup) CHANGELOG.md:13626 — stale (markup)
+    CHANGELOG.md:13626 `list_count`: lead-in counts 2 but the list holds
+    3.
+  - F-16 unclear (toc) 15 `toc_gap` findings — unclear (toc) 15
+    `toc_gap` findings (doc_integrity), all in
+    `docs/phases/phase_05f_research.md:685`, `phase_08_design.md:901`,
+    `phase_08e_design.md:464,478,495`,
+    `phase_10_audio_music_player_design.md:582`, and `docs/research/*`
+    ...
+  - DOC-01 CONTRIBUTING.md:65-68 — CONTRIBUTING.md:65-68 says the demo
+    uses placeholder materials for Gold and Wood; Fix: Rewrite the
+    passage to match ASSET_LICENSES.md.
+  **Layman:** Small document problems found in the documents, listed one by one.
+  Kind: doc-fix.
+  Source: full-review-2026-12-03.
+  Lanes: docs.
+
+- 📋 [3D_E-1350] **Static analysis: ruff's 317 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran ruff over the tree on 2026-12-03:
+  317 findings, by rule below; every one is listed in
+  docs/private/reviews/2026-12-03/00-check-code.md. Triage per rule: fix
+  the real ones, and add a class line with its reason to
+  tools/audit/suppressions.md for each rule that is style, not a defect.
+  - E501: 290
+  - S310: 8
+  - S603: 6
+  - E402: 5
+  - E702: 3
+  - S607: 3
+  - B905: 1
+  - S311: 1
+  **Layman:** An automatic code checker (ruff) flagged 317 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1351] **Static analysis: bandit's 6 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran bandit over the tree on 2026-12-03
+  (docs/private/reviews/2026-12-03/00-check-code.md). Fix each, or
+  record it as a false positive in tools/audit/suppressions.md with the
+  reason.
+  - bandit B310: tools/asset_prep/fetch_polyhaven_trees.py:46 - MEDIUM:
+    Audit url open for permitted schemes. Allowing use of file:/ or
+    custom schemes is often unexpected.
+  - bandit B310: tools/asset_prep/fetch_sketchfab_trees.py:58 - MEDIUM:
+    Audit url open for permitted schemes. Allowing use of file:/ or
+    custom schemes is often unexpected.
+  - bandit B310: tools/audit/lib/tier5_nvd.py:268 - MEDIUM: Audit url
+    open for permitted schemes. Allowing use of file:/ or custom schemes
+    is often unexpected.
+  - bandit B310: tools/audit/lib/tier5_nvd.py:386 - MEDIUM: Audit url
+    open for permitted schemes. Allowing use of file:/ or custom schemes
+    is often unexpected.
+  - bandit B108: tools/audit/tests/test_web_app.py:94 - MEDIUM: Probable
+    insecure usage of temp file/directory.
+  - bandit B108: tools/audit/tests/test_web_app.py:131 - MEDIUM:
+    Probable insecure usage of temp file/directory.
+  **Layman:** An automatic code checker (bandit) flagged 6 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1352] **Static analysis: shellcheck's 1 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran shellcheck over the tree on
+  2026-12-03 (docs/private/reviews/2026-12-03/00-check-code.md). Fix
+  each, or record it as a false positive in tools/audit/suppressions.md
+  with the reason.
+  - shellcheck SC2001: scripts/check_changelog_pair.sh:74 - See if you
+    can use ${variable//search/replace} instead.
+  **Layman:** An automatic code checker (shellcheck) flagged 1 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1353] **Static analysis: yamllint's 122 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran yamllint over the tree on
+  2026-12-03: 122 findings, by rule below; every one is listed in
+  docs/private/reviews/2026-12-03/00-check-code.md. Triage per rule: fix
+  the real ones, and add a class line with its reason to
+  tools/audit/suppressions.md for each rule that is style, not a defect.
+  - line-length: 109
+  - commas: 13
+  **Layman:** An automatic code checker (yamllint) flagged 122 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1354] **Static analysis: zizmor's 7 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran zizmor over the tree on 2026-12-03
+  (docs/private/reviews/2026-12-03/00-check-code.md). Fix each, or
+  record it as a false positive in tools/audit/suppressions.md with the
+  reason.
+  - zizmor superfluous-actions: .github/workflows/release.yml:279 -
+    Informational/High: action functionality is already included by the
+    runner
+  - zizmor superfluous-actions: .github/workflows/release.yml:434 -
+    Informational/High: action functionality is already included by the
+    runner
+  **Layman:** An automatic code checker (zizmor) flagged 7 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1355] **Static analysis: cppcheck's 748 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran cppcheck over the tree on
+  2026-12-03: 748 findings, by rule below; every one is listed in
+  docs/private/reviews/2026-12-03/00-check-code.md. Triage per rule: fix
+  the real ones, and add a class line with its reason to
+  tools/audit/suppressions.md for each rule that is style, not a defect.
+  - useStlAlgorithm: 192
+  - constVariablePointer: 140
+  - uninitMemberVarNoCtor: 131
+  - syntaxError: 67
+  - functionStatic: 53
+  - constVariable: 23
+  - shadowFunction: 22
+  - constVariableReference: 21
+  - unusedVariable: 21
+  - constParameterReference: 20
+  - variableScope: 11
+  - constParameterPointer: 10
+  - knownConditionTrueFalse: 8
+  - unreadVariable: 6
+  - duplicateAssignExpression: 3
+  - unreachableCode: 3
+  - duplicateExpression: 2
+  - nullPointerRedundantCheck: 2
+  - passedByValue: 2
+  - redundantCondition: 2
+  - useInitializationList: 2
+  - constParameter: 1
+  - duplicateCondition: 1
+  - passedByValueCallback: 1
+  - returnByReference: 1
+  - shadowVariable: 1
+  - uninitMemberVar: 1
+  - uselessOverride: 1
+  **Layman:** An automatic code checker (cppcheck) flagged 748 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1356] **Static analysis: clang-tidy's 18719 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran clang-tidy over the tree on
+  2026-12-03: 18719 findings, by rule below; every one is listed in
+  docs/private/reviews/2026-12-03/00-check-code.md. Triage per rule: fix
+  the real ones, and add a class line with its reason to
+  tools/audit/suppressions.md for each rule that is style, not a defect.
+  - cppcoreguidelines-pro-bounds-avoid-unchecked-container-access: 5599
+  - cppcoreguidelines-pro-type-union-access: 3739
+  - readability-math-missing-parentheses: 1342
+  - readability-implicit-bool-conversion: 1013
+  - modernize-use-nodiscard: 892
+  - readability-trailing-comma: 618
+  - cppcoreguidelines-pro-type-vararg: 574
+  - cppcoreguidelines-pro-bounds-pointer-arithmetic: 517
+  - cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays: 437
+  - cppcoreguidelines-pro-bounds-constant-array-index: 428
+  - cppcoreguidelines-pro-bounds-array-to-pointer-decay: 363
+  - cppcoreguidelines-non-private-member-variables-in-classes: 322
+  - modernize-use-auto: 240
+  - bugprone-signed-bitwise: 230
+  - readability-function-cognitive-complexity: 230
+  - cppcoreguidelines-special-member-functions: 166
+  - readability-isolate-declaration: 121
+  - performance-enum-size: 120
+  - bugprone-unchecked-optional-access: 117
+  - readability-redundant-lambda-parameter-list: 113
+  - cppcoreguidelines-pro-type-reinterpret-cast: 90
+  - readability-use-std-min-max: 85
+  - bugprone-misplaced-widening-cast: 80
+  - readability-convert-member-functions-to-static: 66
+  - cppcoreguidelines-use-default-member-init,modernize-use-default-
+    member-init: 60
+  - cppcoreguidelines-init-variables: 59
+  - bugprone-float-loop-counter: 58
+  - cppcoreguidelines-owning-memory: 57
+  - cppcoreguidelines-avoid-const-or-ref-data-members: 52
+  - cppcoreguidelines-pro-type-member-init: 49
+  - readability-qualified-auto: 48
+  - bugprone-implicit-widening-of-multiplication-result: 47
+  - bugprone-throwing-static-initialization: 46
+  - modernize-use-emplace: 40
+  - modernize-avoid-c-style-cast: 39
+  - bugprone-incorrect-roundings: 36
+  - readability-redundant-nested-if: 33
+  - performance-unnecessary-value-param: 29
+  - readability-make-member-function-const: 29
+  - cppcoreguidelines-avoid-non-const-global-variables: 25
+  - modernize-use-scoped-lock: 23
+  - performance-inefficient-vector-operation: 23
+  - readability-use-concise-preprocessor-directives: 23
+  - bugprone-narrowing-conversions,cppcoreguidelines-narrowing-
+    conversions: 22
+  - cppcoreguidelines-pro-type-static-cast-downcast: 22
+  - readability-named-parameter: 22
+  - readability-avoid-nested-conditional-operator: 21
+  - performance-inefficient-string-concatenation: 20
+  - readability-inconsistent-ifelse-braces: 20
+  - modernize-loop-convert: 19
+  - readability-static-accessed-through-instance: 16
+  - readability-use-anyofallof: 16
+  - readability-redundant-casting: 15
+  - modernize-concat-nested-namespaces: 13
+  - performance-use-std-move: 13
+  - modernize-pass-by-value: 12
+  - performance-no-int-to-ptr: 12
+  - readability-redundant-qualified-alias: 12
+  - bugprone-branch-clone: 11
+  - bugprone-random-generator-seed: 11
+  - cppcoreguidelines-pro-type-const-cast: 11
+  - bugprone-argument-comment: 9
+  - cppcoreguidelines-prefer-member-initializer: 9
+  - performance-faster-string-find,performance-prefer-single-char-
+    overloads: 9
+  - performance-unnecessary-copy-initialization: 9
+  - readability-else-after-return: 9
+  - modernize-raw-string-literal: 8
+  - readability-redundant-member-init: 8
+  - readability-simplify-boolean-expr: 7
+  - readability-inconsistent-declaration-parameter-name: 6
+  - bugprone-empty-catch: 5
+  - readability-suspicious-call-argument: 5
+  - bugprone-switch-missing-default-case: 4
+  - bugprone-unhandled-code-paths: 4
+  - cppcoreguidelines-macro-usage: 4
+  - modernize-use-string-view: 4
+  - readability-redundant-parentheses: 4
+  - bugprone-suspicious-include: 3
+  - cppcoreguidelines-avoid-do-while: 3
+  - cppcoreguidelines-no-malloc: 3
+  - modernize-min-max-use-initializer-list: 3
+  - modernize-use-using: 3
+  - ... (rest in the report)
+  **Layman:** An automatic code checker (clang-tidy) flagged 18719 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1357] **Static analysis: clazy's 110 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran clazy over the tree on 2026-12-03:
+  110 findings, by rule below; every one is listed in
+  docs/private/reviews/2026-12-03/00-check-code.md. Triage per rule: fix
+  the real ones, and add a class line with its reason to
+  tools/audit/suppressions.md for each rule that is style, not a defect.
+  - -Wclazy-non-pod-global-static: 110
+  **Layman:** An automatic code checker (clazy) flagged 110 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1358] **Static analysis: typos's 435 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran typos over the tree on 2026-12-03:
+  435 findings, by rule below; every one is listed in
+  docs/private/reviews/2026-12-03/00-check-code.md. Triage per rule: fix
+  the real ones, and add a class line with its reason to
+  tools/audit/suppressions.md for each rule that is style, not a defect.
+  - typo:UE: 119
+  - typo:iy: 47
+  - typo:iz: 47
+  - typo:LOLIPOP: 37
+  - typo:ba: 25
+  - typo:lolipop: 18
+  - typo:togglable: 13
+  - typo:unparseable: 11
+  - typo:thr: 8
+  - typo:mis: 7
+  - typo:Masia: 6
+  - typo:Nd: 6
+  - typo:ACN: 5
+  - typo:PN: 5
+  - typo:Berkley: 4
+  - typo:LASR: 4
+  - typo:MIS: 4
+  - typo:Packt: 4
+  - typo:Entitys: 3
+  - typo:Fle: 3
+  - typo:Mis: 3
+  - typo:Optiones: 3
+  - typo:Togglable: 3
+  - typo:commitable: 3
+  - typo:tese: 3
+  - typo:writeable: 3
+  - typo:Controles: 2
+  - typo:Ned: 2
+  - typo:unparented: 2
+  - typo:ALLE: 1
+  - typo:CLAS: 1
+  - typo:COMMANDES: 1
+  - typo:CONFIGURATIO: 1
+  - typo:Colum: 1
+  - typo:Commandes: 1
+  - typo:Dota: 1
+  - typo:EIS: 1
+  - typo:EXPEC: 1
+  - typo:Entiy: 1
+  - typo:KONFIGURATION: 1
+  - typo:MOTEUR: 1
+  - typo:Mouvements: 1
+  - typo:OT: 1
+  - typo:SER: 1
+  - typo:SUR: 1
+  - typo:Som: 1
+  - typo:Syste: 1
+  - typo:Technik: 1
+  - typo:Unparented: 1
+  - typo:Unparseable: 1
+  - typo:VALU: 1
+  - typo:Zink: 1
+  - typo:alph: 1
+  - typo:discernable: 1
+  - typo:invokable: 1
+  - typo:ment: 1
+  - typo:metalness: 1
+  - typo:mouvements: 1
+  - typo:nd: 1
+  - typo:sur: 1
+  - typo:unter: 1
+  - typo:vertx: 1
+  - typo:villegas: 1
+  - typo:visuale: 1
+  **Layman:** An automatic code checker (typos) flagged 435 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
+
+- 📋 [3D_E-1359] **Static analysis: semgrep's 6 findings are fixed or recorded as false positives.**
+  Review type: Debt. check-code ran semgrep over the tree on 2026-12-03
+  (docs/private/reviews/2026-12-03/00-check-code.md). Fix each, or
+  record it as a false positive in tools/audit/suppressions.md with the
+  reason.
+  - semgrep dynamic-urllib-use-detected:
+    tools/asset_prep/fetch_polyhaven_trees.py:46 - Detected a dynamic
+    value being used with urllib. urllib supports 'file://' schemes, so
+    a dynamic value controlled by a malicious actor may a
+  - semgrep dynamic-urllib-use-detected:
+    tools/asset_prep/fetch_sketchfab_trees.py:58 - Detected a dynamic
+    value being used with urllib. urllib supports 'file://' schemes, so
+    a dynamic value controlled by a malicious actor may a
+  - semgrep dynamic-urllib-use-detected:
+    tools/audit/lib/tier5_nvd.py:268 - Detected a dynamic value being
+    used with urllib. urllib supports 'file://' schemes, so a dynamic
+    value controlled by a malicious actor may a
+  - semgrep dynamic-urllib-use-detected:
+    tools/audit/lib/tier5_nvd.py:386 - Detected a dynamic value being
+    used with urllib. urllib supports 'file://' schemes, so a dynamic
+    value controlled by a malicious actor may a
+  - semgrep avoid_hardcoded_config_TESTING:
+    tools/audit/tests/test_web_app.py:72 - Hardcoded variable `TESTING`
+    detected. Use environment variables or config files instead
+  - semgrep python-logger-credential-disclosure:
+    tools/audit/lib/tier5_nvd.py:393 - Detected a python logger call
+    with a potential hardcoded secret "NVD API key validation failed
+    (%s) — falling back to unauthenticated" being
+  **Layman:** An automatic code checker (semgrep) flagged 6 spots; each needs fixing or a recorded reason to leave it.
+  Kind: chore.
+  Source: full-review-2026-12-03.
+  Lanes: build-ci.
 
 ## 0.3.0 — An editor a builder can use
 
