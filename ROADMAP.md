@@ -9051,11 +9051,16 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scene.
 
-- 📋 [3D_E-1031] **Security hardening in the cursor bridge (review finding C-009).**
+- ✅ [3D_E-1031] **Security hardening in the cursor bridge (review finding C-009).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-009) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: every bridge request must carry the secret the
+  extension writes to a user-only token file; a connection that is not a
+  request with that secret, or sends more than 64 KiB without a newline,
+  is closed. tools/cursor_bridge/extension/src/protocol.test.ts (npm
+  test) red before, green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
@@ -9121,11 +9126,16 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1038] **Security hardening in the cursor bridge (review finding C-016).**
+- ✅ [3D_E-1038] **Security hardening in the cursor bridge (review finding C-016).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-016) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: every bridge request must carry the secret the
+  extension writes to a user-only token file; a connection that is not a
+  request with that secret, or sends more than 64 KiB without a newline,
+  is closed. tools/cursor_bridge/extension/src/protocol.test.ts (npm
+  test) red before, green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.

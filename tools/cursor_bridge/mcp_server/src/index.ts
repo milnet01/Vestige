@@ -13,7 +13,10 @@
  * connection-state complicates retries, and (c) the extension can be
  * reloaded without the MCP server noticing.
  */
+import * as fs from 'fs';
 import * as net from 'net';
+import * as os from 'os';
+import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -26,6 +29,18 @@ const BRIDGE_HOST = '127.0.0.1';
 const BRIDGE_PORT = 39801;
 const CALL_TIMEOUT_MS = 5000;
 
+/** The secret the extension writes once it holds the port; every request
+ *  carries it. The same path is in extension/src/protocol.ts. */
+const TOKEN_FILE = path.join(os.homedir(), '.config', 'vestige-cursor-bridge', 'token');
+
+function readToken(): string {
+  try {
+    return fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+  } catch {
+    throw new Error(`cursor-bridge: cannot read ${TOKEN_FILE}; is the Cursor extension running?`);
+  }
+}
+
 /**
  * Send a single NDJSON command to the extension and resolve with the
  * parsed response. Rejects on connection failure, malformed response,
@@ -34,6 +49,13 @@ const CALL_TIMEOUT_MS = 5000;
 function callBridge(command: string, args: Record<string, unknown>): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const id = randomUUID();
+    let token: string;
+    try {
+      token = readToken();
+    } catch (e) {
+      reject(e);
+      return;
+    }
     const socket = new net.Socket();
     let buffer = '';
     let settled = false;
@@ -47,7 +69,7 @@ function callBridge(command: string, args: Record<string, unknown>): Promise<unk
     }, CALL_TIMEOUT_MS);
 
     socket.connect(BRIDGE_PORT, BRIDGE_HOST, () => {
-      socket.write(JSON.stringify({ id, command, args }) + '\n');
+      socket.write(JSON.stringify({ id, token, command, args }) + '\n');
     });
 
     socket.on('data', (chunk) => {

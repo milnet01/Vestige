@@ -25,6 +25,15 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — the Cursor bridge serves only the MCP server (3D_E-1031, 3D_E-1038)
+
+- **Each bridge request must carry the secret the extension writes to
+  `~/.config/vestige-cursor-bridge/token`.** A web page could otherwise
+  smuggle a command inside an HTTP request to the bridge's port.
+- **A connection that does not speak the protocol, or sends more than
+  64 KiB without a newline, is closed.** Rebuild both halves
+  (`npm run compile` in `extension/` and `mcp_server/`) together.
+
 ### 2026-11-29 Fixed — three Formula Workbench formulas say what they compute (3D_E-0999)
 
 - **`inverse_square_falloff` is now `polynomial_distance_falloff`.** It

@@ -12,10 +12,16 @@
  * delimited). Each request is `{ id: string, command: string, args: any }`
  * and each response is `{ id: string, ok: boolean, result?: any,
  * error?: string }`. The socket is accepted on `127.0.0.1:PORT` only —
- * no remote exposure by design.
+ * no remote exposure by design — and each request must carry the secret
+ * this window writes to the token file (protocol.ts).
  */
+import { randomBytes } from 'crypto';
+import * as fs from 'fs';
 import * as net from 'net';
+import * as path from 'path';
 import * as vscode from 'vscode';
+
+import { BridgeRequest, LineConnection, tokenFilePath } from './protocol';
 
 const PORT = 39801;
 
@@ -136,17 +142,8 @@ const commands: Record<string, CommandHandler> = {
   },
 };
 
-function handleLine(line: string, socket: net.Socket): void {
-  let req: any;
-  try {
-    req = JSON.parse(line);
-  } catch (e: any) {
-    socket.write(JSON.stringify({ id: null, ok: false, error: `invalid JSON: ${e?.message}` }) + '\n');
-    return;
-  }
-
-  const id: string = req?.id ?? '';
-  const cmd: string = req?.command ?? '';
+function dispatch(req: BridgeRequest, socket: net.Socket): void {
+  const { id, command: cmd } = req;
   // Own keys only: a plain object also answers to inherited names such as
   // `toString`, which are not command handlers.
   const handler = Object.prototype.hasOwnProperty.call(commands, cmd) ? commands[cmd] : undefined;
@@ -155,10 +152,19 @@ function handleLine(line: string, socket: net.Socket): void {
     return;
   }
 
-  handler(req.args ?? {}).then(
+  handler(req.args).then(
     (result) => socket.write(JSON.stringify({ id, ok: true, result }) + '\n'),
     (err: any) => socket.write(JSON.stringify({ id, ok: false, error: err?.message ?? String(err) }) + '\n')
   );
+}
+
+/** Writes a fresh secret readable by this user only. Called once this
+ *  window holds the port, so a second window does not replace it. */
+function writeToken(token: string): void {
+  const file = tokenFilePath();
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, token, { mode: 0o600 });
+  fs.chmodSync(file, 0o600);
 }
 
 let server: net.Server | undefined;
@@ -166,19 +172,10 @@ let server: net.Server | undefined;
 let listening = false;
 
 export function activate(context: vscode.ExtensionContext): void {
+  const token = randomBytes(32).toString('hex');
   server = net.createServer((socket) => {
-    let buffer = '';
-    socket.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      let idx: number;
-      while ((idx = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.substring(0, idx).trim();
-        buffer = buffer.substring(idx + 1);
-        if (line.length > 0) {
-          handleLine(line, socket);
-        }
-      }
-    });
+    const conn = new LineConnection(token, socket, (req) => dispatch(req, socket));
+    socket.on('data', (chunk) => conn.feed(chunk.toString('utf8')));
     socket.on('error', () => {
       // Client disconnects mid-request are fine — drop silently.
     });
@@ -186,6 +183,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Bind to loopback only — no remote exposure.
   server.listen(PORT, '127.0.0.1', () => {
+    writeToken(token);
     listening = true;
     console.log(`[vestige-cursor-bridge] listening on 127.0.0.1:${PORT}`);
   });

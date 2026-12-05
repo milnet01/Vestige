@@ -95,5 +95,10 @@ something local), set the same number in both halves and rebuild both:
 
 The socket binds to `127.0.0.1` only — no remote exposure. The extension
 accepts only the six commands above; any other message is rejected.
-There is no authentication; anyone with local access to the port can
-open files. Run in a trusted environment only.
+
+Each request must carry a secret. The extension writes a new one to
+`~/.config/vestige-cursor-bridge/token` (readable by your user only) each
+time it starts listening, and the MCP server reads it there. A connection
+whose line is not a request with that secret, or that sends more than
+64 KiB without a newline, is closed. So a web page that reaches the port
+cannot drive the editor; a program running as your user still can.
