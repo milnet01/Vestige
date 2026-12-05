@@ -28,8 +28,8 @@ publishes no suitable release tag — see "Branch-commit pins" below.
 | imgui-filebrowser| commit `47a18845` (master branch, see below)    | MIT                                               | <https://github.com/AirGuanZ/imgui-filebrowser> |
 | imgui-node-editor| v0.9.4                                          | MIT                                               | <https://github.com/thedmd/imgui-node-editor> |
 | ImPlot           | commit `1351ab2c` (master branch, see below)    | MIT                                               | <https://github.com/epezent/implot> |
-| FreeType         | VER-2-14-3                                      | FreeType Project License (BSD-style) — chosen over GPLv2 | <https://github.com/freetype/freetype> (official mirror; build fetches this) |
-| tinyexr          | v1.0.13                                         | BSD 3-Clause                                      | <https://github.com/syoyo/tinyexr> |
+| FreeType         | VER-2-15-0                                      | FreeType Project License (BSD-style) — chosen over GPLv2 | <https://github.com/freetype/freetype> (official mirror; build fetches this) |
+| tinyexr          | v3.4.0                                          | BSD 3-Clause                                      | <https://github.com/syoyo/tinyexr> |
 | tinygltf         | v2.9.4                                          | MIT                                               | <https://github.com/syoyo/tinygltf> |
 | nlohmann/json    | v3.12.0 (URL tarball; see `external/CMakeLists.txt`)     | MIT                                      | <https://github.com/nlohmann/json> |
 | Jolt Physics     | v5.6.0                                          | MIT                                               | <https://github.com/jrouwe/JoltPhysics> |
@@ -82,7 +82,7 @@ small-payload libraries that don't warrant a `FetchContent` pull).
 | tl::expected (v1.3.1) | `external/tl_expected/tl/expected.hpp` | CC0 1.0 (public domain) | <https://github.com/TartanLlama/expected> |
 | tinyfiledialogs (v3.21.3) | `external/tinyfiledialogs/` | Zlib | <https://sourceforge.net/projects/tinyfiledialogs/> |
 | Monocypher (4.0.3) | `external/monocypher/` | BSD-2-Clause or CC0-1.0 | <https://monocypher.org/> |
-| libcurl (8.22.0 on Windows; the system library on Linux) | FetchContent (Windows) | curl (MIT/X derivative) | <https://curl.se/> |
+| libcurl (8.23.0 on Windows; the system library on Linux) | FetchContent (Windows) | curl (MIT/X derivative) | <https://curl.se/> |
 | frameledger (v0.9.0: the header and the `frameledger.pyz` analyser, both from the release zip) | `external/frameledger/` | MIT | <https://github.com/milnet01/frameledger> |
 | SMAA (commit `71c806a8`, master) | `external/smaa/` | MIT | <https://github.com/iryoku/smaa> |
 

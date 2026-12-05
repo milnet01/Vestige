@@ -122,7 +122,7 @@ _vestige_restore_dep_warnings()
 FetchContent_Declare(
     tinyexr
     GIT_REPOSITORY https://github.com/syoyo/tinyexr.git
-    GIT_TAG        v1.0.13
+    GIT_TAG        v3.4.0
     GIT_SHALLOW    TRUE
 )
 _vestige_silence_upstream_dep_warnings()
@@ -158,7 +158,7 @@ set(tinygltf_SOURCE_DIR ${tinygltf_SOURCE_DIR} PARENT_SCOPE)
 FetchContent_Declare(
     freetype
     GIT_REPOSITORY https://github.com/freetype/freetype.git
-    GIT_TAG        VER-2-14-3
+    GIT_TAG        VER-2-15-0
     GIT_SHALLOW    TRUE
 )
 set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
@@ -564,7 +564,7 @@ if(WIN32)
     FetchContent_Declare(
         curl
         GIT_REPOSITORY https://github.com/curl/curl.git
-        GIT_TAG        curl-8_22_0
+        GIT_TAG        curl-8_23_0
         GIT_SHALLOW    TRUE
     )
     set(_vestige_shared_save "${BUILD_SHARED_LIBS}")
@@ -584,7 +584,11 @@ if(WIN32)
     set(CURL_ZSTD OFF CACHE STRING "" FORCE)
     set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)
     set(USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
-    set(HTTP_ONLY ON CACHE BOOL "" FORCE)
+    # curl 8.23.0 dropped HTTP_ONLY: every other protocol is switched off by name.
+    foreach(_vestige_curl_proto DICT FILE FTP GOPHER IMAP IPFS LDAP LDAPS MQTT
+            POP3 RTSP SMTP TELNET TFTP WEBSOCKETS)
+        set(CURL_DISABLE_${_vestige_curl_proto} ON CACHE BOOL "" FORCE)
+    endforeach()
     set(CURL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(curl)
     set(BUILD_SHARED_LIBS "${_vestige_shared_save}" CACHE BOOL "" FORCE)

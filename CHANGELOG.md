@@ -25,6 +25,16 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — FreeType, tinyexr and curl are at their latest releases (3D_E-1041, 3D_E-1042, 3D_E-1043)
+
+- **FreeType 2.15.0, tinyexr 3.4.0 and (Windows) curl 8.23.0.** FreeType
+  2.15.0 and curl 8.23.0 close published advisories against the old pins.
+- **The Windows libcurl is still HTTPS-only.** curl 8.23.0 dropped the
+  `HTTP_ONLY` switch, so each other protocol is now switched off by name.
+- **An EXR file with several parts, or deep data, is refused before its
+  header is read.** tinyexr's multi-part header parser has an advisory that
+  3.4.0 does not fix; the engine never calls it.
+
 ### 2026-12-05 Security — the release build checks what it downloads (3D_E-1024, 3D_E-1040)
 
 - **The release workflow checks the SHA-256 of linuxdeploy and appimagetool

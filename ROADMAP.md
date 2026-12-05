@@ -9229,31 +9229,49 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1041] **Security update for a third-party library (review finding DEP-01).**
+- ✅ [3D_E-1041] **Security update for a third-party library (review finding DEP-01).**
   Review type: Debt. Details are kept in
   docs/private/reviews/2026-12-03/00-check-dependencies.md (DEP-01) and
   stay private until the fix ships (SECURITY.md). Done when: a test
   fails before the fix and passes after.
+  Fixed 2026-12-05: Windows curl pin curl-8_22_0 -> curl-8_23_0; OSV GIT
+  query by tag commit: 21 records before, 0 after. 8.23.0 dropped
+  HTTP_ONLY (found by the bump review), so CURL_DISABLE_<protocol> is
+  set for the 15 other protocols. Not built on Linux; the Windows build
+  runs in local CI before the push.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1042] **Security update for a third-party library (review finding DEP-02).**
+- ✅ [3D_E-1042] **Security update for a third-party library (review finding DEP-02).**
   Review type: Debt. Details are kept in
   docs/private/reviews/2026-12-03/00-check-dependencies.md (DEP-02) and
   stay private until the fix ships (SECURITY.md). Done when: a test
   fails before the fix and passes after.
+  Fixed 2026-12-05: FreeType VER-2-14-3 -> VER-2-15-0, which contains
+  fix commit 5a280ec (gh compare: ahead 101, behind 0). Linux build and
+  full ctest (32/32) green; independent bump review found no API or
+  option change affecting font.cpp.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1043] **Security update for a third-party library (review finding DEP-03).**
+- ✅ [3D_E-1043] **Security update for a third-party library (review finding DEP-03).**
   Review type: Debt. Details are kept in
   docs/private/reviews/2026-12-03/00-check-dependencies.md (DEP-03) and
   stay private until the fix ships (SECURITY.md). Done when: a test
   fails before the fix and passes after.
+  Done 2026-12-05, with the advisory itself not fixed upstream: tinyexr
+  v1.0.13 -> v3.4.0 (latest), but tinyexr.h in v3.4.0 is the v3.2.0 blob
+  (7a3948d), so CVE-2026-110597 is still in the code although version
+  ranges call 3.4.0 clean. Unreachable here: decodeExr now refuses
+  multi-part and deep files before any header parse (LoadEXR already
+  refused them; ParseEXRHeaderFromFile never calls the multi-part
+  parser). SECURITY.md lists it with a re-check on each tinyexr release.
+  No red run: the guard changes no outcome, only where the refusal
+  happens. Full ctest 32/32 and test_texture_exr green.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.

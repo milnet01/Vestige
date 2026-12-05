@@ -334,7 +334,11 @@ bool Texture::decodeExr(const std::string& filePath, int& width, int& height,
         EXRHeader header;
         InitEXRHeader(&header);
         const char* headerErr = nullptr;
+        // Multi-part and deep files are refused before any header parse, as
+        // LoadEXR refuses them: tinyexr's multi-part header parser carries
+        // an unfixed advisory (CVE-2026-110597, SECURITY.md).
         if (ParseEXRVersionFromFile(&version, filePath.c_str()) != TINYEXR_SUCCESS
+            || version.multipart != 0 || version.non_image != 0
             || ParseEXRHeaderFromFile(&header, &version, filePath.c_str(), &headerErr)
                    != TINYEXR_SUCCESS)
         {
