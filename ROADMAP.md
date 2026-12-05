@@ -13196,7 +13196,7 @@ until every batch is done.
     promises a Stats tab showing uniform-shader sync, include analysis
     and complexity hotspots. Fix: Render ad.uniform_sync,
     ad.include_analysis and ad.complexity, or correct the README.
-  - C-333 — security hardening; details private until fixed (SECURITY.md).
+  - C-333 — security hardening; fixed 2026-12-05 (git log --grep=C-333).
   **Layman:** Small code problems found in the audit tool, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -13205,10 +13205,10 @@ until every batch is done.
 - 📋 [3D_E-1261] **Review 2026-12-03: 19 small code findings in the audit tool (part 2 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
-  - C-334 — security hardening; details private until fixed (SECURITY.md).
-  - C-354 — security hardening; details private until fixed (SECURITY.md).
-  - C-355 — security hardening; details private until fixed (SECURITY.md).
-  - C-356 — security hardening; details private until fixed (SECURITY.md).
+  - C-334 — security hardening; fixed 2026-12-05 (git log --grep=C-334).
+  - C-354 — security hardening; fixed 2026-12-05 (git log --grep=C-354).
+  - C-355 — security hardening; fixed 2026-12-05 (git log --grep=C-355).
+  - C-356 — security hardening; fixed 2026-12-05 (git log --grep=C-356).
   - C-560 tools/audit/audit.py:377 — The --self-triage help says it
     'Runs an audit first if no stats file exists yet', but the code
     prints a message and exits 1. Fix: Change the help text
@@ -13313,9 +13313,9 @@ until every batch is done.
     and then cut to 4 KB, so the cap saves nothing and includes past 4
     KB are missed. Fix: Search the whole text, or read only the first 4
     KB if a cap is wanted.
-  - C-697 — security hardening; details private until fixed (SECURITY.md).
-  - C-714 — security hardening; details private until fixed (SECURITY.md).
-  - C-715 — security hardening; details private until fixed (SECURITY.md).
+  - C-697 — security hardening; fixed 2026-12-05 (git log --grep=C-697).
+  - C-714 — security hardening; fixed 2026-12-05 (git log --grep=C-714).
+  - C-715 — security hardening; fixed 2026-12-05 (git log --grep=C-715).
   - U-B36-7 tools/audit/lib/tier1_cppcheck.py:91 — Lane: xmltodict
     parses an empty <errors></errors> to None, so .get raises
     AttributeError on a clean cppcheck run. Fix: Use
