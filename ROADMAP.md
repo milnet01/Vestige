@@ -9259,11 +9259,15 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1044] **Security update for a third-party library (review finding DEP-04).**
+- ✅ [3D_E-1044] **Security update for a third-party library (review finding DEP-04).**
   Review type: Debt. Details are kept in
   docs/private/reviews/2026-12-03/00-check-dependencies.md (DEP-04) and
   stay private until the fix ships (SECURITY.md). Done when: a test
   fails before the fix and passes after.
+  Fixed 2026-12-05: mcp_server requires @modelcontextprotocol/sdk
+  ^1.32.2. npm audit: 11 vulnerabilities in the old local install; 0
+  after npm audit fix, and 0 in a fresh install from package.json alone
+  (the lockfile is not tracked).
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
