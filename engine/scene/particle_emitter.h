@@ -26,6 +26,7 @@ struct ParticleEmitterConfig
 {
     // Emission
     float emissionRate = 10.0f;          ///< Particles spawned per second
+    static constexpr int MAX_PARTICLES = 100'000;  ///< Largest pool a scene may ask for
     int maxParticles = 1000;             ///< Pool capacity
     bool looping = true;                 ///< Restart after duration
     float duration = 5.0f;              ///< System duration in seconds (if not looping)

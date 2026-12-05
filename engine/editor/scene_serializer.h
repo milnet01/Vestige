@@ -149,6 +149,14 @@ public:
     /// @return Metadata struct (formatVersion == 0 on failure).
     static SceneMetadata readMetadata(const std::filesystem::path& path);
 
+    /// @brief Where a terrain side file (heightmap, splatmap) is read from:
+    ///        @p named inside @p dir, or @p fallbackName there when @p named
+    ///        is empty. Empty when @p named is anything but a bare file name,
+    ///        so a scene cannot point the loader outside its own folder.
+    static std::filesystem::path terrainSideFile(const std::filesystem::path& dir,
+                                                 const std::string& named,
+                                                 const std::string& fallbackName);
+
     /// @brief Removes stale heightmap/splatmap side-files from a scene
     ///        directory, keeping only the pair named in the current
     ///        scene.json manifest (Phase 10.9 Slice 12 Ed11).

@@ -10,6 +10,7 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -210,7 +211,9 @@ void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
                                    : 1.0f;
 
         // Wave parameters
-        m_waterShader.setInt("u_numWaves", config.numWaves);
+        // water.vert.glsl indexes u_waveParams[MAX_WAVES] by this count (3D_E-1028).
+        m_waterShader.setInt("u_numWaves",
+                             std::clamp(config.numWaves, 0, WaterSurfaceConfig::MAX_WAVES));
         static const char* waveParamNames[WaterSurfaceConfig::MAX_WAVES] = {
             "u_waveParams[0]", "u_waveParams[1]", "u_waveParams[2]", "u_waveParams[3]"
         };

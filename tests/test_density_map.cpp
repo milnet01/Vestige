@@ -404,3 +404,20 @@ TEST(DensityMapTest, SampleAgreesWithPaintOnTexelCentres)
     EXPECT_NEAR(map.sample(5.5f, 5.0f), 0.5f, 1e-5f);
     EXPECT_NEAR(map.sample(5.5f, 6.0f), 0.5f, 1e-5f);
 }
+
+// 3D_E-1027: the extent and resolution come from the scene file; their product
+// sized the texel grid with no limit.
+TEST(DensityMapTest, DeserializeCapsTheGridSize)
+{
+    DensityMap map;
+    map.deserialize(nlohmann::json{{"worldWidth", 1.0e6f}, {"worldDepth", 1.0f},
+                                   {"texelsPerMeter", 1.0f}});
+    EXPECT_LE(map.getWidth(), 8192);
+    EXPECT_GE(map.getHeight(), 1);
+
+    DensityMap negative;
+    negative.deserialize(nlohmann::json{{"worldWidth", -5.0f}, {"worldDepth", 4.0f},
+                                        {"texelsPerMeter", 1.0f}});
+    EXPECT_GE(negative.getWidth(), 1);
+    EXPECT_LE(negative.getWidth(), 8192);
+}

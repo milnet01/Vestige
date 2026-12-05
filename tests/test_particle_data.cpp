@@ -361,3 +361,11 @@ TEST_F(ParticleEmitterTest, DisabledComponentDoesNotUpdate)
     entity.update(0.1f);
     EXPECT_GT(emitter->getData().count, 0);
 }
+
+// 3D_E-1030: a negative capacity was cast to a huge size_t for every array.
+TEST_F(ParticleDataTest, NegativeCapacityHoldsNothing)
+{
+    data.resize(-1);
+    EXPECT_EQ(data.maxCount, 0);
+    EXPECT_TRUE(data.positions.empty());
+}

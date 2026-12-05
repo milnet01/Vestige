@@ -25,6 +25,15 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — counts in a scene file are clamped (3D_E-1027, 3D_E-1028, 3D_E-1030, 3D_E-1033)
+
+- **Sizes read from a scene file are clamped**: a density map to 8192
+  texels a side, a particle pool to 1..100 000, a water surface to 0..4
+  waves. Each could make the engine allocate without limit or read past
+  an array.
+- **A scene's terrain heightmap and splatmap must be plain file names in
+  the scene's own folder.** A scene could name any file on the machine.
+
 ### 2026-12-05 Security — audio files are bounded before they are decoded (3D_E-1026, 3D_E-1032)
 
 - **A sound bank's grain rate is held to 100 000 a second, and a grain

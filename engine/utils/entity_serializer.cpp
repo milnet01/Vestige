@@ -32,6 +32,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <mutex>
 
@@ -368,7 +369,8 @@ static void applyParticleEmitter(const json& j, ParticleEmitterComponent& comp)
     auto& cfg = comp.getConfig();
 
     cfg.emissionRate = j.value("emissionRate", cfg.emissionRate);
-    cfg.maxParticles = j.value("maxParticles", cfg.maxParticles);
+    cfg.maxParticles = std::clamp(j.value("maxParticles", cfg.maxParticles),
+                                  1, ParticleEmitterConfig::MAX_PARTICLES);
     cfg.looping = j.value("looping", cfg.looping);
     cfg.duration = j.value("duration", cfg.duration);
 
@@ -482,7 +484,8 @@ static void applyWaterSurface(const json& j, WaterSurfaceComponent& comp)
     cfg.width = j.value("width", cfg.width);
     cfg.depth = j.value("depth", cfg.depth);
     cfg.gridResolution = j.value("gridResolution", cfg.gridResolution);
-    cfg.numWaves = j.value("numWaves", cfg.numWaves);
+    cfg.numWaves = std::clamp(j.value("numWaves", cfg.numWaves),
+                              0, WaterSurfaceConfig::MAX_WAVES);
 
     if (j.contains("waves") && j["waves"].is_array())
     {

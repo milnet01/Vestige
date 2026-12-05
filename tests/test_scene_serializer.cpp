@@ -407,3 +407,19 @@ TEST_F(SceneSerializerTest, Version2SceneStillLoads)
     const SceneSerializerResult result = SceneSerializer::loadScene(scene, path, resources);
     EXPECT_TRUE(result.success) << result.errorMessage;
 }
+
+// 3D_E-1033: the side-file names come from the scene file; only a bare file
+// name inside the scene's folder is read.
+TEST(SceneSerializerSideFile, TerrainSideFileStaysInTheSceneFolder)
+{
+    const fs::path dir = fs::path("scenes") / "a";
+    EXPECT_EQ(SceneSerializer::terrainSideFile(dir, "", "s.heightmap.r32"),
+              dir / "s.heightmap.r32");
+    EXPECT_EQ(SceneSerializer::terrainSideFile(dir, "s.heightmap.12.r32", "x"),
+              dir / "s.heightmap.12.r32");
+    EXPECT_TRUE(SceneSerializer::terrainSideFile(dir, "../secret.r32", "x").empty());
+    EXPECT_TRUE(SceneSerializer::terrainSideFile(dir, "/etc/passwd", "x").empty());
+    EXPECT_TRUE(SceneSerializer::terrainSideFile(dir, "sub/x.r32", "x").empty());
+    EXPECT_TRUE(SceneSerializer::terrainSideFile(dir, "..", "x").empty());
+    EXPECT_TRUE(SceneSerializer::terrainSideFile(dir, ".", "x").empty());
+}

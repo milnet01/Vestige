@@ -18,10 +18,20 @@ void DensityMap::initialize(float originX, float originZ,
 {
     m_origin = glm::vec2(originX, originZ);
     m_worldExtent = glm::vec2(worldWidth, worldDepth);
-    m_texelsPerMeter = std::max(0.1f, texelsPerMeter);
+    m_texelsPerMeter = std::isfinite(texelsPerMeter) ? std::max(0.1f, texelsPerMeter) : 1.0f;
 
-    m_width = std::max(1, static_cast<int>(std::ceil(worldWidth * m_texelsPerMeter)));
-    m_height = std::max(1, static_cast<int>(std::ceil(worldDepth * m_texelsPerMeter)));
+    // The extent and resolution come from a scene file: clamp the texel
+    // count in double, before any cast to int (3D_E-1027).
+    const auto texels = [this](float extent)
+    {
+        const double n = std::ceil(static_cast<double>(extent)
+                                   * static_cast<double>(m_texelsPerMeter));
+        return std::isfinite(n)
+            ? static_cast<int>(std::clamp(n, 1.0, static_cast<double>(MAX_RESOLUTION)))
+            : 1;
+    };
+    m_width = texels(worldWidth);
+    m_height = texels(worldDepth);
 
     m_data.assign(static_cast<size_t>(m_width) * static_cast<size_t>(m_height), 1.0f);
     m_initialized = true;

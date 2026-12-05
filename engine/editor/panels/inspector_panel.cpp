@@ -1331,7 +1331,8 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
     {
         EditTracker tr;
         tr.track(ImGui::DragFloat("Rate", &cfg.emissionRate, 1.0f, 0.0f, 10000.0f, "%.0f/s"));
-        tr.track(ImGui::DragInt("Max Particles", &cfg.maxParticles, 10.0f, 1, 100000));
+        tr.track(ImGui::DragInt("Max Particles", &cfg.maxParticles, 10.0f, 1,
+                                ParticleEmitterConfig::MAX_PARTICLES));
         tr.track(ImGui::Checkbox("Looping", &cfg.looping));
         if (!cfg.looping)
         {

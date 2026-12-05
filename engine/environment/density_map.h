@@ -25,6 +25,9 @@ namespace Vestige
 class DensityMap
 {
 public:
+    /// @brief Most texels on either axis; the extent comes from a scene file.
+    static constexpr int MAX_RESOLUTION = 8192;
+
     DensityMap() = default;
 
     /// @brief Initializes the density map with the given dimensions.

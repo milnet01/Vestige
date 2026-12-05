@@ -9016,21 +9016,29 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1027] **Security hardening in the environment (review finding C-005).**
+- ✅ [3D_E-1027] **Security hardening in the environment (review finding C-005).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-005) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: DensityMap clamps its texel count to MAX_RESOLUTION
+  (8192) a side, worked out in double before any cast.
+  DensityMapTest.DeserializeCapsTheGridSize red before (1000000 wide),
+  green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1028] **Security hardening in the renderer and shaders (review finding C-006).**
+- ✅ [3D_E-1028] **Security hardening in the renderer and shaders (review finding C-006).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-006) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: numWaves is clamped to 0..MAX_WAVES when a scene
+  loads and again where the renderer uploads it.
+  EntitySerializerRegistry.WaveCountFromTheFileIsClamped red before (-3,
+  100), green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
@@ -9046,11 +9054,16 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1030] **Security hardening in the scene (review finding C-008).**
+- ✅ [3D_E-1030] **Security hardening in the scene (review finding C-008).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-008) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: maxParticles is clamped to
+  1..ParticleEmitterConfig::MAX_PARTICLES (100000) at load, and
+  ParticleData::resize treats a negative size as 0.
+  EntitySerializerRegistry.ParticleCapacityFromTheFileIsClamped and
+  ParticleDataTest.NegativeCapacityHoldsNothing red before, green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
@@ -9089,11 +9102,15 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1033] **Security hardening in the editor (review finding C-011).**
+- ✅ [3D_E-1033] **Security hardening in the editor (review finding C-011).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-011) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: SceneSerializer::terrainSideFile accepts only a bare
+  file name inside the scene folder.
+  SceneSerializerSideFile.TerrainSideFileStaysInTheSceneFolder red
+  before, green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.

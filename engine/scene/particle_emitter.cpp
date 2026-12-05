@@ -8,6 +8,7 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 
@@ -45,6 +46,7 @@ static glm::vec3 randomUnitSphere()
 
 void ParticleData::resize(int max)
 {
+    max = std::max(0, max);  // a negative size would cast to a huge size_t (3D_E-1030)
     maxCount = max;
     // Preserve live particles up to the new capacity (don't reset count to 0)
     if (count > max)

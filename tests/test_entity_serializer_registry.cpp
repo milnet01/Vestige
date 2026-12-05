@@ -42,6 +42,7 @@
 #include "scene/entity.h"
 #include "scene/particle_emitter.h"
 #include "scene/scene.h"
+#include "scene/water_surface.h"
 #include "utils/entity_serializer.h"
 
 #include <nlohmann/json.hpp>
@@ -573,4 +574,70 @@ TEST(EntitySerializerParticlePath, UnsafePathsAreDropped)
 TEST(EntitySerializerParticlePath, AssetPathIsKept)
 {
     EXPECT_EQ(particleTexturePathAfterLoading("textures/spark.png"), "textures/spark.png");
+}
+
+// ---------------------------------------------------------------------------
+// Counts read from a scene file are clamped (3D_E-1028, 3D_E-1030)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// The serialized component whose fields include @p field.
+json* componentWithField(json& entity, const char* field)
+{
+    for (auto& item : entity["components"].items())
+    {
+        if (item.value().is_object() && item.value().contains(field))
+        {
+            return &item.value();
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+TEST(EntitySerializerRegistry, ParticleCapacityFromTheFileIsClamped)
+{
+    for (int fromFile : {-5, 1'000'000})
+    {
+        Scene sceneOut("Out");
+        Entity* src = sceneOut.createEntity("Emitter");
+        src->addComponent<ParticleEmitterComponent>();
+        ResourceManager resources;
+        json j = EntitySerializer::serializeEntity(*src, resources);
+        json* comp = componentWithField(j, "maxParticles");
+        ASSERT_NE(comp, nullptr);
+        (*comp)["maxParticles"] = fromFile;
+
+        Scene sceneIn("In");
+        Entity* dst = EntitySerializer::deserializeEntity(j, sceneIn, resources);
+        ASSERT_NE(dst, nullptr);
+        const int loaded = dst->getComponent<ParticleEmitterComponent>()->getConfig().maxParticles;
+        EXPECT_GE(loaded, 1) << fromFile;
+        EXPECT_LE(loaded, 100'000) << fromFile;
+    }
+}
+
+TEST(EntitySerializerRegistry, WaveCountFromTheFileIsClamped)
+{
+    for (int fromFile : {-3, 100})
+    {
+        Scene sceneOut("Out");
+        Entity* src = sceneOut.createEntity("Water");
+        src->addComponent<WaterSurfaceComponent>();
+        ResourceManager resources;
+        json j = EntitySerializer::serializeEntity(*src, resources);
+        json* comp = componentWithField(j, "numWaves");
+        ASSERT_NE(comp, nullptr);
+        (*comp)["numWaves"] = fromFile;
+
+        Scene sceneIn("In");
+        Entity* dst = EntitySerializer::deserializeEntity(j, sceneIn, resources);
+        ASSERT_NE(dst, nullptr);
+        const int loaded = dst->getComponent<WaterSurfaceComponent>()->getConfig().numWaves;
+        EXPECT_GE(loaded, 0) << fromFile;
+        EXPECT_LE(loaded, WaterSurfaceConfig::MAX_WAVES) << fromFile;
+    }
 }

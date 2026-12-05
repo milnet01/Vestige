@@ -566,6 +566,26 @@ std::string SceneSerializer::serializeToString(
     }
 }
 
+fs::path SceneSerializer::terrainSideFile(const fs::path& dir,
+                                          const std::string& named,
+                                          const std::string& fallbackName)
+{
+    if (named.empty())
+    {
+        return dir / fallbackName;
+    }
+    // A bare file name only: no folder part, no root, not "." or ".."
+    // (3D_E-1033), so a scene cannot make the loader read outside its folder.
+    const fs::path p(named);
+    if (p != p.filename() || named == "." || named == "..")
+    {
+        Logger::warning("Scene: terrain side file '" + named
+            + "' is not a file name in the scene's folder; ignoring it");
+        return {};
+    }
+    return dir / p;
+}
+
 SceneMetadata SceneSerializer::readMetadata(const fs::path& path)
 {
     SceneMetadata metadata;
@@ -797,33 +817,21 @@ SceneSerializerResult SceneSerializer::loadScene(
         const fs::path dir  = path.parent_path();
         const std::string stem = path.stem().string();
 
-        fs::path heightmapPath;
-        if (terrainJson.contains("heightmap_file")
-            && terrainJson["heightmap_file"].is_string())
+        const auto named = [&](const char* key) -> std::string
         {
-            heightmapPath = dir / terrainJson["heightmap_file"].get<std::string>();
-        }
-        else
-        {
-            heightmapPath = dir / (stem + ".heightmap.r32");
-        }
+            return terrainJson.contains(key) && terrainJson[key].is_string()
+                ? terrainJson[key].get<std::string>() : std::string();
+        };
+        const fs::path heightmapPath = terrainSideFile(
+            dir, named("heightmap_file"), stem + ".heightmap.r32");
+        const fs::path splatmapPath = terrainSideFile(
+            dir, named("splatmap_file"), stem + ".splatmap.splat");
 
-        fs::path splatmapPath;
-        if (terrainJson.contains("splatmap_file")
-            && terrainJson["splatmap_file"].is_string())
-        {
-            splatmapPath = dir / terrainJson["splatmap_file"].get<std::string>();
-        }
-        else
-        {
-            splatmapPath = dir / (stem + ".splatmap.splat");
-        }
-
-        if (fs::exists(heightmapPath))
+        if (!heightmapPath.empty() && fs::exists(heightmapPath))
         {
             terrain->loadHeightmap(heightmapPath);
         }
-        if (fs::exists(splatmapPath))
+        if (!splatmapPath.empty() && fs::exists(splatmapPath))
         {
             terrain->loadSplatmap(splatmapPath);
         }
