@@ -636,7 +636,7 @@ function renderStats(ad){
   const incomplete = gpu.filter(c=>c.status!=='OK');
   if(incomplete.length){
     gpuHtml = `<div class="stat-section"><h4>Rule of Five Issues (${incomplete.length})</h4><table><thead><tr><th>Class</th><th>File</th><th>Move Ctor</th><th>Move Assign</th></tr></thead><tbody>` +
-      incomplete.map(c=>`<tr><td>${c.class}</td><td class="file">${c.file}</td><td>${c.move_ctor?'\u2705':'\u274c'}</td><td>${c.move_assign?'\u2705':'\u274c'}</td></tr>`).join('') +
+      incomplete.map(c=>`<tr><td>${esc(c.class)}</td><td class="file">${esc(c.file)}</td><td>${c.move_ctor?'\u2705':'\u274c'}</td><td>${c.move_assign?'\u2705':'\u274c'}</td></tr>`).join('') +
       '</tbody></table></div>';
   } else if(gpu.length) gpuHtml = `<p style="color:var(--ok);margin-bottom:12px">\u2705 All ${gpu.length} GPU resource classes pass Rule of Five</p>`;
 
@@ -644,14 +644,14 @@ function renderStats(ad){
   const evLeaks = (ad.event_lifecycle||[]).filter(e=>e.status!=='OK');
   if(evLeaks.length){
     evHtml = `<div class="stat-section"><h4>Event Lifecycle Issues (${evLeaks.length})</h4><ul style="padding-left:20px">` +
-      evLeaks.map(e=>`<li><code>${e.file}</code>: ${e.subscribes} subs, ${e.unsubscribes} unsubs</li>`).join('') + '</ul></div>';
+      evLeaks.map(e=>`<li><code>${esc(e.file)}</code>: ${e.subscribes} subs, ${e.unsubscribes} unsubs</li>`).join('') + '</ul></div>';
   }
 
   const markers = ad.deferred_markers_by_subsystem||{};
   let markerHtml = '';
   if(Object.keys(markers).length){
     markerHtml = `<div class="stat-section"><h4>Deferred Markers (${ad.deferred_markers_total||0})</h4>` +
-      Object.entries(markers).map(([k,v])=>`<span class="subsystem-badge">${k}: ${v}</span>`).join(' ') + '</div>';
+      Object.entries(markers).map(([k,v])=>`<span class="subsystem-badge">${esc(k)}: ${v}</span>`).join(' ') + '</div>';
   }
 
   $('#tab-stats').innerHTML = `
@@ -667,7 +667,7 @@ function renderResearch(research){
     if(!r.results?.length) return `<div class="research-card"><h4>${esc(r.query)}</h4><p style="color:var(--text2)">No results.</p></div>`;
     const items = r.results.map(i=>`<div class="research-result">
       <strong>${esc(i.title)}</strong><br>
-      <a href="${esc(i.url)}" target="_blank">${esc(i.url)}</a>
+      ${/^https?:\/\//i.test(i.url||'') ? `<a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(i.url)}</a>` : esc(i.url)}
       ${i.snippet?`<div class="snippet">${esc(i.snippet)}</div>`:''}
     </div>`).join('');
     return `<div class="research-card"><h4>${esc(r.query)}${r.cached?' <span style="color:var(--text2)">(cached)</span>':''}</h4>${items}</div>`;
@@ -719,9 +719,11 @@ async function loadHistory(){
     const date = new Date(r.modified*1000).toLocaleString();
     const kb = (r.size/1024).toFixed(1);
     return `<tr><td>${esc(r.filename)}</td><td>${date}</td><td>${kb} KB</td>
-      <td><button class="btn-secondary" style="font-size:11px;padding:2px 8px" onclick="viewReport('${esc(r.filename)}')">View</button></td></tr>`;
+      <td><button class="btn-secondary" style="font-size:11px;padding:2px 8px" data-report="${esc(r.filename)}">View</button></td></tr>`;
   }).join('');
   $('#tab-history').innerHTML = `<table><thead><tr><th>Report</th><th>Date</th><th>Size</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+  // The name travels as data, never inside script text.
+  $('#tab-history').querySelectorAll('[data-report]').forEach(b=>b.addEventListener('click',()=>viewReport(b.dataset.report)));
 }
 function viewReport(filename){ window.open('/api/reports/'+encodeURIComponent(filename),'_blank'); }
 

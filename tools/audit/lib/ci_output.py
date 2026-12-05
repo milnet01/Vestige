@@ -11,6 +11,16 @@ from typing import Any
 from .findings import Finding, Severity
 
 
+def _escape_data(s: str) -> str:
+    """Escape a workflow-command message as GitHub requires (%, CR, LF)."""
+    return s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _escape_property(s: str) -> str:
+    """Escape a workflow-command property value; also ':' and ','."""
+    return _escape_data(s).replace(":", "%3A").replace(",", "%2C")
+
+
 def format_github_annotations(findings: list[Finding], max_annotations: int = 50) -> str:
     """Format findings as GitHub Actions annotation commands.
 
@@ -27,10 +37,10 @@ def format_github_annotations(findings: list[Finding], max_annotations: int = 50
         if error_count + warning_count >= max_annotations:
             break
 
-        file_part = f"file={f.file}" if f.file else ""
+        file_part = f"file={_escape_property(f.file)}" if f.file else ""
         line_part = f",line={f.line}" if f.line else ""
         location = f"{file_part}{line_part}" if file_part else ""
-        title = f.title.replace("\n", " ")[:200]
+        title = _escape_data(f.title[:200])
 
         if f.severity <= Severity.HIGH and error_count < 10:
             lines.append(f"::error {location}::{title}")

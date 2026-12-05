@@ -4,6 +4,15 @@ All notable changes to the Audit Tool are documented in this file.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — Text from files and the web stays text
+
+- **Names from the scanned project are escaped on the Stats tab**, and a report's file name reaches the History tab's View button as data, not inside script. (3D_E-1261)
+- **The Research tab links only `http` and `https` addresses.** (3D_E-1262)
+- **CI annotations escape file names and titles as GitHub requires**, so a name with a line break cannot add a second command. (3D_E-1260)
+- **Search results go into the report on one line each, under a note that they are untrusted**, and the Agent Playbook says to read them as data. (3D_E-1261)
+- **The web UI checks the suffix of the file a link points at**, so a `.yaml` or `.md` link cannot expose or overwrite another file. (3D_E-1262)
+- **Each NVD query closes its connection.** (3D_E-1262)
+
 ### 2026-12-05 Security — The audit web page answers only its own page
 
 - **The web UI refuses a request not addressed to `127.0.0.1:5800` or `localhost:5800`, and a state change (POST, PUT) whose Origin is not that page.** A web page that pointed its own host name at this machine could otherwise rewrite the config and start a run. (3D_E-1023)

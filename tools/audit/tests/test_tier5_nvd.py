@@ -541,6 +541,8 @@ class TestQueryNvdSortsAffectsPinnedFirst:
     def _mock_response(self, data: dict) -> MagicMock:
         response = MagicMock()
         response.read.return_value = json.dumps(data).encode()
+        response.__enter__ = lambda s: s
+        response.__exit__ = MagicMock(return_value=False)
         return response
 
     def test_affects_pinned_cves_lead(self):

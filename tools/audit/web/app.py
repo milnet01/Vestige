@@ -201,6 +201,9 @@ def api_init():
     out_p = Path(output_path)
     if not _is_safe_path(out_p):
         return jsonify({"error": "output_path outside allowed roots"}), 403
+    # Check the suffix of, and write to, what a link points at.
+    out_p = out_p.resolve()
+    output_path = str(out_p)
     if out_p.suffix not in (".yaml", ".yml"):
         return jsonify({"error": "output_path must be .yaml or .yml"}), 400
 
@@ -292,6 +295,7 @@ def api_report():
         report_path = Path(custom)
         if not _is_safe_path(report_path):
             return jsonify({"error": "path outside allowed roots"}), 403
+        report_path = report_path.resolve()
         # Reports are markdown; without this any file under the allowed
         # roots could be read through the report viewer.
         if report_path.suffix != ".md":
@@ -313,6 +317,7 @@ def api_config():
     # the GET wasn't. Apply the same allowed-roots check.
     if not _is_safe_path(path):
         return jsonify({"error": "path outside allowed roots"}), 403
+    path = path.resolve()
 
     # AUDIT M27: the PUT sibling restricts to .yaml/.yml — mirror here so a
     # safe-path-rooted read doesn't hand out arbitrary source files (e.g.

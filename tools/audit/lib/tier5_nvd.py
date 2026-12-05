@@ -265,8 +265,8 @@ def query_nvd(
     # bounds worst-case memory.
     MAX_NVD_BODY_BYTES = 16 * 1024 * 1024
     try:
-        response = urllib.request.urlopen(req, timeout=30)
-        body = response.read(MAX_NVD_BODY_BYTES + 1)
+        with urllib.request.urlopen(req, timeout=30) as response:
+            body = response.read(MAX_NVD_BODY_BYTES + 1)
         if len(body) > MAX_NVD_BODY_BYTES:
             log.warning("NVD response for '%s' exceeded %d bytes — "
                         "truncated, skipping", keyword, MAX_NVD_BODY_BYTES)
