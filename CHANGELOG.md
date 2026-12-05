@@ -25,6 +25,12 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — JSON loads are bounded in depth, script graphs in bytes (3D_E-1036, 3D_E-1039)
+
+- **A JSON file nested more than 512 levels deep is refused when loaded.**
+  One under the size cap could still crash the engine on start-up.
+- **A script graph file over 16 MB is refused before it is parsed.**
+
 ### 2026-12-05 Security — a glTF model cannot fan out, overrun its bones or its budget (3D_E-1025, 3D_E-1029, 3D_E-1037)
 
 - **A glTF model is refused past 8 million vertices or 24 million

@@ -9147,11 +9147,14 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1036] **Security hardening in the scripting (review finding C-014).**
+- ✅ [3D_E-1036] **Security hardening in the scripting (review finding C-014).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-014) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: ScriptGraph::loadFromChosenFile reads through
+  JsonSizeCap with MAX_FILE_BYTES (16 MB) before parsing.
+  ScriptGraphLoad.RefusesAFileOverTheByteCap red before, green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
@@ -9186,11 +9189,14 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: cursor-bridge.
 
-- 📋 [3D_E-1039] **Security hardening in the core and app (review finding U-B02-5).**
+- ✅ [3D_E-1039] **Security hardening in the core and app (review finding U-B02-5).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (U-B02-5) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: loadJsonWithSizeCap stops the parse at nesting depth
+  MAX_NESTING_DEPTH (512). JsonSizeCapTest.LoadJsonRejectsDeepNesting
+  red before (100000 deep loaded), green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.

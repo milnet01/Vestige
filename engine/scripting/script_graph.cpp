@@ -5,6 +5,7 @@
 /// @brief ScriptGraph implementation — node/connection management and JSON I/O.
 #include "scripting/script_graph.h"
 #include "core/logger.h"
+#include "utils/json_size_cap.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -431,16 +432,18 @@ ScriptGraph ScriptGraph::loadFromFile(const std::string& filePath)
 
 std::optional<ScriptGraph> ScriptGraph::loadFromChosenFile(const std::string& filePath)
 {
-    std::ifstream file(filePath);
-    if (!file.is_open())
+    // The byte cap runs before the parse (3D_E-1036); MAX_NODES and the
+    // other caps only see the parsed tree.
+    auto parsed = JsonSizeCap::loadJsonWithSizeCap(
+        filePath, "[ScriptGraph]", MAX_FILE_BYTES, true);
+    if (!parsed)
     {
-        Logger::error("[ScriptGraph] Failed to open: " + filePath);
         return {};
     }
 
     try
     {
-        nlohmann::json j = nlohmann::json::parse(file);
+        const nlohmann::json& j = *parsed;
         auto graph = fromJson(j);
 
         // Post-load validation: reject graphs with dangling connections or

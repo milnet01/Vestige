@@ -169,4 +169,25 @@ TEST_F(JsonSizeCapTest, OverCapRejectionLogsCallerTag_CV12)
                        << kTag << "'";
 }
 
+// 3D_E-1039: a document nested past any real need (half a million '[' fits in
+// the 1 MB settings cap) crashed whoever copied it recursively. Refused at load.
+TEST_F(JsonSizeCapTest, LoadJsonRejectsDeepNesting)
+{
+    const fs::path deep = m_dir / "deep.json";
+    {
+        std::ofstream out(deep);
+        out << std::string(100000, '[') << std::string(100000, ']');
+    }
+    EXPECT_FALSE(JsonSizeCap::loadJsonWithSizeCap(deep.string(), "test").has_value());
+    EXPECT_FALSE(JsonSizeCap::loadJsonWithSizeCap(
+        deep.string(), "test", JsonSizeCap::DEFAULT_MAX_BYTES, true).has_value());
+
+    const fs::path shallow = m_dir / "shallow.json";
+    {
+        std::ofstream out(shallow);
+        out << std::string(64, '[') << std::string(64, ']');
+    }
+    EXPECT_TRUE(JsonSizeCap::loadJsonWithSizeCap(shallow.string(), "test").has_value());
+}
+
 }  // namespace Vestige::Test

@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,6 +32,9 @@ struct ScriptGraph
     static constexpr size_t MAX_CONNECTIONS  = 100'000;
     static constexpr size_t MAX_VARIABLES    = 1'024;
     static constexpr size_t MAX_STRING_BYTES = 256;
+    /// Largest graph file read; checked before parsing, as the caps above
+    /// run only on the parsed tree.
+    static constexpr std::uintmax_t MAX_FILE_BYTES = std::uintmax_t{16} * 1024 * 1024;
 
     int version = CURRENT_VERSION;
     std::string name;

@@ -4,6 +4,7 @@
 #include "utils/json_size_cap.h"
 #include "profiler/run_inputs.h"
 
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
@@ -12,6 +13,24 @@
 
 namespace Vestige::JsonSizeCap
 {
+    namespace
+    {
+        struct TooDeep : std::exception
+        {
+        };
+
+        /// Stops the parse at the first value nested past MAX_NESTING_DEPTH.
+        bool refuseDeepNesting(int depth, nlohmann::json::parse_event_t /*event*/,
+                               nlohmann::json& /*parsed*/)
+        {
+            if (depth > MAX_NESTING_DEPTH)
+            {
+                throw TooDeep{};
+            }
+            return true;
+        }
+    }  // namespace
+
     std::optional<nlohmann::json> loadJsonWithSizeCap(
         const std::string& path,
         const char* context,
@@ -44,27 +63,36 @@ namespace Vestige::JsonSizeCap
             return std::nullopt;
         }
 
-        if (strict)
+        try
         {
-            try
+            if (strict)
             {
-                return nlohmann::json::parse(file);
+                try
+                {
+                    return nlohmann::json::parse(file, refuseDeepNesting);
+                }
+                catch (const nlohmann::json::parse_error& e)
+                {
+                    Logger::error(std::string(context) + ": JSON parse error in "
+                        + path + ": " + e.what());
+                    return std::nullopt;
+                }
             }
-            catch (const nlohmann::json::parse_error& e)
+
+            nlohmann::json j = nlohmann::json::parse(file, refuseDeepNesting, false);
+            if (j.is_discarded())
             {
-                Logger::error(std::string(context) + ": JSON parse error in "
-                    + path + ": " + e.what());
+                Logger::warning(std::string(context) + ": invalid JSON: " + path);
                 return std::nullopt;
             }
+            return j;
         }
-
-        nlohmann::json j = nlohmann::json::parse(file, nullptr, false);
-        if (j.is_discarded())
+        catch (const TooDeep&)
         {
-            Logger::warning(std::string(context) + ": invalid JSON: " + path);
+            Logger::error(std::string(context) + ": JSON nested deeper than "
+                + std::to_string(MAX_NESTING_DEPTH) + " levels: " + path);
             return std::nullopt;
         }
-        return j;
     }
 
     std::optional<std::string> loadTextFileWithSizeCap(

@@ -11,6 +11,11 @@
 
 #include <gtest/gtest.h>
 
+#include "test_helpers.h"
+
+#include <filesystem>
+#include <fstream>
+
 using namespace Vestige;
 
 TEST(ScriptGraph, AddAndFindNode)
@@ -317,4 +322,30 @@ TEST(ScriptInstanceTypeCache, UpdateNodesEqualsNodesByTypeOnUpdate)
     EXPECT_EQ(inst.updateNodes().size(), 2u);
     // updateNodes() is now a thin wrapper over nodesByType("OnUpdate").
     EXPECT_EQ(&inst.updateNodes(), &inst.nodesByType("OnUpdate"));
+}
+
+// 3D_E-1036: the whole file was parsed before any cap ran, so the node and
+// connection caps did not bound memory. A file past the byte cap is refused
+// unread; the same graph without the padding loads.
+TEST(ScriptGraphLoad, RefusesAFileOverTheByteCap)
+{
+    namespace fs = std::filesystem;
+    const fs::path path = fs::temp_directory_path()
+        / ("vestige_graph_cap_" + Testing::vestigeTestStamp() + ".vscript");
+    const std::string graph = ScriptGraph{}.toJson().dump();
+
+    {
+        std::ofstream out(path);
+        out << graph;
+    }
+    EXPECT_TRUE(ScriptGraph::loadFromChosenFile(path.string()).has_value());
+
+    {
+        std::ofstream out(path);
+        out << graph << std::string(16u * 1024u * 1024u + 1u, ' ');
+    }
+    EXPECT_FALSE(ScriptGraph::loadFromChosenFile(path.string()).has_value());
+
+    std::error_code ec;
+    fs::remove(path, ec);
 }
