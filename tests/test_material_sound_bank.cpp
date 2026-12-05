@@ -198,3 +198,15 @@ TEST(VariationHelpers, JitterGainIsNeutralAtMidpointAndSpansSpread)
     EXPECT_NEAR(jitterGain(1.0f, 6.0f, mid), 1.0f, 1e-4f);          // ±0 dB
     EXPECT_NEAR(jitterGain(1.0f, 6.0f, hi), std::pow(10.0f, 6.0f / 20.0f), 1e-3f);  // +6 dB ≈ ×2
 }
+
+// 3D_E-1026: a bank's grain rate is read from a file. 1e39 is infinite as a
+// float, and an infinite rate never advanced the onset clock.
+TEST(MaterialSoundBank, GrainRateFromTheFileIsFiniteAndBounded)
+{
+    MaterialSoundBank bank;
+    ASSERT_TRUE(bank.loadFromString(R"({"version": 1, "materials": {
+        "sand": {"model": "phisem", "eventRateHz": 1e39, "durSec": 0.1}}})"));
+    const float rate = bank.defFor(SurfaceMaterial::Sand).eventRateHz;
+    EXPECT_TRUE(std::isfinite(rate));
+    EXPECT_LE(rate, 1.0e5f);
+}

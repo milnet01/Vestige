@@ -9001,11 +9001,16 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1026] **Security hardening in the audio (review finding C-004).**
+- ✅ [3D_E-1026] **Security hardening in the audio (review finding C-004).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-004) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: a bank's eventRateHz is clamped to 0..1e5, and
+  phisemGrainOnsets stops at one onset per output sample. Tests
+  Phisem.OnsetCountIsBoundedBySampleCount and
+  MaterialSoundBank.GrainRateFromTheFileIsFiniteAndBounded red before,
+  green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
@@ -9066,11 +9071,19 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: cursor-bridge.
 
-- 📋 [3D_E-1032] **Security hardening in the audio (review finding C-010).**
+- ✅ [3D_E-1032] **Security hardening in the audio (review finding C-010).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-010) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: a clip is refused past 30 minutes of 48 kHz stereo
+  counted across channels (WAV before allocating, MP3/FLAC/OGG while
+  decoding); the buffer cache also evicts past 512 MB.
+  AudioClipDecode.WavPastTheSampleBudgetIsRefusedBeforeDecoding red with
+  the WAV check removed, green with it. The cache byte budget has no
+  test: tests have no OpenAL device. The finding's second claim (WAV
+  allocates what the header claims) did not reproduce: dr_wav trims the
+  claim to the file length.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.

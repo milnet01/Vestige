@@ -76,7 +76,9 @@ MaterialSoundDef parseEntry(const nlohmann::json& j)
     {
         d.centreHz    = j.value("centreHz", 1500.0f);
         d.qual        = j.value("qual", 2.0f);
-        d.eventRateHz = j.value("eventRateHz", 1000.0f);
+        // A file's rate is bounded: 1e39 reads as an infinite float (3D_E-1026).
+        constexpr float kMaxEventRateHz = 1.0e5f;
+        d.eventRateHz = std::clamp(j.value("eventRateHz", 1000.0f), 0.0f, kMaxEventRateHz);
         d.energyDecay = j.value("energyDecay", 18.0f);
     }
     return d;

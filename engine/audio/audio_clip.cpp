@@ -24,10 +24,13 @@
 namespace Vestige
 {
 
-/// @brief Maximum audio duration in frames (CVE-2025-14369). loadWav checks
-/// it before allocating; the MP3, FLAC and OGG loaders decode a chunk at a
-/// time and stop at it (decodeCapped), so no file allocates past it.
+/// @brief Maximum audio duration in frames (CVE-2025-14369), and maximum
+/// samples across all channels: 30 minutes of 48 kHz stereo, so an 8-channel
+/// file cannot reach four times that (3D_E-1032). loadWav checks both before
+/// allocating; the MP3, FLAC and OGG loaders decode a chunk at a time and stop
+/// at them (decodeCapped), so no file allocates past them.
 static constexpr uint64_t MAX_AUDIO_FRAMES = 48000ULL * 60 * 30;  // ~30 minutes at 48kHz
+static constexpr uint64_t MAX_AUDIO_SAMPLES = MAX_AUDIO_FRAMES * 2;
 static constexpr uint32_t MAX_AUDIO_CHANNELS = 8;
 static constexpr uint32_t MIN_SAMPLE_RATE = 8000;
 static constexpr uint32_t MAX_SAMPLE_RATE = 192000;
@@ -42,7 +45,7 @@ bool formatInRange(uint32_t channels, uint32_t sampleRate)
 }
 
 /// Decodes into @a out a chunk at a time and refuses a file longer than
-/// MAX_AUDIO_FRAMES once it passes it. @a readFrames fills up to the asked
+/// MAX_AUDIO_FRAMES, or holding more than MAX_AUDIO_SAMPLES, once it passes it. @a readFrames fills up to the asked
 /// number of interleaved frames and returns how many it read, 0 at the end.
 template <typename ReadFrames>
 bool decodeCapped(uint32_t channels, std::vector<int16_t>& out, uint64_t& frames,
@@ -58,7 +61,7 @@ bool decodeCapped(uint32_t channels, std::vector<int16_t>& out, uint64_t& frames
         {
             return true;
         }
-        if (frames + got > MAX_AUDIO_FRAMES)
+        if (frames + got > MAX_AUDIO_FRAMES || (frames + got) * channels > MAX_AUDIO_SAMPLES)
         {
             return false;
         }
@@ -179,7 +182,7 @@ std::optional<AudioClip> AudioClip::loadWav(const std::string& filePath)
 
     if (channels == 0 || channels > MAX_AUDIO_CHANNELS ||
         sampleRate < MIN_SAMPLE_RATE || sampleRate > MAX_SAMPLE_RATE ||
-        totalFrames > MAX_AUDIO_FRAMES)
+        totalFrames > MAX_AUDIO_FRAMES || totalFrames * channels > MAX_AUDIO_SAMPLES)
     {
         Logger::error("[AudioClip] WAV metadata out of range: " + filePath);
         drwav_uninit(&wav);

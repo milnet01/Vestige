@@ -25,6 +25,15 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — audio files are bounded before they are decoded (3D_E-1026, 3D_E-1032)
+
+- **A sound bank's grain rate is held to 100 000 a second, and a grain
+  burst to one onset per output sample.** An infinite rate in a bank file
+  made the synthesiser loop for ever.
+- **An audio file may hold at most 30 minutes of 48 kHz stereo, counted
+  across all its channels.** An 8-channel file could decode to 1.4 GB.
+  The decoded-sound cache also frees old sounds once it holds 512 MB.
+
 ### 2026-12-05 Security — the Cursor bridge serves only the MCP server (3D_E-1031, 3D_E-1038)
 
 - **Each bridge request must carry the secret the extension writes to

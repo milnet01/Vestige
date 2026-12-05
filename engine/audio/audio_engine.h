@@ -163,6 +163,11 @@ public:
     ///        `setBufferCacheLimit`.
     static constexpr size_t kDefaultBufferCacheLimit = 256;
 
+    /// @brief Most decoded PCM bytes the buffer cache holds; past it the
+    ///        least recently used buffers no source holds are freed, as for
+    ///        the entry limit (3D_E-1032).
+    static constexpr size_t kBufferCacheByteBudget = size_t{512} * 1024 * 1024;
+
     // -- Loudness normalisation (Phase 10 AX9) ----------------------------
     //
     // EBU R128 / ITU-R BS.1770 per-clip loudness. `loadBuffer` measures
@@ -953,6 +958,8 @@ private:
     std::unordered_map<std::string, unsigned int> m_bufferCache;
     std::list<std::string> m_bufferOrder;
     size_t m_bufferCacheLimit = kDefaultBufferCacheLimit;
+    std::unordered_map<std::string, size_t> m_bufferBytes;  ///< PCM bytes per cached path
+    size_t m_bufferCacheBytes = 0;                          ///< Sum of m_bufferBytes
 
     /// @brief AX9 — per-clip integrated loudness (LUFS), keyed by the same
     ///        path as `m_bufferCache` and evicted alongside it. Stores the

@@ -23,6 +23,8 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -91,4 +93,49 @@ TEST(AudioClipDecode, OggMatchesTheWholeFileDecoder)
     EXPECT_EQ(clip->getChannels(), static_cast<uint32_t>(channels));
     EXPECT_EQ(clip->getFrameCount(), static_cast<uint64_t>(frames));
     EXPECT_EQ(clip->getSamples(), expected);
+}
+
+// 3D_E-1032: the cap counted frames, not samples, so an 8-channel file could
+// allocate 1.38 GB. This file holds one 8-channel frame more than 30 minutes of
+// 48 kHz stereo (under the frame cap). It is sparse: about 346 MB long, almost
+// none of it on disk. dr_wav trims a header's claim to the file's length, so
+// the file must really be this long.
+TEST(AudioClipDecode, WavPastTheSampleBudgetIsRefusedBeforeDecoding)
+{
+    namespace fs = std::filesystem;
+    const fs::path path = fs::temp_directory_path() / "vestige_wav_budget_test.wav";
+    constexpr std::uint16_t channels = 8;
+    constexpr std::uint32_t frames = 48000u * 60u * 30u * 2u / channels + 1u;
+    constexpr std::uint32_t claimedBytes = frames * channels * 2u;
+    {
+        const auto u32 = [](std::ofstream& o, std::uint32_t v)
+        {
+            const char b[4] = {static_cast<char>(v), static_cast<char>(v >> 8),
+                               static_cast<char>(v >> 16), static_cast<char>(v >> 24)};
+            o.write(b, 4);
+        };
+        const auto u16 = [](std::ofstream& o, std::uint16_t v)
+        {
+            const char b[2] = {static_cast<char>(v), static_cast<char>(v >> 8)};
+            o.write(b, 2);
+        };
+        constexpr std::uint32_t rate = 48000;
+        std::ofstream out(path, std::ios::binary);
+        out.write("RIFF", 4);
+        u32(out, 36u + claimedBytes);
+        out.write("WAVEfmt ", 8);
+        u32(out, 16);
+        u16(out, 1);  // PCM
+        u16(out, channels);
+        u32(out, rate);
+        u32(out, rate * channels * 2u);
+        u16(out, channels * 2u);
+        u16(out, 16);
+        out.write("data", 4);
+        u32(out, claimedBytes);
+    }
+    fs::resize_file(path, 44u + claimedBytes);
+    EXPECT_FALSE(AudioClip::loadFromFile(path.string()).has_value());
+    std::error_code ec;
+    fs::remove(path, ec);
 }

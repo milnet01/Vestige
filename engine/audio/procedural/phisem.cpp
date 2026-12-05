@@ -26,10 +26,13 @@ std::vector<int> phisemGrainOnsets(float eventRateHz, float durSec, int sampleRa
     }
 
     // Poisson process: inter-arrival times are exponential, dt = -ln(U)/rate.
+    // At most one onset per output sample can be heard, so that bounds the
+    // list however large the rate (3D_E-1026).
     double t = 0.0;
     const double dur = static_cast<double>(durSec);
     const double rate = static_cast<double>(eventRateHz);
-    while (true)
+    const auto maxOnsets = static_cast<std::size_t>(dur * sampleRate);
+    while (onsets.size() < maxOnsets)
     {
         float u = sample ? sample() : 0.5f;
         u = std::clamp(u, 1e-6f, 1.0f);  // avoid log(0).

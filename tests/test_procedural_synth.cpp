@@ -172,3 +172,12 @@ TEST(Phisem, ZeroRateProducesNoGrains)
     auto sample = []() { return 0.5f; };
     EXPECT_TRUE(phisemGrainOnsets(0.0f, 0.1f, kSynthSampleRate, sample).empty());
 }
+
+// 3D_E-1026: with no bound on the rate, each step added close to nothing and the
+// onset list grew without limit. An onset per output sample is the most audible.
+TEST(Phisem, OnsetCountIsBoundedBySampleCount)
+{
+    const float dur = 0.35f;
+    const auto onsets = phisemGrainOnsets(1.0e7f, dur, kSynthSampleRate, [] { return 0.5f; });
+    EXPECT_LE(onsets.size(), static_cast<std::size_t>(dur * kSynthSampleRate) + 1);
+}

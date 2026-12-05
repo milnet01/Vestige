@@ -354,6 +354,8 @@ void AudioEngine::shutdown()
         alDeleteBuffers(1, &buffer);
     }
     m_bufferCache.clear();
+    m_bufferBytes.clear();
+    m_bufferCacheBytes = 0;
     m_bufferOrder.clear();
     m_loudnessLufs.clear();  // AX9 — measurements are parallel to the cache
 
@@ -554,6 +556,8 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
     // Phase 10.9 Slice 8 W8: insert at MRU-front, then evict from the
     // LRU tail until cache size is at-or-below the configured cap.
     m_bufferCache[filePath] = buffer;
+    m_bufferBytes[filePath] = clip->getDataSizeBytes();
+    m_bufferCacheBytes += clip->getDataSizeBytes();
     m_bufferOrder.push_front(filePath);
     enforceBufferCacheLimit();
     return buffer;
@@ -581,7 +585,9 @@ void AudioEngine::enforceBufferCacheLimit()
     // skipped buffer stays cached, so the cache can sit over its limit until
     // that source lets go; a later eviction pass then frees it.
     auto it = m_bufferOrder.end();
-    while (m_bufferCache.size() > m_bufferCacheLimit && it != m_bufferOrder.begin())
+    while ((m_bufferCache.size() > m_bufferCacheLimit
+            || m_bufferCacheBytes > kBufferCacheByteBudget)
+           && it != m_bufferOrder.begin())
     {
         --it;
         auto cached = m_bufferCache.find(*it);
@@ -597,6 +603,11 @@ void AudioEngine::enforceBufferCacheLimit()
                 alDeleteBuffers(1, &buffer);
             }
             m_bufferCache.erase(cached);
+            if (auto bytes = m_bufferBytes.find(*it); bytes != m_bufferBytes.end())
+            {
+                m_bufferCacheBytes -= bytes->second;
+                m_bufferBytes.erase(bytes);
+            }
         }
         m_loudnessLufs.erase(*it);  // AX9 — keep the loudness map bounded
         it = m_bufferOrder.erase(it);
@@ -630,6 +641,11 @@ void AudioEngine::flushBufferCache()
                 alDeleteBuffers(1, &buffer);
             }
             m_bufferCache.erase(cached);
+            if (auto bytes = m_bufferBytes.find(*it); bytes != m_bufferBytes.end())
+            {
+                m_bufferCacheBytes -= bytes->second;
+                m_bufferBytes.erase(bytes);
+            }
         }
         m_loudnessLufs.erase(*it);  // AX9 — measurements are parallel to the cache
         it = m_bufferOrder.erase(it);
