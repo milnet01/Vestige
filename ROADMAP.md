@@ -8968,11 +8968,14 @@ their details stay private until the fix ships (SECURITY.md). Fixes go in one
 area batch per session, each proven by a test that fails first, with no push
 until every batch is done.
 
-- 📋 [3D_E-1023] **Security hardening in the audit tool (review finding C-001).**
+- ✅ [3D_E-1023] **Security hardening in the audit tool (review finding C-001).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-001) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: the audit web UI refuses a request whose Host is not
+  its own address, and a POST or PUT whose Origin is not its own page.
+  tools/audit/tests/test_web_host_check.py red before, green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.

@@ -13,7 +13,7 @@ import re
 import sys
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, abort, jsonify, render_template, request
 
 
 # Accept typical git refs: `HEAD`, `HEAD~5`, `v1.2.3`, `origin/main`, hashes.
@@ -32,6 +32,23 @@ VERSION = "2.8.1"
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 session = AuditSession()
+
+
+# The UI's own addresses (3D_E-1023). A page that rebinds its host name to
+# 127.0.0.1 sends that name as Host, and a cross-site request carries its
+# own Origin, so both are checked before any route runs.
+_UI_PORT = 5800
+_ALLOWED_HOSTS = {f"127.0.0.1:{_UI_PORT}", f"localhost:{_UI_PORT}"}
+_ALLOWED_ORIGINS = {f"http://{host}" for host in _ALLOWED_HOSTS}
+
+
+@app.before_request
+def refuse_foreign_requests():
+    if request.host not in _ALLOWED_HOSTS:
+        abort(403)
+    if request.method not in ("GET", "HEAD", "OPTIONS") \
+            and request.headers.get("Origin") not in _ALLOWED_ORIGINS:
+        abort(403)
 
 
 @app.after_request

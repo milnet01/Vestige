@@ -4,6 +4,10 @@ All notable changes to the Audit Tool are documented in this file.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — The audit web page answers only its own page
+
+- **The web UI refuses a request not addressed to `127.0.0.1:5800` or `localhost:5800`, and a state change (POST, PUT) whose Origin is not that page.** A web page that pointed its own host name at this machine could otherwise rewrite the config and start a run. (3D_E-1023)
+
 ### 2026-11-19 Fixed — stale proposals file, TypeScript detection, projects below a `build` folder
 
 - **A run with nothing to propose deletes `.audit_propose_fixes.md`.** The file was only ever written, so `--propose-fixes-show` could print an older run's proposals as the latest. (3D_E-0874)

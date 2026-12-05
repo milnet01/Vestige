@@ -67,10 +67,24 @@ def test_allowed_roots_covers_both_trees(web_app):
 # --- Flask test client: verify the 403 responses at the HTTP boundary ---
 
 
+def _ui_client(web_app):
+    """A test client addressed as the UI's own page is (3D_E-1023)."""
+    from flask.testing import FlaskClient
+
+    class UiClient(FlaskClient):
+        def open(self, *args, **kwargs):
+            kwargs.setdefault("base_url", "http://127.0.0.1:5800")
+            headers = dict(kwargs.pop("headers", None) or {})
+            headers.setdefault("Origin", "http://127.0.0.1:5800")
+            return super().open(*args, headers=headers, **kwargs)
+
+    return UiClient(web_app.app, web_app.app.response_class, use_cookies=True)
+
+
 @pytest.fixture
 def client(web_app):
     web_app.app.config["TESTING"] = True
-    with web_app.app.test_client() as c:
+    with _ui_client(web_app) as c:
         yield c
 
 
@@ -196,7 +210,7 @@ def test_report_endpoints_follow_configured_report_path(web_app, tmp_path, monke
     (out / "AUTOMATED_AUDIT_REPORT.md").write_text("latest copy")
     (out / "AUTOMATED_AUDIT_REPORT_2026-01-01_000000.md").write_text("stamped")
 
-    client = web_app.app.test_client()
+    client = _ui_client(web_app)
 
     assert client.get("/api/report").get_data(as_text=True) == "latest copy"
 
@@ -220,7 +234,7 @@ def test_api_report_rejects_a_non_report_file(web_app, tmp_path, monkeypatch):
     (tmp_path / "secret.cpp").write_text("int key = 42;")
     (tmp_path / "old_report.md").write_text("an older report")
 
-    client = web_app.app.test_client()
+    client = _ui_client(web_app)
 
     refused = client.get(f"/api/report?path={tmp_path / 'secret.cpp'}")
     assert refused.status_code == 400
@@ -237,7 +251,7 @@ def test_api_init_keeps_the_config_it_replaces(web_app, tmp_path, monkeypatch):
     config = tmp_path / "audit_config.yaml"
     config.write_text("# my hand edits\ntiers: [1]\n")
 
-    client = web_app.app.test_client()
+    client = _ui_client(web_app)
     response = client.post(
         "/api/init",
         json={"project_root": str(tmp_path), "output_path": str(config)},
