@@ -8,11 +8,22 @@
 #include "resource/model.h"
 #include "resource/resource_manager.h"
 
+#include <glm/glm.hpp>
+
+#include <cstddef>
 #include <memory>
 #include <string>
 
 namespace Vestige
 {
+
+/// @brief Size limits for one glTF model. Primitives may share one large
+///        accessor, so per-accessor bounds checks do not bound the total.
+struct GltfLoadLimits
+{
+    std::size_t maxTotalVertices = std::size_t{8} * 1024 * 1024;   ///< Across all primitives.
+    std::size_t maxTotalIndices = std::size_t{24} * 1024 * 1024;   ///< Across all primitives.
+};
 
 /// @brief Loads glTF 2.0 files into Model objects.
 class GltfLoader
@@ -24,6 +35,17 @@ public:
     /// @return Loaded model, or nullptr on failure.
     static std::unique_ptr<Model> load(const std::string& filePath,
                                         ResourceManager& resourceManager);
+
+    /// @brief Loads a glTF model, refusing it (nullptr) once its primitives
+    ///        together pass @p limits.
+    static std::unique_ptr<Model> load(const std::string& filePath,
+                                        ResourceManager& resourceManager,
+                                        const GltfLoadLimits& limits);
+
+    /// @brief Zeroes each bone influence whose joint index is outside
+    ///        [0, @p jointLimit): the skinning shaders index the bone buffer
+    ///        with it unchecked.
+    static void sanitizeBoneInfluences(glm::ivec4& ids, glm::vec4& weights, int jointLimit);
 };
 
 } // namespace Vestige

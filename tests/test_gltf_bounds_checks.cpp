@@ -388,4 +388,88 @@ TEST_F(GltfIndexRangeTest, IndicesInsideTheVerticesLoad)
     EXPECT_EQ(model->m_primitives.size(), 1u);
 }
 
+// -- 3D_E-1029: glTF requires a strict tree. A node listed twice, by itself, or
+// by a second parent made instantiation fan out (children [0, 0] doubles per level).
+
+TEST_F(GltfBoundsChecksTest, ChildClaimedTwiceOrBySelfIsKeptOnce)
+{
+    writeGltf(R"({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [
+            {"name": "root", "children": [0, 1, 1, 2]},
+            {"name": "a", "children": [2]},
+            {"name": "b"}
+        ]
+    })");
+
+    ResourceManager rm;
+    auto model = GltfLoader::load(m_gltfPath.string(), rm);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(model->m_nodes[0].childIndices, (std::vector<int>{1, 2}));
+    EXPECT_TRUE(model->m_nodes[1].childIndices.empty());
+}
+
+// -- 3D_E-1025: JOINTS_0 values index the bone buffer in the skinning shaders
+// unchecked, so one past the skin's joints is zeroed with its weight.
+
+TEST(GltfBoneInfluence, JointIndexPastTheSkinIsZeroedWithItsWeight)
+{
+    glm::ivec4 ids(1, 200, 3, 127);
+    glm::vec4 weights(0.25f);
+    GltfLoader::sanitizeBoneInfluences(ids, weights, 4);
+    EXPECT_EQ(ids, glm::ivec4(1, 0, 3, 0));
+    EXPECT_EQ(weights, glm::vec4(0.25f, 0.0f, 0.25f, 0.0f));
+
+    glm::ivec4 negative(-1, 0, 0, 0);
+    glm::vec4 w2(1.0f, 0.0f, 0.0f, 0.0f);
+    GltfLoader::sanitizeBoneInfluences(negative, w2, 4);
+    EXPECT_EQ(negative.x, 0);
+    EXPECT_EQ(w2.x, 0.0f);
+}
+
+// -- 3D_E-1037: three primitives share one 3-vertex accessor, so per-accessor
+// bounds checks pass while the model holds 9 vertices and 9 indices.
+
+static std::string gltfThreePrimitivesSharingOneAccessor()
+{
+    return R"({
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": 44, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIAAAA="}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                        {"buffer": 0, "byteOffset": 36, "byteLength": 6}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 3},
+                      {"bufferView": 1, "componentType": 5123, "type": "SCALAR", "count": 3}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1},
+                                   {"attributes": {"POSITION": 0}, "indices": 1},
+                                   {"attributes": {"POSITION": 0}, "indices": 1}]}],
+        "nodes": [{"mesh": 0}],
+        "scenes": [{"nodes": [0]}],
+        "scene": 0
+    })";
+}
+
+TEST_F(GltfIndexRangeTest, ModelPastTheVertexBudgetIsRefused)
+{
+    std::ofstream{m_path} << gltfThreePrimitivesSharingOneAccessor();
+    ResourceManager rm;
+    GltfLoadLimits limits;
+    limits.maxTotalVertices = 8;
+    EXPECT_EQ(GltfLoader::load(m_path.string(), rm, limits), nullptr);
+    limits.maxTotalVertices = 9;
+    EXPECT_NE(GltfLoader::load(m_path.string(), rm, limits), nullptr);
+}
+
+TEST_F(GltfIndexRangeTest, ModelPastTheIndexBudgetIsRefused)
+{
+    std::ofstream{m_path} << gltfThreePrimitivesSharingOneAccessor();
+    ResourceManager rm;
+    GltfLoadLimits limits;
+    limits.maxTotalIndices = 8;
+    EXPECT_EQ(GltfLoader::load(m_path.string(), rm, limits), nullptr);
+    limits.maxTotalIndices = 9;
+    EXPECT_NE(GltfLoader::load(m_path.string(), rm, limits), nullptr);
+}
+
 }  // namespace Vestige::GltfBoundsChecks::Test

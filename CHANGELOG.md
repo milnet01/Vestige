@@ -25,6 +25,16 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — a glTF model cannot fan out, overrun its bones or its budget (3D_E-1025, 3D_E-1029, 3D_E-1037)
+
+- **A glTF model is refused past 8 million vertices or 24 million
+  indices in all.** Primitives sharing one large buffer could otherwise
+  multiply it without limit.
+- **A glTF node listed by itself, twice, or by a second parent keeps only
+  its first parent**, as glTF requires; such a file made loading take
+  exponential time. **A bone index past the model's skin is dropped with
+  its weight**, so the skinning shaders never read past the bone buffer.
+
 ### 2026-12-05 Security — counts in a scene file are clamped (3D_E-1027, 3D_E-1028, 3D_E-1030, 3D_E-1033)
 
 - **Sizes read from a scene file are clamped**: a density map to 8192

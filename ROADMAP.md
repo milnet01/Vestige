@@ -8991,11 +8991,18 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1025] **Security hardening in the renderer and shaders (review finding C-003).**
+- ✅ [3D_E-1025] **Security hardening in the renderer and shaders (review finding C-003).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-003) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: GltfLoader::sanitizeBoneInfluences zeroes each
+  JOINTS_0 index outside the first skin's (clamped) joints, with its
+  weight; the loader runs it on every vertex.
+  GltfBoneInfluence.JointIndexPastTheSkinIsZeroedWithItsWeight red
+  before, green after. The shader-side min() backstop the finding also
+  proposed was not added: the loader is the only producer of bone ids,
+  and the shaders would need MAX_BONES copied into five files.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
@@ -9044,11 +9051,15 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1029] **Security hardening in the resources, loaders and utils (review finding C-007).**
+- ✅ [3D_E-1029] **Security hardening in the resources, loaders and utils (review finding C-007).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-007) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: buildNodeHierarchy keeps a child only on its first
+  claim and never as its own child.
+  GltfBoundsChecksTest.ChildClaimedTwiceOrBySelfIsKeptOnce red before,
+  green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
@@ -9146,11 +9157,15 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scripting.
 
-- 📋 [3D_E-1037] **Security hardening in the resources, loaders and utils (review finding C-015).**
+- ✅ [3D_E-1037] **Security hardening in the resources, loaders and utils (review finding C-015).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-015) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: GltfLoadLimits caps a model at 8M vertices and 24M
+  indices in all; past it the load returns nullptr.
+  GltfIndexRangeTest.ModelPastTheVertexBudgetIsRefused and
+  ModelPastTheIndexBudgetIsRefused red before, green after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.

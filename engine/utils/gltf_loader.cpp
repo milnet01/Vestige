@@ -476,10 +476,21 @@ struct MeshPrimRange
 /// @brief Loads all mesh primitives from a glTF model.
 /// @return Per-glTF-mesh `{startIdx, count}` ranges into `outModel.m_primitives`.
 static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
-                                             Model& outModel)
+                                             Model& outModel,
+                                             const GltfLoadLimits& limits,
+                                             bool& overBudget)
 {
     std::vector<MeshPrimRange> ranges;
     ranges.reserve(gltfModel.meshes.size());
+    overBudget = false;
+
+    // Primitives may share one large accessor, so each primitive's own bounds
+    // checks do not bound the model (3D_E-1037).
+    std::size_t totalVertices = 0;
+    std::size_t totalIndices = 0;
+
+    const int jointLimit = gltfModel.skins.empty() ? 0
+        : std::min(static_cast<int>(gltfModel.skins[0].joints.size()), Skeleton::MAX_JOINTS);
 
     for (const auto& gltfMesh : gltfModel.meshes)
     {
@@ -522,6 +533,14 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                 size_t stride = bufferView.byteStride > 0
                     ? bufferView.byteStride : sizeof(float) * 3;
 
+                if (accessor.count > limits.maxTotalVertices - totalVertices)
+                {
+                    Logger::error("glTF: model has more than "
+                        + std::to_string(limits.maxTotalVertices) + " vertices, refusing it");
+                    overBudget = true;
+                    return ranges;
+                }
+                totalVertices += accessor.count;
                 vertices.resize(accessor.count);
                 glm::vec3 minPos(std::numeric_limits<float>::max());
                 glm::vec3 maxPos(std::numeric_limits<float>::lowest());
@@ -792,6 +811,13 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                 }
             }
 
+            // The skinning shaders index the bone buffer with JOINTS_0 values
+            // unchecked; only the first skin is loaded (3D_E-1025).
+            for (Vertex& v : vertices)
+            {
+                GltfLoader::sanitizeBoneInfluences(v.boneIds, v.boneWeights, jointLimit);
+            }
+
             // --- Read morph targets (primitive.targets) ---
             MorphTargetData morphData;
             if (!primitive.targets.empty())
@@ -970,6 +996,15 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                 }
             }
 
+            if (indices.size() > limits.maxTotalIndices - totalIndices)
+            {
+                Logger::error("glTF: model has more than "
+                    + std::to_string(limits.maxTotalIndices) + " indices, refusing it");
+                overBudget = true;
+                return ranges;
+            }
+            totalIndices += indices.size();
+
             // Generate flat normals if missing
             if (!hasNormals)
             {
@@ -1027,6 +1062,7 @@ static void buildNodeHierarchy(const tinygltf::Model& gltfModel,
 {
     // Build ModelNode for each glTF node
     outModel.m_nodes.resize(gltfModel.nodes.size());
+    std::vector<bool> claimed(gltfModel.nodes.size(), false);
 
     for (size_t i = 0; i < gltfModel.nodes.size(); i++)
     {
@@ -1094,11 +1130,22 @@ static void buildNodeHierarchy(const tinygltf::Model& gltfModel,
 
         // Children — D10 bounds-check: skip and warn on out-of-range indices
         // rather than storing them and letting downstream traversal blow up.
+        // glTF requires a strict tree: a node listed by itself, twice, or by a
+        // second parent would make instantiation fan out exponentially
+        // (3D_E-1029), so only its first claim stands.
         for (int childIdx : gltfNode.children)
         {
             if (childIdx >= 0
                 && childIdx < static_cast<int>(gltfModel.nodes.size()))
             {
+                if (childIdx == static_cast<int>(i) || claimed[static_cast<size_t>(childIdx)])
+                {
+                    Logger::warning("glTF: node " + std::to_string(childIdx)
+                        + " already has a parent; ignoring its listing in node "
+                        + std::to_string(i));
+                    continue;
+                }
+                claimed[static_cast<size_t>(childIdx)] = true;
                 node.childIndices.push_back(childIdx);
             }
             else
@@ -1491,8 +1538,27 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
     }
 }
 
+void GltfLoader::sanitizeBoneInfluences(glm::ivec4& ids, glm::vec4& weights, int jointLimit)
+{
+    for (int k = 0; k < 4; ++k)
+    {
+        if (ids[k] < 0 || ids[k] >= jointLimit)
+        {
+            ids[k] = 0;
+            weights[k] = 0.0f;
+        }
+    }
+}
+
 std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
                                          ResourceManager& resourceManager)
+{
+    return load(filePath, resourceManager, GltfLoadLimits{});
+}
+
+std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
+                                         ResourceManager& resourceManager,
+                                         const GltfLoadLimits& limits)
 {
     // H7: File size limit (256 MB) — reject before handing to tinygltf
     constexpr std::uintmax_t MAX_GLTF_SIZE = 256ULL * 1024ULL * 1024ULL;
@@ -1716,7 +1782,12 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
     // Load in dependency order: textures → materials → meshes → skins → animations → nodes
     loadTextures(gltfModel, gltfDir, resourceManager, *model, srgbImages);
     loadMaterials(gltfModel, *model);
-    auto meshRanges = loadMeshes(gltfModel, *model);
+    bool overBudget = false;
+    auto meshRanges = loadMeshes(gltfModel, *model, limits, overBudget);
+    if (overBudget)
+    {
+        return nullptr;
+    }
     loadSkin(gltfModel, *model);
     loadAnimations(gltfModel, *model);
     buildNodeHierarchy(gltfModel, meshRanges, *model);
