@@ -14,9 +14,14 @@ import pytest
 
 
 @pytest.fixture
-def client():
+def client(tmp_path, monkeypatch):
     pytest.importorskip("flask")
     from web import app as web_app
+    # Point the default config into tmp_path: if the check ever lets a
+    # request through, the PUT below writes there, not over the real one
+    # (its red run once emptied tools/audit/audit_config.yaml).
+    monkeypatch.setattr(web_app, "DEFAULT_ROOT", str(tmp_path))
+    monkeypatch.setattr(web_app, "DEFAULT_CONFIG", str(tmp_path / "audit_config.yaml"))
     web_app.app.config["TESTING"] = True
     return web_app.app.test_client()
 
