@@ -8981,11 +8981,15 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1024] **Security hardening in the build, CI and packaging (review finding C-002).**
+- ✅ [3D_E-1024] **Security hardening in the build, CI and packaging (review finding C-002).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-002) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: release.yml checks each pinned packaging tool
+  against its SHA-256 (taken from a download that day; the releases
+  publish no digest) before chmod +x. The check passes on the real files
+  and fails on a one-byte-changed copy.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
@@ -9212,11 +9216,14 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1040] **Security hardening in the release workflow (review finding CC-zizmor-ti).**
+- ✅ [3D_E-1040] **Security hardening in the release workflow (review finding CC-zizmor-ti).**
   Review type: Debt. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (Tool findings
   judged, zizmor) and stay private until the fix ships (SECURITY.md).
   Done when: the workflow check passes with no such finding.
+  Fixed 2026-12-05: the five run: blocks read the version from env
+  VERSION_STAMP instead of a ${{ }} expansion. zizmor --offline: 5
+  template-injection findings before, 0 after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.

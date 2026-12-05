@@ -25,6 +25,14 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — the release build checks what it downloads (3D_E-1024, 3D_E-1040)
+
+- **The release workflow checks the SHA-256 of linuxdeploy and appimagetool
+  before it runs them**, so a replaced download cannot end up in a signed
+  AppImage.
+- **The version string reaches the release scripts as an environment
+  variable**, not pasted into the script text.
+
 ### 2026-12-05 Security — images are refused by size before they are decoded (3D_E-1034, 3D_E-1035)
 
 - **An image wider or taller than 16384 pixels is refused before it is

@@ -166,9 +166,11 @@ jobs:
         #     LICENSE, README.md, TESTING.md, THIRD_PARTY_NOTICES.md, ASSET_LICENSES.md
         # rpath on vestige is set to $ORIGIN/lib so the bundled .so's
         # are found without the user touching LD_LIBRARY_PATH.
+        env:
+          VERSION_STAMP: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          VER="${{ steps.version.outputs.version }}"
+          VER="$VERSION_STAMP"
           STAGE="vestige-${VER}-linux-x86_64"
           mkdir -p "$STAGE/lib" "$STAGE/assets"
 
@@ -207,9 +209,11 @@ jobs:
         # so AppImageUpdate / a self-updater can pull the latest STABLE release.
         # The AppRun launcher passes --assets pointing inside the AppImage, so it
         # finds its assets from any working directory (the engine is cwd-relative).
+        env:
+          VERSION_STAMP: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          VER="${{ steps.version.outputs.version }}"
+          VER="$VERSION_STAMP"
           export APPIMAGE_EXTRACT_AND_RUN=1   # GitHub runners have no FUSE
 
           # Pinned packaging tools (bump deliberately, per CLAUDE.md Rule 8).
@@ -217,6 +221,11 @@ jobs:
             https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20240109-1/linuxdeploy-x86_64.AppImage
           curl -fsSL --retry 3 -o appimagetool \
             https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+          # Their sha256, taken from a download on 2026-12-05 (these releases
+          # publish no digest): a replaced asset must not run, or be signed.
+          # A version bump needs its new hash here.
+          echo "c86d6540f1df31061f02f539a2d3445f8d7f85cc3994eee1e74cd1ac97b76df0  linuxdeploy" | sha256sum -c -
+          echo "46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1  appimagetool" | sha256sum -c -
           chmod +x linuxdeploy appimagetool
 
           # Assemble the AppDir: binary + bundled assets + desktop + icon + AppRun.
@@ -252,10 +261,11 @@ jobs:
       # (engine/update/update_key.h) so a mismatched secret fails here.
       - name: Sign release assets
         env:
+          VERSION_STAMP: ${{ steps.version.outputs.version }}
           VESTIGE_UPDATE_SIGNING_KEY: ${{ secrets.VESTIGE_UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          VER="${{ steps.version.outputs.version }}"
+          VER="$VERSION_STAMP"
           python3 -m venv /tmp/signenv
           /tmp/signenv/bin/pip install --quiet cryptography==50.0.1
           FILES=(vestige-*-linux-x86_64.tar.gz Vestige-*-x86_64.AppImage)
@@ -374,9 +384,11 @@ jobs:
 
       - name: Stage release tree
         shell: bash
+        env:
+          VERSION_STAMP: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          VER="${{ steps.version.outputs.version }}"
+          VER="$VERSION_STAMP"
           STAGE="vestige-${VER}-windows-x86_64"
           mkdir -p "$STAGE/assets"
 
@@ -412,10 +424,11 @@ jobs:
       - name: Sign release assets
         shell: bash
         env:
+          VERSION_STAMP: ${{ steps.version.outputs.version }}
           VESTIGE_UPDATE_SIGNING_KEY: ${{ secrets.VESTIGE_UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          VER="${{ steps.version.outputs.version }}"
+          VER="$VERSION_STAMP"
           python -m pip install --quiet cryptography==50.0.1
           python tools/sign_release.py --version "$VER" vestige-*-windows-x86_64.zip
           python tools/sign_release.py --verify --version "$VER" vestige-*-windows-x86_64.zip
@@ -486,3 +499,4 @@ jobs:
             *-rc*) gh release edit "$TAG" --draft=false --prerelease --title "$title" --notes-file notes.md ;;
             *)     gh release edit "$TAG" --draft=false --latest --title "$title" --notes-file notes.md ;;
           esac
+
