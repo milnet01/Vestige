@@ -25,6 +25,12 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-05 Security — images are refused by size before they are decoded (3D_E-1034, 3D_E-1035)
+
+- **An image wider or taller than 16384 pixels is refused before it is
+  decoded**, by stb_image itself and by an EXR header read; it used to be
+  decoded in full first.
+
 ### 2026-12-05 Security — JSON loads are bounded in depth, script graphs in bytes (3D_E-1036, 3D_E-1039)
 
 - **A JSON file nested more than 512 levels deep is refused when loaded.**

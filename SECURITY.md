@@ -116,10 +116,10 @@ Malformed shaders can crash drivers or hang the GPU.
 | Library | CVE / Issue | Severity | Mitigation |
 |---------|-------------|----------|------------|
 | **FreeType** | CVE-2025-27363 (OOB write, actively exploited) | HIGH | Current pin `VER-2-14-3` (bumped 2026-06-06) covers CVE-2025-27363 (fixed in 2.13.1) **and** CVE-2026-23865 (fix landed in 2.14.2). No FreeType accepted-risk outstanding |
-| **stb_image** | GHSL-2023-145..151 (7 vulns incl. double-free) | HIGH | Validate dimensions after load (done: 16384×16384 max). Don't load untrusted images on background threads without mutex. Monitor upstream |
-| **dr_libs** | CVE-2025-14369 (integer overflow in dr_flac) | HIGH | Validate audio metadata before decoding (done: sample rate, channels, frames). Update to master post-March 2026 |
+| **stb_image** | GHSL-2023-145..151 (7 vulns incl. double-free) | HIGH | Refuse dimensions before decoding (done: `STBI_MAX_DIMENSIONS` 16384 in `external/stb/stb_image_impl.cpp`). Don't load untrusted images on background threads without mutex. Monitor upstream |
+| **dr_libs** | CVE-2025-14369 (integer overflow in dr_flac) | HIGH | Validate audio metadata before decoding (done: sample rate, channels, frames, samples across channels). Update to master post-March 2026 |
 | **dr_libs** | Issue #296 (heap overflow in drwav smpl chunk) | HIGH | Update to master. Fixed post-March 2026 |
-| **nlohmann/json** | CVE-2024-38525 (uncaught exception on malformed unicode) | MEDIUM | Wrap parsing in try/catch. Enforce file-size limits on untrusted JSON |
+| **nlohmann/json** | CVE-2024-38525 (uncaught exception on malformed unicode) | MEDIUM | Wrap parsing in try/catch. Enforce file-size and nesting-depth limits on untrusted JSON (`JsonSizeCap`) |
 | **Recast** | Issue #798 (OOB write in sampleVelocityAdaptive) | MEDIUM | Pin version. Validate nav mesh params. Monitor for upstream fix |
 | **GLM** | PR #1253 (SIMD normalize precision) | LOW | Test with ASan if using `GLM_FORCE_INTRINSICS` |
 | **AMD amdgpu kernel driver** | CVE-2026-23213 (SMU reset MMIO flaw — RDNA2/RDNA3 incl. RX 6000) | MEDIUM | Document recommended kernel. Fix backported to 6.9+. Affects users, not engine; surfaces as spurious GPU hangs |

@@ -312,6 +312,7 @@ add_executable(vestige_tests
     test_obj_mtl_warning.cpp
     test_cube_loader_hardening.cpp
     test_json_size_cap.cpp
+    test_image_decode_caps.cpp
     test_sha256.cpp
     test_utf8.cpp
     test_rtl.cpp

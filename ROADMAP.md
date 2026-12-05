@@ -9127,21 +9127,31 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1034] **Security hardening in the renderer and shaders (review finding C-012).**
+- ✅ [3D_E-1034] **Security hardening in the renderer and shaders (review finding C-012).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-012) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05 with 3D_E-1035: STBI_MAX_DIMENSIONS 16384 in the one
+  stb_image build covers the foliage loader.
+  ImageDecodeCaps.StbRefusesAnImageWiderThan16384 red before, green
+  after.
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1035] **Security hardening in the renderer and shaders (review finding C-013).**
+- ✅ [3D_E-1035] **Security hardening in the renderer and shaders (review finding C-013).**
   Review type: Codebase. Details are kept in
   docs/private/reviews/2026-12-03/02-review-code.md (C-013) and stay
   private until the fix ships (SECURITY.md). Done when: a test fails
   before the fix and passes after.
+  Fixed 2026-12-05: stb_image is built with STBI_MAX_DIMENSIONS 16384,
+  and Texture::decodeExr reads the EXR header and refuses its size
+  before LoadEXR. ImageDecodeCaps.StbRefusesAnImageWiderThan16384 red
+  before (a 16385-wide PNG decoded), green after. The EXR order has no
+  red run: the symptom is the harm (a header claiming a huge image
+  allocates it).
   **Layman:** A hardening fix found by the December 2026 review; the details stay private until it ships.
   Kind: security.
   Source: full-review-2026-12-03.

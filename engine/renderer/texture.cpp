@@ -325,9 +325,39 @@ bool Texture::loadFromMemory(const unsigned char* rawData, int width, int height
 bool Texture::decodeExr(const std::string& filePath, int& width, int& height,
                         std::vector<float>& rgba)
 {
+    noteRunInput(filePath);
+
+    // Read the header first: LoadEXR allocates the whole image before the
+    // size check below could refuse it (3D_E-1035).
+    {
+        EXRVersion version;
+        EXRHeader header;
+        InitEXRHeader(&header);
+        const char* headerErr = nullptr;
+        if (ParseEXRVersionFromFile(&version, filePath.c_str()) != TINYEXR_SUCCESS
+            || ParseEXRHeaderFromFile(&header, &version, filePath.c_str(), &headerErr)
+                   != TINYEXR_SUCCESS)
+        {
+            Logger::error("Failed to read EXR header: " + filePath
+                + (headerErr ? std::string(" — ") + headerErr : std::string()));
+            FreeEXRErrorMessage(headerErr);
+            FreeEXRHeader(&header);
+            return false;
+        }
+        const long long w = static_cast<long long>(header.data_window.max_x)
+                          - header.data_window.min_x + 1;
+        const long long h = static_cast<long long>(header.data_window.max_y)
+                          - header.data_window.min_y + 1;
+        FreeEXRHeader(&header);
+        if (w < 1 || h < 1 || w > kMaxTextureSize || h > kMaxTextureSize)
+        {
+            Logger::error("EXR texture dimensions invalid or too large: " + filePath);
+            return false;
+        }
+    }
+
     float* data = nullptr;
     const char* err = nullptr;
-    noteRunInput(filePath);
     int ret = LoadEXR(&data, &width, &height, filePath.c_str(), &err);
 
     if (ret != TINYEXR_SUCCESS)
