@@ -9291,7 +9291,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1045] **A build from the public source has the meadow trees.**
+- ✅ [3D_E-1045] **A build from the public source has the meadow trees.**
   Review type: Codebase. Finding D-01 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: public assets: `glTF: cannot stat file:
@@ -9568,7 +9568,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1064] **Formula Workbench opens with its windows laid out side by side.**
+- ✅ [3D_E-1064] **Formula Workbench opens with its windows laid out side by side.**
   Review type: Codebase. Finding D-21 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: only "Discover via PySR" is visible, over the other windows;
@@ -9583,7 +9583,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1065] **Workbench 1.17.0 fitting options and the S0004 feature work in the real Workbench.**
+- ✅ [3D_E-1065] **Workbench 1.17.0 fitting options and the S0004 feature work in the real Workbench.**
   Review type: Codebase. Finding D-22 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
@@ -9608,7 +9608,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1067] **Start empty and new templates show only the objects in the scene.**
+- ✅ [3D_E-1067] **Start empty and new templates show only the objects in the scene.**
   Review type: Codebase. Finding D-24 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: the Hierarchy holds only Ground, Sun, Camera (or
