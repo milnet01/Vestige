@@ -13034,7 +13034,7 @@ until every batch is done.
     scene's probe IRs into the pool when the probe index is loaded,
     after measuring whether load or attach is the cost.
   - C-338 — security hardening; details private until fixed (SECURITY.md).
-  - C-339 — security hardening; details private until fixed (SECURITY.md).
+  - C-339 — security hardening; fixed 2026-12-06 (git log --grep=C-339).
   - C-395 engine/audio/acoustic_bake.cpp:26 — The α table lacks the
     `TODO: revisit via Formula Workbench` marker that reverb design §10
     requires; Fix: Add `// TODO: revisit via Formula Workbench` at
@@ -13492,7 +13492,7 @@ until every batch is done.
   - C-674 — security hardening; details private until fixed (SECURITY.md).
   - C-676 — security hardening; details private until fixed (SECURITY.md).
   - C-677 — security hardening; details private until fixed (SECURITY.md).
-  - C-700 — security hardening; details private until fixed (SECURITY.md).
+  - C-700 — security hardening; fixed 2026-12-06 (git log --grep=C-700).
   - C-701 — security hardening; details private until fixed (SECURITY.md).
   - U-B03-18 engine/core/input_manager.cpp:184 — Lane claim: keys that
     arrive as GLFW_KEY_UNKNOWN are tracked only by scancode, GLFW's
@@ -13957,7 +13957,7 @@ until every batch is done.
     vectors into the commands after the empty() checks.
   - C-678 — security hardening; details private until fixed (SECURITY.md).
   - C-679 — security hardening; details private until fixed (SECURITY.md).
-  - C-702 — security hardening; details private until fixed (SECURITY.md).
+  - C-702 — security hardening; fixed 2026-12-06 (git log --grep=C-702).
   - U-B13-4 engine/editor/panels/settings_editor_panel.cpp:988 — Lane
     claim: opening the rebind modal with Space or Enter through keyboard
     navigation captures that same key as the new binding, because there
@@ -14039,7 +14039,7 @@ until every batch is done.
     a paint stroke copies the whole array. Fix: Only if large terrains
     are in real use, consider 16-bit weights with a format migration.
   - C-680 — security hardening; details private until fixed (SECURITY.md).
-  - C-703 — security hardening; details private until fixed (SECURITY.md).
+  - C-703 — security hardening; fixed 2026-12-06 (git log --grep=C-703).
   **Layman:** Small code problems found in the environment, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14234,7 +14234,7 @@ until every batch is done.
     Reword to 'Total stasis time (0 = indefinite)'.
   - C-681 — security hardening; details private until fixed (SECURITY.md).
   - C-682 — security hardening; details private until fixed (SECURITY.md).
-  - C-704 — security hardening; details private until fixed (SECURITY.md).
+  - C-704 — security hardening; fixed 2026-12-06 (git log --grep=C-704).
   - C-705 — security hardening; details private until fixed (SECURITY.md).
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
@@ -14282,7 +14282,7 @@ until every batch is done.
     Fix: Call validate directly on this, and if it still shows in a
     profile, build the tree once per frame or only when the graph
     changes.
-  - C-342 — security hardening; details private until fixed (SECURITY.md).
+  - C-342 — security hardening; fixed 2026-12-06 (git log --grep=C-342).
   - C-468 engine/formula/audio_templates.cpp:68 — Hand-set seed
     coefficients (here, at audio_templates.cpp:98-101 and 133-135, and
     physics_templates.cpp:966-968) carry no 'TODO: revisit via Formula
@@ -14924,7 +14924,7 @@ until every batch is done.
     on all three assignments.
   - C-332 — security hardening; details private until fixed (SECURITY.md).
   - C-350 — security hardening; details private until fixed (SECURITY.md).
-  - C-351 — security hardening; details private until fixed (SECURITY.md).
+  - C-351 — security hardening; fixed 2026-12-06 (git log --grep=C-351).
   - C-352 — security hardening; details private until fixed (SECURITY.md).
   - C-525 engine/resource/resource_manager.cpp:360 — A
     `__builtin_plane_<size>` key from a scene accepts nan, inf and
@@ -15068,7 +15068,7 @@ until every batch is done.
     checks.
   - C-331 — security hardening; details private until fixed (SECURITY.md).
   - C-346 — security hardening; details private until fixed (SECURITY.md).
-  - C-347 — security hardening; details private until fixed (SECURITY.md).
+  - C-347 — security hardening; fixed 2026-12-06 (git log --grep=C-347).
   - C-532 engine/scripting/blackboard.cpp:101 — The spec says a full
     blackboard refuses new keys silently, but the code logs a warning.
     Fix: Update spec lines 294 and 362 to say the warning is logged.
@@ -15232,7 +15232,7 @@ until every batch is done.
   - C-265 engine/ui/ui_dropdown.cpp:201 — In the open list, the selected
     option differs only by text colour. Fix: Add a prefix glyph or a
     left accent strip on the selected row.
-  - C-349 — security hardening; details private until fixed (SECURITY.md).
+  - C-349 — security hardening; fixed 2026-12-06 (git log --grep=C-349).
   - C-543 engine/ui/caption_map.cpp:90 — The throwing overload of
     std::filesystem::exists can raise filesystem_error (e.g. Fix: Use
     the std::error_code overload and treat an error as 'no captions'.
@@ -15457,7 +15457,7 @@ until every batch is done.
     it, bump a revision number wherever the data changes and compare
     that instead.
   - C-698 — security hardening; fixed 2026-12-06 (git log --grep=C-698).
-  - C-716 — security hardening; details private until fixed (SECURITY.md).
+  - C-716 — security hardening; fixed 2026-12-06 (git log --grep=C-716).
   - U-B33-8 tools/formula_workbench/async_driver.cpp:139 — Claim:
     cancel() signals only the direct child, so a grandchild that
     inherited stdout keeps the pipe open, the reader never gets EOF and
