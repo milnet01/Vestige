@@ -27,8 +27,9 @@ may change any interface without notice.
 
 ### 2026-12-06 Fixed — 2D scenes draw and play, Ultra is above High, and two rendering features have editor controls (3D_E-1053, 3D_E-1061, 3D_E-1062)
 
-- **2D sprites and tilemaps draw, and the 2D player moves** (A/D or the
-  arrow keys, Space to jump) with the 2D camera following, in play mode.
+- **2D sprites and tilemaps draw, and the 2D player moves** with the
+  Move left, Move right and jump bindings (A, D and Space by default) and
+  the 2D camera following, in play mode.
   2D objects are not yet saved with a scene (3D_E-1361).
 - **Ultra renders at 1.25× resolution**; every other setting matches
   High. It is meant for cards faster than the RX 6600. The render-scale

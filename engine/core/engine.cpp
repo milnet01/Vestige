@@ -2065,12 +2065,11 @@ void Engine::run()
             if (Scene* scene2D = m_sceneManager->getActiveScene())
             {
                 CharacterControl2DInput in2D;
-                const bool left  = m_inputManager->isKeyDown(GLFW_KEY_A)
-                                || m_inputManager->isKeyDown(GLFW_KEY_LEFT);
-                const bool right = m_inputManager->isKeyDown(GLFW_KEY_D)
-                                || m_inputManager->isKeyDown(GLFW_KEY_RIGHT);
+                // The same rebindable verbs the first-person controller reads.
+                const bool left  = m_inputManager->isActionDown(m_inputActionMap, MovementActions::Left);
+                const bool right = m_inputManager->isActionDown(m_inputActionMap, MovementActions::Right);
                 in2D.inputX = (right ? 1.0f : 0.0f) - (left ? 1.0f : 0.0f);
-                in2D.jumpHeld = m_inputManager->isKeyDown(GLFW_KEY_SPACE);
+                in2D.jumpHeld = m_inputManager->isActionDown(m_inputActionMap, MovementActions::Up);
                 in2D.wantsJump = in2D.jumpHeld && !m_wasJump2DHeld;
                 m_wasJump2DHeld = in2D.jumpHeld;
                 stepScene2D(*scene2D, m_physics2DSystem, in2D, deltaTime);
