@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <cerrno>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -227,8 +228,46 @@ public:
         }
         // Same directory, so the rename below stays on one filesystem and is
         // atomic: the old file is whole until the new one replaces it.
-        const fs::path temp = m_ctx.appimagePath.parent_path()
+        fs::path temp = m_ctx.appimagePath.parent_path()
             / (".vestige-update-" + version + ".part");
+#ifndef _WIN32
+        // A random name, created exclusively with mode 0600: nothing planted
+        // at a guessable name is ever opened.
+        {
+            std::string pattern = (m_ctx.appimagePath.parent_path()
+                                   / (".vestige-update-" + version + "-XXXXXX.part")).string();
+            const int fd = mkstemps(pattern.data(), 5);
+            if (fd < 0)
+            {
+                return "the AppImage's folder is not writable";
+            }
+            temp = pattern;
+            const char* data = reinterpret_cast<const char*>(verified.data());
+            std::size_t left = verified.size();
+            bool ok = true;
+            while (left > 0 && ok)
+            {
+                const ssize_t n = ::write(fd, data, left);
+                if (n < 0 && errno == EINTR)
+                {
+                    continue;
+                }
+                ok = n > 0;
+                if (ok)
+                {
+                    data += n;
+                    left -= static_cast<std::size_t>(n);
+                }
+            }
+            ok = (::close(fd) == 0) && ok;
+            if (!ok)
+            {
+                std::error_code ignore;
+                fs::remove(temp, ignore);
+                return "could not write the update";
+            }
+        }
+#else
         {
             std::ofstream out(temp, std::ios::binary | std::ios::trunc);
             if (!out)
@@ -245,6 +284,7 @@ public:
                 return "could not write the update";
             }
         }
+#endif
         std::error_code ec;
         fs::permissions(temp,
                         fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec
@@ -407,20 +447,26 @@ public:
 #ifdef _WIN32
         namespace fs = std::filesystem;
         std::error_code ec;
+        // A failed relaunch leaves the extracted copy unused: remove it.
+        auto fail = [this](const char* message) {
+            std::error_code ignore;
+            std::filesystem::remove_all(m_stagingRoot, ignore);
+            return std::string(message);
+        };
         const fs::path script = fs::temp_directory_path(ec) / "vestige-update-swap.ps1";
         {
             std::ofstream out(script, std::ios::trunc);
             out << kSwapScript;
             if (!out)
             {
-                return "could not write the update helper";
+                return fail("could not write the update helper");
             }
         }
         wchar_t systemDir[MAX_PATH];
         const UINT n = GetSystemDirectoryW(systemDir, MAX_PATH);
         if (n == 0 || n >= MAX_PATH)
         {
-            return "could not find Windows PowerShell";
+            return fail("could not find Windows PowerShell");
         }
         const std::wstring powershell =
             std::wstring(systemDir, n) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
@@ -440,7 +486,7 @@ public:
                             DETACHED_PROCESS | CREATE_NO_WINDOW, nullptr, workDir.c_str(), &si,
                             &pi))
         {
-            return "could not start the update helper";
+            return fail("could not start the update helper");
         }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -507,6 +553,41 @@ bool openInBrowser(const std::string& url)
     waitpid(pid, &status, 0);
     return true;
 #endif
+}
+
+void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
+                           const std::filesystem::path& installDir)
+{
+    namespace fs = std::filesystem;
+    auto sweepBeside = [](const fs::path& folder, const std::string& prefix,
+                          const std::string& suffix, bool directories) {
+        std::error_code ec;
+        std::vector<fs::path> doomed;
+        for (const auto& entry : fs::directory_iterator(folder, ec))
+        {
+            const std::string name = entry.path().filename().string();
+            std::error_code typeEc;
+            const bool isDir = entry.is_directory(typeEc) && !entry.is_symlink(typeEc);
+            if (isDir == directories && name.size() >= prefix.size() + suffix.size()
+                && name.compare(0, prefix.size(), prefix) == 0
+                && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+            {
+                doomed.push_back(entry.path());
+            }
+        }
+        for (const auto& path : doomed)
+        {
+            fs::remove_all(path, ec);
+        }
+    };
+    if (!appimagePath.empty() && appimagePath.has_parent_path())
+    {
+        sweepBeside(appimagePath.parent_path(), ".vestige-update-", ".part", false);
+    }
+    if (!installDir.empty() && installDir.has_parent_path() && installDir.has_filename())
+    {
+        sweepBeside(installDir.parent_path(), installDir.filename().string() + ".update-", "", true);
+    }
 }
 
 void cleanupAfterUpdate(InstallKind kind, const std::filesystem::path& installDir)

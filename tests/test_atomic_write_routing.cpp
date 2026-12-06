@@ -38,12 +38,15 @@
 #include "editor/prefab_system.h"
 #include "editor/recent_files.h"
 #include "resource/resource_manager.h"
+#include "utils/atomic_write.h"
+#include "utils/config_path.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include "posix_env_shim.h"  // portable setenv/unsetenv (MSVC)
@@ -222,3 +225,57 @@ TEST_F(RecentFilesAtomicWriteTest,
 // `SaveClearsStaleTmpSidecar_Ed4` above subsumes the no-fresh-.tmp
 // assertion (a save that failed to clear a planted stale would also
 // fail the no-fresh-.tmp invariant).
+
+#ifndef _WIN32
+// C-695: the temp file is created exclusively and never follows a link planted
+// at its name.
+TEST(AtomicWriteTempFile, PlantedLinkAtTheTempNameIsNotFollowed)
+{
+    const fs::path dir = fs::temp_directory_path()
+                       / ("vestige_atomic_link_" + Testing::vestigeTestStamp());
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const fs::path victim = dir / "victim.txt";
+    std::ofstream(victim) << "precious";
+    const fs::path target = dir / "settings.json";
+    fs::create_symlink(victim, dir / "settings.json.tmp");
+
+    EXPECT_EQ(AtomicWrite::writeFile(target, "new contents"), AtomicWrite::Status::Ok);
+
+    std::ifstream in(victim);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(text, "precious") << "the write followed a link planted at the temp name";
+    std::ifstream written(target);
+    std::string out((std::istreambuf_iterator<char>(written)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(out, "new contents");
+    fs::remove_all(dir, ec);
+}
+
+// C-695: the last-resort config folder is not a predictable name in the
+// shared /tmp.
+TEST(ConfigDirFallback, UsesTheRuntimeFolderNotSharedTmp)
+{
+    auto save = [](const char* n) { const char* v = std::getenv(n); return v ? std::string(v) : std::string(); };
+    const bool hadCfg = std::getenv("VESTIGE_CONFIG_DIR") != nullptr;
+    const std::string cfg = save("VESTIGE_CONFIG_DIR"), xdg = save("XDG_CONFIG_HOME"),
+                      home = save("HOME"), run = save("XDG_RUNTIME_DIR");
+    const bool hadXdg = std::getenv("XDG_CONFIG_HOME") != nullptr;
+    const bool hadHome = std::getenv("HOME") != nullptr;
+    const bool hadRun = std::getenv("XDG_RUNTIME_DIR") != nullptr;
+    unsetenv("VESTIGE_CONFIG_DIR");
+    unsetenv("XDG_CONFIG_HOME");
+    unsetenv("HOME");
+    setenv("XDG_RUNTIME_DIR", "/run/user/4242", 1);
+    const fs::path withRuntime = ConfigPath::getConfigDir();
+    unsetenv("XDG_RUNTIME_DIR");
+    const fs::path without = ConfigPath::getConfigDir();
+    if (hadCfg) setenv("VESTIGE_CONFIG_DIR", cfg.c_str(), 1);
+    if (hadXdg) setenv("XDG_CONFIG_HOME", xdg.c_str(), 1);
+    if (hadHome) setenv("HOME", home.c_str(), 1);
+    if (hadRun) setenv("XDG_RUNTIME_DIR", run.c_str(), 1);
+
+    EXPECT_EQ(withRuntime, fs::path("/run/user/4242") / "vestige");
+    EXPECT_NE(without, fs::path("/tmp") / "vestige");
+}
+#endif

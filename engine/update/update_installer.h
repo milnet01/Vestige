@@ -99,4 +99,11 @@ bool openInBrowser(const std::string& url);
 ///        once this build has reached its first frame. No-op elsewhere.
 void cleanupAfterUpdate(InstallKind kind, const std::filesystem::path& installDir);
 
+/// @brief Removes what a failed or interrupted update left behind: the
+///        `.vestige-update-*` temp files beside the AppImage and the
+///        `<install>.update-*` staging folders beside a Windows install.
+///        Either path may be empty.
+void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
+                           const std::filesystem::path& installDir);
+
 }  // namespace Vestige::Update

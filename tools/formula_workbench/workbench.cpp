@@ -46,6 +46,17 @@ inline long currentPid()
     return static_cast<long>(::getpid());
 #endif
 }
+
+/// Deletes a driver temp file and forgets its name.
+void removeTempCsv(std::string& path)
+{
+    if (!path.empty())
+    {
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        path.clear();
+    }
+}
 } // namespace
 
 Workbench::Workbench()
@@ -2156,17 +2167,8 @@ void Workbench::runLlmSuggestions()
     // and gets written / overwritten on every run; no persistence
     // concerns. Header: every variable name + "observed" as the
     // last column (matches the driver's loader expectations).
-    namespace fs = std::filesystem;
-    const auto csvPath = fs::temp_directory_path()
-                       / ("workbench_suggest_"
-                          + std::to_string(currentPid()) + ".csv");
+    std::ostringstream out;
     {
-        std::ofstream out(csvPath);
-        if (!out)
-        {
-            m_suggestionsError = "Cannot write temp CSV: " + csvPath.string();
-            return;
-        }
         // Union of variable names across all data points — handles the
         // (rare) case where different points have different variable
         // sets. Stable alphabetical order so the CSV is deterministic.
@@ -2198,8 +2200,21 @@ void Workbench::runLlmSuggestions()
         }
     }
 
+    if (m_suggestionsJob.isRunning())
+    {
+        m_suggestionsError = "A previous suggestion run is still in flight.";
+        return;
+    }
+    removeTempCsv(m_suggestionsCsv);
+    m_suggestionsCsv = writePrivateTempFile("workbench_suggest", ".csv", out.str());
+    if (m_suggestionsCsv.empty())
+    {
+        m_suggestionsError = "Cannot write temp CSV in the temp folder.";
+        return;
+    }
+    const std::string csvPath = m_suggestionsCsv;
     const std::string libJson = libraryToJsonString(m_library);
-    const std::vector<std::string> driverArgs{csvPath.string()};
+    const std::vector<std::string> driverArgs{csvPath};
 
     // W1 (1.10.0): driver call runs on a worker thread via
     // ``AsyncDriverJob``. The result is drained in
@@ -2209,14 +2224,11 @@ void Workbench::runLlmSuggestions()
     // is already disabled in this case, so this is belt-and-braces.
     if (!m_suggestionsJob.start(script, driverArgs, libJson))
     {
+        removeTempCsv(m_suggestionsCsv);
         m_suggestionsError = "A previous suggestion run is still in flight.";
         return;
     }
-
-    // Leave the temp CSV behind on disk — developers debugging a
-    // bad ranking sometimes want to re-run the driver manually
-    // against the exact same data. It's a few KB in /tmp; the OS
-    // cleans it up on next boot.
+    // The temp CSV is deleted when the job finishes (renderSuggestionsPanel).
 }
 
 void Workbench::renderSuggestionsPanel()
@@ -2231,6 +2243,7 @@ void Workbench::renderSuggestionsPanel()
     if (m_suggestionsJob.poll() == AsyncDriverJob::State::Done)
     {
         const auto result = m_suggestionsJob.takeResult();
+        removeTempCsv(m_suggestionsCsv);
         m_suggestionsError = llmRankFailureMessage(result);
         if (m_suggestionsError.empty())
         {
@@ -2414,17 +2427,8 @@ void Workbench::runPySR()
     // in stable alphabetical order, then "observed" as the last
     // column. Stable ordering matters so a fit on the same dataset
     // reproduces byte-identically.
-    namespace fs = std::filesystem;
-    const auto csvPath = fs::temp_directory_path()
-                       / ("workbench_pysr_"
-                          + std::to_string(currentPid()) + ".csv");
+    std::ostringstream out;
     {
-        std::ofstream out(csvPath);
-        if (!out)
-        {
-            m_pysrError = "Cannot write temp CSV: " + csvPath.string();
-            return;
-        }
         std::set<std::string> names;
         for (const auto& dp : m_dataPoints)
             for (const auto& [k, _] : dp.variables) names.insert(k);
@@ -2453,14 +2457,28 @@ void Workbench::runPySR()
         }
     }
 
+    if (m_pysrJob.isRunning())
+    {
+        m_pysrError = "A previous PySR run is still in flight.";
+        return;
+    }
+    removeTempCsv(m_pysrCsv);
+    m_pysrCsv = writePrivateTempFile("workbench_pysr", ".csv", out.str());
+    if (m_pysrCsv.empty())
+    {
+        m_pysrError = "Cannot write temp CSV in the temp folder.";
+        return;
+    }
+    const std::string csvPath = m_pysrCsv;
     const std::vector<std::string> driverArgs{
-        csvPath.string(),
+        csvPath,
         "--niterations",    std::to_string(m_pysrNiterations),
         "--max-complexity", std::to_string(m_pysrMaxComplexity),
     };
 
     if (!m_pysrJob.start(script, driverArgs, {}))
     {
+        removeTempCsv(m_pysrCsv);
         m_pysrError = "A previous PySR run is still in flight.";
         return;
     }
@@ -2559,6 +2577,7 @@ void Workbench::renderPySRPanel()
     if (m_pysrJob.poll() == AsyncDriverJob::State::Done)
     {
         const auto result = m_pysrJob.takeResult();
+        removeTempCsv(m_pysrCsv);
         // Make sure any final chunk emitted between the last drain
         // and Done lands in the panel. The result's stdout_text holds
         // the COMPLETE stream, including what was already drained, so

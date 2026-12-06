@@ -414,6 +414,7 @@ target_include_directories(vestige_tests SYSTEM PRIVATE
 target_compile_definitions(vestige_tests
     PRIVATE
         VESTIGE_REFERENCE_CASES_DIR="${CMAKE_SOURCE_DIR}/tools/formula_workbench/reference_cases"
+        VESTIGE_WORKBENCH_SCRIPTS_DIR="${CMAKE_SOURCE_DIR}/tools/formula_workbench/scripts"
         # Phase 10.9 Sh2/Sh3 — cloth shader-source parity tests read the GLSL
         # files to pin CPU/GPU intent (no GL context in the test binary, so
         # the shaders themselves are the spec for the parity contract).

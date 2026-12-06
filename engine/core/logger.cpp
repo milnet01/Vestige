@@ -5,6 +5,7 @@
 /// @brief Logger implementation with ring-buffer capture for editor console panel.
 #include "core/logger.h"
 
+#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -13,6 +14,14 @@
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <string>
+#include <vector>
+
+#ifndef _WIN32
+  #include <fcntl.h>
+  #include <sys/stat.h>
+  #include <unistd.h>
+#endif
 
 namespace Vestige
 {
@@ -84,6 +93,34 @@ void Logger::clearEntries()
     s_entries.clear();
 }
 
+// Keeps the newest Logger::kMaxLogFiles "vestige_*.log" files in @a directory
+// (the timestamped names sort oldest first) and removes the rest.
+static void pruneOldLogFiles(const std::string& directory)
+{
+    namespace fs = std::filesystem;
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(directory, ec))
+    {
+        const std::string name = entry.path().filename().string();
+        if (name.rfind("vestige_", 0) == 0 && name.size() > 12
+            && name.compare(name.size() - 4, 4, ".log") == 0)
+        {
+            names.push_back(name);
+        }
+    }
+    if (names.size() <= Logger::kMaxLogFiles)
+    {
+        return;
+    }
+    std::sort(names.begin(), names.end());
+    const std::size_t excess = names.size() - Logger::kMaxLogFiles;
+    for (std::size_t i = 0; i < excess; ++i)
+    {
+        fs::remove(fs::path(directory) / names[i], ec);
+    }
+}
+
 void Logger::openLogFile(const std::string& directory)
 {
     namespace fs = std::filesystem;
@@ -117,9 +154,23 @@ void Logger::openLogFile(const std::string& directory)
     filename << directory << "/vestige_"
              << std::put_time(&tm, "%Y%m%d_%H%M%S") << ".log";
 
+#ifndef _WIN32
+    // Create the file private to the user (0600) before the stream opens it;
+    // the stream then only truncates and writes.
+    {
+        const int fd = ::open(filename.str().c_str(),
+                              O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, S_IRUSR | S_IWUSR);
+        if (fd >= 0)
+        {
+            ::close(fd);
+        }
+    }
+#endif
+
     s_logFile.open(filename.str(), std::ios::out | std::ios::trunc);
     if (s_logFile.is_open())
     {
+        pruneOldLogFiles(directory);
         info("Log file opened: " + fileNameForLog(filename.str()));
     }
     else

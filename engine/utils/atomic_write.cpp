@@ -97,11 +97,14 @@ bool writeTempFileAndFlush(const fs::path& tmpPath,
                            Status& outFailure)
 {
     outFailure = Status::TempWriteFailed;
-    // O_WRONLY | O_CREAT | O_TRUNC — overwrite any stale .tmp.
+    // A stale .tmp (or a link at that name) is unlinked first; unlink never
+    // follows a link. The open is then exclusive and refuses a link, so the
+    // write can only land in a file created right here.
     // 0644 — user-readable/writable, group/other read-only.
+    ::unlink(tmpPath.c_str());
     int fd = ::open(
         tmpPath.c_str(),
-        O_WRONLY | O_CREAT | O_TRUNC,
+        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,
         S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
     if (fd < 0)
     {

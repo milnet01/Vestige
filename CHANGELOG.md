@@ -25,6 +25,17 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Security — files the engine and the Workbench create are private and cleaned up (3D_E-1264, 3D_E-1292, 3D_E-1298, 3D_E-1299)
+
+- **Log files are readable by their owner only**, on Linux, and only
+  the newest 20 are kept.
+- **Settings and update files are written without following a planted
+  link**, and the fallback settings folder is no longer shared `/tmp`.
+- **Leftovers from a failed update are removed at the next start.**
+- **The Formula Workbench's temporary data files are private and deleted
+  when the job ends**, and it no longer runs scripts found in the folder
+  it was started from.
+
 ### 2026-12-06 Security — physics, particles, water and scripts refuse unusable input (3D_E-1281, 3D_E-1283, 3D_E-1292, 3D_E-1293, 3D_E-1294, 3D_E-1299)
 
 - **A mesh whose indices point past its vertices is refused** by the BVH

@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -107,6 +108,54 @@ TEST_F(LogHygieneTest, ControlCharactersCannotForgeALineInTheLogFile)
     ASSERT_FALSE(fileText.empty());
     EXPECT_EQ(fileText.find("\n[Vestige][ERROR] forged"), std::string::npos);
     EXPECT_NE(fileText.find("forged line"), std::string::npos);
+}
+
+// C-325
+#ifndef _WIN32
+TEST_F(LogHygieneTest, LogFileIsPrivateToTheUser)
+{
+    Logger::openLogFile(m_dir.string());
+    Logger::closeLogFile();
+    int found = 0;
+    for (const auto& f : fs::directory_iterator(m_dir))
+    {
+        ++found;
+        const auto perms = fs::status(f.path()).permissions();
+        EXPECT_EQ(perms & (fs::perms::group_all | fs::perms::others_all), fs::perms::none);
+    }
+    EXPECT_EQ(found, 1);
+}
+#endif
+
+// C-325
+TEST_F(LogHygieneTest, OldLogFilesArePrunedToTheNewest)
+{
+    const int total = static_cast<int>(Logger::kMaxLogFiles) + 10;
+    for (int i = 0; i < total; ++i)
+    {
+        char name[64];
+        std::snprintf(name, sizeof(name), "vestige_20200101_%06d.log", i);
+        std::ofstream(m_dir / name) << "old";
+    }
+    std::ofstream(m_dir / "notes.txt") << "keep";
+    Logger::openLogFile(m_dir.string());
+    Logger::closeLogFile();
+
+    std::size_t logs = 0;
+    for (const auto& f : fs::directory_iterator(m_dir))
+    {
+        const std::string n = f.path().filename().string();
+        if (n.rfind("vestige_", 0) == 0)
+        {
+            ++logs;
+        }
+    }
+    EXPECT_EQ(logs, Logger::kMaxLogFiles);
+    EXPECT_FALSE(fs::exists(m_dir / "vestige_20200101_000000.log"));
+    char newest[64];
+    std::snprintf(newest, sizeof(newest), "vestige_20200101_%06d.log", total - 1);
+    EXPECT_TRUE(fs::exists(m_dir / newest));
+    EXPECT_TRUE(fs::exists(m_dir / "notes.txt"));
 }
 
 TEST_F(LogHygieneTest, OrdinaryTextIsUnchanged)

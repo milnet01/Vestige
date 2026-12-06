@@ -244,4 +244,13 @@ DriverProcess spawnDriverProcess(
 /// can emit a precise "install the driver" error before spawning.
 std::string findDriverScriptPath(const char* name);
 
+/// @brief Writes @a contents to a new file only the current user can read
+///        (mode 0600, created exclusively) and returns its path, or an empty
+///        string on failure. Lives under $XDG_RUNTIME_DIR when that names a
+///        folder, else the system temp folder. The caller deletes it.
+///        @a stem and @a extension (with its dot) shape the file name.
+std::string writePrivateTempFile(const std::string& stem,
+                                 const std::string& extension,
+                                 const std::string& contents);
+
 } // namespace Vestige

@@ -6,10 +6,13 @@
 #include "utils/config_path.h"
 
 #include <cstdlib>
+#include <string>
 
 #ifdef _WIN32
   #include <windows.h>
   #include <shlobj.h>
+#else
+  #include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -75,7 +78,14 @@ fs::path resolvePlatformConfigDir()
         return fs::path(home) / ".config" / kAppDirName;
     }
 
-    return fs::path("/tmp") / kAppDirName;
+    // Last resort: the per-user runtime folder, else a folder named for the
+    // user id, so the name is not one every local user shares.
+    const char* runtime = std::getenv("XDG_RUNTIME_DIR");
+    if (runtime != nullptr && runtime[0] != '\0')
+    {
+        return fs::path(runtime) / kAppDirName;
+    }
+    return fs::path("/tmp") / (std::string(kAppDirName) + "-" + std::to_string(::getuid()));
 }
 
 #endif

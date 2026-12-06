@@ -170,6 +170,54 @@ TEST_F(UpdateInstallerTest, CleanupRemovesOnlyTheOldWindowsFolder)
     EXPECT_FALSE(fs::exists(install.string() + ".old"));
 }
 
+// C-693
+#ifndef _WIN32
+TEST_F(UpdateInstallerTest, AppImageTempFileIsNotAPlantedLink)
+{
+    const fs::path image = m_root / "Vestige.AppImage";
+    write(image, "old");
+    const fs::path victim = m_root / "victim.txt";
+    write(victim, "precious");
+    fs::create_symlink(victim, m_root / ".vestige-update-0.1.76.part");
+    InstallContext ctx;
+    ctx.appimagePath = image;
+    ASSERT_EQ(installerFor(InstallKind::AppImage, ctx)->apply(bytes("new build"), "0.1.76"), "");
+    EXPECT_EQ(read(victim), "precious") << "the update wrote through a link at the temp name";
+    EXPECT_EQ(read(image), "new build");
+}
+#endif
+
+// C-694
+TEST_F(UpdateInstallerTest, SweepRemovesLeftoversFromFailedUpdates)
+{
+    const fs::path image = m_root / "Vestige.AppImage";
+    write(image, "old");
+    write(m_root / ".vestige-update-0.1.70.part", "half");
+    write(m_root / ".vestige-update-0.1.71-abc123.part", "half");
+    write(m_root / "notes.txt", "mine");
+    const fs::path install = m_root / "vestige";
+    fs::create_directories(install);
+    fs::create_directories(install.string() + ".update-0.1.70" );
+    write(install.string() + ".update-0.1.70/vestige.exe", "x");
+    fs::create_directories(m_root / "other.update-1");
+
+    sweepStaleUpdateFiles(image, install);
+
+    EXPECT_FALSE(fs::exists(m_root / ".vestige-update-0.1.70.part"));
+    EXPECT_FALSE(fs::exists(m_root / ".vestige-update-0.1.71-abc123.part"));
+    EXPECT_FALSE(fs::exists(install.string() + ".update-0.1.70"));
+    EXPECT_TRUE(fs::exists(image));
+    EXPECT_TRUE(fs::exists(install));
+    EXPECT_TRUE(fs::exists(m_root / "notes.txt"));
+    EXPECT_TRUE(fs::exists(m_root / "other.update-1"));
+}
+
+TEST_F(UpdateInstallerTest, SweepWithNoPathsDoesNothing)
+{
+    sweepStaleUpdateFiles({}, {});
+    SUCCEED();
+}
+
 TEST(UpdateRelaunch, DropsAppRunsAssetsPairAndKeepsTheUsersArguments)
 {
     const char* appdir = "/tmp/.mount_Vabc";

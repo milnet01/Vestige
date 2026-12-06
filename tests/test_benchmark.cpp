@@ -672,3 +672,50 @@ TEST(LlmRankFailureMessage, SuccessIsEmpty)
     result.exit_code = 0;
     EXPECT_TRUE(llmRankFailureMessage(result).empty());
 }
+
+// ---------------------------------------------------------------------------
+// C-336: temp files the workbench hands to its Python drivers
+// ---------------------------------------------------------------------------
+
+TEST(WorkbenchTempFile, IsPrivateExclusiveAndHoldsTheContents)
+{
+    const std::string a = writePrivateTempFile("workbench_test", ".csv", "x,observed\n1,2\n");
+    const std::string b = writePrivateTempFile("workbench_test", ".csv", "other");
+    ASSERT_FALSE(a.empty());
+    ASSERT_FALSE(b.empty());
+    EXPECT_NE(a, b);
+    std::ifstream in(a);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(text, "x,observed\n1,2\n");
+    const auto perms = std::filesystem::status(a).permissions();
+    namespace fs = std::filesystem;
+    EXPECT_EQ(perms & (fs::perms::group_all | fs::perms::others_all), fs::perms::none);
+    EXPECT_EQ(a.substr(a.size() - 4), ".csv");
+    std::error_code ec;
+    std::filesystem::remove(a, ec);
+    std::filesystem::remove(b, ec);
+}
+
+// C-359: drivers are found beside the executable or in the source tree,
+// never in whatever folder the program was started from.
+TEST(WorkbenchDriverLookup, IgnoresScriptsInTheCurrentFolder)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path()
+                       / ("vestige_driver_lookup_" + Vestige::Testing::vestigeTestStamp());
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "scripts");
+    std::ofstream(dir / "scripts" / "planted_driver.py") << "print('planted')\n";
+    fs::create_directories(dir / "tools" / "formula_workbench" / "scripts");
+    std::ofstream(dir / "tools" / "formula_workbench" / "scripts" / "planted_driver.py") << "x";
+    const fs::path before = fs::current_path();
+    fs::current_path(dir);
+    const std::string planted = findDriverScriptPath("planted_driver.py");
+    const std::string real = findDriverScriptPath("llm_rank.py");
+    fs::current_path(before);
+    fs::remove_all(dir, ec);
+
+    EXPECT_TRUE(planted.empty()) << "found a script in the current folder: " << planted;
+    EXPECT_FALSE(real.empty()) << "the shipped driver was not found from another folder";
+}

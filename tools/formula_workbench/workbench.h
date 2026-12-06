@@ -231,6 +231,7 @@ private:
     std::string     m_suggestionsOutput;  ///< Full markdown from the driver.
     std::string     m_suggestionsError;   ///< Short human-readable failure.
     AsyncDriverJob  m_suggestionsJob;     ///< Worker-thread wrapper around runDriverCaptured.
+    std::string     m_suggestionsCsv;     ///< Private temp CSV of the run in flight; deleted when it ends.
 
     /// @brief W3 (1.13.0) — rendered-markdown state.
     ///
@@ -259,6 +260,7 @@ private:
     std::string               m_pysrError;
     std::vector<PySREquation> m_pysrEquations;        ///< Populated on Done from the JSON tail.
     AsyncDriverJob            m_pysrJob;
+    std::string               m_pysrCsv;              ///< Private temp CSV of the run in flight; deleted when it ends.
     int                       m_pysrNiterations = 40;
     int                       m_pysrMaxComplexity = 20;
     void runPySR();

@@ -5,6 +5,7 @@
 /// @brief Centralized logging with severity levels and in-memory ring buffer for console panel.
 #pragma once
 
+#include <cstddef>
 #include <deque>
 #include <string>
 #include <vector>
@@ -83,6 +84,9 @@ public:
 
     /// @brief Flushes and closes the log file (called at engine shutdown).
     static void closeLogFile();
+
+    /// @brief Newest log files kept in the folder passed to openLogFile.
+    static constexpr std::size_t kMaxLogFiles = 20;
 
     /// @brief Returns only the file-name part of a path, for log messages
     /// (keeps folder names and user names out of logs).

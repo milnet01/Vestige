@@ -5359,6 +5359,13 @@ void Engine::tickUpdateStartup(float deltaTime)
     m_updateStartupDone = true;
     const Update::InstallKind kind = Update::detectInstall();
     Update::cleanupAfterUpdate(kind, executableDir());
+    {
+        const char* appimage = std::getenv("APPIMAGE");
+        Update::sweepStaleUpdateFiles(appimage != nullptr ? std::filesystem::path(appimage)
+                                                          : std::filesystem::path(),
+                                      kind == Update::InstallKind::WindowsZip ? executableDir()
+                                                                              : std::filesystem::path());
+    }
     if (shouldAskAboutUpdateChecks(updates, wizardDone))
     {
         dialog.askAboutAutomaticChecks();

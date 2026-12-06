@@ -30,6 +30,10 @@ target_link_libraries(formula_workbench PRIVATE
     implot_lib
 )
 
+target_compile_definitions(formula_workbench PRIVATE
+    VESTIGE_WORKBENCH_SCRIPTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/formula_workbench/scripts"
+)
+
 target_compile_options(formula_workbench PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang>:
         -Wall -Wextra -Wpedantic

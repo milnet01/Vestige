@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -659,11 +660,11 @@ namespace
 {
 
 // Locate the scripts directory relative to the executable. Tries
-// three candidate layouts in order:
+// these candidate layouts in order:
 //   1. Alongside the running binary (install layout).
-//   2. Source tree (development layout: tools/formula_workbench/scripts/).
-//   3. Current working directory.
-// First hit wins.
+//   2. Source tree (development layout: tools/formula_workbench/scripts/),
+//      found from the executable and from a compile-time source path.
+// The current folder is never searched. First hit wins.
 std::string findDriverScript(const char* name)
 {
     namespace fs = std::filesystem;
@@ -686,8 +687,11 @@ std::string findDriverScript(const char* name)
         search.push_back(exe.parent_path().parent_path()
                          / "tools" / "formula_workbench" / "scripts" / name);
     }
-    search.push_back(fs::path("tools/formula_workbench/scripts") / name);
-    search.push_back(fs::path("scripts") / name);
+#ifdef VESTIGE_WORKBENCH_SCRIPTS_DIR
+    // The source folder this build came from (set by CMake). Never the
+    // current folder: a script planted there would otherwise be run.
+    search.push_back(fs::path(VESTIGE_WORKBENCH_SCRIPTS_DIR) / name);
+#endif
 
     for (const auto& p : search)
     {
@@ -1107,6 +1111,61 @@ std::optional<int> runSuggestFormulasCli(int argc, char** argv)
 std::string findDriverScriptPath(const char* name)
 {
     return findDriverScript(name);
+}
+
+std::string writePrivateTempFile(const std::string& stem,
+                                 const std::string& extension,
+                                 const std::string& contents)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path dir;
+    if (const char* runtime = std::getenv("XDG_RUNTIME_DIR"))
+    {
+        if (runtime[0] != '\0' && fs::is_directory(runtime, ec))
+        {
+            dir = runtime;
+        }
+    }
+    if (dir.empty())
+    {
+        dir = fs::temp_directory_path(ec);
+        if (ec)
+        {
+            return {};
+        }
+    }
+    // mkstemps creates the file exclusively with mode 0600.
+    std::string pattern = (dir / (stem + "_XXXXXX" + extension)).string();
+    const int fd = mkstemps(pattern.data(), static_cast<int>(extension.size()));
+    if (fd < 0)
+    {
+        return {};
+    }
+    const char* data = contents.data();
+    std::size_t left = contents.size();
+    bool ok = true;
+    while (left > 0 && ok)
+    {
+        const ssize_t n = ::write(fd, data, left);
+        if (n < 0 && errno == EINTR)
+        {
+            continue;
+        }
+        ok = n > 0;
+        if (ok)
+        {
+            data += n;
+            left -= static_cast<std::size_t>(n);
+        }
+    }
+    ok = (::close(fd) == 0) && ok;
+    if (!ok)
+    {
+        fs::remove(pattern, ec);
+        return {};
+    }
+    return pattern;
 }
 
 std::string llmRankFailureMessage(const CapturedDriverOutput& result)
