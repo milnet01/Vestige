@@ -25,6 +25,18 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Added — Add Component, and IK, state machines, rigid bodies and joints are live (3D_E-1054, 3D_E-1055)
+
+- **The Inspector has an Add Component list** of every component type the
+  selected object does not have yet.
+- **Rigid bodies, joints, IK and animation state machines can be added,
+  are saved in the scene, and run when the scene runs.** Joints name the
+  other body by its entity ID; IK offers two-bone and look-at modes; state
+  machines move on by exit time only, since conditions have no editor yet.
+- **Their values from a scene file are checked**: a bad number falls back
+  to its default, shapes keep a positive size, joint axes are unit length,
+  and a state machine keeps at most 256 states and 1024 transitions.
+
 ### 2026-12-06 Fixed — music ducks under speech, and the fade curve and Doppler change what you hear (3D_E-1056, 3D_E-1057)
 
 - **A default `assets/audio/mix_graph.json` ships**: music drops under

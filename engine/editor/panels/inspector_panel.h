@@ -62,6 +62,9 @@ private:
     void drawRigidBody(Entity& entity);
     void drawClothComponent(Entity& entity);
     void drawPressurePlate(Entity& entity);
+    void drawJoint(Entity& entity);
+    void drawIK(Entity& entity);
+    void drawAnimationStateMachine(Entity& entity);
 
     MaterialPreview m_materialPreview;
 

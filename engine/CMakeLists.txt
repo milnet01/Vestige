@@ -141,6 +141,7 @@ set(ENGINE_SOURCES
     editor/panels/history_panel.cpp
     editor/panels/import_dialog.cpp
     editor/panels/inspector_panel.cpp
+    editor/panels/add_component.cpp
     editor/panels/asset_browser_panel.cpp
     editor/panels/sprite_panel.cpp
     editor/panels/tilemap_panel.cpp
@@ -207,6 +208,8 @@ set(ENGINE_SOURCES
     animation/easing.cpp
     animation/tween.cpp
     animation/ik_solver.cpp
+    animation/ik_component.cpp
+    animation/animation_state_machine_component.cpp
     animation/morph_target.cpp
     animation/sprite_animation.cpp
     # Phase 10.9 Slice 8 W12: animation zombie cluster relocated to
@@ -234,6 +237,8 @@ set(ENGINE_SOURCES
     physics/physics_world.cpp
     physics/static_collider_bodies.cpp
     physics/rigid_body.cpp
+    physics/joint_component.cpp
+    physics/physics_scene_sync.cpp
     physics/physics_character_controller.cpp
     physics/terrain_height_field.cpp
     physics/physics_constraint.cpp
@@ -301,6 +306,7 @@ set(ENGINE_SOURCES
     editor/tools/stair_tool.cpp
     editor/tools/path_tool.cpp
     utils/entity_serializer.cpp
+    utils/physics_animation_serializers.cpp
     utils/component_serializer_registry.cpp
     utils/material_library.cpp
     utils/material_json.cpp

@@ -4,6 +4,7 @@
 /// @file engine.cpp
 /// @brief Engine implementation — main loop and subsystem orchestration.
 #include "core/engine.h"
+#include "physics/physics_scene_sync.h"
 #include "core/system_events.h"
 #include "utils/path_sandbox.h"
 #include "utils/asset_path.h"
@@ -2013,6 +2014,10 @@ void Engine::run()
             {
                 gatherStaticColliders(*scene, m_colliders);
                 m_staticBodies.update(m_physicsWorld, m_colliders);
+
+                // Rigid bodies and joints added in the editor get their Jolt
+                // bodies and constraints here (3D_E-1054).
+                PhysicsSceneSync::step(*scene, m_physicsWorld);
             }
 
             // Pre-compute look + velocity once per frame for the

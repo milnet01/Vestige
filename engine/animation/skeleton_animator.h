@@ -161,6 +161,11 @@ public:
     /// @brief Resizes the morph weight array (call once when the target count is known).
     void setMorphTargetCount(int count);
 
+    /// @brief Joint transforms in model space, as of the last pose computed.
+    const std::vector<glm::mat4>& getJointGlobalTransforms() const { return m_globalTransforms; }
+
+    /// @brief Joint local rotations. IKComponent edits these, then asks for a recompute.
+    std::vector<glm::quat>& getLocalRotations() { return m_localRotations; }
 private:
     /// @brief Evaluates all channels of the current clip at the current time,
     /// then walks the joint hierarchy to compute global transforms and bone matrices.

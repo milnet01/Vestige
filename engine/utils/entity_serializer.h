@@ -23,6 +23,11 @@ namespace EntitySerializer
 /// @return JSON representation of the entity tree.
 nlohmann::json serializeEntity(const Entity& entity, const ResourceManager& resources);
 
+/// @brief Fills ComponentSerializerRegistry with the built-in component types
+///        (once). Serialising does this itself; the editor's Add Component
+///        list calls it so the list is complete before any save.
+void ensureBuiltinsRegistered();
+
 /// @brief Deserializes a JSON entity tree and adds it to the scene.
 /// @param j JSON data for the entity (and children).
 /// @param scene Target scene to create entities in.

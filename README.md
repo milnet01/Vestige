@@ -95,9 +95,9 @@ numbering.
 | Rendering (forward + PBR)| Complete      | PBR materials, IBL, POM, SSAO, bloom, tone mapping                    |
 | Shadows                  | Complete      | Cascaded shadow maps + point / spot shadows                           |
 | Global illumination      | Core complete | Baked SH probe grid + radiosity, plus real-time screen-space GI (SSGI) with froxel colour injection. World-space dynamic GI is next (`docs/research/gi_roadmap.md`) |
-| Editor (Phase 5)         | Complete      | Dockable ImGui editor, gizmos, undo/redo, console                     |
+| Editor (Phase 5)         | Complete      | Dockable ImGui editor, gizmos, undo/redo, console, Add Component      |
 | Particles / effects      | Complete      | GPU-instanced particle system                                         |
-| Animation                | Core complete | Skeletal animation, IK, state machines, morph targets live; motion matching / facial / lip-sync implemented, production wiring tracked in Phase 10.9 |
+| Animation                | Core complete | Skeletal animation, two-bone and look-at IK, state machines (exit-time transitions), morph targets live; motion matching / facial / lip-sync implemented, production wiring tracked in Phase 10.9 |
 | Physics                  | Core complete | Jolt rigid bodies, character controller, joints, XPBD cloth (CPU + GPU) live; ragdoll / fracture / grab implemented, wiring tracked in Phase 10.9 |
 | Audio                    | Complete      | OpenAL Soft 3D audio + streaming music, geometry-driven occlusion (sound is muffled by real walls) and convolution reverb with baked per-room acoustics on placed audio sources, procedural footsteps/impacts, loudness normalisation |
 | UI / HUD                 | Complete      | Menus, HUD, notifications, theme tokens, in-game screen state machine |

@@ -5,6 +5,8 @@
 /// @brief SkeletonAnimator component implementation.
 #include "animation/skeleton_animator.h"
 #include "animation/animation_sampler.h"
+#include "animation/ik_component.h"
+#include "scene/entity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -298,6 +300,16 @@ void SkeletonAnimator::update(float deltaTime)
     extractRootMotion(wrapOffset, wrapTurn);
 
     computeBoneMatrices();
+
+    // IK corrects the sampled pose, then the bone matrices are rebuilt from it.
+    if (Entity* owner = getOwner())
+    {
+        const IKComponent* ik = owner->getComponent<IKComponent>();
+        if (ik && ik->isEnabled() && ik->apply(*this))
+        {
+            computeBoneMatrices();
+        }
+    }
 
     // First update with a real pose: seed prev = current so frame 1 has zero pose motion.
     if (!m_prevPoseValid)

@@ -5,6 +5,7 @@
 /// @brief Inspector panel implementation — property editing for selected entities.
 #include "editor/panels/inspector_panel.h"
 #include "editor/panels/edit_tracker.h"
+#include "editor/panels/add_component.h"
 #include "editor/panels/water_presets.h"
 #include "editor/light_color.h"
 #include "editor/command_history.h"
@@ -23,6 +24,9 @@
 #include "physics/cloth_component.h"
 #include "scene/pressure_plate_component.h"
 #include "physics/rigid_body.h"
+#include "physics/joint_component.h"
+#include "animation/ik_component.h"
+#include "animation/animation_state_machine_component.h"
 #include "physics/fabric_material.h"
 #include "editor/commands/component_property_command.h"
 #include "editor/commands/particle_property_command.h"
@@ -286,6 +290,37 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
     if (entity->hasComponent<PressurePlateComponent>())
     {
         drawPressurePlate(*entity);
+    }
+
+    if (entity->hasComponent<JointComponent>())
+    {
+        drawJoint(*entity);
+    }
+    if (entity->hasComponent<IKComponent>())
+    {
+        drawIK(*entity);
+    }
+    if (entity->hasComponent<AnimationStateMachineComponent>())
+    {
+        drawAnimationStateMachine(*entity);
+    }
+
+    // --- Add Component (3D_E-1055) ---
+    if (m_resourceManager)
+    {
+        ImGui::Spacing();
+        ImGui::Separator();
+        if (ImGui::BeginCombo("##AddComponent", "Add Component..."))
+        {
+            for (const std::string& name : AddComponent::addableNames(*entity, *m_resourceManager))
+            {
+                if (ImGui::Selectable(name.c_str()))
+                {
+                    AddComponent::addByName(name, *entity, *m_resourceManager);
+                }
+            }
+            ImGui::EndCombo();
+        }
     }
 
     // --- Multi-selection info ---
@@ -1981,7 +2016,7 @@ void InspectorPanel::drawRigidBody(Entity& entity)
     }
     else
     {
-        ImGui::TextDisabled("No body (call createBody)");
+        ImGui::TextDisabled("No body yet (created when the scene runs)");
     }
 
     ImGui::Spacing();
@@ -2375,6 +2410,142 @@ void InspectorPanel::drawPressurePlate(Entity& entity)
         ImGui::TextDisabled("Inactive");
     }
 
+    ImGui::Spacing();
+}
+
+} // namespace Vestige
+
+namespace Vestige
+{
+
+// ---------------------------------------------------------------------------
+// Joint, IK and animation state machine (3D_E-1054). Edits are direct, without undo.
+// ---------------------------------------------------------------------------
+
+void InspectorPanel::drawJoint(Entity& entity)
+{
+    auto* joint = entity.getComponent<JointComponent>();
+    if (!joint || !drawComponentHeader("Joint"))
+    {
+        return;
+    }
+    static const char* kTypes[] = {"Hinge", "Fixed", "Distance", "Point", "Slider"};
+    int type = static_cast<int>(joint->type);
+    if (ImGui::Combo("Type", &type, kTypes, 5))
+    {
+        joint->type = static_cast<ConstraintType>(type);
+    }
+    int other = static_cast<int>(joint->connectedEntityId);
+    if (ImGui::InputInt("Connected entity ID (0 = world)", &other))
+    {
+        joint->connectedEntityId = static_cast<uint32_t>(std::max(other, 0));
+    }
+    ImGui::DragFloat3("Pivot offset", &joint->pivotOffset.x, 0.05f);
+    ImGui::DragFloat3("Axis", &joint->axis.x, 0.01f);
+    ImGui::DragFloat("Limit min", &joint->limitMin, 1.0f);
+    ImGui::DragFloat("Limit max", &joint->limitMax, 1.0f);
+    ImGui::DragFloat("Break force (N, 0 = never)", &joint->breakForce, 10.0f, 0.0f, 1.0e7f);
+    ImGui::TextDisabled(joint->isCreated() ? "Joint active"
+                                           : "Needs a RigidBody here (and on the other entity)");
+    ImGui::Spacing();
+}
+
+void InspectorPanel::drawIK(Entity& entity)
+{
+    auto* ik = entity.getComponent<IKComponent>();
+    if (!ik || !drawComponentHeader("IK"))
+    {
+        return;
+    }
+    int mode = static_cast<int>(ik->mode);
+    static const char* kModes[] = {"Two-bone", "Look-at"};
+    if (ImGui::Combo("Mode", &mode, kModes, 2))
+    {
+        ik->mode = static_cast<IKComponent::Mode>(mode);
+    }
+    auto text = [](const char* label, std::string& value)
+    {
+        char buf[128];
+        std::strncpy(buf, value.c_str(), sizeof(buf) - 1);
+        buf[sizeof(buf) - 1] = '\0';
+        if (ImGui::InputText(label, buf, sizeof(buf)))
+        {
+            value = buf;
+        }
+    };
+    text("Start joint", ik->startJoint);
+    if (ik->mode == IKComponent::Mode::TWO_BONE)
+    {
+        text("Mid joint", ik->midJoint);
+        text("End joint", ik->endJoint);
+        ImGui::DragFloat3("Pole vector", &ik->poleVector.x, 0.01f);
+    }
+    else
+    {
+        ImGui::DragFloat("Max angle", &ik->maxAngleDeg, 1.0f, 1.0f, 180.0f);
+    }
+    int target = static_cast<int>(ik->targetEntityId);
+    if (ImGui::InputInt("Target entity ID (0 = fixed point)", &target))
+    {
+        ik->targetEntityId = static_cast<uint32_t>(std::max(target, 0));
+    }
+    if (ik->targetEntityId == 0)
+    {
+        ImGui::DragFloat3("Target position", &ik->targetPosition.x, 0.05f);
+    }
+    ImGui::SliderFloat("Weight", &ik->weight, 0.0f, 1.0f);
+    ImGui::TextDisabled("Needs a SkeletonAnimator on this entity");
+    ImGui::Spacing();
+}
+
+void InspectorPanel::drawAnimationStateMachine(Entity& entity)
+{
+    auto* sm = entity.getComponent<AnimationStateMachineComponent>();
+    if (!sm || !drawComponentHeader("Animation State Machine"))
+    {
+        return;
+    }
+    bool changed = false;
+    for (size_t i = 0; i < sm->states.size(); ++i)
+    {
+        ImGui::PushID(static_cast<int>(i));
+        AnimState& s = sm->states[i];
+        char buf[64];
+        std::strncpy(buf, s.name.c_str(), sizeof(buf) - 1);
+        buf[sizeof(buf) - 1] = '\0';
+        if (ImGui::InputText("State", buf, sizeof(buf)))
+        {
+            s.name = buf;
+            changed = true;
+        }
+        changed |= ImGui::InputInt("Clip index", &s.clipIndex);
+        changed |= ImGui::DragFloat("Speed", &s.playbackSpeed, 0.01f, 0.0f, 10.0f);
+        changed |= ImGui::Checkbox("Loop", &s.loop);
+        ImGui::PopID();
+    }
+    if (ImGui::Button("Add state"))
+    {
+        AnimState s;
+        s.name = "State " + std::to_string(sm->states.size());
+        s.clipIndex = static_cast<int>(sm->states.size());
+        sm->states.push_back(s);
+        if (sm->states.size() > 1)
+        {
+            AnimTransition t;
+            t.fromState = static_cast<int>(sm->states.size()) - 2;
+            t.toState = static_cast<int>(sm->states.size()) - 1;
+            t.exitTime = 1.0f;  // plays each clip through, then moves on
+            sm->transitions.push_back(t);
+        }
+        changed = true;
+    }
+    if (changed)
+    {
+        sm->rebuild();
+    }
+    ImGui::TextDisabled("%s", sm->machine().isRunning()
+        ? ("Playing: " + sm->machine().getCurrentStateName()).c_str()
+        : "Needs a SkeletonAnimator on this entity");
     ImGui::Spacing();
 }
 

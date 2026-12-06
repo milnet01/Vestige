@@ -296,6 +296,8 @@ add_executable(vestige_tests
     test_engine_paths.cpp
     test_component_clone.cpp
     test_entity_serializer_registry.cpp
+    test_add_component.cpp
+    test_physics_animation_components.cpp
     test_atomic_write_routing.cpp
     test_path_sandbox.cpp
     test_asset_path.cpp

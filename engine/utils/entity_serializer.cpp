@@ -11,6 +11,7 @@
 /// their own entries before calling `serializeEntity` /
 /// `deserializeEntity`.
 #include "utils/entity_serializer.h"
+#include "utils/physics_animation_serializers.h"
 #include "audio/acoustic_probe_component.h"
 #include "audio/audio_source_component.h"
 #include "audio/reverb_zone_component.h"
@@ -770,7 +771,7 @@ static void deserializeAcousticProbe(const json& j, Entity& entity, ResourceMana
 // ComponentSerializerRegistry entry. The registration order also
 // determines the order keys appear in the serialised `components`
 // dict — new types should append rather than insert.
-static void ensureBuiltinsRegistered()
+void ensureBuiltinsRegistered()
 {
     static std::once_flag flag;
     std::call_once(flag, []()
@@ -875,6 +876,8 @@ static void ensureBuiltinsRegistered()
             },
             deserializeAcousticProbe
         });
+
+        registerPhysicsAnimationSerializers(reg);
     });
 }
 
