@@ -13398,7 +13398,7 @@ until every batch is done.
     Fix: Time it first; if large, save the baked grid to disk or move
     the SH projection to the GPU.
   - C-325 — security hardening; details private until fixed (SECURITY.md).
-  - C-340 — security hardening; details private until fixed (SECURITY.md).
+  - C-340 — security hardening; fixed 2026-12-06 (git log --grep=C-340).
   - C-367 app/CMakeLists.txt:40 — cmake --install installs a desktop
     file naming Icon=vestige and MimeType=application/x-vestige-scene,
     but installs neither the icon nor a MIME definition. Fix: Install
@@ -14164,7 +14164,7 @@ until every batch is done.
     to the snapshot.
   - C-327 — security hardening; details private until fixed (SECURITY.md).
   - C-328 — security hardening; details private until fixed (SECURITY.md).
-  - C-341 — security hardening; details private until fixed (SECURITY.md).
+  - C-341 — security hardening; fixed 2026-12-06 (git log --grep=C-341).
   - C-454 engine/experimental/animation/audio_analyzer.cpp:141 —
     Hand-tuned viseme thresholds (centroid/RMS cut-offs here and at :92,
     :129-158; Fix: Add the TODO comment next to each hand-coded
@@ -14903,7 +14903,7 @@ until every batch is done.
 - 📋 [3D_E-1291] **Review 2026-12-03: 18 small code findings in the resources, loaders and utils (part 1 of 2).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
-  - C-195 — security hardening; details private until fixed (SECURITY.md).
+  - C-195 — security hardening; fixed 2026-12-06 (git log --grep=C-195).
   - C-267 engine/utils/atomic_write.cpp:232 — Every writer of a target
     uses the same <target>.tmp, opened with O_TRUNC, so two concurrent
     writers can interleave and the rename can publish a mixed file,
@@ -14923,9 +14923,9 @@ until every batch is done.
     array is copy-assigned at every recursion level; Fix: Use std::move
     on all three assignments.
   - C-332 — security hardening; details private until fixed (SECURITY.md).
-  - C-350 — security hardening; details private until fixed (SECURITY.md).
+  - C-350 — security hardening; fixed 2026-12-06 (git log --grep=C-350).
   - C-351 — security hardening; fixed 2026-12-06 (git log --grep=C-351).
-  - C-352 — security hardening; details private until fixed (SECURITY.md).
+  - C-352 — security hardening; fixed 2026-12-06 (git log --grep=C-352).
   - C-525 engine/resource/resource_manager.cpp:360 — A
     `__builtin_plane_<size>` key from a scene accepts nan, inf and
     negative sizes; Fix: Reject non-finite or <= 0 sizes and fall back
@@ -15067,7 +15067,7 @@ until every batch is done.
     set and use it for both the duplicate check and the connection-end
     checks.
   - C-331 — security hardening; details private until fixed (SECURITY.md).
-  - C-346 — security hardening; details private until fixed (SECURITY.md).
+  - C-346 — security hardening; fixed 2026-12-06 (git log --grep=C-346).
   - C-347 — security hardening; fixed 2026-12-06 (git log --grep=C-347).
   - C-532 engine/scripting/blackboard.cpp:101 — The spec says a full
     blackboard refuses new keys silently, but the code logs a warning.
@@ -15161,7 +15161,7 @@ until every batch is done.
     and audio once each, and reverb once or twice, even with no audio
     components. Fix: Share one per-frame list of audio-source entities
     (ambient looks for a different component and needs its own list).
-  - C-709 — security hardening; details private until fixed (SECURITY.md).
+  - C-709 — security hardening; fixed 2026-12-06 (git log --grep=C-709).
   **Layman:** Small code problems found in the systems, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
