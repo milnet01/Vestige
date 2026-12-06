@@ -5,6 +5,7 @@
 /// @brief XPBD cloth simulation implementation.
 #include "physics/cloth_simulator.h"
 #include "physics/cloth_mesh_collider.h"
+#include "core/logger.h"
 
 #include <algorithm>
 #include <cmath>
@@ -598,6 +599,12 @@ void ClothSimulator::addSphereCollider(const glm::vec3& center, float radius)
     {
         return;
     }
+    if (m_sphereColliders.size() >= static_cast<size_t>(MAX_SPHERE_COLLIDERS))
+    {
+        Logger::warning("[ClothSimulator] sphere collider cap reached ("
+                        + std::to_string(MAX_SPHERE_COLLIDERS) + "); dropping this one");
+        return;
+    }
     m_sphereColliders.push_back({center, radius});
 }
 
@@ -620,6 +627,12 @@ bool ClothSimulator::addPlaneCollider(const glm::vec3& normal, float offset)
 {
     float len = glm::length(normal);
     if (len < 1e-7f) return false;
+    if (m_planeColliders.size() >= static_cast<size_t>(MAX_PLANE_COLLIDERS))
+    {
+        Logger::warning("[ClothSimulator] plane collider cap reached ("
+                        + std::to_string(MAX_PLANE_COLLIDERS) + "); dropping this one");
+        return false;
+    }
     m_planeColliders.push_back({normal / len, offset});
     return true;
 }
@@ -631,6 +644,11 @@ void ClothSimulator::clearPlaneColliders()
 
 void ClothSimulator::addCylinderCollider(const glm::vec3& base, float radius, float height)
 {
+    if (m_cylinderColliders.size() >= static_cast<size_t>(MAX_CYLINDER_COLLIDERS))
+    {
+        Logger::warning("[ClothSimulator] cylinder collider cap reached; dropping this one");
+        return;
+    }
     m_cylinderColliders.push_back({base, std::max(0.0f, radius), std::max(0.0f, height)});
 }
 
@@ -641,6 +659,11 @@ void ClothSimulator::clearCylinderColliders()
 
 void ClothSimulator::addBoxCollider(const glm::vec3& min, const glm::vec3& max)
 {
+    if (m_boxColliders.size() >= static_cast<size_t>(MAX_BOX_COLLIDERS))
+    {
+        Logger::warning("[ClothSimulator] box collider cap reached; dropping this one");
+        return;
+    }
     m_boxColliders.push_back({glm::min(min, max), glm::max(min, max)});
 }
 
@@ -1425,6 +1448,11 @@ void ClothSimulator::addMeshCollider(ClothMeshCollider* collider)
 {
     if (collider != nullptr)
     {
+        if (m_meshColliders.size() >= static_cast<size_t>(MAX_MESH_COLLIDERS))
+        {
+            Logger::warning("[ClothSimulator] mesh collider cap reached; dropping this one");
+            return;
+        }
         m_meshColliders.push_back(collider);
     }
 }

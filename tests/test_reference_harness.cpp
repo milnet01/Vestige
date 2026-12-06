@@ -639,3 +639,30 @@ TEST(ReferenceCaseLoad, ReferenceFormulaParsesFromJson)
     EXPECT_EQ(c->reference_formula, "w9_decay_reference");
     std::filesystem::remove(path);
 }
+
+// A sweep with a tiny step or a huge count is bounded, not expanded without limit (C-335).
+TEST(ReferenceCaseSweep, OversizedSweepsAreBounded)
+{
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+
+    ReferenceCase c;
+    c.formula_name = "exponential_fog";
+    c.canonical_coefficients["density"] = 0.01f;
+
+    InputSweep fine;
+    fine.min = 0.0f;
+    fine.max = 100.0f;
+    fine.step = 0.001f;  // 100001 samples on one input
+    c.input_sweep["distance"] = fine;
+    EXPECT_LE(synthesizeDataset(c, library).size(), 10000u);
+
+    ReferenceCase product;
+    product.formula_name = "exponential_fog";
+    product.canonical_coefficients["density"] = 0.01f;
+    InputSweep a;
+    a.min = 0.0f; a.max = 1.0f; a.count = 400;
+    product.input_sweep["distance"] = a;
+    product.input_sweep["unused_input"] = a;  // 160000 combinations
+    EXPECT_LE(synthesizeDataset(product, library).size(), 100000u);
+}

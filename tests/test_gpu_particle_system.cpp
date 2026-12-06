@@ -623,3 +623,12 @@ TEST_F(GPUParticleEmitterTest, CloneKeepsOverLifetimeCurves)
         EXPECT_FLOAT_EQ(dst.speedKeyTimes[i], src.speedKeyTimes[i]);
     }
 }
+
+TEST(GPUParticleEmitterCapacity, IsClampedAndSharedByEveryInitPath)
+{
+    EXPECT_EQ(GPUParticleEmitter::capacityFor(0), 1000u);
+    EXPECT_EQ(GPUParticleEmitter::capacityFor(-5), 1000u);
+    EXPECT_EQ(GPUParticleEmitter::capacityFor(2500), 2500u);
+    EXPECT_EQ(GPUParticleEmitter::capacityFor(1'000'000'000),
+              static_cast<uint32_t>(ParticleEmitterConfig::MAX_PARTICLES));
+}

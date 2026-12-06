@@ -153,3 +153,17 @@ TEST(ColliderGeneratorTest, FromMesh)
     EXPECT_TRUE(found);
     EXPECT_NEAR(outDist, 0.1f, 1e-4f);
 }
+
+TEST(ClothMeshColliderTest, OutOfRangeIndexLeavesColliderUnbuilt)
+{
+    std::vector<glm::vec3> verts;
+    std::vector<uint32_t> indices;
+    makeQuad(verts, indices);
+    indices[1] = 99;  // the quad has only four vertices
+
+    ClothMeshCollider collider;
+    collider.build(verts.data(), verts.size(), indices.data(), indices.size());
+
+    EXPECT_FALSE(collider.isBuilt());
+    EXPECT_EQ(collider.getTriangleCount(), 0u);
+}

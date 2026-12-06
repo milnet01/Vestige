@@ -46,6 +46,16 @@ enum class ClothWindQuality
 /// the inspector / a preset can't burn a whole frame stepping the cloth.
 inline constexpr int MAX_SUBSTEPS = 64;
 
+/// @brief Most colliders of each kind a cloth backend holds. The GPU backend's
+/// uniform block sets the sphere and plane limits; the CPU backend uses the
+/// same numbers so a scene behaves alike on both. Cylinders and boxes are CPU
+/// only and take the sphere limit.
+inline constexpr int MAX_SPHERE_COLLIDERS = 32;
+inline constexpr int MAX_PLANE_COLLIDERS = 16;
+inline constexpr int MAX_CYLINDER_COLLIDERS = 32;
+inline constexpr int MAX_BOX_COLLIDERS = 32;
+inline constexpr int MAX_MESH_COLLIDERS = 32;
+
 /// @brief Hard upper bound on constraint-solver outer iterations per substep.
 ///
 /// Phase 10.9 Cl9. Each outer iteration is one full coloured-Gauss-Seidel sweep

@@ -26,6 +26,7 @@
 #include "core/logger.h"
 #include "utils/component_serializer_registry.h"
 #include "utils/material_json.h"
+#include "utils/json_number.h"
 #include "utils/mesh_recipe.h"
 #include "utils/path_sandbox.h"
 #include "utils/procedural_mesh.h"
@@ -374,18 +375,23 @@ static void applyParticleEmitter(const json& j, ParticleEmitterComponent& comp)
 {
     auto& cfg = comp.getConfig();
 
-    cfg.emissionRate = j.value("emissionRate", cfg.emissionRate);
-    cfg.maxParticles = std::clamp(j.value("maxParticles", cfg.maxParticles),
+    cfg.emissionRate = std::clamp(JsonNumber::valueOr(j, "emissionRate", cfg.emissionRate),
+                                  0.0f, ParticleEmitterConfig::MAX_EMISSION_RATE);
+    cfg.maxParticles = std::clamp(JsonNumber::valueOr(j, "maxParticles", cfg.maxParticles),
                                   1, ParticleEmitterConfig::MAX_PARTICLES);
-    cfg.looping = j.value("looping", cfg.looping);
-    cfg.duration = j.value("duration", cfg.duration);
+    cfg.looping = JsonNumber::valueOr(j, "looping", cfg.looping);
+    cfg.duration = JsonNumber::valueOr(j, "duration", cfg.duration);
 
-    cfg.startLifetimeMin = j.value("startLifetimeMin", cfg.startLifetimeMin);
-    cfg.startLifetimeMax = j.value("startLifetimeMax", cfg.startLifetimeMax);
-    cfg.startSpeedMin = j.value("startSpeedMin", cfg.startSpeedMin);
-    cfg.startSpeedMax = j.value("startSpeedMax", cfg.startSpeedMax);
-    cfg.startSizeMin = j.value("startSizeMin", cfg.startSizeMin);
-    cfg.startSizeMax = j.value("startSizeMax", cfg.startSizeMax);
+    cfg.startLifetimeMin = JsonNumber::valueOr(j, "startLifetimeMin", cfg.startLifetimeMin);
+    cfg.startLifetimeMax = JsonNumber::valueOr(j, "startLifetimeMax", cfg.startLifetimeMax);
+    cfg.startSpeedMin = JsonNumber::valueOr(j, "startSpeedMin", cfg.startSpeedMin);
+    cfg.startSpeedMax = JsonNumber::valueOr(j, "startSpeedMax", cfg.startSpeedMax);
+    cfg.startSizeMin = JsonNumber::valueOr(j, "startSizeMin", cfg.startSizeMin);
+    cfg.startSizeMax = JsonNumber::valueOr(j, "startSizeMax", cfg.startSizeMax);
+    // The spawn code draws between each pair, which needs min <= max.
+    if (cfg.startLifetimeMin > cfg.startLifetimeMax) std::swap(cfg.startLifetimeMin, cfg.startLifetimeMax);
+    if (cfg.startSpeedMin > cfg.startSpeedMax) std::swap(cfg.startSpeedMin, cfg.startSpeedMax);
+    if (cfg.startSizeMin > cfg.startSizeMax) std::swap(cfg.startSizeMin, cfg.startSizeMax);
     cfg.startColor = readVec4(j, "startColor", cfg.startColor);
 
     cfg.gravity = readVec3(j, "gravity", cfg.gravity);
@@ -394,42 +400,43 @@ static void applyParticleEmitter(const json& j, ParticleEmitterComponent& comp)
     {
         cfg.shape = stringToShape(j["shape"].get<std::string>());
     }
-    cfg.shapeRadius = j.value("shapeRadius", cfg.shapeRadius);
-    cfg.shapeConeAngle = j.value("shapeConeAngle", cfg.shapeConeAngle);
+    cfg.shapeRadius = JsonNumber::valueOr(j, "shapeRadius", cfg.shapeRadius);
+    cfg.shapeConeAngle = JsonNumber::valueOr(j, "shapeConeAngle", cfg.shapeConeAngle);
     cfg.shapeBoxSize = readVec3(j, "shapeBoxSize", cfg.shapeBoxSize);
 
     // Over-lifetime
-    cfg.useColorOverLifetime = j.value("useColorOverLifetime", false);
+    cfg.useColorOverLifetime = JsonNumber::valueOr(j, "useColorOverLifetime", false);
     if (j.contains("colorOverLifetime"))
     {
         cfg.colorOverLifetime = ColorGradient::fromJson(j["colorOverLifetime"]);
     }
 
-    cfg.useSizeOverLifetime = j.value("useSizeOverLifetime", false);
+    cfg.useSizeOverLifetime = JsonNumber::valueOr(j, "useSizeOverLifetime", false);
     if (j.contains("sizeOverLifetime"))
     {
         cfg.sizeOverLifetime = AnimationCurve::fromJson(j["sizeOverLifetime"]);
     }
 
-    cfg.useSpeedOverLifetime = j.value("useSpeedOverLifetime", false);
+    cfg.useSpeedOverLifetime = JsonNumber::valueOr(j, "useSpeedOverLifetime", false);
     if (j.contains("speedOverLifetime"))
     {
         cfg.speedOverLifetime = AnimationCurve::fromJson(j["speedOverLifetime"]);
     }
 
-    std::string blend = j.value("blendMode", std::string("additive"));
+    std::string blend = JsonNumber::valueOr(j, "blendMode", std::string("additive"));
     cfg.blendMode = (blend == "alphaBlend")
                         ? ParticleEmitterConfig::BlendMode::ALPHA_BLEND
                         : ParticleEmitterConfig::BlendMode::ADDITIVE;
 
-    cfg.texturePath = sanitizeAssetPath(j.value("texturePath", std::string("")), "texturePath");
+    cfg.texturePath = sanitizeAssetPath(JsonNumber::valueOr(j, "texturePath", std::string("")), "texturePath");
 
     // Light coupling
-    cfg.emitsLight = j.value("emitsLight", false);
+    cfg.emitsLight = JsonNumber::valueOr(j, "emitsLight", false);
     cfg.lightColor = readVec3(j, "lightColor", cfg.lightColor);
-    cfg.lightRange = j.value("lightRange", cfg.lightRange);
-    cfg.lightIntensity = j.value("lightIntensity", cfg.lightIntensity);
-    cfg.flickerSpeed = j.value("flickerSpeed", cfg.flickerSpeed);
+    cfg.lightRange = std::max(JsonNumber::valueOr(j, "lightRange", cfg.lightRange),
+                              ParticleEmitterConfig::MIN_LIGHT_RANGE);
+    cfg.lightIntensity = JsonNumber::valueOr(j, "lightIntensity", cfg.lightIntensity);
+    cfg.flickerSpeed = JsonNumber::valueOr(j, "flickerSpeed", cfg.flickerSpeed);
 }
 
 static void deserializeParticleEmitter(const json& j, Entity& entity, ResourceManager&)
@@ -489,7 +496,8 @@ static void applyWaterSurface(const json& j, WaterSurfaceComponent& comp)
 
     cfg.width = j.value("width", cfg.width);
     cfg.depth = j.value("depth", cfg.depth);
-    cfg.gridResolution = j.value("gridResolution", cfg.gridResolution);
+    cfg.gridResolution = WaterSurfaceConfig::clampGridResolution(
+        j.value("gridResolution", cfg.gridResolution));
     cfg.numWaves = std::clamp(j.value("numWaves", cfg.numWaves),
                               0, WaterSurfaceConfig::MAX_WAVES);
 

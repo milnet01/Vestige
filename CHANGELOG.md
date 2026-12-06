@@ -25,6 +25,19 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Security — physics, particles, water and scripts refuse unusable input (3D_E-1281, 3D_E-1283, 3D_E-1292, 3D_E-1293, 3D_E-1294, 3D_E-1299)
+
+- **A mesh whose indices point past its vertices is refused** by the BVH
+  and the cloth mesh collider.
+- **Cloth keeps at most as many colliders as the GPU path holds**; the
+  spatial hash and the terrain height field leave out non-finite values.
+- **Particle emitter and water settings from a scene file are made
+  usable**: rates and sizes are clamped, each min/max pair is put in order,
+  and numbers too large for a float are ignored.
+- **Script strings, the pin-name table and the Formula Workbench's
+  reference sweeps have limits**, and an OBJ file whose size cannot be
+  read is refused.
+
 ### 2026-12-06 Fixed — objects release what they hold, in the right order (3D_E-1266, 3D_E-1274, 3D_E-1277, 3D_E-1278, 3D_E-1283, 3D_E-1291, 3D_E-1292, 3D_E-1294)
 
 - **GL buffers and vertex arrays in debug drawing, the brush preview and

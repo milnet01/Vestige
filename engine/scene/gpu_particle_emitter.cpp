@@ -20,15 +20,20 @@ GPUParticleEmitter::GPUParticleEmitter()
 
 GPUParticleEmitter::~GPUParticleEmitter() = default;
 
+uint32_t GPUParticleEmitter::capacityFor(int maxParticles)
+{
+    if (maxParticles <= 0)
+    {
+        return 1000;
+    }
+    return static_cast<uint32_t>(std::min(maxParticles, ParticleEmitterConfig::MAX_PARTICLES));
+}
+
 bool GPUParticleEmitter::init(const std::string& shaderPath)
 {
     m_shaderPath = shaderPath;
 
-    uint32_t maxParticles = static_cast<uint32_t>(m_config.maxParticles);
-    if (maxParticles == 0)
-        maxParticles = 1000;
-
-    m_gpuInitialized = m_gpuSystem->init(shaderPath, maxParticles);
+    m_gpuInitialized = m_gpuSystem->init(shaderPath, capacityFor(m_config.maxParticles));
     if (!m_gpuInitialized)
     {
         Logger::warning("GPU particle system init failed — GPU path unavailable");
@@ -95,8 +100,11 @@ void GPUParticleEmitter::setConfig(const ParticleEmitterConfig& config)
     if (needsReinit && m_gpuInitialized && !m_shaderPath.empty())
     {
         m_gpuSystem->shutdown();
-        m_gpuInitialized = m_gpuSystem->init(m_shaderPath,
-                                             static_cast<uint32_t>(m_config.maxParticles));
+        m_gpuInitialized = m_gpuSystem->init(m_shaderPath, capacityFor(m_config.maxParticles));
+        if (!m_gpuInitialized)
+        {
+            Logger::warning("GPU particle system re-init failed — GPU path unavailable");
+        }
     }
 
     // Rebuild behaviors from config
@@ -163,8 +171,11 @@ void GPUParticleEmitter::restart()
     if (m_gpuInitialized && !m_shaderPath.empty())
     {
         m_gpuSystem->shutdown();
-        m_gpuInitialized = m_gpuSystem->init(m_shaderPath,
-                                             static_cast<uint32_t>(m_config.maxParticles));
+        m_gpuInitialized = m_gpuSystem->init(m_shaderPath, capacityFor(m_config.maxParticles));
+        if (!m_gpuInitialized)
+        {
+            Logger::warning("GPU particle system re-init failed — GPU path unavailable");
+        }
     }
 }
 

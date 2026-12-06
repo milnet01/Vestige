@@ -149,6 +149,9 @@ public:
 
     /// @brief Number of sphere colliders held.
     uint32_t getSphereColliderCount() const { return static_cast<uint32_t>(m_sphereColliders.size()); }
+    uint32_t getPlaneColliderCount() const { return static_cast<uint32_t>(m_planeColliders.size()); }
+    uint32_t getCylinderColliderCount() const { return static_cast<uint32_t>(m_cylinderColliders.size()); }
+    uint32_t getBoxColliderCount() const { return static_cast<uint32_t>(m_boxColliders.size()); }
 
     /// @brief Removes all sphere colliders.
     void clearSphereColliders() override;

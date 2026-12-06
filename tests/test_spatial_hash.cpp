@@ -7,6 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+#include <vector>
+
 using namespace Vestige;
 
 // ===========================================================================
@@ -105,4 +108,26 @@ TEST(SpatialHashTest, CellSizeStored)
     std::vector<glm::vec3> positions = {{0, 0, 0}};
     hash.build(positions.data(), positions.size(), 0.42f);
     EXPECT_NEAR(hash.getCellSize(), 0.42f, 1e-6f);
+}
+
+TEST(SpatialHashTest, NonFinitePositionsAreLeftOutOfTheHash)
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    std::vector<glm::vec3> positions = {
+        {0, 0, 0}, {nan, 0, 0}, {0.1f, 0, 0}, {0, inf, 0}
+    };
+
+    SpatialHash hash;
+    hash.build(positions.data(), positions.size(), 0.5f);
+    EXPECT_EQ(hash.getEntryCount(), 2u);
+
+    std::vector<uint32_t> result;
+    hash.query(positions[0], 1.0f, 0, result);
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_EQ(result[0], 2u);  // the original index, not a position in the pruned list
+
+    result.clear();
+    hash.query(positions[1], 1.0f, 1, result);  // a NaN query finds nothing
+    EXPECT_TRUE(result.empty());
 }

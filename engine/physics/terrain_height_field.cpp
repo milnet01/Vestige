@@ -10,6 +10,8 @@
 
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace Vestige
@@ -26,6 +28,21 @@ JPH::ShapeRefC createTerrainHeightFieldShape(const TerrainHeightFieldDesc& desc)
         Logger::warning("Terrain collider: malformed heightmap (" +
                         std::to_string(desc.heights01.size()) + " samples for side " +
                         std::to_string(desc.sampleCount) + ")");
+        return nullptr;
+    }
+
+    // Heights, spacing and scale come from files. Jolt is not asked to cope
+    // with a value that is not finite, or a spacing or scale that is not
+    // positive.
+    const auto finite = [](float v) { return std::isfinite(v); };
+    const bool valid = std::all_of(desc.heights01.begin(), desc.heights01.end(), finite)
+        && finite(desc.origin.x) && finite(desc.origin.z)
+        && desc.spacingX > 0.0f && finite(desc.spacingX)
+        && desc.spacingZ > 0.0f && finite(desc.spacingZ)
+        && desc.heightScale > 0.0f && finite(desc.heightScale);
+    if (!valid)
+    {
+        Logger::warning("Terrain collider: heights, spacing or height scale are not usable");
         return nullptr;
     }
 

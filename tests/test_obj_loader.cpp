@@ -4,6 +4,7 @@
 /// @file test_obj_loader.cpp
 /// @brief Unit tests for the ObjLoader (Wavefront OBJ parsing).
 #include "utils/obj_loader.h"
+#include "core/logger.h"
 #include "test_helpers.h"
 
 #include <gtest/gtest.h>
@@ -527,4 +528,26 @@ TEST(ObjLoaderTest, CWE_400_OverLongSingleLineIsRejected)
     EXPECT_FALSE(result);
     EXPECT_TRUE(vertices.empty());
     EXPECT_TRUE(indices.empty());
+}
+
+// A path whose size cannot be read (a directory here; a pipe or device in
+// practice) is refused instead of read with no size limit (C-711).
+TEST(ObjLoaderTest, UnreadableFileSizeIsRefused)
+{
+    Logger::clearEntries();
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    const std::string dir = std::filesystem::temp_directory_path().string();
+
+    EXPECT_FALSE(ObjLoader::load(dir, vertices, indices));
+
+    bool sawSizeError = false;
+    for (const auto& e : Logger::getEntries())
+    {
+        if (e.level == LogLevel::Error && e.message.find("Cannot read the size") != std::string::npos)
+        {
+            sawSizeError = true;
+        }
+    }
+    EXPECT_TRUE(sawSizeError);
 }

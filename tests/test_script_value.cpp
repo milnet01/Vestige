@@ -241,3 +241,17 @@ TEST(ScriptValueJson, BoolWrongTypeReturnsFalse)
     j["value"] = "not-a-bool";
     EXPECT_FALSE(ScriptValue::fromJson(j).asBool());
 }
+
+TEST(ScriptValueJson, StringValueIsClampedToTheStringLimit)
+{
+    nlohmann::json j;
+    j["type"] = "string";
+    j["value"] = std::string(100000, 'a');
+    auto v = ScriptValue::fromJson(j);
+    EXPECT_EQ(v.asString().size(), ScriptGraph::MAX_STRING_BYTES);
+
+    nlohmann::json any;
+    any["type"] = "any";
+    any["value"] = std::string(100000, 'b');
+    EXPECT_EQ(ScriptValue::fromJson(any).asString().size(), ScriptGraph::MAX_STRING_BYTES);
+}

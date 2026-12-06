@@ -20,12 +20,35 @@ static constexpr uint32_t HASH_P3 = 83492791u;
 // Build (counting-sort, O(N))
 // ---------------------------------------------------------------------------
 
+namespace
+{
+
+bool isFinitePosition(const glm::vec3& p)
+{
+    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+}
+
+} // namespace
+
 void SpatialHash::build(const glm::vec3* positions, size_t count, float cellSize)
 {
+    const size_t totalCount = count;
     m_positions = positions;
-    m_count = count;
     m_cellSize = std::max(cellSize, 1e-6f);
     m_invCellSize = 1.0f / m_cellSize;
+
+    // A particle whose position is not finite has no cell: leave it out.
+    // m_entries holds the original indices of the rest.
+    size_t usable = 0;
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (isFinitePosition(positions[i]))
+        {
+            ++usable;
+        }
+    }
+    count = usable;
+    m_count = count;
 
     // Use a prime table size >= 2× count to reduce hash collisions.
     // Small primes table for common sizes; fall back to 2*count+1 for large inputs.
@@ -51,8 +74,12 @@ void SpatialHash::build(const glm::vec3* positions, size_t count, float cellSize
     m_cellStart.assign(m_tableSize + 1, 0);
     m_entries.resize(count);
 
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = 0; i < totalCount; ++i)
     {
+        if (!isFinitePosition(positions[i]))
+        {
+            continue;
+        }
         glm::ivec3 cell = cellCoord(positions[i]);
         size_t h = hashCell(cell.x, cell.y, cell.z);
         m_cellStart[h]++;
@@ -74,8 +101,12 @@ void SpatialHash::build(const glm::vec3* positions, size_t count, float cellSize
     cursor.assign(m_cellStart.begin(), m_cellStart.begin() +
                   static_cast<ptrdiff_t>(m_tableSize));
 
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = 0; i < totalCount; ++i)
     {
+        if (!isFinitePosition(positions[i]))
+        {
+            continue;
+        }
         glm::ivec3 cell = cellCoord(positions[i]);
         size_t h = hashCell(cell.x, cell.y, cell.z);
         m_entries[cursor[h]] = static_cast<uint32_t>(i);
@@ -90,7 +121,7 @@ void SpatialHash::build(const glm::vec3* positions, size_t count, float cellSize
 void SpatialHash::query(const glm::vec3& position, float radius, uint32_t selfIndex,
                          std::vector<uint32_t>& result) const
 {
-    if (m_count == 0)
+    if (m_count == 0 || !isFinitePosition(position) || !std::isfinite(radius))
     {
         return;
     }
@@ -181,11 +212,13 @@ size_t SpatialHash::hashCell(int cx, int cy, int cz) const
 
 glm::ivec3 SpatialHash::cellCoord(const glm::vec3& pos) const
 {
-    return glm::ivec3(
-        static_cast<int>(std::floor(pos.x * m_invCellSize)),
-        static_cast<int>(std::floor(pos.y * m_invCellSize)),
-        static_cast<int>(std::floor(pos.z * m_invCellSize))
-    );
+    // Clamped first: converting a float outside the int range is undefined.
+    const auto toCell = [this](float v)
+    {
+        constexpr float kLimit = 1.0e9f;
+        return static_cast<int>(std::clamp(std::floor(v * m_invCellSize), -kLimit, kLimit));
+    };
+    return glm::ivec3(toCell(pos.x), toCell(pos.y), toCell(pos.z));
 }
 
 } // namespace Vestige

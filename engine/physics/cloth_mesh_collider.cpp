@@ -22,6 +22,12 @@ void ClothMeshCollider::build(const glm::vec3* vertices, size_t vertexCount,
     m_indices.assign(indices, indices + indexCount);
     m_bvh.build(m_vertices.data(), m_vertices.size(),
                 m_indices.data(), m_indices.size());
+    if (!m_bvh.isBuilt())
+    {
+        // The BVH refused the mesh (an index outside the vertices).
+        m_vertices.clear();
+        m_indices.clear();
+    }
 }
 
 void ClothMeshCollider::updateVertices(const glm::vec3* newPositions, size_t count)

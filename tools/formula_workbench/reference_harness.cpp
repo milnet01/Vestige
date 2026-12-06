@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <sstream>
 
@@ -144,6 +145,12 @@ loadReferenceCase(const std::string& path, std::string& errorOut)
 namespace
 {
 
+// A reference-case file is repo-authored, but a typo (a tiny step, a huge
+// count) must not run away: samples per input and total combinations are
+// bounded, and an input over the limit is swept as its first value only.
+constexpr double kMaxSweepSamplesPerInput = 10000.0;
+constexpr size_t kMaxSweepCombinations = 100000;
+
 // Recursively walk the sweep maps to generate a cartesian product of
 // input points. Each full combination becomes one DataPoint after
 // evaluating the formula at the canonical coefficients.
@@ -153,12 +160,26 @@ void sweepRecurse(
     std::map<std::string, float>& current,
     std::vector<std::map<std::string, float>>& out)
 {
+    if (out.size() >= kMaxSweepCombinations)
+    {
+        return;
+    }
     if (idx >= sweeps.size())
     {
         out.push_back(current);
         return;
     }
     const auto& [name, sweep] = sweeps[idx];
+    const auto tooManySamples = [&](double samples)
+    {
+        if (samples <= kMaxSweepSamplesPerInput)
+        {
+            return false;
+        }
+        std::cerr << "reference_harness: input '" << name
+                  << "' asks for too many samples; sweeping its first value only\n";
+        return true;
+    };
     if (!sweep.values.empty())
     {
         // Form 1: explicit value list.
@@ -167,6 +188,14 @@ void sweepRecurse(
             current[name] = v;
             sweepRecurse(sweeps, idx + 1, current, out);
         }
+    }
+    else if (sweep.step > 0.0f && sweep.max > sweep.min
+             && tooManySamples(
+                    (static_cast<double>(sweep.max) - static_cast<double>(sweep.min))
+                    / static_cast<double>(sweep.step) + 1.0))
+    {
+        current[name] = sweep.min;
+        sweepRecurse(sweeps, idx + 1, current, out);
     }
     else if (sweep.step > 0.0f && sweep.max > sweep.min)
     {
@@ -194,6 +223,12 @@ void sweepRecurse(
             current[name] = sweep.max;
             sweepRecurse(sweeps, idx + 1, current, out);
         }
+    }
+    else if (sweep.count >= 2 && sweep.max > sweep.min
+             && tooManySamples(static_cast<double>(sweep.count)))
+    {
+        current[name] = sweep.min;
+        sweepRecurse(sweeps, idx + 1, current, out);
     }
     else if (sweep.count >= 2 && sweep.max > sweep.min)
     {

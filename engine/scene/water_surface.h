@@ -32,6 +32,14 @@ struct WaterSurfaceConfig
     // Geometry
     float width = 10.0f;
     float depth = 10.0f;
+    static constexpr int MIN_GRID_RESOLUTION = 2;
+    static constexpr int MAX_GRID_RESOLUTION = 256;
+    /// @brief The grid size the mesh is really built with for a requested one.
+    static constexpr int clampGridResolution(int res)
+    {
+        return res < MIN_GRID_RESOLUTION ? MIN_GRID_RESOLUTION
+             : (res > MAX_GRID_RESOLUTION ? MAX_GRID_RESOLUTION : res);
+    }
     int gridResolution = 128;  ///< NxN vertices (higher = smoother wave displacement)
 
     // Waves (up to 4 summed sine waves)

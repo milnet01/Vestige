@@ -41,7 +41,7 @@ void WaterSurfaceComponent::rebuildMeshIfNeeded() const
     if (m_vao != 0
         && m_builtWidth == m_config.width
         && m_builtDepth == m_config.depth
-        && m_builtResolution == m_config.gridResolution)
+        && m_builtResolution == WaterSurfaceConfig::clampGridResolution(m_config.gridResolution))
     {
         return;  // Mesh is up to date
     }
@@ -68,9 +68,7 @@ void WaterSurfaceComponent::buildMesh() const
 {
     destroyMesh();
 
-    int res = m_config.gridResolution;
-    if (res < 2) res = 2;
-    if (res > 256) res = 256;
+    const int res = WaterSurfaceConfig::clampGridResolution(m_config.gridResolution);
 
     float halfW = m_config.width * 0.5f;
     float halfD = m_config.depth * 0.5f;

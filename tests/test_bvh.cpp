@@ -198,3 +198,21 @@ TEST(BVHTest, NormalFacesQueryPoint)
                      verts.data(), indices.data(), result);
     EXPECT_LT(result.normal.y, 0.0f);
 }
+
+// ===========================================================================
+// BVH — indices outside the vertex array are refused
+// ===========================================================================
+
+TEST(BVHBuild, OutOfRangeIndexIsRejected)
+{
+    std::vector<glm::vec3> verts;
+    std::vector<uint32_t> indices;
+    makeTriangle(verts, indices);
+    indices[2] = 7;  // the mesh has only three vertices
+
+    BVH bvh;
+    bvh.build(verts.data(), verts.size(), indices.data(), indices.size());
+
+    EXPECT_FALSE(bvh.isBuilt());
+    EXPECT_EQ(bvh.getTriangleCount(), 0u);
+}

@@ -5,6 +5,8 @@
 /// @brief AABB BVH construction (binned SAH), refit, and proximity queries.
 #include "physics/bvh.h"
 
+#include "core/logger.h"
+
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -26,7 +28,21 @@ void BVH::build(const glm::vec3* vertices, size_t vertexCount,
 
     if (m_triCount == 0 || vertices == nullptr || indices == nullptr || vertexCount == 0)
     {
+        m_triCount = 0;
         return;
+    }
+
+    // Every later pass indexes the vertex array with these, unchecked.
+    for (size_t i = 0; i < m_triCount * 3; ++i)
+    {
+        if (indices[i] >= vertexCount)
+        {
+            Logger::error("BVH: triangle index " + std::to_string(indices[i])
+                          + " is outside the " + std::to_string(vertexCount)
+                          + " vertices; mesh refused");
+            m_triCount = 0;
+            return;
+        }
     }
 
     // Compute per-triangle centroid and AABB

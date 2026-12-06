@@ -11,6 +11,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 using namespace Vestige;
 
 namespace
@@ -99,4 +101,38 @@ TEST_F(TerrainHeightFieldTest, SurfaceMatchesTheHeightmapOnASlope)
             << "x " << xy.x;
         EXPECT_NEAR(100.0f - hitDistance, xy.y, 0.05f) << "x " << xy.x;
     }
+}
+
+// Samples, spacing and height scale come from files, so values that are not
+// finite or not positive are refused before they reach Jolt (C-706).
+TEST_F(TerrainHeightFieldTest, NonFiniteOrNonPositiveInputsAreRefused)
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+
+    ASSERT_NE(createTerrainHeightFieldShape(makeDesc(flatMeadow01)), nullptr);  // the control case
+
+    TerrainHeightFieldDesc badSample = makeDesc(flatMeadow01);
+    badSample.heights01[10] = nan;
+    EXPECT_EQ(createTerrainHeightFieldShape(badSample), nullptr);
+
+    TerrainHeightFieldDesc infSample = makeDesc(flatMeadow01);
+    infSample.heights01[10] = inf;
+    EXPECT_EQ(createTerrainHeightFieldShape(infSample), nullptr);
+
+    TerrainHeightFieldDesc zeroSpacing = makeDesc(flatMeadow01);
+    zeroSpacing.spacingX = 0.0f;
+    EXPECT_EQ(createTerrainHeightFieldShape(zeroSpacing), nullptr);
+
+    TerrainHeightFieldDesc nanSpacing = makeDesc(flatMeadow01);
+    nanSpacing.spacingZ = nan;
+    EXPECT_EQ(createTerrainHeightFieldShape(nanSpacing), nullptr);
+
+    TerrainHeightFieldDesc negScale = makeDesc(flatMeadow01);
+    negScale.heightScale = -1.0f;
+    EXPECT_EQ(createTerrainHeightFieldShape(negScale), nullptr);
+
+    TerrainHeightFieldDesc badOrigin = makeDesc(flatMeadow01);
+    badOrigin.origin.x = inf;
+    EXPECT_EQ(createTerrainHeightFieldShape(badOrigin), nullptr);
 }

@@ -4,6 +4,7 @@
 /// @file script_value.cpp
 /// @brief ScriptValue implementation.
 #include "scripting/script_value.h"
+#include "scripting/script_graph.h"
 #include "utils/json_number.h"
 
 #include <array>
@@ -12,6 +13,23 @@
 
 namespace Vestige
 {
+
+namespace
+{
+
+/// A string read from a file, cut to the same limit as the other strings in a
+/// script file (ScriptGraph::MAX_STRING_BYTES).
+std::string clampedString(const nlohmann::json& val)
+{
+    std::string s = val.get<std::string>();
+    if (s.size() > ScriptGraph::MAX_STRING_BYTES)
+    {
+        s.resize(ScriptGraph::MAX_STRING_BYTES);
+    }
+    return s;
+}
+
+} // namespace
 
 // ---------------------------------------------------------------------------
 // Enum string conversions
@@ -379,7 +397,7 @@ ScriptValue ScriptValue::fromJson(const nlohmann::json& j)
                                                : ScriptValue(0.0f);
     }
     case ScriptDataType::STRING:
-        return val.is_string() ? ScriptValue(val.get<std::string>())
+        return val.is_string() ? ScriptValue(clampedString(val))
                                 : ScriptValue(std::string{});
     case ScriptDataType::VEC2:
         return readFloats(2, f) ? ScriptValue(glm::vec2(f[0], f[1]))
@@ -412,7 +430,7 @@ ScriptValue ScriptValue::fromJson(const nlohmann::json& j)
             float value = 0.0f;
             return JsonNumber::toFloat(val, value) ? ScriptValue(value) : ScriptValue(0.0f);
         }
-        if (val.is_string()) return ScriptValue(val.get<std::string>());
+        if (val.is_string()) return ScriptValue(clampedString(val));
         return ScriptValue(0.0f);
     }
 

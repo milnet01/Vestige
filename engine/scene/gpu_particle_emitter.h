@@ -50,6 +50,10 @@ public:
     /// @return True if GPU resources allocated successfully.
     bool init(const std::string& shaderPath);
 
+    /// @brief Pool capacity to give the GPU system for a configured maxParticles:
+    /// 0 or less means the default (1000); above MAX_PARTICLES is cut to it.
+    static uint32_t capacityFor(int maxParticles);
+
     /// @brief Per-frame update: handles emission timing and dispatches GPU pipeline.
     void update(float deltaTime) override;
 

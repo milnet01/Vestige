@@ -1164,3 +1164,23 @@ TEST(ClothSimulator, ConfigReportsTheCappedGrid_0874)
     EXPECT_EQ(sim.getConfig().width, sim.getGridWidth());
     EXPECT_EQ(sim.getConfig().height, sim.getGridHeight());
 }
+
+// Collider lists stop growing at the limits the GPU backend already enforces.
+TEST(ClothSimulator, ColliderCountsAreCappedAtTheGpuLimits)
+{
+    ClothSimulator sim;
+    sim.initialize(clothSmallConfig());
+
+    for (int i = 0; i < 1000; ++i)
+    {
+        sim.addSphereCollider(glm::vec3(static_cast<float>(i), 0.0f, 0.0f), 1.0f);
+        sim.addPlaneCollider(glm::vec3(0, 1, 0), static_cast<float>(i));
+        sim.addCylinderCollider(glm::vec3(static_cast<float>(i), 0, 0), 1.0f, 1.0f);
+        sim.addBoxCollider(glm::vec3(0.0f), glm::vec3(1.0f));
+    }
+
+    EXPECT_EQ(sim.getSphereColliderCount(), 32u);
+    EXPECT_EQ(sim.getPlaneColliderCount(), 16u);
+    EXPECT_LE(sim.getCylinderColliderCount(), 32u);
+    EXPECT_LE(sim.getBoxColliderCount(), 32u);
+}

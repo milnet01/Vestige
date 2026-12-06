@@ -49,6 +49,10 @@ PinId internPin(const std::string& name);
 /// debug logging. Returns an empty string for INVALID_PIN_ID or unknown ids.
 const std::string& pinName(PinId id);
 
+/// @brief Sets how many distinct pin names the table may hold; returns the
+/// previous limit. Names past the limit intern to INVALID_PIN_ID.
+size_t setInternedPinLimit(size_t limit);
+
 /// @brief Number of distinct pin names currently in the intern table
 /// (excluding the reserved index 0). Useful for diagnostics.
 size_t internedPinCount();

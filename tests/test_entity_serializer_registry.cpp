@@ -47,6 +47,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
+
 using namespace Vestige;
 using json = nlohmann::json;
 
@@ -690,4 +692,82 @@ TEST_F(EntitySerializerUnregisteredComponentWarning, UnsafeMeshKeyIsRefused)
 
     EXPECT_FALSE(firstWarningContaining("unsafe path rejected for mesh").empty())
         << "a mesh key that names a file outside the asset folder must be refused";
+}
+
+// ---------------------------------------------------------------------------
+// Float fields of a particle emitter and a water surface are checked on load
+// (C-345, C-707)
+// ---------------------------------------------------------------------------
+
+TEST(EntitySerializerRegistry, ParticleFloatsFromTheFileAreMadeUsable)
+{
+    json entityJson;
+    entityJson["name"] = "Sparks";
+    json& e = entityJson["components"]["ParticleEmitter"];
+    e["emissionRate"] = 1.0e30;
+    e["startLifetimeMin"] = 5.0;
+    e["startLifetimeMax"] = 1.0;
+    e["startSpeedMin"] = 9.0;
+    e["startSpeedMax"] = 2.0;
+    e["startSizeMin"] = 3.0;
+    e["startSizeMax"] = 0.5;
+    e["emitsLight"] = true;
+    e["lightRange"] = 0.0;
+
+    Scene scene("ParticleFloats");
+    ResourceManager resources;
+    Entity* host = EntitySerializer::deserializeEntity(entityJson, scene, resources);
+    ASSERT_NE(host, nullptr);
+    auto* emitter = host->getComponent<ParticleEmitterComponent>();
+    ASSERT_NE(emitter, nullptr);
+    const auto& cfg = emitter->getConfig();
+
+    EXPECT_LE(cfg.emissionRate, 100000.0f);
+    EXPECT_GE(cfg.emissionRate, 0.0f);
+    EXPECT_LE(cfg.startLifetimeMin, cfg.startLifetimeMax);
+    EXPECT_LE(cfg.startSpeedMin, cfg.startSpeedMax);
+    EXPECT_LE(cfg.startSizeMin, cfg.startSizeMax);
+    EXPECT_GT(cfg.lightRange, 0.0f);
+}
+
+TEST(EntitySerializerRegistry, ParticleNumbersTooLargeForAFloatAreNotUsed)
+{
+    json entityJson;
+    entityJson["name"] = "Sparks";
+    json& e = entityJson["components"]["ParticleEmitter"];
+    e["lightRange"] = 1.0e300;
+    e["shapeRadius"] = 1.0e300;
+    e["duration"] = -1.0e300;
+
+    Scene scene("ParticleHuge");
+    ResourceManager resources;
+    Entity* host = EntitySerializer::deserializeEntity(entityJson, scene, resources);
+    ASSERT_NE(host, nullptr);
+    auto* emitter = host->getComponent<ParticleEmitterComponent>();
+    ASSERT_NE(emitter, nullptr);
+    const auto& cfg = emitter->getConfig();
+
+    EXPECT_TRUE(std::isfinite(cfg.lightRange));
+    EXPECT_TRUE(std::isfinite(cfg.shapeRadius));
+    EXPECT_TRUE(std::isfinite(cfg.duration));
+}
+
+TEST(EntitySerializerRegistry, WaterGridResolutionFromTheFileIsClamped)
+{
+    for (int fromFile : {-7, 1, 512})
+    {
+        json entityJson;
+        entityJson["name"] = "Pond";
+        entityJson["components"]["WaterSurface"]["gridResolution"] = fromFile;
+
+        Scene scene("WaterGrid");
+        ResourceManager resources;
+        Entity* host = EntitySerializer::deserializeEntity(entityJson, scene, resources);
+        ASSERT_NE(host, nullptr);
+        auto* water = host->getComponent<WaterSurfaceComponent>();
+        ASSERT_NE(water, nullptr);
+        const int loaded = water->getConfig().gridResolution;
+        EXPECT_GE(loaded, 2) << fromFile;
+        EXPECT_LE(loaded, 256) << fromFile;
+    }
 }

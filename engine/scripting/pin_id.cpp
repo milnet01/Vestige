@@ -30,6 +30,14 @@ std::vector<std::string>& idToNameTable()
     return table;
 }
 
+/// @brief Most distinct names the table holds. Far above any real script set;
+/// it only stops a stream of generated names from growing the table forever.
+size_t& pinLimit()
+{
+    static size_t limit = 65536;
+    return limit;
+}
+
 } // namespace
 
 PinId internPin(const std::string& name)
@@ -47,6 +55,10 @@ PinId internPin(const std::string& name)
     }
 
     auto& i2n = idToNameTable();
+    if (i2n.size() - 1 >= pinLimit())
+    {
+        return INVALID_PIN_ID;  // table full: a new name is refused
+    }
     const auto id = static_cast<PinId>(i2n.size());
     i2n.push_back(name);
     n2i.emplace(name, id);
@@ -62,6 +74,13 @@ const std::string& pinName(PinId id)
     }
     static const std::string empty;
     return empty;
+}
+
+size_t setInternedPinLimit(size_t limit)
+{
+    const size_t previous = pinLimit();
+    pinLimit() = limit;
+    return previous;
 }
 
 size_t internedPinCount()

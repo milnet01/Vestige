@@ -186,7 +186,12 @@ bool ObjLoader::load(const std::string& filePath,
     {
         std::error_code ec;
         auto fileSize = std::filesystem::file_size(filePath, ec);
-        if (!ec && fileSize > 256 * 1024 * 1024)
+        if (ec)
+        {
+            Logger::error("Cannot read the size of OBJ file: " + filePath);
+            return false;
+        }
+        if (fileSize > 256 * 1024 * 1024)
         {
             Logger::error("OBJ file too large (" + std::to_string(fileSize / (1024 * 1024))
                 + " MB): " + filePath);

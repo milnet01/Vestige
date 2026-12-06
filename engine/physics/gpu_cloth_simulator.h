@@ -373,8 +373,8 @@ private:
     std::string m_shaderPath;
 
     // Collider state (CPU-mirror; uploaded to UBO when dirty).
-    static constexpr int MAX_GPU_SPHERE_COLLIDERS = 32;
-    static constexpr int MAX_GPU_PLANE_COLLIDERS  = 16;
+    static constexpr int MAX_GPU_SPHERE_COLLIDERS = MAX_SPHERE_COLLIDERS;
+    static constexpr int MAX_GPU_PLANE_COLLIDERS  = MAX_PLANE_COLLIDERS;
     std::vector<glm::vec4> m_sphereColliders;   // xyz=center, w=radius
     std::vector<glm::vec4> m_planeColliders;    // xyz=normal, w=offset
     float m_groundY         = -1000.0f;

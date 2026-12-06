@@ -4,6 +4,7 @@
 /// @file test_script_context.cpp
 /// @brief Unit tests for ScriptContext node execution and latent actions.
 #include "scripting/script_context.h"
+#include "scripting/pin_id.h"
 #include "scripting/script_graph.h"
 #include "scripting/script_instance.h"
 #include "scripting/node_type_registry.h"
@@ -451,4 +452,23 @@ TEST_F(ScriptContextTest, PureEvaluationStopsAtTheNodeLimit)
     ctx.readInput(*top, std::string("A"));
 
     EXPECT_LE(ctx.nodesExecuted(), ScriptContext::MAX_NODES_PER_CHAIN);
+}
+
+// The pin-name table has a fixed size; names past it are refused, not stored.
+TEST(PinIntern, TableStopsGrowingAtItsLimit)
+{
+    const size_t before = internedPinCount();
+    const size_t previousLimit = setInternedPinLimit(before + 5);
+
+    PinId last = INVALID_PIN_ID;
+    for (int i = 0; i < 50; ++i)
+    {
+        last = internPin("limit_test_pin_" + std::to_string(i));
+    }
+    EXPECT_EQ(internedPinCount(), before + 5);
+    EXPECT_EQ(last, INVALID_PIN_ID);
+    // A name already in the table still resolves.
+    EXPECT_NE(internPin("limit_test_pin_0"), INVALID_PIN_ID);
+
+    setInternedPinLimit(previousLimit);
 }
