@@ -1516,7 +1516,26 @@ TEST(SettingsApply, QualityPresetMediumKeepsSsaoBloomButStillFxaaAndNoHeavyPost)
     EXPECT_EQ(sink.tree, TreeQuality::Medium);             // T7: mid tree LOD switch distances
 }
 
-TEST(SettingsApply, QualityPresetHighAndUltraRenderIdenticallyInWave1)
+// 3D_E-1061: Ultra is a real step above High, not a copy of it. It renders
+// above native resolution (supersampling) for cards faster than the
+// default-quality target; every other option stays at High's value.
+TEST(SettingsApply, UltraRendersAboveHighNotIdenticalToIt)
+{
+    DisplaySettings high;
+    selectQualityPreset(high, QualityPreset::High);
+    DisplaySettings ultra;
+    selectQualityPreset(ultra, QualityPreset::Ultra);
+
+    EXPECT_GT(ultra.renderScale, high.renderScale);
+    EXPECT_FLOAT_EQ(ultra.renderScale, 1.25f);
+    EXPECT_NE(ultra.renderScale, high.renderScale);
+    // The pushed values never drop below High's.
+    EXPECT_EQ(ultra.graphics, high.graphics);
+    // The preset label survives so the next load re-derives the same row.
+    EXPECT_EQ(ultra.qualityPreset, QualityPreset::Ultra);
+}
+
+TEST(SettingsApply, QualityPresetHighAndUltraShareEveryRendererOption)
 {
     for (QualityPreset p : {QualityPreset::High, QualityPreset::Ultra})
     {
@@ -1524,7 +1543,8 @@ TEST(SettingsApply, QualityPresetHighAndUltraRenderIdenticallyInWave1)
         RecordingRendererQualitySink sink;
         selectAndApply(p, d, sink);
 
-        EXPECT_FLOAT_EQ(d.renderScale, 1.0f) << "preset " << qualityPresetLabel(p);
+        EXPECT_FLOAT_EQ(d.renderScale, p == QualityPreset::Ultra ? 1.25f : 1.0f)
+            << "preset " << qualityPresetLabel(p);
         EXPECT_EQ(sink.aa, AntiAliasMode::TAA) << "preset " << qualityPresetLabel(p);
         EXPECT_TRUE(sink.ssao);
         EXPECT_TRUE(sink.bloom);

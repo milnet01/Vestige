@@ -159,6 +159,35 @@ TEST_F(InspectorTransformUndoTest, DragIsOneStepBackToTheStart)
 // The Material section records an undo step when a widget inside it is
 // released. Clicking a slider without moving it released one too, so it left
 // a step that changed nothing: the next Undo seemed to do nothing.
+// 3D_E-1062: subsurface scattering (R3) had no editor control; the three
+// material values it reads were only reachable from a hand-written JSON.
+TEST_F(InspectorTransformUndoTest, MaterialPanelOffersSubsurfaceStrength)
+{
+    auto material = std::make_shared<Material>();
+    material->setType(MaterialType::PBR);
+    ASSERT_FLOAT_EQ(material->getSubsurfaceStrength(), 0.0f);
+    m_entity->addComponent<MeshRenderer>(nullptr, material);
+    ResourceManager resources;
+    m_panel.setResourceManager(&resources);
+    m_windowHeight = 1600.0f;
+    ImGui::GetIO().DisplaySize = ImVec2(640.0f, m_windowHeight);
+
+    frame();
+    ImGuiWindow* window = ImGui::FindWindowByName("inspector");
+    const ImGuiID id = ImHashStr("Subsurface Strength", 0, ImHashStr("Material", 0, window->ID));
+    std::optional<ImVec2> slider;
+    for (float y = 2.0f; y < m_windowHeight && !slider; y += 3.0f)
+    {
+        ImGui::GetIO().AddMousePosEvent(100.0f, y);
+        frame();
+        if (ImGui::GetHoveredID() == id) slider = ImVec2(100.0f, y);
+    }
+    ASSERT_TRUE(slider.has_value()) << "Subsurface Strength slider not found";
+
+    click(*slider);
+    EXPECT_GT(material->getSubsurfaceStrength(), 0.0f);
+}
+
 TEST_F(InspectorTransformUndoTest, MaterialClickThatEditedNothingRecordsNothing)
 {
     auto material = std::make_shared<Material>();

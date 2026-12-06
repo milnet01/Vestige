@@ -25,6 +25,21 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Fixed — 2D scenes draw and play, Ultra is above High, and two rendering features have editor controls (3D_E-1053, 3D_E-1061, 3D_E-1062)
+
+- **2D sprites and tilemaps draw, and the 2D player moves** (A/D or the
+  arrow keys, Space to jump) with the 2D camera following, in play mode.
+  2D objects are not yet saved with a scene (3D_E-1361).
+- **Ultra renders at 1.25× resolution**; every other setting matches
+  High. It is meant for cards faster than the RX 6600. The render-scale
+  slider now reaches 1.5.
+- **Materials have Subsurface Strength, Color and Thickness controls**,
+  and **Tools > Bake Global Illumination** sizes the probe grid to the
+  scene and bakes it. GPU compute particles and multi-draw rendering stay
+  engine-only (3D_E-1062).
+- **The README calls visual scripting an editor shell**, with authoring
+  and runtime planned under 3D_E-S0042.
+
 ### 2026-12-06 Added — Add Component, and IK, state machines, rigid bodies and joints are live (3D_E-1054, 3D_E-1055)
 
 - **The Inspector has an Add Component list** of every component type the

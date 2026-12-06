@@ -766,6 +766,27 @@ void InspectorPanel::drawMaterialPbr(Material& material)
         }
 
         drawTextureSlot("AO Map", material.getAoTexture());
+
+        // Subsurface scattering (R3): wax, leaves, skin, cloth. Strength 0
+        // keeps it off, so the controls cost nothing until used.
+        float subsurface = material.getSubsurfaceStrength();
+        if (ImGui::SliderFloat("Subsurface Strength", &subsurface, 0.0f, 1.0f))
+        {
+            material.setSubsurfaceStrength(subsurface);
+        }
+        if (subsurface > 0.0f)
+        {
+            glm::vec3 sssColor = material.getSubsurfaceColor();
+            if (ImGui::ColorEdit3("Subsurface Color", &sssColor.x))
+            {
+                material.setSubsurfaceColor(sssColor);
+            }
+            float sssThickness = material.getSubsurfaceThickness();
+            if (ImGui::SliderFloat("Subsurface Thickness", &sssThickness, 0.0f, 1.0f))
+            {
+                material.setSubsurfaceThickness(sssThickness);
+            }
+        }
     }
 
     // --- Clearcoat section ---

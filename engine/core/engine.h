@@ -231,6 +231,10 @@ private:
     void rebuildMeadowAfterReplacement();
     void setupMaterialDemoScene();  ///< Legacy PBR material-test cubes (CLI: --material-demo).
     void setupTabernacleScene();
+
+    /// @brief Bakes the SH probe grid and radiosity bounces for @p scene
+    /// (editor Tools menu; 3D_E-1062).
+    void bakeGlobalIllumination(Scene& scene);
     void setupVisualTestViewpoints();
     /// @brief Registers the --stills spots in place of the built-in viewpoints.
     /// @param groundHeight Terrain height at (x, z), for spots written "~h".
@@ -416,6 +420,7 @@ private:
     bool m_enableGameScreens = false;     ///< Slice 12.2 opt-in flag
     class SpriteSystem* m_spriteSystem = nullptr;  ///< Phase 9F 2D sprite pass
     class Physics2DSystem* m_physics2DSystem = nullptr;  ///< Phase 9F 2D physics
+    bool m_wasJump2DHeld = false;  ///< Edge detector for the 2D jump key
 
     SystemRegistry m_systemRegistry;
 

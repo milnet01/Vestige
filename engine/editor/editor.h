@@ -352,6 +352,7 @@ private:
     bool m_showAllLightGizmos = false; ///< Draw gizmos for all lights, not just selected.
     bool m_showPhysicsColliders = false; ///< Wireframe overlay of physics bodies and constraints.
     bool m_captureScreenshotRequested = false; ///< Menu-triggered screenshot request.
+    bool m_bakeGiRequested = false;            ///< Tools > Bake Global Illumination.
     bool m_fullscreenViewport = false; ///< Hide all panels for clean viewport.
 
     // Play mode render resolution
@@ -502,6 +503,14 @@ public:
         x0 = m_boxPickX0; y0 = m_boxPickY0;
         x1 = m_boxPickX1; y1 = m_boxPickY1;
         return true;
+    }
+
+    /// @brief Returns true (and resets) if Tools > Bake Global Illumination was chosen.
+    bool consumeBakeGiRequest()
+    {
+        bool r = m_bakeGiRequested;
+        m_bakeGiRequested = false;
+        return r;
     }
 
     /// @brief Returns true (and resets) if a screenshot was requested via menu.

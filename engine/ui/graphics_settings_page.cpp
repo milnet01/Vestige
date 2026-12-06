@@ -146,7 +146,7 @@ GraphicsSettingsPage buildGraphicsSettingsPage(UICanvas& canvas, const UITheme& 
     addRowLabels(*root, kRowLabels, std::size(kRowLabels), theme, text);
 
     auto preset = makeDropdown(kPresetOptions, theme, text, 0, kRowLabels[0]);
-    auto scale  = makeSlider(theme, text, 1, kRowLabels[1], 0.5f, 1.0f, 0.05f, percentText);
+    auto scale  = makeSlider(theme, text, 1, kRowLabels[1], 0.5f, 1.5f, 0.05f, percentText);
     auto antiAlias = makeDropdown(kAntiAliasOptions, theme, text, 2, kRowLabels[2]);
     auto ao        = makeCheckbox(theme, text, 3, kRowLabels[3]);
     auto bloom     = makeCheckbox(theme, text, 4, kRowLabels[4]);
@@ -236,7 +236,7 @@ GraphicsSettingsPage buildGraphicsSettingsPage(UICanvas& canvas, const UITheme& 
     {
         const DisplaySettings& d = ed->pending().display;
         page.preset->selectedIndex = indexOf(kPresets, d.qualityPreset);
-        page.renderScale->value = std::clamp(d.renderScale, 0.5f, 1.0f);
+        page.renderScale->value = std::clamp(d.renderScale, 0.5f, 1.5f);
         page.antiAlias->selectedIndex = indexOf(kAntiAliasModes, d.graphics.antiAlias);
         page.ambientOcclusion->checked = d.graphics.ambientOcclusion;
         page.bloom->checked = d.graphics.bloom;

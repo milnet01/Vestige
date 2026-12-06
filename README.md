@@ -104,12 +104,12 @@ numbering.
 | Navigation / pathfinding | Foundation    | Recast navmesh + Detour A*; AI state / editor tooling in follow-ons   |
 | Localization             | Complete      | UTF-8 text, multi-language string table, Hebrew / Greek / Latin with RTL, in-settings language picker |
 | Accessibility            | Complete      | Colour-blind modes, subtitles, remappable input bindings, photosensitive safety for bloom and particle flicker, reduce-motion |
-| Visual scripting         | Complete      | Phase 9E-1/9E-2/9E-3 shipped; node-graph editor (imgui-node-editor) with 70 registered node types |
+| Visual scripting         | Editor shell  | Node-graph editor (imgui-node-editor); authoring and runtime planned (3D_E-S0042) |
 | Formula Pipeline         | Complete      | Expression trees, workbench, C++/GLSL codegen, quality tiers          |
 | Terrain                  | Core complete | Heightmap terrain with PBR ground texturing; chunking + streaming pending |
 | Vegetation               | Core complete | GPU-generated grass (Bézier blades, ~1M blades, casts shadows), tree LOD/impostors; procedural plant growth planned |
 | Atmosphere / fog          | Complete      | Distance + height fog, sun inscatter, screen-space god rays, and volumetric (froxel) fog on the High preset |
-| Performance scaling       | Core complete | Low/Medium/High/Ultra quality presets, render-scale, FXAA + CAS, and a perf-regression gate. Weak-hardware tiers still being widened |
+| Performance scaling       | Core complete | Low/Medium/High/Ultra quality presets (Ultra renders at 1.25× for faster cards), render-scale, FXAA + CAS, and a perf-regression gate. Weak-hardware tiers still being widened |
 | AI assistance in editor  | Planned       | Phase 23 — design doc pending                                         |
 | Structural / attachments | Planned       | Phase 24 — design doc drafted                                         |
 | Networking / multiplayer | Planned       | Phase 20                                                              |

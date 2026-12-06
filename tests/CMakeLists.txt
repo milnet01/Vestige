@@ -366,6 +366,8 @@ add_executable(vestige_tests
     test_physics2d_system.cpp
     test_tilemap.cpp
     test_camera_2d.cpp
+    test_scene_2d_runtime.cpp
+    test_gi_bake_setup.cpp
     test_character_controller_2d.cpp
     test_game_templates_2d.cpp
     test_sprite_panel.cpp

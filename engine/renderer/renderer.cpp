@@ -3503,7 +3503,9 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
 
     // --- Scene pass: draw all opaque render items ---
     // MDI path: group batches by material, issue one glMultiDrawElementsIndirect per group.
-    // Falls back to legacy instanced/single-draw when MDI is unavailable.
+    // Staged behind m_mdiEnabled, which is false and has no setter, and nothing
+    // registers meshes in the mesh pool, so every frame takes the legacy
+    // instanced/single-draw path below (3D_E-1062, C-187).
     if (m_mdiEnabled && m_meshPool && m_meshPool->hasData() && m_indirectBuffer)
     {
         // Group batches by material pointer. Clear each inner vector (preserving
@@ -3524,9 +3526,9 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         m_sceneShader.setBool("u_useMDI", true);
         m_sceneShader.setBool("u_hasBones", false);  // MDI path doesn't support skinning
         // m_lastView, not the camera's own view: a probe capture passes a view
-        // override, and this path draws most static geometry. With the camera's
-        // view here every probe captured the main camera's picture on every
-        // face (3D_E-0735).
+        // override. With the camera's view here every probe captured the main
+        // camera's picture on every face (3D_E-0735). Not reached today: see
+        // the m_mdiEnabled note above.
         m_sceneShader.setMat4("u_view", m_lastView);
         m_sceneShader.setMat4("u_projection", m_lastProjection);
 

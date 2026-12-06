@@ -103,6 +103,12 @@ public:
     };
     static std::vector<Batch> buildBatches(const std::vector<SpriteDrawEntry>& entries);
 
+    /// @brief Builds one batch per visible TilemapComponent (3D_E-1053; no
+    /// production caller drew tilemaps before). Tiles sit behind every
+    /// sprite. Returns the number of tile instances added.
+    static std::size_t collectTilemapBatches(const Scene& scene,
+                                             std::vector<Batch>& out);
+
     /// @brief Phase 10.9 Slice 13 Pe2 — out-parameter overload that writes
     /// into a caller-provided vector so the per-frame `render()` path can
     /// reuse a member vector instead of returning by value (heap allocation
@@ -122,6 +128,7 @@ private:
     // a fresh `std::vector` every frame at 60 Hz.
     std::vector<SpriteDrawEntry> m_entriesScratch;
     std::vector<Batch>           m_batchesScratch;
+    std::vector<Batch>           m_spriteBatchesScratch;
 };
 
 } // namespace Vestige

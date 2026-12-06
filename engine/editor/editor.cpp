@@ -613,6 +613,13 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
 
             if (ImGui::BeginMenu("Tools"))
             {
+                // Probe grid + multi-bounce radiosity for the open scene
+                // (3D_E-1062); before this only the Tabernacle demo baked it.
+                if (ImGui::MenuItem("Bake Global Illumination"))
+                {
+                    m_bakeGiRequested = true;
+                }
+                ImGui::Separator();
                 // The game-UI inspector and theme editor (3D_E-1063).
                 m_panelRegistry.drawMenuToggle(m_uiLayoutPanel);
                 ImGui::Separator();

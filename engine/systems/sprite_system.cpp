@@ -11,6 +11,8 @@
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
 #include "scene/sprite_component.h"
+#include "scene/tilemap_component.h"
+#include "renderer/tilemap_renderer.h"
 
 #include <algorithm>
 
@@ -101,13 +103,20 @@ void SpriteSystem::render(const glm::mat4& viewProj)
     // already-sized buffer with zero allocations.
     m_entriesScratch.clear();
     collectVisible(*scene, m_entriesScratch);
-    if (m_entriesScratch.empty())
+    sortDrawList(m_entriesScratch);
+
+    // Tilemaps first: they sit behind every sprite.
+    m_batchesScratch.clear();
+    collectTilemapBatches(*scene, m_batchesScratch);
+    buildBatches(m_entriesScratch, m_spriteBatchesScratch);
+    for (auto& b : m_spriteBatchesScratch)
+    {
+        m_batchesScratch.push_back(std::move(b));
+    }
+    if (m_batchesScratch.empty())
     {
         return;
     }
-    sortDrawList(m_entriesScratch);
-
-    buildBatches(m_entriesScratch, m_batchesScratch);
 
     m_renderer.begin(viewProj);
     for (const auto& batch : m_batchesScratch)
@@ -121,6 +130,35 @@ void SpriteSystem::render(const glm::mat4& viewProj)
                              batch.pass == SpritePass::Transparent);
     }
     m_renderer.end();
+}
+
+std::size_t SpriteSystem::collectTilemapBatches(const Scene& scene,
+                                               std::vector<Batch>& out)
+{
+    std::size_t added = 0;
+    scene.forEachEntity([&](const Entity& e)
+    {
+        if (!e.isActive() || !e.isVisible())
+        {
+            return;
+        }
+        const auto* tm = e.getComponent<TilemapComponent>();
+        if (!tm || !tm->isEnabled())
+        {
+            return;
+        }
+        Batch batch;
+        const SpriteAtlas* atlas = buildTilemapInstances(
+            *tm, e.getWorldMatrix(), kSpriteDepthMin, batch.instances);
+        if (atlas)
+        {
+            batch.atlas = atlas;
+            batch.pass = SpritePass::Transparent;
+            added += batch.instances.size();
+            out.push_back(std::move(batch));
+        }
+    });
+    return added;
 }
 
 std::size_t SpriteSystem::collectVisible(const Scene& scene,

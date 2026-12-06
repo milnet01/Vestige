@@ -39,6 +39,7 @@
 #include "ui/game_screen.h"
 #include "ui/graphics_settings_page.h"
 #include "systems/navigation_system.h"
+#include "systems/scene_2d_runtime.h"
 #include "systems/sprite_system.h"
 #include "systems/physics2d_system.h"
 #include "localization/localization_service.h"
@@ -59,6 +60,7 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include "renderer/radiosity_baker.h"
+#include "renderer/gi_bake_setup.h"
 #include "scene/mesh_renderer.h"
 #include "scene/light_component.h"
 #include "scene/water_surface.h"
@@ -2054,6 +2056,27 @@ void Engine::run()
             m_systemRegistry.updateAll(deltaTime);
         }
 
+        // 4c'. 2D runtime (3D_E-1053): platformer controller + 2D camera
+        //      follow. Play mode only; the editor viewport shows the pose
+        //      the author set. A scene with no 2D entities costs one walk.
+        if (!(m_editor && m_editor->getMode() == EditorMode::EDIT))
+        {
+            VESTIGE_PROFILE_SCOPE("Scene2D");
+            if (Scene* scene2D = m_sceneManager->getActiveScene())
+            {
+                CharacterControl2DInput in2D;
+                const bool left  = m_inputManager->isKeyDown(GLFW_KEY_A)
+                                || m_inputManager->isKeyDown(GLFW_KEY_LEFT);
+                const bool right = m_inputManager->isKeyDown(GLFW_KEY_D)
+                                || m_inputManager->isKeyDown(GLFW_KEY_RIGHT);
+                in2D.inputX = (right ? 1.0f : 0.0f) - (left ? 1.0f : 0.0f);
+                in2D.jumpHeld = m_inputManager->isKeyDown(GLFW_KEY_SPACE);
+                in2D.wantsJump = in2D.jumpHeld && !m_wasJump2DHeld;
+                m_wasJump2DHeld = in2D.jumpHeld;
+                stepScene2D(*scene2D, m_physics2DSystem, in2D, deltaTime);
+            }
+        }
+
         // 4d. Accessibility stores — tick per-frame timers on engine-owned
         //     stores so captions expire, ducking slews, etc. (Phase 10.7
         //     slice B1: SubtitleQueue::tick wired here so enqueued captions
@@ -2498,6 +2521,22 @@ void Engine::run()
         m_renderer->endFrame(deltaTime);
         m_profiler.getGpuTimer().endPass();
 
+        // 7a. 2D sprite + tilemap pass (3D_E-1053) onto the LDR output,
+        //     after tonemap and before the UI. Only a scene with a
+        //     Camera2D draws it.
+        if (m_spriteSystem)
+        {
+            glm::mat4 viewProj2D(1.0f);
+            if (Scene* scene2D = m_sceneManager->getActiveScene();
+                scene2D && computeCamera2DViewProj(*scene2D, aspectRatio, viewProj2D))
+            {
+                m_profiler.getGpuTimer().beginPass("Sprites2D");
+                m_renderer->bindOutputFbo();
+                m_spriteSystem->render(viewProj2D);
+                m_profiler.getGpuTimer().endPass();
+            }
+        }
+
         // 7b. Selection system: ID buffer picking and outline rendering
         if (editorActive)
         {
@@ -2670,6 +2709,14 @@ void Engine::run()
                     *m_renderer, *m_camera,
                     m_window->getWidth(), m_window->getHeight(),
                     m_timer->getFps(), m_timer->getDeltaTime()));
+            }
+
+            // Tools > Bake Global Illumination (3D_E-1062): size the SH probe
+            // grid to the open scene, capture it, then bounce light through
+            // it. Runs between frames; the next frame rebinds its own state.
+            if (m_editor->consumeBakeGiRequest() && activeScene)
+            {
+                bakeGlobalIllumination(*activeScene);
             }
 
             // Slice 14.4: persist settings on the frame the first-run
@@ -4327,6 +4374,41 @@ void Engine::setupMaterialDemoScene()
     scene->update(0.0f);
 
     Logger::info("Demo scene ready: entities with components, 1 directional + 2 point lights + emissive lava + glass cube + foliage");
+}
+
+void Engine::bakeGlobalIllumination(Scene& scene)
+{
+    auto* shGrid = m_renderer ? m_renderer->getSHProbeGrid() : nullptr;
+    if (!shGrid)
+    {
+        Logger::warning("[GI] No SH probe grid on this renderer; nothing baked.");
+        return;
+    }
+    scene.update(0.0f);  // world matrices must be current before a bake
+    auto renderData = scene.collectRenderData();
+    AABB bounds;
+    if (!sceneRenderBounds(renderData, bounds))
+    {
+        Logger::warning("[GI] The scene draws nothing; nothing to bake.");
+        return;
+    }
+    const SHGridConfig config = makeSHGridConfigForBounds(bounds);
+    if (!shGrid->initialize(config))
+    {
+        Logger::warning("[GI] Probe grid allocation failed; nothing baked.");
+        return;
+    }
+    m_renderer->captureSHGrid(renderData, *m_camera, 1.0f, 32);
+
+    RadiosityBaker radiosity;
+    RadiosityConfig radConfig;
+    radConfig.maxBounces = 3;
+    radConfig.convergenceThreshold = 0.02f;
+    radConfig.normalBias = 0.3f;
+    m_renderer->setSHNormalBias(radConfig.normalBias);
+    radiosity.bake(*m_renderer, renderData, *m_camera, 1.0f, radConfig);
+    Logger::info("[GI] Baked " + std::to_string(config.resolution.x * config.resolution.y
+                 * config.resolution.z) + " probes.");
 }
 
 void Engine::setupTabernacleScene()

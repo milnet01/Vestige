@@ -89,6 +89,7 @@ set(ENGINE_SOURCES
     renderer/scoped_cull_face.cpp
     renderer/scoped_shadow_depth_state.cpp
     renderer/sh_probe_grid.cpp
+    renderer/gi_bake_setup.cpp
     renderer/frame_diagnostics.cpp
     renderer/debug_draw.cpp
     renderer/depth_reducer.cpp
@@ -378,6 +379,7 @@ set(ENGINE_SOURCES
     systems/ui_system.cpp
     # Phase 9F: 2D game support
     systems/sprite_system.cpp
+    systems/scene_2d_runtime.cpp
     systems/physics2d_system.cpp
     # Navigation system
     navigation/nav_mesh_builder.cpp

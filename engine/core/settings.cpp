@@ -118,8 +118,10 @@ DetailTier detailTierFromString(const std::string& s, DetailTier fallback)
 
 QualityRow qualityRowFor(QualityPreset preset)
 {
-    // The phase-10 Tier-1 preset table. Ultra renders as High until a
-    // Tier-2 setter separates them; Custom has no row and reads as High.
+    // The phase-10 Tier-1 preset table. Ultra keeps High's options and
+    // renders at 1.25x native resolution (3D_E-1061), a dial for cards
+    // faster than the default-quality target; Custom has no row and reads
+    // as High.
     auto row = [](float scale, AntiAliasMode aa, bool ao, bool bloom,
                   bool volumetrics, DetailTier tier)
     {
@@ -140,8 +142,9 @@ QualityRow qualityRowFor(QualityPreset preset)
             return row(0.66f, AntiAliasMode::FXAA, false, false, false, DetailTier::Low);
         case QualityPreset::Medium:
             return row(0.75f, AntiAliasMode::FXAA, true, true, false, DetailTier::Medium);
-        case QualityPreset::High:
         case QualityPreset::Ultra:
+            return row(1.25f, AntiAliasMode::TAA, true, true, true, DetailTier::High);
+        case QualityPreset::High:
         case QualityPreset::Custom:
             break;
     }
