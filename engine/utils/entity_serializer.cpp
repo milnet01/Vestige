@@ -52,9 +52,8 @@ namespace EntitySerializer
 ///        ``../../../secret``. Returns the raw path on success, empty string
 ///        on rejection (callers treat empty as "no asset"). (AUDIT H3.)
 ///
-/// Used for every field that names a file. The ``mesh`` key is exempt:
-/// getMeshByKey only looks in the cache and builds built-in shapes, and never
-/// opens a file.
+/// Used for every field that names a file, including the ``mesh`` key:
+/// getMeshByKey opens a key that is not a built-in shape as an OBJ file.
 static std::string sanitizeAssetPath(const std::string& raw, const char* fieldName)
 {
     if (!PathSandbox::isSafeRelativeAsset(raw))
@@ -152,7 +151,11 @@ static void deserializeMeshRenderer(const json& j, Entity& entity, ResourceManag
     std::shared_ptr<Mesh> mesh;
     if (j.contains("mesh"))
     {
-        mesh = resources.getMeshByKey(j["mesh"].get<std::string>());
+        const std::string key = sanitizeAssetPath(j["mesh"].get<std::string>(), "mesh");
+        if (!key.empty())
+        {
+            mesh = resources.getMeshByKey(key);
+        }
     }
     else if (j.contains("procedural"))
     {
@@ -650,7 +653,7 @@ static json serializeAudioSource(const AudioSourceComponent& comp)
 static void deserializeAudioSource(const json& j, Entity& entity, ResourceManager&)
 {
     auto* comp = entity.addComponent<AudioSourceComponent>();
-    comp->clipPath      = j.value("clipPath", std::string(""));
+    comp->clipPath      = sanitizeAssetPath(j.value("clipPath", std::string("")), "clipPath");
     comp->volume        = j.value("volume", 1.0f);
     comp->bus           = audioBusFromString(j.value("bus", std::string("Sfx")));
     comp->pitch         = j.value("pitch", 1.0f);
@@ -687,7 +690,7 @@ static void deserializeReverbZone(const json& j, Entity& entity, ResourceManager
     comp->coreRadius  = j.value("coreRadius", 5.0f);
     comp->falloffBand = j.value("falloffBand", 2.0f);
     comp->preset      = reverbPresetFromLabel(j.value("preset", std::string("Generic")));
-    comp->irPath      = j.value("irPath", std::string(""));
+    comp->irPath      = sanitizeAssetPath(j.value("irPath", std::string("")), "irPath");
     comp->wetGain     = j.value("wetGain", 0.30f);
 }
 
@@ -711,13 +714,22 @@ static void deserializeAmbientZone(const json& j, Entity& entity, ResourceManage
 {
     auto* comp = entity.addComponent<AmbientZoneComponent>();
     const AmbientZoneComponent defaults;
-    comp->zone.clipPath    = j.value("clipPath", defaults.zone.clipPath);
+    comp->zone.clipPath    = sanitizeAssetPath(j.value("clipPath", defaults.zone.clipPath),
+                                               "clipPath");
     comp->zone.coreRadius  = j.value("coreRadius", defaults.zone.coreRadius);
     comp->zone.falloffBand = j.value("falloffBand", defaults.zone.falloffBand);
     comp->zone.maxVolume   = j.value("maxVolume", defaults.zone.maxVolume);
     comp->zone.priority    = j.value("priority", defaults.zone.priority);
     comp->windows          = j.value("windows", defaults.windows);
-    comp->oneShotClips     = j.value("oneShotClips", defaults.oneShotClips);
+    comp->oneShotClips.clear();
+    for (const std::string& clip : j.value("oneShotClips", defaults.oneShotClips))
+    {
+        const std::string safe = sanitizeAssetPath(clip, "oneShotClips");
+        if (!safe.empty())
+        {
+            comp->oneShotClips.push_back(safe);
+        }
+    }
     comp->oneShotVolume    = j.value("oneShotVolume", defaults.oneShotVolume);
     comp->minIntervalSeconds = j.value("minIntervalSeconds", defaults.minIntervalSeconds);
     comp->maxIntervalSeconds = j.value("maxIntervalSeconds", defaults.maxIntervalSeconds);
@@ -735,7 +747,8 @@ static void deserializeAcousticProbe(const json& j, Entity& entity, ResourceMana
 {
     auto* comp = entity.addComponent<AcousticProbeComponent>();
     comp->influenceRadius = j.value("influenceRadius", 10.0f);
-    comp->bakedIrPath     = j.value("bakedIrPath", std::string(""));
+    comp->bakedIrPath     = sanitizeAssetPath(j.value("bakedIrPath", std::string("")),
+                                              "bakedIrPath");
 }
 
 // ---------------------------------------------------------------------------

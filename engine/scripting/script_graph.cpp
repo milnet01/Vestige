@@ -6,6 +6,7 @@
 #include "scripting/script_graph.h"
 #include "core/logger.h"
 #include "utils/json_size_cap.h"
+#include "utils/path_sandbox.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -29,46 +30,6 @@ std::string clampString(std::string s, size_t maxBytes)
         s.resize(maxBytes);
     }
     return s;
-}
-
-/// @brief Reject file paths that attempt traversal outside the caller's
-/// expected scope. Previously this only rejected `..` components, giving
-/// false confidence — absolute paths like `/etc/passwd` passed through.
-///
-/// AUDIT.md §M6 / FIXPLAN: tighten to also reject absolute paths and
-/// explicit root-references (`~`). Callers that need to load from
-/// arbitrary paths can opt in by resolving + prefix-checking against a
-/// known asset root using std::filesystem::canonical upstream.
-bool isPathTraversalSafe(const std::string& filePath)
-{
-    if (filePath.empty())
-    {
-        return false;
-    }
-
-    std::filesystem::path p(filePath);
-
-    // Absolute paths escape the implicit working-directory scope.
-    if (p.is_absolute())
-    {
-        return false;
-    }
-
-    // Leading `~` is shell tilde-expansion — not resolved by std::filesystem
-    // but user-visible home reference. Reject to avoid surprise.
-    if (!filePath.empty() && filePath.front() == '~')
-    {
-        return false;
-    }
-
-    for (const auto& part : p)
-    {
-        if (part == "..")
-        {
-            return false;
-        }
-    }
-    return true;
 }
 
 } // namespace
@@ -419,15 +380,19 @@ ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
 // File I/O
 // ---------------------------------------------------------------------------
 
-ScriptGraph ScriptGraph::loadFromFile(const std::string& filePath)
+ScriptGraph ScriptGraph::loadFromFile(const std::string& filePath,
+                                      const std::filesystem::path& assetRoot)
 {
-    // Reject paths containing `..` components before touching the filesystem.
-    if (!isPathTraversalSafe(filePath))
+    // The real path, after links are followed, must be a .vscript file
+    // inside the asset root.
+    const std::string safePath = PathSandbox::resolveUriIntoBase(assetRoot, filePath);
+    if (safePath.empty() || std::filesystem::path(safePath).extension() != ".vscript")
     {
-        Logger::error("[ScriptGraph] Rejected path (traversal): " + Logger::fileNameForLog(filePath));
+        Logger::error("[ScriptGraph] Rejected path (outside the asset root or not .vscript): "
+                      + Logger::fileNameForLog(filePath));
         return {};
     }
-    return loadFromChosenFile(filePath).value_or(ScriptGraph{});
+    return loadFromChosenFile(safePath).value_or(ScriptGraph{});
 }
 
 std::optional<ScriptGraph> ScriptGraph::loadFromChosenFile(const std::string& filePath)

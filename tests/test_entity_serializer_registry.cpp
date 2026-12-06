@@ -641,3 +641,53 @@ TEST(EntitySerializerRegistry, WaveCountFromTheFileIsClamped)
         EXPECT_LE(loaded, WaterSurfaceConfig::MAX_WAVES) << fromFile;
     }
 }
+
+// ---------------------------------------------------------------------------
+// Audio file fields and the mesh key come from the scene file, so each is
+// checked when it is read (C-350, C-195).
+// ---------------------------------------------------------------------------
+
+TEST(EntitySerializerAudioPaths, UnsafeAudioPathsAreDropped)
+{
+    json entityJson;
+    entityJson["name"] = "Speaker";
+    entityJson["components"]["AudioSource"]["clipPath"]       = "/etc/passwd";
+    entityJson["components"]["ReverbZone"]["irPath"]         = "../../hall.wav";
+    entityJson["components"]["AmbientZone"]["clipPath"]       = "C:wind.ogg";
+    entityJson["components"]["AmbientZone"]["oneShotClips"]   =
+        json::array({"audio/birds.wav", "/abs/crow.wav", "..\\..\\owl.wav"});
+    entityJson["components"]["AcousticProbe"]["bakedIrPath"] = "\\\\server\\ir.wav";
+
+    Scene scene("AudioPaths");
+    ResourceManager resources;
+    Entity* host = EntitySerializer::deserializeEntity(entityJson, scene, resources);
+    ASSERT_NE(host, nullptr);
+
+    auto* source = host->getComponent<AudioSourceComponent>();
+    auto* reverb = host->getComponent<ReverbZoneComponent>();
+    auto* ambient = host->getComponent<AmbientZoneComponent>();
+    auto* probe = host->getComponent<AcousticProbeComponent>();
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(reverb, nullptr);
+    ASSERT_NE(ambient, nullptr);
+    ASSERT_NE(probe, nullptr);
+    EXPECT_EQ(source->clipPath, "");
+    EXPECT_EQ(reverb->irPath, "");
+    EXPECT_EQ(ambient->zone.clipPath, "");
+    EXPECT_EQ(ambient->oneShotClips, std::vector<std::string>{"audio/birds.wav"});
+    EXPECT_EQ(probe->bakedIrPath, "");
+}
+
+TEST_F(EntitySerializerUnregisteredComponentWarning, UnsafeMeshKeyIsRefused)
+{
+    json entityJson;
+    entityJson["name"] = "Shape";
+    entityJson["components"]["MeshRenderer"]["mesh"] = "/vestige_no_such_dir/model.obj";
+
+    Scene scene("MeshKey");
+    ResourceManager resources;
+    (void)EntitySerializer::deserializeEntity(entityJson, scene, resources);
+
+    EXPECT_FALSE(firstWarningContaining("unsafe path rejected for mesh").empty())
+        << "a mesh key that names a file outside the asset folder must be refused";
+}

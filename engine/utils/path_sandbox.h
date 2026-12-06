@@ -78,10 +78,17 @@ std::string validateInsideRoots(const std::filesystem::path& absPath,
 ///
 /// A link placed inside the asset tree is a deliberate choice by whoever can
 /// write that tree, so its target counts as part of the tree: pass these as
-/// extra roots to `validateInsideRoots`. Containment is still tested on
+/// extra roots to `validateInsideRoots`. A target that is a filesystem root,
+/// the home folder or a folder above it, or a folder holding @a root is left
+/// out, since it would cover far more than assets. Containment is still tested on
 /// canonical paths, so `..` cannot climb out of a target. The walk does not
 /// follow links, so a link found inside a target is not trusted. Dangling
 /// links and unreadable directories are skipped.
 std::vector<std::filesystem::path> linkedTargets(const std::filesystem::path& root);
+
+/// @brief The sandbox roots for assets kept in @a assetRoot: the root itself
+///        and the targets `linkedTargets` returns for it, each canonical.
+///        The working directory is not a root.
+std::vector<std::filesystem::path> assetSandboxRoots(const std::filesystem::path& assetRoot);
 
 }  // namespace Vestige::PathSandbox

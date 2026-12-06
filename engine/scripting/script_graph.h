@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -86,9 +87,11 @@ struct ScriptGraph
     static ScriptGraph fromJson(const nlohmann::json& j);
 
     /// @brief Load a ScriptGraph from a .vscript path read from data (a scene
-    /// or another file). Refuses an absolute path, a leading `~` and any `..`
-    /// part, so a data file cannot point outside the working directory.
-    static ScriptGraph loadFromFile(const std::string& filePath);
+    /// or another file). @a filePath is relative to @a assetRoot; it is refused
+    /// unless it is rooted nowhere, ends in `.vscript` and, with links
+    /// followed, stays inside @a assetRoot.
+    static ScriptGraph loadFromFile(const std::string& filePath,
+                                    const std::filesystem::path& assetRoot);
 
     /// @brief Load a ScriptGraph from a path the user picked in a file dialog.
     /// The pick is trusted, so any path is accepted (user decision 2026-11-11).

@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include "utils/path_sandbox.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -194,5 +195,57 @@ TEST_F(PathSandboxLinkTest, LinksOutsideTheRootAreNotTrusted)
     ASSERT_EQ(targets.size(), 1u);
     EXPECT_EQ(targets[0], fs::weakly_canonical(m_root / "library" / "trees"));
 }
+
+// Only the asset root and the targets of links inside it are roots: a path
+// under the folder the program was started from is not an asset (C-340).
+TEST_F(PathSandboxTest, AssetSandboxRootsLeaveOutTheWorkingDirectory)
+{
+    struct CwdGuard
+    {
+        fs::path previous = fs::current_path();
+        ~CwdGuard()
+        {
+            std::error_code ec;
+            fs::current_path(previous, ec);
+        }
+    } guard;
+    fs::current_path(m_root / "sibling");
+
+    const auto roots = assetSandboxRoots(m_root / "assets");
+    EXPECT_NE(validateInsideRoots(m_root / "assets" / "ok" / "in.png", roots), "");
+    EXPECT_EQ(validateInsideRoots(m_root / "sibling" / "out.png", roots), "");
+}
+
+#ifndef _WIN32
+// A link whose target is a filesystem root, a home folder or a folder holding
+// the asset root would make the sandbox cover far more than assets (C-352).
+TEST_F(PathSandboxLinkTest, BroadLinkTargetsAreNotTrusted)
+{
+    fs::create_directories(m_root / "users" / "me");
+    const char* oldHome = std::getenv("HOME");
+    const std::string savedHome = oldHome ? oldHome : "";
+    setenv("HOME", (m_root / "users" / "me").c_str(), 1);
+
+    std::error_code ec;
+    fs::create_directory_symlink("/", m_root / "assets" / "ok" / "top", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    fs::create_directory_symlink(m_root, m_root / "assets" / "ok" / "up", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    fs::create_directory_symlink(m_root / "users" / "me", m_root / "assets" / "ok" / "home", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    fs::create_directory_symlink(m_root / "users", m_root / "assets" / "ok" / "users", ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    const auto targets = linkedTargets(m_root / "assets");
+
+    if (oldHome)
+        setenv("HOME", savedHome.c_str(), 1);
+    else
+        unsetenv("HOME");
+
+    ASSERT_EQ(targets.size(), 1u);
+    EXPECT_EQ(targets[0], fs::weakly_canonical(m_root / "library" / "trees"));
+}
+#endif
 
 }  // namespace Vestige::PathSandbox::Test

@@ -224,9 +224,9 @@ TEST(ScriptGraphSerialization, StringBytesCapTruncatesLongNames)
 TEST(ScriptGraphLoad, RejectsPathTraversal)
 {
     // Any path containing a `..` component should be refused.
-    auto r = ScriptGraph::loadFromFile("../evil.vscript");
+    auto r = ScriptGraph::loadFromFile("../evil.vscript", std::filesystem::temp_directory_path());
     EXPECT_EQ(r.nodes.size(), 0u);
-    auto r2 = ScriptGraph::loadFromFile("assets/../../evil.vscript");
+    auto r2 = ScriptGraph::loadFromFile("assets/../../evil.vscript", std::filesystem::temp_directory_path());
     EXPECT_EQ(r2.nodes.size(), 0u);
 }
 
@@ -234,7 +234,7 @@ TEST(ScriptGraphLoad, RejectsAbsolutePath)
 {
     // AUDIT.md §M6 / FIXPLAN: absolute paths bypass the implicit cwd scope
     // and previously passed the `..`-only check. Now rejected outright.
-    auto r = ScriptGraph::loadFromFile("/etc/passwd");
+    auto r = ScriptGraph::loadFromFile("/etc/passwd", std::filesystem::temp_directory_path());
     EXPECT_EQ(r.nodes.size(), 0u);
 }
 
@@ -243,14 +243,72 @@ TEST(ScriptGraphLoad, RejectsHomeTildePath)
     // `~` is shell-only tilde expansion; std::filesystem does not resolve
     // it. Rejecting avoids a surprise where `~/foo` reads a relative file
     // named literally "~".
-    auto r = ScriptGraph::loadFromFile("~/evil.vscript");
+    auto r = ScriptGraph::loadFromFile("~/evil.vscript", std::filesystem::temp_directory_path());
     EXPECT_EQ(r.nodes.size(), 0u);
 }
 
 TEST(ScriptGraphLoad, RejectsEmptyPath)
 {
-    auto r = ScriptGraph::loadFromFile("");
+    auto r = ScriptGraph::loadFromFile("", std::filesystem::temp_directory_path());
     EXPECT_EQ(r.nodes.size(), 0u);
+}
+
+// A graph path read from data names a .vscript file inside the asset root,
+// judged on the real path after links are followed (C-346).
+class ScriptGraphLoadSandbox : public ::testing::Test
+{
+protected:
+    std::filesystem::path m_root;
+    std::filesystem::path m_previousCwd;
+
+    void SetUp() override
+    {
+        namespace fs = std::filesystem;
+        m_root = fs::temp_directory_path()
+               / ("vestige_script_graph_load_" + Testing::vestigeTestStamp());
+        std::error_code ec;
+        fs::remove_all(m_root, ec);
+        fs::create_directories(m_root / "assets");
+        fs::create_directories(m_root / "outside");
+
+        ScriptGraph graph;
+        graph.addNode("PrintToScreen", 0.0f, 0.0f);
+        const std::string text = graph.toJson().dump();
+        std::ofstream{m_root / "assets" / "good.vscript"} << text;
+        std::ofstream{m_root / "assets" / "graph.txt"} << text;
+        std::ofstream{m_root / "outside" / "evil.vscript"} << text;
+        fs::create_directory_symlink(m_root / "outside", m_root / "assets" / "linked", ec);
+        m_linked = !ec;
+
+        m_previousCwd = fs::current_path();
+        fs::current_path(m_root);  // the asset root, not the cwd, anchors the path
+    }
+
+    void TearDown() override
+    {
+        std::error_code ec;
+        std::filesystem::current_path(m_previousCwd, ec);
+        std::filesystem::remove_all(m_root, ec);
+    }
+
+    bool m_linked = false;
+};
+
+TEST_F(ScriptGraphLoadSandbox, LoadsVscriptInsideRoot)
+{
+    EXPECT_EQ(ScriptGraph::loadFromFile("good.vscript", m_root / "assets").nodes.size(), 1u);
+}
+
+TEST_F(ScriptGraphLoadSandbox, RefusesOtherExtensions)
+{
+    EXPECT_EQ(ScriptGraph::loadFromFile("graph.txt", m_root / "assets").nodes.size(), 0u);
+}
+
+TEST_F(ScriptGraphLoadSandbox, RefusesPathThroughLinkLeavingRoot)
+{
+    if (!m_linked)
+        GTEST_SKIP() << "cannot create a symlink here";
+    EXPECT_EQ(ScriptGraph::loadFromFile("linked/evil.vscript", m_root / "assets").nodes.size(), 0u);
 }
 
 TEST(ScriptGraph, AddConnectionClampsPinNames)

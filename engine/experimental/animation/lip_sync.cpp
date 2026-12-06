@@ -122,21 +122,22 @@ void LipSyncPlayer::setFacialAnimator(FacialAnimator* animator)
 
 bool LipSyncPlayer::loadTrack(const std::string& jsonPath)
 {
-    // Path sandbox (Slice 5 D11): reject paths outside the configured
-    // roots before opening the file. Empty roots = sandbox disabled
-    // (default), preserving backwards compatibility with existing tests.
+    // Path sandbox (Slice 5 D11): only a .json file inside a configured
+    // root is opened. With no roots configured nothing is trusted.
     const auto& roots = lipSyncSandboxRoots();
-    std::string safePath = jsonPath;
-    if (!roots.empty())
+    if (roots.empty() || std::filesystem::path(jsonPath).extension() != ".json")
     {
-        safePath = PathSandbox::validateInsideRoots(
-            std::filesystem::path(jsonPath), roots);
-        if (safePath.empty())
-        {
-            Logger::error("LipSyncPlayer: path rejected (escapes sandbox): "
-                + Logger::fileNameForLog(jsonPath));
-            return false;
-        }
+        Logger::error("LipSyncPlayer: track path refused (no sandbox root or not .json): "
+            + Logger::fileNameForLog(jsonPath));
+        return false;
+    }
+    const std::string safePath = PathSandbox::validateInsideRoots(
+        std::filesystem::path(jsonPath), roots);
+    if (safePath.empty())
+    {
+        Logger::error("LipSyncPlayer: path rejected (escapes sandbox): "
+            + Logger::fileNameForLog(jsonPath));
+        return false;
     }
 
     // Rhubarb tracks are small (seconds of audio → KB of JSON); cap at 16 MB

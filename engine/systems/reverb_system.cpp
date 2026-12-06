@@ -16,6 +16,7 @@
 #include "core/logger.h"
 #include "core/system_registry.h"
 #include "systems/audio_system.h"
+#include "utils/path_sandbox.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
@@ -101,10 +102,11 @@ std::vector<LoadedAcousticProbe> loadAcousticsIndex(const std::string& sceneSour
         }
 
         const std::string irFile = p["ir"].get<std::string>();
-        // The index stores a bare filename; a separator would let a hand-edited
-        // index escape the sidecar dir. Reject it (loadReverbIr's sandbox is the
-        // second line of defence, but keeping paths inside the dir is clearer).
-        if (irFile.find('/') != std::string::npos || irFile.find('\\') != std::string::npos)
+        // The index stores a bare filename in the sidecar dir; anything else is
+        // refused (loadReverbIr's sandbox is the second line of defence).
+        if (irFile.empty() || irFile == "." || irFile == ".."
+            || irFile.find('/') != std::string::npos || irFile.find('\\') != std::string::npos
+            || !PathSandbox::isSafeRelativeAsset(irFile))
         {
             continue;
         }

@@ -25,6 +25,18 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Security — file paths from scenes and data files stay inside the asset folder (3D_E-1264, 3D_E-1277, 3D_E-1291, 3D_E-1294, 3D_E-1295)
+
+- **The engine no longer trusts the folder it was started from.** Only the
+  asset folder and the folders its links point to are open to it, and a
+  link to a whole disk, the home folder or a folder above the assets is
+  not followed.
+- **Mesh and audio paths in a scene file are checked** like other asset
+  paths; an unsafe one is dropped with a warning.
+- **Lip-sync tracks open only `.json` files under a set root**, script
+  graphs only `.vscript` files under the asset folder, and an acoustics
+  index names only plain file names.
+
 ### 2026-12-06 Security — the log keeps outside text on one line and leaves out folder names (3D_E-1259, 3D_E-1266, 3D_E-1278, 3D_E-1289, 3D_E-1290, 3D_E-1294, 3D_E-1297)
 
 - **Control characters in a log message are shown as escapes**, such as

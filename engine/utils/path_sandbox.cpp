@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 
 namespace fs = std::filesystem;
 
@@ -52,6 +53,29 @@ bool insideOrEqual(const std::string& canon, const std::string& base)
         baseWithSep.push_back(static_cast<char>(fs::path::preferred_separator));
     }
     return canon.compare(0, baseWithSep.size(), baseWithSep) == 0;
+}
+
+/// @brief True when trusting @a target would cover far more than an asset
+///        folder: a filesystem root, the user's home folder or a folder above
+///        it, or a folder that holds the asset root @a canonRoot.
+bool isTooBroadLinkTarget(const fs::path& target, const fs::path& canonRoot)
+{
+    const std::string targetStr = target.string();
+    if (target == target.root_path())
+        return true;
+    if (insideOrEqual(canonRoot.string(), targetStr))
+        return true;
+    for (const char* var : {"HOME", "USERPROFILE"})
+    {
+        const char* home = std::getenv(var);
+        if (home == nullptr || *home == '\0')
+            continue;
+        std::error_code ec;
+        const auto canonHome = fs::weakly_canonical(fs::path(home), ec);
+        if (!ec && insideOrEqual(canonHome.string(), targetStr))
+            return true;
+    }
+    return false;
 }
 
 }  // namespace
@@ -125,6 +149,9 @@ std::vector<fs::path> linkedTargets(const fs::path& root)
 {
     std::vector<fs::path> targets;
     std::error_code ec;
+    const auto canonRoot = fs::weakly_canonical(root, ec);
+    if (ec)
+        return targets;
     fs::recursive_directory_iterator it(
         root, fs::directory_options::skip_permission_denied, ec);
     for (const fs::recursive_directory_iterator end; !ec && it != end; it.increment(ec))
@@ -133,10 +160,30 @@ std::vector<fs::path> linkedTargets(const fs::path& root)
         if (!it->is_symlink(linkEc) || linkEc)
             continue;
         auto target = fs::canonical(it->path(), linkEc);  // fails on a dangling link
-        if (!linkEc)
+        if (!linkEc && !isTooBroadLinkTarget(target, canonRoot))
             targets.push_back(target);
     }
     return targets;
+}
+
+std::vector<fs::path> assetSandboxRoots(const fs::path& assetRoot)
+{
+    std::vector<fs::path> roots;
+    auto addRoot = [&roots](const fs::path& p)
+    {
+        if (p.empty())
+            return;
+        std::error_code ec;
+        auto canon = fs::weakly_canonical(p, ec);
+        if (!ec && !canon.empty())
+            roots.push_back(canon);
+    };
+    addRoot(assetRoot);
+    for (const auto& target : linkedTargets(assetRoot))
+    {
+        addRoot(target);
+    }
+    return roots;
 }
 
 }  // namespace Vestige::PathSandbox

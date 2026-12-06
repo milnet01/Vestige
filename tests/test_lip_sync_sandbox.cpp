@@ -92,4 +92,34 @@ TEST_F(LipSyncSandboxTest, LoadTrackOutsideRootReturnsFalse_D11)
 // half of the contract is exercised at engine launch on machines with
 // rhubarb-format JSON fixtures.
 
+// A Rhubarb track with one cue, valid for loadTrackFromString.
+constexpr const char* kValidTrack =
+    R"({"mouthCues": [{"start": 0.0, "end": 0.5, "value": "A"}]})";
+
+TEST_F(LipSyncSandboxTest, LoadTrackInsideRootIsAccepted)
+{
+    std::ofstream{m_insidePath} << kValidTrack;
+    LipSyncPlayer::setSandboxRoots({m_root / "assets"});
+    LipSyncPlayer player;
+    EXPECT_TRUE(player.loadTrack(m_insidePath.string()));
+}
+
+// No roots configured means nothing is trusted, not everything (C-341).
+TEST_F(LipSyncSandboxTest, LoadTrackWithoutRootsIsRefused)
+{
+    std::ofstream{m_insidePath} << kValidTrack;
+    LipSyncPlayer player;
+    EXPECT_FALSE(player.loadTrack(m_insidePath.string()));
+}
+
+// loadTrack parses Rhubarb JSON, so only a .json file is opened (C-341).
+TEST_F(LipSyncSandboxTest, LoadTrackRequiresJsonExtension)
+{
+    const fs::path other = m_root / "assets" / "track.txt";
+    std::ofstream{other} << kValidTrack;
+    LipSyncPlayer::setSandboxRoots({m_root / "assets"});
+    LipSyncPlayer player;
+    EXPECT_FALSE(player.loadTrack(other.string()));
+}
+
 }  // namespace Vestige::LipSyncSandbox::Test

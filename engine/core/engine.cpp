@@ -193,30 +193,10 @@ bool Engine::initialize(const EngineConfig& config)
     // matters for a downloadable engine, so this is what stops an asset
     // reference escaping the asset root.
     {
-        std::vector<std::filesystem::path> assetRoots;
-        std::error_code rootEc;
-        auto addRoot = [&assetRoots, &rootEc](const std::filesystem::path& p) {
-            if (p.empty()) return;
-            auto canon = std::filesystem::weakly_canonical(p, rootEc);
-            if (!rootEc && !canon.empty()) assetRoots.push_back(canon);
-            rootEc.clear();
-        };
-        addRoot(config.assetPath);
-        addRoot(std::filesystem::current_path(rootEc));
-        rootEc.clear();
         // A folder linked into the asset tree (assets/models/nature_local/*)
-        // is part of it; without this every linked tree and prop is refused.
-        // The working directory and its "assets" links stay roots so a path
-        // outside the asset root that loaded before 3D_E-0874 still does
-        // (dropping them is out of that spec's scope, § 9).
-        for (const auto& dir : {std::filesystem::path(config.assetPath),
-                                std::filesystem::path("assets")})
-        {
-            for (const auto& target : PathSandbox::linkedTargets(dir))
-            {
-                addRoot(target);
-            }
-        }
+        // is part of it; without its target every linked tree and prop is refused.
+        const std::vector<std::filesystem::path> assetRoots =
+            PathSandbox::assetSandboxRoots(config.assetPath);
 
         if (assetRoots.empty())
         {

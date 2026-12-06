@@ -125,6 +125,28 @@ TEST(AcousticsIndexLoad, RejectsIrEntriesWithPathSeparators)
     fs::remove_all(dir);
 }
 
+// A drive-relative name or a dot name is not a bare file name in the sidecar
+// folder, so the entry is dropped (C-709).
+TEST(AcousticsIndexLoad, RejectsIrEntriesThatAreNotBareFileNames)
+{
+    const fs::path dir   = uniqueDir("notbare");
+    const fs::path scene = dir / "level.json";
+
+    nlohmann::json idx;
+    idx["probes"] = nlohmann::json::array({
+        { { "id", 1 }, { "position", { 0.0, 0.0, 0.0 } }, { "ir", "C:probe.wav" } },
+        { { "id", 2 }, { "position", { 0.0, 0.0, 0.0 } }, { "ir", ".." } },
+        { { "id", 3 }, { "position", { 0.0, 0.0, 0.0 } }, { "ir", "." } },
+        { { "id", 4 }, { "position", { 0.0, 0.0, 0.0 } }, { "ir", "" } },
+        { { "id", 5 }, { "position", { 0.0, 0.0, 0.0 } }, { "ir", "probe_5.wav" } },
+    });
+
+    const auto probes = loadAcousticsIndex(writeIndexBeside(scene, idx));
+    ASSERT_EQ(probes.size(), 1u);
+    EXPECT_EQ(probes[0].id, 5u);
+    fs::remove_all(dir);
+}
+
 // A wrong-typed field is one malformed entry: skipped like the others, with
 // the rest kept, and no exception out of the loader.
 TEST(AcousticsIndexLoad, WrongTypedFieldsSkipThatEntryOnly)

@@ -215,11 +215,8 @@ full engine.
 
 ## 9. Out of scope
 
-- Dropping the working directory from the sandbox roots (`Engine::initialize`
-  adds `current_path`) — deferred; not yet queued.
-- The scene `mesh` key reaching `ResourceManager::loadMesh` without
-  `isSafeRelativeAsset`, while the comment in `entity_serializer.cpp` says it
-  never opens a file — deferred; not yet queued.
+- The working directory as a sandbox root, and the scene `mesh` key's path
+  check: handled by 3D_E-1264 and 3D_E-1291.
 - Terrain `heightmap_file` and `splatmap_file` stay relative to the scene
   file's folder, by design: they are written beside the scene.
 - Audio clip fields typed into the inspector are stored as typed.
