@@ -65,7 +65,7 @@ public:
     float rolloffFactor = 1.0f;
 
     /// @brief Distance-attenuation curve this source is meant to follow.
-    /// No effect on playback today: OpenAL's distance model is engine-wide.
+    /// Uploaded to OpenAL as this source's own curve every frame.
     ///
     /// Defaults to `InverseDistance` to match the engine-wide Phase
     /// 9C behaviour, so existing scenes sound identical until they

@@ -72,6 +72,7 @@ void AudioSystem::onSceneUnload(Scene& /*scene*/)
     // Every entity is leaving: stop what they started, so the next scene's
     // auto-play starts afresh.
     releaseSources([](std::uint32_t) { return true; });
+    m_sourceMotion.forgetGone([](std::uint32_t) { return true; });
 
     m_audioEngine.flushBufferCache();
 }
@@ -124,6 +125,10 @@ void AudioSystem::update(float deltaTime)
 
     // Sync listener to camera position
     Camera& camera = m_engine->getCamera();
+    // 3D_E-1057 — Doppler needs the listener's motion; a first frame or a
+    // teleport reads as standing still.
+    m_audioEngine.setListenerVelocity(
+        m_listenerMotion.update(0, camera.getPosition(), deltaTime));
     m_audioEngine.updateListener(
         camera.getPosition(),
         camera.getFront(),
@@ -217,7 +222,7 @@ void AudioSystem::update(float deltaTime)
     };
 
     scene->forEachEntity([this, &mixer, duck, &listenerPos, &air, &lod,
-                          &routerDuck, &ownsPlayback](Entity& entity)
+                          &routerDuck, &ownsPlayback, deltaTime](Entity& entity)
     {
         auto* comp = entity.getComponent<AudioSourceComponent>();
         if (comp == nullptr)
@@ -227,6 +232,9 @@ void AudioSystem::update(float deltaTime)
 
         const std::uint32_t entityId = entity.getId();
         const glm::vec3 position = entity.getWorldPosition();
+        // 3D_E-1057 — the emitter's own motion drives Doppler; the typed
+        // Inspector velocity applies only while the emitter stands still.
+        const glm::vec3 motion = m_sourceMotion.update(entityId, position, deltaTime);
 
         // AX5 — pick (and remember) this source's LOD tier. 2D sources
         // never LOD on distance. Reads the previous frame's tier for the
@@ -264,6 +272,10 @@ void AudioSystem::update(float deltaTime)
                                           m_audioEngine.loudnessMakeupForPath(comp->clipPath),
                                           comp->reverbSend);  // AX2 R3
             state.gain *= m_sourceMuteSolo.gainMultiplier(entityId);
+            if (glm::dot(motion, motion) > 0.0f)
+            {
+                state.velocity = motion;
+            }
             return state;
         };
 
@@ -339,6 +351,7 @@ void AudioSystem::update(float deltaTime)
     };
     releaseSources(isGone);
     m_sourceMuteSolo.forgetGone(isGone);
+    m_sourceMotion.forgetGone(isGone);
 
     // AX13 — hand this frame's activity to next frame's router pass.
     m_busActivePrev = m_audioEngine.busesWithLivePlayback(kBusActiveVolume);

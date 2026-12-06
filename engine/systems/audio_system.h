@@ -7,6 +7,7 @@
 
 #include "core/i_system.h"
 #include "audio/audio_engine.h"
+#include "audio/audio_doppler.h"
 #include "audio/audio_ducking.h"
 #include "audio/audio_lod.h"
 #include "audio/audio_source_mute_solo.h"
@@ -119,6 +120,11 @@ private:
     ///        duck attack and feedback-free since it reads source volume,
     ///        not the already-ducked gain).
     std::array<bool, AudioBusCount> m_busActivePrev{};
+
+    /// 3D_E-1057 — listener and emitter velocity from frame-to-frame motion,
+    /// the input OpenAL's Doppler shift reads.
+    MotionVelocityTracker m_listenerMotion;
+    MotionVelocityTracker m_sourceMotion;
 };
 
 } // namespace Vestige

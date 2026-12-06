@@ -133,6 +133,9 @@ add_executable(vestige_tests
     test_audio_no_scene_ducking.cpp
     test_audio_source_gone.cpp
     test_audio_source_reuse.cpp
+    test_audio_motion_doppler.cpp
+    test_audio_distance_model.cpp
+    test_shipped_mix_graph.cpp
     test_terrain_render_no_shadows.cpp
     test_mirrored_winding_render.cpp
     test_texture_upload.cpp
@@ -424,6 +427,7 @@ target_compile_definitions(vestige_tests
         # Phase 10.9 Sh2/Sh3 — cloth shader-source parity tests read the GLSL
         # files to pin CPU/GPU intent (no GL context in the test binary, so
         # the shaders themselves are the spec for the parity contract).
+        VESTIGE_AUDIO_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets/audio"
         VESTIGE_SHADER_DIR="${CMAKE_SOURCE_DIR}/assets/shaders"
         # 3D_E-0631 — test_smaa.cpp compares the SMAA shaders with the
         # vendored reference source.

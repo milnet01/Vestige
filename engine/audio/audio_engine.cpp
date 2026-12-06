@@ -105,13 +105,17 @@ bool AudioEngine::initialize()
     // setDistanceModel() + getDistanceModel() report truth even if the
     // caller never explicitly set it.
     alDistanceModel(static_cast<ALenum>(alDistanceModelFor(m_distanceModel)));
+    // 3D_E-1057 — let each source carry its own curve (AL_EXT_source_distance_model,
+    // in OpenAL Soft); applySourceState sets it from the component.
+    alEnable(AL_SOURCE_DISTANCE_MODEL);
 
-    // Push Doppler defaults so OpenAL's native shift matches the
-    // engine's CPU-side computeDopplerPitchRatio from the first frame.
+    // Push Doppler defaults so OpenAL's native shift (the only one that
+    // plays; computeDopplerPitchRatio is a reference the tests check it
+    // against) uses the engine's parameters from the first frame.
     //
     // AUDIT Au2 — clamp speedOfSound > 0 at the init push. OpenAL rejects
     // `alSpeedOfSound(0)` and silently keeps its internal default (343.3),
-    // which would leave OpenAL and our CPU-side `computeDopplerPitchRatio`
+    // which would leave OpenAL and the reference `computeDopplerPitchRatio`
     // disagreeing on the first frame if a caller default-constructed a
     // zero `DopplerParams` and assigned it via `setDopplerParams`. Mirror
     // the existing setter clamp here.
@@ -682,6 +686,8 @@ unsigned int AudioEngine::claimFreeSource()
             // applySourceState may have left the last owner's pitch, low-pass
             // filter and reverb send on the source; only it sets them again.
             alSourcef(source, AL_PITCH, 1.0f);
+            alSourcei(source, AL_DISTANCE_MODEL,
+                      static_cast<ALint>(alDistanceModelFor(m_distanceModel)));
             if (m_lowPassFilter != 0)
             {
                 alSourcei(source, AL_DIRECT_FILTER, AL_FILTER_NULL);
@@ -1078,6 +1084,12 @@ void AudioEngine::setDistanceModel(AttenuationModel model)
     if (m_available)
     {
         alDistanceModel(static_cast<ALenum>(alDistanceModelFor(model)));
+        // Sources keep their own curve once per-source models are on.
+        for (const ALuint source : m_sourcePool)
+        {
+            alSourcei(source, AL_DISTANCE_MODEL,
+                      static_cast<ALint>(alDistanceModelFor(model)));
+        }
     }
 }
 
@@ -1416,6 +1428,8 @@ void AudioEngine::applySourceState(unsigned int source,
     alSourcef(source, AL_REFERENCE_DISTANCE,  state.referenceDistance);
     alSourcef(source, AL_MAX_DISTANCE,        state.maxDistance);
     alSourcef(source, AL_ROLLOFF_FACTOR,      state.rolloffFactor);
+    alSourcei(source, AL_DISTANCE_MODEL,
+              static_cast<ALint>(alDistanceModelFor(state.attenuationModel)));
     if (state.spatial)
     {
         alSourcei(source, AL_SOURCE_RELATIVE, AL_FALSE);

@@ -44,6 +44,11 @@
 
 #include <glm/glm.hpp>
 
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <unordered_map>
+
 namespace Vestige
 {
 
@@ -89,5 +94,48 @@ float computeDopplerPitchRatio(const DopplerParams& params,
                                const glm::vec3& sourceVelocity,
                                const glm::vec3& listenerPosition,
                                const glm::vec3& listenerVelocity);
+
+/// @brief Limits for `deriveVelocity`.
+struct VelocityDerivationLimits
+{
+    /// A position jump longer than this (metres) in one step is a teleport
+    /// or a scene load, not motion: the velocity is zero.
+    float teleportDistance = 25.0f;
+    /// The derived speed is clamped to this (m/s), so a long frame or a
+    /// fast fall cannot ask for an absurd pitch shift.
+    float maxSpeed = 100.0f;
+};
+
+/// @brief Velocity (m/s) of something that moved from @a previous to
+///        @a current over @a deltaTime seconds.
+///
+/// Returns zero for a non-positive @a deltaTime or a jump over
+/// `limits.teleportDistance`, and clamps the speed to `limits.maxSpeed`.
+/// The caller passes zero velocity itself for a first frame with no
+/// previous position.
+glm::vec3 deriveVelocity(const glm::vec3& previous, const glm::vec3& current,
+                         float deltaTime,
+                         const VelocityDerivationLimits& limits = {});
+
+/// @brief Remembers each key's last position and turns the next one into a
+///        velocity with `deriveVelocity`. A key seen for the first time
+///        gets zero velocity (nothing to difference against).
+class MotionVelocityTracker
+{
+public:
+    glm::vec3 update(std::uint32_t key, const glm::vec3& position, float deltaTime,
+                     const VelocityDerivationLimits& limits = {});
+
+    /// @brief Forgets every key for which @a isGone returns true.
+    void forgetGone(const std::function<bool(std::uint32_t)>& isGone);
+
+    /// @brief Forgets one key (the next update reads as a first frame).
+    void forget(std::uint32_t key) { m_last.erase(key); }
+
+    std::size_t size() const { return m_last.size(); }
+
+private:
+    std::unordered_map<std::uint32_t, glm::vec3> m_last;
+};
 
 } // namespace Vestige

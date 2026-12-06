@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace Vestige
 {
@@ -81,6 +82,54 @@ float computeDopplerPitchRatio(const DopplerParams& params,
     }
 
     return ratio;
+}
+
+glm::vec3 deriveVelocity(const glm::vec3& previous, const glm::vec3& current,
+                         float deltaTime, const VelocityDerivationLimits& limits)
+{
+    if (!(deltaTime > 1e-6f))
+    {
+        return glm::vec3(0.0f);
+    }
+    const glm::vec3 delta = current - previous;
+    const float distance = glm::length(delta);
+    if (!std::isfinite(distance) || distance > limits.teleportDistance)
+    {
+        return glm::vec3(0.0f);  // a jump, not motion
+    }
+    glm::vec3 velocity = delta / deltaTime;
+    const float speed = glm::length(velocity);
+    if (speed > limits.maxSpeed)
+    {
+        velocity *= limits.maxSpeed / speed;
+    }
+    return velocity;
+}
+
+glm::vec3 MotionVelocityTracker::update(std::uint32_t key, const glm::vec3& position,
+                                        float deltaTime,
+                                        const VelocityDerivationLimits& limits)
+{
+    glm::vec3 velocity(0.0f);
+    auto it = m_last.find(key);
+    if (it != m_last.end())
+    {
+        velocity = deriveVelocity(it->second, position, deltaTime, limits);
+        it->second = position;
+    }
+    else
+    {
+        m_last.emplace(key, position);
+    }
+    return velocity;
+}
+
+void MotionVelocityTracker::forgetGone(const std::function<bool(std::uint32_t)>& isGone)
+{
+    for (auto it = m_last.begin(); it != m_last.end();)
+    {
+        it = isGone(it->first) ? m_last.erase(it) : std::next(it);
+    }
 }
 
 } // namespace Vestige

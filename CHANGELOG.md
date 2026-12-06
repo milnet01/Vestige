@@ -25,6 +25,19 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Fixed — music ducks under speech, and the fade curve and Doppler change what you hear (3D_E-1056, 3D_E-1057)
+
+- **A default `assets/audio/mix_graph.json` ships**: music drops under
+  voice. No captions ship, because no shipped sound carries speech; a
+  project adds captions with its own `assets/captions.json`.
+- **Each audio source's distance-fade curve is used**, and the Audio
+  panel's global curve still reaches plain sounds.
+- **Moving sound sources and a moving camera change pitch (Doppler).**
+  Velocity comes from frame-to-frame motion; a jump over 25 m counts as a
+  teleport, and speed is capped at 100 m/s.
+- **The README says occlusion and reverb apply to placed audio sources.**
+  Other sound kinds join them under 3D_E-1058.
+
 ### 2026-12-06 Fixed — settings, notifications, accessibility and fog do what they promise (3D_E-1051, 3D_E-1052, 3D_E-1059, 3D_E-1060, 3D_E-1063)
 
 - **The welcome wizard stays dismissed** after the update question is

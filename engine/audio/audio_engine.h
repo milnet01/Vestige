@@ -488,8 +488,8 @@ public:
     /// @brief Sets the Doppler-factor multiplier (`AL_DOPPLER_FACTOR`).
     ///
     /// 0.0 disables Doppler shift; 1.0 matches the canonical formula;
-    /// >1.0 exaggerates. Stored in `DopplerParams` for CPU-side
-    /// `computeDopplerPitchRatio` and pushed to OpenAL.
+    /// >1.0 exaggerates. Stored in `DopplerParams` (the
+    /// reference `computeDopplerPitchRatio` reads it in tests) and pushed to OpenAL.
     void setDopplerFactor(float factor);
 
     /// @brief Sets the speed of sound (`AL_SPEED_OF_SOUND`, m/s).

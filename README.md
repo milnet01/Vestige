@@ -99,7 +99,7 @@ numbering.
 | Particles / effects      | Complete      | GPU-instanced particle system                                         |
 | Animation                | Core complete | Skeletal animation, IK, state machines, morph targets live; motion matching / facial / lip-sync implemented, production wiring tracked in Phase 10.9 |
 | Physics                  | Core complete | Jolt rigid bodies, character controller, joints, XPBD cloth (CPU + GPU) live; ragdoll / fracture / grab implemented, wiring tracked in Phase 10.9 |
-| Audio                    | Complete      | OpenAL Soft 3D audio + streaming music, geometry-driven occlusion (sound is muffled by real walls), convolution reverb with baked per-room acoustics, procedural footsteps/impacts, loudness normalisation |
+| Audio                    | Complete      | OpenAL Soft 3D audio + streaming music, geometry-driven occlusion (sound is muffled by real walls) and convolution reverb with baked per-room acoustics on placed audio sources, procedural footsteps/impacts, loudness normalisation |
 | UI / HUD                 | Complete      | Menus, HUD, notifications, theme tokens, in-game screen state machine |
 | Navigation / pathfinding | Foundation    | Recast navmesh + Detour A*; AI state / editor tooling in follow-ons   |
 | Localization             | Complete      | UTF-8 text, multi-language string table, Hebrew / Greek / Latin with RTL, in-settings language picker |

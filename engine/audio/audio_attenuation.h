@@ -18,11 +18,10 @@
 ///   - Exponential       →  AL_EXPONENT_DISTANCE_CLAMPED
 ///                         gain = (d / refDist) ^ (-rolloff)
 ///
-/// The module is pure-function: the engine consults
-/// `computeAttenuation` for CPU-side gain calculations (priority
-/// sorting, virtual-voice culling, the editor preview) and
-/// `alDistanceModelFor(model)` to tell OpenAL which built-in curve
-/// to evaluate for native playback. OpenAL's own math and this
+/// The module is pure-function: `alDistanceModelFor(model)` tells OpenAL
+/// which built-in curve to evaluate for native playback, and
+/// `computeAttenuation` reproduces the same math on the CPU. Only the tests
+/// call `computeAttenuation` today; no production code does. OpenAL's own math and this
 /// module's math must agree at source positions — enforced by the
 /// tests in `test_audio_attenuation.cpp`.
 ///
@@ -38,11 +37,10 @@ namespace Vestige
 
 /// @brief Distance-attenuation model selector.
 ///
-/// Stored per-source (`AudioSourceComponent::attenuationModel`) but not
-/// uploaded to OpenAL today: it has no effect on playback. OpenAL's distance
-/// model is engine-wide (`AudioEngine::setDistanceModel`); for CPU-side sorting
-/// / virtual-voice decisions the `computeAttenuation` function
-/// reproduces the same math.
+/// Stored per-source (`AudioSourceComponent::attenuationModel`) and uploaded
+/// to OpenAL as the source's own curve by `AudioEngine::applySourceState`.
+/// Sounds no component drives follow the engine-wide model
+/// (`AudioEngine::setDistanceModel`).
 enum class AttenuationModel
 {
     None,             ///< No attenuation — constant gain. Use for 2D / ambient / music.

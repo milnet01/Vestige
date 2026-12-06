@@ -1,0 +1,5 @@
+{
+  "routes": [
+    { "source": "voice", "target": "music", "attack": 0.1, "release": 0.6, "duckFactor": 0.35 }
+  ]
+}
