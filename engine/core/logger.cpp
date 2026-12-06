@@ -120,7 +120,7 @@ void Logger::openLogFile(const std::string& directory)
     s_logFile.open(filename.str(), std::ios::out | std::ios::trunc);
     if (s_logFile.is_open())
     {
-        info("Log file opened: " + filename.str());
+        info("Log file opened: " + fileNameForLog(filename.str()));
     }
     else
     {
@@ -137,12 +137,53 @@ void Logger::closeLogFile()
     }
 }
 
-void Logger::log(LogLevel level, const std::string& message)
+std::string Logger::fileNameForLog(const std::string& path)
+{
+    const std::string name = std::filesystem::path(path).filename().string();
+    return name.empty() ? path : name;
+}
+
+// Text that came from a file must not be able to start a new log line or
+// send escape codes to the terminal, so control characters are shown as
+// escapes. The engine's own log calls are single-line.
+static std::string escapeControlCharacters(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (const char ch : text)
+    {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (c >= 0x20 && c != 0x7f)
+        {
+            out.push_back(ch);
+            continue;
+        }
+        switch (c)
+        {
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+            {
+                static const char* kHex = "0123456789abcdef";
+                out += "\\x";
+                out.push_back(kHex[c >> 4]);
+                out.push_back(kHex[c & 0x0f]);
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+void Logger::log(LogLevel level, const std::string& rawMessage)
 {
     if (level < s_level)
     {
         return;
     }
+
+    const std::string message = escapeControlCharacters(rawMessage);
 
     // Format the line
     std::string line = std::string("[Vestige][") + levelToString(level) + "] " + message;

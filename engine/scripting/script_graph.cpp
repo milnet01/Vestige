@@ -424,7 +424,7 @@ ScriptGraph ScriptGraph::loadFromFile(const std::string& filePath)
     // Reject paths containing `..` components before touching the filesystem.
     if (!isPathTraversalSafe(filePath))
     {
-        Logger::error("[ScriptGraph] Rejected path (traversal): " + filePath);
+        Logger::error("[ScriptGraph] Rejected path (traversal): " + Logger::fileNameForLog(filePath));
         return {};
     }
     return loadFromChosenFile(filePath).value_or(ScriptGraph{});
@@ -451,19 +451,19 @@ std::optional<ScriptGraph> ScriptGraph::loadFromChosenFile(const std::string& fi
         std::string validateErr;
         if (!graph.validate(validateErr))
         {
-            Logger::error("[ScriptGraph] Validation failed for " + filePath +
+            Logger::error("[ScriptGraph] Validation failed for " + Logger::fileNameForLog(filePath) +
                           ": " + validateErr);
             return {};
         }
 
-        Logger::info("[ScriptGraph] Loaded: " + filePath + " (" +
+        Logger::info("[ScriptGraph] Loaded: " + Logger::fileNameForLog(filePath) + " (" +
                      std::to_string(graph.nodes.size()) + " nodes, " +
                      std::to_string(graph.connections.size()) + " connections)");
         return graph;
     }
     catch (const nlohmann::json::exception& e)
     {
-        Logger::error("[ScriptGraph] Parse error in " + filePath + ": " + e.what());
+        Logger::error("[ScriptGraph] Parse error in " + Logger::fileNameForLog(filePath) + ": " + e.what());
         return {};
     }
 }
@@ -473,19 +473,19 @@ bool ScriptGraph::saveToFile(const std::string& filePath) const
     std::ofstream file(filePath);
     if (!file.is_open())
     {
-        Logger::error("[ScriptGraph] Failed to write: " + filePath);
+        Logger::error("[ScriptGraph] Failed to write: " + Logger::fileNameForLog(filePath));
         return false;
     }
 
     try
     {
         file << toJson().dump(4);
-        Logger::info("[ScriptGraph] Saved: " + filePath);
+        Logger::info("[ScriptGraph] Saved: " + Logger::fileNameForLog(filePath));
         return true;
     }
     catch (const std::exception& e)
     {
-        Logger::error("[ScriptGraph] Write error for " + filePath + ": " + e.what());
+        Logger::error("[ScriptGraph] Write error for " + Logger::fileNameForLog(filePath) + ": " + e.what());
         return false;
     }
 }

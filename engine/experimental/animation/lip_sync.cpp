@@ -134,7 +134,7 @@ bool LipSyncPlayer::loadTrack(const std::string& jsonPath)
         if (safePath.empty())
         {
             Logger::error("LipSyncPlayer: path rejected (escapes sandbox): "
-                + jsonPath);
+                + Logger::fileNameForLog(jsonPath));
             return false;
         }
     }

@@ -34,6 +34,7 @@ add_executable(vestige_tests
     test_timer.cpp
     test_stop_signal.cpp
     test_logger.cpp
+    test_log_hygiene.cpp
     test_aabb.cpp
     test_entity.cpp
     test_entity_actions.cpp

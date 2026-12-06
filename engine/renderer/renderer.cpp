@@ -4,6 +4,7 @@
 /// @file renderer.cpp
 /// @brief Renderer implementation with Blinn-Phong/PBR lighting, shadows, and FBO pipeline.
 #include "renderer/renderer.h"
+#include "renderer/gl_error_log.h"
 #include "renderer/framebuffer.h"
 #include "renderer/gi_math.h"  // GI_ALPHA / GI_DECAY / GI_STRENGTH_DEFAULT (Slice R4)
 #include "renderer/dynamic_mesh.h"
@@ -783,7 +784,7 @@ void Renderer::initFramebuffers(int width, int height, int msaaSamples)
         m_environmentMap->generate(skyboxCubemap, hasCubemap,
                                    *m_screenQuad, m_skyboxShader);
     }
-    while (glGetError() != GL_NO_ERROR) {}
+    logAndDrainGlErrors("IBL generation", glGetError);
 
     // Light probe manager (shares irradiance/prefilter convolution shaders)
     m_lightProbeManager = std::make_unique<LightProbeManager>();
@@ -2444,7 +2445,7 @@ bool Renderer::loadSkyboxHDRI(const std::string& path)
         }
 
         // Drain any GL errors from IBL generation
-        while (glGetError() != GL_NO_ERROR) {}
+        logAndDrainGlErrors("IBL generation (fallback rebind)", glGetError);
     }
 
     return true;
@@ -2560,7 +2561,7 @@ void Renderer::captureLightProbe(int probeIndex, const SceneRenderData& renderDa
     glDeleteRenderbuffers(1, &captureRbo);
 
     // Drain GL errors and rebind fallback textures
-    while (glGetError() != GL_NO_ERROR) {}
+    logAndDrainGlErrors("light probe capture", glGetError);
     for (int i = 0; i < 12; i++)
     {
         glBindTextureUnit(static_cast<GLuint>(i), m_fallbackTexture);
@@ -2760,7 +2761,7 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
     m_shProbeGrid->upload();
 
     // Drain GL errors and rebind fallbacks
-    while (glGetError() != GL_NO_ERROR) {}
+    logAndDrainGlErrors("SH probe grid upload", glGetError);
     for (int i = 0; i < 12; i++)
     {
         glBindTextureUnit(static_cast<GLuint>(i), m_fallbackTexture);

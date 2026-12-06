@@ -84,6 +84,10 @@ public:
     /// @brief Flushes and closes the log file (called at engine shutdown).
     static void closeLogFile();
 
+    /// @brief Returns only the file-name part of a path, for log messages
+    /// (keeps folder names and user names out of logs).
+    static std::string fileNameForLog(const std::string& path);
+
     /// @brief Hard cap on the in-memory ring buffer. Older entries are
     /// dropped (`pop_front`) when the buffer is full. Exposed so tests
     /// can size overflow scenarios from a single source of truth.

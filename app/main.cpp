@@ -99,7 +99,7 @@ static int runEngine(int argc, char* argv[])
         }
         config.assetPath = absEc ? choice.path : absRoot.string();
     }
-    Vestige::Logger::info("Asset root: " + config.assetPath);
+    Vestige::Logger::info("Asset root: " + Vestige::Logger::fileNameForLog(config.assetPath));
 
     Vestige::Engine engine;
 

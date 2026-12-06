@@ -43,14 +43,14 @@ namespace Vestige::JsonSizeCap
         const std::uintmax_t sz = fs::file_size(path, ec);
         if (ec)
         {
-            Logger::warning(std::string(context) + ": cannot stat: " + path
+            Logger::warning(std::string(context) + ": cannot stat: " + Logger::fileNameForLog(path)
                 + " (" + ec.message() + ")");
             return std::nullopt;
         }
         if (sz > maxBytes)
         {
             Logger::error(std::string(context) + ": file exceeds "
-                + std::to_string(maxBytes) + "-byte cap: " + path
+                + std::to_string(maxBytes) + "-byte cap: " + Logger::fileNameForLog(path)
                 + " (" + std::to_string(sz) + " bytes)");
             return std::nullopt;
         }
@@ -59,7 +59,7 @@ namespace Vestige::JsonSizeCap
         std::ifstream file(path);
         if (!file.is_open())
         {
-            Logger::warning(std::string(context) + ": cannot open: " + path);
+            Logger::warning(std::string(context) + ": cannot open: " + Logger::fileNameForLog(path));
             return std::nullopt;
         }
 
@@ -74,7 +74,7 @@ namespace Vestige::JsonSizeCap
                 catch (const nlohmann::json::parse_error& e)
                 {
                     Logger::error(std::string(context) + ": JSON parse error in "
-                        + path + ": " + e.what());
+                        + Logger::fileNameForLog(path) + ": " + e.what());
                     return std::nullopt;
                 }
             }
@@ -82,7 +82,7 @@ namespace Vestige::JsonSizeCap
             nlohmann::json j = nlohmann::json::parse(file, refuseDeepNesting, false);
             if (j.is_discarded())
             {
-                Logger::warning(std::string(context) + ": invalid JSON: " + path);
+                Logger::warning(std::string(context) + ": invalid JSON: " + Logger::fileNameForLog(path));
                 return std::nullopt;
             }
             return j;
@@ -90,7 +90,7 @@ namespace Vestige::JsonSizeCap
         catch (const TooDeep&)
         {
             Logger::error(std::string(context) + ": JSON nested deeper than "
-                + std::to_string(MAX_NESTING_DEPTH) + " levels: " + path);
+                + std::to_string(MAX_NESTING_DEPTH) + " levels: " + Logger::fileNameForLog(path));
             return std::nullopt;
         }
     }
@@ -106,14 +106,14 @@ namespace Vestige::JsonSizeCap
         const std::uintmax_t sz = fs::file_size(path, ec);
         if (ec)
         {
-            Logger::warning(std::string(context) + ": cannot stat: " + path
+            Logger::warning(std::string(context) + ": cannot stat: " + Logger::fileNameForLog(path)
                 + " (" + ec.message() + ")");
             return std::nullopt;
         }
         if (sz > maxBytes)
         {
             Logger::error(std::string(context) + ": file exceeds "
-                + std::to_string(maxBytes) + "-byte cap: " + path
+                + std::to_string(maxBytes) + "-byte cap: " + Logger::fileNameForLog(path)
                 + " (" + std::to_string(sz) + " bytes)");
             return std::nullopt;
         }
@@ -122,7 +122,7 @@ namespace Vestige::JsonSizeCap
         std::ifstream file(path);
         if (!file.is_open())
         {
-            Logger::warning(std::string(context) + ": cannot open: " + path);
+            Logger::warning(std::string(context) + ": cannot open: " + Logger::fileNameForLog(path));
             return std::nullopt;
         }
 

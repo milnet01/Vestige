@@ -160,7 +160,7 @@ std::optional<AudioClip> AudioClip::loadFromFile(const std::string& filePath)
     {
         Logger::error("[AudioClip] " + std::to_string(clip->getChannels())
                       + " channels is not a supported layout (1 mono, 2 stereo, "
-                        "4 first-order ambisonics, 6 for 5.1, 8 for 7.1): " + filePath);
+                        "4 first-order ambisonics, 6 for 5.1, 8 for 7.1): " + Logger::fileNameForLog(filePath));
         return std::nullopt;
     }
     return clip;
@@ -172,7 +172,7 @@ std::optional<AudioClip> AudioClip::loadWav(const std::string& filePath)
     noteRunInput(filePath);
     if (!drwav_init_file(&wav, filePath.c_str(), nullptr))
     {
-        Logger::error("[AudioClip] Failed to open WAV: " + filePath);
+        Logger::error("[AudioClip] Failed to open WAV: " + Logger::fileNameForLog(filePath));
         return std::nullopt;
     }
 
@@ -184,7 +184,7 @@ std::optional<AudioClip> AudioClip::loadWav(const std::string& filePath)
         sampleRate < MIN_SAMPLE_RATE || sampleRate > MAX_SAMPLE_RATE ||
         totalFrames > MAX_AUDIO_FRAMES || totalFrames * channels > MAX_AUDIO_SAMPLES)
     {
-        Logger::error("[AudioClip] WAV metadata out of range: " + filePath);
+        Logger::error("[AudioClip] WAV metadata out of range: " + Logger::fileNameForLog(filePath));
         drwav_uninit(&wav);
         return std::nullopt;
     }
@@ -201,10 +201,10 @@ std::optional<AudioClip> AudioClip::loadWav(const std::string& filePath)
 
     if (framesRead != totalFrames)
     {
-        Logger::warning("[AudioClip] WAV partial read: " + filePath);
+        Logger::warning("[AudioClip] WAV partial read: " + Logger::fileNameForLog(filePath));
     }
 
-    Logger::info("[AudioClip] Loaded WAV: " + filePath +
+    Logger::info("[AudioClip] Loaded WAV: " + Logger::fileNameForLog(filePath) +
                  " (" + std::to_string(channels) + "ch, " +
                  std::to_string(sampleRate) + "Hz, " +
                  std::to_string(clip.getDurationSeconds()) + "s)");
@@ -217,14 +217,14 @@ std::optional<AudioClip> AudioClip::loadMp3(const std::string& filePath)
     noteRunInput(filePath);
     if (!drmp3_init_file(&mp3, filePath.c_str(), nullptr))
     {
-        Logger::error("[AudioClip] Failed to open MP3: " + filePath);
+        Logger::error("[AudioClip] Failed to open MP3: " + Logger::fileNameForLog(filePath));
         return std::nullopt;
     }
     const uint32_t channels = mp3.channels;
     const uint32_t sampleRate = mp3.sampleRate;
     if (!formatInRange(channels, sampleRate))
     {
-        Logger::error("[AudioClip] MP3 metadata out of range: " + filePath);
+        Logger::error("[AudioClip] MP3 metadata out of range: " + Logger::fileNameForLog(filePath));
         drmp3_uninit(&mp3);
         return std::nullopt;
     }
@@ -238,13 +238,13 @@ std::optional<AudioClip> AudioClip::loadMp3(const std::string& filePath)
     drmp3_uninit(&mp3);
     if (!fits)
     {
-        Logger::error("[AudioClip] MP3 longer than the frame cap: " + filePath);
+        Logger::error("[AudioClip] MP3 longer than the frame cap: " + Logger::fileNameForLog(filePath));
         return std::nullopt;
     }
     clip.m_channels = channels;
     clip.m_sampleRate = sampleRate;
 
-    Logger::info("[AudioClip] Loaded MP3: " + filePath +
+    Logger::info("[AudioClip] Loaded MP3: " + Logger::fileNameForLog(filePath) +
                  " (" + std::to_string(channels) + "ch, " +
                  std::to_string(sampleRate) + "Hz, " +
                  std::to_string(clip.getDurationSeconds()) + "s)");
@@ -257,14 +257,14 @@ std::optional<AudioClip> AudioClip::loadFlac(const std::string& filePath)
     drflac* flac = drflac_open_file(filePath.c_str(), nullptr);
     if (!flac)
     {
-        Logger::error("[AudioClip] Failed to open FLAC: " + filePath);
+        Logger::error("[AudioClip] Failed to open FLAC: " + Logger::fileNameForLog(filePath));
         return std::nullopt;
     }
     const uint32_t channels = flac->channels;
     const uint32_t sampleRate = flac->sampleRate;
     if (!formatInRange(channels, sampleRate))
     {
-        Logger::error("[AudioClip] FLAC metadata out of range: " + filePath);
+        Logger::error("[AudioClip] FLAC metadata out of range: " + Logger::fileNameForLog(filePath));
         drflac_close(flac);
         return std::nullopt;
     }
@@ -278,13 +278,13 @@ std::optional<AudioClip> AudioClip::loadFlac(const std::string& filePath)
     drflac_close(flac);
     if (!fits)
     {
-        Logger::error("[AudioClip] FLAC longer than the frame cap: " + filePath);
+        Logger::error("[AudioClip] FLAC longer than the frame cap: " + Logger::fileNameForLog(filePath));
         return std::nullopt;
     }
     clip.m_channels = channels;
     clip.m_sampleRate = sampleRate;
 
-    Logger::info("[AudioClip] Loaded FLAC: " + filePath +
+    Logger::info("[AudioClip] Loaded FLAC: " + Logger::fileNameForLog(filePath) +
                  " (" + std::to_string(channels) + "ch, " +
                  std::to_string(sampleRate) + "Hz, " +
                  std::to_string(clip.getDurationSeconds()) + "s)");
@@ -298,7 +298,7 @@ std::optional<AudioClip> AudioClip::loadOgg(const std::string& filePath)
     stb_vorbis* vorbis = stb_vorbis_open_filename(filePath.c_str(), &error, nullptr);
     if (!vorbis)
     {
-        Logger::error("[AudioClip] Failed to open OGG: " + filePath);
+        Logger::error("[AudioClip] Failed to open OGG: " + Logger::fileNameForLog(filePath));
         return std::nullopt;
     }
     const stb_vorbis_info info = stb_vorbis_get_info(vorbis);
@@ -306,7 +306,7 @@ std::optional<AudioClip> AudioClip::loadOgg(const std::string& filePath)
     const uint32_t sampleRate = info.sample_rate;
     if (!formatInRange(channels, sampleRate))
     {
-        Logger::error("[AudioClip] OGG metadata out of range: " + filePath);
+        Logger::error("[AudioClip] OGG metadata out of range: " + Logger::fileNameForLog(filePath));
         stb_vorbis_close(vorbis);
         return std::nullopt;
     }
@@ -323,13 +323,13 @@ std::optional<AudioClip> AudioClip::loadOgg(const std::string& filePath)
     stb_vorbis_close(vorbis);
     if (!fits)
     {
-        Logger::error("[AudioClip] OGG longer than the frame cap: " + filePath);
+        Logger::error("[AudioClip] OGG longer than the frame cap: " + Logger::fileNameForLog(filePath));
         return std::nullopt;
     }
     clip.m_channels = channels;
     clip.m_sampleRate = sampleRate;
 
-    Logger::info("[AudioClip] Loaded OGG: " + filePath +
+    Logger::info("[AudioClip] Loaded OGG: " + Logger::fileNameForLog(filePath) +
                  " (" + std::to_string(channels) + "ch, " +
                  std::to_string(sampleRate) + "Hz, " +
                  std::to_string(clip.getDurationSeconds()) + "s)");

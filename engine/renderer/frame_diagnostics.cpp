@@ -160,7 +160,7 @@ bool FrameDiagnostics::savePng(const std::string& pngPath, int width, int height
     const std::vector<unsigned char> pixels = readFramebufferRgb(width, height);
     if (!stbi_write_png(pngPath.c_str(), width, height, 3, pixels.data(), width * 3))
     {
-        Logger::error("FrameDiagnostics: failed to write PNG: " + pngPath);
+        Logger::error("FrameDiagnostics: failed to write PNG: " + Logger::fileNameForLog(pngPath));
         return false;
     }
     return true;
@@ -185,7 +185,7 @@ static std::string captureImpl(const Renderer& renderer,
     // Save PNG
     if (!stbi_write_png(pngPath.c_str(), w, h, 3, pixels.data(), rowBytes))
     {
-        Logger::error("FrameDiagnostics: failed to write PNG: " + pngPath);
+        Logger::error("FrameDiagnostics: failed to write PNG: " + Logger::fileNameForLog(pngPath));
         return "";
     }
 
@@ -200,7 +200,7 @@ static std::string captureImpl(const Renderer& renderer,
     std::ofstream report(txtPath);
     if (!report.is_open())
     {
-        Logger::error("FrameDiagnostics: failed to write report: " + txtPath);
+        Logger::error("FrameDiagnostics: failed to write report: " + Logger::fileNameForLog(txtPath));
         return pngPath;
     }
 
@@ -291,8 +291,8 @@ static std::string captureImpl(const Renderer& renderer,
 
     report.close();
 
-    Logger::info("Frame diagnostic saved: " + pngPath);
-    Logger::info("Frame report saved: " + txtPath);
+    Logger::info("Frame diagnostic saved: " + Logger::fileNameForLog(pngPath));
+    Logger::info("Frame report saved: " + Logger::fileNameForLog(txtPath));
 
     return pngPath;
 }

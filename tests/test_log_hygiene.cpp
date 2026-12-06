@@ -1,0 +1,191 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file test_log_hygiene.cpp
+/// @brief Log text from files is escaped, log lines carry no absolute paths,
+///        and drained GL errors are logged.
+#include "core/logger.h"
+#include "audio/audio_clip.h"
+#include "experimental/animation/lip_sync.h"
+#include "renderer/gl_error_log.h"
+#include "scripting/script_graph.h"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "test_helpers.h"
+
+using namespace Vestige;
+namespace fs = std::filesystem;
+
+namespace
+{
+
+class LogHygieneTest : public ::testing::Test
+{
+protected:
+    LogLevel m_savedLevel = LogLevel::Info;
+    fs::path m_dir;
+
+    void SetUp() override
+    {
+        m_savedLevel = Logger::getLevel();
+        Logger::setLevel(LogLevel::Trace);
+        Logger::clearEntries();
+        m_dir = fs::temp_directory_path()
+              / ("vestige_log_hygiene_" + Testing::vestigeTestStamp());
+        std::error_code ec;
+        fs::remove_all(m_dir, ec);
+        fs::create_directories(m_dir);
+    }
+
+    void TearDown() override
+    {
+        Logger::closeLogFile();
+        Logger::setLevel(m_savedLevel);
+        Logger::clearEntries();
+        std::error_code ec;
+        fs::remove_all(m_dir, ec);
+    }
+
+    static bool anyEntryContains(const std::string& needle)
+    {
+        for (const auto& e : Logger::getEntries())
+        {
+            if (e.message.find(needle) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool hasControlCharacter(const std::string& s)
+    {
+        for (unsigned char c : s)
+        {
+            if (c < 0x20 || c == 0x7f)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+} // namespace
+
+// C-701 / C-708 / C-710
+TEST_F(LogHygieneTest, ControlCharactersAreEscapedInEntries)
+{
+    Logger::info(std::string("scene 'a\nforged\x1b[31m\r\tb\x7f'"));
+    const auto entries = Logger::getEntries();
+    ASSERT_EQ(entries.size(), 1u);
+    EXPECT_FALSE(hasControlCharacter(entries[0].message));
+    EXPECT_NE(entries[0].message.find("forged"), std::string::npos);
+}
+
+TEST_F(LogHygieneTest, ControlCharactersCannotForgeALineInTheLogFile)
+{
+    Logger::openLogFile(m_dir.string());
+    Logger::warning("first\n[Vestige][ERROR] forged line");
+    Logger::closeLogFile();
+
+    std::string fileText;
+    for (const auto& f : fs::directory_iterator(m_dir))
+    {
+        std::ifstream in(f.path());
+        std::stringstream ss;
+        ss << in.rdbuf();
+        fileText = ss.str();
+    }
+    ASSERT_FALSE(fileText.empty());
+    EXPECT_EQ(fileText.find("\n[Vestige][ERROR] forged"), std::string::npos);
+    EXPECT_NE(fileText.find("forged line"), std::string::npos);
+}
+
+TEST_F(LogHygieneTest, OrdinaryTextIsUnchanged)
+{
+    Logger::info("Loaded 3 nodes (ok) \xC3\xA9");
+    const auto entries = Logger::getEntries();
+    ASSERT_EQ(entries.size(), 1u);
+    EXPECT_EQ(entries[0].message, "Loaded 3 nodes (ok) \xC3\xA9");
+}
+
+// C-675 (also covers the "Log file opened" line, C-674)
+TEST_F(LogHygieneTest, OpeningTheLogFileDoesNotLogItsFolder)
+{
+    Logger::openLogFile(m_dir.string());
+    EXPECT_FALSE(anyEntryContains(m_dir.string()));
+    EXPECT_TRUE(anyEntryContains("vestige_"));
+}
+
+TEST_F(LogHygieneTest, AudioClipLogsDoNotCarryTheFolder)
+{
+    const std::string dir = VESTIGE_AUDIO_FIXTURES_DIR;
+    ASSERT_TRUE(AudioClip::loadFromFile(dir + "/clip_test.mp3").has_value());
+    EXPECT_TRUE(anyEntryContains("clip_test.mp3"));
+    AudioClip::loadFromFile((m_dir / "missing.ogg").string());
+    EXPECT_FALSE(anyEntryContains(dir));
+    EXPECT_FALSE(anyEntryContains(m_dir.string()));
+}
+
+// C-682
+TEST_F(LogHygieneTest, LipSyncRejectionDoesNotLogTheRejectedFolder)
+{
+    fs::create_directories(m_dir / "assets");
+    fs::create_directories(m_dir / "outside");
+    std::ofstream{m_dir / "outside" / "evil.json"} << "{}";
+    LipSyncPlayer::setSandboxRoots({m_dir / "assets"});
+    LipSyncPlayer player;
+    EXPECT_FALSE(player.loadTrack((m_dir / "outside" / "evil.json").string()));
+    LipSyncPlayer::setSandboxRoots({});
+    EXPECT_TRUE(anyEntryContains("path rejected"));
+    EXPECT_FALSE(anyEntryContains(m_dir.string()));
+}
+
+// C-692
+TEST_F(LogHygieneTest, ScriptGraphLogsDoNotCarryTheFolder)
+{
+    const fs::path good = m_dir / "good.vscript";
+    const fs::path bad = m_dir / "bad.vscript";
+    ScriptGraph graph;
+    ASSERT_TRUE(graph.saveToFile(good.string()));
+    EXPECT_TRUE(ScriptGraph::loadFromChosenFile(good.string()).has_value());
+    std::ofstream{bad} << "{ not json";
+    EXPECT_FALSE(ScriptGraph::loadFromChosenFile(bad.string()).has_value());
+    EXPECT_FALSE(ScriptGraph::loadFromChosenFile((m_dir / "none.vscript").string()).has_value());
+    EXPECT_TRUE(anyEntryContains("good.vscript"));
+    EXPECT_FALSE(anyEntryContains(m_dir.string()));
+}
+
+// C-687
+TEST_F(LogHygieneTest, DrainedGlErrorsAreLogged)
+{
+    std::vector<unsigned> pending = {0x0502u, 0x0500u};
+    auto getError = [&pending]() -> unsigned
+    {
+        if (pending.empty())
+        {
+            return 0u;
+        }
+        const unsigned code = pending.front();
+        pending.erase(pending.begin());
+        return code;
+    };
+    EXPECT_EQ(logAndDrainGlErrors("IBL generation", getError), 2);
+    EXPECT_TRUE(anyEntryContains("0x0502"));
+    EXPECT_TRUE(anyEntryContains("0x0500"));
+    EXPECT_TRUE(anyEntryContains("IBL generation"));
+}
+
+TEST_F(LogHygieneTest, NoPendingGlErrorLogsNothing)
+{
+    EXPECT_EQ(logAndDrainGlErrors("probe capture", []() -> unsigned { return 0u; }), 0);
+    EXPECT_TRUE(Logger::getEntries().empty());
+}

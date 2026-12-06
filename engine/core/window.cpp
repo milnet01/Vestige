@@ -233,7 +233,7 @@ void Window::saveWindowState() const
     if (s != AtomicWrite::Status::Ok)
     {
         Logger::warning(std::string("Window: save state ")
-                        + AtomicWrite::describe(s) + " for " + statePath.string());
+                        + AtomicWrite::describe(s) + " for " + Logger::fileNameForLog(statePath.string()));
     }
 }
 

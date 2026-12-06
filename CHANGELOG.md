@@ -25,6 +25,16 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Security — the log keeps outside text on one line and leaves out folder names (3D_E-1259, 3D_E-1266, 3D_E-1278, 3D_E-1289, 3D_E-1290, 3D_E-1294, 3D_E-1297)
+
+- **Control characters in a log message are shown as escapes**, such as
+  `\n`, so text from a file cannot start a fake log line or send codes
+  to the terminal.
+- **Audio, lip-sync, script-graph, frame-capture, window-state and
+  start-up log lines name only the file**, not the folder it is in.
+- **GL errors that the renderer clears after IBL generation and probe
+  captures are logged** as warnings instead of being dropped.
+
 ### 2026-12-06 Security — numbers in data files are range-checked before use (3D_E-1257, 3D_E-1266, 3D_E-1274, 3D_E-1275, 3D_E-1278, 3D_E-1280, 3D_E-1291, 3D_E-1294, 3D_E-1297, 3D_E-1301)
 
 - **A number too large for its field, or not finite, no longer reaches
