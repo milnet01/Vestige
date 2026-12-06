@@ -13490,7 +13490,7 @@ until every batch is done.
     hashing it. Fix: Use a transparent hash with string_view lookup and
     a single find that reports hit or miss.
   - C-674 — security hardening; fixed 2026-12-06 (git log --grep=C-674).
-  - C-676 — security hardening; details private until fixed (SECURITY.md).
+  - C-676 — security hardening; fixed 2026-12-06 (git log --grep=C-676).
   - C-677 — security hardening; fixed 2026-12-06 (git log --grep=C-677).
   - C-700 — security hardening; fixed 2026-12-06 (git log --grep=C-700).
   - C-701 — security hardening; fixed 2026-12-06 (git log --grep=C-701).
@@ -13955,8 +13955,8 @@ until every batch is done.
     list is passed by value into the undo command and the original is
     then cleared, so it is copied needlessly. Fix: std::move the foliage
     vectors into the commands after the empty() checks.
-  - C-678 — security hardening; details private until fixed (SECURITY.md).
-  - C-679 — security hardening; details private until fixed (SECURITY.md).
+  - C-678 — security hardening; fixed 2026-12-06 (git log --grep=C-678).
+  - C-679 — security hardening; fixed 2026-12-06 (git log --grep=C-679).
   - C-702 — security hardening; fixed 2026-12-06 (git log --grep=C-702).
   - U-B13-4 engine/editor/panels/settings_editor_panel.cpp:988 — Lane
     claim: opening the rebind modal with Space or Enter through keyboard
@@ -14162,8 +14162,8 @@ until every batch is done.
     snapshot × timeScale. Fix: Scale this frame's integrated velocity
     change (or use the gravity factor and damping) instead of resetting
     to the snapshot.
-  - C-327 — security hardening; details private until fixed (SECURITY.md).
-  - C-328 — security hardening; details private until fixed (SECURITY.md).
+  - C-327 — security hardening; fixed 2026-12-06 (git log --grep=C-327).
+  - C-328 — security hardening; fixed 2026-12-06 (git log --grep=C-328).
   - C-341 — security hardening; fixed 2026-12-06 (git log --grep=C-341).
   - C-454 engine/experimental/animation/audio_analyzer.cpp:141 —
     Hand-tuned viseme thresholds (centroid/RMS cut-offs here and at :92,
@@ -14232,10 +14232,10 @@ until every batch is done.
   - C-467 engine/experimental/physics/stasis_system.h:26 — The comment
     says remaining time, but the field is the total duration; Fix:
     Reword to 'Total stasis time (0 = indefinite)'.
-  - C-681 — security hardening; details private until fixed (SECURITY.md).
+  - C-681 — security hardening; fixed 2026-12-06 (git log --grep=C-681).
   - C-682 — security hardening; fixed 2026-12-06 (git log --grep=C-682).
   - C-704 — security hardening; fixed 2026-12-06 (git log --grep=C-704).
-  - C-705 — security hardening; details private until fixed (SECURITY.md).
+  - C-705 — security hardening; fixed 2026-12-06 (git log --grep=C-705).
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14470,7 +14470,7 @@ until every batch is done.
     glGetNamedBufferSubData and allocate a staging vector; Fix: Draw
     directly from the SSBO, or at least reuse a member staging buffer.
   - C-683 — security hardening; details private until fixed (SECURITY.md).
-  - C-684 — security hardening; details private until fixed (SECURITY.md).
+  - C-684 — security hardening; fixed 2026-12-06 (git log --grep=C-684).
   - C-685 — security hardening; details private until fixed (SECURITY.md).
   - C-706 — security hardening; details private until fixed (SECURITY.md).
   **Layman:** Small code problems found in the physics, listed one by one.
@@ -14922,7 +14922,7 @@ until every batch is done.
   - C-305 engine/utils/entity_serializer.cpp:923 — The finished child
     array is copy-assigned at every recursion level; Fix: Use std::move
     on all three assignments.
-  - C-332 — security hardening; details private until fixed (SECURITY.md).
+  - C-332 — security hardening; fixed 2026-12-06 (git log --grep=C-332).
   - C-350 — security hardening; fixed 2026-12-06 (git log --grep=C-350).
   - C-351 — security hardening; fixed 2026-12-06 (git log --grep=C-351).
   - C-352 — security hardening; fixed 2026-12-06 (git log --grep=C-352).
@@ -14982,7 +14982,7 @@ until every batch is done.
   - C-669 engine/utils/gltf_loader.cpp:1443 — Channels that share one
     time accessor each read and store their own copy of the timestamps.
     Fix: Share one immutable timestamp array per input accessor.
-  - C-689 — security hardening; details private until fixed (SECURITY.md).
+  - C-689 — security hardening; fixed 2026-12-06 (git log --grep=C-689).
   - C-695 — security hardening; details private until fixed (SECURITY.md).
   - C-711 — security hardening; details private until fixed (SECURITY.md).
   - X-02 engine/resource/lru_cache.h:65 — insertAndEnforceCache pushes a
@@ -15090,7 +15090,7 @@ until every batch is done.
     spec line 292) says shutdown clears the node registry. Fix: Correct
     the comment and spec §5 (send to review-contract).
   - C-690 — security hardening; details private until fixed (SECURITY.md).
-  - C-691 — security hardening; details private until fixed (SECURITY.md).
+  - C-691 — security hardening; fixed 2026-12-06 (git log --grep=C-691).
   - C-692 — security hardening; fixed 2026-12-06 (git log --grep=C-692).
   - C-708 — security hardening; fixed 2026-12-06 (git log --grep=C-708).
   - U-B28-6 engine/scripting/script_graph.cpp:340 — Lane: oversized
