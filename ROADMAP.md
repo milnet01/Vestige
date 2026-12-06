@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1360 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1361 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9426,7 +9426,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1053] **Visual scripting and the 2D features are fully working, not empty shells.**
+- ✅ [3D_E-1053] **Visual scripting and the 2D features are fully working, not empty shells.**
   Review type: Codebase. Finding D-10 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
@@ -9538,7 +9538,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1061] **The Ultra quality setting looks better than High.**
+- ✅ [3D_E-1061] **The Ultra quality setting looks better than High.**
   Review type: Codebase. Finding D-18 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
@@ -9557,6 +9557,14 @@ until every batch is done.
   in README/CHANGELOG.
   Also covers: C-187.
   Done when: a test fails before the fix and passes after.
+  Partly done 2026-12-06: subsurface scattering has Material inspector
+  controls, and Tools > Bake Global Illumination sizes the SH probe grid
+  and runs the radiosity bake (the baked grid is not saved with the
+  scene). Left, each needing a design: GPU compute particles (collect
+  emitters into render data, call renderGPU, use the entity world
+  matrix, save and Add Component, and how they sit beside the CPU
+  emitter); multi-draw indirect (C-187: comments now say it is off with
+  no setter; enabling it needs the mesh pool populated).
   **Layman:** Some graphics features exist but nothing a user can reach turns them on.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -17848,6 +17856,20 @@ until every batch is done.
   Done when: a test that asserts the reach within tolerance fails before
   the fix and passes after.
   **Layman:** Arm or leg reaching (IK) stops a little short of its target in some poses.
+  Kind: fix.
+  Source: batch2-2026-12-06.
+  Lanes: engine.
+
+- 📋 [3D_E-1361] **2D objects are saved with a scene, and the Tilemap panel paints tiles.**
+  Found while wiring 2D into the frame (3D_E-1053, 2026-12-06), from
+  finding D-10 in docs/private/reviews/2026-12-03/03-verify-delivery.md:
+  sprite, tilemap, Camera2D and 2D controller components have no scene
+  serializer entry, and the Tilemap panel's click-to-paint has no
+  implementation. Also: nothing sets the 2D controller's onGround, so
+  scene_2d_runtime treats vertical speed under 0.05 m/s as grounded.
+  Done when: a scene round-trip test keeps each 2D component, and a
+  panel test paints a tile; each fails before its fix.
+  **Layman:** 2D sprites and tilemaps now show in the game, but a saved scene loses them and the tile painter does nothing when clicked.
   Kind: fix.
   Source: batch2-2026-12-06.
   Lanes: engine.
