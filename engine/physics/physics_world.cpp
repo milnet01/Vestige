@@ -168,8 +168,31 @@ bool PhysicsWorld::initialize(const PhysicsWorldConfig& config)
     return true;
 }
 
+void PhysicsWorld::addShutdownListener(const void* owner, std::function<void()> listener)
+{
+    removeShutdownListener(owner);
+    m_shutdownListeners.emplace_back(owner, std::move(listener));
+}
+
+void PhysicsWorld::removeShutdownListener(const void* owner)
+{
+    m_shutdownListeners.erase(
+        std::remove_if(m_shutdownListeners.begin(), m_shutdownListeners.end(),
+                       [owner](const auto& entry) { return entry.first == owner; }),
+        m_shutdownListeners.end());
+}
+
 void PhysicsWorld::shutdown()
 {
+    // Listeners run even for a world that never started, and while a started
+    // one is still intact. Each may remove itself, so run a detached list.
+    auto listeners = std::move(m_shutdownListeners);
+    m_shutdownListeners.clear();
+    for (auto& entry : listeners)
+    {
+        entry.second();
+    }
+
     if (!m_initialized)
     {
         return;

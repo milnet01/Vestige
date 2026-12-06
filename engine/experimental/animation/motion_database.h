@@ -64,6 +64,15 @@ struct MotionSearchResult
 class MotionDatabase
 {
 public:
+    MotionDatabase() = default;
+
+    // The KD-tree points into m_features, so a copy would point at the
+    // source's buffer. A move hands the buffer over with its pointer intact.
+    MotionDatabase(const MotionDatabase&) = delete;
+    MotionDatabase& operator=(const MotionDatabase&) = delete;
+    MotionDatabase(MotionDatabase&&) noexcept = default;
+    MotionDatabase& operator=(MotionDatabase&&) noexcept = default;
+
     /// @brief Builds the database from animation clips.
     /// @param schema Feature schema defining extraction.
     /// @param clips Animation clips to include.

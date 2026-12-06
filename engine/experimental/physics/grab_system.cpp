@@ -19,10 +19,42 @@ namespace Vestige
 
 GrabSystem::~GrabSystem()
 {
-    if (m_holding && m_world)
+    if (m_world)
+    {
+        if (m_holding)
+        {
+            cleanupGrab(*m_world);
+        }
+        m_world->removeShutdownListener(this);
+    }
+}
+
+void GrabSystem::bindWorld(PhysicsWorld& world)
+{
+    if (m_world == &world)
+    {
+        return;
+    }
+    if (m_world)
+    {
+        m_world->removeShutdownListener(this);
+    }
+    m_world = &world;
+    world.addShutdownListener(this, [this]() { onWorldShutdown(); });
+}
+
+void GrabSystem::onWorldShutdown()
+{
+    if (m_holding && m_world && m_world->isInitialized())
     {
         cleanupGrab(*m_world);
     }
+    m_holding = false;
+    m_heldEntityId = 0;
+    m_heldBodyId = JPH::BodyID();
+    m_holderBodyId = JPH::BodyID();
+    m_holdConstraint = {};
+    m_world = nullptr;
 }
 
 Entity* GrabSystem::findEntity(uint32_t id) const
@@ -33,7 +65,7 @@ Entity* GrabSystem::findEntity(uint32_t id) const
 void GrabSystem::update(PhysicsWorld& world, const Camera& camera,
                         Scene& scene, float deltaTime)
 {
-    m_world = &world;
+    bindWorld(world);
     m_scene = &scene;
 
     updateLookAt(world, camera, scene);
@@ -51,7 +83,7 @@ bool GrabSystem::tryGrab(PhysicsWorld& world, const Camera& camera, Scene& scene
 
     // A grab can come before the first update; the destructor needs the
     // world to take the holder body and constraint back out.
-    m_world = &world;
+    bindWorld(world);
     m_scene = &scene;
 
     // Raycast from camera

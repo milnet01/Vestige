@@ -291,6 +291,59 @@ TEST_F(RagdollTest, MotorStrengthClamp)
     EXPECT_FLOAT_EQ(ragdoll.getMotorStrength(), 0.5f);
 }
 
+// C-705: a cyclic parent chain made the ragdoll's parent walk loop forever.
+TEST_F(RagdollTest, CyclicParentChainDoesNotHangCreate_C705)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+
+    auto skeleton = createTestSkeleton();
+    skeleton->m_joints[1].parentIndex = 2;  // Spine -> Chest -> Spine
+    skeleton->m_joints[2].parentIndex = 1;
+
+    RagdollPreset preset;
+    preset.name = "HeadOnly";
+    RagdollJointDef head;
+    head.boneName = "Head";  // its parent chain (Chest, Spine, Chest, ...) holds no preset bone
+    preset.joints.push_back(head);
+
+    Ragdoll ragdoll;
+    ragdoll.create(world, *skeleton, preset, createIdentityBoneMatrices());  // must return
+    ragdoll.destroy();
+}
+
+// C-328: a ragdoll that outlived its world released its bodies through a
+// freed physics system.
+TEST_F(RagdollTest, WorldShutdownReleasesAnInactiveRagdoll_C328)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    auto skeleton = createTestSkeleton();
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, *skeleton, RagdollPreset::createHumanoid(),
+                               createIdentityBoneMatrices()));
+    world.shutdown();
+
+    EXPECT_FALSE(ragdoll.isCreated());
+    ragdoll.destroy();  // safe after the world is gone
+}
+
+TEST_F(RagdollTest, WorldShutdownReleasesAnActiveRagdoll_C328)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    auto skeleton = createTestSkeleton();
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, *skeleton, RagdollPreset::createHumanoid(),
+                               createIdentityBoneMatrices()));
+    ragdoll.activate();
+    world.shutdown();
+
+    EXPECT_FALSE(ragdoll.isCreated());
+}
+
 // ============================================================
 // INTERACTABLE COMPONENT TESTS
 // ============================================================
@@ -408,6 +461,17 @@ TEST_F(GrabSystemTest, DeletedLookedAtEntityIsForgotten_0874)
     system.update(s.world, s.camera, s.scene, 1.0f / 60.0f);  // must not touch the deleted box
     EXPECT_EQ(system.getLookedAtEntity(), nullptr);
 }
+
+// C-327: the destructor cleaned up through a world pointer that nothing
+// cleared when the world shut down first.
+TEST_F(GrabSystemTest, WorldShutdownWhileHoldingLeavesNoDanglingWorld_C327)
+{
+    GrabScene s;
+    GrabSystem system;
+    ASSERT_TRUE(system.tryGrab(s.world, s.camera, s.scene));
+    s.world.shutdown();
+    EXPECT_FALSE(system.isHolding());
+}  // the destructor must not touch the shut-down world
 
 TEST_F(GrabSystemTest, CanGrabNeedsGrabTypeAndDistance)
 {

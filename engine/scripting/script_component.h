@@ -15,6 +15,8 @@
 namespace Vestige
 {
 
+class ScriptingSystem;
+
 /// @brief Component that holds one or more visual script instances on an entity.
 ///
 /// Each entity with gameplay scripting has a ScriptComponent. The component
@@ -28,8 +30,9 @@ public:
     /// only logs and nothing reads ScriptComponent, so the script does not run.
     void addScript(const std::string& graphAssetPath);
 
-    /// @brief Remove a script by index.
-    void removeScript(size_t index);
+    /// @brief Remove a script by index. A registered instance is unregistered
+    ///        from @a scripting before it is destroyed.
+    void removeScript(size_t index, ScriptingSystem& scripting);
 
     /// @brief Get the list of graph asset paths.
     const std::vector<std::string>& scriptPaths() const { return m_scriptPaths; }

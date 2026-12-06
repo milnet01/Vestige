@@ -83,6 +83,12 @@ private:
     /// @brief Cleans up grab state (constraint, holder body).
     void cleanupGrab(PhysicsWorld& world);
 
+    /// @brief Remembers @a world and asks it to call back when it shuts down.
+    void bindWorld(PhysicsWorld& world);
+
+    /// @brief The bound world is shutting down: release the grab, drop the pointer.
+    void onWorldShutdown();
+
     /// @brief The entity with this id in the scene last passed in, or null:
     /// the id of an entity deleted since then finds nothing.
     Entity* findEntity(uint32_t id) const;

@@ -60,7 +60,18 @@ public:
     bool initialize(const PhysicsWorldConfig& config = {});
 
     /// @brief Shuts down the physics system and releases resources.
+    /// Registered shutdown listeners run first, while the world is intact.
     void shutdown();
+
+    /// @brief Registers a callback that runs once when this world shuts down
+    ///        (or is destroyed), before anything is torn down. An owner of
+    ///        bodies or constraints uses it to release them in time. One
+    ///        listener per owner; a second call replaces the first.
+    /// @param owner Key identifying the listener (normally the owner's this).
+    void addShutdownListener(const void* owner, std::function<void()> listener);
+
+    /// @brief Removes the listener registered for @a owner, if any.
+    void removeShutdownListener(const void* owner);
 
     /// @brief Sets the EventBus that collision events are published on
     ///        (AX4 S3). Without one, contacts are still drained each frame
@@ -301,6 +312,7 @@ private:
     int m_collisionSteps = 1;
     float m_accumulator = 0.0f;
     bool m_initialized = false;
+    std::vector<std::pair<const void*, std::function<void()>>> m_shutdownListeners;
 
     // ----- Collision-event bus (AX4 S3) -----
     std::unique_ptr<ContactEventListener> m_contactListener;

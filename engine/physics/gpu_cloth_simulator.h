@@ -24,6 +24,7 @@
 #include "physics/cloth_solver_backend.h"
 #include "physics/cloth_simulator.h"  // For ClothConfig
 #include "physics/cloth_wind_model.h"  // Shared gust + FBM/turbulence precompute (Sh4b)
+#include "renderer/gl_object.h"
 #include "renderer/shader.h"
 
 #include <algorithm>
@@ -316,15 +317,15 @@ private:
     std::vector<glm::vec3> m_initialPositions;
 
     // SSBOs (named to mirror BufferBinding enum).
-    GLuint m_positionsSSBO     = 0;
-    GLuint m_prevPositionsSSBO = 0;
-    GLuint m_velocitiesSSBO    = 0;
-    GLuint m_constraintsSSBO   = 0;
-    GLuint m_dihedralsSSBO     = 0;
-    GLuint m_normalsSSBO       = 0;
-    GLuint m_indicesSSBO       = 0;
-    GLuint m_collidersUBO      = 0;
-    GLuint m_lraSSBO           = 0;
+    GlBuffer m_positionsSSBO;
+    GlBuffer m_prevPositionsSSBO;
+    GlBuffer m_velocitiesSSBO;
+    GlBuffer m_constraintsSSBO;
+    GlBuffer m_dihedralsSSBO;
+    GlBuffer m_normalsSSBO;
+    GlBuffer m_indicesSSBO;
+    GlBuffer m_collidersUBO;
+    GlBuffer m_lraSSBO;
 
     // Constraint-solver convergence accelerator (Cl9). Default 1 / None =
     // pre-Cl9 behaviour (one coloured-GS sweep per substep, bit-for-bit).
@@ -345,15 +346,15 @@ private:
     std::vector<GpuTriangle>   m_triangles;
     std::vector<ColourRange>   m_triangleColourRanges;
     uint32_t                    m_triangleCount = 0;
-    GLuint                      m_trianglesSSBO = 0;
+    GlBuffer                      m_trianglesSSBO;
 
     // Phase 10.9 Sh4b — FULL-tier wind: per-particle FBM + per-triangle
     // turbulence. The shared wind model fills the CPU-side caches each frame;
     // they upload to these SSBOs (consumed every substep). `m_fbmUploadScratch`
     // packs the model's vec3 perturbation into std430 vec4 without a per-frame
     // allocation.
-    GLuint                      m_particleWindFbmSSBO = 0;
-    GLuint                      m_triangleTurbSSBO    = 0;
+    GlBuffer                      m_particleWindFbmSSBO;
+    GlBuffer                      m_triangleTurbSSBO;
     std::vector<glm::vec4>      m_fbmUploadScratch;
 
     // Compute shaders.
@@ -402,8 +403,8 @@ private:
     // Settle-down state (Phase 10.9 Cl10), mirroring ClothSimulator.
     // Reductions run on the GPU; the sleep decision is a CPU branch on one
     // read-back vec4 (docs/phases/phase_10_9_cloth_gpu_parity_design.md).
-    GLuint m_restPositionsSSBO     = 0;
-    GLuint m_velocityStatsSSBO     = 0;  ///< One vec4: x = sum speed², y = sum KE, z = free count.
+    GlBuffer m_restPositionsSSBO;
+    GlBuffer m_velocityStatsSSBO;  ///< One vec4: x = sum speed², y = sum KE, z = free count.
     float  m_adaptiveDampingFactor = 0.0f;
     bool   m_sleeping              = false;
     int    m_sleepFrames           = 0;

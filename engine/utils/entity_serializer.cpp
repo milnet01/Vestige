@@ -109,7 +109,10 @@ static glm::vec3 readVec3(const json& j, const std::string& key, const glm::vec3
 static std::shared_ptr<Material> deserializeMaterial(
     const json& j, ResourceManager& resources, uint32_t entityId)
 {
-    auto material = resources.createMaterial("__prefab_mat_" + std::to_string(entityId));
+    // Owned by the entity alone: the named store only empties on clearAll, so a
+    // per-entity entry there would outlive the scene that made it.
+    auto material = std::make_shared<Material>();
+    material->name = "__prefab_mat_" + std::to_string(entityId);
     MaterialJson::apply(j, *material, resources, MaterialJson::TexturePaths::SandboxedRelative);
     return material;
 }

@@ -5,6 +5,7 @@
 /// @brief Immediate-mode debug line rendering for editor overlays (light gizmos, etc.).
 #pragma once
 
+#include "renderer/gl_object.h"
 #include "renderer/shader.h"
 
 #include <glad/gl.h>
@@ -90,8 +91,8 @@ private:
     static std::vector<DebugVertex> s_vertices;
 
     Shader m_shader;
-    GLuint m_vao = 0;
-    GLuint m_vbo = 0;
+    GlVertexArray m_vao;
+    GlBuffer m_vbo;
     size_t m_vboCapacity = 0;   ///< Current VBO allocation in vertices.
     bool m_initialized = false;
 };

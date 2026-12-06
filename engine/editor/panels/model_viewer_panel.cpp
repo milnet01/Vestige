@@ -72,6 +72,7 @@ bool ModelViewerPanel::initialize(const std::string& assetPath)
 void ModelViewerPanel::cleanup()
 {
     m_fbo.reset();
+    m_previewDebugDraw.cleanup();
     m_defaultTexture.reset();
     m_model.reset();
     m_animator.reset();
@@ -553,17 +554,11 @@ void ModelViewerPanel::renderPreview(float deltaTime)
     // Flush debug draw into the preview FBO
     if (m_showBounds || m_showSkeleton)
     {
-        // DebugDraw needs its own instance for flush — but we can use a temporary
-        // The static line() calls queue vertices. We need a DebugDraw instance to flush.
-        static DebugDraw previewDebugDraw;
-        static bool debugInitialized = false;
-        if (!debugInitialized)
+        // The static line() calls queue vertices; this panel's own DebugDraw
+        // flushes them, and cleanup() releases it.
+        if (m_previewDebugDraw.initialize(m_assetPath))
         {
-            debugInitialized = previewDebugDraw.initialize(m_assetPath);
-        }
-        if (debugInitialized)
-        {
-            previewDebugDraw.flush(viewProj);
+            m_previewDebugDraw.flush(viewProj);
         }
     }
 

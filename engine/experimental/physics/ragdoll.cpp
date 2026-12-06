@@ -50,6 +50,9 @@ bool Ragdoll::create(PhysicsWorld& world, const Skeleton& skeleton,
 
     m_world = &world;
     m_skeleton = &skeleton;
+    // The ragdoll's bodies live in the world's physics system, so the world
+    // asks it to let go before that system goes.
+    m_world->addShutdownListener(this, [this]() { destroy(); });
 
     int jointCount = skeleton.getJointCount();
 
@@ -88,7 +91,8 @@ bool Ragdoll::create(PhysicsWorld& world, const Skeleton& skeleton,
         // Find parent in the ragdoll part list
         int parentPartIdx = -1;
         int parentJoint = joint.parentIndex;
-        while (parentJoint >= 0)
+        // A parent cycle in a malformed skeleton ends after jointCount steps.
+        for (int step = 0; parentJoint >= 0 && step < jointCount; ++step)
         {
             int partIdx = m_jointToPartIndex[static_cast<size_t>(parentJoint)];
             if (partIdx >= 0)
@@ -168,6 +172,10 @@ void Ragdoll::destroy()
     m_joltSkeleton = nullptr;
     m_jointToPartIndex.clear();
     m_partToJointIndex.clear();
+    if (m_world)
+    {
+        m_world->removeShutdownListener(this);
+    }
     m_world = nullptr;
     m_skeleton = nullptr;
     m_state = RagdollState::INACTIVE;

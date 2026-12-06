@@ -41,16 +41,8 @@ bool BrushPreviewRenderer::init(const std::string& assetPath)
 
 void BrushPreviewRenderer::shutdown()
 {
-    if (m_vao != 0)
-    {
-        glDeleteVertexArrays(1, &m_vao);
-        m_vao = 0;
-    }
-    if (m_vbo != 0)
-    {
-        glDeleteBuffers(1, &m_vbo);
-        m_vbo = 0;
-    }
+    m_vao.reset();
+    m_vbo.reset();
     m_initialized = false;
 }
 
@@ -103,8 +95,8 @@ void BrushPreviewRenderer::createCircleGeometry()
 
     m_vertexCount = segments;
 
-    glCreateVertexArrays(1, &m_vao);
-    glCreateBuffers(1, &m_vbo);
+    m_vao.create();
+    m_vbo.create();
 
     // Upload data (immutable, static)
     glNamedBufferStorage(m_vbo, static_cast<GLsizeiptr>(vertices.size() * sizeof(glm::vec3)),

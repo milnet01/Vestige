@@ -5,6 +5,7 @@
 /// @brief Renders a circle decal at the brush position for visual feedback.
 #pragma once
 
+#include "renderer/gl_object.h"
 #include "renderer/shader.h"
 
 #include <glm/glm.hpp>
@@ -45,8 +46,8 @@ private:
     void createCircleGeometry();
 
     Shader m_shader;
-    GLuint m_vao = 0;
-    GLuint m_vbo = 0;
+    GlVertexArray m_vao;
+    GlBuffer m_vbo;
     int m_vertexCount = 0;
     bool m_initialized = false;
 };

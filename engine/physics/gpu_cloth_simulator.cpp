@@ -343,7 +343,7 @@ void GpuClothSimulator::rebuildLRA()
     if (m_pinIndices.empty())
     {
         m_lraCount = 0;
-        if (m_lraSSBO) { glDeleteBuffers(1, &m_lraSSBO); m_lraSSBO = 0; }
+        m_lraSSBO.reset();
         return;
     }
 
@@ -352,8 +352,8 @@ void GpuClothSimulator::rebuildLRA()
     if (m_lraCount == 0) return;
 
     // Re-allocate the SSBO if size changed (or first build).
-    if (m_lraSSBO) { glDeleteBuffers(1, &m_lraSSBO); m_lraSSBO = 0; }
-    glCreateBuffers(1, &m_lraSSBO);
+    m_lraSSBO.reset();
+    m_lraSSBO.create();
     glNamedBufferStorage(
         m_lraSSBO,
         static_cast<GLsizeiptr>(m_lraCount * sizeof(GpuLraConstraint)),
@@ -596,7 +596,7 @@ void GpuClothSimulator::uploadCollidersIfDirty()
 
     if (m_collidersUBO == 0)
     {
-        glCreateBuffers(1, &m_collidersUBO);
+        m_collidersUBO.create();
         glNamedBufferStorage(m_collidersUBO, sizeof(ColliderBlock),
                               nullptr, GL_DYNAMIC_STORAGE_BIT);
     }
@@ -635,7 +635,7 @@ void GpuClothSimulator::buildAndUploadConstraints(const ClothConfig& config)
     m_colourRanges = colourConstraints(m_constraints, m_particleCount);
     m_constraintCount = static_cast<uint32_t>(m_constraints.size());
 
-    glCreateBuffers(1, &m_constraintsSSBO);
+    m_constraintsSSBO.create();
     glNamedBufferStorage(
         m_constraintsSSBO,
         static_cast<GLsizeiptr>(m_constraintCount * sizeof(GpuConstraint)),
@@ -693,7 +693,7 @@ void GpuClothSimulator::buildAndUploadDihedrals(const ClothConfig& config)
     m_dihedralColourRanges = colourDihedralConstraints(m_dihedrals, m_particleCount);
     m_dihedralCount = static_cast<uint32_t>(m_dihedrals.size());
 
-    glCreateBuffers(1, &m_dihedralsSSBO);
+    m_dihedralsSSBO.create();
     glNamedBufferStorage(
         m_dihedralsSSBO,
         static_cast<GLsizeiptr>(m_dihedralCount * sizeof(GpuDihedralConstraint)),
@@ -710,23 +710,15 @@ void GpuClothSimulator::buildAndUploadTriangles()
     m_triangles.clear();
     m_triangleColourRanges.clear();
     m_triangleCount = 0;
-    if (m_trianglesSSBO != 0)
-    {
-        glDeleteBuffers(1, &m_trianglesSSBO);
-        m_trianglesSSBO = 0;
-    }
-    if (m_triangleTurbSSBO != 0)
-    {
-        glDeleteBuffers(1, &m_triangleTurbSSBO);
-        m_triangleTurbSSBO = 0;
-    }
+    m_trianglesSSBO.reset();
+    m_triangleTurbSSBO.reset();
     if (m_indices.empty()) return;
 
     m_triangleColourRanges = colourTriangleConstraints(m_indices, m_particleCount, m_triangles);
     if (m_triangles.empty()) return;
 
     m_triangleCount = static_cast<uint32_t>(m_triangles.size());
-    glCreateBuffers(1, &m_trianglesSSBO);
+    m_trianglesSSBO.create();
     glNamedBufferStorage(
         m_trianglesSSBO,
         static_cast<GLsizeiptr>(m_triangleCount * sizeof(GpuTriangle)),
@@ -739,7 +731,7 @@ void GpuClothSimulator::buildAndUploadTriangles()
     // start at 1.0 (turbulence-neutral) so a FULL dispatch before the first
     // precompute leaves the wind unscaled.
     const std::vector<float> oneTurb(m_triangleCount, 1.0f);
-    glCreateBuffers(1, &m_triangleTurbSSBO);
+    m_triangleTurbSSBO.create();
     glNamedBufferStorage(
         m_triangleTurbSSBO,
         static_cast<GLsizeiptr>(m_triangleCount * sizeof(float)),
@@ -1305,68 +1297,68 @@ void GpuClothSimulator::createBuffers()
 
     const GLsizeiptr vec4Bytes = static_cast<GLsizeiptr>(m_particleCount * sizeof(glm::vec4));
 
-    glCreateBuffers(1, &m_positionsSSBO);
+    m_positionsSSBO.create();
     glNamedBufferStorage(m_positionsSSBO, vec4Bytes, initialVec4.data(),
                          GL_DYNAMIC_STORAGE_BIT);
 
-    glCreateBuffers(1, &m_prevPositionsSSBO);
+    m_prevPositionsSSBO.create();
     glNamedBufferStorage(m_prevPositionsSSBO, vec4Bytes, initialVec4.data(),
                          GL_DYNAMIC_STORAGE_BIT);
 
     // Velocities start at zero.
     std::vector<glm::vec4> zeroVec4(m_particleCount, glm::vec4(0.0f));
-    glCreateBuffers(1, &m_velocitiesSSBO);
+    m_velocitiesSSBO.create();
     glNamedBufferStorage(m_velocitiesSSBO, vec4Bytes, zeroVec4.data(),
                          GL_DYNAMIC_STORAGE_BIT);
 
     // Normals: +Y for the flat starting pose.
     std::vector<glm::vec4> upVec4(m_particleCount, glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
-    glCreateBuffers(1, &m_normalsSSBO);
+    m_normalsSSBO.create();
     glNamedBufferStorage(m_normalsSSBO, vec4Bytes, upVec4.data(),
                          GL_DYNAMIC_STORAGE_BIT);
 
     // Index buffer: regular triangle list, immutable for the cloth's lifetime.
     const GLsizeiptr indexBytes =
         static_cast<GLsizeiptr>(m_indices.size() * sizeof(uint32_t));
-    glCreateBuffers(1, &m_indicesSSBO);
+    m_indicesSSBO.create();
     glNamedBufferStorage(m_indicesSSBO, indexBytes, m_indices.data(),
                          /*flags=*/0);  // Immutable.
 
     // Phase 10.9 Sh4b — per-particle FBM perturbation (FULL tier). Re-uploaded
     // each frame from the wind model's cache; zero-initialised so a stray FULL
     // dispatch before the first precompute is a no-op.
-    glCreateBuffers(1, &m_particleWindFbmSSBO);
+    m_particleWindFbmSSBO.create();
     glNamedBufferStorage(m_particleWindFbmSSBO, vec4Bytes, zeroVec4.data(),
                          GL_DYNAMIC_STORAGE_BIT);
 
     // Phase 10.9 Cl10 — rest pose for the calm-wind blend (refreshed by
     // captureRestPositions), and the one-vec4 speed / KE sums.
-    glCreateBuffers(1, &m_restPositionsSSBO);
+    m_restPositionsSSBO.create();
     glNamedBufferStorage(m_restPositionsSSBO, vec4Bytes, nullptr, GL_DYNAMIC_STORAGE_BIT);
     uploadRestPositions();
 
     const glm::vec4 zeroStats(0.0f);
-    glCreateBuffers(1, &m_velocityStatsSSBO);
+    m_velocityStatsSSBO.create();
     glNamedBufferStorage(m_velocityStatsSSBO, sizeof(glm::vec4), &zeroStats,
                          GL_DYNAMIC_STORAGE_BIT);
 }
 
 void GpuClothSimulator::destroyBuffers()
 {
-    if (m_positionsSSBO)     { glDeleteBuffers(1, &m_positionsSSBO);     m_positionsSSBO = 0; }
-    if (m_prevPositionsSSBO) { glDeleteBuffers(1, &m_prevPositionsSSBO); m_prevPositionsSSBO = 0; }
-    if (m_velocitiesSSBO)    { glDeleteBuffers(1, &m_velocitiesSSBO);    m_velocitiesSSBO = 0; }
-    if (m_constraintsSSBO)   { glDeleteBuffers(1, &m_constraintsSSBO);   m_constraintsSSBO = 0; }
-    if (m_dihedralsSSBO)     { glDeleteBuffers(1, &m_dihedralsSSBO);     m_dihedralsSSBO = 0; }
-    if (m_collidersUBO)      { glDeleteBuffers(1, &m_collidersUBO);      m_collidersUBO = 0; }
-    if (m_lraSSBO)           { glDeleteBuffers(1, &m_lraSSBO);           m_lraSSBO = 0; }
-    if (m_normalsSSBO)       { glDeleteBuffers(1, &m_normalsSSBO);       m_normalsSSBO = 0; }
-    if (m_indicesSSBO)       { glDeleteBuffers(1, &m_indicesSSBO);       m_indicesSSBO = 0; }
-    if (m_trianglesSSBO)     { glDeleteBuffers(1, &m_trianglesSSBO);     m_trianglesSSBO = 0; }
-    if (m_particleWindFbmSSBO) { glDeleteBuffers(1, &m_particleWindFbmSSBO); m_particleWindFbmSSBO = 0; }
-    if (m_triangleTurbSSBO)    { glDeleteBuffers(1, &m_triangleTurbSSBO);    m_triangleTurbSSBO = 0; }
-    if (m_restPositionsSSBO)   { glDeleteBuffers(1, &m_restPositionsSSBO);   m_restPositionsSSBO = 0; }
-    if (m_velocityStatsSSBO)   { glDeleteBuffers(1, &m_velocityStatsSSBO);   m_velocityStatsSSBO = 0; }
+    m_positionsSSBO.reset();
+    m_prevPositionsSSBO.reset();
+    m_velocitiesSSBO.reset();
+    m_constraintsSSBO.reset();
+    m_dihedralsSSBO.reset();
+    m_collidersUBO.reset();
+    m_lraSSBO.reset();
+    m_normalsSSBO.reset();
+    m_indicesSSBO.reset();
+    m_trianglesSSBO.reset();
+    m_particleWindFbmSSBO.reset();
+    m_triangleTurbSSBO.reset();
+    m_restPositionsSSBO.reset();
+    m_velocityStatsSSBO.reset();
     m_initialized = false;
     m_particleCount = 0;
     m_gridW = m_gridH = 0;

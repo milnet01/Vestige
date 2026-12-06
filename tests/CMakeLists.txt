@@ -348,6 +348,8 @@ add_executable(vestige_tests
     test_node_library.cpp
     test_scripting_system_bridge.cpp
     test_script_component.cpp
+    test_object_lifetimes.cpp
+    test_gl_object.cpp
     test_script_templates.cpp
     test_script_compiler.cpp
     test_sprite_atlas.cpp

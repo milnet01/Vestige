@@ -7,6 +7,7 @@
 #pragma once
 
 #include "editor/panels/i_panel.h"
+#include "renderer/debug_draw.h"
 #include "renderer/framebuffer.h"
 #include "renderer/shader.h"
 #include "renderer/texture.h"
@@ -95,6 +96,7 @@ private:
     // Off-screen rendering
     std::unique_ptr<Framebuffer> m_fbo;
     Shader m_previewShader;
+    DebugDraw m_previewDebugDraw;   ///< Flushes the skeleton and bounds lines into the preview.
     std::shared_ptr<Texture> m_defaultTexture;
     int m_fboWidth = 512;
     int m_fboHeight = 512;

@@ -7,6 +7,7 @@
 ///        not when its list grows, and not when an earlier script is removed.
 
 #include "scripting/script_component.h"
+#include "scripting/scripting_system.h"
 
 #include <gtest/gtest.h>
 
@@ -31,6 +32,7 @@ TEST(ScriptComponent, InstanceAddressSurvivesGrowthAndRemoval)
     }
     EXPECT_EQ(component.instances()[2].get(), third);
 
-    component.removeScript(0);
+    ScriptingSystem scripting;  // the instances were never registered with it
+    component.removeScript(0, scripting);
     EXPECT_EQ(component.instances()[1].get(), third);
 }

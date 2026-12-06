@@ -38,13 +38,13 @@ bool DebugDraw::initialize(const std::string& assetPath)
 
     // Create VBO with DSA (dynamic storage for per-frame streaming)
     m_vboCapacity = INITIAL_CAPACITY;
-    glCreateBuffers(1, &m_vbo);
+    m_vbo.create();
     glNamedBufferStorage(m_vbo,
                          static_cast<GLsizeiptr>(m_vboCapacity * sizeof(DebugVertex)),
                          nullptr, GL_DYNAMIC_STORAGE_BIT);
 
     // Create VAO with DSA
-    glCreateVertexArrays(1, &m_vao);
+    m_vao.create();
     glVertexArrayVertexBuffer(m_vao, 0, m_vbo, 0, sizeof(DebugVertex));
 
     // Position attribute (location 0)
@@ -67,16 +67,8 @@ bool DebugDraw::initialize(const std::string& assetPath)
 
 void DebugDraw::cleanup()
 {
-    if (m_vao != 0)
-    {
-        glDeleteVertexArrays(1, &m_vao);
-        m_vao = 0;
-    }
-    if (m_vbo != 0)
-    {
-        glDeleteBuffers(1, &m_vbo);
-        m_vbo = 0;
-    }
+    m_vao.reset();
+    m_vbo.reset();
     m_shader.destroy();
     s_vertices.clear();
     m_initialized = false;
@@ -218,9 +210,8 @@ void DebugDraw::flush(const glm::mat4& viewProjection, GLuint sceneDepthTexture)
     if (vertexCount > m_vboCapacity)
     {
         // Grow: delete old immutable buffer and create a larger one
-        glDeleteBuffers(1, &m_vbo);
         m_vboCapacity = vertexCount * 2;
-        glCreateBuffers(1, &m_vbo);
+        m_vbo.create();
         glNamedBufferStorage(m_vbo,
                              static_cast<GLsizeiptr>(m_vboCapacity * sizeof(DebugVertex)),
                              nullptr, GL_DYNAMIC_STORAGE_BIT);
