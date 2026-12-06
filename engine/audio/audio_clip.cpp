@@ -35,14 +35,14 @@ static constexpr uint32_t MAX_AUDIO_CHANNELS = 8;
 static constexpr uint32_t MIN_SAMPLE_RATE = 8000;
 static constexpr uint32_t MAX_SAMPLE_RATE = 192000;
 
-namespace
-{
-
 bool formatInRange(uint32_t channels, uint32_t sampleRate)
 {
     return channels > 0 && channels <= MAX_AUDIO_CHANNELS
         && sampleRate >= MIN_SAMPLE_RATE && sampleRate <= MAX_SAMPLE_RATE;
 }
+
+namespace
+{
 
 /// Decodes into @a out a chunk at a time and refuses a file longer than
 /// MAX_AUDIO_FRAMES, or holding more than MAX_AUDIO_SAMPLES, once it passes it. @a readFrames fills up to the asked

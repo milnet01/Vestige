@@ -7,6 +7,8 @@
 #include "profiler/run_inputs.h"
 #include "core/logger.h"
 
+#include "utils/json_size_cap.h"
+
 #include <nlohmann/json.hpp>
 
 #include <fstream>
@@ -17,25 +19,16 @@ namespace Vestige
 std::shared_ptr<SpriteAtlas> SpriteAtlas::loadFromJson(const std::string& jsonPath)
 try
 {
-    noteRunInput(jsonPath);
-    std::ifstream file(jsonPath);
-    if (!file.is_open())
+    // An atlas of thousands of frames is a few MB; a file far over that is
+    // not an atlas. The loader logs the reason.
+    constexpr std::uintmax_t MAX_ATLAS_JSON_BYTES = 16ULL * 1024ULL * 1024ULL;
+    std::optional<nlohmann::json> loaded =
+        JsonSizeCap::loadJsonWithSizeCap(jsonPath, "[SpriteAtlas]", MAX_ATLAS_JSON_BYTES);
+    if (!loaded)
     {
-        Logger::error("[SpriteAtlas] Could not open " + jsonPath);
         return nullptr;
     }
-
-    nlohmann::json root;
-    try
-    {
-        file >> root;
-    }
-    catch (const nlohmann::json::parse_error& e)
-    {
-        Logger::error(std::string("[SpriteAtlas] JSON parse error in ") + jsonPath +
-                      ": " + e.what());
-        return nullptr;
-    }
+    const nlohmann::json& root = *loaded;
 
     if (!root.contains("frames") || !root.contains("meta"))
     {

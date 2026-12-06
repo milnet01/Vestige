@@ -34,6 +34,10 @@ public:
     /// @return True if loaded and converted successfully.
     bool loadEquirectangular(const std::string& path);
 
+    /// @brief True when an equirect of this size can be converted: at least 1x2,
+    ///        each side at most 16384, and at most 8192x4096 pixels in all.
+    static bool equirectSizeAcceptable(int width, int height);
+
     /// @brief Draws the skybox. Uses reverse-Z with GL_GEQUAL depth func.
     void draw() const;
 

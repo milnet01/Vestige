@@ -161,6 +161,19 @@ TEST(AudioMixMonitor, DeactivateFreesRings)
     EXPECT_FALSE(mon.hadRecentSignal(AudioBus::Music));
 }
 
+TEST(AudioMixMonitor, SubmitWithOutOfRangeRateIsIgnored)
+{
+    AudioMixMonitor mon;
+    mon.setActive(true);
+    const std::vector<float> s{1.0f, 1.0f};
+    mon.submit(AudioBus::Music, s.data(), s.size(), 1.0f, 2000000000);
+    mon.submit(AudioBus::Music, s.data(), s.size(), 1.0f, -1);
+    mon.submit(AudioBus::Music, s.data(), s.size(), 1.0f, 0);
+    mon.flushFrame();
+    EXPECT_TRUE(mon.ring(AudioBus::Music).empty());
+    EXPECT_FALSE(mon.hadRecentSignal(AudioBus::Music));
+}
+
 TEST(AudioMixMonitor, MostRecentRateWins)
 {
     AudioMixMonitor mon;

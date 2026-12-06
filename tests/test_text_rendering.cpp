@@ -294,6 +294,21 @@ TEST_F(FontGLTest, AsciiBackwardCompat)
     EXPECT_GT(a.size.x, 0);
 }
 
+// A pixel size that needs an atlas taller than GL_MAX_TEXTURE_SIZE is refused
+// instead of reporting success with a texture that has no storage.
+TEST_F(FontGLTest, AtlasTallerThanTextureLimitFailsTheLoad)
+{
+    GLint maxTex = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTex);
+    ASSERT_GT(maxTex, 0);
+
+    // 26 glyphs, about one per row, each row about 1.1 * pixelSize tall.
+    const std::vector<CodepointRange> upper = {{'A', 'Z'}};
+    Font font;
+    EXPECT_FALSE(font.loadFromFile(arimoPath(), maxTex / 10, upper));
+    EXPECT_FALSE(font.isLoaded());
+}
+
 // Range scoping — an ASCII-only load must NOT carry Hebrew/Greek glyphs.
 TEST_F(FontGLTest, AsciiLoadExcludesNonAsciiCodepoints)
 {

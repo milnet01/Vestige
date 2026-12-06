@@ -124,6 +124,7 @@ private:
 
     ax::NodeEditor::EditorContext* m_context = nullptr;
     std::string m_settingsFile;
+    std::string m_loadCache;  ///< The settings file as the size call read it.
     bool m_isShuttingDown = false;  ///< Set for the duration of shutdown().
 
     /// @brief Node ids that currently have a persisted location in the

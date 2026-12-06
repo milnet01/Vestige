@@ -73,4 +73,16 @@ TEST_F(SkyboxEquirectSizeTest, ImageWiderThanTheTextureLimitIsRefused)
     std::filesystem::remove(wide);
 }
 
+TEST_F(SkyboxEquirectSizeTest, ImageWithTooManyPixelsIsRefused)
+{
+    // Each side is within 16384, but the area is over 8192x4096.
+    const std::string big = writeGreyPng("big_area", 8192, 4100);
+
+    Skybox skybox;
+    EXPECT_FALSE(skybox.loadEquirectangular(big));
+    EXPECT_FALSE(skybox.hasTexture());
+
+    std::filesystem::remove(big);
+}
+
 }  // namespace Vestige::Test

@@ -86,6 +86,16 @@ Font& Font::operator=(Font&& other) noexcept
 bool Font::loadFromFile(const std::string& filePath, int pixelSize,
                         const std::vector<CodepointRange>& ranges)
 {
+    // The atlas must fit the driver's texture limit; a glyph wider than the
+    // atlas cannot be packed.
+    GLint maxTextureSize = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+    if (maxTextureSize <= 0)
+    {
+        maxTextureSize = 2048;
+    }
+    const int maxAtlasWidth = std::min(2048, static_cast<int>(maxTextureSize));
+
     FT_Library ft;
     if (FT_Init_FreeType(&ft))
     {
@@ -146,6 +156,13 @@ bool Font::loadFromFile(const std::string& filePath, int pixelSize,
                 continue;
             }
 
+            if (static_cast<int>(face->glyph->bitmap.width) + 1 > maxAtlasWidth)
+            {
+                Logger::warning("Skipping glyph U+" + std::to_string(c)
+                                + ": wider than the atlas");
+                continue;
+            }
+
             GlyphBitmap bmp;
             bmp.codepoint = c;
             bmp.width = static_cast<int>(face->glyph->bitmap.width);
@@ -182,7 +199,7 @@ bool Font::loadFromFile(const std::string& filePath, int pixelSize,
 
     // Shelf-packing: use a single row for simplicity (works well for ASCII)
     // Atlas width is clamped to max 2048, and rows wrap if needed
-    int atlasWidth = std::min(totalWidth, 2048);
+    int atlasWidth = std::min(totalWidth, maxAtlasWidth);
     int atlasHeight = 0;
 
     // Calculate needed height with row wrapping
@@ -200,6 +217,15 @@ bool Font::loadFromFile(const std::string& filePath, int pixelSize,
         curX += bmp.width + 1;
     }
     atlasHeight = curY + rowHeight;
+
+    // Checked before anything of the previous load is dropped.
+    if (atlasHeight > maxTextureSize)
+    {
+        Logger::error("Font atlas would be " + std::to_string(atlasWidth) + "x"
+                      + std::to_string(atlasHeight) + ", over the texture limit "
+                      + std::to_string(maxTextureSize) + ": " + filePath);
+        return false;
+    }
 
     // Power-of-two is not required but can help
     m_atlasWidth = atlasWidth;

@@ -90,6 +90,50 @@ std::string writeTempCsv(const std::string& name, const std::string& contents)
 
 } // namespace
 
+TEST(BenchmarkCsv, FileOverTheSizeCapIsRefused)
+{
+    const auto path = writeTempCsv("bench_huge.csv", "x,y\n1.0,2.5\n");
+    std::filesystem::resize_file(path, 40u * 1024u * 1024u);  // sparse
+    std::string err;
+    const auto data = loadCsvDataset(path, err);
+    EXPECT_FALSE(data.has_value());
+    EXPECT_FALSE(err.empty());
+    std::filesystem::remove(path);
+}
+
+TEST(BenchmarkCsv, TooManyRowsIsRefused)
+{
+    std::string body = "x,y\n";
+    for (int i = 0; i < 100001; ++i)
+    {
+        body += "1,2\n";
+    }
+    const auto path = writeTempCsv("bench_rows.csv", body);
+    std::string err;
+    const auto data = loadCsvDataset(path, err);
+    EXPECT_FALSE(data.has_value());
+    EXPECT_FALSE(err.empty());
+    std::filesystem::remove(path);
+}
+
+TEST(BenchmarkCsv, VeryLongLineIsSkippedLikeABadRow)
+{
+    std::string longLine = "1,2";
+    while (longLine.size() < 100 * 1024)
+    {
+        longLine += ",1";
+    }
+    const auto path = writeTempCsv("bench_longline.csv",
+                                   "x,y\n1.0,2.5\n" + longLine + "\n3.0,7.4\n");
+    std::string err;
+    size_t skipped = 0;
+    const auto data = loadCsvDataset(path, err, &skipped);
+    ASSERT_TRUE(data.has_value());
+    EXPECT_EQ(data->size(), 2u);
+    EXPECT_EQ(skipped, 1u);
+    std::filesystem::remove(path);
+}
+
 TEST(BenchmarkCsv, MissingFileErrors)
 {
     std::string err;

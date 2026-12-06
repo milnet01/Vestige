@@ -149,17 +149,27 @@ size_t nodeEditorWidget_loadSettings(char* data, void* userPointer)
     auto* self = static_cast<NodeEditorWidget*>(userPointer);
     if (!self || self->m_settingsFile.empty()) return 0;
 
+    // The library calls twice: first with data==nullptr for the size, then
+    // with a buffer of that size. The file is read on the first call only and
+    // the second copies from that read, so a file that changes in between
+    // cannot overrun the buffer.
+    if (data)
+    {
+        std::memcpy(data, self->m_loadCache.data(), self->m_loadCache.size());
+        return self->m_loadCache.size();
+    }
+
     std::ifstream f(self->m_settingsFile, std::ios::binary);
-    if (!f) return 0;  // no saved settings yet
+    if (!f)
+    {
+        self->m_loadCache.clear();
+        return 0;  // no saved settings yet
+    }
 
     std::ostringstream buf;
     buf << f.rdbuf();
-    const std::string& s = buf.str();
-
-    // First call: data==nullptr → return required size.
-    // Second call: data != nullptr → copy payload.
-    if (data) std::memcpy(data, s.data(), s.size());
-    return s.size();
+    self->m_loadCache = buf.str();
+    return self->m_loadCache.size();
 }
 
 void NodeEditorWidget::initialize(const std::string& settingsFile)

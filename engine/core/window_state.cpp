@@ -5,10 +5,24 @@
 /// @brief Saved window state parsing and position check (no GLFW).
 #include "core/window_state.h"
 
+#include "utils/json_size_cap.h"
+
 #include <nlohmann/json.hpp>
 
 namespace Vestige
 {
+
+std::optional<WindowState> loadWindowStateFile(const std::string& path)
+{
+    constexpr std::uintmax_t MAX_STATE_FILE_BYTES = 64ULL * 1024ULL;
+    const std::optional<std::string> text =
+        JsonSizeCap::loadTextFileWithSizeCap(path, "Window", MAX_STATE_FILE_BYTES);
+    if (!text)
+    {
+        return std::nullopt;
+    }
+    return parseWindowState(*text);
+}
 
 std::optional<WindowState> parseWindowState(const std::string& text)
 {

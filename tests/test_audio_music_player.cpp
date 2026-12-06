@@ -34,6 +34,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 using namespace Vestige;
@@ -139,6 +140,32 @@ TEST_F(AudioMusicPlayerTest, StingerDrainsThroughUpdate_Row7)
     EXPECT_EQ(player.getPendingStingerCount(), 1u);
     player.update(0.6f);  // past the 0.5 s delay
     EXPECT_EQ(player.getPendingStingerCount(), 0u);
+}
+
+// A file whose header names a sample rate outside 8000..192000 is not loaded.
+TEST_F(AudioMusicPlayerTest, LoadLayerRefusesOutOfRangeSampleRate)
+{
+    std::ifstream in(kFixture, std::ios::binary);
+    ASSERT_TRUE(in.is_open());
+    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::size_t at = bytes.find("\x01vorbis");
+    ASSERT_NE(at, std::string::npos);
+    // Identification header: marker (7), version (4), channels (1), rate (4).
+    const std::uint32_t rate = 4000;
+    for (int i = 0; i < 4; ++i)
+    {
+        bytes[at + 12 + static_cast<std::size_t>(i)] = static_cast<char>((rate >> (8 * i)) & 0xFF);
+    }
+    const std::filesystem::path patched = std::filesystem::temp_directory_path()
+        / ("vestige_music_rate_" + Testing::vestigeTestStamp() + ".ogg");
+    {
+        std::ofstream out(patched, std::ios::binary);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+
+    EXPECT_FALSE(player.loadLayer(MusicLayer::Ambient, patched.string()));
+
+    std::filesystem::remove(patched);
 }
 
 // Row 9 — a path escaping the sandbox roots is rejected; no decoder opened.

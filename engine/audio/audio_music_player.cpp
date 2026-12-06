@@ -90,6 +90,15 @@ bool AudioMusicPlayer::loadLayer(MusicLayer layer, const std::string& clipPath)
     }
 
     const stb_vorbis_info info = stb_vorbis_get_info(decoder);
+    if (!formatInRange(static_cast<std::uint32_t>(info.channels), info.sample_rate))
+    {
+        Logger::warning("[AudioMusicPlayer] music clip " + clipPath + " has "
+                        + std::to_string(info.channels) + " channels at "
+                        + std::to_string(info.sample_rate)
+                        + " Hz, outside the supported range; not loaded");
+        stb_vorbis_close(decoder);
+        return false;
+    }
     if (alFormatForChannels(static_cast<std::uint32_t>(info.channels)) == 0)
     {
         // 3D_E-0743 — a layout nothing can play would stream as noise.

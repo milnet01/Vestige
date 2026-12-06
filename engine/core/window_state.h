@@ -38,6 +38,10 @@ struct MonitorRect
 ///        wrong type, or the size is outside 200..8192. Never throws.
 std::optional<WindowState> parseWindowState(const std::string& text);
 
+/// @brief Reads and parses the window state file. Empty when the file is over
+///        64 KB, unreadable, or fails parseWindowState. Never throws.
+std::optional<WindowState> loadWindowStateFile(const std::string& path);
+
 /// @brief True when the centre of the window's title bar (its top 16 pixels)
 ///        lies on one of @p monitors, so the user can grab it to move the
 ///        window. Negative coordinates are normal for a monitor to the left

@@ -4,6 +4,7 @@
 /// @file audio_mix_monitor.cpp
 /// @brief Phase 10 AX12 — per-bus producer-push analysis tap.
 #include "audio/audio_mix_monitor.h"
+#include "audio/audio_clip.h"
 
 namespace Vestige
 {
@@ -65,6 +66,10 @@ void AudioMixMonitor::submit(AudioBus bus, const float* mono, std::size_t n,
     if (!m_active)
     {
         return;  // no-op when inactive (INV-6)
+    }
+    if (!formatInRange(1, static_cast<std::uint32_t>(sampleRate)))
+    {
+        return;  // a rate no decoder accepts would size the ring wrongly
     }
     BusState& b = m_bus[index(bus)];
     mixAddInto(b.pending, mono, n, gain);

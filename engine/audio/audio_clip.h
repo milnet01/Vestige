@@ -32,6 +32,10 @@ bool uploadPcm16(unsigned int buffer, std::uint32_t channels,
                  const std::int16_t* samples, std::size_t bytes,
                  std::uint32_t sampleRate);
 
+/// @brief True when the channel count (1 to 8) and sample rate (8000 to
+///        192000 Hz) are ones the decoders accept.
+bool formatInRange(std::uint32_t channels, std::uint32_t sampleRate);
+
 class AudioClip
 {
 public:

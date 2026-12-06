@@ -16,7 +16,18 @@
 
 #include <imgui.h>
 
+#include "test_helpers.h"
+
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
+
+namespace Vestige
+{
+size_t nodeEditorWidget_loadSettings(char* data, void* userPointer);
+}
 
 namespace Vestige::Test
 {
@@ -66,6 +77,41 @@ protected:
         return {lo.x, lo.y, lo.x + size.x, lo.y + size.y};
     }
 };
+
+// The library asks for the settings size, then for the bytes. A file that
+// grew in between must not write past the buffer sized by the first call.
+TEST(NodeEditorSettingsLoad, FileGrowingBetweenTheTwoCallsDoesNotOverrunTheBuffer)
+{
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(1600.0f, 1000.0f);
+    io.Fonts->AddFontDefault();
+
+    const std::filesystem::path file = std::filesystem::temp_directory_path()
+        / ("vestige_node_editor_" + Testing::vestigeTestStamp() + ".json");
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << "{}";
+    }
+
+    {
+        NodeEditorWidget widget;
+        widget.initialize(file.string());
+
+        const std::size_t size = nodeEditorWidget_loadSettings(nullptr, &widget);
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out << std::string(4096, ' ') << "{}";
+        }
+        std::vector<char> buffer(size);
+        EXPECT_EQ(nodeEditorWidget_loadSettings(buffer.data(), &widget), size);
+
+        widget.shutdown();
+    }
+    ImGui::DestroyContext();
+    std::filesystem::remove(file);
+}
 
 TEST_F(NodeEditorCanvasClipTest, FirstCanvasCommandIsClippedToTheCanvasOnScreen)
 {

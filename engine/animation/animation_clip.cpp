@@ -6,6 +6,7 @@
 #include "animation/animation_clip.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Vestige
 {
@@ -25,10 +26,19 @@ void AnimationClip::computeDuration()
     m_duration = 0.0f;
     for (const auto& channel : m_channels)
     {
-        if (!channel.timestamps.empty())
+        // A non-finite last timestamp says nothing about the length.
+        if (!channel.timestamps.empty() && std::isfinite(channel.timestamps.back()))
         {
             m_duration = std::max(m_duration, channel.timestamps.back());
         }
+    }
+
+    // A clip shorter than this wraps millions of times per second; treat it
+    // as a still pose (zero duration, which playback already ignores).
+    constexpr float MIN_CLIP_DURATION = 1.0e-4f;
+    if (m_duration < MIN_CLIP_DURATION)
+    {
+        m_duration = 0.0f;
     }
 }
 

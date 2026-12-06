@@ -16,6 +16,7 @@
 #include "core/logger.h"
 #include "core/system_registry.h"
 #include "systems/audio_system.h"
+#include "utils/json_size_cap.h"
 #include "utils/path_sandbox.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
@@ -28,6 +29,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -74,19 +76,17 @@ std::vector<LoadedAcousticProbe> loadAcousticsIndex(const std::string& sceneSour
         return probes;  // Unbaked scene — caller falls back to authored zones.
     }
 
-    noteRunInput(indexPath.string());
-    std::ifstream in(indexPath, std::ios::binary);
-    nlohmann::json j;
-    try
+    // A bake of a large scene is well under these; more is not an index.
+    constexpr std::uintmax_t MAX_INDEX_BYTES = 4ULL * 1024ULL * 1024ULL;
+    constexpr std::size_t MAX_BAKED_PROBES = 4096;
+
+    const std::optional<nlohmann::json> loaded =
+        JsonSizeCap::loadJsonWithSizeCap(indexPath.string(), "[ReverbSystem]", MAX_INDEX_BYTES);
+    if (!loaded)
     {
-        in >> j;
-    }
-    catch (const std::exception& e)
-    {
-        Logger::warning("[ReverbSystem] acoustics index parse failed (" + indexPath.string()
-                        + "): " + e.what());
         return probes;
     }
+    const nlohmann::json& j = *loaded;
 
     if (!j.contains("probes") || !j["probes"].is_array())
     {
@@ -95,6 +95,12 @@ std::vector<LoadedAcousticProbe> loadAcousticsIndex(const std::string& sceneSour
 
     for (const auto& p : j["probes"])
     {
+        if (probes.size() >= MAX_BAKED_PROBES)
+        {
+            Logger::warning("[ReverbSystem] acoustics index has more than "
+                            + std::to_string(MAX_BAKED_PROBES) + " probes; the rest are ignored");
+            break;
+        }
         if (!p.contains("position") || !p["position"].is_array() || p["position"].size() != 3 ||
             !p.contains("ir") || !p["ir"].is_string())
         {

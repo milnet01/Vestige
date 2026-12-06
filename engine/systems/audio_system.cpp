@@ -13,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include "scene/entity.h"
@@ -37,24 +38,21 @@ bool AudioSystem::initialize(Engine& engine)
     // router stays empty and only the global manual duck applies (the
     // pre-AX13 default). Parse failures degrade the same way.
     noteRunInput(engine.getAssetPath() + "/audio/mix_graph.json");
-    std::ifstream mixGraph(engine.getAssetPath() + "/audio/mix_graph.json");
-    if (mixGraph)
+    const std::string mixGraphPath = engine.getAssetPath() + "/audio/mix_graph.json";
+    if (std::filesystem::exists(mixGraphPath))
     {
-        try
+        auto routes = loadDuckingRoutesFile(mixGraphPath);
+        if (routes)
         {
-            nlohmann::json j;
-            mixGraph >> j;
-            auto routes = parseDuckingRoutes(j);
-            const std::size_t count = routes.size();
-            m_duckingRouter.setRoutes(std::move(routes));
+            const std::size_t count = routes->size();
+            m_duckingRouter.setRoutes(std::move(*routes));
             Logger::info("[AudioSystem] Loaded " + std::to_string(count)
                          + " side-chain duck route(s) from mix_graph.json");
         }
-        catch (const std::exception& e)
+        else
         {
-            Logger::warning(std::string("[AudioSystem] mix_graph.json parse "
-                                        "failed — using manual duck only: ")
-                            + e.what());
+            Logger::warning("[AudioSystem] mix_graph.json not loaded "
+                            "— using manual duck only");
         }
     }
 

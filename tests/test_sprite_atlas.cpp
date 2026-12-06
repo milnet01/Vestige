@@ -64,6 +64,15 @@ TEST(SpriteAtlas, LoadsArrayForm)
     EXPECT_FLOAT_EQ(atlas->atlasSize().y, 128.0f);
 }
 
+TEST(SpriteAtlas, FileOverTheSizeCapIsRefused)
+{
+    // A valid atlas padded with blanks to 17 MB.
+    std::string big = kValidAtlas;
+    big.append(17u * 1024u * 1024u, ' ');
+    const auto path = writeTempFile("oversize.json", big);
+    EXPECT_EQ(SpriteAtlas::loadFromJson(path), nullptr);
+}
+
 TEST(SpriteAtlas, LookupByName)
 {
     const auto path = writeTempFile("lookup.json", kValidAtlas);

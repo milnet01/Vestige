@@ -25,6 +25,20 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Security — files are size-checked before they are read, and bad audio and animation timing is refused (3D_E-1256, 3D_E-1257, 3D_E-1259, 3D_E-1266, 3D_E-1270, 3D_E-1286, 3D_E-1290, 3D_E-1295, 3D_E-1299)
+
+- **The window-state, sprite-atlas, mix-graph and acoustics-index files
+  are refused past a size cap**, and the acoustics index past 4096 probes.
+  The Formula Workbench refuses a CSV over 32 MB or 100,000 rows.
+- **A sky image over 8192×4096 pixels is refused**, before and after
+  decoding, and the old sky is kept until the new one is built.
+- **A font whose atlas would exceed the GPU's texture limit fails to
+  load** instead of producing a broken atlas.
+- **Music and the mix monitor refuse sample rates outside 8–192 kHz**, and
+  an animation clip with a non-finite or near-zero length gets zero length.
+- **The node editor's saved layout and the Workbench's fit history are
+  read safely** when the file changes or has the wrong shape.
+
 ### 2026-12-06 Security — file paths from scenes and data files stay inside the asset folder (3D_E-1264, 3D_E-1277, 3D_E-1291, 3D_E-1294, 3D_E-1295)
 
 - **The engine no longer trusts the folder it was started from.** Only the

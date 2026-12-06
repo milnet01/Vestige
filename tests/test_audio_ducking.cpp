@@ -15,7 +15,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include "test_helpers.h"
 #include <array>
+#include <filesystem>
+#include <fstream>
 
 using namespace Vestige;
 using nlohmann::json;
@@ -132,6 +135,28 @@ TEST(AudioDucking, TwoRoutesSameTargetMultiply)
 }
 
 // -- mix_graph.json parsing + rejection rules ------------------------
+
+TEST(AudioDucking, MixGraphFileOverTheSizeCapIsRefused)
+{
+    const std::filesystem::path dir = std::filesystem::temp_directory_path()
+        / ("vestige_mix_graph_" + Testing::vestigeTestStamp());
+    std::filesystem::create_directories(dir);
+    const std::string good = (dir / "good.json").string();
+    const std::string big = (dir / "big.json").string();
+    {
+        std::ofstream(good) << R"({"routes":[{"source":"voice","target":"music"}]})";
+        std::ofstream out(big);
+        out << R"({"routes":[{"source":"voice","target":"music"}]})"
+            << std::string(2u * 1024u * 1024u, ' ');
+    }
+
+    const auto ok = loadDuckingRoutesFile(good);
+    ASSERT_TRUE(ok.has_value());
+    EXPECT_EQ(ok->size(), 1u);
+    EXPECT_FALSE(loadDuckingRoutesFile(big).has_value());
+
+    std::filesystem::remove_all(dir);
+}
 
 TEST(AudioDucking, ParseAcceptsValidRoutes)
 {

@@ -196,6 +196,16 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
     return true;
 }
 
+bool Skybox::equirectSizeAcceptable(int width, int height)
+{
+    // Faces never exceed 1024, so a larger source buys nothing; the area cap
+    // bounds the decoded buffer.
+    constexpr int MAX_SIDE = 16384;
+    constexpr long long MAX_PIXELS = 8192LL * 4096LL;
+    return width >= 1 && height >= 2 && width <= MAX_SIDE && height <= MAX_SIDE
+        && static_cast<long long>(width) * static_cast<long long>(height) <= MAX_PIXELS;
+}
+
 bool Skybox::loadEquirectangular(const std::string& path)
 {
     // AUDIT M26: cap on-disk equirect size before handing off to stb_image.
@@ -228,14 +238,10 @@ bool Skybox::loadEquirectangular(const std::string& path)
             Logger::error("Failed to load equirectangular map: " + path);
             return false;
         }
-        constexpr int MAX_EQUIRECT_SIDE = 16384;
-        if (headerW < 1 || headerH < 2
-            || headerW > MAX_EQUIRECT_SIDE || headerH > MAX_EQUIRECT_SIDE)
+        if (!equirectSizeAcceptable(headerW, headerH))
         {
             Logger::error("Skybox equirect size " + std::to_string(headerW) + "x"
-                + std::to_string(headerH) + " is outside 1x2 to "
-                + std::to_string(MAX_EQUIRECT_SIDE) + "x"
-                + std::to_string(MAX_EQUIRECT_SIDE) + ": " + path);
+                + std::to_string(headerH) + " is outside the accepted range: " + path);
             return false;
         }
     }
@@ -272,6 +278,16 @@ bool Skybox::loadEquirectangular(const std::string& path)
         return false;
     }
 
+    // The file can change between the header read and the decode, so the
+    // decoded size is checked again before it is used.
+    if (!equirectSizeAcceptable(width, height))
+    {
+        Logger::error("Skybox equirect decoded to an unusable size: " + path);
+        if (hdrData) stbi_image_free(hdrData);
+        if (ldrData) stbi_image_free(ldrData);
+        return false;
+    }
+
     // Face size: standard convention is height/2 for 2:1 equirect aspect
     // Cap at 1024 to keep memory/time reasonable
     int faceSize = std::min(height / 2, 1024);
@@ -280,16 +296,13 @@ bool Skybox::loadEquirectangular(const std::string& path)
         + std::to_string(height) + (isHdr ? " HDR" : " LDR") + " to "
         + std::to_string(faceSize) + "x" + std::to_string(faceSize) + " cubemap");
 
-    // Delete old cubemap if present
-    if (m_cubemapTexture != 0)
-    {
-        glDeleteTextures(1, &m_cubemapTexture);
-        m_cubemapTexture = 0;
-    }
+    // Build the new cubemap on the side; the old one is deleted only once the
+    // new one is complete.
+    GLuint newCubemap = 0;
 
     // Create cubemap with HDR internal format (even for LDR input, for IBL quality)
-    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &m_cubemapTexture);
-    glTextureStorage2D(m_cubemapTexture, 1, GL_RGB16F, faceSize, faceSize);
+    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &newCubemap);
+    glTextureStorage2D(newCubemap, 1, GL_RGB16F, faceSize, faceSize);
 
     // Convert each cubemap face
     std::vector<float> faceData(static_cast<size_t>(faceSize * faceSize * 3));
@@ -392,19 +405,24 @@ bool Skybox::loadEquirectangular(const std::string& path)
             }
         }
 
-        glTextureSubImage3D(m_cubemapTexture, 0, 0, 0, face,
+        glTextureSubImage3D(newCubemap, 0, 0, 0, face,
                             faceSize, faceSize, 1, GL_RGB, GL_FLOAT, faceData.data());
     }
 
     if (hdrData) stbi_image_free(hdrData);
     if (ldrData) stbi_image_free(ldrData);
 
-    glTextureParameteri(m_cubemapTexture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTextureParameteri(m_cubemapTexture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTextureParameteri(m_cubemapTexture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTextureParameteri(m_cubemapTexture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTextureParameteri(m_cubemapTexture, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(newCubemap, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTextureParameteri(newCubemap, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTextureParameteri(newCubemap, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(newCubemap, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(newCubemap, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 
+    if (m_cubemapTexture != 0)
+    {
+        glDeleteTextures(1, &m_cubemapTexture);
+    }
+    m_cubemapTexture = newCubemap;
     m_hasTexture = true;
     Logger::info("Equirectangular map loaded and converted to cubemap ("
         + std::to_string(faceSize) + "x" + std::to_string(faceSize) + ")");

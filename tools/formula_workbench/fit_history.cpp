@@ -153,28 +153,31 @@ bool FitHistory::load()
     if (!in)
         return false;
 
-    nlohmann::json j;
+    // Valid JSON of the wrong shape (a non-object, a wrongly typed key, a
+    // non-object entry) throws from value()/get(); treat it as corrupt too.
     try
     {
+        nlohmann::json j;
         in >> j;
+
+        // Reject files from a future schema version rather than
+        // misparse. The caller's in-memory history stays empty.
+        const int version = j.value("schema_version", 0);
+        if (version != SCHEMA_VERSION)
+            return false;
+
+        if (j.contains("entries") && j["entries"].is_array())
+        {
+            for (const auto& e : j["entries"])
+            {
+                m_entries.push_back(entryFromJson(e));
+            }
+        }
     }
     catch (const std::exception&)
     {
+        m_entries.clear();
         return false;  // corrupt — start fresh
-    }
-
-    // Reject files from a future schema version rather than
-    // misparse. The caller's in-memory history stays empty.
-    const int version = j.value("schema_version", 0);
-    if (version != SCHEMA_VERSION)
-        return false;
-
-    if (j.contains("entries") && j["entries"].is_array())
-    {
-        for (const auto& e : j["entries"])
-        {
-            m_entries.push_back(entryFromJson(e));
-        }
     }
     return true;
 }

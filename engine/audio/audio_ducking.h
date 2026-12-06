@@ -25,6 +25,8 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include <array>
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace Vestige
@@ -75,5 +77,9 @@ private:
 /// routes, and routes naming an unknown bus, are dropped with a
 /// `Logger::warning`. Legal targets: Music, Voice, Sfx, Ambient.
 std::vector<DuckingRoute> parseDuckingRoutes(const nlohmann::json& j);
+
+/// @brief Reads a mix_graph.json and parses its routes. Empty when the file is
+///        over 1 MB or is not valid JSON; the reason is logged.
+std::optional<std::vector<DuckingRoute>> loadDuckingRoutesFile(const std::string& path);
 
 } // namespace Vestige

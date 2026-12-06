@@ -11,6 +11,8 @@
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <cmath>
+#include <limits>
 
 using namespace Vestige;
 
@@ -175,6 +177,46 @@ TEST_F(RootMotionTest, LoopWrapKeepsMovingForward)
 
     m_animator.update(2.1f);  // 1.0 -> two whole loops -> 2.0: travels 21
     EXPECT_NEAR(m_animator.getRootMotionDeltaPosition().x, 21.0f, 1e-3f);
+}
+
+// A huge time step over a very short clip must not overflow the wrap count.
+TEST_F(RootMotionTest, HugeTimeStepKeepsTheWrapTravelBounded)
+{
+    SkeletonAnimator animator;
+    animator.setSkeleton(makeTestSkeleton());
+    animator.addClip(makeWalkClip(0.001f));
+    animator.setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    animator.setRootMotionBone(0);
+    animator.setLooping(true);
+    animator.playIndex(0);
+
+    animator.update(0.1f);
+    animator.update(1.0e7f);
+    const float x = animator.getRootMotionDeltaPosition().x;
+    EXPECT_TRUE(std::isfinite(x));
+    EXPECT_LE(std::abs(x), 10.0f * 1100.0f);
+}
+
+// A clip whose length is not a usable positive number plays as a still pose.
+TEST(AnimationClipDuration, TinyOrInfiniteLastTimestampGivesZeroDuration)
+{
+    auto make = [](float last)
+    {
+        AnimationClip clip;
+        AnimationChannel ch;
+        ch.jointIndex = 0;
+        ch.targetPath = AnimTargetPath::TRANSLATION;
+        ch.interpolation = AnimInterpolation::LINEAR;
+        ch.timestamps = {0.0f, last};
+        ch.values = {0, 0, 0, 1, 0, 0};
+        clip.m_channels.push_back(ch);
+        clip.computeDuration();
+        return clip.getDuration();
+    };
+    EXPECT_EQ(make(1.0e-9f), 0.0f);
+    EXPECT_EQ(make(std::numeric_limits<float>::infinity()), 0.0f);
+    EXPECT_EQ(make(std::nanf("")), 0.0f);
+    EXPECT_FLOAT_EQ(make(2.0f), 2.0f);
 }
 
 // 3D_E-0859: in a crossfade, a clip's wrap adds its travel scaled by that

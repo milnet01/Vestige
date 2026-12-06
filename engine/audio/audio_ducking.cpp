@@ -7,6 +7,7 @@
 #include "utils/json_number.h"
 
 #include "core/logger.h"
+#include "utils/json_size_cap.h"
 
 #include <nlohmann/json.hpp>
 
@@ -40,6 +41,18 @@ std::array<float, AudioBusCount> DuckingRouter::advance(
     }
 
     return duck;
+}
+
+std::optional<std::vector<DuckingRoute>> loadDuckingRoutesFile(const std::string& path)
+{
+    constexpr std::uintmax_t MAX_MIX_GRAPH_BYTES = 1024ULL * 1024ULL;
+    const std::optional<nlohmann::json> j =
+        JsonSizeCap::loadJsonWithSizeCap(path, "[AudioDucking]", MAX_MIX_GRAPH_BYTES);
+    if (!j)
+    {
+        return std::nullopt;
+    }
+    return parseDuckingRoutes(*j);
 }
 
 std::vector<DuckingRoute> parseDuckingRoutes(const nlohmann::json& j)

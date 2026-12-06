@@ -7,7 +7,13 @@
 
 #include "core/window_state.h"
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
 
 using namespace Vestige;
 
@@ -20,6 +26,25 @@ TEST(WindowState, ReadsAWellFormedFile)
     EXPECT_TRUE(s->hasPosition);
     EXPECT_EQ(s->x, -1820);
     EXPECT_TRUE(s->maximized);
+}
+
+TEST(WindowState, FileOverTheSizeCapIsIgnored)
+{
+    const std::filesystem::path dir = std::filesystem::temp_directory_path()
+        / ("vestige_window_state_" + Testing::vestigeTestStamp());
+    std::filesystem::create_directories(dir);
+    const std::string good = (dir / "good.json").string();
+    const std::string big = (dir / "big.json").string();
+    {
+        std::ofstream(good) << R"({"width":1600,"height":900})";
+        std::ofstream out(big);
+        out << R"({"width":1600,"height":900})" << std::string(200 * 1024, ' ');
+    }
+
+    EXPECT_TRUE(loadWindowStateFile(good).has_value());
+    EXPECT_FALSE(loadWindowStateFile(big).has_value());
+
+    std::filesystem::remove_all(dir);
 }
 
 // window.cpp:258: value() threw type_error on these, which ended start-up.

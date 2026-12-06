@@ -42,7 +42,10 @@ int SkeletonAnimator::advanceAndSample(
 
     if (looping)
     {
-        wraps = static_cast<int>(std::floor(time / clip->getDuration()));
+        // Clamped before the int conversion; a huge time step would overflow it.
+        constexpr float MAX_WRAPS = 1024.0f;
+        wraps = static_cast<int>(std::clamp(std::floor(time / clip->getDuration()),
+                                            -MAX_WRAPS, MAX_WRAPS));
         time = std::fmod(time, clip->getDuration());
         if (time < 0.0f)
         {

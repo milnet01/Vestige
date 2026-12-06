@@ -114,6 +114,33 @@ TEST(FitHistoryLoad, CorruptJsonReturnsFalseAndClears)
     std::filesystem::remove(path);
 }
 
+// Valid JSON of the wrong shape must be refused, not thrown.
+TEST(FitHistoryLoad, WrongShapedJsonReturnsFalseWithoutThrowing)
+{
+    const char* bodies[] = {
+        "[]",
+        R"({"schema_version": "one"})",
+        R"({"schema_version": 1, "entries": [5]})",
+        R"({"schema_version": 1, "entries": [{"formula_name": 7}]})",
+    };
+    int n = 0;
+    for (const char* body : bodies)
+    {
+        const auto path = std::filesystem::temp_directory_path()
+                          / ("fh_shape_" + std::to_string(n++) + "_" + Testing::vestigeTestStamp() + ".json");
+        {
+            std::ofstream out(path);
+            out << body;
+        }
+        FitHistory h(path.string());
+        bool loaded = true;
+        EXPECT_NO_THROW(loaded = h.load()) << body;
+        EXPECT_FALSE(loaded) << body;
+        EXPECT_TRUE(h.entries().empty()) << body;
+        std::filesystem::remove(path);
+    }
+}
+
 TEST(FitHistoryLoad, WrongSchemaVersionIsRejected)
 {
     const auto path = std::filesystem::temp_directory_path()

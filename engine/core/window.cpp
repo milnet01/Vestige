@@ -247,17 +247,9 @@ void Window::restoreWindowState()
         return;
     }
 
-    std::ifstream file(statePath);
-    if (!file.is_open())
-    {
-        return;
-    }
-    std::stringstream text;
-    text << file.rdbuf();
-
-    // parseWindowState never throws: a wrong-typed or non-object file used to
-    // end start-up with exit 1 (lane-02 lead window.cpp:258).
-    const std::optional<WindowState> state = parseWindowState(text.str());
+    // Never throws: a wrong-typed or non-object file used to end start-up with
+    // exit 1 (lane-02 lead window.cpp:258). A file over the size cap is ignored.
+    const std::optional<WindowState> state = loadWindowStateFile(statePath.string());
     if (!state)
     {
         return;

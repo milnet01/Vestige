@@ -126,6 +126,21 @@ loadCsvDataset(const std::string& path, std::string& errorOut, size_t* skippedRo
     {
         *skippedRows = 0;
     }
+    // Each row becomes a hash map, so memory is many times the file size:
+    // bound the file, the row count and the line length.
+    constexpr std::uintmax_t MAX_CSV_BYTES = 32ULL * 1024ULL * 1024ULL;
+    constexpr size_t MAX_CSV_ROWS = 100000;
+    constexpr size_t MAX_CSV_LINE_BYTES = 64 * 1024;
+
+    std::error_code sizeError;
+    const std::uintmax_t fileBytes = std::filesystem::file_size(path, sizeError);
+    if (!sizeError && fileBytes > MAX_CSV_BYTES)
+    {
+        errorOut = "CSV file is larger than " + std::to_string(MAX_CSV_BYTES / (1024 * 1024))
+                   + " MB.";
+        return std::nullopt;
+    }
+
     std::ifstream file(path);
     if (!file.is_open())
     {
@@ -155,6 +170,20 @@ loadCsvDataset(const std::string& path, std::string& errorOut, size_t* skippedRo
     while (std::getline(file, line))
     {
         if (line.empty()) continue;
+
+        if (line.size() > MAX_CSV_LINE_BYTES)
+        {
+            if (skippedRows)
+            {
+                ++*skippedRows;
+            }
+            continue;
+        }
+        if (out.size() >= MAX_CSV_ROWS)
+        {
+            errorOut = "CSV has more than " + std::to_string(MAX_CSV_ROWS) + " rows.";
+            return std::nullopt;
+        }
 
         std::vector<std::string> cells = splitCsvLine(line);
         std::vector<float> values;

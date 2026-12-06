@@ -85,6 +85,38 @@ TEST(AcousticsIndexLoad, ParsesProbesAndResolvesIrPaths)
     fs::remove_all(dir);
 }
 
+TEST(AcousticsIndexLoad, OversizedIndexAndExcessProbesAreBounded)
+{
+    const fs::path dir = uniqueDir("bounded");
+
+    // Over the file-size cap: refused whole.
+    {
+        const fs::path scene = dir / "big.json";
+        const fs::path sidecar = dir / "big_acoustics";
+        fs::create_directories(sidecar);
+        std::ofstream out(sidecar / "acoustics_index.json", std::ios::binary);
+        out << R"({"probes":[]})" << std::string(5u * 1024u * 1024u, ' ');
+        out.close();
+        EXPECT_TRUE(loadAcousticsIndex(scene.string()).empty());
+    }
+
+    // Under the file-size cap but with far more probes than a bake holds.
+    {
+        nlohmann::json idx;
+        idx["probes"] = nlohmann::json::array();
+        for (int i = 0; i < 5000; ++i)
+        {
+            idx["probes"].push_back({ { "id", i }, { "position", { 0.0, 0.0, 0.0 } },
+                                      { "ir", "p.wav" } });
+        }
+        const auto probes = loadAcousticsIndex(writeIndexBeside(dir / "many.json", idx));
+        EXPECT_LE(probes.size(), 4096u);
+        EXPECT_FALSE(probes.empty());
+    }
+
+    fs::remove_all(dir);
+}
+
 TEST(AcousticsIndexLoad, EmptyPathAndUnbakedSceneYieldNoProbes)
 {
     EXPECT_TRUE(loadAcousticsIndex("").empty());  // in-memory scene, no file
