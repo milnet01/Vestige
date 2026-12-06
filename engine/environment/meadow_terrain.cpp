@@ -261,4 +261,43 @@ PondFill computePondFill(const HeightSampler& sampleHeight, glm::vec2 centreWorl
     return result;
 }
 
+const std::vector<MeadowTreeSpecies>& meadowFieldTreeSpecies()
+{
+    static const std::vector<MeadowTreeSpecies> kSpecies = {
+        {"pine", "pine_pine_medium_1"},
+        {"pine", "pine_pine_small_2"},
+        {"maple", "maple_acer_medium_1"},
+        {"maple", "maple_acer_small_2"},
+        {"maple", "maple_acer_medium_3"},
+        {"birch", "birch_birch_4"},
+        {"fir", "fir_christmas_tree_2"},
+    };
+    return kSpecies;
+}
+
+const std::vector<MeadowTreeSpecies>& meadowHeroTreeSpecies()
+{
+    static const std::vector<MeadowTreeSpecies> kSpecies = {
+        {"pine", "pine_pine_large_1"},
+        {"maple", "maple_acer_large_1"},
+        {"pine", "pine_pine_big_1"},
+    };
+    return kSpecies;
+}
+
+std::vector<MeadowTreeSpecies> keepAvailableTreeSpecies(
+    const std::vector<MeadowTreeSpecies>& species,
+    const std::function<bool(const MeadowTreeSpecies&)>& isAvailable)
+{
+    std::vector<MeadowTreeSpecies> kept;
+    for (const MeadowTreeSpecies& s : species)
+    {
+        if (isAvailable(s))
+        {
+            kept.push_back(s);
+        }
+    }
+    return kept;
+}
+
 }  // namespace Vestige

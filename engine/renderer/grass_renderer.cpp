@@ -401,6 +401,12 @@ void GrassRenderer::setQuality(GrassQuality quality)
     }
 }
 
+void GrassRenderer::clearField()
+{
+    m_bladeCount = 0;
+    m_chunks.clear();
+}
+
 void GrassRenderer::shutdown()
 {
     if (m_vao != 0)

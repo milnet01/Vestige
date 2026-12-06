@@ -18,6 +18,7 @@
 #include "fit_diagnostics.h"
 #include "formula_node_editor_panel.h"
 #include "markdown_render.h"
+#include "workbench_fit_options.h"
 #include "plot_cache_guard.h"
 #include "formula/curve_fitter.h"
 #include "formula/formula_library.h"
@@ -142,6 +143,11 @@ private:
 
     // -- Fit state ------------------------------------------------------------
     FitConfig m_fitConfig;
+    // Workbench 1.17.0 options (3D_E-1065): weighted fit over a region and a
+    // worst-case error limit, both set in "Fitting Controls".
+    FitEmphasis m_fitEmphasis;
+    bool m_limitMaxError = false;
+    float m_maxErrorLimit = 0.01f;
     FitResult m_fitResult;
     bool m_hasFitResult = false;
 
@@ -181,6 +187,21 @@ private:
     int m_syntheticCount = 20;
     float m_syntheticNoise = 0.02f;
     bool m_multiVarSynthetic = false;   ///< Sweep all variables, not just the first
+
+    // -- Fit to another formula (3D_E-S0004, 3D_E-1065) -----------------------
+    /// One input's sweep range in the "Fit to Another Formula" section.
+    /// `step` > 0 sweeps min..max in fixed steps; 0 uses `m_syntheticCount` points.
+    struct ReferenceSweepUi
+    {
+        float min = 0.0f;
+        float max = 10.0f;
+        float step = 0.0f;
+    };
+    std::string m_referenceFormula;                       ///< Curve to fit to
+    std::map<std::string, ReferenceSweepUi> m_referenceSweeps;
+
+    /// @brief Replaces the data with the reference formula's curve over the sweeps.
+    void sampleReferenceCurve();
 
     // -- Undo/redo for coefficients (improvement #9) --------------------------
     struct CoeffSnapshot

@@ -126,6 +126,17 @@ TEST_F(FileMenuTest, StartsWithEmptyPath)
     EXPECT_TRUE(menu.getCurrentScenePath().empty());
 }
 
+// 3D_E-1067 (C-029): a replacement scene must not keep the old file's path,
+// or the next Save writes the new scene over it.
+TEST_F(FileMenuTest, ClearSceneIdentityForgetsTheOpenFile)
+{
+    FileMenu menu;
+    menu.setCurrentScenePath(m_testDir / "previous.scene");
+    ASSERT_FALSE(menu.getCurrentScenePath().empty());
+    menu.clearSceneIdentity();
+    EXPECT_TRUE(menu.getCurrentScenePath().empty());
+}
+
 // ---------------------------------------------------------------------------
 // Quit state
 // ---------------------------------------------------------------------------

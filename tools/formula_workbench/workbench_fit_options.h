@@ -1,0 +1,60 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "formula/curve_fitter.h"
+#include "formula/formula_library.h"
+#include "reference_harness.h"
+
+#include <map>
+#include <string>
+#include <vector>
+
+namespace Vestige
+{
+
+/// @file workbench_fit_options.h
+/// @brief The Workbench 1.17.0 fitting options and the cross-formula fit
+///        (3D_E-S0004), as the "Fitting Controls" and "Data Editor" windows use
+///        them (3D_E-1065). Pure functions: no ImGui, so tests reach them.
+
+/// @brief Weights the samples whose @c variable lies in [from, to] by @c weight
+///        and every other sample by 1. Weighted least squares, so the fit
+///        favours that region (forward scatter in a phase function, highlights
+///        in a tonemap curve).
+struct FitEmphasis
+{
+    bool enabled = false;
+    std::string variable;
+    float from = 0.0f;
+    float to = 1.0f;
+    float weight = 4.0f;
+};
+
+/// @brief Per-sample weights for @p data, parallel to it. Empty when emphasis is
+///        off, names no variable, or has a non-positive weight.
+std::vector<float> buildEmphasisWeights(const std::vector<DataPoint>& data,
+                                        const FitEmphasis& emphasis);
+
+/// @brief `CurveFitter::fitWeighted` with the emphasis weights, or the plain
+///        `CurveFitter::fit` when emphasis builds none.
+FitResult fitWithEmphasis(const FormulaDefinition& formula,
+                          const std::vector<DataPoint>& data,
+                          const std::map<std::string, float>& initialCoeffs,
+                          QualityTier tier, const FitConfig& config,
+                          const FitEmphasis& emphasis);
+
+/// @brief True when the worst absolute residual stays within @p limit (the
+///        reference cases' `max_abs_error_max`, for a rendering formula whose
+///        visible fault is the worst error rather than the mean).
+bool maxErrorWithinLimit(const FitResult& result, float limit);
+
+/// @brief Samples the curve of @p referenceFormula (library defaults for its
+///        coefficients) over @p sweeps, a min/max/step or min/max/count range per
+///        input, so another formula can be fitted to it. Empty when the library
+///        lacks the formula.
+std::vector<DataPoint> sampleReferenceFormula(const FormulaLibrary& library,
+                                              const std::string& referenceFormula,
+                                              const std::map<std::string, InputSweep>& sweeps);
+
+}  // namespace Vestige

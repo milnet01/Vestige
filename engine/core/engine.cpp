@@ -50,6 +50,7 @@
 #include "environment/grass_placement.h"
 #include "environment/environment_forces.h"
 #include "environment/foliage_manager.h"
+#include "environment/scene_environment_reset.h"
 #include "environment/terrain.h"
 #include "environment/meadow_terrain.h"
 #include "physics/physics_character_controller.h"
@@ -452,6 +453,9 @@ bool Engine::initialize(const EngineConfig& config)
                 {
                     applyMusicSceneSettings(*m_musicPlayer, music);
                 }
+                // The loaded scene is not the meadow: no pond, props or meadow
+                // terrain shape after init (3D_E-1067, C-019).
+                m_meadowSceneActive = false;
                 Logger::info("Loaded startup scene: " + resolved.string()
                     + " (" + std::to_string(result.entityCount) + " entities)");
             }
@@ -515,7 +519,11 @@ bool Engine::initialize(const EngineConfig& config)
             m_editor->wireFirstRunWizard(
                 &m_settings.onboarding,
                 config.assetPath,
-                [this]() { this->setupDemoScene(); });
+                [this]()
+                {
+                    this->setupDemoScene();
+                    this->rebuildMeadowAfterReplacement();
+                });
         }
 
         // Construct the Settings orchestrator from the loaded state.
@@ -1329,6 +1337,12 @@ bool Engine::initialize(const EngineConfig& config)
     // The other order announces it to nobody.
     m_systemRegistry.subscribeSceneEvents(m_eventBus);
     m_sceneManager->attachEventBus(m_eventBus);
+
+    // 3D_E-1067: terrain, foliage, trees and grass belong to the renderer, not
+    // the scene, so a replaced scene must empty them itself. Subscribed only now:
+    // the start-up meadow is built before any scene announces anything.
+    m_sceneEnvironmentReset = std::make_unique<SceneEnvironmentReset>(
+        m_eventBus, m_foliageManager, m_terrain, m_grassRenderer);
 
     // Post-init wiring: give the controller terrain reference for walk-mode collision
     if (m_terrain && m_terrain->isInitialized())
@@ -2746,6 +2760,7 @@ void Engine::shutdown()
     }
 
     Logger::info("Shutting down engine...");
+    m_sceneEnvironmentReset.reset();
 
     // Save window position/size before destroying anything
     if (m_window)
@@ -3139,6 +3154,26 @@ void Engine::setupDemoScene()
     Logger::info("Meadow base scene ready (HDRI sky + sun; terrain + pond finalize post-init)");
 }
 
+void Engine::rebuildMeadowAfterReplacement()
+{
+    // setupDemoScene replaced the scene, which emptied the terrain, foliage, trees
+    // and grass (SceneEnvironmentReset). Start-up builds the meadow's ground, pond
+    // and props after initializeAll; a second demo setup must do the same
+    // (3D_E-1067, C-020). The biblical demo turned the terrain off: turn it back on.
+    m_terrainEnabled = true;
+    auto* terrainSystem = m_systemRegistry.getSystem<TerrainSystem>();
+    if (!terrainSystem || !m_terrain)
+    {
+        return;
+    }
+    terrainSystem->buildDefaultField();
+    if (m_terrain->isInitialized())
+    {
+        finalizeMeadowTerrain();
+        createTerrainCollider();
+    }
+}
+
 void Engine::finalizeMeadowTerrain()
 {
     // Precondition (caller-checked): m_terrain->isInitialized() — TerrainSystem
@@ -3499,31 +3534,43 @@ void Engine::finalizeMeadowTerrain()
         // Sparse = meadow, not forest; kept off the pond; the border row forms a
         // loose treeline that masks the blurry 1K-HDRI horizon.
         {
-            const auto treeCfg = [&](const std::string& species,
-                                     const std::string& base) -> TreeSpeciesConfig
+            const auto meshOf = [&](const MeadowTreeSpecies& s) -> std::string
+            {
+                return propPath(std::string("gameready/") + s.folder + "/" + s.stem
+                                + "_lod0.gltf");
+            };
+            // A species whose model is missing is dropped on its own (3D_E-1045):
+            // the rest still load and the meadow still gets its trees.
+            const auto available = [&](const MeadowTreeSpecies& s)
+            {
+                if (std::filesystem::exists(meshOf(s)))
+                {
+                    return true;
+                }
+                Logger::warning(std::string("Meadow tree species missing, skipped: ") + s.stem);
+                return false;
+            };
+            const auto treeCfg = [&](const MeadowTreeSpecies& s) -> TreeSpeciesConfig
             {
                 TreeSpeciesConfig c;
-                c.name = base;
-                const std::string dir = "gameready/" + species + "/" + base;
+                c.name = s.stem;
+                const std::string dir = std::string("gameready/") + s.folder + "/" + s.stem;
                 c.meshPath = propPath(dir + "_lod0.gltf");
                 c.billboardTexturePath = propPath(dir + "_billboard.gltf");
                 return c;
             };
+            const auto toCfgs = [&](const std::vector<MeadowTreeSpecies>& species)
+            {
+                std::vector<TreeSpeciesConfig> out;
+                for (const MeadowTreeSpecies& s : keepAvailableTreeSpecies(species, available))
+                {
+                    out.push_back(treeCfg(s));
+                }
+                return out;
+            };
 
-            const std::vector<TreeSpeciesConfig> fieldCfgs = {
-                treeCfg("pine",  "pine_pine_medium_1"),
-                treeCfg("pine",  "pine_pine_small_2"),
-                treeCfg("maple", "maple_acer_medium_1"),
-                treeCfg("maple", "maple_acer_small_2"),
-                treeCfg("maple", "maple_acer_medium_3"),
-                treeCfg("birch", "birch_birch_4"),
-                treeCfg("fir",   "fir_christmas_tree_2"),
-            };
-            const std::vector<TreeSpeciesConfig> heroCfgs = {
-                treeCfg("pine",  "pine_pine_large_1"),
-                treeCfg("maple", "maple_acer_large_1"),
-                treeCfg("pine",  "pine_pine_big_1"),
-            };
+            const std::vector<TreeSpeciesConfig> fieldCfgs = toCfgs(meadowFieldTreeSpecies());
+            const std::vector<TreeSpeciesConfig> heroCfgs = toCfgs(meadowHeroTreeSpecies());
             const uint32_t fieldSpecies = static_cast<uint32_t>(fieldCfgs.size());
             const uint32_t heroSpecies = static_cast<uint32_t>(heroCfgs.size());
 
@@ -3532,11 +3579,15 @@ void Engine::finalizeMeadowTerrain()
             m_treeRenderer->loadSpecies(allCfgs, *m_resourceManager);
 
             int treeCount = 0;
-            if (m_treeRenderer->getSpeciesCount() == allCfgs.size())
+            if (!allCfgs.empty() && m_treeRenderer->getSpeciesCount() == allCfgs.size())
             {
                 const auto placeSet = [&](uint32_t seed, const ScatterParams& params,
                                           uint32_t speciesBase, uint32_t speciesMod)
                 {
+                    if (speciesMod == 0)
+                    {
+                        return;  // every species of this set was missing
+                    }
                     const std::vector<ScatterPoint> pts = scatterProps(seed, params);
                     for (size_t i = 0; i < pts.size(); ++i)
                     {

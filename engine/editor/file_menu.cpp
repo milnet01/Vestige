@@ -460,6 +460,21 @@ void FileMenu::runAfterUnsavedCheck(std::function<void()> action)
 // Private: scene operations
 // ---------------------------------------------------------------------------
 
+void FileMenu::setCurrentScenePath(const fs::path& path)
+{
+    m_currentScenePath = path;
+}
+
+void FileMenu::clearSceneIdentity()
+{
+    m_currentScenePath.clear();
+    m_sceneMusic = MusicSceneSettings{};
+    if (m_musicPlayer)
+    {
+        applyMusicSceneSettings(*m_musicPlayer, m_sceneMusic);  // stops all layers
+    }
+}
+
 void FileMenu::newScene(Scene* scene, Selection& selection)
 {
     if (!scene)
@@ -470,14 +485,9 @@ void FileMenu::newScene(Scene* scene, Selection& selection)
     Scene::Replacement replacement(*scene);
     scene->setName("Untitled Scene");
     selection.clearSelection();
-    m_currentScenePath.clear();
-    m_sceneMusic = MusicSceneSettings{};
     // Nothing of the previous scene may survive into the new one, or the
     // next Save would write it out as the new scene's own.
-    if (m_musicPlayer)
-    {
-        applyMusicSceneSettings(*m_musicPlayer, m_sceneMusic);  // stops all layers
-    }
+    clearSceneIdentity();
     if (m_foliageManager)
     {
         m_foliageManager->clear();

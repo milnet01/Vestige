@@ -116,4 +116,24 @@ struct PondFill
 PondFill computePondFill(const HeightSampler& sampleHeight, glm::vec2 centreWorld,
                          float rRimWorld, float bowlFloorY, const PondFillParams& params);
 
+/// @brief One meadow tree species: pack folder + model stem under
+/// `models/nature/gameready/<folder>/<stem>_lod0.gltf` (3D_E-1045).
+struct MeadowTreeSpecies
+{
+    const char* folder;  ///< Pack folder, e.g. "birch".
+    const char* stem;    ///< Model stem, e.g. "birch_birch_4".
+};
+
+/// @brief The field (medium/small) species the meadow plants, in draw-table order.
+const std::vector<MeadowTreeSpecies>& meadowFieldTreeSpecies();
+
+/// @brief The hero (large landmark) species, appended after the field species.
+const std::vector<MeadowTreeSpecies>& meadowHeroTreeSpecies();
+
+/// @brief Keep only the species `isAvailable` accepts, in order, so one missing
+/// model drops that species and not every tree (3D_E-1045).
+std::vector<MeadowTreeSpecies> keepAvailableTreeSpecies(
+    const std::vector<MeadowTreeSpecies>& species,
+    const std::function<bool(const MeadowTreeSpecies&)>& isAvailable);
+
 }  // namespace Vestige

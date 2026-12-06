@@ -123,6 +123,16 @@ public:
     /// @brief Gets the current scene file path (empty if untitled).
     const std::filesystem::path& getCurrentScenePath() const;
 
+    /// @brief Records @p path as the open scene's file, as opening a scene by
+    ///        another route does.
+    void setCurrentScenePath(const std::filesystem::path& path);
+
+    /// @brief Forgets the open scene's file and music block. Call it before a
+    ///        scene is replaced by a new one (New, a template, the first-run
+    ///        wizard), or the next Save writes the new scene over the old file
+    ///        (3D_E-1067).
+    void clearSceneIdentity();
+
     /// @brief Updates the GLFW window title to reflect scene name and dirty state.
     /// @param sceneName Scene name to display.
     void updateWindowTitle(const std::string& sceneName);

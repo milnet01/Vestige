@@ -1371,6 +1371,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 case FirstRunWizardSceneOp::None:
                     break;
                 case FirstRunWizardSceneOp::ApplyEmpty:
+                    m_fileMenu.clearSceneIdentity();
                     applyEmptyScene(*scene, *m_resourceManager);
                     // The scene was wholesale-replaced, so old undo entries
                     // no longer apply. Clear them, then use the sticky
@@ -1382,6 +1383,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 case FirstRunWizardSceneOp::ApplyDemo:
                     if (m_applyDemoCallback)
                     {
+                        m_fileMenu.clearSceneIdentity();
                         m_applyDemoCallback();
                         m_commandHistory.clear();
                         m_commandHistory.markUnsavedChange();
@@ -1392,6 +1394,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 {
                     if (const auto picked = m_firstRunWizard.selectedTemplate())
                     {
+                        m_fileMenu.clearSceneIdentity();
                         TemplateDialog::applyTemplate(
                             *picked, scene, m_resourceManager, renderer);
                         m_commandHistory.clear();

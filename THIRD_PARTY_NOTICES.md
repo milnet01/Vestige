@@ -145,11 +145,11 @@ Source: <https://kenney.nl/assets/nature-kit> (Nature Kit 2.1)
   required. Created/distributed by Kenney (<https://www.kenney.nl>);
   the credit above is included as a courtesy, not an obligation.
 
-### Realistic trees — `assets/models/nature/gameready/{pine,fir,maple}/`
+### Realistic trees — `assets/models/nature/gameready/{pine,fir,maple,birch}/`
 
 Source: <https://sketchfab.com/lolipop_1707>
 
-- **LOLIPOP game-ready tree packs** (pine, fir, maple) — the
+- **LOLIPOP game-ready tree packs** (pine, fir, maple, birch) — the
   realistic meadow treeline (3D_E-0033). Each pack ships the artist's
   LOD0–2 meshes plus a billboard impostor, PBR-textured at a game
   triangle budget. Licensed under **CC-BY 4.0 International**.

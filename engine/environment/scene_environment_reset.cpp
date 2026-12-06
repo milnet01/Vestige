@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+#include "environment/scene_environment_reset.h"
+
+#include "core/system_events.h"
+#include "environment/foliage_manager.h"
+#include "environment/terrain.h"
+#include "renderer/grass_renderer.h"
+
+namespace Vestige
+{
+
+SceneEnvironmentReset::SceneEnvironmentReset(EventBus& bus, FoliageManager* foliage,
+                                             Terrain* terrain, GrassRenderer* grass)
+    : m_bus(bus)
+{
+    m_subscription = m_bus.subscribe<SceneUnloadedEvent>(
+        [foliage, terrain, grass](const SceneUnloadedEvent&)
+        {
+            if (foliage)
+            {
+                foliage->clear();  // chunks: foliage, scatter and trees
+            }
+            if (terrain && terrain->isInitialized())
+            {
+                terrain->shutdown();
+            }
+            if (grass)
+            {
+                grass->clearField();
+            }
+        });
+}
+
+SceneEnvironmentReset::~SceneEnvironmentReset()
+{
+    m_bus.unsubscribe(m_subscription);
+}
+
+}  // namespace Vestige

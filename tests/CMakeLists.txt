@@ -323,6 +323,8 @@ add_executable(vestige_tests
     test_result.cpp
     test_terrain_size_caps.cpp
     test_meadow_terrain.cpp
+    test_meadow_tree_assets.cpp
+    test_scene_environment_reset.cpp
     test_entity_serializer_depth_cap.cpp
     test_ibl_capture_sequence.cpp
     test_skybox_depth.cpp
@@ -385,6 +387,10 @@ if(NOT WIN32)
         test_markdown_render.cpp
         test_formula_node_editor_panel.cpp
         test_plot_cache_guard.cpp
+        test_workbench_layout.cpp
+        test_workbench_fit_options.cpp
+        ${CMAKE_SOURCE_DIR}/tools/formula_workbench/workbench_fit_options.cpp
+        ${CMAKE_SOURCE_DIR}/tools/formula_workbench/workbench_layout.cpp
         ${CMAKE_SOURCE_DIR}/tools/formula_workbench/plot_cache_guard.cpp
         ${CMAKE_SOURCE_DIR}/tools/formula_workbench/fit_history.cpp
         ${CMAKE_SOURCE_DIR}/tools/formula_workbench/benchmark.cpp
@@ -440,6 +446,8 @@ target_compile_definitions(vestige_tests
         # Phase 10 Localization L4 — source-tree seed string-table dir so the
         # LocalizationService tests load {en,he,el,la}.json independent of cwd.
         VESTIGE_LOCALIZATION_DIR="${CMAKE_SOURCE_DIR}/assets/localization"
+        # 3D_E-1045 — the meadow tree-asset test reads git's file list from here.
+        VESTIGE_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
 )
 
 target_link_libraries(vestige_tests

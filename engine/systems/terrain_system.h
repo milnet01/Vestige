@@ -29,6 +29,10 @@ public:
     void shutdown() override;
     void update(float deltaTime) override;
 
+    /// @brief (Re)creates the default 257x257 rolling field. Start-up uses it, and
+    ///        so does a scene replacement that emptied the terrain (3D_E-1067).
+    void buildDefaultField();
+
     // -- Accessors --
     Terrain& getTerrain() { return m_terrain; }
     const Terrain& getTerrain() const { return m_terrain; }

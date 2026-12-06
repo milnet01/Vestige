@@ -54,11 +54,11 @@ models in the `gameready/` sections below sit in the same folder. A file
 of the same name under the git-ignored `assets/models/nature_local/`
 overrides any of them on a maintainer's machine.
 
-### Realistic trees — `assets/models/nature/gameready/{pine,fir,maple}/`
+### Realistic trees — `assets/models/nature/gameready/{pine,fir,maple,birch}/`
 
 | Files | Source | License | Attribution required |
 |-------|--------|---------|----------------------|
-| `gameready/{pine,fir,maple}/*_{lod0,lod2,billboard}.gltf` — game-ready tree packs with artist LOD0–2 meshes + billboards | LOLIPOP on Sketchfab ([pine](https://sketchfab.com/3d-models/pine-trees-pack-lowpoly-game-ready-lods-e1e9c07b8e2e445c943fec660beefba2), [fir](https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7), [maple](https://sketchfab.com/3d-models/maple-trees-pack-lowpoly-game-ready-lods-b5d2833c258f4054a01ee2b4ef85adf0)) | **CC-BY 4.0** | **Yes** — "3D tree models by LOLIPOP (sketchfab.com/lolipop_1707), licensed under CC BY 4.0." |
+| `gameready/{pine,fir,maple,birch}/*_{lod0,lod2,billboard}.gltf` — game-ready tree packs with artist LOD0–2 meshes + billboards (birch ships `birch_birch_4` only: LOD0, LOD2, no billboard) | LOLIPOP on Sketchfab ([birch](https://sketchfab.com/3d-models/five-birch-trees-pack-lowpoly-lods-08fe5117138e4fdaa7ca440ef1201e07), [pine](https://sketchfab.com/3d-models/pine-trees-pack-lowpoly-game-ready-lods-e1e9c07b8e2e445c943fec660beefba2), [fir](https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7), [maple](https://sketchfab.com/3d-models/maple-trees-pack-lowpoly-game-ready-lods-b5d2833c258f4054a01ee2b4ef85adf0)) | **CC-BY 4.0** | **Yes** — "3D tree models by LOLIPOP (sketchfab.com/lolipop_1707), licensed under CC BY 4.0." |
 
 ### Pond plants — `assets/models/nature/gameready/water/`
 

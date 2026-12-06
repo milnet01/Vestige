@@ -128,6 +128,10 @@ public:
     /// @brief Wind speed (m/s); 0 leaves the field dead calm (meadow default).
     float windStrength = 0.0f;
 
+    /// @brief Drops the blade field so nothing draws until `buildField` runs again
+    ///        (scene replacement, 3D_E-1067). Keeps the shaders and the VAO.
+    void clearField();
+
     /// @brief Whether a blade field is currently populated.
     bool hasField() const { return m_bladeCount > 0; }
 

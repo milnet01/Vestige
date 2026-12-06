@@ -10,6 +10,9 @@ if(NOT WIN32)
 add_executable(formula_workbench
     formula_workbench/main.cpp
     formula_workbench/workbench.cpp
+    formula_workbench/workbench_layout.cpp
+    formula_workbench/workbench_fit_options.cpp
+    formula_workbench/reference_harness.cpp
     formula_workbench/fit_history.cpp
     formula_workbench/benchmark.cpp
     formula_workbench/fit_diagnostics.cpp

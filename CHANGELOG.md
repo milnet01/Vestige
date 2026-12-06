@@ -25,6 +25,18 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Fixed — the public source has the meadow trees, and a new scene starts empty (3D_E-1045, 3D_E-1064, 3D_E-1065, 3D_E-1067)
+
+- **A build from the public source places the meadow trees.** The birch
+  model now ships (LOLIPOP, CC-BY 4.0, credited in `ASSET_LICENSES.md`),
+  and a missing tree species now drops only that species, not every tree.
+- **A new empty scene or template no longer draws the meadow's terrain,
+  grass and trees**, and the wizard's demo scene rebuilds them. A scene
+  opened with `--scene` no longer gets the meadow pond and props, and a
+  scene made from a template no longer saves over the file opened before.
+- **Formula Workbench opens with its windows side by side and offers
+  its 1.17.0 fitting options in the window** (see its own changelog).
+
 ### 2026-12-06 Fixed — quit, start, install and open a scene work as promised (3D_E-1046, 3D_E-1047, 3D_E-1048, 3D_E-1049, 3D_E-1050, 3D_E-1066)
 
 - **Quit to Desktop, the main-menu Quit and Esc on the main menu close

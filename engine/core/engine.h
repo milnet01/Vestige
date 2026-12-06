@@ -58,6 +58,7 @@ class FoliageRenderer;
 class TreeRenderer;
 class Terrain;
 class TerrainRenderer;
+class SceneEnvironmentReset;
 class PhysicsCharacterController;
 class UISystem;
 class AudioMusicPlayer;
@@ -224,6 +225,10 @@ private:
     ///        scene setup runs — so this is called from the post-init block once
     ///        m_terrain->isInitialized() is true. Grass/props hook in here too.
     void finalizeMeadowTerrain();
+
+    /// @brief Rebuilds the meadow's ground, pond and props after a later
+    ///        `setupDemoScene` emptied them (3D_E-1067).
+    void rebuildMeadowAfterReplacement();
     void setupMaterialDemoScene();  ///< Legacy PBR material-test cubes (CLI: --material-demo).
     void setupTabernacleScene();
     void setupVisualTestViewpoints();
@@ -312,6 +317,8 @@ private:
     ///        13.5a). Owned here so its lifetime matches the engine;
     ///        the Editor receives a non-owning pointer for its panel.
     std::unique_ptr<SettingsEditor> m_settingsEditor;
+    /// Empties terrain, foliage, trees and grass when the scene is replaced (3D_E-1067).
+    std::unique_ptr<SceneEnvironmentReset> m_sceneEnvironmentReset;
 
     /// @brief Engine-owned stores (slice 13.5e) for subsystems that
     ///        didn't previously have a central source-of-truth for

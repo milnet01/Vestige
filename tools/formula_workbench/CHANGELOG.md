@@ -6,6 +6,13 @@ All notable changes to the Formula Workbench are documented in this file.
 
 ### Fixed
 
+- **The windows open side by side (3D_E-1064).** With no saved layout,
+  the Workbench docks its panels into left, right, centre and bottom
+  areas instead of piling them on one spot. A saved layout is kept.
+- **The 1.17.0 fitting options are in the window (3D_E-1065).** Fitting
+  Controls has a weighted fit over an input range and a worst-case error
+  limit; the Data Editor can fill the data by sampling another formula
+  over a min, max and step per input.
 - **Three formulas say what they compute (3D_E-0999).**
   `inverse_square_falloff` is renamed `polynomial_distance_falloff`, with
   its reference case, since it is the constant/linear/quadratic curve.

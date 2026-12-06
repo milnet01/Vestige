@@ -5,6 +5,7 @@
 #include "fit_history.h"
 #include "markdown_render.h"
 #include "pysr_parser.h"
+#include "workbench_layout.h"
 #include "formula/codegen_cpp.h"
 #include "formula/codegen_glsl.h"
 #include "formula/expression_eval.h"
@@ -90,6 +91,7 @@ void Workbench::render()
     ImGui::PopStyleVar(3);
 
     ImGuiID dockspaceId = ImGui::GetID("WorkbenchDock");
+    ensureWorkbenchDefaultLayout(dockspaceId, viewport->WorkSize);  // first launch only
     ImGui::DockSpace(dockspaceId, ImVec2(0.0f, 0.0f),
                      ImGuiDockNodeFlags_PassthruCentralNode);
 
@@ -316,6 +318,65 @@ void Workbench::renderDataEditor()
         }
     }
 
+    // Fit this formula to a different, expensive one (3D_E-S0004, 3D_E-1065), with
+    // the step sweeps of Workbench 1.17.0.
+    if (ImGui::CollapsingHeader("Fit to Another Formula"))
+    {
+        ImGui::TextWrapped(
+            "Replace the data with another formula's curve, then fit the selected "
+            "formula to it: a cheap approximation to the exact formula it replaces. "
+            "Both formulas must read inputs of the same names.");
+        if (ImGui::BeginCombo("Reference formula", m_referenceFormula.c_str()))
+        {
+            for (const FormulaDefinition* f : m_library.getAll())
+            {
+                const bool picked = (f->name == m_referenceFormula);
+                if (ImGui::Selectable(f->name.c_str(), picked))
+                    m_referenceFormula = f->name;
+            }
+            ImGui::EndCombo();
+        }
+        const FormulaDefinition* reference = m_library.findByName(m_referenceFormula);
+        if (reference)
+        {
+            for (const auto& inp : reference->inputs)
+            {
+                if (inp.type != FormulaValueType::FLOAT)
+                    continue;
+                ReferenceSweepUi& sweep = m_referenceSweeps[inp.name];
+                if (sweep.max <= sweep.min)
+                {
+                    sweep.min = inp.defaultValue * 0.1f;
+                    sweep.max = inp.defaultValue * 3.0f;
+                    if (sweep.max <= sweep.min)
+                    {
+                        sweep.min = 0.0f;
+                        sweep.max = 10.0f;
+                    }
+                }
+                ImGui::PushID(inp.name.c_str());
+                ImGui::Text("%s", inp.name.c_str());
+                ImGui::SetNextItemWidth(90);
+                ImGui::InputFloat("Min", &sweep.min, 0.0f, 0.0f, "%.4f");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(90);
+                ImGui::InputFloat("Max", &sweep.max, 0.0f, 0.0f, "%.4f");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(90);
+                ImGui::InputFloat("Step", &sweep.step, 0.0f, 0.0f, "%.4f");
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip(
+                        "A fixed step from Min to Max, both ends included.\n"
+                        "0 spreads Sample Count points evenly instead.");
+                }
+                ImGui::PopID();
+            }
+            if (ImGui::Button("Sample Reference Curve"))
+                sampleReferenceCurve();
+        }
+    }
+
     ImGui::Text("Data points: %zu", m_dataPoints.size());
 
     // Determine columns from formula inputs
@@ -528,6 +589,47 @@ void Workbench::renderFittingControls()
                           0.0f, 0.0f, "%.1e");
     }
 
+    // Workbench 1.17.0: weighted fit and the worst-case error limit (3D_E-1065)
+    if (ImGui::CollapsingHeader("Weighting and Error Limit"))
+    {
+        ImGui::Checkbox("Weight a region more (weighted fit)", &m_fitEmphasis.enabled);
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip(
+                "Samples whose chosen input lies between From and To count Weight\n"
+                "times as much. Use it where the error shows most: forward scatter,\n"
+                "tonemap highlights, grazing angles. Reported errors stay unweighted.");
+        }
+        if (m_fitEmphasis.enabled)
+        {
+            if (ImGui::BeginCombo("Input", m_fitEmphasis.variable.c_str()))
+            {
+                for (const auto& inp : m_selectedFormula->inputs)
+                {
+                    if (inp.type != FormulaValueType::FLOAT)
+                        continue;
+                    const bool picked = (inp.name == m_fitEmphasis.variable);
+                    if (ImGui::Selectable(inp.name.c_str(), picked))
+                        m_fitEmphasis.variable = inp.name;
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::InputFloat("From", &m_fitEmphasis.from, 0.0f, 0.0f, "%.4f");
+            ImGui::InputFloat("To", &m_fitEmphasis.to, 0.0f, 0.0f, "%.4f");
+            ImGui::InputFloat("Weight", &m_fitEmphasis.weight, 0.0f, 0.0f, "%.2f");
+            if (m_fitEmphasis.weight < 0.0f)
+                m_fitEmphasis.weight = 0.0f;
+        }
+
+        ImGui::Checkbox("Check worst-case error limit", &m_limitMaxError);
+        if (m_limitMaxError)
+        {
+            ImGui::InputFloat("Max error limit", &m_maxErrorLimit, 0.0f, 0.0f, "%.5f");
+            if (m_maxErrorLimit < 0.0f)
+                m_maxErrorLimit = 0.0f;
+        }
+    }
+
     ImGui::Separator();
 
     // Fit button
@@ -569,6 +671,15 @@ void Workbench::renderFittingControls()
         ImGui::Text("R-squared:  %.6f", static_cast<double>(m_fitResult.rSquared));
         ImGui::Text("RMSE:       %.6f", static_cast<double>(m_fitResult.rmse));
         ImGui::Text("Max Error:  %.6f", static_cast<double>(m_fitResult.maxError));
+        if (m_limitMaxError)
+        {
+            if (maxErrorWithinLimit(m_fitResult, m_maxErrorLimit))
+                ImGui::TextColored(ImVec4(0.2f, 0.8f, 0.2f, 1.0f),
+                                   "Within the %.5f error limit", static_cast<double>(m_maxErrorLimit));
+            else
+                ImGui::TextColored(ImVec4(0.8f, 0.2f, 0.2f, 1.0f),
+                                   "Over the %.5f error limit", static_cast<double>(m_maxErrorLimit));
+        }
 
         // Convergence history chart (Improvement #5)
         if (!m_convergenceHistory.empty())
@@ -1051,6 +1162,17 @@ void Workbench::selectFormula(const std::string& name)
         m_seededFromTimestamp.clear();
         m_seededSimilarity = 0.0f;
 
+        // The weighted-fit region names an input of the formula just picked.
+        m_fitEmphasis.variable.clear();
+        for (const auto& inp : m_selectedFormula->inputs)
+        {
+            if (inp.type == FormulaValueType::FLOAT)
+            {
+                m_fitEmphasis.variable = inp.name;
+                break;
+            }
+        }
+
         // §3.2 — seed LM starting point from the most recent
         // exported fit for this formula, if one exists. LM is
         // sensitive to initial guesses; a starting point near the
@@ -1203,9 +1325,9 @@ void Workbench::runFit()
         FitConfig stepConfig = m_fitConfig;
         stepConfig.maxIterations = maxIter;
 
-        FitResult stepResult = CurveFitter::fit(
+        FitResult stepResult = fitWithEmphasis(
             *m_selectedFormula, m_dataPoints, m_coefficients,
-            QualityTier::FULL, stepConfig);
+            QualityTier::FULL, stepConfig, m_fitEmphasis);
 
         ConvergencePoint cp;
         cp.iteration = maxIter;
@@ -1214,9 +1336,9 @@ void Workbench::runFit()
     }
 
     // Final fit with full configured iterations
-    m_fitResult = CurveFitter::fit(*m_selectedFormula, m_dataPoints,
-                                   m_coefficients, QualityTier::FULL,
-                                   m_fitConfig);
+    m_fitResult = fitWithEmphasis(*m_selectedFormula, m_dataPoints,
+                                  m_coefficients, QualityTier::FULL,
+                                  m_fitConfig, m_fitEmphasis);
 
     // Clamp coefficients to bounds if enabled (Improvement #4). A clamp
     // that moves a value re-scores the fit, so everything below reads
@@ -1533,6 +1655,75 @@ void Workbench::generateSyntheticData()
     // W6 — apply data-shape-aware seed (see importCsv for rationale).
     reseedFromHistoryForCurrentData();
 
+    rebuildVisualizationCache();
+}
+
+void Workbench::sampleReferenceCurve()
+{
+    if (!m_selectedFormula)
+        return;
+    const FormulaDefinition* reference = m_library.findByName(m_referenceFormula);
+    if (!reference)
+    {
+        m_statusMessage = "Pick a reference formula first.";
+        m_statusTimer = 3.0f;
+        return;
+    }
+
+    std::map<std::string, InputSweep> sweeps;
+    for (const auto& inp : reference->inputs)
+    {
+        if (inp.type != FormulaValueType::FLOAT)
+            continue;
+        const ReferenceSweepUi& ui = m_referenceSweeps[inp.name];
+        InputSweep sweep;
+        sweep.min = ui.min;
+        sweep.max = ui.max;
+        sweep.step = ui.step;
+        sweep.count = std::max(2, m_syntheticCount);
+        sweeps[inp.name] = sweep;
+    }
+    if (sweeps.empty())
+    {
+        m_statusMessage = "The reference formula has no scalar input to sweep.";
+        m_statusTimer = 3.0f;
+        return;
+    }
+
+    std::vector<DataPoint> samples;
+    try
+    {
+        samples = sampleReferenceFormula(m_library, m_referenceFormula, sweeps);
+    }
+    catch (const std::exception& e)
+    {
+        m_statusMessage = std::string("Could not sample the reference curve: ") + e.what();
+        m_statusTimer = 4.0f;
+        return;
+    }
+    if (samples.empty())
+    {
+        m_statusMessage = "The reference curve gave no samples.";
+        m_statusTimer = 3.0f;
+        return;
+    }
+
+    // Inputs the fitted formula reads that the reference does not sweep keep their defaults.
+    for (DataPoint& dp : samples)
+    {
+        for (const auto& inp : m_selectedFormula->inputs)
+        {
+            if (inp.type == FormulaValueType::FLOAT && dp.variables.find(inp.name) == dp.variables.end())
+                dp.variables[inp.name] = inp.defaultValue;
+        }
+    }
+
+    m_dataPoints = std::move(samples);
+    m_statusMessage = "Sampled " + std::to_string(m_dataPoints.size()) + " points of '"
+                    + m_referenceFormula + "'. Fit Coefficients fits '"
+                    + m_selectedFormulaName + "' to them.";
+    m_statusTimer = 4.0f;
+    reseedFromHistoryForCurrentData();
     rebuildVisualizationCache();
 }
 

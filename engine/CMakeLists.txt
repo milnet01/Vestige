@@ -179,6 +179,7 @@ set(ENGINE_SOURCES
     environment/terrain.cpp
     environment/terrain_material_set.cpp
     environment/meadow_terrain.cpp
+    environment/scene_environment_reset.cpp
     renderer/terrain_renderer.cpp
     formula/expression.cpp
     formula/formula.cpp

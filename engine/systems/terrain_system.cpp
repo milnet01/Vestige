@@ -23,6 +23,14 @@ bool TerrainSystem::initialize(Engine& engine)
                         "— terrain will be unavailable");
     }
 
+    buildDefaultField();
+
+    Logger::info("[TerrainSystem] Initialized");
+    return true;
+}
+
+void TerrainSystem::buildDefaultField()
+{
     // Initialize terrain with default config
     TerrainConfig terrainConfig;
     terrainConfig.width = 257;
@@ -78,9 +86,6 @@ bool TerrainSystem::initialize(Engine& engine)
     {
         Logger::warning("[TerrainSystem] Terrain initialization failed");
     }
-
-    Logger::info("[TerrainSystem] Initialized");
-    return true;
 }
 
 void TerrainSystem::shutdown()
