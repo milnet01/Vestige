@@ -12951,7 +12951,7 @@ until every batch is done.
     and no DT_PARTIAL_RESULT, so partial stays false; Fix: Treat
     DT_BUFFER_TOO_SMALL from findPath or findStraightPath as partial (or
     add a truncated flag) and check findStraightPath's status.
-  - C-337 — security hardening; details private until fixed (SECURITY.md).
+  - C-337 — security hardening; fixed 2026-12-06 (git log --grep=C-337).
   - C-392 engine/animation/animation_state_machine.cpp:91 — start()
     enters state 0 and applies its speed and loop even if its clipIndex
     is invalid; Fix: Apply the same clip-index guard in start() and
@@ -13033,7 +13033,7 @@ until every batch is done.
     frame where the winning probe or zone changes. Fix: Preload the
     scene's probe IRs into the pool when the probe index is loaded,
     after measuring whether load or attach is the cost.
-  - C-338 — security hardening; details private until fixed (SECURITY.md).
+  - C-338 — security hardening; fixed 2026-12-06 (git log --grep=C-338).
   - C-339 — security hardening; fixed 2026-12-06 (git log --grep=C-339).
   - C-395 engine/audio/acoustic_bake.cpp:26 — The α table lacks the
     `TODO: revisit via Formula Workbench` marker that reverb design §10
@@ -13116,7 +13116,7 @@ until every batch is done.
     reserving. Fix: Add a byte limit like the IR pool's, and consider
     streaming long ambient beds.
   - C-675 — security hardening; fixed 2026-12-06 (git log --grep=C-675).
-  - C-699 — security hardening; details private until fixed (SECURITY.md).
+  - C-699 — security hardening; fixed 2026-12-06 (git log --grep=C-699).
   - U-P16-9 engine/audio/audio_engine.cpp:489 — Lane claim: every play,
     including cache hits, resolves the path and sandbox roots on disk
     before the cache lookup. Fix: Only if measured, canonicalise the
@@ -13491,7 +13491,7 @@ until every batch is done.
     a single find that reports hit or miss.
   - C-674 — security hardening; fixed 2026-12-06 (git log --grep=C-674).
   - C-676 — security hardening; details private until fixed (SECURITY.md).
-  - C-677 — security hardening; details private until fixed (SECURITY.md).
+  - C-677 — security hardening; fixed 2026-12-06 (git log --grep=C-677).
   - C-700 — security hardening; fixed 2026-12-06 (git log --grep=C-700).
   - C-701 — security hardening; fixed 2026-12-06 (git log --grep=C-701).
   - U-B03-18 engine/core/input_manager.cpp:184 — Lane claim: keys that
@@ -13718,7 +13718,7 @@ until every batch is done.
     a new vector of string copies each frame, and every row is submitted
     without clipping. Fix: Cache the names when the atlas loads and draw
     them with ImGuiListClipper.
-  - C-326 — security hardening; details private until fixed (SECURITY.md).
+  - C-326 — security hardening; fixed 2026-12-06 (git log --grep=C-326).
   - C-420 engine/editor/editor.cpp:1162 — The bool returned by
     savePrefab is ignored, and spec §10 promises a notification on
     failure. Fix: Check the return value and call showNotification on
@@ -14038,7 +14038,7 @@ until every batch is done.
     four floats per texel on the CPU while the GPU texture is RGBA8, and
     a paint stroke copies the whole array. Fix: Only if large terrains
     are in real use, consider 16-bit weights with a format migration.
-  - C-680 — security hardening; details private until fixed (SECURITY.md).
+  - C-680 — security hardening; fixed 2026-12-05 (git log --grep=3D_E-1034).
   - C-703 — security hardening; fixed 2026-12-06 (git log --grep=C-703).
   **Layman:** Small code problems found in the environment, listed one by one.
   Kind: review-fix.
@@ -14625,9 +14625,9 @@ until every batch is done.
     scale matrices of static trees are rebuilt in every main, reflection
     and shadow pass. Fix: Reject whole chunks by distance first, and
     consider storing each tree's matrix with invalidation on edit.
-  - C-330 — security hardening; details private until fixed (SECURITY.md).
-  - C-343 — security hardening; details private until fixed (SECURITY.md).
-  - C-344 — security hardening; details private until fixed (SECURITY.md).
+  - C-330 — security hardening; fixed 2026-12-06 (git log --grep=C-330).
+  - C-343 — security hardening; fixed 2026-12-06 (git log --grep=C-343).
+  - C-344 — security hardening; fixed 2026-12-06 (git log --grep=C-344).
   - C-368 assets/shaders/contact_shadows.frag.glsl:170 — A hand-coded
     coefficient with no 'TODO: revisit via Formula Workbench' comment,
     as project rule 6 requires. Fix: Add the rule-6 TODO comment.
@@ -14874,7 +14874,7 @@ until every batch is done.
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-687 — security hardening; fixed 2026-12-06 (git log --grep=C-687).
-  - C-688 — security hardening; details private until fixed (SECURITY.md).
+  - C-688 — security hardening; fixed 2026-12-06 (git log --grep=C-688).
   - C-717 engine/renderer/renderer.cpp:774 — The multi-draw path is
     dormant: the mesh pool is never filled and the enable flag stays
     false. Fix: Either wire it up with per-upload buffer ranges or
@@ -15117,7 +15117,7 @@ until every batch is done.
   - C-302 engine/systems/reverb_system.cpp:411 — The acoustic bake and
     the navmesh bake run synchronously from editor button handlers. Fix:
     Snapshot the input, bake as a background job and show progress.
-  - C-348 — security hardening; details private until fixed (SECURITY.md).
+  - C-348 — security hardening; fixed 2026-12-06 (git log --grep=C-348).
   - C-538 engine/systems/audio_occlusion_system.cpp:220 — The systems
     spec omits six systems (Ambient, AudioOcclusion, Footstep,
     ImpactAudio, Music, Reverb), and its threading section (spec.md:380)
@@ -15361,9 +15361,9 @@ until every batch is done.
     (this includes the in-place edits in the ...
   - C-335 — security hardening; details private until fixed (SECURITY.md).
   - C-336 — security hardening; details private until fixed (SECURITY.md).
-  - C-358 — security hardening; details private until fixed (SECURITY.md).
+  - C-358 — security hardening; fixed 2026-12-06 (git log --grep=C-358).
   - C-359 — security hardening; details private until fixed (SECURITY.md).
-  - C-360 — security hardening; details private until fixed (SECURITY.md).
+  - C-360 — security hardening; fixed 2026-12-06 (git log --grep=C-360).
   - C-586 tools/formula_workbench/async_driver.cpp:240 — Between
     cancel() loading the pid and calling kill(), the worker can clear
     and reap the child, so SIGTERM can reach a recycled pid. Fix: Use
