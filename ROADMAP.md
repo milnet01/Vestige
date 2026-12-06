@@ -9392,7 +9392,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1051] **The welcome wizard stays dismissed once the update question is answered.**
+- ✅ [3D_E-1051] **The welcome wizard stays dismissed once the update question is answered.**
   Review type: Codebase. Finding D-08 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: control: `onboarding.hasCompletedFirstRun: true`. After
@@ -9410,7 +9410,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1052] **Player Settings has a language choice.**
+- ✅ [3D_E-1052] **Player Settings has a language choice.**
   Review type: Codebase. Finding D-09 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: the player modal has Display, Audio, Controls, Accessibility
@@ -9505,7 +9505,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1059] **Notifications, interaction prompts and the UI Layout and theme panel work in the game.**
+- ✅ [3D_E-1059] **Notifications, interaction prompts and the UI Layout and theme panel work in the game.**
   Review type: Codebase. Finding D-16 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
@@ -9519,7 +9519,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1060] **Each accessibility setting has a visible or audible effect.**
+- ✅ [3D_E-1060] **Each accessibility setting has a visible or audible effect.**
   Review type: Codebase. Finding D-17 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
@@ -9555,7 +9555,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1063] **The Fog panel and UI Layout sit in sensible menus, and fog settings are saved.**
+- ✅ [3D_E-1063] **The Fog panel and UI Layout sit in sensible menus, and fog settings are saved.**
   Review type: Codebase. Finding D-20 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
