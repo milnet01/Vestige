@@ -14349,7 +14349,7 @@ until every batch is done.
     asleep. Fix: Skip the copy and upload when the cloth was asleep both
     before and after the step loop, still uploading on the frame it
     falls asleep.
-  - C-329 — security hardening; details private until fixed (SECURITY.md).
+  - C-329 — security hardening; fixed 2026-12-06 (git log --grep=C-329).
   - C-472 engine/physics/cloth_backend_factory.h:70 — The factory doc
     promises a CPU fallback on any GPU failure, but it returns the GPU
     object before initialize; Fix: Correct the comment (or make
@@ -14469,10 +14469,10 @@ until every batch is done.
     each frame that steps, getPositions and getNormals each stall on
     glGetNamedBufferSubData and allocate a staging vector; Fix: Draw
     directly from the SSBO, or at least reuse a member staging buffer.
-  - C-683 — security hardening; details private until fixed (SECURITY.md).
+  - C-683 — security hardening; fixed 2026-12-06 (git log --grep=C-683).
   - C-684 — security hardening; fixed 2026-12-06 (git log --grep=C-684).
-  - C-685 — security hardening; details private until fixed (SECURITY.md).
-  - C-706 — security hardening; details private until fixed (SECURITY.md).
+  - C-685 — security hardening; fixed 2026-12-06 (git log --grep=C-685).
+  - C-706 — security hardening; fixed 2026-12-06 (git log --grep=C-706).
   **Layman:** Small code problems found in the physics, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14984,7 +14984,7 @@ until every batch is done.
     Fix: Share one immutable timestamp array per input accessor.
   - C-689 — security hardening; fixed 2026-12-06 (git log --grep=C-689).
   - C-695 — security hardening; details private until fixed (SECURITY.md).
-  - C-711 — security hardening; details private until fixed (SECURITY.md).
+  - C-711 — security hardening; fixed 2026-12-06 (git log --grep=C-711).
   - X-02 engine/resource/lru_cache.h:65 — insertAndEnforceCache pushes a
     new order node and overwrites the map entry without checking for an
     existing key, so a reinserted key leaves a stale order node and a
@@ -15019,7 +15019,7 @@ until every batch is done.
     its own SkeletonAnimator looks it up on every ancestor, each frame,
     including static meshes that will never have one. Fix: Pass the
     nearest ancestor animator down the recursion.
-  - C-345 — security hardening; details private until fixed (SECURITY.md).
+  - C-345 — security hardening; fixed 2026-12-06 (git log --grep=C-345).
   - C-526 engine/scene/character_controller_2d_component.h:72 — The doc
     says the physics system argument is null-safe, but the parameter is
     a reference and cannot be null. Fix: Drop the null-safe clause from
@@ -15033,13 +15033,13 @@ until every batch is done.
     live particles stop updating instead of finishing their lifetimes,
     unlike the CPU emitter. Fix: Skip only the emit step after expiry
     and keep simulate/compact running.
-  - C-529 — security hardening; details private until fixed (SECURITY.md).
+  - C-529 — security hardening; fixed 2026-12-06 (git log --grep=C-529).
   - C-531 engine/scene/particle_emitter.h:105 — The doc comment says
     resize resets count to 0, but the implementation deliberately
     preserves live particles up to the new capacity. Fix: Change the
     comment to say live particles are kept, truncated to the new
     capacity.
-  - C-707 — security hardening; details private until fixed (SECURITY.md).
+  - C-707 — security hardening; fixed 2026-12-06 (git log --grep=C-707).
   - U-P24-8 engine/scene/scene.cpp:178 — Lane claim: finding an entity
     by name is a linear search of the scene tree. Fix: Have scripts keep
     the entity ID after the first lookup. (Needs a run to settle: The
@@ -15066,7 +15066,7 @@ until every batch is done.
     findNode for both ends of every connection. Fix: Build one hashed id
     set and use it for both the duplicate check and the connection-end
     checks.
-  - C-331 — security hardening; details private until fixed (SECURITY.md).
+  - C-331 — security hardening; fixed 2026-12-06 (git log --grep=C-331).
   - C-346 — security hardening; fixed 2026-12-06 (git log --grep=C-346).
   - C-347 — security hardening; fixed 2026-12-06 (git log --grep=C-347).
   - C-532 engine/scripting/blackboard.cpp:101 — The spec says a full
@@ -15089,7 +15089,7 @@ until every batch is done.
   - C-537 engine/scripting/scripting_system.h:48 — The doc comment (and
     spec line 292) says shutdown clears the node registry. Fix: Correct
     the comment and spec §5 (send to review-contract).
-  - C-690 — security hardening; details private until fixed (SECURITY.md).
+  - C-690 — security hardening; fixed 2026-12-06 (git log --grep=C-690).
   - C-691 — security hardening; fixed 2026-12-06 (git log --grep=C-691).
   - C-692 — security hardening; fixed 2026-12-06 (git log --grep=C-692).
   - C-708 — security hardening; fixed 2026-12-06 (git log --grep=C-708).
@@ -15359,7 +15359,7 @@ until every batch is done.
     full copy of the dataset. Fix: Keep a data revision number that
     every writer of m_dataPoints increments, and compare that instead
     (this includes the in-place edits in the ...
-  - C-335 — security hardening; details private until fixed (SECURITY.md).
+  - C-335 — security hardening; fixed 2026-12-06 (git log --grep=C-335).
   - C-336 — security hardening; details private until fixed (SECURITY.md).
   - C-358 — security hardening; fixed 2026-12-06 (git log --grep=C-358).
   - C-359 — security hardening; details private until fixed (SECURITY.md).
