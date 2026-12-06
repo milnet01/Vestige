@@ -9465,7 +9465,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1056] **Music ducks under speech and captions show in shipped content.**
+- ✅ [3D_E-1056] **Music ducks under speech and captions show in shipped content.**
   Review type: Codebase. Finding D-13 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
@@ -9478,7 +9478,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1057] **The distance-fade curve choice and Doppler pitch shift change what you hear.**
+- ✅ [3D_E-1057] **The distance-fade curve choice and Doppler pitch shift change what you hear.**
   Review type: Codebase. Finding D-14 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
@@ -9500,6 +9500,13 @@ until every batch is done.
   sound kinds through the same per-source pass; link the ambient clock
   to a scene time-of-day.
   Done when: a test fails before the fix and passes after.
+  Needs a spec (2026-12-06): footsteps, ambient beds, ambient one-shots
+  and script sounds have no per-source pass, so occlusion, reverb send,
+  air absorption, LOD and Doppler reach only placed audio-source
+  components; one shared pass is a cross-system design. Ambient
+  time-of-day windows need a scene clock, which does not exist
+  (AmbientSystem holds hour 12). README now states the placed-source
+  limit.
   **Layman:** Several sound promises only work on emitters placed by hand, not on other sounds.
   Kind: fix.
   Source: full-review-2026-12-03.
