@@ -11,6 +11,7 @@
 /// Output is fed to FacialAnimator::setLipSyncWeight() which handles the
 /// emotion/lip-sync merge in mergeAndApply().
 #include "experimental/animation/lip_sync.h"
+#include "utils/json_number.h"
 
 #include "experimental/animation/facial_animation.h"
 #include "core/logger.h"
@@ -188,7 +189,11 @@ bool LipSyncPlayer::loadTrackFromString(const std::string& json)
             }
             if (meta.contains("duration"))
             {
-                track.duration = meta["duration"].get<float>();
+                if (!JsonNumber::toFloat(meta["duration"], track.duration))
+                {
+                    Logger::error("LipSyncPlayer: metadata duration is not a usable number");
+                    return false;
+                }
             }
         }
 
@@ -202,8 +207,15 @@ bool LipSyncPlayer::loadTrackFromString(const std::string& json)
         for (const auto& cue : doc["mouthCues"])
         {
             LipSyncCue lsc;
-            lsc.start = cue["start"].get<float>();
-            lsc.end = cue["end"].get<float>();
+            const auto startIt = cue.find("start");
+            const auto endIt = cue.find("end");
+            if (!cue.is_object() || startIt == cue.end() || endIt == cue.end()
+                || !JsonNumber::toFloat(*startIt, lsc.start)
+                || !JsonNumber::toFloat(*endIt, lsc.end))
+            {
+                Logger::error("LipSyncPlayer: a mouth cue has a missing or unusable time");
+                return false;
+            }
 
             std::string value = cue["value"].get<std::string>();
             if (!value.empty())

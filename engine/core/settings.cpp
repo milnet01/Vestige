@@ -4,6 +4,7 @@
 /// @file settings.cpp
 /// @brief Phase 10 — persistent, user-editable engine settings.
 #include "core/settings.h"
+#include "utils/json_number.h"
 #include "audio/audio_occlusion.h"
 #include "core/accessibility_wire_strings.h"
 #include "localization/supported_languages.h"
@@ -361,13 +362,13 @@ void graphicsFromJson(const json& j, GraphicsSettings& g)
 {
     // An unknown string keeps the field's current value, as qualityPreset does.
     g.antiAlias = antiAliasFromString(
-        j.value("antiAlias", std::string(antiAliasToString(g.antiAlias))), g.antiAlias);
-    g.ambientOcclusion = j.value("ambientOcclusion", g.ambientOcclusion);
-    g.bloom            = j.value("bloom",            g.bloom);
-    g.volumetrics      = j.value("volumetrics",      g.volumetrics);
+        JsonNumber::valueOr(j, "antiAlias", std::string(antiAliasToString(g.antiAlias))), g.antiAlias);
+    g.ambientOcclusion = JsonNumber::valueOr(j, "ambientOcclusion", g.ambientOcclusion);
+    g.bloom            = JsonNumber::valueOr(j, "bloom",            g.bloom);
+    g.volumetrics      = JsonNumber::valueOr(j, "volumetrics",      g.volumetrics);
     auto tier = [&j](const char* key, DetailTier& t)
     {
-        t = detailTierFromString(j.value(key, std::string(detailTierToString(t))), t);
+        t = detailTierFromString(JsonNumber::valueOr(j, key, std::string(detailTierToString(t))), t);
     };
     tier("terrainDetail", g.terrainDetail);
     tier("foliageDetail", g.foliageDetail);
@@ -393,14 +394,14 @@ json displayToJson(const DisplaySettings& d)
 void displayFromJson(const json& j, DisplaySettings& d)
 {
     // Read raw values. Validation (clamping) happens in validate().
-    d.windowWidth   = j.value("windowWidth",   d.windowWidth);
-    d.windowHeight  = j.value("windowHeight",  d.windowHeight);
-    d.fullscreen    = j.value("fullscreen",    d.fullscreen);
-    d.vsync         = j.value("vsync",         d.vsync);
+    d.windowWidth   = JsonNumber::valueOr(j, "windowWidth",   d.windowWidth);
+    d.windowHeight  = JsonNumber::valueOr(j, "windowHeight",  d.windowHeight);
+    d.fullscreen    = JsonNumber::valueOr(j, "fullscreen",    d.fullscreen);
+    d.vsync         = JsonNumber::valueOr(j, "vsync",         d.vsync);
     d.qualityPreset = qualityPresetFromString(
-        j.value("qualityPreset", qualityPresetToString(d.qualityPreset)),
+        JsonNumber::valueOr(j, "qualityPreset", qualityPresetToString(d.qualityPreset)),
         d.qualityPreset);
-    d.renderScale   = j.value("renderScale", d.renderScale);
+    d.renderScale   = JsonNumber::valueOr(j, "renderScale", d.renderScale);
     if (j.contains("graphics") && j["graphics"].is_object())
     {
         graphicsFromJson(j["graphics"], d.graphics);
@@ -444,46 +445,46 @@ void audioFromJson(const json& j, AudioSettings& a)
     if (j.contains("busGains") && j["busGains"].is_object())
     {
         const json& g = j["busGains"];
-        a.busGains[0] = g.value("master",  a.busGains[0]);
-        a.busGains[1] = g.value("music",   a.busGains[1]);
-        a.busGains[2] = g.value("voice",   a.busGains[2]);
-        a.busGains[3] = g.value("sfx",     a.busGains[3]);
-        a.busGains[4] = g.value("ambient", a.busGains[4]);
-        a.busGains[5] = g.value("ui",      a.busGains[5]);
+        a.busGains[0] = JsonNumber::valueOr(g, "master",  a.busGains[0]);
+        a.busGains[1] = JsonNumber::valueOr(g, "music",   a.busGains[1]);
+        a.busGains[2] = JsonNumber::valueOr(g, "voice",   a.busGains[2]);
+        a.busGains[3] = JsonNumber::valueOr(g, "sfx",     a.busGains[3]);
+        a.busGains[4] = JsonNumber::valueOr(g, "ambient", a.busGains[4]);
+        a.busGains[5] = JsonNumber::valueOr(g, "ui",      a.busGains[5]);
     }
-    a.hrtfEnabled = j.value("hrtfEnabled", a.hrtfEnabled);
+    a.hrtfEnabled = JsonNumber::valueOr(j, "hrtfEnabled", a.hrtfEnabled);
     // AX8 — unknown / missing token falls back to the current value
     // (Auto by default), mirroring qualityPresetFromString's policy.
     a.outputLayout = audioOutputLayoutFromString(
-        j.value("outputLayout", audioOutputLayoutToString(a.outputLayout)),
+        JsonNumber::valueOr(j, "outputLayout", audioOutputLayoutToString(a.outputLayout)),
         a.outputLayout);
     // AX6 — missing key keeps the current value (on by default).
     a.airAbsorptionEnabled =
-        j.value("airAbsorptionEnabled", a.airAbsorptionEnabled);
+        JsonNumber::valueOr(j, "airAbsorptionEnabled", a.airAbsorptionEnabled);
     // AX5 — missing key keeps the current value (on by default).
-    a.lodEnabled = j.value("lodEnabled", a.lodEnabled);
+    a.lodEnabled = JsonNumber::valueOr(j, "lodEnabled", a.lodEnabled);
     // AX11 — unknown / missing token falls back to the current value
     // (Notify by default), mirroring the outputLayout token policy.
     a.deviceHotSwap = deviceHotSwapModeFromString(
-        j.value("deviceHotSwap", deviceHotSwapModeToString(a.deviceHotSwap)),
+        JsonNumber::valueOr(j, "deviceHotSwap", deviceHotSwapModeToString(a.deviceHotSwap)),
         a.deviceHotSwap);
     // AX9 — missing keys keep the current values (on, −16 LUFS by default).
-    a.loudnessEnabled    = j.value("loudnessEnabled", a.loudnessEnabled);
-    a.loudnessTargetLufs = j.value("loudnessTargetLufs", a.loudnessTargetLufs);
+    a.loudnessEnabled    = JsonNumber::valueOr(j, "loudnessEnabled", a.loudnessEnabled);
+    a.loudnessTargetLufs = JsonNumber::valueOr(j, "loudnessTargetLufs", a.loudnessTargetLufs);
     // AX4 S9 — missing keys keep defaults (procedural on, untagged off).
-    a.proceduralAudioEnabled = j.value("proceduralAudioEnabled", a.proceduralAudioEnabled);
-    a.emitUntaggedCollisions = j.value("emitUntaggedCollisions", a.emitUntaggedCollisions);
+    a.proceduralAudioEnabled = JsonNumber::valueOr(j, "proceduralAudioEnabled", a.proceduralAudioEnabled);
+    a.emitUntaggedCollisions = JsonNumber::valueOr(j, "emitUntaggedCollisions", a.emitUntaggedCollisions);
     // AX1 — missing keys keep defaults (occlusion on, 8 rays, 40 m, 0.5 m).
     // Ranges enforced in validate().
-    a.occlusionEnabled      = j.value("occlusionEnabled", a.occlusionEnabled);
-    a.occlusionRayCount     = j.value("occlusionRayCount", a.occlusionRayCount);
-    a.occlusionMaxDistance  = j.value("occlusionMaxDistance", a.occlusionMaxDistance);
-    a.occlusionSourceRadius = j.value("occlusionSourceRadius", a.occlusionSourceRadius);
+    a.occlusionEnabled      = JsonNumber::valueOr(j, "occlusionEnabled", a.occlusionEnabled);
+    a.occlusionRayCount     = JsonNumber::valueOr(j, "occlusionRayCount", a.occlusionRayCount);
+    a.occlusionMaxDistance  = JsonNumber::valueOr(j, "occlusionMaxDistance", a.occlusionMaxDistance);
+    a.occlusionSourceRadius = JsonNumber::valueOr(j, "occlusionSourceRadius", a.occlusionSourceRadius);
 
     // AX2 R4 — missing keys keep defaults (reverb on, wet cap 0.5, convolution on).
-    a.reverbEnabled             = j.value("reverbEnabled", a.reverbEnabled);
-    a.reverbWetCap              = j.value("reverbWetCap", a.reverbWetCap);
-    a.reverbConvolutionEnabled  = j.value("reverbConvolutionEnabled", a.reverbConvolutionEnabled);
+    a.reverbEnabled             = JsonNumber::valueOr(j, "reverbEnabled", a.reverbEnabled);
+    a.reverbWetCap              = JsonNumber::valueOr(j, "reverbWetCap", a.reverbWetCap);
+    a.reverbConvolutionEnabled  = JsonNumber::valueOr(j, "reverbConvolutionEnabled", a.reverbConvolutionEnabled);
 }
 
 // --- Controls ---
@@ -513,10 +514,10 @@ json controlsToJson(const ControlsSettings& c)
 
 void controlsFromJson(const json& j, ControlsSettings& c)
 {
-    c.mouseSensitivity     = j.value("mouseSensitivity",     c.mouseSensitivity);
-    c.invertY              = j.value("invertY",              c.invertY);
-    c.gamepadDeadzoneLeft  = j.value("gamepadDeadzoneLeft",  c.gamepadDeadzoneLeft);
-    c.gamepadDeadzoneRight = j.value("gamepadDeadzoneRight", c.gamepadDeadzoneRight);
+    c.mouseSensitivity     = JsonNumber::valueOr(j, "mouseSensitivity",     c.mouseSensitivity);
+    c.invertY              = JsonNumber::valueOr(j, "invertY",              c.invertY);
+    c.gamepadDeadzoneLeft  = JsonNumber::valueOr(j, "gamepadDeadzoneLeft",  c.gamepadDeadzoneLeft);
+    c.gamepadDeadzoneRight = JsonNumber::valueOr(j, "gamepadDeadzoneRight", c.gamepadDeadzoneRight);
 
     c.bindings.clear();
     if (j.contains("bindings") && j["bindings"].is_array())
@@ -552,15 +553,15 @@ json postProcessAccessToJson(const PostProcessAccessibilityWire& p)
 
 void postProcessAccessFromJson(const json& j, PostProcessAccessibilityWire& p)
 {
-    p.depthOfFieldEnabled = j.value("depthOfFieldEnabled", p.depthOfFieldEnabled);
-    p.motionBlurEnabled   = j.value("motionBlurEnabled",   p.motionBlurEnabled);
-    p.fogEnabled          = j.value("fogEnabled",          p.fogEnabled);
-    p.fogIntensityScale   = j.value("fogIntensityScale",   p.fogIntensityScale);
-    p.reduceMotionFog     = j.value("reduceMotionFog",     p.reduceMotionFog);
-    p.volumetricFogEnabled = j.value("volumetricFogEnabled", p.volumetricFogEnabled);
-    p.godRaysEnabled      = j.value("godRaysEnabled",      p.godRaysEnabled);
-    p.dynamicGiEnabled    = j.value("dynamicGiEnabled",    p.dynamicGiEnabled);
-    p.reduceMotionGi      = j.value("reduceMotionGi",      p.reduceMotionGi);
+    p.depthOfFieldEnabled = JsonNumber::valueOr(j, "depthOfFieldEnabled", p.depthOfFieldEnabled);
+    p.motionBlurEnabled   = JsonNumber::valueOr(j, "motionBlurEnabled",   p.motionBlurEnabled);
+    p.fogEnabled          = JsonNumber::valueOr(j, "fogEnabled",          p.fogEnabled);
+    p.fogIntensityScale   = JsonNumber::valueOr(j, "fogIntensityScale",   p.fogIntensityScale);
+    p.reduceMotionFog     = JsonNumber::valueOr(j, "reduceMotionFog",     p.reduceMotionFog);
+    p.volumetricFogEnabled = JsonNumber::valueOr(j, "volumetricFogEnabled", p.volumetricFogEnabled);
+    p.godRaysEnabled      = JsonNumber::valueOr(j, "godRaysEnabled",      p.godRaysEnabled);
+    p.dynamicGiEnabled    = JsonNumber::valueOr(j, "dynamicGiEnabled",    p.dynamicGiEnabled);
+    p.reduceMotionGi      = JsonNumber::valueOr(j, "reduceMotionGi",      p.reduceMotionGi);
 }
 
 json photosensitiveToJson(const PhotosensitiveSafetyWire& p)
@@ -576,11 +577,11 @@ json photosensitiveToJson(const PhotosensitiveSafetyWire& p)
 
 void photosensitiveFromJson(const json& j, PhotosensitiveSafetyWire& p)
 {
-    p.enabled             = j.value("enabled",             p.enabled);
-    p.maxFlashAlpha       = j.value("maxFlashAlpha",       p.maxFlashAlpha);
-    p.shakeAmplitudeScale = j.value("shakeAmplitudeScale", p.shakeAmplitudeScale);
-    p.maxStrobeHz         = j.value("maxStrobeHz",         p.maxStrobeHz);
-    p.bloomIntensityScale = j.value("bloomIntensityScale", p.bloomIntensityScale);
+    p.enabled             = JsonNumber::valueOr(j, "enabled",             p.enabled);
+    p.maxFlashAlpha       = JsonNumber::valueOr(j, "maxFlashAlpha",       p.maxFlashAlpha);
+    p.shakeAmplitudeScale = JsonNumber::valueOr(j, "shakeAmplitudeScale", p.shakeAmplitudeScale);
+    p.maxStrobeHz         = JsonNumber::valueOr(j, "maxStrobeHz",         p.maxStrobeHz);
+    p.bloomIntensityScale = JsonNumber::valueOr(j, "bloomIntensityScale", p.bloomIntensityScale);
 }
 
 json accessibilityToJson(const AccessibilitySettings& a)
@@ -599,12 +600,12 @@ json accessibilityToJson(const AccessibilitySettings& a)
 
 void accessibilityFromJson(const json& j, AccessibilitySettings& a)
 {
-    a.uiScalePreset     = j.value("uiScalePreset",     a.uiScalePreset);
-    a.highContrast      = j.value("highContrast",      a.highContrast);
-    a.reducedMotion     = j.value("reducedMotion",     a.reducedMotion);
-    a.subtitlesEnabled  = j.value("subtitlesEnabled",  a.subtitlesEnabled);
-    a.subtitleSize      = j.value("subtitleSize",      a.subtitleSize);
-    a.colorVisionFilter = j.value("colorVisionFilter", a.colorVisionFilter);
+    a.uiScalePreset     = JsonNumber::valueOr(j, "uiScalePreset",     a.uiScalePreset);
+    a.highContrast      = JsonNumber::valueOr(j, "highContrast",      a.highContrast);
+    a.reducedMotion     = JsonNumber::valueOr(j, "reducedMotion",     a.reducedMotion);
+    a.subtitlesEnabled  = JsonNumber::valueOr(j, "subtitlesEnabled",  a.subtitlesEnabled);
+    a.subtitleSize      = JsonNumber::valueOr(j, "subtitleSize",      a.subtitleSize);
+    a.colorVisionFilter = JsonNumber::valueOr(j, "colorVisionFilter", a.colorVisionFilter);
 
     if (j.contains("photosensitiveSafety") && j["photosensitiveSafety"].is_object())
     {
@@ -629,9 +630,9 @@ json onboardingToJson(const OnboardingSettings& o)
 
 void onboardingFromJson(const json& j, OnboardingSettings& o)
 {
-    o.hasCompletedFirstRun = j.value("hasCompletedFirstRun", o.hasCompletedFirstRun);
-    o.completedAt          = j.value("completedAt",          o.completedAt);
-    o.skipCount            = j.value("skipCount",            o.skipCount);
+    o.hasCompletedFirstRun = JsonNumber::valueOr(j, "hasCompletedFirstRun", o.hasCompletedFirstRun);
+    o.completedAt          = JsonNumber::valueOr(j, "completedAt",          o.completedAt);
+    o.skipCount            = JsonNumber::valueOr(j, "skipCount",            o.skipCount);
 }
 
 // --- Localization ---
@@ -645,7 +646,7 @@ json localizationToJson(const LocalizationSettings& l)
 
 void localizationFromJson(const json& j, LocalizationSettings& l)
 {
-    l.language = j.value("language", l.language);
+    l.language = JsonNumber::valueOr(j, "language", l.language);
 }
 
 // --- Updates ---
@@ -673,11 +674,11 @@ void updatesFromJson(const json& j, UpdateSettings& u)
 {
     // An unknown mode string reads as "ask": the user is asked again rather
     // than checked (or not) against a choice they never made.
-    const std::string mode = j.value("mode", std::string("ask"));
+    const std::string mode = JsonNumber::valueOr(j, "mode", std::string("ask"));
     u.mode = mode == "on" ? UpdateCheckMode::On
            : mode == "off" ? UpdateCheckMode::Off
            : UpdateCheckMode::Ask;
-    u.skippedVersion = j.value("skippedVersion", std::string{});
+    u.skippedVersion = JsonNumber::valueOr(j, "skippedVersion", std::string{});
 }
 
 // --- Validation helpers ---
@@ -920,7 +921,7 @@ bool Settings::fromJson(const json& jIn)
     {
         return false;
     }
-    schemaVersion = j.value("schemaVersion", kCurrentSchemaVersion);
+    schemaVersion = JsonNumber::valueOr(j, "schemaVersion", kCurrentSchemaVersion);
 
     if (j.contains("display") && j["display"].is_object())
     {

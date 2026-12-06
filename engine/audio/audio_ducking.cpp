@@ -4,6 +4,7 @@
 /// @file audio_ducking.cpp
 /// @brief AX13 — side-chain ducking router + mix_graph.json parsing.
 #include "audio/audio_ducking.h"
+#include "utils/json_number.h"
 
 #include "core/logger.h"
 
@@ -87,11 +88,11 @@ std::vector<DuckingRoute> parseDuckingRoutes(const nlohmann::json& j)
         route.source = source;
         route.target = target;
         route.params.attackSeconds =
-            entry.value("attack", route.params.attackSeconds);
+            JsonNumber::valueOr(entry, "attack", route.params.attackSeconds);
         route.params.releaseSeconds =
-            entry.value("release", route.params.releaseSeconds);
+            JsonNumber::valueOr(entry, "release", route.params.releaseSeconds);
         route.params.duckFactor =
-            entry.value("duckFactor", route.params.duckFactor);
+            JsonNumber::valueOr(entry, "duckFactor", route.params.duckFactor);
         routes.push_back(route);
     }
 

@@ -4,6 +4,7 @@
 /// @file animation_curve.cpp
 /// @brief AnimationCurve implementation.
 #include "editor/widgets/animation_curve.h"
+#include "utils/json_number.h"
 
 #include <nlohmann/json.hpp>
 
@@ -108,9 +109,13 @@ AnimationCurve AnimationCurve::fromJson(const nlohmann::json& j)
             {
                 break;
             }
+            if (!item.is_object())
+            {
+                continue;
+            }
             Keyframe kf;
-            kf.time = item.value("t", 0.0f);
-            kf.value = item.value("v", 0.0f);
+            kf.time = JsonNumber::valueOr(item, "t", 0.0f);
+            kf.value = JsonNumber::valueOr(item, "v", 0.0f);
             curve.keyframes.push_back(kf);
         }
     }

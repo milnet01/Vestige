@@ -4,6 +4,7 @@
 /// @file expression.cpp
 /// @brief Expression tree AST implementation.
 #include "formula/expression.h"
+#include "utils/json_number.h"
 
 #include <algorithm>
 #include <cctype>
@@ -292,7 +293,12 @@ std::unique_ptr<ExprNode> fromJsonImpl(const nlohmann::json& j, int depth)
     // Bare number → LITERAL
     if (j.is_number())
     {
-        return ExprNode::literal(j.get<float>());
+        float value = 0.0f;
+        if (!JsonNumber::toFloat(j, value))
+        {
+            throw std::runtime_error("ExprNode::fromJson: number out of range");
+        }
+        return ExprNode::literal(value);
     }
 
     // Must be an object from here

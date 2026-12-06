@@ -234,6 +234,7 @@ add_executable(vestige_tests
     test_subtitle_renderer.cpp
     test_subtitle_narrator_style.cpp
     test_caption_map.cpp
+    test_json_number_hardening.cpp
     test_game_screen.cpp
     test_ui_system_screen_stack.cpp
     test_notification_queue.cpp

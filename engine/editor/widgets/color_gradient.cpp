@@ -4,6 +4,7 @@
 /// @file color_gradient.cpp
 /// @brief ColorGradient implementation.
 #include "editor/widgets/color_gradient.h"
+#include "utils/json_number.h"
 
 #include <nlohmann/json.hpp>
 
@@ -157,12 +158,16 @@ ColorGradient ColorGradient::fromJson(const nlohmann::json& j)
             {
                 break;
             }
+            if (!item.is_object())
+            {
+                continue;
+            }
             ColorStop stop;
-            stop.position = item.value("pos", 0.0f);
-            stop.color.r = item.value("r", 1.0f);
-            stop.color.g = item.value("g", 1.0f);
-            stop.color.b = item.value("b", 1.0f);
-            stop.color.a = item.value("a", 1.0f);
+            stop.position = JsonNumber::valueOr(item, "pos", 0.0f);
+            stop.color.r = JsonNumber::valueOr(item, "r", 1.0f);
+            stop.color.g = JsonNumber::valueOr(item, "g", 1.0f);
+            stop.color.b = JsonNumber::valueOr(item, "b", 1.0f);
+            stop.color.a = JsonNumber::valueOr(item, "a", 1.0f);
             grad.stops.push_back(stop);
         }
     }

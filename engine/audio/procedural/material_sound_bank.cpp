@@ -4,6 +4,7 @@
 /// @file material_sound_bank.cpp
 /// @brief Material sound bank: JSON load + curve/jitter-driven synthesis (AX4 S5).
 #include "audio/procedural/material_sound_bank.h"
+#include "utils/json_number.h"
 
 #include "audio/procedural/audio_curves.h"
 #include "utils/json_size_cap.h"
@@ -54,7 +55,7 @@ MaterialSoundDef parseEntry(const nlohmann::json& j)
     MaterialSoundDef d;
     const std::string model = j.value("model", std::string("modal"));
     d.model = (model == "phisem") ? SynthModel::Phisem : SynthModel::Modal;
-    d.durSec = j.value("durSec", 0.12f);
+    d.durSec = JsonNumber::valueOr(j, "durSec", 0.12f);
 
     if (d.model == SynthModel::Modal)
     {
@@ -63,23 +64,23 @@ MaterialSoundDef parseEntry(const nlohmann::json& j)
             for (const auto& m : *it)
             {
                 Mode mode;
-                mode.freqHz = m.value("f", 0.0f);
-                mode.decay  = m.value("d", 0.0f);
-                mode.gain   = m.value("g", 0.0f);
+                mode.freqHz = JsonNumber::valueOr(m, "f", 0.0f);
+                mode.decay  = JsonNumber::valueOr(m, "d", 0.0f);
+                mode.gain   = JsonNumber::valueOr(m, "g", 0.0f);
                 d.modes.push_back(mode);
             }
         }
-        d.pitchJitterCents = j.value("pitchJitterCents", 0.0f);
-        d.gainJitterDb     = j.value("gainJitterDb", 0.0f);
+        d.pitchJitterCents = JsonNumber::valueOr(j, "pitchJitterCents", 0.0f);
+        d.gainJitterDb     = JsonNumber::valueOr(j, "gainJitterDb", 0.0f);
     }
     else
     {
-        d.centreHz    = j.value("centreHz", 1500.0f);
-        d.qual        = j.value("qual", 2.0f);
+        d.centreHz    = JsonNumber::valueOr(j, "centreHz", 1500.0f);
+        d.qual        = JsonNumber::valueOr(j, "qual", 2.0f);
         // A file's rate is bounded: 1e39 reads as an infinite float (3D_E-1026).
         constexpr float kMaxEventRateHz = 1.0e5f;
-        d.eventRateHz = std::clamp(j.value("eventRateHz", 1000.0f), 0.0f, kMaxEventRateHz);
-        d.energyDecay = j.value("energyDecay", 18.0f);
+        d.eventRateHz = std::clamp(JsonNumber::valueOr(j, "eventRateHz", 1000.0f), 0.0f, kMaxEventRateHz);
+        d.energyDecay = JsonNumber::valueOr(j, "energyDecay", 18.0f);
     }
     return d;
 }

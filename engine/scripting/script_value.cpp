@@ -4,6 +4,7 @@
 /// @file script_value.cpp
 /// @brief ScriptValue implementation.
 #include "scripting/script_value.h"
+#include "utils/json_number.h"
 
 #include <array>
 #include <cmath>
@@ -350,7 +351,10 @@ ScriptValue ScriptValue::fromJson(const nlohmann::json& j)
             {
                 return false;
             }
-            out[i] = val[i].get<float>();
+            if (!JsonNumber::toFloat(val[i], out[i]))
+            {
+                return false;
+            }
         }
         return true;
     };
@@ -363,11 +367,17 @@ ScriptValue ScriptValue::fromJson(const nlohmann::json& j)
         return val.is_boolean() ? ScriptValue(val.get<bool>())
                                  : ScriptValue(false);
     case ScriptDataType::INT:
-        return val.is_number() ? ScriptValue(val.get<int32_t>())
-                                : ScriptValue(int32_t{0});
+    {
+        int32_t value = 0;
+        return JsonNumber::toInt(val, value) ? ScriptValue(value)
+                                             : ScriptValue(int32_t{0});
+    }
     case ScriptDataType::FLOAT:
-        return val.is_number() ? ScriptValue(val.get<float>())
-                                : ScriptValue(0.0f);
+    {
+        float value = 0.0f;
+        return JsonNumber::toFloat(val, value) ? ScriptValue(value)
+                                               : ScriptValue(0.0f);
+    }
     case ScriptDataType::STRING:
         return val.is_string() ? ScriptValue(val.get<std::string>())
                                 : ScriptValue(std::string{});
@@ -392,8 +402,16 @@ ScriptValue ScriptValue::fromJson(const nlohmann::json& j)
                    : ScriptValue::entityId(0);
     case ScriptDataType::ANY:
         if (val.is_boolean()) return ScriptValue(val.get<bool>());
-        if (val.is_number_integer()) return ScriptValue(val.get<int32_t>());
-        if (val.is_number_float()) return ScriptValue(val.get<float>());
+        if (val.is_number_integer())
+        {
+            int32_t value = 0;
+            return JsonNumber::toInt(val, value) ? ScriptValue(value) : ScriptValue(0.0f);
+        }
+        if (val.is_number_float())
+        {
+            float value = 0.0f;
+            return JsonNumber::toFloat(val, value) ? ScriptValue(value) : ScriptValue(0.0f);
+        }
         if (val.is_string()) return ScriptValue(val.get<std::string>());
         return ScriptValue(0.0f);
     }

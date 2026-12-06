@@ -16,6 +16,7 @@
 #include "fit_history.h"
 #include "test_helpers.h"
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 
@@ -497,4 +498,29 @@ TEST(FitHistoryBestSeed, CustomThresholdOverride)
     // Raise threshold to 0.9 — same entry now below, should return empty.
     const auto strict = h.bestSeedFor("beer_lambert", current, 0.9f);
     EXPECT_TRUE(strict.coefficients.empty());
+}
+
+// A hand-edited history file holding numbers beyond float range must not put
+// infinity into the loaded entries.
+TEST(FitHistory, HugeNumbersInFileAreRejected)
+{
+    const auto path = std::filesystem::temp_directory_path()
+        / "vestige_fit_history_huge_numbers.json";
+    {
+        std::ofstream out(path);
+        out << R"({"schema_version":1,"entries":[{"formula_name":"f",
+            "data_meta":{"n_points":3,"variance":1e300,"domain":{"x":[0,1e300],"y":[0,1]}},
+            "coefficients":{"k":1e300,"m":2.0},"r_squared":1e300}]})";
+    }
+    FitHistory h(path.string());
+    ASSERT_TRUE(h.load());
+    ASSERT_EQ(h.entries().size(), 1u);
+    const auto& e = h.entries()[0];
+    EXPECT_TRUE(std::isfinite(e.data_meta.variance));
+    EXPECT_EQ(e.data_meta.domain.count("x"), 0u);
+    EXPECT_EQ(e.data_meta.domain.count("y"), 1u);
+    EXPECT_EQ(e.coefficients.count("k"), 0u);
+    EXPECT_EQ(e.coefficients.count("m"), 1u);
+    EXPECT_TRUE(std::isfinite(e.r_squared));
+    std::filesystem::remove(path);
 }

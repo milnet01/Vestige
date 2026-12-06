@@ -4,6 +4,7 @@
 /// @file mesh_recipe.cpp
 /// @brief MeshRecipe's saved form and its load-time limits (3D_E-0967).
 #include "utils/mesh_recipe.h"
+#include "utils/json_number.h"
 
 #include <nlohmann/json.hpp>
 
@@ -86,8 +87,7 @@ bool readFloat(const json& j, const char* key, float& out)
     {
         return false;
     }
-    out = static_cast<float>(it->get<double>());
-    return std::isfinite(out);
+    return JsonNumber::toFloat(*it, out);
 }
 
 // A length, radius or height: greater than 0, at most 1000 m.
@@ -150,12 +150,7 @@ bool readPoints(const json& j, std::vector<glm::vec3>& out)
         for (int axis = 0; axis < 3; ++axis)
         {
             const json& c = p[static_cast<size_t>(axis)];
-            if (!c.is_number())
-            {
-                return false;
-            }
-            v[axis] = static_cast<float>(c.get<double>());
-            if (!std::isfinite(v[axis]))
+            if (!JsonNumber::toFloat(c, v[axis]))
             {
                 return false;
             }

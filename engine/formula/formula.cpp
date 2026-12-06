@@ -4,6 +4,7 @@
 /// @file formula.cpp
 /// @brief FormulaDefinition implementation with JSON serialization.
 #include "formula/formula.h"
+#include "utils/json_number.h"
 
 #include <stdexcept>
 
@@ -240,12 +241,18 @@ FormulaDefinition FormulaDefinition::fromJson(const nlohmann::json& j)
     {
         for (const auto& [key, val] : j["coefficients"].items())
         {
-            def.coefficients[key] = val.get<float>();
+            float coefficient = 0.0f;
+            if (!JsonNumber::toFloat(val, coefficient))
+            {
+                throw std::runtime_error("FormulaDefinition::fromJson: coefficient '" + key
+                                         + "' is not a usable number");
+            }
+            def.coefficients[key] = coefficient;
         }
     }
 
     def.source = j.value("source", "");
-    def.accuracy = j.value("accuracy", 1.0f);
+    def.accuracy = JsonNumber::valueOr(j, "accuracy", 1.0f);
 
     return def;
 }

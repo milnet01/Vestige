@@ -6,6 +6,8 @@
 #include "ui/caption_map.h"
 
 #include "core/logger.h"
+#include <algorithm>
+#include <cmath>
 #include "utils/json_size_cap.h"
 
 #include <filesystem>
@@ -53,10 +55,13 @@ bool populateFromJson(const nlohmann::json& j,
             sub.speaker  = entry.value("speaker", std::string{});
             sub.category = parseSubtitleCategory(
                 entry.value("category", std::string{"Dialogue"}));
-            const float dur = entry.value("duration",
-                                           DEFAULT_CAPTION_DURATION_SECONDS);
-            sub.durationSeconds = (dur > 0.0f)
-                ? dur
+            // A number from a file: read as a double (no out-of-range
+            // narrowing), then bound so a caption cannot stay up for ever.
+            constexpr double kMaxCaptionSeconds = 60.0;
+            const double dur = entry.value(
+                "duration", static_cast<double>(DEFAULT_CAPTION_DURATION_SECONDS));
+            sub.durationSeconds = (std::isfinite(dur) && dur > 0.0)
+                ? static_cast<float>(std::min(dur, kMaxCaptionSeconds))
                 : DEFAULT_CAPTION_DURATION_SECONDS;
         }
         catch (const nlohmann::json::exception& e)

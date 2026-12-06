@@ -4,6 +4,7 @@
 /// @file formula_preset.cpp
 /// @brief Formula preset implementation with built-in environment/style presets.
 #include "formula/formula_preset.h"
+#include "utils/json_number.h"
 #include "formula/formula_library.h"
 #include "core/logger.h"
 #include "utils/json_size_cap.h"
@@ -38,7 +39,18 @@ static bool overrideFromJson(const nlohmann::json& j, FormulaOverride& ov)
     try
     {
         ov.formulaName = j.at("formula").get<std::string>();
-        ov.coefficients = j.at("coefficients").get<std::map<std::string, float>>();
+        const auto raw = j.at("coefficients").get<std::map<std::string, double>>();
+        for (const auto& [key, value] : raw)
+        {
+            float narrowed = 0.0f;
+            if (!JsonNumber::toFloat(nlohmann::json(value), narrowed))
+            {
+                Logger::warning("FormulaPreset: coefficient '" + key
+                                + "' is out of range, skipping override entry");
+                return false;
+            }
+            ov.coefficients[key] = narrowed;
+        }
         if (j.contains("description"))
             ov.description = j["description"].get<std::string>();
     }

@@ -4,6 +4,7 @@
 /// @file spline_path.cpp
 /// @brief SplinePath implementation — Catmull-Rom spline evaluation and mesh generation.
 #include "environment/spline_path.h"
+#include "utils/json_number.h"
 
 #include <algorithm>
 #include <cmath>
@@ -311,7 +312,7 @@ nlohmann::json SplinePath::serialize() const
 void SplinePath::deserialize(const nlohmann::json& j)
 {
     name = j.value("name", "Path");
-    width = j.value("width", 1.5f);
+    width = JsonNumber::valueOr(j, "width", 1.5f);
     materialPath = j.value("materialPath", "");
 
     m_waypoints.clear();
@@ -319,8 +320,14 @@ void SplinePath::deserialize(const nlohmann::json& j)
     {
         for (const auto& wp : j["waypoints"])
         {
-            m_waypoints.push_back(glm::vec3(
-                wp[0].get<float>(), wp[1].get<float>(), wp[2].get<float>()));
+            glm::vec3 p;
+            if (!wp.is_array() || wp.size() < 3
+                || !JsonNumber::toFloat(wp[0], p.x) || !JsonNumber::toFloat(wp[1], p.y)
+                || !JsonNumber::toFloat(wp[2], p.z))
+            {
+                continue;
+            }
+            m_waypoints.push_back(p);
         }
     }
 }

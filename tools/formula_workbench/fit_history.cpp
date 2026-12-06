@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "fit_history.h"
+#include "utils/json_number.h"
 
 #include <nlohmann/json.hpp>
 
@@ -67,18 +68,18 @@ nlohmann::json metaToJson(const FitHistoryMeta& m)
 FitHistoryMeta metaFromJson(const nlohmann::json& j)
 {
     FitHistoryMeta m;
-    m.n_points = j.value("n_points", 0);
-    m.variance = j.value("variance", 0.0f);
+    m.n_points = JsonNumber::valueOr(j, "n_points", 0);
+    m.variance = JsonNumber::valueOr(j, "variance", 0.0f);
     if (j.contains("domain") && j["domain"].is_object())
     {
         for (const auto& item : j["domain"].items())
         {
-            if (item.value().is_array() && item.value().size() == 2)
+            std::pair<float, float> range;
+            if (item.value().is_array() && item.value().size() == 2
+                && JsonNumber::toFloat(item.value()[0], range.first)
+                && JsonNumber::toFloat(item.value()[1], range.second))
             {
-                m.domain[item.key()] = {
-                    item.value()[0].get<float>(),
-                    item.value()[1].get<float>(),
-                };
+                m.domain[item.key()] = range;
             }
         }
     }
@@ -120,15 +121,16 @@ FitHistoryEntry entryFromJson(const nlohmann::json& j)
     {
         for (const auto& item : j["coefficients"].items())
         {
-            if (item.value().is_number())
-                e.coefficients[item.key()] = item.value().get<float>();
+            float coefficient = 0.0f;
+            if (JsonNumber::toFloat(item.value(), coefficient))
+                e.coefficients[item.key()] = coefficient;
         }
     }
-    e.r_squared = j.value("r_squared", 0.0f);
-    e.rmse = j.value("rmse", 0.0f);
-    e.aic = j.value("aic", 0.0f);
-    e.bic = j.value("bic", 0.0f);
-    e.iterations = j.value("iterations", 0);
+    e.r_squared = JsonNumber::valueOr(j, "r_squared", 0.0f);
+    e.rmse = JsonNumber::valueOr(j, "rmse", 0.0f);
+    e.aic = JsonNumber::valueOr(j, "aic", 0.0f);
+    e.bic = JsonNumber::valueOr(j, "bic", 0.0f);
+    e.iterations = JsonNumber::valueOr(j, "iterations", 0);
     e.converged = j.value("converged", false);
     e.user_action = j.value("user_action", "");
     return e;

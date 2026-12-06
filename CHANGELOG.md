@@ -25,6 +25,15 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Security — numbers in data files are range-checked before use (3D_E-1257, 3D_E-1266, 3D_E-1274, 3D_E-1275, 3D_E-1278, 3D_E-1280, 3D_E-1291, 3D_E-1294, 3D_E-1297, 3D_E-1301)
+
+- **A number too large for its field, or not finite, no longer reaches
+  the engine.** Settings, sound banks, ducking, curves, gradients, spline
+  waypoints, lip-sync tracks, formulas, presets, script values, captions
+  and the Formula Workbench's fit history now fall back to the default or
+  refuse the entry. A settings number out of range now gives the default
+  instead of being clamped.
+
 ### 2026-12-06 Security — release, CI and helper tools check what they fetch (3D_E-1263, 3D_E-1267, 3D_E-1296, 3D_E-1301)
 
 - **The release build no longer builds the test programs**, and the
