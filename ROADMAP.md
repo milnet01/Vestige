@@ -13328,7 +13328,7 @@ until every batch is done.
 - 📋 [3D_E-1263] **Review 2026-12-03: 6 small code findings in the build, CI and packaging.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
-  - C-324 — security hardening; details private until fixed (SECURITY.md).
+  - C-324 — security hardening; fixed 2026-12-06 (git log --grep=C-324).
   - C-361 .github/workflows/release.yml:109 — Stale comments:
     release.yml:109 and 322 say workflow_call, but the trigger is
     workflow_dispatch; Fix: Correct the trigger names in the three
@@ -13342,8 +13342,8 @@ until every batch is done.
     apt-get with no step timeout, while other workflows use the
     retrying, timeout-bounded ./.github/actions/apt-install. Fix: Use
     ./.github/actions/apt-install with a step timeout-minutes.
-  - C-672 — security hardening; details private until fixed (SECURITY.md).
-  - C-673 — security hardening; details private until fixed (SECURITY.md).
+  - C-672 — security hardening; fixed 2026-12-06 (git log --grep=C-672).
+  - C-673 — security hardening; fixed 2026-12-06 (git log --grep=C-673).
   **Layman:** Small code problems found in the build, CI and packaging, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -13523,7 +13523,7 @@ until every batch is done.
     silently gets every command. Fix: Retry listen on a timer after
     EADDRINUSE, and include the window's workspace folder in replies so
     the caller can see which window answered.
-  - C-357 — security hardening; details private until fixed (SECURITY.md).
+  - C-357 — security hardening; fixed 2026-12-06 (git log --grep=C-357).
   - C-583 tools/cursor_bridge/extension/src/extension.ts:104 —
     tabGroups.close returns a success flag that is discarded, and the
     reply always reports closed: toClose.length. Fix: Check the returned
@@ -15179,7 +15179,7 @@ until every batch is done.
     downscale only globs *.png, so a JPEG texture written by the glTF
     exporter would skip the 1024/512 caps. Fix: Also glob *.jpg and
     *.jpeg in downscale_written.
-  - C-353 — security hardening; details private until fixed (SECURITY.md).
+  - C-353 — security hardening; fixed 2026-12-06 (git log --grep=C-353).
   - C-558 tools/asset_prep/fetch_polyhaven_trees.py:8 — The docstring
     tells the user to run tools/asset_prep/decimate_trees.py, which does
     not exist. Fix: Remove the instruction or restore the decimation
@@ -15208,10 +15208,10 @@ until every batch is done.
   - C-608 tools/shader_lint.py:83 — Check 1 only flags a #version line
     that has the wrong value. Fix: After scanning a file, add a
     violation when no #version line was seen.
-  - C-696 — security hardening; details private until fixed (SECURITY.md).
-  - C-712 — security hardening; details private until fixed (SECURITY.md).
-  - C-713 — security hardening; details private until fixed (SECURITY.md).
-  - U-B38-5 — security hardening; details private until fixed (SECURITY.md).
+  - C-696 — security hardening; fixed 2026-12-06 (git log --grep=C-696).
+  - C-712 — security hardening; fixed 2026-12-06 (git log --grep=C-712).
+  - C-713 — security hardening; fixed 2026-12-06 (git log --grep=C-713).
+  - U-B38-5 — security hardening; fixed 2026-12-06 (git log --grep=U-B38-5).
   **Layman:** Small code problems found in the small tools, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -15456,7 +15456,7 @@ until every batch is done.
     map with a stored copy of the whole dataset. Fix: If profiling shows
     it, bump a revision number wherever the data changes and compare
     that instead.
-  - C-698 — security hardening; details private until fixed (SECURITY.md).
+  - C-698 — security hardening; fixed 2026-12-06 (git log --grep=C-698).
   - C-716 — security hardening; details private until fixed (SECURITY.md).
   - U-B33-8 tools/formula_workbench/async_driver.cpp:139 — Claim:
     cancel() signals only the direct child, so a grandchild that
