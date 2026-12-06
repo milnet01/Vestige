@@ -96,9 +96,13 @@ something local), set the same number in both halves and rebuild both:
 The socket binds to `127.0.0.1` only — no remote exposure. The extension
 accepts only the six commands above; any other message is rejected.
 
-Each request must carry a secret. The extension writes a new one to
+Each side proves it holds a secret. The extension writes a new one to
 `~/.config/vestige-cursor-bridge/token` (readable by your user only) each
-time it starts listening, and the MCP server reads it there. A connection
-whose line is not a request with that secret, or that sends more than
-64 KiB without a newline, is closed. So a web page that reaches the port
-cannot drive the editor; a program running as your user still can.
+time it starts listening, and the MCP server reads it there. The secret is
+never sent: each request carries a fresh nonce and a keyed hash of it, and
+each reply carries a keyed hash of the same nonce. A connection whose line
+is not a request with a valid proof, or that sends more than 64 KiB without
+a newline, is closed. The MCP server ignores any reply without a valid
+proof, so another program that holds the port first can neither drive the
+editor nor feed text to the model. A program running as your user can still
+read the token file.

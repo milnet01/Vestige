@@ -9,11 +9,12 @@
  * focus a tab, reveal in the sidebar.
  *
  * Wire protocol: one JSON message per connection, NDJSON (newline-
- * delimited). Each request is `{ id: string, command: string, args: any }`
- * and each response is `{ id: string, ok: boolean, result?: any,
- * error?: string }`. The socket is accepted on `127.0.0.1:PORT` only —
- * no remote exposure by design — and each request must carry the secret
- * this window writes to the token file (protocol.ts).
+ * delimited). Each request is `{ id: string, nonce: string, auth: string,
+ * command: string, args: any }` and each response is `{ id: string,
+ * ok: boolean, result?: any, error?: string, proof: string }`. The socket is accepted on `127.0.0.1:PORT` only —
+ * no remote exposure by design — and each request must prove it holds the
+ * secret this window writes to the token file, and each reply proves the
+ * same back (protocol.ts).
  */
 import { randomBytes } from 'crypto';
 import * as fs from 'fs';
@@ -21,7 +22,7 @@ import * as net from 'net';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { BridgeRequest, LineConnection, tokenFilePath } from './protocol';
+import { BridgeRequest, LineConnection, Reply, tokenFilePath } from './protocol';
 
 const PORT = 39801;
 
@@ -142,19 +143,19 @@ const commands: Record<string, CommandHandler> = {
   },
 };
 
-function dispatch(req: BridgeRequest, socket: net.Socket): void {
+function dispatch(req: BridgeRequest, reply: Reply): void {
   const { id, command: cmd } = req;
   // Own keys only: a plain object also answers to inherited names such as
   // `toString`, which are not command handlers.
   const handler = Object.prototype.hasOwnProperty.call(commands, cmd) ? commands[cmd] : undefined;
   if (!handler) {
-    socket.write(JSON.stringify({ id, ok: false, error: `unknown command: ${cmd}` }) + '\n');
+    reply({ id, ok: false, error: `unknown command: ${cmd}` });
     return;
   }
 
   handler(req.args).then(
-    (result) => socket.write(JSON.stringify({ id, ok: true, result }) + '\n'),
-    (err: any) => socket.write(JSON.stringify({ id, ok: false, error: err?.message ?? String(err) }) + '\n')
+    (result) => reply({ id, ok: true, result }),
+    (err: any) => reply({ id, ok: false, error: err?.message ?? String(err) })
   );
 }
 
@@ -174,7 +175,7 @@ let listening = false;
 export function activate(context: vscode.ExtensionContext): void {
   const token = randomBytes(32).toString('hex');
   server = net.createServer((socket) => {
-    const conn = new LineConnection(token, socket, (req) => dispatch(req, socket));
+    const conn = new LineConnection(token, socket, (req, reply) => dispatch(req, reply));
     socket.on('data', (chunk) => conn.feed(chunk.toString('utf8')));
     socket.on('error', () => {
       // Client disconnects mid-request are fine — drop silently.

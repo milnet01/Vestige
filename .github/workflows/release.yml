@@ -151,6 +151,7 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DVESTIGE_FETCH_ASSETS=OFF \
+            -DVESTIGE_BUILD_TESTS=OFF \
             -DVESTIGE_VERSION_STAMP="$VERSION_STAMP" \
             -DVESTIGE_PACKAGE=linux
 
@@ -267,7 +268,7 @@ jobs:
           set -euo pipefail
           VER="$VERSION_STAMP"
           python3 -m venv /tmp/signenv
-          /tmp/signenv/bin/pip install --quiet cryptography==50.0.1
+          /tmp/signenv/bin/pip install --quiet --require-hashes --only-binary=:all: -r tools/sign_release_requirements.txt
           FILES=(vestige-*-linux-x86_64.tar.gz Vestige-*-x86_64.AppImage)
           /tmp/signenv/bin/python tools/sign_release.py --version "$VER" "${FILES[@]}"
           /tmp/signenv/bin/python tools/sign_release.py --verify --version "$VER" "${FILES[@]}"
@@ -376,6 +377,7 @@ jobs:
           cmake -S . -B build -A x64 `
             -DCMAKE_BUILD_TYPE=Release `
             -DVESTIGE_FETCH_ASSETS=OFF `
+            -DVESTIGE_BUILD_TESTS=OFF `
             -DVESTIGE_VERSION_STAMP="$env:VERSION_STAMP" `
             -DVESTIGE_PACKAGE=windows-zip
 
@@ -429,7 +431,7 @@ jobs:
         run: |
           set -euo pipefail
           VER="$VERSION_STAMP"
-          python -m pip install --quiet cryptography==50.0.1
+          python -m pip install --quiet --require-hashes --only-binary=:all: -r tools/sign_release_requirements.txt
           python tools/sign_release.py --version "$VER" vestige-*-windows-x86_64.zip
           python tools/sign_release.py --verify --version "$VER" vestige-*-windows-x86_64.zip
 

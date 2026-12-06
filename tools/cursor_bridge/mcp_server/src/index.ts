@@ -6,7 +6,8 @@
  *
  * Exposes `ide_*` tools over MCP stdio. Each call forwards an NDJSON
  * request to the companion VS Code extension on `127.0.0.1:39801` and
- * returns the response.
+ * returns the response, once the reply proves it came from the extension
+ * (bridge_client.ts).
  *
  * The server opens a short-lived TCP connection per tool call rather
  * than a persistent one because (a) the call rate is low, (b) no
@@ -14,16 +15,16 @@
  * reloaded without the MCP server noticing.
  */
 import * as fs from 'fs';
-import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { randomUUID } from 'crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
+
+import { callBridge as callBridgeTo } from './bridge_client.js';
 
 const BRIDGE_HOST = '127.0.0.1';
 const BRIDGE_PORT = 39801;
@@ -41,87 +42,11 @@ function readToken(): string {
   }
 }
 
-/**
- * Send a single NDJSON command to the extension and resolve with the
- * parsed response. Rejects on connection failure, malformed response,
- * or timeout — caller turns that into an MCP error.
- */
 function callBridge(command: string, args: Record<string, unknown>): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const id = randomUUID();
-    let token: string;
-    try {
-      token = readToken();
-    } catch (e) {
-      reject(e);
-      return;
-    }
-    const socket = new net.Socket();
-    let buffer = '';
-    let settled = false;
-
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        socket.destroy();
-        reject(new Error(`cursor-bridge: timeout after ${CALL_TIMEOUT_MS}ms waiting for '${command}'`));
-      }
-    }, CALL_TIMEOUT_MS);
-
-    socket.connect(BRIDGE_PORT, BRIDGE_HOST, () => {
-      socket.write(JSON.stringify({ id, token, command, args }) + '\n');
-    });
-
-    socket.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      const idx = buffer.indexOf('\n');
-      if (idx < 0) {
-        return;
-      }
-      const line = buffer.substring(0, idx);
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      socket.end();
-
-      try {
-        const resp = JSON.parse(line);
-        if (resp.ok) {
-          resolve(resp.result);
-        } else {
-          reject(new Error(resp.error || 'cursor-bridge: unknown error'));
-        }
-      } catch (e) {
-        reject(new Error(`cursor-bridge: malformed response: ${line}`));
-      }
-    });
-
-    // The bridge went away before answering (Cursor closed, extension
-    // reloaded): say so now instead of waiting for the timeout.
-    socket.on('close', () => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      reject(new Error(`cursor-bridge: connection closed before a response to '${command}'`));
-    });
-
-    socket.on('error', (err) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      // Friendly hint for the most common failure — the extension isn't running.
-      const hint = (err as any)?.code === 'ECONNREFUSED'
-        ? ' (is the Vestige Cursor Bridge extension installed and Cursor running?)'
-        : '';
-      reject(new Error(`cursor-bridge: ${err.message}${hint}`));
-    });
-  });
+  return callBridgeTo(
+    { host: BRIDGE_HOST, port: BRIDGE_PORT, timeoutMs: CALL_TIMEOUT_MS, readToken },
+    command,
+    args);
 }
 
 const server = new Server(

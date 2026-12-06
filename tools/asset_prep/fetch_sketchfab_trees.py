@@ -26,6 +26,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -50,13 +51,41 @@ NATURE_LOCAL = PROJECT_ROOT / "assets" / "models" / "nature_local"
 _UA = "Mozilla/5.0 (X11; Linux x86_64) VestigeAssetPrep/1.0"
 
 
+# Only https is fetched: default urllib also opens file:// and ftp://.
+_ALLOWED_SCHEMES = ("https",)
+
+# A pack bigger than this, or with more files, is refused before anything is extracted.
+MAX_UNZIPPED_BYTES = 4 * 1024 ** 3
+MAX_ZIP_ENTRIES = 5000
+
+
+class _DropAuthCrossHost(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect, but never send the API token to a different host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and (urllib.parse.urlsplit(newurl).netloc.lower()
+                                != urllib.parse.urlsplit(req.full_url).netloc.lower()):
+            new.remove_header("Authorization")
+        return new
+
+
 def _get(url: str, token: str | None = None) -> bytes:
+    if urllib.parse.urlsplit(url).scheme not in _ALLOWED_SCHEMES:
+        raise ValueError(f"refusing a non-https URL from the API: {url!r}")
     headers = {"User-Agent": _UA}
     if token:
         headers["Authorization"] = f"Token {token}"
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=120) as r:
+    opener = urllib.request.build_opener(_DropAuthCrossHost)
+    with opener.open(req, timeout=120) as r:
         return r.read()
+
+
+def _check_zip_size(z: zipfile.ZipFile) -> None:
+    infos = z.infolist()
+    if len(infos) > MAX_ZIP_ENTRIES or sum(i.file_size for i in infos) > MAX_UNZIPPED_BYTES:
+        raise RuntimeError("the downloaded archive is larger than the allowed size; not extracting")
 
 
 def _refuse_real_folder(link: pathlib.Path) -> None:
@@ -88,6 +117,7 @@ def fetch_pack(folder: str, uid: str, page: str, token: str,
         tmp.write(zip_bytes)
         tmp.flush()
         with zipfile.ZipFile(tmp.name) as z:
+            _check_zip_size(z)
             z.extractall(out_dir)
 
     link = NATURE_LOCAL / out_dir.name

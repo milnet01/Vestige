@@ -25,6 +25,24 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Security — release, CI and helper tools check what they fetch (3D_E-1263, 3D_E-1267, 3D_E-1296, 3D_E-1301)
+
+- **The release build no longer builds the test programs**, and the
+  release-signing step installs its Python packages only when their
+  SHA-256 hashes match a pinned list (`tools/sign_release_requirements.txt`).
+- **The secret-scan workflow checks the gitleaks download's SHA-256**
+  before unpacking it.
+- **The Cursor bridge no longer sends its secret over the socket.** Each
+  request and each reply proves it holds the secret instead, so a program
+  that takes the bridge port cannot read the secret or feed the model
+  replies. The extension and the MCP server must be updated together.
+- **The tree-fetching scripts refuse non-https links and paths that leave
+  the output folder**, refuse an oversize download archive before
+  unpacking it, and keep the Sketchfab token off redirects to other hosts.
+  `make_ambient_loop.sh` passes numbers to awk as data, not code.
+- **`llm_rank.py --help` and the Formula Workbench README say what it
+  uploads.**
+
 ### 2026-12-05 Security — FreeType, tinyexr and curl are at their latest releases (3D_E-1041, 3D_E-1042, 3D_E-1043)
 
 - **FreeType 2.15.0, tinyexr 3.4.0 and (Windows) curl 8.23.0.** FreeType

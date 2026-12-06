@@ -4,11 +4,13 @@
 /**
  * The bridge's wire framing, kept apart from the VS Code API so it can be
  * tested under plain Node. One NDJSON request per line, each carrying the
- * secret the extension wrote to its token file (tokenFilePath), so a web
- * page that reaches the loopback port cannot drive the editor. A line that
- * is not a request with that secret closes the connection.
+ * proof of the secret the extension wrote to its token file (tokenFilePath),
+ * so a web page that reaches the loopback port cannot drive the editor. A line
+ * that is not a request with that proof closes the connection. Every reply
+ * carries a proof in return, so a client can tell the extension from another
+ * program holding the port. The secret itself is never sent.
  */
-import { timingSafeEqual } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -18,7 +20,18 @@ export function tokenFilePath(): string {
   return path.join(os.homedir(), '.config', 'vestige-cursor-bridge', 'token');
 }
 
-function tokenMatches(given: unknown, expected: string): boolean {
+/** What a client sends with its nonce to show it holds the secret. The same
+ *  function is in mcp_server/src/auth.ts. */
+export function requestAuth(token: string, nonce: string): string {
+  return createHmac('sha256', token).update('request:' + nonce).digest('hex');
+}
+
+/** What a reply carries to the same nonce to show the sender holds the secret. */
+export function responseProof(token: string, nonce: string): string {
+  return createHmac('sha256', token).update('response:' + nonce).digest('hex');
+}
+
+function authMatches(given: unknown, expected: string): boolean {
   if (typeof given !== 'string') {
     return false;
   }
@@ -26,6 +39,8 @@ function tokenMatches(given: unknown, expected: string): boolean {
   const b = Buffer.from(expected, 'utf8');
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+const NONCE_PATTERN = /^[0-9a-f]{32,128}$/;
 
 /** Longest request line a connection buffers. */
 export const MAX_LINE_BYTES = 64 * 1024;
@@ -43,6 +58,9 @@ export interface BridgeRequest {
   args: unknown;
 }
 
+/** Writes one reply to the request it answers, with the proof attached. */
+export type Reply = (body: Record<string, unknown>) => void;
+
 /** Reads one connection's bytes and hands each request line to dispatch. */
 export class LineConnection {
   private buffer = '';
@@ -51,7 +69,7 @@ export class LineConnection {
   constructor(
     private readonly token: string,
     private readonly sink: LineSink,
-    private readonly dispatch: (request: BridgeRequest) => void
+    private readonly dispatch: (request: BridgeRequest, reply: Reply) => void
   ) {}
 
   feed(chunk: string): void {
@@ -82,11 +100,16 @@ export class LineConnection {
       this.refuse('not a bridge request');
       return;
     }
-    if (req === null || typeof req !== 'object' || !tokenMatches(req.token, this.token)) {
+    if (req === null || typeof req !== 'object'
+        || typeof req.nonce !== 'string' || !NONCE_PATTERN.test(req.nonce)
+        || !authMatches(req.auth, requestAuth(this.token, req.nonce))) {
       this.refuse('not authorised');
       return;
     }
-    this.dispatch({ id: req.id ?? '', command: req.command ?? '', args: req.args ?? {} });
+    const proof = responseProof(this.token, req.nonce);
+    this.dispatch(
+      { id: req.id ?? '', command: req.command ?? '', args: req.args ?? {} },
+      (body) => this.sink.write(JSON.stringify({ ...body, proof }) + '\n'));
   }
 
   private refuse(error: string): void {

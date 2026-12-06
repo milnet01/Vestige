@@ -38,6 +38,10 @@ When updating the workbench:
 
 The workbench can run against any Vestige formula library JSON, including ones produced outside the engine's build. There are no plans to distribute it as a separate project — it has no meaningful purpose without the engine's formula schema — but the build target is standalone, so you can ship just `formula_workbench` to data scientists or designers without the full engine.
 
+## Optional: LLM formula ranking
+
+`scripts/llm_rank.py` is off unless you set `ANTHROPIC_API_KEY`. When it runs, it uploads the dataset's column names, its first 10 rows and its summary statistics to api.anthropic.com. Do not run it on a dataset that must stay private. The formula library metadata it ranks against is sent too.
+
 ## Consuming Workbench formulas from an external C++/Vulkan project
 
 The export model is **commit the generated GLSL; no runtime dependency on the tool** (used by the DOOM_Ants Vulkan path tracer — see `docs/research/pathtracer_formula_coverage_design.md`). End to end:

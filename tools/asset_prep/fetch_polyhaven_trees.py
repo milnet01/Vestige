@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import urllib.parse
 import urllib.request
 
 API = "https://api.polyhaven.com/files/{}"
@@ -41,7 +42,23 @@ NATURE_LOCAL = PROJECT_ROOT / "assets" / "models" / "nature_local"
 _UA = "Mozilla/5.0 (X11; Linux x86_64) VestigeAssetPrep/1.0"
 
 
+def _require_https(url: str) -> None:
+    """Refuse any URL that is not https. Default urllib also opens file:// and ftp://."""
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise ValueError(f"refusing a non-https URL from the API: {url!r}")
+
+
+def _safe_dest(out_dir: pathlib.Path, rel: str) -> pathlib.Path:
+    """Join an API-supplied relative path onto out_dir, refusing anything that leaves it."""
+    root = out_dir.resolve()
+    dst = (root / rel).resolve()
+    if pathlib.PurePath(rel).is_absolute() or not dst.is_relative_to(root):
+        raise ValueError(f"refusing a path outside the output folder: {rel!r}")
+    return dst
+
+
 def _get(url: str) -> bytes:
+    _require_https(url)
     req = urllib.request.Request(url, headers={"User-Agent": _UA})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.read()
@@ -72,7 +89,7 @@ def fetch_asset(name: str, res: str) -> dict:
 
     files = 1
     for rel, info in node.get("include", {}).items():
-        dst = out_dir / rel
+        dst = _safe_dest(out_dir, rel)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(_get(info["url"]))
         files += 1

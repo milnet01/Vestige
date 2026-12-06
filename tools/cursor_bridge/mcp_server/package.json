@@ -8,7 +8,8 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -p ./ --watch",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "tsc -p ./ && node --test dist/bridge_client.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2"

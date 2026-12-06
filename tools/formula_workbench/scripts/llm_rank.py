@@ -122,7 +122,10 @@ def _load_csv(path: Path) -> tuple[list[str], list[list[float]]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="LLM-guided formula hypothesis ranking")
+        description="LLM-guided formula hypothesis ranking",
+        epilog="Data sent: this uploads the dataset's column names, its first 10 rows "
+               "and its summary statistics to api.anthropic.com, using your own "
+               "ANTHROPIC_API_KEY. Do not run it on a dataset that must stay private.")
     ap.add_argument("csv_path", type=Path)
     ap.add_argument(
         "--model",
