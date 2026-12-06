@@ -380,15 +380,15 @@ TEST_F(SceneSerializerTest, SceneEnvelopeRoundTripsThroughSerializer)
     EXPECT_EQ(sceneJson["entities"][0]["name"], "Cube");
 }
 
-// 3D_E-0967 INV-7: scenes save as format 3 (built meshes save as recipes),
-// and a version-2 scene still loads.
-TEST_F(SceneSerializerTest, SavedSceneIsVersion3)
+// 3D_E-0967 INV-7 / 3D_E-1063: scenes save as format 4 (built meshes save as
+// recipes, fog is a block), and a version-2 scene still loads.
+TEST_F(SceneSerializerTest, SavedSceneIsVersion4)
 {
     Scene scene("V3");
     ResourceManager resources;
     const fs::path path = m_testDir / "v3.scene";
     ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources).success);
-    EXPECT_EQ(SceneSerializer::readMetadata(path).formatVersion, 3);
+    EXPECT_EQ(SceneSerializer::readMetadata(path).formatVersion, 4);
 }
 
 TEST_F(SceneSerializerTest, Version2SceneStillLoads)
@@ -422,4 +422,85 @@ TEST(SceneSerializerSideFile, TerrainSideFileStaysInTheSceneFolder)
     EXPECT_TRUE(SceneSerializer::terrainSideFile(dir, "sub/x.r32", "x").empty());
     EXPECT_TRUE(SceneSerializer::terrainSideFile(dir, "..", "x").empty());
     EXPECT_TRUE(SceneSerializer::terrainSideFile(dir, ".", "x").empty());
+}
+
+// 3D_E-1063 (D-20, C-025): the fog is part of the scene file. Save, load into a
+// fresh settings value, and every knob (and the placed volumes) comes back.
+TEST_F(SceneSerializerTest, FogSettingsRoundTripThroughTheSceneFile)
+{
+    FogSceneSettings fog;
+    fog.mode = FogMode::ExponentialSquared;
+    fog.distance.colour = glm::vec3(0.1f, 0.2f, 0.3f);
+    fog.distance.start = 12.0f;
+    fog.distance.end = 345.0f;
+    fog.distance.density = 0.031f;
+    fog.heightEnabled = true;
+    fog.height.fogHeight = 7.5f;
+    fog.height.groundDensity = 0.07f;
+    fog.height.heightFalloff = 0.9f;
+    fog.height.maxOpacity = 0.8f;
+    fog.volumetric.extinction = 0.02f;
+    fog.volumetric.anisotropy = 0.45f;
+    fog.volumetric.noise.enabled = true;
+    fog.volumetric.noise.octaves = 4;
+    fog.godRays.intensity = 1.7f;
+    FogVolume mist;
+    mist.shape = FogVolumeShape::Sphere;
+    mist.center = glm::vec3(1.0f, 2.0f, 3.0f);
+    mist.halfExtents = glm::vec3(4.0f, 0.0f, 0.0f);
+    mist.density = 0.9f;
+    mist.animSpeed = 0.25f;
+    fog.volumes.push_back(mist);
+
+    Scene scene("Fog");
+    ResourceManager resources;
+    const fs::path path = m_testDir / "fog.scene";
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources, nullptr, nullptr,
+                                           nullptr, &fog).success);
+
+    Scene loaded;
+    FogSceneSettings back;
+    const SceneSerializerResult result = SceneSerializer::loadScene(
+        loaded, path, resources, nullptr, nullptr, nullptr, &back);
+    ASSERT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 0);
+
+    EXPECT_EQ(back.mode, FogMode::ExponentialSquared);
+    EXPECT_FLOAT_EQ(back.distance.colour.z, 0.3f);
+    EXPECT_FLOAT_EQ(back.distance.start, 12.0f);
+    EXPECT_FLOAT_EQ(back.distance.end, 345.0f);
+    EXPECT_FLOAT_EQ(back.distance.density, 0.031f);
+    EXPECT_TRUE(back.heightEnabled);
+    EXPECT_FLOAT_EQ(back.height.fogHeight, 7.5f);
+    EXPECT_FLOAT_EQ(back.height.maxOpacity, 0.8f);
+    EXPECT_FLOAT_EQ(back.volumetric.extinction, 0.02f);
+    EXPECT_FLOAT_EQ(back.volumetric.anisotropy, 0.45f);
+    EXPECT_TRUE(back.volumetric.noise.enabled);
+    EXPECT_EQ(back.volumetric.noise.octaves, 4);
+    EXPECT_FLOAT_EQ(back.godRays.intensity, 1.7f);
+    ASSERT_EQ(back.volumes.size(), 1u);
+    EXPECT_EQ(back.volumes[0].shape, FogVolumeShape::Sphere);
+    EXPECT_FLOAT_EQ(back.volumes[0].center.y, 2.0f);
+    EXPECT_FLOAT_EQ(back.volumes[0].halfExtents.x, 4.0f);
+    EXPECT_FLOAT_EQ(back.volumes[0].density, 0.9f);
+    EXPECT_FLOAT_EQ(back.volumes[0].animSpeed, 0.25f);
+}
+
+// A scene saved without a fog block (an older file) loads as "no fog", so the
+// previous scene's fog does not carry over.
+TEST_F(SceneSerializerTest, SceneWithoutFogBlockLoadsAsNoFog)
+{
+    Scene scene("NoFog");
+    ResourceManager resources;
+    const fs::path path = m_testDir / "nofog.scene";
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources).success);
+
+    Scene loaded;
+    FogSceneSettings back;
+    back.mode = FogMode::Linear;
+    back.volumes.push_back(FogVolume{});
+    ASSERT_TRUE(SceneSerializer::loadScene(loaded, path, resources, nullptr, nullptr,
+                                           nullptr, &back).success);
+    EXPECT_EQ(back.mode, FogMode::None);
+    EXPECT_TRUE(back.volumes.empty());
 }

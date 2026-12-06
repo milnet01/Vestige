@@ -576,9 +576,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 m_panelRegistry.drawMenuToggle(m_environmentPanel);
                 m_panelRegistry.drawMenuToggle(m_terrainPanel);
                 m_panelRegistry.drawMenuToggle(m_navigationPanel);
-                m_panelRegistry.drawMenuToggle(m_fogPanel);
                 m_panelRegistry.drawMenuToggle(m_audioPanel);
-                m_panelRegistry.drawMenuToggle(m_uiLayoutPanel);
                 m_panelRegistry.drawMenuToggle(m_uiRuntimePanel);
                 if (ImGui::MenuItem("Sprite Atlas", nullptr, m_spritePanel.isVisible()))
                 {
@@ -615,6 +613,9 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
 
             if (ImGui::BeginMenu("Tools"))
             {
+                // The game-UI inspector and theme editor (3D_E-1063).
+                m_panelRegistry.drawMenuToggle(m_uiLayoutPanel);
+                ImGui::Separator();
                 bool isTranslate = (m_gizmoOperation == ImGuizmo::TRANSLATE);
                 bool isRotate = (m_gizmoOperation == ImGuizmo::ROTATE);
                 bool isScale = (m_gizmoOperation == ImGuizmo::SCALE);
@@ -713,6 +714,10 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
 
             if (ImGui::BeginMenu("Render"))
             {
+                // Fog is a rendering feature; its panel lives here, not under
+                // View (3D_E-1063).
+                m_panelRegistry.drawMenuToggle(m_fogPanel);
+                ImGui::Separator();
                 if (renderer)
                 {
                     bool wireframe = renderer->isWireframeMode();
@@ -1322,11 +1327,10 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         m_tilemapPanel.draw(scene, &m_selection);
 
         // --- UI Layout panel ---
-        // Engine doesn't own a single "the" canvas — game projects attach
-        // their own. The panel is still useful for inspecting an empty state
-        // + live-editing the theme. Game code can push a specific canvas in
-        // via uiLayoutPanel.draw(&canvas, &theme) outside the editor loop.
-        m_uiLayoutPanel.draw(/*canvas=*/nullptr, /*theme=*/nullptr);
+        // Inspects the running game's root UI canvas and live-edits its theme
+        // (3D_E-1059). Game code can still push a specific canvas in via
+        // uiLayoutPanel.draw(&canvas, &theme).
+        m_uiLayoutPanel.draw(m_uiSystem);
 
         // --- UI Runtime panel ---
         // Uses the engine's live UISystem when it has been injected via
@@ -1907,6 +1911,11 @@ void Editor::setTerrain(Terrain* terrain)
 {
     m_terrain = terrain;
     m_fileMenu.setTerrain(terrain);
+}
+
+void Editor::setRenderer(Renderer* renderer)
+{
+    m_fileMenu.setRenderer(renderer);
 }
 
 void Editor::setMusicPlayer(AudioMusicPlayer* player)

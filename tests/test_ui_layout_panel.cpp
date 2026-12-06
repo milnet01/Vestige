@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "editor/panels/ui_layout_panel.h"
+#include "systems/ui_system.h"
 #include "ui/ui_canvas.h"
 #include "ui/ui_panel.h"
 
@@ -63,4 +64,17 @@ TEST(UICanvasAccessor, GetElementAtConstOverload)
     const UICanvas& cref = canvas;
     const UIElement* e = cref.getElementAt(0);
     EXPECT_NE(e, nullptr);
+}
+
+// 3D_E-1059: the panel is handed the running game's canvas and theme, not null.
+TEST(UILayoutPanel, RuntimeTargetsAreTheUiSystemsCanvasAndTheme)
+{
+    UISystem ui;
+    const auto [canvas, theme] = UILayoutPanel::runtimeTargets(&ui);
+    EXPECT_EQ(canvas, &ui.getCanvas());
+    EXPECT_EQ(theme, &ui.getTheme());
+
+    const auto [noCanvas, noTheme] = UILayoutPanel::runtimeTargets(nullptr);
+    EXPECT_EQ(noCanvas, nullptr);
+    EXPECT_EQ(noTheme, nullptr);
 }

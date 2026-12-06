@@ -24,6 +24,7 @@ namespace Vestige
 class AudioMusicPlayer;
 class CommandHistory;
 class FoliageManager;
+class Renderer;
 class ResourceManager;
 class Scene;
 class Selection;
@@ -58,6 +59,10 @@ public:
     /// @brief Sets the streaming-music player (W8) so scene Open / Recent /
     ///        autosave-recover drive per-scene music. Non-owning, nullable.
     void setMusicPlayer(AudioMusicPlayer* player);
+
+    /// @brief Sets the renderer whose fog scenes save and load (3D_E-1063).
+    ///        Non-owning, nullable (then scenes carry no fog).
+    void setRenderer(Renderer* renderer);
 
     /// @brief Ticks the auto-save timer. Call once per frame.
     /// Writes an autosave file when the scene is dirty and the interval has elapsed.
@@ -114,7 +119,8 @@ public:
         const ResourceManager& resources,
         const FoliageManager* foliage,
         const Terrain* terrain,
-        const MusicSceneSettings* music);
+        const MusicSceneSettings* music,
+        const FogSceneSettings* fog = nullptr);
 
     /// @brief Removes the autosave file, its `.path` sidecar and its terrain
     ///        side files (`<stem>.heightmap.*.r32`, `<stem>.splatmap.*.splat`).
@@ -172,6 +178,13 @@ private:
     FoliageManager* m_foliageManager = nullptr;
     Terrain* m_terrain = nullptr;
     AudioMusicPlayer* m_musicPlayer = nullptr;
+    Renderer* m_renderer = nullptr;
+
+    /// Captures the renderer's fog into @a storage and returns it, or null
+    /// without a renderer.
+    const FogSceneSettings* currentFogPtr(FogSceneSettings& storage) const;
+    /// Replaces the renderer's fog with a loaded scene's.
+    void applyLoadedFog(const FogSceneSettings& fog);
 
     /// The open scene's music block. Nothing edits it yet, so saving writes back
     /// what was loaded instead of dropping it.

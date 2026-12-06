@@ -80,11 +80,15 @@ void FogPanel::draw(Renderer* renderer)
     // Adopt the renderer's current volumes once per open, so volumes authored
     // by scene loading (or a prior session) aren't clobbered by the empty
     // working set. After this the panel is the authority while it stays open.
-    if (!m_syncedFromRenderer)
+    // It also re-adopts them when something else replaced them while the panel
+    // stayed open (a scene Open or New), so the next edit cannot push the old
+    // scene's volumes back (3D_E-1063).
+    if (!m_syncedFromRenderer || renderer->fogVolumesRevision() != m_seenVolumesRevision)
     {
         m_volumes = renderer->fogVolumes();
         m_selectedVolume = -1;
         m_syncedFromRenderer = true;
+        m_seenVolumesRevision = renderer->fogVolumesRevision();
     }
 
     if (ImGui::BeginTabBar("FogTabs"))
@@ -315,6 +319,7 @@ void FogPanel::drawVolumetricTab(Renderer& renderer)
     if (volumesChanged)
     {
         renderer.setFogVolumes(m_volumes);
+        m_seenVolumesRevision = renderer.fogVolumesRevision();
     }
 }
 

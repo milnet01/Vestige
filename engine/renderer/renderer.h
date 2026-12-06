@@ -21,6 +21,7 @@
 #include "renderer/color_vision_filter.h"
 #include "accessibility/photosensitive_safety.h"
 #include "renderer/fog.h"
+#include <cstdint>
 #include "renderer/instance_buffer.h"
 #include "renderer/light_probe_manager.h"
 #include "renderer/sh_probe_grid.h"
@@ -127,7 +128,15 @@ public:
     /// @brief Replaces the active mist / ground-fog volumes (slice 11.11).
     ///        Beyond MAX_FOG_VOLUMES the extras are dropped (logged once).
     ///        Empty by default; the Fog editor panel (11.10) populates this.
-    void setFogVolumes(std::vector<FogVolume> volumes) { m_fogVolumes = std::move(volumes); }
+    void setFogVolumes(std::vector<FogVolume> volumes)
+    {
+        m_fogVolumes = std::move(volumes);
+        ++m_fogVolumesRevision;
+    }
+
+    /// @brief Counts every `setFogVolumes`, so the Fog panel can tell that a
+    ///        scene load replaced the volumes it is editing (3D_E-1063).
+    std::uint64_t fogVolumesRevision() const { return m_fogVolumesRevision; }
 
     /// @brief The active mist / ground-fog volumes (slice 11.11).
     const std::vector<FogVolume>& fogVolumes() const { return m_fogVolumes; }
@@ -709,6 +718,7 @@ private:
     // window as the unique_ptr GL owners above).
     VolumetricFogPass m_volumetricFogPass;
     float m_volumetricFogElapsed = 0.0f;   // Accumulated seconds for density-noise scroll (11.8)
+    std::uint64_t m_fogVolumesRevision = 0;
     std::vector<FogVolume> m_fogVolumes;   // Active mist / ground-fog volumes (11.11)
     VolumetricFogParams m_volumetricFogParams; // Authored medium + noise look (11.10)
     GodRayParams m_godRayParams;               // Authored god-ray gain + edge margin (11.10)

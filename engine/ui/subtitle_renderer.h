@@ -32,7 +32,7 @@ struct SubtitleStyle
 {
     glm::vec3 textColor   = glm::vec3(1.0f); ///< Body text (RGB).
     glm::vec3 speakerColor= glm::vec3(1.0f); ///< Speaker-label colour (dialogue only).
-    glm::vec4 plateColor  = glm::vec4(0.0f, 0.0f, 0.0f, 0.5f); ///< 50 % black plate.
+    glm::vec4 plateColor  = glm::vec4(0.0f, 0.0f, 0.0f, 0.85f); ///< 85 % black plate.
 
     /// @brief Render with italic-oblique shear (Phase 10.9 P6).
     ///
@@ -71,6 +71,7 @@ struct SubtitleLayoutParams
     float platePaddingX = 8.0f;  ///< Horizontal padding (pixels) inside the plate.
     float platePaddingY = 4.0f;  ///< Vertical padding (pixels) inside the plate.
     float lineSpacingPx = 4.0f;  ///< Gap between stacked plates.
+    bool  highContrast  = false; ///< Opaque plates, so no scene shows behind a caption.
 };
 
 /// @brief One laid-out subtitle line. Every field is pre-computed so

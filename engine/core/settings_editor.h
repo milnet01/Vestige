@@ -124,6 +124,13 @@ public:
     SaveStatus commitUpdatePreferences(const UpdateSettings& updates,
                                        const std::filesystem::path& settingsPath);
 
+    /// @brief Sets the first-run onboarding state in both the pending and the
+    ///        applied copies and saves the applied state — so the welcome
+    ///        wizard closing and the update answer share this one owner and
+    ///        neither overwrites the other on disk (3D_E-1051).
+    SaveStatus commitOnboarding(const OnboardingSettings& onboarding,
+                                const std::filesystem::path& settingsPath);
+
     /// @brief Discard pending edits: `m_pending` ← `m_applied`, and
     ///        re-push `m_applied` through every sink so subsystems
     ///        roll back from whatever live-preview state they were
@@ -142,6 +149,12 @@ public:
     void restoreControlsDefaults();
     void restoreGameplayDefaults();
     void restoreAccessibilityDefaults();
+
+    /// @brief Sets the post-process accessibility flags to `safeDefaults()`:
+    ///        no depth of field or motion blur, half fog with frozen drift, no
+    ///        volumetric fog or god rays, frozen GI. One click for a
+    ///        motion-sensitive player (3D_E-1060). Live-applies.
+    void applySafeVisualPreset();
     void restoreLocalizationDefaults();
 
     /// @brief Reset every category to struct defaults.

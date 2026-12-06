@@ -369,6 +369,11 @@ static void migrateV2toV3(json& /*sceneJson*/)
 /// @param sceneJson The parsed scene JSON (modified in place).
 /// @param fromVersion The format_version in the file.
 /// @return True if migration succeeded (or was not needed).
+static void migrateV3toV4(json& /*sceneJson*/)
+{
+    // No-op: v4 only adds an optional `fog` block; absence == no fog.
+}
+
 static bool migrateScene(json& sceneJson, int fromVersion)
 {
     if (fromVersion > SceneSerializer::CURRENT_FORMAT_VERSION)
@@ -383,6 +388,10 @@ static bool migrateScene(json& sceneJson, int fromVersion)
     if (fromVersion < 3)
     {
         migrateV2toV3(sceneJson);
+    }
+    if (fromVersion < 4)
+    {
+        migrateV3toV4(sceneJson);
     }
 
     return true;
@@ -633,6 +642,18 @@ SceneSerializerResult SceneSerializer::saveScene(
     const Terrain* terrain,
     const MusicSceneSettings* music)
 {
+    return saveScene(scene, path, resources, environment, terrain, music, nullptr);
+}
+
+SceneSerializerResult SceneSerializer::saveScene(
+    const Scene& scene,
+    const fs::path& path,
+    const ResourceManager& resources,
+    const FoliageManager* environment,
+    const Terrain* terrain,
+    const MusicSceneSettings* music,
+    const FogSceneSettings* fog)
+{
     SceneSerializerResult result;
 
     // Preserve original creation timestamp if the file already exists.
@@ -687,6 +708,13 @@ SceneSerializerResult SceneSerializer::saveScene(
     if (music && !music->layers.empty())
     {
         sceneJson["music"] = musicSettingsToJson(*music);
+    }
+
+    // 3D_E-1063: the scene's fog (distance, height, volumetric, god rays and
+    // placed mist volumes).
+    if (fog)
+    {
+        sceneJson["fog"] = fogSettingsToJson(*fog);
     }
 
     // Stage the terrain side-files first. If either fails, return without
@@ -774,6 +802,18 @@ SceneSerializerResult SceneSerializer::loadScene(
     Terrain* terrain,
     MusicSceneSettings* music)
 {
+    return loadScene(scene, path, resources, environment, terrain, music, nullptr);
+}
+
+SceneSerializerResult SceneSerializer::loadScene(
+    Scene& scene,
+    const fs::path& path,
+    ResourceManager& resources,
+    FoliageManager* environment,
+    Terrain* terrain,
+    MusicSceneSettings* music,
+    FogSceneSettings* fog)
+{
     // Standard entity load. The replacement stays open until the terrain
     // below is restored, so SceneLoadedEvent announces the whole scene.
     std::optional<Scene::Replacement> replacement;
@@ -793,6 +833,11 @@ SceneSerializerResult SceneSerializer::loadScene(
     if (music)
     {
         musicSettingsFromJson(sceneJson, *music, result.warningCount);
+    }
+
+    if (fog)
+    {
+        result.warningCount += fogSettingsFromJson(sceneJson, *fog);
     }
 
     if (environment && sceneJson.contains("environment") && sceneJson["environment"].is_object())

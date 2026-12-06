@@ -218,6 +218,10 @@ public:
     ///        builds.
     void setMusicPlayer(AudioMusicPlayer* player);
 
+    /// @brief Gives the file menu the renderer whose fog scenes save and load
+    ///        (3D_E-1063). Non-owning; may be null.
+    void setRenderer(Renderer* renderer);
+
     /// @brief Stores a pointer to the PerformanceProfiler.
     void setProfiler(PerformanceProfiler* profiler);
 

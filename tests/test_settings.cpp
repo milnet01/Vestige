@@ -2921,3 +2921,71 @@ TEST(SettingsUpdates, OnlyOnChecksAutomaticallyAndAskWaitsForTheWizard)
     u.mode = UpdateCheckMode::On;
     EXPECT_TRUE(shouldAutoCheckForUpdates(u));
 }
+
+TEST(SettingsEditorOnboarding, WizardCloseThenUpdateAnswerKeepsBothOnDisk)
+{
+    // 3D_E-1051: the wizard's onboarding write and the update-question write
+    // went to two copies of Settings, so the later save undid the earlier one.
+    TmpDir tmp;
+    const fs::path path = tmp.path() / "settings.json";
+
+    SettingsEditor editor(Settings{}, {});
+
+    OnboardingSettings done;
+    done.hasCompletedFirstRun = true;
+    done.completedAt = "2026-12-06T10:00:00Z";
+    ASSERT_EQ(editor.commitOnboarding(done, path), SaveStatus::Ok);
+
+    UpdateSettings answer;
+    answer.mode = UpdateCheckMode::Off;
+    ASSERT_EQ(editor.commitUpdatePreferences(answer, path), SaveStatus::Ok);
+
+    auto [reloaded, status] = Settings::loadFromDisk(path);
+    ASSERT_EQ(status, LoadStatus::Ok);
+    EXPECT_TRUE(reloaded.onboarding.hasCompletedFirstRun);
+    EXPECT_EQ(reloaded.onboarding.completedAt, "2026-12-06T10:00:00Z");
+    EXPECT_EQ(reloaded.updates.mode, UpdateCheckMode::Off);
+    EXPECT_FALSE(editor.isDirty());
+}
+
+// 3D_E-1060 (C-416): the player-facing "Reduced motion" reaches the 3D view:
+// it freezes the fog's drifting noise and turbulence, as the finer toggle does.
+TEST(SettingsApply, ReducedMotionFreezesFogMotionInTheRenderer)
+{
+    AccessibilitySettings a;
+    a.reducedMotion = true;
+    a.postProcess.reduceMotionFog = false;
+    RecordingRendererAccessSink sink;
+    applyRendererAccessibility(a, sink);
+    EXPECT_TRUE(sink.pp.reduceMotionFog);
+
+    a.reducedMotion = false;
+    applyRendererAccessibility(a, sink);
+    EXPECT_FALSE(sink.pp.reduceMotionFog);
+}
+
+// 3D_E-1060 (C-168): safeDefaults() has a caller: one editor call applies it.
+TEST(SettingsEditorSafePreset, AppliesTheSafeVisualDefaults)
+{
+    SettingsEditor editor(Settings{}, {});
+    ASSERT_TRUE(editor.pending().accessibility.postProcess.volumetricFogEnabled);
+
+    editor.applySafeVisualPreset();
+
+    const PostProcessAccessibilityWire& w = editor.pending().accessibility.postProcess;
+    const PostProcessAccessibilitySettings safe = safeDefaults();
+    EXPECT_EQ(w.volumetricFogEnabled, safe.volumetricFogEnabled);
+    EXPECT_FALSE(w.godRaysEnabled);
+    EXPECT_TRUE(w.reduceMotionFog);
+    EXPECT_TRUE(w.reduceMotionGi);
+    EXPECT_FLOAT_EQ(w.fogIntensityScale, safe.fogIntensityScale);
+    EXPECT_TRUE(editor.isDirty());
+}
+
+// 3D_E-1060 (C-416): reduced motion calms the wind in grass, foliage and trees.
+TEST(SettingsApply, ReducedMotionCalmsTheWind)
+{
+    EXPECT_FLOAT_EQ(windSwayScale(false), 1.0f);
+    EXPECT_GT(windSwayScale(true), 0.0f);
+    EXPECT_LT(windSwayScale(true), 0.5f);
+}

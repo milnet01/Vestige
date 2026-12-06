@@ -12,6 +12,8 @@
 #include "ui/menu_prefabs.h"
 #include "ui/subtitle_renderer.h"
 #include "ui/ui_dropdown.h"
+#include "ui/ui_notification_toast.h"
+#include "ui/ui_panel.h"
 #include "ui/ui_overlay_gl_state.h"
 #include "ui/ui_scroll_rows.h"
 
@@ -121,11 +123,46 @@ void UISystem::update(float deltaTime)
     // and fade out automatically. The active theme's `transitionDuration`
     // drives the envelope; reduced-motion collapses it to a rectangle.
     m_notifications.advance(deltaTime, m_theme.transitionDuration);
+    syncNotificationToasts();
 
     if (m_textStale)
     {
         m_textStale = false;
         rebuildOpenScreens();
+    }
+}
+
+void UISystem::syncNotificationToasts()
+{
+    // The HUD (buildDefaultHud) holds the toast slots inside one stack panel.
+    // Slot i shows the i-th active notification; the rest are made invisible
+    // (3D_E-1059).
+    const std::vector<ActiveNotification>& active = m_notifications.active();
+    for (std::size_t i = 0; i < m_canvas.getElementCount(); ++i)
+    {
+        auto* stack = dynamic_cast<UIPanel*>(m_canvas.getElementAt(i));
+        if (stack == nullptr)
+        {
+            continue;
+        }
+        std::size_t slot = 0;
+        for (std::size_t c = 0; c < stack->getChildCount(); ++c)
+        {
+            auto* toast = dynamic_cast<UINotificationToast*>(stack->getChildAt(c));
+            if (toast == nullptr)
+            {
+                continue;
+            }
+            if (slot < active.size())
+            {
+                toast->updateFromNotification(active[slot], m_theme, m_textRenderer);
+            }
+            else
+            {
+                toast->alpha = 0.0f;
+            }
+            ++slot;
+        }
     }
 }
 
@@ -273,6 +310,7 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
         params.screenWidth   = screenWidth;
         params.screenHeight  = screenHeight;
         params.fontPixelSize = text.getFont().getPixelSize();
+        params.highContrast  = m_highContrast;
         auto lines = computeSubtitleLayout(
             m_engine->getSubtitleQueue(),
             params,

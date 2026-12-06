@@ -25,6 +25,23 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Fixed — settings, notifications, accessibility and fog do what they promise (3D_E-1051, 3D_E-1052, 3D_E-1059, 3D_E-1060, 3D_E-1063)
+
+- **The welcome wizard stays dismissed** after the update question is
+  answered; both answers now save through one copy of the settings.
+- **Players can choose the language** from a Language row on the Display
+  page of the in-game Settings.
+- **Notifications show**: saving settings and taking a screenshot each
+  show a toast. The UI Layout panel edits the game's live canvas and theme.
+- **Accessibility settings have effects**: reduced motion freezes fog
+  drift and calms the wind sway; captions sit on an 85% dark plate (opaque
+  in high contrast); a "Safe visual preset" button applies the safe
+  defaults. The README no longer lists interaction prompts, which nothing
+  places yet.
+- **Fog is saved with the scene.** The scene format is now version 4,
+  with a `fog` block; an older engine refuses a version-4 file. The Fog
+  panel is under Render > Fog and UI Layout under Tools > UI Layout.
+
 ### 2026-12-06 Fixed — the public source has the meadow trees, and a new scene starts empty (3D_E-1045, 3D_E-1064, 3D_E-1065, 3D_E-1067)
 
 - **A build from the public source places the meadow trees.** The birch

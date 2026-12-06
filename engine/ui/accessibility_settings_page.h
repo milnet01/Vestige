@@ -20,6 +20,7 @@ namespace Vestige
 class SettingsEditor;
 class TextRenderer;
 class UICanvas;
+class UIButton;
 class UICheckbox;
 class UIDropdown;
 class UIElement;
@@ -42,6 +43,7 @@ struct AccessibilitySettingsPage
     UICheckbox* godRays            = nullptr;
     UICheckbox* dynamicLighting    = nullptr;
     UICheckbox* freezeLighting     = nullptr;
+    UIButton*   safePreset         = nullptr;  ///< Applies the safe visual preset.
     UIElement*  root               = nullptr;  ///< Holds every control; hidden off this page.
 };
 

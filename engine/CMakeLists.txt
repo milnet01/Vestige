@@ -149,6 +149,7 @@ set(ENGINE_SOURCES
     editor/command_history.cpp
     editor/file_menu.cpp
     editor/recent_files.cpp
+    editor/scene_fog_settings.cpp
     editor/scene_serializer.cpp
     editor/material_preview.cpp
     editor/tools/brush_tool.cpp

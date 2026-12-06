@@ -799,6 +799,16 @@ void SettingsEditorPanel::drawAccessibilityTab()
     }
 
     ImGui::Spacing();
+    if (ImGui::Button("Apply safe visual preset"))
+    {
+        m_editor->applySafeVisualPreset();
+    }
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("No depth of field or motion blur, half fog with frozen drift,\n"
+                          "no volumetric fog or god rays, frozen lighting updates.");
+    }
+    ImGui::SameLine();
     if (ImGui::Button("Restore accessibility defaults"))
     {
         m_editor->restoreAccessibilityDefaults();

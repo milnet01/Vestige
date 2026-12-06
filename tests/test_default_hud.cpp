@@ -189,3 +189,31 @@ TEST(UISystemNotifications, ScreenBuilderForPlayingIsDefaultHud)
     ui.setRootScreen(GameScreen::Playing);
     EXPECT_EQ(ui.getCanvas().getElementCount(), 4u);
 }
+
+// 3D_E-1059: a pushed notification reaches the HUD's toast widgets.
+TEST(UISystemNotifications, PushedNotificationShowsInTheHudToast)
+{
+    UISystem ui;
+    ui.setRootScreen(GameScreen::Playing);
+
+    Notification n;
+    n.title = "Screenshot saved";
+    n.durationSeconds = 4.0f;
+    ui.getNotifications().push(n);
+    ui.update(1.0f);
+
+    UINotificationToast* first = nullptr;
+    UINotificationToast* second = nullptr;
+    auto* stack = dynamic_cast<UIPanel*>(ui.getCanvas().getElementAt(3));
+    ASSERT_NE(stack, nullptr);
+    first = dynamic_cast<UINotificationToast*>(stack->getChildAt(0));
+    second = dynamic_cast<UINotificationToast*>(stack->getChildAt(1));
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    EXPECT_GT(first->alpha, 0.0f) << "the toast stayed invisible";
+    EXPECT_EQ(first->accessible().label, "Screenshot saved");
+    EXPECT_FLOAT_EQ(second->alpha, 0.0f);
+
+    ui.update(10.0f);  // past the duration: the queue empties
+    EXPECT_FLOAT_EQ(first->alpha, 0.0f);
+}

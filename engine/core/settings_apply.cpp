@@ -270,8 +270,11 @@ void applyRendererAccessibility(const AccessibilitySettings& access,
 {
     sink.setColorVisionMode(
         colorVisionModeFromWireString(access.colorVisionFilter));
-    sink.setPostProcessAccessibility(
-        postProcessFromWire(access.postProcess));
+    PostProcessAccessibilitySettings pp = postProcessFromWire(access.postProcess);
+    // "Reduced motion" reaches the 3D view here: it freezes the fog's drifting
+    // noise and turbulence, as the finer fog toggle does (3D_E-1060).
+    pp.reduceMotionFog = pp.reduceMotionFog || access.reducedMotion;
+    sink.setPostProcessAccessibility(pp);
 }
 
 // ================================================================

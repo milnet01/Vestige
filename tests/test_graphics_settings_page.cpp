@@ -9,11 +9,13 @@
 #include "core/settings.h"
 #include "core/settings_apply.h"
 #include "core/settings_editor.h"
+#include "localization/supported_languages.h"
 #include "systems/ui_system.h"
 #include "ui/graphics_settings_page.h"
 #include "ui/ui_canvas.h"
 #include "ui/ui_checkbox.h"
 #include "ui/ui_dropdown.h"
+#include "ui/ui_frame_hook.h"
 #include "ui/ui_slider.h"
 #include "ui/ui_theme.h"
 
@@ -189,4 +191,49 @@ TEST(GraphicsSettingsPage, RootChangeWithSettingsClosedKeepsPendingEdits)
 
     ui.setRootScreen(GameScreen::MainMenu);
     EXPECT_TRUE(editor.isDirty());
+}
+
+// -- Language (3D_E-1052) ----------------------------------------------------
+
+// The player Settings Display page offers every shipped language; choosing one
+// changes pending and Apply persists it, as the editor's Language tab does.
+TEST(GraphicsSettingsPage, LanguageRowChoosesAndPersistsTheLanguage)
+{
+    PageFixture f;
+    ASSERT_NE(f.page.language, nullptr);
+    ASSERT_EQ(f.page.language->options.size(), kSupportedLanguages.size());
+
+    int german = -1;
+    for (std::size_t i = 0; i < f.page.language->options.size(); ++i)
+    {
+        if (f.page.language->options[i].value == "de")
+        {
+            german = static_cast<int>(i);
+        }
+    }
+    ASSERT_GE(german, 0);
+
+    f.page.language->choose(german);
+    EXPECT_EQ(f.editor.pending().localization.language, "de");
+
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_lang_row_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed())
+           + ".json");
+    ASSERT_EQ(f.editor.apply(path), SaveStatus::Ok);
+    auto [reloaded, status] = Settings::loadFromDisk(path);
+    std::filesystem::remove(path);
+    ASSERT_EQ(status, LoadStatus::Ok);
+    EXPECT_EQ(reloaded.localization.language, "de");
+
+    // The row shows the pending language each frame.
+    f.editor.mutate([](Settings& s) { s.localization.language = "he"; });
+    for (std::size_t i = 0; i < f.page.root->getChildCount(); ++i)
+    {
+        if (const auto* hook = dynamic_cast<const UIFrameHook*>(f.page.root->getChildAt(i)))
+        {
+            hook->runNow();
+        }
+    }
+    EXPECT_EQ(f.page.language->options[static_cast<std::size_t>(
+                  f.page.language->selectedIndex)].value, "he");
 }

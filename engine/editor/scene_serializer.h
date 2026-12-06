@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "audio/audio_music.h"  // MusicLayer (by value in MusicLayerEntry)
+#include "editor/scene_fog_settings.h"  // FogSceneSettings
 
 namespace Vestige
 {
@@ -71,7 +72,9 @@ public:
     /// v3 (3D_E-0967) saves editor-built meshes as a `procedural` recipe; it
     /// is raised so an older engine refuses the file rather than loading the
     /// walls empty and deleting their recipes on its next save.
-    static constexpr int CURRENT_FORMAT_VERSION = 3;
+    /// v4 (3D_E-1063) adds the optional `fog` block, for the same reason: an
+    /// older engine would drop the fog on its next save.
+    static constexpr int CURRENT_FORMAT_VERSION = 4;
 
     /// @brief Engine version string embedded in saved scenes: the project
     ///        version of the build that saved the file (set by CMake).
@@ -143,6 +146,29 @@ public:
         FoliageManager* environment,
         Terrain* terrain,
         MusicSceneSettings* music);
+
+    /// @brief Saves scene with environment, terrain, music and fog (3D_E-1063).
+    /// `fog` is nullable — pass nullptr to omit the `fog` block.
+    static SceneSerializerResult saveScene(
+        const Scene& scene,
+        const std::filesystem::path& path,
+        const ResourceManager& resources,
+        const FoliageManager* environment,
+        const Terrain* terrain,
+        const MusicSceneSettings* music,
+        const FogSceneSettings* fog);
+
+    /// @brief Loads scene with environment, terrain, music and fog. When `fog`
+    ///        is non-null it is set from the scene's `fog` block, and to the
+    ///        defaults (no fog) when the block is absent.
+    static SceneSerializerResult loadScene(
+        Scene& scene,
+        const std::filesystem::path& path,
+        ResourceManager& resources,
+        FoliageManager* environment,
+        Terrain* terrain,
+        MusicSceneSettings* music,
+        FogSceneSettings* fog);
 
     /// @brief Reads scene metadata from a file without loading entities.
     /// @param path Input file path.

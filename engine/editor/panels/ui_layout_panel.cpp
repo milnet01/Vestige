@@ -3,6 +3,7 @@
 
 #include "editor/panels/ui_layout_panel.h"
 #include "ui/ui_canvas.h"
+#include "systems/ui_system.h"
 #include "ui/ui_element.h"
 #include "ui/ui_theme.h"
 
@@ -145,6 +146,21 @@ void drawThemeEditor(UITheme* theme)
 }
 
 } // namespace
+
+std::pair<UICanvas*, UITheme*> UILayoutPanel::runtimeTargets(UISystem* ui)
+{
+    if (ui == nullptr)
+    {
+        return {nullptr, nullptr};
+    }
+    return {&ui->getCanvas(), &ui->getTheme()};
+}
+
+void UILayoutPanel::draw(UISystem* ui)
+{
+    const auto [canvas, theme] = runtimeTargets(ui);
+    draw(canvas, theme);
+}
 
 void UILayoutPanel::draw(UICanvas* canvas, UITheme* theme)
 {

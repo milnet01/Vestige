@@ -93,6 +93,21 @@ namespace Vestige
 
 namespace
 {
+/// Shows a toast that a screenshot was written (3D_E-1059). Nothing shows when
+/// the capture failed (an empty path) or the game UI is off.
+void notifyScreenshotSaved(UISystem* ui, const std::string& path)
+{
+    if (ui == nullptr || path.empty())
+    {
+        return;
+    }
+    Notification toast;
+    toast.title = std::string(tr("ui.notification.screenshot_saved"));
+    toast.body = std::filesystem::path(path).filename().string();
+    toast.severity = NotificationSeverity::Success;
+    ui->getNotifications().push(toast);
+}
+
 /// Tree trunk collider at unit scale: trees are foliage, not scene entities,
 /// so both walkers get these boxes from FoliageManager::appendTreeTrunkColliders.
 /// TODO: revisit via Formula Workbench — art-directed trunk size.
@@ -444,11 +459,13 @@ bool Engine::initialize(const EngineConfig& config)
         else if (activeScene && found)
         {
             MusicSceneSettings music;
+            FogSceneSettings fog;
             auto result = SceneSerializer::loadScene(
                 *activeScene, resolved, *m_resourceManager,
-                m_foliageManager, m_terrain, &music);
+                m_foliageManager, m_terrain, &music, &fog);
             if (result.success)
             {
+                applyFogSettings(fog, *m_renderer);  // the scene's own fog (3D_E-1063)
                 if (m_musicPlayer)
                 {
                     applyMusicSceneSettings(*m_musicPlayer, music);
@@ -485,6 +502,7 @@ bool Engine::initialize(const EngineConfig& config)
         m_editor->setFoliageManager(m_foliageManager);
         m_editor->setTerrain(m_terrain);
         m_editor->setMusicPlayer(m_musicPlayer.get());
+        m_editor->setRenderer(m_renderer.get());
         m_editor->setProfiler(&m_profiler);
         m_editor->setNavigationSystem(m_systemRegistry.getSystem<NavigationSystem>());
         m_editor->setAudioSystem(m_systemRegistry.getSystem<AudioSystem>());
@@ -1478,9 +1496,10 @@ void Engine::runEngineHotkey(const std::string& actionId)
     }
     else if (actionId == "Screenshot")
     {
-        FrameDiagnostics::capture(*m_renderer, *m_camera,
+        notifyScreenshotSaved(m_uiSystem, FrameDiagnostics::capture(
+            *m_renderer, *m_camera,
             m_window->getWidth(), m_window->getHeight(),
-            m_timer->getFps(), m_timer->getDeltaTime());
+            m_timer->getFps(), m_timer->getDeltaTime()));
     }
     else if (actionId == "TogglePerformancePanel" && m_editor)
     {
@@ -2131,7 +2150,8 @@ void Engine::run()
                 const glm::vec3 grassWindDir = m_environmentForces->getBaseWindDirection();
                 m_grassRenderer->windDir = glm::vec2(grassWindDir.x, grassWindDir.z);
                 m_grassRenderer->windStrength =
-                    m_environmentForces->getWindSpeed(m_camera->getPosition());
+                    m_environmentForces->getWindSpeed(m_camera->getPosition())
+                    * windSwayScale(m_settingsEditor && m_settingsEditor->pending().accessibility.reducedMotion);
             }
 
             // Set caustics params if water exists (used by scene + terrain shaders)
@@ -2214,7 +2234,8 @@ void Engine::run()
                 // Sync foliage wind with global environment
                 m_foliageRenderer->windDirection = m_environmentForces->getBaseWindDirection();
                 float envWindSpeed = m_environmentForces->getWindSpeed(m_camera->getPosition());
-                m_foliageRenderer->windAmplitude = 0.08f * std::max(0.2f, envWindSpeed);
+                const float swayScale = windSwayScale(m_settingsEditor && m_settingsEditor->pending().accessibility.reducedMotion);  // Reduced motion
+                m_foliageRenderer->windAmplitude = 0.08f * std::max(0.2f, envWindSpeed) * swayScale;
 
                 if (!visibleChunks.empty())
                 {
@@ -2235,7 +2256,7 @@ void Engine::run()
                     // Wind synced from the shared environment like foliage.
                     m_profiler.getGpuTimer().beginPass("Tree");
                     m_treeRenderer->windDirection = m_environmentForces->getBaseWindDirection();
-                    m_treeRenderer->windAmplitude = 0.15f * std::max(0.2f, envWindSpeed);
+                    m_treeRenderer->windAmplitude = 0.15f * std::max(0.2f, envWindSpeed) * swayScale;
                     // T10: A2C soft leaf edges only work against a multisample target.
                     m_treeRenderer->msaaActive =
                         (m_renderer->getAntiAliasMode() == AntiAliasMode::MSAA_4X);
@@ -2640,9 +2661,10 @@ void Engine::run()
             // Handle menu-triggered screenshot (same as F11)
             if (m_editor->consumeScreenshotRequest())
             {
-                FrameDiagnostics::capture(*m_renderer, *m_camera,
+                notifyScreenshotSaved(m_uiSystem, FrameDiagnostics::capture(
+                    *m_renderer, *m_camera,
                     m_window->getWidth(), m_window->getHeight(),
-                    m_timer->getFps(), m_timer->getDeltaTime());
+                    m_timer->getFps(), m_timer->getDeltaTime()));
             }
 
             // Slice 14.4: persist settings on the frame the first-run
@@ -2651,7 +2673,13 @@ void Engine::run()
             // so the frame cost is zero in steady state.
             if (m_editor->consumeWizardJustClosed())
             {
-                SaveStatus ss = m_settings.saveAtomic(Settings::defaultPath());
+                // One owner: SettingsEditor holds the live copy, so the update
+                // answer and other applied settings are not overwritten with
+                // the boot snapshot (3D_E-1051).
+                SaveStatus ss = m_settingsEditor
+                    ? m_settingsEditor->commitOnboarding(m_settings.onboarding,
+                                                         Settings::defaultPath())
+                    : m_settings.saveAtomic(Settings::defaultPath());
                 if (ss != SaveStatus::Ok)
                 {
                     Logger::warning(

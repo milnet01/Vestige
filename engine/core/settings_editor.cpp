@@ -67,6 +67,20 @@ SaveStatus SettingsEditor::commitUpdatePreferences(const UpdateSettings& updates
     return status;
 }
 
+SaveStatus SettingsEditor::commitOnboarding(const OnboardingSettings& onboarding,
+                                            const std::filesystem::path& settingsPath)
+{
+    Settings next = m_applied;
+    next.onboarding = onboarding;
+    const SaveStatus status = next.saveAtomic(settingsPath);
+    if (status == SaveStatus::Ok)
+    {
+        m_applied.onboarding = onboarding;
+    }
+    m_pending.onboarding = onboarding;
+    return status;
+}
+
 void SettingsEditor::revert()
 {
     m_pending = m_applied;
@@ -121,6 +135,24 @@ void SettingsEditor::restoreGameplayDefaults()
 {
     m_pending.gameplay = GameplaySettings{};
     pushPendingToSinks();
+}
+
+void SettingsEditor::applySafeVisualPreset()
+{
+    const PostProcessAccessibilitySettings safe = safeDefaults();
+    mutate([&safe](Settings& s)
+    {
+        PostProcessAccessibilityWire& w = s.accessibility.postProcess;
+        w.depthOfFieldEnabled  = safe.depthOfFieldEnabled;
+        w.motionBlurEnabled    = safe.motionBlurEnabled;
+        w.fogEnabled           = safe.fogEnabled;
+        w.fogIntensityScale    = safe.fogIntensityScale;
+        w.reduceMotionFog      = safe.reduceMotionFog;
+        w.volumetricFogEnabled = safe.volumetricFogEnabled;
+        w.godRaysEnabled       = safe.godRaysEnabled;
+        w.dynamicGiEnabled     = safe.dynamicGiEnabled;
+        w.reduceMotionGi       = safe.reduceMotionGi;
+    });
 }
 
 void SettingsEditor::restoreAccessibilityDefaults()

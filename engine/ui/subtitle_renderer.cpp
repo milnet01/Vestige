@@ -18,7 +18,9 @@ SubtitleStyle styleFor(SubtitleCategory category,
                        SubtitleNarratorStyle narratorStyle)
 {
     SubtitleStyle style;
-    style.plateColor = glm::vec4(0.0f, 0.0f, 0.0f, 0.5f);
+    // 85 % black: over a white scene the plate still blends dark enough for
+    // 4.5:1 text contrast (3D_E-1060, C-038). A half-clear plate did not.
+    style.plateColor = glm::vec4(0.0f, 0.0f, 0.0f, 0.85f);
     switch (category)
     {
         case SubtitleCategory::Dialogue:
@@ -134,6 +136,10 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
         line.category      = sub.category;
         line.textColor     = style.textColor;
         line.plateColor    = style.plateColor;
+        if (params.highContrast)
+        {
+            line.plateColor.a = 1.0f;  // opaque: nothing of the scene shows through
+        }
         line.textScale     = textScale;
         line.italic        = style.italic;
 

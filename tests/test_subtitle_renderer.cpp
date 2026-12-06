@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include "ui/subtitle.h"
 #include "ui/subtitle_renderer.h"
 #include "subtitle_test_helpers.h"
@@ -54,13 +55,28 @@ TEST(SubtitleRenderer, SoundCueStyleIsCyanGrey)
     EXPECT_GT(s.textColor.b,          0.8f);
 }
 
-TEST(SubtitleRenderer, PlateColorIs50PercentBlack)
+// 3D_E-1060 (C-038): at 50 % the plate blended to mid-grey over a white scene
+// (white text about 4.0:1, amber narrator text about 1.57:1, below the 4.5:1
+// the spec asks for). At 85 % or more every category clears 4.5:1 over white.
+TEST(SubtitleRenderer, PlateIsDarkEnoughForReadableCaptionsOverWhite)
 {
-    const SubtitleStyle s = styleFor(SubtitleCategory::Dialogue);
-    EXPECT_FLOAT_EQ(s.plateColor.r,   0.0f);
-    EXPECT_FLOAT_EQ(s.plateColor.g,   0.0f);
-    EXPECT_FLOAT_EQ(s.plateColor.b,   0.0f);
-    EXPECT_FLOAT_EQ(s.plateColor.a,   0.5f);
+    for (SubtitleCategory category : {SubtitleCategory::Dialogue, SubtitleCategory::Narrator,
+                                      SubtitleCategory::SoundCue})
+    {
+        const SubtitleStyle s = styleFor(category);
+        EXPECT_FLOAT_EQ(s.plateColor.r, 0.0f);
+        EXPECT_FLOAT_EQ(s.plateColor.g, 0.0f);
+        EXPECT_FLOAT_EQ(s.plateColor.b, 0.0f);
+        EXPECT_GE(s.plateColor.a, 0.85f);
+
+        // WCAG contrast of the text over a plate blended onto a white scene.
+        auto lin = [](float c) { return c <= 0.03928f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); };
+        auto lum = [&](float r, float g, float b) { return 0.2126f * lin(r) + 0.7152f * lin(g) + 0.0722f * lin(b); };
+        const float bg = 1.0f - s.plateColor.a;  // white scene under a black plate
+        const float textL = lum(s.textColor.r, s.textColor.g, s.textColor.b);
+        const float bgL = lum(bg, bg, bg);
+        EXPECT_GE((textL + 0.05f) / (bgL + 0.05f), 4.5f) << static_cast<int>(category);
+    }
 }
 
 // -- computeSubtitleLayout --

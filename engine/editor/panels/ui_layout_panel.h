@@ -19,10 +19,13 @@
 
 #include "editor/panels/i_panel.h"
 
+#include <utility>
+
 namespace Vestige
 {
 
 class UICanvas;
+class UISystem;
 struct UITheme;
 
 /// @brief Editor panel for UI-layout inspection + live theme tweaking.
@@ -36,6 +39,14 @@ public:
     ///               empty-state message in that case).
     /// @param theme  Active theme (mutable — color pickers write through).
     void draw(UICanvas* canvas, UITheme* theme);
+
+    /// @brief Draws the panel on the running game's UI: its root canvas and
+    ///        live theme (3D_E-1059). A null @a ui draws the empty state.
+    void draw(UISystem* ui);
+
+    /// @brief The canvas and theme @a ui exposes for this panel, both null
+    ///        when @a ui is null.
+    static std::pair<UICanvas*, UITheme*> runtimeTargets(UISystem* ui);
 
     /// @brief Whether the panel is currently visible.
     bool isOpen() const override { return m_open; }

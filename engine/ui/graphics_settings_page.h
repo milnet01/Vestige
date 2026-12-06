@@ -41,6 +41,7 @@ struct GraphicsSettingsPage
     UIDropdown* treeDetail       = nullptr;
     UICheckbox* vsync            = nullptr;
     UIDropdown* windowMode       = nullptr;
+    UIDropdown* language         = nullptr;  ///< Interface language (3D_E-1052).
     UIElement*  root             = nullptr;  ///< Holds every control; hidden off this page.
 };
 

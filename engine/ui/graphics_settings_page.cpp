@@ -10,6 +10,7 @@
 #include "core/settings.h"
 #include "core/settings_editor.h"
 #include "localization/localization_service.h"
+#include "localization/supported_languages.h"
 #include "systems/ui_system.h"
 #include "ui/menu_prefabs.h"
 #include "ui/settings_page_layout.h"
@@ -17,6 +18,7 @@
 #include "ui/ui_checkbox.h"
 #include "ui/ui_dropdown.h"
 #include "ui/ui_frame_hook.h"
+#include "ui/ui_notification_toast.h"
 #include "ui/ui_scroll_rows.h"
 #include "ui/ui_slider.h"
 #include "ui/ui_theme.h"
@@ -83,6 +85,7 @@ constexpr const char* kRowLabels[] = {
     "ui.settings.graphics.tree_detail",
     "ui.settings.graphics.vsync",
     "ui.settings.graphics.window_mode",
+    "ui.settings.graphics.language",
 };
 
 constexpr const char* kFooterKeys[] = {
@@ -92,6 +95,34 @@ constexpr const char* kFooterKeys[] = {
     "ui.settings.revert",
     "ui.settings.restore_defaults",
 };
+
+/// The language dropdown: one option per shipped language, valued by its code
+/// and labelled with its English name, which every bundled font draws
+/// (3D_E-1052).
+std::unique_ptr<UIDropdown> makeLanguageDropdown(const UITheme& theme, TextRenderer* text,
+                                                 int row, const char* labelKey)
+{
+    const std::vector<const char*> keys(kSupportedLanguages.size(), "");
+    auto d = makeDropdown(keys.data(), keys.size(), theme, text, row, labelKey);
+    for (std::size_t i = 0; i < kSupportedLanguages.size(); ++i)
+    {
+        d->options[i] = {kSupportedLanguages[i].code, kSupportedLanguages[i].englishName};
+    }
+    return d;
+}
+
+/// The index of @a code in kSupportedLanguages, or 0 (English) when absent.
+int languageIndexOrFirst(const std::string& code)
+{
+    for (std::size_t i = 0; i < kSupportedLanguages.size(); ++i)
+    {
+        if (code == kSupportedLanguages[i].code)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return 0;
+}
 
 /// Writes one option and marks the preset Custom (spec §4.2 *Edit*).
 template <typename Write>
@@ -126,10 +157,11 @@ GraphicsSettingsPage buildGraphicsSettingsPage(UICanvas& canvas, const UITheme& 
     auto tree      = makeDropdown(kDetailOptions, theme, text, 9, kRowLabels[9]);
     auto vsync     = makeCheckbox(theme, text, 10, kRowLabels[10]);
     auto window    = makeDropdown(kWindowOptions, theme, text, 11, kRowLabels[11]);
+    auto language  = makeLanguageDropdown(theme, text, 12, kRowLabels[12]);
 
     page = {preset.get(), scale.get(), antiAlias.get(), ao.get(), bloom.get(),
             volume.get(), terrain.get(), foliage.get(), grass.get(), tree.get(),
-            vsync.get(), window.get()};
+            vsync.get(), window.get(), language.get()};
     page.root = root.get();
 
     SettingsEditor* ed = &editor;
@@ -190,6 +222,14 @@ GraphicsSettingsPage buildGraphicsSettingsPage(UICanvas& canvas, const UITheme& 
         ed->mutate([i](Settings& s) { s.display.fullscreen = (i == 1); });
     });
 
+    page.language->onSelectionChanged.connect([ed](int i)
+    {
+        const std::size_t at = static_cast<std::size_t>(
+            std::clamp(i, 0, static_cast<int>(kSupportedLanguages.size()) - 1));
+        ed->mutate([code = std::string(kSupportedLanguages[at].code)](Settings& s)
+                   { s.localization.language = code; });
+    });
+
     // Copies pending() into the controls before they draw, every frame.
     // Inside the page's container: it runs only while the page shows.
     root->addChild(std::make_unique<UIFrameHook>([ed, page]()
@@ -207,6 +247,8 @@ GraphicsSettingsPage buildGraphicsSettingsPage(UICanvas& canvas, const UITheme& 
         page.treeDetail->selectedIndex = static_cast<int>(d.graphics.treeDetail);
         page.vsync->checked = d.vsync;
         page.windowMode->selectedIndex = d.fullscreen ? 1 : 0;
+        page.language->selectedIndex =
+            languageIndexOrFirst(ed->pending().localization.language);
     }));
 
     // Top to bottom, so Tab walks the rows downwards (3D_E-0784). An open
@@ -224,6 +266,7 @@ GraphicsSettingsPage buildGraphicsSettingsPage(UICanvas& canvas, const UITheme& 
     root->addChild(std::move(tree));
     root->addChild(std::move(vsync));
     root->addChild(std::move(window));
+    root->addChild(std::move(language));
     canvas.addElement(std::move(root));
     return page;
 }
@@ -307,9 +350,20 @@ void wireSettingsScreen(UISystem& ui, SettingsEditor& editor,
         [ed, settingsPath, active](UICanvas& canvas, const UITheme& theme, TextRenderer* text,
                                    UISystem& system)
         {
+            UISystem* uiSystem = &system;
             auto roots = std::make_shared<PageRoots>();
             SettingsMenuActions actions;
-            actions.apply           = [ed, settingsPath] { (void)ed->apply(settingsPath); };
+            actions.apply           = [ed, settingsPath, uiSystem]
+            {
+                // A toast confirms the save in the HUD (3D_E-1059).
+                if (ed->apply(settingsPath) == SaveStatus::Ok)
+                {
+                    Notification saved;
+                    saved.title = std::string(tr("ui.settings.saved"));
+                    saved.severity = NotificationSeverity::Success;
+                    uiSystem->getNotifications().push(saved);
+                }
+            };
             actions.revert          = [ed] { ed->revert(); };
             actions.restoreDefaults = [ed, active] { restorePageDefaults(*ed, *active); };
             actions.isDirty         = [ed] { return ed->isDirty(); };

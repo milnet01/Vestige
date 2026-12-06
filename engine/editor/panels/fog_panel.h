@@ -8,6 +8,7 @@
 #include "editor/panels/i_panel.h"
 #include "renderer/volumetric_fog.h"   // FogVolume / FogVolumeShape
 
+#include <cstdint>
 #include <vector>
 
 namespace Vestige
@@ -80,6 +81,10 @@ private:
     // is seeded from the renderer's current volumes (so scene-loaded volumes
     // are adopted, not clobbered). Reset each frame the panel is closed.
     bool m_syncedFromRenderer = false;
+
+    /// The renderer's fog-volume revision at the last sync or push; a different
+    /// value means another path replaced the volumes (3D_E-1063).
+    std::uint64_t m_seenVolumesRevision = 0;
 };
 
 } // namespace Vestige

@@ -326,6 +326,10 @@ private:
     ///        falls back cleanly.
     static ScreenBuilder defaultBuilderFor(GameScreen screen);
 
+    /// @brief Copies the active notifications into the HUD's toast slots and
+    ///        blanks the unused ones (3D_E-1059).
+    void syncNotificationToasts();
+
     /// @brief Rebuilds the root canvas and the top modal in place (3D_E-0024).
     void rebuildOpenScreens();
 

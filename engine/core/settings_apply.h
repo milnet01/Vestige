@@ -252,6 +252,17 @@ private:
 /// @note Subtitle size, colour-vision filter, post-process
 ///       accessibility, and photosensitive safety fields are wired
 ///       in a follow-on slice (Renderer + SubtitleQueue sinks).
+/// @brief How much of its normal sway the wind in grass, foliage and trees keeps
+///        when "Reduced motion" is on (3D_E-1060). Still a little movement, so a
+///        meadow does not look frozen, but gentle for motion-sensitive players.
+inline constexpr float kReducedMotionWindScale = 0.25f;
+
+/// @brief 1 normally; kReducedMotionWindScale under "Reduced motion".
+constexpr float windSwayScale(bool reducedMotion)
+{
+    return reducedMotion ? kReducedMotionWindScale : 1.0f;
+}
+
 void applyUIAccessibility(const AccessibilitySettings& access,
                            UIAccessibilityApplySink& sink);
 

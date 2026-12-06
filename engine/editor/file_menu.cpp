@@ -465,10 +465,34 @@ void FileMenu::setCurrentScenePath(const fs::path& path)
     m_currentScenePath = path;
 }
 
+void FileMenu::setRenderer(Renderer* renderer)
+{
+    m_renderer = renderer;
+}
+
+const FogSceneSettings* FileMenu::currentFogPtr(FogSceneSettings& storage) const
+{
+    if (!m_renderer)
+    {
+        return nullptr;
+    }
+    storage = captureFogSettings(*m_renderer);
+    return &storage;
+}
+
+void FileMenu::applyLoadedFog(const FogSceneSettings& fog)
+{
+    if (m_renderer)
+    {
+        applyFogSettings(fog, *m_renderer);
+    }
+}
+
 void FileMenu::clearSceneIdentity()
 {
     m_currentScenePath.clear();
     m_sceneMusic = MusicSceneSettings{};
+    applyLoadedFog(FogSceneSettings{});  // a new scene starts without fog (3D_E-1063)
     if (m_musicPlayer)
     {
         applyMusicSceneSettings(*m_musicPlayer, m_sceneMusic);  // stops all layers
@@ -525,9 +549,10 @@ void FileMenu::saveScene(Scene* scene)
         return;
     }
 
+    FogSceneSettings fogStorage;
     SceneSerializerResult result = SceneSerializer::saveScene(
         *scene, m_currentScenePath, *m_resources, m_foliageManager, m_terrain,
-        &m_sceneMusic);
+        &m_sceneMusic, currentFogPtr(fogStorage));
 
     if (result.success)
     {
@@ -569,12 +594,14 @@ void FileMenu::handleOpenResult(Scene* scene, Selection& selection)
     }
 
     MusicSceneSettings music;
+    FogSceneSettings fog;
     SceneSerializerResult result = SceneSerializer::loadScene(
-        *scene, selectedPath, *m_resources, m_foliageManager, m_terrain, &music);
+        *scene, selectedPath, *m_resources, m_foliageManager, m_terrain, &music, &fog);
 
     if (result.success)
     {
         m_sceneMusic = music;
+        applyLoadedFog(fog);
         if (m_musicPlayer)
         {
             applyMusicSceneSettings(*m_musicPlayer, music);
@@ -619,9 +646,10 @@ void FileMenu::handleSaveResult(Scene* scene, Selection& selection)
     m_currentScenePath = selectedPath;
     scene->setName(selectedPath.stem().string());
 
+    FogSceneSettings fogStorage;
     SceneSerializerResult result = SceneSerializer::saveScene(
         *scene, m_currentScenePath, *m_resources, m_foliageManager, m_terrain,
-        &m_sceneMusic);
+        &m_sceneMusic, currentFogPtr(fogStorage));
 
     if (result.success)
     {
@@ -696,13 +724,15 @@ void FileMenu::openRecentScene(Scene* scene, Selection& selection)
     }
 
     MusicSceneSettings music;
+    FogSceneSettings fog;
     SceneSerializerResult result = SceneSerializer::loadScene(
         *scene, m_pendingRecentPath, *m_resources, m_foliageManager, m_terrain,
-        &music);
+        &music, &fog);
 
     if (result.success)
     {
         m_sceneMusic = music;
+        applyLoadedFog(fog);
         if (m_musicPlayer)
         {
             applyMusicSceneSettings(*m_musicPlayer, music);
@@ -756,13 +786,14 @@ SceneSerializerResult FileMenu::writeAutoSave(
     const ResourceManager& resources,
     const FoliageManager* foliage,
     const Terrain* terrain,
-    const MusicSceneSettings* music)
+    const MusicSceneSettings* music,
+    const FogSceneSettings* fog)
 {
     // The one scene save path: it stages terrain side files first, commits
     // the scene file atomically, then removes the older side files. A failure
     // before the commit leaves the previous autosave as it was.
     SceneSerializerResult result = SceneSerializer::saveScene(
-        scene, autoSavePath, resources, foliage, terrain, music);
+        scene, autoSavePath, resources, foliage, terrain, music, fog);
 
     // With no terrain, saveScene sweeps nothing; clear any left by an earlier
     // autosave that had terrain.
@@ -799,8 +830,10 @@ void FileMenu::performAutoSave(const Scene& scene)
 {
     fs::path autoSavePath = getAutoSavePath();
 
+    FogSceneSettings fogStorage;
     SceneSerializerResult saved = writeAutoSave(
-        scene, autoSavePath, *m_resources, m_foliageManager, m_terrain, &m_sceneMusic);
+        scene, autoSavePath, *m_resources, m_foliageManager, m_terrain, &m_sceneMusic,
+        currentFogPtr(fogStorage));
     if (!saved.success)
     {
         Logger::warning("Auto-save: " + saved.errorMessage + " for " + autoSavePath.string());
@@ -879,13 +912,15 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
             if (scene && m_resources)
             {
                 MusicSceneSettings music;
+                FogSceneSettings fog;
                 SceneSerializerResult result = SceneSerializer::loadScene(
                     *scene, autoSavePath, *m_resources, m_foliageManager,
-                    m_terrain, &music);
+                    m_terrain, &music, &fog);
 
                 if (result.success)
                 {
                     m_sceneMusic = music;
+                    applyLoadedFog(fog);
                     if (m_musicPlayer)
                     {
                         applyMusicSceneSettings(*m_musicPlayer, music);

@@ -294,6 +294,29 @@ TEST(AccessibilitySettingsPage, LastRowStaysAboveTheFooterRule)
     EXPECT_LT(last->position.y + last->size.y, kFooterRuleY);
 }
 
+// 3D_E-1059: saving Settings pushes a toast.
+TEST(SettingsScreen, ApplyPushesASavedToast)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_apply_toast_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed())
+           + ".json");
+    SettingsEditor editor{Settings{}, {}};
+    UISystem ui;
+    wireSettingsScreen(ui, editor, path);
+    ui.pushModalScreen(GameScreen::Settings);
+    editor.mutate([](Settings& s) { s.accessibility.reducedMotion = !s.accessibility.reducedMotion; });
+    ASSERT_TRUE(ui.getNotifications().empty());
+
+    UIButton* apply = findFooterButton(ui, "ui.settings.apply");
+    ASSERT_NE(apply, nullptr);
+    apply->disabled = false;
+    apply->activate();
+    std::filesystem::remove(path);
+
+    EXPECT_FALSE(editor.isDirty());
+    EXPECT_EQ(ui.getNotifications().size(), 1u);
+}
+
 // -- Large interface scales (3D_E-0874, lane-21 settings_page_layout.h) --------
 
 // A dropdown draws theme.dropdownHeight tall, which grows with the interface
@@ -482,7 +505,7 @@ TEST(SettingsScreen, EachCategoryShowsItsOwnControls)
     f.select("ui.settings.category.display");
     order = tabOrder(f.ui);
     EXPECT_EQ(countOf<UICheckbox>(order), 4u);
-    EXPECT_EQ(countOf<UIDropdown>(order), 7u);
+    EXPECT_EQ(countOf<UIDropdown>(order), 8u);  // with the language row
 }
 
 // 3D_E-0784: Display added its rows bottom first, so Tab walked them upwards.
@@ -497,7 +520,7 @@ TEST(SettingsScreen, DisplayTabWalksTopToBottom)
             rowY.push_back(el->position.y);
         }
     }
-    ASSERT_EQ(rowY.size(), 12u);  // the Display page's twelve rows
+    ASSERT_EQ(rowY.size(), 13u);  // the Display page's thirteen rows
     EXPECT_TRUE(std::is_sorted(rowY.begin(), rowY.end()))
         << "first row visited at y " << rowY.front() << ", last at y " << rowY.back();
 }
@@ -508,7 +531,7 @@ TEST(SettingsScreen, ReopeningStartsOnDisplay)
     f.select("ui.settings.category.audio");
     f.ui.popModalScreen();
     f.ui.pushModalScreen(GameScreen::Settings);
-    EXPECT_EQ(countOf<UIDropdown>(tabOrder(f.ui)), 7u);
+    EXPECT_EQ(countOf<UIDropdown>(tabOrder(f.ui)), 8u);
 }
 
 TEST(SettingsScreen, RestoreDefaultsResetsOnlyTheActivePage)

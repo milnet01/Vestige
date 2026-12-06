@@ -6,8 +6,10 @@
 #include "core/accessibility_wire_strings.h"
 #include "core/settings.h"
 #include "core/settings_editor.h"
+#include "localization/localization_service.h"
 #include "ui/settings_page_layout.h"
 #include "ui/ui_canvas.h"
+#include "ui/ui_button.h"
 #include "ui/ui_checkbox.h"
 #include "ui/ui_dropdown.h"
 #include "ui/ui_frame_hook.h"
@@ -70,7 +72,10 @@ constexpr const char* kRowLabels[] = {
     "ui.settings.accessibility.god_rays",
     "ui.settings.accessibility.dynamic_gi",
     "ui.settings.accessibility.freeze_gi",
+    "ui.settings.accessibility.safe_preset",
 };
+
+constexpr const char* kSafePresetButtonKey = "ui.settings.accessibility.safe_preset_apply";
 
 template <std::size_t N>
 std::string valueAt(const std::array<const char*, N>& values, int index)
@@ -122,6 +127,18 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     auto dynamicGi     = makeCheckbox(theme, text, 11, kRowLabels[11]);
     auto freezeGi      = makeCheckbox(theme, text, 12, kRowLabels[12]);
 
+    // One click to the safe visual preset (3D_E-1060): the row label on the
+    // left, the button on the right.
+    auto safePreset = std::make_unique<UIButton>();
+    safePreset->label        = std::string(tr(kSafePresetButtonKey));
+    safePreset->position     = {kControlX, rowY(13, theme)};
+    safePreset->size         = {320.0f, 40.0f};
+    safePreset->style        = UIButtonStyle::DEFAULT;
+    safePreset->theme        = &theme;
+    safePreset->textRenderer = text;
+    safePreset->accessible().label = std::string(tr(kRowLabels[13]));
+    page.safePreset = safePreset.get();
+
     page.interfaceScale     = scale.get();
     page.highContrast       = highContrast.get();
     page.reducedMotion      = reducedMotion.get();
@@ -137,6 +154,7 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     page.freezeLighting     = freezeGi.get();
 
     SettingsEditor* ed = &editor;
+    page.safePreset->onClick.connect([ed] { ed->applySafeVisualPreset(); });
     page.interfaceScale->onSelectionChanged.connect([ed](int i)
     {
         ed->mutate([v = valueAt(kUiScaleWireStrings, i)](Settings& s) { s.accessibility.uiScalePreset = v; });
@@ -206,6 +224,7 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     root->addChild(std::move(godRays));
     root->addChild(std::move(dynamicGi));
     root->addChild(std::move(freezeGi));
+    root->addChild(std::move(safePreset));
     canvas.addElement(std::move(root));
     return page;
 }
@@ -213,6 +232,7 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
 std::vector<std::string_view> accessibilitySettingsPageKeys()
 {
     std::vector<std::string_view> keys(std::begin(kRowLabels), std::end(kRowLabels));
+    keys.push_back(kSafePresetButtonKey);
     keys.insert(keys.end(), std::begin(kScaleOptions), std::end(kScaleOptions));
     keys.insert(keys.end(), std::begin(kSubtitleSizeOptions), std::end(kSubtitleSizeOptions));
     keys.insert(keys.end(), std::begin(kColourVisionOptions), std::end(kColourVisionOptions));
