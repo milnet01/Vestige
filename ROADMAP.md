@@ -13397,7 +13397,7 @@ until every batch is done.
     bounces (it may stop after two on convergence), all during loading.
     Fix: Time it first; if large, save the baked grid to disk or move
     the SH projection to the GPU.
-  - C-325 — security hardening; details private until fixed (SECURITY.md).
+  - C-325 — security hardening; fixed 2026-12-06 (git log --grep=C-325).
   - C-340 — security hardening; fixed 2026-12-06 (git log --grep=C-340).
   - C-367 app/CMakeLists.txt:40 — cmake --install installs a desktop
     file naming Icon=vestige and MimeType=application/x-vestige-scene,
@@ -14983,7 +14983,7 @@ until every batch is done.
     time accessor each read and store their own copy of the timestamps.
     Fix: Share one immutable timestamp array per input accessor.
   - C-689 — security hardening; fixed 2026-12-06 (git log --grep=C-689).
-  - C-695 — security hardening; details private until fixed (SECURITY.md).
+  - C-695 — security hardening; fixed 2026-12-06 (git log --grep=C-695).
   - C-711 — security hardening; fixed 2026-12-06 (git log --grep=C-711).
   - X-02 engine/resource/lru_cache.h:65 — insertAndEnforceCache pushes a
     new order node and overwrites the map entry without checking for an
@@ -15302,8 +15302,8 @@ until every batch is done.
     body was grown by append without a reserve. Fix: Reserve from the
     known asset size and move a single buffer into the result, which
     needs matching body and result types.
-  - C-693 — security hardening; details private until fixed (SECURITY.md).
-  - C-694 — security hardening; details private until fixed (SECURITY.md).
+  - C-693 — security hardening; fixed 2026-12-06 (git log --grep=C-693).
+  - C-694 — security hardening; fixed 2026-12-06 (git log --grep=C-694).
   **Layman:** Small code problems found in the updater, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -15360,9 +15360,9 @@ until every batch is done.
     every writer of m_dataPoints increments, and compare that instead
     (this includes the in-place edits in the ...
   - C-335 — security hardening; fixed 2026-12-06 (git log --grep=C-335).
-  - C-336 — security hardening; details private until fixed (SECURITY.md).
+  - C-336 — security hardening; fixed 2026-12-06 (git log --grep=C-336).
   - C-358 — security hardening; fixed 2026-12-06 (git log --grep=C-358).
-  - C-359 — security hardening; details private until fixed (SECURITY.md).
+  - C-359 — security hardening; fixed 2026-12-06 (git log --grep=C-359).
   - C-360 — security hardening; fixed 2026-12-06 (git log --grep=C-360).
   - C-586 tools/formula_workbench/async_driver.cpp:240 — Between
     cancel() loading the pid and calling kill(), the worker can clear
