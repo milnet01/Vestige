@@ -25,6 +25,22 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-06 Fixed — quit, start, install and open a scene work as promised (3D_E-1046, 3D_E-1047, 3D_E-1048, 3D_E-1049, 3D_E-1050, 3D_E-1066)
+
+- **Quit to Desktop, the main-menu Quit and Esc on the main menu close
+  the game**; before, the menu vanished and the game kept running.
+- **New Walkthrough and Continue start the walkthrough** instead of
+  leaving a frozen meadow.
+- **Pause-menu Save, Save As and Load are greyed out** until saving
+  exists, and Save no longer shows an F5 hint (F5 toggles bloom).
+- **An installed copy finds its assets and its sound library.**
+  `cmake --install` now puts the assets in `share/vestige`, the OpenAL
+  library in `lib`, and the icon and a scene file type in `share`, and
+  installs no third-party headers or static libraries.
+- **Opening a `.scene` file from the desktop loads it in the editor**:
+  one plain path on the command line is taken as the scene.
+- **The main menu no longer names a chapter** that the public build lacks.
+
 ### 2026-12-06 Security — files the engine and the Workbench create are private and cleaned up (3D_E-1264, 3D_E-1292, 3D_E-1298, 3D_E-1299)
 
 - **Log files are readable by their owner only**, on Linux, and only

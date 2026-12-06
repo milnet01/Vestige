@@ -67,7 +67,7 @@ void buildPauseMenu(UICanvas& canvas,
 ///        each pause button's `onClick` signal to `UISystem::applyIntent`:
 ///        Resume → `Resume`, Settings → `OpenSettings`, Quit to Main →
 ///        `QuitToMain`, Quit to Desktop → `QuitToDesktop`. Save / Save As /
-///        Load stay inert (per-game save-system concern).
+///        Load are disabled until a save system exists.
 void buildPauseMenu(UICanvas& canvas,
                      const UITheme& theme,
                      TextRenderer* textRenderer,

@@ -204,3 +204,44 @@ TEST(MenuPrefabs, MenusShowTheRealVersionAndNoPlaceholderData)
     }
     EXPECT_TRUE(versionShown) << "the main menu does not show the engine's version";
 }
+
+// 3D_E-1048 / C-264 — Save, Save As and Load do nothing until a save system
+// exists, so they must look and act disabled, and F5 (bloom) is not Save.
+TEST(MenuPrefabs, PauseSaveAndLoadAreDisabledAndCarryNoF5Hint)
+{
+    UITheme  theme = UITheme::defaultTheme();
+    UICanvas pause;
+    buildPauseMenu(pause, theme, nullptr);
+
+    std::vector<const UIButton*> buttons;
+    for (size_t i = 0; i < pause.getElementCount(); ++i)
+    {
+        if (const auto* b = dynamic_cast<const UIButton*>(pause.getElementAt(i)))
+        {
+            buttons.push_back(b);
+        }
+    }
+    ASSERT_EQ(buttons.size(), 7u);  // Resume, Save, Save As, Load, Settings, Quit to Main, Quit to Desktop
+    for (size_t i = 0; i < buttons.size(); ++i)
+    {
+        const bool inert = (i >= 1 && i <= 3);
+        EXPECT_EQ(buttons[i]->disabled, inert) << "button " << i << " (" << buttons[i]->label << ")";
+        EXPECT_FALSE(buttons[i]->shortcut.present && buttons[i]->shortcut.text == "F5")
+            << "button " << i << " claims F5, which toggles bloom";
+    }
+}
+
+// 3D_E-1066 — the public build has no Tabernacle chapter to announce.
+TEST(MenuPrefabs, MainMenuNamesNoChapter)
+{
+    UITheme  theme = UITheme::defaultTheme();
+    UICanvas main;
+    buildMainMenu(main, theme, nullptr);
+    for (const std::string& text : labelTexts(main))
+    {
+        for (const char* banned : {"CHAPTER", "TABERNACLE", "Tabernacle", "menu.chapter"})
+        {
+            EXPECT_EQ(text.find(banned), std::string::npos) << "main menu label: " << text;
+        }
+    }
+}

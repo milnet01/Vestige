@@ -31,7 +31,15 @@ add_dependencies(vestige editor_launcher)
 # Install layout (only invoked via `cmake --install` / CPack):
 #   ${prefix}/bin/vestige
 #   ${prefix}/bin/vestige-editor
+#   ${prefix}/lib/libopenal.so.*   (the one shared library built from external/)
 #   ${prefix}/share/applications/vestige-editor.desktop
+#   ${prefix}/share/icons/hicolor/512x512/apps/vestige.png
+#   ${prefix}/share/mime/packages/vestige-scene.xml
+#   ${prefix}/share/vestige/assets/   (component vestige_assets; where
+#       engine/utils/asset_locator.cpp looks for `<prefix>/bin/../share/vestige/assets`)
+# The assets are the build tree's merged copy, so build `copy_assets` (part of
+# ALL) before installing. Third-party dependencies install nothing: the
+# top-level CMakeLists.txt adds external/ with EXCLUDE_FROM_ALL.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(TARGETS vestige RUNTIME DESTINATION bin)
     install(PROGRAMS ${CMAKE_SOURCE_DIR}/packaging/vestige-editor.sh
@@ -39,4 +47,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             RENAME vestige-editor)
     install(FILES ${CMAKE_SOURCE_DIR}/packaging/vestige-editor.desktop
             DESTINATION share/applications)
+    install(FILES ${CMAKE_SOURCE_DIR}/packaging/vestige.png
+            DESTINATION share/icons/hicolor/512x512/apps)
+    install(FILES ${CMAKE_SOURCE_DIR}/packaging/vestige-scene.xml
+            DESTINATION share/mime/packages)
+    # OpenAL Soft is built here as a shared library (LGPL, so never static) and
+    # the binary loads it at run time: ship it, and let the binary find it.
+    install(TARGETS OpenAL LIBRARY DESTINATION lib NAMELINK_SKIP)
+    set_target_properties(vestige PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+    install(DIRECTORY ${CMAKE_BINARY_DIR}/bin/assets
+            DESTINATION share/vestige
+            COMPONENT vestige_assets)
 endif()

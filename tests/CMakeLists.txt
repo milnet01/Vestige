@@ -820,6 +820,18 @@ if(Python3_FOUND)
         )
         set_tests_properties(ProcessLockedScenePathKeepsTheDemo PROPERTIES
                              SKIP_RETURN_CODE 77 LABELS process TIMEOUT 330)
+        # An installed copy loads its libraries, has the asset-install rule and
+        # ships no third-party files (3D_E-1049). Does not install the assets.
+        add_test(
+            NAME ProcessInstalledCopyHasItsAssets
+            COMMAND Python3::Interpreter -I
+                    ${CMAKE_CURRENT_SOURCE_DIR}/process/install_layout.py
+                    ${CMAKE_COMMAND}
+                    ${CMAKE_BINARY_DIR}
+                    ${CMAKE_CURRENT_BINARY_DIR}/process/install_layout
+        )
+        set_tests_properties(ProcessInstalledCopyHasItsAssets PROPERTIES
+                             LABELS process TIMEOUT 300)
     endif()
 else()
     message(WARNING

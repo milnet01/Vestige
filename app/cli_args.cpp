@@ -113,7 +113,7 @@ void printUsage(const char* argv0)
     std::cout
         << "Vestige — 3D exploration engine\n"
         << "\n"
-        << "Usage: " << argv0 << " [OPTIONS]\n"
+        << "Usage: " << argv0 << " [OPTIONS] [SCENE]\n"
         << "\n"
         << "With no options the editor opens on the built-in demo scene.\n"
         << "\n"
@@ -132,6 +132,9 @@ void printUsage(const char* argv0)
         << "                          is resolved against the current\n"
         << "                          directory first, then\n"
         << "                          <assets>/scenes/PATH.\n"
+        << "  SCENE                   A bare .scene path, the same as\n"
+        << "                          --scene SCENE (what a file manager\n"
+        << "                          passes when it opens a scene).\n"
         << "  --assets PATH           Override the asset directory\n"
         << "                          (default: \"assets\").\n"
         << "  --bake-acoustics PATH   Load the scene at PATH, bake its\n"
@@ -377,6 +380,19 @@ bool parseArgs(int argc, char* argv[], EngineConfig& config, int& exitCode)
         {
             config.materialDemo = true;
             Logger::info("Material-test-cube demo scene requested via CLI");
+        }
+        else if (arg[0] != '-' && arg[0] != '\0')
+        {
+            // 3D_E-1050 — a bare path is the startup scene: the desktop entry
+            // runs `vestige-editor %f`, so a file manager hands over a path
+            // alone. Two scenes are as much an error as two --scene options.
+            if (!config.startupScene.empty())
+            {
+                std::cerr << "A startup scene was already given; cannot also open: " << arg << "\n";
+                exitCode = 2;
+                return false;
+            }
+            config.startupScene = arg;
         }
         else
         {

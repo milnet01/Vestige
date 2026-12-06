@@ -211,6 +211,12 @@ private:
     ///        where the editor owns it.
     void syncCursorToGameScreen();
 
+    /// @brief Acts on the game screen once per frame: ends the main loop when
+    ///        the screen is `Exiting` (3D_E-1046) and sends the follow-up
+    ///        intent a screen asks for, so `Loading` reaches `Playing`
+    ///        (3D_E-1047). Does nothing without game screens.
+    void tickGameScreens();
+
     void setupDemoScene();          ///< Default: natural meadow benchmark scene (3D_E-0027).
     /// @brief Reshapes the terrain into rolling meadow hills + carves the pond.
     ///        Split out of setupDemoScene() because the terrain heightmap is only

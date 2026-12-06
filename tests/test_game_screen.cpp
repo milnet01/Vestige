@@ -322,3 +322,44 @@ TEST(GameScreenLabels, EveryIntentHasNonEmptyLabel)
         EXPECT_GT(std::string(label).length(), 0u);
     }
 }
+
+// 3D_E-1046 — reaching Exiting must end the run; nothing else may.
+TEST(GameScreenFollowUp, OnlyExitingEndsTheRun)
+{
+    for (auto screen : kAllScreens)
+    {
+        EXPECT_EQ(gameScreenEndsRun(screen), screen == GameScreen::Exiting)
+            << gameScreenLabel(screen);
+    }
+}
+
+TEST(GameScreenFollowUp, EveryQuitIntentLeadsToAScreenThatEndsTheRun)
+{
+    EXPECT_TRUE(gameScreenEndsRun(applyGameScreenIntent(GameScreen::MainMenu, GameScreenIntent::QuitToDesktop)));
+    EXPECT_TRUE(gameScreenEndsRun(applyGameScreenIntent(GameScreen::Paused,   GameScreenIntent::QuitToDesktop)));
+}
+
+// 3D_E-1047 — Loading has no sender of LoadingComplete, so New Walkthrough
+// and Continue stranded the player on a frozen scene.
+TEST(GameScreenFollowUp, LoadingSendsLoadingCompleteAndLeadsToPlaying)
+{
+    for (auto intent : {GameScreenIntent::NewWalkthrough, GameScreenIntent::Continue})
+    {
+        const GameScreen loading = applyGameScreenIntent(GameScreen::MainMenu, intent);
+        ASSERT_EQ(loading, GameScreen::Loading);
+        const auto next = gameScreenAutoIntent(loading);
+        ASSERT_TRUE(next.has_value());
+        EXPECT_EQ(applyGameScreenIntent(loading, *next), GameScreen::Playing);
+    }
+}
+
+TEST(GameScreenFollowUp, OtherScreensWaitForThePlayer)
+{
+    for (auto screen : kAllScreens)
+    {
+        if (screen != GameScreen::Loading)
+        {
+            EXPECT_FALSE(gameScreenAutoIntent(screen).has_value()) << gameScreenLabel(screen);
+        }
+    }
+}

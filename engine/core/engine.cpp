@@ -1502,6 +1502,25 @@ void Engine::syncCursorToGameScreen()
     m_controller->setEnabled(!menu);
 }
 
+void Engine::tickGameScreens()
+{
+    if (!m_enableGameScreens || m_uiSystem == nullptr)
+    {
+        return;
+    }
+    const GameScreen current = m_uiSystem->getCurrentScreen();
+    if (gameScreenEndsRun(current))
+    {
+        Logger::info("Game screen is Exiting: closing the game");
+        m_isRunning = false;
+        return;
+    }
+    if (const auto next = gameScreenAutoIntent(current))
+    {
+        m_uiSystem->applyIntent(*next);
+    }
+}
+
 bool Engine::bakeActiveSceneAcoustics()
 {
     ReverbSystem* reverb = m_systemRegistry.getSystem<ReverbSystem>();
@@ -1700,6 +1719,9 @@ void Engine::run()
 
         // 2. Window — poll OS events
         m_window->pollEvents();
+
+        // A screen asked the game to end, or to move on (Loading → Playing).
+        tickGameScreens();
 
         // Start ImGui frame early (so editor camera can read ImGui IO state)
         if (m_editor)

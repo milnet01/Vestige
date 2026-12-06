@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026 Anthony Schemel -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- shared-mime-info definition for Vestige scene files. Installed to
+     <prefix>/share/mime/packages/ so a file manager knows what a .scene is
+     and offers "Vestige Editor" (vestige-editor.desktop, MimeType=). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-vestige-scene">
+    <comment>Vestige scene</comment>
+    <glob pattern="*.scene"/>
+  </mime-type>
+</mime-info>

@@ -107,15 +107,15 @@ void buildMainMenuImpl(UICanvas& canvas, const UITheme& theme,
                                   {1920 - 96 - 280, 56}, 0.22f, theme.textSecondary, textRenderer));
     canvas.addElement(makePanel({96, 86}, {1920 - 192, 1}, theme.rule));
 
-    // Left column — wordmark + chapter caption.
+    // Left column — tagline + wordmark.
     canvas.addElement(makeLabel(std::string(Vestige::tr("ui.menu.tagline")),
                                   {96, 220}, 0.22f, theme.textSecondary, textRenderer));
     auto wordmark = makeLabel("Vestige",  // i18n-exempt: product name
                                 {96, 244}, 1.4f, theme.textPrimary, textRenderer);
     wordmark->size = {720, 168};
     canvas.addElement(std::move(wordmark));
-    canvas.addElement(makeLabel(std::string(Vestige::tr("ui.menu.chapter")),
-                                  {96, 420}, 0.22f, glm::vec3(theme.accent), textRenderer));
+    // No chapter caption: the public build has no chapter content to name
+    // (3D_E-1066); a caption returns when the loaded scene supplies one.
 
     // Menu buttons — vertical stack at left:96, top:520. Each item carries an
     // optional intent; Templates is intentionally null (per-game concern).
@@ -227,11 +227,11 @@ void buildPauseMenuImpl(UICanvas& canvas, const UITheme& theme,
         UIButtonStyle    style;
         const char*      shortcut;    // nullable
         GameScreenIntent intent;
-        bool             hasIntent;   // Save / Save As / Load stay inert.
+        bool             hasIntent;   // Save / Save As / Load: no save system yet, so disabled (3D_E-1048).
     };
     const PauseItem items[] = {
         {"ui.pause.resume",         UIButtonStyle::PRIMARY, "ESC", GameScreenIntent::Resume,        true},
-        {"ui.pause.save",           UIButtonStyle::DEFAULT, "F5",  GameScreenIntent::OpenMainMenu,  false},
+        {"ui.pause.save",           UIButtonStyle::DEFAULT, nullptr, GameScreenIntent::OpenMainMenu, false},
         {"ui.pause.save_as",        UIButtonStyle::DEFAULT, nullptr, GameScreenIntent::OpenMainMenu, false},
         {"ui.pause.load",           UIButtonStyle::DEFAULT, nullptr, GameScreenIntent::OpenMainMenu, false},
         {"ui.pause.settings",       UIButtonStyle::DEFAULT, nullptr, GameScreenIntent::OpenSettings, true},
@@ -255,6 +255,10 @@ void buildPauseMenuImpl(UICanvas& canvas, const UITheme& theme,
         if (it.hasIntent)
         {
             wireIntent(b.get(), uiSystem, it.intent);
+        }
+        else
+        {
+            b->disabled = true;
         }
         canvas.addElement(std::move(b));
         by += btnH + btnGap;

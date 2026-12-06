@@ -157,6 +157,34 @@ TEST(CliArgs, SceneFlagTakesPathValue)
     EXPECT_EQ(r.config.startupScene, "my.scene");
 }
 
+TEST(CliArgs, OneBarePathIsTheStartupScene)
+{
+    // 3D_E-1050 — the desktop entry runs `vestige-editor %f`, which hands the
+    // editor a bare path, not `--scene PATH`.
+    auto r = run({"/home/me/walk.scene"});
+    EXPECT_TRUE(r.ok);
+    EXPECT_EQ(r.config.startupScene, "/home/me/walk.scene");
+}
+
+TEST(CliArgs, BarePathWorksBesideOptions)
+{
+    auto r = run({"--player", "walk.scene"});
+    EXPECT_TRUE(r.ok);
+    EXPECT_EQ(r.config.startupScene, "walk.scene");
+    EXPECT_TRUE(r.config.enableGameScreens);
+}
+
+TEST(CliArgs, TwoScenePathsAreAnError)
+{
+    auto bareTwice = run({"a.scene", "b.scene"});
+    EXPECT_FALSE(bareTwice.ok);
+    EXPECT_EQ(bareTwice.exitCode, 2);
+
+    auto mixed = run({"--scene", "a.scene", "b.scene"});
+    EXPECT_FALSE(mixed.ok);
+    EXPECT_EQ(mixed.exitCode, 2);
+}
+
 TEST(CliArgs, TestFailAfterWindowIsOffUnlessGiven)
 {
     EXPECT_FALSE(run({}).config.testFailAfterWindow);

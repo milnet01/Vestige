@@ -121,8 +121,11 @@ endif()
 # Option to build tests
 option(VESTIGE_BUILD_TESTS "Build unit tests" ON)
 
-# Fetch third-party dependencies
-add_subdirectory(external)
+# Fetch third-party dependencies. EXCLUDE_FROM_ALL keeps their install rules out
+# of `cmake --install`: they are linked into the engine, not shipped on their
+# own (Jolt, FreeType, Recast... would otherwise land in the prefix; 3D_E-1049).
+# What the engine links is still built, as a dependency of its targets.
+add_subdirectory(external EXCLUDE_FROM_ALL)
 
 # Engine library
 add_subdirectory(engine)

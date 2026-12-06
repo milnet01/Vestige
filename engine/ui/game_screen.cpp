@@ -118,4 +118,18 @@ bool suppressesWorldInput(GameScreen screen)
     return screen != GameScreen::Playing;
 }
 
+bool gameScreenEndsRun(GameScreen screen)
+{
+    return screen == GameScreen::Exiting;
+}
+
+std::optional<GameScreenIntent> gameScreenAutoIntent(GameScreen screen)
+{
+    if (screen == GameScreen::Loading)
+    {
+        return GameScreenIntent::LoadingComplete;
+    }
+    return std::nullopt;
+}
+
 } // namespace Vestige

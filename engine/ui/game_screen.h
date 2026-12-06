@@ -49,6 +49,8 @@
 ///       slice 12.2.
 #pragma once
 
+#include <optional>
+
 namespace Vestige
 {
 
@@ -127,5 +129,16 @@ bool isWorldSimulationSuspended(GameScreen screen);
 /// modal / cursor state; this predicate is about the *screen*
 /// rather than the widget under the cursor.
 bool suppressesWorldInput(GameScreen screen);
+
+/// @brief True when the engine must stop its main loop on reaching the
+///        screen: only `Exiting`, the terminal sink (3D_E-1046).
+bool gameScreenEndsRun(GameScreen screen);
+
+/// @brief The intent the engine sends itself once a screen is up, or
+///        `std::nullopt` when the screen waits for the player.
+///
+/// `Loading` answers `LoadingComplete`: the scene is already built when the
+/// menu is shown, so there is nothing more to arm (3D_E-1047).
+std::optional<GameScreenIntent> gameScreenAutoIntent(GameScreen screen);
 
 } // namespace Vestige
