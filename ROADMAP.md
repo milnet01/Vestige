@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1359 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1360 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9440,7 +9440,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1054] **IK, animation state machines, rigid bodies and joints are live in the engine.**
+- ✅ [3D_E-1054] **IK, animation state machines, rigid bodies and joints are live in the engine.**
   Review type: Codebase. Finding D-11 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
@@ -9453,7 +9453,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1055] **The editor has an Add Component button.**
+- ✅ [3D_E-1055] **The editor has an Add Component button.**
   Review type: Codebase. Finding D-12 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What:
@@ -17837,6 +17837,20 @@ until every batch is done.
   Kind: chore.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
+
+- 📋 [3D_E-1360] **The two-bone IK solver reaches a target in a straight chain.**
+  Found while wiring IKComponent (3D_E-1054, 2026-12-06): in
+  tests/test_physics_animation_components.cpp IkMovesTheEndJointToTheTarget,
+  the end joint of a straight three-joint chain ends 0.41 units short of a
+  reachable target. The test checks only that it moves closer. Find why
+  (pole vector, or the straight-chain case) and tighten the test to the
+  solver tolerance.
+  Done when: a test that asserts the reach within tolerance fails before
+  the fix and passes after.
+  **Layman:** Arm or leg reaching (IK) stops a little short of its target in some poses.
+  Kind: fix.
+  Source: batch2-2026-12-06.
+  Lanes: engine.
 
 ## 0.3.0 — An editor a builder can use
 
