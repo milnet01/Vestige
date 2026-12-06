@@ -9311,7 +9311,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1046] **Quit to Desktop, the main-menu Quit and Esc on the main menu close the game.**
+- ✅ [3D_E-1046] **Quit to Desktop, the main-menu Quit and Esc on the main menu close the game.**
   Review type: Codebase. Finding D-02 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: log `[UISystem] QuitToDesktop: Paused -> Exiting` (and `MainMenu
@@ -9329,7 +9329,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1047] **New Walkthrough and Continue in the main menu start the walkthrough.**
+- ✅ [3D_E-1047] **New Walkthrough and Continue in the main menu start the walkthrough.**
   Review type: Codebase. Finding D-03 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: log `NewWalkthrough: MainMenu -> Loading`; the menu disappears
@@ -9344,7 +9344,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1048] **Pause-menu Save, Save As and Load work.**
+- ✅ [3D_E-1048] **Pause-menu Save, Save As and Load work.**
   Review type: Codebase. Finding D-04 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: the button highlights; no log line, no file, no message.
@@ -9358,7 +9358,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1049] **An installed copy of the engine finds its assets and opens normally.**
+- ✅ [3D_E-1049] **An installed copy of the engine finds its assets and opens normally.**
   Review type: Codebase. Finding D-05 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: a "pick a folder" file dialog instead of the editor.
@@ -9375,7 +9375,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1050] **Opening a .scene file from the desktop loads it in the editor.**
+- ✅ [3D_E-1050] **Opening a .scene file from the desktop loads it in the editor.**
   Review type: Codebase. Finding D-06 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: exit 2, `Unknown argument: …/foo.scene`.
@@ -9595,7 +9595,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1066] **The main menu does not name a chapter the public build lacks.**
+- ✅ [3D_E-1066] **The main menu does not name a chapter the public build lacks.**
   Review type: Codebase. Finding D-23 in
   docs/private/reviews/2026-12-03/03-verify-delivery.md.
   What: "CHAPTER I THE TABERNACLE" (assets/localization/en.json:9) over
