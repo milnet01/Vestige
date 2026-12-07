@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1365 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1367 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -18115,6 +18115,35 @@ until every batch is done.
   Kind: perf.
   Source: full-review-2026-12-03 (U-P01-6).
   Lanes: renderer.
+
+- 🚧 [3D_E-1366] **The editor is silent in Edit mode; scene sound plays only in Play mode.**
+  User request 2026-12-07: sound started while editing. Decided: scene
+  sound (autoPlay sources, ambient, music, footsteps, impacts) runs only in
+  PLAY; leaving PLAY stops it and re-arms autoPlay; the Audio panel preview
+  still plays; with no editor nothing changes. Built uncommitted in the
+  working tree (ScenePlaybackChangedEvent, core/scene_playback_gate.h,
+  Editor::setEventBus, engine.cpp hookup); copy in the batch6 scratch
+  folder (editor-silence-wip.patch). 2 of 4 tests red/green; the two
+  autoPlay tests in tests/test_scene_playback_edit_silence.cpp segfault
+  (null at 0x4c) even on the fix and hang the ctest shard. Done when all
+  four are red on their mutation and green on the fix, and ctest -LE perf
+  passes.
+  **Layman:** Opening the editor no longer starts the scene's sounds; they play when you press Play and stop when you leave it.
+  Kind: fix.
+  Source: user-2026-12-07.
+  Lanes: engine.
+
+- 📋 [3D_E-1367] **Physics is paused in Edit mode, and leaving Play puts every object back where it was.**
+  User decision 2026-12-07 (asked with options; chose pause + restore,
+  as Unity and Unreal do). Today Jolt and PhysicsSceneSync step in EDIT
+  (engine.cpp physics update has no mode check). Needs: no physics step in
+  EDIT; a scene snapshot on entering PLAY and a restore on leaving it.
+  Can build on ScenePlaybackChangedEvent from the editor-silence item.
+  Check spec-format.md section 1 first: the snapshot may need a spec.
+  **Layman:** While you edit, nothing falls or rolls; a test run in Play no longer moves things in your level for good.
+  Kind: feature.
+  Source: user-2026-12-07.
+  Lanes: engine.
 
 ## 0.3.0 — An editor a builder can use
 
