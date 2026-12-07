@@ -9676,7 +9676,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1070] **Opening a scene with --scene no longer adds the meadow's pond and props.**
+- ✅ [3D_E-1070] **Opening a scene with --scene no longer adds the meadow's pond and props.**
   Review type: Codebase. Finding C-019 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/core/engine.cpp:1361.
@@ -9692,12 +9692,13 @@ until every batch is done.
   setupDemoScene when startupScene is set.
   Part of delivery failure D-24.
   Done when: a test fails before the fix and passes after.
+  Fixed by 3D_E-1067 (5ce70f6); review 2026-12-03 batch 3.
   **Layman:** A scene opened from the command line shows a pond, rocks and logs that were never in it.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1071] **Choosing the demo scene in the first-run wizard gives the full meadow.**
+- ✅ [3D_E-1071] **Choosing the demo scene in the first-run wizard gives the full meadow.**
   Review type: Codebase. Finding C-020 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/core/engine.cpp:538.
@@ -9713,12 +9714,13 @@ until every batch is done.
   is initialised, and reset m_terrainEnabled to true.
   Part of delivery failure D-24.
   Done when: a test fails before the fix and passes after.
+  Fixed by 3D_E-1067 (5ce70f6); review 2026-12-03 batch 3.
   **Layman:** The wizard's demo scene is nearly empty, with just sky and sun and no pond or props.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1072] **Restore All Defaults keeps accessibility settings such as UI scale and high contrast.**
+- ✅ [3D_E-1072] **Restore All Defaults keeps accessibility settings such as UI scale and high contrast.**
   Review type: Codebase. Finding C-022 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/core/settings_editor.cpp:146.
@@ -9734,6 +9736,7 @@ until every batch is done.
   Fix: Save and restore m_pending.accessibility (and updates) across the
   reset, as onboarding already is.
   Done when: a test fails before the fix and passes after.
+  Fixed in c9c0bf1 (batch 3); SettingsEditor test.
   **Layman:** A low-vision user who clicks Restore All Defaults loses their large UI scale and high-contrast mode.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10339,7 +10342,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1104] **One mistyped value in settings.json no longer resets every setting.**
+- ✅ [3D_E-1104] **One mistyped value in settings.json no longer resets every setting.**
   Review type: Codebase. Finding C-056 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/core/settings.cpp:1093.
@@ -10354,6 +10357,7 @@ until every batch is done.
   Fix: Write a .corrupt (or .bak) copy for every non-Ok load status, and
   ideally catch type errors per field instead of per file.
   Done when: a test fails before the fix and passes after.
+  Fixed in c9c0bf1 (batch 3).
   **Layman:** A single wrong value in the settings file silently resets all your settings and the wizard returns.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10991,7 +10995,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1139] **One wrongly typed key binding in settings.json no longer discards all settings.**
+- ✅ [3D_E-1139] **One wrongly typed key binding in settings.json no longer discards all settings.**
   Review type: Codebase. Finding C-091 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/input/input_bindings_wire.cpp:27.
@@ -11005,6 +11009,7 @@ until every batch is done.
   Fix: Check is_string()/is_number_integer() before reading each field
   and fall back to the default.
   Done when: a test fails before the fix and passes after.
+  Fixed in c9c0bf1 (batch 3).
   **Layman:** One bad key binding makes the engine ignore all your saved settings.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11081,7 +11086,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1144] **Find out whether a minimised editor window breaks ImGui, and fix it if so.**
+- ✅ [3D_E-1144] **Find out whether a minimised editor window breaks ImGui, and fix it if so.**
   Review type: Codebase. Finding U-B01-4 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/core/engine.cpp:2087.
@@ -11093,6 +11098,7 @@ until every batch is done.
   Fix: Move the minimised check above prepareFrame and beginFrame, or
   end both frames before the continue.
   Done when: a test fails before the fix and passes after.
+  Fixed in c9c0bf1 (batch 3).
   **Layman:** The editor might stop on an error or misbehave while its window is minimised.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11180,6 +11186,8 @@ until every batch is done.
   Fix: Under 3D_E-S0163, keep several readbacks in flight or project on
   the GPU so probes do not each force a sync.
   Done when: a test fails before the fix and passes after.
+  Batch 3 (2026-12-07): left open; needs a bake profile on a quiet
+  machine before any change.
   **Layman:** The opt-in Tabernacle scene takes longer to load than needed.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11580,6 +11588,7 @@ until every batch is done.
   Fix: Parse files and decode images on JobSystem workers, then do GL
   uploads and instantiation on the main thread in the same order.
   Done when: a test fails before the fix and passes after.
+  Batch 3 (2026-12-07): left open; needs a load-time profile first.
   **Layman:** Launching the default scene takes longer while models load one by one.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12050,12 +12059,14 @@ until every batch is done.
   after tracing every writer of transforms, active flags, mesh bounds
   and trees.
   Done when: a test fails before the fix and passes after.
+  Batch 3 (2026-12-07): left open; needs a frame profile and every
+  transform writer traced.
   **Layman:** Processor time is spent every frame hashing an unchanged scene's colliders.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1201] **The legacy controller builds no colliders while it is disabled.**
+- ✅ [3D_E-1201] **The legacy controller builds no colliders while it is disabled.**
   Review type: Codebase. Finding C-151 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/core/engine.cpp:2048.
@@ -12067,12 +12078,13 @@ until every batch is done.
   Fix: Skip the gather and the update call when the controller is
   disabled.
   Done when: a test fails before the fix and passes after.
+  Fixed in c9c0bf1 (batch 3).
   **Layman:** Processor time is wasted every frame in editor mode, menus and the demo fly-through.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1202] **The navmesh overlay reuses its line buffer instead of rebuilding it each frame.**
+- ✅ [3D_E-1202] **The navmesh overlay reuses its line buffer instead of rebuilding it each frame.**
   Review type: Codebase. Finding C-152 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/core/engine.cpp:2565.
@@ -12084,6 +12096,7 @@ until every batch is done.
   Fix: Cache the segment list and rebuild it only on bake, clear or a
   change of overlay lift.
   Done when: a test fails before the fix and passes after.
+  Fixed in c9c0bf1 (batch 3).
   **Layman:** The editor does repeated allocation and processor work each frame while the overlay is shown.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -13364,7 +13377,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1264] **Review 2026-12-03: 15 small code findings in the core and app (part 1 of 3).**
+- ✅ [3D_E-1264] **Review 2026-12-03: 15 small code findings in the core and app (part 1 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-168 engine/accessibility/post_process_accessibility.cpp:21 — The
@@ -13425,12 +13438,14 @@ until every batch is done.
   - C-407 engine/core/engine.cpp:1466 — The controls help line lists
     four F7 anti-aliasing modes, but the key cycles through five,
     including FXAA. Fix: Add FXAA to the F7 entry in the help string.
+  Fixed in c9c0bf1 (batch 3); probe re-bake finding left to 3D_E-S0163;
+  one was already fixed by 8c666ca.
   **Layman:** Small code problems found in the core and app, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1265] **Review 2026-12-03: 15 small code findings in the core and app (part 2 of 3).**
+- ✅ [3D_E-1265] **Review 2026-12-03: 15 small code findings in the core and app (part 2 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-408 engine/core/engine.cpp:2077 — The frame and start-up order in
@@ -13492,12 +13507,13 @@ until every batch is done.
     list is searched linearly before checking whether the entity has a
     light at all. Fix: Check for a light component first, then search
     the selection.
+  Fixed in c9c0bf1 (batch 3).
   **Layman:** Small code problems found in the core and app, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1266] **Review 2026-12-03: 9 small code findings in the core and app (part 3 of 3).**
+- ✅ [3D_E-1266] **Review 2026-12-03: 9 small code findings in the core and app (part 3 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-653 engine/localization/string_table.cpp:74 — Each translation hit
@@ -13525,6 +13541,7 @@ until every batch is done.
     encoding, pixel statistics and file writing to a worker. (Needs a
     run to settle: The code is as described: FrameDiagnostics::capture
     does glReadPixels, PNG encoding, statistics ...)
+  Fixed in c9c0bf1 (batch 3); the F11 frame cost moved to 3D_E-1364.
   **Layman:** Small code problems found in the core and app, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -15727,7 +15744,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1307] **Review 2026-12-03: 23 small test findings in the core and app.**
+- ✅ [3D_E-1307] **Review 2026-12-03: 23 small test findings in the core and app.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-09 tests/test_async_driver.cpp:361 — Fixed sleep guesses a state;
@@ -15782,6 +15799,7 @@ until every batch is done.
   - T-193 tests/test_system_registry.cpp:545,574-591 — Measurement never
     shown; `isOverBudget(){return false;}` stays green; local MockSystem
     unused (:576). Fix: Busy-wait mock, assert true branch.
+  Fixed in c9c0bf1 (batch 3).
   **Layman:** Small test problems found in the core and app, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
@@ -16408,7 +16426,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1326] **Review 2026-12-03: 25 small readability findings in the core and app (part 1 of 2).**
+- ✅ [3D_E-1326] **Review 2026-12-03: 25 small readability findings in the core and app (part 1 of 2).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-06-4 engine/core/engine.cpp:595-598, 965-966, 1474-1491 —
@@ -16475,12 +16493,14 @@ until every batch is done.
   - R-07-9 engine/core/system_events.h:50, 65, 73 —
     TerrainModifiedEvent, WeatherChangedEvent, EntityDestroyedEvent have
     no publisher; Fix: Mark "not yet published" or publish.
+  Fixed in c9c0bf1 (batch 3); the scene-builder move went to 3D_E-1363,
+  unwired events to 3D_E-1362.
   **Layman:** Small readability problems found in the core and app, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1327] **Review 2026-12-03: 14 small readability findings in the core and app (part 2 of 2).**
+- ✅ [3D_E-1327] **Review 2026-12-03: 14 small readability findings in the core and app (part 2 of 2).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-07-13 engine/core/system_registry.h:30 — Field never written or
@@ -16519,6 +16539,7 @@ until every batch is done.
   - R-31-14 engine/accessibility/post_process_accessibility.h:129 (also
     .cpp:44) — Names no document; several docs have a §11.2. Fix: Name
     docs/phases/phase_10_rendering_design.md §11.2.
+  Fixed in c9c0bf1 (batch 3).
   **Layman:** Small readability problems found in the core and app, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.

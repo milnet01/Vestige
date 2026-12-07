@@ -64,7 +64,7 @@ Key abstractions:
 
 | Abstraction | Type | Purpose |
 |-------------|------|---------|
-| `Engine` | class | Owns every subsystem; runs the main loop. `engine/core/engine.h:100` |
+| `Engine` | class | Owns every subsystem; runs the main loop. `engine/core/engine.h:177` |
 | `EngineConfig` | struct | Cold-start config (window, asset path, scene, demo flags). `engine/core/engine.h:54` |
 | `Window` | class (RAII) | GLFW window + GL 4.5 context; fullscreen / vsync / video-mode toggles. `engine/core/window.h:27` |
 | `Timer` | class | `steady_clock`-driven `dt` + FPS counter + optional frame cap. `engine/core/timer.h:18` |
@@ -78,7 +78,7 @@ Key abstractions:
 | `SystemRegistry` | class | Lifecycle + per-frame dispatch + scene-event routing + per-system metrics. `engine/core/system_registry.h:56` |
 | `Logger` | class (static) | Six-level engine logger + 1000-entry ring buffer + timestamped log file. `engine/core/logger.h:34` |
 | `Settings` | struct | Persisted user settings root (display / audio / controls / gameplay / accessibility / onboarding). `engine/core/settings.h:300` |
-| `validate(Settings&)` | free function | Clamp every field to its declared range; called by `fromJson`. `engine/core/settings.h:350` |
+| `validate(Settings&)` | free function | Clamp every field to its declared range; called by `fromJson`. `engine/core/settings.h:551` |
 | `migrate()` | free function | Walks the v1→v2→… migration chain on a json tree. `engine/core/settings_migration.h:46` |
 | `DisplayApplySink` etc. | abstract bases | **Eight** sink interfaces (display / audio / HRTF / UI a11y / renderer a11y / subtitle / photosensitive / controls) — abstract-base declarations in `engine/core/settings_apply.h`, `ControlsApplySink` added by 3D_E-0628a. Input *bindings* use a different shape (`extractInputBindings` / `applyInputBindings` free functions, no sink) in the same header. |
 | `SettingsEditor` | class | Two-copy (`m_applied` / `m_pending`) dirty-tracker with live-apply and per-category restore. `engine/core/settings_editor.h:44` |
@@ -251,11 +251,11 @@ Per CODING_STANDARDS §13 — every subsystem must answer "which threads enter t
 | Caller thread | Allowed APIs | Locks held |
 |---------------|--------------|------------|
 | **Main thread** (the only thread that runs `Engine::run`) | All of `Engine`, `Window`, `Timer`, `InputManager`, `FirstPersonController`, `EventBus`, `SystemRegistry`, `Settings*`. GL context affinity lives here. | None — main thread is single-threaded by contract. |
-| **Worker threads** (audio thread today; future job system / async loaders) | `Logger::trace/debug/info/warning/error/fatal`, `Logger::getEntries`, `Logger::clearEntries`. | `s_logMutex` (internal — `engine/core/logger.cpp:33`). |
+| **Worker threads** (audio thread today; future job system / async loaders) | `Logger::trace/debug/info/warning/error/fatal`, `Logger::getEntries`, `Logger::clearEntries`. | `s_logMutex` (internal — `engine/core/logger.cpp:44`). |
 
 **Main-thread-only:** `Engine`, `Window`, `Timer`, `InputManager`, `FirstPersonController`, `EventBus`, `SystemRegistry`, `Settings*`. Calling these from a worker is undefined — `EventBus::publish` is not synchronised; GLFW input/window APIs require the main thread per the GLFW manual.
 
-**Lock-free / atomic:** none required. The sole shared state in `engine/core` between threads is `Logger`'s console + ring buffer + file stream, all guarded by a single `std::mutex` (`engine/core/logger.cpp:33`). `Logger::getEntries()` returns the deque **by value** so callers iterate a stable snapshot while workers may still be writing (`engine/core/logger.h:70`).
+**Lock-free / atomic:** none required. The sole shared state in `engine/core` between threads is `Logger`'s console + ring buffer + file stream, all guarded by a single `std::mutex` (`engine/core/logger.cpp:44`). `Logger::getEntries()` returns the deque **by value** so callers iterate a stable snapshot while workers may still be writing (`engine/core/logger.h:70`).
 
 **Worker pool ownership:** `engine/core` does **not** own any worker pool. The audio thread (`engine/audio/`, owned by OpenAL Soft) is the only worker thread that touches `engine/core` today (via `Logger`). The `logger.cpp` comments mention an `AsyncTextureLoader` as a future worker-thread caller — **that class does not yet exist** in `engine/resource/` (per the resource spec's §15 Q1 — async loader is a planned addition, not shipped).
 
@@ -339,7 +339,7 @@ Constraint summary for downstream UIs that consume `engine/core`:
 
 - Settings UI must surface every accessibility toggle on the Accessibility tab; defaults must match the struct initialisers in `settings.h` (`reducedMotion = false` etc. — sensible "no surprises on first launch").
 - Input — every `InputBinding` must be rebindable via `SettingsEditor`; gamepad + keyboard parity is non-negotiable.
-- Photosensitive defaults (`PhotosensitiveSafetyWire` in `engine/core/settings.h:210`) are conservative — `maxFlashAlpha = 0.25`, `maxStrobeHz = 2.0`, `bloomIntensityScale = 0.6` — and must remain so absent an explicit design-doc revision.
+- Photosensitive defaults (`PhotosensitiveSafetyWire` in `engine/core/settings.h:348`) are conservative — `maxFlashAlpha = 0.25`, `maxStrobeHz = 2.0`, `bloomIntensityScale = 0.6` — and must remain so absent an explicit design-doc revision.
 
 ## 13. Dependencies
 
@@ -390,7 +390,7 @@ Internal cross-references:
 
 | # | Question | Owner | Target |
 |---|----------|-------|--------|
-| 2 | `applyDisplay` does not yet propagate `qualityPreset` / `renderScale` (flagged in `settings_apply.h:84`). Pending Renderer-side hook. | milnet01 | Phase 11 entry |
+| 2 | ~~`applyDisplay` does not propagate `qualityPreset` / `renderScale`~~ — **CLOSED by design.** The quality preset goes through `applyGraphics` and `RendererQualitySink`; `renderScale` is a `DisplaySettings` field the engine reads per frame (`engine/core/settings_apply.h`, `RendererQualitySink`). | milnet01 | closed 2026-12-07 |
 | 3 | ~~Wire-format `scancode` field stores GLFW key codes~~ — **CLOSED, shipped in Phase 10.9 Slice 9 I1 (2026-05-02).** `InputBinding::code` is a real scancode for `Keyboard` and the rebind panel captures via `glfwGetKeyScancode`. Corrected 2026-09-21 while gating `docs/engine/input/spec.md`, which carried the identical stale claim: acting on it would insert a SECOND conversion and corrupt every persisted binding. | milnet01 | closed 2026-09-21 |
 | 4 | No `Result<T, E>` / `std::expected` adoption yet — `LoadStatus` / `SaveStatus` enums + bool returns predate the codebase-wide policy. Migration on the broader debt list. | milnet01 | post-MIT release (Phase 12) |
 | 6 | Performance budgets in §8 are placeholders. Need a one-shot Tracy / RenderDoc capture to fill in measured numbers. | milnet01 | Phase 11 audit (concrete: end of Phase 10.9) |
