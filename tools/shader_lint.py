@@ -143,7 +143,7 @@ def compile_shaders(roots: list[Path], validator: str) -> tuple[list[str], int]:
         return f"{path}: glslangValidator failed:\n    {detail}"
 
     jobs = [e for e in entries if isinstance(e, tuple)]
-    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         compiled = iter(list(pool.map(compile_one, jobs)))
 
     violations: list[str] = []

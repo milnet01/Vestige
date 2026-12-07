@@ -163,6 +163,14 @@ def test_the_job_cap_from_the_environment_limits_the_workers(monkeypatch):
     assert _clangtidy_workers({}) == 1
 
 
+def test_the_default_never_passes_the_shared_worker_cap(monkeypatch):
+    # A big machine still gets at most 4 workers by default ("Share the
+    # machine", ~/.claude/standards/coding.md § 6).
+    monkeypatch.delenv("AUDIT_CLANG_TIDY_JOBS", raising=False)
+    monkeypatch.setattr("os.cpu_count", lambda: 64)
+    assert _clangtidy_workers({}) <= 4
+
+
 def test_a_configured_job_count_still_wins_over_the_environment(monkeypatch):
     monkeypatch.setenv("AUDIT_CLANG_TIDY_JOBS", "1")
     assert _clangtidy_workers({"jobs": 3}) == 3

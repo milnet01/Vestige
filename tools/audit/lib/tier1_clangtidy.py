@@ -132,7 +132,8 @@ def _clangtidy_workers(ct_config: dict) -> int:
     each process peaks around 1.5-2 GB on this codebase. An explicit ``jobs``
     config wins; otherwise cap by both CPU count and total RAM (~2 GB/worker)
     so the step doesn't OOM small CI runners or pile onto a loaded dev box.
-    The hard ceiling of 6 mirrors the build job-pool's memory budget.
+    The hard ceiling of 4 is the machine's shared-worker cap
+    (~/.claude/standards/coding.md § 6, "Share the machine").
     ``AUDIT_CLANG_TIDY_JOBS`` lowers the ceiling further: scripts/local-ci.sh
     passes its own job cap, so the audit stays inside the gate's share of a
     shared machine.
@@ -150,7 +151,7 @@ def _clangtidy_workers(ct_config: dict) -> int:
         workers = min(workers, max(1, int(total_gb // 2)))
     except (ValueError, OSError, AttributeError):
         pass
-    return max(1, min(workers, 6))
+    return max(1, min(workers, 4))
 
 
 def _ensure_compile_commands(config: Config, cc_path: Path | None) -> bool:

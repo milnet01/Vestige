@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1364 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1365 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -8956,6 +8956,15 @@ shipped that have no invocation path at all.
   Kind: investigate.
   Source: 3D_E-0816 floor reading 2026-11-29.
   Lanes: renderer, profiler.
+
+- ✅ [3D_E-1365] **Cap the audit, shader lint and gate scripts at 4 parallel workers.**
+  The machine-wide "Share the machine" rule (claude-config, 2026-12-07)
+  caps workers at 4. clang-tidy allowed 6, shader_lint 8, local-ci.sh
+  half the threads and final_launch_sweep.sh every thread. Each now
+  defaults to at most 4; an explicit count still wins. Follows 3D_E-0815.
+  **Layman:** Vestige's checking scripts use at most four processor threads by default, so other work on the machine keeps enough memory.
+  Kind: chore.
+  Source: claude-config-request-2026-12-07.
 
 ### Full-codebase review, 2026-12-03
 

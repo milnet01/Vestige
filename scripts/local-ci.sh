@@ -62,7 +62,7 @@
 #                                   # actionlint and cmake-compat read none of them.
 #                                   # .githooks/pre-push selects it (.ants/gate.conf).
 #   scripts/local-ci.sh -j 8        # cap parallel build/test jobs (default: half the
-#                                   # threads, or VESTIGE_CI_JOBS)
+#                                   # threads, at most 4, or VESTIGE_CI_JOBS)
 #
 # Every ctest call here passes -LE perf: the wall-clock budget tests are timed
 # against the machine and flake on a loaded box, so they run in ci.yml's nightly
@@ -97,7 +97,7 @@ WINDOWS=1
 # default. It SKIPs cleanly (→ PARTIAL) when the pinned toolchain can't be fetched.
 CMAKE_COMPAT=1
 # Half the threads by default: other sessions build on this machine too (3D_E-0815).
-JOBS="${VESTIGE_CI_JOBS:-$(( $(nproc) > 1 ? $(nproc) / 2 : 1 ))}"
+JOBS="${VESTIGE_CI_JOBS:-$(( $(nproc) / 2 > 4 ? 4 : ($(nproc) > 1 ? $(nproc) / 2 : 1) ))}"
 DOCS=0
 while [[ $# -gt 0 ]]; do
     case "$1" in

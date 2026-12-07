@@ -36,7 +36,7 @@
 #                        thousands of advisory findings that require
 #                        human review, not blanket remediation.
 #   BUILD_DIR=<path>  -- override build directory (default: build)
-#   JOBS=<n>          -- override parallel build jobs (default: nproc)
+#   JOBS=<n>          -- override parallel build jobs (default: nproc, at most 4)
 #
 # The NVD API key for the audit tool's Tier 5 CVE research is read from
 # $NVD_API_KEY if set; unset means Tier 5 falls back to the public
@@ -48,7 +48,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 build_dir="${BUILD_DIR:-build}"
-jobs="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
+jobs="${JOBS:-$(( $(nproc 2>/dev/null || echo 4) > 4 ? 4 : $(nproc 2>/dev/null || echo 4) ))}"
 
 # ANSI colour helpers (respect NO_COLOR per the convention).
 if [[ -t 1 ]] && [[ -z "${NO_COLOR:-}" ]]; then
