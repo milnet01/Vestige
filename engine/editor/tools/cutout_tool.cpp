@@ -13,6 +13,7 @@
 #include "utils/procedural_mesh.h"
 #include "core/logger.h"
 
+#include <algorithm>
 #include <imgui.h>
 
 #include <memory>
@@ -21,6 +22,23 @@
 
 namespace Vestige
 {
+
+namespace
+{
+// One range per field, shared by the widgets and clampParameters(). A typed
+// value outside them built a wall the loader refuses (3D_E-1113).
+constexpr float kMinOpeningSize = 0.3f;
+constexpr float kMaxOpeningSize = 10.0f;
+constexpr float kMaxSillHeight  = 10.0f;
+}  // namespace
+
+void CutoutTool::clampParameters()
+{
+    openingWidth  = std::clamp(openingWidth, kMinOpeningSize, kMaxOpeningSize);
+    openingHeight = std::clamp(openingHeight, kMinOpeningSize, kMaxOpeningSize);
+    sillHeight    = std::clamp(sillHeight, 0.0f, kMaxSillHeight);
+    xPosition     = std::clamp(xPosition, 0.0f, 1.0f);
+}
 
 namespace
 {
@@ -93,6 +111,7 @@ void CutoutTool::applyOpening(Scene& scene, CommandHistory& history)
     {
         return;
     }
+    clampParameters();
     Entity* entity = scene.findEntityById(m_selectedWallId);
     const MeshRecipe* wall = entity ? wallRecipe(*entity) : nullptr;
     if (wall == nullptr)
@@ -209,10 +228,12 @@ void CutoutTool::drawConfigDialog(Scene& scene, ResourceManager& /*resources*/,
         }
 
         ImGui::Separator();
-        ImGui::DragFloat("Width (m)", &openingWidth, 0.05f, 0.3f, 10.0f, "%.2f");
-        ImGui::DragFloat("Height (m)", &openingHeight, 0.05f, 0.3f, 10.0f, "%.2f");
-        ImGui::DragFloat("Sill Height (m)", &sillHeight, 0.05f, 0.0f, 10.0f, "%.2f");
-        ImGui::DragFloat("X Position (0-1)", &xPosition, 0.01f, 0.0f, 1.0f, "%.2f");
+        const ImGuiSliderFlags clamp = ImGuiSliderFlags_AlwaysClamp;
+        ImGui::DragFloat("Width (m)", &openingWidth, 0.05f, kMinOpeningSize, kMaxOpeningSize, "%.2f", clamp);
+        ImGui::DragFloat("Height (m)", &openingHeight, 0.05f, kMinOpeningSize, kMaxOpeningSize, "%.2f", clamp);
+        ImGui::DragFloat("Sill Height (m)", &sillHeight, 0.05f, 0.0f, kMaxSillHeight, "%.2f", clamp);
+        ImGui::DragFloat("X Position (0-1)", &xPosition, 0.01f, 0.0f, 1.0f, "%.2f", clamp);
+        clampParameters();
 
         ImGui::Separator();
         if (ImGui::Button("Apply", ImVec2(120, 0)))

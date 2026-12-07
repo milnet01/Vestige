@@ -6,6 +6,7 @@
 #pragma once
 
 #include "editor/command_history.h"
+#include "editor/commands/gizmo_drag_command.h"
 #include "editor/editor_camera.h"
 #include "editor/entity_actions.h"
 #include "editor/entity_factory.h"
@@ -301,6 +302,9 @@ public:
     /// @brief Gets the ruler tool.
     RulerTool& getRulerTool() { return m_rulerTool; }
 
+    /// @brief Cancels the wall, room, cutout, roof, stair and path tools.
+    ///        Leaving edit mode does this, since their dialogs edit the scene.
+    void cancelSceneTools();
     /// @brief Gets the architectural tools.
     WallTool& getWallTool() { return m_wallTool; }
     RoomTool& getRoomTool() { return m_roomTool; }
@@ -343,6 +347,10 @@ private:
     static void setupTheme();
     void drawGizmo(Camera* camera, Scene* scene);
     void drawGizmoOverlay();
+
+    /// @brief Makes the viewport image accept a model dragged from the Model
+    ///        Viewer. Call right after drawing the image.
+    void acceptModelDrop(Scene* scene);
     void processGizmoShortcuts();
     void processEntityShortcuts(Scene* scene);
 
@@ -456,10 +464,7 @@ private:
     ImGuizmo::MODE m_gizmoMode = ImGuizmo::WORLD;
     bool m_gizmoActive = false;  ///< Was gizmo hovered/used last frame (for pick suppression).
     bool m_wasGizmoUsing = false; ///< Was gizmo being manipulated last frame (for dirty tracking).
-    glm::vec3 m_gizmoStartPosition = glm::vec3(0.0f);  ///< Transform at gizmo drag start.
-    glm::vec3 m_gizmoStartRotation = glm::vec3(0.0f);
-    glm::vec3 m_gizmoStartScale = glm::vec3(1.0f);
-    uint32_t m_gizmoStartEntityId = 0; ///< Entity being transformed at drag start.
+    GizmoDragStart m_gizmoStart; ///< What the dragged entity held when the drag began.
     float m_snapTranslation = 0.5f;  ///< Snap grid in world units.
     float m_snapRotation = 15.0f;    ///< Snap in degrees.
     float m_snapScale = 0.1f;        ///< Snap in scale units.

@@ -7,6 +7,8 @@
 #include "editor/editor_camera.h"
 #include "editor/selection.h"
 #include "core/logger.h"
+#include "editor/command_history.h"
+#include "editor/commands/create_entity_command.h"
 #include "resource/resource_manager.h"
 #include "resource/model.h"
 #include "scene/entity.h"
@@ -16,6 +18,7 @@
 #include <imgui.h>
 
 #include <cctype>
+#include <memory>
 
 namespace Vestige
 {
@@ -199,6 +202,7 @@ void ImportDialog::performImport(Scene& scene, ResourceManager& resources,
     }
 
     std::string modelName = m_selectedPath.stem().string();
+    Entity* created = nullptr;
 
     if (ext == ".gltf" || ext == ".glb")
     {
@@ -213,6 +217,7 @@ void ImportDialog::performImport(Scene& scene, ResourceManager& resources,
         Entity* root = model->instantiate(scene, nullptr, modelName);
         if (root)
         {
+            created = root;
             root->transform.position = spawnPos;
             root->transform.scale = glm::vec3(m_importScale);
             selection.select(root->getId());
@@ -232,6 +237,7 @@ void ImportDialog::performImport(Scene& scene, ResourceManager& resources,
         }
 
         Entity* entity = scene.createEntity(modelName);
+        created = entity;
         entity->transform.position = spawnPos;
         entity->transform.scale = glm::vec3(m_importScale);
 
@@ -249,6 +255,18 @@ void ImportDialog::performImport(Scene& scene, ResourceManager& resources,
     {
         Logger::error("Import failed: unsupported format '" + ext + "'");
     }
+
+    if (created && m_history)
+    {
+        m_history->execute(std::make_unique<CreateEntityCommand>(scene, created->getId()));
+    }
+}
+
+void ImportDialog::importFile(Scene& scene, ResourceManager& resources, Selection& selection,
+                              const std::filesystem::path& filePath, const glm::vec3& spawnPos)
+{
+    m_selectedPath = filePath;
+    performImport(scene, resources, selection, spawnPos);
 }
 
 void ImportDialog::analyzeFile()

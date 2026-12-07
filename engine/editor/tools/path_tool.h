@@ -43,6 +43,10 @@ public:
     void cancel();
     bool processClick(const glm::vec3& hitPoint);
     bool finishPath(Scene& scene, ResourceManager& resources, CommandHistory& history);
+
+    /// @brief Brings width and samples into their ranges; building the path
+    ///        does this first (3D_E-1114).
+    void clampParameters();
     void queueDebugDraw(const glm::vec3& currentHit) const;
     void drawConfigPanel();
 

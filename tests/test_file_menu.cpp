@@ -9,6 +9,7 @@
 #include "scene/scene.h"
 #include "editor/selection.h"
 #include "editor/scene_serializer.h"
+#include "environment/foliage_manager.h"
 #include "environment/terrain.h"
 #include "gl_test_fixture.h"
 #include "resource/resource_manager.h"
@@ -20,6 +21,8 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <string>
 
 #include "test_helpers.h"
 #include "posix_env_shim.h"  // portable setenv/unsetenv (MSVC)
@@ -137,6 +140,27 @@ TEST_F(FileMenuTest, ClearSceneIdentityForgetsTheOpenFile)
     EXPECT_TRUE(menu.getCurrentScenePath().empty());
 }
 
+// 3D_E-1108: a replacement scene (wizard, template) starts without the
+// previous scene's foliage.
+TEST_F(FileMenuTest, ClearSceneIdentityDropsThePreviousFoliage_1108)
+{
+    FoliageManager foliage;
+    TreeInstance tree;
+    tree.position = glm::vec3(1.0f, 0.0f, 1.0f);
+    foliage.placeTree(tree, 0.0f);
+    std::vector<AABB> trunks;
+    foliage.appendTreeTrunkColliders(trunks, 0.3f, 6.0f);
+    ASSERT_EQ(trunks.size(), 1u);
+
+    FileMenu menu;
+    menu.setFoliageManager(&foliage);
+    menu.clearSceneIdentity();
+
+    trunks.clear();
+    foliage.appendTreeTrunkColliders(trunks, 0.3f, 6.0f);
+    EXPECT_TRUE(trunks.empty());
+}
+
 // ---------------------------------------------------------------------------
 // Quit state
 // ---------------------------------------------------------------------------
@@ -250,6 +274,32 @@ protected:
 
     fs::path m_dir;
 };
+
+// 3D_E-1107: an autosave that fails to recover is kept, not deleted; it may
+// be the only copy of the unsaved work.
+TEST(AutoSaveRecovery, FailedRecoveryKeepsTheFile_1107)
+{
+    const fs::path dir = fs::temp_directory_path()
+                       / ("vestige_test_failed_recovery_" + Testing::vestigeTestStamp());
+    fs::create_directories(dir);
+    const fs::path autosave = dir / "autosave.scene";
+    {
+        std::ofstream out(autosave);
+        out << "{\"unsaved\": \"work\"}";
+    }
+
+    const fs::path kept = FileMenu::keepFailedAutoSave(autosave);
+
+    EXPECT_FALSE(fs::exists(autosave)) << "a kept file would offer recovery again forever";
+    ASSERT_FALSE(kept.empty());
+    ASSERT_TRUE(fs::exists(kept));
+    std::ifstream in(kept);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(text, "{\"unsaved\": \"work\"}");
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
 
 TEST_F(AutoSaveGlTest, RecoversTerrainAndMusicAndKeepsOneSetOfSideFiles_0851)
 {

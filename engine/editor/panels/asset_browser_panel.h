@@ -90,6 +90,13 @@ private:
     std::chrono::steady_clock::time_point m_lastPoll;
     std::chrono::milliseconds m_pollInterval{2000};
 
+    /// Visible subfolder names per folder, sorted, for the tree (3D_E-1163).
+    /// Cleared on each poll, so the tree reads the disk at the poll's pace.
+    std::unordered_map<std::string, std::vector<std::string>> m_subfolderCache;
+
+    /// The cached visible subfolders of @p path, read on first use.
+    const std::vector<std::string>& subfolders(const std::string& path);
+
     ResourceManager* m_resources = nullptr;
 
     // Double-click routing to asset viewers

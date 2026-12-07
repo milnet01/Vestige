@@ -168,12 +168,8 @@ void TerrainBrush::endStroke(Terrain& terrain, CommandHistory& history)
 
     m_beforeHeights.clear();
     m_beforeSplat.clear();
-
-    // Rebuild quadtree after sculpting to update min/max heights
-    if (m_strokeMode != TerrainBrushMode::PAINT)
-    {
-        terrain.buildQuadtree();
-    }
+    // TerrainSculptCommand's execute above already rebuilt the quadtree; a
+    // stroke that changed nothing left it as it was (3D_E-1186).
 }
 
 void TerrainBrush::applyBrush(const glm::vec3& center, float dt, Terrain& terrain)

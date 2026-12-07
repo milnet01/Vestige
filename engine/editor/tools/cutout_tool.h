@@ -62,6 +62,10 @@ public:
     ///        wall, through the undo stack. The dialog's Apply button calls it.
     void applyOpening(Scene& scene, CommandHistory& history);
 
+    /// @brief Brings the opening fields into their ranges; applyOpening does
+    ///        this first, so no typed value reaches the wall (3D_E-1113).
+    void clampParameters();
+
     /// @brief Gets the current state.
     State getState() const { return m_state; }
 

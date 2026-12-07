@@ -67,6 +67,9 @@ private:
         glm::vec3  newLocalPosition{0.0f};
         glm::vec3  newLocalRotation{0.0f};
         glm::vec3  newLocalScale{1.0f};
+        bool       hadOverride     = false;   ///< Matrix override (imported glTF node).
+        glm::mat4  oldOverride{1.0f};         ///< Relative to the old parent.
+        glm::mat4  newOverride{1.0f};         ///< Relative to the group.
     };
 
     Scene&                  m_scene;

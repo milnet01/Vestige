@@ -12,6 +12,7 @@
 /// automatically. Tool-specific tests (default parameters, modifiable
 /// fields, mode variants) remain as ordinary `TEST` blocks below.
 
+#include "editor/editor.h"
 #include "editor/tools/wall_tool.h"
 #include "editor/tools/room_tool.h"
 #include "editor/tools/cutout_tool.h"
@@ -423,4 +424,20 @@ TEST(StairToolTest, StepCountMatchesTheBuiltStairs)
     tool.totalHeight = 3.0f;
     tool.stepHeight = 0.178f;
     EXPECT_EQ(tool.getStepCount(), 17);
+}
+
+// 3D_E-1137: leaving edit mode closes the tool dialogs, which edit a scene
+// that play mode does not hand the editor.
+TEST(EditorModeTools, EnteringPlayModeClosesTheToolDialogs_1137)
+{
+    Editor editor;
+    editor.getRoomTool().activateDimensionMode();
+    ASSERT_TRUE(editor.getRoomTool().showingDialog());
+    editor.getStairTool().activate();
+    ASSERT_TRUE(editor.getStairTool().showingPanel());
+
+    editor.toggleMode();
+    ASSERT_EQ(editor.getMode(), EditorMode::PLAY);
+    EXPECT_FALSE(editor.getRoomTool().showingDialog());
+    EXPECT_FALSE(editor.getStairTool().showingPanel());
 }

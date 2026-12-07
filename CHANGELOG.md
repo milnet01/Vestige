@@ -25,6 +25,40 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-07 Fixed — editor undo, scene loading and tool safety (review 2026-12-03, batch 4)
+
+- **Undo after dragging an imported model part with the gizmo puts it
+  back where it was**, instead of at its parent's origin.
+- **More edits can be undone**: creating an empty entity, importing a
+  model, Clear All Foliage, terrain Flatten and Reset Splatmap, density
+  Fill and Clear, and the Mesh Renderer, Camera, Audio Source, Pressure
+  Plate and texture-filter fields in the inspector. Dragging one point of
+  a particle curve or gradient is one undo step.
+- **Grouping keeps each child where it was**, including imported parts,
+  and undoing a group puts the children back in their old order.
+- **A scene with a wrong-typed value loads** (that value falls back),
+  and a scene name that is not valid text still saves.
+- **A scene whose terrain settings cannot be read no longer keeps the
+  previous scene's terrain.**
+- **A failed auto-save recovery keeps the file** as `<name>.failed.scene`
+  instead of deleting it.
+- **Opening a recent file, or a first-run template, asks about unsaved
+  changes first**, and a new scene drops the previous scene's foliage.
+- **Typing a window width or height applies when you leave the field**,
+  not at every keystroke.
+- **Out-of-range values typed into the cutout, path and stair tools are
+  held in range**, so the shape always builds and saves.
+- **Entering play mode closes the wall, room, cutout, roof, stair and
+  path tools.**
+- **A model dragged from the Model Viewer onto the viewport is placed in
+  the scene.**
+- **The editor does less work while idle**: the Console and Assets
+  windows do nothing while hidden, the Console builds only the rows in
+  view, the asset folder tree and material preset list are no longer read
+  from disk every frame, the script editor finds connection ends through
+  a map, a scene file is parsed once on load, and a sculpt stroke
+  rebuilds the terrain's search tree once.
+
 ### 2026-12-07 Fixed — settings, input and start-up survive bad data; core comments and spec match the code (review 2026-12-03, batch 3)
 
 - **A settings file with one wrong-typed value loads the rest**; that

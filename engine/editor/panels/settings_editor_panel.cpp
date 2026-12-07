@@ -229,15 +229,13 @@ void SettingsEditorPanel::drawDisplayTab()
 
     // Resolution — two ints + common presets. Keep simple: one
     // combobox of 8 standard resolutions + a manual override.
-    int w = p.display.windowWidth;
-    int h = p.display.windowHeight;
-    if (ImGui::InputInt("Width", &w, 16, 64))
+    if (const auto w = deferredInputInt("Width", p.display.windowWidth, m_typedWidth, 16, 64))
     {
-        m_editor->mutate([w](Settings& s) { s.display.windowWidth = w; });
+        m_editor->mutate([w = *w](Settings& s) { s.display.windowWidth = w; });
     }
-    if (ImGui::InputInt("Height", &h, 16, 64))
+    if (const auto h = deferredInputInt("Height", p.display.windowHeight, m_typedHeight, 16, 64))
     {
-        m_editor->mutate([h](Settings& s) { s.display.windowHeight = h; });
+        m_editor->mutate([h = *h](Settings& s) { s.display.windowHeight = h; });
     }
 
     bool fullscreen = p.display.fullscreen;
@@ -1092,6 +1090,33 @@ void SettingsEditorPanel::drawFooter()
         }
     }
     ImGui::EndDisabled();
+}
+
+std::optional<int> deferredInputInt(const char* label, int current,
+                                    std::optional<int>& typed, int step, int stepFast)
+{
+    int value = typed.value_or(current);
+    const bool changed = ImGui::InputInt(label, &value, step, stepFast);
+    // InputInt is a group; it is active while its text field or a button is
+    // held, and only the text field takes text input.
+    const bool typing = ImGui::IsItemActive() && ImGui::GetIO().WantTextInput;
+    if (changed && typing)
+    {
+        typed = value;
+        return std::nullopt;
+    }
+    if (changed)
+    {
+        typed.reset();
+        return value;
+    }
+    if (typed && !ImGui::IsItemActive())
+    {
+        const int finished = *typed;
+        typed.reset();
+        return finished;
+    }
+    return std::nullopt;
 }
 
 int firstNewlyPressedGamepadButton(const GamepadButtons& before,

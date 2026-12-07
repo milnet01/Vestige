@@ -9742,7 +9742,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1073] **Undoing a gizmo drag on an imported model part returns it to where it was.**
+- ✅ [3D_E-1073] **Undoing a gizmo drag on an imported model part returns it to where it was.**
   Review type: Codebase. Finding C-023 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/editor.cpp:2157.
@@ -9758,12 +9758,14 @@ until every batch is done.
   On drag end, push a CompositeCommand of ClearMatrixOverrideCommand(id,
   saved) plus the TransformCommand, so undo puts the matrix back.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Dragging an imported model part and pressing Undo throws it to its parent's origin.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1074] **Clicking a recent scene whose file is gone shows an error and does not crash.**
+- ✅ [3D_E-1074] **Clicking a recent scene whose file is gone shows an error and does not crash.**
   Review type: Codebase. Finding C-024 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/file_menu.cpp:651.
@@ -9778,12 +9780,14 @@ until every batch is done.
   Fix: Record the clicked path, break out of the loop, and act on it
   after the loop (or iterate over a copy).
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); no automated test: the
+  recent-files click needs a full editor frame; reviewed by reading.
   **Layman:** Clicking a moved or deleted recent scene can crash the editor or show garbage.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1075] **A newly created empty entity can be undone, renamed, deleted and re-parented.**
+- ✅ [3D_E-1075] **A newly created empty entity can be undone, renamed, deleted and re-parented.**
   Review type: Codebase. Finding C-026 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/hierarchy_panel.cpp:368.
@@ -9796,12 +9800,14 @@ until every batch is done.
   Fix: Create it through Scene::createEntity, or call
   scene->registerEntityRecursive(ptr) right after addChild.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** After Create Empty Entity, undo, rename, delete and drag-to-reparent silently do nothing.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1076] **Changes to mesh, camera, audio, pressure plate and texture filter fields can be undone.**
+- ✅ [3D_E-1076] **Changes to mesh, camera, audio, pressure plate and texture filter fields can be undone.**
   Review type: Codebase. Finding C-027 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/inspector_panel.cpp:403.
@@ -9815,12 +9821,14 @@ until every batch is done.
   Fix: Wrap each section in EditTracker/DragUndo and push a
   ComponentPropertyCommand, as the Rigid Body section does.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** These field edits cannot be undone and do not count as unsaved changes when quitting.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1077] **Dragging a model from the Model Viewer into the scene places it.**
+- ✅ [3D_E-1077] **Dragging a model from the Model Viewer into the scene places it.**
   Review type: Codebase. Finding C-028 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/model_viewer_panel.cpp:266.
@@ -9831,12 +9839,15 @@ until every batch is done.
   Fix: Accept MODEL_PATH in the viewport drop target and instantiate the
   model, or remove the button.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); no automated test: the drop
+  needs a full editor frame; the import path it calls is covered by the
+  1109 test.
   **Layman:** Dragging a model out of the Model Viewer into the scene does nothing.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1078] **Saving a scene with a non-ASCII file name works on Windows.**
+- ✅ [3D_E-1078] **Saving a scene with a non-ASCII file name works on Windows.**
   Review type: Codebase. Finding C-030 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/scene_serializer.cpp:696.
@@ -9850,12 +9861,14 @@ until every batch is done.
   Fix: Build names from u8string() and dump with
   error_handler_t::replace inside a try that returns success=false.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** On Windows, saving a scene with an accented or non-English name stops the editor and loses work.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1079] **The Environment brush Path mode paints paths.**
+- ✅ [3D_E-1079] **The Environment brush Path mode paints paths.**
   Review type: Codebase. Finding C-031 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/tools/brush_tool.h:40.
@@ -9868,6 +9881,8 @@ until every batch is done.
   own PathTool), or implement PATH stamping.
   Also covers: R-12-3.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); no test: dead enum value removed
+  and combo sized with IM_ARRAYSIZE; checked by build.
   **Layman:** Choosing Path in the Environment brush and painting does nothing at all.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10184,7 +10199,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1096] **A malformed or hostile .scene file shows an error instead of stopping the editor.**
+- ✅ [3D_E-1096] **A malformed or hostile .scene file shows an error instead of stopping the editor.**
   Review type: Codebase. Finding C-048 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/scene_serializer.cpp:479.
@@ -10201,6 +10216,8 @@ until every batch is done.
   wrap the envelope and music reads in try/catch(const json::exception&)
   and return success=false.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Opening a malformed scene file crashes the editor and loses unsaved work.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10363,7 +10380,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1105] **Undoing Ctrl+G grouping puts the objects back in their original order.**
+- ✅ [3D_E-1105] **Undoing Ctrl+G grouping puts the objects back in their original order.**
   Review type: Codebase. Finding C-057 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/commands/group_entities_command.cpp:153.
@@ -10377,12 +10394,14 @@ until every batch is done.
   each parent.
   Also covers: R-09-14.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** After undoing a group, the objects return under the right parent but in a different order.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1106] **Grouping imported model parts does not make them jump.**
+- ✅ [3D_E-1106] **Grouping imported model parts does not make them jump.**
   Review type: Codebase. Finding C-058 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/commands/group_entities_command.cpp:98.
@@ -10395,12 +10414,14 @@ until every batch is done.
   oldWorldMatrix, and save and restore the old override for undo and
   redo.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Grouping imported model parts makes each one move away from where it was.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1107] **A failed crash recovery keeps the autosave file.**
+- ✅ [3D_E-1107] **A failed crash recovery keeps the autosave file.**
   Review type: Codebase. Finding C-059 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/file_menu.cpp:929.
@@ -10412,12 +10433,14 @@ until every batch is done.
   Fix: Keep the autosave (or rename it to .failed) and tell the user,
   instead of deleting it.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** If crash recovery fails once, the autosave is thrown away and the unsaved work is gone.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1108] **Using the wizard from the Help menu asks before discarding unsaved edits.**
+- ✅ [3D_E-1108] **Using the wizard from the Help menu asks before discarding unsaved edits.**
   Review type: Codebase. Finding C-060 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/first_run_wizard.cpp:105.
@@ -10431,12 +10454,14 @@ until every batch is done.
   Fix: Run the wizard's scene operations through
   FileMenu::runAfterUnsavedCheck and a FileMenu new-scene reset.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Using the wizard from Help on an edited scene discards the edits without asking.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1109] **Importing a model marks the scene as changed, so quitting asks to save.**
+- ✅ [3D_E-1109] **Importing a model marks the scene as changed, so quitting asks to save.**
   Review type: Codebase. Finding C-061 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/import_dialog.cpp:191.
@@ -10448,12 +10473,14 @@ until every batch is done.
   Fix: Run the import as a CreateEntityCommand or call
   markUnsavedChange() after a successful import.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Importing a model into a saved scene and quitting gives no save prompt, and the import is lost.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1110] **Dragging a curve point adds one undo step, not hundreds.**
+- ✅ [3D_E-1110] **Dragging a curve point adds one undo step, not hundreds.**
   Review type: Codebase. Finding C-062 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/inspector_panel.cpp:1434.
@@ -10467,12 +10494,14 @@ until every batch is done.
   Fix: Bracket the curve and gradient editors with GroupUndo, or have
   the widget report an active state the tracker can see.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Dragging a curve point for a few seconds floods the undo history and pushes real edits out.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1111] **Typing a width or height in Settings applies only when you finish typing.**
+- ✅ [3D_E-1111] **Typing a width or height in Settings applies only when you finish typing.**
   Review type: Codebase. Finding C-063 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/settings_editor_panel.cpp:234.
@@ -10485,12 +10514,14 @@ until every batch is done.
   Fix: Hold the typed value locally and apply it on
   IsItemDeactivatedAfterEdit, keeping the step buttons immediate.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Typing a new window size makes the window jump to tiny or odd sizes while you type.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1112] **Flatten Terrain, Reset Splatmap and the clear and fill buttons ask first and can be undone.**
+- ✅ [3D_E-1112] **Flatten Terrain, Reset Splatmap and the clear and fill buttons ask first and can be undone.**
   Review type: Codebase. Finding C-064 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/terrain_panel.cpp:235.
@@ -10502,12 +10533,14 @@ until every batch is done.
   Fix: Wrap these actions in undoable commands, or at least add a
   confirmation dialog.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** One misclick wipes the terrain, splatmap, foliage or density map, and Ctrl+Z cannot restore it.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1113] **Negative wall opening sizes and positions are refused when typed.**
+- ✅ [3D_E-1113] **Negative wall opening sizes and positions are refused when typed.**
   Review type: Codebase. Finding C-065 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/tools/cutout_tool.cpp:212.
@@ -10519,12 +10552,14 @@ until every batch is done.
   Fix: Clamp the four fields (ImGuiSliderFlags_AlwaysClamp or std::clamp
   in applyOpening) before building the WallOpening.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Typing a negative opening value makes the wall vanish the next time the scene is opened.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1114] **Typing 0 or a very large Samples per Segment in the path tool is clamped to a safe value.**
+- ✅ [3D_E-1114] **Typing 0 or a very large Samples per Segment in the path tool is clamped to a safe value.**
   Review type: Codebase. Finding C-066 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/tools/path_tool.cpp:178.
@@ -10540,12 +10575,14 @@ until every batch is done.
   Fix: Pass ImGuiSliderFlags_AlwaysClamp to the DragInt (or
   std::clamp(samplesPerSegment, 2, 50) after it).
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Typing 0 for Samples per Segment can crash the preview, and 65 or more makes the path vanish.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1115] **Typing 0 or a tiny stair step height is clamped to a safe value.**
+- ✅ [3D_E-1115] **Typing 0 or a tiny stair step height is clamped to a safe value.**
   Review type: Codebase. Finding C-067 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/tools/stair_tool.cpp:125.
@@ -10560,6 +10597,8 @@ until every batch is done.
   Fix: Use ImGuiSliderFlags_AlwaysClamp on the stair fields, and refuse
   placement when totalHeight/stepHeight > 1024.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Typing 0 for step height shows a garbage step count.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10958,7 +10997,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1137] **The Room and cutout dialogs close when play mode starts.**
+- ✅ [3D_E-1137] **The Room and cutout dialogs close when play mode starts.**
   Review type: Codebase. Finding C-089 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/editor.cpp:1750.
@@ -10972,12 +11011,14 @@ until every batch is done.
   m_resourceManager are non-null, or cancel the tools in
   setMode/toggleMode.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** Opening the Room or cutout dialog and then pressing Escape to play can crash the editor.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1138] **Opening a scene with bad terrain settings does not keep the previous scene's terrain.**
+- ✅ [3D_E-1138] **Opening a scene with bad terrain settings does not keep the previous scene's terrain.**
   Review type: Codebase. Finding C-090 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/scene_serializer.cpp:792.
@@ -10990,6 +11031,8 @@ until every batch is done.
   Fix: Check the return value; on failure, log a warning, reset or
   disable the terrain, and skip the side-files.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); test red on a mutation, green on
+  the fix.
   **Layman:** A scene with bad terrain settings shows the previous scene's terrain, possibly with wrong painting.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11206,6 +11249,8 @@ until every batch is done.
   Fix: Take a snapshot on the main thread, then serialise and write it
   on a worker, keeping the current commit order.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** The editor can freeze briefly every two minutes while there are unsaved changes.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11223,6 +11268,8 @@ until every batch is done.
   Fix: Decode a downscaled thumbnail off the main thread into its own
   small texture.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** Opening a folder of large images can make the editor stutter and use extra memory.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11239,6 +11286,8 @@ until every batch is done.
   Fix: Collect the asset paths first, decode them on workers, then build
   entities and upload to the GPU on the main thread.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** Opening a large scene leaves the window frozen until everything has loaded.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11404,7 +11453,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1162] **The editor console no longer copies the whole log every frame.**
+- ✅ [3D_E-1162] **The editor console no longer copies the whole log every frame.**
   Review type: Codebase. Finding C-112 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/editor.cpp:1230.
@@ -11419,12 +11468,14 @@ until every batch is done.
   Fix: Skip the body when the window is not visible, refresh the
   snapshot only when the log changes, and use ImGuiListClipper.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); behaviour unchanged, full suite
+  green.
   **Layman:** The editor spends processor time and memory on the log every frame while the console is open.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1163] **The asset tree lists each folder once and reuses the result.**
+- ✅ [3D_E-1163] **The asset tree lists each folder once and reuses the result.**
   Review type: Codebase. Finding C-113 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/asset_browser_panel.cpp:391.
@@ -11438,6 +11489,8 @@ until every batch is done.
   Fix: Cache the tree's folder list, refresh it on the existing poll or
   on navigation, and skip drawing when Begin returns false.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); behaviour unchanged, full suite
+  green.
   **Layman:** The editor does disk work on every frame even when idle, growing with the number of files.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11605,6 +11658,8 @@ until every batch is done.
   Fix: Decode on a worker thread and do the GL upload on the main
   thread.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** The editor freezes while a large model or texture loads from the asset browser.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11622,6 +11677,8 @@ until every batch is done.
   Fix: Take the scene snapshot on the main thread and do the file
   writing on a worker.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; same autosave-on-a-worker change as
+  3D_E-1150. Needs a save-time profile first.
   **Layman:** The editor can hitch periodically while you work.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11638,6 +11695,8 @@ until every batch is done.
   Fix: Take the snapshot on the main thread and do the dump and file
   write on a worker.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; same autosave-on-a-worker change as
+  3D_E-1150. Needs a save-time profile first.
   **Layman:** The editor may hitch every two minutes while there are unsaved changes.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11654,6 +11713,8 @@ until every batch is done.
   Fix: If a timing shows it is long, run it as a background job with
   progress.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** The editor waits for the whole acoustic bake after you click.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11671,6 +11732,8 @@ until every batch is done.
   Fix: Decode once and build both previews from that buffer, or decode
   on a worker thread.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** The editor freezes while an HDRI sky image opens.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11687,12 +11750,14 @@ until every batch is done.
   Fix: Parse and decode on a worker, then upload and instantiate on the
   main thread.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** Importing a large model freezes the editor until it finishes.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1179] **The material inspector checks the preset folder once, not every frame.**
+- ✅ [3D_E-1179] **The material inspector checks the preset folder once, not every frame.**
   Review type: Codebase. Finding C-129 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/inspector_panel.cpp:588.
@@ -11704,6 +11769,8 @@ until every batch is done.
   Fix: Cache the list and refresh it on selection change, after Save and
   when the combo opens, re-checking the selected index.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); behaviour unchanged, full suite
+  green.
   **Layman:** The editor does repeated disk work while sitting idle with a mesh selected.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11718,12 +11785,14 @@ until every batch is done.
   finishes.
   Fix: Snapshot the geometry, bake on a worker and show progress.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** The editor stops responding from the click until the navmesh bake finishes.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1181] **Script graph connections look up their nodes without searching every frame.**
+- ✅ [3D_E-1181] **Script graph connections look up their nodes without searching every frame.**
   Review type: Codebase. Finding C-131 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/script_editor_panel.cpp:327.
@@ -11734,6 +11803,8 @@ until every batch is done.
   Fix: Resolve node and pin ids once when the graph is loaded or edited,
   or build an id-to-node map, and invalidate it on every mutation.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); behaviour unchanged, full suite
+  green.
   **Layman:** The script editor could become sluggish with a large graph open.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11751,6 +11822,8 @@ until every batch is done.
   Fix: Skip off-screen lines using line heights cached per width and
   scale, keeping the scroll height correct.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** The editor may use extra processor time while the update window is open.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11767,12 +11840,14 @@ until every batch is done.
   Fix: Remember created from load for the same path, and fall back to
   reading the file only when saving over a different one.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** Saving takes longer as the scene file grows.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1184] **Opening a scene parses the file once, not twice.**
+- ✅ [3D_E-1184] **Opening a scene parses the file once, not twice.**
   Review type: Codebase. Finding C-134 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/scene_serializer.cpp:768.
@@ -11782,6 +11857,8 @@ until every batch is done.
   Recovery parses it once more for the dialog's timestamp.
   Fix: Have loadSceneEntities hand its parsed JSON back to loadScene.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); behaviour unchanged, full suite
+  green.
   **Layman:** Opening a scene spends extra time and memory parsing it twice.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11799,12 +11876,14 @@ until every batch is done.
   Fix: Measure at maximum settings, then cap instances per stamp or
   spread a stamp over several frames.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** At large brush settings the editor may freeze briefly on each stamp.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1186] **Releasing the mouse after a sculpt stroke rebuilds the terrain once, not twice.**
+- ✅ [3D_E-1186] **Releasing the mouse after a sculpt stroke rebuilds the terrain once, not twice.**
   Review type: Codebase. Finding C-136 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/tools/terrain_brush.cpp:175.
@@ -11817,6 +11896,8 @@ until every batch is done.
   Fix: Delete the second buildQuadtree call in endStroke, and optionally
   make the command's first execute skip re-applying the stroke.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); behaviour unchanged, full suite
+  green.
   **Layman:** Letting go after a sculpt stroke does the terrain rebuild work twice.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12102,7 +12183,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1203] **The Console skips its per-frame work while collapsed or hidden.**
+- ✅ [3D_E-1203] **The Console skips its per-frame work while collapsed or hidden.**
   Review type: Codebase. Finding C-153 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/editor.cpp:1177.
@@ -12114,6 +12195,8 @@ until every batch is done.
   Fix: Run the body only when Begin returns true, still calling End in
   both cases.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 4 (2026-12-07); behaviour unchanged, full suite
+  green.
   **Layman:** The editor pays the Console's cost even when the Console cannot be seen.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12132,6 +12215,8 @@ until every batch is done.
   Fix: Flatten the visible tree and use ImGuiListClipper, and use a set
   for the selection test if a profile shows it matters.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** With many entities listed, the editor spends time on rows nobody can see.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12150,6 +12235,8 @@ until every batch is done.
   still costly, decide whether to compute the normal texture on the GPU
   under CODING_STANDARDS section 17.
   Done when: a test fails before the fix and passes after.
+  Batch 4 (2026-12-07): left open; needs a profile before any change (no
+  measurement yet).
   **Layman:** Sculpting with a large brush may lower the editor frame rate.
   Kind: perf.
   Source: full-review-2026-12-03.

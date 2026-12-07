@@ -126,6 +126,12 @@ public:
     ///        side files (`<stem>.heightmap.*.r32`, `<stem>.splatmap.*.splat`).
     static void removeAutoSaveFiles(const std::filesystem::path& autoSavePath);
 
+    /// @brief Keeps an autosave that failed to recover, renamed to
+    ///        `<stem>.failed.scene` beside it (replacing an older one), since
+    ///        it may be the only copy of the unsaved work (3D_E-1107).
+    /// @return The kept file, or empty when the rename failed.
+    static std::filesystem::path keepFailedAutoSave(const std::filesystem::path& autoSavePath);
+
     /// @brief Gets the current scene file path (empty if untitled).
     const std::filesystem::path& getCurrentScenePath() const;
 

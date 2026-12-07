@@ -31,13 +31,12 @@ struct Ray
 class BrushTool
 {
 public:
-    /// @brief Brush operating mode.
+    /// @brief Brush operating mode. Paths are drawn with PathTool, not this brush.
     enum class Mode
     {
         FOLIAGE,
         SCATTER,
         TREE,
-        PATH,
         ERASER,
         DENSITY     ///< Paint the density map directly.
     };

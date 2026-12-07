@@ -197,6 +197,46 @@ TEST_F(ProceduralMeshSaveTest, PathToolPathSurvivesSaveAndLoad)
     expectSurvivesSaveAndLoad(lastPlaced(scene), resources);
 }
 
+// 3D_E-1113, 1114, 1115: a typed value outside a tool's range is clamped
+// before it is built, so what is placed survives a save and load.
+TEST_F(ProceduralMeshSaveTest, TypedOutOfRangeValuesStillSaveAndLoad_1113_1114_1115)
+{
+    ResourceManager resources;
+    Scene scene;
+    CommandHistory history;
+
+    StairTool stairs;
+    stairs.stepHeight = 0.0f;
+    EXPECT_GT(stairs.getStepCount(), 0);
+    EXPECT_LE(stairs.getStepCount(), 1024);
+    stairs.activate();
+    stairs.beginPlacing();
+    ASSERT_TRUE(stairs.processClick(glm::vec3(0.0f), scene, resources, history));
+    expectSurvivesSaveAndLoad(lastPlaced(scene), resources);
+
+    PathTool path;
+    path.samplesPerSegment = 65;
+    path.activate();
+    ASSERT_TRUE(path.processClick(glm::vec3(0.0f)));
+    ASSERT_TRUE(path.processClick(glm::vec3(5.0f, 0.0f, 2.0f)));
+    ASSERT_TRUE(path.finishPath(scene, resources, history));
+    expectSurvivesSaveAndLoad(lastPlaced(scene), resources);
+
+    Entity* wall = EntityFactory::createWall(scene, resources, glm::vec3(0.0f));
+    ASSERT_NE(wall, nullptr);
+    CutoutTool cutout;
+    cutout.activate();
+    cutout.selectWall(wall->getId(), scene);
+    cutout.openingWidth = -1.0f;
+    cutout.sillHeight = -0.5f;
+    cutout.xPosition = -2.0f;
+    cutout.applyOpening(scene, history);
+    const MeshRecipe* recipe = wall->getComponent<MeshRenderer>()->getMesh()->getRecipe();
+    ASSERT_NE(recipe, nullptr);
+    ASSERT_EQ(recipe->openings.size(), 1u);
+    expectSurvivesSaveAndLoad(*wall, resources);
+}
+
 // ---------------------------------------------------------------------------
 // INV-2: a second cut keeps the first opening; and only a wall can be cut
 // ---------------------------------------------------------------------------

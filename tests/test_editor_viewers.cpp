@@ -5,6 +5,9 @@
 /// @brief Tests for Phase 9D editor viewer panels and game templates.
 #include <gtest/gtest.h>
 
+#include "editor/command_history.h"
+#include "editor/panels/import_dialog.h"
+#include "editor/selection.h"
 #include "editor/panels/texture_viewer_panel.h"
 #include "editor/panels/hdri_viewer_panel.h"
 #include "editor/panels/model_viewer_panel.h"
@@ -14,6 +17,7 @@
 #include "resource/resource_manager.h"
 #include "scene/scene.h"
 #include "gl_test_fixture.h"
+#include "test_helpers.h"
 
 #include <cmath>
 #include <filesystem>
@@ -344,4 +348,40 @@ TEST_F(TemplateSkyboxTest, EachTemplateSetsTheSkyboxItAsksFor)
         TemplateDialog::applyTemplate(config, &scene, &resources, &renderer);
         EXPECT_EQ(renderer.isSkyboxEnabled(), config.createSkybox) << config.displayName;
     }
+}
+
+// 3D_E-1109: an import is an undo step, so it marks the scene changed and
+// quitting prompts to save it.
+class ImportUndoTest : public Test::GLTestFixture {};
+
+TEST_F(ImportUndoTest, ImportIsUndoableAndMarksTheSceneChanged_1109)
+{
+    const std::filesystem::path dir = std::filesystem::temp_directory_path()
+        / ("vestige_test_import_" + Testing::vestigeTestStamp());
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path obj = dir / "tri.obj";
+    {
+        std::ofstream out(obj);
+        out << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//1 3//1\n";
+    }
+
+    Scene scene("Imports");
+    ResourceManager resources;
+    Selection selection;
+    CommandHistory history;
+    ImportDialog dialog;
+    dialog.setCommandHistory(&history);
+
+    dialog.importFile(scene, resources, selection, obj, glm::vec3(0.0f));
+    ASSERT_TRUE(selection.hasSelection()) << "the import made no entity";
+    const uint32_t id = selection.getPrimaryId();
+    ASSERT_NE(scene.findEntityById(id), nullptr);
+    EXPECT_TRUE(history.isDirty());
+
+    ASSERT_TRUE(history.canUndo());
+    history.undo();
+    EXPECT_EQ(scene.findEntityById(id), nullptr);
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }

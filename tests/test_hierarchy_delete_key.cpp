@@ -134,4 +134,50 @@ TEST_F(HierarchyDeleteKeyTest, DeleteWhileTypingInSearchKeepsTheSelection)
     EXPECT_FALSE(m_history.canUndo());
 }
 
+// 3D_E-1075: an entity made with "Create Empty Entity" is in the scene's
+// lookup index, so selecting, renaming, deleting and undo all reach it.
+TEST_F(HierarchyDeleteKeyTest, CreateEmptyEntityIsFoundByIdAndUndone_1075)
+{
+    frame();
+    m_selection.clearSelection();
+    const ImVec2 empty(200.0f, 380.0f);
+    ImGui::GetIO().AddMousePosEvent(empty.x, empty.y);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(1, true);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(1, false);
+    frame();
+
+    // Find the menu item in the context popup by hovering.
+    std::optional<ImVec2> item;
+    for (float y = 2.0f; y < 478.0f && !item; y += 3.0f)
+    {
+        for (float x = 2.0f; x < 638.0f && !item; x += 8.0f)
+        {
+            ImGui::GetIO().AddMousePosEvent(x, y);
+            frame();
+            ImGuiWindow* hovered = ImGui::GetCurrentContext()->HoveredWindow;
+            if (hovered && (hovered->Flags & ImGuiWindowFlags_Popup)
+                && ImGui::GetHoveredID() == hovered->GetID("Create Empty Entity"))
+            {
+                item = ImVec2(x, y);
+            }
+        }
+    }
+    ASSERT_TRUE(item.has_value()) << "context menu item not found";
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    frame();
+
+    ASSERT_TRUE(m_selection.hasSelection()) << "the new entity was not selected";
+    const uint32_t newId = m_selection.getPrimaryId();
+    ASSERT_NE(m_scene.findEntityById(newId), nullptr)
+        << "the new entity is not in the scene's lookup index";
+
+    ASSERT_TRUE(m_history.canUndo());
+    m_history.undo();
+    EXPECT_EQ(m_scene.findEntityById(newId), nullptr);
+}
+
 } // namespace Vestige::Test

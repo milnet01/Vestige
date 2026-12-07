@@ -105,6 +105,7 @@ AssetType AssetBrowserPanel::classifyExtension(const std::string& ext)
 void AssetBrowserPanel::scanDirectory(const std::string& path)
 {
     m_entries.clear();
+    m_subfolderCache.clear();  // a folder made or removed here shows at once
     // Clear the thumbnail queue for the new directory
     while (!m_thumbnailQueue.empty())
     {
@@ -218,6 +219,7 @@ void AssetBrowserPanel::pollFileChanges()
         return;
     }
     m_lastPoll = now;
+    m_subfolderCache.clear();  // the tree re-reads its folders at this pace
 
     namespace fs = std::filesystem;
 
@@ -375,6 +377,29 @@ void AssetBrowserPanel::drawBreadcrumbs()
     }
 }
 
+const std::vector<std::string>& AssetBrowserPanel::subfolders(const std::string& path)
+{
+    auto it = m_subfolderCache.find(path);
+    if (it != m_subfolderCache.end())
+    {
+        return it->second;
+    }
+    std::vector<std::string> names;
+    for (const auto& entry : listDirectory(path))
+    {
+        if (entry.isDirectory)
+        {
+            std::string name = entry.path.filename().string();
+            if (!name.empty() && name[0] != '.')
+            {
+                names.push_back(std::move(name));
+            }
+        }
+    }
+    std::sort(names.begin(), names.end());
+    return m_subfolderCache.emplace(path, std::move(names)).first->second;
+}
+
 void AssetBrowserPanel::drawFolderTree(const std::string& path,
                                        const std::string& displayName)
 {
@@ -387,21 +412,8 @@ void AssetBrowserPanel::drawFolderTree(const std::string& path,
     }
 
     // Check if directory has subdirectories
-    bool hasSubdirs = false;
-    for (const auto& entry : listDirectory(path))
-    {
-        if (entry.isDirectory)
-        {
-            std::string name = entry.path.filename().string();
-            if (!name.empty() && name[0] != '.')
-            {
-                hasSubdirs = true;
-                break;
-            }
-        }
-    }
-
-    if (!hasSubdirs)
+    const std::vector<std::string>& subdirs = subfolders(path);
+    if (subdirs.empty())
     {
         flags |= ImGuiTreeNodeFlags_Leaf;
     }
@@ -417,22 +429,9 @@ void AssetBrowserPanel::drawFolderTree(const std::string& path,
 
     if (open)
     {
-        // Collect and sort subdirectories
-        std::vector<std::string> subdirs;
-        for (const auto& entry : listDirectory(path))
-        {
-            if (entry.isDirectory)
-            {
-                std::string name = entry.path.filename().string();
-                if (!name.empty() && name[0] != '.')
-                {
-                    subdirs.push_back(name);
-                }
-            }
-        }
-        std::sort(subdirs.begin(), subdirs.end());
-
-        for (const auto& subdir : subdirs)
+        // A copy: a click on a child navigates, which clears the cache.
+        const std::vector<std::string> children = subdirs;
+        for (const auto& subdir : children)
         {
             drawFolderTree(path + "/" + subdir, subdir);
         }

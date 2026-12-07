@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
@@ -95,6 +96,12 @@ private:
     // held, push undo on the frame a held one is released (3D_E-0766).
     GroupEditWatch m_materialWatch;
     uint32_t m_materialEditingEntity = 0;
+
+    /// Material preset names, cached (3D_E-1179); see drawMaterial.
+    std::vector<std::string> m_presets;
+    bool m_presetsStale = true;
+    uint32_t m_presetsFor = 0;
+    std::string m_presetsPath;
     Material m_materialBefore;
 };
 

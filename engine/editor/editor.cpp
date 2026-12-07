@@ -157,6 +157,7 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     // Wire command history to panels for undo support
     m_inspectorPanel.setCommandHistory(&m_commandHistory);
     m_hierarchyPanel.setCommandHistory(&m_commandHistory);
+    m_importDialog.setCommandHistory(&m_commandHistory);
 
     // Initialize welcome panel (checks ~/.config/vestige/ for first-launch flag)
     std::string configDir;
@@ -1122,6 +1123,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                     // UV flipped vertically: OpenGL textures are bottom-up, ImGui expects top-down
                     ImGui::Image(static_cast<ImTextureID>(static_cast<uintptr_t>(texId)),
                         viewportSize, ImVec2(0, 1), ImVec2(1, 0));
+                    acceptModelDrop(scene);
                 }
             }
 
@@ -1186,7 +1188,9 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
 
         if (m_showConsole)
         {
-        ImGui::Begin("Console", &m_showConsole);
+        // Nothing to build while the Console is collapsed or a hidden dock
+        // tab (3D_E-1203); End() is still owed either way.
+        if (ImGui::Begin("Console", &m_showConsole))
         {
             // Filter buttons
             static bool showTrace = false;
@@ -1239,7 +1243,9 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
             ImGui::BeginChild("LogScroll", ImVec2(0, 0), false,
                               ImGuiWindowFlags_HorizontalScrollbar);
 
-            const auto& entries = Logger::getEntries();
+            const auto entries = Logger::getEntries();
+            std::vector<const LogEntry*> shown;
+            shown.reserve(entries.size());
             for (const auto& entry : entries)
             {
                 // Filter by level
@@ -1252,30 +1258,43 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                     case LogLevel::Error:
                     case LogLevel::Fatal:   if (!showError) continue; break;
                 }
-
-                // Color by severity
-                ImVec4 color;
-                switch (entry.level)
-                {
-                    case LogLevel::Trace:   color = ImVec4(0.5f, 0.5f, 0.5f, 1.0f); break;
-                    case LogLevel::Debug:   color = ImVec4(0.6f, 0.6f, 0.8f, 1.0f); break;
-                    case LogLevel::Info:    color = ImVec4(0.8f, 0.8f, 0.8f, 1.0f); break;
-                    case LogLevel::Warning: color = ImVec4(1.0f, 0.85f, 0.2f, 1.0f); break;
-                    case LogLevel::Error:   color = ImVec4(1.0f, 0.3f, 0.3f, 1.0f); break;
-                    case LogLevel::Fatal:   color = ImVec4(1.0f, 0.1f, 0.1f, 1.0f); break;
-                }
-                std::string lineText = "[" + std::string(Logger::levelToString(entry.level))
-                                     + "] " + entry.message;
-                ImGui::PushStyleColor(ImGuiCol_Text, color);
-                ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.3f, 0.4f, 0.4f));
-                if (ImGui::Selectable(lineText.c_str(), false,
-                                      ImGuiSelectableFlags_AllowDoubleClick))
-                {
-                    // Single click: copy this line to clipboard
-                    ImGui::SetClipboardText(lineText.c_str());
-                }
-                ImGui::PopStyleColor(2);
+                shown.push_back(&entry);
             }
+
+            // Only the rows in view are built (3D_E-1162).
+            ImGuiListClipper clipper;
+            clipper.Begin(static_cast<int>(shown.size()));
+            while (clipper.Step())
+            {
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+                {
+                    const LogEntry& entry = *shown[static_cast<size_t>(row)];
+
+                    // Color by severity
+                    ImVec4 color;
+                    switch (entry.level)
+                    {
+                        case LogLevel::Trace:   color = ImVec4(0.5f, 0.5f, 0.5f, 1.0f); break;
+                        case LogLevel::Debug:   color = ImVec4(0.6f, 0.6f, 0.8f, 1.0f); break;
+                        case LogLevel::Info:    color = ImVec4(0.8f, 0.8f, 0.8f, 1.0f); break;
+                        case LogLevel::Warning: color = ImVec4(1.0f, 0.85f, 0.2f, 1.0f); break;
+                        case LogLevel::Error:   color = ImVec4(1.0f, 0.3f, 0.3f, 1.0f); break;
+                        case LogLevel::Fatal:   color = ImVec4(1.0f, 0.1f, 0.1f, 1.0f); break;
+                    }
+                    std::string lineText = "[" + std::string(Logger::levelToString(entry.level))
+                                         + "] " + entry.message;
+                    ImGui::PushStyleColor(ImGuiCol_Text, color);
+                    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.3f, 0.4f, 0.4f));
+                    if (ImGui::Selectable(lineText.c_str(), false,
+                                          ImGuiSelectableFlags_AllowDoubleClick))
+                    {
+                        // Single click: copy this line to clipboard
+                        ImGui::SetClipboardText(lineText.c_str());
+                    }
+                    ImGui::PopStyleColor(2);
+                }
+            }
+            clipper.End();
 
             // Auto-scroll to bottom when new messages arrive
             if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 20.0f)
@@ -1289,8 +1308,11 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         } // m_showConsole
 
         // --- Asset browser panel ---
-        ImGui::Begin("Assets");
-        m_assetBrowserPanel.draw();
+        // Hidden or collapsed: no thumbnails, polling or tree (3D_E-1163).
+        if (ImGui::Begin("Assets"))
+        {
+            m_assetBrowserPanel.draw();
+        }
         ImGui::End();
 
         // --- History panel ---
@@ -1377,40 +1399,43 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         {
             const bool wasOpen = m_firstRunWizard.isOpen();
             FirstRunWizardSceneOp op = m_firstRunWizard.draw();
+            // Each op replaces the scene wholesale. Reopened from the Help
+            // menu over edited work, it asks to save first, as File > New
+            // does (3D_E-1108). Afterwards the old undo entries no longer
+            // apply; the sticky "unsaved change" makes quitting prompt.
+            const auto replaceScene = [this](std::function<void()> build)
+            {
+                m_fileMenu.runAfterUnsavedCheck([this, build = std::move(build)]()
+                {
+                    m_fileMenu.clearSceneIdentity();
+                    build();
+                    m_commandHistory.clear();
+                    m_commandHistory.markUnsavedChange();
+                    m_selection.clearSelection();
+                });
+            };
+            ResourceManager* resources = m_resourceManager;
             switch (op)
             {
                 case FirstRunWizardSceneOp::None:
                     break;
                 case FirstRunWizardSceneOp::ApplyEmpty:
-                    m_fileMenu.clearSceneIdentity();
-                    applyEmptyScene(*scene, *m_resourceManager);
-                    // The scene was wholesale-replaced, so old undo entries
-                    // no longer apply. Clear them, then use the sticky
-                    // "unsaved change" signal so quitting prompts to save.
-                    m_commandHistory.clear();
-                    m_commandHistory.markUnsavedChange();
-                    m_selection.clearSelection();
+                    replaceScene([scene, resources]() { applyEmptyScene(*scene, *resources); });
                     break;
                 case FirstRunWizardSceneOp::ApplyDemo:
                     if (m_applyDemoCallback)
                     {
-                        m_fileMenu.clearSceneIdentity();
-                        m_applyDemoCallback();
-                        m_commandHistory.clear();
-                        m_commandHistory.markUnsavedChange();
-                        m_selection.clearSelection();
+                        replaceScene([this]() { m_applyDemoCallback(); });
                     }
                     break;
                 case FirstRunWizardSceneOp::ApplyTemplate:
                 {
                     if (const auto picked = m_firstRunWizard.selectedTemplate())
                     {
-                        m_fileMenu.clearSceneIdentity();
-                        TemplateDialog::applyTemplate(
-                            *picked, scene, m_resourceManager, renderer);
-                        m_commandHistory.clear();
-                        m_commandHistory.markUnsavedChange();
-                        m_selection.clearSelection();
+                        replaceScene([picked = *picked, scene, resources, renderer]()
+                        {
+                            TemplateDialog::applyTemplate(picked, scene, resources, renderer);
+                        });
                     }
                     break;
                 }
@@ -1758,12 +1783,13 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
     // Queue ruler debug draw lines
     m_rulerTool.queueDebugDraw();
 
-    // Draw architectural tool dialogs
-    if (m_roomTool.showingDialog())
+    // Draw architectural tool dialogs. They edit the scene, so they need one
+    // (play mode passes none, 3D_E-1137).
+    if (scene && m_resourceManager && m_roomTool.showingDialog())
     {
         m_roomTool.drawDimensionDialog(*scene, *m_resourceManager, m_commandHistory);
     }
-    if (m_cutoutTool.showingDialog())
+    if (scene && m_resourceManager && m_cutoutTool.showingDialog())
     {
         m_cutoutTool.drawConfigDialog(*scene, *m_resourceManager, m_commandHistory);
     }
@@ -1831,6 +1857,40 @@ EditorCamera* Editor::getEditorCamera()
 void Editor::setMode(EditorMode mode)
 {
     m_mode = mode;
+    if (m_mode != EditorMode::EDIT)
+    {
+        // Their dialogs edit the scene, which play mode does not hand the
+        // editor (3D_E-1137).
+        cancelSceneTools();
+    }
+}
+
+void Editor::acceptModelDrop(Scene* scene)
+{
+    // The Model Viewer's "Drag to Place" lands here; the model is imported
+    // at the camera's focus point, as an undo step (3D_E-1077).
+    if (!scene || !m_resourceManager || m_mode != EditorMode::EDIT
+        || !ImGui::BeginDragDropTarget())
+    {
+        return;
+    }
+    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MODEL_PATH"))
+    {
+        const std::string path(static_cast<const char*>(payload->Data));
+        const glm::vec3 spawnPos = m_editorCamera ? m_editorCamera->getFocusPoint() : glm::vec3(0.0f);
+        m_importDialog.importFile(*scene, *m_resourceManager, m_selection, path, spawnPos);
+    }
+    ImGui::EndDragDropTarget();
+}
+
+void Editor::cancelSceneTools()
+{
+    m_wallTool.cancel();
+    m_roomTool.cancel();
+    m_cutoutTool.cancel();
+    m_roofTool.cancel();
+    m_stairTool.cancel();
+    m_pathTool.cancel();
 }
 
 EditorMode Editor::getMode() const
@@ -1840,7 +1900,7 @@ EditorMode Editor::getMode() const
 
 void Editor::toggleMode()
 {
-    m_mode = (m_mode == EditorMode::EDIT) ? EditorMode::PLAY : EditorMode::EDIT;
+    setMode((m_mode == EditorMode::EDIT) ? EditorMode::PLAY : EditorMode::EDIT);
 }
 
 bool Editor::wantCaptureMouse() const
@@ -2182,10 +2242,7 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
     // applied below, so the undo step returns to the true starting state.
     if (!m_wasGizmoUsing && ImGuizmo::IsUsing())
     {
-        m_gizmoStartEntityId = entity->getId();
-        m_gizmoStartPosition = entity->transform.position;
-        m_gizmoStartRotation = entity->transform.rotation;
-        m_gizmoStartScale = entity->transform.scale;
+        m_gizmoStart = GizmoDragStart::capture(*entity);
     }
 
     // Apply the manipulated transform back to the entity
@@ -2228,25 +2285,14 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
     if (m_wasGizmoUsing && !isUsing)
     {
         // Drag ends — record a TransformCommand if the transform actually changed
-        if (scene && m_gizmoStartEntityId != 0)
+        if (scene && m_gizmoStart.entityId != 0)
         {
-            const Entity* target = scene->findEntityById(m_gizmoStartEntityId);
-            if (target)
+            if (auto cmd = makeGizmoDragCommand(*scene, m_gizmoStart))
             {
-                bool changed = (target->transform.position != m_gizmoStartPosition)
-                             || (target->transform.rotation != m_gizmoStartRotation)
-                             || (target->transform.scale != m_gizmoStartScale);
-                if (changed)
-                {
-                    auto cmd = std::make_unique<TransformCommand>(
-                        *scene, m_gizmoStartEntityId,
-                        m_gizmoStartPosition, m_gizmoStartRotation, m_gizmoStartScale,
-                        target->transform.position, target->transform.rotation, target->transform.scale);
-                    m_commandHistory.execute(std::move(cmd));
-                }
+                m_commandHistory.execute(std::move(cmd));
             }
         }
-        m_gizmoStartEntityId = 0;
+        m_gizmoStart = {};
     }
     m_wasGizmoUsing = isUsing;
 }

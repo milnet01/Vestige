@@ -127,4 +127,26 @@ TEST_F(TerrainPanelTabsTest, SculptTabRestoresTheSculptModeAfterPainting)
         << "back on the Sculpt tab the brush still paints";
 }
 
-} // namespace Vestige::Test
+// 3D_E-1112: Flatten Terrain and Reset Splatmap wipe the whole terrain, so
+// each is one undo step.
+TEST_F(TerrainPanelTabsTest, FlattenAndResetSplatmapAreUndoable_1112)
+{
+    m_terrain.setRawHeight(5, 7, 0.75f);
+    m_terrain.setSplatWeight(5, 7, 2, 1.0f);
+    const glm::vec4 splatBefore = m_terrain.getSplatWeight(5, 7);
+    ASSERT_NE(splatBefore, glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+
+    TerrainPanel::flattenTerrain(m_terrain, m_history);
+    EXPECT_FLOAT_EQ(m_terrain.getRawHeight(5, 7), 0.0f);
+    TerrainPanel::resetSplatmap(m_terrain, m_history);
+    EXPECT_EQ(m_terrain.getSplatWeight(5, 7), glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+
+    ASSERT_TRUE(m_history.canUndo());
+    m_history.undo();
+    EXPECT_EQ(m_terrain.getSplatWeight(5, 7), splatBefore);
+    ASSERT_TRUE(m_history.canUndo());
+    m_history.undo();
+    EXPECT_FLOAT_EQ(m_terrain.getRawHeight(5, 7), 0.75f);
+}
+
+}  // namespace Vestige::Test

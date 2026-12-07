@@ -18,6 +18,7 @@
 #include <GLFW/glfw3.h>
 
 #include <fstream>
+#include <optional>
 
 namespace Vestige
 {
@@ -491,6 +492,16 @@ void FileMenu::applyLoadedFog(const FogSceneSettings& fog)
 void FileMenu::clearSceneIdentity()
 {
     m_currentScenePath.clear();
+    // The replacement brings its own foliage and terrain, or none
+    // (3D_E-1108).
+    if (m_foliageManager)
+    {
+        m_foliageManager->clear();
+    }
+    if (m_terrain && m_terrain->isInitialized())
+    {
+        m_terrain->shutdown();
+    }
     m_sceneMusic = MusicSceneSettings{};
     applyLoadedFog(FogSceneSettings{});  // a new scene starts without fog (3D_E-1063)
     if (m_musicPlayer)
@@ -512,14 +523,6 @@ void FileMenu::newScene(Scene* scene, Selection& selection)
     // Nothing of the previous scene may survive into the new one, or the
     // next Save would write it out as the new scene's own.
     clearSceneIdentity();
-    if (m_foliageManager)
-    {
-        m_foliageManager->clear();
-    }
-    if (m_terrain && m_terrain->isInitialized())
-    {
-        m_terrain->shutdown();
-    }
     if (m_commandHistory)
     {
         m_commandHistory->clear();
@@ -644,7 +647,7 @@ void FileMenu::handleSaveResult(Scene* scene, Selection& selection)
     const fs::path previousPath = m_currentScenePath;
     const std::string previousName = scene->getName();
     m_currentScenePath = selectedPath;
-    scene->setName(selectedPath.stem().string());
+    scene->setName(selectedPath.stem().u8string());
 
     FogSceneSettings fogStorage;
     SceneSerializerResult result = SceneSerializer::saveScene(
@@ -683,6 +686,9 @@ void FileMenu::handleSaveResult(Scene* scene, Selection& selection)
 void FileMenu::drawRecentFilesMenu(Scene* scene, Selection& selection)
 {
     const auto& paths = m_recentFiles.getPaths();
+    // Opening a scene edits the recent list (it moves or drops the entry), so
+    // act on a click only after the loop over that list has finished.
+    std::optional<fs::path> clicked;
 
     if (ImGui::BeginMenu("Recent Scenes", !paths.empty()))
     {
@@ -691,8 +697,7 @@ void FileMenu::drawRecentFilesMenu(Scene* scene, Selection& selection)
             std::string displayName = path.filename().string();
             if (ImGui::MenuItem(displayName.c_str()))
             {
-                m_pendingRecentPath = path;
-                handleUnsavedChanges(PendingAction::OPEN_RECENT, scene, selection);
+                clicked = path;
             }
             if (ImGui::IsItemHovered())
             {
@@ -705,6 +710,12 @@ void FileMenu::drawRecentFilesMenu(Scene* scene, Selection& selection)
             m_recentFiles.clear();
         }
         ImGui::EndMenu();
+    }
+
+    if (clicked)
+    {
+        m_pendingRecentPath = *clicked;
+        handleUnsavedChanges(PendingAction::OPEN_RECENT, scene, selection);
     }
 }
 
@@ -803,6 +814,20 @@ SceneSerializerResult FileMenu::writeAutoSave(
             autoSavePath.parent_path(), autoSavePath.stem().string(), {}, {});
     }
     return result;
+}
+
+fs::path FileMenu::keepFailedAutoSave(const fs::path& autoSavePath)
+{
+    fs::path kept = autoSavePath;
+    kept.replace_extension(".failed.scene");
+    std::error_code ec;
+    fs::rename(autoSavePath, kept, ec);
+    if (ec)
+    {
+        Logger::warning("Auto-save: could not keep " + autoSavePath.string() + ": " + ec.message());
+        return {};
+    }
+    return kept;
 }
 
 void FileMenu::removeAutoSaveFiles(const fs::path& autoSavePath)
@@ -970,8 +995,10 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
                 }
                 else
                 {
-                    Logger::error("Failed to recover auto-save: " + result.errorMessage);
-                    deleteAutoSave();
+                    const fs::path kept = keepFailedAutoSave(autoSavePath);
+                    Logger::error("Failed to recover auto-save: " + result.errorMessage
+                                  + (kept.empty() ? std::string()
+                                                  : "; the file is kept as " + kept.string()));
                 }
             }
         }

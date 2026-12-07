@@ -16,6 +16,8 @@
 
 #include <cmath>
 #include <memory>
+#include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -230,6 +232,55 @@ TEST(EntityActionsGroup, CommandKeepsWorldOrientationAndSize_0855)
     cmd.execute();
     f.scene.update(0.0f);
 
+    expectMatrixNear(f.child->getWorldMatrix(), before);
+}
+
+// 3D_E-1105: undo puts grouped siblings back in their old order when the
+// selection lists them first to last.
+TEST(EntityActionsGroup, UndoKeepsSiblingOrder_1105)
+{
+    Scene scene{"Order"};
+    Selection selection;
+    const uint32_t a = scene.createEntity("A")->getId();
+    scene.createEntity("B");
+    const uint32_t c = scene.createEntity("C")->getId();
+    scene.createEntity("D");
+
+    GroupEntitiesCommand cmd(scene, selection, {a, c});
+    cmd.execute();
+    cmd.undo();
+
+    std::vector<std::string> names;
+    for (const auto& e : scene.getRoot()->getChildren())
+    {
+        names.push_back(e->getName());
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"A", "B", "C", "D"}));
+}
+
+// 3D_E-1106: a child with a matrix override (an imported glTF node) keeps
+// its world placement when grouped, and undo restores its matrix.
+TEST(EntityActionsGroup, OverrideChildKeepsWorldPlacement_1106)
+{
+    GroupFixture f;
+    const glm::mat4 imported = glm::translate(glm::mat4(1.0f), glm::vec3(0.5f, 2.0f, 0.0f))
+                             * glm::rotate(glm::mat4(1.0f), 0.7f, glm::vec3(0.0f, 1.0f, 0.0f));
+    f.child->transform.setLocalMatrix(imported);
+    f.scene.update(0.0f);
+    const glm::mat4 before = f.child->getWorldMatrix();
+
+    GroupEntitiesCommand cmd(f.scene, f.selection,
+                             {f.child->getId(), f.other->getId()});
+    cmd.execute();
+    f.scene.update(0.0f);
+    expectMatrixNear(f.child->getWorldMatrix(), before);
+
+    cmd.undo();
+    ASSERT_TRUE(f.child->transform.hasMatrixOverride());
+    expectMatrixNear(f.child->transform.getLocalMatrix(), imported);
+
+    cmd.execute();
+    f.scene.update(0.0f);
     expectMatrixNear(f.child->getWorldMatrix(), before);
 }
 

@@ -9,6 +9,7 @@
 ///        a tmp-directory fixture.
 
 #include <gtest/gtest.h>
+#include <imgui.h>
 
 #include "audio/audio_engine.h"
 #include "audio/audio_occlusion.h"
@@ -35,7 +36,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
@@ -3143,4 +3146,61 @@ TEST(SettingsDisk, FileWithWrongTypedRootIsKeptAsACopy)
     copy += ".corrupt";
     ASSERT_TRUE(fs::exists(copy));
     EXPECT_EQ(readText(copy), "[1, 2, 3]");
+}
+
+// 3D_E-1111: a typed width applies once, when the field is left, not at
+// each keystroke (1, 19, 192 while typing 1920).
+TEST(SettingsEditorPanel, TypedWidthAppliesOnlyWhenTheFieldIsLeft_1111)
+{
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(640.0f, 480.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    io.ConfigInputTrickleEventQueue = false;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.Fonts->AddFontDefault();
+
+    std::optional<int> typed;
+    std::vector<int> applied;
+    const auto frame = [&]()
+    {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+        ImGui::SetNextWindowSize(ImVec2(400.0f, 200.0f));
+        ImGui::Begin("settings");
+        if (const auto v = deferredInputInt("Width", 1280, typed, 16, 64))
+        {
+            applied.push_back(*v);
+        }
+        ImGui::End();
+        ImGui::Render();
+    };
+
+    frame();
+    // The text field starts at the window's left padding, on the first row.
+    io.AddMousePosEvent(30.0f, 30.0f);
+    frame();
+    io.AddMouseButtonEvent(0, true);
+    frame();
+    io.AddMouseButtonEvent(0, false);
+    frame();
+    ASSERT_TRUE(io.WantTextInput) << "the width field did not take the keyboard";
+
+    for (const char c : std::string("1920"))
+    {
+        io.AddInputCharacter(static_cast<unsigned int>(c));
+        frame();
+    }
+    EXPECT_TRUE(applied.empty()) << "a partial number was applied while typing";
+
+    io.AddKeyEvent(ImGuiKey_Enter, true);
+    frame();
+    io.AddKeyEvent(ImGuiKey_Enter, false);
+    frame();
+    frame();
+    ASSERT_EQ(applied.size(), 1u);
+    EXPECT_EQ(applied[0], 1920);
+
+    ImGui::DestroyContext();
 }

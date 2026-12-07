@@ -63,6 +63,206 @@ static bool drawComponentHeader(const char* label, bool canRemove = false)
     return open;
 }
 
+// ---------------------------------------------------------------------------
+// 3D_E-1076: undo for the sections that wrote straight to their component.
+// Each snapshot holds the fields its section edits; capture() reads them,
+// apply() writes them back.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+struct MeshRendererFlags
+{
+    bool castsShadow = true;
+    bool blocksMovement = false;
+
+    static MeshRendererFlags capture(const MeshRenderer& mr)
+    {
+        return {mr.castsShadow(), mr.blocksMovement()};
+    }
+    void apply(MeshRenderer& mr) const
+    {
+        mr.setCastsShadow(castsShadow);
+        mr.setBlocksMovement(blocksMovement);
+    }
+    bool operator==(const MeshRendererFlags& o) const
+    {
+        return castsShadow == o.castsShadow && blocksMovement == o.blocksMovement;
+    }
+};
+
+struct CameraFields
+{
+    ProjectionType projectionType = ProjectionType::PERSPECTIVE;
+    float fov = 0.0f;
+    float orthoSize = 0.0f;
+    float nearPlane = 0.0f;
+    float farPlane = 0.0f;
+
+    static CameraFields capture(const CameraComponent& c)
+    {
+        return {c.projectionType, c.fov, c.orthoSize, c.nearPlane, c.farPlane};
+    }
+    void apply(CameraComponent& c) const
+    {
+        c.projectionType = projectionType;
+        c.fov = fov;
+        c.orthoSize = orthoSize;
+        c.nearPlane = nearPlane;
+        c.farPlane = farPlane;
+    }
+    bool operator==(const CameraFields& o) const
+    {
+        return projectionType == o.projectionType && fov == o.fov && orthoSize == o.orthoSize
+            && nearPlane == o.nearPlane && farPlane == o.farPlane;
+    }
+};
+
+struct AudioSourceFields
+{
+    std::string clipPath;
+    bool autoPlay = false;
+    bool loop = false;
+    bool spatial = true;
+    AudioBus bus = AudioBus::Sfx;
+    float volume = 1.0f;
+    float pitch = 1.0f;
+    float minDistance = 0.0f;
+    float maxDistance = 0.0f;
+    float rolloffFactor = 0.0f;
+    AttenuationModel attenuationModel = AttenuationModel::InverseDistance;
+    glm::vec3 velocity{0.0f};
+    AudioOcclusionMaterialPreset occlusionMaterial{};
+    float occlusionFraction = 0.0f;
+    SoundPriority priority{};
+
+    static AudioSourceFields capture(const AudioSourceComponent& c)
+    {
+        AudioSourceFields f;
+        f.clipPath = c.clipPath;
+        f.autoPlay = c.autoPlay;
+        f.loop = c.loop;
+        f.spatial = c.spatial;
+        f.bus = c.bus;
+        f.volume = c.volume;
+        f.pitch = c.pitch;
+        f.minDistance = c.minDistance;
+        f.maxDistance = c.maxDistance;
+        f.rolloffFactor = c.rolloffFactor;
+        f.attenuationModel = c.attenuationModel;
+        f.velocity = c.velocity;
+        f.occlusionMaterial = c.occlusionMaterial;
+        f.occlusionFraction = c.occlusionFraction;
+        f.priority = c.priority;
+        return f;
+    }
+    void apply(AudioSourceComponent& c) const
+    {
+        c.clipPath = clipPath;
+        c.autoPlay = autoPlay;
+        c.loop = loop;
+        c.spatial = spatial;
+        c.bus = bus;
+        c.volume = volume;
+        c.pitch = pitch;
+        c.minDistance = minDistance;
+        c.maxDistance = maxDistance;
+        c.rolloffFactor = rolloffFactor;
+        c.attenuationModel = attenuationModel;
+        c.velocity = velocity;
+        c.occlusionMaterial = occlusionMaterial;
+        c.occlusionFraction = occlusionFraction;
+        c.priority = priority;
+    }
+    bool operator==(const AudioSourceFields& o) const
+    {
+        return clipPath == o.clipPath && autoPlay == o.autoPlay && loop == o.loop
+            && spatial == o.spatial && bus == o.bus && volume == o.volume
+            && pitch == o.pitch && minDistance == o.minDistance
+            && maxDistance == o.maxDistance && rolloffFactor == o.rolloffFactor
+            && attenuationModel == o.attenuationModel && velocity == o.velocity
+            && occlusionMaterial == o.occlusionMaterial
+            && occlusionFraction == o.occlusionFraction && priority == o.priority;
+    }
+};
+
+struct PressurePlateFields
+{
+    float detectionRadius = 0.0f;
+    float detectionHeight = 0.0f;
+    float queryInterval = 0.0f;
+    bool inverted = false;
+
+    static PressurePlateFields capture(const PressurePlateComponent& p)
+    {
+        return {p.detectionRadius, p.detectionHeight, p.queryInterval, p.inverted};
+    }
+    void apply(PressurePlateComponent& p) const
+    {
+        p.detectionRadius = detectionRadius;
+        p.detectionHeight = detectionHeight;
+        p.queryInterval = queryInterval;
+        p.inverted = inverted;
+    }
+    bool operator==(const PressurePlateFields& o) const
+    {
+        return detectionRadius == o.detectionRadius && detectionHeight == o.detectionHeight
+            && queryInterval == o.queryInterval && inverted == o.inverted;
+    }
+};
+
+/// @brief Records a section's edit as one History step; nothing when the
+///        edit changed nothing.
+template <typename Comp, typename Fields>
+void pushFieldsUndo(CommandHistory* history, Scene* scene, uint32_t entityId,
+                    const Fields& before, const Fields& after, const char* description)
+{
+    if (!history || !scene || before == after)
+    {
+        return;
+    }
+    history->execute(std::make_unique<ComponentPropertyCommand<Fields>>(
+        before, after, description,
+        [scene, entityId](const Fields& f)
+        {
+            if (auto* entity = scene->findEntityById(entityId))
+            {
+                if (auto* comp = entity->getComponent<Comp>())
+                {
+                    f.apply(*comp);
+                }
+            }
+        }));
+}
+
+/// @brief Undo bracketing for one section: one per section, as ImGui holds
+///        one active widget at a time (3D_E-0722).
+template <typename Comp, typename Fields>
+class SectionUndo
+{
+public:
+    /// Call before the section's widgets.
+    void begin(const Comp& comp) { m_before = Fields::capture(comp); }
+
+    /// Call after them, with the tracker the widgets reported to.
+    void end(const EditTracker& tracker, const Comp& comp, uint32_t entityId,
+             CommandHistory* history, Scene* scene, const char* description)
+    {
+        if (auto before = m_drag.commitBefore(tracker, m_before, entityId))
+        {
+            pushFieldsUndo<Comp>(history, scene, entityId, *before, Fields::capture(comp),
+                                 description);
+        }
+    }
+
+private:
+    DragUndo<Fields> m_drag;
+    Fields m_before{};
+};
+
+}  // namespace
+
 /// @brief Draws a vec3 with 3 coloured drag fields (red/green/blue labels),
 ///        each with a reset button. @a tracker, when given, sees all six widgets.
 static void drawVec3Control(const char* label, glm::vec3& values,
@@ -431,19 +631,29 @@ void InspectorPanel::drawMeshRenderer(Entity& entity)
         ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Mesh: (none)");
     }
 
+    static SectionUndo<MeshRenderer, MeshRendererFlags> s_flagsUndo;
+    s_flagsUndo.begin(*mr);
+    EditTracker flagsTracker;
+
     // Casts shadow
     bool casts = mr->castsShadow();
-    if (ImGui::Checkbox("Casts Shadow", &casts))
+    const bool castsChanged = ImGui::Checkbox("Casts Shadow", &casts);
+    flagsTracker.track(castsChanged);
+    if (castsChanged)
     {
         mr->setCastsShadow(casts);
     }
 
     // Blocks movement (collision)
     bool blocks = mr->blocksMovement();
-    if (ImGui::Checkbox("Blocks Movement", &blocks))
+    const bool blocksChanged = ImGui::Checkbox("Blocks Movement", &blocks);
+    flagsTracker.track(blocksChanged);
+    if (blocksChanged)
     {
         mr->setBlocksMovement(blocks);
     }
+    s_flagsUndo.end(flagsTracker, *mr, entity.getId(), m_commandHistory, m_currentScene,
+                    "Change Mesh Renderer property");
 
     // Material
     if (mr->getMaterial())
@@ -518,7 +728,8 @@ void InspectorPanel::drawMeshRenderer(Entity& entity)
 /// @brief Draws a texture slot with thumbnail preview.
 /// Shows a 48x48 thumbnail of the texture if loaded, or a placeholder if not.
 static void drawTextureSlot(const char* label,
-                            const std::shared_ptr<Texture>& texture)
+                            const std::shared_ptr<Texture>& texture,
+                            CommandHistory* history)
 {
     ImGui::PushID(label);
 
@@ -575,9 +786,27 @@ static void drawTextureSlot(const char* label,
         std::snprintf(comboId, sizeof(comboId), "Filter##%s", label);
         if (ImGui::Combo(comboId, &filterIndex, filterNames, 6))
         {
-            // const_cast is safe here: we're modifying a shared texture's GL state
-            const_cast<Texture*>(texture.get())
-                ->setFilterMode(static_cast<TextureFilterMode>(filterIndex));
+            // One undo step per pick (3D_E-1076). The texture is shared, so
+            // the step holds it weakly and does nothing once it is gone.
+            const TextureFilterMode before = texture->getFilterMode();
+            const TextureFilterMode after = static_cast<TextureFilterMode>(filterIndex);
+            const std::weak_ptr<Texture> weak = texture;
+            const auto apply = [weak](const TextureFilterMode& mode)
+            {
+                if (auto tex = weak.lock())
+                {
+                    tex->setFilterMode(mode);
+                }
+            };
+            if (history)
+            {
+                history->execute(std::make_unique<ComponentPropertyCommand<TextureFilterMode>>(
+                    before, after, "Change texture filter", apply));
+            }
+            else
+            {
+                apply(after);
+            }
         }
     }
 
@@ -616,11 +845,22 @@ void InspectorPanel::drawMaterial(Material& material)
             if (!saveName.empty())
             {
                 MaterialLibrary::saveMaterial(saveName, material, *m_resourceManager, assetPath);
+                m_presetsStale = true;
             }
         }
 
-        // Load combo from existing presets
-        auto presets = MaterialLibrary::listPresets(assetPath);
+        // Load combo from existing presets. The folder is read when the
+        // selection or folder changes, after Save, and when the list is
+        // opened, not every frame (3D_E-1179).
+        if (m_presetsStale || m_presetsFor != m_materialEditingEntity
+            || m_presetsPath != assetPath)
+        {
+            m_presets = MaterialLibrary::listPresets(assetPath);
+            m_presetsStale = false;
+            m_presetsFor = m_materialEditingEntity;
+            m_presetsPath = assetPath;
+        }
+        const std::vector<std::string>& presets = m_presets;
         if (!presets.empty())
         {
             static int selectedPreset = -1;
@@ -633,6 +873,10 @@ void InspectorPanel::drawMaterial(Material& material)
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 80.0f);
             ImGui::Combo("##MatLoadPreset", &selectedPreset, items.data(),
                          static_cast<int>(items.size()));
+            if (ImGui::IsItemActivated())
+            {
+                m_presetsStale = true;  // re-read for the open list
+            }
             ImGui::SameLine();
             if (ImGui::Button("Load", ImVec2(70, 0)) && selectedPreset >= 0
                 && selectedPreset < static_cast<int>(presets.size()))
@@ -704,7 +948,7 @@ void InspectorPanel::drawMaterialBlinnPhong(Material& material)
     // --- Base Color section ---
     if (ImGui::CollapsingHeader("Base Color", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        drawTextureSlot("Diffuse", material.getDiffuseTexture());
+        drawTextureSlot("Diffuse", material.getDiffuseTexture(), m_commandHistory);
 
         glm::vec3 diffuse = material.getDiffuseColor();
         if (ImGui::ColorEdit3("Diffuse Color", &diffuse.x))
@@ -733,7 +977,7 @@ void InspectorPanel::drawMaterialPbr(Material& material)
     // --- Base Color section ---
     if (ImGui::CollapsingHeader("Base Color", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        drawTextureSlot("Albedo", material.getDiffuseTexture());
+        drawTextureSlot("Albedo", material.getDiffuseTexture(), m_commandHistory);
 
         glm::vec3 albedo = material.getAlbedo();
         if (ImGui::ColorEdit3("Albedo Color", &albedo.x))
@@ -757,7 +1001,7 @@ void InspectorPanel::drawMaterialPbr(Material& material)
             material.setRoughness(roughness);
         }
 
-        drawTextureSlot("Metallic-Roughness", material.getMetallicRoughnessTexture());
+        drawTextureSlot("Metallic-Roughness", material.getMetallicRoughnessTexture(), m_commandHistory);
 
         float ao = material.getAo();
         if (ImGui::SliderFloat("AO", &ao, 0.0f, 1.0f))
@@ -765,7 +1009,7 @@ void InspectorPanel::drawMaterialPbr(Material& material)
             material.setAo(ao);
         }
 
-        drawTextureSlot("AO Map", material.getAoTexture());
+        drawTextureSlot("AO Map", material.getAoTexture(), m_commandHistory);
 
         // Subsurface scattering (R3): wax, leaves, skin, cloth. Strength 0
         // keeps it off, so the controls cost nothing until used.
@@ -828,7 +1072,7 @@ void InspectorPanel::drawMaterialPbr(Material& material)
             material.setEmissiveStrength(emissiveStrength);
         }
 
-        drawTextureSlot("Emissive Map", material.getEmissiveTexture());
+        drawTextureSlot("Emissive Map", material.getEmissiveTexture(), m_commandHistory);
     }
 
     // --- UV & Tiling ---
@@ -854,8 +1098,8 @@ void InspectorPanel::drawMaterialTextures(Material& material)
 {
     if (ImGui::CollapsingHeader("Normal & Height", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        drawTextureSlot("Normal Map", material.getNormalMap());
-        drawTextureSlot("Height Map", material.getHeightMap());
+        drawTextureSlot("Normal Map", material.getNormalMap(), m_commandHistory);
+        drawTextureSlot("Height Map", material.getHeightMap(), m_commandHistory);
 
         // POM settings (only relevant if height map present)
         if (material.hasHeightMap())
@@ -1041,25 +1285,33 @@ void InspectorPanel::drawCameraComponent(Entity& entity)
         return;
     }
 
+    static SectionUndo<CameraComponent, CameraFields> s_undo;
+    s_undo.begin(*comp);
+    EditTracker tr;
+
     // Projection type
     int projType = static_cast<int>(comp->projectionType);
     const char* projNames[] = {"Perspective", "Orthographic"};
-    if (ImGui::Combo("Projection", &projType, projNames, 2))
+    const bool projChanged = ImGui::Combo("Projection", &projType, projNames, 2);
+    tr.track(projChanged);
+    if (projChanged)
     {
         comp->projectionType = static_cast<ProjectionType>(projType);
     }
 
     if (comp->projectionType == ProjectionType::PERSPECTIVE)
     {
-        ImGui::SliderFloat("FOV", &comp->fov, 1.0f, 120.0f, "%.1f deg");
+        tr.track(ImGui::SliderFloat("FOV", &comp->fov, 1.0f, 120.0f, "%.1f deg"));
     }
     else
     {
-        ImGui::DragFloat("Ortho Size", &comp->orthoSize, 0.1f, 0.1f, 100.0f, "%.1f m");
+        tr.track(ImGui::DragFloat("Ortho Size", &comp->orthoSize, 0.1f, 0.1f, 100.0f, "%.1f m"));
     }
 
-    ImGui::DragFloat("Near Plane", &comp->nearPlane, 0.01f, 0.001f, 10.0f, "%.3f m");
-    ImGui::DragFloat("Far Plane (Cull)", &comp->farPlane, 10.0f, 10.0f, 10000.0f, "%.0f m");
+    tr.track(ImGui::DragFloat("Near Plane", &comp->nearPlane, 0.01f, 0.001f, 10.0f, "%.3f m"));
+    tr.track(ImGui::DragFloat("Far Plane (Cull)", &comp->farPlane, 10.0f, 10.0f, 10000.0f, "%.0f m"));
+    s_undo.end(tr, *comp, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Camera property");
 
     // Active camera toggle
     auto* scene = m_currentScene;
@@ -1470,14 +1722,16 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
         EditTracker tr;
 
         // Color over lifetime — checkbox + custom gradient widget. The
-        // gradient editor's internal drag-state isn't observable through
-        // IsItemActivated, so we treat its `changed` return as
-        // instant-only (best we can do without rewriting the widget).
+        // curve and gradient editors are tracked through a group, so one
+        // drag records one step (3D_E-1110).
         tr.track(ImGui::Checkbox("Color Over Lifetime", &cfg.useColorOverLifetime));
         if (cfg.useColorOverLifetime)
         {
             ImGui::Indent();
-            tr.changed |= drawGradientEditor("Color Gradient", cfg.colorOverLifetime);
+            static GroupEditWatch s_gradientWatch;
+            s_gradientWatch.begin();
+            const bool edited = drawGradientEditor("Color Gradient", cfg.colorOverLifetime);
+            tr.trackGroup(s_gradientWatch, s_gradientWatch.end(), edited);
             ImGui::Unindent();
         }
 
@@ -1488,7 +1742,10 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
         if (cfg.useSizeOverLifetime)
         {
             ImGui::Indent();
-            tr.changed |= drawCurveEditor("Size Curve", cfg.sizeOverLifetime);
+            static GroupEditWatch s_sizeWatch;
+            s_sizeWatch.begin();
+            const bool edited = drawCurveEditor("Size Curve", cfg.sizeOverLifetime);
+            tr.trackGroup(s_sizeWatch, s_sizeWatch.end(), edited);
             ImGui::Unindent();
         }
 
@@ -1499,7 +1756,10 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
         if (cfg.useSpeedOverLifetime)
         {
             ImGui::Indent();
-            tr.changed |= drawCurveEditor("Speed Curve", cfg.speedOverLifetime);
+            static GroupEditWatch s_speedWatch;
+            s_speedWatch.begin();
+            const bool edited = drawCurveEditor("Speed Curve", cfg.speedOverLifetime);
+            tr.trackGroup(s_speedWatch, s_speedWatch.end(), edited);
             ImGui::Unindent();
         }
 
@@ -1602,18 +1862,24 @@ void InspectorPanel::drawAudioSource(Entity& entity)
         return;
     }
 
+    static SectionUndo<AudioSourceComponent, AudioSourceFields> s_undo;
+    s_undo.begin(*comp);
+    EditTracker tr;
+
     // --- Clip + playback ---
     {
         char buf[512];
         std::snprintf(buf, sizeof(buf), "%s", comp->clipPath.c_str());
-        if (ImGui::InputText("Clip Path", buf, sizeof(buf)))
+        const bool clipChanged = ImGui::InputText("Clip Path", buf, sizeof(buf));
+        tr.track(clipChanged);
+        if (clipChanged)
         {
             comp->clipPath = buf;
         }
-        ImGui::Checkbox("Auto Play", &comp->autoPlay);
+        tr.track(ImGui::Checkbox("Auto Play", &comp->autoPlay));
         ImGui::SameLine();
-        ImGui::Checkbox("Loop", &comp->loop);
-        ImGui::Checkbox("Spatial", &comp->spatial);
+        tr.track(ImGui::Checkbox("Loop", &comp->loop));
+        tr.track(ImGui::Checkbox("Spatial", &comp->spatial));
     }
 
     ImGui::Spacing();
@@ -1625,12 +1891,14 @@ void InspectorPanel::drawAudioSource(Entity& entity)
         };
         int busIdx = static_cast<int>(comp->bus);
         if (busIdx < 0 || busIdx >= IM_ARRAYSIZE(busLabels)) busIdx = 3; // Sfx default
-        if (ImGui::Combo("Bus", &busIdx, busLabels, IM_ARRAYSIZE(busLabels)))
+        const bool busChanged = ImGui::Combo("Bus", &busIdx, busLabels, IM_ARRAYSIZE(busLabels));
+        tr.track(busChanged);
+        if (busChanged)
         {
             comp->bus = static_cast<AudioBus>(busIdx);
         }
-        ImGui::SliderFloat("Volume", &comp->volume, 0.0f, 1.0f, "%.2f");
-        ImGui::SliderFloat("Pitch", &comp->pitch, 0.5f, 2.0f, "%.2f");
+        tr.track(ImGui::SliderFloat("Volume", &comp->volume, 0.0f, 1.0f, "%.2f"));
+        tr.track(ImGui::SliderFloat("Pitch", &comp->pitch, 0.5f, 2.0f, "%.2f"));
     }
 
     ImGui::Spacing();
@@ -1639,22 +1907,24 @@ void InspectorPanel::drawAudioSource(Entity& entity)
     if (comp->spatial && ImGui::TreeNodeEx("Spatial",
                                             ImGuiTreeNodeFlags_DefaultOpen))
     {
-        ImGui::DragFloat("Min Distance", &comp->minDistance, 0.1f, 0.0f, 1000.0f, "%.2f m");
-        ImGui::DragFloat("Max Distance", &comp->maxDistance, 0.1f, 0.0f, 5000.0f, "%.2f m");
-        ImGui::DragFloat("Rolloff Factor", &comp->rolloffFactor, 0.05f, 0.0f, 10.0f, "%.2f");
+        tr.track(ImGui::DragFloat("Min Distance", &comp->minDistance, 0.1f, 0.0f, 1000.0f, "%.2f m"));
+        tr.track(ImGui::DragFloat("Max Distance", &comp->maxDistance, 0.1f, 0.0f, 5000.0f, "%.2f m"));
+        tr.track(ImGui::DragFloat("Rolloff Factor", &comp->rolloffFactor, 0.05f, 0.0f, 10.0f, "%.2f"));
 
         static const char* attenuationLabels[] = {
             "None", "Linear", "InverseDistance", "Exponential"
         };
         int attIdx = static_cast<int>(comp->attenuationModel);
         if (attIdx < 0 || attIdx >= IM_ARRAYSIZE(attenuationLabels)) attIdx = 2;
-        if (ImGui::Combo("Attenuation", &attIdx, attenuationLabels,
-                         IM_ARRAYSIZE(attenuationLabels)))
+        const bool attChanged = ImGui::Combo("Attenuation", &attIdx, attenuationLabels,
+                                             IM_ARRAYSIZE(attenuationLabels));
+        tr.track(attChanged);
+        if (attChanged)
         {
             comp->attenuationModel = static_cast<AttenuationModel>(attIdx);
         }
 
-        ImGui::DragFloat3("Velocity (Doppler)", &comp->velocity.x, 0.05f, -100.0f, 100.0f);
+        tr.track(ImGui::DragFloat3("Velocity (Doppler)", &comp->velocity.x, 0.05f, -100.0f, 100.0f));
         ImGui::TreePop();
     }
 
@@ -1666,11 +1936,13 @@ void InspectorPanel::drawAudioSource(Entity& entity)
         };
         int occIdx = static_cast<int>(comp->occlusionMaterial);
         if (occIdx < 0 || occIdx >= IM_ARRAYSIZE(occLabels)) occIdx = 0;
-        if (ImGui::Combo("Material", &occIdx, occLabels, IM_ARRAYSIZE(occLabels)))
+        const bool occChanged = ImGui::Combo("Material", &occIdx, occLabels, IM_ARRAYSIZE(occLabels));
+        tr.track(occChanged);
+        if (occChanged)
         {
             comp->occlusionMaterial = static_cast<AudioOcclusionMaterialPreset>(occIdx);
         }
-        ImGui::SliderFloat("Fraction", &comp->occlusionFraction, 0.0f, 1.0f, "%.2f");
+        tr.track(ImGui::SliderFloat("Fraction", &comp->occlusionFraction, 0.0f, 1.0f, "%.2f"));
         ImGui::TreePop();
     }
 
@@ -1679,17 +1951,17 @@ void InspectorPanel::drawAudioSource(Entity& entity)
         static const char* priorityLabels[] = { "Low", "Normal", "High", "Critical" };
         int prIdx = static_cast<int>(comp->priority);
         if (prIdx < 0 || prIdx >= IM_ARRAYSIZE(priorityLabels)) prIdx = 1;
-        if (ImGui::Combo("Priority", &prIdx, priorityLabels,
-                         IM_ARRAYSIZE(priorityLabels)))
+        const bool prChanged = ImGui::Combo("Priority", &prIdx, priorityLabels,
+                                            IM_ARRAYSIZE(priorityLabels));
+        tr.track(prChanged);
+        if (prChanged)
         {
             comp->priority = static_cast<SoundPriority>(prIdx);
         }
     }
 
-    // Note: this panel does not currently push undo entries — the
-    // Phase 10.5 editor-undo polish (Slice 12 Ed1 / Ed2) covers the
-    // shared undo retrofit across multiple inspector surfaces; the
-    // AudioSource path joins that batch when it lands.
+    s_undo.end(tr, *comp, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Audio Source property");
 }
 
 // ---------------------------------------------------------------------------
@@ -2411,14 +2683,19 @@ void InspectorPanel::drawPressurePlate(Entity& entity)
 
     if (!drawComponentHeader("Pressure Plate")) return;
 
-    ImGui::DragFloat("Detection Radius", &plate->detectionRadius, 0.05f, 0.1f, 20.0f, "%.2f m");
-    ImGui::DragFloat("Detection Height", &plate->detectionHeight, 0.05f, 0.0f, 5.0f, "%.2f m");
-    ImGui::DragFloat("Query Interval", &plate->queryInterval, 0.01f, 0.02f, 1.0f, "%.2f s");
-    ImGui::Checkbox("Inverted", &plate->inverted);
+    static SectionUndo<PressurePlateComponent, PressurePlateFields> s_undo;
+    s_undo.begin(*plate);
+    EditTracker tr;
+    tr.track(ImGui::DragFloat("Detection Radius", &plate->detectionRadius, 0.05f, 0.1f, 20.0f, "%.2f m"));
+    tr.track(ImGui::DragFloat("Detection Height", &plate->detectionHeight, 0.05f, 0.0f, 5.0f, "%.2f m"));
+    tr.track(ImGui::DragFloat("Query Interval", &plate->queryInterval, 0.01f, 0.02f, 1.0f, "%.2f s"));
+    tr.track(ImGui::Checkbox("Inverted", &plate->inverted));
     if (ImGui::IsItemHovered())
     {
         ImGui::SetTooltip("When inverted, plate activates when NO bodies are present");
     }
+    s_undo.end(tr, *plate, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Pressure Plate property");
 
     ImGui::Separator();
     if (plate->isActivated())

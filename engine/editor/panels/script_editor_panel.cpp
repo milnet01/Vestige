@@ -11,6 +11,8 @@
 
 #include <imgui.h>
 
+#include <unordered_map>
+
 namespace Vestige
 {
 
@@ -322,10 +324,23 @@ void ScriptEditorPanel::renderGraph()
     // connection and log a warning rather than silently drawing to pin
     // index 0 (which would be visually wrong and might hide a real bug
     // in the graph file).
+    // One pass over the nodes, so each connection's two ends are a map
+    // lookup rather than two searches of every node (3D_E-1181).
+    std::unordered_map<uint32_t, const ScriptNodeDef*> nodeById;
+    nodeById.reserve(m_graph.nodes.size());
+    for (const auto& n : m_graph.nodes)
+    {
+        nodeById.emplace(n.id, &n);
+    }
+    const auto lookup = [&nodeById](uint32_t id) -> const ScriptNodeDef*
+    {
+        const auto it = nodeById.find(id);
+        return it == nodeById.end() ? nullptr : it->second;
+    };
     for (const auto& conn : m_graph.connections)
     {
-        const ScriptNodeDef* srcNodeDef = m_graph.findNode(conn.sourceNode);
-        const ScriptNodeDef* tgtNodeDef = m_graph.findNode(conn.targetNode);
+        const ScriptNodeDef* srcNodeDef = lookup(conn.sourceNode);
+        const ScriptNodeDef* tgtNodeDef = lookup(conn.targetNode);
         if (!srcNodeDef || !tgtNodeDef)
         {
             warnConnectionOnce(conn.id, "[ScriptEditor] Connection " +

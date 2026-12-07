@@ -366,8 +366,11 @@ void HierarchyPanel::draw(Scene* scene, Selection& selection)
         }
 
         auto newEntity = std::make_unique<Entity>("New Entity");
+        Entity* created = newEntity.get();
         uint32_t newId = newEntity->getId();
         parent->addChild(std::move(newEntity));
+        // addChild does not index it; findEntityById must reach it.
+        scene->registerEntityRecursive(created);
         selection.select(newId);
 
         if (m_commandHistory)

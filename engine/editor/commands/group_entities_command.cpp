@@ -8,6 +8,10 @@
 #include "core/logger.h"
 #include "editor/entity_actions.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+
 namespace Vestige
 {
 
@@ -57,6 +61,11 @@ void GroupEntitiesCommand::execute()
             s.oldLocalPosition = e->transform.position;
             s.oldLocalRotation = e->transform.rotation;
             s.oldLocalScale = e->transform.scale;
+            s.hadOverride = e->transform.hasMatrixOverride();
+            if (s.hadOverride)
+            {
+                s.oldOverride = e->transform.getLocalMatrix();
+            }
 
             glm::vec3 wp = e->getWorldPosition();
             centroid += wp;
@@ -91,13 +100,18 @@ void GroupEntitiesCommand::execute()
             Entity* e = m_scene.findEntityById(s.id);
             if (e)
             {
-                if (e->transform.hasMatrixOverride())
+                if (s.hadOverride)
                 {
-                    // An explicit matrix ignores position/rotation/scale; keep
-                    // the earlier position-only behaviour for it.
-                    s.newLocalPosition = glm::vec3(oldWorldMatrices[i][3]) - centroid;
+                    // An explicit matrix ignores position, rotation and scale,
+                    // so re-express the matrix under the group (at the
+                    // centroid) to keep the world placement (3D_E-1106).
+                    const glm::mat4 groupWorld = glm::translate(glm::mat4(1.0f), centroid);
+                    s.newOverride = glm::inverse(groupWorld) * oldWorldMatrices[i];
+                    s.newLocalPosition = e->transform.position;
                     s.newLocalRotation = e->transform.rotation;
                     s.newLocalScale = e->transform.scale;
+                    e->transform.setLocalMatrix(s.newOverride);
+                    continue;
                 }
                 else
                 {
@@ -138,6 +152,10 @@ void GroupEntitiesCommand::execute()
             e->transform.position = s.newLocalPosition;
             e->transform.rotation = s.newLocalRotation;
             e->transform.scale = s.newLocalScale;
+            if (s.hadOverride)
+            {
+                e->transform.setLocalMatrix(s.newOverride);
+            }
         }
     }
 
@@ -148,11 +166,21 @@ void GroupEntitiesCommand::undo()
 {
     if (!m_executedOnce || m_groupId == 0) return;
 
-    // Restore each child to its original parent + sibling index + local
-    // position, in reverse order so sibling indices stay valid.
-    for (auto it = m_childStates.rbegin(); it != m_childStates.rend(); ++it)
+    // Restore each child to its original parent, sibling index and local
+    // transform. The indices were recorded before any child moved, so insert
+    // in ascending index order: each insert then lands where it was, whatever
+    // order the selection listed them in (3D_E-1105).
+    std::vector<const ChildState*> byIndex;
+    for (const ChildState& s : m_childStates)
     {
-        const ChildState& s = *it;
+        byIndex.push_back(&s);
+    }
+    std::stable_sort(byIndex.begin(), byIndex.end(),
+                     [](const ChildState* a, const ChildState* b)
+                     { return a->oldSiblingIndex < b->oldSiblingIndex; });
+    for (const ChildState* state : byIndex)
+    {
+        const ChildState& s = *state;
         Entity* e = m_scene.findEntityById(s.id);
         if (!e) continue;
 
@@ -177,6 +205,10 @@ void GroupEntitiesCommand::undo()
                 refound->transform.position = s.oldLocalPosition;
                 refound->transform.rotation = s.oldLocalRotation;
                 refound->transform.scale = s.oldLocalScale;
+                if (s.hadOverride)
+                {
+                    refound->transform.setLocalMatrix(s.oldOverride);
+                }
             }
         }
     }

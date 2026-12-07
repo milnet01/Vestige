@@ -29,6 +29,12 @@ public:
     /// @brief Whether the panel is currently open/visible.
     bool isOpen() const override { return m_open; }
 
+    /// @brief Sets every height to 0 as one undo step (3D_E-1112).
+    static void flattenTerrain(Terrain& terrain, CommandHistory& history);
+
+    /// @brief Sets every texel to layer 0 as one undo step (3D_E-1112).
+    static void resetSplatmap(Terrain& terrain, CommandHistory& history);
+
     /// @brief Toggle panel visibility.
     void setOpen(bool open) override { m_open = open; }
 
@@ -36,8 +42,7 @@ private:
     void drawSculptSection(TerrainBrush& brush);
     void drawPaintSection(TerrainBrush& brush, Terrain& terrain);
     void drawSettingsSection(Terrain& terrain);
-    void drawImportExportSection(Terrain& terrain);
-
+    void drawImportExportSection(Terrain& terrain, CommandHistory& history);
     bool m_open = false;
 
     /// @brief Sculpt mode to restore when the Sculpt tab shows after painting.

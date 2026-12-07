@@ -13,6 +13,8 @@
 namespace Vestige
 {
 
+class GroupEditWatch;
+
 /// @brief Phase 10.9 Slice 12 Ed1 — per-widget activation tracker.
 ///
 /// Pre-Ed1 the inspector blocks used
@@ -51,6 +53,12 @@ struct EditTracker
         if (ImGui::IsItemDeactivatedAfterEdit())  anyDeactivated = true;
         if (ImGui::IsItemDeactivated())           anyEnded       = true;
     }
+
+    /// Track a widget drawn inside @p watch whose own items cannot be tracked
+    /// (the curve and gradient editors). Call right after watch.end(), with
+    /// what it returned. Before 3D_E-1110 a curve drag only reported
+    /// `changed`, so every frame of the drag recorded its own step.
+    void trackGroup(GroupEditWatch& watch, bool released, bool widgetChanged);
 
     /// True when the block should record a single undo entry this frame.
     bool shouldCommit() const
@@ -125,6 +133,7 @@ public:
         ImGui::EndGroup();
         const bool activeNow = ImGui::IsItemActive();
         const bool released = m_active && !activeNow;
+        m_activated = activeNow && !m_active;
         m_active = activeNow;
         return released;
     }
@@ -132,9 +141,36 @@ public:
     /// True while a widget inside the group is held.
     bool active() const { return m_active; }
 
+    /// True on the frame a widget inside the group became held.
+    bool activated() const { return m_activated; }
+
+    /// @brief Remembers whether the current hold edited anything.
+    /// @return True on the release that ends a hold which edited something.
+    bool editedOnRelease(bool released, bool changedThisFrame)
+    {
+        m_edited = m_edited || changedThisFrame;
+        const bool edited = released && m_edited;
+        if (!m_active)
+        {
+            m_edited = false;
+        }
+        return edited;
+    }
+
 private:
     bool m_active = false;
+    bool m_activated = false;
+    bool m_edited = false;
 };
+
+inline void EditTracker::trackGroup(GroupEditWatch& watch, bool released, bool widgetChanged)
+{
+    changed |= widgetChanged;
+    if (watch.activated())                              anyActivated   = true;
+    if (watch.active())                                 anyActive      = true;
+    if (watch.editedOnRelease(released, widgetChanged)) anyDeactivated = true;
+    if (released)                                       anyEnded       = true;
+}
 
 /// @brief A GroupEditWatch that also remembers the block's value from before
 ///        the edit, for a block that records one undo step per edit.

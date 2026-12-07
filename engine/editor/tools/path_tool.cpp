@@ -16,6 +16,7 @@
 #include "utils/procedural_mesh.h"
 #include "core/logger.h"
 
+#include <algorithm>
 #include <imgui.h>
 
 #include <memory>
@@ -23,6 +24,23 @@
 
 namespace Vestige
 {
+
+namespace
+{
+// One range per field, shared by the widgets and clampParameters(). A typed
+// 0 samples divided by zero; 65 or more built a path the loader refuses; a
+// huge count reserved billions of points (3D_E-1114).
+constexpr float kMinPathWidth = 0.2f;
+constexpr float kMaxPathWidth = 20.0f;
+constexpr int   kMinSamples   = 2;
+constexpr int   kMaxSamples   = 50;
+}  // namespace
+
+void PathTool::clampParameters()
+{
+    pathWidth = std::clamp(pathWidth, kMinPathWidth, kMaxPathWidth);
+    samplesPerSegment = std::clamp(samplesPerSegment, kMinSamples, kMaxSamples);
+}
 
 void PathTool::activate()
 {
@@ -174,8 +192,11 @@ void PathTool::drawConfigPanel()
             applyPreset(preset);
         }
 
-        ImGui::DragFloat("Width (m)", &pathWidth, 0.1f, 0.2f, 20.0f, "%.1f");
-        ImGui::DragInt("Samples/Segment", &samplesPerSegment, 1, 2, 50);
+        ImGui::DragFloat("Width (m)", &pathWidth, 0.1f, kMinPathWidth, kMaxPathWidth, "%.1f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragInt("Samples/Segment", &samplesPerSegment, 1, kMinSamples, kMaxSamples, "%d",
+                       ImGuiSliderFlags_AlwaysClamp);
+        clampParameters();
 
         ImGui::Separator();
         ImGui::Text("Waypoints placed: %zu", m_spline.getPointCount());
@@ -246,6 +267,7 @@ void PathTool::applyPreset(PathPreset p)
 void PathTool::generatePathMesh(Scene& scene, ResourceManager& resources,
                                 CommandHistory& history)
 {
+    clampParameters();
     std::vector<glm::vec3> points;
     points.reserve(m_spline.getPointCount());
     for (size_t i = 0; i < m_spline.getPointCount(); ++i)

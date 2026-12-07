@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 #include "editor/panels/edit_tracker.h"
+#include "editor/widgets/animation_curve.h"
+#include "editor/widgets/curve_editor_widget.h"
 
 #include <imgui.h>
 
@@ -126,6 +128,58 @@ TEST_F(GroupEditWatchTest, GroupUndoIgnoresEditsOutsideTheGroup)
     drag(m_positionCenter);
     EXPECT_GT(m_position, 0.0f);
     EXPECT_TRUE(m_undoSteps.empty());
+}
+
+// 3D_E-1110: dragging a curve point records one undo step, not one per
+// frame, as the particle inspector's Size and Speed curves do.
+class CurveDragUndoTest : public GroupEditWatchTest
+{
+protected:
+    AnimationCurve m_curve;
+    GroupEditWatch m_curveWatch;
+    DragUndo<AnimationCurve> m_curveDrag;
+    int m_curveSteps = 0;
+    ImVec2 m_canvas{0.0f, 0.0f};
+
+    void curveFrame()
+    {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+        ImGui::SetNextWindowSize(ImVec2(400.0f, 200.0f));
+        ImGui::Begin("inspector");
+        const AnimationCurve before = m_curve;
+        EditTracker tr;
+        m_canvas = ImGui::GetCursorScreenPos();
+        m_curveWatch.begin();
+        const bool edited = drawCurveEditor("Size Curve", m_curve, 300.0f, 100.0f);
+        tr.trackGroup(m_curveWatch, m_curveWatch.end(), edited);
+        if (m_curveDrag.commitBefore(tr, before, /*ownerId=*/7))
+        {
+            ++m_curveSteps;
+        }
+        ImGui::End();
+        ImGui::Render();
+    }
+};
+
+TEST_F(CurveDragUndoTest, OneDragOfACurvePointIsOneStep_1110)
+{
+    curveFrame();  // lay out
+    // The default curve's first point (t 0, value 1) is the canvas's top-left.
+    const ImVec2 at(m_canvas.x + 1.0f, m_canvas.y + 1.0f);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(at.x, at.y); curveFrame();
+    io.AddMouseButtonEvent(0, true); curveFrame();
+    for (int i = 1; i <= 20; ++i)
+    {
+        io.AddMousePosEvent(at.x, at.y + 2.0f * static_cast<float>(i));
+        curveFrame();
+    }
+    io.AddMouseButtonEvent(0, false); curveFrame();
+    curveFrame();
+
+    EXPECT_LT(m_curve.keyframes.front().value, 1.0f) << "the drag did not move the point";
+    EXPECT_EQ(m_curveSteps, 1);
 }
 
 }  // namespace Vestige::Test

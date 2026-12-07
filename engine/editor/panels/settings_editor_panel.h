@@ -22,6 +22,7 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace Vestige
@@ -39,6 +40,16 @@ using GamepadButtons = std::array<unsigned char, kGamepadButtonCount>;
 ///        is never taken (3D_E-0867).
 int firstNewlyPressedGamepadButton(const GamepadButtons& before,
                                    const GamepadButtons& now);
+
+/// @brief An integer field whose typed value applies when the field is left
+///        (Enter, Tab or a click elsewhere), not per keystroke: typing 1920
+///        would otherwise set the window to 1, 19 and 192 first (3D_E-1111).
+///        The step buttons apply at once.
+/// @param current The saved value, shown while nothing is being typed.
+/// @param typed   Holds the value being typed between frames.
+/// @return The value to apply this frame, if any.
+std::optional<int> deferredInputInt(const char* label, int current,
+                                    std::optional<int>& typed, int step, int stepFast);
 
 class SettingsEditorPanel
 {
@@ -133,6 +144,8 @@ private:
     SlotIndex               m_captureSlot  = SlotIndex::Primary;
     /// Gamepad buttons seen last frame while capturing a gamepad slot.
     GamepadButtons          m_gamepadButtonsBefore{};
+    std::optional<int>      m_typedWidth;   ///< Width being typed (3D_E-1111).
+    std::optional<int>      m_typedHeight;
     bool                    m_gamepadSeen  = false;  ///< first frame not yet polled
     /// Conflict note from the last rebind, shown under the bindings table
     /// until the next capture starts (3D_E-0867).

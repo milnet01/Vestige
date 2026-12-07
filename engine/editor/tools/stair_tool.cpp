@@ -14,6 +14,7 @@
 #include "utils/procedural_mesh.h"
 #include "core/logger.h"
 
+#include <algorithm>
 #include <imgui.h>
 
 #include <memory>
@@ -21,6 +22,29 @@
 
 namespace Vestige
 {
+
+namespace
+{
+// One range per field, shared by the widgets and clampParameters(). A typed
+// step height of 0 divided by zero; stairs outside these ranges were refused
+// on load (3D_E-1115). The minimum step and maximum height keep the step
+// count under the loader's 1024.
+constexpr float kMinTotalHeight = 0.5f;
+constexpr float kMaxTotalHeight = 30.0f;
+constexpr float kMinStepHeight  = 0.05f;
+constexpr float kMaxStepHeight  = 0.5f;
+}  // namespace
+
+void StairTool::clampParameters()
+{
+    totalHeight = std::clamp(totalHeight, kMinTotalHeight, kMaxTotalHeight);
+    stepHeight  = std::clamp(stepHeight, kMinStepHeight, kMaxStepHeight);
+    stepDepth   = std::clamp(stepDepth, 0.1f, 1.0f);
+    width       = std::clamp(width, 0.3f, 10.0f);
+    innerRadius = std::clamp(innerRadius, 0.1f, 5.0f);
+    outerRadius = std::clamp(outerRadius, 0.3f, 10.0f);
+    totalAngle  = std::clamp(totalAngle, 90.0f, 1440.0f);
+}
 
 void StairTool::activate()
 {
@@ -52,6 +76,7 @@ bool StairTool::processClick(const glm::vec3& hitPoint, Scene& scene,
     }
 
     // Create the stair entity at the click position
+    clampParameters();
     std::string entityName = (stairType == StairType::STRAIGHT)
                                  ? "Stairs"
                                  : "Spiral Stairs";
@@ -121,8 +146,8 @@ void StairTool::drawConfigPanel()
             stairType = static_cast<StairType>(currentType);
         }
 
-        ImGui::DragFloat("Total Height (m)", &totalHeight, 0.1f, 0.5f, 30.0f, "%.1f");
-        ImGui::DragFloat("Step Height (m)", &stepHeight, 0.01f, 0.05f, 0.5f, "%.2f");
+        ImGui::DragFloat("Total Height (m)", &totalHeight, 0.1f, kMinTotalHeight, kMaxTotalHeight, "%.1f");
+        ImGui::DragFloat("Step Height (m)", &stepHeight, 0.01f, kMinStepHeight, kMaxStepHeight, "%.2f");
 
         if (stairType == StairType::STRAIGHT)
         {
@@ -135,6 +160,7 @@ void StairTool::drawConfigPanel()
             ImGui::DragFloat("Outer Radius (m)", &outerRadius, 0.05f, 0.3f, 10.0f, "%.2f");
             ImGui::DragFloat("Total Angle (deg)", &totalAngle, 5.0f, 90.0f, 1440.0f, "%.0f");
         }
+        clampParameters();
 
         // Display calculated step count
         ImGui::Separator();
@@ -156,7 +182,9 @@ void StairTool::drawConfigPanel()
 
 int StairTool::getStepCount() const
 {
-    return ProceduralMeshBuilder::stairStepCount(totalHeight, stepHeight);
+    return ProceduralMeshBuilder::stairStepCount(
+        std::clamp(totalHeight, kMinTotalHeight, kMaxTotalHeight),
+        std::clamp(stepHeight, kMinStepHeight, kMaxStepHeight));
 }
 
 } // namespace Vestige

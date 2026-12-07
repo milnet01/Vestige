@@ -66,6 +66,10 @@ public:
     /// @brief The number of steps the placed stairs will have.
     int getStepCount() const;
 
+    /// @brief Brings every field into its range; placing does this first, so
+    ///        no typed value reaches the mesh or the saved recipe (3D_E-1115).
+    void clampParameters();
+
     // Parameters
     StairType stairType = StairType::STRAIGHT;  ///< Straight or spiral.
     float totalHeight = 3.0f;       ///< Total height of the staircase in meters.

@@ -6,17 +6,20 @@
 
 #include "editor/panels/terrain_panel.h"
 #include "editor/command_history.h"
+#include "editor/commands/terrain_sculpt_command.h"
 #include "environment/terrain.h"
 #include "core/logger.h"
 
 #include <imgui.h>
 
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
 
-void TerrainPanel::draw(TerrainBrush& brush, Terrain& terrain, CommandHistory& /*history*/)
+void TerrainPanel::draw(TerrainBrush& brush, Terrain& terrain, CommandHistory& history)
 {
     if (!m_open) return;
 
@@ -61,7 +64,7 @@ void TerrainPanel::draw(TerrainBrush& brush, Terrain& terrain, CommandHistory& /
         }
         if (ImGui::BeginTabItem("Import/Export"))
         {
-            drawImportExportSection(terrain);
+            drawImportExportSection(terrain, history);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
@@ -227,43 +230,57 @@ void TerrainPanel::drawSettingsSection(Terrain& terrain)
                 static_cast<double>(cfg.origin.z));
 }
 
-void TerrainPanel::drawImportExportSection(Terrain& terrain)
+void TerrainPanel::flattenTerrain(Terrain& terrain, CommandHistory& history)
+{
+    const int w = terrain.getWidth();
+    const int d = terrain.getDepth();
+    std::vector<float> before;
+    before.reserve(static_cast<size_t>(w) * static_cast<size_t>(d));
+    for (int z = 0; z < d; ++z)
+    {
+        for (int x = 0; x < w; ++x)
+        {
+            before.push_back(terrain.getRawHeight(x, z));
+        }
+    }
+    std::vector<float> after(before.size(), 0.0f);
+    history.execute(std::make_unique<TerrainSculptCommand>(
+        terrain, 0, 0, w, d, std::move(before), std::move(after)));
+}
+
+void TerrainPanel::resetSplatmap(Terrain& terrain, CommandHistory& history)
+{
+    const int w = terrain.getWidth();
+    const int d = terrain.getDepth();
+    std::vector<glm::vec4> before;
+    before.reserve(static_cast<size_t>(w) * static_cast<size_t>(d));
+    for (int z = 0; z < d; ++z)
+    {
+        for (int x = 0; x < w; ++x)
+        {
+            before.push_back(terrain.getSplatWeight(x, z));
+        }
+    }
+    std::vector<glm::vec4> after(before.size(), glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+    history.execute(std::make_unique<TerrainPaintCommand>(
+        terrain, 0, 0, w, d, std::move(before), std::move(after)));
+}
+
+void TerrainPanel::drawImportExportSection(Terrain& terrain, CommandHistory& history)
 {
     ImGui::TextWrapped("Import/export heightmap and splatmap data.");
     ImGui::Spacing();
 
+    // Both wipe the whole terrain, so each is one undo step (3D_E-1112).
     if (ImGui::Button("Flatten Terrain"))
     {
-        int w = terrain.getWidth();
-        int d = terrain.getDepth();
-        for (int z = 0; z < d; ++z)
-        {
-            for (int x = 0; x < w; ++x)
-            {
-                terrain.setRawHeight(x, z, 0.0f);
-            }
-        }
-        terrain.updateHeightmapRegion(0, 0, w, d);
-        terrain.updateNormalMapRegion(0, 0, w, d);
-        terrain.buildQuadtree();
+        flattenTerrain(terrain, history);
         Logger::info("Terrain flattened");
     }
 
     if (ImGui::Button("Reset Splatmap"))
     {
-        int w = terrain.getWidth();
-        int d = terrain.getDepth();
-        for (int z = 0; z < d; ++z)
-        {
-            for (int x = 0; x < w; ++x)
-            {
-                terrain.setSplatWeight(x, z, 0, 1.0f);
-                terrain.setSplatWeight(x, z, 1, 0.0f);
-                terrain.setSplatWeight(x, z, 2, 0.0f);
-                terrain.setSplatWeight(x, z, 3, 0.0f);
-            }
-        }
-        terrain.updateSplatmapRegion(0, 0, w, d);
+        resetSplatmap(terrain, history);
         Logger::info("Splatmap reset to layer 0");
     }
 

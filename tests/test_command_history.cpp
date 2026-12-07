@@ -12,6 +12,10 @@
 #include "editor/commands/delete_entity_command.h"
 #include "editor/commands/entity_property_command.h"
 #include "editor/commands/reparent_command.h"
+#include "editor/commands/gizmo_drag_command.h"
+#include "editor/commands/clear_foliage_command.h"
+#include "environment/foliage_manager.h"
+#include <vector>
 #include "scene/scene.h"
 #include "scene/entity.h"
 
@@ -628,4 +632,63 @@ TEST(CommandHistoryTest, ReparentCommandPreservesSiblingOrder)
     EXPECT_EQ(scene.getRoot()->getChildren()[1]->getName(), "B");
     EXPECT_EQ(scene.getRoot()->getChildren()[2]->getName(), "C");
     EXPECT_EQ(scene.getRoot()->getChildren()[3]->getName(), "D");
+}
+
+// 3D_E-1073: undoing a gizmo drag on an entity with a matrix override (every
+// imported glTF node) puts the matrix back, not the stale position behind it.
+TEST(CommandHistoryTest, GizmoDragUndoRestoresTheMatrixOverride_1073)
+{
+    Scene scene("Test");
+    Entity* part = scene.createEntity("Part");
+    const glm::mat4 imported = glm::translate(glm::mat4(1.0f), glm::vec3(4.0f, 2.0f, -3.0f));
+    part->transform.setLocalMatrix(imported);
+
+    const GizmoDragStart start = GizmoDragStart::capture(*part);
+    // What the drag does: new position, rotation and scale; override cleared.
+    part->transform.position = glm::vec3(5.0f, 2.0f, -3.0f);
+    part->transform.clearMatrixOverride();
+
+    CommandHistory history;
+    auto cmd = makeGizmoDragCommand(scene, start);
+    ASSERT_NE(cmd, nullptr);
+    history.execute(std::move(cmd));
+    EXPECT_FALSE(part->transform.hasMatrixOverride());
+    EXPECT_EQ(part->transform.position, glm::vec3(5.0f, 2.0f, -3.0f));
+
+    history.undo();
+    EXPECT_TRUE(part->transform.hasMatrixOverride());
+    EXPECT_EQ(part->transform.getLocalMatrix(), imported);
+
+    history.redo();
+    EXPECT_FALSE(part->transform.hasMatrixOverride());
+    EXPECT_EQ(part->transform.position, glm::vec3(5.0f, 2.0f, -3.0f));
+}
+
+TEST(CommandHistoryTest, GizmoDragThatMovedNothingRecordsNoStep_1073)
+{
+    Scene scene("Test");
+    Entity* box = scene.createEntity("Box");
+    EXPECT_EQ(makeGizmoDragCommand(scene, GizmoDragStart::capture(*box)), nullptr);
+}
+
+// 3D_E-1112: Clear All Foliage is one undo step that brings every tree back.
+TEST(CommandHistoryTest, ClearAllFoliageIsUndoable_1112)
+{
+    FoliageManager foliage;
+    TreeInstance tree;
+    tree.position = glm::vec3(2.0f, 0.0f, 3.0f);
+    foliage.placeTree(tree, 0.0f);
+    const auto trees = [&foliage]()
+    {
+        std::vector<AABB> trunks;
+        foliage.appendTreeTrunkColliders(trunks, 0.3f, 6.0f);
+        return trunks.size();
+    };
+    ASSERT_EQ(trees(), 1u);
+
+    CommandHistory history;
+    history.execute(std::make_unique<ClearFoliageCommand>(foliage));
+    EXPECT_EQ(trees(), 0u);
+    history.undo();
+    EXPECT_EQ(trees(), 1u);
 }

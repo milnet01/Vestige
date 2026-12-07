@@ -16,6 +16,7 @@
 namespace Vestige
 {
 
+class CommandHistory;
 class EditorCamera;
 class ResourceManager;
 class Scene;
@@ -37,6 +38,15 @@ public:
     /// @param editorCamera Camera for determining spawn position.
     void draw(Scene* scene, ResourceManager* resources, Selection& selection,
               EditorCamera* editorCamera);
+
+    /// @brief Imports are recorded here, so undo removes them and the scene
+    ///        counts as changed (3D_E-1109). Non-owning, nullable.
+    void setCommandHistory(CommandHistory* history) { m_history = history; }
+
+    /// @brief Imports @p filePath at @p spawnPos at the dialog's scale, as the
+    ///        Import button does.
+    void importFile(Scene& scene, ResourceManager& resources, Selection& selection,
+                    const std::filesystem::path& filePath, const glm::vec3& spawnPos);
 
 private:
     /// @brief Detects the format string from a file extension.
@@ -62,6 +72,7 @@ private:
     glm::vec3 m_boundsSize = glm::vec3(0.0f);
     bool m_hasAnalysis = false;
     std::string m_scaleWarning;
+    CommandHistory* m_history = nullptr;
 };
 
 } // namespace Vestige

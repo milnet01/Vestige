@@ -74,6 +74,35 @@ static std::string openAndParseSceneJson(const fs::path& path, json& outJson)
     return {};
 }
 
+// json::value() throws when the key holds another type, so a broken or
+// hostile scene file would stop the editor. These fall back instead
+// (3D_E-1096).
+static int intOr(const json& obj, const char* key, int fallback)
+{
+    const auto it = obj.find(key);
+    return (it != obj.end() && it->is_number_integer()) ? it->get<int>() : fallback;
+}
+
+static std::string stringOr(const json& obj, const char* key, const std::string& fallback)
+{
+    const auto it = obj.find(key);
+    return (it != obj.end() && it->is_string()) ? it->get<std::string>() : fallback;
+}
+
+static bool boolOr(const json& obj, const char* key, bool fallback)
+{
+    const auto it = obj.find(key);
+    return (it != obj.end() && it->is_boolean()) ? it->get<bool>() : fallback;
+}
+
+/// @brief The scene file's text. Invalid UTF-8 in a name (a Windows file name
+///        in the ANSI code page, say) is replaced rather than thrown on
+///        (3D_E-1078).
+static std::string dumpSceneJson(const json& sceneJson)
+{
+    return sceneJson.dump(4, ' ', false, json::error_handler_t::replace);
+}
+
 /// @brief Returns the current time as an ISO 8601 UTC string.
 static std::string currentTimestamp()
 {
@@ -323,7 +352,7 @@ static void musicSettingsFromJson(const json& sceneJson, MusicSceneSettings& out
         return;
     }
     const auto& m = sceneJson["music"];
-    out.loopAll = m.value("loopAll", true);
+    out.loopAll = boolOr(m, "loopAll", true);
     if (m.contains("layers") && m["layers"].is_array())
     {
         for (const auto& entry : m["layers"])
@@ -333,8 +362,8 @@ static void musicSettingsFromJson(const json& sceneJson, MusicSceneSettings& out
             {
                 continue;
             }
-            const std::string label = entry.value("layer", std::string{});
-            const std::string clip = entry.value("clip", std::string{});
+            const std::string label = stringOr(entry, "layer", std::string{});
+            const std::string clip = stringOr(entry, "clip", std::string{});
             MusicLayer layer = MusicLayer::Ambient;
             if (!musicLayerFromLabel(label, layer))
             {
@@ -422,8 +451,7 @@ SceneSerializerResult SceneSerializer::saveScene(
     // Build JSON
     json sceneJson = buildSceneJson(scene, resources, existingCreated);
 
-    // Pretty-print with 4-space indent
-    std::string content = sceneJson.dump(4);
+    std::string content = dumpSceneJson(sceneJson);
 
     // Durable write via the canonical helper (F7: single implementation
     // with fsync(file) + rename + fsync(dir)).
@@ -459,16 +487,18 @@ SceneSerializerResult SceneSerializer::saveScene(
 /// file announces nothing and leaves the scene as it was (INV-7). The caller
 /// owns the replacement and destroys it once everything it restores from the
 /// file is in place; that is when `SceneLoadedEvent` is published.
+/// @p sceneJson receives the parsed and migrated file, so the caller reads its
+/// other blocks without parsing the file again.
 static SceneSerializerResult loadSceneEntities(
     Scene& scene,
     const fs::path& path,
     ResourceManager& resources,
-    std::optional<Scene::Replacement>& replacement)
+    std::optional<Scene::Replacement>& replacement,
+    json& sceneJson)
 {
     SceneSerializerResult result;
 
     // Read + parse (size-capped) JSON
-    json sceneJson;
     if (auto err = openAndParseSceneJson(path, sceneJson); !err.empty())
     {
         result.errorMessage = std::move(err);
@@ -485,7 +515,7 @@ static SceneSerializerResult loadSceneEntities(
     }
 
     const auto& meta = sceneJson["vestige_scene"];
-    int formatVersion = meta.value("format_version", 0);
+    int formatVersion = intOr(meta, "format_version", 0);
 
     if (formatVersion == 0)
     {
@@ -513,7 +543,7 @@ static SceneSerializerResult loadSceneEntities(
     }
 
     // Clear existing scene
-    std::string sceneName = meta.value("name", path.stem().string());
+    std::string sceneName = stringOr(meta, "name", path.stem().u8string());
     replacement.emplace(scene);
     scene.setName(sceneName);
 
@@ -556,7 +586,8 @@ SceneSerializerResult SceneSerializer::loadScene(
     ResourceManager& resources)
 {
     std::optional<Scene::Replacement> replacement;
-    return loadSceneEntities(scene, path, resources, replacement);
+    json sceneJson;
+    return loadSceneEntities(scene, path, resources, replacement, sceneJson);
 }
 
 std::string SceneSerializer::serializeToString(
@@ -566,7 +597,7 @@ std::string SceneSerializer::serializeToString(
     try
     {
         json sceneJson = buildSceneJson(scene, resources, "");
-        return sceneJson.dump(4);
+        return dumpSceneJson(sceneJson);
     }
     catch (const std::exception& e)
     {
@@ -611,13 +642,13 @@ SceneMetadata SceneSerializer::readMetadata(const fs::path& path)
     }
 
     const auto& meta = sceneJson["vestige_scene"];
-    metadata.formatVersion = meta.value("format_version", 0);
-    metadata.name = meta.value("name", std::string(""));
-    metadata.description = meta.value("description", std::string(""));
-    metadata.author = meta.value("author", std::string(""));
-    metadata.created = meta.value("created", std::string(""));
-    metadata.modified = meta.value("modified", std::string(""));
-    metadata.engineVersion = meta.value("engine_version", std::string(""));
+    metadata.formatVersion = intOr(meta, "format_version", 0);
+    metadata.name = stringOr(meta, "name", "");
+    metadata.description = stringOr(meta, "description", "");
+    metadata.author = stringOr(meta, "author", "");
+    metadata.created = stringOr(meta, "created", "");
+    metadata.modified = stringOr(meta, "modified", "");
+    metadata.engineVersion = stringOr(meta, "engine_version", "");
 
     return metadata;
 }
@@ -741,7 +772,7 @@ SceneSerializerResult SceneSerializer::saveScene(
 
     // The commit. After this returns Ok, the new epoch is durable and
     // referenced; before it returns Ok, the old epoch is still authoritative.
-    const std::string content = sceneJson.dump(4);
+    const std::string content = dumpSceneJson(sceneJson);
     AtomicWrite::Status status = AtomicWrite::writeFile(path, content);
     if (status != AtomicWrite::Status::Ok)
     {
@@ -817,15 +848,9 @@ SceneSerializerResult SceneSerializer::loadScene(
     // Standard entity load. The replacement stays open until the terrain
     // below is restored, so SceneLoadedEvent announces the whole scene.
     std::optional<Scene::Replacement> replacement;
-    SceneSerializerResult result = loadSceneEntities(scene, path, resources, replacement);
-    if (!result.success)
-    {
-        return result;
-    }
-
-    // Load environment/terrain/music data from the same file (reuse helper)
     json sceneJson;
-    if (!openAndParseSceneJson(path, sceneJson).empty())
+    SceneSerializerResult result = loadSceneEntities(scene, path, resources, replacement, sceneJson);
+    if (!result.success)
     {
         return result;
     }
@@ -854,7 +879,19 @@ SceneSerializerResult SceneSerializer::loadScene(
     if (terrain && sceneJson.contains("terrain") && sceneJson["terrain"].is_object())
     {
         const auto& terrainJson = sceneJson["terrain"];
-        terrain->deserializeSettings(terrainJson);
+        if (!terrain->deserializeSettings(terrainJson))
+        {
+            // Keep nothing of the previous scene's terrain, and load no side
+            // file into it (3D_E-1138).
+            Logger::warning("Scene load: invalid terrain settings in " + path.string()
+                            + "; the scene loads without terrain");
+            ++result.warningCount;
+            if (terrain->isInitialized())
+            {
+                terrain->shutdown();
+            }
+            return result;
+        }
 
         // Ed11: prefer manifest-named side-files (heightmap_file /
         // splatmap_file keys), fall back to the pre-Ed11 unsuffixed

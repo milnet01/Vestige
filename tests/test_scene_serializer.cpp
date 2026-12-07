@@ -294,6 +294,33 @@ TEST_F(SceneSerializerTest, LoadRejectsInvalidJson)
 // Scene::Replacement empties the scene
 // ---------------------------------------------------------------------------
 
+// 3D_E-1138: a scene whose terrain settings are invalid loads without
+// terrain; the previous scene's terrain does not stay.
+TEST_F(SceneSerializerResetGlTest, InvalidTerrainSettingsDropThePreviousTerrain_1138)
+{
+    ResourceManager resources;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(TerrainConfig{}));
+
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+    j["vestige_scene"]["name"] = "BadTerrain";
+    j["entities"] = nlohmann::json::array();
+    j["terrain"]["width"] = 1;  // below the 3-sample minimum
+    const fs::path path = m_dir / "bad_terrain.scene";
+    {
+        std::ofstream out(path);
+        out << j.dump(4);
+    }
+
+    Scene scene("Previous");
+    SceneSerializerResult result = SceneSerializer::loadScene(
+        scene, path, resources, nullptr, &terrain, nullptr);
+    EXPECT_TRUE(result.success) << result.errorMessage;
+    EXPECT_GE(result.warningCount, 1);
+    EXPECT_FALSE(terrain.isInitialized());
+}
+
 TEST_F(SceneSerializerTest, ClearEntitiesRemovesAllChildren)
 {
     Scene scene("Test");
@@ -406,6 +433,81 @@ TEST_F(SceneSerializerTest, Version2SceneStillLoads)
     ResourceManager resources;
     const SceneSerializerResult result = SceneSerializer::loadScene(scene, path, resources);
     EXPECT_TRUE(result.success) << result.errorMessage;
+}
+
+// 3D_E-1096: a scene file whose fields hold the wrong type fails the load or
+// falls back; it never throws out of the editor.
+static fs::path writeJson(const fs::path& path, const nlohmann::json& j)
+{
+    std::ofstream out(path);
+    out << j.dump(4);
+    return path;
+}
+
+TEST_F(SceneSerializerTest, WrongTypedFormatVersionFailsTheLoad_1096)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = "3";
+    j["entities"] = nlohmann::json::array();
+    const fs::path path = writeJson(m_testDir / "string_version.scene", j);
+
+    Scene scene("Kept");
+    ResourceManager resources;
+    SceneSerializerResult result;
+    EXPECT_NO_THROW(result = SceneSerializer::loadScene(scene, path, resources));
+    EXPECT_FALSE(result.success);
+    EXPECT_EQ(scene.getName(), "Kept");
+}
+
+TEST_F(SceneSerializerTest, WrongTypedNameAndMusicFallBack_1096)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+    j["vestige_scene"]["name"] = 42;
+    j["entities"] = nlohmann::json::array();
+    j["music"]["loopAll"] = "yes";
+    j["music"]["layers"] = nlohmann::json::array({{{"layer", 7}, {"clip", false}}});
+    const fs::path path = writeJson(m_testDir / "typed.scene", j);
+
+    Scene scene;
+    ResourceManager resources;
+    MusicSceneSettings music;
+    SceneSerializerResult result;
+    EXPECT_NO_THROW(result = SceneSerializer::loadScene(
+        scene, path, resources, nullptr, nullptr, &music));
+    EXPECT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(scene.getName(), "typed");
+    EXPECT_TRUE(music.loopAll);
+    EXPECT_TRUE(music.layers.empty());
+}
+
+TEST_F(SceneSerializerTest, ReadMetadataWithWrongTypesFallsBack_1096)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = 4.5;
+    j["vestige_scene"]["created"] = 20261207;
+    j["vestige_scene"]["author"] = nlohmann::json::array();
+    j["entities"] = nlohmann::json::array();
+    const fs::path path = writeJson(m_testDir / "meta.scene", j);
+
+    SceneMetadata meta;
+    EXPECT_NO_THROW(meta = SceneSerializer::readMetadata(path));
+    EXPECT_EQ(meta.formatVersion, 0);
+    EXPECT_TRUE(meta.created.empty());
+    EXPECT_TRUE(meta.author.empty());
+}
+
+// 3D_E-1078: a scene name that is not valid UTF-8 (a Windows file name in
+// the ANSI code page) saves instead of throwing.
+TEST_F(SceneSerializerTest, NameThatIsNotUtf8StillSaves_1078)
+{
+    Scene scene(std::string("Caf\xE9"));
+    ResourceManager resources;
+    const fs::path path = m_testDir / "cafe.scene";
+    SceneSerializerResult result;
+    EXPECT_NO_THROW(result = SceneSerializer::saveScene(scene, path, resources));
+    EXPECT_TRUE(result.success) << result.errorMessage;
+    EXPECT_TRUE(fs::exists(path));
 }
 
 // 3D_E-1033: the side-file names come from the scene file; only a bare file

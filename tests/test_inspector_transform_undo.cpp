@@ -19,6 +19,7 @@
 #include "resource/resource_manager.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
+#include "scene/pressure_plate_component.h"
 #include "scene/scene.h"
 
 #include <imgui.h>
@@ -266,4 +267,72 @@ TEST_F(InspectorTransformUndoTest, ClearMatrixOverrideIsUndoable)
     EXPECT_FALSE(m_entity->transform.hasMatrixOverride());
 }
 
-} // namespace Vestige::Test
+// 3D_E-1076: sections that wrote straight to their component record undo
+// too: a Pressure Plate drag and a Mesh Renderer checkbox are one step each.
+class InspectorSectionUndoTest : public InspectorTransformUndoTest
+{
+protected:
+    std::optional<ImVec2> locateAnywhere(ImGuiID id)
+    {
+        for (float y = 2.0f; y < m_windowHeight - 2.0f; y += 3.0f)
+        {
+            for (float x = 2.0f; x < 398.0f; x += 4.0f)
+            {
+                ImGui::GetIO().AddMousePosEvent(x, y);
+                frame();
+                if (ImGui::GetHoveredID() == id) return ImVec2(x, y);
+            }
+        }
+        return std::nullopt;
+    }
+
+    static ImGuiID itemId(const char* label)
+    {
+        return ImGui::FindWindowByName("inspector")->GetID(label);
+    }
+};
+
+TEST_F(InspectorSectionUndoTest, PressurePlateDragIsOneUndoStep_1076)
+{
+    m_windowHeight = 470.0f;
+    auto* plate = m_entity->addComponent<PressurePlateComponent>();
+    const float radius = plate->detectionRadius;
+    frame();
+    const auto field = locateAnywhere(itemId("Detection Radius"));
+    ASSERT_TRUE(field.has_value()) << "Detection Radius not found";
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(field->x, field->y); frame();
+    io.AddMouseButtonEvent(0, true); frame();
+    for (int i = 1; i <= 10; ++i)
+    {
+        io.AddMousePosEvent(field->x + 4.0f * static_cast<float>(i), field->y);
+        frame();
+    }
+    io.AddMouseButtonEvent(0, false); frame();
+    idle(3);
+
+    ASSERT_NE(plate->detectionRadius, radius) << "the drag did not change the radius";
+    ASSERT_TRUE(m_history.canUndo()) << "the drag was not recorded";
+    m_history.undo();
+    EXPECT_FLOAT_EQ(plate->detectionRadius, radius);
+    EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
+}
+
+TEST_F(InspectorSectionUndoTest, MeshRendererCheckboxIsUndoable_1076)
+{
+    m_windowHeight = 470.0f;
+    auto* mr = m_entity->addComponent<MeshRenderer>();
+    const bool casts = mr->castsShadow();
+    frame();
+    const auto box = locateAnywhere(itemId("Casts Shadow"));
+    ASSERT_TRUE(box.has_value()) << "Casts Shadow not found";
+
+    click(*box);
+    ASSERT_NE(mr->castsShadow(), casts);
+    ASSERT_TRUE(m_history.canUndo()) << "the checkbox was not recorded";
+    m_history.undo();
+    EXPECT_EQ(mr->castsShadow(), casts);
+}
+
+}  // namespace Vestige::Test

@@ -5,11 +5,16 @@
 /// @brief EnvironmentPanel implementation — brush tool ImGui controls.
 #include "editor/panels/environment_panel.h"
 #include "editor/command_history.h"
+#include "editor/commands/clear_foliage_command.h"
+#include "editor/commands/density_paint_command.h"
 #include "environment/foliage_manager.h"
 
 #include <imgui.h>
 
+#include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace Vestige
 {
@@ -48,7 +53,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
             ImGui::Separator();
             if (ImGui::Button("Clear All Foliage"))
             {
-                manager.clear();
+                history.execute(std::make_unique<ClearFoliageCommand>(manager));
             }
         }
 
@@ -63,8 +68,9 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
     ImGui::SameLine();
 
     int modeInt = static_cast<int>(brushTool.mode);
-    const char* modeNames[] = {"Foliage", "Scatter", "Tree", "Path", "Eraser", "Density"};
-    if (ImGui::Combo("##Mode", &modeInt, modeNames, 6))
+    // One name per BrushTool::Mode, in order.
+    const char* modeNames[] = {"Foliage", "Scatter", "Tree", "Eraser", "Density"};
+    if (ImGui::Combo("##Mode", &modeInt, modeNames, IM_ARRAYSIZE(modeNames)))
     {
         brushTool.mode = static_cast<BrushTool::Mode>(modeInt);
     }
@@ -202,14 +208,22 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
 
             ImGui::SliderFloat("Strength", &brushTool.densityPaintStrength, 0.01f, 1.0f, "%.2f");
 
+            // Undoable, like a painted stroke (3D_E-1112).
+            const auto fillUndoable = [&densityMap, &history](float value)
+            {
+                std::vector<float> before = densityMap.snapshot();
+                densityMap.fill(value);
+                history.execute(std::make_unique<DensityPaintCommand>(
+                    densityMap, std::move(before), densityMap.snapshot()));
+            };
             if (ImGui::Button("Fill All"))
             {
-                densityMap.fill(1.0f);
+                fillUndoable(1.0f);
             }
             ImGui::SameLine();
             if (ImGui::Button("Clear All"))
             {
-                densityMap.fill(0.0f);
+                fillUndoable(0.0f);
             }
         }
     }
@@ -276,7 +290,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
         ImGui::Separator();
         if (ImGui::Button("Clear All Foliage"))
         {
-            manager.clear();
+            history.execute(std::make_unique<ClearFoliageCommand>(manager));
         }
     }
 
