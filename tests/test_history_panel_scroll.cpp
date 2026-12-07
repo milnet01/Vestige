@@ -106,6 +106,7 @@ TEST_F(HistoryPanelScrollTest, ChangingTheCurrentEntryScrollsToIt)
         frame();
     }
     idle(2);
+    ASSERT_EQ(scrollY(), 0.0f) << "the wheel did not scroll the panel away first";
 
     for (int i = 0; i < 20; ++i)
     {

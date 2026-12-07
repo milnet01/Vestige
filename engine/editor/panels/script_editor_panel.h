@@ -88,6 +88,14 @@ public:
     /// @brief Whether the graph has unsaved changes.
     bool isDirty() const { return m_dirty; }
 
+    /// @brief The node-editor id for @a nodeId in the graph whose layout is
+    ///        saved under @a layoutKey. Different keys give different ids,
+    ///        so scripts sharing node numbers keep separate saved positions.
+    static uintptr_t layoutNodeId(const std::string& layoutKey, uint32_t nodeId);
+
+    /// @brief layoutNodeId for the graph shown now.
+    uintptr_t editorNodeId(uint32_t nodeId) const;
+
 private:
     void drawShortcuts();
     void warnConnectionOnce(uint32_t connectionId, const std::string& message);
@@ -114,6 +122,10 @@ private:
     NodeEditorWidget m_widget;
     ScriptGraph m_graph;
     std::string m_currentPath;
+    /// Names the shown graph's saved node layout: its file path, template
+    /// name, or "untitled". Set when the graph is replaced, not on Save As,
+    /// so saving does not move the nodes on screen.
+    std::string m_layoutKey = "untitled";
     const NodeTypeRegistry* m_registry = nullptr;
     /// @brief Connections already warned about as undrawable in this script.
     std::unordered_set<uint32_t> m_warnedConnections;

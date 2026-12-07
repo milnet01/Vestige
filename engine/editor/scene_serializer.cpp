@@ -16,7 +16,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <ctime>
 #include <fstream>
@@ -237,6 +239,22 @@ static std::string makeEpochToken()
          + std::to_string(counter.fetch_add(1, std::memory_order_relaxed));
 }
 
+/// @brief True for "<digits>-<digits>", the token makeEpochToken() writes.
+static bool isEpochToken(const std::string& s)
+{
+    const size_t dash = s.find('-');
+    if (dash == std::string::npos || dash == 0 || dash + 1 >= s.size())
+    {
+        return false;
+    }
+    const auto allDigits = [](const std::string& part)
+    {
+        return std::all_of(part.begin(), part.end(),
+                           [](unsigned char c) { return std::isdigit(c) != 0; });
+    };
+    return allDigits(s.substr(0, dash)) && allDigits(s.substr(dash + 1));
+}
+
 /// @copydoc SceneSerializer::garbageCollectEpochFiles
 void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
                                                 const std::string& stem,
@@ -278,16 +296,24 @@ void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
         }
 
         // Epoch-suffixed names from a previous Ed11 save.
+        // The middle segment must be an epoch token, so another scene whose
+        // stem starts "<stem>.heightmap." keeps its files (3D_E-1272).
         const bool isHeightmap =
             name.size() > heightmapPrefix.size() + heightmapSuffix.size() &&
             name.compare(0, heightmapPrefix.size(), heightmapPrefix) == 0 &&
             name.compare(name.size() - heightmapSuffix.size(),
-                         heightmapSuffix.size(), heightmapSuffix) == 0;
+                         heightmapSuffix.size(), heightmapSuffix) == 0 &&
+            isEpochToken(name.substr(heightmapPrefix.size(),
+                                     name.size() - heightmapPrefix.size()
+                                         - heightmapSuffix.size()));
         const bool isSplatmap =
             name.size() > splatmapPrefix.size() + splatmapSuffix.size() &&
             name.compare(0, splatmapPrefix.size(), splatmapPrefix) == 0 &&
             name.compare(name.size() - splatmapSuffix.size(),
-                         splatmapSuffix.size(), splatmapSuffix) == 0;
+                         splatmapSuffix.size(), splatmapSuffix) == 0 &&
+            isEpochToken(name.substr(splatmapPrefix.size(),
+                                     name.size() - splatmapPrefix.size()
+                                         - splatmapSuffix.size()));
 
         if (isHeightmap || isSplatmap)
         {

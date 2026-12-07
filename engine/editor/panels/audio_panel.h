@@ -8,6 +8,7 @@
 #pragma once
 
 #include "audio/audio_ambient.h"
+#include "audio/audio_hrtf.h"
 #include "audio/audio_mixer.h"
 #include "audio/audio_reverb.h"
 #include "audio/audio_source_mute_solo.h"
@@ -315,8 +316,16 @@ private:
     // (not persisted): activation poll flag, reduce-motion freeze, per-bin
     // ballistic-smoothed dB, and the min/max waveform envelope (held when frozen).
     bool m_debugTabActive = false;
+    // Debug-tab HRTF dataset list, queried on tab activation or a status change.
+    std::vector<std::string> m_hrtfDatasets;
+    HrtfStatus m_hrtfDatasetsStatus = HrtfStatus::Disabled;
+    std::string m_hrtfDatasetsPreferred;
+    bool m_hrtfDatasetsValid = false;
     bool m_freezeWaveform = false;
     std::vector<float> m_specDb;
+    std::vector<float> m_specBlk;      ///< Input window of the last transform.
+    std::vector<float> m_specBlkNext;  ///< Scratch for the current window.
+    std::vector<float> m_specMags;     ///< Magnitudes of m_specBlk.
     std::vector<float> m_waveT;
     std::vector<float> m_waveMin;
     std::vector<float> m_waveMax;

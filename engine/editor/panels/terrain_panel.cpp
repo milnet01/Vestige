@@ -266,6 +266,19 @@ void TerrainPanel::resetSplatmap(Terrain& terrain, CommandHistory& history)
         terrain, 0, 0, w, d, std::move(before), std::move(after)));
 }
 
+std::filesystem::path TerrainPanel::quickSavePath(const char* fileName) const
+{
+    return m_quickSaveDir / fileName;
+}
+
+void TerrainPanel::reportQuickResult(bool ok, const char* doneVerb,
+                                     const std::filesystem::path& path)
+{
+    m_quickStatusOk = ok;
+    m_quickStatus = ok ? std::string(doneVerb) + " " + path.string()
+                       : "Failed: " + path.string() + " (see the log)";
+}
+
 void TerrainPanel::drawImportExportSection(Terrain& terrain, CommandHistory& history)
 {
     ImGui::TextWrapped("Import/export heightmap and splatmap data.");
@@ -290,24 +303,36 @@ void TerrainPanel::drawImportExportSection(Terrain& terrain, CommandHistory& his
 
     ImGui::Text("Quick Save/Load:");
 
+    // Quick files live in the project's asset folder, not wherever the
+    // editor was started from; each result shows below the buttons.
+    const std::filesystem::path heightPath = quickSavePath(kQuickHeightmapFile);
+    const std::filesystem::path splatPath = quickSavePath(kQuickSplatmapFile);
+
     if (ImGui::Button("Save Heightmap (.r32)"))
     {
-        terrain.saveHeightmap("terrain_heightmap.r32");
+        reportQuickResult(terrain.saveHeightmap(heightPath), "Saved", heightPath);
     }
     ImGui::SameLine();
     if (ImGui::Button("Load Heightmap (.r32)"))
     {
-        terrain.loadHeightmap("terrain_heightmap.r32");
+        reportQuickResult(terrain.loadHeightmap(heightPath), "Loaded", heightPath);
     }
 
     if (ImGui::Button("Save Splatmap (.splat)"))
     {
-        terrain.saveSplatmap("terrain_splatmap.splat");
+        reportQuickResult(terrain.saveSplatmap(splatPath), "Saved", splatPath);
     }
     ImGui::SameLine();
     if (ImGui::Button("Load Splatmap (.splat)"))
     {
-        terrain.loadSplatmap("terrain_splatmap.splat");
+        reportQuickResult(terrain.loadSplatmap(splatPath), "Loaded", splatPath);
+    }
+
+    if (!m_quickStatus.empty())
+    {
+        const ImVec4 colour = m_quickStatusOk ? ImVec4(0.6f, 0.9f, 0.6f, 1.0f)
+                                              : ImVec4(1.0f, 0.45f, 0.35f, 1.0f);
+        ImGui::TextColored(colour, "%s", m_quickStatus.c_str());
     }
 
     ImGui::Spacing();

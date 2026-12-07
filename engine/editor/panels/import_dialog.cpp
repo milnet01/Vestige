@@ -241,8 +241,11 @@ void ImportDialog::performImport(Scene& scene, ResourceManager& resources,
         entity->transform.position = spawnPos;
         entity->transform.scale = glm::vec3(m_importScale);
 
-        // Default grey PBR material for OBJ imports
-        auto material = resources.createMaterial("__import_obj_" + modelName);
+        // Default grey PBR material for OBJ imports. Named by entity id, so
+        // each import gets its own material: a name taken by an earlier
+        // import would hand back that import's material (3D_E-1269).
+        auto material = resources.createMaterial(
+            "__import_obj_" + std::to_string(entity->getId()));
         material->setAlbedo(glm::vec3(0.8f, 0.8f, 0.8f));
         material->setRoughness(0.5f);
         material->setMetallic(0.0f);

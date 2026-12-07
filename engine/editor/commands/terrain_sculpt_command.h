@@ -30,10 +30,14 @@ public:
     /// @param h Region height (texels).
     /// @param beforeHeights Height data before the stroke.
     /// @param afterHeights Height data after the stroke.
+    /// @param alreadyApplied True when the brush already wrote the "after"
+    ///        heights and uploaded them while stroking; the first execute()
+    ///        then only rebuilds the quadtree (3D_E-1270).
     TerrainSculptCommand(Terrain& terrain,
                          int x, int z, int w, int h,
                          std::vector<float> beforeHeights,
-                         std::vector<float> afterHeights);
+                         std::vector<float> afterHeights,
+                         bool alreadyApplied = false);
 
     void execute() override;
     void undo() override;
@@ -46,6 +50,7 @@ private:
     int m_x, m_z, m_w, m_h;
     std::vector<float> m_beforeHeights;
     std::vector<float> m_afterHeights;
+    bool m_skipFirstApply = false;
 };
 
 /// @brief Captures a rectangular region of the splatmap before and after painting.
@@ -55,7 +60,8 @@ public:
     TerrainPaintCommand(Terrain& terrain,
                         int x, int z, int w, int h,
                         std::vector<glm::vec4> beforeSplat,
-                        std::vector<glm::vec4> afterSplat);
+                        std::vector<glm::vec4> afterSplat,
+                        bool alreadyApplied = false);
 
     void execute() override;
     void undo() override;
@@ -68,6 +74,7 @@ private:
     int m_x, m_z, m_w, m_h;
     std::vector<glm::vec4> m_beforeSplat;
     std::vector<glm::vec4> m_afterSplat;
+    bool m_skipFirstApply = false;
 };
 
 } // namespace Vestige

@@ -65,7 +65,7 @@ bool drawCurveEditor(const char* label, AnimationCurve& curve, float width, floa
                       ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y),
                       borderColor);
 
-    // Grid lines (4 horizontal, 4 vertical)
+    // Grid lines: 3 inner lines each way (4x4 cells)
     for (int i = 1; i < 4; ++i)
     {
         float fx = canvasPos.x + canvasSize.x * (static_cast<float>(i) / 4.0f);
@@ -159,6 +159,9 @@ bool drawCurveEditor(const char* label, AnimationCurve& curve, float width, floa
             if (i > 0 && i < static_cast<int>(curve.keyframes.size()) - 1)
             {
                 curve.removeKeyframe(i);
+                // A drag in progress must follow its point, not the index.
+                dragIndex = AnimationCurve::indexAfterRemoval(dragIndex, i);
+                storage->SetInt(dragIndexKey, dragIndex);
                 modified = true;
                 --i;  // Adjust index after removal
                 continue;

@@ -71,6 +71,15 @@ void AnimationCurve::removeKeyframe(int index)
     keyframes.erase(keyframes.begin() + index);
 }
 
+int AnimationCurve::indexAfterRemoval(int index, int removed)
+{
+    if (index == removed)
+    {
+        return -1;
+    }
+    return (index > removed) ? index - 1 : index;
+}
+
 void AnimationCurve::sort()
 {
     std::sort(keyframes.begin(), keyframes.end(),

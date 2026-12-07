@@ -129,6 +129,43 @@ std::size_t UIRuntimePanel::applyHudTogglesTo(UISystem& uiSystem) const
     return count;
 }
 
+void UIRuntimePanel::syncHudTogglesFrom(UISystem& uiSystem)
+{
+    if (uiSystem.getRootScreen() != GameScreen::Playing)
+    {
+        return;
+    }
+    UICanvas& canvas = uiSystem.getCanvas();
+    const std::size_t count = std::min<std::size_t>(canvas.getElementCount(),
+                                                    HUD_ELEMENT_COUNT);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (const UIElement* el = canvas.getElementAt(i))
+        {
+            m_hudVisible[i] = el->visible;
+        }
+    }
+}
+
+void UIRuntimePanel::applyHudToggle(UISystem& uiSystem, HudElement element,
+                                    bool visible)
+{
+    const auto idx = static_cast<std::size_t>(element);
+    if (idx >= m_hudVisible.size())
+    {
+        return;
+    }
+    m_hudVisible[idx] = visible;
+    if (uiSystem.getRootScreen() != GameScreen::Playing)
+    {
+        return;
+    }
+    if (UIElement* el = uiSystem.getCanvas().getElementAt(idx))
+    {
+        el->visible = visible;
+    }
+}
+
 // -- ImGui draw path --------------------------------------------------------
 
 void UIRuntimePanel::draw(UISystem* uiSystem)
@@ -271,20 +308,16 @@ void UIRuntimePanel::drawHudTab(UISystem* uiSystem)
         "Notification stack",
     };
 
-    bool anyChanged = false;
+    // The checkboxes show the live HUD; a toggle writes only its own
+    // element, so the FPS counter the prefab hides stays hidden.
+    syncHudTogglesFrom(*uiSystem);
     for (std::size_t i = 0; i < HUD_ELEMENT_COUNT; ++i)
     {
         bool on = m_hudVisible[i];
         if (ImGui::Checkbox(kLabels[i], &on))
         {
-            m_hudVisible[i] = on;
-            anyChanged = true;
+            applyHudToggle(*uiSystem, static_cast<HudElement>(i), on);
         }
-    }
-
-    if (anyChanged)
-    {
-        applyHudTogglesTo(*uiSystem);
     }
 
     ImGui::TextDisabled("Toggles apply to the live HUD canvas when the "

@@ -48,6 +48,16 @@ public:
     /// @brief Releases GPU resources.
     void cleanup();
 
+    /// @brief Loads the open HDRI as the scene skybox and IBL source. On
+    ///        failure the panel shows a warning (environmentStatus()).
+    bool setAsSceneEnvironment(Renderer& renderer);
+
+    /// @brief The last "Set as Scene Environment" failure, empty otherwise.
+    const std::string& environmentStatus() const { return m_environmentStatus; }
+
+    /// @brief True while an HDRI's texture or cubemap is held in GPU memory.
+    bool hasHdriResources() const { return m_equirectTexture || m_previewSkybox || m_equirectFbo; }
+
     bool isOpen() const override { return m_open; }
     void setOpen(bool open) override { m_open = open; }
 
@@ -69,10 +79,15 @@ private:
     void drawSkyboxPreview();
     void drawControls(Renderer* renderer);
     void renderSkyboxFbo();
+    void renderEquirectFbo(int fboW, int fboH);
+    /// Frees the HDRI's texture, cubemap and preview FBO (on close).
+    void releaseHdri();
 
     bool m_open = false;
     bool m_initialized = false;
     bool m_skyboxDirty = true;
+    bool m_equirectDirty = true;   ///< Flat preview needs redrawing.
+    std::string m_environmentStatus;
 
     // HDRI source
     std::string m_hdriPath;

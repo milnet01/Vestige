@@ -14,15 +14,20 @@ class Camera;
 
 /// @brief Turntable camera for scene editing — orbits around a focus point.
 ///
-/// Controls (when viewport is hovered):
+/// Controls read by processInput (when viewport is hovered):
 /// - Alt + LMB drag: orbit around focus point
 /// - MMB drag: pan the view plane
 /// - Scroll wheel: zoom (change distance to focus)
-/// - Numpad 1/3/7: front/right/top preset views
-/// - F key: focus on selected entity (or scene center)
+///
+/// The view presets (Numpad 1/3/7) and focus (F) are not read here: the
+/// engine's key handler (Engine, core/engine.cpp) and the editor's View menu
+/// call setFrontView/setRightView/setTopView and Editor::focusSelection.
 class EditorCamera
 {
 public:
+    /// @brief Focus point used when there is nothing selected to focus on.
+    static constexpr glm::vec3 SCENE_CENTRE{0.0f, 0.5f, 0.0f};
+
     EditorCamera();
 
     /// @brief Updates smooth transitions. Call each frame.
@@ -65,6 +70,10 @@ public:
 private:
     /// @brief Recomputes eye position from orbit parameters.
     void computePosition();
+
+    /// @brief Returns @a yaw plus the whole turns that bring it nearest the
+    ///        current yaw, so a preset takes the short way round.
+    float nearestEquivalentYaw(float yaw) const;
 
     // Current state (smoothly interpolated toward targets)
     glm::vec3 m_focusPoint;

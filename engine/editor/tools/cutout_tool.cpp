@@ -127,6 +127,10 @@ void CutoutTool::applyOpening(Scene& scene, CommandHistory& history)
         return;
     }
 
+    // An opening wider than the wall would cut the whole wall away with no
+    // warning (3D_E-1272); keep it inside the wall like the height below.
+    openingWidth = std::min(openingWidth, wall->width);
+
     // Clamp opening to fit within the wall
     float maxXOffset = wall->width - openingWidth;
     if (maxXOffset < 0.0f)

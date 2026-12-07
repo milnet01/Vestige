@@ -15,7 +15,7 @@ namespace Vestige
 {
 
 EditorCamera::EditorCamera()
-    : m_focusPoint(0.0f, 0.5f, 0.0f)
+    : m_focusPoint(SCENE_CENTRE)
     , m_distance(5.0f)
     , m_yaw(90.0f)
     , m_pitch(15.0f)
@@ -125,21 +125,30 @@ void EditorCamera::focusOn(const glm::vec3& target, float distance)
     }
 }
 
+float EditorCamera::nearestEquivalentYaw(float yaw) const
+{
+    // update() blends yaw linearly, and orbiting lets m_yaw run past ±360.
+    // Aim at the turn of @a yaw closest to where the camera is now, or a
+    // preset spins through every accumulated turn first.
+    return yaw + 360.0f * std::round((m_yaw - yaw) / 360.0f);
+}
+
 void EditorCamera::setFrontView()
 {
-    m_targetYaw = 90.0f;
+    m_targetYaw = nearestEquivalentYaw(90.0f);
     m_targetPitch = 0.0f;
 }
 
 void EditorCamera::setRightView()
 {
-    m_targetYaw = 180.0f;
+    // Yaw 0 puts the camera on +X (computePosition), looking at -X.
+    m_targetYaw = nearestEquivalentYaw(0.0f);
     m_targetPitch = 0.0f;
 }
 
 void EditorCamera::setTopView()
 {
-    m_targetYaw = 90.0f;
+    m_targetYaw = nearestEquivalentYaw(90.0f);
     m_targetPitch = 89.0f;
 }
 

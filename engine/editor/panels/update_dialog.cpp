@@ -200,8 +200,26 @@ void UpdateDialog::beginUpdate()
     });
 }
 
+void UpdateDialog::indentNotesLine(int indent)
+{
+    // Indent(0) means "style.IndentSpacing", not "none", so level 0 skips it.
+    if (indent > 0)
+    {
+        ImGui::Indent(static_cast<float>(indent) * kNotesIndentPx);
+    }
+}
+
+void UpdateDialog::unindentNotesLine(int indent)
+{
+    if (indent > 0)
+    {
+        ImGui::Unindent(static_cast<float>(indent) * kNotesIndentPx);
+    }
+}
+
 void UpdateDialog::onInstallDone(const std::string& error)
 {
+    m_installedBeforeFailure = false;
     if (!error.empty())
     {
         m_message = error == "cancelled" ? "The update was cancelled." : error;
@@ -214,6 +232,8 @@ void UpdateDialog::onInstallDone(const std::string& error)
     const std::string relaunchError = m_installer->relaunch();
     if (!relaunchError.empty())
     {
+        // apply() already put the new version in place; only the restart failed.
+        m_installedBeforeFailure = true;
         m_message = relaunchError;
         m_stage = Stage::Failed;
         m_openPopup = true;
@@ -354,16 +374,16 @@ void UpdateDialog::drawOffer()
                 ImGui::Separator();
                 break;
             case Update::NotesLine::Kind::Bullet:
-                ImGui::Indent(static_cast<float>(line.indent) * 16.0f);
+                indentNotesLine(line.indent);
                 ImGui::Bullet();
                 ImGui::SameLine();
                 ImGui::TextWrapped("%s", line.text.c_str());
-                ImGui::Unindent(static_cast<float>(line.indent) * 16.0f);
+                unindentNotesLine(line.indent);
                 break;
             case Update::NotesLine::Kind::Paragraph:
-                ImGui::Indent(static_cast<float>(line.indent) * 16.0f);
+                indentNotesLine(line.indent);
                 ImGui::TextWrapped("%s", line.text.c_str());
-                ImGui::Unindent(static_cast<float>(line.indent) * 16.0f);
+                unindentNotesLine(line.indent);
                 break;
             case Update::NotesLine::Kind::Blank:
                 ImGui::Spacing();
@@ -444,6 +464,14 @@ void UpdateDialog::drawProgress()
     }
 }
 
+const char* UpdateDialog::failedHeadline(bool installed)
+{
+    return installed
+        ? "The update is installed, but Vestige could not restart. The new version "
+          "starts the next time you open Vestige."
+        : "The update was not installed. Your current version is unchanged.";
+}
+
 void UpdateDialog::drawFailed()
 {
     if (m_openPopup)
@@ -454,7 +482,7 @@ void UpdateDialog::drawFailed()
     centreNextWindow(440.0f);
     if (ImGui::BeginPopupModal(kFailedTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
-        ImGui::TextWrapped("The update was not installed. Your current version is unchanged.");
+        ImGui::TextWrapped("%s", failedHeadline(m_installedBeforeFailure));
         ImGui::TextWrapped("%s", m_message.c_str());
         if (ImGui::Button("Open download page") && m_hooks.openUrl)
         {

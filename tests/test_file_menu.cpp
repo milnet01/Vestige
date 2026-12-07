@@ -201,7 +201,9 @@ TEST_F(FileMenuTest, RequestQuitWhenDirtyIgnoresDuplicate)
     menu.requestQuit();
     EXPECT_FALSE(menu.shouldQuit());
 
-    // Second call should be ignored (already pending)
+    // Second call should be ignored (already pending). Clean the scene first:
+    // without the guard, a clean scene would quit at once (finding T-71).
+    menu.markClean();
     menu.requestQuit();
     EXPECT_FALSE(menu.shouldQuit());
 }

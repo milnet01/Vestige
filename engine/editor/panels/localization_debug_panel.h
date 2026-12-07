@@ -8,6 +8,9 @@
 
 #include "editor/panels/i_panel.h"
 
+#include <string>
+#include <vector>
+
 namespace Vestige
 {
 
@@ -35,6 +38,13 @@ public:
 
 private:
     bool m_open = false;
+
+    /// The missing-key list, rebuilt when the panel opens, the service
+    /// changes or the language changes (not every frame).
+    std::vector<std::string> m_missingKeys;
+    std::string m_cachedLanguage;
+    const LocalizationService* m_cachedService = nullptr;
+    bool m_cacheValid = false;
 };
 
 } // namespace Vestige

@@ -25,6 +25,54 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-07 Fixed — editor small findings (review 2026-12-03, batch 5)
+
+- **Right View (Numpad 3) shows the scene from the right**, and view
+  presets after a lot of orbiting take the short way round instead of
+  spinning.
+- **Grouping a parent with its own child keeps the child under it**, and
+  Ctrl+G with fewer than two entities left does nothing instead of adding
+  an empty undo step.
+- **Quitting after Don't Save no longer offers that work back as crash
+  recovery**, and two editors running at once each keep their own
+  autosave.
+- **A bad entry in the recent-files list, or an unreadable prefabs
+  folder, no longer stops the editor.**
+- **Saving a prefab never silently replaces another one**: a taken name
+  becomes "name (2)", Windows device names such as CON are renamed, and a
+  failed save says so.
+- **An unknown particle preset creates nothing and logs a warning**
+  instead of a torch.
+- **The Hierarchy shows entity state in text** ([off], [hidden], [light],
+  [emissive], [mesh]), its visibility and lock buttons have tooltips, and
+  the History panel marks the current step with ">" and redo steps in
+  text.
+- **Typed values are clamped**: foliage density, tilemap size, room and
+  roof sizes, and cutout width (a too-wide door no longer removes the
+  whole wall silently).
+- **Undo steps that change nothing are no longer recorded** for particle
+  and water edits.
+- **Settings and HDRI failures are shown in the panel**: a failed
+  settings save, and a failed "Set as Scene Environment".
+- **The settings rebind dialog no longer captures the key that opened
+  it.**
+- **Each OBJ import gets its own material**, each script keeps its own
+  node layout, and terrain Quick Save and Load use the project folder.
+- **Thumbnails no longer show the wrong image** after browsing many files.
+- **Release-note sub-bullets indent correctly** in the update dialog, and
+  a failed relaunch after an installed update says it is installed.
+- **Gradient colours outside 0–1 draw correctly**, and deleting a curve
+  point or gradient stop mid-drag no longer moves its neighbour.
+- **The terrain brush ring follows the slope**, and the room tool shows
+  an outline preview.
+- **The node layout file is written safely** (a crash mid-save keeps the
+  old layout).
+- **Less repeated work every frame**: the window title, Hierarchy search,
+  History, validation, audio and sprite lists, HDRI and model previews,
+  the localisation panel, the material preview, terrain stroke release,
+  and the anti-aliasing log line while dragging a settings slider.
+- **Closing the HDRI viewer frees its video memory.**
+
 ### 2026-12-07 Fixed — editor undo, scene loading and tool safety (review 2026-12-03, batch 4)
 
 - **Undo after dragging an imported model part with the gizmo puts it

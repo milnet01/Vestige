@@ -16,6 +16,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 
@@ -41,6 +42,9 @@ bool RoofTool::processClick(const glm::vec3& hitPoint, Scene& scene,
     {
         return false;
     }
+
+    // A typed negative size built a roof the loader refuses (3D_E-1272).
+    clampParameters();
 
     // Create the roof entity at the click position
     Entity* entity = scene.createEntity("Roof");
@@ -76,6 +80,14 @@ bool RoofTool::processClick(const glm::vec3& hitPoint, Scene& scene,
     return true;
 }
 
+void RoofTool::clampParameters()
+{
+    roofWidth  = std::clamp(roofWidth, 0.5f, 50.0f);
+    roofDepth  = std::clamp(roofDepth, 0.5f, 50.0f);
+    peakHeight = std::clamp(peakHeight, 0.0f, 20.0f);
+    overhang   = std::clamp(overhang, 0.0f, 5.0f);
+}
+
 void RoofTool::beginPlacing()
 {
     m_state = State::PLACING;
@@ -103,10 +115,10 @@ void RoofTool::drawConfigPanel()
             roofType = static_cast<RoofType>(currentType);
         }
 
-        ImGui::DragFloat("Width (m)", &roofWidth, 0.1f, 0.5f, 50.0f, "%.1f");
-        ImGui::DragFloat("Depth (m)", &roofDepth, 0.1f, 0.5f, 50.0f, "%.1f");
-        ImGui::DragFloat("Peak Height (m)", &peakHeight, 0.1f, 0.0f, 20.0f, "%.1f");
-        ImGui::DragFloat("Overhang (m)", &overhang, 0.05f, 0.0f, 5.0f, "%.2f");
+        ImGui::DragFloat("Width (m)", &roofWidth, 0.1f, 0.5f, 50.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Depth (m)", &roofDepth, 0.1f, 0.5f, 50.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Peak Height (m)", &peakHeight, 0.1f, 0.0f, 20.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Overhang (m)", &overhang, 0.05f, 0.0f, 5.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 
         ImGui::Separator();
         if (ImGui::Button("Place", ImVec2(120, 0)))

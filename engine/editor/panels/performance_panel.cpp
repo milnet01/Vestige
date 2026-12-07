@@ -16,6 +16,19 @@
 namespace Vestige
 {
 
+std::string PerformancePanel::frameCapLabel(int cap, bool vsync)
+{
+    if (vsync)
+    {
+        return "[VSync]";
+    }
+    if (cap <= 0)
+    {
+        return "[Uncapped]";
+    }
+    return "[" + std::to_string(cap) + " FPS cap]";
+}
+
 void PerformancePanel::draw(PerformanceProfiler& profiler, const Renderer* renderer,
                             Timer* timer, Window* window)
 {
@@ -103,10 +116,7 @@ void PerformancePanel::drawOverviewTab(PerformanceProfiler& profiler,
         }
 
         ImGui::SameLine(240);
-        const char* modeLabel = (mode == 0) ? "[Uncapped]"
-                              : (mode == 1) ? "[60 FPS cap]"
-                                            : "[VSync]";
-        ImGui::TextDisabled("%s", modeLabel);
+        ImGui::TextDisabled("%s", frameCapLabel(cap, vsync).c_str());
 
         if (ImGui::RadioButton("Uncapped", mode == 0))
         {

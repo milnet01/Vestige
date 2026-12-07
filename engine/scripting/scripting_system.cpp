@@ -696,14 +696,19 @@ void registerPureNodeTypes(NodeTypeRegistry& registry);
 void registerFlowNodeTypes(NodeTypeRegistry& registry);
 void registerLatentNodeTypes(NodeTypeRegistry& registry);
 
+void registerAllNodeTypes(NodeTypeRegistry& registry)
+{
+    registerCoreNodeTypes(registry);
+    registerEventNodeTypes(registry);
+    registerActionNodeTypes(registry);
+    registerPureNodeTypes(registry);
+    registerFlowNodeTypes(registry);
+    registerLatentNodeTypes(registry);
+}
+
 void ScriptingSystem::registerCoreNodes()
 {
-    registerCoreNodeTypes(m_nodeRegistry);
-    registerEventNodeTypes(m_nodeRegistry);
-    registerActionNodeTypes(m_nodeRegistry);
-    registerPureNodeTypes(m_nodeRegistry);
-    registerFlowNodeTypes(m_nodeRegistry);
-    registerLatentNodeTypes(m_nodeRegistry);
+    registerAllNodeTypes(m_nodeRegistry);
 }
 
 } // namespace Vestige

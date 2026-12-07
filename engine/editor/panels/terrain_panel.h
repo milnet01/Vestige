@@ -8,6 +8,9 @@
 #include "editor/panels/i_panel.h"
 #include "editor/tools/terrain_brush.h"
 
+#include <filesystem>
+#include <string>
+
 namespace Vestige
 {
 
@@ -38,12 +41,28 @@ public:
     /// @brief Toggle panel visibility.
     void setOpen(bool open) override { m_open = open; }
 
+    /// @brief Folder the Quick Save/Load buttons read and write (the
+    ///        project's asset folder). Empty means the working directory.
+    void setQuickSaveDirectory(std::filesystem::path dir) { m_quickSaveDir = std::move(dir); }
+
+    /// @brief Where Quick Save/Load puts @a fileName.
+    std::filesystem::path quickSavePath(const char* fileName) const;
+
+    /// File names the Quick Save/Load buttons use inside the quick-save folder.
+    static constexpr const char* kQuickHeightmapFile = "terrain_heightmap.r32";
+    static constexpr const char* kQuickSplatmapFile = "terrain_splatmap.splat";
+
 private:
     void drawSculptSection(TerrainBrush& brush);
     void drawPaintSection(TerrainBrush& brush, Terrain& terrain);
     void drawSettingsSection(Terrain& terrain);
     void drawImportExportSection(Terrain& terrain, CommandHistory& history);
+    void reportQuickResult(bool ok, const char* doneVerb, const std::filesystem::path& path);
     bool m_open = false;
+
+    std::filesystem::path m_quickSaveDir;  ///< See setQuickSaveDirectory.
+    std::string m_quickStatus;             ///< Last Quick Save/Load result, shown in the panel.
+    bool m_quickStatusOk = true;
 
     /// @brief Sculpt mode to restore when the Sculpt tab shows after painting.
     TerrainBrushMode m_lastSculptMode = TerrainBrushMode::RAISE;

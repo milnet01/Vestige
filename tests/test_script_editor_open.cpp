@@ -16,17 +16,38 @@
 #include "test_helpers.h"
 
 #include <filesystem>
+#include <system_error>
+#include <utility>
 
 namespace fs = std::filesystem;
 
 namespace Vestige::Test
 {
 
+namespace
+{
+
+/// Removes the directory when the test ends, even when an ASSERT returns early.
+struct ScopedDir
+{
+    fs::path path;
+    explicit ScopedDir(fs::path p) : path(std::move(p)) { fs::create_directories(path); }
+    ~ScopedDir()
+    {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+    ScopedDir(const ScopedDir&) = delete;
+    ScopedDir& operator=(const ScopedDir&) = delete;
+};
+
+} // namespace
+
 TEST(ScriptEditorOpen, OpensTheAbsolutePathItsDialogReturns)
 {
-    const fs::path dir = fs::temp_directory_path()
-        / ("vestige_script_open_" + Testing::vestigeTestStamp());
-    fs::create_directories(dir);
+    const ScopedDir scoped(fs::temp_directory_path()
+        / ("vestige_script_open_" + Testing::vestigeTestStamp()));
+    const fs::path& dir = scoped.path;
     const fs::path file = dir / "door.vscript";
     ASSERT_TRUE(file.is_absolute());
 
@@ -39,17 +60,15 @@ TEST(ScriptEditorOpen, OpensTheAbsolutePathItsDialogReturns)
     EXPECT_TRUE(reader.open(file.string()));
     EXPECT_EQ(reader.graph().name, "door");
     EXPECT_FALSE(reader.isDirty());
-
-    fs::remove_all(dir);
 }
 
 // 3D_E-0874 lane 15: a new, untouched script has no name and no nodes. Saved
 // and reopened, it must open, not be mistaken for a failed load.
 TEST(ScriptEditorOpen, ReopensAnEmptyNewScript)
 {
-    const fs::path dir = fs::temp_directory_path()
-        / ("vestige_script_empty_" + Testing::vestigeTestStamp());
-    fs::create_directories(dir);
+    const ScopedDir scoped(fs::temp_directory_path()
+        / ("vestige_script_empty_" + Testing::vestigeTestStamp()));
+    const fs::path& dir = scoped.path;
     const fs::path file = dir / "blank.vscript";
 
     ScriptEditorPanel writer;
@@ -60,17 +79,15 @@ TEST(ScriptEditorOpen, ReopensAnEmptyNewScript)
     reader.graph().name = "previous";
     EXPECT_TRUE(reader.open(file.string()));
     EXPECT_TRUE(reader.graph().name.empty());
-
-    fs::remove_all(dir);
 }
 
 // 3D_E-0874 lane 15: a Save As that fails keeps the script's previous path,
 // so a later Save still writes where the script last saved.
 TEST(ScriptEditorOpen, FailedSaveAsKeepsThePreviousPath)
 {
-    const fs::path dir = fs::temp_directory_path()
-        / ("vestige_script_saveas_" + Testing::vestigeTestStamp());
-    fs::create_directories(dir);
+    const ScopedDir scoped(fs::temp_directory_path()
+        / ("vestige_script_saveas_" + Testing::vestigeTestStamp()));
+    const fs::path& dir = scoped.path;
     const fs::path file = dir / "door.vscript";
 
     ScriptEditorPanel panel;
@@ -84,8 +101,6 @@ TEST(ScriptEditorOpen, FailedSaveAsKeepsThePreviousPath)
     ScriptEditorPanel reader;
     ASSERT_TRUE(reader.open(file.string()));
     EXPECT_EQ(reader.graph().name, "door2");
-
-    fs::remove_all(dir);
 }
 
 } // namespace Vestige::Test

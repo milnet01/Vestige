@@ -42,6 +42,12 @@ public:
     void render(const glm::vec3& center, const glm::vec3& normal, float radius,
                 const glm::mat4& viewProjection, bool isEraser);
 
+    /// @brief Model matrix for the unit ring: moved to `center`, scaled to
+    ///        `radius`, and tilted so the ring lies on the surface with the
+    ///        given normal (3D_E-1272). A zero or non-finite normal leaves it flat.
+    static glm::mat4 buildModelMatrix(const glm::vec3& center, const glm::vec3& normal,
+                                      float radius);
+
 private:
     void createCircleGeometry();
 

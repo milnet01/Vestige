@@ -56,51 +56,57 @@ void ValidationPanel::draw(Scene* scene, Selection& selection)
 
     ImGui::Separator();
 
-    // Display results
-    for (size_t i = 0; i < m_entries.size(); i++)
+    // Display results; only the rows on screen are submitted.
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(m_entries.size()));
+    while (clipper.Step())
     {
-        const auto& entry = m_entries[i];
-
-        ImVec4 color;
-        const char* icon;
-        switch (entry.severity)
+        for (size_t i = static_cast<size_t>(clipper.DisplayStart);
+             i < static_cast<size_t>(clipper.DisplayEnd); i++)
         {
-            case ValidationSeverity::ERROR_SEV:
-                color = ImVec4(1.0f, 0.3f, 0.3f, 1.0f);
-                icon = "[ERROR]";
-                break;
-            case ValidationSeverity::WARNING:
-                color = ImVec4(1.0f, 0.8f, 0.2f, 1.0f);
-                icon = "[WARN] ";
-                break;
-            default:
-                color = ImVec4(0.6f, 0.6f, 0.6f, 1.0f);
-                icon = "[INFO] ";
-                break;
-        }
+            const auto& entry = m_entries[i];
 
-        ImGui::PushID(static_cast<int>(i));
-        ImGui::TextColored(color, "%s", icon);
-        ImGui::SameLine();
-
-        // Make the message clickable to select the entity
-        if (entry.entityId != 0)
-        {
-            if (ImGui::Selectable(entry.message.c_str(), false))
+            ImVec4 color;
+            const char* icon;
+            switch (entry.severity)
             {
-                selection.select(entry.entityId);
+                case ValidationSeverity::ERROR_SEV:
+                    color = ImVec4(1.0f, 0.3f, 0.3f, 1.0f);
+                    icon = "[ERROR]";
+                    break;
+                case ValidationSeverity::WARNING:
+                    color = ImVec4(1.0f, 0.8f, 0.2f, 1.0f);
+                    icon = "[WARN] ";
+                    break;
+                default:
+                    color = ImVec4(0.6f, 0.6f, 0.6f, 1.0f);
+                    icon = "[INFO] ";
+                    break;
             }
-            if (ImGui::IsItemHovered())
-            {
-                ImGui::SetTooltip("Click to select entity");
-            }
-        }
-        else
-        {
-            ImGui::Text("%s", entry.message.c_str());
-        }
 
-        ImGui::PopID();
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TextColored(color, "%s", icon);
+            ImGui::SameLine();
+
+            // Make the message clickable to select the entity
+            if (entry.entityId != 0)
+            {
+                if (ImGui::Selectable(entry.message.c_str(), false))
+                {
+                    selection.select(entry.entityId);
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("Click to select entity");
+                }
+            }
+            else
+            {
+                ImGui::Text("%s", entry.message.c_str());
+            }
+
+            ImGui::PopID();
+        }
     }
 
     ImGui::End();

@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <queue>
 #include <string>
 #include <unordered_map>
@@ -18,6 +19,7 @@ namespace Vestige
 {
 
 class ResourceManager;
+class Texture;
 
 /// @brief Asset type classification based on file extension.
 enum class AssetType
@@ -38,7 +40,7 @@ struct AssetEntry
     std::string extension;
     AssetType type = AssetType::UNKNOWN;
     bool isDirectory = false;
-    GLuint thumbnailId = 0;
+    std::shared_ptr<Texture> thumbnail;   ///< Held so the texture cache keeps it.
     bool thumbnailLoaded = false;
 };
 
@@ -82,8 +84,14 @@ private:
     // Thumbnail loading queue
     std::queue<size_t> m_thumbnailQueue;  ///< Indices into m_entries needing thumbnails
 
-    // Thumbnail cache: full path → GL texture ID
-    std::unordered_map<std::string, GLuint> m_thumbnailCache;
+    // Thumbnail cache: full path → texture, for the folder shown now
+    std::unordered_map<std::string, std::shared_ptr<Texture>> m_thumbnailCache;
+
+    // Search results: indices into m_entries matching m_filteredFor.
+    void rebuildFilter();
+    std::vector<size_t> m_filtered;
+    std::string m_filteredFor;
+    bool m_filterDirty = true;
 
     // File watching (polling)
     std::unordered_map<std::string, std::filesystem::file_time_type> m_fileTimestamps;

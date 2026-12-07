@@ -140,7 +140,7 @@ void TerrainBrush::endStroke(Terrain& terrain, CommandHistory& history)
 
         auto cmd = std::make_unique<TerrainPaintCommand>(
             terrain, m_dirtyMinX, m_dirtyMinZ, regionW, regionH,
-            std::move(beforeRegion), std::move(afterRegion));
+            std::move(beforeRegion), std::move(afterRegion), true);
         history.execute(std::move(cmd));
     }
     else
@@ -162,7 +162,7 @@ void TerrainBrush::endStroke(Terrain& terrain, CommandHistory& history)
 
         auto cmd = std::make_unique<TerrainSculptCommand>(
             terrain, m_dirtyMinX, m_dirtyMinZ, regionW, regionH,
-            std::move(beforeRegion), std::move(afterRegion));
+            std::move(beforeRegion), std::move(afterRegion), true);
         history.execute(std::move(cmd));
     }
 

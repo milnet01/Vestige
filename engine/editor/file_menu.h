@@ -12,6 +12,7 @@
 #include <imfilebrowser.h>
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -32,13 +33,48 @@ class Terrain;
 
 /// @brief Manages the File menu, save/load dialogs, and unsaved changes tracking.
 ///
-/// Owns the scene file path, dirty flag, and file browser dialogs. The Editor
+/// Owns the scene file path and file browser dialogs; the dirty state comes
+/// from CommandHistory (isDirty() asks it). The Editor
 /// calls drawMenuItems() inside BeginMenu("File"), processShortcuts() once per
 /// frame for global Ctrl+N/O/S/Q, and drawDialogs() for file browsers and the
 /// unsaved changes modal.
 class FileMenu
 {
 public:
+    /// @brief One editor's claim on an autosave file in the config folder.
+    ///
+    /// Each running editor holds an OS lock on its own `<stem>.lock` file
+    /// (slot 0 is `autosave`, then `autosave-1`, ...), so two editors never
+    /// write or recover the same autosave. The OS drops the lock when the
+    /// process ends, crash included, so the next editor to claim that slot
+    /// offers its autosave for recovery.
+    class AutoSaveSlot
+    {
+    public:
+        /// @brief Claims the first free slot in @a dir (created if missing).
+        ///        With every slot held, the result has an empty path and
+        ///        auto-save is off for this editor.
+        static AutoSaveSlot claim(const std::filesystem::path& dir);
+
+        AutoSaveSlot() = default;
+        ~AutoSaveSlot();
+        AutoSaveSlot(AutoSaveSlot&& other) noexcept;
+        AutoSaveSlot& operator=(AutoSaveSlot&& other) noexcept;
+        AutoSaveSlot(const AutoSaveSlot&) = delete;
+        AutoSaveSlot& operator=(const AutoSaveSlot&) = delete;
+
+        /// @brief This slot's autosave scene file; empty when none was free.
+        const std::filesystem::path& scenePath() const { return m_scenePath; }
+
+        static constexpr int MAX_SLOTS = 16;
+
+    private:
+        void release();
+
+        std::filesystem::path m_scenePath;
+        std::intptr_t m_lockHandle = -1;  ///< fd (POSIX) or HANDLE (Windows); -1 = none.
+    };
+
     FileMenu();
 
     /// @brief Sets the GLFW window handle for title bar updates.
@@ -175,8 +211,14 @@ private:
     void deleteAutoSave();
     void drawRecoveryModal(Scene* scene, Selection& selection);
 
-    /// @brief Returns the autosave file path (~/.config/vestige/autosave.scene).
-    static std::filesystem::path getAutoSavePath();
+    /// @brief Sets shouldQuit and removes this editor's autosave, so a quit
+    ///        on purpose is not offered as a crash next start. An autosave
+    ///        still waiting for its Recover / Discard answer is kept.
+    void quitNow();
+
+    /// @brief Returns this editor's autosave file path (see AutoSaveSlot);
+    ///        empty when auto-save is off.
+    const std::filesystem::path& getAutoSavePath() const;
 
     GLFWwindow* m_window = nullptr;
     ResourceManager* m_resources = nullptr;
@@ -198,11 +240,6 @@ private:
 
     std::filesystem::path m_currentScenePath;
     std::filesystem::path m_pendingRecentPath;
-    // Phase 10.9 Slice 12 Ed7: m_isDirty removed; isDirty() now
-    // delegates entirely to m_commandHistory->isDirty(), eliminating
-    // the dual source-of-truth bug where m_isDirty stuck forever
-    // regardless of undo. The "scene loaded — sticky dirty" path is
-    // now handled via CommandHistory::markUnsavedChange().
     bool m_shouldQuit = false;
 
     // File browser dialogs
@@ -220,9 +257,14 @@ private:
     // Auto-save
     static constexpr float AUTO_SAVE_INTERVAL = 120.0f;
     std::chrono::steady_clock::time_point m_lastAutoSaveTime;
+    AutoSaveSlot m_autoSaveSlot;
+
+    // Window title last set, so an unchanged title is not sent every frame.
+    std::string m_lastWindowTitle;
 
     // Crash recovery
     bool m_recoveryPending = false;
+    bool m_recoveryUnanswered = false;  ///< An autosave found at start awaits Recover / Discard.
     bool m_showRecoveryModal = false;
     std::string m_recoveryTimeText;  ///< Autosave timestamp, read once when the dialog opens.
 };

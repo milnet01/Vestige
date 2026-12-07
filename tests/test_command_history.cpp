@@ -218,6 +218,18 @@ TEST(CommandHistoryTest, MaxCommandsTrimming)
 
     EXPECT_EQ(history.getCommands().size(), CommandHistory::MAX_COMMANDS);
     EXPECT_EQ(static_cast<size_t>(value), CommandHistory::MAX_COMMANDS + 10);
+
+    // The current index follows the trim: it points at the newest command,
+    // and every kept command can be undone, no more.
+    EXPECT_EQ(history.getCurrentIndex(), static_cast<int>(CommandHistory::MAX_COMMANDS) - 1);
+    for (size_t i = 0; i < CommandHistory::MAX_COMMANDS; ++i)
+    {
+        ASSERT_TRUE(history.canUndo()) << "undo " << i;
+        history.undo();
+    }
+    EXPECT_FALSE(history.canUndo());
+    EXPECT_EQ(history.getCurrentIndex(), -1);
+    EXPECT_EQ(value, 10);
 }
 
 // ---------------------------------------------------------------------------

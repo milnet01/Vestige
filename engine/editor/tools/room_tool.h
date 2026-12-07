@@ -7,6 +7,8 @@
 
 #include <glm/glm.hpp>
 
+#include <vector>
+
 namespace Vestige
 {
 
@@ -56,8 +58,14 @@ public:
     void drawDimensionDialog(Scene& scene, ResourceManager& resources,
                              CommandHistory& history);
 
-    /// @brief Draws debug preview (currently no preview for room tool).
-    void queueDebugDraw() const;
+    /// @brief Queues the room's outline (floor rectangle, top rectangle and the
+    ///        four corner posts) centred on the cursor while click mode waits.
+    /// @param currentHit World-space point under the cursor.
+    void queueDebugDraw(const glm::vec3& currentHit) const;
+
+    /// @brief The preview's line segments as from/to pairs (two points each).
+    ///        queueDebugDraw() draws exactly these.
+    std::vector<glm::vec3> getPreviewSegments(const glm::vec3& center) const;
 
     /// @brief Gets the current state.
     State getState() const { return m_state; }
@@ -77,6 +85,9 @@ public:
     bool includeCeiling = false;    ///< Whether to generate a ceiling slab.
 
 private:
+    /// @brief Pulls typed dimensions into the range the loader accepts.
+    void clampParameters();
+
     /// @brief Internal helper: creates the room entity hierarchy at the given position.
     Entity* createRoom(const glm::vec3& position, Scene& scene,
                        ResourceManager& resources, CommandHistory& history);

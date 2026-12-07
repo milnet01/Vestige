@@ -5,6 +5,7 @@
 /// @brief NodeEditorWidget implementation. Bridges to imgui-node-editor.
 #include "editor/widgets/node_editor_widget.h"
 #include "core/logger.h"
+#include "utils/atomic_write.h"
 
 #include <imgui_node_editor.h>
 #include <nlohmann/json.hpp>
@@ -115,16 +116,16 @@ bool nodeEditorWidget_saveSettings(const char* data, size_t size,
     {
         return true;  // caller disabled persistence
     }
-    std::ofstream f(self->m_settingsFile, std::ios::binary | std::ios::trunc);
-    if (!f)
+    // Temp file, fsync, rename: a crash mid-save keeps the old layout
+    // instead of leaving a truncated file (3D_E-1272).
+    const AtomicWrite::Status status = AtomicWrite::writeFile(
+        self->m_settingsFile, std::string_view(data, size));
+    if (status != AtomicWrite::Status::Ok
+        && status != AtomicWrite::Status::DirFsyncFailed)
     {
-        Logger::warning(std::string("[NodeEditor] Failed to open settings "
-                                    "for write: ") + self->m_settingsFile);
-        return false;
-    }
-    f.write(data, static_cast<std::streamsize>(size));
-    if (!f)
-    {
+        Logger::warning(std::string("[NodeEditor] Failed to write settings: ")
+                        + self->m_settingsFile + " ("
+                        + AtomicWrite::describe(status) + ")");
         return false;
     }
     // Merge — don't replace — the persisted-ids set with any new ids in the

@@ -71,6 +71,9 @@ public:
     float overhang = 0.3f;      ///< Eave overhang beyond the wall line.
 
 private:
+    /// @brief Pulls typed dimensions into the range the loader accepts.
+    void clampParameters();
+
     State m_state = State::INACTIVE;
 };
 

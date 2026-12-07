@@ -11,6 +11,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
@@ -18,6 +19,11 @@
 
 namespace Vestige
 {
+
+float EnvironmentPanel::clampBrushDensity(float density)
+{
+    return std::clamp(density, 0.1f, MAX_BRUSH_DENSITY);
+}
 
 void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
                              CommandHistory& history, Terrain* terrain)
@@ -70,6 +76,8 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
     int modeInt = static_cast<int>(brushTool.mode);
     // One name per BrushTool::Mode, in order.
     const char* modeNames[] = {"Foliage", "Scatter", "Tree", "Eraser", "Density"};
+    static_assert(static_cast<int>(BrushTool::Mode::DENSITY) + 1 == IM_ARRAYSIZE(modeNames),
+                  "modeNames must list every BrushTool::Mode");
     if (ImGui::Combo("##Mode", &modeInt, modeNames, IM_ARRAYSIZE(modeNames)))
     {
         brushTool.mode = static_cast<BrushTool::Mode>(modeInt);
@@ -87,7 +95,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
 
     ImGui::SliderFloat("Density", &brushTool.density, 0.1f, 20.0f, "%.1f /m\xC2\xB2");
     ImGui::InputFloat("##DensityInput", &brushTool.density, 0.5f, 1.0f, "%.1f");
-    if (brushTool.density < 0.1f) brushTool.density = 0.1f;
+    brushTool.density = clampBrushDensity(brushTool.density);
 
     ImGui::SliderFloat("Falloff", &brushTool.falloff, 0.0f, 1.0f, "%.2f");
     ImGui::SliderFloat("Stamp Spacing", &brushTool.stampSpacing, 0.1f, 1.0f, "%.2f");
@@ -102,7 +110,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
         // Type selector
         int typeId = static_cast<int>(brushTool.selectedTypeId);
         const char* typeNames[] = {"Short Grass", "Tall Grass", "Flowers", "Ferns"};
-        if (ImGui::Combo("Type", &typeId, typeNames, 4))
+        if (ImGui::Combo("Type", &typeId, typeNames, IM_ARRAYSIZE(typeNames)))
         {
             brushTool.selectedTypeId = static_cast<uint32_t>(typeId);
         }
@@ -129,7 +137,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
 
         int typeId = static_cast<int>(brushTool.selectedTypeId);
         const char* scatterNames[] = {"Small Rock", "Large Rock", "Debris", "Pebbles"};
-        if (ImGui::Combo("Scatter Type", &typeId, scatterNames, 4))
+        if (ImGui::Combo("Scatter Type", &typeId, scatterNames, IM_ARRAYSIZE(scatterNames)))
         {
             brushTool.selectedTypeId = static_cast<uint32_t>(typeId);
         }
@@ -155,7 +163,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
 
         int speciesId = static_cast<int>(brushTool.selectedSpeciesId);
         const char* speciesNames[] = {"Olive", "Cedar", "Palm", "Oak"};
-        if (ImGui::Combo("Species", &speciesId, speciesNames, 4))
+        if (ImGui::Combo("Species", &speciesId, speciesNames, IM_ARRAYSIZE(speciesNames)))
         {
             brushTool.selectedSpeciesId = static_cast<uint32_t>(speciesId);
         }
@@ -254,7 +262,8 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
             ImGui::TextDisabled("Distance from water edge to blend bank material");
 
             const char* channelNames[] = {"R (Grass)", "G (Rock)", "B (Dirt)", "A (Sand)"};
-            ImGui::Combo("Bank Material", &m_bankBlendConfig.bankChannel, channelNames, 4);
+            ImGui::Combo("Bank Material", &m_bankBlendConfig.bankChannel, channelNames,
+                         IM_ARRAYSIZE(channelNames));
 
             ImGui::SliderFloat("Bank Strength", &m_bankBlendConfig.bankStrength,
                                0.0f, 1.0f, "%.2f");

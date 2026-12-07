@@ -16,16 +16,26 @@ namespace Vestige
 TerrainSculptCommand::TerrainSculptCommand(Terrain& terrain,
                                            int x, int z, int w, int h,
                                            std::vector<float> beforeHeights,
-                                           std::vector<float> afterHeights)
+                                           std::vector<float> afterHeights,
+                                           bool alreadyApplied)
     : m_terrain(terrain)
     , m_x(x), m_z(z), m_w(w), m_h(h)
     , m_beforeHeights(std::move(beforeHeights))
     , m_afterHeights(std::move(afterHeights))
+    , m_skipFirstApply(alreadyApplied)
 {
 }
 
 void TerrainSculptCommand::execute()
 {
+    if (m_skipFirstApply)
+    {
+        // The brush wrote and uploaded these heights while stroking; only the
+        // quadtree (not rebuilt per frame) is still stale.
+        m_skipFirstApply = false;
+        m_terrain.buildQuadtree();
+        return;
+    }
     applyHeights(m_afterHeights);
 }
 
@@ -63,16 +73,24 @@ void TerrainSculptCommand::applyHeights(const std::vector<float>& heights)
 TerrainPaintCommand::TerrainPaintCommand(Terrain& terrain,
                                          int x, int z, int w, int h,
                                          std::vector<glm::vec4> beforeSplat,
-                                         std::vector<glm::vec4> afterSplat)
+                                         std::vector<glm::vec4> afterSplat,
+                                         bool alreadyApplied)
     : m_terrain(terrain)
     , m_x(x), m_z(z), m_w(w), m_h(h)
     , m_beforeSplat(std::move(beforeSplat))
     , m_afterSplat(std::move(afterSplat))
+    , m_skipFirstApply(alreadyApplied)
 {
 }
 
 void TerrainPaintCommand::execute()
 {
+    if (m_skipFirstApply)
+    {
+        // The brush already wrote and uploaded these weights while stroking.
+        m_skipFirstApply = false;
+        return;
+    }
     applySplat(m_afterSplat);
 }
 

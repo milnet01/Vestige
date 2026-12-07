@@ -25,6 +25,7 @@ bool SpritePanel::loadAtlasFromPath(const std::string& jsonPath)
         return false;
     }
     m_atlas = std::move(atlas);
+    m_frameNames = m_atlas->frameNames();
     m_lastLoadedPath = jsonPath;
     m_lastLoadError.clear();
     return true;
@@ -78,11 +79,18 @@ void SpritePanel::draw(Scene* scene, Selection* selection)
     {
         if (ImGui::BeginChild("##framelist", ImVec2(0, 200), true))
         {
-            for (const auto& name : m_atlas->frameNames())
+            // Names cached at load; only the visible rows are submitted.
+            ImGuiListClipper clipper;
+            clipper.Begin(static_cast<int>(m_frameNames.size()));
+            while (clipper.Step())
             {
-                if (ImGui::Selectable(name.c_str()))
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
                 {
-                    m_selectedFrame = name;
+                    const std::string& name = m_frameNames[static_cast<std::size_t>(i)];
+                    if (ImGui::Selectable(name.c_str()))
+                    {
+                        m_selectedFrame = name;
+                    }
                 }
             }
         }
@@ -116,9 +124,9 @@ void SpritePanel::draw(Scene* scene, Selection* selection)
             if (ImGui::Button("Assign atlas to selected"))
             {
                 sprite->atlas = m_atlas;
-                if (sprite->frameName.empty() && !m_atlas->frameNames().empty())
+                if (sprite->frameName.empty() && !m_frameNames.empty())
                 {
-                    sprite->frameName = m_atlas->frameNames().front();
+                    sprite->frameName = m_frameNames.front();
                 }
             }
             if (!m_selectedFrame.empty() && sprite->atlas == m_atlas)

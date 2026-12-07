@@ -2282,9 +2282,14 @@ bool Renderer::isSsaoEnabled() const
 
 void Renderer::setAntiAliasMode(AntiAliasMode mode)
 {
+    // Every settings change re-applies every sink, so log only a real change.
+    const bool changed = (mode != m_antiAliasMode);
     m_antiAliasMode = mode;
-    const char* names[] = {"None", "MSAA 4x", "TAA", "SMAA", "FXAA"};
-    Logger::info("Anti-aliasing: " + std::string(names[static_cast<int>(mode)]));
+    if (changed)
+    {
+        const char* names[] = {"None", "MSAA 4x", "TAA", "SMAA", "FXAA"};
+        Logger::info("Anti-aliasing: " + std::string(names[static_cast<int>(mode)]));
+    }
 
     // Make the scene FBO's sample count follow the AA mode. Only MSAA_4X wants
     // a multisampled scene; NONE and FXAA render single-sample (FXAA is a

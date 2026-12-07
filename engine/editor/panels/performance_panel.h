@@ -7,6 +7,8 @@
 
 #include "editor/panels/i_panel.h"
 
+#include <string>
+
 namespace Vestige
 {
 
@@ -29,6 +31,10 @@ public:
     /// @param window Optional window for vsync controls.
     void draw(PerformanceProfiler& profiler, const Renderer* renderer,
               Timer* timer = nullptr, Window* window = nullptr);
+
+    /// @brief Label for the frame-rate mode: "[VSync]" when vsync is on,
+    ///        "[Uncapped]" for cap 0, otherwise "[N FPS cap]" from the real cap.
+    static std::string frameCapLabel(int cap, bool vsync);
 
     bool isOpen() const override { return m_open; }
     void setOpen(bool open) override { m_open = open; }

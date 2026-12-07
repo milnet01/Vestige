@@ -21,7 +21,7 @@
 ///     `FirstRunTransition` struct + `applyFirstRunIntent(...)`
 ///     pure function model every step change **without referencing
 ///     ImGui or any Scene**. That makes 14.2's state-transition
-///     tests headless and deterministic — 8 of them in
+///     tests headless and deterministic, in
 ///     `tests/test_first_run_wizard.cpp`.
 ///
 ///   - `FirstRunWizard` is the thin ImGui binding that owns the
@@ -67,7 +67,7 @@ enum class FirstRunIntent
     PickTemplate,     ///< Advance to the picker.
     StartEmpty,       ///< Apply a literally-empty scene and close.
     ShowDemo,         ///< Apply the engine's built-in demo and close.
-    SkipForNow,       ///< Dismiss without picking. Third skip auto-completes.
+    SkipForNow,       ///< Dismiss without picking. Second skip auto-completes.
     // From TemplatePicker
     Back,             ///< Return to Welcome.
     FinishWithTemplate, ///< Apply the selected template and close.
@@ -244,6 +244,17 @@ public:
         return pickWizardTemplate(featuredTemplates(), moreTemplates(),
                                   m_assetRoot, m_selectedIndex);
     }
+
+    /// @brief Picks row @a index of the picker (featured rows first,
+    ///        then the "More templates" rows).
+    void selectTemplateIndex(int index) { m_selectedIndex = index; }
+
+    /// @brief Shows or hides the "More templates" rows. Hiding them while
+    ///        one is selected moves the selection to the first featured
+    ///        row, so Create never builds a template the user cannot see.
+    void setShowMore(bool show);
+
+    bool showMore() const { return m_showMore; }
 
 private:
     /// Runs an intent through the pure function, writes the result

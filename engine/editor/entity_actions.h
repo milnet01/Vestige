@@ -61,6 +61,13 @@ std::vector<uint32_t> filterToRootEntities(Scene& scene,
 std::unique_ptr<EditorCommand> buildDeleteCommand(
     Scene& scene, const std::vector<uint32_t>& ids);
 
+/// @brief Build the group command for a multi-selection. Filters to roots
+///        per `filterToRootEntities`, so a selected child stays under its
+///        selected parent, and returns nullptr unless two or more remain:
+///        a group that would do nothing never reaches the history.
+std::unique_ptr<EditorCommand> buildGroupCommand(
+    Scene& scene, Selection& selection, const std::vector<uint32_t>& ids);
+
 /// @brief Generates a Unity-style duplicate name by scanning siblings.
 /// "Cube" becomes "Cube (1)", "Cube (1)" becomes "Cube (2)", etc.
 /// @param originalName The name to base the duplicate on.

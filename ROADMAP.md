@@ -13735,7 +13735,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: docs.
 
-- 📋 [3D_E-1269] **Review 2026-12-03: 14 small code findings in the editor (part 1 of 6).**
+- ✅ [3D_E-1269] **Review 2026-12-03: 14 small code findings in the editor (part 1 of 6).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-173 engine/editor/panels/tilemap_panel.cpp:126 — The help text
@@ -13797,6 +13797,8 @@ until every batch is done.
     the project folder (also :283/288/293). Fix: Resolve the paths
     against the project or asset root, or use a file dialog, and show
     the result in the panel.
+  Fixed in review batch 5 (2026-12-07), tests red on mutations, green on
+  the fix; C-173 (click-to-paint) moved to 3D_E-1361.
   **Layman:** Small code problems found in the editor, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -13862,12 +13864,15 @@ until every batch is done.
   - C-423 engine/editor/entity_factory.h:94 — The comment says 10 steps
     but createStairs uses 3.0/0.178, which stairStepCount rounds to 17.
     Fix: Correct both comments to 17 steps and the second skip.
+  Review batch 5 (2026-12-07): all fixed except C-293 (the per-save key
+  lookup lives in the resource manager and entity serializer; open,
+  unmeasured).
   **Layman:** Small code problems found in the editor, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1271] **Review 2026-12-03: 14 small code findings in the editor (part 3 of 6).**
+- ✅ [3D_E-1271] **Review 2026-12-03: 14 small code findings in the editor (part 3 of 6).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-424 engine/editor/panels/first_run_wizard.cpp:449 — A row picked
@@ -13929,12 +13934,14 @@ until every batch is done.
   - C-437 engine/editor/prefab_system.cpp:125 — listPrefabs uses the
     throwing fs::exists, fs::is_directory and directory_iterator. Fix:
     Use the error_code forms and return an empty list on error.
+  Fixed in review batch 5 (2026-12-07); C-430, C-431, C-433 and C-436
+  have no automated test (reasons in the batch-5 ledger).
   **Layman:** Small code problems found in the editor, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1272] **Review 2026-12-03: 14 small code findings in the editor (part 4 of 6).**
+- ✅ [3D_E-1272] **Review 2026-12-03: 14 small code findings in the editor (part 4 of 6).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-438 engine/editor/prefab_system.cpp:51 — The file-name sanitiser
@@ -13995,6 +14002,8 @@ until every batch is done.
     settings change pushes every apply sink, including the anti-aliasing
     setter, which writes an info log line each time. Fix: Log the
     anti-aliasing mode only when it changes.
+  Fixed in review batch 5 (2026-12-07); tests red on mutations, green on
+  the fix.
   **Layman:** Small code problems found in the editor, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14062,6 +14071,9 @@ until every batch is done.
     preview is redrawn during unrelated drags. Fix: Mark the preview
     dirty only when the material changed or a widget in the material
     group is active.
+  Review batch 5 (2026-12-07): fixed except C-621, C-638 and C-645 (each
+  waits for a profile) and C-640 (search refilter done; row clipping
+  open, rows vary in height).
   **Layman:** Small code problems found in the editor, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14104,6 +14116,8 @@ until every batch is done.
     debounce the write while keeping a final flush. (Needs a run to
     settle: Each save does the truncating file write and a full re-parse
     (node_editor_widget.cpp:118-143).)
+  Review batch 5 (2026-12-07): fixed (C-678 already fixed) except
+  U-P15-4, which needs a timed run.
   **Layman:** Small code problems found in the editor, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -15928,6 +15942,11 @@ until every batch is done.
     ImGui frames per call; Fix: Needs timing.
   - T-177 tests/test_script_editor_open.cpp:43,64,88 — ASSERT failure
     leaves dir in /tmp (RAM). Fix: RAII/fixture.
+  Review batch 5 (2026-12-07): T-04, T-10, T-53, T-56, T-63, T-111 and
+  T-177 fixed; T-64 (needs a sanitiser job) and T-130 (needs timing)
+  open.
+  T-71 also fixed (2026-12-07): the duplicate-quit test cleans the scene
+  between calls; red on removing the guard.
   **Layman:** Small test problems found in the editor, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
@@ -16641,7 +16660,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1328] **Review 2026-12-03: 18 small readability findings in the editor (part 1 of 2).**
+- ✅ [3D_E-1328] **Review 2026-12-03: 18 small readability findings in the editor (part 1 of 2).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-08-6 engine/editor/panels/settings_editor_panel.cpp:230-231 —
@@ -16706,17 +16725,20 @@ until every batch is done.
   - R-12-14 engine/editor/tools/room_tool.h:60`; `room_tool.cpp:124-127
     — Empty body ("No preview visualization") and no caller; Fix: Delete
     declaration and body.
+  Fixed in review batch 5 (2026-12-07); comment and refactor findings,
+  R-09-6 test-locked.
   **Layman:** Small readability problems found in the editor, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1329] **Review 2026-12-03: 1 small readability findings in the editor (part 2 of 2).**
+- ✅ [3D_E-1329] **Review 2026-12-03: 1 small readability findings in the editor (part 2 of 2).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-12-20 engine/editor/widgets/curve_editor_widget.cpp:68 — The loop
     `i = 1..3` draws 3 inner lines each way (4×4 cells). Fix: "3 inner
     lines each way (4×4 cells)".
+  Fixed in review batch 5 (2026-12-07); comment only.
   **Layman:** Small readability problems found in the editor, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -17986,6 +18008,8 @@ until every batch is done.
   scene_2d_runtime treats vertical speed under 0.05 m/s as grounded.
   Done when: a scene round-trip test keeps each 2D component, and a
   panel test paints a tile; each fails before its fix.
+  Also closes review finding C-173 (3D_E-1269): the Tilemap help text
+  promises click-to-paint (2026-12-07).
   **Layman:** 2D sprites and tilemaps now show in the game, but a saved scene loses them and the tile painter does nothing when clicked.
   Kind: fix.
   Source: batch2-2026-12-06.

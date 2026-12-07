@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
@@ -49,6 +50,7 @@ private:
     std::string m_lastLoadError;
     std::string m_selectedFrame;
     std::shared_ptr<SpriteAtlas> m_atlas;
+    std::vector<std::string> m_frameNames;   ///< m_atlas's frame names, read once at load.
 };
 
 } // namespace Vestige

@@ -18,9 +18,10 @@
 
 // GLFW key codes — matching the wire format used in
 // `InputBinding::code`. Capture itself uses ImGui's backend-agnostic
-// key state; the one GLFW call is `glfwGetKeyScancode` in the capture
-// path, which converts the captured keycode to a layout-independent
-// scancode (I1).
+// key state. GLFW is called directly in two places: `glfwGetKeyScancode`
+// in the capture path, which converts the captured keycode to a
+// layout-independent scancode (I1), and `glfwJoystickIsGamepad` /
+// `glfwGetGamepadState` in `pollGamepadButtons`, which read the gamepad.
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
@@ -49,6 +50,17 @@ constexpr std::size_t kNumTabs = sizeof(kTabNames) / sizeof(kTabNames[0]);
 
 static_assert(kGamepadButtonCount == GLFW_GAMEPAD_BUTTON_LAST + 1,
               "kGamepadButtonCount must match GLFW's gamepad button count");
+
+/// @brief A dimmed "(?)" after the previous widget, with @a text as its hover tooltip.
+void helpMarker(const char* text)
+{
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("%s", text);
+    }
+}
 
 /// @brief Buttons held on any connected gamepad.
 GamepadButtons pollGamepadButtons()
@@ -227,8 +239,7 @@ void SettingsEditorPanel::drawDisplayTab()
     ImGui::TextDisabled("Display");
     ImGui::Separator();
 
-    // Resolution — two ints + common presets. Keep simple: one
-    // combobox of 8 standard resolutions + a manual override.
+    // Resolution — width and height as free integers.
     if (const auto w = deferredInputInt("Width", p.display.windowWidth, m_typedWidth, 16, 64))
     {
         m_editor->mutate([w = *w](Settings& s) { s.display.windowWidth = w; });
@@ -251,20 +262,15 @@ void SettingsEditorPanel::drawDisplayTab()
     }
 
     // Quality preset combo.
-    const char* presets[] = {"low", "medium", "high", "ultra", "custom"};
-    const std::string current = qualityPresetToString(p.display.qualityPreset);
-    int idx = 0;
-    for (int i = 0; i < 5; ++i)
+    const std::vector<const char*> presets = qualityPresetComboLabels();
+    int idx = static_cast<int>(p.display.qualityPreset);
+    if (ImGui::Combo("Quality preset", &idx, presets.data(), static_cast<int>(presets.size())))
     {
-        if (current == presets[i]) { idx = i; break; }
-    }
-    if (ImGui::Combo("Quality preset", &idx, presets, 5))
-    {
-        const std::string chosen = presets[idx];
+        const QualityPreset chosen = static_cast<QualityPreset>(idx);
         m_editor->mutate([chosen](Settings& s)
         {
             // 3D_E-0035: a named preset rewrites every option from its row.
-            selectQualityPreset(s.display, qualityPresetFromString(chosen));
+            selectQualityPreset(s.display, chosen);
         });
     }
 
@@ -333,12 +339,8 @@ void SettingsEditorPanel::drawAudioTab()
     ImGui::EndDisabled();
     if (p.audio.hrtfEnabled)
     {
-        ImGui::SameLine();
-        ImGui::TextDisabled("(?)");
-        if (ImGui::IsItemHovered())
-        {
-            ImGui::SetTooltip("HRTF forces stereo headphone output");
-        }
+        helpMarker(
+            "HRTF forces stereo headphone output");
     }
 
     // AX6 — distance-driven atmospheric high-frequency rolloff.
@@ -367,14 +369,9 @@ void SettingsEditorPanel::drawAudioTab()
         const auto mode = static_cast<DeviceHotSwapMode>(hotSwapIdx);
         m_editor->mutate([mode](Settings& s) { s.audio.deviceHotSwap = mode; });
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip(
-            "What to do when you plug in headphones or change the\n"
-            "default output device while the engine is running.");
-    }
+    helpMarker(
+        "What to do when you plug in headphones or change the\n"
+        "default output device while the engine is running.");
 
     // AX9 — loudness normalisation: even perceived volume across clips.
     bool loud = p.audio.loudnessEnabled;
@@ -382,14 +379,9 @@ void SettingsEditorPanel::drawAudioTab()
     {
         m_editor->mutate([loud](Settings& s) { s.audio.loudnessEnabled = loud; });
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip(
-            "Trims each sound to an even loudness so quiet clips aren't\n"
-            "buried and loud ones don't blast you.");
-    }
+    helpMarker(
+        "Trims each sound to an even loudness so quiet clips aren't\n"
+        "buried and loud ones don't blast you.");
     // Target preset. Two loudness norms: −16 LUFS (the modern game level)
     // and −23 LUFS (the quieter streamer / broadcast level). Index 0 → −16,
     // 1 → −23; the shown index snaps to whichever norm the stored target is
@@ -411,14 +403,9 @@ void SettingsEditorPanel::drawAudioTab()
     {
         m_editor->mutate([proc](Settings& s) { s.audio.proceduralAudioEnabled = proc; });
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip(
-            "Synthesises footstep and collision sounds from each surface's\n"
-            "material. Turn off to silence them without muting other effects.");
-    }
+    helpMarker(
+        "Synthesises footstep and collision sounds from each surface's\n"
+        "material. Turn off to silence them without muting other effects.");
 
     // Untagged-collision gate — only meaningful while procedural audio is on.
     ImGui::BeginDisabled(!p.audio.proceduralAudioEnabled);
@@ -428,15 +415,10 @@ void SettingsEditorPanel::drawAudioTab()
         m_editor->mutate([untagged](Settings& s) { s.audio.emitUntaggedCollisions = untagged; });
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip(
-            "Off by default: objects with no material assigned stay silent\n"
-            "on impact so an unfinished scene doesn't thud on every touch.\n"
-            "Turn on to hear every collision while testing.");
-    }
+    helpMarker(
+        "Off by default: objects with no material assigned stay silent\n"
+        "on impact so an unfinished scene doesn't thud on every touch.\n"
+        "Turn on to hear every collision while testing.");
 
     // AX1 — geometric audio occlusion (walls muffle sound behind them).
     ImGui::Spacing();
@@ -445,14 +427,9 @@ void SettingsEditorPanel::drawAudioTab()
     {
         m_editor->mutate([occl](Settings& s) { s.audio.occlusionEnabled = occl; });
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip(
-            "Sound coming from behind a wall is quieter and muffled, based on\n"
-            "the real scene geometry. Turn off if heavy muffling is disorienting.");
-    }
+    helpMarker(
+        "Sound coming from behind a wall is quieter and muffled, based on\n"
+        "the real scene geometry. Turn off if heavy muffling is disorienting.");
 
     // Tunables only matter while occlusion is on.
     ImGui::BeginDisabled(!p.audio.occlusionEnabled);
@@ -476,15 +453,10 @@ void SettingsEditorPanel::drawAudioTab()
     {
         m_editor->mutate([reverb](Settings& s) { s.audio.reverbEnabled = reverb; });
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip(
-            "Caves, halls, and rooms add a natural echo tail as you walk\n"
-            "through them, from reverb zones placed in the scene. Turn off\n"
-            "to keep every space dry.");
-    }
+    helpMarker(
+        "Caves, halls, and rooms add a natural echo tail as you walk\n"
+        "through them, from reverb zones placed in the scene. Turn off\n"
+        "to keep every space dry.");
 
     ImGui::BeginDisabled(!p.audio.reverbEnabled);
     float wetCap = p.audio.reverbWetCap;
@@ -504,15 +476,10 @@ void SettingsEditorPanel::drawAudioTab()
         m_editor->mutate([conv](Settings& s)
                          { s.audio.reverbConvolutionEnabled = conv; });
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip(
-            "Uses recorded room impulse responses for realistic echo when\n"
-            "your audio driver supports it. Off falls back to a lighter\n"
-            "synthetic reverb. Takes effect after a restart.");
-    }
+    helpMarker(
+        "Uses recorded room impulse responses for realistic echo when\n"
+        "your audio driver supports it. Off falls back to a lighter\n"
+        "synthetic reverb. Takes effect after a restart.");
     ImGui::EndDisabled();
 
     ImGui::Spacing();
@@ -591,6 +558,7 @@ void SettingsEditorPanel::drawControlsTab()
                     m_captureActionId = a.id;
                     m_captureSlot     = slot;
                     m_gamepadSeen     = false;
+                    m_keyboardSeen    = false;
                     m_rebindNote.clear();
                     ImGui::OpenPopup("##rebind_modal");
                 }
@@ -908,6 +876,20 @@ void SettingsEditorPanel::persistBindings()
     m_editor->mutate([&wires](Settings& s) { s.controls.bindings = wires; });
 }
 
+void SettingsEditorPanel::setSlotBinding(const std::string& id, SlotIndex slot,
+                                         const InputBinding& binding)
+{
+    switch (slot)
+    {
+        case SlotIndex::Primary:
+            m_inputMap->setPrimary(id, binding);   break;
+        case SlotIndex::Secondary:
+            m_inputMap->setSecondary(id, binding); break;
+        case SlotIndex::Gamepad:
+            m_inputMap->setGamepad(id, binding);   break;
+    }
+}
+
 void SettingsEditorPanel::drawRebindModal()
 {
     if (!ImGui::BeginPopupModal("##rebind_modal", nullptr,
@@ -943,17 +925,7 @@ void SettingsEditorPanel::drawRebindModal()
     {
         if (m_editor && m_inputMap)
         {
-            const std::string id   = m_captureActionId;
-            const SlotIndex   slot = m_captureSlot;
-            switch (slot)
-            {
-                case SlotIndex::Primary:
-                    m_inputMap->setPrimary(id, InputBinding::none());   break;
-                case SlotIndex::Secondary:
-                    m_inputMap->setSecondary(id, InputBinding::none()); break;
-                case SlotIndex::Gamepad:
-                    m_inputMap->setGamepad(id, InputBinding::none());   break;
-            }
+            setSlotBinding(m_captureActionId, m_captureSlot, InputBinding::none());
             // 3D_E-0628(c): persist AFTER the map edit, never before —
             // the wire list is extracted from the map, so extracting
             // first would capture the pre-unbind state.
@@ -983,12 +955,19 @@ void SettingsEditorPanel::drawRebindModal()
         }
         else
         {
-            // Mouse capture — left / right / middle.
-            if      (ImGui::IsMouseClicked(0)) captured = InputBinding::mouse(GLFW_MOUSE_BUTTON_LEFT);
-            else if (ImGui::IsMouseClicked(1)) captured = InputBinding::mouse(GLFW_MOUSE_BUTTON_RIGHT);
-            else if (ImGui::IsMouseClicked(2)) captured = InputBinding::mouse(GLFW_MOUSE_BUTTON_MIDDLE);
+            // Keys down on the opening frame (the Space or Enter that opened
+            // this dialog by keyboard navigation) are not a binding.
+            const bool firstFrame = isFirstCaptureFrame(m_keyboardSeen);
 
-            if (!captured.isBound())
+            // Mouse capture — left / right / middle.
+            if (!firstFrame)
+            {
+                if      (ImGui::IsMouseClicked(0)) captured = InputBinding::mouse(GLFW_MOUSE_BUTTON_LEFT);
+                else if (ImGui::IsMouseClicked(1)) captured = InputBinding::mouse(GLFW_MOUSE_BUTTON_RIGHT);
+                else if (ImGui::IsMouseClicked(2)) captured = InputBinding::mouse(GLFW_MOUSE_BUTTON_MIDDLE);
+            }
+
+            if (!firstFrame && !captured.isBound())
             {
                 // Keyboard capture — first supported key just pressed.
                 // I1: convert the ImGui-derived keycode to a platform scancode
@@ -1032,15 +1011,7 @@ void SettingsEditorPanel::drawRebindModal()
                 m_rebindNote = "Note: " + id + " now shares this binding with "
                              + others + ".";
             }
-            switch (slot)
-            {
-                case SlotIndex::Primary:
-                    m_inputMap->setPrimary(id, captured);   break;
-                case SlotIndex::Secondary:
-                    m_inputMap->setSecondary(id, captured); break;
-                case SlotIndex::Gamepad:
-                    m_inputMap->setGamepad(id, captured);   break;
-            }
+            setSlotBinding(id, slot, captured);
             persistBindings();
             finished = true;
         }
@@ -1069,6 +1040,11 @@ void SettingsEditorPanel::drawFooter()
         ImGui::TextDisabled("All changes saved.");
     }
 
+    if (!m_saveError.empty())
+    {
+        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%s", m_saveError.c_str());
+    }
+
     ImGui::SameLine(ImGui::GetContentRegionAvail().x - 360.0f);
     if (ImGui::Button("Restore All Defaults", ImVec2(150.0f, 0.0f)))
     {
@@ -1078,18 +1054,52 @@ void SettingsEditorPanel::drawFooter()
     ImGui::BeginDisabled(!dirty);
     if (ImGui::Button("Revert", ImVec2(90.0f, 0.0f)))
     {
+        m_saveError.clear();
         m_editor->revert();
     }
     ImGui::SameLine();
     if (ImGui::Button("Apply", ImVec2(90.0f, 0.0f)))
     {
-        SaveStatus s = m_editor->apply(m_settingsPath);
+        const SaveStatus s = m_editor->apply(m_settingsPath);
+        m_saveError = saveStatusMessage(s);
         if (s != SaveStatus::Ok)
         {
-            Logger::warning("SettingsEditorPanel: Apply failed to save.");
+            Logger::error(std::string("SettingsEditorPanel: Apply failed to save: ") + m_saveError);
         }
     }
     ImGui::EndDisabled();
+}
+
+bool isFirstCaptureFrame(bool& seen)
+{
+    const bool first = !seen;
+    seen = true;
+    return first;
+}
+
+const char* saveStatusMessage(SaveStatus status)
+{
+    switch (status)
+    {
+        case SaveStatus::Ok:
+            return "";
+        case SaveStatus::SerializationError:
+            return "Save failed: the settings could not be converted to JSON. Nothing was written.";
+        case SaveStatus::WriteError:
+            return "Save failed: the settings file could not be written. The old file is unchanged.";
+    }
+    return "Save failed.";
+}
+
+std::vector<const char*> qualityPresetComboLabels()
+{
+    // QualityPreset runs Low..Custom with no gaps; Custom is the last value.
+    std::vector<const char*> labels;
+    for (int i = 0; i <= static_cast<int>(QualityPreset::Custom); ++i)
+    {
+        labels.push_back(qualityPresetLabel(static_cast<QualityPreset>(i)));
+    }
+    return labels;
 }
 
 std::optional<int> deferredInputInt(const char* label, int current,

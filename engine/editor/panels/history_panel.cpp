@@ -7,14 +7,32 @@
 #include "editor/command_history.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <string>
 
 namespace Vestige
 {
 
+std::string HistoryPanel::entryLabel(int index, int currentIndex, const std::string& description)
+{
+    std::string label = (index == currentIndex) ? "> " : "  ";
+    label += std::to_string(index + 1) + ". " + description;
+    if (index > currentIndex)
+    {
+        label += " (redo)";
+    }
+    return label;
+}
+
 void HistoryPanel::draw(CommandHistory& history)
 {
+    // A hidden or collapsed window draws nothing, so build no labels for it.
+    if (ImGui::GetCurrentWindowRead()->SkipItems)
+    {
+        return;
+    }
+
     const auto& commands = history.getCommands();
     int currentIndex = history.getCurrentIndex();
 
@@ -24,7 +42,7 @@ void HistoryPanel::draw(CommandHistory& history)
     // "Initial State" entry — represents the state before any commands
     {
         bool isBase = (currentIndex == -1);
-        if (ImGui::Selectable("Initial State", isBase))
+        if (ImGui::Selectable(isBase ? "> Initial State###initial" : "  Initial State###initial", isBase))
         {
             // Undo everything to return to base state
             while (history.canUndo())
@@ -34,38 +52,44 @@ void HistoryPanel::draw(CommandHistory& history)
         }
     }
 
-    // Command entries
-    for (int i = 0; i < static_cast<int>(commands.size()); ++i)
+    // Command entries; only the rows on screen are built.
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(commands.size()), ImGui::GetTextLineHeightWithSpacing());
+    while (clipper.Step())
     {
-        bool isCurrent = (i == currentIndex);
-        bool isRedoTerritory = (i > currentIndex);
-
-        // Gray out redo territory
-        if (isRedoTerritory)
+        for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
         {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.40f, 0.40f, 0.45f, 1.0f));
-        }
+            bool isCurrent = (i == currentIndex);
+            bool isRedoTerritory = (i > currentIndex);
 
-        // Build label: "N. Description"
-        std::string label = std::to_string(i + 1) + ". "
-            + commands[static_cast<size_t>(i)]->getDescription();
-
-        if (ImGui::Selectable(label.c_str(), isCurrent))
-        {
-            // Click-to-jump: undo or redo to reach this index
-            while (history.getCurrentIndex() > i)
+            // Gray out redo territory
+            if (isRedoTerritory)
             {
-                history.undo();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.40f, 0.40f, 0.45f, 1.0f));
             }
-            while (history.getCurrentIndex() < i)
-            {
-                history.redo();
-            }
-        }
 
-        if (isRedoTerritory)
-        {
-            ImGui::PopStyleColor();
+            // Build label: "> N. Description (redo)"; the ### id keeps the row's identity stable.
+            std::string label = entryLabel(i, currentIndex,
+                                           commands[static_cast<size_t>(i)]->getDescription())
+                + "###hist" + std::to_string(i);
+
+            if (ImGui::Selectable(label.c_str(), isCurrent))
+            {
+                // Click-to-jump: undo or redo to reach this index
+                while (history.getCurrentIndex() > i)
+                {
+                    history.undo();
+                }
+                while (history.getCurrentIndex() < i)
+                {
+                    history.redo();
+                }
+            }
+
+            if (isRedoTerritory)
+            {
+                ImGui::PopStyleColor();
+            }
         }
     }
 

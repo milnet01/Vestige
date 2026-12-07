@@ -5,31 +5,34 @@
 /// @brief Phase 10 slice 13.5b — ImGui editor panel wrapping
 ///        `SettingsEditor`.
 ///
-/// Six category tabs (Display / Audio / Controls / Gameplay /
-/// Accessibility / Language) + a footer with per-category restore
+/// Seven category tabs (Display / Audio / Controls / Gameplay /
+/// Accessibility / Language / Updates) + a footer with per-category restore
 /// buttons, Restore All, Revert, Apply, and a dirty indicator.
 ///
 /// Live-apply: every widget mutation goes through
 /// `SettingsEditor::mutate()` so subsystems update immediately.
 /// Apply persists to disk. Revert rolls back the live preview.
 ///
-/// Keybinding rebind capture (click-to-rebind) lands in slice 13.5c —
-/// this panel shows the binding table as read-only with a "Rebind…"
-/// button per slot that opens a follow-on modal.
+/// Keybinding rebind capture is live: each slot's button in the Controls
+/// tab opens a modal that takes the next key, mouse button or gamepad
+/// button as the new binding (Esc cancels, Delete clears).
 #pragma once
 
 #include "accessibility/photosensitive_safety.h"
+#include "core/settings.h"
 
 #include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
 
 class SettingsEditor;
 class InputActionMap;
+struct InputBinding;
 
 /// Buttons GLFW reports per gamepad (GLFW_GAMEPAD_BUTTON_LAST + 1).
 constexpr std::size_t kGamepadButtonCount = 15;
@@ -40,6 +43,20 @@ using GamepadButtons = std::array<unsigned char, kGamepadButtonCount>;
 ///        is never taken (3D_E-0867).
 int firstNewlyPressedGamepadButton(const GamepadButtons& before,
                                    const GamepadButtons& now);
+
+/// @brief True on the first frame of a rebind capture, then false. Input seen
+///        on that frame (the Space or Enter that opened the dialog through
+///        keyboard navigation) belongs to the dialog's opener, never to the
+///        new binding.
+/// @param seen Per-capture flag; reset it to false when capture starts.
+bool isFirstCaptureFrame(bool& seen);
+
+/// @brief Footer text for a failed Apply, or "" for SaveStatus::Ok.
+const char* saveStatusMessage(SaveStatus status);
+
+/// @brief Labels of the quality-preset combo, one per QualityPreset in enum
+///        order, so a new preset appears without a second list to edit.
+std::vector<const char*> qualityPresetComboLabels();
 
 /// @brief An integer field whose typed value applies when the field is left
 ///        (Enter, Tab or a click elsewhere), not per keystroke: typing 1920
@@ -133,6 +150,10 @@ private:
         Gamepad   = 2,
     };
 
+    /// @brief Writes @a binding into one slot of action @a id on the live map.
+    ///        The one place that maps a slot to its setter.
+    void setSlotBinding(const std::string& id, SlotIndex slot, const InputBinding& binding);
+
     SettingsEditor*         m_editor       = nullptr;
     InputActionMap*         m_inputMap     = nullptr;
     std::filesystem::path   m_settingsPath;
@@ -147,6 +168,9 @@ private:
     std::optional<int>      m_typedWidth;   ///< Width being typed (3D_E-1111).
     std::optional<int>      m_typedHeight;
     bool                    m_gamepadSeen  = false;  ///< first frame not yet polled
+    bool                    m_keyboardSeen = false;  ///< first capture frame not yet passed
+    /// Why the last Apply failed to save; empty when it did not fail.
+    std::string             m_saveError;
     /// Conflict note from the last rebind, shown under the bindings table
     /// until the next capture starts (3D_E-0867).
     std::string             m_rebindNote;

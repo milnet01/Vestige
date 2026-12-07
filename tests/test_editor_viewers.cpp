@@ -113,7 +113,8 @@ TEST(TextureViewerTest, PbrGroupDetectionEmptyDirReturnsNoGroups)
 // folder's sets.
 TEST(TextureViewerTest, OpeningATextureWithNoPathClearsPbrSets)
 {
-    const auto dir = std::filesystem::temp_directory_path() / "vestige_pbr_sets_test";
+    const auto dir = std::filesystem::temp_directory_path()
+        / ("vestige_pbr_sets_test_" + Vestige::Testing::vestigeTestStamp());
     std::filesystem::create_directories(dir);
     for (const char* name : {"brick_albedo.png", "brick_normal.png"})
     {
@@ -159,9 +160,12 @@ TEST(HdriViewerTest, PreviewOrbitAngles)
     EXPECT_FLOAT_EQ(panel.getPreviewYaw(), 0.0f);
     EXPECT_FLOAT_EQ(panel.getPreviewPitch(), 0.0f);
 
-    // Yaw wraps
+    // Yaw wraps (it does not clamp)
     panel.setPreviewAngles(370.0f, 0.0f);
-    EXPECT_LT(panel.getPreviewYaw(), 360.0f);
+    EXPECT_FLOAT_EQ(panel.getPreviewYaw(), 10.0f);
+
+    panel.setPreviewAngles(-10.0f, 0.0f);
+    EXPECT_FLOAT_EQ(panel.getPreviewYaw(), 350.0f);
 
     // Pitch clamps
     panel.setPreviewAngles(0.0f, 100.0f);

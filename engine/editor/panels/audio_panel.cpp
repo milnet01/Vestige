@@ -186,6 +186,10 @@ void AudioPanel::draw(AudioSystem* audioSystem, Scene* scene)
     // AX12: reset the Debug-tab activation flag before any early return, so the
     // editor's post-draw poll deactivates the mix monitor on every exit path
     // (window closed / collapsed / another tab selected).
+    if (!m_debugTabActive)
+    {
+        m_hrtfDatasetsValid = false;  // re-query when the Debug tab is next shown
+    }
     m_debugTabActive = false;
 
     if (!m_open) return;
@@ -307,13 +311,21 @@ void AudioPanel::drawSourcesTab(Scene* scene, AudioSystem* audioSystem)
     ImGui::TextUnformatted("Active audio sources:");
     ImGui::Separator();
 
-    bool any = false;
+    // One walk collects the sources; only the rows on screen are drawn.
+    std::vector<Entity*> sources;
     scene->forEachEntity([&](Entity& entity)
     {
-        auto* src = entity.getComponent<AudioSourceComponent>();
-        if (!src) return;
+        if (entity.getComponent<AudioSourceComponent>() != nullptr)
+        {
+            sources.push_back(&entity);
+        }
+    });
+    const bool any = !sources.empty();
 
-        any = true;
+    const auto drawSource = [&](Entity& entity)
+    {
+        auto* src = entity.getComponent<AudioSourceComponent>();
+
         const std::uint32_t id = entity.getId();
 
         ImGui::PushID(static_cast<int>(id));
@@ -349,7 +361,17 @@ void AudioPanel::drawSourcesTab(Scene* scene, AudioSystem* audioSystem)
         ImGui::Unindent();
         ImGui::Separator();
         ImGui::PopID();
-    });
+    };
+
+    ImGuiListClipper sourceClipper;
+    sourceClipper.Begin(static_cast<int>(sources.size()));
+    while (sourceClipper.Step())
+    {
+        for (int i = sourceClipper.DisplayStart; i < sourceClipper.DisplayEnd; ++i)
+        {
+            drawSource(*sources[static_cast<size_t>(i)]);
+        }
+    }
     if (!any)
     {
         ImGui::TextDisabled("No AudioSourceComponent in scene.");
@@ -358,6 +380,34 @@ void AudioPanel::drawSourcesTab(Scene* scene, AudioSystem* audioSystem)
 
 void AudioPanel::drawZonesTab(Scene* scene)
 {
+    // One scene walk fills all three zone lists.
+    struct ZoneRow
+    {
+        std::uint32_t id;
+        std::string name;
+    };
+    std::vector<ZoneRow> reverbRows;
+    std::vector<ZoneRow> probeRows;
+    std::vector<ZoneRow> ambientRows;
+    if (scene)
+    {
+        scene->forEachEntity([&](Entity& entity)
+        {
+            if (entity.getComponent<ReverbZoneComponent>() != nullptr)
+            {
+                reverbRows.push_back({entity.getId(), entity.getName()});
+            }
+            if (entity.getComponent<AcousticProbeComponent>() != nullptr)
+            {
+                probeRows.push_back({entity.getId(), entity.getName()});
+            }
+            if (entity.getComponent<AmbientZoneComponent>() != nullptr)
+            {
+                ambientRows.push_back({entity.getId(), entity.getName()});
+            }
+        });
+    }
+
     // --- Reverb (real scene ReverbZoneComponent entities, AX2 R4) ---
     ImGui::TextUnformatted("Reverb zones");
     if (!scene)
@@ -374,21 +424,16 @@ void AudioPanel::drawZonesTab(Scene* scene)
 
         // List every entity carrying a ReverbZoneComponent (mirrors the
         // Sources tab's scene walk). Selection is by entity id.
-        scene->forEachEntity([&](Entity& entity)
+        for (const ZoneRow& row : reverbRows)
         {
-            if (entity.getComponent<ReverbZoneComponent>() == nullptr)
+            pushZoneRowId("reverb", row.id);
+            const bool isSelected = (row.id == m_selectedReverbZoneEntity);
+            if (ImGui::Selectable(row.name.c_str(), isSelected))
             {
-                return;
-            }
-            const std::uint32_t id = entity.getId();
-            pushZoneRowId("reverb", id);
-            const bool isSelected = (id == m_selectedReverbZoneEntity);
-            if (ImGui::Selectable(entity.getName().c_str(), isSelected))
-            {
-                m_selectedReverbZoneEntity = id;
+                m_selectedReverbZoneEntity = row.id;
             }
             popZoneRowId();
-        });
+        }
 
         Entity* selected = scene->findEntityById(m_selectedReverbZoneEntity);
         ReverbZoneComponent* z =
@@ -410,6 +455,8 @@ void AudioPanel::drawZonesTab(Scene* scene)
             ImGui::SliderFloat("Falloff band", &z->falloffBand, 0.0f, 100.0f, "%.1f");
             const char* presets[] = {"Generic", "SmallRoom", "LargeHall",
                                       "Cave", "Outdoor", "Underwater"};
+            static_assert(static_cast<int>(ReverbPreset::Underwater) + 1 == IM_ARRAYSIZE(presets),
+                          "presets must list every ReverbPreset");
             int presetIdx = static_cast<int>(z->preset);
             if (ImGui::Combo("Preset", &presetIdx, presets, IM_ARRAYSIZE(presets)))
             {
@@ -446,21 +493,16 @@ void AudioPanel::drawZonesTab(Scene* scene)
         }
         ImGui::Separator();
 
-        scene->forEachEntity([&](Entity& entity)
+        for (const ZoneRow& row : probeRows)
         {
-            if (entity.getComponent<AcousticProbeComponent>() == nullptr)
+            pushZoneRowId("probe", row.id);
+            const bool isSelected = (row.id == m_selectedAcousticProbeEntity);
+            if (ImGui::Selectable(row.name.c_str(), isSelected))
             {
-                return;
-            }
-            const std::uint32_t id = entity.getId();
-            pushZoneRowId("probe", id);
-            const bool isSelected = (id == m_selectedAcousticProbeEntity);
-            if (ImGui::Selectable(entity.getName().c_str(), isSelected))
-            {
-                m_selectedAcousticProbeEntity = id;
+                m_selectedAcousticProbeEntity = row.id;
             }
             popZoneRowId();
-        });
+        }
 
         Entity* selected = scene->findEntityById(m_selectedAcousticProbeEntity);
         AcousticProbeComponent* probe =
@@ -549,21 +591,16 @@ void AudioPanel::drawZonesTab(Scene* scene)
         createAmbientZone(*scene);
     }
     ImGui::Separator();
-    scene->forEachEntity([&](Entity& entity)
+    for (const ZoneRow& row : ambientRows)
     {
-        if (entity.getComponent<AmbientZoneComponent>() == nullptr)
+        pushZoneRowId("ambient", row.id);
+        const bool isSelected = (row.id == m_selectedAmbientZoneEntity);
+        if (ImGui::Selectable(row.name.c_str(), isSelected))
         {
-            return;
-        }
-        const std::uint32_t id = entity.getId();
-        pushZoneRowId("ambient", id);
-        const bool isSelected = (id == m_selectedAmbientZoneEntity);
-        if (ImGui::Selectable(entity.getName().c_str(), isSelected))
-        {
-            m_selectedAmbientZoneEntity = id;
+            m_selectedAmbientZoneEntity = row.id;
         }
         popZoneRowId();
-    });
+    }
 
     Entity* selected = scene->findEntityById(m_selectedAmbientZoneEntity);
     AmbientZoneComponent* z =
@@ -693,15 +730,21 @@ void AudioPanel::drawSpectrumViewer(AudioSystem* audioSystem)
                                                  : " (procedural only)");
 
     // ---- Spectrum: last WINDOW samples (front-padded), dB + ballistics ----
-    std::vector<float> blk(kMixMonitorWindow, 0.0f);
+    // The transform reruns only when the input window changed; an idle
+    // signal reuses the last magnitudes (the bar ballistics below still run).
+    m_specBlkNext.assign(kMixMonitorWindow, 0.0f);
     if (!ring.empty())
     {
         const std::size_t n = std::min(ring.size(), kMixMonitorWindow);
         std::copy(ring.end() - static_cast<std::ptrdiff_t>(n), ring.end(),
-                  blk.end() - static_cast<std::ptrdiff_t>(n));
+                  m_specBlkNext.end() - static_cast<std::ptrdiff_t>(n));
     }
-    std::vector<float> mags;
-    computeMagnitudeSpectrum(blk.data(), kMixMonitorWindow, mags);
+    if (m_specMags.empty() || m_specBlkNext != m_specBlk)
+    {
+        m_specBlk.swap(m_specBlkNext);
+        computeMagnitudeSpectrum(m_specBlk.data(), kMixMonitorWindow, m_specMags);
+    }
+    const std::vector<float>& mags = m_specMags;
     if (m_specDb.size() != mags.size())
         m_specDb.assign(mags.size(), -80.0f);
     std::vector<float> freq(mags.size());
@@ -890,7 +933,18 @@ void AudioPanel::drawDebugTab(AudioSystem* audioSystem)
                 hrtf.preferredDataset.empty() ? "<driver default>"
                                                : hrtf.preferredDataset.c_str());
 
-    const auto datasets = engine.getAvailableHrtfDatasets();
+    // The driver is asked when the tab is shown and when the HRTF status or the
+    // preferred dataset changes (a device or HRTF reset), not every frame.
+    const HrtfStatus hrtfStatus = engine.getHrtfStatus();
+    if (!m_hrtfDatasetsValid || m_hrtfDatasetsStatus != hrtfStatus
+        || m_hrtfDatasetsPreferred != hrtf.preferredDataset)
+    {
+        m_hrtfDatasets = engine.getAvailableHrtfDatasets();
+        m_hrtfDatasetsStatus = hrtfStatus;
+        m_hrtfDatasetsPreferred = hrtf.preferredDataset;
+        m_hrtfDatasetsValid = true;
+    }
+    const std::vector<std::string>& datasets = m_hrtfDatasets;
     if (!datasets.empty())
     {
         ImGui::TextUnformatted("Available datasets:");

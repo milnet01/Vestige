@@ -377,21 +377,6 @@ TEST_F(InteractableComponentTest, Clone)
     EXPECT_EQ(clonedComp->promptText, "Push Me");
 }
 
-TEST_F(InteractableComponentTest, InteractionTypes)
-{
-    InteractableComponent grab;
-    grab.type = InteractionType::GRAB;
-    EXPECT_EQ(grab.type, InteractionType::GRAB);
-
-    InteractableComponent push;
-    push.type = InteractionType::PUSH;
-    EXPECT_EQ(push.type, InteractionType::PUSH);
-
-    InteractableComponent toggle;
-    toggle.type = InteractionType::TOGGLE;
-    EXPECT_EQ(toggle.type, InteractionType::TOGGLE);
-}
-
 // ============================================================
 // GRAB SYSTEM TESTS
 // ============================================================
@@ -488,9 +473,6 @@ TEST_F(GrabSystemTest, MaxLookDistance)
 {
     GrabSystem system;
     EXPECT_FLOAT_EQ(system.maxLookDistance, 5.0f);
-
-    system.maxLookDistance = 10.0f;
-    EXPECT_FLOAT_EQ(system.maxLookDistance, 10.0f);
 }
 
 // ============================================================

@@ -32,6 +32,14 @@ public:
     void draw(BrushTool& brushTool, FoliageManager& manager, CommandHistory& history,
               Terrain* terrain = nullptr);
 
+    /// @brief Highest brush density (per m^2) the panel accepts; matches the slider.
+    static constexpr float MAX_BRUSH_DENSITY = 20.0f;
+
+    /// @brief Clamps a typed brush density to [0.1, MAX_BRUSH_DENSITY]. Painting
+    ///        reserves area*density instances, so an unbounded value could
+    ///        exhaust memory.
+    static float clampBrushDensity(float density);
+
     /// @brief Gets the biome library for preset access.
     BiomeLibrary& getBiomeLibrary() { return m_biomeLibrary; }
 

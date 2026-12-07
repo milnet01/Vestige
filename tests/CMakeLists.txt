@@ -70,6 +70,10 @@ add_executable(vestige_tests
     test_frustum_culling.cpp
     test_scene_serializer.cpp
     test_file_menu.cpp
+    test_review_b5_l1.cpp
+    test_review_b5_l2.cpp
+    test_review_b5_l3.cpp
+    test_review_b5_l4.cpp
     test_command_history.cpp
     test_cutout_opening_command.cpp
     test_panel_registry.cpp

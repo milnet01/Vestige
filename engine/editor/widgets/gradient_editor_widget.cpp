@@ -16,6 +16,19 @@ namespace Vestige
 /// @brief Size of stop marker triangles in pixels.
 static constexpr float MARKER_SIZE = 8.0f;
 
+/// @brief One channel to a byte; clamps to [0, 1], NaN gives 0.
+static int channelToByte(float v)
+{
+    const float c = (v >= 0.0f) ? (v <= 1.0f ? v : 1.0f) : 0.0f;
+    return static_cast<int>(c * 255.0f);
+}
+
+std::uint32_t gradientColorToU32(const glm::vec4& color, bool opaque)
+{
+    return IM_COL32(channelToByte(color.r), channelToByte(color.g),
+                    channelToByte(color.b), opaque ? 255 : channelToByte(color.a));
+}
+
 bool drawGradientEditor(const char* label, ColorGradient& gradient, float width, float height)
 {
     bool modified = false;
@@ -53,20 +66,42 @@ bool drawGradientEditor(const char* label, ColorGradient& gradient, float width,
         }
     }
 
-    // Draw gradient bar (sample at each pixel column)
-    for (float x = 0.0f; x < barWidth; x += 1.0f)
+    // Draw gradient bar: one blended rectangle per stop interval, plus flat
+    // ends before the first and after the last stop (3D_E-1273).
     {
-        float t = x / barWidth;
-        glm::vec4 color = gradient.evaluate(t);
-        ImU32 col = IM_COL32(
-            static_cast<int>(color.r * 255.0f),
-            static_cast<int>(color.g * 255.0f),
-            static_cast<int>(color.b * 255.0f),
-            static_cast<int>(color.a * 255.0f));
-        drawList->AddRectFilled(
-            ImVec2(barPos.x + x, barPos.y),
-            ImVec2(barPos.x + x + 1.0f, barPos.y + height),
-            col);
+        auto span = [&](float t0, float t1, const glm::vec4& c0, const glm::vec4& c1)
+        {
+            const float x0 = std::clamp(t0, 0.0f, 1.0f) * barWidth;
+            const float x1 = std::clamp(t1, 0.0f, 1.0f) * barWidth;
+            if (!(x1 > x0))
+            {
+                return;
+            }
+            const ImU32 a = gradientColorToU32(c0);
+            const ImU32 b = gradientColorToU32(c1);
+            drawList->AddRectFilledMultiColor(
+                ImVec2(barPos.x + x0, barPos.y),
+                ImVec2(barPos.x + x1, barPos.y + height),
+                a, b, b, a);
+        };
+
+        if (gradient.stops.empty())
+        {
+            span(0.0f, 1.0f, glm::vec4(1.0f), glm::vec4(1.0f));
+        }
+        else
+        {
+            const auto& first = gradient.stops.front();
+            const auto& last = gradient.stops.back();
+            span(0.0f, first.position, first.color, first.color);
+            for (size_t s = 0; s + 1 < gradient.stops.size(); ++s)
+            {
+                const auto& a = gradient.stops[s];
+                const auto& b = gradient.stops[s + 1];
+                span(a.position, b.position, a.color, b.color);
+            }
+            span(last.position, 1.0f, last.color, last.color);
+        }
     }
 
     // Border
@@ -104,11 +139,7 @@ bool drawGradientEditor(const char* label, ColorGradient& gradient, float width,
         };
 
         // Color fill for the marker
-        ImU32 fillCol = IM_COL32(
-            static_cast<int>(stop.color.r * 255.0f),
-            static_cast<int>(stop.color.g * 255.0f),
-            static_cast<int>(stop.color.b * 255.0f),
-            255);
+        ImU32 fillCol = gradientColorToU32(stop.color, true);
         drawList->AddTriangleFilled(tri[0], tri[1], tri[2], fillCol);
 
         // Border (highlight if selected)
@@ -156,6 +187,9 @@ bool drawGradientEditor(const char* label, ColorGradient& gradient, float width,
                 gradient.removeStop(i);
                 selectedStop = ColorGradient::indexAfterRemoval(selectedStop, i);
                 storage->SetInt(selectedKey, selectedStop);
+                // A drag in progress must follow its stop, not the index.
+                dragStop = ColorGradient::indexAfterRemoval(dragStop, i);
+                storage->SetInt(dragKey, dragStop);
                 modified = true;
                 --i;
                 continue;

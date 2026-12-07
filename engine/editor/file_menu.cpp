@@ -19,6 +19,18 @@
 
 #include <fstream>
 #include <optional>
+#include <utility>
+
+#ifdef _WIN32
+  #ifndef NOMINMAX
+  #define NOMINMAX  // windows.h must not define min and max over std's
+  #endif
+  #include <windows.h>
+#else
+  #include <fcntl.h>
+  #include <sys/file.h>
+  #include <unistd.h>
+#endif
 
 namespace Vestige
 {
@@ -30,6 +42,7 @@ FileMenu::FileMenu()
     , m_saveBrowser(ImGuiFileBrowserFlags_EnterNewFilename
                     | ImGuiFileBrowserFlags_CreateNewDir)
     , m_lastAutoSaveTime(std::chrono::steady_clock::now())
+    , m_autoSaveSlot(AutoSaveSlot::claim(RecentFiles::getConfigDir()))
 {
     m_openBrowser.SetTitle("Open Scene");
     m_openBrowser.SetTypeFilters({".scene"});
@@ -41,15 +54,18 @@ FileMenu::FileMenu()
     m_recentFiles.load();
 
     // Check if a crash recovery file exists
-    if (fs::exists(getAutoSavePath()))
+    std::error_code ec;
+    if (!getAutoSavePath().empty() && fs::exists(getAutoSavePath(), ec))
     {
         m_recoveryPending = true;
+        m_recoveryUnanswered = true;
     }
 }
 
 void FileMenu::setWindow(GLFWwindow* window)
 {
     m_window = window;
+    m_lastWindowTitle.clear();
 }
 
 void FileMenu::setResourceManager(ResourceManager* resources)
@@ -306,8 +322,17 @@ void FileMenu::requestQuit()
     }
     else
     {
-        m_shouldQuit = true;
+        quitNow();
     }
+}
+
+void FileMenu::quitNow()
+{
+    if (!m_recoveryUnanswered)
+    {
+        deleteAutoSave();
+    }
+    m_shouldQuit = true;
 }
 
 bool FileMenu::shouldQuit() const
@@ -382,6 +407,11 @@ void FileMenu::updateWindowTitle(const std::string& sceneName)
 
     title += " - Vestige";
 
+    if (title == m_lastWindowTitle)
+    {
+        return;
+    }
+    m_lastWindowTitle = title;
     glfwSetWindowTitle(m_window, title.c_str());
 }
 
@@ -421,7 +451,7 @@ void FileMenu::proceedWithPendingAction(Scene* scene, Selection& selection)
             openRecentScene(scene, selection);
             break;
         case PendingAction::QUIT:
-            m_shouldQuit = true;
+            quitNow();
             break;
         case PendingAction::CALLBACK:
         {
@@ -853,7 +883,11 @@ void FileMenu::removeAutoSaveFiles(const fs::path& autoSavePath)
 
 void FileMenu::performAutoSave(const Scene& scene)
 {
-    fs::path autoSavePath = getAutoSavePath();
+    const fs::path autoSavePath = getAutoSavePath();
+    if (autoSavePath.empty())
+    {
+        return;  // Every slot is held by another editor: auto-save is off.
+    }
 
     FogSceneSettings fogStorage;
     SceneSerializerResult saved = writeAutoSave(
@@ -883,6 +917,10 @@ void FileMenu::performAutoSave(const Scene& scene)
 void FileMenu::deleteAutoSave()
 {
     const fs::path autoSavePath = getAutoSavePath();
+    if (autoSavePath.empty())
+    {
+        return;
+    }
     const bool existed = fs::exists(autoSavePath);
     removeAutoSaveFiles(autoSavePath);
     if (existed && !fs::exists(autoSavePath))
@@ -891,9 +929,126 @@ void FileMenu::deleteAutoSave()
     }
 }
 
-fs::path FileMenu::getAutoSavePath()
+const fs::path& FileMenu::getAutoSavePath() const
 {
-    return RecentFiles::getConfigDir() / "autosave.scene";
+    return m_autoSaveSlot.scenePath();
+}
+
+// ---------------------------------------------------------------------------
+// Auto-save slot (one per running editor)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+enum class SlotLock
+{
+    TAKEN,        ///< This process now holds the lock.
+    BUSY,         ///< Another editor holds it.
+    UNAVAILABLE   ///< The lock file could not be opened at all.
+};
+
+SlotLock tryLockSlot(const fs::path& lockPath, std::intptr_t& handle)
+{
+#ifdef _WIN32
+    // No sharing: a second open fails while this handle lives, and Windows
+    // closes it when the process ends.
+    HANDLE h = CreateFileW(lockPath.wstring().c_str(), GENERIC_READ | GENERIC_WRITE,
+                           0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        return GetLastError() == ERROR_SHARING_VIOLATION ? SlotLock::BUSY
+                                                          : SlotLock::UNAVAILABLE;
+    }
+    handle = reinterpret_cast<std::intptr_t>(h);
+    return SlotLock::TAKEN;
+#else
+    // flock locks belong to the open file description, so a second open in
+    // the same process is refused too; the kernel drops it on exit.
+    const int fd = ::open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0)
+    {
+        return SlotLock::UNAVAILABLE;
+    }
+    if (::flock(fd, LOCK_EX | LOCK_NB) != 0)
+    {
+        ::close(fd);
+        return SlotLock::BUSY;
+    }
+    handle = fd;
+    return SlotLock::TAKEN;
+#endif
+}
+
+} // namespace
+
+FileMenu::AutoSaveSlot FileMenu::AutoSaveSlot::claim(const fs::path& dir)
+{
+    AutoSaveSlot slot;
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    for (int i = 0; i < MAX_SLOTS; ++i)
+    {
+        const std::string stem = (i == 0) ? std::string("autosave")
+                                          : "autosave-" + std::to_string(i);
+        std::intptr_t handle = -1;
+        const SlotLock lock = tryLockSlot(dir / (stem + ".lock"), handle);
+        if (lock == SlotLock::BUSY)
+        {
+            continue;
+        }
+        if (lock == SlotLock::UNAVAILABLE)
+        {
+            // No lock file possible (a read-only folder): keep the slot
+            // unlocked rather than lose auto-save and recovery.
+            Logger::warning("Auto-save: could not lock " + (dir / (stem + ".lock")).string()
+                            + "; another editor could share this autosave");
+        }
+        slot.m_lockHandle = handle;
+        slot.m_scenePath = dir / (stem + ".scene");
+        return slot;
+    }
+    Logger::warning("Auto-save: every autosave slot in " + dir.string()
+                    + " is held by another editor; auto-save is off");
+    return slot;
+}
+
+FileMenu::AutoSaveSlot::~AutoSaveSlot()
+{
+    release();
+}
+
+FileMenu::AutoSaveSlot::AutoSaveSlot(AutoSaveSlot&& other) noexcept
+    : m_scenePath(std::move(other.m_scenePath))
+    , m_lockHandle(std::exchange(other.m_lockHandle, -1))
+{
+    other.m_scenePath.clear();
+}
+
+FileMenu::AutoSaveSlot& FileMenu::AutoSaveSlot::operator=(AutoSaveSlot&& other) noexcept
+{
+    if (this != &other)
+    {
+        release();
+        m_scenePath = std::move(other.m_scenePath);
+        other.m_scenePath.clear();
+        m_lockHandle = std::exchange(other.m_lockHandle, -1);
+    }
+    return *this;
+}
+
+void FileMenu::AutoSaveSlot::release()
+{
+    if (m_lockHandle == -1)
+    {
+        return;
+    }
+#ifdef _WIN32
+    CloseHandle(reinterpret_cast<HANDLE>(m_lockHandle));
+#else
+    ::close(static_cast<int>(m_lockHandle));
+#endif
+    m_lockHandle = -1;
 }
 
 // ---------------------------------------------------------------------------
@@ -933,6 +1088,7 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
         if (ImGui::Button("Recover", ImVec2(120, 0)))
         {
             ImGui::CloseCurrentPopup();
+            m_recoveryUnanswered = false;
 
             if (scene && m_resources)
             {
@@ -1008,6 +1164,7 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
         if (ImGui::Button("Discard", ImVec2(120, 0)))
         {
             ImGui::CloseCurrentPopup();
+            m_recoveryUnanswered = false;
             deleteAutoSave();
             Logger::info("Discarded auto-save recovery file");
         }

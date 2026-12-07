@@ -57,13 +57,14 @@ void drawElementInspector(UIElement* e)
     ImGui::DragFloat2("Position (px)", &e->position.x, 1.0f, -4096.0f, 4096.0f, "%.0f");
     ImGui::DragFloat2("Size (px)",     &e->size.x,     1.0f,     0.0f, 4096.0f, "%.0f");
 
-    const char* anchorNames[] = {
-        "TOP_LEFT", "TOP_CENTER", "TOP_RIGHT",
-        "CENTER_LEFT", "CENTER", "CENTER_RIGHT",
-        "BOTTOM_LEFT", "BOTTOM_CENTER", "BOTTOM_RIGHT",
+    // Labels come from anchorName(), so the switch is the one list of names.
+    constexpr int kAnchorCount = static_cast<int>(Anchor::BOTTOM_RIGHT) + 1;
+    const auto anchorLabel = [](void*, int idx) -> const char*
+    {
+        return anchorName(static_cast<Anchor>(idx));
     };
     int anchorIdx = static_cast<int>(e->anchor);
-    if (ImGui::Combo("Anchor", &anchorIdx, anchorNames, IM_ARRAYSIZE(anchorNames)))
+    if (ImGui::Combo("Anchor", &anchorIdx, anchorLabel, nullptr, kAnchorCount))
     {
         e->anchor = static_cast<Anchor>(anchorIdx);
     }
@@ -179,8 +180,8 @@ void UILayoutPanel::draw(UICanvas* canvas, UITheme* theme)
 
     if (canvas == nullptr)
     {
-        ImGui::TextDisabled("No canvas attached. Game code should call "
-                             "editor.getUILayoutPanel().draw(&canvas, &theme).");
+        ImGui::TextDisabled("No canvas attached: the engine has not given "
+                             "the editor its UI system.");
     }
     else
     {

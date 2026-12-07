@@ -193,7 +193,13 @@ void ModelViewerPanel::draw(Scene* /*scene*/, ResourceManager* /*resources*/, fl
         return;
     }
 
-    ImGui::Begin("Model Viewer", &m_open);
+    if (!ImGui::Begin("Model Viewer", &m_open))
+    {
+        // Collapsed or on a hidden tab: no render, and the animation does
+        // not advance, so it resumes where it was when shown again.
+        ImGui::End();
+        return;
+    }
 
     if (!m_model)
     {
@@ -384,6 +390,9 @@ void ModelViewerPanel::renderPreview(float deltaTime)
     glGetIntegerv(GL_VIEWPORT, prevViewport);
     GLint prevFbo;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    const GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
+    GLfloat prevClearColor[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
 
     // Bind FBO
     m_fbo->bind();
@@ -566,6 +575,12 @@ void ModelViewerPanel::renderPreview(float deltaTime)
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
     glViewport(prevViewport[0], prevViewport[1],
                prevViewport[2], prevViewport[3]);
+    if (prevDepthTest != GL_TRUE)
+    {
+        glDisable(GL_DEPTH_TEST);
+    }
+    glClearColor(prevClearColor[0], prevClearColor[1],
+                 prevClearColor[2], prevClearColor[3]);
 }
 
 // ============================================================================

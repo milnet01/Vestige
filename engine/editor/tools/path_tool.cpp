@@ -146,7 +146,8 @@ void PathTool::queueDebugDraw(const glm::vec3& currentHit) const
             float t = static_cast<float>(i) / static_cast<float>(samplesPerSegment);
             t = glm::clamp(t, 0.0f, maxT);
 
-            glm::vec3 pos = m_spline.evaluate(t);
+            // sample() evaluates the same t values, so reuse its positions.
+            glm::vec3 pos = samples[static_cast<size_t>(i)];
             glm::vec3 tangent = m_spline.evaluateTangent(t);
             float tangentLen = glm::length(tangent);
 

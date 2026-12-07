@@ -7,12 +7,12 @@
 #include "editor/commands/transform_command.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/commands/entity_property_command.h"
-#include "editor/commands/group_entities_command.h"
 #include "core/logger.h"
 #include "core/timer.h"
 #include "renderer/camera.h"
 #include "renderer/renderer.h"
 #include "resource/resource_manager.h"
+#include "scripting/scripting_system.h"
 #include "scene/entity.h"
 #include "scene/light_component.h"
 #include "scene/mesh_renderer.h"
@@ -20,20 +20,7 @@
 #include "systems/navigation_system.h"
 #include "systems/audio_system.h"     // AX12 — mix-monitor activation poll
 #include "audio/audio_engine.h"       // AX12 — setMixMonitorActive
-
-// Visual-scripting node palette registrations — free functions defined in
-// the scripting/*_nodes.cpp translation units. Forward-declared here rather
-// than via a dedicated header so the editor doesn't pull every scripting
-// header transitively; the registry type itself is needed and included by
-// editor.h.
-namespace Vestige {
-void registerCoreNodeTypes(NodeTypeRegistry& registry);
-void registerEventNodeTypes(NodeTypeRegistry& registry);
-void registerActionNodeTypes(NodeTypeRegistry& registry);
-void registerPureNodeTypes(NodeTypeRegistry& registry);
-void registerFlowNodeTypes(NodeTypeRegistry& registry);
-void registerLatentNodeTypes(NodeTypeRegistry& registry);
-}
+#include "utils/config_path.h"
 
 #include <functional>
 
@@ -146,6 +133,7 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     m_textureViewerPanel.initialize(assetPath);
     m_hdriViewerPanel.initialize(assetPath);
     m_modelViewerPanel.initialize(assetPath);
+    m_terrainPanel.setQuickSaveDirectory(assetPath);
 
     // Note: asset browser is initialized when setResourceManager() is called
     // because it needs a ResourceManager for texture loading.
@@ -159,20 +147,11 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     m_hierarchyPanel.setCommandHistory(&m_commandHistory);
     m_importDialog.setCommandHistory(&m_commandHistory);
 
-    // Initialize welcome panel (checks ~/.config/vestige/ for first-launch flag)
-    std::string configDir;
-    const char* home = std::getenv("HOME");
-    if (home)
-    {
-        configDir = std::string(home) + "/.config/vestige";
-    }
-    else
-    {
-        configDir = "/tmp/vestige";
-    }
+    // Initialize welcome panel (checks the config folder for first-launch flag)
+    const std::string configDir = editorConfigDir();
     m_welcomePanel.initialize(configDir);
 
-    // AUDIT.md §H16 / FIXPLAN H1: settings file is re-enabled now that
+    // §H16 (CHANGELOG.md, "Editor (§H16, §M1–§M4)"): settings file is re-enabled now that
     // NodeEditorWidget routes Save/Load through an m_isShuttingDown-gated
     // callback — the library's own DestroyEditor save path was the SEGV
     // source. Runtime edits persist to this file; shutdown suppresses
@@ -182,12 +161,7 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     // runtime ScriptingSystem would, and hand it to the panel so pin
     // rendering + connection resolution works (without it, renderGraph
     // silently skips every pin and templates appear to do nothing).
-    registerCoreNodeTypes(m_nodeTypeRegistry);
-    registerEventNodeTypes(m_nodeTypeRegistry);
-    registerActionNodeTypes(m_nodeTypeRegistry);
-    registerPureNodeTypes(m_nodeTypeRegistry);
-    registerFlowNodeTypes(m_nodeTypeRegistry);
-    registerLatentNodeTypes(m_nodeTypeRegistry);
+    registerAllNodeTypes(m_nodeTypeRegistry);
     m_scriptEditorPanel.setRegistry(&m_nodeTypeRegistry);
     m_scriptEditorPanel.initialize(nodeEditorSettingsPath);
 
@@ -412,10 +386,8 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                     // Phase 10.9 Slice 12 Ed7: route Ctrl+G through the
                     // command history so undo reverts the group + the
                     // dirty flag clears naturally on undo-to-saved.
-                    auto ids = m_selection.getSelectedIds();
-                    auto cmd = std::make_unique<GroupEntitiesCommand>(
-                        *scene, m_selection, std::vector<uint32_t>(ids.begin(), ids.end()));
-                    if (!ids.empty() && ids.size() >= 2)
+                    if (auto cmd = EntityActions::buildGroupCommand(
+                            *scene, m_selection, m_selection.getSelectedIds()))
                     {
                         m_commandHistory.execute(std::move(cmd));
                     }
@@ -541,16 +513,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 }
                 if (ImGui::MenuItem("Focus Selection", "F", false, hasEditorCam && scene))
                 {
-                    const Entity* selected = m_selection.hasSelection()
-                        ? m_selection.getPrimaryEntity(*scene) : nullptr;
-                    if (selected)
-                    {
-                        m_editorCamera->focusOn(selected->getWorldPosition());
-                    }
-                    else
-                    {
-                        m_editorCamera->focusOn(glm::vec3(0.0f, 0.5f, 0.0f));
-                    }
+                    focusSelection(scene);
                 }
                 ImGui::Separator();
 
@@ -978,7 +941,15 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 if (ImGui::BeginMenu("Prefabs"))
                 {
                     bool canSpawnPrefab = scene && m_resourceManager;
-                    auto prefabFiles = m_prefabSystem.listPrefabs(m_assetPath);
+                    // List the folder as the submenu opens, not on every
+                    // frame it stays open.
+                    const int frame = ImGui::GetFrameCount();
+                    if (m_prefabMenuLastFrame != frame - 1)
+                    {
+                        m_prefabMenuFiles = m_prefabSystem.listPrefabs(m_assetPath);
+                    }
+                    m_prefabMenuLastFrame = frame;
+                    const std::vector<std::string>& prefabFiles = m_prefabMenuFiles;
 
                     if (prefabFiles.empty())
                     {
@@ -1002,6 +973,11 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                                     m_selection.select(e->getId());
                                     m_commandHistory.execute(
                                         std::make_unique<CreateEntityCommand>(*scene, e->getId()));
+                                }
+                                else
+                                {
+                                    showNotification("Could not load prefab '" + displayName
+                                                     + "' (see the log)");
                                 }
                             }
                         }
@@ -1048,16 +1024,17 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                     }
                     if (ImGui::BeginMenu("Particle Presets", canSpawnEffect))
                     {
-                        const char* presetNames[] = {"torch", "candle", "campfire", "smoke", "dust", "incense", "sparks"};
-                        const char* presetLabels[] = {"Torch Fire", "Candle Flame", "Campfire", "Smoke", "Dust Motes", "Incense Smoke", "Sparks"};
-                        for (int i = 0; i < 7; ++i)
+                        for (const auto& preset : EntityFactory::particlePresets())
                         {
-                            if (ImGui::MenuItem(presetLabels[i]))
+                            if (ImGui::MenuItem(preset.label))
                             {
-                                Entity* e = EntityFactory::createParticlePreset(*scene, spawnPos, presetNames[i]);
-                                m_selection.select(e->getId());
-                                m_commandHistory.execute(
-                                    std::make_unique<CreateEntityCommand>(*scene, e->getId()));
+                                Entity* e = EntityFactory::createParticlePreset(*scene, spawnPos, preset.id);
+                                if (e)
+                                {
+                                    m_selection.select(e->getId());
+                                    m_commandHistory.execute(
+                                        std::make_unique<CreateEntityCommand>(*scene, e->getId()));
+                                }
                             }
                         }
                         ImGui::EndMenu();
@@ -1173,9 +1150,19 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 m_hierarchyPanel.getPendingSavePrefabEntityId());
             if (entity)
             {
-                m_prefabSystem.savePrefab(
-                    *entity, m_hierarchyPanel.getPendingSavePrefabName(),
-                    *m_resourceManager, m_assetPath);
+                const std::string requested = m_hierarchyPanel.getPendingSavePrefabName();
+                std::string savedName;
+                if (m_prefabSystem.savePrefab(*entity, requested, *m_resourceManager,
+                                              m_assetPath, /*overwrite=*/false, &savedName))
+                {
+                    showNotification(savedName == requested
+                        ? "Saved prefab '" + savedName + "'"
+                        : "Saved prefab '" + requested + "' as '" + savedName + "'");
+                }
+                else
+                {
+                    showNotification("Could not save prefab '" + requested + "' (see the log)");
+                }
             }
             m_hierarchyPanel.clearPendingSavePrefab();
         }
@@ -2046,6 +2033,24 @@ void Editor::showNotification(const std::string& text)
     m_notifyTimer = 2.0f;
 }
 
+std::string Editor::editorConfigDir()
+{
+    return ConfigPath::getConfigDir().string();
+}
+
+const Entity* Editor::focusSelection(Scene* scene)
+{
+    if (!m_editorCamera)
+    {
+        return nullptr;
+    }
+    const Entity* selected = (scene && m_selection.hasSelection())
+        ? m_selection.getPrimaryEntity(*scene) : nullptr;
+    m_editorCamera->focusOn(selected ? selected->getWorldPosition()
+                                     : EditorCamera::SCENE_CENTRE);
+    return selected;
+}
+
 void Editor::processViewportClick(int fboWidth, int fboHeight)
 {
     m_pickRequested = false;
@@ -2411,12 +2416,12 @@ void Editor::processEntityShortcuts(Scene* scene)
         // Phase 10.9 Slice 12 Ed7: route through CommandHistory so
         // undo reverts the group + dirty flag clears naturally.
         // GroupEntitiesCommand handles centroid + reparent + local-pos.
-        auto ids = m_selection.getSelectedIds();
-        if (ids.size() >= 2)
+        // buildGroupCommand returns null unless two or more unrelated
+        // selected entities still exist, so a no-op is never pushed.
+        if (auto cmd = EntityActions::buildGroupCommand(
+                *scene, m_selection, m_selection.getSelectedIds()))
         {
-            m_commandHistory.execute(std::make_unique<GroupEntitiesCommand>(
-                *scene, m_selection,
-                std::vector<uint32_t>(ids.begin(), ids.end())));
+            m_commandHistory.execute(std::move(cmd));
         }
     }
 

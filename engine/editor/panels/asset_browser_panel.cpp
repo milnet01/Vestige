@@ -142,7 +142,7 @@ void AssetBrowserPanel::scanDirectory(const std::string& path)
             auto it = m_thumbnailCache.find(ae.fullPath);
             if (it != m_thumbnailCache.end())
             {
-                ae.thumbnailId = it->second;
+                ae.thumbnail = it->second;
                 ae.thumbnailLoaded = true;
             }
         }
@@ -160,6 +160,19 @@ void AssetBrowserPanel::scanDirectory(const std::string& path)
             }
             return a.name < b.name;
         });
+
+    // Hold only this folder's thumbnails: the held textures stay out of the
+    // texture cache's eviction, and other folders' would only pile up.
+    std::unordered_map<std::string, std::shared_ptr<Texture>> kept;
+    for (const auto& entry : m_entries)
+    {
+        if (entry.thumbnail)
+        {
+            kept.emplace(entry.fullPath, entry.thumbnail);
+        }
+    }
+    m_thumbnailCache = std::move(kept);
+    m_filterDirty = true;
 
     // Queue texture thumbnails for loading
     for (size_t i = 0; i < m_entries.size(); ++i)
@@ -201,9 +214,11 @@ void AssetBrowserPanel::processOneThumbnail()
     auto tex = m_resources->loadTexture(entry.fullPath, isLinear);
     if (tex && tex->isLoaded())
     {
-        entry.thumbnailId = tex->getId();
+        // Keep the shared_ptr, not the GL name: the texture cache evicts
+        // entries nobody else holds, and eviction deletes the GL texture.
+        entry.thumbnail = tex;
         entry.thumbnailLoaded = true;
-        m_thumbnailCache[entry.fullPath] = tex->getId();
+        m_thumbnailCache[entry.fullPath] = std::move(tex);
     }
 }
 
@@ -440,6 +455,28 @@ void AssetBrowserPanel::drawFolderTree(const std::string& path,
     }
 }
 
+void AssetBrowserPanel::rebuildFilter()
+{
+    const auto lower = [](std::string text)
+    {
+        std::transform(text.begin(), text.end(), text.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return text;
+    };
+    m_filteredFor = m_searchBuffer;
+    const std::string searchStr = lower(m_filteredFor);
+    m_filtered.clear();
+    for (size_t i = 0; i < m_entries.size(); ++i)
+    {
+        if (searchStr.empty()
+            || lower(m_entries[i].name).find(searchStr) != std::string::npos)
+        {
+            m_filtered.push_back(i);
+        }
+    }
+    m_filterDirty = false;
+}
+
 void AssetBrowserPanel::drawGrid()
 {
     float panelWidth = ImGui::GetContentRegionAvail().x;
@@ -458,27 +495,17 @@ void AssetBrowserPanel::drawGrid()
         }
     }
 
-    // Filter check
-    std::string searchStr(m_searchBuffer);
-    std::transform(searchStr.begin(), searchStr.end(), searchStr.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
+    // The filtered list is rebuilt only when the search text or the
+    // folder's entries change, not every frame.
+    if (m_filterDirty || m_filteredFor != m_searchBuffer)
+    {
+        rebuildFilter();
+    }
 
     int col = 0;
-    for (size_t i = 0; i < m_entries.size(); ++i)
+    for (const size_t i : m_filtered)
     {
         const auto& entry = m_entries[i];
-
-        // Apply search filter
-        if (!searchStr.empty())
-        {
-            std::string lowerName = entry.name;
-            std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
-                           [](unsigned char c) { return std::tolower(c); });
-            if (lowerName.find(searchStr) == std::string::npos)
-            {
-                continue;
-            }
-        }
 
         ImGui::PushID(static_cast<int>(i));
 
@@ -502,11 +529,11 @@ void AssetBrowserPanel::drawGrid()
             }
             ImGui::PopStyleColor();
         }
-        else if (entry.thumbnailLoaded && entry.thumbnailId != 0)
+        else if (entry.thumbnailLoaded && entry.thumbnail)
         {
             // Texture thumbnail
             ImTextureID texId = static_cast<ImTextureID>(
-                static_cast<uintptr_t>(entry.thumbnailId));
+                static_cast<uintptr_t>(entry.thumbnail->getId()));
             ImGui::Image(texId, thumbSize, ImVec2(0, 1), ImVec2(1, 0));
 
             // Double-click handling could go here in the future

@@ -48,6 +48,10 @@ void HierarchyPanel::draw(Scene* scene, Selection& selection)
         m_searchBuffer, sizeof(m_searchBuffer));
 
     bool hasFilter = (m_searchBuffer[0] != '\0');
+    m_filterMemo.clear();
+    m_filterLower.assign(m_searchBuffer);
+    std::transform(m_filterLower.begin(), m_filterLower.end(), m_filterLower.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     ImGui::Separator();
 
     // Scene name header
@@ -465,12 +469,17 @@ void HierarchyPanel::drawEntityNode(Entity& entity, Scene& scene, Selection& sel
         textColor = ImVec4(0.7f, 0.7f, 0.8f, 1.0f);
     }
 
+    // State is also written as text, so colour is never the only cue.
+    const char* stateTag = entityStateTag(isActive, isEntityVisible, isLight,
+                                          isEmissive, hasMesh);
+
     ImGui::PushStyleColor(ImGuiCol_Text, textColor);
     ImGui::SetNextItemAllowOverlap();
     bool isOpen = ImGui::TreeNodeEx(
         reinterpret_cast<void*>(static_cast<uintptr_t>(id)),
         flags,
-        "%s",
+        "%s%s",
+        stateTag,
         entity.getName().c_str());
     ImGui::PopStyleColor();
 
@@ -545,6 +554,7 @@ void HierarchyPanel::drawEntityNode(Entity& entity, Scene& scene, Selection& sel
         }
         visClicked = ImGui::Button(isEntityVisible ? "V##vis" : "-##vis",
             ImVec2(buttonWidth, buttonHeight));
+        ImGui::SetItemTooltip("%s", visibilityTooltip(isEntityVisible));
         ImGui::PopStyleColor();
 
         ImGui::SameLine(0.0f, spacing);
@@ -560,6 +570,7 @@ void HierarchyPanel::drawEntityNode(Entity& entity, Scene& scene, Selection& sel
         }
         lockClicked = ImGui::Button(entity.isLocked() ? "L##lock" : "U##lock",
             ImVec2(buttonWidth, buttonHeight));
+        ImGui::SetItemTooltip("%s", lockTooltip(entity.isLocked()));
         ImGui::PopStyleColor();
 
         ImGui::PopStyleVar();
@@ -716,6 +727,42 @@ void HierarchyPanel::drawEntityNode(Entity& entity, Scene& scene, Selection& sel
     }
 }
 
+const char* HierarchyPanel::entityStateTag(bool active, bool visible, bool light,
+                                           bool emissive, bool mesh)
+{
+    if (!active)
+    {
+        return "[off] ";
+    }
+    if (!visible)
+    {
+        return "[hidden] ";
+    }
+    if (light)
+    {
+        return "[light] ";
+    }
+    if (emissive)
+    {
+        return "[emissive] ";
+    }
+    if (mesh)
+    {
+        return "[mesh] ";
+    }
+    return "";
+}
+
+const char* HierarchyPanel::visibilityTooltip(bool visible)
+{
+    return visible ? "Visible - click to hide" : "Hidden - click to show";
+}
+
+const char* HierarchyPanel::lockTooltip(bool locked)
+{
+    return locked ? "Locked - click to unlock" : "Unlocked - click to lock";
+}
+
 bool HierarchyPanel::matchesFilter(const Entity& entity) const
 {
     if (m_searchBuffer[0] == '\0')
@@ -723,30 +770,35 @@ bool HierarchyPanel::matchesFilter(const Entity& entity) const
         return true;
     }
 
-    // Case-insensitive search in entity name
-    const std::string& name = entity.getName();
-    std::string lowerName = name;
-    std::string lowerFilter(m_searchBuffer);
-    std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
-        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    std::transform(lowerFilter.begin(), lowerFilter.end(), lowerFilter.begin(),
-        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-    if (lowerName.find(lowerFilter) != std::string::npos)
+    // Each entity is matched once per frame; the filter is lower-cased once in draw().
+    const auto memo = m_filterMemo.find(entity.getId());
+    if (memo != m_filterMemo.end())
     {
-        return true;
+        return memo->second;
     }
 
+    // Case-insensitive search in entity name
+    std::string lowerName = entity.getName();
+    std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+    bool matched = (lowerName.find(m_filterLower) != std::string::npos);
+
     // Check children recursively (show ancestors of matching entities)
-    for (const auto& child : entity.getChildren())
+    if (!matched)
     {
-        if (matchesFilter(*child))
+        for (const auto& child : entity.getChildren())
         {
-            return true;
+            if (matchesFilter(*child))
+            {
+                matched = true;
+                break;
+            }
         }
     }
 
-    return false;
+    m_filterMemo[entity.getId()] = matched;
+    return matched;
 }
 
 void HierarchyPanel::collectDescendantIds(const Entity& entity, std::vector<uint32_t>& ids) const

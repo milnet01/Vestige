@@ -7,6 +7,7 @@
 #include "core/logger.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <cmath>
 #include <vector>
@@ -46,6 +47,33 @@ void BrushPreviewRenderer::shutdown()
     m_initialized = false;
 }
 
+glm::mat4 BrushPreviewRenderer::buildModelMatrix(const glm::vec3& center,
+                                                const glm::vec3& normal, float radius)
+{
+    glm::mat4 model = glm::translate(glm::mat4(1.0f), center);
+
+    // Tilt the ring (built on the XZ plane, y-up) onto the surface normal.
+    const float len = glm::length(normal);
+    if (std::isfinite(len) && len > 1e-4f)
+    {
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        const glm::vec3 n = normal / len;
+        const float cosAngle = glm::clamp(glm::dot(up, n), -1.0f, 1.0f);
+        glm::vec3 axis = glm::cross(up, n);
+        if (glm::length(axis) > 1e-5f)
+        {
+            model *= glm::mat4_cast(glm::angleAxis(std::acos(cosAngle), glm::normalize(axis)));
+        }
+        else if (cosAngle < 0.0f)
+        {
+            // Pointing straight down: flip about X.
+            model *= glm::mat4_cast(glm::angleAxis(glm::pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f)));
+        }
+    }
+
+    return glm::scale(model, glm::vec3(radius));
+}
+
 void BrushPreviewRenderer::render(const glm::vec3& center, const glm::vec3& normal,
                                    float radius, const glm::mat4& viewProjection,
                                    bool isEraser)
@@ -55,11 +83,7 @@ void BrushPreviewRenderer::render(const glm::vec3& center, const glm::vec3& norm
         return;
     }
 
-    // Build model matrix: translate to center, scale to radius, orient to surface
-    // For now, assume ground-plane (y-up) orientation
-    (void)normal;
-    glm::mat4 model = glm::translate(glm::mat4(1.0f), center);
-    model = glm::scale(model, glm::vec3(radius));
+    const glm::mat4 model = buildModelMatrix(center, normal, radius);
 
     glm::vec3 color = isEraser ? glm::vec3(0.9f, 0.2f, 0.2f) : glm::vec3(0.2f, 0.9f, 0.3f);
 

@@ -139,6 +139,16 @@ public:
     /// @brief Gets the editor camera (for view presets, focus, etc.).
     EditorCamera* getEditorCamera();
 
+    /// @brief Focuses the editor camera on the primary selected entity, or on
+    ///        EditorCamera::SCENE_CENTRE when nothing is selected. The F key
+    ///        and View > Focus Selection both call this.
+    /// @return The entity focused on, or null for the scene centre.
+    const Entity* focusSelection(Scene* scene);
+
+    /// @brief The per-user config folder the editor keeps its own files in
+    ///        (welcome flag, NodeEditor.json): ConfigPath::getConfigDir().
+    static std::string editorConfigDir();
+
     /// @brief Sets the editor mode (EDIT or PLAY).
     void setMode(EditorMode mode);
 
@@ -438,6 +448,8 @@ private:
     StairTool m_stairTool;
     PathTool m_pathTool;
     PrefabSystem m_prefabSystem;
+    std::vector<std::string> m_prefabMenuFiles;  ///< Listed as Create > Prefabs opens.
+    int m_prefabMenuLastFrame = -2;              ///< ImGui frame the submenu was last open.
     ResourceManager* m_resourceManager = nullptr;
     FoliageManager* m_foliageManager = nullptr;
     Terrain* m_terrain = nullptr;

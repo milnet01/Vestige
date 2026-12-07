@@ -77,12 +77,20 @@ bool HdriViewerPanel::initialize(const std::string& assetPath)
     return true;
 }
 
-void HdriViewerPanel::cleanup()
+void HdriViewerPanel::releaseHdri()
 {
-    m_skyboxFbo.reset();
     m_equirectFbo.reset();
     m_previewSkybox.reset();
     m_equirectTexture.reset();
+    m_hdriPath.clear();
+    m_environmentStatus.clear();
+    m_equirectDirty = true;
+}
+
+void HdriViewerPanel::cleanup()
+{
+    m_skyboxFbo.reset();
+    releaseHdri();
     if (m_dummyVao)
     {
         glDeleteVertexArrays(1, &m_dummyVao);
@@ -100,6 +108,8 @@ void HdriViewerPanel::openHdri(const std::string& path, ResourceManager* resourc
     m_hdriPath = path;
     m_open = true;
     m_skyboxDirty = true;
+    m_equirectDirty = true;
+    m_environmentStatus.clear();
 
     // Reset view state
     m_exposure = 0.0f;
@@ -136,6 +146,7 @@ void HdriViewerPanel::setExposure(float ev)
 {
     m_exposure = std::clamp(ev, MIN_EXPOSURE, MAX_EXPOSURE);
     m_skyboxDirty = true;
+    m_equirectDirty = true;
 }
 
 void HdriViewerPanel::setPreviewAngles(float yaw, float pitch)
@@ -169,10 +180,17 @@ void HdriViewerPanel::draw(Renderer* renderer)
 {
     if (!m_open)
     {
+        // Closed: free the HDR texture, cubemap and preview FBO, which can
+        // be hundreds of megabytes; the Asset Browser reopens the file.
+        releaseHdri();
         return;
     }
 
-    ImGui::Begin("HDRI Viewer", &m_open);
+    if (!ImGui::Begin("HDRI Viewer", &m_open))
+    {
+        ImGui::End();   // collapsed or on a hidden tab: draw nothing
+        return;
+    }
 
     if (!m_equirectTexture || !m_equirectTexture->isLoaded())
     {
@@ -243,10 +261,7 @@ void HdriViewerPanel::drawControls(Renderer* renderer)
     {
         if (ImGui::Button("Set as Scene Environment"))
         {
-            if (renderer->loadSkyboxHDRI(m_hdriPath))
-            {
-                Logger::info("[HdriViewer] Set scene environment: " + m_hdriPath);
-            }
+            setAsSceneEnvironment(*renderer);
         }
         if (ImGui::IsItemHovered())
         {
@@ -263,6 +278,25 @@ void HdriViewerPanel::drawControls(Renderer* renderer)
                              m_equirectTexture->getWidth(),
                              m_equirectTexture->getHeight());
     }
+
+    if (!m_environmentStatus.empty())
+    {
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s",
+                           m_environmentStatus.c_str());
+    }
+}
+
+bool HdriViewerPanel::setAsSceneEnvironment(Renderer& renderer)
+{
+    if (renderer.loadSkyboxHDRI(m_hdriPath))
+    {
+        Logger::info("[HdriViewer] Set scene environment: " + m_hdriPath);
+        m_environmentStatus.clear();
+        return true;
+    }
+    Logger::warning("[HdriViewer] Could not set scene environment: " + m_hdriPath);
+    m_environmentStatus = "Could not set this HDRI as the scene environment (see the log).";
+    return false;
 }
 
 // ============================================================================
@@ -284,17 +318,8 @@ void HdriViewerPanel::drawEquirectPreview()
     }
     float imgW = imgH * 2.0f;
 
-    // Render equirect with exposure via shader to an FBO
-    // For simplicity, display the raw texture with exposure applied via
-    // the equirect_preview shader rendered to a temp FBO approach.
-    // However, since ImGui cannot apply shaders, we render to the channel FBO.
-
-    // Save GL state
-    GLint prevViewport[4];
-    glGetIntegerv(GL_VIEWPORT, prevViewport);
-    GLint prevFbo;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-
+    // ImGui cannot apply a shader, so the exposure-adjusted view is drawn
+    // into an FBO (renderEquirectFbo) and shown as an image.
     // Use a simple approach: render equirect with exposure to a temp area
     // Since we need to show it in ImGui, use a small FBO
     int fboW = std::min(static_cast<int>(imgW), 1024);
@@ -306,6 +331,7 @@ void HdriViewerPanel::drawEquirectPreview()
     if (!m_equirectFbo || m_equirectFbo->getWidth() != fboW ||
         m_equirectFbo->getHeight() != fboH)
     {
+        m_equirectDirty = true;
         FramebufferConfig config;
         config.width = fboW;
         config.height = fboH;
@@ -315,6 +341,41 @@ void HdriViewerPanel::drawEquirectPreview()
         config.isFloatingPoint = false;
         m_equirectFbo = std::make_unique<Framebuffer>(config);
     }
+
+    // Redraw only when exposure, pan, size or texture changed.
+    if (m_equirectDirty)
+    {
+        renderEquirectFbo(fboW, fboH);
+        m_equirectDirty = false;
+    }
+
+    // Display the rendered equirect preview
+    GLuint texId = m_equirectFbo->getColorAttachmentId();
+    ImGui::Image(static_cast<ImTextureID>(static_cast<uintptr_t>(texId)),
+                  ImVec2(imgW, imgH));
+
+    // Handle drag for rotation
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+    {
+        ImVec2 delta = ImGui::GetIO().MouseDelta;
+        m_equirectYaw += delta.x * 0.005f;
+        m_equirectPitch += delta.y * 0.005f;
+        m_equirectPitch = std::clamp(m_equirectPitch,
+                                      -glm::radians(90.0f), glm::radians(90.0f));
+        m_equirectDirty = true;
+    }
+}
+
+void HdriViewerPanel::renderEquirectFbo(int fboW, int fboH)
+{
+    // Save GL state
+    GLint prevViewport[4];
+    glGetIntegerv(GL_VIEWPORT, prevViewport);
+    GLint prevFbo;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    const GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
+    GLfloat prevClearColor[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
 
     m_equirectFbo->bind();
     glViewport(0, 0, fboW, fboH);
@@ -337,21 +398,12 @@ void HdriViewerPanel::drawEquirectPreview()
     // Restore state
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
     glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
-
-    // Display the rendered equirect preview
-    GLuint texId = m_equirectFbo->getColorAttachmentId();
-    ImGui::Image(static_cast<ImTextureID>(static_cast<uintptr_t>(texId)),
-                  ImVec2(imgW, imgH));
-
-    // Handle drag for rotation
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+    if (prevDepthTest == GL_TRUE)
     {
-        ImVec2 delta = ImGui::GetIO().MouseDelta;
-        m_equirectYaw += delta.x * 0.005f;
-        m_equirectPitch += delta.y * 0.005f;
-        m_equirectPitch = std::clamp(m_equirectPitch,
-                                      -glm::radians(90.0f), glm::radians(90.0f));
+        glEnable(GL_DEPTH_TEST);
     }
+    glClearColor(prevClearColor[0], prevClearColor[1],
+                 prevClearColor[2], prevClearColor[3]);
 }
 
 // ============================================================================
@@ -406,6 +458,9 @@ void HdriViewerPanel::renderSkyboxFbo()
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
     GLint prevDepthFunc;
     glGetIntegerv(GL_DEPTH_FUNC, &prevDepthFunc);
+    const GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
+    GLfloat prevClearColor[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
 
     // Bind FBO
     m_skyboxFbo->bind();
@@ -435,6 +490,12 @@ void HdriViewerPanel::renderSkyboxFbo()
 
     // Restore GL state
     glDepthFunc(static_cast<GLenum>(prevDepthFunc));
+    if (prevDepthTest != GL_TRUE)
+    {
+        glDisable(GL_DEPTH_TEST);
+    }
+    glClearColor(prevClearColor[0], prevClearColor[1],
+                 prevClearColor[2], prevClearColor[3]);
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
     glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
 }

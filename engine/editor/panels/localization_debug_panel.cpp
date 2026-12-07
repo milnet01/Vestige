@@ -19,6 +19,7 @@ void LocalizationDebugPanel::draw(const LocalizationService* service)
 {
     if (!m_open)
     {
+        m_cacheValid = false;  // rebuilt on the next open
         return;
     }
 
@@ -38,7 +39,15 @@ void LocalizationDebugPanel::draw(const LocalizationService* service)
     ImGui::Text("Active language: %s", service->languageCode().c_str());
     ImGui::Separator();
 
-    const std::vector<std::string> missing = service->missingKeys();
+    if (!m_cacheValid || m_cachedService != service
+        || m_cachedLanguage != service->languageCode())
+    {
+        m_missingKeys = service->missingKeys();
+        m_cachedService = service;
+        m_cachedLanguage = service->languageCode();
+        m_cacheValid = true;
+    }
+    const std::vector<std::string>& missing = m_missingKeys;
     if (missing.empty())
     {
         ImGui::TextDisabled("All reference keys are translated.");
@@ -48,9 +57,14 @@ void LocalizationDebugPanel::draw(const LocalizationService* service)
         ImGui::Text("%zu key(s) missing — rendering English fallback:",
                     missing.size());
         ImGui::BeginChild("##missing_keys");
-        for (const std::string& key : missing)
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(missing.size()));
+        while (clipper.Step())
         {
-            ImGui::TextUnformatted(key.c_str());
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+            {
+                ImGui::TextUnformatted(missing[static_cast<size_t>(i)].c_str());
+            }
         }
         ImGui::EndChild();
     }

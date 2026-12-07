@@ -27,9 +27,9 @@ namespace
 
 /// @brief Map a TemplateDialog template index by enum type.
 ///        The wizard's featured / more filter is defined over the
-///        existing 8 templates — we just select specific ones by
-///        their `GameTemplateType` so Phase 9F's template data
-///        stays the single source of truth.
+///        existing templates — we just select specific ones by
+///        their `GameTemplateType` so the Phase 9D `TemplateDialog`
+///        data stays the single source of truth.
 std::vector<GameTemplateConfig> pickByTypes(
     const std::vector<GameTemplateType>& types)
 {
@@ -311,6 +311,17 @@ void FirstRunWizard::initialize(OnboardingSettings* onboarding,
     m_open = (m_onboarding != nullptr) && !m_onboarding->hasCompletedFirstRun;
 }
 
+void FirstRunWizard::setShowMore(bool show)
+{
+    m_showMore = show;
+    const int featuredCount = static_cast<int>(
+        filterByAvailability(featuredTemplates(), m_assetRoot).size());
+    if (!show && m_selectedIndex >= featuredCount)
+    {
+        m_selectedIndex = 0;
+    }
+}
+
 void FirstRunWizard::openFromHelpMenu()
 {
     m_open = true;
@@ -423,7 +434,7 @@ FirstRunWizardSceneOp FirstRunWizard::draw()
                                       ImGuiSelectableFlags_None,
                                       ImVec2(0.0f, 0.0f)))
                 {
-                    m_selectedIndex = index;
+                    selectTemplateIndex(index);
                 }
                 if (selected)
                 {
@@ -442,9 +453,10 @@ FirstRunWizardSceneOp FirstRunWizard::draw()
             }
 
             ImGui::Spacing();
-            if (ImGui::Checkbox("More templates", &m_showMore))
+            bool showMoreRows = m_showMore;
+            if (ImGui::Checkbox("More templates", &showMoreRows))
             {
-                // toggled
+                setShowMore(showMoreRows);
             }
             if (m_showMore)
             {

@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <unordered_map>
 #include <unordered_set>
@@ -54,12 +55,19 @@ static const std::unordered_set<std::string> TEXTURE_EXTENSIONS = {
     ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".hdr", ".exr"
 };
 
+/// @brief std::tolower on a byte cast to unsigned char first: a plain char
+/// of a UTF-8 file name can be negative, which std::tolower does not accept.
+static char toLowerAscii(char c)
+{
+    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+}
+
 /// @brief Extracts the base name by removing known PBR suffixes.
 /// Returns the suffix role if found, or empty string + no role.
 static std::string extractBaseName(const std::string& stem, PbrRole& outRole)
 {
     std::string lower = stem;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    std::transform(lower.begin(), lower.end(), lower.begin(), toLowerAscii);
 
     for (const auto& [suffix, role] : PBR_SUFFIXES)
     {
@@ -132,9 +140,17 @@ void TextureViewerPanel::openTexture(std::shared_ptr<Texture> texture,
     m_mipLevel = -1;
     m_tileCount = 1;
 
-    // Compute max mip level
+    // Internal format (queried once: it never changes) and max mip level
+    m_internalFormat = 0;
     if (m_texture && m_texture->isLoaded())
     {
+        GLint prevBinding = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevBinding);
+        glBindTexture(GL_TEXTURE_2D, m_texture->getId());
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT,
+                                 &m_internalFormat);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevBinding));
+
         int maxDim = std::max(m_texture->getWidth(), m_texture->getHeight());
         m_maxMipLevel = static_cast<int>(std::floor(std::log2(static_cast<float>(maxDim))));
     }
@@ -454,6 +470,9 @@ void TextureViewerPanel::renderChannelView()
     glGetIntegerv(GL_VIEWPORT, prevViewport);
     GLint prevFbo;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    const GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
+    GLfloat prevClearColor[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
 
     // Bind FBO
     m_channelFbo->bind();
@@ -487,7 +506,7 @@ void TextureViewerPanel::renderChannelView()
     if (!m_texturePath.empty())
     {
         ext = std::filesystem::path(m_texturePath).extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+        std::transform(ext.begin(), ext.end(), ext.begin(), toLowerAscii);
     }
     if (ext == ".hdr" || ext == ".exr")
     {
@@ -511,6 +530,12 @@ void TextureViewerPanel::renderChannelView()
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
     glViewport(prevViewport[0], prevViewport[1],
                prevViewport[2], prevViewport[3]);
+    if (prevDepthTest == GL_TRUE)
+    {
+        glEnable(GL_DEPTH_TEST);
+    }
+    glClearColor(prevClearColor[0], prevClearColor[1],
+                 prevClearColor[2], prevClearColor[3]);
 }
 
 // ============================================================================
@@ -526,12 +551,8 @@ void TextureViewerPanel::drawMetadataSection()
 
         ImGui::Text("Resolution: %d x %d", w, h);
 
-        // Query internal format
-        GLuint texId = m_texture->getId();
-        glBindTexture(GL_TEXTURE_2D, texId);
-        GLint internalFormat = 0;
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT,
-                                  &internalFormat);
+        // Queried once in openTexture: the format never changes.
+        const GLint internalFormat = m_internalFormat;
 
         // Determine bytes per pixel from format
         int bpp = 4;  // default RGBA8
@@ -589,16 +610,21 @@ std::vector<PbrTextureGroup> TextureViewerPanel::detectPbrGroups(
 {
     std::unordered_map<std::string, PbrTextureGroup> groups;
 
+    // Every filesystem call takes an error_code: an I/O or permission error
+    // mid-listing ends the scan instead of throwing out of the editor.
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(directoryPath, ec))
+    for (std::filesystem::directory_iterator it(directoryPath, ec), end;
+         !ec && it != end; it.increment(ec))
     {
-        if (!entry.is_regular_file())
+        const std::filesystem::directory_entry& entry = *it;
+        std::error_code typeEc;
+        if (!entry.is_regular_file(typeEc))
         {
             continue;
         }
 
         std::string ext = entry.path().extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+        std::transform(ext.begin(), ext.end(), ext.begin(), toLowerAscii);
         if (TEXTURE_EXTENSIONS.find(ext) == TEXTURE_EXTENSIONS.end())
         {
             continue;

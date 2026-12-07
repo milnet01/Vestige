@@ -24,9 +24,21 @@ public:
     /// @param name Human-readable prefab name (used as filename).
     /// @param resources ResourceManager for resolving resource references.
     /// @param assetsPath Path to the assets/ directory.
+    /// @param overwrite Replace a prefab already saved under the same file
+    ///        name. When false, the save takes the first free "name (N)".
+    /// @param savedFileName If not null, receives the file name used, without
+    ///        ".json".
     /// @return True if save succeeded.
     bool savePrefab(const Entity& entity, const std::string& name,
-                    const ResourceManager& resources, const std::string& assetsPath);
+                    const ResourceManager& resources, const std::string& assetsPath,
+                    bool overwrite = false, std::string* savedFileName = nullptr);
+
+    /// @brief Turns a prefab name into a safe file name (without ".json"):
+    ///        path, wildcard and control characters become '_', leading and
+    ///        trailing dots and spaces go, and a Windows device name (CON,
+    ///        NUL, COM1...) gets a '_' after it.
+    /// @return The file name, or empty when nothing safe is left.
+    static std::string sanitizeFileName(const std::string& name);
 
     /// @brief Loads a prefab from a JSON file and instantiates it into the scene.
     /// @param filePath Full path to the prefab .json file.

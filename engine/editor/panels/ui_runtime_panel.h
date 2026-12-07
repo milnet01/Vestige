@@ -20,9 +20,8 @@
 ///                 editor can drive the state machine manually.
 ///   - **Menus** — rebuild a preview of MainMenu / Pause / Settings
 ///                 using the real menu prefabs into an editor-owned
-///                 canvas. An offscreen render path composites the
-///                 preview into the panel (signed off 2026-04-21 to
-///                 keep the live scene clean).
+///                 canvas, shown as a text readout of its elements.
+///                 Compositing the preview as an image is pending.
 ///   - **HUD**   — toggle each default-HUD element's visibility
 ///                 (crosshair / FPS counter / interaction anchor /
 ///                 notification stack).
@@ -152,6 +151,16 @@ public:
     ///        inside the `HUD` tab draw path — the panel merely
     ///        stores the preference.
     void setHudElementVisible(HudElement element, bool visible);
+
+    /// @brief Reads each HUD element's visibility from the live root
+    ///        canvas into the toggles, so the checkboxes show what is on
+    ///        screen. No-op unless the root screen is `Playing`.
+    void syncHudTogglesFrom(UISystem& uiSystem);
+
+    /// @brief Sets one HUD element's toggle and writes only that element
+    ///        to the live root canvas, leaving the others as they are.
+    ///        The toggle is stored even when the root is not `Playing`.
+    void applyHudToggle(UISystem& uiSystem, HudElement element, bool visible);
 
     /// @brief Writes every `m_hudVisible[i]` onto the `uiSystem`'s
     ///        root canvas's top-level elements. No-op when the root

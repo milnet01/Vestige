@@ -19,6 +19,7 @@
 #include "editor/tools/roof_tool.h"
 #include "editor/tools/stair_tool.h"
 #include "editor/command_history.h"
+#include "editor/entity_factory.h"
 #include "gl_test_fixture.h"
 #include "resource/resource_manager.h"
 #include "scene/entity.h"
@@ -142,15 +143,6 @@ TEST(WallToolTest, DefaultParameters)
     EXPECT_FLOAT_EQ(tool.thickness, 0.2f);
 }
 
-TEST(WallToolTest, ParametersModifiable)
-{
-    WallTool tool;
-    tool.height = 5.0f;
-    tool.thickness = 0.4f;
-    EXPECT_FLOAT_EQ(tool.height, 5.0f);
-    EXPECT_FLOAT_EQ(tool.thickness, 0.4f);
-}
-
 TEST(WallToolTest, DoubleActivateStaysInWaitingStart)
 {
     WallTool tool;
@@ -239,24 +231,6 @@ TEST(RoomToolTest, DefaultParameters)
     EXPECT_FALSE(tool.includeCeiling);
 }
 
-TEST(RoomToolTest, ParametersModifiable)
-{
-    RoomTool tool;
-    tool.roomWidth = 6.0f;
-    tool.roomDepth = 8.0f;
-    tool.roomHeight = 4.0f;
-    tool.wallThickness = 0.3f;
-    tool.includeFloor = false;
-    tool.includeCeiling = true;
-
-    EXPECT_FLOAT_EQ(tool.roomWidth, 6.0f);
-    EXPECT_FLOAT_EQ(tool.roomDepth, 8.0f);
-    EXPECT_FLOAT_EQ(tool.roomHeight, 4.0f);
-    EXPECT_FLOAT_EQ(tool.wallThickness, 0.3f);
-    EXPECT_FALSE(tool.includeFloor);
-    EXPECT_TRUE(tool.includeCeiling);
-}
-
 // =============================================================================
 // CutoutTool — tool-specific tests
 // =============================================================================
@@ -277,29 +251,26 @@ TEST(CutoutToolTest, DefaultParameters)
     EXPECT_FLOAT_EQ(tool.xPosition, 0.5f);
 }
 
-TEST(CutoutToolTest, ParametersModifiable)
+class CutoutToolDialogTest : public Vestige::Test::GLTestFixture
 {
-    CutoutTool tool;
-    tool.openingType = CutoutTool::OpeningType::WINDOW;
-    tool.openingWidth = 1.2f;
-    tool.openingHeight = 1.0f;
-    tool.sillHeight = 0.9f;
-    tool.xPosition = 0.3f;
+};
 
-    EXPECT_EQ(tool.openingType, CutoutTool::OpeningType::WINDOW);
-    EXPECT_FLOAT_EQ(tool.openingWidth, 1.2f);
-    EXPECT_FLOAT_EQ(tool.openingHeight, 1.0f);
-    EXPECT_FLOAT_EQ(tool.sillHeight, 0.9f);
-    EXPECT_FLOAT_EQ(tool.xPosition, 0.3f);
-}
-
-TEST(CutoutToolTest, ShowingDialogOnlyInConfigureState)
+TEST_F(CutoutToolDialogTest, ShowingDialogOnlyInConfigureState_T04)
 {
+    ResourceManager resources;
+    Scene scene;
+    Entity* wall = EntityFactory::createWall(scene, resources, glm::vec3(0.0f));
+    ASSERT_NE(wall, nullptr);
+
     CutoutTool tool;
     EXPECT_FALSE(tool.showingDialog());
 
     tool.activate();
     EXPECT_FALSE(tool.showingDialog()); // SELECT_WALL, not CONFIGURE
+
+    tool.selectWall(wall->getId(), scene);
+    ASSERT_EQ(tool.getState(), CutoutTool::State::CONFIGURE);
+    EXPECT_TRUE(tool.showingDialog());
 
     tool.cancel();
     EXPECT_FALSE(tool.showingDialog());
@@ -340,22 +311,6 @@ TEST(RoofToolTest, DefaultParameters)
     EXPECT_FLOAT_EQ(tool.overhang, 0.3f);
 }
 
-TEST(RoofToolTest, ParametersModifiable)
-{
-    RoofTool tool;
-    tool.roofType = RoofType::SHED;
-    tool.roofWidth = 6.0f;
-    tool.roofDepth = 8.0f;
-    tool.peakHeight = 2.0f;
-    tool.overhang = 0.5f;
-
-    EXPECT_EQ(tool.roofType, RoofType::SHED);
-    EXPECT_FLOAT_EQ(tool.roofWidth, 6.0f);
-    EXPECT_FLOAT_EQ(tool.roofDepth, 8.0f);
-    EXPECT_FLOAT_EQ(tool.peakHeight, 2.0f);
-    EXPECT_FLOAT_EQ(tool.overhang, 0.5f);
-}
-
 // =============================================================================
 // StairTool — tool-specific tests
 // =============================================================================
@@ -392,28 +347,6 @@ TEST(StairToolTest, DefaultParameters)
     EXPECT_FLOAT_EQ(tool.innerRadius, 0.3f);
     EXPECT_FLOAT_EQ(tool.outerRadius, 1.5f);
     EXPECT_FLOAT_EQ(tool.totalAngle, 360.0f);
-}
-
-TEST(StairToolTest, ParametersModifiable)
-{
-    StairTool tool;
-    tool.stairType = StairType::SPIRAL;
-    tool.totalHeight = 5.0f;
-    tool.stepHeight = 0.2f;
-    tool.stepDepth = 0.3f;
-    tool.width = 1.2f;
-    tool.innerRadius = 0.5f;
-    tool.outerRadius = 2.0f;
-    tool.totalAngle = 720.0f;
-
-    EXPECT_EQ(tool.stairType, StairType::SPIRAL);
-    EXPECT_FLOAT_EQ(tool.totalHeight, 5.0f);
-    EXPECT_FLOAT_EQ(tool.stepHeight, 0.2f);
-    EXPECT_FLOAT_EQ(tool.stepDepth, 0.3f);
-    EXPECT_FLOAT_EQ(tool.width, 1.2f);
-    EXPECT_FLOAT_EQ(tool.innerRadius, 0.5f);
-    EXPECT_FLOAT_EQ(tool.outerRadius, 2.0f);
-    EXPECT_FLOAT_EQ(tool.totalAngle, 720.0f);
 }
 
 // 3D_E-0874: the panel's step count is the count the builder makes.

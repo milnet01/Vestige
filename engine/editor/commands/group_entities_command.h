@@ -2,14 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /// @file group_entities_command.h
-/// @brief Phase 10.9 Slice 12 Ed7 — undoable Ctrl+G entity grouping.
-///
-/// Pre-Ed7 the Group action called `EntityActions::groupEntities` and
-/// then `m_fileMenu.markDirty()` directly, bypassing CommandHistory
-/// entirely. That meant:
-///   (a) Ctrl+Z couldn't undo a group.
-///   (b) `markDirty()` stuck forever — even an exhaustive undo of every
-///       command in history left the editor reporting unsaved changes.
+/// @brief Undoable Ctrl+G entity grouping.
 ///
 /// This command threads the create-group + reparent-children +
 /// adjust-local-positions mutation through the standard
@@ -51,7 +44,7 @@ public:
 
     /// @brief ID of the created group entity (valid after first execute,
     ///        zero before). Stays valid across undo/redo because the
-    ///        execute path stashes the detached entity rather than
+    ///        undo path stashes the detached entity rather than
     ///        deleting it.
     uint32_t getGroupId() const { return m_groupId; }
 

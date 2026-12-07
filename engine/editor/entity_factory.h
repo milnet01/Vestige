@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
@@ -15,6 +16,16 @@ namespace Vestige
 class Entity;
 class Scene;
 class ResourceManager;
+struct ParticleEmitterConfig;
+
+/// @brief One particle preset: its id for createParticlePreset, its Create
+///        menu label (also the spawned entity's name) and its config maker.
+struct ParticlePresetInfo
+{
+    const char* id;
+    const char* label;
+    ParticleEmitterConfig (*make)();
+};
 
 /// @brief Static factory for creating entities from the editor Create menu.
 /// Each method creates an entity, positions it, attaches relevant components,
@@ -64,8 +75,13 @@ public:
     /// @brief Creates an entity with a ParticleEmitterComponent (default upward fountain).
     static Entity* createParticleEmitter(Scene& scene, const glm::vec3& position);
 
+    /// @brief The particle presets, in Create menu order. The one list both the
+    ///        menu and createParticlePreset read.
+    static const std::vector<ParticlePresetInfo>& particlePresets();
+
     /// @brief Creates a particle emitter from a named preset.
-    /// @param presetName One of: "torch", "candle", "campfire", "smoke", "dust", "incense", "sparks"
+    /// @param presetName An id from particlePresets().
+    /// @return The new entity, or nullptr (logged) for an unknown id.
     static Entity* createParticlePreset(Scene& scene, const glm::vec3& position,
                                         const std::string& presetName);
 
@@ -91,7 +107,7 @@ public:
     /// @brief Creates a gable roof (4m x 4m, 1.5m peak).
     static Entity* createRoof(Scene& scene, ResourceManager& resources, const glm::vec3& position);
 
-    /// @brief Creates a straight staircase (3m height, 10 steps, 1m wide).
+    /// @brief Creates a straight staircase (3m height, 17 steps, 1m wide).
     static Entity* createStairs(Scene& scene, ResourceManager& resources,
                                  const glm::vec3& position);
 

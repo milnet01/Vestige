@@ -39,6 +39,10 @@ struct AnimationCurve
     /// @brief Ensures keyframes are sorted by time.
     void sort();
 
+    /// @brief Where a tracked index lands after keyframe `removed` is erased:
+    ///        -1 if it was the removed one, one lower if it came after it.
+    static int indexAfterRemoval(int index, int removed);
+
     /// @brief Serializes the curve to JSON.
     nlohmann::json toJson() const;
 

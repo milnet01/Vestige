@@ -196,7 +196,7 @@ void BrushTool::endStroke(FoliageManager& manager, CommandHistory& history)
         if (!m_strokeRemoved.empty())
         {
             subCommands.push_back(std::make_unique<PaintFoliageCommand>(
-                manager, std::vector<FoliageInstanceRef>{}, m_strokeRemoved));
+                manager, std::vector<FoliageInstanceRef>{}, std::move(m_strokeRemoved)));
         }
         if (!m_scatterRemoved.empty())
         {
@@ -214,7 +214,7 @@ void BrushTool::endStroke(FoliageManager& manager, CommandHistory& history)
     else if (m_strokeMode == Mode::FOLIAGE && !m_strokeAdded.empty())
     {
         subCommands.push_back(std::make_unique<PaintFoliageCommand>(
-            manager, m_strokeAdded, std::vector<FoliageInstanceRef>{}));
+            manager, std::move(m_strokeAdded), std::vector<FoliageInstanceRef>{}));
     }
     else if (m_strokeMode == Mode::SCATTER && !m_scatterAdded.empty())
     {

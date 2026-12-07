@@ -12,9 +12,12 @@
 #include "resource/resource_manager.h"
 #include "renderer/material.h"
 #include "utils/procedural_mesh.h"
+#include "renderer/debug_draw.h"
 #include "core/logger.h"
 
 #include <imgui.h>
+
+#include <algorithm>
 
 #include <memory>
 #include <string>
@@ -88,10 +91,11 @@ void RoomTool::drawDimensionDialog(Scene& scene, ResourceManager& resources,
         ImGui::Text("Room Dimensions");
         ImGui::Separator();
 
-        ImGui::DragFloat("Width (m)", &roomWidth, 0.1f, 0.5f, 50.0f, "%.1f");
-        ImGui::DragFloat("Depth (m)", &roomDepth, 0.1f, 0.5f, 50.0f, "%.1f");
-        ImGui::DragFloat("Height (m)", &roomHeight, 0.1f, 0.5f, 20.0f, "%.1f");
-        ImGui::DragFloat("Wall Thickness (m)", &wallThickness, 0.01f, 0.05f, 1.0f, "%.2f");
+        ImGui::DragFloat("Width (m)", &roomWidth, 0.1f, 0.5f, 50.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Depth (m)", &roomDepth, 0.1f, 0.5f, 50.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Height (m)", &roomHeight, 0.1f, 0.5f, 20.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Wall Thickness (m)", &wallThickness, 0.01f, 0.05f, 1.0f, "%.2f",
+                         ImGuiSliderFlags_AlwaysClamp);
 
         ImGui::Separator();
         ImGui::Checkbox("Include Floor", &includeFloor);
@@ -121,14 +125,63 @@ void RoomTool::drawDimensionDialog(Scene& scene, ResourceManager& resources,
     ImGui::End();
 }
 
-void RoomTool::queueDebugDraw() const
+std::vector<glm::vec3> RoomTool::getPreviewSegments(const glm::vec3& center) const
 {
-    // No preview visualization for room tool
+    const float halfW = roomWidth * 0.5f;
+    const float halfD = roomDepth * 0.5f;
+
+    const glm::vec3 base[4] = {
+        center + glm::vec3(-halfW, 0.0f, -halfD),
+        center + glm::vec3(halfW, 0.0f, -halfD),
+        center + glm::vec3(halfW, 0.0f, halfD),
+        center + glm::vec3(-halfW, 0.0f, halfD),
+    };
+    const glm::vec3 rise(0.0f, roomHeight, 0.0f);
+
+    std::vector<glm::vec3> segments;
+    segments.reserve(24);
+    for (int i = 0; i < 4; ++i)
+    {
+        const glm::vec3& a = base[i];
+        const glm::vec3& b = base[(i + 1) % 4];
+        segments.push_back(a);          // floor edge
+        segments.push_back(b);
+        segments.push_back(a + rise);   // top edge
+        segments.push_back(b + rise);
+        segments.push_back(a);          // corner post
+        segments.push_back(a + rise);
+    }
+    return segments;
+}
+
+void RoomTool::queueDebugDraw(const glm::vec3& currentHit) const
+{
+    if (m_state != State::WAITING_CORNER)
+    {
+        return;
+    }
+
+    const glm::vec3 color(0.0f, 1.0f, 1.0f);  // Cyan, like the wall preview
+    const std::vector<glm::vec3> segments = getPreviewSegments(currentHit);
+    for (size_t i = 0; i + 1 < segments.size(); i += 2)
+    {
+        DebugDraw::line(segments[i], segments[i + 1], color);
+    }
+}
+
+void RoomTool::clampParameters()
+{
+    roomWidth     = std::clamp(roomWidth, 0.5f, 50.0f);
+    roomDepth     = std::clamp(roomDepth, 0.5f, 50.0f);
+    roomHeight    = std::clamp(roomHeight, 0.5f, 20.0f);
+    wallThickness = std::clamp(wallThickness, 0.05f, 1.0f);
 }
 
 Entity* RoomTool::createRoom(const glm::vec3& position, Scene& scene,
                              ResourceManager& resources, CommandHistory& history)
 {
+    // A typed negative size built a room the loader refuses (3D_E-1272).
+    clampParameters();
     float halfW = roomWidth * 0.5f;
     float halfD = roomDepth * 0.5f;
 

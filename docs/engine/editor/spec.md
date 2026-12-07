@@ -442,7 +442,7 @@ The user is partially sighted (project memory). The editor is the engine's large
 
 **Reduced motion.** The `EditorCamera::focusOn` smoothed transition + the notification overlay's fade are the only motion in the editor. Both must respect `Settings::accessibility.reducedMotion` — the editor's smoothing is currently unconditional (Open Q3); the runtime camera-shake and post-process motion-blur paths already gate on the same flag.
 
-**Photosensitive safety.** No flashing or strobing in the editor itself. `BrushPreviewRenderer`'s pulse is a slow sin curve (≤ 1 Hz) well below the photosensitive cap (`PhotosensitiveSafetyWire::maxStrobeHz = 2.0`).
+**Photosensitive safety.** No flashing or strobing in the editor itself. `BrushPreviewRenderer` draws a steady outline that does not pulse.
 
 **Gamepad support.** ImGui's `ImGuiConfigFlags_NavEnableGamepad` is enabled — the editor is fully drivable with an Xbox / PS controller (CLAUDE.md hardware target). The First-Person Controller's gamepad bindings are reused in PLAY mode unchanged.
 

@@ -780,11 +780,13 @@ static void drawTextureSlot(const char* label,
             "Nearest", "Linear", "Trilinear",
             "Anisotropic 4x", "Anisotropic 8x", "Anisotropic 16x"
         };
+        static_assert(static_cast<int>(TextureFilterMode::ANISOTROPIC_16X) + 1 == IM_ARRAYSIZE(filterNames),
+                      "filterNames must list every TextureFilterMode");
         int filterIndex = static_cast<int>(texture->getFilterMode());
         ImGui::SetNextItemWidth(140.0f);
         char comboId[64];
         std::snprintf(comboId, sizeof(comboId), "Filter##%s", label);
-        if (ImGui::Combo(comboId, &filterIndex, filterNames, 6))
+        if (ImGui::Combo(comboId, &filterIndex, filterNames, IM_ARRAYSIZE(filterNames)))
         {
             // One undo step per pick (3D_E-1076). The texture is shared, so
             // the step holds it weakly and does nothing once it is gone.
@@ -891,8 +893,10 @@ void InspectorPanel::drawMaterial(Material& material)
 
     // Material type selector
     const char* typeLabels[] = { "Blinn-Phong", "PBR" };
+    static_assert(static_cast<int>(MaterialType::PBR) + 1 == IM_ARRAYSIZE(typeLabels),
+                  "typeLabels must list every MaterialType");
     int typeIndex = static_cast<int>(material.getType());
-    if (ImGui::Combo("Type", &typeIndex, typeLabels, 2))
+    if (ImGui::Combo("Type", &typeIndex, typeLabels, IM_ARRAYSIZE(typeLabels)))
     {
         material.setType(static_cast<MaterialType>(typeIndex));
     }
@@ -912,8 +916,10 @@ void InspectorPanel::drawMaterial(Material& material)
     drawMaterialTransparency(material);
 
     // --- Material Preview ---
-    // Mark preview dirty if any inspector widget was modified this frame
-    if (ImGui::IsAnyItemActive() || ImGui::IsItemDeactivated())
+    // Mark the preview dirty only while a widget in the material group is held
+    // (or just released), not for a drag elsewhere in the UI. The watch holds
+    // last frame's state, so the first held frame redraws one frame late.
+    if (m_materialWatch.active() || ImGui::IsItemDeactivated())
     {
         m_materialPreview.markDirty();
     }
@@ -1138,8 +1144,10 @@ void InspectorPanel::drawMaterialTransparency(Material& material)
     if (ImGui::CollapsingHeader("Transparency"))
     {
         const char* modeLabels[] = { "Opaque", "Mask", "Blend" };
+        static_assert(static_cast<int>(AlphaMode::BLEND) + 1 == IM_ARRAYSIZE(modeLabels),
+                      "modeLabels must list every AlphaMode");
         int modeIndex = static_cast<int>(material.getAlphaMode());
-        if (ImGui::Combo("Alpha Mode", &modeIndex, modeLabels, 3))
+        if (ImGui::Combo("Alpha Mode", &modeIndex, modeLabels, IM_ARRAYSIZE(modeLabels)))
         {
             material.setAlphaMode(static_cast<AlphaMode>(modeIndex));
         }
@@ -1292,7 +1300,9 @@ void InspectorPanel::drawCameraComponent(Entity& entity)
     // Projection type
     int projType = static_cast<int>(comp->projectionType);
     const char* projNames[] = {"Perspective", "Orthographic"};
-    const bool projChanged = ImGui::Combo("Projection", &projType, projNames, 2);
+    static_assert(static_cast<int>(ProjectionType::ORTHOGRAPHIC) + 1 == IM_ARRAYSIZE(projNames),
+                  "projNames must list every ProjectionType");
+    const bool projChanged = ImGui::Combo("Projection", &projType, projNames, IM_ARRAYSIZE(projNames));
     tr.track(projChanged);
     if (projChanged)
     {
@@ -1571,18 +1581,93 @@ void InspectorPanel::drawEmissiveLight(Entity& entity)
 // Particle Emitter
 // ---------------------------------------------------------------------------
 
+namespace
+{
+
+bool sameGradient(const ColorGradient& a, const ColorGradient& b)
+{
+    if (a.stops.size() != b.stops.size())
+    {
+        return false;
+    }
+    for (size_t i = 0; i < a.stops.size(); ++i)
+    {
+        if (a.stops[i].position != b.stops[i].position || a.stops[i].color != b.stops[i].color)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool sameCurve(const AnimationCurve& a, const AnimationCurve& b)
+{
+    if (a.keyframes.size() != b.keyframes.size())
+    {
+        return false;
+    }
+    for (size_t i = 0; i < a.keyframes.size(); ++i)
+    {
+        if (a.keyframes[i].time != b.keyframes[i].time
+            || a.keyframes[i].value != b.keyframes[i].value)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Field-by-field equality; the config has no operator==.
+bool sameParticleConfig(const ParticleEmitterConfig& a, const ParticleEmitterConfig& b)
+{
+    return a.emissionRate == b.emissionRate
+        && a.maxParticles == b.maxParticles
+        && a.looping == b.looping
+        && a.duration == b.duration
+        && a.startLifetimeMin == b.startLifetimeMin
+        && a.startLifetimeMax == b.startLifetimeMax
+        && a.startSpeedMin == b.startSpeedMin
+        && a.startSpeedMax == b.startSpeedMax
+        && a.startSizeMin == b.startSizeMin
+        && a.startSizeMax == b.startSizeMax
+        && a.startColor == b.startColor
+        && a.gravity == b.gravity
+        && a.shape == b.shape
+        && a.shapeRadius == b.shapeRadius
+        && a.shapeConeAngle == b.shapeConeAngle
+        && a.shapeBoxSize == b.shapeBoxSize
+        && a.useColorOverLifetime == b.useColorOverLifetime
+        && sameGradient(a.colorOverLifetime, b.colorOverLifetime)
+        && a.useSizeOverLifetime == b.useSizeOverLifetime
+        && sameCurve(a.sizeOverLifetime, b.sizeOverLifetime)
+        && a.useSpeedOverLifetime == b.useSpeedOverLifetime
+        && sameCurve(a.speedOverLifetime, b.speedOverLifetime)
+        && a.blendMode == b.blendMode
+        && a.texturePath == b.texturePath
+        && a.emitsLight == b.emitsLight
+        && a.lightColor == b.lightColor
+        && a.lightRange == b.lightRange
+        && a.lightIntensity == b.lightIntensity
+        && a.flickerSpeed == b.flickerSpeed;
+}
+
+} // namespace
+
 /// @brief Helper that captures config before edit, then pushes an undo command if changed.
 /// Usage: call before ImGui widget, then after, check if configBefore != configAfter.
-static void pushParticleUndo(CommandHistory* history, Scene* scene, uint32_t entityId,
-                             const ParticleEmitterConfig& oldConfig,
-                             const ParticleEmitterConfig& newConfig,
-                             const char* propertyName)
+void pushParticleUndo(CommandHistory* history, Scene* scene, uint32_t entityId,
+                      const ParticleEmitterConfig& oldConfig,
+                      const ParticleEmitterConfig& newConfig,
+                      const char* propertyName)
 {
     if (!history || !scene)
     {
         return;
     }
-    // Only push if something actually changed (compare key fields for the given property)
+    if (sameParticleConfig(oldConfig, newConfig))
+    {
+        return;  // a drag that ended on its starting value
+    }
     history->execute(
         std::make_unique<ParticlePropertyCommand>(
             *scene, entityId, oldConfig, newConfig, propertyName));
@@ -1683,7 +1768,9 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
         EditTracker tr;
         const char* shapeNames[] = {"Point", "Sphere", "Cone", "Box"};
         int shapeIdx = static_cast<int>(cfg.shape);
-        bool comboChanged = ImGui::Combo("Type", &shapeIdx, shapeNames, 4);
+        static_assert(static_cast<int>(ParticleEmitterConfig::Shape::BOX) + 1 == IM_ARRAYSIZE(shapeNames),
+                      "shapeNames must list every particle emission Shape");
+        bool comboChanged = ImGui::Combo("Type", &shapeIdx, shapeNames, IM_ARRAYSIZE(shapeNames));
         if (comboChanged)
         {
             cfg.shape = static_cast<ParticleEmitterConfig::Shape>(shapeIdx);
@@ -1793,14 +1880,17 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
         EditTracker tr;
         const char* blendNames[] = {"Additive", "Alpha Blend"};
         int blendIdx = static_cast<int>(cfg.blendMode);
-        bool comboChanged = ImGui::Combo("Blend Mode", &blendIdx, blendNames, 2);
+        static_assert(static_cast<int>(ParticleEmitterConfig::BlendMode::ALPHA_BLEND) + 1
+                          == IM_ARRAYSIZE(blendNames),
+                      "blendNames must list every particle BlendMode");
+        bool comboChanged = ImGui::Combo("Blend Mode", &blendIdx, blendNames, IM_ARRAYSIZE(blendNames));
         if (comboChanged)
         {
             cfg.blendMode = static_cast<ParticleEmitterConfig::BlendMode>(blendIdx);
         }
         tr.track(comboChanged);
 
-        // Texture path (read-only display for now, browse in 5E-3)
+        // Texture path (read-only display; the inspector has no texture browser yet)
         if (!cfg.texturePath.empty())
         {
             ImGui::Text("Texture: %s", cfg.texturePath.c_str());
@@ -1972,14 +2062,59 @@ void InspectorPanel::drawAudioSource(Entity& entity)
 // Ed2 — Water Surface: push helper
 // ---------------------------------------------------------------------------
 
-static void pushWaterSurfaceUndo(CommandHistory* history, Scene* scene,
-                                 uint32_t entityId,
-                                 const WaterSurfaceConfig& before,
-                                 const WaterSurfaceConfig& after)
+namespace
+{
+
+/// Field-by-field equality; the config has no operator==.
+bool sameWaterConfig(const WaterSurfaceConfig& a, const WaterSurfaceConfig& b)
+{
+    for (int i = 0; i < WaterSurfaceConfig::MAX_WAVES; ++i)
+    {
+        const WaterSurfaceConfig::Wave& wa = a.waves[i];
+        const WaterSurfaceConfig::Wave& wb = b.waves[i];
+        if (wa.amplitude != wb.amplitude || wa.wavelength != wb.wavelength
+            || wa.speed != wb.speed || wa.direction != wb.direction)
+        {
+            return false;
+        }
+    }
+    return a.width == b.width
+        && a.depth == b.depth
+        && a.gridResolution == b.gridResolution
+        && a.numWaves == b.numWaves
+        && a.shallowColor == b.shallowColor
+        && a.deepColor == b.deepColor
+        && a.depthDistance == b.depthDistance
+        && a.turbidity == b.turbidity
+        && a.refractionStrength == b.refractionStrength
+        && a.normalStrength == b.normalStrength
+        && a.dudvStrength == b.dudvStrength
+        && a.flowSpeed == b.flowSpeed
+        && a.specularPower == b.specularPower
+        && a.windDrivenAmplitude == b.windDrivenAmplitude
+        && a.causticsEnabled == b.causticsEnabled
+        && a.causticsIntensity == b.causticsIntensity
+        && a.causticsScale == b.causticsScale
+        && a.qualityTier == b.qualityTier
+        && a.reflectionMode == b.reflectionMode
+        && a.reflectionResolutionScale == b.reflectionResolutionScale
+        && a.refractionEnabled == b.refractionEnabled;
+}
+
+} // namespace
+
+void pushWaterSurfaceUndo(CommandHistory* history, Scene* scene,
+                          uint32_t entityId,
+                          const WaterSurfaceConfig& before,
+                          const WaterSurfaceConfig& after)
 {
     if (!history || !scene)
     {
         return;
+    }
+    if (sameWaterConfig(before, after))
+    {
+        return;  // a drag that ended on its starting value
     }
     history->execute(std::make_unique<ComponentPropertyCommand<WaterSurfaceConfig>>(
         before, after, "Change Water Surface property",
@@ -2026,7 +2161,9 @@ void InspectorPanel::drawWaterSurface(Entity& entity)
         // --- Reflection mode ---
         const char* reflModes[] = {"None", "Planar", "Cubemap"};
         int reflMode = static_cast<int>(config.reflectionMode);
-        bool reflChanged = ImGui::Combo("Reflection Mode", &reflMode, reflModes, 3);
+        static_assert(static_cast<int>(WaterReflectionMode::CUBEMAP) + 1 == IM_ARRAYSIZE(reflModes),
+                      "reflModes must list every WaterReflectionMode");
+        bool reflChanged = ImGui::Combo("Reflection Mode", &reflMode, reflModes, IM_ARRAYSIZE(reflModes));
         tr.track(reflChanged);
         if (reflChanged)
         {
@@ -2109,7 +2246,8 @@ void InspectorPanel::drawWaterSurface(Entity& entity)
         ImGui::Separator();
         ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "Quality");
         const char* qualityNames[] = {"Full", "Approximate", "Simple"};
-        tr.track(ImGui::Combo("Quality Tier", &config.qualityTier, qualityNames, 3));
+        tr.track(ImGui::Combo("Quality Tier", &config.qualityTier, qualityNames,
+                              IM_ARRAYSIZE(qualityNames)));
         if (ImGui::IsItemHovered())
         {
             ImGui::SetTooltip("Full: best visuals (6 caustic samples, 3-octave noise)\n"
@@ -2219,7 +2357,9 @@ void InspectorPanel::drawRigidBody(Entity& entity)
     // --- Shape type ---
     const char* shapeNames[] = {"Box", "Sphere", "Capsule", "Convex Hull", "Mesh"};
     int shapeIdx = static_cast<int>(rb->shapeType);
-    bool shapeChanged = ImGui::Combo("Shape", &shapeIdx, shapeNames, 5);
+    static_assert(static_cast<int>(CollisionShapeType::MESH) + 1 == IM_ARRAYSIZE(shapeNames),
+                  "shapeNames must list every CollisionShapeType");
+    bool shapeChanged = ImGui::Combo("Shape", &shapeIdx, shapeNames, IM_ARRAYSIZE(shapeNames));
     tr.track(shapeChanged);
     if (shapeChanged)
     {
@@ -2251,7 +2391,9 @@ void InspectorPanel::drawRigidBody(Entity& entity)
     // --- Motion type ---
     const char* motionNames[] = {"Static", "Dynamic", "Kinematic"};
     int motionIdx = static_cast<int>(rb->motionType);
-    bool motionChanged = ImGui::Combo("Motion Type", &motionIdx, motionNames, 3);
+    static_assert(static_cast<int>(BodyMotionType::KINEMATIC) + 1 == IM_ARRAYSIZE(motionNames),
+                  "motionNames must list every BodyMotionType");
+    bool motionChanged = ImGui::Combo("Motion Type", &motionIdx, motionNames, IM_ARRAYSIZE(motionNames));
     tr.track(motionChanged);
     if (motionChanged)
     {
@@ -2636,7 +2778,10 @@ void InspectorPanel::drawClothComponent(Entity& entity)
 
         const char* windQualityItems[] = { "Full", "Approximate", "Simple" };
         int windQuality = static_cast<int>(sim.getWindQuality());
-        bool wqChanged = ImGui::Combo("Wind Quality", &windQuality, windQualityItems, 3);
+        static_assert(static_cast<int>(ClothWindQuality::SIMPLE) + 1 == IM_ARRAYSIZE(windQualityItems),
+                      "windQualityItems must list every ClothWindQuality");
+        bool wqChanged = ImGui::Combo("Wind Quality", &windQuality, windQualityItems,
+                                      IM_ARRAYSIZE(windQualityItems));
         tr.track(wqChanged);
         if (wqChanged)
         {
@@ -2729,7 +2874,7 @@ void InspectorPanel::drawJoint(Entity& entity)
     }
     static const char* kTypes[] = {"Hinge", "Fixed", "Distance", "Point", "Slider"};
     int type = static_cast<int>(joint->type);
-    if (ImGui::Combo("Type", &type, kTypes, 5))
+    if (ImGui::Combo("Type", &type, kTypes, IM_ARRAYSIZE(kTypes)))
     {
         joint->type = static_cast<ConstraintType>(type);
     }
@@ -2757,7 +2902,9 @@ void InspectorPanel::drawIK(Entity& entity)
     }
     int mode = static_cast<int>(ik->mode);
     static const char* kModes[] = {"Two-bone", "Look-at"};
-    if (ImGui::Combo("Mode", &mode, kModes, 2))
+    static_assert(static_cast<int>(IKComponent::Mode::LOOK_AT) + 1 == IM_ARRAYSIZE(kModes),
+                  "kModes must list every IKComponent::Mode");
+    if (ImGui::Combo("Mode", &mode, kModes, IM_ARRAYSIZE(kModes)))
     {
         ik->mode = static_cast<IKComponent::Mode>(mode);
     }

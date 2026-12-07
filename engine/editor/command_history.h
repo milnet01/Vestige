@@ -52,20 +52,15 @@ public:
     /// @brief Records the current version as the saved state.
     void markSaved();
 
-    /// @brief Phase 10.9 Slice 12 Ed7 — flags the current state as
-    ///        differing from disk without pushing an actual command.
-    ///        Used for non-undoable scene loads (wizard apply, template
-    ///        apply) where the scene wholesale-replaced its contents:
-    ///        the wizard paths do not clear the history (only the
-    ///        file menu does), and `isDirty()` still needs to
-    ///        report true so the user is prompted to save before
-    ///        quitting.
+    /// @brief Flags the current state as differing from disk without
+    ///        pushing a command. Used for non-undoable scene loads (wizard
+    ///        apply, template apply, autosave recovery) that replace the
+    ///        scene wholesale, so `isDirty()` reports true and the user is
+    ///        asked to save before quitting.
     ///
-    /// Implemented as `m_savedVersionLost = true`: the dirty flag is
-    /// "sticky" until the next `markSaved()` (typically Save / Save As),
-    /// at which point it clears naturally. Mirrors the same
-    /// `m_savedVersionLost` mechanism that fires when an old saved
-    /// version falls off the trim window.
+    /// Sets `m_savedVersionLost`, the flag trimming sets when the saved
+    /// version falls off the history: dirty stays on until the next
+    /// `markSaved()` (Save / Save As).
     void markUnsavedChange();
 
     /// @brief Gets the command list (for the history panel).

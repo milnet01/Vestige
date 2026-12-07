@@ -110,6 +110,7 @@ private:
     // Texture being viewed
     std::shared_ptr<Texture> m_texture;
     std::string m_texturePath;
+    GLint m_internalFormat = 0;  ///< GL internal format, queried in openTexture.
 
     // View state
     float m_zoom = 1.0f;

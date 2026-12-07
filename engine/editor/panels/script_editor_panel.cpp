@@ -42,7 +42,33 @@ uintptr_t makePinId(uint32_t nodeId, size_t pinIndex, bool isInput)
            (isInput ? 1u : 0u);
 }
 
+/// @brief FNV-1a, 32-bit: stable across runs and platforms, unlike std::hash,
+/// because the keyed ids it builds are saved in the settings file.
+uint32_t stableHash32(const std::string& text)
+{
+    uint32_t hash = 2166136261u;
+    for (const char c : text)
+    {
+        hash ^= static_cast<unsigned char>(c);
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
 } // namespace
+
+uintptr_t ScriptEditorPanel::layoutNodeId(const std::string& layoutKey, uint32_t nodeId)
+{
+    // Node ids restart at 1 in every script, and one settings file holds
+    // every script's layout, so the editor id carries the script's key in
+    // the high 32 bits (pin ids are a separate id space).
+    return (static_cast<uintptr_t>(stableHash32(layoutKey)) << 32) | nodeId;
+}
+
+uintptr_t ScriptEditorPanel::editorNodeId(uint32_t nodeId) const
+{
+    return layoutNodeId(m_layoutKey, nodeId);
+}
 
 ScriptEditorPanel::ScriptEditorPanel()
     : m_openBrowser(ImGuiFileBrowserFlags_CloseOnEsc)
@@ -196,6 +222,7 @@ void ScriptEditorPanel::drawMenuBar()
             {
                 m_graph = buildGameplayTemplate(t);
                 m_currentPath.clear();
+                m_layoutKey = std::string("template:") + name;
                 m_dirty = true;
                 m_needsLayout = true;
             }
@@ -258,11 +285,11 @@ void ScriptEditorPanel::renderGraph()
             // serialized in NodeEditor.json, the library's LoadSettings
             // path restores it via CreateNode → UpdateNodeState before
             // we ever BeginNode — force-setting here would stomp it.
-            if (m_widget.hasPersistedPosition(node.id))
+            if (m_widget.hasPersistedPosition(editorNodeId(node.id)))
             {
                 continue;
             }
-            m_widget.setNodePosition(node.id, node.posX, node.posY);
+            m_widget.setNodePosition(editorNodeId(node.id), node.posX, node.posY);
         }
         m_needsLayout = false;
         // A different script is shown: its undrawable connections warn anew.
@@ -283,7 +310,7 @@ void ScriptEditorPanel::renderGraph()
     // properties editing, connection drag, and breakpoints.
     for (const auto& node : m_graph.nodes)
     {
-        m_widget.beginNode(node.id);
+        m_widget.beginNode(editorNodeId(node.id));
 
         const NodeTypeDescriptor* desc =
             m_registry ? m_registry->findNode(node.typeName) : nullptr;
@@ -391,6 +418,7 @@ void ScriptEditorPanel::newGraph()
 {
     m_graph = ScriptGraph{};
     m_currentPath.clear();
+    m_layoutKey = "untitled";
     m_dirty = false;
     m_needsLayout = true;
 }
@@ -409,6 +437,7 @@ bool ScriptEditorPanel::open(const std::string& path)
 
     m_graph = std::move(*loaded);
     m_currentPath = path;
+    m_layoutKey = "file:" + path;
     m_dirty = false;
     m_needsLayout = true;
     return true;

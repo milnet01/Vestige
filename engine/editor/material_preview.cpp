@@ -86,6 +86,18 @@ void MaterialPreview::render(const Material& material)
     GLint prevFbo;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
     const GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
+    // The clear colour, program and unit-0 texture below are the caller's too
+    // (CODING_STANDARDS section 31).
+    GLfloat prevClear[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
+    GLint prevProgram = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProgram);
+    GLint prevActiveUnit = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActiveUnit);
+    glActiveTexture(GL_TEXTURE0);
+    GLint prevTexture0 = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture0);
+    glActiveTexture(static_cast<GLenum>(prevActiveUnit));
 
     // Bind preview FBO
     m_fbo->bind();
@@ -151,6 +163,9 @@ void MaterialPreview::render(const Material& material)
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
     glViewport(prevViewport[0], prevViewport[1],
                prevViewport[2], prevViewport[3]);
+    glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
+    glUseProgram(static_cast<GLuint>(prevProgram));
+    glBindTextureUnit(0, static_cast<GLuint>(prevTexture0));
 
     m_dirty = false;
 }

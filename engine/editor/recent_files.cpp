@@ -24,8 +24,11 @@ void RecentFiles::load()
 {
     m_paths.clear();
 
+    // Error-code forms here and below: a path the process may not look at
+    // (EACCES, a name too long) must not stop the engine starting.
     fs::path storagePath = getStoragePath();
-    if (!fs::exists(storagePath))
+    std::error_code ec;
+    if (!fs::exists(storagePath, ec))
     {
         return;
     }
@@ -53,8 +56,9 @@ void RecentFiles::load()
 
         fs::path p(entry.get<std::string>());
 
-        // Prune entries for files that no longer exist
-        if (fs::exists(p))
+        // Prune entries for files that no longer exist or cannot be checked
+        std::error_code entryEc;
+        if (fs::exists(p, entryEc))
         {
             m_paths.push_back(p);
         }
@@ -142,7 +146,13 @@ const std::vector<std::filesystem::path>& RecentFiles::getPaths() const
 
 void RecentFiles::removePath(const std::filesystem::path& path)
 {
-    fs::path absPath = fs::absolute(path);
+    // As in addPath: the throwing fs::absolute would escape the ImGui frame.
+    std::error_code ec;
+    fs::path absPath = fs::absolute(path, ec);
+    if (ec)
+    {
+        absPath = path;
+    }
     m_paths.erase(
         std::remove(m_paths.begin(), m_paths.end(), absPath),
         m_paths.end());

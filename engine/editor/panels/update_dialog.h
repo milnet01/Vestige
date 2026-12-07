@@ -64,6 +64,18 @@ public:
     /// @brief Draw whichever window is showing. Call once per frame.
     void draw();
 
+    /// Width of one release-notes indent level, in pixels.
+    static constexpr float kNotesIndentPx = 16.0f;
+
+    /// @brief Indents a release-notes line by @a indent levels; level 0
+    ///        leaves the cursor where it is. Pair with unindentNotesLine.
+    static void indentNotesLine(int indent);
+    static void unindentNotesLine(int indent);
+
+    /// @brief The Update Failed window's first line: whether the new
+    ///        version was put in place before the failure.
+    static const char* failedHeadline(bool installed);
+
 private:
     enum class Stage
     {
@@ -97,6 +109,8 @@ private:
     bool m_manual = false;
     bool m_openPopup = false;
     std::string m_message;
+    /// The failure came after apply() replaced the program (relaunch failed).
+    bool m_installedBeforeFailure = false;
     Update::CheckResult m_offer;
     std::vector<Update::NotesLine> m_notes;
     std::unique_ptr<Update::IInstaller> m_installer;

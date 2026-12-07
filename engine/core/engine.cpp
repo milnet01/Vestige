@@ -1236,20 +1236,14 @@ bool Engine::initialize(const EngineConfig& config)
             case GLFW_KEY_F:
                 if (m_editor && m_editor->getMode() == EditorMode::EDIT)
                 {
-                    Scene* focusScene = m_sceneManager->getActiveScene();
-                    const Entity* selected = nullptr;
-                    if (focusScene)
-                    {
-                        selected = m_editor->getSelection().getPrimaryEntity(*focusScene);
-                    }
+                    const Entity* selected =
+                        m_editor->focusSelection(m_sceneManager->getActiveScene());
                     if (selected)
                     {
-                        m_editor->getEditorCamera()->focusOn(selected->getWorldPosition());
                         Logger::info("Editor camera: Focus on '" + selected->getName() + "'");
                     }
                     else
                     {
-                        m_editor->getEditorCamera()->focusOn(glm::vec3(0.0f, 0.5f, 0.0f));
                         Logger::info("Editor camera: Focus on scene center");
                     }
                 }
@@ -1957,6 +1951,10 @@ void Engine::run()
 
                     // Room tool (click mode)
                     RoomTool& roomTool = m_editor->getRoomTool();
+                    if (roomTool.getState() == RoomTool::State::WAITING_CORNER && hasHit)
+                    {
+                        roomTool.queueDebugDraw(hitPoint);
+                    }
                     if (roomTool.getState() == RoomTool::State::WAITING_CORNER
                         && clicked && hasHit)
                     {

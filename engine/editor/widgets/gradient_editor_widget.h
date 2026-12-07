@@ -5,6 +5,10 @@
 /// @brief ImGui widget for editing ColorGradient stops.
 #pragma once
 
+#include <glm/glm.hpp>
+
+#include <cstdint>
+
 namespace Vestige
 {
 
@@ -23,5 +27,11 @@ struct ColorGradient;
 /// @return True if the gradient was modified this frame.
 bool drawGradientEditor(const char* label, ColorGradient& gradient,
                         float width = 0.0f, float height = 30.0f);
+
+/// @brief Packs a gradient colour into the 32-bit value ImGui draws with
+///        (IM_COL32 order). Each channel is clamped to [0, 1] first, so an
+///        HDR or out-of-range stop colour cannot bleed into other channels;
+///        NaN counts as 0. `opaque` forces alpha to 255 (stop markers).
+std::uint32_t gradientColorToU32(const glm::vec4& color, bool opaque = false);
 
 } // namespace Vestige

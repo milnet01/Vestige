@@ -6,6 +6,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Vestige
@@ -37,6 +39,18 @@ public:
     /// @brief Gets the user-entered prefab name.
     const char* getPendingSavePrefabName() const { return m_prefabNameBuffer; }
 
+    /// @brief Text tag for an entity's state, so state is never shown by colour alone.
+    /// Highest-priority state wins: inactive, hidden, light, emissive, mesh.
+    /// Returns "" for a plain entity.
+    static const char* entityStateTag(bool active, bool visible, bool light,
+                                      bool emissive, bool mesh);
+
+    /// @brief Tooltip for the visibility toggle button, given the current state.
+    static const char* visibilityTooltip(bool visible);
+
+    /// @brief Tooltip for the lock toggle button, given the current state.
+    static const char* lockTooltip(bool locked);
+
     /// @brief Clears the pending save-as-prefab state (called after processing).
     void clearPendingSavePrefab()
     {
@@ -51,6 +65,10 @@ private:
 
     // Search filter
     char m_searchBuffer[256] = {};
+    /// Lower-cased filter and per-entity match results, rebuilt every frame so
+    /// each entity is matched once (a subtree is not re-walked at every level).
+    std::string m_filterLower;
+    mutable std::unordered_map<uint32_t, bool> m_filterMemo;
 
     // Rename state
     uint32_t m_renamingEntityId = 0;

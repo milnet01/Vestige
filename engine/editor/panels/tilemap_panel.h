@@ -13,6 +13,7 @@
 /// Auto-tiling and multi-tile brushes are Phase 18 polish.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace Vestige
@@ -46,6 +47,14 @@ public:
 
     /// @brief Erases a single cell on the active layer.
     bool eraseCell(TilemapComponent& tilemap, int col, int row);
+
+    /// Largest width or height the panel's resize fields accept. Bigger
+    /// layers are one allocation of width x height cells and can stall
+    /// or exhaust memory.
+    static constexpr int MAX_LAYER_DIMENSION = 4096;
+
+    /// @brief A typed layer width or height, clamped to [0, MAX_LAYER_DIMENSION].
+    static int clampLayerDimension(int cells);
 
 private:
     bool m_visible = false;

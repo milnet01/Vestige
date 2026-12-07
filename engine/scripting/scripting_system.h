@@ -16,6 +16,11 @@
 namespace Vestige
 {
 
+/// @brief Registers every built-in node family into @a registry. The one list
+///        of families: ScriptingSystem and the editor's node palette both
+///        call it, so a new family appears in both.
+void registerAllNodeTypes(NodeTypeRegistry& registry);
+
 /// @brief Domain system that manages visual script lifecycle and execution.
 ///
 /// Responsibilities:

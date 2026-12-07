@@ -13,10 +13,15 @@
 #include <imgui.h>
 
 #include <algorithm>
-#include <cstdio>
+#include <string>
 
 namespace Vestige
 {
+
+int TilemapPanel::clampLayerDimension(int cells)
+{
+    return std::clamp(cells, 0, MAX_LAYER_DIMENSION);
+}
 
 bool TilemapPanel::paintCell(TilemapComponent& tilemap, int col, int row)
 {
@@ -70,14 +75,14 @@ void TilemapPanel::draw(Scene* scene, Selection* selection)
     ImGui::Text("Layers (%zu)", tilemap->layers.size());
     for (std::size_t i = 0; i < tilemap->layers.size(); ++i)
     {
-        char label[64];
-        std::snprintf(label, sizeof(label), "%s##layer_%zu",
-                      tilemap->layers[i].name.c_str(), i);
+        // The id comes from the index, so long names cannot truncate it away.
+        ImGui::PushID(static_cast<int>(i));
         const bool selected = (i == m_activeLayer);
-        if (ImGui::Selectable(label, selected))
+        if (ImGui::Selectable(tilemap->layers[i].name.c_str(), selected))
         {
             m_activeLayer = i;
         }
+        ImGui::PopID();
     }
     if (ImGui::Button("Add Layer"))
     {
@@ -102,7 +107,7 @@ void TilemapPanel::draw(Scene* scene, Selection* selection)
         if (ImGui::InputInt("Height", &h)) { resized = true; }
         if (resized)
         {
-            layer.resize(std::max(0, w), std::max(0, h));
+            layer.resize(clampLayerDimension(w), clampLayerDimension(h));
         }
     }
 
@@ -111,14 +116,15 @@ void TilemapPanel::draw(Scene* scene, Selection* selection)
     ImGui::Text("Tile palette");
     for (std::size_t i = 1; i < tilemap->tileDefs.size(); ++i)
     {
-        char label[64];
-        std::snprintf(label, sizeof(label), "%zu: %s##tile_%zu",
-                      i, tilemap->tileDefs[i].atlasFrameName.c_str(), i);
+        ImGui::PushID(static_cast<int>(i));
+        const std::string label = std::to_string(i) + ": "
+            + tilemap->tileDefs[i].atlasFrameName;
         const bool selected = (m_activeTileId == static_cast<std::uint16_t>(i));
-        if (ImGui::Selectable(label, selected))
+        if (ImGui::Selectable(label.c_str(), selected))
         {
             m_activeTileId = static_cast<std::uint16_t>(i);
         }
+        ImGui::PopID();
     }
 
     // --- Brush hint ---

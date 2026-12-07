@@ -21,9 +21,25 @@ namespace Vestige
 
 class CommandHistory;
 class Entity;
+struct ParticleEmitterConfig;
+struct WaterSurfaceConfig;
 class ResourceManager;
 class Scene;
 class Selection;
+
+/// @brief Records a particle-emitter edit as one undo step. Does nothing when
+///        @a oldConfig equals @a newConfig, so a drag that ends where it
+///        started leaves no step and does not mark the scene as changed.
+void pushParticleUndo(CommandHistory* history, Scene* scene, uint32_t entityId,
+                      const ParticleEmitterConfig& oldConfig,
+                      const ParticleEmitterConfig& newConfig,
+                      const char* propertyName);
+
+/// @brief Records a water-surface edit as one undo step; does nothing when the
+///        two configs are equal.
+void pushWaterSurfaceUndo(CommandHistory* history, Scene* scene, uint32_t entityId,
+                          const WaterSurfaceConfig& before,
+                          const WaterSurfaceConfig& after);
 
 /// @brief Draws and handles the inspector panel for the selected entity.
 class InspectorPanel

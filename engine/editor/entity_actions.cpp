@@ -8,6 +8,7 @@
 #include "editor/commands/align_distribute_command.h"
 #include "editor/commands/composite_command.h"
 #include "editor/commands/delete_entity_command.h"
+#include "editor/commands/group_entities_command.h"
 #include "editor/selection.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
@@ -195,6 +196,24 @@ std::unique_ptr<EditorCommand> buildDeleteCommand(
         std::move(cmds));
 }
 
+std::unique_ptr<EditorCommand> buildGroupCommand(
+    Scene& scene, Selection& selection, const std::vector<uint32_t>& ids)
+{
+    std::vector<uint32_t> roots = filterToRootEntities(scene, ids);
+    roots.erase(std::remove_if(roots.begin(), roots.end(),
+                               [&scene](uint32_t id)
+                               {
+                                   const Entity* root = scene.getRoot();
+                                   return root && root->getId() == id;
+                               }),
+                roots.end());
+    if (roots.size() < 2)
+    {
+        return nullptr;
+    }
+    return std::make_unique<GroupEntitiesCommand>(scene, selection, std::move(roots));
+}
+
 void copyTransform(Scene& scene, uint32_t entityId, TransformClipboard& clipboard)
 {
     Entity* entity = scene.findEntityById(entityId);
@@ -283,7 +302,9 @@ Entity* groupEntities(Scene& scene, Selection& selection)
         return nullptr;
     }
 
-    auto ids = selection.getSelectedIds();
+    // A selected child moves with its selected parent; grouping it on its
+    // own would pull it out of that parent.
+    const std::vector<uint32_t> ids = filterToRootEntities(scene, selection.getSelectedIds());
     if (ids.size() < 2)
     {
         return nullptr;

@@ -16,6 +16,8 @@
 #include "utils/procedural_mesh.h"
 #include "core/logger.h"
 
+#include <algorithm>
+
 namespace Vestige
 {
 
@@ -193,53 +195,34 @@ Entity* EntityFactory::createParticleEmitter(Scene& scene, const glm::vec3& posi
     return entity;
 }
 
+const std::vector<ParticlePresetInfo>& EntityFactory::particlePresets()
+{
+    static const std::vector<ParticlePresetInfo> presets = {
+        {"torch",    "Torch Fire",    &ParticlePresets::torchFire},
+        {"candle",   "Candle Flame",  &ParticlePresets::candleFlame},
+        {"campfire", "Campfire",      &ParticlePresets::campfire},
+        {"smoke",    "Smoke",         &ParticlePresets::smoke},
+        {"dust",     "Dust Motes",    &ParticlePresets::dustMotes},
+        {"incense",  "Incense Smoke", &ParticlePresets::incense},
+        {"sparks",   "Sparks",        &ParticlePresets::sparks},
+    };
+    return presets;
+}
+
 Entity* EntityFactory::createParticlePreset(Scene& scene, const glm::vec3& position,
                                              const std::string& presetName)
 {
-    ParticleEmitterConfig preset;
-    std::string entityName;
-
-    if (presetName == "torch")
+    const auto& presets = particlePresets();
+    const auto found = std::find_if(presets.begin(), presets.end(),
+                                    [&presetName](const ParticlePresetInfo& info)
+                                    { return presetName == info.id; });
+    if (found == presets.end())
     {
-        preset = ParticlePresets::torchFire();
-        entityName = "Torch Fire";
+        Logger::warning("EntityFactory: unknown particle preset '" + presetName + "'");
+        return nullptr;
     }
-    else if (presetName == "candle")
-    {
-        preset = ParticlePresets::candleFlame();
-        entityName = "Candle Flame";
-    }
-    else if (presetName == "campfire")
-    {
-        preset = ParticlePresets::campfire();
-        entityName = "Campfire";
-    }
-    else if (presetName == "smoke")
-    {
-        preset = ParticlePresets::smoke();
-        entityName = "Smoke";
-    }
-    else if (presetName == "dust")
-    {
-        preset = ParticlePresets::dustMotes();
-        entityName = "Dust Motes";
-    }
-    else if (presetName == "incense")
-    {
-        preset = ParticlePresets::incense();
-        entityName = "Incense Smoke";
-    }
-    else if (presetName == "sparks")
-    {
-        preset = ParticlePresets::sparks();
-        entityName = "Sparks";
-    }
-    else
-    {
-        // Unknown preset, fall back to torch
-        preset = ParticlePresets::torchFire();
-        entityName = "Torch Fire";
-    }
+    const ParticleEmitterConfig preset = found->make();
+    const std::string entityName = found->label;
 
     Entity* entity = scene.createEntity(entityName);
     entity->transform.position = position;
