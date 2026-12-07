@@ -9,6 +9,11 @@
 
 #include "renderer/cascaded_shadow_map.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
 using namespace Vestige;
 
 // =============================================================================
@@ -429,4 +434,108 @@ TEST(CascadedShadowMapTest, CastersPerCascadeCountsOnlyRebuiltCascades)
     // A bake draws cascade 0 only.
     EXPECT_EQ(CascadedShadowMap::castersPerRebuiltCascade(12, 4, 0, true), 12);
     EXPECT_EQ(CascadedShadowMap::castersPerRebuiltCascade(12, 0, 6, false), 0);
+}
+
+// =============================================================================
+// Cascade light-volume culling (vegetation casters, 3D_E-1166)
+// =============================================================================
+
+namespace
+{
+// Axis-aligned orthographic cascade: clip x = world x / 10, clip y = world y / 10.
+const glm::mat4 kAxisCascade = glm::ortho(-10.0f, 10.0f, -10.0f, 10.0f, -50.0f, 50.0f);
+
+AABB box(const glm::vec3& lo, const glm::vec3& hi)
+{
+    return AABB{lo, hi};
+}
+} // namespace
+
+TEST(CascadedShadowMapTest, BoundsInsideCascadeOverlap)
+{
+    EXPECT_TRUE(CascadedShadowMap::boundsOverlapCascadeXY(
+        kAxisCascade, box(glm::vec3(-1.0f), glm::vec3(1.0f))));
+}
+
+TEST(CascadedShadowMapTest, BoundsBesideCascadeAreCulled)
+{
+    EXPECT_FALSE(CascadedShadowMap::boundsOverlapCascadeXY(
+        kAxisCascade, box({11.0f, 0.0f, 0.0f}, {12.0f, 1.0f, 1.0f})));
+    EXPECT_FALSE(CascadedShadowMap::boundsOverlapCascadeXY(
+        kAxisCascade, box({-12.0f, 0.0f, 0.0f}, {-11.0f, 1.0f, 1.0f})));
+    EXPECT_FALSE(CascadedShadowMap::boundsOverlapCascadeXY(
+        kAxisCascade, box({0.0f, 10.5f, 0.0f}, {1.0f, 30.0f, 1.0f})));
+}
+
+TEST(CascadedShadowMapTest, BoundsStraddlingOrTouchingAnEdgeOverlap)
+{
+    EXPECT_TRUE(CascadedShadowMap::boundsOverlapCascadeXY(
+        kAxisCascade, box({9.0f, 0.0f, 0.0f}, {12.0f, 1.0f, 1.0f})));
+    EXPECT_TRUE(CascadedShadowMap::boundsOverlapCascadeXY(
+        kAxisCascade, box({10.0f, 0.0f, 0.0f}, {11.0f, 1.0f, 1.0f})));
+}
+
+TEST(CascadedShadowMapTest, BoundsOutsideDepthRangeAreNotCulled)
+{
+    // The shadow pass clamps depth, so a caster in front of the near plane or
+    // past the far plane still draws.
+    EXPECT_TRUE(CascadedShadowMap::boundsOverlapCascadeXY(
+        kAxisCascade, box({0.0f, 0.0f, 500.0f}, {1.0f, 1.0f, 501.0f})));
+    EXPECT_TRUE(CascadedShadowMap::boundsOverlapCascadeXY(
+        kAxisCascade, box({0.0f, 0.0f, -501.0f}, {1.0f, 1.0f, -500.0f})));
+}
+
+TEST(CascadedShadowMapTest, BoundsCullMatchesProjectedCornersOnTiltedCascade)
+{
+    DirectionalLight light;
+    light.direction = glm::normalize(glm::vec3(-0.3f, -1.0f, -0.2f));
+    const glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 2.0f, 0.0f),
+                                       glm::vec3(10.0f, 2.0f, 5.0f),
+                                       glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 proj = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 15.0f);
+    const glm::mat4 cascade = CascadedShadowMap::computeCascadeMatrix(
+        light, CascadedShadowMap::computeFrustumCorners(proj * view), 2048);
+
+    // The culling test must agree exactly with the clip-space X/Y extent of the
+    // box's eight corners (an orthographic matrix maps the box to that extent).
+    uint32_t seed = 12345u;
+    auto next = [&seed]()
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
+    };
+    int kept = 0;
+    int culled = 0;
+    for (int i = 0; i < 2000; ++i)
+    {
+        const glm::vec3 centre(next() * 80.0f - 40.0f, next() * 40.0f - 20.0f,
+                               next() * 80.0f - 40.0f);
+        const glm::vec3 half(next() * 6.0f, next() * 6.0f, next() * 6.0f);
+        const AABB b{centre - half, centre + half};
+
+        glm::vec2 lo(std::numeric_limits<float>::max());
+        glm::vec2 hi(std::numeric_limits<float>::lowest());
+        for (int c = 0; c < 8; ++c)
+        {
+            const glm::vec3 p((c & 1) ? b.max.x : b.min.x, (c & 2) ? b.max.y : b.min.y,
+                              (c & 4) ? b.max.z : b.min.z);
+            const glm::vec4 clip = cascade * glm::vec4(p, 1.0f);
+            lo = glm::min(lo, glm::vec2(clip));
+            hi = glm::max(hi, glm::vec2(clip));
+        }
+        const bool expected = !(lo.x > 1.0f || hi.x < -1.0f || lo.y > 1.0f || hi.y < -1.0f);
+        // Skip boxes within float noise of a slab edge.
+        const float margin = std::min({std::abs(lo.x - 1.0f), std::abs(hi.x + 1.0f),
+                                       std::abs(lo.y - 1.0f), std::abs(hi.y + 1.0f)});
+        if (margin < 1.0e-4f)
+        {
+            continue;
+        }
+        EXPECT_EQ(CascadedShadowMap::boundsOverlapCascadeXY(cascade, b), expected)
+            << "box " << i;
+        (expected ? kept : culled)++;
+    }
+    // Both outcomes must actually be exercised.
+    EXPECT_GT(kept, 50);
+    EXPECT_GT(culled, 50);
 }

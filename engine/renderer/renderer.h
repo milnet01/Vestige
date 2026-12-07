@@ -733,7 +733,7 @@ private:
     class GrassRenderer* m_grassShadowCaster = nullptr;  ///< GPU grass casts into cascade 0 only (3D_E-0042).
     float m_foliageShadowTime = 0.0f;  ///< Elapsed time for wind sync in shadow pass (shared by foliage + trees).
     class GpuTimer* m_gpuTimer = nullptr;  ///< Non-owning; set by Engine. Null disables pass timing (3D_E-0044).
-    // Scratch vector for the per-cascade foliage-chunk list — its capacity is
+    // Scratch vector for the shadow pass's foliage-chunk list — its capacity is
     // preserved across frames so the shadow pass doesn't heap-alloc. (AUDIT H9.)
     mutable std::vector<const class FoliageChunk*> m_scratchFoliageChunks;
 

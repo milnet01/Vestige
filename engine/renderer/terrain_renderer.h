@@ -120,6 +120,14 @@ public:
     /// graphics-quality `Setting` through `applyGraphics`. Default High.
     void setGroundQuality(TerrainGroundQuality quality) { m_groundQuality = quality; }
 
+    /// @brief Reduced-detail mode for the water refraction/reflection passes:
+    /// LOD ranges scaled by kReducedDetailLodScale and Low ground quality.
+    /// Set before the water passes, cleared after.
+    void setReducedDetail(bool on) { m_reducedDetail = on; }
+
+    /// LOD range multiplier used in reduced-detail mode.
+    static constexpr float kReducedDetailLodScale = 0.5f;
+
     /// @brief Gets the number of draw calls from the last frame.
     int getLastDrawCallCount() const { return m_lastDrawCallCount; }
 
@@ -153,6 +161,7 @@ private:
     // Ground-texture quality tier (A5). Default High; lowered by the graphics
     // quality preset. Pushed to the shader as u_groundQuality each frame.
     TerrainGroundQuality m_groundQuality = TerrainGroundQuality::High;
+    bool m_reducedDetail = false;  ///< Water-pass detail reduction (see setReducedDetail).
 
     // Per-frame staging
     std::vector<TerrainDrawNode> m_drawNodes;

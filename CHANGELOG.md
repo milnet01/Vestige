@@ -25,6 +25,17 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-07 Changed — faster shadows and water reflections (review 2026-12-03, batch 6)
+
+- **Frames take about 5% less graphics time** in the meadow benchmark on
+  the RX 6600 (measured 2026-12-07), with no visible change to the picture.
+- **Shadow maps use about 220 MB less video memory**: the bounce-light
+  colour they stored for a parked GI feature is made only when that
+  feature is on.
+- **Grass and trees are prepared once per frame for shadows** and drawn
+  only into the shadow cascades they can reach.
+- **Water reflections and refraction draw the terrain more cheaply.**
+
 ### 2026-12-07 Fixed — renderer bugs (review 2026-12-03, batch 6)
 
 - **Dynamic GI is lit correctly with SMAA on.** The SMAA and god-ray passes

@@ -288,7 +288,8 @@ int Terrain::buildNode(float cx, float cz, float halfSize, int lodLevel)
 }
 
 void Terrain::selectNodes(const Camera& camera, float aspectRatio,
-                          std::vector<TerrainDrawNode>& outNodes) const
+                          std::vector<TerrainDrawNode>& outNodes,
+                          float lodRangeScale) const
 {
     if (m_rootNode < 0 || m_nodes.empty())
     {
@@ -299,12 +300,13 @@ void Terrain::selectNodes(const Camera& camera, float aspectRatio,
                         * camera.getViewMatrix();
     FrustumPlanes frustum = extractFrustumPlanes(cullingVP);
 
-    selectNode(m_rootNode, camera.getPosition(), frustum, outNodes);
+    selectNode(m_rootNode, camera.getPosition(), frustum, outNodes, lodRangeScale);
 }
 
 void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
                          const FrustumPlanes& frustum,
-                         std::vector<TerrainDrawNode>& outNodes) const
+                         std::vector<TerrainDrawNode>& outNodes,
+                         float lodRangeScale) const
 {
     const CDLODNode& node = m_nodes[static_cast<size_t>(nodeIdx)];
 
@@ -332,7 +334,7 @@ void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
 
     // Check if this node's LOD range covers the distance
     int lod = node.lodLevel;
-    float lodRange = m_lodRanges[static_cast<size_t>(lod)];
+    float lodRange = m_lodRanges[static_cast<size_t>(lod)] * lodRangeScale;
 
     // If this node has children and the camera is close enough to warrant finer detail
     bool hasChildren = (node.children[0] >= 0);
@@ -345,7 +347,7 @@ void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
     // half their configured resolution and every LOD join had a T-junction.
     // hasChildren implies lod > 0 (buildNode only subdivides when lodLevel > 0).
     const float childRange = (lod > 0)
-        ? m_lodRanges[static_cast<size_t>(lod - 1)]
+        ? m_lodRanges[static_cast<size_t>(lod - 1)] * lodRangeScale
         : 0.0f;
     if (hasChildren && dist < childRange)
     {
@@ -354,7 +356,7 @@ void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
         {
             if (node.children[i] >= 0)
             {
-                selectNode(node.children[i], cameraPos, frustum, outNodes);
+                selectNode(node.children[i], cameraPos, frustum, outNodes, lodRangeScale);
             }
         }
         return;
@@ -370,7 +372,7 @@ void Terrain::selectNode(int nodeIdx, const glm::vec3& cameraPos,
     // Compute morph factor based on distance within this LOD's range
     // Morph ramps from 0 to 1 as the node approaches the far edge of its LOD range.
     // This smoothly blends fine vertices toward coarse positions, preventing cracks.
-    float prevRange = (lod > 0) ? m_lodRanges[static_cast<size_t>(lod - 1)] : 0.0f;
+    float prevRange = (lod > 0) ? m_lodRanges[static_cast<size_t>(lod - 1)] * lodRangeScale : 0.0f;
     float distFromCenter = glm::length(glm::vec2(cameraPos.x, cameraPos.z) - node.center);
     float rangeSpan = lodRange - prevRange;
     if (rangeSpan > 0.0f)

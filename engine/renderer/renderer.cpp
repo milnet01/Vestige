@@ -3992,6 +3992,30 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
     m_shadowDepthShader.setVec3("u_lightRadiance", m_directionalLight.diffuse);
     m_shadowDepthShader.setVec3("u_lightDir", m_directionalLight.direction);
 
+    // Vegetation casters (grass/foliage and trees share the FoliageManager chunk
+    // store) gather and upload once per pass; each cascade below then draws only
+    // what reaches its light volume. ALL chunks, not camera-frustum-culled:
+    // vegetation behind the camera can cast shadows into the visible area. Each
+    // caster does its own distance cull to keep the drawn count bounded.
+    bool vegetationPrepared = false;
+    if (m_foliageShadowManager && (m_foliageShadowCaster || m_treeShadowCaster))
+    {
+        // Scratch vector reused across frames (AUDIT H9).
+        m_foliageShadowManager->getAllChunks(m_scratchFoliageChunks);
+        if (!m_scratchFoliageChunks.empty())
+        {
+            if (m_foliageShadowCaster)
+            {
+                m_foliageShadowCaster->prepareShadowCasters(m_scratchFoliageChunks, camera);
+            }
+            if (m_treeShadowCaster)
+            {
+                m_treeShadowCaster->prepareShadowCasters(m_scratchFoliageChunks, camera);
+            }
+            vegetationPrepared = true;
+        }
+    }
+
     // Render geometry into each cascade layer with per-cascade frustum culling.
     int totalCascadeCulled = 0;
 
@@ -4083,37 +4107,26 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
             if (batch.mirrored) glFrontFace(GL_CCW);
         }
 
-        // Render vegetation shadows into every cascade so grass + tree shadows
-        // are visible at all camera angles. Use ALL chunks (not camera-frustum-
-        // culled) because vegetation behind the camera can cast shadows into the
-        // visible area. Grass/foliage and trees share the FoliageManager chunk
-        // store, so gather once and feed both casters; each does its own distance
-        // cull to keep the drawn count bounded.
+        // Vegetation shadows go into every cascade so grass + tree shadows are
+        // visible at all camera angles; the casters prepared above skip what
+        // lies outside this cascade.
         bool vegetationCast = false;
-        if (m_foliageShadowManager && (m_foliageShadowCaster || m_treeShadowCaster))
+        if (vegetationPrepared)
         {
-            // Reuse the scratch vector across cascades to avoid per-cascade
-            // heap allocation in the shadow pass hot path. (AUDIT H9.)
-            m_foliageShadowManager->getAllChunks(m_scratchFoliageChunks);
-            if (!m_scratchFoliageChunks.empty())
+            if (m_foliageShadowCaster)
             {
-                if (m_foliageShadowCaster)
-                {
-                    m_foliageShadowCaster->renderShadow(
-                        m_scratchFoliageChunks, camera, lightSpaceMatrix,
-                        m_foliageShadowTime,
-                        m_directionalLight.diffuse, m_directionalLight.direction);
-                }
-                if (m_treeShadowCaster)
-                {
-                    // Trees cast LOD0 + mid meshes (far impostors receive only, D4).
-                    m_treeShadowCaster->renderShadow(
-                        m_scratchFoliageChunks, camera, lightSpaceMatrix,
-                        m_foliageShadowTime,
-                        m_directionalLight.diffuse, m_directionalLight.direction);
-                }
-                vegetationCast = true;
+                m_foliageShadowCaster->renderShadow(
+                    lightSpaceMatrix, m_foliageShadowTime,
+                    m_directionalLight.diffuse, m_directionalLight.direction);
             }
+            if (m_treeShadowCaster)
+            {
+                // Trees cast LOD0 + mid meshes (far impostors receive only, D4).
+                m_treeShadowCaster->renderShadow(
+                    lightSpaceMatrix, m_foliageShadowTime,
+                    m_directionalLight.diffuse, m_directionalLight.direction);
+            }
+            vegetationCast = true;
         }
 
         // GPU grass, cascade 0 ONLY (3D_E-0042). Grass shadows are contact-scale

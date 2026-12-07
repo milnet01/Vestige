@@ -26,6 +26,9 @@ struct CascadedShadowConfig
     int cascadeCount = 4;           // Number of cascades (1-4)
     float shadowDistance = 150.0f;   // Maximum shadow distance from camera
     float splitLambda = 0.5f;       // Blend between logarithmic (1.0) and linear (0.0) splits
+    /// Allocate and write the RSM flux colour target. Off while no pass reads
+    /// it (the world-space GI consumer is parked); the map is then depth-only.
+    bool writeFlux = false;
 };
 
 /// @brief Manages cascaded shadow maps for a directional light using a 2D texture array.
@@ -122,7 +125,8 @@ public:
     ///        for the surface closest to the light — the reflective-shadow-map
     ///        term the world-space GI inject pass scatters into the probe grid
     ///        (Phase 13 G1). RGB = flux, A = 1 where geometry wrote flux, 0
-    ///        elsewhere. Co-sized with @ref depthTextureArray.
+    ///        elsewhere. Co-sized with @ref depthTextureArray. 0 unless
+    ///        CascadedShadowConfig::writeFlux is set.
     GLuint fluxTextureArray() const { return m_fluxTextureArray; }
 
     /// @brief Gets the world-space texel size for a cascade (for normal offset bias).
@@ -140,6 +144,12 @@ public:
     ///        (summed over the cascades drawn) over the cascades that rebuilt.
     static int castersPerRebuiltCascade(int totalCasters, int cascadeCount,
                                         uint32_t frame, bool isBake);
+
+    /// @brief Whether @p bounds can rasterise into a cascade drawn with the
+    ///        orthographic @p lightSpaceMatrix. Tests the light-space X and Y
+    ///        slabs only: the shadow pass clamps depth, so a caster in front of
+    ///        the near plane still lands in the map.
+    static bool boundsOverlapCascadeXY(const glm::mat4& lightSpaceMatrix, const AABB& bounds);
 
     // --- Static helpers (called only by tests; update() computes the
     //     same split formula inline, so change both together) ---

@@ -35,26 +35,37 @@ CascadedShadowMap::CascadedShadowMap(const CascadedShadowConfig& config)
     float borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
     glTextureParameterfv(m_depthTextureArray, GL_TEXTURE_BORDER_COLOR, borderColor);
 
-    // Create RSM flux colour texture array (one layer per cascade) — DSA.
-    // Phase 13 G1: holds albedo·light-radiance·max(0,N·L) for the surface
-    // closest to the light, so the world-space GI inject pass can scatter it
-    // into the probe grid. RGBA16F because flux is HDR (radiance can exceed 1).
-    glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &m_fluxTextureArray);
-    glTextureStorage3D(m_fluxTextureArray, 1, GL_RGBA16F, res, res, layers);
-    glTextureParameteri(m_fluxTextureArray, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTextureParameteri(m_fluxTextureArray, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTextureParameteri(m_fluxTextureArray, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTextureParameteri(m_fluxTextureArray, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    // RSM flux colour texture array (one layer per cascade), only when a
+    // consumer wants it. Phase 13 G1: holds albedo·light-radiance·max(0,N·L)
+    // for the surface closest to the light, for the world-space GI inject pass.
+    // RGBA16F because flux is HDR (radiance can exceed 1).
+    if (config.writeFlux)
+    {
+        glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &m_fluxTextureArray);
+        glTextureStorage3D(m_fluxTextureArray, 1, GL_RGBA16F, res, res, layers);
+        glTextureParameteri(m_fluxTextureArray, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTextureParameteri(m_fluxTextureArray, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTextureParameteri(m_fluxTextureArray, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTextureParameteri(m_fluxTextureArray, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
 
     // Create FBO (layers are attached one at a time during rendering) — DSA.
-    // Depth + a single flux colour attachment; both layers are re-pointed per
-    // cascade in beginCascade().
+    // Depth, plus the flux colour attachment when enabled; the layers are
+    // re-pointed per cascade in beginCascade(). Depth-only otherwise: the
+    // casters' colour output is then discarded.
     glCreateFramebuffers(1, &m_fbo);
     glNamedFramebufferTextureLayer(m_fbo, GL_DEPTH_ATTACHMENT,
                                    m_depthTextureArray, 0, 0);
-    glNamedFramebufferTextureLayer(m_fbo, GL_COLOR_ATTACHMENT0,
-                                   m_fluxTextureArray, 0, 0);
-    glNamedFramebufferDrawBuffer(m_fbo, GL_COLOR_ATTACHMENT0);
+    if (m_fluxTextureArray != 0)
+    {
+        glNamedFramebufferTextureLayer(m_fbo, GL_COLOR_ATTACHMENT0,
+                                       m_fluxTextureArray, 0, 0);
+        glNamedFramebufferDrawBuffer(m_fbo, GL_COLOR_ATTACHMENT0);
+    }
+    else
+    {
+        glNamedFramebufferDrawBuffer(m_fbo, GL_NONE);
+    }
     glNamedFramebufferReadBuffer(m_fbo, GL_NONE);
 
     GLenum status = glCheckNamedFramebufferStatus(m_fbo, GL_FRAMEBUFFER);
@@ -289,6 +300,27 @@ glm::mat4 CascadedShadowMap::computeCascadeMatrix(
     return shadowMatrix;
 }
 
+bool CascadedShadowMap::boundsOverlapCascadeXY(const glm::mat4& lightSpaceMatrix,
+                                               const AABB& bounds)
+{
+    const glm::vec3 center = bounds.getCenter();
+    const glm::vec3 half = (bounds.max - bounds.min) * 0.5f;
+    for (int row = 0; row < 2; ++row)
+    {
+        // Clip-space x (row 0) or y (row 1); w is 1 for an orthographic matrix.
+        const glm::vec3 axis(lightSpaceMatrix[0][row], lightSpaceMatrix[1][row],
+                             lightSpaceMatrix[2][row]);
+        const float mid = glm::dot(axis, center) + lightSpaceMatrix[3][row];
+        const float reach = glm::dot(glm::abs(axis), half);
+        // Small tolerance: a box touching the edge counts as inside.
+        if (mid - reach > 1.0001f || mid + reach < -1.0001f)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 glm::mat4 CascadedShadowMap::computeBoundsMatrix(const DirectionalLight& light,
                                                  const AABB& worldBounds, int resolution)
 {
@@ -416,13 +448,16 @@ void CascadedShadowMap::beginCascade(int cascade)
     glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
     glNamedFramebufferTextureLayer(m_fbo, GL_DEPTH_ATTACHMENT,
                                    m_depthTextureArray, 0, cascade);
-    glNamedFramebufferTextureLayer(m_fbo, GL_COLOR_ATTACHMENT0,
-                                   m_fluxTextureArray, 0, cascade);
     glViewport(0, 0, m_config.resolution, m_config.resolution);
-    // Clear flux to zero (RGB=0 no bounce, A=0 marks "no geometry"); DSA clear
-    // so the global glClearColor state is left untouched (Phase 13 G1).
-    static const float kZeroFlux[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    glClearNamedFramebufferfv(m_fbo, GL_COLOR, 0, kZeroFlux);
+    if (m_fluxTextureArray != 0)
+    {
+        glNamedFramebufferTextureLayer(m_fbo, GL_COLOR_ATTACHMENT0,
+                                       m_fluxTextureArray, 0, cascade);
+        // Clear flux to zero (RGB=0 no bounce, A=0 marks "no geometry"); DSA
+        // clear so the global glClearColor state is left untouched.
+        static const float kZeroFlux[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        glClearNamedFramebufferfv(m_fbo, GL_COLOR, 0, kZeroFlux);
+    }
     glClear(GL_DEPTH_BUFFER_BIT);
 }
 

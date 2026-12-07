@@ -2469,8 +2469,10 @@ void Engine::run()
 
                         if (m_terrainEnabled && m_terrain->isInitialized())
                         {
+                            m_terrainRenderer->setReducedDetail(true);
                             m_terrainRenderer->render(*m_terrain, *m_camera, aspectRatio, m_renderData,
                                                      m_renderer->getCascadedShadowMap(), refrClipPlane);
+                            m_terrainRenderer->setReducedDetail(false);
                         }
 
                         glDisable(GL_CLIP_DISTANCE0);
@@ -2498,8 +2500,10 @@ void Engine::run()
 
                         if (m_terrainEnabled && m_terrain->isInitialized())
                         {
+                            m_terrainRenderer->setReducedDetail(true);
                             m_terrainRenderer->render(*m_terrain, reflectedCamera, aspectRatio, m_renderData,
                                                      m_renderer->getCascadedShadowMap(), reflClipPlane);
+                            m_terrainRenderer->setReducedDetail(false);
                         }
 
                         // Trees in the reflection (T5, 3D_E-0033): mirror the treeline into

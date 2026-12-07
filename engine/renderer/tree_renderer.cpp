@@ -21,12 +21,59 @@
 #include "resource/resource_manager.h"
 #include "core/logger.h"
 
+#include "renderer/mesh.h"
+
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
+#include <limits>
 
 namespace Vestige
 {
+
+namespace
+{
+
+/// Grows @p bounds (reset first when @p reset) by every prim's mesh bounds in
+/// tree-local space, through its node matrix. False when a prim's mesh has no
+/// bounds, or the first list has no prims, so the extent is unknown.
+template <typename Prims>
+bool extendLocalBounds(const Prims& prims, AABB& bounds, bool reset)
+{
+    if (reset)
+    {
+        bounds = AABB{glm::vec3(std::numeric_limits<float>::max()),
+                      glm::vec3(std::numeric_limits<float>::lowest())};
+    }
+    bool any = !reset;
+    for (const auto& prim : prims)
+    {
+        if (!prim.mesh)
+        {
+            continue;
+        }
+        const AABB& local = prim.mesh->getLocalBounds();
+        if (local.getSize() == glm::vec3(0.0f))
+        {
+            return false;
+        }
+        for (int corner = 0; corner < 8; ++corner)
+        {
+            const glm::vec3 p((corner & 1) ? local.max.x : local.min.x,
+                              (corner & 2) ? local.max.y : local.min.y,
+                              (corner & 4) ? local.max.z : local.min.z);
+            const glm::vec3 node(prim.nodeMatrix * glm::vec4(p, 1.0f));
+            bounds.min = glm::min(bounds.min, node);
+            bounds.max = glm::max(bounds.max, node);
+        }
+        any = true;
+    }
+    return any;
+}
+
+} // namespace
 
 namespace
 {
@@ -217,6 +264,9 @@ void TreeRenderer::loadSpecies(const std::vector<TreeSpeciesConfig>& configs,
             }
         }
 
+        sp.casterBoundsKnown = extendLocalBounds(sp.lod0Prims, sp.casterBounds, true)
+                            && extendLocalBounds(sp.midPrims, sp.casterBounds, false);
+
         m_species.push_back(std::move(sp));
     }
 
@@ -225,6 +275,8 @@ void TreeRenderer::loadSpecies(const std::vector<TreeSpeciesConfig>& configs,
     m_bbBySpecies.assign(m_species.size(), {});
     m_shadowLod0BySpecies.assign(m_species.size(), {});
     m_shadowMidBySpecies.assign(m_species.size(), {});
+    m_shadowLod0Bounds.assign(m_species.size(), {});
+    m_shadowMidBounds.assign(m_species.size(), {});
     bindInstanceBuffers();
 
     Logger::info("Tree renderer: " + std::to_string(m_species.size()) + " species loaded");
@@ -613,22 +665,25 @@ void TreeRenderer::drawShadowTier(const std::vector<PrimDraw>& prims,
     }
 }
 
-void TreeRenderer::renderShadow(const std::vector<const FoliageChunk*>& chunks,
-                                const Camera& camera,
-                                const glm::mat4& lightSpaceMatrix,
-                                float time,
-                                const glm::vec3& lightRadiance,
-                                const glm::vec3& lightDir)
+void TreeRenderer::prepareShadowCasters(const std::vector<const FoliageChunk*>& chunks,
+                                        const Camera& camera)
 {
+    for (auto& v : m_shadowLod0BySpecies) { v.clear(); }
+    for (auto& v : m_shadowMidBySpecies) { v.clear(); }
+    for (auto& v : m_shadowLod0Bounds) { v.clear(); }
+    for (auto& v : m_shadowMidBounds) { v.clear(); }
+
     if (!m_initialized || m_species.empty() || chunks.empty() || m_shadowShader.getId() == 0)
     {
         return;
     }
 
     const glm::vec3 camPos = camera.getPosition();
-
-    for (auto& v : m_shadowLod0BySpecies) { v.clear(); }
-    for (auto& v : m_shadowMidBySpecies) { v.clear(); }
+    // tree_shadow.vert sways a vertex by at most windAmplitude·0.05 per metre
+    // above the tree's base.
+    const float swayPerMetre = std::abs(windAmplitude) * 0.05f;
+    // Bounds that pass every cascade test, for a species whose extent is unknown.
+    constexpr float kUnboundedReach = 1.0e30f;
 
     // Bucket casters into the SAME mesh tier the viewer sees, with the SAME signed
     // screen-door dissolve as the visible pass (T9) so the ground shadow tracks the
@@ -659,9 +714,30 @@ void TreeRenderer::renderShadow(const std::vector<const FoliageChunk*>& chunks,
             model = glm::rotate(model, tree.rotation, glm::vec3(0.0f, 1.0f, 0.0f));
             model = glm::scale(model, glm::vec3(tree.scale));
 
+            // World box around the scaled local extent's bounding sphere, which
+            // any rotation about Y keeps inside, widened by the wind sway.
+            AABB world{glm::vec3(-kUnboundedReach), glm::vec3(kUnboundedReach)};
+            if (sp.casterBoundsKnown)
+            {
+                const glm::vec3 centre(model * glm::vec4(sp.casterBounds.getCenter(), 1.0f));
+                const glm::vec3 half = (sp.casterBounds.max - sp.casterBounds.min) * 0.5f;
+                const float reach = std::abs(tree.scale)
+                    * (glm::length(half)
+                       + swayPerMetre * std::max(sp.casterBounds.max.y, 0.0f));
+                world = AABB{centre - glm::vec3(reach), centre + glm::vec3(reach)};
+            }
+
             const bool hasMid = !sp.midPrims.empty();
-            auto pushSL = [&](float a) { m_shadowLod0BySpecies[si].push_back({model, a}); };
-            auto pushSM = [&](float a) { m_shadowMidBySpecies[si].push_back({model, a}); };
+            auto pushSL = [&](float a)
+            {
+                m_shadowLod0BySpecies[si].push_back({model, a});
+                m_shadowLod0Bounds[si].push_back(world);
+            };
+            auto pushSM = [&](float a)
+            {
+                m_shadowMidBySpecies[si].push_back({model, a});
+                m_shadowMidBounds[si].push_back(world);
+            };
 
             if (dist < lodDistance)
             {
@@ -685,6 +761,40 @@ void TreeRenderer::renderShadow(const std::vector<const FoliageChunk*>& chunks,
             }
         }
     }
+}
+
+void TreeRenderer::cullShadowTier(const glm::mat4& lightSpaceMatrix,
+                                  const std::vector<Bucketed>& bucket,
+                                  const std::vector<AABB>& bounds)
+{
+    m_shadowCascadeScratch.clear();
+    for (size_t i = 0; i < bucket.size(); ++i)
+    {
+        if (CascadedShadowMap::boundsOverlapCascadeXY(lightSpaceMatrix, bounds[i]))
+        {
+            m_shadowCascadeScratch.push_back(bucket[i]);
+        }
+    }
+}
+
+void TreeRenderer::renderShadow(const glm::mat4& lightSpaceMatrix,
+                                float time,
+                                const glm::vec3& lightRadiance,
+                                const glm::vec3& lightDir)
+{
+    if (!m_initialized || m_shadowShader.getId() == 0)
+    {
+        return;
+    }
+    bool anyCaster = false;
+    for (size_t si = 0; si < m_species.size() && !anyCaster; ++si)
+    {
+        anyCaster = !m_shadowLod0BySpecies[si].empty() || !m_shadowMidBySpecies[si].empty();
+    }
+    if (!anyCaster)
+    {
+        return;
+    }
 
     m_shadowShader.use();
     m_shadowShader.setMat4("u_lightSpaceMatrix", lightSpaceMatrix);
@@ -698,11 +808,15 @@ void TreeRenderer::renderShadow(const std::vector<const FoliageChunk*>& chunks,
 
     // Per-material cull toggling inside; RAII restores the shadow pass's prior
     // cull state so the caller (renderer shadow pass) stays composable.
+    // Each tier's cascade subset gets its own instance-buffer range, drawn at
+    // once, so a ring-buffer wrap never discards a range still to be drawn.
     ScopedCullFace cullGuard{true};
     for (size_t si = 0; si < m_species.size(); ++si)
     {
-        drawShadowTier(m_species[si].lod0Prims, m_shadowLod0BySpecies[si]);
-        drawShadowTier(m_species[si].midPrims, m_shadowMidBySpecies[si]);
+        cullShadowTier(lightSpaceMatrix, m_shadowLod0BySpecies[si], m_shadowLod0Bounds[si]);
+        drawShadowTier(m_species[si].lod0Prims, m_shadowCascadeScratch);
+        cullShadowTier(lightSpaceMatrix, m_shadowMidBySpecies[si], m_shadowMidBounds[si]);
+        drawShadowTier(m_species[si].midPrims, m_shadowCascadeScratch);
     }
 }
 

@@ -91,6 +91,7 @@ void TerrainRenderer::render(const Terrain& terrain,
     if (!m_initialized || !terrain.isInitialized()) return;
 
     const auto& config = terrain.getConfig();
+    const float lodScale = m_reducedDetail ? kReducedDetailLodScale : 1.0f;
 
     // Ensure grid mesh matches terrain config
     if (m_gridResolution != config.gridResolution)
@@ -100,7 +101,7 @@ void TerrainRenderer::render(const Terrain& terrain,
 
     // Select visible CDLOD nodes
     m_drawNodes.clear();
-    terrain.selectNodes(camera, aspectRatio, m_drawNodes);
+    terrain.selectNodes(camera, aspectRatio, m_drawNodes, lodScale);
 
     if (m_drawNodes.empty()) return;
 
@@ -135,7 +136,7 @@ void TerrainRenderer::render(const Terrain& terrain,
     for (int i = 0; i < config.maxLodLevels && i < 8; ++i)
     {
         m_terrainShader.setFloat(lodRangeNames[i],
-                                 lodRanges[static_cast<size_t>(i)]);
+                                 lodRanges[static_cast<size_t>(i)] * lodScale);
     }
 
     // Bind heightmap (texture unit 0)
@@ -175,7 +176,8 @@ void TerrainRenderer::render(const Terrain& terrain,
         // Ground quality tier (3D_E-0031 A5): 0=Low, 1=Medium, 2=High. Gates the
         // distance-tiling far sample (High), detail normals + height blend + triplanar
         // textures (Medium/High) in the shader (design §6 quality tiers).
-        m_terrainShader.setInt("u_groundQuality", static_cast<int>(m_groundQuality));
+        m_terrainShader.setInt("u_groundQuality", static_cast<int>(
+            m_reducedDetail ? TerrainGroundQuality::Low : m_groundQuality));
     }
     else
     {

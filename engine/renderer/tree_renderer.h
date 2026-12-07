@@ -100,24 +100,26 @@ public:
                 const DirectionalLight* dirLight = nullptr,
                 const glm::vec4& clipPlane = glm::vec4(0.0f));
 
-    /// @brief Renders LOD0 + mid tree meshes into one cascade's depth so trees
-    ///        cast ground shadows (design §4.4/T4). Mirrors the foliage caster:
-    ///        called once per cascade from the renderer's shadow pass with that
-    ///        cascade's light-space matrix. The far impostor tier does NOT cast
-    ///        (D4) — a distant flat card's cast is ill-defined and negligible.
-    ///        Casters are bucketed into the SAME tier the viewer sees (LOD0 near,
-    ///        mid beyond) so the shadow tracks the drawn mesh. Wind/time uniforms
-    ///        come from this renderer's public wind fields + @a time, matching
-    ///        the main pass so shadows don't detach from the swaying canopy.
+    /// @brief Buckets the shadow-casting trees once per shadow pass (design
+    ///        §4.4/T4). The far impostor tier does NOT cast (D4) — a distant flat
+    ///        card's cast is ill-defined and negligible. Casters are bucketed into
+    ///        the SAME tier the viewer sees (LOD0 near, mid beyond) so the shadow
+    ///        tracks the drawn mesh. Call once per pass, before the first
+    ///        renderShadow.
     /// @param chunks Vegetation chunks (FoliageManager::getAllChunks — trees only).
     /// @param camera Camera whose position drives the distance/tier cull.
+    void prepareShadowCasters(const std::vector<const FoliageChunk*>& chunks,
+                              const Camera& camera);
+
+    /// @brief Draws the trees bucketed by prepareShadowCasters that reach one
+    ///        cascade's light volume into its depth. Wind/time uniforms come from
+    ///        this renderer's public wind fields + @a time, matching the main pass
+    ///        so shadows don't detach from the swaying canopy.
     /// @param lightSpaceMatrix This cascade's light-space view-projection.
     /// @param time Elapsed time for wind sway (synced to the main pass clock).
     /// @param lightRadiance Directional radiance (colour × intensity) for RSM flux.
     /// @param lightDir Directional light travel direction (RSM flux cosine).
-    void renderShadow(const std::vector<const FoliageChunk*>& chunks,
-                      const Camera& camera,
-                      const glm::mat4& lightSpaceMatrix,
+    void renderShadow(const glm::mat4& lightSpaceMatrix,
                       float time,
                       const glm::vec3& lightRadiance,
                       const glm::vec3& lightDir);
@@ -186,6 +188,8 @@ private:
         std::vector<PrimDraw> lod0Prims;   ///< Flattened draw list for LOD0.
         std::vector<PrimDraw> midPrims;    ///< Flattened draw list for the mid tier.
         std::vector<PrimDraw> billboardPrims;  ///< Flattened draw list for the far impostor.
+        AABB casterBounds;                 ///< Tree-local extent of the LOD0 + mid prims.
+        bool casterBoundsKnown = false;    ///< False: a mesh has no bounds; never culled.
     };
 
     /// @brief A tree resolved to one tier with its crossfade alpha.
@@ -233,6 +237,12 @@ private:
     void drawShadowTier(const std::vector<PrimDraw>& prims,
                         const std::vector<Bucketed>& bucket);
 
+    /// @brief Copies the casters of @p bucket whose @p bounds reach the cascade
+    ///        into m_shadowCascadeScratch, keeping their order.
+    void cullShadowTier(const glm::mat4& lightSpaceMatrix,
+                        const std::vector<Bucketed>& bucket,
+                        const std::vector<AABB>& bounds);
+
     /// @brief Sets the shared CSM + directional-light uniforms on @a shader
     ///        (Mesa fallback binds a sampler2DArray to unit 3 when unshadowed).
     void setLightingUniforms(Shader& shader, CascadedShadowMap* csm,
@@ -258,9 +268,13 @@ private:
     std::vector<std::vector<Bucketed>> m_lod0BySpecies;
     std::vector<std::vector<Bucketed>> m_midBySpecies;
     std::vector<std::vector<Bucketed>> m_bbBySpecies;
-    // Shadow-pass caster buckets (LOD0 + mid only; refilled per cascade).
+    // Shadow-pass caster buckets (LOD0 + mid only; refilled once per shadow
+    // pass), with each caster's world bounds in parallel for the cascade cull.
     std::vector<std::vector<Bucketed>> m_shadowLod0BySpecies;
     std::vector<std::vector<Bucketed>> m_shadowMidBySpecies;
+    std::vector<std::vector<AABB>> m_shadowLod0Bounds;
+    std::vector<std::vector<AABB>> m_shadowMidBounds;
+    std::vector<Bucketed> m_shadowCascadeScratch;   ///< One tier's casters inside a cascade.
     std::vector<glm::mat4> m_matScratch;    ///< Flat mat4 upload staging.
     std::vector<float> m_alphaScratch;      ///< Flat alpha upload staging.
 

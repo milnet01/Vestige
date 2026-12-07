@@ -13,7 +13,8 @@
 ///     `giRsmFluxDirectional` is extracted verbatim and pinned against the CPU
 ///     twin in gi_probe_math.h, so the two cannot drift (CLAUDE.md Rule 7).
 ///   * The CSM + point shadow FBOs are COMPLETE with the RGBA16F flux colour
-///     attachment bound (depth + colour), and the flux textures exist.
+///     attachment bound (depth + colour) when writeFlux is set, and depth-only
+///     with no flux texture by default.
 
 #include "gl_test_fixture.h"
 #include "shader_parity_helpers.h"
@@ -305,6 +306,7 @@ TEST_F(GiProbeGpuTest, CascadedShadowFboCompleteWithFlux)
     CascadedShadowConfig cfg;
     cfg.resolution = 64;   // small — completeness is format/attachment-driven
     cfg.cascadeCount = 2;
+    cfg.writeFlux = true;
     CascadedShadowMap csm(cfg);
 
     EXPECT_NE(csm.fluxTextureArray(), 0u) << "flux texture array not created";
@@ -320,6 +322,7 @@ TEST_F(GiProbeGpuTest, PointShadowFboCompleteWithFlux)
 {
     PointShadowConfig cfg;
     cfg.resolution = 64;
+    cfg.writeFlux = true;
     PointShadowMap psm(cfg);
 
     EXPECT_NE(psm.fluxCubemap(), 0u) << "flux cubemap not created";
@@ -327,6 +330,45 @@ TEST_F(GiProbeGpuTest, PointShadowFboCompleteWithFlux)
     psm.beginFace(0);      // binds the FBO + attaches depth & flux face 0
     EXPECT_EQ(glCheckFramebufferStatus(GL_FRAMEBUFFER), GL_FRAMEBUFFER_COMPLETE)
         << "point shadow FBO incomplete with flux attachment";
+    psm.endFace();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+// No pass reads flux while the GI consumer is parked, so the default maps are
+// depth-only: no flux texture, and the FBO is still complete.
+TEST_F(GiProbeGpuTest, CascadedShadowDepthOnlyByDefault)
+{
+    CascadedShadowConfig cfg;
+    cfg.resolution = 64;
+    cfg.cascadeCount = 2;
+    CascadedShadowMap csm(cfg);
+
+    EXPECT_EQ(csm.fluxTextureArray(), 0u) << "flux allocated with no consumer";
+    csm.beginCascade(1);
+    EXPECT_EQ(glCheckFramebufferStatus(GL_FRAMEBUFFER), GL_FRAMEBUFFER_COMPLETE)
+        << "depth-only CSM FBO incomplete";
+    GLint colourType = -1;
+    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &colourType);
+    EXPECT_EQ(colourType, GL_NONE) << "colour attachment bound on a depth-only map";
+    csm.endCascade();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+TEST_F(GiProbeGpuTest, PointShadowDepthOnlyByDefault)
+{
+    PointShadowConfig cfg;
+    cfg.resolution = 64;
+    PointShadowMap psm(cfg);
+
+    EXPECT_EQ(psm.fluxCubemap(), 0u) << "flux allocated with no consumer";
+    psm.beginFace(3);
+    EXPECT_EQ(glCheckFramebufferStatus(GL_FRAMEBUFFER), GL_FRAMEBUFFER_COMPLETE)
+        << "depth-only point shadow FBO incomplete";
+    GLint colourType = -1;
+    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &colourType);
+    EXPECT_EQ(colourType, GL_NONE) << "colour attachment bound on a depth-only map";
     psm.endFace();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }

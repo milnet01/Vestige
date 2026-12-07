@@ -84,18 +84,22 @@ public:
                 const DirectionalLight* dirLight = nullptr,
                 const glm::vec4& clipPlane = glm::vec4(0.0f));
 
-    /// @brief Renders foliage into a shadow map with alpha testing.
-    /// Only renders instances within shadowMaxDistance for performance.
-    /// @param chunks Visible chunks from FoliageManager::getVisibleChunks().
+    /// @brief Gathers the shadow-casting instances within shadowMaxDistance of
+    ///        @p camera and uploads them once, for every cascade of this shadow
+    ///        pass. Call once per pass, before the first renderShadow.
+    /// @param chunks Vegetation chunks (FoliageManager::getAllChunks).
     /// @param camera Current camera (for distance culling).
-    /// @param lightSpaceMatrix Light's view-projection matrix.
+    void prepareShadowCasters(const std::vector<const FoliageChunk*>& chunks,
+                              const Camera& camera);
+
+    /// @brief Draws the casters gathered by prepareShadowCasters into one
+    ///        cascade with alpha testing, skipping chunks outside its light volume.
+    /// @param lightSpaceMatrix This cascade's light-space view-projection.
     /// @param time Elapsed time for wind animation (must match main pass).
     /// @param lightRadiance Directional light radiance (colour × intensity) for
     ///        the RSM flux term (Phase 13 G1). Pass black to write zero flux.
     /// @param lightDir Direction the light travels (`DirectionalLight::direction`).
-    void renderShadow(const std::vector<const FoliageChunk*>& chunks,
-                      const Camera& camera,
-                      const glm::mat4& lightSpaceMatrix,
+    void renderShadow(const glm::mat4& lightSpaceMatrix,
                       float time,
                       const glm::vec3& lightRadiance,
                       const glm::vec3& lightDir);
@@ -106,6 +110,9 @@ public:
     ///        coverage at a lower instance count (less overdraw). Pinned by a unit
     ///        test to 0.26 m full width so a revert is caught.
     static constexpr float CARD_HALF_WIDTH = 0.13f;
+
+    /// @brief Height of each star-mesh quad, metres, before instance scale.
+    static constexpr float CARD_HEIGHT = 0.4f;
 
     /// @brief Loads a real alpha texture for a foliage type from disk, replacing
     ///        the procedural default. On an empty path (= "no override") or a
@@ -185,6 +192,19 @@ private:
 
     // Per-type staging buffers (reused each frame to avoid allocation)
     std::unordered_map<uint32_t, std::vector<FoliageInstance>> m_visibleByType;
+
+    /// @brief One chunk's casters of one type: a range of the shadow upload.
+    struct ShadowRun
+    {
+        uint32_t typeId = 0;
+        AABB bounds;          ///< World extent the run's cards can reach.
+        GLuint first = 0;     ///< First instance in the instance buffer.
+        GLsizei count = 0;
+    };
+    std::unordered_map<uint32_t, std::vector<FoliageInstance>> m_shadowByType;
+    std::unordered_map<uint32_t, std::vector<ShadowRun>> m_shadowRunsByType;
+    std::vector<FoliageInstance> m_shadowInstances;  ///< One upload for every type.
+    std::vector<ShadowRun> m_shadowRuns;             ///< Grouped by type, in buffer order.
 
     bool m_initialized = false;
 };

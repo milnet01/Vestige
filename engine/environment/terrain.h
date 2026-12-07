@@ -118,8 +118,10 @@ public:
     /// @param camera Current camera for position and frustum.
     /// @param aspectRatio Viewport aspect ratio.
     /// @param outNodes Output draw node list.
+    /// @param lodRangeScale Multiplies every LOD range; below 1 selects coarser nodes.
     void selectNodes(const Camera& camera, float aspectRatio,
-                     std::vector<TerrainDrawNode>& outNodes) const;
+                     std::vector<TerrainDrawNode>& outNodes,
+                     float lodRangeScale = 1.0f) const;
 
     // --- GPU textures ---
 
@@ -291,7 +293,8 @@ private:
     /// @brief Recursive CDLOD node selection.
     void selectNode(int nodeIdx, const glm::vec3& cameraPos,
                     const FrustumPlanes& frustum,
-                    std::vector<TerrainDrawNode>& outNodes) const;
+                    std::vector<TerrainDrawNode>& outNodes,
+                    float lodRangeScale) const;
 
     /// @brief Converts world XZ to heightmap texel coordinates (fractional).
     void worldToTexel(float worldX, float worldZ, float& tx, float& tz) const;

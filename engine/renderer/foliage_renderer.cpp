@@ -15,7 +15,9 @@
 
 #include <stb_image.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 
 namespace Vestige
@@ -215,14 +217,11 @@ void FoliageRenderer::render(
     // ScopedCullFace constructions above).
 }
 
-void FoliageRenderer::renderShadow(
+void FoliageRenderer::prepareShadowCasters(
     const std::vector<const FoliageChunk*>& chunks,
-    const Camera& camera,
-    const glm::mat4& lightSpaceMatrix,
-    float time,
-    const glm::vec3& lightRadiance,
-    const glm::vec3& lightDir)
+    const Camera& camera)
 {
+    m_shadowRuns.clear();
     // castShadows == false is the Low quality tier's grass-shadow cut (3D_E-0038
     // B3): early-out here keeps the decision in the renderer, caller untouched.
     if (!m_initialized || !castShadows || !m_shadowShader.getId() || chunks.empty())
@@ -230,14 +229,20 @@ void FoliageRenderer::renderShadow(
         return;
     }
 
-    // Collect nearby foliage instances grouped by type (shadow casting is expensive)
-    for (auto& [typeId, vec] : m_visibleByType)
+    for (auto& [typeId, vec] : m_shadowByType)
     {
         vec.clear();
+    }
+    for (auto& [typeId, runs] : m_shadowRunsByType)
+    {
+        runs.clear();
     }
 
     glm::vec3 camPos = camera.getPosition();
     float maxDistSq = shadowMaxDistance * shadowMaxDistance;
+    // A card reaches at most CARD_HEIGHT·scale from its root (its half width is
+    // smaller) and sways at most windAmplitude sideways.
+    const float sway = std::abs(windAmplitude);
 
     for (const FoliageChunk* chunk : chunks)
     {
@@ -254,10 +259,12 @@ void FoliageRenderer::renderShadow(
         for (uint32_t typeId : chunk->getFoliageTypeIds())
         {
             const auto& instances = chunk->getFoliage(typeId);
-            // AUDIT M30: hoist the map lookup out of the per-instance loop —
-            // one hash probe per (chunk, typeId) instead of per (chunk, typeId,
-            // instance). Thousands of probes per frame become tens.
-            auto& visibleVec = m_visibleByType[typeId];
+            // AUDIT M30: one hash probe per (chunk, typeId), not per instance.
+            auto& visibleVec = m_shadowByType[typeId];
+            const size_t begin = visibleVec.size();
+            glm::vec3 lo(std::numeric_limits<float>::max());
+            glm::vec3 hi(std::numeric_limits<float>::lowest());
+            float maxScale = 0.0f;
             for (const auto& inst : instances)
             {
                 glm::vec3 d = inst.position - camPos;
@@ -265,9 +272,55 @@ void FoliageRenderer::renderShadow(
                 if (distSq <= maxDistSq)
                 {
                     visibleVec.push_back(inst);
+                    lo = glm::min(lo, inst.position);
+                    hi = glm::max(hi, inst.position);
+                    maxScale = std::max(maxScale, std::abs(inst.scale));
                 }
             }
+            if (visibleVec.size() > begin)
+            {
+                const glm::vec3 reach(maxScale * CARD_HEIGHT + sway);
+                m_shadowRunsByType[typeId].push_back(
+                    {typeId, AABB{lo - reach, hi + reach}, static_cast<GLuint>(begin),
+                     static_cast<GLsizei>(visibleVec.size() - begin)});
+            }
         }
+    }
+
+    m_shadowInstances.clear();
+    for (const auto& [typeId, vec] : m_shadowByType)
+    {
+        const auto offset = static_cast<GLuint>(m_shadowInstances.size());
+        m_shadowInstances.insert(m_shadowInstances.end(), vec.begin(), vec.end());
+        for (ShadowRun run : m_shadowRunsByType[typeId])
+        {
+            run.first += offset;
+            m_shadowRuns.push_back(run);
+        }
+    }
+    if (m_shadowInstances.empty())
+    {
+        return;
+    }
+
+    // One upload for every type and cascade. Separate uploads could wrap the
+    // ring buffer, whose discard would drop a range a later cascade still draws.
+    const GLuint base = uploadInstances(m_shadowInstances);
+    for (ShadowRun& run : m_shadowRuns)
+    {
+        run.first += base;
+    }
+}
+
+void FoliageRenderer::renderShadow(
+    const glm::mat4& lightSpaceMatrix,
+    float time,
+    const glm::vec3& lightRadiance,
+    const glm::vec3& lightDir)
+{
+    if (m_shadowRuns.empty())
+    {
+        return;
     }
 
     m_shadowShader.use();
@@ -287,27 +340,54 @@ void FoliageRenderer::renderShadow(
     ScopedCullFace cullGuard{false};
     glBindVertexArray(m_starVao);
 
-    for (const auto& [typeId, instances] : m_visibleByType)
+    // Adjacent runs of one type sit next to each other in the buffer, so the
+    // runs inside this cascade merge into as few draws as possible.
+    bool typeBound = false;
+    uint32_t boundType = 0;
+    GLuint first = 0;
+    GLsizei count = 0;
+    auto flush = [&]()
     {
-        if (instances.empty())
+        if (count > 0)
+        {
+            glDrawArraysInstancedBaseInstance(GL_TRIANGLES, 0, 18, count, first);
+        }
+        count = 0;
+    };
+
+    for (const ShadowRun& run : m_shadowRuns)
+    {
+        if (!CascadedShadowMap::boundsOverlapCascadeXY(lightSpaceMatrix, run.bounds))
         {
             continue;
         }
-
-        auto texIt = m_typeTextures.find(typeId);
-        if (texIt == m_typeTextures.end())
+        if (!typeBound || run.typeId != boundType)
         {
-            texIt = m_typeTextures.find(0);
+            flush();
+            auto texIt = m_typeTextures.find(run.typeId);
+            if (texIt == m_typeTextures.end())
+            {
+                texIt = m_typeTextures.find(0);
+            }
+            if (texIt != m_typeTextures.end())
+            {
+                glBindTextureUnit(0, texIt->second);
+            }
+            typeBound = true;
+            boundType = run.typeId;
         }
-        if (texIt != m_typeTextures.end())
+        if (count > 0 && run.first == first + static_cast<GLuint>(count))
         {
-            glBindTextureUnit(0, texIt->second);
+            count += run.count;
         }
-
-        const GLuint first = uploadInstances(instances);
-        glDrawArraysInstancedBaseInstance(GL_TRIANGLES, 0, 18,
-                                          static_cast<GLsizei>(instances.size()), first);
+        else
+        {
+            flush();
+            first = run.first;
+            count = run.count;
+        }
     }
+    flush();
 }
 
 void FoliageRenderer::createStarMesh()
@@ -318,7 +398,7 @@ void FoliageRenderer::createStarMesh()
     // card (was 0.15 m) is the C2 dense-grass lever — fewer, wider clumps cover the
     // ground continuously (design §4.2).
     const float halfWidth = CARD_HALF_WIDTH;
-    const float height = 0.4f;
+    const float height = CARD_HEIGHT;
 
     struct Vertex
     {

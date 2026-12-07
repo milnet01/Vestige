@@ -11404,7 +11404,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1158] **The shadow pass gathers and uploads foliage and trees once per frame, not once per cascade.**
+- ✅ [3D_E-1158] **The shadow pass gathers and uploads foliage and trees once per frame, not once per cascade.**
   Review type: Codebase. Finding C-108 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/renderer.cpp:4076.
@@ -11417,6 +11417,8 @@ until every batch is done.
   Fix: Bucket and upload once per frame, then cull chunks against each
   cascade's volume before drawing.
   Done when: a test fails before the fix and passes after.
+  Shipped in review batch 6 (2026-12-07): vegetation casters gathered
+  once per shadow pass and culled per cascade by light-space X/Y bounds.
   **Layman:** Vegetated scenes, including the default meadow, do extra processor and graphics work each frame.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11457,7 +11459,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1161] **Shadow casters no longer compute bounce-light colour that nothing reads.**
+- ✅ [3D_E-1161] **Shadow casters no longer compute bounce-light colour that nothing reads.**
   Review type: Codebase. Finding C-111 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/shadow_depth.frag.glsl:44.
@@ -11470,6 +11472,10 @@ until every batch is done.
   Fix: Attach and write the flux targets only while something consumes
   them, keeping the alpha discards and point-light depth writes.
   Done when: a test fails before the fix and passes after.
+  Shipped in review batch 6 (2026-12-07): flux targets are allocated and
+  written only with writeFlux on (off until the parked GI consumer
+  exists). Shadow pass 1.68 -> 1.36 ms GPU with the cascade culling
+  below, meadow flythrough, RX 6600.
   **Layman:** Shadow rendering does extra work with no visible effect.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11518,7 +11524,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1164] **The shadow passes no longer allocate and shade colour targets nothing reads.**
+- ✅ [3D_E-1164] **The shadow passes no longer allocate and shade colour targets nothing reads.**
   Review type: Codebase. Finding C-114 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/cascaded_shadow_map.cpp:43.
@@ -11532,12 +11538,14 @@ until every batch is done.
   Fix: Render depth only (keeping alpha cut-out discard) and allocate
   and write flux only once a consumer is enabled.
   Done when: a test fails before the fix and passes after.
+  Shipped in review batch 6 (2026-12-07): shadow maps are depth-only by
+  default; GPU memory in the meadow run 1275 -> 1049 MB.
   **Layman:** Video memory and shadow GPU time are spent on output that is never shown.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1165] **The shadow pass uploads the camera-distance grass set once per frame, not once per cascade.**
+- ✅ [3D_E-1165] **The shadow pass uploads the camera-distance grass set once per frame, not once per cascade.**
   Review type: Codebase. Finding C-115 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/foliage_renderer.cpp:267.
@@ -11549,12 +11557,14 @@ until every batch is done.
   Fix: Gather and upload once per frame and reuse the range for each
   cascade, making sure a buffer wrap cannot discard it.
   Done when: a test fails before the fix and passes after.
+  Shipped in review batch 6 (2026-12-07): foliage shadow instances
+  uploaded once per pass; each cascade draws only its chunk groups.
   **Layman:** Grass data is repeatedly filtered and uploaded each frame.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1166] **Trees that cannot land in a shadow cascade are skipped when drawing it.**
+- ✅ [3D_E-1166] **Trees that cannot land in a shadow cascade are skipped when drawing it.**
   Review type: Codebase. Finding C-116 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/tree_renderer.cpp:704.
@@ -11565,6 +11575,8 @@ until every batch is done.
   the shadow map being drawn; the saving is unmeasured.
   Fix: Cull chunks or trees against each cascade's light frustum.
   Done when: a test fails before the fix and passes after.
+  Shipped in review batch 6 (2026-12-07): trees culled per cascade with
+  sway-widened bounds; each cascade uploads only its own trees.
   **Layman:** The graphics card processes tree geometry that cannot appear in the shadow being drawn.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11582,12 +11594,17 @@ until every batch is done.
   Fix: Discard as soon as alpha is known, after checking that later
   texture sampling is unaffected.
   Done when: a test fails before the fix and passes after.
+  Tried 2026-12-07 and reverted: discarding before lighting leaves
+  implicit-derivative lookups (caustics, irradiance, GI) after the
+  discard, undefined at cut-out edges; the meadow benchmark has too few
+  cut-out scene pixels to measure a gain. Needs those lookups moved to
+  explicit LOD first.
   **Layman:** Cut-out materials cost more graphics time than they should.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1168] **Soft shadows are not computed on surfaces facing away from the sun.**
+- 🚫 [3D_E-1168] **Soft shadows are not computed on surfaces facing away from the sun.**
   Review type: Codebase. Finding C-118 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/scene.frag.glsl:846.
@@ -11597,6 +11614,9 @@ until every batch is done.
   Fix: Skip the lookup when NdotL <= 0 and subsurface strength is 0 in
   the scene shader, and when NdotL <= 0 in the terrain shader.
   Done when: a test fails before the fix and passes after.
+  Measured 2026-12-07 (meadow, RX 6600, A/B of the shader alone):
+  skipping the shadow lookup at NdotL <= 0 made the Terrain pass slower
+  (1.58 -> 1.73 ms) and saved nothing measurable in Scene. Not changed.
   **Layman:** Graphics time is wasted on surfaces facing away from the sun.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11992,7 +12012,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1191] **Pond reflection and refraction draw terrain at a detail suited to their small targets.**
+- ✅ [3D_E-1191] **Pond reflection and refraction draw terrain at a detail suited to their small targets.**
   Review type: Codebase. Finding C-141 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/terrain_renderer.cpp:103.
@@ -12004,6 +12024,9 @@ until every batch is done.
   Fix: Try coarser LOD ranges and Low ground quality in the two water
   passes and compare GPU timers and images.
   Done when: a test fails before the fix and passes after.
+  Shipped in review batch 6 (2026-12-07): water passes draw terrain at
+  Low ground quality with LOD ranges halved;
+  WaterReflection+WaterRefraction 1.24 -> 1.12 ms GPU.
   **Layman:** The pond draws more terrain detail than it can show.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12569,6 +12592,10 @@ until every batch is done.
   Needs a run to settle: AMD_DEBUG=ps,stats on terrain.frag and the
   Terrain GpuTimer pass.
   Done when: a test fails before the fix and passes after.
+  Measured 2026-12-07 (radeonsi stats, RX 6600): terrain.frag general
+  variant 96 VGPRs, 5 waves; the driver uniform-inlined variant 40
+  VGPRs, 12 waves. Pressure is real in the general form; which variant
+  runs in the engine, and the Terrain GPU time, still need a run.
   **Layman:** Terrain drawing may be slower than needed.
   Kind: investigate.
   Source: full-review-2026-12-03.
@@ -12586,12 +12613,16 @@ until every batch is done.
   Needs a run to settle: AMD_DEBUG=ps,stats on scene.frag; Scene
   GpuTimer pass vs variant build.
   Done when: a test fails before the fix and passes after.
+  Measured 2026-12-07 (radeonsi stats, RX 6600): scene.frag general
+  variant 96 VGPRs, 5 waves; uniform-inlined variant 72 VGPRs, 7 waves.
+  Register pressure confirmed; specialised variants need a Scene
+  GPU-timer comparison first.
   **Layman:** Scene drawing may be slower than needed.
   Kind: investigate.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1225] **Find out whether unused paths in the composite shader slow every pixel.**
+- 🚫 [3D_E-1225] **Find out whether unused paths in the composite shader slow every pixel.**
   Review type: Codebase. Finding U-P10-2 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/screen_quad.frag.glsl:279.
@@ -12603,12 +12634,15 @@ until every batch is done.
   Needs a run to settle: AMD_DEBUG=ps,stats on screen_quad.frag;
   Composite GpuTimer pass.
   Done when: a test fails before the fix and passes after.
+  Measured 2026-12-07 (radeonsi stats, RX 6600): screen_quad.frag uses
+  24 VGPRs and reaches 16 waves, the maximum; no register pressure, no
+  change.
   **Layman:** Final compositing may be slower than needed.
   Kind: investigate.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1226] **Find out whether the bloom nine-sample array costs registers on every pixel.**
+- 🚫 [3D_E-1226] **Find out whether the bloom nine-sample array costs registers on every pixel.**
   Review type: Codebase. Finding U-P10-3 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/taa_resolve.frag.glsl:83.
@@ -12620,12 +12654,15 @@ until every batch is done.
   Needs a run to settle: AMD_DEBUG=ps,stats before/after rewriting to
   running mean/sqMean.
   Done when: a test fails before the fix and passes after.
+  Measured 2026-12-07 (radeonsi stats, RX 6600): the running mean/sqMean
+  rewrite compiles to identical code (48 VGPRs, 10 waves, same size);
+  the compiler already does it. No change.
   **Layman:** Probably no visible effect.
   Kind: investigate.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1227] **Find out whether first-mip bloom code slows every later bloom mip.**
+- 🚫 [3D_E-1227] **Find out whether first-mip bloom code slows every later bloom mip.**
   Review type: Codebase. Finding U-P10-6 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/bloom_downsample.frag.glsl:120.
@@ -12635,6 +12672,9 @@ until every batch is done.
   Fix: Split into two shader variants only if statistics show a gain.
   Needs a run to settle: AMD_DEBUG=ps,stats; Bloom GpuTimer pass.
   Done when: a test fails before the fix and passes after.
+  Measured 2026-12-07 (radeonsi stats, RX 6600): the driver builds its
+  own variant per u_useKarisAverage value (48 VGPRs/10 waves general,
+  40/12 inlined), which is the split asked for. No change.
   **Layman:** Bloom may use a little extra GPU time.
   Kind: investigate.
   Source: full-review-2026-12-03.
