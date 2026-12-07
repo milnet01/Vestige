@@ -78,7 +78,10 @@ TEST_F(DomainSystemTest, ParticleSystemName)
 TEST_F(DomainSystemTest, ParticleSystemHasRenderer)
 {
     ParticleVfxSystem sys;
-    (void)sys.getParticleRenderer();  // reference accessor — see Atmosphere note
+    const ParticleVfxSystem& constSys = sys;
+    // The renderer is a member (GL-free to construct, nothing to read before
+    // init), so pin that both accessors hand back the same owned object.
+    EXPECT_EQ(&sys.getParticleRenderer(), &constSys.getParticleRenderer());
 }
 
 // ==========================================================================
@@ -94,8 +97,12 @@ TEST_F(DomainSystemTest, WaterSystemName)
 TEST_F(DomainSystemTest, WaterSystemHasRendererAndFbo)
 {
     WaterSystem sys;
-    (void)sys.getWaterRenderer();  // reference accessor — see Atmosphere note
-    (void)sys.getWaterFbo();
+    const WaterSystem& constSys = sys;
+    EXPECT_EQ(&sys.getWaterRenderer(), &constSys.getWaterRenderer());
+    EXPECT_EQ(&sys.getWaterFbo(), &constSys.getWaterFbo());
+    // No GL context yet: the reflection/refraction targets are not built.
+    EXPECT_FALSE(sys.getWaterFbo().isComplete());
+    EXPECT_EQ(sys.getWaterFbo().getReflectionWidth(), 0);
 }
 
 // ==========================================================================
@@ -111,9 +118,12 @@ TEST_F(DomainSystemTest, VegetationSystemName)
 TEST_F(DomainSystemTest, VegetationSystemHasSubsystems)
 {
     VegetationSystem sys;
-    (void)sys.getFoliageManager();  // reference accessor — see Atmosphere note
-    (void)sys.getFoliageRenderer();
-    (void)sys.getTreeRenderer();
+    const VegetationSystem& constSys = sys;
+    // A fresh system holds no foliage chunks and no tree species.
+    EXPECT_EQ(sys.getFoliageManager().getChunkCount(), 0);
+    EXPECT_EQ(sys.getFoliageManager().getTotalFoliageCount(), 0);
+    EXPECT_EQ(sys.getTreeRenderer().getSpeciesCount(), 0u);
+    EXPECT_EQ(&sys.getFoliageRenderer(), &constSys.getFoliageRenderer());
 }
 
 // ==========================================================================
@@ -129,8 +139,10 @@ TEST_F(DomainSystemTest, TerrainSystemName)
 TEST_F(DomainSystemTest, TerrainSystemHasSubsystems)
 {
     TerrainSystem sys;
-    (void)sys.getTerrain();  // reference accessor — see Atmosphere note
-    (void)sys.getTerrainRenderer();
+    // Nothing is built before initialize(): no heightmap, nothing drawn.
+    EXPECT_FALSE(sys.getTerrain().isInitialized());
+    EXPECT_EQ(sys.getTerrainRenderer().getLastDrawCallCount(), 0);
+    EXPECT_EQ(sys.getTerrainRenderer().getLastTriangleCount(), 0);
 }
 
 // ==========================================================================
@@ -166,7 +178,9 @@ TEST_F(DomainSystemTest, CharacterSystemName)
 TEST_F(DomainSystemTest, CharacterSystemHasController)
 {
     CharacterSystem sys;
-    (void)sys.getPhysicsCharController();  // reference accessor — see Atmosphere note
+    // The controller starts un-initialised and not in fly mode.
+    EXPECT_FALSE(sys.getPhysicsCharController().isInitialized());
+    EXPECT_FALSE(sys.getPhysicsCharController().isFlyMode());
 }
 
 // ==========================================================================
@@ -192,7 +206,8 @@ TEST_F(DomainSystemTest, AudioSystemName)
 TEST_F(DomainSystemTest, AudioSystemHasAudioEngine)
 {
     AudioSystem sys;
-    (void)sys.getAudioEngine();  // reference accessor — see Atmosphere note
+    // A fresh engine has loaded no sounds.
+    EXPECT_EQ(sys.getAudioEngine().getBufferCacheSize(), 0u);
 }
 
 TEST_F(DomainSystemTest, AudioSourceComponentDefaults)

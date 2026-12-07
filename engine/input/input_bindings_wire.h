@@ -65,7 +65,8 @@ struct ActionBindingWire
 };
 
 /// @brief Pure binding ↔ JSON helpers. Symmetric: `bindingFromJson(bindingToJson(b)) == b`
-///        for any well-formed `b`. Missing fields take the wire defaults.
+///        for any well-formed `b`. Missing fields, and fields of the wrong
+///        type, take the wire defaults; it never throws on a JSON object.
 nlohmann::json   bindingToJson(const InputBindingWire& b);
 InputBindingWire bindingFromJson(const nlohmann::json& j);
 

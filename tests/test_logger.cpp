@@ -84,15 +84,24 @@ TEST_F(LoggerTest, AllLevelsDoNotCrash)
     EXPECT_NO_THROW(Logger::fatal("test fatal"));
 }
 
-TEST_F(LoggerTest, LevelFilteringDoesNotCrash)
+TEST_F(LoggerTest, LevelFilteringDropsMessagesBelowTheLevel)
 {
     Logger::setLevel(LogLevel::Error);
 
-    EXPECT_NO_THROW(Logger::trace("should be filtered"));
-    EXPECT_NO_THROW(Logger::debug("should be filtered"));
-    EXPECT_NO_THROW(Logger::info("should be filtered"));
-    EXPECT_NO_THROW(Logger::warning("should be filtered"));
-    EXPECT_NO_THROW(Logger::error("should appear"));
+    Logger::trace("should be filtered");
+    Logger::debug("should be filtered");
+    Logger::info("should be filtered");
+    Logger::warning("should be filtered");
+    Logger::error("should appear");
+    Logger::fatal("should also appear");
+
+    // Only the Error and Fatal lines reach the ring buffer.
+    const auto entries = Logger::getEntries();
+    ASSERT_EQ(entries.size(), 2u);
+    EXPECT_EQ(entries[0].level, LogLevel::Error);
+    EXPECT_EQ(entries[0].message, "should appear");
+    EXPECT_EQ(entries[1].level, LogLevel::Fatal);
+    EXPECT_EQ(entries[1].message, "should also appear");
 }
 
 // F9: Logger thread-safety (Phase 10.9 Slice 1)

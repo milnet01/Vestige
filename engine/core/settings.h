@@ -23,10 +23,10 @@
 ///  - Older files migrate forward through a chain of
 ///    `settings_migration.h` functions on load; the struct then
 ///    receives the migrated values.
-///  - Unknown fields are ignored on load (forward-compat); missing
-///    fields get defaults from the struct initialiser
-///    (backward-compat). This keeps a newer build reading an older
-///    settings.json and vice-versa both crash-free.
+///  - Unknown fields are ignored on load; missing fields, and fields
+///    of the wrong type, get defaults from the struct initialiser.
+///    A file from a newer build (higher schemaVersion) is not read:
+///    defaults are used and the file is kept as `settings.json.v<N>`.
 ///
 /// Write durability:
 ///  - Saves go through `AtomicWrite::writeFile` so a crash mid-save
@@ -398,10 +398,11 @@ struct AccessibilitySettings
 ///
 /// Migration note: users on pre-v2 builds had their first-run
 /// signal in an ad-hoc flag file `<configDir>/welcome_shown`
-/// (written by `WelcomePanel::markAsShown`). The v1 → v2
-/// migration + `Settings::loadFromDisk` post-parse hook together
-/// detect that file and promote it to `hasCompletedFirstRun = true`
-/// so upgraders aren't ambushed with an unexpected wizard.
+/// (written by `WelcomePanel::markAsShown`). `Settings::loadFromDisk`
+/// detects that file after parsing (`promoteLegacyOnboardingFlag`) and
+/// promotes it to `hasCompletedFirstRun = true`, so upgraders aren't
+/// ambushed with an unexpected wizard. The v1 → v2 migration only adds
+/// the empty `onboarding` block.
 struct OnboardingSettings
 {
     bool        hasCompletedFirstRun = false;
@@ -474,7 +475,7 @@ enum class LoadStatus
     Ok,                  ///< Parsed, migrated, validated. Clamping is not reported.
     FileMissing,         ///< No file at the given path. Defaults returned.
     ParseError,          ///< JSON malformed — `.corrupt` sidecar written, defaults returned.
-    MigrationError,      ///< Migration aborted, or a value had the wrong type — defaults returned, file left in place.
+    MigrationError,      ///< Migration aborted, or the root had the wrong type — defaults returned; the file stays and a copy is kept (`.v<N>` for a newer schema, else `.corrupt`).
 };
 
 /// @brief Result of a save attempt.
@@ -502,7 +503,8 @@ struct Settings
     ///        settings (or defaults on failure) plus a status code.
     ///
     /// On `ParseError` the corrupt file is moved to
-    /// `<path>.corrupt` so the user can recover it manually.
+    /// `<path>.corrupt` so the user can recover it manually. On
+    /// `MigrationError` the file stays and a copy is kept beside it.
     static std::pair<Settings, LoadStatus> loadFromDisk(const std::filesystem::path& path);
 
     /// @brief Writes the settings to `path` atomically.
@@ -521,11 +523,18 @@ struct Settings
     /// @brief Parses from an already-loaded json tree. Runs the
     ///        migration + validation chain. Returns false only when
     ///        migration fails. Returns true otherwise; clamping done
-    ///        by validation is not reported.
+    ///        by validation is not reported. A field of the wrong type
+    ///        keeps its current value. A root or schemaVersion of the
+    ///        wrong type throws nlohmann::json::type_error. On false or
+    ///        a throw, *this is unchanged.
     bool fromJson(const nlohmann::json& j);
 
     bool operator==(const Settings& o) const;
     bool operator!=(const Settings& o) const { return !(*this == o); }
+
+private:
+    /// fromJson's body, writing straight into *this.
+    bool fromJsonInto(const nlohmann::json& j);
 };
 
 /// @brief Clamp / normalise every Settings field that has a defined

@@ -74,6 +74,12 @@ bool StringTable::contains(std::string_view key) const
     return m_map.find(std::string(key)) != m_map.end();
 }
 
+const std::string* StringTable::find(std::string_view key) const
+{
+    const auto it = m_map.find(std::string(key));
+    return it != m_map.end() ? &it->second : nullptr;
+}
+
 size_t StringTable::size() const
 {
     return m_map.size();

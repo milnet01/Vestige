@@ -359,19 +359,37 @@ bool Settings::operator==(const Settings& o) const
 namespace
 {
 
+/// `obj[key]` as a T, as JsonNumber::valueOr reads it, except that a value
+/// of the wrong type keeps @a fallback instead of throwing: one hand-edited
+/// field must not throw away every other setting (3D_E-1104).
+template <typename T>
+T readOr(const json& obj, const char* key, T fallback)
+{
+    try
+    {
+        return JsonNumber::valueOr(obj, key, fallback);
+    }
+    catch (const nlohmann::json::type_error&)
+    {
+        Logger::warning(std::string("Settings: \"") + key
+            + "\" has a value of the wrong type; keeping its default.");
+        return fallback;
+    }
+}
+
 // --- Display ---
 
 void graphicsFromJson(const json& j, GraphicsSettings& g)
 {
     // An unknown string keeps the field's current value, as qualityPreset does.
     g.antiAlias = antiAliasFromString(
-        JsonNumber::valueOr(j, "antiAlias", std::string(antiAliasToString(g.antiAlias))), g.antiAlias);
-    g.ambientOcclusion = JsonNumber::valueOr(j, "ambientOcclusion", g.ambientOcclusion);
-    g.bloom            = JsonNumber::valueOr(j, "bloom",            g.bloom);
-    g.volumetrics      = JsonNumber::valueOr(j, "volumetrics",      g.volumetrics);
+        readOr(j, "antiAlias", std::string(antiAliasToString(g.antiAlias))), g.antiAlias);
+    g.ambientOcclusion = readOr(j, "ambientOcclusion", g.ambientOcclusion);
+    g.bloom            = readOr(j, "bloom",            g.bloom);
+    g.volumetrics      = readOr(j, "volumetrics",      g.volumetrics);
     auto tier = [&j](const char* key, DetailTier& t)
     {
-        t = detailTierFromString(JsonNumber::valueOr(j, key, std::string(detailTierToString(t))), t);
+        t = detailTierFromString(readOr(j, key, std::string(detailTierToString(t))), t);
     };
     tier("terrainDetail", g.terrainDetail);
     tier("foliageDetail", g.foliageDetail);
@@ -397,14 +415,14 @@ json displayToJson(const DisplaySettings& d)
 void displayFromJson(const json& j, DisplaySettings& d)
 {
     // Read raw values. Validation (clamping) happens in validate().
-    d.windowWidth   = JsonNumber::valueOr(j, "windowWidth",   d.windowWidth);
-    d.windowHeight  = JsonNumber::valueOr(j, "windowHeight",  d.windowHeight);
-    d.fullscreen    = JsonNumber::valueOr(j, "fullscreen",    d.fullscreen);
-    d.vsync         = JsonNumber::valueOr(j, "vsync",         d.vsync);
+    d.windowWidth   = readOr(j, "windowWidth",   d.windowWidth);
+    d.windowHeight  = readOr(j, "windowHeight",  d.windowHeight);
+    d.fullscreen    = readOr(j, "fullscreen",    d.fullscreen);
+    d.vsync         = readOr(j, "vsync",         d.vsync);
     d.qualityPreset = qualityPresetFromString(
-        JsonNumber::valueOr(j, "qualityPreset", qualityPresetToString(d.qualityPreset)),
+        readOr(j, "qualityPreset", qualityPresetToString(d.qualityPreset)),
         d.qualityPreset);
-    d.renderScale   = JsonNumber::valueOr(j, "renderScale", d.renderScale);
+    d.renderScale   = readOr(j, "renderScale", d.renderScale);
     if (j.contains("graphics") && j["graphics"].is_object())
     {
         graphicsFromJson(j["graphics"], d.graphics);
@@ -448,46 +466,45 @@ void audioFromJson(const json& j, AudioSettings& a)
     if (j.contains("busGains") && j["busGains"].is_object())
     {
         const json& g = j["busGains"];
-        a.busGains[0] = JsonNumber::valueOr(g, "master",  a.busGains[0]);
-        a.busGains[1] = JsonNumber::valueOr(g, "music",   a.busGains[1]);
-        a.busGains[2] = JsonNumber::valueOr(g, "voice",   a.busGains[2]);
-        a.busGains[3] = JsonNumber::valueOr(g, "sfx",     a.busGains[3]);
-        a.busGains[4] = JsonNumber::valueOr(g, "ambient", a.busGains[4]);
-        a.busGains[5] = JsonNumber::valueOr(g, "ui",      a.busGains[5]);
+        a.busGains[0] = readOr(g, "master",  a.busGains[0]);
+        a.busGains[1] = readOr(g, "music",   a.busGains[1]);
+        a.busGains[2] = readOr(g, "voice",   a.busGains[2]);
+        a.busGains[3] = readOr(g, "sfx",     a.busGains[3]);
+        a.busGains[4] = readOr(g, "ambient", a.busGains[4]);
+        a.busGains[5] = readOr(g, "ui",      a.busGains[5]);
     }
-    a.hrtfEnabled = JsonNumber::valueOr(j, "hrtfEnabled", a.hrtfEnabled);
+    a.hrtfEnabled = readOr(j, "hrtfEnabled", a.hrtfEnabled);
     // AX8 — unknown / missing token falls back to the current value
     // (Auto by default), mirroring qualityPresetFromString's policy.
     a.outputLayout = audioOutputLayoutFromString(
-        JsonNumber::valueOr(j, "outputLayout", audioOutputLayoutToString(a.outputLayout)),
+        readOr(j, "outputLayout", audioOutputLayoutToString(a.outputLayout)),
         a.outputLayout);
     // AX6 — missing key keeps the current value (on by default).
     a.airAbsorptionEnabled =
-        JsonNumber::valueOr(j, "airAbsorptionEnabled", a.airAbsorptionEnabled);
-    // AX5 — missing key keeps the current value (on by default).
-    a.lodEnabled = JsonNumber::valueOr(j, "lodEnabled", a.lodEnabled);
-    // AX11 — unknown / missing token falls back to the current value
-    // (Notify by default), mirroring the outputLayout token policy.
+        readOr(j, "airAbsorptionEnabled", a.airAbsorptionEnabled);
+    // AX5 — missing key keeps the current value.
+    a.lodEnabled = readOr(j, "lodEnabled", a.lodEnabled);
+    // AX11 — unknown / missing token falls back to the current value,
+    // mirroring the outputLayout token policy.
     a.deviceHotSwap = deviceHotSwapModeFromString(
-        JsonNumber::valueOr(j, "deviceHotSwap", deviceHotSwapModeToString(a.deviceHotSwap)),
+        readOr(j, "deviceHotSwap", deviceHotSwapModeToString(a.deviceHotSwap)),
         a.deviceHotSwap);
-    // AX9 — missing keys keep the current values (on, −16 LUFS by default).
-    a.loudnessEnabled    = JsonNumber::valueOr(j, "loudnessEnabled", a.loudnessEnabled);
-    a.loudnessTargetLufs = JsonNumber::valueOr(j, "loudnessTargetLufs", a.loudnessTargetLufs);
-    // AX4 S9 — missing keys keep defaults (procedural on, untagged off).
-    a.proceduralAudioEnabled = JsonNumber::valueOr(j, "proceduralAudioEnabled", a.proceduralAudioEnabled);
-    a.emitUntaggedCollisions = JsonNumber::valueOr(j, "emitUntaggedCollisions", a.emitUntaggedCollisions);
-    // AX1 — missing keys keep defaults (occlusion on, 8 rays, 40 m, 0.5 m).
-    // Ranges enforced in validate().
-    a.occlusionEnabled      = JsonNumber::valueOr(j, "occlusionEnabled", a.occlusionEnabled);
-    a.occlusionRayCount     = JsonNumber::valueOr(j, "occlusionRayCount", a.occlusionRayCount);
-    a.occlusionMaxDistance  = JsonNumber::valueOr(j, "occlusionMaxDistance", a.occlusionMaxDistance);
-    a.occlusionSourceRadius = JsonNumber::valueOr(j, "occlusionSourceRadius", a.occlusionSourceRadius);
+    // AX9 — missing keys keep the current values.
+    a.loudnessEnabled    = readOr(j, "loudnessEnabled", a.loudnessEnabled);
+    a.loudnessTargetLufs = readOr(j, "loudnessTargetLufs", a.loudnessTargetLufs);
+    // AX4 S9 — missing keys keep the current values.
+    a.proceduralAudioEnabled = readOr(j, "proceduralAudioEnabled", a.proceduralAudioEnabled);
+    a.emitUntaggedCollisions = readOr(j, "emitUntaggedCollisions", a.emitUntaggedCollisions);
+    // AX1 — missing keys keep the current values; validate() enforces ranges.
+    a.occlusionEnabled      = readOr(j, "occlusionEnabled", a.occlusionEnabled);
+    a.occlusionRayCount     = readOr(j, "occlusionRayCount", a.occlusionRayCount);
+    a.occlusionMaxDistance  = readOr(j, "occlusionMaxDistance", a.occlusionMaxDistance);
+    a.occlusionSourceRadius = readOr(j, "occlusionSourceRadius", a.occlusionSourceRadius);
 
-    // AX2 R4 — missing keys keep defaults (reverb on, wet cap 0.5, convolution on).
-    a.reverbEnabled             = JsonNumber::valueOr(j, "reverbEnabled", a.reverbEnabled);
-    a.reverbWetCap              = JsonNumber::valueOr(j, "reverbWetCap", a.reverbWetCap);
-    a.reverbConvolutionEnabled  = JsonNumber::valueOr(j, "reverbConvolutionEnabled", a.reverbConvolutionEnabled);
+    // AX2 R4 — missing keys keep the current values.
+    a.reverbEnabled             = readOr(j, "reverbEnabled", a.reverbEnabled);
+    a.reverbWetCap              = readOr(j, "reverbWetCap", a.reverbWetCap);
+    a.reverbConvolutionEnabled  = readOr(j, "reverbConvolutionEnabled", a.reverbConvolutionEnabled);
 }
 
 // --- Controls ---
@@ -517,10 +534,10 @@ json controlsToJson(const ControlsSettings& c)
 
 void controlsFromJson(const json& j, ControlsSettings& c)
 {
-    c.mouseSensitivity     = JsonNumber::valueOr(j, "mouseSensitivity",     c.mouseSensitivity);
-    c.invertY              = JsonNumber::valueOr(j, "invertY",              c.invertY);
-    c.gamepadDeadzoneLeft  = JsonNumber::valueOr(j, "gamepadDeadzoneLeft",  c.gamepadDeadzoneLeft);
-    c.gamepadDeadzoneRight = JsonNumber::valueOr(j, "gamepadDeadzoneRight", c.gamepadDeadzoneRight);
+    c.mouseSensitivity     = readOr(j, "mouseSensitivity",     c.mouseSensitivity);
+    c.invertY              = readOr(j, "invertY",              c.invertY);
+    c.gamepadDeadzoneLeft  = readOr(j, "gamepadDeadzoneLeft",  c.gamepadDeadzoneLeft);
+    c.gamepadDeadzoneRight = readOr(j, "gamepadDeadzoneRight", c.gamepadDeadzoneRight);
 
     c.bindings.clear();
     if (j.contains("bindings") && j["bindings"].is_array())
@@ -556,15 +573,15 @@ json postProcessAccessToJson(const PostProcessAccessibilityWire& p)
 
 void postProcessAccessFromJson(const json& j, PostProcessAccessibilityWire& p)
 {
-    p.depthOfFieldEnabled = JsonNumber::valueOr(j, "depthOfFieldEnabled", p.depthOfFieldEnabled);
-    p.motionBlurEnabled   = JsonNumber::valueOr(j, "motionBlurEnabled",   p.motionBlurEnabled);
-    p.fogEnabled          = JsonNumber::valueOr(j, "fogEnabled",          p.fogEnabled);
-    p.fogIntensityScale   = JsonNumber::valueOr(j, "fogIntensityScale",   p.fogIntensityScale);
-    p.reduceMotionFog     = JsonNumber::valueOr(j, "reduceMotionFog",     p.reduceMotionFog);
-    p.volumetricFogEnabled = JsonNumber::valueOr(j, "volumetricFogEnabled", p.volumetricFogEnabled);
-    p.godRaysEnabled      = JsonNumber::valueOr(j, "godRaysEnabled",      p.godRaysEnabled);
-    p.dynamicGiEnabled    = JsonNumber::valueOr(j, "dynamicGiEnabled",    p.dynamicGiEnabled);
-    p.reduceMotionGi      = JsonNumber::valueOr(j, "reduceMotionGi",      p.reduceMotionGi);
+    p.depthOfFieldEnabled = readOr(j, "depthOfFieldEnabled", p.depthOfFieldEnabled);
+    p.motionBlurEnabled   = readOr(j, "motionBlurEnabled",   p.motionBlurEnabled);
+    p.fogEnabled          = readOr(j, "fogEnabled",          p.fogEnabled);
+    p.fogIntensityScale   = readOr(j, "fogIntensityScale",   p.fogIntensityScale);
+    p.reduceMotionFog     = readOr(j, "reduceMotionFog",     p.reduceMotionFog);
+    p.volumetricFogEnabled = readOr(j, "volumetricFogEnabled", p.volumetricFogEnabled);
+    p.godRaysEnabled      = readOr(j, "godRaysEnabled",      p.godRaysEnabled);
+    p.dynamicGiEnabled    = readOr(j, "dynamicGiEnabled",    p.dynamicGiEnabled);
+    p.reduceMotionGi      = readOr(j, "reduceMotionGi",      p.reduceMotionGi);
 }
 
 json photosensitiveToJson(const PhotosensitiveSafetyWire& p)
@@ -580,11 +597,11 @@ json photosensitiveToJson(const PhotosensitiveSafetyWire& p)
 
 void photosensitiveFromJson(const json& j, PhotosensitiveSafetyWire& p)
 {
-    p.enabled             = JsonNumber::valueOr(j, "enabled",             p.enabled);
-    p.maxFlashAlpha       = JsonNumber::valueOr(j, "maxFlashAlpha",       p.maxFlashAlpha);
-    p.shakeAmplitudeScale = JsonNumber::valueOr(j, "shakeAmplitudeScale", p.shakeAmplitudeScale);
-    p.maxStrobeHz         = JsonNumber::valueOr(j, "maxStrobeHz",         p.maxStrobeHz);
-    p.bloomIntensityScale = JsonNumber::valueOr(j, "bloomIntensityScale", p.bloomIntensityScale);
+    p.enabled             = readOr(j, "enabled",             p.enabled);
+    p.maxFlashAlpha       = readOr(j, "maxFlashAlpha",       p.maxFlashAlpha);
+    p.shakeAmplitudeScale = readOr(j, "shakeAmplitudeScale", p.shakeAmplitudeScale);
+    p.maxStrobeHz         = readOr(j, "maxStrobeHz",         p.maxStrobeHz);
+    p.bloomIntensityScale = readOr(j, "bloomIntensityScale", p.bloomIntensityScale);
 }
 
 json accessibilityToJson(const AccessibilitySettings& a)
@@ -603,12 +620,12 @@ json accessibilityToJson(const AccessibilitySettings& a)
 
 void accessibilityFromJson(const json& j, AccessibilitySettings& a)
 {
-    a.uiScalePreset     = JsonNumber::valueOr(j, "uiScalePreset",     a.uiScalePreset);
-    a.highContrast      = JsonNumber::valueOr(j, "highContrast",      a.highContrast);
-    a.reducedMotion     = JsonNumber::valueOr(j, "reducedMotion",     a.reducedMotion);
-    a.subtitlesEnabled  = JsonNumber::valueOr(j, "subtitlesEnabled",  a.subtitlesEnabled);
-    a.subtitleSize      = JsonNumber::valueOr(j, "subtitleSize",      a.subtitleSize);
-    a.colorVisionFilter = JsonNumber::valueOr(j, "colorVisionFilter", a.colorVisionFilter);
+    a.uiScalePreset     = readOr(j, "uiScalePreset",     a.uiScalePreset);
+    a.highContrast      = readOr(j, "highContrast",      a.highContrast);
+    a.reducedMotion     = readOr(j, "reducedMotion",     a.reducedMotion);
+    a.subtitlesEnabled  = readOr(j, "subtitlesEnabled",  a.subtitlesEnabled);
+    a.subtitleSize      = readOr(j, "subtitleSize",      a.subtitleSize);
+    a.colorVisionFilter = readOr(j, "colorVisionFilter", a.colorVisionFilter);
 
     if (j.contains("photosensitiveSafety") && j["photosensitiveSafety"].is_object())
     {
@@ -633,9 +650,9 @@ json onboardingToJson(const OnboardingSettings& o)
 
 void onboardingFromJson(const json& j, OnboardingSettings& o)
 {
-    o.hasCompletedFirstRun = JsonNumber::valueOr(j, "hasCompletedFirstRun", o.hasCompletedFirstRun);
-    o.completedAt          = JsonNumber::valueOr(j, "completedAt",          o.completedAt);
-    o.skipCount            = JsonNumber::valueOr(j, "skipCount",            o.skipCount);
+    o.hasCompletedFirstRun = readOr(j, "hasCompletedFirstRun", o.hasCompletedFirstRun);
+    o.completedAt          = readOr(j, "completedAt",          o.completedAt);
+    o.skipCount            = readOr(j, "skipCount",            o.skipCount);
 }
 
 // --- Localization ---
@@ -649,7 +666,7 @@ json localizationToJson(const LocalizationSettings& l)
 
 void localizationFromJson(const json& j, LocalizationSettings& l)
 {
-    l.language = JsonNumber::valueOr(j, "language", l.language);
+    l.language = readOr(j, "language", l.language);
 }
 
 // --- Updates ---
@@ -677,39 +694,21 @@ void updatesFromJson(const json& j, UpdateSettings& u)
 {
     // An unknown mode string reads as "ask": the user is asked again rather
     // than checked (or not) against a choice they never made.
-    const std::string mode = JsonNumber::valueOr(j, "mode", std::string("ask"));
+    const std::string mode = readOr(j, "mode", std::string("ask"));
     u.mode = mode == "on" ? UpdateCheckMode::On
            : mode == "off" ? UpdateCheckMode::Off
            : UpdateCheckMode::Ask;
-    u.skippedVersion = JsonNumber::valueOr(j, "skippedVersion", std::string{});
+    u.skippedVersion = readOr(j, "skippedVersion", std::string{});
 }
 
 // --- Validation helpers ---
 
 float clamp01(float v)          { return std::clamp(v, 0.0f, 1.0f); }
 
-bool isValidScalePreset(const std::string& s)
-{
-    return wireStringIndex(kUiScaleWireStrings, s) >= 0;
-}
-
-bool isValidSubtitleSize(const std::string& s)
-{
-    return wireStringIndex(kSubtitleSizeWireStrings, s) >= 0;
-}
-
-bool isValidColorVisionFilter(const std::string& s)
-{
-    return wireStringIndex(kColorVisionWireStrings, s) >= 0;
-}
-
-// The languages bundled in `assets/localization/` (3D_E-0024: one list in
-// supported_languages.h). A hand-edited file naming any other code falls back
-// to the reference "en" so the LocalizationService never opens a missing table.
-bool isValidLanguageCode(const std::string& s)
-{
-    return isSupportedLanguage(s);
-}
+/// Largest window width or height accepted from a settings file: GL's usual
+/// framebuffer limit on desktop cards. A hand-edited 100000 would otherwise
+/// reach Window::setVideoMode and every render target.
+constexpr int kMaxWindowDimension = 16384;
 
 } // namespace  (close anon — validate() is public, declared in settings.h)
 
@@ -732,6 +731,19 @@ bool validate(Settings& s)
         s.display.windowHeight = 720;
         clamped = true;
     }
+    if (s.display.windowWidth > kMaxWindowDimension
+        || s.display.windowHeight > kMaxWindowDimension)
+    {
+        s.display.windowWidth  = std::min(s.display.windowWidth, kMaxWindowDimension);
+        s.display.windowHeight = std::min(s.display.windowHeight, kMaxWindowDimension);
+        clamped = true;
+    }
+
+    // Fallbacks below are the struct defaults, so changing a default in
+    // settings.h cannot leave a stale copy here.
+    const AudioSettings audioDefaults;
+    const AccessibilitySettings accessDefaults;
+    const LocalizationSettings localizationDefaults;
 
     const float rsOriginal = s.display.renderScale;
     s.display.renderScale = std::clamp(s.display.renderScale, 0.25f, 2.0f);
@@ -780,7 +792,7 @@ bool validate(Settings& s)
     const float ltOrig = s.audio.loudnessTargetLufs;
     s.audio.loudnessTargetLufs = std::isfinite(ltOrig)
         ? std::clamp(ltOrig, -70.0f, 0.0f)
-        : -16.0f;
+        : audioDefaults.loudnessTargetLufs;
     if (s.audio.loudnessTargetLufs != ltOrig)
     {
         clamped = true;
@@ -820,27 +832,27 @@ bool validate(Settings& s)
 
     // --- Accessibility ---
 
-    if (!isValidScalePreset(s.accessibility.uiScalePreset))
+    if (wireStringIndex(kUiScaleWireStrings, s.accessibility.uiScalePreset) < 0)
     {
-        Logger::warning("Settings: unknown uiScalePreset '"
-                        + s.accessibility.uiScalePreset + "' — falling back to 1.0x.");
-        s.accessibility.uiScalePreset = "1.0x";
+        Logger::warning("Settings: unknown uiScalePreset '" + s.accessibility.uiScalePreset
+                        + "' — falling back to " + accessDefaults.uiScalePreset + ".");
+        s.accessibility.uiScalePreset = accessDefaults.uiScalePreset;
         clamped = true;
     }
 
-    if (!isValidSubtitleSize(s.accessibility.subtitleSize))
+    if (wireStringIndex(kSubtitleSizeWireStrings, s.accessibility.subtitleSize) < 0)
     {
-        Logger::warning("Settings: unknown subtitleSize '"
-                        + s.accessibility.subtitleSize + "' — falling back to medium.");
-        s.accessibility.subtitleSize = "medium";
+        Logger::warning("Settings: unknown subtitleSize '" + s.accessibility.subtitleSize
+                        + "' — falling back to " + accessDefaults.subtitleSize + ".");
+        s.accessibility.subtitleSize = accessDefaults.subtitleSize;
         clamped = true;
     }
 
-    if (!isValidColorVisionFilter(s.accessibility.colorVisionFilter))
+    if (wireStringIndex(kColorVisionWireStrings, s.accessibility.colorVisionFilter) < 0)
     {
-        Logger::warning("Settings: unknown colorVisionFilter '"
-                        + s.accessibility.colorVisionFilter + "' — falling back to none.");
-        s.accessibility.colorVisionFilter = "none";
+        Logger::warning("Settings: unknown colorVisionFilter '" + s.accessibility.colorVisionFilter
+                        + "' — falling back to " + accessDefaults.colorVisionFilter + ".");
+        s.accessibility.colorVisionFilter = accessDefaults.colorVisionFilter;
         clamped = true;
     }
 
@@ -887,11 +899,13 @@ bool validate(Settings& s)
 
     // --- Localization ---
 
-    if (!isValidLanguageCode(s.localization.language))
+    // Only the languages bundled in assets/localization/ (3D_E-0024) are
+    // accepted, so the LocalizationService never opens a missing table.
+    if (!isSupportedLanguage(s.localization.language))
     {
-        Logger::warning("Settings: unknown language '"
-                        + s.localization.language + "' — falling back to en.");
-        s.localization.language = "en";
+        Logger::warning("Settings: unknown language '" + s.localization.language
+                        + "' — falling back to " + localizationDefaults.language + ".");
+        s.localization.language = localizationDefaults.language;
         clamped = true;
     }
 
@@ -917,6 +931,19 @@ json Settings::toJson() const
 
 bool Settings::fromJson(const json& jIn)
 {
+    // Parse into a copy and swap it in at the end, so a throw part-way
+    // leaves *this as it was (C-415).
+    Settings parsed = *this;
+    if (!parsed.fromJsonInto(jIn))
+    {
+        return false;
+    }
+    *this = std::move(parsed);
+    return true;
+}
+
+bool Settings::fromJsonInto(const json& jIn)
+{
     // Migrate a copy so the caller's input isn't mutated and so a
     // failed migration doesn't leave a half-upgraded object behind.
     json j = jIn;
@@ -924,7 +951,7 @@ bool Settings::fromJson(const json& jIn)
     {
         return false;
     }
-    schemaVersion = JsonNumber::valueOr(j, "schemaVersion", kCurrentSchemaVersion);
+    schemaVersion = readOr(j, "schemaVersion", kCurrentSchemaVersion);
 
     if (j.contains("display") && j["display"].is_object())
     {
@@ -1036,6 +1063,25 @@ void promoteLegacyOnboardingFlag(Settings& s, const fs::path& settingsPath)
     }
 }
 
+/// @brief Copies a settings file the loader could not use to
+///        `<path><suffix>`, because the next save overwrites `path`.
+void keepUnreadCopy(const fs::path& path, const std::string& suffix)
+{
+    fs::path copyPath = path;
+    copyPath += suffix;
+    std::error_code ec;
+    fs::copy_file(path, copyPath, fs::copy_options::overwrite_existing, ec);
+    if (ec)
+    {
+        Logger::warning("Settings: could not keep a copy of the unread file as "
+            + copyPath.string() + ": " + ec.message());
+    }
+    else
+    {
+        Logger::warning("Settings: the unread file is kept as " + copyPath.string());
+    }
+}
+
 } // namespace
 
 std::pair<Settings, LoadStatus> Settings::loadFromDisk(const fs::path& path)
@@ -1088,22 +1134,26 @@ std::pair<Settings, LoadStatus> Settings::loadFromDisk(const fs::path& path)
     }
     catch (const nlohmann::json::exception& e)
     {
-        // A hand-edited file can hold a value of the wrong type, or a root
-        // that is not an object. Fall back to defaults, as for a corrupt file.
+        // A wrongly typed field keeps its default (readOr); what still throws
+        // is a root or schemaVersion of the wrong type. Fall back to defaults
+        // and keep the file, as for a corrupt one (3D_E-1104).
         Logger::warning(
             std::string("Settings: file has a value of the wrong type (")
-            + e.what() + "); using defaults. Leaving " + path.string()
-            + " untouched.");
+            + e.what() + "); using defaults.");
+        keepUnreadCopy(path, ".corrupt");
         Settings defaults;
         promoteLegacyOnboardingFlag(defaults, path);
         return {defaults, LoadStatus::MigrationError};
     }
     if (!migrated)
     {
-        // Migration failed (future version / unknown step).
-        Logger::warning(
-            "Settings: migration failed; using defaults. Leaving "
-            + path.string() + " untouched.");
+        // Migration failed (a file from a newer build, or an unknown step).
+        // Keep the file under its version, so going back to the newer build
+        // can still find it after this build saves (C-211).
+        Logger::warning("Settings: migration failed; using defaults.");
+        const int version = readOr(*parsed, "schemaVersion", 0);
+        keepUnreadCopy(path, version > kCurrentSchemaVersion
+            ? ".v" + std::to_string(version) : std::string(".corrupt"));
         Settings defaults;
         promoteLegacyOnboardingFlag(defaults, path);
         return {defaults, LoadStatus::MigrationError};

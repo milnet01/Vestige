@@ -93,15 +93,15 @@ bool LocalizationService::setLanguage(const std::string& code)
 std::string_view LocalizationService::tr(std::string_view key) const
 {
     // Fallback order is locked: active → English → key (design § 5.6, § 12 Q1).
-    // contains() distinguishes a genuine hit from the key-passthrough miss,
-    // even for the degenerate case of a value equal to its key.
-    if (m_active.contains(key))
+    // find() tells a genuine hit from a miss, even for a value equal to its
+    // key, in one lookup per table (C-653).
+    if (const std::string* value = m_active.find(key))
     {
-        return m_active.get(key);
+        return *value;
     }
-    if (m_reference.contains(key))
+    if (const std::string* value = m_reference.find(key))
     {
-        return m_reference.get(key);
+        return *value;
     }
     return key;
 }

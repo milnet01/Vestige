@@ -780,6 +780,9 @@ void SettingsEditorPanel::drawAccessibilityTab()
     }
     if (pe)
     {
+        // No effect reads these two caps yet (3D_E-S0645, 3D_E-S0651), so
+        // the panel says so rather than offer a slider that does nothing.
+        ImGui::TextDisabled("Flash and shake caps: no effect uses them yet.");
         float flash = p.accessibility.photosensitiveSafety.maxFlashAlpha;
         if (ImGui::SliderFloat("Max flash alpha", &flash, 0.0f, 1.0f, "%.2f"))
         {

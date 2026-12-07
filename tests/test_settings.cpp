@@ -19,6 +19,8 @@
 #include "accessibility/photosensitive_safety.h"
 #include "editor/panels/settings_editor_panel.h"
 #include "input/input_bindings.h"
+#include "renderer/renderer.h"           // Renderer::dynamicGiActive (the real gate)
+#include "renderer/volumetric_fog.h"     // isVolumetricFogPassActive (the real gate)
 #include "renderer/terrain_renderer.h"   // TerrainGroundQuality (Tier-1 A5)
 #include "renderer/foliage_renderer.h"   // FoliageQuality (Tier-1 B3)
 #include "renderer/grass_renderer.h"     // GrassQuality (3D_E-0039 G5)
@@ -440,6 +442,25 @@ TEST(Settings, ValidationRejectsZeroResolution)
     EXPECT_GT(restored.display.windowHeight, 0);
 }
 
+// C-209: a hand-edited huge size would reach Window::setVideoMode and every
+// render target; validate caps each side and leaves a real size alone.
+TEST(Settings, ValidationCapsHugeResolution)
+{
+    Settings s;
+    s.display.windowWidth  = 100000;
+    s.display.windowHeight = 50000;
+    EXPECT_FALSE(validate(s));
+    EXPECT_EQ(s.display.windowWidth, 16384);
+    EXPECT_EQ(s.display.windowHeight, 16384);
+
+    Settings uhd;
+    uhd.display.windowWidth  = 3840;
+    uhd.display.windowHeight = 2160;
+    validate(uhd);
+    EXPECT_EQ(uhd.display.windowWidth, 3840);
+    EXPECT_EQ(uhd.display.windowHeight, 2160);
+}
+
 TEST(Settings, ValidationClampsOutOfRangeBusGain)
 {
     json j = Settings{}.toJson();
@@ -616,7 +637,9 @@ TEST(SettingsDisk, WrongTypedValueDoesNotThrow)
 
     std::pair<Settings, LoadStatus> loaded;
     EXPECT_NO_THROW(loaded = Settings::loadFromDisk(path));
-    EXPECT_NE(loaded.second, LoadStatus::Ok);
+    // Spec §10: the wrong-typed field keeps its default; the file still loads.
+    EXPECT_EQ(loaded.second, LoadStatus::Ok);
+    EXPECT_EQ(loaded.first.display.windowWidth, DisplaySettings{}.windowWidth);
 }
 
 TEST(SettingsDisk, NonObjectRootDoesNotThrow)
@@ -1091,6 +1114,12 @@ TEST(SettingsApply, AudioForwardsAllSixBusesInEnumOrder)
     EXPECT_FLOAT_EQ(sink.calls[0].second, 0.5f);
     EXPECT_EQ(sink.calls[1].first, AudioBus::Music);
     EXPECT_FLOAT_EQ(sink.calls[1].second, 0.4f);
+    EXPECT_EQ(sink.calls[2].first, AudioBus::Voice);
+    EXPECT_FLOAT_EQ(sink.calls[2].second, 0.6f);
+    EXPECT_EQ(sink.calls[3].first, AudioBus::Sfx);
+    EXPECT_FLOAT_EQ(sink.calls[3].second, 0.3f);
+    EXPECT_EQ(sink.calls[4].first, AudioBus::Ambient);
+    EXPECT_FLOAT_EQ(sink.calls[4].second, 0.7f);
     EXPECT_EQ(sink.calls[5].first, AudioBus::Ui);
     EXPECT_FLOAT_EQ(sink.calls[5].second, 0.2f);
 }
@@ -1712,8 +1741,10 @@ TEST(SettingsMigration, V6ToV7NamedPresetGetsItsRow)
 // the heavy passes ON (Ultra) can never re-enable a pass that accessibility
 // turned OFF. The two apply functions write to disjoint sinks — the preset
 // only reaches `heavyPost`, never the accessibility fog/GI fields — and the
-// renderer's runtime gate is the AND of both. Model that AND here to pin
-// that Ultra's quality=true stays gated off when accessibility=false.
+// renderer's runtime gate is the AND of both. Feed both sinks' recorded
+// values to the renderer's own gate functions (the ones `Renderer::endFrame`
+// calls) to pin that Ultra's quality=true stays gated off when
+// accessibility=false.
 TEST(SettingsApply, QualityPresetCannotReEnableAccessibilityDisabledHeavyPost)
 {
     // Quality side: Ultra wants fog + GI on.
@@ -1731,14 +1762,24 @@ TEST(SettingsApply, QualityPresetCannotReEnableAccessibilityDisabledHeavyPost)
     EXPECT_FALSE(accessSink.pp.volumetricFogEnabled);
     EXPECT_FALSE(accessSink.pp.dynamicGiEnabled);
 
-    // Effective runtime gate = accessibility AND quality (renderer.cpp).
-    // Ultra's quality=true must NOT override accessibility=false.
-    const bool volumetricActive =
-        accessSink.pp.volumetricFogEnabled && qualitySink.heavyPost;
-    const bool giActive =
-        accessSink.pp.dynamicGiEnabled && qualitySink.heavyPost;
-    EXPECT_FALSE(volumetricActive);
-    EXPECT_FALSE(giActive);
+    // Effective runtime gate = accessibility AND quality, evaluated by the
+    // renderer's own predicates with every other term (pass ready, TAA/SMAA
+    // ready, resolve depth) satisfied. Ultra's quality=true must NOT override
+    // accessibility=false.
+    EXPECT_FALSE(isVolumetricFogPassActive(accessSink.pp.volumetricFogEnabled,
+                                           qualitySink.heavyPost,
+                                           /*volumetricPassInitialized=*/true));
+    EXPECT_FALSE(Renderer::dynamicGiActive(accessSink.pp.dynamicGiEnabled,
+                                           qualitySink.heavyPost,
+                                           /*fogPassReady=*/true,
+                                           /*taaOrSmaaReady=*/true,
+                                           /*hasResolveDepth=*/true));
+
+    // Control: with accessibility left on, the same quality side does run
+    // the passes, so the false results above come from the accessibility term.
+    EXPECT_TRUE(isVolumetricFogPassActive(true, qualitySink.heavyPost, true));
+    EXPECT_TRUE(Renderer::dynamicGiActive(true, qualitySink.heavyPost,
+                                          true, true, true));
 }
 
 TEST(SettingsApply, SubtitleMapsEverySizeStringToDistinctEnum)
@@ -2682,13 +2723,16 @@ TEST(SettingsEditor, RestoreAccessibilityDefaultsResetsOnlyAccessibility)
     EXPECT_FLOAT_EQ(editor.pending().display.renderScale, 0.5f);
 }
 
-TEST(SettingsEditor, RestoreAllDefaultsResetsEverythingExceptOnboardingAndSchema)
+TEST(SettingsEditor, RestoreAllDefaultsSparesAccessibilityUpdatesOnboardingAndSchema)
 {
     Settings initial;
     initial.schemaVersion              = kCurrentSchemaVersion;
     initial.display.renderScale        = 0.5f;
     initial.audio.busGains[1]          = 0.33f;
     initial.accessibility.highContrast = true;
+    initial.accessibility.uiScalePreset = "2.0x";
+    initial.updates.mode               = UpdateCheckMode::Off;
+    initial.updates.skippedVersion     = "0.1.76";
     initial.onboarding.hasCompletedFirstRun = true;
     initial.onboarding.completedAt          = "2026-04-22T10:00:00Z";
 
@@ -2697,7 +2741,11 @@ TEST(SettingsEditor, RestoreAllDefaultsResetsEverythingExceptOnboardingAndSchema
 
     EXPECT_EQ(editor.pending().display,       DisplaySettings{});
     EXPECT_EQ(editor.pending().audio,         AudioSettings{});
-    EXPECT_EQ(editor.pending().accessibility, AccessibilitySettings{});
+    // Design decision 5: Restore All spares Accessibility (its tab has its
+    // own reset). The update answer is spared too, so a reset does not ask
+    // the "check for updates?" question again (3D_E-1072, C-022).
+    EXPECT_EQ(editor.pending().accessibility, initial.accessibility);
+    EXPECT_EQ(editor.pending().updates,       initial.updates);
     // Onboarding must survive — a full-reset shouldn't re-open the
     // first-run wizard.
     EXPECT_TRUE(editor.pending().onboarding.hasCompletedFirstRun);
@@ -2908,7 +2956,8 @@ TEST(SettingsMigration, V5ToV6AddsUpdatesInAskMode)
     EXPECT_EQ(j["updates"]["mode"].get<std::string>(), "ask");
 
     Settings s;
-    s.fromJson(j);
+    s.updates.mode = UpdateCheckMode::Off;  // not the default, so a rejected load shows
+    ASSERT_TRUE(s.fromJson(j));
     EXPECT_EQ(s.updates.mode, UpdateCheckMode::Ask);
     EXPECT_FALSE(shouldAutoCheckForUpdates(s.updates));
 }
@@ -2919,14 +2968,18 @@ TEST(SettingsUpdates, RoundTripsAndUnknownModeAsksAgain)
     s.updates.mode = UpdateCheckMode::Off;
     s.updates.skippedVersion = "0.1.76";
     Settings back;
-    back.fromJson(s.toJson());
+    ASSERT_TRUE(back.fromJson(s.toJson()));
     EXPECT_EQ(back.updates, s.updates);
+    EXPECT_EQ(back.updates.mode, UpdateCheckMode::Off);
+    EXPECT_EQ(back.updates.skippedVersion, "0.1.76");
 
     json j = s.toJson();
     j["updates"]["mode"] = "sometimes";
     Settings odd;
-    odd.fromJson(j);
+    odd.updates.mode = UpdateCheckMode::On;  // not the default, so a rejected load shows
+    ASSERT_TRUE(odd.fromJson(j));
     EXPECT_EQ(odd.updates.mode, UpdateCheckMode::Ask);
+    EXPECT_EQ(odd.updates.skippedVersion, "0.1.76");
 }
 
 TEST(SettingsUpdates, OnlyOnChecksAutomaticallyAndAskWaitsForTheWizard)
@@ -3008,4 +3061,86 @@ TEST(SettingsApply, ReducedMotionCalmsTheWind)
     EXPECT_FLOAT_EQ(windSwayScale(false), 1.0f);
     EXPECT_GT(windSwayScale(true), 0.0f);
     EXPECT_LT(windSwayScale(true), 0.5f);
+}
+
+
+// --- 3D_E-1104 (C-056), C-211: a bad value or a newer file loses nothing ---
+
+namespace
+{
+
+void writeText(const fs::path& path, const std::string& text)
+{
+    std::ofstream f(path, std::ios::binary);
+    f << text;
+}
+
+std::string readText(const fs::path& path)
+{
+    std::ifstream f(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+} // namespace
+
+TEST(SettingsDisk, WrongTypedValueFallsBackForThatFieldOnly)
+{
+    TmpDir tmp;
+    const fs::path path = tmp.path() / "settings.json";
+
+    Settings original;
+    original.display.windowWidth  = 1600;
+    original.display.windowHeight = 900;
+    original.localization.language = "he";
+    json j = original.toJson();
+    j["display"]["vsync"] = 1;                       // a bool field holding a number
+    j["audio"]["busGains"]["master"] = "loud";       // a float field holding a string
+    j["accessibility"]["highContrast"] = "yes";      // a bool field holding a string
+    writeText(path, j.dump());
+
+    auto [loaded, status] = Settings::loadFromDisk(path);
+    EXPECT_EQ(status, LoadStatus::Ok);
+    EXPECT_EQ(loaded.display.windowWidth, 1600);
+    EXPECT_EQ(loaded.display.windowHeight, 900);
+    EXPECT_EQ(loaded.localization.language, "he");
+    EXPECT_EQ(loaded.display.vsync, DisplaySettings{}.vsync);
+    EXPECT_FLOAT_EQ(loaded.audio.busGains[0], AudioSettings{}.busGains[0]);
+    EXPECT_EQ(loaded.accessibility.highContrast, AccessibilitySettings{}.highContrast);
+}
+
+TEST(SettingsDisk, FileFromNewerBuildIsKeptAsACopy)
+{
+    TmpDir tmp;
+    const fs::path path = tmp.path() / "settings.json";
+    json j = Settings{}.toJson();
+    const int newer = kCurrentSchemaVersion + 1;
+    j["schemaVersion"] = newer;
+    const std::string text = j.dump();
+    writeText(path, text);
+
+    auto [loaded, status] = Settings::loadFromDisk(path);
+    EXPECT_EQ(status, LoadStatus::MigrationError);
+
+    // The next save overwrites settings.json, so the newer file must
+    // survive under its own name.
+    fs::path copy = path;
+    copy += ".v" + std::to_string(newer);
+    ASSERT_TRUE(fs::exists(copy));
+    EXPECT_EQ(readText(copy), text);
+}
+
+TEST(SettingsDisk, FileWithWrongTypedRootIsKeptAsACopy)
+{
+    TmpDir tmp;
+    const fs::path path = tmp.path() / "settings.json";
+    writeText(path, "[1, 2, 3]");
+
+    auto [loaded, status] = Settings::loadFromDisk(path);
+    EXPECT_EQ(status, LoadStatus::MigrationError);
+    EXPECT_EQ(loaded, Settings{});
+
+    fs::path copy = path;
+    copy += ".corrupt";
+    ASSERT_TRUE(fs::exists(copy));
+    EXPECT_EQ(readText(copy), "[1, 2, 3]");
 }

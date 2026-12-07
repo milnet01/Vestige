@@ -104,12 +104,11 @@ void applyDisplay(const DisplaySettings& display, DisplayApplySink& sink);
 
 // ================================================================
 // Tier 1 (Phase 10) — quality-preset apply path
-//   render scale → DisplaySettings ; AA / SSAO / bloom / heavy-post → Renderer
+//   render scale → DisplaySettings ; the rest → RendererQualitySink
 // ================================================================
 
-/// @brief Sink for the renderer-side knobs a quality preset drives:
-///        anti-alias mode, SSAO, bloom, and the heavy-post perf gate
-///        (volumetric fog + dynamic GI, §4.2).
+/// @brief Sink for the rendering knobs a quality preset drives; each
+///        setter below says which renderer receives it.
 ///
 /// @note `renderScale` is intentionally NOT on this sink. It is not
 ///       renderer state — it is a persisted `DisplaySettings` field the
@@ -137,10 +136,8 @@ public:
     virtual void setTreeQuality(TreeQuality quality) = 0;
 };
 
-/// @brief Production sink wrapping the live `Renderer` + `TerrainRenderer`. Thin
-///        forwarder to the four renderer setters (`setAntiAliasMode` /
-///        `setSsaoEnabled` / `setBloomEnabled` / `setHeavyPostEnabled`) plus the
-///        terrain ground-quality tier (A5), which lives on the `TerrainRenderer`.
+/// @brief Production sink: a thin forwarder from each `RendererQualitySink`
+///        setter to the renderer that owns the setting.
 class RendererQualityApplySinkImpl final : public RendererQualitySink
 {
 public:
@@ -268,12 +265,10 @@ void applyUIAccessibility(const AccessibilitySettings& access,
 
 // ================================================================
 // Slice 13.3b — Renderer accessibility apply path
-//   (color vision + post-process effect toggles + fog scale)
 // ================================================================
 
 /// @brief Sink for the renderer-side accessibility fields: color
-///        vision simulation mode + post-process effect toggles (DoF,
-///        motion blur, fog + fog intensity + reduce-motion fog).
+///        vision simulation mode and `PostProcessAccessibilitySettings`.
 class RendererAccessibilityApplySink
 {
 public:
@@ -281,7 +276,7 @@ public:
 
     virtual void setColorVisionMode(ColorVisionMode mode) = 0;
 
-    /// @brief Applies the DoF / motion-blur / fog toggles as a
+    /// @brief Applies the post-process accessibility toggles as a
     ///        single struct push — matches
     ///        `Renderer::setPostProcessAccessibility` which stores
     ///        them collectively.
@@ -650,10 +645,10 @@ private:
 // Slice 13.3b — Photosensitive safety apply path
 // ================================================================
 
-/// @brief Sink for the photosensitive-safety caps. Effects that
-///        consume `PhotosensitiveLimits` (camera shake, flash
-///        overlays, strobes, bloom) read from wherever this sink
-///        writes — typically a central engine-side store.
+/// @brief Sink for the photosensitive-safety caps. Bloom and particle
+///        strobes read them from wherever this sink writes (the
+///        engine's store); the flash and shake caps have no consumer
+///        yet (3D_E-S0651, 3D_E-S0645).
 class PhotosensitiveApplySink
 {
 public:

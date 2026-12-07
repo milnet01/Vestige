@@ -48,6 +48,11 @@ public:
     /// reported complete. Defined in the .cpp where JobTask is complete.
     bool isComplete() const;
 
+    /// True when the job threw on a worker thread. The exception is logged
+    /// and stops there, so a failing job cannot end the program. A
+    /// synchronous-mode job throws straight to the submit() caller instead.
+    bool hasFailed() const;
+
 private:
     friend class JobSystem;
     explicit JobHandle(std::shared_ptr<detail::JobTask> task)

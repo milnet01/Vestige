@@ -193,37 +193,39 @@ void          SettingsEditor::revert();
 
 ## 5. Data Flow
 
-**Steady-state per-frame (`Engine::run` — `engine/core/engine.cpp:967`):**
+**Steady-state per-frame (`Engine::run`):**
 
-1. `Window::shouldClose()` → if true, route through editor's FileMenu (unsaved-changes guard) before flipping `m_isRunning`.
-2. `Timer::update()` → `dt` (clamped to 0.25 s).
-3. `Window::pollEvents()` → drains GLFW queue; GLFW callbacks fire on the main thread, calling into `InputManager`'s static handlers, which `EventBus::publish` typed events synchronously to every subscriber.
-4. `InputManager::update()` → resets the per-frame mouse / scroll deltas (cursor-position deltas were accumulated by callbacks during step 3).
-5. Editor frame prep + viewport resize.
-6. `FirstPersonController::update(dt, colliders)` (or `processLookOnly` when the physics character controller owns translation) → reads `InputManager` state + computes desired velocity → applies AABB / terrain / slope collision → writes `Camera`.
-7. `SystemRegistry::updateAll(dt)` → walks systems in `UpdatePhase` order, measures each one with `steady_clock`, logs an over-budget warning when `m_lastUpdateTimeMs > m_frameBudgetMs`.
-8. `SystemRegistry::submitRenderDataAll(renderData)` → systems push their drawables.
-9. Renderer renders.
+1. `Window::shouldClose()` or a stop signal → publish `WindowCloseEvent`; its subscriber routes through the editor's unsaved-changes guard before clearing `m_isRunning`.
+2. `Timer::update()` → `dt` (clamped to 0.25 s); then run main-thread work the job system marshalled back.
+3. `Window::pollEvents()` → drains the GLFW queue; GLFW callbacks fire on the main thread, calling into `InputManager`'s static handlers, which `EventBus::publish` typed events synchronously to every subscriber. While minimised the loop waits for events, abandons the editor frame and skips the rest.
+4. Resize render FBOs, then editor viewport interaction and the editor's brush, terrain and architectural tools.
+5. `Scene::update(dt)`, then step the Jolt physics world.
+6. `SystemRegistry::updateAll(dt)` → walks systems in `UpdatePhase` order, measures each one with `steady_clock`, logs an over-budget warning when `m_lastUpdateTimeMs > m_frameBudgetMs`; then tick the subtitle queue and push the photosensitive caps into the renderer.
+7. `FirstPersonController::update(dt, colliders)` (or `processLookOnly` when the physics character controller owns translation) → reads input + computes desired velocity → applies AABB / terrain / slope collision → writes `Camera`. The demo fly-through, when on, overrides the camera after it.
+8. `InputManager::update()` → resets the per-frame mouse / scroll deltas now that their reader has run, and releases every key when the window lost focus.
+9. Renderer renders; resolve, post-process and composite; 2D pass, selection outline, debug draw and brush previews; display the frame.
 10. `Window::swapBuffers()`.
-11. `Timer::waitForFrameCap()` — hybrid sleep-then-spin, only when a cap is set.
+11. Frame-rate cap (only when one is set), end the profiler frame, write the profiler CSV and the frame log when they are open.
 
-**Cold start (`Engine::initialize` — `engine/core/engine.cpp:72`):**
+`SystemRegistry::fixedUpdateAll` and `submitRenderDataAll` exist but the loop calls neither.
 
-1. `Logger::openLogFile("logs")` → timestamped file `logs/vestige_YYYYMMDD_HHMMSS.log`.
+**Cold start (`Engine::initialize`):**
+
+1. `Logger::openLogFile("logs")` → `logs/vestige_YYYYMMDD_HHMMSS_<pid>.log` (plus `_<n>` if that name is taken).
 2. Create `Window` (GLFW init + GL 4.5 context creation).
-3. Create `Timer`, `InputManager` (claims GLFW user-pointer + callbacks), `Renderer` (loads shaders, allocates FBOs).
-4. Create `ResourceManager`, `SceneManager`, `Camera`, `FirstPersonController`, `Editor`, `DebugDraw`.
-5. Initialise `PhysicsWorld` and `PerformanceProfiler`.
-6. Register every domain `ISystem` (atmosphere, particles, water, vegetation, terrain, cloth, destruction, character, lighting, audio, UI, navigation, sprite, physics2d).
-7. Load `Settings` from `Settings::defaultPath()` → run migration chain → validate → apply via every configured sink (display / audio / HRTF / UI a11y / renderer a11y / subtitles / photosensitive / input).
-8. Build apply-sinks (`WindowDisplaySink`, `AudioMixerApplySink`, …) and the `SettingsEditor`.
-9. `SystemRegistry::initializeAll(*this)` → stable-sort by `UpdatePhase`, init in order, roll back the prefix in reverse on the first failure (`engine/core/system_registry.cpp:42`).
-10. Load startup scene (built-in demo / Tabernacle / `--scene` CLI override).
+3. Create `Timer`, `InputManager` (claims GLFW user-pointer + callbacks), `Renderer` (loads shaders, allocates FBOs), `ResourceManager`, `SceneManager`, `Camera`, `FirstPersonController`, `Editor`, `DebugDraw`.
+4. Initialise `PhysicsWorld` and `PerformanceProfiler`.
+5. Register every domain `ISystem`.
+6. Build the startup scene (built-in demo / Tabernacle / `--scene` CLI override).
+7. Load `Settings` from `Settings::defaultPath()` → run migration chain → validate; wire the first-run wizard.
+8. Build the apply-sinks (`WindowDisplaySink`, `AudioMixerApplySink`, …) and the `SettingsEditor`, and apply the loaded settings through them.
+9. `SystemRegistry::initializeAll(*this)` → stable-sort by `UpdatePhase`, init in order, roll back the prefix in reverse on the first failure; a failure makes `initialize()` return false.
+10. `SystemRegistry::subscribeSceneEvents`, so later scene loads reach every system.
 
-**Shutdown (`Engine::shutdown` — `engine/core/engine.cpp:1739`):**
+**Shutdown (`Engine::shutdown`):**
 
 1. Save window state (position + size).
-2. `SystemRegistry::shutdownAll()` then `clear()` — explicitly destroys system instances **while** GL / Window / Renderer are still alive (AUDIT §H17 — `engine/core/system_registry.cpp:100`).
+2. `SystemRegistry::shutdownAll()` then `clear()` — explicitly destroys system instances **while** GL / Window / Renderer are still alive.
 3. Reset engine-owned `unique_ptr` members in reverse construction order.
 4. `EventBus::clearAll()`.
 5. `Logger::closeLogFile()`.
@@ -294,11 +296,13 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 |--------------|-------------|-------------------|
 | Shader load failed in `Engine::initialize` | `Logger::fatal` + `return false` | App aborts; no recovery — engine cannot run without shaders. |
 | Editor / DebugDraw / PhysicsWorld init failed | `Logger::warning` + soft-disable that subsystem | Engine continues; affected feature unavailable. |
-| One `ISystem::initialize` returned false | `SystemRegistry::initializeAll` rolls back the already-init'd prefix in reverse and returns `false`. **Engine then logs the failure and continues running without the failing system** (current behaviour; flagged as Open Q1 below — Phase 11 will likely change this to abort cold-start). | The two layers are deliberately split so test code can exercise the rollback in isolation. |
-| `Settings` JSON malformed | `LoadStatus::ParseError`, defaults returned, original moved to `<path>.corrupt` | Engine logs, continues with defaults. User can hand-edit recovery. |
+| One `ISystem::initialize` returned false | `SystemRegistry::initializeAll` rolls back the already-init'd prefix in reverse and returns `false`; `Engine::initialize` logs it and returns `false`, so cold start aborts. | The two layers are deliberately split so test code can exercise the rollback in isolation. |
+| `Settings` JSON malformed | `LoadStatus::ParseError`, defaults returned, the unread file copied to `<path>.corrupt` | Engine logs, continues with defaults. User can hand-edit recovery. |
+| One `Settings` field has the wrong JSON type | That field keeps its default, with a warning; the rest of the file loads | None needed. |
 | `Settings` save failed (disk full, permission) | `SaveStatus::WriteError` (atomic-write didn't commit; old file intact) | Editor surfaces "save failed" to user; `m_applied` does not advance, `isDirty()` stays true. |
-| Migration unknown future version | `migrate()` returns false → `Settings` defaults | Logger warning; engine continues. |
-| Subscriber callback throws | Propagates to publisher | **Policy: callbacks must not throw** inside `EventBus::publish` (the bus has no try/catch wrapper, by design — exception-safety belongs in the callback, not the bus). Treat as programmer error, fix the callback. |
+| Migration unknown future version | `migrate()` returns false → `LoadStatus::MigrationError`, defaults, the file copied to `<path>.v<N>` | Logger warning; engine continues. The copy survives the next save. |
+| Subscriber callback throws | Propagates to publisher; the bus ends the dispatch cleanly and stays usable | **Policy: callbacks must not throw** inside `EventBus::publish`. Treat as programmer error, fix the callback. |
+| A job on a worker thread throws | Caught on the worker, logged as an error; `JobHandle::hasFailed()` turns true | The caller checks `hasFailed()` after waiting. |
 | Programmer error (null pointer, index OOB) | `assert` (debug) / UB (release) | Fix the caller. |
 | Out of memory | `std::bad_alloc` propagates | App aborts (matches CODING_STANDARDS §11 — OOM is treated as fatal during init; steady-state allocations are bounded). |
 
@@ -328,7 +332,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 - `Settings::accessibility` carries the persisted state (UI scale, high contrast, reduced motion, subtitles, color-vision filter, post-process toggles, photosensitive caps).
 - The eight apply-sinks in `settings_apply.h` (display / audio / HRTF / UI a11y / renderer a11y / subtitle / photosensitive / controls — same count as §3) are the sole writeable path from "user toggled a checkbox" to "subsystem behaves differently" — UI scale → `UIAccessibilityApplySink`, color-vision filter + DoF/motion-blur/fog → `RendererAccessibilityApplySink`, captions → `SubtitleQueueApplySink`, photosensitive caps → `PhotosensitiveStoreApplySink`, look sensitivity / invert-Y / gamepad deadzones → `ControlsApplySink` (3D_E-0628a). Input bindings are routed through `applyInputBindings` (free function, not a sink).
 - `EventBus` carries `KeyPressedEvent::mods` (added Phase 10.9 Slice 3) so keyboard-focus handlers can distinguish `Tab` from `Shift+Tab` without re-querying GLFW (`engine/core/event.h:39`).
-- `FirstPersonController` exposes `mouseSensitivity`, `invertY`, `gamepadDeadzoneLeft` / `gamepadDeadzoneRight`, `gamepadLookSensitivity` and sprint-multiplier. **The first four are driven by `Settings::controls`, through `ControlsApplySink`; the last two are not** — they have no `ControlsSettings` field and are adjustable only in code via `getConfig()`. Before 3D_E-0628a none of them was reachable from Settings at all: the controller read `ControllerConfig::mouseSensitivity` while the Settings field of the same name had no consumer. Movement *bindings* are separate again — they go through `InputActionMap` (see `engine/input`'s spec § 12), not through this sink. No motion-blur or screen-shake originates here; `reducedMotion` flows through the renderer / camera-shake consumers via the photosensitive sinks.
+- `FirstPersonController` exposes `mouseSensitivity`, `invertY`, `gamepadDeadzoneLeft` / `gamepadDeadzoneRight`, `gamepadLookSensitivity` and sprint-multiplier. **The first four are driven by `Settings::controls`, through `ControlsApplySink`; the last two are not** — they have no `ControlsSettings` field and are adjustable only in code via `getConfig()`. Before 3D_E-0628a none of them was reachable from Settings at all: the controller read `ControllerConfig::mouseSensitivity` while the Settings field of the same name had no consumer. Movement *bindings* are separate again — they go through `InputActionMap` (see `engine/input`'s spec § 12), not through this sink. No motion-blur or screen-shake originates here; `reducedMotion` reaches `UISystem` (UI accessibility sink) and the renderer's fog motion (renderer accessibility sink); no camera-shake path exists.
 - `Logger` ring buffer feeds the editor's console panel — the `LogLevel` enum is the only colour-conveyed signal, and the panel must back colour with text labels (`TRACE` / `INFO` / `WARN` / …) per the partially-sighted-user constraint (project memory).
 
 Constraint summary for downstream UIs that consume `engine/core`:
@@ -386,11 +390,9 @@ Internal cross-references:
 
 | # | Question | Owner | Target |
 |---|----------|-------|--------|
-| 1 | Should `Engine::initialize` abort cold-start when an `ISystem::initialize` returns false (current behaviour: log + continue)? | milnet01 | Phase 11 entry |
 | 2 | `applyDisplay` does not yet propagate `qualityPreset` / `renderScale` (flagged in `settings_apply.h:84`). Pending Renderer-side hook. | milnet01 | Phase 11 entry |
 | 3 | ~~Wire-format `scancode` field stores GLFW key codes~~ — **CLOSED, shipped in Phase 10.9 Slice 9 I1 (2026-05-02).** `InputBinding::code` is a real scancode for `Keyboard` and the rebind panel captures via `glfwGetKeyScancode`. Corrected 2026-09-21 while gating `docs/engine/input/spec.md`, which carried the identical stale claim: acting on it would insert a SECOND conversion and corrupt every persisted binding. | milnet01 | closed 2026-09-21 |
 | 4 | No `Result<T, E>` / `std::expected` adoption yet — `LoadStatus` / `SaveStatus` enums + bool returns predate the codebase-wide policy. Migration on the broader debt list. | milnet01 | post-MIT release (Phase 12) |
-| 5 | `EventBus::publish` has no exception-safety wrapper — a throwing callback escapes the publisher. Current policy is "callbacks must not throw" (now stated normatively in §10). Defer wrapper until a real use case demands it. | milnet01 | triage (no scheduled phase) |
 | 6 | Performance budgets in §8 are placeholders. Need a one-shot Tracy / RenderDoc capture to fill in measured numbers. | milnet01 | Phase 11 audit (concrete: end of Phase 10.9) |
 
 ## 16. Spec change log
@@ -398,3 +400,4 @@ Internal cross-references:
 | Date | Spec version | Author | Change |
 |------|--------------|--------|--------|
 | 2026-04-28 | 1.0 | milnet01 | Initial spec — `engine/core` foundation since Phase 1, formalised post-Phase 10.9 audit. |
+| 2026-12-07 | 1.1 | milnet01 | §5, §10, §12 and §15 brought in line with the code (review 2026-12-03, batch 3). |

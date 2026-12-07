@@ -13,9 +13,10 @@ namespace Vestige
 /// @brief Show a native OS "choose a folder" dialog.
 /// @return The chosen absolute directory, or "" if the user cancelled **or** no
 ///         dialog could be shown (headless / no display server / no dialog tool).
-///         Never blocks indefinitely. Implemented via tinyfiledialogs; on Linux
-///         it returns "" immediately when no display server is present rather
-///         than risk the underlying tool hanging.
+///         Waits for the user while a dialog is open, so a batch run must
+///         not call it (EngineConfig::isUnattended). Implemented via
+///         tinyfiledialogs; on Linux it returns "" immediately when no
+///         display server is present.
 std::string pickAssetFolder();
 
 } // namespace Vestige

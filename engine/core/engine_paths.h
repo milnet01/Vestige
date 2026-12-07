@@ -31,7 +31,7 @@ std::string captionMapPath(const std::string& assetPath);
 /// @brief Build the path to the procedural-audio material bank JSON (AX4 S5).
 ///
 /// The bank lives at `<assetPath>/audio/synthesis/footstep_modal.json`
-/// (design §6). Absent / malformed is non-fatal — `AudioEngine` keeps its
+/// (docs/phases/phase_10_procedural_audio_design.md §6). Absent / malformed is non-fatal — `AudioEngine` keeps its
 /// built-in dull-thud fallback for every material.
 ///
 /// @param assetPath The root asset directory. Trailing slashes are tolerated.

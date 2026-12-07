@@ -77,8 +77,14 @@ Window::Window(const WindowConfig& config, EventBus& eventBus)
         throw std::runtime_error("Failed to initialize OpenGL via glad");
     }
 
-    Logger::info("OpenGL loaded: " + std::string(reinterpret_cast<const char*>(glGetString(GL_VERSION))));
-    Logger::info("GPU: " + std::string(reinterpret_cast<const char*>(glGetString(GL_RENDERER))));
+    // glGetString may return null; a null char* into std::string is undefined (C-418).
+    auto glText = [](GLenum name) -> std::string
+    {
+        const GLubyte* text = glGetString(name);
+        return text ? std::string(reinterpret_cast<const char*>(text)) : std::string("unknown");
+    };
+    Logger::info("OpenGL loaded: " + glText(GL_VERSION));
+    Logger::info("GPU: " + glText(GL_RENDERER));
 
     // VSync
     m_vsyncEnabled = config.isVsyncEnabled;
@@ -172,26 +178,6 @@ void Window::framebufferSizeCallback(GLFWwindow* /*window*/, int width, int heig
 // Window state persistence
 // ---------------------------------------------------------------------------
 
-/// @brief Returns the config file path for window state.
-static std::filesystem::path getWindowStatePath()
-{
-    namespace fs = std::filesystem;
-    const char* xdgConfig = std::getenv("XDG_CONFIG_HOME");
-    fs::path configDir;
-
-    if (xdgConfig && xdgConfig[0] != '\0')
-    {
-        configDir = fs::path(xdgConfig);
-    }
-    else
-    {
-        const char* home = std::getenv("HOME");
-        configDir = home ? fs::path(home) / ".config" : fs::path("/tmp");
-    }
-
-    return configDir / "vestige" / "window.json";
-}
-
 void Window::saveWindowState() const
 {
     namespace fs = std::filesystem;
@@ -224,7 +210,7 @@ void Window::saveWindowState() const
     state["height"] = sizeH;
     state["maximized"] = maximized;
 
-    fs::path statePath = getWindowStatePath();
+    const fs::path statePath = windowStatePath();
 
     // Durable write via the canonical helper. Window state is UX
     // convenience — log at warning but don't propagate (no return path).
@@ -241,8 +227,11 @@ void Window::restoreWindowState()
 {
     namespace fs = std::filesystem;
 
-    fs::path statePath = getWindowStatePath();
-    if (!fs::exists(statePath))
+    const fs::path statePath = windowStatePath();
+    // The error_code overload: this runs from the constructor, so a throw on
+    // an unreadable config folder would skip the destructor (C-213).
+    std::error_code ec;
+    if (!fs::exists(statePath, ec) || ec)
     {
         return;
     }

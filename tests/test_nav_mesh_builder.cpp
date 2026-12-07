@@ -11,6 +11,7 @@
 
 #include "gl_test_fixture.h"
 #include "navigation/nav_mesh_builder.h"
+#include "navigation/nav_mesh_overlay_cache.h"
 #include "renderer/mesh.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
@@ -85,4 +86,36 @@ TEST(NavMeshInit, RejectedTileDataIsFreed)
     EXPECT_FALSE(initNavMeshTakingData(*navMesh, data,
                                        static_cast<int>(sizeof(dtMeshHeader))));
     dtFreeNavMesh(navMesh);
+}
+
+
+// The overlay re-walks the navmesh only when it changed or the lift moved
+// (3D_E-1202). Each rebuild must follow a bake or a clear, or the overlay
+// draws a mesh that is gone.
+TEST_F(NavMeshBuilderTest, OverlayCacheRebuildsOnlyWhenTheMeshOrLiftChanges)
+{
+    Scene scene;
+    Entity* floor = scene.createEntity("Floor");
+    auto* renderer = floor->addComponent<MeshRenderer>();
+    renderer->setMesh(std::make_shared<Mesh>(Mesh::createPlane(10.0f)));
+
+    NavMeshBuilder builder;
+    ASSERT_TRUE(builder.buildFromScene(scene));
+
+    NavMeshOverlayCache cache;
+    const size_t edgeCount = cache.segments(builder, 0.05f).size();
+    EXPECT_GT(edgeCount, 0u);
+    EXPECT_EQ(cache.segments(builder, 0.05f).size(), edgeCount);
+    EXPECT_EQ(cache.getRebuildCount(), 1);
+
+    cache.segments(builder, 0.2f);  // the lift moved
+    EXPECT_EQ(cache.getRebuildCount(), 2);
+
+    builder.clear();
+    EXPECT_TRUE(cache.segments(builder, 0.2f).empty());
+    EXPECT_EQ(cache.getRebuildCount(), 3);
+
+    ASSERT_TRUE(builder.buildFromScene(scene));
+    EXPECT_EQ(cache.segments(builder, 0.2f).size(), edgeCount);
+    EXPECT_EQ(cache.getRebuildCount(), 4);
 }

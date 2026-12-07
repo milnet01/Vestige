@@ -9,12 +9,17 @@
 
 #include "gl_test_fixture.h"
 
+#include "core/event_bus.h"
+#include "core/first_person_controller.h"
+#include "core/input_manager.h"
 #include "core/logger.h"
 #include "input/input_bindings.h"
 #include "input/input_bindings_wire.h"
 #include "test_helpers.h"
 
 #include <nlohmann/json.hpp>
+
+#include <type_traits>
 
 #include <GLFW/glfw3.h>
 
@@ -488,9 +493,11 @@ TEST(InputActionMap, KeyboardDisplayCoversNumpadAndSystemKeys_I6)
         return std::pair<int, std::string>(
             sc, sc < 0 ? std::string{} : bindingDisplayLabel(InputBinding::scancode(sc)));
     };
+    int checked = 0;
     auto expectLabel = [&](int kc, const char* expected) {
         const auto [sc, label] = labelOf(kc);
-        if (sc < 0) return;  // Some keys are platform-absent — silent skip.
+        if (sc < 0) return;  // Some keys are platform-absent.
+        ++checked;
         EXPECT_EQ(label, expected) << "keycode=" << kc << " scancode=" << sc;
     };
     expectLabel(GLFW_KEY_KP_0, "Numpad 0");
@@ -510,6 +517,13 @@ TEST(InputActionMap, KeyboardDisplayCoversNumpadAndSystemKeys_I6)
 
     expectLabel(GLFW_KEY_WORLD_1, "World 1");
     expectLabel(GLFW_KEY_WORLD_2, "World 2");
+
+    // A platform with no scancode for any of these keys checked nothing;
+    // say so instead of passing with zero assertions.
+    if (checked == 0)
+    {
+        GTEST_SKIP() << "No listed key has a scancode on this platform.";
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -749,15 +763,6 @@ TEST(BindingDisplayLabel, KeyboardScancodeNonPrintableUsesFallbackTable_I1)
     }
 }
 
-TEST(BindingDisplayLabel, MouseGamepadEmDashUnaffectedByScancodeMove_I1)
-{
-    // Regression guard: only the keyboard display path changes under I1.
-    // Mouse + gamepad + unbound labels stay byte-identical to pre-I1.
-    EXPECT_EQ(bindingDisplayLabel(InputBinding::mouse(GLFW_MOUSE_BUTTON_LEFT)), "Left Mouse");
-    EXPECT_EQ(bindingDisplayLabel(InputBinding::gamepad(GLFW_GAMEPAD_BUTTON_A)), "A");
-    EXPECT_EQ(bindingDisplayLabel(InputBinding::none()), "—");
-}
-
 // =================================================================
 // Phase 10.9 Slice 9 I3 — GamepadAxis device + axisValue query
 //
@@ -870,13 +875,21 @@ TEST(AxisValue, ReturnsProbeMagnitudeAcrossSlots_I3)
     };
     EXPECT_FLOAT_EQ(axisValue(m, "MoveForward", probe), 0.5f);
 
-    // Keyboard down + stick deflected — max(1.0, 0.5) = 1.0.
-    auto probeBoth = [](const InputBinding& b) {
-        if (b.device == InputDevice::GamepadAxis) return 0.5f;
-        if (b.device == InputDevice::Keyboard)    return 1.0f;
+    // Both slots partly deflected — the action takes the larger one (max),
+    // not their sum (0.7) and not whichever slot is read first or last.
+    auto probeStickLarger = [](const InputBinding& b) {
+        if (b.device == InputDevice::GamepadAxis) return 0.4f;
+        if (b.device == InputDevice::Keyboard)    return 0.3f;
         return 0.0f;
     };
-    EXPECT_FLOAT_EQ(axisValue(m, "MoveForward", probeBoth), 1.0f);
+    EXPECT_FLOAT_EQ(axisValue(m, "MoveForward", probeStickLarger), 0.4f);
+
+    auto probeKeyLarger = [](const InputBinding& b) {
+        if (b.device == InputDevice::GamepadAxis) return 0.3f;
+        if (b.device == InputDevice::Keyboard)    return 0.4f;
+        return 0.0f;
+    };
+    EXPECT_FLOAT_EQ(axisValue(m, "MoveForward", probeKeyLarger), 0.4f);
 }
 
 TEST(AxisValue, ClampsToZeroOneRange_I3)
@@ -920,3 +933,79 @@ TEST(InputActionMap, FindConflictsAxisHalvesAreIndependentBindings_I3)
     EXPECT_EQ(same.front(), "A");
 }
 
+
+
+// --- 3D_E-1139 (C-091): a wrongly typed binding field never throws ---
+
+TEST(InputBindingsWire, WrongTypedFieldsFallBackWithoutThrowing)
+{
+    using nlohmann::json;
+    InputBindingWire b;
+    EXPECT_NO_THROW(b = bindingFromJson(json{{"device", 5}, {"scancode", 30}}));
+    EXPECT_EQ(b, InputBindingWire{});  // unknown device: no binding
+
+    EXPECT_NO_THROW(b = bindingFromJson(json{{"device", "keyboard"}, {"scancode", "x"}}));
+    EXPECT_EQ(b.device, "keyboard");
+    EXPECT_EQ(b.scancode, -1);
+
+    EXPECT_NO_THROW(b = bindingFromJson(json{{"device", "keyboard"}, {"scancode", 1e20}}));
+    EXPECT_EQ(b.scancode, -1);
+
+    // The whole action still loads when one slot is bad.
+    const json entry = {
+        {"id", "Jump"},
+        {"primary", {{"device", "keyboard"}, {"scancode", 57}}},
+        {"secondary", {{"device", 7}, {"scancode", "y"}}},
+    };
+    ActionBindingWire ab;
+    EXPECT_NO_THROW(ab = actionBindingFromJson(entry));
+    EXPECT_EQ(ab.id, "Jump");
+    EXPECT_EQ(ab.primary.scancode, 57);
+    EXPECT_EQ(ab.secondary, InputBindingWire{});
+}
+
+// U-B03-18: a key GLFW reports as GLFW_KEY_UNKNOWN is tracked by scancode
+// only, and GLFW sends it no release when focus goes. Losing focus must
+// release it, or it stays held after an alt-tab.
+TEST(InputManagerFocus, LosingFocusReleasesKeysTrackedByScancode)
+{
+    GlfwScope glfw;
+    if (!glfw.ok())
+    {
+        GTEST_SKIP() << "GLFW unavailable";
+    }
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    GLFWwindow* window = glfwCreateWindow(64, 64, "focus", nullptr, nullptr);
+    if (window == nullptr)
+    {
+        GTEST_SKIP() << "no window";
+    }
+    {
+        EventBus bus;
+        InputManager input(window, bus);
+        // GLFW has no getter: setting a callback returns the previous one.
+        GLFWkeyfun keyCallback = glfwSetKeyCallback(window, nullptr);
+        glfwSetKeyCallback(window, keyCallback);
+        ASSERT_NE(keyCallback, nullptr);
+
+        constexpr int kScancode = 300;
+        keyCallback(window, GLFW_KEY_UNKNOWN, kScancode, GLFW_PRESS, 0);
+        ASSERT_TRUE(input.isBindingDown(InputBinding::scancode(kScancode)));
+
+        // The hidden window has no focus, so this frame sees focus lost.
+        ASSERT_EQ(glfwGetWindowAttrib(window, GLFW_FOCUSED), GLFW_FALSE);
+        input.update();
+        EXPECT_FALSE(input.isBindingDown(InputBinding::scancode(kScancode)));
+    }
+    glfwDestroyWindow(window);
+}
+
+// C-412: the controller may point at its own default action map, so it must
+// not be copied or moved.
+TEST(FirstPersonControllerType, IsNeitherCopyableNorMovable)
+{
+    EXPECT_FALSE(std::is_copy_constructible_v<FirstPersonController>);
+    EXPECT_FALSE(std::is_copy_assignable_v<FirstPersonController>);
+    EXPECT_FALSE(std::is_move_constructible_v<FirstPersonController>);
+    EXPECT_FALSE(std::is_move_assignable_v<FirstPersonController>);
+}

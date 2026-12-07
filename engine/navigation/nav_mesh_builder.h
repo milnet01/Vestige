@@ -65,6 +65,10 @@ public:
     /// @brief Gets the time taken for the last build in milliseconds.
     float getLastBuildTimeMs() const { return m_lastBuildTimeMs; }
 
+    /// @brief Changes whenever the navmesh does (a build or a clear), so a
+    ///        cache of anything derived from it knows when to rebuild.
+    std::uint64_t getRevision() const { return m_revision; }
+
     /// @brief Appends polygon-edge line segments to the output buffer.
     /// Each consecutive pair of vec3s forms one edge segment (suitable for
     /// `GL_LINES` consumption). No-op if no navmesh is built. The optional
@@ -77,6 +81,7 @@ private:
     dtNavMesh* m_navMesh = nullptr;
     int m_polyCount = 0;
     float m_lastBuildTimeMs = 0.0f;
+    std::uint64_t m_revision = 0;
 
     /// @brief Collects all triangle geometry from the scene.
     void collectSceneGeometry(Scene& scene,

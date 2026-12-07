@@ -49,6 +49,7 @@ void NavMeshBuilder::clear()
         m_navMesh = nullptr;
     }
     m_polyCount = 0;
+    ++m_revision;
 }
 
 void NavMeshBuilder::collectSceneGeometry(Scene& scene,
@@ -371,6 +372,7 @@ bool NavMeshBuilder::buildFromScene(Scene& scene, const NavMeshBuildConfig& conf
 
     auto endTime = std::chrono::high_resolution_clock::now();
     m_lastBuildTimeMs = std::chrono::duration<float, std::milli>(endTime - startTime).count();
+    ++m_revision;
 
     Logger::info("[NavMeshBuilder] Built navmesh: " +
                  std::to_string(m_polyCount) + " polygons in " +

@@ -7,6 +7,8 @@
 
 #include <gtest/gtest.h>
 
+#include <stdexcept>
+
 using namespace Vestige;
 
 TEST(EventBusTest, SubscribeAndPublish)
@@ -287,4 +289,40 @@ TEST(EventBusPe4, ListenerCountReflectsTombstonedAndPendingAccurately_Pe4)
 
     // Post-drain: 1 surviving WindowResize + 1 newly-added WindowResize + 1 KeyPressed = 3.
     EXPECT_EQ(bus.getListenerCount(), 3u);
+}
+
+
+// C-411: a callback that throws must not leave the bus "in dispatch", or
+// every later subscriber would wait in the pending queue for good.
+TEST(EventBusPe4, ThrowingCallbackStillEndsTheDispatch)
+{
+    EventBus bus;
+    bus.subscribe<WindowResizeEvent>([](const WindowResizeEvent&)
+    {
+        throw std::runtime_error("listener failed");
+    });
+    EXPECT_THROW(bus.publish(WindowResizeEvent(1, 1)), std::runtime_error);
+
+    bool lateCalled = false;
+    bus.subscribe<KeyPressedEvent>([&](const KeyPressedEvent&) { lateCalled = true; });
+    bus.publish(KeyPressedEvent(65, false));
+    EXPECT_TRUE(lateCalled);
+}
+
+// C-410: clearAll from inside a callback must not free the vector the
+// publish is walking; the later listeners of that dispatch do not run.
+TEST(EventBusPe4, ClearAllDuringDispatchStopsLaterListenersSafely)
+{
+    EventBus bus;
+    int laterCalls = 0;
+    bus.subscribe<WindowResizeEvent>([&](const WindowResizeEvent&) { bus.clearAll(); });
+    bus.subscribe<WindowResizeEvent>([&](const WindowResizeEvent&) { ++laterCalls; });
+    bus.subscribe<WindowResizeEvent>([&](const WindowResizeEvent&) { ++laterCalls; });
+
+    bus.publish(WindowResizeEvent(1, 1));
+    EXPECT_EQ(laterCalls, 0);
+    EXPECT_EQ(bus.getListenerCount(), 0u);
+
+    bus.publish(WindowResizeEvent(2, 2));
+    EXPECT_EQ(laterCalls, 0);
 }

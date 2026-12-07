@@ -16,21 +16,46 @@
 #include "async_driver.h"
 
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 #include <thread>
+#include <utility>
 
 using namespace Vestige;
 
 namespace
 {
 
-// Writes a tiny Python script to a unique temp path and returns it.
-// Caller doesn't need to clean up — /tmp turnover handles it on boot
-// and the scripts are a few dozen bytes each.
-std::filesystem::path writeTempScript(const std::string& label,
-                                      const std::string& body)
+// A throwaway script file that deletes itself when the test ends, so a run
+// leaves nothing behind in the temp folder (RAM on this machine).
+class TempScript
+{
+public:
+    explicit TempScript(std::filesystem::path path)
+        : m_path(std::move(path))
+    {
+    }
+    ~TempScript()
+    {
+        std::error_code ec;
+        std::filesystem::remove(m_path, ec);
+    }
+    TempScript(const TempScript&) = delete;
+    TempScript& operator=(const TempScript&) = delete;
+
+    std::string string() const { return m_path.string(); }
+
+private:
+    std::filesystem::path m_path;
+};
+
+// Writes a tiny Python script to a unique temp path (label + pid). The
+// returned object removes the file when it goes out of scope.
+TempScript writeTempScript(const std::string& label,
+                           const std::string& body)
 {
     namespace fs = std::filesystem;
     const auto path = fs::temp_directory_path()
@@ -40,7 +65,39 @@ std::filesystem::path writeTempScript(const std::string& label,
     std::ofstream out(path);
     out << body;
     out.close();
-    return path;
+    return TempScript(path);
+}
+
+// Number of file descriptors this process holds open right now.
+std::size_t openFdCount()
+{
+    namespace fs = std::filesystem;
+    std::size_t count = 0;
+    std::error_code ec;
+    for (fs::directory_iterator it("/proc/self/fd", ec), end;
+         !ec && it != end; it.increment(ec))
+    {
+        ++count;
+    }
+    return count;
+}
+
+// Wait until the process is back to @a baseline open descriptors. The job
+// holds the read end of the child's stdout pipe until its worker thread has
+// read end-of-file and closed it, so reaching the baseline while the child
+// still runs is the observable "the worker has seen end-of-file".
+bool pollUntilFdCountAtMost(std::size_t baseline,
+                            std::chrono::milliseconds timeout)
+{
+    using clock = std::chrono::steady_clock;
+    const auto deadline = clock::now() + timeout;
+    while (clock::now() < deadline)
+    {
+        if (openFdCount() <= baseline)
+            return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return openFdCount() <= baseline;
 }
 
 // How long a wait may last before the test calls the child stuck. A guard
@@ -354,11 +411,14 @@ TEST(AsyncDriverJob, CancelReachesAChildThatClosedStdout_0874)
         "os.close(1)\nos.close(2)\n"
         "time.sleep(20)\n");
 
+    const std::size_t fdsBeforeStart = openFdCount();
     AsyncDriverJob job;
     ASSERT_TRUE(job.start(script.string(), {}, {}));
     ASSERT_TRUE(pollUntilStdoutContains(job, "ready", kHangGuard));
-    // Let the worker reach end-of-file on the closed pipe.
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    // Wait until the worker has read end-of-file on the closed pipe (it
+    // then closes its end, so the descriptor count falls back to where it
+    // was before start()). A fixed sleep only guessed at this.
+    ASSERT_TRUE(pollUntilFdCountAtMost(fdsBeforeStart, kHangGuard));
     ASSERT_TRUE(job.isRunning());
 
     const auto t0 = std::chrono::steady_clock::now();

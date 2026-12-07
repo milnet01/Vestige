@@ -14,9 +14,10 @@
 ///   - `blendCameraView` endpoints + mid-point interpolation
 ///     for all interpolated fields, plus the discrete
 ///     projection-type snap at t = 0.5.
-///   - `clone()` round-trip on a minimal concrete mode
-///     subclass, so the base `CameraMode` contract is
-///     verified without waiting for CM2.
+///   - `CameraInputs` defaults.
+///
+/// A stub-subclass clone test was removed: it only exercised the
+/// test's own stub. Add a clone test with the first concrete mode (CM2).
 ///
 /// Design reference: docs/phases/phase_10_8_camera_modes_design.md §4.2
 /// and §4.5.
@@ -34,29 +35,6 @@ using namespace Vestige;
 namespace
 {
 constexpr float kEps = 1e-5f;
-
-/// Minimal concrete mode used only by these tests. Once CM2 lands
-/// `FirstPersonCameraMode`, we'll swap to it, but for CM1 the point
-/// is just to prove the base class compiles + clones.
-class StubCameraMode : public CameraMode
-{
-public:
-    CameraViewOutput computeOutput(const CameraInputs& /*inputs*/,
-                                   float /*deltaTime*/) override
-    {
-        CameraViewOutput out;
-        out.position = glm::vec3(1.0f, 2.0f, 3.0f);
-        out.fov      = 80.0f;
-        return out;
-    }
-
-    CameraModeType type() const override { return CameraModeType::FirstPerson; }
-
-    std::unique_ptr<Component> clone() const override
-    {
-        return std::make_unique<StubCameraMode>(*this);
-    }
-};
 } // namespace
 
 // -- CameraViewOutput equality -----------------------------------
@@ -179,28 +157,6 @@ TEST(BlendCameraView, TClampsOutOfRangeInputs)
 }
 
 // -- CameraMode base-class contract -------------------------------
-
-TEST(CameraModeBase, StubSubclassCompilesAndClones)
-{
-    StubCameraMode stub;
-
-    // computeOutput returns the authored values.
-    CameraInputs inputs;
-    CameraViewOutput out = stub.computeOutput(inputs, 0.016f);
-    EXPECT_EQ(out.position, glm::vec3(1.0f, 2.0f, 3.0f));
-    EXPECT_NEAR(out.fov, 80.0f, kEps);
-
-    // type() identifies the concrete mode.
-    EXPECT_EQ(stub.type(), CameraModeType::FirstPerson);
-
-    // clone() round-trips into a new instance (deep copy).
-    std::unique_ptr<Component> copy = stub.clone();
-    ASSERT_NE(copy, nullptr);
-    auto* clonedMode = dynamic_cast<StubCameraMode*>(copy.get());
-    ASSERT_NE(clonedMode, nullptr);
-    CameraViewOutput clonedOut = clonedMode->computeOutput(inputs, 0.016f);
-    EXPECT_EQ(clonedOut, out);
-}
 
 TEST(CameraModeBase, CameraInputsDefaultsAreNullAndNeutral)
 {

@@ -61,8 +61,10 @@ TEST(Camera2D, ClampsToWorldBounds)
     updateCamera2DFollow(cam, glm::vec2(0.0f, 0.0f), 0.016f);
     // Subsequent far-off target is clamped.
     updateCamera2DFollow(cam, glm::vec2(100.0f, -100.0f), 0.016f);
-    EXPECT_LE(cam.position.x, 5.0f);
-    EXPECT_GE(cam.position.y, -5.0f);
+    // Default deadzone is zero, so the unclamped goal is (100, -100) and the
+    // clamp must land the camera exactly on the far corner of the bounds.
+    EXPECT_FLOAT_EQ(cam.position.x, 5.0f);
+    EXPECT_FLOAT_EQ(cam.position.y, -5.0f);
 }
 
 TEST(Camera2D, ZeroSmoothTimeSnapsInstantly)

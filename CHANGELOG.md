@@ -25,6 +25,32 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-07 Fixed — settings, input and start-up survive bad data; core comments and spec match the code (review 2026-12-03, batch 3)
+
+- **A settings file with one wrong-typed value loads the rest**; that
+  value keeps its default. A settings file from a newer build, or one that
+  cannot be read, is kept beside it (`settings.json.v<N>` or
+  `.corrupt`) instead of being overwritten by the next save.
+- **Restore All Defaults keeps accessibility, update and first-run
+  choices.**
+- **A rebinding file with a wrong-typed field no longer stops the
+  engine**; that binding falls back to its default.
+- **Keys no longer stay held after switching windows** (Alt-Tab).
+- **Two copies started in the same second write separate log files.**
+- **Window position and size are saved in the engine's config folder on
+  every platform**, including Windows, and an off-range saved position is
+  ignored.
+- **Batch runs (`--visual-test`, `--stills`, `--bake-acoustics`, the
+  demo fly-through) never open the asset-folder picker.**
+- **F7's help line lists FXAA**, which the key already cycled to.
+- **The Tabernacle veil collides with the two pillars nearest it.**
+- **A job that throws is logged and marked failed** instead of ending the
+  program; a throwing event listener no longer leaves the event bus stuck.
+- **Settings > Accessibility says the flash and shake caps have no
+  effect yet** (3D_E-S0645, 3D_E-S0651).
+- **The previous install and stale update downloads are deleted on a
+  worker thread**, not during a frame.
+
 ### 2026-12-06 Fixed — 2D scenes draw and play, Ultra is above High, and two rendering features have editor controls (3D_E-1053, 3D_E-1061, 3D_E-1062)
 
 - **2D sprites and tilemaps draw, and the 2D player moves** with the

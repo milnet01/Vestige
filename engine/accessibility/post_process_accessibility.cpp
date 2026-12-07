@@ -41,7 +41,7 @@ PostProcessAccessibilitySettings safeDefaults()
     s.godRaysEnabled = false;
     // Dynamic GI is low-frequency indirect light (no flashing/strobe), so it
     // stays *on* under the safe preset — but reduce-motion freezes its froxel
-    // cache so an unchanging scene shows no temporal shimmer (design §11.2).
+    // cache so an unchanging scene shows no temporal shimmer (phase_10_rendering_design.md §11.2).
     s.dynamicGiEnabled = true;
     s.reduceMotionGi   = true;
     return s;

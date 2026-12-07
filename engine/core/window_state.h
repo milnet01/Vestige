@@ -7,6 +7,7 @@
 ///        as plain rectangles.
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,14 +15,14 @@
 namespace Vestige
 {
 
-/// @brief A window state read from window_state.json.
+/// @brief A window state read from window.json.
 struct WindowState
 {
     int width = 0;
     int height = 0;
     int x = 0;
     int y = 0;
-    bool hasPosition = false;  ///< Both x and y were present as integers.
+    bool hasPosition = false;  ///< Both x and y were present as integers that fit an int.
     bool maximized = false;
 };
 
@@ -34,8 +35,10 @@ struct MonitorRect
     int height = 0;
 };
 
-/// @brief Parses @p text. Empty when it is not a JSON object, a field has the
-///        wrong type, or the size is outside 200..8192. Never throws.
+/// @brief Parses @p text. Empty when it is not a JSON object, the width or
+///        height is missing, of the wrong type, or outside 200..8192. A
+///        position that is missing or does not fit an int is dropped
+///        (hasPosition false). Never throws.
 std::optional<WindowState> parseWindowState(const std::string& text);
 
 /// @brief Reads and parses the window state file. Empty when the file is over
@@ -47,5 +50,9 @@ std::optional<WindowState> loadWindowStateFile(const std::string& path);
 ///        window. Negative coordinates are normal for a monitor to the left
 ///        of or above the primary one.
 bool titleBarOnAMonitor(const WindowState& state, const std::vector<MonitorRect>& monitors);
+
+/// @brief Where the window state is saved: window.json in the engine's config
+///        folder (ConfigPath::getConfigDir), on every platform.
+std::filesystem::path windowStatePath();
 
 } // namespace Vestige

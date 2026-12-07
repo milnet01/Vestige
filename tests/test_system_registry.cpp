@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -116,6 +117,28 @@ private:
 };
 
 std::vector<std::string> MockSystem::s_callLog;
+
+/// @brief A system whose update() takes a known minimum wall time, so the
+///        registry's time measurement and budget check have something to see.
+class BusyMockSystem : public MockSystem
+{
+public:
+    explicit BusyMockSystem(const std::string& name)
+        : MockSystem(name)
+    {
+    }
+
+    void update(float deltaTime) override
+    {
+        MockSystem::update(deltaTime);
+        const auto start = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() - start < kBusyTime)
+        {
+        }
+    }
+
+    static constexpr std::chrono::milliseconds kBusyTime{5};
+};
 
 /// @brief Test fixture that clears the call log before each test.
 class SystemRegistryTest : public ::testing::Test
@@ -544,13 +567,14 @@ TEST_F(SystemRegistryTest, DrawDebugAllDispatchesToActiveSystems)
 
 TEST_F(SystemRegistryTest, UpdateAllMeasuresTime)
 {
-    auto* sys = registry.registerSystem<MockSystem>("A");
+    auto* sys = registry.registerSystem<BusyMockSystem>("A");
     sys->setActive(true);
+    EXPECT_FLOAT_EQ(sys->getLastUpdateTimeMs(), 0.0f);
 
     registry.updateAll(0.016f);
 
-    // Time should be non-negative (could be 0 for fast mock)
-    EXPECT_GE(sys->getLastUpdateTimeMs(), 0.0f);
+    // The update busy-waits 5 ms, so the measured time must cover it.
+    EXPECT_GE(sys->getLastUpdateTimeMs(), 4.9f);
 }
 
 // =============================================================================
@@ -573,21 +597,20 @@ TEST_F(SystemRegistryTest, SetFrameBudget)
 
 TEST_F(SystemRegistryTest, IsOverBudgetChecksCorrectly)
 {
-    MockSystem sys("Test");
-    sys.setFrameBudgetMs(1.0f);
+    // m_lastUpdateTimeMs is private and set by the registry (friend), so
+    // both outcomes go through the registry path.
+    auto* slow = registry.registerSystem<BusyMockSystem>("OverBudget");
+    slow->setActive(true);
+    slow->setFrameBudgetMs(1.0f);   // the update takes at least 5 ms
 
-    // Simulate time measurement (normally set by registry)
-    // Since m_lastUpdateTimeMs is private and set by registry via friend,
-    // we test through the registry path
-    auto* registered = registry.registerSystem<MockSystem>("BudgetTest");
-    registered->setActive(true);
-    registered->setFrameBudgetMs(1.0f);
+    auto* quick = registry.registerSystem<MockSystem>("WithinBudget");
+    quick->setActive(true);
+    quick->setFrameBudgetMs(60000.0f);   // a no-op update cannot take a minute
 
-    // updateAll measures real time; MockSystem::update is near-zero
     registry.updateAll(0.016f);
 
-    // Should not be over budget for a trivial no-op update
-    EXPECT_FALSE(registered->isOverBudget());
+    EXPECT_TRUE(slow->isOverBudget());
+    EXPECT_FALSE(quick->isOverBudget());
 }
 
 // =============================================================================

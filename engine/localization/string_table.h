@@ -48,6 +48,11 @@ public:
     /// @brief True iff the table has a value for this key.
     bool contains(std::string_view key) const;
 
+    /// @brief The value for @a key, or null when the table has none. One
+    ///        lookup for "hit or miss, and the value", where contains() then
+    ///        get() would hash the key twice (C-653).
+    const std::string* find(std::string_view key) const;
+
     /// @brief Number of loaded keys. Used by the editor "missing keys" overlay.
     size_t size() const;
 

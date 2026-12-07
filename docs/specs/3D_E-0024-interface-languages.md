@@ -76,8 +76,9 @@ the build.
 
 `engine/localization/supported_languages.h` (new) declares
 `struct SupportedLanguage { const char* code; const char* englishName; const
-char* nativeName; }` and a `supportedLanguages()` span: en, el, he, la, fr, de,
-es, it, pt-BR. `Settings` validation and the editor picker both read it; the
+char* nativeName; }`, a `constexpr` array `kSupportedLanguages` (en, el, he, la,
+fr, de, es, it, pt-BR) and `isSupportedLanguage(code)`. `Settings` validation
+and the editor picker both read the array; the
 picker keeps today's "English name + native name" labels. A table file is
 `assets/localization/<code>.json`, so pt-BR's is `pt-BR.json`. The audit, which
 cannot read C++, takes its default secondary languages from the table files
@@ -184,7 +185,7 @@ running the audit and reading its report.
   *Breaks when:* the rebuild goes through `setRootScreen`, which clears the
   modal stack and emits `onRootScreenChanged`.
 
-- **INV-4** — Every code in `supportedLanguages()` is accepted by `Settings`
+- **INV-4** — Every code in `kSupportedLanguages` is accepted by `Settings`
   validation and has a table file under `assets/localization/`. Whether each
   table holds every key stays the audit's report-only check (§4.7).
   *Test:* `tests/test_localization_tables.cpp`.

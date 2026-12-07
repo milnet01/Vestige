@@ -169,13 +169,21 @@ void SettingsEditor::restoreLocalizationDefaults()
 
 void SettingsEditor::restoreAllDefaults()
 {
-    // Preserve schemaVersion + onboarding across a Restore All — a
-    // user who has completed first-run onboarding should NOT have
-    // the wizard re-open just because they reset everything else.
-    const OnboardingSettings savedOnboarding = m_pending.onboarding;
-    const int                savedSchema     = m_pending.schemaVersion;
+    // Restore All spares:
+    //  - accessibility (design decision 5): no one-click reset of a setting
+    //    a user may need to use the menus at all; its tab has its own button;
+    //  - updates: resetting must not ask "check for updates?" again or forget
+    //    a skipped version;
+    //  - onboarding: the first-run wizard must not re-open;
+    //  - schemaVersion: the next load's migration reads it.
+    const AccessibilitySettings savedAccessibility = m_pending.accessibility;
+    const UpdateSettings        savedUpdates       = m_pending.updates;
+    const OnboardingSettings    savedOnboarding    = m_pending.onboarding;
+    const int                   savedSchema        = m_pending.schemaVersion;
 
     m_pending = Settings{};
+    m_pending.accessibility = savedAccessibility;
+    m_pending.updates       = savedUpdates;
     m_pending.onboarding    = savedOnboarding;
     m_pending.schemaVersion = savedSchema;
     if (m_targets.inputMap)

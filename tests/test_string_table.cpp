@@ -79,3 +79,20 @@ TEST(StringTable, LoadMissingFileReturnsFalse)
     EXPECT_EQ(t.get("kept.key"), "kept");
     EXPECT_EQ(t.size(), 1u);
 }
+
+// C-653: find() reports a hit with its value, a value equal to its key
+// included, and a miss as null.
+TEST(StringTable, FindTellsHitFromMissInOneLookup)
+{
+    const fs::path p = writeTempJson("find", R"({ "a.key": "Value", "same": "same" })");
+    StringTable t;
+    ASSERT_TRUE(t.loadFromFile(p.string()));
+
+    const std::string* hit = t.find("a.key");
+    ASSERT_NE(hit, nullptr);
+    EXPECT_EQ(*hit, "Value");
+    const std::string* same = t.find("same");
+    ASSERT_NE(same, nullptr);
+    EXPECT_EQ(*same, "same");
+    EXPECT_EQ(t.find("missing.key"), nullptr);
+}

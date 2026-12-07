@@ -47,8 +47,9 @@ struct LanguageChangedEvent : public Event
     explicit LanguageChangedEvent(const std::string& code) : languageCode(code) {}
 };
 
-/// @brief Fired when weather parameters change (e.g. wind direction, precipitation).
-/// Systems that cache weather-dependent data should invalidate on this event.
+/// @brief Meant to fire when weather parameters change (e.g. wind direction,
+/// precipitation). Nothing publishes it yet (3D_E-1362), so its listeners,
+/// the On Weather Changed script node among them, never hear it.
 struct WeatherChangedEvent : public Event
 {
     float temperature;
@@ -62,7 +63,8 @@ struct WeatherChangedEvent : public Event
     }
 };
 
-/// @brief Fired when an entity is about to be destroyed.
+/// @brief Meant to fire when an entity is about to be destroyed. Nothing
+/// publishes it yet (3D_E-1084), so the On Destroy script node never fires.
 struct EntityDestroyedEvent : public Event
 {
     uint32_t entityId;
@@ -70,8 +72,8 @@ struct EntityDestroyedEvent : public Event
     explicit EntityDestroyedEvent(uint32_t id) : entityId(id) {}
 };
 
-/// @brief Fired when terrain heightfield data is modified (sculpt, flatten, etc.).
-/// Listeners should update cached data that depends on terrain geometry.
+/// @brief Meant to fire when terrain heightfield data is modified (sculpt,
+/// flatten, etc.). Nothing publishes it yet (3D_E-1362).
 struct TerrainModifiedEvent : public Event
 {
     float minX;
@@ -85,8 +87,8 @@ struct TerrainModifiedEvent : public Event
     }
 };
 
-/// @brief Fired to request a one-shot sound effect at a position.
-/// Other systems can trigger sounds without depending on AudioSystem directly.
+/// @brief A request for a one-shot sound effect at a position. Nothing
+/// subscribes to it yet (3D_E-1362), so publishing it plays nothing.
 struct AudioPlayEvent : public Event
 {
     std::string clipPath;

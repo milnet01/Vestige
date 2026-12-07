@@ -126,7 +126,7 @@ struct PostProcessAccessibilitySettings
     /// Reduced-motion mode for dynamic GI. Sets the inject EMA constants
     /// `alpha = 0` AND `decay = 0`, freezing the cache so a warm froxel's read
     /// output (`rgb·a`) is byte-stable frame-to-frame for an unchanging scene —
-    /// no temporal shimmer for motion-sensitive users (design §11.2, normative).
+    /// no temporal shimmer for motion-sensitive users (docs/phases/phase_10_rendering_design.md §11.2, normative).
     /// `safeDefaults()` turns it **on**.
     bool reduceMotionGi = false;
 

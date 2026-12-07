@@ -5,6 +5,8 @@
 /// @brief The record of which asset files a run read (3D_E-0972).
 #include "profiler/run_inputs.h"
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -26,8 +28,7 @@ protected:
     void SetUp() override
     {
         m_base = fs::temp_directory_path()
-                 / ("vestige_run_inputs_"
-                    + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+                 / ("vestige_run_inputs_" + Vestige::Testing::vestigeTestStamp());
         fs::remove_all(m_base);
         m_root = m_base / "assets";
         fs::create_directories(m_root / "models" / "sub");

@@ -123,6 +123,10 @@ public:
     /// @brief Finalizes and renders the ImGui frame. Call before Window::swapBuffers().
     void endFrame();
 
+    /// @brief Ends the frame prepareFrame() opened without drawing it (a
+    ///        minimised window). ImGui asserts that every frame ends.
+    void abandonFrame();
+
     /// @brief Updates the editor camera from input and applies smooth transitions.
     /// @param deltaTime Time since last frame.
     void updateEditorCamera(float deltaTime);

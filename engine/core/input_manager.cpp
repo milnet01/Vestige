@@ -36,6 +36,23 @@ void InputManager::update()
     // Reset per-frame deltas
     m_mouseDelta = glm::vec2(0.0f);
     m_scrollDelta = glm::vec2(0.0f);
+
+    // Polled rather than a focus callback, which would replace the one ImGui
+    // installs or be replaced by it.
+    const bool focused = glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
+    if (m_wasFocused && !focused)
+    {
+        releaseAllKeys();
+    }
+    m_wasFocused = focused;
+}
+
+void InputManager::releaseAllKeys()
+{
+    // GLFW sends releases for known keys when focus goes, but not for keys
+    // that arrive as GLFW_KEY_UNKNOWN (tracked here by scancode only), so
+    // one held across an alt-tab stayed down (3D_E-1266, U-B03-18).
+    m_keyDownByScancode.clear();
 }
 
 bool InputManager::isKeyDown(int keyCode) const

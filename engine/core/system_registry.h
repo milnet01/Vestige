@@ -27,7 +27,6 @@ struct SystemMetrics
 {
     std::string name;
     float updateTimeMs = 0.0f;
-    float fixedUpdateTimeMs = 0.0f;
     float budgetMs = 0.0f;
     bool overBudget = false;
     bool active = false;
@@ -37,10 +36,10 @@ struct SystemMetrics
 ///
 /// Systems are registered during engine initialization and updated each frame.
 /// The registry handles:
-/// - Lifecycle management (initialize, shutdown in reverse order)
+/// - Lifecycle management: initialize in update-phase order (registration
+///   order within a phase), shut down in reverse
 /// - Per-frame dispatch (update, fixedUpdate, submitRenderData); the
 ///   engine loop calls only updateAll, the other two are not called
-/// - Auto-activation based on scene component types
 /// - Performance monitoring (per-system timing)
 ///
 /// Usage:
@@ -143,21 +142,22 @@ public:
     // Lifecycle
     // -----------------------------------------------------------------------
 
-    /// @brief Initializes all registered systems in registration order.
+    /// @brief Initializes all registered systems in update-phase order
+    ///        (registration order within a phase).
     /// @param engine Reference to the engine for shared infrastructure access.
     /// @return True if all systems initialized successfully.
     bool initializeAll(Engine& engine);
 
-    /// @brief Shuts down all systems in reverse registration order.
+    /// @brief Shuts down all systems in reverse initialization order.
     ///
     /// This calls each system's `shutdown()` method but does NOT destroy the
     /// system instances. Pair with `clear()` to actually release them while
     /// shared infrastructure (Renderer, Window, GL context) is still alive.
     void shutdownAll();
 
-    /// @brief Destroys all owned systems in reverse registration order.
+    /// @brief Destroys all owned systems in reverse initialization order.
     ///
-    /// AUDIT.md §H17: must be called from `Engine::shutdown()` while the
+    /// Must be called from `Engine::shutdown()` while the
     /// Renderer, Window, and GL context are still alive — otherwise system
     /// destructors run during `~Engine` member cleanup, after those
     /// dependencies have already been freed, and dereference dangling

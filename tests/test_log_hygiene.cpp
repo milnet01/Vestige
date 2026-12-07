@@ -158,6 +158,30 @@ TEST_F(LogHygieneTest, OldLogFilesArePrunedToTheNewest)
     EXPECT_TRUE(fs::exists(m_dir / "notes.txt"));
 }
 
+// C-414: a second log opened in the same second (another run, or a reopen)
+// gets its own file instead of truncating the first one.
+TEST_F(LogHygieneTest, TwoLogsOpenedInOneSecondDoNotShareAFile)
+{
+    Logger::openLogFile(m_dir.string());
+    Logger::warning("from the first run");
+    Logger::openLogFile(m_dir.string());
+    Logger::warning("from the second run");
+    Logger::closeLogFile();
+
+    int files = 0;
+    bool firstKept = false;
+    for (const auto& f : fs::directory_iterator(m_dir))
+    {
+        ++files;
+        std::ifstream in(f.path());
+        std::stringstream ss;
+        ss << in.rdbuf();
+        firstKept = firstKept || ss.str().find("from the first run") != std::string::npos;
+    }
+    EXPECT_EQ(files, 2);
+    EXPECT_TRUE(firstKept);
+}
+
 TEST_F(LogHygieneTest, OrdinaryTextIsUnchanged)
 {
     Logger::info("Loaded 3 nodes (ok) \xC3\xA9");

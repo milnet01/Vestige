@@ -9,6 +9,10 @@
 #include "scene/entity.h"
 #include "scene/scene.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <cmath>
+
 using namespace Vestige;
 
 // --- Basic construction ---
@@ -91,14 +95,17 @@ TEST(CameraComponent, PerspectiveProjectionNotIdentity)
     entity.update(0.0f);
     auto* cam = entity.addComponent<CameraComponent>();
 
-    // Slice 18 Ts3: dropped the reverse-Z element pins (proj[2][3],
-    // proj[3][2]) — those are the structural responsibility of
-    // `test_camera.cpp::ProjectionMatrixStructure`, which pins the
-    // full reverse-Z layout. The CameraComponent test here only needs
-    // to verify the component returns a non-identity matrix when its
-    // Camera's perspective settings are applied.
-    glm::mat4 proj = cam->getProjectionMatrix(16.0f / 9.0f);
+    // `test_camera.cpp::ProjectionMatrixStructure` tests Camera, a separate
+    // implementation, so the component's own reverse-Z infinite-far layout
+    // is pinned here.
+    const float aspect = 16.0f / 9.0f;
+    glm::mat4 proj = cam->getProjectionMatrix(aspect);
     EXPECT_NE(proj, glm::mat4(1.0f));
+    const float f = 1.0f / std::tan(glm::radians(cam->fov) * 0.5f);
+    EXPECT_FLOAT_EQ(proj[0][0], f / aspect);
+    EXPECT_FLOAT_EQ(proj[1][1], f);
+    EXPECT_FLOAT_EQ(proj[2][3], -1.0f);
+    EXPECT_FLOAT_EQ(proj[3][2], cam->nearPlane);
 }
 
 TEST(CameraComponent, OrthographicProjectionNotIdentity)
@@ -113,6 +120,10 @@ TEST(CameraComponent, OrthographicProjectionNotIdentity)
     EXPECT_NE(proj, glm::mat4(1.0f));
     // Orthographic: no perspective divide (row 2 col 3 should be 0)
     EXPECT_FLOAT_EQ(proj[2][3], 0.0f);
+    // Reverse-Z orthographic: near and far are passed swapped.
+    const glm::mat4 expected = glm::ortho(-10.0f, 10.0f, -10.0f, 10.0f,
+                                          cam->farPlane, cam->nearPlane);
+    EXPECT_EQ(proj, expected);
 }
 
 TEST(CameraComponent, CullingProjectionFiniteFar)
@@ -124,6 +135,10 @@ TEST(CameraComponent, CullingProjectionFiniteFar)
 
     glm::mat4 proj = cam->getCullingProjectionMatrix(1.0f);
     EXPECT_NE(proj, glm::mat4(1.0f));
+    // Standard finite-far perspective (not the infinite reverse-Z one).
+    const glm::mat4 expected = glm::perspective(
+        glm::radians(cam->fov), 1.0f, cam->nearPlane, 500.0f);
+    EXPECT_EQ(proj, expected);
 }
 
 // --- View matrix ---

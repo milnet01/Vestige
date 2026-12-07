@@ -157,7 +157,8 @@ public:
     void applySafeVisualPreset();
     void restoreLocalizationDefaults();
 
-    /// @brief Reset every category to struct defaults.
+    /// @brief Reset every category to struct defaults except
+    ///        accessibility, updates, onboarding and schemaVersion.
     void restoreAllDefaults();
 
     /// @brief Re-push `m_pending` through every sink, the video mode

@@ -32,11 +32,11 @@
 namespace Vestige
 {
 
-/// @brief Hard ceiling on strobe / flicker frequency in Hz, published by the
-///        W3C WCAG 2.2 Success Criterion 2.3.1 ("Three Flashes or Below
-///        Threshold") and the Epilepsy Society's photosensitive-epilepsy
-///        guidance. Flicker above this threshold on high-contrast / red
-///        content is flagged as unsafe for photosensitive users.
+/// @brief Hard ceiling on strobe / flicker frequency in Hz, from W3C WCAG 2.2
+///        Success Criterion 2.3.1 ("Three Flashes or Below Threshold"):
+///        nothing may flash more than three times in any one-second period
+///        unless the flashes are below the general and red flash thresholds.
+///        The limit covers all content, not only red.
 ///
 /// Applied by `clampStrobeHz` as a hard ceiling on top of
 /// `PhotosensitiveLimits::maxStrobeHz`: a caller cap *tighter* than 3 Hz
@@ -52,10 +52,13 @@ inline constexpr float WCAG_MAX_STROBE_HZ = 3.0f;
 /// without rebuilding a custom struct.
 struct PhotosensitiveLimits
 {
-    /// Hard ceiling on per-frame screen-flash alpha (0..1). WCAG 2.2 SC
-    /// 2.3.1 flags general flash risk above ~25% peak-luminance jumps on
-    /// a red background; Xbox / Ubisoft accessibility guidance recommends
-    /// capping overlay flash alpha to ≤0.25 in safe mode.
+    /// Hard ceiling on per-frame screen-flash alpha (0..1). WCAG 2.2 defines
+    /// a general flash as a pair of opposing changes in relative luminance
+    /// of 10% or more of the maximum where the darker image is below 0.80,
+    /// and a red flash as a pair of opposing transitions involving saturated
+    /// red; flashes stay below threshold when they cover no more than 25% of
+    /// any 10-degree field of view. Capping overlay alpha at 0.25 keeps a
+    /// full-screen flash's luminance change small.
     float maxFlashAlpha       = 0.25f;
 
     /// Scalar multiplier applied to camera-shake amplitude (not an
@@ -63,9 +66,9 @@ struct PhotosensitiveLimits
     /// Hades / Celeste "reduced screen shake" defaults.
     float shakeAmplitudeScale = 0.25f;
 
-    /// Hard ceiling on strobe / flicker frequency (Hz). WCAG flags
-    /// >3 Hz as unsafe on red content; 2.0 gives comfortable margin and
-    /// still reads as a flicker rather than a jitter.
+    /// Hard ceiling on strobe / flicker frequency (Hz). WCAG 2.3.1 allows
+    /// at most three flashes a second for any content; 2.0 gives
+    /// comfortable margin and still reads as a flicker rather than a jitter.
     float maxStrobeHz         = 2.0f;
 
     /// Scalar multiplier applied to bloom intensity to prevent

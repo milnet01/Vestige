@@ -87,7 +87,9 @@ public:
         // mid-dispatch) skip via the `valid` flag.
         const std::vector<ListenerEntry>& listeners = it->second;
         const size_t snapshot = listeners.size();
-        ++m_dispatchDepth;
+        // The guard ends the dispatch even when a callback throws; else the
+        // bus would stay "in dispatch" for good (C-411).
+        DispatchScope scope(*this);
         for (size_t i = 0; i < snapshot; ++i)
         {
             const ListenerEntry& entry = listeners[i];
@@ -96,14 +98,11 @@ public:
                 entry.callback(event);
             }
         }
-        --m_dispatchDepth;
-        if (m_dispatchDepth == 0)
-        {
-            drainPending();
-        }
     }
 
-    /// @brief Removes all subscribers for all event types.
+    /// @brief Removes all subscribers for all event types. Called from a
+    ///        callback, it stops every later listener of that dispatch, and the
+    ///        storage is freed when the dispatch ends.
     void clearAll();
 
     /// @brief Gets the total number of registered listeners across all types.
@@ -122,6 +121,25 @@ private:
 
     /// @brief Pe4 — drain queued adds and remove tombstones.
     void drainPending();
+
+    /// @brief Counts one dispatch level; the outermost one drains on exit.
+    class DispatchScope
+    {
+    public:
+        explicit DispatchScope(EventBus& bus) : m_bus(bus) { ++m_bus.m_dispatchDepth; }
+        ~DispatchScope()
+        {
+            if (--m_bus.m_dispatchDepth == 0)
+            {
+                m_bus.drainPending();
+            }
+        }
+        DispatchScope(const DispatchScope&) = delete;
+        DispatchScope& operator=(const DispatchScope&) = delete;
+
+    private:
+        EventBus& m_bus;
+    };
 
     std::unordered_map<std::type_index, std::vector<ListenerEntry>> m_listeners;
     std::unordered_map<std::type_index, std::vector<ListenerEntry>> m_pendingAdds;

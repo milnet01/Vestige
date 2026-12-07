@@ -43,7 +43,7 @@ Self-contained modules; they communicate through the Event Bus, not direct refer
 | Subsystem | Path | Role / Events |
 |-----------|------|---------------|
 | Engine | `core/engine` | Owns + orchestrates all subsystems; runs main loop. |
-| Window | `core/window` | OS window + GL context (GLFW). Emits `WindowResize`, `WindowClose`. |
+| Window | `core/window` | OS window + GL context (GLFW). Emits `WindowResize`; the Engine loop publishes `WindowClose` when the window or a stop signal asks to quit. |
 | Timer | `core/timer` | Delta time, FPS, elapsed. Queried directly. |
 | Logger | `core/logger` | Trace/Debug/Info/Warning/Error/Fatal → console (+file). |
 | InputManager | `core/input_manager` | Keyboard/mouse/gamepad (Xbox, PS via GLFW). Emits `KeyPressed/Released`, `MouseMoved`, `MouseButtonPressed`, `GamepadConnected/Disconnected`. |

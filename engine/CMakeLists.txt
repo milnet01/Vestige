@@ -383,6 +383,7 @@ set(ENGINE_SOURCES
     systems/physics2d_system.cpp
     # Navigation system
     navigation/nav_mesh_builder.cpp
+    navigation/nav_mesh_overlay_cache.cpp
     physics/cloth_backend_factory.cpp
     physics/cloth_constraint_graph.cpp
     physics/gpu_cloth_simulator.cpp
@@ -420,8 +421,8 @@ set(ENGINE_SOURCES
 # Create static library
 add_library(vestige_engine STATIC ${ENGINE_SOURCES})
 
-# Precompiled headers — GLM and the hot STL containers appear in nearly every
-# engine TU; precompiling them once speeds clean builds. Routed through a
+# Precompiled headers — GLM appears in nearly every engine TU; precompiling it
+# once speeds clean builds (engine_pch.h says why the STL is left out). Routed through a
 # header file (not inline <angle> headers, which clash with the genexp's own
 # <> delimiters) and scoped to C++ only — the target also compiles
 # external/glad/src/gl.c, which must not receive a C++ PCH.
@@ -444,16 +445,18 @@ target_include_directories(vestige_engine
 
 # tl::expected — vendored single-header fallback for engine/utils/result.h
 # on the C++17 baseline (std::expected is C++23-only). SYSTEM so the strict
-# -Werror flag set above does not police the third-party header.
+# -Werror flag set below does not police the third-party header.
 target_include_directories(vestige_engine SYSTEM PUBLIC
     ${CMAKE_SOURCE_DIR}/external/tl_expected
 )
 
-# SMAA reference lookup tables (vendored AreaTex.h / SearchTex.h, MIT), read
-# only by renderer/smaa.cpp. SYSTEM for the same -Werror reason.
+# frameledger's vendored headers (the --frame-log writer). SYSTEM for the
+# same -Werror reason.
 target_include_directories(vestige_engine SYSTEM PUBLIC
     ${CMAKE_SOURCE_DIR}/external/frameledger
 )
+# SMAA reference lookup tables (vendored AreaTex.h / SearchTex.h, MIT), read
+# only by renderer/smaa.cpp. SYSTEM for the same -Werror reason.
 target_include_directories(vestige_engine SYSTEM PRIVATE
     ${CMAKE_SOURCE_DIR}/external/smaa
 )

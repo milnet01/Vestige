@@ -14,9 +14,12 @@
 #include "core/system_events.h"
 #include "localization/localization_service.h"
 
+#include "test_helpers.h"
+
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using namespace Vestige;
@@ -39,20 +42,39 @@ LocalizationService makeService(Engine& engine)
 
 // 3D_E-0024 — the shipped tables are complete, so a language with gaps is a
 // fixture: en carries three keys, "he" translates one of them.
-std::filesystem::path writePartialTables()
+// The folder is unique per test and per process (so tests in different ctest
+// shards never rewrite each other's files) and is removed when the test ends.
+// Declare it BEFORE the service that reads it.
+class PartialTables
 {
-    const auto dir = std::filesystem::temp_directory_path() / "vestige_partial_l10n";
-    std::filesystem::create_directories(dir);
-    std::ofstream(dir / "en.json")
-        << R"({"ui.menu.quit": "Quit", "ui.menu.settings": "Settings", "ui.menu.templates": "Templates"})";
-    std::ofstream(dir / "he.json") << R"({"ui.menu.settings": "הגדרות"})";
-    return dir;
-}
+public:
+    PartialTables()
+        : m_dir(std::filesystem::temp_directory_path()
+                / ("vestige_partial_l10n_" + Vestige::Testing::vestigeTestStamp()))
+    {
+        std::filesystem::create_directories(m_dir);
+        std::ofstream(m_dir / "en.json")
+            << R"({"ui.menu.quit": "Quit", "ui.menu.settings": "Settings", "ui.menu.templates": "Templates"})";
+        std::ofstream(m_dir / "he.json") << R"({"ui.menu.settings": "הגדרות"})";
+    }
+    ~PartialTables()
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+    }
+    PartialTables(const PartialTables&) = delete;
+    PartialTables& operator=(const PartialTables&) = delete;
 
-LocalizationService makePartialService(Engine& engine)
+    const std::filesystem::path& dir() const { return m_dir; }
+
+private:
+    std::filesystem::path m_dir;
+};
+
+LocalizationService makePartialService(Engine& engine, const PartialTables& tables)
 {
     LocalizationService svc;
-    svc.setLocalizationDir(writePartialTables().string());
+    svc.setLocalizationDir(tables.dir().string());
     EXPECT_TRUE(svc.initialize(engine));
     return svc;
 }
@@ -63,7 +85,8 @@ LocalizationService makePartialService(Engine& engine)
 TEST(LocalizationService, FallbackToEnglish)
 {
     Engine engine;
-    LocalizationService svc = makePartialService(engine);
+    const PartialTables tables;
+    LocalizationService svc = makePartialService(engine, tables);
 
     ASSERT_TRUE(svc.setLanguage("he"));
     EXPECT_EQ(svc.languageCode(), "he");
@@ -141,8 +164,9 @@ TEST(LocalizationService, LiveApplyHotSwapsTable)
 TEST(LocalizationService, LanguageSetBeforeInitializeSurvivesIt)
 {
     Engine engine;
+    const PartialTables tables;
     LocalizationService svc;
-    svc.setLocalizationDir(writePartialTables().string());
+    svc.setLocalizationDir(tables.dir().string());
 
     LocalizationServiceApplySink sink(svc);
     SettingsEditor::ApplyTargets targets{};
@@ -165,7 +189,8 @@ TEST(LocalizationService, LanguageSetBeforeInitializeSurvivesIt)
 TEST(LocalizationService, MissingKeysReport)
 {
     Engine engine;
-    LocalizationService svc = makePartialService(engine);
+    const PartialTables tables;
+    LocalizationService svc = makePartialService(engine, tables);
 
     // Reference is "en"; active "en" → nothing missing.
     EXPECT_TRUE(svc.missingKeys().empty());

@@ -22,6 +22,7 @@
 #include "resource/resource_manager.h"
 #include "editor/editor.h"
 #include "renderer/debug_draw.h"
+#include "navigation/nav_mesh_overlay_cache.h"
 #include "formula/quality_manager.h"
 #include "profiler/performance_profiler.h"
 #include "profiler/frame_ledger_log.h"
@@ -109,6 +110,14 @@ struct EngineConfig
     /// For asset pipelines / a maintainer re-bake; needs a display (or xvfb)
     /// like --visual-test, since the engine brings up a GL context on init.
     bool bakeAcousticsAndExit = false;
+
+    /// @brief True for a run nobody is watching (--visual-test, --stills,
+    ///        --demo-flythrough, --bake-acoustics): it must never wait on a
+    ///        dialog, such as the asset folder picker (C-196).
+    bool isUnattended() const
+    {
+        return visualTestMode || demoFlythroughMode || bakeAcousticsAndExit || !stills.empty();
+    }
 
     /// @brief Phase 10 slice 12.2 — enables the GameScreen state machine.
     ///
@@ -274,6 +283,7 @@ private:
     std::unique_ptr<AudioMusicPlayer> m_musicPlayer;
 
     DebugDraw m_debugDraw;
+    NavMeshOverlayCache m_navOverlayCache;  ///< Navmesh overlay edges, kept between frames (3D_E-1202)
     FormulaQualityManager m_formulaQuality;
     PerformanceProfiler m_profiler;
     ProfileLog m_profileLog;             ///< Off unless --profile-log opened it.
@@ -328,28 +338,18 @@ private:
     ///        didn't previously have a central source-of-truth for
     ///        Settings-driven values:
     ///
-    /// - `m_audioMixer` holds authoritative bus gains. The editor's
-    ///   `AudioPanel` previously owned the only instance; now the
-    ///   engine owns one and the panel can be refitted to consult
-    ///   this copy if desired. Downstream audio playback (AudioSource
-    ///   gain resolution) still reads from per-source values — piping
-    ///   the mixer into the OpenAL gain path is a follow-on audio
-    ///   integration task (Phase 10.7).
+    /// - `m_audioMixer` holds authoritative bus gains; AudioSystem
+    ///   and AudioOcclusionSystem read them through getAudioMixer().
     ///
-    /// - `m_subtitleQueue` is the central caption queue. No consumer
-    ///   ticks or renders it yet; the HUD / game-screen wiring that
-    ///   calls `tick(dt)` and draws `activeSubtitles()` arrives with
-    ///   the subtitle render pass (tracked as a Phase 11 game-screen
-    ///   integration task). Settings routes `enabled` + `sizePreset`
-    ///   to it so the store is authoritative once rendering lands.
+    /// - `m_subtitleQueue` is the central caption queue. run() ticks
+    ///   it each frame and UISystem draws it. Settings routes
+    ///   `enabled` + `sizePreset` to it.
     ///
     /// - `m_photosensitiveLimits` + `m_photosensitiveEnabled` are the
-    ///   central caps store. Consumers (camera shake, flash overlay,
-    ///   strobe emitters, bloom post) read from these via the
-    ///   `clampFlashAlpha` / `clampShakeAmplitude` / `clampStrobeHz`
-    ///   / `limitBloomIntensity` helpers at their own call sites.
-    ///   Retrofitting each consumer to read from Engine is a Phase
-    ///   10.7 item.
+    ///   central caps store. Bloom (`limitBloomIntensity`) and particle
+    ///   strobes (`clampStrobeHz`) apply them. The flash and shake caps
+    ///   have helpers (`clampFlashAlpha`, `clampShakeAmplitude`) but no
+    ///   effect uses them yet (3D_E-S0651, 3D_E-S0645).
     AudioMixer              m_audioMixer;
     DuckingState            m_duckingState;      ///< Phase 10.9 P3
     DuckingParams           m_duckingParams;     ///< Phase 10.9 P3

@@ -21,6 +21,8 @@
   #include <fcntl.h>
   #include <sys/stat.h>
   #include <unistd.h>
+#else
+  #include <process.h>
 #endif
 
 namespace Vestige
@@ -150,9 +152,27 @@ void Logger::openLogFile(const std::string& directory)
     localtime_r(&time, &tm);
 #endif
 
+    // vestige_YYYYMMDD_HHMMSS_<pid>.log: two runs started in the same second
+    // in the same folder must not share (and truncate) one file (C-414). A
+    // name still taken, by a second log opened in this run within the same
+    // second, gets a number.
+    std::ostringstream stem;
+    stem << directory << "/vestige_" << std::put_time(&tm, "%Y%m%d_%H%M%S") << "_"
+#ifdef _WIN32
+         << ::_getpid();
+#else
+         << ::getpid();
+#endif
     std::ostringstream filename;
-    filename << directory << "/vestige_"
-             << std::put_time(&tm, "%Y%m%d_%H%M%S") << ".log";
+    filename << stem.str() << ".log";
+    {
+        std::error_code existsEc;
+        for (int n = 2; n < 100 && fs::exists(filename.str(), existsEc); ++n)
+        {
+            filename.str("");
+            filename << stem.str() << "_" << n << ".log";
+        }
+    }
 
 #ifndef _WIN32
     // Create the file private to the user (0600) before the stream opens it;

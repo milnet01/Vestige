@@ -111,6 +111,22 @@ void notifyScreenshotSaved(UISystem* ui, const std::string& path)
     ui->getNotifications().push(toast);
 }
 
+/// The rebindable engine hotkeys: one row each, read by the action-map
+/// registration and the key filter. Engine::runEngineHotkey holds the
+/// handlers and logs an id it does not handle.
+struct EngineHotkey
+{
+    const char* id;
+    const char* label;
+    int defaultKey;
+};
+constexpr std::array<EngineHotkey, 4> kEngineHotkeys = {{
+    {"ToggleWireframe",        "Toggle wireframe",         GLFW_KEY_F1},
+    {"CycleTonemap",           "Cycle tonemapper",         GLFW_KEY_F2},
+    {"Screenshot",             "Screenshot + diagnostics", GLFW_KEY_F11},
+    {"TogglePerformancePanel", "Toggle performance panel", GLFW_KEY_F12},
+}};
+
 /// Tree trunk collider at unit scale: trees are foliage, not scene entities,
 /// so both walkers get these boxes from FoliageManager::appendTreeTrunkColliders.
 /// TODO: revisit via Formula Workbench — art-directed trunk size.
@@ -128,6 +144,22 @@ void setBlocksMovementRecursive(Entity& entity, bool blocks)
     {
         setBlocksMovementRecursive(*child, blocks);
     }
+}
+
+/// The asset at `<folder>_local/<file>` when that git-ignored drop-in exists,
+/// else `<folder>/<file>`; both under @a assetRoot. An unreadable drop-in
+/// folder falls back rather than throwing out of scene setup.
+std::string localOverridePath(const std::string& assetRoot,
+                              const std::string& folder, const std::string& file)
+{
+    std::error_code unreadable;
+    const std::filesystem::path local =
+        AssetPath::resolve(assetRoot, folder + "_local/" + file);
+    if (std::filesystem::exists(local, unreadable))
+    {
+        return local.string();
+    }
+    return AssetPath::resolve(assetRoot, folder + "/" + file).string();
 }
 } // namespace
 
@@ -178,8 +210,8 @@ bool Engine::initialize(const EngineConfig& config)
     m_renderer = std::make_unique<Renderer>(m_eventBus);
 
     // 3D_E-0044: renderScene emits its own "Shadow" / "Scene" GPU-timer scopes.
-    // Lifetime: m_profiler is a direct member declared AFTER m_renderer (engine.h
-    // :189 vs :204), so it is destroyed FIRST and this pointer dangles during
+    // Lifetime: m_profiler is a direct member declared AFTER m_renderer in
+    // engine.h, so it is destroyed FIRST and this pointer dangles during
     // ~Renderer. That is safe only because Renderer dereferences it nowhere but
     // renderScene, which cannot run during teardown. Do not add a m_gpuTimer use
     // to ~Renderer or to anything it calls.
@@ -601,10 +633,10 @@ bool Engine::initialize(const EngineConfig& config)
                         kbScan(GLFW_KEY_LEFT_SHIFT));
             addActionIn("Movement", MovementActions::Sprint,   "Sprint",        kbScan(GLFW_KEY_LEFT_CONTROL));
 
-            addAction("ToggleWireframe", "Toggle wireframe",  kbScan(GLFW_KEY_F1));
-            addAction("CycleTonemap",    "Cycle tonemapper", kbScan(GLFW_KEY_F2));
-            addAction("Screenshot",      "Screenshot + diagnostics", kbScan(GLFW_KEY_F11));
-            addAction("TogglePerformancePanel", "Toggle performance panel", kbScan(GLFW_KEY_F12));
+            for (const EngineHotkey& hotkey : kEngineHotkeys)
+            {
+                addAction(hotkey.id, hotkey.label, kbScan(hotkey.defaultKey));
+            }
         }
 
         // Apply persisted keybindings from Settings (if any) on top
@@ -969,10 +1001,17 @@ bool Engine::initialize(const EngineConfig& config)
             return;
         }
 
-        // The four rebindable engine hotkeys go by action, not by key code,
-        // so a rebind in Settings takes effect (3D_E-0874).
-        static const std::vector<std::string> kHotkeys = {
-            "ToggleWireframe", "CycleTonemap", "Screenshot", "TogglePerformancePanel"};
+        // The rebindable engine hotkeys go by action, not by key code, so a
+        // rebind in Settings takes effect (3D_E-0874).
+        static const std::vector<std::string> kHotkeys = []
+        {
+            std::vector<std::string> ids;
+            for (const EngineHotkey& hotkey : kEngineHotkeys)
+            {
+                ids.emplace_back(hotkey.id);
+            }
+            return ids;
+        }();
         if (const InputAction* hotkey = m_inputActionMap.findActionAmong(
                 kHotkeys, InputBinding::scancode(glfwGetKeyScancode(event.keyCode))))
         {
@@ -1118,12 +1157,9 @@ bool Engine::initialize(const EngineConfig& config)
             case GLFW_KEY_F7:
             {
                 int current = static_cast<int>(m_renderer->getAntiAliasMode());
-                // AntiAliasMode has FIVE values (None, MSAA_4X, TAA, SMAA,
-                // FXAA). % 4 made FXAA unreachable from this hotkey and, from
-                // FXAA, landed on MSAA_4X — the most expensive mode. FXAA is
-                // the Low/Medium quality-preset default, so this hit exactly
-                // the weak hardware it exists for.
-                int next = (current + 1) % 5;
+                // Cycle every mode; the count comes from the enum so a new
+                // mode cannot be skipped (a bare count once hid FXAA).
+                int next = (current + 1) % kAntiAliasModeCount;
                 m_renderer->setAntiAliasMode(static_cast<AntiAliasMode>(next));
                 break;
             }
@@ -1309,9 +1345,8 @@ bool Engine::initialize(const EngineConfig& config)
                 break;
             }
 
-            // AUDIT L28: the upstream if-chain filters this switch to the
-            // exact set of keys handled above. Explicit default silences
-            // clang-tidy's bugprone-switch-missing-default-case.
+            // Every key this switch does not handle lands here. The explicit
+            // default satisfies clang-tidy's bugprone-switch-missing-default-case.
             default:
                 break;
         }
@@ -1478,7 +1513,7 @@ bool Engine::initialize(const EngineConfig& config)
 
     m_isRunning = true;
     Logger::info("Engine initialized successfully");
-    Logger::info("Controls: Escape=toggle editor/play, WASD=move (play mode), Mouse=look (play mode), E=interact, F1=wireframe, F2=tonemapper, F3=HDR debug, F4=POM, F5=bloom, F6=SSAO, F7=AA mode (None/MSAA/TAA/SMAA), F8=color grading, F9=CSM debug, F10=auto-exposure, F11=diagnostic capture, V=frame cap cycle, P=toggle physics controller, G=walk/fly, Ctrl+Q=quit");
+    Logger::info("Controls: Escape=toggle editor/play, WASD=move (play mode), Mouse=look (play mode), E=interact, F1=wireframe, F2=tonemapper, F3=HDR debug, F4=POM, F5=bloom, F6=SSAO, F7=AA mode (None/MSAA/TAA/SMAA/FXAA), F8=color grading, F9=CSM debug, F10=auto-exposure, F11=diagnostic capture, V=frame cap cycle, P=toggle physics controller, G=walk/fly, Ctrl+Q=quit");
     Logger::info("Editor camera: Alt+LMB=orbit, MMB=pan, Scroll=zoom, F=focus, Numpad 1/3/7=front/right/top");
     Logger::info("Gamepad: Left stick=move, Right stick=look, LB=sprint, Triggers=up/down");
     return true;
@@ -1492,10 +1527,13 @@ void Engine::runEngineHotkey(const std::string& actionId)
     }
     else if (actionId == "CycleTonemap")
     {
-        int nextMode = (m_renderer->getTonemapMode() + 1) % 3;
+        // One name per tonemap mode, in mode order; the cycle length is the
+        // list's length (R-06-22).
+        static constexpr std::array<const char*, 3> kNames = {
+            "Reinhard", "ACES Filmic", "None (linear clamp)"};
+        const int nextMode = (m_renderer->getTonemapMode() + 1) % static_cast<int>(kNames.size());
         m_renderer->setTonemapMode(nextMode);
-        const char* names[] = {"Reinhard", "ACES Filmic", "None (linear clamp)"};
-        Logger::info("Tonemapper: " + std::string(names[nextMode]));
+        Logger::info("Tonemapper: " + std::string(kNames[static_cast<size_t>(nextMode)]));
     }
     else if (actionId == "Screenshot")
     {
@@ -1509,6 +1547,10 @@ void Engine::runEngineHotkey(const std::string& actionId)
         m_editor->getPerformancePanel().toggleOpen();
         Logger::info(std::string("Performance panel: ")
                      + (m_editor->getPerformancePanel().isOpen() ? "ON" : "OFF"));
+    }
+    else if (actionId != "TogglePerformancePanel")
+    {
+        Logger::warning("Engine hotkey '" + actionId + "' has no handler");
     }
 }
 
@@ -1720,14 +1762,13 @@ void Engine::run()
         m_stopSignalSeen = m_stopSignalSeen || stopSignal;
         if (m_window->shouldClose() || stopSignal)
         {
+            // The WindowCloseEvent listener (initialize) asks the File menu, or
+            // stops the loop when there is no editor; other systems may listen
+            // too (C-172).
             glfwSetWindowShouldClose(m_window->getHandle(), GLFW_FALSE);
-            if (m_editor)
+            m_eventBus.publish(WindowCloseEvent());
+            if (!m_isRunning)
             {
-                m_editor->getFileMenu().requestQuit();
-            }
-            else
-            {
-                m_isRunning = false;
                 break;
             }
         }
@@ -1765,7 +1806,7 @@ void Engine::run()
             m_editor->prepareFrame();
         }
 
-        // 3d. Resize render FBOs to match the target dimensions:
+        // 3. Resize render FBOs to match the target dimensions:
         // - Editor mode: match the viewport panel size (correct aspect ratio)
         // - Play mode: match the full window size
         bool editorActive = m_editor && m_editor->getMode() == EditorMode::EDIT;
@@ -1803,7 +1844,7 @@ void Engine::run()
             m_renderer->resizeRenderTarget(rw, rh);
         }
 
-        // 3e. Editor viewport interaction and camera update
+        // 3a. Editor viewport interaction and camera update
         if (editorActive)
         {
             // Viewport click processing (uses previous frame's viewport bounds)
@@ -1813,7 +1854,7 @@ void Engine::run()
             m_editor->updateEditorCamera(deltaTime);
             m_editor->applyEditorCamera(*m_camera);
 
-            // 3f. Process brush tool input for environment painting
+            // 3b. Process brush tool input for environment painting
             BrushTool& brush = m_editor->getBrushTool();
             if (brush.isActive() && !m_editor->isGizmoActive())
             {
@@ -1835,7 +1876,7 @@ void Engine::run()
                 }
             }
 
-            // 3g. Process terrain brush input for sculpting/painting
+            // 3c. Process terrain brush input for sculpting/painting
             TerrainBrush& terrainBrush = m_editor->getTerrainBrush();
             if (terrainBrush.isActive() && !m_editor->isGizmoActive()
                 && m_terrainEnabled && m_terrain->isInitialized())
@@ -1858,7 +1899,7 @@ void Engine::run()
                 }
             }
 
-            // 3h. Process architectural tool clicks (wall, room, roof, stair, path)
+            // 3d. Process architectural tool clicks (wall, room, roof, stair, path)
             {
                 Scene* toolScene = m_sceneManager->getActiveScene();
                 int vpW = 0, vpH = 0;
@@ -1977,8 +2018,6 @@ void Engine::run()
             }
         }
 
-        // 3b. Environment — now handled by AtmosphereSystem via SystemRegistry::updateAll()
-
         // 4. Scene — update entities and components (includes cloth simulation)
         {
             VESTIGE_PROFILE_SCOPE("SceneUpdate");
@@ -2076,16 +2115,11 @@ void Engine::run()
             }
         }
 
-        // 4d. Accessibility stores — tick per-frame timers on engine-owned
-        //     stores so captions expire, ducking slews, etc. (Phase 10.7
-        //     slice B1: SubtitleQueue::tick wired here so enqueued captions
-        //     count down against real frame dt. The render-side consumer
-        //     lands in slice B2; without slice B2 captions expire silently
-        //     but the queue stays correct.)
-        //
-        //     Slice C1: push photosensitive safe-mode state into the
-        //     renderer each frame so the bloom composite reads a fresh
-        //     value after any Settings toggle.
+        // 4d. Accessibility stores — tick the caption queue so captions
+        //     count down against real frame dt (UISystem draws them), and
+        //     push photosensitive safe-mode state into the renderer each
+        //     frame so the bloom composite reads a fresh value after any
+        //     Settings toggle.
         {
             VESTIGE_PROFILE_SCOPE("AccessibilityTick");
             m_subtitleQueue.tick(deltaTime);
@@ -2104,8 +2138,13 @@ void Engine::run()
         if (!joltControllerActive)
         {
             // Legacy AABB controller path: integrates at frame rate
-            // because it doesn't talk to Jolt.
-            if (activeScene)
+            // because it doesn't talk to Jolt. A disabled controller reads
+            // no colliders, so gather none for it (3D_E-1201).
+            if (!m_controller->isEnabled())
+            {
+                m_colliders.clear();
+            }
+            else if (activeScene)
             {
                 activeScene->collectColliders(m_colliders);
             }
@@ -2146,6 +2185,12 @@ void Engine::run()
             // poll spun a CPU core at 100% (lane-02 lead). Sleep until an
             // event arrives, at most 0.1 s, so the loop still ticks.
             m_window->waitEvents(0.1);
+            // End the ImGui frame prepareFrame() opened: the next NewFrame
+            // asserts that the previous frame ended (3D_E-1144).
+            if (m_editor)
+            {
+                m_editor->abandonFrame();
+            }
             continue;  // Skip rendering when minimized
         }
 
@@ -2641,9 +2686,8 @@ void Engine::run()
                 if (auto* nav = m_systemRegistry.getSystem<NavigationSystem>();
                     nav && nav->hasNavMesh())
                 {
-                    std::vector<glm::vec3> segs;
-                    nav->getBuilder().extractPolygonEdges(
-                        segs, m_editor->getNavigationPanel().getOverlayLift());
+                    const std::vector<glm::vec3>& segs = m_navOverlayCache.segments(
+                        nav->getBuilder(), m_editor->getNavigationPanel().getOverlayLift());
                     const glm::vec3& color = m_editor->getNavigationPanel().getOverlayColor();
                     for (size_t i = 0; i + 1 < segs.size(); i += 2)
                     {
@@ -2869,7 +2913,7 @@ void Engine::shutdown()
     // Shut down domain systems (handles terrain, foliage, water, particles, character controller)
     // Must happen before destroying the window (GL context).
     //
-    // AUDIT.md §H17: shutdownAll() invokes each system's shutdown() but does
+    // shutdownAll() invokes each system's shutdown() but does
     // NOT destroy the system instances — the unique_ptrs remain in the
     // registry. Without a follow-up clear(), the systems' destructors only
     // run during ~Engine member cleanup, AFTER m_renderer.reset() and
@@ -3084,7 +3128,7 @@ void Engine::drawLightGizmos(Scene& scene, const Selection& selection,
     {
         glm::vec3 worldPos = entity->getWorldPosition();
 
-        // Directional light: 3 parallel arrows showing direction
+        // Directional light: five parallel arrows showing direction
         if (const auto* dirComp = entity->getComponent<DirectionalLightComponent>())
         {
             glm::vec3 color = dirComp->light.diffuse * brightness;
@@ -3148,17 +3192,18 @@ void Engine::drawLightGizmos(Scene& scene, const Selection& selection,
         const auto& selectedIds = selection.getSelectedIds();
         scene.forEachEntity([&](Entity& entity)
         {
-            bool isSelected = std::find(selectedIds.begin(), selectedIds.end(),
-                                        entity.getId()) != selectedIds.end();
-            if (isSelected)
+            // Most entities have no light: test that before searching the
+            // selection (C-615).
+            const bool hasLight = entity.hasComponent<DirectionalLightComponent>()
+                               || entity.hasComponent<PointLightComponent>()
+                               || entity.hasComponent<SpotLightComponent>();
+            if (!hasLight)
             {
                 return;
             }
-
-            bool hasLight = entity.hasComponent<DirectionalLightComponent>()
-                         || entity.hasComponent<PointLightComponent>()
-                         || entity.hasComponent<SpotLightComponent>();
-            if (hasLight)
+            const bool isSelected = std::find(selectedIds.begin(), selectedIds.end(),
+                                              entity.getId()) != selectedIds.end();
+            if (!isSelected)
             {
                 drawGizmosForEntity(&entity, 0.3f);
             }
@@ -3195,9 +3240,8 @@ void Engine::setupDemoScene()
     m_renderer->setBloomIntensity(0.10f);
     m_renderer->setSsaoEnabled(true);
 
-    // CC0 1K HDRI (Poly Haven, partly cloudy midday, sky only — 3D_E-0034).
-    // Committed to the public repo; resolved relative to the working dir like
-    // the other demo assets.
+    // CC0 1K HDRI (Poly Haven, partly cloudy midday, sky only — 3D_E-0034),
+    // resolved against the asset root.
     m_renderer->loadSkyboxHDRI(
         AssetPath::resolve(m_assetPath, "hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr").string());
 
@@ -3358,15 +3402,9 @@ void Engine::finalizeMeadowTerrain()
     // look-target dataset is captured.
     if (m_terrainRenderer)
     {
-        auto groundPath = [this](const std::string& file) -> std::string
+        auto groundPath = [this](const std::string& file)
         {
-            namespace fs = std::filesystem;
-            const fs::path local = AssetPath::resolve(m_assetPath, "textures/terrain_local/" + file);
-            if (fs::exists(local))
-            {
-                return local.string();
-            }
-            return AssetPath::resolve(m_assetPath, "textures/terrain/" + file).string();
+            return localOverridePath(m_assetPath, "textures/terrain", file);
         };
         std::array<TerrainLayerDesc, 4> groundLayers{{
             {groundPath("grass_albedo.jpg"), groundPath("grass_normal.png"),
@@ -3411,14 +3449,11 @@ void Engine::finalizeMeadowTerrain()
         c.waves[0] = {0.004f, 3.0f, 0.20f, 20.0f};
         c.waves[1] = {0.003f, 2.0f, 0.15f, 75.0f};
         c.waves[2] = {0.002f, 1.5f, 0.25f, 140.0f};
-        // Silty green-brown, not sea-blue: turbidity below controls how FAST the
-        // water column reaches deepColor, so deepColor is what the murk itself
-        // looks like. Leaving it at the old ocean blue just made the pond reach
-        // a vivid blue sooner — verified against the pond_surface visual-test
-        // capture, which is why these two moved together with the turbidity.
-        // deepColor is what the murk itself looks like once the water column is
-        // thick enough to hide the bed — turbidity only sets how fast you get
-        // there. shallowColor is deliberately left near it but is INERT while
+        // Silty green-brown, not sea-blue. deepColor is what the murk itself
+        // looks like once the water column is thick enough to hide the bed;
+        // turbidity (below) only sets how fast the water gets there, so the two
+        // are tuned together against the pond_surface visual-test capture.
+        // shallowColor is deliberately left near it but is INERT while
         // refraction is on: water.frag.glsl only reads it in the no-refraction
         // fallback branch.
         c.shallowColor = {0.16f, 0.30f, 0.16f, 0.85f};
@@ -3440,17 +3475,12 @@ void Engine::finalizeMeadowTerrain()
     // --- Grass ----------------------------------------------------------------
     // The meadow grass is the GPU procedural blade field (built just below via
     // GrassRenderer::buildField) — real 3-D Bézier blades, not billboard cards.
-    // The old billboard-grass block (foliage type 0, ~88 k stamped star meshes)
-    // was RETIRED in 3D_E-0039 G5 once the GPU field was perf-verified at High;
-    // its GRASS_DENSITY/STAMP_SPACING benchmark knob is superseded by the G5
-    // grass_dense / grass_lookdown profile poses. The ground texture (C1) and the
-    // wildflowers (C3) stay on FoliageRenderer.
+    // The ground texture (C1) and the wildflowers (C3) stay on FoliageRenderer.
 
     // --- GPU grass field (meadow_gpu_grass_design) ---------------------------
     // The real 3-D clumped Bézier-blade field over the meadow, gated on the grass splat
     // layer + slope + the pond exclusion disc. Built once here (terrain + pond in scope);
     // the render loop draws it per chunk, shaded + wind-swayed (G4) at a quality tier (G5).
-    // This IS the meadow grass now — the billboard-grass block was retired above (G5).
     GrassConfig grassCfg;                       // tall & wild defaults (§5.2a)
     grassCfg.exclusionCenter = pondCenterXZ;
     // No hard disc: floodRadius is the pond's LARGEST reach, so a disc that
@@ -3469,12 +3499,9 @@ void Engine::finalizeMeadowTerrain()
     // species patch (design §4.3). Sparse accent colour, not a carpet.
     if (m_foliageRenderer && m_foliageManager)
     {
-        const auto foliagePath = [this](const std::string& file) -> std::string {
-            namespace fs = std::filesystem;
-            const fs::path local = AssetPath::resolve(m_assetPath, "textures/foliage_local/" + file);
-            return fs::exists(local)
-                ? local.string()
-                : AssetPath::resolve(m_assetPath, "textures/foliage/" + file).string();
+        const auto foliagePath = [this](const std::string& file)
+        {
+            return localOverridePath(m_assetPath, "textures/foliage", file);
         };
         constexpr uint32_t FL_YELLOW = 1, FL_PURPLE = 2, FL_WHITE = 3;
         m_foliageRenderer->setTypeTexture(FL_YELLOW, foliagePath("flower_yellow.png"));
@@ -3524,10 +3551,10 @@ void Engine::finalizeMeadowTerrain()
     }
 
     // --- Props (slice 5) -----------------------------------------------------
-    // Authored Kenney CC0 low-poly models (assets/models/nature/): trees,
-    // rocks, wildflowers/mushrooms/bushes, reeds, lily pads, a log. Each model
-    // is loaded ONCE and instantiated per scatter point (Model::instantiate
-    // reuses GPU data). scatterProps() gives deterministic jittered-grid
+    // Trees go to the TreeRenderer (LOLIPOP CC-BY LOD trees); rocks, bushes,
+    // shore plants, lily pads and logs are Poly Haven CC0 models
+    // (assets/models/nature/gameready/). Each model is loaded ONCE and
+    // instantiated per scatter point (Model::instantiate reuses GPU data). scatterProps() gives deterministic jittered-grid
     // placement; ground props take their Y from the sampled terrain height so
     // they sit on the hills, lily pads sit on the water plane. propPath() checks
     // a git-ignored assets/models/nature_local/<file> first, so the maintainer
@@ -3535,14 +3562,9 @@ void Engine::finalizeMeadowTerrain()
     // TODO: revisit via Formula Workbench — scatter densities/scales are
     // art-directed (no reference dataset), hand-authored per project Rule 6.
     {
-        namespace fs = std::filesystem;
-        const auto propPath = [this](const std::string& file) -> std::string {
-            const fs::path local = AssetPath::resolve(m_assetPath, "models/nature_local/" + file);
-            if (fs::exists(local))
-            {
-                return local.string();
-            }
-            return AssetPath::resolve(m_assetPath, "models/nature/" + file).string();
+        const auto propPath = [this](const std::string& file)
+        {
+            return localOverridePath(m_assetPath, "models/nature", file);
         };
 
         // Load each distinct model once, then round-robin the variants across a
@@ -3738,27 +3760,22 @@ void Engine::finalizeMeadowTerrain()
 
         // Bushes — Poly Haven shrub_02 photoscans (3D_E-0702), about 0.6-1.7 m tall
         // as scattered, no taller than the GPU grass, so the clearing each prop
-        // adds is what shows them (3D_E-0810). They replace
-        // the Kenney teal plant_bush and the cartoon red mushroom (no realistic
-        // CC0 mushroom exists). Formerly: mushrooms + bushes, the dense small
-        // ground cover that breaks up the flat green. T6 (3D_E-0033): the three low-poly Kenney flower_*A.glb
-        // props were dropped here — wildflowers are now the procedural
-        // billboard star-mesh foliage (FL_YELLOW/PURPLE/WHITE above), which
-        // reads better up close and casts no extra draw-call load.
-        ScatterParams flower;
-        flower.regionMin = regionMin;
-        flower.regionMax = regionMax;
-        flower.cellSize = 14.0f;
-        flower.jitter = 0.9f;
-        flower.minDist = 0.0f;
-        flower.exclusionCenter = pondCenterXZ;
-        flower.exclusionRadius = pondClear - 4.0f;
-        flower.minScale = 0.5f;
-        flower.maxScale = 1.0f;
+        // adds is what shows them (3D_E-0810). Wildflowers are the billboard
+        // foliage painted above, not props.
+        ScatterParams bush;
+        bush.regionMin = regionMin;
+        bush.regionMax = regionMax;
+        bush.cellSize = 14.0f;
+        bush.jitter = 0.9f;
+        bush.minDist = 0.0f;
+        bush.exclusionCenter = pondCenterXZ;
+        bush.exclusionRadius = pondClear - 4.0f;
+        bush.minScale = 0.5f;
+        bush.maxScale = 1.0f;
         propCount += scatterGroup(
             {"gameready/plants/shrub_02_a.gltf", "gameready/plants/shrub_02_b.gltf",
              "gameready/plants/shrub_02_c.gltf", "gameready/plants/shrub_02_d.gltf"},
-            0xF10E12u, flower, 0.0f, false, /*blocksMovement=*/false);
+            0xF10E12u, bush, 0.0f, false, /*blocksMovement=*/false);
 
         // Small plants ringing the pond shore: an annulus from the waterline
         // outward, mixed in among the reed band of the GPU grass; further out the
@@ -3992,12 +4009,10 @@ void Engine::setupMaterialDemoScene()
 {
     Logger::info("Setting up material-test demo scene...");
 
-    // Renderer baseline for the public demo. The Tabernacle scene
+    // Renderer baseline for the material demo. The Tabernacle scene
     // overrides these values; keep them in sync when tuning either
-    // scene. No HDRI skybox is loaded because no CC0 HDRI ships in the
-    // public repo yet — a solid sky-blue clear colour is the fallback
-    // and renders the demo blocks cleanly. A follow-on slice can bundle
-    // a CC0 Poly Haven HDRI once license vetting is complete.
+    // scene. This demo draws on a solid sky-blue clear colour with no
+    // skybox (the meadow scene's CC0 HDRI is not loaded here).
     m_renderer->setSkyboxEnabled(false);
     m_renderer->setClearColor(glm::vec3(0.53f, 0.68f, 0.86f));
     m_renderer->setAutoExposure(false);
@@ -4545,18 +4560,6 @@ void Engine::setupTabernacleScene()
     linenMat->setUvScale(2.0f);
     linenMat->setDoubleSided(true);
 
-    // White linen (courtyard hangings -- bright white)
-    auto whiteLinenMat = m_resourceManager->createMaterial("tab_white_linen");
-    whiteLinenMat->setType(MaterialType::PBR);
-    whiteLinenMat->setAlbedo(glm::vec3(0.95f, 0.93f, 0.90f));
-    whiteLinenMat->setMetallic(0.0f);
-    whiteLinenMat->setRoughness(0.9f);
-    whiteLinenMat->setDiffuseTexture(m_resourceManager->loadTexture(texBase + "rough_linen_diff.jpg"));
-    whiteLinenMat->setNormalMap(m_resourceManager->loadTexture(texBase + "rough_linen_nor_gl.jpg", true));
-    whiteLinenMat->setMetallicRoughnessTexture(m_resourceManager->loadTexture(texBase + "rough_linen_rough.jpg", true));
-    whiteLinenMat->setUvScale(2.0f);
-    whiteLinenMat->setDoubleSided(true);
-
     // Goat hair covering (dark, coarse)
     auto goatHairMat = m_resourceManager->createMaterial("tab_goat_hair");
     goatHairMat->setType(MaterialType::PBR);
@@ -4619,7 +4622,8 @@ void Engine::setupTabernacleScene()
     veilMat->setDoubleSided(true);
     // Subtle emissive glow: approximates subsurface scattering — sunlight
     // filtering through dense dyed fabric produces a warm reddish-purple glow
-    // on the interior side. True SSS is planned for Phase 9.
+    // on the interior side. The material's subsurface strength (3D_E-S0121)
+    // could replace it; the veil keeps this look, tuned by eye.
     veilMat->setEmissive(glm::vec3(0.12f, 0.04f, 0.10f));
     veilMat->setEmissiveStrength(0.4f);
     // IBL multipliers left at default 1.0 — the light probe system handles
@@ -4734,8 +4738,8 @@ void Engine::setupTabernacleScene()
     // =====================================================================
     // VEIL -- Animated cloth dividing curtain between Holy Place and Holy of Holies
     // Uses heavy drape preset — dense fabric that barely moves in the sheltered
-    // interior. Emissive glow approximates subsurface scattering (true SSS
-    // planned for Phase 9).
+    // interior. Emissive glow approximates subsurface scattering (see the
+    // veil material above).
     // =====================================================================
     {
         ClothPresetConfig veilPreset = ClothPresets::heavyDrape();
@@ -4793,15 +4797,26 @@ void Engine::setupTabernacleScene()
         veilSim.addPlaneCollider(glm::vec3(1, 0, 0), -wallInnerV);
         veilSim.addPlaneCollider(glm::vec3(-1, 0, 0), -wallInnerV);
 
-        // Cylinder colliders for the 2 interior pillars nearest the veil
+        // Cylinder colliders for the 2 interior pillar pairs nearest the veil
+        // (one on each side of it), chosen by distance so a change to the
+        // pillar count or spacing still picks the right ones.
         float veilPillarR = std::max(intPillarDiam / 2.0f + 0.04f,
                                       veilSpacing * 0.65f);
         float ipSxV = -tentW / 2.0f + wallThick + 0.1f;
         float ipNxV = tentW / 2.0f - wallThick - 0.1f;
-        for (int ip = 0; ip < std::min(2, intPillarCount); ++ip)
+        std::vector<float> pillarZs;
+        for (int ip = 0; ip < intPillarCount; ++ip)
         {
-            float ipZ = backZ + wallThick + static_cast<float>(ip + 1)
-                        * (tentL / static_cast<float>(intPillarCount + 1));
+            pillarZs.push_back(backZ + wallThick + static_cast<float>(ip + 1)
+                               * (tentL / static_cast<float>(intPillarCount + 1)));
+        }
+        std::sort(pillarZs.begin(), pillarZs.end(), [veilZ](float a, float b)
+        {
+            return std::abs(a - veilZ) < std::abs(b - veilZ);
+        });
+        pillarZs.resize(std::min<size_t>(2, pillarZs.size()));
+        for (float ipZ : pillarZs)
+        {
             veilSim.addCylinderCollider(glm::vec3(ipSxV, 0.0f, ipZ), veilPillarR, intPillarH);
             veilSim.addCylinderCollider(glm::vec3(ipNxV, 0.0f, ipZ), veilPillarR, intPillarH);
         }
@@ -5137,7 +5152,7 @@ void Engine::setupTabernacleScene()
     // Stiffer than entrance curtains — taut fabric that ripples subtly.
     // All panels use the same scene-wide wind direction for consistency.
 
-    // Cloth material for courtyard walls (copy of whiteLinenMat with doubleSided)
+    // Cloth material for the courtyard walls: bright white woven linen.
     auto fenceClothMat = m_resourceManager->createMaterial("tab_fence_cloth");
     fenceClothMat->setType(MaterialType::PBR);
     fenceClothMat->setAlbedo(glm::vec3(0.95f, 0.93f, 0.90f));
@@ -5154,8 +5169,8 @@ void Engine::setupTabernacleScene()
 
     // Helper: create a static mesh fence panel between two pillar tops.
     // Uses a flat quad instead of cloth simulation — the courtyard fence is
-    // taut linen that barely moves, so full XPBD is unnecessary. This saves
-    // ~80 cloth simulations per frame (~200ms CPU).
+    // taut linen that barely moves, and simulating every panel as cloth would
+    // cost far more CPU than its movement is worth.
     auto makeStaticFence = [&](const std::string& name,
                                glm::vec3 topLeft, glm::vec3 topRight,
                                float height)
@@ -5465,12 +5480,10 @@ void Engine::setupTabernacleScene()
 
         shGrid->initialize(gridConfig);
 
-        // World matrices MUST exist before any bake. Entity::m_worldMatrix is
-        // identity until Entity::update() runs, Scene::collectRenderData() is
-        // const and does not update it, and scene->update(0.0f) used to sit at
-        // the very END of this function — so the SH grid, the radiosity bounce
-        // and the cubemap probe were all baked against ~330 entities collapsed
-        // at the world origin. No tent, no walls, no courtyard.
+        // World matrices MUST exist before any bake: Entity::m_worldMatrix is
+        // identity until Entity::update() runs, and Scene::collectRenderData()
+        // is const and does not update it, so without this every entity would
+        // be baked at the world origin.
         scene->update(0.0f);
 
         // Capture from scene renders at each probe position (direct light pass).
@@ -5544,15 +5557,21 @@ void Engine::tickUpdateStartup(float deltaTime)
         return;  // ask only once the first-run wizard is out of the way
     }
     m_updateStartupDone = true;
+    // Deleting a previous install or stale download is a recursive delete
+    // that can take seconds, so it runs on a worker, not in a frame. Both
+    // calls touch only the filesystem; ~JobSystem waits for the task.
     const Update::InstallKind kind = Update::detectInstall();
-    Update::cleanupAfterUpdate(kind, executableDir());
+    const std::filesystem::path installDir = executableDir();
+    const char* appimage = std::getenv("APPIMAGE");
+    const std::filesystem::path appimagePath =
+        appimage != nullptr ? std::filesystem::path(appimage) : std::filesystem::path();
+    m_jobSystem.submit([kind, installDir, appimagePath]()
     {
-        const char* appimage = std::getenv("APPIMAGE");
-        Update::sweepStaleUpdateFiles(appimage != nullptr ? std::filesystem::path(appimage)
-                                                          : std::filesystem::path(),
-                                      kind == Update::InstallKind::WindowsZip ? executableDir()
-                                                                              : std::filesystem::path());
-    }
+        Update::cleanupAfterUpdate(kind, installDir);
+        Update::sweepStaleUpdateFiles(appimagePath,
+                                      kind == Update::InstallKind::WindowsZip
+                                          ? installDir : std::filesystem::path());
+    });
     if (shouldAskAboutUpdateChecks(updates, wizardDone))
     {
         dialog.askAboutAutomaticChecks();

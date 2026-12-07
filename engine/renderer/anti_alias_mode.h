@@ -20,4 +20,8 @@ enum class AntiAliasMode
             ///< last so existing serialized AA-mode ints stay stable.
 };
 
+/// @brief Number of AntiAliasMode values; FXAA must stay last (the F7 key
+///        cycles through all of them).
+constexpr int kAntiAliasModeCount = static_cast<int>(AntiAliasMode::FXAA) + 1;
+
 } // namespace Vestige

@@ -12,6 +12,8 @@
 #include "ui/ui_interaction_prompt.h"
 #include "ui/ui_slider.h"
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -60,7 +62,8 @@ namespace
 /// A table whose patterns put every slot in an order English does not.
 StringTable reorderedTable()
 {
-    const auto path = std::filesystem::temp_directory_path() / "vestige_trf_reordered.json";
+    const auto path = std::filesystem::temp_directory_path()
+                      / ("vestige_trf_reordered_" + Vestige::Testing::vestigeTestStamp() + ".json");
     {
         std::ofstream out(path);
         out << R"json({

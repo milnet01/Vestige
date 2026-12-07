@@ -5,6 +5,7 @@
 /// @brief Implementation of the binding-level JSON wire helpers.
 
 #include "input/input_bindings_wire.h"
+#include "utils/json_number.h"
 
 #include <nlohmann/json.hpp>
 
@@ -23,9 +24,21 @@ json bindingToJson(const InputBindingWire& b)
 
 InputBindingWire bindingFromJson(const json& j)
 {
+    // A field of the wrong type keeps its default instead of throwing, so
+    // one bad binding cannot abort the whole settings parse (3D_E-1139).
     InputBindingWire b;
-    b.device   = j.value("device", std::string("none"));
-    b.scancode = j.value("scancode", -1);
+    if (const auto it = j.find("device"); it != j.end() && it->is_string())
+    {
+        b.device = it->get<std::string>();
+    }
+    if (const auto it = j.find("scancode"); it != j.end())
+    {
+        int code = -1;
+        if (JsonNumber::toInt(*it, code))
+        {
+            b.scancode = code;
+        }
+    }
     if (b.device == "none")
     {
         b.scancode = -1;

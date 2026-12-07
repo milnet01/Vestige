@@ -11,6 +11,10 @@
 #include <vector>
 
 #include "core/job_system.h"
+#include "core/logger.h"
+
+#include <stdexcept>
+#include <string>
 
 using Vestige::JobHandle;
 using Vestige::JobSystem;
@@ -223,4 +227,31 @@ TEST(JobSystem, RunOnMainThreadReentrantPostsToNextDrain)
     EXPECT_EQ(count, 1) << "re-posted work waits for the next drain";
     js.drainMainThreadQueue();
     EXPECT_EQ(count, 2);
+}
+
+
+// C-413: an exception thrown inside a job on a worker thread is logged and
+// marks the handle failed; it must not reach std::terminate.
+TEST(JobSystem, ThrowingJobIsLoggedAndMarkedFailed)
+{
+    Vestige::Logger::clearEntries();
+    JobSystem js({2});
+    JobHandle bad = js.submit([] { throw std::runtime_error("job exploded"); });
+    js.wait(bad);
+    EXPECT_TRUE(bad.isComplete());
+    EXPECT_TRUE(bad.hasFailed());
+
+    std::size_t logged = 0;
+    for (const auto& entry : Vestige::Logger::getEntries())
+    {
+        if (entry.message.find("job exploded") != std::string::npos)
+        {
+            ++logged;
+        }
+    }
+    EXPECT_EQ(logged, 1u);
+
+    JobHandle good = js.submit([] {});
+    js.wait(good);
+    EXPECT_FALSE(good.hasFailed());
 }

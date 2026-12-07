@@ -5,9 +5,13 @@
 /// @brief Saved window state parsing and position check (no GLFW).
 #include "core/window_state.h"
 
+#include "utils/config_path.h"
+#include "utils/json_number.h"
 #include "utils/json_size_cap.h"
 
 #include <nlohmann/json.hpp>
+
+#include <cstdint>
 
 namespace Vestige
 {
@@ -36,11 +40,13 @@ std::optional<WindowState> parseWindowState(const std::string& text)
     auto intField = [&state](const char* key) -> std::optional<int>
     {
         const auto it = state.find(key);
-        if (it == state.end() || !it->is_number_integer())
+        int value = 0;
+        // A value that does not fit an int is dropped, not narrowed (C-419).
+        if (it == state.end() || !it->is_number_integer() || !JsonNumber::toInt(*it, value))
         {
             return std::nullopt;
         }
-        return it->get<int>();
+        return value;
     };
 
     const auto w = intField("width");
@@ -66,17 +72,24 @@ std::optional<WindowState> parseWindowState(const std::string& text)
 
 bool titleBarOnAMonitor(const WindowState& state, const std::vector<MonitorRect>& monitors)
 {
-    const long cx = static_cast<long>(state.x) + state.width / 2;
-    const long cy = static_cast<long>(state.y) + 8;
+    // 64-bit sums: long is 32-bit on Windows, where x near INT_MAX plus half
+    // the width overflowed (C-419).
+    const std::int64_t cx = static_cast<std::int64_t>(state.x) + state.width / 2;
+    const std::int64_t cy = static_cast<std::int64_t>(state.y) + 8;
     for (const MonitorRect& m : monitors)
     {
-        if (cx >= m.x && cx < static_cast<long>(m.x) + m.width
-            && cy >= m.y && cy < static_cast<long>(m.y) + m.height)
+        if (cx >= m.x && cx < static_cast<std::int64_t>(m.x) + m.width
+            && cy >= m.y && cy < static_cast<std::int64_t>(m.y) + m.height)
         {
             return true;
         }
     }
     return false;
+}
+
+std::filesystem::path windowStatePath()
+{
+    return ConfigPath::getConfigFile("window.json");
 }
 
 } // namespace Vestige

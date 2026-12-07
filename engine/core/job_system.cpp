@@ -3,8 +3,13 @@
 
 #include "core/job_system.h"
 
+#include "core/logger.h"
+
 #include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <exception>
+#include <string>
 
 #include "TaskScheduler.h"   // enkiTS (SYSTEM include; marked in engine/CMakeLists.txt)
 
@@ -30,14 +35,33 @@ public:
 
     void ExecuteRange(enki::TaskSetPartition range, uint32_t /*threadnum*/) override
     {
-        if (m_fn)
+        if (!m_fn)
+        {
+            return;
+        }
+        // An exception leaving a worker thread would call std::terminate with
+        // nothing logged (C-413): log it and mark the job failed instead.
+        try
         {
             m_fn(range.start, range.end);
         }
+        catch (const std::exception& e)
+        {
+            m_failed.store(true, std::memory_order_release);
+            Logger::error(std::string("JobSystem: a job threw: ") + e.what());
+        }
+        catch (...)
+        {
+            m_failed.store(true, std::memory_order_release);
+            Logger::error("JobSystem: a job threw a non-standard exception");
+        }
     }
+
+    bool hasFailed() const { return m_failed.load(std::memory_order_acquire); }
 
 private:
     std::function<void(uint32_t, uint32_t)> m_fn;
+    std::atomic<bool> m_failed{false};
 };
 
 }   // namespace detail
@@ -47,6 +71,11 @@ bool JobHandle::isComplete() const
     // An empty handle has nothing pending → complete. Otherwise defer to
     // enkiTS's own lock-free acquire-load on the task's running count.
     return m_task == nullptr || m_task->GetIsComplete();
+}
+
+bool JobHandle::hasFailed() const
+{
+    return m_task != nullptr && m_task->hasFailed();
 }
 
 JobSystem::JobSystem(const JobSystemConfig& config)

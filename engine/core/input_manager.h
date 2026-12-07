@@ -27,10 +27,17 @@ public:
     /// @param eventBus Event bus for publishing input events.
     InputManager(GLFWwindow* window, EventBus& eventBus);
 
-    /// @brief Updates input state. Call once per frame.
+    /// @brief Updates input state. Call once per frame. Releases every
+    ///        tracked key when the window has lost focus since the last call.
     void update();
 
-    /// @brief Checks if a key is currently held down.
+    /// @brief Marks every key released (the window lost focus).
+    void releaseAllKeys();
+
+    /// @brief Checks if a key is currently held down, read straight from the
+    ///        keyboard. Not for gameplay code: the input spec (§ 12) routes
+    ///        gameplay through InputActionMap, and InputPollAudit fails a
+    ///        new caller outside its exempt list.
     /// @param keyCode GLFW key code (e.g., GLFW_KEY_W).
     /// @return True if the key is pressed.
     bool isKeyDown(int keyCode) const;
@@ -102,6 +109,7 @@ private:
     // position.  Sparse map: only scancodes the user has actually
     // pressed appear; absent → released.
     std::unordered_map<int, bool> m_keyDownByScancode;
+    bool m_wasFocused = true;
 };
 
 } // namespace Vestige

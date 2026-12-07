@@ -53,8 +53,22 @@ bool EventBus::unsubscribe(SubscriptionId id)
 
 void EventBus::clearAll()
 {
-    m_listeners.clear();
     m_pendingAdds.clear();
+    if (m_dispatchDepth > 0)
+    {
+        // A publish is walking one of these vectors by reference: freeing it
+        // now would be a use-after-free (C-410). Tombstone every entry; the
+        // outermost publish compacts them when it unwinds.
+        for (auto& [typeIdx, entries] : m_listeners)
+        {
+            for (auto& entry : entries)
+            {
+                entry.valid = false;
+            }
+        }
+        return;
+    }
+    m_listeners.clear();
 }
 
 size_t EventBus::getListenerCount() const

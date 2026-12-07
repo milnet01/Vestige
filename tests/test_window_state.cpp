@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -94,3 +95,48 @@ TEST(WindowState, NegativePositionOnALeftMonitorIsKept)
     offEverything.x = -5000;
     EXPECT_FALSE(titleBarOnAMonitor(offEverything, monitors));
 }
+
+
+// C-419: a position that does not fit an int is dropped, not narrowed to
+// some small number that would put the window in the wrong place.
+TEST(WindowState, PositionOutsideIntRangeIsDropped)
+{
+    const auto s = parseWindowState(
+        R"({"width":1600,"height":900,"x":4294967396,"y":40})");
+    ASSERT_TRUE(s.has_value());
+    EXPECT_FALSE(s->hasPosition);
+}
+
+TEST(WindowState, TitleBarCheckNearIntMaxDoesNotWrap)
+{
+    WindowState far;
+    far.width = 4096;
+    far.height = 900;
+    far.x = 2147483647;
+    far.y = 0;
+    const std::vector<MonitorRect> monitors = {{0, 0, 2560, 1440}};
+    EXPECT_FALSE(titleBarOnAMonitor(far, monitors));
+}
+
+#ifndef _WIN32
+// C-212: window.json lives in the engine's config folder (the one settings
+// uses), so Windows gets %LOCALAPPDATA%, not a \tmp folder.
+TEST(WindowState, StatePathIsInTheEngineConfigFolder)
+{
+    const char* old = std::getenv("VESTIGE_CONFIG_DIR");
+    const std::string saved = old ? old : "";
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / ("vestige_ws_" + Vestige::Testing::vestigeTestStamp());
+    setenv("VESTIGE_CONFIG_DIR", dir.string().c_str(), 1);
+    const std::filesystem::path got = windowStatePath();
+    if (old)
+    {
+        setenv("VESTIGE_CONFIG_DIR", saved.c_str(), 1);
+    }
+    else
+    {
+        unsetenv("VESTIGE_CONFIG_DIR");
+    }
+    EXPECT_EQ(got, dir / "window.json");
+}
+#endif

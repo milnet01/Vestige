@@ -25,18 +25,29 @@ void restoreDefaults()
 #endif
 }
 
+/// Puts the default actions back when the test ends, even if an ASSERT
+/// returns early, so no handler stays installed for the rest of the shard.
+struct DefaultsRestorer
+{
+    DefaultsRestorer() = default;
+    ~DefaultsRestorer() { restoreDefaults(); }
+    DefaultsRestorer(const DefaultsRestorer&) = delete;
+    DefaultsRestorer& operator=(const DefaultsRestorer&) = delete;
+};
+
 } // namespace
 
 TEST(StopSignal, NothingReceivedAfterInstalling)
 {
+    const DefaultsRestorer restorer;
     installStopSignalHandlers();
     EXPECT_FALSE(stopSignalReceived());
-    restoreDefaults();
 }
 
 // Without the handler, raising either signal would end the test process.
 TEST(StopSignal, InterruptAndTerminateSetTheFlagAndTheProcessLives)
 {
+    const DefaultsRestorer restorer;
     for (int signalNumber : {SIGINT, SIGTERM})
     {
         installStopSignalHandlers();
@@ -44,16 +55,15 @@ TEST(StopSignal, InterruptAndTerminateSetTheFlagAndTheProcessLives)
         std::raise(signalNumber);
         EXPECT_TRUE(stopSignalReceived()) << "signal " << signalNumber;
     }
-    restoreDefaults();
 }
 
 #ifdef SIGBREAK
 TEST(StopSignal, CtrlBreakSetsTheFlag)
 {
+    const DefaultsRestorer restorer;
     installStopSignalHandlers();
     std::raise(SIGBREAK);
     EXPECT_TRUE(stopSignalReceived());
-    restoreDefaults();
 }
 #endif
 
@@ -61,9 +71,9 @@ TEST(StopSignal, CtrlBreakSetsTheFlag)
 // default action back.
 TEST(StopSignal, TheFirstSignalRestoresTheDefaultAction)
 {
+    const DefaultsRestorer restorer;
     installStopSignalHandlers();
     std::raise(SIGINT);
     const auto previous = std::signal(SIGINT, SIG_DFL);
     EXPECT_EQ(previous, SIG_DFL);
-    restoreDefaults();
 }

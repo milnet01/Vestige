@@ -72,6 +72,13 @@ public:
     FirstPersonController(Camera& camera, InputManager& inputManager,
                           const ControllerConfig& config = ControllerConfig());
 
+    // m_actionMap may point at this object's own m_defaultActionMap, so a
+    // copy or move would point into its source (C-412).
+    FirstPersonController(const FirstPersonController&) = delete;
+    FirstPersonController& operator=(const FirstPersonController&) = delete;
+    FirstPersonController(FirstPersonController&&) = delete;
+    FirstPersonController& operator=(FirstPersonController&&) = delete;
+
     /// @brief Updates movement and camera based on input.
     /// @param deltaTime Time elapsed since last frame.
     /// @param colliders World-space AABBs to collide against.
@@ -159,6 +166,9 @@ private:
     void applyTerrainCollision(glm::vec3& newPosition, float deltaTime);
     float applyDeadzone(float value, float deadzone) const;
 
+    /// @brief The player's collision box with the eye at @a eyePosition.
+    AABB playerBoundsAt(const glm::vec3& eyePosition) const;
+
     /// @brief True if a movement verb is currently active.
     bool movementActionDown(const char* actionId) const;
 
@@ -180,7 +190,7 @@ private:
     float m_smoothedTerrainY = 0.0f; // Smoothed terrain height for damping
     float m_cosMaxSlope = 0.0f;      // Pre-computed cos(maxSlopeAngle)
 
-    // AUDIT Pe7 — joystick-presence probe rate-limit. Pre-Pe7 we ran
+    // Joystick-presence probe rate-limit (ROADMAP Pe7). Before it we ran
     // glfwJoystickIsGamepad over all 16 slots every frame (~960 probes/sec
     // at 60 FPS) to detect hot-plug, even on machines without a gamepad.
     // Now we only re-scan once per second when no gamepad is connected;

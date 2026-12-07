@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1361 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1364 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -17873,6 +17873,54 @@ until every batch is done.
   Kind: fix.
   Source: batch2-2026-12-06.
   Lanes: engine.
+
+- 📋 [3D_E-1362] **Weather, terrain-edit and play-sound events are published, so the script nodes and listeners waiting on them work.**
+  WeatherChangedEvent and TerrainModifiedEvent have no publisher; the
+  On Weather Changed script node (scripting_system.cpp) subscribes to the
+  first, so it never fires. AudioPlayEvent has no subscriber, so a
+  publisher would play nothing. Publish the first two where weather
+  and terrain change (atmosphere system, terrain brush), and have the
+  audio system play AudioPlayEvent. EntityDestroyedEvent is 3D_E-1084.
+  Found by review 2026-12-03 (R-07-8, R-07-9); batch 3 marked the
+  event comments and filed this rather than widen the batch into the
+  scripting and audio subsystems.
+  Done when: a test fails before each publish/subscribe and passes after.
+  **Layman:** Some script nodes wait for weather or terrain changes that the engine never announces, so they never fire.
+  Kind: fix.
+  Source: full-review-2026-12-03 (R-07-8, R-07-9).
+  Lanes: core, scripting.
+
+- 📋 [3D_E-1363] **The demo scene builders move out of engine.cpp, with one set of layout constants and foliage cleared per placed object.**
+  engine.cpp holds the engine loop and about 2,270 lines of demo-scene
+  content (R-06-10). The Tabernacle viewpoints re-derive the scene's
+  layout constants far from setupTabernacleScene, guarded only by a
+  comment (R-06-7). The material demo keeps a second hand list of object
+  positions to clear foliage around; moving a cube leaves grass through
+  it (R-06-21). Move the scene builders to their own files, hoist the
+  Tabernacle constants to one block both use, and clear foliage per
+  object as it is placed.
+  Not done in batch 3: a 2,000-line move would collide with every other
+  batch editing engine.cpp before the push.
+  Done when: engine.cpp has no scene builder; a test or visual run shows
+  the viewpoints and foliage clearings unchanged.
+  **Layman:** Tidies the engine's largest file so changing a demo scene cannot quietly break the camera tour or leave grass growing through objects.
+  Kind: refactor.
+  Source: full-review-2026-12-03 (R-06-10, R-06-7, R-06-21).
+  Lanes: core.
+
+- 📋 [3D_E-1364] **Taking a screenshot does not stall the frame: encoding and file writes run on a worker.**
+  FrameDiagnostics::capture reads back the framebuffer, computes pixel
+  statistics, encodes PNGs and writes files on the main thread (review
+  lane claim U-P01-6, not measured). First measure the F11 frame with
+  --frame-log on the dev hardware. If it breaks the 16.667 ms frame
+  budget, keep the readback on the GL thread and move statistics,
+  encoding and writing to a JobSystem task, posting the toast back with
+  runOnMainThread.
+  Done when: a frame log of an F11 press shows no frame over budget.
+  **Layman:** Pressing the screenshot key may freeze the picture for a moment while the files are written; this measures that and moves the slow part off the main thread.
+  Kind: perf.
+  Source: full-review-2026-12-03 (U-P01-6).
+  Lanes: renderer.
 
 ## 0.3.0 — An editor a builder can use
 

@@ -17,6 +17,8 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 namespace
@@ -217,16 +219,35 @@ TEST(CliArgs, TwoSceneOptionsAreAnError)
 
 // --- --stills ---------------------------------------------------------------
 
+namespace
+{
+// Removes a file when it goes out of scope, so a throw or a failed ASSERT in
+// the test body cannot leave it behind.
+struct ScopedFileRemover
+{
+    explicit ScopedFileRemover(std::filesystem::path p) : path(std::move(p)) {}
+    ~ScopedFileRemover()
+    {
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+    ScopedFileRemover(const ScopedFileRemover&) = delete;
+    ScopedFileRemover& operator=(const ScopedFileRemover&) = delete;
+
+    std::filesystem::path path;
+};
+} // namespace
+
 TEST(CliArgs, StillsReadsTheFileAndTurnsOnVisualTest)
 {
     const auto path = std::filesystem::temp_directory_path()
                     / ("vestige_stills_" + Vestige::Testing::vestigeTestStamp() + ".txt");
+    const ScopedFileRemover cleanup(path);
     {
         std::ofstream out(path);
         out << "rock_a 10 ~1.7 -4 -90 -15\n";
     }
     auto r = run({"--stills", path.string()});
-    std::filesystem::remove(path);
 
     EXPECT_TRUE(r.ok);
     EXPECT_TRUE(r.config.visualTestMode);
@@ -315,4 +336,14 @@ TEST(CliArgs, HelpReturnsFalseWithExit0)
     auto r = run({"--help"});
     EXPECT_FALSE(r.ok);
     EXPECT_EQ(r.exitCode, 0);
+}
+
+// C-196: a batch run never waits on the asset folder dialog.
+TEST(CliArgs, BatchModesAreUnattended)
+{
+    EXPECT_FALSE(run({}).config.isUnattended());
+    EXPECT_FALSE(run({"--play"}).config.isUnattended());
+    EXPECT_TRUE(run({"--visual-test"}).config.isUnattended());
+    EXPECT_TRUE(run({"--demo-flythrough"}).config.isUnattended());
+    EXPECT_TRUE(run({"--bake-acoustics", "x.scene"}).config.isUnattended());
 }

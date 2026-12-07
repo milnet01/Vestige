@@ -111,6 +111,27 @@ TEST(PostProcessAccessibility, EqualityMatchesAllFields)
 
     b.volumetricFogEnabled = false;
     EXPECT_NE(a, b);
+
+    a.volumetricFogEnabled = false;
+    EXPECT_EQ(a, b);
+
+    b.godRaysEnabled = false;
+    EXPECT_NE(a, b);
+
+    a.godRaysEnabled = false;
+    EXPECT_EQ(a, b);
+
+    b.dynamicGiEnabled = false;
+    EXPECT_NE(a, b);
+
+    a.dynamicGiEnabled = false;
+    EXPECT_EQ(a, b);
+
+    b.reduceMotionGi = true;
+    EXPECT_NE(a, b);
+
+    a.reduceMotionGi = true;
+    EXPECT_EQ(a, b);
 }
 
 // -- Per-field toggle --

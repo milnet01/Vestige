@@ -1792,6 +1792,16 @@ void Editor::endFrame()
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }
 
+void Editor::abandonFrame()
+{
+    if (!m_isInitialized)
+    {
+        return;
+    }
+
+    ImGui::EndFrame();
+}
+
 void Editor::updateEditorCamera(float deltaTime)
 {
     if (!m_editorCamera)

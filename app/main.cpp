@@ -18,20 +18,19 @@
 
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <string>
 
-// Engine::initialize constructs Window, whose constructor THROWS on the three
-// commonest startup failures (no GLFW, no window, no GL 4.5 via glad --
-// window.cpp:34/63/74). Without this catch those escape main: the process
-// aborts with SIGABRT instead of returning the exit code cli_args.h documents,
-// and because unwinding is not guaranteed for an exception leaving main,
-// ~Engine never runs -- so the log file opened during init is never flushed.
 static int runEngine(int argc, char* argv[]);
 
 int main(int argc, char* argv[])
 {
     // Kept so a self-update can relaunch with the user's arguments (3D_E-0729).
     Vestige::Update::setLaunchArguments(argc, argv);
+    // runEngine catches initialization's throws itself (the Window
+    // constructor throws when GLFW, the window or GL 4.5 is missing). This
+    // catches whatever else escapes, so the process returns the exit code
+    // cli_args.h documents instead of aborting, and the log is flushed.
     try
     {
         return runEngine(argc, argv);
@@ -72,8 +71,13 @@ static int runEngine(int argc, char* argv[])
         const auto isValid = [](const std::string& p) {
             return Vestige::isAssetDir(std::filesystem::path(p));
         };
+        // A batch run (visual test, stills, fly-through, acoustics bake) has
+        // nobody to answer a folder dialog, so it gets no picker (C-196).
+        const std::function<std::string()> picker = config.isUnattended()
+            ? std::function<std::string()>([] { return std::string(); })
+            : std::function<std::string()>(Vestige::pickAssetFolder);
         const Vestige::AssetRootChoice choice = Vestige::chooseAssetRoot(
-            autoResolved, remembered, isValid, Vestige::pickAssetFolder);
+            autoResolved, remembered, isValid, picker);
         if (choice.path.empty())
         {
             Vestige::Logger::fatal(

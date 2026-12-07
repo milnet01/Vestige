@@ -126,7 +126,7 @@ void FirstPersonController::update(float deltaTime, const std::vector<AABB>& col
         }
         else
         {
-            // Fly mode: keep the eye above the ground
+            // Fly mode, or walk mode with no terrain: keep the eye above the ground
             newPosition.y = std::max(newPosition.y,
                 flyModeFloorY(m_terrain, newPosition, m_config.flyGroundClearance));
         }
@@ -300,13 +300,7 @@ void FirstPersonController::applyTerrainCollision(glm::vec3& newPosition, float 
 
 void FirstPersonController::applyCollision(glm::vec3& newPosition, const std::vector<AABB>& colliders)
 {
-    // Player AABB extends from feet to head. The camera is at eye height,
-    // so the body center is half the player height below the camera.
-    glm::vec3 bodyCenter(newPosition.x, newPosition.y - m_config.playerHeight * 0.5f, newPosition.z);
-    AABB playerBounds = AABB::fromCenterSize(
-        bodyCenter,
-        glm::vec3(m_config.playerRadius * 2.0f, m_config.playerHeight, m_config.playerRadius * 2.0f)
-    );
+    AABB playerBounds = playerBoundsAt(newPosition);
 
     for (const auto& collider : colliders)
     {
@@ -315,12 +309,7 @@ void FirstPersonController::applyCollision(glm::vec3& newPosition, const std::ve
             glm::vec3 pushOut = playerBounds.getMinPushOut(collider);
             newPosition += pushOut;
 
-            // Recompute player bounds after push
-            bodyCenter = glm::vec3(newPosition.x, newPosition.y - m_config.playerHeight * 0.5f, newPosition.z);
-            playerBounds = AABB::fromCenterSize(
-                bodyCenter,
-                glm::vec3(m_config.playerRadius * 2.0f, m_config.playerHeight, m_config.playerRadius * 2.0f)
-            );
+            playerBounds = playerBoundsAt(newPosition);
         }
     }
 }
@@ -396,12 +385,19 @@ ControllerConfig& FirstPersonController::getConfig()
 
 AABB FirstPersonController::getPlayerBounds() const
 {
-    glm::vec3 camPos = m_camera.getPosition();
-    glm::vec3 bodyCenter(camPos.x, camPos.y - m_config.playerHeight * 0.5f, camPos.z);
+    return playerBoundsAt(m_camera.getPosition());
+}
+
+AABB FirstPersonController::playerBoundsAt(const glm::vec3& eyePosition) const
+{
+    // The box runs from feet to head; the eye is at its top, so the body
+    // centre is half the player height below it.
+    const glm::vec3 bodyCenter(eyePosition.x,
+                               eyePosition.y - m_config.playerHeight * 0.5f,
+                               eyePosition.z);
     return AABB::fromCenterSize(
         bodyCenter,
-        glm::vec3(m_config.playerRadius * 2.0f, m_config.playerHeight, m_config.playerRadius * 2.0f)
-    );
+        glm::vec3(m_config.playerRadius * 2.0f, m_config.playerHeight, m_config.playerRadius * 2.0f));
 }
 
 float FirstPersonController::flyModeFloorY(const Terrain* terrain,

@@ -23,7 +23,8 @@ struct WindowResizeEvent : public Event
     WindowResizeEvent(int w, int h) : width(w), height(h) {}
 };
 
-/// @brief Fired when the window close button is pressed.
+/// @brief Published by the engine loop when the window's close button is
+///        pressed or a stop signal (Ctrl-C, SIGTERM) asks to quit.
 struct WindowCloseEvent : public Event
 {
 };

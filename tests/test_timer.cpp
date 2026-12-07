@@ -35,9 +35,12 @@ TEST(TimerTest, UpdateReturnsDeltaTime)
 TEST(TimerTest, DeltaTimeIsClamped)
 {
     Vestige::Timer timer;
+    // A frame much longer than the 0.25 s clamp (a breakpoint, a long load).
+    // sleep_for never returns early by this much, so the raw delta is > 0.25.
+    std::this_thread::sleep_for(std::chrono::milliseconds(350));
     float dt = timer.update();
-    // Delta time should never exceed the clamp value of 0.25 seconds
-    EXPECT_LE(dt, 0.25f);
+    EXPECT_FLOAT_EQ(dt, 0.25f);
+    EXPECT_FLOAT_EQ(timer.getDeltaTime(), 0.25f);
 }
 
 TEST(TimerTest, ElapsedTimeIncreases)
@@ -128,7 +131,10 @@ TEST(TimerTest, RealDeltaIsNotClampedLikeSimulationDelta)
 {
     Vestige::Timer timer;
     timer.update();
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    // A frame longer than the 0.25 s clamp: the simulation delta is clamped,
+    // the real delta (what the profiler records) is the full frame time.
+    std::this_thread::sleep_for(std::chrono::milliseconds(350));
     timer.update();
-    EXPECT_NEAR(timer.getRealDeltaTime(), timer.getDeltaTime(), 1e-6f);
+    EXPECT_FLOAT_EQ(timer.getDeltaTime(), 0.25f);
+    EXPECT_GT(timer.getRealDeltaTime(), 0.25f);
 }
