@@ -510,7 +510,8 @@ static void applyWaterSurface(const json& j, WaterSurfaceComponent& comp)
         {
             const auto& w = j["waves"][static_cast<size_t>(i)];
             cfg.waves[i].amplitude = w.value("amplitude", cfg.waves[i].amplitude);
-            cfg.waves[i].wavelength = w.value("wavelength", cfg.waves[i].wavelength);
+            cfg.waves[i].wavelength = WaterSurfaceConfig::clampWavelength(
+                w.value("wavelength", cfg.waves[i].wavelength));
             cfg.waves[i].speed = w.value("speed", cfg.waves[i].speed);
             cfg.waves[i].direction = w.value("direction", cfg.waves[i].direction);
         }

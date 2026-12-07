@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -297,6 +298,22 @@ static std::string captureImpl(const Renderer& renderer,
     return pngPath;
 }
 
+std::string FrameDiagnostics::defaultOutputDir(const char* home)
+{
+    if (home != nullptr && *home != '\0')
+    {
+        return std::string(home) + "/Pictures/Screenshots";
+    }
+    return (std::filesystem::temp_directory_path() / "vestige_screenshots").string();
+}
+
+bool FrameDiagnostics::ensureOutputDir(const std::string& dir)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return !ec && std::filesystem::is_directory(dir, ec);
+}
+
 std::string FrameDiagnostics::capture(const Renderer& renderer,
                                        const Camera& camera,
                                        int windowWidth, int windowHeight,
@@ -308,14 +325,17 @@ std::string FrameDiagnostics::capture(const Renderer& renderer,
     if (dir.empty())
     {
         const char* home = std::getenv("HOME");
-        if (home)
+        if (home == nullptr || *home == '\0')
         {
-            dir = std::string(home) + "/Pictures/Screenshots";
+            home = std::getenv("USERPROFILE");
         }
-        else
-        {
-            dir = "/tmp";
-        }
+        dir = defaultOutputDir(home);
+    }
+    if (!ensureOutputDir(dir))
+    {
+        Logger::error("FrameDiagnostics: cannot create output folder: "
+            + Logger::fileNameForLog(dir));
+        return "";
     }
 
     std::string basePath = generateFilenameBase(dir);
@@ -330,6 +350,10 @@ std::string FrameDiagnostics::captureNamed(const Renderer& renderer,
                                             const std::string& outputDir,
                                             const std::string& basename)
 {
+    if (!ensureOutputDir(outputDir))
+    {
+        return "";
+    }
     std::string basePath = outputDir + "/" + basename;
     return captureImpl(renderer, camera, windowWidth, windowHeight,
                        fps, deltaTime, basePath);

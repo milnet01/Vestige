@@ -123,6 +123,38 @@ TEST_F(FramebufferMrtTest, SecondAttachmentFramebufferIsComplete)
     EXPECT_TRUE(fb.isComplete());
 }
 
+// A colour-only clear (SMAA neighbourhood pass) must leave att1-3 untouched (C-034).
+TEST_F(FramebufferMrtTest, FirstAttachmentOnlyClearKeepsMrtAttachments_C034)
+{
+    FramebufferConfig config = makeMrtConfig(8, 8);
+    config.thirdColorAttachment = true;
+    config.fourthColorAttachment = true;
+    Framebuffer fb(config);
+    ASSERT_TRUE(fb.isComplete());
+
+    const GLfloat sentinel[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+    glClearNamedFramebufferfv(fb.getId(), GL_COLOR, 3, sentinel);
+
+    fb.bind();
+    fb.setDrawFirstAttachmentOnly(true);
+    glClearColor(0.9f, 0.1f, 0.1f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    fb.setDrawFirstAttachmentOnly(false);
+
+    GLfloat px[4] = {0, 0, 0, 0};
+    glNamedFramebufferReadBuffer(fb.getId(), GL_COLOR_ATTACHMENT3);
+    glReadPixels(0, 0, 1, 1, GL_RGBA, GL_FLOAT, px);
+    glNamedFramebufferReadBuffer(fb.getId(), GL_COLOR_ATTACHMENT0);
+    EXPECT_NEAR(px[0], 0.25f, 1e-2f);
+    EXPECT_NEAR(px[1], 0.5f, 1e-2f);
+    EXPECT_NEAR(px[2], 0.75f, 1e-2f);
+
+    GLint drawBuffer3 = 0;
+    glGetIntegerv(GL_DRAW_BUFFER3, &drawBuffer3);
+    EXPECT_EQ(drawBuffer3, static_cast<GLint>(GL_COLOR_ATTACHMENT3)) << "draw buffers not restored";
+    Framebuffer::unbind();
+}
+
 // Both draw buffers must be enumerated so the fragment shader's two outputs
 // route to GL_COLOR_ATTACHMENT0 and GL_COLOR_ATTACHMENT1.
 TEST_F(FramebufferMrtTest, DrawBuffersEnumerateBothAttachments)

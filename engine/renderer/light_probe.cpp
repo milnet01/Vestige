@@ -120,6 +120,14 @@ bool LightProbe::initialize(const Shader& irradianceShader, const Shader& prefil
 
 void LightProbe::generateFromCubemap(GLuint capturedCubemap)
 {
+    // initialize() never ran (or failed): nothing to draw with.
+    if (m_irradianceShader == nullptr || m_prefilterShader == nullptr || m_captureFbo == 0)
+    {
+        m_ready = false;
+        Logger::error("Light probe IBL not generated: probe is not initialized");
+        return;
+    }
+
     // Delete old textures if regenerating
     if (m_irradianceMap != 0) { glDeleteTextures(1, &m_irradianceMap); m_irradianceMap = 0; }
     if (m_prefilterMap != 0)  { glDeleteTextures(1, &m_prefilterMap);  m_prefilterMap = 0; }

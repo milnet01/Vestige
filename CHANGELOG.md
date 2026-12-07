@@ -25,6 +25,21 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-07 Fixed — renderer bugs (review 2026-12-03, batch 6)
+
+- **Dynamic GI is lit correctly with SMAA on.** The SMAA and god-ray passes
+  no longer overwrite the buffer the bounce light reads.
+- **Cut-out models cast cut-out shadows.** Fences and leaf cards no longer
+  cast solid rectangles from the sun or from point lights.
+- **A missing or broken light-probe shader no longer crashes the engine**;
+  the probe is skipped and the log says why.
+- **Models with zero normals or mirrored UVs no longer show black
+  speckles.**
+- **A water wavelength of 0 in a scene file no longer makes the water
+  vanish.**
+- **Screenshots save when the Screenshots folder is missing**, and on
+  Windows go to the user's Pictures folder.
+
 ### 2026-12-07 Fixed — editor small findings (review 2026-12-03, batch 5)
 
 - **Right View (Numpad 3) shows the scene from the right**, and view

@@ -36,7 +36,7 @@ void main()
     for (int i = 0; i < u_numWaves; i++)
     {
         float A   = u_waveParams[i].x;  // amplitude
-        float wl  = u_waveParams[i].y;  // wavelength
+        float wl  = max(u_waveParams[i].y, 1e-3);  // wavelength, never 0
         float spd = u_waveParams[i].z;  // speed
         float dir = u_waveParams[i].w;  // direction in radians
 

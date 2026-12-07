@@ -49,6 +49,8 @@ add_executable(vestige_tests
     test_hdr_nan_guards.cpp
     test_motion_vectors_mrt.cpp
     test_tangent_calc.cpp
+    test_light_probe_uninitialized.cpp
+    test_frame_diagnostics_dir.cpp
     test_point_shadow_map.cpp
     test_pom.cpp
     test_gltf_loader.cpp

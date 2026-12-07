@@ -85,6 +85,12 @@ public:
     ///       rather than stale garbage. No-op if fourthColorAttachment is false.
     void clearFourthAttachment();
 
+    /// @brief Restricts draw output to GL_COLOR_ATTACHMENT0 (true) or restores every
+    ///        enabled MRT attachment (false). A full-screen pass that only writes
+    ///        colour, or a glClear, must not overwrite the MRT attachments. No-op
+    ///        without an MRT attachment.
+    void setDrawFirstAttachmentOnly(bool firstOnly);
+
     /// @brief Binds the depth texture to a texture unit for sampling.
     /// @param textureUnit The texture unit to bind to.
     void bindDepthTexture(int textureUnit = 0);

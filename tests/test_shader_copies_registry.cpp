@@ -66,6 +66,7 @@ const std::vector<Copy> kCopies = {
       "tree_mesh.frag.glsl", "tree_shadow.frag.glsl"}, {}, ""},
     {"radicalInverse_VdC", {"brdf_lut.frag.glsl", "prefilter.frag.glsl"}, {}, ""},
     {"safeNormalize", {"scene.frag.glsl", "scene.vert.glsl", "tree_mesh.vert.glsl"}, {}, ""},
+    {"shadowAlphaCutout", {"point_shadow_depth.frag.glsl", "shadow_depth.frag.glsl"}, {}, ""},
     {"sliceToViewDepth", {"volumetric_inject.comp.glsl", "volumetric_scatter.comp.glsl"},
      {"gi_inject.comp.glsl"}, "gi_inject takes the slice index as a float; same formula"},
     {"viewPosFromDepth", {"contact_shadows.frag.glsl", "ssao.frag.glsl"}, {}, ""},

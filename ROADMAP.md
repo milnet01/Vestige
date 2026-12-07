@@ -9934,7 +9934,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1082] **SMAA anti-aliasing no longer feeds the sky colour into dynamic indirect light.**
+- ✅ [3D_E-1082] **SMAA anti-aliasing no longer feeds the sky colour into dynamic indirect light.**
   Review type: Codebase. Finding C-034 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/renderer.cpp:1041.
@@ -9951,6 +9951,8 @@ until every batch is done.
   m_taaSceneFbo's draw buffer to GL_COLOR_ATTACHMENT0 for the SMAA
   neighbourhood and god-ray writes and restore it afterwards.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 6 (2026-12-07): SMAA and god-ray passes draw
+  colour only; test red on the bug, green on the fix.
   **Layman:** With SMAA and dynamic lighting on, bounce light picks up the sky colour and looks wrong.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10293,7 +10295,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1100] **Cut-out models such as fences and leaf cards cast shadows shaped like their visible parts.**
+- ✅ [3D_E-1100] **Cut-out models such as fences and leaf cards cast shadows shaped like their visible parts.**
   Review type: Codebase. Finding C-052 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/shadow_depth.frag.glsl:44.
@@ -10307,6 +10309,9 @@ until every batch is done.
   shadow_depth.frag and point_shadow_depth.frag, and set them per batch
   in the shadow pass.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 6 (2026-12-07): shadow casters discard cut-out
+  texels (base alpha x texture alpha); test red on the bug, green on the
+  fix.
   **Layman:** Fences and leaf cards cast solid rectangular shadows and give wrong bounce light.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10706,7 +10711,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1121] **A missing or broken light-probe shader shows an error and does not crash the engine.**
+- ✅ [3D_E-1121] **A missing or broken light-probe shader shows an error and does not crash the engine.**
   Review type: Codebase. Finding C-073 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/light_probe.cpp:163.
@@ -10721,12 +10726,14 @@ until every batch is done.
   initialize in Renderer) and have generateFromCubemap return with
   m_ready=false when the shaders are null or m_captureFbo is 0.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 6 (2026-12-07): an uninitialized probe is
+  skipped; test red on the bug, green on the fix.
   **Layman:** If a light-probe shader is missing, the engine starts and then crashes while placing probes.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1122] **Models with unusual surface data no longer show black or flickering speckles.**
+- ✅ [3D_E-1122] **Models with unusual surface data no longer show black or flickering speckles.**
   Review type: Codebase. Finding C-074 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/mesh.cpp:84.
@@ -10742,6 +10749,8 @@ until every batch is done.
   an epsilon, use the same perpendicular fallback as the degenerate-UV
   branch (lines 50-53).
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 6 (2026-12-07): tangent pass guards zero and
+  parallel vectors; test red on the bug, green on the fix.
   **Layman:** Some glTF and OBJ models show black or flickering speckles.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10989,7 +10998,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scripting.
 
-- 📋 [3D_E-1136] **A water surface with wavelength 0 in a scene file renders safely.**
+- ✅ [3D_E-1136] **A water surface with wavelength 0 in a scene file renders safely.**
   Review type: Codebase. Finding C-088 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/water.vert.glsl:43.
@@ -11001,6 +11010,8 @@ until every batch is done.
   Fix: Reject or clamp wavelength <= 0 at load (for example max(wl,
   0.1)), and guard it in the shader with max(wl, 1e-3).
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 6 (2026-12-07): wavelength clamped at load,
+  upload and in the shader; test red on the bug, green on the fix.
   **Layman:** A scene file with wavelength 0 makes the water vanish or render as garbage.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11067,7 +11078,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1140] **Screenshots save to a folder that exists, on Windows and Linux.**
+- ✅ [3D_E-1140] **Screenshots save to a folder that exists, on Windows and Linux.**
   Review type: Codebase. Finding C-092 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/frame_diagnostics.cpp:317.
@@ -11080,6 +11091,8 @@ until every batch is done.
   Fix: Use a per-platform pictures or app-data folder and call
   std::filesystem::create_directories before writing.
   Done when: a test fails before the fix and passes after.
+  Fixed in review batch 6 (2026-12-07): screenshot folder created;
+  Windows uses USERPROFILE; test red on the bug, green on the fix.
   **Layman:** Pressing F11 or using the screenshot menu saves nothing on Windows, or when the folder is missing.
   Kind: fix.
   Source: full-review-2026-12-03.

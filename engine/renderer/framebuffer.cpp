@@ -179,6 +179,20 @@ void Framebuffer::clearFourthAttachment()
     glClearNamedFramebufferfv(m_fboId, GL_COLOR, 3, zero);
 }
 
+void Framebuffer::setDrawFirstAttachmentOnly(bool firstOnly)
+{
+    if (m_colorAttachment1 == 0)
+    {
+        return;
+    }
+    GLsizei count = 2;
+    if (m_colorAttachment2 != 0) count = 3;
+    if (m_colorAttachment3 != 0) count = 4;
+    const GLenum drawBuffers[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1,
+                                   GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3};
+    glNamedFramebufferDrawBuffers(m_fboId, firstOnly ? 1 : count, drawBuffers);
+}
+
 void Framebuffer::bindDepthTexture(int textureUnit)
 {
     if (textureUnit < 0 || textureUnit > 31)

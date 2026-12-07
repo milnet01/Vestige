@@ -159,3 +159,53 @@ TEST(TangentCalcTest, EmptyMeshDoesNotCrash)
 
     EXPECT_NO_THROW(calculateTangents(vertices, indices));
 }
+
+TEST(TangentCalcTest, ZeroTangentAndZeroNormalStayFinite_C074)
+{
+    // Vertex 0 is unreferenced (zero tangent); vertex 1 has a zero normal.
+    Vertex a = {};
+    a.normal = glm::vec3(0.0f, 0.0f, 1.0f);
+    Vertex b = {};
+    b.normal = glm::vec3(0.0f);
+    std::vector<Vertex> vertices = {a, b};
+    std::vector<uint32_t> indices;
+
+    calculateTangents(vertices, indices);
+
+    for (const auto& v : vertices)
+    {
+        EXPECT_TRUE(std::isfinite(v.tangent.x + v.tangent.y + v.tangent.z));
+        EXPECT_TRUE(std::isfinite(v.bitangent.x + v.bitangent.y + v.bitangent.z));
+        EXPECT_NEAR(glm::length(v.tangent), 1.0f, 1e-4f);
+    }
+    EXPECT_NEAR(glm::dot(vertices[0].tangent, a.normal), 0.0f, 1e-4f);
+
+    // Triangle A: all UVs equal (degenerate) and a zero normal on its first vertex.
+    // Triangle B: a normal along +X, parallel to the accumulated +X tangent.
+    std::vector<Vertex> mesh;
+    createSimpleTriangle(mesh, indices);
+    for (auto& v : mesh)
+    {
+        v.texCoord = glm::vec2(0.5f);
+    }
+    mesh[0].normal = glm::vec3(0.0f);
+    std::vector<Vertex> triB;
+    std::vector<uint32_t> idxB;
+    createSimpleTriangle(triB, idxB);
+    triB[0].normal = glm::vec3(1.0f, 0.0f, 0.0f);
+    mesh.insert(mesh.end(), triB.begin(), triB.end());
+    indices = {0, 1, 2, 3, 4, 5};
+
+    calculateTangents(mesh, indices);
+
+    for (const auto& v : mesh)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            EXPECT_TRUE(std::isfinite(v.tangent[i]));
+            EXPECT_TRUE(std::isfinite(v.bitangent[i]));
+        }
+        EXPECT_NEAR(glm::length(v.tangent), 1.0f, 1e-4f);
+        EXPECT_NEAR(glm::length(v.bitangent), 1.0f, 1e-4f);
+    }
+}

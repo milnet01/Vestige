@@ -1037,7 +1037,9 @@ void Renderer::endFrame(float deltaTime)
         m_screenQuad->draw();
 
         // 4c. SMAA neighborhood blending → output to TAA scene FBO (reused as HDR target)
+        // Colour only: att1-3 (motion, normal, GI injection source) must survive.
         m_taaSceneFbo->bind();
+        m_taaSceneFbo->setDrawFirstAttachmentOnly(true);
         glViewport(0, 0, m_windowWidth, m_windowHeight);
         glClear(GL_COLOR_BUFFER_BIT);
 
@@ -1048,6 +1050,7 @@ void Renderer::endFrame(float deltaTime)
         m_smaaNeighborhoodShader.setInt("u_blendTexture", 1);
         m_smaaNeighborhoodShader.setVec4("u_rtMetrics", rtMetrics);
         m_screenQuad->draw();
+        m_taaSceneFbo->setDrawFirstAttachmentOnly(false);
 
         // Use SMAA output as bloom/composite input
         hdrSourceFbo = m_taaSceneFbo.get();
@@ -1157,7 +1160,10 @@ void Renderer::endFrame(float deltaTime)
                 m_screenQuad->draw();
 
                 // Pass B — additive upsample-combine into the pre-bloom HDR scene.
+                // Colour only: under SMAA this is the MRT scene FBO, whose
+                // GI injection source (att3) is read later this frame.
                 glBindFramebuffer(GL_FRAMEBUFFER, hdrSourceFbo->getId());
+                hdrSourceFbo->setDrawFirstAttachmentOnly(true);
                 glViewport(0, 0, m_windowWidth, m_windowHeight);
                 glEnable(GL_BLEND);
                 glBlendFunc(GL_ONE, GL_ONE);
@@ -1166,6 +1172,7 @@ void Renderer::endFrame(float deltaTime)
                 m_godRaysCombineShader.setInt("u_godRaysTexture", 0);
                 m_screenQuad->draw();
                 glDisable(GL_BLEND);
+                hdrSourceFbo->setDrawFirstAttachmentOnly(false);
             }
         }
     }
@@ -1711,6 +1718,12 @@ void Renderer::bindShadowFluxAlbedo(Shader& shader, const Material* material)
 
     shader.setBool("u_hasTexture", hasTexture);
     shader.setVec3("u_albedoFactor", factor);
+    // Cut-out (MASK) materials discard below their cutoff, as in the scene pass.
+    shader.setBool("u_alphaMask",
+                   material != nullptr && material->getAlphaMode() == AlphaMode::MASK);
+    shader.setFloat("u_alphaCutoff", material != nullptr ? material->getAlphaCutoff() : 0.5f);
+    shader.setFloat("u_baseColorAlpha",
+                    material != nullptr ? material->getBaseColorAlpha() : 1.0f);
     if (hasTexture)
     {
         material->getDiffuseTexture()->bind(0);

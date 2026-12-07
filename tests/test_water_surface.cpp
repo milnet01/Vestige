@@ -12,6 +12,7 @@
 #include "utils/frustum.h"
 
 #include <gtest/gtest.h>
+#include <limits>
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -459,4 +460,13 @@ TEST(WaterSurfaceSources, MissingTexturesAreNeverSampled)
     EXPECT_FALSE(s.reflectionTexture);
     EXPECT_FALSE(s.environmentMap);
     EXPECT_FALSE(s.refractionTexture);
+}
+
+TEST(WaterSurfaceConfigTest, ClampWavelengthRejectsZeroAndNegative_C088)
+{
+    EXPECT_FLOAT_EQ(WaterSurfaceConfig::clampWavelength(0.0f), WaterSurfaceConfig::MIN_WAVELENGTH);
+    EXPECT_FLOAT_EQ(WaterSurfaceConfig::clampWavelength(-2.0f), WaterSurfaceConfig::MIN_WAVELENGTH);
+    EXPECT_FLOAT_EQ(WaterSurfaceConfig::clampWavelength(std::numeric_limits<float>::quiet_NaN()),
+                    WaterSurfaceConfig::MIN_WAVELENGTH);
+    EXPECT_FLOAT_EQ(WaterSurfaceConfig::clampWavelength(3.0f), 3.0f);
 }

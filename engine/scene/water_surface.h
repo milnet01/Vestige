@@ -40,6 +40,12 @@ struct WaterSurfaceConfig
         return res < MIN_GRID_RESOLUTION ? MIN_GRID_RESOLUTION
              : (res > MAX_GRID_RESOLUTION ? MAX_GRID_RESOLUTION : res);
     }
+    static constexpr float MIN_WAVELENGTH = 0.1f;
+    /// Wavelength of 0 or less makes the wave maths infinite; clamp it (NaN too).
+    static constexpr float clampWavelength(float wl)
+    {
+        return wl >= MIN_WAVELENGTH ? wl : MIN_WAVELENGTH;
+    }
     int gridResolution = 128;  ///< NxN vertices (higher = smoother wave displacement)
 
     // Waves (up to 4 summed sine waves)

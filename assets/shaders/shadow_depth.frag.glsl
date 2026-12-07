@@ -14,6 +14,12 @@ uniform sampler2D u_diffuseTexture;
 uniform bool u_hasTexture;
 uniform vec3 u_albedoFactor;
 
+// Cut-out materials: discard below the cutoff. Alpha is the material's base
+// alpha times the texture alpha, as in the scene pass.
+uniform float u_baseColorAlpha;
+uniform bool u_alphaMask;
+uniform float u_alphaCutoff;
+
 // Directional light: radiance (colour × intensity) + travel direction.
 uniform vec3 u_lightRadiance;
 uniform vec3 u_lightDir;
@@ -33,12 +39,25 @@ vec4 giRsmFluxDirectional(vec3 albedo, vec3 radiance, vec3 normal, vec3 lightDir
     return vec4(albedo * radiance * nDotL, 1.0);
 }
 
+// True when a cut-out (MASK) fragment falls below the alpha cutoff.
+bool shadowAlphaCutout(float alpha, bool maskMode, float cutoff)
+{
+    return maskMode && alpha < cutoff;
+}
+
 void main()
 {
     vec3 albedo = u_albedoFactor;
+    float alpha = u_baseColorAlpha;
     if (u_hasTexture)
     {
-        albedo *= texture(u_diffuseTexture, v_texCoord).rgb;
+        vec4 texel = texture(u_diffuseTexture, v_texCoord);
+        albedo *= texel.rgb;
+        alpha *= texel.a;
+    }
+    if (shadowAlphaCutout(alpha, u_alphaMask, u_alphaCutoff))
+    {
+        discard;
     }
 
     fluxOut = giRsmFluxDirectional(albedo, u_lightRadiance, v_worldNormal, u_lightDir);

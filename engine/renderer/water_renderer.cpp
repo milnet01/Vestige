@@ -222,7 +222,7 @@ void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
         {
             m_waterShader.setVec4(waveParamNames[i], glm::vec4(
                 config.waves[i].amplitude * ampScale,
-                config.waves[i].wavelength,
+                WaterSurfaceConfig::clampWavelength(config.waves[i].wavelength),
                 config.waves[i].speed,
                 config.waves[i].direction * DEG_TO_RAD
             ));

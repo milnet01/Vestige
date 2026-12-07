@@ -48,6 +48,13 @@ public:
                                      const std::string& outputDir,
                                      const std::string& basename);
 
+    /// @brief Default screenshot folder for a home directory (null or empty: temp folder).
+    static std::string defaultOutputDir(const char* home);
+
+    /// @brief Creates the folder (and parents) if missing.
+    /// @return True if the folder exists afterwards.
+    static bool ensureOutputDir(const std::string& dir);
+
     /// @brief Writes the current default framebuffer to a PNG, nothing else.
     ///
     /// No text report and no pixel statistics: this is the per-frame path
