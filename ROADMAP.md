@@ -11331,7 +11331,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1153] **Vegetation chunk bounds are computed once, not rescanned several times a frame.**
+- ✅ [3D_E-1153] **Vegetation chunk bounds are computed once, not rescanned several times a frame.**
   Review type: Codebase. Finding C-103 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/environment/foliage_chunk.cpp:218.
@@ -11343,6 +11343,10 @@ until every batch is done.
   deserialize and edits through getFoliageMutable; the two foliage
   renderer loops only use the centre's X and Z, so they need no Y scan.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-08: Y range cached on add/remove/deserialize;
+  getFoliageMutable replaced by removeOneFoliageNear.
+  FoliageChunkTest.CachedBoundsMatchRescanAfterEveryChange red with a
+  skipped recount, green after.
   **Layman:** Frame time grows with the amount of painted vegetation.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -11366,7 +11370,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: profiler.
 
-- 📋 [3D_E-1155] **The renderer no longer scans all vegetation each frame for a height range it does not use.**
+- ✅ [3D_E-1155] **The renderer no longer scans all vegetation each frame for a height range it does not use.**
   Review type: Codebase. Finding C-105 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/foliage_renderer.cpp:244.
@@ -11379,12 +11383,14 @@ until every batch is done.
   Fix: Take the centre from the grid coordinates in the renderer, and
   cache the chunk's Y range, updating it when instances change.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-08 with 3D_E-1153: both renderer loops take the centre
+  from FoliageChunk::getCenterXZ().
   **Layman:** Processor time is spent every frame walking all vegetation several times over.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1156] **The light-probe bake waits for the graphics card once per batch, not once per probe.**
+- ✅ [3D_E-1156] **The light-probe bake waits for the graphics card once per batch, not once per probe.**
   Review type: Codebase. Finding C-106 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/renderer.cpp:2720.
@@ -11396,6 +11402,10 @@ until every batch is done.
   Fix: Keep several readback buffers in flight and project each probe's
   data later.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-08: ring of 4 fenced PBOs. SHCapturePipelinedTest red
+  with a misplaced-probe mutation, green after (bit-identical to 1 in
+  flight). Bake time now logged; Tabernacle timing owed in a quiet GPU
+  window (busy-GPU runs gave 16-34 s for the first capture).
   **Layman:** The Tabernacle scene loads slower than needed while waiting on the graphics card.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12318,7 +12328,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1207] **Per-frame TAA entity data is reused without freeing and allocating a node per entity.**
+- ✅ [3D_E-1207] **Per-frame TAA entity data is reused without freeing and allocating a node per entity.**
   Review type: Codebase. Finding C-157 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/motion_overlay_prev_world.h:58.
@@ -12329,6 +12339,9 @@ until every batch is done.
   Fix: Keep the nodes and mark entries with a frame stamp, or reuse flat
   arrays.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-08: PrevWorldEntry with a seen flag, updated in place.
+  MotionOverlayPrevWorld.SteadyFrameAllocatesNothing: 200 allocations on
+  the old clear-and-refill, 0 after.
   **Layman:** TAA, the default setting, causes steady per-frame memory churn.
   Kind: perf.
   Source: full-review-2026-12-03.

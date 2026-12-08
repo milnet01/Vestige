@@ -149,6 +149,7 @@ add_executable(vestige_tests
     test_shipped_mix_graph.cpp
     test_terrain_render_no_shadows.cpp
     test_mirrored_winding_render.cpp
+    test_sh_capture_pipelined.cpp
     test_texture_upload.cpp
     test_texture_reload.cpp
     test_skybox_exposure.cpp

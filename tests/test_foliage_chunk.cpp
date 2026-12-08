@@ -8,6 +8,10 @@
 #include "environment/foliage_chunk.h"
 #include "environment/foliage_manager.h"
 
+#include <algorithm>
+#include <limits>
+#include <random>
+
 using namespace Vestige;
 
 // --- FoliageChunk tests ---
@@ -138,6 +142,161 @@ TEST(FoliageChunkTest, EmptyChunkBoundsAreCompact_E4)
 
     EXPECT_GT(bounds.min.y, -10.0f);
     EXPECT_LT(bounds.max.y,  10.0f);
+}
+
+namespace
+{
+
+/// The bounds getBounds() returned before 3D_E-1153 cached the Y range:
+/// a full scan of every instance, with the same margins. The cached path
+/// must match it after any sequence of adds and removes.
+AABB scannedBounds(const FoliageChunk& chunk)
+{
+    float minY = std::numeric_limits<float>::max();
+    float maxY = std::numeric_limits<float>::lowest();
+    auto extend = [&](float y) { minY = std::min(minY, y); maxY = std::max(maxY, y); };
+    for (uint32_t typeId : chunk.getFoliageTypeIds())
+    {
+        for (const auto& inst : chunk.getFoliage(typeId)) { extend(inst.position.y); }
+    }
+    for (const auto& inst : chunk.getScatter()) { extend(inst.position.y); }
+    for (const auto& inst : chunk.getTrees())   { extend(inst.position.y); }
+    if (minY > maxY)
+    {
+        minY = -1.0f;
+        maxY = 1.0f;
+    }
+    else
+    {
+        minY -= 1.0f;
+        maxY += 50.0f;
+    }
+    const float x = static_cast<float>(chunk.getGridX()) * FoliageChunk::CHUNK_SIZE;
+    const float z = static_cast<float>(chunk.getGridZ()) * FoliageChunk::CHUNK_SIZE;
+    return AABB{glm::vec3(x, minY, z),
+                glm::vec3(x + FoliageChunk::CHUNK_SIZE, maxY, z + FoliageChunk::CHUNK_SIZE)};
+}
+
+void expectSameBounds(const FoliageChunk& chunk, int step)
+{
+    const AABB got = chunk.getBounds();
+    const AABB want = scannedBounds(chunk);
+    EXPECT_EQ(got.min, want.min) << "after step " << step;
+    EXPECT_EQ(got.max, want.max) << "after step " << step;
+}
+
+} // namespace
+
+// 3D_E-1153 / 3D_E-1155: the Y range is cached, so every way an instance
+// enters or leaves a chunk must keep it equal to a full rescan.
+TEST(FoliageChunkTest, CachedBoundsMatchRescanAfterEveryChange)
+{
+    FoliageChunk chunk(2, -3);
+    std::mt19937 rng(1153u);
+    std::uniform_real_distribution<float> xz(0.0f, FoliageChunk::CHUNK_SIZE);
+    std::uniform_real_distribution<float> y(-20.0f, 40.0f);
+    std::uniform_int_distribution<int> op(0, 8);
+    auto randomPos = [&]
+    {
+        return glm::vec3(32.0f + xz(rng), y(rng), -48.0f + xz(rng));
+    };
+
+    for (int step = 0; step < 2000; ++step)
+    {
+        switch (op(rng))
+        {
+        case 0:
+        case 1:
+        {
+            FoliageInstance f;
+            f.position = randomPos();
+            chunk.addFoliage(static_cast<uint32_t>(step % 3), f);
+            break;
+        }
+        case 2:
+        {
+            ScatterInstance s;
+            s.position = randomPos();
+            chunk.addScatter(s);
+            break;
+        }
+        case 3:
+        {
+            TreeInstance t;
+            t.position = randomPos();
+            chunk.addTree(t);
+            break;
+        }
+        case 4:
+            chunk.removeFoliageInRadius(static_cast<uint32_t>(step % 3), randomPos(), 3.0f);
+            break;
+        case 5:
+            chunk.removeScatterInRadius(randomPos(), 3.0f);
+            break;
+        case 6:
+            chunk.removeTreesInRadius(randomPos(), 3.0f);
+            break;
+        case 7:
+        {
+            // Remove one existing instance exactly, the undo/redo path; the
+            // three kinds take turns. The highest one is taken, so the
+            // cached range must shrink.
+            auto highest = [](const auto& list)
+            {
+                return std::max_element(list.begin(), list.end(),
+                    [](const auto& a, const auto& b) { return a.position.y < b.position.y; });
+            };
+            const uint32_t type = static_cast<uint32_t>(step % 3);
+            const auto& f = chunk.getFoliage(type);
+            const auto& trees = chunk.getTrees();
+            const auto& scatter = chunk.getScatter();
+            switch ((step / 9) % 3)
+            {
+            case 0:
+                if (!f.empty())
+                {
+                    EXPECT_TRUE(chunk.removeOneFoliageNear(type, highest(f)->position, 0.001f));
+                }
+                break;
+            case 1:
+                if (!trees.empty())
+                {
+                    EXPECT_TRUE(chunk.removeOneTreeAt(highest(trees)->position));
+                }
+                break;
+            default:
+                if (!scatter.empty())
+                {
+                    EXPECT_TRUE(chunk.removeOneScatterAt(highest(scatter)->position));
+                }
+                break;
+            }
+            break;
+        }
+        default:
+        {
+            // A round trip through JSON rebuilds the chunk from scratch.
+            FoliageChunk copy(2, -3);
+            copy.deserialize(chunk.serialize());
+            expectSameBounds(copy, step);
+            break;
+        }
+        }
+        expectSameBounds(chunk, step);
+        if (HasFailure())
+        {
+            return;
+        }
+    }
+}
+
+TEST(FoliageChunkTest, CenterXZIsTheGridCellCentre)
+{
+    const FoliageChunk chunk(-1, 2);
+    EXPECT_EQ(chunk.getCenterXZ(), glm::vec2(-8.0f, 40.0f));
+    const AABB bounds = chunk.getBounds();
+    EXPECT_FLOAT_EQ(chunk.getCenterXZ().x, bounds.getCenter().x);
+    EXPECT_FLOAT_EQ(chunk.getCenterXZ().y, bounds.getCenter().z);
 }
 
 TEST(FoliageChunkTest, ScatterAddRemove)

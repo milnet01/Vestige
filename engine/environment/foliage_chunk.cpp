@@ -40,7 +40,28 @@ const std::vector<FoliageInstance> FoliageChunk::EMPTY_FOLIAGE;
 FoliageChunk::FoliageChunk(int gridX, int gridZ)
     : m_gridX(gridX)
     , m_gridZ(gridZ)
+    , m_minY(std::numeric_limits<float>::max())
+    , m_maxY(std::numeric_limits<float>::lowest())
 {
+}
+
+void FoliageChunk::extendYRange(float y)
+{
+    m_minY = std::min(m_minY, y);
+    m_maxY = std::max(m_maxY, y);
+}
+
+void FoliageChunk::recomputeYRange()
+{
+    m_minY = std::numeric_limits<float>::max();
+    m_maxY = std::numeric_limits<float>::lowest();
+    for (const auto& [typeId, instances] : m_foliage)
+    {
+        (void)typeId;
+        for (const auto& inst : instances) { extendYRange(inst.position.y); }
+    }
+    for (const auto& inst : m_scatter) { extendYRange(inst.position.y); }
+    for (const auto& inst : m_trees)   { extendYRange(inst.position.y); }
 }
 
 // --- Foliage ---
@@ -48,6 +69,7 @@ FoliageChunk::FoliageChunk(int gridX, int gridZ)
 void FoliageChunk::addFoliage(uint32_t typeId, const FoliageInstance& instance)
 {
     m_foliage[typeId].push_back(instance);
+    extendYRange(instance.position.y);
 }
 
 int FoliageChunk::removeFoliageInRadius(uint32_t typeId, const glm::vec3& center, float radius)
@@ -81,6 +103,10 @@ int FoliageChunk::removeFoliageInRadius(uint32_t typeId, const glm::vec3& center
         m_foliage.erase(it);
     }
 
+    if (removed > 0)
+    {
+        recomputeYRange();
+    }
     return removed;
 }
 
@@ -94,14 +120,29 @@ const std::vector<FoliageInstance>& FoliageChunk::getFoliage(uint32_t typeId) co
     return EMPTY_FOLIAGE;
 }
 
-std::vector<FoliageInstance>* FoliageChunk::getFoliageMutable(uint32_t typeId)
+bool FoliageChunk::removeOneFoliageNear(uint32_t typeId, const glm::vec3& position,
+                                        float tolerance)
 {
     auto it = m_foliage.find(typeId);
-    if (it != m_foliage.end())
+    if (it == m_foliage.end())
     {
-        return &it->second;
+        return false;
     }
-    return nullptr;
+    auto& instances = it->second;
+    auto found = std::find_if(instances.begin(), instances.end(),
+        [&](const FoliageInstance& inst)
+        {
+            return glm::distance(inst.position, position) < tolerance;
+        });
+    if (found == instances.end())
+    {
+        return false;
+    }
+    // Swap-and-pop: order within a type does not matter.
+    *found = instances.back();
+    instances.pop_back();
+    recomputeYRange();
+    return true;
 }
 
 std::vector<uint32_t> FoliageChunk::getFoliageTypeIds() const
@@ -123,6 +164,7 @@ std::vector<uint32_t> FoliageChunk::getFoliageTypeIds() const
 void FoliageChunk::addScatter(const ScatterInstance& instance)
 {
     m_scatter.push_back(instance);
+    extendYRange(instance.position.y);
 }
 
 int FoliageChunk::removeScatterInRadius(const glm::vec3& center, float radius)
@@ -141,12 +183,21 @@ int FoliageChunk::removeScatterInRadius(const glm::vec3& center, float radius)
         });
 
     m_scatter.erase(newEnd, m_scatter.end());
+    if (removed > 0)
+    {
+        recomputeYRange();
+    }
     return removed;
 }
 
 bool FoliageChunk::removeOneScatterAt(const glm::vec3& position)
 {
-    return removeOneAt(m_scatter, position);
+    const bool removed = removeOneAt(m_scatter, position);
+    if (removed)
+    {
+        recomputeYRange();
+    }
+    return removed;
 }
 
 const std::vector<ScatterInstance>& FoliageChunk::getScatter() const
@@ -159,6 +210,7 @@ const std::vector<ScatterInstance>& FoliageChunk::getScatter() const
 void FoliageChunk::addTree(const TreeInstance& instance)
 {
     m_trees.push_back(instance);
+    extendYRange(instance.position.y);
 }
 
 int FoliageChunk::removeTreesInRadius(const glm::vec3& center, float radius)
@@ -177,12 +229,21 @@ int FoliageChunk::removeTreesInRadius(const glm::vec3& center, float radius)
         });
 
     m_trees.erase(newEnd, m_trees.end());
+    if (removed > 0)
+    {
+        recomputeYRange();
+    }
     return removed;
 }
 
 bool FoliageChunk::removeOneTreeAt(const glm::vec3& position)
 {
-    return removeOneAt(m_trees, position);
+    const bool removed = removeOneAt(m_trees, position);
+    if (removed)
+    {
+        recomputeYRange();
+    }
+    return removed;
 }
 
 const std::vector<TreeInstance>& FoliageChunk::getTrees() const
@@ -199,26 +260,16 @@ AABB FoliageChunk::getBounds() const
 
     // Phase 10.9 E4: Y range derived from the chunk's own instance
     // positions (which were placed against the terrain at scatter time)
-    // rather than the previous magic [-100, 200] ceiling. Empty chunks
-    // get a small ±1 m default so the AABB is still valid — callers
-    // (foliage_manager::getVisibleChunks, foliage_renderer) skip empty
-    // chunks before invoking this anyway, so the fallback is purely
-    // defensive.
+    // rather than the previous magic [-100, 200] ceiling. The range is
+    // cached and kept current by every add and remove (3D_E-1153), so
+    // this is constant time. Empty chunks get a small ±1 m default so the
+    // AABB is still valid; callers skip empty chunks anyway.
     constexpr float kEmptyHalfRange = 1.0f;       // empty-chunk fallback
     constexpr float kCeilingMargin  = 50.0f;      // top-of-tree headroom
     constexpr float kFloorMargin    = 1.0f;       // pivot-below-ground margin
 
-    float minY = std::numeric_limits<float>::max();
-    float maxY = std::numeric_limits<float>::lowest();
-    auto extend = [&](float y) { if (y < minY) minY = y; if (y > maxY) maxY = y; };
-
-    for (const auto& [typeId, instances] : m_foliage)
-    {
-        (void)typeId;
-        for (const auto& inst : instances) { extend(inst.position.y); }
-    }
-    for (const auto& inst : m_scatter) { extend(inst.position.y); }
-    for (const auto& inst : m_trees)   { extend(inst.position.y); }
+    float minY = m_minY;
+    float maxY = m_maxY;
 
     if (minY > maxY)
     {
@@ -395,6 +446,8 @@ void FoliageChunk::deserialize(const nlohmann::json& j)
             m_trees.push_back(inst);
         }
     }
+
+    recomputeYRange();
 }
 
 } // namespace Vestige

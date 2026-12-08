@@ -18,6 +18,11 @@
 /// testable without a GL context (production passes `RenderItem`
 /// vectors; tests pass mock item types with the same `entityId` /
 /// `worldMatrix` fields).
+///
+/// In TAA mode entries are updated in place and only entities that left
+/// the frame are erased, so a steady scene allocates nothing per frame
+/// (3D_E-1207); clearing and refilling freed and allocated a node per
+/// entity every frame.
 #pragma once
 
 #include <glm/glm.hpp>
@@ -28,8 +33,22 @@
 namespace Vestige
 {
 
+/// @brief One entity's world matrix from the previous frame.
+struct PrevWorldEntry
+{
+    glm::mat4 world{1.0f};
+    /// Set while the current frame's items are applied; entries left
+    /// unset belong to entities that are gone and are erased.
+    bool seen = false;
+};
+
+/// @brief The renderer's prev-frame matrix cache, keyed by entity id.
+using PrevWorldCache = std::unordered_map<uint32_t, PrevWorldEntry>;
+
 /// @brief Refresh the prev-world-matrix cache at end-of-frame.
 ///
+/// @tparam Cache `PrevWorldCache`, or the same map with another
+///         allocator (tests count allocations through one).
 /// @tparam ItemRange Any iterable whose elements have `uint32_t entityId`
 ///         and `glm::mat4 worldMatrix` fields. In production this is
 ///         `std::vector<SceneRenderData::RenderItem>`; tests pass any
@@ -44,35 +63,50 @@ namespace Vestige
 /// @param transparentItems Current-frame transparent scene items.
 ///
 /// Contract:
-/// - The cache is cleared **unconditionally** before any population
-///   (the R10 fix — closes the cross-mode-switch staleness window).
-/// - Population runs only when `isTaa` is true.
+/// - Afterwards the cache holds exactly this frame's entities: no entry
+///   survives from an earlier frame (the R10 fix — closes the
+///   cross-mode-switch staleness window).
+/// - Population runs only when `isTaa` is true; otherwise the cache is
+///   cleared.
 /// - Items with `entityId == 0` are skipped (sentinel for "no entity").
-template <typename ItemRange>
+template <typename Cache, typename ItemRange>
 void updateMotionOverlayPrevWorld(
-    std::unordered_map<uint32_t, glm::mat4>& cache,
+    Cache& cache,
     bool isTaa,
     const ItemRange& renderItems,
     const ItemRange& transparentItems)
 {
-    cache.clear();
     if (!isTaa)
     {
+        cache.clear();
         return;
     }
 
-    for (const auto& item : renderItems)
+    auto apply = [&cache](const ItemRange& items)
     {
-        if (item.entityId != 0)
+        for (const auto& item : items)
         {
-            cache[item.entityId] = item.worldMatrix;
+            if (item.entityId != 0)
+            {
+                PrevWorldEntry& entry = cache[item.entityId];
+                entry.world = item.worldMatrix;
+                entry.seen = true;
+            }
         }
-    }
-    for (const auto& item : transparentItems)
+    };
+    apply(renderItems);
+    apply(transparentItems);
+
+    for (auto it = cache.begin(); it != cache.end();)
     {
-        if (item.entityId != 0)
+        if (!it->second.seen)
         {
-            cache[item.entityId] = item.worldMatrix;
+            it = cache.erase(it);
+        }
+        else
+        {
+            it->second.seen = false;
+            ++it;
         }
     }
 }

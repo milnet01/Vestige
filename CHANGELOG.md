@@ -25,6 +25,19 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-08 Changed — less per-frame processor work and a pipelined probe bake (review 2026-12-03, batch 6)
+
+- **Vegetation no longer recounts every plant each frame.** Each 16 m
+  patch keeps its height range up to date as plants are added or removed,
+  and the vegetation renderer takes a patch's centre from its grid cell
+  (3D_E-1153, 3D_E-1155).
+- **Motion data for anti-aliasing (TAA) reuses its per-object records**
+  instead of freeing and re-creating one per object every frame
+  (3D_E-1207).
+- **The light-probe bake keeps up to four probes in flight** instead of
+  waiting on the graphics card after each one; a test shows the baked
+  lighting is identical. Its log line now gives the bake time (3D_E-1156).
+
 ### 2026-12-08 Changed — faster grass and ambient occlusion (review 2026-12-03, batch 6)
 
 - **Frames take about 15% less graphics time** in the meadow benchmark on

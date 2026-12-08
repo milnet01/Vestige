@@ -52,9 +52,10 @@ public:
     /// @brief Gets all foliage instances for a given type (const).
     const std::vector<FoliageInstance>& getFoliage(uint32_t typeId) const;
 
-    /// @brief Gets mutable foliage instances for a given type.
-    /// @return Pointer to the instance vector, or nullptr if typeId not found.
-    std::vector<FoliageInstance>* getFoliageMutable(uint32_t typeId);
+    /// @brief Removes one foliage instance of the type within `tolerance` of a position
+    /// (undo/redo). Swaps the last instance into its slot.
+    /// @return True if one was removed.
+    bool removeOneFoliageNear(uint32_t typeId, const glm::vec3& position, float tolerance);
 
     /// @brief Gets all foliage type IDs that have instances in this chunk.
     std::vector<uint32_t> getFoliageTypeIds() const;
@@ -93,8 +94,16 @@ public:
 
     // --- Spatial ---
 
-    /// @brief Gets the world-space bounding box for this chunk.
+    /// @brief Gets the world-space bounding box for this chunk. Constant time:
+    /// the Y range is kept up to date as instances are added and removed.
     AABB getBounds() const;
+
+    /// @brief World-space X/Z centre of the chunk's grid cell.
+    glm::vec2 getCenterXZ() const
+    {
+        return glm::vec2((static_cast<float>(m_gridX) + 0.5f) * CHUNK_SIZE,
+                         (static_cast<float>(m_gridZ) + 0.5f) * CHUNK_SIZE);
+    }
 
     /// @brief True if all instance lists are empty.
     bool isEmpty() const;
@@ -117,8 +126,18 @@ public:
     void deserialize(const nlohmann::json& j);
 
 private:
+    /// Widens the cached Y range to include y.
+    void extendYRange(float y);
+
+    /// Rebuilds the cached Y range from every instance; called after a removal.
+    void recomputeYRange();
+
     int m_gridX;
     int m_gridZ;
+
+    /// Lowest and highest instance Y; min > max while the chunk is empty.
+    float m_minY;
+    float m_maxY;
 
     /// Maps foliage type ID -> instance list.
     std::unordered_map<uint32_t, std::vector<FoliageInstance>> m_foliage;

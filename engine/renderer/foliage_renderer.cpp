@@ -115,10 +115,11 @@ void FoliageRenderer::render(
 
     for (const FoliageChunk* chunk : chunks)
     {
-        AABB bounds = chunk->getBounds();
-        glm::vec3 chunkCenter = bounds.getCenter();
-        glm::vec3 diff = chunkCenter - camPos;
-        float chunkDistSq = diff.x * diff.x + diff.z * diff.z;
+        // X/Z distance only, so the centre comes from the grid cell (3D_E-1155).
+        const glm::vec2 chunkCenter = chunk->getCenterXZ();
+        const float dx = chunkCenter.x - camPos.x;
+        const float dz = chunkCenter.y - camPos.z;
+        float chunkDistSq = dx * dx + dz * dz;
         float chunkRadius = FoliageChunk::CHUNK_SIZE * 0.707f;
         if (chunkDistSq > (maxDistance + chunkRadius) * (maxDistance + chunkRadius))
         {
@@ -246,10 +247,11 @@ void FoliageRenderer::prepareShadowCasters(
 
     for (const FoliageChunk* chunk : chunks)
     {
-        AABB bounds = chunk->getBounds();
-        glm::vec3 chunkCenter = bounds.getCenter();
-        glm::vec3 diff = chunkCenter - camPos;
-        float chunkDistSq = diff.x * diff.x + diff.z * diff.z;
+        // X/Z distance only, so the centre comes from the grid cell (3D_E-1155).
+        const glm::vec2 chunkCenter = chunk->getCenterXZ();
+        const float dx = chunkCenter.x - camPos.x;
+        const float dz = chunkCenter.y - camPos.z;
+        float chunkDistSq = dx * dx + dz * dz;
         float chunkRadius = FoliageChunk::CHUNK_SIZE * 0.707f;
         if (chunkDistSq > (shadowMaxDistance + chunkRadius) * (shadowMaxDistance + chunkRadius))
         {

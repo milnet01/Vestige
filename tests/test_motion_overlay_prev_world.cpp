@@ -33,7 +33,10 @@
 
 #include <glm/glm.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -61,9 +64,9 @@ using namespace Vestige;
 
 TEST(MotionOverlayPrevWorld, NonTaaModeClearsCache_R10)
 {
-    std::unordered_map<uint32_t, glm::mat4> cache;
-    cache[42] = makeOffsetMat(1.0f, 2.0f, 3.0f);
-    cache[7] = makeOffsetMat(0.5f, 0.0f, 0.0f);
+    PrevWorldCache cache;
+    cache[42].world = makeOffsetMat(1.0f, 2.0f, 3.0f);
+    cache[7].world = makeOffsetMat(0.5f, 0.0f, 0.0f);
 
     std::vector<MockRenderItem> empty;
     updateMotionOverlayPrevWorld(cache, /*isTaa=*/false, empty, empty);
@@ -75,8 +78,8 @@ TEST(MotionOverlayPrevWorld, NonTaaModeClearsCache_R10)
 
 TEST(MotionOverlayPrevWorld, NonTaaModeWithItemsStillClears_R10)
 {
-    std::unordered_map<uint32_t, glm::mat4> cache;
-    cache[100] = makeOffsetMat(9.0f, 9.0f, 9.0f);  // pre-populated stale
+    PrevWorldCache cache;
+    cache[100].world = makeOffsetMat(9.0f, 9.0f, 9.0f);  // pre-populated stale
 
     std::vector<MockRenderItem> items {
         {1, makeOffsetMat(1, 0, 0)},
@@ -93,8 +96,8 @@ TEST(MotionOverlayPrevWorld, NonTaaModeWithItemsStillClears_R10)
 
 TEST(MotionOverlayPrevWorld, TaaModeClearsAndPopulatesFromCurrent_R10)
 {
-    std::unordered_map<uint32_t, glm::mat4> cache;
-    cache[999] = makeOffsetMat(50, 50, 50);  // stale entry from prior frame
+    PrevWorldCache cache;
+    cache[999].world = makeOffsetMat(50, 50, 50);  // stale entry from prior frame
 
     std::vector<MockRenderItem> items {
         {1, makeOffsetMat(1, 0, 0)},
@@ -109,13 +112,13 @@ TEST(MotionOverlayPrevWorld, TaaModeClearsAndPopulatesFromCurrent_R10)
     ASSERT_TRUE(cache.count(1));
     ASSERT_TRUE(cache.count(2));
     EXPECT_FALSE(cache.count(999)) << "stale entry must not survive the clear";
-    EXPECT_EQ(cache.at(1)[3][0], 1.0f);
-    EXPECT_EQ(cache.at(2)[3][1], 1.0f);
+    EXPECT_EQ(cache.at(1).world[3][0], 1.0f);
+    EXPECT_EQ(cache.at(2).world[3][1], 1.0f);
 }
 
 TEST(MotionOverlayPrevWorld, TaaModeIncludesTransparentItems_R10)
 {
-    std::unordered_map<uint32_t, glm::mat4> cache;
+    PrevWorldCache cache;
 
     std::vector<MockRenderItem> opaque {
         {10, makeOffsetMat(1, 0, 0)},
@@ -133,7 +136,7 @@ TEST(MotionOverlayPrevWorld, TaaModeIncludesTransparentItems_R10)
 
 TEST(MotionOverlayPrevWorld, EntityIdZeroIsSkipped_R10)
 {
-    std::unordered_map<uint32_t, glm::mat4> cache;
+    PrevWorldCache cache;
 
     std::vector<MockRenderItem> items {
         {0, makeOffsetMat(99, 99, 99)},  // sentinel — skipped
@@ -151,9 +154,9 @@ TEST(MotionOverlayPrevWorld, EntityIdZeroIsSkipped_R10)
 
 TEST(MotionOverlayPrevWorld, EmptyRenderDataIsTaaClearsCache_R10)
 {
-    std::unordered_map<uint32_t, glm::mat4> cache;
-    cache[1] = makeOffsetMat(1, 0, 0);
-    cache[2] = makeOffsetMat(0, 1, 0);
+    PrevWorldCache cache;
+    cache[1].world = makeOffsetMat(1, 0, 0);
+    cache[2].world = makeOffsetMat(0, 1, 0);
 
     std::vector<MockRenderItem> empty;
     updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, empty, empty);
@@ -166,17 +169,17 @@ TEST(MotionOverlayPrevWorld, EmptyRenderDataIsTaaClearsCache_R10)
 
 TEST(MotionOverlayPrevWorld, RepeatedCallsConvergeOnLatestFrame_R10)
 {
-    std::unordered_map<uint32_t, glm::mat4> cache;
+    PrevWorldCache cache;
 
     std::vector<MockRenderItem> frameA { {1, makeOffsetMat(1, 0, 0)} };
     std::vector<MockRenderItem> frameB { {1, makeOffsetMat(2, 0, 0)} };
     std::vector<MockRenderItem> empty;
 
     updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameA, empty);
-    EXPECT_EQ(cache.at(1)[3][0], 1.0f);
+    EXPECT_EQ(cache.at(1).world[3][0], 1.0f);
 
     updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameB, empty);
-    EXPECT_EQ(cache.at(1)[3][0], 2.0f) << "subsequent frame must overwrite";
+    EXPECT_EQ(cache.at(1).world[3][0], 2.0f) << "subsequent frame must overwrite";
 }
 
 TEST(MotionOverlayPrevWorld, ModeSwitchTaaToNonTaaWipesCache_R10)
@@ -185,7 +188,7 @@ TEST(MotionOverlayPrevWorld, ModeSwitchTaaToNonTaaWipesCache_R10)
     // cache must be cleared so a future toggle-back to TAA doesn't
     // read matrices that may belong to entities that have since been
     // destroyed (and their entityIds reused).
-    std::unordered_map<uint32_t, glm::mat4> cache;
+    PrevWorldCache cache;
 
     std::vector<MockRenderItem> taaFrame {
         {42, makeOffsetMat(7, 7, 7)},
@@ -199,4 +202,78 @@ TEST(MotionOverlayPrevWorld, ModeSwitchTaaToNonTaaWipesCache_R10)
     // Switch off TAA next frame.
     updateMotionOverlayPrevWorld(cache, /*isTaa=*/false, empty, empty);
     EXPECT_TRUE(cache.empty()) << "TAA→non-TAA switch must wipe the cache";
+}
+
+namespace
+{
+
+/// Counts every allocation the map makes, so a test can see node churn.
+template <typename T>
+struct CountingAllocator
+{
+    using value_type = T;
+    std::size_t* count;
+
+    explicit CountingAllocator(std::size_t* c) : count(c) {}
+    template <typename U>
+    CountingAllocator(const CountingAllocator<U>& other) : count(other.count) {}
+
+    T* allocate(std::size_t n)
+    {
+        ++*count;
+        return std::allocator<T>().allocate(n);
+    }
+    void deallocate(T* p, std::size_t n) { std::allocator<T>().deallocate(p, n); }
+
+    template <typename U>
+    bool operator==(const CountingAllocator<U>& o) const { return count == o.count; }
+    template <typename U>
+    bool operator!=(const CountingAllocator<U>& o) const { return count != o.count; }
+};
+
+} // namespace
+
+// 3D_E-1207: a frame with the same entities as the last one must not free
+// and reallocate a node per entity.
+TEST(MotionOverlayPrevWorld, SteadyFrameAllocatesNothing)
+{
+    using Alloc = CountingAllocator<std::pair<const uint32_t, PrevWorldEntry>>;
+    std::size_t allocations = 0;
+    std::unordered_map<uint32_t, PrevWorldEntry, std::hash<uint32_t>,
+                       std::equal_to<uint32_t>, Alloc>
+        cache(16, std::hash<uint32_t>(), std::equal_to<uint32_t>(), Alloc(&allocations));
+
+    std::vector<MockRenderItem> frameA;
+    std::vector<MockRenderItem> frameB;
+    for (uint32_t id = 1; id <= 200; ++id)
+    {
+        frameA.push_back({id, makeOffsetMat(static_cast<float>(id), 0, 0)});
+        frameB.push_back({id, makeOffsetMat(0, static_cast<float>(id), 0)});
+    }
+    std::vector<MockRenderItem> empty;
+
+    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameA, empty);
+    ASSERT_EQ(cache.size(), 200u);
+
+    allocations = 0;
+    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameB, empty);
+    EXPECT_EQ(allocations, 0u) << "a steady frame must reuse every node";
+    ASSERT_EQ(cache.size(), 200u);
+    EXPECT_EQ(cache.at(7).world[3][1], 7.0f) << "matrices still refresh";
+}
+
+// 3D_E-1207: updating in place must still drop entities that left the frame.
+TEST(MotionOverlayPrevWorld, EntityLeavingTheFrameIsErased)
+{
+    PrevWorldCache cache;
+    std::vector<MockRenderItem> frameA { {1, makeOffsetMat(1, 0, 0)}, {2, makeOffsetMat(2, 0, 0)} };
+    std::vector<MockRenderItem> frameB { {2, makeOffsetMat(3, 0, 0)} };
+    std::vector<MockRenderItem> empty;
+
+    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameA, empty);
+    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameB, empty);
+
+    EXPECT_EQ(cache.size(), 1u);
+    EXPECT_FALSE(cache.count(1)) << "entity 1 left the frame";
+    EXPECT_EQ(cache.at(2).world[3][0], 3.0f);
 }

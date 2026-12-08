@@ -16,6 +16,7 @@
 #include "renderer/skybox.h"
 #include "renderer/point_shadow_map.h"
 #include "renderer/taa.h"
+#include "renderer/motion_overlay_prev_world.h"
 #include "renderer/text_renderer.h"
 #include "renderer/color_grading_lut.h"
 #include "renderer/color_vision_filter.h"
@@ -194,6 +195,14 @@ public:
     void captureSHGrid(const SceneRenderData& renderData,
                        const Camera& camera, float aspectRatio,
                        int faceSize = 64);
+
+    /// Most probe readbacks captureSHGrid keeps in flight.
+    static constexpr int kMaxSHCaptureReadbacks = 8;
+
+    /// @brief How many probes' readbacks captureSHGrid keeps in flight before
+    /// waiting for the oldest (clamped to 1..kMaxSHCaptureReadbacks). 1 waits
+    /// after every probe; the baked result is the same for any value.
+    void setSHCaptureReadbacksInFlight(int count) { m_shCaptureReadbacksInFlight = count; }
 
     /// @brief Captures a light probe by rendering the scene from the probe's position.
     /// @param probeIndex Index of the probe in the LightProbeManager.
@@ -677,7 +686,7 @@ private:
     // scene pass via MRT) where present, else camera-reprojection / sky. Replaces the
     // deleted per-object overlay re-draw (m_motionVectorObjectShader).
     Shader m_motionVectorShader;
-    std::unordered_map<uint32_t, glm::mat4> m_prevWorldMatrices;
+    PrevWorldCache m_prevWorldMatrices;
     /// @brief Most recent SceneRenderData pointer set by renderScene(),
     /// consumed by endFrame()'s prev-world-matrix cache update. endFrame
     /// nulls it in every mode once the update is done.
@@ -749,6 +758,7 @@ private:
     // SH probe grid
     std::unique_ptr<SHProbeGrid> m_shProbeGrid;
     float m_shNormalBias = 0.0f;  ///< Normal bias for SH grid sampling (anti-leak)
+    int m_shCaptureReadbacksInFlight = 4;  ///< See setSHCaptureReadbacksInFlight()
     GLuint m_fallbackTex3D = 0;  ///< 1×1×1 3D texture for Mesa sampler binding safety
 
     // Text rendering

@@ -37,6 +37,7 @@ static_assert(static_cast<int>(Renderer::MAX_BONES) == Skeleton::MAX_JOINTS,
 #include <glad/gl.h>
 
 #include <algorithm>
+#include <chrono>
 #include <unordered_set>
 #include <array>
 #include <random>
@@ -2660,24 +2661,33 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
     };
     glm::mat4 captureProj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 100.0f);
 
-    // R2 (Phase 10.9 Slice 4 — stepping-stone fix): replace the
-    // per-face synchronous `glReadPixels` (one full GPU stall per
-    // face × 6 faces × N probes) with a single batched async PBO
-    // readback per probe. After all 6 faces of a probe's cubemap
-    // are rendered, we issue 6 `glGetTextureSubImage` calls into
-    // a single Pixel Pack Buffer (async DMA), then `glMapNamedBufferRange`
-    // once to read all 6 faces' data on the CPU side. Net: 6 stalls
-    // -> 1 stall per probe. The full GPU compute SH projection
-    // (the original R2 ROADMAP intent) is deferred to a follow-up
-    // session where a GL test harness can support its CPU-vs-GPU
-    // parity test.
-    const size_t cubemapByteCount = 6 * static_cast<size_t>(faceSize)
-                                       * static_cast<size_t>(faceSize)
-                                       * 3 * sizeof(float);
-    GLuint readbackPbo = 0;
-    glCreateBuffers(1, &readbackPbo);
-    glNamedBufferStorage(readbackPbo, static_cast<GLsizeiptr>(cubemapByteCount),
-                         nullptr, GL_MAP_READ_BIT | GL_DYNAMIC_STORAGE_BIT);
+    // Each probe's six faces are copied into a pixel pack buffer (async DMA)
+    // and fenced. Up to m_shCaptureReadbacksInFlight probes are in flight:
+    // the CPU maps the oldest only once a newer probe has been queued behind
+    // it, so the GPU keeps rendering while the CPU projects to SH
+    // (3D_E-1156). One buffer in flight is the old map-after-every-probe
+    // behaviour; the result is the same either way.
+    const size_t bytesPerFace = static_cast<size_t>(faceSize)
+                              * static_cast<size_t>(faceSize)
+                              * 3 * sizeof(float);
+    const size_t cubemapByteCount = 6 * bytesPerFace;
+
+    struct PendingProbe
+    {
+        GLuint pbo = 0;
+        GLsync fence = nullptr;
+        glm::ivec3 cell{0};
+    };
+    const int inFlight = std::clamp(m_shCaptureReadbacksInFlight, 1, kMaxSHCaptureReadbacks);
+    std::vector<PendingProbe> ring(static_cast<size_t>(inFlight));
+    for (PendingProbe& slot : ring)
+    {
+        glCreateBuffers(1, &slot.pbo);
+        glNamedBufferStorage(slot.pbo, static_cast<GLsizeiptr>(cubemapByteCount),
+                             nullptr, GL_MAP_READ_BIT | GL_DYNAMIC_STORAGE_BIT);
+    }
+    size_t oldest = 0;   // next slot to finish
+    size_t queued = 0;   // slots holding a probe not yet projected
 
     // Save GL state
     GLint viewport[4];
@@ -2686,7 +2696,41 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
     // After the viewport is saved: the shadow pass leaves its own viewport set.
     renderBakeShadows(renderData, camera);
 
+    const auto bakeStart = std::chrono::steady_clock::now();
     int captured = 0;
+
+    // Waits for the oldest queued probe's copy, projects it to SH and frees its slot.
+    auto finishOldest = [&]()
+    {
+        PendingProbe& slot = ring[oldest];
+        glClientWaitSync(slot.fence, GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED);
+        glDeleteSync(slot.fence);
+        slot.fence = nullptr;
+        oldest = (oldest + 1) % ring.size();
+        --queued;
+
+        auto* mappedData = static_cast<const float*>(
+            glMapNamedBufferRange(slot.pbo, 0, static_cast<GLsizeiptr>(cubemapByteCount),
+                                  GL_MAP_READ_BIT));
+        if (!mappedData)
+        {
+            Logger::warning("captureSHGrid: PBO map failed at probe ("
+                + std::to_string(slot.cell.x) + "," + std::to_string(slot.cell.y) + ","
+                + std::to_string(slot.cell.z) + "); skipping");
+            return;
+        }
+
+        // Project cubemap to SH (and apply CPU pipeline). The helper shape is
+        // shared with the unit tests so the bug-surface that R7 closed
+        // (double-A_ℓ on the CPU side + RH Eq. 13 in the shader) stays pinned.
+        glm::vec3 shCoeffs[9];
+        SHProbeGrid::computeProbeShFromCubemap(mappedData, faceSize, shCoeffs);
+        m_shProbeGrid->setProbeIrradiance(slot.cell.x, slot.cell.y, slot.cell.z, shCoeffs);
+
+        glUnmapNamedBuffer(slot.pbo);
+        captured++;
+    };
+
     {
         ScopedForwardZ forwardZ;  // reverse-Z is restored on scope exit
 
@@ -2715,14 +2759,17 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
                                     true, faceView, captureProj);
                     }
 
-                    // R2: batch all 6 face readbacks into one PBO via
-                    // `glGetTextureSubImage` (async DMA, no stall per
-                    // call). The single subsequent map call forces one
-                    // sync — versus 6 syncs from per-face `glReadPixels`.
-                    const size_t bytesPerFace = static_cast<size_t>(faceSize)
-                                              * static_cast<size_t>(faceSize)
-                                              * 3 * sizeof(float);
-                    glBindBuffer(GL_PIXEL_PACK_BUFFER, readbackPbo);
+                    if (queued == ring.size())
+                    {
+                        finishOldest();
+                    }
+                    PendingProbe& slot = ring[(oldest + queued) % ring.size()];
+                    slot.cell = glm::ivec3(x, y, z);
+
+                    // Copy all six faces into this slot's buffer; the GL
+                    // command order keeps the copy ahead of the next probe's
+                    // render into the same cubemap.
+                    glBindBuffer(GL_PIXEL_PACK_BUFFER, slot.pbo);
                     for (size_t face = 0; face < 6; face++)
                     {
                         const GLintptr byteOffset = static_cast<GLintptr>(face * bytesPerFace);
@@ -2734,34 +2781,15 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
                                              reinterpret_cast<void*>(byteOffset));
                     }
                     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-
-                    auto* mappedData = static_cast<const float*>(
-                        glMapNamedBufferRange(readbackPbo, 0,
-                                              static_cast<GLsizeiptr>(cubemapByteCount),
-                                              GL_MAP_READ_BIT));
-                    if (!mappedData)
-                    {
-                        Logger::warning("captureSHGrid: PBO map failed at probe ("
-                            + std::to_string(x) + "," + std::to_string(y) + ","
-                            + std::to_string(z) + "); skipping");
-                        continue;
-                    }
-
-                    // Project cubemap to SH (and apply CPU pipeline). The
-                    // helper shape is shared with the unit tests so the
-                    // bug-surface that R7 closed (double-A_ℓ on the
-                    // CPU side + RH Eq. 13 in the shader) stays
-                    // pinned regression-wise.
-                    glm::vec3 shCoeffs[9];
-                    SHProbeGrid::computeProbeShFromCubemap(mappedData,
-                                                            faceSize, shCoeffs);
-                    m_shProbeGrid->setProbeIrradiance(x, y, z, shCoeffs);
-
-                    glUnmapNamedBuffer(readbackPbo);
-
-                    captured++;
+                    slot.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                    ++queued;
                 }
             }
+        }
+
+        while (queued > 0)
+        {
+            finishOldest();
         }
     }
 
@@ -2770,7 +2798,10 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 
     // Clean up temporary resources
-    glDeleteBuffers(1, &readbackPbo);
+    for (PendingProbe& slot : ring)
+    {
+        glDeleteBuffers(1, &slot.pbo);
+    }
     glDeleteTextures(1, &captureCubemap);
     glDeleteFramebuffers(1, &captureFbo);
     glDeleteRenderbuffers(1, &captureRbo);
@@ -2796,8 +2827,10 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
         glBindTextureUnit(static_cast<GLuint>(SHProbeGrid::FIRST_TEXTURE_UNIT + i), m_fallbackTex3D);
     }
 
+    const double bakeMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - bakeStart).count();
     Logger::info("SH probe grid captured: " + std::to_string(captured)
-        + " probes projected to L2 SH");
+        + " probes projected to L2 SH in " + std::to_string(static_cast<int>(bakeMs)) + " ms");
 }
 
 GLuint Renderer::getSkyboxTextureId() const
@@ -3080,7 +3113,7 @@ void Renderer::buildInstanceBatches(
         // spawn) → zero object motion, matching the deleted overlay's fallback.
         auto prevIt = m_prevWorldMatrices.find(item.entityId);
         const glm::mat4 prevModel =
-            (prevIt != m_prevWorldMatrices.end()) ? prevIt->second : item.worldMatrix;
+            (prevIt != m_prevWorldMatrices.end()) ? prevIt->second.world : item.worldMatrix;
 
         // Slice R2 routing fix: skinned/morphed items must NEVER coalesce into an
         // instanced batch — the instanced path forces u_hasBones=false, so a shared
