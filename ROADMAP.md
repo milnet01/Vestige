@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1367 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1369 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -18137,16 +18137,42 @@ until every batch is done.
   Source: user-2026-12-07.
   Lanes: engine.
 
-- 📋 [3D_E-1367] **Physics is paused in Edit mode, and leaving Play puts every object back where it was.**
+- 🚧 [3D_E-1367] **Physics is paused in Edit mode, and leaving Play puts every object back where it was.**
   User decision 2026-12-07 (asked with options; chose pause + restore,
   as Unity and Unreal do). Today Jolt and PhysicsSceneSync step in EDIT
   (engine.cpp physics update has no mode check). Needs: no physics step in
   EDIT; a scene snapshot on entering PLAY and a restore on leaving it.
   Can build on ScenePlaybackChangedEvent from the editor-silence item.
   Check spec-format.md section 1 first: the snapshot may need a spec.
+  Spec: docs/specs/3D_E-1367-play-snapshot-restore.md (2026-12-08;
+  in-memory only, no review-contract gate).
   **Layman:** While you edit, nothing falls or rolls; a test run in Play no longer moves things in your level for good.
   Kind: feature.
   Source: user-2026-12-07.
+  Lanes: engine.
+
+- 📋 [3D_E-1368] **A joint to another object may come apart after saving and reopening a scene.**
+  Suspected, not yet reproduced. JointComponent::connectedEntityId is
+  saved as a runtime entity id (physics_animation_serializers.cpp), but
+  scene files carry no entity ids and EntitySerializer::deserializeEntity
+  hands out new ones, so the saved id may name nothing or the wrong
+  entity after a reload. Reproduce with a save/load test first.
+  Found while writing the 3D_E-1367 spec (its section 9).
+  **Layman:** Two objects linked by a joint may no longer be linked after you save and reopen the scene.
+  Kind: fix.
+  Source: session-2026-12-08.
+  Lanes: engine.
+
+- 📋 [3D_E-1369] **The glTF importer ignores transforms on a skin's non-joint parent nodes.**
+  loadSkin in engine/utils/gltf_loader.cpp looks for a joint's parent
+  only among other joints, so a joint whose parent is a plain node
+  becomes a root and that node's transform is dropped; the glTF spec
+  includes it. Also loadAnimations skips channels targeting non-joint
+  nodes with no log line. Found checking BONEDRY-0005's model (2026-12-08);
+  that model is unaffected (its parent node is identity).
+  **Layman:** A rigged model whose skeleton sits under a moved or scaled node could appear in the wrong place or size.
+  Kind: fix.
+  Source: session-2026-12-08.
   Lanes: engine.
 
 ## 0.3.0 — An editor a builder can use
