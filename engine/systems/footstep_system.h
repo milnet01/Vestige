@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/i_system.h"
+#include "core/scene_playback_gate.h"
 
 #include <string>
 
@@ -85,6 +86,7 @@ private:
     PhysicsCharacterController* m_controller = nullptr;
     PhysicsWorld* m_world = nullptr;
 
+    ScenePlaybackGate m_playbackGate;   ///< Silent while the editor is in EDIT mode.
     StrideAccumulator m_stride;
     bool m_wasOnGround = true;          ///< Ground state last frame (landing edge).
     float m_airborneDownSpeed = 0.0f;   ///< Peak descent speed while airborne (m/s).

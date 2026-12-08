@@ -73,6 +73,7 @@ bool ImpactAudioSystem::initialize(Engine& engine)
         m_audio = &audioSys->getAudioEngine();
     }
     m_bus = &engine.getEventBus();
+    m_playbackGate.attach(*m_bus);
     m_subId = m_bus->subscribe<CollisionEvent>(
         [this](const CollisionEvent& event) { onCollision(event); });
     return true;
@@ -80,6 +81,7 @@ bool ImpactAudioSystem::initialize(Engine& engine)
 
 void ImpactAudioSystem::shutdown()
 {
+    m_playbackGate.detach();
     if (m_bus != nullptr && m_subId != 0)
     {
         m_bus->unsubscribe(m_subId);
@@ -91,7 +93,7 @@ void ImpactAudioSystem::shutdown()
 
 void ImpactAudioSystem::onCollision(const CollisionEvent& event)
 {
-    if (m_audio == nullptr || !m_audio->isAvailable())
+    if (m_audio == nullptr || !m_audio->isAvailable() || !m_playbackGate.playing())
     {
         return;
     }

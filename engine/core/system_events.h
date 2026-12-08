@@ -28,6 +28,15 @@ struct SceneLoadedEvent : public Event
     explicit SceneLoadedEvent(Scene* s) : scene(s) {}
 };
 
+/// @brief Fired when the scene starts or stops running (the editor's PLAY and
+///        EDIT modes). Audio runs only while `playing`.
+struct ScenePlaybackChangedEvent : public Event
+{
+    bool playing;
+
+    explicit ScenePlaybackChangedEvent(bool p) : playing(p) {}
+};
+
 /// @brief Fired before a scene is about to be unloaded.
 struct SceneUnloadedEvent : public Event
 {

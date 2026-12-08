@@ -8,6 +8,7 @@
 #pragma once
 
 #include "core/i_system.h"
+#include "core/scene_playback_gate.h"
 #include "physics/surface_material.h"
 
 #include <cstdint>
@@ -91,6 +92,7 @@ private:
 
     AudioEngine* m_audio = nullptr;
     EventBus*    m_bus = nullptr;
+    ScenePlaybackGate m_playbackGate;       ///< Silent while the editor is in EDIT mode.
     std::uint32_t m_subId = 0;              ///< CollisionEvent subscription (0 = none).
 };
 

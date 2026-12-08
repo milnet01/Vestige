@@ -17,7 +17,11 @@
 
 #include <string>
 
+#include "audio/audio_music.h"
 #include "core/i_system.h"
+#include "core/scene_playback_gate.h"
+
+#include <array>
 
 namespace Vestige
 {
@@ -34,18 +38,11 @@ public:
 
     const std::string& getSystemName() const override { return m_name; }
 
-    bool initialize(Engine& /*engine*/) override
-    {
-        // The player is constructed + owned by Engine; this system only
-        // holds the reference. Nothing to set up here.
-        return true;
-    }
+    /// The player is constructed + owned by Engine; this system only holds
+    /// the reference. It follows the scene's play / edit state.
+    bool initialize(Engine& engine) override;
 
-    void shutdown() override
-    {
-        // Player teardown is the owner's (Engine's) job — calling
-        // clearAllLayers here would race the AudioEngine shutdown order.
-    }
+    void shutdown() override;
 
     void update(float deltaSeconds) override;
 
@@ -67,7 +64,14 @@ public:
     float getSilence() const { return m_silence; }
 
 private:
+    /// @brief While the scene is not playing: stops every playing layer and
+    ///        remembers it, so the next PLAY plays it again.
+    void silenceLayers();
+    void resumeLayers();
+
     AudioMusicPlayer& m_player;
+    ScenePlaybackGate m_playbackGate;
+    std::array<bool, MusicLayerCount> m_silenced{};
     const std::string m_name = "MusicSystem";
     float m_intensity = 0.0f;
     float m_silence   = 0.0f;

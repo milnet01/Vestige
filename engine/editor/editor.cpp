@@ -7,7 +7,9 @@
 #include "editor/commands/transform_command.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/commands/entity_property_command.h"
+#include "core/event_bus.h"
 #include "core/logger.h"
+#include "core/system_events.h"
 #include "core/timer.h"
 #include "renderer/camera.h"
 #include "renderer/renderer.h"
@@ -1841,9 +1843,23 @@ EditorCamera* Editor::getEditorCamera()
     return m_editorCamera.get();
 }
 
+void Editor::setEventBus(EventBus* bus)
+{
+    m_eventBus = bus;
+    if (m_eventBus != nullptr)
+    {
+        m_eventBus->publish(ScenePlaybackChangedEvent(getMode() == EditorMode::PLAY));
+    }
+}
+
 void Editor::setMode(EditorMode mode)
 {
     m_mode = mode;
+    // The scene's sound runs in PLAY only.
+    if (m_eventBus != nullptr)
+    {
+        m_eventBus->publish(ScenePlaybackChangedEvent(m_mode == EditorMode::PLAY));
+    }
     if (m_mode != EditorMode::EDIT)
     {
         // Their dialogs edit the scene, which play mode does not hand the

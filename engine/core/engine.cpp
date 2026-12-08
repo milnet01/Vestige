@@ -1388,6 +1388,13 @@ bool Engine::initialize(const EngineConfig& config)
     m_systemRegistry.subscribeSceneEvents(m_eventBus);
     m_sceneManager->attachEventBus(m_eventBus);
 
+    // The editor announces Edit or Play now that the sound systems listen, so
+    // the scene stays silent in Edit mode. No editor: sound plays as before.
+    if (m_editor)
+    {
+        m_editor->setEventBus(&m_eventBus);
+    }
+
     // 3D_E-1067: terrain, foliage, trees and grass belong to the renderer, not
     // the scene, so a replaced scene must empty them itself. Subscribed only now:
     // the start-up meadow is built before any scene announces anything.

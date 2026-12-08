@@ -7,6 +7,7 @@
 #include "systems/music_system.h"
 
 #include "audio/audio_music_player.h"
+#include "core/engine.h"
 
 namespace Vestige
 {
@@ -16,8 +17,63 @@ MusicSystem::MusicSystem(AudioMusicPlayer& player)
 {
 }
 
+bool MusicSystem::initialize(Engine& engine)
+{
+    m_playbackGate.attach(engine.getEventBus(),
+        [this](bool playing)
+        {
+            if (playing)
+            {
+                resumeLayers();
+            }
+            else
+            {
+                silenceLayers();
+            }
+        });
+    return true;
+}
+
+void MusicSystem::shutdown()
+{
+    // Player teardown is the owner's (Engine's) job — calling
+    // clearAllLayers here would race the AudioEngine shutdown order.
+    m_playbackGate.detach();
+}
+
+void MusicSystem::silenceLayers()
+{
+    for (std::size_t i = 0; i < MusicLayerCount; ++i)
+    {
+        const MusicLayer layer = static_cast<MusicLayer>(i);
+        if (m_player.isLayerPlaying(layer))
+        {
+            m_silenced[i] = true;
+            m_player.stopLayer(layer);
+        }
+    }
+}
+
+void MusicSystem::resumeLayers()
+{
+    for (std::size_t i = 0; i < MusicLayerCount; ++i)
+    {
+        if (m_silenced[i])
+        {
+            m_silenced[i] = false;
+            m_player.playLayer(static_cast<MusicLayer>(i));
+        }
+    }
+}
+
 void MusicSystem::update(float deltaSeconds)
 {
+    if (!m_playbackGate.playing())
+    {
+        // EDIT mode. A scene loaded now starts its layers; keep them quiet.
+        silenceLayers();
+        return;
+    }
     m_player.applyIntensity(m_intensity, m_silence);
     m_player.update(deltaSeconds);
 }

@@ -189,11 +189,39 @@ bool AmbientSystem::initialize(Engine& engine)
         m_audioEngine = &audioSys->getAudioEngine();
     }
     m_rng.seed(std::random_device{}());
+    m_playbackGate.attach(engine.getEventBus(),
+        [this](bool playing)
+        {
+            if (!playing)
+            {
+                stopSceneSounds();
+            }
+        });
     return true;
+}
+
+void AmbientSystem::stopSceneSounds()
+{
+    if (m_audioEngine != nullptr)
+    {
+        for (const auto& [entityId, bed] : m_beds)
+        {
+            // Only a bed that still owns its source: eviction may have
+            // handed the source to another sound (3D_E-0739).
+            if (bed.ticket != 0
+                && m_audioEngine->playbackTicket(bed.source) == bed.ticket)
+            {
+                m_audioEngine->stopSound(bed.source);
+            }
+        }
+    }
+    m_beds.clear();
+    m_oneShots.clear();
 }
 
 void AmbientSystem::shutdown()
 {
+    m_playbackGate.detach();
     m_beds.clear();
     m_oneShots.clear();
     m_engine      = nullptr;
@@ -205,6 +233,10 @@ void AmbientSystem::update(float deltaTime)
     if (m_engine == nullptr || m_audioEngine == nullptr)
     {
         return;
+    }
+    if (!m_playbackGate.playing())
+    {
+        return;  // EDIT mode: the scene is silent.
     }
     m_hour = advanceAmbientHour(m_hour, deltaTime, m_hoursPerMinute);
 

@@ -25,6 +25,15 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-08 Changed — the editor is silent in Edit mode (3D_E-1366)
+
+- **No scene sound plays while you edit**: sound sources, ambient sound,
+  music, footsteps and impact sounds wait for Play, and the time of day
+  holds still. Leaving Play stops scene sounds; the next Play starts them
+  again, and music resumes the layers that were playing. The Audio panel's
+  preview still plays in Edit mode, and a game run without the editor
+  sounds as before.
+
 ### 2026-12-07 Changed — faster shadows and water reflections (review 2026-12-03, batch 6)
 
 - **Frames take about 5% less graphics time** in the meadow benchmark on

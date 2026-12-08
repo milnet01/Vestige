@@ -8,6 +8,7 @@
 
 #include "audio/audio_ambient.h"
 #include "core/i_system.h"
+#include "core/scene_playback_gate.h"
 
 #include <glm/glm.hpp>
 
@@ -126,6 +127,9 @@ public:
     void setHoursPerMinute(float rate) { m_hoursPerMinute = rate; }
 
 private:
+    /// @brief Leaving PLAY: stops the zone beds and forgets the one-shot timers.
+    void stopSceneSounds();
+
     struct OneShotState
     {
         RandomOneShotScheduler scheduler;
@@ -142,6 +146,7 @@ private:
     std::unordered_map<std::uint32_t, AmbientBed>   m_beds;
     std::unordered_map<std::uint32_t, OneShotState> m_oneShots;
 
+    ScenePlaybackGate                     m_playbackGate;
     std::mt19937                          m_rng;
     std::uniform_real_distribution<float> m_uniform{0.0f, 1.0f};
 };

@@ -12,6 +12,7 @@
 #include "audio/audio_lod.h"
 #include "audio/audio_source_mute_solo.h"
 #include "audio/audio_source_tracker.h"
+#include "core/scene_playback_gate.h"
 
 #include <array>
 #include <cstdint>
@@ -89,8 +90,17 @@ public:
     AudioSourceMuteSolo& sourceMuteSolo() { return m_sourceMuteSolo; }
     const AudioSourceMuteSolo& sourceMuteSolo() const { return m_sourceMuteSolo; }
 
+    /// @brief False while the editor is in EDIT mode: scene sources are not
+    ///        started then (the Audio panel's preview still plays).
+    bool isScenePlaying() const { return m_playbackGate.playing(); }
+
 private:
+    /// @brief Leaving PLAY: stops every sound the scene started and forgets
+    ///        the auto-play bookkeeping, so the next PLAY starts them afresh.
+    void stopSceneSounds();
+
     static inline const std::string m_name = "Audio";
+    ScenePlaybackGate m_playbackGate;
     AudioEngine m_audioEngine;
     Engine* m_engine = nullptr;
 

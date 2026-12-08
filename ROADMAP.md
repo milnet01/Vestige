@@ -18116,7 +18116,7 @@ until every batch is done.
   Source: full-review-2026-12-03 (U-P01-6).
   Lanes: renderer.
 
-- 🚧 [3D_E-1366] **The editor is silent in Edit mode; scene sound plays only in Play mode.**
+- ✅ [3D_E-1366] **The editor is silent in Edit mode; scene sound plays only in Play mode.**
   User request 2026-12-07: sound started while editing. Decided: scene
   sound (autoPlay sources, ambient, music, footsteps, impacts) runs only in
   PLAY; leaving PLAY stops it and re-arms autoPlay; the Audio panel preview
@@ -18128,6 +18128,10 @@ until every batch is done.
   (null at 0x4c) even on the fix and hang the ctest shard. Done when all
   four are red on their mutation and green on the fix, and ctest -LE perf
   passes.
+  Shipped 2026-12-08. ScenePlaybackChangedEvent from the editor; gates
+  in the audio, ambient, music, footstep and impact systems. Six tests
+  in tests/test_scene_playback_edit_silence.cpp, each seen red under a
+  mutation of its gate, then green; full ctest -LE perf green.
   **Layman:** Opening the editor no longer starts the scene's sounds; they play when you press Play and stop when you leave it.
   Kind: fix.
   Source: user-2026-12-07.
@@ -23945,7 +23949,7 @@ record, and a real clearance before commercial release needs counsel.
   internals changed materially and were not audited, and no test loads
   an .exr at all, so a decode difference has no coverage.
 
-- 💭 [3D_E-0675] **Correct the record on why Steam Audio was rejected — licensing was not a valid reason.**
+- 📋 [3D_E-0675] **Correct the record on why Steam Audio was rejected — licensing was not a valid reason.**
   The 2026-07 AX2/AX3 decision is recorded as rejecting Steam Audio on
   "licensing/scope". The licensing half is FALSE and should be struck from
   the record: Steam Audio is Apache-2.0, fully open source, and ships a
@@ -23973,12 +23977,14 @@ record, and a real clearance before commercial release needs counsel.
 
   Filed as considered because the action is a record correction plus a
   stated reopen trigger, not an adoption.
+  Considered review 2026-12-08: the record correction needs nothing else
+  first, so it can be done now.
   **Layman:** We turned down a spatial-audio library partly for a licensing reason that turns out not to exist.
   Kind: doc-fix.
   Source: tech-survey-2026-09-02.
   Lanes: audio, docs.
 
-- 💭 [3D_E-0677] **Offer a user-selectable HRTF, since head-related transfer functions are individual.**
+- 📋 [3D_E-0677] **Offer a user-selectable HRTF, since head-related transfer functions are individual.**
   OpenAL-soft's default HRTF is derived from the SADIE II data set, subject
   D1 (University of York). HRTF fit is highly individual, so a per-user
   choice measurably improves localisation -- which is an accessibility win
@@ -23996,6 +24002,8 @@ record, and a real clearance before commercial release needs counsel.
   distributed by OpenAL-soft, so that one is settled.
 
   Budget a day or two, most of it licence checking.
+  Considered review 2026-12-08: OpenAL-soft already loads MHR files;
+  nothing blocks the picker and licence check.
   **Layman:** Let players pick the 3D-audio profile that suits their ears — one size genuinely does not fit all.
   Kind: accessibility.
   Source: tech-survey-2026-09-02.

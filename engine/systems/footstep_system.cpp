@@ -83,11 +83,20 @@ bool FootstepSystem::initialize(Engine& engine)
         m_audio = &audioSys->getAudioEngine();
     }
     m_world = &engine.getPhysicsWorld();
+    m_playbackGate.attach(engine.getEventBus(),
+        [this](bool)
+        {
+            // Walking in the editor must not bank steps for the next PLAY.
+            m_stride.reset();
+            m_airborneDownSpeed = 0.0f;
+            m_wasOnGround = true;
+        });
     return true;
 }
 
 void FootstepSystem::shutdown()
 {
+    m_playbackGate.detach();
     m_audio = nullptr;
     m_controller = nullptr;
     m_world = nullptr;
@@ -101,6 +110,10 @@ void FootstepSystem::emitStep(float speedMps, float envelopeScale)
 
 void FootstepSystem::update(float deltaTime)
 {
+    if (!m_playbackGate.playing())
+    {
+        return;  // EDIT mode: the scene is silent.
+    }
     if (m_controller == nullptr || !m_controller->isInitialized())
     {
         return;

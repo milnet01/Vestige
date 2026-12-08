@@ -158,6 +158,11 @@ public:
     /// @brief Toggles between EDIT and PLAY mode.
     void toggleMode();
 
+    /// @brief Sets the bus that announces mode changes, and announces the
+    ///        current mode on it. Engine calls this once every system has
+    ///        subscribed, so the editor starts silent.
+    void setEventBus(EventBus* bus);
+
     /// @brief Gets the viewport panel size in pixels (from previous frame).
     /// @param outWidth Set to viewport width.
     /// @param outHeight Set to viewport height.
@@ -365,6 +370,7 @@ private:
     void processEntityShortcuts(Scene* scene);
 
     EditorMode m_mode = EditorMode::EDIT;
+    EventBus* m_eventBus = nullptr;
     bool m_isInitialized = false;
     bool m_showDemoWindow = false;
     bool m_showControlsWindow = false;

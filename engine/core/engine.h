@@ -456,6 +456,8 @@ public:
 
     /// @brief Access domain system-owned subsystems (via cached pointers).
     EnvironmentForces& getEnvironmentForces() { return *m_environmentForces; }
+    /// @brief The forces, or null before initialize() (a bare test engine).
+    EnvironmentForces* findEnvironmentForces() { return m_environmentForces; }
     Terrain& getTerrain() { return *m_terrain; }
 
     /// @brief Engine-owned audio bus-gain table (slice 13.5e).

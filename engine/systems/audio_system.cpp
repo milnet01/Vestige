@@ -26,6 +26,14 @@ namespace Vestige
 bool AudioSystem::initialize(Engine& engine)
 {
     m_engine = &engine;
+    m_playbackGate.attach(engine.getEventBus(),
+        [this](bool playing)
+        {
+            if (!playing)
+            {
+                stopSceneSounds();
+            }
+        });
 
     if (!m_audioEngine.initialize())
     {
@@ -62,6 +70,7 @@ bool AudioSystem::initialize(Engine& engine)
 
 void AudioSystem::shutdown()
 {
+    m_playbackGate.detach();
     m_audioEngine.shutdown();
     m_engine = nullptr;
     Logger::info("[AudioSystem] Shut down");
@@ -75,6 +84,13 @@ void AudioSystem::onSceneUnload(Scene& /*scene*/)
     m_sourceMotion.forgetGone([](std::uint32_t) { return true; });
 
     m_audioEngine.flushBufferCache();
+}
+
+void AudioSystem::stopSceneSounds()
+{
+    releaseSources([](std::uint32_t) { return true; });
+    m_sourceMotion.forgetGone([](std::uint32_t) { return true; });
+    m_audioEngine.stopAll();
 }
 
 void AudioSystem::releaseSources(const std::function<bool(std::uint32_t)>& isGone)
@@ -181,6 +197,14 @@ void AudioSystem::update(float deltaTime)
     // AmbientSystem count as well as scene audio sources.
     constexpr float kBusActiveVolume = 0.01f;
 
+    // EDIT mode: the scene is silent. Sounds started elsewhere (the Audio
+    // panel's preview) still feed the router.
+    if (!m_playbackGate.playing())
+    {
+        m_busActivePrev = m_audioEngine.busesWithLivePlayback(kBusActiveVolume);
+        return;
+    }
+
     Scene* scene = m_engine->getSceneManager().getActiveScene();
     if (scene == nullptr)
     {
@@ -198,13 +222,13 @@ void AudioSystem::update(float deltaTime)
     // per-source; the master toggle lives on the AudioEngine.
     const glm::vec3 listenerPos = camera.getPosition();
     AirAbsorptionParams air;
+    air.enabled = m_audioEngine.isAirAbsorptionEnabled();
+    if (const EnvironmentForces* forces = m_engine->findEnvironmentForces())
     {
-        const WeatherState& weather =
-            m_engine->getEnvironmentForces().getWeather();
+        const WeatherState& weather = forces->getWeather();
         air.temperatureC = weather.temperature;
         air.humidity01   = weather.humidity;
-        air.enabled      = m_audioEngine.isAirAbsorptionEnabled();
-    }
+    }  // else default air: an engine that was never initialised (tests)
 
     // AX5 — LOD config for this frame (tuning at defaults; only the master
     // enable is user-facing, read from the engine).
