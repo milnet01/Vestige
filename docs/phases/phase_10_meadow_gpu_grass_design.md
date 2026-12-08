@@ -265,7 +265,8 @@ identical uniform spikes. This is *the* difference between "real meadow" and "mo
 lawn / bristle-brush".
 
 - **Clump field = a pure function of world XZ**, `grassClump(worldX, worldZ, scale)`,
-  shared by CPU and GLSL (parity, §8). It scatters one **clump centre** per cell of a
+  evaluated on the CPU once per blade when the field is built and read per vertex by the
+  shader (3D_E-1147). It scatters one **clump centre** per cell of a
   coarse grid (cell size ≈ `clumpScale`, ~0.5–1.5 m for a wild meadow), examines the
   **3×3 neighbourhood** of cells around the sample, and returns a **smooth-kernel
   weighted blend** (below) of the neighbourhood's per-clump factors derived from each
@@ -278,8 +279,7 @@ lawn / bristle-brush".
   *common* case) seams at x=0/z=0. The cell-centre jitter and all factors come from a
   **deterministic integer bit-hash** of the (two's-complement `uint32`) cell coordinates
   (PCG/xxhash-style int ops — **not** `fract(sin(dot(…)))`, which does not bit-match
-  across GPU/CPU), so the CPU mirror and the GLSL agree exactly (parity + the AABB below
-  both depend on identical clump membership).
+  across GPU/CPU); the AABB padding below depends on that determinism.
 - **Soft boundaries via a smooth falloff kernel.** Weight each of the 3×3 centres by a
   smooth kernel of its distance, `wᵢ = 1 − smoothstep(0, kernelR, dᵢ)` (**written
   `edge0 < edge1`; `smoothstep(kernelR, 0, …)` is GLSL-undefined and silently returns 1
@@ -469,7 +469,7 @@ no buffer consolidation.
 |---|---|---|
 | Blade seed scatter + terrain/slope/splat gating | **CPU**, one-time at meadow build (v1) | I/O + sparse decision logic; moves to GPU compute in v2. |
 | Per-chunk frustum cull + LOD selection | **CPU** per frame (v1) | Tens of chunks; branch/decision. GPU per-blade in v2. |
-| Clump lookup (`grassClump`, §5.2a) → per-clump height/lean/tint/bend | **GPU** (vertex) at draw; **CPU** for placement bias, **chunk-AABB clump-max padding** (§5.2a — else tall/leaning tussocks false-cull), + parity test | Pure function of world XZ; per-vertex on the GPU, mirrored on CPU (Rule-7 parity). |
+| Clump lookup (`grassClump`, §5.2a) → per-clump height/lean/tint/bend | **CPU**, once per blade at meadow build, uploaded beside the seeds; also the **chunk-AABB clump-max padding** (§5.2a — else tall/leaning tussocks false-cull) | Pure function of the blade root and cell size, both fixed per build; per vertex it cost about 0.7 ms a frame on the RX 6600 (3D_E-1147). |
 | Blade geometry generation (Bézier eval, width, normal) | **GPU** (vertex) | Per-vertex, data-parallel; the whole point of GPU grass. |
 | Wind displacement | **GPU** (vertex) | Per-vertex. |
 | Diffuse + translucency + AO + shadow receive | **GPU** (fragment) | Per-pixel BRDF. |
@@ -544,9 +544,9 @@ additive rather than a rewrite.
   (curve + width taper + tip) only; the **wind bend** and **view-facing widening** also
   move the emitted vertex but are time-/view-dependent, so they are not in the parity
   seam — a GLSL divergence there is caught by the visual check (§5.4/§5.1), not this test.
-- **Clump-function parity (unit, Rule 7).** `grassClump(worldX, worldZ, scale)` (§5.2a)
-  is a second GL-free hand-mirror of its GLSL twin, built on the **deterministic integer
-  bit-hash** (so CPU and GLSL bit-match — load-bearing for the AABB, §5.2a). Test:
+- **Clump-function properties (unit).** `grassClump(worldX, worldZ, scale)` (§5.2a)
+  is the only implementation; the shader reads its per-blade result, and a GL test pins
+  the `GrassClumpGpu` layout the shader reads (3D_E-1147). Test:
   **determinism** (same XZ → same clump ids/factors), **blades near one centre share the
   clump's height/lean/tint**, factors stay in range (`clumpHeight` 0.6–1.6×, tint
   clamped). Two separate properties (not one — they cover different regimes):

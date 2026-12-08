@@ -5,8 +5,8 @@
 /// @brief G2 — properties of the GL-free clump field `grassClump` (design
 ///        docs/phases/phase_10_meadow_gpu_grass_design.md §5.2a/§8).
 ///
-/// The clump field is the "field, not tufts" layer and the CPU mirror of grass.vert.glsl.
-/// These tests pin the contract the GLSL must also honour: determinism, factor ranges,
+/// The clump field is the "field, not tufts" layer; grass.vert.glsl reads its per-blade
+/// result (3D_E-1147). These tests pin its contract: determinism, factor ranges,
 /// **C⁰ continuity of the scalar factors over the covered field** (incl. cell corners /
 /// Voronoi triple points — where the earlier two-nearest blend jumped), and **finiteness
 /// everywhere** including the synthetic degenerate input that forces the Σwᵢ<ε fallback.

@@ -60,6 +60,8 @@ add_executable(vestige_tests
     test_gi.cpp
     test_bloom.cpp
     test_ssao.cpp
+    test_depth_reducer.cpp
+    test_grass_clump_layout.cpp
     test_transparency.cpp
     test_emissive_lighting.cpp
     test_taa.cpp

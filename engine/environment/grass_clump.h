@@ -9,15 +9,16 @@
 /// coarse grid, and over the 3×3 neighbourhood forms a smooth-kernel weighted average of
 /// per-clump factors (height / lean direction / tint / bend) plus a nearest-only wind
 /// phase. Blades read these and conform toward their clump, so the field reads as natural
-/// **tussocks** instead of uniform blades. This header is the **CPU hand-mirror** of the
-/// GLSL twin in grass.vert.glsl (Rule-7 parity, §8) and is also what the CPU placement /
-/// chunk-AABB path evaluates (§5.2a: pad the AABB by clump-max height/lean).
+/// **tussocks** instead of uniform blades. GrassRenderer evaluates it once per blade when it
+/// builds the field and uploads the result as `GrassClumpGpu` for grass.vert.glsl to read
+/// (3D_E-1147); the chunk-AABB path evaluates it too (§5.2a: pad the AABB by clump-max
+/// height/lean).
 ///
 /// Committed constants (design §5.2a, provably-correct envelope): jitter radius
 /// `0.25·cellSize`, `kernelR = cellSize` → at least one of the 3×3 centres is within
 /// `kernelR` everywhere (`Σwᵢ > 0`, so the `ε` fallback is an unreachable float-safety net)
-/// **and** every out-of-3×3 centre is beyond `kernelR` (C⁰). The hash is integer-only so
-/// GLSL `uint` and C++ `uint32_t` bit-match exactly.
+/// **and** every out-of-3×3 centre is beyond `kernelR` (C⁰). The hash is integer-only, so a
+/// given root gives the same result on every platform.
 #pragma once
 
 #include <glm/glm.hpp>
@@ -209,6 +210,32 @@ inline GrassClump grassClump(float worldX, float worldZ, const GrassClumpParams&
         out.leanDir = sumLean / std::sqrt(leanLen2);
     }
     return out;
+}
+
+/// @brief One blade's clump result as the GPU reads it — `std430`, exactly 24 bytes,
+///        field-for-field identical to `BladeClump` in `grass.vert.glsl`. The grass
+///        renderer fills one per blade when it builds the field, so the vertex shader reads
+///        the result instead of searching nine cells for every vertex (3D_E-1147).
+struct GrassClumpGpu
+{
+    float height = 1.0f;
+    float tint = 0.0f;
+    float bend = 0.0f;
+    float phase = 0.0f;
+    glm::vec2 leanDir{1.0f, 0.0f};
+};
+static_assert(sizeof(GrassClumpGpu) == 24, "GrassClumpGpu must be 24 bytes to match std430");
+
+/// @brief Repacks a clump result into the GPU layout.
+inline GrassClumpGpu toGrassClumpGpu(const GrassClump& c)
+{
+    GrassClumpGpu g;
+    g.height = c.height;
+    g.tint = c.tint;
+    g.bend = c.bend;
+    g.phase = c.phase;
+    g.leanDir = c.leanDir;
+    return g;
 }
 
 } // namespace Vestige

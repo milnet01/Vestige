@@ -4381,7 +4381,11 @@ void Renderer::generateSsaoKernel()
     std::mt19937 gen(42);
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
 
-    for (int i = 0; i < 64; i++)
+    // 32 samples, not 64: a 32-sample loop cut about 0.58 ms of GPU time a frame on the
+    // RX 6600 meadow flythrough, with no visible change in a frame-by-frame capture
+    // comparison (3D_E-1148). The shader's u_samples array holds up to 64.
+    constexpr int kSsaoKernelSize = 32;
+    for (int i = 0; i < kSsaoKernelSize; i++)
     {
         glm::vec3 sample(
             dist(gen) * 2.0f - 1.0f,
@@ -4391,8 +4395,8 @@ void Renderer::generateSsaoKernel()
         sample = glm::normalize(sample);
         sample *= dist(gen);
 
-        // Bias toward surface: lerp(0.1, 1.0, (i/64)^2)
-        float scale = static_cast<float>(i) / 64.0f;
+        // Bias toward surface: lerp(0.1, 1.0, (i/kernelSize)^2)
+        float scale = static_cast<float>(i) / static_cast<float>(kSsaoKernelSize);
         scale = 0.1f + scale * scale * (1.0f - 0.1f);
         sample *= scale;
 

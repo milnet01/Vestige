@@ -8,7 +8,7 @@
 #include "renderer/grass_renderer.h"
 
 #include "core/logger.h"
-#include "environment/grass_placement.h"   // predicates + makeGrassBlade (+ grass_clump hashes)
+#include "environment/grass_placement.h"   // predicates + makeGrassBlade (+ grassClump, GrassClumpGpu)
 #include "environment/terrain.h"
 #include "renderer/camera.h"                // viewer for the shadow caster's LOD origin (3D_E-0042)
 #include "renderer/cascaded_shadow_map.h"   // CSM shadow-receive binding (G4)
@@ -230,6 +230,24 @@ void GrassRenderer::uploadBlades(const std::vector<GrassBlade>& blades)
     glNamedBufferData(m_bladeSSBO,
                       static_cast<GLsizeiptr>(blades.size() * sizeof(GrassBlade)),
                       blades.data(), GL_STATIC_DRAW);
+
+    // The clump field depends only on the root and the cell size, both fixed until the next
+    // build, so it is evaluated here once per blade rather than per vertex (3D_E-1147).
+    const GrassClumpParams clumpParams = defaultClumpParams(m_config.clumpScale);
+    std::vector<GrassClumpGpu> clumps;
+    clumps.reserve(blades.size());
+    for (const GrassBlade& blade : blades)
+    {
+        clumps.push_back(toGrassClumpGpu(
+            grassClump(blade.rootPos.x, blade.rootPos.z, clumpParams)));
+    }
+    if (m_clumpSSBO == 0)
+    {
+        glCreateBuffers(1, &m_clumpSSBO);
+    }
+    glNamedBufferData(m_clumpSSBO,
+                      static_cast<GLsizeiptr>(clumps.size() * sizeof(GrassClumpGpu)),
+                      clumps.data(), GL_STATIC_DRAW);
 }
 
 std::size_t GrassRenderer::drawField(Shader& shader,
@@ -241,7 +259,6 @@ std::size_t GrassRenderer::drawField(Shader& shader,
 {
     shader.setMat4("u_viewProjection", clipFromWorld);
     shader.setVec3("u_cameraPos", cameraPos);
-    shader.setFloat("u_clumpCellSize", m_config.clumpScale);
     shader.setFloat("u_clumpStrength", m_config.clumpStrength);
 
     // --- G4 wind (§5.4): the VS bends each blade in the wind direction; strength 0 ⇒ calm.
@@ -260,6 +277,7 @@ std::size_t GrassRenderer::drawField(Shader& shader,
     shader.setFloat("u_lodRankBand", m_lodBands.rankBand);
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_bladeSSBO);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, m_clumpSSBO);
     glBindVertexArray(m_vao);
 
     // Per-chunk frustum cull + distance LOD (§5.3). The segment tier (u_segments) and the
@@ -418,6 +436,11 @@ void GrassRenderer::shutdown()
     {
         glDeleteBuffers(1, &m_bladeSSBO);
         m_bladeSSBO = 0;
+    }
+    if (m_clumpSSBO != 0)
+    {
+        glDeleteBuffers(1, &m_clumpSSBO);
+        m_clumpSSBO = 0;
     }
     m_shader.destroy();
     m_shadowShader.destroy();

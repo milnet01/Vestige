@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1370 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1371 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -11186,7 +11186,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1146] **The shadow depth-range pass reduces within each group before using atomics.**
+- ✅ [3D_E-1146] **The shadow depth-range pass reduces within each group before using atomics.**
   Review type: Codebase. Finding C-096 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/depth_reduce.comp.glsl:41.
@@ -11199,12 +11199,18 @@ until every batch is done.
   Fix: Reduce each 16x16 group in shared memory, then do one atomicMin
   and one atomicMax per group, and time it before and after.
   Done when: a test fails before the fix and passes after.
+  Shipped in review batch 6 part 3 (2026-12-08): each 16x16 group
+  reduces in shared memory, then one thread per group does the global
+  atomics. Measured (meadow, 1080p, RX 6600): no measurable change (old
+  shader 0.01 ms slower, within noise). Kept because it matches the old
+  result (DepthReducerTest passes on both) and its cost no longer grows
+  with contention.
   **Layman:** Some GPU time may be wasted every frame finding the shadow depth range.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1147] **The grass shader does its clump search once per blade, not once per vertex.**
+- ✅ [3D_E-1147] **The grass shader does its clump search once per blade, not once per vertex.**
   Review type: Codebase. Finding C-097 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/grass.vert.glsl:212.
@@ -11216,12 +11222,18 @@ until every batch is done.
   Fix: Compute the clump result once per blade and store it, keeping
   parity with grass_clump.h.
   Done when: a test fails before the fix and passes after.
+  Shipped in review batch 6 part 3 (2026-12-08): the clump result is
+  computed on the CPU once per blade at field build and read from SSBO
+  binding 1. CPU/GPU placement: CPU, because it depends only on the
+  blade root and cell size, fixed per build. Measured (meadow, RX 6600):
+  Grass 0.86 -> 0.38 ms, shadow pass 1.36 -> 1.13 ms, GPU frame 8.86 ->
+  8.14 ms; adds about 0.53 s single-threaded at meadow load.
   **Layman:** The grass costs more graphics time than it needs to.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1148] **Ambient occlusion costs less per pixel at full window resolution.**
+- ✅ [3D_E-1148] **Ambient occlusion costs less per pixel at full window resolution.**
   Review type: Codebase. Finding C-098 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: assets/shaders/ssao.frag.glsl:69.
@@ -11233,6 +11245,10 @@ until every batch is done.
   Fix: Try fewer samples or half resolution and compare screenshots and
   timings.
   Done when: a test fails before the fix and passes after.
+  Shipped in review batch 6 part 3 (2026-12-08): 32 kernel samples
+  instead of 64. Measured (meadow, RX 6600, 32-sample loop): PostProcess
+  2.62 -> 2.06 ms. Frame captures of 32 and 64 samples show no visible
+  difference. Half resolution not tried.
   **Layman:** Ambient occlusion lowers frame-rate headroom, especially at high resolutions.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -18185,6 +18201,19 @@ until every batch is done.
   Kind: fix.
   Source: session-2026-12-08.
   Lanes: engine.
+
+- 📋 [3D_E-1371] **The grass clump fill at meadow load runs on all cores, not one.**
+  Where: engine/renderer/grass_renderer.cpp, GrassRenderer::uploadBlades.
+  What: since 3D_E-1147 the clump result is computed once per blade on one
+  thread when the field is built: about 0.53 s for the meadow's 1,019,045
+  blades (micro-benchmark, -O3, 2026-12-08).
+  Fix: run the loop through the engine's job system (parallelFor), which the
+  grass renderer does not reach today.
+  CPU/GPU placement: CPU, load-time only; the per-frame cost is already gone.
+  Done when: the meadow's field build is timed before and after.
+  **Layman:** Loading the meadow takes about half a second longer than it needs to.
+  Kind: perf.
+  Source: batch6-part3-2026-12-08.
 
 ## 0.3.0 — An editor a builder can use
 

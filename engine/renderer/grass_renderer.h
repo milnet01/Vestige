@@ -170,6 +170,8 @@ private:
         std::uint32_t count = 0;       ///< Blades in this chunk.
     };
 
+    /// @brief Uploads the blade seeds and, beside them, each blade's clump result
+    ///        (evaluated here once per blade, 3D_E-1147).
     void uploadBlades(const std::vector<GrassBlade>& blades);
 
     /// @brief Sets the blade-generation uniforms and draws every surviving chunk. The ONE
@@ -198,9 +200,10 @@ private:
     GLuint m_vao = 0;          ///< Empty VAO — an attribute-less draw needs a non-zero VAO
                                ///< bound in a core profile (design §5.1).
     GLuint m_bladeSSBO = 0;    ///< Shared seed buffer, bound at SSBO binding 0.
+    GLuint m_clumpSSBO = 0;    ///< Per-blade clump results (GrassClumpGpu), SSBO binding 1.
     GLsizei m_bladeCount = 0;
     std::vector<GrassChunk> m_chunks;
-    GrassConfig m_config;      ///< Kept for the draw (clump cell size + strength uniforms).
+    GrassConfig m_config;      ///< Kept for the draw (clump strength uniform).
     GrassLodBands m_lodBands;  ///< Distance-LOD thresholds/levels (§5.3).
     std::size_t m_drawnChunks = 0;  ///< Chunks drawn last frame (drawn-chunk instrument).
     bool m_initialized = false;

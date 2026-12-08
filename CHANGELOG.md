@@ -25,6 +25,19 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-08 Changed — faster grass and ambient occlusion (review 2026-12-03, batch 6)
+
+- **Frames take about 15% less graphics time** in the meadow benchmark on
+  the RX 6600 (8.86 to about 7.56 ms, measured 2026-12-08), with no visible
+  change to the picture.
+- **Grass works out each blade's clump once, when the meadow is built**,
+  instead of for every vertex in every frame. The meadow takes about half
+  a second longer to load as a result; spreading that work across cores is
+  3D_E-1371.
+- **Ambient occlusion takes 32 samples per pixel instead of 64.**
+- **The shadow depth-range pass combines results within each group first.**
+  No speed change was measurable on the meadow.
+
 ### 2026-12-08 Changed — physics waits for Play, and Play no longer changes your level (3D_E-1367)
 
 - **Nothing falls or rolls while you edit.** Physics runs only in Play. A
