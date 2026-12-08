@@ -5,6 +5,7 @@
 /// @brief Unit tests for the RigidBody component.
 #include "physics/rigid_body.h"
 #include "physics/physics_world.h"
+#include "physics/jolt_helpers.h"
 #include "scene/entity.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -169,6 +170,49 @@ TEST(RigidBody, DynamicBodySyncsToTransform)
 
     // Entity transform should have been updated by physics
     EXPECT_LT(entity.transform.position.y, initialY);
+
+    world.shutdown();
+}
+
+// 3D_E-1367 INV-2: while the world is paused (Edit mode) a dynamic body
+// follows its entity, so a gizmo move sticks, and it is left at rest.
+TEST(RigidBody, PausedDynamicFollowsEntity)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+
+    Entity entity("Crate");
+    entity.transform.position = glm::vec3(0, 5, 0);
+    entity.update(0.0f);
+
+    auto* rb = entity.addComponent<RigidBody>();
+    rb->motionType = BodyMotionType::DYNAMIC;
+    rb->shapeType = CollisionShapeType::BOX;
+    rb->shapeSize = glm::vec3(0.25f);
+    rb->createBody(world);
+
+    // Let it pick up speed, as a body does in Play.
+    for (int i = 0; i < 20; ++i)
+    {
+        world.update(1.0f / 60.0f);
+        rb->syncTransform();
+    }
+    ASSERT_GT(glm::length(toGlm(world.getBodyInterface().GetLinearVelocity(rb->getBodyId()))), 0.1f);
+
+    // A gizmo move, as TransformCommand makes it: the pose physics wrote
+    // is cleared, then the position set.
+    world.setPaused(true);
+    entity.transform.clearMatrixOverride();
+    entity.transform.position = glm::vec3(3, 7, 0);
+    entity.update(0.0f);
+    rb->syncTransform();
+
+    const glm::vec3 bodyPos = world.getBodyPosition(rb->getBodyId());
+    EXPECT_NEAR(bodyPos.x, 3.0f, 1e-3f);
+    EXPECT_NEAR(bodyPos.y, 7.0f, 1e-3f);
+    EXPECT_NEAR(entity.transform.position.y, 7.0f, 1e-3f) << "the entity snapped back to the body";
+    EXPECT_NEAR(glm::length(toGlm(world.getBodyInterface().GetLinearVelocity(rb->getBodyId()))), 0.0f, 1e-4f);
+    EXPECT_NEAR(glm::length(toGlm(world.getBodyInterface().GetAngularVelocity(rb->getBodyId()))), 0.0f, 1e-4f);
 
     world.shutdown();
 }

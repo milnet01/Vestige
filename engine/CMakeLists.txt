@@ -138,6 +138,8 @@ set(ENGINE_SOURCES
     editor/entity_factory.cpp
     editor/light_color.cpp
     editor/selection.cpp
+    editor/play_session.cpp
+    editor/play_snapshot.cpp
     editor/panels/hierarchy_panel.cpp
     editor/panels/history_panel.cpp
     editor/panels/import_dialog.cpp

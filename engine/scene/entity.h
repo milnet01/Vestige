@@ -80,6 +80,12 @@ public:
     /// @brief Gets the unique entity ID (assigned at creation, never 0).
     uint32_t getId() const;
 
+    /// @brief Gives this entity back @p id, the id it had when a PlaySnapshot
+    ///        was taken (3D_E-1367), and keeps later ids above it. Only the
+    ///        snapshot restore may call it: ids must stay unique in a scene.
+    ///        An id of 0 is ignored.
+    void restoreId(uint32_t id);
+
     // Non-copyable
     Entity(const Entity&) = delete;
     Entity& operator=(const Entity&) = delete;

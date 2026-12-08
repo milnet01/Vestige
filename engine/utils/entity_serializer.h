@@ -23,6 +23,15 @@ namespace EntitySerializer
 /// @return JSON representation of the entity tree.
 nlohmann::json serializeEntity(const Entity& entity, const ResourceManager& resources);
 
+/// @brief As serializeEntity, plus each entity's `"id"`: the in-memory form
+///        PlaySnapshot keeps (3D_E-1367). Never written to a scene file.
+nlohmann::json serializeEntityWithIds(const Entity& entity, const ResourceManager& resources);
+
+/// @brief Reads serializeEntityWithIds' form, giving each entity the id it
+///        recorded. The caller rebuilds the scene's id index afterwards.
+Entity* deserializeEntityKeepingIds(const nlohmann::json& j, Scene& scene,
+                                    ResourceManager& resources);
+
 /// @brief Fills ComponentSerializerRegistry with the built-in component types
 ///        (once). Serialising does this itself; the editor's Add Component
 ///        list calls it so the list is complete before any save.

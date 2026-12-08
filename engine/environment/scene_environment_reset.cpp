@@ -16,8 +16,13 @@ SceneEnvironmentReset::SceneEnvironmentReset(EventBus& bus, FoliageManager* foli
     : m_bus(bus)
 {
     m_subscription = m_bus.subscribe<SceneUnloadedEvent>(
-        [foliage, terrain, grass](const SceneUnloadedEvent&)
+        [foliage, terrain, grass](const SceneUnloadedEvent& event)
         {
+            // Leaving Play puts the same scene back; its world stays (3D_E-1367).
+            if (event.restoring)
+            {
+                return;
+            }
             if (foliage)
             {
                 foliage->clear();  // chunks: foliage, scatter and trees

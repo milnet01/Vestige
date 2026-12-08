@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1369 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1370 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -18171,6 +18171,17 @@ until every batch is done.
   nodes with no log line. Found checking BONEDRY-0005's model (2026-12-08);
   that model is unaffected (its parent node is identity).
   **Layman:** A rigged model whose skeleton sits under a moved or scaled node could appear in the wrong place or size.
+  Kind: fix.
+  Source: session-2026-12-08.
+  Lanes: engine.
+
+- 📋 [3D_E-1370] **Saving a scene forgets which objects are switched off.**
+  EntitySerializer::serializeEntity writes visible and locked but not
+  Entity::isActive, so an entity unchecked as Active comes back active
+  after save and reopen. Found by the 3D_E-1367 code review; the Play
+  snapshot form already carries it. Needs a scene-format decision
+  (new optional key; older engines would drop it on their next save).
+  **Layman:** An object you switched off in the editor is switched back on after you save and reopen the scene.
   Kind: fix.
   Source: session-2026-12-08.
   Lanes: engine.

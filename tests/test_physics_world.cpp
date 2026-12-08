@@ -153,6 +153,34 @@ TEST(PhysicsWorld, DynamicBodyFallsUnderGravity)
     world.shutdown();
 }
 
+// 3D_E-1367 INV-1: in the editor's Edit mode the world is paused and no
+// body moves, however many frames pass.
+TEST(PhysicsWorld, PausedWorldDoesNotStep)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    EXPECT_FALSE(world.isPaused());
+
+    JPH::SphereShape* sphere = new JPH::SphereShape(0.25f);
+    JPH::BodyID ballId = world.createDynamicBody(sphere, glm::vec3(0, 5, 0));
+
+    world.setPaused(true);
+    for (int i = 0; i < 120; ++i)
+    {
+        world.update(1.0f / 60.0f);
+    }
+    EXPECT_NEAR(world.getBodyPosition(ballId).y, 5.0f, 1e-4f) << "a paused world stepped";
+
+    world.setPaused(false);
+    for (int i = 0; i < 30; ++i)
+    {
+        world.update(1.0f / 60.0f);
+    }
+    EXPECT_LT(world.getBodyPosition(ballId).y, 4.9f) << "resuming did not step";
+
+    world.shutdown();
+}
+
 TEST(PhysicsWorld, StaticBodyDoesNotMove)
 {
     PhysicsWorld world;

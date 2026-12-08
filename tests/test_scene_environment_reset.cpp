@@ -78,6 +78,43 @@ TEST_F(SceneEnvironmentResetTest, SceneReplacementEmptiesTheRendererOwnedWorld)
     EXPECT_FALSE(grass.hasField()) << "the grass field survived the scene replacement";
 }
 
+// 3D_E-1367: leaving Play puts the same scene back. Terrain and foliage are
+// not in the Play copy, so the restore must leave them alone.
+TEST_F(SceneEnvironmentResetTest, RestoringTheSameSceneKeepsTheWorld)
+{
+    EventBus bus;
+    Scene scene;
+    scene.attachEventBus(&bus);
+
+    TerrainConfig terrainConfig;
+    terrainConfig.width = 65;
+    terrainConfig.depth = 65;
+    terrainConfig.maxLodLevels = 3;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(terrainConfig));
+
+    FoliageManager foliage;
+    TreeInstance tree;
+    tree.position = glm::vec3(10.0f, 0.0f, 10.0f);
+    foliage.placeTree(tree, 0.0f);
+    ASSERT_GT(foliage.getChunkCount(), 0);
+
+    bool sawRestoring = false;
+    bus.subscribe<SceneUnloadedEvent>([&sawRestoring](const SceneUnloadedEvent& e)
+    {
+        sawRestoring = e.restoring;
+    });
+
+    SceneEnvironmentReset reset(bus, &foliage, &terrain, nullptr);
+    {
+        Scene::Replacement replacement(scene, Scene::Replacement::Kind::Restore);
+    }
+
+    EXPECT_TRUE(sawRestoring);
+    EXPECT_GT(foliage.getChunkCount(), 0) << "a Play restore emptied the foliage";
+    EXPECT_TRUE(terrain.isInitialized()) << "a Play restore shut the terrain down";
+}
+
 TEST_F(SceneEnvironmentResetTest, NullPartsAreSkipped)
 {
     EventBus bus;

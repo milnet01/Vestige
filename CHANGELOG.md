@@ -25,6 +25,18 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-08 Changed — physics waits for Play, and Play no longer changes your level (3D_E-1367)
+
+- **Nothing falls or rolls while you edit.** Physics runs only in Play. A
+  crate you move in Edit mode stays where you put it, and Play starts it
+  from rest there.
+- **Leaving Play puts the scene back** as it was when Play started:
+  objects that moved, broke, were removed or were added during Play return
+  to how you left them. Undo and the selection still work afterwards.
+  Terrain, plants and grass are not touched. Quitting from Play returns to
+  Edit first, so saving from the quit dialog saves your level, not the
+  played one. Copying the meadow scene on entering Play took 5.3 ms.
+
 ### 2026-12-08 Changed — the editor is silent in Edit mode (3D_E-1366)
 
 - **No scene sound plays while you edit**: sound sources, ambient sound,

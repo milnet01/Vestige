@@ -822,7 +822,7 @@ bool Engine::initialize(const EngineConfig& config)
             hooks.afterUnsavedCheck = [this](std::function<void()> action) {
                 m_editor->getFileMenu().runAfterUnsavedCheck(std::move(action));
             };
-            hooks.requestExit = [this]() { m_editor->getFileMenu().requestQuit(); };
+            hooks.requestExit = [this]() { requestEditorQuit(); };
             hooks.openUrl = [](const std::string& url) { Update::openInBrowser(url); };
             m_editor->getUpdateDialog().initialize(
                 std::move(hooks),
@@ -932,7 +932,7 @@ bool Engine::initialize(const EngineConfig& config)
     {
         if (m_editor)
         {
-            m_editor->getFileMenu().requestQuit();
+            requestEditorQuit();
         }
         else
         {
@@ -1054,21 +1054,7 @@ bool Engine::initialize(const EngineConfig& config)
                 }
                 else if (m_editor)
                 {
-                    // Toggle between editor and play mode
-                    m_editor->toggleMode();
-                    bool isPlayMode = (m_editor->getMode() == EditorMode::PLAY);
-                    m_isCursorCaptured = isPlayMode;
-                    m_window->setCursorEnabled(!isPlayMode);
-                    m_controller->setEnabled(isPlayMode);
-
-                    // When returning to edit mode, sync the editor camera to
-                    // where the FPS camera is so it doesn't snap back
-                    if (!isPlayMode && m_editor->getEditorCamera() && m_camera)
-                    {
-                        m_editor->getEditorCamera()->syncFromCamera(*m_camera);
-                    }
-
-                    Logger::info(isPlayMode ? "Switched to PLAY mode" : "Switched to EDIT mode");
+                    toggleEditorMode();
                 }
                 else
                 {
@@ -1392,7 +1378,21 @@ bool Engine::initialize(const EngineConfig& config)
     // the scene stays silent in Edit mode. No editor: sound plays as before.
     if (m_editor)
     {
+        // Physics pauses in Edit mode, and leaving Play restores the scene
+        // (3D_E-1367). Attached first so it hears the editor's first word; a
+        // start in Play announces no change, so it copies the scene itself.
+        m_playSession = std::make_unique<PlaySession>(
+            *m_sceneManager, *m_resourceManager, m_physicsWorld);
+        m_playSession->setOnRestored([this]()
+        {
+            if (Scene* scene = m_sceneManager->getActiveScene())
+            {
+                m_editor->getSelection().retainExisting(*scene);
+            }
+        });
+        m_playSession->attach(m_eventBus);
         m_editor->setEventBus(&m_eventBus);
+        m_playSession->captureIfPlaying();
     }
 
     // 3D_E-1067: terrain, foliage, trees and grass belong to the renderer, not
@@ -2882,6 +2882,33 @@ void Engine::run()
     }
 
     Logger::info("Main loop ended");
+}
+
+void Engine::toggleEditorMode()
+{
+    m_editor->toggleMode();
+    bool isPlayMode = (m_editor->getMode() == EditorMode::PLAY);
+    m_isCursorCaptured = isPlayMode;
+    m_window->setCursorEnabled(!isPlayMode);
+    m_controller->setEnabled(isPlayMode);
+
+    // When returning to edit mode, sync the editor camera to
+    // where the FPS camera is so it doesn't snap back
+    if (!isPlayMode && m_editor->getEditorCamera() && m_camera)
+    {
+        m_editor->getEditorCamera()->syncFromCamera(*m_camera);
+    }
+
+    Logger::info(isPlayMode ? "Switched to PLAY mode" : "Switched to EDIT mode");
+}
+
+void Engine::requestEditorQuit()
+{
+    if (m_editor->getMode() == EditorMode::PLAY)
+    {
+        toggleEditorMode();
+    }
+    m_editor->getFileMenu().requestQuit();
 }
 
 void Engine::shutdown()

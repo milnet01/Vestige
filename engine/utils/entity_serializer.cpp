@@ -886,12 +886,17 @@ void ensureBuiltinsRegistered()
 // Main serialize
 // ---------------------------------------------------------------------------
 
-json serializeEntity(const Entity& entity, const ResourceManager& resources)
+static json serializeEntityTree(const Entity& entity, const ResourceManager& resources,
+                                bool withIds)
 {
-    ensureBuiltinsRegistered();
-
     json j;
 
+    if (withIds)
+    {
+        // Snapshot-only: a scene file keeps neither (3D_E-1367).
+        j["id"] = entity.getId();
+        j["active"] = entity.isActive();
+    }
     j["name"] = entity.getName();
 
     // Transform
@@ -949,12 +954,24 @@ json serializeEntity(const Entity& entity, const ResourceManager& resources)
         json childArray = json::array();
         for (const auto& child : children)
         {
-            childArray.push_back(serializeEntity(*child, resources));
+            childArray.push_back(serializeEntityTree(*child, resources, withIds));
         }
         j["children"] = childArray;
     }
 
     return j;
+}
+
+json serializeEntity(const Entity& entity, const ResourceManager& resources)
+{
+    ensureBuiltinsRegistered();
+    return serializeEntityTree(entity, resources, /*withIds=*/false);
+}
+
+json serializeEntityWithIds(const Entity& entity, const ResourceManager& resources)
+{
+    ensureBuiltinsRegistered();
+    return serializeEntityTree(entity, resources, /*withIds=*/true);
 }
 
 // ---------------------------------------------------------------------------
@@ -972,7 +989,7 @@ static constexpr int kMaxEntityRecursionDepth = 128;
 
 static Entity* deserializeEntityRecursive(
     const json& j, Scene& scene, ResourceManager& resources, Entity* parent,
-    int depth)
+    int depth, bool keepIds)
 {
     if (depth > kMaxEntityRecursionDepth)
     {
@@ -999,6 +1016,15 @@ static Entity* deserializeEntityRecursive(
     else
     {
         entity = scene.createEntity(name);
+    }
+
+    if (keepIds)
+    {
+        if (j.contains("id") && j["id"].is_number_unsigned())
+        {
+            entity->restoreId(j["id"].get<uint32_t>());
+        }
+        entity->setActive(j.value("active", true));
     }
 
     // Transform
@@ -1044,7 +1070,7 @@ static Entity* deserializeEntityRecursive(
     {
         for (const auto& childJson : j["children"])
         {
-            deserializeEntityRecursive(childJson, scene, resources, entity, depth + 1);
+            deserializeEntityRecursive(childJson, scene, resources, entity, depth + 1, keepIds);
         }
     }
 
@@ -1054,7 +1080,15 @@ static Entity* deserializeEntityRecursive(
 Entity* deserializeEntity(const json& j, Scene& scene, ResourceManager& resources)
 {
     ensureBuiltinsRegistered();
-    return deserializeEntityRecursive(j, scene, resources, nullptr, /*depth=*/0);
+    return deserializeEntityRecursive(j, scene, resources, nullptr, /*depth=*/0,
+                                      /*keepIds=*/false);
+}
+
+Entity* deserializeEntityKeepingIds(const json& j, Scene& scene, ResourceManager& resources)
+{
+    ensureBuiltinsRegistered();
+    return deserializeEntityRecursive(j, scene, resources, nullptr, /*depth=*/0,
+                                      /*keepIds=*/true);
 }
 
 } // namespace EntitySerializer

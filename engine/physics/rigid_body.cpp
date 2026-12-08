@@ -221,7 +221,14 @@ void RigidBody::syncTransform()
         return;
     }
 
-    if (motionType == BodyMotionType::DYNAMIC)
+    if (motionType == BodyMotionType::DYNAMIC && m_world->isPaused())
+    {
+        // Edit mode (3D_E-1367): the author's transform wins, so a gizmo
+        // move sticks, and the body starts Play at rest from there.
+        const glm::mat4 world = owner->getWorldMatrix();
+        m_world->holdBodyAt(m_bodyId, glm::vec3(world[3]), rotationOf(world));
+    }
+    else if (motionType == BodyMotionType::DYNAMIC)
     {
         // Physics -> entity. Phase 10.9 Ph9: write the quaternion-derived
         // local matrix directly into the Transform's matrix override

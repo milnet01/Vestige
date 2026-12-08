@@ -20,7 +20,9 @@ class Terrain;
 ///
 /// Listens for `SceneUnloadedEvent`. A scene that carries its own terrain and
 /// foliage restores them after the unload (the loader fills the scene once the
-/// replacement is open), so loading is unaffected.
+/// replacement is open), so loading is unaffected. An unload marked `restoring`
+/// is skipped: leaving Play puts the same scene back, and its world stays
+/// (3D_E-1367).
 class SceneEnvironmentReset
 {
 public:

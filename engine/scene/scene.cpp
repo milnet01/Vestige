@@ -220,14 +220,14 @@ CameraComponent* Scene::getActiveCamera() const
     return (it != m_entityIndex.end()) ? it->second->getComponent<CameraComponent>() : nullptr;
 }
 
-Scene::Replacement::Replacement(Scene& scene)
+Scene::Replacement::Replacement(Scene& scene, Kind kind)
     : m_scene(scene)
 {
     // Unload is announced before the clear, so handlers still find the old
     // entities (INV-1).
     if (m_scene.m_replacementDepth++ == 0 && m_scene.m_eventBus)
     {
-        m_scene.m_eventBus->publish(SceneUnloadedEvent(&m_scene));
+        m_scene.m_eventBus->publish(SceneUnloadedEvent(&m_scene, kind == Kind::Restore));
     }
     m_scene.clearEntities();
 }

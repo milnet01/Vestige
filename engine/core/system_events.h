@@ -41,8 +41,12 @@ struct ScenePlaybackChangedEvent : public Event
 struct SceneUnloadedEvent : public Event
 {
     Scene* scene;
+    /// True when the same scene's contents are about to be put back (leaving
+    /// Play, 3D_E-1367): what lives outside the entities stays.
+    bool restoring = false;
 
-    explicit SceneUnloadedEvent(Scene* s) : scene(s) {}
+    explicit SceneUnloadedEvent(Scene* s, bool isRestoring = false)
+        : scene(s), restoring(isRestoring) {}
 };
 
 /// @brief Fired when the active UI language changes (Phase 10 Localization L4).

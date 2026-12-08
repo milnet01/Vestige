@@ -244,7 +244,9 @@ void PhysicsWorld::update(float deltaTime)
 
 void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onFixedStep)
 {
-    if (!m_initialized)
+    // Paused (Edit mode, 3D_E-1367): no step, no substep callback, and no
+    // time banked for later.
+    if (!m_initialized || m_paused)
     {
         return;
     }
@@ -412,6 +414,29 @@ void PhysicsWorld::setBodyTransform(JPH::BodyID bodyId,
     JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
     bodyInterface.SetPositionAndRotation(bodyId, toJolt(position), toJolt(rotation),
                                           JPH::EActivation::Activate);
+}
+
+void PhysicsWorld::holdBodyAt(JPH::BodyID bodyId,
+                              const glm::vec3& position,
+                              const glm::quat& rotation)
+{
+    // Compared first, so an untouched body costs a read, not a broad-phase
+    // update every Edit-mode frame.
+    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
+    const glm::vec3 oldPosition = toGlm(bodyInterface.GetPosition(bodyId));
+    const glm::quat oldRotation = toGlm(bodyInterface.GetRotation(bodyId));
+    // Float round-off only: the position tolerance grows with distance from
+    // the origin, and 1e-8 on 1 - |dot| is about 0.02 degree.
+    const float kPositionEpsilon = 1e-5f * std::max(1.0f, glm::length(position));
+    const float kRotationEpsilon = 1e-8f;
+    if (glm::length(position - oldPosition) <= kPositionEpsilon
+        && 1.0f - std::abs(glm::dot(rotation, oldRotation)) <= kRotationEpsilon)
+    {
+        return;
+    }
+    bodyInterface.SetPositionAndRotation(bodyId, toJolt(position), toJolt(rotation),
+                                         JPH::EActivation::Activate);
+    bodyInterface.SetLinearAndAngularVelocity(bodyId, JPH::Vec3::sZero(), JPH::Vec3::sZero());
 }
 
 void PhysicsWorld::applyForce(JPH::BodyID bodyId, const glm::vec3& force)

@@ -91,6 +91,12 @@ public:
     ///        the simpler `update(deltaTime)` overload provides.
     void update(float deltaTime, const std::function<void(float dt)>& onFixedStep);
 
+    /// @brief Pauses or resumes the simulation (3D_E-1367: paused in the
+    ///        editor's Edit mode). While paused `update` steps nothing, and
+    ///        RigidBody::syncTransform moves dynamic bodies to their entities.
+    void setPaused(bool paused) { m_paused = paused; }
+    bool isPaused() const { return m_paused; }
+
     /// @brief Returns the configured fixed timestep (seconds).
     float getFixedTimestep() const { return m_fixedTimestep; }
 
@@ -141,6 +147,13 @@ public:
     void setBodyTransform(JPH::BodyID bodyId,
                            const glm::vec3& position,
                            const glm::quat& rotation);
+
+    /// @brief Moves a body to @p position / @p rotation and stops it, when it
+    ///        is not already there. Used while paused, so an edited dynamic
+    ///        body starts Play from rest where the author put it.
+    void holdBodyAt(JPH::BodyID bodyId,
+                    const glm::vec3& position,
+                    const glm::quat& rotation);
 
     /// @brief Applies a force to a dynamic body.
     void applyForce(JPH::BodyID bodyId, const glm::vec3& force);
@@ -312,6 +325,7 @@ private:
     int m_collisionSteps = 1;
     float m_accumulator = 0.0f;
     bool m_initialized = false;
+    bool m_paused = false;
     std::vector<std::pair<const void*, std::function<void()>>> m_shutdownListeners;
 
     // ----- Collision-event bus (AX4 S3) -----

@@ -60,8 +60,10 @@ While paused:
   fixed-step callback, so no character-controller step and no
   `checkBreakableConstraints`.
 - `RigidBody::syncTransform` treats a `DYNAMIC` body as it treats a
-  `KINEMATIC` one: entity to body, from the entity's world matrix, and it
-  also sets the body's linear and angular velocity to zero.
+  `KINEMATIC` one: entity to body, from the entity's world matrix, through
+  `PhysicsWorld::holdBodyAt`. That moves the body only when its pose differs
+  from the entity's, and then also sets its linear and angular velocity to
+  zero; an untouched body costs a read.
 
 `PhysicsSceneSync::step`, the static-collider rebuild and the terrain
 collider rebuild keep running in Edit mode: bodies still exist for the
@@ -74,7 +76,8 @@ event, the gate reads "playing", and physics runs as today.
 
 ### 4.2 The snapshot
 
-A new class in the editor subsystem, `engine/editor/play_snapshot.{h,cpp}`:
+A new class in the editor subsystem, `engine/editor/play_snapshot.{h,cpp}`
+(the session that drives it is §4.3's):
 
 ```cpp
 class PlaySnapshot
@@ -99,12 +102,18 @@ public:
 - **Ids:** the snapshot form adds an `"id"` key to each entity object.
   `deserializeEntity` gains an id-keeping mode used only by `restore`; the
   scene file on disk never carries the key and its `format_version` does not
-  change. `Entity` gets a way to take a given id that only this path can
-  reach. `s_nextId` is never lowered, so an id handed out during Play is not
-  reused.
+  change. `Entity::restoreId`, documented as restore-only, gives an entity
+  its recorded id (an id of 0 is ignored). `s_nextId` is never lowered, so an
+  id handed out during Play is not reused. The scene root keeps its id too,
+  since commands that recorded a top-level parent hold it. The snapshot form
+  also carries each entity's active flag, which a scene file does not. The
+  active camera is recorded by entity id and set again after the restore.
 - **Restore** empties and refills the scene inside one `Scene::Replacement`,
   the same route File > Open takes (3D_E-0730), so systems hear one
-  `SceneUnloadedEvent` and one `SceneLoadedEvent`. Destroying the old
+  `SceneUnloadedEvent` and one `SceneLoadedEvent`. It opens the replacement
+  as `Scene::Replacement::Kind::Restore`, which sets
+  `SceneUnloadedEvent::restoring`; `SceneEnvironmentReset` ignores such an
+  unload, so the terrain, foliage and grass that the copy does not hold stay. Destroying the old
   entities destroys their Jolt bodies (`RigidBody`'s destructor), and the next
   `PhysicsSceneSync::step` makes fresh ones at the restored poses.
 - **After restore** the editor drops from `Selection` any id the scene no
@@ -113,7 +122,11 @@ public:
 
 ### 4.3 When it runs
 
-The engine owns one `PlaySnapshot`, and only when it has an editor.
+`engine/editor/play_session.{h,cpp}`: a `PlaySession` holds the
+`PlaySnapshot` and a `ScenePlaybackGate`, and runs the table below. The
+engine makes one only when it has an editor, attaches it before the editor
+announces its mode, and calls `PlaySession::captureIfPlaying` after, because
+a start in Play announces no change.
 
 | Event | Action |
 |---|---|
@@ -172,12 +185,11 @@ it a save from the quit dialog would write the played scene.
   *Breaks when:* restore ignores which scene it was taken from and fills
   another scene with the copy.
 
-- **INV-8** — The engine wiring follows the table in §4.3: on a bare engine
-  with an editor, publishing Play then Edit captures and restores, and
-  `PhysicsWorld::isPaused` is true in Edit and false in Play; with no editor,
-  nothing is captured and physics is never paused.
-  *Test:* `tests/test_play_snapshot.cpp` — `PlaySnapshotEngine.ModeChangesDriveSnapshotAndPause`.
-  *Breaks when:* the gate is not attached, or a game build captures.
+- **INV-8** — `PlaySession` follows the table in §4.3: publishing Edit pauses
+  physics and restores nothing; Play captures and unpauses; Edit again pauses
+  and restores; and a start in Play captures on `captureIfPlaying`.
+  *Test:* `tests/test_play_snapshot.cpp` — `PlaySession.ModeChangesDriveSnapshotAndPause`, `PlaySession.StartInPlayCapturesOnRequest`.
+  *Breaks when:* the gate is not attached, or Edit does not pause.
 
 - **INV-9** — A quit requested in Play restores before the unsaved-changes
   question, so a save from that dialog writes the Edit-mode scene.
@@ -186,14 +198,32 @@ it a save from the quit dialog would write the played scene.
   choose Save; reopen the file and see the crate where it was placed.
   *Breaks when:* `requestQuit` runs without leaving Play first.
 
+- **INV-11** — A scene opened while Play holds a copy is never overwritten by
+  it: a `SceneUnloadedEvent` not marked `restoring` drops the copy, and
+  leaving Play then restores nothing.
+  *Test:* `tests/test_play_snapshot.cpp` — `PlaySession.SceneOpenedDuringPlayDropsTheCopy`.
+  *Breaks when:* only the `Scene*` is compared; File > Open refills the same
+  scene object, so the check passes and the opened scene is replaced.
+
+- **INV-10** — A restore leaves the terrain and foliage in place: an unload
+  announced by a `Kind::Restore` replacement carries `restoring`, and
+  `SceneEnvironmentReset` does not empty them for it. Any other replacement
+  still does (3D_E-1067).
+  *Test:* `tests/test_scene_environment_reset.cpp` — `SceneEnvironmentResetTest.RestoringTheSameSceneKeepsTheWorld`.
+  *Breaks when:* the restore announces a plain unload; leaving Play then wipes
+  the meadow's ground and plants.
+
 ## 6. Failure modes
 
-- **Capture fails** (serialisation throws): Play still starts, the editor
-  shows a notification that Play changes will be kept, and restore does
-  nothing. Refusing Play would block the user over a copy they may not need.
-- **Restore fails for one entity** (a component that will not deserialise):
-  that entity is logged and skipped; the rest are restored. The same rule the
-  scene loader already follows for a bad entity.
+- **Capture fails** (serialisation throws): Play still starts, a warning is
+  logged that Play changes will be kept, and restore does nothing. Refusing Play would block the user over a copy they may not need.
+- **Restore fails for one entity** (a component that will not deserialise,
+  or one that throws): that entity is logged and skipped, the rest are
+  restored, and the restore log line counts the skips. The scene is already
+  empty at that point, so nothing may abort the loop.
+- **A component type with no registered serialiser** is not in the copy, so
+  leaving Play removes it from the editing session, as a save already drops
+  it (`serializeEntity` warns on capture).
 - **A system holds an `Entity*` across the restore.** Restore destroys every
   entity object, as File > Open does. A system that survives Open survives
   this; one that does not is already a File > Open bug.
@@ -211,7 +241,8 @@ it a save from the quit dialog would write the played scene.
 |---|---|
 | `tests/test_physics_world.cpp` — `PausedWorldDoesNotStep` | INV-1 |
 | `tests/test_rigid_body.cpp` — `PausedDynamicFollowsEntity` | INV-2 |
-| `tests/test_play_snapshot.cpp` (new) | INV-3, INV-4, INV-5, INV-6, INV-7, INV-8 |
+| `tests/test_play_snapshot.cpp` (new) | INV-3, INV-4, INV-5, INV-6, INV-7, INV-8, INV-11 |
+| `tests/test_scene_environment_reset.cpp` — `RestoringTheSameSceneKeepsTheWorld` | INV-10 |
 | manual recipe in INV-9 | INV-9 |
 
 Each automated test is seen to fail before its code lands: INV-1 and INV-2
@@ -230,6 +261,11 @@ using the plain deserialise path; INV-6 with the id key written on every path.
   world. Leaves the edited scene untouched, but every system that reads "the
   active scene" would need to be pointed at the copy and back; far wider than
   this item.
+- **Announce the restore as a plain scene replacement.** Found false at
+  implementation: `SceneEnvironmentReset` empties terrain, foliage and grass
+  on every unload, so each return from Play would wipe the meadow. The
+  restore now announces itself (INV-10) rather than hiding the unload,
+  because systems that track entities still need it.
 - **Clear the undo history on leaving Play.** Makes a plain reload safe, but
   throws away the author's undo every time they test.
 
@@ -250,13 +286,16 @@ using the plain deserialise path; INV-6 with the id key written on every path.
 | INV-1 | `tests/test_physics_world.cpp`::`PausedWorldDoesNotStep` |
 | INV-2 | `tests/test_rigid_body.cpp`::`PausedDynamicFollowsEntity` |
 | INV-3 | `tests/test_play_snapshot.cpp`::`RestoreMatchesCapture` |
-| INV-4 | `tests/test_play_snapshot.cpp`::`RestoreKeepsIds` |
+| INV-4 | `tests/test_play_snapshot.cpp`::`RestoreKeepsIds`, `RestoreKeepsActiveFlagAndRootId` |
 | INV-5 | `tests/test_play_snapshot.cpp`::`UndoSurvivesRestore` |
 | INV-6 | `tests/test_play_snapshot.cpp`::`SaveCarriesNoIds` |
 | INV-7 | `tests/test_play_snapshot.cpp`::`RestoreIntoOtherSceneIsRefused` |
-| INV-8 | `tests/test_play_snapshot.cpp`::`ModeChangesDriveSnapshotAndPause` |
+| INV-8 | `tests/test_play_snapshot.cpp`::`ModeChangesDriveSnapshotAndPause`, `StartInPlayCapturesOnRequest` |
+| INV-10 | `tests/test_scene_environment_reset.cpp`::`RestoringTheSameSceneKeepsTheWorld` |
+| INV-11 | `tests/test_play_snapshot.cpp`::`SceneOpenedDuringPlayDropsTheCopy` |
+| Engine makes a `PlaySession` only with an editor | **nothing** — one `if (m_editor)` in `Engine::initialize`; no test builds an engine with an editor |
 | INV-9 | **nothing** — manual recipe only; the quit dialog is ImGui and no test drives it |
-| §13 timing figures | **nothing** — measured once at implementation and recorded in CHANGELOG |
+| §13 timing figures | **nothing** — each capture and restore logs its time (`Play: copied …`, `Play: restored …`); no test bounds it |
 
 ## 11. Cross-doc impact
 
@@ -264,8 +303,10 @@ using the plain deserialise path; INV-6 with the id key written on every path.
   the meadow scene.
 - `ROADMAP.md`: 3D_E-1367's body names this spec; a new item for the joint-id
   save defect if it reproduces.
-- No other spec changes. 3D_E-0730's `Scene::Replacement` contract is used as
-  written.
+- 3D_E-0730's `Scene::Replacement` contract is used as written; this item
+  adds `Kind` and `SceneUnloadedEvent::restoring` beside it, and changes
+  none of its invariants. `SceneEnvironmentReset`'s header says it skips a
+  restoring unload.
 
 ## 12. Cold-eyes loop log
 
@@ -278,7 +319,10 @@ Rows live in `../reviews/3D_E-1367-play-snapshot-restore-loop-log.md`.
   earlier copy.
 - **Time:** one hitch frame on each mode change. Budget set here: capture
   under 100 ms and restore under 2 s on the meadow scene on the dev hardware,
-  Release build. The demo fly-through captures before its two-second warm-up,
+  Release build. Measured 2026-12-08: capture 5.29 ms (headless
+  `--demo-flythrough`, Release, machine under load about 11). Restore not
+  yet measured: it needs a return from Play, which no headless run makes;
+  its log line gives the figure on first use. The demo fly-through captures before its two-second warm-up,
   so the frame-floor check in `CLAUDE.md` is not affected.
 - **Dependencies:** none new.
 

@@ -176,7 +176,17 @@ public:
     class Replacement
     {
     public:
-        explicit Replacement(Scene& scene);
+        /// NewContents: another scene's contents (Open, New, a template).
+        /// Restore: the same scene's own contents put back on leaving Play
+        /// (3D_E-1367), announced with `SceneUnloadedEvent::restoring`. Only
+        /// the outermost replacement announces, so a nested one's kind is unused.
+        enum class Kind
+        {
+            NewContents,
+            Restore
+        };
+
+        explicit Replacement(Scene& scene, Kind kind = Kind::NewContents);
         ~Replacement();
         Replacement(const Replacement&) = delete;
         Replacement& operator=(const Replacement&) = delete;

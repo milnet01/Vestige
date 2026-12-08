@@ -26,6 +26,19 @@ uint32_t Entity::getId() const
     return m_id;
 }
 
+void Entity::restoreId(uint32_t id)
+{
+    if (id == 0)
+    {
+        return;  // 0 means "no entity" everywhere ids are stored
+    }
+    m_id = id;
+    if (id >= s_nextId)
+    {
+        s_nextId = id + 1;
+    }
+}
+
 Entity::~Entity() = default;
 
 void Entity::update(float deltaTime, const glm::mat4& parentWorldMatrix)

@@ -21,6 +21,7 @@
 #include "scene/scene_manager.h"
 #include "resource/resource_manager.h"
 #include "editor/editor.h"
+#include "editor/play_session.h"
 #include "renderer/debug_draw.h"
 #include "navigation/nav_mesh_overlay_cache.h"
 #include "formula/quality_manager.h"
@@ -251,6 +252,16 @@ private:
     void drawLightGizmos(Scene& scene, const Selection& selection,
                          bool showAll = false);
     void createPhysicsStaticBodies();
+
+    /// @brief Switches the editor between Edit and Play (Escape), with the
+    ///        cursor and camera controller to match.
+    void toggleEditorMode();
+
+    /// @brief Asks the File menu to quit, returning to Edit first: the
+    ///        unsaved-changes dialog is drawn only in Edit, and it must save
+    ///        the scene as built, not as played. Cancelling it leaves the
+    ///        editor in Edit.
+    void requestEditorQuit();
     /// @brief The scene's blocking-prop boxes plus the tree trunks: what both
     ///        walkers collide with.
     void gatherStaticColliders(const Scene& scene, std::vector<AABB>& colliders) const;
@@ -294,6 +305,10 @@ private:
     MachineLoadSampler m_machineLoad;    ///< Idle unless --frame-log is given.
     double m_profileElapsedSec = 0.0;    ///< Cumulative time_s passed to sample().
     PhysicsWorld m_physicsWorld;
+    /// Pauses physics in Edit mode and restores the scene after Play
+    /// (3D_E-1367); editor only. Declared after the bus and the world it
+    /// uses, so it is destroyed first.
+    std::unique_ptr<PlaySession> m_playSession;
     PhysicsDebugDraw m_physicsDebugDraw;
     JPH::BodyID m_terrainBodyId;                 ///< The terrain height-field body, if any.
     ColliderSync m_terrainColliderSync;   ///< When to rebuild it (3D_E-0780).
