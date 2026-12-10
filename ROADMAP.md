@@ -11406,12 +11406,16 @@ until every batch is done.
   with a misplaced-probe mutation, green after (bit-identical to 1 in
   flight). Bake time now logged; Tabernacle timing owed in a quiet GPU
   window (busy-GPU runs gave 16-34 s for the first capture).
+  Measured 2026-12-10, Tabernacle bake, quiet GPU, same build with 4 vs
+  1 readbacks in flight, alternating: 4 = 7.57/7.48/7.99 s, 1 =
+  7.51/7.52/7.56 s. No gain: the readback was not the bottleneck. Kept
+  (identical output, tested, not slower).
   **Layman:** The Tabernacle scene loads slower than needed while waiting on the graphics card.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1157] **Instanced draws use separate buffer regions instead of rewriting one shared spot.**
+- ✅ [3D_E-1157] **Instanced draws use separate buffer regions instead of rewriting one shared spot.**
   Review type: Codebase. Finding C-107 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/renderer.cpp:3621.
@@ -11425,6 +11429,10 @@ until every batch is done.
   Fix: Give each batch and pass its own slice of a per-frame ring
   buffer, as the tree renderer does.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-10: InstanceBuffer claims a fresh range per upload (a
+  wrap invalidates the buffer, a growth recreates it).
+  InstanceBufferRangeTest red on the old code (offset 0 held the second
+  upload), green after.
   **Layman:** Frame time may be lost every frame on AMD graphics, growing with the number of instanced batches.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12347,7 +12355,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1208] **Particle emitters draw from separate buffer regions instead of rewriting one spot.**
+- ✅ [3D_E-1208] **Particle emitters draw from separate buffer regions instead of rewriting one spot.**
   Review type: Codebase. Finding C-158 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/particle_renderer.cpp:329.
@@ -12358,6 +12366,10 @@ until every batch is done.
   Fix: Give each emitter its own slice of the buffers, using a running
   offset or buffer orphaning.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-10: each emitter takes its own range of the four
+  buffers, drawn with a base instance; one capacity check and at most
+  one invalidate per frame. ParticleInstanceRangeTest red with the old
+  upload-at-0 loop, green after.
   **Layman:** The graphics driver may have to wait each time there is more than one emitter.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12375,12 +12387,15 @@ until every batch is done.
   Fix: Cull casters by light range and face frustum, and skip redrawing
   lights and casters that have not changed.
   Done when: a test fails before the fix and passes after.
+  2026-12-10: the face and range culling half is done by 3D_E-1210 and
+  the per-face uploads by 3D_E-1211. What remains: skip redrawing lights
+  and casters that have not changed.
   **Layman:** Any scene with a shadow-casting point light wastes GPU and processor time.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1210] **Point-light shadow batches are drawn only into the cube faces they can reach.**
+- ✅ [3D_E-1210] **Point-light shadow batches are drawn only into the cube faces they can reach.**
   Review type: Codebase. Finding C-160 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/renderer.cpp:4176.
@@ -12391,12 +12406,18 @@ until every batch is done.
   Fix: Cull casters against each face's frustum, as the cascade loop
   does.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-10: each instance batch carries its instances' union
+  bounds; each cube face skips batches outside its frustum (bounded by
+  the shadow map's far plane).
+  PointShadowInstancingTest.ABatchIsDrawnOnlyIntoTheFacesThatSeeIt: 6
+  draws with the cull off, 1 after. Skinned batches use their static
+  culling bounds, as the camera and cascade culls already do.
   **Layman:** Scenes with shadow-casting point lights do extra GPU and processor work every frame.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1211] **Point-light shadow batches upload their matrices once, not once per cube face.**
+- ✅ [3D_E-1211] **Point-light shadow batches upload their matrices once, not once per cube face.**
   Review type: Codebase. Finding C-161 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/renderer.cpp:4189.
@@ -12408,12 +12429,17 @@ until every batch is done.
   Fix: Upload each batch once into its own range or buffer, then draw
   all six faces from it.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-10: the point-shadow pass reserves room and uploads
+  each instanced batch once, before the light and face loops.
+  PointShadowInstancingTest.OneShadowLightUploadsEachBatchOnce: one
+  light added 14 uploaded instances for a batch of two with per-face
+  uploads, 2 after.
   **Layman:** Scenes with point-light shadows do extra processor and driver work each frame.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1212] **Terrain nodes are drawn instanced rather than one draw call each.**
+- 🚫 [3D_E-1212] **Terrain nodes are drawn instanced rather than one draw call each.**
   Review type: Codebase. Finding C-162 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/terrain_renderer.cpp:253.
@@ -12424,6 +12450,9 @@ until every batch is done.
   Fix: Put node data in an instance buffer and issue one instanced draw,
   after measuring the submit cost.
   Done when: a test fails before the fix and passes after.
+  Dropped after measuring 2026-12-10: the per-node draw loop costs
+  0.0027 ms mean, 0.013 ms max per pass on the meadow (two passes a
+  frame). Instancing would save almost nothing for a shader rewrite.
   **Layman:** The processor spends extra time submitting terrain in the main and water passes.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12532,12 +12561,16 @@ until every batch is done.
   glMapNamedBufferRange in --no-vsync Release flythrough; also gdb break
   on drmSyncobjWait.
   Done when: a test fails before the fix and passes after.
+  2026-12-10: auto-exposure is off by default (F10 or the editor turns
+  it on), so the readback did not run in the timed flythroughs and
+  nothing was measured. A run needs auto-exposure on, e.g. a scripted
+  F10 press.
   **Layman:** If it waits, the processor stalls every frame while auto-exposure is on.
   Kind: investigate.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1219] **Find out whether rewriting the shared instance buffer stalls the AMD driver.**
+- ✅ [3D_E-1219] **Find out whether rewriting the shared instance buffer stalls the AMD driver.**
   Review type: Codebase. Finding U-P05-1 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/renderer.cpp:3621.
@@ -12551,12 +12584,15 @@ until every batch is done.
   Needs a run to settle: GALLIUM_HUD or gdb wait count on Tabernacle
   scene.
   Done when: a test fails before the fix and passes after.
+  Settled 2026-12-10 by 3D_E-1157: no upload rewrites a range in use any
+  more, so the stall this item asked about cannot occur; no separate run
+  needed.
   **Layman:** Scenes with many instanced batches may see frame-time stalls.
   Kind: investigate.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1220] **Find out whether reading the shadow depth range makes the processor wait.**
+- ✅ [3D_E-1220] **Find out whether reading the shadow depth range makes the processor wait.**
   Review type: Codebase. Finding U-P05-3 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/depth_reducer.cpp:106.
@@ -12569,12 +12605,16 @@ until every batch is done.
   Needs a run to settle: CPU timer around readBounds; gdb break on
   drmSyncobjWait under --no-vsync.
   Done when: a test fails before the fix and passes after.
+  Measured 2026-12-10, Release, meadow flythrough, quiet GPU, CPU scope
+  around the map: 3535 frames, mean 0.019 ms, max 0.070 ms, none over
+  0.1 ms; Tabernacle mean 0.019 ms. The map does not wait; no change
+  made, scope removed.
   **Layman:** There may be a hitch when the graphics card is running behind.
   Kind: investigate.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1221] **Find out whether rewriting the cloth vertex buffer in place causes driver waits.**
+- ✅ [3D_E-1221] **Find out whether rewriting the cloth vertex buffer in place causes driver waits.**
   Review type: Codebase. Finding U-P05-4 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/dynamic_mesh.cpp:142.
@@ -12586,12 +12626,15 @@ until every batch is done.
   Needs a run to settle: gdb or GALLIUM_HUD buffer-wait count on a cloth
   scene (Tabernacle).
   Done when: a test fails before the fix and passes after.
+  Measured 2026-12-10, Release, Tabernacle (cloth demo), quiet GPU, CPU
+  scope around glNamedBufferSubData: 0.005 ms per frame. No driver wait;
+  no change made, scope removed.
   **Layman:** Cloth scenes such as the Tabernacle may see driver waits.
   Kind: investigate.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1222] **Find out whether the instance ring buffers wrap several times a frame.**
+- ✅ [3D_E-1222] **Find out whether the instance ring buffers wrap several times a frame.**
   Review type: Codebase. Finding U-P06-8 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/tree_renderer.cpp:318.
@@ -12604,6 +12647,11 @@ until every batch is done.
   Needs a run to settle: Per-frame wrap and grow counters plus frame log
   in a tree/foliage scene.
   Done when: a test fails before the fix and passes after.
+  Measured 2026-12-10, meadow flythrough (~3,440 frames): tree ring
+  172,834 uploads, 103 wraps, 0 grows (capacity 4096); foliage 14,620
+  uploads, 104 wraps, 0 grows (16384). About one wrap per 33 frames, not
+  several per frame: sizes stay. The shutdown log line that counts them
+  stays in.
   **Layman:** Frame-time spikes may occur if the wraps are frequent.
   Kind: investigate.
   Source: full-review-2026-12-03.

@@ -261,6 +261,11 @@ private:
     GLuint m_meshAlphaVbo = 0;      ///< Per-instance crossfade alpha (float).
     int m_meshInstanceCapacity = 0;
     int m_meshInstanceCursor = 0;   ///< First instance no tier has written since the last wrap.
+    // Ring traffic since init, logged at shutdown. Divided by the run's frame
+    // count, wraps show whether the ring holds a frame or one upload (3D_E-1222).
+    long long m_ringUploads = 0;
+    long long m_ringWraps = 0;
+    long long m_ringGrows = 0;
 
     // Per-frame staging (reused to avoid per-frame allocation). All three tiers
     // are meshes drawn per species (distinct VAOs), so each outer vector is

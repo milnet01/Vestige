@@ -60,6 +60,13 @@ bool FoliageRenderer::init(const std::string& assetPath)
 
 void FoliageRenderer::shutdown()
 {
+    if (m_ringUploads > 0)
+    {
+        Logger::info("Foliage instance ring: " + std::to_string(m_ringUploads) + " uploads, "
+                     + std::to_string(m_ringWraps) + " wraps, " + std::to_string(m_ringGrows)
+                     + " grows, capacity " + std::to_string(m_instanceCapacity));
+        m_ringUploads = m_ringWraps = m_ringGrows = 0;  // shutdown can run twice
+    }
     if (m_starVao != 0)
     {
         glDeleteVertexArrays(1, &m_starVao);
@@ -768,6 +775,7 @@ GLuint FoliageRenderer::uploadInstances(const std::vector<FoliageInstance>& inst
         // scenes never reallocate after engine start.
         const int doubled = m_instanceCapacity * 2;
         m_instanceCapacity = std::max(count + 256, doubled);
+        ++m_ringGrows;
 
         // Buffer storage is immutable (GL_DYNAMIC_STORAGE_BIT for SubData
         // updates only). Resizing requires destroy + recreate.
@@ -785,8 +793,10 @@ GLuint FoliageRenderer::uploadInstances(const std::vector<FoliageInstance>& inst
     bool wrapped = false;
     const int first = TreeRenderer::claimInstanceRange(m_instanceCursor, count,
                                                        m_instanceCapacity, wrapped);
+    ++m_ringUploads;
     if (wrapped)
     {
+        ++m_ringWraps;
         // Back at the start, where an earlier draw may still be reading:
         // declare the old contents dead so the driver hands out fresh
         // storage instead of waiting for that draw.

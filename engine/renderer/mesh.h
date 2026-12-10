@@ -69,12 +69,14 @@ public:
 
     /// @brief Configures instance attribute slots (locations 6-9) for instanced rendering.
     /// @param instanceVbo Handle to a VBO containing per-instance mat4 matrices.
-    void setupInstanceAttributes(GLuint instanceVbo) const;
+    /// @param offset Byte offset of the first instance's matrix in it.
+    void setupInstanceAttributes(GLuint instanceVbo, GLintptr offset = 0) const;
 
     /// @brief Configures PREVIOUS-frame instance attribute slots (locations 12-15)
     ///        for motion vectors (Slice R1). Parallel stream to setupInstanceAttributes.
     /// @param prevInstanceVbo Handle to a VBO containing per-instance previous mat4 matrices.
-    void setupPrevInstanceAttributes(GLuint prevInstanceVbo) const;
+    /// @param offset Byte offset of the first instance's matrix in it.
+    void setupPrevInstanceAttributes(GLuint prevInstanceVbo, GLintptr offset = 0) const;
 
     /// @brief Gets the VAO handle.
     GLuint getVao() const;

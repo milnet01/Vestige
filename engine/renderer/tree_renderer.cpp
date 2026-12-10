@@ -126,6 +126,13 @@ bool TreeRenderer::init(const std::string& assetPath)
 
 void TreeRenderer::shutdown()
 {
+    if (m_ringUploads > 0)
+    {
+        Logger::info("Tree instance ring: " + std::to_string(m_ringUploads) + " uploads, "
+                     + std::to_string(m_ringWraps) + " wraps, " + std::to_string(m_ringGrows)
+                     + " grows, capacity " + std::to_string(m_meshInstanceCapacity));
+        m_ringUploads = m_ringWraps = m_ringGrows = 0;  // shutdown can run twice
+    }
     if (m_meshInstanceVbo != 0) { glDeleteBuffers(1, &m_meshInstanceVbo); m_meshInstanceVbo = 0; }
     if (m_meshAlphaVbo != 0) { glDeleteBuffers(1, &m_meshAlphaVbo); m_meshAlphaVbo = 0; }
     m_meshInstanceCapacity = 0;
@@ -320,6 +327,7 @@ void TreeRenderer::ensureInstanceCapacity(int count)
         return;
     }
     m_meshInstanceCapacity = count + count / 4 + 64;
+    ++m_ringGrows;
     glDeleteBuffers(1, &m_meshInstanceVbo);
     glDeleteBuffers(1, &m_meshAlphaVbo);
     glCreateBuffers(1, &m_meshInstanceVbo);
@@ -362,8 +370,10 @@ GLuint TreeRenderer::uploadTierInstances(const std::vector<Bucketed>& bucket)
     bool wrapped = false;
     const int first = claimInstanceRange(m_meshInstanceCursor, count,
                                          m_meshInstanceCapacity, wrapped);
+    ++m_ringUploads;
     if (wrapped)
     {
+        ++m_ringWraps;
         // Back at the start, where an earlier draw may still be reading:
         // declare the old contents dead so the driver hands out fresh
         // storage instead of waiting for that draw.

@@ -166,6 +166,7 @@ void ParticleRenderer::ensureInstanceBufferCapacity(int count)
     }
 
     m_instanceBufferCapacity = capacity;
+    m_instanceCursor = 0;
     auto byteCount = static_cast<GLsizeiptr>(capacity);
 
     // Recreate all instance buffers with new capacity
@@ -271,6 +272,19 @@ void ParticleRenderer::render(
 
     glBindVertexArray(m_quadVao);
 
+    // Room for every emitter's particles in one run. Back at the start, where
+    // an earlier frame's draw may still be reading: declare the old contents
+    // dead so the driver hands out fresh storage instead of waiting.
+    ensureInstanceBufferCapacity(totalParticles);
+    if (m_instanceCursor + totalParticles > m_instanceBufferCapacity)
+    {
+        glInvalidateBufferData(m_instancePositionVbo);
+        glInvalidateBufferData(m_instanceColorVbo);
+        glInvalidateBufferData(m_instanceSizeVbo);
+        glInvalidateBufferData(m_instanceAgeVbo);
+        m_instanceCursor = 0;
+    }
+
     // R4: bracket blend state across the entire emitter loop. Per-
     // emitter glBlendFunc calls inside the loop override the
     // construction-time factors as each emitter's BlendMode dictates;
@@ -320,34 +334,47 @@ void ParticleRenderer::render(
             m_shader.setInt("u_texture", 0);
         }
 
-        int count = data.count;
-        ensureInstanceBufferCapacity(count);
+        const int count = data.count;
+        const int first = m_instanceCursor;
+        m_instanceCursor += count;
 
         auto countBytes = static_cast<GLsizeiptr>(count);
+        auto firstAt = static_cast<GLintptr>(first);
 
-        // Upload instance data
-        glNamedBufferSubData(m_instancePositionVbo, 0,
+        // Upload instance data into this emitter's own range
+        glNamedBufferSubData(m_instancePositionVbo,
+                             firstAt * static_cast<GLintptr>(sizeof(glm::vec3)),
                              countBytes * static_cast<GLsizeiptr>(sizeof(glm::vec3)),
                              data.positions.data());
 
-        glNamedBufferSubData(m_instanceColorVbo, 0,
+        glNamedBufferSubData(m_instanceColorVbo,
+                             firstAt * static_cast<GLintptr>(sizeof(glm::vec4)),
                              countBytes * static_cast<GLsizeiptr>(sizeof(glm::vec4)),
                              data.colors.data());
 
-        glNamedBufferSubData(m_instanceSizeVbo, 0,
+        glNamedBufferSubData(m_instanceSizeVbo,
+                             firstAt * static_cast<GLintptr>(sizeof(float)),
                              countBytes * static_cast<GLsizeiptr>(sizeof(float)),
                              data.sizes.data());
 
-        glNamedBufferSubData(m_instanceAgeVbo, 0,
+        glNamedBufferSubData(m_instanceAgeVbo,
+                             firstAt * static_cast<GLintptr>(sizeof(float)),
                              countBytes * static_cast<GLsizeiptr>(sizeof(float)),
                              data.normalizedAges.data());
 
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, count);
+        // The base instance starts every per-instance attribute at this range.
+        glDrawArraysInstancedBaseInstance(GL_TRIANGLES, 0, 6, count,
+                                          static_cast<GLuint>(first));
     }
 
     // Depth-mask manually restored; blend state restored by
     // ScopedBlendState on function exit (R4).
     glDepthMask(GL_TRUE);
+}
+
+GLuint ParticleRenderer::getInstancePositionBuffer() const
+{
+    return m_instancePositionVbo;
 }
 
 void ParticleRenderer::renderGPU(

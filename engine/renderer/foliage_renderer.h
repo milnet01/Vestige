@@ -186,6 +186,11 @@ private:
     GLuint m_instanceVbo = 0;
     int m_instanceCapacity = 0;
     int m_instanceCursor = 0;   ///< First instance no upload has written since the last discard.
+    // Ring traffic since init, logged at shutdown. Divided by the run's frame
+    // count, wraps show whether the ring holds a frame or one upload (3D_E-1222).
+    long long m_ringUploads = 0;
+    long long m_ringWraps = 0;
+    long long m_ringGrows = 0;
 
     // Per-type procedural textures (typeId → GL texture handle)
     std::unordered_map<uint32_t, GLuint> m_typeTextures;

@@ -2891,6 +2891,11 @@ CascadedShadowMap* Renderer::getCascadedShadowMap() const
     return m_cascadedShadowMap.get();
 }
 
+const InstanceBuffer* Renderer::getInstanceBuffer() const
+{
+    return m_instanceBuffer.get();
+}
+
 void Renderer::setFoliageShadowCaster(FoliageRenderer* foliageRenderer,
                                        FoliageManager* foliageManager)
 {
@@ -3129,8 +3134,18 @@ void Renderer::buildInstanceBatches(
         const bool mirrored = isMirrored(item.worldMatrix);
         const BatchKey key{item.mesh, item.material, mirrored};
         auto it = isSkinnedOrMorphed ? m_batchIndexMap.end() : m_batchIndexMap.find(key);
+        // 3D_E-1210: the point-shadow faces cull whole batches by these bounds.
+        // An item with no bounds is drawn everywhere, as the cascade cull does.
+        const bool itemUnbounded = (item.worldBounds.getSize() == glm::vec3(0.0f));
         if (it != m_batchIndexMap.end())
         {
+            InstanceBatch& existing = m_instanceBatches[it->second];
+            existing.unbounded = existing.unbounded || itemUnbounded;
+            if (!itemUnbounded)
+            {
+                existing.bounds.min = glm::min(existing.bounds.min, item.worldBounds.min);
+                existing.bounds.max = glm::max(existing.bounds.max, item.worldBounds.max);
+            }
             m_instanceBatches[it->second].modelMatrices.push_back(item.worldMatrix);
             m_instanceBatches[it->second].prevModelMatrices.push_back(prevModel);
             m_instanceBatches[it->second].boneMatrixPtrs.push_back(item.boneMatrices);
@@ -3153,6 +3168,8 @@ void Renderer::buildInstanceBatches(
                 m_instanceBatches[idx].mesh = item.mesh;
                 m_instanceBatches[idx].material = item.material;
                 m_instanceBatches[idx].mirrored = mirrored;
+                m_instanceBatches[idx].bounds = item.worldBounds;
+                m_instanceBatches[idx].unbounded = itemUnbounded;
                 m_instanceBatches[idx].modelMatrices.clear();
                 m_instanceBatches[idx].modelMatrices.push_back(item.worldMatrix);
                 m_instanceBatches[idx].prevModelMatrices.clear();
@@ -3172,6 +3189,8 @@ void Renderer::buildInstanceBatches(
                 batch.mesh = item.mesh;
                 batch.material = item.material;
                 batch.mirrored = mirrored;
+                batch.bounds = item.worldBounds;
+                batch.unbounded = itemUnbounded;
                 batch.modelMatrices.push_back(item.worldMatrix);
                 batch.prevModelMatrices.push_back(prevModel);
                 batch.boneMatrixPtrs.push_back(item.boneMatrices);
@@ -3672,13 +3691,13 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
                 m_sceneShader.setBool("u_hasBones", false);  // Instancing doesn't support skinning
 
                 // Upload instance matrices and bind to mesh VAO
-                m_instanceBuffer->upload(batch.modelMatrices);
-                batch.mesh->setupInstanceAttributes(m_instanceBuffer->getHandle());
+                const GLintptr at = m_instanceBuffer->upload(batch.modelMatrices);
+                batch.mesh->setupInstanceAttributes(m_instanceBuffer->getHandle(), at);
 
                 // Parallel previous-frame instance matrices for motion vectors (R1):
                 // upload to a second VBO bound at attribs 12-15.
-                m_prevInstanceBuffer->upload(batch.prevModelMatrices);
-                batch.mesh->setupPrevInstanceAttributes(m_prevInstanceBuffer->getHandle());
+                const GLintptr prevAt = m_prevInstanceBuffer->upload(batch.prevModelMatrices);
+                batch.mesh->setupPrevInstanceAttributes(m_prevInstanceBuffer->getHandle(), prevAt);
 
                 // Set a dummy u_model (unused but prevents warnings)
                 m_sceneShader.setMat4("u_model", batch.modelMatrices[0]);
@@ -4098,8 +4117,8 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
                 // already does this (see u_hasBones=false on its instanced
                 // branch); the shadow path did not.
                 m_shadowDepthShader.setBool("u_hasBones", false);
-                m_instanceBuffer->upload(batch.modelMatrices);
-                batch.mesh->setupInstanceAttributes(m_instanceBuffer->getHandle());
+                const GLintptr at = m_instanceBuffer->upload(batch.modelMatrices);
+                batch.mesh->setupInstanceAttributes(m_instanceBuffer->getHandle(), at);
 
                 batch.mesh->bind();
                 glDrawElementsInstanced(GL_TRIANGLES,
@@ -4217,6 +4236,30 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
     ScopedForwardZ forwardZ;  // reverse-Z is restored on function exit
     m_pointShadowDepthShader.use();
 
+    // Each instanced batch's matrices go up once, and all six faces of every
+    // light draw from that range (3D_E-1211). The reserve keeps every range
+    // valid until the last face: a wrap or growth part-way would drop the
+    // earlier ones.
+    m_pointShadowInstanceOffsets.assign(m_instanceBatchCount, 0);
+    if (m_instanceBuffer)
+    {
+        size_t instanced = 0;
+        for (size_t b = 0; b < m_instanceBatchCount; b++)
+        {
+            const size_t count = m_instanceBatches[b].modelMatrices.size();
+            if (count >= static_cast<size_t>(MIN_INSTANCE_BATCH_SIZE)) instanced += count;
+        }
+        m_instanceBuffer->reserve(instanced);
+        for (size_t b = 0; b < m_instanceBatchCount; b++)
+        {
+            const auto& matrices = m_instanceBatches[b].modelMatrices;
+            if (matrices.size() >= static_cast<size_t>(MIN_INSTANCE_BATCH_SIZE))
+            {
+                m_pointShadowInstanceOffsets[b] = m_instanceBuffer->upload(matrices);
+            }
+        }
+    }
+
     for (size_t s = 0; s < shadowCasters.size(); s++)
     {
         const PointLight& light = m_pointLights[static_cast<size_t>(shadowCasters[s])];
@@ -4239,10 +4282,18 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
             shadowMap->beginFace(face);
             m_pointShadowDepthShader.setMat4("u_lightSpaceMatrix",
                 shadowMap->getLightSpaceMatrix(face));
+            // Only batches this face can see (3D_E-1210). The six faces together
+            // reach the shadow map's far plane, so this also drops casters beyond it.
+            const FrustumPlanes facePlanes =
+                extractFrustumPlanes(shadowMap->getLightSpaceMatrix(face));
 
             for (size_t b = 0; b < m_instanceBatchCount; b++)
             {
                 const auto& batch = m_instanceBatches[b];
+                if (!batch.unbounded && !isAabbInFrustum(batch.bounds, facePlanes))
+                {
+                    continue;
+                }
                 int count = static_cast<int>(batch.modelMatrices.size());
                 // Phase 13 G1: bind this batch's albedo for the RSM flux term.
                 bindShadowFluxAlbedo(m_pointShadowDepthShader, batch.material);
@@ -4253,8 +4304,8 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
                     // skinned draw earlier in the loop leaves u_hasBones set.
                     m_pointShadowDepthShader.setBool("u_hasBones", false);
                     m_pointShadowDepthShader.setBool("u_useInstancing", true);
-                    m_instanceBuffer->upload(batch.modelMatrices);
-                    batch.mesh->setupInstanceAttributes(m_instanceBuffer->getHandle());
+                    batch.mesh->setupInstanceAttributes(m_instanceBuffer->getHandle(),
+                                                        m_pointShadowInstanceOffsets[b]);
 
                     batch.mesh->bind();
                     glDrawElementsInstanced(GL_TRIANGLES,

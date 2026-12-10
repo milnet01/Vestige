@@ -269,7 +269,7 @@ uint32_t Mesh::getIndexCount() const
     return m_indexCount;
 }
 
-void Mesh::setupInstanceAttributes(GLuint instanceVbo) const
+void Mesh::setupInstanceAttributes(GLuint instanceVbo, GLintptr offset) const
 {
     if (m_vao == 0)
     {
@@ -277,7 +277,7 @@ void Mesh::setupInstanceAttributes(GLuint instanceVbo) const
     }
 
     // Bind instance VBO to binding point 1 (binding point 0 is mesh vertex data)
-    glVertexArrayVertexBuffer(m_vao, 1, instanceVbo, 0, sizeof(glm::mat4));
+    glVertexArrayVertexBuffer(m_vao, 1, instanceVbo, offset, sizeof(glm::mat4));
     glVertexArrayBindingDivisor(m_vao, 1, 1);
 
     // mat4 = 4 x vec4, using locations 6-9
@@ -291,7 +291,7 @@ void Mesh::setupInstanceAttributes(GLuint instanceVbo) const
     }
 }
 
-void Mesh::setupPrevInstanceAttributes(GLuint prevInstanceVbo) const
+void Mesh::setupPrevInstanceAttributes(GLuint prevInstanceVbo, GLintptr offset) const
 {
     if (m_vao == 0)
     {
@@ -300,7 +300,7 @@ void Mesh::setupPrevInstanceAttributes(GLuint prevInstanceVbo) const
 
     // Previous-frame instance VBO on binding point 2 (0 = mesh verts, 1 = current
     // instance model). Locations 12-15 = the prev-model mat4 columns (motion vectors).
-    glVertexArrayVertexBuffer(m_vao, 2, prevInstanceVbo, 0, sizeof(glm::mat4));
+    glVertexArrayVertexBuffer(m_vao, 2, prevInstanceVbo, offset, sizeof(glm::mat4));
     glVertexArrayBindingDivisor(m_vao, 2, 1);
 
     for (int i = 0; i < 4; i++)

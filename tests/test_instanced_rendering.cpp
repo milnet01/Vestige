@@ -386,3 +386,24 @@ TEST_F(IndirectBufferCapacityTest, OneMoreCommandReusesAllThreeBuffers)
     buffer.upload();
     EXPECT_EQ(sizes(buffer), before);
 }
+
+// 3D_E-1157. Every instanced batch in a pass uploaded to offset 0 of one
+// buffer while the batch before it might still be drawing from there, which
+// makes radeonsi flush and wait. Each upload now claims its own range.
+class InstanceBufferRangeTest : public Vestige::Test::GLTestFixture {};
+
+TEST_F(InstanceBufferRangeTest, ASecondUploadLeavesTheFirstInPlace)
+{
+    const std::vector<glm::mat4> first(3, glm::mat4(1.0f));
+    const std::vector<glm::mat4> second(5, glm::mat4(2.0f));
+
+    InstanceBuffer buffer;
+    buffer.upload(first);
+    buffer.upload(second);
+
+    std::vector<glm::mat4> start(first.size());
+    glGetNamedBufferSubData(buffer.getHandle(), 0,
+                            static_cast<GLsizeiptr>(start.size() * sizeof(glm::mat4)),
+                            start.data());
+    EXPECT_EQ(start, first);
+}

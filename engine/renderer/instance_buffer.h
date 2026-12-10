@@ -14,6 +14,12 @@ namespace Vestige
 {
 
 /// @brief Manages a dynamic VBO for per-instance mat4 model matrices.
+///
+/// Each upload claims the next unused range rather than rewriting the start,
+/// so a draw still reading an earlier range is never overwritten: rewriting a
+/// range in use makes radeonsi flush and wait (3D_E-1157). Back at the start,
+/// the old contents are declared dead first, so the driver hands out fresh
+/// storage instead.
 class InstanceBuffer
 {
 public:
@@ -26,9 +32,19 @@ public:
     InstanceBuffer(InstanceBuffer&& other) noexcept;
     InstanceBuffer& operator=(InstanceBuffer&& other) noexcept;
 
-    /// @brief Uploads model matrices to the GPU buffer.
-    /// Reuses existing buffer capacity when possible.
-    void upload(const std::vector<glm::mat4>& matrices);
+    /// @brief Copies @p matrices into the next unused range of the buffer.
+    /// @return Byte offset of that range, for Mesh::setupInstanceAttributes.
+    ///         The handle may change too: read getHandle() after the upload.
+    GLintptr upload(const std::vector<glm::mat4>& matrices);
+
+    /// @brief Makes room for @p count more instances in one run, so that
+    ///        uploads totalling at most @p count neither wrap nor grow the
+    ///        buffer, and every range they return stays valid together.
+    ///        A pass that uploads first and draws later calls this first.
+    void reserve(size_t count);
+
+    /// @brief Instances claimed since the buffer last wrapped or grew.
+    size_t getCursor() const;
 
     /// @brief Fewest instances a buffer is ever allocated for.
     static constexpr size_t MIN_CAPACITY = 256;
@@ -50,6 +66,7 @@ private:
     GLuint m_vbo = 0;
     size_t m_instanceCount = 0;
     size_t m_capacity = 0;
+    size_t m_cursor = 0;  ///< First unclaimed instance.
 };
 
 } // namespace Vestige

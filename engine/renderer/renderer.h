@@ -554,6 +554,10 @@ public:
     /// @return Pointer to the CSM, or nullptr if not initialized.
     CascadedShadowMap* getCascadedShadowMap() const;
 
+    /// @brief The buffer instanced draws take their matrices from; tests read
+    ///        how many instances a pass uploaded (3D_E-1211).
+    const InstanceBuffer* getInstanceBuffer() const;
+
     /// @brief Supplies the GPU timer so renderScene can emit its own timer passes.
     /// @param gpuTimer Pointer to the engine's GpuTimer (must outlive Renderer), or
     ///        nullptr to disable timing.
@@ -624,6 +628,8 @@ public:
         std::vector<const std::vector<float>*> morphWeightPtrs;     ///< Parallel to modelMatrices (nullptr if no morphs)
         std::vector<const std::vector<glm::mat4>*> prevBoneMatrixPtrs;  ///< Parallel — previous-frame bone palette for animated motion vectors (Slice R2)
         std::vector<const std::vector<float>*> prevMorphWeightPtrs;     ///< Parallel — previous-frame morph weights (Slice R2)
+        AABB bounds;             ///< Union of the instances' world bounds (3D_E-1210)
+        bool unbounded = false;  ///< An instance has no bounds, so no cull may skip the batch
     };
 
     /// @brief Groups render items by (mesh, material, mirrored) for instanced drawing.
@@ -881,6 +887,9 @@ private:
     std::unique_ptr<InstanceBuffer> m_instanceBuffer;
     // Parallel previous-frame instance matrices for motion vectors (Slice R1).
     std::unique_ptr<InstanceBuffer> m_prevInstanceBuffer;
+    /// Where each instanced batch's matrices sit in m_instanceBuffer during
+    /// the point-shadow pass, by batch index (3D_E-1211).
+    std::vector<GLintptr> m_pointShadowInstanceOffsets;
 
     // Multi-Draw Indirect (MDI). CPU-side frustum culling happens in scene
     // gather; per-instance GPU culling is future work for a later

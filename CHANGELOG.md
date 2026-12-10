@@ -25,6 +25,21 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-10 Changed — instanced draws stop rewriting one buffer spot, and point-light shadows skip work (review 2026-12-03, batch 6)
+
+- **Instanced draws each take their own part of the instance buffer**
+  instead of rewriting its start while the draw before may still be
+  reading it, which can make AMD's driver stop and wait (3D_E-1157).
+- **Particle emitters do the same**: each emitter's particles go into
+  their own part of the particle buffers (3D_E-1208).
+- **Point-light shadows send each batch's positions once** rather than
+  once for each of the six cube faces (3D_E-1211), and **draw a batch only
+  into the faces that can see it** (3D_E-1210).
+- **The tree and vegetation renderers log their buffer reuse at exit**
+  (uploads, wraps back to the start, growths), so a run shows whether the
+  buffers are sized for a whole frame (3D_E-1222). On the meadow flythrough
+  (2026-12-10) they wrapped about once every 33 frames.
+
 ### 2026-12-08 Changed — less per-frame processor work and a pipelined probe bake (review 2026-12-03, batch 6)
 
 - **Vegetation no longer recounts every plant each frame.** Each 16 m

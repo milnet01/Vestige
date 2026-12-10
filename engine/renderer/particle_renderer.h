@@ -77,6 +77,10 @@ public:
                    int screenHeight = 0,
                    float cameraNear = 0.1f);
 
+    /// @brief The per-instance position buffer; tests read where each
+    ///        emitter's particles went (3D_E-1208).
+    GLuint getInstancePositionBuffer() const;
+
 private:
     void createQuadVao();
     void ensureInstanceBufferCapacity(int count);
@@ -99,6 +103,9 @@ private:
     GLuint m_instanceSizeVbo = 0;
     GLuint m_instanceAgeVbo = 0;    // normalizedAge for soft particles
     int m_instanceBufferCapacity = 0;
+    /// First unclaimed instance. Each emitter takes the next range, so it never
+    /// overwrites one an earlier draw may still be reading (3D_E-1208).
+    int m_instanceCursor = 0;
 
     // Texture cache (path → GL texture ID)
     std::unordered_map<std::string, std::unique_ptr<Texture>> m_textureCache;
