@@ -1456,7 +1456,8 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
 
                 if (isHdr)
                 {
-                    m_hdriViewerPanel.openHdri(pendingPath, m_resourceManager);
+                    m_hdriViewerPanel.openHdri(pendingPath, m_resourceManager,
+                        renderer ? renderer->equirectConverter() : nullptr);
                 }
                 else
                 {

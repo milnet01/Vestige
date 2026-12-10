@@ -103,7 +103,8 @@ void HdriViewerPanel::cleanup()
 // Open HDRI
 // ============================================================================
 
-void HdriViewerPanel::openHdri(const std::string& path, ResourceManager* resources)
+void HdriViewerPanel::openHdri(const std::string& path, ResourceManager* resources,
+                               const EquirectToCubemap* converter)
 {
     m_hdriPath = path;
     m_open = true;
@@ -131,7 +132,7 @@ void HdriViewerPanel::openHdri(const std::string& path, ResourceManager* resourc
 
     // Convert to cubemap for skybox preview
     m_previewSkybox = std::make_unique<Skybox>();
-    if (!m_previewSkybox->loadEquirectangular(path))
+    if (!m_previewSkybox->loadEquirectangular(path, converter))
     {
         Logger::warning("[HdriViewer] Failed to convert HDRI to cubemap: " + path);
         m_previewSkybox.reset();

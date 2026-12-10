@@ -450,6 +450,13 @@ bool Renderer::loadShaders(const std::string& assetPath)
         return false;
     }
 
+    // HDRI sky conversion on the GPU (3D_E-1190). Optional: without it the
+    // skybox converts on the CPU.
+    if (!m_equirectToCubemap.init(assetPath + "/shaders/equirect_to_cubemap.comp.glsl"))
+    {
+        Logger::warning("Equirect-to-cubemap shader failed to load; HDRI skies convert on the CPU");
+    }
+
     // Load SDSM depth reduction compute shader
     m_depthReducer = std::make_unique<DepthReducer>();
     std::string depthReducePath = assetPath + "/shaders/depth_reduce.comp.glsl";
@@ -2464,7 +2471,7 @@ bool Renderer::loadSkyboxHDRI(const std::string& path)
         return false;
     }
 
-    if (!m_skybox->loadEquirectangular(path))
+    if (!m_skybox->loadEquirectangular(path, equirectConverter()))
     {
         return false;
     }

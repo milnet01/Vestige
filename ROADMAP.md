@@ -12029,7 +12029,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1190] **HDRI sky conversion to a cubemap runs on the graphics card, not a processor loop.**
+- ✅ [3D_E-1190] **HDRI sky conversion to a cubemap runs on the graphics card, not a processor loop.**
   Review type: Codebase. Finding C-140 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/skybox.cpp:298.
@@ -12041,6 +12041,14 @@ until every batch is done.
   Fix: Do the conversion in a shader pass, keeping the size cap and
   value clamping.
   Done when: a test fails before the fix and passes after.
+  2026-12-10: CPU / GPU placement: GPU (compute shader
+  equirect_to_cubemap.comp.glsl via EquirectToCubemap) — data-parallel
+  per texel, about 116 ms single-threaded on the CPU for the 2K
+  Tabernacle sky. The CPU loop stays as fallback and as the reference,
+  pinned by EquirectToCubemapTest (parity within 1/64 on llvmpipe and
+  the RX 6600; red with +X flipped in the shader). The test also found
+  and fixed a zenith-row blend in the CPU loop and an undefined
+  atan(0,0) at the poles.
   **Layman:** Loading a scene with an HDRI sky takes longer than it should.
   Kind: perf.
   Source: full-review-2026-12-03.

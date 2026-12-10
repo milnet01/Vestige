@@ -79,6 +79,7 @@ set(ENGINE_SOURCES
     input/input_bindings_wire.cpp
     renderer/instance_buffer.cpp
     renderer/readback_queue.cpp
+    renderer/equirect_to_cubemap.cpp
     renderer/environment_map.cpp
     renderer/ibl_capture_sequence.cpp
     renderer/ibl_prefilter.cpp

@@ -43,7 +43,8 @@ public:
     /// @brief Opens an HDRI file for viewing.
     /// @param path File path to the equirectangular HDRI image.
     /// @param resources ResourceManager for texture loading.
-    void openHdri(const std::string& path, ResourceManager* resources);
+    void openHdri(const std::string& path, ResourceManager* resources,
+                  const EquirectToCubemap* converter = nullptr);
 
     /// @brief Releases GPU resources.
     void cleanup();

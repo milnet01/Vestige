@@ -13,6 +13,8 @@
 namespace Vestige
 {
 
+class EquirectToCubemap;
+
 /// @brief Renders a skybox using either a cubemap texture or a procedural gradient.
 class Skybox
 {
@@ -29,10 +31,13 @@ public:
     /// @return True if all faces loaded successfully.
     bool loadCubemap(const std::vector<std::string>& faces);
 
-    /// @brief Loads an equirectangular HDR/LDR image and converts to cubemap on CPU.
+    /// @brief Loads an equirectangular HDR/LDR image and converts it to a cubemap.
     /// @param path File path to equirectangular image (.hdr, .jpg, .png, etc.).
+    /// @param converter Converts on the GPU when given and ready; otherwise a
+    ///        CPU loop converts.
     /// @return True if loaded and converted successfully.
-    bool loadEquirectangular(const std::string& path);
+    bool loadEquirectangular(const std::string& path,
+                             const EquirectToCubemap* converter = nullptr);
 
     /// @brief True when an equirect of this size can be converted: at least 1x2,
     ///        each side at most 16384, and at most 8192x4096 pixels in all.

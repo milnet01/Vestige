@@ -25,6 +25,7 @@
 #include <cstdint>
 #include "renderer/instance_buffer.h"
 #include "renderer/readback_queue.h"
+#include "renderer/equirect_to_cubemap.h"
 #include "renderer/light_probe_manager.h"
 #include "renderer/sh_probe_grid.h"
 #include "renderer/environment_map.h"
@@ -180,6 +181,12 @@ public:
     /// @param path File path to equirectangular image (.hdr, .jpg, .png, etc.).
     /// @return True if loaded and IBL regenerated successfully.
     bool loadSkyboxHDRI(const std::string& path);
+
+    /// @brief The GPU sky converter, or nullptr when its shader did not load.
+    const EquirectToCubemap* equirectConverter() const
+    {
+        return m_equirectToCubemap.isReady() ? &m_equirectToCubemap : nullptr;
+    }
 
     /// @brief Gets the light probe manager for adding/configuring probes.
     LightProbeManager* getLightProbeManager() const { return m_lightProbeManager.get(); }
@@ -758,6 +765,7 @@ private:
 
     // Skybox
     std::unique_ptr<Skybox> m_skybox;
+    EquirectToCubemap m_equirectToCubemap;  // HDRI sky conversion on the GPU
 
     // Light probes
     std::unique_ptr<LightProbeManager> m_lightProbeManager;

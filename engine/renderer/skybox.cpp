@@ -4,6 +4,7 @@
 /// @file skybox.cpp
 /// @brief Skybox implementation.
 #include "renderer/skybox.h"
+#include "renderer/equirect_to_cubemap.h"
 #include "profiler/run_inputs.h"
 #include "core/logger.h"
 
@@ -11,6 +12,7 @@
 
 #include <stb_image.h>
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <system_error>
@@ -206,7 +208,198 @@ bool Skybox::equirectSizeAcceptable(int width, int height)
         && static_cast<long long>(width) * static_cast<long long>(height) <= MAX_PIXELS;
 }
 
-bool Skybox::loadEquirectangular(const std::string& path)
+namespace
+{
+
+/// Creates the cubemap both paths fill. RGBA16F, not RGB16F: a compute
+/// shader can write RGBA16F, and RGB16F is no image format.
+GLuint createSkyCubemap(int faceSize)
+{
+    GLuint cubemap = 0;
+    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &cubemap);
+    glTextureStorage2D(cubemap, 1, GL_RGBA16F, faceSize, faceSize);
+    return cubemap;
+}
+
+/// Converts on the CPU. Used when no GPU converter is ready, and the
+/// reference equirect_to_cubemap.comp.glsl is tested against (3D_E-1190).
+GLuint buildCubemapOnCpu(const float* hdrData, const unsigned char* ldrData,
+                         int width, int height, int faceSize)
+{
+    const GLuint newCubemap = createSkyCubemap(faceSize);
+
+    // Convert each cubemap face
+    std::vector<float> faceData(static_cast<size_t>(faceSize * faceSize * 3));
+    constexpr float PI = 3.14159265358979323846f;
+
+    for (int face = 0; face < 6; face++)
+    {
+        for (int y = 0; y < faceSize; y++)
+        {
+            for (int x = 0; x < faceSize; x++)
+            {
+                // Convert pixel to normalized [-1, 1] face coordinates
+                float u = (2.0f * (static_cast<float>(x) + 0.5f)
+                           / static_cast<float>(faceSize)) - 1.0f;
+                float v = (2.0f * (static_cast<float>(y) + 0.5f)
+                           / static_cast<float>(faceSize)) - 1.0f;
+
+                // Map to 3D direction based on cubemap face.
+                // OpenGL cubemap convention (sc/tc from spec table 8.19):
+                //   +X: sc=-z, tc=-y    -X: sc=+z, tc=-y
+                //   +Y: sc=+x, tc=+z    -Y: sc=+x, tc=-z
+                //   +Z: sc=+x, tc=-y    -Z: sc=-x, tc=-y
+                // u maps to sc direction, -v maps to tc (v increases bottom→top
+                // in GL texture, but tc=-y means positive y is at the bottom).
+                glm::vec3 dir;
+                switch (face)
+                {
+                    case 0: dir = glm::vec3( 1.0f,   -v,   -u); break; // +X
+                    case 1: dir = glm::vec3(-1.0f,   -v,    u); break; // -X
+                    case 2: dir = glm::vec3(    u, 1.0f,    v); break; // +Y
+                    case 3: dir = glm::vec3(    u, -1.0f,  -v); break; // -Y
+                    case 4: dir = glm::vec3(    u,   -v, 1.0f); break; // +Z
+                    case 5: dir = glm::vec3(   -u,   -v, -1.0f); break; // -Z
+                }
+                dir = glm::normalize(dir);
+
+                // Convert direction to equirectangular UV
+                float phi = std::atan2(dir.z, dir.x);      // [-PI, PI]
+                float theta = std::asin(glm::clamp(dir.y, -1.0f, 1.0f)); // [-PI/2, PI/2]
+
+                float eu = phi / (2.0f * PI) + 0.5f;       // [0, 1]
+                // Invert: up (theta=+PI/2) → ev=0 (top of image = sky)
+                //         down (theta=-PI/2) → ev=1 (bottom = ground)
+                float ev = 0.5f - theta / PI;               // [0, 1]
+
+                // Bilinear sample from equirect source
+                float sx = eu * static_cast<float>(width) - 0.5f;
+                float sy = ev * static_cast<float>(height) - 0.5f;
+
+                int ix = static_cast<int>(std::floor(sx));
+                int iy = static_cast<int>(std::floor(sy));
+                float fx = sx - static_cast<float>(ix);
+                float fy = sy - static_cast<float>(iy);
+
+                // Horizontal wrap, vertical clamp. The lower row comes from
+                // the unclamped one: above the top row's centre both rows
+                // are row 0, as CLAMP_TO_EDGE samples (3D_E-1190).
+                ix = ((ix % width) + width) % width;
+                int ix1 = (ix + 1) % width;
+                int iy1 = glm::clamp(iy + 1, 0, height - 1);
+                iy = glm::clamp(iy, 0, height - 1);
+
+                glm::vec3 color;
+                if (hdrData)
+                {
+                    auto sample = [&](int px, int py) -> glm::vec3
+                    {
+                        int idx = (py * width + px) * 3;
+                        return glm::vec3(hdrData[idx], hdrData[idx + 1], hdrData[idx + 2]);
+                    };
+                    glm::vec3 c00 = sample(ix, iy);
+                    glm::vec3 c10 = sample(ix1, iy);
+                    glm::vec3 c01 = sample(ix, iy1);
+                    glm::vec3 c11 = sample(ix1, iy1);
+                    color = glm::mix(glm::mix(c00, c10, fx), glm::mix(c01, c11, fx), fy);
+                }
+                else
+                {
+                    auto sample = [&](int px, int py) -> glm::vec3
+                    {
+                        int idx = (py * width + px) * 3;
+                        return glm::vec3(ldrData[idx], ldrData[idx + 1], ldrData[idx + 2])
+                               / 255.0f;
+                    };
+                    glm::vec3 c00 = sample(ix, iy);
+                    glm::vec3 c10 = sample(ix1, iy);
+                    glm::vec3 c01 = sample(ix, iy1);
+                    glm::vec3 c11 = sample(ix1, iy1);
+                    color = glm::mix(glm::mix(c00, c10, fx), glm::mix(c01, c11, fx), fy);
+                }
+
+                // Keep the sun's full radiance for the visible sky (3D_E-0772);
+                // the IBL capture applies IBL_MAX_RADIANCE itself. The upper
+                // bound is a half float's largest finite value, so no texel
+                // becomes inf.
+                constexpr float HALF_FLOAT_MAX = 65504.0f;
+                color = glm::clamp(color, glm::vec3(0.0f), glm::vec3(HALF_FLOAT_MAX));
+
+                size_t outIdx = static_cast<size_t>((y * faceSize + x) * 3);
+                faceData[outIdx + 0] = color.r;
+                faceData[outIdx + 1] = color.g;
+                faceData[outIdx + 2] = color.b;
+            }
+        }
+
+        glTextureSubImage3D(newCubemap, 0, 0, 0, face,
+                            faceSize, faceSize, 1, GL_RGB, GL_FLOAT, faceData.data());
+    }
+
+    return newCubemap;
+}
+
+/// Converts on the GPU: uploads the image as a texture and runs
+/// EquirectToCubemap on it. Returns 0 when GL reports an error, such as
+/// running out of memory for a large sky, so the caller can use the CPU.
+GLuint buildCubemapOnGpu(const float* hdrData, const unsigned char* ldrData,
+                         int width, int height, int faceSize,
+                         const EquirectToCubemap& converter)
+{
+    // Errors raised before this call are not this conversion's; report them.
+    for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+    {
+        Logger::warning("Skybox: GL error " + std::to_string(error)
+            + " pending before the GPU sky conversion");
+    }
+
+    GLuint source = 0;
+    glCreateTextures(GL_TEXTURE_2D, 1, &source);
+    glTextureStorage2D(source, 1, hdrData ? GL_RGB32F : GL_RGB8, width, height);
+
+    // An RGB8 row of an odd width is not a multiple of 4 bytes.
+    GLint previousAlignment = 4;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    if (hdrData)
+    {
+        glTextureSubImage2D(source, 0, 0, 0, width, height, GL_RGB, GL_FLOAT, hdrData);
+    }
+    else
+    {
+        glTextureSubImage2D(source, 0, 0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, ldrData);
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
+
+    // Wrap across the left and right edges, clamp at the poles: the CPU
+    // loop's sampling.
+    glTextureParameteri(source, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTextureParameteri(source, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTextureParameteri(source, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTextureParameteri(source, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    const GLuint newCubemap = createSkyCubemap(faceSize);
+    converter.convert(source, newCubemap, faceSize);
+    glDeleteTextures(1, &source);
+
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR)
+    {
+        Logger::warning("Skybox: GPU sky conversion failed (GL error "
+            + std::to_string(error) + "); converting on the CPU");
+        while (glGetError() != GL_NO_ERROR)
+        {
+        }
+        glDeleteTextures(1, &newCubemap);
+        return 0;
+    }
+    return newCubemap;
+}
+
+} // namespace
+
+bool Skybox::loadEquirectangular(const std::string& path,
+                                 const EquirectToCubemap* converter)
 {
     // AUDIT M26: cap on-disk equirect size before handing off to stb_image.
     // A hostile 10 GB HDR header would otherwise drive stbi into multi-GB
@@ -292,122 +485,26 @@ bool Skybox::loadEquirectangular(const std::string& path)
     // Cap at 1024 to keep memory/time reasonable
     int faceSize = std::min(height / 2, 1024);
 
+    const bool onGpu = converter != nullptr && converter->isReady();
     Logger::info("Converting equirectangular " + std::to_string(width) + "x"
         + std::to_string(height) + (isHdr ? " HDR" : " LDR") + " to "
-        + std::to_string(faceSize) + "x" + std::to_string(faceSize) + " cubemap");
+        + std::to_string(faceSize) + "x" + std::to_string(faceSize) + " cubemap"
+        + (onGpu ? " on the GPU" : " on the CPU"));
 
     // Build the new cubemap on the side; the old one is deleted only once the
     // new one is complete.
-    GLuint newCubemap = 0;
-
-    // Create cubemap with HDR internal format (even for LDR input, for IBL quality)
-    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &newCubemap);
-    glTextureStorage2D(newCubemap, 1, GL_RGB16F, faceSize, faceSize);
-
-    // Convert each cubemap face
-    std::vector<float> faceData(static_cast<size_t>(faceSize * faceSize * 3));
-    constexpr float PI = 3.14159265358979323846f;
-
-    for (int face = 0; face < 6; face++)
+    // On the GPU path the time covers the upload and queuing the work, not
+    // the GPU's run of it.
+    const auto convertStart = std::chrono::steady_clock::now();
+    GLuint newCubemap = onGpu
+        ? buildCubemapOnGpu(hdrData, ldrData, width, height, faceSize, *converter)
+        : 0;
+    if (newCubemap == 0)
     {
-        for (int y = 0; y < faceSize; y++)
-        {
-            for (int x = 0; x < faceSize; x++)
-            {
-                // Convert pixel to normalized [-1, 1] face coordinates
-                float u = (2.0f * (static_cast<float>(x) + 0.5f)
-                           / static_cast<float>(faceSize)) - 1.0f;
-                float v = (2.0f * (static_cast<float>(y) + 0.5f)
-                           / static_cast<float>(faceSize)) - 1.0f;
-
-                // Map to 3D direction based on cubemap face.
-                // OpenGL cubemap convention (sc/tc from spec table 8.19):
-                //   +X: sc=-z, tc=-y    -X: sc=+z, tc=-y
-                //   +Y: sc=+x, tc=+z    -Y: sc=+x, tc=-z
-                //   +Z: sc=+x, tc=-y    -Z: sc=-x, tc=-y
-                // u maps to sc direction, -v maps to tc (v increases bottom→top
-                // in GL texture, but tc=-y means positive y is at the bottom).
-                glm::vec3 dir;
-                switch (face)
-                {
-                    case 0: dir = glm::vec3( 1.0f,   -v,   -u); break; // +X
-                    case 1: dir = glm::vec3(-1.0f,   -v,    u); break; // -X
-                    case 2: dir = glm::vec3(    u, 1.0f,    v); break; // +Y
-                    case 3: dir = glm::vec3(    u, -1.0f,  -v); break; // -Y
-                    case 4: dir = glm::vec3(    u,   -v, 1.0f); break; // +Z
-                    case 5: dir = glm::vec3(   -u,   -v, -1.0f); break; // -Z
-                }
-                dir = glm::normalize(dir);
-
-                // Convert direction to equirectangular UV
-                float phi = std::atan2(dir.z, dir.x);      // [-PI, PI]
-                float theta = std::asin(glm::clamp(dir.y, -1.0f, 1.0f)); // [-PI/2, PI/2]
-
-                float eu = phi / (2.0f * PI) + 0.5f;       // [0, 1]
-                // Invert: up (theta=+PI/2) → ev=0 (top of image = sky)
-                //         down (theta=-PI/2) → ev=1 (bottom = ground)
-                float ev = 0.5f - theta / PI;               // [0, 1]
-
-                // Bilinear sample from equirect source
-                float sx = eu * static_cast<float>(width) - 0.5f;
-                float sy = ev * static_cast<float>(height) - 0.5f;
-
-                int ix = static_cast<int>(std::floor(sx));
-                int iy = static_cast<int>(std::floor(sy));
-                float fx = sx - static_cast<float>(ix);
-                float fy = sy - static_cast<float>(iy);
-
-                // Horizontal wrap, vertical clamp
-                ix = ((ix % width) + width) % width;
-                iy = glm::clamp(iy, 0, height - 1);
-                int ix1 = (ix + 1) % width;
-                int iy1 = glm::clamp(iy + 1, 0, height - 1);
-
-                glm::vec3 color;
-                if (hdrData)
-                {
-                    auto sample = [&](int px, int py) -> glm::vec3
-                    {
-                        int idx = (py * width + px) * 3;
-                        return glm::vec3(hdrData[idx], hdrData[idx + 1], hdrData[idx + 2]);
-                    };
-                    glm::vec3 c00 = sample(ix, iy);
-                    glm::vec3 c10 = sample(ix1, iy);
-                    glm::vec3 c01 = sample(ix, iy1);
-                    glm::vec3 c11 = sample(ix1, iy1);
-                    color = glm::mix(glm::mix(c00, c10, fx), glm::mix(c01, c11, fx), fy);
-                }
-                else
-                {
-                    auto sample = [&](int px, int py) -> glm::vec3
-                    {
-                        int idx = (py * width + px) * 3;
-                        return glm::vec3(ldrData[idx], ldrData[idx + 1], ldrData[idx + 2])
-                               / 255.0f;
-                    };
-                    glm::vec3 c00 = sample(ix, iy);
-                    glm::vec3 c10 = sample(ix1, iy);
-                    glm::vec3 c01 = sample(ix, iy1);
-                    glm::vec3 c11 = sample(ix1, iy1);
-                    color = glm::mix(glm::mix(c00, c10, fx), glm::mix(c01, c11, fx), fy);
-                }
-
-                // Keep the sun's full radiance for the visible sky (3D_E-0772);
-                // the IBL capture applies IBL_MAX_RADIANCE itself. The upper
-                // bound is RGB16F's largest finite value, so no texel becomes inf.
-                constexpr float HALF_FLOAT_MAX = 65504.0f;
-                color = glm::clamp(color, glm::vec3(0.0f), glm::vec3(HALF_FLOAT_MAX));
-
-                size_t outIdx = static_cast<size_t>((y * faceSize + x) * 3);
-                faceData[outIdx + 0] = color.r;
-                faceData[outIdx + 1] = color.g;
-                faceData[outIdx + 2] = color.b;
-            }
-        }
-
-        glTextureSubImage3D(newCubemap, 0, 0, 0, face,
-                            faceSize, faceSize, 1, GL_RGB, GL_FLOAT, faceData.data());
+        newCubemap = buildCubemapOnCpu(hdrData, ldrData, width, height, faceSize);
     }
+    const double convertMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - convertStart).count();
 
     if (hdrData) stbi_image_free(hdrData);
     if (ldrData) stbi_image_free(ldrData);
@@ -425,7 +522,8 @@ bool Skybox::loadEquirectangular(const std::string& path)
     m_cubemapTexture = newCubemap;
     m_hasTexture = true;
     Logger::info("Equirectangular map loaded and converted to cubemap ("
-        + std::to_string(faceSize) + "x" + std::to_string(faceSize) + ")");
+        + std::to_string(faceSize) + "x" + std::to_string(faceSize) + ") in "
+        + std::to_string(static_cast<int>(convertMs + 0.5)) + " ms");
     return true;
 }
 

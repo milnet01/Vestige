@@ -43,6 +43,17 @@ may change any interface without notice.
   It reads back the scene's brightness only once the graphics card has
   finished copying it, and until then keeps the exposure it has
   (3D_E-1218). Auto-exposure is off by default; F10 turns it on.
+- **An HDRI sky is converted to a cubemap on the graphics card**, both when
+  a scene loads and in the editor's HDRI viewer (3D_E-1190). The processor
+  loop it replaces took about 116 ms for the Tabernacle's 2048x1024 sky
+  (a rough single-core timing on a busy machine, 2026-12-10). The loop
+  stays as the fallback when the shader cannot load or the graphics card
+  reports an error, and a test holds the two to the same picture on
+  llvmpipe and the RX 6600. The sky cubemap now stores four channels
+  instead of three, a third more memory (about 3 MB for a 512-pixel sky).
+- **The texels looking straight up at an HDRI sky's zenith no longer blend
+  in the image's second row** (3D_E-1190). The new test found this in the
+  processor loop.
 
 ### 2026-12-08 Changed — less per-frame processor work and a pipelined probe bake (review 2026-12-03, batch 6)
 
