@@ -24,6 +24,7 @@
 #include "renderer/fog.h"
 #include <cstdint>
 #include "renderer/instance_buffer.h"
+#include "renderer/readback_queue.h"
 #include "renderer/light_probe_manager.h"
 #include "renderer/sh_probe_grid.h"
 #include "renderer/environment_map.h"
@@ -868,9 +869,14 @@ private:
     GLuint m_bloomFbo = 0;             // FBO reused for each mip level
     // Auto-exposure luminance (separate from bloom — reads unthresholded scene)
     GLuint m_luminanceTexture = 0;     // Small texture with mipmaps for averaging
-    GLuint m_luminancePbo[2] = {0, 0}; // Double-buffered PBO for async GPU→CPU readback
-    int m_pboWriteIndex = 0;           // Which PBO to write into this frame
-    bool m_pboReady = false;           // True after first frame's PBO has been filled
+    // GPU→CPU readback ring: a slot is mapped only after its fence has
+    // signalled, so the map never waits on the GPU (3D_E-1218).
+    void releaseLuminanceReadbacks();  // deletes pending fences, empties the ring
+    static constexpr int LUMINANCE_READBACK_SLOTS = 3;
+    GLuint m_luminancePbo[LUMINANCE_READBACK_SLOTS] = {};
+    GLsync m_luminanceFence[LUMINANCE_READBACK_SLOTS] = {};
+    ReadbackQueue m_luminanceQueue{LUMINANCE_READBACK_SLOTS};
+    bool m_luminanceWaitFailedLogged = false;
     int m_bloomMipWidths[BLOOM_MIP_COUNT] = {};
     int m_bloomMipHeights[BLOOM_MIP_COUNT] = {};
     bool m_bloomEnabled = true;

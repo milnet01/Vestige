@@ -12547,7 +12547,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1218] **Find out whether auto-exposure readback makes the processor wait for the graphics card.**
+- ✅ [3D_E-1218] **Find out whether auto-exposure readback makes the processor wait for the graphics card.**
   Review type: Codebase. Finding U-P04-4 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/renderer.cpp:1286.
@@ -12565,6 +12565,12 @@ until every batch is done.
   it on), so the readback did not run in the timed flythroughs and
   nothing was measured. A run needs auto-exposure on, e.g. a scripted
   F10 press.
+  2026-12-10: fixed without a timing run. The readback is a three-slot
+  ring with a fence per slot; a slot is mapped only after its fence has
+  signalled, and no copy is issued while all three are in flight
+  (ReadbackQueue). Turning auto-exposure back on drops copies from
+  before. Tests: ReadbackQueueTest (red with the fence check removed),
+  AutoExposureReadbackTest (stale-copy test red without the drop).
   **Layman:** If it waits, the processor stalls every frame while auto-exposure is on.
   Kind: investigate.
   Source: full-review-2026-12-03.

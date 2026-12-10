@@ -39,6 +39,10 @@ may change any interface without notice.
   (uploads, wraps back to the start, growths), so a run shows whether the
   buffers are sized for a whole frame (3D_E-1222). On the meadow flythrough
   (2026-12-10) they wrapped about once every 33 frames.
+- **Auto-exposure never makes the processor wait for the graphics card.**
+  It reads back the scene's brightness only once the graphics card has
+  finished copying it, and until then keeps the exposure it has
+  (3D_E-1218). Auto-exposure is off by default; F10 turns it on.
 
 ### 2026-12-08 Changed — less per-frame processor work and a pipelined probe bake (review 2026-12-03, batch 6)
 

@@ -15,6 +15,7 @@ add_executable(vestige_tests
     test_skybox_hdr_range.cpp
     test_skybox_cubemap_load.cpp
     test_skybox_equirect_size.cpp
+    test_readback_queue.cpp
     test_color_grading_parity.cpp
     test_subsurface_parity.cpp
     test_foliage_translucency.cpp

@@ -253,9 +253,10 @@ Renderer::~Renderer()
     {
         glDeleteTextures(1, &m_luminanceTexture);
     }
+    releaseLuminanceReadbacks();
     if (m_luminancePbo[0] != 0)
     {
-        glDeleteBuffers(2, m_luminancePbo);
+        glDeleteBuffers(LUMINANCE_READBACK_SLOTS, m_luminancePbo);
     }
     if (m_outlineStencilRbo != 0)
     {
@@ -667,15 +668,13 @@ void Renderer::initFramebuffers(int width, int height, int msaaSamples)
         glTextureParameteri(m_luminanceTexture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
 
-    // Async PBO readback for auto-exposure (DSA, avoids GPU→CPU sync stall)
-    glCreateBuffers(2, m_luminancePbo);
-    for (int i = 0; i < 2; i++)
+    // Async PBO readback ring for auto-exposure (DSA, fenced: never stalls)
+    glCreateBuffers(LUMINANCE_READBACK_SLOTS, m_luminancePbo);
+    for (GLuint pbo : m_luminancePbo)
     {
-        glNamedBufferStorage(m_luminancePbo[i], 3 * sizeof(float), nullptr,
-                             GL_MAP_READ_BIT);
+        glNamedBufferStorage(pbo, 3 * sizeof(float), nullptr, GL_MAP_READ_BIT);
     }
-    m_pboWriteIndex = 0;
-    m_pboReady = false;
+    releaseLuminanceReadbacks();
 
     // Resolved depth FBO (for SSAO — depth-only, sampleable texture)
     FramebufferConfig depthResolveConfig;
@@ -1281,16 +1280,31 @@ void Renderer::endFrame(float deltaTime)
         // Generate mipmaps — hardware averages down to 1x1
         glGenerateTextureMipmap(m_luminanceTexture);
 
-        // Async readback: issue glGetTextureImage into a PBO (non-blocking DMA transfer)
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, m_luminancePbo[m_pboWriteIndex]);
-        glGetTextureImage(m_luminanceTexture, 8, GL_RGB, GL_FLOAT,
-                          3 * static_cast<GLsizei>(sizeof(float)), nullptr);
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-
-        // Read from the OTHER PBO (filled 1-2 frames ago — data is ready)
-        if (m_pboReady)
+        // Take the newest copy whose fence has signalled; a copy still in
+        // flight is left for a later frame instead of waited on. The poll
+        // needs no flush bit: each frame's buffer swap flushes the fence.
+        // The callback deletes the fence of each slot it reports finished.
+        const int readIndex = m_luminanceQueue.takeFinished([this](int slot)
         {
-            int readIndex = 1 - m_pboWriteIndex;
+            const GLenum state = glClientWaitSync(m_luminanceFence[slot], 0, 0);
+            if (state == GL_WAIT_FAILED && !m_luminanceWaitFailedLogged)
+            {
+                Logger::warning("Auto-exposure: fence wait failed; "
+                                "exposure stops adapting");
+                m_luminanceWaitFailedLogged = true;
+            }
+            if (state != GL_ALREADY_SIGNALED && state != GL_CONDITION_SATISFIED)
+            {
+                return false;
+            }
+            glDeleteSync(m_luminanceFence[slot]);
+            m_luminanceFence[slot] = nullptr;
+            return true;
+        });
+
+        if (readIndex >= 0)
+        {
+            // A failed map skips this frame's update; the slot is free again.
             auto* data = static_cast<const float*>(
                 glMapNamedBufferRange(m_luminancePbo[readIndex], 0,
                                       3 * sizeof(float), GL_MAP_READ_BIT));
@@ -1323,9 +1337,17 @@ void Renderer::endFrame(float deltaTime)
             }
         }
 
-        // Swap PBO index for next frame
-        m_pboWriteIndex = 1 - m_pboWriteIndex;
-        m_pboReady = true;
+        // Queue this frame's copy, unless every slot is still in flight.
+        const int writeIndex = m_luminanceQueue.writeSlot();
+        if (writeIndex >= 0)
+        {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, m_luminancePbo[writeIndex]);
+            glGetTextureImage(m_luminanceTexture, 8, GL_RGB, GL_FLOAT,
+                              3 * static_cast<GLsizei>(sizeof(float)), nullptr);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            m_luminanceFence[writeIndex] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            m_luminanceQueue.markWritten();
+        }
 
         // Restore bloom FBO attachment to bloom texture mip 0
         glNamedFramebufferTexture(m_bloomFbo, GL_COLOR_ATTACHMENT0, m_bloomTexture, 0);
@@ -2083,8 +2105,26 @@ float Renderer::getExposure() const
 
 void Renderer::setAutoExposure(bool enabled)
 {
+    if (enabled && !m_autoExposure)
+    {
+        // Copies left from before it was turned off are stale.
+        releaseLuminanceReadbacks();
+    }
     m_autoExposure = enabled;
     Logger::debug(std::string("Auto-exposure: ") + (enabled ? "ON" : "OFF"));
+}
+
+void Renderer::releaseLuminanceReadbacks()
+{
+    for (GLsync& fence : m_luminanceFence)
+    {
+        if (fence != nullptr)
+        {
+            glDeleteSync(fence);
+            fence = nullptr;
+        }
+    }
+    m_luminanceQueue.clear();
 }
 
 bool Renderer::isAutoExposure() const
