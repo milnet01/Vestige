@@ -11,6 +11,11 @@
 /// copies a frame. The test renders a frame of two instanced planes with and
 /// without such a light, through the real Renderer, and counts the instances
 /// the frame claimed from the instance buffer: the light may add one copy.
+///
+/// 3D_E-1209 — a face whose light and casters have not changed since it was
+/// last drawn keeps its contents and is not drawn again. Tests that count a
+/// light's work therefore move the light a little each frame, so every face
+/// it reaches is drawn.
 #include "core/event_bus.h"
 #include "gl_test_fixture.h"
 #include "renderer/camera.h"
@@ -18,6 +23,7 @@
 #include "renderer/material.h"
 #include "renderer/mesh.h"
 #include "renderer/renderer.h"
+#include "renderer/texture.h"
 #include "scene/scene.h"
 
 #include <glm/glm.hpp>
@@ -26,6 +32,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 using Vestige::Test::GLTestFixture;
@@ -63,9 +70,11 @@ protected:
     }
 
     /// Two planes of one mesh and material (one instanced batch) two units
-    /// below the origin, with or without a shadow-casting point light at
-    /// @p lightPos. No sun, so no cascade pass.
-    SceneRenderData twoPlanes(bool withShadowLight, const glm::vec3& lightPos) const
+    /// below the origin, the first shifted by @p shift along X, with or
+    /// without a shadow-casting point light at @p lightPos. No sun, so no
+    /// cascade pass.
+    SceneRenderData twoPlanes(bool withShadowLight, const glm::vec3& lightPos,
+                              float shift = 0.0f) const
     {
         SceneRenderData data;
         for (int i = 0; i < 2; ++i)
@@ -73,7 +82,8 @@ protected:
             SceneRenderData::RenderItem item{};
             item.mesh = m_plane.get();
             item.material = &m_material;
-            item.worldMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.5f * i - 0.25f, -2.0f, 0.0f));
+            const float x = 0.5f * i - 0.25f + (i == 0 ? shift : 0.0f);
+            item.worldMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(x, -2.0f, 0.0f));
             item.worldBounds = AABB{glm::vec3(-0.75f, -2.1f, -0.5f), glm::vec3(0.75f, -1.9f, 0.5f)};
             item.entityId = static_cast<uint32_t>(i + 1);
             data.renderItems.push_back(item);
@@ -88,10 +98,22 @@ protected:
         return data;
     }
 
+    /// A light position new to every call, so the light's faces are redrawn.
+    glm::vec3 movedLight(const glm::vec3& base)
+    {
+        ++m_lightMoves;
+        return base + glm::vec3(0.0f, 0.001f * static_cast<float>(m_lightMoves), 0.0f);
+    }
+
     /// Instances one frame of twoPlanes() claims from the instance buffer.
     size_t instancesUploadedInAFrame(bool withShadowLight)
     {
-        const SceneRenderData data = twoPlanes(withShadowLight, glm::vec3(0.0f, 2.0f, 0.0f));
+        return instancesUploaded(twoPlanes(withShadowLight, movedLight(glm::vec3(0.0f, 2.0f, 0.0f))));
+    }
+
+    /// Instances one frame of @p data claims from the instance buffer.
+    size_t instancesUploaded(const SceneRenderData& data)
+    {
         Camera camera(glm::vec3(0.0f, 3.0f, 3.0f), -90.0f, -45.0f);
 
         const InstanceBuffer* buffer = m_renderer->getInstanceBuffer();
@@ -104,10 +126,15 @@ protected:
         return after - before;
     }
 
-    /// Draw calls in one frame of twoPlanes() with the light at the origin.
+    /// Draw calls in one frame of twoPlanes() with the light near the origin.
     int drawCallsInAFrame(bool withShadowLight)
     {
-        const SceneRenderData data = twoPlanes(withShadowLight, glm::vec3(0.0f));
+        return drawCalls(twoPlanes(withShadowLight, movedLight(glm::vec3(0.0f))));
+    }
+
+    /// Draw calls in one frame of @p data.
+    int drawCalls(const SceneRenderData& data)
+    {
         Camera camera(glm::vec3(0.0f, 3.0f, 3.0f), -90.0f, -45.0f);
         m_renderer->renderScene(data, camera, 1.0f);
         return m_renderer->getCullingStats().drawCalls;
@@ -117,6 +144,7 @@ protected:
     std::unique_ptr<Renderer> m_renderer;
     std::unique_ptr<Mesh> m_plane;
     Material m_material;
+    int m_lightMoves = 0;
 };
 
 } // namespace
@@ -142,4 +170,98 @@ TEST_F(PointShadowInstancingTest, ABatchIsDrawnOnlyIntoTheFacesThatSeeIt)
     EXPECT_EQ(with - without, 1)
         << "the shadow light added " << (with - without)
         << " draws for one batch below it; drawing into every face is 6";
+}
+
+TEST_F(PointShadowInstancingTest, AnUnchangedLightAndSceneRedrawNothing)
+{
+    const glm::vec3 light(0.0f);
+    const size_t uploadsFirst = instancesUploaded(twoPlanes(true, light));  // draws the light's faces once
+    const int drawsFirst = m_renderer->getCullingStats().drawCalls;
+    const int without = drawCalls(twoPlanes(false, light));
+    const size_t uploadsWithout = instancesUploaded(twoPlanes(false, light));
+    ASSERT_GT(drawsFirst, without) << "the light's first frame drew no face, so nothing was tested";
+    ASSERT_GT(uploadsFirst, uploadsWithout) << "the light's first frame uploaded nothing, so nothing was tested";
+    const int again = drawCalls(twoPlanes(true, light));
+    const size_t uploadsAgain = instancesUploaded(twoPlanes(true, light));
+    EXPECT_EQ(again - without, 0)
+        << "nothing moved, yet the shadow light drew " << (again - without) << " batches again";
+    EXPECT_EQ(uploadsAgain - uploadsWithout, 0u)
+        << "nothing moved, yet the shadow light uploaded " << (uploadsAgain - uploadsWithout)
+        << " instances again";
+}
+
+TEST_F(PointShadowInstancingTest, AMovedCasterRedrawsTheFaceThatSeesIt)
+{
+    const glm::vec3 light(0.0f);
+    drawCalls(twoPlanes(true, light, 0.0f));
+    const int without = drawCalls(twoPlanes(false, light, 0.1f));
+    const int moved = drawCalls(twoPlanes(true, light, 0.1f));
+    EXPECT_EQ(moved - without, 1)
+        << "a plane moved below the light; its one face must be drawn again";
+}
+
+TEST_F(PointShadowInstancingTest, AMeshUploadedAgainRedrawsTheFaceThatSeesIt)
+{
+    // Same Mesh object, same matrices, new geometry: only the upload changed.
+    const glm::vec3 light(0.0f);
+    drawCalls(twoPlanes(true, light));
+    *m_plane = Mesh::createPlane(1.5f);
+    const int without = drawCalls(twoPlanes(false, light));
+    const int reuploaded = drawCalls(twoPlanes(true, light));
+    EXPECT_EQ(reuploaded - without, 1)
+        << "the mesh's geometry changed; the face that sees it must be drawn again";
+}
+
+TEST_F(PointShadowInstancingTest, ANewBonePoseRedrawsTheFaceThatSeesIt)
+{
+    // Same matrices, new pose: only the bones changed. Four bones, so the
+    // plane's default bone ids stay inside the palette.
+    std::vector<glm::mat4> bones(4, glm::mat4(1.0f));
+    const glm::vec3 light(0.0f);
+    SceneRenderData posed = twoPlanes(true, light);
+    posed.renderItems[0].boneMatrices = &bones;
+    drawCalls(posed);
+    SceneRenderData posedWithout = twoPlanes(false, light);
+    posedWithout.renderItems[0].boneMatrices = &bones;
+    const int without = drawCalls(posedWithout);
+    bones[0] = glm::scale(glm::mat4(1.0f), glm::vec3(0.5f));
+    const int repose = drawCalls(posed);
+    // A posed plane never batches, so the face below the light holds two
+    // batches, and a face is cleared and redrawn whole: two draws.
+    EXPECT_EQ(repose - without, 2)
+        << "the plane's pose changed; the face that sees it must be drawn again";
+}
+
+TEST_F(PointShadowInstancingTest, ANewTextureFilterRedrawsTheFaceThatSeesIt)
+{
+    // The filter changes which texels of a cut-out are discarded.
+    auto texture = std::make_shared<Texture>();
+    texture->createSolidColor(255, 255, 255);
+    m_material.setDiffuseTexture(texture);
+    m_material.setAlphaMode(AlphaMode::MASK);
+    texture->setFilterMode(TextureFilterMode::TRILINEAR);
+    const glm::vec3 light(0.0f);
+    drawCalls(twoPlanes(true, light));
+    const int without = drawCalls(twoPlanes(false, light));
+    texture->setFilterMode(TextureFilterMode::NEAREST);
+    const int refiltered = drawCalls(twoPlanes(true, light));
+    EXPECT_EQ(refiltered - without, 1)
+        << "the cut-out texture's filter changed; the face that sees it must be drawn again";
+}
+
+TEST_F(PointShadowInstancingTest, AReloadedCutOutTextureRedrawsTheFaceThatSeesIt)
+{
+    // A cut-out's texture decides which texels cast. Reloading it may hand
+    // back the same GL texture id, so only the texture's upload changed.
+    auto texture = std::make_shared<Texture>();
+    texture->createSolidColor(255, 255, 255);
+    m_material.setDiffuseTexture(texture);
+    m_material.setAlphaMode(AlphaMode::MASK);
+    const glm::vec3 light(0.0f);
+    drawCalls(twoPlanes(true, light));
+    const int without = drawCalls(twoPlanes(false, light));
+    texture->createSolidColor(0, 0, 0);
+    const int reloaded = drawCalls(twoPlanes(true, light));
+    EXPECT_EQ(reloaded - without, 1)
+        << "the cut-out texture was reloaded; the face that sees it must be drawn again";
 }

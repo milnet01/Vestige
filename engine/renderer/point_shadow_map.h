@@ -10,6 +10,7 @@
 
 #include "renderer/light.h"
 
+#include <cstdint>
 #include <vector>
 
 namespace Vestige
@@ -84,6 +85,13 @@ public:
     /// @brief Gets the configuration.
     const PointShadowConfig& getConfig() const;
 
+    /// @brief True when @p face holds a drawing whose inputs hash to
+    ///        @p signature, so drawing it again would change nothing.
+    bool isFaceCurrent(int face, uint64_t signature) const;
+
+    /// @brief Records that @p face now holds a drawing of @p signature.
+    void markFaceDrawn(int face, uint64_t signature);
+
     /// @brief Raw RSM flux cubemap handle (RGBA16F). Each texel holds
     ///        `albedo · light-radiance · max(0,N·L) · attenuation` for the
     ///        surface closest to the light — the reflective-shadow-map term the
@@ -99,6 +107,8 @@ private:
     GLuint m_fluxCubemap = 0;   ///< RSM flux colour attachment (RGBA16F, Phase 13 G1)
     glm::mat4 m_lightSpaceMatrices[6];
     glm::mat4 m_shadowProjection;
+    uint64_t m_faceSignatures[6] = {};
+    bool m_faceDrawn[6] = {};  ///< False until the face's first drawing
 };
 
 } // namespace Vestige

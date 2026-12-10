@@ -12383,7 +12383,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1209] **Point-light shadows skip faces and lights that do not need redrawing.**
+- ✅ [3D_E-1209] **Point-light shadows skip faces and lights that do not need redrawing.**
   Review type: Codebase. Finding C-159 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/renderer/renderer.cpp:4170.
@@ -12398,6 +12398,16 @@ until every batch is done.
   2026-12-10: the face and range culling half is done by 3D_E-1210 and
   the per-face uploads by 3D_E-1211. What remains: skip redrawing lights
   and casters that have not changed.
+  Shipped 2026-12-10: each cube face keeps a 64-bit signature of what it
+    last drew (its light, then each batch it sees: mesh upload id, the cut-out
+    material values and texture upload id and filter, matrices, bone poses)
+    and is drawn again only when that changes; instanced matrices go up only
+    for batches a redrawn face draws. Mesh and Texture gained a per-upload
+    id, since GL ids and addresses are reused. PointShadowInstancingTest:
+    AnUnchangedLightAndSceneRedrawNothing red before (1 draw, 2 instances
+    again), green after; moved caster, re-uploaded mesh, new bone pose,
+    reloaded texture and new filter each redraw (each proved red with its
+    hash input removed).
   **Layman:** Any scene with a shadow-casting point light wastes GPU and processor time.
   Kind: perf.
   Source: full-review-2026-12-03.

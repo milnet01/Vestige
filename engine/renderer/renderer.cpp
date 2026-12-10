@@ -38,6 +38,7 @@ static_assert(static_cast<int>(Renderer::MAX_BONES) == Skeleton::MAX_JOINTS,
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <unordered_set>
 #include <array>
 #include <random>
@@ -4272,9 +4273,188 @@ void Renderer::selectShadowCastingPointLights()
     m_shadowCasters = selectShadowCastersFromLights(m_pointLights, MAX_POINT_SHADOW_LIGHTS);
 }
 
+namespace
+{
+
+/// Change detection for point-shadow faces (3D_E-1209), not a general hash.
+/// Each step is a bijection of the running value, so for inputs of the same
+/// length, changing any one word always changes the result.
+class SignatureHash
+{
+public:
+    void addWord(uint64_t word)
+    {
+        m_value = (m_value ^ word) * 0x9E3779B97F4A7C15ull;
+        m_value ^= m_value >> 29;
+    }
+
+    void addBytes(const void* data, size_t size)
+    {
+        const auto* bytes = static_cast<const unsigned char*>(data);
+        size_t i = 0;
+        for (; i + sizeof(uint64_t) <= size; i += sizeof(uint64_t))
+        {
+            uint64_t word = 0;
+            std::memcpy(&word, bytes + i, sizeof(word));
+            addWord(word);
+        }
+        if (i < size)
+        {
+            uint64_t tail = 0;
+            std::memcpy(&tail, bytes + i, size - i);
+            addWord(tail);
+        }
+        addWord(size);  // so a zero tail and a shorter input differ
+    }
+
+    void addFloat(float value)
+    {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        addWord(bits);
+    }
+
+    void addVec3(const glm::vec3& v)
+    {
+        addFloat(v.x);
+        addFloat(v.y);
+        addFloat(v.z);
+    }
+
+    uint64_t value() const { return m_value; }
+
+private:
+    uint64_t m_value = 0xCBF29CE484222325ull;
+};
+
+} // namespace
+
+uint64_t Renderer::pointShadowBatchSignature(const InstanceBatch& batch)
+{
+    SignatureHash hash;
+    hash.addWord(batch.mesh->getContentId());
+    hash.addWord(batch.mesh->getIndexCount());
+
+    // What bindShadowFluxAlbedo binds: cut-out masks change the depth, the
+    // albedo changes the flux target.
+    const Material* material = batch.material;
+    hash.addWord(material != nullptr);
+    if (material != nullptr)
+    {
+        hash.addWord(static_cast<uint64_t>(material->getType()));
+        hash.addVec3(material->getAlbedo());
+        hash.addVec3(material->getDiffuseColor());
+        hash.addWord(static_cast<uint64_t>(material->getAlphaMode()));
+        hash.addFloat(material->getAlphaCutoff());
+        hash.addFloat(material->getBaseColorAlpha());
+        const bool hasTexture = material->hasDiffuseTexture();
+        hash.addWord(hasTexture);
+        if (hasTexture)
+        {
+            // Not the GL id: a reload may be handed the same one back. The
+            // filter changes which cut-out texels are discarded.
+            hash.addWord(material->getDiffuseTexture()->getContentId());
+            hash.addWord(static_cast<uint64_t>(material->getDiffuseTexture()->getFilterMode()));
+        }
+    }
+
+    hash.addWord(batch.mirrored);
+    hash.addBytes(batch.modelMatrices.data(), batch.modelMatrices.size() * sizeof(glm::mat4));
+    // A posed mesh changes with its bones even where its matrix holds still.
+    for (const std::vector<glm::mat4>* bones : batch.boneMatrixPtrs)
+    {
+        if (bones == nullptr)
+        {
+            hash.addWord(0);
+            continue;
+        }
+        hash.addBytes(bones->data(), bones->size() * sizeof(glm::mat4));
+    }
+    return hash.value();
+}
+
+bool Renderer::findChangedPointShadowFaces(const std::vector<int>& shadowCasters)
+{
+    m_pointShadowBatchSignatures.assign(m_instanceBatchCount, 0);
+    m_pointShadowBatchNeeded.assign(m_instanceBatchCount, 0);
+    const size_t faceCount = shadowCasters.size() * 6;
+    if (m_pointShadowFaceBatches.size() < faceCount)
+    {
+        m_pointShadowFaceBatches.resize(faceCount);
+    }
+    m_pointShadowFaceSignatures.assign(faceCount, 0);
+    m_pointShadowFaceDirty.assign(faceCount, 0);
+    bool anyDirty = false;
+
+    for (size_t s = 0; s < shadowCasters.size(); s++)
+    {
+        const PointLight& light = m_pointLights[static_cast<size_t>(shadowCasters[s])];
+        auto& shadowMap = m_pointShadowMaps[s];
+        shadowMap->update(light.position);
+
+        SignatureHash lightHash;
+        lightHash.addVec3(light.position);
+        lightHash.addFloat(shadowMap->getConfig().farPlane);
+        lightHash.addVec3(light.diffuse);
+        lightHash.addFloat(light.constant);
+        lightHash.addFloat(light.linear);
+        lightHash.addFloat(light.quadratic);
+
+        for (int face = 0; face < 6; face++)
+        {
+            const size_t f = s * 6 + static_cast<size_t>(face);
+            auto& seen = m_pointShadowFaceBatches[f];
+            seen.clear();
+            // Only batches this face can see (3D_E-1210). The six faces together
+            // reach the shadow map's far plane, so this also drops casters beyond it.
+            const FrustumPlanes facePlanes =
+                extractFrustumPlanes(shadowMap->getLightSpaceMatrix(face));
+
+            SignatureHash faceHash = lightHash;
+            faceHash.addWord(static_cast<uint64_t>(face));
+            for (size_t b = 0; b < m_instanceBatchCount; b++)
+            {
+                const auto& batch = m_instanceBatches[b];
+                if (!batch.unbounded && !isAabbInFrustum(batch.bounds, facePlanes))
+                {
+                    continue;
+                }
+                seen.push_back(static_cast<uint32_t>(b));
+                if (m_pointShadowBatchSignatures[b] == 0)
+                {
+                    // 0 marks "not hashed"; a real 0 only costs a re-hash.
+                    m_pointShadowBatchSignatures[b] = pointShadowBatchSignature(batch);
+                }
+                faceHash.addWord(b);
+                faceHash.addWord(m_pointShadowBatchSignatures[b]);
+            }
+
+            m_pointShadowFaceSignatures[f] = faceHash.value();
+            if (!shadowMap->isFaceCurrent(face, m_pointShadowFaceSignatures[f]))
+            {
+                m_pointShadowFaceDirty[f] = 1;
+                anyDirty = true;
+                for (uint32_t b : seen)
+                {
+                    m_pointShadowBatchNeeded[b] = 1;
+                }
+            }
+        }
+    }
+
+    return anyDirty;
+}
+
 void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
 {
     if (shadowCasters.empty())
+    {
+        return;
+    }
+
+    // A face is drawn again only when what it would draw has changed since
+    // its last drawing (3D_E-1209): its light, or a batch it sees.
+    if (!findChangedPointShadowFaces(shadowCasters))
     {
         return;
     }
@@ -4283,10 +4463,9 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
     ScopedForwardZ forwardZ;  // reverse-Z is restored on function exit
     m_pointShadowDepthShader.use();
 
-    // Each instanced batch's matrices go up once, and all six faces of every
-    // light draw from that range (3D_E-1211). The reserve keeps every range
-    // valid until the last face: a wrap or growth part-way would drop the
-    // earlier ones.
+    // Each instanced batch a redrawn face needs goes up once, and every face
+    // draws from that range (3D_E-1211). The reserve keeps every range valid
+    // until the last face: a wrap or growth part-way would drop the earlier ones.
     m_pointShadowInstanceOffsets.assign(m_instanceBatchCount, 0);
     if (m_instanceBuffer)
     {
@@ -4294,13 +4473,16 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
         for (size_t b = 0; b < m_instanceBatchCount; b++)
         {
             const size_t count = m_instanceBatches[b].modelMatrices.size();
-            if (count >= static_cast<size_t>(MIN_INSTANCE_BATCH_SIZE)) instanced += count;
+            if (m_pointShadowBatchNeeded[b] && count >= static_cast<size_t>(MIN_INSTANCE_BATCH_SIZE))
+            {
+                instanced += count;
+            }
         }
         m_instanceBuffer->reserve(instanced);
         for (size_t b = 0; b < m_instanceBatchCount; b++)
         {
             const auto& matrices = m_instanceBatches[b].modelMatrices;
-            if (matrices.size() >= static_cast<size_t>(MIN_INSTANCE_BATCH_SIZE))
+            if (m_pointShadowBatchNeeded[b] && matrices.size() >= static_cast<size_t>(MIN_INSTANCE_BATCH_SIZE))
             {
                 m_pointShadowInstanceOffsets[b] = m_instanceBuffer->upload(matrices);
             }
@@ -4309,10 +4491,15 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
 
     for (size_t s = 0; s < shadowCasters.size(); s++)
     {
+        const size_t firstFace = s * 6;
+        if (std::none_of(m_pointShadowFaceDirty.begin() + static_cast<std::ptrdiff_t>(firstFace),
+                         m_pointShadowFaceDirty.begin() + static_cast<std::ptrdiff_t>(firstFace + 6),
+                         [](uint8_t dirty) { return dirty != 0; }))
+        {
+            continue;
+        }
         const PointLight& light = m_pointLights[static_cast<size_t>(shadowCasters[s])];
         auto& shadowMap = m_pointShadowMaps[s];
-
-        shadowMap->update(light.position);
 
         float farPlane = shadowMap->getConfig().farPlane;
         m_pointShadowDepthShader.setVec3("u_lightPos", light.position);
@@ -4323,24 +4510,20 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
         m_pointShadowDepthShader.setFloat("u_attLinear", light.linear);
         m_pointShadowDepthShader.setFloat("u_attQuadratic", light.quadratic);
 
-        // Render all 6 cubemap faces
         for (int face = 0; face < 6; face++)
         {
+            const size_t f = firstFace + static_cast<size_t>(face);
+            if (!m_pointShadowFaceDirty[f])
+            {
+                continue;
+            }
             shadowMap->beginFace(face);
             m_pointShadowDepthShader.setMat4("u_lightSpaceMatrix",
                 shadowMap->getLightSpaceMatrix(face));
-            // Only batches this face can see (3D_E-1210). The six faces together
-            // reach the shadow map's far plane, so this also drops casters beyond it.
-            const FrustumPlanes facePlanes =
-                extractFrustumPlanes(shadowMap->getLightSpaceMatrix(face));
 
-            for (size_t b = 0; b < m_instanceBatchCount; b++)
+            for (uint32_t b : m_pointShadowFaceBatches[f])
             {
                 const auto& batch = m_instanceBatches[b];
-                if (!batch.unbounded && !isAabbInFrustum(batch.bounds, facePlanes))
-                {
-                    continue;
-                }
                 int count = static_cast<int>(batch.modelMatrices.size());
                 // Phase 13 G1: bind this batch's albedo for the RSM flux term.
                 bindShadowFluxAlbedo(m_pointShadowDepthShader, batch.material);
@@ -4394,6 +4577,7 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
             }
 
             shadowMap->endFace();
+            shadowMap->markFaceDrawn(face, m_pointShadowFaceSignatures[f]);
         }
     }
     // reverse-Z restored by ScopedForwardZ on function exit

@@ -67,6 +67,11 @@ public:
     /// @brief Gets the number of indices (for glDrawElements).
     uint32_t getIndexCount() const;
 
+    /// @brief Identifies the geometry last uploaded: unique for each upload()
+    ///        in this process, 0 before the first. A cache keyed on it sees a
+    ///        re-upload, or a new mesh at a freed one's address, as a change.
+    uint64_t getContentId() const { return m_contentId; }
+
     /// @brief Configures instance attribute slots (locations 6-9) for instanced rendering.
     /// @param instanceVbo Handle to a VBO containing per-instance mat4 matrices.
     /// @param offset Byte offset of the first instance's matrix in it.
@@ -157,6 +162,8 @@ private:
     int m_morphVertexCount = 0;
 
     std::shared_ptr<const MeshRecipe> m_recipe;
+
+    uint64_t m_contentId = 0;  ///< See getContentId()
 };
 
 } // namespace Vestige

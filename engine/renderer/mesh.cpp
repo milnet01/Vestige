@@ -6,6 +6,7 @@
 #include "renderer/mesh.h"
 #include "core/logger.h"
 
+#include <atomic>
 #include <cmath>
 #include <utility>
 #include <limits>
@@ -126,6 +127,7 @@ Mesh::Mesh(Mesh&& other) noexcept
     , m_morphTargetCount(other.m_morphTargetCount)
     , m_morphVertexCount(other.m_morphVertexCount)
     , m_recipe(std::move(other.m_recipe))
+    , m_contentId(other.m_contentId)
 {
     other.m_vao = 0;
     other.m_vbo = 0;
@@ -135,6 +137,7 @@ Mesh::Mesh(Mesh&& other) noexcept
     other.m_morphSSBO = 0;
     other.m_morphTargetCount = 0;
     other.m_morphVertexCount = 0;
+    other.m_contentId = 0;
 }
 
 Mesh& Mesh::operator=(Mesh&& other) noexcept
@@ -151,6 +154,8 @@ Mesh& Mesh::operator=(Mesh&& other) noexcept
         m_morphTargetCount = other.m_morphTargetCount;
         m_morphVertexCount = other.m_morphVertexCount;
         m_recipe = std::move(other.m_recipe);
+        m_contentId = other.m_contentId;
+        other.m_contentId = 0;
         other.m_vao = 0;
         other.m_vbo = 0;
         other.m_ebo = 0;
@@ -177,6 +182,8 @@ void Mesh::upload(const std::vector<Vertex>& vertices, const std::vector<uint32_
 {
     cleanup();
 
+    static std::atomic<uint64_t> s_nextContentId{1};
+    m_contentId = s_nextContentId.fetch_add(1, std::memory_order_relaxed);
     m_indexCount = static_cast<uint32_t>(indices.size());
 
     // Create buffers with DSA (immutable storage for static geometry)
@@ -831,6 +838,7 @@ void Mesh::cleanup()
     m_indexCount = 0;
     m_morphTargetCount = 0;
     m_morphVertexCount = 0;
+    m_contentId = 0;
 }
 
 } // namespace Vestige

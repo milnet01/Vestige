@@ -11,6 +11,7 @@
 #include <tinyexr.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -24,6 +25,13 @@ static GLsizei computeMipLevels(int width, int height)
 {
     int maxDim = std::max(width, height);
     return static_cast<GLsizei>(std::floor(std::log2(maxDim))) + 1;
+}
+
+/// @brief A content id no upload in this process has had (see getContentId).
+static uint64_t nextContentId()
+{
+    static std::atomic<uint64_t> s_next{1};
+    return s_next.fetch_add(1, std::memory_order_relaxed);
 }
 
 /// @brief Checks if a file path ends with the given extension (case-insensitive).
@@ -73,11 +81,13 @@ Texture::~Texture()
 
 Texture::Texture(Texture&& other) noexcept
     : m_textureId(other.m_textureId)
+    , m_contentId(other.m_contentId)
     , m_width(other.m_width)
     , m_height(other.m_height)
     , m_filterMode(other.m_filterMode)
 {
     other.m_textureId = 0;
+    other.m_contentId = 0;
     other.m_width = 0;
     other.m_height = 0;
 }
@@ -91,10 +101,12 @@ Texture& Texture::operator=(Texture&& other) noexcept
             glDeleteTextures(1, &m_textureId);
         }
         m_textureId = other.m_textureId;
+        m_contentId = other.m_contentId;
         m_width = other.m_width;
         m_height = other.m_height;
         m_filterMode = other.m_filterMode;
         other.m_textureId = 0;
+        other.m_contentId = 0;
         other.m_width = 0;
         other.m_height = 0;
     }
@@ -125,6 +137,7 @@ void Texture::releaseGpuTexture()
         glDeleteTextures(1, &m_textureId);
         m_textureId = 0;
     }
+    m_contentId = 0;
     m_width = 0;
     m_height = 0;
 }
@@ -134,6 +147,7 @@ void Texture::createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum d
 {
     // Create texture with DSA (immutable storage)
     glCreateTextures(GL_TEXTURE_2D, 1, &m_textureId);
+    m_contentId = nextContentId();
 
     glTextureParameteri(m_textureId, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTextureParameteri(m_textureId, GL_TEXTURE_WRAP_T, GL_REPEAT);
@@ -418,6 +432,7 @@ void Texture::createSolidColor(unsigned char r, unsigned char g, unsigned char b
 
     // Create 1x1 texture with DSA (immutable storage)
     glCreateTextures(GL_TEXTURE_2D, 1, &m_textureId);
+    m_contentId = nextContentId();
 
     glTextureParameteri(m_textureId, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTextureParameteri(m_textureId, GL_TEXTURE_WRAP_T, GL_REPEAT);

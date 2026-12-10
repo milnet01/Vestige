@@ -669,6 +669,10 @@ private:
     ///        shader for the RSM flux term (Phase 13 G1). Shared by the
     ///        directional + point shadow passes so they bind albedo identically.
     void bindShadowFluxAlbedo(Shader& shader, const Material* material);
+    /// Hash of everything a point-shadow draw of @p batch reads: geometry,
+    /// the material values bindShadowFluxAlbedo binds, matrices and bone
+    /// poses (3D_E-1209). Keep it in step with what that draw reads.
+    static uint64_t pointShadowBatchSignature(const InstanceBatch& batch);
     /// @brief Copies the scene's lights into the renderer and picks the
     ///        shadow-casting point lights.
     void applySceneLights(const SceneRenderData& renderData);
@@ -681,6 +685,12 @@ private:
                           const Camera& camera, float aspectRatio,
                           const AABB* bakeBounds = nullptr);
     void renderPointShadowPass(const std::vector<int>& shadowCasters);
+    /// Points each shadow map at its light, and fills the point-shadow pass
+    /// scratch: per face, the batches it sees,
+    /// its signature and whether it changed since its last drawing; per
+    /// batch, whether a changed face draws it. True if any face changed
+    /// (3D_E-1209).
+    bool findChangedPointShadowFaces(const std::vector<int>& shadowCasters);
     void selectShadowCastingPointLights();
     void onWindowResize(int width, int height);
 
@@ -904,6 +914,16 @@ private:
     /// Where each instanced batch's matrices sit in m_instanceBuffer during
     /// the point-shadow pass, by batch index (3D_E-1211).
     std::vector<GLintptr> m_pointShadowInstanceOffsets;
+    /// Point-shadow pass scratch, by batch index (3D_E-1209): each batch's
+    /// signature (0 = not yet hashed this frame) and whether a face being
+    /// redrawn draws it, so its matrices must go up.
+    std::vector<uint64_t> m_pointShadowBatchSignatures;
+    std::vector<uint8_t> m_pointShadowBatchNeeded;
+    /// Point-shadow pass scratch, by light slot * 6 + face: the batches that
+    /// face sees, and whether it must be drawn this frame (3D_E-1209).
+    std::vector<std::vector<uint32_t>> m_pointShadowFaceBatches;
+    std::vector<uint64_t> m_pointShadowFaceSignatures;
+    std::vector<uint8_t> m_pointShadowFaceDirty;
 
     // Multi-Draw Indirect (MDI). CPU-side frustum culling happens in scene
     // gather; per-instance GPU culling is future work for a later

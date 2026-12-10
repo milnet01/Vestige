@@ -101,6 +101,9 @@ PointShadowMap::PointShadowMap(PointShadowMap&& other) noexcept
     for (int i = 0; i < 6; i++)
     {
         m_lightSpaceMatrices[i] = other.m_lightSpaceMatrices[i];
+        m_faceSignatures[i] = other.m_faceSignatures[i];
+        m_faceDrawn[i] = other.m_faceDrawn[i];
+        other.m_faceDrawn[i] = false;
     }
     other.m_fbo = 0;
     other.m_depthCubemap = 0;
@@ -134,6 +137,9 @@ PointShadowMap& PointShadowMap::operator=(PointShadowMap&& other) noexcept
         for (int i = 0; i < 6; i++)
         {
             m_lightSpaceMatrices[i] = other.m_lightSpaceMatrices[i];
+            m_faceSignatures[i] = other.m_faceSignatures[i];
+            m_faceDrawn[i] = other.m_faceDrawn[i];
+            other.m_faceDrawn[i] = false;
         }
 
         // Zero the source
@@ -211,6 +217,25 @@ const glm::mat4& PointShadowMap::getLightSpaceMatrix(int face) const
 const PointShadowConfig& PointShadowMap::getConfig() const
 {
     return m_config;
+}
+
+bool PointShadowMap::isFaceCurrent(int face, uint64_t signature) const
+{
+    if (face < 0 || face >= 6)
+    {
+        return false;
+    }
+    return m_faceDrawn[face] && m_faceSignatures[face] == signature;
+}
+
+void PointShadowMap::markFaceDrawn(int face, uint64_t signature)
+{
+    if (face < 0 || face >= 6)
+    {
+        return;
+    }
+    m_faceDrawn[face] = true;
+    m_faceSignatures[face] = signature;
 }
 
 } // namespace Vestige

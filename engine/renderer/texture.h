@@ -8,6 +8,7 @@
 #include <glad/gl.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -83,6 +84,11 @@ public:
     /// @brief Gets the OpenGL texture ID.
     GLuint getId() const;
 
+    /// @brief Identifies the pixels last uploaded: unique for each upload in
+    ///        this process, 0 before the first. A reload may get back the same
+    ///        GL id, so a cache keyed on the contents uses this instead.
+    uint64_t getContentId() const { return m_contentId; }
+
     /// @brief Gets the texture width in pixels.
     int getWidth() const;
 
@@ -141,6 +147,7 @@ private:
     void applyFilterMode();
 
     GLuint m_textureId;
+    uint64_t m_contentId = 0;  ///< See getContentId()
     int m_width;
     int m_height;
     TextureFilterMode m_filterMode = TextureFilterMode::TRILINEAR;

@@ -34,7 +34,9 @@ may change any interface without notice.
   their own part of the particle buffers (3D_E-1208).
 - **Point-light shadows send each batch's positions once** rather than
   once for each of the six cube faces (3D_E-1211), and **draw a batch only
-  into the faces that can see it** (3D_E-1210).
+  into the faces that can see it** (3D_E-1210). **A face whose light and
+  casters have not changed since its last drawing is not drawn again**, and
+  its batches' positions are not sent again (3D_E-1209).
 - **The tree and vegetation renderers log their buffer reuse at exit**
   (uploads, wraps back to the start, growths), so a run shows whether the
   buffers are sized for a whole frame (3D_E-1222). On the meadow flythrough
