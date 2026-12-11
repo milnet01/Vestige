@@ -6,9 +6,9 @@
 ///
 /// One thread per dihedral constraint within a colour group. A dihedral
 /// constraint binds two adjacent triangles (sharing an edge p2–p3) and
-/// keeps the angle between their face normals near a rest angle. Math
-/// follows Müller et al. 2007 — the same formulation `ClothSimulator`
-/// uses on the CPU path so behaviour matches.
+/// keeps the signed angle between their face normals near a rest angle,
+/// with Bridson et al. 2003's exact angle gradients — the same formulation
+/// `ClothSimulator` uses on the CPU path so behaviour matches.
 ///
 /// Within a colour, no two constraints touch any of the same four particles
 /// (CPU-side `colourDihedralConstraints` guarantees this), so writes are
@@ -42,6 +42,8 @@ uniform uint  u_colorOffset;     // First dihedral index for this colour group.
 uniform uint  u_colorCount;      // Dihedrals in this colour group.
 uniform float u_dtSubSquared;    // dt² of the current substep.
 
+const float PI = 3.14159265358979;
+
 void main()
 {
     uint id = gl_GlobalInvocationID.x;
@@ -71,31 +73,38 @@ void main()
     vec3 p2 = p2v.xyz;
     vec3 p3 = p3v.xyz;
 
+    // Signed angle and its exact gradients: the bending mode of Bridson,
+    // Marino & Fedkiw 2003 (section 4), with area-weighted normals N1, N2.
+    // Mirrors computeDihedralAngle in engine/physics/cloth_dihedral.h.
     vec3 n1 = cross(p2 - p0, p3 - p0);
     vec3 n2 = cross(p3 - p1, p2 - p1);
-    float len1 = length(n1);
-    float len2 = length(n2);
-    if (len1 < 1e-7 || len2 < 1e-7) return;
-    n1 /= len1;
-    n2 /= len2;
-
-    float cosAngle = clamp(dot(n1, n2), -1.0, 1.0);
-    float phi      = acos(cosAngle);
-    float C        = phi - restAngle;
-    if (abs(C) < 1e-7) return;
-
+    float lenSq1 = dot(n1, n1);
+    float lenSq2 = dot(n2, n2);
     vec3 e = p3 - p2;
     float elen = length(e);
-    if (elen < 1e-7) return;
-    float invElen = 1.0 / elen;
+    if (lenSq1 < 1e-14 || lenSq2 < 1e-14 || elen < 1e-7) return;
 
-    // Müller et al. 2007 gradients.
-    vec3 grad0 = n1 * elen;
-    vec3 grad1 = n2 * elen;
-    vec3 grad2 = n1 * (dot(p0 - p3, e) * invElen)
-               + n2 * (dot(p1 - p3, e) * invElen);
-    vec3 grad3 = n1 * (dot(p2 - p0, e) * invElen)
-               + n2 * (dot(p2 - p1, e) * invElen);
+    vec3 m1 = n1 / lenSq1;  // N1 / |N1|^2
+    vec3 m2 = n2 / lenSq2;
+    float invElen = 1.0 / elen;
+    float len1 = sqrt(lenSq1);
+    float len2 = sqrt(lenSq2);
+    float sinAngle = dot(cross(n2, n1), e) * invElen / (len1 * len2);
+    float cosAngle = dot(n1, n2) / (len1 * len2);
+    float phi = atan(sinAngle, cosAngle);
+
+    // Wrap into [-pi, pi] so a fold through flat-on-itself corrects the short way.
+    float C = phi - restAngle;
+    if (C > PI) C -= 2.0 * PI;
+    else if (C < -PI) C += 2.0 * PI;
+    if (abs(C) < 1e-7) return;
+
+    vec3 grad0 = m1 * elen;
+    vec3 grad1 = m2 * elen;
+    vec3 grad2 = m1 * (dot(p0 - p3, e) * invElen)
+               + m2 * (dot(p1 - p3, e) * invElen);
+    vec3 grad3 = m1 * (dot(p2 - p0, e) * invElen)
+               + m2 * (dot(p2 - p1, e) * invElen);
 
     float alphaTilde = (u_dtSubSquared > 0.0) ? (compliance / u_dtSubSquared) : 0.0;
     float wSum = w0 * dot(grad0, grad0)
@@ -105,11 +114,6 @@ void main()
     if (wSum + alphaTilde < 1e-10) return;
 
     float lambda = -C / (wSum + alphaTilde);
-
-    // Sign correction: if cross(n1, n2) points along the shared edge, the
-    // signed angle is positive — flip lambda to keep the correction in the
-    // right direction (matches CPU solver).
-    if (dot(cross(n1, n2), e) > 0.0) lambda = -lambda;
 
     positions[i0].xyz = p0 + grad0 * (w0 * lambda);
     positions[i1].xyz = p1 + grad1 * (w1 * lambda);

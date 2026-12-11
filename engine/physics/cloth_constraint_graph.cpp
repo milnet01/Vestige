@@ -5,6 +5,7 @@
 /// @brief Implementation of cloth constraint generation + greedy graph colouring.
 
 #include "physics/cloth_constraint_graph.h"
+#include "physics/cloth_dihedral.h"
 
 #include <algorithm>
 #include <array>
@@ -308,19 +309,10 @@ void generateDihedralConstraints(
             const glm::vec3& p2 = positions[edgeV0];
             const glm::vec3& p3 = positions[edgeV1];
 
-            glm::vec3 n1 = glm::cross(p2 - p0, p3 - p0);
-            glm::vec3 n2 = glm::cross(p3 - p1, p2 - p1);
-            const float len1 = glm::length(n1);
-            const float len2 = glm::length(n2);
-
-            float restAngle = 0.0f;
-            if (len1 > 1e-7f && len2 > 1e-7f)
-            {
-                n1 /= len1;
-                n2 /= len2;
-                const float cosAngle = std::clamp(glm::dot(n1, n2), -1.0f, 1.0f);
-                restAngle = std::acos(cosAngle);
-            }
+            // Signed rest angle, as the solvers measure it; a degenerate pair
+            // rests flat.
+            const DihedralAngle rest = computeDihedralAngle(p0, p1, p2, p3);
+            const float restAngle = rest.valid ? rest.angle : 0.0f;
 
             GpuDihedralConstraint c{};
             c.p0         = wing0;

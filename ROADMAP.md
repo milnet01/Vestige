@@ -14665,6 +14665,12 @@ until every batch is done.
   - C-476 engine/physics/cloth_simulator.cpp:1149 — The Rayleigh damping
     term does not match Macklin et al. Fix: Either implement the paper's
     formula with a fitted β, or delete the term and its claim.
+  2026-12-11: C-249 confirmed by 3D_E-1285's GPU dihedral test:
+  GpuClothSimulator::setDihedralBendCompliance changes the getter but
+  never reaches the GPU (no GL_DYNAMIC_STORAGE_BIT on the dihedral
+  buffer). GpuClothDihedralSolveTest avoids the setter for that reason;
+  when fixing C-249, make that test set a compliance and see it take
+  effect.
   **Layman:** Small code problems found in the physics, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14827,7 +14833,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: profiler.
 
-- 📋 [3D_E-1285] **Review 2026-12-03: 12 small code findings in the renderer and shaders (part 1 of 6).**
+- ✅ [3D_E-1285] **Review 2026-12-03: 12 small code findings in the renderer and shaders (part 1 of 6).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-167 assets/shaders/particle_simulate.comp.glsl:401 — Under
@@ -14903,6 +14909,12 @@ until every batch is done.
   Open: C-197 (cloth dihedral gradients; correct maths makes cloth
   stiffer, user 2026-12-11: keep today's look, so the default compliance
   is being retuned before it lands).
+  2026-12-11: C-197 shipped: Bridson 2003 exact dihedral gradients with
+  a signed angle, CPU and GPU from one header (cloth_dihedral.h). User
+  2026-12-11 chose to keep today's drape: default compliance 0.01 -> 1.0
+  (matches the old drape at 0.1 m spacing), Tabernacle veil 0.23 and
+  curtains 0.045, hand-fitted within 1-2% on fold angle, belly and hem;
+  pictures pixel-identical or near. All 12 findings closed.
   **Layman:** Small code problems found in the renderer and shaders, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.

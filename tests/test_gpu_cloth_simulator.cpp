@@ -196,8 +196,10 @@ TEST(GpuClothSimulator, SetSubstepsClampsToMaxSubsteps_Cl7)
 // headlessly. Visual GPU parity is verified at engine launch.
 TEST(GpuClothSimulator, DefaultDihedralComplianceMatchesCpuDefault_Cl4)
 {
-    GpuClothSimulator sim;
-    EXPECT_FLOAT_EQ(sim.getDihedralBendCompliance(), 0.01f);
+    // Compared with the CPU backend, not a literal: the contract is parity.
+    GpuClothSimulator gpu;
+    ClothSimulator cpu;
+    EXPECT_FLOAT_EQ(gpu.getDihedralBendCompliance(), cpu.getDihedralBendCompliance());
 }
 
 TEST(GpuClothSimulator, SetDihedralComplianceUpdatesGetter_Cl4)

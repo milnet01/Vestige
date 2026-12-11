@@ -413,10 +413,10 @@ private:
     // backend so both produce identical wind inputs from the same seed (Sh4b).
     ClothWindModel m_windModel;
     /// @brief Phase 10.9 Cl4 — current dihedral compliance, mirroring the
-    /// CPU `m_dihedralCompliance` default. Initial value picked at
+    /// CPU default (`kDefaultDihedralBendCompliance`). Initial value picked at
     /// `buildAndUploadDihedrals`; runtime changes go through
     /// `setDihedralBendCompliance` which re-uploads the SSBO.
-    float     m_dihedralCompliance = 0.01f;
+    float     m_dihedralCompliance = kDefaultDihedralBendCompliance;
     int       m_substeps     = 10;        ///< XPBD substeps per simulate(); matches CPU default.
 
     // Cached ClothConfig returned by getConfig(); updated when live-tuning

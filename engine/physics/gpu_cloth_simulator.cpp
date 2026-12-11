@@ -681,9 +681,9 @@ void GpuClothSimulator::buildAndUploadDihedrals(const ClothConfig& config)
 
     // Phase 10.9 Cl4 — runtime dihedral compliance is now exposed via
     // `setDihedralBendCompliance` (mirrors the CPU surface). Initial build
-    // uses the current m_dihedralCompliance value, which defaults to 0.01f
-    // matching the CPU default. Subsequent setter calls re-upload the SSBO
-    // in place rather than re-running this builder.
+    // uses the current m_dihedralCompliance value, which defaults to
+    // kDefaultDihedralBendCompliance as on the CPU. Subsequent setter calls
+    // re-upload the SSBO in place rather than re-running this builder.
     (void)config;  // bend distance compliance is separate (config.bendCompliance is for Step 5).
 
     generateDihedralConstraints(m_indices, m_positionMirror,

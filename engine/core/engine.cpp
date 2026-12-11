@@ -4828,6 +4828,13 @@ void Engine::setupTabernacleScene()
         veilSim.setDragCoefficient(veilPreset.dragCoefficient);
         veilSim.setGroundPlane(0.0f);
 
+        // Bending stiffness that keeps the veil's look from before the exact
+        // dihedral gradients (3D_E-1285) at this grid's spacing, which the old
+        // gradients' stiffness depended on.
+        // TODO: revisit via Formula Workbench. Hand-fit by sweep: the mean fold angle
+        // under wind matched the old gradients' (at the default compliance) within 1%.
+        veilSim.setDihedralBendCompliance(0.23f);
+
         // Keep veil within tent walls
         float wallInnerV = tentW / 2.0f - wallThick / 2.0f;
         veilSim.addPlaneCollider(glm::vec3(1, 0, 0), -wallInnerV);
@@ -4906,6 +4913,13 @@ void Engine::setupTabernacleScene()
         curtainCfg.height = gridH;
         curtainCfg.spacing = spacing;
 
+        // Bending stiffness that keeps the curtains' look from before the exact
+        // dihedral gradients (3D_E-1285) at this grid's spacing, which the old
+        // gradients' stiffness depended on.
+        // TODO: revisit via Formula Workbench. Hand-fit by sweep: the mean fold angle
+        // under wind matched the old gradients' (at the default compliance) within 2%.
+        const float curtainDihedralCompliance = 0.045f;
+
         // --- Left curtain ---
         {
             // Center the curtain between the south wall inner surface and the center gap
@@ -4944,6 +4958,7 @@ void Engine::setupTabernacleScene()
 
             sim.setWind(sceneWindDir, curtainPreset.windStrength);
             sim.setDragCoefficient(curtainPreset.dragCoefficient);
+            sim.setDihedralBendCompliance(curtainDihedralCompliance);
             sim.setGroundPlane(0.0f);
 
             // Collision: ceiling + sphere colliders at entrance pillars
@@ -5015,6 +5030,7 @@ void Engine::setupTabernacleScene()
 
             sim.setWind(sceneWindDir, curtainPreset.windStrength);
             sim.setDragCoefficient(curtainPreset.dragCoefficient);
+            sim.setDihedralBendCompliance(curtainDihedralCompliance);
             sim.setGroundPlane(0.0f);
 
             // Colliders: identical to left curtain (walls, ceiling, pillars)

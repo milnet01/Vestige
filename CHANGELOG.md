@@ -46,6 +46,11 @@ may change any interface without notice.
   level** instead of stopping the meadow from loading (3D_E-1285).
 - **GPU particle depth collision compares depths correctly**; nothing
   switches it on yet (3D_E-1285, 3D_E-1004).
+- **Cloth bending follows its stiffness setting**: it uses exact angle
+  gradients (Bridson 2003), so the same setting no longer means a
+  different stiffness on smaller or larger triangles. The default and the
+  Tabernacle veil and curtains were retuned so cloth drapes as before
+  (3D_E-1285).
 - **The optimised Release build compiles again**: GCC's -O3 bounds check
   failed on the point-shadow change signature (45df569).
 

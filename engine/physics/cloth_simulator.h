@@ -5,6 +5,7 @@
 /// @brief CPU-based cloth simulation using XPBD (Extended Position-Based Dynamics).
 #pragma once
 
+#include "physics/cloth_dihedral.h"
 #include "physics/cloth_solver_backend.h"
 #include "physics/cloth_wind_model.h"
 #include "physics/spatial_hash.h"
@@ -388,7 +389,7 @@ private:
         float compliance;
     };
     std::vector<DihedralConstraint> m_dihedralConstraints;
-    float m_dihedralCompliance = 0.01f;  ///< Default soft bending
+    float m_dihedralCompliance = kDefaultDihedralBendCompliance;
     void buildDihedralConstraints();
     void solveDihedralConstraint(DihedralConstraint& c, float dtSub);
 

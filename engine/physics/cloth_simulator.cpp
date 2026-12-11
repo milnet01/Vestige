@@ -4,6 +4,7 @@
 /// @file cloth_simulator.cpp
 /// @brief XPBD cloth simulation implementation.
 #include "physics/cloth_simulator.h"
+#include "physics/cloth_dihedral.h"
 #include "physics/cloth_mesh_collider.h"
 #include "core/logger.h"
 
@@ -26,16 +27,6 @@ static float fastInvSqrt(float x)
     std::memcpy(&x, &i, sizeof(uint32_t));
     x *= 1.5f - xhalf * x * x;  // Newton-Raphson iteration
     return x;
-}
-
-/// @brief Fast acos approximation (max error ~0.017 rad / ~1 degree).
-static float fastAcos(float x)
-{
-    x = glm::clamp(x, -1.0f, 1.0f);
-    float ax = std::abs(x);
-    float result = (((-0.0187293f * ax + 0.0742610f) * ax - 0.2121144f) * ax + 1.5707288f);
-    result *= std::sqrt(1.0f - ax);
-    return (x < 0.0f) ? 3.14159265f - result : result;
 }
 
 void ClothSimulator::initialize(const ClothConfig& config, uint32_t seed)
@@ -1658,20 +1649,10 @@ void ClothSimulator::buildDihedralConstraints()
             const glm::vec3& p2 = m_positions[edgeV0];
             const glm::vec3& p3 = m_positions[edgeV1];
 
-            // Compute rest angle
-            glm::vec3 n1 = glm::cross(p2 - p0, p3 - p0);
-            glm::vec3 n2 = glm::cross(p3 - p1, p2 - p1);
-            float len1 = glm::length(n1);
-            float len2 = glm::length(n2);
-
-            float restAngle = 0.0f;  // Default flat
-            if (len1 > 1e-7f && len2 > 1e-7f)
-            {
-                n1 /= len1;
-                n2 /= len2;
-                float cosAngle = glm::clamp(glm::dot(n1, n2), -1.0f, 1.0f);
-                restAngle = fastAcos(cosAngle);
-            }
+            // Rest angle: the same signed angle the solver measures. A degenerate
+            // pair rests flat.
+            const DihedralAngle rest = computeDihedralAngle(p0, p1, p2, p3);
+            const float restAngle = rest.valid ? rest.angle : 0.0f;
 
             m_dihedralConstraints.push_back({
                 wing0, wing1, edgeV0, edgeV1,
@@ -1701,56 +1682,27 @@ void ClothSimulator::solveDihedralConstraint(DihedralConstraint& c, float dtSub)
         return;  // All pinned
     }
 
-    // Compute triangle normals
-    glm::vec3 n1 = glm::cross(p2 - p0, p3 - p0);
-    glm::vec3 n2 = glm::cross(p3 - p1, p2 - p1);
-    float len1 = glm::length(n1);
-    float len2 = glm::length(n2);
-
-    if (len1 < 1e-7f || len2 < 1e-7f)
+    // Signed angle and its exact gradients (Bridson et al. 2003).
+    const DihedralAngle d = computeDihedralAngle(p0, p1, p2, p3);
+    if (!d.valid)
     {
-        return;  // Degenerate triangle
+        return;  // Degenerate triangle or edge
     }
 
-    n1 /= len1;
-    n2 /= len2;
-
-    // Current dihedral angle
-    float cosAngle = glm::clamp(glm::dot(n1, n2), -1.0f, 1.0f);
-    float phi = fastAcos(cosAngle);
-
-    // Constraint value
-    float constraint = phi - c.restAngle;
+    const float constraint = wrapDihedralAngleDelta(d.angle - c.restAngle);
     if (std::abs(constraint) < 1e-7f)
     {
         return;  // Already at rest angle
     }
 
-    // Shared edge vector
-    glm::vec3 e = p3 - p2;
-    float elen = glm::length(e);
-    if (elen < 1e-7f)
-    {
-        return;  // Degenerate edge
-    }
-    float invElen = 1.0f / elen;
-
-    // Gradients (Müller et al. 2007)
-    glm::vec3 grad0 = n1 * elen;
-    glm::vec3 grad1 = n2 * elen;
-    glm::vec3 grad2 = n1 * (glm::dot(p0 - p3, e) * invElen)
-                     + n2 * (glm::dot(p1 - p3, e) * invElen);
-    glm::vec3 grad3 = n1 * (glm::dot(p2 - p0, e) * invElen)
-                     + n2 * (glm::dot(p2 - p1, e) * invElen);
-
     // XPBD correction
     float dtSub2 = dtSub * dtSub;
     float alphaTilde = c.compliance / dtSub2;
 
-    float wSum = w0 * glm::dot(grad0, grad0)
-               + w1 * glm::dot(grad1, grad1)
-               + w2 * glm::dot(grad2, grad2)
-               + w3 * glm::dot(grad3, grad3);
+    float wSum = w0 * glm::dot(d.grad[0], d.grad[0])
+               + w1 * glm::dot(d.grad[1], d.grad[1])
+               + w2 * glm::dot(d.grad[2], d.grad[2])
+               + w3 * glm::dot(d.grad[3], d.grad[3]);
 
     if (wSum + alphaTilde < 1e-10f)
     {
@@ -1759,16 +1711,10 @@ void ClothSimulator::solveDihedralConstraint(DihedralConstraint& c, float dtSub)
 
     float lambda = -constraint / (wSum + alphaTilde);
 
-    // Sign correction: if cross(n1, n2) points along the edge, angle is positive
-    if (glm::dot(glm::cross(n1, n2), e) > 0.0f)
-    {
-        lambda = -lambda;
-    }
-
-    p0 += grad0 * (w0 * lambda);
-    p1 += grad1 * (w1 * lambda);
-    p2 += grad2 * (w2 * lambda);
-    p3 += grad3 * (w3 * lambda);
+    p0 += d.grad[0] * (w0 * lambda);
+    p1 += d.grad[1] * (w1 * lambda);
+    p2 += d.grad[2] * (w2 * lambda);
+    p3 += d.grad[3] * (w3 * lambda);
 }
 
 // ---------------------------------------------------------------------------
