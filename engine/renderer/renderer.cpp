@@ -3330,7 +3330,8 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
             float depthFar = 0.0f;
             if (m_depthReducer->readBounds(0.1f, depthNear, depthFar))
             {
-                // Smooth transitions between frames to avoid shadow popping
+                // Smooth transitions between frames to avoid shadow popping.
+                // TODO: revisit via Formula Workbench (hand-tuned, as is MIN_DEPTH_RANGE).
                 constexpr float LERP_SPEED = 0.15f;
                 m_sdsmNear += (depthNear - m_sdsmNear) * LERP_SPEED;
                 m_sdsmFar += (depthFar - m_sdsmFar) * LERP_SPEED;
@@ -3463,6 +3464,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         }
         m_sceneShader.setBool("u_hasShadows", true);
         m_sceneShader.setBool("u_cascadeDebug", m_cascadeDebug);
+        // TODO: revisit via Formula Workbench (hand-tuned PCSS light size).
         m_sceneShader.setFloat("u_shadowLightSize", 2.0f);  // PCSS light size (texels, reduced for thin walls)
     }
     else

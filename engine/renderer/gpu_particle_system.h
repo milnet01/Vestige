@@ -88,7 +88,8 @@ struct EmissionParams
 ///
 /// Manages particle data in SSBOs, dispatches compute shaders for emission,
 /// simulation, compaction, sorting, and indirect draw command updates.
-/// Uses ping-pong buffers for read-write safety.
+/// All stages work in place on one particle SSBO; a shader-storage memory
+/// barrier between dispatches orders each stage's writes before the next reads.
 ///
 /// Pipeline per frame: emit → simulate → compact → (sort) → update indirect → render
 class GPUParticleSystem

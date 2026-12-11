@@ -194,7 +194,8 @@ void TerrainRenderer::render(const Terrain& terrain,
         m_terrainShader.setInt("u_materialArray", 8);
     }
 
-    // Triplanar mapping uniforms (conditional on steep slopes)
+    // Triplanar mapping uniforms (conditional on steep slopes).
+    // TODO: revisit via Formula Workbench (sharpness, slope band and tiling are hand-tuned).
     m_terrainShader.setBool("u_triplanarEnabled", true);
     m_terrainShader.setFloat("u_triplanarSharpness", 6.0f);
     m_terrainShader.setFloat("u_triplanarStart", 0.4f);

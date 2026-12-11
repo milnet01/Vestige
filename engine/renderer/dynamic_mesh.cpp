@@ -61,17 +61,24 @@ void DynamicMesh::create(const std::vector<Vertex>& vertices, const std::vector<
     m_vertexCount = static_cast<uint32_t>(vertices.size());
     m_indexCount = static_cast<uint32_t>(indices.size());
 
-    // VBO with GL_DYNAMIC_STORAGE_BIT — allows glNamedBufferSubData updates
+    // VBO with GL_DYNAMIC_STORAGE_BIT — allows glNamedBufferSubData updates.
+    // An empty array gets no storage (a size of 0 is GL_INVALID_VALUE), as in Mesh.
     glCreateBuffers(1, &m_vbo);
-    glNamedBufferStorage(m_vbo,
-        static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
-        vertices.data(), GL_DYNAMIC_STORAGE_BIT);
+    if (!vertices.empty())
+    {
+        glNamedBufferStorage(m_vbo,
+            static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
+            vertices.data(), GL_DYNAMIC_STORAGE_BIT);
+    }
 
     // EBO is immutable — topology doesn't change
     glCreateBuffers(1, &m_ebo);
-    glNamedBufferStorage(m_ebo,
-        static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)),
-        indices.data(), 0);
+    if (!indices.empty())
+    {
+        glNamedBufferStorage(m_ebo,
+            static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)),
+            indices.data(), 0);
+    }
 
     // Create VAO with DSA (identical layout to Mesh)
     glCreateVertexArrays(1, &m_vao);
@@ -134,7 +141,8 @@ void DynamicMesh::create(const std::vector<Vertex>& vertices, const std::vector<
 
 void DynamicMesh::updateVertices(const std::vector<Vertex>& vertices)
 {
-    if (m_vbo == 0 || vertices.size() != m_vertexCount)
+    // An empty update has nothing to write or bound.
+    if (m_vbo == 0 || vertices.empty() || vertices.size() != m_vertexCount)
     {
         return;
     }
@@ -203,6 +211,7 @@ void DynamicMesh::cleanup()
     }
     m_indexCount = 0;
     m_vertexCount = 0;
+    m_localBounds = {};
 }
 
 } // namespace Vestige

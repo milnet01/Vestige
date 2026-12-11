@@ -43,6 +43,10 @@ public:
     ///        each side at most 16384, and at most 8192x4096 pixels in all.
     static bool equirectSizeAcceptable(int width, int height);
 
+    /// @brief True when a cubemap face of this size can be loaded: square, at
+    ///        least 1x1, and within the equirect path's side and pixel caps.
+    static bool cubemapFaceSizeAcceptable(int width, int height);
+
     /// @brief Draws the skybox. Uses reverse-Z with GL_GEQUAL depth func.
     void draw() const;
 

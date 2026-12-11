@@ -56,6 +56,8 @@ add_executable(vestige_tests
     test_tangent_calc.cpp
     test_light_probe_uninitialized.cpp
     test_frame_diagnostics_dir.cpp
+    test_frame_diagnostics_gl_state.cpp
+    test_mesh_empty_upload.cpp
     test_point_shadow_map.cpp
     test_pom.cpp
     test_gltf_loader.cpp

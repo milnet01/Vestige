@@ -800,6 +800,7 @@ private:
     float m_exposure = 1.0f;
     float m_targetExposure = 1.0f;
     bool m_autoExposure = true;
+    // TODO: revisit via Formula Workbench (the four auto-exposure constants are hand-tuned).
     float m_autoExposureSpeed = 2.0f;       // Adaptation speed (higher = faster)
     float m_autoExposureMin = 0.2f;         // Minimum auto-exposure value
     float m_autoExposureMax = 8.0f;         // Maximum auto-exposure value

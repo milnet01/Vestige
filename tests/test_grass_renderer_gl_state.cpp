@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_grass_renderer_gl_state.cpp
-/// @brief GrassRenderer::render() leaves the caller's blend and cull state.
+/// @brief GrassRenderer::render() leaves the caller's blend, cull and depth
+///        state; buildField places each candidate lattice row once.
 ///
 /// The blades draw opaque and two-sided, so the pass turns blending and
 /// back-face culling off. The passes after it must find the state they left.
@@ -38,6 +39,8 @@ protected:
         glDisable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ZERO);
         glDisable(GL_CULL_FACE);
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
     }
 };
 
@@ -93,6 +96,76 @@ TEST_F(GrassRendererGlState, RenderLeavesTheCallersBlendAndCullState)
     EXPECT_EQ(getInt(GL_BLEND_DST_RGB), GL_ONE_MINUS_SRC_ALPHA);
     EXPECT_EQ(getInt(GL_BLEND_SRC_ALPHA), GL_ZERO);
     EXPECT_EQ(getInt(GL_BLEND_DST_ALPHA), GL_ONE);
+
+    grass.shutdown();
+    terrain.shutdown();
+}
+
+// 3D_E-1288 C-509: render() turned depth test and depth writes on and left them on.
+TEST_F(GrassRendererGlState, RenderLeavesTheCallersDepthState)
+{
+    TerrainConfig terrainConfig;
+    terrainConfig.width = 65;
+    terrainConfig.depth = 65;
+    terrainConfig.maxLodLevels = 3;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(terrainConfig));
+
+    GrassRenderer grass;
+    ASSERT_TRUE(grass.init(assetDir()));
+    grass.buildField(terrain, GrassConfig{});
+    ASSERT_TRUE(grass.hasField()) << "no blades were placed, so nothing was drawn";
+
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+
+    const glm::vec3 eye(32.0f, 6.0f, 20.0f);
+    const glm::mat4 view = glm::lookAt(eye, glm::vec3(32.0f, 0.0f, 40.0f), glm::vec3(0, 1, 0));
+    const glm::mat4 projection = glm::perspective(glm::radians(60.0f), 1.0f, 0.1f, 200.0f);
+    {
+        Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+        grass.render(projection * view, view, eye, 0.0f, nullptr, nullptr);
+    }
+    ASSERT_GT(grass.drawnChunkCount(), 0u) << "the camera saw no grass, so nothing was tested";
+
+    GLboolean depthMask = GL_TRUE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+    EXPECT_EQ(glIsEnabled(GL_DEPTH_TEST), GL_FALSE) << "depth test left on";
+    EXPECT_EQ(depthMask, GL_FALSE) << "depth writes left on";
+
+    grass.shutdown();
+    terrain.shutdown();
+}
+
+// 3D_E-1288 C-508: each chunk restarted its candidate grid at its own min edge
+// with an inclusive max edge, so every seam row was placed twice. On flat,
+// all-grass ground every candidate is kept, so the blade count is the lattice size.
+TEST_F(GrassRendererGlState, ChunkSeamsPlaceEachLatticeRowOnce)
+{
+    TerrainConfig terrainConfig;
+    terrainConfig.width = 65;
+    terrainConfig.depth = 65;
+    terrainConfig.maxLodLevels = 3;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(terrainConfig));
+
+    GrassConfig cfg;
+    cfg.bladesPerSqM = 16.0f;   // a 0.25 m lattice divides the 16 m chunk exactly
+    cfg.chunkSize = 16.0f;
+    cfg.edgeMargin = 5.0f;
+
+    GrassRenderer grass;
+    ASSERT_TRUE(grass.init(assetDir()));
+    grass.buildField(terrain, cfg);
+
+    const TerrainConfig& tc = terrain.getConfig();
+    const float spanX = static_cast<float>(terrain.getWidth() - 1) * tc.spacingX - 2.0f * cfg.edgeMargin;
+    const float spanZ = static_cast<float>(terrain.getDepth() - 1) * tc.spacingZ - 2.0f * cfg.edgeMargin;
+    ASSERT_GT(spanX, 2.0f * cfg.chunkSize) << "the field needs at least two seams per axis";
+    const long long rowsX = static_cast<long long>(spanX / 0.25f) + 1;
+    const long long rowsZ = static_cast<long long>(spanZ / 0.25f) + 1;
+    EXPECT_EQ(static_cast<long long>(grass.bladeCount()), rowsX * rowsZ)
+        << "seam rows were placed more than once";
 
     grass.shutdown();
     terrain.shutdown();

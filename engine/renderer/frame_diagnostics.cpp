@@ -135,8 +135,12 @@ static std::vector<unsigned char> readFramebufferRgb(int w, int h)
 {
     std::vector<unsigned char> pixels(static_cast<size_t>(w * h * 3));
 
+    // Tight RGB rows for the read; the caller's pack alignment is handed back.
+    GLint savedPackAlignment = 4;
+    glGetIntegerv(GL_PACK_ALIGNMENT, &savedPackAlignment);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+    glPixelStorei(GL_PACK_ALIGNMENT, savedPackAlignment);
 
     // Flip vertically (OpenGL reads bottom-up, PNG expects top-down)
     int rowBytes = w * 3;

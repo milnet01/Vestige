@@ -25,14 +25,15 @@ Smaa::Smaa(int width, int height)
     : m_width(width)
     , m_height(height)
 {
-    // Edge detection FBO (RG8 — stores horizontal and vertical edges)
+    // Edge detection FBO (RGBA8, the only 8-bit format Framebuffer offers;
+    // only R and G are used, for horizontal and vertical edges)
     FramebufferConfig edgeConfig;
     edgeConfig.width = width;
     edgeConfig.height = height;
     edgeConfig.samples = 1;
     edgeConfig.hasColorAttachment = true;
     edgeConfig.hasDepthAttachment = false;
-    edgeConfig.isFloatingPoint = false;  // RG8 is sufficient
+    edgeConfig.isFloatingPoint = false;  // RGBA8
     m_edgeFbo = std::make_unique<Framebuffer>(edgeConfig);
 
     // Blend weight FBO (RGBA8 — stores blend weights for 4 directions)

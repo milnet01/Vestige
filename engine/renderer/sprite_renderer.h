@@ -10,8 +10,8 @@
 ///   and issue a single `glDrawArraysInstanced` per (atlas, blend) group.
 ///
 /// The corner quad is a static 4-vertex VBO; per-sprite data lives in a
-/// second VBO with `glVertexAttribDivisor = 1`. Vertex-per-sprite cost is
-/// 80 bytes (two mat3 rows + UV rect + RGBA + depth).
+/// second VBO with `glVertexAttribDivisor = 1`. Per-sprite instance cost is
+/// 68 bytes (two affine rows + UV rect + RGBA + depth).
 ///
 /// Pipeline state:
 /// - Depth test on, LEQUAL. Depth write on for the opaque pass, off for
@@ -47,6 +47,8 @@ struct SpriteInstance
     glm::vec4 tint;            ///< RGBA
     float     depth;           ///< [0..1] — derived from sort key by SpriteSystem.
 };
+static_assert(sizeof(SpriteInstance) == 68,
+              "the file comment above states SpriteInstance's size");
 
 /// @brief Instance-rate sprite renderer.
 class SpriteRenderer
@@ -85,8 +87,8 @@ public:
                    const std::vector<SpriteInstance>& instances,
                    bool isTransparent);
 
-    /// @brief End a frame. Restores GL state modified by the renderer
-    /// (depth mask / blend / active-shader binding).
+    /// @brief End a frame. Restores the depth mask and blend state the
+    /// renderer changed. The bound shader program is not restored.
     void end();
 
     /// @brief Maximum number of instances the internal VBO accommodates

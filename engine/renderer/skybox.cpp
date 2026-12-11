@@ -121,14 +121,52 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
 
     stbi_set_flip_vertically_on_load_thread(0);  // Cubemaps are not flipped
 
-    // Load first face to determine dimensions for immutable storage allocation
-    int width = 0;
-    int height = 0;
-    int channels = 0;
     for (const std::string& face : faces)
     {
         noteRunInput(face);
     }
+
+    // Read every header before decoding anything: a small file can name any
+    // size, and a cube map's faces must be square, equal and within GL's limit.
+    {
+        GLint maxCubeSize = 0;
+        glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &maxCubeSize);
+        int firstW = 0;
+        int firstH = 0;
+        for (size_t i = 0; i < faces.size(); ++i)
+        {
+            int headerW = 0;
+            int headerH = 0;
+            int headerCh = 0;
+            if (!stbi_info(faces[i].c_str(), &headerW, &headerH, &headerCh))
+            {
+                Logger::error("Failed to load cubemap face: " + faces[i]);
+                return false;
+            }
+            if (i == 0)
+            {
+                if (!cubemapFaceSizeAcceptable(headerW, headerH) || headerW > maxCubeSize)
+                {
+                    Logger::error("Cubemap face size " + std::to_string(headerW) + "x"
+                        + std::to_string(headerH) + " is not square or is too large: "
+                        + faces[i]);
+                    return false;
+                }
+                firstW = headerW;
+                firstH = headerH;
+            }
+            else if (headerW != firstW || headerH != firstH)
+            {
+                Logger::error("Cubemap face size differs from the first face: " + faces[i]);
+                return false;
+            }
+        }
+    }
+
+    // Load first face to determine dimensions for immutable storage allocation
+    int width = 0;
+    int height = 0;
+    int channels = 0;
     unsigned char* firstData = stbi_load(faces[0].c_str(), &width, &height, &channels, 4);
     if (!firstData)
     {
@@ -198,14 +236,24 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
     return true;
 }
 
+namespace
+{
+// Converted faces never exceed 1024, so a larger equirect source buys nothing;
+// the area cap bounds the decoded buffer. Loaded cubemap faces share both caps.
+constexpr int MAX_SOURCE_SIDE = 16384;
+constexpr long long MAX_SOURCE_PIXELS = 8192LL * 4096LL;
+} // namespace
+
+bool Skybox::cubemapFaceSizeAcceptable(int width, int height)
+{
+    return width == height && width >= 1 && width <= MAX_SOURCE_SIDE
+        && static_cast<long long>(width) * static_cast<long long>(height) <= MAX_SOURCE_PIXELS;
+}
+
 bool Skybox::equirectSizeAcceptable(int width, int height)
 {
-    // Faces never exceed 1024, so a larger source buys nothing; the area cap
-    // bounds the decoded buffer.
-    constexpr int MAX_SIDE = 16384;
-    constexpr long long MAX_PIXELS = 8192LL * 4096LL;
-    return width >= 1 && height >= 2 && width <= MAX_SIDE && height <= MAX_SIDE
-        && static_cast<long long>(width) * static_cast<long long>(height) <= MAX_PIXELS;
+    return width >= 1 && height >= 2 && width <= MAX_SOURCE_SIDE && height <= MAX_SOURCE_SIDE
+        && static_cast<long long>(width) * static_cast<long long>(height) <= MAX_SOURCE_PIXELS;
 }
 
 namespace

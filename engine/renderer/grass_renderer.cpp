@@ -100,6 +100,21 @@ void GrassRenderer::buildField(const Terrain& terrain, const GrassConfig& cfg)
     const int chunksX = std::max(1, static_cast<int>(std::ceil((x1 - x0) / cfg.chunkSize)));
     const int chunksZ = std::max(1, static_cast<int>(std::ceil((z1 - z0) / cfg.chunkSize)));
 
+    // One candidate lattice for the whole meadow, x0 + i·cellSpacing. Chunk c owns the
+    // half-open index range [firstIndex(c), firstIndex(c + 1)), so a seam row is placed
+    // exactly once; per-chunk grids restarting at each min edge crowded or doubled them.
+    const int latticeX = static_cast<int>(std::floor((x1 - x0) / cellSpacing)) + 1;
+    const int latticeZ = static_cast<int>(std::floor((z1 - z0) / cellSpacing)) + 1;
+    auto firstIndex = [&](int chunk, int chunkCount, int latticeCount)
+    {
+        if (chunk >= chunkCount)
+        {
+            return latticeCount;
+        }
+        const float at = static_cast<float>(chunk) * cfg.chunkSize / cellSpacing;
+        return std::min(latticeCount, static_cast<int>(std::ceil(at)));
+    };
+
     for (int cz = 0; cz < chunksZ; ++cz)
     {
         for (int cx = 0; cx < chunksX; ++cx)
@@ -108,8 +123,6 @@ void GrassRenderer::buildField(const Terrain& terrain, const GrassConfig& cfg)
             const float czMin = z0 + static_cast<float>(cz) * cfg.chunkSize;
             const float cxMax = std::min(x1, cxMin + cfg.chunkSize);
             const float czMax = std::min(z1, czMin + cfg.chunkSize);
-
-            const std::uint32_t chunkId = grassCellHash(cx, cz, 0x9AB10001u);
 
             std::vector<const GrassClearing*> nearbyClearings;
             for (const GrassClearing& clearing : cfg.clearings)
@@ -123,13 +136,16 @@ void GrassRenderer::buildField(const Terrain& terrain, const GrassConfig& cfg)
             std::vector<GrassBlade> chunkBlades;
             float minY = 1.0e30f, maxY = -1.0e30f;
 
-            std::uint32_t idx = 0;
-            for (float gz = czMin; gz <= czMax; gz += cellSpacing)
+            const int izEnd = firstIndex(cz + 1, chunksZ, latticeZ);
+            const int ixEnd = firstIndex(cx + 1, chunksX, latticeX);
+            for (int iz = firstIndex(cz, chunksZ, latticeZ); iz < izEnd; ++iz)
             {
-                for (float gx = cxMin; gx <= cxMax; gx += cellSpacing)
+                const float gz = z0 + static_cast<float>(iz) * cellSpacing;
+                for (int ix = firstIndex(cx, chunksX, latticeX); ix < ixEnd; ++ix)
                 {
-                    const std::uint32_t key = grassHashU32(chunkId + idx * 0x9E3779B1u);
-                    ++idx;
+                    const float gx = x0 + static_cast<float>(ix) * cellSpacing;
+                    // Keyed by the lattice point, so a blade does not depend on its chunk.
+                    const std::uint32_t key = grassCellHash(ix, iz, 0x9AB10001u);
 
                     // Jitter the candidate within its cell (deterministic).
                     const float jx = grassU32ToUnit(grassHashU32(key ^ 0x00000011u));
@@ -347,8 +363,11 @@ void GrassRenderer::render(const glm::mat4& viewProjection,
     }
 
     // Opaque, two-sided blades (design §5.1): depth-tested + written, blend off, back-face
-    // cull off. Set explicitly so prior passes' state can't leak in; the guards hand the
-    // caller's blend and cull state back so ours cannot leak out either.
+    // cull off. Set explicitly so prior passes' state can't leak in; the guards and the
+    // saved depth state hand the caller's state back so ours cannot leak out either.
+    const GLboolean savedDepthTest = glIsEnabled(GL_DEPTH_TEST);
+    GLboolean savedDepthMask = GL_TRUE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &savedDepthMask);
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     ScopedBlendState blendGuard{false, GL_ONE, GL_ZERO};
@@ -362,6 +381,12 @@ void GrassRenderer::render(const glm::mat4& viewProjection,
     setCascadeShadowUniforms(m_shader, dirLight != nullptr ? csm : nullptr);
     m_drawnChunks = drawField(m_shader, viewProjection, view, cameraPos, time,
                               std::numeric_limits<float>::max());
+
+    glDepthMask(savedDepthMask);
+    if (savedDepthTest == GL_FALSE)
+    {
+        glDisable(GL_DEPTH_TEST);
+    }
 }
 
 void GrassRenderer::renderShadow(const Camera& camera,

@@ -104,8 +104,11 @@ public:
     ///        §4.4/T4). The far impostor tier does NOT cast (D4) — a distant flat
     ///        card's cast is ill-defined and negligible. Casters are bucketed into
     ///        the SAME tier the viewer sees (LOD0 near, mid beyond) so the shadow
-    ///        tracks the drawn mesh. Call once per pass, before the first
-    ///        renderShadow.
+    ///        tracks the drawn mesh. One exception: a species with no mid mesh
+    ///        casts LOD0 out to billboardDistance, past where the viewer already
+    ///        sees its impostor, because the impostor casts nothing and a shadow
+    ///        cut at lodDistance would vanish under a still-visible tree. Call
+    ///        once per pass, before the first renderShadow.
     /// @param chunks Vegetation chunks (FoliageManager::getAllChunks — trees only).
     /// @param camera Camera whose position drives the distance/tier cull.
     void prepareShadowCasters(const std::vector<const FoliageChunk*>& chunks,

@@ -31,7 +31,8 @@ public:
     /// @brief Resizes all TAA framebuffers.
     void resize(int width, int height);
 
-    /// @brief Gets the current frame's sub-pixel jitter offset in NDC [-1, 1].
+    /// @brief Gets the current frame's sub-pixel jitter offset, in pixel units
+    ///        in [-0.5, 0.5]; jitterProjection scales it to NDC.
     glm::vec2 getJitterOffset() const;
 
     /// @brief Advances to the next jitter sample (call once per frame).

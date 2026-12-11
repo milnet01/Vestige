@@ -102,6 +102,33 @@ TEST_F(SkyboxCubemapLoadTest, RejectsFaceWithDifferentSize)
 }
 
 
+// 3D_E-1288 C-514: a non-square face made glTextureStorage2D fail on the cube
+// map, yet loadCubemap reported success with a blank sky.
+TEST_F(SkyboxCubemapLoadTest, RejectsNonSquareFaces)
+{
+    std::vector<std::string> faces;
+    for (int f = 0; f < 6; ++f)
+    {
+        faces.push_back(writeGreyFace("ns" + std::to_string(f), kFaceW + 1, kFaceH, 5));
+    }
+
+    Skybox skybox;
+    while (glGetError() != GL_NO_ERROR) {}
+    EXPECT_FALSE(skybox.loadCubemap(faces));
+    EXPECT_FALSE(skybox.hasTexture());
+    EXPECT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
+    removeAll(faces);
+}
+
+TEST_F(SkyboxCubemapLoadTest, FaceSizeCaps)
+{
+    EXPECT_TRUE(Skybox::cubemapFaceSizeAcceptable(1, 1));
+    EXPECT_TRUE(Skybox::cubemapFaceSizeAcceptable(2048, 2048));
+    EXPECT_FALSE(Skybox::cubemapFaceSizeAcceptable(4, 3));
+    EXPECT_FALSE(Skybox::cubemapFaceSizeAcceptable(0, 0));
+    EXPECT_FALSE(Skybox::cubemapFaceSizeAcceptable(16384, 16384)) << "past the pixel cap";
+}
+
 // 3D_E-0874 lane 04: a second loadCubemap created a new texture without
 // deleting the first, leaking it on every sky change.
 TEST_F(SkyboxCubemapLoadTest, ReloadDeletesThePreviousCubemap)

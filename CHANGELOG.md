@@ -69,6 +69,15 @@ may change any interface without notice.
   longer makes the two disagree (3D_E-1287).
 - **Distant tree canopies cast shadows as dense as they look on screen**
   (3D_E-1287).
+- **Grass no longer grows a slightly denser line along every meadow patch
+  edge.** The meadow's blade layout is different throughout, with about 1%
+  fewer blades (3D_E-1288).
+- **Taking a screenshot, and drawing grass, no longer leave graphics
+  settings changed** for the drawing that follows (3D_E-1288).
+- **An empty mesh no longer causes a graphics error**, and no longer keeps
+  the size of the mesh it replaced (3D_E-1288).
+- **A six-image sky with a non-square or oversized image fails to load
+  cleanly**, instead of reporting success with a blank sky (3D_E-1288).
 - **The optimised Release build compiles again**: GCC's -O3 bounds check
   failed on the point-shadow change signature (45df569).
 

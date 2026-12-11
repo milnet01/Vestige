@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1376 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1381 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -15066,7 +15066,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1288] **Review 2026-12-03: 15 small code findings in the renderer and shaders (part 4 of 6).**
+- ✅ [3D_E-1288] **Review 2026-12-03: 15 small code findings in the renderer and shaders (part 4 of 6).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-506 engine/renderer/frame_diagnostics.cpp:137 — Global pack
@@ -15131,6 +15131,11 @@ until every batch is done.
     impostor after lodDistance+fadeRange; Fix: Decide which is intended;
     either fade the no-mid caster out at lodDistance or correct the
     header.
+  15 findings closed: C-506, C-508, C-509, C-510, C-514 fixed with
+  red/green tests; C-520 header corrected (all meadow species have a mid
+  mesh; ending LOD0 shadows early would drop no-mid tree shadows from
+  about 53 m); C-512, C-513 spec corrected (SSAO kernel is 32, not 64);
+  rest TODOs and comments. Follow-ups 3D_E-1377..1381.
   **Layman:** Small code problems found in the renderer and shaders, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18397,6 +18402,59 @@ until every batch is done.
   the shadow in that band until i + 1 rebuilds (at most 4 frames).
   Unmeasured on screen. Found by the 3D_E-1287 review lane.
   **Layman:** For up to four frames after the view depth changes sharply, shadows may fade in a thin band where two shadow distance bands meet.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1377] **Renderer spec still describes the removed per-object motion overlay.**
+  docs/engine/renderer/spec.md: the endFrame bullet in section 4, the
+  section 6 placement row, the section 8 budget row and the
+  Renderer/MotionOverlay profiler scope still describe the overlay R1
+  removed. Found while fixing C-512 (3D_E-1288).
+  **Layman:** The renderer design document still mentions a removed feature in a few places.
+  Kind: doc-fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1378] **applySceneLights drops lights over the cap without a warning.**
+  Renderer::applySceneLights silently skips point and spot lights past
+  the cap. Log one warning per frame (or on change) naming how many were
+  dropped. Found while fixing C-513 (3D_E-1288).
+  **Layman:** When a scene has more lamps than the engine can light, the extra lamps vanish with no message saying so.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1379] **Grass jitter can carry a blade past its chunk rectangle.**
+  GrassRenderer::buildField jitters each lattice candidate up to half
+  a cell, but the clearing filter and the chunk AABB use the unpadded
+  chunk rectangle, so a blade near a seam can miss a clearing that only
+  touches the next chunk, or sit outside its AABB if maxLeanReach is
+  below cellSpacing / 2. Blades jittered past the field edge are clamped
+  onto it, crowding the margin line. Pad both by 0.5 x cellSpacing;
+  decide the edge clamp. Review lane on 3D_E-1288; likely older.
+  **Layman:** A few grass blades at patch edges may grow inside a clearing or pop out early at the screen edge.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1380] **Cubemap load does not re-check the decoded size of face 0.**
+  Skybox::loadCubemap checks every header, then decodes face 0 and
+  uses the decoded size for storage without comparing it to the header
+  (the equirect path re-checks). Also, no test drives loadCubemap's
+  own max-size branches, and the equal-size header check is not pinned
+  (the decode check already caught it). Review lane on 3D_E-1288.
+  **Layman:** A sky image swapped on disk while loading could slip past the size checks.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1381] **A mesh with indices but no vertices draws from an empty buffer.**
+  Mesh::upload and DynamicMesh::create keep m_indexCount when vertices
+  is empty, so a draw reads a VBO with no storage (undefined without
+  robust access). Zero the index count, or refuse the upload. Review
+  lane on 3D_E-1288; behaviour predates it.
+  **Layman:** A broken model with no points but with triangles could make the graphics card read garbage.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: renderer.

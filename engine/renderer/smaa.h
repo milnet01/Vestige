@@ -55,7 +55,7 @@ private:
     void createAreaTexture();
     void createSearchTexture();
 
-    std::unique_ptr<Framebuffer> m_edgeFbo;   // RG8 edge detection output
+    std::unique_ptr<Framebuffer> m_edgeFbo;   // RGBA8 edge detection output (R, G used)
     std::unique_ptr<Framebuffer> m_blendFbo;  // RGBA8 blend weight output
 
     GLuint m_areaTexture = 0;    // 160x560 RG8 lookup (AreaTex)

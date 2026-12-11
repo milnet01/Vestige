@@ -186,16 +186,24 @@ void Mesh::upload(const std::vector<Vertex>& vertices, const std::vector<uint32_
     m_contentId = s_nextContentId.fetch_add(1, std::memory_order_relaxed);
     m_indexCount = static_cast<uint32_t>(indices.size());
 
-    // Create buffers with DSA (immutable storage for static geometry)
+    // Create buffers with DSA (immutable storage for static geometry). An empty
+    // array keeps its buffer object but gets no storage: a size of 0 is
+    // GL_INVALID_VALUE, and drawing zero indices never reads the buffer.
     glCreateBuffers(1, &m_vbo);
-    glNamedBufferStorage(m_vbo,
-        static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
-        vertices.data(), 0);
+    if (!vertices.empty())
+    {
+        glNamedBufferStorage(m_vbo,
+            static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
+            vertices.data(), 0);
+    }
 
     glCreateBuffers(1, &m_ebo);
-    glNamedBufferStorage(m_ebo,
-        static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)),
-        indices.data(), 0);
+    if (!indices.empty())
+    {
+        glNamedBufferStorage(m_ebo,
+            static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)),
+            indices.data(), 0);
+    }
 
     // Create VAO with DSA
     glCreateVertexArrays(1, &m_vao);
@@ -839,6 +847,7 @@ void Mesh::cleanup()
     m_morphTargetCount = 0;
     m_morphVertexCount = 0;
     m_contentId = 0;
+    m_localBounds = {};
 }
 
 } // namespace Vestige
