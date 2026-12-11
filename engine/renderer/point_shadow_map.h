@@ -95,9 +95,10 @@ public:
 
     /// @brief Raw RSM flux cubemap handle (RGBA16F). Each texel holds
     ///        `albedo · light-radiance · max(0,N·L) · attenuation` for the
-    ///        surface closest to the light — the reflective-shadow-map term the
-    ///        world-space GI inject pass scatters into the probe grid
-    ///        (Phase 13 G1). RGB = flux, A = 1 where geometry wrote flux.
+    ///        surface closest to the light — the reflective-shadow-map term,
+    ///        written for the planned world-space GI inject pass (3D_E-0021 G2);
+    ///        nothing reads it at runtime yet. RGB = flux, A = 1 where geometry
+    ///        wrote flux.
     ///        0 unless PointShadowConfig::writeFlux is set.
     GLuint fluxCubemap() const { return m_fluxCubemap; }
 

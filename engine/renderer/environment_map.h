@@ -71,7 +71,7 @@ private:
     bool captureEnvironment(GLuint skyboxCubemap, bool hasCubemap,
                             const Shader& skyboxShader);
     bool generateIrradiance();
-    void generatePrefilter();
+    bool generatePrefilter();
     void generateBrdfLut(const FullscreenQuad& quad);
 
     // IBL generation shaders

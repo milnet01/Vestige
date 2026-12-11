@@ -140,7 +140,7 @@ public:
     void   captureLightProbe(int probeIdx, const SceneRenderData&, const Camera&, float);
 
     // post-process
-    void   setExposure(float); void setAutoExposure(bool); void setTonemapMode(int);
+    void   setExposure(float); void setAutoExposure(bool); void setTonemapMode(TonemapMode);
     void   setBloomEnabled(bool); void setBloomThreshold(float); void setBloomIntensity(float);
     void   setSsaoEnabled(bool); void setAntiAliasMode(AntiAliasMode);
     void   setColorGradingEnabled(bool); void nextColorGradingPreset();
@@ -269,7 +269,7 @@ class SHProbeGrid        { bool initialize(const SHGridConfig&);
 struct RadiosityConfig   { int maxBounces = 4; float convergenceThreshold = 0.02f; float normalBias; };
 class RadiosityBaker     { void bake(Renderer&, const SceneRenderData&, const Camera&,
                                      float aspect, const RadiosityConfig& = {}); };
-inline void runIblPrefilterLoop(const IblPrefilterParams&);   // shared mip-chain prefilter
+bool        runIblPrefilterLoop(const IblPrefilterParams&);   // shared mip-chain prefilter
 void        runIblCaptureSequence(std::initializer_list<std::function<void()>> steps);
 // see renderer/{environment_map,light_probe,light_probe_manager,sh_probe_grid,radiosity_baker,
 //               ibl_prefilter,ibl_capture_sequence}.h for full surface.

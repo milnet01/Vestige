@@ -140,13 +140,13 @@ void LightProbe::generateFromCubemap(GLuint capturedCubemap)
     bool ok = false;
     runIblCaptureSequence({
         [&]() { ok = generateIrradiance(capturedCubemap); },
-        [&]() { if (ok) { generatePrefilter(capturedCubemap); } },
+        [&]() { ok = ok && generatePrefilter(capturedCubemap); },
     });
 
     m_ready = ok;
     if (!ok)
     {
-        Logger::error("Light probe IBL not generated: the irradiance pass failed");
+        Logger::error("Light probe IBL not generated: a capture pass failed");
         return;
     }
     Logger::info("Light probe IBL generated (irradiance "
@@ -183,7 +183,7 @@ bool LightProbe::generateIrradiance(GLuint envCubemap)
     return runIblFacePass(pass);
 }
 
-void LightProbe::generatePrefilter(GLuint envCubemap)
+bool LightProbe::generatePrefilter(GLuint envCubemap)
 {
     glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &m_prefilterMap);
     glTextureStorage2D(m_prefilterMap, MAX_MIP_LEVELS, GL_RGB16F,
@@ -205,11 +205,10 @@ void LightProbe::generatePrefilter(GLuint envCubemap)
     params.captureFbo = m_captureFbo;
     params.captureRbo = m_captureRbo;
     params.prefilterMap = m_prefilterMap;
-    params.captureViews = iblCaptureViews();
     params.resolution = PREFILTER_RESOLUTION;
     params.mipLevels = MAX_MIP_LEVELS;
     params.drawCube = [this]() { drawIblCube(m_cubeVao); };
-    runIblPrefilterLoop(params);
+    return runIblPrefilterLoop(params);
 }
 
 void LightProbe::bindIrradiance(int unit) const

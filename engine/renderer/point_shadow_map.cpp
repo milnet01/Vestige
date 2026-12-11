@@ -28,10 +28,10 @@ PointShadowMap::PointShadowMap(const PointShadowConfig& config)
     glTextureParameteri(m_depthCubemap, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTextureParameteri(m_depthCubemap, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 
-    // RSM flux colour cubemap, only when a consumer wants it. Phase 13 G1:
-    // holds albedo·light-radiance·max(0,N·L)·attenuation for the surface
-    // closest to the light, for the world-space GI inject pass. RGBA16F
-    // because flux is HDR.
+    // RSM flux colour cubemap, only when writeFlux is set. Holds
+    // albedo·light-radiance·max(0,N·L)·attenuation for the surface closest to
+    // the light, for the planned world-space GI inject pass. RGBA16F because
+    // flux is HDR.
     if (config.writeFlux)
     {
         glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &m_fluxCubemap);

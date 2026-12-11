@@ -97,6 +97,30 @@ protected:
         return p;
     }
 
+    /// Prefilter-loop inputs for a two-mip `target`.
+    IblPrefilterParams prefilterParams(GLuint target)
+    {
+        m_shader.use();
+        m_shader.setMat4("u_projection", iblCaptureProjection());
+        IblPrefilterParams p;
+        p.shader = &m_shader;
+        p.captureFbo = m_fbo;
+        p.captureRbo = m_rbo;
+        p.prefilterMap = target;
+        p.resolution = kRes;
+        p.mipLevels = 2;
+        p.drawCube = [this]() { drawIblCube(m_cubeVao); };
+        return p;
+    }
+
+    GLuint makeTwoMipCubemap(GLenum format) const
+    {
+        GLuint tex = 0;
+        glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &tex);
+        glTextureStorage2D(tex, 2, format, kRes, kRes);
+        return tex;
+    }
+
     std::string m_fragPath;
     Shader m_shader;
     GLuint m_cubeVao = 0;
@@ -158,25 +182,40 @@ TEST_F(IblFacePassTest, FacePassLeavesTheCallersCullState)
 // 3D_E-1289 C-657: the same for the prefilter loop.
 TEST_F(IblFacePassTest, PrefilterLoopLeavesTheCallersCullState)
 {
-    GLuint target = 0;
-    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &target);
-    glTextureStorage2D(target, 2, GL_RGBA16F, kRes, kRes);
-    m_shader.use();
-    m_shader.setMat4("u_projection", iblCaptureProjection());
-    IblPrefilterParams p;
-    p.shader = &m_shader;
-    p.captureFbo = m_fbo;
-    p.captureRbo = m_rbo;
-    p.prefilterMap = target;
-    p.captureViews = iblCaptureViews();
-    p.resolution = kRes;
-    p.mipLevels = 2;
-    p.drawCube = [this]() { drawIblCube(m_cubeVao); };
+    const GLuint target = makeTwoMipCubemap(GL_RGBA16F);
+    const IblPrefilterParams p = prefilterParams(target);
     glDisable(GL_CULL_FACE);
 
-    runIblPrefilterLoop(p);
+    ASSERT_TRUE(runIblPrefilterLoop(p));
 
     EXPECT_EQ(glIsEnabled(GL_CULL_FACE), GL_FALSE) << "culling was turned on";
+    glDeleteTextures(1, &target);
+}
+
+// 3D_E-1337 R-20-5: the prefilter loop attaches its own depth buffer, as the
+// face pass does, rather than relying on an earlier pass on the same FBO.
+TEST_F(IblFacePassTest, PrefilterLoopAttachesItsDepthBuffer)
+{
+    const GLuint target = makeTwoMipCubemap(GL_RGBA16F);
+
+    ASSERT_TRUE(runIblPrefilterLoop(prefilterParams(target)));
+
+    GLint depthName = 0;
+    glGetNamedFramebufferAttachmentParameteriv(m_fbo, GL_DEPTH_ATTACHMENT,
+        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &depthName);
+    EXPECT_EQ(static_cast<GLuint>(depthName), m_rbo) << "no depth buffer attached";
+    glDeleteTextures(1, &target);
+}
+
+// 3D_E-1337 R-20-5: an incomplete prefilter target reports failure, as the
+// face pass does.
+TEST_F(IblFacePassTest, PrefilterLoopIncompleteTargetReportsFailure)
+{
+    // A depth format cannot be a colour attachment: the framebuffer is incomplete.
+    const GLuint target = makeTwoMipCubemap(GL_DEPTH_COMPONENT24);
+
+    EXPECT_FALSE(runIblPrefilterLoop(prefilterParams(target)));
+    while (glGetError() != GL_NO_ERROR) {}  // the failed attach may raise an error; not under test
     glDeleteTextures(1, &target);
 }
 

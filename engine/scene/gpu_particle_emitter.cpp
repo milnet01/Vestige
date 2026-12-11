@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string>
 
 namespace Vestige
 {
@@ -123,9 +124,10 @@ const ParticleEmitterConfig& GPUParticleEmitter::getConfig() const
 
 void GPUParticleEmitter::addBehavior(ParticleBehaviorType type, const BehaviorParams& params)
 {
-    if (m_behaviors.size() >= 16)
+    if (m_behaviors.size() >= static_cast<size_t>(PARTICLE_MAX_BEHAVIORS))
     {
-        Logger::warning("Maximum 16 behaviors per GPU particle emitter");
+        Logger::warning("Maximum " + std::to_string(PARTICLE_MAX_BEHAVIORS)
+                        + " behaviors per GPU particle emitter");
         return;
     }
 
@@ -256,7 +258,7 @@ void GPUParticleEmitter::buildBehaviorsFromConfig()
     if (m_config.useColorOverLifetime)
     {
         const auto& stops = m_config.colorOverLifetime.stops;
-        int stopCount = std::min(static_cast<int>(stops.size()), 8);
+        int stopCount = std::min(static_cast<int>(stops.size()), PARTICLE_MAX_COLOR_STOPS);
         m_behaviorBlock.colorStopCount = stopCount;
         for (int i = 0; i < stopCount; ++i)
         {
@@ -274,7 +276,7 @@ void GPUParticleEmitter::buildBehaviorsFromConfig()
     if (m_config.useSizeOverLifetime)
     {
         const auto& keys = m_config.sizeOverLifetime.keyframes;
-        int keyCount = std::min(static_cast<int>(keys.size()), 8);
+        int keyCount = std::min(static_cast<int>(keys.size()), PARTICLE_MAX_CURVE_KEYS);
         m_behaviorBlock.sizeKeyCount = keyCount;
         for (int i = 0; i < keyCount; ++i)
         {
@@ -292,7 +294,7 @@ void GPUParticleEmitter::buildBehaviorsFromConfig()
     if (m_config.useSpeedOverLifetime)
     {
         const auto& keys = m_config.speedOverLifetime.keyframes;
-        int keyCount = std::min(static_cast<int>(keys.size()), 8);
+        int keyCount = std::min(static_cast<int>(keys.size()), PARTICLE_MAX_CURVE_KEYS);
         m_behaviorBlock.speedKeyCount = keyCount;
         for (int i = 0; i < keyCount; ++i)
         {
@@ -313,7 +315,7 @@ void GPUParticleEmitter::buildBehaviorBlock()
 {
     // Copy behavior entries into the block
     m_behaviorBlock.behaviorCount = static_cast<int>(m_behaviors.size());
-    for (size_t i = 0; i < m_behaviors.size() && i < 16; ++i)
+    for (size_t i = 0; i < m_behaviors.size() && i < static_cast<size_t>(PARTICLE_MAX_BEHAVIORS); ++i)
     {
         m_behaviorBlock.behaviors[i].type = m_behaviors[i].type;
         m_behaviorBlock.behaviors[i].flags = 0;

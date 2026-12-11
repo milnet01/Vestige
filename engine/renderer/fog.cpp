@@ -26,9 +26,7 @@ float computeFogFactor(FogMode mode,
 {
     if (mode == FogMode::None) return 1.0f;
 
-    // Surfaces at or behind the camera plane are never fogged. Guards
-    // against NaN from exp(-0) edge cases and keeps linearised-depth
-    // reconstruction stable at the near plane.
+    // Surfaces at or behind the camera plane are never fogged.
     if (distance <= 0.0f) return 1.0f;
 
     switch (mode)

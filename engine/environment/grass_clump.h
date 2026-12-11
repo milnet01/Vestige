@@ -29,10 +29,17 @@
 namespace Vestige
 {
 
+/// @brief Range of a clump cell's height multiplier,
+///        [GRASS_CLUMP_HEIGHT_MIN, GRASS_CLUMP_HEIGHT_MAX]. The grass renderer
+///        pads each chunk's bounds for the tallest clump.
+constexpr float GRASS_CLUMP_HEIGHT_MIN  = 0.6f;
+constexpr float GRASS_CLUMP_HEIGHT_SPAN = 1.0f;
+constexpr float GRASS_CLUMP_HEIGHT_MAX  = GRASS_CLUMP_HEIGHT_MIN + GRASS_CLUMP_HEIGHT_SPAN;
+
 /// @brief Blended per-blade clump influence returned by `grassClump`.
 struct GrassClump
 {
-    float height = 1.0f;                      ///< Height multiplier (~0.6–1.6×).
+    float height = 1.0f;                      ///< Height multiplier (GRASS_CLUMP_HEIGHT_* range).
     glm::vec2 leanDir{1.0f, 0.0f};            ///< Unit XZ direction the clump leans toward.
     float tint = 0.0f;                        ///< Colour drift, [-1, 1] (caller scales).
     float bend = 0.0f;                        ///< Tussock flop, [0, 1].
@@ -104,7 +111,7 @@ constexpr std::uint32_t SALT_PHASE  = 0x600000Bu;
 struct ClumpCell
 {
     glm::vec2 centre;   // world-space jittered centre
-    float height;       // 0.6–1.6
+    float height;       // [GRASS_CLUMP_HEIGHT_MIN, GRASS_CLUMP_HEIGHT_MAX]
     glm::vec2 leanDir;  // unit
     float tint;         // [-1, 1]
     float bend;         // [0, 1]
@@ -125,7 +132,8 @@ inline ClumpCell clumpCell(std::int32_t cx, std::int32_t cz, const GrassClumpPar
                                (static_cast<float>(cz) + 0.5f) * p.cellSize);
     c.centre = cellCentre + glm::vec2(std::cos(ang), std::sin(ang)) * rad;
 
-    c.height = 0.6f + 1.0f * grassU32ToUnit(grassCellHash(cx, cz, SALT_HEIGHT));   // 0.6–1.6
+    c.height = GRASS_CLUMP_HEIGHT_MIN
+             + GRASS_CLUMP_HEIGHT_SPAN * grassU32ToUnit(grassCellHash(cx, cz, SALT_HEIGHT));
     const float la = grassU32ToUnit(grassCellHash(cx, cz, SALT_LEAN)) * 6.2831853f;
     c.leanDir = glm::vec2(std::cos(la), std::sin(la));
     c.tint = grassU32ToUnit(grassCellHash(cx, cz, SALT_TINT)) * 2.0f - 1.0f;       // [-1,1]

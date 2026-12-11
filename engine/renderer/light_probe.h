@@ -82,7 +82,7 @@ public:
 
 private:
     bool generateIrradiance(GLuint envCubemap);
-    void generatePrefilter(GLuint envCubemap);
+    bool generatePrefilter(GLuint envCubemap);
 
     glm::vec3 m_position = glm::vec3(0.0f);
     AABB m_influenceAABB;

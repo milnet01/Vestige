@@ -22,6 +22,7 @@
 #include "renderer/color_vision_filter.h"
 #include "accessibility/photosensitive_safety.h"
 #include "renderer/fog.h"
+#include "renderer/tonemap_mode.h"
 #include <cstdint>
 #include "renderer/instance_buffer.h"
 #include "renderer/readback_queue.h"
@@ -240,11 +241,11 @@ public:
     /// @brief Checks if auto-exposure is enabled.
     bool isAutoExposure() const;
 
-    /// @brief Sets the tonemapper: 0=Reinhard, 1=ACES Filmic, 2=None.
-    void setTonemapMode(int mode);
+    /// @brief Sets the tonemapper.
+    void setTonemapMode(TonemapMode mode);
 
-    /// @brief Gets the current tonemapper mode.
-    int getTonemapMode() const;
+    /// @brief Gets the current tonemapper.
+    TonemapMode getTonemapMode() const;
 
     /// @brief Sets the color-vision-deficiency simulation mode
     ///        (accessibility). Applied post-grade, pre-gamma in
@@ -803,7 +804,7 @@ private:
     float m_autoExposureMin = 0.2f;         // Minimum auto-exposure value
     float m_autoExposureMax = 8.0f;         // Maximum auto-exposure value
     float m_autoExposureTarget = 0.25f;     // Target average luminance (mid-grey)
-    int m_tonemapMode = 1;    // Default to ACES Filmic
+    TonemapMode m_tonemapMode = TonemapMode::AcesFilmic;
     int m_debugMode = 0;      // 0 = off
     ColorVisionMode m_colorVisionMode = ColorVisionMode::Normal;
 

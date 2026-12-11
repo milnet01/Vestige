@@ -87,9 +87,9 @@ void GrassRenderer::buildField(const Terrain& terrain, const GrassConfig& cfg)
     // Candidate grid spacing from the target near-density (each candidate jittered in-cell).
     const float cellSpacing = 1.0f / std::sqrt(std::max(1.0f, cfg.bladesPerSqM));
 
-    // Clump-max reach for the AABB pad (§5.2a): height *= mix(1, clumpHeight≤1.6, strength),
+    // Clump-max reach for the AABB pad (§5.2a): height *= mix(1, GRASS_CLUMP_HEIGHT_MAX, strength),
     // and lean is raised by clumpBend·strength — so the drawn geometry exceeds the roots.
-    const float hMul = 1.0f + 0.6f * cfg.clumpStrength;          // clump-max height multiplier
+    const float hMul = 1.0f + (GRASS_CLUMP_HEIGHT_MAX - 1.0f) * cfg.clumpStrength;
     // Shore reeds (3D_E-0702) are taller still; the pad must cover them when the band is on.
     const float shoreMul = (cfg.shoreRadius > 0.0f) ? std::max(1.0f, cfg.shoreHeightScale) : 1.0f;
     const float maxBladeH = cfg.maxHeight * hMul * shoreMul;

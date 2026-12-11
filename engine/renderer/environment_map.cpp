@@ -14,9 +14,28 @@
 #include <glad/gl.h>
 
 #include <cmath>
+#include <string>
 
 namespace Vestige
 {
+
+namespace
+{
+
+/// Logs the GL error left after an IBL pass, if any, naming the pass.
+/// @return True when there was one.
+bool logGlErrorAfter(const char* passName)
+{
+    const GLenum err = glGetError();
+    if (err == GL_NO_ERROR)
+    {
+        return false;
+    }
+    Logger::error(std::string("GL error after ") + passName + ": " + std::to_string(err));
+    return true;
+}
+
+} // namespace
 
 EnvironmentMap::EnvironmentMap()
 {
@@ -117,25 +136,19 @@ void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
     runIblCaptureSequence({
         [&]() {
             ok = captureEnvironment(skyboxCubemap, hasCubemap, m_captureShader) && ok;
-            GLenum err = glGetError();
-            if (err != GL_NO_ERROR)
-                Logger::error("GL error after captureEnvironment: " + std::to_string(err));
+            logGlErrorAfter("captureEnvironment");
         },
         [&]() {
             ok = ok && generateIrradiance();
-            GLenum err = glGetError();
-            if (err != GL_NO_ERROR)
-                Logger::error("GL error after generateIrradiance: " + std::to_string(err));
+            logGlErrorAfter("generateIrradiance");
         },
         [&]() {
             if (!ok)
             {
                 return;
             }
-            generatePrefilter();
-            GLenum err = glGetError();
-            if (err != GL_NO_ERROR)
-                Logger::error("GL error after generatePrefilter: " + std::to_string(err));
+            ok = generatePrefilter();
+            logGlErrorAfter("generatePrefilter");
         },
         [&]() {
             if (m_brdfLut != 0)
@@ -143,11 +156,9 @@ void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
                 return;
             }
             generateBrdfLut(quad);
-            GLenum err = glGetError();
-            if (err != GL_NO_ERROR)
+            if (logGlErrorAfter("generateBrdfLut"))
             {
                 // Drop a failed table, so the next generate builds it again.
-                Logger::error("GL error after generateBrdfLut: " + std::to_string(err));
                 glDeleteTextures(1, &m_brdfLut);
                 m_brdfLut = 0;
             }
@@ -269,7 +280,7 @@ bool EnvironmentMap::generateIrradiance()
     return true;
 }
 
-void EnvironmentMap::generatePrefilter()
+bool EnvironmentMap::generatePrefilter()
 {
     // Create prefiltered cubemap with mip chain (DSA)
     glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &m_prefilterMap);
@@ -294,16 +305,19 @@ void EnvironmentMap::generatePrefilter()
     params.captureFbo = m_captureFbo;
     params.captureRbo = m_captureRbo;
     params.prefilterMap = m_prefilterMap;
-    params.captureViews = iblCaptureViews();
     params.resolution = PREFILTER_RESOLUTION;
     params.mipLevels = MAX_MIP_LEVELS;
     params.drawCube = [this]() { drawIblCube(m_cubeVao); };
-    runIblPrefilterLoop(params);
+    if (!runIblPrefilterLoop(params))
+    {
+        return false;
+    }
 
     Logger::debug("Prefiltered environment map generated ("
         + std::to_string(PREFILTER_RESOLUTION) + "x"
         + std::to_string(PREFILTER_RESOLUTION) + ", "
         + std::to_string(MAX_MIP_LEVELS) + " mip levels)");
+    return true;
 }
 
 void EnvironmentMap::generateBrdfLut(const FullscreenQuad& quad)

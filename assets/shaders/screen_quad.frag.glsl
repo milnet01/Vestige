@@ -9,7 +9,7 @@ in vec2 v_texCoord;
 
 uniform sampler2D u_screenTexture;
 uniform float u_exposure;
-uniform int u_tonemapMode;
+uniform int u_tonemapMode;  // Vestige::TonemapMode (tonemap_mode.h)
 uniform int u_debugMode;
 
 // Bloom

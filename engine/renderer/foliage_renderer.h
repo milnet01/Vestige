@@ -3,6 +3,10 @@
 
 /// @file foliage_renderer.h
 /// @brief Instanced renderer for grass and ground cover using star-mesh geometry.
+///
+/// Design: docs/phases/phase_10_meadow_grass_design.md ("grass design": blade
+/// texture and fallback) and docs/phases/phase_10_meadow_grass_density_flowers_design.md
+/// ("density design": wider cards).
 #pragma once
 
 #include "renderer/shader.h"
@@ -34,7 +38,7 @@ enum class FoliageQuality
     High     ///< Full draw distance, grass shadows on.
 };
 
-/// @brief Pure decision for `setTypeTexture` (3D_E-0038 B1, design §4.1/§7):
+/// @brief Pure decision for `setTypeTexture` (3D_E-0038 B1, grass design §4.1/§7):
 ///        given whether the path was empty, whether `stbi_load` returned null,
 ///        and the GL handle `uploadRGBA8` produced (0 on GL failure), decide
 ///        whether to ADOPT the freshly-loaded texture. Otherwise the caller keeps
@@ -119,7 +123,7 @@ public:
     ///        decode/GL-upload failure, the current texture is kept (fallback) and
     ///        — for a non-empty path that fails — a warning is logged. Must be
     ///        called after `init()` so a procedural default already exists to keep.
-    ///        (3D_E-0038 B1, design §4.1.)
+    ///        (3D_E-0038 B1, grass design §4.1.)
     void setTypeTexture(uint32_t typeId, const std::string& path);
 
     /// @brief Applies a grass quality tier (3D_E-0038 B3): sets `renderDistance`

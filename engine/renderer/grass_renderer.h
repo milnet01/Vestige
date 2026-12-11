@@ -156,10 +156,6 @@ public:
     ///        no-pop band width is held ≥ the chunk diagonal on every tier.
     void setQuality(GrassQuality quality);
 
-    /// @brief Near-LOD segment count (N). An N-segment blade is a GL_TRIANGLE_STRIP of
-    ///        `2N+1` verts (design §5.1). G2 uses this single tier; G3 adds mid/far.
-    static constexpr int SEGMENTS = 7;
-
 private:
     /// @brief One terrain chunk's slice of the shared blade buffer + its bounds.
     struct GrassChunk

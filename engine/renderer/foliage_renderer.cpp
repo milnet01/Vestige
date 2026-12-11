@@ -405,7 +405,7 @@ void FoliageRenderer::createStarMesh()
     // Each quad: 2 triangles, 6 vertices. Total: 18 vertices.
     // Card dimensions: 2·CARD_HALF_WIDTH (0.26 m) wide, `height` tall. The wider
     // card (was 0.15 m) is the C2 dense-grass lever — fewer, wider clumps cover the
-    // ground continuously (design §4.2).
+    // ground continuously (density design §4.2).
     const float halfWidth = CARD_HALF_WIDTH;
     const float height = CARD_HEIGHT;
 
@@ -727,7 +727,7 @@ void FoliageRenderer::setQuality(FoliageQuality quality)
 
 void FoliageRenderer::setTypeTexture(uint32_t typeId, const std::string& path)
 {
-    // 3D_E-0038 B1 (design §4.1): honour a real blade texture through the
+    // 3D_E-0038 B1 (grass design §4.1): honour a real blade texture through the
     // FoliageTypeConfig.texturePath slot, with a procedural fallback. Must run
     // after init() so a procedural default already exists to keep on failure.
     if (!m_initialized)
@@ -752,7 +752,7 @@ void FoliageRenderer::setTypeTexture(uint32_t typeId, const std::string& path)
 
     // Upload into a TEMPORARY handle first — the old texture is never freed until
     // the replacement is known-good, so neither a decode nor a GL-upload failure
-    // can strand this type with no texture (design §4.1).
+    // can strand this type with no texture (grass design §4.1).
     GLuint uploaded = 0;
     if (!decodeNull)
     {

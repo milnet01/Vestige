@@ -44,9 +44,10 @@ struct BehaviorData
     float params[6];
 };
 
-// Hard caps matching the uniform-array sizes below. Every loop over one of
-// these arrays uses `min(count, MAX_*)` so a stale / corrupt count uniform
-// can't drive a loop past the array bounds.
+// Sizes of the BehaviorBlock arrays below; they must equal the PARTICLE_MAX_*
+// constants in gpu_particle_system.h. Every loop over one of these arrays uses
+// `min(count, MAX_*)` so a stale or corrupt count can't drive a loop past the
+// array bounds.
 const int MAX_BEHAVIORS = 16;
 const int MAX_COLOR_STOPS = 8;
 const int MAX_CURVE_KEYS = 8;

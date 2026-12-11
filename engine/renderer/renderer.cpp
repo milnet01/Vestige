@@ -1478,7 +1478,7 @@ void Renderer::endFrame(float deltaTime)
     hdrSourceFbo->bindColorTexture(0);
     m_screenShader.setInt("u_screenTexture", 0);
     m_screenShader.setFloat("u_exposure", m_exposure);
-    m_screenShader.setInt("u_tonemapMode", m_tonemapMode);
+    m_screenShader.setInt("u_tonemapMode", static_cast<int>(m_tonemapMode));
     m_screenShader.setInt("u_debugMode", m_debugMode);
 
     // Bloom uniforms — ALWAYS bind texture (Mesa requires valid textures for declared samplers).
@@ -2110,12 +2110,12 @@ bool Renderer::isAutoExposure() const
     return m_autoExposure;
 }
 
-void Renderer::setTonemapMode(int mode)
+void Renderer::setTonemapMode(TonemapMode mode)
 {
     m_tonemapMode = mode;
 }
 
-int Renderer::getTonemapMode() const
+TonemapMode Renderer::getTonemapMode() const
 {
     return m_tonemapMode;
 }

@@ -1528,13 +1528,10 @@ void Engine::runEngineHotkey(const std::string& actionId)
     }
     else if (actionId == "CycleTonemap")
     {
-        // One name per tonemap mode, in mode order; the cycle length is the
-        // list's length (R-06-22).
-        static constexpr std::array<const char*, 3> kNames = {
-            "Reinhard", "ACES Filmic", "None (linear clamp)"};
-        const int nextMode = (m_renderer->getTonemapMode() + 1) % static_cast<int>(kNames.size());
+        const auto nextMode = static_cast<TonemapMode>(
+            (static_cast<int>(m_renderer->getTonemapMode()) + 1) % TONEMAP_MODE_COUNT);
         m_renderer->setTonemapMode(nextMode);
-        Logger::info("Tonemapper: " + std::string(kNames[static_cast<size_t>(nextMode)]));
+        Logger::info(std::string("Tonemapper: ") + tonemapModeName(nextMode));
     }
     else if (actionId == "Screenshot")
     {

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 /// @file ibl_prefilter.cpp
-/// @brief Shared cube mesh, views and face pass for IBL captures.
+/// @brief Shared cube mesh, views, face pass and prefilter loop for IBL captures.
 #include "renderer/ibl_prefilter.h"
 #include "renderer/framebuffer.h"
+#include "renderer/scoped_cull_face.h"
 #include "core/logger.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -77,20 +78,49 @@ void drawIblCube(GLuint vao)
     glBindVertexArray(0);
 }
 
-bool runIblFacePass(const IblFacePassParams& params)
+namespace
 {
-    glNamedRenderbufferStorage(params.captureRbo, GL_DEPTH_COMPONENT24,
-                               params.resolution, params.resolution);
-    glNamedFramebufferRenderbuffer(params.captureFbo, GL_DEPTH_ATTACHMENT,
-                                   GL_RENDERBUFFER, params.captureRbo);
-    // Attach face 0 so completeness is checked once before the loop swaps layers.
-    glNamedFramebufferTextureLayer(params.captureFbo, GL_COLOR_ATTACHMENT0,
-                                   params.target, 0, 0);
-    const GLenum status = glCheckNamedFramebufferStatus(params.captureFbo, GL_FRAMEBUFFER);
+
+/// Attaches `rbo` (sized `resolution`) as depth and face 0 of mip 0 of
+/// `target` as colour, then checks completeness once, before a loop swaps layers.
+/// @return False when the framebuffer is incomplete (logged).
+bool prepareCaptureFramebuffer(GLuint fbo, GLuint rbo, GLuint target, int resolution)
+{
+    glNamedRenderbufferStorage(rbo, GL_DEPTH_COMPONENT24, resolution, resolution);
+    glNamedFramebufferRenderbuffer(fbo, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rbo);
+    glNamedFramebufferTextureLayer(fbo, GL_COLOR_ATTACHMENT0, target, 0, 0);
+    const GLenum status = glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER);
     if (status != GL_FRAMEBUFFER_COMPLETE)
     {
         Logger::error("IBL capture framebuffer incomplete — status: "
             + framebufferStatusText(status));
+        return false;
+    }
+    return true;
+}
+
+/// Draws `drawCube` once into each face of `mip` of `target`, with that
+/// face's view. The capture FBO is bound and the viewport set by the caller.
+void drawEachFace(const Shader& shader, GLuint fbo, GLuint target, int mip,
+                  const std::function<void()>& drawCube)
+{
+    const glm::mat4* views = iblCaptureViews();
+    for (int face = 0; face < 6; face++)
+    {
+        shader.setMat4("u_view", views[face]);
+        glNamedFramebufferTextureLayer(fbo, GL_COLOR_ATTACHMENT0, target, mip, face);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (drawCube) drawCube();
+    }
+}
+
+} // namespace
+
+bool runIblFacePass(const IblFacePassParams& params)
+{
+    if (!prepareCaptureFramebuffer(params.captureFbo, params.captureRbo,
+                                   params.target, params.resolution))
+    {
         return false;
     }
 
@@ -102,14 +132,44 @@ bool runIblFacePass(const IblFacePassParams& params)
     // The cube is drawn from inside: no culling, and the caller's state back after.
     ScopedCullFace cullGuard{false};
 
-    const glm::mat4* views = iblCaptureViews();
-    for (int face = 0; face < 6; face++)
+    drawEachFace(*params.shader, params.captureFbo, params.target, 0, params.drawCube);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    return true;
+}
+
+bool runIblPrefilterLoop(const IblPrefilterParams& params)
+{
+    if (!prepareCaptureFramebuffer(params.captureFbo, params.captureRbo,
+                                   params.prefilterMap, params.resolution))
     {
-        params.shader->setMat4("u_view", views[face]);
-        glNamedFramebufferTextureLayer(params.captureFbo, GL_COLOR_ATTACHMENT0,
-                                       params.target, 0, face);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        if (params.drawCube) params.drawCube();
+        return false;
+    }
+
+    GLint viewport[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, params.captureFbo);
+    ScopedCullFace cullGuard{false};
+
+    for (int mip = 0; mip < params.mipLevels; mip++)
+    {
+        int mipWidth = params.resolution >> mip;
+        int mipHeight = params.resolution >> mip;
+        if (mipWidth < 1) mipWidth = 1;
+        if (mipHeight < 1) mipHeight = 1;
+
+        glNamedRenderbufferStorage(params.captureRbo, GL_DEPTH_COMPONENT24,
+                                   mipWidth, mipHeight);
+        glViewport(0, 0, mipWidth, mipHeight);
+
+        float roughness = static_cast<float>(mip)
+                        / static_cast<float>(params.mipLevels - 1);
+        params.shader->setFloat("u_roughness", roughness);
+
+        drawEachFace(*params.shader, params.captureFbo, params.prefilterMap, mip,
+                     params.drawCube);
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

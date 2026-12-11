@@ -62,18 +62,28 @@ static_assert(sizeof(BehaviorEntryGPU) == 32, "BehaviorEntry must be 32 bytes");
 // Full behavior block layout (std430: float arrays at a 4-byte stride)
 struct BehaviorBlockGPU
 {
-    BehaviorEntryGPU behaviors[16];                   // 16 * 32 = 512 bytes
-    int32_t behaviorCount;                            // +4
-    int32_t colorStopCount;                           // +4
-    int32_t sizeKeyCount;                             // +4
-    int32_t speedKeyCount;                            // +4  = 528 total
-    glm::vec4 colorStops[8];                          // 8 * 16 = 128  = 656
-    float colorStopTimes[8];                          // 8 * 4 = 32    = 688
-    float sizeKeys[8];                                // 8 * 4 = 32    = 720
-    float sizeKeyTimes[8];                            // 8 * 4 = 32    = 752
-    float speedKeys[8];                               // 8 * 4 = 32    = 784
-    float speedKeyTimes[8];                           // 8 * 4 = 32    = 816
+    BehaviorEntryGPU behaviors[PARTICLE_MAX_BEHAVIORS];    // 16 * 32 = 512 bytes
+    int32_t behaviorCount;                                 // +4
+    int32_t colorStopCount;                                // +4
+    int32_t sizeKeyCount;                                  // +4
+    int32_t speedKeyCount;                                 // +4  = 528 total
+    glm::vec4 colorStops[PARTICLE_MAX_COLOR_STOPS];        // 8 * 16 = 128  = 656
+    float colorStopTimes[PARTICLE_MAX_COLOR_STOPS];        // 8 * 4 = 32    = 688
+    float sizeKeys[PARTICLE_MAX_CURVE_KEYS];               // 8 * 4 = 32    = 720
+    float sizeKeyTimes[PARTICLE_MAX_CURVE_KEYS];           // 8 * 4 = 32    = 752
+    float speedKeys[PARTICLE_MAX_CURVE_KEYS];              // 8 * 4 = 32    = 784
+    float speedKeyTimes[PARTICLE_MAX_CURVE_KEYS];          // 8 * 4 = 32    = 816
 };
+// The CPU block and the GPU block hold the same number of entries, so the
+// upload below copies every one.
+static_assert(sizeof(BehaviorBlock::behaviors) / sizeof(BehaviorEntry)
+              == sizeof(BehaviorBlockGPU::behaviors) / sizeof(BehaviorEntryGPU),
+              "BehaviorBlock and BehaviorBlockGPU behaviour capacities differ");
+static_assert(sizeof(BehaviorBlock::colorStops) == sizeof(BehaviorBlockGPU::colorStops),
+              "BehaviorBlock and BehaviorBlockGPU colour-stop capacities differ");
+static_assert(sizeof(BehaviorBlock::sizeKeys) == sizeof(BehaviorBlockGPU::sizeKeys)
+              && sizeof(BehaviorBlock::speedKeys) == sizeof(BehaviorBlockGPU::speedKeys),
+              "BehaviorBlock and BehaviorBlockGPU curve-key capacities differ");
 // The shader's std430 BehaviorBlock reads these offsets;
 // tests/test_gpu_particle_layout.cpp asks the compiled shader for them.
 static_assert(offsetof(BehaviorBlockGPU, colorStopTimes) == 656, "BehaviorBlock offset drift");
@@ -460,7 +470,7 @@ void GPUParticleSystem::uploadBehaviorBlock(const BehaviorBlock& behaviors)
 {
     BehaviorBlockGPU gpu{};
 
-    for (int i = 0; i < std::min(behaviors.behaviorCount, 16); ++i)
+    for (int i = 0; i < std::min(behaviors.behaviorCount, PARTICLE_MAX_BEHAVIORS); ++i)
     {
         gpu.behaviors[i].type = static_cast<uint32_t>(behaviors.behaviors[i].type);
         gpu.behaviors[i].flags = behaviors.behaviors[i].flags;
@@ -470,7 +480,7 @@ void GPUParticleSystem::uploadBehaviorBlock(const BehaviorBlock& behaviors)
 
     // Color gradient
     gpu.colorStopCount = behaviors.colorStopCount;
-    for (int i = 0; i < std::min(behaviors.colorStopCount, 8); ++i)
+    for (int i = 0; i < std::min(behaviors.colorStopCount, PARTICLE_MAX_COLOR_STOPS); ++i)
     {
         gpu.colorStops[i] = behaviors.colorStops[i];
         gpu.colorStopTimes[i] = behaviors.colorStopTimes[i];
@@ -478,7 +488,7 @@ void GPUParticleSystem::uploadBehaviorBlock(const BehaviorBlock& behaviors)
 
     // Size keys
     gpu.sizeKeyCount = behaviors.sizeKeyCount;
-    for (int i = 0; i < std::min(behaviors.sizeKeyCount, 8); ++i)
+    for (int i = 0; i < std::min(behaviors.sizeKeyCount, PARTICLE_MAX_CURVE_KEYS); ++i)
     {
         gpu.sizeKeys[i] = behaviors.sizeKeys[i];
         gpu.sizeKeyTimes[i] = behaviors.sizeKeyTimes[i];
@@ -486,7 +496,7 @@ void GPUParticleSystem::uploadBehaviorBlock(const BehaviorBlock& behaviors)
 
     // Speed keys
     gpu.speedKeyCount = behaviors.speedKeyCount;
-    for (int i = 0; i < std::min(behaviors.speedKeyCount, 8); ++i)
+    for (int i = 0; i < std::min(behaviors.speedKeyCount, PARTICLE_MAX_CURVE_KEYS); ++i)
     {
         gpu.speedKeys[i] = behaviors.speedKeys[i];
         gpu.speedKeyTimes[i] = behaviors.speedKeyTimes[i];

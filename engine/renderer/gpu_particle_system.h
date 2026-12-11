@@ -35,7 +35,16 @@ enum class ParticleBehaviorType : uint32_t
     KILL_ON_COLLISION = 20
 };
 
-/// @brief Single behavior entry uploaded to GPU uniform buffer.
+/// @brief Capacities of the BehaviorBlock arrays. particle_simulate.comp.glsl
+///        declares the same sizes (MAX_BEHAVIORS, MAX_COLOR_STOPS,
+///        MAX_CURVE_KEYS); tests/test_gpu_particle_layout.cpp checks the
+///        offsets they set.
+constexpr int PARTICLE_MAX_BEHAVIORS   = 16;
+constexpr int PARTICLE_MAX_COLOR_STOPS = 8;
+constexpr int PARTICLE_MAX_CURVE_KEYS  = 8;
+
+/// @brief Single behavior entry uploaded to the GPU in the BehaviorBlock
+///        storage buffer (std430).
 struct BehaviorEntry
 {
     ParticleBehaviorType type = ParticleBehaviorType::GRAVITY;
@@ -46,22 +55,22 @@ struct BehaviorEntry
 /// @brief Over-lifetime curve and behavior data uploaded to GPU each frame.
 struct BehaviorBlock
 {
-    BehaviorEntry behaviors[16] = {};
+    BehaviorEntry behaviors[PARTICLE_MAX_BEHAVIORS] = {};
     int behaviorCount = 0;
 
-    // Color gradient (up to 8 stops)
-    glm::vec4 colorStops[8] = {};
-    float colorStopTimes[8] = {};
+    // Color gradient
+    glm::vec4 colorStops[PARTICLE_MAX_COLOR_STOPS] = {};
+    float colorStopTimes[PARTICLE_MAX_COLOR_STOPS] = {};
     int colorStopCount = 0;
 
-    // Size over lifetime (up to 8 keyframes)
-    float sizeKeys[8] = {};
-    float sizeKeyTimes[8] = {};
+    // Size over lifetime
+    float sizeKeys[PARTICLE_MAX_CURVE_KEYS] = {};
+    float sizeKeyTimes[PARTICLE_MAX_CURVE_KEYS] = {};
     int sizeKeyCount = 0;
 
-    // Speed over lifetime (up to 8 keyframes)
-    float speedKeys[8] = {};
-    float speedKeyTimes[8] = {};
+    // Speed over lifetime
+    float speedKeys[PARTICLE_MAX_CURVE_KEYS] = {};
+    float speedKeyTimes[PARTICLE_MAX_CURVE_KEYS] = {};
     int speedKeyCount = 0;
 };
 

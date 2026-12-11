@@ -211,6 +211,22 @@ glm::vec3 applyFog(const glm::vec3& surfaceColour,
                    const glm::vec3& fogColour,
                    float factor);
 
+/// @brief Inputs to @ref composeFog.
+struct FogCompositeInputs
+{
+    FogMode                   fogMode            = FogMode::None;
+    FogParams                 fogParams;
+
+    bool                      heightFogEnabled   = false;
+    HeightFogParams           heightFogParams;
+
+    bool                      sunInscatterEnabled = false;
+    SunInscatterParams        sunInscatterParams;
+    glm::vec3                 sunDirection        = glm::vec3(0.0f, -1.0f, 0.0f);
+
+    glm::vec3                 cameraWorldPos      = glm::vec3(0.0f);
+};
+
 /// @brief Full fog composite — distance + height + sun-inscatter in one
 ///        call. Mirrors the GLSL composition order in
 ///        `assets/shaders/screen_quad.frag.glsl` so the CPU and GPU
@@ -228,21 +244,6 @@ glm::vec3 applyFog(const glm::vec3& surfaceColour,
 /// `cameraWorldPos` and `worldPos` must be in world space. Returns a
 /// colour in linear HDR (no tonemap / gamma applied — that happens
 /// downstream).
-struct FogCompositeInputs
-{
-    FogMode                   fogMode            = FogMode::None;
-    FogParams                 fogParams;
-
-    bool                      heightFogEnabled   = false;
-    HeightFogParams           heightFogParams;
-
-    bool                      sunInscatterEnabled = false;
-    SunInscatterParams        sunInscatterParams;
-    glm::vec3                 sunDirection        = glm::vec3(0.0f, -1.0f, 0.0f);
-
-    glm::vec3                 cameraWorldPos      = glm::vec3(0.0f);
-};
-
 glm::vec3 composeFog(const glm::vec3& surfaceColour,
                      const FogCompositeInputs& inputs,
                      const glm::vec3& worldPos);

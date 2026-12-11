@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1388 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1389 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -17303,7 +17303,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1337] **Review 2026-12-03: 18 small readability findings in the renderer and shaders (part 2 of 4).**
+- ✅ [3D_E-1337] **Review 2026-12-03: 18 small readability findings in the renderer and shaders (part 2 of 4).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-19-2 engine/renderer/framebuffer.cpp:421 — A five-line bug history
@@ -17368,6 +17368,11 @@ until every batch is done.
     `captureRbo` as depth and checks completeness; Fix: Give the
     prefilter loop the same attach-and-check, or build both on one face
     loop;
+  16 fixed, 2 already fixed (R-19-2 by 8655d7f, R-19-18 by e4eadf5).
+  New TonemapMode enum shared by renderer, editor, F2 cycle and frame
+  diagnostics; PARTICLE_MAX_* constants with CPU/GPU static_asserts; IBL
+  prefilter loop attaches its own depth buffer and reports failure (red
+  then green), and callers drop the maps on failure. Follow-up 3D_E-1389.
   **Layman:** Small readability problems found in the renderer and shaders, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -18563,6 +18568,16 @@ until every batch is done.
   Make §5.1 and §6.2 agree with §12.2. From R-01-23 / R-02-12 (3D_E-1336).
   **Layman:** A design document contradicts itself about which fog settings the editor can change; make it say what the code does.
   Kind: doc-fix.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1389] **CascadedShadowMap::update copies the split formula instead of calling computeSplitDistances.**
+  update() repeats computeSplitDistances inline so the per-frame path
+  allocates nothing and moves each split only as far as the cascade mask
+  allows. Merging them needs a version that takes the mask and writes into
+  an existing array; it is per-frame code, so measure before and after.
+  From R-19-3 (3D_E-1337).
+  **Layman:** The shadow code works out its distance bands in two places; make it one, without slowing the frame.
+  Kind: refactor.
   Source: full-review-2026-12-03.
 
 ## 0.3.0 — An editor a builder can use

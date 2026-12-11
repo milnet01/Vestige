@@ -10,13 +10,10 @@
 /// of Duty: Advanced Warfare", slide 147 (13-tap downsample with
 /// 5 sample groups and 0.5 / 0.125×4 weighting). Karis fireflies
 /// suppression: weight each group inversely by its luminance per
-/// Karis 2013 SIGGRAPH talk on tone-mapping fireflies.
-///
-/// Before R9, the Karis path treated all 5 groups equally weighted
-/// by `karisWeight(g_i) = 1 / (1 + luma(g_i))`, dropping the
-/// canonical 0.5 / 0.125×4 group weights. Result: first-mip centre
-/// undervalued → "softness pop" + energy loss. R9 restores the
-/// fixed Jimenez group weights composed with the Karis weights.
+/// Karis 2013 SIGGRAPH talk on tone-mapping fireflies. The Karis
+/// weights multiply the fixed Jimenez group weights rather than
+/// replace them; without the group weights the first-mip centre is
+/// undervalued (a "softness pop" and energy loss).
 #pragma once
 
 #include <glm/glm.hpp>

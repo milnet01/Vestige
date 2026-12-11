@@ -129,8 +129,9 @@ public:
     /// @brief Raw RSM flux `sampler2DArray` handle (RGBA16F, one layer per
     ///        cascade). Each texel holds `albedo · light-radiance · max(0,N·L)`
     ///        for the surface closest to the light — the reflective-shadow-map
-    ///        term the world-space GI inject pass scatters into the probe grid
-    ///        (Phase 13 G1). RGB = flux, A = 1 where geometry wrote flux, 0
+    ///        term, written for the planned world-space GI inject pass
+    ///        (3D_E-0021 G2); nothing reads it at runtime yet. RGB = flux,
+    ///        A = 1 where geometry wrote flux, 0
     ///        elsewhere. Co-sized with @ref depthTextureArray. 0 unless
     ///        CascadedShadowConfig::writeFlux is set.
     GLuint fluxTextureArray() const { return m_fluxTextureArray; }
@@ -157,10 +158,11 @@ public:
     ///        the near plane still lands in the map.
     static bool boundsOverlapCascadeXY(const glm::mat4& lightSpaceMatrix, const AABB& bounds);
 
-    // --- Static helpers (called only by tests; update() computes the
-    //     same split formula inline, so change both together) ---
+    // --- Static helpers ---
 
     /// @brief Computes split distances using a logarithmic-linear blend.
+    ///        Called only by tests: update() computes the same formula inline,
+    ///        so change both together.
     /// @param nearPlane Camera near plane distance.
     /// @param farPlane Shadow far distance.
     /// @param cascadeCount Number of cascades.

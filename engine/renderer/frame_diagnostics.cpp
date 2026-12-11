@@ -9,6 +9,7 @@
 #include <glad/gl.h>
 #include <stb_image_write.h>
 
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -16,6 +17,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <string>
 #include <vector>
 
 namespace Vestige
@@ -43,14 +45,19 @@ static std::string generateFilenameBase(const std::string& dir)
     return oss.str();
 }
 
+/// Luminance histogram buckets: bucket i holds (upper edge i-1, upper edge i],
+/// the first from 0 and the last taking everything above the edge before it.
+constexpr std::array<float, 5> HISTOGRAM_UPPER_EDGES = {0.05f, 0.20f, 0.50f, 0.80f, 1.00f};
+constexpr std::array<const char*, 5> HISTOGRAM_NAMES = {
+    "very dark", "dark", "mid", "bright", "very bright"};
+
 /// @brief Computes brightness statistics from RGB pixel data.
 struct PixelStats
 {
     float avgBrightness = 0.0f;
     float minBrightness = 1.0f;
     float maxBrightness = 0.0f;
-    // 5-bucket histogram: [0-0.05], (0.05-0.2], (0.2-0.5], (0.5-0.8], (0.8-1.0]
-    float histogramPct[5] = {};
+    float histogramPct[HISTOGRAM_UPPER_EDGES.size()] = {};
     float percentBlack = 0.0f;    // < 0.01
     float percentWhite = 0.0f;    // > 0.99
 };
@@ -66,7 +73,7 @@ static PixelStats computePixelStats(const std::vector<unsigned char>& pixels,
     }
 
     double brightnessSum = 0.0;
-    int histogram[5] = {};
+    int histogram[HISTOGRAM_UPPER_EDGES.size()] = {};
     int blackCount = 0;
     int whiteCount = 0;
 
@@ -86,18 +93,19 @@ static PixelStats computePixelStats(const std::vector<unsigned char>& pixels,
         if (lum < 0.01f) blackCount++;
         if (lum > 0.99f) whiteCount++;
 
-        if (lum <= 0.05f)       histogram[0]++;
-        else if (lum <= 0.20f)  histogram[1]++;
-        else if (lum <= 0.50f)  histogram[2]++;
-        else if (lum <= 0.80f)  histogram[3]++;
-        else                    histogram[4]++;
+        size_t bucket = 0;
+        while (bucket + 1 < HISTOGRAM_UPPER_EDGES.size() && lum > HISTOGRAM_UPPER_EDGES[bucket])
+        {
+            ++bucket;
+        }
+        histogram[bucket]++;
     }
 
     stats.avgBrightness = static_cast<float>(brightnessSum / totalPixels);
     stats.percentBlack = 100.0f * static_cast<float>(blackCount) / static_cast<float>(totalPixels);
     stats.percentWhite = 100.0f * static_cast<float>(whiteCount) / static_cast<float>(totalPixels);
 
-    for (int i = 0; i < 5; i++)
+    for (size_t i = 0; i < HISTOGRAM_UPPER_EDGES.size(); i++)
     {
         stats.histogramPct[i] = 100.0f * static_cast<float>(histogram[i])
                                 / static_cast<float>(totalPixels);
@@ -115,17 +123,6 @@ static const char* antiAliasModeStr(AntiAliasMode mode)
         case AntiAliasMode::TAA:     return "TAA";
         case AntiAliasMode::SMAA:    return "SMAA";
         case AntiAliasMode::FXAA:    return "FXAA";
-    }
-    return "Unknown";
-}
-
-static const char* tonemapModeStr(int mode)
-{
-    switch (mode)
-    {
-        case 0: return "Reinhard";
-        case 1: return "ACES Filmic";
-        case 2: return "None (linear clamp)";
     }
     return "Unknown";
 }
@@ -230,7 +227,7 @@ static std::string captureImpl(const Renderer& renderer,
     // Render state
     report << "[Render State]\n";
     report << "  Anti-aliasing:  " << antiAliasModeStr(renderer.getAntiAliasMode()) << "\n";
-    report << "  Tonemapper:     " << tonemapModeStr(renderer.getTonemapMode()) << "\n";
+    report << "  Tonemapper:     " << tonemapModeName(renderer.getTonemapMode()) << "\n";
     report << "  Exposure:       " << std::fixed << std::setprecision(2)
            << renderer.getExposure()
            << (renderer.isAutoExposure() ? " (auto)" : " (manual)") << "\n";
@@ -284,12 +281,14 @@ static std::string captureImpl(const Renderer& renderer,
            << pixStats.percentBlack << "%\n";
     report << "  White pixels (>99%): " << pixStats.percentWhite << "%\n";
     report << "  Histogram:\n";
-    report << "    [0.00-0.05] very dark:  " << std::setprecision(1)
-           << pixStats.histogramPct[0] << "%\n";
-    report << "    [0.05-0.20] dark:       " << pixStats.histogramPct[1] << "%\n";
-    report << "    [0.20-0.50] mid:        " << pixStats.histogramPct[2] << "%\n";
-    report << "    [0.50-0.80] bright:     " << pixStats.histogramPct[3] << "%\n";
-    report << "    [0.80-1.00] very bright:" << pixStats.histogramPct[4] << "%\n\n";
+    for (size_t i = 0; i < HISTOGRAM_UPPER_EDGES.size(); i++)
+    {
+        const float lower = (i == 0) ? 0.0f : HISTOGRAM_UPPER_EDGES[i - 1];
+        report << "    [" << std::setprecision(2) << lower << "-" << HISTOGRAM_UPPER_EDGES[i]
+               << "] " << std::left << std::setw(12) << (std::string(HISTOGRAM_NAMES[i]) + ":")
+               << std::right << std::setprecision(1) << pixStats.histogramPct[i] << "%\n";
+    }
+    report << "\n";
 
     report << "Screenshot: " << pngPath << "\n";
     report << "=== End Report ===\n";

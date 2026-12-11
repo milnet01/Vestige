@@ -701,15 +701,15 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                     ImGui::Separator();
 
                     // Tonemapping
-                    int tonemapMode = renderer->getTonemapMode();
+                    const TonemapMode tonemapMode = renderer->getTonemapMode();
                     if (ImGui::BeginMenu("Tonemapping (F2)"))
                     {
-                        const char* tonemapNames[] = {"Reinhard", "ACES Filmic", "None (linear)"};
-                        for (int i = 0; i < 3; ++i)
+                        for (int i = 0; i < TONEMAP_MODE_COUNT; ++i)
                         {
-                            if (ImGui::MenuItem(tonemapNames[i], nullptr, tonemapMode == i))
+                            const auto mode = static_cast<TonemapMode>(i);
+                            if (ImGui::MenuItem(tonemapModeName(mode), nullptr, tonemapMode == mode))
                             {
-                                renderer->setTonemapMode(i);
+                                renderer->setTonemapMode(mode);
                             }
                         }
                         ImGui::EndMenu();

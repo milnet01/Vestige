@@ -35,9 +35,9 @@ CascadedShadowMap::CascadedShadowMap(const CascadedShadowConfig& config)
     float borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
     glTextureParameterfv(m_depthTextureArray, GL_TEXTURE_BORDER_COLOR, borderColor);
 
-    // RSM flux colour texture array (one layer per cascade), only when a
-    // consumer wants it. Phase 13 G1: holds albedo·light-radiance·max(0,N·L)
-    // for the surface closest to the light, for the world-space GI inject pass.
+    // RSM flux colour texture array (one layer per cascade), only when
+    // writeFlux is set. Holds albedo·light-radiance·max(0,N·L) for the surface
+    // closest to the light, for the planned world-space GI inject pass.
     // RGBA16F because flux is HDR (radiance can exceed 1).
     if (config.writeFlux)
     {
@@ -158,6 +158,11 @@ CascadedShadowMap& CascadedShadowMap::operator=(CascadedShadowMap&& other) noexc
 bool CascadedShadowMap::rebuildsOnFrame(int c, int cascadeCount, uint32_t frame, bool isBake)
 {
     if (isBake) return c == 0;
+    // Cascades 0-1 hold the near detail and rebuild every frame. To save
+    // their draw cost, the far ones rebuild once per 4-frame cycle: cascade 2
+    // at offset 0 and the rest at offset 2, so no frame pays for both. For the
+    // first cascadeCount + 1 frames every cascade rebuilds, so no layer is
+    // sampled before it holds depth.
     if (c < 2 || frame <= static_cast<uint32_t>(cascadeCount)) return true;
     return (c == 2) ? (frame % 4) == 0
                     : (frame % 4) == 2;

@@ -90,6 +90,10 @@ may change any interface without notice.
   1080p (3D_E-1289).
 - **A six-image sky whose first image changes size while it loads is
   refused**, and the sky already shown is kept (3D_E-1290).
+- **A sky lighting map or light probe whose blur pass cannot draw is
+  dropped**, like the other capture passes, instead of being kept with
+  an empty reflection map; the blur pass now has its own depth buffer
+  (3D_E-1337).
 - **The optimised Release build compiles again**: GCC's -O3 bounds check
   failed on the point-shadow change signature (45df569).
 
