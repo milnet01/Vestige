@@ -60,47 +60,47 @@ inline void setAttenuationFromRange(float range,
 /// @return Normalized RGB color (each channel 0.0 to 1.0).
 inline glm::vec3 kelvinToRgb(float kelvin)
 {
-    float temp = std::clamp(kelvin, 1000.0f, 40000.0f) / 100.0f;
+    float hundredsOfKelvin = std::clamp(kelvin, 1000.0f, 40000.0f) / 100.0f;
 
     float r, g, b;
 
     // Red
-    if (temp <= 66.0f)
+    if (hundredsOfKelvin <= 66.0f)
     {
         r = 1.0f;
     }
     else
     {
-        r = temp - 60.0f;
+        r = hundredsOfKelvin - 60.0f;
         r = 329.698727446f * std::pow(r, -0.1332047592f);
         r = std::clamp(r / 255.0f, 0.0f, 1.0f);
     }
 
     // Green
-    if (temp <= 66.0f)
+    if (hundredsOfKelvin <= 66.0f)
     {
-        g = 99.4708025861f * std::log(temp) - 161.1195681661f;
+        g = 99.4708025861f * std::log(hundredsOfKelvin) - 161.1195681661f;
         g = std::clamp(g / 255.0f, 0.0f, 1.0f);
     }
     else
     {
-        g = temp - 60.0f;
+        g = hundredsOfKelvin - 60.0f;
         g = 288.1221695283f * std::pow(g, -0.0755148492f);
         g = std::clamp(g / 255.0f, 0.0f, 1.0f);
     }
 
     // Blue
-    if (temp >= 66.0f)
+    if (hundredsOfKelvin >= 66.0f)
     {
         b = 1.0f;
     }
-    else if (temp <= 19.0f)
+    else if (hundredsOfKelvin <= 19.0f)
     {
         b = 0.0f;
     }
     else
     {
-        b = temp - 10.0f;
+        b = hundredsOfKelvin - 10.0f;
         b = 138.5177312231f * std::log(b) - 305.0447927307f;
         b = std::clamp(b / 255.0f, 0.0f, 1.0f);
     }

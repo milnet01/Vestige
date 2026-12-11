@@ -86,7 +86,8 @@ struct SpotLight
     }
 };
 
-/// @brief Maximum number of each light type supported by the shader.
+/// @brief Maximum number of each light type supported by the shader. The
+///        same values are hand-kept in assets/shaders/scene.frag.glsl; change both.
 constexpr int MAX_POINT_LIGHTS = 8;
 constexpr int MAX_SPOT_LIGHTS = 4;
 

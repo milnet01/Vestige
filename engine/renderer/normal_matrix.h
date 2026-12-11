@@ -8,8 +8,7 @@
 /// computation that previously lived inline in `Renderer::drawMesh`,
 /// the per-cloth path, and any future per-mesh upload, so:
 ///
-///   1. The math has one definition (CLAUDE.md Rule 3 — reuse before
-///      rewriting; the audit's headline complaint was the duplication).
+///   1. The math has one definition.
 ///   2. Adding a uniform-scale fast path improves all callers in one
 ///      place instead of having to find them.
 ///

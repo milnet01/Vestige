@@ -145,7 +145,7 @@ All paths are repo-relative.
 | Probe store + layout | `engine/renderer/sh_probe_grid.h:30-37,53-56` | L2, 27 floats → 7× RGBA16F 3D tex, units 17-23; **radiance-SH** convention |
 | Probe write/upload API | `engine/renderer/sh_probe_grid.{h,cpp}` `setProbeIrradiance` / `upload` / `bind` / `isReady` | runtime-updatable — confirmed, not bake-only |
 | CPU eval mirror | `engine/renderer/sh_probe_grid.{h,cpp}` `evaluateIrradianceCpu()` | parity-pinned vs shader |
-| Baked-tier config struct | `engine/renderer/radiosity_baker.h:18-22` | `RadiosityConfig{maxBounces=4, convergenceThreshold=0.02, normalBias=0.3}` |
+| Baked-tier config struct | `engine/renderer/radiosity_baker.h` (`RadiosityConfig`) | `RadiosityConfig{maxBounces=4, convergenceThreshold=0.02}` (the SH normal bias is set on the renderer: `setSHNormalBias`) |
 | Baked-tier bake loop | `engine/renderer/radiosity_baker.cpp:46-104` | iterative bounce bake, convergence on band-0 energy Δ |
 | Shader read site | `assets/shaders/scene.frag.glsl:599-665` (`evaluateSHGridIrradiance`), `:1254-1281` (integration) | returns `E·INV_PI`; replaces cubemap diffuse when `u_hasSHGrid` |
 | R4 dynamic read | `assets/shaders/scene.frag.glsl:1297-1303` | `ambient += u_giStrength·gi.a·kD·gi.rgb·albedo·ao`, gated by `u_dynamicGiEnabled` |

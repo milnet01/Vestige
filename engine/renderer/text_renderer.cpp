@@ -102,9 +102,9 @@ void TextRenderer::setupQuadBuffers()
     glCreateVertexArrays(1, &m_vao);
     glCreateBuffers(1, &m_vbo);
 
-    // AUDIT M29: batch the whole string into one upload + one draw. Pe1
-    // grew the VBO to hold a frame's worth of HUD strings (8192 glyphs)
-    // and the per-vertex layout to xy + uv + rgba (FLOATS_PER_VERT).
+    // A whole string, or a frame's batch of them, goes up in one upload and
+    // draws in one call; the VBO holds MAX_GLYPHS_PER_BATCH glyphs of
+    // xy + uv + rgba vertices (FLOATS_PER_VERT).
     glNamedBufferStorage(m_vbo, VBO_BYTES, nullptr, GL_DYNAMIC_STORAGE_BIT);
 
     constexpr GLsizei kStride = FLOATS_PER_VERT * sizeof(float);
@@ -154,7 +154,7 @@ namespace
 {
 // Helper: append the vertex data for one glyph quad into `verts` with
 // position + UV + rgba (FLOATS_PER_VERT × 6 verts). Pulled out so the
-// batched and immediate paths share one source of truth (CLAUDE.md Rule 3).
+// batched and immediate paths share one source of truth.
 void appendGlyphVerts(std::vector<float>& verts,
                       float xpos, float ypos, float w, float h,
                       float u0, float v0, float u1, float v1,
@@ -452,7 +452,7 @@ void TextRenderer::renderText3D(const std::string& text, const glm::mat4& modelM
     float cursorX = 0.0f;
     float pixelScale = scale / static_cast<float>(m_fontStack.fontAt(0)->getPixelSize());
 
-    // AUDIT M29 / L2: glyphs grouped by font, one upload+draw per font.
+    // Glyphs grouped by font, one upload+draw per font.
     // L3: decode + RTL-reorder into visual order before emission (cap in
     // logical order so RTL truncation clips the logical tail).
     const std::vector<uint32_t>& cps = toVisualCodepoints(text, MAX_GLYPHS_PER_CALL);

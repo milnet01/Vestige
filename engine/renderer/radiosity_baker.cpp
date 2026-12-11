@@ -68,8 +68,8 @@ void RadiosityBaker::bake(Renderer& renderer, const SceneRenderData& renderData,
         auto bounceStart = std::chrono::steady_clock::now();
 
         // Re-capture the SH grid — surfaces now reflect the previous bounce's indirect light.
-        // Use 16×16 face size for bounce captures (L2 SH only needs low-frequency data,
-        // so 16×16 is sufficient and ~16× faster than the initial 64×64 capture).
+        // 16×16 faces: L2 SH keeps only low-frequency light, so bounce captures
+        // need less resolution than the initial capture.
         renderer.captureSHGrid(renderData, camera, aspectRatio, 16);
 
         auto bounceEnd = std::chrono::steady_clock::now();

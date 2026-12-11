@@ -2,29 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_motion_overlay_prev_world.cpp
-/// @brief Phase 10.9 Slice 4 R10 — motion-overlay prev-world cache contract.
+/// @brief The previous-frame world-matrix cache contract
+///        (`engine/renderer/motion_overlay_prev_world.h`).
 ///
-/// Contract (authored from ROADMAP Phase 10.9 Slice 4 R10 and the
-/// `engine/renderer/motion_overlay_prev_world.h` design):
-///
-///   `Renderer::renderScene` updates a per-entity prev-frame world
-///   matrix cache (`m_prevWorldMatrices`) at end-of-frame so the
-///   per-object motion-vector overlay can sample prev→curr per
-///   entity on the next frame. Before R10 the clear + populate
-///   block was inside `if (isTaa)` only, so non-TAA modes (MSAA /
-///   SMAA / None) carried stale entries from a prior TAA session
-///   forever — the motion overlay then read those stale matrices
-///   on a subsequent TAA toggle-back, blending current geometry
-///   against a possibly-different mesh's old transform (entityIds
-///   get reused over time).
-///
-///   `updateMotionOverlayPrevWorld(cache, isTaa, renderItems,
-///   transparentItems)` enforces:
-///     - `cache.clear()` is unconditional (closes the cross-mode-
-///       switch staleness window).
-///     - Population runs only when `isTaa` is true (the cache is
-///       read only on the TAA path; non-TAA modes need only the
-///       clear).
+///   `updatePrevWorldCache(cache, isTaa, renderItems, transparentItems)`
+///   enforces:
+///     - Afterwards the cache holds exactly this frame's entities; outside
+///       TAA it is empty, so a switch back to TAA never reads a stale
+///       matrix of a reused entity id.
+///     - Population runs only when `isTaa` is true.
 ///     - Items with `entityId == 0` are skipped.
 
 #include <gtest/gtest.h>
@@ -69,10 +55,10 @@ TEST(MotionOverlayPrevWorld, NonTaaModeClearsCache_R10)
     cache[7].world = makeOffsetMat(0.5f, 0.0f, 0.0f);
 
     std::vector<MockRenderItem> empty;
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/false, empty, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/false, empty, empty);
 
-    // Headline R10 invariant — non-TAA mode wipes stale entries the
-    // motion overlay would otherwise read on the next TAA toggle-back.
+    // Non-TAA mode wipes stale entries that buildInstanceBatches would
+    // otherwise read on the next switch back to TAA.
     EXPECT_TRUE(cache.empty()) << "non-TAA mode must clear the cache";
 }
 
@@ -87,7 +73,7 @@ TEST(MotionOverlayPrevWorld, NonTaaModeWithItemsStillClears_R10)
     };
     std::vector<MockRenderItem> empty;
 
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/false, items, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/false, items, empty);
 
     // Even when the current frame has items to track, non-TAA mode
     // must still clear (no consumer of the cache exists outside TAA).
@@ -105,7 +91,7 @@ TEST(MotionOverlayPrevWorld, TaaModeClearsAndPopulatesFromCurrent_R10)
     };
     std::vector<MockRenderItem> transparents;
 
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, items, transparents);
+    updatePrevWorldCache(cache, /*isTaa=*/true, items, transparents);
 
     // Stale entry gone; current entries present.
     EXPECT_EQ(cache.size(), 2u);
@@ -127,7 +113,7 @@ TEST(MotionOverlayPrevWorld, TaaModeIncludesTransparentItems_R10)
         {20, makeOffsetMat(0, 0, 1)},
     };
 
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, opaque, transparents);
+    updatePrevWorldCache(cache, /*isTaa=*/true, opaque, transparents);
 
     EXPECT_EQ(cache.size(), 2u);
     EXPECT_TRUE(cache.count(10));
@@ -145,7 +131,7 @@ TEST(MotionOverlayPrevWorld, EntityIdZeroIsSkipped_R10)
     };
     std::vector<MockRenderItem> empty;
 
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, items, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/true, items, empty);
 
     EXPECT_EQ(cache.size(), 1u);
     EXPECT_TRUE(cache.count(5));
@@ -159,11 +145,11 @@ TEST(MotionOverlayPrevWorld, EmptyRenderDataIsTaaClearsCache_R10)
     cache[2].world = makeOffsetMat(0, 1, 0);
 
     std::vector<MockRenderItem> empty;
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, empty, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/true, empty, empty);
 
     // Even TAA mode with no items must clear; the previous frame's
-    // entries are no longer "current" and the overlay wouldn't read
-    // them sensibly (entityIds may have been freed).
+    // entries are no longer current and could not be read sensibly
+    // (entityIds may have been freed).
     EXPECT_TRUE(cache.empty());
 }
 
@@ -175,16 +161,16 @@ TEST(MotionOverlayPrevWorld, RepeatedCallsConvergeOnLatestFrame_R10)
     std::vector<MockRenderItem> frameB { {1, makeOffsetMat(2, 0, 0)} };
     std::vector<MockRenderItem> empty;
 
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameA, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/true, frameA, empty);
     EXPECT_EQ(cache.at(1).world[3][0], 1.0f);
 
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameB, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/true, frameB, empty);
     EXPECT_EQ(cache.at(1).world[3][0], 2.0f) << "subsequent frame must overwrite";
 }
 
 TEST(MotionOverlayPrevWorld, ModeSwitchTaaToNonTaaWipesCache_R10)
 {
-    // The exact bug R10 fixes: TAA populates → user toggles to MSAA →
+    // TAA populates → user toggles to MSAA →
     // cache must be cleared so a future toggle-back to TAA doesn't
     // read matrices that may belong to entities that have since been
     // destroyed (and their entityIds reused).
@@ -196,11 +182,11 @@ TEST(MotionOverlayPrevWorld, ModeSwitchTaaToNonTaaWipesCache_R10)
     };
     std::vector<MockRenderItem> empty;
 
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, taaFrame, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/true, taaFrame, empty);
     ASSERT_EQ(cache.size(), 2u);
 
     // Switch off TAA next frame.
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/false, empty, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/false, empty, empty);
     EXPECT_TRUE(cache.empty()) << "TAA→non-TAA switch must wipe the cache";
 }
 
@@ -252,11 +238,11 @@ TEST(MotionOverlayPrevWorld, SteadyFrameAllocatesNothing)
     }
     std::vector<MockRenderItem> empty;
 
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameA, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/true, frameA, empty);
     ASSERT_EQ(cache.size(), 200u);
 
     allocations = 0;
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameB, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/true, frameB, empty);
     EXPECT_EQ(allocations, 0u) << "a steady frame must reuse every node";
     ASSERT_EQ(cache.size(), 200u);
     EXPECT_EQ(cache.at(7).world[3][1], 7.0f) << "matrices still refresh";
@@ -270,8 +256,8 @@ TEST(MotionOverlayPrevWorld, EntityLeavingTheFrameIsErased)
     std::vector<MockRenderItem> frameB { {2, makeOffsetMat(3, 0, 0)} };
     std::vector<MockRenderItem> empty;
 
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameA, empty);
-    updateMotionOverlayPrevWorld(cache, /*isTaa=*/true, frameB, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/true, frameA, empty);
+    updatePrevWorldCache(cache, /*isTaa=*/true, frameB, empty);
 
     EXPECT_EQ(cache.size(), 1u);
     EXPECT_FALSE(cache.count(1)) << "entity 1 left the frame";

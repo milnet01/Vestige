@@ -13,6 +13,7 @@
 #include "renderer/tree_renderer.h"
 #include "renderer/mirrored_winding.h"
 #include "renderer/motion_overlay_prev_world.h"
+#include "renderer/cube_capture_target.h"
 #include "renderer/normal_matrix.h"
 #include "renderer/sampler_fallback.h"
 #include "renderer/scoped_forward_z.h"
@@ -527,7 +528,6 @@ void Renderer::initFramebuffers(int width, int height, int msaaSamples)
 {
     m_windowWidth = width;
     m_windowHeight = height;
-    m_msaaSamples = msaaSamples;
 
     // MSAA framebuffer — scene is rendered here (HDR floating-point)
     FramebufferConfig msaaConfig;
@@ -1521,7 +1521,7 @@ void Renderer::endFrame(float deltaTime)
 
     // Phase 10 fog uniforms — distance / height / sun inscatter.
     // Composed in linear HDR between contact shadows and bloom; see
-    // docs/phases/phase_10_fog_design.md §4 for the composition order rationale.
+    // docs/phases/phase_10_fog_research.md §5 for the composition order rationale.
     //
     // Accessibility transform runs here (slice 11.9): authored state
     // stays on Renderer; the effective state goes to the GPU. The
@@ -1679,23 +1679,16 @@ void Renderer::endFrame(float deltaTime)
         m_volumetricFogPass.swapGiBuffers();
     }
 
-    // AUDIT.md §H15 / FIXPLAN G1: snapshot this frame's world
-    // matrices so buildInstanceBatches next frame
-    // can compute prev→curr per entity. Only scene items are
-    // tracked; transients (particle quads, debug lines) do not
-    // participate in TAA reprojection anyway.
-    //
-    // R10 (Phase 10.9 Slice 4): the clear is unconditional — non-TAA
-    // modes (MSAA / SMAA / None) also wipe the cache so a subsequent
-    // toggle-back to TAA doesn't read stale matrices that may belong
-    // to entities destroyed (and their entityIds reused) in between.
-    // Population stays gated on `isTAA`; the cache is read by
-    // buildInstanceBatches (the old overlay pass no longer exists).
+    // Snapshot this frame's world matrices so buildInstanceBatches next
+    // frame can compute prev→curr per entity. Only scene items are tracked;
+    // transients (particle quads, debug lines) take no part in TAA
+    // reprojection. Outside TAA the cache is emptied, so a later switch back
+    // to TAA never reads a stale matrix of a reused entity id.
     if (m_currentRenderData)
     {
-        updateMotionOverlayPrevWorld(m_prevWorldMatrices, isTAA,
-                                       m_currentRenderData->renderItems,
-                                       m_currentRenderData->transparentItems);
+        updatePrevWorldCache(m_prevWorldMatrices, isTAA,
+                             m_currentRenderData->renderItems,
+                             m_currentRenderData->transparentItems);
     }
 
     // Clear the cached pointer in every mode — it must not be dereferenced
@@ -1734,6 +1727,56 @@ void Renderer::bindShadowFluxAlbedo(Shader& shader, const Material* material)
         glBindTextureUnit(0, m_fallbackTexture);
     }
     shader.setInt("u_diffuseTexture", 0);
+}
+
+void Renderer::drawShadowBatch(Shader& shader, const InstanceBatch& batch,
+                               GLintptr instanceOffset)
+{
+    // Phase 13 G1: bind this batch's albedo for the RSM flux term.
+    bindShadowFluxAlbedo(shader, batch.material);
+    if (batch.mirrored) glFrontFace(GL_CW);  // 3D_E-1001
+    batch.mesh->bind();
+    if (drawsShadowInstanced(batch))
+    {
+        // Skinned meshes never batch (buildInstanceBatches), but a skinned draw
+        // earlier leaves u_hasBones set, and the shadow vertex shaders skin
+        // before their instancing branch.
+        shader.setBool("u_hasBones", false);
+        shader.setBool("u_useInstancing", true);
+        batch.mesh->setupInstanceAttributes(m_instanceBuffer->getHandle(), instanceOffset);
+        glDrawElementsInstanced(GL_TRIANGLES,
+            static_cast<GLsizei>(batch.mesh->getIndexCount()),
+            GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(batch.modelMatrices.size()));
+        m_cullingStats.drawCalls++;
+        shader.setBool("u_useInstancing", false);
+    }
+    else
+    {
+        shader.setBool("u_useInstancing", false);
+        for (size_t mi = 0; mi < batch.modelMatrices.size(); mi++)
+        {
+            // Pose skinned meshes.
+            const std::vector<glm::mat4>* bones =
+                (mi < batch.boneMatrixPtrs.size()) ? batch.boneMatrixPtrs[mi] : nullptr;
+            const bool skinned = (bones != nullptr && !bones->empty());
+            shader.setBool("u_hasBones", skinned);
+            if (skinned)
+            {
+                glNamedBufferSubData(m_boneMatrixSSBO, 0,
+                    static_cast<GLsizeiptr>(bones->size() * sizeof(glm::mat4)),
+                    bones->data());
+                glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, m_boneMatrixSSBO);
+            }
+
+            shader.setMat4("u_model", batch.modelMatrices[mi]);
+            glDrawElements(GL_TRIANGLES,
+                static_cast<GLsizei>(batch.mesh->getIndexCount()),
+                GL_UNSIGNED_INT, nullptr);
+            m_cullingStats.drawCalls++;
+        }
+    }
+    Mesh::unbind();
+    if (batch.mirrored) glFrontFace(GL_CCW);
 }
 
 void Renderer::uploadMaterialUniforms(const Material& material)
@@ -2523,6 +2566,25 @@ bool Renderer::loadSkyboxHDRI(const std::string& path)
     return true;
 }
 
+void Renderer::bindCaptureSamplerFallbacks()
+{
+    for (int i = 0; i < 12; i++)
+    {
+        glBindTextureUnit(static_cast<GLuint>(i), m_fallbackTexture);
+    }
+    glBindTextureUnit(4, m_fallbackCubemap);
+    glBindTextureUnit(5, m_fallbackCubemap);
+    glBindTextureUnit(10, m_fallbackCubemap);
+    glBindTextureUnit(11, m_fallbackCubemap);
+
+    // The SH grid's 3D units too, so a later capture or frame cannot read
+    // stale probe-grid state.
+    for (int i = 0; i < SHProbeGrid::SH_TEXTURE_COUNT; i++)
+    {
+        glBindTextureUnit(static_cast<GLuint>(SHProbeGrid::FIRST_TEXTURE_UNIT + i), m_fallbackTex3D);
+    }
+}
+
 void Renderer::captureLightProbe(int probeIndex, const SceneRenderData& renderData,
                                   const Camera& camera, float /*aspectRatio*/)
 {
@@ -2537,50 +2599,20 @@ void Renderer::captureLightProbe(int probeIndex, const SceneRenderData& renderDa
     glm::vec3 probePos = probe->getPosition();
     int faceSize = LightProbe::CAPTURE_RESOLUTION;
 
-    // Create temporary cubemap to capture the scene into
-    GLuint captureCubemap = 0;
-    int mipLevels = static_cast<int>(std::floor(std::log2(faceSize))) + 1;
-    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &captureCubemap);
-    glTextureStorage2D(captureCubemap, mipLevels, GL_RGB16F, faceSize, faceSize);
+    // Temporary cubemap (with a mip chain for the prefilter) to capture the scene into
+    const int mipLevels = static_cast<int>(std::floor(std::log2(faceSize))) + 1;
+    CubeCaptureTarget target(faceSize, mipLevels);
+    const GLuint captureCubemap = target.cubemap();
     glTextureParameteri(captureCubemap, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTextureParameteri(captureCubemap, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTextureParameteri(captureCubemap, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTextureParameteri(captureCubemap, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTextureParameteri(captureCubemap, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-
-    // Create temporary FBO for cubemap face rendering
-    GLuint captureFbo = 0;
-    GLuint captureRbo = 0;
-    glCreateFramebuffers(1, &captureFbo);
-    glCreateRenderbuffers(1, &captureRbo);
-    glNamedRenderbufferStorage(captureRbo, GL_DEPTH_COMPONENT24, faceSize, faceSize);
-    glNamedFramebufferRenderbuffer(captureFbo, GL_DEPTH_ATTACHMENT,
-                                   GL_RENDERBUFFER, captureRbo);
-    // Placeholder color attachment (face 0) so completeness can be checked
-    // before the per-face render loop starts swapping layers.
-    glNamedFramebufferTextureLayer(captureFbo, GL_COLOR_ATTACHMENT0,
-                                   captureCubemap, 0, 0);
+    if (!target.isComplete("Light probe capture"))
     {
-        GLenum status = glCheckNamedFramebufferStatus(captureFbo, GL_FRAMEBUFFER);
-        if (status != GL_FRAMEBUFFER_COMPLETE)
-        {
-            Logger::error("Light probe capture FBO incomplete — status: "
-                + framebufferStatusText(status));
-            glDeleteTextures(1, &captureCubemap);
-            glDeleteFramebuffers(1, &captureFbo);
-            glDeleteRenderbuffers(1, &captureRbo);
-            return;
-        }
+        return;
     }
-
-    // Cubemap face view matrices (looking from probe position)
-    static const glm::vec3 TARGETS[6] = {
-        { 1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0,-1, 0}, {0, 0, 1}, {0, 0,-1}
-    };
-    static const glm::vec3 UPS[6] = {
-        {0,-1, 0}, {0,-1, 0}, {0, 0, 1}, {0, 0,-1}, {0,-1, 0}, {0,-1, 0}
-    };
-    glm::mat4 captureProj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 100.0f);
+    const glm::mat4 captureProj = CubeCaptureTarget::projection();
 
     Logger::info("Capturing light probe " + std::to_string(probeIndex)
         + " at (" + std::to_string(probePos.x) + ", "
@@ -2600,14 +2632,7 @@ void Renderer::captureLightProbe(int probeIndex, const SceneRenderData& renderDa
         // Render each cubemap face using geometryOnly mode
         for (int face = 0; face < 6; face++)
         {
-            glm::mat4 faceView = glm::lookAt(probePos, probePos + TARGETS[face], UPS[face]);
-
-            glNamedFramebufferTextureLayer(captureFbo, GL_COLOR_ATTACHMENT0,
-                                           captureCubemap, 0, face);
-            glBindFramebuffer(GL_FRAMEBUFFER, captureFbo);
-            glViewport(0, 0, faceSize, faceSize);
-
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            const glm::mat4 faceView = target.beginFace(probePos, face);
 
             // Render scene geometry with lighting, sampling the bake shadows
             // drawn above (no post-processing)
@@ -2628,28 +2653,10 @@ void Renderer::captureLightProbe(int probeIndex, const SceneRenderData& renderDa
     m_lightProbeManager->generateProbe(probeIndex, captureCubemap);
 
     // Clean up the temporary capture cubemap and FBO
-    glDeleteTextures(1, &captureCubemap);
-    glDeleteFramebuffers(1, &captureFbo);
-    glDeleteRenderbuffers(1, &captureRbo);
+    target.destroy();
 
-    // Drain GL errors and rebind fallback textures
     logAndDrainGlErrors("light probe capture", glGetError);
-    for (int i = 0; i < 12; i++)
-    {
-        glBindTextureUnit(static_cast<GLuint>(i), m_fallbackTexture);
-    }
-    glBindTextureUnit(4, m_fallbackCubemap);
-    glBindTextureUnit(5, m_fallbackCubemap);
-    glBindTextureUnit(10, m_fallbackCubemap);
-    glBindTextureUnit(11, m_fallbackCubemap);
-
-    // AUDIT.md §L4 / FIXPLAN: also rebind 3D sampler fallbacks after a
-    // capture so a subsequent capture (or immediate frame render) cannot
-    // read stale SH probe grid state on units 17-23.
-    for (int i = 0; i < SHProbeGrid::SH_TEXTURE_COUNT; i++)
-    {
-        glBindTextureUnit(static_cast<GLuint>(SHProbeGrid::FIRST_TEXTURE_UNIT + i), m_fallbackTex3D);
-    }
+    bindCaptureSamplerFallbacks();
 
     Logger::info("Light probe " + std::to_string(probeIndex) + " captured and convolved");
 }
@@ -2674,45 +2681,16 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
     Logger::info("Capturing SH probe grid: " + std::to_string(totalProbes) + " probes at "
         + std::to_string(faceSize) + "x" + std::to_string(faceSize) + " per face");
 
-    // Create temporary capture cubemap + FBO
-    GLuint captureCubemap = 0;
-    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &captureCubemap);
-    glTextureStorage2D(captureCubemap, 1, GL_RGB16F, faceSize, faceSize);
+    // Temporary capture cubemap + FBO
+    CubeCaptureTarget target(faceSize, 1);
+    const GLuint captureCubemap = target.cubemap();
     glTextureParameteri(captureCubemap, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTextureParameteri(captureCubemap, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    GLuint captureFbo = 0;
-    GLuint captureRbo = 0;
-    glCreateFramebuffers(1, &captureFbo);
-    glCreateRenderbuffers(1, &captureRbo);
-    glNamedRenderbufferStorage(captureRbo, GL_DEPTH_COMPONENT24, faceSize, faceSize);
-    glNamedFramebufferRenderbuffer(captureFbo, GL_DEPTH_ATTACHMENT,
-                                   GL_RENDERBUFFER, captureRbo);
-    // Placeholder color attachment (face 0) so completeness can be checked
-    // once before the triple-nested capture loop swaps layers per probe/face.
-    glNamedFramebufferTextureLayer(captureFbo, GL_COLOR_ATTACHMENT0,
-                                   captureCubemap, 0, 0);
+    if (!target.isComplete("SH-grid capture"))
     {
-        GLenum status = glCheckNamedFramebufferStatus(captureFbo, GL_FRAMEBUFFER);
-        if (status != GL_FRAMEBUFFER_COMPLETE)
-        {
-            Logger::error("SH-grid capture FBO incomplete — status: "
-                + framebufferStatusText(status));
-            glDeleteTextures(1, &captureCubemap);
-            glDeleteFramebuffers(1, &captureFbo);
-            glDeleteRenderbuffers(1, &captureRbo);
-            return;
-        }
+        return;
     }
-
-    // Face view targets + ups
-    static const glm::vec3 TARGETS[6] = {
-        { 1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0,-1, 0}, {0, 0, 1}, {0, 0,-1}
-    };
-    static const glm::vec3 UPS[6] = {
-        {0,-1, 0}, {0,-1, 0}, {0, 0, 1}, {0, 0,-1}, {0,-1, 0}, {0,-1, 0}
-    };
-    glm::mat4 captureProj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 100.0f);
+    const glm::mat4 captureProj = CubeCaptureTarget::projection();
 
     // Each probe's six faces are copied into a pixel pack buffer (async DMA)
     // and fenced. Up to m_shCaptureReadbacksInFlight probes are in flight:
@@ -2798,16 +2776,7 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
                     // Render 6 cubemap faces from this position
                     for (int face = 0; face < 6; face++)
                     {
-                        glm::mat4 faceView = glm::lookAt(probePos,
-                            probePos + TARGETS[face], UPS[face]);
-
-                        glNamedFramebufferTextureLayer(captureFbo, GL_COLOR_ATTACHMENT0,
-                                                       captureCubemap, 0, face);
-                        glBindFramebuffer(GL_FRAMEBUFFER, captureFbo);
-                        glViewport(0, 0, faceSize, faceSize);
-
-                        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
+                        const glm::mat4 faceView = target.beginFace(probePos, face);
                         renderScene(renderData, camera, 1.0f, glm::vec4(0.0f),
                                     true, faceView, captureProj);
                     }
@@ -2855,30 +2824,13 @@ void Renderer::captureSHGrid(const SceneRenderData& renderData,
     {
         glDeleteBuffers(1, &slot.pbo);
     }
-    glDeleteTextures(1, &captureCubemap);
-    glDeleteFramebuffers(1, &captureFbo);
-    glDeleteRenderbuffers(1, &captureRbo);
+    target.destroy();
 
     // Upload SH data to GPU
     m_shProbeGrid->upload();
 
-    // Drain GL errors and rebind fallbacks
     logAndDrainGlErrors("SH probe grid upload", glGetError);
-    for (int i = 0; i < 12; i++)
-    {
-        glBindTextureUnit(static_cast<GLuint>(i), m_fallbackTexture);
-    }
-    glBindTextureUnit(4, m_fallbackCubemap);
-    glBindTextureUnit(5, m_fallbackCubemap);
-    glBindTextureUnit(10, m_fallbackCubemap);
-    glBindTextureUnit(11, m_fallbackCubemap);
-
-    // AUDIT.md §L4 / FIXPLAN: rebind 3D sampler fallbacks so a subsequent
-    // capture or frame render cannot read stale SH probe grid state.
-    for (int i = 0; i < SHProbeGrid::SH_TEXTURE_COUNT; i++)
-    {
-        glBindTextureUnit(static_cast<GLuint>(SHProbeGrid::FIRST_TEXTURE_UNIT + i), m_fallbackTex3D);
-    }
+    bindCaptureSamplerFallbacks();
 
     const double bakeMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - bakeStart).count();
@@ -4159,61 +4111,9 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
         for (size_t b = 0; b < m_instanceBatchCount; b++)
         {
             const auto& batch = m_instanceBatches[b];
-            int count = static_cast<int>(batch.modelMatrices.size());
-            // Phase 13 G1: bind this batch's albedo for the RSM flux term.
-            bindShadowFluxAlbedo(m_shadowDepthShader, batch.material);
-            if (batch.mirrored) glFrontFace(GL_CW);  // 3D_E-1001
-            if (count >= MIN_INSTANCE_BATCH_SIZE && m_instanceBuffer)
-            {
-                m_shadowDepthShader.setBool("u_useInstancing", true);
-                // Uniforms are program state and persist across use(), cascades
-                // and frames. shadow_depth.vert.glsl applies skinning (line 43)
-                // BEFORE the instancing branch (line 59), so without this reset
-                // an instanced static batch drawn after any skinned batch is
-                // deformed by the previous draw's bone palette. The scene path
-                // already does this (see u_hasBones=false on its instanced
-                // branch); the shadow path did not.
-                m_shadowDepthShader.setBool("u_hasBones", false);
-                const GLintptr at = m_instanceBuffer->upload(batch.modelMatrices);
-                batch.mesh->setupInstanceAttributes(m_instanceBuffer->getHandle(), at);
-
-                batch.mesh->bind();
-                glDrawElementsInstanced(GL_TRIANGLES,
-                    static_cast<GLsizei>(batch.mesh->getIndexCount()),
-                    GL_UNSIGNED_INT, nullptr, count);
-                m_cullingStats.drawCalls++;
-                batch.mesh->unbind();
-
-                m_shadowDepthShader.setBool("u_useInstancing", false);
-            }
-            else
-            {
-                m_shadowDepthShader.setBool("u_useInstancing", false);
-                for (size_t mi = 0; mi < batch.modelMatrices.size(); mi++)
-                {
-                    // Skeletal animation in shadow pass
-                    const std::vector<glm::mat4>* bones =
-                        (mi < batch.boneMatrixPtrs.size()) ? batch.boneMatrixPtrs[mi] : nullptr;
-                    bool skinned = (bones != nullptr && !bones->empty());
-                    m_shadowDepthShader.setBool("u_hasBones", skinned);
-                    if (skinned)
-                    {
-                        glNamedBufferSubData(m_boneMatrixSSBO, 0,
-                            static_cast<GLsizeiptr>(bones->size() * sizeof(glm::mat4)),
-                            bones->data());
-                        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, m_boneMatrixSSBO);
-                    }
-
-                    m_shadowDepthShader.setMat4("u_model", batch.modelMatrices[mi]);
-                    batch.mesh->bind();
-                    glDrawElements(GL_TRIANGLES,
-                        static_cast<GLsizei>(batch.mesh->getIndexCount()),
-                        GL_UNSIGNED_INT, nullptr);
-                    m_cullingStats.drawCalls++;
-                    batch.mesh->unbind();
-                }
-            }
-            if (batch.mirrored) glFrontFace(GL_CCW);
+            const GLintptr at = drawsShadowInstanced(batch)
+                ? m_instanceBuffer->upload(batch.modelMatrices) : 0;
+            drawShadowBatch(m_shadowDepthShader, batch, at);
         }
 
         // Vegetation shadows go into every cascade so grass + tree shadows are
@@ -4483,19 +4383,19 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
         size_t instanced = 0;
         for (size_t b = 0; b < m_instanceBatchCount; b++)
         {
-            const size_t count = m_instanceBatches[b].modelMatrices.size();
-            if (m_pointShadowBatchNeeded[b] && count >= static_cast<size_t>(MIN_INSTANCE_BATCH_SIZE))
+            const InstanceBatch& batch = m_instanceBatches[b];
+            if (m_pointShadowBatchNeeded[b] && drawsShadowInstanced(batch))
             {
-                instanced += count;
+                instanced += batch.modelMatrices.size();
             }
         }
         m_instanceBuffer->reserve(instanced);
         for (size_t b = 0; b < m_instanceBatchCount; b++)
         {
-            const auto& matrices = m_instanceBatches[b].modelMatrices;
-            if (m_pointShadowBatchNeeded[b] && matrices.size() >= static_cast<size_t>(MIN_INSTANCE_BATCH_SIZE))
+            const InstanceBatch& batch = m_instanceBatches[b];
+            if (m_pointShadowBatchNeeded[b] && drawsShadowInstanced(batch))
             {
-                m_pointShadowInstanceOffsets[b] = m_instanceBuffer->upload(matrices);
+                m_pointShadowInstanceOffsets[b] = m_instanceBuffer->upload(batch.modelMatrices);
             }
         }
     }
@@ -4534,57 +4434,8 @@ void Renderer::renderPointShadowPass(const std::vector<int>& shadowCasters)
 
             for (uint32_t b : m_pointShadowFaceBatches[f])
             {
-                const auto& batch = m_instanceBatches[b];
-                int count = static_cast<int>(batch.modelMatrices.size());
-                // Phase 13 G1: bind this batch's albedo for the RSM flux term.
-                bindShadowFluxAlbedo(m_pointShadowDepthShader, batch.material);
-                if (batch.mirrored) glFrontFace(GL_CW);  // 3D_E-1001
-                if (count >= MIN_INSTANCE_BATCH_SIZE && m_instanceBuffer)
-                {
-                    // Skinned meshes never batch (buildInstanceBatches), but a
-                    // skinned draw earlier in the loop leaves u_hasBones set.
-                    m_pointShadowDepthShader.setBool("u_hasBones", false);
-                    m_pointShadowDepthShader.setBool("u_useInstancing", true);
-                    batch.mesh->setupInstanceAttributes(m_instanceBuffer->getHandle(),
-                                                        m_pointShadowInstanceOffsets[b]);
-
-                    batch.mesh->bind();
-                    glDrawElementsInstanced(GL_TRIANGLES,
-                        static_cast<GLsizei>(batch.mesh->getIndexCount()),
-                        GL_UNSIGNED_INT, nullptr, count);
-                    m_cullingStats.drawCalls++;
-                    batch.mesh->unbind();
-
-                    m_pointShadowDepthShader.setBool("u_useInstancing", false);
-                }
-                else
-                {
-                    m_pointShadowDepthShader.setBool("u_useInstancing", false);
-                    batch.mesh->bind();
-                    for (size_t mi = 0; mi < batch.modelMatrices.size(); mi++)
-                    {
-                        // Pose skinned meshes, as the directional shadow pass does.
-                        const std::vector<glm::mat4>* bones =
-                            (mi < batch.boneMatrixPtrs.size()) ? batch.boneMatrixPtrs[mi] : nullptr;
-                        const bool skinned = (bones != nullptr && !bones->empty());
-                        m_pointShadowDepthShader.setBool("u_hasBones", skinned);
-                        if (skinned)
-                        {
-                            glNamedBufferSubData(m_boneMatrixSSBO, 0,
-                                static_cast<GLsizeiptr>(bones->size() * sizeof(glm::mat4)),
-                                bones->data());
-                            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, m_boneMatrixSSBO);
-                        }
-
-                        m_pointShadowDepthShader.setMat4("u_model", batch.modelMatrices[mi]);
-                        glDrawElements(GL_TRIANGLES,
-                            static_cast<GLsizei>(batch.mesh->getIndexCount()),
-                            GL_UNSIGNED_INT, nullptr);
-                        m_cullingStats.drawCalls++;
-                    }
-                    batch.mesh->unbind();
-                }
-                if (batch.mirrored) glFrontFace(GL_CCW);
+                drawShadowBatch(m_pointShadowDepthShader, m_instanceBatches[b],
+                                m_pointShadowInstanceOffsets[b]);
             }
 
             shadowMap->endFace();

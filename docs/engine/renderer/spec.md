@@ -99,7 +99,7 @@ Key abstractions:
 | `runIblCaptureSequence` | template free function | Wraps a list of IBL capture passes in `ScopedForwardZ`; tests inject a recording mock guard. `engine/renderer/ibl_capture_sequence.h:53` |
 | `combineBloomKarisGroups` | free function (constexpr-friendly) | CPU mirror of the Jimenez 13-tap downsample + Karis luminance weight (parity test against the GLSL). `engine/renderer/bloom_downsample_karis.h:55` |
 | `computeNormalMatrix` | free function | Uniform-scale fast path for the per-draw normal matrix (skips `glm::inverse` for translate+rotate+uniform-scale). `engine/renderer/normal_matrix.h:35` |
-| `updateMotionOverlayPrevWorld` | template free function | Refreshes the prev-world-matrix cache for the per-object motion-vector overlay; clears unconditionally even in non-TAA modes (R10 fix). `engine/renderer/motion_overlay_prev_world.h:51` |
+| `updatePrevWorldCache` | template free function | Refreshes the previous-frame world-matrix cache the scene pass's motion vectors read; empties it outside TAA. `engine/renderer/motion_overlay_prev_world.h` |
 | `FrameDiagnostics::capture` | static function | Saves a PNG screenshot + a text diagnostic report (camera state, culling stats, lighting, brightness analysis) — built for the partially-sighted user constraint (see project memory). `engine/renderer/frame_diagnostics.h:22` |
 | `TerrainRenderer` / `FoliageRenderer` / `TreeRenderer` | class | CDLOD-grid terrain, instanced 3-quad-star foliage, mesh-LOD + billboard-crossfade trees. `engine/renderer/terrain_renderer.h`, `engine/renderer/foliage_renderer.h`, `engine/renderer/tree_renderer.h` |
 | `WaterRenderer` + `WaterFbo` | class | Planar reflection + refraction half-resolution FBOs + Gerstner / Fast Fourier Transform (FFT) wave shader. `engine/renderer/water_renderer.h`, `engine/renderer/water_fbo.h` |
@@ -266,7 +266,7 @@ class SHProbeGrid        { bool initialize(const SHGridConfig&);
                            void capture(Renderer&, const SceneRenderData&, const Camera&,
                                         float aspect, int faceSize = 64);
                            void bind(int firstUnit) const; };  // 7 RGBA16F 3D textures
-struct RadiosityConfig   { int maxBounces = 4; float convergenceThreshold = 0.02f; float normalBias; };
+struct RadiosityConfig   { int maxBounces = 4; float convergenceThreshold = 0.02f; };
 class RadiosityBaker     { void bake(Renderer&, const SceneRenderData&, const Camera&,
                                      float aspect, const RadiosityConfig& = {}); };
 bool        runIblPrefilterLoop(const IblPrefilterParams&);   // shared mip-chain prefilter
@@ -336,9 +336,9 @@ inline glm::vec3 kelvinToRgb(float kelvin);
 inline glm::vec3 combineBloomKarisGroups(const glm::vec3& centre,
                                           const glm::vec3& tl, const glm::vec3& tr,
                                           const glm::vec3& bl, const glm::vec3& br);
-template<typename ItemRange>
-void updateMotionOverlayPrevWorld(std::unordered_map<uint32_t, glm::mat4>& cache,
-                                  bool isTaa, const ItemRange& opaque, const ItemRange& transparent);
+template<typename Cache, typename ItemRange>
+void updatePrevWorldCache(Cache& cache,   // PrevWorldCache
+                          bool isTaa, const ItemRange& opaque, const ItemRange& transparent);
 // see renderer/{scoped_*,sampler_fallback,normal_matrix,light_utils,bloom_downsample_karis,
 //               motion_overlay_prev_world}.h for full surface.
 ```
@@ -404,7 +404,7 @@ class FrameDiagnostics   { static std::string capture(const Renderer&, const Cam
    6. **Skybox** (if `m_skyboxEnabled`): `Skybox::draw` with `GL_GEQUAL` (reverse-Z infinite far), after the opaque geometry so covered sky pixels fail the depth test.
    7. **Transparent items**: depth-sorted back-to-front, `GL_BLEND` enabled (RAII'd via `ScopedBlendState`), depth-write off.
    8. **ID buffer** (only on demand, via `renderIdBuffer`): an RGBA8 colour FBO, the entity id packed into the colour, one shader per draw, `glReadPixels` from `pickEntityAt`.
-5. **`endFrame(dt)`.** Resolve MSAA → run depth reduction (compute SDSM bounds for next frame) → SSAO + blur (if enabled) → anti-aliasing resolve, whose output is the HDR input for everything after it: if SMAA, edge → blend-weight → neighborhood passes; if TAA, a full-screen motion-vector combine pass (scene-pass object motion where written, camera reprojection elsewhere) then the resolve into history with neighborhood AABB clamp → screen-space god rays (if enabled) → bloom mip chain (Karis 13-tap downsample, tent upsample, mip 0…BLOOM_MIP_COUNT=6) → auto-exposure luminance pass + double-buffered PBO async readback → contact shadows (currently disabled) → composite pass (tonemap + bloom add + fog + sun-inscatter + color-grade LUT + color-vision matrix + dither) into `m_outputFbo` → swap TAA history. Update `m_prevWorldMatrices` via `updateMotionOverlayPrevWorld` (clears unconditionally even in non-TAA modes — R10 fix). Null `m_currentRenderData`. Restore default GL state.
+5. **`endFrame(dt)`.** Resolve MSAA → run depth reduction (compute SDSM bounds for next frame) → SSAO + blur (if enabled) → anti-aliasing resolve, whose output is the HDR input for everything after it: if SMAA, edge → blend-weight → neighborhood passes; if TAA, a full-screen motion-vector combine pass (scene-pass object motion where written, camera reprojection elsewhere) then the resolve into history with neighborhood AABB clamp → screen-space god rays (if enabled) → bloom mip chain (Karis 13-tap downsample, tent upsample, mip 0…BLOOM_MIP_COUNT=6) → auto-exposure luminance pass + double-buffered PBO async readback → contact shadows (currently disabled) → composite pass (tonemap + bloom add + fog + sun-inscatter + color-grade LUT + color-vision matrix + dither) into `m_outputFbo` → swap TAA history. Update `m_prevWorldMatrices` via `updatePrevWorldCache` (emptied outside TAA). Null `m_currentRenderData`. Restore default GL state.
 6. **Caller composites.** `Engine::run` chooses: `Renderer::blitToScreen(...)` (play mode) or `getOutputTextureId()` (editor draws into an ImGui viewport).
 
 **Cold start (`Renderer::Renderer(EventBus&)` + `Renderer::loadShaders` + `Renderer::initFramebuffers` in `engine/renderer/renderer.cpp`):**
@@ -441,7 +441,7 @@ This is a GPU-active subsystem (SPEC_TEMPLATE.md §6 pattern C). Multiple worklo
 | Skinning (bone matrices) | GPU (vertex shader) | Per-vertex × 4 bone weights; SSBO upload per draw. CPU writes the SSBO on the main thread; GPU consumes. |
 | Morph-target blending | GPU (vertex shader, SSBO of deltas) | Per-vertex × N targets; `m_dummyMorphSSBO` is the Mesa fallback when no morphs. |
 | TAA history blend + neighborhood clamp | GPU (fragment shader) | Per-pixel; full-screen pass. |
-| TAA reprojection (motion vector pass) | GPU (full-screen + per-object overlay) | Per-pixel; `updateMotionOverlayPrevWorld` is the only CPU-side adjacent state, and it just walks the render-item list. |
+| TAA reprojection (motion vector pass) | GPU (scene-pass MRT + full-screen combine) | Per-pixel; `updatePrevWorldCache` is the only CPU-side adjacent state, and it just walks the render-item list. |
 | SMAA (edge → blend-weight → neighborhood) | GPU (3 full-screen fragment passes) | Per-pixel. |
 | Bloom (downsample + upsample mip chain) | GPU (fragment shader) | Per-pixel data-parallel. The CPU mirror in `bloom_downsample_karis.h` exists **only** for the parity test (`tests/test_bloom_downsample_karis.cpp`), not as a runtime path. |
 | SSAO (32-sample kernel + blur) | GPU (fragment shader) | Per-pixel. |

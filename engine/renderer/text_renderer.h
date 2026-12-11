@@ -243,7 +243,7 @@ private:
     static constexpr int  MAX_GLYPHS_PER_CALL  = 1024;
     /// @brief Phase 10.9 Pe1 — upper bound on glyphs in one batched flush.
     /// 8192 glyphs covers a frame full of HUD labels + subtitles + toasts
-    /// with comfortable headroom (~1.3 MB VBO at 7 floats/vert × 6 verts).
+    /// with comfortable headroom; VBO_BYTES below is the buffer size it implies.
     static constexpr int  MAX_GLYPHS_PER_BATCH = 8192;
     static constexpr int  VERTS_PER_GLYPH      = 6;
     /// @brief Per-vertex layout: xy position, uv texcoord, rgba color.

@@ -79,7 +79,8 @@ public:
     /// @brief Initializes the framebuffer pipeline (MSAA + resolve + shadow FBOs).
     /// @param width Initial framebuffer width.
     /// @param height Initial framebuffer height.
-    /// @param msaaSamples MSAA sample count (1 = off, 4 = 4x MSAA).
+    /// @param msaaSamples Initial scene-FBO sample count; setAntiAliasMode
+    ///        replaces it with the anti-aliasing mode's count when it runs.
     void initFramebuffers(int width, int height, int msaaSamples = 4);
 
     /// @brief Binds the scene framebuffer and clears for a new frame.
@@ -404,7 +405,7 @@ public:
     /// in `fog.cpp` (`applyFogAccessibilitySettings`) runs each frame
     /// between the stored state and the GPU uniform upload so users
     /// can toggle accessibility without losing their scene-authored
-    /// look. See `docs/phases/phase_10_fog_design.md` §6.
+    /// look. See `docs/phases/phase_10_fog_design.md` §0 (slice 11.9) and §10.
     void setPostProcessAccessibility(const PostProcessAccessibilitySettings& settings);
     const PostProcessAccessibilitySettings& getPostProcessAccessibility() const;
 
@@ -525,7 +526,6 @@ public:
 
     /// @brief Blits the final output to the default framebuffer (screen).
     /// Call this in play mode when ImGui is not displaying the viewport.
-    /// @brief Blits the output FBO to the default framebuffer (screen).
     /// @param screenWidth Actual window width (may differ from render resolution).
     /// @param screenHeight Actual window height.
     void blitToScreen(int screenWidth = 0, int screenHeight = 0);
@@ -582,7 +582,6 @@ public:
     /// @brief Sets the foliage renderer for shadow casting during the shadow pass.
     /// @param foliageRenderer Pointer to the foliage renderer (must outlive Renderer).
     /// @param foliageManager Pointer to the foliage manager for chunk access.
-    /// @brief Sets the foliage renderer for shadow casting during the shadow pass.
     void setFoliageShadowCaster(class FoliageRenderer* foliageRenderer,
                                 class FoliageManager* foliageManager);
 
@@ -671,6 +670,18 @@ private:
     ///        shader for the RSM flux term (Phase 13 G1). Shared by the
     ///        directional + point shadow passes so they bind albedo identically.
     void bindShadowFluxAlbedo(Shader& shader, const Material* material);
+    /// @brief Whether a shadow pass draws @p batch instanced, from the shared
+    ///        instance buffer; otherwise it draws each instance on its own.
+    bool drawsShadowInstanced(const InstanceBatch& batch) const
+    {
+        return m_instanceBuffer
+            && batch.modelMatrices.size() >= static_cast<size_t>(MIN_INSTANCE_BATCH_SIZE);
+    }
+    /// @brief Draws one batch into the bound shadow target with @p shader,
+    ///        for the directional and point shadow passes alike.
+    /// @param instanceOffset Where the batch's matrices sit in the instance
+    ///        buffer; read only when drawsShadowInstanced(batch).
+    void drawShadowBatch(Shader& shader, const InstanceBatch& batch, GLintptr instanceOffset);
     /// Hash of everything a point-shadow draw of @p batch reads: geometry,
     /// the material values bindShadowFluxAlbedo binds, matrices and bone
     /// poses (3D_E-1209). Keep it in step with what that draw reads.
@@ -681,6 +692,9 @@ private:
     /// @brief Draws the shadow maps a probe bake samples (3D_E-0731): the sun's,
     ///        fitted to everything that casts, and the point lights'.
     void renderBakeShadows(const SceneRenderData& renderData, const Camera& camera);
+    /// @brief Points every sampler unit a probe capture may have left bound
+    ///        at its fallback texture, after captureLightProbe and captureSHGrid.
+    void bindCaptureSamplerFallbacks();
     /// @param bakeBounds When set, the pass is a bake: every cascade is fitted to
     ///        this box, only cascade 0 is drawn, and GPU grass is left out.
     void renderShadowPass(const std::vector<SceneRenderData::RenderItem>& shadowCasterItems,
@@ -735,7 +749,6 @@ private:
     std::unique_ptr<FullscreenQuad> m_screenQuad;
     int m_windowWidth = 0;
     int m_windowHeight = 0;
-    int m_msaaSamples = 4;
 
     // Shadow mapping (cascaded)
     std::unique_ptr<CascadedShadowMap> m_cascadedShadowMap;
@@ -811,7 +824,7 @@ private:
     // Phase 10 fog — CPU-side source of truth for the composite pass.
     // Uniforms are pushed in endFrame() between contact-shadow and bloom
     // setup, matching the composition order in
-    // docs/phases/phase_10_fog_design.md §4.
+    // docs/phases/phase_10_fog_research.md §5.
     FogMode             m_fogMode = FogMode::None;
     FogParams           m_fogParams;
     bool                m_heightFogEnabled = false;
@@ -1068,22 +1081,9 @@ private:
     // Frustum culling statistics (updated each frame in renderScene)
     CullingStats m_cullingStats;
 
-    // A 2 MB per-frame PMR arena used to live here (FRAME_ARENA_SIZE,
-    // m_frameArena, m_frameResource, resetFrameAllocator). Removed 2026-09-21,
-    // 3D_E-0641: nothing ever allocated from it. The only references outside
-    // its own declarations were a comment and a release() call, so the reset
-    // was a no-op on an empty arena while the 2 MB stayed resident for the
-    // life of every Renderer and its {} zero-initialiser cost a 2 MB memset
-    // per construction.
-    //
-    // Per-frame scratch is handled by the reusable vectors above
-    // (m_culledItems, m_sortedTransparentItems, m_shadowCasterItems,
-    // m_cascadeCulledCasters), which keep their capacity across frames. That
-    // is what the renderer actually does and what the spec now describes.
-    //
-    // If a real bump allocator is ever wanted, profile first and reintroduce
-    // it with a call site in the same change — a placeholder arena reads as an
-    // optimisation that is in force.
+    // Per-frame scratch is the reusable vectors above (m_culledItems,
+    // m_sortedTransparentItems, m_shadowCasterItems, m_cascadeCulledCasters),
+    // which keep their capacity across frames; there is no frame arena.
 };
 
 } // namespace Vestige

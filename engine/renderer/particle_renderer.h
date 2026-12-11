@@ -101,7 +101,7 @@ private:
     GLuint m_instancePositionVbo = 0;
     GLuint m_instanceColorVbo = 0;
     GLuint m_instanceSizeVbo = 0;
-    GLuint m_instanceAgeVbo = 0;    // normalizedAge for soft particles
+    GLuint m_instanceAgeVbo = 0;    // per-instance normalizedAge; particle.vert passes it on, particle.frag does not use it yet
     int m_instanceBufferCapacity = 0;
     /// First unclaimed instance. Each emitter takes the next range, so it never
     /// overwrites one an earlier draw may still be reading (3D_E-1208).

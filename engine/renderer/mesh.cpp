@@ -697,7 +697,8 @@ Mesh Mesh::createWedge()
     // Slope runs from top-back edge (Y=0.5, Z=-0.5) down to bottom-front edge (Y=-0.5, Z=0.5).
     glm::vec3 white(1.0f);
 
-    // Slope normal: cross product of two edges on the slope face
+    // Slope normal, hard-coded for this shape: the slope rises 1 in Y over 1 in Z.
+    // Reshaping the wedge means recomputing it.
     glm::vec3 slopeNormal = glm::normalize(glm::vec3(0.0f, 1.0f, 1.0f));
 
     std::vector<Vertex> vertices = {

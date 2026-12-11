@@ -5,10 +5,10 @@
 /// @brief CPU spec for the motion-vector math (Slice R1), pinned against the GLSL.
 ///
 /// The geometry-pass motion output (scene.vert.glsl / scene.frag.glsl) and the
-/// motion-combine pass are mirrored here as pure functions so a GL-free parity
-/// test can pin the math (project Rule 7: dual CPU-spec / GPU-runtime impl with a
-/// parity test). These reproduce the now-deleted per-object overlay shaders
-/// (motion_vectors_object.{vert,frag}.glsl) byte-for-byte for the common case.
+/// motion-combine pass (motion_vectors.frag.glsl) are mirrored here as pure
+/// functions so a GL-free parity test can pin the math (project Rule 7: dual
+/// CPU-spec / GPU-runtime impl with a parity test). Design:
+/// docs/phases/phase_10_rendering_design.md §4 (R1) and §9 (R2).
 #pragma once
 
 #include <glm/glm.hpp>
@@ -59,7 +59,8 @@ inline glm::vec2 computeMotionVectorUV(const glm::mat4& model,
 }
 
 /// @brief Morph + skin a single base object-space position, mirroring the GLSL
-///        morph block + bone-blend in scene.vert.glsl (Slice R2 CPU parity, §9.8).
+///        morph block + bone-blend in scene.vert.glsl (Slice R2 CPU parity,
+///        phase_10_rendering_design.md §9.8).
 ///
 /// Positions only — the prev/current motion terms need no normals, matching the
 /// prev block in the shader. `morphPosDeltas[i]` is this vertex's position delta for
@@ -140,7 +141,8 @@ inline float computeDisocclusionVMask(float alpha,
     return glm::clamp(alpha * (1.0f - ndot), 0.0f, 1.0f);
 }
 
-/// @brief The motion-combine selector (mirrors §4.4 / the combine fragment shader).
+/// @brief The motion-combine selector (mirrors phase_10_rendering_design.md §4.4
+///        and motion_vectors.frag.glsl).
 ///
 /// Chooses the final motion value per pixel: opaque renderItems that wrote object
 /// motion (coverage flag set) win; sky (reverse-Z far) is zero; everything else

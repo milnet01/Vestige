@@ -17,16 +17,16 @@ struct SceneRenderData;
 /// @brief Configuration for the radiosity bake.
 struct RadiosityConfig
 {
-    int maxBounces = 4;               ///< Maximum number of light bounces to simulate.
+    int maxBounces = 4;               ///< Most re-captures; each adds one bounce to the initial capture's one.
     float convergenceThreshold = 0.02f; ///< Stop when relative energy change falls below this.
-    float normalBias = 0.3f;           ///< Normal bias for SH grid sampling (anti-leak, in meters).
 };
 
 /// @brief Bakes multi-bounce diffuse indirect lighting into the SH probe grid.
 ///
 /// Uses an iterative gathering approach: each iteration re-captures the SH probe
-/// grid with the previous bounce's indirect lighting visible in the scene. After
-/// N iterations, the grid contains N bounces of indirect light.
+/// grid with the previous bounce's indirect lighting visible in the scene. The
+/// initial capture gives the first bounce, so after N iterations the grid holds
+/// N + 1 bounces of indirect light.
 ///
 /// This replaces single-capture SH grids that only see direct lighting, providing
 /// physically plausible light bounce in enclosed spaces (doorway light spreading

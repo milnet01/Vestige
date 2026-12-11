@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1389 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1391 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -17378,7 +17378,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1338] **Review 2026-12-03: 20 small readability findings in the renderer and shaders (part 3 of 4).**
+- ✅ [3D_E-1338] **Review 2026-12-03: 20 small readability findings in the renderer and shaders (part 3 of 4).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-20-8 engine/renderer/light_utils.h:63 — temp` is in hundreds of
@@ -17441,6 +17441,12 @@ until every batch is done.
   - R-22-13 text_renderer.cpp:156 (also tree_renderer.cpp:14) — Project
     CLAUDE.md rule 3 is "Modular and minimal"; Fix: Drop the rule
     number.
+  17 fixed (shadow batches share drawShadowBatch; cube captures use
+  CubeCaptureTarget; unused RadiosityConfig::normalBias and m_msaaSamples
+  removed; renames and comments). R-21-24 not done by decision: only 3 of
+  121 renderer.cpp commits touched the selection code, so a split buys
+  nothing. R-20-15 comment fixed; the stream itself is 3D_E-1390. Leftovers
+  3D_E-1391.
   **Layman:** Small readability problems found in the renderer and shaders, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -18577,6 +18583,30 @@ until every batch is done.
   an existing array; it is per-frame code, so measure before and after.
   From R-19-3 (3D_E-1337).
   **Layman:** The shadow code works out its distance bands in two places; make it one, without slowing the frame.
+  Kind: refactor.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1390] **Particle age stream is uploaded every frame but no fragment shader uses it.**
+  ParticleRenderer uploads per-instance normalizedAge (m_instanceAgeVbo);
+  particle.vert passes it on and particle.frag marks it reserved for the
+  age effects in phase_06_design.md. Wire one age effect (fade-out or
+  flipbook), or stop uploading the stream until one exists. From R-20-15
+  (3D_E-1338).
+  **Layman:** Particles send their age to the graphics card but nothing uses it yet; use it for a fade-out, or stop sending it.
+  Kind: feature.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1391] **Small renderer readability leftovers after 3D_E-1338.**
+  - renderer.cpp still cites AUDIT.md H15/FIXPLAN, AUDIT H7/H8/H9 and
+    H18 labels that point at no file.
+  - fog.h "Composition rules (see phase_10_fog_design.md §4)" cites the
+    wrong section; find where the rules are written, or state them.
+  - motion_overlay_prev_world.h, its test file and the
+    MotionOverlayPrevWorld suite keep the old overlay name and _R10
+    suffixes; rename to the prev-world cache (build files, docs).
+  - engine.cpp's two bake call sites repeat maxBounces = 3 and
+    convergenceThreshold = 0.02f; share them as kSHNormalBiasMetres is.
+  **Layman:** A few leftover old labels, names and repeated numbers in the renderer code; tidy them.
   Kind: refactor.
   Source: full-review-2026-12-03.
 

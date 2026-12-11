@@ -96,6 +96,10 @@ namespace Vestige
 
 namespace
 {
+/// How far along the surface normal SH grid sampling is offset, in metres,
+/// so probes behind a wall do not leak light through it.
+constexpr float kSHNormalBiasMetres = 0.3f;
+
 /// Shows a toast that a screenshot was written (3D_E-1059). Nothing shows when
 /// the capture failed (an empty path) or the game UI is off.
 void notifyScreenshotSaved(UISystem* ui, const std::string& path)
@@ -4451,8 +4455,7 @@ void Engine::bakeGlobalIllumination(Scene& scene)
     RadiosityConfig radConfig;
     radConfig.maxBounces = 3;
     radConfig.convergenceThreshold = 0.02f;
-    radConfig.normalBias = 0.3f;
-    m_renderer->setSHNormalBias(radConfig.normalBias);
+    m_renderer->setSHNormalBias(kSHNormalBiasMetres);
     radiosity.bake(*m_renderer, renderData, *m_camera, 1.0f, radConfig);
     Logger::info("[GI] Baked " + std::to_string(config.resolution.x * config.resolution.y
                  * config.resolution.z) + " probes.");
@@ -5548,8 +5551,7 @@ void Engine::setupTabernacleScene()
         RadiosityConfig radConfig;
         radConfig.maxBounces = 3;
         radConfig.convergenceThreshold = 0.02f;
-        radConfig.normalBias = 0.3f;
-        m_renderer->setSHNormalBias(radConfig.normalBias);
+        m_renderer->setSHNormalBias(kSHNormalBiasMetres);
         radiosity.bake(*m_renderer, renderData, *m_camera, 1.0f, radConfig);
     }
 

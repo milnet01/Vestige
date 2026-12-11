@@ -14,11 +14,6 @@
 namespace Vestige
 {
 
-class Renderer;
-class Shader;
-struct SceneRenderData;
-class Camera;
-
 /// @brief Configuration for an SH probe grid.
 struct SHGridConfig
 {

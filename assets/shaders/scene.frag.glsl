@@ -6,7 +6,8 @@
 /// A bare "design §N" or "§N" below is docs/phases/phase_10_rendering_design.md.
 #version 450 core
 
-// Maximum light counts — must match C++ constants
+// Maximum light counts — hand-kept copies of the C++ constants in
+// engine/renderer/light.h and point_shadow_map.h; change both sides.
 const int MAX_POINT_LIGHTS = 8;
 const int MAX_SPOT_LIGHTS = 4;
 const int MAX_POINT_SHADOW_LIGHTS = 2;

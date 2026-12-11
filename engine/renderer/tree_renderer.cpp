@@ -11,7 +11,7 @@
 /// Model. The functionally identical path used here keeps the shared cached
 /// Model + Mesh VAOs untouched and applies each node's baked world matrix as a
 /// per-draw `u_nodeMatrix` uniform in the vertex shader — same rendered result,
-/// full ResourceManager reuse (Rule 3), no per-instance vertex duplication.
+/// full ResourceManager reuse, no per-instance vertex duplication.
 #include "renderer/tree_renderer.h"
 #include "renderer/cascaded_shadow_map.h"
 #include "renderer/directional_shadow_uniforms.h"
