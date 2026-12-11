@@ -126,7 +126,7 @@ float fogDensityNoise(vec3 worldPos, float freq, float strength, int octaves,
                       vec3 wind, float t)
 {
     vec3  d = worldPos * freq + wind * t;
-    float n = fbm3(d, octaves);
+    float n = fbm3(d, clamp(octaves, 1, 5));   // the CPU twin's [1, 5] clamp
     float m = 1.0 + strength * (2.0 * n - 1.0);
     return clamp(m, 0.0, 2.0);
 }

@@ -131,7 +131,9 @@ void main()
         feedback = 0.0;
     }
 
-    // Reduce feedback on fast motion (less reliable history)
+    // Reduce feedback on fast motion (less reliable history).
+    // TODO: revisit via Formula Workbench (motion falloff 0.5 per pixel and
+    // clip-distance falloff 4.0 below, both hand-picked).
     float motionLength = length(motion * texSize);  // in pixels
     feedback *= 1.0 / (1.0 + motionLength * 0.5);
 

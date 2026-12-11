@@ -7,12 +7,18 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "renderer/camera.h"
 #include "renderer/cascaded_shadow_map.h"
+#include "renderer/light.h"
+
+#include "gl_test_fixture.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <utility>
+#include <vector>
 
 using namespace Vestige;
 
@@ -538,4 +544,75 @@ TEST(CascadedShadowMapTest, BoundsCullMatchesProjectedCornersOnTiltedCascade)
     // Both outcomes must actually be exercised.
     EXPECT_GT(kept, 50);
     EXPECT_GT(culled, 50);
+}
+
+// =============================================================================
+// A skipped cascade's split stays in lockstep with its matrix (3D_E-1287, C-498)
+// =============================================================================
+
+class CascadedShadowMapGLTest : public Vestige::Test::GLTestFixture {};
+
+// A cascade whose update-mask bit is clear keeps the matrix built for the view
+// depths it covered then. The shader picks a cascade by the splits, so while
+// SDSM bounds move the splits, every skipped cascade must still be picked only
+// for depths inside the range its matrix was built for.
+TEST_F(CascadedShadowMapGLTest, SkippedCascadeIsPickedOnlyInsideTheRangeItsMatrixCovers)
+{
+    CascadedShadowConfig cfg;
+    cfg.resolution = 64;   // the depth layers are never drawn here
+    CascadedShadowMap csm(cfg);
+    DirectionalLight light;
+    Camera camera;
+    const float aspect = 16.0f / 9.0f;
+    const int count = cfg.cascadeCount;
+
+    // The view-depth range the shader selects cascade c for.
+    auto rangeOf = [&csm](int c) {
+        const float nearDepth = (c == 0) ? 0.0f : csm.getCascadeSplit(c - 1);
+        return std::make_pair(nearDepth, csm.getCascadeSplit(c));
+    };
+
+    csm.update(light, camera, aspect);   // every cascade built
+    std::vector<std::pair<float, float>> built;
+    for (int c = 0; c < count; ++c)
+    {
+        built.push_back(rangeOf(c));
+    }
+
+    // Depth bounds that jump both nearer and farther, so splits move both ways.
+    const std::pair<float, float> bounds[] = {
+        {20.0f, 140.0f}, {1.0f, 15.0f}, {30.0f, 60.0f}, {2.0f, 40.0f}};
+    for (uint32_t frame = 5; frame <= 16; ++frame)
+    {
+        const auto& b = bounds[frame % 4];
+        csm.setDepthBounds(b.first, b.second);
+        uint32_t mask = 0;
+        for (int c = 0; c < count; ++c)
+        {
+            if (CascadedShadowMap::rebuildsOnFrame(c, count, frame, false))
+            {
+                mask |= CascadedShadowMap::cascadeBit(c);
+            }
+        }
+        csm.update(light, camera, aspect, mask);
+
+        for (int c = 0; c < count; ++c)
+        {
+            const auto now = rangeOf(c);
+            if ((mask & CascadedShadowMap::cascadeBit(c)) != 0)
+            {
+                EXPECT_LT(now.first, now.second)
+                    << "rebuilt cascade " << c << " has an empty range, frame " << frame;
+                built[static_cast<size_t>(c)] = now;
+                continue;
+            }
+            const auto& then = built[static_cast<size_t>(c)];
+            EXPECT_GE(now.first, then.first)
+                << "skipped cascade " << c << " picked nearer than its matrix covers, frame "
+                << frame;
+            EXPECT_LE(now.second, then.second)
+                << "skipped cascade " << c << " picked farther than its matrix covers, frame "
+                << frame;
+        }
+    }
 }

@@ -57,6 +57,18 @@ may change any interface without notice.
   instead of smearing the top or bottom edge into a band (3D_E-1286).
 - **Scenes with no shadow-casting point light skip preparing point-shadow
   draws** each frame: 0.02 ms per frame on the meadow (3D_E-1286).
+- **Shadows no longer flicker or drop out near the edge between two shadow
+  distance bands** while the far bands are updating only every few frames
+  (3D_E-1287).
+- **If rebuilding the sky lighting fails, the previous sky lighting stays
+  on**, instead of going off until restart (3D_E-1287).
+- **A font that fails to reload keeps its previous line spacing**, instead
+  of spacing text for a size it never loaded (3D_E-1287).
+- **Volumetric fog limits its noise detail setting to 1–5 on the graphics
+  card too**, as the reference version already did, so an extreme value no
+  longer makes the two disagree (3D_E-1287).
+- **Distant tree canopies cast shadows as dense as they look on screen**
+  (3D_E-1287).
 - **The optimised Release build compiles again**: GCC's -O3 bounds check
   failed on the point-shadow change signature (45df569).
 

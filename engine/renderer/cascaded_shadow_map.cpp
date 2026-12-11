@@ -273,7 +273,9 @@ glm::mat4 CascadedShadowMap::computeCascadeMatrix(
         maxZ = std::max(maxZ, lsCorner.z);
     }
 
-    // Extend the Z range to capture shadow casters behind the frustum
+    // Extend the Z range to capture shadow casters behind the frustum.
+    // TODO: revisit via Formula Workbench (extension 0.5 of the range each way,
+    // hand-picked).
     float zRange = maxZ - minZ;
     minZ -= zRange * 0.5f;
     maxZ += zRange * 0.5f;
@@ -382,6 +384,7 @@ void CascadedShadowMap::update(const DirectionalLight& light, const Camera& came
     {
         // Clamp to camera near (never closer) and shadow distance (never farther).
         // Add small margins to avoid popping at exact geometry boundaries.
+        // TODO: revisit via Formula Workbench (margins 0.9 and 1.1, hand-picked).
         effectiveNear = std::max(cameraNear, m_depthBoundsNear * 0.9f);
         effectiveFar = std::min(shadowFar, m_depthBoundsFar * 1.1f);
 
@@ -393,14 +396,36 @@ void CascadedShadowMap::update(const DirectionalLight& light, const Camera& came
         }
     }
 
-    // Compute cascade split distances in-place (no heap allocation)
+    // Compute cascade split distances in-place (no heap allocation). Split i
+    // is the boundary between cascades i and i + 1. A skipped cascade keeps
+    // its matrix, so the depths the shader picks it for must stay inside the
+    // range that matrix was built for: a boundary moves freely only when the
+    // cascades on both sides rebuild, and otherwise only so far as to grow
+    // the rebuilt side (see the header).
     for (int i = 0; i < m_config.cascadeCount; i++)
     {
         float p = static_cast<float>(i + 1) / static_cast<float>(m_config.cascadeCount);
         float linear = effectiveNear + (effectiveFar - effectiveNear) * p;
         float logarithmic = effectiveNear * std::pow(effectiveFar / effectiveNear, p);
-        m_cascadeSplits[static_cast<size_t>(i)] =
+        const float target =
             m_config.splitLambda * logarithmic + (1.0f - m_config.splitLambda) * linear;
+
+        const bool nearSideRebuilds = (cascadeMask & cascadeBit(i)) != 0;
+        const bool farSideRebuilds = (i + 1 == m_config.cascadeCount)
+                                  || (cascadeMask & cascadeBit(i + 1)) != 0;
+        float& split = m_cascadeSplits[static_cast<size_t>(i)];
+        if (nearSideRebuilds && farSideRebuilds)
+        {
+            split = target;
+        }
+        else if (nearSideRebuilds)
+        {
+            split = std::max(split, target);
+        }
+        else if (farSideRebuilds)
+        {
+            split = std::min(split, target);
+        }
     }
 
     glm::mat4 view = camera.getViewMatrix();

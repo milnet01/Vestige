@@ -33,6 +33,18 @@ float interleavedGradientNoise(vec2 screenPos)
     return fract(52.9829189 * fract(dot(screenPos, vec2(0.06711056, 0.00583715))));
 }
 
+// Copied from tree_mesh.frag (no shared GLSL #include) — the mip level at this
+// fragment, for the same coverage-preserving alpha rescale the visible pass
+// applies. Here the derivatives are the shadow map's, so the rescale matches
+// the mip this pass samples.
+float calcMipLevel(vec2 texelCoord)
+{
+    vec2 dx = dFdx(texelCoord);
+    vec2 dy = dFdy(texelCoord);
+    float deltaMaxSq = max(dot(dx, dx), dot(dy, dy));
+    return max(0.0, 0.5 * log2(deltaMaxSq));
+}
+
 void main()
 {
     // T9 signed screen-door dissolve — matches tree_mesh.frag so the ground shadow
@@ -52,10 +64,17 @@ void main()
     {
         vec4 texel = texture(u_texture, v_texCoord);
         // Leaf cutout — discard transparent texels so only the leaf silhouette
-        // casts (bark is opaque: u_useAlphaTest false → no discard).
-        if (u_useAlphaTest && texel.a < u_alphaCutoff)
+        // casts (bark is opaque: u_useAlphaTest false → no discard). Alpha is
+        // rescaled by mip level as in tree_mesh.frag, so distant canopies cast
+        // as densely as they draw (Ben Golus, _MipScale = 0.25).
+        if (u_useAlphaTest)
         {
-            discard;
+            vec2 texSize = vec2(textureSize(u_texture, 0));
+            float texAlpha = texel.a * (1.0 + calcMipLevel(v_texCoord * texSize) * 0.25);
+            if (texAlpha < u_alphaCutoff)
+            {
+                discard;
+            }
         }
         albedo *= texel.rgb;
     }

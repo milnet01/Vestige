@@ -93,11 +93,15 @@ bool EnvironmentMap::initialize(const std::string& assetPath)
 void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
                                const FullscreenQuad& quad, const Shader& /*skyboxShader*/)
 {
-    // Delete old textures if regenerating (prevents GPU memory leaks). The
-    // BRDF LUT depends on no sky, so it is built once and kept.
-    if (m_envCubemap != 0)   { glDeleteTextures(1, &m_envCubemap);   m_envCubemap = 0; }
-    if (m_irradianceMap != 0){ glDeleteTextures(1, &m_irradianceMap); m_irradianceMap = 0; }
-    if (m_prefilterMap != 0) { glDeleteTextures(1, &m_prefilterMap);  m_prefilterMap = 0; }
+    // Build into new textures and keep the current ones until the new set is
+    // complete: a failed regeneration then leaves the working maps in place,
+    // rather than turning IBL off (and, since the renderer regenerates only
+    // while the maps are ready, off for the rest of the session). The BRDF
+    // LUT depends on no sky, so it is built once and kept.
+    const GLuint previousMaps[3] = {m_envCubemap, m_irradianceMap, m_prefilterMap};
+    m_envCubemap = 0;
+    m_irradianceMap = 0;
+    m_prefilterMap = 0;
 
     // The four IBL passes need standard NDC depth (`GL_NEGATIVE_ONE_TO_ONE`
     // + `GL_LESS` + clearDepth 1.0); the engine's scene draw runs reverse-Z.
@@ -105,9 +109,10 @@ void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
     // sequence so the cubemap captures see forward-Z and the caller's
     // reverse-Z state is restored before the next scene draw. (Phase 10.9
     // Slice 4 R1.)
-    // A pass whose framebuffer is incomplete draws nothing; the maps are then
-    // not ready, so the scene skips IBL rather than lighting from an empty
-    // texture (3D_E-0874).
+    // A pass whose framebuffer is incomplete draws nothing, and the new maps
+    // are dropped: a first generation leaves the maps not ready, so the scene
+    // skips IBL rather than lighting from an empty texture (3D_E-0874); a
+    // regeneration keeps the previous maps.
     bool ok = true;
     runIblCaptureSequence({
         [&]() {
@@ -123,6 +128,10 @@ void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
                 Logger::error("GL error after generateIrradiance: " + std::to_string(err));
         },
         [&]() {
+            if (!ok)
+            {
+                return;
+            }
             generatePrefilter();
             GLenum err = glGetError();
             if (err != GL_NO_ERROR)
@@ -145,12 +154,28 @@ void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
         },
     });
 
-    m_ready = ok;
+    // Delete the set that lost: the previous maps on success, the partial
+    // new ones on failure.
+    const GLuint builtMaps[3] = {m_envCubemap, m_irradianceMap, m_prefilterMap};
+    const GLuint* const unusedMaps = ok ? previousMaps : builtMaps;
+    for (int i = 0; i < 3; ++i)
+    {
+        if (unusedMaps[i] != 0)
+        {
+            glDeleteTextures(1, &unusedMaps[i]);
+        }
+    }
     if (!ok)
     {
-        Logger::error("IBL environment maps not generated: a capture pass failed");
+        m_envCubemap = previousMaps[0];
+        m_irradianceMap = previousMaps[1];
+        m_prefilterMap = previousMaps[2];
+        Logger::error(m_ready
+            ? "IBL environment maps not regenerated: a capture pass failed; the previous maps stay"
+            : "IBL environment maps not generated: a capture pass failed");
         return;
     }
+    m_ready = true;
     Logger::info("IBL environment maps generated (irradiance "
         + std::to_string(IRRADIANCE_RESOLUTION) + "x"
         + std::to_string(IRRADIANCE_RESOLUTION) + ", prefilter "

@@ -405,6 +405,7 @@ void main()
             if (particleDepth < sceneDepth)
             {
                 // Push particle to surface and bounce
+                // TODO: revisit via Formula Workbench (restitution 0.3, hand-picked).
                 vel = reflect(vel, vec3(0, 1, 0)) * 0.3; // Simple bounce
                 killParticle = true; // Check for kill-on-collision behavior
             }

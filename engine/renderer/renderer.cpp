@@ -3323,7 +3323,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         }
         m_cullingStats.shadowCastersTotal = static_cast<int>(m_shadowCasterItems.size());
 
-        // --- SDSM: read depth bounds from previous frame and update cascade distribution ---
+        // --- SDSM: read depth bounds (two frames old, see DepthReducer) and update cascade distribution ---
         if (m_sdsmEnabled && m_depthReducer && m_cascadedShadowMap)
         {
             float depthNear = 0.0f;

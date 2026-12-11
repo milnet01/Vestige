@@ -64,6 +64,12 @@ public:
     /// volume than the depth it samples, which reads as shadows swimming against
     /// the geometry. Callers that stagger cascades must therefore clear the bit for
     /// every cascade they skip, so matrix and depth stay in lockstep (3D_E-0029).
+    /// The splits are held to the same lockstep: the view-depth range a skipped
+    /// cascade is picked for never leaves the range its matrix was built for.
+    /// Split i moves to its new value only when cascades i and i + 1 both rebuild;
+    /// when only one side rebuilds it moves only to grow that side. A rebuilt
+    /// cascade's range is therefore never empty, though in a fast SDSM change a
+    /// skipped cascade's range can shrink to nothing until it rebuilds.
     void update(const DirectionalLight& light, const Camera& camera, float aspectRatio,
                 uint32_t cascadeMask = ALL_CASCADES);
 

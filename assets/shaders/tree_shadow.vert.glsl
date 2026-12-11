@@ -32,6 +32,8 @@ void main()
 {
     // Node transform → tree-local, then per-instance transform → world.
     // MUST match tree_mesh.vert so shadows track the canopy sway (no detach).
+    // TODO: revisit via Formula Workbench (phase 0.1 per metre, sway 0.05 x
+    // amplitude x height, hand-picked; tree_mesh.vert holds the same numbers).
     vec4 world = i_model * (u_nodeMatrix * vec4(a_position, 1.0));
 
     float baseY = i_model[3][1];

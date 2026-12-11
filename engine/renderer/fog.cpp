@@ -238,6 +238,7 @@ constexpr float kIntensityScaleEpsilon = 1e-3f;
 // pan past the sun, staying inside WCAG 2.2 SC 2.3.3 / Xbox AG
 // photosensitivity-safety headroom without collapsing the lobe
 // entirely (users who opt in still get the "haze glow" read).
+// TODO: revisit via Formula Workbench (lobe scale 0.5, hand-picked).
 constexpr float kReduceMotionFogLobeScale = 0.5f;
 }
 

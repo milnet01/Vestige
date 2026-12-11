@@ -149,7 +149,7 @@ public:
     float windFrequency = 2.0f;
 
 private:
-    /// @brief Creates the 3-quad intersecting star mesh (6 triangles, 12 vertices).
+    /// @brief Creates the 3-quad intersecting star mesh (6 triangles, 18 vertices).
     void createStarMesh();
 
     /// @brief Generates procedural textures for each foliage type.

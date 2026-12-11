@@ -60,6 +60,10 @@ public:
     /// @brief Gets the captured environment cubemap texture ID.
     GLuint getEnvironmentCubemap() const;
 
+    /// @brief Test seam: the capture framebuffer every pass draws through, so
+    ///        a test can make it incomplete and watch a regeneration fail.
+    GLuint captureFramebufferForTesting() const { return m_captureFbo; }
+
     /// @brief Maximum mip level for prefiltered specular lookups.
     static constexpr int MAX_MIP_LEVELS = 5;
 

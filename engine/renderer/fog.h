@@ -7,8 +7,10 @@
 ///        lobe of atmospheric haze).
 ///
 /// Three pure-function layers that the renderer composes into the final
-/// HDR composite pass. All formulas are closed-form — no coefficients
-/// to fit, so CLAUDE.md Rule 11 (Formula Workbench) doesn't apply.
+/// HDR composite pass. The fog formulas are closed-form, with no
+/// coefficients to fit. The one hand-picked constant is the reduce-motion
+/// sun-lobe scale in fog.cpp, which carries the CLAUDE.md rule 6
+/// (Formula Workbench) TODO.
 ///
 /// ### 1. Distance fog
 ///
@@ -295,8 +297,9 @@ struct FogState
 ///     further halved so rapid camera pans past the sun can't produce
 ///     a hard flash (matches the Xbox / WCAG 2.2 SC 2.3.3 guidance for
 ///     photosensitivity-safe modes). Distance + height fog are
-///     frame-static so the flag is a no-op for them today; volumetric
-///     fog will consult it when slice 11.6 ships.
+///     frame-static so the flag is a no-op for them. Volumetric fog
+///     reads the flag in the renderer, not here: it freezes the noise
+///     drift and the fog volumes' turbulence scroll.
 ///
 /// The function is total — any degenerate scale / missing layer is
 /// handled with pass-through behaviour rather than throwing.

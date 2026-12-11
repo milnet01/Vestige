@@ -41,6 +41,7 @@ const std::vector<Copy> kCopies = {
     {"SMAAMovc", {"smaa_blend.frag.glsl", "smaa_neighborhood.frag.glsl"}, {}, ""},
     {"calcGrassShadow", {"grass.frag.glsl"}, {"foliage.frag.glsl"},
      "foliage reads the world position from v_fragPosition, grass from v_worldPos"},
+    {"calcMipLevel", {"tree_mesh.frag.glsl", "tree_shadow.frag.glsl"}, {}, ""},
     {"cofactorMatrix",
      {"material_preview.vert.glsl", "model_preview.vert.glsl", "scene.vert.glsl"}, {}, ""},
     {"distributionGGX",

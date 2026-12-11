@@ -87,3 +87,20 @@ TEST(TreeShadowParity, DissolveMatchesTheVisiblePass)
         << "the signed dissolve in tree_shadow.frag.glsl no longer matches "
            "tree_mesh.frag.glsl's";
 }
+
+// 3D_E-1287 (C-379): the visible pass scales leaf alpha up by mip level before
+// its cutout, so distant canopies stay dense. The caster must apply the same
+// rescale, or distant tree shadows come out thinner than the trees.
+TEST(TreeShadowParity, AlphaMipRescaleMatchesTheVisiblePass)
+{
+    const std::string mesh = normalise(readShaderFile("tree_mesh.frag.glsl"));
+    const std::string shadow = normalise(readShaderFile("tree_shadow.frag.glsl"));
+
+    std::smatch rescale;
+    const std::regex pattern("1\\.0 \\+ calcMipLevel\\(v_texCoord \\* texSize\\) \\* [0-9.]+");
+    ASSERT_TRUE(std::regex_search(mesh, rescale, pattern))
+        << "mip rescale not found in tree_mesh.frag.glsl";
+    EXPECT_NE(shadow.find(rescale.str()), std::string::npos)
+        << "tree_shadow.frag.glsl does not apply the visible pass's alpha rescale \""
+        << rescale.str() << "\"";
+}

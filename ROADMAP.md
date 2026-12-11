@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1374 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1376 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -14994,7 +14994,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1287] **Review 2026-12-03: 15 small code findings in the renderer and shaders (part 3 of 6).**
+- ✅ [3D_E-1287] **Review 2026-12-03: 15 small code findings in the renderer and shaders (part 3 of 6).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-377 assets/shaders/taa_resolve.frag.glsl:136 — These are
@@ -15056,6 +15056,11 @@ until every batch is done.
   - C-505 engine/renderer/font.cpp:105 — The FreeType error is ignored.
     Fix: Check the FT_Set_Pixel_Sizes error and write metrics only after
     the load succeeds.
+  15 findings closed: C-498 split lockstep, C-501 IBL regeneration keeps
+  old maps, C-505 font reload, C-380 fog octave clamp, C-379 tree shadow
+  alpha mip rescale (shadow pass 1.14 ms before and after), the rest
+  TODOs and comment fixes; C-504 header only. Follow-ups 3D_E-1375,
+  3D_E-1376.
   **Layman:** Small code problems found in the renderer and shaders, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18364,6 +18369,34 @@ until every batch is done.
   Fix: decide whether the offset should scale with texel size (far cascades have bigger texels, so more acne), test the near and far cascades for acne and peter-panning, then wire it in or delete the variable.
   CPU/GPU placement: GPU (fragment shader), unchanged.
   **Layman:** A shadow setting was meant to adjust to each shadow map's sharpness but never did.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1375] **A failed BRDF table build leaves IBL on with no table bound.**
+  EnvironmentMap::generate drops a BRDF LUT whose build raised a GL
+  error (m_brdfLut = 0, 3D_E-1285) but does not clear ok, so m_ready
+  stays true and the scene samples texture 0 for the LUT: the split-sum
+  specular term reads zero. Fix: make isReady() also need m_brdfLut, or
+  fail the pass. Found by the 3D_E-1287 helper; not yet reproduced.
+  Also: generatePrefilter returns void, so a failed prefilter pass is
+  not caught; a regeneration then swaps in an empty prefilter map and
+  deletes the working one (review lane on 3D_E-1287). Needs a different
+  failure than the shared capture FBO, which fails irradiance first.
+  **Layman:** If one small lighting table fails to build, shiny reflections from the sky go dark instead of the engine retrying or switching sky lighting off.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1376] **The shadow seam blend can sample a skipped cascade outside its matrix.**
+  After 3D_E-1287 (C-498) the cascade pick stays inside each kept
+  matrix's range, but calcShadow in scene.frag.glsl still blends in
+  cascade + 1 over [blendStart, split]. When cascade i rebuilds and i + 1
+  is skipped, split i may grow past i + 1's built near edge; the blend
+  then samples outside i + 1's map, reads the border (lit), and fades
+  the shadow in that band until i + 1 rebuilds (at most 4 frames).
+  Unmeasured on screen. Found by the 3D_E-1287 review lane.
+  **Layman:** For up to four frames after the view depth changes sharply, shadows may fade in a thin band where two shadow distance bands meet.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: renderer.

@@ -279,6 +279,7 @@ void main()
     vec3 halfDir = normalize(viewDir + lightDir);
     float specAngle = max(dot(normal, halfDir), 0.0);
     float specular = pow(specAngle, u_specularPower);
+    // TODO: revisit via Formula Workbench (specular scale 0.6, hand-picked).
     vec3 specularColor = u_lightColor * specular * 0.6 / PI;
 
     // Final: blend refraction and reflection using Fresnel, add specular

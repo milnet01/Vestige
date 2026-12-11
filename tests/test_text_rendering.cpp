@@ -333,6 +333,28 @@ TEST_F(FontGLTest, ReloadReplacesGlyphsAndFreesTheOldAtlas)
         << "the first atlas was leaked";
 }
 
+// 3D_E-1287 (C-505): a reload that fails keeps the metrics of the load that
+// worked, so they still match the glyphs and atlas that load left behind.
+TEST_F(FontGLTest, FailedReloadKeepsTheMetricsOfTheLastLoad)
+{
+    Font font;
+    ASSERT_TRUE(font.loadFromFile(arimoPath(), 24, ASCII_RANGE));
+    const float ascender = font.getAscender();
+    const float descender = font.getDescender();
+    const float lineHeight = font.getLineHeight();
+
+    // Arimo has no glyph in this Private Use Area block, so the reload loads
+    // nothing and fails, at a pixel size whose metrics would all differ.
+    const std::vector<CodepointRange> noGlyphs = {{0xE000, 0xE00F}};
+    ASSERT_FALSE(font.loadFromFile(arimoPath(), 96, noGlyphs));
+
+    EXPECT_EQ(font.getPixelSize(), 24);
+    EXPECT_FLOAT_EQ(font.getAscender(), ascender);
+    EXPECT_FLOAT_EQ(font.getDescender(), descender);
+    EXPECT_FLOAT_EQ(font.getLineHeight(), lineHeight);
+    EXPECT_TRUE(font.hasGlyph(static_cast<uint32_t>('A')));
+}
+
 // The new `ranges` parameter loads beyond ASCII — Greek from Arimo.
 // (Full per-script coverage counts are pinned by the L2 test 6/7 once the
 // dedicated Hebrew face is in tree; here we only prove the L1 API works.)

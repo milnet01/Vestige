@@ -8,6 +8,10 @@
 namespace Vestige::ColorGradingPresets
 {
 
+// TODO: revisit via Formula Workbench — the gains, offsets and lifts in the
+// presets below, and the 0.5 desaturation mix, are hand-picked to taste with
+// no reference data behind them (the Rec. 709 luma weights are standard).
+
 glm::vec3 warmGolden(const glm::vec3& c)
 {
     glm::vec3 out;

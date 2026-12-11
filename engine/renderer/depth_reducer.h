@@ -14,7 +14,9 @@ namespace Vestige
 
 /// @brief Dispatches a compute shader to find the min/max depth in the scene.
 ///
-/// Uses double-buffered SSBOs with one-frame delay to avoid GPU stalls.
+/// Uses double-buffered SSBOs to avoid GPU stalls. The renderer reads the
+/// bounds before it dispatches the frame's reduction, so a read returns the
+/// bounds of the frame two frames back.
 /// The reverse-Z infinite projection means z_linear = near / depth.
 class DepthReducer
 {
@@ -37,7 +39,9 @@ public:
     /// @param height Texture height in pixels.
     void dispatch(GLuint depthTexture, int width, int height);
 
-    /// @brief Reads the depth bounds from the previous frame's SSBO.
+    /// @brief Reads the depth bounds from the SSBO the last dispatch did not
+    ///        write: two frames old when, as in the renderer, it is called
+    ///        before that frame's dispatch.
     /// @param cameraNear Camera near plane distance (for depth linearization).
     /// @param outNear Nearest geometry distance (view-space).
     /// @param outFar Farthest geometry distance (view-space).

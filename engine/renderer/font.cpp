@@ -112,13 +112,19 @@ bool Font::loadFromFile(const std::string& filePath, int pixelSize,
         return false;
     }
 
-    FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixelSize));
-    m_pixelSize = pixelSize;
+    if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixelSize)))
+    {
+        Logger::error("Font has no size " + std::to_string(pixelSize) + " px: " + filePath);
+        FT_Done_Face(face);
+        FT_Done_FreeType(ft);
+        return false;
+    }
 
-    // Store font metrics
-    m_ascender = static_cast<float>(face->size->metrics.ascender) / 64.0f;
-    m_descender = static_cast<float>(face->size->metrics.descender) / 64.0f;
-    m_lineHeight = static_cast<float>(face->size->metrics.height) / 64.0f;
+    // Font metrics; stored only once nothing below can fail, so a failed
+    // reload leaves the last load's metrics with its glyphs and atlas.
+    const float ascender = static_cast<float>(face->size->metrics.ascender) / 64.0f;
+    const float descender = static_cast<float>(face->size->metrics.descender) / 64.0f;
+    const float lineHeight = static_cast<float>(face->size->metrics.height) / 64.0f;
 
     // First pass: rasterise every requested codepoint and size the atlas.
     int totalWidth = 0;
@@ -230,6 +236,10 @@ bool Font::loadFromFile(const std::string& filePath, int pixelSize,
     // Power-of-two is not required but can help
     m_atlasWidth = atlasWidth;
     m_atlasHeight = atlasHeight;
+    m_pixelSize = pixelSize;
+    m_ascender = ascender;
+    m_descender = descender;
+    m_lineHeight = lineHeight;
 
     // Create atlas pixel buffer (single-channel)
     std::vector<unsigned char> atlasData(

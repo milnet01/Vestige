@@ -82,23 +82,26 @@ void DepthReducer::dispatch(GLuint depthTexture, int width, int height)
 
 bool DepthReducer::readBounds(float cameraNear, float& outNear, float& outFar)
 {
-    // Need at least 2 frames: one to dispatch, one to read the result
+    // Both buffers must have been written once before either is read.
     if (m_frameCount < 2)
     {
         return false;
     }
 
-    // Read from the SSBO that was written in the PREVIOUS frame.
-    // After dispatch swapped m_writeIndex, the read index is the current m_writeIndex
-    // (which was the write target last frame, and is now the read target).
-    int readIndex = m_writeIndex;  // This was swapped after last dispatch
+    // Read the SSBO the last dispatch did NOT write: dispatch swaps
+    // m_writeIndex after writing, so the current m_writeIndex names the
+    // buffer written by the dispatch before last. The renderer reads in
+    // renderScene, before endFrame's dispatch, so these bounds are two frames
+    // old. Reading the newest buffer instead would risk the sync stall the
+    // double-buffering exists to avoid.
+    int readIndex = m_writeIndex;
 
     // R8 (Phase 10.9 Slice 4): use `glMapNamedBufferRange` instead of
     // `glGetNamedBufferSubData`. The latter blocks the main thread
     // until every pending GPU op affecting the buffer has flushed —
     // a hard stall that blocked 60 FPS on Mesa AMD. With the
     // existing double-buffering (m_writeIndex swapped after each
-    // dispatch), the read target's last write happened ≥ 1 frame
+    // dispatch), the read target's last write happened two frames
     // ago and the GPU has flushed; map then returns the data
     // without sync. Same pattern as the bloom luminance readback
     // at renderer.cpp:1113-1158.

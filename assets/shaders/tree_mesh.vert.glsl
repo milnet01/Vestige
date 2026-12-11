@@ -51,6 +51,8 @@ void main()
 
     // Canopy wind sway: gentle, scaled by height above the trunk base, calm at
     // wind 0. Phase varies spatially so neighbours don't sway in lockstep.
+    // TODO: revisit via Formula Workbench (phase 0.1 per metre, sway 0.05 x
+    // amplitude x height, hand-picked; tree_shadow.vert holds the same numbers).
     float baseY = i_model[3][1];
     float h = max(world.y - baseY, 0.0);
     float windPhase = u_time * u_windFrequency + world.x * 0.1 + world.z * 0.1;

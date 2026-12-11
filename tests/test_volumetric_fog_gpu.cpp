@@ -263,7 +263,6 @@ TEST_F(VolumetricFogGpuTest, GlslDensityNoiseMatchesCpuReference)
     FogNoiseParams p;
     p.frequency    = 0.05f;
     p.strength     = 0.6f;
-    p.octaves      = 3;
     p.windVelocity = glm::vec3(0.4f, 0.1f, 0.2f);
 
     const glm::vec3 positions[] = {
@@ -271,18 +270,24 @@ TEST_F(VolumetricFogGpuTest, GlslDensityNoiseMatchesCpuReference)
         {37.4f, 0.0f, -19.2f}, {100.0f, 50.0f, 200.0f}, {-0.4f, -0.4f, -0.4f}};
     const float times[] = {0.0f, 1.5f, 12.34f};
 
-    for (float t : times)
+    // The default count, both ends of the CPU's [1, 5] clamp, and counts
+    // outside it, which both sides must clamp the same way (3D_E-1287, C-380).
+    for (int octaves : {3, 1, 5, 0, -2, 9})
     {
-        for (const glm::vec3& wp : positions)
+        p.octaves = octaves;
+        for (float t : times)
         {
-            const glm::vec4 gpu = prog.run({
-                {"u_worldPos", wp},          {"u_freq", p.frequency},
-                {"u_strength", p.strength},  {"u_octaves", p.octaves},
-                {"u_wind", p.windVelocity},  {"u_t", t}});
-            const float cpu = fogDensityNoise(wp, p, t);
-            EXPECT_NEAR(gpu.r, cpu, 1e-4f + 1e-3f * std::abs(cpu))
-                << "density-noise mismatch @ pos=(" << wp.x << "," << wp.y << ","
-                << wp.z << ") t=" << t;
+            for (const glm::vec3& wp : positions)
+            {
+                const glm::vec4 gpu = prog.run({
+                    {"u_worldPos", wp},          {"u_freq", p.frequency},
+                    {"u_strength", p.strength},  {"u_octaves", p.octaves},
+                    {"u_wind", p.windVelocity},  {"u_t", t}});
+                const float cpu = fogDensityNoise(wp, p, t);
+                EXPECT_NEAR(gpu.r, cpu, 1e-4f + 1e-3f * std::abs(cpu))
+                    << "density-noise mismatch @ pos=(" << wp.x << "," << wp.y << ","
+                    << wp.z << ") t=" << t << " octaves=" << octaves;
+            }
         }
     }
 }
