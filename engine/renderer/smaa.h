@@ -6,7 +6,6 @@
 #pragma once
 
 #include "renderer/framebuffer.h"
-#include "renderer/shader.h"
 
 #include <glad/gl.h>
 
@@ -60,9 +59,6 @@ private:
 
     GLuint m_areaTexture = 0;    // 160x560 RG8 lookup (AreaTex)
     GLuint m_searchTexture = 0;  // 64x16 R8 lookup (SearchTex)
-
-    int m_width;
-    int m_height;
 };
 
 } // namespace Vestige

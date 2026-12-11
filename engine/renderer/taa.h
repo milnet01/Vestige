@@ -5,9 +5,7 @@
 /// @brief Temporal Anti-Aliasing with Halton jitter, motion vectors, and history clamping.
 #pragma once
 
-#include "renderer/anti_alias_mode.h"
 #include "renderer/framebuffer.h"
-#include "renderer/shader.h"
 
 #include <glm/glm.hpp>
 
@@ -72,8 +70,6 @@ private:
 
     int m_frameIndex = 0;
     float m_feedbackFactor = 0.9f;
-    int m_width;
-    int m_height;
 
     static constexpr int JITTER_SEQUENCE_LENGTH = 16;
 };

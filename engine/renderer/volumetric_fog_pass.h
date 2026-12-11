@@ -4,9 +4,10 @@
 /// @file volumetric_fog_pass.h
 /// @brief Phase 10 slice 11.6 — the volumetric fog GPU subsystem.
 ///
-/// Owns the froxel 3D textures and drives the three compute passes
+/// Owns the froxel 3D textures and drives the three fog compute passes
 /// (inject → scatter → integrate) that produce the integrated
-/// (inscatter, transmittance) volume the HDR composite samples. The froxel
+/// (inscatter, transmittance) volume the HDR composite samples, plus the
+/// dynamic-GI inject pass that fills the GI froxel cache. The froxel
 /// coordinate math lives GL-free in `volumetric_fog.h`; this class is the
 /// GL-resource owner that the design doc (§4.2) defers to "a later step of
 /// slice 11.6".
@@ -31,7 +32,8 @@
 namespace Vestige
 {
 
-/// @brief Drives the three froxel compute passes and owns their textures.
+/// @brief Drives the froxel compute passes (fog and dynamic GI) and owns
+///        their textures.
 class VolumetricFogPass
 {
 public:
@@ -96,9 +98,10 @@ public:
     VolumetricFogPass(const VolumetricFogPass&)            = delete;
     VolumetricFogPass& operator=(const VolumetricFogPass&) = delete;
 
-    /// @brief Loads the three compute shaders and allocates the froxel
+    /// @brief Loads the four compute shaders and allocates the froxel
     ///        textures. @p shaderDir is the directory holding
-    ///        `volumetric_{inject,scatter,integrate}.comp.glsl`.
+    ///        `volumetric_{inject,scatter,integrate}.comp.glsl` and
+    ///        `gi_inject.comp.glsl`.
     /// @return True on success; false (with a logged error) on shader-load
     ///         failure, leaving the object uninitialised.
     bool init(const std::string& shaderDir, const FroxelGridConfig& cfg = {});

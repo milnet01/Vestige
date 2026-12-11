@@ -22,8 +22,6 @@ namespace Vestige
 // ============================================================================
 
 Smaa::Smaa(int width, int height)
-    : m_width(width)
-    , m_height(height)
 {
     // Edge detection FBO (RGBA8, the only 8-bit format Framebuffer offers;
     // only R and G are used, for horizontal and vertical edges)
@@ -67,8 +65,6 @@ Smaa::~Smaa()
 
 void Smaa::resize(int width, int height)
 {
-    m_width = width;
-    m_height = height;
     m_edgeFbo->resize(width, height);
     m_blendFbo->resize(width, height);
 }

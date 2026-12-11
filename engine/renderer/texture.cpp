@@ -27,6 +27,42 @@ static GLsizei computeMipLevels(int width, int height)
     return static_cast<GLsizei>(std::floor(std::log2(maxDim))) + 1;
 }
 
+GLuint createRepeatingTexture(GLenum internalFormat, GLenum dataFormat, int size,
+                              const unsigned char* pixels)
+{
+    GLuint texture = 0;
+    glCreateTextures(GL_TEXTURE_2D, 1, &texture);
+    glTextureStorage2D(texture, computeMipLevels(size, size), internalFormat, size, size);
+
+    // Rows that are not a multiple of 4 bytes would shear at the default
+    // GL_UNPACK_ALIGNMENT of 4.
+    int channels = 4;
+    switch (dataFormat)
+    {
+        case GL_RED: channels = 1; break;
+        case GL_RG:  channels = 2; break;
+        case GL_RGB: channels = 3; break;
+        default:     break;
+    }
+    const bool unalignedRows = (size * channels) % 4 != 0;
+    if (unalignedRows)
+    {
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    }
+    glTextureSubImage2D(texture, 0, 0, 0, size, size, dataFormat, GL_UNSIGNED_BYTE, pixels);
+    if (unalignedRows)
+    {
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    }
+
+    glTextureParameteri(texture, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTextureParameteri(texture, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glGenerateTextureMipmap(texture);
+    return texture;
+}
+
 /// @brief A content id no upload in this process has had (see getContentId).
 static uint64_t nextContentId()
 {
@@ -34,7 +70,6 @@ static uint64_t nextContentId()
     return s_next.fetch_add(1, std::memory_order_relaxed);
 }
 
-/// @brief Checks if a file path ends with the given extension (case-insensitive).
 /// Largest width or height any load path accepts.
 static constexpr int kMaxTextureSize = 16384;
 
@@ -53,6 +88,7 @@ static GLenum dataFormatForChannels(int channels)
     return channels == 1 ? GL_RED : GL_RGB;
 }
 
+/// @brief Checks if a file path ends with the given extension (case-insensitive).
 static bool hasExtension(const std::string& path, const std::string& ext)
 {
     if (path.size() < ext.size())
@@ -198,41 +234,29 @@ bool Texture::createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum d
     return true;
 }
 
-bool Texture::loadFromFile(const std::string& filePath, bool linear)
+/// Decodes through @p decode (stb: the channel count wanted, 0 for the
+/// image's own), which writes the image's channel count to @p channels.
+/// Grey + alpha has no upload format, so it is decoded again as RGBA: GL_RGB
+/// would read w*h*3 bytes from a w*h*2 buffer and drop the alpha.
+template <typename Decode>
+static unsigned char* decodeForUpload(Decode decode, int& channels)
 {
-    releaseGpuTexture();
-
-    // EXR files use tinyexr (float HDR data — always linear)
-    if (hasExtension(filePath, ".exr"))
-    {
-        return loadFromExr(filePath);
-    }
-
-    // All other formats use stb_image (unsigned byte data)
-    stbi_set_flip_vertically_on_load_thread(true);
-
-    int channels = 0;
-    noteRunInput(filePath);
-    unsigned char* data = stbi_load(filePath.c_str(), &m_width, &m_height, &channels, 0);
+    unsigned char* data = decode(0);
     if (data && channels == 2)
     {
-        // Grey + alpha has no upload format below; expand to RGBA so the
-        // upload reads the w*h*4 bytes it is told to (GL_RGB would read
-        // w*h*3 from a w*h*2 buffer and drop the alpha).
         stbi_image_free(data);
-        data = stbi_load(filePath.c_str(), &m_width, &m_height, &channels, 4);
+        data = decode(4);
         channels = 4;
     }
-    if (!data)
-    {
-        Logger::error("Failed to load texture: " + filePath + " — " + stbi_failure_reason());
-        return false;
-    }
+    return data;
+}
 
-    // Validate dimensions
+bool Texture::uploadDecoded(unsigned char* data, int channels, bool linear,
+                            const std::string& source)
+{
     if (!validTextureSize(m_width, m_height))
     {
-        Logger::error("Texture dimensions invalid or too large: " + filePath);
+        Logger::error("Texture dimensions invalid or too large: " + source);
         stbi_image_free(data);
         m_width = 0;
         m_height = 0;
@@ -250,12 +274,39 @@ bool Texture::loadFromFile(const std::string& filePath, bool linear)
         return false;
     }
 
-    Logger::debug("Texture loaded: " + filePath + " ("
+    Logger::debug("Texture loaded: " + source + " ("
         + std::to_string(m_width) + "x" + std::to_string(m_height)
         + ", " + std::to_string(channels) + " channels"
         + (linear ? ", linear" : ", sRGB") + ")");
 
     return true;
+}
+
+bool Texture::loadFromFile(const std::string& filePath, bool linear)
+{
+    releaseGpuTexture();
+
+    // EXR files use tinyexr (float HDR data — always linear)
+    if (hasExtension(filePath, ".exr"))
+    {
+        return loadFromExr(filePath);
+    }
+
+    // All other formats use stb_image (unsigned byte data)
+    stbi_set_flip_vertically_on_load_thread(true);
+
+    int channels = 0;
+    noteRunInput(filePath);
+    unsigned char* data = decodeForUpload(
+        [&](int wanted)
+        { return stbi_load(filePath.c_str(), &m_width, &m_height, &channels, wanted); },
+        channels);
+    if (!data)
+    {
+        Logger::error("Failed to load texture: " + filePath + " — " + stbi_failure_reason());
+        return false;
+    }
+    return uploadDecoded(data, channels, linear, filePath);
 }
 
 bool Texture::loadFromMemory(const unsigned char* compressedData, size_t dataSize,
@@ -279,50 +330,19 @@ bool Texture::loadFromMemory(const unsigned char* compressedData, size_t dataSiz
     }
 
     int channels = 0;
-    unsigned char* data = stbi_load_from_memory(
-        compressedData, static_cast<int>(dataSize),
-        &m_width, &m_height, &channels, 0);
-    if (data && channels == 2)
-    {
-        // Grey + alpha: expand to RGBA, as in loadFromFile.
-        stbi_image_free(data);
-        data = stbi_load_from_memory(
-            compressedData, static_cast<int>(dataSize),
-            &m_width, &m_height, &channels, 4);
-        channels = 4;
-    }
+    unsigned char* data = decodeForUpload(
+        [&](int wanted)
+        {
+            return stbi_load_from_memory(compressedData, static_cast<int>(dataSize),
+                                         &m_width, &m_height, &channels, wanted);
+        },
+        channels);
     if (!data)
     {
         Logger::error("Failed to decode texture from memory — " + std::string(stbi_failure_reason()));
         return false;
     }
-
-    if (!validTextureSize(m_width, m_height))
-    {
-        Logger::error("Texture from memory: dimensions invalid or too large");
-        stbi_image_free(data);
-        m_width = 0;
-        m_height = 0;
-        return false;
-    }
-
-    const bool uploaded = createAndUpload(
-        selectInternalFormat(channels, linear), dataFormatForChannels(channels),
-        GL_UNSIGNED_BYTE, data,
-        static_cast<std::size_t>(m_width) * static_cast<std::size_t>(channels));
-
-    stbi_image_free(data);
-    if (!uploaded)
-    {
-        return false;
-    }
-
-    Logger::debug("Texture loaded from memory ("
-        + std::to_string(m_width) + "x" + std::to_string(m_height)
-        + ", " + std::to_string(channels) + " channels"
-        + (linear ? ", linear" : ", sRGB") + ")");
-
-    return true;
+    return uploadDecoded(data, channels, linear, "compressed data in memory");
 }
 
 bool Texture::loadFromMemory(const unsigned char* rawData, int width, int height,

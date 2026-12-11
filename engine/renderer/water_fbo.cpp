@@ -6,6 +6,8 @@
 #include "renderer/water_fbo.h"
 #include "core/logger.h"
 
+#include <utility>
+
 namespace Vestige
 {
 
@@ -15,61 +17,32 @@ WaterFbo::~WaterFbo()
 }
 
 WaterFbo::WaterFbo(WaterFbo&& other) noexcept
-    : m_reflectionFbo(other.m_reflectionFbo)
-    , m_reflectionColorTex(other.m_reflectionColorTex)
-    , m_reflectionDepthRbo(other.m_reflectionDepthRbo)
-    , m_reflectionWidth(other.m_reflectionWidth)
-    , m_reflectionHeight(other.m_reflectionHeight)
-    , m_refractionFbo(other.m_refractionFbo)
-    , m_refractionColorTex(other.m_refractionColorTex)
-    , m_refractionDepthTex(other.m_refractionDepthTex)
-    , m_refractionWidth(other.m_refractionWidth)
-    , m_refractionHeight(other.m_refractionHeight)
 {
-    other.m_reflectionFbo = 0;
-    other.m_reflectionColorTex = 0;
-    other.m_reflectionDepthRbo = 0;
-    other.m_reflectionWidth = 0;
-    other.m_reflectionHeight = 0;
-    other.m_refractionFbo = 0;
-    other.m_refractionColorTex = 0;
-    other.m_refractionDepthTex = 0;
-    other.m_refractionWidth = 0;
-    other.m_refractionHeight = 0;
+    takeFrom(other);
 }
 
 WaterFbo& WaterFbo::operator=(WaterFbo&& other) noexcept
 {
     if (this != &other)
     {
-        // Destroy own GPU resources
         shutdown();
-
-        // Transfer all state
-        m_reflectionFbo = other.m_reflectionFbo;
-        m_reflectionColorTex = other.m_reflectionColorTex;
-        m_reflectionDepthRbo = other.m_reflectionDepthRbo;
-        m_reflectionWidth = other.m_reflectionWidth;
-        m_reflectionHeight = other.m_reflectionHeight;
-        m_refractionFbo = other.m_refractionFbo;
-        m_refractionColorTex = other.m_refractionColorTex;
-        m_refractionDepthTex = other.m_refractionDepthTex;
-        m_refractionWidth = other.m_refractionWidth;
-        m_refractionHeight = other.m_refractionHeight;
-
-        // Zero the source
-        other.m_reflectionFbo = 0;
-        other.m_reflectionColorTex = 0;
-        other.m_reflectionDepthRbo = 0;
-        other.m_reflectionWidth = 0;
-        other.m_reflectionHeight = 0;
-        other.m_refractionFbo = 0;
-        other.m_refractionColorTex = 0;
-        other.m_refractionDepthTex = 0;
-        other.m_refractionWidth = 0;
-        other.m_refractionHeight = 0;
+        takeFrom(other);
     }
     return *this;
+}
+
+void WaterFbo::takeFrom(WaterFbo& other) noexcept
+{
+    m_reflectionFbo = std::exchange(other.m_reflectionFbo, 0u);
+    m_reflectionColorTex = std::exchange(other.m_reflectionColorTex, 0u);
+    m_reflectionDepthRbo = std::exchange(other.m_reflectionDepthRbo, 0u);
+    m_reflectionWidth = std::exchange(other.m_reflectionWidth, 0);
+    m_reflectionHeight = std::exchange(other.m_reflectionHeight, 0);
+    m_refractionFbo = std::exchange(other.m_refractionFbo, 0u);
+    m_refractionColorTex = std::exchange(other.m_refractionColorTex, 0u);
+    m_refractionDepthTex = std::exchange(other.m_refractionDepthTex, 0u);
+    m_refractionWidth = std::exchange(other.m_refractionWidth, 0);
+    m_refractionHeight = std::exchange(other.m_refractionHeight, 0);
 }
 
 bool WaterFbo::init(int reflW, int reflH, int refrW, int refrH)

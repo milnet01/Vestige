@@ -4,6 +4,7 @@
 /// @file test_taa.cpp
 /// @brief Tests for TAA (Temporal Anti-Aliasing) logic.
 #include <gtest/gtest.h>
+#include "renderer/anti_alias_mode.h"
 #include "renderer/taa.h"
 
 #include <glm/glm.hpp>

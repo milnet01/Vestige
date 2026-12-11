@@ -6,6 +6,7 @@
 #include "renderer/water_renderer.h"
 #include "renderer/sampler_fallback.h"
 #include "renderer/scoped_blend_state.h"
+#include "renderer/texture.h"
 #include "core/logger.h"
 
 #include <glm/gtc/constants.hpp>
@@ -96,12 +97,8 @@ void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
         return;
     }
 
-    // R4: bracket alpha blend state via RAII so water composes safely
-    // with any caller state (the previous bare glEnable(GL_BLEND) +
-    // manual glDisable(GL_BLEND) at end-of-function assumed the caller
-    // had blend off, which doesn't hold once any other transparent
-    // renderer is active in the same frame). The depth-write mask is
-    // saved here and handed back at the end.
+    // Alpha blending is set and restored by the guard; depth writes are off
+    // while water draws, and the caller's depth mask is put back at the end.
     ScopedBlendState blendGuard{true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
     GLboolean savedDepthMask = GL_TRUE;
     glGetBooleanv(GL_DEPTH_WRITEMASK, &savedDepthMask);
@@ -375,16 +372,7 @@ void WaterRenderer::generateDefaultNormalMap()
         }
     }
 
-    glCreateTextures(GL_TEXTURE_2D, 1, &m_defaultNormalMap);
-    GLsizei mipLevels = 1 + static_cast<GLsizei>(std::floor(std::log2(size)));
-    glTextureStorage2D(m_defaultNormalMap, mipLevels, GL_RGB8, size, size);
-    glTextureSubImage2D(m_defaultNormalMap, 0, 0, 0, size, size,
-                        GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-    glTextureParameteri(m_defaultNormalMap, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTextureParameteri(m_defaultNormalMap, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTextureParameteri(m_defaultNormalMap, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTextureParameteri(m_defaultNormalMap, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glGenerateTextureMipmap(m_defaultNormalMap);
+    m_defaultNormalMap = createRepeatingTexture(GL_RGB8, GL_RGB, size, pixels.data());
 }
 
 void WaterRenderer::generateDefaultDudvMap()
@@ -414,16 +402,7 @@ void WaterRenderer::generateDefaultDudvMap()
         }
     }
 
-    glCreateTextures(GL_TEXTURE_2D, 1, &m_defaultDudvMap);
-    GLsizei mipLevels = 1 + static_cast<GLsizei>(std::floor(std::log2(size)));
-    glTextureStorage2D(m_defaultDudvMap, mipLevels, GL_RG8, size, size);
-    glTextureSubImage2D(m_defaultDudvMap, 0, 0, 0, size, size,
-                        GL_RG, GL_UNSIGNED_BYTE, pixels.data());
-    glTextureParameteri(m_defaultDudvMap, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTextureParameteri(m_defaultDudvMap, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTextureParameteri(m_defaultDudvMap, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTextureParameteri(m_defaultDudvMap, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glGenerateTextureMipmap(m_defaultDudvMap);
+    m_defaultDudvMap = createRepeatingTexture(GL_RG8, GL_RG, size, pixels.data());
 }
 
 void WaterRenderer::generateDefaultFoamTexture()
@@ -457,16 +436,7 @@ void WaterRenderer::generateDefaultFoamTexture()
         }
     }
 
-    glCreateTextures(GL_TEXTURE_2D, 1, &m_defaultFoamTexture);
-    GLsizei mipLevels = 1 + static_cast<GLsizei>(std::floor(std::log2(size)));
-    glTextureStorage2D(m_defaultFoamTexture, mipLevels, GL_R8, size, size);
-    glTextureSubImage2D(m_defaultFoamTexture, 0, 0, 0, size, size,
-                        GL_RED, GL_UNSIGNED_BYTE, pixels.data());
-    glTextureParameteri(m_defaultFoamTexture, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTextureParameteri(m_defaultFoamTexture, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTextureParameteri(m_defaultFoamTexture, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTextureParameteri(m_defaultFoamTexture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glGenerateTextureMipmap(m_defaultFoamTexture);
+    m_defaultFoamTexture = createRepeatingTexture(GL_R8, GL_RED, size, pixels.data());
 }
 
 } // namespace Vestige

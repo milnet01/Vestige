@@ -119,7 +119,8 @@ struct FogNoiseParams
 };
 
 /// @brief Density multiplier (mean ≈ 1) for a froxel at @p worldPos and
-///        @p time, from a 3-octave value-noise FBM.
+///        @p time, from a value-noise FBM of `params.octaves` octaves
+///        (clamped to 1..5).
 ///
 /// Returns `clamp(1 + strength·(2·n − 1), 0, 2)` with `n ∈ [0,1]` the FBM
 /// value at `worldPos·frequency + windVelocity·time`. `strength == 0` ⇒ 1.

@@ -91,9 +91,8 @@ public:
     /// renderer changed. The bound shader program is not restored.
     void end();
 
-    /// @brief Maximum number of instances the internal VBO accommodates
-    /// without a resize. Larger batches are auto-split across multiple
-    /// draw calls so a pathological scene never crashes.
+    /// @brief Largest number of instances one draw call takes. Larger
+    /// batches are split across several draw calls.
     static constexpr std::size_t MAX_INSTANCES_PER_DRAW = 10000;
 
 private:

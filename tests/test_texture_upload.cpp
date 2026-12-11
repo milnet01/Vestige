@@ -219,3 +219,135 @@ TEST_F(TextureUploadTest, GeneratedNormalMapLinesUpWithItsAlbedo)
     EXPECT_LT(green(ridge - 1), 96) << "below the ridge (lower v) the surface rises: normal tilts -v";
     EXPECT_NEAR(green(ridge), 127, 2) << "the ridge top is flat";
 }
+
+// A grey + alpha image has no 2-channel upload format; both decode paths
+// expand it to RGBA. Each pixel reads back as (grey, grey, grey, alpha).
+namespace
+{
+
+/// A 3x3 grey + alpha PNG with distinct bytes, and the RGBA it should load as
+/// (rows flipped, as Texture stores them).
+struct GreyAlphaImage
+{
+    std::string path;
+    std::vector<uint8_t> expectedRgba;
+};
+
+GreyAlphaImage writeGreyAlphaPng()
+{
+    std::vector<uint8_t> src(static_cast<size_t>(kW * kH * 2));
+    for (size_t i = 0; i < src.size(); ++i)
+    {
+        src[i] = static_cast<uint8_t>(20 + i * 11);
+    }
+    GreyAlphaImage image;
+    image.path = (std::filesystem::temp_directory_path()
+        / ("vestige_texture_grey_alpha_" + Testing::vestigeTestStamp() + ".png")).string();
+    EXPECT_NE(stbi_write_png(image.path.c_str(), kW, kH, 2, src.data(), kW * 2), 0);
+
+    image.expectedRgba.resize(static_cast<size_t>(kW * kH * 4));
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            const size_t from = static_cast<size_t>((y * kW + x) * 2);
+            const size_t to = static_cast<size_t>(((kH - 1 - y) * kW + x) * 4);
+            image.expectedRgba[to + 0] = src[from];
+            image.expectedRgba[to + 1] = src[from];
+            image.expectedRgba[to + 2] = src[from];
+            image.expectedRgba[to + 3] = src[from + 1];
+        }
+    }
+    return image;
+}
+
+std::vector<uint8_t> readBackRgba(const Texture& texture)
+{
+    std::vector<uint8_t> out(static_cast<size_t>(kW * kH * 4), 0);
+    glGetTextureImage(texture.getId(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                      static_cast<GLsizei>(out.size()), out.data());
+    return out;
+}
+
+} // namespace
+
+TEST_F(TextureUploadTest, GreyAlphaFileLoadsAsRgba)
+{
+    const GreyAlphaImage image = writeGreyAlphaPng();
+    const Testing::ScopedTempFiles cleanup({image.path});
+    Texture texture;
+    ASSERT_TRUE(texture.loadFromFile(image.path, /*linear=*/true));
+    EXPECT_EQ(texture.getWidth(), kW);
+    EXPECT_EQ(texture.getHeight(), kH);
+    EXPECT_EQ(readBackRgba(texture), image.expectedRgba);
+}
+
+TEST_F(TextureUploadTest, GreyAlphaInMemoryLoadsAsRgba)
+{
+    const GreyAlphaImage image = writeGreyAlphaPng();
+    const Testing::ScopedTempFiles cleanup({image.path});
+    std::vector<unsigned char> bytes;
+    {
+        // Closed before the remove below: Windows refuses to delete an open file.
+        std::ifstream file(image.path, std::ios::binary);
+        ASSERT_TRUE(file.good());
+        bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+    Texture texture;
+    ASSERT_TRUE(texture.loadFromMemory(bytes.data(), bytes.size(), /*linear=*/true));
+    EXPECT_EQ(texture.getWidth(), kW);
+    EXPECT_EQ(texture.getHeight(), kH);
+    EXPECT_EQ(readBackRgba(texture), image.expectedRgba);
+}
+
+// createRepeatingTexture builds the procedural water and caustics textures.
+TEST_F(TextureUploadTest, RepeatingTextureHasFullMipChainAndRepeatWrap)
+{
+    constexpr int size = 8;
+    std::vector<uint8_t> src(static_cast<size_t>(size * size * 2));
+    for (size_t i = 0; i < src.size(); ++i)
+    {
+        src[i] = static_cast<uint8_t>(i * 3);
+    }
+    const GLuint texture = createRepeatingTexture(GL_RG8, GL_RG, size, src.data());
+    ASSERT_NE(texture, 0u);
+
+    GLint levels = 0;
+    GLint wrapS = 0;
+    GLint wrapT = 0;
+    GLint minFilter = 0;
+    GLint magFilter = 0;
+    GLint format = 0;
+    glGetTextureParameteriv(texture, GL_TEXTURE_IMMUTABLE_LEVELS, &levels);
+    glGetTextureParameteriv(texture, GL_TEXTURE_WRAP_S, &wrapS);
+    glGetTextureParameteriv(texture, GL_TEXTURE_WRAP_T, &wrapT);
+    glGetTextureParameteriv(texture, GL_TEXTURE_MIN_FILTER, &minFilter);
+    glGetTextureParameteriv(texture, GL_TEXTURE_MAG_FILTER, &magFilter);
+    glGetTextureLevelParameteriv(texture, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    EXPECT_EQ(levels, 4);  // 8, 4, 2, 1
+    EXPECT_EQ(wrapS, GL_REPEAT);
+    EXPECT_EQ(wrapT, GL_REPEAT);
+    EXPECT_EQ(minFilter, GL_LINEAR_MIPMAP_LINEAR);
+    EXPECT_EQ(magFilter, GL_LINEAR);
+    EXPECT_EQ(format, GL_RG8);
+
+    std::vector<uint8_t> out(src.size(), 0);
+    glGetTextureImage(texture, 0, GL_RG, GL_UNSIGNED_BYTE, static_cast<GLsizei>(out.size()),
+                      out.data());
+    EXPECT_EQ(out, src);
+    glDeleteTextures(1, &texture);
+}
+
+TEST_F(TextureUploadTest, RepeatingTextureWithUnalignedRowsReadsBackIntact)
+{
+    const auto src = sourcePixels();  // 3x3 RGB: 9-byte rows
+    const GLuint texture = createRepeatingTexture(GL_RGB8, GL_RGB, kW, src.data());
+    ASSERT_NE(texture, 0u);
+    std::vector<uint8_t> out(src.size(), 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glGetTextureImage(texture, 0, GL_RGB, GL_UNSIGNED_BYTE, static_cast<GLsizei>(out.size()),
+                      out.data());
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    EXPECT_EQ(out, src);
+    glDeleteTextures(1, &texture);
+}

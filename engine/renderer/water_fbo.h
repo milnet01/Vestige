@@ -70,6 +70,10 @@ private:
     void destroyReflectionFbo();
     void destroyRefractionFbo();
 
+    /// @brief Takes every handle and size from @p other, leaving it empty.
+    ///        Lists each member once, for both move operations.
+    void takeFrom(WaterFbo& other) noexcept;
+
     // Reflection
     GLuint m_reflectionFbo = 0;
     GLuint m_reflectionColorTex = 0;

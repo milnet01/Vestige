@@ -17452,7 +17452,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1339] **Review 2026-12-03: 12 small readability findings in the renderer and shaders (part 4 of 4).**
+- ✅ [3D_E-1339] **Review 2026-12-03: 12 small readability findings in the renderer and shaders (part 4 of 4).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-22-16 sprite_renderer.h:92 — MAX_INSTANCES_PER_DRAW (10000) is the
@@ -17487,6 +17487,12 @@ until every batch is done.
   - R-22-37 taa.h:8-10, smaa.h:9 — Includes (anti_alias_mode.h,
     shader.h) not used by either header (no `AntiAliasMode`/`Shader`
     token). Fix: Move includes to the .cpp where needed.
+  All 12 fixed. CausticsParams owned by Renderer and handed to
+  TerrainRenderer each frame; applyCausticsUniforms shared by both shaders
+  (read-back test, red on a swap); caustics with no texture now send
+  enabled 0. Texture decode/upload paths merged; createRepeatingTexture
+  for the water and caustics textures (handles unaligned rows); WaterFbo
+  moves via takeFrom; unused Taa/Smaa members and includes removed.
   **Layman:** Small readability problems found in the renderer and shaders, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.

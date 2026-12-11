@@ -7,6 +7,7 @@
 
 #include "environment/terrain.h"
 #include "environment/terrain_material_set.h"
+#include "renderer/caustics_params.h"
 #include "renderer/shader.h"
 #include "renderer/camera.h"
 #include "scene/scene.h"
@@ -64,7 +65,8 @@ public:
     TerrainRenderer(const TerrainRenderer&) = delete;
     TerrainRenderer& operator=(const TerrainRenderer&) = delete;
 
-    /// @brief Initializes shaders and creates the grid mesh.
+    /// @brief Loads the shaders and default textures. The grid mesh is built
+    ///        by the first render() or renderShadow().
     /// @param assetPath Path to the assets directory.
     /// @return True if initialization succeeded.
     bool init(const std::string& assetPath);
@@ -95,15 +97,16 @@ public:
                       float aspectRatio,
                       const glm::mat4& lightSpaceMatrix);
 
-    /// @brief Sets caustics parameters for underwater terrain.
-    /// Call each frame when water surfaces exist.
-    void setCausticsParams(bool enabled, float waterY, float time, GLuint causticsTexture,
-                           const glm::vec2& center = glm::vec2(0.0f),
-                           const glm::vec2& halfExtent = glm::vec2(0.0f),
-                           float intensity = 0.15f, float scale = 0.1f);
+    /// @brief Sets this frame's caustics for underwater terrain: the
+    ///        Renderer's parameters and its caustics texture (not owned).
+    void setCaustics(const CausticsParams& params, GLuint texture)
+    {
+        m_caustics = params;
+        m_causticsTexture = texture;
+    }
 
-    /// @brief Set caustics quality tier (0=Full, 1=Approximate, 2=Simple).
-    void setCausticsQuality(int quality) { m_causticsQuality = quality; }
+    /// @brief The terrain shader, for reading back its uniforms.
+    const Shader& getTerrainShader() const { return m_terrainShader; }
 
     /// @brief Assigns the PBR ground-material set (grass/rock/dirt/sand layers).
     /// An invalid/empty set makes the shader fall back to the flat-colour path.
@@ -166,16 +169,9 @@ private:
     // Per-frame staging
     std::vector<TerrainDrawNode> m_drawNodes;
 
-    // Water caustics state
-    bool m_causticsEnabled = false;
-    float m_causticsWaterY = 0.0f;
-    float m_causticsTime = 0.0f;
+    // Water caustics, copied from the Renderer each frame
+    CausticsParams m_caustics;
     GLuint m_causticsTexture = 0;  // Not owned — borrowed from Renderer
-    glm::vec2 m_causticsCenter = glm::vec2(0.0f);
-    glm::vec2 m_causticsHalfExtent = glm::vec2(0.0f);
-    float m_causticsIntensity = 0.15f;
-    float m_causticsScale = 0.1f;
-    int m_causticsQuality = 0;
 
     // Stats
     int m_lastDrawCallCount = 0;

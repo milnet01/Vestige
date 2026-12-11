@@ -16,6 +16,7 @@
 #include "renderer/cube_capture_target.h"
 #include "renderer/normal_matrix.h"
 #include "renderer/sampler_fallback.h"
+#include "renderer/texture.h"
 #include "renderer/scoped_forward_z.h"
 #include "renderer/skybox_depth.h"
 #include "renderer/ssao_kernel.h"
@@ -3527,26 +3528,10 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     // Water clip plane for reflection/refraction passes (vec4(0) = disabled)
     m_sceneShader.setVec4("u_clipPlane", clipPlane);
 
-    // Water caustics — bind texture and set uniforms for underwater geometry
-    m_sceneShader.setBool("u_causticsEnabled", m_causticsEnabled);
-    if (m_causticsEnabled && m_causticsTexture != 0)
-    {
-        glBindTextureUnit(9, m_causticsTexture);
-        m_sceneShader.setInt("u_causticsTex", 9);
-        m_sceneShader.setFloat("u_causticsScale", m_causticsScale);
-        m_sceneShader.setFloat("u_causticsIntensity", m_causticsIntensity);
-        m_sceneShader.setFloat("u_causticsTime", m_causticsTime);
-        m_sceneShader.setFloat("u_waterY", m_causticsWaterY);
-        m_sceneShader.setVec2("u_waterCenter", m_causticsCenter);
-        m_sceneShader.setVec2("u_waterHalfExtent", m_causticsHalfExtent);
-        m_sceneShader.setInt("u_causticsQuality", m_causticsQuality);
-    }
-    else
-    {
-        // Mesa requires valid textures for declared samplers
-        glBindTextureUnit(9, m_causticsTexture != 0 ? m_causticsTexture : m_fallbackTexture);
-        m_sceneShader.setInt("u_causticsTex", 9);
-    }
+    // Water caustics for underwater geometry. Off, unit 9 still gets a
+    // texture: Mesa requires valid textures for declared samplers.
+    applyCausticsUniforms(m_sceneShader, m_caustics, 9, m_causticsTexture,
+                          m_causticsTexture != 0 ? m_causticsTexture : m_fallbackTexture);
 
     // --- Motion vectors (Slice R1): set up the opaque scene pass to emit object
     // motion into attachment 1. The previous-frame VP feeds the prev-clip term;
@@ -4613,31 +4598,9 @@ void Renderer::generateCausticsTexture()
         }
     }
 
-    glCreateTextures(GL_TEXTURE_2D, 1, &m_causticsTexture);
-    GLsizei mipLevels = 1 + static_cast<GLsizei>(std::floor(std::log2(size)));
-    glTextureStorage2D(m_causticsTexture, mipLevels, GL_R8, size, size);
-    glTextureSubImage2D(m_causticsTexture, 0, 0, 0, size, size,
-                        GL_RED, GL_UNSIGNED_BYTE, pixels.data());
-    glTextureParameteri(m_causticsTexture, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTextureParameteri(m_causticsTexture, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTextureParameteri(m_causticsTexture, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTextureParameteri(m_causticsTexture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glGenerateTextureMipmap(m_causticsTexture);
+    m_causticsTexture = createRepeatingTexture(GL_R8, GL_RED, size, pixels.data());
 
     Logger::info("Caustics texture generated (256x256, procedural)");
-}
-
-void Renderer::setCausticsParams(bool enabled, float waterY, float time,
-                                  const glm::vec2& center, const glm::vec2& halfExtent,
-                                  float intensity, float scale)
-{
-    m_causticsEnabled = enabled;
-    m_causticsWaterY = waterY;
-    m_causticsTime = time;
-    m_causticsCenter = center;
-    m_causticsHalfExtent = halfExtent;
-    m_causticsIntensity = intensity;
-    m_causticsScale = scale;
 }
 
 // ---------------------------------------------------------------------------

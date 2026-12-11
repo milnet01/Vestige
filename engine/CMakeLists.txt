@@ -52,6 +52,7 @@ set(ENGINE_SOURCES
     renderer/camera.cpp
     renderer/renderer.cpp
     renderer/texture.cpp
+    renderer/caustics_params.cpp
     renderer/material.cpp
     renderer/framebuffer.cpp
     renderer/fullscreen_quad.cpp

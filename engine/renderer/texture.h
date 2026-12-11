@@ -145,6 +145,14 @@ private:
     bool createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum dataType,
                          const void* pixels, std::size_t rowBytes);
 
+    /// @brief The steps after an 8-bit stb decode, shared by loadFromFile and
+    ///        the compressed loadFromMemory: checks m_width x m_height,
+    ///        uploads @a data, frees it with stbi_image_free and logs the load.
+    /// @param source Names the image in log lines.
+    /// @return False, with the size reset to 0, when the size is invalid or
+    ///         the upload fails.
+    bool uploadDecoded(unsigned char* data, int channels, bool linear, const std::string& source);
+
     /// @brief Sets the loaded texture's GL filtering to m_filterMode.
     void applyFilterMode();
 
@@ -154,5 +162,14 @@ private:
     int m_height;
     TextureFilterMode m_filterMode = TextureFilterMode::TRILINEAR;
 };
+
+/// @brief Creates a @p size x @p size texture from tightly packed 8-bit
+///        @p pixels, with a full mip chain, repeat wrapping and trilinear
+///        filtering. For procedural tiling textures held as a bare GL name.
+/// @param internalFormat Storage format, such as GL_R8, GL_RG8 or GL_RGB8.
+/// @param dataFormat Layout of @p pixels: GL_RED, GL_RG, GL_RGB or GL_RGBA.
+/// @return The new texture name; the caller deletes it.
+GLuint createRepeatingTexture(GLenum internalFormat, GLenum dataFormat, int size,
+                              const unsigned char* pixels);
 
 } // namespace Vestige

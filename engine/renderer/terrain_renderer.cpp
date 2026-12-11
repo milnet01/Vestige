@@ -217,24 +217,7 @@ void TerrainRenderer::render(const Terrain& terrain,
     }
 
     // Caustics uniforms for underwater terrain
-    m_terrainShader.setBool("u_causticsEnabled", m_causticsEnabled);
-    if (m_causticsEnabled && m_causticsTexture != 0)
-    {
-        glBindTextureUnit(5, m_causticsTexture);
-        m_terrainShader.setInt("u_causticsTex", 5);
-        m_terrainShader.setFloat("u_causticsScale", m_causticsScale);
-        m_terrainShader.setFloat("u_causticsIntensity", m_causticsIntensity);
-        m_terrainShader.setFloat("u_causticsTime", m_causticsTime);
-        m_terrainShader.setFloat("u_waterY", m_causticsWaterY);
-        m_terrainShader.setVec2("u_waterCenter", m_causticsCenter);
-        m_terrainShader.setVec2("u_waterHalfExtent", m_causticsHalfExtent);
-        m_terrainShader.setInt("u_causticsQuality", m_causticsQuality);
-    }
-    else
-    {
-        glBindTextureUnit(5, 0);
-        m_terrainShader.setInt("u_causticsTex", 5);
-    }
+    applyCausticsUniforms(m_terrainShader, m_caustics, 5, m_causticsTexture, 0);
 
     // Shadow uniforms (shared with foliage, grass and trees). The light block
     // above stays terrain's own: with no sun it lights the ground with a
@@ -546,20 +529,6 @@ void TerrainRenderer::generateDefaultTextures()
                         GL_RGB, GL_UNSIGNED_BYTE, normalPixel);
     glTextureParameteri(m_defaultNormal, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTextureParameteri(m_defaultNormal, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-}
-
-void TerrainRenderer::setCausticsParams(bool enabled, float waterY, float time, GLuint causticsTexture,
-                                         const glm::vec2& center, const glm::vec2& halfExtent,
-                                         float intensity, float scale)
-{
-    m_causticsEnabled = enabled;
-    m_causticsWaterY = waterY;
-    m_causticsTime = time;
-    m_causticsTexture = causticsTexture;
-    m_causticsCenter = center;
-    m_causticsHalfExtent = halfExtent;
-    m_causticsIntensity = intensity;
-    m_causticsScale = scale;
 }
 
 } // namespace Vestige

@@ -2252,20 +2252,18 @@ void Engine::run()
                 {
                     waterQuality = static_cast<int>(m_formulaQuality.getEffectiveTier("water"));
                 }
-                m_renderer->setCausticsQuality(waterQuality);
-                m_terrainRenderer->setCausticsQuality(waterQuality);
                 m_waterRenderer->setWaterQualityTier(waterQuality);
 
-                bool causticsOn = waterCfg.causticsEnabled;
-                m_renderer->setCausticsParams(causticsOn, waterY, elapsed,
-                                               center, halfExtent,
-                                               waterCfg.causticsIntensity,
-                                               waterCfg.causticsScale);
-                m_terrainRenderer->setCausticsParams(causticsOn, waterY, elapsed,
-                                                     m_renderer->getCausticsTexture(),
-                                                     center, halfExtent,
-                                                     waterCfg.causticsIntensity,
-                                                     waterCfg.causticsScale);
+                CausticsParams caustics;
+                caustics.enabled = waterCfg.causticsEnabled;
+                caustics.waterY = waterY;
+                caustics.time = elapsed;
+                caustics.center = center;
+                caustics.halfExtent = halfExtent;
+                caustics.intensity = waterCfg.causticsIntensity;
+                caustics.scale = waterCfg.causticsScale;
+                caustics.quality = waterQuality;
+                m_renderer->setCaustics(caustics);
 
                 // Below the surface the whole view is seen through the water,
                 // with the murk the surface shows from above (3D_E-0724).
@@ -2278,9 +2276,10 @@ void Engine::run()
             else
             {
                 m_renderer->setUnderwater(false);
-                m_renderer->setCausticsParams(false, 0.0f, 0.0f);
-                m_terrainRenderer->setCausticsParams(false, 0.0f, 0.0f, 0);
+                m_renderer->setCaustics(CausticsParams{});
             }
+            m_terrainRenderer->setCaustics(m_renderer->getCaustics(),
+                                           m_renderer->getCausticsTexture());
 
             // 3D_E-0044: renderScene now opens its own "Shadow" and "Scene" GPU
             // scopes internally (the shadow pass runs inside it, and GpuTimer cannot

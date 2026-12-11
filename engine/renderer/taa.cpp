@@ -10,8 +10,6 @@ namespace Vestige
 {
 
 Taa::Taa(int width, int height)
-    : m_width(width)
-    , m_height(height)
 {
     // Current and history FBOs: full-res, RGBA16F, no depth
     FramebufferConfig colorConfig;
@@ -45,8 +43,6 @@ Taa::~Taa() = default;
 
 void Taa::resize(int width, int height)
 {
-    m_width = width;
-    m_height = height;
     if (m_currentFbo) m_currentFbo->resize(width, height);
     if (m_historyFbo) m_historyFbo->resize(width, height);
     if (m_motionVectorFbo) m_motionVectorFbo->resize(width, height);

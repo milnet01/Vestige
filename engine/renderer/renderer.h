@@ -5,6 +5,8 @@
 /// @brief Core OpenGL rendering system with Blinn-Phong/PBR lighting, shadows, and FBO pipeline.
 #pragma once
 
+#include "renderer/anti_alias_mode.h"
+#include "renderer/caustics_params.h"
 #include "renderer/shader.h"
 #include "renderer/mesh.h"
 #include "renderer/camera.h"
@@ -457,17 +459,15 @@ public:
     /// @brief Restores view/projection state saved by saveViewState().
     void restoreViewState();
 
-    /// @brief Sets caustics parameters for underwater geometry.
-    /// Call each frame when water surfaces exist. Caustics are disabled when not called.
-    /// @param enabled Whether caustics are active this frame.
-    /// @param waterY World-space Y of the water surface.
-    /// @param time Elapsed time for animation.
-    /// @param center XZ center of the water surface.
-    /// @param halfExtent Half-width and half-depth of the water surface.
-    void setCausticsParams(bool enabled, float waterY, float time,
-                           const glm::vec2& center = glm::vec2(0.0f),
-                           const glm::vec2& halfExtent = glm::vec2(0.0f),
-                           float intensity = 0.15f, float scale = 0.1f);
+    /// @brief Sets this frame's caustics for underwater geometry. Call each
+    ///        frame; a default CausticsParams turns them off.
+    void setCaustics(const CausticsParams& params) { m_caustics = params; }
+
+    /// @brief This frame's caustics, as last set.
+    const CausticsParams& getCaustics() const { return m_caustics; }
+
+    /// @brief The forward scene shader, for reading back its uniforms.
+    const Shader& getSceneShader() const { return m_sceneShader; }
 
     /// @brief Tints the final image as seen through water when @a enabled
     ///        (camera below a water surface). Call each frame; off by default.
@@ -478,9 +478,6 @@ public:
         m_underwaterAbsorption = absorption;
         m_underwaterColour = colour;
     }
-
-    /// @brief Set caustics quality tier (0=Full, 1=Approximate, 2=Simple).
-    void setCausticsQuality(int quality) { m_causticsQuality = quality; }
 
     /// @brief Gets the procedural caustics texture ID (for external renderers like terrain).
     GLuint getCausticsTexture() const { return m_causticsTexture; }
@@ -1065,17 +1062,10 @@ private:
 
     // Water caustics
     GLuint m_causticsTexture = 0;
-    bool m_causticsEnabled = false;
-    float m_causticsWaterY = 0.0f;
-    float m_causticsTime = 0.0f;
-    glm::vec2 m_causticsCenter = glm::vec2(0.0f);
-    glm::vec2 m_causticsHalfExtent = glm::vec2(0.0f);
+    CausticsParams m_caustics;
     bool m_underwaterEnabled = false;
     glm::vec3 m_underwaterAbsorption = glm::vec3(0.0f);
     glm::vec3 m_underwaterColour = glm::vec3(0.0f);
-    float m_causticsIntensity = 0.15f;
-    float m_causticsScale = 0.1f;
-    int m_causticsQuality = 0;  // 0=Full, 1=Approximate, 2=Simple
     void generateCausticsTexture();
 
     // Frustum culling statistics (updated each frame in renderScene)

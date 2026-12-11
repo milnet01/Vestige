@@ -27,8 +27,8 @@
 #include "audio/audio_hrtf.h"                         // HrtfMode
 #include "audio/audio_mixer.h"                        // AudioBus enum
 #include "audio/audio_output_mode.h"                  // AudioOutputLayout
+#include "renderer/anti_alias_mode.h"                 // AntiAliasMode
 #include "renderer/color_vision_filter.h"             // ColorVisionMode
-#include "renderer/taa.h"                             // AntiAliasMode
 #include "ui/subtitle.h"                              // SubtitleSizePreset
 #include "ui/ui_theme.h"                              // UIScalePreset enum
 
