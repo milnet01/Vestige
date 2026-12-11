@@ -1,9 +1,10 @@
 #version 450 core
 
 // Meadow GPU grass — G4 shaded fragment stage. Directional half-Lambert on a vertical-
-// biased blade normal + backlit translucency + height AO + CSM shadow RECEIVE (grass does
-// NOT cast in v1 — see the renderer/commit note). Mirrors foliage.frag.glsl's lighting so
-// the GPU grass and the billboard foliage read consistently under the same sun/shadows.
+// biased blade normal + backlit translucency + height AO + CSM shadow RECEIVE. Grass casts
+// through its own program, grass.vert.glsl + grass_shadow.frag.glsl (3D_E-0042). Mirrors
+// foliage.frag.glsl's lighting so the GPU grass and the billboard foliage read consistently
+// under the same sun/shadows.
 // Design: docs/phases/phase_10_meadow_gpu_grass_design.md §5.4.
 
 in vec3  v_worldPos;
@@ -148,6 +149,8 @@ void main()
         vec3 trans = baseColor / PI * translucency * u_lightColor;
 
         // Shadow darkens direct light and partially attenuates translucency
+        // TODO: revisit via Formula Workbench (shadow strength 0.65, hand-picked;
+        // the same value is in foliage.frag, grass.frag and tree_mesh.frag).
         float shadowStrength = 0.65;
         finalColor = ambient + (direct + trans) * (1.0 - shadow * shadowStrength);
     }

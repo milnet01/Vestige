@@ -146,6 +146,8 @@ void main()
     // the whole tussock sways together (per-clump cl.phase), each blade offsets a touch
     // (per-blade hash), and a faster gust ripples through. windStrength 0 ⇒ dead calm, so
     // the meadow's default no-wind scene leaves the field still (§11 reduced-motion floor).
+    // TODO: revisit via Formula Workbench (sway 0.05 x wind m/s x blade height, cap 8 m/s, frequency 1.6
+    // with octaves x1.7 and x3.1, weights 0.7/0.3/0.2, mid-point share 0.35; hand-picked).
     const float WIND_FREQ = 1.6;
     float swayM    = 0.05 * min(u_windStrength, 8.0) * height;   // metres, gentle-capped
     float bladeU   = grassU32ToUnit(b.hash);

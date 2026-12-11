@@ -162,6 +162,8 @@ void main()
         vec3 trans = baseColor / PI * translucency * u_lightColor;
 
         // Shadow darkens direct light and partially attenuates translucency
+        // TODO: revisit via Formula Workbench (shadow strength 0.65, hand-picked;
+        // the same value is in foliage.frag, grass.frag and tree_mesh.frag).
         float shadowStrength = 0.65;
         finalColor = ambient + (direct + trans) * (1.0 - shadow * shadowStrength);
     }

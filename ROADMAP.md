@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1371 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1374 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -14920,7 +14920,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1286] **Review 2026-12-03: 18 small code findings in the renderer and shaders (part 2 of 6).**
+- ✅ [3D_E-1286] **Review 2026-12-03: 18 small code findings in the renderer and shaders (part 2 of 6).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-315 engine/renderer/foliage_renderer.cpp:126 — getFoliageTypeIds()
@@ -14979,6 +14979,16 @@ until every batch is done.
     the blur bilateral, but the code is a plain 4x4 box blur with no
     depth weight. Fix: Correct the comment, or add a depth weight if a
     bilateral blur was intended.
+  2026-12-11 (batch 7): fixed C-374 (point/spot lights use
+  safeNormalize: a surface at the light no longer goes black), C-369
+  (equirect preview pitch rotates the view about X), C-316 (point-shadow
+  batches built only with shadow casters; 0.020 ms/frame on the meadow),
+  comments C-368 C-370 C-371 C-372 C-373 C-375 C-376. Already fixed by
+  146dec6: C-330 C-343 C-344. Measured, no change (Release meadow, quiet
+  GPU): C-315 0.0019 ms/frame, C-317 0.048 ms/frame whole cascade
+  cull+batch, C-320 0.0024 + 0.0040 ms/frame. Not measurable on the
+  meadow, filed: C-318 -> 3D_E-1372, C-319 -> 3D_E-1373; unused
+  texelSize_ws -> 3D_E-1374.
   **Layman:** Small code problems found in the renderer and shaders, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18327,6 +18337,36 @@ until every batch is done.
   **Layman:** Loading the meadow takes about half a second longer than it needs to.
   Kind: perf.
   Source: batch6-part3-2026-12-08.
+
+- 📋 [3D_E-1372] **Measure bone-palette re-uploads in a scene with animated characters.**
+  Where: engine/renderer/renderer.cpp, the bone-matrix buffer (m_boneMatrixSSBO).
+  What: every skinned draw re-uploads its palette to offset 0 of one buffer, for each cascade, each point-shadow face and the scene draw (review C-318, 3D_E-1286). The meadow has no skinned meshes, so its cost and any driver wait are unmeasured.
+  Fix: time a scene with several skinned characters on a quiet GPU (CPU scope + driver waits, debug_howtos); if it costs, upload all palettes once per frame and bind a range per draw.
+  CPU/GPU placement: CPU upload feeding GPU skinning, unchanged.
+  **Layman:** Animated characters may make the graphics driver wait each frame; nobody has measured it yet.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1373] **Measure text-buffer overwrites when several UI layers draw text.**
+  Where: engine/renderer/text_renderer.cpp, glNamedBufferSubData(m_vbo, 0, ...).
+  What: every flush and font run overwrites offset 0 of the one text buffer; UI layers flush separately (review C-319, 3D_E-1286).
+  Fix: time it with a modal window, a dropdown or subtitles on screen, on a quiet GPU; if it waits, append at a running offset or orphan the buffer, keeping flush order.
+  CPU/GPU placement: CPU upload, GPU draw, unchanged.
+  **Layman:** On-screen text drawn in several layers may make the graphics driver wait; nobody has measured it yet.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1374] **Scene shadow normal offset: use or drop the unused cascade texel size.**
+  Where: assets/shaders/scene.frag.glsl, calcShadowForCascade.
+  What: texelSize_ws is computed and never used; the 0.15 m normal offset is fixed in world space, though an older comment said it scaled with the cascade's texel size (comment corrected under 3D_E-1286 C-373).
+  Fix: decide whether the offset should scale with texel size (far cascades have bigger texels, so more acne), test the near and far cascades for acne and peter-panning, then wire it in or delete the variable.
+  CPU/GPU placement: GPU (fragment shader), unchanged.
+  **Layman:** A shadow setting was meant to adjust to each shadow map's sharpness but never did.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
 
 ## 0.3.0 — An editor a builder can use
 

@@ -23,18 +23,22 @@ void main()
     float theta = (v_texCoord.x - 0.5) * 2.0 * PI;  // [-PI, PI] longitude
     float phi = (v_texCoord.y - 0.5) * PI;            // [-PI/2, PI/2] latitude
 
-    // Apply yaw rotation
-    theta += u_yaw;
-
-    // Apply pitch rotation
-    phi += u_pitch;
-    phi = clamp(phi, -PI * 0.5, PI * 0.5);
-
     // Spherical to Cartesian
     vec3 dir;
     dir.x = cos(phi) * sin(theta);
     dir.y = sin(phi);
     dir.z = cos(phi) * cos(theta);
+
+    // Pitch: rotate the view direction about the X axis (positive looks up),
+    // so tilting turns the view over a pole instead of clamping at it.
+    float cp = cos(u_pitch);
+    float sp = sin(u_pitch);
+    dir = vec3(dir.x, dir.y * cp + dir.z * sp, dir.z * cp - dir.y * sp);
+
+    // Yaw: rotate about the vertical axis, after the pitch.
+    float cy = cos(u_yaw);
+    float sy = sin(u_yaw);
+    dir = vec3(dir.x * cy + dir.z * sy, dir.y, dir.z * cy - dir.x * sy);
 
     // Convert direction back to equirectangular UV for sampling
     float sampleTheta = atan(dir.x, dir.z);

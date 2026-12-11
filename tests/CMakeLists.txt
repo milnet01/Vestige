@@ -19,6 +19,8 @@ add_executable(vestige_tests
     test_equirect_to_cubemap.cpp
     test_color_grading_parity.cpp
     test_subsurface_parity.cpp
+    test_light_zero_distance.cpp
+    test_equirect_preview_pitch.cpp
     test_foliage_translucency.cpp
     test_terrain_ggx_parity.cpp
     test_terrain_normal_variance.cpp

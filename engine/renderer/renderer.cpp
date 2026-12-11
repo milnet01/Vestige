@@ -3364,8 +3364,13 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         }
 
         // --- Point light shadow pass (uses all shadow casters — omnidirectional) ---
-        buildInstanceBatches(m_shadowCasterItems);
-        renderPointShadowPass(m_shadowCasters);
+        // Skipped whole without a shadow-casting point light: the scene pass
+        // rebuilds the batches below anyway.
+        if (!m_shadowCasters.empty())
+        {
+            buildInstanceBatches(m_shadowCasterItems);
+            renderPointShadowPass(m_shadowCasters);
+        }
 
         if (m_gpuTimer) m_gpuTimer->endPass();
     }
@@ -4022,8 +4027,11 @@ void Renderer::renderBakeShadows(const SceneRenderData& renderData, const Camera
         renderShadowPass(m_shadowCasterItems, camera, 1.0f, &casterBounds);
     }
 
-    buildInstanceBatches(m_shadowCasterItems);
-    renderPointShadowPass(m_shadowCasters);
+    if (!m_shadowCasters.empty())
+    {
+        buildInstanceBatches(m_shadowCasterItems);
+        renderPointShadowPass(m_shadowCasters);
+    }
 }
 
 void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& shadowCasterItems,

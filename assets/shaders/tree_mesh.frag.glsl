@@ -213,6 +213,8 @@ void main()
         vec3 ambient = base * u_ambientColor;
         vec3 direct = base / PI * NdotL * u_lightColor;
         vec3 transmission = base / PI * trans * u_lightColor;
+        // TODO: revisit via Formula Workbench (shadow strength 0.65, hand-picked;
+        // the same value is in foliage.frag, grass.frag and tree_mesh.frag).
         finalColor = ambient + (direct + transmission) * (1.0 - shadow * 0.65);
     }
     else

@@ -51,6 +51,12 @@ may change any interface without notice.
   different stiffness on smaller or larger triangles. The default and the
   Tabernacle veil and curtains were retuned so cloth drapes as before
   (3D_E-1285).
+- **A surface exactly at a point or spot light is lit** instead of going
+  black (3D_E-1286).
+- **Tilting the editor's sky-image preview turns the view over the top**
+  instead of smearing the top or bottom edge into a band (3D_E-1286).
+- **Scenes with no shadow-casting point light skip preparing point-shadow
+  draws** each frame: 0.02 ms per frame on the meadow (3D_E-1286).
 - **The optimised Release build compiles again**: GCC's -O3 bounds check
   failed on the point-shadow change signature (45df569).
 

@@ -397,7 +397,9 @@ float calcShadowForCascade(int cascade, vec3 normal, vec3 lightDir)
     float NdotL = dot(normal, lightDir);
     float normalOffsetScale = clamp(1.0 - NdotL, 0.0, 1.0);
     vec2 texelSize_ws = 1.0 / vec2(textureSize(u_cascadeShadowMap, 0).xy);
-    // Scale offset by texel size of this cascade (adaptive to cascade resolution)
+    // A fixed world-space offset (metres), scaled only by the angle to the light;
+    // it does not adapt to the cascade's texel size.
+    // TODO: revisit via Formula Workbench (normal offset 0.15 m, hand-picked).
     float offsetDist = normalOffsetScale * 0.15;
     vec3 offsetPos = v_fragPosition + normal * offsetDist;
 
@@ -722,7 +724,7 @@ vec3 calcPointLight(int i, vec3 norm, vec3 viewDir, vec3 baseColor)
 {
     vec3 toLight = u_pointLights_position[i] - v_fragPosition;
     float dist = length(toLight);
-    vec3 lightDir = toLight / dist;  // normalize reusing dist
+    vec3 lightDir = safeNormalize(toLight, norm);  // at the light: lit along the normal
 
     // Diffuse
     float diff = max(dot(norm, lightDir), 0.0);
@@ -756,7 +758,7 @@ vec3 calcSpotLight(int i, vec3 norm, vec3 viewDir, vec3 baseColor)
 {
     vec3 toLight = u_spotLights_position[i] - v_fragPosition;
     float dist = length(toLight);
-    vec3 lightDir = toLight / dist;  // normalize reusing dist
+    vec3 lightDir = safeNormalize(toLight, norm);  // at the light: lit along the normal
 
     // Diffuse
     float diff = max(dot(norm, lightDir), 0.0);
@@ -885,7 +887,7 @@ vec3 calcPointLightPBR(int i, vec3 N, vec3 V, vec3 fragPos, vec3 albedo,
 {
     vec3 toLight = u_pointLights_position[i] - fragPos;
     float dist = length(toLight);
-    vec3 L = toLight / dist;  // normalize reusing dist
+    vec3 L = safeNormalize(toLight, N);  // at the light: lit along the normal
     vec3 H = normalize(V + L);
 
     float attenuation = 1.0 / (u_pointLights_constant[i]
@@ -948,7 +950,7 @@ vec3 calcSpotLightPBR(int i, vec3 N, vec3 V, vec3 fragPos, vec3 albedo,
 {
     vec3 toLight = u_spotLights_position[i] - fragPos;
     float dist = length(toLight);
-    vec3 L = toLight / dist;  // normalize reusing dist
+    vec3 L = safeNormalize(toLight, N);  // at the light: lit along the normal
     vec3 H = normalize(V + L);
 
     float attenuation = 1.0 / (u_spotLights_constant[i]

@@ -166,6 +166,7 @@ void main()
         }
     }
 
-    // Apply a soft cap — contact shadows supplement CSM, not replace it
+    // Apply a soft cap — contact shadows supplement CSM, not replace it.
+    // TODO: revisit via Formula Workbench (cap 0.6, hand-picked).
     fragColor = 1.0 - shadow * 0.6;
 }

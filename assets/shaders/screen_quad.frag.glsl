@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /// @file screen_quad.frag.glsl
-/// @brief Final compositing fragment shader with tonemapping, bloom, SSAO, SSR, and TAA integration.
+/// @brief Final compositing fragment shader with tonemapping, bloom and SSAO integration.
 #version 450 core
 
 in vec2 v_texCoord;
