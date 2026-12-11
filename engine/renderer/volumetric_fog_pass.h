@@ -69,6 +69,7 @@ public:
         GLuint    csmShadowTexture = 0;       ///< Depth sampler2DArray; 0 → fallback (lit).
         float     csmDepthBias = 0.0015f;     ///< Constant shadow bias (empirical; matches
                                               ///  the scene pass's 0.0002–0.001 slope-bias floor).
+                                              ///  TODO: revisit via Formula Workbench
     };
 
     /// @brief Per-frame inputs for the dynamic-GI inject pass (Slice R4,

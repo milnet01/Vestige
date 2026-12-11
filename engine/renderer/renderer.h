@@ -61,7 +61,8 @@ public:
     static constexpr int MAX_BONES = 128;
 
     /// @brief Creates the renderer and initializes OpenGL state.
-    /// @param eventBus Event bus for subscribing to window events.
+    /// @param eventBus Unused: the renderer subscribes to no events (the engine
+    ///        sizes its render targets each frame).
     explicit Renderer(EventBus& eventBus);
     ~Renderer();
 
@@ -692,7 +693,9 @@ private:
     /// (3D_E-1209).
     bool findChangedPointShadowFaces(const std::vector<int>& shadowCasters);
     void selectShadowCastingPointLights();
-    void onWindowResize(int width, int height);
+    /// @brief Creates the TAA or SMAA targets for the current mode if they do
+    ///        not exist yet; at the render-target size.
+    void createAntiAliasTargets();
 
     Shader m_sceneShader;
     Shader m_screenShader;
@@ -717,11 +720,6 @@ private:
     const SceneRenderData* m_currentRenderData = nullptr;
     Shader m_idBufferShader;
     Shader m_outlineShader;
-    EventBus& m_eventBus;
-    // Subscription token for the WindowResizeEvent handler — torn down in
-    // ~Renderer so the lambda's captured ``this`` can't be called after we
-    // begin destruction. (AUDIT M9.)
-    SubscriptionId m_windowResizeSubscription = 0;
     std::string m_assetPath;
 
     // Framebuffer pipeline

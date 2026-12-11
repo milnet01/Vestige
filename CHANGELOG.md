@@ -78,6 +78,16 @@ may change any interface without notice.
   the size of the mesh it replaced (3D_E-1288).
 - **A six-image sky with a non-square or oversized image fails to load
   cleanly**, instead of reporting success with a blank sky (3D_E-1288).
+- **Water and sky-lighting builds leave graphics settings as they found
+  them** for the drawing that follows (3D_E-1289).
+- **Resizing the window rebuilds the screen buffers once a frame instead
+  of twice** (3D_E-1289).
+- **Loading a new sky is about 6 ms faster**: the sharpest reflection level
+  takes one sample instead of 1,024, with the same result (3D_E-1289).
+- **The anti-aliasing mode not in use no longer reserves graphics memory**:
+  about 17 MB saved in the default TAA mode, about 66 MB in SMAA mode, and
+  TAA's motion buffer drops an unused depth buffer, about 8 MB more at
+  1080p (3D_E-1289).
 - **The optimised Release build compiles again**: GCC's -O3 bounds check
   failed on the point-shadow change signature (45df569).
 

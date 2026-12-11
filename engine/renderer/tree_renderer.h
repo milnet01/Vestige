@@ -63,7 +63,8 @@ public:
     TreeRenderer(const TreeRenderer&) = delete;
     TreeRenderer& operator=(const TreeRenderer&) = delete;
 
-    /// @brief Loads shaders + the shared billboard quad. Species are loaded
+    /// @brief Loads the mesh and shadow shaders and creates the shared instance
+    ///        and crossfade-alpha buffers. Species are loaded
     ///        separately via loadSpecies() once the meadow knows its tree set.
     /// @param assetPath Path to the assets directory.
     bool init(const std::string& assetPath);
@@ -234,7 +235,8 @@ private:
                       float forceCutoff = 0.5f);
 
     /// @brief Depth-only sibling of drawMeshTier for the shadow pass: uploads a
-    ///        bucket's model matrices (no crossfade alpha) and draws every prim
+    ///        bucket's model matrices and crossfade alpha (so shadows dissolve
+    ///        with the canopy) and draws every prim
     ///        instanced through m_shadowShader, honouring per-material
     ///        alpha-cutout + double-sided cull for correct leaf shadows.
     void drawShadowTier(const std::vector<PrimDraw>& prims,

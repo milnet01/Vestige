@@ -142,6 +142,44 @@ TEST_F(IblFacePassTest, EveryFaceIsCoveredAndLooksAlongItsAxis)
     glDeleteTextures(1, &target);
 }
 
+// 3D_E-1289 C-657: the face pass turned culling on on the way out, whatever
+// the caller had.
+TEST_F(IblFacePassTest, FacePassLeavesTheCallersCullState)
+{
+    const GLuint target = makeCubemap(GL_RGBA16F);
+    glDisable(GL_CULL_FACE);
+
+    ASSERT_TRUE(runIblFacePass(params(target)));
+
+    EXPECT_EQ(glIsEnabled(GL_CULL_FACE), GL_FALSE) << "culling was turned on";
+    glDeleteTextures(1, &target);
+}
+
+// 3D_E-1289 C-657: the same for the prefilter loop.
+TEST_F(IblFacePassTest, PrefilterLoopLeavesTheCallersCullState)
+{
+    GLuint target = 0;
+    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &target);
+    glTextureStorage2D(target, 2, GL_RGBA16F, kRes, kRes);
+    m_shader.use();
+    m_shader.setMat4("u_projection", iblCaptureProjection());
+    IblPrefilterParams p;
+    p.shader = &m_shader;
+    p.captureFbo = m_fbo;
+    p.captureRbo = m_rbo;
+    p.prefilterMap = target;
+    p.captureViews = iblCaptureViews();
+    p.resolution = kRes;
+    p.mipLevels = 2;
+    p.drawCube = [this]() { drawIblCube(m_cubeVao); };
+    glDisable(GL_CULL_FACE);
+
+    runIblPrefilterLoop(p);
+
+    EXPECT_EQ(glIsEnabled(GL_CULL_FACE), GL_FALSE) << "culling was turned on";
+    glDeleteTextures(1, &target);
+}
+
 TEST_F(IblFacePassTest, IncompleteTargetReportsFailure)
 {
     // A depth format cannot be a colour attachment: the framebuffer is incomplete.

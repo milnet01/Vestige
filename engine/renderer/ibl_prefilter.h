@@ -10,6 +10,7 @@
 /// projection and both draw loops live here so the two classes cannot drift.
 #pragma once
 
+#include "renderer/scoped_cull_face.h"
 #include "renderer/shader.h"
 
 #include <glad/gl.h>
@@ -48,8 +49,8 @@ struct IblFacePassParams
 /// @brief Draws `drawCube` once into mip 0 of each face of `target`.
 ///
 /// Checks framebuffer completeness first and draws nothing when it fails.
-/// Afterwards FBO 0 is bound, the viewport is restored and `GL_CULL_FACE` is
-/// enabled.
+/// Afterwards FBO 0 is bound and the viewport and `GL_CULL_FACE` are as the
+/// caller had them.
 /// @return False when the framebuffer is incomplete (logged).
 bool runIblFacePass(const IblFacePassParams& params);
 
@@ -75,15 +76,15 @@ struct IblPrefilterParams
 ///  - Caller has already bound the source cubemap to texture unit 0.
 ///
 /// Postconditions:
-///  - FBO 0 is bound, the original viewport is restored, and `GL_CULL_FACE`
-///    is re-enabled (the helper disables it for the back-face cube draws).
+///  - FBO 0 is bound, and the original viewport and `GL_CULL_FACE` state are
+///    restored (the helper disables culling for the back-face cube draws).
 inline void runIblPrefilterLoop(const IblPrefilterParams& params)
 {
     GLint viewport[4];
     glGetIntegerv(GL_VIEWPORT, viewport);
 
     glBindFramebuffer(GL_FRAMEBUFFER, params.captureFbo);
-    glDisable(GL_CULL_FACE);
+    ScopedCullFace cullGuard{false};
 
     for (int mip = 0; mip < params.mipLevels; mip++)
     {
@@ -110,7 +111,6 @@ inline void runIblPrefilterLoop(const IblPrefilterParams& params)
         }
     }
 
-    glEnable(GL_CULL_FACE);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 }

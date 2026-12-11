@@ -100,10 +100,11 @@ void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
     // with any caller state (the previous bare glEnable(GL_BLEND) +
     // manual glDisable(GL_BLEND) at end-of-function assumed the caller
     // had blend off, which doesn't hold once any other transparent
-    // renderer is active in the same frame). Depth-mask save/restore
-    // is a separate concern — leave the bare glDepthMask calls in
-    // place; depth-mask RAII is a follow-up if needed.
+    // renderer is active in the same frame). The depth-write mask is
+    // saved here and handed back at the end.
     ScopedBlendState blendGuard{true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
+    GLboolean savedDepthMask = GL_TRUE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &savedDepthMask);
     glDepthMask(GL_FALSE);  // Don't write depth (water is transparent)
 
     m_waterShader.use();
@@ -174,6 +175,8 @@ void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
     glBindTextureUnit(6, hasFoam ? m_defaultFoamTexture : fallback2D);
     m_waterShader.setInt("u_foamTex", 6);
     m_waterShader.setBool("u_hasFoamTex", hasFoam);
+    // Hand-tuned foam and soft-edge depth ranges (m).
+    // TODO: revisit via Formula Workbench
     m_waterShader.setFloat("u_foamDistance", 0.5f);
     m_waterShader.setFloat("u_softEdgeDistance", 1.0f);
 
@@ -247,9 +250,9 @@ void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
         glDrawElements(GL_TRIANGLES, water->getIndexCount(), GL_UNSIGNED_INT, nullptr);
     }
 
-    // Depth-mask manually restored; blend state restored by
+    // The caller's depth mask is handed back; blend state is restored by
     // ScopedBlendState on function exit (R4).
-    glDepthMask(GL_TRUE);
+    glDepthMask(savedDepthMask);
 }
 
 // --- Tileable value noise for procedural water textures ---
@@ -319,7 +322,8 @@ void WaterRenderer::generateDefaultNormalMap()
     // The noise tiles every 8 grid cells — at 256 pixels, each cell = 32 pixels.
     constexpr int size = 256;
     constexpr int gridWrap = 8;   // Tiling period in noise grid cells
-    constexpr float normalStr = 2.5f;  // Strength of normal perturbation
+    constexpr float normalStr = 2.5f;  // Strength of normal perturbation (hand-tuned)
+    // TODO: revisit via Formula Workbench
 
     // First generate a height field
     std::vector<float> heights(static_cast<size_t>(size * size));

@@ -75,6 +75,14 @@ void main()
     vec3 R = N;
     vec3 V = R;
 
+    // At roughness 0 every importance sample gives H = N, so L = N and the
+    // mip level is 0: all SAMPLE_COUNT taps read the same texel. One is enough.
+    if (u_roughness == 0.0)
+    {
+        fragColor = vec4(textureLod(u_environmentMap, N, 0.0).rgb, 1.0);
+        return;
+    }
+
     float totalWeight = 0.0;
     vec3 prefilteredColor = vec3(0.0);
 

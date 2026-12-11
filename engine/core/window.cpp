@@ -381,8 +381,8 @@ void Window::setVideoMode(int width, int height, bool fullscreen, bool vsync)
     }
 
     // The framebuffer-size callback fires on any of the paths above and
-    // publishes WindowResizeEvent, so renderer framebuffers re-allocate.
-    // Nothing more to do here.
+    // publishes WindowResizeEvent; the engine resizes the render targets on
+    // the next frame. Nothing more to do here.
 }
 
 } // namespace Vestige

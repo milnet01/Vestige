@@ -104,9 +104,8 @@ static void GLAPIENTRY glDebugCallback(
 
 // Frustum plane extraction and AABB-vs-frustum testing moved to utils/frustum.h
 
-Renderer::Renderer(EventBus& eventBus)
-    : m_eventBus(eventBus)
-    , m_hasDirectionalLight(true)
+Renderer::Renderer(EventBus& /*eventBus*/)
+    : m_hasDirectionalLight(true)
     , m_isWireframe(false)
 {
     // Enable OpenGL debug output (debug builds only — zero cost in release)
@@ -138,15 +137,9 @@ Renderer::Renderer(EventBus& eventBus)
     // Default clear color (dark grey)
     glClearColor(0.1f, 0.1f, 0.12f, 1.0f);
 
-    // Subscribe to window resize events. Store the subscription token so
-    // the dtor can tear it down — otherwise the lambda's captured ``this``
-    // becomes a dangling reference when ``~Renderer`` runs before
-    // ``~EventBus`` (engine.h declaration order). (AUDIT M9.)
-    m_windowResizeSubscription = m_eventBus.subscribe<WindowResizeEvent>(
-        [this](const WindowResizeEvent& event)
-        {
-            onWindowResize(event.width, event.height);
-        });
+    // No WindowResizeEvent handler: the engine sizes the render targets every
+    // frame (viewport panel in edit mode, scaled play resolution in play
+    // mode), so resizing here as well rebuilt them twice (3D_E-1289).
 
     // Dummy SSBO for model matrices (binding point 0) — Mesa requires all declared
     // SSBOs to have valid buffers bound, even when the MDI code path is not taken.
@@ -229,15 +222,6 @@ Renderer::Renderer(EventBus& eventBus)
 
 Renderer::~Renderer()
 {
-    // Drop the EventBus subscription before any GL teardown — otherwise
-    // a WindowResizeEvent published during shutdown would call a member
-    // on half-destroyed state. (AUDIT M9.)
-    if (m_windowResizeSubscription != 0)
-    {
-        m_eventBus.unsubscribe(m_windowResizeSubscription);
-        m_windowResizeSubscription = 0;
-    }
-
     if (m_ssaoNoiseTexture != 0)
     {
         glDeleteTextures(1, &m_ssaoNoiseTexture);
@@ -717,8 +701,7 @@ void Renderer::initFramebuffers(int width, int height, int msaaSamples)
     godRaysConfig.height = std::max(1, height / 2);
     m_godRaysFbo = std::make_unique<Framebuffer>(godRaysConfig);
 
-    // TAA FBOs (created regardless, used when mode is TAA)
-    // Non-MSAA scene FBO for TAA (scene rendered here instead of MSAA FBO)
+    // Non-MSAA scene FBO for TAA and SMAA (scene rendered here instead of MSAA FBO)
     FramebufferConfig taaSceneConfig;
     taaSceneConfig.width = width;
     taaSceneConfig.height = height;
@@ -741,22 +724,7 @@ void Renderer::initFramebuffers(int width, int height, int msaaSamples)
     taaSceneConfig.fourthColorAttachment = true;
     m_taaSceneFbo = std::make_unique<Framebuffer>(taaSceneConfig);
 
-    // Slice R2: persistent previous-frame normal buffer. Single RGBA16F colour
-    // attachment, no depth; att2 of m_taaSceneFbo is blitted here end-of-frame so the
-    // next frame's resolve can sample last frame's normal at the reprojected historyUV.
-    FramebufferConfig prevNormalConfig;
-    prevNormalConfig.width = width;
-    prevNormalConfig.height = height;
-    prevNormalConfig.samples = 1;
-    prevNormalConfig.hasColorAttachment = true;
-    prevNormalConfig.hasDepthAttachment = false;
-    prevNormalConfig.isFloatingPoint = true;
-    m_prevNormalFbo = std::make_unique<Framebuffer>(prevNormalConfig);
-
-    m_taa = std::make_unique<Taa>(width, height);
-
-    // SMAA lookup textures and FBOs
-    m_smaa = std::make_unique<Smaa>(width, height);
+    createAntiAliasTargets();
 
     // Generate SSAO kernel and noise texture
     generateSsaoKernel();
@@ -1073,7 +1041,7 @@ void Renderer::endFrame(float deltaTime)
         // the old per-object geometry re-draw. Depth test off (full-screen quad).
         m_taa->getMotionVectorFbo().bind();
         glViewport(0, 0, m_windowWidth, m_windowHeight);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glClear(GL_COLOR_BUFFER_BIT);
         glDisable(GL_DEPTH_TEST);
 
         m_motionVectorShader.use();
@@ -2368,6 +2336,41 @@ void Renderer::setAntiAliasMode(AntiAliasMode mode)
             cfg.samples = wantSamples;
             m_msaaFbo = std::make_unique<Framebuffer>(cfg);
         }
+    }
+
+    // Before initialize() there are no targets yet; it creates them itself.
+    if (m_taaSceneFbo)
+    {
+        createAntiAliasTargets();
+    }
+}
+
+void Renderer::createAntiAliasTargets()
+{
+    // Made on the first use of their mode and kept, so a mode never selected
+    // holds no graphics memory.
+    const int width = m_windowWidth;
+    const int height = m_windowHeight;
+    if (m_antiAliasMode == AntiAliasMode::TAA && !m_taa)
+    {
+        // Slice R2: persistent previous-frame normal buffer. Single RGBA16F colour
+        // attachment, no depth; att2 of m_taaSceneFbo is blitted here end-of-frame so the
+        // next frame's resolve can sample last frame's normal at the reprojected historyUV.
+        FramebufferConfig prevNormalConfig;
+        prevNormalConfig.width = width;
+        prevNormalConfig.height = height;
+        prevNormalConfig.samples = 1;
+        prevNormalConfig.hasColorAttachment = true;
+        prevNormalConfig.hasDepthAttachment = false;
+        prevNormalConfig.isFloatingPoint = true;
+        m_prevNormalFbo = std::make_unique<Framebuffer>(prevNormalConfig);
+
+        m_taa = std::make_unique<Taa>(width, height);
+    }
+    if (m_antiAliasMode == AntiAliasMode::SMAA && !m_smaa)
+    {
+        // SMAA lookup textures and FBOs
+        m_smaa = std::make_unique<Smaa>(width, height);
     }
 }
 
@@ -5219,16 +5222,6 @@ int Renderer::getRenderWidth() const
 int Renderer::getRenderHeight() const
 {
     return m_windowHeight;
-}
-
-void Renderer::onWindowResize(int width, int height)
-{
-    // In editor mode, FBO size is driven by the viewport panel, not the window.
-    // This callback still fires on window resize — only resize FBOs if we're
-    // not in editor mode (no viewport panel). The engine drives
-    // resizeRenderTarget() each frame based on viewport panel size.
-    // For now, always resize — the engine will override next frame if in editor mode.
-    resizeRenderTarget(width, height);
 }
 
 } // namespace Vestige

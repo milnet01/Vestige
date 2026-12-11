@@ -33,7 +33,7 @@
 | `Framebuffer`, `FullscreenQuad`, `MeshPool` (mega Vertex Buffer Object (VBO) / Index Buffer Object (IBO)), `IndirectBuffer` (`glMultiDrawElementsIndirect`), `InstanceBuffer` (per-instance mat4 VBO), `DepthReducer` (compute min/max for SDSM) | Job system / async asset upload — `engine/resource/` |
 | RAII GL-state guards: `ScopedForwardZ` (clipControl + depthFunc + clearDepth), `ScopedBlendState`, `ScopedCullFace`, `ScopedShadowDepthState` | Engine-wide RAII for non-GL handles — `engine/utils/` |
 | Helpers: `SamplerFallback` (1×1 white / black-cube / 1-layer / 1-voxel — Mesa AMD draw-time binding rule), `bloom_downsample_karis.h` (CPU mirror of the GLSL combine for parity tests), `motion_overlay_prev_world.h` (TAA prev-world-matrix cache update), `normal_matrix.h` (uniform-scale fast path), `light_utils.h` (range / attenuation / Kelvin → RGB), `ibl_capture_sequence.h` (forward-Z scope bracket) | Formula tuning — every named constant that came from a fit lives in `tools/formula_workbench/` (CLAUDE.md Rule 6) |
-| Subscribes to `WindowResizeEvent`; resizes scene / resolve / output / SSAO / TAA / SMAA / bloom mip / shadow FBOs in lock-step | Window creation / GLFW lifecycle — `engine/core/window.h` |
+| `resizeRenderTarget` resizes scene / resolve / output / SSAO / TAA / SMAA / bloom mip FBOs in lock-step; the engine calls it each frame with the viewport-panel or play-resolution size | Window creation / GLFW lifecycle — `engine/core/window.h` |
 
 ## 3. Architecture
 
@@ -67,13 +67,6 @@
 │  │              │ │            │ │              │ │ pipeline) │ │+TextRen  │     │
 │  └──────────────┘ └────────────┘ └──────────────┘ └───────────┘ └──────────┘     │
 └──────────────────────────────────────────────────────────────────────────────────┘
-                                       │
-                                       │ subscribes
-                                       ▼
-                              ┌────────────────┐
-                              │ EventBus       │
-                              │ (WindowResize) │
-                              └────────────────┘
 ```
 
 Key abstractions:
@@ -416,9 +409,9 @@ class FrameDiagnostics   { static std::string capture(const Renderer&, const Cam
 
 **Cold start (`Renderer::Renderer(EventBus&)` + `Renderer::loadShaders` + `Renderer::initFramebuffers` in `engine/renderer/renderer.cpp`):**
 
-1. **Constructor** — subscribe to `WindowResizeEvent`. Set initial state defaults (exposure 1.0, ACES tonemap, MSAA 4×, SSAO on, bloom on with intensity 0.04).
+1. **Constructor** — set initial state defaults (exposure 1.0, ACES tonemap, MSAA 4×, SSAO on, bloom on with intensity 0.04).
 2. **`loadShaders(assetPath)`** — load every shader program (scene / screen / shadow-depth / skybox / point-shadow-depth / bloom-down + up / SSAO + blur / TAA resolve / motion-vector full-screen + per-object / SMAA edge + blend + neighborhood / id-buffer / outline / contact-shadow). Failure on any one: log + return false.
-3. **`initFramebuffers(w, h, msaaSamples)`** — allocate the FBO chain: MSAA scene → resolve → output → ID buffer → SSAO + blur → contact-shadow → TAA scene FBO + history. Build the bloom mip texture (`R11F_G11F_B10F`, 6 mips). Build the auto-exposure luminance texture + 2× PBO double buffer. Generate the SSAO sample kernel + noise texture. Construct CSM, point shadow maps, depth reducer, skybox, light-probe manager, SH probe grid, environment map, color-grading LUT, instance buffer, mesh pool, indirect buffer, TAA + SMAA. Initialise `SamplerFallback` 1×1 fallbacks (white 2D, black cubemap, 1-layer 2D-array, 1-voxel 3D — Mesa AMD draw-time binding rule).
+3. **`initFramebuffers(w, h, msaaSamples)`** — allocate the FBO chain: MSAA scene → resolve → output → ID buffer → SSAO + blur → contact-shadow → TAA scene FBO + history. Build the bloom mip texture (`R11F_G11F_B10F`, 6 mips). Build the auto-exposure luminance texture + 2× PBO double buffer. Generate the SSAO sample kernel + noise texture. Construct CSM, point shadow maps, depth reducer, skybox, light-probe manager, SH probe grid, environment map, color-grading LUT, instance buffer, mesh pool, indirect buffer. TAA's or SMAA's targets are created when that mode is first selected (`setAntiAliasMode`), so an unused mode holds no graphics memory. Initialise `SamplerFallback` 1×1 fallbacks (white 2D, black cubemap, 1-layer 2D-array, 1-voxel 3D — Mesa AMD draw-time binding rule).
 
 **One-shot bakes (typically end of scene-load, never per frame):**
 
@@ -432,7 +425,6 @@ class FrameDiagnostics   { static std::string capture(const Renderer&, const Cam
 - Shader load failure → `Logger::error` + propagate `false` to `Engine::initialize` → engine aborts (renderer cannot run without shaders).
 - FBO incomplete after a resize → `Logger::error("Framebuffer incomplete, status = 0x...")` + the next `beginFrame` rebinds the default framebuffer (degraded but live).
 - HDRI load failure → `Logger::warning` + procedural-gradient fallback skybox; IBL cubemaps regenerate from the gradient.
-- `WindowResizeEvent` published during `~Renderer` is impossible in normal flow because the destructor unsubscribes (`m_windowResizeSubscription`); see AUDIT M9 for the underlying lifetime fix.
 
 ## 6. CPU / GPU placement
 
@@ -557,7 +549,6 @@ Per CODING_STANDARDS §11 — no exceptions in the steady-state hot path.
 | Light cap exceeded (`addPointLight` past 8, `addSpotLight` past 4) | Return `false` + `Logger::warning` on every refused call; `applySceneLights` drops lights past the cap silently | Caller drops the light; visual cue is that some lights are missing. Future fix is a clustered/forward+ light-list. |
 | Per-frame light count change inside `endFrame`'s composite | The composite uses the count captured at the start of the frame; mid-frame mutation is undefined | Don't mutate light state mid-frame; `renderScene` sets it once, through `applySceneLights`, before its passes. |
 | `glReadPixels` from `pickEntityAt` returns 0 | Returned as `entityId = 0` (sentinel — "no entity / background") | Caller treats 0 as "miss." |
-| `WindowResizeEvent` fired during `~Renderer` | Cannot happen — destructor unsubscribes via `m_windowResizeSubscription = 0` (AUDIT M9) | n/a |
 | Programmer error (null pointer, out-of-range cascade index) | `assert` (debug) / UB (release) | Fix the caller. |
 | Out of GPU memory (`glTextureStorage*` / `glBufferStorage` failure) | `Texture`'s loads check `glGetError()` after `glTextureStorage2D`: `Logger::error` + the load returns `false`. Other storage calls (buffers, render targets) are not checked. | The caller falls back as for a missing texture. Steady-state allocation is bounded (the per-frame vectors reuse their capacity rather than reallocating). |
 
@@ -629,7 +620,7 @@ Renderer-side accessibility surfaces (each is wired through one of `engine/core/
 
 | Dependency | Type | Why |
 |------------|------|-----|
-| `engine/core/event_bus.h` | engine subsystem | Subscribes to `WindowResizeEvent` to resize FBOs in lock-step with the GL viewport. |
+| `engine/core/event_bus.h` | engine subsystem | The constructor still takes the `EventBus`; the renderer subscribes to no events. |
 | `engine/scene/scene.h` (`SceneRenderData`, `RenderItem`, `ClothRenderItem`) | engine subsystem | The renderer's input format. Renderer only reads; scene fills. |
 | `engine/scene/water_surface.h`, `engine/scene/particle_emitter.h` | engine subsystem | Component types consumed by the satellite renderers. |
 | `engine/animation/morph_target.h` | engine subsystem | `Vertex` + morph SSBO upload path. |
@@ -637,7 +628,7 @@ Renderer-side accessibility surfaces (each is wired through one of `engine/core/
 | `engine/utils/aabb.h` | engine subsystem | Frustum culling primitive. |
 | `engine/accessibility/photosensitive_safety.h`, `post_process_accessibility.h` | engine subsystem | `PhotosensitiveLimits` + `PostProcessAccessibilitySettings` accessibility-sink targets. |
 | `engine/core/logger.h` | engine subsystem | Diagnostic logging. |
-| `<GLFW/glfw3.h>` | external (transitive via `engine/core/window.h`, not direct in renderer code) | Context only — the renderer's only direct interface to GLFW is via `WindowResizeEvent`. |
+| `<GLFW/glfw3.h>` | external (transitive via `engine/core/window.h`, not direct in renderer code) | Context only — the renderer has no direct interface to GLFW; the engine passes it the render-target size. |
 | `<glad/gl.h>` (vendored at `external/glad/`) | external | OpenGL 4.5 function loader. |
 | `<glm/glm.hpp>`, `<glm/gtc/matrix_inverse.hpp>` | external | Math primitives (vec / mat / quat); reverse-Z infinite-far perspective; per-draw normal matrix. |
 | `<freetype/...>` (via `external/`) | external | Glyph rasterisation for `Font`. |

@@ -25,16 +25,15 @@ Taa::Taa(int width, int height)
     m_currentFbo = std::make_unique<Framebuffer>(colorConfig);
     m_historyFbo = std::make_unique<Framebuffer>(colorConfig);
 
-    // Motion vector FBO: full-res, RGBA16F (only RG used).
-    // AUDIT.md §H15 / FIXPLAN G1: depth attachment required so the
-    // per-object overlay pass can depth-test against geometry it has
-    // drawn earlier in the pass.
+    // Motion vector FBO: full-res, RGBA16F (only RG used; Framebuffer offers
+    // no two-channel format). No depth: it is filled by one full-screen pass
+    // with the depth test off.
     FramebufferConfig mvConfig;
     mvConfig.width = width;
     mvConfig.height = height;
     mvConfig.samples = 1;
     mvConfig.hasColorAttachment = true;
-    mvConfig.hasDepthAttachment = true;
+    mvConfig.hasDepthAttachment = false;
     mvConfig.isFloatingPoint = true;
 
     m_motionVectorFbo = std::make_unique<Framebuffer>(mvConfig);

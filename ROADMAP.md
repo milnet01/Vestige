@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1381 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1386 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -15141,7 +15141,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1289] **Review 2026-12-03: 16 small code findings in the renderer and shaders (part 5 of 6).**
+- ✅ [3D_E-1289] **Review 2026-12-03: 16 small code findings in the renderer and shaders (part 5 of 6).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-521 engine/renderer/tree_renderer.h:66 — init() creates no
@@ -15206,6 +15206,11 @@ until every batch is done.
     a single-threaded per-pixel Sobel loop on the CPU. Fix: Bake the two
     label normal maps as asset files.
   - C-686 — security hardening; fixed 2026-12-06 (git log --grep=C-686).
+  16 findings: C-524, C-657, C-660 fixed red/green; C-610 (6.5 ms per
+  sky load, output within half-float rounding), C-661 (lazy AA targets),
+  C-662 (no motion depth) fixed and smoke-run in TAA/SMAA/MSAA; C-609,
+  C-659, C-686 already fixed; C-521..523 comments and TODOs; C-630,
+  C-658, C-611, C-663 measured. Follow-ups 3D_E-1382..1386.
   **Layman:** Small code problems found in the renderer and shaders, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18455,6 +18460,62 @@ until every batch is done.
   robust access). Zero the index count, or refuse the upload. Review
   lane on 3D_E-1288; behaviour predates it.
   **Layman:** A broken model with no points but with triangles could make the graphics card read garbage.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1382] **Encode screenshots off the render thread.**
+  FrameDiagnostics: a 1920x1080 PNG encode takes about 150 ms plus
+  10 ms of pixel statistics on the render thread (median, standalone
+  -O3 copy, 2026-12-11), so one screenshot stalls about 10 frames.
+  Keep the readback on the render thread; encode on a worker. capture()
+  currently returns a finished file and the visual-test harness may
+  read it at once, so the contract needs a wait or completion signal,
+  and shutdown must join the worker. From C-630 (3D_E-1289).
+  **Layman:** Taking a screenshot freezes the picture for about a sixth of a second; doing the slow part in the background would remove the hitch.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1383] **Move skinning data to a second vertex stream.**
+  sizeof(Vertex) is 100 bytes, 32 of them bone ids and weights, on
+  every mesh whether skinned or not: 32 MB of GPU memory per million
+  unskinned vertices (measured 2026-12-11). Put skinning in a second
+  stream bound only for skinned meshes. From C-658 (3D_E-1289).
+  **Layman:** Every model carries room for animation data even when it never animates, using about a third more graphics memory than it needs.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1384] **Time the SMAA edge pass before building a luma pre-pass.**
+  smaa_edge.frag recomputes tone-compressed luma on every tap (3 for
+  a discarded pixel, 7 for an edge pixel). Measure the edge pass with
+  a GpuTimer scope at 1080p on the RX 6600 in SMAA mode on a quiet GPU;
+  build a luma pre-pass only if it is a real share of the frame. From
+  C-611 (3D_E-1289).
+  **Layman:** Check whether one step of the SMAA smoothing mode is slow enough to be worth speeding up.
+  Kind: investigate.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1385] **Give Framebuffer a two-channel colour format.**
+  Framebuffer offers only RGBA8 or RGBA16F, so TAA's motion-vector
+  target stays RGBA16F though only two channels are read. An RG16F
+  option saves about 8.3 MB at 1080p. From C-662 (3D_E-1289).
+  **Layman:** Let the motion buffer use half the memory it does now.
+  Kind: enhancement.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1386] **Minimising the window shrinks every render target to 1x1.**
+  engine.cpp resize step 3, play path with no editor: a minimised
+  window reports 0x0, std::max(1, ...) turns that into
+  resizeRenderTarget(1, 1), and this runs before the minimised
+  continue. Restoring rebuilds every target. Skip the resize when the
+  window size is 0, as the editor branch already does. Older than
+  3D_E-1289; found by its review lane after the WindowResizeEvent
+  handler was removed (C-660). Needs a test that drives the loop step.
+  **Layman:** Minimising the game window throws away its screen buffers, so restoring it rebuilds them all and may stutter.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: renderer.

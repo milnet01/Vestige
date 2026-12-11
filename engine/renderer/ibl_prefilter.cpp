@@ -99,7 +99,8 @@ bool runIblFacePass(const IblFacePassParams& params)
 
     glBindFramebuffer(GL_FRAMEBUFFER, params.captureFbo);
     glViewport(0, 0, params.resolution, params.resolution);
-    glDisable(GL_CULL_FACE);
+    // The cube is drawn from inside: no culling, and the caller's state back after.
+    ScopedCullFace cullGuard{false};
 
     const glm::mat4* views = iblCaptureViews();
     for (int face = 0; face < 6; face++)
@@ -111,7 +112,6 @@ bool runIblFacePass(const IblFacePassParams& params)
         if (params.drawCube) params.drawCube();
     }
 
-    glEnable(GL_CULL_FACE);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     return true;
