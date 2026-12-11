@@ -4300,8 +4300,10 @@ public:
         }
         if (i < size)
         {
+            // size - i is below sizeof(tail) here; the min says so to GCC,
+            // whose -O3 -Warray-bounds cannot see it from the loop above.
             uint64_t tail = 0;
-            std::memcpy(&tail, bytes + i, size - i);
+            std::memcpy(&tail, bytes + i, std::min(size - i, sizeof(tail)));
             addWord(tail);
         }
         addWord(size);  // so a zero tail and a shorter input differ
