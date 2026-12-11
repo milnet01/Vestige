@@ -514,11 +514,20 @@ void FoliageRenderer::generateTypeTextures()
 {
     // Generate procedural textures for each built-in foliage type
     // 0 = Short Grass, 1 = Tall Grass, 2 = Flowers, 3 = Ferns
+    int generated = 0;
     for (uint32_t typeId = 0; typeId < 4; typeId++)
     {
         m_typeTextures[typeId] = generateProceduralTexture(typeId);
+        if (m_typeTextures[typeId] == 0)
+        {
+            Logger::warning("FoliageRenderer: no procedural texture for foliage type "
+                            + std::to_string(typeId) + " (GL upload failed)");
+            continue;
+        }
+        ++generated;
     }
-    Logger::info("Foliage textures generated: 4 types (grass, tall grass, flowers, ferns)");
+    Logger::info("Foliage textures generated: " + std::to_string(generated)
+                 + " of 4 types (grass, tall grass, flowers, ferns)");
 }
 
 GLuint FoliageRenderer::generateProceduralTexture(uint32_t typeId)
@@ -664,6 +673,13 @@ GLuint FoliageRenderer::uploadRGBA8(const uint8_t* pixels, int w, int h)
     // Shared GL upload for both the procedural generator and setTypeTexture
     // (Rule 3): immutable storage + full mip chain, LINEAR_MIPMAP_LINEAR /
     // CLAMP_TO_EDGE — the star-mesh quads map one texture per face.
+    // Report and clear an older error, so the check below sees only this
+    // upload's.
+    for (GLenum err = glGetError(); err != GL_NO_ERROR; err = glGetError())
+    {
+        Logger::warning("FoliageRenderer: GL error " + std::to_string(err)
+                        + " was pending before a texture upload");
+    }
     GLuint texture = 0;
     glCreateTextures(GL_TEXTURE_2D, 1, &texture);
     GLsizei mipLevels = 1 + static_cast<GLsizei>(
@@ -677,6 +693,13 @@ GLuint FoliageRenderer::uploadRGBA8(const uint8_t* pixels, int w, int h)
     glTextureParameteri(texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glGenerateTextureMipmap(texture);
 
+    // A texture left without storage (out of GPU memory, for one) samples
+    // black: report failure so the caller keeps its current texture.
+    if (glGetError() != GL_NO_ERROR)
+    {
+        glDeleteTextures(1, &texture);
+        return 0;
+    }
     return texture;
 }
 

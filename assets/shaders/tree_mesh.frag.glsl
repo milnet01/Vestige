@@ -113,6 +113,20 @@ float calcTreeShadow()
     return shadow * 0.25 * shadowFade;
 }
 
+// Backlit glow factor for grass blades and leaf cards (3D_E-0874). viewDir
+// points from the fragment to the camera, lightDir from the fragment toward the
+// sun. Copied in grass.frag.glsl, foliage.frag.glsl and tree_mesh.frag.glsl;
+// tests/test_shader_copies_registry.cpp keeps the copies equal and
+// tests/test_foliage_translucency.cpp pins the behaviour. The glow fades in as
+// the sun clears the horizon; below it no sunlight reaches the blades.
+// TODO: revisit via Formula Workbench (fade width 0.1, power 3, 0.4).
+float grassTranslucency(vec3 viewDir, vec3 lightDir)
+{
+    float viewLightAlign = pow(max(dot(viewDir, -lightDir), 0.0), 3.0);
+    float sunAboveHorizon = smoothstep(0.0, 0.1, lightDir.y);
+    return sunAboveHorizon * viewLightAlign * 0.4;
+}
+
 void main()
 {
     // T9 — screen-door LOD crossfade (replaces the old alpha blend). v_alpha is a
@@ -190,10 +204,9 @@ void main()
             : dot(N, L) * 0.5 + 0.5;
 
         // Backlit translucency: thin leaves glow when the sun sits behind them
-        // (mirrors foliage.frag). Bark is opaque — no transmission.
+        // and above the horizon. Bark is opaque — no transmission.
         vec3 V = normalize(u_cameraPos - v_worldPos);
-        float backlit = pow(max(dot(V, -L), 0.0), 3.0);
-        float trans = u_useAlphaTest ? backlit * 0.4 : 0.0;
+        float trans = u_useAlphaTest ? grassTranslucency(V, L) : 0.0;
 
         float shadow = u_hasShadows ? calcTreeShadow() : 0.0;
 

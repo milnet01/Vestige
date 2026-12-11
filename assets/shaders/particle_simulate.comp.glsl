@@ -398,7 +398,8 @@ void main()
             screenUV.y >= 0.0 && screenUV.y <= 1.0)
         {
             float sceneDepth = texture(u_depthTexture, screenUV).r;
-            float particleDepth = ndc.z * 0.5 + 0.5;
+            // glClipControl(GL_ZERO_TO_ONE): NDC z already is the stored depth.
+            float particleDepth = ndc.z;
 
             // Reverse-Z: particle behind geometry when particleDepth < sceneDepth
             if (particleDepth < sceneDepth)

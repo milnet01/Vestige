@@ -54,12 +54,13 @@ int getCascadeIndex()
     return u_cascadeCount - 1;
 }
 
-// Backlit glow factor for grass blades (3D_E-0874). viewDir points from the
-// fragment to the camera, lightDir from the fragment toward the sun. Copied in
-// grass.frag.glsl and foliage.frag.glsl; tests/test_shader_copies_registry.cpp
-// keeps the two equal and tests/test_foliage_translucency.cpp pins the behaviour.
-// The glow fades in as the sun clears the horizon; below it no sunlight reaches
-// the blades. TODO: revisit via Formula Workbench (fade width 0.1, power 3, 0.4).
+// Backlit glow factor for grass blades and leaf cards (3D_E-0874). viewDir
+// points from the fragment to the camera, lightDir from the fragment toward the
+// sun. Copied in grass.frag.glsl, foliage.frag.glsl and tree_mesh.frag.glsl;
+// tests/test_shader_copies_registry.cpp keeps the copies equal and
+// tests/test_foliage_translucency.cpp pins the behaviour. The glow fades in as
+// the sun clears the horizon; below it no sunlight reaches the blades.
+// TODO: revisit via Formula Workbench (fade width 0.1, power 3, 0.4).
 float grassTranslucency(vec3 viewDir, vec3 lightDir)
 {
     float viewLightAlign = pow(max(dot(viewDir, -lightDir), 0.0), 3.0);

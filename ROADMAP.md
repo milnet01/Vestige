@@ -14890,6 +14890,19 @@ until every batch is done.
     the scene loads its HDRI. Fix: Create the BRDF table once and keep
     it, and optionally defer the first build when a scene will replace
     the sky.
+  2026-12-11 (batch 7): fixed C-167 (depth compare uses ndc.z), C-198
+  (tree leaves fade with the sun; registered grassTranslucency copy),
+  C-254 (Machado 2009 severity-1.0 matrices, citation fixed), C-255
+  (uploadRGBA8 returns 0 on a GL error; procedural defaults warn), C-256
+  (text paths keep separate blend factors via ScopedBlendState), C-257
+  (texture loads fail on a storage error; spec §10 row corrected), C-258
+  (non-throwing fs::exists), C-296 (failed particle texture cached),
+  C-297 (BRDF LUT built once). C-187 already fixed by 3D_E-1062. C-295
+  measured: scatter+sort 155/177 ms of a 6.6-8.9 s meadow load, no
+  change (uploadBlades 573/625 ms is the bigger cost, see 3D_E-1371).
+  Open: C-197 (cloth dihedral gradients; correct maths makes cloth
+  stiffer, user 2026-12-11: keep today's look, so the default compliance
+  is being retuned before it lands).
   **Layman:** Small code problems found in the renderer and shaders, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18296,6 +18309,9 @@ until every batch is done.
   grass renderer does not reach today.
   CPU/GPU placement: CPU, load-time only; the per-frame cost is already gone.
   Done when: the meadow's field build is timed before and after.
+  2026-12-11 (3D_E-1285 C-295): meadow Release load timed twice:
+  uploadBlades 573 and 625 ms; buildField's scatter and sort 155 and 177
+  ms.
   **Layman:** Loading the meadow takes about half a second longer than it needs to.
   Kind: perf.
   Source: batch6-part3-2026-12-08.
@@ -24640,6 +24656,9 @@ record, and a real clearance before commercial release needs counsel.
   design choice. Fix both in the change that adds the first caller,
   with a GPU test that sees a particle stop at a wall.
   CPU / GPU placement: GPU (compute pass), unchanged.
+  2026-12-11: the depth remap fault is fixed (3D_E-1285 C-167;
+  GpuParticleDepthCollisionTest). The world-up bounce and the missing
+  caller remain.
   **Layman:** Particles that should bounce off walls would bounce wrongly, but nothing in the engine switches that feature on yet.
   Kind: fix.
   Source: review-readability 2026-10-31 at 7b2a81d (3D_E-0874 lane-06, lane-09).

@@ -3,7 +3,7 @@
 
 /// @file test_color_vision_filter.cpp
 /// @brief Phase 10 accessibility coverage for the color-vision-deficiency
-///        simulation matrices (Viénot/Brettel/Mollon 1999).
+///        simulation matrices (Machado, Oliveira & Fernandes 2009).
 
 #include <gtest/gtest.h>
 
@@ -15,8 +15,8 @@ using namespace Vestige;
 
 namespace
 {
-/// Tolerance for matrix/vector comparisons. 1e-4 is comfortably tighter
-/// than the 5-decimal precision of the published Brettel coefficients.
+/// Tolerance for matrix/vector comparisons. The published coefficients have
+/// six decimals; 1e-4 allows for float rounding of a product.
 constexpr float kEps = 1e-4f;
 
 bool approx(const glm::vec3& a, const glm::vec3& b, float eps = kEps)
@@ -43,17 +43,17 @@ TEST(ColorVisionFilter, LabelsAreHumanReadable)
     EXPECT_STREQ(colorVisionModeLabel(ColorVisionMode::Tritanopia),   "Tritanopia");
 }
 
-// -- Brettel coefficients (known-good values, Table 3 of the 1999 paper) --
+// -- Machado coefficients (severity 1.0, Table 1 of the 2009 paper) --
 //
 // Each dichromat matrix is pinned against the published coefficients. The
 // three modes share an identical 9-entry comparison and differ only in
 // data, so they collapse into one TEST_P over {mode, expected matrix}.
 // glm::mat3's element constructor is column-major, so the values below are
 // laid out column-by-column (m[col][row]) — the trailing comment on each
-// case shows the same matrix in human-readable rows.
+// case shows the same matrix in the paper's rows.
 namespace
 {
-struct BrettelCase
+struct MachadoCase
 {
     const char* name;
     ColorVisionMode mode;
@@ -61,14 +61,14 @@ struct BrettelCase
 };
 
 class ColorVisionFilterCoefficients
-    : public ::testing::TestWithParam<BrettelCase>
+    : public ::testing::TestWithParam<MachadoCase>
 {
 };
 } // namespace
 
-TEST_P(ColorVisionFilterCoefficients, MatchBrettelTable3)
+TEST_P(ColorVisionFilterCoefficients, MatchMachadoSeverityOne)
 {
-    const BrettelCase& c = GetParam();
+    const MachadoCase& c = GetParam();
     glm::mat3 m = colorVisionMatrix(c.mode);
     for (int col = 0; col < 3; ++col)
     {
@@ -84,31 +84,33 @@ INSTANTIATE_TEST_SUITE_P(
     AllDichromats,
     ColorVisionFilterCoefficients,
     ::testing::Values(
-        BrettelCase{"Protanopia", ColorVisionMode::Protanopia,
-            glm::mat3(0.56667f, 0.55833f, 0.00000f,
-                      0.43333f, 0.44167f, 0.24167f,
-                      0.00000f, 0.00000f, 0.75833f)},
-            // rows: {0.56667 0.43333 0} {0.55833 0.44167 0} {0 0.24167 0.75833}
-        BrettelCase{"Deuteranopia", ColorVisionMode::Deuteranopia,
-            glm::mat3(0.625f, 0.700f, 0.000f,
-                      0.375f, 0.300f, 0.300f,
-                      0.000f, 0.000f, 0.700f)},
-            // rows: {0.625 0.375 0} {0.700 0.300 0} {0 0.300 0.700}
-        BrettelCase{"Tritanopia", ColorVisionMode::Tritanopia,
-            glm::mat3(0.950f, 0.00000f, 0.00000f,
-                      0.050f, 0.43333f, 0.47500f,
-                      0.000f, 0.56667f, 0.52500f)}),
-            // rows: {0.950 0.050 0} {0 0.43333 0.56667} {0 0.47500 0.52500}
-    [](const ::testing::TestParamInfo<BrettelCase>& info)
+        MachadoCase{"Protanopia", ColorVisionMode::Protanopia,
+            glm::mat3( 0.152286f,  0.114503f, -0.003882f,
+                       1.052583f,  0.786281f, -0.048116f,
+                      -0.204868f,  0.099216f,  1.051998f)},
+            // rows: {0.152286 1.052583 -0.204868} {0.114503 0.786281 0.099216}
+            //       {-0.003882 -0.048116 1.051998}
+        MachadoCase{"Deuteranopia", ColorVisionMode::Deuteranopia,
+            glm::mat3( 0.367322f,  0.280085f, -0.011820f,
+                       0.860646f,  0.672501f,  0.042940f,
+                      -0.227968f,  0.047413f,  0.968881f)},
+            // rows: {0.367322 0.860646 -0.227968} {0.280085 0.672501 0.047413}
+            //       {-0.011820 0.042940 0.968881}
+        MachadoCase{"Tritanopia", ColorVisionMode::Tritanopia,
+            glm::mat3( 1.255528f, -0.078411f,  0.004733f,
+                      -0.076749f,  0.930809f,  0.691367f,
+                      -0.178779f,  0.147602f,  0.303900f)}),
+            // rows: {1.255528 -0.076749 -0.178779} {-0.078411 0.930809 0.147602}
+            //       {0.004733 0.691367 0.303900}
+    [](const ::testing::TestParamInfo<MachadoCase>& info)
     { return std::string(info.param.name); });
 
 // -- Structural invariants --
 
 TEST(ColorVisionFilter, RowsOfEveryMatrixSumToOne)
 {
-    // Each simulation matrix distributes the cone response across RGB such
-    // that an achromatic input (equal R=G=B) projects to the same
-    // achromatic output. Enforced by row-sum == 1 per channel.
+    // Each simulation matrix maps an achromatic input (equal R=G=B) to the
+    // same achromatic output: every row sums to one.
     for (ColorVisionMode mode : {ColorVisionMode::Normal,
                                    ColorVisionMode::Protanopia,
                                    ColorVisionMode::Deuteranopia,
@@ -134,40 +136,39 @@ TEST(ColorVisionFilter, RowsOfEveryMatrixSumToOne)
 
 // -- Characteristic dichromat projections --
 
-TEST(ColorVisionFilter, ProtanopeSeesPureRedAsDesaturatedYellow)
+TEST(ColorVisionFilter, ProtanopeSeesPureRedAsDark)
 {
-    // A protanope projects pure red (1,0,0) onto a roughly equal R/G pair
-    // (the red and green channels both receive 0.56/0.55 of the energy),
-    // with zero blue. The classic confusion: red and yellow look alike.
+    // With no L cones, pure red (1,0,0) keeps little of its brightness: a
+    // protanope sees it as a dark olive, close to black.
     glm::mat3 m = colorVisionMatrix(ColorVisionMode::Protanopia);
     glm::vec3 result = m * glm::vec3(1.0f, 0.0f, 0.0f);
-    EXPECT_NEAR(result.r, 0.56667f, kEps);
-    EXPECT_NEAR(result.g, 0.55833f, kEps);
-    EXPECT_NEAR(result.b, 0.0f,     kEps);
-    // R and G end up near-equal (|ΔR-G| ≪ 0.05) — this is why red and
-    // yellow collapse into the same percept for protanopes.
-    EXPECT_LT(std::abs(result.r - result.g), 0.02f);
+    EXPECT_NEAR(result.r,  0.152286f, kEps);
+    EXPECT_NEAR(result.g,  0.114503f, kEps);
+    EXPECT_NEAR(result.b, -0.003882f, kEps);
+    EXPECT_LT(result.r, 0.2f);
+    EXPECT_LT(result.g, 0.2f);
 }
 
 TEST(ColorVisionFilter, DeuteranopeSeesPureGreenShiftedTowardRed)
 {
     glm::mat3 m = colorVisionMatrix(ColorVisionMode::Deuteranopia);
     glm::vec3 result = m * glm::vec3(0.0f, 1.0f, 0.0f);
-    // R receives 0.375, G keeps 0.300, B 0.300 → green pushed toward
-    // a yellow-brown, with non-trivial red contribution.
-    EXPECT_NEAR(result.r, 0.375f, kEps);
-    EXPECT_NEAR(result.g, 0.300f, kEps);
-    EXPECT_NEAR(result.b, 0.300f, kEps);
+    // Green moves toward a yellow-brown: red now outweighs green.
+    EXPECT_NEAR(result.r, 0.860646f, kEps);
+    EXPECT_NEAR(result.g, 0.672501f, kEps);
+    EXPECT_NEAR(result.b, 0.042940f, kEps);
+    EXPECT_GT(result.r, result.g);
 }
 
-TEST(ColorVisionFilter, TritanopeCollapsesPureBlueIntoTheCyanBand)
+TEST(ColorVisionFilter, TritanopeSeesPureBlueAsTeal)
 {
     glm::mat3 m = colorVisionMatrix(ColorVisionMode::Tritanopia);
     glm::vec3 result = m * glm::vec3(0.0f, 0.0f, 1.0f);
-    // S-cone absent: blue energy spreads into the red/green channels.
-    EXPECT_NEAR(result.r, 0.0f,     kEps);
-    EXPECT_NEAR(result.g, 0.56667f, kEps);
-    EXPECT_NEAR(result.b, 0.52500f, kEps);
+    // S-cone absent: blue keeps some blue and spreads into green; the
+    // negative red is clamped to zero by the composite.
+    EXPECT_NEAR(result.r, -0.178779f, kEps);
+    EXPECT_NEAR(result.g,  0.147602f, kEps);
+    EXPECT_NEAR(result.b,  0.303900f, kEps);
 }
 
 TEST(ColorVisionFilter, BlackStaysBlackForEveryMode)

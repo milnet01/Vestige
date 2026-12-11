@@ -93,11 +93,11 @@ bool EnvironmentMap::initialize(const std::string& assetPath)
 void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
                                const FullscreenQuad& quad, const Shader& /*skyboxShader*/)
 {
-    // Delete old textures if regenerating (prevents GPU memory leaks)
+    // Delete old textures if regenerating (prevents GPU memory leaks). The
+    // BRDF LUT depends on no sky, so it is built once and kept.
     if (m_envCubemap != 0)   { glDeleteTextures(1, &m_envCubemap);   m_envCubemap = 0; }
     if (m_irradianceMap != 0){ glDeleteTextures(1, &m_irradianceMap); m_irradianceMap = 0; }
     if (m_prefilterMap != 0) { glDeleteTextures(1, &m_prefilterMap);  m_prefilterMap = 0; }
-    if (m_brdfLut != 0)      { glDeleteTextures(1, &m_brdfLut);       m_brdfLut = 0; }
 
     // The four IBL passes need standard NDC depth (`GL_NEGATIVE_ONE_TO_ONE`
     // + `GL_LESS` + clearDepth 1.0); the engine's scene draw runs reverse-Z.
@@ -129,10 +129,19 @@ void EnvironmentMap::generate(GLuint skyboxCubemap, bool hasCubemap,
                 Logger::error("GL error after generatePrefilter: " + std::to_string(err));
         },
         [&]() {
+            if (m_brdfLut != 0)
+            {
+                return;
+            }
             generateBrdfLut(quad);
             GLenum err = glGetError();
             if (err != GL_NO_ERROR)
+            {
+                // Drop a failed table, so the next generate builds it again.
                 Logger::error("GL error after generateBrdfLut: " + std::to_string(err));
+                glDeleteTextures(1, &m_brdfLut);
+                m_brdfLut = 0;
+            }
         },
     });
 

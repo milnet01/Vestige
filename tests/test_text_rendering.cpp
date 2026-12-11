@@ -512,3 +512,61 @@ TEST_F(FontGLTest, HeightMapLeavesTheCallersGlStateAsItWas)
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
 }
+
+// 3D_E-1285 (C-256): each draw saved only the RGB blend factors and put them
+// back with glBlendFunc, which also overwrote the caller's alpha factors;
+// renderText3D did not put the factors back at all. Every path must leave a
+// glBlendFuncSeparate state, and the enable bit, as it found them.
+namespace
+{
+void setCallerBlendState()
+{
+    glDisable(GL_BLEND);
+    glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ZERO, GL_ONE);
+}
+
+void expectCallerBlendState(const char* path)
+{
+    GLint srcRgb = 0;
+    GLint dstRgb = 0;
+    GLint srcAlpha = 0;
+    GLint dstAlpha = 0;
+    glGetIntegerv(GL_BLEND_SRC_RGB, &srcRgb);
+    glGetIntegerv(GL_BLEND_DST_RGB, &dstRgb);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &srcAlpha);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &dstAlpha);
+    EXPECT_FALSE(glIsEnabled(GL_BLEND)) << path;
+    EXPECT_EQ(srcRgb, GL_ONE) << path;
+    EXPECT_EQ(dstRgb, GL_ZERO) << path;
+    EXPECT_EQ(srcAlpha, GL_ZERO) << path;
+    EXPECT_EQ(dstAlpha, GL_ONE) << path;
+}
+}  // namespace
+
+TEST_F(FontGLTest, EveryDrawPathKeepsTheCallersSeparateBlendFactors)
+{
+    TextRenderer tr;
+    ASSERT_TRUE(tr.initialize(arimoPath(), assetRoot(), 48));
+    Vestige::Test::ScopedLeakCheckDisable noLeakCheck;  // llvmpipe's first-draw state
+
+    setCallerBlendState();
+    tr.renderText2D("Hello", 10.0f, 40.0f, 1.0f, glm::vec3(1.0f), 640, 480);
+    expectCallerBlendState("renderText2D");
+
+    setCallerBlendState();
+    tr.beginBatch2D(640, 480);
+    tr.renderText2D("Batched", 10.0f, 80.0f, 1.0f, glm::vec3(1.0f), 640, 480);
+    tr.endBatch2D();
+    expectCallerBlendState("endBatch2D");
+
+    setCallerBlendState();
+    tr.renderText3D("World", glm::mat4(1.0f), 1.0f, glm::vec3(1.0f),
+                    glm::mat4(1.0f), glm::mat4(1.0f));
+    expectCallerBlendState("renderText3D");
+
+    setCallerBlendState();
+    ASSERT_NE(tr.generateTextHeightMap("Height", 128, 64), nullptr);
+    expectCallerBlendState("generateTextHeightMap");
+
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}

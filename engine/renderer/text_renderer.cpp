@@ -5,6 +5,7 @@
 /// @brief TextRenderer implementation.
 #include "renderer/text_renderer.h"
 #include "core/logger.h"
+#include "renderer/scoped_blend_state.h"
 #include "utils/rtl.h"
 #include "utils/utf8.h"
 
@@ -320,24 +321,19 @@ void TextRenderer::endBatch2D()
     m_textShader.setMat4("u_projection", ortho);
     m_textShader.setMat4("u_model", glm::mat4(1.0f));
 
-    // Save GL state
-    GLboolean prevBlend = glIsEnabled(GL_BLEND);
+    // Save GL state. The blend guard puts back the caller's enable bit and all
+    // four blend factors (RGB and alpha) when it goes out of scope.
     GLboolean prevDepth = glIsEnabled(GL_DEPTH_TEST);
-    GLint prevBlendSrc, prevBlendDst;
-    glGetIntegerv(GL_BLEND_SRC_RGB, &prevBlendSrc);
-    glGetIntegerv(GL_BLEND_DST_RGB, &prevBlendDst);
+    {
+        ScopedBlendState blendGuard{true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
+        glDisable(GL_DEPTH_TEST);
 
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_DEPTH_TEST);
-
-    glBindVertexArray(m_vao);
-    drawRuns(m_batchRuns);  // L2 — one bind+draw per font (≤2 for the default stack)
+        glBindVertexArray(m_vao);
+        drawRuns(m_batchRuns);  // L2 — one bind+draw per font (≤2 for the default stack)
+    }
 
     // Restore GL state
     if (prevDepth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-    if (prevBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
-    glBlendFunc(static_cast<GLenum>(prevBlendSrc), static_cast<GLenum>(prevBlendDst));
 
     m_batchActive = false;
     resetBatchRuns();
@@ -421,22 +417,14 @@ void TextRenderer::renderText2DImpl(const std::string& text, float x, float y, f
     m_textShader.setMat4("u_projection", ortho);
     m_textShader.setMat4("u_model", glm::mat4(1.0f));
 
-    GLboolean prevBlend = glIsEnabled(GL_BLEND);
     GLboolean prevDepth = glIsEnabled(GL_DEPTH_TEST);
-    GLint prevBlendSrc, prevBlendDst;
-    glGetIntegerv(GL_BLEND_SRC_RGB, &prevBlendSrc);
-    glGetIntegerv(GL_BLEND_DST_RGB, &prevBlendDst);
-
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    ScopedBlendState blendGuard{true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
     glDisable(GL_DEPTH_TEST);
 
     glBindVertexArray(m_vao);
     drawRuns(localRuns);
 
     if (prevDepth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-    if (prevBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
-    glBlendFunc(static_cast<GLenum>(prevBlendSrc), static_cast<GLenum>(prevBlendDst));
 }
 
 void TextRenderer::renderText3D(const std::string& text, const glm::mat4& modelMatrix,
@@ -449,7 +437,6 @@ void TextRenderer::renderText3D(const std::string& text, const glm::mat4& modelM
     }
 
     // Save GL state
-    GLboolean prevBlend = glIsEnabled(GL_BLEND);
     GLboolean prevDepthWrite;
     glGetBooleanv(GL_DEPTH_WRITEMASK, &prevDepthWrite);
 
@@ -457,8 +444,7 @@ void TextRenderer::renderText3D(const std::string& text, const glm::mat4& modelM
     m_textShader.setMat4("u_projection", projection * view);
     m_textShader.setMat4("u_model", modelMatrix);
 
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    ScopedBlendState blendGuard{true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
     glDepthMask(GL_FALSE);  // Don't write depth — text shouldn't occlude geometry
 
     glBindVertexArray(m_vao);
@@ -502,9 +488,8 @@ void TextRenderer::renderText3D(const std::string& text, const glm::mat4& modelM
 
     drawRuns(runs);
 
-    // Restore GL state
+    // Restore GL state (the blend guard restores blending)
     glDepthMask(prevDepthWrite ? GL_TRUE : GL_FALSE);
-    if (prevBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
 }
 
 std::shared_ptr<Texture> TextRenderer::generateTextHeightMap(const std::string& text,
@@ -547,12 +532,7 @@ std::shared_ptr<Texture> TextRenderer::generateTextHeightMap(const std::string& 
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
     glGetIntegerv(GL_VIEWPORT, prevViewport);
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
-    const GLboolean prevBlend = glIsEnabled(GL_BLEND);
     const GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
-    GLint prevBlendSrc = GL_ONE;
-    GLint prevBlendDst = GL_ZERO;
-    glGetIntegerv(GL_BLEND_SRC_RGB, &prevBlendSrc);
-    glGetIntegerv(GL_BLEND_DST_RGB, &prevBlendDst);
 
     // Bind FBO for rendering (need bind for draw operations)
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -588,10 +568,7 @@ std::shared_ptr<Texture> TextRenderer::generateTextHeightMap(const std::string& 
     m_textShader.setMat4("u_projection", ortho);
     m_textShader.setMat4("u_model", glm::mat4(1.0f));
 
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_DEPTH_TEST);
-
     glBindVertexArray(m_vao);
 
     float cursorX = margin;
@@ -625,11 +602,12 @@ std::shared_ptr<Texture> TextRenderer::generateTextHeightMap(const std::string& 
         cursorX += static_cast<float>(glyph.advance) / 64.0f * scale;
     }
 
-    drawRuns(runs);
+    {
+        ScopedBlendState blendGuard{true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
+        drawRuns(runs);
+    }
 
     if (prevDepthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-    if (prevBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
-    glBlendFunc(static_cast<GLenum>(prevBlendSrc), static_cast<GLenum>(prevBlendDst));
     glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
     glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));

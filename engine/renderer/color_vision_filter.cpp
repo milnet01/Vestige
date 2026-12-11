@@ -2,16 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 /// @file color_vision_filter.cpp
-/// @brief CVD matrix lookup tables (Viénot/Brettel/Mollon 1999).
+/// @brief CVD matrix lookup tables (Machado, Oliveira & Fernandes 2009).
 #include "renderer/color_vision_filter.h"
 
 namespace Vestige
 {
 
 // GLM stores mat3 column-major: the nested initializer lists each
-// describe a column, not a row. Values below are transcribed from
-// Viénot/Brettel/Mollon 1999, Table 3 (dichromat projection matrices).
-// Rows in the paper are:
+// describe a column, not a row. Values below are the severity-1.0
+// protanomaly, deuteranomaly and tritanomaly matrices of Machado, Oliveira
+// & Fernandes 2009, Table 1, as published on the authors' page
+// (https://www.inf.ufrgs.br/~oliveira/pubs_files/CVD_Simulation/CVD_Simulation.html);
+// severity 1.0 is the dichromat case. Rows in the paper are:
 //     [ a b c ]
 //     [ d e f ]
 //     [ g h i ]
@@ -26,21 +28,21 @@ glm::mat3 colorVisionMatrix(ColorVisionMode mode)
 
         case ColorVisionMode::Protanopia:
             return glm::mat3(
-                {0.56667f, 0.55833f, 0.00000f},
-                {0.43333f, 0.44167f, 0.24167f},
-                {0.00000f, 0.00000f, 0.75833f});
+                { 0.152286f,  0.114503f, -0.003882f},
+                { 1.052583f,  0.786281f, -0.048116f},
+                {-0.204868f,  0.099216f,  1.051998f});
 
         case ColorVisionMode::Deuteranopia:
             return glm::mat3(
-                {0.62500f, 0.70000f, 0.00000f},
-                {0.37500f, 0.30000f, 0.30000f},
-                {0.00000f, 0.00000f, 0.70000f});
+                { 0.367322f,  0.280085f, -0.011820f},
+                { 0.860646f,  0.672501f,  0.042940f},
+                {-0.227968f,  0.047413f,  0.968881f});
 
         case ColorVisionMode::Tritanopia:
             return glm::mat3(
-                {0.95000f, 0.00000f, 0.00000f},
-                {0.05000f, 0.43333f, 0.47500f},
-                {0.00000f, 0.56667f, 0.52500f});
+                { 1.255528f, -0.078411f,  0.004733f},
+                {-0.076749f,  0.930809f,  0.691367f},
+                {-0.178779f,  0.147602f,  0.303900f});
     }
     return glm::mat3(1.0f);
 }

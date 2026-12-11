@@ -204,7 +204,7 @@ GLuint ParticleRenderer::getOrLoadTexture(const std::string& path)
     auto it = m_textureCache.find(path);
     if (it != m_textureCache.end())
     {
-        return it->second->getId();
+        return it->second ? it->second->getId() : 0;
     }
 
     // A scene's texturePath is root-relative (3D_E-0874); m_assetPath is the
@@ -212,7 +212,10 @@ GLuint ParticleRenderer::getOrLoadTexture(const std::string& path)
     auto tex = std::make_unique<Texture>();
     if (!tex->loadFromFile(AssetPath::resolve(m_assetPath, path).string(), true))  // Linear — particle textures are not sRGB
     {
+        // Cache the failure as a null entry, so later draws neither retry the
+        // load nor log the warning again.
         Logger::warning("Failed to load particle texture: " + path);
+        m_textureCache[path] = nullptr;
         return 0;
     }
 

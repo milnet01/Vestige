@@ -6,12 +6,12 @@
 ///
 /// Applies a 3x3 linear-RGB transform to post-tonemap color so users with
 /// red-green or blue-yellow dichromacy see the scene rendered through the
-/// same perceptual projection their eyes perform. Matrices are from
-/// Viénot, Brettel, and Mollon (1999), "Digital video colourmaps for
-/// checking the legibility of displays by dichromats", Color Research &
-/// Application 24(4):243-252 — the canonical game-accessibility reference
-/// (Unity, Unreal, and the IGDA GA-SIG recommendations all cite this
-/// dataset).
+/// same perceptual projection their eyes perform. Matrices are the
+/// severity-1.0 (dichromat) matrices of Machado, Oliveira, and Fernandes
+/// (2009), "A Physiologically-based Model for Simulation of Color Vision
+/// Deficiency", IEEE Transactions on Visualization and Computer Graphics
+/// 15(6):1291-1298. The model builds them from the spectra of the display's
+/// RGB primaries, so they act on linear RGB.
 ///
 /// Applied post-tonemap, pre-gamma — i.e., in the same linear-display-RGB
 /// space the tonemapped colour already occupies — so the matrix can be

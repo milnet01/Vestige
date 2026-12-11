@@ -248,7 +248,10 @@ void TreeRenderer::loadSpecies(const std::vector<TreeSpeciesConfig>& configs,
         if (pos != std::string::npos)
         {
             midPath.replace(pos, tag.size(), "_lod2");
-            if (fs::exists(midPath))
+            // The error_code overloads: a filesystem error (permission denied,
+            // say) skips the tier instead of throwing out of loadSpecies.
+            std::error_code ec;
+            if (fs::exists(midPath, ec))
             {
                 sp.lodMid = resources.loadModel(midPath);
                 if (sp.lodMid)
@@ -262,7 +265,8 @@ void TreeRenderer::loadSpecies(const std::vector<TreeSpeciesConfig>& configs,
         // of leaf cards with the atlas UVs baked in. Draw it as a mesh tier — its
         // baked UVs crop the atlas correctly (a flat card would show the whole
         // 3×3 view-grid at once). Config's billboardTexturePath is that glTF path.
-        if (!cfg.billboardTexturePath.empty() && fs::exists(cfg.billboardTexturePath))
+        std::error_code bbEc;
+        if (!cfg.billboardTexturePath.empty() && fs::exists(cfg.billboardTexturePath, bbEc))
         {
             sp.billboard = resources.loadModel(cfg.billboardTexturePath);
             if (sp.billboard)

@@ -142,9 +142,17 @@ void Texture::releaseGpuTexture()
     m_height = 0;
 }
 
-void Texture::createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum dataType,
+bool Texture::createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum dataType,
                               const void* pixels, std::size_t rowBytes)
 {
+    // Report and clear an older error, so the storage check below sees only
+    // this texture's.
+    for (GLenum err = glGetError(); err != GL_NO_ERROR; err = glGetError())
+    {
+        Logger::warning("Texture: GL error " + std::to_string(err)
+                        + " was pending before a texture upload");
+    }
+
     // Create texture with DSA (immutable storage)
     glCreateTextures(GL_TEXTURE_2D, 1, &m_textureId);
     m_contentId = nextContentId();
@@ -156,6 +164,18 @@ void Texture::createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum d
 
     glTextureStorage2D(m_textureId, computeMipLevels(m_width, m_height), internalFormat,
                        m_width, m_height);
+
+    // Without storage (GL_OUT_OF_MEMORY, for one) the texture samples black:
+    // report the load as failed so the caller falls back.
+    const GLenum storageError = glGetError();
+    if (storageError != GL_NO_ERROR)
+    {
+        Logger::error(storageError == GL_OUT_OF_MEMORY
+            ? std::string("Texture storage failed: out of GPU memory")
+            : "Texture storage failed: GL error " + std::to_string(storageError));
+        releaseGpuTexture();
+        return false;
+    }
 
     // Rows that are not a multiple of 4 bytes (3- or 1-channel data at most
     // widths) are misread at the default GL_UNPACK_ALIGNMENT of 4, which
@@ -175,6 +195,7 @@ void Texture::createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum d
 
     // A new texture starts trilinear; put back the mode chosen for this one.
     applyFilterMode();
+    return true;
 }
 
 bool Texture::loadFromFile(const std::string& filePath, bool linear)
@@ -218,11 +239,16 @@ bool Texture::loadFromFile(const std::string& filePath, bool linear)
         return false;
     }
 
-    createAndUpload(selectInternalFormat(channels, linear), dataFormatForChannels(channels),
-                    GL_UNSIGNED_BYTE, data,
-                    static_cast<std::size_t>(m_width) * static_cast<std::size_t>(channels));
+    const bool uploaded = createAndUpload(
+        selectInternalFormat(channels, linear), dataFormatForChannels(channels),
+        GL_UNSIGNED_BYTE, data,
+        static_cast<std::size_t>(m_width) * static_cast<std::size_t>(channels));
 
     stbi_image_free(data);
+    if (!uploaded)
+    {
+        return false;
+    }
 
     Logger::debug("Texture loaded: " + filePath + " ("
         + std::to_string(m_width) + "x" + std::to_string(m_height)
@@ -280,11 +306,16 @@ bool Texture::loadFromMemory(const unsigned char* compressedData, size_t dataSiz
         return false;
     }
 
-    createAndUpload(selectInternalFormat(channels, linear), dataFormatForChannels(channels),
-                    GL_UNSIGNED_BYTE, data,
-                    static_cast<std::size_t>(m_width) * static_cast<std::size_t>(channels));
+    const bool uploaded = createAndUpload(
+        selectInternalFormat(channels, linear), dataFormatForChannels(channels),
+        GL_UNSIGNED_BYTE, data,
+        static_cast<std::size_t>(m_width) * static_cast<std::size_t>(channels));
 
     stbi_image_free(data);
+    if (!uploaded)
+    {
+        return false;
+    }
 
     Logger::debug("Texture loaded from memory ("
         + std::to_string(m_width) + "x" + std::to_string(m_height)
@@ -325,8 +356,11 @@ bool Texture::loadFromMemory(const unsigned char* rawData, int width, int height
         std::memcpy(dstRow, srcRow, static_cast<size_t>(rowBytes));
     }
 
-    createAndUpload(selectInternalFormat(channels, linear), dataFormatForChannels(channels),
-                    GL_UNSIGNED_BYTE, flipped.data(), static_cast<std::size_t>(rowBytes));
+    if (!createAndUpload(selectInternalFormat(channels, linear), dataFormatForChannels(channels),
+                         GL_UNSIGNED_BYTE, flipped.data(), static_cast<std::size_t>(rowBytes)))
+    {
+        return false;
+    }
 
     Logger::debug("Texture loaded from raw data ("
         + std::to_string(m_width) + "x" + std::to_string(m_height)
@@ -415,8 +449,11 @@ bool Texture::loadFromExr(const std::string& filePath)
         return false;
 
     // HDR float RGBA: rows are always 4-byte aligned.
-    createAndUpload(GL_RGBA16F, GL_RGBA, GL_FLOAT, data.data(),
-                    static_cast<std::size_t>(m_width) * 4 * sizeof(float));
+    if (!createAndUpload(GL_RGBA16F, GL_RGBA, GL_FLOAT, data.data(),
+                         static_cast<std::size_t>(m_width) * 4 * sizeof(float)))
+    {
+        return false;
+    }
 
     Logger::debug("EXR texture loaded: " + filePath + " ("
         + std::to_string(m_width) + "x" + std::to_string(m_height)

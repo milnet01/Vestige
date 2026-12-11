@@ -31,7 +31,7 @@ uniform sampler3D u_lutTexture;        // Unit 13
 uniform float u_lutIntensity;
 
 // Accessibility: color-vision-deficiency simulation
-// (Viénot/Brettel/Mollon 1999 3x3 RGB projection)
+// (Machado, Oliveira & Fernandes 2009 severity-1.0 3x3 RGB matrix)
 uniform bool u_colorVisionEnabled;
 uniform mat3 u_colorVisionMatrix;
 

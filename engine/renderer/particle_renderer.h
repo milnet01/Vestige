@@ -107,7 +107,7 @@ private:
     /// overwrites one an earlier draw may still be reading (3D_E-1208).
     int m_instanceCursor = 0;
 
-    // Texture cache (path → GL texture ID)
+    // Texture cache (path → texture; a null entry is a failed load, not retried)
     std::unordered_map<std::string, std::unique_ptr<Texture>> m_textureCache;
 };
 

@@ -25,6 +25,30 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-11 Fixed — renderer and shader review findings, part 1 (review 2026-12-03, batch 7)
+
+- **Tree leaves no longer glow from behind after the sun has set**, as
+  grass and foliage already did (3D_E-1285).
+- **The colour-blindness preview uses the published Machado 2009 model**
+  instead of a widely copied approximation that was credited to another
+  paper (3D_E-1285).
+- **On-screen and 3D text no longer change how later drawing blends**:
+  every text path now puts back all four blend factors, and 3D text put
+  back none before (3D_E-1285).
+- **A particle texture that fails to load is tried once**, not again on
+  every frame with a new log warning (3D_E-1285).
+- **The lighting lookup table for reflections is built once** instead of
+  again for each sky (3D_E-1285).
+- **A texture or flower image the graphics card has no memory for now
+  fails cleanly** and keeps the old image, instead of drawing black while
+  the log says it loaded (3D_E-1285).
+- **A file-permission error in a tree folder skips that tree detail
+  level** instead of stopping the meadow from loading (3D_E-1285).
+- **GPU particle depth collision compares depths correctly**; nothing
+  switches it on yet (3D_E-1285, 3D_E-1004).
+- **The optimised Release build compiles again**: GCC's -O3 bounds check
+  failed on the point-shadow change signature (45df569).
+
 ### 2026-12-10 Changed — instanced draws stop rewriting one buffer spot, and point-light shadows skip work (review 2026-12-03, batch 6)
 
 - **Instanced draws each take their own part of the instance buffer**

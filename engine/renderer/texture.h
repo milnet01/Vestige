@@ -140,7 +140,9 @@ private:
     /// @param rowBytes Bytes in one row of @a pixels. Rows that are not a
     ///        multiple of 4 bytes are uploaded with GL_UNPACK_ALIGNMENT 1;
     ///        the default of 4 would shear them into diagonal bands.
-    void createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum dataType,
+    /// @return False, with no texture kept, when GL could not allocate the
+    ///         storage (out of GPU memory, for one).
+    bool createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum dataType,
                          const void* pixels, std::size_t rowBytes);
 
     /// @brief Sets the loaded texture's GL filtering to m_filterMode.
