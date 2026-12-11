@@ -9,16 +9,29 @@
 #include "test_helpers.h"
 
 #include "renderer/skybox.h"
+#include "core/logger.h"
 
 #include <gtest/gtest.h>
 
 #include <glad/gl.h>
 #include <stb_image_write.h>
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace Vestige::Test
 {
@@ -49,6 +62,42 @@ void removeAll(const std::vector<std::string>& paths)
     {
         std::filesystem::remove(p);
     }
+}
+
+std::vector<char> readAll(const std::string& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// Writes a 1x1 PNG whose header claims w x h. stb_image reads the size
+/// from the header and does not check chunk CRCs, so stbi_info reports
+/// w x h while a decode fails for want of pixel data.
+std::string writeFakeHeaderFace(const std::string& name, uint32_t w, uint32_t h)
+{
+    const std::string path = writeGreyFace(name, 1, 1, 7);
+    std::vector<char> bytes = readAll(path);
+    // Signature (8), IHDR length (4), "IHDR" (4), then width and height big-endian.
+    for (int i = 0; i < 4; ++i)
+    {
+        bytes[16 + i] = static_cast<char>((w >> (24 - 8 * i)) & 0xFF);
+        bytes[20 + i] = static_cast<char>((h >> (24 - 8 * i)) & 0xFF);
+    }
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    return path;
+}
+
+bool logHas(const std::string& needle)
+{
+    for (const auto& e : Logger::getEntries())
+    {
+        if (e.message.find(needle) != std::string::npos)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace
@@ -172,5 +221,136 @@ TEST_F(SkyboxCubemapLoadTest, FailedReloadKeepsThePreviousSky)
     removeAll(good);
     removeAll(bad);
 }
+
+// 3D_E-1380: a face whose header names a square larger than the caps is
+// refused from its header, before any decode.
+TEST_F(SkyboxCubemapLoadTest, OversizedFaceIsRefusedFromItsHeader)
+{
+    std::vector<std::string> faces;
+    for (int f = 0; f < 6; ++f)
+    {
+        faces.push_back(writeFakeHeaderFace("big" + std::to_string(f), 6000, 6000));
+    }
+
+    Logger::clearEntries();
+    Skybox skybox;
+    EXPECT_FALSE(skybox.loadCubemap(faces));
+    EXPECT_FALSE(skybox.hasTexture());
+    EXPECT_TRUE(logHas("is not square or is too large"))
+        << "the header size check did not refuse the face";
+    removeAll(faces);
+}
+
+// 3D_E-1380: a face whose header size differs from face 0's is refused by
+// the header pass; the decode never runs (this face could not be decoded).
+TEST_F(SkyboxCubemapLoadTest, DifferentHeaderSizeIsRefusedBeforeDecoding)
+{
+    std::vector<std::string> faces;
+    for (int f = 0; f < 6; ++f)
+    {
+        faces.push_back((f == 1)
+            ? writeFakeHeaderFace("hd" + std::to_string(f), kFaceW + 1, kFaceH + 1)
+            : writeGreyFace("hd" + std::to_string(f), kFaceW, kFaceH, 5));
+    }
+
+    Logger::clearEntries();
+    Skybox skybox;
+    EXPECT_FALSE(skybox.loadCubemap(faces));
+    EXPECT_TRUE(logHas("Cubemap face size differs from the first face"));
+    EXPECT_FALSE(logHas("Failed to load cubemap face"))
+        << "the header pass let the face through to a decode";
+    removeAll(faces);
+}
+
+#ifndef _WIN32
+namespace
+{
+
+/// Serves one payload per open of a FIFO, in order, so a file reads as one
+/// image to stbi_info and another to stbi_load. Each open is awaited until
+/// stop is set; the write end stays open until the reader closes, so the
+/// next payload reaches the next open and not the previous reader.
+void serveFifo(const std::string& path, std::vector<std::vector<char>> payloads,
+               const std::atomic<bool>& stop)
+{
+    for (const auto& payload : payloads)
+    {
+        int fd = -1;
+        while (fd < 0 && !stop.load())
+        {
+            fd = ::open(path.c_str(), O_WRONLY | O_NONBLOCK);
+            if (fd < 0)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+        if (fd < 0)
+        {
+            return;
+        }
+        ::fcntl(fd, F_SETFL, 0);
+        const ssize_t written = ::write(fd, payload.data(), payload.size());
+        (void)written;
+        pollfd pfd{fd, 0, 0};
+        while (!stop.load())
+        {
+            if (::poll(&pfd, 1, 5) > 0 && (pfd.revents & (POLLERR | POLLHUP)) != 0)
+            {
+                break;
+            }
+        }
+        ::close(fd);
+    }
+}
+
+}  // namespace
+
+// 3D_E-1380: a face that changes between the header read and the decode
+// must be refused, not stored at the decoded size the header checks never saw.
+TEST_F(SkyboxCubemapLoadTest, FaceDecodedAtAnotherSizeThanItsHeaderIsRefused)
+{
+    const std::string headerPng = writeGreyFace("fifo_hdr", kFaceW, kFaceH, 3);
+    const std::string decodePng = writeGreyFace("fifo_dec", kFaceW - 1, kFaceH - 1, 3);
+    // stdio asks a pipe for whole buffers and blocks until it has them, so
+    // each PNG is padded past what a read asks for (stb stops at IEND), and
+    // stays within the pipe's capacity so the write never blocks.
+    std::vector<std::vector<char>> payloads{readAll(headerPng), readAll(decodePng)};
+    for (auto& payload : payloads)
+    {
+        payload.resize(32768, 0);
+    }
+
+    std::vector<std::string> faces;
+    for (int f = 0; f < 6; ++f)
+    {
+        const std::string path = (std::filesystem::temp_directory_path()
+            / ("vestige_cube_fifo" + std::to_string(f) + "_"
+               + Testing::vestigeTestStamp())).string();
+        ASSERT_EQ(::mkfifo(path.c_str(), 0600), 0);
+        faces.push_back(path);
+    }
+
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> servers;
+    for (const auto& face : faces)
+    {
+        servers.emplace_back(serveFifo, face, payloads, std::cref(stop));
+    }
+
+    Skybox skybox;
+    const bool loaded = skybox.loadCubemap(faces);
+    stop.store(true);
+    for (auto& server : servers)
+    {
+        server.join();
+    }
+
+    EXPECT_FALSE(loaded) << "a face decoded at a size its header never named was stored";
+    EXPECT_FALSE(skybox.hasTexture());
+    removeAll(faces);
+    std::filesystem::remove(headerPng);
+    std::filesystem::remove(decodePng);
+}
+#endif
 
 }  // namespace Vestige::Test

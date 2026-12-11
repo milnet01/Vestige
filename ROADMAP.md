@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1386 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1387 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -15216,7 +15216,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1290] **Review 2026-12-03: 6 small code findings in the renderer and shaders (part 6 of 6).**
+- ✅ [3D_E-1290] **Review 2026-12-03: 6 small code findings in the renderer and shaders (part 6 of 6).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-687 — security hardening; fixed 2026-12-06 (git log --grep=C-687).
@@ -15241,6 +15241,9 @@ until every batch is done.
     a spike, build the mesh and size the targets during scene load.
     (Needs a run to settle: The mechanism holds: the mesh rebuild and
     planar-target resize happen on the first frame water ...)
+  C-687 already fixed by 3e566ca (logAndDrainGlErrors), C-688 by
+  146dec6; C-717 dormant MDI path kept with a comment saying why it is
+  off, follow-up 3D_E-1387. Folded in 3D_E-1380.
   **Layman:** Small code problems found in the renderer and shaders, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18443,12 +18446,15 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1380] **Cubemap load does not re-check the decoded size of face 0.**
+- ✅ [3D_E-1380] **Cubemap load does not re-check the decoded size of face 0.**
   Skybox::loadCubemap checks every header, then decodes face 0 and
   uses the decoded size for storage without comparing it to the header
   (the equirect path re-checks). Also, no test drives loadCubemap's
   own max-size branches, and the equal-size header check is not pinned
   (the decode check already caught it). Review lane on 3D_E-1288.
+  Closed in 3D_E-1290: face 0 decoded size re-checked against its header
+  (FIFO red/green test), header size cap and equal-size header checks
+  pinned by tests.
   **Layman:** A sky image swapped on disk while loading could slip past the size checks.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -18517,6 +18523,21 @@ until every batch is done.
   handler was removed (C-660). Needs a test that drives the loop step.
   **Layman:** Minimising the game window throws away its screen buffers, so restoring it rebuilds them all and may stutter.
   Kind: fix.
+  Source: full-review-2026-12-03.
+  Lanes: renderer.
+
+- 📋 [3D_E-1387] **Measure the meadow scene-draw count, then wire the multi-draw path if it pays.**
+  Renderer m_mdiEnabled stays false: nothing calls
+  MeshPool::registerMesh (Mesh::upload keeps no CPU copy), and the MDI
+  branch lacks skinning, per-batch light probes and single-draw motion
+  vectors. First read "Scene draws: N (M instanced)" from a frame-
+  diagnostics report in the meadow on a quiet machine: that is the most
+  MDI could save (terrain, vegetation, water and particles have their
+  own renderers). If worth it: register meshes on upload, rebuild the
+  pool on load or change, keep skinned and morphed batches on the old
+  path, add a setter. From C-717 (3D_E-1290).
+  **Layman:** A faster way to draw many objects at once is built but switched off; first count whether the meadow would gain, then finish it if so.
+  Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 

@@ -934,7 +934,12 @@ private:
     // pass, so the future caller is the per-instance compaction work, not E3.
     std::unique_ptr<MeshPool> m_meshPool;
     std::unique_ptr<IndirectBuffer> m_indirectBuffer;
-    bool m_mdiEnabled = false;  // Disabled until mesh pool is populated
+    // Off, with no setter: nothing registers meshes in m_meshPool (Mesh::upload
+    // keeps no CPU copy to append), and the MDI draw lacks the legacy path's
+    // skinning, per-batch light probes and single-draw motion vectors, so
+    // turning it on would draw wrongly, not faster. See the MDI branch in
+    // Renderer::renderScene.
+    bool m_mdiEnabled = false;
 
     // Color grading LUT
     std::unique_ptr<ColorGradingLut> m_colorGradingLut;

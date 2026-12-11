@@ -88,6 +88,8 @@ may change any interface without notice.
   about 17 MB saved in the default TAA mode, about 66 MB in SMAA mode, and
   TAA's motion buffer drops an unused depth buffer, about 8 MB more at
   1080p (3D_E-1289).
+- **A six-image sky whose first image changes size while it loads is
+  refused**, and the sky already shown is kept (3D_E-1290).
 - **The optimised Release build compiles again**: GCC's -O3 bounds check
   failed on the point-shadow change signature (45df569).
 

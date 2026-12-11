@@ -128,11 +128,11 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
 
     // Read every header before decoding anything: a small file can name any
     // size, and a cube map's faces must be square, equal and within GL's limit.
+    int firstW = 0;
+    int firstH = 0;
     {
         GLint maxCubeSize = 0;
         glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &maxCubeSize);
-        int firstW = 0;
-        int firstH = 0;
         for (size_t i = 0; i < faces.size(); ++i)
         {
             int headerW = 0;
@@ -171,6 +171,15 @@ bool Skybox::loadCubemap(const std::vector<std::string>& faces)
     if (!firstData)
     {
         Logger::error("Failed to load cubemap face: " + faces[0]);
+        return false;
+    }
+
+    // The file can change between the header read and the decode, so the
+    // decoded size must still be the one the header checks passed.
+    if (width != firstW || height != firstH)
+    {
+        Logger::error("Cubemap face decoded to a size other than its header: " + faces[0]);
+        stbi_image_free(firstData);
         return false;
     }
 
