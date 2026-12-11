@@ -2,150 +2,73 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_color_grading.cpp
-/// @brief Unit tests for color grading LUT math (neutral LUT, preset transforms, .cube parsing).
+/// @brief Unit tests for color grading LUT math (neutral LUT, preset
+///        transforms, .cube parsing through the real CubeLoader).
 #include "color_grading_test_helpers.h"
+#include "gl_test_fixture.h"
+#include "renderer/color_grading_lut.h"
 #include "renderer/color_grading_presets.h"
+#include "test_helpers.h"
+#include "utils/cube_loader.h"
 
+#include <glad/gl.h>
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
 
-#include <algorithm>
 #include <cmath>
-#include <sstream>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
 using namespace Vestige;
 
 // =============================================================================
-// Neutral LUT generation (mirroring ColorGradingLut::addGeneratedPreset with identity)
+// Neutral preset (the real ColorGradingLut preset 0, read back from the GPU)
 // =============================================================================
 
-// /test-audit 2026-05-17 Ts19-D6: canonical implementation now in
-// color_grading_test_helpers.h; this alias keeps existing call-sites
-// readable.
-static std::vector<unsigned char> generateNeutralLut(int size)
+class ColorGradingLutGlTest : public Vestige::Test::GLTestFixture {};
+
+// Lookup through the LUT is the shader's applyColorGradingLut, covered by
+// test_color_grading_parity.cpp.
+TEST_F(ColorGradingLutGlTest, NeutralPresetIsTheIdentityLut)
 {
-    return ::Vestige::Testing::makeNeutralLutBytes(size);
-}
+    ColorGradingLut lut;
+    lut.initialize();
+    ASSERT_EQ(lut.getCurrentPresetName(), "Neutral");
 
-TEST(ColorGradingTest, NeutralLutIdentity)
-{
-    auto data = generateNeutralLut(4);
-    // Corner (0,0,0) -> black
-    EXPECT_EQ(data[0], 0);
-    EXPECT_EQ(data[1], 0);
-    EXPECT_EQ(data[2], 0);
-    EXPECT_EQ(data[3], 255);
+    constexpr GLuint kUnit = 5;
+    lut.bind(kUnit);
+    GLint tex = 0;
+    glActiveTexture(GL_TEXTURE0 + kUnit);
+    glGetIntegerv(GL_TEXTURE_BINDING_3D, &tex);
+    glActiveTexture(GL_TEXTURE0);
+    ASSERT_NE(tex, 0);
+    const auto texId = static_cast<GLuint>(tex);
 
-    // Corner (3,3,3) -> white
-    size_t lastIdx = (3 * 4 * 4 + 3 * 4 + 3) * 4;
-    EXPECT_EQ(data[lastIdx + 0], 255);
-    EXPECT_EQ(data[lastIdx + 1], 255);
-    EXPECT_EQ(data[lastIdx + 2], 255);
-    EXPECT_EQ(data[lastIdx + 3], 255);
-}
+    GLint size = 0;
+    glGetTextureLevelParameteriv(texId, 0, GL_TEXTURE_WIDTH, &size);
+    ASSERT_EQ(size, 32);
+    std::vector<unsigned char> data(static_cast<size_t>(size * size * size) * 4);
+    glGetTextureImage(texId, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                      static_cast<GLsizei>(data.size()), data.data());
+    glBindTextureUnit(kUnit, 0);
 
-TEST(ColorGradingTest, NeutralLutSize)
-{
-    auto data = generateNeutralLut(4);
-    EXPECT_EQ(data.size(), static_cast<size_t>(4 * 4 * 4 * 4));
+    EXPECT_EQ(data, ::Vestige::Testing::makeNeutralLutBytes(size));
 
-    auto data32 = generateNeutralLut(32);
-    EXPECT_EQ(data32.size(), static_cast<size_t>(32 * 32 * 32 * 4));
-}
-
-TEST(ColorGradingTest, NeutralLutMidpoint)
-{
-    auto data = generateNeutralLut(32);
-    // Entry (15, 15, 15) should be ~mid-gray
-    size_t idx = (15 * 32 * 32 + 15 * 32 + 15) * 4;
-    // 15/31 * 255 = ~123.4 -> 123
-    EXPECT_NEAR(data[idx + 0], 123, 1);
-    EXPECT_NEAR(data[idx + 1], 123, 1);
-    EXPECT_NEAR(data[idx + 2], 123, 1);
-}
-
-// =============================================================================
-// LUT lookup math (mirroring shader with half-texel offset)
-// =============================================================================
-
-// /test-audit 2026-05-17 Ts19-D6: canonical implementation now in
-// color_grading_test_helpers.h.
-static glm::vec3 lutLookup(const std::vector<unsigned char>& data, int size,
-                            const glm::vec3& color)
-{
-    return ::Vestige::Testing::lutLookupNearest(data, size, color);
-}
-
-TEST(ColorGradingTest, LutLookupIdentity)
-{
-    auto neutral = generateNeutralLut(32);
-    // Black
-    glm::vec3 result = lutLookup(neutral, 32, glm::vec3(0.0f));
-    EXPECT_NEAR(result.r, 0.0f, 0.02f);
-    EXPECT_NEAR(result.g, 0.0f, 0.02f);
-    EXPECT_NEAR(result.b, 0.0f, 0.02f);
-
-    // White
-    result = lutLookup(neutral, 32, glm::vec3(1.0f));
-    EXPECT_NEAR(result.r, 1.0f, 0.02f);
-    EXPECT_NEAR(result.g, 1.0f, 0.02f);
-    EXPECT_NEAR(result.b, 1.0f, 0.02f);
-
-    // Mid-gray
-    result = lutLookup(neutral, 32, glm::vec3(0.5f));
-    EXPECT_NEAR(result.r, 0.5f, 0.02f);
-    EXPECT_NEAR(result.g, 0.5f, 0.02f);
-    EXPECT_NEAR(result.b, 0.5f, 0.02f);
-}
-
-TEST(ColorGradingTest, LutLookupClampsOutOfRange)
-{
-    auto neutral = generateNeutralLut(32);
-    // Values > 1.0 should clamp to 1.0
-    glm::vec3 result = lutLookup(neutral, 32, glm::vec3(2.0f, -0.5f, 1.5f));
-    EXPECT_NEAR(result.r, 1.0f, 0.02f);
-    EXPECT_NEAR(result.g, 0.0f, 0.02f);
-    EXPECT_NEAR(result.b, 1.0f, 0.02f);
-}
-
-// =============================================================================
-// LUT intensity blending (mirroring shader mix)
-// =============================================================================
-
-static glm::vec3 lutBlend(const glm::vec3& original, const glm::vec3& graded, float intensity)
-{
-    return glm::mix(original, graded, intensity);
-}
-
-TEST(ColorGradingTest, LutIntensityZeroIsPassthrough)
-{
-    glm::vec3 original(0.3f, 0.5f, 0.7f);
-    glm::vec3 graded(0.8f, 0.2f, 0.1f);
-    glm::vec3 result = lutBlend(original, graded, 0.0f);
-    EXPECT_FLOAT_EQ(result.r, original.r);
-    EXPECT_FLOAT_EQ(result.g, original.g);
-    EXPECT_FLOAT_EQ(result.b, original.b);
-}
-
-TEST(ColorGradingTest, LutIntensityOneIsFullGraded)
-{
-    glm::vec3 original(0.3f, 0.5f, 0.7f);
-    glm::vec3 graded(0.8f, 0.2f, 0.1f);
-    glm::vec3 result = lutBlend(original, graded, 1.0f);
-    EXPECT_FLOAT_EQ(result.r, graded.r);
-    EXPECT_FLOAT_EQ(result.g, graded.g);
-    EXPECT_FLOAT_EQ(result.b, graded.b);
-}
-
-TEST(ColorGradingTest, LutIntensityHalfIsBlend)
-{
-    glm::vec3 original(0.0f, 0.0f, 0.0f);
-    glm::vec3 graded(1.0f, 1.0f, 1.0f);
-    glm::vec3 result = lutBlend(original, graded, 0.5f);
-    EXPECT_FLOAT_EQ(result.r, 0.5f);
-    EXPECT_FLOAT_EQ(result.g, 0.5f);
-    EXPECT_FLOAT_EQ(result.b, 0.5f);
+    // Voxel (r,g,b) sits at ((b * N + g) * N + r) * 4 and holds (r,g,b)/(N-1).
+    const auto at = [&](int r, int g, int b)
+    {
+        return static_cast<size_t>((b * size + g) * size + r) * 4;
+    };
+    EXPECT_EQ(data[at(0, 0, 0) + 0], 0);
+    EXPECT_EQ(data[at(0, 0, 0) + 3], 255);
+    EXPECT_EQ(data[at(31, 31, 31) + 0], 255);
+    EXPECT_EQ(data[at(31, 31, 31) + 2], 255);
+    EXPECT_EQ(data[at(15, 15, 15) + 1], 123);  // 15/31 * 255 = 123.4
+    EXPECT_EQ(data[at(31, 0, 0) + 0], 255) << "red runs fastest";
+    EXPECT_EQ(data[at(31, 0, 0) + 2], 0);
 }
 
 // =============================================================================
@@ -198,152 +121,113 @@ TEST(ColorGradingTest, DesaturatedReducesSaturation)
 }
 
 // =============================================================================
-// .cube file parsing (mirroring CubeLoader::load)
+// .cube file parsing (real CubeLoader::load through a temp file)
 // =============================================================================
 
-// Minimal parser for test purposes (matches CubeLoader logic)
-struct TestCubeData
+namespace
 {
-    int size = 0;
-    std::vector<unsigned char> rgbaData;
-};
 
-static TestCubeData parseCubeString(const std::string& content)
+/// A per-test temp .cube path.
+std::string cubePath()
 {
-    TestCubeData result;
-    std::istringstream stream(content);
-
-    int lutSize = 0;
-    std::vector<glm::vec3> entries;
-    std::string line;
-
-    while (std::getline(stream, line))
-    {
-        if (line.empty() || line[0] == '#')
-        {
-            continue;
-        }
-        // rfind(x, 0) == 0 is the C++17-compatible equivalent of starts_with()
-        // — short-circuits at position 0 instead of scanning the whole string
-        // (cppcheck: stlIfStrFind).
-        if (line.rfind("LUT_3D_SIZE", 0) == 0)
-        {
-            std::istringstream iss(line.substr(12));
-            iss >> lutSize;
-            if (lutSize < 2 || lutSize > 128)
-            {
-                return TestCubeData{};
-            }
-            continue;
-        }
-        if (line.rfind("TITLE", 0) == 0 || line.rfind("DOMAIN", 0) == 0)
-        {
-            continue;
-        }
-        if (lutSize == 0)
-        {
-            continue;
-        }
-
-        std::istringstream iss(line);
-        float r, g, b;
-        if (!(iss >> r >> g >> b))
-        {
-            continue;
-        }
-        r = std::clamp(r, 0.0f, 1.0f);
-        g = std::clamp(g, 0.0f, 1.0f);
-        b = std::clamp(b, 0.0f, 1.0f);
-        entries.emplace_back(r, g, b);
-    }
-
-    if (lutSize == 0 || static_cast<int>(entries.size()) != lutSize * lutSize * lutSize)
-    {
-        return TestCubeData{};
-    }
-
-    result.size = lutSize;
-    result.rgbaData.resize(entries.size() * 4);
-    for (size_t i = 0; i < entries.size(); i++)
-    {
-        result.rgbaData[i * 4 + 0] = static_cast<unsigned char>(entries[i].r * 255.0f + 0.5f);
-        result.rgbaData[i * 4 + 1] = static_cast<unsigned char>(entries[i].g * 255.0f + 0.5f);
-        result.rgbaData[i * 4 + 2] = static_cast<unsigned char>(entries[i].b * 255.0f + 0.5f);
-        result.rgbaData[i * 4 + 3] = 255;
-    }
-    return result;
+    return (std::filesystem::temp_directory_path()
+            / ("vestige_color_grading_" + Testing::vestigeTestStamp() + ".cube")).string();
 }
 
-TEST(ColorGradingTest, CubeParserValidFile)
+/// Loads `content` through a temp .cube file that is removed afterwards.
+CubeData loadCube(const std::string& content)
 {
-    // A minimal 2x2x2 .cube file
-    std::string cube =
-        "LUT_3D_SIZE 2\n"
-        "0.0 0.0 0.0\n"
-        "1.0 0.0 0.0\n"
-        "0.0 1.0 0.0\n"
-        "1.0 1.0 0.0\n"
-        "0.0 0.0 1.0\n"
-        "1.0 0.0 1.0\n"
-        "0.0 1.0 1.0\n"
-        "1.0 1.0 1.0\n";
+    const std::string path = cubePath();
+    const Testing::ScopedTempFiles cleanup({path});
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << content;
+    }
+    return CubeLoader::load(path);
+}
 
-    auto data = parseCubeString(cube);
+const char* const kIdentityCube2 =
+    "LUT_3D_SIZE 2\n"
+    "0.0 0.0 0.0\n"
+    "1.0 0.0 0.0\n"
+    "0.0 1.0 0.0\n"
+    "1.0 1.0 0.0\n"
+    "0.0 0.0 1.0\n"
+    "1.0 0.0 1.0\n"
+    "0.0 1.0 1.0\n"
+    "1.0 1.0 1.0\n";
+
+}  // namespace
+
+TEST(ColorGradingTest, CubeLoaderValidFile)
+{
+    CubeData data = loadCube(std::string("TITLE \"identity\"\n") + kIdentityCube2);
     EXPECT_EQ(data.size, 2);
-    EXPECT_EQ(data.rgbaData.size(), static_cast<size_t>(2 * 2 * 2 * 4));
+    EXPECT_EQ(data.title, "identity");
+    ASSERT_EQ(data.rgbaData.size(), static_cast<size_t>(2 * 2 * 2 * 4));
 
     // First entry: (0,0,0) -> black
     EXPECT_EQ(data.rgbaData[0], 0);
     EXPECT_EQ(data.rgbaData[1], 0);
     EXPECT_EQ(data.rgbaData[2], 0);
+    EXPECT_EQ(data.rgbaData[3], 255);
 
     // Last entry: (1,1,1) -> white
     size_t last = (2 * 2 * 2 - 1) * 4;
     EXPECT_EQ(data.rgbaData[last + 0], 255);
     EXPECT_EQ(data.rgbaData[last + 1], 255);
     EXPECT_EQ(data.rgbaData[last + 2], 255);
+    EXPECT_EQ(data.rgbaData[last + 3], 255);
 }
 
-TEST(ColorGradingTest, CubeParserCommentSkip)
+TEST(ColorGradingTest, CubeLoaderCommentAndDomainLinesSkipped)
 {
-    std::string cube =
-        "# This is a comment\n"
-        "LUT_3D_SIZE 2\n"
-        "# Another comment\n"
-        "0.0 0.0 0.0\n"
-        "1.0 0.0 0.0\n"
-        "0.0 1.0 0.0\n"
-        "1.0 1.0 0.0\n"
-        "0.0 0.0 1.0\n"
-        "1.0 0.0 1.0\n"
-        "0.0 1.0 1.0\n"
-        "1.0 1.0 1.0\n";
-
-    auto data = parseCubeString(cube);
+    CubeData data = loadCube(
+        std::string("# This is a comment\n"
+                    "DOMAIN_MIN 0.0 0.0 0.0\n"
+                    "DOMAIN_MAX 1.0 1.0 1.0\n")
+        + kIdentityCube2);
     EXPECT_EQ(data.size, 2);
+    EXPECT_EQ(data.rgbaData.size(), static_cast<size_t>(2 * 2 * 2 * 4));
 }
 
-TEST(ColorGradingTest, CubeParserInvalidSize)
+TEST(ColorGradingTest, CubeLoaderRejectsSizeBelowTwo)
 {
-    std::string cube = "LUT_3D_SIZE 0\n";
-    auto data = parseCubeString(cube);
+    // A one-entry body would parse if size 1 were accepted.
+    EXPECT_EQ(loadCube("LUT_3D_SIZE 0\n").size, 0);
+    EXPECT_EQ(loadCube("LUT_3D_SIZE 1\n0.5 0.5 0.5\n").size, 0);
+}
+
+TEST(ColorGradingTest, CubeLoaderRejectsSizeAboveMax)
+{
+    CubeData data = loadCube("LUT_3D_SIZE 129\n0.0 0.0 0.0\n");
     EXPECT_EQ(data.size, 0);
+    EXPECT_TRUE(data.rgbaData.empty());
 }
 
-TEST(ColorGradingTest, CubeParserWrongEntryCount)
+TEST(ColorGradingTest, CubeLoaderRejectsMissingSize)
 {
-    std::string cube =
+    EXPECT_EQ(loadCube("0.0 0.0 0.0\n1.0 1.0 1.0\n").size, 0);
+}
+
+TEST(ColorGradingTest, CubeLoaderRejectsWrongEntryCount)
+{
+    CubeData data = loadCube(
         "LUT_3D_SIZE 2\n"
         "0.0 0.0 0.0\n"
-        "1.0 1.0 1.0\n";  // Only 2 entries, need 8
-
-    auto data = parseCubeString(cube);
+        "1.0 1.0 1.0\n");  // Only 2 entries, need 8
     EXPECT_EQ(data.size, 0);
+    EXPECT_TRUE(data.rgbaData.empty());
 }
 
-TEST(ColorGradingTest, CubeParserClampsValues)
+TEST(ColorGradingTest, CubeLoaderMissingFileReturnsEmpty)
 {
-    std::string cube =
+    EXPECT_EQ(CubeLoader::load(cubePath() + ".absent").size, 0);
+}
+
+TEST(ColorGradingTest, CubeLoaderClampsValues)
+{
+    CubeData data = loadCube(
         "LUT_3D_SIZE 2\n"
         "1.5 -0.5 0.5\n"
         "1.0 0.0 0.0\n"
@@ -352,13 +236,39 @@ TEST(ColorGradingTest, CubeParserClampsValues)
         "0.0 0.0 1.0\n"
         "1.0 0.0 1.0\n"
         "0.0 1.0 1.0\n"
-        "1.0 1.0 1.0\n";
-
-    auto data = parseCubeString(cube);
-    EXPECT_EQ(data.size, 2);
-    // First entry: 1.5 clamped to 1.0, -0.5 clamped to 0.0
+        "1.0 1.0 1.0\n");
+    ASSERT_EQ(data.size, 2);
+    // 1.5 clamps to 1.0, -0.5 clamps to 0.0, 0.5 maps to 128.
     EXPECT_EQ(data.rgbaData[0], 255);
     EXPECT_EQ(data.rgbaData[1], 0);
+    EXPECT_EQ(data.rgbaData[2], 128);
+}
+
+TEST(ColorGradingTest, CubeLoaderIdentityMatchesNeutralLutLayout)
+{
+    // A .cube body lists red fastest, then green, then blue: the same
+    // B-major layout the neutral LUT and the GPU upload use.
+    constexpr int kSize = 4;
+    std::string cube = "LUT_3D_SIZE 4\n";
+    for (int b = 0; b < kSize; ++b)
+    {
+        for (int g = 0; g < kSize; ++g)
+        {
+            for (int r = 0; r < kSize; ++r)
+            {
+                char line[128];
+                std::snprintf(line, sizeof(line), "%.9g %.9g %.9g\n",
+                              static_cast<double>(static_cast<float>(r) / (kSize - 1)),
+                              static_cast<double>(static_cast<float>(g) / (kSize - 1)),
+                              static_cast<double>(static_cast<float>(b) / (kSize - 1)));
+                cube += line;
+            }
+        }
+    }
+
+    CubeData data = loadCube(cube);
+    ASSERT_EQ(data.size, kSize);
+    EXPECT_EQ(data.rgbaData, ::Vestige::Testing::makeNeutralLutBytes(kSize));
 }
 
 // =============================================================================

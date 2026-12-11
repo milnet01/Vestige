@@ -13,17 +13,30 @@ using namespace Vestige;
 
 // --- extractFrustumPlanes tests ---
 
-TEST(FrustumTest, IdentityMatrixProducesValidPlanes)
+TEST(FrustumTest, IdentityMatrixGivesTheClipCubeFaces)
 {
-    // Identity VP = looking down -Z, clip space maps directly
-    glm::mat4 identity(1.0f);
-    auto planes = extractFrustumPlanes(identity);
+    // With an identity VP the frustum is the clip cube [-1, 1] on each axis,
+    // so each plane is one axis, facing inward, one unit from the origin.
+    const auto planes = extractFrustumPlanes(glm::mat4(1.0f));
 
-    // All 6 planes should have non-zero normals
-    for (const auto& p : planes)
+    EXPECT_EQ(planes[0], glm::vec4( 1.0f,  0.0f,  0.0f, 1.0f)) << "left";
+    EXPECT_EQ(planes[1], glm::vec4(-1.0f,  0.0f,  0.0f, 1.0f)) << "right";
+    EXPECT_EQ(planes[2], glm::vec4( 0.0f,  1.0f,  0.0f, 1.0f)) << "bottom";
+    EXPECT_EQ(planes[3], glm::vec4( 0.0f, -1.0f,  0.0f, 1.0f)) << "top";
+    EXPECT_EQ(planes[4], glm::vec4( 0.0f,  0.0f,  1.0f, 1.0f)) << "near";
+    EXPECT_EQ(planes[5], glm::vec4( 0.0f,  0.0f, -1.0f, 1.0f)) << "far";
+
+    const glm::vec3 half(0.1f);
+    EXPECT_TRUE(isAabbInFrustum(AABB{-half, half}, planes));
+    for (int axis = 0; axis < 3; ++axis)
     {
-        float normalLen = glm::length(glm::vec3(p));
-        EXPECT_GT(normalLen, 0.0f);
+        for (const float side : {-2.0f, 2.0f})
+        {
+            glm::vec3 centre(0.0f);
+            centre[axis] = side;
+            EXPECT_FALSE(isAabbInFrustum(AABB{centre - half, centre + half}, planes))
+                << "box past the clip cube on axis " << axis << " at " << side;
+        }
     }
 }
 
@@ -172,8 +185,3 @@ TEST(FrustumTest, OrthoShadowCascadeCullsOutsideCasters)
     AABB outsideBox = AABB::fromCenterSize(glm::vec3(50, 5, 0), glm::vec3(2.0f));
     EXPECT_FALSE(isAabbInFrustum(outsideBox, planes));
 }
-
-// Note: Mesh::upload() bounds computation is tested implicitly via
-// integration tests (the engine startup path constructs a Mesh and
-// queries getLocalBounds()). A unit test here would need an OpenGL
-// context, which the headless test runner does not provide.

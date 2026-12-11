@@ -17,7 +17,11 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <filesystem>
 #include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <process.h>
@@ -50,6 +54,65 @@ inline std::string vestigeTestStamp()
     }
     return stamp;
 }
+
+/// @brief A directory `<temp>/vestige_<area>_<stamp>`, emptied when made and
+///        removed when it goes out of scope, so a test that stops at a
+///        failed ASSERT still cleans up.
+class ScopedTempDir
+{
+public:
+    explicit ScopedTempDir(const std::string& area)
+        : m_path(std::filesystem::temp_directory_path()
+                 / ("vestige_" + area + "_" + vestigeTestStamp()))
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(m_path, ec);
+        std::filesystem::create_directories(m_path);
+    }
+
+    ~ScopedTempDir()
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(m_path, ec);
+    }
+
+    ScopedTempDir(const ScopedTempDir&) = delete;
+    ScopedTempDir& operator=(const ScopedTempDir&) = delete;
+
+    const std::filesystem::path& path() const { return m_path; }
+
+private:
+    std::filesystem::path m_path;
+};
+
+/// @brief Removes the files it holds when it goes out of scope, so a test
+///        that stops at a failed ASSERT still deletes them.
+class ScopedTempFiles
+{
+public:
+    ScopedTempFiles() = default;
+    explicit ScopedTempFiles(std::vector<std::string> paths)
+        : m_paths(std::move(paths))
+    {
+    }
+
+    ~ScopedTempFiles()
+    {
+        std::error_code ec;
+        for (const auto& path : m_paths)
+        {
+            std::filesystem::remove(path, ec);
+        }
+    }
+
+    ScopedTempFiles(const ScopedTempFiles&) = delete;
+    ScopedTempFiles& operator=(const ScopedTempFiles&) = delete;
+
+    void add(const std::string& path) { m_paths.push_back(path); }
+
+private:
+    std::vector<std::string> m_paths;
+};
 
 /// @brief Counts ring-buffer entries at @c LogLevel::Warning whose
 ///        message contains @a needle.

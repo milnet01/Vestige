@@ -37,86 +37,6 @@ TEST_F(BehaviorBlockTest, DefaultEmpty)
     EXPECT_EQ(block.speedKeyCount, 0);
 }
 
-TEST_F(BehaviorBlockTest, AddGravityBehavior)
-{
-    block.behaviors[0].type = ParticleBehaviorType::GRAVITY;
-    block.behaviors[0].params[0] = 0.0f;
-    block.behaviors[0].params[1] = -9.81f;
-    block.behaviors[0].params[2] = 0.0f;
-    block.behaviorCount = 1;
-
-    EXPECT_EQ(block.behaviorCount, 1);
-    EXPECT_EQ(block.behaviors[0].type, ParticleBehaviorType::GRAVITY);
-    EXPECT_FLOAT_EQ(block.behaviors[0].params[1], -9.81f);
-}
-
-TEST_F(BehaviorBlockTest, MultipleBehaviors)
-{
-    // Add gravity
-    block.behaviors[0].type = ParticleBehaviorType::GRAVITY;
-    block.behaviors[0].params[1] = -9.81f;
-
-    // Add drag
-    block.behaviors[1].type = ParticleBehaviorType::DRAG;
-    block.behaviors[1].params[0] = 0.5f;
-
-    // Add noise
-    block.behaviors[2].type = ParticleBehaviorType::NOISE;
-    block.behaviors[2].params[0] = 2.0f;  // frequency
-    block.behaviors[2].params[1] = 0.3f;  // amplitude
-
-    block.behaviorCount = 3;
-
-    EXPECT_EQ(block.behaviorCount, 3);
-    EXPECT_EQ(block.behaviors[1].type, ParticleBehaviorType::DRAG);
-    EXPECT_FLOAT_EQ(block.behaviors[2].params[0], 2.0f);
-}
-
-TEST_F(BehaviorBlockTest, ColorGradientStops)
-{
-    block.colorStopCount = 3;
-    block.colorStops[0] = glm::vec4(1, 1, 0, 1);   // Yellow
-    block.colorStopTimes[0] = 0.0f;
-    block.colorStops[1] = glm::vec4(1, 0.3f, 0, 1); // Orange
-    block.colorStopTimes[1] = 0.5f;
-    block.colorStops[2] = glm::vec4(0, 0, 0, 0);    // Black/transparent
-    block.colorStopTimes[2] = 1.0f;
-
-    EXPECT_EQ(block.colorStopCount, 3);
-    EXPECT_FLOAT_EQ(block.colorStopTimes[1], 0.5f);
-    EXPECT_FLOAT_EQ(block.colorStops[0].r, 1.0f);
-}
-
-TEST_F(BehaviorBlockTest, SizeOverLifetimeKeys)
-{
-    block.sizeKeyCount = 4;
-    block.sizeKeys[0] = 0.0f;
-    block.sizeKeyTimes[0] = 0.0f;
-    block.sizeKeys[1] = 1.0f;
-    block.sizeKeyTimes[1] = 0.2f;
-    block.sizeKeys[2] = 1.0f;
-    block.sizeKeyTimes[2] = 0.8f;
-    block.sizeKeys[3] = 0.0f;
-    block.sizeKeyTimes[3] = 1.0f;
-
-    EXPECT_EQ(block.sizeKeyCount, 4);
-    EXPECT_FLOAT_EQ(block.sizeKeys[1], 1.0f);
-}
-
-TEST_F(BehaviorBlockTest, MaxBehaviors)
-{
-    // Fill all 16 slots
-    for (int i = 0; i < 16; ++i)
-    {
-        block.behaviors[i].type = ParticleBehaviorType::GRAVITY;
-        block.behaviors[i].params[1] = -1.0f * (i + 1);
-    }
-    block.behaviorCount = 16;
-
-    EXPECT_EQ(block.behaviorCount, 16);
-    EXPECT_FLOAT_EQ(block.behaviors[15].params[1], -16.0f);
-}
-
 // ===========================================================================
 // EmissionParams tests
 // ===========================================================================
@@ -136,52 +56,6 @@ TEST_F(EmissionParamsTest, DefaultValues)
     EXPECT_FLOAT_EQ(params.startLifetimeMin, 1.0f);
     EXPECT_FLOAT_EQ(params.startLifetimeMax, 3.0f);
     EXPECT_FLOAT_EQ(params.startColor.a, 1.0f);
-}
-
-TEST_F(EmissionParamsTest, PointShape)
-{
-    params.shapeType = 0; // Point
-    EXPECT_EQ(params.shapeType, 0u);
-}
-
-TEST_F(EmissionParamsTest, SphereShape)
-{
-    params.shapeType = 1;
-    params.shapeRadius = 2.5f;
-    EXPECT_EQ(params.shapeType, 1u);
-    EXPECT_FLOAT_EQ(params.shapeRadius, 2.5f);
-}
-
-TEST_F(EmissionParamsTest, ConeShape)
-{
-    params.shapeType = 2;
-    params.shapeRadius = 0.5f;
-    params.shapeConeAngle = glm::radians(30.0f);
-    EXPECT_EQ(params.shapeType, 2u);
-    EXPECT_NEAR(params.shapeConeAngle, 0.5236f, 0.001f);
-}
-
-TEST_F(EmissionParamsTest, BoxShape)
-{
-    params.shapeType = 3;
-    params.shapeBoxSize = glm::vec3(2.0f, 1.0f, 3.0f);
-    EXPECT_EQ(params.shapeType, 3u);
-    EXPECT_FLOAT_EQ(params.shapeBoxSize.y, 1.0f);
-}
-
-TEST_F(EmissionParamsTest, CustomStartProperties)
-{
-    params.startLifetimeMin = 0.5f;
-    params.startLifetimeMax = 1.5f;
-    params.startSpeedMin = 2.0f;
-    params.startSpeedMax = 5.0f;
-    params.startSizeMin = 0.01f;
-    params.startSizeMax = 0.1f;
-    params.startColor = glm::vec4(1.0f, 0.5f, 0.0f, 0.8f);
-
-    EXPECT_FLOAT_EQ(params.startLifetimeMin, 0.5f);
-    EXPECT_FLOAT_EQ(params.startSpeedMax, 5.0f);
-    EXPECT_FLOAT_EQ(params.startColor.g, 0.5f);
 }
 
 // ===========================================================================
@@ -255,12 +129,8 @@ TEST_F(GPUParticleEmitterTest, AddBehavior)
     EXPECT_EQ(emitter.getBehaviorCount(), 2);
 }
 
-// Phase 10.9 Slice 18 Ts2 — pin the 16-slot behavior cap. The existing
-// `BehaviorBlockTest::MaxBehaviors` only exercises the raw BehaviorBlock
-// struct (populating 16 slots manually). It never tests that the
-// emitter's `addBehavior` REJECTS the 17th add. That cap lives in
-// `gpu_particle_emitter.cpp:113-119` and emits a Logger::warning on
-// over-capacity inputs.
+// Pins the 16-slot behavior cap: `addBehavior` rejects the 17th add and
+// emits a Logger::warning.
 TEST_F(GPUParticleEmitterTest, AddBehaviorRejects17thAdd_Ts2)
 {
     BehaviorParams gp;
@@ -388,7 +258,7 @@ TEST_F(GPUParticleEmitterTest, BuildBehaviorsFromConfig)
 
     // setConfig calls buildBehaviorsFromConfig internally
     // Should have gravity behavior
-    EXPECT_GE(emitter.getBehaviorCount(), 1);
+    EXPECT_EQ(emitter.getBehaviorCount(), 1);
 }
 
 TEST_F(GPUParticleEmitterTest, BuildBehaviorsNoGravityWhenZero)
@@ -464,7 +334,7 @@ TEST(GPUParticleBehaviorComposition, FireEffect)
     turbParams.values[1] = 1.5f;  // intensity
     emitter.addBehavior(ParticleBehaviorType::TURBULENCE, turbParams);
 
-    EXPECT_GE(emitter.getBehaviorCount(), 2); // gravity + turbulence
+    EXPECT_EQ(emitter.getBehaviorCount(), 2); // gravity + turbulence
     EXPECT_FALSE(emitter.needsSorting()); // ADDITIVE doesn't need sorting
 }
 
@@ -499,7 +369,7 @@ TEST(GPUParticleBehaviorComposition, SmokeEffect)
     emitter.addBehavior(ParticleBehaviorType::WIND, windParams);
 
     EXPECT_TRUE(emitter.needsSorting()); // ALPHA_BLEND needs sorting
-    EXPECT_GE(emitter.getBehaviorCount(), 3); // gravity + drag + wind
+    EXPECT_EQ(emitter.getBehaviorCount(), 3); // gravity + drag + wind
 }
 
 TEST(GPUParticleBehaviorComposition, SparkEffect)
@@ -523,7 +393,7 @@ TEST(GPUParticleBehaviorComposition, SparkEffect)
     groundParams.values[1] = 0.6f;   // Restitution
     emitter.addBehavior(ParticleBehaviorType::GROUND_PLANE, groundParams);
 
-    EXPECT_GE(emitter.getBehaviorCount(), 2); // gravity + ground
+    EXPECT_EQ(emitter.getBehaviorCount(), 2); // gravity + ground
 }
 
 TEST(GPUParticleBehaviorComposition, VortexEffect)

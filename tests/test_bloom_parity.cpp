@@ -5,28 +5,11 @@
 /// @brief CPU↔GPU numerical parity for bloom helpers in
 ///        `assets/shaders/bloom_downsample.frag.glsl`.
 ///
-/// `tests/test_bloom.cpp` reimplements `bt709Luminance` + `brightPass` in
-/// C++ and asserts against itself, with no link to the actual shader —
-/// the GLSL could be rewritten with wrong constants and the unit tests
-/// would stay green. This file closes that gap by extracting each helper
-/// from the production shader, running it via a 1×1 fragment-shader
-/// pass, and comparing to a CPU oracle implementing the same formula.
-///
-/// **Note** — `tests/test_bloom.cpp::brightPass` implements a *hard*
-/// threshold, while the production shader's bright-pass is *soft* (a
-/// quadratic knee across `threshold +/- knee`). The CPU helper there is
-/// historically wrong — separate finding, not actioned in this slice
-/// (per CLAUDE.md global rule 11 — stay in lane). This file's parity
-/// test for `softThreshold` uses a fresh CPU port that matches the
-/// shader, not the existing C++ helper.
-///
-/// That description said "a `contrib / (contrib + 1.0)` knee" until
-/// 3D_E-0638. It was not a knee — it saturated, so every luminance more
-/// than ~1 above the threshold bloomed identically. Worth noting HOW that
-/// survived: these ports are deliberate mirrors of the shader, so the
-/// parity test pins CPU and GPU to each OTHER and says nothing about
-/// whether the shared formula is right. It agreed with the defect
-/// perfectly. A parity test is not a correctness test.
+/// Each helper is extracted verbatim from the production shader, run via a
+/// 1×1 fragment-shader pass, and compared to a CPU oracle implementing the
+/// same formula. A parity test binds the shader to its oracle only, so
+/// `SoftThresholdScalesWithBrightness` asserts a property of the shader
+/// alone.
 
 #include "gl_test_fixture.h"
 #include "shader_parity_helpers.h"
@@ -36,6 +19,8 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace Vestige::Test
 {
@@ -43,9 +28,17 @@ namespace Vestige::Test
 namespace
 {
 
-// CPU oracles — formula-identical to the post-refactor
-// bloom_downsample.frag.glsl helpers. Independent of the (historically
-// wrong) brightPass() in tests/test_bloom.cpp.
+// CPU oracles — formula-identical to the bloom_downsample.frag.glsl helpers.
+
+/// Tolerance of `ulps` units in the last place of `expected`, never below
+/// `absFloor`. Hardware GLSL allows a few ULP per divide, so a fixed absolute
+/// epsilon is too tight for large outputs and too loose for small ones.
+float ulpTolerance(float expected, int ulps, float absFloor)
+{
+    const float mag = std::fabs(expected);
+    const float ulp = std::nextafter(mag, std::numeric_limits<float>::infinity()) - mag;
+    return std::max(absFloor, static_cast<float>(ulps) * ulp);
+}
 
 float bt709Luminance_cpu(glm::vec3 color)
 {
@@ -199,9 +192,10 @@ TEST_F(BloomParityTest, SoftThresholdMatchesCpuAcrossLumaBands)
         glm::vec4 gpu = prog.run({{"u_color", c.color}, {"u_threshold", c.threshold}});
         glm::vec3 cpu = softThreshold_cpu(c.color, c.threshold);
 
-        EXPECT_NEAR(gpu.r, cpu.x, 1e-5f) << c.name << ".r";
-        EXPECT_NEAR(gpu.g, cpu.y, 1e-5f) << c.name << ".g";
-        EXPECT_NEAR(gpu.b, cpu.z, 1e-5f) << c.name << ".b";
+        // Two divides plus a clamp/square chain: 16 ULP, 1e-5 floor near zero.
+        EXPECT_NEAR(gpu.r, cpu.x, ulpTolerance(cpu.x, 16, 1e-5f)) << c.name << ".r";
+        EXPECT_NEAR(gpu.g, cpu.y, ulpTolerance(cpu.y, 16, 1e-5f)) << c.name << ".g";
+        EXPECT_NEAR(gpu.b, cpu.z, ulpTolerance(cpu.z, 16, 1e-5f)) << c.name << ".b";
     }
 }
 

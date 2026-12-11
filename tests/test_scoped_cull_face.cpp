@@ -115,10 +115,14 @@ TEST_F(ScopedCullFaceTest, RestorePreservesCallerDisabledState_R4)
 
 TEST_F(ScopedCullFaceTest, NestedGuardsRestoreInLifo_R4)
 {
-    // Same nesting contract pinned for ScopedShadowDepthState in R3.
+    // Same nesting contract pinned for ScopedShadowDepthState in R3. Each
+    // guard sees a different prior state, so a snapshot shared between
+    // guards would restore the wrong one.
+    RecordingCullIo::savedReturn = {true};
     {
         ScopedCullFaceImpl<RecordingCullIo> outer(false);
         EXPECT_EQ(m_trace.size(), 2u);
+        RecordingCullIo::savedReturn = {false};
         {
             ScopedCullFaceImpl<RecordingCullIo> inner(true);
             EXPECT_EQ(m_trace.size(), 4u);
@@ -126,8 +130,10 @@ TEST_F(ScopedCullFaceTest, NestedGuardsRestoreInLifo_R4)
         EXPECT_EQ(m_trace.size(), 5u);
         ASSERT_GE(m_trace.size(), 5u);
         EXPECT_EQ(m_trace[4], "restore");
+        EXPECT_FALSE(RecordingCullIo::restored.enabled) << "inner restored the outer snapshot";
     }
     EXPECT_EQ(m_trace.size(), 6u);
     ASSERT_GE(m_trace.size(), 6u);
     EXPECT_EQ(m_trace[5], "restore");
+    EXPECT_TRUE(RecordingCullIo::restored.enabled) << "outer restored the inner snapshot";
 }

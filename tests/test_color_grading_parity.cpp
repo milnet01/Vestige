@@ -173,6 +173,16 @@ TEST_F(ColorGradingParityTest, IdentityLutAtVoxelCentresMatchesCpuLookup)
         EXPECT_NEAR(gpu.b, in.z, 5e-3f) << "identity round-trip: b";
     }
 
+    // Input outside [0, 1] reads the LUT's edge.
+    const glm::vec4 clamped = prog.run({
+        {"u_color",     glm::vec3(2.0f, -0.5f, 1.5f)},
+        {"u_intensity", 1.0f},
+        {"u_lut",       1},
+    });
+    EXPECT_NEAR(clamped.r, 1.0f, 5e-3f) << "above 1 must clamp to 1";
+    EXPECT_NEAR(clamped.g, 0.0f, 5e-3f) << "below 0 must clamp to 0";
+    EXPECT_NEAR(clamped.b, 1.0f, 5e-3f) << "above 1 must clamp to 1";
+
     glBindTexture(GL_TEXTURE_3D, 0);
     // lutTex frees itself when it leaves scope.
 }

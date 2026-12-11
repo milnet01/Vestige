@@ -134,22 +134,6 @@ TEST_F(ScopedShadowDepthStateTest, DestructionCallsRestoreWithSavedState_R3)
     EXPECT_FALSE(RecordingIo::restored.depthClamp);
 }
 
-TEST_F(ScopedShadowDepthStateTest, RestoreFiresEvenOnEarlyScopeExit_R3)
-{
-    bool reachedAfter = false;
-    {
-        ScopedShadowDepthStateImpl<RecordingIo> guard;
-        // No early-return here, but the RAII contract is that any exit
-        // path triggers the dtor — pin it so a future refactor that
-        // adds early returns can't accidentally bypass restore.
-        reachedAfter = true;
-    }
-
-    EXPECT_TRUE(reachedAfter);
-    ASSERT_FALSE(m_trace.empty());
-    EXPECT_EQ(m_trace.back(), "restore");
-}
-
 TEST_F(ScopedShadowDepthStateTest, RestorePreservesClipDistance0OffState_R3)
 {
     // Caller previously had GL_CLIP_DISTANCE0 disabled — the most
@@ -205,20 +189,29 @@ TEST_F(ScopedShadowDepthStateTest, NestedGuardsRestoreInLifo_R3)
     // the asserts, the subsequent `m_trace[4]` / `m_trace[5]`
     // accesses dereference past `end()` and SEGV inside gtest's
     // failure-message formatter.
+    //
+    // Each guard sees a different prior state, so a snapshot shared
+    // between guards would restore the wrong one.
+    RecordingIo::savedReturn = {true, false};
     {
         ScopedShadowDepthStateImpl<RecordingIo> outer;
         EXPECT_EQ(m_trace.size(), 2u);
+        RecordingIo::savedReturn = {false, true};
         {
             ScopedShadowDepthStateImpl<RecordingIo> inner;
             EXPECT_EQ(m_trace.size(), 4u);
         }
-        // Inner dtor fired.
+        // Inner dtor fired with the inner snapshot.
         EXPECT_EQ(m_trace.size(), 5u);
         ASSERT_GE(m_trace.size(), 5u);
         EXPECT_EQ(m_trace[4], "restore");
+        EXPECT_FALSE(RecordingIo::restored.clipDistance0) << "inner restored the outer snapshot";
+        EXPECT_TRUE(RecordingIo::restored.depthClamp) << "inner restored the outer snapshot";
     }
-    // Outer dtor fired.
+    // Outer dtor fired with the outer snapshot.
     EXPECT_EQ(m_trace.size(), 6u);
     ASSERT_GE(m_trace.size(), 6u);
     EXPECT_EQ(m_trace[5], "restore");
+    EXPECT_TRUE(RecordingIo::restored.clipDistance0) << "outer restored the inner snapshot";
+    EXPECT_FALSE(RecordingIo::restored.depthClamp) << "outer restored the inner snapshot";
 }

@@ -12,16 +12,57 @@
 /// "probe lighting" was one colour everywhere.
 ///
 /// No test here can build a Renderer (it needs a window and a GL context with
-/// the whole asset set), so this reads the source: no `u_view` uniform may be
-/// set from the camera's own view matrix. `m_lastView` equals the camera's view
-/// whenever there is no override, so nothing legitimate is ruled out.
+/// the whole asset set), so this reads the source: every `u_view` uniform must
+/// be set from `m_lastView`. `m_lastView` equals the camera's view whenever
+/// there is no override, so nothing legitimate is ruled out.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+
+namespace
+{
+
+/// The text between the first comma after `"u_view"` and the call's closing
+/// parenthesis, read across lines and without whitespace.
+std::string uViewArgument(const std::string& source, std::size_t at)
+{
+    std::size_t pos = source.find(',', at);
+    if (pos == std::string::npos)
+    {
+        return {};
+    }
+    std::string arg;
+    int depth = 0;
+    for (++pos; pos < source.size(); ++pos)
+    {
+        const char c = source[pos];
+        if (c == '(')
+        {
+            ++depth;
+        }
+        else if (c == ')')
+        {
+            if (depth == 0)
+            {
+                break;
+            }
+            --depth;
+        }
+        if (c != ' ' && c != '\n' && c != '\r' && c != '\t')
+        {
+            arg += c;
+        }
+    }
+    return arg;
+}
+
+} // namespace
 
 TEST(RendererViewOverride, NoDrawPathTakesItsViewFromTheCamera)
 {
@@ -29,21 +70,19 @@ TEST(RendererViewOverride, NoDrawPathTakesItsViewFromTheCamera)
         std::filesystem::path(VESTIGE_SHADER_DIR) / ".." / ".." / "engine" / "renderer" / "renderer.cpp";
     std::ifstream in(source);
     ASSERT_TRUE(in.good()) << "cannot open " << source;
+    std::stringstream text;
+    text << in.rdbuf();
+    const std::string code = text.str();
 
-    std::string line;
-    int lineNumber = 0;
+    const std::string call = "setMat4(\"u_view\"";
     int uViewSets = 0;
-    while (std::getline(in, line))
+    for (std::size_t at = code.find(call); at != std::string::npos; at = code.find(call, at + 1))
     {
-        ++lineNumber;
-        if (line.find("setMat4(\"u_view\"") == std::string::npos)
-        {
-            continue;
-        }
         ++uViewSets;
-        EXPECT_EQ(line.find("camera.getViewMatrix()"), std::string::npos)
-            << "renderer.cpp:" << lineNumber << " sets u_view from the camera, which ignores a "
-            << "capture's view override: " << line;
+        const auto lineNumber = std::count(code.begin(), code.begin() + static_cast<std::ptrdiff_t>(at), '\n') + 1;
+        EXPECT_EQ(uViewArgument(code, at), "m_lastView")
+            << "renderer.cpp:" << lineNumber << " sets u_view from something other than "
+            << "m_lastView, which ignores a capture's view override";
     }
     // The anchor is real: if the uniform is renamed this test must not pass by finding nothing.
     EXPECT_GT(uViewSets, 0) << "no u_view uniform found in " << source;

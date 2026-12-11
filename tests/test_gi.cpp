@@ -173,6 +173,16 @@ TEST(GiReprojection, ReadsAtPreviousFrameCoordNotIndex)
 
     EXPECT_GT(glm::length(r.historyUvw - ownCoord), 1e-3f)
         << "reprojected coord must differ from the froxel index coord under camera motion";
+
+    // The coord is where the previous camera saw the point: its window
+    // position through the previous view, and its slice from its depth along
+    // the previous view axis.
+    const glm::vec3 window = glm::project(world, prevView, proj, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+    const glm::mat4 prevCamera = glm::inverse(prevView);
+    const float prevDepth = glm::dot(world - glm::vec3(prevCamera[3]), -glm::vec3(prevCamera[2]));
+    EXPECT_NEAR(r.historyUvw.x, window.x, 1e-4f);
+    EXPECT_NEAR(r.historyUvw.y, window.y, 1e-4f);
+    EXPECT_NEAR(r.historyUvw.z, giVolumetricSliceCoord(prevDepth, cfg.near, cfg.far), 1e-4f);
 }
 
 // A froxel whose reprojection lands outside the previous frustum reads COLD

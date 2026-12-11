@@ -11,6 +11,7 @@
 #include "renderer/subsurface_math.h"
 #include "utils/material_library.h"
 #include "resource/resource_manager.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 
@@ -56,10 +57,8 @@ TEST(SubsurfaceMaterial, ScalarsClampColorDoesNot)
 
 TEST(SubsurfaceMaterial, JsonRoundTripPreservesFields)
 {
-    namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "vestige_sss_roundtrip";
-    fs::remove_all(dir);
-    fs::create_directories(dir);
+    const Testing::ScopedTempDir scratch("sss_roundtrip");
+    const std::filesystem::path& dir = scratch.path();
 
     ResourceManager resources;  // no textures on this material ⇒ no GL calls
 
@@ -75,16 +74,13 @@ TEST(SubsurfaceMaterial, JsonRoundTripPreservesFields)
     EXPECT_FLOAT_EQ(dst.getSubsurfaceStrength(), 0.7f);
     EXPECT_EQ(dst.getSubsurfaceColor(), glm::vec3(1.5f, 0.4f, 0.3f));
     EXPECT_FLOAT_EQ(dst.getSubsurfaceThickness(), 0.2f);
-
-    fs::remove_all(dir);
 }
 
 TEST(SubsurfaceMaterial, OldJsonWithoutKeysLoadsDefaults)
 {
-    namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "vestige_sss_olddefaults";
-    fs::remove_all(dir);
-    fs::create_directories(dir / "materials");
+    const Testing::ScopedTempDir scratch("sss_olddefaults");
+    const std::filesystem::path& dir = scratch.path();
+    std::filesystem::create_directories(dir / "materials");
 
     // A pre-R3 PBR material file with no subsurface keys.
     std::ofstream(dir / "materials" / "old.json") << R"({"type":"PBR","albedo":[0.8,0.8,0.8]})";
@@ -95,8 +91,6 @@ TEST(SubsurfaceMaterial, OldJsonWithoutKeysLoadsDefaults)
     EXPECT_FLOAT_EQ(dst.getSubsurfaceStrength(), 0.0f);
     EXPECT_EQ(dst.getSubsurfaceColor(), glm::vec3(1.0f, 1.0f, 1.0f));
     EXPECT_FLOAT_EQ(dst.getSubsurfaceThickness(), 0.5f);
-
-    fs::remove_all(dir);
 }
 
 // ---------------------------------------------------------------------------

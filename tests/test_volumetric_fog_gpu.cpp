@@ -25,6 +25,7 @@
 
 #include "gl_test_fixture.h"
 #include "shader_parity_helpers.h"
+#include "test_helpers.h"
 
 #include "renderer/shader.h"
 #include "renderer/volumetric_fog.h"
@@ -436,7 +437,8 @@ TEST_F(VolumetricFogGpuTest, CsmShadowGatesSunInscatter)
 
 // 3D_E-0874 lane-04: a cascade count past the shader's four slots must not
 // index past them. With no split reached, the shader falls back to the last
-// cascade, which must be slot 3, not slot count - 1.
+// cascade, which must be slot 3, not slot count - 1. Only slot 3 shadows, so
+// a fall back to any other slot leaves the column lit.
 TEST_F(VolumetricFogGpuTest, CascadeCountPastFourUsesTheFourthSlot)
 {
     const FroxelGridConfig g = smallGrid();
@@ -446,6 +448,8 @@ TEST_F(VolumetricFogGpuTest, CascadeCountPastFourUsesTheFourthSlot)
 
     glm::mat4 collapse(0.0f);  // every point to clip (0,0,0,1); see above
     collapse[3][3] = 1.0f;
+    glm::mat4 lit = collapse;  // every point to clip z = -1: depth 0, never behind the occluder
+    lit[3][2] = -1.0f;
 
     VolumetricFogPass::FrameParams p;
     p.scattering  = glm::vec3(0.5f, 0.4f, 0.3f);
@@ -457,7 +461,7 @@ TEST_F(VolumetricFogGpuTest, CascadeCountPastFourUsesTheFourthSlot)
     for (size_t i = 0; i < 4; ++i)
     {
         p.csmCascadeSplits[i]      = 0.0f;  // no froxel is nearer: last cascade
-        p.csmLightSpaceMatrices[i] = collapse;
+        p.csmLightSpaceMatrices[i] = (i == 3) ? collapse : lit;
     }
     p.invView      = glm::mat4(1.0f);
     p.csmDepthBias = 0.0015f;
@@ -577,12 +581,16 @@ TEST_F(VolumetricFogGpuTest, OverCapVolumesAreDroppedNoCrash)
         v.edgeSoftness = 0.0f;
         v.density      = 0.01f;
     }
+    Logger::clearEntries();
     pass.dispatch(p); // must clamp + log once, not crash or read OOB
+    pass.dispatch(p);
     const auto px = readbackRGBA(pass.integratedTexture(), g);
     for (float f : px)
     {
         EXPECT_TRUE(std::isfinite(f));
     }
+    EXPECT_EQ(Testing::countWarningsContaining("fog volumes exceed cap"), 1u)
+        << "the dropped volumes must be logged once, not every frame";
 }
 
 // =============================================================================

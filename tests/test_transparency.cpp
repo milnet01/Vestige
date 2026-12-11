@@ -2,41 +2,21 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_transparency.cpp
-/// @brief Unit tests for transparency / alpha blending (alpha mode, cutoff, sorting).
+/// @brief Transparency / alpha blending: material alpha state, the renderer's
+///        back-to-front sort, and the shadow shader's `shadowAlphaCutout`
+///        extracted and run on the GPU.
+#include "gl_test_fixture.h"
+#include "renderer/material.h"
+#include "renderer/transparent_sort.h"
+#include "scene/scene.h"
+#include "shader_parity_helpers.h"
+
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
-#include "renderer/material.h"
-
-#include <algorithm>
+#include <string>
 #include <vector>
-
-// --- Back-to-front sort helper (mirroring renderer implementation) ---
-
-struct TransparentItem
-{
-    glm::vec3 position;
-    float distanceToCamera;
-};
-
-static void sortBackToFront(std::vector<TransparentItem>& items, const glm::vec3& cameraPos)
-{
-    for (auto& item : items)
-    {
-        item.distanceToCamera = glm::length(item.position - cameraPos);
-    }
-    std::sort(items.begin(), items.end(), [](const TransparentItem& a, const TransparentItem& b)
-    {
-        return a.distanceToCamera > b.distanceToCamera;  // Farthest first
-    });
-}
-
-// --- Alpha discard logic (mirroring shader implementation) ---
-
-static bool shouldDiscard(float alpha, float cutoff)
-{
-    return alpha < cutoff;
-}
 
 // =============================================================================
 // AlphaMode default tests
@@ -130,42 +110,61 @@ TEST(TransparencyTest, BaseColorAlphaClampHigh)
 }
 
 // =============================================================================
-// Back-to-front sort tests
+// Back-to-front sort (the renderer's blended-pass order)
 // =============================================================================
 
-TEST(TransparencyTest, BackToFrontSortFarthestFirst)
+TEST(TransparencyTest, SortBackToFrontPutsTheFarthestFirst)
 {
-    glm::vec3 cameraPos(0.0f, 0.0f, 0.0f);
-    std::vector<TransparentItem> items = {
-        {glm::vec3(0.0f, 0.0f, -1.0f), 0.0f},   // Near
-        {glm::vec3(0.0f, 0.0f, -10.0f), 0.0f},  // Far
-        {glm::vec3(0.0f, 0.0f, -5.0f), 0.0f},   // Mid
+    const glm::vec3 camPos(0.0f, 0.0f, 1.0f);
+    // Distances from the camera: 3, 11 and sqrt(10) (off to the side).
+    const glm::vec3 positions[] = {
+        {0.0f, 0.0f, -2.0f}, {0.0f, 0.0f, -10.0f}, {3.0f, 0.0f, 0.0f}};
+    std::vector<Vestige::SceneRenderData::RenderItem> items(3);
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        items[i].worldMatrix = glm::translate(glm::mat4(1.0f), positions[i]);
+        items[i].entityId = static_cast<uint32_t>(i);
+    }
+
+    Vestige::sortBackToFront(items, camPos);
+
+    EXPECT_EQ(items[0].entityId, 1u);
+    EXPECT_EQ(items[1].entityId, 2u);
+    EXPECT_EQ(items[2].entityId, 0u);
+}
+
+// =============================================================================
+// Alpha cutout (shadow_depth.frag.glsl::shadowAlphaCutout)
+// =============================================================================
+
+class AlphaCutoutShaderTest : public Vestige::Test::GLTestFixture {};
+
+TEST_F(AlphaCutoutShaderTest, DiscardsOnlyMaskFragmentsBelowTheCutoff)
+{
+    const std::string fnSrc = Vestige::Test::extractGlslFunction(
+        Vestige::Test::readShaderFile("shadow_depth.frag.glsl"), "shadowAlphaCutout");
+    ASSERT_FALSE(fnSrc.empty());
+
+    Vestige::Test::ShaderProgram prog(
+        "#version 450 core\n"
+        "layout(location = 0) out vec4 outColor;\n"
+        "uniform float u_alpha;\n"
+        "uniform float u_cutoff;\n"
+        "uniform int   u_mask;\n"
+        + fnSrc +
+        "void main() {\n"
+        "    bool cut = shadowAlphaCutout(u_alpha, u_mask != 0, u_cutoff);\n"
+        "    outColor = vec4(cut ? 1.0 : 0.0, 0.0, 0.0, 1.0);\n"
+        "}\n");
+    ASSERT_TRUE(prog.valid());
+
+    auto cutOut = [&](float alpha, float cutoff, int mask)
+    {
+        return prog.run({{"u_alpha", alpha}, {"u_cutoff", cutoff}, {"u_mask", mask}}).r > 0.5f;
     };
 
-    sortBackToFront(items, cameraPos);
-
-    // Farthest should be first
-    EXPECT_FLOAT_EQ(items[0].distanceToCamera, 10.0f);
-    EXPECT_FLOAT_EQ(items[1].distanceToCamera, 5.0f);
-    EXPECT_FLOAT_EQ(items[2].distanceToCamera, 1.0f);
-}
-
-// =============================================================================
-// Alpha discard tests
-// =============================================================================
-
-TEST(TransparencyTest, AlphaDiscardBelowCutoff)
-{
-    EXPECT_TRUE(shouldDiscard(0.3f, 0.5f));
-}
-
-TEST(TransparencyTest, AlphaDiscardAtCutoffKeeps)
-{
-    // At cutoff: alpha (0.5) is NOT less than cutoff (0.5), so keep
-    EXPECT_FALSE(shouldDiscard(0.5f, 0.5f));
-}
-
-TEST(TransparencyTest, AlphaDiscardAboveCutoffKeeps)
-{
-    EXPECT_FALSE(shouldDiscard(0.8f, 0.5f));
+    EXPECT_TRUE(cutOut(0.3f, 0.5f, 1))  << "below the cutoff is discarded";
+    EXPECT_FALSE(cutOut(0.5f, 0.5f, 1)) << "alpha equal to the cutoff is kept";
+    EXPECT_FALSE(cutOut(0.8f, 0.5f, 1)) << "above the cutoff is kept";
+    EXPECT_FALSE(cutOut(0.3f, 0.5f, 0)) << "outside MASK mode nothing is discarded";
 }

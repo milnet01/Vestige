@@ -56,14 +56,6 @@ std::string writeGreyFace(const std::string& name, int w, int h, uint8_t base)
     return path;
 }
 
-void removeAll(const std::vector<std::string>& paths)
-{
-    for (const auto& p : paths)
-    {
-        std::filesystem::remove(p);
-    }
-}
-
 std::vector<char> readAll(const std::string& path)
 {
     std::ifstream in(path, std::ios::binary);
@@ -112,6 +104,7 @@ TEST_F(SkyboxCubemapLoadTest, GreyFacesReadBackAsGrey)
         faces.push_back(writeGreyFace("f" + std::to_string(f), kFaceW, kFaceH,
                                       static_cast<uint8_t>(10 + f * 20)));
     }
+    const Testing::ScopedTempFiles cleanup(faces);
 
     Skybox skybox;
     ASSERT_TRUE(skybox.loadCubemap(faces));
@@ -133,7 +126,6 @@ TEST_F(SkyboxCubemapLoadTest, GreyFacesReadBackAsGrey)
             EXPECT_EQ(rgba[i * 4 + 2], grey) << "face " << f << " px " << i;
         }
     }
-    removeAll(faces);
 }
 
 TEST_F(SkyboxCubemapLoadTest, RejectsFaceWithDifferentSize)
@@ -144,10 +136,10 @@ TEST_F(SkyboxCubemapLoadTest, RejectsFaceWithDifferentSize)
         const int w = (f == 3) ? kFaceW + 1 : kFaceW;
         faces.push_back(writeGreyFace("m" + std::to_string(f), w, kFaceH, 5));
     }
+    const Testing::ScopedTempFiles cleanup(faces);
 
     Skybox skybox;
     EXPECT_FALSE(skybox.loadCubemap(faces));
-    removeAll(faces);
 }
 
 
@@ -160,13 +152,13 @@ TEST_F(SkyboxCubemapLoadTest, RejectsNonSquareFaces)
     {
         faces.push_back(writeGreyFace("ns" + std::to_string(f), kFaceW + 1, kFaceH, 5));
     }
+    const Testing::ScopedTempFiles cleanup(faces);
 
     Skybox skybox;
     while (glGetError() != GL_NO_ERROR) {}
     EXPECT_FALSE(skybox.loadCubemap(faces));
     EXPECT_FALSE(skybox.hasTexture());
     EXPECT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
-    removeAll(faces);
 }
 
 TEST_F(SkyboxCubemapLoadTest, FaceSizeCaps)
@@ -187,6 +179,7 @@ TEST_F(SkyboxCubemapLoadTest, ReloadDeletesThePreviousCubemap)
     {
         faces.push_back(writeGreyFace("r" + std::to_string(f), kFaceW, kFaceH, 9));
     }
+    const Testing::ScopedTempFiles cleanup(faces);
 
     Skybox skybox;
     ASSERT_TRUE(skybox.loadCubemap(faces));
@@ -195,7 +188,6 @@ TEST_F(SkyboxCubemapLoadTest, ReloadDeletesThePreviousCubemap)
     EXPECT_NE(skybox.getTextureId(), 0u);
     EXPECT_FALSE(glIsTexture(first) && first != skybox.getTextureId())
         << "the first cubemap is still alive after the reload";
-    removeAll(faces);
 }
 
 // A reload that fails part way must leave the sky it had, not report a texture
@@ -210,6 +202,8 @@ TEST_F(SkyboxCubemapLoadTest, FailedReloadKeepsThePreviousSky)
         bad.push_back(writeGreyFace("b" + std::to_string(f),
                                     (f == 4) ? kFaceW + 1 : kFaceW, kFaceH, 9));
     }
+    const Testing::ScopedTempFiles cleanupGood(good);
+    const Testing::ScopedTempFiles cleanupBad(bad);
 
     Skybox skybox;
     ASSERT_TRUE(skybox.loadCubemap(good));
@@ -218,8 +212,6 @@ TEST_F(SkyboxCubemapLoadTest, FailedReloadKeepsThePreviousSky)
     EXPECT_TRUE(skybox.hasTexture());
     EXPECT_EQ(skybox.getTextureId(), before);
     EXPECT_TRUE(glIsTexture(skybox.getTextureId())) << "hasTexture() is true but the texture is gone";
-    removeAll(good);
-    removeAll(bad);
 }
 
 // 3D_E-1380: a face whose header names a square larger than the caps is
@@ -231,6 +223,7 @@ TEST_F(SkyboxCubemapLoadTest, OversizedFaceIsRefusedFromItsHeader)
     {
         faces.push_back(writeFakeHeaderFace("big" + std::to_string(f), 6000, 6000));
     }
+    const Testing::ScopedTempFiles cleanup(faces);
 
     Logger::clearEntries();
     Skybox skybox;
@@ -238,7 +231,6 @@ TEST_F(SkyboxCubemapLoadTest, OversizedFaceIsRefusedFromItsHeader)
     EXPECT_FALSE(skybox.hasTexture());
     EXPECT_TRUE(logHas("is not square or is too large"))
         << "the header size check did not refuse the face";
-    removeAll(faces);
 }
 
 // 3D_E-1380: a face whose header size differs from face 0's is refused by
@@ -252,6 +244,7 @@ TEST_F(SkyboxCubemapLoadTest, DifferentHeaderSizeIsRefusedBeforeDecoding)
             ? writeFakeHeaderFace("hd" + std::to_string(f), kFaceW + 1, kFaceH + 1)
             : writeGreyFace("hd" + std::to_string(f), kFaceW, kFaceH, 5));
     }
+    const Testing::ScopedTempFiles cleanup(faces);
 
     Logger::clearEntries();
     Skybox skybox;
@@ -259,7 +252,6 @@ TEST_F(SkyboxCubemapLoadTest, DifferentHeaderSizeIsRefusedBeforeDecoding)
     EXPECT_TRUE(logHas("Cubemap face size differs from the first face"));
     EXPECT_FALSE(logHas("Failed to load cubemap face"))
         << "the header pass let the face through to a decode";
-    removeAll(faces);
 }
 
 #ifndef _WIN32
@@ -309,8 +301,11 @@ void serveFifo(const std::string& path, std::vector<std::vector<char>> payloads,
 // must be refused, not stored at the decoded size the header checks never saw.
 TEST_F(SkyboxCubemapLoadTest, FaceDecodedAtAnotherSizeThanItsHeaderIsRefused)
 {
+    Testing::ScopedTempFiles cleanup;
     const std::string headerPng = writeGreyFace("fifo_hdr", kFaceW, kFaceH, 3);
+    cleanup.add(headerPng);
     const std::string decodePng = writeGreyFace("fifo_dec", kFaceW - 1, kFaceH - 1, 3);
+    cleanup.add(decodePng);
     // stdio asks a pipe for whole buffers and blocks until it has them, so
     // each PNG is padded past what a read asks for (stb stops at IEND), and
     // stays within the pipe's capacity so the write never blocks.
@@ -327,6 +322,7 @@ TEST_F(SkyboxCubemapLoadTest, FaceDecodedAtAnotherSizeThanItsHeaderIsRefused)
             / ("vestige_cube_fifo" + std::to_string(f) + "_"
                + Testing::vestigeTestStamp())).string();
         ASSERT_EQ(::mkfifo(path.c_str(), 0600), 0);
+        cleanup.add(path);
         faces.push_back(path);
     }
 
@@ -347,9 +343,6 @@ TEST_F(SkyboxCubemapLoadTest, FaceDecodedAtAnotherSizeThanItsHeaderIsRefused)
 
     EXPECT_FALSE(loaded) << "a face decoded at a size its header never named was stored";
     EXPECT_FALSE(skybox.hasTexture());
-    removeAll(faces);
-    std::filesystem::remove(headerPng);
-    std::filesystem::remove(decodePng);
 }
 #endif
 

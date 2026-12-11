@@ -81,18 +81,18 @@ class SkyboxHdrRangeTest : public GLTestFixture {};
 TEST_F(SkyboxHdrRangeTest, VisibleSkyKeepsTheSunAboveTheIblCap)
 {
     const std::string path = writeSunEquirect();
+    const Testing::ScopedTempFiles cleanup({path});
     Skybox skybox;
     ASSERT_TRUE(skybox.loadEquirectangular(path));
 
     EXPECT_GT(cubemapMax(skybox.getTextureId()), Skybox::IBL_MAX_RADIANCE * 10.0f)
         << "the sky cubemap flattened the sun to the IBL cap";
-
-    std::filesystem::remove(path);
 }
 
 TEST_F(SkyboxHdrRangeTest, IblCaptureStillCapsTheSun)
 {
     const std::string path = writeSunEquirect();
+    const Testing::ScopedTempFiles cleanup({path});
     Skybox skybox;
     ASSERT_TRUE(skybox.loadEquirectangular(path));
 
@@ -106,8 +106,6 @@ TEST_F(SkyboxHdrRangeTest, IblCaptureStillCapsTheSun)
     // RGB16F stores 50 exactly; the slack covers driver rounding only.
     EXPECT_LE(cubemapMax(envMap.getEnvironmentCubemap()), Skybox::IBL_MAX_RADIANCE + 0.1f)
         << "the sun reached the IBL capture uncapped";
-
-    std::filesystem::remove(path);
 }
 
 }  // namespace Vestige::Test

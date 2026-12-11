@@ -2,86 +2,58 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_ssao.cpp
-/// @brief Unit tests for SSAO math (kernel generation, depth linearization, occlusion logic).
+/// @brief SSAO tests: kernel generation (`renderer/ssao_kernel.h`, the code
+///        the renderer calls) and the depth-to-view-Z helper extracted from
+///        `assets/shaders/ssao.frag.glsl`.
+#include "gl_test_fixture.h"
+#include "renderer/ssao_kernel.h"
+#include "shader_parity_helpers.h"
+
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
+
 #include <cmath>
-#include <random>
+#include <cstddef>
+#include <string>
 #include <vector>
 
-// --- SSAO kernel generation (mirroring renderer implementation) ---
-
-static std::vector<glm::vec3> generateSsaoKernel(int kernelSize)
-{
-    std::vector<glm::vec3> kernel;
-    std::mt19937 gen(42);  // Fixed seed for reproducibility
-    std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-
-    for (int i = 0; i < kernelSize; i++)
-    {
-        // Random point in hemisphere (z >= 0)
-        glm::vec3 sample(
-            dist(gen) * 2.0f - 1.0f,
-            dist(gen) * 2.0f - 1.0f,
-            dist(gen));
-
-        sample = glm::normalize(sample);
-        sample *= dist(gen);
-
-        // Bias toward surface: scale by lerp(0.1, 1.0, (i/kernelSize)^2)
-        float scale = static_cast<float>(i) / static_cast<float>(kernelSize);
-        scale = 0.1f + scale * scale * (1.0f - 0.1f);
-        sample *= scale;
-
-        kernel.push_back(sample);
-    }
-    return kernel;
-}
-
-// --- Depth linearization (mirroring shader implementation) ---
-
-static float linearizeDepth(float depth, float nearPlane, float farPlane)
-{
-    float z = depth * 2.0f - 1.0f;  // NDC
-    return (2.0f * nearPlane * farPlane) / (farPlane + nearPlane - z * (farPlane - nearPlane));
-}
+using Vestige::kSsaoKernelSize;
+using Vestige::makeSsaoKernel;
 
 // =============================================================================
 // Kernel sample tests
 // =============================================================================
 
+TEST(SSAOTest, KernelHasTheRendererSampleCount)
+{
+    EXPECT_EQ(makeSsaoKernel(kSsaoKernelSize).size(),
+              static_cast<std::size_t>(kSsaoKernelSize));
+}
+
 TEST(SSAOTest, KernelSamplesInHemisphere)
 {
-    auto kernel = generateSsaoKernel(64);
-    for (const auto& sample : kernel)
+    for (const auto& sample : makeSsaoKernel(kSsaoKernelSize))
     {
         // All samples must have z >= 0 (hemisphere)
         EXPECT_GE(sample.z, 0.0f);
     }
 }
 
-// Slice 18 Ts4: dropped `KernelSamplesNonZero` — every kernel-property
-// test in this suite calls `generateSsaoKernel(64)` with a fixed
-// seed, so all four pass for the same root reason. Non-zero length
-// is trivially true by construction. `KernelBiasTowardSurface` below
-// is the load-bearing pin (catches the bias-scaling formula bug).
-
 TEST(SSAOTest, KernelBiasTowardSurface)
 {
-    auto kernel = generateSsaoKernel(64);
+    const auto kernel = makeSsaoKernel(kSsaoKernelSize);
 
     // Early samples (near surface) should generally be shorter than late samples
     // Compare average length of first quarter vs last quarter
     float earlyAvg = 0.0f;
     float lateAvg = 0.0f;
-    int quarter = 64 / 4;
+    const int quarter = kSsaoKernelSize / 4;
 
     for (int i = 0; i < quarter; i++)
     {
         earlyAvg += glm::length(kernel[static_cast<size_t>(i)]);
     }
-    for (int i = 64 - quarter; i < 64; i++)
+    for (int i = kSsaoKernelSize - quarter; i < kSsaoKernelSize; i++)
     {
         lateAvg += glm::length(kernel[static_cast<size_t>(i)]);
     }
@@ -92,43 +64,71 @@ TEST(SSAOTest, KernelBiasTowardSurface)
     EXPECT_LT(earlyAvg, lateAvg);
 }
 
-// Slice 18 Ts4: dropped `KernelSampleCountCorrect` — trivially true
-// by construction (`generateSsaoKernel(64)` pushes 64 entries).
-
 // =============================================================================
-// Depth linearization tests
+// viewZFromDepth (ssao.frag.glsl) — reverse-Z: viewZ = -near / depth
 // =============================================================================
 
-TEST(SSAOTest, LinearizeDepthNearPlane)
+class SSAODepthTest : public Vestige::Test::GLTestFixture {};
+
+namespace
 {
-    // Depth 0.0 (near plane) should linearize to near plane distance
-    float linear = linearizeDepth(0.0f, 0.1f, 100.0f);
-    EXPECT_NEAR(linear, 0.1f, 0.01f);
+
+/// Runs the shader's `viewZFromDepth` with a projection whose [3][2] holds
+/// the near plane, as the shader reads it.
+Vestige::Test::ShaderProgram makeViewZProgram()
+{
+    const std::string fnSrc = Vestige::Test::extractGlslFunction(
+        Vestige::Test::readShaderFile("ssao.frag.glsl"), "viewZFromDepth");
+    return Vestige::Test::ShaderProgram(
+        "#version 450 core\n"
+        "layout(location = 0) out vec4 outColor;\n"
+        "uniform float u_depth;\n"
+        "uniform float u_near;\n"
+        "mat4 u_projection;\n"
+        + fnSrc +
+        "void main() {\n"
+        "    u_projection = mat4(1.0);\n"
+        "    u_projection[3][2] = u_near;\n"
+        "    outColor = vec4(viewZFromDepth(u_depth), 0.0, 0.0, 1.0);\n"
+        "}\n");
 }
 
-TEST(SSAOTest, LinearizeDepthFarPlane)
-{
-    // Depth 1.0 (far plane) should linearize to far plane distance
-    float linear = linearizeDepth(1.0f, 0.1f, 100.0f);
-    EXPECT_NEAR(linear, 100.0f, 0.1f);
-}
+}  // namespace
 
-TEST(SSAOTest, LinearizeDepthMonotonic)
+TEST_F(SSAODepthTest, ViewZIsMinusNearOverDepth)
 {
-    // Linearized depth should be monotonically increasing
-    float prev = linearizeDepth(0.0f, 0.1f, 100.0f);
-    for (int i = 1; i <= 10; i++)
+    auto prog = makeViewZProgram();
+    ASSERT_TRUE(prog.valid());
+
+    const float nearPlane = 0.1f;
+    for (float depth : {1.0f, 0.5f, 0.25f, 0.01f})
     {
-        float d = static_cast<float>(i) / 10.0f;
-        float curr = linearizeDepth(d, 0.1f, 100.0f);
-        EXPECT_GT(curr, prev);
-        prev = curr;
+        const float viewZ = prog.run({{"u_depth", depth}, {"u_near", nearPlane}}).r;
+        EXPECT_FLOAT_EQ(viewZ, -nearPlane / depth) << "depth " << depth;
     }
 }
 
-// Phase 10.9 Slice 18 Ts1 cleanup: dropped the previous "occlusion
-// logic" trio (FullOcclusionIsZero, NoOcclusionIsOne, HalfOcclusionIsHalf)
-// — each verified the arithmetic identity `1 - n/n` against a constant
-// it computed in the same line. Pre/post any real SSAO accumulator
-// change would pass identically. The combine step lives in
-// `assets/shaders/ssao.frag.glsl` and is exercised at engine launch.
+TEST_F(SSAODepthTest, ViewZGuardsAgainstZeroDepth)
+{
+    auto prog = makeViewZProgram();
+    ASSERT_TRUE(prog.valid());
+
+    const float viewZ = prog.run({{"u_depth", 0.0f}, {"u_near", 0.1f}}).r;
+    EXPECT_TRUE(std::isfinite(viewZ));
+    EXPECT_LT(viewZ, -1.0f) << "depth 0 is the far plane: view Z must be far in front";
+}
+
+TEST_F(SSAODepthTest, ViewZDistanceFallsAsDepthRises)
+{
+    auto prog = makeViewZProgram();
+    ASSERT_TRUE(prog.valid());
+
+    float prev = -prog.run({{"u_depth", 0.1f}, {"u_near", 0.1f}}).r;
+    for (int i = 2; i <= 10; i++)
+    {
+        const float depth = static_cast<float>(i) / 10.0f;
+        const float dist = -prog.run({{"u_depth", depth}, {"u_near", 0.1f}}).r;
+        EXPECT_LT(dist, prev) << "depth " << depth;
+        prev = dist;
+    }
+}

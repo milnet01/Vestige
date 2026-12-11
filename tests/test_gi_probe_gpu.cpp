@@ -10,8 +10,9 @@
 ///     (shadow_depth, point_shadow_depth, foliage_shadow) — the att-0 flux output
 ///     and the new albedo/light uniforms must not break the depth pass.
 ///   * Flux readback matches the CPU reference: the production GLSL
-///     `giRsmFluxDirectional` is extracted verbatim and pinned against the CPU
-///     twin in gi_probe_math.h, so the two cannot drift (CLAUDE.md Rule 7).
+///     `giRsmFluxDirectional` is extracted verbatim, and the point shadow
+///     fragment shader is run whole; each is pinned against its CPU twin in
+///     gi_probe_math.h, so they cannot drift (CLAUDE.md Rule 7).
 ///   * The CSM + point shadow FBOs are COMPLETE with the RGBA16F flux colour
 ///     attachment bound (depth + colour) when writeFlux is set, and depth-only
 ///     with no flux texture by default.
@@ -30,6 +31,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <limits>
 #include <string>
 
 namespace Vestige::Test
@@ -111,6 +113,64 @@ struct CutoutCase
     float cutoff;
 };
 
+/// Snapshots the GL state a one-draw pass changes and restores it when it goes
+/// out of scope: later tests share this GL context.
+struct ScopedPassState
+{
+    std::array<GLint, 4> viewport{};
+    GLint drawFbo = 0;
+    GLint readFbo = 0;
+    GLint program = 0;
+    GLint depthFunc = GL_LESS;
+    GLboolean depthMask = GL_TRUE;
+    std::array<GLboolean, 4> colorMask{};
+    const GLboolean cullFace = glIsEnabled(GL_CULL_FACE);
+    const GLboolean blend = glIsEnabled(GL_BLEND);
+    const GLboolean scissorTest = glIsEnabled(GL_SCISSOR_TEST);
+    const GLboolean depthTest = glIsEnabled(GL_DEPTH_TEST);
+
+    ScopedPassState()
+    {
+        glGetIntegerv(GL_VIEWPORT, viewport.data());
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+        glGetBooleanv(GL_COLOR_WRITEMASK, colorMask.data());
+    }
+
+    ~ScopedPassState()
+    {
+        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+        glUseProgram(static_cast<GLuint>(program));
+        glDepthFunc(static_cast<GLenum>(depthFunc));
+        glDepthMask(depthMask);
+        glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
+        setCap(GL_CULL_FACE, cullFace);
+        setCap(GL_BLEND, blend);
+        setCap(GL_SCISSOR_TEST, scissorTest);
+        setCap(GL_DEPTH_TEST, depthTest);
+    }
+
+    ScopedPassState(const ScopedPassState&) = delete;
+    ScopedPassState& operator=(const ScopedPassState&) = delete;
+
+    static void setCap(GLenum cap, GLboolean on)
+    {
+        if (on == GL_TRUE)
+        {
+            glEnable(cap);
+        }
+        else
+        {
+            glDisable(cap);
+        }
+    }
+};
+
 /// Renders one full-target triangle through the real fragment shader and returns
 /// the depth at the centre: 1.0 (the clear value) when every fragment discarded.
 float renderShadowDepth(const std::string& fragFile, const CutoutCase& c)
@@ -163,8 +223,7 @@ float renderShadowDepth(const std::string& fragFile, const CutoutCase& c)
     float result = -1.0f;
     if (glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
     {
-        GLint prevFbo = 0;
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
+        const ScopedPassState restore;
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glViewport(0, 0, kSize, kSize);
         glDisable(GL_CULL_FACE);
@@ -205,8 +264,6 @@ float renderShadowDepth(const std::string& fragFile, const CutoutCase& c)
         glNamedFramebufferReadBuffer(fbo, GL_COLOR_ATTACHMENT0);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
         glReadPixels(kSize / 2, kSize / 2, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &result);
-        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
-        glUseProgram(0);
     }
     else
     {
@@ -217,6 +274,122 @@ float renderShadowDepth(const std::string& fragFile, const CutoutCase& c)
     glDeleteTextures(1, &depthTex);
     glDeleteTextures(1, &colorTex);
     glDeleteTextures(1, &albedoTex);
+    glDeleteProgram(prog);
+    return result;
+}
+
+/// Vertex stage that hands the real point-shadow fragment shader a chosen world
+/// position and normal on every fragment.
+const char* const kFluxVert =
+    "#version 450 core\n"
+    "uniform vec3 u_testFragPos;\n"
+    "uniform vec3 u_testNormal;\n"
+    "out vec3 v_fragPosition;\n"
+    "out vec3 v_worldNormal;\n"
+    "out vec2 v_texCoord;\n"
+    "void main()\n"
+    "{\n"
+    "    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
+    "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+    "    v_fragPosition = u_testFragPos;\n"
+    "    v_worldNormal = u_testNormal;\n"
+    "    v_texCoord = vec2(0.5);\n"
+    "}\n";
+
+struct PointFluxCase
+{
+    glm::vec3 albedo;
+    glm::vec3 radiance;
+    glm::vec3 worldPos;
+    glm::vec3 normal;
+    glm::vec3 lightPos;
+    float kc, kl, kq;
+};
+
+/// Runs the real point_shadow_depth.frag.glsl on one fragment and returns the flux
+/// it writes to colour attachment 0 (NaN on a setup failure).
+glm::vec4 renderPointFlux(const PointFluxCase& c)
+{
+    constexpr int kSize = 4;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    GLuint vs = compileStage(GL_VERTEX_SHADER, kFluxVert);
+    GLuint fs = compileStage(GL_FRAGMENT_SHADER,
+                             readShaderFile("point_shadow_depth.frag.glsl"));
+    if (vs == 0 || fs == 0)
+    {
+        return glm::vec4(nan);
+    }
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (linked == GL_FALSE)
+    {
+        ADD_FAILURE() << "point_shadow_depth.frag.glsl failed to link";
+        glDeleteProgram(prog);
+        return glm::vec4(nan);
+    }
+
+    GLuint colorTex = 0;
+    glCreateTextures(GL_TEXTURE_2D, 1, &colorTex);
+    glTextureStorage2D(colorTex, 1, GL_RGBA32F, kSize, kSize);
+    GLuint fbo = 0;
+    glCreateFramebuffers(1, &fbo);
+    glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, colorTex, 0);
+    const GLenum drawBuf = GL_COLOR_ATTACHMENT0;
+    glNamedFramebufferDrawBuffers(fbo, 1, &drawBuf);
+
+    glm::vec4 result(nan);
+    if (glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+    {
+        const ScopedPassState restore;
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(0, 0, kSize, kSize);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_DEPTH_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        const float clearColor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        glClearNamedFramebufferfv(fbo, GL_COLOR, 0, clearColor);
+
+        glUseProgram(prog);
+        glProgramUniform3fv(prog, glGetUniformLocation(prog, "u_testFragPos"), 1, &c.worldPos.x);
+        glProgramUniform3fv(prog, glGetUniformLocation(prog, "u_testNormal"), 1, &c.normal.x);
+        glProgramUniform1i(prog, glGetUniformLocation(prog, "u_hasTexture"), 0);
+        glProgramUniform3fv(prog, glGetUniformLocation(prog, "u_albedoFactor"), 1, &c.albedo.x);
+        glProgramUniform1i(prog, glGetUniformLocation(prog, "u_alphaMask"), 0);
+        glProgramUniform1f(prog, glGetUniformLocation(prog, "u_alphaCutoff"), 0.5f);
+        glProgramUniform1f(prog, glGetUniformLocation(prog, "u_baseColorAlpha"), 1.0f);
+        glProgramUniform3fv(prog, glGetUniformLocation(prog, "u_lightRadiance"), 1, &c.radiance.x);
+        glProgramUniform3fv(prog, glGetUniformLocation(prog, "u_lightPos"), 1, &c.lightPos.x);
+        glProgramUniform1f(prog, glGetUniformLocation(prog, "u_farPlane"), 100.0f);
+        glProgramUniform1f(prog, glGetUniformLocation(prog, "u_attConstant"), c.kc);
+        glProgramUniform1f(prog, glGetUniformLocation(prog, "u_attLinear"), c.kl);
+        glProgramUniform1f(prog, glGetUniformLocation(prog, "u_attQuadratic"), c.kq);
+
+        GLuint vao = 0;
+        glCreateVertexArrays(1, &vao);
+        glBindVertexArray(vao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(0);
+        glDeleteVertexArrays(1, &vao);
+
+        glNamedFramebufferReadBuffer(fbo, GL_COLOR_ATTACHMENT0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glReadPixels(kSize / 2, kSize / 2, 1, 1, GL_RGBA, GL_FLOAT, &result.x);
+    }
+    else
+    {
+        ADD_FAILURE() << "point flux test FBO incomplete";
+    }
+
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &colorTex);
     glDeleteProgram(prog);
     return result;
 }
@@ -289,6 +462,48 @@ TEST_F(GiProbeGpuTest, RsmFluxDirectionalMatchesCpu)
                                   {"u_normal", c.normal},
                                   {"u_lightDir", c.lightDir}});
         glm::vec4 cpu = giRsmFluxDirectional(c.albedo, c.radiance, c.normal, c.lightDir);
+        EXPECT_NEAR(gpu.r, cpu.r, 1e-4f) << "case " << i << " R";
+        EXPECT_NEAR(gpu.g, cpu.g, 1e-4f) << "case " << i << " G";
+        EXPECT_NEAR(gpu.b, cpu.b, 1e-4f) << "case " << i << " B";
+        EXPECT_NEAR(gpu.a, cpu.a, 1e-4f) << "case " << i << " A";
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Point flux parity — the point shadow shader writes its flux inline in main(), so
+// the real fragment shader runs on one fragment and its colour output is compared
+// with the CPU twin giRsmFluxPoint across facing, attenuation and distance.
+// -----------------------------------------------------------------------------
+
+TEST_F(GiProbeGpuTest, RsmFluxPointMatchesCpu)
+{
+    const std::array<PointFluxCase, 6> cases = {{
+        // Surface facing the light, constant attenuation only.
+        {{0.8f, 0.8f, 0.8f}, {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f},
+         {0.0f, 1.0f, 0.0f}, {0.0f, 2.0f, 0.0f}, 1.0f, 0.0f, 0.0f},
+        // Back-facing (normal away from the light) clamps to zero.
+        {{0.8f, 0.8f, 0.8f}, {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f},
+         {0.0f, -1.0f, 0.0f}, {0.0f, 2.0f, 0.0f}, 1.0f, 0.0f, 0.0f},
+        // Oblique incidence, coloured albedo and radiance, full attenuation terms.
+        {{0.9f, 0.4f, 0.2f}, {1.2f, 1.1f, 0.9f}, {1.0f, 0.5f, -0.5f},
+         {0.3f, 0.8f, 0.2f}, {3.0f, 4.0f, 1.0f}, 1.0f, 0.09f, 0.032f},
+        // Non-unit normal (renormalised inside the shader).
+        {{0.5f, 0.5f, 0.5f}, {2.0f, 2.0f, 2.0f}, {0.0f, 0.0f, 0.0f},
+         {0.0f, 3.0f, 0.0f}, {0.0f, 4.0f, 0.0f}, 1.0f, 0.2f, 0.0f},
+        // Fragment on the light: direction falls back to zero, so no flux.
+        {{1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 2.0f, 3.0f},
+         {0.0f, 1.0f, 0.0f}, {1.0f, 2.0f, 3.0f}, 1.0f, 0.1f, 0.1f},
+        // HDR radiance with a quadratic falloff.
+        {{0.6f, 0.7f, 0.8f}, {5.0f, 3.0f, 1.0f}, {0.0f, 0.0f, 0.0f},
+         {0.0f, 1.0f, 0.0f}, {0.0f, 3.0f, 0.0f}, 0.5f, 0.0f, 0.25f},
+    }};
+
+    for (size_t i = 0; i < cases.size(); ++i)
+    {
+        const PointFluxCase& c = cases[i];
+        glm::vec4 gpu = renderPointFlux(c);
+        glm::vec4 cpu = giRsmFluxPoint(c.albedo, c.radiance, c.worldPos, c.normal,
+                                       c.lightPos, c.kc, c.kl, c.kq);
         EXPECT_NEAR(gpu.r, cpu.r, 1e-4f) << "case " << i << " R";
         EXPECT_NEAR(gpu.g, cpu.g, 1e-4f) << "case " << i << " G";
         EXPECT_NEAR(gpu.b, cpu.b, 1e-4f) << "case " << i << " B";

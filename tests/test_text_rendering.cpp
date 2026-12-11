@@ -169,13 +169,6 @@ TEST(TextRendering, GenerateHeightMapNullWhenNotInitialized)
     EXPECT_EQ(tex, nullptr);
 }
 
-TEST(TextRendering, GenerateHeightMapNullForEmptyString)
-{
-    TextRenderer renderer;
-    auto tex = renderer.generateTextHeightMap("", 512, 512, true);
-    EXPECT_EQ(tex, nullptr);
-}
-
 // =============================================================================
 // Phase 10.9 Slice 18 Ts1 cleanup: dropped the previous "documented
 // behavior" trio (LineHeightIsPositive, AscenderGreaterThanDescender,
@@ -480,6 +473,14 @@ TEST_F(FontGLTest, HeightMapOfOverlongTextRaisesNoGlError)
     }
     EXPECT_NE(tex, nullptr);
     EXPECT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR));
+}
+
+// An initialised renderer, so the empty-text check is what returns null.
+TEST_F(FontGLTest, HeightMapNullForEmptyString)
+{
+    TextRenderer tr;
+    ASSERT_TRUE(tr.initialize(arimoPath(), assetRoot(), 48));
+    EXPECT_EQ(tr.generateTextHeightMap("", 512, 512, true), nullptr);
 }
 
 // 3D_E-0874 lane-05: the height map draws into its own framebuffer, then must

@@ -48,6 +48,7 @@ TEST_F(SkyboxEquirectSizeTest, OneRowImageIsRefusedAndTheOldSkyKept)
 {
     const std::string good = writeGreyPng("good", 8, 4);
     const std::string oneRow = writeGreyPng("one_row", 8, 1);
+    const Testing::ScopedTempFiles cleanup({good, oneRow});
 
     Skybox skybox;
     ASSERT_TRUE(skybox.loadEquirectangular(good));
@@ -56,33 +57,28 @@ TEST_F(SkyboxEquirectSizeTest, OneRowImageIsRefusedAndTheOldSkyKept)
     EXPECT_FALSE(skybox.loadEquirectangular(oneRow));
     EXPECT_TRUE(skybox.hasTexture());
     EXPECT_EQ(skybox.getTextureId(), before) << "a refused load replaced the sky";
-
-    std::filesystem::remove(good);
-    std::filesystem::remove(oneRow);
 }
 
 TEST_F(SkyboxEquirectSizeTest, ImageWiderThanTheTextureLimitIsRefused)
 {
     // Compresses to a few kilobytes, so the on-disk cap never sees it.
     const std::string wide = writeGreyPng("wide", 16385, 2);
+    const Testing::ScopedTempFiles cleanup({wide});
 
     Skybox skybox;
     EXPECT_FALSE(skybox.loadEquirectangular(wide));
     EXPECT_FALSE(skybox.hasTexture());
-
-    std::filesystem::remove(wide);
 }
 
 TEST_F(SkyboxEquirectSizeTest, ImageWithTooManyPixelsIsRefused)
 {
     // Each side is within 16384, but the area is over 8192x4096.
     const std::string big = writeGreyPng("big_area", 8192, 4100);
+    const Testing::ScopedTempFiles cleanup({big});
 
     Skybox skybox;
     EXPECT_FALSE(skybox.loadEquirectangular(big));
     EXPECT_FALSE(skybox.hasTexture());
-
-    std::filesystem::remove(big);
 }
 
 }  // namespace Vestige::Test

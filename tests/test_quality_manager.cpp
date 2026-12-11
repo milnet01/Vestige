@@ -256,12 +256,14 @@ TEST(WaterFormulas, FresnelApproxVsFull)
     EXPECT_NEAR(fullGrazing, 1.0f, 0.01f);
     EXPECT_NEAR(approxGrazing, 1.0f, 0.01f);
 
-    // At cosTheta=0.5 (45 degrees), approximate should be within 10%
+    // At cosTheta=0.5 each tier gives its own closed form: F0 + (1 - F0)
+    // times 0.5^5 (FULL) or 0.5^3 (APPROXIMATE).
     float fullMid = eval.evaluate(*fresnel.getExpression(QualityTier::FULL),
                                    {{"cosTheta", 0.5f}}, toUnordered(fresnel.coefficients));
     float approxMid = eval.evaluate(*fresnel.getExpression(QualityTier::APPROXIMATE),
                                      {{"cosTheta", 0.5f}}, toUnordered(fresnel.coefficients));
-    EXPECT_NEAR(approxMid, fullMid, 0.1f);
+    EXPECT_NEAR(fullMid, 0.02f + 0.98f * 0.03125f, 1e-6f);
+    EXPECT_NEAR(approxMid, 0.02f + 0.98f * 0.125f, 1e-6f);
 }
 
 TEST(WaterFormulas, BeerLambertApproxTierExists)
@@ -309,7 +311,8 @@ TEST(WaterFormulas, QualityTierFallback)
     // LUT tier still doesn't exist — should fall back to FULL
     EXPECT_FALSE(wave.hasTier(QualityTier::LUT));
     const ExprNode* lutExpr = wave.getExpression(QualityTier::LUT);
-    EXPECT_NE(lutExpr, nullptr);  // Falls back to FULL
+    ASSERT_NE(lutExpr, nullptr);
+    EXPECT_EQ(lutExpr, wave.getExpression(QualityTier::FULL)) << "LUT must fall back to FULL";
 }
 
 // ---------------------------------------------------------------------------

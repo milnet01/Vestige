@@ -16348,7 +16348,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: profiler.
 
-- 📋 [3D_E-1314] **Review 2026-12-03: 27 small test findings in the renderer and shaders (part 1 of 2).**
+- ✅ [3D_E-1314] **Review 2026-12-03: 27 small test findings in the renderer and shaders (part 1 of 2).**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-40 tests/test_cascaded_shadow_map.cpp:318,241 — NaN != 0 is true;
@@ -16414,12 +16414,18 @@ until every batch is done.
     50x looser; clamp 10000 still passes. Fix: Tight DC expectation.
   - T-185 tests/test_subsurface.cpp:60,85 — Concurrent runs delete each
     other's dir. Fix: Stamp.
+  All 27 findings fixed, none already fixed; each weak test proven with a
+  production mutation (old test green, new red). Tests now call real code:
+  SSAO kernel (ssao_kernel.h) and transparent sort (transparent_sort.h)
+  moved out of renderer.cpp; test_ibl.cpp replaced by shader-run property
+  tests in test_ibl_parity.cpp. T-45 green on llvmpipe and RX 6600. T-47:
+  bloom composite line left untested (one trivial shader line).
   **Layman:** Small test problems found in the renderer and shaders, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1315] **Review 2026-12-03: 6 small test findings in the renderer and shaders (part 2 of 2).**
+- ✅ [3D_E-1315] **Review 2026-12-03: 6 small test findings in the renderer and shaders (part 2 of 2).**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-186 tests/test_sprite_atlas.cpp:24, test_sprite_panel.cpp:25,
@@ -16439,6 +16445,9 @@ until every batch is done.
   - T-202 tests/test_volumetric_fog_gpu.cpp:575 — Only finiteness
     asserted; deleting the warning stays green. Fix:
     countWarningsContaining == 1.
+  All 6 findings fixed: temp dirs and files carry the process id and test
+  name and are removed on failure (Testing::ScopedTempDir/ScopedTempFiles);
+  transparency tests run the real sort and shader alpha cutout.
   **Layman:** Small test problems found in the renderer and shaders, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.

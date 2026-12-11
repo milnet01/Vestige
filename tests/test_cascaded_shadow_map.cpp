@@ -249,8 +249,8 @@ TEST(CascadedShadowMapTest, CascadeMatrixIsInvertible)
     auto corners = CascadedShadowMap::computeFrustumCorners(proj * view);
     glm::mat4 cascadeMatrix = CascadedShadowMap::computeCascadeMatrix(light, corners, 2048);
 
-    float det = glm::determinant(cascadeMatrix);
-    EXPECT_NE(det, 0.0f);
+    const float det = glm::determinant(cascadeMatrix);
+    EXPECT_TRUE(std::isfinite(det) && det != 0.0f) << "determinant " << det;
 }
 
 TEST(CascadedShadowMapTest, CloserCascadeHasHigherTexelDensity)
@@ -326,8 +326,8 @@ TEST(CascadedShadowMapTest, VerticalLightDirectionDoesNotDegenerate)
     auto corners = CascadedShadowMap::computeFrustumCorners(proj * view);
     glm::mat4 cascadeMatrix = CascadedShadowMap::computeCascadeMatrix(light, corners, 2048);
 
-    float det = glm::determinant(cascadeMatrix);
-    EXPECT_NE(det, 0.0f);
+    const float det = glm::determinant(cascadeMatrix);
+    EXPECT_TRUE(std::isfinite(det) && det != 0.0f) << "determinant " << det;
 }
 
 // =============================================================================

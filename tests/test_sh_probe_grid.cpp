@@ -96,8 +96,7 @@ TEST(ShProbeGridTest, ZeroCubemapProjectsToZero)
 
 /// Values ≥ 50 get clamped during projection to prevent a single-pixel
 /// bright spot from exploding into absurd SH coefficients. Verify that
-/// a mostly-uniform cubemap with one hot pixel does not exceed the
-/// clamped-projection upper bound.
+/// one hot pixel projects exactly as a pixel of 50.
 TEST(ShProbeGridTest, ExtremeHdrValuesAreClamped)
 {
     const int faceSize = 8;
@@ -111,14 +110,23 @@ TEST(ShProbeGridTest, ExtremeHdrValuesAreClamped)
     glm::vec3 coeffs[9];
     Vestige::SHProbeGrid::projectCubemapToSH(cubemap.data(), faceSize, coeffs);
 
-    // Post-clamp upper bound: 50.0f per channel, band-0 coefficient
-    // integrates to at most ≈ 50 * 4*pi * 0.282095 ≈ 177. The DC with the
-    // uniform 1.0 baseline plus one clamped-50 pixel should stay well
-    // below 200 and well above zero.
-    EXPECT_LT(coeffs[0].r, 200.0f);
-    EXPECT_LT(coeffs[0].g, 200.0f);
-    EXPECT_LT(coeffs[0].b, 200.0f);
-    EXPECT_GT(coeffs[0].r, 0.0f);
+    // The hot pixel must project exactly as a pixel of 50 would.
+    auto clamped = makeUniformCubemap(faceSize, glm::vec3(1.0f));
+    clamped[0] = 50.0f;
+    clamped[1] = 50.0f;
+    clamped[2] = 50.0f;
+    glm::vec3 expected[9];
+    Vestige::SHProbeGrid::projectCubemapToSH(clamped.data(), faceSize, expected);
+
+    auto uniform = makeUniformCubemap(faceSize, glm::vec3(1.0f));
+    glm::vec3 baseline[9];
+    Vestige::SHProbeGrid::projectCubemapToSH(uniform.data(), faceSize, baseline);
+    ASSERT_GT(expected[0].r, baseline[0].r + 0.01f) << "the clamped pixel adds nothing to the DC";
+
+    for (int c = 0; c < 3; ++c)
+    {
+        EXPECT_NEAR(coeffs[0][c], expected[0][c], 1e-5f) << "channel " << c;
+    }
 }
 
 

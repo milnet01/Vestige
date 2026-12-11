@@ -3,37 +3,50 @@
 
 /// @file sprite_test_helpers.h
 /// @brief Shared sprite-test scratch-dir helper.
-///
-/// /test-audit 2026-05-17 Ts19-D5: three sprite tests
-/// (test_sprite_atlas.cpp, test_sprite_panel.cpp, test_sprite_renderer.cpp)
-/// each had their own copy of the same "make per-test scratch dir, write
-/// JSON atlas, return path" code. They differ in JSON content but the
-/// directory + file-counter scaffolding is identical. Extracted here so a
-/// single change to the temp-dir scheme touches one file, not three.
 #pragma once
 
-#include <gtest/gtest.h>
+#include "test_helpers.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
+#include <vector>
 
 namespace Vestige::Testing
 {
 
-/// @brief Writes @p content to a per-test scratch file and returns the
-///        path. Each ctest process gets its own directory rooted at
-///        `<temp>/vestige_<area>_test_<test-name>`, so parallel runs
-///        cannot collide on a fixed-name atlas JSON.
+/// @brief Writes @p content to
+///        `<temp>/vestige_<area>_<pid>_<test-name>/<fileName>` and returns
+///        the path. Every directory made here is removed when the test
+///        binary exits; the path a test reads must outlive the call, so a
+///        scope guard cannot own it.
 inline std::string writeAtlasJsonScratch(const std::string& area,
                                          const std::string& fileName,
                                          const std::string& content)
 {
-    const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    const std::string key = info ? info->name() : "unknown";
-    auto dir = std::filesystem::temp_directory_path()
-             / ("vestige_" + area + "_test_" + key);
+    struct DirsRemovedAtExit
+    {
+        std::vector<std::filesystem::path> dirs;
+        ~DirsRemovedAtExit()
+        {
+            std::error_code ec;
+            for (const auto& dir : dirs)
+            {
+                std::filesystem::remove_all(dir, ec);
+            }
+        }
+    };
+    static DirsRemovedAtExit made;
+
+    const auto dir = std::filesystem::temp_directory_path()
+                   / ("vestige_" + area + "_" + vestigeTestStamp());
     std::filesystem::create_directories(dir);
+    if (std::find(made.dirs.begin(), made.dirs.end(), dir) == made.dirs.end())
+    {
+        made.dirs.push_back(dir);
+    }
     const auto path = dir / fileName;
     std::ofstream out(path);
     out << content;

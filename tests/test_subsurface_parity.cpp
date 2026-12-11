@@ -8,8 +8,9 @@
 /// Extracts each production helper verbatim and runs it through a 1×1 fragment
 /// pass, comparing to the CPU mirror in engine/renderer/subsurface_math.h. The
 /// four SSS_* tuning constants are file-scope `const`s in the shader, so they
-/// are prepended to the extracted helper here (design §10.2). A drift between
-/// the GLSL and the CPU mirror — or in the shared constants — fails the assert.
+/// are read from the shader and prepended to the extracted helper here (design
+/// §10.2). A drift between the GLSL and the CPU mirror — or in the shared
+/// constants — fails the assert.
 
 #include "gl_test_fixture.h"
 #include "shader_parity_helpers.h"
@@ -28,14 +29,34 @@ namespace Vestige::Test
 namespace
 {
 
-// The four file-scope consts the helpers reference (design §10.2). Same literals
-// as scene.frag.glsl and subsurface_math.h — prepended so the extracted helper
-// compiles standalone.
-const std::string kSssConsts =
-    "const float SSS_MAX_WRAP   = 0.5;\n"
-    "const float SSS_DISTORTION = 0.2;\n"
-    "const float SSS_POWER      = 4.0;\n"
-    "const float SSS_SCALE      = 1.0;\n";
+// Copies one file-scope `const float <name> = ...;` declaration verbatim out of
+// the shader, so the tuning value under test is the shader's own. Empty string +
+// ADD_FAILURE if the declaration is missing.
+std::string extractGlslConstFloat(const std::string& src, const std::string& name)
+{
+    const std::string decl = "const float " + name;
+    const size_t start = src.find(decl);
+    const size_t end = (start == std::string::npos) ? std::string::npos : src.find(';', start);
+    if (end == std::string::npos)
+    {
+        ADD_FAILURE() << "no file-scope '" << decl << " ...;' in scene.frag.glsl";
+        return {};
+    }
+    return src.substr(start, end - start + 1) + "\n";
+}
+
+// The four file-scope consts the helpers reference (design §10.2), read from
+// scene.frag.glsl and prepended so the extracted helper compiles standalone. The
+// CPU mirror in subsurface_math.h holds its own copies, so a shader constant that
+// drifts from them fails the parity assertions.
+std::string sssConstsFromShader()
+{
+    const std::string& src = readShaderFile("scene.frag.glsl");
+    return extractGlslConstFloat(src, "SSS_MAX_WRAP")
+         + extractGlslConstFloat(src, "SSS_DISTORTION")
+         + extractGlslConstFloat(src, "SSS_POWER")
+         + extractGlslConstFloat(src, "SSS_SCALE");
+}
 
 }  // namespace
 
@@ -51,13 +72,16 @@ TEST_F(SubsurfaceParityTest, FrontScatterMatchesCpuIncludingShadowSide)
         readShaderFile("scene.frag.glsl"), "sssFrontScatter");
     ASSERT_FALSE(fnSrc.empty());
 
+    const std::string sssConsts = sssConstsFromShader();
+    ASSERT_FALSE(sssConsts.empty());
+
     ShaderProgram prog(
         "#version 450 core\n"
         "layout(location = 0) out vec4 outColor;\n"
         "uniform float u_rawNdotL;\n"
         "uniform float u_strength;\n"
         "uniform vec3  u_color;\n"
-        + kSssConsts + fnSrc +
+        + sssConsts + fnSrc +
         "void main() { outColor = vec4(sssFrontScatter(u_rawNdotL, u_strength, u_color), 1.0); }\n");
     ASSERT_TRUE(prog.valid());
 
@@ -88,6 +112,9 @@ TEST_F(SubsurfaceParityTest, BackScatterMatchesCpuAcrossViewAndThickness)
         readShaderFile("scene.frag.glsl"), "sssBackScatter");
     ASSERT_FALSE(fnSrc.empty());
 
+    const std::string sssConsts = sssConstsFromShader();
+    ASSERT_FALSE(sssConsts.empty());
+
     ShaderProgram prog(
         "#version 450 core\n"
         "layout(location = 0) out vec4 outColor;\n"
@@ -98,7 +125,7 @@ TEST_F(SubsurfaceParityTest, BackScatterMatchesCpuAcrossViewAndThickness)
         "uniform float u_thickness;\n"
         "uniform vec3  u_color;\n"
         "uniform vec3  u_radiance;\n"
-        + kSssConsts + fnSrc +
+        + sssConsts + fnSrc +
         "void main() { outColor = vec4(sssBackScatter(u_V, u_L, u_N, u_strength, u_thickness, u_color, u_radiance), 1.0); }\n");
     ASSERT_TRUE(prog.valid());
 
@@ -139,13 +166,16 @@ TEST_F(SubsurfaceParityTest, BothHelpersReturnZeroAtStrengthZero)
     ASSERT_FALSE(front.empty());
     ASSERT_FALSE(back.empty());
 
+    const std::string sssConsts = sssConstsFromShader();
+    ASSERT_FALSE(sssConsts.empty());
+
     ShaderProgram prog(
         "#version 450 core\n"
         "layout(location = 0) out vec4 outColor;\n"
         "uniform vec3 u_V; uniform vec3 u_L; uniform vec3 u_N;\n"
         "uniform float u_thickness; uniform vec3 u_color; uniform vec3 u_radiance;\n"
         "uniform float u_rawNdotL;\n"
-        + kSssConsts + front + back +
+        + sssConsts + front + back +
         "void main() {\n"
         "    vec3 f = sssFrontScatter(u_rawNdotL, 0.0, u_color);\n"
         "    vec3 b = sssBackScatter(u_V, u_L, u_N, 0.0, u_thickness, u_color, u_radiance);\n"

@@ -49,19 +49,15 @@ TEST(GiProbeMath, DirectionalRenormalisesNonUnitNormal)
 TEST(GiProbeMath, PointAttenuatesWithDistance)
 {
     const glm::vec3 albedo{1.0f}, radiance{1.0f}, normal{0.0f, 1.0f, 0.0f};
-    const float kc = 1.0f, kl = 0.0f, kq = 0.0f;  // constant-only ⇒ atten = 1
+    const float kc = 1.0f, kl = 0.09f, kq = 0.032f;
 
-    // Light 1m directly above ⇒ N·L = 1, atten = 1 ⇒ flux = 1.
-    glm::vec4 near = giRsmFluxPoint(albedo, radiance, {0.0f, 0.0f, 0.0f}, normal,
-                                    {0.0f, 1.0f, 0.0f}, kc, kl, kq);
-    EXPECT_NEAR(near.r, 1.0f, 1e-6f);
-
-    // Same geometry but with quadratic falloff ⇒ flux must drop below the
-    // unattenuated value as distance grows.
-    glm::vec4 far = giRsmFluxPoint(albedo, radiance, {0.0f, 0.0f, 0.0f}, normal,
-                                   {0.0f, 4.0f, 0.0f}, 1.0f, 0.09f, 0.032f);
-    EXPECT_LT(far.r, near.r) << "quadratic attenuation must reduce distant flux";
-    EXPECT_GT(far.r, 0.0f);
+    // The light straight above, so N·L = 1 and flux = 1 / (kc + kl·d + kq·d²).
+    for (const float d : {1.0f, 4.0f})
+    {
+        const glm::vec4 flux = giRsmFluxPoint(albedo, radiance, {0.0f, 0.0f, 0.0f}, normal,
+                                              {0.0f, d, 0.0f}, kc, kl, kq);
+        EXPECT_NEAR(flux.r, 1.0f / (kc + kl * d + kq * d * d), 1e-6f) << "distance " << d;
+    }
 }
 
 }  // namespace Vestige::Test

@@ -17,6 +17,8 @@
 #include "renderer/sampler_fallback.h"
 #include "renderer/scoped_forward_z.h"
 #include "renderer/skybox_depth.h"
+#include "renderer/ssao_kernel.h"
+#include "renderer/transparent_sort.h"
 #include "renderer/scoped_shadow_depth_state.h"
 #include "animation/skeleton.h"
 #include "environment/foliage_manager.h"
@@ -3923,13 +3925,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         }
         m_cullingStats.transparentCulled = static_cast<int>(m_sortedTransparentItems.size());
 
-        std::sort(m_sortedTransparentItems.begin(), m_sortedTransparentItems.end(),
-            [&camPos](const SceneRenderData::RenderItem& a, const SceneRenderData::RenderItem& b)
-            {
-                glm::vec3 da = glm::vec3(a.worldMatrix[3]) - camPos;
-                glm::vec3 db = glm::vec3(b.worldMatrix[3]) - camPos;
-                return glm::dot(da, da) > glm::dot(db, db);  // Farthest first
-            });
+        sortBackToFront(m_sortedTransparentItems, camPos);
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -4707,31 +4703,7 @@ void Renderer::uploadLightUniforms(const Camera& camera)
 
 void Renderer::generateSsaoKernel()
 {
-    m_ssaoKernel.clear();
-    std::mt19937 gen(42);
-    std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-
-    // 32 samples, not 64: a 32-sample loop cut about 0.58 ms of GPU time a frame on the
-    // RX 6600 meadow flythrough, with no visible change in a frame-by-frame capture
-    // comparison (3D_E-1148). The shader's u_samples array holds up to 64.
-    constexpr int kSsaoKernelSize = 32;
-    for (int i = 0; i < kSsaoKernelSize; i++)
-    {
-        glm::vec3 sample(
-            dist(gen) * 2.0f - 1.0f,
-            dist(gen) * 2.0f - 1.0f,
-            dist(gen));
-
-        sample = glm::normalize(sample);
-        sample *= dist(gen);
-
-        // Bias toward surface: lerp(0.1, 1.0, (i/kernelSize)^2)
-        float scale = static_cast<float>(i) / static_cast<float>(kSsaoKernelSize);
-        scale = 0.1f + scale * scale * (1.0f - 0.1f);
-        sample *= scale;
-
-        m_ssaoKernel.push_back(sample);
-    }
+    m_ssaoKernel = makeSsaoKernel(kSsaoKernelSize);
 }
 
 void Renderer::generateSsaoNoiseTexture()

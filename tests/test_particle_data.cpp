@@ -227,8 +227,8 @@ TEST_F(ParticleEmitterTest, NonLoopingStopsEmitting)
 
     // No more should spawn
     entity.update(1.0f);
-    // Count should be roughly the same or lower (particles aging)
-    EXPECT_LE(emitter->getData().count, countAfter + 5);  // Small tolerance for timing
+    // Every particle outlives the run, so the count holds exactly.
+    EXPECT_EQ(emitter->getData().count, countAfter);
 }
 
 TEST_F(ParticleEmitterTest, CloneCreatesIndependentCopy)
@@ -257,7 +257,8 @@ TEST_F(ParticleEmitterTest, ShapeSphereSpawnsInsideRadius)
     for (int i = 0; i < data.count; ++i)
     {
         float dist = glm::length(data.positions[i]);
-        EXPECT_LE(dist, 5.0f);  // Generous bound (radius + initial speed*dt)
+        // The radius plus the most one update at the top start speed can move it.
+        EXPECT_LE(dist, 2.0f + emitter->getConfig().startSpeedMax * 0.1f + 1e-4f);
     }
 }
 
