@@ -181,8 +181,9 @@ float fogVolumeDensity(int shape, vec3 center, vec3 halfExtents,
     // result and CPU parity are unchanged) — keeps the per-froxel loop cheap.
     if (animSpeed != 0.0 && falloff > 0.0)
     {
-        // Turbulence reuses the slice-11.8 FBM field; 0.15 cyc/m + 3 octaves
-        // are provisional look constants (mirrors the CPU twin). TODO 11.10.
+        // Turbulence reuses the slice-11.8 FBM field. 0.15 cyc/m and 3 octaves
+        // are look constants that must stay literal, as in the CPU twin, for
+        // the parity extractor (docs/phases/phase_10_fog_design.md §12.2).
         vec3 p = vec3(worldPos.x * 0.15,
                       worldPos.y * 0.15 + time * animSpeed,
                       worldPos.z * 0.15);

@@ -12,8 +12,9 @@
 /// (before bloom) by `god_rays_combine.frag.glsl`.
 ///
 /// Runs only when the volumetric froxel path is NOT producing god rays (the
-/// renderer gates it). The look constants below are provisional — exposed
-/// per-scene by the Fog editor panel (slice 11.10).
+/// renderer gates it). The look constants below are provisional and stay
+/// inlined; exposing them in the Fog panel is deferred (TODO 11.10 below,
+/// docs/phases/phase_10_fog_design.md §12.2).
 #version 450 core
 
 in  vec2 v_texCoord;

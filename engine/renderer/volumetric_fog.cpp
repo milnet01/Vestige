@@ -242,8 +242,9 @@ float fogVolumeDensity(const FogVolume& v, const glm::vec3& worldPos, float time
         // Turbulence reuses the slice-11.8 value-noise FBM field. F_TURB and
         // the octave count are provisional look constants, inlined here and in
         // the GLSL twin so the parity-test extractor sees a self-contained
-        // function. Purely aesthetic — no reference data to fit (Rule 6).
-        // TODO 11.10 / Formula Workbench: expose per-scene via the Fog panel.
+        // function, so they stay literals rather than Fog-panel settings
+        // (docs/phases/phase_10_fog_design.md §12.2). Purely aesthetic — no
+        // reference data to fit (Rule 6).
         constexpr float F_TURB = 0.15f;
         const float n = fbm3(worldPos.x * F_TURB,
                              worldPos.y * F_TURB + time * v.animSpeed,

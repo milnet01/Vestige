@@ -13,6 +13,8 @@
 /// Luma source: computed in-shader from the sRGB (gamma-space) LDR colour
 /// via the Rec.601 luma weights. FXAA is designed to run in gamma space on
 /// the post-tonemap image, so no linearisation is applied here (design §3.4).
+/// "Design" in this file is
+/// docs/phases/phase_10_tier1_render_scale_and_presets_design.md.
 ///
 /// Tuning constants (design §3.4 — the "sharp FXAA" defaults, authored as
 /// named consts so they can become user settings later without a rewrite):

@@ -4,7 +4,8 @@
 /// @file tree_mesh.frag.glsl
 /// @brief Tree mesh LOD fragment shader — albedo texture (or flat colour),
 ///        half-Lambert directional light, CSM shadow receive, alpha-cutout
-///        leaves, and crossfade alpha. (design §4.4/§4.6, 3D_E-0033)
+///        leaves, and crossfade alpha. (phase_10_meadow_realism_c_trees_plants_design.md
+///        §4.4/§4.6, 3D_E-0033)
 #version 450 core
 
 in vec3 v_normal;
@@ -75,7 +76,7 @@ int getCascadeIndex()
     return u_cascadeCount - 1;
 }
 
-// 4-sample rotated-Poisson PCF, matching the foliage pass (§4.6).
+// 4-sample rotated-Poisson PCF, matching the foliage pass (plants design §4.6).
 float calcTreeShadow()
 {
     int cascade = getCascadeIndex();
@@ -129,13 +130,14 @@ float grassTranslucency(vec3 viewDir, vec3 lightDir)
 
 void main()
 {
-    // T9 — screen-door LOD crossfade (replaces the old alpha blend). v_alpha is a
+    // T9 — screen-door LOD crossfade
+    // (phase_10_meadow_realism_c_trees_closeup_design.md §4.2). v_alpha is a
     // SIGNED dissolve: +1 = solid (never discards). During a crossfade band the two
     // tiers form a COMPLEMENTARY partition of the dither so exactly one draws per
     // pixel (no holes, no double-draw): the OUTGOING tier carries +(1-t) and keeps
     // noise < v_alpha; the INCOMING tier carries -(1-t) and keeps noise >= |v_alpha|.
-    // (Design §4.2's "keep if v_alpha<noise, alphas 1-t/t" nests both keep-regions in
-    //  the low-noise band → ~50% holes at t=0.5; the signed partition fixes that.)
+    // Two unsigned alphas (1-t and t) would both keep the low-noise band and leave
+    // about half the pixels empty at t = 0.5.
     float dither = interleavedGradientNoise(gl_FragCoord.xy);
     if (v_alpha >= 0.0)
     {

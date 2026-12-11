@@ -28,6 +28,7 @@ struct PointShadowConfig
 };
 
 /// @brief Maximum number of point lights that can cast shadows simultaneously.
+///        Raising it needs a new branch in scene.frag.glsl's calcPointShadow.
 constexpr int MAX_POINT_SHADOW_LIGHTS = 2;
 
 /// @brief Selects up to maxCasters shadow-casting lights from a list, returning

@@ -3,6 +3,7 @@
 
 /// @file scene.vert.glsl
 /// @brief Main scene vertex shader — transforms geometry with instancing, MDI, TBN matrix, and TAA jitter support.
+/// A bare "§N" below is docs/phases/phase_10_rendering_design.md.
 #version 450 core
 #extension GL_ARB_shader_draw_parameters : enable
 

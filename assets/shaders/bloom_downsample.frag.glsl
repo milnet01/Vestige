@@ -16,7 +16,7 @@ out vec4 fragColor;
 
 /// BT.709 perceptual luminance of a linear-RGB colour. Constants from
 /// ITU-R Recommendation BT.709 §3.2 (HDTV primaries with D65 white).
-/// Mirrored byte-for-byte by `bt709Luminance` in `tests/test_bloom.cpp`.
+/// CPU oracle: `bt709Luminance_cpu` in `tests/test_bloom_parity.cpp`.
 float bt709Luminance(vec3 color)
 {
     return dot(color, vec3(0.2126, 0.7152, 0.0722));

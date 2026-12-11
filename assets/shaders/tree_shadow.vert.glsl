@@ -4,7 +4,8 @@
 /// @file tree_shadow.vert.glsl
 /// @brief Tree shadow-caster vertex shader — same instanced transform + wind
 ///        sway as tree_mesh.vert, projected into light space so cast geometry
-///        matches the drawn mesh exactly (design §4.4/T4, 3D_E-0033).
+///        matches the drawn mesh exactly (phase_10_meadow_realism_c_trees_plants_design.md
+///        §4.4/T4, 3D_E-0033).
 #version 450 core
 
 // Loaded-mesh vertex attributes (Mesh::upload layout: 0=pos,1=normal,3=texCoord)

@@ -3,6 +3,7 @@
 
 /// @file scene.frag.glsl
 /// @brief Main scene PBR fragment shader — multi-light Blinn-Phong/PBR with CSM shadows, normal mapping, and IBL.
+/// A bare "design §N" or "§N" below is docs/phases/phase_10_rendering_design.md.
 #version 450 core
 
 // Maximum light counts — must match C++ constants
@@ -526,7 +527,9 @@ float calcPointShadow(int shadowIdx, vec3 fragPos, vec3 lightPos, vec3 normal)
     float bias = max(biasScale * 5.0 * (1.0 - dot(normal, lightDir)),
                      biasScale * 0.5);
 
-    // Use compile-time constant index for sampler access
+    // A sampler array needs a constant index, so each map has its own branch.
+    // Exactly two maps are wired: raising MAX_POINT_SHADOW_LIGHTS needs a
+    // samplePointShadowN and a branch here, or index 2+ samples map 1.
     if (shadowIdx == 0)
     {
         return samplePointShadow0(fragToLight, currentDepth, farPlane, bias);

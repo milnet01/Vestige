@@ -22,28 +22,37 @@ uniform float u_windFrequency;
 
 out vec2 v_texCoord;
 
+// Wind-sway weight: 0 at the base, about 1 at the tip.
+float foliageHeightFactor(float localY)
+{
+    return localY * 2.5;
+}
+
+// Instance Y rotation, scale and position, then wind sway on the upper part.
+// foliage.vert.glsl and foliage_shadow.vert.glsl hold registered copies
+// (tests/test_shader_copies_registry.cpp), so shadows follow the drawn blades.
+vec3 foliageWorldPosition(vec3 localPos, vec3 instancePos, float rotation, float scale)
+{
+    float s = sin(rotation);
+    float c = cos(rotation);
+    vec3 rotated = vec3(
+        localPos.x * c - localPos.z * s,
+        localPos.y,
+        localPos.x * s + localPos.z * c
+    );
+    vec3 worldPos = rotated * scale + instancePos;
+
+    float windPhase = u_time * u_windFrequency
+                    + instancePos.x * 0.5
+                    + instancePos.z * 0.3;
+    float windOffset = sin(windPhase) * u_windAmplitude * foliageHeightFactor(localPos.y);
+    worldPos.xz += u_windDirection.xz * windOffset;
+    return worldPos;
+}
+
 void main()
 {
-    // Apply per-instance Y-axis rotation (must match main pass exactly)
-    float s = sin(i_rotation);
-    float c = cos(i_rotation);
-    vec3 rotated = vec3(
-        a_position.x * c - a_position.z * s,
-        a_position.y,
-        a_position.x * s + a_position.z * c
-    );
-
-    // Apply scale and world position
-    vec3 worldPos = rotated * i_scale + i_position;
-
-    // Wind animation (must match main pass for consistent shadow geometry)
-    float heightFactor = a_position.y * 2.5;
-    float windPhase = u_time * u_windFrequency
-                    + i_position.x * 0.5
-                    + i_position.z * 0.3;
-    float windOffset = sin(windPhase) * u_windAmplitude * heightFactor;
-    worldPos.xz += u_windDirection.xz * windOffset;
-
+    vec3 worldPos = foliageWorldPosition(a_position, i_position, i_rotation, i_scale);
     gl_Position = u_lightSpaceMatrix * vec4(worldPos, 1.0);
     v_texCoord = a_texCoord;
 }

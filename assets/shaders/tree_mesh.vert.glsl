@@ -3,7 +3,8 @@
 
 /// @file tree_mesh.vert.glsl
 /// @brief Tree mesh LOD vertex shader — instanced artist mesh with per-node
-///        matrix, wind sway, and CSM view depth. (design §4.4/§4.6, 3D_E-0033)
+///        matrix, wind sway, and CSM view depth. (phase_10_meadow_realism_c_trees_plants_design.md
+///        §4.4/§4.6, 3D_E-0033)
 #version 450 core
 
 // Loaded-mesh vertex attributes (Mesh::upload layout: 0=pos,1=normal,3=texCoord,

@@ -38,7 +38,8 @@ uniform mat3 u_colorVisionMatrix;
 // Phase 10 fog: distance + height + sun inscatter.
 // Applied after contact shadows, before bloom add — radiance contribution
 // in linear HDR so bloom samples the fogged result (UE / HDRP convention).
-// See docs/phases/phase_10_fog_design.md §4 for composition order.
+// Composition order: docs/phases/phase_10_fog_design.md §0 (slice 11.2) and
+// docs/phases/phase_10_fog_research.md ("HDR composition order").
 uniform int       u_fogMode;               // 0=None, 1=Linear, 2=Exp, 3=Exp2
 uniform vec3      u_fogColour;             // Linear-RGB distance-fog inscatter colour
 uniform float     u_fogStart;              // Linear mode
@@ -63,7 +64,7 @@ uniform mat4      u_fogInvViewProj;        // Inverse view-projection (world-spa
 uniform vec3      u_fogCameraWorldPos;
 
 // Phase 10 volumetric (froxel) fog. When enabled, the integrated froxel
-// volume replaces the analytic distance/height term (design §4.2). The 3D
+// volume replaces the analytic distance/height term (phase_10_fog_design.md §4.2). The 3D
 // texture holds rgb = accumulated inscatter, a = transmittance, addressed by
 // (screen UV, exponential depth-slice coord).
 uniform bool      u_volumetricEnabled;
@@ -255,7 +256,7 @@ void main()
 
     // 2c. Phase 10 fog: distance + height + sun inscatter.
     //     Composed in linear HDR so bloom samples the fogged radiance
-    //     (UE / HDRP convention, docs/phases/phase_10_fog_design.md §4).
+    //     (UE / HDRP convention, docs/phases/phase_10_fog_design.md §0).
     //
     //     Reverse-Z encoding: sky is at depth == 0.0 → skipped (fog
     //     on the background goes through the clear colour, which is
@@ -267,7 +268,7 @@ void main()
     if (u_volumetricEnabled && fogDepth > 0.0)
     {
         // Volumetric (froxel) fog REPLACES the analytic distance/height term:
-        // C_out = T * C_scene + S (design §4.2). Screen UV addresses the froxel
+        // C_out = T * C_scene + S (fog design §4.2). Screen UV addresses the froxel
         // column (linear tiling); the exponential slice coord places the pixel
         // along it. Sky (fogDepth == 0) keeps the cleared/tinted background.
         vec3 worldPos = fogWorldPosFromDepth(v_texCoord, fogDepth);

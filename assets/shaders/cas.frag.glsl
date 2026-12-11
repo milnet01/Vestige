@@ -6,7 +6,8 @@
 ///        path (no scaling). A single full-screen 3x3 pass over the LDR
 ///        image that both claws back the softness of the render-scale
 ///        upscale AND counters FXAA's mild edge blur, so one pass serves
-///        both features (design §3.2). Portable GLSL kernel, no motion
+///        both features (phase_10_tier1_render_scale_and_presets_design.md
+///        §3.2). Portable GLSL kernel, no motion
 ///        vectors, ~0.1 ms. Runs AFTER FXAA, before present.
 ///
 /// Adaptive: the sharpening weight per pixel is scaled by how much local

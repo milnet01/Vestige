@@ -16,7 +16,7 @@ uniform vec2 u_texelSize;                 // 1.0 / resolution
 // Slice R2: normal-based disocclusion (V_mask = α(1 − n_cur·n_prev)).
 uniform sampler2D u_currentNormal;        // This frame's geometric world normal (scene att2)
 uniform sampler2D u_prevNormal;           // Last frame's normal (blitted), sampled at historyUV
-uniform float u_disocclusionAlpha;        // α — disocclusion strength (Formula Workbench, §9.5)
+uniform float u_disocclusionAlpha;        // α — disocclusion strength (Formula Workbench, phase_10_rendering_design.md §9.5)
 
 out vec4 fragColor;
 

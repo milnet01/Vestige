@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1387 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1388 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -17228,7 +17228,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: profiler.
 
-- 📋 [3D_E-1336] **Review 2026-12-03: 17 small readability findings in the renderer and shaders (part 1 of 4).**
+- ✅ [3D_E-1336] **Review 2026-12-03: 17 small readability findings in the renderer and shaders (part 1 of 4).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-01-2 assets/shaders/foliage.vert.glsl:50;
@@ -17293,6 +17293,11 @@ until every batch is done.
     210-216, 295-311, 408-429) — Each extra colour attachment is
     hand-copied into about nine places. Fix: Hold extras in an array
     indexed by slot and loop everywhere.
+  16 of 17 fixed; R-02-8's point-light site is not a bug (it adds
+  attenuation; RsmFluxPointMatchesCpu runs that shader whole). Foliage
+  rotation/wind and giRsmFluxDirectional are registered shader copies
+  (drift proven red). Framebuffer extra colour attachments are one array.
+  Rest are comments. Fog design doc contradiction filed as 3D_E-1388.
   **Layman:** Small readability problems found in the renderer and shaders, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -18549,6 +18554,16 @@ until every batch is done.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: renderer.
+
+- 📋 [3D_E-1388] **Fog design says god-ray and mist look constants are exposed in the editor; they stay inlined.**
+  docs/phases/phase_10_fog_design.md §5.1 (god rays: density, decay,
+  weight, exposure, N) and §6.2 (mist F_turb and octave count) say these
+  are "exposed per-scene by the editor panel (11.10)". §12.2 of the same
+  doc keeps them inlined (parity extractor) and the shaders now say so.
+  Make §5.1 and §6.2 agree with §12.2. From R-01-23 / R-02-12 (3D_E-1336).
+  **Layman:** A design document contradicts itself about which fog settings the editor can change; make it say what the code does.
+  Kind: doc-fix.
+  Source: full-review-2026-12-03.
 
 ## 0.3.0 — An editor a builder can use
 

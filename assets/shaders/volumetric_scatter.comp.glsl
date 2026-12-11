@@ -128,7 +128,7 @@ void main()
     // Shadow-mapped single-scatter sun lobe + (unshadowed) ambient floor.
     // shadow gates only the directional sun term — the ambient probe is
     // omnidirectional and not occluded by the sun's shadow map. This is the
-    // light-shaft / god-ray contribution (design §5: free byproduct of the
+    // light-shaft / god-ray contribution (fog design §5: free byproduct of the
     // shadowed froxel scatter).
     float shadow   = sunVisibility(viewPos, viewDepth);
     vec3 inscatter = sigmaS * (shadow * phase * u_sunRadiance + u_ambient);

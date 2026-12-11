@@ -7,6 +7,7 @@
 
 #include <glad/gl.h>
 
+#include <array>
 #include <string>
 
 namespace Vestige
@@ -31,6 +32,9 @@ struct FramebufferConfig
 class Framebuffer
 {
 public:
+    /// @brief Attachment 0 plus the three optional MRT slots.
+    static constexpr int MAX_COLOR_ATTACHMENTS = 4;
+
     /// @brief Creates a framebuffer with the given configuration.
     /// @param config Framebuffer settings.
     explicit Framebuffer(const FramebufferConfig& config);
@@ -127,12 +131,16 @@ private:
     void create();
     void cleanup();
 
+    /// The config flag that asks for MRT slot 1-3; false for any other slot.
+    bool wantsColorAttachment(int slot) const;
+
+    /// Clears MRT slot 1-3 to (0,0,0,0); no-op if that slot is not allocated.
+    void clearColorAttachment(int slot);
+
     FramebufferConfig m_config;
     GLuint m_fboId = 0;
-    GLuint m_colorAttachment = 0;
-    GLuint m_colorAttachment1 = 0;       // Second color attachment (GL_COLOR_ATTACHMENT1, MRT)
-    GLuint m_colorAttachment2 = 0;       // Third color attachment (GL_COLOR_ATTACHMENT2, MRT)
-    GLuint m_colorAttachment3 = 0;       // Fourth color attachment (GL_COLOR_ATTACHMENT3, MRT)
+    /// Texture per GL_COLOR_ATTACHMENTn, indexed by n; 0 where not allocated.
+    std::array<GLuint, MAX_COLOR_ATTACHMENTS> m_colorAttachments{};
     GLuint m_depthAttachment = 0;
     bool m_isDepthRenderbuffer = false;  // Tracks depth attachment type for cleanup
     bool m_isComplete = false;           // True if FBO passed completeness check

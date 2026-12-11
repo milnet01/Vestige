@@ -75,7 +75,7 @@ float randomFloat(inout uint seed)
     return float(seed) / 4294967296.0;
 }
 
-// Returns [lo, hi)
+// Returns [lo, hi]: randomFloat can return exactly 1.0.
 float randomRange(inout uint seed, float lo, float hi)
 {
     return lo + randomFloat(seed) * (hi - lo);

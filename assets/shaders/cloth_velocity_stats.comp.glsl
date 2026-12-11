@@ -7,7 +7,7 @@
 /// Dispatched as ONE workgroup. Each thread strides over the particles,
 /// summing for every free particle (positions[i].w > 0, the inverse mass):
 /// speed², kinetic energy 0.5·m·|v|² and a count of 1. A shared-memory tree
-/// then reduces the 256 partial sums into `stats`:
+/// then reduces the per-thread partial sums into `stats`:
 ///   x = sum of speed²   (adaptive damping: avgSpeed = sqrt(x / z))
 ///   y = sum of KE       (sleep: avgKE = y / z, read back by the CPU)
 ///   z = free-particle count
@@ -19,6 +19,8 @@
 
 #version 450 core
 
+// The tree reduction below halves the stride each step, so this must be a
+// power of two; every other use reads gl_WorkGroupSize.x.
 layout(local_size_x = 256) in;
 
 layout(std430, binding = 0)  readonly buffer Positions     { vec4 positions[]; };
@@ -27,14 +29,14 @@ layout(std430, binding = 13) writeonly buffer VelocityStats { vec4 stats; };
 
 uniform uint u_particleCount;
 
-shared vec3 s_sum[256];
+shared vec3 s_sum[gl_WorkGroupSize.x];
 
 void main()
 {
     uint lid = gl_LocalInvocationID.x;
 
     vec3 acc = vec3(0.0);
-    for (uint i = lid; i < u_particleCount; i += 256u)
+    for (uint i = lid; i < u_particleCount; i += gl_WorkGroupSize.x)
     {
         float invMass = positions[i].w;
         if (invMass <= 0.0) continue;  // Pinned.
@@ -44,7 +46,7 @@ void main()
     s_sum[lid] = acc;
     barrier();
 
-    for (uint stride = 128u; stride > 0u; stride >>= 1u)
+    for (uint stride = gl_WorkGroupSize.x / 2u; stride > 0u; stride >>= 1u)
     {
         if (lid < stride)
         {

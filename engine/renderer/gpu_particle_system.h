@@ -28,7 +28,7 @@ enum class ParticleBehaviorType : uint32_t
     TURBULENCE       = 6,
     WIND             = 7,
 
-    DEPTH_COLLISION  = 10,
+    DEPTH_COLLISION  = 10,  ///< No-op as a behaviour entry; setDepthCollision() turns depth collision on.
     GROUND_PLANE     = 11,
     SPHERE_COLLIDER  = 12,
 

@@ -144,7 +144,8 @@ void main()
     float flow = u_time * u_flowSpeed;
 
     // --- Procedural surface normals from gradient noise FBM ---
-    // Quality tiers control octave count and number of FBM evaluations:
+    // Quality tiers control octave count and number of FBM evaluations. Totals
+    // include the distortion call below, made only when u_hasDudvMap is set:
     //   FULL (0):        3 FBM calls x 3 octaves = 9 noise evals
     //   APPROXIMATE (1): 2 FBM calls x 2 octaves = 4 noise evals
     //   SIMPLE (2):      texture-based normals only (0 noise evals)
@@ -156,14 +157,14 @@ void main()
         vec2 totalGrad;
         if (u_waterQualityTier == 0)
         {
-            // FULL: 3 FBM calls x 3 octaves — two normal layers for richer detail
+            // FULL: two 3-octave normal layers for richer detail
             vec3 n1 = waterFbm3(v_worldPos.xz * 1.5 + flow * vec2(1.0, 0.3));
             vec3 n2 = waterFbm3(v_worldPos.xz * 2.8 + flow * vec2(-0.4, 0.8));
             totalGrad = (n1.yz + n2.yz * 0.7) * 0.15;
         }
         else
         {
-            // APPROXIMATE: 1 FBM call x 2 octaves — single normal layer
+            // APPROXIMATE: one 2-octave normal layer
             vec3 n1 = waterFbm2(v_worldPos.xz * 1.5 + flow * vec2(1.0, 0.3));
             totalGrad = n1.yz * 0.15;
         }

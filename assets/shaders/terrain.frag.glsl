@@ -3,6 +3,7 @@
 
 /// @file terrain.frag.glsl
 /// @brief CDLOD terrain fragment shader — normal-mapped PBR lighting with CSM shadows.
+/// "Design §N" below is docs/phases/phase_10_terrain_pbr_ground_textures_design.md.
 #version 450 core
 
 in vec2 v_terrainUV;
@@ -128,7 +129,7 @@ float calcTerrainShadow(vec3 normal, vec3 lightDir)
         shadow += (proj.z - bias > d) ? 1.0 : 0.0;
     }
 
-    // Fade shadow at cascade boundary
+    // Fade the shadow out over the last 20% of the whole shadow distance
     float maxShadowDist = u_cascadeSplits[u_cascadeCount - 1];
     float fadeStart = maxShadowDist * 0.8;
     float depth = abs(v_viewDepth);

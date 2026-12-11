@@ -7,7 +7,7 @@
 
 in vec2 v_texCoord;
 in vec4 v_color;
-in float v_normalizedAge;
+in float v_normalizedAge;  // Not read yet: reserved for the age-driven effects in phase_06_design.md.
 
 out vec4 fragColor;
 

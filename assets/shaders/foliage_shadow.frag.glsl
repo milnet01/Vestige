@@ -16,6 +16,17 @@ uniform vec3 u_lightDir;
 
 layout(location = 0) out vec4 fluxOut;
 
+// RSM flux for a directional light. Registered copy of shadow_depth.frag.glsl's
+// giRsmFluxDirectional (tests/test_shader_copies_registry.cpp), whose CPU twin is
+// pinned by test_gi_probe_gpu.cpp. @p lightDir is the direction the light travels.
+vec4 giRsmFluxDirectional(vec3 albedo, vec3 radiance, vec3 normal, vec3 lightDir)
+{
+    vec3 N = normalize(normal);
+    vec3 L = normalize(-lightDir);
+    float nDotL = max(0.0, dot(N, L));
+    return vec4(albedo * radiance * nDotL, 1.0);
+}
+
 void main()
 {
     vec4 texel = texture(u_texture, v_texCoord);
@@ -30,10 +41,6 @@ void main()
     // a deliberate simplification for indirect light (Rule 5). The per-instance
     // colour tint from the main pass is not bound here; flux uses the atlas
     // albedo directly.
-    const vec3 N = vec3(0.0, 1.0, 0.0);
-    vec3 L = normalize(-u_lightDir);
-    float nDotL = max(0.0, dot(N, L));
-
-    fluxOut = vec4(texel.rgb * u_lightRadiance * nDotL, 1.0);
+    fluxOut = giRsmFluxDirectional(texel.rgb, u_lightRadiance, vec3(0.0, 1.0, 0.0), u_lightDir);
     // Depth is written automatically by the fixed-function pipeline.
 }

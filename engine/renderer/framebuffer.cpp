@@ -6,11 +6,24 @@
 #include "renderer/framebuffer.h"
 #include "core/logger.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
 namespace Vestige
 {
+
+namespace
+{
+
+const GLenum kDrawBuffers[Framebuffer::MAX_COLOR_ATTACHMENTS] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1,
+                                GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3};
+
+/// The FramebufferConfig flag for each MRT slot, for error messages.
+const char* const kSlotFlagNames[Framebuffer::MAX_COLOR_ATTACHMENTS] = {"", "secondColorAttachment", "thirdColorAttachment",
+                                       "fourthColorAttachment"};
+
+} // namespace
 
 Framebuffer::Framebuffer(const FramebufferConfig& config)
     : m_config(config)
@@ -26,19 +39,13 @@ Framebuffer::~Framebuffer()
 Framebuffer::Framebuffer(Framebuffer&& other) noexcept
     : m_config(other.m_config)
     , m_fboId(other.m_fboId)
-    , m_colorAttachment(other.m_colorAttachment)
-    , m_colorAttachment1(other.m_colorAttachment1)
-    , m_colorAttachment2(other.m_colorAttachment2)
-    , m_colorAttachment3(other.m_colorAttachment3)
+    , m_colorAttachments(other.m_colorAttachments)
     , m_depthAttachment(other.m_depthAttachment)
     , m_isDepthRenderbuffer(other.m_isDepthRenderbuffer)
     , m_isComplete(other.m_isComplete)
 {
     other.m_fboId = 0;
-    other.m_colorAttachment = 0;
-    other.m_colorAttachment1 = 0;
-    other.m_colorAttachment2 = 0;
-    other.m_colorAttachment3 = 0;
+    other.m_colorAttachments.fill(0);
     other.m_depthAttachment = 0;
     other.m_isComplete = false;
 }
@@ -50,18 +57,12 @@ Framebuffer& Framebuffer::operator=(Framebuffer&& other) noexcept
         cleanup();
         m_config = other.m_config;
         m_fboId = other.m_fboId;
-        m_colorAttachment = other.m_colorAttachment;
-        m_colorAttachment1 = other.m_colorAttachment1;
-        m_colorAttachment2 = other.m_colorAttachment2;
-        m_colorAttachment3 = other.m_colorAttachment3;
+        m_colorAttachments = other.m_colorAttachments;
         m_depthAttachment = other.m_depthAttachment;
         m_isDepthRenderbuffer = other.m_isDepthRenderbuffer;
         m_isComplete = other.m_isComplete;
         other.m_fboId = 0;
-        other.m_colorAttachment = 0;
-        other.m_colorAttachment1 = 0;
-        other.m_colorAttachment2 = 0;
-        other.m_colorAttachment3 = 0;
+        other.m_colorAttachments.fill(0);
         other.m_depthAttachment = 0;
         other.m_isComplete = false;
     }
@@ -113,84 +114,62 @@ void Framebuffer::bindColorTexture(int textureUnit, int attachmentIndex)
             + std::to_string(textureUnit));
         return;
     }
-    if (attachmentIndex == 1)
+    if (attachmentIndex >= 1 && attachmentIndex < MAX_COLOR_ATTACHMENTS)
     {
-        if (m_colorAttachment1 == 0)
+        const GLuint texture = m_colorAttachments[static_cast<size_t>(attachmentIndex)];
+        if (texture == 0)
         {
-            Logger::error("Framebuffer::bindColorTexture — attachment 1 requested but "
-                "secondColorAttachment is not enabled");
+            Logger::error("Framebuffer::bindColorTexture — attachment "
+                + std::to_string(attachmentIndex) + " requested but "
+                + kSlotFlagNames[attachmentIndex] + " is not enabled");
             return;
         }
-        glBindTextureUnit(static_cast<GLuint>(textureUnit), m_colorAttachment1);
+        glBindTextureUnit(static_cast<GLuint>(textureUnit), texture);
         return;
     }
-    if (attachmentIndex == 2)
-    {
-        if (m_colorAttachment2 == 0)
-        {
-            Logger::error("Framebuffer::bindColorTexture — attachment 2 requested but "
-                "thirdColorAttachment is not enabled");
-            return;
-        }
-        glBindTextureUnit(static_cast<GLuint>(textureUnit), m_colorAttachment2);
-        return;
-    }
-    if (attachmentIndex == 3)
-    {
-        if (m_colorAttachment3 == 0)
-        {
-            Logger::error("Framebuffer::bindColorTexture — attachment 3 requested but "
-                "fourthColorAttachment is not enabled");
-            return;
-        }
-        glBindTextureUnit(static_cast<GLuint>(textureUnit), m_colorAttachment3);
-        return;
-    }
-    glBindTextureUnit(static_cast<GLuint>(textureUnit), m_colorAttachment);
+    glBindTextureUnit(static_cast<GLuint>(textureUnit), m_colorAttachments[0]);
 }
 
 void Framebuffer::clearSecondAttachment()
 {
-    if (m_colorAttachment1 == 0)
-    {
-        return;
-    }
-    const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    glClearNamedFramebufferfv(m_fboId, GL_COLOR, 1, zero);
+    clearColorAttachment(1);
 }
 
 void Framebuffer::clearThirdAttachment()
 {
-    if (m_colorAttachment2 == 0)
-    {
-        return;
-    }
-    const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    glClearNamedFramebufferfv(m_fboId, GL_COLOR, 2, zero);
+    clearColorAttachment(2);
 }
 
 void Framebuffer::clearFourthAttachment()
 {
-    if (m_colorAttachment3 == 0)
+    clearColorAttachment(3);
+}
+
+void Framebuffer::clearColorAttachment(int slot)
+{
+    if (m_colorAttachments[static_cast<size_t>(slot)] == 0)
     {
         return;
     }
     const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    glClearNamedFramebufferfv(m_fboId, GL_COLOR, 3, zero);
+    glClearNamedFramebufferfv(m_fboId, GL_COLOR, slot, zero);
 }
 
 void Framebuffer::setDrawFirstAttachmentOnly(bool firstOnly)
 {
-    if (m_colorAttachment1 == 0)
+    if (m_colorAttachments[1] == 0)
     {
         return;
     }
     GLsizei count = 2;
-    if (m_colorAttachment2 != 0) count = 3;
-    if (m_colorAttachment3 != 0) count = 4;
-    const GLenum drawBuffers[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1,
-                                   GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3};
-    glNamedFramebufferDrawBuffers(m_fboId, firstOnly ? 1 : count, drawBuffers);
+    for (int slot = 2; slot < MAX_COLOR_ATTACHMENTS; ++slot)
+    {
+        if (m_colorAttachments[static_cast<size_t>(slot)] != 0)
+        {
+            count = slot + 1;
+        }
+    }
+    glNamedFramebufferDrawBuffers(m_fboId, firstOnly ? 1 : count, kDrawBuffers);
 }
 
 void Framebuffer::bindDepthTexture(int textureUnit)
@@ -216,17 +195,26 @@ GLuint Framebuffer::getId() const
 
 GLuint Framebuffer::getColorAttachmentId() const
 {
-    return m_colorAttachment;
+    return m_colorAttachments[0];
 }
 
 GLuint Framebuffer::getColorAttachmentId(int attachmentIndex) const
 {
-    switch (attachmentIndex)
+    if (attachmentIndex >= 1 && attachmentIndex < MAX_COLOR_ATTACHMENTS)
     {
-        case 1:  return m_colorAttachment1;
-        case 2:  return m_colorAttachment2;
-        case 3:  return m_colorAttachment3;
-        default: return m_colorAttachment;
+        return m_colorAttachments[static_cast<size_t>(attachmentIndex)];
+    }
+    return m_colorAttachments[0];
+}
+
+bool Framebuffer::wantsColorAttachment(int slot) const
+{
+    switch (slot)
+    {
+        case 1:  return m_config.secondColorAttachment;
+        case 2:  return m_config.thirdColorAttachment;
+        case 3:  return m_config.fourthColorAttachment;
+        default: return false;
     }
 }
 
@@ -266,23 +254,24 @@ void Framebuffer::create()
     // --- Color attachment ---
     if (m_config.hasColorAttachment)
     {
+        GLuint& color0 = m_colorAttachments[0];
         if (isMultisample)
         {
-            glCreateTextures(GL_TEXTURE_2D_MULTISAMPLE, 1, &m_colorAttachment);
-            glTextureStorage2DMultisample(m_colorAttachment, m_config.samples,
+            glCreateTextures(GL_TEXTURE_2D_MULTISAMPLE, 1, &color0);
+            glTextureStorage2DMultisample(color0, m_config.samples,
                                           colorFormat, m_config.width, m_config.height, GL_TRUE);
-            glNamedFramebufferTexture(m_fboId, GL_COLOR_ATTACHMENT0, m_colorAttachment, 0);
+            glNamedFramebufferTexture(m_fboId, GL_COLOR_ATTACHMENT0, color0, 0);
         }
         else
         {
-            glCreateTextures(GL_TEXTURE_2D, 1, &m_colorAttachment);
-            glTextureStorage2D(m_colorAttachment, 1, colorFormat, m_config.width, m_config.height);
+            glCreateTextures(GL_TEXTURE_2D, 1, &color0);
+            glTextureStorage2D(color0, 1, colorFormat, m_config.width, m_config.height);
 
-            glTextureParameteri(m_colorAttachment, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTextureParameteri(m_colorAttachment, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTextureParameteri(m_colorAttachment, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTextureParameteri(m_colorAttachment, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glNamedFramebufferTexture(m_fboId, GL_COLOR_ATTACHMENT0, m_colorAttachment, 0);
+            glTextureParameteri(color0, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTextureParameteri(color0, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTextureParameteri(color0, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTextureParameteri(color0, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glNamedFramebufferTexture(m_fboId, GL_COLOR_ATTACHMENT0, color0, 0);
         }
 
         // --- Optional MRT attachments (e.g. motion vectors at 1, world normals at 2) ---
@@ -291,41 +280,32 @@ void Framebuffer::create()
         // Only the non-MSAA path is supported — these live on the non-MSAA TAA scene FBO and
         // need no multisample resolve. The draw-buffer list must be contiguous from
         // attachment 0, so each extra attachment requires the previous one.
-        const bool wantsMrt = m_config.secondColorAttachment || m_config.thirdColorAttachment
-            || m_config.fourthColorAttachment;
+        bool wantsMrt = false;
+        for (int slot = 1; slot < MAX_COLOR_ATTACHMENTS; ++slot)
+        {
+            wantsMrt = wantsMrt || wantsColorAttachment(slot);
+        }
         if (wantsMrt && !isMultisample)
         {
-            auto createMrtAttachment = [&](GLuint& tex, GLenum slot)
+            // Contiguous draw-buffer list; count follows the highest enabled attachment.
+            GLsizei attachmentCount = 2;
+            for (int slot = 1; slot < MAX_COLOR_ATTACHMENTS; ++slot)
             {
+                if (!wantsColorAttachment(slot))
+                {
+                    continue;
+                }
+                GLuint& tex = m_colorAttachments[static_cast<size_t>(slot)];
                 glCreateTextures(GL_TEXTURE_2D, 1, &tex);
                 glTextureStorage2D(tex, 1, colorFormat, m_config.width, m_config.height);
                 glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
                 glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                 glTextureParameteri(tex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
                 glTextureParameteri(tex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                glNamedFramebufferTexture(m_fboId, slot, tex, 0);
-            };
-
-            if (m_config.secondColorAttachment)
-            {
-                createMrtAttachment(m_colorAttachment1, GL_COLOR_ATTACHMENT1);
+                glNamedFramebufferTexture(m_fboId, kDrawBuffers[slot], tex, 0);
+                attachmentCount = std::max(attachmentCount, static_cast<GLsizei>(slot + 1));
             }
-            if (m_config.thirdColorAttachment)
-            {
-                createMrtAttachment(m_colorAttachment2, GL_COLOR_ATTACHMENT2);
-            }
-            if (m_config.fourthColorAttachment)
-            {
-                createMrtAttachment(m_colorAttachment3, GL_COLOR_ATTACHMENT3);
-            }
-
-            // Contiguous draw-buffer list; count follows the highest enabled attachment.
-            GLsizei attachmentCount = 2;
-            if (m_config.thirdColorAttachment)  attachmentCount = 3;
-            if (m_config.fourthColorAttachment) attachmentCount = 4;
-            const GLenum drawBuffers[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1,
-                                           GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3};
-            glNamedFramebufferDrawBuffers(m_fboId, attachmentCount, drawBuffers);
+            glNamedFramebufferDrawBuffers(m_fboId, attachmentCount, kDrawBuffers);
         }
         else if (wantsMrt)
         {
@@ -413,33 +393,14 @@ void Framebuffer::create()
 
 void Framebuffer::cleanup()
 {
-    if (m_colorAttachment != 0)
+    // Every slot, so resize() (cleanup() + create()) never orphans a texture.
+    for (GLuint& texture : m_colorAttachments)
     {
-        glDeleteTextures(1, &m_colorAttachment);
-        m_colorAttachment = 0;
-    }
-
-    if (m_colorAttachment1 != 0)
-    {
-        glDeleteTextures(1, &m_colorAttachment1);
-        m_colorAttachment1 = 0;
-    }
-
-    if (m_colorAttachment2 != 0)
-    {
-        glDeleteTextures(1, &m_colorAttachment2);
-        m_colorAttachment2 = 0;
-    }
-
-    // m_colorAttachment3 was allocated by create() (fourthColorAttachment) and
-    // never released here, so every resize() — which is cleanup() + create() —
-    // orphaned a full-resolution RGBA16F texture (~16.6 MB at 1080p). The TAA
-    // scene FBO uses the fourth attachment and is resized on every window
-    // resize, so a drag-resize leaked it dozens of times.
-    if (m_colorAttachment3 != 0)
-    {
-        glDeleteTextures(1, &m_colorAttachment3);
-        m_colorAttachment3 = 0;
+        if (texture != 0)
+        {
+            glDeleteTextures(1, &texture);
+            texture = 0;
+        }
     }
 
     if (m_depthAttachment != 0)

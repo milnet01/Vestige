@@ -5,7 +5,8 @@
 /// @brief Slice R4 (Variant A) — dynamic-GI inject pass (the one new compute).
 ///
 /// One thread per froxel. Caches one bounce of dynamic direct light in a GI
-/// channel co-located with the fog froxel grid (design §11.2):
+/// channel co-located with the fog froxel grid
+/// (docs/phases/phase_10_rendering_design.md §11.2):
 ///   1. Reconstruct the froxel centre's world position (this frame's matrices).
 ///   2. Reproject it into the PREVIOUS frame's cache and read history there
 ///      (the C1 fix: a view-aligned froxel is a different world point each

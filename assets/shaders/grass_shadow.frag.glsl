@@ -30,14 +30,21 @@ uniform vec3 u_lightDir;
 // RSM flux: albedo · radiance · max(0,N·L). RGB = flux, A = coverage marker.
 layout(location = 0) out vec4 fluxOut;
 
+// RSM flux for a directional light. Registered copy of shadow_depth.frag.glsl's
+// giRsmFluxDirectional (tests/test_shader_copies_registry.cpp), whose CPU twin is
+// pinned by test_gi_probe_gpu.cpp. @p lightDir is the direction the light travels.
+vec4 giRsmFluxDirectional(vec3 albedo, vec3 radiance, vec3 normal, vec3 lightDir)
+{
+    vec3 N = normalize(normal);
+    vec3 L = normalize(-lightDir);
+    float nDotL = max(0.0, dot(N, L));
+    return vec4(albedo * radiance * nDotL, 1.0);
+}
+
 void main()
 {
     // The blade carries a real per-fragment normal (the foliage caster has to fake
     // an upward one for its billboards), so the flux cosine is the true one.
-    vec3 N = normalize(v_normal);
-    vec3 L = normalize(-u_lightDir);
-    float nDotL = max(0.0, dot(N, L));
-
-    fluxOut = vec4(v_tint * u_lightRadiance * nDotL, 1.0);
+    fluxOut = giRsmFluxDirectional(v_tint, u_lightRadiance, v_normal, u_lightDir);
     // Depth is written automatically by the fixed-function depth test.
 }

@@ -29,8 +29,9 @@ uniform vec3 u_lightDir;
 layout(location = 0) out vec4 fluxOut;
 
 // CPU twin: giRsmFluxDirectional() in gi_probe_math.h. Extracted verbatim by the
-// flux-readback parity test (test_gi_probe_gpu.cpp) so the two cannot drift —
-// @p lightDir is the direction the light travels (incidence L is its negation).
+// flux-readback parity test (test_gi_probe_gpu.cpp) so the two cannot drift; the
+// foliage, grass and tree casters hold registered copies. @p lightDir is the
+// direction the light travels (incidence L is its negation).
 vec4 giRsmFluxDirectional(vec3 albedo, vec3 radiance, vec3 normal, vec3 lightDir)
 {
     vec3 N = normalize(normal);

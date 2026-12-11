@@ -5,7 +5,8 @@
 /// @brief Tree shadow-caster fragment shader — alpha-tests leaf cutouts so only
 ///        leaf shapes cast, and writes RSM flux beside the hardware depth to
 ///        match the directional shadow map's MRT (shadow_depth.frag contract,
-///        Phase 13 G1). Design §4.4/T4, 3D_E-0033.
+///        Phase 13 G1). phase_10_meadow_realism_c_trees_plants_design.md
+///        §4.4/T4, 3D_E-0033.
 #version 450 core
 
 in vec2 v_texCoord;
@@ -45,6 +46,17 @@ float calcMipLevel(vec2 texelCoord)
     return max(0.0, 0.5 * log2(deltaMaxSq));
 }
 
+// RSM flux for a directional light. Registered copy of shadow_depth.frag.glsl's
+// giRsmFluxDirectional (tests/test_shader_copies_registry.cpp), whose CPU twin is
+// pinned by test_gi_probe_gpu.cpp. @p lightDir is the direction the light travels.
+vec4 giRsmFluxDirectional(vec3 albedo, vec3 radiance, vec3 normal, vec3 lightDir)
+{
+    vec3 N = normalize(normal);
+    vec3 L = normalize(-lightDir);
+    float nDotL = max(0.0, dot(N, L));
+    return vec4(albedo * radiance * nDotL, 1.0);
+}
+
 void main()
 {
     // T9 signed screen-door dissolve — matches tree_mesh.frag so the ground shadow
@@ -79,9 +91,6 @@ void main()
         albedo *= texel.rgb;
     }
 
-    vec3 N = normalize(v_worldNormal);
-    vec3 L = normalize(-u_lightDir);
-    float nDotL = max(0.0, dot(N, L));
-    fluxOut = vec4(albedo * u_lightRadiance * nDotL, 1.0);
+    fluxOut = giRsmFluxDirectional(albedo, u_lightRadiance, v_worldNormal, u_lightDir);
     // Depth is written automatically by the fixed-function depth test.
 }
