@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <utility>
 #include <mutex>
 #include <random>
@@ -43,6 +44,8 @@ typedef struct ALCcontext ALCcontext;
 
 namespace Vestige
 {
+
+class JobSystem;
 
 /// @brief Wraps OpenAL for audio playback with 3D spatial positioning.
 ///
@@ -101,6 +104,35 @@ public:
     ///         asset root or new sandbox roots.
     unsigned int loadBuffer(const std::string& filePath);
 
+    /// @brief Queues a clip's decode and loudness measurement as background
+    ///        work on `jobs` (`JobSystem::submitBackground`), so the first
+    ///        `loadBuffer` of `filePath` only uploads it to OpenAL.
+    ///
+    /// A `loadBuffer` that comes before the decode has finished does not
+    /// wait: it decodes the file itself, as without a prefetch, and the
+    /// prefetch is dropped. So is a prefetch whose file has changed size or
+    /// modification time since. Does nothing without a device; for a path
+    /// already cached, prefetched, remembered as failed, rejected by the
+    /// sandbox or missing (none of which is remembered here); once as many
+    /// clips are prefetched as the buffer cache's entry limit; or when the
+    /// cached and prefetched bytes would pass `getPrefetchByteBudget`.
+    /// Prefetched clips are dropped by `flushBufferCache`, a new asset root,
+    /// new sandbox roots and `shutdown`. Main thread only.
+    void prefetchClip(const std::string& filePath, JobSystem& jobs);
+
+    /// @brief Clips `prefetchClip` queued that `loadBuffer` has not taken.
+    size_t getPrefetchedClipCount() const { return m_prefetchedClips.size(); }
+
+    /// @brief True when `filePath`'s prefetch has finished decoding. Tests.
+    bool isPrefetchDone(const std::string& filePath) const;
+
+    /// @brief Most bytes the buffer cache and the prefetched clips hold
+    ///        together before `prefetchClip` queues no more. A clip still
+    ///        decoding counts its file's size. Default
+    ///        `kBufferCacheByteBudget`.
+    void setPrefetchByteBudget(size_t bytes) { m_prefetchByteBudget = bytes; }
+    size_t getPrefetchByteBudget() const { return m_prefetchByteBudget; }
+
     /// @brief Phase 10.9 Slice 5 D11 — installs the path-sandbox roots
     ///        used by `loadBuffer`. Mirrors `ResourceManager::setSandboxRoots`.
     ///
@@ -123,6 +155,7 @@ public:
     {
         m_assetRoot = std::move(root);
         forgetFailedLoads();
+        dropPrefetchedClips();
     }
 
     /// @brief Phase 10.9 W8 — public sandbox check for streaming
@@ -1046,6 +1079,50 @@ private:
         m_failedClipLoads.clear();
         m_failedIrLoads.clear();
     }
+
+    /// @brief One prefetch's result, shared by the main thread and the
+    ///        worker and guarded by `mutex`. `done` stays false until the
+    ///        decode has finished (or was skipped because `cancelled`).
+    struct PrefetchJob
+    {
+        std::mutex mutex;
+        bool done = false;
+        bool cancelled = false;
+        std::optional<AudioClip> clip;
+        float lufs = 0.0f;
+    };
+
+    /// @brief A queued prefetch and the file's size and modification time
+    ///        when it was queued.
+    struct PrefetchedClip
+    {
+        std::shared_ptr<PrefetchJob> job;
+        std::filesystem::file_time_type writeTime{};
+        std::uintmax_t fileBytes = 0;
+    };
+
+    /// @brief A prefetched clip ready to upload, with its integrated loudness.
+    struct PrefetchedDecode
+    {
+        AudioClip clip;
+        float lufs = 0.0f;
+    };
+
+    /// @brief Prefetches keyed by the caller's path, like `m_bufferCache`.
+    std::unordered_map<std::string, PrefetchedClip> m_prefetchedClips;
+    size_t m_prefetchByteBudget = kBufferCacheByteBudget;
+
+    /// @brief Removes `filePath`'s prefetch and returns its clip when the
+    ///        decode has finished, succeeded and the file is unchanged.
+    std::optional<PrefetchedDecode> takePrefetchedClip(const std::string& filePath,
+                                                       const std::string& safePath);
+
+    /// @brief Bytes the prefetched clips hold: decoded bytes, or the file's
+    ///        size while a decode has not finished.
+    size_t prefetchedBytes() const;
+
+    /// @brief Cancels every queued prefetch and forgets them all.
+    void dropPrefetchedClips();
 
     /// @brief Validates @a filePath against `m_sandboxRoots`; returns
     ///        the canonical path (or @a filePath unchanged when the

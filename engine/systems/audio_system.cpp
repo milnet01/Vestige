@@ -76,6 +76,26 @@ void AudioSystem::shutdown()
     Logger::info("[AudioSystem] Shut down");
 }
 
+void AudioSystem::onSceneLoad(Scene& scene)
+{
+    if (m_engine != nullptr)
+    {
+        prefetchSceneClips(scene, m_engine->getJobSystem());
+    }
+}
+
+void AudioSystem::prefetchSceneClips(Scene& scene, JobSystem& jobs)
+{
+    scene.forEachEntity([this, &jobs](Entity& entity)
+    {
+        const auto* comp = entity.getComponent<AudioSourceComponent>();
+        if (comp != nullptr && !comp->clipPath.empty())
+        {
+            m_audioEngine.prefetchClip(comp->clipPath, jobs);
+        }
+    });
+}
+
 void AudioSystem::onSceneUnload(Scene& /*scene*/)
 {
     // Every entity is leaving: stop what they started, so the next scene's

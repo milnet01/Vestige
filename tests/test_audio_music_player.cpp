@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "audio/audio_engine.h"
+#include "core/logger.h"
 #include "audio/audio_music.h"
 #include "audio/audio_music_player.h"
 #include "systems/music_system.h"
@@ -602,5 +603,84 @@ TEST(AudioMusicPlayerDevice, StopThenPlayAgainQueuesAudio)
     ALint queued = 0;
     alGetSourcei(probe, AL_BUFFERS_QUEUED, &queued);
     EXPECT_GT(queued, 0) << "restarted layer queued no audio";
+}
+
+// A chunk OpenAL will not queue is skipped: its buffer stays free, its audio
+// counts as played so the keep-ahead plan matches what is queued, and the
+// layer waits before decoding again instead of racing through the track. A
+// source holding a static buffer refuses a queue.
+TEST(AudioMusicPlayerDevice, ChunkThatCannotBeQueuedKeepsItsBufferAndBacksOff)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const unsigned int probe = engine.acquireSource(SoundPriority::Normal);
+    ASSERT_NE(probe, 0u);
+    engine.releaseSource(probe);
+    ALuint staticBuffer = 0;
+    alGenBuffers(1, &staticBuffer);
+    const short silence[64] = {};
+    alBufferData(staticBuffer, AL_FORMAT_MONO16, silence, sizeof(silence), 22050);
+    alSourcei(probe, AL_BUFFER, static_cast<ALint>(staticBuffer));
+    ASSERT_EQ(alGetError(), AL_NO_ERROR);
+    Logger::clearEntries();
+
+    AudioMusicPlayer player{engine};
+    ASSERT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
+    player.playLayer(MusicLayer::Ambient);
+    ASSERT_EQ(player.getActiveLayerCount(), 1u);
+
+    EXPECT_EQ(player.getLayerFreeBufferCount(MusicLayer::Ambient), kBuffersPerLayer)
+        << "a buffer that was never queued left the ring";
+    const MusicStreamState& stream = player.getLayerStreamState(MusicLayer::Ambient);
+    const std::uint64_t chunk = stream.framesPerChunk;
+    EXPECT_EQ(stream.totalFramesDecoded, chunk) << "kept decoding after a refused chunk";
+    EXPECT_EQ(stream.totalFramesConsumed, stream.totalFramesDecoded)
+        << "skipped audio still counts as buffered";
+
+    player.update(0.1f);  // inside the first wait
+    EXPECT_EQ(stream.totalFramesDecoded, chunk);
+    player.update(0.1f);
+    player.update(0.1f);  // past it: one more try, refused again
+    EXPECT_EQ(stream.totalFramesDecoded, 2 * chunk);
+    for (int i = 0; i < 4; ++i)
+    {
+        player.update(0.1f);  // the second wait is twice as long
+    }
+    EXPECT_EQ(stream.totalFramesDecoded, 2 * chunk);
+
+    std::size_t warnings = 0;
+    for (const auto& entry : Logger::getEntries())
+    {
+        if (entry.message.find("could not be uploaded or queued") != std::string::npos)
+        {
+            ++warnings;
+        }
+    }
+    EXPECT_EQ(warnings, 1u);
+
+    player.unloadLayer(MusicLayer::Ambient);
+    alDeleteBuffers(1, &staticBuffer);
+}
+
+// An AL error left by unrelated code is not blamed on the next chunk.
+TEST(AudioMusicPlayerDevice, StaleAlErrorDoesNotSkipAChunk)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    AudioMusicPlayer player{engine};
+    ASSERT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
+    ALint ignored = 0;
+    alGetSourcei(0x7FFFFFFF, AL_SOURCE_STATE, &ignored);  // leaves AL_INVALID_NAME
+
+    player.playLayer(MusicLayer::Ambient);
+    EXPECT_EQ(player.getLayerStreamState(MusicLayer::Ambient).totalFramesConsumed, 0u)
+        << "the first chunk was skipped for an earlier error";
+    EXPECT_LT(player.getLayerFreeBufferCount(MusicLayer::Ambient), kBuffersPerLayer);
 }
 #endif

@@ -32,14 +32,21 @@ namespace
 /// every non-EOF decode, so the loop terminates when the planner's
 /// keep-ahead target is met or the ring is full (≤ kBuffersPerLayer
 /// queues). The +1 absorbs a single EOF/rewind hiccup mid-fill. A
-/// corrupt or zero-length file (perpetual 0-frame reads) is the only
-/// case that would otherwise spin; this cap stops it.
+/// corrupt or zero-length file (perpetual 0-frame reads) would otherwise
+/// spin; this cap stops it. A chunk OpenAL refuses ends the loop at once.
 constexpr std::size_t kMaxRefillIterations = kBuffersPerLayer + 1;
 
 /// How often a playing layer that got no source asks the pool again. A
 /// full pool asks the evictor and logs a warning on every refusal, so the
 /// retry is spaced out rather than made every frame.
 constexpr float kSourceRetrySeconds = 0.25f;
+
+/// First and longest wait before a layer decodes again after OpenAL refused
+/// a chunk. The wait doubles on each refusal in a row, so a lasting error
+/// skips a chunk at most every few seconds instead of racing through the
+/// track.
+constexpr float kQueueRetryFirstSeconds = 0.25f;
+constexpr float kQueueRetryMaxSeconds = 4.0f;
 
 /// Clears the gain, spatial and looping state a pooled source's last
 /// owner may have left; update() pushes the layer's gain next frame. Music is not positional: a plain layer plays pinned to the
@@ -230,6 +237,8 @@ void AudioMusicPlayer::stopLayer(MusicLayer layer)
     slot.freeBuffers.assign(slot.buffers.begin(), slot.buffers.end());
     slot.stream.totalFramesConsumed = slot.stream.totalFramesDecoded;
     slot.active = false;
+    slot.queueRetrySeconds = 0.0f;
+    slot.queueRetryDelaySeconds = 0.0f;
 }
 
 void AudioMusicPlayer::unloadLayer(MusicLayer layer)
@@ -295,8 +304,7 @@ StreamTickPlan AudioMusicPlayer::stepDecodeOnce(StreamingLayer& layer)
         return plan;  // Keep-ahead met / back-pressure / finished.
     }
 
-    // planStreamTick clamps framesToDecode to one chunk
-    // (audio_music_stream.cpp:106-107); decode exactly that.
+    // planStreamTick clamps framesToDecode to one chunk; decode exactly that.
     const int channels = std::max(1, layer.channels);
     std::vector<short> scratch(static_cast<std::size_t>(plan.framesToDecode)
                                * static_cast<std::size_t>(channels));
@@ -322,15 +330,44 @@ StreamTickPlan AudioMusicPlayer::stepDecodeOnce(StreamingLayer& layer)
         }
     }
 
+    bool droppedChunk = false;
     if (gotFrames > 0 && layer.source != 0 && !layer.freeBuffers.empty())
     {
         const ALuint dst = layer.freeBuffers.front();
-        layer.freeBuffers.pop_front();
-        uploadPcm16(dst, static_cast<std::uint32_t>(channels), scratch.data(),
-                    static_cast<std::size_t>(gotFrames * channels)
-                        * sizeof(std::int16_t),
-                    static_cast<std::uint32_t>(layer.sampleRate));
-        alSourceQueueBuffers(layer.source, 1, &dst);
+        alGetError();  // clear an earlier, unrelated error so the checks below are this chunk's
+        bool queued = uploadPcm16(dst, static_cast<std::uint32_t>(channels), scratch.data(),
+                                  static_cast<std::size_t>(gotFrames * channels)
+                                      * sizeof(std::int16_t),
+                                  static_cast<std::uint32_t>(layer.sampleRate))
+                      && alGetError() == AL_NO_ERROR;
+        if (queued)
+        {
+            alSourceQueueBuffers(layer.source, 1, &dst);
+            queued = (alGetError() == AL_NO_ERROR);
+        }
+        if (queued)
+        {
+            layer.freeBuffers.pop_front();
+            layer.queueRetryDelaySeconds = 0.0f;
+        }
+        else
+        {
+            // The buffer stays free; the chunk is skipped, and the layer
+            // waits before decoding again.
+            droppedChunk = true;
+            layer.queueRetryDelaySeconds =
+                layer.queueRetryDelaySeconds <= 0.0f
+                    ? kQueueRetryFirstSeconds
+                    : std::min(layer.queueRetryDelaySeconds * 2.0f, kQueueRetryMaxSeconds);
+            layer.queueRetrySeconds = layer.queueRetryDelaySeconds;
+            if (!m_warnedQueueError)
+            {
+                Logger::warning("[AudioMusicPlayer] music clip " + layer.clipPath
+                                + " chunk could not be uploaded or queued; "
+                                  "skipping it");
+                m_warnedQueueError = true;
+            }
+        }
     }
 
     // AX12 — accumulate this chunk (down-mixed to mono float) into the layer's
@@ -358,6 +395,11 @@ StreamTickPlan AudioMusicPlayer::stepDecodeOnce(StreamingLayer& layer)
     notifyStreamFramesDecoded(layer.stream,
                               static_cast<std::uint64_t>(std::max(0, gotFrames)),
                               reachedEof);
+    if (droppedChunk)
+    {
+        // Counted as played, so the keep-ahead plan matches what is queued.
+        notifyStreamFramesConsumed(layer.stream, static_cast<std::uint64_t>(gotFrames));
+    }
     return plan;
 }
 
@@ -367,6 +409,10 @@ void AudioMusicPlayer::refillLayer(StreamingLayer& layer)
     // corrupt/empty file can't spin (see kMaxRefillIterations).
     for (std::size_t i = 0; i < kMaxRefillIterations; ++i)
     {
+        if (layer.queueRetrySeconds > 0.0f)
+        {
+            break;  // OpenAL refused a chunk; wait out the back-off.
+        }
         // With a live device the ring caps in-flight chunks; once every
         // buffer is queued, wait for the next unqueue.
         if (m_engine.isAvailable() && layer.freeBuffers.empty())
@@ -492,7 +538,9 @@ void AudioMusicPlayer::update(float deltaSeconds)
             continue;
         }
 
-        // 5. Top the buffer ring back up to the keep-ahead target.
+        // 5. Top the buffer ring back up to the keep-ahead target, unless
+        //    the layer is waiting after OpenAL refused a chunk.
+        layer.queueRetrySeconds = std::max(0.0f, layer.queueRetrySeconds - deltaSeconds);
         const bool wasFinished = layer.stream.finished;
         const bool tapActive = m_engine.mixMonitor().isActive();
         if (tapActive)

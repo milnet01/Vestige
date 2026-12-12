@@ -7,7 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
 #include "core/job_system.h"
@@ -254,4 +256,85 @@ TEST(JobSystem, ThrowingJobIsLoggedAndMarkedFailed)
     JobHandle good = js.submit([] {});
     js.wait(good);
     EXPECT_FALSE(good.hasFailed());
+}
+
+// A frame's wait runs frame work only: while it waits it must not pick up a
+// long background job, which would hold the frame for that job's length.
+TEST(JobSystem, WaitDoesNotRunBackgroundWork)
+{
+    using namespace std::chrono_literals;
+    JobSystem js({1});
+    std::atomic<bool> release{false};
+    // Occupies the only worker until a helper thread lets it go.
+    JobHandle frameJob = js.submit([&release]
+    {
+        while (!release.load())
+        {
+            std::this_thread::sleep_for(1ms);
+        }
+    });
+    std::atomic<bool> backgroundRan{false};
+    std::thread::id backgroundThread;
+    js.submitBackground([&backgroundRan, &backgroundThread]
+    {
+        backgroundThread = std::this_thread::get_id();
+        std::this_thread::sleep_for(300ms);
+        backgroundRan.store(true);
+    });
+    std::thread releaser([&release]
+    {
+        std::this_thread::sleep_for(50ms);
+        release.store(true);
+    });
+
+    const auto start = std::chrono::steady_clock::now();
+    js.wait(frameJob);
+    const auto waited = std::chrono::steady_clock::now() - start;
+    releaser.join();
+
+    EXPECT_LT(waited, 250ms) << "the wait ran the background job";
+    for (int i = 0; i < 2000 && !backgroundRan.load(); ++i)
+    {
+        std::this_thread::sleep_for(1ms);
+    }
+    ASSERT_TRUE(backgroundRan.load());
+    EXPECT_NE(backgroundThread, std::this_thread::get_id());
+}
+
+// Background work holds at most maxBackgroundInFlight workers; queued jobs
+// start from the frame-top drain once a running one has finished.
+TEST(JobSystem, BackgroundJobsBeyondTheLimitWaitForADrain)
+{
+    using namespace std::chrono_literals;
+    JobSystem js({2});
+    ASSERT_EQ(js.maxBackgroundInFlight(), 1);
+    std::atomic<bool> release{false};
+    std::atomic<bool> secondRan{false};
+    js.submitBackground([&release]
+    {
+        while (!release.load())
+        {
+            std::this_thread::sleep_for(1ms);
+        }
+    });
+    js.submitBackground([&secondRan] { secondRan.store(true); });
+
+    std::this_thread::sleep_for(50ms);
+    EXPECT_FALSE(secondRan.load()) << "a second background job took a worker";
+
+    release.store(true);
+    for (int i = 0; i < 2000 && !secondRan.load(); ++i)
+    {
+        js.drainMainThreadQueue();
+        std::this_thread::sleep_for(1ms);
+    }
+    EXPECT_TRUE(secondRan.load());
+}
+
+TEST(JobSystem, SynchronousBackgroundWorkRunsInline)
+{
+    JobSystem js({0});
+    int n = 0;
+    js.submitBackground([&n] { ++n; });
+    EXPECT_EQ(n, 1);
 }

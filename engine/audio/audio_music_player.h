@@ -116,6 +116,12 @@ struct StreamingLayer
     /// again (the pool was full when it started).
     float sourceRetrySeconds = 0.0f;
 
+    /// Seconds until a layer whose last chunk OpenAL refused (upload or
+    /// queue error) decodes again, and the length of that wait, which
+    /// doubles on each refusal in a row and resets on a queued chunk.
+    float queueRetrySeconds = 0.0f;
+    float queueRetryDelaySeconds = 0.0f;
+
     // AX12 — editor spectrum viewer tap (active only while the Debug tab shows).
     // `analysisGain` is this frame's pre-solo content gain (stashed in update
     // step 2); `analysisFrame` accumulates this frame's newly-decoded mono-float
@@ -238,7 +244,9 @@ private:
     /// Decode + queue chunks until the planner's keep-ahead target is
     /// met or no free buffer remains. Bounded by `kBuffersPerLayer + 1`
     /// iterations so a corrupt/empty file (perpetual 0-frame reads)
-    /// can't spin. Returns once `planStreamTick` reports no work.
+    /// can't spin. Returns once `planStreamTick` reports no work, or once
+    /// OpenAL refuses a chunk; does nothing while the layer's
+    /// `queueRetrySeconds` back-off runs.
     void refillLayer(StreamingLayer& layer);
 
     /// Decode exactly one chunk per the planner and queue it. Returns
@@ -256,6 +264,7 @@ private:
     MusicStingerQueue m_stingers;
     bool m_warnedUnderrun = false;        ///< One-shot underrun warning latch.
     bool m_warnedCorruptDecode = false;   ///< One-shot corrupt-input latch.
+    bool m_warnedQueueError = false;      ///< One-shot upload/queue-error latch.
 };
 
 } // namespace Vestige

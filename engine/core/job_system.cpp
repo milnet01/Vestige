@@ -64,7 +64,17 @@ private:
     std::atomic<bool> m_failed{false};
 };
 
+/// Every frame job (submit, parallelFor) runs at the top priority; background
+/// jobs at the lowest, which JobSystem::wait does not run.
+constexpr enki::TaskPriority kFramePriority = enki::TASK_PRIORITY_HIGH;
+constexpr enki::TaskPriority kBackgroundPriority = enki::TASK_PRIORITY_LOW;
+static_assert(kBackgroundPriority > kFramePriority,
+              "background work needs a priority below frame work");
+
 }   // namespace detail
+
+using detail::kBackgroundPriority;
+using detail::kFramePriority;
 
 bool JobHandle::isComplete() const
 {
@@ -91,6 +101,7 @@ JobSystem::JobSystem(const JobSystemConfig& config)
     }
 
     m_workerCount = resolved;
+    m_maxBackgroundInFlight = std::max(1, resolved / 2);
 
     if (resolved > 0)
     {
@@ -107,6 +118,7 @@ JobSystem::~JobSystem()
     // Retire every in-flight task before members are destroyed, so no worker is
     // still touching a JobTask when m_inFlight frees it. In synchronous mode
     // there is no scheduler and nothing was ever in flight.
+    m_backgroundQueue.clear();
     if (m_scheduler)
     {
         m_scheduler->WaitforAllAndShutdown();
@@ -137,6 +149,42 @@ JobHandle JobSystem::submit(std::function<void()> work)
                    });
 }
 
+void JobSystem::submitBackground(std::function<void()> work)
+{
+    assertMainThread();
+    if (!work)
+    {
+        return;
+    }
+    if (isSynchronous())
+    {
+        work();
+        return;
+    }
+    m_backgroundQueue.push_back(std::move(work));
+    startBackgroundJobs();
+}
+
+void JobSystem::startBackgroundJobs()
+{
+    m_backgroundRunning.erase(
+        std::remove_if(m_backgroundRunning.begin(), m_backgroundRunning.end(),
+                       [](const std::shared_ptr<detail::JobTask>& t)
+                       {
+                           return t->GetIsComplete();
+                       }),
+        m_backgroundRunning.end());
+    while (!m_backgroundQueue.empty()
+           && m_backgroundRunning.size() < static_cast<std::size_t>(m_maxBackgroundInFlight))
+    {
+        std::function<void()> work = std::move(m_backgroundQueue.front());
+        m_backgroundQueue.pop_front();
+        JobHandle handle = enqueue(1u, [w = std::move(work)](uint32_t, uint32_t) { w(); },
+                                   /*background=*/true);
+        m_backgroundRunning.push_back(handle.m_task);
+    }
+}
+
 JobHandle JobSystem::parallelFor(uint32_t count,
                                  std::function<void(uint32_t, uint32_t)> work)
 {
@@ -160,11 +208,13 @@ JobHandle JobSystem::parallelFor(uint32_t count,
 }
 
 JobHandle JobSystem::enqueue(uint32_t setSize,
-                             std::function<void(uint32_t, uint32_t)> work)
+                             std::function<void(uint32_t, uint32_t)> work,
+                             bool background)
 {
     reapCompleted();   // bound m_inFlight until S3's frame-top drain exists.
 
     auto task = std::make_shared<detail::JobTask>(setSize, std::move(work));
+    task->m_Priority = background ? kBackgroundPriority : kFramePriority;
     {
         std::lock_guard<std::mutex> lock(m_inFlightMutex);
         m_inFlight.push_back(task);
@@ -184,7 +234,10 @@ void JobSystem::wait(const JobHandle& handle)
     {
         return;
     }
-    m_scheduler->WaitforTask(handle.m_task.get());
+    // Run only frame-priority work while waiting: enkiTS raises the limit to
+    // the waited task's own priority, so waiting on a frame job never picks
+    // up a background one.
+    m_scheduler->WaitforTask(handle.m_task.get(), kFramePriority);
 }
 
 void JobSystem::runOnMainThread(std::function<void()> work)
@@ -219,6 +272,10 @@ void JobSystem::drainMainThreadQueue()
     }
 
     reapCompleted();   // frame-top reclamation of completed fire-and-forget tasks.
+    if (m_scheduler)
+    {
+        startBackgroundJobs();
+    }
 }
 
 void JobSystem::reapCompleted()

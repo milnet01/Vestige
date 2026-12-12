@@ -14,8 +14,11 @@
 #include <AL/alext.h>
 #include <AL/efx.h>
 
+#include "core/job_system.h"
+
 #include <algorithm>
 #include <limits>
+#include <memory>
 
 namespace Vestige
 {
@@ -46,6 +49,15 @@ void ALC_APIENTRY deviceEventTrampoline(ALCenum eventType, ALCenum deviceType,
     // `message` is the new default device's (null-terminated) name.
     self->onDeviceChanged(message != nullptr ? std::string(message)
                                              : std::string());
+}
+
+/// Integrated loudness (LUFS) of a decoded clip, as loadBuffer stores it.
+float clipLoudnessLufs(const AudioClip& clip)
+{
+    return integratedLoudnessLufs(clip.getSamples().data(),
+                                  static_cast<std::size_t>(clip.getFrameCount()),
+                                  static_cast<int>(clip.getChannels()),
+                                  static_cast<int>(clip.getSampleRate()));
 }
 
 } // namespace
@@ -346,6 +358,8 @@ bool AudioEngine::initialize()
 
 void AudioEngine::shutdown()
 {
+    dropPrefetchedClips();
+
     // Keyed on the device, not m_available: a lost device leaves the engine
     // unavailable with its context and sources still to release.
     if (m_device == nullptr)
@@ -487,6 +501,7 @@ void AudioEngine::setSandboxRoots(std::vector<std::filesystem::path> roots)
 {
     m_sandboxRoots = std::move(roots);
     forgetFailedLoads();
+    dropPrefetchedClips();
 }
 
 std::string AudioEngine::validatePath(const std::string& filePath) const
@@ -544,8 +559,18 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
         return it->second;
     }
 
-    // Load and decode the audio file
-    auto clip = AudioClip::loadFromFile(safePath);
+    // Use the clip prefetchClip decoded, or decode the file here when there is
+    // none ready.
+    std::optional<PrefetchedDecode> prefetched = takePrefetchedClip(filePath, safePath);
+    std::optional<AudioClip> clip;
+    if (prefetched)
+    {
+        clip = std::move(prefetched->clip);
+    }
+    else
+    {
+        clip = AudioClip::loadFromFile(safePath);
+    }
     if (!clip)
     {
         m_failedClipLoads.insert(filePath);
@@ -577,11 +602,7 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
     // LUFS (not a makeup gain) so a runtime target-LUFS change recomputes
     // makeup with no re-measure. Runs regardless of m_loudnessEnabled so
     // toggling the feature on applies to already-cached clips immediately.
-    m_loudnessLufs[filePath] = integratedLoudnessLufs(
-        clip->getSamples().data(),
-        static_cast<std::size_t>(clip->getFrameCount()),
-        static_cast<int>(clip->getChannels()),
-        static_cast<int>(clip->getSampleRate()));
+    m_loudnessLufs[filePath] = prefetched ? prefetched->lufs : clipLoudnessLufs(*clip);
 
     // Phase 10.9 Slice 8 W8: insert at MRU-front, then evict from the
     // LRU tail until cache size is at-or-below the configured cap.
@@ -591,6 +612,124 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
     m_bufferOrder.push_front(filePath);
     enforceBufferCacheLimit();
     return buffer;
+}
+
+void AudioEngine::prefetchClip(const std::string& filePath, JobSystem& jobs)
+{
+    // loadBuffer's gates, except that nothing is remembered as failed here:
+    // loadBuffer decides that when the clip is played.
+    if (!m_available || m_failedClipLoads.count(filePath) != 0
+        || m_bufferCache.count(filePath) != 0
+        || m_prefetchedClips.count(filePath) != 0
+        || m_prefetchedClips.size() >= m_bufferCacheLimit)
+    {
+        return;
+    }
+    const std::string safePath = validatePath(filePath);
+    if (safePath.empty())
+    {
+        return;
+    }
+    std::error_code ec;
+    const auto writeTime = std::filesystem::last_write_time(safePath, ec);
+    const std::uintmax_t fileBytes = ec ? 0 : std::filesystem::file_size(safePath, ec);
+    if (ec || m_bufferCacheBytes + prefetchedBytes() + fileBytes > m_prefetchByteBudget)
+    {
+        return;
+    }
+
+    // The worker holds only the shared job and the path, so a dropped entry,
+    // or this engine going away, leaves it nothing dangling.
+    auto job = std::make_shared<PrefetchJob>();
+    jobs.submitBackground([job, safePath]()
+    {
+        {
+            std::lock_guard<std::mutex> lock(job->mutex);
+            if (job->cancelled)
+            {
+                job->done = true;
+                return;
+            }
+        }
+        std::optional<AudioClip> clip = AudioClip::loadFromFile(safePath);
+        const float lufs = clip ? clipLoudnessLufs(*clip) : 0.0f;
+        std::lock_guard<std::mutex> lock(job->mutex);
+        job->clip = std::move(clip);
+        job->lufs = lufs;
+        job->done = true;
+    });
+    m_prefetchedClips[filePath] = PrefetchedClip{job, writeTime, fileBytes};
+}
+
+std::optional<AudioEngine::PrefetchedDecode> AudioEngine::takePrefetchedClip(
+    const std::string& filePath, const std::string& safePath)
+{
+    auto it = m_prefetchedClips.find(filePath);
+    if (it == m_prefetchedClips.end())
+    {
+        return std::nullopt;
+    }
+    const PrefetchedClip entry = std::move(it->second);
+    m_prefetchedClips.erase(it);
+
+    std::optional<PrefetchedDecode> decoded;
+    {
+        std::lock_guard<std::mutex> lock(entry.job->mutex);
+        if (!entry.job->done)
+        {
+            // Waiting could mean waiting behind every queued decode; loading
+            // the file here costs no more than it did with no prefetch.
+            entry.job->cancelled = true;
+            return std::nullopt;
+        }
+        if (!entry.job->clip)
+        {
+            return std::nullopt;  // loadBuffer reads the file and decides
+        }
+        decoded = PrefetchedDecode{std::move(*entry.job->clip), entry.job->lufs};
+    }
+    std::error_code ec;
+    const auto writeTime = std::filesystem::last_write_time(safePath, ec);
+    const std::uintmax_t fileBytes = ec ? 0 : std::filesystem::file_size(safePath, ec);
+    if (ec || writeTime != entry.writeTime || fileBytes != entry.fileBytes)
+    {
+        return std::nullopt;  // changed or gone since the prefetch
+    }
+    return decoded;
+}
+
+bool AudioEngine::isPrefetchDone(const std::string& filePath) const
+{
+    auto it = m_prefetchedClips.find(filePath);
+    if (it == m_prefetchedClips.end())
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(it->second.job->mutex);
+    return it->second.job->done;
+}
+
+size_t AudioEngine::prefetchedBytes() const
+{
+    size_t bytes = 0;
+    for (const auto& [path, entry] : m_prefetchedClips)
+    {
+        std::lock_guard<std::mutex> lock(entry.job->mutex);
+        bytes += (entry.job->done && entry.job->clip)
+            ? entry.job->clip->getDataSizeBytes()
+            : static_cast<size_t>(entry.fileBytes);
+    }
+    return bytes;
+}
+
+void AudioEngine::dropPrefetchedClips()
+{
+    for (auto& [path, entry] : m_prefetchedClips)
+    {
+        std::lock_guard<std::mutex> lock(entry.job->mutex);
+        entry.job->cancelled = true;
+    }
+    m_prefetchedClips.clear();
 }
 
 bool AudioEngine::isBufferAttached(unsigned int buffer) const
@@ -653,6 +792,7 @@ void AudioEngine::setBufferCacheLimit(size_t maxEntries)
 void AudioEngine::flushBufferCache()
 {
     forgetFailedLoads();
+    dropPrefetchedClips();
 
     // Free every cached buffer no source holds. A buffer a source still
     // plays stays cached, as in enforceBufferCacheLimit: OpenAL refuses to

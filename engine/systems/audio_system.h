@@ -40,6 +40,9 @@ public:
     void shutdown() override;
     void update(float deltaTime) override;
 
+    /// @brief Queues the scene's sound clips for decoding as background work.
+    void onSceneLoad(Scene& scene) override;
+
     /// @brief Stops the unloading scene's auto-played sounds and frees the
     ///        cached sound buffers nothing is playing any more.
     void onSceneUnload(Scene& scene) override;
@@ -89,6 +92,12 @@ public:
     ///        output gain every frame. The Audio panel writes to it.
     AudioSourceMuteSolo& sourceMuteSolo() { return m_sourceMuteSolo; }
     const AudioSourceMuteSolo& sourceMuteSolo() const { return m_sourceMuteSolo; }
+
+    /// @brief Hands the clip of every `AudioSourceComponent` in `scene` to
+    ///        `AudioEngine::prefetchClip`, so a source first played after
+    ///        its decode has finished only uploads it on that frame.
+    ///        `onSceneLoad` calls it.
+    void prefetchSceneClips(Scene& scene, JobSystem& jobs);
 
     /// @brief False while the editor is in EDIT mode: scene sources are not
     ///        started then (the Audio panel's preview still plays).

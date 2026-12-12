@@ -149,6 +149,7 @@ add_executable(vestige_tests
     test_scene_playback_edit_silence.cpp
     test_play_snapshot.cpp
     test_audio_source_gone.cpp
+    test_audio_clip_prefetch.cpp
     test_audio_source_reuse.cpp
     test_audio_motion_doppler.cpp
     test_audio_distance_model.cpp

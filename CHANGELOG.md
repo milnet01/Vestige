@@ -54,6 +54,18 @@ may change any interface without notice.
 - **Baked reverb for a scene loads ahead of the listener**, one impulse
   response per frame, instead of on the frame the listener walks into a
   new room (3D_E-1257, C-287).
+- **The first play of a sound no longer stalls the frame**: a scene's
+  sound and ambience clips are decoded and measured for loudness in the
+  background when it loads, so a first play only hands the audio to the
+  sound library. A long ambience loop stalled its first frame for about
+  175 ms before, measured in a Release build (3D_E-1170).
+- **Background work never runs inside a frame's wait**: long jobs such
+  as decoding a sound run below every frame job, and at most half the
+  worker threads take them at once (3D_E-1170).
+- **A music chunk the sound library refuses is skipped once and retried
+  later**, instead of the player decoding and dropping audio every
+  frame, and an earlier unrelated audio error no longer skips a chunk
+  (3D_E-1257, C-203).
 
 ### 2026-12-11 Fixed — renderer and shader review findings, part 1 (review 2026-12-03, batch 7)
 

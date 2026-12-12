@@ -13,6 +13,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -91,6 +92,19 @@ public:
     /// Main-thread-only.
     JobHandle submit(std::function<void()> work);
 
+    /// Queue long work that no frame waits for (asset decoding). It runs at
+    /// the scheduler's lowest priority, so `wait` never picks it up on the
+    /// calling thread, and at most `maxBackgroundInFlight()` such jobs hold
+    /// workers at once; the rest start from `drainMainThreadQueue` as earlier
+    /// ones finish. Queued jobs that have not started when the JobSystem is
+    /// destroyed are dropped. Runs inline in synchronous mode.
+    /// Main-thread-only.
+    void submitBackground(std::function<void()> work);
+
+    /// Background jobs allowed on workers at once: half the workers, at
+    /// least one, so frame work keeps the rest.
+    int maxBackgroundInFlight() const { return m_maxBackgroundInFlight; }
+
     /// Data-parallel loop: `work(begin, end)` is called on worker threads over
     /// disjoint sub-ranges that together cover `[0, count)` (each element
     /// visited exactly once; `end` is EXCLUSIVE). This is AX1's primitive.
@@ -100,7 +114,8 @@ public:
                           std::function<void(uint32_t begin, uint32_t end)> work);
 
     /// Block the calling thread until `handle` completes. While waiting the
-    /// calling thread helps run other queued work (enkiTS WaitforTask). No-op
+    /// calling thread helps run other queued work (enkiTS WaitforTask), but
+    /// never `submitBackground` work, which may take far longer than a frame. No-op
     /// on an empty/complete handle and in synchronous mode. Main-thread-only.
     void wait(const JobHandle& handle);
 
@@ -136,7 +151,11 @@ private:
     /// m_inFlight (keeps a dropped handle alive), pipe to enkiTS, return the
     /// handle. Caller has already handled synchronous mode. Main-thread-only.
     JobHandle enqueue(uint32_t setSize,
-                      std::function<void(uint32_t, uint32_t)> work);
+                      std::function<void(uint32_t, uint32_t)> work,
+                      bool background = false);
+
+    /// Start queued background jobs while fewer than the limit are running.
+    void startBackgroundJobs();
 
     std::unique_ptr<enki::TaskScheduler> m_scheduler;   ///< null in sync mode.
     int m_workerCount = 0;
@@ -147,6 +166,12 @@ private:
     /// mutex only guards against a future relaxation of that rule.
     std::mutex m_inFlightMutex;
     std::vector<std::shared_ptr<detail::JobTask>> m_inFlight;
+
+    /// submitBackground work not yet started, and the started jobs still
+    /// running. Main thread only.
+    std::deque<std::function<void()>> m_backgroundQueue;
+    std::vector<std::shared_ptr<detail::JobTask>> m_backgroundRunning;
+    int m_maxBackgroundInFlight = 1;
 
     /// runOnMainThread queue: pushed from any thread, drained on the main
     /// thread. The one piece of genuinely cross-thread mutable state, guarded by

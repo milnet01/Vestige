@@ -11686,7 +11686,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: animation.
 
-- 📋 [3D_E-1170] **The first play of a sound no longer decodes and uploads it on the calling frame.**
+- ✅ [3D_E-1170] **The first play of a sound no longer decodes and uploads it on the calling frame.**
   Review type: Codebase. Finding C-120 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/audio/audio_engine.cpp:519.
@@ -11697,12 +11697,19 @@ until every batch is done.
   Fix: Decode and measure at scene load or on a job thread, keeping only
   the OpenAL upload on the main thread.
   Done when: a test fails before the fix and passes after.
+  Fixed. Measured (Release, null device): first play of a 90 s ambience
+  loop cost ~175 ms (decode 107, loudness 67, upload 3). Scene clips now
+  decode on JobSystem::submitBackground at scene load (lowest priority,
+  never run by a frame wait, half the workers at most); loadBuffer takes
+  a finished decode or decodes itself. Tests
+  test_audio_clip_prefetch.cpp, JobSystem.WaitDoesNotRunBackgroundWork,
+  red then green.
   **Layman:** The first time a sound plays can cause a small hitch, more so for long clips.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1171] **Music layers decode off the main thread and skip silent layers.**
+- ✅ [3D_E-1171] **Music layers decode off the main thread and skip silent layers.**
   Review type: Codebase. Finding C-121 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/audio/audio_music_player.cpp:255.
@@ -11714,6 +11721,9 @@ until every batch is done.
   Fix: If measurement justifies it, decode on a worker into a ready
   queue and keep the OpenAL queue calls on the main thread.
   Done when: a test fails before the fix and passes after.
+  Measured, no change: music decode is 0.1-0.2 ms per 4096-frame chunk
+  per stereo layer, about once every 5 frames; per-chunk allocation
+  showed nothing. Skipping silent layers would risk them drifting apart.
   **Layman:** Music playback adds periodic frame time and load time.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -13340,6 +13350,9 @@ until every batch is done.
   part is still open. C-287 fixed (measured: load 0.8-5.7 ms, attach
   under 0.01 ms; ReverbSystem preloads one IR per frame up to the pool
   limit).
+  2026-12-12 batch 8 part 3: C-203 music part fixed (stale error
+  cleared, upload and queue checked; a refused chunk keeps its buffer
+  and the layer backs off 0.25-4 s).
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.

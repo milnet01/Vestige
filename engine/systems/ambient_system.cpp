@@ -219,6 +219,37 @@ void AmbientSystem::stopSceneSounds()
     m_oneShots.clear();
 }
 
+void prefetchAmbientZoneClips(Scene& scene, AudioEngine& audio, JobSystem& jobs)
+{
+    scene.forEachEntity([&audio, &jobs](Entity& entity)
+    {
+        const auto* comp = entity.getComponent<AmbientZoneComponent>();
+        if (comp == nullptr)
+        {
+            return;
+        }
+        if (!comp->zone.clipPath.empty())
+        {
+            audio.prefetchClip(comp->zone.clipPath, jobs);
+        }
+        for (const std::string& clip : comp->oneShotClips)
+        {
+            if (!clip.empty())
+            {
+                audio.prefetchClip(clip, jobs);
+            }
+        }
+    });
+}
+
+void AmbientSystem::onSceneLoad(Scene& scene)
+{
+    if (m_engine != nullptr && m_audioEngine != nullptr)
+    {
+        prefetchAmbientZoneClips(scene, *m_audioEngine, m_engine->getJobSystem());
+    }
+}
+
 void AmbientSystem::shutdown()
 {
     m_playbackGate.detach();

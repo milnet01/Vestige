@@ -25,6 +25,8 @@ namespace Vestige
 
 class Engine;
 class AudioEngine;
+class JobSystem;
+class Scene;
 
 // ----- Pure helpers (tested without a device) --------------------------
 
@@ -99,6 +101,12 @@ glm::vec3 ambientOneShotPosition(const glm::vec3& center, float coreRadius,
 /// @brief Index into a list of `count` clips from a uniform sample in [0, 1].
 std::size_t ambientOneShotClipIndex(std::size_t count, float u);
 
+/// @brief Hands the bed clip and one-shot clips of every
+///        `AmbientZoneComponent` in `scene` to `AudioEngine::prefetchClip`,
+///        so a zone's sound first played after its decode has finished only
+///        uploads it on that frame.
+void prefetchAmbientZoneClips(Scene& scene, AudioEngine& audio, JobSystem& jobs);
+
 // ----- The system ------------------------------------------------------
 
 /// @brief Drives every `AmbientZoneComponent` in the active scene.
@@ -117,6 +125,8 @@ public:
     const std::string& getSystemName() const override { return m_name; }
     bool initialize(Engine& engine) override;
     void shutdown() override;
+    /// @brief Queues the scene's ambient clips for decoding as background work.
+    void onSceneLoad(Scene& scene) override;
     void update(float deltaTime) override;
     UpdatePhase getUpdatePhase() const override { return UpdatePhase::PostCamera; }
 
