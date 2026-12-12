@@ -84,7 +84,7 @@ struct StreamingLayer
     MusicLayerState  gain;
 
     /// AL source ID acquired from the engine pool while playing;
-    /// 0 when idle. Released back via `AudioEngine::releaseSource`
+    /// 0 when idle, or while active and waiting for a free source. Released back via `AudioEngine::releaseSource`
     /// on stopLayer / clearAllLayers.
     unsigned int     source = 0;
 
@@ -97,7 +97,7 @@ struct StreamingLayer
     /// Subset of `buffers` currently NOT bound to the source. Seeded
     /// with every entry from `buffers` at loadLayer() time (all
     /// start free). Each enqueue pops one; each unqueue pushes one
-    /// back.
+    /// back; stopLayer returns them all.
     std::deque<unsigned int> freeBuffers;
 
     int  channels = 0;
@@ -111,6 +111,10 @@ struct StreamingLayer
     /// the sticky flag to `planStreamTick` would re-fire the rewind
     /// every frame.
     bool decoderJustHitEof = false;
+
+    /// Seconds until a playing layer that holds no source asks the pool
+    /// again (the pool was full when it started).
+    float sourceRetrySeconds = 0.0f;
 
     // AX12 — editor spectrum viewer tap (active only while the Debug tab shows).
     // `analysisGain` is this frame's pre-solo content gain (stashed in update
@@ -144,7 +148,8 @@ public:
     /// Starts streaming the loaded layer. No-op if already playing or
     /// no track loaded. Acquires an AL source at `SoundPriority::Normal`,
     /// primes the buffer ring to the keep-ahead target, and starts
-    /// playback. Sets `targetGain` to 1.0; gameplay drives
+    /// playback. With no source free, the layer stays playing and
+    /// update() asks the pool again until one is. Sets `targetGain` to 1.0; gameplay drives
     /// `setLayerTargetGain` afterwards.
     void playLayer(MusicLayer layer);
 
@@ -240,6 +245,11 @@ private:
     /// the planner's decision so the refill loop can stop. Pulls the
     /// transient EOF flag, not the sticky one.
     StreamTickPlan stepDecodeOnce(StreamingLayer& layer);
+
+    /// Takes a pool source for an active layer, clears the state its last
+    /// owner left, primes the ring and starts playback. Returns false, and
+    /// schedules a retry, when the pool has no source to give.
+    bool startOnNewSource(StreamingLayer& slot);
 
     AudioEngine& m_engine;
     std::array<StreamingLayer, MusicLayerCount> m_layers;

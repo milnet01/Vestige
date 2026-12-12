@@ -9665,7 +9665,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: ui.
 
-- 📋 [3D_E-1069] **Scene music starts cleanly even if its sound channel was used before.**
+- ✅ [3D_E-1069] **Scene music starts cleanly even if its sound channel was used before.**
   Review type: Codebase. Finding C-018 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/audio/audio_music_player.cpp:151.
@@ -9680,6 +9680,10 @@ until every batch is done.
   position and velocity to 0 and rolloff to 0 (or reset looping in
   releaseSource).
   Done when: a test fails before the fix and passes after.
+  Fixed: playLayer clears looping, listener-relative (off for ambisonic,
+  as other non-positional sounds), position, velocity, rolloff and gain
+  on the pooled source. Test PlayLayerResetsStateLeftOnPooledSource, red
+  then green.
   **Layman:** Music can loop a tiny fraction of a second forever if the channel last played a looping sound.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10355,7 +10359,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1103] **Scene music retries when no sound channel was free at its start.**
+- ✅ [3D_E-1103] **Scene music retries when no sound channel was free at its start.**
   Review type: Codebase. Finding C-055 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/audio/audio_music_player.cpp:160.
@@ -10368,6 +10372,10 @@ until every batch is done.
   Fix: Leave active=false when no source is granted, or retry
   acquireSource in update.
   Done when: a test fails before the fix and passes after.
+  Fixed (with C-404 of 3D_E-1258): a layer with no source stays playing,
+  decodes nothing, asks again every 0.25 s and holds its fade until it
+  starts. Test LayerWithNoSourceWaitsThenStartsWhenOneFrees, red then
+  green.
   **Layman:** Scene music can stay silent for the whole scene if the channels were all busy at the start.
   Kind: fix.
   Source: full-review-2026-12-03.

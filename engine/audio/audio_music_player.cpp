@@ -35,6 +35,25 @@ namespace
 /// corrupt or zero-length file (perpetual 0-frame reads) is the only
 /// case that would otherwise spin; this cap stops it.
 constexpr std::size_t kMaxRefillIterations = kBuffersPerLayer + 1;
+
+/// How often a playing layer that got no source asks the pool again. A
+/// full pool asks the evictor and logs a warning on every refusal, so the
+/// retry is spaced out rather than made every frame.
+constexpr float kSourceRetrySeconds = 0.25f;
+
+/// Clears the gain, spatial and looping state a pooled source's last
+/// owner may have left; update() pushes the layer's gain next frame. Music is not positional: a plain layer plays pinned to the
+/// listener; an ambisonic one stays world-locked, matching the engine's
+/// non-spatial playbacks. Neither falls off with distance.
+void resetMusicSourceState(ALuint source, int channels)
+{
+    alSourcef(source, AL_GAIN, 0.0f);
+    alSourcei(source, AL_LOOPING, AL_FALSE);
+    alSourcei(source, AL_SOURCE_RELATIVE, channels == 4 ? AL_FALSE : AL_TRUE);
+    alSource3f(source, AL_POSITION, 0.0f, 0.0f, 0.0f);
+    alSource3f(source, AL_VELOCITY, 0.0f, 0.0f, 0.0f);
+    alSourcef(source, AL_ROLLOFF_FACTOR, 0.0f);
+}
 }
 
 AudioMusicPlayer::AudioMusicPlayer(AudioEngine& engine)
@@ -155,21 +174,36 @@ void AudioMusicPlayer::playLayer(MusicLayer layer)
     slot.active = true;
     slot.gain.targetGain = 1.0f;
 
-    if (m_engine.isAvailable())
+    if (!m_engine.isAvailable())
     {
-        slot.source = m_engine.acquireSource(SoundPriority::Normal);
+        // No device: only advance the decode state machine.
+        refillLayer(slot);
+        return;
     }
+    startOnNewSource(slot);
+}
+
+bool AudioMusicPlayer::startOnNewSource(StreamingLayer& slot)
+{
+    slot.source = m_engine.acquireSource(SoundPriority::Normal);
+    if (slot.source == 0)
+    {
+        // Pool full: stay active and ask again from update(). Nothing is
+        // decoded meanwhile, since there is nowhere to queue it.
+        slot.sourceRetrySeconds = kSourceRetrySeconds;
+        return false;
+    }
+    resetMusicSourceState(slot.source, slot.channels);
 
     // Prime the ring to the planner's keep-ahead target before play so
-    // the source never starts underran. refillLayer queues whatever
-    // buffers it fills; with no device it only advances the decode
-    // state machine.
+    // the source never starts underran.
     refillLayer(slot);
 
-    if (m_engine.isAvailable() && slot.source != 0)
+    if (slot.source != 0)  // refillLayer stops a track that has finished.
     {
         alSourcePlay(slot.source);
     }
+    return true;
 }
 
 void AudioMusicPlayer::setLayerTargetGain(MusicLayer layer, float targetGain)
@@ -187,9 +221,14 @@ void AudioMusicPlayer::stopLayer(MusicLayer layer)
     StreamingLayer& slot = layerFor(layer);
     if (slot.source != 0)
     {
-        m_engine.releaseSource(slot.source);  // stops the source first.
+        m_engine.releaseSource(slot.source);  // stops and unqueues all.
         slot.source = 0;
     }
+    // Every buffer is off the source now. The decoder stays where it is,
+    // so the audio that was queued but unplayed counts as played; without
+    // this the planner sees a full keep-ahead and a restart queues nothing.
+    slot.freeBuffers.assign(slot.buffers.begin(), slot.buffers.end());
+    slot.stream.totalFramesConsumed = slot.stream.totalFramesDecoded;
     slot.active = false;
 }
 
@@ -371,6 +410,18 @@ void AudioMusicPlayer::update(float deltaSeconds)
         if (layer.decoder == nullptr)
         {
             continue;  // Not loaded.
+        }
+
+        // A playing layer whose start found the pool full asks again
+        // now and then, and does nothing else until it holds a source.
+        // Its gain holds too, so a late start fades in like a prompt one.
+        if (deviceLive && layer.active && layer.source == 0)
+        {
+            layer.sourceRetrySeconds -= deltaSeconds;
+            if (layer.sourceRetrySeconds > 0.0f || !startOnNewSource(layer))
+            {
+                continue;
+            }
         }
 
         // 1. Advance the gain slew.

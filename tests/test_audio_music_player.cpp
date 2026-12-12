@@ -36,6 +36,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -455,5 +456,151 @@ TEST(AudioMusicPlayerDevice, DuckingReachesMusicWithNoMixerSnapshot_0874)
     ALfloat gain = -1.0f;
     alGetSourcef(probe, AL_GAIN, &gain);
     EXPECT_NEAR(gain, layerGain * 0.5f, kEps) << "the ducking gain was dropped";
+}
+
+// A pooled source keeps the looping, listener-relative, position, velocity
+// and rolloff state its last owner set; the music layer must reset them, or
+// it repeats the audio it primed without refilling, or plays from the old
+// sound's place.
+TEST(AudioMusicPlayerDevice, PlayLayerResetsStateLeftOnPooledSource)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    // The pool hands a released source out again, so this is the name the
+    // layer will play on; the AL_PLAYING check below confirms it.
+    const unsigned int probe = engine.acquireSource(SoundPriority::Normal);
+    ASSERT_NE(probe, 0u);
+    alSourcei(probe, AL_LOOPING, AL_TRUE);
+    alSourcei(probe, AL_SOURCE_RELATIVE, AL_FALSE);
+    alSource3f(probe, AL_POSITION, 5.0f, 2.0f, -3.0f);
+    alSource3f(probe, AL_VELOCITY, 1.0f, 0.0f, 4.0f);
+    alSourcef(probe, AL_ROLLOFF_FACTOR, 2.0f);
+    alSourcef(probe, AL_GAIN, 0.9f);
+    engine.releaseSource(probe);
+
+    AudioMusicPlayer player{engine};
+    ASSERT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
+    player.playLayer(MusicLayer::Ambient);
+    ALint state = 0;
+    alGetSourcei(probe, AL_SOURCE_STATE, &state);
+    ASSERT_EQ(state, AL_PLAYING) << "the layer took a different source";
+
+    ALint looping = -1;
+    alGetSourcei(probe, AL_LOOPING, &looping);
+    EXPECT_EQ(looping, AL_FALSE);
+    ALint relative = -1;
+    alGetSourcei(probe, AL_SOURCE_RELATIVE, &relative);
+    EXPECT_EQ(relative, AL_TRUE);  // the fixture is stereo, not ambisonic
+    ALfloat pos[3] = {-1.0f, -1.0f, -1.0f};
+    alGetSourcefv(probe, AL_POSITION, pos);
+    EXPECT_FLOAT_EQ(pos[0], 0.0f);
+    EXPECT_FLOAT_EQ(pos[1], 0.0f);
+    EXPECT_FLOAT_EQ(pos[2], 0.0f);
+    ALfloat vel[3] = {-1.0f, -1.0f, -1.0f};
+    alGetSourcefv(probe, AL_VELOCITY, vel);
+    EXPECT_FLOAT_EQ(vel[0], 0.0f);
+    EXPECT_FLOAT_EQ(vel[1], 0.0f);
+    EXPECT_FLOAT_EQ(vel[2], 0.0f);
+    ALfloat rolloff = -1.0f;
+    alGetSourcef(probe, AL_ROLLOFF_FACTOR, &rolloff);
+    EXPECT_FLOAT_EQ(rolloff, 0.0f);
+    ALfloat gain = -1.0f;
+    alGetSourcef(probe, AL_GAIN, &gain);
+    EXPECT_FLOAT_EQ(gain, 0.0f) << "plays at the last owner's volume until update()";
+}
+
+// With every channel taken when the layer starts, it decodes nothing while it
+// waits, and starts playing once a channel frees.
+TEST(AudioMusicPlayerDevice, LayerWithNoSourceWaitsThenStartsWhenOneFrees)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    // Hold every pooled source. Held sources are not playbacks, so the
+    // music layer's request can evict none of them.
+    std::vector<unsigned int> held;
+    for (int i = 0; i < 4096; ++i)
+    {
+        const unsigned int source = engine.acquireSource(SoundPriority::Normal);
+        if (source == 0)
+        {
+            break;
+        }
+        held.push_back(source);
+    }
+    ASSERT_FALSE(held.empty());
+
+    AudioMusicPlayer player{engine};
+    ASSERT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
+    player.playLayer(MusicLayer::Ambient);
+    const float gainAtStart = player.getLayerGain(MusicLayer::Ambient);
+    ASSERT_LT(gainAtStart, 1.0f);
+    player.update(0.1f);
+    EXPECT_EQ(player.getActiveLayerCount(), 0u);
+    // A long wait must not use up the fade-in before the music is heard.
+    for (int i = 0; i < 40; ++i)
+    {
+        player.update(0.1f);
+    }
+    EXPECT_FLOAT_EQ(player.getLayerGain(MusicLayer::Ambient), gainAtStart)
+        << "the fade-in ran while no source was held";
+    EXPECT_EQ(player.getLayerStreamState(MusicLayer::Ambient).totalFramesDecoded, 0u)
+        << "decoded audio with no source to play it on";
+
+    const unsigned int freed = held.back();
+    held.pop_back();
+    engine.releaseSource(freed);
+    for (int i = 0; i < 10 && player.getActiveLayerCount() == 0; ++i)
+    {
+        player.update(0.1f);
+    }
+    EXPECT_EQ(player.getActiveLayerCount(), 1u) << "never retried for a source";
+    ALint state = 0;
+    alGetSourcei(freed, AL_SOURCE_STATE, &state);
+    EXPECT_EQ(state, AL_PLAYING);
+    ALint queued = 0;
+    alGetSourcei(freed, AL_BUFFERS_QUEUED, &queued);
+    EXPECT_GT(queued, 0);
+
+    for (const unsigned int source : held)
+    {
+        engine.releaseSource(source);
+    }
+}
+
+// Stopping a layer and starting it again without a reload plays audio: the
+// stop hands every buffer back and counts the dropped audio as played.
+TEST(AudioMusicPlayerDevice, StopThenPlayAgainQueuesAudio)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const unsigned int probe = engine.acquireSource(SoundPriority::Normal);
+    ASSERT_NE(probe, 0u);
+    engine.releaseSource(probe);
+
+    AudioMusicPlayer player{engine};
+    ASSERT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
+    player.playLayer(MusicLayer::Ambient);
+    player.update(0.05f);
+    ASSERT_LT(player.getLayerFreeBufferCount(MusicLayer::Ambient), kBuffersPerLayer);
+
+    player.stopLayer(MusicLayer::Ambient);
+    EXPECT_EQ(player.getLayerFreeBufferCount(MusicLayer::Ambient), kBuffersPerLayer);
+
+    player.playLayer(MusicLayer::Ambient);
+    ALint state = 0;
+    alGetSourcei(probe, AL_SOURCE_STATE, &state);
+    ASSERT_EQ(state, AL_PLAYING) << "the layer took a different source";
+    ALint queued = 0;
+    alGetSourcei(probe, AL_BUFFERS_QUEUED, &queued);
+    EXPECT_GT(queued, 0) << "restarted layer queued no audio";
 }
 #endif

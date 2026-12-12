@@ -25,6 +25,20 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-12 Fixed — audio review findings (review 2026-12-03, batch 8)
+
+- **Scene music no longer loops a fraction of a second or plays from
+  where an old sound was**: a music layer clears the looping, position,
+  falloff and volume left on its sound channel by the last sound that
+  used it (3D_E-1069).
+- **Scene music starts once a sound channel frees** when every channel
+  was busy as it began. Before, it stayed silent for the whole scene
+  while still decoding audio. It now fades in as a prompt start would
+  (3D_E-1103).
+- **Music stopped and started again is heard again**: switching the
+  editor between edit and play could leave a resumed music layer silent
+  (3D_E-1257, C-206).
+
 ### 2026-12-11 Fixed — renderer and shader review findings, part 1 (review 2026-12-03, batch 7)
 
 - **Tree leaves no longer glow from behind after the sun has set**, as
