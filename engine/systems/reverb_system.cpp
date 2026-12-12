@@ -194,6 +194,25 @@ void ReverbSystem::update(float deltaTime)
         {
             m_bakedProbePositions.push_back(p.position);
         }
+
+        // A new scene or a re-bake may have written IRs that failed before.
+        m_audioEngine->forgetFailedReverbIrLoads();
+        m_irPreloadNext = 0;
+    }
+
+    // Pool the probe IRs ahead of the listener, one per frame: a read and
+    // decode takes milliseconds, so loading them all at once, or on the frame
+    // the listener first reaches a probe, would miss the frame budget.
+    if (m_irPreloadNext < m_bakedProbes.size() &&
+        m_audioEngine->isReverbEnabled() &&
+        m_audioEngine->reverbBackend() == AudioEngine::ReverbBackend::Convolution)
+    {
+        m_audioEngine->preloadReverbIrs({m_bakedProbes[m_irPreloadNext].irPath});
+        ++m_irPreloadNext;
+        if (m_audioEngine->reverbIrPoolBytes() >= m_audioEngine->reverbIrPoolLimitBytes())
+        {
+            m_irPreloadNext = m_bakedProbes.size();  // full: the rest load on demand
+        }
     }
 
     // A baked scene drives the slot from the nearest probe IR, in preference to

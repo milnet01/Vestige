@@ -15,6 +15,7 @@
 #include <AL/efx.h>
 
 #include <algorithm>
+#include <limits>
 
 namespace Vestige
 {
@@ -53,10 +54,7 @@ AudioEngine::AudioEngine() = default;
 
 AudioEngine::~AudioEngine()
 {
-    if (m_available)
-    {
-        shutdown();
-    }
+    shutdown();
 }
 
 bool AudioEngine::initialize()
@@ -95,10 +93,19 @@ bool AudioEngine::initialize()
     ALenum err = alGetError();
     if (err != AL_NO_ERROR)
     {
-        Logger::warning("[AudioEngine] Failed to allocate source pool");
+        // With no sources nothing can play, so run without sound as with no
+        // device, rather than warn on every play.
+        Logger::error("[AudioEngine] Failed to allocate the source pool — audio unavailable");
         m_sourcePool.clear();
         m_sourceInUse.clear();
         m_sourceTicket.clear();
+        alcMakeContextCurrent(nullptr);
+        alcDestroyContext(m_context);
+        m_context = nullptr;
+        alcCloseDevice(m_device);
+        m_device = nullptr;
+        m_available = false;
+        return false;
     }
 
     // Set default distance model. Keep in sync with m_distanceModel so
@@ -191,6 +198,9 @@ bool AudioEngine::initialize()
         m_alDeleteEffects = reinterpret_cast<void*>(alGetProcAddress("alDeleteEffects"));
         m_alEffecti       = reinterpret_cast<void*>(alGetProcAddress("alEffecti"));
         m_alEffectf       = reinterpret_cast<void*>(alGetProcAddress("alEffectf"));
+
+        // A new effect holds none of the parameters pushed to an old one.
+        m_lastReverbParams.reset();
 
         // Auxiliary sends the device advertises; 0 ⟹ no reverb send path.
         alcGetIntegerv(m_device, ALC_MAX_AUXILIARY_SENDS, 1, &m_maxAuxSends);
@@ -307,6 +317,9 @@ bool AudioEngine::initialize()
             m_deviceEventsActive = true;
         }
     }
+    m_disconnectExtPresent =
+        alcIsExtensionPresent(m_device, "ALC_EXT_disconnect") == ALC_TRUE;
+
     if (m_alcReopenDeviceSOFT == nullptr || !m_deviceEventsActive)
     {
         Logger::info("[AudioEngine] Device hot-swap unavailable "
@@ -333,7 +346,9 @@ bool AudioEngine::initialize()
 
 void AudioEngine::shutdown()
 {
-    if (!m_available)
+    // Keyed on the device, not m_available: a lost device leaves the engine
+    // unavailable with its context and sources still to release.
+    if (m_device == nullptr)
     {
         return;
     }
@@ -396,6 +411,7 @@ void AudioEngine::shutdown()
             1, &m_reverbEffect);
         m_reverbEffect = 0;
     }
+    m_lastReverbParams.reset();
 
     // AX2 R2 — delete the convolution IR buffers. The slot is already gone
     // (deleted just above), so no IR is attached and every buffer is free to
@@ -470,6 +486,7 @@ void AudioEngine::updateListener(const glm::vec3& position,
 void AudioEngine::setSandboxRoots(std::vector<std::filesystem::path> roots)
 {
     m_sandboxRoots = std::move(roots);
+    forgetFailedLoads();
 }
 
 std::string AudioEngine::validatePath(const std::string& filePath) const
@@ -491,10 +508,16 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
 {
     // Path sandbox (Slice 5 D11): reject before opening file. Run before
     // the m_available short-circuit so callers can't probe paths via the
-    // audio API on machines without a device.
+    // audio API on machines without a device. A remembered failure answers
+    // first: it opens nothing, and says no more than the rejection did.
+    if (m_failedClipLoads.count(filePath) != 0)
+    {
+        return 0;
+    }
     std::string safePath = validatePath(filePath);
     if (safePath.empty())
     {
+        m_failedClipLoads.insert(filePath);
         return 0;
     }
 
@@ -525,6 +548,7 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
     auto clip = AudioClip::loadFromFile(safePath);
     if (!clip)
     {
+        m_failedClipLoads.insert(filePath);
         return 0;
     }
 
@@ -534,6 +558,7 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
     // hold an indeterminate ID and the alDeleteBuffers cleanup path below
     // could ask the driver to delete a garbage handle.
     ALuint buffer = 0;
+    alGetError();  // clear an earlier, unrelated error so the check below is this upload's
     alGenBuffers(1, &buffer);
     uploadPcm16(buffer, clip->getChannels(), clip->getSamples().data(),
                 clip->getDataSizeBytes(), clip->getSampleRate());
@@ -541,6 +566,7 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
     ALenum err = alGetError();
     if (err != AL_NO_ERROR)
     {
+        // Not remembered: an upload can fail for a passing reason (memory).
         Logger::error("[AudioEngine] Failed to upload buffer: " + filePath);
         alDeleteBuffers(1, &buffer);
         return 0;
@@ -598,7 +624,7 @@ void AudioEngine::enforceBufferCacheLimit()
         if (cached != m_bufferCache.end())
         {
             ALuint buffer = cached->second;
-            if (m_available && buffer != 0)
+            if (m_context != nullptr && buffer != 0)  // a lost device keeps its context
             {
                 if (isBufferAttached(buffer))
                 {
@@ -626,6 +652,8 @@ void AudioEngine::setBufferCacheLimit(size_t maxEntries)
 
 void AudioEngine::flushBufferCache()
 {
+    forgetFailedLoads();
+
     // Free every cached buffer no source holds. A buffer a source still
     // plays stays cached, as in enforceBufferCacheLimit: OpenAL refuses to
     // delete it, and dropping the entry would lose the only name it has.
@@ -635,7 +663,7 @@ void AudioEngine::flushBufferCache()
         if (cached != m_bufferCache.end())
         {
             ALuint buffer = cached->second;
-            if (m_available && buffer != 0)
+            if (m_context != nullptr && buffer != 0)  // a lost device keeps its context
             {
                 if (isBufferAttached(buffer))
                 {
@@ -1026,6 +1054,7 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
     // only returns a slot whose prior buffer was detached (AL_BUFFER, 0) by
     // releaseSource / reclaimFinishedSources, so it is not attached to any
     // playing source.
+    alGetError();  // clear an earlier, unrelated error so the check below is this upload's
     ALuint buffer = 0;
     auto it = m_synthBuffers.find(source);
     if (it == m_synthBuffers.end())
@@ -1319,6 +1348,27 @@ void AudioEngine::onDeviceChanged(const std::string& newDeviceName)
 
 bool AudioEngine::pollAndHandleDeviceChange()
 {
+    // An unplugged device reads ALC_CONNECTED false (ALC_EXT_disconnect).
+    if (m_available && m_device != nullptr
+        && (m_deviceConnectedQuery || m_disconnectExtPresent))
+    {
+        bool connected = true;
+        if (m_deviceConnectedQuery)
+        {
+            connected = m_deviceConnectedQuery();
+        }
+        else
+        {
+            ALCint value = ALC_TRUE;
+            alcGetIntegerv(m_device, ALC_CONNECTED, 1, &value);
+            connected = (value != ALC_FALSE);
+        }
+        if (!connected)
+        {
+            return onDeviceDisconnected();
+        }
+    }
+
     // Idle fast path: a single relaxed-acquire exchange per frame. The
     // exchange also clears the flag so a change is handled exactly once.
     if (!m_deviceChangePending.exchange(false, std::memory_order_acquire))
@@ -1348,16 +1398,40 @@ bool AudioEngine::pollAndHandleDeviceChange()
     return false;
 }
 
+bool AudioEngine::onDeviceDisconnected()
+{
+    if (!m_available)
+    {
+        return false;
+    }
+    const DeviceSwapAction action = decideDeviceSwapAction(m_deviceHotSwapMode);
+    if (action == DeviceSwapAction::Swap && reopenToDefaultDevice(std::string()))
+    {
+        return true;
+    }
+    Logger::error("[AudioEngine] Audio device disconnected — audio unavailable");
+    m_available = false;
+    // The device stays open, so the UI can offer to reopen onto the default
+    // (the empty name), as for a default-device change.
+    if (action == DeviceSwapAction::Notify && m_deviceChangeListener)
+    {
+        m_deviceChangeListener(std::string());
+    }
+    return false;
+}
+
 bool AudioEngine::reopenToDefaultDevice(const std::string& deviceName)
 {
+    // Keyed on the open device, not m_available, so a lost device can come back.
     bool swapped = false;
-    if (m_available && m_alcReopenDeviceSOFT != nullptr && m_device != nullptr)
+    if (m_alcReopenDeviceSOFT != nullptr && m_device != nullptr)
     {
         auto reopen = reinterpret_cast<LPALCREOPENDEVICESOFT>(m_alcReopenDeviceSOFT);
         const ALCchar* name = deviceName.empty() ? nullptr : deviceName.c_str();
         if (reopen(m_device, name, nullptr) == ALC_TRUE)
         {
             swapped = true;
+            m_available = true;  // a lost device is back
             Logger::info("[AudioEngine] Reopened audio device" +
                          (deviceName.empty() ? std::string(" (driver default)")
                                              : ": " + deviceName));
@@ -1495,6 +1569,11 @@ void AudioEngine::setReverbParams(const ReverbParams& params)
     {
         return;
     }
+    // ReverbSystem calls this every frame; most frames repeat the last set.
+    if (m_lastReverbParams.has_value() && *m_lastReverbParams == params)
+    {
+        return;
+    }
     auto effectf = reinterpret_cast<LPALEFFECTF>(m_alEffectf);
     auto sloti   =
         reinterpret_cast<LPALAUXILIARYEFFECTSLOTI>(m_alAuxiliaryEffectSloti);
@@ -1507,6 +1586,8 @@ void AudioEngine::setReverbParams(const ReverbParams& params)
     effectf(m_reverbEffect, AL_REVERB_LATE_REVERB_DELAY, params.lateReverbDelay);
     sloti(m_reverbSlot, AL_EFFECTSLOT_EFFECT,
           static_cast<ALint>(m_reverbEffect));
+    m_lastReverbParams = params;
+    ++m_reverbParamPushes;
 }
 
 void AudioEngine::setReverbWetGain(float gain)
@@ -1523,11 +1604,22 @@ void AudioEngine::setReverbWetGain(float gain)
 
 unsigned int AudioEngine::loadReverbIr(const std::string& path)
 {
+    return loadReverbIrWithin(path, std::numeric_limits<size_t>::max());
+}
+
+unsigned int AudioEngine::loadReverbIrWithin(const std::string& path, size_t budgetBytes)
+{
     // Path sandbox (design §4.1) — same gate as loadBuffer, run before the
-    // availability check so paths can't be probed via the audio API.
+    // availability check so paths can't be probed via the audio API. A
+    // remembered failure answers first, as in loadBuffer.
+    if (m_failedIrLoads.count(path) != 0)
+    {
+        return 0;
+    }
     const std::string safePath = validatePath(path);
     if (safePath.empty())
     {
+        m_failedIrLoads.insert(path);
         return 0;
     }
     if (!m_available)
@@ -1547,15 +1639,22 @@ unsigned int AudioEngine::loadReverbIr(const std::string& path)
     auto clip = AudioClip::loadFromFile(safePath);
     if (!clip)
     {
+        m_failedIrLoads.insert(path);
         return 0;
+    }
+    if (m_reverbIrPool.bytes() + clip->getDataSizeBytes() > budgetBytes)
+    {
+        return 0;  // would push the pool past the caller's budget
     }
 
     ALuint buffer = 0;
+    alGetError();  // clear an earlier, unrelated error so the check below is this upload's
     alGenBuffers(1, &buffer);
     uploadPcm16(buffer, clip->getChannels(), clip->getSamples().data(),
                 clip->getDataSizeBytes(), clip->getSampleRate());
     if (alGetError() != AL_NO_ERROR)
     {
+        // Not remembered, as in loadBuffer.
         Logger::error("[AudioEngine] Failed to upload reverb IR: " + path);
         alDeleteBuffers(1, &buffer);
         return 0;
@@ -1564,6 +1663,27 @@ unsigned int AudioEngine::loadReverbIr(const std::string& path)
     reapEvictedReverbIrs(
         m_reverbIrPool.insert(path, buffer, clip->getDataSizeBytes()));
     return buffer;
+}
+
+size_t AudioEngine::preloadReverbIrs(const std::vector<std::string>& paths)
+{
+    // Each load must fit under the limit, so no insert evicts an IR this
+    // call already pooled. An IR that does not fit is skipped; a smaller one
+    // later in the list may still fit.
+    const size_t limit = m_reverbIrPool.limitBytes();
+    size_t pooled = 0;
+    for (const std::string& path : paths)
+    {
+        if (m_reverbIrPool.bytes() >= limit)
+        {
+            break;
+        }
+        if (loadReverbIrWithin(path, limit) != 0)
+        {
+            ++pooled;
+        }
+    }
+    return pooled;
 }
 
 void AudioEngine::attachReverbIr(unsigned int irBuffer)

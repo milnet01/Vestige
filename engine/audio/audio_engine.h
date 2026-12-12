@@ -32,7 +32,9 @@
 #include <random>
 #include <string>
 #include <list>
+#include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 // Forward declarations for OpenAL types (avoid including AL headers in engine headers)
@@ -93,7 +95,10 @@ public:
     ///                 path-sandbox set by `setSandboxRoots` (Phase 10.9
     ///                 Slice 5 D11) — paths that escape every configured
     ///                 root are rejected before any decoder reads them.
-    /// @return OpenAL buffer ID, or 0 on failure.
+    /// @return OpenAL buffer ID, or 0 on failure. A path that was rejected or
+    ///         could not be decoded is remembered and returns 0 at once,
+    ///         without touching the disk again, until `flushBufferCache`, a new
+    ///         asset root or new sandbox roots.
     unsigned int loadBuffer(const std::string& filePath);
 
     /// @brief Phase 10.9 Slice 5 D11 — installs the path-sandbox roots
@@ -114,7 +119,11 @@ public:
     /// @brief Sets the asset root a relative clip path resolves against
     ///        (docs/specs/3D_E-0874-asset-relative-paths.md). Empty (the
     ///        default) keeps paths as given.
-    void setAssetRoot(std::filesystem::path root) { m_assetRoot = std::move(root); }
+    void setAssetRoot(std::filesystem::path root)
+    {
+        m_assetRoot = std::move(root);
+        forgetFailedLoads();
+    }
 
     /// @brief Phase 10.9 W8 — public sandbox check for streaming
     ///        consumers (`AudioMusicPlayer`) that open decoders
@@ -153,7 +162,8 @@ public:
     ///        `AudioSystem::onSceneUnload` calls it. A buffer still attached
     ///        to a source stays cached, because OpenAL refuses to delete it;
     ///        a later flush or eviction frees it. New `loadBuffer` calls
-    ///        re-decode from disk.
+    ///        re-decode from disk. Also forgets the clip and IR paths that
+    ///        failed to load, so they are tried again.
     void flushBufferCache();
 
     /// @brief Default buffer-cache cap. 256 entries comfortably covers
@@ -602,6 +612,9 @@ public:
     ///        the slot is unavailable so a getter reflects the request.
     void setReverbWetGain(float gain);
     float reverbWetGain() const   { return m_reverbWetGain; }
+    /// @brief How many times `setReverbParams` reached the effect. A call with
+    ///        the parameters last sent is skipped and not counted.
+    std::uint64_t reverbParamPushCount() const { return m_reverbParamPushes; }
     /// @brief True once an EFX aux-effect slot + reverb effect exist and the
     ///        device advertises ≥ 1 auxiliary send. False ⟹ reverb degrades to
     ///        dry and `applySourceState` never sets an aux send.
@@ -641,7 +654,19 @@ public:
     ///        Returns 0 on sandbox rejection, decode failure, upload error, or
     ///        when the engine is unavailable. The returned buffer is NOT
     ///        attached — call `attachReverbIr` (R3 drives that per winning zone).
+    ///        A path that was rejected or could not be decoded is remembered and
+    ///        returns 0 at once until `flushBufferCache`,
+    ///        `forgetFailedReverbIrLoads`, `setAssetRoot` or `setSandboxRoots`.
     unsigned int loadReverbIr(const std::string& path);
+    /// @brief Forgets the IR paths that failed to load, so they are tried
+    ///        again (a re-bake may have written them).
+    void forgetFailedReverbIrLoads() { m_failedIrLoads.clear(); }
+    /// @brief Loads each IR in @a paths into the pool ahead of use, so the
+    ///        frame that first attaches one does not read and decode it.
+    ///        An IR is pooled only if it fits under the pool's byte limit, so
+    ///        the preload never evicts an IR; one that does not fit is skipped.
+    ///        Returns how many IRs this call found or put in the pool.
+    size_t preloadReverbIrs(const std::vector<std::string>& paths);
     /// @brief AX2 R2 — attach an IR buffer (from `loadReverbIr`) to the aux
     ///        slot as the active convolution response. No-op unless the
     ///        convolution backend is active and the slot is live. The attached
@@ -707,7 +732,9 @@ public:
     /// OpenAL event thread flagged a default-device change, this clears the
     /// flag and dispatches per `getDeviceHotSwapMode()`: `Off` → ignore;
     /// `Notify` → fire the device-change listener; `Auto` → reopen onto the
-    /// new device + re-evaluate HRTF. One relaxed atomic load when idle.
+    /// new device + re-evaluate HRTF. It also reads ALC_CONNECTED, where the
+    /// driver offers it, and hands a lost device to `onDeviceDisconnected`.
+    /// When idle: that one query and one atomic exchange.
     ///
     /// @return true iff a device swap actually occurred this call.
     bool pollAndHandleDeviceChange();
@@ -724,8 +751,9 @@ public:
     ///        driver default) via `alcReopenDeviceSOFT`, keeping the
     ///        context, sources and buffers alive, then re-evaluate HRTF so
     ///        `Auto` HRTF re-detects headphones. The `Notify` confirm path
-    ///        calls this directly. A no-op returning false when the engine
-    ///        is unavailable or the reopen extension is absent — but HRTF
+    ///        calls this directly; a success also brings back a lost device.
+    ///        A no-op returning false when no device is open or the reopen
+    ///        extension is absent — but HRTF
     ///        re-eval (and its status listener) still fires so the Settings
     ///        UI reflects the change.
     bool reopenToDefaultDevice(const std::string& deviceName);
@@ -737,6 +765,26 @@ public:
     ///        and set the atomic pending flag. No ALC calls, no engine
     ///        mutation, no allocation beyond the string copy.
     void onDeviceChanged(const std::string& newDeviceName);
+
+    /// @brief Handles the loss of the open device (ALC_CONNECTED read false;
+    ///        `pollAndHandleDeviceChange` calls it, and tests do). Under the
+    ///        `Auto` policy it reopens onto the driver default; otherwise, or
+    ///        when that fails, it logs an error and the engine becomes
+    ///        unavailable. Under `Notify` it then fires the device-change
+    ///        listener with an empty name (the driver default). The device
+    ///        stays open, so `reopenToDefaultDevice`, or a later default-device
+    ///        change under `Auto`, brings audio back. Main thread only.
+    /// @return true iff the device was reopened.
+    bool onDeviceDisconnected();
+
+    /// @brief Replaces the ALC_CONNECTED read in `pollAndHandleDeviceChange`
+    ///        with @a query (true = connected). Tests use it to unplug a
+    ///        device the null backend cannot lose. Empty restores the driver's.
+    using DeviceConnectedQuery = std::function<bool()>;
+    void setDeviceConnectedQuery(DeviceConnectedQuery query)
+    {
+        m_deviceConnectedQuery = std::move(query);
+    }
 
     /// @brief Queries the driver's current HRTF state.
     ///
@@ -800,6 +848,11 @@ private:
     float beginPlayback(unsigned int source, unsigned int buffer, AudioBus bus,
                         float volume, float makeup, SoundPriority priority, bool loop);
 
+    /// @brief `loadReverbIr`, except that a new IR whose bytes would take the
+    ///        pool past @a budgetBytes is not uploaded (returns 0, and is not
+    ///        remembered as failed).
+    unsigned int loadReverbIrWithin(const std::string& path, size_t budgetBytes);
+
     ALCdevice* m_device = nullptr;
     ALCcontext* m_context = nullptr;
     bool m_available = false;
@@ -845,6 +898,8 @@ private:
     void*        m_alEffectf                    = nullptr;
     unsigned int m_reverbSlot   = 0;
     unsigned int m_reverbEffect = 0;
+    std::optional<ReverbParams> m_lastReverbParams;  ///< Last set pushed to m_reverbEffect.
+    std::uint64_t m_reverbParamPushes = 0;
     float        m_reverbWetGain = 0.0f;  ///< Slot gain [0,1]; 0 = dry (default).
     int          m_maxAuxSends   = 0;     ///< ALC_MAX_AUXILIARY_SENDS probe.
     ReverbBackend m_reverbBackend = ReverbBackend::Parametric;  ///< AX2 R2 backend.
@@ -877,8 +932,10 @@ private:
     void* m_alcEventControlSOFT  = nullptr;
     void* m_alcEventCallbackSOFT = nullptr;
     bool  m_deviceEventsActive   = false;
+    bool  m_disconnectExtPresent = false;  ///< ALC_EXT_disconnect: ALC_CONNECTED can be polled.
     DeviceHotSwapMode    m_deviceHotSwapMode = DeviceHotSwapMode::Notify;
     DeviceChangeListener m_deviceChangeListener;  ///< Notify-path UI hook (may be empty).
+    DeviceConnectedQuery m_deviceConnectedQuery;  ///< Test override of the ALC_CONNECTED read.
     std::atomic<bool>    m_deviceChangePending{false};  ///< set by event thread, cleared by poll.
     std::mutex           m_deviceChangeMutex;     ///< guards m_pendingDeviceName (event ↔ main).
     std::string          m_pendingDeviceName;     ///< new default name stashed by the event.
@@ -977,6 +1034,18 @@ private:
 
     /// @brief Asset root relative clip paths resolve against; empty = as given.
     std::filesystem::path m_assetRoot;
+
+    /// @brief Caller paths whose clip or IR load failed, so a caller that
+    ///        retries (an auto-play source each frame) costs no disk work and
+    ///        no repeated log lines.
+    std::unordered_set<std::string> m_failedClipLoads;
+    std::unordered_set<std::string> m_failedIrLoads;
+
+    void forgetFailedLoads()
+    {
+        m_failedClipLoads.clear();
+        m_failedIrLoads.clear();
+    }
 
     /// @brief Validates @a filePath against `m_sandboxRoots`; returns
     ///        the canonical path (or @a filePath unchanged when the

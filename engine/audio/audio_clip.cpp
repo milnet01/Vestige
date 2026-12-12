@@ -20,6 +20,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <system_error>
 
 namespace Vestige
 {
@@ -47,11 +49,16 @@ namespace
 /// Decodes into @a out a chunk at a time and refuses a file longer than
 /// MAX_AUDIO_FRAMES, or holding more than MAX_AUDIO_SAMPLES, once it passes it. @a readFrames fills up to the asked
 /// number of interleaved frames and returns how many it read, 0 at the end.
+/// @a expectedFrames is the length the file's header gives (0 = unknown); @a out
+/// is reserved for it, up to the caps, so it is not regrown while decoding.
 template <typename ReadFrames>
 bool decodeCapped(uint32_t channels, std::vector<int16_t>& out, uint64_t& frames,
-                  ReadFrames readFrames)
+                  uint64_t expectedFrames, ReadFrames readFrames)
 {
     constexpr uint64_t CHUNK_FRAMES = 4096;
+    const uint64_t reserveFrames =
+        std::min({expectedFrames, MAX_AUDIO_FRAMES, MAX_AUDIO_SAMPLES / channels});
+    out.reserve(static_cast<size_t>(reserveFrames * channels));
     std::vector<int16_t> chunk(static_cast<size_t>(CHUNK_FRAMES) * channels);
     frames = 0;
     for (;;)
@@ -231,6 +238,7 @@ std::optional<AudioClip> AudioClip::loadMp3(const std::string& filePath)
 
     AudioClip clip;
     const bool fits = decodeCapped(channels, clip.m_samples, clip.m_frameCount,
+        0,  // dr_mp3 learns the length only by decoding the whole file
         [&mp3](int16_t* buffer, uint64_t frames)
         {
             return drmp3_read_pcm_frames_s16(&mp3, frames, buffer);
@@ -269,8 +277,17 @@ std::optional<AudioClip> AudioClip::loadFlac(const std::string& filePath)
         return std::nullopt;
     }
 
+    // The header can claim any length, so reserve no more than the file could
+    // hold: real audio decodes to a few times its FLAC size.
+    constexpr uint64_t MAX_FLAC_PCM_BYTES_PER_FILE_BYTE = 8;
+    std::error_code sizeError;
+    const uint64_t fileBytes = std::filesystem::file_size(filePath, sizeError);
+    const uint64_t plausibleFrames = sizeError ? 0
+        : fileBytes * MAX_FLAC_PCM_BYTES_PER_FILE_BYTE / (sizeof(int16_t) * channels);
+
     AudioClip clip;
     const bool fits = decodeCapped(channels, clip.m_samples, clip.m_frameCount,
+        std::min<uint64_t>(flac->totalPCMFrameCount, plausibleFrames),
         [flac](int16_t* buffer, uint64_t frames)
         {
             return drflac_read_pcm_frames_s16(flac, frames, buffer);
@@ -313,6 +330,7 @@ std::optional<AudioClip> AudioClip::loadOgg(const std::string& filePath)
 
     AudioClip clip;
     const bool fits = decodeCapped(channels, clip.m_samples, clip.m_frameCount,
+        0,  // stb_vorbis finds the length only by seeking to the last page
         [vorbis, channels](int16_t* buffer, uint64_t frames)
         {
             const int got = stb_vorbis_get_samples_short_interleaved(

@@ -6,6 +6,7 @@
 ///        which entity owns which OpenAL source, and when to start one.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <iterator>
 #include <unordered_map>
@@ -30,6 +31,11 @@ namespace Vestige
 /// lost that way is re-armed, so it restarts once a source is free; a lost
 /// one-shot is not.
 ///
+/// A start that got no source (pool full, clip missing) is tried
+/// again after a wait that doubles with each failure in a row, from one frame
+/// up to `kMaxRetryWaitFrames`, so a clip that cannot start is not retried,
+/// and its caption not announced, every frame.
+///
 /// Kept free of OpenAL and the scene so the start / reap cycle can be
 /// tested frame by frame without an audio device.
 class AudioSourceTracker
@@ -49,18 +55,25 @@ public:
         if (!autoPlay)
         {
             m_fired.erase(entityId);
+            m_retry.erase(entityId);
         }
     }
 
     /// @brief True when an untracked component should be started this frame.
     bool shouldStart(std::uint32_t entityId, bool autoPlay, bool hasClip) const
     {
-        return autoPlay && hasClip && m_active.count(entityId) == 0
-            && m_fired.count(entityId) == 0;
+        if (!autoPlay || !hasClip || m_active.count(entityId) != 0
+            || m_fired.count(entityId) != 0)
+        {
+            return false;
+        }
+        auto retry = m_retry.find(entityId);
+        return retry == m_retry.end() || retry->second.framesLeft == 0;
     }
 
     /// @brief Records the playback started for `entityId`. A 0 source marks
-    ///        "attempted"; the next reap drops it so a later frame retries.
+    ///        "attempted"; the next reap drops it, and a later frame retries
+    ///        once the backoff wait has passed.
     void started(std::uint32_t entityId, unsigned int source,
                  std::uint64_t ticket, bool loop)
     {
@@ -68,6 +81,13 @@ public:
         if (source != 0)
         {
             m_fired.insert(entityId);
+            m_retry.erase(entityId);
+        }
+        else
+        {
+            Retry& retry = m_retry[entityId];
+            retry.framesLeft = retry.nextWait;
+            retry.nextWait = std::min(retry.nextWait * 2, kMaxRetryWaitFrames);
         }
     }
 
@@ -80,7 +100,8 @@ public:
 
     /// @brief Drops entries whose entity is gone or whose playback is no
     ///        longer live. `isLive(const TrackedSource&)` must be false once
-    ///        the source has stopped or now carries another ticket.
+    ///        the source has stopped or now carries another ticket. Called
+    ///        once per frame; it also counts down the retry waits.
     template <typename IsGone, typename IsLive>
     void reap(IsGone isGone, IsLive isLive)
     {
@@ -106,6 +127,19 @@ public:
         {
             it = isGone(*it) ? m_fired.erase(it) : std::next(it);
         }
+        for (auto it = m_retry.begin(); it != m_retry.end(); )
+        {
+            if (isGone(it->first))
+            {
+                it = m_retry.erase(it);
+                continue;
+            }
+            if (it->second.framesLeft > 0)
+            {
+                --it->second.framesLeft;
+            }
+            ++it;
+        }
     }
 
     const std::unordered_map<std::uint32_t, TrackedSource>& active() const
@@ -113,8 +147,19 @@ public:
         return m_active;
     }
 
+    /// @brief Longest wait, in frames, between retries of a failed start.
+    static constexpr unsigned int kMaxRetryWaitFrames = 64;
+
 private:
+    /// @brief Backoff for an entity whose last start got no source.
+    struct Retry
+    {
+        unsigned int framesLeft = 0;  ///< Frames before the next try.
+        unsigned int nextWait   = 1;  ///< Wait after the next failure.
+    };
+
     std::unordered_map<std::uint32_t, TrackedSource> m_active;
+    std::unordered_map<std::uint32_t, Retry> m_retry;
     std::unordered_set<std::uint32_t> m_fired;
 };
 

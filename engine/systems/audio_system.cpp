@@ -129,15 +129,17 @@ void AudioSystem::releaseSources(const std::function<bool(std::uint32_t)>& isGon
 
 void AudioSystem::update(float deltaTime)
 {
+    // AX11 — poll for a lost device or a default-device change flagged by
+    // OpenAL's event thread, and handle it on this (main) thread per the
+    // hot-swap policy (Off / Notify / Auto). Polled before the availability
+    // check, so a lost device can be reopened. When nothing is pending: one
+    // ALC_CONNECTED query and one atomic exchange.
+    m_audioEngine.pollAndHandleDeviceChange();
+
     if (!m_audioEngine.isAvailable() || !m_engine)
     {
         return;
     }
-
-    // AX11 — poll for a default-device change flagged by OpenAL's event
-    // thread and handle it on this (main) thread per the hot-swap policy
-    // (Off / Notify / Auto). One relaxed atomic load when nothing pending.
-    m_audioEngine.pollAndHandleDeviceChange();
 
     // Sync listener to camera position
     Camera& camera = m_engine->getCamera();
@@ -336,8 +338,8 @@ void AudioSystem::update(float deltaTime)
             }
             // Record even a 0 source ID — it marks "we've attempted
             // autoplay for this entity so don't retry every frame".
-            // A 0 entry is purged in the reap pass below so a later
-            // frame retries. A source that stops is reaped too, but the
+            // A 0 entry is purged in the reap pass below, and the tracker
+            // retries after a backoff wait. A source that stops is reaped too, but the
             // tracker remembers it fired, so a finished one-shot is not
             // restarted until autoPlay is unticked and ticked again.
             m_sourceTracker.started(entityId, source,

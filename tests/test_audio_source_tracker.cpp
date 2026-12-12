@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <unordered_map>
 
@@ -152,4 +153,98 @@ TEST(AudioSourceTracker, EvictedLoopRestartsWhenASourceFrees)
     EXPECT_EQ(tracker.find(kEntity), nullptr);
     EXPECT_TRUE(tracker.shouldStart(kEntity, true, true))
         << "a loop never ends on its own, so losing it re-arms the entity";
+}
+
+// A start that gets no source is retried with a growing wait, not every frame.
+TEST(AudioSourceTracker, FailedStartBacksOffInsteadOfRetryingEveryFrame)
+{
+    AudioSourceTracker tracker;
+    FakeSources al;
+    int attempts = 0;
+    constexpr int kFrames = 600;  // ten seconds at 60 FPS
+    for (int frame = 0; frame < kFrames; ++frame)
+    {
+        if (tracker.shouldStart(kEntity, true, true))
+        {
+            ++attempts;
+            tracker.started(kEntity, 0, 0, true);  // pool full: no source
+        }
+        reapFrame(tracker, al);
+    }
+    EXPECT_GT(attempts, 1) << "a failed start must still be retried";
+    EXPECT_LE(attempts, 20) << "retried on " << attempts << " of " << kFrames << " frames";
+}
+
+// The wait stops growing at the cap, so a source that frees late is still
+// picked up within about a second.
+TEST(AudioSourceTracker, RetryWaitStopsGrowingAtTheCap)
+{
+    AudioSourceTracker tracker;
+    FakeSources al;
+    int lastAttempt = -1;
+    int longestGap = 0;
+    for (int frame = 0; frame < 3000; ++frame)
+    {
+        if (tracker.shouldStart(kEntity, true, true))
+        {
+            if (lastAttempt >= 0)
+            {
+                longestGap = std::max(longestGap, frame - lastAttempt);
+            }
+            lastAttempt = frame;
+            tracker.started(kEntity, 0, 0, true);
+        }
+        reapFrame(tracker, al);
+    }
+    EXPECT_EQ(longestGap, static_cast<int>(AudioSourceTracker::kMaxRetryWaitFrames));
+}
+
+TEST(AudioSourceTracker, UntickingAutoPlayEndsTheBackoff)
+{
+    AudioSourceTracker tracker;
+    FakeSources al;
+    for (int i = 0; i < 4; ++i)  // build up a long wait
+    {
+        while (!tracker.shouldStart(kEntity, true, true))
+        {
+            reapFrame(tracker, al);
+        }
+        tracker.started(kEntity, 0, 0, true);
+        reapFrame(tracker, al);
+    }
+    EXPECT_FALSE(tracker.shouldStart(kEntity, true, true));
+
+    tracker.observe(kEntity, false);  // unticked: re-armed at once
+    EXPECT_TRUE(tracker.shouldStart(kEntity, true, true));
+}
+
+// After a success, the next failure waits one frame again, not the long wait
+// the earlier failures had built up.
+TEST(AudioSourceTracker, SuccessResetsTheBackoff)
+{
+    AudioSourceTracker tracker;
+    FakeSources al;
+    for (int i = 0; i < 6; ++i)  // build up a long wait
+    {
+        while (!tracker.shouldStart(kEntity, true, true))
+        {
+            reapFrame(tracker, al);
+        }
+        tracker.started(kEntity, 0, 0, true);
+        reapFrame(tracker, al);
+    }
+    while (!tracker.shouldStart(kEntity, true, true))
+    {
+        reapFrame(tracker, al);
+    }
+    tracker.started(kEntity, 100, al.play(100), true);  // succeeds
+    reapFrame(tracker, al);
+    al.stop(100);
+    reapFrame(tracker, al);  // the loop was lost, so it is re-armed
+
+    ASSERT_TRUE(tracker.shouldStart(kEntity, true, true));
+    tracker.started(kEntity, 0, 0, true);  // fails again
+    reapFrame(tracker, al);
+    EXPECT_TRUE(tracker.shouldStart(kEntity, true, true))
+        << "the wait built before the success was kept";
 }

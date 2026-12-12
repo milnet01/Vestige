@@ -139,6 +139,7 @@ add_executable(vestige_tests
     test_footstep_system.cpp
     test_impact_audio_system.cpp
     test_audio_source_tracker.cpp
+    test_audio_engine_failures.cpp
     test_audio_source_mute_solo.cpp
     test_water_presets.cpp
     test_audio_playback_ticket.cpp

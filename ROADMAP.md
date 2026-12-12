@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1391 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1394 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -10340,7 +10340,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: animation.
 
-- 📋 [3D_E-1102] **A sound that fails to start is not retried every frame.**
+- ✅ [3D_E-1102] **A sound that fails to start is not retried every frame.**
   Review type: Codebase. Finding C-054 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/audio/audio_engine.cpp:893.
@@ -10354,6 +10354,11 @@ until every batch is done.
   Fix: Remember failed paths until a flush or path change, and back off
   retries when the source pool is full.
   Done when: a test fails before the fix and passes after.
+  Fixed: AudioSourceTracker backs off a start that got no source (1
+  frame doubling to 64); loadBuffer/loadReverbIr remember failed paths
+  (not upload errors) until a flush, new roots, or a probe-index reload.
+  Tests in test_audio_source_tracker.cpp and
+  test_audio_engine_failures.cpp, red then green.
   **Layman:** One missing or broken clip, or a full voice pool, causes repeated file work and log spam each frame.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -12206,7 +12211,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1199] **Reverb settings are sent to the audio library only when they change.**
+- ✅ [3D_E-1199] **Reverb settings are sent to the audio library only when they change.**
   Review type: Codebase. Finding C-149 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/audio/audio_engine.cpp:1478.
@@ -12217,6 +12222,9 @@ until every batch is done.
   Fix: Skip the push when the parameters equal the last ones sent,
   resetting that record when the effect is recreated.
   Done when: a test fails before the fix and passes after.
+  Fixed: setReverbParams skips a set equal to the last pushed; record
+  reset when the effect is made or deleted. Test
+  UnchangedReverbParamsAreNotPushedAgain, red then green.
   **Layman:** The audio library is given the same reverb settings and re-attached every frame.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -13325,6 +13333,13 @@ until every batch is done.
     `TODO: revisit via Formula Workbench` marker that reverb design §10
     requires; Fix: Add `// TODO: revisit via Formula Workbench` at
     absorptionFor.
+  2026-12-12 batch 8 parts 1-2: C-206 fixed (stopLayer returns buffers).
+  C-201 fixed (ALC_CONNECTED polled; Auto reopens, else unavailable and
+  recoverable). C-202 fixed (no source pool: error, teardown, false).
+  C-203 fixed in loadBuffer, loadReverbIr, playSynth; the music upload
+  part is still open. C-287 fixed (measured: load 0.8-5.7 ms, attach
+  under 0.01 ms; ReverbSystem preloads one IR per frame up to the pool
+  limit).
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -13389,12 +13404,13 @@ until every batch is done.
     full (2048 samples plus two seconds at the sample rate), each new
     block erases from the front and shifts the rest of the vector. Fix:
     Use a fixed circular buffer and unroll it when read.
+  2026-12-12 batch 8 part 1: C-404 fixed with 3D_E-1103.
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1259] **Review 2026-12-03: 5 small code findings in the audio (part 3 of 3).**
+- ✅ [3D_E-1259] **Review 2026-12-03: 5 small code findings in the audio (part 3 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-637 engine/audio/audio_engine.cpp:584 — The clip cache is bounded
@@ -13414,6 +13430,13 @@ until every batch is done.
     every file playback and re-resolves the roots each time. Fix: If
     measured to matter, stop re-canonicalising the stored roots; (Needs
     a run to settle: This duplicates U-009 (audio_engine.cpp:489).)
+  2026-12-12 batch 8 part 2: C-637 byte limit was already in (f0bbb84);
+  FLAC decode now reserves its header length, bounded by the file size
+  (MP3/OGG lengths are not cheap to know). U-P16-9/U-P23-3 measured
+  (Debug+ASan): sandbox check 17-31 us per sound start, not per frame;
+  left as is.
+  All 5 settled: C-675/C-699 earlier; C-637 above; U-P16-9/U-P23-3
+  measured and left as is.
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18623,6 +18646,35 @@ until every batch is done.
   **Layman:** A few leftover old labels, names and repeated numbers in the renderer code; tidy them.
   Kind: refactor.
   Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1392] **The user is told when the audio device is lost, and can bring sound back.**
+  AudioEngine fires its device-change listener on a lost device under
+  Notify (3D_E-1257 C-201), but nothing in the engine or editor
+  connects a listener, so no message is shown. Spec §10 promises a
+  notice. Connect one (editor toast, game notice) with a Reopen action.
+  **Layman:** If the speakers or headset are unplugged, show a message and a way to restore sound.
+  Kind: feature.
+  Source: batch-8-2026-12-12.
+  Lanes: audio.
+
+- 📋 [3D_E-1393] **ReverbSystem has a test harness.**
+  ReverbSystem needs a full Engine, so its one-IR-per-frame preload
+  and its forget-failed-IRs-on-reload call (batch 8 part 2) have no
+  test. Give it a seam (engine interface or injected AudioEngine) and
+  cover both.
+  **Layman:** Add a way to test the reverb system on its own, without starting the whole engine.
+  Kind: test.
+  Source: batch-8-2026-12-12.
+  Lanes: audio.
+
+- 📋 [3D_E-1394] **A clip that keeps failing to start does not repeat its caption.**
+  After 3D_E-1102 a failing auto-play is retried about once a second
+  at most, and the caption announcer is called on every try. Announce
+  once per start attempt chain, or only after a source is granted.
+  **Layman:** A broken sound that keeps retrying should not keep showing its subtitle.
+  Kind: fix.
+  Source: batch-8-2026-12-12.
+  Lanes: audio.
 
 ## 0.3.0 — An editor a builder can use
 

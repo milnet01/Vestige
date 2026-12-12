@@ -38,6 +38,22 @@ may change any interface without notice.
 - **Music stopped and started again is heard again**: switching the
   editor between edit and play could leave a resumed music layer silent
   (3D_E-1257, C-206).
+- **A sound that cannot start is not retried every frame**: a missing
+  or broken clip, or a full set of sound channels, is tried again after
+  a wait that grows to about a second, and a broken file is not read
+  again until the scene changes (3D_E-1102).
+- **Reverb settings reach the audio library only when they change**
+  (3D_E-1199).
+- **Unplugging the audio device is noticed**: in Auto mode the engine
+  moves to the default device; otherwise audio stops cleanly and can be
+  brought back when a device returns (3D_E-1257, C-201).
+- **The engine runs without sound if it cannot get any sound channels**
+  at start-up, instead of failing on every sound (3D_E-1257, C-202).
+- **An earlier audio error no longer makes the next good sound fail to
+  load** (3D_E-1257, C-203).
+- **Baked reverb for a scene loads ahead of the listener**, one impulse
+  response per frame, instead of on the frame the listener walks into a
+  new room (3D_E-1257, C-287).
 
 ### 2026-12-11 Fixed — renderer and shader review findings, part 1 (review 2026-12-03, batch 7)
 

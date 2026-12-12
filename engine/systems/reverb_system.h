@@ -139,6 +139,10 @@ private:
     ///        object, new file) also refreshes the bake.
     std::string m_bakedScenePath;
 
+    /// @brief Index of the next baked probe whose IR is preloaded (one per
+    ///        frame); `m_bakedProbes.size()` when done.
+    std::size_t m_irPreloadNext = 0;
+
     /// @brief Probes loaded from the active scene's `acoustics_index.json`.
     std::vector<LoadedAcousticProbe> m_bakedProbes;
 

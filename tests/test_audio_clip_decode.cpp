@@ -12,6 +12,7 @@
 /// is the music player's fixture.
 
 #include "audio/audio_clip.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 
@@ -93,6 +94,54 @@ TEST(AudioClipDecode, OggMatchesTheWholeFileDecoder)
     EXPECT_EQ(clip->getChannels(), static_cast<uint32_t>(channels));
     EXPECT_EQ(clip->getFrameCount(), static_cast<uint64_t>(frames));
     EXPECT_EQ(clip->getSamples(), expected);
+}
+
+// A FLAC header gives its length, so the decode reserves it once instead of
+// regrowing the sample vector chunk by chunk.
+TEST(AudioClipDecode, FlacReservesItsHeaderLength)
+{
+    const auto clip = AudioClip::loadFromFile(fixture("clip_test.flac"));
+    ASSERT_TRUE(clip.has_value());
+    EXPECT_EQ(clip->getSamples().capacity(), clip->getSamples().size());
+}
+
+// The header can claim any length: a small file claiming nearly 30 minutes
+// must not reserve hundreds of megabytes before decoding a frame.
+TEST(AudioClipDecode, FlacReserveIsBoundedByTheFileSize)
+{
+    namespace fs = std::filesystem;
+    const fs::path path = fs::temp_directory_path() / ("vestige_" + Vestige::Testing::vestigeTestStamp() + ".flac");
+    fs::copy_file(fixture("clip_test.flac"), path, fs::copy_options::overwrite_existing);
+    {
+        // STREAMINFO follows "fLaC" and its 4-byte block header; its total
+        // sample count is the low 36 bits of the big-endian word at byte 10.
+        std::fstream f(path, std::ios::in | std::ios::out | std::ios::binary);
+        constexpr std::streamoff kWord = 4 + 4 + 10;
+        unsigned char bytes[8] = {};
+        f.seekg(kWord);
+        f.read(reinterpret_cast<char*>(bytes), 8);
+        std::uint64_t word = 0;
+        for (unsigned char b : bytes)
+        {
+            word = (word << 8) | b;
+        }
+        constexpr std::uint64_t kClaimedFrames = 48000ULL * 60 * 29;
+        word = (word & ~((1ULL << 36) - 1)) | kClaimedFrames;
+        for (int i = 7; i >= 0; --i)
+        {
+            bytes[i] = static_cast<unsigned char>(word & 0xFFu);
+            word >>= 8;
+        }
+        f.seekp(kWord);
+        f.write(reinterpret_cast<const char*>(bytes), 8);
+    }
+    const auto fileBytes = fs::file_size(path);
+    const auto clip = AudioClip::loadFromFile(path.string());
+    fs::remove(path);
+    ASSERT_TRUE(clip.has_value());
+    EXPECT_LE(clip->getSamples().capacity() * sizeof(int16_t), fileBytes * 8)
+        << "reserved " << clip->getSamples().capacity() << " samples for a "
+        << fileBytes << "-byte file";
 }
 
 // 3D_E-1032: the cap counted frames, not samples, so an 8-channel file could
