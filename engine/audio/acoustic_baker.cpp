@@ -9,10 +9,12 @@
 #include "audio/acoustic_probe_component.h"
 #include "core/job_system.h"
 #include "core/logger.h"
+#include "physics/physics_scene_sync.h"
 #include "physics/physics_world.h"
 #include "physics/rigid_body.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
+#include "utils/json_size_cap.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Geometry/AABox.h>
@@ -24,11 +26,21 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <unordered_set>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace Vestige
 {
@@ -82,15 +94,211 @@ TrianglePlane planeOfTriangle(const BakeTriangle& t)
     return { glm::vec4(n, -glm::dot(n, t.v0)), 0.5f * len, true };
 }
 
-/// Write the probe index JSON next to the IR sidecars.
+const char* const kIndexFileName = "acoustics_index.json";
+
+/// Largest index the up-to-date check reads (the runtime loader's cap).
+constexpr std::uintmax_t kMaxIndexBytes = 4ULL * 1024ULL * 1024ULL;
+
+double millisecondsSince(std::chrono::steady_clock::time_point start)
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+        .count();
+}
+
+/// Fingerprint of every bake setting, so a changed setting is never mistaken
+/// for an up-to-date sidecar.
+std::uint64_t bakeParamsFingerprint(const BakeParams& p)
+{
+    Fnv1a fnv;
+    fnv.mix(&p.reflectionOrder, sizeof(p.reflectionOrder));
+    fnv.mixFloat(p.speedOfSound);
+    fnv.mix(&p.sampleRate, sizeof(p.sampleRate));
+    fnv.mixFloat(p.maxIrSeconds);
+    fnv.mixFloat(p.minIrSeconds);
+    fnv.mix(&p.tailSeed, sizeof(p.tailSeed));
+    fnv.mixFloat(p.coplanarMergeToleranceDeg);
+    return fnv.h;
+}
+
+/// What the up-to-date check needs from an existing index. `valid` is false
+/// when there is none or it cannot be read.
+struct ExistingIndex
+{
+    bool valid = false;
+    bool hasParamsFingerprint = false;  ///< False for an index written before it was recorded.
+    std::uint64_t geometryFingerprint = 0;
+    std::uint64_t paramsFingerprint = 0;
+    int sampleRate = 0;
+    std::uint64_t generation = 0;
+    std::vector<BakedProbeRecord> records;
+};
+
+ExistingIndex readExistingIndex(const fs::path& dir)
+{
+    ExistingIndex out;
+    const fs::path path = dir / kIndexFileName;
+    std::error_code ec;
+    if (!fs::is_regular_file(path, ec))
+    {
+        return out;
+    }
+    const std::optional<json> loaded =
+        JsonSizeCap::loadJsonWithSizeCap(path.string(), "[AcousticBaker]", kMaxIndexBytes);
+    if (!loaded || !loaded->is_object())
+    {
+        return out;
+    }
+    const json& j = *loaded;
+    try
+    {
+        out.geometryFingerprint = j.at("geometryFingerprint").get<std::uint64_t>();
+        out.sampleRate = j.at("sampleRate").get<int>();
+        if (j.contains("paramsFingerprint"))
+        {
+            out.paramsFingerprint = j.at("paramsFingerprint").get<std::uint64_t>();
+            out.hasParamsFingerprint = true;
+        }
+        out.generation = j.value("generation", std::uint64_t{ 0 });
+        for (const json& p : j.at("probes"))
+        {
+            BakedProbeRecord r;
+            r.id = p.at("id").get<std::uint32_t>();
+            const json& pos = p.at("position");
+            r.position = glm::vec3(pos.at(0).get<float>(), pos.at(1).get<float>(),
+                                   pos.at(2).get<float>());
+            r.influenceRadius = p.at("influenceRadius").get<float>();
+            r.irFile = p.at("ir").get<std::string>();
+            out.records.push_back(std::move(r));
+        }
+        out.valid = true;
+    }
+    catch (const json::exception&)
+    {
+        out = ExistingIndex{};  // Hand-edited or foreign — treat as no bake.
+    }
+    return out;
+}
+
+bool isBareFileName(const std::string& name)
+{
+    return !name.empty() && name != "." && name != ".." &&
+           name.find('/') == std::string::npos && name.find('\\') == std::string::npos;
+}
+
+/// True when `existing` already holds this exact bake and every IR it names
+/// is on disk.
+bool isUpToDate(const ExistingIndex& existing, const fs::path& dir,
+                std::uint64_t geometryFp, std::uint64_t paramsFp, int sampleRate,
+                const std::vector<BakeProbe>& probes)
+{
+    if (!existing.valid || !existing.hasParamsFingerprint ||
+        existing.geometryFingerprint != geometryFp || existing.paramsFingerprint != paramsFp ||
+        existing.sampleRate != sampleRate || existing.records.size() != probes.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < probes.size(); ++i)
+    {
+        const BakedProbeRecord& r = existing.records[i];
+        if (r.id != probes[i].id || r.position != probes[i].position ||
+            r.influenceRadius != probes[i].influenceRadius || !isBareFileName(r.irFile))
+        {
+            return false;
+        }
+        std::error_code ec;
+        if (!fs::is_regular_file(dir / r.irFile, ec))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+#ifdef _WIN32
+unsigned long currentProcessId()
+{
+    return static_cast<unsigned long>(_getpid());
+}
+#else
+unsigned long currentProcessId()
+{
+    return static_cast<unsigned long>(getpid());
+}
+#endif
+
+/// "<pid>x<counter>": differs between any two bakes, in this process or
+/// another, so two bakes of one scene never write the same file.
+std::string uniqueBakeTag()
+{
+    static std::atomic<std::uint64_t> counter{ 0 };
+    return std::to_string(currentProcessId()) + "x" + std::to_string(counter.fetch_add(1) + 1);
+}
+
+std::string irFileName(std::uint32_t probeId, std::uint64_t generation, const std::string& tag)
+{
+    return "probe_" + std::to_string(probeId) + "_g" + std::to_string(generation) + "_" + tag +
+           ".wav";
+}
+
+/// Reads the bake generation from a probe IR's file name:
+/// `probe_<id>_g<generation>[_<tag>].wav`, or 0 for the earlier
+/// `probe_<id>.wav`. False for any other name.
+bool parseIrGeneration(const std::string& name, std::uint64_t& generation)
+{
+    const std::string prefix = "probe_";
+    const std::string suffix = ".wav";
+    if (name.size() <= prefix.size() + suffix.size() || name.rfind(prefix, 0) != 0 ||
+        name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+    {
+        return false;
+    }
+    const std::string body = name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
+    const auto isDigits = [](const std::string& s)
+    {
+        return !s.empty() && s.size() <= 18 &&
+               std::all_of(s.begin(), s.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
+    };
+    const std::size_t g = body.find("_g");
+    if (g == std::string::npos)
+    {
+        generation = 0;
+        return isDigits(body);
+    }
+    const std::size_t tagStart = body.find('_', g + 2);
+    const std::string genText = body.substr(g + 2, tagStart == std::string::npos ? std::string::npos
+                                                                                  : tagStart - g - 2);
+    if (!isDigits(body.substr(0, g)) || !isDigits(genText))
+    {
+        return false;
+    }
+    generation = std::stoull(genText);
+    return true;
+}
+
+bool cancelRequested(const AcousticBakeProgress* progress)
+{
+    return progress != nullptr && progress->cancelRequested.load();
+}
+
+/// Write the probe index JSON next to the IR sidecars: to a temporary file in
+/// the same folder (named by `tag`, so concurrent bakes never share it), then
+/// renamed over the index, so a reader, or a process that crashes, sees either
+/// the whole old index or the whole new one. Nothing is flushed to disk
+/// first, so a power loss is not covered. A cancel seen just before the
+/// rename stops it (`cancelled` set) and leaves the old index.
 bool writeAcousticsIndex(const std::string& outputDir, int sampleRate, float roomVolumeM3,
-                         std::uint64_t fingerprint, const std::vector<BakedProbeRecord>& records)
+                         std::uint64_t fingerprint, std::uint64_t paramsFingerprint,
+                         std::uint64_t generation, const std::vector<BakedProbeRecord>& records,
+                         const std::string& tag, const AcousticBakeProgress* progress,
+                         bool& cancelled)
 {
     json j;
     j["version"] = 1;
     j["sampleRate"] = sampleRate;
     j["roomVolumeM3"] = roomVolumeM3;
     j["geometryFingerprint"] = fingerprint;
+    j["paramsFingerprint"] = paramsFingerprint;
+    j["generation"] = generation;
 
     json arr = json::array();
     for (const BakedProbeRecord& r : records)
@@ -104,20 +312,259 @@ bool writeAcousticsIndex(const std::string& outputDir, int sampleRate, float roo
     }
     j["probes"] = std::move(arr);
 
-    const std::string path = (fs::path(outputDir) / "acoustics_index.json").string();
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
+    const fs::path path = fs::path(outputDir) / kIndexFileName;
+    const fs::path tmpPath =
+        fs::path(outputDir) / (std::string(kIndexFileName) + "." + tag + ".tmp");
     {
-        Logger::error("[AcousticBaker] cannot open index for write: " + path);
+        std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+        if (!out)
+        {
+            Logger::error("[AcousticBaker] cannot open index for write: " + tmpPath.string());
+            return false;
+        }
+        out << j.dump(2) << '\n';
+        out.close();
+        if (out.fail())
+        {
+            Logger::error("[AcousticBaker] failed writing index: " + tmpPath.string());
+            std::error_code ec;
+            fs::remove(tmpPath, ec);
+            return false;
+        }
+    }
+    std::error_code ec;
+    if (cancelRequested(progress))
+    {
+        cancelled = true;
+        fs::remove(tmpPath, ec);
         return false;
     }
-    out << j.dump(2) << '\n';
-    if (out.fail())
+    fs::rename(tmpPath, path, ec);
+    if (ec)
     {
-        Logger::error("[AcousticBaker] failed writing index: " + path);
+        Logger::error("[AcousticBaker] cannot replace index " + path.string() + ": " + ec.message());
+        fs::remove(tmpPath, ec);
         return false;
     }
     return true;
+}
+
+/// After a commit of `generation`: delete the probe IRs of older generations
+/// the new index does not name. Files of this generation or a newer one are
+/// left alone — they may belong to another bake still in flight.
+void removeOlderGenerationIrs(const fs::path& dir, const std::vector<BakedProbeRecord>& records,
+                              std::uint64_t generation)
+{
+    std::unordered_set<std::string> keep;
+    for (const BakedProbeRecord& r : records)
+    {
+        keep.insert(r.irFile);
+    }
+    std::error_code ec;
+    std::vector<fs::path> stale;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+    {
+        const std::string name = it->path().filename().string();
+        std::uint64_t fileGeneration = 0;
+        if (parseIrGeneration(name, fileGeneration) && fileGeneration < generation &&
+            keep.count(name) == 0)
+        {
+            stale.push_back(it->path());
+        }
+    }
+    for (const fs::path& p : stale)
+    {
+        std::error_code removeEc;
+        fs::remove(p, removeEc);  // Best effort: a leftover is never named by the index.
+    }
+}
+
+/// The shared bake: up-to-date check, per-probe bake (across `jobs` when given,
+/// else one after another on this thread), then the commit.
+AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets,
+                                      float roomVolumeM3,
+                                      const std::vector<BakeProbe>& probes,
+                                      const BakeParams& params,
+                                      JobSystem* jobs,
+                                      const std::string& outputDir,
+                                      AcousticBakeProgress* progress,
+                                      bool checkOnly)
+{
+    AcousticBakeResult result;
+    result.facets = facets;
+    result.roomVolumeM3 = roomVolumeM3;
+
+    std::vector<glm::vec3> probePositions;
+    probePositions.reserve(probes.size());
+    for (const BakeProbe& p : probes)
+    {
+        probePositions.push_back(p.position);
+    }
+    result.geometryFingerprint = geometryFingerprint(facets, probePositions);
+    if (progress != nullptr)
+    {
+        progress->probesTotal.store(static_cast<int>(probes.size()));
+    }
+
+    if (probes.empty())
+    {
+        Logger::warning("[AcousticBaker] no acoustic probes in scene — nothing to bake");
+        return result;  // ok stays false
+    }
+
+    const fs::path dir(outputDir);
+    const int sampleRate = std::max(params.sampleRate, 1);
+    const std::uint64_t paramsFp = bakeParamsFingerprint(params);
+    const ExistingIndex existing = readExistingIndex(dir);
+    if (isUpToDate(existing, dir, result.geometryFingerprint, paramsFp, sampleRate, probes))
+    {
+        result.ok = true;
+        result.upToDate = true;
+        result.probes = existing.records;
+        if (progress != nullptr)
+        {
+            progress->probesDone.store(static_cast<int>(probes.size()));
+        }
+        if (!checkOnly)
+        {
+            Logger::info("[AcousticBaker] " + outputDir +
+                         " already matches the scene — nothing to bake");
+        }
+        return result;
+    }
+    if (checkOnly)
+    {
+        return result;
+    }
+
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (ec)
+    {
+        Logger::error("[AcousticBaker] cannot create output dir '" + outputDir + "': " + ec.message());
+        return result;
+    }
+
+    const auto bakeStart = std::chrono::steady_clock::now();
+    std::vector<std::vector<float>> irs(probes.size());
+    if (jobs != nullptr)
+    {
+        // Pure per-probe bake across MT2 workers — probes are independent and
+        // each worker writes a disjoint `irs[i]`, so no synchronisation is needed.
+        const JobHandle handle = jobs->parallelFor(
+            static_cast<std::uint32_t>(probes.size()),
+            [&](std::uint32_t begin, std::uint32_t end)
+            {
+                for (std::uint32_t i = begin; i < end; ++i)
+                {
+                    irs[i] = bakeProbeIr(facets, probes[i].position, roomVolumeM3, params);
+                }
+            });
+        jobs->wait(handle);
+    }
+    else
+    {
+        for (std::size_t i = 0; i < probes.size(); ++i)
+        {
+            if (cancelRequested(progress))
+            {
+                break;
+            }
+            irs[i] = bakeProbeIr(facets, probes[i].position, roomVolumeM3, params);
+            if (progress != nullptr)
+            {
+                const int done = progress->probesDone.fetch_add(1) + 1;
+                if (progress->onProbeBaked)
+                {
+                    progress->onProbeBaked(done);
+                }
+            }
+        }
+    }
+    if (cancelRequested(progress))
+    {
+        Logger::info("[AcousticBaker] bake cancelled; " + outputDir + " left as it was");
+        result.cancelled = true;
+        return result;
+    }
+
+    // Commit. The new generation's IR names (unique to this bake) are not in
+    // the live index, so writing them cannot disturb it; the index rename
+    // makes them live. A cancel seen up to that rename stops the commit.
+    const std::uint64_t generation = existing.valid ? existing.generation + 1 : 1;
+    const std::string tag = uniqueBakeTag();
+    std::vector<BakedProbeRecord> records;
+    records.reserve(probes.size());
+    std::vector<fs::path> written;
+    bool allOk = true;
+    for (std::size_t i = 0; i < probes.size() && allOk; ++i)
+    {
+        const std::string fname = irFileName(probes[i].id, generation, tag);
+        const fs::path path = dir / fname;
+        written.push_back(path);
+        allOk = writeIrWav(path.string(), irs[i], sampleRate);
+        records.push_back({ probes[i].id, probes[i].position, probes[i].influenceRadius, fname });
+    }
+    if (allOk && cancelRequested(progress))
+    {
+        result.cancelled = true;
+        allOk = false;
+    }
+    if (allOk)
+    {
+        bool cancelledAtCommit = false;
+        allOk = writeAcousticsIndex(outputDir, sampleRate, roomVolumeM3, result.geometryFingerprint,
+                                    paramsFp, generation, records, tag, progress,
+                                    cancelledAtCommit);
+        result.cancelled = result.cancelled || cancelledAtCommit;
+    }
+    if (!allOk)
+    {
+        for (const fs::path& p : written)
+        {
+            fs::remove(p, ec);
+        }
+        if (result.cancelled)
+        {
+            Logger::info("[AcousticBaker] bake cancelled; " + outputDir + " left as it was");
+        }
+        else
+        {
+            Logger::error("[AcousticBaker] bake not written; " + outputDir +
+                          " keeps its previous bake");
+        }
+        return result;
+    }
+
+    removeOlderGenerationIrs(dir, records, generation);
+    result.probes = std::move(records);
+    result.ok = true;
+    Logger::info("[AcousticBaker] baked and wrote " + std::to_string(probes.size()) +
+                 " probe IR(s) in " + std::to_string(millisecondsSince(bakeStart)) + " ms");
+    return result;
+}
+
+/// Merge, volume, then the shared bake.
+AcousticBakeResult bakeGathered(const AcousticBakeInputs& inputs,
+                                const BakeParams& params,
+                                JobSystem* jobs,
+                                const std::string& outputDir,
+                                AcousticBakeProgress* progress,
+                                bool checkOnly)
+{
+    const auto mergeStart = std::chrono::steady_clock::now();
+    const std::vector<ReflectingFacet> facets =
+        mergeTrianglesToFacets(inputs.triangles, params.coplanarMergeToleranceDeg);
+    const float volume = trianglesAabbVolume(inputs.triangles);
+    Logger::info("[AcousticBaker] merged " + std::to_string(inputs.triangles.size()) +
+                 " triangle(s) into " + std::to_string(facets.size()) + " facet(s) in " +
+                 std::to_string(millisecondsSince(mergeStart)) + " ms");
+    if (facets.empty())
+    {
+        Logger::warning("[AcousticBaker] no static geometry found — probes bake open-room IRs");
+    }
+    return bakeFacetsAndWrite(facets, volume, inputs.probes, params, jobs, outputDir, progress,
+                              checkOnly);
 }
 
 } // namespace
@@ -304,80 +751,14 @@ AcousticBakeResult bakeAndWrite(const std::vector<ReflectingFacet>& facets,
                                 JobSystem& jobs,
                                 const std::string& outputDir)
 {
-    AcousticBakeResult result;
-    result.facets = facets;
-    result.roomVolumeM3 = roomVolumeM3;
-
-    std::vector<glm::vec3> probePositions;
-    probePositions.reserve(probes.size());
-    for (const BakeProbe& p : probes)
-    {
-        probePositions.push_back(p.position);
-    }
-    result.geometryFingerprint = geometryFingerprint(facets, probePositions);
-
-    if (probes.empty())
-    {
-        Logger::warning("[AcousticBaker] no acoustic probes in scene — nothing to bake");
-        return result;  // ok stays false
-    }
-
-    std::error_code ec;
-    fs::create_directories(outputDir, ec);
-    if (ec)
-    {
-        Logger::error("[AcousticBaker] cannot create output dir '" + outputDir + "': " + ec.message());
-        return result;
-    }
-
-    // Pure per-probe bake across MT2 workers — probes are independent and each
-    // worker writes a disjoint `irs[i]`, so no synchronisation is needed.
-    std::vector<std::vector<float>> irs(probes.size());
-    const JobHandle handle = jobs.parallelFor(
-        static_cast<std::uint32_t>(probes.size()),
-        [&](std::uint32_t begin, std::uint32_t end)
-        {
-            for (std::uint32_t i = begin; i < end; ++i)
-            {
-                irs[i] = bakeProbeIr(facets, probes[i].position, roomVolumeM3, params);
-            }
-        });
-    jobs.wait(handle);
-
-    const int sampleRate = std::max(params.sampleRate, 1);
-    bool allOk = true;
-    result.probes.reserve(probes.size());
-    for (std::size_t i = 0; i < probes.size(); ++i)
-    {
-        const std::string fname = "probe_" + std::to_string(probes[i].id) + ".wav";
-        const std::string path = (fs::path(outputDir) / fname).string();
-        if (!writeIrWav(path, irs[i], sampleRate))
-        {
-            allOk = false;
-            continue;
-        }
-        result.probes.push_back({ probes[i].id, probes[i].position,
-                                  probes[i].influenceRadius, fname });
-    }
-
-    if (!writeAcousticsIndex(outputDir, sampleRate, roomVolumeM3,
-                             result.geometryFingerprint, result.probes))
-    {
-        allOk = false;
-    }
-
-    result.ok = allOk && !result.probes.empty();
-    return result;
+    return bakeFacetsAndWrite(facets, roomVolumeM3, probes, params, &jobs, outputDir, nullptr, false);
 }
 
-AcousticBakeResult bakeScene(Scene& scene,
-                             PhysicsWorld& world,
-                             JobSystem& jobs,
-                             const std::string& outputDir,
-                             const BakeParams& params)
+AcousticBakeInputs gatherBakeInputs(Scene& scene, const PhysicsWorld& world)
 {
+    const auto start = std::chrono::steady_clock::now();
     std::vector<JPH::BodyID> bodies;
-    std::vector<BakeProbe> probes;
+    AcousticBakeInputs inputs;
     scene.forEachEntity(
         [&](Entity& entity)
         {
@@ -388,28 +769,45 @@ AcousticBakeResult bakeScene(Scene& scene,
             }
             if (auto* probe = entity.getComponent<AcousticProbeComponent>(); probe != nullptr)
             {
-                probes.push_back({ entity.getId(), entity.getWorldPosition(), probe->influenceRadius });
+                inputs.probes.push_back({ entity.getId(), entity.getWorldPosition(), probe->influenceRadius });
             }
         });
 
     int untagged = 0;
-    const std::vector<BakeTriangle> tris = extractStaticTriangles(world, bodies, untagged);
+    inputs.triangles = extractStaticTriangles(world, bodies, untagged);
     if (untagged > 0)
     {
         Logger::warning("[AcousticBaker] " + std::to_string(untagged) +
                         " static body(ies) untagged (SurfaceMaterial::Default) — "
                         "tag architecture surfaces for accurate reverb");
     }
+    Logger::info("[AcousticBaker] gathered " + std::to_string(inputs.triangles.size()) +
+                 " triangle(s) from " + std::to_string(bodies.size()) + " static body(ies) and " +
+                 std::to_string(inputs.probes.size()) + " probe(s) in " +
+                 std::to_string(millisecondsSince(start)) + " ms");
+    return inputs;
+}
 
-    const std::vector<ReflectingFacet> facets =
-        mergeTrianglesToFacets(tris, params.coplanarMergeToleranceDeg);
-    const float volume = trianglesAabbVolume(tris);
-    if (facets.empty())
-    {
-        Logger::warning("[AcousticBaker] no static geometry found — probes bake open-room IRs");
-    }
+AcousticBakeResult bakeInputsAndWrite(const AcousticBakeInputs& inputs,
+                                      const BakeParams& params,
+                                      const std::string& outputDir,
+                                      AcousticBakeProgress* progress,
+                                      bool checkOnly)
+{
+    return bakeGathered(inputs, params, nullptr, outputDir, progress, checkOnly);
+}
 
-    return bakeAndWrite(facets, volume, probes, params, jobs, outputDir);
+AcousticBakeResult bakeScene(Scene& scene,
+                             PhysicsWorld& world,
+                             JobSystem& jobs,
+                             const std::string& outputDir,
+                             const BakeParams& params)
+{
+    // Before the first frame (the CLI) no RigidBody has its Jolt body yet;
+    // the frame loop's physics sync is what normally creates them.
+    PhysicsSceneSync::step(scene, world);
+    const AcousticBakeInputs inputs = gatherBakeInputs(scene, world);
+    return bakeGathered(inputs, params, &jobs, outputDir, nullptr, false);
 }
 
 } // namespace Vestige

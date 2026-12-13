@@ -78,6 +78,20 @@ may change any interface without notice.
 - **An unknown surface type plays the default surface sound**, not the
   glass sound (3D_E-1258, C-406).
 
+- **Baking room acoustics no longer freezes the editor**: the Bake
+  Acoustics button now bakes in the background, with a progress bar
+  (3D_E-1257, C-286).
+- **An unchanged scene is not baked again, and the editor says when a bake
+  is out of date**: the bake is compared with the scene's geometry, probes
+  and bake settings (3D_E-1257, C-200). Bakes made before this change are
+  baked again once.
+- **A crash or failed write during a bake keeps the previous bake whole**:
+  sound files are written under new names, and the bake only goes live when
+  its index is renamed into place (3D_E-1258, C-398).
+- **The command-line acoustic bake now sees the scene's static physics
+  objects**: before, it ran before they were built and baked an empty room
+  (3D_E-1257).
+
 ### 2026-12-11 Fixed — renderer and shader review findings, part 1 (review 2026-12-03, batch 7)
 
 - **Tree leaves no longer glow from behind after the sun has set**, as

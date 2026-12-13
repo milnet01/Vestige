@@ -23,6 +23,8 @@ namespace
 /// Per-`SurfaceMaterial` mid-frequency absorption α (design §6.2 table). Keyed
 /// by name via the switch below, so a reorder of the enum can't silently
 /// misalign the values.
+// TODO: revisit via Formula Workbench — literature-seeded α values (design §10);
+// fit them once measured absorption data for these materials is available.
 constexpr float absorptionFor(SurfaceMaterial m)
 {
     switch (m)
@@ -270,6 +272,8 @@ std::vector<float> bakeProbeIr(const std::vector<ReflectingFacet>& facets,
     // audible above the diffuse wash; the tail still dominates the decay energy.
     if (hasTail)
     {
+        // TODO: revisit via Formula Workbench — hand-set tail level (design §10);
+        // fit it, with the tail-shape curve, against measured room IRs.
         constexpr float kTailGain = 0.05f;
         const double decay = -3.0 / static_cast<double>(rt60);  // log10 amplitude slope (−60 dB over RT60)
         std::mt19937 rng(seedFromPosition(probePos, params.tailSeed));

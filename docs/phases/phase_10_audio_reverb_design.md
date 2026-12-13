@@ -579,8 +579,10 @@ brush primitive); the geometry source is the static collision mesh.
    coarse planar facets for early reflections + a longer statistical tail —
    documented as lower-fidelity than true ray tracing (an honest boundary, per
    Rule 5).
-3. Output normalised mono (or stereo) float PCM at the mix sample rate, written
-   to a `.wav` sidecar. Note the round-trip: the baker writes float-in-WAV, and
+3. Output mono float PCM at the bake sample rate (`BakeParams`), keeping
+   physical amplitudes (not peak-normalised: the inter-reflection levels carry
+   meaning and the AX2 wet gain is calibrated against them), written to a `.wav`
+   sidecar. Note the round-trip: the baker writes float-in-WAV, and
    the runtime load path (`AudioClip`, §4.1) decodes WAV back to **s16 PCM** —
    the quantisation is acceptable for a reverb IR (it is not the dry signal).
 
@@ -594,9 +596,14 @@ defaults; the RT60 tail-shape curve is a
 ### 6.3 Bake artifact format + runtime lookup
 
 - **Sidecar next to `scene.json`** (terrain-heightmap precedent): a directory
-  `<scene>_acoustics/` with one IR `.wav` per probe (`probe_<id>.wav`) plus
-  `acoustics_index.json` mapping probe id → position + influence + IR filename +
-  a bake hash (geometry fingerprint) for staleness detection.
+  `<scene>_acoustics/` with one IR `.wav` per probe
+  (`probe_<id>_g<generation>_<pid>x<counter>.wav`: each bake writes new files,
+  so the live index never names a file being written) plus
+  `acoustics_index.json` mapping probe id → position + influence + IR filename,
+  the bake generation, and two staleness hashes: the geometry fingerprint
+  (merged facets + probe positions) and a fingerprint of `BakeParams`. Renaming
+  a temporary index over the old one commits the bake; older generations' IRs
+  are removed afterwards.
 - **Runtime:** at scene load, `ReverbSystem` reads the index and (B4) prefers
   the nearest probe's IR over any authored zone. Nearest-probe lookup is a cheap
   main-thread distance query each frame (O(probes-near-listener), same budget
@@ -619,7 +626,10 @@ defaults; the RT60 tail-shape curve is a
   speedup, no 60 FPS interaction). Writes the sidecar.
 - Triggered from the editor (a "Bake Acoustics" button, beside existing bake
   affordances) and/or a headless CLI flag for CI/asset pipelines. Re-bake is
-  gated on the geometry fingerprint so an unchanged scene skips work.
+  skipped when the index matches the scene: same geometry and settings
+  fingerprints, sample rate and probe records (id, position, influence radius),
+  with every named IR present. In the editor, a background check against the
+  same criteria runs when a baked scene loads and flags a stale bake.
 
 ---
 
@@ -645,8 +655,9 @@ defaults; the RT60 tail-shape curve is a
   the slot is pinned — exempt from LRU eviction** (the extension forbids
   deleting an attached buffer, §4.1), so eviction only ever reclaims unattached
   IRs.
-- **Bake is offline** — no frame budget; MT2-parallel across probes; gated by
-  geometry fingerprint. Target: minutes for a full scene, not hours (bounded
+- **Bake is offline** — no frame budget; the CLI bakes MT2-parallel across
+  probes, the editor on one background job; skipped when the index still
+  matches the scene. Target: minutes for a full scene, not hours (bounded
   reflection order K + statistical tail keep it from exploding).
 - **Transition glitch-freedom:** the wet-gain dip (§5.2) and slot-gain slew keep
   IR swaps click-free without a second convolution running.

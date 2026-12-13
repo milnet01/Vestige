@@ -159,13 +159,23 @@ bool ReverbSystem::initialize(Engine& engine)
 
 void ReverbSystem::shutdown()
 {
+    // A running bake stops before its next probe and before it commits; the
+    // worker holds its own copies, so it outlives this system safely.
+    m_bakeJob.cancel();
+    m_staleCheckJob.cancel();
     m_engine      = nullptr;
     m_audioEngine = nullptr;
 }
 
 void ReverbSystem::update(float deltaTime)
 {
-    if (m_engine == nullptr || m_audioEngine == nullptr)
+    if (m_engine == nullptr)
+    {
+        return;
+    }
+    pollAcousticsJobs();
+    startOwedStaleCheck();
+    if (m_audioEngine == nullptr)
     {
         return;  // No slot to drive.
     }
@@ -198,6 +208,13 @@ void ReverbSystem::update(float deltaTime)
         // A new scene or a re-bake may have written IRs that failed before.
         m_audioEngine->forgetFailedReverbIrLoads();
         m_irPreloadNext = 0;
+
+        // Owe a check that the loaded bake still matches the scene (design
+        // §6.3); it runs off the main thread, in the editor only.
+        m_staleCheckJob.cancel();
+        m_staleTracker.onBakeLoaded(m_bakedScenePath, acousticsSidecarDir(m_bakedScenePath),
+                                    !m_bakedProbes.empty());
+        startOwedStaleCheck();
     }
 
     // Pool the probe IRs ahead of the listener, one per frame: a read and
@@ -435,6 +452,12 @@ AcousticBakeResult ReverbSystem::bakeAcoustics(Scene& scene)
         return result;
     }
 
+    if (m_bakeJob.isActive())
+    {
+        Logger::warning("[ReverbSystem] bakeAcoustics: a background bake is still running.");
+        return result;
+    }
+
     result = bakeScene(scene, m_engine->getPhysicsWorld(), m_engine->getJobSystem(),
                        outputDir, BakeParams{});
 
@@ -442,6 +465,94 @@ AcousticBakeResult ReverbSystem::bakeAcoustics(Scene& scene)
     // the fresh IRs next frame without needing a scene reload.
     invalidateBakedProbes();
     return result;
+}
+
+bool ReverbSystem::startBakeAcoustics(Scene& scene)
+{
+    if (m_engine == nullptr)
+    {
+        Logger::warning("[ReverbSystem] startBakeAcoustics: system not initialised.");
+        return false;
+    }
+    if (m_bakeJob.isActive())
+    {
+        Logger::warning("[ReverbSystem] startBakeAcoustics: a bake is already running.");
+        return false;
+    }
+    const std::string outputDir = acousticsSidecarDir(scene.getSourcePath());
+    if (outputDir.empty())
+    {
+        Logger::warning("[ReverbSystem] startBakeAcoustics: scene has no on-disk path — "
+                        "save the scene before baking acoustics.");
+        return false;
+    }
+
+    // The bake answers the staleness question for its own scene; a running
+    // check is owed again, in case the bake fails.
+    if (m_staleCheckJob.isActive())
+    {
+        m_staleCheckJob.cancel();
+        m_staleTracker.onCheckInterrupted(m_staleCheckScenePath,
+                                          acousticsSidecarDir(m_staleCheckScenePath));
+    }
+    return m_bakeJob.start(scene, m_engine->getPhysicsWorld(), m_engine->getJobSystem(),
+                           outputDir, BakeParams{}, false);
+}
+
+void ReverbSystem::pollAcousticsJobs()
+{
+    if (std::shared_ptr<const AcousticBakeResult> result = m_bakeJob.takeResult())
+    {
+        m_lastBakeResult = result;
+        Scene* current = m_engine != nullptr ? m_engine->getSceneManager().getActiveScene() : nullptr;
+        const std::string currentSidecar =
+            current != nullptr ? acousticsSidecarDir(current->getSourcePath()) : std::string();
+        if (m_staleTracker.onBakeFinished(m_bakeJob.outputDir(), currentSidecar, result->ok,
+                                          result->upToDate))
+        {
+            invalidateBakedProbes();  // Reload the fresh IRs next update, unchecked.
+        }
+        if (result->ok)
+        {
+            Logger::info("[ReverbSystem] acoustic bake finished: " +
+                         std::to_string(result->probes.size()) + " probe IR(s)" +
+                         (result->upToDate ? " already up to date." : " written."));
+        }
+    }
+
+    if (std::shared_ptr<const AcousticBakeResult> check = m_staleCheckJob.takeResult())
+    {
+        const bool wasStale = m_staleTracker.isStale();
+        m_staleTracker.onCheckFinished(m_staleCheckScenePath, m_bakedScenePath, check->upToDate);
+        if (m_staleTracker.isStale() && !wasStale)
+        {
+            Logger::warning("[ReverbSystem] the baked acoustics of '" + m_bakedScenePath +
+                            "' are out of date: its static geometry, acoustic probes or bake "
+                            "settings changed since the bake. Bake acoustics again.");
+        }
+    }
+}
+
+void ReverbSystem::startOwedStaleCheck()
+{
+    if (m_engine == nullptr)
+    {
+        return;
+    }
+    std::string scenePath;
+    if (!m_staleTracker.takeCheckToStart(m_bakeJob.isActive() || m_staleCheckJob.isActive(),
+                                         m_engine->isEditorEditing(), scenePath))
+    {
+        return;
+    }
+    Scene* scene = m_engine->getSceneManager().getActiveScene();
+    if (scene == nullptr || scene->getSourcePath() != scenePath)
+    {
+        return;  // Moved on; the next scene's load owes its own check.
+    }
+    m_staleCheckScenePath = scenePath;
+    m_staleCheckJob.start(*scene, m_engine->getPhysicsWorld(), m_engine->getJobSystem(),
+                          acousticsSidecarDir(scenePath), BakeParams{}, true);
 }
 
 } // namespace Vestige

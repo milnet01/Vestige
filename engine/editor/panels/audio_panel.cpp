@@ -538,29 +538,59 @@ void AudioPanel::drawZonesTab(Scene* scene)
         {
             ImGui::TextDisabled("Bake Acoustics — unavailable (no reverb system).");
         }
-        else if (ImGui::Button("Bake Acoustics"))
+        else
         {
-            const AcousticBakeResult r = m_reverbSystem->bakeAcoustics(*scene);
-            m_haveLastBake       = true;
-            m_lastBakeOk         = r.ok;
-            m_lastBakeProbeCount = r.probes.size();
-            m_lastBakeFacetCount = r.facets.size();
-            m_lastBakeVolumeM3   = r.roomVolumeM3;
-        }
-        if (m_haveLastBake)
-        {
-            if (m_lastBakeOk)
+            // The bake runs on a background job; one at a time.
+            m_reverbSystem->pollAcousticsJobs();
+            const bool baking = m_reverbSystem->isBakingAcoustics();
+            if (baking)
             {
-                ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.4f, 1.0f),
-                                   "Baked %zu probe(s), %zu facet(s), %.0f m^3",
-                                   m_lastBakeProbeCount, m_lastBakeFacetCount,
-                                   static_cast<double>(m_lastBakeVolumeM3));
+                const int done  = m_reverbSystem->bakeProbesDone();
+                const int total = m_reverbSystem->bakeProbesTotal();
+                char label[64];
+                std::snprintf(label, sizeof(label), "%d / %d probe(s)", done, total);
+                ImGui::TextUnformatted("Baking acoustics...");
+                ImGui::ProgressBar(total > 0 ? static_cast<float>(done) / static_cast<float>(total)
+                                             : 0.0f,
+                                   ImVec2(-1.0f, 0.0f), label);
             }
-            else
+            else if (ImGui::Button("Bake Acoustics"))
+            {
+                m_bakeStartFailed = !m_reverbSystem->startBakeAcoustics(*scene);
+            }
+
+            const AcousticBakeResult* r = m_reverbSystem->lastBakeResult();
+            if (m_bakeStartFailed)
             {
                 ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f),
-                                   "Bake produced nothing — save the scene and add "
-                                   "probes + static geometry (see log).");
+                                   "Bake did not start — save the scene first (see log).");
+            }
+            else if (!baking && r != nullptr)
+            {
+                if (r->ok && r->upToDate)
+                {
+                    ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.4f, 1.0f),
+                                       "Already up to date: %zu probe(s) — nothing re-baked.",
+                                       r->probes.size());
+                }
+                else if (r->ok)
+                {
+                    ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.4f, 1.0f),
+                                       "Baked %zu probe(s), %zu facet(s), %.0f m^3",
+                                       r->probes.size(), r->facets.size(),
+                                       static_cast<double>(r->roomVolumeM3));
+                }
+                else
+                {
+                    ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f),
+                                       "Bake produced nothing — add probes + static "
+                                       "geometry (see log).");
+                }
+            }
+            if (m_reverbSystem->bakedAcousticsStale())
+            {
+                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f),
+                                   "Baked acoustics are out of date — bake again.");
             }
         }
     }

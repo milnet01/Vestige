@@ -10,9 +10,11 @@
 ///
 /// Split into pure/testable pieces (triangle → facet merge, AABB volume,
 /// geometry fingerprint, WAV write) and two physics/scene-facing drivers. The
-/// heavy per-probe math is the pure `bakeProbeIr` (`acoustic_bake.h`), run
-/// across MT2 workers; only facet extraction touches Jolt and must stay on the
-/// main thread (`getSurfaceMaterial` / `GetTrianglesStart` take body locks).
+/// heavy per-probe math is the pure `bakeProbeIr` (`acoustic_bake.h`): the
+/// synchronous `bakeScene` (CLI) runs it across MT2 workers, while the editor's
+/// background bake (`AcousticBakeJob`) runs it probe after probe on a single
+/// worker. Only facet extraction touches Jolt and must stay on the main thread
+/// (`getSurfaceMaterial` / `GetTrianglesStart` take body locks).
 ///
 /// Facet-source deviation from the design (§6.2): the design names each static
 /// `RigidBody`'s stored `collisionVertices/Indices` as the *primary* source and
@@ -31,7 +33,9 @@
 
 #include <glm/glm.hpp>
 
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -66,7 +70,7 @@ struct BakedProbeRecord
     std::uint32_t id = 0;
     glm::vec3 position = glm::vec3(0.0f);
     float influenceRadius = 10.0f;
-    std::string irFile;                 ///< Relative filename, e.g. "probe_7.wav".
+    std::string irFile;                 ///< Bare filename, e.g. "probe_7_g3_4120x1.wav" (probe 7, bake generation 3, bake tag).
 };
 
 /// @brief The product of a bake: the merged facets (for debug/inspection), the
@@ -80,6 +84,32 @@ struct AcousticBakeResult
     float roomVolumeM3 = 0.0f;
     std::uint64_t geometryFingerprint = 0;
     std::vector<BakedProbeRecord> probes;
+    /// The sidecar already matched this geometry, probe set and `BakeParams`,
+    /// so nothing was baked or written; `probes` are the existing records.
+    bool upToDate = false;
+    /// The bake stopped on `AcousticBakeProgress::cancelRequested`; the
+    /// previous sidecar is untouched.
+    bool cancelled = false;
+};
+
+/// @brief Shared between a bake running off the main thread and its owner:
+///        the worker counts finished probes, the owner may ask it to stop.
+struct AcousticBakeProgress
+{
+    std::atomic<int> probesDone{ 0 };
+    std::atomic<int> probesTotal{ 0 };
+    std::atomic<bool> cancelRequested{ false };  ///< Best effort: checked before each probe and just before the commit's rename.
+    /// Called on the baking thread after each probe with the new
+    /// `probesDone`; may be empty. Tests use it to hold a bake mid-way.
+    std::function<void(int)> onProbeBaked;
+};
+
+/// @brief Everything a bake reads from the scene and physics world, copied out
+///        on the main thread so the rest of the bake can run on any thread.
+struct AcousticBakeInputs
+{
+    std::vector<BakeTriangle> triangles;
+    std::vector<BakeProbe> probes;
 };
 
 // --- Pure, testable helpers -------------------------------------------------
@@ -121,10 +151,27 @@ std::vector<BakeTriangle> extractStaticTriangles(const PhysicsWorld& world,
                                                  int& outUntaggedCount);
 
 /// @brief Bake every probe (MT2 `parallelFor` over the pure `bakeProbeIr`) and
-///        write `<outputDir>/probe_<id>.wav` + `<outputDir>/acoustics_index.json`.
-///        `facets`/`roomVolumeM3` are the already-extracted geometry; probes are
-///        independent so they parallelise cleanly. Returns the populated result
-///        (`ok` false + no files written if `probes` is empty).
+///        write `<outputDir>/probe_<id>_g<generation>.wav` +
+///        `<outputDir>/acoustics_index.json`. `facets`/`roomVolumeM3` are the
+///        already-extracted geometry; probes are independent so they
+///        parallelise cleanly. Returns the populated result (`ok` false + no
+///        files written if `probes` is empty).
+///
+/// Skips the bake (`upToDate`, nothing written) when the existing index has
+/// the same geometry fingerprint, `BakeParams`, sample rate and probe records
+/// and every IR it names exists (design §6.4). Otherwise each bake writes its
+/// IRs as `probe_<id>_g<generation>_<pid>x<counter>.wav` — names the live
+/// index never uses and no other bake, in any process, shares — then replaces
+/// the index by renaming a temporary file over it. That rename is the commit,
+/// so a process crash or a failed write leaves the previous index and its IRs
+/// intact. Nothing is flushed to disk first, so a power loss is not covered.
+/// After the commit, IRs of older generations the index no longer names are
+/// removed; newer ones (another bake in flight) are left alone.
+///
+/// Cancelling (`AcousticBakeProgress::cancelRequested`) is best effort: it is
+/// checked before each probe and again just before the rename, but a cancel
+/// that arrives during the rename itself may still commit a complete,
+/// consistent bake.
 AcousticBakeResult bakeAndWrite(const std::vector<ReflectingFacet>& facets,
                                 float roomVolumeM3,
                                 const std::vector<BakeProbe>& probes,
@@ -132,10 +179,31 @@ AcousticBakeResult bakeAndWrite(const std::vector<ReflectingFacet>& facets,
                                 JobSystem& jobs,
                                 const std::string& outputDir);
 
-/// @brief Full driver: walk `scene` for static `RigidBody`s and
+/// @brief MAIN THREAD. Walks `scene` for static `RigidBody`s and
+///        `AcousticProbeComponent`s and decodes their triangles
+///        (`extractStaticTriangles`) — the only part of a bake that touches
+///        Jolt. Warns when a static body is untagged.
+AcousticBakeInputs gatherBakeInputs(Scene& scene, const PhysicsWorld& world);
+
+/// @brief Any thread. The rest of `bakeScene` from gathered inputs: facet merge,
+///        volume, then `bakeAndWrite`'s up-to-date check, bake and commit, with
+///        the probes baked one after another on the calling thread. `progress`
+///        (may be null) counts probes and carries the cancel request.
+///        `checkOnly` stops after the up-to-date check and writes nothing:
+///        `upToDate` then says whether the sidecar still matches the scene.
+AcousticBakeResult bakeInputsAndWrite(const AcousticBakeInputs& inputs,
+                                      const BakeParams& params,
+                                      const std::string& outputDir,
+                                      AcousticBakeProgress* progress,
+                                      bool checkOnly);
+
+/// @brief Full driver: create the Jolt bodies of any `RigidBody` that has none
+///        yet (`PhysicsSceneSync::step` — before the first frame, as in the
+///        CLI, none has), walk `scene` for static `RigidBody`s and
 ///        `AcousticProbeComponent`s, extract facets (main thread), then
-///        `bakeAndWrite` into `outputDir` (`<scene>_acoustics/`). This is what
-///        the editor "Bake Acoustics" button / headless CLI (B5) calls.
+///        `bakeAndWrite` into `outputDir` (`<scene>_acoustics/`), all before
+///        returning. The headless CLI (B5) calls this; the editor button runs
+///        the same work through `AcousticBakeJob`, off the main thread.
 AcousticBakeResult bakeScene(Scene& scene,
                              PhysicsWorld& world,
                              JobSystem& jobs,

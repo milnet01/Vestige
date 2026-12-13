@@ -338,6 +338,8 @@ set(ENGINE_SOURCES
     audio/reverb_ir_pool.cpp
     audio/acoustic_bake.cpp
     audio/acoustic_baker.cpp
+    audio/acoustic_bake_job.cpp
+    audio/acoustics_stale_tracker.cpp
     audio/audio_ambient.cpp
     audio/audio_music.cpp
     audio/audio_mixer.cpp

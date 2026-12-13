@@ -126,8 +126,8 @@ static int runEngine(int argc, char* argv[])
     try
     {
         // Offline acoustic bake (--bake-acoustics): initialize() has loaded the
-        // scene and built its static physics bodies; bake the sidecar and exit
-        // without ever entering the main loop.
+        // scene; the bake creates its RigidBody bodies (normally made by the
+        // frame loop), bakes the sidecar, and we exit without entering the loop.
         if (config.bakeAcousticsAndExit)
         {
             const bool ok = engine.bakeActiveSceneAcoustics();

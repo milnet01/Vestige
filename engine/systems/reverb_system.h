@@ -5,11 +5,14 @@
 /// @brief AX2 R3 — drives the engine reverb aux slot from scene reverb zones.
 #pragma once
 
+#include "audio/acoustic_bake_job.h"
+#include "audio/acoustics_stale_tracker.h"
 #include "core/i_system.h"
 
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -97,10 +100,39 @@ public:
     ///        `PhysicsWorld` + `JobSystem`, then `invalidateBakedProbes()`.
     ///
     /// Returns `AcousticBakeResult{ok=false}` (nothing written) when the system
-    /// is uninitialised or the scene has no on-disk path (save it first — an
-    /// in-memory scene has nowhere to write the sidecar). This is what the editor
-    /// "Bake Acoustics" button and the `--bake-acoustics` CLI both call.
+    /// is uninitialised, the scene has no on-disk path (save it first — an
+    /// in-memory scene has nowhere to write the sidecar), or a background bake
+    /// is running. Synchronous, all on the calling thread: the
+    /// `--bake-acoustics` CLI calls it. The editor button calls
+    /// `startBakeAcoustics` instead.
     AcousticBakeResult bakeAcoustics(Scene& scene);
+
+    /// @brief The editor "Bake Acoustics" button: the same bake as
+    ///        `bakeAcoustics`, with only the scene walk and the Jolt geometry
+    ///        reads on this (main) thread and the rest on a background job
+    ///        (`AcousticBakeJob`). Returns false, starting nothing, when the
+    ///        system is uninitialised, the scene is unsaved, or a bake is
+    ///        already running. The result arrives through `pollAcousticsJobs`.
+    bool startBakeAcoustics(Scene& scene);
+
+    /// @brief True while a background bake runs.
+    bool isBakingAcoustics() const { return m_bakeJob.isActive(); }
+    int bakeProbesDone() const { return m_bakeJob.probesDone(); }
+    int bakeProbesTotal() const { return m_bakeJob.probesTotal(); }
+
+    /// @brief The last background bake's result; null before one has ended.
+    const AcousticBakeResult* lastBakeResult() const { return m_lastBakeResult.get(); }
+
+    /// @brief True when the loaded bake no longer matches the active scene —
+    ///        its static geometry, probes or bake settings changed since. Set
+    ///        by a background up-to-date check owed when the bake loads, which
+    ///        runs only in the editor's edit mode, once no bake is running.
+    bool bakedAcousticsStale() const { return m_staleTracker.isStale(); }
+
+    /// @brief Collects finished background bakes and checks. Called from
+    ///        `update`; the editor panel calls it too, so a result shows up
+    ///        even while systems are not updating. Idempotent.
+    void pollAcousticsJobs();
 
 private:
     /// @brief Drives the slot from the nearest baked probe's IR when the active
@@ -138,6 +170,16 @@ private:
     /// @brief Source path of `m_bakedScene`, so an in-place reload (same Scene
     ///        object, new file) also refreshes the bake.
     std::string m_bakedScenePath;
+
+    // -- AX3 B5: background bake and the up-to-date check after a load --
+    AcousticBakeJob m_bakeJob;
+    AcousticBakeJob m_staleCheckJob;
+    std::string m_staleCheckScenePath;  ///< Scene the running check is for.
+    std::shared_ptr<const AcousticBakeResult> m_lastBakeResult;
+    AcousticsStaleTracker m_staleTracker;
+
+    /// @brief Starts the owed up-to-date check when the tracker allows it.
+    void startOwedStaleCheck();
 
     /// @brief Index of the next baked probe whose IR is preloaded (one per
     ///        frame); `m_bakedProbes.size()` when done.

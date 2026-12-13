@@ -196,9 +196,14 @@ public:
     /// @brief AX3 B5 — bakes the active scene's acoustics (offline image-source
     ///        IR pre-bake) via `ReverbSystem`, then returns without entering the
     ///        main loop. Drives the `--bake-acoustics PATH` CLI path: call after
-    ///        `initialize()` (which has already loaded the scene + built its
-    ///        static physics bodies). Returns true iff the bake wrote a sidecar.
+    ///        `initialize()` (which has loaded the scene; the bake creates its
+    ///        RigidBody bodies). Returns true when the sidecar was written or
+    ///        already matched the scene.
     bool bakeActiveSceneAcoustics();
+
+    /// @brief True while the editor is open in edit mode — not in play mode
+    ///        and not in a game without the editor.
+    bool isEditorEditing() const;
 
     /// @brief Shuts down all subsystems and releases resources.
     void shutdown();

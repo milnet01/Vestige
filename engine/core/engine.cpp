@@ -1601,6 +1601,11 @@ void Engine::tickGameScreens()
     }
 }
 
+bool Engine::isEditorEditing() const
+{
+    return m_editor && m_editor->getMode() == EditorMode::EDIT;
+}
+
 bool Engine::bakeActiveSceneAcoustics()
 {
     ReverbSystem* reverb = m_systemRegistry.getSystem<ReverbSystem>();
@@ -1617,7 +1622,12 @@ bool Engine::bakeActiveSceneAcoustics()
     }
 
     const AcousticBakeResult result = reverb->bakeAcoustics(*scene);
-    if (result.ok)
+    if (result.ok && result.upToDate)
+    {
+        Logger::info("Bake acoustics: the sidecar already matches the scene ("
+            + std::to_string(result.probes.size()) + " probe IR(s)); nothing rewritten.");
+    }
+    else if (result.ok)
     {
         Logger::info("Bake acoustics: wrote " + std::to_string(result.probes.size())
             + " probe IR(s) from " + std::to_string(result.facets.size())

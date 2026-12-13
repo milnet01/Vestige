@@ -293,11 +293,7 @@ private:
     ReverbSystem* m_reverbSystem = nullptr;  ///< Debug read-outs + bake; may be null.
 
     // AX3 B5 — last "Bake Acoustics" outcome, for the Zones-tab status line.
-    bool          m_haveLastBake       = false;
-    bool          m_lastBakeOk         = false;
-    std::size_t   m_lastBakeProbeCount = 0;
-    std::size_t   m_lastBakeFacetCount = 0;
-    float         m_lastBakeVolumeM3   = 0.0f;
+    bool          m_bakeStartFailed    = false;  ///< The last click could not start a bake.
 
     AudioSourceMuteSolo  m_localMuteSolo;              ///< Used until wired.
     AudioSourceMuteSolo* m_engineMuteSolo = nullptr;   ///< AudioSystem's, applied to playback.

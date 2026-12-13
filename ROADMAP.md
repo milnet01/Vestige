@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1394 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1396 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -13361,6 +13361,12 @@ until every batch is done.
   2026-12-13 batch 8 part 4: C-207 fixed (per-strike ±5% mode gain and
   decay variation, brightness tilt with impact energy; mode gain bounded
   on load; design as-built note item 6).
+  2026-12-13 batch 8 part 5: C-200 fixed (a bake is skipped when the index
+  matches geometry, BakeParams fingerprint, sample rate, probe records
+  and IR files; in the editor a background check flags a stale bake on
+  load). C-286 fixed (editor bake on a background job, scene and Jolt
+  reads on the main thread; one bake per folder until its worker ends).
+  C-395 fixed (Rule 6 marker). Follow-ups 3D_E-1395, 3D_E-1396.
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -13428,6 +13434,12 @@ until every batch is done.
   2026-12-12 batch 8 part 1: C-404 fixed with 3D_E-1103.
   2026-12-13 batch 8 part 4: C-406 fixed (an out-of-range material reads
   the Default slot; defFor's doc says what the code does).
+  2026-12-13 batch 8 part 5: C-396 fixed (Rule 6 marker). C-397 fixed
+  (design §6.2 says IRs keep physical amplitudes). C-398 fixed (each bake
+  writes new IR names; a temporary index renamed over the old one commits
+  it; older generations removed). C-612 measured, no change: merge
+  0.36 ms for 1,344 triangles and 252 ms for 132,548 at -O2, now off the
+  main thread.
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18697,6 +18709,28 @@ until every batch is done.
   **Layman:** A broken sound that keeps retrying should not keep showing its subtitle.
   Kind: fix.
   Source: batch-8-2026-12-12.
+  Lanes: audio.
+
+- 📋 [3D_E-1395] **The editor's acoustic bake uses more than one worker.**
+  After C-286 (batch 8 part 5) the editor bake runs on one background job,
+  probe after probe: about 4.7 s for 8 probes in Debug against 0.9 s on
+  the CLI's MT2 path, because parallelFor is main-thread-only. Split the
+  probes into several background jobs, keeping at least one background
+  slot free for audio decodes, which queue behind a bake today.
+  **Layman:** Baking room acoustics in the editor takes about five times longer than it needs to.
+  Kind: perf.
+  Source: batch-8-2026-12-13.
+  Lanes: audio.
+
+- 📋 [3D_E-1396] **The demo scenes give the acoustic bake geometry to reflect from.**
+  gatherBakeInputs reads only static RigidBody components, and neither
+  the Tabernacle nor the meadow demo has any, so a bake of either sees
+  0 triangles (found in batch 8 part 5). Decide which colliders or meshes
+  should reflect sound there, and give them static bodies or teach the
+  bake to read them.
+  **Layman:** Baking room acoustics in the demo scenes currently produces echoes with no walls.
+  Kind: fix.
+  Source: batch-8-2026-12-13.
   Lanes: audio.
 
 ## 0.3.0 — An editor a builder can use
