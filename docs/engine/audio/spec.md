@@ -150,6 +150,8 @@ const char* audioBusLabel(AudioBus);
 // audio_attenuation.h — distance curves.
 float       computeAttenuation(AttenuationModel, AttenuationParams, float distance);
 const char* attenuationModelLabel(AttenuationModel);
+std::array<const char*, kAttenuationModelCount> attenuationModelLabels();  // indexed by model value
+bool        attenuationModelFromLabel(std::string_view, AttenuationModel& out);  // false: unknown label, out unchanged
 int         alDistanceModelFor(AttenuationModel);  // returns AL_*_DISTANCE_CLAMPED
 ```
 

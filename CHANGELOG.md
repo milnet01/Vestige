@@ -117,6 +117,11 @@ may change any interface without notice.
   nothing were removed, and test files no longer collide or leak when
   two runs overlap or a test fails (3D_E-1303).
 
+- **A scene with a misspelt sound fall-off setting now warns and uses the
+  default**, and the scene file, the inspector and the audio code share
+  one list of fall-off names, so they can no longer drift apart
+  (3D_E-1323).
+
 ### 2026-12-11 Fixed — renderer and shader review findings, part 1 (review 2026-12-03, batch 7)
 
 - **Tree leaves no longer glow from behind after the sun has set**, as

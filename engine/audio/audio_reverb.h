@@ -48,7 +48,9 @@ enum class ReverbPreset
 
 /// @brief Reverb parameters that map 1:1 to the standard OpenAL
 ///        EFX reverb model (`AL_REVERB_*`). Values are dimensionless
-///        where the spec uses a ratio; `decayTime` is in seconds.
+///        where the spec uses a ratio; `decayTime` is in seconds. The
+///        defaults are the `Generic` preset, which
+///        `reverbPresetParams(ReverbPreset::Generic)` returns.
 struct ReverbParams
 {
     float decayTime        = 1.49f;  ///< Seconds. EFX range [0.1, 20].

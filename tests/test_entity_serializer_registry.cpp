@@ -752,6 +752,86 @@ TEST(EntitySerializerRegistry, ParticleNumbersTooLargeForAFloatAreNotUsed)
     EXPECT_TRUE(std::isfinite(cfg.duration));
 }
 
+// The attenuation model is written as attenuationModelLabel's text and read
+// back against it. A missing or unknown label loads the component default.
+class EntitySerializerAttenuationModel : public ::testing::Test
+{
+protected:
+    void SetUp() override { Logger::clearEntries(); }
+
+    static json audioSourceJson(const AudioSourceComponent& source)
+    {
+        Scene scene("AttenuationWrite");
+        Entity* host = scene.createEntity("Host");
+        *host->addComponent<AudioSourceComponent>() = source;
+        ResourceManager resources;
+        return EntitySerializer::serializeEntity(*host, resources)["components"]["AudioSource"];
+    }
+
+    static AudioSourceComponent* load(const json& audioSource, Scene& scene)
+    {
+        json entityJson;
+        entityJson["name"] = "Host";
+        entityJson["components"]["AudioSource"] = audioSource;
+        ResourceManager resources;
+        Entity* host = EntitySerializer::deserializeEntity(entityJson, scene, resources);
+        return host != nullptr ? host->getComponent<AudioSourceComponent>() : nullptr;
+    }
+};
+
+TEST_F(EntitySerializerAttenuationModel, EveryModelIsWrittenAsItsLabelAndReadBack)
+{
+    for (AttenuationModel model : {AttenuationModel::None, AttenuationModel::Linear,
+                                   AttenuationModel::InverseDistance,
+                                   AttenuationModel::Exponential})
+    {
+        AudioSourceComponent source;
+        source.attenuationModel = model;
+        const json written = audioSourceJson(source);
+        EXPECT_EQ(written.value("attenuationModel", std::string()),
+                  attenuationModelLabel(model));
+
+        Scene scene("AttenuationRoundTrip");
+        AudioSourceComponent* loaded = load(written, scene);
+        ASSERT_NE(loaded, nullptr);
+        EXPECT_EQ(loaded->attenuationModel, model) << attenuationModelLabel(model);
+    }
+    EXPECT_TRUE(firstWarningContaining("attenuationModel").empty());
+}
+
+TEST_F(EntitySerializerAttenuationModel, ModelOutsideTheEnumIsWrittenAsItsLabel)
+{
+    // The engine plays a model outside the enum unattenuated, as None, and the
+    // label says so; the file must say the same.
+    AudioSourceComponent source;
+    source.attenuationModel = static_cast<AttenuationModel>(99);
+    EXPECT_EQ(audioSourceJson(source).value("attenuationModel", std::string()),
+              attenuationModelLabel(source.attenuationModel));
+}
+
+TEST_F(EntitySerializerAttenuationModel, MissingModelLoadsTheDefaultSilently)
+{
+    json audioSource;
+    audioSource["volume"] = 1.0f;
+    Scene scene("AttenuationMissing");
+    AudioSourceComponent* loaded = load(audioSource, scene);
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->attenuationModel, AudioSourceComponent{}.attenuationModel);
+    EXPECT_TRUE(firstWarningContaining("attenuationModel").empty());
+}
+
+TEST_F(EntitySerializerAttenuationModel, UnknownModelWarnsAndLoadsTheDefault)
+{
+    json audioSource;
+    audioSource["attenuationModel"] = "Logarithmic";
+    Scene scene("AttenuationUnknown");
+    AudioSourceComponent* loaded = load(audioSource, scene);
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_EQ(loaded->attenuationModel, AudioSourceComponent{}.attenuationModel);
+    EXPECT_FALSE(firstWarningContaining("Logarithmic").empty())
+        << "a misspelt model loads silently";
+}
+
 TEST(EntitySerializerRegistry, WaterGridResolutionFromTheFileIsClamped)
 {
     for (int fromFile : {-7, 1, 512})

@@ -16709,7 +16709,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: animation.
 
-- 📋 [3D_E-1323] **Review 2026-12-03: 16 small readability findings in the audio.**
+- ✅ [3D_E-1323] **Review 2026-12-03: 16 small readability findings in the audio.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-04-6 engine/audio/acoustic_bake.h:65-86 — The long doc block for
@@ -16766,6 +16766,12 @@ until every batch is done.
     material_sound_bank.h:15, :96, :114, :118 — Same injected sampler
     documented (0,1] in phisem.h and [0,1) in material_sound_bank.h.
     Fix: State one range.
+  Fixed 2026-12-13 (batch 8 part 7). R-04-9 and R-05-14 were done in
+  555c304, R-05-9 in cc1cfc2; the rest fixed here. R-04-12 changed
+  behaviour: an unknown attenuation label warns and loads InverseDistance;
+  the serializer, inspector and audio code share attenuationModelLabel.
+  Refactors (tryEvictCached, the music player's creditConsumedFrames and
+  refillLayerAndTap, ReverbParams{}) were checked to change no behaviour.
   **Layman:** Small readability problems found in the audio, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.

@@ -30,6 +30,17 @@ AttenuationParams defaultParams()
 
 // -- Labels & AL mapping ---------------------------------------------
 
+// The editor's attenuation combo shows these, indexed by the model's value.
+TEST(AudioAttenuation, ModelLabelListIsInEnumOrder)
+{
+    const auto labels = attenuationModelLabels();
+    ASSERT_EQ(labels.size(), 4u);
+    EXPECT_STREQ(labels[0], "None");
+    EXPECT_STREQ(labels[1], "Linear");
+    EXPECT_STREQ(labels[2], "InverseDistance");
+    EXPECT_STREQ(labels[3], "Exponential");
+}
+
 TEST(AudioAttenuation, ModelLabelsAreStable)
 {
     EXPECT_STREQ(attenuationModelLabel(AttenuationModel::None),            "None");

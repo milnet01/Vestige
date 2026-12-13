@@ -433,6 +433,64 @@ void AudioMusicPlayer::refillLayer(StreamingLayer& layer)
     }
 }
 
+void AudioMusicPlayer::creditConsumedFrames(StreamingLayer& layer, bool deviceLive,
+                                            float deltaSeconds)
+{
+    if (deviceLive && layer.source != 0)
+    {
+        // OpenAL drains the queue; reap processed buffers and credit
+        // their frames to the consume counter.
+        ALint processed = 0;
+        alGetSourcei(layer.source, AL_BUFFERS_PROCESSED, &processed);
+        while (processed-- > 0)
+        {
+            ALuint freed = 0;
+            alSourceUnqueueBuffers(layer.source, 1, &freed);
+            ALint sizeBytes = 0;
+            alGetBufferi(freed, AL_SIZE, &sizeBytes);
+            const int channels = std::max(1, layer.channels);
+            const std::uint64_t framesConsumed =
+                static_cast<std::uint64_t>(sizeBytes)
+                / (sizeof(short) * static_cast<std::uint64_t>(channels));
+            notifyStreamFramesConsumed(layer.stream, framesConsumed);
+            layer.freeBuffers.push_back(freed);
+        }
+    }
+    else if (layer.active)
+    {
+        // No AL device to drain the queue: advance the consume counter by
+        // wall-clock so the planner's back-pressure and loop logic progress
+        // deterministically in headless tests. Capped at the in-flight gap
+        // so consumed never outruns decoded.
+        const std::uint64_t elapsed = static_cast<std::uint64_t>(
+            deltaSeconds * static_cast<float>(layer.sampleRate));
+        const std::uint64_t inFlight =
+            layer.stream.totalFramesDecoded >= layer.stream.totalFramesConsumed
+                ? layer.stream.totalFramesDecoded - layer.stream.totalFramesConsumed
+                : 0;
+        notifyStreamFramesConsumed(layer.stream, std::min(elapsed, inFlight));
+    }
+}
+
+void AudioMusicPlayer::refillLayerAndTap(StreamingLayer& layer)
+{
+    const bool tapActive = m_engine.mixMonitor().isActive();
+    if (tapActive)
+    {
+        layer.analysisFrame.clear();  // fresh per-frame accumulation
+    }
+    refillLayer(layer);
+    // AX12: submit this layer's concatenated newly-decoded PCM once (Music
+    // bus, content gain = pre-solo analysisGain) to the spectrum viewer.
+    if (tapActive && !layer.analysisFrame.empty())
+    {
+        m_engine.mixMonitor().submit(AudioBus::Music,
+                                     layer.analysisFrame.data(),
+                                     layer.analysisFrame.size(),
+                                     layer.analysisGain, layer.sampleRate);
+    }
+}
+
 void AudioMusicPlayer::update(float deltaSeconds)
 {
     // True no-op for non-positive dt (mirrors MusicStingerQueue::advance).
@@ -496,41 +554,7 @@ void AudioMusicPlayer::update(float deltaSeconds)
         }
 
         // 3. Advance the consume counter.
-        if (deviceLive && layer.source != 0)
-        {
-            // OpenAL drains the queue; reap processed buffers and credit
-            // their frames to the consume counter.
-            ALint processed = 0;
-            alGetSourcei(layer.source, AL_BUFFERS_PROCESSED, &processed);
-            while (processed-- > 0)
-            {
-                ALuint freed = 0;
-                alSourceUnqueueBuffers(layer.source, 1, &freed);
-                ALint sizeBytes = 0;
-                alGetBufferi(freed, AL_SIZE, &sizeBytes);
-                const int channels = std::max(1, layer.channels);
-                const std::uint64_t framesConsumed =
-                    static_cast<std::uint64_t>(sizeBytes)
-                    / (sizeof(short) * static_cast<std::uint64_t>(channels));
-                notifyStreamFramesConsumed(layer.stream, framesConsumed);
-                layer.freeBuffers.push_back(freed);
-            }
-        }
-        else if (layer.active)
-        {
-            // [design-reconcile 2026-06-04] No AL device to drain the
-            // queue — advance the consume counter by wall-clock so the
-            // planner's back-pressure + loop logic progress
-            // deterministically in headless tests. Capped at the
-            // in-flight gap so consumed never outruns decoded.
-            const std::uint64_t elapsed = static_cast<std::uint64_t>(
-                deltaSeconds * static_cast<float>(layer.sampleRate));
-            const std::uint64_t inFlight =
-                layer.stream.totalFramesDecoded >= layer.stream.totalFramesConsumed
-                    ? layer.stream.totalFramesDecoded - layer.stream.totalFramesConsumed
-                    : 0;
-            notifyStreamFramesConsumed(layer.stream, std::min(elapsed, inFlight));
-        }
+        creditConsumedFrames(layer, deviceLive, deltaSeconds);
 
         // 4. Skip the rest for a loaded-but-stopped layer.
         if (!layer.active)
@@ -542,21 +566,7 @@ void AudioMusicPlayer::update(float deltaSeconds)
         //    the layer is waiting after OpenAL refused a chunk.
         layer.queueRetrySeconds = std::max(0.0f, layer.queueRetrySeconds - deltaSeconds);
         const bool wasFinished = layer.stream.finished;
-        const bool tapActive = m_engine.mixMonitor().isActive();
-        if (tapActive)
-        {
-            layer.analysisFrame.clear();  // fresh per-frame accumulation
-        }
-        refillLayer(layer);
-        // AX12: submit this layer's concatenated newly-decoded PCM once (Music
-        // bus, content gain = pre-solo analysisGain) to the spectrum viewer.
-        if (tapActive && !layer.analysisFrame.empty())
-        {
-            m_engine.mixMonitor().submit(AudioBus::Music,
-                                         layer.analysisFrame.data(),
-                                         layer.analysisFrame.size(),
-                                         layer.analysisGain, layer.sampleRate);
-        }
+        refillLayerAndTap(layer);
         if (layer.stream.finished && !wasFinished)
         {
             // refillLayer already called stopLayer on a finished track.

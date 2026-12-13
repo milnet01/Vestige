@@ -27,7 +27,6 @@
 
 #include <gtest/gtest.h>
 
-#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -61,10 +60,12 @@ struct AutoPlayRig
 
     AutoPlayRig()
     {
-        ::setenv("ALSOFT_DRIVERS", "null", 1);
-        audio.initialize(engine);
-        ::unsetenv("ALSOFT_DRIVERS");
-        if (!audio.isAvailable())
+        const bool available = TestAudio::withNullAudioDriver([this]
+        {
+            audio.initialize(engine);
+            return audio.isAvailable();
+        });
+        if (!available)
         {
             return;
         }

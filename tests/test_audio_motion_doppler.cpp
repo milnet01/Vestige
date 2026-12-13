@@ -18,7 +18,6 @@
 
 #include <gtest/gtest.h>
 
-#include <cstdlib>
 
 using namespace Vestige;
 
@@ -81,10 +80,11 @@ namespace
 {
 bool openSystem(Engine& engine, AudioSystem& audio)
 {
-    ::setenv("ALSOFT_DRIVERS", "null", 1);
-    audio.initialize(engine);
-    ::unsetenv("ALSOFT_DRIVERS");
-    return audio.isAvailable();
+    return TestAudio::withNullAudioDriver([&]
+    {
+        audio.initialize(engine);
+        return audio.isAvailable();
+    });
 }
 }  // namespace
 

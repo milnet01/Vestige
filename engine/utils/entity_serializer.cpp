@@ -574,24 +574,22 @@ static AudioBus audioBusFromString(const std::string& s)
     return AudioBus::Sfx;
 }
 
-static std::string attenuationModelToString(AttenuationModel model)
+// A missing or unknown label keeps @p fallback, the component default
+// (InverseDistance): None would make a misspelt source audible at any distance.
+static AttenuationModel readAttenuationModel(const json& j, AttenuationModel fallback)
 {
-    switch (model)
+    if (!j.contains("attenuationModel"))
     {
-        case AttenuationModel::None:            return "None";
-        case AttenuationModel::Linear:          return "Linear";
-        case AttenuationModel::InverseDistance: return "InverseDistance";
-        case AttenuationModel::Exponential:     return "Exponential";
+        return fallback;
     }
-    return "InverseDistance";
-}
-
-static AttenuationModel attenuationModelFromString(const std::string& s)
-{
-    if (s == "None")        return AttenuationModel::None;
-    if (s == "Linear")      return AttenuationModel::Linear;
-    if (s == "Exponential") return AttenuationModel::Exponential;
-    return AttenuationModel::InverseDistance;
+    const std::string label = j.value("attenuationModel", std::string());
+    AttenuationModel model = fallback;
+    if (!attenuationModelFromLabel(label, model))
+    {
+        Logger::warning("scene: unknown AudioSource attenuationModel '" + label
+                        + "'; using " + attenuationModelLabel(fallback));
+    }
+    return model;
 }
 
 static std::string occlusionMaterialToString(AudioOcclusionMaterialPreset m)
@@ -652,7 +650,7 @@ static json serializeAudioSource(const AudioSourceComponent& comp)
     j["minDistance"]       = comp.minDistance;
     j["maxDistance"]       = comp.maxDistance;
     j["rolloffFactor"]     = comp.rolloffFactor;
-    j["attenuationModel"]  = attenuationModelToString(comp.attenuationModel);
+    j["attenuationModel"]  = attenuationModelLabel(comp.attenuationModel);
     j["velocity"]          = vec3ToJson(comp.velocity);
     j["occlusionMaterial"] = occlusionMaterialToString(comp.occlusionMaterial);
     j["occlusionFraction"] = comp.occlusionFraction;
@@ -673,8 +671,7 @@ static void deserializeAudioSource(const json& j, Entity& entity, ResourceManage
     comp->minDistance   = j.value("minDistance", 1.0f);
     comp->maxDistance   = j.value("maxDistance", 50.0f);
     comp->rolloffFactor = j.value("rolloffFactor", 1.0f);
-    comp->attenuationModel = attenuationModelFromString(
-        j.value("attenuationModel", std::string("InverseDistance")));
+    comp->attenuationModel = readAttenuationModel(j, comp->attenuationModel);
     comp->velocity          = readVec3(j, "velocity", glm::vec3(0.0f));
     comp->occlusionMaterial = occlusionMaterialFromString(
         j.value("occlusionMaterial", std::string("Air")));

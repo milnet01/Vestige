@@ -57,6 +57,16 @@ TEST(AudioReverb, PresetsAreInValidEfxRanges)
     }
 }
 
+// Generic is the struct's defaults, and the fallback for a preset outside
+// the enum; blending from a default-constructed ReverbParams relies on it.
+TEST(AudioReverb, GenericPresetIsTheDefaultParamsAndTheFallback)
+{
+    const ReverbParams generic{1.49f, 1.00f, 1.00f, 0.32f, 0.89f, 0.007f, 0.011f};
+    EXPECT_EQ(reverbPresetParams(ReverbPreset::Generic), generic);
+    EXPECT_EQ(ReverbParams{}, generic);
+    EXPECT_EQ(reverbPresetParams(static_cast<ReverbPreset>(99)), generic);
+}
+
 TEST(AudioReverb, SmallRoomHasShortestDecay)
 {
     // Invariant: SmallRoom has the shortest decay of any preset, so

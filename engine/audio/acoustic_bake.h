@@ -41,7 +41,7 @@ float surfaceMaterialAbsorption(SurfaceMaterial material);
 ///        that flows in through `bakeProbeIr`'s facet list + volume.
 struct BakeParams
 {
-    int reflectionOrder = 2;              ///< Image-source order K (clamped [0,8]).
+    int reflectionOrder = 2;              ///< Image-source order K (clamped [0, kMaxReflectionOrder]).
     float speedOfSound = 343.0f;          ///< m/s (dry air, 20 °C).
     int sampleRate = 48000;               ///< IR sample rate (Hz).
     float maxIrSeconds = 6.0f;            ///< Hard cap on IR length.
@@ -62,6 +62,22 @@ float sabineRt60(float roomVolumeM3, const std::vector<ReflectingFacet>& facets)
 ///        or silent to fit.
 float estimateRt60(const std::vector<float>& ir, int sampleRate);
 
+/// @brief Highest image-source reflection order a bake runs; a larger
+///        `BakeParams::reflectionOrder` is clamped to it.
+inline constexpr int kMaxReflectionOrder = 8;
+
+/// @brief Most image sources one probe bake generates. The count grows about
+///        facets^order, so 20 facets at order `kMaxReflectionOrder` would need
+///        ~2.5e10 entries and exhaust memory; past this cap generation stops
+///        with a warning.
+inline constexpr std::size_t kMaxImageSources = 250000;
+
+/// @brief How many image sources (order 0 included) a bake of @p facets to
+///        @p reflectionOrder (clamped [0, kMaxReflectionOrder]) generates,
+///        after the cap.
+std::size_t countImageSources(const std::vector<ReflectingFacet>& facets,
+                              const glm::vec3& probePos, int reflectionOrder);
+
 /// @brief Bake a mono impulse response at `probePos` for a room described by
 ///        `facets` (+ its AABB volume `roomVolumeM3`, computed at facet
 ///        extraction — B3). Pure: no engine/physics access, so it runs across
@@ -80,16 +96,6 @@ float estimateRt60(const std::vector<float>& ir, int sampleRate);
 /// the [-1,1] convention at `params.sampleRate` (physical amplitudes, not
 /// peak-normalised — the inter-reflection levels are meaningful and the AX2 wet
 /// gain is calibrated against them).
-/// @brief Most image sources one probe bake generates. The count grows about
-///        facets^order, so 20 facets at order 8 would need ~2.5e10 entries and
-///        exhaust memory; past this cap generation stops with a warning.
-inline constexpr std::size_t kMaxImageSources = 250000;
-
-/// @brief How many image sources (order 0 included) a bake of @p facets to
-///        @p reflectionOrder (clamped [0,8]) generates, after the cap.
-std::size_t countImageSources(const std::vector<ReflectingFacet>& facets,
-                              const glm::vec3& probePos, int reflectionOrder);
-
 std::vector<float> bakeProbeIr(const std::vector<ReflectingFacet>& facets,
                                const glm::vec3& probePos,
                                float roomVolumeM3,

@@ -50,11 +50,7 @@
 #include "audio/audio_music.h"
 #include "audio/audio_music_stream.h"
 
-// stb_vorbis declarations only — the implementation symbols come from
-// the existing external/stb/stb_vorbis_impl.cpp TU (same pattern as
-// audio_clip.cpp). A forward declaration would be enough for the
-// header, but the member array needs no stb type, so we keep the
-// header free of the stb include and forward-declare instead.
+// Forward-declared to keep stb out of the header.
 typedef struct stb_vorbis stb_vorbis;
 
 namespace Vestige
@@ -253,6 +249,16 @@ private:
     /// the planner's decision so the refill loop can stop. Pulls the
     /// transient EOF flag, not the sticky one.
     StreamTickPlan stepDecodeOnce(StreamingLayer& layer);
+
+    /// Credits the frames played since the last update to the layer's
+    /// consume counter: with a device, by reaping OpenAL's processed
+    /// buffers back onto the free list; headless, for an active layer, by
+    /// `deltaSeconds × sampleRate`, capped at the frames in flight.
+    void creditConsumedFrames(StreamingLayer& layer, bool deviceLive, float deltaSeconds);
+
+    /// `refillLayer`, plus the spectrum tap: while the mix monitor is
+    /// active, submits the audio this refill decoded, once, on the Music bus.
+    void refillLayerAndTap(StreamingLayer& layer);
 
     /// Takes a pool source for an active layer, clears the state its last
     /// owner left, primes the ring and starts playback. Returns false, and

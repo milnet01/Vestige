@@ -2001,13 +2001,14 @@ void InspectorPanel::drawAudioSource(Entity& entity)
         tr.track(ImGui::DragFloat("Max Distance", &comp->maxDistance, 0.1f, 0.0f, 5000.0f, "%.2f m"));
         tr.track(ImGui::DragFloat("Rolloff Factor", &comp->rolloffFactor, 0.05f, 0.0f, 10.0f, "%.2f"));
 
-        static const char* attenuationLabels[] = {
-            "None", "Linear", "InverseDistance", "Exponential"
-        };
+        static const auto attenuationLabels = attenuationModelLabels();
         int attIdx = static_cast<int>(comp->attenuationModel);
-        if (attIdx < 0 || attIdx >= IM_ARRAYSIZE(attenuationLabels)) attIdx = 2;
-        const bool attChanged = ImGui::Combo("Attenuation", &attIdx, attenuationLabels,
-                                             IM_ARRAYSIZE(attenuationLabels));
+        if (attIdx < 0 || attIdx >= kAttenuationModelCount)
+        {
+            attIdx = static_cast<int>(AttenuationModel::InverseDistance);
+        }
+        const bool attChanged = ImGui::Combo("Attenuation", &attIdx, attenuationLabels.data(),
+                                             kAttenuationModelCount);
         tr.track(attChanged);
         if (attChanged)
         {

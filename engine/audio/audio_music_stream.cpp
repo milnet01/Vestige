@@ -43,9 +43,9 @@ void notifyStreamFramesConsumed(MusicStreamState& state,
                                  std::uint64_t framesConsumed)
 {
     state.totalFramesConsumed += framesConsumed;
-    // Finished only when no loop remains. A looping track's first EOF set
-    // trackFullyDecodedOnce for good, so any later underrun that drained the
-    // queue used to end the music (lane-10 lead).
+    // Finished only when no loop remains. A looping track's first EOF sets
+    // trackFullyDecodedOnce for good, so that flag alone would end the music
+    // on any later underrun that drains the queue.
     if (state.trackFullyDecodedOnce && noLoopsRemain(state) &&
         state.totalFramesConsumed >= state.totalFramesDecoded)
     {
@@ -98,8 +98,8 @@ StreamTickPlan planStreamTick(MusicStreamState& state, bool decoderAtEof)
         {
             // Out of loops: decode nothing more. Finish only once the queued
             // audio has played, or the player's stop cuts the track's last
-            // buffers (lane-10 lead); notifyStreamFramesConsumed finishes it
-            // when the queue drains.
+            // buffers; notifyStreamFramesConsumed finishes it when the queue
+            // drains.
             if (state.totalFramesConsumed >= state.totalFramesDecoded)
             {
                 state.finished     = true;

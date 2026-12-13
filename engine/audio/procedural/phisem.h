@@ -8,8 +8,8 @@
 ///        grains over the strike, each a short resonator ping (reusing the
 ///        modal one-mode kernel). Grain energy leaks (decays) over the event.
 ///
-/// Pure functions; the RNG is injected (a uniform in (0,1]) so tests are
-/// deterministic and the engine gives each emitter its own generator.
+/// Pure functions; the RNG is injected (a uniform in [0,1)) so tests are
+/// deterministic; the engine draws from its one seeded impact RNG.
 #pragma once
 
 #include "audio/procedural/modal_synth.h"  // kSynthSampleRate, kMaxDurationSec, normalizeToInt16
@@ -34,7 +34,7 @@ struct PhisemStrike
 
 /// @brief Generates grain onset sample-indices via a Poisson process at
 ///        @a eventRateHz over @a durSec (exponential inter-arrival times).
-/// @param sample Injected uniform in (0,1]; values are clamped away from 0.
+/// @param sample Injected uniform in [0,1); clamped away from 0 before its log.
 /// @return Onset sample indices in ascending order; size ≈ eventRateHz·durSec.
 std::vector<int> phisemGrainOnsets(float eventRateHz, float durSec, int sampleRate,
                                    const std::function<float()>& sample);

@@ -546,12 +546,11 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
     auto it = m_bufferCache.find(filePath);
     if (it != m_bufferCache.end())
     {
-        // Phase 10.9 Slice 8 W8: cache hit — splice key to MRU-front.
-        // Linear scan on a list of ≤ kDefaultBufferCacheLimit (256)
-        // entries is fine; promoting to a `std::list::iterator` cached
-        // alongside the buffer ID would shrink this to O(1) but doubles
-        // the per-entry storage for a cache that's tiny in absolute
-        // terms.
+        // Cache hit: splice the key to the most-recently-used front. The
+        // find is O(cache size), which stays near the configured limit
+        // (`setBufferCacheLimit`, plus any buffers sources still hold); at
+        // the default limit that is cheap. Storing a list iterator beside
+        // each buffer would make it O(1) at the cost of more per-entry state.
         auto orderIt = std::find(m_bufferOrder.begin(), m_bufferOrder.end(), filePath);
         if (orderIt != m_bufferOrder.end())
         {
@@ -749,10 +748,8 @@ bool AudioEngine::isBufferAttached(unsigned int buffer) const
 
 void AudioEngine::enforceBufferCacheLimit()
 {
-    // Evict least-recently-used first, but skip a buffer a source still
-    // holds: OpenAL refuses to delete it (AL_INVALID_OPERATION), which would
-    // leak the buffer and leave an error that fails the next upload. A
-    // skipped buffer stays cached, so the cache can sit over its limit until
+    // Evict least-recently-used first. A buffer a source still holds stays
+    // cached (see tryEvictCached), so the cache can sit over its limit until
     // that source lets go; a later eviction pass then frees it.
     auto it = m_bufferOrder.end();
     while ((m_bufferCache.size() > m_bufferCacheLimit
@@ -760,28 +757,38 @@ void AudioEngine::enforceBufferCacheLimit()
            && it != m_bufferOrder.begin())
     {
         --it;
-        auto cached = m_bufferCache.find(*it);
-        if (cached != m_bufferCache.end())
-        {
-            ALuint buffer = cached->second;
-            if (m_context != nullptr && buffer != 0)  // a lost device keeps its context
-            {
-                if (isBufferAttached(buffer))
-                {
-                    continue;
-                }
-                alDeleteBuffers(1, &buffer);
-            }
-            m_bufferCache.erase(cached);
-            if (auto bytes = m_bufferBytes.find(*it); bytes != m_bufferBytes.end())
-            {
-                m_bufferCacheBytes -= bytes->second;
-                m_bufferBytes.erase(bytes);
-            }
-        }
-        m_loudnessLufs.erase(*it);  // AX9 — keep the loudness map bounded
-        it = m_bufferOrder.erase(it);
+        tryEvictCached(it);
     }
+}
+
+bool AudioEngine::tryEvictCached(std::list<std::string>::iterator& orderIt)
+{
+    // A buffer a source still holds is kept: OpenAL refuses to delete it
+    // (AL_INVALID_OPERATION), which would leak the buffer and leave an error
+    // that fails the next upload, and dropping the entry would lose the only
+    // name it has.
+    auto cached = m_bufferCache.find(*orderIt);
+    if (cached != m_bufferCache.end())
+    {
+        ALuint buffer = cached->second;
+        if (m_context != nullptr && buffer != 0)  // a lost device keeps its context
+        {
+            if (isBufferAttached(buffer))
+            {
+                return false;
+            }
+            alDeleteBuffers(1, &buffer);
+        }
+        m_bufferCache.erase(cached);
+        if (auto bytes = m_bufferBytes.find(*orderIt); bytes != m_bufferBytes.end())
+        {
+            m_bufferCacheBytes -= bytes->second;
+            m_bufferBytes.erase(bytes);
+        }
+    }
+    m_loudnessLufs.erase(*orderIt);  // AX9 — measurements are parallel to the cache
+    orderIt = m_bufferOrder.erase(orderIt);
+    return true;
 }
 
 void AudioEngine::setBufferCacheLimit(size_t maxEntries)
@@ -795,33 +802,13 @@ void AudioEngine::flushBufferCache()
     forgetFailedLoads();
     dropPrefetchedClips();
 
-    // Free every cached buffer no source holds. A buffer a source still
-    // plays stays cached, as in enforceBufferCacheLimit: OpenAL refuses to
-    // delete it, and dropping the entry would lose the only name it has.
+    // Free every cached buffer no source holds; a held one stays cached.
     for (auto it = m_bufferOrder.begin(); it != m_bufferOrder.end(); )
     {
-        auto cached = m_bufferCache.find(*it);
-        if (cached != m_bufferCache.end())
+        if (!tryEvictCached(it))
         {
-            ALuint buffer = cached->second;
-            if (m_context != nullptr && buffer != 0)  // a lost device keeps its context
-            {
-                if (isBufferAttached(buffer))
-                {
-                    ++it;
-                    continue;
-                }
-                alDeleteBuffers(1, &buffer);
-            }
-            m_bufferCache.erase(cached);
-            if (auto bytes = m_bufferBytes.find(*it); bytes != m_bufferBytes.end())
-            {
-                m_bufferCacheBytes -= bytes->second;
-                m_bufferBytes.erase(bytes);
-            }
+            ++it;
         }
-        m_loudnessLufs.erase(*it);  // AX9 — measurements are parallel to the cache
-        it = m_bufferOrder.erase(it);
     }
 }
 

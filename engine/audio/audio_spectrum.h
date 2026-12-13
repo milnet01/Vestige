@@ -6,7 +6,7 @@
 ///        No OpenAL, no ImGui — unit-testable in isolation. The radix-2 FFT is
 ///        the one extracted from AudioAnalyzer (lip sync); both the audio
 ///        spectrum viewer and the analyzer call it, so the FFT lives in exactly
-///        one place (reuse rule 3b).
+///        one place.
 #pragma once
 
 #include <cstddef>
@@ -24,8 +24,8 @@ void computeFFT(std::vector<float>& real, std::vector<float>& imag);
 ///        write the first @a n/2 linear magnitude bins to @a outMag (resized to
 ///        n/2). Pure/deterministic. The Hann divisor is (n - 1), matching the
 ///        analyzer's window exactly. Bin i maps to frequency `i * sampleRate / n`.
-///        If @a n is 0 or not a power of two, @a outMag is cleared and nothing
-///        else happens.
+///        If @a in is null or @a n is 0 or not a power of two, @a outMag is
+///        cleared and nothing else happens.
 void computeMagnitudeSpectrum(const float* in, std::size_t n,
                               std::vector<float>& outMag);
 

@@ -124,7 +124,8 @@ std::vector<ImageSource> generateImageSources(const std::vector<ReflectingFacet>
 std::size_t countImageSources(const std::vector<ReflectingFacet>& facets,
                               const glm::vec3& probePos, int reflectionOrder)
 {
-    return generateImageSources(facets, probePos, std::clamp(reflectionOrder, 0, 8)).size();
+    const int order = std::clamp(reflectionOrder, 0, kMaxReflectionOrder);
+    return generateImageSources(facets, probePos, order).size();
 }
 
 float surfaceMaterialAbsorption(SurfaceMaterial material)
@@ -216,7 +217,7 @@ std::vector<float> bakeProbeIr(const std::vector<ReflectingFacet>& facets,
                                float roomVolumeM3,
                                const BakeParams& params)
 {
-    const int order = std::clamp(params.reflectionOrder, 0, 8);
+    const int order = std::clamp(params.reflectionOrder, 0, kMaxReflectionOrder);
     const int sampleRate = std::max(params.sampleRate, 1);
     const float c = params.speedOfSound > 1.0f ? params.speedOfSound : 343.0f;
 

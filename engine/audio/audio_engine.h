@@ -191,7 +191,7 @@ public:
     /// @brief Returns the current number of cached buffers.
     size_t getBufferCacheSize() const { return m_bufferCache.size(); }
 
-    /// @brief Frees every cached buffer that no source is playing.
+    /// @brief Frees every cached buffer that no pooled source holds.
     ///        `AudioSystem::onSceneUnload` calls it. A buffer still attached
     ///        to a source stays cached, because OpenAL refuses to delete it;
     ///        a later flush or eviction frees it. New `loadBuffer` calls
@@ -449,24 +449,18 @@ public:
         m_captionAnnouncer = std::move(announcer);
     }
 
-    /// @brief Phase 10.7 slice A2 / Phase 10.9 W7 — publishes the
-    ///        engine-owned mixer into the audio engine.
+    /// @brief Publishes the engine-owned mixer into the audio engine.
     ///
     /// **Lifetime contract**: the pointer must remain valid for the
     /// AudioEngine's lifetime — typically `&Engine::m_audioMixer`, which
     /// outlives the AudioEngine in the destruction order. Pass `nullptr`
     /// to revert to the default all-1 mixer (e.g. in test fixtures or on
-    /// teardown).
-    ///
-    /// W7 replaced the previous per-frame full-struct value-copy: the
-    /// mixer is read on the same thread that publishes it (the
-    /// `AudioSystem::update` path), so the pointer suffices and the
-    /// "snapshot copy keeps it thread-safe" comment that justified the
-    /// copy was never actually true — single-threaded today, and a value
-    /// copy of `std::array<float, 6>` was not atomic anyway.
+    /// teardown). Call it, and change the mixer, only on the thread that
+    /// runs `AudioSystem::update`: the engine reads the mixer through
+    /// this pointer with no lock.
     void setMixerSnapshot(const AudioMixer* mixer) { m_mixerSnapshot = mixer; }
 
-    /// @brief Accessor for the published mixer (Phase 10.9 W7).
+    /// @brief Accessor for the published mixer.
     /// Returns the snapshot pointer; `nullptr` if the AudioSystem hasn't
     /// pushed one yet. Reads inside `AudioEngine` use the private
     /// `currentMixer()` helper that falls back to a default all-1 mixer.
@@ -1034,14 +1028,14 @@ private:
         float            audibleGain     = 1.0f;
     };
     std::unordered_map<unsigned int, SourceMix> m_livePlaybacks;
-    /// Phase 10.9 W7 — pointer to the engine-owned mixer, not a per-frame
-    /// value copy. `nullptr` means "no snapshot published yet" and the
-    /// reader uses a function-local default-constructed `AudioMixer`.
+    /// The engine-owned mixer, read with no lock (see `setMixerSnapshot`).
+    /// `nullptr` means "no snapshot published yet" and the reader uses a
+    /// function-local default-constructed `AudioMixer`.
     const AudioMixer* m_mixerSnapshot = nullptr;
 
     /// @brief Returns the current mixer (the snapshot pointer if set, or
     /// a default all-1 mixer if `setMixerSnapshot(nullptr)` was the most
-    /// recent call). Phase 10.9 W7 helper.
+    /// recent call).
     const AudioMixer& currentMixer() const
     {
         static const AudioMixer kDefault{};
@@ -1190,12 +1184,18 @@ private:
     /// @return The source, or 0 when every source is in use.
     unsigned int claimFreeSource();
 
-    /// @brief Phase 10.9 Slice 8 W8 — pops LRU-tail entries from
-    ///        `m_bufferCache` (with `alDeleteBuffers`) until size ≤
-    ///        `m_bufferCacheLimit`, skipping a buffer a pooled source
+    /// @brief Pops LRU-tail entries from `m_bufferCache` (with
+    ///        `alDeleteBuffers`) while its size exceeds `m_bufferCacheLimit`
+    ///        or its bytes exceed `kBufferCacheByteBudget`, skipping a buffer a pooled source
     ///        still holds. Called automatically after every
     ///        `loadBuffer` insert and from `setBufferCacheLimit`.
     void enforceBufferCacheLimit();
+
+    /// @brief Frees the buffer cached for `*orderIt` and drops its cache,
+    ///        byte and loudness entries, moving @p orderIt to the next entry.
+    ///        Keeps all of it, and returns false, while a pooled source still
+    ///        holds the buffer.
+    bool tryEvictCached(std::list<std::string>::iterator& orderIt);
 
     /// @brief True when any pooled source has @p buffer attached.
     bool isBufferAttached(unsigned int buffer) const;

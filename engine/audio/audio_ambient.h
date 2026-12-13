@@ -10,8 +10,9 @@
 /// pipeline (3D_E-S0016):
 ///
 ///   1. **Ambient zones** — positional loops (wind, water, hum)
-///      gated by a sphere-with-linear-falloff in world space,
-///      layered by ascending priority so multiple zones can stack
+///      gated by a sphere-with-linear-falloff in world space; a
+///      higher-priority zone shadows lower ones
+///      (`computeAmbientZoneWeights`), so multiple zones can stack
 ///      (cave + wind + river) without stepping on each other.
 ///
 ///   2. **Time-of-day weights** — 24-hour clock mapped to four
@@ -40,10 +41,11 @@ namespace Vestige
 /// @brief Positional ambient loop, weighted by a sphere-falloff
 ///        centered on the zone's world position.
 ///
-/// `priority` orders overlapping zones — higher-priority zones are
-/// evaluated first by the system, so a cave ambience can override
-/// the outdoor wind that still fires in its falloff band. Two zones
-/// with equal priority mix at their individual weights.
+/// `priority` settles overlapping zones: `computeAmbientZoneWeights`
+/// shadows a zone by the loudest strictly higher-priority zone, whatever
+/// order the zones come in, so a cave ambience can override the outdoor
+/// wind that still fires in its falloff band. Two zones with equal
+/// priority mix at their individual weights.
 struct AmbientZone
 {
     std::string clipPath;              ///< Loopable audio asset.

@@ -32,6 +32,9 @@
 /// doesn't apply here — see CLAUDE.md rule 6.
 #pragma once
 
+#include <array>
+#include <string_view>
+
 namespace Vestige
 {
 
@@ -40,7 +43,8 @@ namespace Vestige
 /// Stored per-source (`AudioSourceComponent::attenuationModel`) and uploaded
 /// to OpenAL as the source's own curve by `AudioEngine::applySourceState`.
 /// Sounds no component drives follow the engine-wide model
-/// (`AudioEngine::setDistanceModel`).
+/// (`AudioEngine::setDistanceModel`). Keep `Exponential` last:
+/// `attenuationModelFromLabel` walks None..Exponential.
 enum class AttenuationModel
 {
     None,             ///< No attenuation — constant gain. Use for 2D / ambient / music.
@@ -81,8 +85,21 @@ float computeAttenuation(AttenuationModel model,
                          float distance);
 
 /// @brief Returns a stable, human-readable label for a model — used
-///        by tests, debug panels, and the editor's source inspector.
+///        by tests, debug panels, the editor's source inspector and scene
+///        files. A value outside the enum reads "None", as it plays.
 const char* attenuationModelLabel(AttenuationModel model);
+
+/// @brief Number of models, None..Exponential.
+inline constexpr int kAttenuationModelCount = static_cast<int>(AttenuationModel::Exponential) + 1;
+
+/// @brief Every model's `attenuationModelLabel`, indexed by the model's
+///        value; the editor's attenuation combo lists them in this order.
+std::array<const char*, kAttenuationModelCount> attenuationModelLabels();
+
+/// @brief Inverse of `attenuationModelLabel`: sets @p out to the model whose
+///        label is @p label. Returns false, leaving @p out unchanged, when no
+///        model has that label.
+bool attenuationModelFromLabel(std::string_view label, AttenuationModel& out);
 
 /// @brief Maps the engine-level `AttenuationModel` to the matching
 ///        OpenAL distance-model constant (`AL_*_DISTANCE_CLAMPED` or

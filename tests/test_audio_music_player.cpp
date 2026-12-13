@@ -320,6 +320,37 @@ TEST_F(AudioMusicPlayerTest, ApplyIntensitySetsLayerTargets_Edge)
 // µs per 4096-frame chunk so the spec §6 budget can be re-pinned. Not a hard
 // perf gate (CI hardware varies); the only hard assertion is that decode
 // produced audio. The measured number is logged for the design's step-1 check.
+// The spectrum tap receives, once per update, exactly the audio that update
+// decoded (down-mixed to mono), on the Music bus.
+TEST_F(AudioMusicPlayerTest, MixTapReceivesWhatEachUpdateDecodes)
+{
+    engine.mixMonitor().setActive(true);
+    ASSERT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
+    player.playLayer(MusicLayer::Ambient);
+    engine.mixMonitor().flushFrame();
+
+    const auto decodedBefore = player.getLayerStreamState(MusicLayer::Ambient).totalFramesDecoded;
+    player.update(0.1f);
+    engine.mixMonitor().flushFrame();
+    const auto decoded =
+        player.getLayerStreamState(MusicLayer::Ambient).totalFramesDecoded - decodedBefore;
+
+    ASSERT_GT(decoded, 0u) << "the update decoded nothing, so the tap is untested";
+    EXPECT_TRUE(engine.mixMonitor().hadRecentSignal(AudioBus::Music));
+    EXPECT_EQ(engine.mixMonitor().ring(AudioBus::Music).size(), decoded)
+        << "the tap must get this update's frames once, not priming's or twice";
+}
+
+TEST_F(AudioMusicPlayerTest, MixTapOffReceivesNothing)
+{
+    ASSERT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
+    player.playLayer(MusicLayer::Ambient);
+    player.update(0.1f);
+    engine.mixMonitor().flushFrame();
+    EXPECT_FALSE(engine.mixMonitor().hadRecentSignal(AudioBus::Music));
+    EXPECT_TRUE(engine.mixMonitor().ring(AudioBus::Music).empty());
+}
+
 TEST(AudioMusicPlayerDecodeBench, ChunkDecodeSmokeAndTiming_Step1)
 {
     AudioEngine engine;  // headless

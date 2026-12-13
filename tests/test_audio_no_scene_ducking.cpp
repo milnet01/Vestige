@@ -20,7 +20,6 @@
 
 #include <gtest/gtest.h>
 
-#include <cstdlib>
 #include <filesystem>
 #include <string>
 
@@ -36,10 +35,12 @@ TEST(AudioNoSceneDucking, DialogueDucksMusicBeforeAnySceneExists)
     ASSERT_EQ(engine.getSceneManager().getActiveScene(), nullptr);
 
     AudioSystem audio;
-    ::setenv("ALSOFT_DRIVERS", "null", 1);
-    audio.initialize(engine);
-    ::unsetenv("ALSOFT_DRIVERS");
-    if (!audio.isAvailable())
+    const bool available = TestAudio::withNullAudioDriver([&]
+    {
+        audio.initialize(engine);
+        return audio.isAvailable();
+    });
+    if (!available)
     {
         GTEST_SKIP() << "no OpenAL device could be opened";
     }

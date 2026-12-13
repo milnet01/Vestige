@@ -18,7 +18,7 @@ ReverbParams reverbPresetParams(ReverbPreset preset)
     switch (preset)
     {
         case ReverbPreset::Generic:
-            return {1.49f, 1.00f, 1.00f, 0.32f, 0.89f, 0.007f, 0.011f};
+            return ReverbParams{};  // the struct's defaults are Generic
 
         case ReverbPreset::SmallRoom:
             // Short tail, strong early reflections, room-toned HF.
@@ -40,7 +40,7 @@ ReverbParams reverbPresetParams(ReverbPreset preset)
             // Strong HF damping — voices read as muffled / distant.
             return {1.49f, 1.00f, 1.00f, 0.36f, 0.10f, 0.007f, 0.011f};
     }
-    return {1.49f, 1.00f, 1.00f, 0.32f, 0.89f, 0.007f, 0.011f};
+    return ReverbParams{};  // Generic
 }
 
 const char* reverbPresetLabel(ReverbPreset preset)

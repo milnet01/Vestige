@@ -83,6 +83,31 @@ const char* attenuationModelLabel(AttenuationModel model)
     return "None";
 }
 
+std::array<const char*, kAttenuationModelCount> attenuationModelLabels()
+{
+    std::array<const char*, kAttenuationModelCount> labels{};
+    for (int i = 0; i < kAttenuationModelCount; ++i)
+    {
+        labels[static_cast<std::size_t>(i)] =
+            attenuationModelLabel(static_cast<AttenuationModel>(i));
+    }
+    return labels;
+}
+
+bool attenuationModelFromLabel(std::string_view label, AttenuationModel& out)
+{
+    for (int i = 0; i < kAttenuationModelCount; ++i)
+    {
+        const auto model = static_cast<AttenuationModel>(i);
+        if (label == attenuationModelLabel(model))
+        {
+            out = model;
+            return true;
+        }
+    }
+    return false;
+}
+
 int alDistanceModelFor(AttenuationModel model)
 {
     switch (model)
