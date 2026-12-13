@@ -10,8 +10,9 @@
 ///
 /// `synthesize()` turns a (material, approach-speed, envelope-scale) request into
 /// a 16-bit mono PCM one-shot: it applies the Formula Workbench velocity curves
-/// (`audio_curves.h`) for loudness/pitch/grain-rate and the per-bank pitch/gain
-/// jitter (§5c), then calls the pure §5a/§5b synth core. The RNG is injected (a
+/// (`audio_curves.h`) for loudness/pitch/grain-rate, the per-bank pitch/gain
+/// jitter (§5c) and, for modal entries, the §5a per-mode gain/decay variation and
+/// brightness tilt, then calls the pure §5a/§5b synth core. The RNG is injected (a
 /// uniform in [0,1)) so the same emitter replays identically and tests are
 /// byte-deterministic.
 #pragma once
@@ -74,18 +75,20 @@ public:
     MaterialSoundBank();
 
     /// @brief Parses a bank JSON file (schema: design §6). On success replaces
-    ///        every authored material; materials absent from the file keep the
-    ///        built-in fallback. Returns false (bank unchanged) on a missing /
-    ///        oversized / malformed file. Unknown material names and unknown
-    ///        keys are ignored.
+    ///        every authored material; materials absent from the file keep their
+    ///        current entry (the built-in thud unless an earlier load set one). Returns false (bank unchanged) on a missing /
+    ///        oversized / malformed file, or one holding a value of the wrong
+    ///        type; never throws. Unknown material names and unknown keys are
+    ///        ignored.
     bool loadFromFile(const std::string& path);
 
     /// @brief Parses a bank from an in-memory JSON string (test seam / embedded
     ///        defaults). Same semantics as `loadFromFile`.
     bool loadFromString(const std::string& json);
 
-    /// @brief The resolved entry for @a material (always valid — falls back to
-    ///        `Default` then to the built-in thud).
+    /// @brief The entry for @a material. A material no loaded bank has set keeps
+    ///        the built-in thud (not the bank's `default` entry); a value
+    ///        outside the enum reads the `Default` slot.
     const MaterialSoundDef& defFor(SurfaceMaterial material) const;
 
     /// @brief Synthesises a one-shot strike for @a material into @a out.
@@ -93,8 +96,9 @@ public:
     ///        rate curves.
     /// @param envelopeScale 1.0 = footstep (bank `durSec`); >1 = longer impact
     ///        ring. Multiplies `durSec`, clamped to `kMaxDurationSec`.
-    /// @param sample Injected uniform in [0,1) — pitch/gain jitter (modal) and
-    ///        the Poisson grain process (PhISEM) both draw from it.
+    /// @param sample Injected uniform in [0,1). Modal draws, in order: pitch
+    ///        jitter, gain jitter, then for each of the first `kMaxModes` bank
+    ///        modes (audible or not) its gain then its decay variation. PhISEM: the Poisson grain process draws from it.
     /// @return Samples written to @a out (modal) or grain count (PhISEM); 0 on
     ///         a silent / empty strike.
     std::size_t synthesize(SurfaceMaterial material, float approachSpeed,

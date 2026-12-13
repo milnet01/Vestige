@@ -210,3 +210,146 @@ TEST(MaterialSoundBank, GrainRateFromTheFileIsFiniteAndBounded)
     EXPECT_TRUE(std::isfinite(rate));
     EXPECT_LE(rate, 1.0e5f);
 }
+
+// --- 3D_E-1095 (C-047): a wrongly typed value never throws ------------------
+
+// Each document parses as JSON but holds one value of the wrong type. Loading
+// must return false without throwing: an exception here reached main() and
+// stopped the engine starting.
+TEST(MaterialSoundBank, WronglyTypedValueIsRejectedWithoutThrowing)
+{
+    const char* const kBadDocs[] = {
+        R"({"materials":{"stone":{"model":5}}})",
+        R"({"materials":{"stone":{"model":"modal","durSec":"long"}}})",
+        R"({"materials":{"stone":{"model":"modal","modes":[{"f":"high","d":30,"g":1}]}}})",
+        R"({"materials":{"stone":{"model":"modal","pitchJitterCents":"wide"}}})",
+        R"({"materials":{"sand":{"model":"phisem","centreHz":[1800]}}})",
+    };
+    for (const char* doc : kBadDocs)
+    {
+        MaterialSoundBank bank;
+        bool loaded = true;
+        EXPECT_NO_THROW(loaded = bank.loadFromString(doc)) << doc;
+        EXPECT_FALSE(loaded) << doc;
+    }
+}
+
+// A file rejected part-way leaves no half-applied entries: stone sorts before
+// wood, so stone was already written into the bank when wood threw.
+TEST(MaterialSoundBank, RejectedFileLeavesEveryEntryUnchanged)
+{
+    MaterialSoundBank bank;
+    try
+    {
+        bank.loadFromString(R"({"materials":{
+            "stone":{"model":"modal","durSec":0.3,"modes":[{"f":380,"d":34,"g":1}]},
+            "wood":{"model":"modal","durSec":"long"}}})");
+    }
+    catch (...)
+    {
+        ADD_FAILURE() << "loadFromString threw";
+    }
+    EXPECT_FLOAT_EQ(bank.defFor(SurfaceMaterial::Stone).durSec, 0.12f)
+        << "stone must still be the built-in thud";
+}
+
+// --- 3D_E-1095 (C-406): an out-of-range material reads the Default slot ----
+
+TEST(MaterialSoundBank, OutOfRangeMaterialReadsTheDefaultSlot)
+{
+    MaterialSoundBank bank;
+    ASSERT_TRUE(bank.loadFromString(R"({"materials":{
+        "default":{"model":"modal","durSec":0.2,"modes":[{"f":300,"d":40,"g":1}]},
+        "glass":{"model":"modal","durSec":0.3,"modes":[{"f":2000,"d":20,"g":1}]}}})"));
+    const auto bad = static_cast<SurfaceMaterial>(200);
+    EXPECT_FLOAT_EQ(bank.defFor(bad).durSec, 0.2f);
+}
+
+// --- 3D_E-1095 (C-207): per-mode variation and brightness (§5a) -----------
+
+namespace
+{
+
+/// Two modes a decade apart, with the bank's global pitch and gain jitter off,
+/// so any strike-to-strike difference comes from the per-mode variation.
+constexpr char kTwoModeBank[] = R"({"materials":{"stone":{"model":"modal",
+    "modes":[{"f":300,"d":30,"g":1.0},{"f":3000,"d":30,"g":1.0}],
+    "durSec":0.18,"pitchJitterCents":0,"gainJitterDb":0}}})";
+
+/// Goertzel magnitude of @a pcm at @a freqHz.
+double toneMagnitude(const std::vector<std::int16_t>& pcm, double freqHz)
+{
+    const double w = 2.0 * 3.14159265358979323846 * freqHz / kSynthSampleRate;
+    const double coeff = 2.0 * std::cos(w);
+    double s1 = 0.0;
+    double s2 = 0.0;
+    for (std::int16_t x : pcm)
+    {
+        const double s0 = x + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    return std::sqrt(s1 * s1 + s2 * s2 - coeff * s1 * s2);
+}
+
+}  // namespace
+
+TEST(MaterialSoundBank, EachStrikeVariesTheModes)
+{
+    MaterialSoundBank bank;
+    ASSERT_TRUE(bank.loadFromString(kTwoModeBank));
+    std::vector<std::int16_t> a, b;
+    bank.synthesize(SurfaceMaterial::Stone, 3.0f, 1.0f, seededSampler(1), a);
+    bank.synthesize(SurfaceMaterial::Stone, 3.0f, 1.0f, seededSampler(2), b);
+    ASSERT_EQ(a.size(), b.size());
+    EXPECT_NE(a, b) << "per-strike mode gain/decay variation must make two strikes differ";
+}
+
+TEST(MaterialSoundBank, HarderStrikeIsBrighter)
+{
+    MaterialSoundBank bank;
+    ASSERT_TRUE(bank.loadFromString(kTwoModeBank));
+    // halfSampler() makes every jitter neutral, so only the speed changes.
+    auto highToLow = [&](float speed)
+    {
+        std::vector<std::int16_t> pcm;
+        bank.synthesize(SurfaceMaterial::Stone, speed, 1.0f, halfSampler(), pcm);
+        const double ps = impactPitchScale(speed);
+        return toneMagnitude(pcm, 3000.0 * ps) / toneMagnitude(pcm, 300.0 * ps);
+    };
+    const double soft = highToLow(1.0f);
+    const double hard = highToLow(8.0f);
+    EXPECT_GT(hard, soft * 1.2) << "soft " << soft << ", hard " << hard;
+}
+
+// --- 3D_E-1095 review: draw count and mode-gain bound ----------------------
+
+// The header's draw order: pitch, gain, then two draws per mode among the first
+// kMaxModes. A seeded emitter replays identically only if this count holds.
+TEST(MaterialSoundBank, ModalStrikeDrawsTwoPlusTwoPerMode)
+{
+    MaterialSoundBank bank;
+    ASSERT_TRUE(bank.loadFromString(kTwoModeBank));
+    int draws = 0;
+    const std::function<float()> counting = [&draws]()
+    {
+        ++draws;
+        return 0.5f;
+    };
+    std::vector<std::int16_t> pcm;
+    bank.synthesize(SurfaceMaterial::Stone, 3.0f, 1.0f, counting, pcm);
+    EXPECT_EQ(draws, 2 + 2 * 2);
+}
+
+// A file's mode gain is bounded on load: the brightness tilt multiplies it by up
+// to 10, so a gain near FLT_MAX would overflow to infinity and the strike to NaN.
+TEST(MaterialSoundBank, ModeGainFromTheFileIsBounded)
+{
+    MaterialSoundBank bank;
+    ASSERT_TRUE(bank.loadFromString(R"({"materials":{"stone":{"model":"modal",
+        "modes":[{"f":300,"d":30,"g":3e38},{"f":3000,"d":30,"g":-3e38}]}}})"));
+    const auto& modes = bank.defFor(SurfaceMaterial::Stone).modes;
+    ASSERT_EQ(modes.size(), 2u);
+    EXPECT_LE(std::fabs(modes[0].gain), 1.0e3f);
+    EXPECT_LE(std::fabs(modes[1].gain), 1.0e3f);
+}

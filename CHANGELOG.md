@@ -67,6 +67,17 @@ may change any interface without notice.
   frame, and an earlier unrelated audio error no longer skips a chunk
   (3D_E-1257, C-203).
 
+- **A wrongly typed value in the sound bank file no longer stops the
+  engine from starting**: the file is rejected with a warning and the
+  sounds already loaded stay as they were; nothing is half-applied
+  (3D_E-1095).
+- **Footsteps and impacts vary a little on every strike, and hard
+  impacts sound brighter**: each strike varies every mode's loudness and
+  ring time by up to 5% and shifts weight toward higher modes as the hit
+  gets harder, as the audio design called for (3D_E-1257, C-207).
+- **An unknown surface type plays the default surface sound**, not the
+  glass sound (3D_E-1258, C-406).
+
 ### 2026-12-11 Fixed — renderer and shader review findings, part 1 (review 2026-12-03, batch 7)
 
 - **Tree leaves no longer glow from behind after the sun has set**, as

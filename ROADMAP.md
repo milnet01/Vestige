@@ -10193,7 +10193,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1095] **One wrongly typed value in the sound bank file no longer stops the engine from starting.**
+- ✅ [3D_E-1095] **One wrongly typed value in the sound bank file no longer stops the engine from starting.**
   Review type: Codebase. Finding C-047 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/audio/procedural/material_sound_bank.cpp:57.
@@ -10209,6 +10209,11 @@ until every batch is done.
   nlohmann::json::exception&), check is_number()/is_object() before
   value(), and swap the copy in only on success.
   Done when: a test fails before the fix and passes after.
+  Fixed 2026-12-13 (batch 8 part 4). The bank parses into a copy inside a
+  catch of nlohmann::json::exception and replaces the bank only when every
+  entry parsed; a rejected file logs a warning and returns false. Tests
+  MaterialSoundBank.WronglyTypedValueIsRejectedWithoutThrowing and
+  RejectedFileLeavesEveryEntryUnchanged, red then green.
   **Layman:** A single bad value in the sound bank file stops the engine from starting.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -13353,6 +13358,9 @@ until every batch is done.
   2026-12-12 batch 8 part 3: C-203 music part fixed (stale error
   cleared, upload and queue checked; a refused chunk keeps its buffer
   and the layer backs off 0.25-4 s).
+  2026-12-13 batch 8 part 4: C-207 fixed (per-strike ±5% mode gain and
+  decay variation, brightness tilt with impact energy; mode gain bounded
+  on load; design as-built note item 6).
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -13418,6 +13426,8 @@ until every batch is done.
     block erases from the front and shifts the rest of the vector. Fix:
     Use a fixed circular buffer and unroll it when read.
   2026-12-12 batch 8 part 1: C-404 fixed with 3D_E-1103.
+  2026-12-13 batch 8 part 4: C-406 fixed (an out-of-range material reads
+  the Default slot; defFor's doc says what the code does).
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.

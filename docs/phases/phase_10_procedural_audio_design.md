@@ -347,7 +347,7 @@ explicit clamps, logged in CHANGELOG, not hidden.
 
 ## 5. Synthesis core (S4) — modal (solid) + PhISEM (aggregate)
 
-> **As-built note (S5, 2026-07-01).** Five deliberate implementation choices,
+> **As-built note (S5, 2026-07-01).** Six deliberate implementation choices,
 > none changing the design's contracts:
 > (1) **Buffer ring → source-keyed map.** The "32-buffer ring, one per source
 > slot" is realised as a lazy `source-id → AL buffer` map on `AudioEngine`
@@ -375,6 +375,11 @@ explicit clamps, logged in CHANGELOG, not hidden.
 > (5) **`water.pitchGlide` is parsed-and-ignored** — the §5a/§5b synth core (S4,
 > already shipped) has no per-grain glide parameter. The key stays in the asset
 > for forward-compat; consuming it is a synth-core change, deferred (TODO).
+> (6) **§5a per-strike variation, pinned** (the design says only "±few %"):
+> each modal strike tilts mode gains by
+> `(f_i / f_lowest)^(0.5 · impactLoudnessGain(speed))` (ratio capped at 100),
+> then scales each mode's gain and decay by its own `1 ± 5%` draw. Both values
+> carry the Rule 6 TODO. The draw order is in `MaterialSoundBank::synthesize`'s doc.
 
 Two algorithmic models, selected per material by the bank (§6). Both are **pure
 functions** that fill an `int16` PCM span; **runtime, per strike**, synthesised

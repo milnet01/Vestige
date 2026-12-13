@@ -7,6 +7,7 @@
 #include "utils/json_number.h"
 
 #include "audio/procedural/audio_curves.h"
+#include "core/logger.h"
 #include "utils/json_size_cap.h"
 
 #include <nlohmann/json.hpp>
@@ -66,7 +67,11 @@ MaterialSoundDef parseEntry(const nlohmann::json& j)
                 Mode mode;
                 mode.freqHz = JsonNumber::valueOr(m, "f", 0.0f);
                 mode.decay  = JsonNumber::valueOr(m, "d", 0.0f);
-                mode.gain   = JsonNumber::valueOr(m, "g", 0.0f);
+                // Bounded: the §5a brightness tilt multiplies a gain by up to
+                // 10, so a gain near FLT_MAX would overflow to infinity.
+                constexpr float kMaxModeGain = 1.0e3f;
+                mode.gain   = std::clamp(JsonNumber::valueOr(m, "g", 0.0f),
+                                         -kMaxModeGain, kMaxModeGain);
                 d.modes.push_back(mode);
             }
         }
@@ -86,7 +91,9 @@ MaterialSoundDef parseEntry(const nlohmann::json& j)
 }
 
 /// @brief Applies a parsed `materials` object onto @a defs. Shared by the file
-///        and string load paths.
+///        and string load paths. All or nothing: entries are parsed into a copy,
+///        which replaces @a defs only when every entry parsed. A value of the
+///        wrong type (nlohmann throws `type_error`) rejects the whole document.
 bool applyDoc(const nlohmann::json& doc,
               std::array<MaterialSoundDef, kSurfaceMaterialCount>& defs)
 {
@@ -99,15 +106,69 @@ bool applyDoc(const nlohmann::json& doc,
     {
         return false;
     }
-    for (const auto& [name, entry] : materials->items())
+    std::array<MaterialSoundDef, kSurfaceMaterialCount> parsed = defs;
+    try
     {
-        SurfaceMaterial mat;
-        if (parseMaterialName(name, mat) && entry.is_object())
+        for (const auto& [name, entry] : materials->items())
         {
-            defs[static_cast<std::size_t>(mat)] = parseEntry(entry);
+            SurfaceMaterial mat;
+            if (parseMaterialName(name, mat) && entry.is_object())
+            {
+                parsed[static_cast<std::size_t>(mat)] = parseEntry(entry);
+            }
         }
     }
+    catch (const nlohmann::json::exception& e)
+    {
+        Logger::warning(std::string("MaterialSoundBank: bank rejected, keeping the current one: ")
+                        + e.what());
+        return false;
+    }
+    defs = std::move(parsed);
     return true;
+}
+
+/// @brief The modes one modal strike plays (§5a): the bank's first kMaxModes
+///        modes, tilted toward the higher modes by impact @a energy (in [0, 1])
+///        and each varied a little. Draws two uniforms per mode, in bank order:
+///        the mode's gain factor, then its decay factor.
+std::vector<Mode> shapeModes(const std::vector<Mode>& bankModes, float energy,
+                             const std::function<float()>& sample)
+{
+    // Per-strike spread of each mode's gain and decay: §5a's "±few %".
+    // TODO: revisit via Formula Workbench
+    constexpr float kModeJitterFraction = 0.05f;
+    // Brightness tilt: g_i *= (f_i / f_lowest)^(kBrightnessTilt * energy), so at
+    // full energy a mode an octave above the lowest gains x2^0.5.
+    // TODO: revisit via Formula Workbench
+    constexpr float kBrightnessTilt = 0.5f;
+    // Caps the frequency ratio so a file's extreme mode frequency cannot make
+    // the tilt factor infinite.
+    constexpr float kMaxTiltRatio = 100.0f;
+
+    const std::size_t used = std::min(bankModes.size(), static_cast<std::size_t>(kMaxModes));
+    std::vector<Mode> modes(bankModes.begin(), bankModes.begin() + static_cast<std::ptrdiff_t>(used));
+
+    float lowestHz = 0.0f;
+    for (const Mode& m : modes)
+    {
+        if (m.freqHz > 0.0f && (lowestHz == 0.0f || m.freqHz < lowestHz))
+        {
+            lowestHz = m.freqHz;
+        }
+    }
+
+    const float tilt = kBrightnessTilt * energy;
+    for (Mode& m : modes)
+    {
+        if (lowestHz > 0.0f && m.freqHz > 0.0f)
+        {
+            m.gain *= std::pow(std::min(m.freqHz / lowestHz, kMaxTiltRatio), tilt);
+        }
+        m.gain  *= 1.0f + (sample() * 2.0f - 1.0f) * kModeJitterFraction;
+        m.decay *= 1.0f + (sample() * 2.0f - 1.0f) * kModeJitterFraction;
+    }
+    return modes;
 }
 
 }  // namespace
@@ -150,7 +211,7 @@ bool MaterialSoundBank::loadFromString(const std::string& json)
 const MaterialSoundDef& MaterialSoundBank::defFor(SurfaceMaterial material) const
 {
     const auto idx = static_cast<std::size_t>(material);
-    return m_defs[std::min(idx, kSurfaceMaterialCount - 1)];
+    return m_defs[idx < kSurfaceMaterialCount ? idx : static_cast<std::size_t>(SurfaceMaterial::Default)];
 }
 
 std::size_t MaterialSoundBank::synthesize(SurfaceMaterial material, float approachSpeed,
@@ -164,13 +225,13 @@ std::size_t MaterialSoundBank::synthesize(SurfaceMaterial material, float approa
     if (d.model == SynthModel::Modal)
     {
         ModalStrike s;
-        s.modes      = d.modes;
         s.durSec     = durSec;
-        // Draw order is fixed (pitch then gain) so a seeded emitter replays
-        // identically — the PCM-shape tests rely on it.
+        // Draw order is fixed so a seeded emitter replays identically: pitch,
+        // then gain, then two per used mode (see shapeModes).
+        const float energy = impactLoudnessGain(approachSpeed);
         s.pitchScale = jitterPitch(impactPitchScale(approachSpeed), d.pitchJitterCents, sample);
-        s.energyGain = std::clamp(
-            jitterGain(impactLoudnessGain(approachSpeed), d.gainJitterDb, sample), 0.0f, 1.0f);
+        s.energyGain = std::clamp(jitterGain(energy, d.gainJitterDb, sample), 0.0f, 1.0f);
+        s.modes      = shapeModes(d.modes, energy, sample);
         return synthesizeModal(s, out);
     }
 
