@@ -5,6 +5,8 @@
 /// @brief The editor's per-entity Mute and Solo switches for audio sources.
 #pragma once
 
+#include "audio/audio_source_state.h"
+
 #include <cstdint>
 #include <iterator>
 #include <unordered_set>
@@ -14,10 +16,12 @@ namespace Vestige
 
 /// @brief Which entities' audio sources are muted or soloed.
 ///
-/// `AudioSystem` owns one and multiplies each auto-played source's output
-/// gain by `gainMultiplier`; the Audio panel's Mute and Solo checkboxes write
-/// to it. Like the bus solo (`busSoloMultiplier`), it applies only where the
-/// gain is uploaded to OpenAL, so eviction and occlusion stay unaware of it.
+/// `AudioSystem` owns one and folds it into each auto-played source's
+/// composed state with `foldInto`; the Audio panel's Mute and Solo
+/// checkboxes write to it. Solo, like the bus solo (`busSoloMultiplier`),
+/// reaches only the gain uploaded to OpenAL, so eviction and occlusion stay
+/// unaware of it. Mute also zeroes the source's eviction gain
+/// (`audibleGain`): a muted source is the first worth evicting.
 ///
 /// Kept free of OpenAL and the scene so it can be tested without an audio
 /// device.
@@ -49,6 +53,19 @@ public:
         if (isMuted(entityId)) return 0.0f;
         if (anySoloed() && !isSoloed(entityId)) return 0.0f;
         return 1.0f;
+    }
+
+    /// @brief Folds this source's switches into its composed state: mute and
+    ///        solo into the uploaded `gain`, mute alone into `audibleGain`.
+    ///        Solo is a listening aid, so a source silenced only by another's
+    ///        solo still scores for eviction at what it would play at.
+    void foldInto(std::uint32_t entityId, AudioSourceAlState& state) const
+    {
+        state.gain *= gainMultiplier(entityId);
+        if (isMuted(entityId))
+        {
+            state.audibleGain = 0.0f;
+        }
     }
 
     /// @brief Drops every entity for which `isGone(id)` is true. A soloed

@@ -38,6 +38,11 @@ struct AudioSourceAlState
     glm::vec3 velocity      = glm::vec3(0.0f); ///< AL_VELOCITY (m/s).
     float     pitch         = 1.0f;            ///< AL_PITCH.
     float     gain          = 1.0f;            ///< AL_GAIN (final composed).
+    /// `gain` without the editor's bus-solo gate: what the listener hears,
+    /// before OpenAL's distance attenuation of a spatial source. The engine's
+    /// eviction score reads it; soloing a bus must not change which voices
+    /// are evicted (AX12 INV-4). Not uploaded.
+    float     audibleGain   = 1.0f;
 
     /// @name Attenuation
     /// @{
@@ -120,8 +125,10 @@ struct AudioSourceAlState
 ///   - `Full` — no change (the default; pre-AX5 behaviour).
 ///   - `CheapSpatial` — skip the per-source low-pass (`lowPassGainHf` →
 ///     1.0); keep 3D + distance gain.
-///   - `Drop2D` — collapse to 2D (`spatial` → false) at the attenuated
-///     gain; no low-pass.
+///   - `Drop2D` — collapse to 2D (`spatial` → false) with the distance
+///     curve's gain folded into `gain` (centred on the listener, it gets
+///     full gain from OpenAL's curve);
+///     no low-pass.
 ///   - `Mute` — gain → 0 (the source is kept alive by the apply layer).
 ///
 /// AX9 adds a trailing, defaulted `loudnessMakeup` — the per-clip linear

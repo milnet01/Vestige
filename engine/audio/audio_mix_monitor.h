@@ -54,6 +54,23 @@ struct MixSubmission
 void accumulateBusFrame(const std::vector<MixSubmission>& subs,
                         std::vector<float>& out);
 
+/// @brief Read-only view of a bus's content ring, oldest → newest. Valid until
+///        the next `flushFrame` or `setActive`.
+struct MixMonitorRing
+{
+    const float* first = nullptr;
+    std::size_t  count = 0;
+
+    const float* data() const { return first; }
+    std::size_t  size() const { return count; }
+    bool         empty() const { return count == 0; }
+    const float* begin() const { return first; }
+    const float* end() const { return first + count; }
+    float        operator[](std::size_t i) const { return first[i]; }
+    float        front() const { return first[0]; }
+    float        back() const { return first[count - 1]; }
+};
+
 /// @brief Per-bus producer-push monitor. Owned by `AudioEngine`; active only
 ///        while the editor Debug tab is shown.
 class AudioMixMonitor
@@ -77,7 +94,7 @@ public:
     void flushFrame();
 
     /// @brief The bus's rolling content ring (oldest → newest), up to capacity.
-    const std::vector<float>& ring(AudioBus bus) const;
+    MixMonitorRing ring(AudioBus bus) const;
     /// @brief Most-recent submit rate for the bus (Hz), 0 if never submitted.
     int rateHz(AudioBus bus) const;
     /// @brief Did the bus receive a submit in the most recently flushed frame?
@@ -88,10 +105,22 @@ private:
     {
         std::vector<float> pending;          ///< this frame's summed submissions
         bool               pendingUsed = false;
-        std::vector<float> content;          ///< rolling ring, trimmed to capacity
+        /// Circular store of the newest samples, kept twice: sample i sits at
+        /// i and i + capacity, so the newest `count` samples always lie in
+        /// one contiguous run and `ring` reads them without a copy.
+        std::vector<float> store;
+        std::size_t        capacity = 0;
+        std::size_t        next = 0;    ///< write index in [0, capacity)
+        std::size_t        count = 0;   ///< samples held, at most capacity
         int                rate = 0;
         bool               hadRecentSignal = false;
     };
+
+    /// @brief Appends @a n samples to the bus's circular store, resizing it to
+    ///        @a capacity first (keeping the newest samples) if that changed.
+    static void appendToStore(BusState& b, const float* s, std::size_t n,
+                              std::size_t capacity);
+    static MixMonitorRing view(const BusState& b);
 
     std::size_t index(AudioBus bus) const { return static_cast<std::size_t>(bus); }
 

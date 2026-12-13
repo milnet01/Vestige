@@ -18,9 +18,11 @@
 ///   vLs = listener velocity projected onto the unit vector
 ///         pointing from source to listener
 ///   vSs = source velocity projected onto that same vector
-///   vLs, vSs are each clamped to [−SS/DF, SS/DF] to prevent the
-///   formula's denominator (or numerator) going non-positive when an
-///   endpoint travels at or past the speed of sound.
+///   vLs, vSs are each clamped from above to SS/DF (no lower clamp, as
+///   in the spec) to keep the denominator and numerator positive when an
+///   endpoint travels at or past the speed of sound. At the limit OpenAL
+///   Soft plays pitch 0 or infinity; this function stops just short of
+///   it and returns a tiny or large finite ratio.
 ///
 /// The sign convention: a positive vLs means the listener is moving
 /// *away* from the source (same direction as source→listener), which
@@ -28,18 +30,17 @@
 /// means the source is moving *toward* the listener, which *raises*
 /// the pitch (denominator shrinks).
 ///
-/// This module is pure-function. The engine consults
-/// `computeDopplerPitchRatio` for CPU-side pitch decisions (editor
-/// preview, virtual-voice priority); OpenAL evaluates the same
-/// formula natively for playback when `AL_VELOCITY` is set on the
-/// listener and on each source. The two implementations must agree —
-/// enforced by the unit tests in `test_audio_doppler.cpp`.
+/// This module is pure-function. OpenAL evaluates the formula natively
+/// for playback from the `AL_VELOCITY` set on the listener and on each
+/// source; no engine code calls `computeDopplerPitchRatio`. It is the
+/// reference the unit tests in `test_audio_doppler.cpp` check the
+/// formula against.
 ///
 /// Reference: OpenAL 1.1 Specification §3.5 ("Doppler Shift") and
 /// OpenAL Soft Programmer's Guide §5.4. The formula is canonical
 /// textbook — no coefficients to fit — so the engine-wide Formula
 /// Workbench rule (author via fit + export) does not apply. See
-/// CLAUDE.md Rule 11 note.
+/// CLAUDE.md rule 6.
 #pragma once
 
 #include <glm/glm.hpp>
@@ -85,10 +86,11 @@ struct DopplerParams
 ///        the active camera / player head).
 /// @param listenerVelocity Listener velocity (m/s).
 /// @returns A strictly positive ratio f' / f. Values > 1 raise pitch
-///          (approach), < 1 lower it (recede). Returns 1.0 when
-///          `dopplerFactor == 0`, when source and listener are
-///          co-located (no well-defined axis), or when both
-///          velocities are zero.
+///          (approach), < 1 lower it (recede), held within the float
+///          range for extreme speeds. Returns 1.0 when
+///          `dopplerFactor == 0`, when any input is not finite, when
+///          source and listener are co-located (no well-defined axis),
+///          or when both velocities are zero.
 float computeDopplerPitchRatio(const DopplerParams& params,
                                const glm::vec3& sourcePosition,
                                const glm::vec3& sourceVelocity,

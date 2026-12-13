@@ -88,6 +88,11 @@ public:
     /// that eviction handed to another sound is left playing.
     void releaseSources(const std::function<bool(std::uint32_t)>& isGone);
 
+    /// @brief `releaseSources` for every tracked entity that has left
+    ///        @a scene or lost its `AudioSourceComponent`. `update` calls
+    ///        it each frame.
+    void releaseSourcesGoneFrom(Scene& scene);
+
     /// @brief Per-entity Mute and Solo, applied to each auto-played source's
     ///        output gain every frame. The Audio panel writes to it.
     AudioSourceMuteSolo& sourceMuteSolo() { return m_sourceMuteSolo; }

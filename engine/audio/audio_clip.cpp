@@ -78,6 +78,34 @@ bool decodeCapped(uint32_t channels, std::vector<int16_t>& out, uint64_t& frames
     }
 }
 
+/// 3D_E-1258 — Vorbis (Vorbis I spec §4.3.9) orders 5.1 as FL FC FR BL BR LFE and 7.1 as
+/// FL FC FR SL SR BL BR LFE; OpenAL's AL_FORMAT_51CHN16 / 71CHN16 want
+/// FL FR FC LFE BL BR (SL SR), the WAV order dr_wav and dr_flac already give.
+/// stb_vorbis does not reorder, so a 6- or 8-channel OGG is put in OpenAL's
+/// order here. Other counts are the same in both (mono, stereo) or not a
+/// speaker layout (4 is played as ambisonics).
+void vorbisToOpenAlOrder(std::vector<int16_t>& pcm, uint32_t channels)
+{
+    // kFrom[c]: the Vorbis channel that becomes OpenAL channel c.
+    static constexpr uint32_t kFrom51[6] = {0, 2, 1, 5, 3, 4};
+    static constexpr uint32_t kFrom71[8] = {0, 2, 1, 7, 5, 6, 3, 4};
+    const uint32_t* from = channels == 6 ? kFrom51 : channels == 8 ? kFrom71 : nullptr;
+    if (from == nullptr)
+    {
+        return;
+    }
+    int16_t frame[8];
+    for (std::size_t base = 0; base + channels <= pcm.size(); base += channels)
+    {
+        std::copy(pcm.begin() + static_cast<std::ptrdiff_t>(base),
+                  pcm.begin() + static_cast<std::ptrdiff_t>(base + channels), frame);
+        for (uint32_t c = 0; c < channels; ++c)
+        {
+            pcm[base + c] = frame[from[c]];
+        }
+    }
+}
+
 }  // namespace
 
 float AudioClip::getDurationSeconds() const
@@ -161,6 +189,13 @@ std::optional<AudioClip> AudioClip::loadFromFile(const std::string& filePath)
         return std::nullopt;
     }
 
+    // 3D_E-1258 — a clip that decoded no frames would play nothing.
+    if (clip && clip->getFrameCount() == 0)
+    {
+        Logger::error("[AudioClip] No audio frames decoded: " + Logger::fileNameForLog(filePath));
+        return std::nullopt;
+    }
+
     // 3D_E-0743 — refuse a channel layout nothing can play, rather than
     // upload it in the wrong format and play noise.
     if (clip && alFormatForChannels(clip->getChannels()) == 0)
@@ -206,9 +241,15 @@ std::optional<AudioClip> AudioClip::loadWav(const std::string& filePath)
         &wav, totalFrames, clip.m_samples.data());
     drwav_uninit(&wav);
 
+    // The header's length can overstate the data (a Wave64 "fact" chunk does;
+    // dr_wav trims only a RIFF data chunk to the file). Keep what was read so
+    // no zero-filled tail plays as silence or skews the loudness reading.
     if (framesRead != totalFrames)
     {
         Logger::warning("[AudioClip] WAV partial read: " + Logger::fileNameForLog(filePath));
+        clip.m_frameCount = framesRead;
+        clip.m_samples.resize(static_cast<size_t>(framesRead) * static_cast<size_t>(channels));
+        clip.m_samples.shrink_to_fit();
     }
 
     Logger::info("[AudioClip] Loaded WAV: " + Logger::fileNameForLog(filePath) +
@@ -346,6 +387,7 @@ std::optional<AudioClip> AudioClip::loadOgg(const std::string& filePath)
     }
     clip.m_channels = channels;
     clip.m_sampleRate = sampleRate;
+    vorbisToOpenAlOrder(clip.m_samples, channels);
 
     Logger::info("[AudioClip] Loaded OGG: " + Logger::fileNameForLog(filePath) +
                  " (" + std::to_string(channels) + "ch, " +

@@ -17,6 +17,8 @@ AudioOcclusionMaterial occlusionMaterialFor(AudioOcclusionMaterialPreset preset)
     // Metal / Water interpolating. Values intentionally exaggerated
     // over laboratory measurements so differences stay audible
     // without pushing source gains into the headroom.
+    // TODO: revisit via Formula Workbench — hand-picked, with no measured
+    // transmission / low-pass data behind them.
     switch (preset)
     {
         case AudioOcclusionMaterialPreset::Air:      return {1.00f, 0.00f};

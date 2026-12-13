@@ -509,8 +509,9 @@ public:
     /// @brief Per-frame sweep that (a) releases sources whose
     ///        OpenAL state has drifted to `AL_STOPPED` and (b)
     ///        re-uploads the composed `master × bus × sourceVolume`
-    ///        gain for every still-playing registered source. Uses
-    ///        the most-recent `setMixerSnapshot` value.
+    ///        gain for every still-playing registered source, except a
+    ///        component-driven one (`applySourceState` owns its gain).
+    ///        Uses the most-recent `setMixerSnapshot` value.
     ///
     /// Safe to call when the engine is unavailable — short-circuits
     /// to a no-op. Safe to call when no sources are live — iterates
@@ -519,8 +520,10 @@ public:
 
     /// @brief Sets the engine-wide distance-attenuation model.
     ///
-    /// Every playing source follows this curve; per-source
-    /// `AttenuationParams` tune it. Defaults to `InverseDistance`
+    /// Every playing source follows this curve, except one driven by an
+    /// `AudioSourceComponent`, which keeps the component's own
+    /// `attenuationModel`; per-source `AttenuationParams` tune it.
+    /// Defaults to `InverseDistance`
     /// (matches OpenAL's own default + the engine's Phase 9C
     /// behaviour, so adopting this API is non-breaking).
     void setDistanceModel(AttenuationModel model);
@@ -873,6 +876,11 @@ private:
     unsigned int prepareFilePlayback(const std::string& filePath, float volume,
                                      bool loop, AudioBus bus, SoundPriority priority);
 
+    /// @brief Records a voice placed in the world (position and attenuation,
+    ///        under the engine-wide model) for the eviction score.
+    void recordPlacement(unsigned int source, const glm::vec3& position,
+                         const AttenuationParams& params);
+
     /// @brief Records the source's mix, attaches @a buffer and resets the
     ///        source: gain from the mixer, looping, velocity zero. The
     ///        caller sets position and attenuation, then plays it.
@@ -892,6 +900,9 @@ private:
     AttenuationModel m_distanceModel = AttenuationModel::InverseDistance;
     DopplerParams m_doppler{};
     glm::vec3 m_listenerVelocity{0.0f};
+    /// Last position given to `updateListener`; the eviction score measures
+    /// each voice's distance from it.
+    glm::vec3 m_listenerPosition{0.0f};
     HrtfSettings m_hrtf{};
     AudioOutputLayout m_outputLayout = AudioOutputLayout::Auto;  ///< AX8 speaker layout.
 
@@ -1005,6 +1016,22 @@ private:
         /// 3D_E-S0016 — the clip's loudness makeup, already folded into
         /// `sourceVolume`; `setSourceVolume` applies it again.
         float         makeup       = 1.0f;
+        /// What the eviction score needs to tell a voice the listener can
+        /// hear from a faint one: where a positioned voice is and the curve
+        /// OpenAL attenuates it with. A voice not positioned in the world
+        /// has no distance attenuation.
+        bool             positioned    = false;
+        glm::vec3        position{0.0f};
+        AttenuationModel model         = AttenuationModel::InverseDistance;
+        AttenuationParams attenuation{};
+        /// Set by `applySourceState`: the voice is driven by a component,
+        /// whose composed state owns its gain and curve. `updateGains` and
+        /// `setDistanceModel` leave it alone, and eviction scores
+        /// `audibleGain` (occlusion, volume, LOD tier and the editor's
+        /// per-source mute, but no bus or per-source solo) in place of the
+        /// bus/volume mix.
+        bool             componentDriven = false;
+        float            audibleGain     = 1.0f;
     };
     std::unordered_map<unsigned int, SourceMix> m_livePlaybacks;
     /// Phase 10.9 W7 — pointer to the engine-owned mixer, not a per-frame

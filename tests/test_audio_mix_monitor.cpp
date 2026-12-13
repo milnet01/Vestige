@@ -184,3 +184,94 @@ TEST(AudioMixMonitor, MostRecentRateWins)
     mon.flushFrame();
     EXPECT_EQ(mon.rateHz(AudioBus::Music), 48000);
 }
+
+// 3D_E-1258 — the ring's order and content: oldest → newest, the newest
+// capacity samples, across wraps and size changes.
+namespace
+{
+
+std::size_t capacityAt(int rate)
+{
+    return kMixMonitorWindow + static_cast<std::size_t>(kMixMonitorHistorySeconds * rate);
+}
+
+/// Submits @a n consecutive values starting at @a next and flushes.
+void pushRamp(AudioMixMonitor& mon, float& next, std::size_t n, int rate)
+{
+    std::vector<float> block(n);
+    for (float& v : block)
+    {
+        v = next;
+        next += 1.0f;
+    }
+    mon.submit(AudioBus::Music, block.data(), block.size(), 1.0f, rate);
+    mon.flushFrame();
+}
+
+/// The ring must hold exactly the @a count newest values, ending at next - 1.
+void expectNewest(const MixMonitorRing& ring, float next, std::size_t count)
+{
+    ASSERT_EQ(ring.size(), count);
+    for (std::size_t i = 0; i < ring.size(); ++i)
+    {
+        ASSERT_FLOAT_EQ(ring[i], next - static_cast<float>(count - i)) << "at " << i;
+    }
+}
+
+}  // namespace
+
+TEST(AudioMixMonitor, RingHoldsTheNewestSamplesInOrderAcrossWraps)
+{
+    AudioMixMonitor mon;
+    mon.setActive(true);
+    float next = 0.0f;
+    pushRamp(mon, next, 1000, 16000);  // first flush sizes the ring from nothing
+    expectNewest(mon.ring(AudioBus::Music), next, 1000);
+    for (int frame = 0; frame < 99; ++frame)
+    {
+        pushRamp(mon, next, 1000, 16000);
+    }
+    expectNewest(mon.ring(AudioBus::Music), next, capacityAt(16000));
+}
+
+TEST(AudioMixMonitor, RingKeepsTheNewestWhenTheRateDrops)
+{
+    AudioMixMonitor mon;
+    mon.setActive(true);
+    float next = 0.0f;
+    for (int frame = 0; frame < 50; ++frame)
+    {
+        pushRamp(mon, next, 1000, 16000);
+    }
+    pushRamp(mon, next, 1000, 8000);
+    expectNewest(mon.ring(AudioBus::Music), next, capacityAt(8000));
+}
+
+TEST(AudioMixMonitor, RingGrowsWhenTheRateRises)
+{
+    AudioMixMonitor mon;
+    mon.setActive(true);
+    float next = 0.0f;
+    for (int frame = 0; frame < 30; ++frame)
+    {
+        pushRamp(mon, next, 1000, 8000);  // full: wrapped many times
+    }
+    const std::size_t held = capacityAt(8000);
+    pushRamp(mon, next, 1000, 16000);  // larger: keeps all it had, then fills
+    expectNewest(mon.ring(AudioBus::Music), next, held + 1000);
+    for (int frame = 0; frame < 40; ++frame)
+    {
+        pushRamp(mon, next, 1000, 16000);
+    }
+    expectNewest(mon.ring(AudioBus::Music), next, capacityAt(16000));
+}
+
+TEST(AudioMixMonitor, BlockLargerThanTheRingKeepsItsNewestPart)
+{
+    AudioMixMonitor mon;
+    mon.setActive(true);
+    float next = 0.0f;
+    pushRamp(mon, next, 700, 8000);
+    pushRamp(mon, next, capacityAt(8000) + 500, 8000);
+    expectNewest(mon.ring(AudioBus::Music), next, capacityAt(8000));
+}

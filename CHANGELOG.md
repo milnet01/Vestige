@@ -92,6 +92,25 @@ may change any interface without notice.
   objects**: before, it ran before they were built and baked an empty room
   (3D_E-1257).
 
+- **When every sound channel is busy, the faintest sound makes way**:
+  distance, walls, muting and level of detail now count when choosing
+  which playing sound to stop, and age only breaks near-ties (3D_E-1257).
+- **A far sound simplified to 2D for speed keeps its distance fade**;
+  it played louder before (3D_E-1257).
+- **Muffled and muted sounds no longer flicker to full volume for a
+  moment each frame** (3D_E-1257).
+- **A sound stops when its entity loses its audio component**, instead
+  of playing on with no way to change its volume (3D_E-1257).
+- **Surround (7.1) and ambisonic files get a correct loudness level**
+  (3D_E-1257, C-204), and **surround OGG files play from the right
+  speakers** (3D_E-1258).
+- **A cut-short or empty sound file no longer plays silence**: the
+  missing tail is dropped, and a file with no sound is refused
+  (3D_E-1258, C-401).
+- **Doppler pitch follows OpenAL's own limits** (3D_E-1258, C-403).
+- **The editor's mixer monitor no longer shifts its whole history every
+  block**: about 8x cheaper per frame (3D_E-1258, C-613).
+
 ### 2026-12-11 Fixed — renderer and shader review findings, part 1 (review 2026-12-03, batch 7)
 
 - **Tree leaves no longer glow from behind after the sun has set**, as

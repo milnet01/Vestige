@@ -56,12 +56,12 @@ AudioSourceAlState composeAudioSourceAlState(
     const float volumeAfterOcclusion =
         std::max(0.0f, std::min(1.0f, comp.volume * occlusion)) * loudnessMakeup;
 
-    state.gain = resolveSourceGain(
+    state.audibleGain = resolveSourceGain(
         mixer, comp.bus, volumeAfterOcclusion, duckingGain);
     // AX12: fold the editor solo gate into the spatial output gain (uploaded by
-    // applySourceState). Binary {0,1}; resolveSourceGain itself is untouched so
-    // the eviction/occlusion callers stay solo-agnostic.
-    state.gain *= busSoloMultiplier(mixer, comp.bus);
+    // applySourceState). Binary {0,1}; `audibleGain` leaves it out so the
+    // eviction score stays solo-agnostic.
+    state.gain = state.audibleGain * busSoloMultiplier(mixer, comp.bus);
 
     // AX6 — per-source high-frequency damping. Two independent terms,
     // combined multiplicatively in the linear HF-gain domain:
@@ -103,13 +103,29 @@ AudioSourceAlState composeAudioSourceAlState(
             state.lowPassGainHf = 1.0f;  // skip the per-source low-pass
             break;
         case AudioLodTier::Drop2D:
+        {
             state.spatial       = false;  // collapse to head-relative 2D
             state.lowPassGainHf = 1.0f;
             state.reverbSend    = 0.0f;
+            // The source is centred on the listener (below), at distance 0,
+            // where OpenAL's curve gives full gain; so the curve's gain at the
+            // real distance is folded in here (AX5 design: 2D "at attenuated
+            // gain"), or a demoted far source would get louder.
+            AttenuationParams params;
+            params.referenceDistance = comp.minDistance;
+            params.maxDistance       = comp.maxDistance;
+            params.rolloffFactor     = comp.rolloffFactor;
+            const float curve = computeAttenuation(
+                comp.attenuationModel, params,
+                glm::length(entityPosition - listenerPosition));
+            state.gain        *= curve;
+            state.audibleGain *= curve;
             break;
+        }
         case AudioLodTier::Mute:
-            state.gain       = 0.0f;
-            state.reverbSend = 0.0f;
+            state.gain        = 0.0f;
+            state.audibleGain = 0.0f;
+            state.reverbSend  = 0.0f;
             break;
     }
 

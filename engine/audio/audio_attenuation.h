@@ -10,8 +10,8 @@
 /// ambient / music / UI sounds:
 ///
 ///   - Linear            →  AL_LINEAR_DISTANCE_CLAMPED
-///                         gain = clamp01((maxDist - d)
-///                                         / (maxDist - refDist))
+///                         gain = clamp01(1 - rolloff * (d - refDist)
+///                                            / (maxDist - refDist))
 ///   - Inverse distance  →  AL_INVERSE_DISTANCE_CLAMPED
 ///                         gain = refDist /
 ///                                (refDist + rolloff * (d - refDist))
@@ -20,16 +20,16 @@
 ///
 /// The module is pure-function: `alDistanceModelFor(model)` tells OpenAL
 /// which built-in curve to evaluate for native playback, and
-/// `computeAttenuation` reproduces the same math on the CPU. Only the tests
-/// call `computeAttenuation` today; no production code does. OpenAL's own math and this
-/// module's math must agree at source positions — enforced by the
-/// tests in `test_audio_attenuation.cpp`.
+/// `computeAttenuation` reproduces the same math on the CPU, which
+/// `AudioEngine::acquireSource` reads to score voices for eviction.
+/// The tests in `test_audio_attenuation.cpp` check it against the
+/// OpenAL 1.1 formulas above.
 ///
 /// Reference: OpenAL 1.1 Specification §3.4 ("Attenuation by
 /// Distance") and OpenAL Soft Programmer's Guide §5.3. The canonical
 /// formulas are textbook; they have no coefficients to fit, so the
 /// engine-wide Formula Workbench rule (author via fit + export)
-/// doesn't apply here — see CLAUDE.md Rule 11 note.
+/// doesn't apply here — see CLAUDE.md rule 6.
 #pragma once
 
 namespace Vestige

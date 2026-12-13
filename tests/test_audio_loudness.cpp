@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <vector>
 
@@ -132,6 +133,73 @@ TEST(AudioLoudness, SilentAndEmptyInputAreGated)
               kLoudnessSilenceGateLufs);
     EXPECT_EQ(integratedLoudnessLufs(silence.data(), 0, 2, 48000),
               kLoudnessSilenceGateLufs);
+}
+
+// 3D_E-1257 — the channel weights follow the layout. libebur128's default map
+// reads 4 channels as L/R/Ls/Rs and leaves 7.1's side pair (indices 6-7)
+// unused; BS.1770-4 weights a channel at ±60..120° by 1.41 (+1.5 dB) and
+// one behind that (7.1's back pair, ±150°) by 1.0.
+namespace
+{
+/// @brief A 1 kHz sine of amplitude @a amp on the channels in @a active of
+///        an @a channels-channel interleaved int16 clip; the rest are silent.
+std::vector<int16_t> makeChannelSine(float amp, int channels,
+                                     std::initializer_list<int> active,
+                                     int seconds = 2, int rate = 48000)
+{
+    const int frames = rate * seconds;
+    std::vector<int16_t> pcm(static_cast<std::size_t>(frames) * static_cast<std::size_t>(channels), 0);
+    for (int i = 0; i < frames; ++i)
+    {
+        const double t = static_cast<double>(i) / rate;
+        const double s = std::sin(2.0 * kPi * 1000.0 * t) * static_cast<double>(amp);
+        const auto v = static_cast<int16_t>(std::lround(s * 32767.0));
+        for (const int c : active)
+        {
+            pcm[static_cast<std::size_t>(i) * static_cast<std::size_t>(channels)
+                + static_cast<std::size_t>(c)] = v;
+        }
+    }
+    return pcm;
+}
+
+float measure(const std::vector<int16_t>& pcm, int channels)
+{
+    return integratedLoudnessLufs(pcm.data(), pcm.size() / static_cast<std::size_t>(channels),
+                                  channels, 48000);
+}
+} // namespace
+
+TEST(AudioLoudness, SevenOneSidePairIsMeasuredWithItsSurroundWeight)
+{
+    // 7.1 in OpenAL order: FL FR FC LFE BL BR SL SR.
+    const float front = measure(makeChannelSine(0.25f, 8, {0, 1}), 8);
+    const float sides = measure(makeChannelSine(0.25f, 8, {6, 7}), 8);
+    ASSERT_GT(sides, kLoudnessSilenceGateLufs) << "the side pair was not measured";
+    EXPECT_NEAR(sides - front, 1.5f, 0.1f);
+}
+
+TEST(AudioLoudness, SevenOneBackPairWeighsLikeTheFront)
+{
+    const float front = measure(makeChannelSine(0.25f, 8, {0, 1}), 8);
+    const float back  = measure(makeChannelSine(0.25f, 8, {4, 5}), 8);
+    EXPECT_NEAR(back - front, 0.0f, 0.1f);
+}
+
+TEST(AudioLoudness, FiveOneSurroundPairKeepsItsSurroundWeight)
+{
+    // 5.1 in OpenAL order: FL FR FC LFE SL SR.
+    const float front    = measure(makeChannelSine(0.25f, 6, {0, 1}), 6);
+    const float surround = measure(makeChannelSine(0.25f, 6, {4, 5}), 6);
+    EXPECT_NEAR(surround - front, 1.5f, 0.1f);
+}
+
+TEST(AudioLoudness, AmbisonicClipIsNotMeasured)
+{
+    // A 4-channel clip is first-order ambisonics (ACN W Y Z X): sound-field
+    // components, not speaker feeds, so BS.1770 gives it no weighting.
+    const auto pcm = makeChannelSine(0.5f, 4, {0, 1, 2, 3});
+    EXPECT_EQ(measure(pcm, 4), kLoudnessSilenceGateLufs);
 }
 
 // ---------------------------------------------------------------------------

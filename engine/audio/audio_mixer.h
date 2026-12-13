@@ -195,12 +195,14 @@ void updateDucking(DuckingState& state,
 
 // ----- Voice eviction -------------------------------------------
 
-/// @brief Candidate voice for eviction scoring. `effectiveGain`
-///        accounts for distance attenuation, occlusion, and bus
-///        mix so a source playing silently drops before a louder
-///        equal-priority neighbour. `ageSeconds` is how long the
-///        voice has been playing — older ties evict first (newer
-///        sounds are usually more important to the moment).
+/// @brief Candidate voice for eviction scoring. `effectiveGain` is what
+///        the listener hears of the voice: its mix gain, distance
+///        attenuation (`computeAttenuation`) and, for a component-driven
+///        voice, occlusion, volume and LOD tier, so a source playing
+///        silently drops before a louder equal-priority neighbour.
+///        `ageSeconds` is how long the voice has been playing — of two
+///        voices about as loud, the older goes first (newer sounds are
+///        usually more important to the moment).
 struct VoiceCandidate
 {
     SoundPriority priority      = SoundPriority::Normal;
@@ -208,14 +210,25 @@ struct VoiceCandidate
     float         ageSeconds    = 0.0f;
 };
 
-/// @brief Composite score — higher = more worth keeping. Equal to
-///        `priorityRank * 1000 + effectiveGain * 10 - min(ageSeconds, 100)`,
-///        chosen so priority is the dominant axis and age is a
-///        tiebreaker rather than a primary driver. Age is capped so even
-///        the oldest voice cannot fall below the next rank down.
 /// @brief Age beyond this adds nothing to a voice's eviction score.
 inline constexpr float MAX_SCORED_AGE_SECONDS = 100.0f;
 
+/// @brief Weight of a voice's gain (0..1) in its keep-score.
+/// TODO: revisit via Formula Workbench — hand-picked so audibility, not age,
+/// decides within a tier; no listening-test data behind it.
+inline constexpr float EVICTION_GAIN_WEIGHT = 100.0f;
+
+/// @brief Keep-score lost per second of age, up to `MAX_SCORED_AGE_SECONDS`.
+/// TODO: revisit via Formula Workbench — hand-picked: the oldest voice loses
+/// as much as a 0.1 drop in gain, so age only separates voices about as loud.
+inline constexpr float EVICTION_AGE_WEIGHT_PER_SECOND = 0.1f;
+
+/// @brief Composite score — higher = more worth keeping. Equal to
+///        `priorityRank * 1000 + effectiveGain * EVICTION_GAIN_WEIGHT
+///        - min(ageSeconds, MAX_SCORED_AGE_SECONDS) * EVICTION_AGE_WEIGHT_PER_SECOND`.
+///        Priority is the dominant axis (gain and age together span at
+///        most 110, under one rank); within a tier audibility decides and
+///        age breaks near-ties only.
 float voiceKeepScore(const VoiceCandidate& v);
 
 /// @brief Returns the index of the voice most suitable to evict

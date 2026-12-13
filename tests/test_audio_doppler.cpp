@@ -11,6 +11,9 @@
 
 #include "audio/audio_doppler.h"
 
+#include <cmath>
+#include <limits>
+
 using namespace Vestige;
 
 namespace
@@ -210,19 +213,73 @@ TEST(AudioDoppler, VelocityBeyondSpeedOfSoundIsClamped)
     EXPECT_TRUE(std::isfinite(ratio));
 }
 
-TEST(AudioDoppler, NegativeVelocityBeyondSpeedOfSoundIsClamped)
+// 3D_E-1258 — OpenAL 1.1 §3.5.2 clamps vLs and vSs only from above (to SS/DF);
+// a velocity below -SS/DF goes into the formula as it is.
+TEST(AudioDoppler, SourceRecedingFasterThanSoundIsNotClamped)
 {
-    // Source receding faster than speed of sound. Clamp pins vSs to
-    // -SS → denominator SS + SS = 2·SS. Result should be finite and
-    // strictly less than 1 (receding), not go negative.
+    // vSs = -2·SS → f'/f = SS / (SS + 2·SS) = 1/3.
     DopplerParams p = defaultParams();
     const float ratio = computeDopplerPitchRatio(p,
                                                    {0, 0, 0},
                                                    {-2.0f * kSpeedOfSound, 0, 0},
                                                    {10, 0, 0}, {0, 0, 0});
-    EXPECT_GT(ratio, 0.0f);
-    EXPECT_LT(ratio, 1.0f);
-    EXPECT_TRUE(std::isfinite(ratio));
+    EXPECT_NEAR(ratio, expectedRatio(0.0f, -2.0f * kSpeedOfSound), kEps);
+}
+
+TEST(AudioDoppler, ListenerApproachingFasterThanSoundIsNotClamped)
+{
+    // vLs = -2·SS → f'/f = (SS + 2·SS) / SS = 3.
+    DopplerParams p = defaultParams();
+    const float ratio = computeDopplerPitchRatio(p,
+                                                   {0, 0, 0}, {0, 0, 0},
+                                                   {10, 0, 0},
+                                                   {-2.0f * kSpeedOfSound, 0, 0});
+    EXPECT_NEAR(ratio, expectedRatio(-2.0f * kSpeedOfSound, 0.0f), kEps);
+}
+
+// A non-finite input has no meaningful shift: unity, not an extreme pitch.
+TEST(AudioDoppler, NonFiniteVelocityReturnsUnity)
+{
+    DopplerParams p = defaultParams();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    EXPECT_FLOAT_EQ(computeDopplerPitchRatio(p, {0, 0, 0}, {0, 0, 0}, {10, 0, 0}, {nan, 0, 0}), 1.0f);
+    EXPECT_FLOAT_EQ(computeDopplerPitchRatio(p, {0, 0, 0}, {nan, 0, 0}, {10, 0, 0}, {0, 0, 0}), 1.0f);
+    EXPECT_FLOAT_EQ(computeDopplerPitchRatio(p, {0, 0, 0}, {-inf, 0, 0}, {10, 0, 0}, {0, 0, 0}), 1.0f);
+    EXPECT_FLOAT_EQ(computeDopplerPitchRatio(p, {0, 0, 0}, {0, 0, 0}, {nan, 0, 0}, {0, 0, 0}), 1.0f);
+}
+
+// A huge finite approach speed gives a huge ratio; it must not overflow (here
+// DF · v passes the float range) and fall back to unity.
+TEST(AudioDoppler, HugeFiniteVelocitySaturatesInsteadOfFallingBackToUnity)
+{
+    DopplerParams p = defaultParams();
+    p.dopplerFactor = 4.0f;
+    const float big    = computeDopplerPitchRatio(p, {0, 0, 0}, {0, 0, 0}, {10, 0, 0},
+                                                  {-1e37f, 0, 0});
+    const float bigger = computeDopplerPitchRatio(p, {0, 0, 0}, {0, 0, 0}, {10, 0, 0},
+                                                  {-3e38f, 0, 0});
+    EXPECT_TRUE(std::isfinite(bigger));
+    EXPECT_GT(big, 1e30f);
+    EXPECT_GE(bigger, big);
+    // The receding mirror image approaches zero from above.
+    const float tiny = computeDopplerPitchRatio(p, {0, 0, 0}, {-3e38f, 0, 0}, {10, 0, 0},
+                                                {0, 0, 0});
+    EXPECT_GT(tiny, 0.0f);
+    EXPECT_LT(tiny, 1e-30f);
+}
+
+// A ratio past the float range is held at its edge, not cast out of range.
+TEST(AudioDoppler, RatioBeyondTheFloatRangeIsHeldAtItsEdge)
+{
+    DopplerParams p = defaultParams();
+    p.dopplerFactor = 1e6f;
+    const float huge = computeDopplerPitchRatio(p, {0, 0, 0}, {0, 0, 0}, {10, 0, 0},
+                                                {-3e38f, 0, 0});
+    EXPECT_EQ(huge, std::numeric_limits<float>::max());
+    const float tiny = computeDopplerPitchRatio(p, {0, 0, 0}, {-3e38f, 0, 0}, {10, 0, 0},
+                                                {0, 0, 0});
+    EXPECT_EQ(tiny, std::numeric_limits<float>::min());
 }
 
 // -- Defaults match OpenAL 1.1 spec defaults -----------------------

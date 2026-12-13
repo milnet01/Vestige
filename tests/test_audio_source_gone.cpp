@@ -12,7 +12,9 @@
 /// device helper.
 
 #include "audio/audio_engine.h"
+#include "audio/audio_source_component.h"
 #include "audio_device_helpers.h"
+#include "scene/entity.h"
 #include "scene/scene.h"
 #include "systems/audio_system.h"
 
@@ -66,6 +68,40 @@ TEST(AudioSourceGone, DeletedEntitysLoopIsStopped_0993)
     EXPECT_EQ(system.activeSources().count(kStayingEntity), 1u);
 
     system.getAudioEngine().stopSound(staying);
+    std::filesystem::remove(wav);
+}
+
+// 3D_E-1257 — an entity that lost its AudioSourceComponent has no source any
+// more: its loop is stopped and forgotten like a deleted entity's, not left
+// playing at its last composed gain.
+TEST(AudioSourceGone, EntityThatLostItsAudioComponentHasItsLoopStopped)
+{
+    AudioSystem system;
+    if (!TestAudio::openNullAudioDevice(system.getAudioEngine()))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const auto wav = TestAudio::writeTestWav("vestige_source_component_gone.wav", 0.5f, 1);
+    Scene scene("component removed");
+    Entity* stripped = scene.createEntity("stripped");
+    Entity* keeping  = scene.createEntity("keeping");
+    stripped->addComponent<AudioSourceComponent>();
+    keeping->addComponent<AudioSourceComponent>();
+    const unsigned int strippedLoop = startTrackedLoop(system, wav, stripped->getId());
+    const unsigned int keptLoop     = startTrackedLoop(system, wav, keeping->getId());
+    ASSERT_NE(strippedLoop, 0u);
+    ASSERT_NE(keptLoop, 0u);
+
+    stripped->removeComponent<AudioSourceComponent>();
+    system.releaseSourcesGoneFrom(scene);
+
+    EXPECT_FALSE(system.getAudioEngine().isSourcePlaying(strippedLoop))
+        << "the loop of an entity without an audio component kept playing";
+    EXPECT_EQ(system.activeSources().count(stripped->getId()), 0u);
+    EXPECT_TRUE(system.getAudioEngine().isSourcePlaying(keptLoop));
+    EXPECT_EQ(system.activeSources().count(keeping->getId()), 1u);
+
+    system.getAudioEngine().stopSound(keptLoop);
     std::filesystem::remove(wav);
 }
 

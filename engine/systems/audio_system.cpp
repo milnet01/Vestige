@@ -113,6 +113,18 @@ void AudioSystem::stopSceneSounds()
     m_audioEngine.stopAll();
 }
 
+void AudioSystem::releaseSourcesGoneFrom(Scene& scene)
+{
+    // An entity that lost its AudioSourceComponent has no source any more:
+    // update() no longer pushes its state, so its voice is stopped like a
+    // deleted entity's instead of playing on at its last composed gain.
+    releaseSources([&scene](std::uint32_t id)
+    {
+        const Entity* entity = scene.findEntityById(id);
+        return entity == nullptr || entity->getComponent<AudioSourceComponent>() == nullptr;
+    });
+}
+
 void AudioSystem::releaseSources(const std::function<bool(std::uint32_t)>& isGone)
 {
     // 3D_E-0739 — a tracked playback is ours only while its source still
@@ -317,7 +329,7 @@ void AudioSystem::update(float deltaTime)
                                           listenerPos, air, pickTier(),
                                           m_audioEngine.loudnessMakeupForPath(comp->clipPath),
                                           comp->reverbSend);  // AX2 R3
-            state.gain *= m_sourceMuteSolo.gainMultiplier(entityId);
+            m_sourceMuteSolo.foldInto(entityId, state);
             if (glm::dot(motion, motion) > 0.0f)
             {
                 state.velocity = motion;
@@ -389,13 +401,13 @@ void AudioSystem::update(float deltaTime)
         m_audioEngine.applySourceState(source, composeState());
     });
 
-    // Stop and forget the sounds of entities that have left the scene, and
-    // forget playbacks that have ended.
+    // Stop and forget the sounds of entities that have left the scene or lost
+    // their audio component, and forget playbacks that have ended.
     const auto isGone = [scene](std::uint32_t id)
     {
         return scene->findEntityById(id) == nullptr;
     };
-    releaseSources(isGone);
+    releaseSourcesGoneFrom(*scene);
     m_sourceMuteSolo.forgetGone(isGone);
     m_sourceMotion.forgetGone(isGone);
 

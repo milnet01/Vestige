@@ -475,6 +475,7 @@ void AudioEngine::updateListener(const glm::vec3& position,
                                   const glm::vec3& forward,
                                   const glm::vec3& up)
 {
+    m_listenerPosition = position;
     if (!m_available)
     {
         return;
@@ -901,10 +902,21 @@ unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority)
     candidateSources.reserve(m_livePlaybacks.size());
     for (const auto& [source, mix] : m_livePlaybacks)
     {
+        // 3D_E-1257 — what the listener hears: the mix gain (a component's
+        // composed gain, with occlusion, volume, LOD tier and mute) times the
+        // distance attenuation OpenAL applies, so a faint voice goes before
+        // a loud one of the same tier.
+        const float distanceGain = mix.positioned
+            ? computeAttenuation(mix.model, mix.attenuation,
+                                 glm::length(mix.position - m_listenerPosition))
+            : 1.0f;
+        const float mixGain = mix.componentDriven
+            ? mix.audibleGain
+            : resolveSourceGain(currentMixer(), mix.bus, mix.sourceVolume,
+                                effectiveDuck(mix.bus));
         VoiceCandidate c;
         c.priority      = mix.priority;
-        c.effectiveGain = resolveSourceGain(
-            currentMixer(), mix.bus, mix.sourceVolume, effectiveDuck(mix.bus));
+        c.effectiveGain = mixGain * distanceGain;
         c.ageSeconds = std::chrono::duration<float>(now - mix.startTime).count();
         candidates.push_back(c);
         candidateSources.push_back(source);
@@ -1043,6 +1055,20 @@ AttenuationParams defaultPointAttenuation()
 
 }  // namespace
 
+void AudioEngine::recordPlacement(unsigned int source, const glm::vec3& position,
+                                  const AttenuationParams& params)
+{
+    auto it = m_livePlaybacks.find(source);
+    if (it == m_livePlaybacks.end())
+    {
+        return;
+    }
+    it->second.positioned  = true;
+    it->second.position    = position;
+    it->second.model       = m_distanceModel;  // claimFreeSource set this curve
+    it->second.attenuation = params;
+}
+
 float AudioEngine::beginPlayback(unsigned int source, unsigned int buffer, AudioBus bus,
                                  float volume, float makeup, SoundPriority priority,
                                  bool loop)
@@ -1108,6 +1134,7 @@ unsigned int AudioEngine::playSound(const std::string& filePath, const glm::vec3
         return 0;
     }
     placeInWorld(source, position, glm::vec3(0.0f), defaultPointAttenuation());
+    recordPlacement(source, position, defaultPointAttenuation());
     alSourcePlay(source);
     return source;
 }
@@ -1139,6 +1166,7 @@ unsigned int AudioEngine::playSoundSpatial(const std::string& filePath,
         return 0;
     }
     placeInWorld(source, position, velocity, params);
+    recordPlacement(source, position, params);
     alSourcePlay(source);
     return source;
 }
@@ -1243,6 +1271,7 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
     }
 
     placeInWorld(source, position, glm::vec3(0.0f), defaultPointAttenuation());
+    recordPlacement(source, position, defaultPointAttenuation());
     alSourcePlay(source);
     return source;
 }
@@ -1253,9 +1282,20 @@ void AudioEngine::setDistanceModel(AttenuationModel model)
     if (m_available)
     {
         alDistanceModel(static_cast<ALenum>(alDistanceModelFor(model)));
-        // Sources keep their own curve once per-source models are on.
+        // Sources keep their own curve once per-source models are on, so
+        // each takes the new one, except a component-driven voice: its curve
+        // is the component's (applySourceState sets it every frame).
         for (const ALuint source : m_sourcePool)
         {
+            auto it = m_livePlaybacks.find(source);
+            if (it != m_livePlaybacks.end())
+            {
+                if (it->second.componentDriven)
+                {
+                    continue;
+                }
+                it->second.model = model;  // the eviction score follows AL's curve
+            }
             alSourcei(source, AL_DISTANCE_MODEL,
                       static_cast<ALint>(alDistanceModelFor(model)));
         }
@@ -1633,6 +1673,19 @@ void AudioEngine::applySourceState(unsigned int source,
     {
         return;
     }
+    // 3D_E-1257 — this voice's gain and curve now come from its component:
+    // keep the eviction score's view current and mark it so the engine-wide
+    // passes leave it alone.
+    if (auto it = m_livePlaybacks.find(source); it != m_livePlaybacks.end())
+    {
+        SourceMix& mix = it->second;
+        mix.componentDriven = true;
+        mix.audibleGain     = state.audibleGain;
+        mix.positioned      = state.spatial;
+        mix.position        = state.position;
+        mix.model           = state.attenuationModel;
+        mix.attenuation     = {state.referenceDistance, state.maxDistance, state.rolloffFactor};
+    }
     alSource3f(source, AL_POSITION,
                state.position.x, state.position.y, state.position.z);
     alSource3f(source, AL_VELOCITY,
@@ -1874,6 +1927,16 @@ void AudioEngine::updateGains()
 
     for (const auto& [source, mix] : m_livePlaybacks)
     {
+        // A component-driven voice gets its whole gain (duck, occlusion, LOD
+        // tier, mute) from applySourceState. AudioSystem calls it after this
+        // pass every frame the voice is still its component's, and stops the
+        // voice once the entity or component is gone or the scene stops
+        // playing. Writing the bare mix gain here would let OpenAL play it,
+        // unoccluded and unmuted, until that push lands (3D_E-1257).
+        if (mix.componentDriven)
+        {
+            continue;
+        }
         // Phase 10.9 P3: fold the ducking snapshot into every AL_GAIN
         // upload so the engine-wide duck reaches every live source.
         const float gain = resolveSourceGain(

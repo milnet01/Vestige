@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "audio/audio_engine.h"
+#include "audio/audio_attenuation.h"
 #include "audio/audio_mixer.h"
 
 using namespace Vestige;
@@ -419,6 +420,20 @@ TEST(AudioEviction, WithinTierAndGainOldestGoesFirst)
     voices.push_back({SoundPriority::Normal, 0.5f,  2.0f});
     voices.push_back({SoundPriority::Normal, 0.5f,  5.0f});  // oldest
     voices.push_back({SoundPriority::Normal, 0.5f,  1.0f});
+    EXPECT_EQ(chooseVoiceToEvict(voices), 1u);
+}
+
+// 3D_E-1257 — within a tier, audibility decides and age only breaks near-ties:
+// a voice 40 m away is evicted before one 2 m away even when the near one is
+// 15 s older. Gains are the default inverse-distance curve's.
+TEST(AudioEviction, DistantVoiceGoesBeforeAMuchOlderNearOne)
+{
+    const AttenuationParams params;  // ref 1 m, max 50 m, rolloff 1
+    const float nearGain = computeAttenuation(AttenuationModel::InverseDistance, params, 2.0f);
+    const float farGain  = computeAttenuation(AttenuationModel::InverseDistance, params, 40.0f);
+    std::vector<VoiceCandidate> voices;
+    voices.push_back({SoundPriority::Normal, nearGain, 20.0f});
+    voices.push_back({SoundPriority::Normal, farGain,   5.0f});
     EXPECT_EQ(chooseVoiceToEvict(voices), 1u);
 }
 

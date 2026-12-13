@@ -27,7 +27,10 @@ inline constexpr float kLoudnessSilenceGateLufs = -70.0f;
 ///
 /// @param interleaved Interleaved int16 PCM (`frames * channels` samples).
 /// @param frames      Number of sample frames (samples per channel).
-/// @param channels    Channel count (1 = mono, 2 = stereo).
+/// @param channels    Channel count: 1 mono, 2 stereo, 6 for 5.1 and 8 for
+///                    7.1 (OpenAL's channel order), each with its BS.1770
+///                    channel weights. 4 (first-order ambisonics) is not
+///                    measured: it returns `kLoudnessSilenceGateLufs`.
 /// @param rate        Sample rate in Hz.
 /// @returns Integrated loudness in LUFS. Returns `kLoudnessSilenceGateLufs`
 ///          for silent / near-silent / empty / invalid input (libebur128

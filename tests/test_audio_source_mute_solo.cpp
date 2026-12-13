@@ -59,3 +59,37 @@ TEST(AudioSourceMuteSolo, ForgetGoneDropsDeletedEntities)
     EXPECT_TRUE(gate.isMuted(3));
     EXPECT_EQ(gate.gainMultiplier(4), 1.0f);
 }
+
+// 3D_E-1257 — solo is an editor listening aid: it silences the other sources'
+// output, but eviction must still see them at their audible gain (as with the
+// bus solo, AX12 INV-4). Mute does take a source out of the eviction score.
+TEST(AudioSourceMuteSolo, SoloSilencesOthersOutputButNotTheirAudibleGain)
+{
+    AudioSourceMuteSolo gate;
+    gate.setSoloed(1, true);
+    AudioSourceAlState other;
+    other.gain        = 0.6f;
+    other.audibleGain = 0.6f;
+    gate.foldInto(2, other);
+    EXPECT_EQ(other.gain, 0.0f);
+    EXPECT_FLOAT_EQ(other.audibleGain, 0.6f) << "solo leaked into the eviction gain";
+
+    AudioSourceAlState soloed;
+    soloed.gain        = 0.6f;
+    soloed.audibleGain = 0.6f;
+    gate.foldInto(1, soloed);
+    EXPECT_FLOAT_EQ(soloed.gain, 0.6f);
+    EXPECT_FLOAT_EQ(soloed.audibleGain, 0.6f);
+}
+
+TEST(AudioSourceMuteSolo, MuteZeroesBothGains)
+{
+    AudioSourceMuteSolo gate;
+    gate.setMuted(3, true);
+    AudioSourceAlState state;
+    state.gain        = 0.6f;
+    state.audibleGain = 0.6f;
+    gate.foldInto(3, state);
+    EXPECT_EQ(state.gain, 0.0f);
+    EXPECT_EQ(state.audibleGain, 0.0f);
+}

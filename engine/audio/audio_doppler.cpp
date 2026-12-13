@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 
 namespace Vestige
 {
@@ -31,6 +32,17 @@ float computeDopplerPitchRatio(const DopplerParams& params,
         return 1.0f;
     }
 
+    // A non-finite input has no meaningful shift.
+    const auto finite = [](const glm::vec3& v)
+    {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    };
+    if (!finite(sourcePosition) || !finite(sourceVelocity) ||
+        !finite(listenerPosition) || !finite(listenerVelocity))
+    {
+        return 1.0f;
+    }
+
     // Unit vector from source to listener. If the two endpoints are
     // co-located there is no well-defined projection axis, so the
     // effect is undefined — return unity.
@@ -46,42 +58,34 @@ float computeDopplerPitchRatio(const DopplerParams& params,
     // convention (matches OpenAL 1.1 §3.5.2):
     //   vLs > 0 → listener moving AWAY from source (with the axis)
     //   vSs > 0 → source moving TOWARD listener    (with the axis)
-    float vLs = glm::dot(listenerVelocity, axis);
-    float vSs = glm::dot(sourceVelocity,   axis);
+    // Worked in double: DF · v can pass the float range for a huge finite
+    // velocity, and the ratio is saturated to the float range at the end, so
+    // it grows (or shrinks) steadily instead of jumping back to unity.
+    const glm::dvec3 axisD(axis);
+    double vLs = glm::dot(glm::dvec3(listenerVelocity), axisD);
+    double vSs = glm::dot(glm::dvec3(sourceVelocity),   axisD);
 
-    // Clamp to (−SS/DF, SS/DF) so the denominator stays strictly
-    // positive and the numerator strictly non-zero when either
-    // endpoint approaches the speed of sound. A hard clamp to the
-    // exact limit would land on denominator == 0 and the formula
-    // would explode; shaving a small epsilon off the boundary
-    // saturates at a large but finite ratio instead (matching how
-    // the physical Mach-1 wall is modelled — large, not infinite).
-    // OpenAL Soft does the same thing internally.
-    const float limit = params.speedOfSound / params.dopplerFactor;
-    const float safeLimit = limit * (1.0f - 1e-4f);
-    vLs = std::max(-safeLimit, std::min(safeLimit, vLs));
-    vSs = std::max(-safeLimit, std::min(safeLimit, vSs));
+    // Clamp from above only, as OpenAL 1.1 §3.5.2 does (vLs = min(vLs, SS/DF),
+    // likewise vSs): below the limit both terms only grow, so the formula
+    // stays positive. The limit itself would make the numerator or
+    // denominator zero, where OpenAL Soft plays pitch 0 or infinity; a small
+    // epsilon off it gives a tiny or large but finite ratio instead.
+    const double speed  = static_cast<double>(params.speedOfSound);
+    const double factor = static_cast<double>(params.dopplerFactor);
+    const double safeLimit = speed / factor * (1.0 - 1e-4);
+    vLs = std::min(safeLimit, vLs);
+    vSs = std::min(safeLimit, vSs);
 
-    const float numerator   = params.speedOfSound - params.dopplerFactor * vLs;
-    const float denominator = params.speedOfSound - params.dopplerFactor * vSs;
-
-    // After clamping the denominator cannot be zero, but guard the
-    // pathological speedOfSound == 0 case we already handled above.
-    if (denominator <= 0.0f)
+    const double numerator   = speed - factor * vLs;
+    const double denominator = speed - factor * vSs;
+    const double ratio = numerator / denominator;  // both > 0 after the clamp
+    if (!(ratio > 0.0) || !std::isfinite(ratio))
     {
         return 1.0f;
     }
-
-    const float ratio = numerator / denominator;
-
-    // Ratio must remain strictly positive; a non-positive numerator
-    // after clamping would imply invalid input — fall back to unity.
-    if (!(ratio > 0.0f) || !std::isfinite(ratio))
-    {
-        return 1.0f;
-    }
-
-    return ratio;
+    return static_cast<float>(std::clamp(ratio,
+        static_cast<double>(std::numeric_limits<float>::min()),
+        static_cast<double>(std::numeric_limits<float>::max())));
 }
 
 glm::vec3 deriveVelocity(const glm::vec3& previous, const glm::vec3& current,

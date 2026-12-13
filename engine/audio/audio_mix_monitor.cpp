@@ -6,6 +6,8 @@
 #include "audio/audio_mix_monitor.h"
 #include "audio/audio_clip.h"
 
+#include <algorithm>
+
 namespace Vestige
 {
 
@@ -53,8 +55,11 @@ void AudioMixMonitor::setActive(bool active)
             b.pending.clear();
             b.pending.shrink_to_fit();
             b.pendingUsed = false;
-            b.content.clear();
-            b.content.shrink_to_fit();
+            b.store.clear();
+            b.store.shrink_to_fit();
+            b.capacity = 0;
+            b.next = 0;
+            b.count = 0;
             b.hadRecentSignal = false;
         }
     }
@@ -88,20 +93,13 @@ void AudioMixMonitor::flushFrame()
         b.hadRecentSignal = b.pendingUsed;
         if (b.pendingUsed)
         {
-            b.content.insert(b.content.end(), b.pending.begin(), b.pending.end());
-
-            // Trim to capacity: keep the newest WINDOW + HISTORY_SECONDS·rate
-            // samples. rate > 0 here (a submit set it this frame).
+            // Keep the newest WINDOW + HISTORY_SECONDS·rate samples. rate > 0
+            // here (a submit set it this frame).
             const std::size_t cap =
                 kMixMonitorWindow +
                 static_cast<std::size_t>(kMixMonitorHistorySeconds *
                                          static_cast<float>(b.rate));
-            if (b.content.size() > cap)
-            {
-                b.content.erase(b.content.begin(),
-                                b.content.begin() +
-                                    static_cast<std::ptrdiff_t>(b.content.size() - cap));
-            }
+            appendToStore(b, b.pending.data(), b.pending.size(), cap);
             b.pending.clear();
             b.pendingUsed = false;
         }
@@ -109,9 +107,50 @@ void AudioMixMonitor::flushFrame()
     }
 }
 
-const std::vector<float>& AudioMixMonitor::ring(AudioBus bus) const
+void AudioMixMonitor::appendToStore(BusState& b, const float* s, std::size_t n,
+                                    std::size_t capacity)
 {
-    return m_bus[index(bus)].content;
+    if (capacity != b.capacity)
+    {
+        // A rate change: lay the newest samples out again at the new size.
+        const MixMonitorRing old = view(b);
+        const std::size_t keep = std::min(old.size(), capacity);
+        std::vector<float> store(2 * capacity, 0.0f);
+        std::copy(old.end() - static_cast<std::ptrdiff_t>(keep), old.end(), store.begin());
+        std::copy(store.begin(), store.begin() + static_cast<std::ptrdiff_t>(keep),
+                  store.begin() + static_cast<std::ptrdiff_t>(capacity));
+        b.store.swap(store);
+        b.capacity = capacity;
+        b.next = keep % capacity;
+        b.count = keep;
+    }
+    if (n > capacity)
+    {
+        s += n - capacity;  // only the newest capacity samples survive
+        n = capacity;
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        b.store[b.next] = s[i];
+        b.store[b.next + capacity] = s[i];
+        b.next = (b.next + 1 == capacity) ? 0 : b.next + 1;
+    }
+    b.count = std::min(b.count + n, capacity);
+}
+
+MixMonitorRing AudioMixMonitor::view(const BusState& b)
+{
+    if (b.count == 0)
+    {
+        return {};
+    }
+    const std::size_t start = (b.next + b.capacity - b.count) % b.capacity;
+    return {b.store.data() + start, b.count};
+}
+
+MixMonitorRing AudioMixMonitor::ring(AudioBus bus) const
+{
+    return view(m_bus[index(bus)]);
 }
 
 int AudioMixMonitor::rateHz(AudioBus bus) const

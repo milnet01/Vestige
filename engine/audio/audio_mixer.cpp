@@ -160,7 +160,8 @@ float voiceKeepScore(const VoiceCandidate& v)
     // older than ~1000 s scored below a fresh voice one rank lower, and an
     // old looping Normal voice could block eviction of a Low one.
     const float age  = std::clamp(v.ageSeconds, 0.0f, MAX_SCORED_AGE_SECONDS);
-    return static_cast<float>(rank) * 1000.0f + gain * 10.0f - age;
+    return static_cast<float>(rank) * 1000.0f + gain * EVICTION_GAIN_WEIGHT
+         - age * EVICTION_AGE_WEIGHT_PER_SECOND;
 }
 
 std::size_t chooseVoiceToEvict(const std::vector<VoiceCandidate>& voices)

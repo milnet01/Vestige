@@ -349,6 +349,44 @@ TEST(AudioSourceState, LodDrop2DCollapsesSpatial_AX5)
     EXPECT_NEAR(state.lowPassGainHf, 1.0f, kEps);
 }
 
+// 3D_E-1257 — Drop2D plays at the distance-attenuated gain (quick-wins
+// design, AX5). The source is centred on the listener, at distance 0, where
+// OpenAL's curve gives full gain, so compose folds the curve's gain in.
+TEST(AudioSourceState, LodDrop2DKeepsTheDistanceAttenuation)
+{
+    AudioSourceComponent comp = makeDefaultComponent();
+    comp.spatial          = true;
+    comp.volume           = 1.0f;
+    comp.minDistance      = 1.0f;
+    comp.maxDistance      = 50.0f;
+    comp.rolloffFactor    = 1.0f;
+    comp.attenuationModel = AttenuationModel::InverseDistance;
+    AudioMixer m;
+    const glm::vec3 at(30.0f, 0.0f, 0.0f);
+
+    const auto full = composeAudioSourceAlState(comp, at, m, 1.0f, glm::vec3(0.0f),
+                                                AirAbsorptionParams{}, AudioLodTier::Full);
+    const auto drop = composeAudioSourceAlState(comp, at, m, 1.0f, glm::vec3(0.0f),
+                                                AirAbsorptionParams{}, AudioLodTier::Drop2D);
+    AttenuationParams params;
+    const float curve = computeAttenuation(AttenuationModel::InverseDistance, params, 30.0f);
+    EXPECT_NEAR(drop.gain, full.gain * curve, kEps);
+}
+
+// AX12 INV-4: soloing another bus silences this source's output, but its
+// audibleGain (what eviction scores) leaves the bus solo out.
+TEST(AudioSourceState, AudibleGainLeavesOutTheBusSolo)
+{
+    AudioSourceComponent comp = makeDefaultComponent();
+    comp.bus = AudioBus::Sfx;
+    AudioMixer m;
+    m.soloBus = static_cast<int>(AudioBus::Music);
+    const auto state = composeAudioSourceAlState(comp, glm::vec3(0.0f), m, 1.0f);
+    EXPECT_EQ(state.gain, 0.0f);
+    EXPECT_NEAR(state.audibleGain, resolveSourceGain(m, comp.bus, comp.volume, 1.0f), kEps);
+    EXPECT_GT(state.audibleGain, 0.0f);
+}
+
 TEST(AudioSourceState, LodMuteSilencesButComposes_AX5)
 {
     AudioSourceComponent comp = makeDefaultComponent();

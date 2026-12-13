@@ -22,6 +22,7 @@
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -187,4 +188,151 @@ TEST(AudioClipDecode, WavPastTheSampleBudgetIsRefusedBeforeDecoding)
     EXPECT_FALSE(AudioClip::loadFromFile(path.string()).has_value());
     std::error_code ec;
     fs::remove(path, ec);
+}
+
+// 3D_E-1258: a Sony Wave64 file's "fact" chunk gives the length, and dr_wav
+// trusts it over the data chunk (it trims a plain RIFF header's claim to the
+// file, but not this). Here the fact claims 1000 frames and the data holds
+// @a actualFrames; the loader named the file by its .wav extension.
+namespace
+{
+
+std::filesystem::path writeWave64(const std::string& name, std::uint32_t claimedFrames,
+                                  std::uint32_t actualFrames)
+{
+    namespace fs = std::filesystem;
+    const fs::path path = fs::temp_directory_path() / name;
+    std::ofstream out(path, std::ios::binary);
+    const auto put = [&out](std::uint64_t v, int bytes)
+    {
+        for (int i = 0; i < bytes; ++i)
+        {
+            out.put(static_cast<char>((v >> (8 * i)) & 0xFFu));
+        }
+    };
+    static const unsigned char kRiff[16] = {0x72, 0x69, 0x66, 0x66, 0x2E, 0x91, 0xCF, 0x11,
+                                            0xA5, 0xD6, 0x28, 0xDB, 0x04, 0xC1, 0x00, 0x00};
+    static const unsigned char kTail[12] = {0xF3, 0xAC, 0xD3, 0x11, 0x8C, 0xD1,
+                                            0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A};
+    const auto guid = [&out](const char* fourcc)
+    {
+        out.write(fourcc, 4);
+        out.write(reinterpret_cast<const char*>(kTail), 12);
+    };
+    const std::uint64_t dataBytes = std::uint64_t{actualFrames} * 2u;
+    out.write(reinterpret_cast<const char*>(kRiff), 16);
+    put(16 + 8 + 16 + (24 + 16) + (24 + 8) + 24 + dataBytes, 8);
+    guid("wave");
+    guid("fmt ");
+    put(24 + 16, 8);
+    put(1, 2);          // PCM
+    put(1, 2);          // mono
+    put(22050, 4);
+    put(22050 * 2, 4);  // byte rate
+    put(2, 2);          // block align
+    put(16, 2);         // bits per sample
+    guid("fact");
+    put(24 + 8, 8);
+    put(claimedFrames, 8);
+    guid("data");
+    put(24 + dataBytes, 8);
+    for (std::uint32_t i = 0; i < actualFrames; ++i)
+    {
+        put(1000, 2);
+    }
+    return path;
+}
+
+}  // namespace
+
+TEST(AudioClipDecode, WavShorterThanItsLengthKeepsOnlyTheFramesRead)
+{
+    const auto path = writeWave64("vestige_w64_short.wav", 1000, 400);
+    const auto clip = AudioClip::loadFromFile(path.string());
+    std::filesystem::remove(path);
+    ASSERT_TRUE(clip.has_value());
+    EXPECT_EQ(clip->getFrameCount(), 400u);
+    EXPECT_EQ(clip->getSamples().size(), std::size_t{400});
+}
+
+TEST(AudioClipDecode, WavWithNoReadableFramesIsRefused)
+{
+    const auto path = writeWave64("vestige_w64_empty.wav", 1000, 0);
+    const auto clip = AudioClip::loadFromFile(path.string());
+    std::filesystem::remove(path);
+    EXPECT_FALSE(clip.has_value());
+}
+
+// 3D_E-1258: a loader that decodes no frames gives a clip that plays nothing;
+// it is refused whatever the format. This FLAC has a STREAMINFO block and no
+// audio frames.
+TEST(AudioClipDecode, FlacWithNoFramesIsRefused)
+{
+    namespace fs = std::filesystem;
+    const fs::path path = fs::temp_directory_path() / "vestige_flac_empty.flac";
+    {
+        std::ofstream out(path, std::ios::binary);
+        out.write("fLaC", 4);
+        const unsigned char header[4] = {0x80, 0x00, 0x00, 0x22};  // last block, STREAMINFO, 34 bytes
+        out.write(reinterpret_cast<const char*>(header), 4);
+        const unsigned char blockSizes[4] = {0x10, 0x00, 0x10, 0x00};  // 4096 / 4096
+        out.write(reinterpret_cast<const char*>(blockSizes), 4);
+        const unsigned char frameSizes[6] = {0, 0, 0, 0, 0, 0};
+        out.write(reinterpret_cast<const char*>(frameSizes), 6);
+        // 20 bits rate 44100, 3 bits channels-1 = 0, 5 bits bps-1 = 15, 36 bits samples = 0.
+        const std::uint64_t packed = (std::uint64_t{44100} << 44) | (std::uint64_t{15} << 36);
+        for (int i = 7; i >= 0; --i)
+        {
+            out.put(static_cast<char>((packed >> (8 * i)) & 0xFFu));
+        }
+        const char md5[16] = {};
+        out.write(md5, 16);
+    }
+    // The file must open, or the test would pass for the wrong reason.
+    drflac* opened = drflac_open_file(path.string().c_str(), nullptr);
+    ASSERT_NE(opened, nullptr) << "dr_flac refused the hand-built file";
+    drflac_close(opened);
+    const auto clip = AudioClip::loadFromFile(path.string());
+    fs::remove(path);
+    EXPECT_FALSE(clip.has_value());
+}
+
+// 3D_E-1258: Vorbis orders 5.1 as FL FC FR BL BR LFE and 7.1 as
+// FL FC FR SL SR BL BR LFE; OpenAL wants FL FR FC LFE BL BR (SL SR). The
+// fixtures were made with ffmpeg from a 200 Hz sine whose amplitude on the
+// k-th channel in OpenAL order is 0.05 * (k + 1).
+namespace
+{
+
+void expectChannelsInOpenAlOrder(const char* name, std::uint32_t channels)
+{
+    const auto clip = AudioClip::loadFromFile(fixture(name));
+    ASSERT_TRUE(clip.has_value());
+    ASSERT_EQ(clip->getChannels(), channels);
+    const auto& pcm = clip->getSamples();
+    const std::size_t frames = pcm.size() / channels;
+    for (std::uint32_t c = 0; c < channels; ++c)
+    {
+        double sum = 0.0;
+        for (std::size_t f = 0; f < frames; ++f)
+        {
+            const double v = pcm[f * channels + c] / 32768.0;
+            sum += v * v;
+        }
+        const double rms = std::sqrt(sum / static_cast<double>(frames));
+        const double expected = 0.05 * (c + 1) / std::sqrt(2.0);
+        EXPECT_NEAR(rms, expected, expected * 0.15) << name << " channel " << c;
+    }
+}
+
+}  // namespace
+
+TEST(AudioClipDecode, VorbisFiveOneIsReorderedToOpenAlOrder)
+{
+    expectChannelsInOpenAlOrder("vorbis_51_channels.ogg", 6);
+}
+
+TEST(AudioClipDecode, VorbisSevenOneIsReorderedToOpenAlOrder)
+{
+    expectChannelsInOpenAlOrder("vorbis_71_channels.ogg", 8);
 }

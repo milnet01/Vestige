@@ -750,7 +750,7 @@ void AudioPanel::drawSpectrumViewer(AudioSystem* audioSystem)
     if (mx.soloBus >= 0 && isMixMonitorGraphedBus(static_cast<AudioBus>(mx.soloBus)))
         shown = static_cast<AudioBus>(mx.soloBus);
 
-    const std::vector<float>& ring = mon.ring(shown);
+    const MixMonitorRing ring = mon.ring(shown);
     const int  rate = std::max(1, mon.rateHz(shown));
     const bool live = mon.hadRecentSignal(shown);
 

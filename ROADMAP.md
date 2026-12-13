@@ -13287,7 +13287,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: animation.
 
-- 📋 [3D_E-1257] **Review 2026-12-03: 13 small code findings in the audio (part 1 of 3).**
+- ✅ [3D_E-1257] **Review 2026-12-03: 13 small code findings in the audio (part 1 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-200 engine/audio/acoustic_baker.cpp:317 — The geometry fingerprint
@@ -13367,12 +13367,20 @@ until every batch is done.
   load). C-286 fixed (editor bake on a background job, scene and Jolt
   reads on the main thread; one bake per folder until its worker ends).
   C-395 fixed (Rule 6 marker). Follow-ups 3D_E-1395, 3D_E-1396.
+  2026-12-13 batch 8 part 5b: C-204 fixed (7.1 side and back channels
+  weighted per BS.1770; ambisonic clips not measured). C-205 fixed (the
+  eviction score uses the composed audible gain: distance, occlusion,
+  mute, LOD; within a tier audibility decides, age breaks near-ties).
+  Found alongside: LOD Drop2D lost its distance attenuation; updateGains
+  briefly overwrote component gains each frame; a voice whose component
+  was removed played forever; all fixed. Every finding of this item is
+  done.
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1258] **Review 2026-12-03: 13 small code findings in the audio (part 2 of 3).**
+- ✅ [3D_E-1258] **Review 2026-12-03: 13 small code findings in the audio (part 2 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-396 engine/audio/acoustic_bake.cpp:273 — A hand-set tail gain with
@@ -13440,6 +13448,14 @@ until every batch is done.
   it; older generations removed). C-612 measured, no change: merge
   0.36 ms for 1,344 triangles and 252 ms for 132,548 at -O2, now off the
   main thread.
+  2026-12-13 batch 8 part 5b: C-399, C-400, C-405 fixed (comments and the
+  Rule 6 marker). C-401 fixed (a partial decode keeps only the frames
+  read; a zero-frame clip is refused for every format). C-402 fixed
+  (spec §10 row and open question 5). C-403 fixed (velocities clamped
+  from above only, as in OpenAL 1.1; non-finite input returns 1).
+  C-613 fixed (double-written ring; a panel frame went from 19.7 to
+  2.5 us median). Found alongside: Vorbis 5.1/7.1 channel order is now
+  reordered to OpenAL's. Every finding of this item is done.
   **Layman:** Small code problems found in the audio, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
