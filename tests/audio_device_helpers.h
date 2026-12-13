@@ -12,6 +12,7 @@
 #pragma once
 
 #include "audio/audio_engine.h"
+#include "test_helpers.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -23,16 +24,25 @@ namespace Vestige::TestAudio
 {
 
 #ifndef _WIN32
-/// Initialises `engine` on the null backend, restoring ALSOFT_DRIVERS.
-inline bool openNullAudioDevice(AudioEngine& engine)
+/// Runs `open` with ALSOFT_DRIVERS set to the null backend, then restores
+/// ALSOFT_DRIVERS as it was (set to its old value, or unset). Returns what
+/// `open` returns.
+template <typename Open>
+auto withNullAudioDriver(Open&& open) -> decltype(open())
 {
     const char* previous = std::getenv("ALSOFT_DRIVERS");
     const std::string saved = (previous != nullptr) ? previous : "";
     ::setenv("ALSOFT_DRIVERS", "null", 1);
-    const bool opened = engine.initialize();
+    auto result = open();
     if (previous != nullptr) ::setenv("ALSOFT_DRIVERS", saved.c_str(), 1);
     else                     ::unsetenv("ALSOFT_DRIVERS");
-    return opened;
+    return result;
+}
+
+/// Initialises `engine` on the null backend, restoring ALSOFT_DRIVERS.
+inline bool openNullAudioDevice(AudioEngine& engine)
+{
+    return withNullAudioDriver([&engine] { return engine.initialize(); });
 }
 #endif
 
@@ -54,12 +64,10 @@ inline void putU16(std::ofstream& out, std::uint16_t v)
 }  // namespace detail
 
 /// Writes `seconds` of a quiet 16-bit square tone at 22050 Hz, with
-/// `channels` interleaved channels, to the temp directory as `name` and
-/// returns its path.
-inline std::filesystem::path writeTestWav(const std::string& name, float seconds,
-                                          std::uint16_t channels = 1)
+/// `channels` interleaved channels, to `path` and returns it.
+inline std::filesystem::path writeTestWavAt(const std::filesystem::path& path, float seconds,
+                                            std::uint16_t channels = 1)
 {
-    const auto path = std::filesystem::temp_directory_path() / name;
     constexpr std::uint32_t kRate = 22050;
     const auto frames = static_cast<std::uint32_t>(seconds * static_cast<float>(kRate));
     const std::uint32_t frameBytes = 2u * channels;
@@ -85,6 +93,16 @@ inline std::filesystem::path writeTestWav(const std::string& name, float seconds
         }
     }
     return path;
+}
+
+/// As `writeTestWavAt`, in the temp directory, named `name` after the
+/// process-and-test stamp, so two runs at once never share a file.
+inline std::filesystem::path writeTestWav(const std::string& name, float seconds,
+                                          std::uint16_t channels = 1)
+{
+    return writeTestWavAt(std::filesystem::temp_directory_path()
+                              / (Testing::vestigeTestStamp() + "_" + name),
+                          seconds, channels);
 }
 
 }  // namespace Vestige::TestAudio

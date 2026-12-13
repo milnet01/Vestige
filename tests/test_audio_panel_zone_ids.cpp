@@ -62,6 +62,7 @@ protected:
         if (GImGui->DebugDrawIdConflictsId != 0) m_conflictSeen = true;
     }
 
+    /// Clicks the Zones tab and asserts that it became the selected tab.
     void clickZonesTab()
     {
         ImGuiWindow* window = ImGui::FindWindowByName("Audio");
@@ -72,6 +73,7 @@ protected:
         {
             if (std::strcmp(ImGui::TabBarGetTabName(bar, &tab), "Zones") == 0)
             {
+                const ImGuiID zonesId = tab.ID;
                 const float x = bar->BarRect.Min.x + tab.Offset + (tab.Width * 0.5f);
                 ImGui::GetIO().AddMousePosEvent(x, bar->BarRect.GetCenter().y);
                 frame();
@@ -80,6 +82,7 @@ protected:
                 ImGui::GetIO().AddMouseButtonEvent(0, false);
                 frame();
                 frame();
+                ASSERT_EQ(bar->SelectedTabId, zonesId) << "the click did not select the Zones tab";
                 return;
             }
         }
@@ -92,6 +95,7 @@ TEST_F(AudioPanelZoneIdsTest, AnEntityInTwoZoneListsHasTwoIds)
     frame();
     frame();
     clickZonesTab();
+    if (HasFatalFailure()) return;
     m_conflictSeen = false;
 
     // Hover every row of the tab; ImGui flags any ID submitted twice.

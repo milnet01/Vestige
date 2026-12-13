@@ -63,11 +63,8 @@ TEST_F(AudioBufferCacheTest, FlushOnEmptyCacheIsNoOp)
     EXPECT_EQ(m_engine.getBufferCacheSize(), 0u);
 }
 
-// Honest scope: the setter's retroactive-eviction behaviour requires a
-// populated cache, which `loadBuffer` can't produce here without an
-// OpenAL device (see file header). This test pins the *getter
-// round-trip* on an empty cache; the eviction half of the contract is
-// exercised by integration tests on machines with audio.
+// The getter round-trip on an empty cache; shrinking a populated cache is
+// AudioBufferCacheEviction.ShrinkingTheLimitKeepsTheMostRecentlyUsed.
 TEST_F(AudioBufferCacheTest, SetLimitToZeroOnEmptyCacheRoundTrips)
 {
     m_engine.setBufferCacheLimit(0);
@@ -85,6 +82,39 @@ TEST_F(AudioBufferCacheTest, DefaultLimitIs256)
 
 #ifndef _WIN32
 
+// Lowering the limit below the cache's size evicts at once, from the least
+// recently used end: a cache hit counts as a use.
+TEST(AudioBufferCacheEviction, ShrinkingTheLimitKeepsTheMostRecentlyUsed)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const auto a = TestAudio::writeTestWav("vestige_shrink_a.wav", 0.2f, 1);
+    const auto b = TestAudio::writeTestWav("vestige_shrink_b.wav", 0.2f, 1);
+    const auto c = TestAudio::writeTestWav("vestige_shrink_c.wav", 0.2f, 1);
+    const Testing::ScopedTempFiles aCleanup{{a.string(), b.string(), c.string()}};
+
+    const ALuint bufferA = engine.loadBuffer(a.string());
+    const ALuint bufferB = engine.loadBuffer(b.string());
+    const ALuint bufferC = engine.loadBuffer(c.string());
+    ASSERT_NE(bufferA, 0u);
+    ASSERT_NE(bufferB, 0u);
+    ASSERT_NE(bufferC, 0u);
+    ASSERT_EQ(engine.loadBuffer(a.string()), bufferA);  // a is now the most recent
+    ASSERT_EQ(engine.getBufferCacheSize(), 3u);
+
+    engine.setBufferCacheLimit(1);
+
+    EXPECT_EQ(engine.getBufferCacheSize(), 1u) << "the lower limit was not enforced";
+    EXPECT_EQ(alIsBuffer(bufferA), AL_TRUE) << "the most recently used buffer was evicted";
+    EXPECT_EQ(alIsBuffer(bufferB), AL_FALSE);
+    EXPECT_EQ(alIsBuffer(bufferC), AL_FALSE);
+
+    engine.shutdown();
+}
+
 // 3D_E-0874 lane 10 — eviction must skip a buffer a playing source holds.
 // OpenAL refuses to delete it, so deleting leaked it and left an
 // AL_INVALID_OPERATION that the next upload read as its own failure.
@@ -100,6 +130,7 @@ TEST(AudioBufferCacheEviction, AttachedBufferIsKeptAndLaterLoadsSucceed)
     const auto a = TestAudio::writeTestWav("vestige_evict_a.wav", 0.5f, 1);
     const auto b = TestAudio::writeTestWav("vestige_evict_b.wav", 0.5f, 1);
     const auto c = TestAudio::writeTestWav("vestige_evict_c.wav", 0.5f, 1);
+    const Testing::ScopedTempFiles aCleanup{{a.string(), b.string(), c.string()}};
 
     const ALuint bufferA = engine.loadBuffer(a.string());
     ASSERT_NE(bufferA, 0u);
@@ -115,9 +146,6 @@ TEST(AudioBufferCacheEviction, AttachedBufferIsKeptAndLaterLoadsSucceed)
         << "the playing buffer left the cache, so its handle leaked";
 
     engine.stopSound(voice);
-    std::filesystem::remove(a);
-    std::filesystem::remove(b);
-    std::filesystem::remove(c);
 }
 
 // 3D_E-0874 — flush frees what it can and keeps what a source still plays.
@@ -132,6 +160,7 @@ TEST(AudioBufferCacheFlush, KeepsABufferASourceStillPlays_0874)
     }
     const auto playing = TestAudio::writeTestWav("vestige_flush_playing.wav", 0.5f, 1);
     const auto idle = TestAudio::writeTestWav("vestige_flush_idle.wav", 0.5f, 1);
+    const Testing::ScopedTempFiles playingCleanup{{playing.string(), idle.string()}};
 
     const unsigned int voice = engine.playSound2D(playing.string(), 1.0f, AudioBus::Ui,
                                                   SoundPriority::Normal, /*loop=*/true);
@@ -155,8 +184,6 @@ TEST(AudioBufferCacheFlush, KeepsABufferASourceStillPlays_0874)
     EXPECT_EQ(engine.getBufferCacheSize(), 0u);
     EXPECT_EQ(alIsBuffer(playingBuffer), AL_FALSE);
 
-    std::filesystem::remove(playing);
-    std::filesystem::remove(idle);
 }
 
 // 3D_E-0874 — the header promised a per-scene flush; nothing called it.
@@ -168,6 +195,7 @@ TEST(AudioBufferCacheFlush, SceneUnloadFreesCachedSounds_0874)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto wav = TestAudio::writeTestWav("vestige_flush_unload.wav", 0.5f, 1);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
     ASSERT_NE(system.getAudioEngine().loadBuffer(wav.string()), 0u);
     ASSERT_EQ(system.getAudioEngine().getBufferCacheSize(), 1u);
 
@@ -175,7 +203,6 @@ TEST(AudioBufferCacheFlush, SceneUnloadFreesCachedSounds_0874)
     system.onSceneUnload(scene);
 
     EXPECT_EQ(system.getAudioEngine().getBufferCacheSize(), 0u);
-    std::filesystem::remove(wav);
 }
 
 #endif

@@ -6,16 +6,19 @@
 ///        ITU-R BS.1770 loudness normalisation. The pure makeup-gain
 ///        math and the libebur128 measurement path both run headless
 ///        (libebur128 is pure CPU — no audio device needed); the
-///        AudioEngine accessors + the unmeasured/disabled makeup lookup
-///        are exercised on a default-constructed engine.
+///        AudioEngine accessors + the unmeasured makeup lookup are
+///        exercised on a default-constructed engine, the disabled lookup
+///        on a clip measured on the null device.
 
 #include <gtest/gtest.h>
 
 #include "audio/audio_engine.h"
 #include "audio/audio_loudness.h"
+#include "audio_device_helpers.h"
 
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <initializer_list>
 #include <limits>
 #include <vector>
@@ -218,12 +221,35 @@ TEST(AudioLoudness, EngineDefaultsAreOnAtMinusSixteen)
     EXPECT_FALSE(engine.isLoudnessEnabled());
 }
 
-TEST(AudioLoudness, UnmeasuredOrDisabledPathReturnsUnityMakeup)
+TEST(AudioLoudness, UnmeasuredPathReturnsUnityMakeup)
 {
     AudioEngine engine;
     // No clip was ever loaded → no cached measurement → unity.
     EXPECT_FLOAT_EQ(engine.loudnessMakeupForPath("never_loaded.wav"), 1.0f);
-    // Disabling forces unity regardless of any future measurement.
-    engine.setLoudnessEnabled(false);
-    EXPECT_FLOAT_EQ(engine.loudnessMakeupForPath("anything.wav"), 1.0f);
 }
+
+#ifndef _WIN32
+// A measured clip far from the target gets a makeup gain; disabling loudness
+// returns unity for it, and enabling again applies the cached measurement.
+TEST(AudioLoudness, DisablingIgnoresAMeasuredClip)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const auto wav = TestAudio::writeTestWav("vestige_loudness_disable.wav", 1.0f, 1);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
+    ASSERT_NE(engine.loadBuffer(wav.string()), 0u);
+    const float makeup = engine.loudnessMakeupForPath(wav.string());
+    ASSERT_GT(std::fabs(makeup - 1.0f), 0.1f) << "the test clip was not measured off the target";
+
+    engine.setLoudnessEnabled(false);
+    EXPECT_FLOAT_EQ(engine.loudnessMakeupForPath(wav.string()), 1.0f)
+        << "disabled loudness still applied the measured makeup";
+    engine.setLoudnessEnabled(true);
+    EXPECT_FLOAT_EQ(engine.loudnessMakeupForPath(wav.string()), makeup);
+
+    engine.shutdown();
+}
+#endif

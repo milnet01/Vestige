@@ -78,18 +78,3 @@ TEST(AudioOutputMode, HrtfWinsForEveryLayout)
         EXPECT_EQ(resolveOutputMode(layout, true), ALC_ANY_SOFT);
     }
 }
-
-TEST(AudioOutputMode, NeverReturnsStereoHrtf)
-{
-    // ALC_STEREO_HRTF_SOFT must never be produced — HRTF is its own
-    // attribute, so it is never double-specified through the output mode.
-    const AudioOutputLayout all[] = {
-        AudioOutputLayout::Auto, AudioOutputLayout::Mono, AudioOutputLayout::Stereo,
-        AudioOutputLayout::Surround51, AudioOutputLayout::Surround71,
-    };
-    for (AudioOutputLayout layout : all)
-    {
-        EXPECT_NE(resolveOutputMode(layout, true),  ALC_STEREO_HRTF_SOFT);
-        EXPECT_NE(resolveOutputMode(layout, false), ALC_STEREO_HRTF_SOFT);
-    }
-}

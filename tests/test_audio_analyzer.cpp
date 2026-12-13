@@ -177,7 +177,9 @@ TEST_F(AudioAnalyzerTest, EstimatedVisemeVariesWithVolume)
     loudAnalyzer.feedSamples(loud.data(), loud.size(), 44100);
     Viseme loudViseme = loudAnalyzer.getEstimatedViseme();
 
-    // Loud should produce a more open mouth than quiet
-    // D (wide) > C (open) > B (teeth)
-    EXPECT_GE(static_cast<int>(loudViseme), static_cast<int>(quietViseme));
+    // A constant signal puts its energy at DC, so the centroid is dark (< 0.25):
+    // quiet + dark is bilabial (A), loud + dark is wide open (D). The enum's
+    // order is not an openness scale, so compare the exact shapes.
+    EXPECT_EQ(quietViseme, Viseme::A);
+    EXPECT_EQ(loudViseme, Viseme::D);
 }

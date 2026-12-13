@@ -111,6 +111,12 @@ may change any interface without notice.
 - **The editor's mixer monitor no longer shifts its whole history every
   block**: about 8x cheaper per frame (3D_E-1258, C-613).
 
+- **Audio tests now catch what they are named for**: about twenty audio
+  tests that passed whatever the code did were strengthened, each shown
+  to fail when the behaviour it guards is broken; tests that pinned
+  nothing were removed, and test files no longer collide or leak when
+  two runs overlap or a test fails (3D_E-1303).
+
 ### 2026-12-11 Fixed — renderer and shader review findings, part 1 (review 2026-12-03, batch 7)
 
 - **Tree leaves no longer glow from behind after the sun has set**, as

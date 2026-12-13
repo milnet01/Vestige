@@ -63,11 +63,13 @@ TEST(AudioAirAbsorption, BoundedZeroToOne)
     // at a long distance and assert the gain stays a valid multiplier.
     for (float Tc = -20.0f; Tc <= 50.0f; Tc += 5.0f)
     {
-        for (float h = 0.1f; h <= 1.0f; h += 0.1f)
+        // Integer steps: a float sum of 0.1s ends just short of 1.0, so the
+        // loop would never test 100 % humidity.
+        for (int step = 1; step <= 10; ++step)
         {
             AirAbsorptionParams p;
             p.temperatureC = Tc;
-            p.humidity01   = h;
+            p.humidity01   = static_cast<float>(step) / 10.0f;
             const float g = airAbsorptionHfGain(2000.0f, p);
             EXPECT_GE(g, 0.0f);
             EXPECT_LE(g, 1.0f);

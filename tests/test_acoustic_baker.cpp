@@ -24,6 +24,8 @@
 
 #include <gtest/gtest.h>
 
+#include "test_helpers.h"
+
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -37,6 +39,14 @@ namespace fs = std::filesystem;
 
 namespace
 {
+
+/// A fresh `<temp>/vestige_ax3_<name>_<stamp>` folder, removed when it goes
+/// out of scope, so two runs at once never share it and a failed test leaves
+/// nothing behind.
+Testing::ScopedTempDir stampedTempDir(const std::string& name)
+{
+    return Testing::ScopedTempDir("ax3_" + name);
+}
 
 /// A quad (two triangles) on the plane z = `z`, spanning [-1,1]² in x/y.
 /// `flip` reverses the winding so the two triangles carry opposite normals —
@@ -199,8 +209,8 @@ TEST(AcousticBaker, BakeAndWriteRoundTripsAndIsDeterministic)
 
     JobSystem jobs(JobSystemConfig{ 0 });  // synchronous → deterministic
 
-    const fs::path root = fs::temp_directory_path() / "vestige_ax3_bake_test";
-    fs::remove_all(root);
+    const Testing::ScopedTempDir rootScope = stampedTempDir("bake_test");
+    const fs::path& root = rootScope.path();
     const std::string dirA = (root / "a").string();
     const std::string dirB = (root / "b").string();
 
@@ -256,15 +266,14 @@ TEST(AcousticBaker, EmptyProbeSetWritesNothingButFingerprints)
     const std::vector<ReflectingFacet> facets = {
         { glm::vec4(0.0f, 0.0f, 1.0f, 0.0f), 8.0f, SurfaceMaterial::Stone },
     };
-    const fs::path dir = fs::temp_directory_path() / "vestige_ax3_empty_test";
-    fs::remove_all(dir);
+    const Testing::ScopedTempDir dirScope = stampedTempDir("empty_test");
+    const fs::path& dir = dirScope.path();
 
     const AcousticBakeResult r = bakeAndWrite(facets, 48.0f, {}, BakeParams{}, jobs, dir.string());
     EXPECT_FALSE(r.ok);                       // no probes → not a successful bake
     EXPECT_NE(r.geometryFingerprint, 0u);     // fingerprint still computed
-    EXPECT_FALSE(fs::exists(dir / "acoustics_index.json"));  // no dir/files created
+    EXPECT_FALSE(fs::exists(dir / "acoustics_index.json"));  // no index written
 
-    fs::remove_all(dir);
 }
 
 // --- C-200: an unchanged scene's re-bake must not rewrite the sidecar --------
@@ -278,8 +287,8 @@ TEST(AcousticBaker, UnchangedRebakeLeavesSidecarUntouched)
     const std::vector<BakeProbe> probes = { { 3u, glm::vec3(0.5f, 0.2f, 0.1f), 6.0f } };
     JobSystem jobs(JobSystemConfig{ 0 });
 
-    const fs::path dir = fs::temp_directory_path() / "vestige_ax3_skip_test";
-    fs::remove_all(dir);
+    const Testing::ScopedTempDir dirScope = stampedTempDir("skip_test");
+    const fs::path& dir = dirScope.path();
     const fs::path index = dir / "acoustics_index.json";
 
     const AcousticBakeResult first = bakeAndWrite(facets, 40.0f, probes, BakeParams{}, jobs, dir.string());
@@ -302,7 +311,6 @@ TEST(AcousticBaker, UnchangedRebakeLeavesSidecarUntouched)
     EXPECT_TRUE(changed.ok);
     EXPECT_NE(fs::last_write_time(index), aged) << "changed geometry was not baked";
 
-    fs::remove_all(dir);
 }
 
 // --- C-398: a bake that fails part-way leaves the previous bake intact -------
@@ -317,8 +325,8 @@ TEST(AcousticBaker, FailedRebakeKeepsPreviousIndexAndIrs)
     const BakeProbe probeB{ 2u, glm::vec3(-0.5f, 0.1f, 0.3f), 6.0f };
     JobSystem jobs(JobSystemConfig{ 0 });
 
-    const fs::path dir = fs::temp_directory_path() / "vestige_ax3_failed_rebake_test";
-    fs::remove_all(dir);
+    const Testing::ScopedTempDir dirScope = stampedTempDir("failed_rebake_test");
+    const fs::path& dir = dirScope.path();
     const fs::path index = dir / "acoustics_index.json";
 
     ASSERT_TRUE(bakeAndWrite(facets, 40.0f, { probeA }, BakeParams{}, jobs, dir.string()).ok);
@@ -371,7 +379,6 @@ TEST(AcousticBaker, FailedRebakeKeepsPreviousIndexAndIrs)
     EXPECT_EQ(names, expected);
     EXPECT_EQ(retried.probes[0].irFile.rfind("probe_1_g2_", 0), 0u);
 
-    fs::remove_all(dir);
 }
 #endif
 
@@ -410,8 +417,8 @@ nlohmann::json readIndex(const fs::path& dir)
 TEST(AcousticBaker, IndexWithoutParamsFingerprintIsRebaked)
 {
     JobSystem jobs(JobSystemConfig{ 0 });
-    const fs::path dir = fs::temp_directory_path() / "vestige_ax3_old_index_test";
-    fs::remove_all(dir);
+    const Testing::ScopedTempDir dirScope = stampedTempDir("old_index_test");
+    const fs::path& dir = dirScope.path();
     const std::vector<BakeProbe> probes = { { 1u, glm::vec3(0.5f, 0.2f, 0.1f), 6.0f } };
     ASSERT_TRUE(bakeAndWrite(oneWall(), 40.0f, probes, BakeParams{}, jobs, dir.string()).ok);
 
@@ -424,14 +431,13 @@ TEST(AcousticBaker, IndexWithoutParamsFingerprintIsRebaked)
     EXPECT_TRUE(r.ok);
     EXPECT_FALSE(r.upToDate);
     EXPECT_NE(fs::last_write_time(dir / "acoustics_index.json"), aged);
-    fs::remove_all(dir);
 }
 
 TEST(AcousticBaker, MissingIrForcesRebake)
 {
     JobSystem jobs(JobSystemConfig{ 0 });
-    const fs::path dir = fs::temp_directory_path() / "vestige_ax3_missing_ir_test";
-    fs::remove_all(dir);
+    const Testing::ScopedTempDir dirScope = stampedTempDir("missing_ir_test");
+    const fs::path& dir = dirScope.path();
     const std::vector<BakeProbe> probes = { { 1u, glm::vec3(0.5f, 0.2f, 0.1f), 6.0f } };
     const AcousticBakeResult first = bakeAndWrite(oneWall(), 40.0f, probes, BakeParams{}, jobs, dir.string());
     ASSERT_TRUE(first.ok);
@@ -443,14 +449,13 @@ TEST(AcousticBaker, MissingIrForcesRebake)
     EXPECT_FALSE(r.upToDate);
     ASSERT_EQ(r.probes.size(), 1u);
     EXPECT_TRUE(fs::exists(dir / r.probes[0].irFile));
-    fs::remove_all(dir);
 }
 
 TEST(AcousticBaker, ProbeIdOrRadiusChangeForcesRebake)
 {
     JobSystem jobs(JobSystemConfig{ 0 });
-    const fs::path dir = fs::temp_directory_path() / "vestige_ax3_probe_change_test";
-    fs::remove_all(dir);
+    const Testing::ScopedTempDir dirScope = stampedTempDir("probe_change_test");
+    const fs::path& dir = dirScope.path();
     const BakeProbe original{ 1u, glm::vec3(0.5f, 0.2f, 0.1f), 6.0f };
     ASSERT_TRUE(bakeAndWrite(oneWall(), 40.0f, { original }, BakeParams{}, jobs, dir.string()).ok);
 
@@ -468,14 +473,13 @@ TEST(AcousticBaker, ProbeIdOrRadiusChangeForcesRebake)
     EXPECT_TRUE(r.ok);
     EXPECT_FALSE(r.upToDate) << "a new influence radius was taken as up to date";
     EXPECT_FLOAT_EQ(readIndex(dir)["probes"][0]["influenceRadius"].get<float>(), 9.0f);
-    fs::remove_all(dir);
 }
 
 TEST(AcousticBaker, RebakeKeepsNewerGenerationsAndRemovesOlderOnes)
 {
     JobSystem jobs(JobSystemConfig{ 0 });
-    const fs::path dir = fs::temp_directory_path() / "vestige_ax3_generations_test";
-    fs::remove_all(dir);
+    const Testing::ScopedTempDir dirScope = stampedTempDir("generations_test");
+    const fs::path& dir = dirScope.path();
     const std::vector<BakeProbe> probes = { { 1u, glm::vec3(0.5f, 0.2f, 0.1f), 6.0f } };
     ASSERT_TRUE(bakeAndWrite(oneWall(), 40.0f, probes, BakeParams{}, jobs, dir.string()).ok);
 
@@ -489,21 +493,44 @@ TEST(AcousticBaker, RebakeKeepsNewerGenerationsAndRemovesOlderOnes)
     ASSERT_TRUE(r.ok);
     EXPECT_TRUE(fs::exists(dir / "probe_9_g7_123x4.wav")) << "a newer generation's file was deleted";
     EXPECT_FALSE(fs::exists(dir / "probe_9.wav")) << "an older generation's file was kept";
-    fs::remove_all(dir);
 }
 
 TEST(AcousticBaker, IrNamesAndTheTemporaryIndexCarryAProcessUniqueTag)
 {
     JobSystem jobs(JobSystemConfig{ 0 });
-    const fs::path dir = fs::temp_directory_path() / "vestige_ax3_unique_tag_test";
-    fs::remove_all(dir);
+    const Testing::ScopedTempDir dirScope = stampedTempDir("unique_tag_test");
+    const fs::path& dir = dirScope.path();
     const std::vector<BakeProbe> probes = { { 1u, glm::vec3(0.5f, 0.2f, 0.1f), 6.0f } };
     const AcousticBakeResult r = bakeAndWrite(oneWall(), 40.0f, probes, BakeParams{}, jobs, dir.string());
     ASSERT_TRUE(r.ok);
     ASSERT_EQ(r.probes.size(), 1u);
     // probe_<id>_g<generation>_<pid>x<counter>.wav
     const std::string& name = r.probes[0].irFile;
-    EXPECT_EQ(name.rfind("probe_1_g1_", 0), 0u) << name;
-    EXPECT_NE(name.find('x'), std::string::npos) << name;
-    fs::remove_all(dir);
+    const std::string prefix = "probe_1_g1_";
+    const std::string pidTag = std::to_string(VESTIGE_GETPID()) + "x";
+    ASSERT_EQ(name.rfind(prefix + pidTag, 0), 0u) << name;
+    ASSERT_GT(name.size(), prefix.size() + pidTag.size() + 4u) << name;
+    const std::string counter =
+        name.substr(prefix.size() + pidTag.size(), name.size() - prefix.size() - pidTag.size() - 4u);
+    ASSERT_FALSE(counter.empty()) << name;
+    ASSERT_TRUE(std::all_of(counter.begin(), counter.end(), [](char c) { return c >= '0' && c <= '9'; }))
+        << name;
+
+    // The next bake in this process takes the next counter. A folder where its
+    // temporary index would go makes the index write fail and name that path.
+    const Testing::ScopedTempDir nextScope = stampedTempDir("unique_tag_next");
+    const fs::path tmpIndex = nextScope.path()
+        / ("acoustics_index.json." + pidTag + std::to_string(std::stoull(counter) + 1) + ".tmp");
+    fs::create_directories(tmpIndex / "occupied");
+    Logger::clearEntries();
+    const AcousticBakeResult next =
+        bakeAndWrite(oneWall(), 40.0f, probes, BakeParams{}, jobs, nextScope.path().string());
+    EXPECT_FALSE(next.ok) << "the temporary index was not named by this bake's tag";
+    bool named = false;
+    for (const auto& entry : Logger::getEntries())
+    {
+        named = named || (entry.message.find("cannot open index for write") != std::string::npos
+                          && entry.message.find(tmpIndex.filename().string()) != std::string::npos);
+    }
+    EXPECT_TRUE(named) << "no index-write error names " << tmpIndex.filename().string();
 }

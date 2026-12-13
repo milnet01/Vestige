@@ -61,7 +61,7 @@ std::filesystem::path writeNotAudio(const std::string& name)
 void makeGood(const std::filesystem::path& path, std::uint16_t channels)
 {
     std::filesystem::remove(path);
-    TestAudio::writeTestWav(path.filename().string(), 0.2f, channels);
+    TestAudio::writeTestWavAt(path, 0.2f, channels);
 }
 
 }  // namespace
@@ -74,6 +74,7 @@ TEST(AudioEngineFailures, SourcePoolFailureLeavesEngineUnavailable)
     // fresh process: the threadsafe death-test style re-runs this test there.
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     const auto conf = std::filesystem::temp_directory_path() / uniqueName("few_sources.conf");
+    const Testing::ScopedTempFiles confCleanup{{conf.string()}};
     std::ofstream(conf) << "[general]\nsources = 16\n";  // below MAX_SOURCES
     ASSERT_LT(16, AudioEngine::MAX_SOURCES);
 
@@ -83,14 +84,18 @@ TEST(AudioEngineFailures, SourcePoolFailureLeavesEngineUnavailable)
         {
             ::setenv("ALSOFT_CONF", conf.c_str(), 1);
             ::setenv("ALSOFT_DRIVERS", "null", 1);
+            // The child re-runs this test body, so `conf` is the child's own
+            // file; it removes it, since _Exit skips the parent's cleanup.
             ALCdevice* probe = alcOpenDevice(nullptr);
             if (probe == nullptr)
             {
+                std::filesystem::remove(conf);
                 std::_Exit(kNoDevice);
             }
             alcCloseDevice(probe);
             AudioEngine engine;
             const bool opened = engine.initialize();
+            std::filesystem::remove(conf);
             std::_Exit(opened ? 1 : (engine.isAvailable() ? 2 : 0));
         },
         [&childExit](int status)
@@ -99,7 +104,6 @@ TEST(AudioEngineFailures, SourcePoolFailureLeavesEngineUnavailable)
             return true;
         },
         "");
-    std::filesystem::remove(conf);
     if (childExit == kNoDevice)
     {
         GTEST_SKIP() << "no OpenAL device could be opened";
@@ -117,9 +121,9 @@ TEST(AudioEngineFailures, StaleAlErrorDoesNotFailAClipLoad)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto wav = TestAudio::writeTestWav(uniqueName("clip.wav"), 0.2f, 1);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
     raiseStaleAlError();
     EXPECT_NE(engine.loadBuffer(wav.string()), 0u);
-    std::filesystem::remove(wav);
 }
 
 TEST(AudioEngineFailures, StaleAlErrorDoesNotFailAnIrLoad)
@@ -130,9 +134,9 @@ TEST(AudioEngineFailures, StaleAlErrorDoesNotFailAnIrLoad)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto wav = TestAudio::writeTestWav(uniqueName("ir.wav"), 0.2f, 2);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
     raiseStaleAlError();
     EXPECT_NE(engine.loadReverbIr(wav.string()), 0u);
-    std::filesystem::remove(wav);
 }
 
 TEST(AudioEngineFailures, StaleAlErrorDoesNotFailASynthStrike)
@@ -161,6 +165,7 @@ TEST(AudioEngineFailures, FailedClipIsNotReadAgainUntilAFlush)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto path = writeNotAudio(uniqueName("clip.wav"));
+    const Testing::ScopedTempFiles pathCleanup{{path.string()}};
     EXPECT_EQ(engine.loadBuffer(path.string()), 0u);
 
     // The file becomes good: a retry that read it again would now succeed.
@@ -169,7 +174,6 @@ TEST(AudioEngineFailures, FailedClipIsNotReadAgainUntilAFlush)
 
     engine.flushBufferCache();
     EXPECT_NE(engine.loadBuffer(path.string()), 0u) << "a flush must forget the failure";
-    std::filesystem::remove(path);
 }
 
 TEST(AudioEngineFailures, NewSandboxOrAssetRootForgetsFailedClips)
@@ -180,19 +184,19 @@ TEST(AudioEngineFailures, NewSandboxOrAssetRootForgetsFailedClips)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto path = writeNotAudio(uniqueName("clip.wav"));
+    const Testing::ScopedTempFiles pathCleanup{{path.string()}};
     EXPECT_EQ(engine.loadBuffer(path.string()), 0u);
     makeGood(path, 1);
     engine.setSandboxRoots({path.parent_path()});
     EXPECT_NE(engine.loadBuffer(path.string()), 0u) << "new sandbox roots must forget it";
 
     const auto other = writeNotAudio(uniqueName("other.wav"));
+    const Testing::ScopedTempFiles otherCleanup{{other.string()}};
     EXPECT_EQ(engine.loadBuffer(other.string()), 0u);
     makeGood(other, 1);
     engine.setAssetRoot(other.parent_path());
     EXPECT_NE(engine.loadBuffer(other.string()), 0u) << "a new asset root must forget it";
 
-    std::filesystem::remove(path);
-    std::filesystem::remove(other);
 }
 
 TEST(AudioEngineFailures, FailedIrIsNotReadAgainUntilForgotten)
@@ -203,6 +207,7 @@ TEST(AudioEngineFailures, FailedIrIsNotReadAgainUntilForgotten)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto path = writeNotAudio(uniqueName("ir.wav"));
+    const Testing::ScopedTempFiles pathCleanup{{path.string()}};
     EXPECT_EQ(engine.loadReverbIr(path.string()), 0u);
 
     makeGood(path, 2);
@@ -211,13 +216,12 @@ TEST(AudioEngineFailures, FailedIrIsNotReadAgainUntilForgotten)
     EXPECT_NE(engine.loadReverbIr(path.string()), 0u) << "forgetting must allow a retry";
 
     const auto other = writeNotAudio(uniqueName("other_ir.wav"));
+    const Testing::ScopedTempFiles otherCleanup{{other.string()}};
     EXPECT_EQ(engine.loadReverbIr(other.string()), 0u);
     makeGood(other, 2);
     engine.flushBufferCache();
     EXPECT_NE(engine.loadReverbIr(other.string()), 0u) << "a flush must forget the failure";
 
-    std::filesystem::remove(path);
-    std::filesystem::remove(other);
 }
 
 // --- Parametric reverb: unchanged parameters are not pushed ---------------
@@ -264,6 +268,7 @@ TEST(AudioEngineFailures, LostDeviceMakesEngineUnavailableAndStillFreesBuffers)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto wav = TestAudio::writeTestWav(uniqueName("clip.wav"), 0.2f, 1);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
     const unsigned int buffer = engine.loadBuffer(wav.string());
     ASSERT_NE(buffer, 0u);
 
@@ -276,7 +281,6 @@ TEST(AudioEngineFailures, LostDeviceMakesEngineUnavailableAndStillFreesBuffers)
     EXPECT_FALSE(alIsBuffer(buffer)) << "the flush dropped the entry but leaked the buffer";
 
     engine.shutdown();
-    std::filesystem::remove(wav);
 }
 
 TEST(AudioEngineFailures, ShutdownFreesALostDevice)
@@ -288,11 +292,11 @@ TEST(AudioEngineFailures, ShutdownFreesALostDevice)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto wav = TestAudio::writeTestWav(uniqueName("clip.wav"), 0.2f, 1);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
     ASSERT_NE(engine.loadBuffer(wav.string()), 0u);
     engine.onDeviceDisconnected();
     engine.shutdown();
     EXPECT_EQ(engine.getBufferCacheSize(), 0u) << "shutdown skipped a lost device";
-    std::filesystem::remove(wav);
 }
 
 TEST(AudioEngineFailures, LostDeviceUnderNotifyOffersAReopenThatBringsAudioBack)
@@ -376,10 +380,12 @@ TEST(AudioEngineFailures, PreloadPoolsWhatFitsAndEvictsNothing)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     std::vector<std::string> paths;
+    Testing::ScopedTempFiles cleanup;
     for (int i = 0; i < 3; ++i)
     {
         paths.push_back(TestAudio::writeTestWav(
             uniqueName("ir_" + std::to_string(i) + ".wav"), 0.2f, 2).string());
+        cleanup.add(paths.back());
     }
     EXPECT_EQ(engine.preloadReverbIrs(paths), 3u);
     EXPECT_EQ(engine.reverbIrCount(), 3u);
@@ -399,11 +405,6 @@ TEST(AudioEngineFailures, PreloadPoolsWhatFitsAndEvictsNothing)
     full.setReverbIrPoolLimitBytes(oneIr / 2);
     EXPECT_EQ(full.preloadReverbIrs(paths), 0u);
     EXPECT_EQ(full.reverbIrCount(), 0u);
-
-    for (const std::string& p : paths)
-    {
-        std::filesystem::remove(p);
-    }
 }
 #endif
 

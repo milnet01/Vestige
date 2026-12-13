@@ -15971,7 +15971,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: animation.
 
-- 📋 [3D_E-1303] **Review 2026-12-03: 21 small test findings in the audio.**
+- ✅ [3D_E-1303] **Review 2026-12-03: 21 small test findings in the audio.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-02 tests/test_audio_analyzer.cpp:182 — Equal passes (always X
@@ -16029,6 +16029,12 @@ until every batch is done.
     Fix: Rename or observe.
   - T-206 tests/audio_device_helpers.h:62 — Fixed names, 21 callers with
     distinct names, but concurrent runs collide. Fix: Prefix stamp.
+  Fixed 2026-12-13 (batch 8 part 6). Every finding was live except T-20
+  (fixed in 555c304). Each strengthened test was proved red by mutating
+  the production line it guards, then green; T-28, T-29 and T-27 were
+  removed with their coverage named in the commit. A cold review added
+  fixes for a prefetch test, the bake's unique-tag test, a clone-bus
+  check, a death-test conf leak and cleanup on early return.
   **Layman:** Small test problems found in the audio, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.

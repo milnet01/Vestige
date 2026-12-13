@@ -232,13 +232,11 @@ TEST(AudioSourceState, FullChainComposesMixerBusOcclusionDuck_P2)
 
     auto state = composeAudioSourceAlState(comp, glm::vec3(0.0f), m, duck);
 
-    // We can't hand-calculate the exact cloth transmission without
-    // duplicating the occlusion table. Pin the envelope instead:
-    // gain ∈ (0, master * bus * volume * duck] (the no-occlusion
-    // upper bound) and strictly less than it when material attenuates.
-    const float upperBoundNoOcclusion = 0.8f * 0.6f * 0.5f * 0.9f;
-    EXPECT_GT(state.gain, 0.0f);
-    EXPECT_LT(state.gain, upperBoundNoOcclusion);
+    // Half blocked by a material that passes t of the sound keeps
+    // 1 - 0.5 * (1 - t) of it, applied once; then master, bus and duck.
+    const float t = occlusionMaterialFor(AudioOcclusionMaterialPreset::Cloth).transmissionCoefficient;
+    const float occlusion = 1.0f - 0.5f * (1.0f - t);
+    EXPECT_NEAR(state.gain, 0.8f * 0.6f * (0.5f * occlusion) * duck, kEps);
 }
 
 // ---- AX6 air absorption + occlusion HF damping --------------------

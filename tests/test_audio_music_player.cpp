@@ -144,6 +144,37 @@ TEST_F(AudioMusicPlayerTest, StingerDrainsThroughUpdate_Row7)
     EXPECT_EQ(player.getPendingStingerCount(), 0u);
 }
 
+#ifndef _WIN32
+// Row 7 on a device — a drained stinger plays, on the Music bus.
+TEST(AudioMusicPlayerDevice, StingerPlaysOnTheMusicBus_Row7)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const auto wav = TestAudio::writeTestWav("vestige_stinger.wav", 2.0f, 1);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
+    {
+        AudioMusicPlayer player{engine};
+        MusicStinger stinger;
+        stinger.clipPath = wav.string();
+        stinger.delaySeconds = 0.5f;
+        stinger.volume = 1.0f;
+        player.enqueueStinger(stinger);
+        const std::size_t music = static_cast<std::size_t>(AudioBus::Music);
+
+        player.update(0.4f);
+        EXPECT_FALSE(engine.busesWithLivePlayback(0.01f)[music]) << "played before its delay";
+        player.update(0.2f);
+        EXPECT_EQ(player.getPendingStingerCount(), 0u);
+        EXPECT_TRUE(engine.busesWithLivePlayback(0.01f)[music])
+            << "the stinger left the queue without playing";
+    }
+    engine.shutdown();
+}
+#endif
+
 // A file whose header names a sample rate outside 8000..192000 is not loaded.
 TEST_F(AudioMusicPlayerTest, LoadLayerRefusesOutOfRangeSampleRate)
 {
@@ -160,6 +191,7 @@ TEST_F(AudioMusicPlayerTest, LoadLayerRefusesOutOfRangeSampleRate)
     }
     const std::filesystem::path patched = std::filesystem::temp_directory_path()
         / ("vestige_music_rate_" + Testing::vestigeTestStamp() + ".ogg");
+    const Testing::ScopedTempFiles patchedCleanup{{patched.string()}};
     {
         std::ofstream out(patched, std::ios::binary);
         out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -167,15 +199,20 @@ TEST_F(AudioMusicPlayerTest, LoadLayerRefusesOutOfRangeSampleRate)
 
     EXPECT_FALSE(player.loadLayer(MusicLayer::Ambient, patched.string()));
 
-    std::filesystem::remove(patched);
 }
 
 // Row 9 — a path escaping the sandbox roots is rejected; no decoder opened.
+// The clip is a valid Ogg, so only the sandbox can refuse it.
 TEST_F(AudioMusicPlayerTest, SandboxRejectReturnsFalse_Row9)
 {
-    engine.setSandboxRoots({std::filesystem::path(VESTIGE_AUDIO_FIXTURES_DIR)});
-    EXPECT_FALSE(player.loadLayer(MusicLayer::Ambient, "../../../etc/passwd"));
+    const Testing::ScopedTempDir elsewhere("music_sandbox");
+    engine.setSandboxRoots({elsewhere.path()});
+    EXPECT_FALSE(player.loadLayer(MusicLayer::Ambient, kFixture));
     EXPECT_FALSE(player.isLayerLoaded(MusicLayer::Ambient));
+
+    // The same clip loads once its folder is a root.
+    engine.setSandboxRoots({std::filesystem::path(VESTIGE_AUDIO_FIXTURES_DIR)});
+    EXPECT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
 }
 
 // Row 11 — update(0.0) is a true no-op (no slew, no buffer change).
@@ -621,6 +658,20 @@ TEST(AudioMusicPlayerDevice, ChunkThatCannotBeQueuedKeepsItsBufferAndBacksOff)
     engine.releaseSource(probe);
     ALuint staticBuffer = 0;
     alGenBuffers(1, &staticBuffer);
+    // Freed however the test ends: detached from the source first, since
+    // OpenAL will not delete a buffer a source still holds. Declared before
+    // the player, so it runs after the player has let go of the source.
+    struct StaticBufferGuard
+    {
+        ALuint source;
+        ALuint buffer;
+        ~StaticBufferGuard()
+        {
+            alSourceStop(source);
+            alSourcei(source, AL_BUFFER, 0);
+            alDeleteBuffers(1, &buffer);
+        }
+    } guard{probe, staticBuffer};
     const short silence[64] = {};
     alBufferData(staticBuffer, AL_FORMAT_MONO16, silence, sizeof(silence), 22050);
     alSourcei(probe, AL_BUFFER, static_cast<ALint>(staticBuffer));
@@ -662,7 +713,6 @@ TEST(AudioMusicPlayerDevice, ChunkThatCannotBeQueuedKeepsItsBufferAndBacksOff)
     EXPECT_EQ(warnings, 1u);
 
     player.unloadLayer(MusicLayer::Ambient);
-    alDeleteBuffers(1, &staticBuffer);
 }
 
 // An AL error left by unrelated code is not blamed on the next chunk.

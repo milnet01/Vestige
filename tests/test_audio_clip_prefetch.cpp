@@ -137,7 +137,7 @@ TEST(AudioClipPrefetch, MissingFileIsNotRememberedAsFailed)
 
     engine.prefetchClip(wav.string(), jobs);
     EXPECT_EQ(engine.getPrefetchedClipCount(), 0u);
-    ASSERT_EQ(TestAudio::writeTestWav(wav.filename().string(), 0.5f, 1), wav);
+    ASSERT_EQ(TestAudio::writeTestWavAt(wav, 0.5f, 1), wav);
     EXPECT_NE(engine.loadBuffer(wav.string()), 0u);
 }
 
@@ -197,9 +197,20 @@ TEST(AudioClipPrefetch, PrefetchThatNeverRanFallsBackToALoad)
             }
         });
         engine.prefetchClip(wav.string(), jobs);  // queued behind the slot holder
+        ASSERT_EQ(engine.getPrefetchedClipCount(), 1u);
+        EXPECT_FALSE(engine.isPrefetchDone(wav.string()));
+        // Only a main-thread submit or frame starts a queued background job,
+        // so releasing the holder here does not start the prefetch.
         release.store(true);
     }  // the queued prefetch is dropped unstarted
+    ASSERT_EQ(engine.getPrefetchedClipCount(), 1u);
+    ASSERT_FALSE(engine.isPrefetchDone(wav.string())) << "the prefetch ran after all";
+
+    const auto start = std::chrono::steady_clock::now();
     EXPECT_NE(engine.loadBuffer(wav.string()), 0u);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 1s)
+        << "the load waited for a prefetch that will never run";
+    EXPECT_EQ(engine.getPrefetchedClipCount(), 0u);
 }
 
 // The worker's loudness measurement is the one a direct load makes.
@@ -279,7 +290,7 @@ TEST(AudioClipPrefetch, SkipsCachedFailedAndDevicelessClips)
 
     fs::remove(missing);
     ASSERT_EQ(engine.loadBuffer(missing.string()), 0u);  // remembered as failed
-    ASSERT_EQ(TestAudio::writeTestWav(missing.filename().string(), 0.5f, 1), missing);
+    ASSERT_EQ(TestAudio::writeTestWavAt(missing, 0.5f, 1), missing);
     engine.prefetchClip(missing.string(), jobs);
     EXPECT_EQ(engine.getPrefetchedClipCount(), 0u) << "prefetched a remembered failure";
 }
@@ -325,9 +336,7 @@ struct EngineRig
     EngineRig()
     {
         audio = engine.getSystemRegistry().registerSystem<AudioSystem>();
-        ::setenv("ALSOFT_DRIVERS", "null", 1);
-        audio->initialize(engine);
-        ::unsetenv("ALSOFT_DRIVERS");
+        TestAudio::withNullAudioDriver([this] { return audio->initialize(engine); });
         engine.getSceneManager().createScene("prefetch");
         ready = audio->isAvailable();
     }

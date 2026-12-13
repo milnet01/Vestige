@@ -6,12 +6,13 @@
 ///        parse + IR-path resolution against the `<stem>_acoustics/` sidecar dir,
 ///        graceful empties (no path / unbaked / malformed), path-separator
 ///        rejection, and that the shared nearest-probe lookup picks the closest
-///        baked probe. Device-free — no engine, audio device, or physics.
+///        baked probe. No audio device or physics.
 
 #include "systems/reverb_system.h"
 
 #include "audio/acoustic_baker.h"
 #include "audio/acoustic_probe_component.h"
+#include "core/engine.h"
 #include "scene/scene.h"
 
 #include <nlohmann/json.hpp>
@@ -19,6 +20,8 @@
 #include <glm/glm.hpp>
 
 #include <gtest/gtest.h>
+
+#include "test_helpers.h"
 
 #include <filesystem>
 #include <fstream>
@@ -31,13 +34,11 @@ namespace fs = std::filesystem;
 namespace
 {
 
-/// Fresh, empty temp dir for one test.
-fs::path uniqueDir(const char* leaf)
+/// Fresh, empty temp dir for one test, unique to this process and test, and
+/// removed when it goes out of scope.
+Testing::ScopedTempDir uniqueDir(const char* leaf)
 {
-    const fs::path d = fs::temp_directory_path() / "vestige_ax3_b4" / leaf;
-    fs::remove_all(d);
-    fs::create_directories(d);
-    return d;
+    return Testing::ScopedTempDir("ax3_b4_" + std::string(leaf));
 }
 
 /// Write `index` as `acoustics_index.json` under `<stem>_acoustics/` next to a
@@ -56,7 +57,8 @@ std::string writeIndexBeside(const fs::path& sceneJsonPath, const nlohmann::json
 
 TEST(AcousticsIndexLoad, ParsesProbesAndResolvesIrPaths)
 {
-    const fs::path dir   = uniqueDir("parse");
+    const Testing::ScopedTempDir dirScope = uniqueDir("parse");
+    const fs::path& dir   = dirScope.path();
     const fs::path scene = dir / "temple.json";
 
     nlohmann::json idx;
@@ -82,12 +84,12 @@ TEST(AcousticsIndexLoad, ParsesProbesAndResolvesIrPaths)
     EXPECT_EQ(fs::path(probes[0].irPath), dir / "temple_acoustics" / "probe_1.wav");
     EXPECT_EQ(fs::path(probes[1].irPath), dir / "temple_acoustics" / "probe_2.wav");
 
-    fs::remove_all(dir);
 }
 
 TEST(AcousticsIndexLoad, OversizedIndexAndExcessProbesAreBounded)
 {
-    const fs::path dir = uniqueDir("bounded");
+    const Testing::ScopedTempDir dirScope = uniqueDir("bounded");
+    const fs::path& dir = dirScope.path();
 
     // Over the file-size cap: refused whole.
     {
@@ -114,34 +116,34 @@ TEST(AcousticsIndexLoad, OversizedIndexAndExcessProbesAreBounded)
         EXPECT_FALSE(probes.empty());
     }
 
-    fs::remove_all(dir);
 }
 
 TEST(AcousticsIndexLoad, EmptyPathAndUnbakedSceneYieldNoProbes)
 {
     EXPECT_TRUE(loadAcousticsIndex("").empty());  // in-memory scene, no file
 
-    const fs::path dir = uniqueDir("unbaked");
+    const Testing::ScopedTempDir dirScope = uniqueDir("unbaked");
+    const fs::path& dir = dirScope.path();
     // A scene path with no `<stem>_acoustics/` sidecar → unbaked → empty so the
     // runtime falls back to authored zones.
     EXPECT_TRUE(loadAcousticsIndex((dir / "bare.json").string()).empty());
-    fs::remove_all(dir);
 }
 
 TEST(AcousticsIndexLoad, MalformedIndexYieldsNoProbes)
 {
-    const fs::path dir     = uniqueDir("malformed");
+    const Testing::ScopedTempDir dirScope = uniqueDir("malformed");
+    const fs::path& dir     = dirScope.path();
     const fs::path sidecar = dir / "scene_acoustics";
     fs::create_directories(sidecar);
     std::ofstream(sidecar / "acoustics_index.json", std::ios::binary) << "{ this is not json ";
 
     EXPECT_TRUE(loadAcousticsIndex((dir / "scene.json").string()).empty());
-    fs::remove_all(dir);
 }
 
 TEST(AcousticsIndexLoad, RejectsIrEntriesWithPathSeparators)
 {
-    const fs::path dir   = uniqueDir("escape");
+    const Testing::ScopedTempDir dirScope = uniqueDir("escape");
+    const fs::path& dir   = dirScope.path();
     const fs::path scene = dir / "level.json";
 
     nlohmann::json idx;
@@ -154,14 +156,14 @@ TEST(AcousticsIndexLoad, RejectsIrEntriesWithPathSeparators)
     const auto probes = loadAcousticsIndex(writeIndexBeside(scene, idx));
     ASSERT_EQ(probes.size(), 1u);
     EXPECT_EQ(probes[0].id, 3u);
-    fs::remove_all(dir);
 }
 
 // A drive-relative name or a dot name is not a bare file name in the sidecar
 // folder, so the entry is dropped (C-709).
 TEST(AcousticsIndexLoad, RejectsIrEntriesThatAreNotBareFileNames)
 {
-    const fs::path dir   = uniqueDir("notbare");
+    const Testing::ScopedTempDir dirScope = uniqueDir("notbare");
+    const fs::path& dir   = dirScope.path();
     const fs::path scene = dir / "level.json";
 
     nlohmann::json idx;
@@ -176,14 +178,14 @@ TEST(AcousticsIndexLoad, RejectsIrEntriesThatAreNotBareFileNames)
     const auto probes = loadAcousticsIndex(writeIndexBeside(scene, idx));
     ASSERT_EQ(probes.size(), 1u);
     EXPECT_EQ(probes[0].id, 5u);
-    fs::remove_all(dir);
 }
 
 // A wrong-typed field is one malformed entry: skipped like the others, with
 // the rest kept, and no exception out of the loader.
 TEST(AcousticsIndexLoad, WrongTypedFieldsSkipThatEntryOnly)
 {
-    const fs::path dir   = uniqueDir("wrongtype");
+    const Testing::ScopedTempDir dirScope = uniqueDir("wrongtype");
+    const fs::path& dir   = dirScope.path();
     const fs::path scene = dir / "level.json";
 
     nlohmann::json idx;
@@ -199,7 +201,6 @@ TEST(AcousticsIndexLoad, WrongTypedFieldsSkipThatEntryOnly)
     EXPECT_NO_THROW(probes = loadAcousticsIndex(writeIndexBeside(scene, idx)));
     ASSERT_EQ(probes.size(), 1u);
     EXPECT_EQ(probes[0].id, 4u);
-    fs::remove_all(dir);
 }
 
 TEST(AcousticsSidecarDir, DerivesFromSceneStemAndEmptyForInMemory)
@@ -213,22 +214,44 @@ TEST(AcousticsSidecarDir, DerivesFromSceneStemAndEmptyForInMemory)
     EXPECT_TRUE(acousticsSidecarDir("").empty());  // in-memory scene → nowhere.
 }
 
-TEST(ReverbSystemBake, UninitialisedOrUnsavedSceneWritesNothing)
+// Each guard alone: a saved scene on an uninitialised system, then an unsaved
+// scene on an initialised one. The warning names the guard that refused.
+TEST(ReverbSystemBake, UninitialisedSystemBakesNothing)
 {
+    const Testing::ScopedTempDir dirScope = uniqueDir("uninitialised");
+    const fs::path& dir = dirScope.path();
     ReverbSystem reverb;  // never initialize()'d → no engine handle.
+    Scene scene("saved");
+    scene.setSourcePath((dir / "level.json").string());
+    Logger::clearEntries();
 
-    // An in-memory scene has no source path either; both guards must hold, so the
-    // bake reports failure and touches no disk.
-    Scene scene("unsaved");
-    EXPECT_TRUE(scene.getSourcePath().empty());
     const AcousticBakeResult result = reverb.bakeAcoustics(scene);
     EXPECT_FALSE(result.ok);
     EXPECT_TRUE(result.probes.empty());
+    EXPECT_EQ(Testing::countWarningsContaining("system not initialised"), 1u);
+    EXPECT_FALSE(fs::exists(dir / "level_acoustics"));
+}
+
+TEST(ReverbSystemBake, UnsavedSceneBakesNothing)
+{
+    Engine engine;
+    ReverbSystem reverb;
+    ASSERT_TRUE(reverb.initialize(engine));
+    Scene scene("unsaved");
+    ASSERT_TRUE(scene.getSourcePath().empty());
+    Logger::clearEntries();
+
+    const AcousticBakeResult result = reverb.bakeAcoustics(scene);
+    EXPECT_FALSE(result.ok);
+    EXPECT_TRUE(result.probes.empty());
+    EXPECT_EQ(Testing::countWarningsContaining("save the scene before baking"), 1u);
+    reverb.shutdown();
 }
 
 TEST(AcousticsIndexLoad, NearestLookupSelectsClosestBakedProbe)
 {
-    const fs::path dir   = uniqueDir("nearest");
+    const Testing::ScopedTempDir dirScope = uniqueDir("nearest");
+    const fs::path& dir   = dirScope.path();
     const fs::path scene = dir / "hall.json";
 
     nlohmann::json idx;
@@ -251,5 +274,4 @@ TEST(AcousticsIndexLoad, NearestLookupSelectsClosestBakedProbe)
     EXPECT_EQ(nearestAcousticProbeIndex(positions, glm::vec3(1.0f, 0.0f, 0.0f)), 0);
     EXPECT_EQ(nearestAcousticProbeIndex(positions, glm::vec3(9.0f, 0.0f, 0.0f)), 1);
 
-    fs::remove_all(dir);
 }

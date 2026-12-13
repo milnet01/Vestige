@@ -15,8 +15,10 @@
 #include <gtest/gtest.h>
 
 #include "audio/audio_engine.h"
+#include "audio_device_helpers.h"
 
 #include <glm/glm.hpp>
+#include <filesystem>
 #include <limits>
 
 using namespace Vestige;
@@ -38,16 +40,31 @@ TEST(AudioEngineStopSound, StaleHandleIsSafeNoOp_Au1)
     EXPECT_NO_THROW(engine.stopSound(123456));
 }
 
-TEST(AudioEngineStopSound, StopSoundIsAliasForReleaseSource_Au1)
+#ifndef _WIN32
+TEST(AudioEngineStopSound, StopSoundEndsALoopingPlayback_Au1)
 {
-    // Headless invariant: the new public API forwards to releaseSource,
-    // so calling either with the same handle has the same effect.
-    // Without an audio device both are no-ops, but the existence of the
-    // new API surface is what Au1 closes.
+    // A looping sound plays until its handle is stopped: stopSound must
+    // stop the source and hand its pool slot back (the ticket goes to 0).
     AudioEngine engine;
-    EXPECT_NO_THROW(engine.releaseSource(0));
-    EXPECT_NO_THROW(engine.stopSound(0));
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const auto wav = TestAudio::writeTestWav("vestige_stop_sound.wav", 0.5f, 1);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
+    const unsigned int handle = engine.playSound2D(wav.string(), 1.0f, AudioBus::Sfx,
+                                                   SoundPriority::Normal, /*loop=*/true);
+    ASSERT_NE(handle, 0u);
+    ASSERT_NE(engine.playbackTicket(handle), 0u);
+    ASSERT_TRUE(engine.isSourcePlaying(handle));
+
+    engine.stopSound(handle);
+    EXPECT_EQ(engine.playbackTicket(handle), 0u) << "the source was not handed back";
+    EXPECT_FALSE(engine.isSourcePlaying(handle)) << "the looping sound kept playing";
+
+    engine.shutdown();
 }
+#endif
 
 TEST(AudioEngineStopSound, PlaySoundReturnsHandleEvenWhenUnavailable_Au1)
 {
@@ -102,10 +119,18 @@ TEST(AudioEngineApiSurface, DistanceModelSettersAreSafeOnUnavailableEngine_Ts2)
     EXPECT_NO_THROW(engine.setDistanceModel(AttenuationModel::InverseDistance));
     EXPECT_NO_THROW(engine.setDopplerFactor(0.0f));
     EXPECT_NO_THROW(engine.setDopplerFactor(1.0f));
-    EXPECT_NO_THROW(engine.setDopplerFactor(-1.0f));    // clamp expected
+    EXPECT_FLOAT_EQ(engine.getDopplerParams().dopplerFactor, 1.0f);
+    EXPECT_NO_THROW(engine.setDopplerFactor(-1.0f));
+    EXPECT_FLOAT_EQ(engine.getDopplerParams().dopplerFactor, 0.0f)
+        << "a negative Doppler factor was stored, not clamped to 0";
     EXPECT_NO_THROW(engine.setSpeedOfSound(343.3f));
-    EXPECT_NO_THROW(engine.setSpeedOfSound(0.0f));      // clamp expected
-    EXPECT_NO_THROW(engine.setSpeedOfSound(-100.0f));   // clamp expected
+    EXPECT_FLOAT_EQ(engine.getDopplerParams().speedOfSound, 343.3f);
+    EXPECT_NO_THROW(engine.setSpeedOfSound(0.0f));
+    EXPECT_GT(engine.getDopplerParams().speedOfSound, 0.0f)
+        << "a zero speed of sound was stored, not clamped";
+    EXPECT_NO_THROW(engine.setSpeedOfSound(-100.0f));
+    EXPECT_GT(engine.getDopplerParams().speedOfSound, 0.0f)
+        << "a negative speed of sound was stored, not clamped";
 }
 
 TEST(AudioEngineApiSurface, GetAvailableHrtfDatasetsReturnsEmptyOnUnavailable_Ts2)

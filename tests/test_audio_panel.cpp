@@ -288,11 +288,21 @@ TEST(AudioPanel, CreateSoundEmitterAddsAnAudioSource)
 
 TEST(AudioPanel, PreviewWithoutAClipStartsNothing)
 {
+    // Every play attempt fires the caption announcer before the device
+    // check, so it shows whether startPreview asked the engine to play at
+    // all. Without a device the play itself fails either way.
     AudioPanel p;
     AudioEngine engine;  // no device
+    int announced = 0;
+    engine.setCaptionAnnouncer([&announced](const std::string&) { ++announced; });
     AudioSourceComponent source;
     EXPECT_FALSE(p.startPreview(engine, source));
     EXPECT_FALSE(p.isPreviewing(engine));
+    EXPECT_EQ(announced, 0) << "an empty clip path was sent to the engine";
+
+    source.clipPath = "some_clip.wav";  // the announcer does see a real attempt
+    EXPECT_FALSE(p.startPreview(engine, source));
+    EXPECT_EQ(announced, 1);
 }
 
 #ifndef _WIN32
@@ -305,6 +315,7 @@ TEST(AudioPanel, PreviewPlaysAndStops)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto wav = TestAudio::writeTestWav("vestige_preview.wav", 2.0f);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
     AudioPanel p;
     AudioSourceComponent source;
     source.clipPath = wav.string();
@@ -317,7 +328,6 @@ TEST(AudioPanel, PreviewPlaysAndStops)
     EXPECT_EQ(engine.playbackTicket(played), 0u) << "the preview was not stopped";
 
     engine.shutdown();
-    std::filesystem::remove(wav);
 }
 
 TEST(AudioPanel, StopPreviewSparesASoundThatTookItsSource)
@@ -328,6 +338,7 @@ TEST(AudioPanel, StopPreviewSparesASoundThatTookItsSource)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     const auto wav = TestAudio::writeTestWav("vestige_preview_taken.wav", 2.0f);
+    const Testing::ScopedTempFiles wavCleanup{{wav.string()}};
     AudioPanel p;
     AudioSourceComponent source;
     source.clipPath = wav.string();
@@ -345,7 +356,6 @@ TEST(AudioPanel, StopPreviewSparesASoundThatTookItsSource)
         << "stopping the preview released a source another sound now holds";
 
     engine.shutdown();
-    std::filesystem::remove(wav);
 }
 
 #endif
@@ -506,18 +516,18 @@ TEST(AudioPanelWire, EffectiveGainFollowsEngineMixerWhenWired)
                 0.5f * 0.2f, kEps);
 }
 
-TEST(AudioPanelWire, SettingsEditorPointerStoredWithoutMixer)
+TEST(AudioPanelWire, SettingsEditorWithoutMixerKeepsLocalMixer)
 {
-    // Wiring a SettingsEditor without a mixer is tolerated — the
-    // slider path only routes through Settings when *both* pointers
-    // are non-null, so unintended-but-tolerated combinations stay
-    // consistent rather than crashing.
+    // Wiring a SettingsEditor without a mixer is tolerated: the panel
+    // stays on its own mixer, which still takes edits. (Only the ImGui
+    // slider path reads the editor, so it is not observed here.)
     AudioPanel p;
+    const AudioMixer* local = &p.mixer();
     Settings s;
     SettingsEditor::ApplyTargets targets; // all null sinks
     SettingsEditor editor(s, targets);
     p.wireEngineMixer(nullptr, &editor);
-    // Panel's local mixer still takes edits.
+    EXPECT_EQ(&p.mixer(), local);
     p.mixer().setBusGain(AudioBus::Voice, 0.4f);
     EXPECT_NEAR(p.mixer().getBusGain(AudioBus::Voice), 0.4f, kEps);
 }

@@ -5,13 +5,14 @@
 /// @brief Phase 10.9 Slice 5 D11 — pin AudioEngine's path-sandbox
 ///        choke-point. Mirrors test_resource_manager_sandbox.cpp.
 ///
-/// Tests do not initialise the OpenAL device (CI runners typically have
-/// no audio hardware). The sandbox check runs *before* the
-/// `m_available` short-circuit, so we can observe path rejection by
-/// checking `loadBuffer` return values without needing a live engine.
+/// The gate is observed through the public `resolveSandboxedPath`, which
+/// needs no device. Without a device `loadBuffer` returns 0 for every
+/// path, so the test that `loadBuffer` applies the gate opens OpenAL
+/// Soft's null device and skips where none opens.
 
 #include <gtest/gtest.h>
 #include "audio/audio_engine.h"
+#include "audio_device_helpers.h"
 
 #include <filesystem>
 #include <fstream>
@@ -73,29 +74,50 @@ TEST_F(AudioEngineSandboxTest, SetSandboxRootsAcceptsMultipleRoots_D11)
     EXPECT_EQ(engine.getSandboxRoots().size(), 2u);
 }
 
-TEST_F(AudioEngineSandboxTest, LoadBufferOutsideRootReturnsZero_D11)
-{
-    AudioEngine engine;  // not initialised — no audio device required
-    engine.setSandboxRoots({m_root / "assets"});
-    // Path escapes the configured root → sandbox rejects → return 0.
-    // (Returns 0 even if the engine were initialised; we verify the
-    // pre-availability rejection path by skipping initialise().)
-    EXPECT_EQ(engine.loadBuffer(m_outsidePath.string()), 0u);
-}
-
-// Honest scope: without a sandbox configured, loadBuffer returns 0 for
-// "engine not initialised", not for "sandbox rejected". The two return
-// 0 for different reasons and the audio engine surface doesn't expose
-// an observable distinguishing them. This test pins the round-trip
-// getter (empty roots → still empty after loadBuffer) — the
-// acceptance half of the contract is exercised at engine launch on
-// machines with audio.
-TEST_F(AudioEngineSandboxTest, NoSandboxConfiguredRoundTrips_D11)
+TEST_F(AudioEngineSandboxTest, ResolveRejectsAPathOutsideEveryRoot_D11)
 {
     AudioEngine engine;
-    EXPECT_TRUE(engine.getSandboxRoots().empty());
-    EXPECT_EQ(engine.loadBuffer(m_outsidePath.string()), 0u);
-    EXPECT_TRUE(engine.getSandboxRoots().empty());
+    engine.setSandboxRoots({m_root / "assets"});
+    EXPECT_TRUE(engine.resolveSandboxedPath(m_outsidePath.string()).empty());
+    // Starting under the root and climbing out of it is outside too.
+    const fs::path climbing = m_root / "assets" / ".." / "outside" / "evil.wav";
+    EXPECT_TRUE(engine.resolveSandboxedPath(climbing.string()).empty());
 }
+
+TEST_F(AudioEngineSandboxTest, ResolveAcceptsAPathInsideARoot_D11)
+{
+    AudioEngine engine;
+    engine.setSandboxRoots({m_root / "other", m_root / "assets"});
+    const fs::path inside = m_root / "assets" / "ok.wav";
+    const std::string resolved = engine.resolveSandboxedPath(inside.string());
+    ASSERT_FALSE(resolved.empty()) << "a file inside a root was rejected";
+    EXPECT_EQ(fs::path(resolved), fs::canonical(inside));
+}
+
+TEST_F(AudioEngineSandboxTest, ResolvePassesEveryPathWithNoRoots_D11)
+{
+    AudioEngine engine;
+    EXPECT_EQ(engine.resolveSandboxedPath(m_outsidePath.string()), m_outsidePath.string());
+}
+
+#ifndef _WIN32
+// A playable clip outside the roots is refused by loadBuffer; the same clip
+// loads once the sandbox is lifted, so the refusal was the sandbox's.
+TEST_F(AudioEngineSandboxTest, LoadBufferRefusesAPlayableClipOutsideTheRoots_D11)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const fs::path clip = TestAudio::writeTestWavAt(m_root / "outside" / "playable.wav", 0.2f);
+    engine.setSandboxRoots({m_root / "assets"});
+    EXPECT_EQ(engine.loadBuffer(clip.string()), 0u) << "a clip outside the sandbox was loaded";
+
+    engine.setSandboxRoots({});
+    EXPECT_NE(engine.loadBuffer(clip.string()), 0u);
+    engine.shutdown();
+}
+#endif
 
 }  // namespace Vestige::AudioEngineSandbox::Test

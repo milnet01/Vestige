@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include "test_helpers.h"
+
 #include <filesystem>
 #include <fstream>
 
@@ -67,7 +69,8 @@ TEST(AssetLocator, ExplicitOverrideIsHonouredAsIs)
 TEST(AssetLocator, IsAssetDirChecksSentinelShader)
 {
     // A temp dir without the sentinel is not an asset dir; with it, it is.
-    fs::path base = fs::temp_directory_path() / "vestige_asset_locator_test";
+    fs::path base = fs::temp_directory_path()
+                  / ("vestige_asset_locator_test_" + Testing::vestigeTestStamp());
     fs::remove_all(base);
     fs::create_directories(base / "shaders");
     EXPECT_FALSE(isAssetDir(base)) << "missing sentinel shader";
