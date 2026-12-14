@@ -8,6 +8,7 @@
 #include "environment/density_map.h"
 #include "environment/foliage_chunk.h"
 #include "environment/foliage_instance.h"
+#include "physics/surface_material.h"
 #include "utils/aabb.h"
 #include "utils/frustum.h"
 
@@ -106,6 +107,11 @@ public:
     /// leaves the canopy passable.
     void appendTreeTrunkColliders(std::vector<AABB>& out, float trunkRadius,
                                   float trunkHeight) const;
+
+    /// @brief As above, and @a tags gets one Wood tag per trunk (trees are
+    ///        not entities, so no entity id).
+    void appendTreeTrunkColliders(std::vector<AABB>& out, std::vector<BodyTag>& tags,
+                                  float trunkRadius, float trunkHeight) const;
 
     // --- Scatter API ---
 

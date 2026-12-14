@@ -7,6 +7,7 @@
 #include "physics/terrain_height_field.h"
 
 #include "core/logger.h"
+#include "physics/physics_world.h"
 
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 
@@ -62,6 +63,42 @@ JPH::ShapeRefC createTerrainHeightFieldShape(const TerrainHeightFieldDesc& desc)
         return nullptr;
     }
     return result.Get();
+}
+
+SurfaceMaterial dominantTerrainMaterial(const glm::dvec4& splatTotals)
+{
+    constexpr SurfaceMaterial kChannelMaterial[4] = {
+        SurfaceMaterial::Grass, SurfaceMaterial::Stone, SurfaceMaterial::Dirt, SurfaceMaterial::Sand};
+    // The heaviest channel wins; a tie goes to the earlier channel.
+    SurfaceMaterial best = SurfaceMaterial::Default;
+    double bestWeight = 0.0;
+    for (int c = 0; c < 4; ++c)
+    {
+        if (splatTotals[c] > bestWeight)
+        {
+            bestWeight = splatTotals[c];
+            best = kChannelMaterial[c];
+        }
+    }
+    return best;
+}
+
+void TerrainSurfaceTag::tag(PhysicsWorld& world, JPH::BodyID body, std::uint64_t splatRevision,
+                            const glm::dvec4& splatTotals)
+{
+    m_sync.markBuilt(splatRevision);
+    world.setBodyTags(body, 0, dominantTerrainMaterial(splatTotals));
+}
+
+bool TerrainSurfaceTag::update(PhysicsWorld& world, JPH::BodyID body, std::uint64_t splatRevision,
+                               const std::function<glm::dvec4()>& splatTotals)
+{
+    if (!m_sync.shouldRebuild(splatRevision))
+    {
+        return false;
+    }
+    tag(world, body, splatRevision, splatTotals());
+    return true;
 }
 
 } // namespace Vestige

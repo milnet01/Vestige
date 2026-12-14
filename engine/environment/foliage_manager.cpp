@@ -537,6 +537,14 @@ void FoliageManager::appendTreeTrunkColliders(std::vector<AABB>& out, float trun
     }
 }
 
+void FoliageManager::appendTreeTrunkColliders(std::vector<AABB>& out, std::vector<BodyTag>& tags,
+                                              float trunkRadius, float trunkHeight) const
+{
+    const size_t first = out.size();
+    appendTreeTrunkColliders(out, trunkRadius, trunkHeight);
+    tags.resize(tags.size() + (out.size() - first), BodyTag{0, SurfaceMaterial::Wood});
+}
+
 void FoliageManager::getAllChunks(std::vector<const FoliageChunk*>& out) const
 {
     out.clear();

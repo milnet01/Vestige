@@ -148,6 +148,7 @@ static json serializeMeshRenderer(const MeshRenderer& mr, const ResourceManager&
     }
 
     j["castsShadow"] = mr.castsShadow();
+    j["surfaceMaterial"] = static_cast<int>(mr.surfaceMaterial());
     return j;
 }
 
@@ -186,6 +187,10 @@ static void deserializeMeshRenderer(const json& j, Entity& entity, ResourceManag
     {
         auto* mr = entity.addComponent<MeshRenderer>(mesh, material);
         mr->setCastsShadow(j.value("castsShadow", true));
+        const int surface = JsonNumber::valueOr(j, "surfaceMaterial", 0);
+        mr->setSurfaceMaterial(surface >= 0 && surface < kSurfaceMaterialCount
+                                   ? static_cast<SurfaceMaterial>(surface)
+                                   : SurfaceMaterial::Default);
     }
 }
 

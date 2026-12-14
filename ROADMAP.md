@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1396 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1401 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9920,7 +9920,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1081] **Footsteps, sound blocking and collisions use the real surface material of what they touch.**
+- ✅ [3D_E-1081] **Footsteps, sound blocking and collisions use the real surface material of what they touch.**
   Review type: Codebase. Finding C-033 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/physics/static_collider_bodies.cpp:66.
@@ -9933,6 +9933,11 @@ until every batch is done.
   Fix: Give each static collider and the terrain collider a material and
   entity id and call setBodyTags after createStaticBody.
   Done when: a test fails before the fix and passes after.
+  2026-12-14 batch 9 part 1: C-033 fixed. Static boxes carry their
+  entity and MeshRenderer surface material (new inspector setting, saved
+  as "surfaceMaterial", undoable); tree trunks Wood; meadow rocks Stone,
+  logs Wood; the terrain body takes its dominant splat channel and is
+  re-tagged when painted. Follow-ups 3D_E-1399, 1400, 1401.
   **Layman:** Footsteps always sound the same and walls always block sound the same way, whatever they are made of.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10711,7 +10716,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: formula.
 
-- 📋 [3D_E-1120] **Thin blocking props under 10 cm still stop the walker.**
+- ✅ [3D_E-1120] **Thin blocking props under 10 cm still stop the walker.**
   Review type: Codebase. Finding C-072 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/physics/static_collider_bodies.cpp:59.
@@ -10724,6 +10729,10 @@ until every batch is done.
   half-extent (keeping a small positive floor), or at least log the skip
   and name it in CHANGELOG.
   Done when: a test fails before the fix and passes after.
+  2026-12-14 batch 9 part 1: C-072 fixed. Every box gets a body at its
+  real size (Jolt shrinks the convex radius itself; a zero-thickness
+  sheet collides, tested); inside-out or non-finite boxes are skipped
+  instead of reaching Jolt.
   **Layman:** The walker passes straight through thin walls, panels, fences and signs.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -12041,7 +12050,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1189] **Changing one blocking box does not rebuild every static physics body.**
+- ✅ [3D_E-1189] **Changing one blocking box does not rebuild every static physics body.**
   Review type: Codebase. Finding C-139 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/physics/static_collider_bodies.cpp:66.
@@ -12052,6 +12061,9 @@ until every batch is done.
   Fix: Use Jolt's batch add and remove, or rebuild only the boxes that
   changed.
   Done when: a test fails before the fix and passes after.
+  2026-12-14 batch 9 part 1: C-139 measured (Release -O3, median of 40):
+  rebuild after one box moved 0.034 ms at the meadow's 122 boxes, 0.24
+  ms at 1000, 0.91 ms at 4000. No change. Limit found: 3D_E-1398.
   **Layman:** A hitch may appear at startup or after a blocking prop is added, moved or deleted.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -18760,6 +18772,41 @@ until every batch is done.
   Kind: fix.
   Source: batch-8-2026-12-13.
   Lanes: audio.
+
+- 📋 [3D_E-1397] **A prop's Blocks Movement setting survives save and load.**
+  entity_serializer.cpp writes castsShadow and surfaceMaterial for a MeshRenderer but not blocksMovement, so a non-blocking prop loads back as blocking (the default). Found in batch 9 part 1.
+  **Layman:** A prop you set to let the walker through blocks it again after the scene is reopened.
+  Kind: fix.
+  Source: batch-9-2026-12-14.
+  Lanes: scene.
+
+- 📋 [3D_E-1398] **A scene with thousands of blocking props warns instead of crashing the physics.**
+  Batch 9 part 1 benchmark: 5000 static boxes aborted in Jolt QuadTree::AllocateNode during the step (the world allows 4096 bodies); 4100 ran. StaticColliderBodies builds one body per box with no check against the body/broadphase budget.
+  **Layman:** A scene with more than about 4,000 blocking props crashes when the physics runs, with no warning.
+  Kind: fix.
+  Source: batch-9-2026-12-14.
+  Lanes: physics.
+
+- 📋 [3D_E-1399] **Footsteps use surface materials with the default walker too.**
+  FootstepSystem reads only PhysicsCharacterController (footstep_system.cpp), which drives the camera only when m_usePhysicsController is on (default off). Since batch 9 part 1 the static bodies and terrain carry real materials; the default walker should read them too (e.g. a ray down into the physics world).
+  **Layman:** Footstep sounds change with the ground only in the physics walking mode (P key), not in the normal walk.
+  Kind: feature.
+  Source: batch-9-2026-12-14.
+  Lanes: audio.
+
+- 📋 [3D_E-1400] **The acoustic bake includes the terrain and blocking props.**
+  acoustic_baker.cpp collects only RigidBody components with motionType STATIC; the scene static-collider boxes and the terrain height field (now tagged with surface materials, batch 9 part 1) are never baked.
+  **Layman:** The room-acoustics bake ignores the ground and blocking props, so their echoes are missing.
+  Kind: fix.
+  Source: batch-9-2026-12-14.
+  Lanes: audio.
+
+- 📋 [3D_E-1401] **Terrain surface material varies across the ground.**
+  Batch 9 part 1 tags the terrain body with its dominant splat channel. Per-area material needs Jolt height-field materials (one per cell block, from the splatmap) and a re-tag on paint. Also: props in the non-meadow demo scenes have no surface material set yet.
+  **Layman:** The whole ground sounds like one material (whatever most of it is painted), even where a path is painted dirt.
+  Kind: feature.
+  Source: batch-9-2026-12-14.
+  Lanes: physics.
 
 ## 0.3.0 — An editor a builder can use
 

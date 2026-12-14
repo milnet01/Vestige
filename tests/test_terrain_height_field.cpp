@@ -8,10 +8,14 @@
 #include "physics/physics_character_controller.h"
 #include "physics/physics_world.h"
 #include "physics_test_helpers.h"
+#include "environment/terrain.h"
+#include "gl_test_fixture.h"
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <limits>
+#include <vector>
 
 using namespace Vestige;
 
@@ -135,4 +139,78 @@ TEST_F(TerrainHeightFieldTest, NonFiniteOrNonPositiveInputsAreRefused)
     TerrainHeightFieldDesc badOrigin = makeDesc(flatMeadow01);
     badOrigin.origin.x = inf;
     EXPECT_EQ(createTerrainHeightFieldShape(badOrigin), nullptr);
+}
+
+// 3D_E-1081: the terrain collider is tagged with what most of it is painted
+// with, so footsteps on a grass meadow sound of grass.
+TEST(TerrainSurfaceMaterial, DominantSplatChannelPicksTheMaterial)
+{
+    EXPECT_EQ(dominantTerrainMaterial(glm::dvec4(60.0, 20.0, 10.0, 10.0)), SurfaceMaterial::Grass);
+    EXPECT_EQ(dominantTerrainMaterial(glm::dvec4(1.0, 5.0, 2.0, 0.0)), SurfaceMaterial::Stone);
+    EXPECT_EQ(dominantTerrainMaterial(glm::dvec4(1.0, 2.0, 5.0, 0.0)), SurfaceMaterial::Dirt);
+    EXPECT_EQ(dominantTerrainMaterial(glm::dvec4(1.0, 2.0, 0.0, 5.0)), SurfaceMaterial::Sand);
+    EXPECT_EQ(dominantTerrainMaterial(glm::dvec4(0.0)), SurfaceMaterial::Default);
+}
+
+TEST(TerrainSurfaceMaterial, ATieGoesToTheEarlierChannel)
+{
+    EXPECT_EQ(dominantTerrainMaterial(glm::dvec4(5.0, 5.0, 0.0, 0.0)), SurfaceMaterial::Grass);
+    EXPECT_EQ(dominantTerrainMaterial(glm::dvec4(0.0, 3.0, 3.0, 3.0)), SurfaceMaterial::Stone);
+}
+
+// A large terrain's totals keep every texel's weight: a float total stops
+// adding 0.4s exactly past a million texels.
+TEST(TerrainSurfaceMaterial, SplatTotalsKeepSmallWeightsOnALargeTerrain)
+{
+    const std::vector<glm::vec4> texels(std::size_t{1} << 22, glm::vec4(0.4f, 0.6f, 0.0f, 0.0f));
+    const glm::dvec4 totals = sumSplatWeights(texels);
+    const double count = static_cast<double>(texels.size());
+    EXPECT_NEAR(totals.x, static_cast<double>(0.4f) * count, 1.0);
+    EXPECT_NEAR(totals.y, static_cast<double>(0.6f) * count, 1.0);
+}
+
+class TerrainSurfaceTagGlTest : public ::Vestige::Test::GLTestFixture
+{
+};
+
+// Painting the terrain re-tags its body once the stroke settles; the
+// height-field collider itself is not rebuilt.
+TEST_F(TerrainSurfaceTagGlTest, PaintingRetagsTheTerrainBody)
+{
+    Terrain terrain;
+    TerrainConfig config;
+    config.width = 9;
+    config.depth = 9;
+    config.gridResolution = 9;
+    config.maxLodLevels = 2;
+    ASSERT_TRUE(terrain.initialize(config));
+
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    const JPH::BodyID body =
+        world.createStaticBody(new JPH::BoxShape(JPH::Vec3(1.0f, 1.0f, 1.0f)), glm::vec3(0.0f));
+    const auto totals = [&terrain]() { return terrain.getSplatTotals(); };
+
+    TerrainSurfaceTag surfaceTag;
+    surfaceTag.tag(world, body, terrain.getSplatRevision(), terrain.getSplatTotals());
+    EXPECT_EQ(world.getSurfaceMaterial(body), SurfaceMaterial::Grass);  // a new terrain is all R
+    EXPECT_FALSE(surfaceTag.update(world, body, terrain.getSplatRevision(), totals));
+
+    // A brush stroke paints the whole terrain sand.
+    for (int z = 0; z < config.depth; ++z)
+    {
+        for (int x = 0; x < config.width; ++x)
+        {
+            terrain.setSplatWeight(x, z, 0, 0.0f);
+            terrain.setSplatWeight(x, z, 3, 1.0f);
+        }
+    }
+    EXPECT_FALSE(surfaceTag.update(world, body, terrain.getSplatRevision(), totals))
+        << "the stroke has not settled yet";
+    EXPECT_TRUE(surfaceTag.update(world, body, terrain.getSplatRevision(), totals));
+    EXPECT_EQ(world.getSurfaceMaterial(body), SurfaceMaterial::Sand);
+
+    world.destroyBody(body);
+    world.shutdown();
+    terrain.shutdown();
 }

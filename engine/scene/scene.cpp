@@ -159,14 +159,21 @@ void Scene::collectRenderData(
 std::vector<AABB> Scene::collectColliders() const
 {
     std::vector<AABB> colliders;
-    collectCollidersRecursive(*m_root, colliders);
+    collectCollidersRecursive(*m_root, colliders, nullptr);
     return colliders;
 }
 
 void Scene::collectColliders(std::vector<AABB>& colliders) const
 {
     colliders.clear();
-    collectCollidersRecursive(*m_root, colliders);
+    collectCollidersRecursive(*m_root, colliders, nullptr);
+}
+
+void Scene::collectColliders(std::vector<AABB>& colliders, std::vector<BodyTag>& tags) const
+{
+    colliders.clear();
+    tags.clear();
+    collectCollidersRecursive(*m_root, colliders, &tags);
 }
 
 Entity* Scene::findEntity(const std::string& name)
@@ -635,7 +642,8 @@ void Scene::unregisterEntityRecursive(Entity* entity)
     }
 }
 
-void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& colliders) const
+void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& colliders,
+                                      std::vector<BodyTag>* tags) const
 {
     if (!entity.isActive())
     {
@@ -650,12 +658,16 @@ void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& c
         if (bounds.getSize() != glm::vec3(0.0f))
         {
             colliders.push_back(bounds.transformed(entity.getWorldMatrix()));
+            if (tags)
+            {
+                tags->push_back({entity.getId(), meshRenderer->surfaceMaterial()});
+            }
         }
     }
 
     for (const auto& child : entity.getChildren())
     {
-        collectCollidersRecursive(*child, colliders);
+        collectCollidersRecursive(*child, colliders, tags);
     }
 }
 

@@ -76,19 +76,22 @@ struct MeshRendererFlags
 {
     bool castsShadow = true;
     bool blocksMovement = false;
+    SurfaceMaterial surfaceMaterial = SurfaceMaterial::Default;
 
     static MeshRendererFlags capture(const MeshRenderer& mr)
     {
-        return {mr.castsShadow(), mr.blocksMovement()};
+        return {mr.castsShadow(), mr.blocksMovement(), mr.surfaceMaterial()};
     }
     void apply(MeshRenderer& mr) const
     {
         mr.setCastsShadow(castsShadow);
         mr.setBlocksMovement(blocksMovement);
+        mr.setSurfaceMaterial(surfaceMaterial);
     }
     bool operator==(const MeshRendererFlags& o) const
     {
-        return castsShadow == o.castsShadow && blocksMovement == o.blocksMovement;
+        return castsShadow == o.castsShadow && blocksMovement == o.blocksMovement
+            && surfaceMaterial == o.surfaceMaterial;
     }
 };
 
@@ -651,6 +654,21 @@ void InspectorPanel::drawMeshRenderer(Entity& entity)
     if (blocksChanged)
     {
         mr->setBlocksMovement(blocks);
+    }
+
+    // What the collider is made of: footsteps, impacts and sound occlusion.
+    const char* surfaceNames[kSurfaceMaterialCount];
+    for (int i = 0; i < kSurfaceMaterialCount; ++i)
+    {
+        surfaceNames[i] = surfaceMaterialLabel(static_cast<SurfaceMaterial>(i));
+    }
+    int surfaceIdx = static_cast<int>(mr->surfaceMaterial());
+    const bool surfaceChanged = ImGui::Combo("Surface Material##mesh", &surfaceIdx, surfaceNames,
+                                             kSurfaceMaterialCount);
+    flagsTracker.track(surfaceChanged);
+    if (surfaceChanged)
+    {
+        mr->setSurfaceMaterial(static_cast<SurfaceMaterial>(surfaceIdx));
     }
     s_flagsUndo.end(flagsTracker, *mr, entity.getId(), m_commandHistory, m_currentScene,
                     "Change Mesh Renderer property");

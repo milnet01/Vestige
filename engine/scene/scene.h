@@ -5,6 +5,7 @@
 /// @brief A complete 3D scene containing entities, lights, and a camera.
 #pragma once
 
+#include "physics/surface_material.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 #include "scene/light_component.h"
@@ -129,6 +130,10 @@ public:
     /// @brief Fills existing collider list (clears and reuses allocated memory).
     /// @param colliders Output vector — cleared but capacity is preserved.
     void collectColliders(std::vector<AABB>& colliders) const;
+
+    /// @brief As above, and @p tags gets each collider's entity and surface
+    ///        material, index for index. Both lists are cleared first.
+    void collectColliders(std::vector<AABB>& colliders, std::vector<BodyTag>& tags) const;
 
     /// @brief Finds an entity by name (searches entire hierarchy).
     Entity* findEntity(const std::string& name);
@@ -310,7 +315,8 @@ private:
         SceneRenderData& data,
         bool photosensitiveEnabled,
         const PhotosensitiveLimits& limits) const;
-    void collectCollidersRecursive(const Entity& entity, std::vector<AABB>& colliders) const;
+    void collectCollidersRecursive(const Entity& entity, std::vector<AABB>& colliders,
+                                   std::vector<BodyTag>* tags) const;
 
     std::string m_name;
     std::string m_sourcePath;  ///< Path last loaded from; empty if in-memory (AX3 B4).

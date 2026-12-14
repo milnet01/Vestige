@@ -8,62 +8,98 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
+#include <cmath>
 #include <cstring>
 
 namespace Vestige
 {
 
-std::uint64_t hashColliders(const std::vector<AABB>& colliders)
+namespace
 {
-    // FNV-1a over each box's six floats, in order. The order is the scene
-    // walk's, which only changes when the scene does.
-    std::uint64_t hash = 14695981039346656037ULL;
-    const auto mix = [&hash](float f)
+/// False for an inside-out box (a min above its max) or one with a
+/// non-finite corner: no collider, and Jolt asserts on it.
+bool isColliderBox(const AABB& box)
+{
+    for (int a = 0; a < 3; ++a)
     {
-        std::uint32_t bits = 0;
-        std::memcpy(&bits, &f, sizeof bits);
+        if (!std::isfinite(box.min[a]) || !std::isfinite(box.max[a]) || box.max[a] < box.min[a])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+std::uint64_t hashColliders(const std::vector<AABB>& colliders,
+                            const std::vector<BodyTag>& tags)
+{
+    // FNV-1a over each box's six floats, then each tag, in order. The order
+    // is the scene walk's, which only changes when the scene does.
+    std::uint64_t hash = 14695981039346656037ULL;
+    const auto mixBits = [&hash](std::uint32_t bits)
+    {
         for (int i = 0; i < 4; ++i)
         {
             hash ^= (bits >> (8 * i)) & 0xFFu;
             hash *= 1099511628211ULL;
         }
     };
+    const auto mix = [&mixBits](float f)
+    {
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &f, sizeof bits);
+        mixBits(bits);
+    };
     for (const AABB& box : colliders)
     {
         mix(box.min.x); mix(box.min.y); mix(box.min.z);
         mix(box.max.x); mix(box.max.y); mix(box.max.z);
     }
+    for (const BodyTag& tag : tags)
+    {
+        mixBits(tag.entity);
+        mixBits(static_cast<std::uint32_t>(tag.material));
+    }
     return hash;
 }
 
-bool StaticColliderBodies::update(PhysicsWorld& world, const std::vector<AABB>& colliders)
+bool StaticColliderBodies::update(PhysicsWorld& world, const std::vector<AABB>& colliders,
+                                  const std::vector<BodyTag>& tags)
 {
-    if (!m_sync.shouldRebuild(hashColliders(colliders)))
+    if (!m_sync.shouldRebuild(hashColliders(colliders, tags)))
     {
         return false;
     }
-    rebuild(world, colliders);
+    rebuild(world, colliders, tags);
     return true;
 }
 
-void StaticColliderBodies::rebuild(PhysicsWorld& world, const std::vector<AABB>& colliders)
+void StaticColliderBodies::rebuild(PhysicsWorld& world, const std::vector<AABB>& colliders,
+                                   const std::vector<BodyTag>& tags)
 {
-    m_sync.markBuilt(hashColliders(colliders));
+    m_sync.markBuilt(hashColliders(colliders, tags));
     clear(world);
 
-    // Jolt's default convex radius is 0.05, so half-extents must be at least that.
-    constexpr float MIN_HALF_EXTENT = 0.05f;
-    for (const AABB& box : colliders)
+    for (size_t i = 0; i < colliders.size(); ++i)
     {
-        const glm::vec3 halfExtents = box.getSize() * 0.5f;
-        if (halfExtents.x < MIN_HALF_EXTENT || halfExtents.y < MIN_HALF_EXTENT ||
-            halfExtents.z < MIN_HALF_EXTENT)
+        const AABB& box = colliders[i];
+        if (!isColliderBox(box))
         {
             continue;
         }
+        // A thin or flat box keeps its real size: BoxShape lowers its convex
+        // radius to the smallest half-extent itself, and a zero-thickness box
+        // still collides.
+        const glm::vec3 halfExtents = box.getSize() * 0.5f;
         JPH::BoxShape* const shape = new JPH::BoxShape(
             JPH::Vec3(halfExtents.x, halfExtents.y, halfExtents.z));
-        m_bodies.push_back(world.createStaticBody(shape, box.getCenter()));
+        const JPH::BodyID id = world.createStaticBody(shape, box.getCenter());
+        if (i < tags.size())
+        {
+            world.setBodyTags(id, tags[i].entity, tags[i].material);
+        }
+        m_bodies.push_back(id);
     }
 }
 

@@ -54,6 +54,10 @@ struct TerrainDrawNode
     float morphFactor;            ///< Vertex morphing blend (0 = fine, 1 = coarse).
 };
 
+/// @brief Sums splatmap weights per channel. In double: a float total stops
+///        counting small weights once it reaches millions of texels.
+glm::dvec4 sumSplatWeights(const std::vector<glm::vec4>& texels);
+
 /// @brief Heightmap-based terrain with CDLOD quadtree LOD.
 ///
 /// Owns the CPU-side heightmap, splatmap, and normal data.
@@ -144,6 +148,13 @@ public:
     ///        updateHeightmapRegion). The physics collider rebuilds on it
     ///        (ColliderSync, 3D_E-0780).
     std::uint64_t getHeightRevision() const { return m_heightRevision; }
+
+    /// @brief Changes whenever the splatmap's CPU weights change (painting,
+    ///        undo, auto-texture, bank blend, a loaded splatmap).
+    std::uint64_t getSplatRevision() const { return m_splatRevision; }
+
+    /// @brief The splatmap weights summed over every texel, per channel.
+    glm::dvec4 getSplatTotals() const;
 
     /// @brief Recomputes normals for a region and uploads to GPU.
     void updateNormalMapRegion(int x, int z, int w, int h);
@@ -304,6 +315,7 @@ private:
     // CPU data
     std::vector<float> m_heightData;          ///< Normalized heights (0..1).
     std::uint64_t m_heightRevision = 0;       ///< See getHeightRevision().
+    std::uint64_t m_splatRevision = 0;        ///< See getSplatRevision().
     std::vector<glm::vec3> m_normalData;      ///< Pre-computed normals.
     std::vector<glm::vec4> m_splatData;       ///< Splatmap weights (RGBA).
 

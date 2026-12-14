@@ -25,6 +25,17 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-14 Fixed — physics review findings (review 2026-12-03, batch 9)
+
+- **Footsteps, impact sounds and sound blocking know what a prop or the
+  ground is made of**: before, every fixed object counted as "Default".
+  Blocking props have a new Surface Material setting in the inspector
+  (saved with the scene, undoable); meadow rocks are Stone, logs, stumps
+  and tree trunks Wood, and the ground takes the material most of it is
+  painted with, updated when you paint (3D_E-1081, C-033).
+- **Blocking props thinner than 10 cm now stop the walker**; they were
+  skipped (3D_E-1120, C-072).
+
 ### 2026-12-12 Fixed — audio review findings (review 2026-12-03, batch 8)
 
 - **Scene music no longer loops a fraction of a second or plays from

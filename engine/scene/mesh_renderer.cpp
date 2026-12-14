@@ -84,6 +84,7 @@ std::unique_ptr<Component> MeshRenderer::clone() const
     copy->m_hasCullingBounds = m_hasCullingBounds;
     copy->m_castsShadow = m_castsShadow;
     copy->m_blocksMovement = m_blocksMovement;
+    copy->m_surfaceMaterial = m_surfaceMaterial;
     copy->setEnabled(isEnabled());
     return copy;
 }

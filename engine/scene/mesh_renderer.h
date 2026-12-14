@@ -8,6 +8,7 @@
 #include "scene/component.h"
 #include "renderer/mesh.h"
 #include "renderer/material.h"
+#include "physics/surface_material.h"
 #include "utils/aabb.h"
 
 #include <memory>
@@ -62,6 +63,14 @@ public:
     /// @brief Checks if this mesh blocks the camera / player.
     bool blocksMovement() const { return m_blocksMovement; }
 
+    /// @brief Sets what this mesh is made of when walked on or struck. Its
+    ///        collider carries it, for footsteps, impact sounds and sound
+    ///        occlusion.
+    void setSurfaceMaterial(SurfaceMaterial material) { m_surfaceMaterial = material; }
+
+    /// @brief What this mesh is made of when walked on or struck.
+    SurfaceMaterial surfaceMaterial() const { return m_surfaceMaterial; }
+
     /// @brief Clones this MeshRenderer (shares Mesh/Material pointers).
     std::unique_ptr<Component> clone() const override;
 
@@ -73,6 +82,7 @@ private:
     bool m_hasCullingBounds = false;
     bool m_castsShadow = true;
     bool m_blocksMovement = true;
+    SurfaceMaterial m_surfaceMaterial = SurfaceMaterial::Default;
 };
 
 } // namespace Vestige

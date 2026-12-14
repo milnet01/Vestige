@@ -32,6 +32,7 @@
 #include "physics/physics_debug.h"
 #include "physics/collider_sync.h"
 #include "physics/static_collider_bodies.h"
+#include "physics/terrain_height_field.h"
 #include "testing/demo_flythrough.h"
 #include "testing/stills_file.h"
 #include "testing/visual_test_runner.h"
@@ -269,7 +270,8 @@ private:
     void requestEditorQuit();
     /// @brief The scene's blocking-prop boxes plus the tree trunks: what both
     ///        walkers collide with.
-    void gatherStaticColliders(const Scene& scene, std::vector<AABB>& colliders) const;
+    void gatherStaticColliders(const Scene& scene, std::vector<AABB>& colliders,
+                               std::vector<BodyTag>& tags) const;
     /// @brief Gives Jolt a height-field collider matching the terrain, so the
     ///        physics walker (P key) stands on the ground (3D_E-0757). Called
     ///        from the post-init block, after the meadow reshapes the heightmap.
@@ -317,6 +319,7 @@ private:
     PhysicsDebugDraw m_physicsDebugDraw;
     JPH::BodyID m_terrainBodyId;                 ///< The terrain height-field body, if any.
     ColliderSync m_terrainColliderSync;   ///< When to rebuild it (3D_E-0780).
+    TerrainSurfaceTag m_terrainSurfaceTag;  ///< Re-tags it when the paint changes.
     StaticColliderBodies m_staticBodies;         ///< Prop and trunk boxes (3D_E-0796).
 
     /// Canonicalised asset roots installed into every path sandbox
@@ -451,6 +454,7 @@ private:
     // Reusable per-frame data (avoids heap allocation every frame)
     SceneRenderData m_renderData;
     std::vector<AABB> m_colliders;
+    std::vector<BodyTag> m_colliderTags;  ///< Entity + material of each static box.
 
 public:
     /// @brief Access the system registry (for domain system registration/lookup).

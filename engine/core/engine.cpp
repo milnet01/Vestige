@@ -137,6 +137,19 @@ constexpr std::array<EngineHotkey, 4> kEngineHotkeys = {{
 constexpr float kTreeTrunkRadius = 0.3f;
 constexpr float kTreeTrunkHeight = 6.0f;
 
+/// Sets what every mesh in an instantiated model (a hierarchy) is made of.
+void setSurfaceMaterialRecursive(Entity& entity, SurfaceMaterial material)
+{
+    if (auto* mr = entity.getComponent<MeshRenderer>())
+    {
+        mr->setSurfaceMaterial(material);
+    }
+    for (const auto& child : entity.getChildren())
+    {
+        setSurfaceMaterialRecursive(*child, material);
+    }
+}
+
 /// Marks every mesh in an instantiated model (a hierarchy) as blocking or not.
 void setBlocksMovementRecursive(Entity& entity, bool blocks)
 {
@@ -2064,13 +2077,22 @@ void Engine::run()
                 createTerrainCollider();
             }
 
+            // Painting changes what the terrain is made of, not its shape:
+            // re-tag its body once a stroke settles.
+            if (m_terrain && m_terrain->isInitialized())
+            {
+                m_terrainSurfaceTag.update(m_physicsWorld, m_terrainBodyId,
+                                           m_terrain->getSplatRevision(),
+                                           [this]() { return m_terrain->getSplatTotals(); });
+            }
+
             // Opening another scene, or adding, moving or deleting a blocking
             // prop, changes the static boxes; rebuild once the edit settles
             // (3D_E-0796).
             if (Scene* scene = m_sceneManager->getActiveScene())
             {
-                gatherStaticColliders(*scene, m_colliders);
-                m_staticBodies.update(m_physicsWorld, m_colliders);
+                gatherStaticColliders(*scene, m_colliders, m_colliderTags);
+                m_staticBodies.update(m_physicsWorld, m_colliders, m_colliderTags);
 
                 // Rigid bodies and joints added in the editor get their Jolt
                 // bodies and constraints here (3D_E-1054).
@@ -2997,12 +3019,13 @@ void Engine::shutdown()
     Logger::closeLogFile();
 }
 
-void Engine::gatherStaticColliders(const Scene& scene, std::vector<AABB>& colliders) const
+void Engine::gatherStaticColliders(const Scene& scene, std::vector<AABB>& colliders,
+                                   std::vector<BodyTag>& tags) const
 {
-    scene.collectColliders(colliders);
+    scene.collectColliders(colliders, tags);
     if (m_foliageManager)
     {
-        m_foliageManager->appendTreeTrunkColliders(colliders, kTreeTrunkRadius,
+        m_foliageManager->appendTreeTrunkColliders(colliders, tags, kTreeTrunkRadius,
                                                    kTreeTrunkHeight);
     }
 }
@@ -3024,13 +3047,15 @@ void Engine::createPhysicsStaticBodies()
     // controller gets each frame. The physics step keeps them in step with
     // later scene loads and prop edits (3D_E-0796).
     std::vector<AABB> colliders;
-    gatherStaticColliders(*scene, colliders);
-    m_staticBodies.rebuild(m_physicsWorld, colliders);
+    std::vector<BodyTag> tags;
+    gatherStaticColliders(*scene, colliders, tags);
+    m_staticBodies.rebuild(m_physicsWorld, colliders, tags);
     const size_t count = m_staticBodies.bodies().size();
 
     // A ground plane at Y 0 for scenes with no terrain; where there is one,
     // createTerrainCollider adds the real surface later.
     const JPH::Ref<JPH::BoxShape> ground = new JPH::BoxShape(JPH::Vec3(500, 0.5f, 500));
+    // Left untagged (Default) on purpose: it stands in for ground the scene does not have.
     m_physicsWorld.createStaticBody(ground.GetPtr(), glm::vec3(0, -0.5f, 0));
 
     Logger::info("Physics: created " + std::to_string(count) +
@@ -3083,6 +3108,9 @@ void Engine::createTerrainCollider()
         return;
     }
     m_terrainBodyId = m_physicsWorld.createStaticBody(shape.GetPtr(), glm::vec3(0.0f));
+    // One material for the whole collider: what most of the terrain is painted with.
+    m_terrainSurfaceTag.tag(m_physicsWorld, m_terrainBodyId, m_terrain->getSplatRevision(),
+                            m_terrain->getSplatTotals());
     Logger::info("Physics: created terrain collider (" + std::to_string(W) + "x" +
                  std::to_string(D) + " height field)");
 }
@@ -3619,7 +3647,8 @@ void Engine::finalizeMeadowTerrain()
         const auto scatterGroup = [&](const std::vector<std::string>& files,
                                       uint32_t seed, const ScatterParams& params,
                                       float yOffset, bool onWater,
-                                      bool blocksMovement) -> int {
+                                      bool blocksMovement,
+                                      SurfaceMaterial material = SurfaceMaterial::Default) -> int {
             std::vector<std::shared_ptr<Model>> models;
             for (const std::string& f : files)
             {
@@ -3650,6 +3679,7 @@ void Engine::finalizeMeadowTerrain()
                 {
                     setBlocksMovementRecursive(*e, false);
                 }
+                setSurfaceMaterialRecursive(*e, material);
                 if (!onWater)
                 {
                     const AABB bounds = models[i % models.size()]->getBounds();
@@ -3802,7 +3832,7 @@ void Engine::finalizeMeadowTerrain()
              "gameready/rocks/rock_moss_set_01_rock05.gltf",
              "gameready/rocks/rock_moss_set_01_rock06.gltf",
              "gameready/rocks/boulder_01.gltf"},
-            0x0B0DE5u, rock, 0.0f, false, /*blocksMovement=*/true);
+            0x0B0DE5u, rock, 0.0f, false, /*blocksMovement=*/true, SurfaceMaterial::Stone);
 
         // Bushes — Poly Haven shrub_02 photoscans (3D_E-0702), about 0.6-1.7 m tall
         // as scattered, no taller than the GPU grass, so the clearing each prop
@@ -3900,7 +3930,8 @@ void Engine::finalizeMeadowTerrain()
         logs.minScale = 0.9f;
         logs.maxScale = 1.4f;
         propCount += scatterGroup({"gameready/logs/dead_tree_trunk.gltf",
-                                   "gameready/logs/tree_stump_01.gltf"}, 0x106u, logs, 0.0f, false, /*blocksMovement=*/true);
+                                   "gameready/logs/tree_stump_01.gltf"}, 0x106u, logs, 0.0f, false, /*blocksMovement=*/true,
+                                  SurfaceMaterial::Wood);
 
         Logger::info("Meadow props: " + std::to_string(propCount) + " instances placed");
     }

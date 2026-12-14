@@ -6,6 +6,7 @@
 #pragma once
 
 #include "physics/collider_sync.h"
+#include "physics/surface_material.h"
 #include "utils/aabb.h"
 
 #include <Jolt/Jolt.h>
@@ -20,8 +21,9 @@ namespace Vestige
 class PhysicsWorld;
 
 /// @brief A fingerprint of a collider set: equal sets give equal hashes, and
-///        adding, moving, resizing or removing a box changes it.
-std::uint64_t hashColliders(const std::vector<AABB>& colliders);
+///        adding, moving, resizing, removing or retagging a box changes it.
+std::uint64_t hashColliders(const std::vector<AABB>& colliders,
+                            const std::vector<BodyTag>& tags = {});
 
 /// @brief One static Jolt box per scene collider, rebuilt when the set changes.
 ///
@@ -30,16 +32,23 @@ std::uint64_t hashColliders(const std::vector<AABB>& colliders);
 /// blocking prop, changes the set; once the change has held for a frame
 /// (ColliderSync), the old boxes are removed and new ones built, so the
 /// physics walker meets what the scene now holds (3D_E-0796).
+///
+/// @p tags[i] names the entity and surface material of @p colliders[i], so
+/// footsteps, impact sounds and sound occlusion know what each box is made
+/// of. A collider past the end of @p tags is left untagged.
 class StaticColliderBodies
 {
 public:
     /// @brief Rebuilds when the set changed and has settled. Returns true when
     ///        it rebuilt.
-    bool update(PhysicsWorld& world, const std::vector<AABB>& colliders);
+    bool update(PhysicsWorld& world, const std::vector<AABB>& colliders,
+                const std::vector<BodyTag>& tags = {});
 
-    /// @brief Replaces every box with one per collider in @p colliders. Boxes
-    ///        thinner than Jolt's convex radius are skipped.
-    void rebuild(PhysicsWorld& world, const std::vector<AABB>& colliders);
+    /// @brief Replaces every box with one per collider in @p colliders, thin
+    ///        and flat ones included. An inside-out or non-finite collider
+    ///        gets no box.
+    void rebuild(PhysicsWorld& world, const std::vector<AABB>& colliders,
+                 const std::vector<BodyTag>& tags = {});
 
     /// @brief Removes every box this object built.
     void clear(PhysicsWorld& world);

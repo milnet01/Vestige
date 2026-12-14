@@ -53,6 +53,14 @@ inline constexpr int kSurfaceMaterialCount = 10;
 ///        the heavyweight, non-copyable `Entity` scene-graph object.
 using EntityId = std::uint32_t;
 
+/// @brief What one body is tagged with: its owning entity (0 == none) and what
+///        it is made of. A default-constructed tag is "untagged".
+struct BodyTag
+{
+    EntityId entity = 0;
+    SurfaceMaterial material = SurfaceMaterial::Default;
+};
+
 /// @brief Packs an entity id + surface material into the Jolt body user-data
 ///        word.
 ///

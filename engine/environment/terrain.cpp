@@ -67,6 +67,7 @@ bool Terrain::initialize(const TerrainConfig& config)
 
     // Initialize splatmap (layer 0 = 100%, rest = 0%)
     m_splatData.resize(static_cast<size_t>(totalTexels), glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+    ++m_splatRevision;
 
     // Create GPU textures
     createGpuTextures();
@@ -562,6 +563,22 @@ void Terrain::setSplatWeight(int x, int z, int channel, float weight)
 
     auto& s = m_splatData[static_cast<size_t>(z * m_config.width + x)];
     s[channel] = weight;
+    ++m_splatRevision;
+}
+
+glm::dvec4 sumSplatWeights(const std::vector<glm::vec4>& texels)
+{
+    glm::dvec4 total(0.0);
+    for (const glm::vec4& t : texels)
+    {
+        total += glm::dvec4(t);
+    }
+    return total;
+}
+
+glm::dvec4 Terrain::getSplatTotals() const
+{
+    return sumSplatWeights(m_splatData);
 }
 
 glm::vec4 Terrain::getSplatWeight(int x, int z) const
@@ -934,6 +951,7 @@ bool Terrain::loadSplatmap(const std::filesystem::path& path)
                      + std::to_string(expectedSize) + " bytes");
         return false;
     }
+    ++m_splatRevision;
 
     updateSplatmapRegion(0, 0, m_config.width, m_config.depth);
 
@@ -1084,6 +1102,7 @@ void Terrain::generateAutoTexture(const AutoTextureConfig& config)
             m_splatData[static_cast<size_t>(z * w + x)] = glm::vec4(grass, rock, dirt, sand);
         }
     }
+    ++m_splatRevision;
 
     // Upload to GPU
     updateSplatmapRegion(0, 0, w, d);
@@ -1186,6 +1205,7 @@ void Terrain::blendBankChannel(int x, int z, int channel, float blendFactor)
     // Increase the bank channel, then rescale the others so the four weights
     // still sum to 1 (the splat shader samples normalized weights).
     glm::vec4& splat = m_splatData[static_cast<size_t>(z * m_config.width + x)];
+    ++m_splatRevision;
     const float newBank = splat[channel] + (1.0f - splat[channel]) * blendFactor;
 
     float otherSum = 0.0f;
