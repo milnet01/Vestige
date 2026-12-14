@@ -35,6 +35,10 @@ may change any interface without notice.
   painted with, updated when you paint (3D_E-1081, C-033).
 - **Blocking props thinner than 10 cm now stop the walker**; they were
   skipped (3D_E-1120, C-072).
+- **Large cloths (1024 points or more) now simulate on the graphics
+  card**: they always fell back to the CPU before. If the card's cloth
+  shaders fail to load, the cloth runs on the CPU instead of freezing
+  (3D_E-1080, C-032).
 
 ### 2026-12-12 Fixed — audio review findings (review 2026-12-03, batch 8)
 

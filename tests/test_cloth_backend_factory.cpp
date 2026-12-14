@@ -8,6 +8,7 @@
 
 #include <limits>
 
+#include "gl_test_fixture.h"
 #include "physics/cloth_backend_factory.h"
 #include "physics/cloth_component.h"
 #include "physics/gpu_cloth_simulator.h"
@@ -152,4 +153,75 @@ TEST(ClothColliderParity, BothBackendsRefuseADegenerateSphere)
     gpu.addSphereCollider(glm::vec3(0.0f), 0.5f);
     EXPECT_EQ(cpu.getSphereColliderCount(), 1u);
     EXPECT_EQ(gpu.getSphereColliderCount(), 1u);
+}
+
+// C-032 (3D_E-1080): no production code gave a ClothComponent a shader
+// directory, so the factory always replaced the GPU choice with the CPU
+// solver. Engine::initialize now sets the process-wide default that every
+// component without its own path uses; this test sets it the same way and
+// gives the component no path of its own, as the engine's scene setup does.
+class ClothComponentGpuTest : public ::Vestige::Test::GLTestFixture
+{
+protected:
+    void TearDown() override
+    {
+        ClothComponent::setDefaultShaderPath("");
+    }
+};
+
+TEST_F(ClothComponentGpuTest, LargeClothRunsOnTheGpuWithTheDefaultShaderDirectory)
+{
+    if (!GpuClothSimulator::isSupported())
+    {
+        GTEST_SKIP() << "no GL 4.5 compute in this environment";
+    }
+    ClothComponent::setDefaultShaderPath(VESTIGE_SHADER_DIR);
+
+    ClothConfig cfg;
+    cfg.width = 32;   // 1024 particles: the AUTO threshold
+    cfg.height = 32;
+    cfg.spacing = 0.05f;
+    ClothComponent cloth;
+    cloth.initialize(cfg, nullptr);
+    ASSERT_TRUE(cloth.isReady());
+
+    auto* gpu = dynamic_cast<GpuClothSimulator*>(&cloth.getSimulator());
+    ASSERT_NE(gpu, nullptr) << "a 32x32 cloth under AUTO must get the GPU backend";
+    EXPECT_TRUE(gpu->hasShaders());
+
+    // The GPU solver drives the drawn mesh: an unpinned cloth falls.
+    const float startMinY = cloth.getMesh().getLocalBounds().min.y;
+    for (int frame = 0; frame < 30; ++frame)
+    {
+        cloth.update(1.0f / 60.0f);
+    }
+    EXPECT_LT(cloth.getMesh().getLocalBounds().min.y, startMinY - 0.1f);
+}
+
+// A GPU cloth whose compute shaders fail to load never moves (simulate()
+// returns early), so the component falls back to the CPU solver instead.
+TEST_F(ClothComponentGpuTest, LargeClothFallsBackToTheCpuWhenItsShadersDoNotLoad)
+{
+    if (!GpuClothSimulator::isSupported())
+    {
+        GTEST_SKIP() << "no GL 4.5 compute in this environment";
+    }
+    ClothComponent::setDefaultShaderPath(std::string(VESTIGE_SHADER_DIR) + "/no_such_folder");
+
+    ClothConfig cfg;
+    cfg.width = 32;   // 1024 particles: the AUTO threshold
+    cfg.height = 32;
+    cfg.spacing = 0.05f;
+    ClothComponent cloth;
+    cloth.initialize(cfg, nullptr);
+    ASSERT_TRUE(cloth.isReady());
+
+    EXPECT_EQ(dynamic_cast<GpuClothSimulator*>(&cloth.getSimulator()), nullptr)
+        << "a GPU backend with no shaders must be replaced by the CPU solver";
+    const float startMinY = cloth.getMesh().getLocalBounds().min.y;
+    for (int frame = 0; frame < 30; ++frame)
+    {
+        cloth.update(1.0f / 60.0f);
+    }
+    EXPECT_LT(cloth.getMesh().getLocalBounds().min.y, startMinY - 0.1f);
 }

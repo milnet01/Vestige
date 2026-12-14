@@ -304,6 +304,9 @@ private:
     mutable std::vector<glm::vec3> m_normalMirror;
     mutable bool m_positionsDirty = false;
     mutable bool m_normalsDirty   = false;
+    /// The SSBOs hold vec4s; both read-backs stage through this one buffer,
+    /// kept so a per-frame read-back does not allocate.
+    mutable std::vector<glm::vec4> m_readbackStaging;
     std::vector<uint32_t> m_indices;
     std::vector<glm::vec2> m_texCoords;
     std::vector<float>    m_invMassMirror;  ///< Inverse mass; 0 = pinned, free = 1 / particleMass. Source of truth for pin state.

@@ -22,7 +22,7 @@ namespace Vestige
 
 /// @brief Component that integrates cloth simulation with the rendering pipeline.
 ///
-/// Owns a ClothSimulator (pure CPU physics) and a DynamicMesh (GPU-streamable).
+/// Owns a cloth solver backend (CPU XPBD or GPU compute) and a DynamicMesh (GPU-streamable).
 /// Each frame, update() runs the simulation, copies particle positions and normals
 /// into the vertex buffer, and uploads to the GPU.
 class ClothComponent : public Component
@@ -70,11 +70,15 @@ public:
     /// @brief Returns the policy currently in effect for the next initialize().
     ClothBackendPolicy getBackendPolicy() const { return m_backendPolicy; }
 
-    /// @brief Optional shader path passed to the GPU backend (needed by the
-    /// factory when the GPU policy is chosen). Default: empty string; if the
-    /// factory needs a shader path and none is set, it falls back to CPU with
-    /// a one-line warning.
+    /// @brief Shader directory for the GPU backend, overriding the default
+    /// below for this component. Empty (the default) uses the default.
     void setShaderPath(const std::string& path) { m_shaderPath = path; }
+
+    /// @brief Sets the shader directory every component without its own
+    /// path hands the GPU backend. Engine::initialize sets it to the asset
+    /// root's shaders folder. With no directory at all, the factory falls
+    /// back to the CPU with a one-line warning.
+    static void setDefaultShaderPath(const std::string& path);
 
     /// @brief Access the dynamic mesh for rendering.
     DynamicMesh& getMesh();
@@ -106,6 +110,7 @@ private:
     std::unique_ptr<IClothSolverBackend> m_simulator;  ///< CPU XPBD or GPU compute.
     ClothBackendPolicy m_backendPolicy = ClothBackendPolicy::AUTO;
     std::string m_shaderPath;            ///< Passed to GPU backend via the factory.
+    static std::string s_defaultShaderPath;  ///< Used when m_shaderPath is empty.
     DynamicMesh m_mesh;
     std::shared_ptr<Material> m_material;
     std::vector<Vertex> m_vertexBuffer;  ///< CPU-side vertex data for mesh updates

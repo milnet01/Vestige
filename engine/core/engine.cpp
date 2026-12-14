@@ -202,6 +202,10 @@ bool Engine::initialize(const EngineConfig& config)
     Logger::info("Initializing engine...");
 
     m_assetPath = config.assetPath;
+    // A cloth given the GPU solver, with no shader path of its own, loads
+    // the solver's shaders from here; without it large cloths never reach
+    // the GPU.
+    ClothComponent::setDefaultShaderPath(config.assetPath + "/shaders");
 
     // Ctrl-C, SIGTERM and Ctrl-Break stop the main loop, so shutdown() runs
     // and a frame log gets its close line (3D_E-0969).

@@ -7,11 +7,19 @@
 
 #include "physics/cloth_component.h"
 #include "physics/cloth_simulator.h"  // For ClothConfig definition.
+#include "physics/gpu_cloth_simulator.h"
 #include "profiler/cpu_profiler.h"
 #include "core/logger.h"
 
 namespace Vestige
 {
+
+std::string ClothComponent::s_defaultShaderPath;
+
+void ClothComponent::setDefaultShaderPath(const std::string& path)
+{
+    s_defaultShaderPath = path;
+}
 
 void ClothComponent::initialize(const ClothConfig& config, std::shared_ptr<Material> material,
                                 uint32_t seed)
@@ -22,8 +30,18 @@ void ClothComponent::initialize(const ClothConfig& config, std::shared_ptr<Mater
     // Backend selection — factory consults particle-count threshold +
     // GpuClothSimulator::isSupported() to pick CPU vs GPU. Callers override
     // via setBackendPolicy() before initialize().
-    m_simulator = createClothSolverBackend(config, m_backendPolicy, m_shaderPath);
+    const std::string& shaderPath = m_shaderPath.empty() ? s_defaultShaderPath : m_shaderPath;
+    m_simulator = createClothSolverBackend(config, m_backendPolicy, shaderPath);
     m_simulator->initialize(config, seed);
+    const auto* gpu = dynamic_cast<const GpuClothSimulator*>(m_simulator.get());
+    if (gpu && gpu->isInitialized() && !gpu->hasShaders())
+    {
+        // A GPU solver with no compute shaders never moves the cloth.
+        Logger::warning("ClothComponent: GPU cloth shaders did not load from '" + shaderPath +
+                        "'; using the CPU solver");
+        m_simulator = createClothSolverBackend(config, ClothBackendPolicy::FORCE_CPU, "");
+        m_simulator->initialize(config, seed);
+    }
     if (!m_simulator->isInitialized())
     {
         // A refused config (grid under 2x2, a bad mass) leaves nothing to

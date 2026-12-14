@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1401 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1404 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9901,7 +9901,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1080] **Large cloths simulate on the graphics card when it is available.**
+- ✅ [3D_E-1080] **Large cloths simulate on the graphics card when it is available.**
   Review type: Codebase. Finding C-032 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/physics/cloth_component.cpp:25.
@@ -9915,6 +9915,12 @@ until every batch is done.
   set it where engine.cpp creates the cloths.
   Also covers: C-655.
   Done when: a test fails before the fix and passes after.
+  2026-12-14 batch 9 part 2: C-032 fixed.
+  ClothComponent::setDefaultShaderPath, set by Engine::initialize to
+  <assets>/shaders, so cloths of 1024+ particles reach the GPU solver; a
+  GPU solver whose shaders fail to load is replaced by the CPU solver
+  with a warning. Shipped cloths (about 418 and 55 particles) stay on
+  the CPU. Follow-up 3D_E-1404.
   **Layman:** Large cloths always run on the processor, so the faster graphics-card cloth is never used.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -12372,7 +12378,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1206] **Normal-mapped cloth recomputes tangents only when needed.**
+- ✅ [3D_E-1206] **Normal-mapped cloth recomputes tangents only when needed.**
   Review type: Codebase. Finding C-156 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/physics/cloth_component.cpp:98.
@@ -12382,6 +12388,9 @@ until every batch is done.
   Fix: Profile first, and if it matters derive the tangents in the
   shader or a compute pass.
   Done when: a test fails before the fix and passes after.
+  2026-12-14 batch 9 part 2: C-156 measured (Release, Tabernacle, busy
+  GPU): tangents 7.3-7.7 us per cloth step, about 23 us per frame for
+  all three cloths. No change.
   **Layman:** The Tabernacle spends extra processor time each frame recomputing cloth tangents.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12824,7 +12833,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1228] **Find out whether rewriting the cloth vertex buffer each step makes the driver wait.**
+- ✅ [3D_E-1228] **Find out whether rewriting the cloth vertex buffer each step makes the driver wait.**
   Review type: Codebase. Finding U-P18-2 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/physics/cloth_component.cpp:101.
@@ -12835,6 +12844,11 @@ until every batch is done.
   buffer.
   Needs a run to settle: gdb or GALLIUM_HUD wait count on a cloth scene.
   Done when: a test fails before the fix and passes after.
+  2026-12-14 batch 9 part 2: U-P18-2 investigated with GALLIUM_HUD
+  buffer-wait-time over six 60 s runs: skipping the cloth upload did not
+  lower the waits (1085-1185 vs 1429-1537 us/s); orphaning did not help;
+  the upload averages 5.2-5.7 us. Not shown; no change. Source of the
+  waits: 3D_E-1402.
   **Layman:** The player may see an occasional slow frame in cloth scenes.
   Kind: investigate.
   Source: full-review-2026-12-03.
@@ -14839,7 +14853,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1283] **Review 2026-12-03: 9 small code findings in the physics (part 3 of 3).**
+- ✅ [3D_E-1283] **Review 2026-12-03: 9 small code findings in the physics (part 3 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-626 engine/physics/cloth_component.cpp:72 — Up to four full
@@ -14869,6 +14883,12 @@ until every batch is done.
   - C-684 — security hardening; fixed 2026-12-06 (git log --grep=C-684).
   - C-685 — security hardening; fixed 2026-12-06 (git log --grep=C-685).
   - C-706 — security hardening; fixed 2026-12-06 (git log --grep=C-706).
+  2026-12-14 batch 9 part 2: C-655 fixed with C-032 (3D_E-1080). C-656:
+  read-backs reuse one member staging buffer; the stall itself is
+  3D_E-1229. C-626 (multi-step normals, about 2 us), C-627 (pin edits
+  0.074 ms at load), C-628 (zero-gust wind 2.5-3.3 us), C-629 (terrain
+  collider 3.9 ms once) measured, no change. C-683, C-684, C-685, C-706
+  recorded fixed 2026-12-06. Every finding of this item is done.
   **Layman:** Small code problems found in the physics, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18805,6 +18825,27 @@ until every batch is done.
   Batch 9 part 1 tags the terrain body with its dominant splat channel. Per-area material needs Jolt height-field materials (one per cell block, from the splatmap) and a re-tag on paint. Also: props in the non-meadow demo scenes have no surface material set yet.
   **Layman:** The whole ground sounds like one material (whatever most of it is painted), even where a path is painted dirt.
   Kind: feature.
+  Source: batch-9-2026-12-14.
+  Lanes: physics.
+
+- 📋 [3D_E-1402] **Find what makes the driver wait 1-1.5 ms per second on buffers.**
+  Batch 9 part 2 (3D_E-1228) measured GALLIUM_HUD buffer-wait-time on the Tabernacle at 1085-1537 us per second; skipping the cloth vertex upload did not lower it, so another per-frame buffer write waits on the GPU.
+  **Layman:** Something in the engine makes the graphics driver wait about 1 ms every second; the cloth is not it.
+  Kind: investigate.
+  Source: batch-9-2026-12-14.
+  Lanes: renderer.
+
+- 📋 [3D_E-1403] **--demo-flythrough exits with an error on a scene with no fly-through path.**
+  Found in batch 9 part 2: --demo-flythrough with --biblical-demo never ends; it had to be stopped with SIGTERM.
+  **Layman:** Asking for a fly-through of the Tabernacle runs forever, because it has no path to fly.
+  Kind: fix.
+  Source: batch-9-2026-12-14.
+  Lanes: core.
+
+- 📋 [3D_E-1404] **A large cloth with box or cylinder colliders keeps them on the GPU solver.**
+  Since batch 9 part 2 (3D_E-1080) cloths of 1024+ particles get the GPU solver, which ignores box and cylinder colliders with one warning (gpu_cloth_simulator.cpp). Shipped cloths are below the threshold. Either port the two collider types to the compute shaders or keep such cloths on the CPU.
+  **Layman:** A large cloth that reaches the graphics card passes through boxes and pillars it should drape over.
+  Kind: fix.
   Source: batch-9-2026-12-14.
   Lanes: physics.
 

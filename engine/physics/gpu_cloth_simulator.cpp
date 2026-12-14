@@ -1197,18 +1197,18 @@ void GpuClothSimulator::readbackPositionsIfDirty() const
 {
     if (!m_positionsDirty || m_positionsSSBO == 0) return;
 
-    // SSBO stores vec4 (xyz + w invMass). Stage into a local vec4 buffer,
+    // SSBO stores vec4 (xyz + w invMass). Stage into the member vec4 buffer,
     // then narrow into the vec3 mirror. This stalls the pipeline — Step 8
     // moves the renderer to draw directly from the SSBO so the per-frame
     // path skips this entirely.
-    std::vector<glm::vec4> staging(m_particleCount);
+    m_readbackStaging.resize(m_particleCount);
     glGetNamedBufferSubData(
         m_positionsSSBO, 0,
         static_cast<GLsizeiptr>(m_particleCount * sizeof(glm::vec4)),
-        staging.data());
+        m_readbackStaging.data());
     for (uint32_t i = 0; i < m_particleCount; ++i)
     {
-        m_positionMirror[i] = glm::vec3(staging[i]);
+        m_positionMirror[i] = glm::vec3(m_readbackStaging[i]);
     }
     m_positionsDirty = false;
 }
@@ -1217,14 +1217,14 @@ void GpuClothSimulator::readbackNormalsIfDirty() const
 {
     if (!m_normalsDirty || m_normalsSSBO == 0) return;
 
-    std::vector<glm::vec4> staging(m_particleCount);
+    m_readbackStaging.resize(m_particleCount);
     glGetNamedBufferSubData(
         m_normalsSSBO, 0,
         static_cast<GLsizeiptr>(m_particleCount * sizeof(glm::vec4)),
-        staging.data());
+        m_readbackStaging.data());
     for (uint32_t i = 0; i < m_particleCount; ++i)
     {
-        m_normalMirror[i] = glm::vec3(staging[i]);
+        m_normalMirror[i] = glm::vec3(m_readbackStaging[i]);
     }
     m_normalsDirty = false;
 }
