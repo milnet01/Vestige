@@ -69,7 +69,7 @@ TEST(ClothBackendFactory, ForceGpuRespectsCallerEvenWhenSmall)
               ClothBackendChoice::GPU);
 }
 
-// lane-07 lead cloth_backend_factory.cpp:25: FORCE_GPU returned GPU even with
+// 3D_E-0874: FORCE_GPU returned GPU even with
 // no compute support, so the factory built a GpuClothSimulator that could not
 // run, and its "falling back to CPU" warning was unreachable.
 TEST(ClothBackendFactory, ForceGpuFallsBackToCpuWithoutCompute)
@@ -133,7 +133,7 @@ TEST(ClothBackendFactory, ChooseAutoCountsParticlesWithoutWrapping)
               ClothBackendChoice::GPU);
 }
 
-// lane-07 lead cloth_component.cpp:49: initialize() never checked whether the
+// 3D_E-0874: initialize() never checked whether the
 // solver accepted the config, so a refused one still reported isReady().
 TEST(ClothComponentInit, RefusedConfigLeavesTheComponentNotReady)
 {
@@ -146,7 +146,7 @@ TEST(ClothComponentInit, RefusedConfigLeavesTheComponentNotReady)
     EXPECT_FALSE(component.isReady());
 }
 
-// lane-07 lead gpu_cloth_simulator.cpp:181: the GPU backend dropped a sphere
+// 3D_E-0874: the GPU backend dropped a sphere
 // of radius 0 or less while the CPU backend clamped it to 1 mm and kept it.
 // Both now refuse a radius that is not positive and finite.
 TEST(ClothColliderParity, BothBackendsRefuseADegenerateSphere)

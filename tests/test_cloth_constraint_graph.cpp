@@ -209,7 +209,7 @@ TEST(ClothConstraintGraph, RangesPartitionTheConstraintArray)
     EXPECT_EQ(totalCount, static_cast<uint32_t>(cs.size()));
 }
 
-// 3D_E-0874 lane-07: a particle in more than 64 constraints. The colour
+// 3D_E-0874: a particle in more than 64 constraints. The colour
 // sets were one 64-bit word, so the 65th colour shifted 1 by 64 (undefined
 // in Release) and could share a colour with a neighbour.
 TEST(ClothConstraintGraph, HubParticlePastSixtyFourConstraintsGetsAColourEach)
@@ -518,7 +518,7 @@ TEST(ClothConstraintGraph, TriangleColouringEmptyForTooFewIndices)
     EXPECT_TRUE(ranges.empty());
 }
 
-// C-473: on an exact tie the GPU builder kept the first pin in the order the
+// 3D_E-1281: on an exact tie the GPU builder kept the first pin in the order the
 // pins were added, while the CPU solver takes the lowest pin index, so pins
 // added out of order tethered the two backends to different anchors.
 TEST(ClothConstraintGraph, GenerateLraTieGoesToTheLowestPinIndex)

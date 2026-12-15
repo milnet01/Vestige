@@ -103,10 +103,10 @@ ClothPresetConfig FabricDatabase::toPresetConfig(FabricType type)
     const auto& mat = get(type);
     ClothPresetConfig preset;
 
-    // Derive particle mass from fabric density (GSM).
-    // Typical grid: 20x20 particles at 0.1m spacing = 2m x 2m = 4m^2
-    // Divide by ~5000 to get per-particle mass that feels right.
-    // This matches existing presets: linenCurtain(120 GSM) → 0.02, heavyDrape → 0.10.
+    // Particle mass from fabric density: GSM / 5000, so 120 GSM gives 0.024.
+    // The divisor is hand-tuned to feel right on a 20x20 grid at 0.1 m
+    // spacing (2 m x 2 m); it is not a physical conversion, and the presets
+    // in cloth_presets.cpp set their masses by hand, not from it.
     // TODO: revisit via Formula Workbench (hand-picked divisor; no reference data).
     preset.solver.particleMass = std::max(0.005f, mat.densityGSM / 5000.0f);
 

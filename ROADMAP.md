@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1408 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1409 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -17265,7 +17265,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: formula.
 
-- 📋 [3D_E-1333] **Review 2026-12-03: 18 small readability findings in the physics (part 1 of 2).**
+- ✅ [3D_E-1333] **Review 2026-12-03: 18 small readability findings in the physics (part 1 of 2).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-16-3 engine/physics/cloth_simulator.cpp:871` vs
@@ -17333,12 +17333,21 @@ until every batch is done.
   - R-17-11 engine/physics/gpu_cloth_simulator.cpp:1397 — The comment
     gives a reason to keep the flag; Fix: State why a reload is needed,
     or drop the line.
+  2026-12-15 batch 9 part 6: 16 findings fixed (comments made true;
+  R-17-8 one minSolverIterations floor for both backends; R-17-9 the GPU
+  shader loads as a table and a loop; R-16-21 'lane-07' tags replaced by
+  3D_E-0874). R-16-3: the tie-breaks already matched; cross-comments
+  plus a CPU/GPU LRA parity test on exact ties (red with the GPU
+  tie-break removed). R-16-15 fixed by 550b2f8; R-16-16 moot (fastAcos
+  deleted in 6884bff). The cold lane found the clone() comment claimed
+  callers that don't exist: a duplicated cloth is never initialised, and
+  cloth isn't saved: 3D_E-1409.
   **Layman:** Small readability problems found in the physics, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1334] **Review 2026-12-03: 4 small readability findings in the physics (part 2 of 2).**
+- ✅ [3D_E-1334] **Review 2026-12-03: 4 small readability findings in the physics (part 2 of 2).**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-17-14 engine/physics/physics_world.cpp:611-621 (also :626-636,
@@ -17353,6 +17362,10 @@ until every batch is done.
   - R-17-21 engine/physics/physics_layers.h:40 — The name reads as "any
     character" but means the player. Fix: Controller uses
     `PLAYER_CHARACTER` explicitly, or takes the layer from config.
+  2026-12-15 batch 9 part 6: R-17-14 one constraint lookup shared by
+  both getters and removeConstraint (WrongGenerationHandleIsRefused,
+  green before and after); R-17-16 and R-17-19 comments; R-17-21 the
+  character controller names PLAYER_CHARACTER (same value).
   **Layman:** Small readability problems found in the physics, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -18929,6 +18942,13 @@ until every batch is done.
   Kind: feature.
   Source: batch-9-2026-12-15.
   Lanes: physics, editor.
+
+- 📋 [3D_E-1409] **A cloth survives Duplicate and save/load.**
+  Found in batch 9 part 6's review (3D_E-1333, R-16-11). ClothComponent::clone() copies policy, shader path, material, preset and enabled flag, but nothing calls initialize() on the copy: Scene::duplicateEntity and Entity::clone only clone, so a duplicated cloth stays not ready and is never drawn (scene render data requires isReady()). ClothComponent also has no ComponentSerializerRegistry entry, so a saved scene drops it (entity_serializer.cpp warns). Fix: register a ClothComponent serialiser (preset, config, pins, colliders, material), and have clone() carry the ClothConfig so duplicate re-initialises it; tests for both.
+  **Layman:** Duplicating a curtain in the editor, or saving and reopening a scene with one, loses the curtain.
+  Kind: fix.
+  Source: batch-9-2026-12-15.
+  Lanes: physics, editor, scene.
 
 ## 0.3.0 — An editor a builder can use
 

@@ -190,9 +190,8 @@ std::vector<ColourRange> colourConstraints(
         if (colour + 1 > maxColour) maxColour = colour + 1;
     }
 
-    // Stable-sort constraints by their assigned colour. We re-derive the colour
-    // for each comparison rather than carrying a parallel array through the
-    // sort because std::stable_sort doesn't expose original indices.
+    // Stable-sort an index array by `assignedColour`, then gather the
+    // constraints in that order.
     std::vector<size_t> indices(constraints.size());
     for (size_t i = 0; i < indices.size(); ++i) indices[i] = i;
     std::stable_sort(indices.begin(), indices.end(),
@@ -482,8 +481,9 @@ void generateLraConstraints(
 
         // Nearest pin (Euclidean). For typical hanging cloths the pin set is
         // a top edge (≤ W pins), so this O(P) loop per particle is cheap. An
-        // exact tie goes to the lower pin index, as on the CPU, whatever
-        // order the pins were added in.
+        // exact tie goes to the lower pin index, whatever order the pins were
+        // added in. ClothSimulator::buildLRAConstraints is the CPU copy of
+        // this rule; BuildLRATiesMatchTheGpuBuilder checks that the two agree.
         float    bestDist2 = std::numeric_limits<float>::max();
         uint32_t bestPin   = pinIndices[0];
         for (uint32_t p : pinIndices)

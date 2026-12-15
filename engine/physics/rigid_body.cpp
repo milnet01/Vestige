@@ -296,7 +296,7 @@ void RigidBody::syncTransform(float deltaTime)
         // Position and rotation both from the world matrix, so a parented
         // entity's body turns with its parent. Transform::rotation is Euler
         // degrees applied X, Y, Z; reading it as radians turned a kinematic
-        // body about 57x too little (lane-07 lead rigid_body.cpp:210).
+        // body about 57x too little.
         const glm::mat4 world = owner->getWorldMatrix();
         if (deltaTime > 0.0f && !m_world->isPaused())
         {

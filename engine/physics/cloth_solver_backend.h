@@ -93,6 +93,14 @@ enum class ClothConvergenceMode
     Chebyshev = 2,   ///< Intended Chebyshev acceleration; currently the same as SOR.
 };
 
+/// @brief Fewest solver iterations allowed in @a mode: 1 with no accelerator,
+///        `CLOTH_CHEBYSHEV_DELAY + 1` with one, so at least one accelerated
+///        iteration runs. Both backends clamp to it.
+constexpr int minSolverIterations(ClothConvergenceMode mode)
+{
+    return (mode == ClothConvergenceMode::None) ? 1 : CLOTH_CHEBYSHEV_DELAY + 1;
+}
+
 /// @brief Per-frame simulation contract shared by every cloth-solver backend.
 ///
 /// Implementations must:

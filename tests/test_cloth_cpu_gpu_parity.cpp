@@ -181,7 +181,7 @@ TEST_F(ClothCpuGpuParityTest, Cl1_FreeFallCoreSolverParityWithinHausdorffBound)
         << "parity has regressed";
 }
 
-// 3D_E-0874 lane-07: the CPU caps a particle's speed to the collision margin
+// 3D_E-0874: the CPU caps a particle's speed to the collision margin
 // per substep, against tunnelling; the GPU did not. Under strong gravity the
 // cap holds the CPU back while an uncapped GPU falls metres further.
 TEST_F(ClothCpuGpuParityTest, SpeedCapParityUnderStrongGravity)

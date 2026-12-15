@@ -34,9 +34,8 @@ namespace ObjectLayers
     ///        NPC-vs-NPC is a deliberate gameplay choice — ragdoll
     ///        crowds shouldn't push each other) stay non-colliding.
     ///
-    ///        Source-compat alias retained for callers that want a
-    ///        "the player character" default; new NPC code uses
-    ///        `NPC_CHARACTER` directly.
+    ///        `CHARACTER` is an alias of `PLAYER_CHARACTER`: the player's
+    ///        layer, not every character's. NPC code uses `NPC_CHARACTER`.
     static constexpr JPH::ObjectLayer CHARACTER        = PLAYER_CHARACTER;
 }
 

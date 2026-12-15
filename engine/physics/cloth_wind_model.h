@@ -52,12 +52,12 @@ public:
     // --- gust state machine ---
 
     /// @brief Seeds the RNG and initialises the gust state to the opening calm
-    ///        period. Mirrors the gust block of `ClothSimulator::initialize`,
-    ///        preserving the exact RNG call order so wind timing is unchanged.
+    ///        period. Both backends call it from `initialize()`, so a given
+    ///        seed gives the same gust timing on each.
     void seedAndInit(uint32_t seed);
 
     /// @brief Zeroes the gust / direction state + elapsed time without
-    ///        reseeding the RNG. Mirrors the gust block of `ClothSimulator::reset`.
+    ///        reseeding the RNG.
     void reset();
 
     /// @brief Advances elapsed time + the gust / direction state machines by dt.

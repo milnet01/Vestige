@@ -94,13 +94,12 @@ struct ClothBoxCollider
 ///
 /// Generates a rectangular grid of particles connected by distance constraints
 /// (structural, shear, bending). Uses XPBD for iteration-count-independent
-/// stiffness. Supports pin constraints, sphere/plane collision, and wind.
+/// stiffness. Supports pin constraints, sphere, plane, cylinder, box and mesh
+/// colliders, self-collision, and wind.
 ///
-/// Implements `IClothSolverBackend` for the per-frame simulation loop so a
-/// future `GpuClothSimulator` (Phase 9B GPU compute pipeline) can slot into
-/// the same code paths. Configuration mutators below remain on the concrete
-/// type during the transitional phase — see
-/// `docs/phases/phase_09b_gpu_cloth_design.md` § 4.
+/// The CPU implementation of `IClothSolverBackend`; `GpuClothSimulator` is the
+/// GPU one. Mesh colliders, self-collision and particle radius exist on this
+/// type only, and the GPU backend ignores cylinder and box colliders.
 class ClothSimulator : public IClothSolverBackend
 {
 public:

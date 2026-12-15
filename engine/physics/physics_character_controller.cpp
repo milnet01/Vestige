@@ -20,7 +20,10 @@ namespace Vestige
 namespace
 {
 
-/// @brief Broadphase filter: allows CHARACTER layer to collide per the world's rules.
+// The controller is the player's: it collides as PLAYER_CHARACTER. An NPC
+// controller would need NPC_CHARACTER, which never collides with another NPC.
+
+/// @brief Broadphase filter: collides as PLAYER_CHARACTER per the world's rules.
 class CharacterBroadPhaseFilter final : public JPH::BroadPhaseLayerFilter
 {
 public:
@@ -29,14 +32,14 @@ public:
 
     bool ShouldCollide(JPH::BroadPhaseLayer inLayer) const override
     {
-        return m_filter.ShouldCollide(ObjectLayers::CHARACTER, inLayer);
+        return m_filter.ShouldCollide(ObjectLayers::PLAYER_CHARACTER, inLayer);
     }
 
 private:
     const JPH::ObjectVsBroadPhaseLayerFilter& m_filter;
 };
 
-/// @brief Object layer filter: allows CHARACTER layer to collide per the world's rules.
+/// @brief Object layer filter: collides as PLAYER_CHARACTER per the world's rules.
 class CharacterObjectLayerFilter final : public JPH::ObjectLayerFilter
 {
 public:
@@ -45,7 +48,7 @@ public:
 
     bool ShouldCollide(JPH::ObjectLayer inLayer) const override
     {
-        return m_filter.ShouldCollide(ObjectLayers::CHARACTER, inLayer);
+        return m_filter.ShouldCollide(ObjectLayers::PLAYER_CHARACTER, inLayer);
     }
 
 private:

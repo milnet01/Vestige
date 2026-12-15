@@ -32,6 +32,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace Vestige
 {
@@ -735,19 +736,11 @@ ConstraintHandle PhysicsWorld::addSliderConstraint(
 
 PhysicsConstraint* PhysicsWorld::getConstraint(ConstraintHandle handle)
 {
-    if (!handle.isValid())
-    {
-        return nullptr;
-    }
-
-    auto it = m_constraints.find(handle.index);
-    if (it == m_constraints.end() || it->second.getHandle().generation != handle.generation)
-    {
-        return nullptr;
-    }
-    return &it->second;
+    return const_cast<PhysicsConstraint*>(std::as_const(*this).getConstraint(handle));
 }
 
+// The one handle lookup: a handle is live only while its slot holds a
+// constraint of the same generation.
 const PhysicsConstraint* PhysicsWorld::getConstraint(ConstraintHandle handle) const
 {
     if (!handle.isValid())
@@ -765,24 +758,24 @@ const PhysicsConstraint* PhysicsWorld::getConstraint(ConstraintHandle handle) co
 
 void PhysicsWorld::removeConstraint(ConstraintHandle handle)
 {
-    if (!m_initialized || !handle.isValid())
+    if (!m_initialized)
     {
         return;
     }
 
-    auto it = m_constraints.find(handle.index);
-    if (it == m_constraints.end() || it->second.getHandle().generation != handle.generation)
+    PhysicsConstraint* constraint = getConstraint(handle);
+    if (!constraint)
     {
         return;
     }
 
-    JPH::TwoBodyConstraint* joltConstraint = it->second.getJoltConstraint();
+    JPH::TwoBodyConstraint* joltConstraint = constraint->getJoltConstraint();
     if (joltConstraint)
     {
         m_physicsSystem->RemoveConstraint(joltConstraint);
     }
 
-    m_constraints.erase(it);
+    m_constraints.erase(handle.index);
 }
 
 void PhysicsWorld::removeConstraintsForBody(JPH::BodyID bodyId)

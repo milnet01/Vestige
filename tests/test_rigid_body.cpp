@@ -313,7 +313,7 @@ TEST(RigidBody, KinematicBodySyncsFromTransform)
     world.shutdown();
 }
 
-// lane-07 lead rigid_body.cpp:210: Transform::rotation is Euler degrees applied
+// 3D_E-0874: Transform::rotation is Euler degrees applied
 // X, then Y, then Z. The kinematic sync read it as radians (glm::quat(vec3)),
 // so a body set to 90 degrees about Y turned about 1.57 degrees.
 TEST(RigidBody, KinematicBodyTakesTheEntitysRotation)

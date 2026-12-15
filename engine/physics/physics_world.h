@@ -243,7 +243,8 @@ public:
     /// Call after update() each frame.
     void checkBreakableConstraints(float deltaTime);
 
-    /// @brief Returns all active constraint handles (for debug drawing, etc.).
+    /// @brief All registered constraint handles, enabled or not. The debug
+    ///        overlay relies on this to draw disabled (broken) ones red.
     std::vector<ConstraintHandle> getConstraintHandles() const;
 
     // ----- Raycasting -----

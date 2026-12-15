@@ -45,7 +45,7 @@ void ClothComponent::initialize(const ClothConfig& config, std::shared_ptr<Mater
     if (!m_simulator->isInitialized())
     {
         // A refused config (grid under 2x2, a bad mass) leaves nothing to
-        // draw: stay not-ready instead of building an empty mesh (lane-07 lead).
+        // draw: stay not-ready instead of building an empty mesh.
         Logger::warning("ClothComponent: the cloth config was refused; the cloth is not created");
         return;
     }

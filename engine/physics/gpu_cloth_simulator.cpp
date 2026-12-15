@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace Vestige
 {
@@ -171,22 +172,15 @@ void GpuClothSimulator::setDihedralBendCompliance(float compliance)
 
 void GpuClothSimulator::setSolverIterations(int iterations)
 {
-    // mode == None: floor 1 (today's default). mode != None: floor S+1 so the
-    // accelerator actually engages (Cl9 invariant S < solverIterations).
-    const int floorIters = (m_convergenceMode == ClothConvergenceMode::None)
-                               ? 1
-                               : (CLOTH_CHEBYSHEV_DELAY + 1);
-    m_solverIterations = std::clamp(iterations, floorIters, MAX_SOLVER_ITERS);
+    m_solverIterations = std::clamp(iterations, minSolverIterations(m_convergenceMode),
+                                    MAX_SOLVER_ITERS);
 }
 
 void GpuClothSimulator::setConvergenceMode(ClothConvergenceMode mode)
 {
     m_convergenceMode = mode;
-    if (mode != ClothConvergenceMode::None
-        && m_solverIterations < CLOTH_CHEBYSHEV_DELAY + 1)
-    {
-        m_solverIterations = CLOTH_CHEBYSHEV_DELAY + 1;
-    }
+    // Raise the count to the new mode's floor so the accelerator engages.
+    m_solverIterations = std::max(m_solverIterations, minSolverIterations(mode));
 }
 
 // setWind / setWindQuality / getWind* / setDragCoefficient / setWindVelocity
@@ -196,7 +190,7 @@ void GpuClothSimulator::addSphereCollider(const glm::vec3& center, float radius)
 {
     // No sphere unless the radius is positive and finite (NaN included). The
     // CPU backend used to clamp such a radius to 1 mm and keep an unseen
-    // collider, so the two backends disagreed (lane-07 lead).
+    // collider, so the two backends disagreed.
     if (!(radius > 0.0f) || !std::isfinite(radius)) return;
     if (m_sphereColliders.size() >= static_cast<size_t>(MAX_GPU_SPHERE_COLLIDERS))
     {
@@ -518,83 +512,30 @@ void GpuClothSimulator::loadShadersIfNeeded()
 {
     if (m_shadersLoaded || m_shaderPath.empty()) return;
 
-    const std::string windPath        = m_shaderPath + "/cloth_wind.comp.glsl";
-    const std::string integPath       = m_shaderPath + "/cloth_integrate.comp.glsl";
-    const std::string constraintsPath = m_shaderPath + "/cloth_constraints.comp.glsl";
-
-    if (!m_windShader.loadComputeShader(windPath))
+    // Loaded in this order; the first that fails is logged and leaves
+    // m_shadersLoaded false.
+    const std::pair<Shader*, const char*> shaders[] = {
+        {&m_windShader,           "cloth_wind.comp.glsl"},
+        {&m_integrateShader,      "cloth_integrate.comp.glsl"},
+        {&m_constraintsShader,    "cloth_constraints.comp.glsl"},
+        {&m_dihedralShader,       "cloth_dihedral.comp.glsl"},
+        {&m_collisionShader,      "cloth_collision.comp.glsl"},
+        {&m_normalsShader,        "cloth_normals.comp.glsl"},
+        {&m_lraShader,            "cloth_lra.comp.glsl"},
+        {&m_windDragShader,       "cloth_wind_drag.comp.glsl"},
+        {&m_windFbmShader,        "cloth_wind_fbm.comp.glsl"},
+        {&m_velocityShader,       "cloth_velocity.comp.glsl"},
+        {&m_windTurbulenceShader, "cloth_wind_turbulence.comp.glsl"},
+        {&m_velocityStatsShader,  "cloth_velocity_stats.comp.glsl"},
+    };
+    for (const auto& [shader, fileName] : shaders)
     {
-        Logger::error("[GpuClothSimulator] Failed to load " + windPath);
-        return;
-    }
-    if (!m_integrateShader.loadComputeShader(integPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + integPath);
-        return;
-    }
-    if (!m_constraintsShader.loadComputeShader(constraintsPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + constraintsPath);
-        return;
-    }
-    const std::string dihedralPath = m_shaderPath + "/cloth_dihedral.comp.glsl";
-    if (!m_dihedralShader.loadComputeShader(dihedralPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + dihedralPath);
-        return;
-    }
-    const std::string collisionPath = m_shaderPath + "/cloth_collision.comp.glsl";
-    if (!m_collisionShader.loadComputeShader(collisionPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + collisionPath);
-        return;
-    }
-    const std::string normalsPath = m_shaderPath + "/cloth_normals.comp.glsl";
-    if (!m_normalsShader.loadComputeShader(normalsPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + normalsPath);
-        return;
-    }
-    const std::string lraPath = m_shaderPath + "/cloth_lra.comp.glsl";
-    if (!m_lraShader.loadComputeShader(lraPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + lraPath);
-        return;
-    }
-    // Phase 10.9 Sh4a — per-triangle aerodynamic drag (APPROXIMATE + FULL tiers).
-    const std::string windDragPath = m_shaderPath + "/cloth_wind_drag.comp.glsl";
-    if (!m_windDragShader.loadComputeShader(windDragPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + windDragPath);
-        return;
-    }
-    // Phase 10.9 Sh4b — per-particle FBM perturbation (FULL tier only).
-    const std::string windFbmPath = m_shaderPath + "/cloth_wind_fbm.comp.glsl";
-    if (!m_windFbmShader.loadComputeShader(windFbmPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + windFbmPath);
-        return;
-    }
-    // Phase 10.9 Cl10 — substep-end velocity recovery + damping.
-    const std::string velocityPath = m_shaderPath + "/cloth_velocity.comp.glsl";
-    if (!m_velocityShader.loadComputeShader(velocityPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + velocityPath);
-        return;
-    }
-    // FULL wind — per-triangle turbulence from the GPU positions (3D_E-1229).
-    const std::string windTurbulencePath = m_shaderPath + "/cloth_wind_turbulence.comp.glsl";
-    if (!m_windTurbulenceShader.loadComputeShader(windTurbulencePath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + windTurbulencePath);
-        return;
-    }
-    // Phase 10.9 Cl10 — speed / kinetic-energy sums (adaptive damping, sleep).
-    const std::string velocityStatsPath = m_shaderPath + "/cloth_velocity_stats.comp.glsl";
-    if (!m_velocityStatsShader.loadComputeShader(velocityStatsPath))
-    {
-        Logger::error("[GpuClothSimulator] Failed to load " + velocityStatsPath);
-        return;
+        const std::string path = m_shaderPath + "/" + fileName;
+        if (!shader->loadComputeShader(path))
+        {
+            Logger::error("[GpuClothSimulator] Failed to load " + path);
+            return;
+        }
     }
     m_shadersLoaded = true;
 }
@@ -603,13 +544,11 @@ void GpuClothSimulator::uploadCollidersIfDirty()
 {
     if (!m_collidersDirty) return;
 
-    // std140 layout — array stride for vec4 is 16, so the C++ side just needs
-    // contiguous glm::vec4 arrays. Pad unused slots to zero so the shader's
-    // bounded loop is harmless when sphereCount/planeCount < MAX_*.
-    // std140 packs the trailing scalar block into a single 16-byte slot;
-    // groundY + collisionMargin + staticFriction + kineticFriction = 4 floats
-    // = exactly one slot. Adding the friction pair in-line keeps the block
-    // alignment unchanged from the pre-Sh3 layout.
+    // Must match the std140 `Colliders` block in cloth_collision.comp.glsl
+    // byte for byte: change both together. The vec4 arrays have a 16-byte
+    // stride, so contiguous glm::vec4 arrays match; unused entries stay zero.
+    // The eight scalars after them fill two 16-byte slots: the two counts,
+    // groundY and collisionMargin, then the friction pair and two pads.
     struct ColliderBlock
     {
         glm::vec4 spheres[MAX_GPU_SPHERE_COLLIDERS];
@@ -1073,9 +1012,10 @@ void GpuClothSimulator::simulate(float deltaTime)
         }
     }
 
-    // 6. Normal recomputation — runs once per frame (not per substep) since
-    //    normals are for rendering, not physics. One thread per particle walks
-    //    the (up to) 6 grid-adjacent triangles via the cloth_normals shader.
+    // After the substep loop: normal recomputation, once per frame (not per
+    // substep) since normals are for rendering, not physics. One thread per
+    // particle walks the (up to) 6 grid-adjacent triangles via the
+    // cloth_normals shader.
     {
         const ClothComputeGroup group("ClothCompute::normals");
         dispatchNormalsShader(particleGroups);
@@ -1529,7 +1469,10 @@ void GpuClothSimulator::destroyBuffers()
     m_lraCount = 0;
     m_pinsDirty = false;
     m_invMassMirror.clear();
-    m_shadersLoaded = false;  // Shader objects retain GPU state across init cycles.
+    // The Shader objects keep their programs; clearing the flag makes the next
+    // initialize() load them again from the current shader path, which
+    // setShaderPath() may have changed (loadComputeShader replaces a program).
+    m_shadersLoaded = false;
 }
 
 } // namespace Vestige

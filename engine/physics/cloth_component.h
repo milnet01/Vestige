@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// @file cloth_component.h
-/// @brief Entity component that owns a ClothSimulator and DynamicMesh for rendering.
+/// @brief Entity component that owns a cloth solver backend (CPU or GPU) and a
+///        DynamicMesh for rendering.
 #pragma once
 
 #include "physics/cloth_backend_factory.h"
@@ -22,7 +23,8 @@ namespace Vestige
 
 /// @brief Component that integrates cloth simulation with the rendering pipeline.
 ///
-/// Owns a cloth solver backend (CPU XPBD or GPU compute) and a DynamicMesh (GPU-streamable).
+/// Owns a cloth solver backend (CPU XPBD or GPU compute, made by
+/// `createClothSolverBackend`) and a DynamicMesh (GPU-streamable).
 /// Each frame, update() runs the simulation, copies particle positions and normals
 /// into the vertex buffer, and uploads to the GPU.
 class ClothComponent : public Component
@@ -36,23 +38,20 @@ public:
     /// @brief Per-frame update: simulate physics, update mesh vertices.
     void update(float deltaTime) override;
 
-    /// @brief Deep-copies configuration + policy; does not carry GPU state.
+    /// @brief Copies the backend policy, shader path, material, preset type
+    ///        and enabled flag. No solver, mesh or `ClothConfig` is copied.
     ///
-    /// Follows the same contract as WaterSurfaceComponent and
-    /// GPUParticleEmitter: the clone is expected to have
-    /// `initialize()` called on it (typically by the scene serialiser
-    /// or by the caller of the editor duplicate action) to rebuild
-    /// its solver backend + mesh. Cloning the live simulator state is
-    /// not meaningful — the backend owns either a non-copyable GPU
-    /// buffer (GPU path) or per-particle state that is cheap to
-    /// rebuild from the `ClothConfig` (CPU path).
+    /// The clone is not ready until `initialize()` is called on it with a
+    /// `ClothConfig`; nothing in the engine does that yet, so a duplicated
+    /// cloth is not drawn (3D_E-1409). Live solver state is not copied: a GPU
+    /// backend owns buffers that cannot be copied.
     std::unique_ptr<Component> clone() const override;
 
     /// @brief Access the underlying solver backend (CPU XPBD or GPU compute).
     ///
     /// Returns the `IClothSolverBackend` interface so callers see the same
     /// surface regardless of which backend was auto-selected at `initialize()`.
-    /// The concrete backend is chosen by `ClothBackendFactory` — the GPU path
+    /// The concrete backend is chosen by `createClothSolverBackend` — the GPU path
     /// engages above `GPU_AUTO_SELECT_THRESHOLD` particles when compute is
     /// available. The overloads keep the old call-site `getSimulator()` name
     /// so existing code (`inspector_panel`, `engine.cpp`) needs no rename.

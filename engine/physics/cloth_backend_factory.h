@@ -5,9 +5,7 @@
 /// @brief Auto-selects CPU vs GPU cloth solver backend based on cloth size + GL support.
 ///
 /// Phase 9B Step 10. Lives separately from `ClothComponent` so the selection
-/// heuristic is testable without an entity context, and so a future
-/// `ClothComponent::initialize()` call site can adopt the factory in a one-line
-/// change.
+/// heuristic is testable without an entity context.
 ///
 /// **Heuristic.** Below `GPU_AUTO_SELECT_THRESHOLD` particles the CPU XPBD
 /// solver wins on dispatch overhead alone. Above that threshold the GPU

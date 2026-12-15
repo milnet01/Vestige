@@ -246,6 +246,31 @@ TEST(GpuClothSimulator, SetSubstepsClampsToMaxSubsteps_Cl7)
     EXPECT_EQ(sim.getSubsteps(), MAX_SUBSTEPS);
 }
 
+// The solver-iteration floor follows the convergence mode, as on the CPU
+// backend (ClothSolverBackendCl9 tests): 1 with no mode, S + 1 with one.
+TEST(GpuClothSimulator, SolverIterationFloorFollowsConvergenceMode)
+{
+    GpuClothSimulator sim;
+    sim.setSolverIterations(0);
+    EXPECT_EQ(sim.getSolverIterations(), 1);
+    sim.setSolverIterations(9999);
+    EXPECT_EQ(sim.getSolverIterations(), MAX_SOLVER_ITERS);
+
+    sim.setSolverIterations(1);
+    sim.setConvergenceMode(ClothConvergenceMode::SOR);
+    EXPECT_EQ(sim.getSolverIterations(), CLOTH_CHEBYSHEV_DELAY + 1)
+        << "enabling a mode bumps the count above the delay S";
+    sim.setSolverIterations(1);
+    EXPECT_EQ(sim.getSolverIterations(), CLOTH_CHEBYSHEV_DELAY + 1);
+    sim.setSolverIterations(8);
+    EXPECT_EQ(sim.getSolverIterations(), 8);
+
+    sim.setConvergenceMode(ClothConvergenceMode::None);
+    EXPECT_EQ(sim.getSolverIterations(), 8) << "turning the mode off keeps the count";
+    sim.setSolverIterations(1);
+    EXPECT_EQ(sim.getSolverIterations(), 1);
+}
+
 // Phase 10.9 Cl4 — dihedral compliance is now a live runtime knob on the
 // GPU backend (mirrors the CPU surface). The SSBO re-upload requires GL
 // context; the C++ getter / clamp / mirror-update paths are testable

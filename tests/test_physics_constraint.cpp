@@ -399,6 +399,24 @@ TEST_F(PhysicsConstraintTest, HandleValidation)
     EXPECT_EQ(world.getConstraint(handle), nullptr);
 }
 
+// A handle whose generation does not match its slot is stale: every lookup
+// refuses it, and removing through it leaves the constraint in place.
+TEST_F(PhysicsConstraintTest, WrongGenerationHandleIsRefused)
+{
+    const ConstraintHandle handle = world.addFixedConstraint(bodyA, bodyB);
+    ASSERT_TRUE(handle.isValid());
+
+    ConstraintHandle wrong = handle;
+    wrong.generation = handle.generation + 1;
+    EXPECT_EQ(world.getConstraint(wrong), nullptr);
+    const PhysicsWorld& constWorld = world;
+    EXPECT_EQ(constWorld.getConstraint(wrong), nullptr);
+
+    world.removeConstraint(wrong);
+    EXPECT_NE(world.getConstraint(handle), nullptr);
+    EXPECT_EQ(world.getConstraintHandles().size(), 1u);
+}
+
 TEST_F(PhysicsConstraintTest, EnableDisableConstraint)
 {
     ConstraintHandle handle = world.addFixedConstraint(bodyA, bodyB);

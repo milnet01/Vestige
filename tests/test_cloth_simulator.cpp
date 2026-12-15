@@ -3,6 +3,7 @@
 
 /// @file test_cloth_simulator.cpp
 /// @brief Unit tests for the ClothSimulator XPBD system.
+#include "physics/cloth_constraint_graph.h"
 #include "physics/cloth_simulator.h"
 #include "physics/gpu_cloth_simulator.h"
 #include "cloth_test_helpers.h"
@@ -505,7 +506,7 @@ TEST(ClothSimulator, NaNMassRejectsInitialization_Cl8)
     EXPECT_FALSE(sim.isInitialized());
 }
 
-// lane-07 lead cloth_simulator.cpp:912: initialize() refused NaN and inf
+// 3D_E-0874: initialize() refused NaN and inf
 // masses but setParticleMass() let them in, on both backends.
 TEST(ClothSimulator, SetParticleMassRefusesNaNAndInf)
 {
@@ -526,7 +527,7 @@ TEST(ClothSimulator, SetParticleMassRefusesNaNAndInf)
     EXPECT_EQ(gpu.getConfig().particleMass, gpuBefore);
 }
 
-// lane-07 lead cloth_simulator.cpp:89: re-initializing kept the old pins,
+// 3D_E-0874: re-initializing kept the old pins,
 // masses and velocities, because resize() fills only new elements.
 TEST(ClothSimulator, ReinitializeStartsClean)
 {
@@ -1119,7 +1120,7 @@ TEST(ClothSimulator, BuildLRAMatchesBruteForceOnDenseScatteredPins_Pe8)
     }
 }
 
-// 3D_E-0874 lane-07: a particle exactly between two pins. The bucket search
+// 3D_E-0874: a particle exactly between two pins. The bucket search
 // kept the first pin it met, so it could tether to a different pin than
 // brute force, which takes the lower index on a tie.
 TEST(ClothSimulator, BuildLRATiesGoToTheLowerPinLikeBruteForce)
@@ -1162,6 +1163,48 @@ TEST(ClothSimulator, BuildLRATiesGoToTheLowerPinLikeBruteForce)
             }
         }
         EXPECT_EQ(c.pinIndex, bestPin) << "particle " << c.particleIndex;
+    }
+}
+
+// The CPU's bucket search and the GPU backend's builder
+// (generateLraConstraints) are two copies of the nearest-pin rule. On a tie
+// both must pick the same pin, whatever order the pins were added in.
+TEST(ClothSimulator, BuildLRATiesMatchTheGpuBuilder)
+{
+    ClothSimulator sim;
+    auto cfg = clothSmallConfig(16, 16);
+    cfg.spacing = 0.5f;  // exact in binary, so mirrored distances tie exactly
+    sim.initialize(cfg);
+
+    const glm::vec3* pos = sim.getPositions();
+    const uint32_t total = cfg.width * cfg.height;
+
+    // The same pins as above, added highest index first, so a builder that
+    // kept the first pin it met would pick the higher one on a tie.
+    std::vector<uint32_t> pinIndices;
+    for (uint32_t i = total; i-- > 0;)
+    {
+        if (i % 4 == 3)
+        {
+            sim.pinParticle(i, pos[i]);
+            pinIndices.push_back(i);
+        }
+    }
+    sim.captureRestPositions();
+    sim.rebuildLRA();
+
+    const std::vector<glm::vec3> positions(pos, pos + total);
+    std::vector<GpuLraConstraint> gpuLras;
+    generateLraConstraints(positions, pinIndices, gpuLras);
+
+    const auto& cpuLras = sim.getLraConstraints();
+    ASSERT_EQ(cpuLras.size(), gpuLras.size());
+    for (size_t k = 0; k < cpuLras.size(); ++k)
+    {
+        EXPECT_EQ(cpuLras[k].particleIndex, gpuLras[k].particleIndex);
+        EXPECT_EQ(cpuLras[k].pinIndex, gpuLras[k].pinIndex)
+            << "particle " << cpuLras[k].particleIndex;
+        EXPECT_FLOAT_EQ(cpuLras[k].maxDistance, gpuLras[k].maxDistance);
     }
 }
 
@@ -1273,10 +1316,10 @@ TEST(ClothSimulator, ColliderCountsAreCappedAtTheGpuLimits)
 }
 
 // ---------------------------------------------------------------------------
-// Review 2026-12-03 (C-475, C-478, C-479, C-294)
+// 3D_E-1281: cloth input guards and the LRA ring search
 // ---------------------------------------------------------------------------
 
-// C-475: only the setters clamped compliance. A negative one from the config
+// Only the setters clamped compliance. A negative one from the config
 // made the XPBD denominator shrink or flip sign, so the cloth could explode.
 TEST(ClothSimulator, NegativeConfigComplianceIsClampedToZero)
 {
@@ -1292,7 +1335,7 @@ TEST(ClothSimulator, NegativeConfigComplianceIsClampedToZero)
     EXPECT_EQ(sim.getConfig().bendCompliance, 0.0f);
 }
 
-// C-475: a non-finite compliance is refused, as a non-finite mass is (Cl8).
+// A non-finite compliance is refused, as a non-finite mass is (Cl8).
 TEST(ClothSimulator, NonFiniteConfigComplianceRefusesInitialization)
 {
     const float bad[] = {std::numeric_limits<float>::quiet_NaN(),
@@ -1311,7 +1354,7 @@ TEST(ClothSimulator, NonFiniteConfigComplianceRefusesInitialization)
     }
 }
 
-// C-478: a cylinder with a zero, negative or NaN size was kept with size 0,
+// A cylinder with a zero, negative or NaN size was kept with size 0,
 // and the collision margin then pushed cloth away from an invisible line.
 TEST(ClothSimulator, CylinderWithoutPositiveFiniteSizeIsDropped)
 {
@@ -1333,7 +1376,7 @@ TEST(ClothSimulator, CylinderWithoutPositiveFiniteSizeIsDropped)
     EXPECT_EQ(sim.getCylinderColliderCount(), 1u);
 }
 
-// C-479: the interface documents stretch + shear + bend, and the GPU backend
+// The interface documents stretch + shear + bend, and the GPU backend
 // counts only those, but the CPU added the dihedrals, so the inspector showed
 // a different number for the same cloth on each backend.
 TEST(ClothSimulator, ConstraintCountIsDistanceConstraintsOnly)
@@ -1345,7 +1388,7 @@ TEST(ClothSimulator, ConstraintCountIsDistanceConstraintsOnly)
     EXPECT_EQ(sim.getConstraintCount(), 58u);
 }
 
-// C-294: tethers for particles far from every pin (past the ring search's
+// 3D_E-1281: tethers for particles far from every pin (past the ring search's
 // reach) still go to the nearest pin, a tie to the lowest pin index.
 TEST(ClothSimulator, LraFarFromEveryPinMatchesBruteForce)
 {
@@ -1383,7 +1426,7 @@ TEST(ClothSimulator, LraFarFromEveryPinMatchesBruteForce)
     }
 }
 
-// C-294: the old search walked every cell of each ring's cube, so its cost grew
+// 3D_E-1281: the old search walked every cell of each ring's cube, so its cost grew
 // as the fourth power of the distance to the nearest pin. 50 rings out it took
 // seconds per rebuild; the bounded search takes milliseconds. The bound is
 // loose so a slow or busy machine still passes.

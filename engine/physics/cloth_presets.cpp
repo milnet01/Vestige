@@ -5,10 +5,10 @@
 /// @brief Cloth simulation preset parameter values.
 ///
 /// Damping values based on research (Pikuma, CS184, NvCloth):
-///   0.01 = lightweight fabric, slightly underdamped (swings back, oscillates a bit)
-///   0.02 = standard cotton/linen, settles in 2-3 seconds
-///   0.03 = heavy fabric, near-critically damped (minimal overshoot)
-///   0.05+ = overdamped (sluggish, unrealistic for hanging fabric)
+///   below 0.03 = light to standard fabric, slightly underdamped (swings
+///                back, settles in 2-3 seconds)
+///   0.03-0.04  = heavy fabric, near-critically damped (minimal overshoot)
+///   0.05+      = overdamped (sluggish, unrealistic for hanging fabric)
 #include "physics/cloth_presets.h"
 
 namespace Vestige

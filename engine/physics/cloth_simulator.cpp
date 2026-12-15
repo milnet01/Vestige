@@ -103,7 +103,7 @@ void ClothSimulator::initialize(const ClothConfig& config, uint32_t seed)
     // Allocate particle arrays. assign, not resize: resize fills only NEW
     // elements, so a second initialize() kept the old masses (pinned
     // particles stayed at 0), velocities and normals. Old pins and tethers
-    // would point at the old grid (lane-07 lead).
+    // would point at the old grid.
     m_positions.assign(count, glm::vec3(0.0f));
     m_prevPositions.assign(count, glm::vec3(0.0f));
     m_velocities.assign(count, glm::vec3(0.0f));
@@ -174,6 +174,10 @@ void ClothSimulator::initialize(const ClothConfig& config, uint32_t seed)
     m_shearConstraints.clear();
     m_bendConstraints.clear();
 
+    // The GPU backend builds the same grid with generateGridConstraints
+    // (cloth_constraint_graph.cpp), and GpuClothSimulator::
+    // uploadCompliancesIfDirty infers each constraint's type from its grid
+    // step. Change all three together.
     for (uint32_t z = 0; z < m_gridH; ++z)
     {
         for (uint32_t x = 0; x < m_gridW; ++x)
@@ -604,7 +608,7 @@ void ClothSimulator::addSphereCollider(const glm::vec3& center, float radius)
 {
     // No sphere unless the radius is positive and finite (NaN included), as
     // GpuClothSimulator. A 1 mm clamp kept an unseen collider that still
-    // acted at the collision margin (lane-07 lead).
+    // acted at the collision margin.
     if (!(radius > 0.0f) || !std::isfinite(radius))
     {
         return;
@@ -873,7 +877,9 @@ void ClothSimulator::buildLRAConstraints()
         bool     foundAny  = false;
 
         // Keeps the nearest pin; an exact tie goes to the lower pin index, as
-        // brute force over pins in index order picks.
+        // brute force over pins in index order picks. The GPU backend's copy
+        // of this rule is generateLraConstraints (cloth_constraint_graph.cpp);
+        // BuildLRATiesMatchTheGpuBuilder checks that the two agree.
         auto consider = [&](uint32_t pinIdx)
         {
             const glm::vec3 diff = queryPos - m_positions[pinIdx];
@@ -911,7 +917,7 @@ void ClothSimulator::buildLRAConstraints()
         // so the search grows as the cube of the distance to the nearest pin.
         // A particle that far from every pin is cheaper to tether by brute
         // force over the pins, which also bounds the search on any input
-        // (measured, 3D_E-1281 C-294: a 128x128 cloth pinned along one edge
+        // (measured, 3D_E-1281: a 128x128 cloth pinned along one edge
         // rebuilt in 9.9 s walking whole cubes, 0.22 s this way).
         constexpr int kMaxRing = 8;
         bool searched = false;
@@ -989,7 +995,7 @@ void ClothSimulator::solveLRAConstraints()
 void ClothSimulator::setParticleMass(float mass)
 {
     // NaN fails every comparison, so "mass <= 0" let it through; +inf gave
-    // inverse mass 0, which pins every particle (lane-07 lead).
+    // inverse mass 0, which pins every particle.
     if (!(mass > 0.0f) || !std::isfinite(mass))
     {
         return;
@@ -1080,13 +1086,8 @@ float ClothSimulator::getDihedralBendCompliance() const
 
 void ClothSimulator::setSolverIterations(int iterations)
 {
-    // mode == None: floor 1 (today's default). mode != None: floor S+1 so at
-    // least one accelerated iteration runs (Cl9 invariant
-    // S < solverIterations). See cloth_solver_backend.h.
-    const int floorIters = (m_convergenceMode == ClothConvergenceMode::None)
-                               ? 1
-                               : (CLOTH_CHEBYSHEV_DELAY + 1);
-    m_solverIterations = std::clamp(iterations, floorIters, MAX_SOLVER_ITERS);
+    m_solverIterations = std::clamp(iterations, minSolverIterations(m_convergenceMode),
+                                    MAX_SOLVER_ITERS);
 }
 
 int ClothSimulator::getSolverIterations() const
@@ -1097,13 +1098,8 @@ int ClothSimulator::getSolverIterations() const
 void ClothSimulator::setConvergenceMode(ClothConvergenceMode mode)
 {
     m_convergenceMode = mode;
-    // Switching the accelerator on requires solverIterations > S; bump the
-    // default 1 up to S+1 so the accelerator actually engages.
-    if (mode != ClothConvergenceMode::None
-        && m_solverIterations < CLOTH_CHEBYSHEV_DELAY + 1)
-    {
-        m_solverIterations = CLOTH_CHEBYSHEV_DELAY + 1;
-    }
+    // Raise the count to the new mode's floor so the accelerator engages.
+    m_solverIterations = std::max(m_solverIterations, minSolverIterations(mode));
 }
 
 ClothConvergenceMode ClothSimulator::getConvergenceMode() const

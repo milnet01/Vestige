@@ -42,7 +42,7 @@ TEST(PhysicsWorld, DoubleInitializeIsSafe)
     world.shutdown();
 }
 
-// 3D_E-0874 lane-07: Jolt's factory is process-wide. Each world made its
+// 3D_E-0874: Jolt's factory is process-wide. Each world made its
 // own and deleted it on shutdown, so a second world leaked the first's and
 // shutting either down left the other with none.
 TEST(PhysicsWorld, ShuttingOneWorldDownKeepsTheOthersFactory)
