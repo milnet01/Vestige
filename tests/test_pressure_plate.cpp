@@ -11,6 +11,9 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
+#include <vector>
+
 using namespace Vestige;
 
 // =============================================================================
@@ -62,34 +65,6 @@ TEST(PressurePlateTest, DefaultEnabled)
 // =============================================================================
 // Configuration setters
 // =============================================================================
-
-TEST(PressurePlateTest, SetDetectionRadius)
-{
-    PressurePlateComponent plate;
-    plate.detectionRadius = 2.5f;
-    EXPECT_FLOAT_EQ(plate.detectionRadius, 2.5f);
-}
-
-TEST(PressurePlateTest, SetDetectionHeight)
-{
-    PressurePlateComponent plate;
-    plate.detectionHeight = 1.0f;
-    EXPECT_FLOAT_EQ(plate.detectionHeight, 1.0f);
-}
-
-TEST(PressurePlateTest, SetQueryInterval)
-{
-    PressurePlateComponent plate;
-    plate.queryInterval = 0.5f;
-    EXPECT_FLOAT_EQ(plate.queryInterval, 0.5f);
-}
-
-TEST(PressurePlateTest, SetInverted)
-{
-    PressurePlateComponent plate;
-    plate.inverted = true;
-    EXPECT_TRUE(plate.inverted);
-}
 
 TEST(PressurePlateTest, SetEnabled)
 {
@@ -161,23 +136,6 @@ TEST(PressurePlateTest, CloneDoesNotCopyCallbacks)
 }
 
 // =============================================================================
-// Callbacks can be set
-// =============================================================================
-
-TEST(PressurePlateTest, CallbacksAssignable)
-{
-    PressurePlateComponent plate;
-    bool activated = false;
-    bool deactivated = false;
-
-    plate.onActivate = [&activated]() { activated = true; };
-    plate.onDeactivate = [&deactivated]() { deactivated = true; };
-
-    EXPECT_TRUE(static_cast<bool>(plate.onActivate));
-    EXPECT_TRUE(static_cast<bool>(plate.onDeactivate));
-}
-
-// =============================================================================
 // Update without physics world does not crash
 // =============================================================================
 
@@ -240,6 +198,106 @@ TEST(PressurePlateTest, FloorUnderPlateDoesNotPressIt)
     plate->update(1.0f);
     EXPECT_TRUE(plate->isActivated());
     EXPECT_EQ(plate->getOverlapCount(), 1u);
+}
+
+// =============================================================================
+// Configuration and callbacks, observed through real overlap queries
+// =============================================================================
+
+namespace
+{
+
+// A plate at the origin in an empty physics world (no floor), plus loose
+// boxes placed around it. The plate only queries; nothing steps physics, so
+// each box stays where it was put.
+struct PlateScene
+{
+    PhysicsWorld world;
+    Entity plateEntity{"Plate"};
+    PressurePlateComponent* plate = nullptr;
+    std::vector<std::unique_ptr<Entity>> boxes;
+
+    PlateScene()
+    {
+        EXPECT_TRUE(world.initialize());
+        plate = plateEntity.addComponent<PressurePlateComponent>();
+        plate->setPhysicsWorld(&world);
+    }
+
+    RigidBody* addBox(const glm::vec3& at)
+    {
+        boxes.push_back(std::make_unique<Entity>("Box"));
+        Entity& box = *boxes.back();
+        box.transform.position = at;
+        box.update(0.0f);
+        auto* body = box.addComponent<RigidBody>();
+        body->motionType = BodyMotionType::DYNAMIC;
+        body->shapeType = CollisionShapeType::BOX;
+        body->shapeSize = glm::vec3(0.25f);
+        body->createBody(world);
+        return body;
+    }
+};
+
+}  // namespace
+
+TEST(PressurePlateTest, CallbacksFireOnPressAndRelease)
+{
+    PlateScene scene;
+    int activations = 0;
+    int deactivations = 0;
+    scene.plate->onActivate = [&activations]() { ++activations; };
+    scene.plate->onDeactivate = [&deactivations]() { ++deactivations; };
+
+    RigidBody* box = scene.addBox(glm::vec3(0.0f, 0.5f, 0.0f));
+    scene.plate->update(1.0f);
+    EXPECT_EQ(activations, 1);
+    EXPECT_EQ(deactivations, 0);
+
+    box->destroyBody();
+    scene.plate->update(1.0f);
+    EXPECT_EQ(activations, 1);
+    EXPECT_EQ(deactivations, 1);
+}
+
+TEST(PressurePlateTest, InvertedPlateIsActiveOnlyWhileEmpty)
+{
+    PlateScene scene;
+    scene.plate->inverted = true;
+
+    scene.plate->update(1.0f);
+    EXPECT_TRUE(scene.plate->isActivated()) << "an empty inverted plate must be active";
+
+    scene.addBox(glm::vec3(0.0f, 0.5f, 0.0f));
+    scene.plate->update(1.0f);
+    EXPECT_FALSE(scene.plate->isActivated()) << "a pressed inverted plate must be inactive";
+}
+
+TEST(PressurePlateTest, DetectionRadiusSetsTheReach)
+{
+    // The box's near face is 1.75 m from the detection centre.
+    PlateScene scene;
+    scene.addBox(glm::vec3(2.0f, 0.5f, 0.0f));
+
+    scene.plate->update(1.0f);  // default radius 1 m
+    EXPECT_FALSE(scene.plate->isActivated());
+
+    scene.plate->detectionRadius = 2.5f;
+    scene.plate->update(1.0f);
+    EXPECT_TRUE(scene.plate->isActivated());
+}
+
+TEST(PressurePlateTest, QueryIntervalSpacesTheChecks)
+{
+    PlateScene scene;
+    scene.plate->queryInterval = 0.5f;
+    scene.addBox(glm::vec3(0.0f, 0.5f, 0.0f));
+
+    scene.plate->update(0.3f);
+    EXPECT_FALSE(scene.plate->isActivated()) << "checked before the interval was up";
+
+    scene.plate->update(0.3f);
+    EXPECT_TRUE(scene.plate->isActivated()) << "not checked once the interval was up";
 }
 
 // =============================================================================

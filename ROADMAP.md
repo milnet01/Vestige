@@ -16390,7 +16390,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: formula.
 
-- 📋 [3D_E-1311] **Review 2026-12-03: 27 small test findings in the physics (part 1 of 2).**
+- ✅ [3D_E-1311] **Review 2026-12-03: 27 small test findings in the physics (part 1 of 2).**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-01 tests/test_advanced_physics.cpp:1195 — `>=` passes if falloff
@@ -16457,12 +16457,23 @@ until every batch is done.
     detect the old bug. Fix: Axes 0.985 and 0.995.
   - T-147 tests/test_physics_constraint.cpp:255 — 0.5 equals the
     unconstrained resting height. Fix: EXPECT_NEAR 2.0.
+  2026-12-15 batch 9 part 5: all 27 findings were live. Each
+  strengthened test was seen to fail with the production defect it names
+  put in on purpose, and to pass on the real code (llvmpipe and RX
+  6600). T-46 and T-110 also run faster (871 ms from 1168; 0.27 s from
+  2.03 s). T-67 and T-108 tests deleted: nothing to assert that other
+  tests don't. T-107's enum-literal tests replaced by one that reads the
+  bindings from the compiled shaders, plus a GL-free distinct-slots
+  check. T-148's slider test, read in body A's frame, exposed a real
+  bug: addSliderConstraint anchored the slider at the world origin (B
+  drifted 0.069 m off the axis); fixed with mAutoDetectPoint (drift
+  0.00001 m).
   **Layman:** Small test problems found in the physics, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1312] **Review 2026-12-03: 6 small test findings in the physics (part 2 of 2).**
+- ✅ [3D_E-1312] **Review 2026-12-03: 6 small test findings in the physics (part 2 of 2).**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-148 tests/test_physics_constraint.cpp:74,206,213 — Reads back a
@@ -16478,6 +16489,11 @@ until every batch is done.
   - T-159 tests/test_rigid_body.cpp:116 — Shape never checked. Fix:
     Check extent.
   - T-184 tests/test_stasis_system.cpp:68-82 — Delete. Fix: Read.
+  2026-12-15 batch 9 part 5: all 6 findings were live; each strengthened
+  test was seen red against the defect it names, then green. T-158: the
+  compiler-only tests deleted, and the pressure-plate setter tests
+  replaced by four tests against real physics queries. T-184's setter
+  round-trip deleted.
   **Layman:** Small test problems found in the physics, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.

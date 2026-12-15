@@ -9,9 +9,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -197,22 +200,30 @@ TEST(ClothSimulator, StretchConstraintsMaintainLength)
     auto cfg = clothSmallConfig(2, 2);  // Minimum 2x2 grid (4 particles)
     cfg.substeps = 20;
     cfg.stretchCompliance = 0.0f;  // Rigid
-    cfg.gravity = glm::vec3(0.0f); // No gravity — just test constraint
     sim.initialize(cfg);
 
-    // Check adjacent particles maintain rest length
+    // Load: pin the near edge (particles 0 and 1) so gravity swings the far
+    // edge (2 and 3) down. Edges 0-2, 1-3 and 2-3 are held only by the
+    // stretch constraints; the diagonal shear constraints alone let them
+    // stretch.
     const glm::vec3* pos = sim.getPositions();
-    float restLength = glm::length(pos[1] - pos[0]);
+    const float restLength = glm::length(pos[1] - pos[0]);
+    sim.pinParticle(0, pos[0]);
+    sim.pinParticle(1, pos[1]);
 
-    // Simulate — distance should be maintained
-    for (int i = 0; i < 60; ++i)
+    // The free edge swings like a pendulum, so record how low it reached.
+    float lowest = pos[2].y;
+    for (int i = 0; i < 120; ++i)
     {
         sim.simulate(1.0f / 60.0f);
+        lowest = std::min(lowest, sim.getPositions()[2].y);
     }
 
     pos = sim.getPositions();
-    float currentLength = glm::length(pos[1] - pos[0]);
-    EXPECT_NEAR(currentLength, restLength, 0.1f);
+    ASSERT_LT(lowest, -0.5f * restLength) << "fixture: the free edge did not swing down";
+    EXPECT_NEAR(glm::length(pos[2] - pos[0]), restLength, 0.02f * restLength);
+    EXPECT_NEAR(glm::length(pos[3] - pos[1]), restLength, 0.02f * restLength);
+    EXPECT_NEAR(glm::length(pos[3] - pos[2]), restLength, 0.02f * restLength);
 }
 
 // ---------------------------------------------------------------------------
@@ -329,27 +340,31 @@ TEST(ClothSimulator, WindAppliesForce)
     cfg.gravity = glm::vec3(0.0f);  // No gravity to isolate wind effect
     sim.initialize(cfg);
 
-    sim.setWind(glm::vec3(1, 0, 0), 10.0f);
+    // The cloth lies flat in XZ, and drag acts along each triangle's normal,
+    // so the wind blows straight up through it (+Y). A wind along X would
+    // slide across the plane and push nothing.
+    sim.setWind(glm::vec3(0, 1, 0), 10.0f);
     sim.setDragCoefficient(2.0f);
+    sim.setWindQuality(ClothWindQuality::APPROXIMATE);  // uniform drag, no noise
 
-    float x0 = sim.getPositions()[0].x;
+    auto meanY = [&sim]()
+    {
+        float sum = 0.0f;
+        for (uint32_t i = 0; i < sim.getParticleCount(); ++i)
+        {
+            sum += sim.getPositions()[i].y;
+        }
+        return sum / static_cast<float>(sim.getParticleCount());
+    };
+    const float startMeanY = meanY();
 
-    for (int i = 0; i < 30; ++i)
+    // Every cloth starts in a 3-5 s calm; 8 s reaches the first gust.
+    for (int i = 0; i < 480; ++i)
     {
         sim.simulate(1.0f / 60.0f);
     }
 
-    // Particles should have moved in the wind direction (positive X).
-    // Wind force depends on triangle orientation, so per-particle drift
-    // can have either sign — but the *mean* X must shift in +X because
-    // the cloth starts symmetric and the wind has no opposing component.
-    float avgX = 0.0f;
-    for (uint32_t i = 0; i < sim.getParticleCount(); ++i)
-    {
-        avgX += sim.getPositions()[i].x;
-    }
-    avgX /= static_cast<float>(sim.getParticleCount());
-    EXPECT_GT(avgX, x0);
+    EXPECT_GT(meanY(), startMeanY + 0.1f) << "the wind did not move the cloth";
 }
 
 TEST(ClothSimulator, WindVelocityAccessor)
@@ -630,8 +645,15 @@ TEST(ClothSimulator, SyncBuffersOnlyDoesNotIntegrate_Cl2)
 {
     ClothSimulator sim;
     sim.initialize(clothSmallConfig());
-    // Run one tick to populate normals + warm caches.
+    sim.pinParticle(0, sim.getPositions()[0]);
+    // Run one tick to populate normals + warm caches; the free particles
+    // now carry gravity's velocity, so an integrating sync would move them.
     sim.simulate(1.0f / 60.0f);
+
+    // Lift the pinned corner. That moves its position but leaves every
+    // normal as the last simulate() computed it.
+    const glm::vec3 lifted = sim.getPositions()[0] + glm::vec3(0.0f, 1.0f, 0.0f);
+    sim.setPinPosition(0, lifted);
 
     const uint32_t count = sim.getParticleCount();
     ASSERT_GT(count, 0u);
@@ -639,6 +661,7 @@ TEST(ClothSimulator, SyncBuffersOnlyDoesNotIntegrate_Cl2)
     const glm::vec3* p0 = sim.getPositions();
     ASSERT_NE(p0, nullptr);
     std::copy(p0, p0 + count, beforePos.begin());
+    const glm::vec3 staleNormal = sim.getNormals()[0];
 
     sim.syncBuffersOnly();
 
@@ -650,6 +673,9 @@ TEST(ClothSimulator, SyncBuffersOnlyDoesNotIntegrate_Cl2)
         EXPECT_FLOAT_EQ(p1[i].y, beforePos[i].y);
         EXPECT_FLOAT_EQ(p1[i].z, beforePos[i].z);
     }
+    // The corner's normal now follows its lifted position.
+    EXPECT_GT(glm::length(sim.getNormals()[0] - staleNormal), 0.1f)
+        << "syncBuffersOnly() did not refresh the normals";
 }
 
 // Phase 10.9 Cl7: setSubsteps must clamp to MAX_SUBSTEPS so a stray
@@ -838,44 +864,104 @@ TEST(ClothSimulator, BoxColliderPushesParticlesOut)
 
 TEST(ClothSimulator, CaptureRestPositionsAndRebuildLRA)
 {
-    ClothSimulator sim;
-    auto cfg = clothSmallConfig();
-    sim.initialize(cfg);
-
-    // Pin the top row (first 4 particles in a 4x4 grid)
-    uint32_t w = cfg.width;
-    for (uint32_t x = 0; x < w; ++x)
+    // The cloth is first moved to a new shape: every particle shrunk to 0.8x
+    // its grid offset from particle 0, the top row pinned there. Capturing
+    // that shape makes it the rest pose that reset() returns to, and the
+    // rebuilt tethers take their lengths from it. Then a stretchy cloth under
+    // heavy gravity is held within those lengths only by the tethers. (The
+    // calm-wind rest-pose blend, active whenever tethers exist, holds back
+    // light loads alone.)
+    auto clothCfg = []()
     {
-        const glm::vec3* pos = sim.getPositions();
-        sim.pinParticle(x, pos[x]);
-    }
+        auto cfg = clothSmallConfig();
+        cfg.stretchCompliance = 0.01f;
+        cfg.gravity = glm::vec3(0.0f, -300.0f, 0.0f);
+        return cfg;
+    };
+    auto reshape = [](ClothSimulator& sim, uint32_t width)
+    {
+        const glm::vec3 origin = sim.getPositions()[0];
+        for (uint32_t i = 0; i < sim.getParticleCount(); ++i)
+        {
+            sim.pinParticle(i, origin + 0.8f * (sim.getPositions()[i] - origin));
+        }
+        for (uint32_t i = width; i < sim.getParticleCount(); ++i)
+        {
+            sim.unpinParticle(i);
+        }
+        const glm::vec3* p = sim.getPositions();
+        return std::vector<glm::vec3>(p, p + sim.getParticleCount());
+    };
+    auto hang = [](ClothSimulator& sim)
+    {
+        for (int i = 0; i < 60; ++i)
+        {
+            sim.simulate(1.0f / 60.0f);
+        }
+        const glm::vec3* p = sim.getPositions();
+        return std::vector<glm::vec3>(p, p + sim.getParticleCount());
+    };
+    // How far the worst tethered particle sits beyond its rest distance.
+    auto worstExcess = [](const std::vector<glm::vec3>& pos,
+                          const std::vector<ClothSimulator::LRAConstraint>& tethers)
+    {
+        float worst = -1e9f;
+        for (const auto& lra : tethers)
+        {
+            const float dist = glm::length(pos[lra.particleIndex] - pos[lra.pinIndex]);
+            worst = std::max(worst, dist - lra.maxDistance);
+        }
+        return worst;
+    };
 
-    // Capture rest positions and rebuild LRA constraints
+    const auto cfg = clothCfg();
+    ClothSimulator sim;
+    sim.initialize(cfg);
+    const glm::vec3* g = sim.getPositions();
+    const std::vector<glm::vec3> grid(g, g + sim.getParticleCount());
+    const auto shaped = reshape(sim, cfg.width);
     sim.captureRestPositions();
     sim.rebuildLRA();
+    const auto tethers = sim.getLraConstraints();
+    ASSERT_GT(tethers.size(), 0u);
 
-    // Confirm rebuildLRA actually populated the constraint list —
-    // without this assertion the test passes even if rebuildLRA is
-    // a silent no-op.
-    EXPECT_GT(sim.getLraConstraints().size(), 0u);
-
-    // Simulate 60 frames — should not crash, and particles should stay
-    // reasonably close to their rest positions thanks to LRA
-    for (int i = 0; i < 60; ++i)
+    // Each tether is as long as the captured shape says, not the grid.
+    for (const auto& lra : tethers)
     {
-        sim.simulate(1.0f / 60.0f);
+        SCOPED_TRACE("particle " + std::to_string(lra.particleIndex));
+        const float restDist = glm::length(shaped[lra.particleIndex] - shaped[lra.pinIndex]);
+        const float gridDist = glm::length(grid[lra.particleIndex] - grid[lra.pinIndex]);
+        EXPECT_NEAR(lra.maxDistance, restDist, 1e-5f);
+        EXPECT_GT(std::abs(lra.maxDistance - gridDist), 1e-3f) << "tether kept its grid length";
     }
 
-    // Verify no crash occurred and simulation is still valid
-    const glm::vec3* pos = sim.getPositions();
-    EXPECT_NE(pos, nullptr);
-    EXPECT_TRUE(sim.isInitialized());
-
-    // Pinned particles should still be at their pinned positions
-    for (uint32_t x = 0; x < w; ++x)
+    const auto tethered = hang(sim);
+    for (uint32_t x = 0; x < cfg.width; ++x)
     {
         EXPECT_TRUE(sim.isParticlePinned(x));
+        EXPECT_NEAR(glm::length(tethered[x] - shaped[x]), 0.0f, 1e-6f) << "pin " << x;
     }
+
+    // Control: the same reshaped cloth with no tethers stretches past them.
+    ClothSimulator loose;
+    loose.initialize(cfg);
+    reshape(loose, cfg.width);
+    loose.captureRestPositions();
+    const float looseExcess = worstExcess(hang(loose), tethers);
+    const float tetheredExcess = worstExcess(tethered, tethers);
+    ASSERT_GT(looseExcess, 0.05f)
+        << "fixture: without tethers the cloth did not stretch, so this test could not fail";
+    // Every tethered particle is no farther from its pin than it was at rest.
+    EXPECT_LT(tetheredExcess, 1e-4f) << "a particle drifted past its LRA tether";
+
+    // reset() returns to the captured shape, not to the grid.
+    sim.reset();
+    float worstFromShape = 0.0f;
+    for (uint32_t i = 0; i < sim.getParticleCount(); ++i)
+    {
+        worstFromShape = std::max(worstFromShape, glm::length(sim.getPositions()[i] - shaped[i]));
+    }
+    EXPECT_LT(worstFromShape, 1e-6f) << "reset() did not return to the captured rest shape";
 }
 
 TEST(ClothSimulator, RebuildLRAWithNoPinsDoesNothing)

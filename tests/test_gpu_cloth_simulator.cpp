@@ -25,10 +25,12 @@
 #include "physics/cloth_solver_backend.h"
 #include "physics/cloth_wind_model.h"
 #include "physics/gpu_cloth_simulator.h"
+#include "renderer/shader.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -105,27 +107,91 @@ TEST(GpuClothSimulator, IsSupportedMatchesGlContextAvailability)
     }
 }
 
-TEST(GpuClothSimulator, IsAnIClothSolverBackend)
+// The buffer-binding enum is the C++ half of a contract whose other half is
+// each cloth shader's layout(binding = N). Asking the compiled shaders where
+// each block sits fails when either half moves without the other, so every
+// block of every cloth_*.comp.glsl needs a row here.
+class GpuClothBindingTest : public ::Vestige::Test::GLTestFixture {};
+
+TEST_F(GpuClothBindingTest, ShaderBlockBindingsMatchTheBufferEnum)
 {
-    // Compile-time check: GpuClothSimulator slots into the same interface
-    // as ClothSimulator so ClothComponent can swap backends in a later step.
-    std::unique_ptr<IClothSolverBackend> backend = std::make_unique<GpuClothSimulator>();
-    EXPECT_NE(backend.get(), nullptr);
-    EXPECT_FALSE(backend->isInitialized());
-    EXPECT_EQ(backend->getParticleCount(), 0u);
+    using G = GpuClothSimulator;
+    struct Block { const char* shader; GLenum iface; const char* name; GLuint binding; };
+    const GLenum ssbo = GL_SHADER_STORAGE_BLOCK;
+    const Block blocks[] = {
+        {"cloth_collision.comp.glsl",       ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_collision.comp.glsl",       ssbo, "PrevPositions",       G::BIND_PREV_POSITIONS},
+        {"cloth_collision.comp.glsl",       ssbo, "Velocities",          G::BIND_VELOCITIES},
+        {"cloth_collision.comp.glsl",       GL_UNIFORM_BLOCK, "Colliders", G::BIND_COLLIDERS_UBO},
+        {"cloth_constraints.comp.glsl",     ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_constraints.comp.glsl",     ssbo, "Constraints",         G::BIND_CONSTRAINTS},
+        {"cloth_dihedral.comp.glsl",        ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_dihedral.comp.glsl",        ssbo, "DihedralConstraints", G::BIND_DIHEDRALS},
+        {"cloth_integrate.comp.glsl",       ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_integrate.comp.glsl",       ssbo, "PrevPositions",       G::BIND_PREV_POSITIONS},
+        {"cloth_integrate.comp.glsl",       ssbo, "Velocities",          G::BIND_VELOCITIES},
+        {"cloth_lra.comp.glsl",             ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_lra.comp.glsl",             ssbo, "Lras",                G::BIND_LRAS},
+        {"cloth_normals.comp.glsl",         ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_normals.comp.glsl",         ssbo, "Normals",             G::BIND_NORMALS},
+        {"cloth_velocity.comp.glsl",        ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_velocity.comp.glsl",        ssbo, "PrevPositions",       G::BIND_PREV_POSITIONS},
+        {"cloth_velocity.comp.glsl",        ssbo, "Velocities",          G::BIND_VELOCITIES},
+        {"cloth_velocity.comp.glsl",        ssbo, "RestPositions",       G::BIND_REST_POSITIONS},
+        {"cloth_velocity.comp.glsl",        ssbo, "VelocityStats",       G::BIND_VELOCITY_STATS},
+        {"cloth_velocity_stats.comp.glsl",  ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_velocity_stats.comp.glsl",  ssbo, "Velocities",          G::BIND_VELOCITIES},
+        {"cloth_velocity_stats.comp.glsl",  ssbo, "VelocityStats",       G::BIND_VELOCITY_STATS},
+        {"cloth_wind.comp.glsl",            ssbo, "Velocities",          G::BIND_VELOCITIES},
+        {"cloth_wind_drag.comp.glsl",       ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_wind_drag.comp.glsl",       ssbo, "Velocities",          G::BIND_VELOCITIES},
+        {"cloth_wind_drag.comp.glsl",       ssbo, "Triangles",           G::BIND_TRIANGLES},
+        {"cloth_wind_drag.comp.glsl",       ssbo, "TriangleTurbulence",  G::BIND_TRIANGLE_TURB},
+        {"cloth_wind_fbm.comp.glsl",        ssbo, "Velocities",          G::BIND_VELOCITIES},
+        {"cloth_wind_fbm.comp.glsl",        ssbo, "ParticleWindFbm",     G::BIND_PARTICLE_WIND_FBM},
+        {"cloth_wind_turbulence.comp.glsl", ssbo, "Positions",           G::BIND_POSITIONS},
+        {"cloth_wind_turbulence.comp.glsl", ssbo, "Indices",             G::BIND_INDICES},
+        {"cloth_wind_turbulence.comp.glsl", ssbo, "TriangleTurbulence",  G::BIND_TRIANGLE_TURB},
+    };
+
+    std::map<std::string, std::unique_ptr<Shader>> programs;
+    for (const Block& b : blocks)
+    {
+        SCOPED_TRACE(std::string(b.shader) + " " + b.name);
+        auto& shader = programs[b.shader];
+        if (!shader)
+        {
+            shader = std::make_unique<Shader>();
+            ASSERT_TRUE(shader->loadComputeShader(std::string(VESTIGE_SHADER_DIR) + "/" + b.shader));
+        }
+        const GLuint program = shader->getId();
+        const GLuint index = glGetProgramResourceIndex(program, b.iface, b.name);
+        ASSERT_NE(index, GL_INVALID_INDEX) << "block renamed, or unused so the compiler dropped it";
+        const GLenum prop = GL_BUFFER_BINDING;
+        GLint binding = -1;
+        glGetProgramResourceiv(program, b.iface, index, 1, &prop, 1, nullptr, &binding);
+        EXPECT_EQ(binding, static_cast<GLint>(b.binding));
+    }
 }
 
-TEST(GpuClothSimulator, BufferBindingsMatchDesignDoc)
+// Two buffers given the same slot would overwrite each other's binding in any
+// shader that reads both.
+TEST(GpuClothSimulator, BufferBindingEnumValuesAreDistinct)
 {
-    // The SSBO binding indices form part of the cross-component GLSL
-    // contract (the future cloth_*.comp.glsl shaders bind to these
-    // explicit numbers). Pin them so a reordering doesn't silently
-    // shift the binding layout out from under the shaders.
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_POSITIONS),      0u);
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_PREV_POSITIONS), 1u);
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_VELOCITIES),     2u);
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_NORMALS),        6u);
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_INDICES),        7u);
+    using G = GpuClothSimulator;
+    const GLuint bindings[] = {
+        G::BIND_POSITIONS, G::BIND_PREV_POSITIONS, G::BIND_VELOCITIES, G::BIND_COLLIDERS_UBO,
+        G::BIND_CONSTRAINTS, G::BIND_DIHEDRALS, G::BIND_NORMALS, G::BIND_INDICES, G::BIND_LRAS,
+        G::BIND_TRIANGLES, G::BIND_PARTICLE_WIND_FBM, G::BIND_TRIANGLE_TURB,
+        G::BIND_REST_POSITIONS, G::BIND_VELOCITY_STATS,
+    };
+    for (size_t i = 0; i < std::size(bindings); ++i)
+    {
+        for (size_t j = i + 1; j < std::size(bindings); ++j)
+        {
+            EXPECT_NE(bindings[i], bindings[j]) << "enum entries " << i << " and " << j;
+        }
+    }
 }
 
 TEST(GpuClothSimulator, SsboHandlesAreZeroBeforeInit)
@@ -144,21 +210,6 @@ TEST(GpuClothSimulator, HasShadersDefaultsFalse)
 {
     GpuClothSimulator sim;
     EXPECT_FALSE(sim.hasShaders());
-}
-
-TEST(GpuClothSimulator, ParameterSettersCompileAndAccept)
-{
-    // Smoke-check the per-frame parameter setters added in Step 3 — the
-    // shaders consume these uniforms but the C++ accessors are pure
-    // member writes so they're testable without a GL context.
-    GpuClothSimulator sim;
-    // The four setters below are pure member writes; reaching this line
-    // is the entire contract being pinned — if any setter were renamed
-    // or removed the test wouldn't compile. No further assertion needed.
-    sim.setShaderPath("/dev/null/shaders");   // No load attempted yet
-    sim.setDragCoefficient(0.5f);
-    sim.setWindVelocity(glm::vec3(1.0f, 0.0f, 0.0f));
-    sim.setDamping(0.02f);
 }
 
 // -- Step 4 surface --
@@ -237,20 +288,7 @@ TEST(GpuClothSimulator, SetDihedralComplianceClampsNegativeToZero_Cl4)
     EXPECT_FLOAT_EQ(sim.getDihedralBendCompliance(), 0.0f);
 }
 
-TEST(GpuClothSimulator, BindConstraintsEnumPinned)
-{
-    // Constraints SSBO binding 4 is the contract with the cloth_constraints
-    // compute shader. Pin it so a refactor can't silently shift it.
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_CONSTRAINTS), 4u);
-}
-
 // -- Step 6 surface --
-
-TEST(GpuClothSimulator, BindDihedralsEnumPinned)
-{
-    // Dihedral SSBO binding 5 is the contract with cloth_dihedral.comp.glsl.
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_DIHEDRALS), 5u);
-}
 
 TEST(GpuClothSimulator, DihedralCountAndColoursZeroBeforeInit)
 {
@@ -261,12 +299,6 @@ TEST(GpuClothSimulator, DihedralCountAndColoursZeroBeforeInit)
 }
 
 // Phase 10.9 Sh4a — triangle SSBO + colour-range upload.
-TEST(GpuClothSimulator, BindTrianglesEnumPinned)
-{
-    // Triangle SSBO binding 9 is the contract with cloth_wind_drag.comp.glsl.
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_TRIANGLES), 9u);
-}
-
 TEST(GpuClothSimulator, TriangleColourCountZeroBeforeInit)
 {
     GpuClothSimulator sim;
@@ -317,11 +349,6 @@ TEST(GpuClothSimulator, AddPlaneColliderRejectsZeroNormal)
     EXPECT_EQ(sim.getPlaneColliderCount(), 0u);
     EXPECT_TRUE(sim.addPlaneCollider(glm::vec3(0.0f, 1.0f, 0.0f), 0.0f));
     EXPECT_EQ(sim.getPlaneColliderCount(), 1u);
-}
-
-TEST(GpuClothSimulator, BindCollidersUboEnumPinned)
-{
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_COLLIDERS_UBO), 3u);
 }
 
 // -- Step 9 surface (pins + LRA, CPU-side state only) --
@@ -380,11 +407,6 @@ TEST(GpuClothSimulator, PinDefaultsAreZero)
     EXPECT_EQ(sim.getPinnedCount(), 0u);
     EXPECT_EQ(sim.getLraCount(),    0u);
     EXPECT_FALSE(sim.isParticlePinned(0));
-}
-
-TEST(GpuClothSimulator, BindLrasEnumPinned)
-{
-    EXPECT_EQ(static_cast<GLuint>(GpuClothSimulator::BIND_LRAS), 8u);
 }
 
 // Phase 10.9 Slice 18 Ts3: the LRA tests moved to their canonical home
@@ -1020,7 +1042,8 @@ TEST_F(WindDragParityTest, Sh4b_FullDragScalesByTurbulence_MatchesOracleAndDiffe
 
 // Step 7 (tier gating, end-to-end through simulate()): three identical GPU
 // cloths (same seed/config) that differ only in wind. Driven through the
-// opening calm period into a gust, this pins two contracts via the *full*
+// opening calm period (in long frames, to keep the test short) into a gust,
+// this pins two contracts via the *full*
 // substep pipeline (not just the isolated shaders above):
 //   (a) SIMPLE applies no wind — a SIMPLE cloth given strong wind tracks a
 //       zero-strength cloth particle-for-particle (the dispatch is gated off);
@@ -1080,22 +1103,53 @@ TEST_F(WindDragParityTest, Sh4b_TierGating_SimpleIgnoresWind_FullAppliesIt)
                                             sumFullVsSimple / float(freeCount));
     };
 
-    for (int f = 0; f < 900; ++f)  // ~15 s — well past the 3-5 s opening calm
+    // A CPU wind model with the cloths' seed, fed the same frame times, runs
+    // the same gust clock and says when the opening calm ends.
+    ClothWindModel clock;
+    clock.setWind(glm::vec3(1.0f, 0.0f, 0.5f), 8.0f);
+    clock.seedAndInit(11);
+    auto stepAll = [&](float dt)
     {
-        simZero->simulate(1.0f / 60.0f);
-        simSimple->simulate(1.0f / 60.0f);
-        simFull->simulate(1.0f / 60.0f);
+        simZero->simulate(dt);
+        simSimple->simulate(dt);
+        simFull->simulate(dt);
+        clock.advance(dt);
+    };
+
+    // Cross the 3-5 s calm in 0.1 s frames, stopping before the frame the
+    // first gust would start in. No wind blows there, but the FULL cloth's
+    // air drag already acts, so FULL drifts a little from SIMPLE.
+    constexpr float kCalmFrame = 0.1f;
+    for (int f = 0; f < 60; ++f)
+    {
+        ClothWindModel ahead = clock;
+        ahead.advance(kCalmFrame);
+        if (ahead.gustCurrent() > 0.0f) break;
+        stepAll(kCalmFrame);
+        if (f % 10 == 0) sampleDivergence();
+    }
+    ASSERT_EQ(clock.gustCurrent(), 0.0f);
+    sampleDivergence();
+    const float driftBeforeGust = peakMeanFullVsSimple;
+
+    // Then one second at 60 Hz into the gust.
+    int gustFrames = 0;
+    for (int f = 0; f < 120 && gustFrames < 60; ++f)
+    {
+        stepAll(1.0f / 60.0f);
+        if (clock.gustCurrent() > 0.0f) ++gustFrames;
         if (f % 20 == 0) sampleDivergence();
     }
     sampleDivergence();
+    ASSERT_EQ(gustFrames, 60) << "fixture: the wind clock never reached a gust";
 
     // (a) SIMPLE + wind is identical to no wind (GPU is cross-run deterministic;
     //     allow a hair of FP tolerance).
     EXPECT_LT(maxSimpleVsZero, 1e-3f) << "SIMPLE tier must ignore the wind it is given";
-    // (b) FULL diverges from SIMPLE during the gust. The peak mean divergence
-    //     (~0.01 m for this cloth/seed) is an order of magnitude above the
-    //     SIMPLE-vs-zero noise floor (< 1e-3) — a clean "wind applied" signal.
-    EXPECT_GT(peakMeanFullVsSimple, 0.005f)
+    // (b) The gust drives FULL away from SIMPLE: about 0.08 m of mean
+    //     divergence after one second of gust on this cloth and seed, against
+    //     under 0.01 m of drag drift before it.
+    EXPECT_GT(peakMeanFullVsSimple, driftBeforeGust + 0.02f)
         << "FULL tier must move the cloth via wind after a gust";
 }
 

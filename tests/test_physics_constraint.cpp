@@ -8,9 +8,13 @@
 #include "physics_test_helpers.h"
 #include "core/logger.h"
 
+#include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
 
 using namespace Vestige;
 
@@ -96,6 +100,15 @@ TEST_F(PhysicsConstraintTest, HingeMotorVelocity)
 
     // Verify the motor is still active
     EXPECT_EQ(hinge->GetMotorState(), JPH::EMotorState::Velocity);
+
+    // One second at 1 rad/s turns B about one radian about the hinge axis
+    // (world Y) relative to A, and about no other axis.
+    const glm::quat relative = glm::inverse(world.getBodyRotation(bodyA))
+                             * world.getBodyRotation(bodyB);
+    const float angleAboutY = 2.0f * std::atan2(relative.y, relative.w);
+    EXPECT_NEAR(angleAboutY, 1.0f, 0.15f);
+    EXPECT_NEAR(relative.x, 0.0f, 0.02f);
+    EXPECT_NEAR(relative.z, 0.0f, 0.02f);
 }
 
 // ---------------------------------------------------------------------------
@@ -118,19 +131,18 @@ TEST_F(PhysicsConstraintTest, FixedConstraintWeld)
     glm::vec3 posB0 = world.getBodyPosition(bodyB);
     float dist0 = glm::length(posA0 - posB0);
 
-    // Simulate — both should fall together maintaining distance
-    step(60);
+    // Kick B alone upward. Free, it would rise while A falls; welded, the
+    // pair moves as one body and A is carried along.
+    world.applyImpulse(bodyB, glm::vec3(0.0f, 8.0f, 0.0f));
+    step(30);
 
     glm::vec3 posA1 = world.getBodyPosition(bodyA);
     glm::vec3 posB1 = world.getBodyPosition(bodyB);
     float dist1 = glm::length(posA1 - posB1);
 
-    // Distance should be approximately maintained
-    EXPECT_NEAR(dist0, dist1, 0.1f);
-
-    // Both should have fallen (gravity)
-    EXPECT_LT(posA1.y, posA0.y);
-    EXPECT_LT(posB1.y, posB0.y);
+    EXPECT_NEAR(dist0, dist1, 0.05f);
+    // A alone would have fallen 1.2 m in half a second; the weld holds it up.
+    EXPECT_GT(posA1.y, posA0.y - 0.6f);
 }
 
 // ---------------------------------------------------------------------------
@@ -155,15 +167,17 @@ TEST_F(PhysicsConstraintTest, DistanceConstraintRigid)
     // Record initial distance
     float initialDist = glm::length(ptA - ptB);
 
-    // Simulate
-    step(60);
+    // Pull B away from A: free, it would travel 3 m in half a second.
+    world.applyImpulse(bodyB, glm::vec3(6.0f, 0.0f, 0.0f));
+    step(30);
 
     glm::vec3 posA = world.getBodyPosition(bodyA);
     glm::vec3 posB = world.getBodyPosition(bodyB);
     float finalDist = glm::length(posA - posB);
 
-    // Distance should be approximately maintained
-    EXPECT_NEAR(initialDist, finalDist, 0.3f);
+    // The rigid constraint drags A along at the same distance.
+    EXPECT_NEAR(initialDist, finalDist, 0.05f);
+    EXPECT_GT(posA.x, 0.5f) << "A was not pulled along";
 }
 
 TEST_F(PhysicsConstraintTest, DistanceConstraintSpring)
@@ -200,11 +214,18 @@ TEST_F(PhysicsConstraintTest, PointConstraintSwing)
     EXPECT_EQ(pc->getType(), ConstraintType::POINT);
     EXPECT_NE(pc->asPoint(), nullptr);
 
-    // Simulate — bodies should swing around pivot
+    // Kick B sideways so the pair swings about the pivot.
+    world.applyImpulse(bodyB, glm::vec3(0.0f, 0.0f, 4.0f));
     step(60);
 
-    // Both bodies should still be reachable
-    EXPECT_NE(world.getConstraint(handle), nullptr);
+    // The pivot is 1 m along +X from A's centre and 1 m along -X from B's,
+    // in each body's own frame; those two points must still meet.
+    const glm::vec3 pivotOnA = world.getBodyPosition(bodyA)
+                             + world.getBodyRotation(bodyA) * glm::vec3(1.0f, 0.0f, 0.0f);
+    const glm::vec3 pivotOnB = world.getBodyPosition(bodyB)
+                             + world.getBodyRotation(bodyB) * glm::vec3(-1.0f, 0.0f, 0.0f);
+    EXPECT_LT(glm::length(pivotOnA - pivotOnB), 0.05f);
+    EXPECT_GT(world.getBodyPosition(bodyB).z, 0.1f) << "fixture: B did not swing";
 }
 
 // ---------------------------------------------------------------------------
@@ -224,6 +245,30 @@ TEST_F(PhysicsConstraintTest, SliderConstraintLimits)
     ASSERT_NE(pc, nullptr);
     EXPECT_EQ(pc->getType(), ConstraintType::SLIDER);
     EXPECT_NE(pc->asSlider(), nullptr);
+
+    // Shove B along the slide axis: an impulse of 4 on 1 kg is 4 m/s, so free
+    // it would travel 4 m in the one second stepped here. The slider keeps B
+    // on A's slide axis and its travel within the +-1 m limits (B also
+    // bounces back off the +1 stop as A is dragged along, so record the
+    // extremes rather than the end). The offset is read in A's frame, where
+    // the slide axis stays X however A turns.
+    world.applyImpulse(bodyB, glm::vec3(4.0f, 0.0f, 0.0f));
+    float furthest = 0.0f;
+    float nearest = 1e9f;
+    float worstDrift = 0.0f;
+    for (int f = 0; f < 60; ++f)
+    {
+        step(1);
+        const glm::vec3 offset = glm::inverse(world.getBodyRotation(bodyA))
+            * (world.getBodyPosition(bodyB) - world.getBodyPosition(bodyA));
+        furthest = std::max(furthest, offset.x);
+        nearest = std::min(nearest, offset.x);
+        worstDrift = std::max({worstDrift, std::abs(offset.y), std::abs(offset.z)});
+    }
+    EXPECT_GT(furthest, 2.5f) << "B did not slide";
+    EXPECT_LT(furthest, 3.2f) << "B slid past the +1 m limit (0.2 m of solver give allowed)";
+    EXPECT_GT(nearest, 0.9f) << "B slid past the -1 m limit";
+    EXPECT_LT(worstDrift, 0.05f) << "B left the slide axis";
 }
 
 // ---------------------------------------------------------------------------
@@ -252,8 +297,9 @@ TEST_F(PhysicsConstraintTest, WorldAttachment)
 
     glm::vec3 posB = world.getBodyPosition(bodyB);
 
-    // Should not have fallen far from pivot height (constraint holds it up)
-    EXPECT_GT(posB.y, 0.5f);
+    // The pivot is B's centre, so the constraint holds B there. Unheld, it
+    // would rest on the floor at 0.5.
+    EXPECT_NEAR(posB.y, 2.0f, 0.05f);
 }
 
 // ---------------------------------------------------------------------------
@@ -417,6 +463,14 @@ TEST_F(PhysicsConstraintTest, ImpulseAtPointCreatesTorque)
     glm::vec3 impulsePoint = posBefore + glm::vec3(0.5f, 0, 0);
     world.applyImpulseAtPoint(bodyB, glm::vec3(0, 0, 5), impulsePoint);
 
+    // Angular impulse r x J = (0.5,0,0) x (0,0,5) = (0,-2.5,0). The unit box
+    // of mass 1 has inertia 1/6 about each axis, so it spins at -15 rad/s
+    // about Y and not at all about X or Z.
+    const JPH::Vec3 spin = world.getBodyInterface().GetAngularVelocity(bodyB);
+    EXPECT_NEAR(spin.GetY(), -15.0f, 0.1f);
+    EXPECT_NEAR(spin.GetX(), 0.0f, 1e-3f);
+    EXPECT_NEAR(spin.GetZ(), 0.0f, 1e-3f);
+
     step(30);
 
     glm::vec3 posAfter = world.getBodyPosition(bodyB);
@@ -557,16 +611,16 @@ TEST(SliderNormalAxis, Ph7_OrthogonalAndUnitForArbitraryAxes)
 // the basis through the world-X fallback the way the old code did.
 TEST(SliderNormalAxis, Ph7_StableNearWorldYFallbackThreshold)
 {
-    // Axis just below the old 0.99 threshold against Y.
-    const glm::vec3 a1 = glm::normalize(glm::vec3(0.05f, 0.998f, 0.0f));
-    // Axis just above the old threshold against Y.
-    const glm::vec3 a2 = glm::normalize(glm::vec3(0.10f, 0.995f, 0.0f));
+    // Axis just below the old 0.99 threshold against Y (y = 0.985).
+    const glm::vec3 a1(std::sqrt(1.0f - 0.985f * 0.985f), 0.985f, 0.0f);
+    // Axis just above the old threshold against Y (y = 0.995).
+    const glm::vec3 a2(std::sqrt(1.0f - 0.995f * 0.995f), 0.995f, 0.0f);
     const glm::vec3 n1 = PhysicsWorld::computeSliderNormalAxis(a1);
     const glm::vec3 n2 = PhysicsWorld::computeSliderNormalAxis(a2);
-    // Both axes have x as the smallest-magnitude component, so
+    // Both axes have z (zero) as the smallest-magnitude component, so
     // Hughes-Möller takes the same branch and the normals are close.
-    // The old world-Y comparison would have flipped from cross(Y) to
-    // cross(X) between these two inputs.
+    // The old world-Y comparison crossed with Y for a1 and with X for a2,
+    // giving opposite normals.
     EXPECT_GT(glm::dot(n1, n2), 0.99f)
         << "Ph7: small axis perturbation near world-Y must not flip "
            "the slider basis through a world-axis-fallback boundary";

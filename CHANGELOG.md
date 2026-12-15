@@ -58,6 +58,13 @@ may change any interface without notice.
   or corrupting the simulation: a zero or invalid time step, an invalid
   frame time, invalid cloth stiffness or wind, an empty ray direction, a
   full body list, and too-small shapes (3D_E-1281, 3D_E-1282).
+- **A slider joint now keeps its two objects on their track.** It was
+  anchored at the world's centre, so a pair tilted and slid about 7 cm
+  off the track in the test scene; it now holds within 0.02 mm
+  (3D_E-1311, T-148; measured 2026-12-15).
+- **The physics tests the review flagged now fail when the code they
+  guard breaks**; before, each could pass with its feature broken
+  (3D_E-1311, 3D_E-1312).
 
 ### 2026-12-12 Fixed — audio review findings (review 2026-12-03, batch 8)
 

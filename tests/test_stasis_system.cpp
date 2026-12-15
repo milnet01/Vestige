@@ -65,22 +65,6 @@ TEST(StasisStateTest, DefaultValues)
     EXPECT_FLOAT_EQ(state.elapsed, 0.0f);
 }
 
-TEST(StasisStateTest, ValuesModifiable)
-{
-    StasisState state;
-    state.linearVelocity = glm::vec3(1.0f, 2.0f, 3.0f);
-    state.angularVelocity = glm::vec3(0.5f, 0.5f, 0.5f);
-    state.timeScale = 0.1f;
-    state.duration = 10.0f;
-    state.elapsed = 2.5f;
-
-    EXPECT_FLOAT_EQ(state.linearVelocity.x, 1.0f);
-    EXPECT_FLOAT_EQ(state.angularVelocity.y, 0.5f);
-    EXPECT_FLOAT_EQ(state.timeScale, 0.1f);
-    EXPECT_FLOAT_EQ(state.duration, 10.0f);
-    EXPECT_FLOAT_EQ(state.elapsed, 2.5f);
-}
-
 // =============================================================================
 // Multiple operations sequence (no physics world -- all no-ops but shouldn't crash)
 // =============================================================================

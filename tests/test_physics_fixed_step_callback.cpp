@@ -15,6 +15,8 @@
 #include <gtest/gtest.h>
 #include "physics/physics_world.h"
 
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+
 namespace Vestige::PhysicsFixedStep::Test
 {
 
@@ -93,13 +95,16 @@ TEST_F(PhysicsFixedStepTest, CallbackDtIsAlwaysFixedTimestep_Ph1)
     const float kFixed = m_world.getFixedTimestep();
     float badDt = 0.0f;
     bool allMatch = true;
+    int callCount = 0;
     m_world.update(kFixed * 2.5f, [&](float dt) {
+        ++callCount;
         if (dt != kFixed)
         {
             allMatch = false;
             badDt = dt;
         }
     });
+    EXPECT_EQ(callCount, 2) << "2.5 fixed steps of time run two steps";
     EXPECT_TRUE(allMatch) << "Substep dt diverged from fixed timestep; saw dt="
                           << badDt << " expected=" << kFixed;
 }
@@ -108,12 +113,27 @@ TEST_F(PhysicsFixedStepTest, CallbackDtIsAlwaysFixedTimestep_Ph1)
 // keeps working without callers having to opt in.
 TEST_F(PhysicsFixedStepTest, NoCallbackOverloadStillSteps_Ph1)
 {
-    // No callback supplied. The call must not crash and must accumulate
-    // substeps as before. We can't directly observe step counts via
-    // public API, so we just verify the call path is non-fatal and
-    // multiple frames still progress without assertion.
-    EXPECT_NO_FATAL_FAILURE(m_world.update(1.0f / 60.0f));
-    EXPECT_NO_FATAL_FAILURE(m_world.update(2.0f / 60.0f));
+    // No callback supplied. The steps still run: a falling body moves, by
+    // the same amount as with a callback.
+    PhysicsWorld withCallback;
+    PhysicsWorldConfig cfg;
+    cfg.fixedTimestep = m_world.getFixedTimestep();
+    ASSERT_TRUE(withCallback.initialize(cfg));
+    const glm::vec3 start(0.0f, 10.0f, 0.0f);
+    const JPH::BodyID body = m_world.createDynamicBody(new JPH::SphereShape(0.5f), start);
+    const JPH::BodyID twin = withCallback.createDynamicBody(new JPH::SphereShape(0.5f), start);
+
+    const float dt = m_world.getFixedTimestep() * 1.001f;
+    for (int i = 0; i < 10; ++i)
+    {
+        m_world.update(dt);
+        withCallback.update(dt, [](float) {});
+    }
+
+    const float fell = start.y - m_world.getBodyPosition(body).y;
+    EXPECT_GT(fell, 0.05f) << "update(dt) ran no physics steps";
+    EXPECT_FLOAT_EQ(m_world.getBodyPosition(body).y, withCallback.getBodyPosition(twin).y);
+    withCallback.shutdown();
 }
 
 }  // namespace Vestige::PhysicsFixedStep::Test

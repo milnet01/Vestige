@@ -9,6 +9,7 @@
 #include "scene/entity.h"
 #include "core/logger.h"
 
+#include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
@@ -132,7 +133,16 @@ TEST(RigidBody, CreateCapsuleBody)
     rb->shapeSize = glm::vec3(0.3f, 0.55f, 0.0f);  // radius, halfHeight
 
     rb->createBody(world);
-    EXPECT_TRUE(rb->hasBody());
+    ASSERT_TRUE(rb->hasBody());
+
+    // A Y-up capsule of radius 0.3 and cylinder half-height 0.55 spans
+    // 0.3 on X and Z and 0.55 + 0.3 on Y from its centre.
+    const JPH::AABox bounds =
+        world.getBodyInterface().GetShape(rb->getBodyId())->GetLocalBounds();
+    const JPH::Vec3 half = bounds.GetExtent();
+    EXPECT_NEAR(half.GetX(), 0.3f, 1e-4f);
+    EXPECT_NEAR(half.GetY(), 0.85f, 1e-4f);
+    EXPECT_NEAR(half.GetZ(), 0.3f, 1e-4f);
 
     world.shutdown();
 }
@@ -555,25 +565,38 @@ TEST(RigidBody, ForceOnlyAffectsDynamic)
     PhysicsWorld world;
     ASSERT_TRUE(world.initialize());
 
-    Entity entity("StaticBox");
-    entity.transform.position = glm::vec3(0, 0, 0);
-    entity.update(0.0f);
+    // Two boxes far apart: one static, one dynamic. syncTransform() never
+    // writes a static body back to its entity, so read the bodies themselves.
+    auto makeBox = [&world](Entity& entity, BodyMotionType type, const glm::vec3& at)
+    {
+        entity.transform.position = at;
+        entity.update(0.0f);
+        auto* rb = entity.addComponent<RigidBody>();
+        rb->motionType = type;
+        rb->shapeType = CollisionShapeType::BOX;
+        rb->shapeSize = glm::vec3(0.5f);
+        rb->createBody(world);
+        return rb;
+    };
+    Entity staticEntity("StaticBox");
+    Entity dynamicEntity("DynamicBox");
+    RigidBody* staticBody = makeBox(staticEntity, BodyMotionType::STATIC, glm::vec3(0.0f));
+    RigidBody* dynamicBody = makeBox(dynamicEntity, BodyMotionType::DYNAMIC, glm::vec3(10.0f, 0.0f, 0.0f));
+    ASSERT_TRUE(staticBody->hasBody());
+    ASSERT_TRUE(dynamicBody->hasBody());
 
-    auto* rb = entity.addComponent<RigidBody>();
-    rb->motionType = BodyMotionType::STATIC;
-    rb->shapeType = CollisionShapeType::BOX;
-    rb->shapeSize = glm::vec3(0.5f);
-
-    rb->createBody(world);
-
-    // Force on a static body should be a no-op (no crash)
-    rb->addForce(glm::vec3(1000, 0, 0));
-    rb->addImpulse(glm::vec3(1000, 0, 0));
-
+    for (RigidBody* rb : {staticBody, dynamicBody})
+    {
+        rb->addForce(glm::vec3(1000, 0, 0));
+        rb->addImpulse(glm::vec3(1000, 0, 0));
+    }
     world.update(1.0f / 60.0f);
-    rb->syncTransform();
 
-    EXPECT_NEAR(entity.transform.position.x, 0.0f, 0.01f);
+    // Force on a static body is a no-op; the same force moves a dynamic one.
+    const glm::vec3 staticPos = world.getBodyPosition(staticBody->getBodyId());
+    EXPECT_NEAR(glm::length(staticPos), 0.0f, 1e-4f) << "the static body moved";
+    EXPECT_GT(world.getBodyPosition(dynamicBody->getBodyId()).x, 10.5f)
+        << "control: the dynamic body did not move";
 
     world.shutdown();
 }

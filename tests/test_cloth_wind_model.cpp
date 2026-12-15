@@ -200,16 +200,50 @@ TEST(ClothWindModel, BaseWindVelocityIsGustFolded_Sh4b)
 // if the seed was preserved (i.e. reset does not reseed).
 TEST(ClothWindModel, ResetZeroesStateButKeepsSeed_Sh4b)
 {
-    ClothWindModel m;
-    m.setWind({1.0f, 0.0f, 0.0f}, 5.0f);
-    m.setWindQuality(ClothWindQuality::FULL);
-    m.seedAndInit(5);
-    for (int f = 0; f < 500; ++f) m.advance(1.0f / 60.0f);
-    EXPECT_NE(m.elapsed(), 0.0f);
+    // Advances @a m by @a frames and records its gust strength each frame.
+    auto trajectory = [](ClothWindModel& m, int frames)
+    {
+        std::vector<float> gusts;
+        for (int f = 0; f < frames; ++f)
+        {
+            m.advance(1.0f / 60.0f);
+            gusts.push_back(m.gustCurrent());
+        }
+        return gusts;
+    };
+    // Seeds a model, runs it 500 frames, then resets it.
+    auto runThenReset = [&](uint32_t seed)
+    {
+        ClothWindModel m;
+        m.setWind({1.0f, 0.0f, 0.0f}, 5.0f);
+        m.setWindQuality(ClothWindQuality::FULL);
+        m.seedAndInit(seed);
+        trajectory(m, 500);
+        EXPECT_NE(m.elapsed(), 0.0f);
+        m.reset();
+        EXPECT_FLOAT_EQ(m.elapsed(), 0.0f);
+        EXPECT_FLOAT_EQ(m.gustCurrent(), 0.0f);
+        return m;
+    };
 
-    m.reset();
-    EXPECT_FLOAT_EQ(m.elapsed(), 0.0f);
-    EXPECT_FLOAT_EQ(m.gustCurrent(), 0.0f);
+    ClothWindModel a = runThenReset(5);
+    ClothWindModel b = runThenReset(6);
+    // A fresh seed-5 model, reset before it ever ran: the same zeroed state
+    // as @a a, but its random stream has advanced only by seedAndInit's own
+    // draws.
+    ClothWindModel fresh;
+    fresh.setWind({1.0f, 0.0f, 0.0f}, 5.0f);
+    fresh.seedAndInit(5);
+    fresh.reset();
+
+    const auto afterA = trajectory(a, 600);
+    const auto afterB = trajectory(b, 600);
+    const auto afterFresh = trajectory(fresh, 600);
+    // Reseeding on reset (to any one value) makes two differently seeded
+    // models replay the same gusts; reseeding to the cloth's own seed makes
+    // a run-then-reset model replay a fresh one.
+    EXPECT_NE(afterA, afterB) << "reset() reseeded: different seeds now gust alike";
+    EXPECT_NE(afterA, afterFresh) << "reset() restarted the random stream";
 }
 
 // C-481: setWind stored the strength unchecked. NaN passed the "no wind"

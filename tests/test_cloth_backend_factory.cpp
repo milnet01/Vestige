@@ -15,6 +15,8 @@
 #include "physics/gpu_cloth_simulator.h"
 #include "physics/cloth_simulator.h"  // For ClothConfig
 
+#include <GLFW/glfw3.h>
+
 using namespace Vestige;
 
 TEST(ClothBackendFactory, ChooseAutoBelowThresholdIsCpu)
@@ -81,16 +83,25 @@ TEST(ClothBackendFactory, ForceGpuFallsBackToCpuWithoutCompute)
 
 TEST(ClothBackendFactory, CreateReturnsCpuWhenNoGlContext)
 {
-    // No GL context in unit tests → GpuClothSimulator::isSupported() returns
-    // false, so AUTO and FORCE_GPU both fall back to CPU.
+    // The test binary usually holds a live GL context (gl_test_fixture), so
+    // release it for this call: with none current, isSupported() is false and
+    // a cloth big enough for the GPU must still get the CPU solver.
+    struct ReleaseContext
+    {
+        GLFWwindow* previous = glfwGetCurrentContext();
+        ReleaseContext() { if (previous) glfwMakeContextCurrent(nullptr); }
+        ~ReleaseContext() { if (previous) glfwMakeContextCurrent(previous); }
+    } released;
+    ASSERT_FALSE(GpuClothSimulator::isSupported());
+
     ClothConfig cfg;
     cfg.width = 100;
     cfg.height = 100;
     auto backend = createClothSolverBackend(cfg, ClothBackendPolicy::AUTO,
                                               /*shaderPath=*/"unused");
     ASSERT_NE(backend.get(), nullptr);
-    // CPU backend doesn't initialize GL state at construction, so this is safe.
-    EXPECT_FALSE(backend->isInitialized());
+    EXPECT_NE(dynamic_cast<ClothSimulator*>(backend.get()), nullptr)
+        << "AUTO picked a GPU solver with no GL context";
 }
 
 TEST(ClothBackendFactory, CreateForceCpuYieldsCpuBackendThatInitializes)

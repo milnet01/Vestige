@@ -22,7 +22,6 @@ TEST(ClothSolverBackend, ClothSimulatorIsAnIClothSolverBackend)
 {
     // Compile-time check via base-pointer construction.
     std::unique_ptr<IClothSolverBackend> backend = std::make_unique<ClothSimulator>();
-    EXPECT_NE(backend.get(), nullptr);
     EXPECT_FALSE(backend->isInitialized());
 }
 

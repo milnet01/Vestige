@@ -22,6 +22,7 @@
 #include "animation/skeleton.h"
 #include "renderer/mesh.h"
 #include "utils/aabb.h"
+#include "core/logger.h"
 
 using namespace Vestige;
 
@@ -695,13 +696,34 @@ TEST_F(BreakableComponentTest, Fracture)
 
 TEST_F(BreakableComponentTest, FractureOnlyOnce)
 {
+    // Each fracture that happens logs one "Entity fractured" line, so the
+    // count of those lines is how many times the component broke.
+    const LogLevel previousLevel = Logger::getLevel();
+    Logger::setLevel(LogLevel::Info);
+    Logger::clearEntries();
+    auto fractureLines = []()
+    {
+        size_t n = 0;
+        for (const LogEntry& entry : Logger::getEntries())
+        {
+            if (entry.message.find("Entity fractured") != std::string::npos)
+            {
+                ++n;
+            }
+        }
+        return n;
+    };
+
     BreakableComponent comp;
     comp.fracture(glm::vec3(1, 0, 0), glm::vec3(0, 0, 10));
     EXPECT_TRUE(comp.isFractured());
+    EXPECT_EQ(fractureLines(), 1u) << "the first fracture did not happen";
 
     // Second fracture should be a no-op
     comp.fracture(glm::vec3(2, 0, 0), glm::vec3(0, 0, 20));
     EXPECT_TRUE(comp.isFractured());
+    EXPECT_EQ(fractureLines(), 1u) << "an already fractured component broke again";
+    Logger::setLevel(previousLevel);
 }
 
 TEST_F(BreakableComponentTest, Clone)
@@ -969,11 +991,22 @@ TEST_F(DismembermentTest, SplitAtBoneProducesResult)
     auto result = Dismemberment::splitAtBone(
         vertices, indices, zone, *skeleton, boneMatrices);
 
-    EXPECT_TRUE(result.success);
-    EXPECT_FALSE(result.bodyVertices.empty());
-    EXPECT_FALSE(result.limbVertices.empty());
-    EXPECT_FALSE(result.bodyIndices.empty());
-    EXPECT_FALSE(result.limbIndices.empty());
+    // No triangle straddles the cut, so each side keeps exactly its own five
+    // vertices and two triangles: a vertex copied to both sides shows up as
+    // an extra vertex on one of them.
+    ASSERT_TRUE(result.success);
+    EXPECT_EQ(result.bodyVertices.size(), 5u);
+    EXPECT_EQ(result.limbVertices.size(), 5u);
+    EXPECT_EQ(result.bodyIndices.size(), 6u);
+    EXPECT_EQ(result.limbIndices.size(), 6u);
+    for (const Vertex& v : result.bodyVertices)
+    {
+        EXPECT_FLOAT_EQ(v.position.x, 0.0f) << "an arm vertex is on the body side";
+    }
+    for (const Vertex& v : result.limbVertices)
+    {
+        EXPECT_LT(v.position.x, -0.4f) << "a body vertex is on the limb side";
+    }
 }
 
 TEST_F(DismembermentTest, SplitEmptyMesh)
@@ -1177,27 +1210,21 @@ TEST(DismembermentZonesCascade, SeveringParentSeverChildren)
 
     int leftLowerArm = zones.findZoneForBone(skeleton->findJoint("LeftLowerArm"));
     int leftHand = zones.findZoneForBone(skeleton->findJoint("LeftHand"));
+    int rightUpperArm = zones.findZoneForBone(skeleton->findJoint("RightUpperArm"));
+    ASSERT_GE(leftLowerArm, 0);
+    ASSERT_GE(leftHand, 0);
+    ASSERT_GE(rightUpperArm, 0);
 
     // Apply lethal damage to upper arm
     bool severed = zones.applyDamage(leftUpperArm, 200.0f);
     EXPECT_TRUE(severed);
 
     // Children should be cascaded
-    if (leftLowerArm >= 0)
-    {
-        EXPECT_TRUE(zones.isZoneSevered(leftLowerArm));
-    }
-    if (leftHand >= 0)
-    {
-        EXPECT_TRUE(zones.isZoneSevered(leftHand));
-    }
+    EXPECT_TRUE(zones.isZoneSevered(leftLowerArm));
+    EXPECT_TRUE(zones.isZoneSevered(leftHand));
 
     // Right arm should be unaffected
-    int rightUpperArm = zones.findZoneForBone(skeleton->findJoint("RightUpperArm"));
-    if (rightUpperArm >= 0)
-    {
-        EXPECT_FALSE(zones.isZoneSevered(rightUpperArm));
-    }
+    EXPECT_FALSE(zones.isZoneSevered(rightUpperArm));
 }
 
 TEST(DismembermentZonesCascade, ResetRestoresAllZones)
@@ -1205,21 +1232,32 @@ TEST(DismembermentZonesCascade, ResetRestoresAllZones)
     auto skeleton = createTestSkeleton();
     auto zones = DismembermentZones::createHumanoid(*skeleton);
 
-    // Sever everything
-    int head = zones.findZoneForBone(skeleton->findJoint("Head"));
-    if (head >= 0)
-    {
-        zones.applyDamage(head, 999.0f);
-        EXPECT_TRUE(zones.isZoneSevered(head));
-    }
+    // Sever a leaf zone, a parent that cascades to its children, and damage
+    // one more without severing it.
+    const int head = zones.findZoneForBone(skeleton->findJoint("Head"));
+    const int leftUpperArm = zones.findZoneForBone(skeleton->findJoint("LeftUpperArm"));
+    const int rightUpperLeg = zones.findZoneForBone(skeleton->findJoint("RightUpperLeg"));
+    ASSERT_GE(head, 0);
+    ASSERT_GE(leftUpperArm, 0);
+    ASSERT_GE(rightUpperLeg, 0);
+    zones.applyDamage(head, 999.0f);
+    zones.applyDamage(leftUpperArm, 999.0f);
+    zones.applyDamage(rightUpperLeg, 10.0f);
+    ASSERT_TRUE(zones.isZoneSevered(head));
+    ASSERT_TRUE(zones.isZoneSevered(leftUpperArm));
+    ASSERT_FALSE(zones.getZone(leftUpperArm).childZones.empty());
+    ASSERT_TRUE(zones.isZoneSevered(zones.getZone(leftUpperArm).childZones[0]));
 
     // Reset
     zones.reset();
 
     // All zones should be restored
-    if (head >= 0)
+    for (int i = 0; i < zones.getZoneCount(); ++i)
     {
-        EXPECT_FALSE(zones.isZoneSevered(head));
+        const DismembermentZone& zone = zones.getZone(i);
+        EXPECT_FALSE(zones.isZoneSevered(i)) << zone.zoneName;
+        EXPECT_FLOAT_EQ(zone.health, zone.maxHealth) << zone.zoneName;
+        EXPECT_FLOAT_EQ(zone.damageVisualScale, 0.0f) << zone.zoneName;
     }
 }
 
@@ -1257,6 +1295,10 @@ TEST(DeformableMeshImpact, FalloffDecreases)
     float disp1 = glm::length(verts[1].position - origPos1);
     float disp2 = glm::length(verts[2].position - origPos2);
 
-    EXPECT_GE(disp0, disp1);
-    EXPECT_GE(disp1, disp2);
+    // The vertex at the impact point takes the full depth; the falloff
+    // (1 - (d/r)^2)^2 shrinks it with distance but stays above zero inside r.
+    EXPECT_NEAR(disp0, 1.0f, 1e-5f);
+    EXPECT_GT(disp0, disp1);
+    EXPECT_GT(disp1, disp2);
+    EXPECT_GT(disp2, 0.0f);
 }

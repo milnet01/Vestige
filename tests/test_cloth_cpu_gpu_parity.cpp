@@ -584,14 +584,18 @@ TEST_F(ClothCpuGpuParityTest, RuntimeComplianceMatchesBuiltCompliance)
         return true;
     };
 
+    // The unchanged drape is the same for every kind, so it runs once.
+    std::vector<glm::vec3> base;
+    if (!drape(parityConfig(), nullptr, base))
+        GTEST_SKIP() << "GPU compute pipeline unavailable";
+
     for (const Kind& kind : kinds)
     {
         SCOPED_TRACE(kind.name);
-        std::vector<glm::vec3> base, built, live;
+        std::vector<glm::vec3> built, live;
         ClothConfig changed = parityConfig();
         changed.*(kind.field) = kind.value;
-        if (!drape(parityConfig(), nullptr, base) || !drape(changed, nullptr, built)
-            || !drape(parityConfig(), &kind, live))
+        if (!drape(changed, nullptr, built) || !drape(parityConfig(), &kind, live))
             GTEST_SKIP() << "GPU compute pipeline unavailable";
 
         const uint32_t n = W * H;
@@ -772,6 +776,17 @@ TEST_F(ClothCpuGpuParityTest, Cl8_GpuRejectsTheConfigsTheCpuRejects)
     add("inf spacing",         [&](ClothConfig& c){ c.spacing = inf; });
     add("NaN damping",         [&](ClothConfig& c){ c.damping = qNaN; });
     add("inf gravity",         [&](ClothConfig& c){ c.gravity.y = -inf; });
+
+    // Positive control: every case below expects the GPU to refuse, which a
+    // GPU backend that cannot start at all also does. Prove it accepts the
+    // valid base config first, or skip.
+    {
+        GpuClothSimulator control;
+        control.setShaderPath(VESTIGE_SHADER_DIR);
+        control.initialize(parityConfig(), /*seed=*/0);
+        if (!control.isInitialized())
+            GTEST_SKIP() << "GPU cloth backend not available: cannot tell a refusal from a failure";
+    }
 
     for (const Case& k : cases)
     {

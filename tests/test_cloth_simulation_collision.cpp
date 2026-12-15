@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace Vestige;
@@ -59,19 +60,33 @@ TEST(ClothMeshCollision, MeshColliderPreventsPassthrough)
 TEST(ClothMeshCollision, ClearMeshColliders)
 {
     ClothSimulator sim;
-    sim.initialize(clothSmallConfig(3, 3));
+    auto cfg = clothSmallConfig(3, 3);
+    cfg.spacing = 0.5f;
+    cfg.substeps = 10;
+    sim.initialize(cfg);
 
-    std::vector<glm::vec3> verts;
-    std::vector<uint32_t> indices;
-    makeTriangle(verts, indices);
+    // The floor MeshColliderPreventsPassthrough lands the cloth on. Once it is
+    // cleared, the same fall goes straight through where it was.
+    std::vector<glm::vec3> quadVerts = {
+        {-5, -2, -5}, {5, -2, -5}, {5, -2, 5}, {-5, -2, 5}
+    };
+    std::vector<uint32_t> quadIdx = {0, 1, 2, 0, 2, 3};
     ClothMeshCollider collider;
-    collider.build(verts.data(), verts.size(), indices.data(), indices.size());
+    collider.build(quadVerts.data(), quadVerts.size(), quadIdx.data(), quadIdx.size());
 
     sim.addMeshCollider(&collider);
     sim.clearMeshColliders();
 
-    // Simulating should not crash after clearing
-    sim.simulate(1.0f / 60.0f);
+    for (int i = 0; i < 120; ++i)
+    {
+        sim.simulate(1.0f / 60.0f);
+    }
+
+    const glm::vec3* pos = sim.getPositions();
+    for (uint32_t i = 0; i < sim.getParticleCount(); ++i)
+    {
+        EXPECT_LT(pos[i].y, -2.5f) << "particle " << i << " stopped on a cleared collider";
+    }
 }
 
 // ===========================================================================
@@ -140,56 +155,74 @@ TEST(ClothSelfCollision, SimulateWithSelfCollisionEnabled)
 
 TEST(ClothSelfCollision, FoldedClothMaintainsMinDistance)
 {
-    // Create a tall narrow cloth that will fold on itself
-    ClothSimulator sim;
-    auto cfg = clothSmallConfig(2, 10);
-    cfg.spacing = 0.2f;
-    cfg.substeps = 10;
-    sim.initialize(cfg);
+    // A 2x10 strip folded into a hanging loop: its two end rows are pinned
+    // 3 cm apart, so the two halves hang side by side and press together.
+    constexpr uint32_t kW = 2;
+    constexpr uint32_t kH = 10;
+    constexpr float kGap = 0.03f;
+    constexpr float kCollisionDist = 0.08f;
 
-    // Pin top row
-    for (uint32_t c = 0; c < 2; ++c)
+    // Smallest distance between two free particles more than one grid step
+    // apart (the pinned end rows are held 3 cm apart on purpose).
+    auto closestNonAdjacent = [](const ClothSimulator& sim)
     {
-        sim.pinParticle(c, sim.getPositions()[c]);
-    }
-
-    sim.enableSelfCollision(true);
-    sim.setSelfCollisionDistance(0.08f);
-    sim.setGroundPlane(-2.0f);
-
-    // Simulate gravity
-    for (int i = 0; i < 120; ++i)
-    {
-        sim.simulate(1.0f / 60.0f);
-    }
-
-    // Check that non-adjacent particles maintain minimum distance
-    const glm::vec3* pos = sim.getPositions();
-    uint32_t count = sim.getParticleCount();
-    int violations = 0;
-    for (uint32_t i = 0; i < count; ++i)
-    {
-        for (uint32_t j = i + 1; j < count; ++j)
+        const glm::vec3* pos = sim.getPositions();
+        float closest = 1e9f;
+        for (uint32_t i = 0; i < kW * kH; ++i)
         {
-            // Skip adjacent particles (within 1 grid step)
-            uint32_t ri = i / 2, ci = i % 2;
-            uint32_t rj = j / 2, cj = j % 2;
-            int dr = static_cast<int>(ri) - static_cast<int>(rj);
-            int dc = static_cast<int>(ci) - static_cast<int>(cj);
-            if (dr >= -1 && dr <= 1 && dc >= -1 && dc <= 1)
+            for (uint32_t j = i + 1; j < kW * kH; ++j)
             {
-                continue;
-            }
-
-            float dist = glm::length(pos[i] - pos[j]);
-            if (dist < 0.04f)  // half the self-collision distance
-            {
-                violations++;
+                const int dr = static_cast<int>(i / kW) - static_cast<int>(j / kW);
+                const int dc = static_cast<int>(i % kW) - static_cast<int>(j % kW);
+                if ((dr >= -1 && dr <= 1 && dc >= -1 && dc <= 1)
+                    || sim.isParticlePinned(i) || sim.isParticlePinned(j))
+                {
+                    continue;
+                }
+                closest = std::min(closest, glm::length(pos[i] - pos[j]));
             }
         }
-    }
-    // Allow a few minor violations (PBD is approximate)
-    EXPECT_LE(violations, 3);
+        return closest;
+    };
+
+    // Closest approach over the last half second of a 2 s hang.
+    auto hangLoop = [&](bool selfCollision)
+    {
+        ClothSimulator sim;
+        auto cfg = clothSmallConfig(kW, kH);
+        cfg.spacing = 0.2f;
+        cfg.substeps = 10;
+        cfg.damping = 0.05f;
+        sim.initialize(cfg);
+        for (uint32_t c = 0; c < kW; ++c)
+        {
+            const glm::vec3 end = sim.getPositions()[c];
+            sim.pinParticle(c, end);
+            sim.pinParticle((kH - 1) * kW + c, end + glm::vec3(0.0f, 0.0f, kGap));
+        }
+        sim.enableSelfCollision(selfCollision);
+        sim.setSelfCollisionDistance(kCollisionDist);
+
+        float closest = 1e9f;
+        for (int i = 0; i < 120; ++i)
+        {
+            sim.simulate(1.0f / 60.0f);
+            if (i >= 90)
+            {
+                closest = std::min(closest, closestNonAdjacent(sim));
+            }
+        }
+        return closest;
+    };
+
+    // Control: without self-collision the two halves touch.
+    const float closestOff = hangLoop(false);
+    ASSERT_LT(closestOff, 0.5f * kCollisionDist)
+        << "fixture: the two halves of the loop never touched";
+
+    const float closestOn = hangLoop(true);
+    EXPECT_GE(closestOn, 0.5f * kCollisionDist)
+        << "self-collision let the two halves come within " << closestOn << " m";
 }
 
 // ===========================================================================

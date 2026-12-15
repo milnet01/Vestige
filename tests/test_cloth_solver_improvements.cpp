@@ -14,6 +14,23 @@
 using namespace Vestige;
 using Testing::clothSmallConfig;
 
+namespace
+{
+
+// Every coordinate of every particle is a finite number (no NaN, no inf).
+void expectAllFinite(const ClothSimulator& sim)
+{
+    const glm::vec3* pos = sim.getPositions();
+    for (uint32_t i = 0; i < sim.getParticleCount(); ++i)
+    {
+        EXPECT_TRUE(std::isfinite(pos[i].x) && std::isfinite(pos[i].y) && std::isfinite(pos[i].z))
+            << "particle " << i << " is at (" << pos[i].x << ", " << pos[i].y << ", "
+            << pos[i].z << ")";
+    }
+}
+
+}  // namespace
+
 // ===========================================================================
 // 11a: Dihedral Bending Constraints
 // ===========================================================================
@@ -22,18 +39,20 @@ using Testing::clothSmallConfig;
 // for each grid size; a bug in the dihedral builder shows as a wrong count.
 TEST(DihedralBending, ConstraintCountMatchesGridSize)
 {
-    struct Case { uint32_t w, h; uint32_t minCount; const char* name; };
+    // One dihedral per interior edge (an edge shared by two triangles): the
+    // (w-1)(h-1) quad diagonals, plus the horizontal edges off the top and
+    // bottom rows, plus the vertical edges off the left and right columns.
+    struct Case { uint32_t w, h; uint32_t count; const char* name; };
     const Case cases[] = {
-        // 2x2: 1 quad → 2 triangles → 1 shared diagonal → exactly 1.
-        { 2, 2,  1u, "2x2-minimal-grid" },
-        // 4x4: 9 quads → many shared edges. At least the 9 diagonals.
-        { 4, 4,  9u, "4x4-full-grid"    },
+        { 2, 2,  1u, "2x2-minimal-grid" },  // 1 diagonal
+        { 4, 4, 21u, "4x4-full-grid"    },  // 9 + 6 + 6
+        { 5, 3, 18u, "5x3-uneven-grid"  },  // 8 + 4 + 6
     };
     for (const Case& c : cases)
     {
         ClothSimulator sim;
         sim.initialize(clothSmallConfig(c.w, c.h));
-        EXPECT_GE(sim.getDihedralConstraintCount(), c.minCount) << c.name;
+        EXPECT_EQ(sim.getDihedralConstraintCount(), c.count) << c.name;
     }
 }
 
@@ -312,8 +331,7 @@ TEST(ClothFriction, ZeroFrictionSimulationStaysFinite)
         sim.simulate(1.0f / 60.0f);
     }
 
-    const glm::vec3* pos = sim.getPositions();
-    EXPECT_FALSE(std::isnan(pos[4].x));
+    expectAllFinite(sim);
 }
 
 TEST(ClothFriction, BothFrictionLevelsSimulationStaysFinite)
@@ -346,8 +364,8 @@ TEST(ClothFriction, BothFrictionLevelsSimulationStaysFinite)
         simHighFric.simulate(1.0f / 60.0f);
     }
 
-    EXPECT_FALSE(std::isnan(simLowFric.getPositions()[4].x));
-    EXPECT_FALSE(std::isnan(simHighFric.getPositions()[4].x));
+    expectAllFinite(simLowFric);
+    expectAllFinite(simHighFric);
 }
 
 TEST(ClothFriction, FrictionWithSphereColliderSimulationStaysFinite)

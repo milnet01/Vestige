@@ -110,17 +110,20 @@ TEST(EnvironmentForces, WindVelocityAfterGusting)
     env.setWindStrength(5.0f);
     env.setGustRngSeed(54321u);  // pin seed so timer lengths are reproducible
 
-    // Advance enough time for the gust SM to cycle (calm periods give speed=0,
-    // so only bound-check; GustStateTransitions verifies both phases are visited)
+    // Over 10 s the gust machine blows at least once (the first gust starts
+    // at once: the timer starts at zero), so the strongest wind seen is above
+    // zero and under the ceiling. A calm sample alone reads 0.
+    float strongest = 0.0f;
     for (int i = 0; i < 100; ++i)
     {
         env.update(0.1f);  // 10 seconds total
+        strongest = std::max(strongest, glm::length(env.getWindVelocity(glm::vec3(0.0f))));
     }
 
-    glm::vec3 vel = env.getWindVelocity(glm::vec3(0.0f));
-    float speed = glm::length(vel);
-    EXPECT_GE(speed, 0.0f);
-    EXPECT_LE(speed, 15.0f);  // 5.0 strength * ~1.5 spatial * ~1.23 flutter max
+    // A gust targets at least half strength, so its peak at 5.0 strength sits
+    // well above 0.5 (the seed is pinned, so the run is the same every time).
+    EXPECT_GT(strongest, 0.5f) << "no gust ever blew";
+    EXPECT_LE(strongest, 15.0f);  // 5.0 strength * ~1.5 spatial * ~1.23 flutter max
 }
 
 TEST(EnvironmentForces, WindVelocityDependsOnPosition)

@@ -9,9 +9,12 @@
 #include "physics/cloth_simulator.h"
 #include "cloth_test_helpers.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <functional>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 using Vestige::Testing::clothLiveParamConfig;
@@ -204,51 +207,83 @@ TEST(ClothSimulator, ResetPreservesPinPositions)
     EXPECT_NEAR(sim.getPositions()[0].z, pinPos.z, 1e-5f);
 }
 
+namespace
+{
+
+// Drapes a 5x5 cloth pinned at two corners for one second. @a live, when set,
+// runs right after initialize(), as an editor change would.
+std::vector<glm::vec3> drapeLive(const ClothConfig& cfg,
+                                 const std::function<void(ClothSimulator&)>& live = {})
+{
+    ClothSimulator sim;
+    sim.initialize(cfg, /*seed=*/1);
+    if (live)
+    {
+        live(sim);
+    }
+    sim.pinParticle(0, sim.getPositions()[0]);
+    sim.pinParticle(cfg.width - 1, sim.getPositions()[cfg.width - 1]);
+    for (int i = 0; i < 60; ++i)
+    {
+        sim.simulate(1.0f / 60.0f);
+    }
+    const glm::vec3* p = sim.getPositions();
+    return std::vector<glm::vec3>(p, p + sim.getParticleCount());
+}
+
+float largestGap(const std::vector<glm::vec3>& a, const std::vector<glm::vec3>& b)
+{
+    float worst = 0.0f;
+    for (size_t i = 0; i < a.size() && i < b.size(); ++i)
+    {
+        worst = std::max(worst, glm::length(a[i] - b[i]));
+    }
+    return worst;
+}
+
+// A value set at run time must drape the cloth exactly as building with it
+// does: the setter reaches every constraint (or particle), not just the
+// stored config. The fixture check proves the value changes the drape.
+void expectLiveMatchesBuilt(float ClothConfig::*field, float value,
+                            const std::function<void(ClothSimulator&)>& setter)
+{
+    const ClothConfig baseCfg = clothLiveParamConfig(5, 5);
+    ClothConfig builtCfg = baseCfg;
+    builtCfg.*field = value;
+
+    const auto base = drapeLive(baseCfg);
+    const auto built = drapeLive(builtCfg);
+    const auto live = drapeLive(baseCfg, setter);
+    ASSERT_GT(largestGap(base, built), 1e-3f)
+        << "fixture: the new value does not change the drape, so this test could not fail";
+    EXPECT_LT(largestGap(live, built), 1e-5f)
+        << "setting the value at run time drapes differently from building with it";
+}
+
+}  // namespace
+
 TEST(ClothSimulator, LiveStretchComplianceUpdate)
 {
-    ClothConfig cfg = clothLiveParamConfig(5, 5);
-    cfg.stretchCompliance = 0.0f;
-
-    ClothSimulator sim;
-    sim.initialize(cfg);
-
-    // Update compliance
-    sim.setStretchCompliance(0.005f);
-    EXPECT_FLOAT_EQ(sim.getConfig().stretchCompliance, 0.005f);
+    expectLiveMatchesBuilt(&ClothConfig::stretchCompliance, 0.005f,
+                           [](ClothSimulator& s) { s.setStretchCompliance(0.005f); });
 }
 
 TEST(ClothSimulator, LiveShearComplianceUpdate)
 {
-    ClothConfig cfg = clothLiveParamConfig(5, 5);
-
-    ClothSimulator sim;
-    sim.initialize(cfg);
-
-    sim.setShearCompliance(0.05f);
-    EXPECT_FLOAT_EQ(sim.getConfig().shearCompliance, 0.05f);
+    expectLiveMatchesBuilt(&ClothConfig::shearCompliance, 0.05f,
+                           [](ClothSimulator& s) { s.setShearCompliance(0.05f); });
 }
 
 TEST(ClothSimulator, LiveBendComplianceUpdate)
 {
-    ClothConfig cfg = clothLiveParamConfig(5, 5);
-
-    ClothSimulator sim;
-    sim.initialize(cfg);
-
-    sim.setBendCompliance(1.5f);
-    EXPECT_FLOAT_EQ(sim.getConfig().bendCompliance, 1.5f);
+    expectLiveMatchesBuilt(&ClothConfig::bendCompliance, 1.5f,
+                           [](ClothSimulator& s) { s.setBendCompliance(1.5f); });
 }
 
 TEST(ClothSimulator, LiveMassUpdate)
 {
-    ClothConfig cfg = clothLiveParamConfig(3, 3);
-    cfg.particleMass = 0.1f;
-
-    ClothSimulator sim;
-    sim.initialize(cfg);
-
-    sim.setParticleMass(0.5f);
-    EXPECT_FLOAT_EQ(sim.getConfig().particleMass, 0.5f);
+    expectLiveMatchesBuilt(&ClothConfig::particleMass, 0.5f,
+                           [](ClothSimulator& s) { s.setParticleMass(0.5f); });
 }
 
 TEST(ClothSimulator, LiveDampingUpdate)

@@ -713,6 +713,10 @@ ConstraintHandle PhysicsWorld::addSliderConstraint(
     settings.mNormalAxis1 = normal;
     settings.mNormalAxis2 = normal;
 
+    // Anchor the slider between the two bodies as they stand now; unset, a
+    // world-space slider is anchored at the world origin, so the pair tilts
+    // and drifts off its axis.
+    settings.mAutoDetectPoint = true;
     settings.mLimitsMin = limitsMin;
     settings.mLimitsMax = limitsMax;
     settings.mMaxFrictionForce = maxFrictionForce;
