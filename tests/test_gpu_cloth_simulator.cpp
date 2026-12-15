@@ -23,12 +23,14 @@
 
 #include "gl_test_fixture.h"
 #include "physics/cloth_solver_backend.h"
+#include "physics/cloth_wind_model.h"
 #include "physics/gpu_cloth_simulator.h"
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <string>
 
@@ -1101,10 +1103,9 @@ TEST_F(WindDragParityTest, Sh4b_TierGating_SimpleIgnoresWind_FullAppliesIt)
 // and the next simulate() re-uploads the whole positions buffer from it. The
 // mirror is refreshed only when someone reads positions back, so a pin edit
 // made after simulate() with no read in between re-uploaded a stale mirror and
-// snapped the cloth back to its last-read shape — here, the flat start grid.
-// The FULL wind tier reads back every step, so only SIMPLE and APPROXIMATE
-// cloth snapped: by one frame in game (the renderer reads each frame), all the
-// way when stepped headless.
+// snapped the cloth back to its last-read shape — here, the flat start grid:
+// by one frame in game (the renderer reads each frame), all the way when
+// stepped headless.
 class GpuClothPinEditTest : public ::Vestige::Test::GLTestFixture {};
 
 TEST_F(GpuClothPinEditTest, UnpinAfterSimulateKeepsTheDrapedShape)
@@ -1125,9 +1126,7 @@ TEST_F(GpuClothPinEditTest, UnpinAfterSimulateKeepsTheDrapedShape)
     sim.initialize(cfg, /*seed=*/0);
     if (!sim.isInitialized() || !sim.hasShaders())
         GTEST_SKIP() << "GPU cloth compute pipeline not available in this environment";
-    // FULL wind reads positions back every simulate(), which refreshes the
-    // mirror and hides the defect; SIMPLE and APPROXIMATE do not.
-    sim.setWindQuality(ClothWindQuality::SIMPLE);
+    sim.setWindQuality(ClothWindQuality::SIMPLE);  // No wind: the drape alone.
 
     const glm::vec3* p = sim.getPositions();
     const uint32_t corners[4] = {0, 11, 132, 143};
@@ -1172,4 +1171,171 @@ TEST_F(GpuClothGridCap, GridIsCappedLikeTheCpuBackend_0874)
     EXPECT_EQ(sim.getGridWidth(), 256u);
     EXPECT_EQ(sim.getParticleCount(), 256u * 3u);
     EXPECT_EQ(sim.getConfig().width, 256u);
+}
+
+// 3D_E-1229 — simulate() never waits for GPU work. It used to wait for
+// everything queued before it: reading the sleep check's sums back at the end
+// of a step, the previous frame's sums, and in the default FULL wind tier the
+// positions at the start. So a fence behind unrelated GPU work queued before
+// simulate() must still be unsignalled when it returns. Software GL runs each
+// compute dispatch to completion before it returns, so there is nothing in
+// flight to observe there.
+class GpuClothSleepReadbackTest : public ::Vestige::Test::GLTestFixture
+{
+protected:
+    /// A 128x128 drape in blowing FULL wind, one frame stepped and finished.
+    /// False when the test must skip.
+    bool buildLoadedCloth(GpuClothSimulator& sim, std::string& whySkip)
+    {
+        const char* rendererName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+        const std::string renderer = rendererName ? rendererName : "";
+        if (renderer.find("llvmpipe") != std::string::npos ||
+            renderer.find("softpipe") != std::string::npos)
+        {
+            whySkip = "software GL (" + renderer + ") has no GPU work in flight";
+            return false;
+        }
+        ClothConfig cfg;
+        cfg.width = 128;
+        cfg.height = 128;
+        cfg.spacing = 0.02f;
+        EXPECT_GT(cfg.sleepThreshold, 0.0f) << "fixture: the sleep check must be on";
+        sim.setShaderPath(VESTIGE_SHADER_DIR);
+        sim.initialize(cfg, /*seed=*/0);
+        if (!sim.isInitialized() || !sim.hasShaders())
+        {
+            whySkip = "GPU cloth compute pipeline not available in this environment";
+            return false;
+        }
+        sim.setSolverIterations(4);  // A frame of GPU work longer than a call.
+        for (uint32_t x = 0; x < cfg.width; ++x)
+            sim.pinParticle(x, sim.getPositions()[x]);
+        sim.setWindQuality(ClothWindQuality::FULL);  // The default tier, blowing.
+        sim.setWind(glm::vec3(1.0f, 0.0f, 0.0f), 5.0f);
+        sim.simulate(1.0f / 60.0f);
+        glFinish();  // An older frame, finished, as in a running game.
+        return true;
+    }
+
+    /// Unrelated GPU work queued ahead, as a frame's rendering is: tens of
+    /// milliseconds, far longer than two simulate() calls take on the CPU even
+    /// under ASan. Returns a fence behind it.
+    static GLsync queueUnrelatedGpuWork(GlBuffer& load)
+    {
+        load.create();
+        glNamedBufferStorage(load, GLsizeiptr(64) << 20, nullptr, 0);
+        for (int i = 0; i < 160; ++i)
+            glClearNamedBufferData(load, GL_R32F, GL_RED, GL_FLOAT, nullptr);
+        GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        glFlush();
+        return fence;
+    }
+
+    static void expectStillQueued(GLsync queuedBefore)
+    {
+        const GLenum state = glClientWaitSync(queuedBefore, 0, 0);
+        glDeleteSync(queuedBefore);
+        glFinish();
+        EXPECT_EQ(state, static_cast<GLenum>(GL_TIMEOUT_EXPIRED))
+            << "simulate() waited for GPU work queued before it (fence state 0x"
+            << std::hex << state << ")";
+    }
+};
+
+TEST_F(GpuClothSleepReadbackTest, SimulateReturnsWhileItsGpuWorkRuns_1229)
+{
+    GpuClothSimulator sim;
+    std::string whySkip;
+    if (!buildLoadedCloth(sim, whySkip))
+        GTEST_SKIP() << whySkip;
+    GlBuffer load;
+    GLsync queuedBefore = queueUnrelatedGpuWork(load);
+    sim.simulate(1.0f / 60.0f);
+    expectStillQueued(queuedBefore);
+}
+
+// A GPU-bound game has frames in flight: the frame before is still queued when
+// the next simulate() starts, and that one must not wait for it either.
+TEST_F(GpuClothSleepReadbackTest, SimulateDoesNotWaitForTheFrameBefore_1229)
+{
+    GpuClothSimulator sim;
+    std::string whySkip;
+    if (!buildLoadedCloth(sim, whySkip))
+        GTEST_SKIP() << whySkip;
+    GlBuffer load;
+    GLsync queuedBefore = queueUnrelatedGpuWork(load);
+    sim.simulate(1.0f / 60.0f);
+    sim.simulate(1.0f / 60.0f);  // The frame before is still behind the load.
+    expectStillQueued(queuedBefore);
+}
+
+// 3D_E-1229 — the FULL tier's per-triangle turbulence is computed on the GPU
+// (cloth_wind_turbulence.comp.glsl); ClothWindModel keeps the CPU twin. The
+// noise hashes the floats' bits, so the twins must round every step alike: both
+// work from the vertex sum with no divide, and use only adds, multiplies and
+// fma, which GLSL (`precise`) and C++ round correctly. Irregular positions
+// make that rounding matter; the factors must agree bit for bit.
+class GpuClothWindTurbulenceParity : public ::Vestige::Test::GLTestFixture {};
+
+TEST_F(GpuClothWindTurbulenceParity, GpuTurbulenceMatchesTheCpuWindModel_1229)
+{
+    constexpr uint32_t W = 16, H = 12;
+    constexpr float DT = 1.0f / 60.0f;
+    const glm::vec3 windDir(1.0f, 0.0f, 0.0f);
+    constexpr float WIND = 5.0f;
+
+    ClothConfig cfg;
+    cfg.width = W;
+    cfg.height = H;
+    cfg.spacing = 0.1f;
+
+    GpuClothSimulator sim;
+    sim.setShaderPath(VESTIGE_SHADER_DIR);
+    sim.initialize(cfg, /*seed=*/0);
+    if (!sim.isInitialized() || !sim.hasShaders())
+        GTEST_SKIP() << "GPU cloth compute pipeline not available in this environment";
+    sim.setWindQuality(ClothWindQuality::FULL);
+    sim.setWind(windDir, WIND);
+
+    // Every particle pinned at a seeded random point, so the frame-start
+    // positions are known exactly on both sides.
+    std::mt19937 rng(1229u);
+    std::uniform_real_distribution<float> coord(-2.0f, 2.0f);
+    std::vector<glm::vec3> pos(W * H);
+    for (uint32_t i = 0; i < W * H; ++i)
+    {
+        pos[i] = glm::vec3(coord(rng), coord(rng), coord(rng));
+        sim.pinParticle(i, pos[i]);
+    }
+    sim.simulate(DT);
+
+    const std::vector<uint32_t>& indices = sim.getIndices();
+    const size_t triCount = indices.size() / 3;
+    std::vector<float> gpuTurb(triCount, -1.0f);
+    glGetNamedBufferSubData(sim.getTriangleTurbulenceSSBO(), 0,
+                            GLsizeiptr(triCount * sizeof(float)), gpuTurb.data());
+
+    ClothWindModel cpu;
+    cpu.seedAndInit(0);
+    cpu.setWind(windDir, WIND);
+    cpu.setWindQuality(ClothWindQuality::FULL);
+    cpu.advance(DT);
+    cpu.precompute(W, H, pos, std::vector<float>(W * H, 0.0f), indices);
+    const std::vector<float>& cpuTurb = cpu.triangleTurbulence();
+    ASSERT_EQ(cpuTurb.size(), triCount);
+
+    size_t mismatches = 0;
+    size_t first = triCount;
+    for (size_t ti = 0; ti < triCount; ++ti)
+    {
+        if (gpuTurb[ti] != cpuTurb[ti])
+        {
+            ++mismatches;
+            first = std::min(first, ti);
+        }
+    }
+    EXPECT_EQ(mismatches, 0u)
+        << mismatches << " of " << triCount << " triangles differ; the first, " << first
+        << ", is " << (first < triCount ? gpuTurb[first] : 0.0f) << " on the GPU and "
+        << (first < triCount ? cpuTurb[first] : 0.0f) << " on the CPU";
 }

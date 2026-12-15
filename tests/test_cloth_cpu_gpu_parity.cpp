@@ -454,7 +454,13 @@ TEST_F(ClothCpuGpuParityTest, Cl10_SettledDrapeSleepsOnBothBackends)
                              << cpuSleptAt << ")";
     // The two kinetic-energy curves match closely but are summed in a
     // different order, so allow the threshold crossing a few frames of slack.
-    EXPECT_NEAR(gpuSleptAt, cpuSleptAt, 3)
+    // The GPU also judges its sums once the GPU has finished them, up to
+    // SLEEP_STATS_SLOTS frames late (3D_E-1229), so it may fall asleep that
+    // much later, never earlier.
+    constexpr int SLACK = 3;
+    EXPECT_GE(gpuSleptAt, cpuSleptAt - SLACK)
+        << "the GPU fell asleep at frame " << gpuSleptAt << ", the CPU at " << cpuSleptAt;
+    EXPECT_LE(gpuSleptAt, cpuSleptAt + SLACK + GpuClothSimulator::SLEEP_STATS_SLOTS)
         << "the GPU fell asleep at frame " << gpuSleptAt << ", the CPU at " << cpuSleptAt;
 
     const uint32_t pc = cpu.getParticleCount();

@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1404 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1406 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -12854,7 +12854,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1229] **GPU cloth steps avoid blocking on read-backs from the graphics card.**
+- ✅ [3D_E-1229] **GPU cloth steps avoid blocking on read-backs from the graphics card.**
   Review type: Codebase. Finding U-P18-4 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/physics/gpu_cloth_simulator.cpp:1054.
@@ -12867,12 +12867,26 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-15 batch 9 part 3: simulate() waits on no GPU work. The sleep
+  check's kinetic-energy sums go into a 4-slot fenced ring of
+  host-readable copies and are judged once finished, in order (up to 4
+  frames later than the CPU backend; it waits only when the GPU is a
+  whole ring behind). FULL wind's per-triangle turbulence moved to
+  cloth_wind_turbulence.comp.glsl, so positions are no longer read back
+  each frame. CPU/GPU placement: sums and turbulence on the GPU, the
+  sleep decision on the CPU; the CPU loop and the shader both work from
+  the vertex sum with explicit fma, so they match bit for bit (pinned by
+  GpuClothWindTurbulenceParity on llvmpipe and the RX 6600; NVIDIA not
+  yet run). Release, RX 6600, GPU not idle: a step with about 11 ms (eight 256 MB buffer clears) of
+  GPU work queued took 13.0 / 12.4 ms (64x64 / 128x128) before and 0.34
+  / 0.54 ms after. Drawing from the GPU buffers (Step 8) is 3D_E-1405;
+  pin-edit read-backs are 3D_E-1406.
   **Layman:** Nobody is affected today; it would matter if the GPU cloth backend were connected.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1230] **GPU cloth pin edits upload in one write, not one per pinned particle.**
+- ✅ [3D_E-1230] **GPU cloth pin edits upload in one write, not one per pinned particle.**
   Review type: Codebase. Finding U-P18-8 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/physics/gpu_cloth_simulator.cpp:395.
@@ -12882,12 +12896,17 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-15 batch 9 part 3: measured (Release, RX 6600): a pin edit
+  costs the same with 1 pin as with a whole pinned row (0.033 vs 0.032
+  ms at 64x64, 0.123 vs 0.127 at 128x128, 0.505 vs 0.486 at 256x256), so
+  the one-write-per-pin loop is not measurable. No change. The real
+  cost, the read-back and whole-buffer re-upload, is 3D_E-1406.
   **Layman:** Nobody is affected today.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1231] **Several GPU cloths share one set of compute shaders.**
+- ✅ [3D_E-1231] **Several GPU cloths share one set of compute shaders.**
   Review type: Codebase. Finding U-P18-9 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/physics/gpu_cloth_simulator.cpp:500.
@@ -12899,6 +12918,11 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-15 batch 9 part 3: measured (Release, RX 6600): each extra GPU
+  cloth adds about 2 ms of shader loading with a warm shader cache,
+  25-28 ms with it disabled, once per cloth at load. Judged negligible;
+  no change. Sharing is safe if ever wanted: every uniform is set before
+  each dispatch.
   **Layman:** Nobody is affected today; several GPU cloths would add load time.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -18847,6 +18871,20 @@ until every batch is done.
   **Layman:** A large cloth that reaches the graphics card passes through boxes and pillars it should drape over.
   Kind: fix.
   Source: batch-9-2026-12-14.
+  Lanes: physics.
+
+- 📋 [3D_E-1405] **GPU cloth draws straight from its own buffers, with no per-frame read-back.**
+  Step 8 of docs/phases/phase_09b_gpu_cloth_design.md. Since 3D_E-1229, GpuClothSimulator::simulate() waits on no GPU work, but ClothComponent::update still calls getPositions()/getNormals() every frame for a GPU cloth, which blocks about 11-17 ms when the GPU is busy. Needs: a GPU path from the position/normal buffers into what the render passes read (a compute pack into the mesh's vertex buffer, or vertex fetch from the buffers); culling bounds without CPU positions (scene.cpp uses the mesh's CPU bounds); tangents on the GPU (now calculateTangents on the CPU); no read-back in ClothComponent::update for the GPU solver. Shipped cloths are below the 1024-particle GPU threshold, so nobody is affected today.
+  **Layman:** A large cloth on the graphics card would still make each frame wait while its shape is copied back; drawing it straight from the card removes that wait.
+  Kind: perf.
+  Source: batch-9-2026-12-15.
+  Lanes: physics, renderer.
+
+- 📋 [3D_E-1406] **GPU cloth pin edits avoid an immediate read-back and two whole-buffer uploads.**
+  GpuClothSimulator::setPinPosition / pinParticle / unpinParticle read the positions back at once and re-upload the positions and previous-positions buffers whole: about 0.5 ms per edit at 256x256, 0.12 ms at 128x128 (Release, RX 6600, measured for 3D_E-1230, 2026-12-15). Cheap at load; it would matter for a pin dragged every frame. Write only the edited particles' entries instead.
+  **Layman:** Moving a pinned corner of a big cloth on the graphics card costs about half a millisecond each time.
+  Kind: perf.
+  Source: batch-9-2026-12-15.
   Lanes: physics.
 
 ## 0.3.0 — An editor a builder can use

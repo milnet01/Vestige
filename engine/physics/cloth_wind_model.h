@@ -7,8 +7,10 @@
 /// Owns the gust state machine + per-frame FBM/turbulence precompute that used
 /// to live inside the CPU `ClothSimulator`. Both the CPU backend and the GPU
 /// `GpuClothSimulator` own one instance, so given the same seed and the same
-/// per-frame `dt` sequence they produce **identical** wind inputs — the
-/// property the Sh4b FULL tier and the future Cl1 CPU↔GPU parity harness need.
+/// per-frame `dt` sequence they get **identical** gust and FBM inputs. The GPU
+/// backend computes the per-triangle turbulence in its shader twin,
+/// `cloth_wind_turbulence.comp.glsl`, which matches this loop bit for bit for
+/// equal positions (3D_E-1229).
 ///
 /// What this class does NOT do: the per-vertex aerodynamic-drag *apply*. That
 /// stays in each backend's solver (CPU walks `m_indices` in order; GPU walks

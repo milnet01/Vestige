@@ -66,8 +66,8 @@ struct GpuDihedralConstraint
 ///
 /// The `.w` lane carries `origIndex` — the triangle's position in the original
 /// (pre-colour-sort) index buffer. Phase 10.9 Sh4b uses it to index the
-/// per-triangle turbulence SSBO (which the CPU wind model fills in original
-/// order) from the colour-reordered drag dispatch.
+/// per-triangle turbulence SSBO (which `cloth_wind_turbulence.comp.glsl`
+/// fills in original order) from the colour-reordered drag dispatch.
 struct GpuTriangle
 {
     uint32_t i0;

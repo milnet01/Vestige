@@ -330,6 +330,7 @@ void GpuClothSimulator::wakeForPinEdit()
 {
     m_sleeping    = false;
     m_sleepFrames = 0;
+    discardQueuedSleepStatistics();  // Summed before the edit.
 }
 
 bool GpuClothSimulator::isParticlePinned(uint32_t index) const
@@ -557,6 +558,13 @@ void GpuClothSimulator::loadShadersIfNeeded()
         Logger::error("[GpuClothSimulator] Failed to load " + velocityPath);
         return;
     }
+    // FULL wind — per-triangle turbulence from the GPU positions (3D_E-1229).
+    const std::string windTurbulencePath = m_shaderPath + "/cloth_wind_turbulence.comp.glsl";
+    if (!m_windTurbulenceShader.loadComputeShader(windTurbulencePath))
+    {
+        Logger::error("[GpuClothSimulator] Failed to load " + windTurbulencePath);
+        return;
+    }
     // Phase 10.9 Cl10 — speed / kinetic-energy sums (adaptive damping, sleep).
     const std::string velocityStatsPath = m_shaderPath + "/cloth_velocity_stats.comp.glsl";
     if (!m_velocityStatsShader.loadComputeShader(velocityStatsPath))
@@ -727,16 +735,16 @@ void GpuClothSimulator::buildAndUploadTriangles()
 
     // Phase 10.9 Sh4b — per-triangle turbulence factor (FULL tier), one float
     // per triangle in ORIGINAL order (the drag shader indexes it via the
-    // GpuTriangle.origIndex lane). Re-uploaded each frame from the wind model;
-    // start at 1.0 (turbulence-neutral) so a FULL dispatch before the first
-    // precompute leaves the wind unscaled.
+    // GpuTriangle.origIndex lane). cloth_wind_turbulence writes it each FULL
+    // frame (3D_E-1229); start at 1.0 (turbulence-neutral) so a FULL drag
+    // dispatch before the first write leaves the wind unscaled.
     const std::vector<float> oneTurb(m_triangleCount, 1.0f);
     m_triangleTurbSSBO.create();
     glNamedBufferStorage(
         m_triangleTurbSSBO,
         static_cast<GLsizeiptr>(m_triangleCount * sizeof(float)),
         oneTurb.data(),
-        GL_DYNAMIC_STORAGE_BIT);
+        /*flags=*/0);  // Only shaders write it.
 
     Logger::info("[GpuClothSimulator] Built " + std::to_string(m_triangleCount)
                  + " triangles in " + std::to_string(m_triangleColourRanges.size())
@@ -785,18 +793,14 @@ void GpuClothSimulator::simulate(float deltaTime)
     const float dampingPerSub = std::min(0.95f, std::max(0.0f, m_damping));
 
     // --- Per-frame wind precompute (Phase 10.9 Sh4b) ------------------------
-    // Recompute the FBM/turbulence caches once per frame (constant across
-    // substeps; the gust clock advanced above), exactly like the CPU backend. The
-    // FULL tier's per-triangle turbulence needs frame-start positions for its
-    // centroids: refresh the CPU mirror first. In the normal render loop the
-    // renderer already read positions back this frame (mirror clean), so this
-    // is usually a no-op; in headless stepping it costs one readback at FULL.
+    // Recompute the FBM cache once per frame (constant across substeps; the
+    // gust clock advanced above), exactly like the CPU backend. The FULL tier's
+    // per-triangle turbulence needs the frame-start positions, which live here
+    // on the GPU: cloth_wind_turbulence computes it below, so the model gets no
+    // triangles and the positions are not read back each frame (3D_E-1229).
     const bool windFull = (m_windModel.windQuality() == ClothWindQuality::FULL);
-    if (windFull)
-    {
-        readbackPositionsIfDirty();
-    }
-    m_windModel.precompute(m_gridW, m_gridH, m_positionMirror, m_invMassMirror, m_indices);
+    static const std::vector<uint32_t> kNoTriangles;
+    m_windModel.precompute(m_gridW, m_gridH, m_positionMirror, m_invMassMirror, kNoTriangles);
 
     const bool windActive = m_windModel.precomputed();  // false for SIMPLE / zero strength
     const glm::vec3 baseWindVel = m_windModel.baseWindVelocity();
@@ -816,12 +820,16 @@ void GpuClothSimulator::simulate(float deltaTime)
                 static_cast<GLsizeiptr>(m_fbmUploadScratch.size() * sizeof(glm::vec4)),
                 m_fbmUploadScratch.data());
         }
-        const std::vector<float>& turb = m_windModel.triangleTurbulence();
-        if (!turb.empty() && m_triangleTurbSSBO != 0)
+        if (m_triangleCount > 0 && m_triangleTurbSSBO != 0)
         {
-            glNamedBufferSubData(m_triangleTurbSSBO, 0,
-                static_cast<GLsizeiptr>(turb.size() * sizeof(float)),
-                turb.data());
+            m_windTurbulenceShader.use();
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,      m_positionsSSBO);
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_INDICES,        m_indicesSSBO);
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_TRIANGLE_TURB,  m_triangleTurbSSBO);
+            m_windTurbulenceShader.setUInt("u_triCount", m_triangleCount);
+            m_windTurbulenceShader.setFloat("u_time",    m_windModel.elapsed());
+            glDispatchCompute((m_triangleCount + 63u) / 64u, 1, 1);
+            glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
         }
     }
 
@@ -1035,36 +1043,112 @@ void GpuClothSimulator::simulate(float deltaTime)
     m_normalsDirty   = true;
 
     // Phase 10.9 Cl10 — sleep detection, as at the end of the CPU's
-    // simulate(): the GPU sums kinetic energy, the CPU reads back one vec4 and
-    // decides. A threshold of 0 can never be undercut (KE >= 0), so skip the
-    // read-back there; the state is the same either way.
+    // simulate(): the GPU sums kinetic energy, the CPU decides. A threshold of
+    // 0 can never be undercut (KE >= 0), so skip the sums there; the state is
+    // the same either way.
     if (m_config.sleepThreshold > 0.0f)
     {
-        dispatchVelocityStats();
-        glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
-        glm::vec4 stats(0.0f);
-        glGetNamedBufferSubData(m_velocityStatsSSBO, 0, sizeof(glm::vec4), &stats);
+        queueSleepStatistics();
+    }
+}
 
-        if (stats.z > 0.0f)  // An all-pinned cloth never sleeps, as on the CPU.
+void GpuClothSimulator::queueSleepStatistics()
+{
+    judgeFinishedSleepStatistics(/*waitForOldest=*/false);
+    if (!m_sleeping && m_sleepStatsQueue.writeSlot() < 0)
+    {
+        // The GPU is a whole ring behind: wait for the oldest copy only.
+        judgeFinishedSleepStatistics(/*waitForOldest=*/true);
+    }
+    if (m_sleeping) return;  // Asleep from this frame: its sums are moot.
+
+    const int slot = m_sleepStatsQueue.writeSlot();
+    if (slot < 0) return;  // The wait failed to free a slot; skip this frame.
+    dispatchVelocityStats();
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);  // The copy reads the sums.
+    glCopyNamedBufferSubData(m_velocityStatsSSBO, m_sleepStatsCopy[slot], 0, 0,
+                             sizeof(glm::vec4));
+    m_sleepStatsFence[slot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    m_sleepStatsGust[slot]  = m_windModel.gustCurrent();
+    m_sleepStatsQueue.markWritten();
+    // Submit now: a driver may signal a fence only when the whole batch it sits
+    // in completes, and the next frame's work must not join this batch.
+    glFlush();
+}
+
+void GpuClothSimulator::judgeFinishedSleepStatistics(bool waitForOldest)
+{
+    // Oldest first, so the consecutive-frame count sees the frames in order.
+    m_sleepStatsQueue.takeFinished([this, &waitForOldest](int slot)
+    {
+        GLsync& fence = m_sleepStatsFence[slot];
+        if (!m_sleeping)
         {
-            const float avgKE = stats.y / stats.z;
-            if (avgKE < m_config.sleepThreshold && m_windModel.gustCurrent() < 0.05f)
+            const GLuint64 timeout = waitForOldest ? GL_TIMEOUT_IGNORED : 0;
+            waitForOldest = false;
+            const GLenum state = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, timeout);
+            if (state == GL_TIMEOUT_EXPIRED) return false;  // Still running: later.
+            if (state == GL_WAIT_FAILED)
             {
-                if (++m_sleepFrames >= CLOTH_SLEEP_FRAME_COUNT)
-                {
-                    // Zero every velocity for a clean rest state; the next
-                    // frame's early-out is what skips the dispatches.
-                    m_sleeping = true;
-                    glClearNamedBufferData(m_velocitiesSSBO, GL_RGBA32F, GL_RGBA,
-                                           GL_FLOAT, nullptr);
-                }
+                m_sleepFrames = 0;  // A frame went unjudged: the run is broken.
             }
             else
             {
-                m_sleepFrames = 0;
+                const GLuint copy = m_sleepStatsCopy[slot];
+                const auto* stats = static_cast<const glm::vec4*>(
+                    glMapNamedBufferRange(copy, 0, sizeof(glm::vec4), GL_MAP_READ_BIT));
+                if (stats == nullptr)
+                {
+                    m_sleepFrames = 0;  // As for a failed wait.
+                }
+                else
+                {
+                    const glm::vec4 sums = *stats;
+                    glUnmapNamedBuffer(copy);
+                    judgeSleep(sums, m_sleepStatsGust[slot]);
+                }
             }
         }
+        // Once asleep, the copies still queued are dropped unread.
+        glDeleteSync(fence);
+        fence = nullptr;
+        return true;
+    });
+}
+
+void GpuClothSimulator::judgeSleep(const glm::vec4& stats, float gust)
+{
+    if (!(stats.z > 0.0f)) return;  // An all-pinned cloth never sleeps, as on the CPU.
+
+    const float avgKE = stats.y / stats.z;
+    if (!(avgKE < m_config.sleepThreshold && gust < 0.05f))
+    {
+        m_sleepFrames = 0;
+        return;
     }
+    // The sums are a frame or more old; like the CPU, sleep only while the
+    // wind is calm now, too.
+    if (++m_sleepFrames >= CLOTH_SLEEP_FRAME_COUNT && m_windModel.gustCurrent() < 0.05f)
+    {
+        // Zero every velocity for a clean rest state; the next frame's
+        // early-out is what skips the dispatches. A cloth that wakes starts
+        // counting afresh.
+        m_sleeping = true;
+        glClearNamedBufferData(m_velocitiesSSBO, GL_RGBA32F, GL_RGBA, GL_FLOAT, nullptr);
+    }
+}
+
+void GpuClothSimulator::discardQueuedSleepStatistics()
+{
+    for (GLsync& fence : m_sleepStatsFence)
+    {
+        if (fence != nullptr)
+        {
+            glDeleteSync(fence);
+            fence = nullptr;
+        }
+    }
+    m_sleepStatsQueue.clear();
 }
 
 void GpuClothSimulator::dispatchVelocityStats()
@@ -1164,6 +1248,7 @@ void GpuClothSimulator::reset()
     // Clear sleep state, as ClothSimulator::reset does.
     m_sleeping    = false;
     m_sleepFrames = 0;
+    discardQueuedSleepStatistics();
 }
 
 void GpuClothSimulator::captureRestPositions()
@@ -1341,6 +1426,15 @@ void GpuClothSimulator::createBuffers()
     m_velocityStatsSSBO.create();
     glNamedBufferStorage(m_velocityStatsSSBO, sizeof(glm::vec4), &zeroStats,
                          GL_DYNAMIC_STORAGE_BIT);
+    // Host-readable, as the renderer's auto-exposure read-back buffers: read
+    // from video memory, a driver would queue a GPU copy behind this frame's
+    // work and wait for it.
+    for (GlBuffer& copy : m_sleepStatsCopy)
+    {
+        copy.create();
+        glNamedBufferStorage(copy, sizeof(glm::vec4), &zeroStats,
+                             GL_MAP_READ_BIT | GL_CLIENT_STORAGE_BIT);
+    }
 }
 
 void GpuClothSimulator::destroyBuffers()
@@ -1359,6 +1453,11 @@ void GpuClothSimulator::destroyBuffers()
     m_triangleTurbSSBO.reset();
     m_restPositionsSSBO.reset();
     m_velocityStatsSSBO.reset();
+    discardQueuedSleepStatistics();
+    for (GlBuffer& copy : m_sleepStatsCopy)
+    {
+        copy.reset();
+    }
     m_initialized = false;
     m_particleCount = 0;
     m_gridW = m_gridH = 0;

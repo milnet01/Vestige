@@ -39,6 +39,11 @@ may change any interface without notice.
   card**: they always fell back to the CPU before. If the card's cloth
   shaders fail to load, the cloth runs on the CPU instead of freezing
   (3D_E-1080, C-032).
+- **A cloth on the graphics card no longer makes each step wait for the
+  card**: its rest check and its wind turbulence stay on the card. A
+  step with the card busy took 12-13 ms and now takes 0.3-0.5 ms
+  (3D_E-1229, U-P18-4). Drawing such a cloth still copies its shape
+  back each frame (3D_E-1405).
 
 ### 2026-12-12 Fixed — audio review findings (review 2026-12-03, batch 8)
 
