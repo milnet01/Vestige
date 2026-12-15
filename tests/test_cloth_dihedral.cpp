@@ -246,3 +246,40 @@ TEST_F(GpuClothDihedralSolveTest, GpuSolverFlattensAFoldEitherWay)
     }
     expectBothFoldsFlatten(result[0], result[1]);
 }
+
+// C-249: the GPU dihedral buffer was made without GL_DYNAMIC_STORAGE_BIT, so
+// setDihedralBendCompliance raised GL_INVALID_OPERATION and the GPU kept the
+// old stiffness while the getter reported the new one. A very soft crease
+// must leave the fold as it is, on both backends.
+TEST(ClothDihedralSolve, CpuSoftComplianceLeavesAFoldAlone)
+{
+    ClothSimulator sim;
+    sim.initialize(bentPairConfig());
+    ASSERT_TRUE(sim.isInitialized());
+    sim.setDihedralBendCompliance(1.0e6f);
+    const FoldResult r = foldOnce(sim, kLift);
+    ASSERT_GT(r.before, 0.1f);
+    EXPECT_GT(r.after, 0.9f * r.before);
+}
+
+TEST_F(GpuClothDihedralSolveTest, GpuSoftComplianceLeavesAFoldAlone)
+{
+    GpuClothSimulator sim;
+    sim.setShaderPath(VESTIGE_SHADER_DIR);
+    sim.initialize(bentPairConfig(), /*seed=*/0);
+    if (!sim.isInitialized() || !sim.hasShaders())
+    {
+        GTEST_SKIP() << "GPU compute pipeline unavailable";
+    }
+    while (glGetError() != GL_NO_ERROR)
+    {
+    }
+    sim.setDihedralBendCompliance(1.0e6f);
+    EXPECT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR))
+        << "the compliance upload was refused";
+
+    const FoldResult r = foldOnce(sim, kLift);
+    ASSERT_GT(r.before, 0.1f);
+    EXPECT_GT(r.after, 0.9f * r.before) << "the GPU kept the old crease stiffness ("
+                                        << r.before << " -> " << r.after << " rad)";
+}

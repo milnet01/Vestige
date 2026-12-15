@@ -11,6 +11,7 @@
 #include "gl_test_fixture.h"
 #include "physics/cloth_backend_factory.h"
 #include "physics/cloth_component.h"
+#include "physics/cloth_presets.h"
 #include "physics/gpu_cloth_simulator.h"
 #include "physics/cloth_simulator.h"  // For ClothConfig
 
@@ -224,4 +225,27 @@ TEST_F(ClothComponentGpuTest, LargeClothFallsBackToTheCpuWhenItsShadersDoNotLoad
         cloth.update(1.0f / 60.0f);
     }
     EXPECT_LT(cloth.getMesh().getLocalBounds().min.y, startMinY - 0.1f);
+}
+
+// C-484: applying a preset set mass, stiffness, damping and wind but left the
+// friction where it was.
+class ClothComponentPresetTest : public ::Vestige::Test::GLTestFixture {};
+
+TEST_F(ClothComponentPresetTest, PresetSetsFriction)
+{
+    ClothConfig cfg;
+    cfg.width = 8;
+    cfg.height = 8;
+    cfg.spacing = 0.1f;
+    ClothComponent cloth;
+    cloth.setBackendPolicy(ClothBackendPolicy::FORCE_CPU);
+    cloth.initialize(cfg, nullptr);
+    ASSERT_TRUE(cloth.isReady());
+
+    cloth.getSimulator().setFriction(0.9f, 0.8f);
+    cloth.applyPreset(ClothPresetType::BANNER);
+
+    const ClothPresetConfig banner = ClothPresets::banner();
+    EXPECT_FLOAT_EQ(cloth.getSimulator().getStaticFriction(), banner.staticFriction);
+    EXPECT_FLOAT_EQ(cloth.getSimulator().getKineticFriction(), banner.kineticFriction);
 }

@@ -184,8 +184,8 @@ struct GpuLraConstraint
 /// @brief Builds LRA constraints from a particle set + pin set.
 ///
 /// For each unpinned particle, finds the nearest pinned particle and emits an
-/// LRA tether equal to their current Euclidean distance. Returns no-op if the
-/// pin set is empty.
+/// LRA tether equal to their current Euclidean distance; an exact tie goes to
+/// the lower pin index. Returns no-op if the pin set is empty.
 void generateLraConstraints(
     const std::vector<glm::vec3>& positions,
     const std::vector<uint32_t>& pinIndices,

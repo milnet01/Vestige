@@ -56,9 +56,14 @@ public:
     /// @brief The bodies built by the last rebuild.
     const std::vector<JPH::BodyID>& bodies() const { return m_bodies; }
 
+    /// @brief Boxes the last rebuild could not add (the world's body limit
+    ///        was reached); they have no body and are not in bodies().
+    size_t failedCount() const { return m_failedCount; }
+
 private:
     ColliderSync m_sync;
     std::vector<JPH::BodyID> m_bodies;
+    size_t m_failedCount = 0;
 };
 
 } // namespace Vestige

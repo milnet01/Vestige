@@ -37,7 +37,12 @@ void ClothWindModel::setWind(const glm::vec3& direction, float strength)
 {
     const float len = glm::length(direction);
     m_direction = (len > 0.0f) ? direction / len : glm::vec3(0.0f);
-    m_strength = strength;
+    // A NaN passes the "no wind" test (NaN <= 0 is false) and would poison
+    // every wind velocity, so a non-finite strength keeps the old one.
+    if (std::isfinite(strength))
+    {
+        m_strength = std::max(0.0f, strength);
+    }
 }
 
 void ClothWindModel::setDragCoefficient(float drag)

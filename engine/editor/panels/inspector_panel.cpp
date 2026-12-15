@@ -2631,6 +2631,7 @@ void InspectorPanel::drawClothComponent(Entity& entity)
                 sim.setBendCompliance(presetCfg.solver.bendCompliance);
                 sim.setDamping(presetCfg.solver.damping);
                 sim.setDragCoefficient(presetCfg.dragCoefficient);
+                sim.setFriction(presetCfg.staticFriction, presetCfg.kineticFriction);
                 cloth->setPresetType(ClothPresetType::CUSTOM);
             }
             if (ImGui::IsItemHovered())
@@ -2660,6 +2661,7 @@ void InspectorPanel::drawClothComponent(Entity& entity)
                 sim.setBendCompliance(presetCfg.solver.bendCompliance);
                 sim.setDamping(presetCfg.solver.damping);
                 sim.setDragCoefficient(presetCfg.dragCoefficient);
+                sim.setFriction(presetCfg.staticFriction, presetCfg.kineticFriction);
                 cloth->setPresetType(ClothPresetType::CUSTOM);
             }
             if (ImGui::IsItemHovered())

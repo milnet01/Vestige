@@ -83,8 +83,11 @@ public:
     void destroyBody();
 
     /// @brief Syncs the Jolt body state to/from the entity's transform.
-    /// Dynamic: physics -> entity. Kinematic: entity -> physics.
-    void syncTransform();
+    /// Dynamic: physics -> entity. Kinematic: entity -> physics; with a
+    /// @p deltaTime above 0 on a running world the entity's pose becomes the
+    /// body's target, reached as the frame's physics steps end (so the body
+    /// has the velocity of the move), else the body is placed at once.
+    void syncTransform(float deltaTime = 0.0f);
 
     /// @brief Applies a force (in Newtons) to the body center.
     void addForce(const glm::vec3& force);

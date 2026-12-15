@@ -7,6 +7,8 @@
 
 #include "physics/physics_world.h"
 
+#include <Jolt/Geometry/AABox.h>
+
 namespace Vestige
 {
 
@@ -23,6 +25,9 @@ public:
     ///        DebugDraw. The caller's DebugDraw::flush draws them, with the
     ///        editor's other overlays and against scene depth.
     void draw(const PhysicsWorld& world);
+
+    /// @brief The world-space box drawn for @a bodyId.
+    static JPH::AABox bodyBox(const JPH::BodyInterface& bodyInterface, JPH::BodyID bodyId);
 
     /// @brief Toggles debug visualization on/off.
     void setEnabled(bool enabled) { m_enabled = enabled; }

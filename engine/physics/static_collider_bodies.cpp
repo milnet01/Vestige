@@ -80,6 +80,7 @@ void StaticColliderBodies::rebuild(PhysicsWorld& world, const std::vector<AABB>&
 {
     m_sync.markBuilt(hashColliders(colliders, tags));
     clear(world);
+    m_failedCount = 0;
 
     for (size_t i = 0; i < colliders.size(); ++i)
     {
@@ -95,6 +96,11 @@ void StaticColliderBodies::rebuild(PhysicsWorld& world, const std::vector<AABB>&
         JPH::BoxShape* const shape = new JPH::BoxShape(
             JPH::Vec3(halfExtents.x, halfExtents.y, halfExtents.z));
         const JPH::BodyID id = world.createStaticBody(shape, box.getCenter());
+        if (id.IsInvalid())
+        {
+            ++m_failedCount;  // The world logged why (its body limit).
+            continue;
+        }
         if (i < tags.size())
         {
             world.setBodyTags(id, tags[i].entity, tags[i].material);

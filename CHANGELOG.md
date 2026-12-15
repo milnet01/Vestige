@@ -44,6 +44,20 @@ may change any interface without notice.
   step with the card busy took 12-13 ms and now takes 0.3-0.5 ms
   (3D_E-1229, U-P18-4). Drawing such a cloth still copies its shape
   back each frame (3D_E-1405).
+- **Objects the game moves (kinematic bodies) now push and carry loose
+  objects** they touch, and end each frame where they were sent at any
+  frame rate; before, they jumped to each new place (3D_E-1281, C-251).
+- **Fabric presets set the cloth's grip on surfaces**, and changing a
+  GPU cloth's bend stiffness while it runs now takes effect (3D_E-1281,
+  3D_E-1282, C-249, C-484).
+- **The physics debug view draws the right box** around a turned body or
+  an off-centre shape, and shows bodies at rest (3D_E-1282, C-488).
+- **A large cloth pinned along one edge sets up far faster**: a 128x128
+  cloth took 9.9 s, now 0.22 s (3D_E-1281, C-294).
+- **Bad physics settings are refused or reported** instead of freezing
+  or corrupting the simulation: a zero or invalid time step, an invalid
+  frame time, invalid cloth stiffness or wind, an empty ray direction, a
+  full body list, and too-small shapes (3D_E-1281, 3D_E-1282).
 
 ### 2026-12-12 Fixed — audio review findings (review 2026-12-03, batch 8)
 

@@ -2,18 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 /// @file gpu_cloth_simulator.h
-/// @brief GPU compute-shader backend for cloth simulation (Phase 9B skeleton).
+/// @brief GPU compute-shader backend for cloth simulation (Phase 9B).
 ///
-/// Implements `IClothSolverBackend` using SSBOs for particle state. The
-/// per-substep work (force accumulation, integration, constraint solving,
-/// collision, normal recomputation) lands incrementally over Steps 3–9 of
-/// the Phase 9B GPU cloth pipeline — see `docs/phases/phase_09b_gpu_cloth_design.md`.
-///
-/// **Step 2 scope:** SSBO allocation + teardown only. `simulate()` is a no-op.
-/// `getPositions()` / `getNormals()` return a CPU mirror that holds the
-/// initial grid state (the skeleton does not move particles). Future steps
-/// will dispatch compute shaders and switch the mirror to a lazy GPU→CPU
-/// readback per the design doc.
+/// Implements `IClothSolverBackend` using SSBOs for particle state.
+/// `simulate()` runs each substep's work (wind, integration, constraint
+/// solving, collision, tethers, velocity) as compute passes, then the
+/// normals once per frame — see `docs/phases/phase_09b_gpu_cloth_design.md`.
+/// `getPositions()` / `getNormals()` return a CPU mirror that is read back
+/// from the GPU lazily, when it is stale.
 ///
 /// **Context requirement:** `initialize()` and the destructor MUST run with
 /// a current OpenGL 4.5 context. `isSupported()` is the no-context-safe probe
@@ -195,6 +191,8 @@ public:
 
     /// @brief Number of LRA constraints currently active.
     uint32_t getLraCount() const { return m_lraCount; }
+    /// @brief The LRA tethers the last rebuildLRA() built.
+    const std::vector<GpuLraConstraint>& getLraConstraints() const { return m_lras; }
 
     // -- Collider mutators (Step 7) --
 

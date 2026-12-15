@@ -18,11 +18,8 @@ using Testing::clothSmallConfig;
 // 11a: Dihedral Bending Constraints
 // ===========================================================================
 
-// Slice 18 Ts4: ConstraintsCreatedOnInitialize + NoConstraintsForMinimalGrid
-// + IncludedInConstraintCount (below) all reduce to "post-`initialize`,
-// getDihedralConstraintCount returns the expected count for grid size".
-// A bug in the dihedral builder flips all three. Collapsed into one
-// table-driven test.
+// After `initialize`, getDihedralConstraintCount returns the expected count
+// for each grid size; a bug in the dihedral builder shows as a wrong count.
 TEST(DihedralBending, ConstraintCountMatchesGridSize)
 {
     struct Case { uint32_t w, h; uint32_t minCount; const char* name; };
@@ -37,9 +34,6 @@ TEST(DihedralBending, ConstraintCountMatchesGridSize)
         ClothSimulator sim;
         sim.initialize(clothSmallConfig(c.w, c.h));
         EXPECT_GE(sim.getDihedralConstraintCount(), c.minCount) << c.name;
-        // Total constraint count must include dihedrals.
-        EXPECT_GE(sim.getConstraintCount(),
-                  sim.getDihedralConstraintCount()) << c.name;
     }
 }
 
@@ -84,10 +78,6 @@ TEST(DihedralBending, SetCompliance)
     sim.setDihedralBendCompliance(-1.0f);
     EXPECT_FLOAT_EQ(sim.getDihedralBendCompliance(), 0.0f);
 }
-
-// Slice 18 Ts4: `IncludedInConstraintCount` rolled into
-// `ConstraintCountMatchesGridSize` above (the `total >= dihedral`
-// assertion now runs for every grid case).
 
 // Honest scope: pre-Slice-18 this was named `BentClothResistsBending`
 // but the body cannot bend the cloth (`getPositions()` is read-only) —

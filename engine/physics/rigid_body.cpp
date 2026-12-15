@@ -88,15 +88,28 @@ void RigidBody::createBody(PhysicsWorld& world)
     switch (shapeType)
     {
     case CollisionShapeType::BOX:
-        if (shapeSize.x < 0.05f || shapeSize.y < 0.05f || shapeSize.z < 0.05f) return;
+        if (shapeSize.x < 0.05f || shapeSize.y < 0.05f || shapeSize.z < 0.05f)
+        {
+            Logger::warning("RigidBody: no body created; each box half-extent must be at least 0.05 m");
+            return;
+        }
         shape = new JPH::BoxShape(JPH::Vec3(shapeSize.x, shapeSize.y, shapeSize.z));
         break;
     case CollisionShapeType::SPHERE:
-        if (shapeSize.x <= 0.0f) return;
+        if (shapeSize.x <= 0.0f)
+        {
+            Logger::warning("RigidBody: no body created; the sphere radius must be positive");
+            return;
+        }
         shape = new JPH::SphereShape(shapeSize.x);
         break;
     case CollisionShapeType::CAPSULE:
-        if (shapeSize.x <= 0.0f || shapeSize.y <= 0.0f) return;  // radius, halfHeight
+        if (shapeSize.x <= 0.0f || shapeSize.y <= 0.0f)  // radius, halfHeight
+        {
+            Logger::warning("RigidBody: no body created; the capsule radius and half-height "
+                            "must be positive");
+            return;
+        }
         shape = new JPH::CapsuleShape(shapeSize.y, shapeSize.x);
         break;
     case CollisionShapeType::CONVEX_HULL:
@@ -208,7 +221,7 @@ void RigidBody::destroyBody()
     m_world = nullptr;
 }
 
-void RigidBody::syncTransform()
+void RigidBody::syncTransform(float deltaTime)
 {
     if (!m_world || !hasBody())
     {
@@ -285,7 +298,17 @@ void RigidBody::syncTransform()
         // degrees applied X, Y, Z; reading it as radians turned a kinematic
         // body about 57x too little (lane-07 lead rigid_body.cpp:210).
         const glm::mat4 world = owner->getWorldMatrix();
-        m_world->setBodyTransform(m_bodyId, glm::vec3(world[3]), rotationOf(world));
+        if (deltaTime > 0.0f && !m_world->isPaused())
+        {
+            // Moved, not teleported: the world moves the body here over this
+            // frame's physics steps, with the velocity of the move, so it
+            // carries and pushes the dynamic bodies it touches.
+            m_world->setKinematicTarget(m_bodyId, glm::vec3(world[3]), rotationOf(world));
+        }
+        else
+        {
+            m_world->setBodyTransform(m_bodyId, glm::vec3(world[3]), rotationOf(world));
+        }
     }
     // Static bodies: no sync needed
 }
@@ -320,9 +343,9 @@ void RigidBody::setCollisionMesh(const glm::vec3* positions, size_t vertexCount,
     }
 }
 
-void RigidBody::update(float /*deltaTime*/)
+void RigidBody::update(float deltaTime)
 {
-    syncTransform();
+    syncTransform(deltaTime);
 }
 
 std::unique_ptr<Component> RigidBody::clone() const

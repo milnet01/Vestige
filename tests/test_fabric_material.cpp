@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include "physics/fabric_material.h"
+#include "physics/cloth_presets.h"
 #include "physics/cloth_simulator.h"
 #include "physics/rigid_body.h"
 #include "physics/physics_world.h"
@@ -467,4 +468,29 @@ TEST(CollisionShapes, ClonePreservesCollisionData)
     EXPECT_EQ(rbClone->shapeType, CollisionShapeType::CONVEX_HULL);
     EXPECT_EQ(rbClone->collisionVertices.size(), 4u);
     EXPECT_EQ(rbClone->collisionIndices.size(), 6u);
+}
+
+// C-484: the fabric's friction never reached the preset (it had no friction
+// field), so choosing a fabric never changed how it slides on colliders.
+TEST(FabricPresetConversion, FrictionCarriesIntoThePreset)
+{
+    for (int i = 0; i < FabricDatabase::getCount(); ++i)
+    {
+        const auto type = static_cast<FabricType>(i);
+        const FabricMaterial& mat = FabricDatabase::get(type);
+        const ClothPresetConfig preset = FabricDatabase::toPresetConfig(type);
+        EXPECT_FLOAT_EQ(preset.staticFriction, mat.friction) << mat.name;
+        EXPECT_FLOAT_EQ(preset.kineticFriction, mat.friction * kClothKineticFrictionRatio)
+            << mat.name;
+    }
+}
+
+// The named presets keep the solvers' own friction, so applying one changes
+// nothing about sliding for the cloths built from them.
+TEST(FabricPresetConversion, PresetDefaultFrictionMatchesTheSolver)
+{
+    const ClothPresetConfig preset;
+    ClothSimulator sim;
+    EXPECT_FLOAT_EQ(preset.staticFriction, sim.getStaticFriction());
+    EXPECT_FLOAT_EQ(preset.kineticFriction, sim.getKineticFriction());
 }

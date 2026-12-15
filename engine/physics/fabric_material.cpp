@@ -107,6 +107,7 @@ ClothPresetConfig FabricDatabase::toPresetConfig(FabricType type)
     // Typical grid: 20x20 particles at 0.1m spacing = 2m x 2m = 4m^2
     // Divide by ~5000 to get per-particle mass that feels right.
     // This matches existing presets: linenCurtain(120 GSM) → 0.02, heavyDrape → 0.10.
+    // TODO: revisit via Formula Workbench (hand-picked divisor; no reference data).
     preset.solver.particleMass = std::max(0.005f, mat.densityGSM / 5000.0f);
 
     // Compliance values from material directly
@@ -153,6 +154,8 @@ ClothPresetConfig FabricDatabase::toPresetConfig(FabricType type)
     }
 
     preset.dragCoefficient = mat.dragCoefficient;
+    preset.staticFriction = mat.friction;
+    preset.kineticFriction = mat.friction * kClothKineticFrictionRatio;
 
     return preset;
 }

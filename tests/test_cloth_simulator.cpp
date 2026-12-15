@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <limits>
 
@@ -1183,4 +1184,136 @@ TEST(ClothSimulator, ColliderCountsAreCappedAtTheGpuLimits)
     EXPECT_EQ(sim.getPlaneColliderCount(), 16u);
     EXPECT_LE(sim.getCylinderColliderCount(), 32u);
     EXPECT_LE(sim.getBoxColliderCount(), 32u);
+}
+
+// ---------------------------------------------------------------------------
+// Review 2026-12-03 (C-475, C-478, C-479, C-294)
+// ---------------------------------------------------------------------------
+
+// C-475: only the setters clamped compliance. A negative one from the config
+// made the XPBD denominator shrink or flip sign, so the cloth could explode.
+TEST(ClothSimulator, NegativeConfigComplianceIsClampedToZero)
+{
+    ClothConfig cfg = clothSmallConfig();
+    cfg.stretchCompliance = -1.0f;
+    cfg.shearCompliance = -2.0f;
+    cfg.bendCompliance = -3.0f;
+    ClothSimulator sim;
+    sim.initialize(cfg);
+    ASSERT_TRUE(sim.isInitialized());
+    EXPECT_EQ(sim.getConfig().stretchCompliance, 0.0f);
+    EXPECT_EQ(sim.getConfig().shearCompliance, 0.0f);
+    EXPECT_EQ(sim.getConfig().bendCompliance, 0.0f);
+}
+
+// C-475: a non-finite compliance is refused, as a non-finite mass is (Cl8).
+TEST(ClothSimulator, NonFiniteConfigComplianceRefusesInitialization)
+{
+    const float bad[] = {std::numeric_limits<float>::quiet_NaN(),
+                         std::numeric_limits<float>::infinity()};
+    for (int field = 0; field < 3; ++field)
+    {
+        for (float value : bad)
+        {
+            ClothConfig cfg = clothSmallConfig();
+            float* target[] = {&cfg.stretchCompliance, &cfg.shearCompliance, &cfg.bendCompliance};
+            *target[field] = value;
+            ClothSimulator sim;
+            sim.initialize(cfg);
+            EXPECT_FALSE(sim.isInitialized()) << "field " << field << " = " << value;
+        }
+    }
+}
+
+// C-478: a cylinder with a zero, negative or NaN size was kept with size 0,
+// and the collision margin then pushed cloth away from an invisible line.
+TEST(ClothSimulator, CylinderWithoutPositiveFiniteSizeIsDropped)
+{
+    ClothSimulator sim;
+    sim.initialize(clothSmallConfig());
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const glm::vec3 base(0.0f);
+    sim.addCylinderCollider(base, 0.0f, 1.0f);
+    sim.addCylinderCollider(base, -1.0f, 1.0f);
+    sim.addCylinderCollider(base, nan, 1.0f);
+    sim.addCylinderCollider(base, inf, 1.0f);
+    sim.addCylinderCollider(base, 0.5f, 0.0f);
+    sim.addCylinderCollider(base, 0.5f, -1.0f);
+    sim.addCylinderCollider(base, 0.5f, nan);
+    EXPECT_EQ(sim.getCylinderColliderCount(), 0u);
+
+    sim.addCylinderCollider(base, 0.5f, 2.0f);
+    EXPECT_EQ(sim.getCylinderColliderCount(), 1u);
+}
+
+// C-479: the interface documents stretch + shear + bend, and the GPU backend
+// counts only those, but the CPU added the dihedrals, so the inspector showed
+// a different number for the same cloth on each backend.
+TEST(ClothSimulator, ConstraintCountIsDistanceConstraintsOnly)
+{
+    ClothSimulator sim;
+    sim.initialize(clothSmallConfig(4, 4));
+    ASSERT_GT(sim.getDihedralConstraintCount(), 0u);
+    // 4x4: stretch 2*4*3 = 24, shear 2*3*3 = 18, bend 2*4*2 = 16.
+    EXPECT_EQ(sim.getConstraintCount(), 58u);
+}
+
+// C-294: tethers for particles far from every pin (past the ring search's
+// reach) still go to the nearest pin, a tie to the lowest pin index.
+TEST(ClothSimulator, LraFarFromEveryPinMatchesBruteForce)
+{
+    ClothConfig cfg = clothSmallConfig(6, 6);
+    ClothSimulator sim;
+    sim.initialize(cfg);
+    ASSERT_TRUE(sim.isInitialized());
+    // Two pins at one far point (a tie), pinned high index first, and a third
+    // further out: about 15 search rings from the grid.
+    const glm::vec3 far(60.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(sim.pinParticle(7, far));
+    ASSERT_TRUE(sim.pinParticle(3, far));
+    ASSERT_TRUE(sim.pinParticle(30, glm::vec3(0.0f, 0.0f, -90.0f)));
+    sim.rebuildLRA();
+
+    const glm::vec3* p = sim.getPositions();
+    const uint32_t pins[] = {3u, 7u, 30u};
+    const auto& lras = sim.getLraConstraints();
+    ASSERT_EQ(lras.size(), 33u);
+    for (const auto& lra : lras)
+    {
+        float best = std::numeric_limits<float>::max();
+        uint32_t bestPin = 0;
+        for (uint32_t pin : pins)  // Ascending, so a tie keeps the lowest.
+        {
+            const glm::vec3 d = p[lra.particleIndex] - p[pin];
+            if (glm::dot(d, d) < best)
+            {
+                best = glm::dot(d, d);
+                bestPin = pin;
+            }
+        }
+        EXPECT_EQ(lra.pinIndex, bestPin) << "particle " << lra.particleIndex;
+        EXPECT_FLOAT_EQ(lra.maxDistance, std::sqrt(best)) << "particle " << lra.particleIndex;
+    }
+}
+
+// C-294: the old search walked every cell of each ring's cube, so its cost grew
+// as the fourth power of the distance to the nearest pin. 50 rings out it took
+// seconds per rebuild; the bounded search takes milliseconds. The bound is
+// loose so a slow or busy machine still passes.
+TEST(ClothSimulator, LraSearchFarFromEveryPinStaysCheap)
+{
+    ClothSimulator sim;
+    sim.initialize(clothSmallConfig(4, 4));
+    ASSERT_TRUE(sim.isInitialized());
+    // Cells are 4x the 1 m spacing, so 200 m is 50 rings from the grid.
+    ASSERT_TRUE(sim.pinParticle(0, glm::vec3(200.0f, 0.0f, 0.0f)));
+
+    const auto start = std::chrono::steady_clock::now();
+    sim.rebuildLRA();
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+
+    EXPECT_EQ(sim.getLraConstraints().size(), 15u);
+    EXPECT_LT(seconds, 1.0) << "the tether search walked far past the nearest pin";
 }

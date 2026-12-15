@@ -29,6 +29,21 @@ static float fastInvSqrt(float x)
     return x;
 }
 
+bool sanitizeClothCompliances(ClothConfig& config)
+{
+    float* const compliances[] = {&config.stretchCompliance, &config.shearCompliance,
+                                  &config.bendCompliance};
+    for (float* c : compliances)
+    {
+        if (!std::isfinite(*c))
+        {
+            return false;
+        }
+        *c = std::max(0.0f, *c);
+    }
+    return true;
+}
+
 void ClothSimulator::initialize(const ClothConfig& config, uint32_t seed)
 {
     m_config = config;
@@ -70,6 +85,13 @@ void ClothSimulator::initialize(const ClothConfig& config, uint32_t seed)
         !std::isfinite(config.gravity.x)    ||
         !std::isfinite(config.gravity.y)    ||
         !std::isfinite(config.gravity.z))
+    {
+        m_initialized = false;
+        return;
+    }
+
+    // A negative compliance makes the XPBD denominator shrink or flip sign.
+    if (!sanitizeClothCompliances(m_config))
     {
         m_initialized = false;
         return;
@@ -162,37 +184,37 @@ void ClothSimulator::initialize(const ClothConfig& config, uint32_t seed)
             if (x + 1 < m_gridW)
             {
                 addConstraint(m_stretchConstraints, idx, idx + 1,
-                              m_positions, config.stretchCompliance);
+                              m_positions, m_config.stretchCompliance);
             }
             // Structural: down neighbor
             if (z + 1 < m_gridH)
             {
                 addConstraint(m_stretchConstraints, idx, idx + m_gridW,
-                              m_positions, config.stretchCompliance);
+                              m_positions, m_config.stretchCompliance);
             }
             // Shear: diagonal down-right
             if (x + 1 < m_gridW && z + 1 < m_gridH)
             {
                 addConstraint(m_shearConstraints, idx, idx + m_gridW + 1,
-                              m_positions, config.shearCompliance);
+                              m_positions, m_config.shearCompliance);
             }
             // Shear: diagonal down-left
             if (x > 0 && z + 1 < m_gridH)
             {
                 addConstraint(m_shearConstraints, idx, idx + m_gridW - 1,
-                              m_positions, config.shearCompliance);
+                              m_positions, m_config.shearCompliance);
             }
             // Bend: skip-one right
             if (x + 2 < m_gridW)
             {
                 addConstraint(m_bendConstraints, idx, idx + 2,
-                              m_positions, config.bendCompliance);
+                              m_positions, m_config.bendCompliance);
             }
             // Bend: skip-one down
             if (z + 2 < m_gridH)
             {
                 addConstraint(m_bendConstraints, idx, idx + 2 * m_gridW,
-                              m_positions, config.bendCompliance);
+                              m_positions, m_config.bendCompliance);
             }
         }
     }
@@ -389,10 +411,7 @@ void ClothSimulator::simulate(float deltaTime)
             float restBlend = 1.0f - m_windModel.gustCurrent();
             if (restBlend > 0.01f && !m_lraConstraints.empty())
             {
-                // Blend factor per substep. Keep small so wind can still
-                // displace the cloth noticeably. At the default 10 substeps/frame,
-                // 0.015 per substep ≈ 14% correction toward rest per frame.
-                float blend = 0.015f * restBlend;
+                float blend = kClothRestBlendPerSubstep * restBlend;
                 for (uint32_t i = 0; i < count; ++i)
                 {
                     if (m_inverseMasses[i] <= 0.0f) continue;
@@ -635,12 +654,18 @@ void ClothSimulator::clearPlaneColliders()
 
 void ClothSimulator::addCylinderCollider(const glm::vec3& base, float radius, float height)
 {
+    // No cylinder unless its size is positive and finite (NaN included), as
+    // addSphereCollider: a zero radius still pushed cloth at the margin.
+    if (!(radius > 0.0f) || !std::isfinite(radius) || !(height > 0.0f) || !std::isfinite(height))
+    {
+        return;
+    }
     if (m_cylinderColliders.size() >= static_cast<size_t>(MAX_CYLINDER_COLLIDERS))
     {
         Logger::warning("[ClothSimulator] cylinder collider cap reached; dropping this one");
         return;
     }
-    m_cylinderColliders.push_back({base, std::max(0.0f, radius), std::max(0.0f, height)});
+    m_cylinderColliders.push_back({base, radius, height});
 }
 
 void ClothSimulator::clearCylinderColliders()
@@ -847,6 +872,34 @@ void ClothSimulator::buildLRAConstraints()
         uint32_t bestPin   = 0;
         bool     foundAny  = false;
 
+        // Keeps the nearest pin; an exact tie goes to the lower pin index, as
+        // brute force over pins in index order picks.
+        auto consider = [&](uint32_t pinIdx)
+        {
+            const glm::vec3 diff = queryPos - m_positions[pinIdx];
+            const float    d2   = glm::dot(diff, diff);
+            if (d2 < bestDist2 || (d2 == bestDist2 && pinIdx < bestPin))
+            {
+                bestDist2 = d2;
+                bestPin   = pinIdx;
+                foundAny  = true;
+            }
+        };
+        auto visitCell = [&](int dx, int dy, int dz)
+        {
+            const auto it = buckets.find(cellKey({queryCell.x + dx,
+                                                  queryCell.y + dy,
+                                                  queryCell.z + dz}));
+            if (it == buckets.end())
+            {
+                return;
+            }
+            for (uint32_t pinIdx : it->second)
+            {
+                consider(pinIdx);
+            }
+        };
+
         // Concentric Chebyshev-ring expansion. After processing ring r, any
         // pin in ring (r+1) or beyond is at least `r * cellSize` away from
         // the query (the closest possible point in a cell at Chebyshev
@@ -854,44 +907,40 @@ void ClothSimulator::buildLRAConstraints()
         // boundary of its own cell). Stop once that lower bound exceeds the
         // current best; a pin exactly at it may tie, so equal keeps going.
         //
-        // The hard cap on ring index defends against pathological inputs
-        // (huge cell spread); the early-exit triggers within a few rings on
-        // any realistic cloth.
-        constexpr int kMaxRing = 4096;
-        for (int r = 0; r < kMaxRing; ++r)
+        // Ring r's shell is the six faces of its cube, about 24 r^2 cells,
+        // so the search grows as the cube of the distance to the nearest pin.
+        // A particle that far from every pin is cheaper to tether by brute
+        // force over the pins, which also bounds the search on any input
+        // (measured, 3D_E-1281 C-294: a 128x128 cloth pinned along one edge
+        // rebuilt in 9.9 s walking whole cubes, 0.22 s this way).
+        constexpr int kMaxRing = 8;
+        bool searched = false;
+        for (int r = 0; r <= kMaxRing; ++r)
         {
-            // Iterate the shell of cells at Chebyshev distance == r.
-            for (int dz = -r; dz <= r; ++dz)
+            // Faces at dz = -r and dz = +r ...
+            for (int dy = -r; dy <= r; ++dy)
             {
-                for (int dy = -r; dy <= r; ++dy)
+                for (int dx = -r; dx <= r; ++dx)
                 {
-                    for (int dx = -r; dx <= r; ++dx)
+                    visitCell(dx, dy, -r);
+                    if (r > 0)
                     {
-                        // Skip interior — those cells were processed in an earlier ring.
-                        const int ax = std::abs(dx);
-                        const int ay = std::abs(dy);
-                        const int az = std::abs(dz);
-                        if (std::max({ax, ay, az}) != r) continue;
-
-                        const auto it = buckets.find(cellKey({queryCell.x + dx,
-                                                              queryCell.y + dy,
-                                                              queryCell.z + dz}));
-                        if (it == buckets.end()) continue;
-
-                        for (uint32_t pinIdx : it->second)
-                        {
-                            const glm::vec3 diff = queryPos - m_positions[pinIdx];
-                            const float    d2   = glm::dot(diff, diff);
-                            // An exact tie goes to the lower pin index, as
-                            // brute force over pins in index order picks.
-                            if (d2 < bestDist2 || (d2 == bestDist2 && pinIdx < bestPin))
-                            {
-                                bestDist2 = d2;
-                                bestPin   = pinIdx;
-                                foundAny  = true;
-                            }
-                        }
+                        visitCell(dx, dy, r);
                     }
+                }
+            }
+            // ... then the rest of the shell, between them.
+            for (int dz = -r + 1; dz <= r - 1; ++dz)
+            {
+                for (int dx = -r; dx <= r; ++dx)
+                {
+                    visitCell(dx, -r, dz);
+                    visitCell(dx, r, dz);
+                }
+                for (int dy = -r + 1; dy <= r - 1; ++dy)
+                {
+                    visitCell(-r, dy, dz);
+                    visitCell(r, dy, dz);
                 }
             }
 
@@ -901,26 +950,18 @@ void ClothSimulator::buildLRAConstraints()
                 const float outerLower = static_cast<float>(r) * cellSize;
                 if (outerLower * outerLower > bestDist2)
                 {
+                    searched = true;
                     break;
                 }
             }
         }
 
-        if (!foundAny)
+        if (!searched)
         {
-            // Defensive fallback — should be unreachable because pinCount > 0
-            // at this point and ring-expansion is unbounded by problem size.
-            // If hit, fall back to brute force so the constraint is correct
-            // rather than missing.
+            // Past the last ring a nearer pin may still lie further out.
             for (const auto& pin : m_pinConstraints)
             {
-                const glm::vec3 diff = queryPos - m_positions[pin.index];
-                const float    d2   = glm::dot(diff, diff);
-                if (d2 < bestDist2)
-                {
-                    bestDist2 = d2;
-                    bestPin   = pin.index;
-                }
+                consider(pin.index);
             }
         }
 
@@ -1011,8 +1052,7 @@ uint32_t ClothSimulator::getConstraintCount() const
 {
     return static_cast<uint32_t>(m_stretchConstraints.size()
                                   + m_shearConstraints.size()
-                                  + m_bendConstraints.size()
-                                  + m_dihedralConstraints.size());
+                                  + m_bendConstraints.size());
 }
 
 uint32_t ClothSimulator::getDihedralConstraintCount() const
@@ -1138,28 +1178,27 @@ void ClothSimulator::solveDistanceConstraint(DistanceConstraint& c,
     float constraint = dist - c.restLength;
     glm::vec3 gradient = diff / dist;
 
-    // XPBD with Rayleigh damping (Macklin et al. 2016, Section 3.5)
-    // α̃ = compliance / dt²
+    // XPBD with constraint damping (Macklin et al. 2016, "XPBD", eq. 26):
+    // α̃ = compliance / dt², β̃ = β dt², γ = α̃ β̃ / dt, and
+    // Δλ = -(C + α̃ λ + γ ∇C·(x - x_prev)) / ((1 + γ) (w0 + w1) + α̃),
+    // with λ = 0 (reset every substep in the small-steps approach).
     float dtSub2 = dtSub * dtSub;
     float alphaTilde = compliance / dtSub2;
 
-    // β̃ = damping_coeff * dt²  (Rayleigh damping parameter)
-    // γ = α̃ * β̃ / dt  — velocity-dependent damping integrated into the constraint
-    // This damps oscillations along each constraint direction, providing physically
-    // motivated energy dissipation that helps cloth settle to rest naturally.
+    // At β = 3e-7 and the shipped substep, γ is many orders of magnitude
+    // below 1, so this term does not visibly damp: the cloth settles through
+    // the per-substep velocity damping (step 7 of simulate).
+    // TODO: revisit via Formula Workbench (fit β to reference cloth motion).
     static constexpr float RAYLEIGH_DAMPING = 3.0e-7f;
     float betaTilde = RAYLEIGH_DAMPING * dtSub2;
     float gamma = alphaTilde * betaTilde / dtSub;
 
-    // Velocity along constraint direction (for damping term)
+    // Displacement along the constraint this substep (∇C·(x - x_prev))
     glm::vec3 v0 = p0 - m_prevPositions[c.i0];
     glm::vec3 v1 = p1 - m_prevPositions[c.i1];
-    float dCdt = glm::dot(gradient, v0 - v1);  // Rate of constraint change
+    float dCdt = glm::dot(gradient, v0 - v1);
 
-    // XPBD correction with Rayleigh damping:
-    // Δλ = -(C + α̃ * λ + γ * dC/dt) / (w0 + w1 + α̃ + γ)
-    // We use λ = 0 per-substep (reset each substep in XPBD small-steps approach)
-    float denom = wSum + alphaTilde + gamma;
+    float denom = (1.0f + gamma) * wSum + alphaTilde;
     float deltaLambda = -(constraint + gamma * dCdt) / denom;
 
     p0 += gradient * (w0 * deltaLambda);

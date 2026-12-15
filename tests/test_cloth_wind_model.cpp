@@ -16,6 +16,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 using namespace Vestige;
@@ -209,4 +210,19 @@ TEST(ClothWindModel, ResetZeroesStateButKeepsSeed_Sh4b)
     m.reset();
     EXPECT_FLOAT_EQ(m.elapsed(), 0.0f);
     EXPECT_FLOAT_EQ(m.gustCurrent(), 0.0f);
+}
+
+// C-481: setWind stored the strength unchecked. NaN passed the "no wind"
+// test (NaN <= 0 is false) and would have poisoned every wind velocity.
+TEST(ClothWindModel, NonFiniteStrengthIsIgnoredAndNegativeClampsToZero)
+{
+    ClothWindModel model;
+    const glm::vec3 east(1.0f, 0.0f, 0.0f);
+    model.setWind(east, 3.0f);
+    model.setWind(east, std::numeric_limits<float>::quiet_NaN());
+    EXPECT_EQ(model.windStrength(), 3.0f);
+    model.setWind(east, std::numeric_limits<float>::infinity());
+    EXPECT_EQ(model.windStrength(), 3.0f);
+    model.setWind(east, -2.0f);
+    EXPECT_EQ(model.windStrength(), 0.0f);
 }

@@ -18,7 +18,14 @@ struct ClothPresetConfig
     ClothConfig solver;            ///< Grid, mass, compliance, substeps, damping
     float windStrength = 0.0f;     ///< Default wind strength
     float dragCoefficient = 1.0f;  ///< Aerodynamic drag coefficient
+    float staticFriction = 0.4f;   ///< Collider friction (static); the solvers' default
+    float kineticFriction = 0.3f;  ///< Collider friction (kinetic); the solvers' default
 };
+
+/// @brief Kinetic friction as a share of static friction, for a fabric that
+///        lists one friction coefficient: the solvers' default pair, 0.3 / 0.4.
+// TODO: revisit via Formula Workbench (no fabric reference data for the ratio).
+constexpr float kClothKineticFrictionRatio = 0.75f;
 
 /// @brief Cloth preset type for UI tracking.
 enum class ClothPresetType : uint8_t

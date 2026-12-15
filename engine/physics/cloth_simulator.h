@@ -30,6 +30,13 @@ constexpr uint32_t kMaxClothGridSide = 256;
 ///        collider (Bridson et al.). Both backends cap speed to it.
 constexpr float kClothMaxTravelPerSubstep = 0.015f;
 
+/// @brief The share of the way a tethered cloth particle moves toward its
+///        rest pose each substep in still air (scaled by how calm the wind
+///        is). Small, so wind can still move the cloth: at 10 substeps a
+///        frame it is about 14 % of the way per frame. Both backends use it.
+// TODO: revisit via Formula Workbench (hand-picked; no reference data).
+constexpr float kClothRestBlendPerSubstep = 0.015f;
+
 /// @brief Configuration for cloth simulation.
 struct ClothConfig
 {
@@ -45,6 +52,12 @@ struct ClothConfig
     float sleepThreshold = 0.001f;     ///< Kinetic energy per particle below which cloth sleeps
     glm::vec3 gravity = {0, -9.81f, 0};
 };
+
+/// @brief Checks @p config's stretch, shear and bend compliance for a cloth
+///        solver's initialize(): a negative one becomes 0 (as the setters
+///        clamp), and a non-finite one makes it return false, so the config
+///        is refused.
+bool sanitizeClothCompliances(ClothConfig& config);
 
 /// @brief A sphere collider for cloth collision.
 struct ClothSphereCollider
@@ -287,7 +300,8 @@ public:
     /// @brief Returns the number of pinned particles.
     uint32_t getPinnedCount() const override;
 
-    /// @brief Returns the total number of constraints (stretch + shear + bend + dihedral).
+    /// @brief Returns the number of distance constraints (stretch + shear + bend), as
+    ///        the GPU backend does; getDihedralConstraintCount() counts the dihedrals.
     uint32_t getConstraintCount() const override;
 
     /// @brief Returns the number of dihedral bending constraints.

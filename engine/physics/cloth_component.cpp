@@ -175,6 +175,7 @@ void ClothComponent::applyPreset(ClothPresetType type)
     glm::vec3 windDir = (windLen > 0.001f) ? windVel / windLen : glm::vec3(0.0f, 0.0f, 1.0f);
     m_simulator->setWind(windDir, preset.windStrength);
     m_simulator->setDragCoefficient(preset.dragCoefficient);
+    m_simulator->setFriction(preset.staticFriction, preset.kineticFriction);
 
     m_presetType = type;
 }

@@ -84,6 +84,13 @@ static void joltTraceImpl(const char* fmt, ...)
     Logger::debug(std::string("[Jolt] ") + buffer);
 }
 
+/// @brief A cast direction too short to point anywhere (spec.md: a zero-length
+///        direction misses).
+static bool isZeroDirection(const glm::vec3& direction)
+{
+    return glm::dot(direction, direction) < 1e-12f;
+}
+
 #ifdef JPH_ENABLE_ASSERTS
 static bool joltAssertFailed(const char* expression, const char* message,
                               const char* file, unsigned int line)
@@ -115,6 +122,16 @@ bool PhysicsWorld::initialize(const PhysicsWorldConfig& config)
     {
         Logger::warning("PhysicsWorld already initialized");
         return true;
+    }
+
+    // update() steps while the banked time reaches one step: a step of zero
+    // or less never drains it (an endless loop), and a non-finite one never
+    // steps at all.
+    if (!(config.fixedTimestep > 0.0f) || !std::isfinite(config.fixedTimestep))
+    {
+        Logger::error("PhysicsWorld: refusing a fixed timestep of "
+                      + std::to_string(config.fixedTimestep) + " s; it must be positive and finite");
+        return false;
     }
 
     // Install trace and assert handlers
@@ -208,6 +225,7 @@ void PhysicsWorld::shutdown()
         }
     }
     m_constraints.clear();
+    m_kinematicTargets.clear();
 
     // Remove and destroy all bodies
     JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
@@ -250,6 +268,12 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
     {
         return;
     }
+    // A NaN would poison the banked time for good, and a negative frame time
+    // would hold back the steps of the frames after it.
+    if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+    {
+        return;
+    }
 
     m_accumulator += deltaTime;
 
@@ -260,7 +284,20 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
         m_accumulator = maxAccum;
     }
 
-    while (m_accumulator >= m_fixedTimestep)
+    // Count this frame's steps first, so a kinematic body is moved to its
+    // target over all of them and arrives as they end. A frame with no step
+    // keeps the targets for the next.
+    int steps = 0;
+    for (float banked = m_accumulator; banked >= m_fixedTimestep; banked -= m_fixedTimestep)
+    {
+        ++steps;
+    }
+    if (steps > 0)
+    {
+        applyKinematicTargets(static_cast<float>(steps) * m_fixedTimestep);
+    }
+
+    for (int step = 0; step < steps; ++step)
     {
         m_physicsSystem->Update(m_fixedTimestep, m_collisionSteps,
                                  m_tempAllocator.get(), m_jobSystem.get());
@@ -308,9 +345,7 @@ JPH::BodyID PhysicsWorld::createStaticBody(const JPH::Shape* shape,
         JPH::EMotionType::Static,
         ObjectLayers::STATIC);
 
-    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
-    JPH::BodyID bodyId = bodyInterface.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
-    return bodyId;
+    return addBody(settings, JPH::EActivation::DontActivate, "static");
 }
 
 JPH::BodyID PhysicsWorld::createDynamicBody(const JPH::Shape* shape,
@@ -332,9 +367,7 @@ JPH::BodyID PhysicsWorld::createDynamicBody(const JPH::Shape* shape,
     settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
     settings.mMassPropertiesOverride.mMass = mass;
 
-    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
-    JPH::BodyID bodyId = bodyInterface.CreateAndAddBody(settings, JPH::EActivation::Activate);
-    return bodyId;
+    return addBody(settings, JPH::EActivation::Activate, "dynamic");
 }
 
 JPH::BodyID PhysicsWorld::createKinematicBody(const JPH::Shape* shape,
@@ -348,8 +381,20 @@ JPH::BodyID PhysicsWorld::createKinematicBody(const JPH::Shape* shape,
         JPH::EMotionType::Kinematic,
         ObjectLayers::DYNAMIC);
 
-    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
-    JPH::BodyID bodyId = bodyInterface.CreateAndAddBody(settings, JPH::EActivation::Activate);
+    return addBody(settings, JPH::EActivation::Activate, "kinematic");
+}
+
+JPH::BodyID PhysicsWorld::addBody(const JPH::BodyCreationSettings& settings,
+                                  JPH::EActivation activation, const char* kind)
+{
+    const JPH::BodyID bodyId =
+        m_physicsSystem->GetBodyInterface().CreateAndAddBody(settings, activation);
+    if (bodyId.IsInvalid())
+    {
+        // Jolt's only refusal here: every body slot is taken.
+        Logger::error(std::string("PhysicsWorld: no ") + kind + " body created; the body limit ("
+                      + std::to_string(m_physicsSystem->GetMaxBodies()) + ") is reached");
+    }
     return bodyId;
 }
 
@@ -362,6 +407,7 @@ void PhysicsWorld::destroyBody(JPH::BodyID bodyId)
 
     // Remove any constraints referencing this body before destroying it
     removeConstraintsForBody(bodyId);
+    m_kinematicTargets.erase(bodyId.GetIndexAndSequenceNumber());
 
     JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
     bodyInterface.RemoveBody(bodyId);
@@ -411,9 +457,38 @@ void PhysicsWorld::setBodyTransform(JPH::BodyID bodyId,
                                      const glm::vec3& position,
                                      const glm::quat& rotation)
 {
+    // Placed now, so an older target must not move it again.
+    m_kinematicTargets.erase(bodyId.GetIndexAndSequenceNumber());
     JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
     bodyInterface.SetPositionAndRotation(bodyId, toJolt(position), toJolt(rotation),
                                           JPH::EActivation::Activate);
+}
+
+void PhysicsWorld::setKinematicTarget(JPH::BodyID bodyId,
+                                      const glm::vec3& position,
+                                      const glm::quat& rotation)
+{
+    if (!m_initialized || bodyId.IsInvalid())
+    {
+        return;
+    }
+    m_kinematicTargets[bodyId.GetIndexAndSequenceNumber()] = {bodyId, position, rotation};
+}
+
+void PhysicsWorld::applyKinematicTargets(float duration)
+{
+    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
+    for (const auto& [key, target] : m_kinematicTargets)
+    {
+        bodyInterface.MoveKinematic(target.body, toJolt(target.position),
+                                    toJolt(target.rotation), duration);
+    }
+    m_kinematicTargets.clear();
+}
+
+void PhysicsWorld::warnConstraintRefused(const char* why)
+{
+    Logger::warning(std::string("PhysicsWorld: constraint not created; ") + why);
 }
 
 void PhysicsWorld::holdBodyAt(JPH::BodyID bodyId,
@@ -832,7 +907,8 @@ std::vector<ConstraintHandle> PhysicsWorld::getConstraintHandles() const
 bool PhysicsWorld::rayCast(const glm::vec3& origin, const glm::vec3& direction,
                             JPH::BodyID& outBodyId, float& outFraction) const
 {
-    if (!m_initialized)
+    outBodyId = JPH::BodyID();
+    if (!m_initialized || isZeroDirection(direction))
     {
         return false;
     }
@@ -857,7 +933,8 @@ bool PhysicsWorld::rayCast(const glm::vec3& origin, const glm::vec3& direction,
                             JPH::BodyID& outBodyId, float& outHitDistance,
                             JPH::BodyID ignoreBodyId) const
 {
-    if (!m_initialized || maxDistance <= 0.0f)
+    outBodyId = JPH::BodyID();
+    if (!m_initialized || maxDistance <= 0.0f || isZeroDirection(direction))
     {
         return false;
     }
@@ -893,7 +970,8 @@ bool PhysicsWorld::sphereCast(const glm::vec3& origin,
                                JPH::BodyID& outBodyId, float& outHitDistance,
                                JPH::BodyID ignoreBodyId) const
 {
-    if (!m_initialized || maxDistance <= 0.0f || radius <= 0.0f)
+    outBodyId = JPH::BodyID();
+    if (!m_initialized || maxDistance <= 0.0f || radius <= 0.0f || isZeroDirection(direction))
     {
         return false;
     }

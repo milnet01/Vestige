@@ -27,6 +27,9 @@
 #include "physics/gpu_cloth_simulator.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -1338,4 +1341,226 @@ TEST_F(GpuClothWindTurbulenceParity, GpuTurbulenceMatchesTheCpuWindModel_1229)
         << mismatches << " of " << triCount << " triangles differ; the first, " << first
         << ", is " << (first < triCount ? gpuTurb[first] : 0.0f) << " on the GPU and "
         << (first < triCount ? cpuTurb[first] : 0.0f) << " on the CPU";
+}
+
+// ---------------------------------------------------------------------------
+// Review 2026-12-03 (C-248, C-475, C-485, C-486)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+ClothConfig smallGpuConfig()
+{
+    ClothConfig cfg;
+    cfg.width = 8;
+    cfg.height = 8;
+    cfg.spacing = 0.1f;
+    cfg.particleMass = 0.01f;
+    cfg.substeps = 5;
+    cfg.sleepThreshold = 0.0f;
+    return cfg;
+}
+
+} // namespace
+
+class GpuClothConfigGuards : public ::Vestige::Test::GLTestFixture {};
+
+// C-248: initialize floored the substep count at 1 but never capped it, so a
+// config could make each frame loop thousands of times (SECURITY's cap is 64).
+TEST_F(GpuClothConfigGuards, InitializeCapsSubstepsAtMax)
+{
+    ClothConfig cfg = smallGpuConfig();
+    cfg.substeps = 1000;
+    GpuClothSimulator sim;
+    sim.initialize(cfg, 0);
+    ASSERT_TRUE(sim.isInitialized());
+    EXPECT_EQ(sim.getSubsteps(), MAX_SUBSTEPS);
+    EXPECT_EQ(sim.getConfig().substeps, MAX_SUBSTEPS)
+        << "the config still reports the uncapped count";
+}
+
+// C-475: as on the CPU, a negative compliance from the config clamps to zero.
+TEST_F(GpuClothConfigGuards, NegativeConfigComplianceIsClampedToZero)
+{
+    ClothConfig cfg = smallGpuConfig();
+    cfg.stretchCompliance = -1.0f;
+    cfg.shearCompliance = -2.0f;
+    cfg.bendCompliance = -3.0f;
+    GpuClothSimulator sim;
+    sim.initialize(cfg, 0);
+    ASSERT_TRUE(sim.isInitialized());
+    EXPECT_EQ(sim.getConfig().stretchCompliance, 0.0f);
+    EXPECT_EQ(sim.getConfig().shearCompliance, 0.0f);
+    EXPECT_EQ(sim.getConfig().bendCompliance, 0.0f);
+}
+
+// C-475: as on the CPU, a non-finite compliance refuses the config.
+TEST_F(GpuClothConfigGuards, NonFiniteConfigComplianceRefusesInitialization)
+{
+    const float bad[] = {std::numeric_limits<float>::quiet_NaN(),
+                         std::numeric_limits<float>::infinity()};
+    for (int field = 0; field < 3; ++field)
+    {
+        for (float value : bad)
+        {
+            ClothConfig cfg = smallGpuConfig();
+            float* target[] = {&cfg.stretchCompliance, &cfg.shearCompliance, &cfg.bendCompliance};
+            *target[field] = value;
+            GpuClothSimulator sim;
+            sim.initialize(cfg, 0);
+            EXPECT_FALSE(sim.isInitialized()) << "field " << field << " = " << value;
+        }
+    }
+}
+
+class GpuClothLraRebuild : public ::Vestige::Test::GLTestFixture {};
+
+// C-485: rebuildLRA read the CPU copy of the positions without fetching it
+// from the GPU, so after simulate() with no read in between it built the
+// tethers from where the cloth used to be.
+TEST_F(GpuClothLraRebuild, RebuildUsesTheCurrentPositions)
+{
+    GpuClothSimulator sim;
+    sim.setShaderPath(VESTIGE_SHADER_DIR);
+    sim.initialize(smallGpuConfig(), 0);
+    if (!sim.isInitialized() || !sim.hasShaders())
+    {
+        GTEST_SKIP() << "GPU compute pipeline unavailable";
+    }
+    // Pin the two ends of the first row closer together than the row is
+    // long, so the cloth hangs folded and its particles' distances to the
+    // pins change. No tethers yet: with tethers the rest-pose blend would
+    // hold the cloth flat.
+    std::vector<glm::vec3> flat(sim.getPositions(), sim.getPositions() + 64);
+    flat[7] = flat[0] + glm::vec3(0.3f, 0.0f, 0.0f);  // Where the second pin goes
+    sim.pinParticle(0, flat[0]);
+    sim.pinParticle(7, flat[7]);
+    for (int frame = 0; frame < 120; ++frame)
+    {
+        sim.simulate(1.0f / 60.0f);
+    }
+    sim.rebuildLRA();  // No position read since the last simulate().
+
+    const glm::vec3* p = sim.getPositions();
+    const auto& lras = sim.getLraConstraints();
+    ASSERT_EQ(lras.size(), 62u);
+    float moved = 0.0f;  // How far the tethers' true lengths are from the flat ones
+    float worst = 0.0f;
+    for (const GpuLraConstraint& lra : lras)
+    {
+        const float now = glm::length(p[lra.particleIndex] - p[lra.pinIndex]);
+        const float before = glm::length(flat[lra.particleIndex] - flat[lra.pinIndex]);
+        moved = std::max(moved, std::abs(before - now));
+        worst = std::max(worst, std::abs(lra.maxDistance - now));
+    }
+    ASSERT_GT(moved, 0.05f) << "the cloth did not fold";
+    EXPECT_LT(worst, 1e-3f) << "a tether was built from stale positions";
+}
+
+class GpuClothDebugGroups : public ::Vestige::Test::GLTestFixture {};
+
+// C-486 (spec.md, profiler markers): each compute pass sits in a
+// "ClothCompute::<phase>" debug group, so a RenderDoc capture names them.
+TEST_F(GpuClothDebugGroups, ComputePassesAreLabelled)
+{
+    GpuClothSimulator sim;
+    sim.setShaderPath(VESTIGE_SHADER_DIR);
+    ClothConfig cfg = smallGpuConfig();
+    sim.initialize(cfg, 0);
+    if (!sim.isInitialized() || !sim.hasShaders())
+    {
+        GTEST_SKIP() << "GPU compute pipeline unavailable";
+    }
+    sim.pinParticle(0, sim.getPositions()[0]);
+    sim.rebuildLRA();
+    sim.addSphereCollider(glm::vec3(0.0f, -1.0f, 0.0f), 0.2f);
+
+    // Collect push-group messages through a callback (the message log keeps
+    // only a few). The test's own debug group scopes the message-control
+    // changes: popping it restores them. The rest is put back by hand.
+    struct DebugStateScope
+    {
+        GLDEBUGPROC callback = nullptr;
+        void* user = nullptr;
+        GLboolean output = GL_FALSE;
+        GLboolean synchronous = GL_FALSE;
+
+        DebugStateScope()
+        {
+            glGetPointerv(GL_DEBUG_CALLBACK_FUNCTION, reinterpret_cast<void**>(&callback));
+            glGetPointerv(GL_DEBUG_CALLBACK_USER_PARAM, &user);
+            output = glIsEnabled(GL_DEBUG_OUTPUT);
+            synchronous = glIsEnabled(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+            glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, "GpuClothDebugGroups");
+        }
+        ~DebugStateScope()
+        {
+            glPopDebugGroup();
+            glDebugMessageCallback(callback, user);
+            if (synchronous)
+            {
+                glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+            }
+            else
+            {
+                glDisable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+            }
+            if (output)
+            {
+                glEnable(GL_DEBUG_OUTPUT);
+            }
+            else
+            {
+                glDisable(GL_DEBUG_OUTPUT);
+            }
+        }
+    };
+
+    std::vector<std::string> labels;
+    {
+        DebugStateScope scope;
+        glEnable(GL_DEBUG_OUTPUT);
+        glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+        glDebugMessageCallback(
+            [](GLenum, GLenum type, GLuint, GLenum, GLsizei length, const GLchar* message,
+               const void* user)
+            {
+                if (type == GL_DEBUG_TYPE_PUSH_GROUP)
+                {
+                    auto* out = static_cast<std::vector<std::string>*>(const_cast<void*>(user));
+                    out->emplace_back(message, static_cast<size_t>(length));
+                }
+            },
+            &labels);
+        glDebugMessageControl(GL_DONT_CARE, GL_DONT_CARE, GL_DONT_CARE, 0, nullptr, GL_FALSE);
+        glDebugMessageControl(GL_DEBUG_SOURCE_APPLICATION, GL_DEBUG_TYPE_PUSH_GROUP,
+                              GL_DONT_CARE, 0, nullptr, GL_TRUE);
+
+        // The test context is not created as a debug context, and a driver
+        // may deliver no messages to one.
+        glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, "probe");
+        glPopDebugGroup();
+        if (labels.empty())
+        {
+            GTEST_SKIP() << "this context delivers no debug messages";
+        }
+        labels.clear();
+
+        sim.simulate(1.0f / 60.0f);
+        glFinish();
+    }
+
+    auto has = [&](const char* name)
+    {
+        return std::find(labels.begin(), labels.end(), std::string(name)) != labels.end();
+    };
+    for (const char* name : {"ClothCompute::wind", "ClothCompute::integrate",
+                             "ClothCompute::constraints", "ClothCompute::dihedral",
+                             "ClothCompute::collision", "ClothCompute::lra",
+                             "ClothCompute::velocity", "ClothCompute::normals"})
+    {
+        EXPECT_TRUE(has(name)) << name << " has no debug group (" << labels.size()
+                               << " groups seen)";
+    }
 }

@@ -216,3 +216,25 @@ TEST(StaticColliderBodies, NonFiniteBoxBuildsNoBody)
     const float nan = std::numeric_limits<float>::quiet_NaN();
     expectOnlyTheGoodBox(AABB{glm::vec3(0.0f), glm::vec3(nan, 1.0f, 1.0f)});
 }
+
+// C-250: past the world's body limit Jolt hands back an invalid BodyID, which
+// was kept and counted as a box. Refused boxes are now left out and counted.
+TEST(StaticColliderBodies, BoxesPastTheBodyLimitAreCountedNotKept)
+{
+    PhysicsWorldConfig config;
+    config.maxBodies = 2;
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize(config));
+
+    StaticColliderBodies bodies;
+    bodies.rebuild(world, {box(0.0f), box(3.0f), box(6.0f)});
+
+    EXPECT_EQ(bodies.bodies().size(), 2u);
+    for (const JPH::BodyID id : bodies.bodies())
+    {
+        EXPECT_FALSE(id.IsInvalid());
+    }
+    EXPECT_EQ(bodies.failedCount(), 1u);
+
+    world.shutdown();
+}

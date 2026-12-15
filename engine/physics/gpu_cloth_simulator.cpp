@@ -46,6 +46,22 @@ inline float freeInverseMass(const ClothConfig& cfg)
 {
     return (cfg.particleMass > 0.0f) ? (1.0f / cfg.particleMass) : 1.0f;
 }
+
+/// Names one compute pass in GPU captures (RenderDoc): a
+/// "ClothCompute::<phase>" debug group for as long as it lives (spec.md,
+/// profiler markers).
+class ClothComputeGroup
+{
+public:
+    explicit ClothComputeGroup(const char* label)
+    {
+        glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, label);
+    }
+    ~ClothComputeGroup() { glPopDebugGroup(); }
+
+    ClothComputeGroup(const ClothComputeGroup&) = delete;
+    ClothComputeGroup& operator=(const ClothComputeGroup&) = delete;
+};
 }  // namespace
 
 GpuClothSimulator::GpuClothSimulator() = default;
@@ -348,6 +364,7 @@ void GpuClothSimulator::rebuildLRA()
         return;
     }
 
+    readbackPositionsIfDirty();  // The mirror is stale after a simulate().
     generateLraConstraints(m_positionMirror, m_pinIndices, m_lras);
     m_lraCount = static_cast<uint32_t>(m_lras.size());
     if (m_lraCount == 0) return;
@@ -453,6 +470,12 @@ void GpuClothSimulator::initialize(const ClothConfig& asked, uint32_t seed)
                         "damping or gravity");
         return;
     }
+
+    if (!sanitizeClothCompliances(config))
+    {
+        Logger::warning("[GpuClothSimulator] Refusing a non-finite compliance");
+        return;
+    }
     // ---- end validation --------------------------------------------------
 
     m_config        = config;  // Cached for live-tuning mutators + getConfig().
@@ -461,7 +484,8 @@ void GpuClothSimulator::initialize(const ClothConfig& asked, uint32_t seed)
     m_particleCount = particleCount;
     m_gravity       = config.gravity;
     m_damping       = config.damping;
-    m_substeps      = (config.substeps < 1) ? 1 : config.substeps;
+    m_substeps      = std::clamp(config.substeps, 1, MAX_SUBSTEPS);  // SECURITY's cap
+    m_config.substeps = m_substeps;
 
     // Seed the shared wind model's gust state machine (same RNG order as the
     // CPU backend, so a given seed yields identical gust timing on both).
@@ -706,7 +730,7 @@ void GpuClothSimulator::buildAndUploadDihedrals(const ClothConfig& config)
         m_dihedralsSSBO,
         static_cast<GLsizeiptr>(m_dihedralCount * sizeof(GpuDihedralConstraint)),
         m_dihedrals.data(),
-        /*flags=*/0);
+        GL_DYNAMIC_STORAGE_BIT);  // setDihedralBendCompliance rewrites it.
 
     Logger::info("[GpuClothSimulator] Built " + std::to_string(m_dihedralCount)
                  + " dihedrals in " + std::to_string(m_dihedralColourRanges.size())
@@ -822,6 +846,7 @@ void GpuClothSimulator::simulate(float deltaTime)
         }
         if (m_triangleCount > 0 && m_triangleTurbSSBO != 0)
         {
+            const ClothComputeGroup group("ClothCompute::windTurbulence");
             m_windTurbulenceShader.use();
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,      m_positionsSSBO);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_INDICES,        m_indicesSSBO);
@@ -842,22 +867,25 @@ void GpuClothSimulator::simulate(float deltaTime)
     }
 
     // Phase 10.9 Cl10 — rest-pose blend, the CPU's step 6: cloth with LRA
-    // tethers moves 1.5 % of the way to its rest pose per substep, scaled by
-    // how calm the wind is. Applied inside the velocity pass below.
+    // tethers moves toward its rest pose each substep, scaled by how calm the
+    // wind is. Applied inside the velocity pass below.
     const float calm = 1.0f - m_windModel.gustCurrent();
     const float restBlendPerSub =
-        (calm > 0.01f && m_lraCount > 0) ? 0.015f * calm : 0.0f;
+        (calm > 0.01f && m_lraCount > 0) ? kClothRestBlendPerSubstep * calm : 0.0f;
 
     for (int s = 0; s < m_substeps; ++s)
     {
         // 1. Gravity init pass → updates velocities only.
-        m_windShader.use();
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITIES, m_velocitiesSSBO);
-        m_windShader.setUInt("u_particleCount", m_particleCount);
-        m_windShader.setVec3("u_gravity",       m_gravity);
-        m_windShader.setFloat("u_deltaTime",    dtSub);
-        glDispatchCompute(particleGroups, 1, 1);
-        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+        {
+            const ClothComputeGroup group("ClothCompute::wind");
+            m_windShader.use();
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITIES, m_velocitiesSSBO);
+            m_windShader.setUInt("u_particleCount", m_particleCount);
+            m_windShader.setVec3("u_gravity",       m_gravity);
+            m_windShader.setFloat("u_deltaTime",    dtSub);
+            glDispatchCompute(particleGroups, 1, 1);
+            glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+        }
 
         // 1a. Per-particle FBM perturbation (Phase 10.9 Sh4b, FULL tier only).
         //     Runs BEFORE the drag pass so the drag's vAvg reads the perturbed
@@ -865,6 +893,7 @@ void GpuClothSimulator::simulate(float deltaTime)
         //     already invMass-scaled and zero for pinned particles.
         if (windFull && windActive)
         {
+            const ClothComputeGroup group("ClothCompute::windFbm");
             m_windFbmShader.use();
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITIES,        m_velocitiesSSBO);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_PARTICLE_WIND_FBM, m_particleWindFbmSSBO);
@@ -883,6 +912,7 @@ void GpuClothSimulator::simulate(float deltaTime)
         //     no drag (windActive false); FULL → per-triangle turbulence on.
         if (m_triangleCount > 0 && windActive)
         {
+            const ClothComputeGroup group("ClothCompute::windDrag");
             m_windDragShader.use();
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,      m_positionsSSBO);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITIES,     m_velocitiesSSBO);
@@ -904,15 +934,18 @@ void GpuClothSimulator::simulate(float deltaTime)
         }
 
         // 2. Position prediction → updates positions + prev positions.
-        m_integrateShader.use();
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,      m_positionsSSBO);
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_PREV_POSITIONS, m_prevPositionsSSBO);
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITIES,     m_velocitiesSSBO);
-        m_integrateShader.setUInt("u_particleCount", m_particleCount);
-        m_integrateShader.setFloat("u_deltaTime",    dtSub);
-        m_integrateShader.setFloat("u_maxTravel",    kClothMaxTravelPerSubstep);
-        glDispatchCompute(particleGroups, 1, 1);
-        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+        {
+            const ClothComputeGroup group("ClothCompute::integrate");
+            m_integrateShader.use();
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,      m_positionsSSBO);
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_PREV_POSITIONS, m_prevPositionsSSBO);
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITIES,     m_velocitiesSSBO);
+            m_integrateShader.setUInt("u_particleCount", m_particleCount);
+            m_integrateShader.setFloat("u_deltaTime",    dtSub);
+            m_integrateShader.setFloat("u_maxTravel",    kClothMaxTravelPerSubstep);
+            glDispatchCompute(particleGroups, 1, 1);
+            glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+        }
 
         // Cl9 convergence accelerator. The coloured-parallel Gauss-Seidel sweep
         // propagates a pin clamp only a bounded hop per sweep, so a stiff pinned
@@ -941,6 +974,7 @@ void GpuClothSimulator::simulate(float deltaTime)
             //    the writes are race-free without atomics.
             if (m_constraintCount > 0)
             {
+                const ClothComputeGroup group("ClothCompute::constraints");
                 m_constraintsShader.use();
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,   m_positionsSSBO);
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_CONSTRAINTS, m_constraintsSSBO);
@@ -962,6 +996,7 @@ void GpuClothSimulator::simulate(float deltaTime)
             //    larger (4 particles + gradient computations).
             if (m_dihedralCount > 0)
             {
+                const ClothComputeGroup group("ClothCompute::dihedral");
                 m_dihedralShader.use();
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS, m_positionsSSBO);
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_DIHEDRALS, m_dihedralsSSBO);
@@ -987,6 +1022,7 @@ void GpuClothSimulator::simulate(float deltaTime)
         //    no-op here: pinned particles have w == 0 and are never moved).
         for (int collisionPass = 0; collisionPass < 2 && m_collidersUBO != 0; ++collisionPass)
         {
+            const ClothComputeGroup group("ClothCompute::collision");
             m_collisionShader.use();
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,  m_positionsSSBO);
             // Friction measures each particle's move from its substep start.
@@ -1003,6 +1039,7 @@ void GpuClothSimulator::simulate(float deltaTime)
         //    needed.
         if (m_lraCount > 0 && m_lraSSBO != 0)
         {
+            const ClothComputeGroup group("ClothCompute::lra");
             m_lraShader.use();
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS, m_positionsSSBO);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_LRAS,      m_lraSSBO);
@@ -1018,25 +1055,31 @@ void GpuClothSimulator::simulate(float deltaTime)
         //    constraint, collision and LRA corrections all reach the velocity:
         //    a particle the solve holds still is left at rest. This overwrites
         //    the velocity the collision pass wrote, as the CPU does.
-        m_velocityShader.use();
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,      m_positionsSSBO);
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_PREV_POSITIONS, m_prevPositionsSSBO);
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITIES,     m_velocitiesSSBO);
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_REST_POSITIONS, m_restPositionsSSBO);
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITY_STATS, m_velocityStatsSSBO);
-        m_velocityShader.setUInt("u_particleCount",    m_particleCount);
-        m_velocityShader.setFloat("u_deltaTime",       dtSub);
-        m_velocityShader.setFloat("u_damping",         dampingPerSub);
-        m_velocityShader.setFloat("u_restBlend",       restBlendPerSub);
-        m_velocityShader.setFloat("u_adaptiveFactor",  m_adaptiveDampingFactor);
-        glDispatchCompute(particleGroups, 1, 1);
-        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+        {
+            const ClothComputeGroup group("ClothCompute::velocity");
+            m_velocityShader.use();
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,      m_positionsSSBO);
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_PREV_POSITIONS, m_prevPositionsSSBO);
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITIES,     m_velocitiesSSBO);
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_REST_POSITIONS, m_restPositionsSSBO);
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITY_STATS, m_velocityStatsSSBO);
+            m_velocityShader.setUInt("u_particleCount",    m_particleCount);
+            m_velocityShader.setFloat("u_deltaTime",       dtSub);
+            m_velocityShader.setFloat("u_damping",         dampingPerSub);
+            m_velocityShader.setFloat("u_restBlend",       restBlendPerSub);
+            m_velocityShader.setFloat("u_adaptiveFactor",  m_adaptiveDampingFactor);
+            glDispatchCompute(particleGroups, 1, 1);
+            glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+        }
     }
 
     // 6. Normal recomputation — runs once per frame (not per substep) since
     //    normals are for rendering, not physics. One thread per particle walks
     //    the (up to) 6 grid-adjacent triangles via the cloth_normals shader.
-    dispatchNormalsShader(particleGroups);
+    {
+        const ClothComputeGroup group("ClothCompute::normals");
+        dispatchNormalsShader(particleGroups);
+    }
 
     // CPU mirror is now stale — refreshed lazily on getPositions() / getNormals().
     m_positionsDirty = true;
@@ -1153,6 +1196,7 @@ void GpuClothSimulator::discardQueuedSleepStatistics()
 
 void GpuClothSimulator::dispatchVelocityStats()
 {
+    const ClothComputeGroup group("ClothCompute::velocityStats");
     m_velocityStatsShader.use();
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_POSITIONS,      m_positionsSSBO);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_VELOCITIES,     m_velocitiesSSBO);

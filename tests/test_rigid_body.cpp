@@ -7,12 +7,15 @@
 #include "physics/physics_world.h"
 #include "physics/jolt_helpers.h"
 #include "scene/entity.h"
+#include "core/logger.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 using namespace Vestige;
@@ -572,5 +575,194 @@ TEST(RigidBody, ForceOnlyAffectsDynamic)
 
     EXPECT_NEAR(entity.transform.position.x, 0.0f, 0.01f);
 
+    world.shutdown();
+}
+
+// C-251: a kinematic body was teleported (SetPositionAndRotation), so it had
+// no velocity and could not carry or push a dynamic body. Now the world moves
+// it to its entity's pose over the frame's physics steps, with the velocity
+// that takes it there.
+TEST(RigidBody, KinematicBodyMovesWithVelocity)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+
+    Entity entity("Platform");
+    auto* rb = entity.addComponent<RigidBody>();
+    rb->motionType = BodyMotionType::KINEMATIC;
+    rb->shapeType = CollisionShapeType::BOX;
+    rb->shapeSize = glm::vec3(2.0f, 0.1f, 2.0f);
+    entity.update(0.0f);
+    rb->createBody(world);
+    ASSERT_TRUE(rb->hasBody());
+
+    const float dt = world.getFixedTimestep();
+    entity.transform.position = glm::vec3(1.0f, 0.0f, 0.0f);
+    entity.update(dt);  // RigidBody::update(dt) syncs the body.
+
+    float stepVelocityX = 0.0f;
+    world.update(dt, [&](float)
+    {
+        stepVelocityX = world.getBodyInterface().GetLinearVelocity(rb->getBodyId()).GetX();
+    });
+    EXPECT_NEAR(stepVelocityX, 1.0f / dt, 0.5f)
+        << "a moving kinematic body needs the velocity of its move";
+    EXPECT_NEAR(world.getBodyPosition(rb->getBodyId()).x, 1.0f, 0.01f);
+
+    world.shutdown();
+}
+
+namespace
+{
+
+/// What a kinematic platform did while its entity moved and then stopped.
+struct KinematicTrack
+{
+    float worstGap = 0.0f;        ///< |body - entity| after a frame that stepped.
+    float worstOvershoot = 0.0f;  ///< How far the body got ahead of its entity.
+    float worstHoldGap = 0.0f;    ///< |body - entity| after the entity stopped.
+    float endSpeed = 0.0f;        ///< Body speed after the last frame.
+};
+
+/// Moves a kinematic platform's entity at 1 m/s along x for @p movingFrames
+/// frames of @p frameDt, holds it still for @p holdFrames more, and records
+/// where the body ends each frame. Runs the scene update before the physics
+/// update, as the engine does.
+void driveKinematic(float frameDt, int movingFrames, int holdFrames, KinematicTrack& out)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+
+    Entity entity("Platform");
+    auto* rb = entity.addComponent<RigidBody>();
+    rb->motionType = BodyMotionType::KINEMATIC;
+    rb->shapeType = CollisionShapeType::BOX;
+    rb->shapeSize = glm::vec3(1.0f, 0.1f, 1.0f);
+    entity.update(0.0f);
+    rb->createBody(world);
+    ASSERT_TRUE(rb->hasBody());
+
+    for (int frame = 0; frame < movingFrames + holdFrames; ++frame)
+    {
+        if (frame < movingFrames)
+        {
+            entity.transform.position.x += frameDt;
+        }
+        entity.update(frameDt);
+        int steps = 0;
+        world.update(frameDt, [&](float) { ++steps; });
+
+        const float bodyX = world.getBodyPosition(rb->getBodyId()).x;
+        const float entityX = entity.transform.position.x;
+        out.worstOvershoot = std::max(out.worstOvershoot, bodyX - entityX);
+        if (steps > 0)
+        {
+            const float gap = std::abs(bodyX - entityX);
+            out.worstGap = std::max(out.worstGap, gap);
+            if (frame >= movingFrames)
+            {
+                out.worstHoldGap = std::max(out.worstHoldGap, gap);
+            }
+        }
+    }
+    out.endSpeed = world.getBodyInterface().GetLinearVelocity(rb->getBodyId()).Length();
+    world.shutdown();
+}
+
+} // namespace
+
+// C-251 review: the move used the frame time, so at 200 FPS (a step every
+// 3.3 frames) the body overshot its entity and swung ever wider.
+TEST(RigidBody, KinematicBodyEndsHighRateFramesAtItsTarget)
+{
+    KinematicTrack track;
+    driveKinematic(1.0f / 200.0f, 20, 0, track);
+    EXPECT_LT(track.worstGap, 1e-4f) << "the body missed its entity after a step";
+    EXPECT_LT(track.worstOvershoot, 1e-4f) << "the body ran ahead of its entity";
+}
+
+// A 2.5-step frame runs 2 steps, then 3: the body must still end each frame
+// where its entity is, not short of it or past it.
+TEST(RigidBody, KinematicBodyEndsMultiStepFramesAtItsTarget)
+{
+    KinematicTrack track;
+    driveKinematic(2.5f / 60.0f, 12, 0, track);
+    EXPECT_LT(track.worstGap, 1e-4f) << "the body missed its entity after a step";
+    EXPECT_LT(track.worstOvershoot, 1e-4f) << "the body ran ahead of its entity";
+}
+
+// Once its entity stops, the body stops there: no drift, no swinging.
+TEST(RigidBody, StoppedKinematicBodyComesToRest)
+{
+    KinematicTrack track;
+    driveKinematic(1.0f / 200.0f, 20, 40, track);
+    EXPECT_LT(track.worstHoldGap, 1e-4f) << "the body did not settle on its entity";
+    EXPECT_LT(track.endSpeed, 1e-4f) << "the stopped body kept moving";
+}
+
+// While the world is paused (Edit mode) nothing steps, so a kinematic body is
+// placed where its entity is at once, with no velocity left over for Play.
+TEST(RigidBody, PausedKinematicBodyIsPlacedAtOnce)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    world.setPaused(true);
+
+    Entity entity("Door");
+    auto* rb = entity.addComponent<RigidBody>();
+    rb->motionType = BodyMotionType::KINEMATIC;
+    rb->shapeType = CollisionShapeType::BOX;
+    rb->shapeSize = glm::vec3(0.5f, 1.0f, 0.1f);
+    entity.update(0.0f);
+    rb->createBody(world);
+
+    entity.transform.position = glm::vec3(0.0f, 0.0f, 3.0f);
+    entity.update(1.0f / 60.0f);
+
+    EXPECT_NEAR(world.getBodyPosition(rb->getBodyId()).z, 3.0f, 0.01f);
+    EXPECT_TRUE(world.getBodyInterface().GetLinearVelocity(rb->getBodyId()).IsNearZero());
+
+    world.shutdown();
+}
+
+// C-492: a box, sphere or capsule too small to build was refused with no log
+// line, while a bad convex hull was reported, so the missing body left no trace.
+TEST(RigidBody, TooSmallShapeIsReported)
+{
+    struct Case
+    {
+        CollisionShapeType type;
+        glm::vec3 size;
+    };
+    const Case cases[] = {
+        {CollisionShapeType::BOX, glm::vec3(0.01f, 1.0f, 1.0f)},
+        {CollisionShapeType::SPHERE, glm::vec3(0.0f)},
+        {CollisionShapeType::CAPSULE, glm::vec3(0.5f, 0.0f, 0.0f)},
+    };
+
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    for (const Case& c : cases)
+    {
+        Entity entity("Tiny");
+        auto* rb = entity.addComponent<RigidBody>();
+        rb->shapeType = c.type;
+        rb->shapeSize = c.size;
+
+        Logger::clearEntries();
+        rb->createBody(world);
+        EXPECT_FALSE(rb->hasBody());
+
+        size_t warnings = 0;
+        for (const LogEntry& entry : Logger::getEntries())
+        {
+            if (entry.level == LogLevel::Warning
+                && entry.message.find("RigidBody") != std::string::npos)
+            {
+                ++warnings;
+            }
+        }
+        EXPECT_EQ(warnings, 1u) << "shape type " << static_cast<int>(c.type);
+    }
     world.shutdown();
 }

@@ -8,6 +8,7 @@
 #include "renderer/debug_draw.h"
 
 #include <Jolt/Physics/Body/BodyManager.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 
 namespace Vestige
 {
@@ -59,14 +60,6 @@ void PhysicsDebugDraw::draw(const PhysicsWorld& world)
 
     for (const auto& id : bodyIds)
     {
-        if (!bodyInterface.IsActive(id) &&
-            bodyInterface.GetMotionType(id) != JPH::EMotionType::Static)
-        {
-            continue;
-        }
-
-        glm::vec3 pos = toGlm(bodyInterface.GetPosition(id));
-
         // Color by motion type
         glm::vec3 color;
         switch (bodyInterface.GetMotionType(id))
@@ -76,18 +69,21 @@ void PhysicsDebugDraw::draw(const PhysicsWorld& world)
         case JPH::EMotionType::Dynamic:   color = glm::vec3(0.0f, 0.4f, 0.8f); break;
         }
 
-        // Use shape bounding box for visualization
-        JPH::RefConst<JPH::Shape> shape = bodyInterface.GetShape(id);
-        if (shape)
+        const JPH::AABox box = bodyBox(bodyInterface, id);
+        if (box.IsValid())
         {
-            JPH::AABox localBounds = shape->GetLocalBounds();
-            glm::vec3 halfExtents = toGlm(localBounds.GetExtent());
-            drawWireBox(pos, halfExtents, color);
+            drawWireBox(toGlm(box.GetCenter()), toGlm(box.GetExtent()), color);
         }
     }
 
     // Draw constraints
     drawConstraints(world, bodyInterface);
+}
+
+JPH::AABox PhysicsDebugDraw::bodyBox(const JPH::BodyInterface& bodyInterface, JPH::BodyID bodyId)
+{
+    // The shape at its centre of mass, turned and scaled as the body is.
+    return bodyInterface.GetTransformedShape(bodyId).GetWorldSpaceBounds();
 }
 
 void PhysicsDebugDraw::drawConstraints(const PhysicsWorld& world,

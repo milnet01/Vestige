@@ -6,6 +6,7 @@
 #include "physics/physics_world.h"
 #include "physics/physics_constraint.h"
 #include "physics_test_helpers.h"
+#include "core/logger.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
@@ -605,4 +606,46 @@ TEST(PhysicsConstraintIterationOrder, Ph6_NoIndexReuseAfterRemove)
     EXPECT_EQ(h2.generation, 1u);
 
     w.shutdown();
+}
+
+// C-491 (spec.md: a refused constraint logs a warning): a constraint with no
+// valid second body, or whose body could not be locked, came back empty with
+// nothing in the log, so a joint that never appeared left no trace.
+TEST_F(PhysicsConstraintTest, RefusedConstraintLogsAWarning)
+{
+    auto warnings = []()
+    {
+        size_t n = 0;
+        for (const LogEntry& entry : Logger::getEntries())
+        {
+            if (entry.level == LogLevel::Warning
+                && entry.message.find("constraint") != std::string::npos)
+            {
+                ++n;
+            }
+        }
+        return n;
+    };
+
+    Logger::clearEntries();
+    const ConstraintHandle noBody = world.addPointConstraint(
+        JPH::BodyID(), JPH::BodyID(), glm::vec3(0.0f, 1.0f, 0.0f));
+    EXPECT_FALSE(noBody.isValid());
+    EXPECT_EQ(warnings(), 1u) << "no valid second body";
+
+    JPH::BoxShape* box = new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f));
+    const JPH::BodyID gone = world.createDynamicBody(box, glm::vec3(0.0f, 2.0f, 0.0f),
+                                                     glm::quat(1, 0, 0, 0), 1.0f);
+    world.destroyBody(gone);
+    Logger::clearEntries();
+    const ConstraintHandle stale = world.addPointConstraint(
+        JPH::BodyID(), gone, glm::vec3(0.0f, 2.0f, 0.0f));
+    EXPECT_FALSE(stale.isValid());
+    EXPECT_EQ(warnings(), 1u) << "the body could not be locked";
+
+    Logger::clearEntries();
+    const ConstraintHandle staleA = world.addPointConstraint(
+        gone, floorId, glm::vec3(0.0f, 2.0f, 0.0f));
+    EXPECT_FALSE(staleA.isValid());
+    EXPECT_EQ(warnings(), 1u) << "the pair could not be locked";
 }

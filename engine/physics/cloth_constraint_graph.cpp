@@ -481,14 +481,16 @@ void generateLraConstraints(
         if (isPinned[i]) continue;
 
         // Nearest pin (Euclidean). For typical hanging cloths the pin set is
-        // a top edge (≤ W pins), so this O(P) loop per particle is cheap.
+        // a top edge (≤ W pins), so this O(P) loop per particle is cheap. An
+        // exact tie goes to the lower pin index, as on the CPU, whatever
+        // order the pins were added in.
         float    bestDist2 = std::numeric_limits<float>::max();
         uint32_t bestPin   = pinIndices[0];
         for (uint32_t p : pinIndices)
         {
             const glm::vec3 diff = positions[i] - positions[p];
             const float     d2   = glm::dot(diff, diff);
-            if (d2 < bestDist2)
+            if (d2 < bestDist2 || (d2 == bestDist2 && p < bestPin))
             {
                 bestDist2 = d2;
                 bestPin   = p;

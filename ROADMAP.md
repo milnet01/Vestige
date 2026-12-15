@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1406 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1408 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -14736,7 +14736,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: formula.
 
-- 📋 [3D_E-1281] **Review 2026-12-03: 14 small code findings in the physics (part 1 of 3).**
+- ✅ [3D_E-1281] **Review 2026-12-03: 14 small code findings in the physics (part 1 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-185 engine/physics/deformable_mesh.cpp:12 —
@@ -14803,12 +14803,21 @@ until every batch is done.
   buffer). GpuClothDihedralSolveTest avoids the setter for that reason;
   when fixing C-249, make that test set a compliance and see it take
   effect.
+  2026-12-15 batch 9 part 4: C-248, 249, 250, 251, 294, 473, 475 fixed
+  with tests red then green; C-251 moves a kinematic body to its target
+  over the frame's fixed steps (PhysicsWorld::setKinematicTarget). C-294
+  measured: a 128x128 cloth pinned along one edge rebuilt its tethers in
+  9.9 s, now 0.22 s. C-472, 474, 476 comment or formula-form fixes (476:
+  XPBD damping denominator per Macklin 2016 eq. 26; no visible change).
+  C-186 already fixed by 3b8fb19; C-329 recorded fixed 2026-12-06. C-314
+  measured negligible (shipped cloths about 24 us a frame): no change.
+  C-185 too large here: 3D_E-1407.
   **Layman:** Small code problems found in the physics, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1282] **Review 2026-12-03: 16 small code findings in the physics (part 2 of 3).**
+- ✅ [3D_E-1282] **Review 2026-12-03: 16 small code findings in the physics (part 2 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-477 engine/physics/cloth_simulator.cpp:403 — A hand-picked
@@ -14872,6 +14881,10 @@ until every batch is done.
   - C-492 engine/physics/rigid_body.cpp:91 — Box, sphere and capsule
     size rejects (lines 91, 95, 99) return with no log, while the
     convex-hull reject logs. Fix: Log a warning on each reject.
+  2026-12-15 batch 9 part 4: C-478, 479, 481, 484, 485, 486, 488, 489,
+  490, 491, 492 fixed with tests red then green. C-477 (one shared
+  rest-blend constant), C-480, C-483, C-487 comment or constant fixes.
+  C-482 too large here: 3D_E-1408.
   **Layman:** Small code problems found in the physics, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -18886,6 +18899,20 @@ until every batch is done.
   Kind: perf.
   Source: batch-9-2026-12-15.
   Lanes: physics.
+
+- 📋 [3D_E-1407] **Objects dent where something hits them hard (wire in DeformableMesh::applyImpact).**
+  Finding C-185 (3D_E-1281): DeformableMesh::applyImpact has no production caller, though the spec lists denting as in scope. Wiring needs a saved component with an inspector entry, a per-entity CPU copy of the mesh, re-upload of shared meshes, a CollisionEvent subscriber (PhysicsWorld::getBodyEntity maps body to entity), and dent constants fitted in the Formula Workbench. Spans renderer, scene saving and the editor, so it was not done in batch 9.
+  **Layman:** Metal and wooden props could show dents where something heavy hits them; the code exists but nothing uses it yet.
+  Kind: feature.
+  Source: batch-9-2026-12-15.
+  Lanes: physics, renderer, editor.
+
+- 📋 [3D_E-1408] **A cloth can drape over chosen meshes (wire in ColliderGenerator::fromMesh).**
+  Finding C-482 (3D_E-1282): ColliderGenerator::fromMesh has no production caller, and neither does ClothSimulator::addMeshCollider. Wiring needs a way to choose which meshes a cloth collides with (a ClothComponent setting, saved, with inspector support) and owned collider storage (addMeshCollider takes a raw pointer). It would work on the CPU solver only, as mesh colliders are CPU-only.
+  **Layman:** A curtain or tablecloth could drape over a statue or table shape, not just boxes and spheres; the code exists but nothing uses it yet.
+  Kind: feature.
+  Source: batch-9-2026-12-15.
+  Lanes: physics, editor.
 
 ## 0.3.0 — An editor a builder can use
 

@@ -13,6 +13,8 @@
 
 #include "physics/cloth_constraint_graph.h"
 
+#include <glm/glm.hpp>
+
 #include <cstdint>
 #include <set>
 #include <utility>
@@ -514,4 +516,22 @@ TEST(ClothConstraintGraph, TriangleColouringEmptyForTooFewIndices)
     auto ranges = colourTriangleConstraints(indices, 8, tris);
     EXPECT_TRUE(tris.empty());
     EXPECT_TRUE(ranges.empty());
+}
+
+// C-473: on an exact tie the GPU builder kept the first pin in the order the
+// pins were added, while the CPU solver takes the lowest pin index, so pins
+// added out of order tethered the two backends to different anchors.
+TEST(ClothConstraintGraph, GenerateLraTieGoesToTheLowestPinIndex)
+{
+    // Particle 1 sits exactly midway between pins 0 and 2, listed 2 first.
+    const std::vector<glm::vec3> positions = {
+        glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(2.0f, 0.0f, 0.0f)};
+    const std::vector<uint32_t> pins = {2u, 0u};
+
+    std::vector<GpuLraConstraint> lras;
+    generateLraConstraints(positions, pins, lras);
+
+    ASSERT_EQ(lras.size(), 1u);
+    EXPECT_EQ(lras[0].particleIndex, 1u);
+    EXPECT_EQ(lras[0].pinIndex, 0u);
 }

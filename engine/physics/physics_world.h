@@ -148,6 +148,15 @@ public:
                            const glm::vec3& position,
                            const glm::quat& rotation);
 
+    /// @brief Sets where a kinematic body must be when this frame's physics
+    ///        steps end. update() moves it there over all of them, with the
+    ///        velocity that takes it there, so it carries and pushes dynamic
+    ///        bodies it touches. A frame that runs no step keeps the target
+    ///        for the next; setBodyTransform() and destroyBody() drop it.
+    void setKinematicTarget(JPH::BodyID bodyId,
+                            const glm::vec3& position,
+                            const glm::quat& rotation);
+
     /// @brief Moves a body to @p position / @p rotation and stops it, when it
     ///        is not already there. Used while paused, so an edited dynamic
     ///        body starts Play from rest where the author put it.
@@ -242,7 +251,7 @@ public:
     /// @brief Casts a ray and returns the closest hit body.
     /// @param origin Ray origin in world space.
     /// @param direction Ray direction (not normalized — length = max distance).
-    /// @param outBodyId Set to the hit body ID if hit occurred.
+    /// @param outBodyId The hit body, or an invalid ID on a miss.
     /// @param outFraction Set to the fraction along the ray [0,1] where the hit occurred.
     /// @return True if a body was hit.
     /// @note The newer overload that takes a `maxDistance` and writes
@@ -263,7 +272,7 @@ public:
     /// @param origin Ray origin in world space.
     /// @param direction Unit-length ray direction.
     /// @param maxDistance Maximum cast distance in world units.
-    /// @param outBodyId Set to the hit body ID if hit occurred.
+    /// @param outBodyId The hit body, or an invalid ID on a miss.
     /// @param outHitDistance Set to the world-unit distance from origin to hit.
     /// @param ignoreBodyId Optional body to exclude (e.g. the player's
     ///        own collider for combat / grab raycasts). Pass an
@@ -286,7 +295,7 @@ public:
     /// @param direction Unit-length sweep direction.
     /// @param radius Sphere radius (world units, must be > 0).
     /// @param maxDistance Maximum sweep distance in world units (must be > 0).
-    /// @param outBodyId Set to the hit body ID if a hit occurred.
+    /// @param outBodyId The hit body, or an invalid ID on a miss.
     /// @param outHitDistance Set to world-unit distance from origin to first
     ///        contact along the sweep.
     /// @param ignoreBodyId Optional body to exclude (e.g. the camera rig's
@@ -337,6 +346,30 @@ private:
     ///        (even with no bus) to bound the queue.
     void drainContactEvents();
 
+    /// A kinematic body's pose for the end of the next frame's steps.
+    struct KinematicTarget
+    {
+        JPH::BodyID body;
+        glm::vec3 position;
+        glm::quat rotation;
+    };
+    /// Targets not yet applied, by body index and sequence number (a map, so
+    /// they apply in a fixed order).
+    std::map<uint32_t, KinematicTarget> m_kinematicTargets;
+
+    /// @brief Moves each pending kinematic body to its target over
+    ///        @p duration of steps, then forgets the targets.
+    void applyKinematicTargets(float duration);
+
+    /// @brief Logs why a constraint was not created. Out of line, so this
+    ///        header needs no logger.
+    static void warnConstraintRefused(const char* why);
+
+    /// @brief Creates and adds a body, logging an error when Jolt refuses it
+    ///        (the body limit is reached). @a kind names it in the log.
+    JPH::BodyID addBody(const JPH::BodyCreationSettings& settings,
+                        JPH::EActivation activation, const char* kind);
+
     // Constraint storage. std::map gives deterministic (sorted-by-index)
     // iteration so break-order tests and Phase 11A replay are reproducible
     // — a hash-dependent order would not be. Per-slot generation lives on
@@ -370,8 +403,13 @@ private:
 template <typename Fn>
 inline ConstraintHandle PhysicsWorld::withBodyPair(JPH::BodyID bodyA, JPH::BodyID bodyB, Fn&& fn)
 {
-    if (!m_initialized || bodyB.IsInvalid())
+    if (!m_initialized)
     {
+        return {};
+    }
+    if (bodyB.IsInvalid())
+    {
+        warnConstraintRefused("its second body is invalid");
         return {};
     }
 
@@ -386,6 +424,7 @@ inline ConstraintHandle PhysicsWorld::withBodyPair(JPH::BodyID bodyA, JPH::BodyI
         JPH::Body* bB = lock.GetBody(0);
         if (bB == nullptr)
         {
+            warnConstraintRefused("its body could not be locked");
             return {};
         }
         return fn(JPH::Body::sFixedToWorld, *bB);
@@ -400,6 +439,7 @@ inline ConstraintHandle PhysicsWorld::withBodyPair(JPH::BodyID bodyA, JPH::BodyI
     JPH::Body* bB = lock.GetBody(1);
     if (bA == nullptr || bB == nullptr)
     {
+        warnConstraintRefused("its bodies could not be locked");
         return {};
     }
     return fn(*bA, *bB);

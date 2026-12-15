@@ -66,8 +66,11 @@ ClothBackendChoice chooseClothBackend(const ClothConfig& config,
 /// @param policy       Selection policy.
 /// @param shaderPath   Asset path for the cloth_*.comp.glsl shaders. May be
 ///                     empty if the policy is `FORCE_CPU`.
-/// @return The constructed backend; never nullptr (falls back to CPU on any
-///         GPU instantiation failure).
+/// @return The constructed backend; never nullptr. The CPU solver stands in
+///         when the GPU is chosen but unsupported or given no shader path.
+///         Shaders load later, in initialize(): a GPU backend whose shaders
+///         fail reports hasShaders() false, and ClothComponent then replaces
+///         it with the CPU solver.
 std::unique_ptr<IClothSolverBackend> createClothSolverBackend(
     const ClothConfig& config,
     ClothBackendPolicy policy,

@@ -5,12 +5,16 @@
 /// @brief Unit tests for the PhysicsWorld subsystem.
 #include "physics/physics_world.h"
 #include "physics/jolt_helpers.h"
+#include "core/logger.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
 #include <gtest/gtest.h>
+
+#include <limits>
+#include <string>
 
 using namespace Vestige;
 
@@ -465,4 +469,165 @@ TEST(JoltHelpers, QuatRoundTrip)
     EXPECT_NEAR(result.x, original.x, 1e-5f);
     EXPECT_NEAR(result.y, original.y, 1e-5f);
     EXPECT_NEAR(result.z, original.z, 1e-5f);
+}
+
+// ---------------------------------------------------------------------------
+// Guards on bad input (review 2026-12-03: C-250, C-489, C-490)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+size_t countLogged(LogLevel level, const std::string& needle)
+{
+    size_t n = 0;
+    for (const LogEntry& entry : Logger::getEntries())
+    {
+        if (entry.level == level && entry.message.find(needle) != std::string::npos)
+        {
+            ++n;
+        }
+    }
+    return n;
+}
+
+} // namespace
+
+// C-250: past maxBodies Jolt hands back an invalid BodyID. Each create call
+// says so in the log instead of passing the invalid ID on silently.
+TEST(PhysicsWorld, CreatingPastTheBodyLimitLogsAnError)
+{
+    PhysicsWorldConfig config;
+    config.maxBodies = 2;
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize(config));
+
+    JPH::Ref<JPH::Shape> box = new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f));
+    ASSERT_FALSE(world.createStaticBody(box, glm::vec3(0.0f)).IsInvalid());
+    ASSERT_FALSE(world.createStaticBody(box, glm::vec3(5.0f, 0.0f, 0.0f)).IsInvalid());
+
+    Logger::clearEntries();
+    EXPECT_TRUE(world.createStaticBody(box, glm::vec3(10.0f, 0.0f, 0.0f)).IsInvalid());
+    EXPECT_TRUE(world.createDynamicBody(box, glm::vec3(15.0f, 0.0f, 0.0f),
+                                        glm::quat(1, 0, 0, 0), 1.0f).IsInvalid());
+    EXPECT_TRUE(world.createKinematicBody(box, glm::vec3(20.0f, 0.0f, 0.0f)).IsInvalid());
+    EXPECT_EQ(countLogged(LogLevel::Error, "body limit"), 3u)
+        << "each refused body must be reported";
+
+    world.shutdown();
+}
+
+// C-489: a timestep of zero or less made update() loop forever (the
+// accumulator never drops below a zero step); a non-finite one never steps.
+TEST(PhysicsWorld, NonPositiveOrNonFiniteTimestepIsRefused)
+{
+    const float steps[] = {0.0f, -1.0f / 60.0f,
+                           std::numeric_limits<float>::quiet_NaN(),
+                           std::numeric_limits<float>::infinity()};
+    for (float step : steps)
+    {
+        PhysicsWorldConfig config;
+        config.fixedTimestep = step;
+        PhysicsWorld world;
+        EXPECT_FALSE(world.initialize(config)) << "timestep " << step;
+        EXPECT_FALSE(world.isInitialized()) << "timestep " << step;
+        world.shutdown();
+    }
+}
+
+// C-489: a NaN frame time poisoned the accumulator, so the world never
+// stepped again; a negative one held back the next steps.
+TEST(PhysicsWorld, NonFiniteOrNegativeFrameTimeIsIgnored)
+{
+    const float badFrames[] = {std::numeric_limits<float>::quiet_NaN(),
+                               -std::numeric_limits<float>::infinity(), -1.0f};
+    for (float bad : badFrames)
+    {
+        PhysicsWorld world;
+        ASSERT_TRUE(world.initialize());
+        JPH::Ref<JPH::Shape> ball = new JPH::SphereShape(0.5f);
+        const JPH::BodyID id = world.createDynamicBody(ball, glm::vec3(0.0f, 10.0f, 0.0f),
+                                                       glm::quat(1, 0, 0, 0), 1.0f);
+        world.update(bad);
+        world.update(world.getFixedTimestep());  // Exactly one step.
+
+        EXPECT_LT(world.getBodyInterface().GetLinearVelocity(id).GetY(), -0.01f)
+            << "the world stopped stepping after a frame time of " << bad;
+        world.shutdown();
+    }
+}
+
+namespace
+{
+
+/// A world with one static floor box whose top is at y = 0. A test checks
+/// @a ready and @a floor before relying on them.
+struct FloorWorld
+{
+    PhysicsWorld world;
+    JPH::BodyID floor;
+    bool ready = false;
+
+    FloorWorld()
+    {
+        ready = world.initialize();
+        if (ready)
+        {
+            JPH::Ref<JPH::Shape> box = new JPH::BoxShape(JPH::Vec3(10.0f, 0.5f, 10.0f));
+            floor = world.createStaticBody(box, glm::vec3(0.0f, -0.5f, 0.0f));
+        }
+    }
+    ~FloorWorld() { world.shutdown(); }
+};
+
+} // namespace
+
+// C-490 (spec.md: a miss leaves outBodyId invalid): a miss used to leave
+// whatever the caller passed in, so a reused ID looked like a hit.
+TEST(PhysicsWorldRayCast, MissClearsTheHitBody)
+{
+    FloorWorld fw;
+    ASSERT_TRUE(fw.ready);
+    ASSERT_FALSE(fw.floor.IsInvalid());
+    const glm::vec3 above(0.0f, 5.0f, 0.0f);
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+
+    JPH::BodyID out = fw.floor;
+    float distance = -1.0f;
+    EXPECT_FALSE(fw.world.rayCast(above, up, 10.0f, out, distance));
+    EXPECT_TRUE(out.IsInvalid()) << "rayCast(maxDistance)";
+
+    out = fw.floor;
+    float fraction = -1.0f;
+    EXPECT_FALSE(fw.world.rayCast(above, up * 10.0f, out, fraction));
+    EXPECT_TRUE(out.IsInvalid()) << "rayCast(direction)";
+
+    out = fw.floor;
+    EXPECT_FALSE(fw.world.sphereCast(above, up, 0.5f, 10.0f, out, distance));
+    EXPECT_TRUE(out.IsInvalid()) << "sphereCast";
+}
+
+// C-490 (spec.md): a zero-length direction is no cast at all, even from
+// inside a body.
+TEST(PhysicsWorldRayCast, ZeroLengthDirectionMisses)
+{
+    FloorWorld fw;
+    ASSERT_TRUE(fw.ready);
+    ASSERT_FALSE(fw.floor.IsInvalid());
+    const glm::vec3 insideFloor(0.0f, -0.5f, 0.0f);
+    const glm::vec3 zero(0.0f);
+
+    JPH::BodyID out = fw.floor;
+    float distance = -1.0f;
+    EXPECT_FALSE(fw.world.rayCast(insideFloor, zero, 10.0f, out, distance));
+    EXPECT_TRUE(out.IsInvalid()) << "rayCast(maxDistance)";
+
+    out = fw.floor;
+    float fraction = -1.0f;
+    EXPECT_FALSE(fw.world.rayCast(insideFloor, zero, out, fraction));
+    EXPECT_TRUE(out.IsInvalid()) << "rayCast(direction)";
+
+    out = fw.floor;
+    EXPECT_FALSE(fw.world.sphereCast(insideFloor, zero, 0.5f, 10.0f, out, distance));
+    EXPECT_TRUE(out.IsInvalid()) << "sphereCast";
 }
