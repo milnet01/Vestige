@@ -67,7 +67,8 @@ RagdollPreset RagdollPreset::createHumanoid()
     // Left lower arm (hinge-like: 0 normal cone, large plane cone)
     addJoint("LeftLowerArm", RagdollShapeType::CAPSULE,
              glm::vec3(0.035f, 0.12f, 0.0f), 2.0f,
-             0.0f, 120.0f, -45.0f, 45.0f);
+             0.0f, 60.0f, -45.0f, 45.0f);
+    preset.joints.back().planeConeOffset = deg(60.0f);  // bends 0 to 120 degrees
 
     // Left hand
     addJoint("LeftHand", RagdollShapeType::BOX,
@@ -82,7 +83,8 @@ RagdollPreset RagdollPreset::createHumanoid()
     // Right lower arm
     addJoint("RightLowerArm", RagdollShapeType::CAPSULE,
              glm::vec3(0.035f, 0.12f, 0.0f), 2.0f,
-             0.0f, 120.0f, -45.0f, 45.0f);
+             0.0f, 60.0f, -45.0f, 45.0f);
+    preset.joints.back().planeConeOffset = deg(60.0f);  // bends 0 to 120 degrees
 
     // Right hand
     addJoint("RightHand", RagdollShapeType::BOX,
@@ -97,7 +99,8 @@ RagdollPreset RagdollPreset::createHumanoid()
     // Left lower leg (hinge-like)
     addJoint("LeftLowerLeg", RagdollShapeType::CAPSULE,
              glm::vec3(0.05f, 0.18f, 0.0f), 5.0f,
-             0.0f, 130.0f, -15.0f, 15.0f);
+             0.0f, 65.0f, -15.0f, 15.0f);
+    preset.joints.back().planeConeOffset = deg(-65.0f);  // bends 0 to 130 degrees
 
     // Left foot
     addJoint("LeftFoot", RagdollShapeType::BOX,
@@ -112,7 +115,8 @@ RagdollPreset RagdollPreset::createHumanoid()
     // Right lower leg
     addJoint("RightLowerLeg", RagdollShapeType::CAPSULE,
              glm::vec3(0.05f, 0.18f, 0.0f), 5.0f,
-             0.0f, 130.0f, -15.0f, 15.0f);
+             0.0f, 65.0f, -15.0f, 15.0f);
+    preset.joints.back().planeConeOffset = deg(-65.0f);  // bends 0 to 130 degrees
 
     // Right foot
     addJoint("RightFoot", RagdollShapeType::BOX,

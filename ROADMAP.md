@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1414 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1415 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -14563,6 +14563,10 @@ until every batch is done.
   2026-12-17 batch 10 part 3: C-229 (transition-active tracked
   separately) and C-231 (TSV reload validates before replacing, rows
   sorted) fixed, tests red before.
+  2026-12-17 batch 10 part 4a: C-181 (root offset added back), C-182
+  (joints without a body follow the nearest ancestor body), C-183 (pose
+  sent to Jolt as joint matrices, then CalculateJointStates) fixed,
+  tests red before. C-180 is in part 4b.
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14635,6 +14639,9 @@ until every batch is done.
   2026-12-17 batch 10 part 3: C-454 Formula Workbench TODOs added at
   each hand-tuned coefficient block; C-455 eye limits clamped to at
   least 1 degree, test red before.
+  2026-12-17 batch 10 part 4a: C-241 (parts sorted parents-first), C-242
+  (Ragdoll::setKinematic), C-243 (one bone axis, local +Y, for capsule
+  and twist) fixed, tests red before.
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -17265,6 +17272,8 @@ until every batch is done.
   2026-12-17 batch 10 part 3: R-14-31, R-14-33, R-14-34 (static_assert),
   R-14-35 (order assert), R-14-36 done; R-14-41 amplitude mode gated on
   PLAYING, test red before.
+  2026-12-17 batch 10 part 4a: R-14-20 (dead buildJoltSkeleton removed),
+  R-14-22 (comment now says what the C-182 fill does) done.
   **Layman:** Small readability problems found in the experimental features, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -19038,6 +19047,16 @@ until every batch is done.
   Fix: a single-producer single-consumer ring the audio callback writes and update() drains on the game thread.
   Done when: a test feeding from a second thread under TSan is clean and the analyzer sees every sample. Do with 3D_E-1249.
   **Layman:** Before lip sync can follow live speech, the sound has to reach it safely from the audio system; this adds that bridge.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1415] **Ragdoll presets match real character rigs.**
+  Found in batch 10 part 4a.
+  Where: engine/experimental/physics/ragdoll_preset.{h,cpp}, ragdoll.cpp.
+  What: (1) the bone axis is fixed at local +Y (Blender's convention) and the humanoid preset assumes each limb bone's local +Z faces the character's front, for the one-way knee/elbow offsets; neither is checked against a real rig. (2) getBoneMatrices and driveToPose allocate on every call. (3) a preset naming the same bone twice makes two bodies for one joint.
+  Fix: a per-preset bone axis and front axis, checked on import against a real humanoid (e.g. a Mixamo or Blender rig); reuse buffers; reject duplicate bones.
+  Done when: a test with a real rig's bind pose bends knees forward only; an allocation test (tests/alloc_counter.h) shows 0 per frame after warm-up; a duplicate-bone preset is refused. Do with 3D_E-1251.
+  **Layman:** The ragdoll assumes how a character’s bones point; a model made differently could flop the wrong way. This checks it against real characters.
   Kind: fix.
   Source: full-review-2026-12-03.
 

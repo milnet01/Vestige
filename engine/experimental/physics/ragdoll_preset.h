@@ -30,7 +30,9 @@ struct RagdollJointDef
     RagdollShapeType shapeType = RagdollShapeType::CAPSULE;
 
     /// Shape dimensions:
-    /// - CAPSULE: (radius, halfHeight, 0)
+    /// - CAPSULE: (radius, halfHeight, 0), lying along the bone's local Y axis
+    ///   (Blender's bone direction, kept by its glTF exporter; glTF itself
+    ///   defines none), which is also the twist axis
     /// - SPHERE:  (radius, 0, 0)
     /// - BOX:     (halfX, halfY, halfZ)
     glm::vec3 shapeSize = glm::vec3(0.05f, 0.1f, 0.0f);
@@ -43,6 +45,11 @@ struct RagdollJointDef
     // SwingTwist constraint limits (radians)
     float normalHalfCone = 0.0f;   ///< Swing limit around the normal axis
     float planeHalfCone = 0.0f;    ///< Swing limit in the plane
+
+    /// Centre of the plane swing range, as a turn about the bone's local X
+    /// (radians): the range is planeConeOffset +/- planeHalfCone. Jolt's cone
+    /// is symmetric, so a one-way hinge such as a knee needs this.
+    float planeConeOffset = 0.0f;
     float twistMin = 0.0f;         ///< Minimum twist angle
     float twistMax = 0.0f;         ///< Maximum twist angle
     float maxFrictionTorque = 0.0f;
@@ -62,6 +69,8 @@ struct RagdollPreset
     /// LeftUpperArm, LeftLowerArm, LeftHand, RightUpperArm, RightLowerArm,
     /// RightHand, LeftUpperLeg, LeftLowerLeg, LeftFoot, RightUpperLeg,
     /// RightLowerLeg, RightFoot.
+    /// Elbows and knees bend one way, assuming each limb bone's local +Z
+    /// faces the character's front: elbows turn about local +X, knees about -X.
     static RagdollPreset createHumanoid();
 
     /// @brief Creates a minimal ragdoll with uniform capsules (for testing).

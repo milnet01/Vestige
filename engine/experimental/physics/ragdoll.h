@@ -69,13 +69,26 @@ public:
     void activate();
 
     /// @brief Deactivates ragdoll (removes from physics, returns to INACTIVE).
+    /// Turns the motors off and every body dynamic, so a later activate()
+    /// starts limp.
     void deactivate();
 
-    /// @brief Drives ragdoll bodies toward target animation matrices using motors.
+    /// @brief Drives ragdoll bodies toward target animation matrices.
+    /// In KINEMATIC state (setKinematic) the bodies move exactly onto the pose
+    /// over deltaTime; otherwise motors drive them toward it and the state
+    /// becomes POWERED. Does nothing while INACTIVE or when fewer matrices
+    /// than skeleton joints are given.
     /// @param targetWorldMatrices Target bone world matrices (joint * inverseBindMatrix format NOT needed,
     ///        pass raw global joint transforms).
     /// @param deltaTime Physics timestep.
     void driveToPose(const std::vector<glm::mat4>& targetWorldMatrices, float deltaTime);
+
+    /// @brief Switches every body between kinematic and dynamic.
+    /// On: bodies turn kinematic, the state becomes KINEMATIC and driveToPose
+    /// moves them exactly onto the pose. Off: bodies turn dynamic again and the
+    /// state returns to ACTIVE; does nothing unless the state is KINEMATIC.
+    /// Does nothing while INACTIVE: call activate() first.
+    void setKinematic(bool kinematic);
 
     /// @brief Sets the motor strength for powered ragdoll mode.
     /// @param strength 0 = completely limp, 1 = full motor tracking.
@@ -106,6 +119,10 @@ public:
     /// @brief Returns true if the ragdoll has been created.
     bool isCreated() const { return m_joltRagdoll != nullptr; }
 
+    /// @brief The Jolt skeleton of the ragdoll's parts, parents before children.
+    /// Null until create() succeeds.
+    const JPH::Skeleton* getJoltSkeleton() const { return m_joltSkeleton.GetPtr(); }
+
     /// @brief Returns true if any ragdoll body is awake.
     bool isPhysicsActive() const;
 
@@ -129,9 +146,6 @@ public:
     void setInitialVelocities(const std::vector<glm::vec3>& boneVelocities);
 
 private:
-    /// @brief Builds a JPH::Skeleton from a Vestige::Skeleton.
-    JPH::Ref<JPH::Skeleton> buildJoltSkeleton(const Skeleton& skeleton) const;
-
     /// @brief Builds RagdollSettings from the preset and skeleton.
     JPH::Ref<JPH::RagdollSettings> buildSettings(
         const JPH::Skeleton* jphSkeleton,
@@ -161,6 +175,10 @@ private:
 
     // Mapping: ragdoll part index -> Vestige joint index
     std::vector<int> m_partToJointIndex;
+
+    // Per part: the scale and shear of its bind matrix, which the body's
+    // rigid transform lacks (inverse(rigid bind) * bind).
+    std::vector<glm::mat4> m_partBindResidual;
 
     // Collision group counter for ragdoll instances
     static uint32_t s_nextGroupId;

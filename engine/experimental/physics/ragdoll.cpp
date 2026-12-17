@@ -9,7 +9,9 @@
 #include "physics/physics_layers.h"
 #include "core/logger.h"
 
+#include <algorithm>
 #include <string>
+#include <utility>
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -24,6 +26,30 @@
 
 namespace Vestige
 {
+
+namespace
+{
+
+/// A bone runs along its local +Y axis: Blender's convention, kept by its
+/// glTF exporter (glTF itself defines no bone axis). Jolt
+/// capsules lie along their local Y too, so a part's capsule and its twist
+/// axis both follow the bone.
+const JPH::Vec3 kBoneAxis = JPH::Vec3::sAxisY();
+
+/// A bone world matrix as a rotation and translation only, without any scale
+/// or shear: the transform a rigid body can take.
+JPH::Mat44 rigidBoneTransform(const glm::mat4& boneWorld)
+{
+    // Default-init the out params so the compiler can reason about them even
+    // though glm::decompose always overwrites; silences -Wmaybe-uninitialized.
+    glm::vec3 scale(0.0f), translation(0.0f), skew(0.0f);
+    glm::vec4 perspective(0.0f);
+    glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+    glm::decompose(boneWorld, scale, rotation, translation, skew, perspective);
+    return JPH::Mat44::sRotationTranslation(toJolt(glm::normalize(rotation)), toJolt(translation));
+}
+
+} // namespace
 
 uint32_t Ragdoll::s_nextGroupId = 1;
 
@@ -56,29 +82,60 @@ bool Ragdoll::create(PhysicsWorld& world, const Skeleton& skeleton,
 
     int jointCount = skeleton.getJointCount();
 
-    // Build joint-to-part mapping
-    m_jointToPartIndex.assign(static_cast<size_t>(jointCount), -1);
-    m_partToJointIndex.clear();
-
+    // Build joint-to-part mapping. Jolt needs every part's parent listed
+    // before the part, so parts go in order of depth in the skeleton: a
+    // part's ragdoll parent is one of its skeleton ancestors, all shallower.
+    // A preset or a glTF skin may list children first.
+    std::vector<std::pair<int, int>> depthAndJoint;
     for (const auto& jointDef : preset.joints)
     {
         int idx = skeleton.findJoint(jointDef.boneName);
-        if (idx >= 0)
-        {
-            m_jointToPartIndex[static_cast<size_t>(idx)] =
-                static_cast<int>(m_partToJointIndex.size());
-            m_partToJointIndex.push_back(idx);
-        }
-        else
+        if (idx < 0)
         {
             Logger::warning("Ragdoll preset bone '" + jointDef.boneName + "' not found in skeleton");
+            continue;
         }
+        int depth = 0;
+        int parent = skeleton.m_joints[static_cast<size_t>(idx)].parentIndex;
+        // A parent cycle in a malformed skeleton ends after jointCount steps.
+        while (parent >= 0 && parent < jointCount && depth < jointCount)
+        {
+            ++depth;
+            parent = skeleton.m_joints[static_cast<size_t>(parent)].parentIndex;
+        }
+        depthAndJoint.emplace_back(depth, idx);
+    }
+    std::stable_sort(depthAndJoint.begin(), depthAndJoint.end(),
+                     [](const auto& a, const auto& b) { return a.first < b.first; });
+
+    m_jointToPartIndex.assign(static_cast<size_t>(jointCount), -1);
+    m_partToJointIndex.clear();
+    for (const auto& entry : depthAndJoint)
+    {
+        m_jointToPartIndex[static_cast<size_t>(entry.second)] =
+            static_cast<int>(m_partToJointIndex.size());
+        m_partToJointIndex.push_back(entry.second);
     }
 
     if (m_partToJointIndex.empty())
     {
         Logger::error("No matching bones found between preset and skeleton");
         return false;
+    }
+
+    // Bodies carry no scale. Keep what each part's bind matrix holds beyond
+    // rotation and position (an armature scaled to 0.01, say), to put back
+    // when skinning.
+    m_partBindResidual.clear();
+    for (int joint : m_partToJointIndex)
+    {
+        glm::mat4 residual(1.0f);
+        if (static_cast<size_t>(joint) < boneWorldMatrices.size())
+        {
+            const glm::mat4& bind = boneWorldMatrices[static_cast<size_t>(joint)];
+            residual = glm::inverse(toGlm(rigidBoneTransform(bind))) * bind;
+        }
+        m_partBindResidual.push_back(residual);
     }
 
     // Build Jolt skeleton (only for bones in the preset)
@@ -88,14 +145,16 @@ bool Ragdoll::create(PhysicsWorld& world, const Skeleton& skeleton,
         int vestigeIdx = m_partToJointIndex[i];
         const auto& joint = skeleton.m_joints[static_cast<size_t>(vestigeIdx)];
 
-        // Find parent in the ragdoll part list
+        // Find parent in the ragdoll part list: the nearest ancestor with a
+        // part, which the depth order has already added.
         int parentPartIdx = -1;
         int parentJoint = joint.parentIndex;
-        // A parent cycle in a malformed skeleton ends after jointCount steps.
+        // A parent cycle in a malformed skeleton ends after jointCount steps;
+        // the index check keeps even a cycle from naming a later part.
         for (int step = 0; parentJoint >= 0 && step < jointCount; ++step)
         {
             int partIdx = m_jointToPartIndex[static_cast<size_t>(parentJoint)];
-            if (partIdx >= 0)
+            if (partIdx >= 0 && partIdx < static_cast<int>(i))
             {
                 parentPartIdx = partIdx;
                 break;
@@ -130,7 +189,7 @@ bool Ragdoll::create(PhysicsWorld& world, const Skeleton& skeleton,
             static_cast<size_t>(vestigeIdx) < boneWorldMatrices.size())
         {
             jointMatrices[static_cast<size_t>(i)] =
-                toJolt(boneWorldMatrices[static_cast<size_t>(vestigeIdx)]);
+                rigidBoneTransform(boneWorldMatrices[static_cast<size_t>(vestigeIdx)]);
         }
         else
         {
@@ -172,6 +231,7 @@ void Ragdoll::destroy()
     m_joltSkeleton = nullptr;
     m_jointToPartIndex.clear();
     m_partToJointIndex.clear();
+    m_partBindResidual.clear();
     if (m_world)
     {
         m_world->removeShutdownListener(this);
@@ -195,19 +255,41 @@ void Ragdoll::deactivate()
     if (!m_joltRagdoll || m_state == RagdollState::INACTIVE)
         return;
 
+    // Leave it limp for a later activate(): motors off, and every body
+    // dynamic, whether kinematic mode or setPartMotionType made it kinematic.
+    auto constraintCount = static_cast<int>(m_joltRagdoll->GetConstraintCount());
+    for (int i = 0; i < constraintCount; ++i)
+    {
+        auto* constraint = m_joltRagdoll->GetConstraint(i);
+        if (constraint && constraint->GetSubType() == JPH::EConstraintSubType::SwingTwist)
+        {
+            auto* swingTwist = static_cast<JPH::SwingTwistConstraint*>(constraint);
+            swingTwist->SetSwingMotorState(JPH::EMotorState::Off);
+            swingTwist->SetTwistMotorState(JPH::EMotorState::Off);
+        }
+    }
+    auto& bi = m_world->getBodyInterface();
+    auto bodyCount = static_cast<int>(m_joltRagdoll->GetBodyCount());
+    for (int i = 0; i < bodyCount; ++i)
+    {
+        bi.SetMotionType(m_joltRagdoll->GetBodyID(i), JPH::EMotionType::Dynamic,
+                         JPH::EActivation::DontActivate);
+    }
     m_joltRagdoll->RemoveFromPhysicsSystem();
     m_state = RagdollState::INACTIVE;
 }
 
 void Ragdoll::driveToPose(const std::vector<glm::mat4>& targetWorldMatrices, float deltaTime)
 {
-    if (!m_joltRagdoll || m_state == RagdollState::INACTIVE)
+    if (!m_joltRagdoll || !m_skeleton || m_state == RagdollState::INACTIVE)
+        return;
+
+    if (targetWorldMatrices.size() < static_cast<size_t>(m_skeleton->getJointCount()))
         return;
 
     // Build Jolt skeleton pose from target matrices
     JPH::SkeletonPose pose;
     toJoltPose(targetWorldMatrices, pose);
-    pose.CalculateJointMatrices();
 
     if (m_state == RagdollState::KINEMATIC)
     {
@@ -219,6 +301,26 @@ void Ragdoll::driveToPose(const std::vector<glm::mat4>& targetWorldMatrices, flo
         m_joltRagdoll->DriveToPoseUsingMotors(pose);
         m_state = RagdollState::POWERED;
     }
+}
+
+void Ragdoll::setKinematic(bool kinematic)
+{
+    if (!m_joltRagdoll || !m_world || m_state == RagdollState::INACTIVE)
+        return;
+
+    // Turning it off only undoes kinematic mode; motors stay as they are.
+    if (!kinematic && m_state != RagdollState::KINEMATIC)
+        return;
+
+    const JPH::EMotionType type =
+        kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
+    auto& bi = m_world->getBodyInterface();
+    auto bodyCount = static_cast<int>(m_joltRagdoll->GetBodyCount());
+    for (int i = 0; i < bodyCount; ++i)
+    {
+        bi.SetMotionType(m_joltRagdoll->GetBodyID(i), type, JPH::EActivation::Activate);
+    }
+    m_state = kinematic ? RagdollState::KINEMATIC : RagdollState::ACTIVE;
 }
 
 void Ragdoll::setMotorStrength(float strength)
@@ -295,56 +397,66 @@ void Ragdoll::getBoneMatrices(std::vector<glm::mat4>& outMatrices) const
         return;
 
     int jointCount = m_skeleton->getJointCount();
-    outMatrices.resize(static_cast<size_t>(jointCount), glm::mat4(1.0f));
+    outMatrices.assign(static_cast<size_t>(jointCount), glm::mat4(1.0f));
 
-    // Get ragdoll pose
+    // Get ragdoll pose. Jolt gives the root body's position in rootOffset
+    // and every body matrix's translation relative to it.
     auto partCount = static_cast<int>(m_partToJointIndex.size());
     JPH::RVec3 rootOffset;
     std::vector<JPH::Mat44> joltMatrices(static_cast<size_t>(partCount));
     m_joltRagdoll->GetPose(rootOffset, joltMatrices.data());
+    const glm::vec4 rootTranslation(static_cast<float>(rootOffset.GetX()),
+                                    static_cast<float>(rootOffset.GetY()),
+                                    static_cast<float>(rootOffset.GetZ()), 0.0f);
 
-    // Convert ragdoll body transforms to bone matrices
-    // For bones that have ragdoll bodies, use the physics transform
-    // For bones without bodies, interpolate from parent
+    // World transform per joint. A joint with a body takes the body's
+    // transform. A joint without one is its nearest computed ancestor's
+    // world transform times the local bind transforms down to it, however
+    // many joints without bodies lie between; a root without a body keeps
+    // its bind pose.
+    enum : uint8_t { PENDING, VISITING, DONE };
+    std::vector<glm::mat4> world(static_cast<size_t>(jointCount), glm::mat4(1.0f));
+    std::vector<uint8_t> state(static_cast<size_t>(jointCount), PENDING);
+    for (int p = 0; p < partCount; ++p)
+    {
+        auto joint = static_cast<size_t>(m_partToJointIndex[static_cast<size_t>(p)]);
+        world[joint] = toGlm(joltMatrices[static_cast<size_t>(p)]);
+        world[joint][3] += rootTranslation;
+        world[joint] = world[joint] * m_partBindResidual[static_cast<size_t>(p)];
+        state[joint] = DONE;
+    }
+
+    std::vector<int> chain;
     for (int i = 0; i < jointCount; ++i)
     {
-        int partIdx = m_jointToPartIndex[static_cast<size_t>(i)];
-        if (partIdx >= 0 && partIdx < partCount)
+        // Climb from i to the first ancestor already known.
+        chain.clear();
+        int j = i;
+        while (j >= 0 && j < jointCount && state[static_cast<size_t>(j)] == PENDING)
         {
-            // This body has a ragdoll part — use its transform
-            glm::mat4 worldTransform = toGlm(joltMatrices[static_cast<size_t>(partIdx)]);
+            state[static_cast<size_t>(j)] = VISITING;
+            chain.push_back(j);
+            j = m_skeleton->m_joints[static_cast<size_t>(j)].parentIndex;
+        }
 
-            // Apply inverse bind matrix to get the bone matrix for skinning
-            const auto& joint = m_skeleton->m_joints[static_cast<size_t>(i)];
-            outMatrices[static_cast<size_t>(i)] = worldTransform * joint.inverseBindMatrix;
-        }
-        else
+        // A parent cycle in a malformed skeleton stops on a joint still
+        // VISITING; the chain then starts from the origin like a root.
+        bool knownAncestor = j >= 0 && j < jointCount && state[static_cast<size_t>(j)] == DONE;
+        glm::mat4 base = knownAncestor ? world[static_cast<size_t>(j)] : glm::mat4(1.0f);
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it)
         {
-            // No ragdoll body — inherit from parent ragdoll body
-            const auto& joint = m_skeleton->m_joints[static_cast<size_t>(i)];
-            int parent = joint.parentIndex;
-            if (parent >= 0)
-            {
-                // Use parent's world transform + local bind transform
-                int parentPart = m_jointToPartIndex[static_cast<size_t>(parent)];
-                if (parentPart >= 0 && parentPart < partCount)
-                {
-                    glm::mat4 parentWorld = toGlm(joltMatrices[static_cast<size_t>(parentPart)]);
-                    glm::mat4 localBind = joint.localBindTransform;
-                    glm::mat4 worldTransform = parentWorld * localBind;
-                    outMatrices[static_cast<size_t>(i)] = worldTransform * joint.inverseBindMatrix;
-                }
-                else
-                {
-                    // Parent also has no body — use bind pose
-                    outMatrices[static_cast<size_t>(i)] = glm::mat4(1.0f);
-                }
-            }
-            else
-            {
-                outMatrices[static_cast<size_t>(i)] = glm::mat4(1.0f);
-            }
+            auto joint = static_cast<size_t>(*it);
+            base = base * m_skeleton->m_joints[joint].localBindTransform;
+            world[joint] = base;
+            state[joint] = DONE;
         }
+    }
+
+    // Skinning matrix: world transform times inverse bind matrix.
+    for (int i = 0; i < jointCount; ++i)
+    {
+        auto joint = static_cast<size_t>(i);
+        outMatrices[joint] = world[joint] * m_skeleton->m_joints[joint].inverseBindMatrix;
     }
 }
 
@@ -434,17 +546,6 @@ void Ragdoll::setInitialVelocities(const std::vector<glm::vec3>& boneVelocities)
 
 // --- Private helpers ---
 
-JPH::Ref<JPH::Skeleton> Ragdoll::buildJoltSkeleton(const Skeleton& skeleton) const
-{
-    JPH::Ref<JPH::Skeleton> jphSkel = new JPH::Skeleton();
-    for (int i = 0; i < skeleton.getJointCount(); ++i)
-    {
-        const auto& joint = skeleton.m_joints[static_cast<size_t>(i)];
-        jphSkel->AddJoint(JPH::String(joint.name), joint.parentIndex);
-    }
-    return jphSkel;
-}
-
 JPH::Ref<JPH::RagdollSettings> Ragdoll::buildSettings(
     const JPH::Skeleton* jphSkeleton,
     const Skeleton& skeleton,
@@ -493,21 +594,10 @@ JPH::Ref<JPH::RagdollSettings> Ragdoll::buildSettings(
         // Position and rotation from bone world matrix
         if (static_cast<size_t>(vestigeIdx) < boneWorldMatrices.size())
         {
-            const glm::mat4& boneWorld = boneWorldMatrices[static_cast<size_t>(vestigeIdx)];
-
-            // Decompose matrix into position and rotation. Default-init the
-            // out params so the compiler can reason about them even though
-            // glm::decompose always overwrites; silences -Wmaybe-uninitialized.
-            glm::vec3 scale(0.0f), translation(0.0f), skew(0.0f);
-            glm::vec4 perspective(0.0f);
-            glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
-            glm::decompose(boneWorld, scale, rotation, translation, skew, perspective);
-
-            part.mPosition = JPH::RVec3(
-                translation.x,
-                translation.y,
-                translation.z);
-            part.mRotation = toJolt(rotation);
+            JPH::Mat44 bone =
+                rigidBoneTransform(boneWorldMatrices[static_cast<size_t>(vestigeIdx)]);
+            part.mPosition = JPH::RVec3(bone.GetTranslation());
+            part.mRotation = bone.GetQuaternion();
         }
 
         part.mMotionType = JPH::EMotionType::Dynamic;
@@ -526,13 +616,20 @@ JPH::Ref<JPH::RagdollSettings> Ragdoll::buildSettings(
             constraint->mPosition1 = part.mPosition;
             constraint->mPosition2 = part.mPosition;
 
-            // Twist axis along the bone direction (use bone's local X axis)
-            JPH::Vec3 twistAxis = part.mRotation * JPH::Vec3::sAxisX();
-            JPH::Vec3 planeAxis = part.mRotation * JPH::Vec3::sAxisY();
+            // Twist about the bone, the axis its capsule lies along. Jolt's
+            // normal axis is plane x twist, the bone's local -X here, so a
+            // hinge-like part (normal cone 0) bends about the bone's local X.
+            JPH::Vec3 twistAxis = part.mRotation * kBoneAxis;
+            JPH::Vec3 planeAxis = part.mRotation * JPH::Vec3::sAxisZ();
 
-            constraint->mTwistAxis1 = twistAxis;
+            // Jolt's swing cone is symmetric about body 1's frame. Turning
+            // that frame by planeConeOffset about the bone's local X centres
+            // the plane swing range there, so a knee can bend one way only.
+            JPH::Quat coneTurn = JPH::Quat::sRotation(part.mRotation * JPH::Vec3::sAxisX(),
+                                                      def->planeConeOffset);
+            constraint->mTwistAxis1 = coneTurn * twistAxis;
             constraint->mTwistAxis2 = twistAxis;
-            constraint->mPlaneAxis1 = planeAxis;
+            constraint->mPlaneAxis1 = coneTurn * planeAxis;
             constraint->mPlaneAxis2 = planeAxis;
 
             constraint->mNormalHalfConeAngle = def->normalHalfCone;
@@ -572,6 +669,7 @@ JPH::Ref<JPH::Shape> Ragdoll::createShape(const RagdollJointDef& def) const
             float halfHeight = def.shapeSize.y;
             radius = std::max(radius, 0.01f);
             halfHeight = std::max(halfHeight, 0.01f);
+            // Jolt capsules lie along local Y: kBoneAxis.
             return new JPH::CapsuleShape(halfHeight, radius);
         }
 
@@ -594,24 +692,29 @@ JPH::Ref<JPH::Shape> Ragdoll::createShape(const RagdollJointDef& def) const
 void Ragdoll::toJoltPose(const std::vector<glm::mat4>& boneWorldMatrices,
                           JPH::SkeletonPose& outPose) const
 {
+    // Jolt wants world matrices relative to the root offset (kinematic
+    // drive reads them) and joint states relative to the parent part
+    // (motor drive reads those), so fill the matrices and derive the states.
     outPose.SetSkeleton(m_joltSkeleton.GetPtr());
 
     auto partCount = static_cast<int>(m_partToJointIndex.size());
-    auto& joints = outPose.GetJoints();
-    joints.resize(static_cast<size_t>(partCount));
+    auto& matrices = outPose.GetJointMatrices();
+    JPH::Vec3 rootPosition = JPH::Vec3::sZero();
 
     for (int i = 0; i < partCount; ++i)
     {
-        int vestigeIdx = m_partToJointIndex[static_cast<size_t>(i)];
-        if (vestigeIdx >= 0 &&
-            static_cast<size_t>(vestigeIdx) < boneWorldMatrices.size())
+        auto vestigeIdx = static_cast<size_t>(m_partToJointIndex[static_cast<size_t>(i)]);
+        JPH::Mat44 bone = rigidBoneTransform(boneWorldMatrices[vestigeIdx]);
+        if (i == 0)
         {
-            JPH::Mat44 joltMat = toJolt(boneWorldMatrices[static_cast<size_t>(vestigeIdx)]);
-            joints[static_cast<size_t>(i)].FromMatrix(joltMat);
+            rootPosition = bone.GetTranslation();
         }
+        bone.SetTranslation(bone.GetTranslation() - rootPosition);
+        matrices[static_cast<size_t>(i)] = bone;
     }
 
-    outPose.SetRootOffset(JPH::RVec3::sZero());
+    outPose.SetRootOffset(JPH::RVec3(rootPosition));
+    outPose.CalculateJointStates();
 }
 
 } // namespace Vestige

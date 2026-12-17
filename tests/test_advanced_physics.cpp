@@ -345,6 +345,488 @@ TEST_F(RagdollTest, WorldShutdownReleasesAnActiveRagdoll_C328)
     EXPECT_FALSE(ragdoll.isCreated());
 }
 
+// --- Review 2026-12-03, batch 10: ragdoll pose and constraint fixes ---
+
+static glm::vec3 ragdollBodyPosition(PhysicsWorld& world, const Ragdoll& ragdoll, int joint)
+{
+    JPH::RVec3 p = world.getBodyInterface().GetPosition(ragdoll.getBodyIdForJoint(joint));
+    return glm::vec3(static_cast<float>(p.GetX()), static_cast<float>(p.GetY()),
+                     static_cast<float>(p.GetZ()));
+}
+
+static glm::quat ragdollBodyRotation(PhysicsWorld& world, const Ragdoll& ragdoll, int joint)
+{
+    JPH::Quat q = world.getBodyInterface().GetRotation(ragdoll.getBodyIdForJoint(joint));
+    return glm::quat(q.GetW(), q.GetX(), q.GetY(), q.GetZ());
+}
+
+static void addRagdollTestJoint(Skeleton& skeleton, const std::string& name, int parent,
+                                const glm::vec3& localOffset)
+{
+    Joint joint;
+    joint.name = name;
+    joint.parentIndex = parent;
+    // Identity inverse bind matrices make every bone matrix the joint's world
+    // transform, so a test can read positions straight out of it.
+    joint.inverseBindMatrix = glm::mat4(1.0f);
+    joint.localBindTransform = glm::translate(glm::mat4(1.0f), localOffset);
+    skeleton.m_joints.push_back(joint);
+    if (parent < 0)
+    {
+        skeleton.m_rootJoints.push_back(static_cast<int>(skeleton.m_joints.size()) - 1);
+    }
+}
+
+// C-181: Jolt's GetPose returns the root body's position apart from the body
+// matrices; getBoneMatrices dropped it, so the mesh drew about the origin.
+TEST_F(RagdollTest, BoneMatricesKeepTheRootPosition_C181)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    auto skeleton = createTestSkeleton();
+    const std::vector<glm::mat4> bind = createIdentityBoneMatrices();  // Hips at y = 1
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, *skeleton, RagdollPreset::createHumanoid(), bind));
+
+    std::vector<glm::mat4> bones;
+    ragdoll.getBoneMatrices(bones);
+    ASSERT_EQ(bones.size(), bind.size());
+    for (size_t i = 0; i < bind.size(); ++i)
+    {
+        EXPECT_LT(glm::distance(glm::vec3(bones[i][3]), glm::vec3(bind[i][3])), 1e-4f)
+            << skeleton->m_joints[i].name;
+    }
+}
+
+// C-182: a joint with no body followed only a parent that had one; a deeper
+// joint (a body, then two joints without one) stayed at identity.
+TEST_F(RagdollTest, JointsWithoutBodiesFollowTheNearestBody_C182)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    Skeleton skeleton;
+    addRagdollTestJoint(skeleton, "Hips", -1, glm::vec3(0.0f));
+    addRagdollTestJoint(skeleton, "Spine", 0, glm::vec3(0.0f, 0.2f, 0.0f));
+    addRagdollTestJoint(skeleton, "Chest", 1, glm::vec3(0.0f, 0.2f, 0.0f));
+    addRagdollTestJoint(skeleton, "Neck", 2, glm::vec3(0.0f, 0.2f, 0.0f));
+    const std::vector<glm::mat4> bind = {
+        glm::mat4(1.0f),
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.2f, 0.0f)),
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.4f, 0.0f)),
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.6f, 0.0f)),
+    };
+
+    RagdollPreset preset;  // only the hips get a body
+    RagdollJointDef hips;
+    hips.boneName = "Hips";
+    hips.shapeType = RagdollShapeType::SPHERE;
+    preset.joints.push_back(hips);
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, skeleton, preset, bind));
+
+    // Turn the hips a quarter turn about Z; the root stays at the origin.
+    world.getBodyInterface().SetRotation(ragdoll.getBodyIdForJoint(0),
+                                         JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), glm::half_pi<float>()),
+                                         JPH::EActivation::DontActivate);
+
+    std::vector<glm::mat4> bones;
+    ragdoll.getBoneMatrices(bones);
+    ASSERT_EQ(bones.size(), 4u);
+    EXPECT_LT(glm::distance(glm::vec3(bones[1][3]), glm::vec3(-0.2f, 0.0f, 0.0f)), 1e-4f);
+    EXPECT_LT(glm::distance(glm::vec3(bones[2][3]), glm::vec3(-0.4f, 0.0f, 0.0f)), 1e-4f);
+    EXPECT_LT(glm::distance(glm::vec3(bones[3][3]), glm::vec3(-0.6f, 0.0f, 0.0f)), 1e-4f);
+}
+
+// C-241: Jolt needs a skeleton's parents before their children, but the
+// ragdoll added parts in preset order. createSimple follows storage order,
+// which some glTF exporters put child-first.
+TEST_F(RagdollTest, PartsListedChildFirstStillJoinTheirParent_C241)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    Skeleton skeleton;
+    addRagdollTestJoint(skeleton, "Forearm", 1, glm::vec3(0.0f, -0.3f, 0.0f));
+    addRagdollTestJoint(skeleton, "Shoulder", -1, glm::vec3(0.0f, 1.5f, 0.0f));
+    const std::vector<glm::mat4> bind = {
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.2f, 0.0f)),
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.5f, 0.0f)),
+    };
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, skeleton, RagdollPreset::createSimple(skeleton), bind));
+    ASSERT_EQ(ragdoll.getBodyCount(), 2);
+
+    const JPH::Skeleton* joltSkeleton = ragdoll.getJoltSkeleton();
+    ASSERT_NE(joltSkeleton, nullptr);
+    EXPECT_TRUE(joltSkeleton->AreJointsCorrectlyOrdered());
+    const int forearm = joltSkeleton->GetJointIndex("Forearm");
+    const int shoulder = joltSkeleton->GetJointIndex("Shoulder");
+    ASSERT_GE(forearm, 0);
+    ASSERT_GE(shoulder, 0);
+    EXPECT_EQ(joltSkeleton->GetJoint(forearm).mParentJointIndex, shoulder);
+
+    // Hold the shoulder still and let gravity act: the forearm hangs from it
+    // only if the constraint joins the right pair.
+    ragdoll.activate();
+    ragdoll.setPartMotionType(1, false);
+    for (int step = 0; step < 30; ++step)
+    {
+        world.update(world.getFixedTimestep());
+    }
+    EXPECT_NEAR(glm::distance(ragdollBodyPosition(world, ragdoll, 0),
+                              ragdollBodyPosition(world, ragdoll, 1)), 0.3f, 0.02f);
+}
+
+// C-243: capsules run along the bone's local Y, but the joint's twist axis
+// was its local X, so a spin along the limb met the wide swing cone instead
+// of the tight twist limit.
+TEST_F(RagdollTest, TwistLimitActsAlongTheCapsule_C243)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    Skeleton skeleton;
+    addRagdollTestJoint(skeleton, "Shoulder", -1, glm::vec3(0.0f, 1.0f, 0.0f));
+    addRagdollTestJoint(skeleton, "Arm", 0, glm::vec3(0.0f, -0.5f, 0.0f));
+    const std::vector<glm::mat4> bind = {
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.5f, 0.0f)),
+    };
+
+    RagdollPreset preset;
+    RagdollJointDef shoulder;
+    shoulder.boneName = "Shoulder";
+    shoulder.shapeType = RagdollShapeType::SPHERE;
+    shoulder.shapeSize = glm::vec3(0.05f, 0.0f, 0.0f);
+    preset.joints.push_back(shoulder);
+    RagdollJointDef arm;
+    arm.boneName = "Arm";
+    arm.shapeType = RagdollShapeType::CAPSULE;
+    arm.shapeSize = glm::vec3(0.03f, 0.1f, 0.0f);
+    arm.normalHalfCone = glm::radians(60.0f);
+    arm.planeHalfCone = glm::radians(60.0f);
+    arm.twistMin = glm::radians(-5.0f);
+    arm.twistMax = glm::radians(5.0f);
+    preset.joints.push_back(arm);
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, skeleton, preset, bind));
+    ragdoll.activate();
+    ragdoll.setPartMotionType(0, false);  // hold the shoulder still
+
+    // Spin the arm about its own length (the capsule's axis).
+    world.getBodyInterface().SetAngularVelocity(ragdoll.getBodyIdForJoint(1),
+                                                JPH::Vec3(0.0f, 6.0f, 0.0f));
+    for (int step = 0; step < 30; ++step)
+    {
+        world.update(world.getFixedTimestep());
+    }
+
+    const float turnedDeg = glm::degrees(glm::angle(ragdollBodyRotation(world, ragdoll, 1)));
+    EXPECT_LT(turnedDeg, 15.0f) << "the twist limit is +/-5 degrees about the capsule";
+}
+
+// C-242 / C-183: nothing could set KINEMATIC, and the target pose reached
+// Jolt as world matrices where it reads parent-relative joint states, so a
+// child's target was composed with its parent's a second time.
+TEST_F(RagdollTest, KinematicDriveMovesBodiesOntoThePose_C242_C183)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    auto skeleton = createTestSkeleton();
+    const std::vector<glm::mat4> bind = createIdentityBoneMatrices();
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, *skeleton, RagdollPreset::createHumanoid(), bind));
+    ragdoll.activate();
+    ragdoll.setKinematic(true);
+    EXPECT_EQ(ragdoll.getState(), RagdollState::KINEMATIC);
+
+    // Carry the whole character a quarter turn about Y and 3 m along X.
+    const glm::mat4 carry =
+        glm::translate(glm::mat4(1.0f), glm::vec3(3.0f, 0.0f, 0.0f)) *
+        glm::rotate(glm::mat4(1.0f), glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+    std::vector<glm::mat4> target(bind.size());
+    for (size_t i = 0; i < bind.size(); ++i)
+    {
+        target[i] = carry * bind[i];
+    }
+
+    const float dt = world.getFixedTimestep();
+    ragdoll.driveToPose(target, dt);
+    world.update(dt);
+    EXPECT_EQ(ragdoll.getState(), RagdollState::KINEMATIC);
+
+    std::vector<glm::mat4> bones;
+    ragdoll.getBoneMatrices(bones);
+    ASSERT_EQ(bones.size(), target.size());
+    for (size_t i = 0; i < target.size(); ++i)
+    {
+        const int joint = static_cast<int>(i);
+        const glm::vec3 want(target[i][3]);
+        EXPECT_LT(glm::distance(ragdollBodyPosition(world, ragdoll, joint), want), 1e-3f)
+            << skeleton->m_joints[i].name;
+        EXPECT_GT(std::abs(glm::dot(ragdollBodyRotation(world, ragdoll, joint),
+                                    glm::quat_cast(target[i]))), 0.9999f)
+            << skeleton->m_joints[i].name;
+        EXPECT_LT(glm::distance(glm::vec3(bones[i][3]), want), 1e-3f)
+            << skeleton->m_joints[i].name;
+    }
+
+    ragdoll.setKinematic(false);
+    EXPECT_EQ(ragdoll.getState(), RagdollState::ACTIVE);
+}
+
+// C-183, motor drive: Jolt reads each joint state as the part's rotation
+// relative to its parent part. Turning the whole target pose leaves every
+// relative rotation at identity, so with the hips held no limb may twist.
+TEST_F(RagdollTest, MotorDriveTargetsRotationRelativeToTheParent_C183)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    auto skeleton = createTestSkeleton();
+    const std::vector<glm::mat4> bind = createIdentityBoneMatrices();
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, *skeleton, RagdollPreset::createHumanoid(), bind));
+    ragdoll.activate();
+    ragdoll.setPartMotionType(0, false);  // hold the hips still
+
+    const glm::vec3 hips(bind[0][3]);
+    const glm::mat4 turn = glm::translate(glm::mat4(1.0f), hips) *
+                           glm::rotate(glm::mat4(1.0f), glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                           glm::translate(glm::mat4(1.0f), -hips);
+    std::vector<glm::mat4> target(bind.size());
+    for (size_t i = 0; i < bind.size(); ++i)
+    {
+        target[i] = turn * bind[i];
+    }
+
+    const float dt = world.getFixedTimestep();
+    for (int step = 0; step < 60; ++step)
+    {
+        ragdoll.driveToPose(target, dt);
+        world.update(dt);
+    }
+    EXPECT_EQ(ragdoll.getState(), RagdollState::POWERED);
+
+    // Twist of the left upper arm (4) about its bone axis, relative to the chest (2).
+    const glm::quat relative = glm::inverse(ragdollBodyRotation(world, ragdoll, 2)) *
+                               ragdollBodyRotation(world, ragdoll, 4);
+    float twistDeg = glm::degrees(2.0f * std::atan2(relative.y, relative.w));
+    if (twistDeg > 180.0f)
+    {
+        twistDeg -= 360.0f;
+    }
+    if (twistDeg < -180.0f)
+    {
+        twistDeg += 360.0f;
+    }
+    EXPECT_LT(std::abs(twistDeg), 10.0f);
+}
+
+static float ragdollTurnAboutDeg(const glm::quat& q, const glm::vec3& axis)
+{
+    // Signed angle of q's rotation about a unit axis (its twist component).
+    float deg = glm::degrees(2.0f * std::atan2(glm::dot(glm::vec3(q.x, q.y, q.z), axis), q.w));
+    if (deg > 180.0f)
+    {
+        deg -= 360.0f;
+    }
+    if (deg < -180.0f)
+    {
+        deg += 360.0f;
+    }
+    return deg;
+}
+
+/// A held thigh and a shin using the humanoid preset's knee limits.
+/// Spins the shin about its local X and returns how far it turned.
+static float spinHumanoidShinDeg(float angularVelocityX)
+{
+    PhysicsWorld world;
+    EXPECT_TRUE(world.initialize());
+    Skeleton skeleton;
+    addRagdollTestJoint(skeleton, "Thigh", -1, glm::vec3(0.0f, 1.0f, 0.0f));
+    addRagdollTestJoint(skeleton, "Shin", 0, glm::vec3(0.0f, -0.5f, 0.0f));
+    const std::vector<glm::mat4> bind = {
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.5f, 0.0f)),
+    };
+
+    RagdollPreset preset;
+    RagdollJointDef thigh;
+    thigh.boneName = "Thigh";
+    thigh.shapeType = RagdollShapeType::SPHERE;
+    thigh.shapeSize = glm::vec3(0.05f, 0.0f, 0.0f);
+    preset.joints.push_back(thigh);
+    for (const auto& def : RagdollPreset::createHumanoid().joints)
+    {
+        if (def.boneName == "LeftLowerLeg")
+        {
+            RagdollJointDef shin = def;
+            shin.boneName = "Shin";
+            preset.joints.push_back(shin);
+        }
+    }
+
+    Ragdoll ragdoll;
+    EXPECT_TRUE(ragdoll.create(world, skeleton, preset, bind));
+    ragdoll.activate();
+    ragdoll.setPartMotionType(0, false);  // hold the thigh still
+    world.getBodyInterface().SetAngularVelocity(ragdoll.getBodyIdForJoint(1),
+                                                JPH::Vec3(angularVelocityX, 0.0f, 0.0f));
+    for (int step = 0; step < 30; ++step)
+    {
+        world.update(world.getFixedTimestep());
+    }
+    return ragdollTurnAboutDeg(ragdollBodyRotation(world, ragdoll, 1), glm::vec3(1.0f, 0.0f, 0.0f));
+}
+
+// Jolt's swing cone is symmetric, so a knee given 130 degrees could bend
+// that far backwards too. The humanoid preset assumes a limb bone's local +Z
+// faces the character's front, so a knee bends by turning about local -X.
+TEST_F(RagdollTest, HumanoidKneeBendsOneWayOnly)
+{
+    EXPECT_LT(spinHumanoidShinDeg(4.0f), 5.0f) << "bent backwards";
+    EXPECT_LT(spinHumanoidShinDeg(-4.0f), -60.0f) << "did not bend forwards";
+}
+
+// A powered ragdoll left its motors driving after deactivate(), so once
+// active again it read ACTIVE (limp) but still held the last pose.
+TEST_F(RagdollTest, DeactivateTurnsTheMotorsOff)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    Skeleton skeleton;
+    addRagdollTestJoint(skeleton, "Shoulder", -1, glm::vec3(0.0f, 1.0f, 0.0f));
+    addRagdollTestJoint(skeleton, "Arm", 0, glm::vec3(0.0f, -0.5f, 0.0f));
+    const std::vector<glm::mat4> bind = {
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+        glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.5f, 0.0f)),
+    };
+    RagdollPreset preset;
+    RagdollJointDef shoulder;
+    shoulder.boneName = "Shoulder";
+    shoulder.shapeType = RagdollShapeType::SPHERE;
+    shoulder.shapeSize = glm::vec3(0.05f, 0.0f, 0.0f);
+    preset.joints.push_back(shoulder);
+    RagdollJointDef arm;
+    arm.boneName = "Arm";
+    arm.shapeSize = glm::vec3(0.03f, 0.1f, 0.0f);
+    arm.normalHalfCone = glm::radians(60.0f);
+    arm.planeHalfCone = glm::radians(60.0f);
+    arm.twistMin = glm::radians(-60.0f);
+    arm.twistMax = glm::radians(60.0f);
+    preset.joints.push_back(arm);
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, skeleton, preset, bind));
+    ragdoll.activate();
+    ragdoll.driveToPose(bind, world.getFixedTimestep());  // motors now hold the bind pose
+    ASSERT_EQ(ragdoll.getState(), RagdollState::POWERED);
+    ragdoll.deactivate();
+    ragdoll.activate();
+    EXPECT_EQ(ragdoll.getState(), RagdollState::ACTIVE);
+
+    // Limp, a spin along the arm carries it to its 60 degree twist limit;
+    // a motor still holding the bind pose pulls it back.
+    ragdoll.setPartMotionType(0, false);  // hold the shoulder still
+    world.getBodyInterface().SetAngularVelocity(ragdoll.getBodyIdForJoint(1),
+                                                JPH::Vec3(0.0f, 3.0f, 0.0f));
+    for (int step = 0; step < 60; ++step)
+    {
+        world.update(world.getFixedTimestep());
+    }
+    EXPECT_GT(ragdollTurnAboutDeg(ragdollBodyRotation(world, ragdoll, 1), glm::vec3(0.0f, 1.0f, 0.0f)),
+              45.0f);
+}
+
+// deactivate() left kinematic any part setPartMotionType had made kinematic.
+TEST_F(RagdollTest, DeactivateLeavesEveryBodyDynamic)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    auto skeleton = createTestSkeleton();
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, *skeleton, RagdollPreset::createHumanoid(),
+                               createIdentityBoneMatrices()));
+    auto& bodies = world.getBodyInterface();
+    auto expectAllDynamic = [&](const char* when)
+    {
+        for (int joint = 0; joint < skeleton->getJointCount(); ++joint)
+        {
+            EXPECT_EQ(bodies.GetMotionType(ragdoll.getBodyIdForJoint(joint)),
+                      JPH::EMotionType::Dynamic)
+                << when << ": " << skeleton->m_joints[static_cast<size_t>(joint)].name;
+        }
+    };
+
+    ragdoll.activate();
+    ragdoll.setPartMotionType(3, false);  // the head follows animation
+    ragdoll.deactivate();
+    expectAllDynamic("after a kinematic part");
+
+    ragdoll.activate();
+    ragdoll.setKinematic(true);
+    ragdoll.deactivate();
+    EXPECT_EQ(ragdoll.getState(), RagdollState::INACTIVE);
+    expectAllDynamic("after kinematic mode");
+}
+
+// Rigid bodies carry no scale, so a rig whose bind pose holds one (an
+// armature at 0.01) skinned at 100 times size.
+TEST_F(RagdollTest, ScaledRigSkinsAtItsOwnScale)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    const glm::mat4 armature = glm::scale(glm::mat4(1.0f), glm::vec3(0.01f));
+    Skeleton skeleton;
+    addRagdollTestJoint(skeleton, "Hips", -1, glm::vec3(0.0f, 100.0f, 0.0f));
+    skeleton.m_joints[0].localBindTransform = armature * skeleton.m_joints[0].localBindTransform;
+    addRagdollTestJoint(skeleton, "Spine", 0, glm::vec3(0.0f, 20.0f, 0.0f));
+    addRagdollTestJoint(skeleton, "Chest", 1, glm::vec3(0.0f, 20.0f, 0.0f));
+    std::vector<glm::mat4> bind(3);
+    bind[0] = skeleton.m_joints[0].localBindTransform;  // hips at y = 1 m
+    bind[1] = bind[0] * skeleton.m_joints[1].localBindTransform;
+    bind[2] = bind[1] * skeleton.m_joints[2].localBindTransform;
+    for (size_t i = 0; i < bind.size(); ++i)
+    {
+        skeleton.m_joints[i].inverseBindMatrix = glm::inverse(bind[i]);
+    }
+
+    RagdollPreset preset;  // bodies on the hips and chest, none on the spine
+    for (const char* name : {"Hips", "Chest"})
+    {
+        RagdollJointDef def;
+        def.boneName = name;
+        def.shapeType = RagdollShapeType::SPHERE;
+        preset.joints.push_back(def);
+    }
+
+    Ragdoll ragdoll;
+    ASSERT_TRUE(ragdoll.create(world, skeleton, preset, bind));
+
+    // Slide the hips 1 m along X: hips and spine skin moved by that much,
+    // the chest stays at its bind pose.
+    world.getBodyInterface().SetPosition(ragdoll.getBodyIdForJoint(0), JPH::RVec3(1.0f, 1.0f, 0.0f),
+                                         JPH::EActivation::DontActivate);
+    std::vector<glm::mat4> bones;
+    ragdoll.getBoneMatrices(bones);
+    ASSERT_EQ(bones.size(), 3u);
+    const glm::mat4 moved = glm::translate(glm::mat4(1.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::mat4 expected[3] = {moved, moved, glm::mat4(1.0f)};
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int col = 0; col < 4; ++col)
+        {
+            EXPECT_LT(glm::length(bones[static_cast<size_t>(i)][col] - expected[i][col]), 1e-3f)
+                << skeleton.m_joints[static_cast<size_t>(i)].name << " column " << col;
+        }
+    }
+}
+
 // ============================================================
 // INTERACTABLE COMPONENT TESTS
 // ============================================================
