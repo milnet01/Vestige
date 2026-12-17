@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1413 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1414 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -12608,7 +12608,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1217] **Lip sync and eye control allocate nothing per frame.**
+- ✅ [3D_E-1217] **Lip sync and eye control allocate nothing per frame.**
   Review type: Codebase. Finding U-B20-19 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/experimental/animation/lip_sync.cpp:490.
@@ -12621,6 +12621,10 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-17 batch 10 part 3: EyeController keeps a fixed slot array,
+  LipSyncPlayer a per-shape array; allocation tests
+  (tests/alloc_counter) red before: 3018/3047/6528 allocations after
+  warm-up, now 0.
   **Layman:** Nobody is affected today; it would cost allocations per lip-synced character once active.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12971,7 +12975,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1234] **Lip sync looks up its mapped shapes without scanning and hashing strings every frame.**
+- ✅ [3D_E-1234] **Lip sync looks up its mapped shapes without scanning and hashing strings every frame.**
   Review type: Codebase. Finding U-P20-3 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/experimental/animation/facial_animation.cpp:250.
@@ -12984,12 +12988,16 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-17 batch 10 part 3: mapBlendShapes resolves each shape once
+  (morph index, eye slot, mouth flag); mergeAndApply walks that list
+  with no hashing. Facial update 77.7 us -> 5.7 us (Debug+ASan, best of
+  5); allocation test red before (2736).
   **Layman:** Nobody is affected today.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1235] **The animation blend target map is reused each frame instead of rebuilt.**
+- ✅ [3D_E-1235] **The animation blend target map is reused each frame instead of rebuilt.**
   Review type: Codebase. Finding U-P20-4 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/experimental/animation/lip_sync.cpp:575.
@@ -13000,6 +13008,10 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-17 batch 10 part 3: MouthShape ids, an array
+  VisemeMap::blendWeights overload and
+  FacialAnimator::setLipSyncWeights(const VisemeWeights&); lip-sync
+  track update 19.0 us -> 1.3 us, allocation test red before.
   **Layman:** Nobody is affected today.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -13022,7 +13034,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1237] **Audio analysis blocks reuse their buffers and skip the FFT when classed silent.**
+- ✅ [3D_E-1237] **Audio analysis blocks reuse their buffers and skip the FFT when classed silent.**
   Review type: Codebase. Finding U-P20-6 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/experimental/animation/audio_analyzer.cpp:59.
@@ -13034,6 +13046,9 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-17 batch 10 part 3: Hann window and FFT buffers are members; a
+  silent block skips the FFT with centroid 0. Silent block 205 us -> 3.4
+  us, loud 220 -> 193 us; allocation and centroid tests red before.
   **Layman:** Nobody is affected today.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -14545,6 +14560,9 @@ until every batch is done.
   2026-12-17 batch 10 part 1: C-176, C-177, C-178, C-179, C-230, C-232
   fixed, each with a test red before the fix. C-180 to C-183, C-229,
   C-231 are in other parts.
+  2026-12-17 batch 10 part 3: C-229 (transition-active tracked
+  separately) and C-231 (TSV reload validates before replacing, rows
+  sorted) fixed, tests red before.
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14614,6 +14632,9 @@ until every batch is done.
     the limits to a small positive minimum in the setters.
   2026-12-17 batch 10 part 1: C-233, C-234 fixed, tests red before the
   fix.
+  2026-12-17 batch 10 part 3: C-454 Formula Workbench TODOs added at
+  each hand-tuned coefficient block; C-455 eye limits clamped to at
+  least 1 degree, test red before.
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14681,6 +14702,10 @@ until every batch is done.
   2026-12-17 batch 10 part 1: C-457, C-458, C-463, C-464 fixed, tests
   red before the fix; C-462 fixed (no visible effect on glibc, so no
   test).
+  2026-12-17 batch 10 part 3: C-456 gaze is a true deg/s rate limit (now
+  constant speed, not an eased blend), C-459 amplitude mode uses
+  getJawOpenWeight, C-461 loadTrack picks the parser by extension: tests
+  red before. C-460 documented game-thread-only (hand-off: 3D_E-1414).
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -17237,6 +17262,9 @@ until every batch is done.
     affect it; Fix: One comment, or gate on state.
   2026-12-17 batch 10 part 1: R-14-1 (one isSameClipAndSide helper at
   every site) and R-14-38 (rootPosition now used: C-230) done.
+  2026-12-17 batch 10 part 3: R-14-31, R-14-33, R-14-34 (static_assert),
+  R-14-35 (order assert), R-14-36 done; R-14-41 amplitude mode gated on
+  PLAYING, test red before.
   **Layman:** Small readability problems found in the experimental features, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -19000,6 +19028,16 @@ until every batch is done.
   Fix: wrap the tracked frame when the animator loops the clip; use a forward difference (or the loop's previous frame) for frame 0.
   Done when: tests for each fail before and pass after.
   **Layman:** Small accuracy gaps in motion matching at the start and end of each animation; nobody is affected until it is switched on.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1414] **Lip sync takes audio from the audio thread through a lock-free hand-off.**
+  Found in batch 10 part 3 (C-460).
+  Where: engine/experimental/animation/lip_sync.{h,cpp} feedAudioSamples / update.
+  What: LipSyncPlayer is game-thread-only (documented 2026-12-17); an audio callback cannot feed it directly without a data race on the analyzer.
+  Fix: a single-producer single-consumer ring the audio callback writes and update() drains on the game thread.
+  Done when: a test feeding from a second thread under TSan is clean and the analyzer sees every sample. Do with 3D_E-1249.
+  **Layman:** Before lip sync can follow live speech, the sound has to reach it safely from the audio system; this adds that bridge.
   Kind: fix.
   Source: full-review-2026-12-03.
 

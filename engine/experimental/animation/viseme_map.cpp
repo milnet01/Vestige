@@ -13,6 +13,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
+#include <cstring>
+#include <iterator>
 
 namespace Vestige
 {
@@ -21,7 +24,7 @@ namespace Vestige
 // Display names
 // ---------------------------------------------------------------------------
 
-static const char* s_visemeNames[] = {
+static constexpr const char* s_visemeNames[] = {
     "X (Rest)",
     "A (P/B/M)",
     "B (K/S/T/EE)",
@@ -32,6 +35,8 @@ static const char* s_visemeNames[] = {
     "G (F/V)",
     "H (L)",
 };
+static_assert(std::size(s_visemeNames) == static_cast<size_t>(Viseme::COUNT),
+              "one display name per Viseme, in enum order");
 
 const char* visemeName(Viseme viseme)
 {
@@ -111,6 +116,57 @@ static const std::array<VisemeShape, static_cast<size_t>(Viseme::COUNT)> s_shape
 }};
 
 // ---------------------------------------------------------------------------
+// Dense per-MouthShape weights
+// ---------------------------------------------------------------------------
+
+static constexpr const char* s_mouthShapeNames[] = {
+    BlendShape::JAW_OPEN,
+    BlendShape::MOUTH_CLOSE,
+    BlendShape::MOUTH_PRESS_LEFT,
+    BlendShape::MOUTH_PRESS_RIGHT,
+    BlendShape::MOUTH_STRETCH_LEFT,
+    BlendShape::MOUTH_STRETCH_RIGHT,
+    BlendShape::MOUTH_LOWER_DOWN_LEFT,
+    BlendShape::MOUTH_LOWER_DOWN_RIGHT,
+    BlendShape::MOUTH_FUNNEL,
+    BlendShape::MOUTH_PUCKER,
+    BlendShape::MOUTH_UPPER_UP_LEFT,
+    BlendShape::MOUTH_UPPER_UP_RIGHT,
+    BlendShape::TONGUE_OUT,
+};
+static_assert(std::size(s_mouthShapeNames) == MOUTH_SHAPE_COUNT,
+              "one ARKit name per MouthShape, in enum order");
+
+/// s_shapes as one dense VisemeWeights row per viseme, built on first use.
+static const std::array<VisemeWeights, static_cast<size_t>(Viseme::COUNT)>& denseShapes()
+{
+    static const auto table = []
+    {
+        std::array<VisemeWeights, static_cast<size_t>(Viseme::COUNT)> rows{};
+        for (size_t v = 0; v < s_shapes.size(); ++v)
+        {
+            for (const auto& entry : s_shapes[v].entries)
+            {
+                size_t id = 0;
+                while (id < MOUTH_SHAPE_COUNT
+                       && std::strcmp(s_mouthShapeNames[id], entry.shapeName) != 0)
+                {
+                    ++id;
+                }
+                // Every shape a viseme drives needs a MouthShape id.
+                assert(id < MOUTH_SHAPE_COUNT);
+                if (id < MOUTH_SHAPE_COUNT)
+                {
+                    rows[v][id] = entry.weight;
+                }
+            }
+        }
+        return rows;
+    }();
+    return table;
+}
+
+// ---------------------------------------------------------------------------
 // VisemeMap implementation
 // ---------------------------------------------------------------------------
 
@@ -178,6 +234,26 @@ void VisemeMap::blendWeights(Viseme a, Viseme b, float t,
     {
         out[entry.shapeName] += entry.weight * t;
     }
+}
+
+void VisemeMap::blendWeights(Viseme a, Viseme b, float t, VisemeWeights& out)
+{
+    t = std::clamp(t, 0.0f, 1.0f);
+    const auto& rows = denseShapes();
+    auto idxA = static_cast<size_t>(a);
+    auto idxB = static_cast<size_t>(b);
+    const VisemeWeights& weightsA = rows[idxA < rows.size() ? idxA : 0];
+    const VisemeWeights& weightsB = rows[idxB < rows.size() ? idxB : 0];
+    for (size_t i = 0; i < MOUTH_SHAPE_COUNT; ++i)
+    {
+        out[i] = weightsA[i] * (1.0f - t) + weightsB[i] * t;
+    }
+}
+
+const char* VisemeMap::mouthShapeName(MouthShape shape)
+{
+    auto idx = static_cast<size_t>(shape);
+    return (idx < MOUTH_SHAPE_COUNT) ? s_mouthShapeNames[idx] : "";
 }
 
 int VisemeMap::getCount()

@@ -196,6 +196,8 @@ add_executable(vestige_tests
     test_procedural_mesh.cpp
     test_procedural_mesh_save.cpp
     test_mesh_recipe.cpp
+    alloc_counter.cpp
+    test_alloc_counter.cpp
     test_facial_animation.cpp
     test_fabric_material.cpp
     test_viseme_map.cpp

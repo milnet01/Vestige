@@ -8,9 +8,44 @@
 #include "experimental/animation/facial_presets.h"
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 
 namespace Vestige
 {
+
+namespace
+{
+// Output slots, in the order of kShapeNames.
+enum Slot : size_t
+{
+    BLINK_LEFT,
+    BLINK_RIGHT,
+    LOOK_IN_LEFT,
+    LOOK_OUT_LEFT,
+    LOOK_UP_LEFT,
+    LOOK_DOWN_LEFT,
+    LOOK_IN_RIGHT,
+    LOOK_OUT_RIGHT,
+    LOOK_UP_RIGHT,
+    LOOK_DOWN_RIGHT
+};
+
+constexpr const char* kShapeNames[] = {
+    BlendShape::EYE_BLINK_LEFT,
+    BlendShape::EYE_BLINK_RIGHT,
+    BlendShape::EYE_LOOK_IN_LEFT,
+    BlendShape::EYE_LOOK_OUT_LEFT,
+    BlendShape::EYE_LOOK_UP_LEFT,
+    BlendShape::EYE_LOOK_DOWN_LEFT,
+    BlendShape::EYE_LOOK_IN_RIGHT,
+    BlendShape::EYE_LOOK_OUT_RIGHT,
+    BlendShape::EYE_LOOK_UP_RIGHT,
+    BlendShape::EYE_LOOK_DOWN_RIGHT,
+};
+static_assert(std::size(kShapeNames) == EyeController::SHAPE_COUNT,
+              "one ARKit name per output slot");
+}  // namespace
 
 EyeController::EyeController()
     : m_rng(std::random_device{}())
@@ -21,6 +56,11 @@ EyeController::EyeController()
 
 void EyeController::update(float deltaTime)
 {
+    // A NaN or infinite step would poison the blink, gaze and saccade state.
+    if (!std::isfinite(deltaTime))
+    {
+        deltaTime = 0.0f;
+    }
     updateBlink(deltaTime);
     updateGaze(deltaTime);
     updateSaccade(deltaTime);
@@ -46,17 +86,23 @@ void EyeController::clearGazeTarget()
 
 void EyeController::setGazeSpeed(float degreesPerSecond)
 {
-    m_gazeSpeed = degreesPerSecond;
+    // An infinite speed times a zero step is NaN: keep the previous speed.
+    if (!std::isfinite(degreesPerSecond))
+    {
+        return;
+    }
+    m_gazeSpeed = std::max(0.0f, degreesPerSecond);
 }
 
+// std::max(MIN, x) also maps a NaN argument to MIN.
 void EyeController::setHorizontalLimit(float degrees)
 {
-    m_horizontalLimit = degrees;
+    m_horizontalLimit = std::max(MIN_GAZE_LIMIT_DEGREES, degrees);
 }
 
 void EyeController::setVerticalLimit(float degrees)
 {
-    m_verticalLimit = degrees;
+    m_verticalLimit = std::max(MIN_GAZE_LIMIT_DEGREES, degrees);
 }
 
 // --- Blink ---
@@ -105,13 +151,30 @@ void EyeController::setSaccadeEnabled(bool enabled)
 
 // --- Output ---
 
-float EyeController::getWeight(const std::string& shapeName) const
+const char* EyeController::getShapeName(size_t slot)
 {
-    auto it = m_weights.find(shapeName);
-    return (it != m_weights.end()) ? it->second : 0.0f;
+    return (slot < SHAPE_COUNT) ? kShapeNames[slot] : "";
 }
 
-const std::unordered_map<std::string, float>& EyeController::getWeights() const
+int EyeController::findShapeSlot(const std::string& shapeName)
+{
+    for (size_t slot = 0; slot < SHAPE_COUNT; ++slot)
+    {
+        if (shapeName == kShapeNames[slot])
+        {
+            return static_cast<int>(slot);
+        }
+    }
+    return -1;
+}
+
+float EyeController::getWeight(const std::string& shapeName) const
+{
+    const int slot = findShapeSlot(shapeName);
+    return (slot >= 0) ? m_weights[static_cast<size_t>(slot)] : 0.0f;
+}
+
+const EyeController::Weights& EyeController::getWeights() const
 {
     return m_weights;
 }
@@ -191,21 +254,30 @@ void EyeController::updateGaze(float deltaTime)
     {
         // Convert head-local direction to horizontal/vertical angles.
         // Head-local space: -Z = forward, +X = right, +Y = up.
-        float horizontal = glm::atan(m_gazeDirection.x, -m_gazeDirection.z);
-        float vertical = glm::asin(glm::clamp(m_gazeDirection.y, -1.0f, 1.0f));
+        float horizontal = glm::degrees(glm::atan(m_gazeDirection.x, -m_gazeDirection.z));
+        float vertical = glm::degrees(glm::asin(glm::clamp(m_gazeDirection.y, -1.0f, 1.0f)));
 
-        // Normalize to [-1, 1] based on limits
-        float hLimitRad = glm::radians(m_horizontalLimit);
-        float vLimitRad = glm::radians(m_verticalLimit);
-
-        m_targetGazeH = glm::clamp(horizontal / hLimitRad, -1.0f, 1.0f);
-        m_targetGazeV = glm::clamp(vertical / vLimitRad, -1.0f, 1.0f);
+        m_targetGazeH = glm::clamp(horizontal, -m_horizontalLimit, m_horizontalLimit);
+        m_targetGazeV = glm::clamp(vertical, -m_verticalLimit, m_verticalLimit);
     }
 
-    // Smooth exponential interpolation toward target
-    float rate = glm::min(1.0f, glm::radians(m_gazeSpeed) * deltaTime * 5.0f);
-    m_currentGazeH = glm::mix(m_currentGazeH, m_targetGazeH, rate);
-    m_currentGazeV = glm::mix(m_currentGazeV, m_targetGazeV, rate);
+    // Turn toward the target along a straight line in (H, V) degrees, at no
+    // more than m_gazeSpeed degrees per second: the same rate at any frame rate.
+    const float deltaH = m_targetGazeH - m_currentGazeH;
+    const float deltaV = m_targetGazeV - m_currentGazeV;
+    const float distance = std::sqrt(deltaH * deltaH + deltaV * deltaV);
+    const float maxStep = m_gazeSpeed * std::max(deltaTime, 0.0f);
+    if (distance <= maxStep)
+    {
+        m_currentGazeH = m_targetGazeH;
+        m_currentGazeV = m_targetGazeV;
+    }
+    else
+    {
+        const float share = maxStep / distance;
+        m_currentGazeH += deltaH * share;
+        m_currentGazeV += deltaV * share;
+    }
 }
 
 void EyeController::updateSaccade(float deltaTime)
@@ -228,44 +300,45 @@ void EyeController::updateSaccade(float deltaTime)
 
 void EyeController::computeWeights()
 {
-    m_weights.clear();
+    m_weights.fill(0.0f);
 
     // Blink
     if (m_blinkWeight > 0.0f)
     {
-        m_weights[BlendShape::EYE_BLINK_LEFT] = m_blinkWeight;
-        m_weights[BlendShape::EYE_BLINK_RIGHT] = m_blinkWeight;
+        m_weights[BLINK_LEFT] = m_blinkWeight;
+        m_weights[BLINK_RIGHT] = m_blinkWeight;
     }
 
-    // Gaze (current + saccade offset)
-    float gazeH = glm::clamp(m_currentGazeH + m_saccadeH, -1.0f, 1.0f);
-    float gazeV = glm::clamp(m_currentGazeV + m_saccadeV, -1.0f, 1.0f);
+    // Gaze normalized to [-1, 1] by the limits (never below
+    // MIN_GAZE_LIMIT_DEGREES, so no division by zero), plus saccade offset.
+    float gazeH = glm::clamp(m_currentGazeH / m_horizontalLimit + m_saccadeH, -1.0f, 1.0f);
+    float gazeV = glm::clamp(m_currentGazeV / m_verticalLimit + m_saccadeV, -1.0f, 1.0f);
 
     // Horizontal: positive = looking right from character's perspective
     // "In" = toward nose, "Out" = away from nose
     if (gazeH > 0.001f)
     {
         // Looking right: left eye turns in (toward nose), right eye turns out
-        m_weights[BlendShape::EYE_LOOK_IN_LEFT] = gazeH;
-        m_weights[BlendShape::EYE_LOOK_OUT_RIGHT] = gazeH;
+        m_weights[LOOK_IN_LEFT] = gazeH;
+        m_weights[LOOK_OUT_RIGHT] = gazeH;
     }
     else if (gazeH < -0.001f)
     {
         // Looking left: left eye turns out, right eye turns in (toward nose)
-        m_weights[BlendShape::EYE_LOOK_OUT_LEFT] = -gazeH;
-        m_weights[BlendShape::EYE_LOOK_IN_RIGHT] = -gazeH;
+        m_weights[LOOK_OUT_LEFT] = -gazeH;
+        m_weights[LOOK_IN_RIGHT] = -gazeH;
     }
 
     // Vertical: positive = looking up
     if (gazeV > 0.001f)
     {
-        m_weights[BlendShape::EYE_LOOK_UP_LEFT] = gazeV;
-        m_weights[BlendShape::EYE_LOOK_UP_RIGHT] = gazeV;
+        m_weights[LOOK_UP_LEFT] = gazeV;
+        m_weights[LOOK_UP_RIGHT] = gazeV;
     }
     else if (gazeV < -0.001f)
     {
-        m_weights[BlendShape::EYE_LOOK_DOWN_LEFT] = -gazeV;
-        m_weights[BlendShape::EYE_LOOK_DOWN_RIGHT] = -gazeV;
+        m_weights[LOOK_DOWN_LEFT] = -gazeV;
+        m_weights[LOOK_DOWN_RIGHT] = -gazeV;
     }
 }
 

@@ -8,7 +8,7 @@
 ///   1. Pre-baked track (Rhubarb JSON/TSV) with interpolation and coarticulation
 ///   2. Real-time amplitude analysis with RMS + spectral centroid
 ///
-/// Output is fed to FacialAnimator::setLipSyncWeight() which handles the
+/// Output is fed to FacialAnimator::setLipSyncWeights() which handles the
 /// emotion/lip-sync merge in mergeAndApply().
 #include "experimental/animation/lip_sync.h"
 #include "utils/json_number.h"
@@ -62,6 +62,12 @@ void LipSyncPlayer::update(float deltaTime)
         return;
     }
 
+    // Both modes follow play(), pause() and stop().
+    if (m_state != LipSyncState::PLAYING)
+    {
+        return;
+    }
+
     if (m_amplitudeMode)
     {
         applyAmplitudeWeights(deltaTime);
@@ -69,7 +75,7 @@ void LipSyncPlayer::update(float deltaTime)
     }
 
     // Track mode
-    if (m_state != LipSyncState::PLAYING || !m_hasTrack)
+    if (!m_hasTrack)
     {
         return;
     }
@@ -120,23 +126,25 @@ void LipSyncPlayer::setFacialAnimator(FacialAnimator* animator)
 // Track loading — Rhubarb JSON
 // ---------------------------------------------------------------------------
 
-bool LipSyncPlayer::loadTrack(const std::string& jsonPath)
+bool LipSyncPlayer::loadTrack(const std::string& trackPath)
 {
-    // Path sandbox (Slice 5 D11): only a .json file inside a configured
-    // root is opened. With no roots configured nothing is trusted.
+    // Path sandbox (Slice 5 D11): only a .json or .tsv file inside a
+    // configured root is opened. With no roots configured nothing is trusted.
     const auto& roots = lipSyncSandboxRoots();
-    if (roots.empty() || std::filesystem::path(jsonPath).extension() != ".json")
+    const std::filesystem::path extension = std::filesystem::path(trackPath).extension();
+    const bool isTsv = (extension == ".tsv");
+    if (roots.empty() || (extension != ".json" && !isTsv))
     {
-        Logger::error("LipSyncPlayer: track path refused (no sandbox root or not .json): "
-            + Logger::fileNameForLog(jsonPath));
+        Logger::error("LipSyncPlayer: track path refused (no sandbox root or not .json/.tsv): "
+            + Logger::fileNameForLog(trackPath));
         return false;
     }
     const std::string safePath = PathSandbox::validateInsideRoots(
-        std::filesystem::path(jsonPath), roots);
+        std::filesystem::path(trackPath), roots);
     if (safePath.empty())
     {
         Logger::error("LipSyncPlayer: path rejected (escapes sandbox): "
-            + Logger::fileNameForLog(jsonPath));
+            + Logger::fileNameForLog(trackPath));
         return false;
     }
 
@@ -147,14 +155,14 @@ bool LipSyncPlayer::loadTrack(const std::string& jsonPath)
     const std::uintmax_t sz = fs::file_size(safePath, ec);
     if (ec)
     {
-        Logger::error("LipSyncPlayer: Failed to stat track file: " + jsonPath);
+        Logger::error("LipSyncPlayer: Failed to stat track file: " + trackPath);
         return false;
     }
     constexpr std::uintmax_t MAX_LIPSYNC_BYTES = 16ULL * 1024ULL * 1024ULL;
     if (sz > MAX_LIPSYNC_BYTES)
     {
         Logger::error("LipSyncPlayer: Track file exceeds "
-            + std::to_string(MAX_LIPSYNC_BYTES) + "-byte cap: " + jsonPath
+            + std::to_string(MAX_LIPSYNC_BYTES) + "-byte cap: " + trackPath
             + " (" + std::to_string(sz) + " bytes)");
         return false;
     }
@@ -162,13 +170,13 @@ bool LipSyncPlayer::loadTrack(const std::string& jsonPath)
     std::ifstream file(safePath);
     if (!file.is_open())
     {
-        Logger::error("LipSyncPlayer: Failed to open track file: " + jsonPath);
+        Logger::error("LipSyncPlayer: Failed to open track file: " + trackPath);
         return false;
     }
 
     std::string content((std::istreambuf_iterator<char>(file)),
                          std::istreambuf_iterator<char>());
-    return loadTrackFromString(content);
+    return isTsv ? loadTrackFromTSV(content) : loadTrackFromString(content);
 }
 
 bool LipSyncPlayer::loadTrackFromString(const std::string& json)
@@ -267,10 +275,6 @@ bool LipSyncPlayer::loadTrackFromString(const std::string& json)
 
 bool LipSyncPlayer::loadTrackFromTSV(const std::string& tsv)
 {
-    m_track.cues.clear();
-    m_track.duration = 0.0f;
-    m_track.soundFile.clear();
-
     std::istringstream stream(tsv);
     std::string line;
 
@@ -303,22 +307,31 @@ bool LipSyncPlayer::loadTrackFromTSV(const std::string& tsv)
         return false;
     }
 
-    // Convert raw cues (timestamp + shape) to LipSyncCue (start/end/viseme).
-    // Each Rhubarb TSV line is a start time — the cue runs until the next one.
+    // Each Rhubarb TSV line is a start time and the cue runs until the next
+    // one, so order the rows by time first; findCueAtTime also needs sorted cues.
+    std::stable_sort(rawCues.begin(), rawCues.end(),
+                     [](const RawCue& a, const RawCue& b)
+                     {
+                         return a.time < b.time;
+                     });
+
+    // Build into a local track: a failure keeps the loaded one.
+    LipSyncTrack track;
     for (size_t i = 0; i < rawCues.size(); ++i)
     {
         LipSyncCue lsc;
         lsc.start = rawCues[i].time;
         lsc.end = (i + 1 < rawCues.size()) ? rawCues[i + 1].time : rawCues[i].time + 0.1f;
         lsc.viseme = VisemeMap::fromRhubarbChar(rawCues[i].shape);
-        m_track.cues.push_back(lsc);
+        track.cues.push_back(lsc);
 
-        if (lsc.end > m_track.duration)
+        if (lsc.end > track.duration)
         {
-            m_track.duration = lsc.end;
+            track.duration = lsc.end;
         }
     }
 
+    m_track = std::move(track);
     m_hasTrack = true;
     m_time = 0.0f;
     m_state = LipSyncState::STOPPED;
@@ -360,7 +373,7 @@ void LipSyncPlayer::stop()
 {
     m_state = LipSyncState::STOPPED;
     m_time = 0.0f;
-    m_currentWeights.clear();
+    m_currentWeights.fill(0.0f);
     if (m_facialAnimator != nullptr)
     {
         m_facialAnimator->clearLipSync();
@@ -473,22 +486,13 @@ int LipSyncPlayer::findCueAtTime(float time) const
 
 void LipSyncPlayer::applyTrackWeights(float deltaTime)
 {
+    VisemeWeights targetWeights{};  // all zero: the rest pose
+
     int idx = findCueAtTime(m_time);
     if (idx < 0)
     {
         // No cue at current time — smoothly decay all weights to rest pose.
-        // Pass an empty map so smoothWeights decays every active weight
-        // toward zero and eventually erases them, then applies the cleared
-        // state to the FacialAnimator.
-        std::unordered_map<std::string, float> restWeights;
-        smoothWeights(restWeights, deltaTime);
-
-        // Force-clear any residual sub-threshold weights that smoothing
-        // has not yet erased, so the face fully returns to rest pose.
-        if (m_facialAnimator != nullptr && m_currentWeights.empty())
-        {
-            m_facialAnimator->clearLipSync();
-        }
+        smoothWeights(targetWeights, deltaTime);
         return;
     }
 
@@ -498,9 +502,8 @@ void LipSyncPlayer::applyTrackWeights(float deltaTime)
     // Check for transition blending with next cue (last 20% of current cue)
     float cueDuration = currentCue.end - currentCue.start;
     float cueProgress = (m_time - currentCue.start) / std::max(cueDuration, 0.001f);
+    // TODO: revisit via Formula Workbench (hand-picked coarticulation start).
     float transitionZone = 0.8f;  // Start blending at 80% through the cue
-
-    std::unordered_map<std::string, float> targetWeights;
 
     if (cueProgress > transitionZone &&
         static_cast<size_t>(idx) + 1 < m_track.cues.size())
@@ -529,13 +532,15 @@ void LipSyncPlayer::applyAmplitudeWeights(float deltaTime)
 {
     Viseme estimated = m_analyzer.getEstimatedViseme();
 
-    std::unordered_map<std::string, float> targetWeights;
-    const auto& shape = VisemeMap::get(estimated);
-    for (const auto& entry : shape.entries)
+    VisemeWeights targetWeights{};
+    VisemeMap::blendWeights(estimated, estimated, 0.0f, targetWeights);
+
+    // Scale by the jaw weight (smoothstep of the level from the silence
+    // threshold to 0.3) so quiet speech has subtler movement and silence none.
+    const float amplitudeScale = m_analyzer.getJawOpenWeight();
+    for (float& weight : targetWeights)
     {
-        // Scale by amplitude so quiet speech has subtler movement
-        float amplitudeScale = std::clamp(m_analyzer.getRMS() / 0.3f, 0.0f, 1.0f);
-        targetWeights[entry.shapeName] = entry.weight * amplitudeScale;
+        weight *= amplitudeScale;
     }
 
     smoothWeights(targetWeights, deltaTime);
@@ -545,8 +550,7 @@ void LipSyncPlayer::applyAmplitudeWeights(float deltaTime)
 // Exponential smoothing
 // ---------------------------------------------------------------------------
 
-void LipSyncPlayer::smoothWeights(const std::unordered_map<std::string, float>& target,
-                                  float deltaTime)
+void LipSyncPlayer::smoothWeights(const VisemeWeights& target, float deltaTime)
 {
     // m_smoothing is the share of the gap closed in one 60 FPS frame. Raising
     // what is left to the number of such frames in deltaTime closes the same
@@ -555,44 +559,21 @@ void LipSyncPlayer::smoothWeights(const std::unordered_map<std::string, float>& 
     const float alpha = 1.0f - std::pow(1.0f - m_smoothing,
                                         std::max(deltaTime, 0.0f) * kReferenceFps);
 
-    // Decay existing weights toward zero for shapes not in target
-    for (auto it = m_currentWeights.begin(); it != m_currentWeights.end();)
+    for (size_t i = 0; i < MOUTH_SHAPE_COUNT; ++i)
     {
-        if (target.find(it->first) == target.end())
+        float& current = m_currentWeights[i];
+        current += alpha * (target[i] - current);
+        // A shape decaying to rest snaps to 0 once it is too small to see.
+        if (target[i] == 0.0f && current < 0.001f)
         {
-            it->second += alpha * (0.0f - it->second);
-            if (it->second < 0.001f)
-            {
-                it = m_currentWeights.erase(it);
-                continue;
-            }
+            current = 0.0f;
         }
-        ++it;
     }
 
-    // Blend target weights
-    for (const auto& [name, weight] : target)
-    {
-        float current = 0.0f;
-        auto it = m_currentWeights.find(name);
-        if (it != m_currentWeights.end())
-        {
-            current = it->second;
-        }
-        m_currentWeights[name] = current + alpha * (weight - current);
-    }
-
-    // Apply to FacialAnimator
+    // Apply to FacialAnimator (weights at or below 0.001 count as unset)
     if (m_facialAnimator != nullptr)
     {
-        m_facialAnimator->clearLipSync();
-        for (const auto& [name, weight] : m_currentWeights)
-        {
-            if (weight > 0.001f)
-            {
-                m_facialAnimator->setLipSyncWeight(name, weight);
-            }
-        }
+        m_facialAnimator->setLipSyncWeights(m_currentWeights);
     }
 }
 

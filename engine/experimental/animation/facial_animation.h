@@ -7,9 +7,12 @@
 
 #include "experimental/animation/eye_controller.h"
 #include "experimental/animation/facial_presets.h"
+#include "experimental/animation/viseme_map.h"
 #include "animation/morph_target.h"
 #include "scene/component.h"
 
+#include <array>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,11 +27,12 @@ class SkeletonAnimator;
 /// Manages three additive layers:
 ///   1. Emotion (base): Preset expressions with smooth crossfade transitions
 ///   2. Eye (additive): Procedural blink, look-at gaze, and saccade noise
-///   3. Lip sync (regional override): Overrides mouth/jaw shapes (populated by Batch 7)
+///   3. Lip sync (regional override): Overrides mouth/jaw shapes (written by LipSyncPlayer)
 ///
 /// Each frame, the layers are merged and the final weights are written to a
 /// SkeletonAnimator via setMorphWeight(). Requires mapBlendShapes() to be called
-/// once at setup time to resolve ARKit shape names to morph target indices.
+/// once at setup time to resolve ARKit shape names to morph target indices; the
+/// per-frame merge then works on those indices and allocates nothing.
 class FacialAnimator : public Component
 {
 public:
@@ -47,7 +51,8 @@ public:
     void setAnimator(SkeletonAnimator* animator);
 
     /// @brief Builds the name-to-index mapping from the model's morph target data.
-    /// Call once after loading the model.
+    /// Call once after loading the model. Lip sync weights already set carry
+    /// over by shape name.
     void mapBlendShapes(const MorphTargetData& morphData);
 
     /// @brief Builds the name-to-index mapping from a list of shape names.
@@ -71,7 +76,8 @@ public:
     /// @brief Gets the target emotion (may differ during transition).
     Emotion getTargetEmotion() const;
 
-    /// @brief Returns true if an emotion transition is in progress.
+    /// @brief Returns true if an emotion transition is in progress, including
+    ///        one back to the emotion the face is currently at.
     bool isTransitioning() const;
 
     /// @brief Sets the global emotion intensity multiplier [0, 1].
@@ -90,10 +96,20 @@ public:
     EyeController& getEyeController();
     const EyeController& getEyeController() const;
 
-    // --- Lip sync layer (Batch 7 integration point) ---
+    // --- Lip sync layer (LipSyncPlayer writes here) ---
 
-    /// @brief Sets a lip sync blend shape weight.
+    /// @brief Sets a lip sync blend shape weight. Any call turns the lip sync
+    ///        layer on until clearLipSync(). A shape the model lacks is kept by
+    ///        name and applies if a later mapBlendShapes() maps it.
     void setLipSyncWeight(const std::string& shapeName, float weight);
+
+    /// @brief Replaces all lip sync weights with one weight per MouthShape,
+    ///        without name lookups (the per-frame path LipSyncPlayer uses).
+    ///        Weights at or below 0.001 count as unset; when all are, the lip
+    ///        sync layer is off, as after clearLipSync(). As with
+    ///        setLipSyncWeight(), a set weight turns the layer on even for a
+    ///        shape the model lacks.
+    void setLipSyncWeights(const VisemeWeights& weights);
 
     /// @brief Clears all lip sync weights.
     void clearLipSync();
@@ -115,13 +131,24 @@ private:
     /// @brief Returns true if the shape name is a mouth/jaw/tongue region shape.
     static bool isMouthShape(const std::string& name);
 
+    /// @brief A mapped morph target, with its layers resolved once in mapBlendShapes().
+    struct MappedShape
+    {
+        int index;        ///< Morph target index.
+        int eyeSlot;      ///< EyeController output slot, or -1.
+        bool isMouth;     ///< In the lip sync region.
+    };
+
     SkeletonAnimator* m_animator = nullptr;
-    std::unordered_map<std::string, int> m_shapeNameToIndex;
+    std::unordered_map<std::string, int> m_shapeNameToIndex;  ///< Setup-time lookups.
+    std::vector<MappedShape> m_mappedShapes;                   ///< What mergeAndApply() walks.
+    std::array<int, MOUTH_SHAPE_COUNT> m_mouthShapeToIndex;    ///< -1 where unmapped.
     int m_totalTargets = 0;
 
     // Emotion blending
     Emotion m_currentEmotion = Emotion::NEUTRAL;
     Emotion m_targetEmotion = Emotion::NEUTRAL;
+    bool m_transitioning = false;  ///< Separate from the ids: A -> B -> A is a transition too.
     float m_transitionTime = 0.0f;
     float m_transitionDuration = 0.0f;
     float m_intensity = 1.0f;
@@ -132,7 +159,9 @@ private:
     EyeController m_eyeController;
 
     // Lip sync
-    std::unordered_map<std::string, float> m_lipSyncWeights;
+    std::vector<float> m_lipSyncWeights;  ///< Per morph target index.
+    std::unordered_map<std::string, float> m_unmappedLipSyncWeights;  ///< Set by name, not mapped.
+    bool m_hasLipSync = false;
     float m_lipSyncAlpha = 0.8f;
 };
 

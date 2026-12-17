@@ -112,8 +112,20 @@ TEST_F(LipSyncSandboxTest, LoadTrackWithoutRootsIsRefused)
     EXPECT_FALSE(player.loadTrack(m_insidePath.string()));
 }
 
-// loadTrack parses Rhubarb JSON, so only a .json file is opened (C-341).
-TEST_F(LipSyncSandboxTest, LoadTrackRequiresJsonExtension)
+// C-461 — a .tsv path is read with the TSV parser, not the JSON one.
+TEST_F(LipSyncSandboxTest, LoadTrackReadsTsvByExtension_C461)
+{
+    const fs::path tsv = m_root / "assets" / "track.tsv";
+    std::ofstream{tsv} << "0.00\tA\n0.50\tX\n";
+    LipSyncPlayer::setSandboxRoots({m_root / "assets"});
+    LipSyncPlayer player;
+    ASSERT_TRUE(player.loadTrack(tsv.string()));
+    ASSERT_NE(player.getTrack(), nullptr);
+    EXPECT_EQ(player.getTrack()->cues.size(), 2u);
+}
+
+// Only a Rhubarb .json or .tsv file is opened (C-341, C-461).
+TEST_F(LipSyncSandboxTest, LoadTrackRefusesOtherExtensions)
 {
     const fs::path other = m_root / "assets" / "track.txt";
     std::ofstream{other} << kValidTrack;

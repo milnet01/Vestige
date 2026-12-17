@@ -6,6 +6,8 @@
 
 #include "experimental/animation/facial_presets.h"
 
+#include <cassert>
+
 namespace Vestige
 {
 
@@ -28,6 +30,7 @@ const char* emotionName(Emotion emotion)
 
 const EmotionPreset& FacialPresets::get(Emotion emotion)
 {
+    // getAll() is indexed by Emotion value; it checks its own order once.
     const auto& all = getAll();
     auto idx = static_cast<size_t>(emotion);
     if (idx >= all.size())
@@ -173,6 +176,21 @@ const std::vector<EmotionPreset>& FacialPresets::getAll()
             }
         },
     };
+
+    // get() indexes by position: each preset must sit at its Emotion's value.
+    static const bool s_inEmotionOrder = []
+    {
+        for (size_t i = 0; i < presets.size(); ++i)
+        {
+            if (static_cast<size_t>(presets[i].emotion) != i)
+            {
+                return false;
+            }
+        }
+        return presets.size() == static_cast<size_t>(Emotion::COUNT);
+    }();
+    assert(s_inEmotionOrder && "FacialPresets: presets out of Emotion order");
+    (void)s_inEmotionOrder;
 
     return presets;
 }

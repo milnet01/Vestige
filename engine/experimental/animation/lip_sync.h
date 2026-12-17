@@ -11,7 +11,6 @@
 
 #include <filesystem>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace Vestige
@@ -64,9 +63,20 @@ enum class LipSyncState : uint8_t
 ///     auto& lipSync = entity.addComponent<LipSyncPlayer>();
 ///     lipSync.setFacialAnimator(&facialAnimator);
 ///     lipSync.enableAmplitudeMode();
-///     // Per audio callback:
+///     lipSync.play();
+///     // Each frame, on the game thread, before update():
 ///     lipSync.feedAudioSamples(buffer, count, 44100);
 /// @endcode
+///
+/// Both modes move the mouth only while playing: pause() holds it, stop()
+/// clears it.
+///
+/// Threading: call every method, feedAudioSamples() included, on the game
+/// thread that runs update(). Nothing here is locked, so an audio callback
+/// must not call feedAudioSamples() itself; it hands its samples to the game
+/// thread (for example through a ring buffer), which feeds them.
+///
+/// Per-frame work (update(), feedAudioSamples()) allocates nothing.
 class LipSyncPlayer : public Component
 {
 public:
@@ -86,14 +96,15 @@ public:
 
     // --- Track mode ---
 
-    /// @brief Loads a Rhubarb lip sync track from a JSON file.
-    /// @param jsonPath Path to a Rhubarb-format `.json` file. Subject to the
+    /// @brief Loads a Rhubarb lip sync track from a JSON or TSV file.
+    /// @param trackPath Path to a Rhubarb-format `.json` or `.tsv` file; the
+    ///                 extension picks the parser. Subject to the
     ///                 process-wide path-sandbox configured via
     ///                 `setSandboxRoots` (Phase 10.9 Slice 5 D11); a path
     ///                 outside every configured root, or any path while no
     ///                 root is configured, is rejected before the file is opened.
     /// @return true on success.
-    bool loadTrack(const std::string& jsonPath);
+    bool loadTrack(const std::string& trackPath);
 
     /// @brief Phase 10.9 Slice 5 D11 — installs the process-wide sandbox
     ///        roots used by `loadTrack`. Mirrors `AudioEngine` /
@@ -113,7 +124,8 @@ public:
     /// @return true on success.
     bool loadTrackFromString(const std::string& json);
 
-    /// @brief Loads a Rhubarb lip sync track from TSV data.
+    /// @brief Loads a Rhubarb lip sync track from TSV data (one "time shape"
+    ///        row per cue, in any order). On failure the loaded track is kept.
     /// @return true on success.
     bool loadTrackFromTSV(const std::string& tsv);
 
@@ -168,7 +180,8 @@ public:
     /// @brief Returns true if amplitude mode is active.
     bool isAmplitudeMode() const;
 
-    /// @brief Feeds raw audio samples for amplitude analysis.
+    /// @brief Feeds raw audio samples for amplitude analysis. Game thread
+    ///        only (see the class notes).
     /// @param samples Normalized float PCM [-1, 1].
     /// @param count   Number of samples.
     /// @param sampleRate Sample rate in Hz.
@@ -187,9 +200,9 @@ private:
     /// @brief Applies viseme weights from amplitude analysis to the FacialAnimator.
     void applyAmplitudeWeights(float deltaTime);
 
-    /// @brief Moves the output weights toward @a target over @a deltaTime.
-    void smoothWeights(const std::unordered_map<std::string, float>& target,
-                       float deltaTime);
+    /// @brief Moves the output weights toward @a target over @a deltaTime and
+    ///        hands them to the FacialAnimator.
+    void smoothWeights(const VisemeWeights& target, float deltaTime);
 
     FacialAnimator* m_facialAnimator = nullptr;
     LipSyncTrack m_track;
@@ -202,7 +215,7 @@ private:
 
     // Smoothing
     float m_smoothing = 0.15f;
-    std::unordered_map<std::string, float> m_currentWeights;
+    VisemeWeights m_currentWeights{};
 
     // Amplitude mode
     bool m_amplitudeMode = false;

@@ -7,6 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <unordered_map>
+
 using namespace Vestige;
 
 class VisemeMapTest : public ::testing::Test {};
@@ -189,4 +192,38 @@ TEST_F(VisemeMapTest, PuckerVisemeHasMouthPucker)
         }
     }
     EXPECT_TRUE(found) << "Viseme F should have mouthPucker";
+}
+
+// The per-frame array blend gives the same weights as the map blend, and
+// every shape a viseme drives has a MouthShape id (3D_E-1235).
+TEST_F(VisemeMapTest, ArrayBlendMatchesMapBlend)
+{
+    for (int a = 0; a < VisemeMap::getCount(); ++a)
+    {
+        for (int b = 0; b < VisemeMap::getCount(); ++b)
+        {
+            const auto va = static_cast<Viseme>(a);
+            const auto vb = static_cast<Viseme>(b);
+            std::unordered_map<std::string, float> byName;
+            VisemeWeights byId{};
+            VisemeMap::blendWeights(va, vb, 0.3f, byName);
+            VisemeMap::blendWeights(va, vb, 0.3f, byId);
+
+            float idTotal = 0.0f;
+            for (size_t id = 0; id < MOUTH_SHAPE_COUNT; ++id)
+            {
+                const std::string name = VisemeMap::mouthShapeName(static_cast<MouthShape>(id));
+                const auto it = byName.find(name);
+                const float expected = (it != byName.end()) ? it->second : 0.0f;
+                EXPECT_FLOAT_EQ(byId[id], expected) << name << " for " << a << "->" << b;
+                idTotal += byId[id];
+            }
+            float nameTotal = 0.0f;
+            for (const auto& [name, weight] : byName)
+            {
+                nameTotal += weight;
+            }
+            EXPECT_NEAR(idTotal, nameTotal, 1e-5f) << "a shape has no MouthShape id";
+        }
+    }
 }

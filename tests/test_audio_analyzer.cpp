@@ -4,6 +4,7 @@
 /// @file test_audio_analyzer.cpp
 /// @brief Unit tests for the AudioAnalyzer RMS/FFT/centroid analysis.
 #include "experimental/animation/audio_analyzer.h"
+#include "alloc_counter.h"
 
 #include <gtest/gtest.h>
 
@@ -182,4 +183,46 @@ TEST_F(AudioAnalyzerTest, EstimatedVisemeVariesWithVolume)
     // order is not an openness scale, so compare the exact shapes.
     EXPECT_EQ(quietViseme, Viseme::A);
     EXPECT_EQ(loudViseme, Viseme::D);
+}
+
+// 3D_E-1237 — the FFT buffers and the window are kept, not rebuilt per block.
+TEST_F(AudioAnalyzerTest, FeedAllocatesNothingAfterWarmUp_1237)
+{
+    std::vector<float> block(1024);
+    for (size_t i = 0; i < block.size(); ++i)
+    {
+        block[i] = 0.5f * std::sin(2.0f * static_cast<float>(M_PI) * 1000.0f *
+                                   static_cast<float>(i) / 44100.0f);
+    }
+    analyzer.feedSamples(block.data(), block.size(), 44100);  // warm-up
+
+    Vestige::Test::AllocationCounter allocations;
+    for (int i = 0; i < 200; ++i)
+    {
+        analyzer.feedSamples(block.data(), block.size(), 44100);
+    }
+    EXPECT_EQ(allocations.count(), 0u);
+}
+
+// 3D_E-1237 — a block below the silence threshold skips the FFT and reports
+// a centroid of 0, not the brightness of the noise under the threshold.
+TEST_F(AudioAnalyzerTest, SilentBlockHasZeroCentroid_1237)
+{
+    std::vector<float> tone(1024);
+    for (size_t i = 0; i < tone.size(); ++i)
+    {
+        tone[i] = 0.5f * std::sin(2.0f * static_cast<float>(M_PI) * 3000.0f *
+                                  static_cast<float>(i) / 44100.0f);
+    }
+    analyzer.feedSamples(tone.data(), tone.size(), 44100);
+    ASSERT_GT(analyzer.getSpectralCentroid(), 0.3f);
+
+    for (float& sample : tone)
+    {
+        sample *= 0.01f;  // RMS about 0.0035, under the 0.01 threshold
+    }
+    analyzer.feedSamples(tone.data(), tone.size(), 44100);
+    EXPECT_FLOAT_EQ(analyzer.getRMS(), 0.0f);
+    EXPECT_TRUE(analyzer.hasSpectralData());
+    EXPECT_FLOAT_EQ(analyzer.getSpectralCentroid(), 0.0f);
 }

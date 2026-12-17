@@ -5,6 +5,8 @@
 /// @brief Viseme definitions and ARKit blend shape mapping for lip sync.
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -31,6 +33,34 @@ enum class Viseme : uint8_t
     H,     ///< Tongue raised behind teeth — long L sounds.
     COUNT
 };
+
+/// @brief The ARKit shapes any viseme drives, as dense ids for per-shape arrays.
+///
+/// Lip sync runs every frame, so it keeps its weights in a VisemeWeights array
+/// indexed by this id rather than in a map keyed by shape name.
+enum class MouthShape : uint8_t
+{
+    JAW_OPEN,
+    MOUTH_CLOSE,
+    MOUTH_PRESS_LEFT,
+    MOUTH_PRESS_RIGHT,
+    MOUTH_STRETCH_LEFT,
+    MOUTH_STRETCH_RIGHT,
+    MOUTH_LOWER_DOWN_LEFT,
+    MOUTH_LOWER_DOWN_RIGHT,
+    MOUTH_FUNNEL,
+    MOUTH_PUCKER,
+    MOUTH_UPPER_UP_LEFT,
+    MOUTH_UPPER_UP_RIGHT,
+    TONGUE_OUT,
+    COUNT
+};
+
+/// @brief Number of MouthShape ids.
+constexpr size_t MOUTH_SHAPE_COUNT = static_cast<size_t>(MouthShape::COUNT);
+
+/// @brief One weight per MouthShape id.
+using VisemeWeights = std::array<float, MOUTH_SHAPE_COUNT>;
 
 /// @brief Returns the display name for a Viseme (e.g. "A (P/B/M)").
 const char* visemeName(Viseme viseme);
@@ -72,6 +102,16 @@ public:
     /// @param out    Output map of shape name to blended weight.
     static void blendWeights(Viseme a, Viseme b, float t,
                              std::unordered_map<std::string, float>& out);
+
+    /// @brief Blends two visemes' weights into a per-MouthShape array.
+    ///
+    /// Allocation-free form of the map overload, for per-frame use. Shapes
+    /// neither viseme drives are 0.
+    static void blendWeights(Viseme a, Viseme b, float t, VisemeWeights& out);
+
+    /// @brief Returns the ARKit blend shape name of a MouthShape id
+    ///        ("" for an id out of range).
+    static const char* mouthShapeName(MouthShape shape);
 
     /// @brief Returns the total number of viseme shapes.
     static int getCount();

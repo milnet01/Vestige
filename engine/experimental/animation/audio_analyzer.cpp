@@ -4,8 +4,8 @@
 /// @file audio_analyzer.cpp
 /// @brief Real-time audio analysis for amplitude-based lip sync.
 ///
-/// Uses RMS energy and a radix-2 Cooley-Tukey FFT for spectral analysis.
-/// No external dependencies — pure C++17 implementation.
+/// Uses RMS energy, and for spectral analysis the shared radix-2 `computeFFT`
+/// in audio/audio_spectrum.h.
 #include "experimental/animation/audio_analyzer.h"
 
 #include "audio/audio_spectrum.h"  // shared radix-2 computeFFT (extracted, AX12)
@@ -21,11 +21,17 @@ namespace Vestige
 // <cmath> include; a local constexpr avoids that fragility (C++17, no std::numbers).
 static constexpr double kPi = 3.14159265358979323846;
 
-// FFT size — must be power of 2. 512 is sufficient for lip sync
-// (covers up to ~86 Hz resolution at 44100 Hz sample rate).
-static constexpr size_t FFT_SIZE = 512;
-
-AudioAnalyzer::AudioAnalyzer() = default;
+AudioAnalyzer::AudioAnalyzer()
+    : m_fftReal(FFT_SIZE)
+    , m_fftImag(FFT_SIZE)
+{
+    // Hann window, to reduce spectral leakage.
+    for (size_t i = 0; i < FFT_SIZE; ++i)
+    {
+        m_window[i] = 0.5f * (1.0f - std::cos(2.0f * static_cast<float>(kPi) *
+                      static_cast<float>(i) / static_cast<float>(FFT_SIZE - 1)));
+    }
+}
 
 void AudioAnalyzer::feedSamples(const float* samples, size_t count, int sampleRate)
 {
@@ -33,8 +39,6 @@ void AudioAnalyzer::feedSamples(const float* samples, size_t count, int sampleRa
     {
         return;
     }
-
-    m_sampleRate = sampleRate;
 
     // --- RMS energy (time-domain) ---
     float sumSquares = 0.0f;
@@ -53,18 +57,23 @@ void AudioAnalyzer::feedSamples(const float* samples, size_t count, int sampleRa
     // --- FFT for spectral centroid (if we have enough samples) ---
     if (count >= FFT_SIZE)
     {
+        m_hasSpectralData = true;
+
+        // A silent block has no brightness worth measuring: skip the FFT.
+        if (m_rms == 0.0f)
+        {
+            m_spectralCentroid = 0.0f;
+            return;
+        }
+
         // Use the last FFT_SIZE samples
         const float* fftStart = samples + (count - FFT_SIZE);
-
-        std::vector<float> real(FFT_SIZE);
-        std::vector<float> imag(FFT_SIZE, 0.0f);
-
-        // Apply Hann window to reduce spectral leakage
+        std::vector<float>& real = m_fftReal;
+        std::vector<float>& imag = m_fftImag;
         for (size_t i = 0; i < FFT_SIZE; ++i)
         {
-            float window = 0.5f * (1.0f - std::cos(2.0f * static_cast<float>(kPi) *
-                           static_cast<float>(i) / static_cast<float>(FFT_SIZE - 1)));
-            real[i] = fftStart[i] * window;
+            real[i] = fftStart[i] * m_window[i];
+            imag[i] = 0.0f;
         }
 
         computeFFT(real, imag);
@@ -89,14 +98,13 @@ void AudioAnalyzer::feedSamples(const float* samples, size_t count, int sampleRa
             float centroidHz = weightedSum / magnitudeSum;
             // Normalize to [0, 1] range. Speech typically 100-4000 Hz.
             // Map: 100 Hz -> 0.0, 4000 Hz -> 1.0
+            // TODO: revisit via Formula Workbench (hand-picked 100-4000 Hz range).
             m_spectralCentroid = std::clamp((centroidHz - 100.0f) / 3900.0f, 0.0f, 1.0f);
         }
         else
         {
             m_spectralCentroid = 0.0f;
         }
-
-        m_hasSpectralData = true;
     }
     else
     {
@@ -121,6 +129,9 @@ Viseme AudioAnalyzer::getEstimatedViseme() const
     {
         return Viseme::X;
     }
+
+    // TODO: revisit via Formula Workbench — every RMS and centroid cut-off
+    // below is hand-tuned, with no fitted reference data.
 
     // Without spectral data, use RMS-only estimation
     if (!m_hasSpectralData)
@@ -161,6 +172,7 @@ Viseme AudioAnalyzer::getEstimatedViseme() const
 
 float AudioAnalyzer::getJawOpenWeight() const
 {
+    // TODO: revisit via Formula Workbench (hand-picked 0.3 RMS full-open level).
     // Smoothstep from silence threshold to 0.3 RMS. A threshold at or above
     // 0.3 leaves no ramp to divide by: the jaw is then shut up to the
     // threshold and open above it.

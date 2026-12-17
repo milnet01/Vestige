@@ -9,11 +9,14 @@
 #include "experimental/animation/eye_controller.h"
 #include "animation/skeleton_animator.h"
 #include "animation/morph_target.h"
+#include "alloc_counter.h"
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -225,10 +228,13 @@ protected:
     }
 };
 
-TEST_F(EyeControllerTest, InitialWeightsEmpty)
+TEST_F(EyeControllerTest, InitialWeightsAreZero)
 {
     controller.update(0.0f);
-    EXPECT_TRUE(controller.getWeights().empty());
+    for (float weight : controller.getWeights())
+    {
+        EXPECT_FLOAT_EQ(weight, 0.0f);
+    }
 }
 
 TEST_F(EyeControllerTest, TriggerBlinkProducesWeight)
@@ -353,6 +359,87 @@ TEST_F(EyeControllerTest, GazeRespectsLimits)
 
     float lookInL = controller.getWeight(BlendShape::EYE_LOOK_IN_LEFT);
     EXPECT_NEAR(lookInL, 1.0f, 0.02f);
+}
+
+// C-455 — a zero limit used to divide 0 by 0 and leave the gaze NaN for good.
+TEST_F(EyeControllerTest, ZeroLimitsKeepGazeUsable_C455)
+{
+    controller.setHorizontalLimit(0.0f);
+    controller.setVerticalLimit(0.0f);
+    controller.setGazeTarget(glm::vec3(0.0f, 0.0f, -1.0f));  // straight ahead: angle 0
+    controller.update(1.0f);
+
+    controller.setGazeTarget(glm::vec3(1.0f, 1.0f, -1.0f));  // up and to the right
+    controller.update(1.0f);
+    EXPECT_NEAR(controller.getWeight(BlendShape::EYE_LOOK_IN_LEFT), 1.0f, 1e-4f);
+    EXPECT_NEAR(controller.getWeight(BlendShape::EYE_LOOK_UP_LEFT), 1.0f, 1e-4f);
+}
+
+// C-456 — the gaze speed is a turn rate in degrees per second, the same at
+// any frame rate. It used to be a per-frame blend factor.
+TEST_F(EyeControllerTest, GazeSpeedIsDegreesPerSecond_C456)
+{
+    const auto lookInAfter = [](int updates, float deltaTime)
+    {
+        EyeController eyes;
+        eyes.setBlinkEnabled(false);
+        eyes.setSaccadeEnabled(false);
+        eyes.setGazeSpeed(100.0f);
+        // 30 degrees to the right, inside the default 35 degree limit.
+        eyes.setGazeTarget(glm::vec3(std::sin(glm::radians(30.0f)), 0.0f,
+                                     -std::cos(glm::radians(30.0f))));
+        for (int i = 0; i < updates; ++i)
+        {
+            eyes.update(deltaTime);
+        }
+        return eyes.getWeight(BlendShape::EYE_LOOK_IN_LEFT);
+    };
+
+    // 0.1 s at 100 deg/s turns the eyes 10 of the 35 degrees the weight spans.
+    EXPECT_NEAR(lookInAfter(1, 0.1f), 10.0f / 35.0f, 1e-3f);
+    EXPECT_NEAR(lookInAfter(10, 0.01f), 10.0f / 35.0f, 1e-3f);
+    // The whole 30 degrees takes 0.3 s; after that the eyes rest on the target.
+    EXPECT_NEAR(lookInAfter(40, 0.01f), 30.0f / 35.0f, 1e-3f);
+}
+
+// A NaN or infinite gaze speed or step leaves the gaze usable (review Q1-a).
+TEST_F(EyeControllerTest, NonFiniteSpeedOrStepKeepsGazeUsable)
+{
+    controller.setGazeSpeed(100.0f);
+    controller.setGazeSpeed(std::numeric_limits<float>::infinity());  // ignored
+    controller.setGazeTarget(glm::vec3(std::sin(glm::radians(30.0f)), 0.0f,
+                                       -std::cos(glm::radians(30.0f))));
+    controller.update(0.0f);
+    controller.update(0.1f);  // 100 deg/s for 0.1 s: 10 of 35 degrees
+    EXPECT_NEAR(controller.getWeight(BlendShape::EYE_LOOK_IN_LEFT), 10.0f / 35.0f, 1e-3f);
+
+    controller.update(std::numeric_limits<float>::quiet_NaN());  // taken as 0
+    controller.update(std::numeric_limits<float>::infinity());
+    EXPECT_NEAR(controller.getWeight(BlendShape::EYE_LOOK_IN_LEFT), 10.0f / 35.0f, 1e-3f);
+}
+
+// 3D_E-1217 — blinking, gazing and saccades allocate nothing per frame.
+TEST(EyeControllerAllocation, UpdateAllocatesNothingAfterWarmUp_1217)
+{
+    EyeController eyes;  // blink and saccade on (the defaults)
+    eyes.setGazeTarget(glm::vec3(1.0f, 0.5f, -1.0f));
+    eyes.triggerBlink();
+    eyes.update(1.0f / 60.0f);  // warm-up
+
+    Vestige::Test::AllocationCounter allocations;
+    for (int frame = 0; frame < 600; ++frame)
+    {
+        if (frame % 30 == 0)
+        {
+            eyes.triggerBlink();
+        }
+        // Swing the gaze so every look shape is written.
+        const float x = ((frame / 60) % 2 == 0) ? 1.0f : -1.0f;
+        const float y = ((frame / 45) % 2 == 0) ? 0.5f : -0.5f;
+        eyes.setGazeTarget(glm::vec3(x, y, -1.0f));
+        eyes.update(1.0f / 60.0f);
+    }
+    EXPECT_EQ(allocations.count(), 0u);
 }
 
 // ============================================================================
@@ -605,6 +692,112 @@ TEST_F(FacialAnimatorTest, MidTransitionInterrupt)
     EXPECT_FALSE(facialAnimator.isTransitioning());
     EXPECT_EQ(facialAnimator.getCurrentEmotion(), Emotion::ANGRY);
     EXPECT_NEAR(getWeight(BlendShape::BROW_DOWN_LEFT), 0.8f, 0.001f);
+}
+
+// C-229 — going back to the emotion a transition started from eases back
+// from the blended face. It used to jump straight to that emotion's preset,
+// because "transitioning" was read as "current emotion != target emotion".
+TEST_F(FacialAnimatorTest, ReturningToTheSourceEmotionMidTransitionEases_C229)
+{
+    facialAnimator.setEmotionImmediate(Emotion::HAPPY);  // smile 0.7
+    facialAnimator.setEmotion(Emotion::SAD, 1.0f);
+    facialAnimator.update(0.5f);  // smoothstep(0.5) = 0.5: smile 0.35
+    ASSERT_NEAR(getWeight(BlendShape::MOUTH_SMILE_LEFT), 0.35f, 0.01f);
+
+    facialAnimator.setEmotion(Emotion::HAPPY, 1.0f);
+    EXPECT_TRUE(facialAnimator.isTransitioning());
+    facialAnimator.update(0.01f);
+    // A hundredth of the way back the smile is still about 0.35, not 0.7.
+    EXPECT_NEAR(getWeight(BlendShape::MOUTH_SMILE_LEFT), 0.35f, 0.01f);
+
+    facialAnimator.update(1.0f);
+    EXPECT_FALSE(facialAnimator.isTransitioning());
+    EXPECT_EQ(facialAnimator.getCurrentEmotion(), Emotion::HAPPY);
+    EXPECT_NEAR(getWeight(BlendShape::MOUTH_SMILE_LEFT), 0.7f, 0.001f);
+}
+
+// 3D_E-1217 through the animator: a frame of the emotion, eye and lip sync
+// merge allocates nothing, mid-transition and mid-blink included. Before the
+// fix the allocations came from the eye layer's map; the old merge itself only
+// hashed names. That half of 3D_E-1234 (merge without name hashing) is shown
+// by timing, not by this test.
+TEST_F(FacialAnimatorTest, UpdateAllocatesNothingAfterWarmUp_1217)
+{
+    auto& eyes = facialAnimator.getEyeController();
+    eyes.setBlinkEnabled(true);
+    eyes.setSaccadeEnabled(true);
+    eyes.setGazeTarget(glm::vec3(1.0f, 0.5f, -1.0f));
+    facialAnimator.setEmotionImmediate(Emotion::HAPPY);
+    facialAnimator.setLipSyncWeight(BlendShape::JAW_OPEN, 0.5f);
+    facialAnimator.setEmotion(Emotion::SAD, 5.0f);
+    facialAnimator.update(1.0f / 60.0f);  // warm-up
+
+    Vestige::Test::AllocationCounter allocations;
+    for (int frame = 0; frame < 600; ++frame)
+    {
+        if (frame % 30 == 0)
+        {
+            eyes.triggerBlink();
+        }
+        facialAnimator.update(1.0f / 60.0f);
+    }
+    EXPECT_EQ(allocations.count(), 0u);
+}
+
+// Lip sync weights turn the lip sync layer on the same way through either
+// setter, even for a shape the model lacks (review Q1-b of 3D_E-1235).
+TEST_F(FacialAnimatorTest, BothLipSyncSettersTurnTheLayerOnAlike)
+{
+    // A model with a smile and a jaw, but no pucker.
+    const auto smileWith = [](bool byName)
+    {
+        FacialAnimator face;
+        SkeletonAnimator skel;
+        skel.setMorphTargetCount(2);
+        face.setAnimator(&skel);
+        face.mapBlendShapes(std::vector<std::string>{BlendShape::MOUTH_SMILE_LEFT, BlendShape::JAW_OPEN});
+        face.getEyeController().setBlinkEnabled(false);
+        face.getEyeController().setSaccadeEnabled(false);
+        face.setEmotionImmediate(Emotion::HAPPY);  // smile 0.7
+        if (byName)
+        {
+            face.setLipSyncWeight(BlendShape::MOUTH_PUCKER, 0.5f);
+        }
+        else
+        {
+            VisemeWeights weights{};
+            weights[static_cast<size_t>(MouthShape::MOUTH_PUCKER)] = 0.5f;
+            face.setLipSyncWeights(weights);
+        }
+        face.update(0.0f);
+        return skel.getMorphWeights()[0];
+    };
+    // The layer is on, so the smile is pulled toward lip sync's 0: 0.7 * 0.2.
+    EXPECT_NEAR(smileWith(true), 0.14f, 1e-4f);
+    EXPECT_NEAR(smileWith(false), 0.14f, 1e-4f);
+}
+
+// Lip sync weights carry over a remap by name, set before the first map or
+// between two (review Q1-c).
+TEST_F(FacialAnimatorTest, LipSyncWeightsSurviveARemap)
+{
+    FacialAnimator face;
+    SkeletonAnimator skel;
+    face.setAnimator(&skel);
+    face.getEyeController().setBlinkEnabled(false);
+    face.getEyeController().setSaccadeEnabled(false);
+    face.setLipSyncAlpha(1.0f);
+
+    face.setLipSyncWeight(BlendShape::JAW_OPEN, 0.8f);  // before any map
+    face.mapBlendShapes(std::vector<std::string>{BlendShape::MOUTH_CLOSE, BlendShape::JAW_OPEN});
+    face.update(0.0f);
+    EXPECT_NEAR(skel.getMorphWeights()[1], 0.8f, 1e-4f);
+
+    // Remap with the jaw at a different index.
+    face.mapBlendShapes(std::vector<std::string>{BlendShape::JAW_OPEN, BlendShape::MOUTH_CLOSE});
+    face.update(0.0f);
+    EXPECT_NEAR(skel.getMorphWeights()[0], 0.8f, 1e-4f);
+    EXPECT_NEAR(skel.getMorphWeights()[1], 0.0f, 1e-4f);
 }
 
 TEST_F(FacialAnimatorTest, NoAnimatorDoesNotCrash)

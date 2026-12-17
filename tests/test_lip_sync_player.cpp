@@ -8,6 +8,7 @@
 #include "experimental/animation/facial_presets.h"
 #include "animation/skeleton_animator.h"
 #include "experimental/animation/viseme_map.h"
+#include "alloc_counter.h"
 
 #include <gtest/gtest.h>
 
@@ -234,6 +235,35 @@ TEST_F(LipSyncTrackTest, TSVNegativeTimesAreAcceptedPermissively_CV13)
     EXPECT_FLOAT_EQ(track->cues[0].start, -1.0f);
 }
 
+// C-231 — a TSV reload that fails leaves the loaded track untouched.
+TEST_F(LipSyncTrackTest, FailedTSVReloadKeepsTheLoadedTrack_C231)
+{
+    ASSERT_TRUE(player.loadTrackFromString(SAMPLE_JSON));
+    EXPECT_FALSE(player.loadTrackFromTSV("# a comment and no cues\n"));
+
+    const auto* track = player.getTrack();
+    ASSERT_NE(track, nullptr);
+    EXPECT_EQ(track->cues.size(), 8u);
+    EXPECT_FLOAT_EQ(track->duration, 1.5f);
+    EXPECT_EQ(track->soundFile, "test.wav");
+}
+
+// C-231 — TSV rows out of time order are sorted before each cue's end is set,
+// as findCueAtTime's binary search needs.
+TEST_F(LipSyncTrackTest, UnsortedTSVIsSorted_C231)
+{
+    ASSERT_TRUE(player.loadTrackFromTSV("0.50\tD\n0.00\tA\n0.80\tX\n"));
+    const auto* track = player.getTrack();
+    ASSERT_NE(track, nullptr);
+    ASSERT_EQ(track->cues.size(), 3u);
+    EXPECT_EQ(track->cues[0].viseme, Viseme::A);
+    EXPECT_FLOAT_EQ(track->cues[0].start, 0.0f);
+    EXPECT_FLOAT_EQ(track->cues[0].end, 0.5f);
+    EXPECT_EQ(track->cues[1].viseme, Viseme::D);
+    EXPECT_FLOAT_EQ(track->cues[1].end, 0.8f);
+    EXPECT_EQ(track->cues[2].viseme, Viseme::X);
+}
+
 TEST_F(LipSyncTrackTest, NoTrackReturnsNull)
 {
     EXPECT_EQ(player.getTrack(), nullptr);
@@ -349,6 +379,28 @@ TEST_F(LipSyncPlayerTest, WeightsAppliedDuringClosedCue)
     EXPECT_GT(weights[1], 0.3f) << "mouthClose should be > 0.3 during A viseme";
 }
 
+// 3D_E-1217 / 3D_E-1235 — track playback allocates nothing per frame after
+// warm-up, across cue changes and the loop point.
+TEST_F(LipSyncPlayerTest, TrackPlaybackAllocatesNothingAfterWarmUp_1217_1235)
+{
+    const float dt = 1.0f / 60.0f;
+    player.setLooping(true);
+    player.play();
+    for (int frame = 0; frame < 120; ++frame)  // warm-up: one pass of the 2 s track
+    {
+        player.update(dt);
+        animator.update(dt);
+    }
+
+    Vestige::Test::AllocationCounter allocations;
+    for (int frame = 0; frame < 240; ++frame)
+    {
+        player.update(dt);
+        animator.update(dt);
+    }
+    EXPECT_EQ(allocations.count(), 0u);
+}
+
 TEST_F(LipSyncPlayerTest, RestCueProducesMinimalWeights)
 {
     player.setSmoothing(1.0f);
@@ -381,6 +433,7 @@ TEST_F(LipSyncAmplitudeTest, SilenceProducesNoWeight)
     player.setSmoothing(1.0f);
     std::vector<float> silence(1024, 0.0f);
     player.feedAudioSamples(silence.data(), silence.size(), 44100);
+    player.play();
     player.update(0.016f);
     animator.update(0.016f);
 
@@ -402,6 +455,7 @@ TEST_F(LipSyncAmplitudeTest, LoudSignalProducesMouthMovement)
                                    static_cast<float>(i) / 44100.0f);
     }
     player.feedAudioSamples(loud.data(), loud.size(), 44100);
+    player.play();
     player.update(0.016f);
     animator.update(0.016f);
 
@@ -413,6 +467,95 @@ TEST_F(LipSyncAmplitudeTest, LoudSignalProducesMouthMovement)
         maxWeight = std::max(maxWeight, w);
     }
     EXPECT_GT(maxWeight, 0.05f) << "Loud audio should produce some mouth movement";
+}
+
+// C-459 — amplitude mode opens the mouth by the analyzer's jaw weight, a
+// smoothstep of the level from the silence threshold to 0.3, not rms / 0.3.
+TEST_F(LipSyncAmplitudeTest, MouthOpensByTheJawWeightSmoothstep_C459)
+{
+    player.setSmoothing(1.0f);
+    animator.setLipSyncAlpha(1.0f);
+    std::vector<float> quiet(256, 0.06f);  // RMS 0.06; too short for the FFT
+    player.feedAudioSamples(quiet.data(), quiet.size(), 44100);
+    ASSERT_EQ(player.getAnalyzer().getEstimatedViseme(), Viseme::C);
+
+    player.play();
+    player.update(1.0f / 60.0f);
+    animator.update(1.0f / 60.0f);
+
+    float cJaw = 0.0f;
+    for (const auto& entry : VisemeMap::get(Viseme::C).entries)
+    {
+        if (std::string(entry.shapeName) == BlendShape::JAW_OPEN)
+        {
+            cJaw = entry.weight;
+        }
+    }
+    const float jawScale = player.getAnalyzer().getJawOpenWeight();
+    EXPECT_NEAR(skelAnimator.getMorphWeights()[0], cJaw * jawScale, 1e-4f);  // jawOpen
+}
+
+// R-14-41 — amplitude mode follows play(), pause() and stop() like track mode.
+TEST_F(LipSyncAmplitudeTest, MouthMovesOnlyWhilePlaying_R1441)
+{
+    player.setSmoothing(1.0f);
+    const float dt = 1.0f / 60.0f;
+    std::vector<float> loud(1024, 0.5f);
+    player.feedAudioSamples(loud.data(), loud.size(), 44100);
+
+    player.update(dt);  // stopped
+    animator.update(dt);
+    EXPECT_FLOAT_EQ(skelAnimator.getMorphWeights()[0], 0.0f) << "a stopped player moved the jaw";
+
+    player.play();
+    player.update(dt);
+    animator.update(dt);
+    const float jawWhilePlaying = skelAnimator.getMorphWeights()[0];
+    ASSERT_GT(jawWhilePlaying, 0.05f);
+
+    player.pause();
+    std::vector<float> silence(1024, 0.0f);
+    player.feedAudioSamples(silence.data(), silence.size(), 44100);
+    player.update(dt);
+    animator.update(dt);
+    EXPECT_FLOAT_EQ(skelAnimator.getMorphWeights()[0], jawWhilePlaying)
+        << "a paused player should hold the mouth where it was";
+}
+
+// 3D_E-1217 / 3D_E-1237 — analysing a block and applying it allocates nothing
+// per frame after warm-up.
+TEST_F(LipSyncAmplitudeTest, AmplitudeModeAllocatesNothingAfterWarmUp_1217_1237)
+{
+    std::vector<float> block(1024);
+    const auto fill = [&block](int frame)
+    {
+        const float amplitude = (frame % 7 == 0) ? 0.0f : 0.1f * static_cast<float>(frame % 5);
+        const float frequency = 200.0f + static_cast<float>((frame * 37) % 3000);
+        for (size_t i = 0; i < block.size(); ++i)
+        {
+            block[i] = amplitude * std::sin(2.0f * static_cast<float>(M_PI) * frequency *
+                                            static_cast<float>(i) / 44100.0f);
+        }
+    };
+    const float dt = 1.0f / 60.0f;
+    player.play();
+    for (int frame = 0; frame < 10; ++frame)  // warm-up
+    {
+        fill(frame);
+        player.feedAudioSamples(block.data(), block.size(), 44100);
+        player.update(dt);
+        animator.update(dt);
+    }
+
+    Vestige::Test::AllocationCounter allocations;
+    for (int frame = 10; frame < 310; ++frame)
+    {
+        fill(frame);
+        player.feedAudioSamples(block.data(), block.size(), 44100);
+        player.update(dt);
+        animator.update(dt);
+    }
+    EXPECT_EQ(allocations.count(), 0u);
 }
 
 TEST_F(LipSyncAmplitudeTest, AnalyzerAccessible)

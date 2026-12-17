@@ -7,7 +7,9 @@
 
 #include "experimental/animation/viseme_map.h"
 
+#include <array>
 #include <cstddef>
+#include <vector>
 
 namespace Vestige
 {
@@ -19,7 +21,8 @@ namespace Vestige
 ///   2. Spectral centroid via FFT (frequency-domain) — distinguishes vowels from consonants
 ///
 /// Feed normalized float PCM samples via feedSamples(). Query features after feeding.
-/// No external dependencies — uses a built-in radix-2 Cooley-Tukey FFT.
+/// The FFT is the shared radix-2 `computeFFT` in audio/audio_spectrum.h. The
+/// window and FFT buffers are built once, so feedSamples() allocates nothing.
 class AudioAnalyzer
 {
 public:
@@ -36,7 +39,8 @@ public:
     float getRMS() const;
 
     /// @brief Returns the spectral centroid [0, 1] (0 = low/dark, 1 = high/bright).
-    /// Only valid after feedSamples() with enough data for FFT.
+    /// Only valid after feedSamples() with enough data for FFT. A block below
+    /// the silence threshold skips the FFT and gives 0.
     float getSpectralCentroid() const;
 
     /// @brief Estimates the best viseme from current audio features.
@@ -58,11 +62,18 @@ public:
     void reset();
 
 private:
+    /// FFT size, a power of 2. 512 is enough for lip sync (about 86 Hz bins
+    /// at 44100 Hz).
+    static constexpr size_t FFT_SIZE = 512;
+
     float m_rms = 0.0f;
     float m_spectralCentroid = 0.0f;
     bool m_hasSpectralData = false;
     float m_silenceThreshold = 0.01f;
-    int m_sampleRate = 44100;
+
+    std::array<float, FFT_SIZE> m_window{};  ///< Hann window, built in the constructor.
+    std::vector<float> m_fftReal;            ///< FFT buffers (computeFFT takes vectors),
+    std::vector<float> m_fftImag;            ///< sized FFT_SIZE once.
 };
 
 } // namespace Vestige

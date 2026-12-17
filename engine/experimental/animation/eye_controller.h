@@ -7,9 +7,10 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
+#include <cstddef>
 #include <random>
 #include <string>
-#include <unordered_map>
 
 namespace Vestige
 {
@@ -23,7 +24,11 @@ namespace Vestige
 /// random intervals (2-6s) and a 15% chance of double-blink.
 ///
 /// Gaze maps a head-local direction to the 8 ARKit eyeLook blend shapes
-/// with anatomical limits (35 deg horizontal, 25 deg vertical).
+/// with anatomical limits (35 deg horizontal, 25 deg vertical), and turns
+/// toward it at a fixed rate in degrees per second.
+///
+/// Output is a fixed array with one weight per driven shape (getWeights()),
+/// so update() allocates nothing.
 class EyeController
 {
 public:
@@ -31,7 +36,8 @@ public:
     EyeController(const EyeController&) = default;
     EyeController& operator=(const EyeController&) = default;
 
-    /// @brief Per-frame update. Call before reading weights.
+    /// @brief Per-frame update. Call before reading weights. A NaN or
+    ///        infinite @a deltaTime is taken as 0.
     void update(float deltaTime);
 
     // --- Look-at ---
@@ -42,14 +48,22 @@ public:
     /// @brief Clears the gaze target (eyes return to center).
     void clearGazeTarget();
 
-    /// @brief Sets gaze interpolation speed in degrees per second.
+    /// @brief Sets how fast the eyes turn toward the gaze target, in degrees
+    ///        per second (default 300). The rate is the same at any frame
+    ///        rate; a negative value is taken as 0 (the eyes hold still), and
+    ///        a NaN or infinite one is ignored.
     void setGazeSpeed(float degreesPerSecond);
 
-    /// @brief Sets horizontal gaze limit in degrees (default 35).
+    /// @brief Sets horizontal gaze limit in degrees (default 35). Values below
+    ///        MIN_GAZE_LIMIT_DEGREES are raised to it.
     void setHorizontalLimit(float degrees);
 
-    /// @brief Sets vertical gaze limit in degrees (default 25).
+    /// @brief Sets vertical gaze limit in degrees (default 25). Values below
+    ///        MIN_GAZE_LIMIT_DEGREES are raised to it.
     void setVerticalLimit(float degrees);
+
+    /// @brief Smallest gaze limit; the weights divide the gaze angle by it.
+    static constexpr float MIN_GAZE_LIMIT_DEGREES = 1.0f;
 
     // --- Blink ---
 
@@ -72,11 +86,24 @@ public:
 
     // --- Output ---
 
-    /// @brief Gets the weight for a specific blend shape (0 if not set).
+    /// @brief Number of ARKit shapes the controller drives (2 blink + 8 look).
+    static constexpr size_t SHAPE_COUNT = 10;
+
+    /// @brief One weight per driven shape, in output-slot order.
+    using Weights = std::array<float, SHAPE_COUNT>;
+
+    /// @brief Returns the ARKit name of output slot @a slot ("" if out of range).
+    static const char* getShapeName(size_t slot);
+
+    /// @brief Returns the output slot of an ARKit shape name, or -1 when the
+    ///        controller does not drive that shape.
+    static int findShapeSlot(const std::string& shapeName);
+
+    /// @brief Gets the weight for a specific blend shape (0 if not driven).
     float getWeight(const std::string& shapeName) const;
 
-    /// @brief Gets all non-zero eye blend shape weights.
-    const std::unordered_map<std::string, float>& getWeights() const;
+    /// @brief Gets every driven shape's weight, indexed by output slot.
+    const Weights& getWeights() const;
 
 private:
     void updateBlink(float deltaTime);
@@ -100,10 +127,10 @@ private:
     static constexpr float DOUBLE_BLINK_CHANCE = 0.15f;
     static constexpr float DOUBLE_BLINK_GAP = 0.2f;    ///< Seconds between double-blink pairs.
 
-    // Gaze
+    // Gaze (angles in degrees; +H = right, +V = up)
     bool m_gazeEnabled = false;
     glm::vec3 m_gazeDirection = glm::vec3(0.0f, 0.0f, -1.0f);
-    float m_gazeSpeed = 300.0f;
+    float m_gazeSpeed = 300.0f;                ///< Degrees per second.
     float m_horizontalLimit = 35.0f;
     float m_verticalLimit = 25.0f;
     float m_currentGazeH = 0.0f;
@@ -111,14 +138,14 @@ private:
     float m_targetGazeH = 0.0f;
     float m_targetGazeV = 0.0f;
 
-    // Saccade
+    // Saccade (offsets in normalized gaze units, added after the limits)
     bool m_saccadeEnabled = true;
     float m_saccadeTimer = 0.0f;
     float m_saccadeH = 0.0f;
     float m_saccadeV = 0.0f;
 
     // Output
-    std::unordered_map<std::string, float> m_weights;
+    Weights m_weights{};
 
     // RNG
     std::mt19937 m_rng;
