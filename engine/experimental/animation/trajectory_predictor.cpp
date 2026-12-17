@@ -5,6 +5,7 @@
 /// @brief Spring-damper trajectory prediction implementation.
 
 #include "experimental/animation/trajectory_predictor.h"
+#include "experimental/animation/feature_vector.h"
 
 #include <cmath>
 
@@ -76,7 +77,7 @@ void TrajectoryPredictor::update(const glm::vec2& inputDir, float inputSpeed,
     {
         worldDir /= dirLength;
         m_goalVelocity = worldDir * inputSpeed;
-        m_goalFacingAngle = std::atan2(worldDir.x, worldDir.y);
+        m_goalFacingAngle = FeatureExtractor::headingYaw(worldDir);
     }
     else
     {
@@ -126,7 +127,7 @@ void TrajectoryPredictor::predictTrajectory(glm::vec2* outPositions,
         // Simple integration for facing (angular spring is less critical)
         futureAngle += futureAngVel * t;
 
-        outDirections[i] = glm::vec2(std::sin(futureAngle), std::cos(futureAngle));
+        outDirections[i] = FeatureExtractor::headingDirection(futureAngle);
     }
 }
 
@@ -142,7 +143,7 @@ glm::vec2 TrajectoryPredictor::getCurrentPosition() const
 
 glm::vec2 TrajectoryPredictor::getCurrentDirection() const
 {
-    return glm::vec2(std::sin(m_facingAngle), std::cos(m_facingAngle));
+    return FeatureExtractor::headingDirection(m_facingAngle);
 }
 
 void TrajectoryPredictor::setVelocityHalflife(float halflife)

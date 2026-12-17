@@ -217,7 +217,7 @@ glm::vec3 Inertialization::toRotationVector(const glm::quat& rotation)
         q = -q;  // the shorter way round
     }
 
-    // sin(angle/2) is the length of the vector part (AUDIT A5): acos(w) loses
+    // sin(angle/2) is the length of the vector part (3D_E-S0188): acos(w) loses
     // precision near w = ±1, and atan2 is well-defined across the domain.
     const glm::vec3 axisPart(q.x, q.y, q.z);
     const float sinHalf = glm::length(axisPart);

@@ -115,9 +115,25 @@ std::vector<float> FeatureSchema::getWeights() const
 
 float FeatureExtractor::rootYaw(const glm::quat& rootRotation)
 {
-    // A yaw of θ about +Y turns the forward axis -Z to (-sin θ, 0, -cos θ).
-    const glm::vec3 forward = rootRotation * glm::vec3(0.0f, 0.0f, -1.0f);
-    return std::atan2(-forward.x, -forward.z);
+    const glm::vec3 forward = rootRotation * CHARACTER_FORWARD;
+    return headingYaw(glm::vec2(forward.x, forward.z));
+}
+
+float FeatureExtractor::headingYaw(const glm::vec2& directionXZ)
+{
+    // A yaw of θ about +Y turns +Z to (sin θ, 0, cos θ), so atan2(x, z) is
+    // the yaw from +Z; less the forward axis's own, it is the yaw from it.
+    return std::atan2(directionXZ.x, directionXZ.y)
+         - std::atan2(CHARACTER_FORWARD.x, CHARACTER_FORWARD.z);
+}
+
+glm::vec2 FeatureExtractor::headingDirection(float yaw)
+{
+    // A yaw of θ about +Y takes (x, z) to (x cos θ + z sin θ, -x sin θ + z cos θ).
+    const float c = std::cos(yaw);
+    const float s = std::sin(yaw);
+    return glm::vec2(c * CHARACTER_FORWARD.x + s * CHARACTER_FORWARD.z,
+                     -s * CHARACTER_FORWARD.x + c * CHARACTER_FORWARD.z);
 }
 
 void FeatureExtractor::extract(const FeatureSchema& schema,
@@ -130,7 +146,7 @@ void FeatureExtractor::extract(const FeatureSchema& schema,
 {
     int idx = 0;
 
-    // Inverse root yaw: turns the root's heading back to -Z.
+    // Inverse root yaw: turns the root's heading back to CHARACTER_FORWARD.
     const float cosY = std::cos(-rootRotationY);
     const float sinY = std::sin(-rootRotationY);
     const auto writeTurned = [&](const glm::vec3& v)

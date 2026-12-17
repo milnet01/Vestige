@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1419 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1421 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -12599,7 +12599,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1216] **Find out whether the motion-matching search stays within its time budget.**
+- ✅ [3D_E-1216] **Find out whether the motion-matching search stays within its time budget.**
   Review type: Codebase. Finding U-B20-13 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/experimental/animation/motion_database.cpp:330.
@@ -12612,6 +12612,13 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-17 batch 10 part 2: the exclusion window goes into the k-d
+  tree and the scan, so an excluded best match no longer costs a second
+  search (tests red before: 115 vs 54 evaluations; 5171 vs < 5060). The
+  budget question, answered in Release: database-frame searches meet 50
+  us (0.6 us median / 10.7 us p99; 8.5 / 67 us with the current frame
+  excluded) but the matcher's own searches do not (311 / 400 us at 24k
+  frames; the tree visits every frame): 3D_E-1420.
   **Layman:** Nobody is affected today; it would matter only after motion matching is switched on.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12950,7 +12957,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1232] **The motion-matching search avoids a second full scan when the first match is excluded.**
+- ✅ [3D_E-1232] **The motion-matching search avoids a second full scan when the first match is excluded.**
   Review type: Codebase. Finding U-P20-1 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/experimental/animation/motion_database.cpp:330.
@@ -12962,12 +12969,15 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-17 batch 10 part 2: one search applies the exclusion
+  (KDExcludedRange in findNearest and bruteForceSearch); tests red
+  before.
   **Layman:** Nobody is affected today; a future motion-matching user could pay for two searches.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1233] **Each motion-matching search reuses its buffers instead of allocating and refilling them.**
+- ✅ [3D_E-1233] **Each motion-matching search reuses its buffers instead of allocating and refilling them.**
   Review type: Codebase. Finding U-P20-2 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/experimental/animation/motion_database.cpp:314.
@@ -12979,6 +12989,9 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-17 batch 10 part 2: sqrt weights and tag arrays built once in
+  buildFeaturesAndIndex; prepared query in a reused per-thread buffer;
+  allocation test red before (9 allocations over 3 searches, now 0).
   **Layman:** Nobody is affected today.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -13026,7 +13039,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1236] **Motion matching converts only the bones it needs and avoids copying the velocity array.**
+- ✅ [3D_E-1236] **Motion matching converts only the bones it needs and avoids copying the velocity array.**
   Review type: Codebase. Finding U-P20-5 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/experimental/animation/motion_matcher.cpp:202.
@@ -13038,6 +13051,9 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-17 batch 10 part 2: buildQueryVector fills only the root and
+  the schema bones into member buffers; allocation test red before (30
+  over 5 updates, now 0); time outside the search 307 -> 11 us (ASan).
   **Layman:** Nobody is affected today.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -13063,7 +13079,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1238] **Mirrored motion databases skip the first normalise and tree build that is thrown away.**
+- ✅ [3D_E-1238] **Mirrored motion databases skip the first normalise and tree build that is thrown away.**
   Review type: Codebase. Finding U-P20-7 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/experimental/animation/motion_preprocessor.cpp:38.
@@ -13075,6 +13091,10 @@ until every batch is done.
   Unreached today; real once the feature is wired in (user decision
   2026-12-03).
   Done when: a test fails before the fix and passes after.
+  2026-12-17 batch 10 part 2: MotionDatabase::build mirrors before the
+  single feature and index pass; test red before (index built twice),
+  results equal feature by feature; a second addMirroredFrames is
+  refused.
   **Layman:** Nobody is affected today; mirroring would give a slower database build.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -17245,7 +17265,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1331] **Review 2026-12-03: 16 small readability findings in the experimental features.**
+- ✅ [3D_E-1331] **Review 2026-12-03: 16 small readability findings in the experimental features.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-14-1 engine/experimental/animation/motion_matcher.cpp:99,154,166`
@@ -17304,6 +17324,10 @@ until every batch is done.
   2026-12-17 batch 10 part 4a: R-14-20 (dead buildJoltSkeleton removed),
   R-14-22 (comment now says what the C-182 fill does) done.
   2026-12-17 batch 10 part 4b: R-14-11, R-14-13 comments fixed.
+  2026-12-17 batch 10 part 2: R-14-29 (RESERVED_ANY_FRAME in
+  MotionTags), R-14-30 (m_clips removed), R-14-37 (cites 3D_E-S0188),
+  R-14-40 (KDTree::MIN_FRAMES_FOR_TREE) done. All 16 findings done
+  across parts 1-4b.
   **Layman:** Small readability problems found in the experimental features, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -19117,6 +19141,25 @@ until every batch is done.
   Fix: scale damping per step to the slow time (damping^timeScale), and document which forces follow slow time.
   Done when: a damped body in stasis at 0.1 loses speed over 10 s as a normal one does in 1 s. Do with 3D_E-1253.
   **Layman:** Objects slowed by stasis fall at the right slow speed but still lose speed to drag as fast as normal; this makes slow motion consistent.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1420] **Motion matching's own search meets its 50 µs budget.**
+  Measured 2026-12-17 (3D_E-1216, Release, loaded machine, synthetic clips, 24k frames x 27 features): database-frame queries 0.6 us median / 10.7 us p99, with the current frame excluded 8.5 / 67 us; the matcher's own queries 311 / 400 us (48k mirrored: 635 / 1088 us). For matcher queries the k-d tree visits every frame and is ~1.5x slower than a plain scan (24,020 of 24,020).
+  Where: engine/experimental/animation/kd_tree.{h,cpp}, motion_database.cpp search.
+  Fix: choose an index that helps far-from-data queries: a lower-dimension index (e.g. trajectory-only first pass), per-tag partitions, a bounding-volume hierarchy over clip segments as in Learned Motion Matching (Holden 2020) / the Ubisoft AABB scheme, or SIMD brute force; measure on real motion-capture clips, not only synthetic ones.
+  Done when: MotionMatcher::update's search holds 50 us p99 at 24k frames in a Release build on a quiet machine, with a benchmark recorded. Do with 3D_E-1248. CPU/GPU placement: CPU (per-character, branchy, small).
+  **Layman:** Once motion matching is switched on, choosing each character’s next animation would take too long per frame; this makes it fast enough.
+  Kind: perf.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1421] **The trajectory predictor's facing settles without overshoot.**
+  Found in batch 10 part 2.
+  Where: engine/experimental/animation/trajectory_predictor.cpp, TrajectoryPredictor::update.
+  What: the facing angle difference divided by the halflife feeds a velocity spring, so the facing overshoots its goal and settles only after ~15 s at the default 0.27 s halflife (0.29 rad off at 2 s, 0.026 rad at 5 s).
+  Fix: a critically damped angle spring (wrapped angle difference).
+  Done when: a test holding a 90° input shows the facing within 0.01 rad after 1 s with no overshoot, red before the fix.
+  **Layman:** The predicted facing direction swings past where the player is heading and takes many seconds to settle; this makes it turn smoothly.
   Kind: fix.
   Source: full-review-2026-12-03.
 

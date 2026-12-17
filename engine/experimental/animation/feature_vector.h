@@ -17,6 +17,11 @@ namespace Vestige
 class Skeleton;
 struct AnimationChannel;
 
+/// @brief A character's forward axis in model space: +Z, the glTF convention
+/// for characters. Root yaw 0 faces it. rootYaw(), the database's trajectory
+/// direction feature and TrajectoryPredictor's headings all measure from it.
+inline const glm::vec3 CHARACTER_FORWARD(0.0f, 0.0f, 1.0f);
+
 /// @brief Defines which bone data to include in a feature vector.
 struct BoneFeature
 {
@@ -88,9 +93,16 @@ class FeatureExtractor
 {
 public:
     /// @brief Yaw of a root rotation about +Y (radians): the angle that turns
-    /// the forward axis -Z to the root's heading. extract() turns features
-    /// by its inverse, which takes the heading back to -Z.
+    /// CHARACTER_FORWARD to the root's heading. extract() turns features by
+    /// its inverse, which takes the heading back to CHARACTER_FORWARD.
     static float rootYaw(const glm::quat& rootRotation);
+
+    /// @brief The yaw about +Y (radians) that turns CHARACTER_FORWARD to the
+    /// XZ direction @a directionXZ (x, z).
+    static float headingYaw(const glm::vec2& directionXZ);
+
+    /// @brief CHARACTER_FORWARD turned by @a yaw about +Y, as XZ (x, z).
+    static glm::vec2 headingDirection(float yaw);
 
     /// @brief Extracts a feature vector from a single frame pose.
     ///

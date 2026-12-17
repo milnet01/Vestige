@@ -16,6 +16,8 @@
 #include "animation/animation_clip.h"
 #include "animation/skeleton_animator.h"
 
+#include "alloc_counter.h"
+
 #include <gtest/gtest.h>
 
 #include <glm/gtc/constants.hpp>
@@ -932,9 +934,9 @@ TEST(MotionMatcherTest, RotateTrajectoryToRootSpace_A3_ZeroYawIsIdentity)
 
 TEST(MotionMatcherTest, RotateTrajectoryToRootSpace_A3_NonZeroYaw)
 {
-    // Character facing +X (rootRotY = -π/2 in this engine's convention,
-    // since forward is initially -Z). Rotation by -rootRotY = +π/2 maps
-    // world (1, 0) → model (0, -1) and world (0, 1) → model (1, 0).
+    // Character facing -X (rootRotY = -π/2 turns the forward axis +Z to
+    // -X). Rotation by -rootRotY = +π/2 maps world (1, 0), behind it, to
+    // model (0, -1) and world (0, 1) to model (1, 0).
     constexpr float halfPi = 1.5707963267948966f;
 
     glm::vec2 positions[2] = {glm::vec2(1.0f, 0.0f), glm::vec2(0.0f, 1.0f)};
@@ -1924,4 +1926,377 @@ TEST(InertializationTest, OffsetVelocityIsTheOffsetsRateOfChange)
         EXPECT_NEAR(now.angularVelocities[0].y - 1.0f, angularRate, 0.05f * std::abs(angularRate) + 0.02f)
             << "t " << t;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Review 2026-12-03 batch 10: motion matching speed
+// ---------------------------------------------------------------------------
+
+// A frame's search query: its features as the database extracted them, before
+// normalising. The schemas used here weight every feature 1, so a row only
+// needs denormalising.
+static std::vector<float> rawFeatures(const MotionDatabase& db, int frame)
+{
+    const int dims = db.getFeatureCount();
+    std::vector<float> query(db.getFeatures(frame), db.getFeatures(frame) + dims);
+    db.getNormalizer().denormalize(query.data(), dims);
+    return query;
+}
+
+// 3D_E-1216/3D_E-1232: when the best match lies in the excluded window around
+// the current frame, the search must still be one pass, not a second scan
+// after the first.
+TEST_F(MotionDatabaseFixtureTest, ExcludedBestMatchCostsOnePass_1232)
+{
+    buildDb(2.0f);
+    const int frameCount = db.getFrameCount();
+    ASSERT_LT(frameCount, KDTree::MIN_FRAMES_FOR_TREE);  // the scanning path
+    const int frame = 30;
+    const auto query = rawFeatures(db, frame);
+
+    const auto result = db.search(query.data(), 0, frame, 3);
+    ASSERT_GE(result.frameIndex, 0);
+    EXPECT_GT(std::abs(result.frameIndex - frame), 3);
+    EXPECT_EQ(result.distanceEvaluations, frameCount - 7);  // every frame but the window, once
+}
+
+// The same on the tree path: the exclusion is applied inside the tree walk,
+// and the match is the best frame outside the window.
+TEST_F(MotionDatabaseFixtureTest, ExcludedBestMatchCostsOneTreeWalk_1232)
+{
+    buildDb(static_cast<float>(KDTree::MIN_FRAMES_FOR_TREE) / 30.0f + 2.0f);
+    const int frameCount = db.getFrameCount();
+    ASSERT_GE(frameCount, KDTree::MIN_FRAMES_FOR_TREE);
+    const int frame = 2500;
+    const int dims = db.getFeatureCount();
+    const auto query = rawFeatures(db, frame);
+    std::vector<float> searched = query;
+    db.normalizeQuery(searched.data());  // weights are 1: this is the row form
+
+    float bestOutside = 1e30f;
+    for (int f = 0; f < frameCount; ++f)
+    {
+        if (std::abs(f - frame) <= 3)
+        {
+            continue;
+        }
+        float cost = 0.0f;
+        for (int d = 0; d < dims; ++d)
+        {
+            const float diff = searched[static_cast<size_t>(d)] - db.getFeatures(f)[d];
+            cost += diff * diff;
+        }
+        bestOutside = std::min(bestOutside, cost);
+    }
+
+    const auto result = db.search(query.data(), 0, frame, 3);
+    ASSERT_GE(result.frameIndex, 0);
+    EXPECT_GT(std::abs(result.frameIndex - frame), 3);
+    EXPECT_NEAR(result.cost, bestOutside, 1e-4f);
+    EXPECT_LT(result.distanceEvaluations, frameCount);
+}
+
+// 3D_E-1216/3D_E-1232: the tree walk and the scan skip the excluded range,
+// and both return the best frame outside it.
+TEST(KDTreeTest, ExcludedRangeIsSkippedOnBothPaths_1232)
+{
+    const int numFrames = KDTree::MIN_FRAMES_FOR_TREE + 1000;
+    const int dims = 6;
+    std::vector<float> features(static_cast<size_t>(numFrames * dims));
+    uint32_t seed = 7u;
+    for (auto& v : features)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        v = static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
+    }
+    std::vector<uint32_t> tags(static_cast<size_t>(numFrames), 0x01u);
+    for (size_t i = 0; i < tags.size(); i += 3)
+    {
+        tags[i] = 0x02u;
+    }
+    KDTree tree;
+    tree.build(features.data(), numFrames, dims);
+
+    for (const int frame : {10, 2500, numFrames - 2})
+    {
+        const float* query = &features[static_cast<size_t>(frame * dims)];
+        const KDExcludedRange excluded{frame - 4, frame + 4};
+        for (const uint32_t mask : {0u, 0x01u})
+        {
+            const KDSearchResult walked = tree.findNearest(query, mask, tags.data(), excluded);
+            const KDSearchResult scanned = tree.bruteForceSearch(query, mask, tags.data(), excluded);
+            ASSERT_GE(walked.frameIndex, 0);
+            EXPECT_FALSE(excluded.contains(walked.frameIndex)) << "frame " << frame;
+            EXPECT_EQ(walked.frameIndex, scanned.frameIndex) << "frame " << frame << " mask " << mask;
+            EXPECT_FLOAT_EQ(walked.cost, scanned.cost) << "frame " << frame << " mask " << mask;
+            EXPECT_LT(walked.distanceEvaluations, scanned.distanceEvaluations);
+        }
+    }
+}
+
+// 3D_E-1233: after its first search, a search allocates nothing: the tag
+// lists and square-rooted weights are made at build time.
+TEST_F(MotionDatabaseFixtureTest, SearchAllocatesNothingAfterWarmUp_1233)
+{
+    buildDb(2.0f, MotionTags::LOCOMOTION);
+    const auto query = rawFeatures(db, 30);
+    db.search(query.data(), 0, 30, 3);  // warm-up
+
+    size_t allocations = 0;
+    {
+        Vestige::Test::AllocationCounter counter;
+        db.search(query.data(), 0, 30, 3);
+        db.search(query.data(), MotionTags::LOCOMOTION, 30, 3);
+        db.search(query.data());
+        allocations = counter.count();
+    }
+    EXPECT_EQ(allocations, 0u);
+}
+
+// 3D_E-1233/3D_E-1236: a matcher search builds its query in reused buffers,
+// reading only the root and the schema's bones, and allocates nothing.
+TEST(MotionMatcherTest, SearchAllocatesNothingAfterWarmUp_1236)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 2.0f, false);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(2.0f));
+    poseAt(animator, 0, 0.5f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    // Each 0.1 s update searches; the animator follows, so the best match
+    // stays the frame playing and no transition (which seeks the animator)
+    // happens in the counted updates.
+    for (int i = 0; i < 2; ++i)  // the first match, then a warm-up search
+    {
+        matcher.update(kNoInput, 0.0f, 0.0f, 0.1f);
+        animator.update(0.1f);
+    }
+    const int framesBefore = matcher.getFramesSinceTransition();
+
+    size_t allocations = 0;
+    for (int i = 0; i < 5; ++i)
+    {
+        {
+            Vestige::Test::AllocationCounter counter;
+            matcher.update(kNoInput, 0.0f, 0.0f, 0.1f);
+            allocations += counter.count();
+        }
+        animator.update(0.1f);
+    }
+    ASSERT_EQ(matcher.getFramesSinceTransition(), framesBefore + 5);  // searched, never switched
+    EXPECT_EQ(allocations, 0u);
+}
+
+// 3D_E-1238: a mirrored build extracts, normalises and indexes once, and
+// gives the database that building then mirroring gives.
+TEST(MotionPreprocessorTest, MirroredBuildIndexesOnce_1238)
+{
+    auto skeleton = createTestSkeleton();
+    auto clip = createRampClip(2.0f);
+    const FeatureSchema schema = FeatureSchema::createDefault(1, 2, 0);
+
+    MotionPreprocessor preprocessor;
+    preprocessor.addClip(clip, MotionTags::LOCOMOTION);
+    MotionPreprocessConfig config;
+    config.enableMirroring = true;
+    config.mirrorBonePairs = {{1, 2}};
+    auto db = preprocessor.build(schema, *skeleton, config);
+    ASSERT_NE(db, nullptr);
+    EXPECT_EQ(db->getSearchStructureBuildCount(), 1);
+
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = clip;
+    clips[0].defaultTags = MotionTags::LOCOMOTION;
+    MotionDatabase twoPass;
+    twoPass.build(schema, clips, *skeleton, 30.0f);
+    twoPass.addMirroredFrames({{1, 2}});
+
+    ASSERT_EQ(db->getFrameCount(), twoPass.getFrameCount());
+    ASSERT_EQ(db->getFeatureCount(), twoPass.getFeatureCount());
+    for (int f = 0; f < db->getFrameCount(); ++f)
+    {
+        const FrameInfo& a = db->getFrameInfo(f);
+        const FrameInfo& b = twoPass.getFrameInfo(f);
+        EXPECT_EQ(a.clipIndex, b.clipIndex) << "frame " << f;
+        EXPECT_EQ(a.clipTime, b.clipTime) << "frame " << f;
+        EXPECT_EQ(a.mirrored, b.mirrored) << "frame " << f;
+        EXPECT_EQ(a.tags, b.tags) << "frame " << f;
+        for (int d = 0; d < db->getFeatureCount(); ++d)
+        {
+            EXPECT_EQ(db->getFeatures(f)[d], twoPass.getFeatures(f)[d]) << "frame " << f << " feature " << d;
+        }
+    }
+    const auto query = rawFeatures(twoPass, 70);
+    EXPECT_EQ(db->search(query.data(), 0, 70, 3).frameIndex, twoPass.search(query.data(), 0, 70, 3).frameIndex);
+}
+
+// A root turning about +Y at @a turnRate rad/s, standing still.
+static std::shared_ptr<AnimationClip> createTurningClip(float duration, float turnRate)
+{
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = "Turn";
+    clip->m_duration = duration;
+    AnimationChannel heading;
+    heading.jointIndex = 0;
+    heading.targetPath = AnimTargetPath::ROTATION;
+    heading.interpolation = AnimInterpolation::LINEAR;
+    const int numKeys = static_cast<int>(duration * 30.0f) + 1;
+    for (int i = 0; i < numKeys; ++i)
+    {
+        const float t = static_cast<float>(i) / 30.0f;
+        const glm::quat q = glm::angleAxis(turnRate * t, glm::vec3(0, 1, 0));
+        heading.timestamps.push_back(t);
+        heading.values.insert(heading.values.end(), {q.x, q.y, q.z, q.w});
+    }
+    clip->m_channels.push_back(std::move(heading));
+    return clip;
+}
+
+// Forward axis: a character walking forward along its facing, in any
+// heading, gives a query whose trajectory direction equals the database's.
+// The schema holds that direction alone. The walk's frames all have the
+// same one; a turning clip spreads the values so normalising is well posed.
+TEST(MotionMatcherTest, WalkingForwardMatchesTheDatabaseDirection_ForwardAxis)
+{
+    auto skeleton = createTestSkeleton();
+    FeatureSchema schema;
+    schema.addTrajectorySample({0.33f, 0.0f, 1.0f});  // direction only
+    auto ramp = createRampClip(2.0f);  // the root walks along +Z, unturned
+
+    for (const float heading : {0.0f, glm::half_pi<float>()})
+    {
+        auto walk = createTurnedClip(*ramp, heading);
+        auto db = std::make_shared<MotionDatabase>();
+        std::vector<AnimClipEntry> clips(2);
+        clips[0].clip = walk;
+        clips[1].clip = createTurningClip(2.0f, glm::quarter_pi<float>());
+        db->build(schema, clips, *skeleton, 30.0f);
+        SkeletonAnimator animator;
+        animator.setSkeleton(skeleton);
+        animator.addClip(walk);
+        poseAt(animator, 0, 1.0f);
+
+        // Input along the walk's world direction, held until the predicted
+        // facing settles on it: at the default halflife it swings past the
+        // goal and back for about fifteen seconds.
+        const glm::vec2 input(std::sin(heading), std::cos(heading));
+        MotionMatcher matcher;
+        for (int i = 0; i < 1200; ++i)
+        {
+            matcher.getTrajectoryPredictor().update(input, 1.75f, 0.0f, 1.0f / 60.0f);
+        }
+        matcher.setDatabase(db);
+        matcher.setAnimator(&animator);
+        matcher.update(input, 1.75f, 0.0f, 1.0f / 60.0f);
+        ASSERT_GE(matcher.getLastMatchFrame(), 0);
+        EXPECT_EQ(matcher.getLastMatchClip(), 0) << "heading " << heading;
+        EXPECT_LT(matcher.getLastSearchCost(), 1e-3f) << "heading " << heading;
+    }
+}
+
+// Review of part 2: a search whose exclusion covers every frame finds
+// nothing, and the matcher keeps what it was playing.
+TEST(MotionMatcherTest, EverythingExcludedFindsNothing)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 0.5f, false);
+    const int frameCount = db->getFrameCount();
+    ASSERT_GT(frameCount, 0);
+    const auto query = rawFeatures(*db, frameCount / 2);
+    const auto none = db->search(query.data(), 0, frameCount / 2, frameCount);
+    EXPECT_EQ(none.frameIndex, -1);
+    EXPECT_EQ(none.clipIndex, -1);
+    EXPECT_EQ(none.distanceEvaluations, 0);
+
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(0.5f));
+    poseAt(animator, 0, 0.2f);
+    MotionMatcher matcher;
+    matcher.setSearchInterval(1.0f);  // excludes 30 frames each side: the whole clip
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);  // first match: nothing excluded yet
+    ASSERT_GE(matcher.getCurrentFrame(), 0);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f);
+    EXPECT_EQ(matcher.getLastMatchFrame(), -1);
+    EXPECT_GT(matcher.getFramesSinceTransition(), 0);  // no transition to nothing
+    EXPECT_GE(matcher.getCurrentFrame(), 0);
+    EXPECT_LT(matcher.getCurrentFrame(), frameCount);
+    EXPECT_EQ(animator.getActiveClipIndex(), 0);
+}
+
+// Review of part 2: on the tree path, the excluded window stops where its
+// clip, or its clip's mirror side, ends. The next clip continues the ramp,
+// so its first frame, one frame on, is the best match and must be found.
+TEST(MotionDatabaseTest, ExclusionStopsAtClipAndMirrorBoundaries_TreePath)
+{
+    auto skeleton = createTestSkeleton();
+    const float duration = 85.0f;  // two clips, both sides: over MIN_FRAMES_FOR_TREE
+    auto first = createRampClip(duration);
+    auto second = std::make_shared<AnimationClip>(*first);
+    for (auto& channel : second->m_channels)
+    {
+        if (channel.jointIndex != 1)
+        {
+            continue;
+        }
+        for (size_t k = 2; k < channel.values.size(); k += 3)
+        {
+            channel.values[k] += 0.4f * duration;  // the left foot carries on
+        }
+    }
+    std::vector<AnimClipEntry> clips(2);
+    clips[0].clip = first;
+    clips[1].clip = second;
+    MotionDatabase db;
+    db.build(footPositionSchema(), clips, *skeleton, 30.0f, {{1, 2}});
+    const int frameCount = db.getFrameCount();
+    ASSERT_GE(frameCount, KDTree::MIN_FRAMES_FOR_TREE);
+
+    // The last frame of clip 0 on each side: the next frame is clip 1's first.
+    std::vector<int> lastOfClip0;
+    for (int f = 0; f + 1 < frameCount; ++f)
+    {
+        const FrameInfo& here = db.getFrameInfo(f);
+        const FrameInfo& next = db.getFrameInfo(f + 1);
+        if (here.clipIndex == 0 && next.clipIndex == 1)
+        {
+            ASSERT_EQ(here.mirrored, next.mirrored);
+            lastOfClip0.push_back(f);
+        }
+    }
+    ASSERT_EQ(lastOfClip0.size(), 2u);  // plain, then mirrored
+
+    for (const int frame : lastOfClip0)
+    {
+        const auto result = db.search(rawFeatures(db, frame).data(), 0, frame, 3);
+        EXPECT_EQ(result.frameIndex, frame + 1) << "frame " << frame;
+        EXPECT_LT(result.distanceEvaluations, frameCount) << "frame " << frame;
+    }
+}
+
+// Review of part 2: mirroring a mirrored database is refused, since it would
+// copy the mirrored frames as a second mirrored run.
+TEST_F(MotionDatabaseFixtureTest, SecondMirroringIsRefused)
+{
+    buildDb(1.0f);
+    db.addMirroredFrames({{1, 2}});
+    const int mirroredCount = db.getFrameCount();
+    const int builds = db.getSearchStructureBuildCount();
+    db.addMirroredFrames({{1, 2}});
+    EXPECT_EQ(db.getFrameCount(), mirroredCount);
+    EXPECT_EQ(db.getSearchStructureBuildCount(), builds);
+
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = createWalkClip(1.0f);
+    MotionDatabase mirroredAtBuild;
+    mirroredAtBuild.build(FeatureSchema::createDefault(1, 2, 0), clips, *skeleton, 30.0f, {{1, 2}});
+    const int count = mirroredAtBuild.getFrameCount();
+    mirroredAtBuild.addMirroredFrames({{1, 2}});
+    EXPECT_EQ(mirroredAtBuild.getFrameCount(), count);
 }

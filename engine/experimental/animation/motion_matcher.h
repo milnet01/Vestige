@@ -119,7 +119,7 @@ public:
 private:
     void performSearch();
     void advanceCurrentFrame();
-    void buildQueryVector(float* query) const;
+    void buildQueryVector(float* query);
 
     void sampleTrackedPose(SkeletonPose& pose) const;
 
@@ -155,8 +155,12 @@ private:
     int m_framesSinceTransition = 0;
     float m_timeSinceTransition = 0.0f;
 
-    // Reusable query buffer (avoids per-search heap allocation)
+    // Reusable query buffers (avoid per-search heap allocation)
     std::vector<float> m_queryBuffer;
+    SkeletonPose m_queryPose;  ///< Only the schema's bones are filled
+    std::vector<float> m_trajectoryTimes;
+    std::vector<glm::vec2> m_trajectoryPositions;
+    std::vector<glm::vec2> m_trajectoryDirections;
 
     // Reusable buffers for applyPoseCorrections() and transitions
     SkeletonPose m_correctedPose;

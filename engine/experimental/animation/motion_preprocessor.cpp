@@ -30,13 +30,11 @@ std::shared_ptr<MotionDatabase> MotionPreprocessor::build(
         return nullptr;
     }
 
+    // Mirroring inside build() keeps it to one feature and index pass.
+    static const std::vector<std::pair<int, int>> kNoMirroring;
     auto database = std::make_shared<MotionDatabase>();
-    database->build(schema, m_clips, skeleton, config.sampleRate);
-
-    if (config.enableMirroring && !config.mirrorBonePairs.empty())
-    {
-        database->addMirroredFrames(config.mirrorBonePairs);
-    }
+    database->build(schema, m_clips, skeleton, config.sampleRate,
+                    config.enableMirroring ? config.mirrorBonePairs : kNoMirroring);
 
     Logger::info("MotionPreprocessor built database: "
                  + std::to_string(database->getFrameCount()) + " frames from "

@@ -78,7 +78,8 @@ private:
     glm::vec2 m_velocity = glm::vec2(0.0f);
     glm::vec2 m_acceleration = glm::vec2(0.0f);
 
-    // Facing direction state
+    // Facing direction state: yaw from CHARACTER_FORWARD (radians), so a
+    // reset predictor faces it
     float m_facingAngle = 0.0f;
     float m_facingVelocity = 0.0f;
     float m_facingAcceleration = 0.0f;

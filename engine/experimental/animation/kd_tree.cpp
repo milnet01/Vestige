@@ -35,6 +35,7 @@ void KDTree::build(const float* features, int numFrames, int numFeatures)
     buildRecursive(0, 0, numFrames, 0);
 
     m_built = true;
+    ++m_buildCount;
 }
 
 void KDTree::buildRecursive(int nodeIndex, int start, int count, int depth)
@@ -122,24 +123,30 @@ int KDTree::findHighestVarianceDimension(int start, int count) const
     return bestDim;
 }
 
+bool KDTree::Filter::rejects(int frame) const
+{
+    if (excluded.contains(frame))
+        return true;
+    return tagMask != 0 && frameTags && (frameTags[frame] & tagMask) == 0;
+}
+
 KDSearchResult KDTree::findNearest(const float* query, uint32_t tagMask,
-                                   const uint32_t* frameTags) const
+                                   const uint32_t* frameTags,
+                                   KDExcludedRange excluded) const
 {
     if (!m_built || m_numFrames <= 0)
         return {};
 
-    // For small databases, brute force is faster
-    if (m_numFrames < 5000)
-        return bruteForceSearch(query, tagMask, frameTags);
+    if (m_numFrames < MIN_FRAMES_FOR_TREE)
+        return bruteForceSearch(query, tagMask, frameTags, excluded);
 
     KDSearchResult best;
-    searchRecursive(0, query, best, tagMask, frameTags);
+    searchRecursive(0, query, best, Filter{tagMask, frameTags, excluded});
     return best;
 }
 
 void KDTree::searchRecursive(int nodeIndex, const float* query,
-                             KDSearchResult& best, uint32_t tagMask,
-                             const uint32_t* frameTags) const
+                             KDSearchResult& best, const Filter& filter) const
 {
     const Node& node = m_nodes[static_cast<size_t>(nodeIndex)];
 
@@ -149,16 +156,12 @@ void KDTree::searchRecursive(int nodeIndex, const float* query,
         for (int i = node.frameStart; i < node.frameStart + node.frameCount; ++i)
         {
             int frameIdx = m_indices[static_cast<size_t>(i)];
-
-            // Tag filtering
-            if (tagMask != 0 && frameTags)
-            {
-                if ((frameTags[frameIdx] & tagMask) == 0)
-                    continue;
-            }
+            if (filter.rejects(frameIdx))
+                continue;
 
             float dist = computeDistance(query,
                 &m_features[static_cast<size_t>(frameIdx) * static_cast<size_t>(m_numFeatures)]);
+            ++best.distanceEvaluations;
 
             if (dist < best.cost)
             {
@@ -177,30 +180,31 @@ void KDTree::searchRecursive(int nodeIndex, const float* query,
     int farChild = (diff <= 0.0f) ? node.rightChild : node.leftChild;
 
     // Always search near child
-    searchRecursive(nearChild, query, best, tagMask, frameTags);
+    searchRecursive(nearChild, query, best, filter);
 
     // Only search far child if the splitting plane is closer than current best
     if (diff * diff < best.cost)
     {
-        searchRecursive(farChild, query, best, tagMask, frameTags);
+        searchRecursive(farChild, query, best, filter);
     }
 }
 
 KDSearchResult KDTree::bruteForceSearch(const float* query, uint32_t tagMask,
-                                        const uint32_t* frameTags) const
+                                        const uint32_t* frameTags,
+                                        KDExcludedRange excluded) const
 {
     KDSearchResult best;
+    if (!m_built)
+        return best;
 
+    const Filter filter{tagMask, frameTags, excluded};
     for (int i = 0; i < m_numFrames; ++i)
     {
-        // Tag filtering
-        if (tagMask != 0 && frameTags)
-        {
-            if ((frameTags[i] & tagMask) == 0)
-                continue;
-        }
+        if (filter.rejects(i))
+            continue;
 
         float dist = computeDistance(query, &m_features[static_cast<size_t>(i) * static_cast<size_t>(m_numFeatures)]);
+        ++best.distanceEvaluations;
 
         if (dist < best.cost)
         {
@@ -231,6 +235,11 @@ bool KDTree::isBuilt() const
 int KDTree::getFrameCount() const
 {
     return m_numFrames;
+}
+
+int KDTree::getBuildCount() const
+{
+    return m_buildCount;
 }
 
 } // namespace Vestige

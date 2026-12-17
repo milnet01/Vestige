@@ -16,6 +16,17 @@ struct KDSearchResult
 {
     int frameIndex = -1;    ///< Index of the nearest frame
     float cost = 1e30f;     ///< Squared distance to the nearest frame
+    int distanceEvaluations = 0; ///< Frames whose distance the search computed (diagnostics)
+};
+
+/// @brief Frames a search skips: the inclusive index range [first, last].
+/// Empty when last < first, as by default.
+struct KDExcludedRange
+{
+    int first = 0;
+    int last = -1;
+
+    bool contains(int frame) const { return frame >= first && frame <= last; }
 };
 
 /// @brief KD-tree for nearest-neighbor search over feature vectors.
@@ -31,6 +42,10 @@ public:
     /// @brief Maximum frames per leaf node.
     static constexpr int MAX_LEAF_SIZE = 32;
 
+    /// @brief findNearest() walks the tree only for this many frames or
+    /// more; a smaller tree is searched by bruteForceSearch().
+    static constexpr int MIN_FRAMES_FOR_TREE = 5000;
+
     /// @brief Builds the KD-tree from a feature matrix.
     /// @param features Row-major feature matrix (numFrames × numFeatures).
     ///                 Must remain valid for the lifetime of the tree.
@@ -44,19 +59,26 @@ public:
     ///               are considered. Pass 0 to search all frames.
     /// @param frameTags Per-frame tag bitmask array (same size as numFrames).
     ///                  May be nullptr if tagMask is 0.
+    /// @param excluded Frames never returned, nor their distance computed.
     /// @return The frame index and squared distance of the best match.
     KDSearchResult findNearest(const float* query, uint32_t tagMask = 0,
-                               const uint32_t* frameTags = nullptr) const;
+                               const uint32_t* frameTags = nullptr,
+                               KDExcludedRange excluded = {}) const;
 
-    /// @brief Brute-force search (fallback for small databases).
+    /// @brief Scans every frame the tag mask and excluded range allow, without
+    /// the tree (what findNearest() does below MIN_FRAMES_FOR_TREE).
     KDSearchResult bruteForceSearch(const float* query, uint32_t tagMask = 0,
-                                    const uint32_t* frameTags = nullptr) const;
+                                    const uint32_t* frameTags = nullptr,
+                                    KDExcludedRange excluded = {}) const;
 
     /// @brief Whether the tree has been built.
     bool isBuilt() const;
 
     /// @brief Gets the number of frames in the tree.
     int getFrameCount() const;
+
+    /// @brief How many times build() has built this tree (diagnostics).
+    int getBuildCount() const;
 
 private:
     struct Node
@@ -71,10 +93,19 @@ private:
         int frameCount = 0;       ///< Number of frames in this leaf
     };
 
+    /// Which frames a search may return.
+    struct Filter
+    {
+        uint32_t tagMask = 0;
+        const uint32_t* frameTags = nullptr;
+        KDExcludedRange excluded;
+
+        bool rejects(int frame) const;
+    };
+
     void buildRecursive(int nodeIndex, int start, int count, int depth);
     void searchRecursive(int nodeIndex, const float* query,
-                         KDSearchResult& best, uint32_t tagMask,
-                         const uint32_t* frameTags) const;
+                         KDSearchResult& best, const Filter& filter) const;
     float computeDistance(const float* a, const float* b) const;
     int findHighestVarianceDimension(int start, int count) const;
 
@@ -82,6 +113,7 @@ private:
     int m_numFrames = 0;
     int m_numFeatures = 0;
     bool m_built = false;
+    int m_buildCount = 0;
 
     std::vector<Node> m_nodes;
     std::vector<int> m_indices;  ///< Permuted frame indices

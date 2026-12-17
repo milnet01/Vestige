@@ -18,11 +18,11 @@ namespace Vestige
 void MotionDatabase::build(const FeatureSchema& schema,
                            const std::vector<AnimClipEntry>& clips,
                            const Skeleton& skeleton,
-                           float sampleRate)
+                           float sampleRate,
+                           const std::vector<std::pair<int, int>>& mirrorPairs)
 {
     m_schema = schema;
     m_numFeatures = schema.getDimensionCount();
-    m_clips = clips;
     m_sampleRate = sampleRate;
     m_built = false;
 
@@ -49,44 +49,59 @@ void MotionDatabase::build(const FeatureSchema& schema,
         return;
     }
 
-    // Extract features from sampled poses
+    // Mirror before the feature pass, so features, normalisation and the
+    // search index are made once, over every frame.
+    if (!mirrorPairs.empty())
+    {
+        appendMirroredFrames(mirrorPairs);
+    }
+    buildFeaturesAndIndex();
+
+    m_built = true;
+    Logger::info("MotionDatabase built: " + std::to_string(getFrameCount())
+                 + " frames, " + std::to_string(m_numFeatures) + " features");
+}
+
+void MotionDatabase::buildFeaturesAndIndex()
+{
     extractFeatures();
 
-    // Normalize features
-    int numFrames = static_cast<int>(m_frameInfo.size());
+    const int numFrames = getFrameCount();
+    const size_t stride = static_cast<size_t>(m_numFeatures);
     m_normalizer.compute(m_features.data(), numFrames, m_numFeatures);
 
-    // Normalize the feature matrix in-place
+    // Rows are normalised, then scaled by sqrt(weight), so a squared
+    // distance between rows is the weighted cost.
+    const std::vector<float> weights = m_schema.getWeights();
+    m_sqrtWeights.resize(weights.size());
+    for (size_t d = 0; d < weights.size(); ++d)
+    {
+        m_sqrtWeights[d] = std::sqrt(weights[d]);
+    }
     for (int f = 0; f < numFrames; ++f)
     {
-        m_normalizer.normalize(&m_features[static_cast<size_t>(f) * static_cast<size_t>(m_numFeatures)],
-                               m_numFeatures);
-    }
-
-    // Apply weight scaling (features pre-scaled by sqrt(weight))
-    std::vector<float> weights = m_schema.getWeights();
-    std::vector<float> sqrtWeights(weights.size());
-    for (size_t i = 0; i < weights.size(); ++i)
-    {
-        sqrtWeights[i] = std::sqrt(weights[i]);
-    }
-
-    for (int f = 0; f < numFrames; ++f)
-    {
-        for (int d = 0; d < m_numFeatures; ++d)
+        float* row = &m_features[static_cast<size_t>(f) * stride];
+        m_normalizer.normalize(row, m_numFeatures);
+        for (size_t d = 0; d < stride; ++d)
         {
-            m_features[static_cast<size_t>(f) * static_cast<size_t>(m_numFeatures)
-                       + static_cast<size_t>(d)] *=
-                sqrtWeights[static_cast<size_t>(d)];
+            row[d] *= m_sqrtWeights[d];
         }
     }
 
-    // Build KD-tree
-    buildSearchStructure();
+    // NO_ENTRY frames are excluded on every path: the tree only filters when
+    // its mask is non-zero, so an unmasked search uses RESERVED_ANY_FRAME,
+    // which NO_ENTRY frames lack.
+    m_searchTags.resize(static_cast<size_t>(numFrames));
+    m_searchTagsAny.resize(static_cast<size_t>(numFrames));
+    for (size_t i = 0; i < m_frameInfo.size(); ++i)
+    {
+        const uint32_t tags = m_frameInfo[i].tags;
+        const bool enterable = (tags & MotionTags::NO_ENTRY) == 0;
+        m_searchTags[i] = enterable ? tags : 0u;
+        m_searchTagsAny[i] = enterable ? (tags | MotionTags::RESERVED_ANY_FRAME) : 0u;
+    }
 
-    m_built = true;
-    Logger::info("MotionDatabase built: " + std::to_string(numFrames)
-                 + " frames, " + std::to_string(m_numFeatures) + " features");
+    m_kdTree.build(m_features.data(), numFrames, m_numFeatures);
 }
 
 void MotionDatabase::sampleClip(int clipIdx, const AnimClipEntry& entry,
@@ -263,7 +278,7 @@ void MotionDatabase::extractFeatures()
 
             // Direction from current facing
             glm::quat futureRot = futurePose.rotations[0];
-            glm::vec3 futureForward = futureRot * glm::vec3(0.0f, 0.0f, -1.0f);
+            glm::vec3 futureForward = futureRot * CHARACTER_FORWARD;
             trajDirections[static_cast<size_t>(t)] = glm::vec2(
                 cosY * futureForward.x + sinY * futureForward.z,
                 -sinY * futureForward.x + cosY * futureForward.z);
@@ -275,10 +290,28 @@ void MotionDatabase::extractFeatures()
     }
 }
 
-void MotionDatabase::buildSearchStructure()
+KDExcludedRange MotionDatabase::excludedRange(int excludeFrame, int excludeRadius) const
 {
-    int numFrames = static_cast<int>(m_frameInfo.size());
-    m_kdTree.build(m_features.data(), numFrames, m_numFeatures);
+    KDExcludedRange range;
+    if (excludeRadius <= 0 || excludeFrame < 0 || excludeFrame >= getFrameCount())
+    {
+        return range;
+    }
+    // A clip's frames on one mirror side are consecutive, so the excluded
+    // frames are one range, cut where the stretch ends.
+    range.first = excludeFrame;
+    range.last = excludeFrame;
+    while (range.first > excludeFrame - excludeRadius
+           && isSameClipAndSide(range.first - 1, excludeFrame))
+    {
+        --range.first;
+    }
+    while (range.last < excludeFrame + excludeRadius
+           && isSameClipAndSide(range.last + 1, excludeFrame))
+    {
+        ++range.last;
+    }
+    return range;
 }
 
 MotionSearchResult MotionDatabase::search(const float* query, uint32_t tagMask,
@@ -287,75 +320,31 @@ MotionSearchResult MotionDatabase::search(const float* query, uint32_t tagMask,
     if (!m_built)
         return {};
 
-    // Copy and normalize the query
-    std::vector<float> normalizedQuery(query, query + m_numFeatures);
-    m_normalizer.normalize(normalizedQuery.data(), m_numFeatures);
-
-    // Apply weight scaling
-    std::vector<float> weights = m_schema.getWeights();
-    for (int d = 0; d < m_numFeatures; ++d)
+    // Normalise and weight the query as the rows are. The buffer is per
+    // thread: reused, so it allocates only when a thread first meets this
+    // width, and never shared between threads searching one database.
+    thread_local std::vector<float> t_query;
+    t_query.assign(query, query + m_numFeatures);
+    m_normalizer.normalize(t_query.data(), m_numFeatures);
+    for (size_t d = 0; d < t_query.size(); ++d)
     {
-        normalizedQuery[static_cast<size_t>(d)] *= std::sqrt(weights[static_cast<size_t>(d)]);
+        t_query[d] *= m_sqrtWeights[d];
     }
 
-    // Gather frame tags for the KD search. NO_ENTRY frames are excluded on
-    // every path: the tree only filters when its mask is non-zero, so an
-    // unmasked search uses a reserved "any" bit that NO_ENTRY frames lack.
-    constexpr uint32_t kAnyFrameBit = 0x80000000u;
-    const uint32_t searchMask = (tagMask != 0) ? tagMask : kAnyFrameBit;
-    std::vector<uint32_t> tags(m_frameInfo.size());
-    for (size_t i = 0; i < m_frameInfo.size(); ++i)
-    {
-        if (m_frameInfo[i].tags & MotionTags::NO_ENTRY)
-            tags[i] = 0;
-        else
-            tags[i] = (tagMask != 0) ? m_frameInfo[i].tags
-                                     : (m_frameInfo[i].tags | kAnyFrameBit);
-    }
-
-    // Search
-    KDSearchResult kdResult = m_kdTree.findNearest(
-        normalizedQuery.data(), searchMask,
-        tags.empty() ? nullptr : tags.data());
-
-    // If we need to exclude nearby frames, do a brute-force re-search
-    if (excludeFrame >= 0 && excludeRadius > 0 &&
-        kdResult.frameIndex >= 0 &&
-        std::abs(kdResult.frameIndex - excludeFrame) <= excludeRadius &&
-        isSameClipAndSide(kdResult.frameIndex, excludeFrame))
-    {
-        // Brute force with exclusion
-        KDSearchResult best;
-        int numFrames = static_cast<int>(m_frameInfo.size());
-        for (int i = 0; i < numFrames; ++i)
-        {
-            // Skip excluded range
-            if (std::abs(i - excludeFrame) <= excludeRadius &&
-                isSameClipAndSide(i, excludeFrame))
-                continue;
-
-            // Tag filtering
-            if (tagMask != 0 && (m_frameInfo[static_cast<size_t>(i)].tags & tagMask) == 0)
-                continue;
-            if (m_frameInfo[static_cast<size_t>(i)].tags & MotionTags::NO_ENTRY)
-                continue;
-
-            const float dist = rowCost(normalizedQuery.data(), i);
-            if (dist < best.cost)
-            {
-                best.cost = dist;
-                best.frameIndex = i;
-            }
-        }
-        kdResult = best;
-    }
+    const bool masked = tagMask != 0;
+    const KDSearchResult kdResult = m_kdTree.findNearest(
+        t_query.data(),
+        masked ? tagMask : MotionTags::RESERVED_ANY_FRAME,
+        masked ? m_searchTags.data() : m_searchTagsAny.data(),
+        excludedRange(excludeFrame, excludeRadius));
 
     MotionSearchResult result;
     result.frameIndex = kdResult.frameIndex;
     result.cost = kdResult.cost;
-    if (excludeFrame >= 0 && excludeFrame < static_cast<int>(m_frameInfo.size()))
+    result.distanceEvaluations = kdResult.distanceEvaluations;
+    if (excludeFrame >= 0 && excludeFrame < getFrameCount())
     {
-        result.currentFrameCost = rowCost(normalizedQuery.data(), excludeFrame);
+        result.currentFrameCost = rowCost(t_query.data(), excludeFrame);
     }
 
     if (kdResult.frameIndex >= 0)
@@ -460,49 +449,43 @@ bool MotionDatabase::isBuilt() const
 void MotionDatabase::addMirroredFrames(
     const std::vector<std::pair<int, int>>& leftRightPairs)
 {
-    int originalCount = static_cast<int>(m_poses.size());
+    const int originalCount = getFrameCount();
     if (originalCount == 0)
         return;
-
-    m_mirrorPairs = leftRightPairs;
-    for (int f = 0; f < originalCount; ++f)
+    // A second pass would mirror the mirrored frames back, label them
+    // mirrored too, and break the one-stretch-per-clip-and-side order that
+    // search() and the matcher rely on.
+    if (std::any_of(m_frameInfo.begin(), m_frameInfo.end(),
+                    [](const FrameInfo& info) { return info.mirrored; }))
     {
-        SkeletonPose mirrored = m_poses[static_cast<size_t>(f)];
+        Logger::warning("MotionDatabase::addMirroredFrames — already mirrored; ignored");
+        return;
+    }
+
+    appendMirroredFrames(leftRightPairs);
+    buildFeaturesAndIndex();
+
+    Logger::info("MotionDatabase mirrored: " + std::to_string(getFrameCount())
+                 + " total frames (doubled from " + std::to_string(originalCount) + ")");
+}
+
+void MotionDatabase::appendMirroredFrames(
+    const std::vector<std::pair<int, int>>& leftRightPairs)
+{
+    const size_t originalCount = m_poses.size();
+    m_mirrorPairs = leftRightPairs;
+    m_poses.reserve(originalCount * 2);
+    m_frameInfo.reserve(originalCount * 2);
+    for (size_t f = 0; f < originalCount; ++f)
+    {
+        SkeletonPose mirrored = m_poses[f];
         mirrorPose(mirrored, leftRightPairs);
         m_poses.push_back(std::move(mirrored));
 
-        FrameInfo mirrorInfo = m_frameInfo[static_cast<size_t>(f)];
+        FrameInfo mirrorInfo = m_frameInfo[f];
         mirrorInfo.mirrored = true;
         m_frameInfo.push_back(mirrorInfo);
     }
-
-    // Re-extract features and rebuild
-    extractFeatures();
-
-    int numFrames = static_cast<int>(m_frameInfo.size());
-    m_normalizer.compute(m_features.data(), numFrames, m_numFeatures);
-
-    for (int f = 0; f < numFrames; ++f)
-    {
-        m_normalizer.normalize(&m_features[static_cast<size_t>(f) * static_cast<size_t>(m_numFeatures)],
-                               m_numFeatures);
-    }
-
-    std::vector<float> weights = m_schema.getWeights();
-    for (int f = 0; f < numFrames; ++f)
-    {
-        for (int d = 0; d < m_numFeatures; ++d)
-        {
-            m_features[static_cast<size_t>(f) * static_cast<size_t>(m_numFeatures)
-                       + static_cast<size_t>(d)] *=
-                std::sqrt(weights[static_cast<size_t>(d)]);
-        }
-    }
-
-    buildSearchStructure();
-
-    Logger::info("MotionDatabase mirrored: " + std::to_string(numFrames)
-                 + " total frames (doubled from " + std::to_string(originalCount) + ")");
 }
 
 const std::vector<std::pair<int, int>>& MotionDatabase::getMirrorPairs() const

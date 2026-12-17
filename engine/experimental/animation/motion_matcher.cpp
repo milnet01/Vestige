@@ -209,71 +209,76 @@ void MotionMatcher::sampleTrackedPose(SkeletonPose& pose) const
     }
 }
 
-void MotionMatcher::buildQueryVector(float* query) const
+void MotionMatcher::buildQueryVector(float* query)
 {
     const auto& schema = m_database->getSchema();
 
-    // Get current pose from animator
-    SkeletonPose currentPose;
-    if (m_animator->hasBones())
+    // The features read the root and the schema's bones only, so only those
+    // are filled: positions and the root's yaw from the model-space joint
+    // transforms, as the database stores them (the bone matrices would also
+    // carry each joint's inverse bind), and velocities from the tracked
+    // database frame, or zero without one. Other entries go unread.
+    glm::vec3 rootPos(0.0f);
+    float rootRotY = 0.0f;
+    const bool hasPose = m_animator->hasBones();
+    static const std::vector<glm::mat4> kNoJoints;
+    const auto& jointTransforms = hasPose ? m_animator->getJointGlobalTransforms() : kNoJoints;
+    const size_t jointCount = jointTransforms.size();
+    const bool tracked = m_currentFrame >= 0 && m_currentFrame < m_database->getFrameCount();
+    const std::vector<glm::vec3>* trackedVelocities =
+        tracked ? &m_database->getPose(m_currentFrame).velocities : nullptr;
+    const size_t velocityCount = !hasPose ? 0
+                               : trackedVelocities ? trackedVelocities->size()
+                                                   : jointCount;
+    m_queryPose.positions.resize(jointCount);
+    m_queryPose.velocities.resize(velocityCount);
+    for (const auto& bf : schema.getBoneFeatures())
     {
-        // Model-space joint transforms, as the database stores them (the bone
-        // matrices would also carry each joint's inverse bind).
-        const auto& jointTransforms = m_animator->getJointGlobalTransforms();
-        int boneCount = static_cast<int>(jointTransforms.size());
-
-        currentPose.positions.resize(static_cast<size_t>(boneCount));
-        currentPose.rotations.resize(static_cast<size_t>(boneCount));
-        currentPose.velocities.resize(static_cast<size_t>(boneCount), glm::vec3(0.0f));
-
-        for (int i = 0; i < boneCount; ++i)
+        if (bf.boneIndex < 0)
         {
-            size_t si = static_cast<size_t>(i);
-            currentPose.positions[si] = glm::vec3(jointTransforms[si][3]);
-            currentPose.rotations[si] = jointRotation(jointTransforms[si]);
+            continue;
         }
-
-        // Estimate velocities from the database if we have a current frame
-        if (m_currentFrame >= 0 && m_currentFrame < m_database->getFrameCount())
+        const size_t bi = static_cast<size_t>(bf.boneIndex);
+        if (bi < jointCount)
         {
-            currentPose.velocities = m_database->getPose(m_currentFrame).velocities;
+            m_queryPose.positions[bi] = glm::vec3(jointTransforms[bi][3]);
         }
+        if (bi < velocityCount)
+        {
+            m_queryPose.velocities[bi] = trackedVelocities ? (*trackedVelocities)[bi] : glm::vec3(0.0f);
+        }
+    }
+    if (jointCount > 0)
+    {
+        rootPos = glm::vec3(jointTransforms[0][3]);
+        rootRotY = FeatureExtractor::rootYaw(jointRotation(jointTransforms[0]));
     }
 
     // Get trajectory predictions
     const auto& trajSamples = schema.getTrajectorySamples();
-    int numTraj = static_cast<int>(trajSamples.size());
-    std::vector<float> sampleTimes(static_cast<size_t>(numTraj));
-    for (int i = 0; i < numTraj; ++i)
+    const size_t trajCount = trajSamples.size();
+    const int numTraj = static_cast<int>(trajCount);
+    m_trajectoryTimes.resize(trajCount);
+    m_trajectoryPositions.resize(trajCount);
+    m_trajectoryDirections.resize(trajCount);
+    for (size_t i = 0; i < trajCount; ++i)
     {
-        sampleTimes[static_cast<size_t>(i)] = trajSamples[static_cast<size_t>(i)].timeOffset;
+        m_trajectoryTimes[i] = trajSamples[i].timeOffset;
     }
-
-    std::vector<glm::vec2> trajPositions(static_cast<size_t>(numTraj));
-    std::vector<glm::vec2> trajDirections(static_cast<size_t>(numTraj));
     m_trajectoryPredictor.predictTrajectory(
-        trajPositions.data(), trajDirections.data(),
-        sampleTimes.data(), numTraj);
-
-    // Extract features
-    glm::vec3 rootPos(0.0f);
-    float rootRotY = 0.0f;
-    if (!currentPose.positions.empty())
-    {
-        rootPos = currentPose.positions[0];
-        rootRotY = FeatureExtractor::rootYaw(currentPose.rotations[0]);
-    }
+        m_trajectoryPositions.data(), m_trajectoryDirections.data(),
+        m_trajectoryTimes.data(), numTraj);
 
     // Phase 10.9 A3: rotate trajectory features into root-relative model
     // space so the query frame-of-reference matches the database. The
     // predictor returns world-aligned XZ deltas + world facing direction;
     // MotionDatabase::extractFeatures pre-rotates by inverse root yaw at
     // bake time.
-    rotateTrajectoryToRootSpace(trajPositions.data(), trajDirections.data(),
+    rotateTrajectoryToRootSpace(m_trajectoryPositions.data(), m_trajectoryDirections.data(),
                                 numTraj, rootRotY);
 
-    FeatureExtractor::extract(schema, currentPose, rootPos, rootRotY,
-                              trajPositions.data(), trajDirections.data(),
+    FeatureExtractor::extract(schema, m_queryPose, rootPos, rootRotY,
+                              m_trajectoryPositions.data(), m_trajectoryDirections.data(),
                               query);
 }
 

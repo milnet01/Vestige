@@ -38,6 +38,9 @@ namespace MotionTags
     constexpr uint32_t STARTING   = 0x10;
     constexpr uint32_t JUMPING    = 0x20;
     constexpr uint32_t NO_ENTRY   = 0x80; ///< Do not transition TO this frame
+    /// Reserved: MotionDatabase::search() sets it on every frame it may
+    /// enter for an unmasked search. Do not tag frames with it.
+    constexpr uint32_t RESERVED_ANY_FRAME = 0x80000000u;
 }
 
 /// @brief An animation clip entry with optional per-frame tags.
@@ -56,6 +59,7 @@ struct MotionSearchResult
     float clipTime = 0.0f;     ///< Time within source clip
     bool mirrored = false;     ///< Whether the frame is mirrored
     float currentFrameCost = 1e30f; ///< Cost of search()'s excludeFrame (the caller's current frame); 1e30 when none
+    int distanceEvaluations = 0; ///< Frames whose distance the search computed, currentFrameCost's excluded (diagnostics)
 };
 
 /// @brief Preprocessed motion matching database.
@@ -80,17 +84,26 @@ public:
     /// @param clips Animation clips to include.
     /// @param skeleton The character skeleton.
     /// @param sampleRate Frames per second for sampling (default 30).
+    /// @param mirrorPairs Bone index pairs (left, right). When given, every
+    ///        frame also gets a mirrored copy, as addMirroredFrames() adds,
+    ///        within the one feature and search-index pass.
     void build(const FeatureSchema& schema,
                const std::vector<AnimClipEntry>& clips,
                const Skeleton& skeleton,
-               float sampleRate = 30.0f);
+               float sampleRate = 30.0f,
+               const std::vector<std::pair<int, int>>& mirrorPairs = {});
 
     /// @brief Searches for the best matching frame.
     /// @param query Unnormalized feature vector (will be normalized internally).
     /// @param tagMask If non-zero, only frames matching this tag mask are considered.
-    /// @param excludeFrame Frame index to exclude (current playback, -1 to skip).
-    /// @param excludeRadius Frames within this range of excludeFrame are also excluded.
+    /// @param excludeFrame Current playback frame (-1 for none).
+    /// @param excludeRadius When above 0, frames of excludeFrame's clip and
+    ///        mirror side within this many frames of it, itself included,
+    ///        are not returned.
     /// @return Best matching frame info.
+    ///
+    /// Allocates nothing once the calling thread has searched a database
+    /// with this many features.
     MotionSearchResult search(const float* query, uint32_t tagMask = 0,
                               int excludeFrame = -1, int excludeRadius = 0) const;
 
@@ -128,10 +141,16 @@ public:
     /// @brief Whether the database has been built.
     bool isBuilt() const;
 
+    /// @brief How many times the search index has been built (diagnostics).
+    int getSearchStructureBuildCount() const { return m_kdTree.getBuildCount(); }
+
     /// @brief Frames per second the clips were sampled at (set by build()).
     float getSampleRate() const { return m_sampleRate; }
 
-    /// @brief Adds mirrored frames to the database (doubles frame count).
+    /// @brief Adds mirrored frames to the database (doubles frame count),
+    /// re-extracting features and rebuilding the search index. build() with
+    /// mirror pairs gives the same database in one pass. Does nothing (and
+    /// logs a warning) when the database already holds mirrored frames.
     /// @param leftRightPairs Bone index pairs (left, right) for mirroring.
     void addMirroredFrames(const std::vector<std::pair<int, int>>& leftRightPairs);
 
@@ -146,8 +165,14 @@ public:
 private:
     void sampleClip(int clipIdx, const AnimClipEntry& entry,
                     const Skeleton& skeleton, float sampleRate);
+    /// Appends a mirrored copy of every frame's pose and info.
+    void appendMirroredFrames(const std::vector<std::pair<int, int>>& leftRightPairs);
+    /// From the poses: features, normalisation, weighting, search tags and
+    /// the search index.
+    void buildFeaturesAndIndex();
     void extractFeatures();
-    void buildSearchStructure();
+    /// Frames search() skips for this exclusion (empty when radius <= 0).
+    KDExcludedRange excludedRange(int excludeFrame, int excludeRadius) const;
     /// Squared distance between a normalised, weighted query and a frame's row.
     float rowCost(const float* query, int frameIndex) const;
 
@@ -160,15 +185,19 @@ private:
     std::vector<SkeletonPose> m_poses;
     std::vector<std::pair<int, int>> m_mirrorPairs;
 
-    // Normalization
+    // Normalization and weighting
     FeatureNormalizer m_normalizer;
+    std::vector<float> m_sqrtWeights;    ///< Per feature; rows are pre-scaled by these
+
+    // Per-frame tags as the search filters them: 0 for a NO_ENTRY frame;
+    // m_searchTagsAny also sets RESERVED_ANY_FRAME, for unmasked searches.
+    std::vector<uint32_t> m_searchTags;
+    std::vector<uint32_t> m_searchTagsAny;
 
     // Search acceleration
     KDTree m_kdTree;
     bool m_built = false;
 
-    // Clips (kept for reference)
-    std::vector<AnimClipEntry> m_clips;
     float m_sampleRate = 30.0f;
 };
 
