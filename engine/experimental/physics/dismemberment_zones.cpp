@@ -9,6 +9,7 @@
 #include "core/logger.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace Vestige
@@ -24,6 +25,11 @@ int DismembermentZones::addZone(const DismembermentZone& zone)
 bool DismembermentZones::applyDamage(int zoneIndex, float damage)
 {
     if (zoneIndex < 0 || static_cast<size_t>(zoneIndex) >= m_zones.size())
+        return false;
+
+    // NaN would leave health NaN (never <= 0, so never severed) and negative
+    // damage (-inf too) would heal past maxHealth: ignore both. +inf kills.
+    if (std::isnan(damage) || damage < 0.0f)
         return false;
 
     auto& zone = m_zones[static_cast<size_t>(zoneIndex)];

@@ -9,6 +9,7 @@
 
 #include <Jolt/Physics/Body/BodyInterface.h>
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -17,8 +18,15 @@ namespace Vestige
 
 void StasisSystem::applyStasis(uint32_t bodyId, float duration, float timeScale)
 {
-    if (!m_physicsWorld || isInStasis(bodyId))
+    if (!m_physicsWorld)
     {
+        return;
+    }
+
+    if (!std::isfinite(timeScale) || timeScale < 0.0f)
+    {
+        Logger::warning("StasisSystem: refused time scale " + std::to_string(timeScale)
+                        + " for body " + std::to_string(bodyId));
         return;
     }
 
@@ -28,6 +36,13 @@ void StasisSystem::applyStasis(uint32_t bodyId, float duration, float timeScale)
     if (!bodyInterface.IsAdded(joltId))
     {
         return;
+    }
+
+    // Already in stasis: go back to normal time first, so the new time scale
+    // applies to the body's current motion.
+    if (isInStasis(bodyId))
+    {
+        releaseStasis(bodyId);
     }
 
     StasisState state;
@@ -46,11 +61,17 @@ void StasisSystem::applyStasis(uint32_t bodyId, float duration, float timeScale)
         bodyInterface.SetAngularVelocity(joltId, JPH::Vec3::sZero());
         bodyInterface.DeactivateBody(joltId);
     }
-    else
+    else if (bodyInterface.GetMotionType(joltId) == JPH::EMotionType::Dynamic)
     {
-        // Slow-motion: scale velocities down
+        // Slow motion: time runs timeScale times slower for this body, so its
+        // speed scales by timeScale and its gravity by timeScale squared.
+        // Contacts then act on the slowed motion as usual. Static and
+        // kinematic bodies are left alone: their motion is their driver's.
+        state.slowsMotion = true;
+        state.gravityFactor = bodyInterface.GetGravityFactor(joltId);
         bodyInterface.SetLinearVelocity(joltId, linVel * timeScale);
         bodyInterface.SetAngularVelocity(joltId, angVel * timeScale);
+        bodyInterface.SetGravityFactor(joltId, state.gravityFactor * timeScale * timeScale);
     }
 
     m_stasisMap[bodyId] = state;
@@ -75,22 +96,37 @@ void StasisSystem::releaseStasis(uint32_t bodyId)
         {
             const StasisState& state = it->second;
 
-            // Restore original velocities
-            bodyInterface.SetLinearVelocity(
-                joltId,
-                JPH::Vec3(state.linearVelocity.x,
-                           state.linearVelocity.y,
-                           state.linearVelocity.z));
-            bodyInterface.SetAngularVelocity(
-                joltId,
-                JPH::Vec3(state.angularVelocity.x,
-                           state.angularVelocity.y,
-                           state.angularVelocity.z));
-
-            // Re-activate body if it was frozen
             if (state.timeScale < 0.001f)
             {
+                // A frozen body did not move: give back its original velocities.
+                bodyInterface.SetLinearVelocity(
+                    joltId,
+                    JPH::Vec3(state.linearVelocity.x,
+                               state.linearVelocity.y,
+                               state.linearVelocity.z));
+                bodyInterface.SetAngularVelocity(
+                    joltId,
+                    JPH::Vec3(state.angularVelocity.x,
+                               state.angularVelocity.y,
+                               state.angularVelocity.z));
                 bodyInterface.ActivateBody(joltId);
+            }
+            else if (state.slowsMotion)
+            {
+                // A slowed body kept moving in slow time: bring its current
+                // motion back to normal time.
+                const float speedUp = 1.0f / state.timeScale;
+                bodyInterface.SetLinearVelocity(
+                    joltId, bodyInterface.GetLinearVelocity(joltId) * speedUp);
+                bodyInterface.SetAngularVelocity(
+                    joltId, bodyInterface.GetAngularVelocity(joltId) * speedUp);
+                // Put the gravity factor back only if it is still the one
+                // stasis set; something that changed it meanwhile keeps its own.
+                if (bodyInterface.GetGravityFactor(joltId)
+                    == state.gravityFactor * state.timeScale * state.timeScale)
+                {
+                    bodyInterface.SetGravityFactor(joltId, state.gravityFactor);
+                }
             }
         }
     }
@@ -148,28 +184,9 @@ void StasisSystem::update(float deltaTime)
             }
         }
 
-        // For slow-motion bodies, keep velocities scaled each frame
-        // (gravity and other forces would otherwise accelerate them normally)
-        if (state.timeScale >= 0.001f)
-        {
-            JPH::BodyID joltId(bodyId);
-            if (bodyInterface.IsAdded(joltId))
-            {
-                // Re-scale to keep velocities clamped to slow-motion range
-                JPH::Vec3 targetLinVel(
-                    state.linearVelocity.x * state.timeScale,
-                    state.linearVelocity.y * state.timeScale,
-                    state.linearVelocity.z * state.timeScale);
-                JPH::Vec3 targetAngVel(
-                    state.angularVelocity.x * state.timeScale,
-                    state.angularVelocity.y * state.timeScale,
-                    state.angularVelocity.z * state.timeScale);
-
-                bodyInterface.SetLinearVelocity(joltId, targetLinVel);
-                bodyInterface.SetAngularVelocity(joltId, targetAngVel);
-            }
-        }
-        else
+        // A slowed body needs nothing per frame: its scaled speed and gravity
+        // were set on entry.
+        if (state.timeScale < 0.001f)
         {
             // A fully frozen body was put to sleep when stasis began. A
             // contact or an impulse wakes it; put it back.

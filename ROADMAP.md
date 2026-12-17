@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1415 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1419 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -8975,6 +8975,15 @@ shipped that have no invocation path at all.
   Kind: fix.
   Source: peer-frameledger-2026-12-17.
 
+- 📋 [3D_E-1419] **The frame log records shader compiles, texture uploads, buffer growth and asset loads as event rows.**
+  Where: engine/profiler/frame_ledger_log.{h,cpp} and the sites that compile shaders, upload textures, grow GPU buffers and load assets.
+  What: Vestige writes no event rows today. FrameLedger's explain command (FLED-0134) prints a slow frame's events beside the timers that grew; its spec 4.4 names event/shader_compile, event/pipeline_compile, event/buffer_realloc, event/texture_upload, event/asset_load (value = how many that frame); engine-specific names such as event/shadow_redraw stay allowed.
+  Fix: a cheap per-frame event counter API in the frame log, called at those sites; written only when the frame log is on.
+  Done when: a test records a shader compile and a texture upload in one frame and the run file shows both event rows with the right counts; frameledger explain names them on a forced hitch.
+  **Layman:** When a frame stutters, the timing log will say what happened in it (a shader built, a texture loaded), so a hitch can be explained instead of guessed at.
+  Kind: enhancement.
+  Source: peer-frameledger-2026-12-17.
+
 ### Full-codebase review, 2026-12-03
 
 Every finding from the 2026-12-03 review (code, tests, delivery, readability,
@@ -14497,7 +14506,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1276] **Review 2026-12-03: 12 small code findings in the experimental features (part 1 of 4).**
+- ✅ [3D_E-1276] **Review 2026-12-03: 12 small code findings in the experimental features (part 1 of 4).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-176 engine/experimental/animation/motion_database.cpp:231 — For a
@@ -14567,12 +14576,18 @@ until every batch is done.
   (joints without a body follow the nearest ancestor body), C-183 (pose
   sent to Jolt as joint matrices, then CalculateJointStates) fixed,
   tests red before. C-180 is in part 4b.
+  2026-12-17 batch 10 part 4b: C-180 fixed (cells are real face lists
+  clipped per plane, closed with cut faces), test red before (8
+  fragments never finished; now 89 ms under ASan). All 12 part-1
+  findings now done.
+  2026-12-17: all 12 findings fixed across batch 10 parts 1, 3, 4a, 4b
+  (e555809, 44e3012, d63f330 and the part 4b commit).
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1277] **Review 2026-12-03: 17 small code findings in the experimental features (part 2 of 4).**
+- ✅ [3D_E-1277] **Review 2026-12-03: 17 small code findings in the experimental features (part 2 of 4).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-233 engine/experimental/animation/motion_database.cpp:257 — A
@@ -14642,12 +14657,21 @@ until every batch is done.
   2026-12-17 batch 10 part 4a: C-241 (parts sorted parents-first), C-242
   (Ragdoll::setKinematic), C-243 (one bone axis, local +Y, for capsule
   and twist) fixed, tests red before.
+  2026-12-17 batch 10 part 4b: C-235 (threshold + re-cut at the impact
+  point), C-236 (straddling triangles split), C-237 (cut offset
+  applied), C-238 (real polyhedron cells), C-239 (only cut faces
+  interior), C-240 (mass limit; only dynamic bodies grabbable), C-244
+  (stasis slow time: velocity scaled once, gravity by timeScale^2)
+  fixed, tests red before. Spawning fragment entities stays with
+  3D_E-1255.
+  2026-12-17: all 14 open findings fixed across batch 10 parts 1, 3, 4a,
+  4b; C-327, C-328, C-341 were fixed 2026-12-06.
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1278] **Review 2026-12-03: 16 small code findings in the experimental features (part 3 of 4).**
+- ✅ [3D_E-1278] **Review 2026-12-03: 16 small code findings in the experimental features (part 3 of 4).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-456 engine/experimental/animation/eye_controller.cpp:206 — The
@@ -14713,6 +14737,11 @@ until every batch is done.
   constant speed, not an eased blend), C-459 amplitude mode uses
   getJawOpenWeight, C-461 loadTrack picks the parser by extension: tests
   red before. C-460 documented game-thread-only (hand-off: 3D_E-1414).
+  2026-12-17 batch 10 part 4b: C-465 (FNV-1a over float bits), C-466
+  (NaN/-inf/negative damage ignored; +inf severs) fixed, tests red
+  before; C-467 comment fixed.
+  2026-12-17: all 12 open findings fixed across batch 10 parts 1, 3, 4b;
+  C-681, C-682, C-704, C-705 were fixed 2026-12-06.
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -17274,6 +17303,7 @@ until every batch is done.
   PLAYING, test red before.
   2026-12-17 batch 10 part 4a: R-14-20 (dead buildJoltSkeleton removed),
   R-14-22 (comment now says what the C-182 fill does) done.
+  2026-12-17 batch 10 part 4b: R-14-11, R-14-13 comments fixed.
   **Layman:** Small readability problems found in the experimental features, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -19057,6 +19087,36 @@ until every batch is done.
   Fix: a per-preset bone axis and front axis, checked on import against a real humanoid (e.g. a Mixamo or Blender rig); reuse buffers; reject duplicate bones.
   Done when: a test with a real rig's bind pose bends knees forward only; an allocation test (tests/alloc_counter.h) shows 0 per frame after warm-up; a duplicate-bone preset is refused. Do with 3D_E-1251.
   **Layman:** The ragdoll assumes how a character’s bones point; a model made differently could flop the wrong way. This checks it against real characters.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1416] **Fracture breaks concave objects.**
+  Found in batch 10 part 4b review.
+  Where: engine/experimental/physics/fracture.{h,cpp}, breakable_component.cpp.
+  What: fractureConvex works on convex meshes only; since 2026-12-17 precomputeFragments refuses a concave mesh with a warning.
+  Fix: decompose a concave mesh into convex parts (e.g. V-HACD, check licence) and fracture each, or clip Voronoi cells against the mesh itself.
+  Done when: a concave test mesh (an L-shape) fractures into fragments whose total volume equals the mesh's. Do with 3D_E-1255.
+  **Layman:** Today only simple convex objects (boxes, columns) can shatter; a cup or an arch is refused. This lets any shape break.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1417] **A dismembered body’s stump is skinned to the bone it still has.**
+  Found in batch 10 part 4b.
+  Where: engine/experimental/physics/dismemberment.cpp (splitAtBone).
+  What: the stump between the joint and the cut stays with the body mesh but its vertices are still weighted to the severed bone.
+  Fix: reweight stump vertices (and body-side cap vertices) to the parent bone of the cut joint.
+  Done when: a test moving the severed bone after a cut leaves the body mesh's stump in place. Do with 3D_E-1254.
+  **Layman:** After a limb is cut off, the short piece left on the body may still move with the lost limb; this ties it to the body.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1418] **Stasis slow motion also slows damping and other forces.**
+  Found in batch 10 part 4b.
+  Where: engine/experimental/physics/stasis_system.cpp.
+  What: slow motion scales velocity on entry and gravity by timeScale^2, but linear/angular damping and other forces (wind, buoyancy, motors) act at normal strength.
+  Fix: scale damping per step to the slow time (damping^timeScale), and document which forces follow slow time.
+  Done when: a damped body in stasis at 0.1 loses speed over 10 s as a normal one does in 1 s. Do with 3D_E-1253.
+  **Layman:** Objects slowed by stasis fall at the right slow speed but still lose speed to drag as fast as normal; this makes slow motion consistent.
   Kind: fix.
   Source: full-review-2026-12-03.
 

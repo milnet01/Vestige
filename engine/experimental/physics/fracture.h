@@ -22,8 +22,8 @@ struct FractureFragment
     std::vector<glm::vec3> normals;
     std::vector<glm::vec2> uvs;
     std::vector<uint32_t> indices;
-    std::vector<bool> isInteriorFace;  ///< True for faces created by the cut
-    glm::vec3 centroid = glm::vec3(0.0f);
+    std::vector<bool> isInteriorFace;  ///< One per index: true for faces created by a cut between cells
+    glm::vec3 centroid = glm::vec3(0.0f);  ///< Centre of mass (uniform density)
     float volume = 0.0f;
 };
 
@@ -44,6 +44,9 @@ class Fracture
 {
 public:
     /// @brief Fractures a convex mesh into fragments using Voronoi decomposition.
+    ///
+    /// The mesh must be convex (see isConvex). Seeds that land on one point
+    /// make one fragment, so fewer than fragmentCount can come back.
     /// @param vertices Mesh vertex positions.
     /// @param indices Triangle indices.
     /// @param fragmentCount Number of fragments to produce.
@@ -77,21 +80,17 @@ public:
         const std::vector<glm::vec3>& positions,
         const std::vector<uint32_t>& indices);
 
+    /// @brief True when every vertex lies inside (or on) every face plane, within
+    /// a tolerance scaled by the mesh size. fractureConvex needs a convex mesh:
+    /// it cuts any other to the intersection of its faces' half-spaces.
+    static bool isConvex(
+        const std::vector<glm::vec3>& vertices,
+        const std::vector<uint32_t>& indices);
+
     /// @brief Computes the centroid of a set of points.
     static glm::vec3 computeCentroid(const std::vector<glm::vec3>& points);
 
 private:
-    /// @brief Clips a convex polyhedron (represented as a set of vertices)
-    /// against a half-plane.
-    /// @param vertices Input convex vertices.
-    /// @param planePoint A point on the clipping plane.
-    /// @param planeNormal Outward normal of the clipping plane.
-    /// @return Vertices on the positive side of the plane (or on the plane).
-    static std::vector<glm::vec3> clipConvexByPlane(
-        const std::vector<glm::vec3>& vertices,
-        const glm::vec3& planePoint,
-        const glm::vec3& planeNormal);
-
     /// @brief Triangulates a convex polygon (fan triangulation).
     /// @param polygon Ordered polygon vertices.
     /// @param outPositions Output positions.
@@ -109,11 +108,6 @@ private:
         std::vector<uint32_t>& outIndices,
         bool isInterior,
         std::vector<bool>& outInterior);
-
-    /// @brief Extracts and triangulates faces from a convex hull.
-    static void buildConvexHullMesh(
-        const std::vector<glm::vec3>& hullPoints,
-        FractureFragment& outFragment);
 };
 
 } // namespace Vestige

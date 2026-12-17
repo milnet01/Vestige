@@ -17,6 +17,7 @@
 namespace Vestige
 {
 
+class RigidBody;
 class Scene;
 
 /// @brief Manages first-person object interaction: raycasting for look-at detection,
@@ -64,11 +65,17 @@ public:
     /// @brief Returns the distance to the looked-at entity.
     float getLookAtDistance() const { return m_lookAtDistance; }
 
-    /// @brief The one rule for "this object can be grabbed from here": it must
-    /// be a GRAB interactable and within its own grab distance. Look-at
-    /// highlighting and tryGrab both use it, so the highlight never promises a
-    /// grab that tryGrab refuses (or the reverse).
+    /// @brief The type and reach part of canGrab: a GRAB interactable within
+    /// its own grab distance.
     static bool canGrab(const InteractableComponent& interactable, float distance);
+
+    /// @brief The one rule for "this object can be grabbed from here": the
+    /// type and reach test above, a dynamic body (static and kinematic ones
+    /// do not move under a hold), and one no heavier than the interactable's
+    /// maxGrabMass. Look-at highlighting and tryGrab both use it, so the
+    /// highlight never promises a grab that tryGrab refuses (or the reverse).
+    static bool canGrab(const InteractableComponent& interactable, float distance,
+                        const RigidBody& body);
 
     /// @brief Maximum ray distance for look-at detection.
     float maxLookDistance = 5.0f;

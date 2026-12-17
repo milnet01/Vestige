@@ -21,8 +21,10 @@ class PhysicsWorld;
 
 /// @brief Component that marks an entity as destructible.
 ///
-/// When the entity receives sufficient impact force, it fractures
-/// into multiple rigid body fragments using Voronoi decomposition.
+/// An impact at or above breakImpulse breaks it: its mesh (given to
+/// precomputeFragments) is cut into Voronoi fragments around the impact
+/// point. The system that spawns the fragment bodies reads them from
+/// getFragments().
 class BreakableComponent : public Component
 {
 public:
@@ -50,13 +52,21 @@ public:
     /// @brief Returns true if this entity has been fractured.
     bool isFractured() const { return m_fractured; }
 
-    /// @brief Triggers fracture at the given impact point.
+    /// @brief Breaks the object if the impulse is at least breakImpulse.
+    ///
+    /// Breaking re-cuts the mesh given to precomputeFragments with seeds
+    /// biased toward the impact point (the owner's world transform takes it
+    /// into mesh space), keeping the setup fragments if the re-cut fails.
     /// @param impactPoint World-space point of impact.
     /// @param impulse World-space impulse vector.
-    void fracture(const glm::vec3& impactPoint, const glm::vec3& impulse);
+    /// @return True if this call broke it; false if too weak, already broken,
+    ///         or there are no fragments to break into (no mesh, or a refused one).
+    bool fracture(const glm::vec3& impactPoint, const glm::vec3& impulse);
 
-    /// @brief Pre-computes fragments (call at setup for instant activation later).
-    /// @param vertices Source mesh vertices (positions only).
+    /// @brief Keeps the mesh for fracture() and cuts fragments around its
+    /// centre, so fragments exist before any impact. A concave mesh is refused
+    /// (logged, no fragments): the fracture cuts convex meshes only.
+    /// @param vertices Source mesh vertices (positions only, mesh space).
     /// @param indices Source mesh triangle indices.
     void precomputeFragments(const std::vector<glm::vec3>& vertices,
                              const std::vector<uint32_t>& indices);
@@ -73,6 +83,8 @@ public:
 private:
     bool m_fractured = false;
     std::vector<FractureFragment> m_fragments;
+    std::vector<glm::vec3> m_sourceVertices;
+    std::vector<uint32_t> m_sourceIndices;
     uint32_t m_fractureSeed = 0;
 };
 

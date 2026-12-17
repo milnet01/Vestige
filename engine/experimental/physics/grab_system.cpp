@@ -115,12 +115,11 @@ bool GrabSystem::tryGrab(PhysicsWorld& world, const Camera& camera, Scene& scene
     if (!interactable)
         return false;
 
-    if (!canGrab(*interactable, maxLookDistance * hitFraction))
-        return false;
-
-    // Check mass limit
     auto* rb = hitEntity->getComponent<RigidBody>();
     if (!rb || !rb->hasBody())
+        return false;
+
+    if (!canGrab(*interactable, maxLookDistance * hitFraction, *rb))
         return false;
 
     // Cache interaction properties
@@ -166,6 +165,16 @@ bool GrabSystem::canGrab(const InteractableComponent& interactable, float distan
 {
     return interactable.type == InteractionType::GRAB
         && distance <= interactable.grabDistance;
+}
+
+bool GrabSystem::canGrab(const InteractableComponent& interactable, float distance,
+                         const RigidBody& body)
+{
+    // RigidBody::mass is the mass a dynamic body is created with; static and
+    // kinematic bodies are made without one, so the field means nothing there.
+    return canGrab(interactable, distance)
+        && body.motionType == BodyMotionType::DYNAMIC
+        && body.mass <= interactable.maxGrabMass;
 }
 
 void GrabSystem::release(PhysicsWorld& world)
@@ -241,7 +250,7 @@ void GrabSystem::updateLookAt(PhysicsWorld& world, const Camera& camera, Scene& 
         return;
 
     float distance = maxLookDistance * hitFraction;
-    if (!canGrab(*interactable, distance))
+    if (!canGrab(*interactable, distance, *hitEntity->getComponent<RigidBody>()))
         return;
 
     m_lookedAtEntityId = hitEntity->getId();

@@ -20,23 +20,33 @@ class PhysicsWorld;
 /// @brief Stores saved motion state for a body under stasis.
 struct StasisState
 {
-    glm::vec3 linearVelocity{0.0f};
-    glm::vec3 angularVelocity{0.0f};
+    glm::vec3 linearVelocity{0.0f};  ///< On entry; a frozen body gets it back on release.
+    glm::vec3 angularVelocity{0.0f}; ///< On entry; a frozen body gets it back on release.
     float timeScale = 0.0f;         ///< 0 = frozen, 0.1 = slow-mo, 1.0 = normal.
-    float duration = 0.0f;          ///< Remaining stasis time (0 = indefinite).
+    float gravityFactor = 1.0f;     ///< Slow motion: the gravity factor on entry, restored on release.
+    bool slowsMotion = false;       ///< Slow motion scaled this body (dynamic bodies only).
+    float duration = 0.0f;          ///< Total stasis time (0 = indefinite).
     float elapsed = 0.0f;           ///< Time elapsed since stasis started.
 };
 
 /// @brief Manages per-body time freeze/slow-motion effects.
 ///
 /// When a body enters stasis:
-/// - Its velocity is stored and zeroed (or scaled for slow-motion)
-/// - For full freeze (timeScale < 0.001), the body is deactivated in place
+/// - Its velocity is stored
+/// - For full freeze (timeScale < 0.001), the velocity is zeroed and the body
+///   is deactivated in place (and put back to sleep if anything wakes it)
+/// - For slow motion, time runs timeScale times slower for the body: its
+///   velocity is scaled by timeScale and its gravity by timeScale squared,
+///   and contacts act on it as usual. The body lives in slow time: anything
+///   that sets its velocity during stasis (an impulse, a contact, a grab, a
+///   script) sets a slow-time velocity, which release scales by 1 / timeScale.
+///   Static and kinematic bodies are not scaled; their motion is their driver's
 /// - A visual tint can be applied (caller's responsibility)
 ///
 /// When stasis ends:
-/// - Original velocity is restored
-/// - The body is reactivated
+/// - A frozen body gets its original velocity back and is reactivated
+/// - A slowed body's current velocity is scaled back up by 1 / timeScale, and
+///   its gravity factor restored unless something changed it during stasis
 class StasisSystem
 {
 public:
@@ -48,7 +58,9 @@ public:
     /// @brief Put a body into stasis (freeze/slow-motion).
     /// @param bodyId The Jolt body ID (as uint32_t index+sequence).
     /// @param duration Duration in seconds (0 = indefinite until releaseStasis called).
-    /// @param timeScale 0.0 = complete freeze, 0.01 = extreme slow-mo.
+    /// @param timeScale 0.0 = complete freeze, 0.01 = extreme slow-mo. NaN,
+    ///        infinite or negative values are refused. On a body already in
+    ///        stasis it replaces the old time scale (and duration).
     void applyStasis(uint32_t bodyId, float duration = 0.0f, float timeScale = 0.0f);
 
     /// @brief Release a body from stasis, restoring its original motion.
@@ -72,7 +84,7 @@ public:
 private:
     PhysicsWorld* m_physicsWorld = nullptr;
     // std::map gives deterministic (sorted-by-bodyId) iteration so the
-    // per-frame slow-mo velocity-clamp pass and timed-expiry order are
+    // per-frame re-freeze pass and timed-expiry order are
     // reproducible across runs — a hash-dependent order would not be.
     std::map<uint32_t, StasisState> m_stasisMap;
 };

@@ -27,9 +27,15 @@ struct SplitResult
     std::vector<Vertex> limbVertices;
     std::vector<uint32_t> limbIndices;
 
-    // Cap geometry (cross-section at the cut)
+    // Cap closing the body's cut: faces along the cut normal, skinned to the
+    // joint the limb hung from
     std::vector<Vertex> capVertices;
     std::vector<uint32_t> capIndices;
+
+    // Cap closing the limb's cut: faces against the cut normal, skinned to
+    // the severed bone
+    std::vector<Vertex> limbCapVertices;
+    std::vector<uint32_t> limbCapIndices;
 
     // Physics properties for the severed part
     glm::vec3 limbCentroid = glm::vec3(0.0f);
@@ -40,9 +46,12 @@ struct SplitResult
 
 /// @brief Performs runtime mesh splitting for dismemberment.
 ///
-/// Classifies vertices by bone weight dominance, splits triangles
-/// that straddle the cut boundary, and generates cap geometry for
-/// the cross-section.
+/// The cut plane splits the limb: the vertices the weights give the limb, and
+/// those skinned to the joint it hangs from that join it past the plane. A
+/// triangle that straddles the cut is split at the plane (pieces of no area are
+/// dropped), and a cap closes each side's cross-section. Limit: where a body
+/// vertex that cannot join the limb lies past the plane next to a limb vertex,
+/// the cut on that edge snaps to the body vertex.
 class Dismemberment
 {
 public:
@@ -51,7 +60,9 @@ public:
     /// @param indices Source mesh triangle indices.
     /// @param zone The dismemberment zone defining the cut.
     /// @param skeleton The skeleton for bone hierarchy traversal.
-    /// @param boneMatrices Current bone world matrices (for cut plane positioning).
+    /// @param boneMatrices Raw global joint transforms (joint to model space), not
+    ///        skinning matrices: they place the cut plane, which the zone gives in
+    ///        the joint's space (normal along the bone, offset along the normal).
     /// @return Split result with body mesh, limb mesh, and cap mesh.
     static SplitResult splitAtBone(
         const std::vector<Vertex>& vertices,
@@ -68,7 +79,7 @@ public:
     /// @param vertices Source vertices with bone weights.
     /// @param cutBoneIndex Index of the bone being severed.
     /// @param skeleton Skeleton for hierarchy traversal.
-    /// @param weightThreshold Minimum weight to consider a bone "dominant" (default 0.1).
+    /// @param weightThreshold Minimum weight to consider a bone "dominant".
     /// @param outSide Output: 0 = body side, 1 = limb side (one per vertex).
     static void classifyVertices(
         const std::vector<Vertex>& vertices,
@@ -81,11 +92,13 @@ private:
     /// @brief Interpolates a vertex between two vertices at parameter t.
     static Vertex interpolateVertex(const Vertex& a, const Vertex& b, float t);
 
-    /// @brief Generates cap geometry from boundary edge loops.
+    /// @brief Generates a cap from the cut points, projected onto the plane,
+    /// facing along @a cutPlaneNormal and skinned wholly to @a boneIndex.
     static void generateCapMesh(
         const std::vector<glm::vec3>& edgePoints,
         const glm::vec3& cutPlaneNormal,
         const glm::vec3& cutPlaneCenter,
+        int boneIndex,
         std::vector<Vertex>& outVertices,
         std::vector<uint32_t>& outIndices);
 };

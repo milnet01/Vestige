@@ -19,10 +19,10 @@ class Skeleton;
 struct DismembermentZone
 {
     int boneIndex = -1;                ///< Skeleton bone this zone maps to
-    glm::vec3 cutPlaneNormal{0.0f};        ///< Cut direction (bone-perpendicular)
-    float cutPlaneOffset = 0.0f;       ///< Offset along bone axis from joint
+    glm::vec3 cutPlaneNormal{0.0f};    ///< Cut plane normal in joint space: along the bone, pointing into the severed limb
+    float cutPlaneOffset = 0.0f;       ///< Distance of the cut from the joint along cutPlaneNormal
     float health = 100.0f;            ///< Current hit points
-    float maxHealth = 100.0f;         ///< Threshold for severance
+    float maxHealth = 100.0f;         ///< Starting health; severed at 0
     float damageVisualScale = 0.0f;   ///< 0 = pristine, 1 = fully damaged
     int capMeshIndex = -1;            ///< Index into pre-modeled wound cap meshes
     int stumpMeshIndex = -1;          ///< Index into body-side stump meshes
@@ -46,7 +46,7 @@ public:
 
     /// @brief Applies damage to a zone.
     /// @param zoneIndex Zone to damage.
-    /// @param damage Damage amount to apply.
+    /// @param damage Damage amount to apply (NaN or negative damage is ignored; +infinity severs).
     /// @return True if the zone was severed by this damage.
     bool applyDamage(int zoneIndex, float damage);
 

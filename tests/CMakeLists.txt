@@ -224,6 +224,9 @@ add_executable(vestige_tests
     test_catmull_rom_spline.cpp
     test_pressure_plate.cpp
     test_stasis_system.cpp
+    test_fracture.cpp
+    test_dismemberment.cpp
+    test_grab_system.cpp
     test_system_registry.cpp
     test_job_system.cpp
     test_domain_systems.cpp

@@ -1169,10 +1169,15 @@ TEST_F(BreakableComponentTest, DefaultValues)
 
 TEST_F(BreakableComponentTest, Fracture)
 {
+    std::vector<glm::vec3> positions;
+    std::vector<uint32_t> indices;
+    createBoxVerticesAndIndices(positions, indices);
+
     BreakableComponent comp;
+    comp.precomputeFragments(positions, indices);
     EXPECT_FALSE(comp.isFractured());
 
-    comp.fracture(glm::vec3(1, 0, 0), glm::vec3(0, 0, 10));
+    comp.fracture(glm::vec3(0.4f, 0, 0), glm::vec3(0, 0, comp.breakImpulse));
     EXPECT_TRUE(comp.isFractured());
 }
 
@@ -1196,13 +1201,18 @@ TEST_F(BreakableComponentTest, FractureOnlyOnce)
         return n;
     };
 
+    std::vector<glm::vec3> positions;
+    std::vector<uint32_t> indices;
+    createBoxVerticesAndIndices(positions, indices);
+
     BreakableComponent comp;
-    comp.fracture(glm::vec3(1, 0, 0), glm::vec3(0, 0, 10));
+    comp.precomputeFragments(positions, indices);
+    comp.fracture(glm::vec3(0.4f, 0, 0), glm::vec3(0, 0, comp.breakImpulse));
     EXPECT_TRUE(comp.isFractured());
     EXPECT_EQ(fractureLines(), 1u) << "the first fracture did not happen";
 
     // Second fracture should be a no-op
-    comp.fracture(glm::vec3(2, 0, 0), glm::vec3(0, 0, 20));
+    comp.fracture(glm::vec3(-0.4f, 0, 0), glm::vec3(0, 0, 2.0f * comp.breakImpulse));
     EXPECT_TRUE(comp.isFractured());
     EXPECT_EQ(fractureLines(), 1u) << "an already fractured component broke again";
     Logger::setLevel(previousLevel);
@@ -1468,7 +1478,7 @@ TEST_F(DismembermentTest, SplitAtBoneProducesResult)
 
     DismembermentZone zone;
     zone.boneIndex = 4;  // LeftUpperArm
-    zone.cutPlaneNormal = glm::vec3(1, 0, 0);
+    zone.cutPlaneNormal = glm::vec3(-1, 0, 0);  // into the arm, which reaches toward -x here
 
     auto result = Dismemberment::splitAtBone(
         vertices, indices, zone, *skeleton, boneMatrices);
