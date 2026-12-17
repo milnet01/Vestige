@@ -6,12 +6,23 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <string>
 #include <vector>
 
 namespace Vestige
 {
+
+/// @brief Splits a joint transform into translation, rotation and scale, so
+/// that translate * mat4_cast(rotation) * scale rebuilds it (shear aside).
+/// A reflection (negative determinant) has no rotation, so it is carried as
+/// a negative scale.x.
+void decomposeJointTransform(const glm::mat4& transform, glm::vec3& translation,
+                             glm::quat& rotation, glm::vec3& scale);
+
+/// @brief The rotation decomposeJointTransform() gives for @a transform.
+glm::quat jointRotation(const glm::mat4& transform);
 
 /// @brief A single joint in a skeletal hierarchy.
 struct Joint

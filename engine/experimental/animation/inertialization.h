@@ -5,6 +5,8 @@
 /// @brief Inertialization blending for smooth animation transitions.
 #pragma once
 
+#include "experimental/animation/feature_vector.h"
+
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -42,6 +44,9 @@ public:
     /// @param dstRotations Destination pose bone rotations.
     /// @param dstVelocities Destination pose bone velocities.
     /// @param halflife Decay halflife in seconds (default 0.1).
+    ///
+    /// No angular velocities are given here, so the rotation offset decays
+    /// from rest; the SkeletonPose overload takes them.
     void start(const std::vector<glm::vec3>& srcPositions,
                const std::vector<glm::quat>& srcRotations,
                const std::vector<glm::vec3>& srcVelocities,
@@ -49,6 +54,9 @@ public:
                const std::vector<glm::quat>& dstRotations,
                const std::vector<glm::vec3>& dstVelocities,
                float halflife = 0.1f);
+
+    /// @brief Records the offset between two poses, angular velocities included.
+    void start(const SkeletonPose& src, const SkeletonPose& dst, float halflife = 0.1f);
 
     /// @brief Advances decay by dt seconds.
     void update(float dt);
@@ -58,6 +66,10 @@ public:
     /// @param rotations In/out bone rotations to modify.
     void apply(std::vector<glm::vec3>& positions,
                std::vector<glm::quat>& rotations) const;
+
+    /// @brief Applies the current offset to a pose, and the offset's rate of
+    /// change to its velocities and angular velocities: the pose as shown.
+    void apply(SkeletonPose& pose) const;
 
     /// @brief Whether inertialization is currently active (offsets non-negligible).
     bool isActive() const;
@@ -71,11 +83,21 @@ public:
     /// @brief Resets to inactive state.
     void reset();
 
+    /// @brief Rotation vector (axis * angle in radians) of @a rotation,
+    /// taking the shorter way round.
+    static glm::vec3 toRotationVector(const glm::quat& rotation);
+
 private:
     /// @brief Critically damped spring decay.
     static glm::vec3 springDecay(const glm::vec3& offset,
                                  const glm::vec3& velocity,
                                  float halflife, float t);
+
+    /// @brief Rate of change of springDecay() at time t: the derivative of
+    /// the fastNegexp form it uses, not of the exact exponential.
+    static glm::vec3 springDecayVelocity(const glm::vec3& offset,
+                                         const glm::vec3& velocity,
+                                         float halflife, float t);
 
     /// @brief Converts halflife to damping coefficient.
     static float halflifeToDamping(float halflife);

@@ -59,12 +59,12 @@ static std::string swapSide(const std::string& name)
     }
 
     // Single letter prefix: "l" <-> "r" (only if followed by uppercase)
-    if (result.size() >= 2 && result[0] == 'l' && std::isupper(result[1]))
+    if (result.size() >= 2 && result[0] == 'l' && std::isupper(static_cast<unsigned char>(result[1])))
     {
         result[0] = 'r';
         return result;
     }
-    if (result.size() >= 2 && result[0] == 'r' && std::isupper(result[1]))
+    if (result.size() >= 2 && result[0] == 'r' && std::isupper(static_cast<unsigned char>(result[1])))
     {
         result[0] = 'l';
         return result;

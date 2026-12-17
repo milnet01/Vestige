@@ -534,3 +534,64 @@ TEST(SkeletonAnimatorTest, NullClipIsIgnoredByAddClip)
     EXPECT_NO_THROW(animator.crossfadeTo("Walk", 0.2f));
     EXPECT_TRUE(animator.isPlaying());
 }
+
+// A joint the clip does not animate holds its bind pose exactly, also when
+// that bind pose is scaled or reflected (quat_cast of such a matrix is not
+// its rotation).
+TEST(SkeletonAnimatorTest, ScaledAndReflectedBindPosesAreKept)
+{
+    auto skeleton = makeSimpleSkeleton();
+    const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), 0.5f, glm::vec3(0, 1, 0));
+    const glm::mat4 scaledBind = glm::translate(glm::mat4(1.0f), glm::vec3(0, 1, 0))
+                               * turn * glm::scale(glm::mat4(1.0f), glm::vec3(2.0f, 2.0f, 2.0f));
+    const glm::mat4 reflectedBind = glm::translate(glm::mat4(1.0f), glm::vec3(0.5f, 0, 0))
+                                  * turn * glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f));
+    skeleton->m_joints[1].localBindTransform = scaledBind;
+    Joint reflected;
+    reflected.name = "Reflected";
+    reflected.parentIndex = 0;
+    reflected.localBindTransform = reflectedBind;
+    skeleton->m_joints.push_back(reflected);
+
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(makeSimpleClip());  // animates the root only
+    animator.playIndex(0);
+    animator.update(0.0f);
+
+    const auto& globals = animator.getJointGlobalTransforms();
+    const glm::mat4 expected[2] = {globals[0] * scaledBind, globals[0] * reflectedBind};
+    for (int j = 0; j < 2; ++j)
+    {
+        for (int c = 0; c < 4; ++c)
+        {
+            for (int r = 0; r < 4; ++r)
+            {
+                EXPECT_NEAR(globals[static_cast<size_t>(j + 1)][c][r], expected[j][c][r], 1e-4f)
+                    << "joint " << j + 1 << " [" << c << "][" << r << "]";
+            }
+        }
+    }
+}
+
+TEST(SkeletonAnimatorTest, DecomposeJointTransformRebuildsAReflection)
+{
+    const glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(1, 2, 3))
+                      * glm::rotate(glm::mat4(1.0f), 0.7f, glm::normalize(glm::vec3(1, 1, 0)))
+                      * glm::scale(glm::mat4(1.0f), glm::vec3(1.5f, -0.5f, 2.0f));
+    glm::vec3 t;
+    glm::quat r;
+    glm::vec3 s;
+    decomposeJointTransform(m, t, r, s);
+    EXPECT_NEAR(glm::length(r), 1.0f, 1e-5f);
+    EXPECT_LT(s.x * s.y * s.z, 0.0f);
+    const glm::mat4 rebuilt = glm::translate(glm::mat4(1.0f), t) * glm::mat4_cast(r)
+                            * glm::scale(glm::mat4(1.0f), s);
+    for (int c = 0; c < 4; ++c)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            EXPECT_NEAR(rebuilt[c][row], m[c][row], 1e-4f) << "[" << c << "][" << row << "]";
+        }
+    }
+}

@@ -5,6 +5,7 @@
 /// @brief Motion matching database implementation.
 
 #include "experimental/animation/motion_database.h"
+#include "experimental/animation/inertialization.h"
 #include "animation/animation_sampler.h"
 #include "core/logger.h"
 
@@ -28,6 +29,7 @@ void MotionDatabase::build(const FeatureSchema& schema,
     m_features.clear();
     m_frameInfo.clear();
     m_poses.clear();
+    m_mirrorPairs.clear();
 
     if (m_numFeatures <= 0 || clips.empty())
     {
@@ -103,9 +105,12 @@ void MotionDatabase::sampleClip(int clipIdx, const AnimClipEntry& entry,
 
     // Sample at each time step
     SkeletonPose prevPose;
-    prevPose.positions.resize(static_cast<size_t>(numJoints), glm::vec3(0.0f));
-
     bool hasPrev = false;
+
+    // Parents before children, as SkeletonAnimator::computeBoneMatrices
+    // walks them: storage order need not put a parent first.
+    const auto& updateOrder = skeleton.m_updateOrder;
+    const bool useOrder = static_cast<int>(updateOrder.size()) == numJoints;
 
     for (float t = 0.0f; t < duration; t += dt)
     {
@@ -113,6 +118,7 @@ void MotionDatabase::sampleClip(int clipIdx, const AnimClipEntry& entry,
         pose.positions.resize(static_cast<size_t>(numJoints), glm::vec3(0.0f));
         pose.rotations.resize(static_cast<size_t>(numJoints), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
         pose.velocities.resize(static_cast<size_t>(numJoints), glm::vec3(0.0f));
+        pose.angularVelocities.resize(static_cast<size_t>(numJoints), glm::vec3(0.0f));
 
         // Sample each channel of the clip at time t
         std::vector<glm::vec3> localTranslations(static_cast<size_t>(numJoints));
@@ -123,9 +129,9 @@ void MotionDatabase::sampleClip(int clipIdx, const AnimClipEntry& entry,
         for (int j = 0; j < numJoints; ++j)
         {
             const auto& joint = skeleton.m_joints[static_cast<size_t>(j)];
-            glm::mat4 bind = joint.localBindTransform;
-            localTranslations[static_cast<size_t>(j)] = glm::vec3(bind[3]);
-            localRotations[static_cast<size_t>(j)] = glm::quat_cast(bind);
+            const size_t ji = static_cast<size_t>(j);
+            decomposeJointTransform(joint.localBindTransform, localTranslations[ji],
+                                    localRotations[ji], localScales[ji]);
         }
 
         // Override with clip channel data
@@ -157,9 +163,10 @@ void MotionDatabase::sampleClip(int clipIdx, const AnimClipEntry& entry,
 
         // Compute model-space transforms by walking hierarchy
         std::vector<glm::mat4> globalTransforms(static_cast<size_t>(numJoints));
-        for (int j = 0; j < numJoints; ++j)
+        for (int step = 0; step < numJoints; ++step)
         {
-            size_t ji = static_cast<size_t>(j);
+            const size_t ji = static_cast<size_t>(
+                useOrder ? updateOrder[static_cast<size_t>(step)] : step);
             glm::mat4 local = glm::mat4_cast(localRotations[ji]);
             local[3] = glm::vec4(localTranslations[ji], 1.0f);
             // Apply scale
@@ -174,7 +181,7 @@ void MotionDatabase::sampleClip(int clipIdx, const AnimClipEntry& entry,
                 globalTransforms[ji] = local;
 
             pose.positions[ji] = glm::vec3(globalTransforms[ji][3]);
-            pose.rotations[ji] = glm::quat_cast(globalTransforms[ji]);
+            pose.rotations[ji] = jointRotation(globalTransforms[ji]);
         }
 
         // Compute velocities via finite difference
@@ -184,6 +191,8 @@ void MotionDatabase::sampleClip(int clipIdx, const AnimClipEntry& entry,
             {
                 size_t ji = static_cast<size_t>(j);
                 pose.velocities[ji] = (pose.positions[ji] - prevPose.positions[ji]) / dt;
+                pose.angularVelocities[ji] = Inertialization::toRotationVector(
+                    pose.rotations[ji] * glm::inverse(prevPose.rotations[ji])) / dt;
             }
         }
 
@@ -196,12 +205,8 @@ void MotionDatabase::sampleClip(int clipIdx, const AnimClipEntry& entry,
         info.mirrored = false;
         m_frameInfo.push_back(info);
 
-        prevPose.positions.resize(static_cast<size_t>(numJoints));
-        for (int j = 0; j < numJoints; ++j)
-        {
-            prevPose.positions[static_cast<size_t>(j)] =
-                m_poses.back().positions[static_cast<size_t>(j)];
-        }
+        prevPose.positions = m_poses.back().positions;
+        prevPose.rotations = m_poses.back().rotations;
         hasPrev = true;
     }
 }
@@ -225,10 +230,7 @@ void MotionDatabase::extractFeatures()
         if (!pose.positions.empty())
         {
             rootPos = pose.positions[0];
-            // Extract Y rotation from root quaternion
-            glm::quat rootRot = pose.rotations[0];
-            glm::vec3 forward = rootRot * glm::vec3(0.0f, 0.0f, -1.0f);
-            rootRotY = std::atan2(forward.x, -forward.z);
+            rootRotY = FeatureExtractor::rootYaw(pose.rotations[0]);
         }
 
         // Compute trajectory features by looking ahead in the animation
@@ -240,41 +242,31 @@ void MotionDatabase::extractFeatures()
 
         for (int t = 0; t < numTrajSamples; ++t)
         {
-            int futureFrame = f + static_cast<int>(trajSamples[static_cast<size_t>(t)].timeOffset / dt);
-
-            // Clamp to database bounds (within same clip)
-            const auto& thisInfo = m_frameInfo[static_cast<size_t>(f)];
-            int clampedFrame = futureFrame;
-            if (clampedFrame >= numFrames)
-                clampedFrame = numFrames - 1;
-            // Ensure we stay within the same clip, and on the same side of
-            // it: a clip's mirrored frames share its clipIndex.
-            const auto& futureInfo = m_frameInfo[static_cast<size_t>(std::max(clampedFrame, 0))];
-            if (clampedFrame >= 0 &&
-                (futureInfo.clipIndex != thisInfo.clipIndex ||
-                 futureInfo.mirrored != thisInfo.mirrored))
+            // Past the end of the clip (on this mirror side) the look-ahead
+            // holds at the clip's last frame, where the motion stops.
+            const int lookAhead = static_cast<int>(trajSamples[static_cast<size_t>(t)].timeOffset / dt);
+            const int target = std::min(f + lookAhead, numFrames - 1);
+            int futureFrame = f;
+            while (futureFrame < target && isSameClipAndSide(futureFrame + 1, f))
             {
-                clampedFrame = f; // Fallback to current
+                ++futureFrame;
             }
 
-            if (clampedFrame >= 0 && clampedFrame < numFrames)
-            {
-                const auto& futurePose = m_poses[static_cast<size_t>(clampedFrame)];
-                glm::vec3 futureRootPos = futurePose.positions[0];
+            const auto& futurePose = m_poses[static_cast<size_t>(futureFrame)];
+            glm::vec3 futureRootPos = futurePose.positions[0];
 
-                // Position relative to current root, in model space
-                glm::vec3 relPos = futureRootPos - rootPos;
-                trajPositions[static_cast<size_t>(t)] = glm::vec2(
-                    cosY * relPos.x + sinY * relPos.z,
-                    -sinY * relPos.x + cosY * relPos.z);
+            // Position relative to current root, in model space
+            glm::vec3 relPos = futureRootPos - rootPos;
+            trajPositions[static_cast<size_t>(t)] = glm::vec2(
+                cosY * relPos.x + sinY * relPos.z,
+                -sinY * relPos.x + cosY * relPos.z);
 
-                // Direction from current facing
-                glm::quat futureRot = futurePose.rotations[0];
-                glm::vec3 futureForward = futureRot * glm::vec3(0.0f, 0.0f, -1.0f);
-                trajDirections[static_cast<size_t>(t)] = glm::vec2(
-                    cosY * futureForward.x + sinY * futureForward.z,
-                    -sinY * futureForward.x + cosY * futureForward.z);
-            }
+            // Direction from current facing
+            glm::quat futureRot = futurePose.rotations[0];
+            glm::vec3 futureForward = futureRot * glm::vec3(0.0f, 0.0f, -1.0f);
+            trajDirections[static_cast<size_t>(t)] = glm::vec2(
+                cosY * futureForward.x + sinY * futureForward.z,
+                -sinY * futureForward.x + cosY * futureForward.z);
         }
 
         FeatureExtractor::extract(m_schema, pose, rootPos, rootRotY,
@@ -330,8 +322,7 @@ MotionSearchResult MotionDatabase::search(const float* query, uint32_t tagMask,
     if (excludeFrame >= 0 && excludeRadius > 0 &&
         kdResult.frameIndex >= 0 &&
         std::abs(kdResult.frameIndex - excludeFrame) <= excludeRadius &&
-        m_frameInfo[static_cast<size_t>(kdResult.frameIndex)].clipIndex ==
-        m_frameInfo[static_cast<size_t>(excludeFrame)].clipIndex)
+        isSameClipAndSide(kdResult.frameIndex, excludeFrame))
     {
         // Brute force with exclusion
         KDSearchResult best;
@@ -340,8 +331,7 @@ MotionSearchResult MotionDatabase::search(const float* query, uint32_t tagMask,
         {
             // Skip excluded range
             if (std::abs(i - excludeFrame) <= excludeRadius &&
-                m_frameInfo[static_cast<size_t>(i)].clipIndex ==
-                m_frameInfo[static_cast<size_t>(excludeFrame)].clipIndex)
+                isSameClipAndSide(i, excludeFrame))
                 continue;
 
             // Tag filtering
@@ -350,15 +340,7 @@ MotionSearchResult MotionDatabase::search(const float* query, uint32_t tagMask,
             if (m_frameInfo[static_cast<size_t>(i)].tags & MotionTags::NO_ENTRY)
                 continue;
 
-            float dist = 0.0f;
-            for (int d = 0; d < m_numFeatures; ++d)
-            {
-                float diff = normalizedQuery[static_cast<size_t>(d)]
-                           - m_features[static_cast<size_t>(i) * static_cast<size_t>(m_numFeatures)
-                                        + static_cast<size_t>(d)];
-                dist += diff * diff;
-            }
-
+            const float dist = rowCost(normalizedQuery.data(), i);
             if (dist < best.cost)
             {
                 best.cost = dist;
@@ -371,6 +353,10 @@ MotionSearchResult MotionDatabase::search(const float* query, uint32_t tagMask,
     MotionSearchResult result;
     result.frameIndex = kdResult.frameIndex;
     result.cost = kdResult.cost;
+    if (excludeFrame >= 0 && excludeFrame < static_cast<int>(m_frameInfo.size()))
+    {
+        result.currentFrameCost = rowCost(normalizedQuery.data(), excludeFrame);
+    }
 
     if (kdResult.frameIndex >= 0)
     {
@@ -381,6 +367,18 @@ MotionSearchResult MotionDatabase::search(const float* query, uint32_t tagMask,
     }
 
     return result;
+}
+
+float MotionDatabase::rowCost(const float* query, int frameIndex) const
+{
+    const float* row = &m_features[static_cast<size_t>(frameIndex) * static_cast<size_t>(m_numFeatures)];
+    float dist = 0.0f;
+    for (int d = 0; d < m_numFeatures; ++d)
+    {
+        const float diff = query[d] - row[d];
+        dist += diff * diff;
+    }
+    return dist;
 }
 
 void MotionDatabase::normalizeQuery(float* query) const
@@ -405,6 +403,18 @@ const float* MotionDatabase::getFeatures(int frameIndex) const
         return nullptr;
     }
     return &m_features[static_cast<size_t>(frameIndex) * static_cast<size_t>(m_numFeatures)];
+}
+
+bool MotionDatabase::isSameClipAndSide(int frameA, int frameB) const
+{
+    const int count = getFrameCount();
+    if (frameA < 0 || frameB < 0 || frameA >= count || frameB >= count)
+    {
+        return false;
+    }
+    const FrameInfo& a = m_frameInfo[static_cast<size_t>(frameA)];
+    const FrameInfo& b = m_frameInfo[static_cast<size_t>(frameB)];
+    return a.clipIndex == b.clipIndex && a.mirrored == b.mirrored;
 }
 
 const FrameInfo& MotionDatabase::getFrameInfo(int frameIndex) const
@@ -454,44 +464,14 @@ void MotionDatabase::addMirroredFrames(
     if (originalCount == 0)
         return;
 
+    m_mirrorPairs = leftRightPairs;
     for (int f = 0; f < originalCount; ++f)
     {
-        const auto& srcPose = m_poses[static_cast<size_t>(f)];
-        const auto& srcInfo = m_frameInfo[static_cast<size_t>(f)];
+        SkeletonPose mirrored = m_poses[static_cast<size_t>(f)];
+        mirrorPose(mirrored, leftRightPairs);
+        m_poses.push_back(std::move(mirrored));
 
-        SkeletonPose mirrorPose;
-        mirrorPose.positions = srcPose.positions;
-        mirrorPose.rotations = srcPose.rotations;
-        mirrorPose.velocities = srcPose.velocities;
-
-        // Swap left/right bone pairs
-        for (const auto& pair : leftRightPairs)
-        {
-            size_t left = static_cast<size_t>(pair.first);
-            size_t right = static_cast<size_t>(pair.second);
-
-            if (left < mirrorPose.positions.size() && right < mirrorPose.positions.size())
-            {
-                std::swap(mirrorPose.positions[left], mirrorPose.positions[right]);
-                std::swap(mirrorPose.rotations[left], mirrorPose.rotations[right]);
-                std::swap(mirrorPose.velocities[left], mirrorPose.velocities[right]);
-            }
-        }
-
-        // Negate X axis for all bones (mirror across sagittal plane)
-        for (size_t j = 0; j < mirrorPose.positions.size(); ++j)
-        {
-            mirrorPose.positions[j].x = -mirrorPose.positions[j].x;
-            mirrorPose.velocities[j].x = -mirrorPose.velocities[j].x;
-
-            // Mirror rotation: negate Y and Z components of quaternion
-            mirrorPose.rotations[j].y = -mirrorPose.rotations[j].y;
-            mirrorPose.rotations[j].z = -mirrorPose.rotations[j].z;
-        }
-
-        m_poses.push_back(std::move(mirrorPose));
-
-        FrameInfo mirrorInfo = srcInfo;
+        FrameInfo mirrorInfo = m_frameInfo[static_cast<size_t>(f)];
         mirrorInfo.mirrored = true;
         m_frameInfo.push_back(mirrorInfo);
     }
@@ -523,6 +503,57 @@ void MotionDatabase::addMirroredFrames(
 
     Logger::info("MotionDatabase mirrored: " + std::to_string(numFrames)
                  + " total frames (doubled from " + std::to_string(originalCount) + ")");
+}
+
+const std::vector<std::pair<int, int>>& MotionDatabase::getMirrorPairs() const
+{
+    return m_mirrorPairs;
+}
+
+void MotionDatabase::mirrorPose(SkeletonPose& pose,
+                                const std::vector<std::pair<int, int>>& leftRightPairs)
+{
+    const auto swapPairs = [&leftRightPairs](auto& values)
+    {
+        for (const auto& pair : leftRightPairs)
+        {
+            if (pair.first < 0 || pair.second < 0)
+            {
+                continue;
+            }
+            const size_t left = static_cast<size_t>(pair.first);
+            const size_t right = static_cast<size_t>(pair.second);
+            if (left < values.size() && right < values.size())
+            {
+                std::swap(values[left], values[right]);
+            }
+        }
+    };
+    swapPairs(pose.positions);
+    swapPairs(pose.rotations);
+    swapPairs(pose.velocities);
+    swapPairs(pose.angularVelocities);
+
+    // Reflect across X = 0 (the sagittal plane). A rotation reflects by
+    // negating its quaternion's Y and Z, and an angular velocity likewise.
+    for (auto& p : pose.positions)
+    {
+        p.x = -p.x;
+    }
+    for (auto& v : pose.velocities)
+    {
+        v.x = -v.x;
+    }
+    for (auto& q : pose.rotations)
+    {
+        q.y = -q.y;
+        q.z = -q.z;
+    }
+    for (auto& w : pose.angularVelocities)
+    {
+        w.y = -w.y;
+        w.z = -w.z;
+    }
 }
 
 } // namespace Vestige

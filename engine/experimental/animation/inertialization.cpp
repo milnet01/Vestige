@@ -41,6 +41,27 @@ glm::vec3 Inertialization::springDecay(const glm::vec3& offset,
     return eydt * (j0 + j1 * t);
 }
 
+glm::vec3 Inertialization::springDecayVelocity(const glm::vec3& offset,
+                                               const glm::vec3& velocity,
+                                               float halflife, float t)
+{
+    const float y = halflifeToDamping(halflife) / 2.0f;
+    const float x = y * t;
+
+    // springDecay() is f(yt) * (j0 + j1*t) with f = fastNegexp = 1 / p(x).
+    // Differentiating that, not the exact e^(-yt) it stands in for, keeps
+    // this the true rate of the offset apply() adds (the two part by over
+    // half the rate a couple of halflives in).
+    const float p = 1.0f + x + 0.48f * x * x + 0.235f * x * x * x;
+    const float dp = 1.0f + 0.96f * x + 0.705f * x * x;
+    const float f = 1.0f / p;
+    const float df = -dp / (p * p);  // d f / d x
+
+    const glm::vec3 j0 = offset;
+    const glm::vec3 j1 = velocity + offset * y;
+    return y * df * (j0 + j1 * t) + f * j1;
+}
+
 // ---------------------------------------------------------------------------
 // Inertialization
 // ---------------------------------------------------------------------------
@@ -76,26 +97,7 @@ void Inertialization::start(const std::vector<glm::vec3>& srcPositions,
         // Rotation offset: axis-angle representation of rotation difference
         if (i < srcRotations.size() && i < dstRotations.size())
         {
-            glm::quat diff = srcRotations[i] * glm::inverse(dstRotations[i]);
-            // Ensure shortest path
-            if (diff.w < 0.0f)
-                diff = -diff;
-
-            // Axis-angle via sqrt(1-w²) (AUDIT A5): acos(w) loses precision near
-            // w≈±1 and sin(angle/2) recomputes what we already have. atan2 is
-            // monotone and well-defined across the full domain.
-            const float w = glm::clamp(diff.w, -1.0f, 1.0f);
-            const float sinHalf = std::sqrt(std::max(0.0f, 1.0f - w * w));
-            if (sinHalf > 1e-6f)
-            {
-                glm::vec3 axis(diff.x / sinHalf, diff.y / sinHalf, diff.z / sinHalf);
-                const float angle = 2.0f * std::atan2(sinHalf, w);
-                state.rotationOffset = axis * angle;
-            }
-            else
-            {
-                state.rotationOffset = glm::vec3(0.0f);
-            }
+            state.rotationOffset = toRotationVector(srcRotations[i] * glm::inverse(dstRotations[i]));
         }
         else
         {
@@ -103,6 +105,20 @@ void Inertialization::start(const std::vector<glm::vec3>& srcPositions,
         }
 
         state.rotationVelocity = glm::vec3(0.0f);
+    }
+}
+
+void Inertialization::start(const SkeletonPose& src, const SkeletonPose& dst, float halflife)
+{
+    start(src.positions, src.rotations, src.velocities,
+          dst.positions, dst.rotations, dst.velocities, halflife);
+
+    // The rotation offset starts changing at the difference in angular velocity.
+    const size_t count = std::min({m_states.size(), src.angularVelocities.size(),
+                                   dst.angularVelocities.size()});
+    for (size_t i = 0; i < count; ++i)
+    {
+        m_states[i].rotationVelocity = src.angularVelocities[i] - dst.angularVelocities[i];
     }
 }
 
@@ -155,6 +171,29 @@ void Inertialization::apply(std::vector<glm::vec3>& positions,
     }
 }
 
+void Inertialization::apply(SkeletonPose& pose) const
+{
+    if (!m_active)
+        return;
+
+    apply(pose.positions, pose.rotations);
+
+    for (size_t i = 0; i < m_states.size(); ++i)
+    {
+        const auto& state = m_states[i];
+        if (i < pose.velocities.size())
+        {
+            pose.velocities[i] += springDecayVelocity(state.positionOffset, state.positionVelocity,
+                                                      m_halflife, m_elapsed);
+        }
+        if (i < pose.angularVelocities.size())
+        {
+            pose.angularVelocities[i] += springDecayVelocity(state.rotationOffset, state.rotationVelocity,
+                                                             m_halflife, m_elapsed);
+        }
+    }
+}
+
 bool Inertialization::isActive() const
 {
     return m_active;
@@ -168,6 +207,25 @@ float Inertialization::getElapsedTime() const
 float Inertialization::getHalflife() const
 {
     return m_halflife;
+}
+
+glm::vec3 Inertialization::toRotationVector(const glm::quat& rotation)
+{
+    glm::quat q = rotation;
+    if (q.w < 0.0f)
+    {
+        q = -q;  // the shorter way round
+    }
+
+    // sin(angle/2) is the length of the vector part (AUDIT A5): acos(w) loses
+    // precision near w = ±1, and atan2 is well-defined across the domain.
+    const glm::vec3 axisPart(q.x, q.y, q.z);
+    const float sinHalf = glm::length(axisPart);
+    if (sinHalf <= 1e-9f)
+    {
+        return glm::vec3(0.0f);
+    }
+    return axisPart * (2.0f * std::atan2(sinHalf, q.w) / sinHalf);
 }
 
 void Inertialization::reset()

@@ -113,9 +113,16 @@ std::vector<float> FeatureSchema::getWeights() const
 // FeatureExtractor
 // ---------------------------------------------------------------------------
 
+float FeatureExtractor::rootYaw(const glm::quat& rootRotation)
+{
+    // A yaw of θ about +Y turns the forward axis -Z to (-sin θ, 0, -cos θ).
+    const glm::vec3 forward = rootRotation * glm::vec3(0.0f, 0.0f, -1.0f);
+    return std::atan2(-forward.x, -forward.z);
+}
+
 void FeatureExtractor::extract(const FeatureSchema& schema,
                                const SkeletonPose& pose,
-                               const glm::vec3& /*rootPosition*/,
+                               const glm::vec3& rootPosition,
                                float rootRotationY,
                                const glm::vec2* trajectoryPositions,
                                const glm::vec2* trajectoryDirections,
@@ -123,51 +130,80 @@ void FeatureExtractor::extract(const FeatureSchema& schema,
 {
     int idx = 0;
 
-    // Inverse root rotation to transform to model space
-    float cosY = std::cos(-rootRotationY);
-    float sinY = std::sin(-rootRotationY);
+    // Inverse root yaw: turns the root's heading back to -Z.
+    const float cosY = std::cos(-rootRotationY);
+    const float sinY = std::sin(-rootRotationY);
+    const auto writeTurned = [&](const glm::vec3& v)
+    {
+        output[idx++] = cosY * v.x + sinY * v.z;
+        output[idx++] = v.y;
+        output[idx++] = -sinY * v.x + cosY * v.z;
+    };
+    const auto writeZeros = [&](int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            output[idx++] = 0.0f;
+        }
+    };
 
     for (const auto& bf : schema.getBoneFeatures())
     {
-        if (bf.boneIndex < 0)
-            continue;
+        const bool hasBone = bf.boneIndex >= 0;
+        const size_t bi = hasBone ? static_cast<size_t>(bf.boneIndex) : 0;
 
-        size_t bi = static_cast<size_t>(bf.boneIndex);
-
-        if (bf.position && bi < pose.positions.size())
+        if (bf.position)
         {
-            // Pose position rotated about Y by the inverse root rotation.
-            // The root position is not subtracted (the rootPosition
-            // parameter is unused).
-            const glm::vec3& p = pose.positions[bi];
-            output[idx++] = cosY * p.x + sinY * p.z;
-            output[idx++] = p.y;
-            output[idx++] = -sinY * p.x + cosY * p.z;
+            if (hasBone && bi < pose.positions.size())
+            {
+                writeTurned(pose.positions[bi] - rootPosition);
+            }
+            else
+            {
+                writeZeros(3);
+            }
         }
 
-        if (bf.velocity && bi < pose.velocities.size())
+        if (bf.velocity)
         {
-            // Velocity in model space
-            const glm::vec3& v = pose.velocities[bi];
-            output[idx++] = cosY * v.x + sinY * v.z;
-            output[idx++] = v.y;
-            output[idx++] = -sinY * v.x + cosY * v.z;
+            if (hasBone && bi < pose.velocities.size())
+            {
+                writeTurned(pose.velocities[bi]);
+            }
+            else
+            {
+                writeZeros(3);
+            }
         }
     }
 
-    // Trajectory features (already in root-relative XZ space)
+    // Trajectory features (already in root-relative XZ space, stored as vec2)
     int trajIdx = 0;
     for (const auto& ts : schema.getTrajectorySamples())
     {
-        if (ts.positionWeight > 0.0f && trajectoryPositions)
+        if (ts.positionWeight > 0.0f)
         {
-            output[idx++] = trajectoryPositions[trajIdx].x;
-            output[idx++] = trajectoryPositions[trajIdx].y; // XZ stored as vec2
+            if (trajectoryPositions)
+            {
+                output[idx++] = trajectoryPositions[trajIdx].x;
+                output[idx++] = trajectoryPositions[trajIdx].y;
+            }
+            else
+            {
+                writeZeros(2);
+            }
         }
-        if (ts.directionWeight > 0.0f && trajectoryDirections)
+        if (ts.directionWeight > 0.0f)
         {
-            output[idx++] = trajectoryDirections[trajIdx].x;
-            output[idx++] = trajectoryDirections[trajIdx].y;
+            if (trajectoryDirections)
+            {
+                output[idx++] = trajectoryDirections[trajIdx].x;
+                output[idx++] = trajectoryDirections[trajIdx].y;
+            }
+            else
+            {
+                writeZeros(2);
+            }
         }
         ++trajIdx;
     }

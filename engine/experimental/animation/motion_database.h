@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Vestige
@@ -54,6 +55,7 @@ struct MotionSearchResult
     int clipIndex = -1;        ///< Source clip index
     float clipTime = 0.0f;     ///< Time within source clip
     bool mirrored = false;     ///< Whether the frame is mirrored
+    float currentFrameCost = 1e30f; ///< Cost of search()'s excludeFrame (the caller's current frame); 1e30 when none
 };
 
 /// @brief Preprocessed motion matching database.
@@ -101,6 +103,12 @@ public:
     /// @brief Gets the number of feature dimensions.
     int getFeatureCount() const;
 
+    /// @brief Whether two frames belong to the same clip on the same mirror
+    /// side: one stretch that plays straight through. A clip's mirrored
+    /// frames share its clip index, so the index alone does not say this.
+    /// False when either frame is out of range.
+    bool isSameClipAndSide(int frameA, int frameB) const;
+
     /// @brief Gets frame info for a given frame index.
     const FrameInfo& getFrameInfo(int frameIndex) const;
 
@@ -127,11 +135,21 @@ public:
     /// @param leftRightPairs Bone index pairs (left, right) for mirroring.
     void addMirroredFrames(const std::vector<std::pair<int, int>>& leftRightPairs);
 
+    /// @brief The bone pairs addMirroredFrames() was given (empty if none).
+    const std::vector<std::pair<int, int>>& getMirrorPairs() const;
+
+    /// @brief Mirrors a model-space pose across X = 0, swapping each
+    /// left/right bone pair: what addMirroredFrames() stores for a frame.
+    static void mirrorPose(SkeletonPose& pose,
+                           const std::vector<std::pair<int, int>>& leftRightPairs);
+
 private:
     void sampleClip(int clipIdx, const AnimClipEntry& entry,
                     const Skeleton& skeleton, float sampleRate);
     void extractFeatures();
     void buildSearchStructure();
+    /// Squared distance between a normalised, weighted query and a frame's row.
+    float rowCost(const float* query, int frameIndex) const;
 
     FeatureSchema m_schema;
     int m_numFeatures = 0;
@@ -140,6 +158,7 @@ private:
     std::vector<float> m_features;       ///< Row-major: numFrames × numFeatures
     std::vector<FrameInfo> m_frameInfo;
     std::vector<SkeletonPose> m_poses;
+    std::vector<std::pair<int, int>> m_mirrorPairs;
 
     // Normalization
     FeatureNormalizer m_normalizer;

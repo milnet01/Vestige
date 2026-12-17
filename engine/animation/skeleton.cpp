@@ -6,6 +6,7 @@
 #include "animation/skeleton.h"
 
 #include <cassert>
+#include <cmath>
 #include <vector>
 
 namespace Vestige
@@ -112,6 +113,34 @@ void Skeleton::buildUpdateOrder()
         }
     }
 #endif
+}
+
+void decomposeJointTransform(const glm::mat4& transform, glm::vec3& translation,
+                             glm::quat& rotation, glm::vec3& scale)
+{
+    translation = glm::vec3(transform[3]);
+    const glm::vec3 axisX(transform[0]);
+    const glm::vec3 axisY(transform[1]);
+    const glm::vec3 axisZ(transform[2]);
+    scale = glm::vec3(glm::length(axisX), glm::length(axisY), glm::length(axisZ));
+    if (glm::dot(glm::cross(axisX, axisY), axisZ) < 0.0f)
+    {
+        scale.x = -scale.x;
+    }
+
+    const auto safe = [](float s) { return std::abs(s) > 1e-8f ? s : 1e-8f; };
+    rotation = glm::normalize(glm::quat_cast(glm::mat3(axisX / safe(scale.x),
+                                                       axisY / safe(scale.y),
+                                                       axisZ / safe(scale.z))));
+}
+
+glm::quat jointRotation(const glm::mat4& transform)
+{
+    glm::vec3 translation;
+    glm::quat rotation;
+    glm::vec3 scale;
+    decomposeJointTransform(transform, translation, rotation, scale);
+    return rotation;
 }
 
 } // namespace Vestige

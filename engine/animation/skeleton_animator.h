@@ -12,6 +12,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -99,6 +100,11 @@ public:
     /// @brief Gets the active clip index (-1 if none).
     int getActiveClipIndex() const;
 
+    /// @brief Seeks the active clip to @a time seconds; the next update()
+    /// samples from there. Root motion restarts its baseline, so the jump
+    /// is not reported as travel.
+    void setCurrentTime(float time);
+
     // --- Crossfade Blending ---
 
     /// @brief Crossfade from the current clip to a new clip by name.
@@ -164,6 +170,20 @@ public:
     /// @brief Joint transforms in model space, as of the last pose computed.
     const std::vector<glm::mat4>& getJointGlobalTransforms() const { return m_globalTransforms; }
 
+    /// @brief Replaces the last pose's model-space joint transforms and
+    /// rebuilds the bone matrices from them, for a pass that edits the pose
+    /// in model space after update(). The local pose is untouched, so the
+    /// next update() samples afresh. Ignored unless @a globals holds one
+    /// transform per joint.
+    void setJointGlobalTransforms(const std::vector<glm::mat4>& globals);
+
+    /// @brief Changes each time the pose is recomputed from the local pose:
+    /// every computeBoneMatrices() call, which a playing update() makes once
+    /// (twice with IK), update(0) included. Unchanged while paused, stopped
+    /// or finished, and by setJointGlobalTransforms(), so a post-pass can
+    /// tell a fresh pose from one it has already edited.
+    uint64_t getPoseGeneration() const { return m_poseGeneration; }
+
     /// @brief Joint local rotations. IKComponent edits these, then asks for a recompute.
     std::vector<glm::quat>& getLocalRotations() { return m_localRotations; }
 private:
@@ -215,6 +235,7 @@ private:
 
     // Intermediate: global transform per joint (before inverse bind)
     std::vector<glm::mat4> m_globalTransforms;
+    uint64_t m_poseGeneration = 0;
 
     // Final output: jointGlobalTransform * inverseBindMatrix
     std::vector<glm::mat4> m_boneMatrices;

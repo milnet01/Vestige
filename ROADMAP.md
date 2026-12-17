@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1409 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1413 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -8966,6 +8966,15 @@ shipped that have no invocation path at all.
   Kind: chore.
   Source: claude-config-request-2026-12-07.
 
+- 📋 [3D_E-1410] **The run file's GPU-busy peak stays right when one of the engine's GPU contexts closes mid-run.**
+  Where: engine/profiler/machine_load.cpp, MachineLoadSampler::samplePeaks (readOwnGpuEngineNs).
+  What: own GPU time is the sum over the own DRM clients open now. When one of the engine's GPU contexts closes mid-window, the sum drops, the growth clamps to 0, and the window's whole device busy counts as other programs': a false high gpu_busy_pct.peak. A client whose fdinfo omits a zero engine line may also be missed. FrameLedger found and fixed both in its own helper (FLED-0133, 4d6fce2): own time is each own client's growth, never negative; a missing drm-engine-* line reads 0.
+  Fix: track per-client (drm-client-id) cumulative ns between readings and sum each client's non-negative growth.
+  Done when: a test feeding two fdinfo snapshots where one own client vanishes gives the right own share, red before the fix.
+  **Layman:** A frame log could wrongly say another program was busy on the graphics card when the engine itself closed something; this keeps the busy-machine flag honest.
+  Kind: fix.
+  Source: peer-frameledger-2026-12-17.
+
 ### Full-codebase review, 2026-12-03
 
 Every finding from the 2026-12-03 review (code, tests, delivery, readability,
@@ -14533,6 +14542,9 @@ until every batch is done.
     computed yet. Fix: Iterate skeleton.m_updateOrder (falling back to
     storage order when empty), as SkeletonAnimator::computeBoneMatrices
     does.
+  2026-12-17 batch 10 part 1: C-176, C-177, C-178, C-179, C-230, C-232
+  fixed, each with a test red before the fix. C-180 to C-183, C-229,
+  C-231 are in other parts.
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14600,6 +14612,8 @@ until every batch is done.
   - C-455 engine/experimental/animation/eye_controller.cpp:201 —
     setHorizontalLimit/setVerticalLimit accept 0 unchecked; Fix: Clamp
     the limits to a small positive minimum in the setters.
+  2026-12-17 batch 10 part 1: C-233, C-234 fixed, tests red before the
+  fix.
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14664,12 +14678,15 @@ until every batch is done.
   - C-682 — security hardening; fixed 2026-12-06 (git log --grep=C-682).
   - C-704 — security hardening; fixed 2026-12-06 (git log --grep=C-704).
   - C-705 — security hardening; fixed 2026-12-06 (git log --grep=C-705).
+  2026-12-17 batch 10 part 1: C-457, C-458, C-463, C-464 fixed, tests
+  red before the fix; C-462 fixed (no visible effect on glibc, so no
+  test).
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1279] **Review 2026-12-03: 2 small code findings in the experimental features (part 4 of 4).**
+- ✅ [3D_E-1279] **Review 2026-12-03: 2 small code findings in the experimental features (part 4 of 4).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-719 engine/experimental/animation/motion_matcher.cpp:128 —
@@ -14681,6 +14698,10 @@ until every batch is done.
     times inverse bind), while the database stores model-space joint
     transforms. Fix: Build the query from the animator's global joint
     transforms.
+  2026-12-17 batch 10 part 1: C-719 (same as C-177: the animator seeks
+  to the matched clip time; mirrored frames are played mirrored) and
+  C-720 (same as C-178: query built from joint global transforms) fixed,
+  tests red before the fix.
   **Layman:** Small code problems found in the experimental features, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -17214,6 +17235,8 @@ until every batch is done.
   - R-14-41 engine/experimental/animation/lip_sync.cpp:64 — Amplitude
     mode runs before the PLAYING check, so `pause()`/`stop()` do not
     affect it; Fix: One comment, or gate on state.
+  2026-12-17 batch 10 part 1: R-14-1 (one isSameClipAndSide helper at
+  every site) and R-14-38 (rootPosition now used: C-230) done.
   **Layman:** Small readability problems found in the experimental features, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -18949,6 +18972,36 @@ until every batch is done.
   Kind: fix.
   Source: batch-9-2026-12-15.
   Lanes: physics, editor, scene.
+
+- 📋 [3D_E-1411] **Motion matching stays right with root motion and foot IK on.**
+  Found in batch 10 part 1 (review lanes on 3D_E-1276/1279 fixes).
+  Where: engine/experimental/animation/motion_matcher.cpp (applyPoseCorrections, buildQueryVector, performSearch); engine/animation/skeleton_animator.cpp (extractRootMotion, IK in update()).
+  What: (1) with a root-motion mode other than IGNORE the animator zeroes the root's x/z and yaw but database poses keep them, so transition offsets carry the root's travel and turn, and the query yaw is always 0; (2) a mirrored match mirrors the pose but not the root motion the animator reports, so a mirrored left turn shows a right-turning pose while the entity turns left; (3) IK runs inside update(), before applyPoseCorrections, so a planted foot is mirrored to the other side and shifted by the offsets.
+  Fix: work in root-relative space for offsets and query when root motion is extracted; mirror the extracted root delta on mirrored frames; run IK after the corrections (or give the animator a post-pose hook).
+  Done when: tests with root motion IN_PLACE, a mirrored turn and an IK target each fail before and pass after. Do with or before 3D_E-1248.
+  **Layman:** Motion matching could put a character in the wrong pose once it moves the character itself or plants its feet; nobody is affected until motion matching is switched on.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1412] **A joint the new clip does not animate returns to its bind pose after playIndex.**
+  Found in batch 10 part 1 (a motion-matching test hit it; not yet confirmed as a bug).
+  Where: engine/animation/skeleton_animator.cpp, playIndex / sampling of joints with no channel in the active clip.
+  What: after playIndex, a joint the new clip has no channel for keeps the previous clip's local pose instead of its bind pose.
+  Fix: on a clip change, reset local transforms of joints the new clip does not animate to their bind pose (or decide and document that holding is intended).
+  Done when: a test playing clip A (animates joint J) then clip B (does not) shows J at bind pose, red before the fix.
+  **Layman:** After switching animations, a bone the new animation does not move may stay frozen in the old animation’s pose.
+  Kind: fix.
+  Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1413] **Motion matching tracks the playing frame across a clip loop and gives frame 0 a velocity.**
+  Found in batch 10 part 1.
+  Where: engine/experimental/animation/motion_matcher.cpp advanceCurrentFrame; motion_database.cpp velocity sampling.
+  What: at a clip's end the tracked frame holds at the last frame while a looping animator wraps to the start, so the gate scores a frame that is no longer playing; frame 0's velocity is zero (backward difference), so a transition out of frame 0 carries no velocity.
+  Fix: wrap the tracked frame when the animator loops the clip; use a forward difference (or the loop's previous frame) for frame 0.
+  Done when: tests for each fail before and pass after.
+  **Layman:** Small accuracy gaps in motion matching at the start and end of each animation; nobody is affected until it is switched on.
+  Kind: fix.
+  Source: full-review-2026-12-03.
 
 ## 0.3.0 — An editor a builder can use
 

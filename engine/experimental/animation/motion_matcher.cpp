@@ -7,6 +7,9 @@
 #include "experimental/animation/motion_matcher.h"
 #include "animation/skeleton_animator.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -22,6 +25,10 @@ void MotionMatcher::setDatabase(std::shared_ptr<MotionDatabase> db)
 
 void MotionMatcher::setAnimator(SkeletonAnimator* animator)
 {
+    if (animator != m_animator)
+    {
+        m_correctedGeneration = 0;
+    }
     m_animator = animator;
 }
 
@@ -34,11 +41,11 @@ void MotionMatcher::update(const glm::vec2& inputDir, float inputSpeed,
     // Update trajectory prediction
     m_trajectoryPredictor.update(inputDir, inputSpeed, cameraYaw, dt);
 
-    // Update inertialization decay
-    m_inertialization.update(dt);
-
-    // Advance current frame time
+    // Advance current frame time. Run before the animator's update(), so the
+    // tracked time is the instant of the pose last shown, which is also where
+    // the blend clock stands until the decay below.
     m_currentFrameTime += dt;
+    m_timeSinceTransition += dt;
     ++m_framesSinceTransition;
 
     // Check if it's time to search
@@ -48,6 +55,11 @@ void MotionMatcher::update(const glm::vec2& inputDir, float inputSpeed,
         m_searchAccumulator -= m_searchInterval;
         performSearch();
     }
+
+    // Decay the blend to this frame's instant, after any transition: the
+    // offset a transition records is at the last shown instant, and the
+    // animator's update() shows the destination dt later.
+    m_inertialization.update(dt);
 }
 
 void MotionMatcher::performSearch()
@@ -55,6 +67,12 @@ void MotionMatcher::performSearch()
     int numFeatures = m_database->getFeatureCount();
     if (numFeatures <= 0)
         return;
+
+    // Advance the tracked frame by the time played since the last search
+    // first, so the search excludes, and the gate scores, the frame playing
+    // now. The tracked frame holds at the end of a clip, so it lags an
+    // animator that loops the clip.
+    advanceCurrentFrame();
 
     // Reuse query vector across searches to avoid per-search allocation
     m_queryBuffer.resize(static_cast<size_t>(numFeatures));
@@ -92,16 +110,17 @@ void MotionMatcher::performSearch()
     }
     else
     {
-        // Transition if the best match is far from current playback
-        // and the cost improvement justifies the switch
-        int frameDist = std::abs(result.frameIndex - m_currentFrame);
-        bool differentClip = result.clipIndex !=
-            m_database->getFrameInfo(m_currentFrame).clipIndex;
+        // Transition to a match away from current playback when it beats the
+        // current frame by the threshold, or when a second has passed
+        // without one.
+        const int frameDist = std::abs(result.frameIndex - m_currentFrame);
+        const bool otherStretch = !m_database->isSameClipAndSide(result.frameIndex, m_currentFrame);
 
-        if (differentClip || frameDist > excludeRadius)
+        if (otherStretch || frameDist > excludeRadius)
         {
-            if (result.cost < m_transitionCostThreshold ||
-                m_framesSinceTransition > static_cast<int>(dbSampleRate)) // Force re-evaluation after 1 second
+            const float improvement = result.currentFrameCost - result.cost;
+            if (improvement > m_transitionCostThreshold ||
+                m_timeSinceTransition >= kForcedReevaluationSeconds)
             {
                 shouldTransition = true;
             }
@@ -110,73 +129,83 @@ void MotionMatcher::performSearch()
 
     if (shouldTransition)
     {
-        // Record inertialization offsets before switching
+        // Blend from the pose as shown: the tracked playback time, plus the
+        // offset (and its rate) of any blend still decaying, which start()
+        // replaces.
         if (m_currentFrame >= 0 && m_animator->hasBones())
         {
-            const auto& srcPose = m_database->getPose(m_currentFrame);
-            const auto& dstPose = m_database->getPose(result.frameIndex);
-
-            m_inertialization.start(
-                srcPose.positions, srcPose.rotations, srcPose.velocities,
-                dstPose.positions, dstPose.rotations, dstPose.velocities,
-                m_inertializationHalflife);
+            sampleTrackedPose(m_sourcePose);
+            m_inertialization.apply(m_sourcePose);
+            m_inertialization.start(m_sourcePose,
+                                    m_database->getPose(result.frameIndex),
+                                    m_inertializationHalflife);
         }
 
-        // Switch the animator to the new clip/time
+        // Play the matched clip from the matched time. A mirrored match plays
+        // its clip as authored; applyPoseCorrections() mirrors the pose.
         if (result.clipIndex >= 0 && result.clipIndex < m_animator->getClipCount())
         {
             m_animator->playIndex(result.clipIndex);
+            m_animator->setCurrentTime(result.clipTime);
         }
 
         m_currentFrame = result.frameIndex;
         m_currentFrameTime = 0.0f;
         m_framesSinceTransition = 0;
+        m_timeSinceTransition = 0.0f;
     }
-    else
+}
+
+void MotionMatcher::advanceCurrentFrame()
+{
+    if (m_currentFrame < 0)
+        return;
+
+    const float sampleRate = m_database->getSampleRate();
+    const int frameAdvance = static_cast<int>(m_currentFrameTime * sampleRate);
+    if (frameAdvance <= 0)
+        return;
+
+    // Frames run in stretches of one clip on one mirror side (a clip's
+    // mirrored copy follows all plain frames). Advance within the stretch,
+    // stopping at its last frame.
+    const int target = std::min(m_currentFrame + frameAdvance,
+                                m_database->getFrameCount() - 1);
+    int frame = m_currentFrame;
+    while (frame < target && m_database->isSameClipAndSide(frame + 1, m_currentFrame))
     {
-        // Advance current frame estimate based on elapsed time
-        const float sampleRate = m_database->getSampleRate();
-        int frameAdvance = static_cast<int>(m_currentFrameTime * sampleRate);
-        if (frameAdvance > 0 && m_currentFrame >= 0)
+        ++frame;
+    }
+    m_currentFrame = frame;
+    m_currentFrameTime -= static_cast<float>(frameAdvance) / sampleRate;
+}
+
+void MotionMatcher::sampleTrackedPose(SkeletonPose& pose) const
+{
+    pose = m_database->getPose(m_currentFrame);
+
+    // Between the tracked frame and the next one in its stretch.
+    const float fraction = glm::clamp(m_currentFrameTime * m_database->getSampleRate(), 0.0f, 1.0f);
+    const int next = m_currentFrame + 1;
+    if (fraction <= 0.0f || !m_database->isSameClipAndSide(next, m_currentFrame))
+        return;
+
+    const SkeletonPose& later = m_database->getPose(next);
+    const auto mix = [fraction](std::vector<glm::vec3>& values, const std::vector<glm::vec3>& to)
+    {
+        const size_t count = std::min(values.size(), to.size());
+        for (size_t i = 0; i < count; ++i)
         {
-            int newFrame = m_currentFrame + frameAdvance;
-            if (newFrame < m_database->getFrameCount())
-            {
-                // Only advance if still in the same clip — validate that
-                // every frame in [m_currentFrame+1 .. newFrame] belongs to
-                // the same clip, not just the endpoint.  Because frames are
-                // stored contiguously per clip, it is sufficient to check
-                // the endpoint: if it is still in the same clip, so are all
-                // intermediate frames.  However, we must also verify that
-                // newFrame does not exceed the clip's last frame to avoid
-                // running past the clip boundary into the next clip's range.
-                int currentClip = m_database->getFrameInfo(m_currentFrame).clipIndex;
-                if (m_database->getFrameInfo(newFrame).clipIndex == currentClip)
-                {
-                    m_currentFrame = newFrame;
-                    m_currentFrameTime -= static_cast<float>(frameAdvance) / sampleRate;
-                }
-                else
-                {
-                    // newFrame crossed into a different clip. Clamp to the
-                    // last frame that still belongs to the current clip by
-                    // scanning backwards from newFrame-1.
-                    int clampedFrame = newFrame - 1;
-                    while (clampedFrame > m_currentFrame &&
-                           m_database->getFrameInfo(clampedFrame).clipIndex != currentClip)
-                    {
-                        --clampedFrame;
-                    }
-                    if (clampedFrame > m_currentFrame &&
-                        m_database->getFrameInfo(clampedFrame).clipIndex == currentClip)
-                    {
-                        m_currentFrame = clampedFrame;
-                    }
-                    // Consumed the accumulated time regardless of clamping
-                    m_currentFrameTime -= static_cast<float>(frameAdvance) / sampleRate;
-                }
-            }
+            values[i] = glm::mix(values[i], to[i], fraction);
         }
+    };
+    mix(pose.positions, later.positions);
+    mix(pose.velocities, later.velocities);
+    mix(pose.angularVelocities, later.angularVelocities);
+    const size_t count = std::min(pose.rotations.size(), later.rotations.size());
+    for (size_t i = 0; i < count; ++i)
+    {
+        pose.rotations[i] = glm::slerp(pose.rotations[i], later.rotations[i], fraction);
     }
 }
 
@@ -188,8 +217,10 @@ void MotionMatcher::buildQueryVector(float* query) const
     SkeletonPose currentPose;
     if (m_animator->hasBones())
     {
-        const auto& boneMatrices = m_animator->getBoneMatrices();
-        int boneCount = static_cast<int>(boneMatrices.size());
+        // Model-space joint transforms, as the database stores them (the bone
+        // matrices would also carry each joint's inverse bind).
+        const auto& jointTransforms = m_animator->getJointGlobalTransforms();
+        int boneCount = static_cast<int>(jointTransforms.size());
 
         currentPose.positions.resize(static_cast<size_t>(boneCount));
         currentPose.rotations.resize(static_cast<size_t>(boneCount));
@@ -198,8 +229,8 @@ void MotionMatcher::buildQueryVector(float* query) const
         for (int i = 0; i < boneCount; ++i)
         {
             size_t si = static_cast<size_t>(i);
-            currentPose.positions[si] = glm::vec3(boneMatrices[si][3]);
-            currentPose.rotations[si] = glm::quat_cast(boneMatrices[si]);
+            currentPose.positions[si] = glm::vec3(jointTransforms[si][3]);
+            currentPose.rotations[si] = jointRotation(jointTransforms[si]);
         }
 
         // Estimate velocities from the database if we have a current frame
@@ -230,8 +261,7 @@ void MotionMatcher::buildQueryVector(float* query) const
     if (!currentPose.positions.empty())
     {
         rootPos = currentPose.positions[0];
-        glm::vec3 forward = currentPose.rotations[0] * glm::vec3(0.0f, 0.0f, -1.0f);
-        rootRotY = std::atan2(forward.x, -forward.z);
+        rootRotY = FeatureExtractor::rootYaw(currentPose.rotations[0]);
     }
 
     // Phase 10.9 A3: rotate trajectory features into root-relative model
@@ -331,6 +361,69 @@ float MotionMatcher::getLastMatchClipTime() const
 float MotionMatcher::getSearchTimeMicros() const
 {
     return m_searchTimeMicros;
+}
+
+int MotionMatcher::getCurrentFrame() const
+{
+    return m_currentFrame;
+}
+
+void MotionMatcher::applyPoseCorrections()
+{
+    if (!isActive() || !m_animator->hasBones() || m_currentFrame < 0)
+        return;
+
+    // The animator recomputes its pose on every playing update(), update(0)
+    // included, but not while paused, stopped or finished; a pose this pass
+    // already corrected must not be mirrored or offset twice.
+    const uint64_t generation = m_animator->getPoseGeneration();
+    if (generation == m_correctedGeneration)
+        return;
+
+    const bool mirrored = m_database->getFrameInfo(m_currentFrame).mirrored;
+    if (!mirrored && !m_inertialization.isActive())
+        return;
+
+    // Split each joint's model-space transform into position, rotation and
+    // scale: the form of the database's poses and the transition offsets.
+    const auto& globals = m_animator->getJointGlobalTransforms();
+    const size_t count = globals.size();
+    m_correctedPose.positions.resize(count);
+    m_correctedPose.rotations.resize(count);
+    m_correctedScales.resize(count);
+    for (size_t i = 0; i < count; ++i)
+    {
+        decomposeJointTransform(globals[i], m_correctedPose.positions[i],
+                                m_correctedPose.rotations[i], m_correctedScales[i]);
+    }
+
+    if (mirrored)
+    {
+        // Root motion the animator extracted this frame is not mirrored.
+        const auto& pairs = m_database->getMirrorPairs();
+        MotionDatabase::mirrorPose(m_correctedPose, pairs);
+        for (const auto& pair : pairs)
+        {
+            const size_t left = static_cast<size_t>(pair.first);
+            const size_t right = static_cast<size_t>(pair.second);
+            if (pair.first >= 0 && pair.second >= 0 && left < count && right < count)
+            {
+                std::swap(m_correctedScales[left], m_correctedScales[right]);
+            }
+        }
+    }
+
+    m_inertialization.apply(m_correctedPose.positions, m_correctedPose.rotations);
+
+    m_correctedGlobals.resize(count);
+    for (size_t i = 0; i < count; ++i)
+    {
+        m_correctedGlobals[i] = glm::translate(glm::mat4(1.0f), m_correctedPose.positions[i])
+                              * glm::mat4_cast(m_correctedPose.rotations[i])
+                              * glm::scale(glm::mat4(1.0f), m_correctedScales[i]);
+    }
+    m_animator->setJointGlobalTransforms(m_correctedGlobals);
+    m_correctedGeneration = generation;
 }
 
 int MotionMatcher::getFramesSinceTransition() const

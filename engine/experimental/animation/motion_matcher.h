@@ -24,9 +24,11 @@ class SkeletonAnimator;
 /// animation frame.
 ///
 /// Usage:
-///   1. Build a MotionDatabase from clips
+///   1. Build a MotionDatabase from clips; the animator holds the same clips
+///      at the same indices
 ///   2. Set the database and animator
-///   3. Call update() each frame with player input
+///   3. Each frame, call update() with player input before the animator's
+///      update(), then applyPoseCorrections() after it
 class MotionMatcher
 {
 public:
@@ -44,6 +46,12 @@ public:
     void update(const glm::vec2& inputDir, float inputSpeed,
                 float cameraYaw, float dt);
 
+    /// @brief Applies the match to the animator's pose: mirrors it when the
+    /// matched frame is a mirrored one, and blends in the transition offset.
+    /// Call once per frame after the animator's update(); a call that finds
+    /// no new animator pose (paused, stopped, finished) changes nothing.
+    void applyPoseCorrections();
+
     /// @brief Gets the trajectory predictor for external configuration.
     TrajectoryPredictor& getTrajectoryPredictor();
 
@@ -55,7 +63,8 @@ public:
     /// @brief Sets how often the search runs (default 0.1s = 10 Hz).
     void setSearchInterval(float seconds);
 
-    /// @brief Sets the cost threshold for triggering a transition (default 0.02).
+    /// @brief Sets how far below the current frame's cost a match must be to
+    /// trigger a transition (default 0.02).
     void setTransitionCost(float threshold);
 
     /// @brief Sets the inertialization decay halflife (default 0.1s).
@@ -84,6 +93,9 @@ public:
     /// @brief Gets the wall time of the last search in microseconds.
     float getSearchTimeMicros() const;
 
+    /// @brief Database frame the matcher tracks as playing (-1 before the first match).
+    int getCurrentFrame() const;
+
     /// @brief Gets the number of frames since the last transition.
     int getFramesSinceTransition() const;
 
@@ -106,7 +118,14 @@ public:
 
 private:
     void performSearch();
+    void advanceCurrentFrame();
     void buildQueryVector(float* query) const;
+
+    void sampleTrackedPose(SkeletonPose& pose) const;
+
+    /// After this long without a transition, a search switches to its best
+    /// match away from the current frame even when that scores worse.
+    static constexpr float kForcedReevaluationSeconds = 1.0f;
 
     std::shared_ptr<MotionDatabase> m_database;
     SkeletonAnimator* m_animator = nullptr;
@@ -134,9 +153,17 @@ private:
     float m_lastMatchClipTime = 0.0f;
     float m_searchTimeMicros = 0.0f;
     int m_framesSinceTransition = 0;
+    float m_timeSinceTransition = 0.0f;
 
     // Reusable query buffer (avoids per-search heap allocation)
     std::vector<float> m_queryBuffer;
+
+    // Reusable buffers for applyPoseCorrections() and transitions
+    SkeletonPose m_correctedPose;
+    SkeletonPose m_sourcePose;
+    uint64_t m_correctedGeneration = 0; ///< Animator pose generation last corrected (0 = none)
+    std::vector<glm::vec3> m_correctedScales;
+    std::vector<glm::mat4> m_correctedGlobals;
 };
 
 } // namespace Vestige

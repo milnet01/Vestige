@@ -438,13 +438,9 @@ void SkeletonAnimator::initializeBuffers()
     // Initialize from bind pose
     for (size_t i = 0; i < count; ++i)
     {
-        const auto& joint = m_skeleton->m_joints[i];
-        m_localTranslations[i] = glm::vec3(joint.localBindTransform[3]);
-        m_localRotations[i] = glm::quat_cast(joint.localBindTransform);
-        m_localScales[i] = glm::vec3(
-            glm::length(glm::vec3(joint.localBindTransform[0])),
-            glm::length(glm::vec3(joint.localBindTransform[1])),
-            glm::length(glm::vec3(joint.localBindTransform[2])));
+        // quat_cast of a scaled or reflected matrix is not its rotation.
+        decomposeJointTransform(m_skeleton->m_joints[i].localBindTransform,
+                                m_localTranslations[i], m_localRotations[i], m_localScales[i]);
     }
 }
 
@@ -488,6 +484,7 @@ void SkeletonAnimator::computeBoneMatrices()
         m_boneMatrices[idx] = m_globalTransforms[idx]
                             * m_skeleton->m_joints[idx].inverseBindMatrix;
     }
+    ++m_poseGeneration;
 }
 
 // ---------------------------------------------------------------------------
@@ -651,6 +648,12 @@ float SkeletonAnimator::getCurrentTime() const
     return m_currentTime;
 }
 
+void SkeletonAnimator::setCurrentTime(float time)
+{
+    m_currentTime = time;
+    m_rootMotionInitialized = false;
+}
+
 int SkeletonAnimator::getActiveClipIndex() const
 {
     return m_activeClipIndex;
@@ -762,6 +765,20 @@ glm::quat SkeletonAnimator::getRootMotionDeltaRotation() const
 const std::vector<glm::mat4>& SkeletonAnimator::getBoneMatrices() const
 {
     return m_boneMatrices;
+}
+
+void SkeletonAnimator::setJointGlobalTransforms(const std::vector<glm::mat4>& globals)
+{
+    if (!m_skeleton || globals.size() != m_globalTransforms.size()
+        || globals.size() != m_skeleton->m_joints.size())
+    {
+        return;
+    }
+    m_globalTransforms = globals;
+    for (size_t i = 0; i < globals.size(); ++i)
+    {
+        m_boneMatrices[i] = globals[i] * m_skeleton->m_joints[i].inverseBindMatrix;
+    }
 }
 
 const std::vector<glm::mat4>& SkeletonAnimator::getPrevBoneMatrices() const

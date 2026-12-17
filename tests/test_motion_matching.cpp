@@ -14,11 +14,17 @@
 #include "experimental/animation/mirror_generator.h"
 #include "animation/skeleton.h"
 #include "animation/animation_clip.h"
+#include "animation/skeleton_animator.h"
 
 #include <gtest/gtest.h>
 
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <cmath>
 #include <memory>
+#include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -1073,4 +1079,849 @@ TEST(MotionMatchingIntegration, TrajectoryToDatabaseSearch)
     auto result = db.search(query.data());
     EXPECT_GE(result.frameIndex, 0);
     EXPECT_LT(result.cost, 1e10f);
+}
+
+// ---------------------------------------------------------------------------
+// Review 2026-12-03 batch 10: motion matching correctness
+// ---------------------------------------------------------------------------
+
+// Every frame of this clip is a distinct pose: the root walks along +Z at
+// 1.75 m/s and the left foot slides forward relative to it, while the right
+// foot holds its bind pose. Left and right differ, so no plain frame matches a
+// mirrored one. Every joint has a channel: a joint without one keeps whatever
+// clip the animator played before.
+static std::shared_ptr<AnimationClip> createRampClip(float duration)
+{
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = "Ramp";
+    clip->m_duration = duration;
+
+    AnimationChannel root;
+    root.jointIndex = 0;
+    root.targetPath = AnimTargetPath::TRANSLATION;
+    root.interpolation = AnimInterpolation::LINEAR;
+    AnimationChannel left;
+    left.jointIndex = 1;
+    left.targetPath = AnimTargetPath::TRANSLATION;
+    left.interpolation = AnimInterpolation::LINEAR;
+    AnimationChannel right;
+    right.jointIndex = 2;
+    right.targetPath = AnimTargetPath::TRANSLATION;
+    right.interpolation = AnimInterpolation::LINEAR;
+
+    const int numKeys = static_cast<int>(duration * 30.0f) + 1;
+    for (int i = 0; i < numKeys; ++i)
+    {
+        const float t = static_cast<float>(i) / 30.0f;
+        root.timestamps.push_back(t);
+        root.values.insert(root.values.end(), {0.0f, 1.0f, 1.75f * t});
+        left.timestamps.push_back(t);
+        left.values.insert(left.values.end(), {-0.2f, -1.0f, -0.3f + 0.4f * t});
+        right.timestamps.push_back(t);
+        right.values.insert(right.values.end(), {0.2f, -1.0f, 0.0f});
+    }
+    clip->m_channels.push_back(std::move(root));
+    clip->m_channels.push_back(std::move(left));
+    clip->m_channels.push_back(std::move(right));
+    return clip;
+}
+
+// The clip's mirror image across X = 0 with joints 1 and 2 swapped: what
+// MotionDatabase::addMirroredFrames({{1, 2}}) stores for it. Translation
+// channels only.
+static std::shared_ptr<AnimationClip> createMirroredClip(const AnimationClip& source)
+{
+    auto clip = std::make_shared<AnimationClip>(source);
+    clip->m_name = source.m_name + "Mirrored";
+    for (auto& channel : clip->m_channels)
+    {
+        EXPECT_EQ(channel.targetPath, AnimTargetPath::TRANSLATION);
+        if (channel.jointIndex == 1)
+        {
+            channel.jointIndex = 2;
+        }
+        else if (channel.jointIndex == 2)
+        {
+            channel.jointIndex = 1;
+        }
+        for (size_t k = 0; k < channel.values.size(); k += 3)
+        {
+            channel.values[k] = -channel.values[k];
+        }
+    }
+    return clip;
+}
+
+// The clip turned about +Y by @a angle: root travel rotated, and the root
+// given that heading.
+static std::shared_ptr<AnimationClip> createTurnedClip(const AnimationClip& source, float angle)
+{
+    auto clip = std::make_shared<AnimationClip>(source);
+    const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0, 1, 0));
+    for (auto& channel : clip->m_channels)
+    {
+        if (channel.jointIndex != 0)
+        {
+            continue;
+        }
+        for (size_t k = 0; k < channel.values.size(); k += 3)
+        {
+            const glm::vec3 p = glm::vec3(turn * glm::vec4(channel.values[k],
+                                                           channel.values[k + 1],
+                                                           channel.values[k + 2], 1.0f));
+            channel.values[k] = p.x;
+            channel.values[k + 1] = p.y;
+            channel.values[k + 2] = p.z;
+        }
+    }
+    AnimationChannel heading;
+    heading.jointIndex = 0;
+    heading.targetPath = AnimTargetPath::ROTATION;
+    heading.interpolation = AnimInterpolation::LINEAR;
+    const glm::quat q = glm::angleAxis(angle, glm::vec3(0, 1, 0));
+    for (float t : {0.0f, source.m_duration})
+    {
+        heading.timestamps.push_back(t);
+        heading.values.insert(heading.values.end(), {q.x, q.y, q.z, q.w});
+    }
+    clip->m_channels.push_back(std::move(heading));
+    return clip;
+}
+
+static FeatureSchema footPositionSchema()
+{
+    FeatureSchema schema;
+    schema.addBoneFeature({1, true, false, 1.0f});
+    schema.addBoneFeature({2, true, false, 1.0f});
+    return schema;
+}
+
+static std::shared_ptr<MotionDatabase> buildRampDatabase(const Skeleton& skeleton,
+                                                         float duration, bool mirrored)
+{
+    auto db = std::make_shared<MotionDatabase>();
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = createRampClip(duration);
+    db->build(footPositionSchema(), clips, skeleton, 30.0f);
+    if (mirrored)
+    {
+        db->addMirroredFrames({{1, 2}});
+    }
+    return db;
+}
+
+// Poses the animator at a clip time without advancing it.
+static void poseAt(SkeletonAnimator& animator, int clipIndex, float time)
+{
+    animator.playIndex(clipIndex);
+    animator.setCurrentTime(time);
+    animator.update(0.0f);
+}
+
+static void expectPositionsNear(const std::vector<glm::mat4>& globals,
+                                const std::vector<glm::vec3>& expected, float tolerance)
+{
+    ASSERT_EQ(globals.size(), expected.size());
+    for (size_t j = 0; j < expected.size(); ++j)
+    {
+        EXPECT_NEAR(globals[j][3].x, expected[j].x, tolerance) << "joint " << j;
+        EXPECT_NEAR(globals[j][3].y, expected[j].y, tolerance) << "joint " << j;
+        EXPECT_NEAR(globals[j][3].z, expected[j].z, tolerance) << "joint " << j;
+    }
+}
+
+static const glm::vec2 kNoInput(0.0f);
+
+// Joint positions half way between a frame and the next: where playback is
+// one 1/60 s update after a 30 Hz frame was matched.
+static std::vector<glm::vec3> positionsHalfAFrameOn(const MotionDatabase& db, int frame)
+{
+    std::vector<glm::vec3> positions = db.getPose(frame).positions;
+    const auto& next = db.getPose(frame + 1).positions;
+    for (size_t j = 0; j < positions.size(); ++j)
+    {
+        positions[j] = glm::mix(positions[j], next[j], 0.5f);
+    }
+    return positions;
+}
+
+// C-176: the same walk heading down +Z and turned a quarter about Y must give
+// the same trajectory and velocity features, which are root-relative.
+TEST_F(MotionDatabaseFixtureTest, FeaturesDoNotDependOnHeading_C176)
+{
+    FeatureSchema schema;
+    schema.addBoneFeature({0, false, true, 1.0f});  // root velocity
+    schema.addTrajectorySample({0.33f, 1.0f, 1.0f});
+    auto straight = createRampClip(2.0f);
+    std::vector<AnimClipEntry> clips(2);
+    clips[0].clip = straight;
+    clips[1].clip = createTurnedClip(*straight, glm::half_pi<float>());
+    db.build(schema, clips, *skeleton, 30.0f);
+    const int perClip = db.getFrameCount() / 2;
+    ASSERT_EQ(db.getFeatureCount(), 7);
+
+    for (int f : {5, 20})
+    {
+        const float* a = db.getFeatures(f);
+        const float* b = db.getFeatures(f + perClip);
+        for (int d = 0; d < 7; ++d)
+        {
+            EXPECT_NEAR(a[d], b[d], 1e-3f) << "frame " << f << " feature " << d;
+        }
+    }
+}
+
+// C-230: bone positions are taken relative to the root, so moving the whole
+// pose leaves them unchanged.
+TEST(FeatureExtractorTest, BonePositionsAreRootRelative_C230)
+{
+    FeatureSchema schema;
+    schema.addBoneFeature({1, true, false, 1.0f});
+    SkeletonPose here;
+    here.positions = {glm::vec3(0, 1, 0), glm::vec3(-0.2f, 0.1f, 0.3f)};
+    const glm::vec3 shift(5.0f, 0.0f, -3.0f);
+    SkeletonPose there;
+    there.positions = {here.positions[0] + shift, here.positions[1] + shift};
+
+    float a[3];
+    float b[3];
+    FeatureExtractor::extract(schema, here, here.positions[0], 0.0f, nullptr, nullptr, a);
+    FeatureExtractor::extract(schema, there, there.positions[0], 0.0f, nullptr, nullptr, b);
+    EXPECT_NEAR(a[0], -0.2f, 1e-5f);
+    EXPECT_NEAR(a[1], -0.9f, 1e-5f);
+    EXPECT_NEAR(a[2], 0.3f, 1e-5f);
+    for (int d = 0; d < 3; ++d)
+    {
+        EXPECT_NEAR(a[d], b[d], 1e-5f) << "feature " << d;
+    }
+}
+
+// C-457: a bone feature the pose cannot supply still takes its slots (as
+// zeros), so the features after it stay where getDimensionCount puts them.
+TEST(FeatureExtractorTest, SkippedBoneFeaturesKeepTheirSlots_C457)
+{
+    FeatureSchema schema;
+    schema.addBoneFeature({-1, true, true, 1.0f});  // no bone
+    schema.addBoneFeature({7, true, true, 1.0f});   // a bone the pose lacks
+    schema.addTrajectorySample({0.5f, 1.0f, 1.0f});
+    ASSERT_EQ(schema.getDimensionCount(), 16);
+
+    SkeletonPose pose;
+    pose.positions = {glm::vec3(0, 1, 0)};
+    pose.velocities = {glm::vec3(0.0f)};
+    const glm::vec2 trajPos(1.5f, -2.5f);
+    const glm::vec2 trajDir(0.0f, -1.0f);
+    std::vector<float> out(16, std::nanf(""));
+    FeatureExtractor::extract(schema, pose, pose.positions[0], 0.0f, &trajPos, &trajDir, out.data());
+
+    for (int d = 0; d < 12; ++d)
+    {
+        EXPECT_EQ(out[static_cast<size_t>(d)], 0.0f) << "slot " << d;
+    }
+    EXPECT_FLOAT_EQ(out[12], 1.5f);
+    EXPECT_FLOAT_EQ(out[13], -2.5f);
+    EXPECT_FLOAT_EQ(out[14], 0.0f);
+    EXPECT_FLOAT_EQ(out[15], -1.0f);
+}
+
+// C-232: a skeleton stored child-before-parent (as a glTF file may be) is
+// sampled parent-first, through Skeleton::m_updateOrder.
+TEST(MotionDatabaseTest, SamplesJointsParentFirst_C232)
+{
+    auto skeleton = std::make_shared<Skeleton>();
+    skeleton->m_joints.resize(3);
+    skeleton->m_joints[0].name = "LeftFoot";
+    skeleton->m_joints[0].parentIndex = 1;
+    skeleton->m_joints[0].localBindTransform[3] = glm::vec4(-0.2f, -1.0f, 0.0f, 1.0f);
+    skeleton->m_joints[1].name = "Hips";
+    skeleton->m_joints[1].parentIndex = -1;
+    skeleton->m_joints[1].localBindTransform[3] = glm::vec4(0.0f, 1.0f, 0.0f, 1.0f);
+    skeleton->m_joints[2].name = "RightFoot";
+    skeleton->m_joints[2].parentIndex = 1;
+    skeleton->m_joints[2].localBindTransform[3] = glm::vec4(0.2f, -1.0f, 0.0f, 1.0f);
+    skeleton->m_rootJoints = {1};
+    skeleton->buildUpdateOrder();
+
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = "Walk";
+    clip->m_duration = 1.0f;
+    AnimationChannel root;
+    root.jointIndex = 1;
+    root.targetPath = AnimTargetPath::TRANSLATION;
+    root.interpolation = AnimInterpolation::LINEAR;
+    root.timestamps = {0.0f, 1.0f};
+    root.values = {0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.75f};
+    clip->m_channels.push_back(root);
+
+    FeatureSchema schema;
+    schema.addBoneFeature({1, false, true, 1.0f});
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = clip;
+    MotionDatabase db;
+    db.build(schema, clips, *skeleton, 30.0f);
+    ASSERT_GT(db.getFrameCount(), 15);
+
+    const auto& pose = db.getPose(15);
+    const glm::vec3 hips = pose.positions[1];
+    EXPECT_NEAR(hips.z, 1.75f * db.getFrameInfo(15).clipTime, 1e-3f);
+    EXPECT_NEAR(pose.positions[0].x, hips.x - 0.2f, 1e-4f);
+    EXPECT_NEAR(pose.positions[0].y, hips.y - 1.0f, 1e-4f);
+    EXPECT_NEAR(pose.positions[0].z, hips.z, 1e-4f);
+}
+
+// C-233: a look-ahead past the clip's end reads the clip's last frame on the
+// same mirror side, not the current frame (which would read as standing still).
+TEST_F(MotionDatabaseFixtureTest, LookAheadPastClipEndClampsToLastFrame_C233)
+{
+    FeatureSchema schema;
+    schema.addTrajectorySample({1.0f, 1.0f, 0.0f});  // future position only
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = createRampClip(2.0f);
+    db.build(schema, clips, *skeleton, 30.0f);
+    const int plainCount = db.getFrameCount();
+    db.addMirroredFrames({{1, 2}});
+    ASSERT_EQ(db.getFeatureCount(), 2);
+
+    const int f = plainCount - 11;  // one second ahead is past the end
+    const float expectedZ = db.getPose(plainCount - 1).positions[0].z
+                          - db.getPose(f).positions[0].z;
+    ASSERT_GT(expectedZ, 0.5f);
+    for (int frame : {f, f + plainCount})
+    {
+        std::vector<float> raw(db.getFeatures(frame), db.getFeatures(frame) + 2);
+        db.getNormalizer().denormalize(raw.data(), 2);
+        EXPECT_NEAR(raw[0], 0.0f, 1e-4f) << "frame " << frame;
+        EXPECT_NEAR(raw[1], expectedZ, 1e-3f) << "frame " << frame;
+    }
+}
+
+// C-458: poses carry each joint's angular velocity, mirrored with the pose.
+TEST_F(MotionDatabaseFixtureTest, PosesCarryAngularVelocity_C458)
+{
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = "Turn";
+    clip->m_duration = 1.0f;
+    AnimationChannel turn;
+    turn.jointIndex = 0;
+    turn.targetPath = AnimTargetPath::ROTATION;
+    turn.interpolation = AnimInterpolation::LINEAR;
+    for (int i = 0; i <= 30; ++i)
+    {
+        const float t = static_cast<float>(i) / 30.0f;
+        const glm::quat q = glm::angleAxis(t, glm::vec3(0, 1, 0));  // 1 rad/s
+        turn.timestamps.push_back(t);
+        turn.values.insert(turn.values.end(), {q.x, q.y, q.z, q.w});
+    }
+    clip->m_channels.push_back(turn);
+
+    FeatureSchema schema;
+    schema.addBoneFeature({0, false, true, 1.0f});
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = clip;
+    db.build(schema, clips, *skeleton, 30.0f);
+    const int plainCount = db.getFrameCount();
+
+    const auto& pose = db.getPose(10);
+    ASSERT_EQ(pose.angularVelocities.size(), 3u);
+    for (size_t j = 0; j < 3; ++j)
+    {
+        EXPECT_NEAR(pose.angularVelocities[j].x, 0.0f, 1e-3f) << "joint " << j;
+        EXPECT_NEAR(pose.angularVelocities[j].y, 1.0f, 1e-2f) << "joint " << j;
+        EXPECT_NEAR(pose.angularVelocities[j].z, 0.0f, 1e-3f) << "joint " << j;
+    }
+
+    db.addMirroredFrames({{1, 2}});
+    const auto& mirrored = db.getPose(10 + plainCount);
+    ASSERT_EQ(mirrored.angularVelocities.size(), 3u);
+    EXPECT_NEAR(mirrored.angularVelocities[0].y, -1.0f, 1e-2f);
+}
+
+// C-458: the rotation offset decays with the difference in angular velocity,
+// so a source that was turning carries the turn on into the blend.
+TEST(InertializationTest, AngularVelocityOffsetDecays_C458)
+{
+    SkeletonPose src;
+    src.positions = {glm::vec3(0.0f)};
+    src.rotations = {glm::quat(1, 0, 0, 0)};
+    src.velocities = {glm::vec3(0.0f)};
+    src.angularVelocities = {glm::vec3(0.0f, 2.0f, 0.0f)};
+    SkeletonPose dst = src;
+    dst.angularVelocities = {glm::vec3(0.0f)};
+
+    Inertialization inert;
+    inert.start(src, dst, 0.1f);
+    inert.update(0.05f);
+    std::vector<glm::vec3> pos = {glm::vec3(0.0f)};
+    std::vector<glm::quat> rot = {glm::quat(1, 0, 0, 0)};
+    inert.apply(pos, rot);
+
+    // Critically damped from zero offset at 2 rad/s: x(t) = e^(-yt) * v * t
+    // with y = 2 ln 2 / halflife, about 0.05 rad after half a halflife.
+    EXPECT_NEAR(glm::angle(rot[0]), 0.05f, 0.005f);
+    EXPECT_GT(rot[0].y, 0.0f);
+}
+
+// C-178/C-720: the query's pose is the joints' model-space transforms, as the
+// database stores, not the skinning matrices (transform times inverse bind),
+// which differ whenever the bind pose is not the identity.
+TEST(MotionMatcherTest, QueryUsesJointTransformsNotSkinningMatrices_C178)
+{
+    auto skeleton = createTestSkeleton();
+    const glm::mat4 rootBind = glm::rotate(
+        glm::translate(glm::mat4(1.0f), glm::vec3(0, 1, 0)),
+        glm::half_pi<float>(), glm::vec3(0, 1, 0));
+    skeleton->m_joints[0].localBindTransform = rootBind;
+    skeleton->m_joints[0].inverseBindMatrix = glm::inverse(rootBind);
+    for (size_t j = 1; j < 3; ++j)
+    {
+        skeleton->m_joints[j].inverseBindMatrix =
+            glm::inverse(rootBind * skeleton->m_joints[j].localBindTransform);
+    }
+    auto db = buildRampDatabase(*skeleton, 2.0f, false);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(2.0f));
+    poseAt(animator, 0, 1.0f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    EXPECT_NEAR(matcher.getLastMatchClipTime(), 1.0f, 0.5f / 30.0f);
+}
+
+// C-177/C-719: a transition plays the matched clip from the matched time.
+TEST(MotionMatcherTest, TransitionSeeksAnimatorToMatchedTime_C177)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 2.0f, false);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(2.0f));
+    poseAt(animator, 0, 1.0f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    ASSERT_NEAR(matcher.getLastMatchClipTime(), 1.0f, 0.5f / 30.0f);
+    EXPECT_EQ(animator.getActiveClipIndex(), 0);
+    EXPECT_NEAR(animator.getCurrentTime(), matcher.getLastMatchClipTime(), 1e-5f);
+}
+
+// C-177/C-719: a mirrored match plays its clip mirrored.
+TEST(MotionMatcherTest, MirroredMatchPlaysMirrored_C177)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 2.0f, true);
+    auto ramp = createRampClip(2.0f);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(ramp);
+    animator.addClip(createMirroredClip(*ramp));
+    poseAt(animator, 1, 1.0f);  // the ramp's mirror image, which only a mirrored frame matches
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    const int frame = matcher.getCurrentFrame();
+    ASSERT_GE(frame, 0);
+    ASSERT_TRUE(db->getFrameInfo(frame).mirrored);
+    EXPECT_EQ(animator.getActiveClipIndex(), 0);  // the database's clip, played mirrored
+
+    animator.update(0.0f);
+    matcher.applyPoseCorrections();
+    expectPositionsNear(animator.getJointGlobalTransforms(), db->getPose(frame).positions, 1e-3f);
+}
+
+// C-179: at the moment of a transition the shown pose is still the source
+// pose; the offset to the destination decays from there.
+TEST(MotionMatcherTest, TransitionIsInertialized_C179)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 2.0f, false);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(2.0f));
+    poseAt(animator, 0, 0.3f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.setSearchInterval(1.0f / 60.0f);  // search every frame
+    matcher.setInertializationHalflife(100.0f);  // offsets barely decay over a frame
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    const int srcFrame = matcher.getCurrentFrame();
+    ASSERT_GE(srcFrame, 0);
+
+    poseAt(animator, 0, 1.5f);  // the character is now far from the tracked frame
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    ASSERT_GT(std::abs(matcher.getCurrentFrame() - srcFrame), 10);
+    ASSERT_TRUE(matcher.getInertialization().isActive());
+
+    animator.update(0.0f);
+    matcher.applyPoseCorrections();
+    expectPositionsNear(animator.getJointGlobalTransforms(), positionsHalfAFrameOn(*db, srcFrame), 1e-3f);
+}
+
+// C-234: a match much better than the current frame is taken at once, even
+// when its own cost is above the threshold.
+TEST(MotionMatcherTest, TransitionsWhenMatchBeatsCurrentFrame_C234)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 2.0f, false);
+    auto ramp = createRampClip(2.0f);
+    auto shifted = std::make_shared<AnimationClip>(*ramp);  // right foot 0.3 m further out
+    AnimationChannel right;
+    right.jointIndex = 2;
+    right.targetPath = AnimTargetPath::TRANSLATION;
+    right.interpolation = AnimInterpolation::LINEAR;
+    right.timestamps = {0.0f, 2.0f};
+    right.values = {0.5f, -1.0f, 0.0f, 0.5f, -1.0f, 0.0f};
+    shifted->m_channels.push_back(right);
+
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(ramp);
+    animator.addClip(shifted);
+    poseAt(animator, 0, 0.3f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+
+    poseAt(animator, 1, 1.5f);
+    matcher.update(kNoInput, 0.0f, 0.0f, 0.1f);
+    ASSERT_GT(matcher.getLastSearchCost(), 0.02f);  // above the threshold itself
+    EXPECT_EQ(matcher.getFramesSinceTransition(), 0);
+    EXPECT_EQ(matcher.getCurrentFrame(), matcher.getLastMatchFrame());
+}
+
+// C-463: with nothing better to switch to, the forced re-evaluation waits one
+// second, however many frames that is.
+TEST(MotionMatcherTest, ForcedReevaluationWaitsOneSecondAtAnyFrameRate_C463)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 3.0f, false);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(3.0f));
+    poseAt(animator, 0, 0.5f);
+
+    const float dt = 1.0f / 144.0f;
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, dt);
+    ASSERT_EQ(matcher.getFramesSinceTransition(), 0);
+
+    for (int i = 0; i < 72; ++i)  // half a second
+    {
+        animator.update(dt);
+        matcher.update(kNoInput, 0.0f, 0.0f, dt);
+    }
+    EXPECT_EQ(matcher.getFramesSinceTransition(), 72);
+
+    for (int i = 0; i < 101; ++i)  // to 1.2 s
+    {
+        animator.update(dt);
+        matcher.update(kNoInput, 0.0f, 0.0f, dt);
+    }
+    EXPECT_LT(matcher.getFramesSinceTransition(), 173);
+}
+
+// C-464: playback running past a clip's last plain frame must not step onto
+// the clip's mirrored copy, which follows it in storage.
+TEST(MotionMatcherTest, FrameAdvanceStaysOnItsMirrorSide_C464)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 1.0f, true);
+    const int plainCount = db->getFrameCount() / 2;
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(1.0f));
+    poseAt(animator, 0, db->getFrameInfo(plainCount - 1).clipTime);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    ASSERT_EQ(matcher.getCurrentFrame(), plainCount - 1);
+
+    matcher.update(kNoInput, 0.0f, 0.0f, 0.1f);
+    EXPECT_FALSE(db->getFrameInfo(matcher.getCurrentFrame()).mirrored);
+}
+
+// Review F1: a paused or finished animator does not recompute its pose, so a
+// second applyPoseCorrections() must leave the corrected pose as it is,
+// not mirror it back or add the offset again.
+TEST(MotionMatcherTest, MirrorAppliedOncePerAnimatorPose_F1)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 2.0f, true);
+    auto ramp = createRampClip(2.0f);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(ramp);
+    animator.addClip(createMirroredClip(*ramp));
+    poseAt(animator, 1, 1.0f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    const int frame = matcher.getCurrentFrame();
+    ASSERT_TRUE(db->getFrameInfo(frame).mirrored);
+    animator.update(0.0f);
+    matcher.applyPoseCorrections();
+
+    animator.setPaused(true);
+    animator.update(1.0f / 60.0f);  // paused: the pose is not recomputed
+    matcher.applyPoseCorrections();
+    expectPositionsNear(animator.getJointGlobalTransforms(), db->getPose(frame).positions, 1e-3f);
+}
+
+TEST(MotionMatcherTest, OffsetAppliedOncePerAnimatorPose_F1)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 2.0f, false);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(2.0f));
+    poseAt(animator, 0, 0.3f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.setSearchInterval(1.0f / 60.0f);
+    matcher.setInertializationHalflife(100.0f);  // offsets barely decay over a frame
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    const int srcFrame = matcher.getCurrentFrame();
+    poseAt(animator, 0, 1.5f);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    ASSERT_TRUE(matcher.getInertialization().isActive());
+
+    animator.update(0.0f);
+    matcher.applyPoseCorrections();
+    matcher.applyPoseCorrections();  // no new animator pose in between
+    expectPositionsNear(animator.getJointGlobalTransforms(), positionsHalfAFrameOn(*db, srcFrame), 1e-3f);
+}
+
+// Review F2: a transition while the last one is still blending starts from
+// the pose on screen (blend offset included), so the shown pose does not jump.
+TEST(MotionMatcherTest, TransitionDuringBlendKeepsShownPose_F2)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 2.0f, false);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(2.0f));
+    poseAt(animator, 0, 0.3f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.setSearchInterval(1.0f / 60.0f);  // search every frame
+    matcher.setInertializationHalflife(100.0f);  // offsets barely decay over a frame
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    poseAt(animator, 0, 1.5f);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    ASSERT_TRUE(matcher.getInertialization().isActive());
+    animator.update(0.0f);
+    matcher.applyPoseCorrections();
+    const std::vector<glm::mat4> shown = animator.getJointGlobalTransforms();
+
+    poseAt(animator, 0, 0.9f);  // a second transition, one frame into the blend
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    ASSERT_EQ(matcher.getFramesSinceTransition(), 0);
+    animator.update(0.0f);
+    matcher.applyPoseCorrections();
+
+    // One frame of decay and travel moves a joint a few centimetres; dropping
+    // the blend would jump it about 2 m.
+    std::vector<glm::vec3> before;
+    for (const auto& g : shown)
+    {
+        before.push_back(glm::vec3(g[3]));
+    }
+    expectPositionsNear(animator.getJointGlobalTransforms(), before, 0.15f);
+}
+
+// Review Q-B: a joint transform with scale still yields a unit rotation in
+// the database's poses (quat_cast of a scaled matrix does not).
+TEST(MotionDatabaseTest, PoseRotationsIgnoreJointScale_QB)
+{
+    auto skeleton = createTestSkeleton();
+    auto clip = createRampClip(1.0f);
+    AnimationChannel scale;
+    scale.jointIndex = 0;
+    scale.targetPath = AnimTargetPath::SCALE;
+    scale.interpolation = AnimInterpolation::LINEAR;
+    scale.timestamps = {0.0f, 1.0f};
+    scale.values = {2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f};
+    clip->m_channels.push_back(scale);
+
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = clip;
+    MotionDatabase db;
+    db.build(footPositionSchema(), clips, *skeleton, 30.0f);
+    ASSERT_TRUE(db.isBuilt());
+
+    const auto& pose = db.getPose(5);
+    for (size_t j = 0; j < pose.rotations.size(); ++j)
+    {
+        EXPECT_NEAR(pose.rotations[j].w, 1.0f, 1e-4f) << "joint " << j;
+        EXPECT_NEAR(glm::length(pose.rotations[j]), 1.0f, 1e-4f) << "joint " << j;
+    }
+}
+
+// Review 2 #1: a joint with a negative scale (a reflection) keeps it through
+// applyPoseCorrections(); rebuilt with positive scale it would flip.
+TEST(MotionMatcherTest, CorrectionsKeepANegativelyScaledJoint)
+{
+    auto skeleton = createTestSkeleton();
+    auto ramp = createRampClip(2.0f);
+    AnimationChannel flip;
+    flip.jointIndex = 2;
+    flip.targetPath = AnimTargetPath::SCALE;
+    flip.interpolation = AnimInterpolation::LINEAR;
+    flip.timestamps = {0.0f, 2.0f};
+    flip.values = {-1.0f, 1.0f, 1.0f, -1.0f, 1.0f, 1.0f};
+    ramp->m_channels.push_back(flip);
+
+    auto db = std::make_shared<MotionDatabase>();
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = ramp;
+    db->build(footPositionSchema(), clips, *skeleton, 30.0f);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(ramp);
+    poseAt(animator, 0, 0.3f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.setSearchInterval(1.0f / 60.0f);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    poseAt(animator, 0, 1.5f);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    ASSERT_TRUE(matcher.getInertialization().isActive());
+    animator.update(0.0f);
+    matcher.applyPoseCorrections();
+
+    const glm::mat3 foot(animator.getJointGlobalTransforms()[2]);
+    EXPECT_LT(glm::determinant(foot), 0.0f);
+    EXPECT_NEAR(foot[0].x, -1.0f, 1e-3f);
+}
+
+// Review 2 #2: with real frame times, the blend's clock starts at the source
+// pose's instant, so the first pose shown after a transition is one frame on
+// (offset decayed by one frame) and moves on by one frame of travel.
+TEST(MotionMatcherTest, BlendClockStartsAtTheSourceInstant)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 3.0f, false);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(3.0f));
+    poseAt(animator, 0, 0.5f);
+
+    const float dt = 1.0f / 60.0f;
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, dt);
+    animator.update(dt);
+    matcher.applyPoseCorrections();
+    glm::vec3 lastRoot(animator.getJointGlobalTransforms()[0][3]);
+
+    bool transitioned = false;
+    for (int i = 0; i < 90 && !transitioned; ++i)  // the forced re-search comes after 1 s
+    {
+        matcher.update(kNoInput, 0.0f, 0.0f, dt);
+        transitioned = matcher.getFramesSinceTransition() == 0;
+        animator.update(dt);
+        matcher.applyPoseCorrections();
+        const glm::vec3 root(animator.getJointGlobalTransforms()[0][3]);
+        if (transitioned)
+        {
+            EXPECT_NEAR(matcher.getInertialization().getElapsedTime(), dt, 1e-6f);
+            EXPECT_NEAR(root.z - lastRoot.z, 1.75f * dt, 0.01f);
+        }
+        lastRoot = root;
+    }
+    ASSERT_TRUE(transitioned);
+}
+
+// Review 2 #4: setting the same animator again must not let a pose already
+// corrected be corrected twice.
+TEST(MotionMatcherTest, SettingTheSameAnimatorKeepsTheCorrection)
+{
+    auto skeleton = createTestSkeleton();
+    auto db = buildRampDatabase(*skeleton, 2.0f, true);
+    auto ramp = createRampClip(2.0f);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(ramp);
+    animator.addClip(createMirroredClip(*ramp));
+    poseAt(animator, 1, 1.0f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    const int frame = matcher.getCurrentFrame();
+    ASSERT_TRUE(db->getFrameInfo(frame).mirrored);
+    animator.update(0.0f);
+    matcher.applyPoseCorrections();
+
+    matcher.setAnimator(&animator);
+    matcher.applyPoseCorrections();
+    expectPositionsNear(animator.getJointGlobalTransforms(), db->getPose(frame).positions, 1e-3f);
+}
+
+// Review 2 #5: the velocities apply() adds are the rate at which the offsets
+// it adds change, sign included.
+TEST(InertializationTest, OffsetVelocityIsTheOffsetsRateOfChange)
+{
+    SkeletonPose src;
+    src.positions = {glm::vec3(1.0f, 0.0f, 0.0f)};
+    src.rotations = {glm::angleAxis(0.5f, glm::vec3(0, 1, 0))};
+    src.velocities = {glm::vec3(0.0f, 0.0f, 2.0f)};
+    src.angularVelocities = {glm::vec3(0.0f, 0.0f, 0.0f)};
+    SkeletonPose dst;
+    dst.positions = {glm::vec3(0.0f)};
+    dst.rotations = {glm::quat(1, 0, 0, 0)};
+    dst.velocities = {glm::vec3(0.0f)};
+    dst.angularVelocities = {glm::vec3(0.0f, 1.0f, 0.0f)};
+
+    Inertialization inert;
+    inert.start(src, dst, 0.1f);
+    const auto shownAt = [&inert](SkeletonPose pose) { inert.apply(pose); return pose; };
+    const SkeletonPose zero = dst;  // pose the offsets are added to, at rest
+
+    const float h = 1e-3f;
+    for (float t : {0.05f, 0.2f, 0.4f})  // inside the active window (5 halflives)
+    {
+        inert.update(t - h - inert.getElapsedTime());
+        const SkeletonPose before = shownAt(zero);
+        inert.update(h);
+        const SkeletonPose now = shownAt(zero);
+        inert.update(h);
+        const SkeletonPose later = shownAt(zero);
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const float rate = (later.positions[0][axis] - before.positions[0][axis]) / (2.0f * h);
+            EXPECT_NEAR(now.velocities[0][axis], rate, 0.05f * std::abs(rate) + 0.02f)
+                << "t " << t << " axis " << axis;
+        }
+        // Rotation offset about +Y: its rate adds to the destination's 1 rad/s.
+        const float angleBefore = 2.0f * std::atan2(before.rotations[0].y, before.rotations[0].w);
+        const float angleLater = 2.0f * std::atan2(later.rotations[0].y, later.rotations[0].w);
+        const float angularRate = (angleLater - angleBefore) / (2.0f * h);
+        EXPECT_NEAR(now.angularVelocities[0].y - 1.0f, angularRate, 0.05f * std::abs(angularRate) + 0.02f)
+            << "t " << t;
+    }
 }

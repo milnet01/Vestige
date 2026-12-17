@@ -21,7 +21,7 @@ struct AnimationChannel;
 struct BoneFeature
 {
     int boneIndex = -1;
-    bool position = true;      ///< 3 floats (pose position rotated to model space; root not subtracted)
+    bool position = true;      ///< 3 floats (position relative to the root joint, turned by the inverse root yaw)
     bool velocity = true;      ///< 3 floats (model-space)
     float weight = 1.0f;
 };
@@ -77,6 +77,7 @@ struct SkeletonPose
     std::vector<glm::vec3> positions;   ///< Per-joint model-space positions
     std::vector<glm::quat> rotations;   ///< Per-joint model-space rotations
     std::vector<glm::vec3> velocities;  ///< Per-joint model-space velocities
+    std::vector<glm::vec3> angularVelocities;  ///< Per-joint model-space angular velocities (axis * rad/s)
 };
 
 /// @brief Extracts feature vectors from skeleton poses.
@@ -86,11 +87,20 @@ struct SkeletonPose
 class FeatureExtractor
 {
 public:
+    /// @brief Yaw of a root rotation about +Y (radians): the angle that turns
+    /// the forward axis -Z to the root's heading. extract() turns features
+    /// by its inverse, which takes the heading back to -Z.
+    static float rootYaw(const glm::quat& rootRotation);
+
     /// @brief Extracts a feature vector from a single frame pose.
+    ///
+    /// A bone feature the pose cannot supply writes zeros, so every feature
+    /// keeps the slot getDimensionCount() gives it.
     /// @param schema Feature schema defining which features to extract.
     /// @param pose Current frame's skeleton pose (model-space).
-    /// @param rootPosition Character root position (world XZ).
-    /// @param rootRotationY Character root Y-axis rotation (radians).
+    /// @param rootPosition The root joint's model-space position; bone
+    ///        positions are taken relative to it.
+    /// @param rootRotationY Root yaw from rootYaw() (radians).
     /// @param trajectoryPositions Future trajectory positions (XZ, root-relative).
     /// @param trajectoryDirections Future trajectory directions (XZ, root-relative).
     /// @param output Output float array (must be at least schema.getDimensionCount()).
