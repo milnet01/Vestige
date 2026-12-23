@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1642 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1657 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -21363,6 +21363,8 @@ until every batch is done.
   Fix: reject zero and fall back to straight down.
   Done when: resetting Y on (0,-1,0) leaves a valid direction.
   Review ref: 16-13.
+  Also (review 30-6): a light direction of [0,0,0] loaded from a scene
+  file.
   **Layman:** Clicking a reset button on a light direction can break its lighting.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22187,6 +22189,215 @@ until every batch is done.
   Priority: 4 — Latent; strict drivers only, untested.
   Lanes: renderer.
 
+- 📋 [3D_E-1643] **Mirrored objects drawn in batches are lit the right way out. An object with a zero scale on one axis is shaded without black patches.**
+  Part 1. Mirrored objects drawn in batches are lit the right way out.
+  Where: assets/shaders/scene.vert.glsl cofactorMatrix; also model_preview.vert.glsl and material_preview.vert.glsl
+  What: the determinant sign is kept in the cofactor matrix, so mirrored batched normals point inward.
+  Fix: multiply by the sign of the determinant in all three shaders.
+  Done when: an instanced mirrored mesh is lit like its single-draw twin in a readback test.
+  Part 2. An object with a zero scale on one axis is shaded without black patches.
+  Where: engine/renderer/normal_matrix.h computeNormalMatrix
+  What: a singular model matrix is inverted.
+  Fix: use a determinant-sign-corrected cofactor matrix for the non-uniform path.
+  Done when: a unit test with Scale X = 0 returns finite normals along X.
+  Review ref: 30-2, 30-7.
+  **Layman:** Two copies of a mirrored object are lit inside out. Flattening an object to zero thickness turns it black.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs mirrored objects.
+  Lanes: renderer, shaders.
+
+- 📋 [3D_E-1644] **Height maps raise the bright parts, matching their self-shadowing.**
+  Where: assets/shaders/scene.frag.glsl parallaxOcclusionMap
+  What: the march reads height as depth, while pomSelfShadow reads it as height.
+  Fix: march against 1.0 - height, keeping the shadow pass on height.
+  Done when: a readback test with one raised white square shows it standing out and shadowed on the matching side.
+  Review ref: 30-3.
+  **Layman:** Bumpy brick surfaces look pressed in where they should stick out.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — default scene, any height map.
+  Lanes: renderer, shaders.
+
+- 📋 [3D_E-1645] **Flipped sprites and tiles are drawn. Sprites are depth tested against a freshly cleared buffer each frame. Sprites draw the right way up.**
+  Part 1. Flipped sprites and tiles are drawn.
+  Where: engine/renderer/sprite_renderer.cpp begin/end
+  What: a single negated axis reverses the winding and the quad is culled.
+  Fix: disable face culling in begin() and restore it in end().
+  Done when: a sprite with flipX set draws pixels in a readback test.
+  Part 2. Sprites are depth tested against a freshly cleared buffer each frame.
+  Where: engine/renderer/renderer.cpp output framebuffer; engine/renderer/sprite_renderer.cpp
+  What: the output depth is never cleared.
+  Fix: clear the output depth to 0 before the sprite pass.
+  Done when: a moved opaque sprite leaves no depth behind in a readback test.
+  Part 3. Sprites draw the right way up.
+  Where: engine/renderer/sprite_atlas.cpp UVs; assets/shaders/sprite.vert.glsl
+  What: atlas V is top-down and the quad is Y-up.
+  Fix: convert V once in the atlas to match the texture upload, and swap it at the corner. Land with 3D_E-1575.
+  Done when: a top-marked frame draws its mark at the top.
+  Review ref: 30-4, 30-12, 30-13.
+  **Layman:** A sprite turned to face the other way disappears. Opaque moving sprites can cut holes in the sprites behind them. Once sprite pictures load, they will appear upside down or show the wrong part of the sheet.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — flips and negative scale only.
+  Lanes: renderer, 2d.
+
+- 📋 [3D_E-1646] **A model with zero-length normals renders without invalid pixels.**
+  Where: assets/shaders/scene.frag.glsl surface normal; engine/utils/gltf_loader.cpp NORMAL read
+  What: a zero vertex normal is normalised.
+  Fix: use safeNormalize at the fragment normal, or repair zero normals at load.
+  Done when: a mesh with a zero normal draws finite pixels.
+  Review ref: 30-8.
+  **Layman:** A badly made model can show broken black or flickering pixels.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — malformed models only.
+  Lanes: renderer, shaders.
+
+- 📋 [3D_E-1647] **Stochastic tiling shows no seams at cell edges.**
+  Where: assets/shaders/scene.frag.glsl textureStochastic
+  What: per-cell offsets break the implicit derivatives.
+  Fix: sample with textureGrad using dFdx/dFdy of the un-offset UV.
+  Done when: a capture of a tiled surface shows no edge lines.
+  Review ref: 30-9.
+  **Layman:** Turning on stochastic tiling can leave faint blurry lines across a surface.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — opt-in material option.
+  Lanes: renderer, shaders.
+
+- 📋 [3D_E-1648] **Dense meshes get tangents from their UVs.**
+  Where: engine/renderer/mesh.cpp calculateTangents
+  What: the degenerate-UV limit is absolute.
+  Fix: compare the determinant with the UV edge lengths.
+  Done when: a 1024x1024 grid yields tangents along +U.
+  Review ref: 30-10.
+  **Layman:** Surface detail lights wrongly on very finely divided models.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — very dense meshes without stored tangents.
+  Lanes: renderer, mesh.
+
+- 📋 [3D_E-1649] **The Range slider and the attenuation values agree with each other.**
+  Where: engine/renderer/light_utils.h setAttenuationFromRange, calculateLightRange
+  What: the two functions define range differently.
+  Fix: derive both from one definition of range.
+  Done when: a range set then read back is the same, in a unit test.
+  Review ref: 30-11.
+  **Layman:** Nudging a light's Range slider changes its brightness falloff sharply, and the number jumps after advanced edits.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — any light range edit.
+  Lanes: renderer, editor.
+
+- 📋 [3D_E-1650] **The renderer spec names only contrast controls that exist.**
+  Where: docs/engine/renderer/spec.md accessibility table
+  What: the row names a function and editor control that are not there.
+  Fix: remove the row or name the real control.
+  Done when: every function the row names is in the code.
+  Review ref: 30-14.
+  **Layman:** The design document describes a contrast setting that does not exist.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — document only.
+  Lanes: renderer, docs.
+
+- 📋 [3D_E-1651] **Baked light is read at the probe positions it was captured from.**
+  Where: assets/shaders/scene.frag.glsl evaluateSHGridIrradiance
+  What: probe positions and texel centres do not line up.
+  Fix: remap to (uv*(res-1)+0.5)/res, passing the resolution as a uniform.
+  Done when: sampling at a probe position returns that probe's value in a test.
+  Review ref: 28-1.
+  **Layman:** Bounced light lands up to about half a probe spacing away from where it belongs.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — every baked scene; default scene is not baked.
+  Lanes: renderer, gi, shaders.
+
+- 📋 [3D_E-1652] **A newly opened scene starts with no baked light from the previous one. A second bake starts from darkness, not from the previous bake.**
+  Part 1. A newly opened scene starts with no baked light from the previous one.
+  Where: engine/core/engine.cpp SceneLoadedEvent handler; engine/renderer/sh_probe_grid.cpp
+  What: the SH grid and light probes survive a scene change.
+  Fix: add a grid reset and call it, with LightProbeManager::clear, on every scene change including New.
+  Done when: after a scene load, the grid is not ready and there are no probes.
+  Part 2. A second bake starts from darkness, not from the previous bake.
+  Where: engine/renderer/sh_probe_grid.cpp initialize
+  What: old probe textures stay live during the first capture.
+  Fix: zero the data, delete the textures and clear m_ready in initialize().
+  Done when: initialize on a ready grid leaves it not ready.
+  Review ref: 28-2, 28-4.
+  **Layman:** Open another scene after baking and it is lit by the old scene's light. Turn off a lamp and re-bake, and some of its bounced light remains.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs a bake or the Tabernacle demo first.
+  Lanes: renderer, gi.
+
+- 📋 [3D_E-1653] **Greyscale images used as colour textures look grey.**
+  Where: engine/renderer/texture.cpp loadFromFile and selectInternalFormat
+  What: one-channel images are stored red-only and without sRGB decoding. Data-URI glTF images are already forced to RGBA.
+  Fix: decode one-channel images as RGB when sRGB; swizzle R,R,R,1 when linear.
+  Done when: a grey PNG samples equal R, G and B.
+  Review ref: 28-3.
+  **Layman:** A black-and-white picture used as a surface colour shows up red.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — greyscale image files only.
+  Lanes: renderer, resource.
+
+- 📋 [3D_E-1654] **Bake probes are spaced about two metres apart, as the header says. The bake includes terrain.**
+  Part 1. Bake probes are spaced about two metres apart, as the header says.
+  Where: engine/renderer/gi_bake_setup.cpp makeSHGridConfigForBounds; same truncation in setupTabernacleScene (engine.cpp)
+  What: probe count is one short.
+  Fix: use ceil(extent/spacing)+1, then clamp.
+  Done when: spacing is never above 2 m below the probe cap.
+  Part 2. The bake includes terrain.
+  Where: engine/renderer/gi_bake_setup.cpp sceneRenderBounds; renderer.cpp captureSHGrid
+  What: terrain is in neither the bounds nor the capture.
+  Fix: add terrain to the bounds and draw it into capture faces.
+  Done when: a down-facing probe over terrain sees ground colour.
+  Review ref: 28-5, 28-10.
+  **Layman:** Small rooms get probes only outside them, so they are lit from outside. On a landscape, objects are lit from below as if the ground were sky.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — small or thin scenes.
+  Lanes: renderer, gi, terrain.
+
+- 📋 [3D_E-1655] **An EXR sky can be previewed and set as the scene's sky.**
+  Where: engine/renderer/skybox.cpp loadEquirectangular
+  What: only stb is used, which cannot read EXR.
+  Fix: branch to Texture::decodeExr for .exr, undoing its row flip.
+  Done when: an EXR fixture loads as a skybox.
+  Review ref: 28-7.
+  **Layman:** Choosing an EXR sky file does nothing but fail.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — EXR skies only.
+  Lanes: renderer, editor.
+
+- 📋 [3D_E-1656] **An oversized EXR is refused with a message.**
+  Where: engine/renderer/texture.cpp decodeExr
+  What: there is no total-pixel limit.
+  Fix: add an area cap before LoadEXR, as the sky loader has.
+  Done when: a header over the cap is refused without allocating.
+  Review ref: 28-8.
+  **Layman:** A small crafted image file can run the program out of memory.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — crafted or huge file; crash only.
+  Lanes: renderer, resource.
+
+- 📋 [3D_E-1657] **Baking global illumination shows progress and can be cancelled.**
+  Where: engine/core/engine.cpp bakeGlobalIllumination; radiosity_baker.cpp
+  What: the whole bake runs in one frame. Duration not measured.
+  Fix: spread probe captures over frames, with progress and cancel.
+  Done when: the editor redraws during a bake and cancel works.
+  Review ref: 28-9.
+  **Layman:** The editor freezes, with no sign of progress, while light is baked.
+  Kind: perf.
+  Source: review-code-2026-12-23.
+  Priority: 3 — large scenes.
+  Lanes: editor, gi.
+
 ## 0.3.0 — An editor a builder can use
 
 Breaks: the scene format. Editor work changes what a scene stores.
@@ -22828,6 +23039,8 @@ Retrofit completed across 8 commits — every Phase-10 Settings-store consumer n
   CPU / GPU placement: CPU, at load (slicing a decoded image).
   Done when: a cross, a strip and each naming convention load to the
   same six faces as the explicit-list loader, pinned by tests.
+  Also (review 28-11): a loader for six separate faces exists, but
+  nothing calls it and the editor has no way to pick the files.
   **Layman:** Load a sky from a single picture laid out as a cross or a strip, or from a folder of six pictures with the usual names, and the engine works out which picture goes where.
   Kind: feature.
   Source: user-request-2026-11-05.
