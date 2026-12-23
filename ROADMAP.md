@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1474 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1477 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -19810,6 +19810,39 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 4 — a convenience.
   Lanes: editor, audio.
+
+- 📋 [3D_E-1475] **A scene opened from the command line or by double-click keeps its own terrain and music.**
+  Where: engine/core/engine.cpp, the --scene load; engine/systems/terrain_system.cpp initialize -> buildDefaultField; FileMenu::setCurrentScenePath (no caller).
+  What: the terrain system starts after the load and refills the terrain with default hills; a save then deletes the old side files. The File menu never learns the path or the music, so Ctrl+S asks for a name and writes no music.
+  Fix: build the default field only when no startup scene loaded, and give FileMenu one "scene opened" entry used by both routes.
+  Done when: a test opens a scene with terrain and music by both routes, saves it, and finds both unchanged; a scene without terrain has none.
+  **Layman:** Double-clicking a scene file and then saving it can wipe out its landscape and music.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 1 — saving destroys the scene's terrain files and music layers.
+  Lanes: core, editor, environment.
+
+- 📋 [3D_E-1476] **The pause menu stops the world.**
+  Where: engine/core/engine.cpp main loop; isWorldSimulationSuspended() has no caller.
+  What: physics, animation and systems run on behind the Paused screen.
+  Fix: a world delta time of zero and paused physics while the predicate is true; the UI keeps real time.
+  Done when: a test in Paused sees no body or animation move, and both go on after resuming.
+  **Layman:** When the player pauses the game, things in the world carry on moving.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — a promised behaviour every player meets.
+  Lanes: core, ui, physics.
+
+- 📋 [3D_E-1477] **Typing in an editor text box does not trigger view shortcuts.**
+  Where: engine/core/engine.cpp key handler (Escape, F and numpad pass the ImGui filter).
+  What: nothing checks WantTextInput or an open popup.
+  Fix: return early while ImGui wants text or a popup is open.
+  Done when: a test with a focused text field sees no view change and no mode switch.
+  **Layman:** Typing the letter F in a name box moves the camera, and Escape there starts Play.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — met by anyone who renames an object.
+  Lanes: editor, input.
 
 ## 0.3.0 — An editor a builder can use
 
