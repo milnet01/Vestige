@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1583 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1598 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -21291,6 +21291,259 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 4 — no UI sets them.
   Lanes: physics, 2d.
+
+- 📋 [3D_E-1584] **Adding a component can be undone and marks the scene unsaved.**
+  Where: engine/editor/panels/inspector_panel.cpp Add Component.
+  What: no history entry, no dirty mark, and no Remove Component.
+  Fix: an add-component command whose undo removes it.
+  Done when: adding marks dirty and Ctrl+Z removes the component.
+  Review ref: 16-3.
+  **Layman:** An added component is lost on quit with no warning.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — loses work silently.
+  Lanes: editor.
+
+- 📋 [3D_E-1585] **A typed wave count cannot go past four. Typed particle values stay inside their limits.**
+  Part 1. A typed wave count cannot go past four.
+  Where: engine/editor/panels/inspector_panel.cpp water section.
+  What: Ctrl+click input is unclamped and indexes past the array.
+  Fix: AlwaysClamp and bound the loop by MAX_WAVES.
+  Done when: typing 50 gives 4.
+  Part 2. Typed particle values stay inside their limits.
+  Where: engine/editor/panels/inspector_panel.cpp particle section.
+  What: typed values are unclamped and apply live; min can exceed max.
+  Fix: AlwaysClamp the section.
+  Done when: 2000000000 becomes the maximum.
+  Review ref: 16-5, 16-12.
+  **Layman:** Typing a large wave count can hang or corrupt the editor. Typing a huge particle count can close the editor.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — memory write and hang from one typed value.
+  Lanes: editor, scene.
+
+- 📋 [3D_E-1586] **Water reflection mode and refraction are saved. A texture filter choice is saved.**
+  Part 1. Water reflection mode and refraction are saved.
+  Where: engine/utils/entity_serializer.cpp serializeWaterSurface.
+  What: neither field is written or read.
+  Fix: write and read both.
+  Done when: round-trip keeps None and refraction off.
+  Part 2. A texture filter choice is saved.
+  Where: engine/utils/material_json.cpp.
+  What: the mode is not written.
+  Fix: save it per texture slot.
+  Done when: reload keeps Nearest.
+  Review ref: 16-6, 16-11.
+  **Layman:** Water reflection settings reset on reload and after Play then Stop. The texture filter choice is forgotten on reload.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — loses settings in ordinary use.
+  Lanes: editor, scene, resource.
+
+- 📋 [3D_E-1587] **Undoing a fabric pick restores the old friction.**
+  Where: engine/editor/panels/inspector_panel.cpp.
+  What: friction is not snapshotted.
+  Fix: add both values to the snapshot.
+  Done when: pick then undo restores friction.
+  Review ref: 16-9.
+  **Layman:** Undo leaves part of the new fabric behind.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — friction only.
+  Lanes: editor, physics.
+
+- 📋 [3D_E-1588] **A light direction cannot become zero.**
+  Where: engine/editor/panels/inspector_panel.cpp light sections.
+  What: a zero vector reaches the shader and the shadow code.
+  Fix: reject zero and fall back to straight down.
+  Done when: resetting Y on (0,-1,0) leaves a valid direction.
+  Review ref: 16-13.
+  **Layman:** Clicking a reset button on a light direction can break its lighting.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — one click on a new spot light.
+  Lanes: editor, renderer.
+
+- 📋 [3D_E-1589] **The material preview always shows the selected material. The material preview always shows the selected material.**
+  Part 1. The material preview always shows the selected material.
+  Where: engine/editor/material_preview.cpp; inspector_panel.cpp:1298.
+  What: selection change and undo do not redraw. Same fault as review 18-8.
+  Fix: remember what was rendered and redraw when it differs.
+  Done when: selecting another material redraws.
+  Part 2. The material preview always shows the selected material.
+  Where: engine/editor/material_preview.cpp.
+  What: same fault as review 16-14.
+  Fix: redraw when the material differs.
+  Done when: selecting another material redraws.
+  Review ref: 16-14, 18-8.
+  **Layman:** The preview sphere shows the previous object's material. The preview sphere shows the previous object's material.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — every selection change.
+  Lanes: editor.
+
+- 📋 [3D_E-1590] **A choice made by keyboard or gamepad can be undone.**
+  Where: engine/editor/panels/inspector_panel.cpp Expression, Clip, Root joint.
+  What: the release frame is never seen.
+  Fix: commit on the pick.
+  Done when: a keyboard pick records one undo step.
+  Review ref: 16-15.
+  **Layman:** Picks made with the keyboard cannot be undone and do not count as changes.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — loses work for keyboard users.
+  Lanes: editor.
+
+- 📋 [3D_E-1591] **Clicking a key binding opens the capture dialog.**
+  Where: engine/editor/panels/settings_editor_panel.cpp.
+  What: the popup is opened under one ID and drawn under another.
+  Fix: set a flag in the cell and open after EndTable.
+  Done when: a UI test sees the modal open.
+  Review ref: 18-1.
+  **Layman:** Keys cannot be rebound: clicking does nothing.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — the whole feature is dead.
+  Lanes: editor.
+
+- 📋 [3D_E-1592] **The model preview places each part where the model does. Playing a clip moves the previewed mesh. The model preview hides back parts behind front parts. Zooming a large model is smooth.**
+  Part 1. The model preview places each part where the model does.
+  Where: engine/editor/panels/model_viewer_panel.cpp.
+  What: node transforms are ignored in drawing and framing.
+  Fix: walk the node tree and accumulate transforms.
+  Done when: a two-node model frames and draws apart.
+  Part 2. Playing a clip moves the previewed mesh.
+  Where: assets/shaders/model_preview.vert.glsl; model_viewer_panel.cpp.
+  What: bone matrices reach only the skeleton lines.
+  Fix: skin in the preview shader.
+  Done when: a played clip changes the pixels.
+  Part 3. The model preview hides back parts behind front parts.
+  Where: engine/editor/panels/model_viewer_panel.cpp.
+  What: the farthest surface wins.
+  Fix: wrap the pass in ScopedForwardZ.
+  Done when: a near quad covers a far one.
+  Part 4. Zooming a large model is smooth.
+  Where: engine/editor/panels/model_viewer_panel.cpp.
+  What: fixed limits ignore model size.
+  Fix: derive limits and far plane from bounds.
+  Done when: a 200 m model zooms stepwise.
+  Review ref: 18-2, 18-3, 18-4, 18-19.
+  **Layman:** Models with several parts show them piled together. Play runs the timeline but the model stays still. Rear parts of a model show through the front. One scroll step on a large model jumps inside it.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — every non-flat model.
+  Lanes: editor, renderer.
+
+- 📋 [3D_E-1593] **The sky preview shows all six faces. HDRI previews are the right way up. Textures show the right way up. An .hdr preview keeps its full brightness range.**
+  Part 1. The sky preview shows all six faces.
+  Where: engine/editor/panels/hdri_viewer_panel.cpp renderSkyboxFbo.
+  What: four faces are culled.
+  Fix: disable culling for the draw, then restore.
+  Done when: looking +X shows the sky.
+  Part 2. HDRI previews are the right way up.
+  Where: engine/editor/panels/hdri_viewer_panel.cpp.
+  What: V is not flipped.
+  Fix: pass (0,1),(1,0).
+  Done when: sky is at the top.
+  Part 3. Textures show the right way up.
+  Where: engine/editor/panels/texture_viewer_panel.cpp:430.
+  What: V is not flipped.
+  Fix: flip V.
+  Done when: a top-marked image shows the mark on top.
+  Part 4. An .hdr preview keeps its full brightness range.
+  Where: engine/renderer/texture.cpp or the viewer.
+  What: 8-bit load clips and applies gamma twice.
+  Fix: load with stbi_loadf.
+  Done when: a value above 1 survives to the shader.
+  Review ref: 18-5, 18-6, 18-7, 18-15.
+  **Layman:** The sky preview goes grey when turned sideways or up. HDRI previews are upside down. Every texture is shown upside down. HDR previews look washed out and lowering exposure does not help.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — every HDRI preview.
+  Lanes: editor, renderer.
+
+- 📋 [3D_E-1594] **Dragged assets can be dropped on the viewport, hierarchy and texture slots.**
+  Where: asset_browser_panel.cpp and the three targets.
+  What: no receiver exists.
+  Fix: add the drop targets.
+  Done when: a dropped model appears in the scene.
+  Review ref: 18-9.
+  **Layman:** Dragging an asset does nothing.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — designed drag and drop is unwired.
+  Lanes: editor.
+
+- 📋 [3D_E-1595] **Import shows real sizes and warns about wrong scale. A failed import says why and stays open. Import shows a true triangle count or none.**
+  Part 1. Import shows real sizes and warns about wrong scale.
+  Where: engine/editor/panels/import_dialog.cpp.
+  What: bounds, mesh and material counts are never filled.
+  Fix: fill them from a parse; 3D_E-1178 can supply it.
+  Done when: a 2 km model warns.
+  Part 2. A failed import says why and stays open.
+  Where: engine/editor/panels/import_dialog.cpp.
+  What: no result is returned.
+  Fix: return success and show the reason.
+  Done when: a refused file shows a message.
+  Part 3. Import shows a true triangle count or none.
+  Where: engine/editor/panels/import_dialog.cpp.
+  What: file size divided by a constant.
+  Fix: count from the file or remove.
+  Done when: the figure matches the model.
+  Review ref: 18-10, 18-13, 18-18.
+  **Layman:** The scale warning never appears. A failed import closes as if it worked. The triangle count shown is a guess.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — files outside the allowed folders.
+  Lanes: editor.
+
+- 📋 [3D_E-1596] **Generating and loading terrain data can be undone. Bank blending and creating a density map can be undone and mark the scene unsaved.**
+  Part 1. Generating and loading terrain data can be undone.
+  Where: engine/editor/panels/terrain_panel.cpp.
+  What: three whole-terrain overwrites bypass history.
+  Fix: use undo commands as resetSplatmap does.
+  Done when: each is undoable and marks dirty.
+  Part 2. Bank blending and creating a density map can be undone and mark the scene unsaved.
+  Where: engine/editor/panels/environment_panel.cpp.
+  What: neither edit enters history.
+  Fix: record commands.
+  Done when: both mark dirty and undo.
+  Review ref: 18-12, 18-14.
+  **Layman:** Generate or Load overwrites painted terrain with no undo or warning. Bank blend changes are lost or cannot be undone.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — destroys hand-painted work; a file saved earlier still holds it.
+  Lanes: editor, environment.
+
+- 📋 [3D_E-1597] **Fog numbers are range-checked as floats. A damaged fog block is reported.**
+  Part 1. Fog numbers are range-checked as floats.
+  Where: engine/editor/scene_fog_settings.cpp.
+  What: a huge value becomes infinity; octaves casts out of range.
+  Fix: use JsonNumber helpers.
+  Done when: 1e300 is refused and counted.
+  Part 2. A damaged fog block is reported.
+  Where: engine/editor/scene_fog_settings.cpp.
+  What: dropped blocks are not counted.
+  Fix: count and name each.
+  Done when: "fog":5 gives a warning.
+  Review ref: 18-16, 18-17.
+  **Layman:** A damaged scene can send broken numbers to the fog. Damaged fog settings vanish without a message.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — damaged file only.
+  Lanes: editor, renderer.
+
+- 📋 [3D_E-1598] **The biome preset file is read with a size limit.**
+  Where: engine/editor/panels/environment_panel.cpp.
+  What: bypasses JsonSizeCap.
+  Fix: use loadJsonWithSizeCap.
+  Done when: an oversized file is refused.
+  Review ref: 18-22.
+  **Layman:** A huge preset file can stop the editor at start.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs an absurd file.
+  Lanes: editor, environment.
 
 ## 0.3.0 — An editor a builder can use
 
