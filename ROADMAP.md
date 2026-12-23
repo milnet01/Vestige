@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1437 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1438 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -19196,7 +19196,7 @@ until every batch is done.
   Kind: fix.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1420] **Motion matching's own search meets its 50 µs budget.**
+- ✅ [3D_E-1420] **Motion matching's own search meets its 50 µs budget.**
   Measured 2026-12-17 (3D_E-1216, Release, loaded machine, synthetic clips, 24k frames x 27 features): database-frame queries 0.6 us median / 10.7 us p99, with the current frame excluded 8.5 / 67 us; the matcher's own queries 311 / 400 us (48k mirrored: 635 / 1088 us). For matcher queries the k-d tree visits every frame and is ~1.5x slower than a plain scan (24,020 of 24,020).
   Where: engine/experimental/animation/kd_tree.{h,cpp}, motion_database.cpp search.
   Fix: choose an index that helps far-from-data queries: a lower-dimension index (e.g. trajectory-only first pass), per-tag partitions, a bounding-volume hierarchy over clip segments as in Learned Motion Matching (Holden 2020) / the Ubisoft AABB scheme, or SIMD brute force; measure on real motion-capture clips, not only synthetic ones.
@@ -19206,6 +19206,10 @@ until every batch is done.
   48-77 us p99, on a busy machine (load about 19). Open until the p99 is
   read on a quiet machine:
   MotionMatchingBenchmark.TheSearchHoldsItsBudget_1420, Release.
+  Shipped 2026-12-23: on a quiet machine (load 1.9, Release, synthetic
+  clips) three runs gave p99 32-33 us at 24,000 frames and 37-46 us at
+  48,000; median 12-15 us. No real motion-capture clips were on disk to
+  measure with.
   **Layman:** Once motion matching is switched on, choosing each character’s next animation would take too long per frame; this makes it fast enough.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -19381,6 +19385,17 @@ until every batch is done.
   **Layman:** Lets us record a long run over the same path, to see whether memory keeps growing.
   Kind: enhancement.
   Source: peer-request-frameledger-2026-12-23.
+
+- 📋 [3D_E-1438] **Ragdolls, broken pieces and the material demo hold 60 FPS in every frame, read on a quiet machine.**
+  Owed from 3D_E-1251, 3D_E-1254 and 3D_E-1255 (batch 11).
+  Measured 2026-12-23, Release, 1080p, other work running (load 3 to 10): 24 walking characters 2.6 ms median, no frame over 16.667 ms in two runs. 24 ragdolls falling, losing limbs and 6 blocks breaking: 2.8 ms median, none over in one run, 24 over in the other (longest 34 ms). Material demo: 44 and 19 frames over (longest 38 ms), mostly in the shadow and RenderScene passes. Every one-second window held 60 FPS in all six runs.
+  Unsettled: the demo was over in both runs, so it may be a real fault; the machine was not quiet, so it may not.
+  Fix: time them again on a quiet machine; if frames are still over, find the cause (the stress run also warned that the sound source pool was used up) and fix it.
+  Done when: the floor check passes for stress and demo on a quiet machine, and docs/engine/systems/spec.md's TBD row for RagdollSystem and DismembermentSystem holds the figures.
+  Priority: 2 — 60 FPS per frame is a hard requirement.
+  **Layman:** The new falling characters and the demo scene mostly run very fast, but some single frames were too slow; we need a reading on a quiet PC to know whether that is our fault.
+  Kind: perf.
+  Source: batch-11-2026-12-23.
 
 ## 0.3.0 — An editor a builder can use
 
