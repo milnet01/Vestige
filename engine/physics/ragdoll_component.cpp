@@ -9,16 +9,13 @@
 #include "animation/skeleton_animator.h"
 #include "animation/skeleton_pose.h"
 #include "core/logger.h"
+#include "physics/ground_probe.h"
 #include "physics/jolt_helpers.h"
 #include "physics/physics_scene_sync.h"
 #include "physics/rigid_body.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 
-#include <Jolt/Physics/Body/Body.h>
-#include <Jolt/Physics/Body/BodyFilter.h>
-#include <Jolt/Physics/Collision/CastResult.h>
-#include <Jolt/Physics/Collision/RayCast.h>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -58,33 +55,13 @@ Entity* findMeshEntity(Entity& root)
     return nullptr;
 }
 
-/// Finds everything but the bodies of one or two entities.
-class OtherEntities final : public JPH::BodyFilter
-{
-public:
-    OtherEntities(EntityId self, EntityId original) : m_self(self), m_original(original) {}
-
-    bool ShouldCollideLocked(const JPH::Body& body) const override
-    {
-        const EntityId entity = unpackEntity(body.GetUserData());
-        return !body.IsSensor() && entity != m_self && (m_original == 0 || entity != m_original);
-    }
-
-private:
-    EntityId m_self;
-    EntityId m_original;
-};
-
 /// The height of the ground under a point; nothing when there is none within
 /// reach.
 std::optional<float> groundHeight(const PhysicsWorld& physics, const glm::vec3& point,
-                                  EntityId self, EntityId original = 0)
+                                  const Entity& self, EntityId original = 0)
 {
-    const JPH::RRayCast ray(JPH::RVec3(toJolt(point)), JPH::Vec3(0.0f, -GROUND_REACH, 0.0f));
-    JPH::RayCastResult hit;
-    const bool found = physics.getSystem()->GetNarrowPhaseQuery().CastRay(
-        ray, hit, JPH::BroadPhaseLayerFilter{}, JPH::ObjectLayerFilter{}, OtherEntities(self, original));
-    return found ? std::optional(point.y - GROUND_REACH * hit.mFraction) : std::nullopt;
+    const auto ground = findGround(physics, point, GROUND_REACH, &self, original);
+    return ground ? std::optional(ground->height) : std::nullopt;
 }
 
 /// The lowest point of the meshes at and below an entity in their bind pose.
@@ -408,7 +385,7 @@ float RagdollComponent::standingHeight(const PhysicsWorld& physics, const Charac
         + std::min(lowestJoint(m_worldPose) - lowestJoint(bind), 0.0f);
 
     const std::optional<float> ground =
-        groundHeight(physics, m_ragdoll.getRootPosition(), owner.getId());
+        groundHeight(physics, m_ragdoll.getRootPosition(), owner);
     return ground ? std::min(origin - *ground, origin - soles) : origin - soles;
 }
 
@@ -440,7 +417,7 @@ void RagdollComponent::getUp(PhysicsWorld& physics)
     m_fallenPose = m_worldPose;
     const glm::vec3 hips = m_ragdoll.getRootPosition();
     placeEntity(character, m_heightAboveGround
-                + groundHeight(physics, hips, getOwner()->getId())
+                + groundHeight(physics, hips, *getOwner())
                       .value_or(lowestJoint(m_worldPose)));
     m_ragdoll.setKinematic(true);
     m_secondsGettingUp = 0.0f;
@@ -508,7 +485,7 @@ void RagdollComponent::standUpCopy(const PhysicsWorld& physics)
     const glm::mat4 world = parentWorld * owner.transform.getLocalMatrix();
     const glm::vec3 origin(world[3]);
     const float ground = groundHeight(physics, origin + glm::vec3(0.0f, m_hipsAboveOrigin, 0.0f),
-                                      owner.getId(), m_copiedFrom)
+                                      owner, m_copiedFrom)
                              .value_or(origin.y);
     const float up = ground + m_heightAboveGround - origin.y;
     placeInWorld(owner, parentWorld,

@@ -25,6 +25,26 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-23 Added — characters that walk by themselves, and footsteps from animation (review 2026-12-03, batch 11)
+
+- **Characters walk with matched animation.** A Motion Matching component
+  on an animated character walks it along a saved route in Play mode, or
+  where code calls `walk()`. It picks the moments of the model's own clips
+  that fit the movement best, follows the ground, and works together with
+  Ragdoll and IK. The Inspector section has undo (3D_E-1248, 3D_E-1411,
+  3D_E-1412, 3D_E-1413, 3D_E-1420, 3D_E-1421).
+- **Footsteps sound when a foot lands.** Named moments in a `.glb`
+  animation (`extras.bonedry.events`) are published as events; those whose
+  name starts with `footstep` play a step that suits the ground.
+- **Known limits**: a character does not steer round walls or stop at a
+  ledge, and slides a little when it stops, as there is no clip for
+  stopping.
+- The material demo (`--material-demo --play`) has a character that walks a
+  loop with audible steps.
+- **Changed**: the root bone keeps its rest rotation when root motion is
+  taken out of a clip. An animation channel with an unusable number is left
+  out when a `.glb` loads, with a warning; the rest of the clip plays.
+
 ### 2026-12-23 Added — ragdolls, dismemberment, and animated characters that survive saving (review 2026-12-03, batch 11)
 
 - **Characters fall when hit.** A Ragdoll component on an animated

@@ -1035,7 +1035,7 @@ AttenuationParams defaultPointAttenuation()
 {
     AttenuationParams params;
     params.referenceDistance = 1.0f;
-    params.maxDistance       = 50.0f;
+    params.maxDistance       = AudioEngine::ONE_SHOT_HEARING_DISTANCE;
     params.rolloffFactor     = 1.0f;
     return params;
 }

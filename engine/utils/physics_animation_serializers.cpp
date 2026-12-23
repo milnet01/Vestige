@@ -3,12 +3,13 @@
 
 /// @file physics_animation_serializers.cpp
 /// @brief JSON read/write for RigidBody, Joint, Breakable, Ragdoll, Dismemberable,
-///        IK, SkeletonAnimator, AnimationStateMachine, Interactable and
-///        Freezable components.
+///        IK, SkeletonAnimator, AnimationStateMachine, MotionMatching,
+///        Interactable and Freezable components.
 #include "utils/physics_animation_serializers.h"
 
 #include "animation/animation_state_machine_component.h"
 #include "animation/ik_component.h"
+#include "animation/motion_matching_component.h"
 #include "animation/skeleton_animator.h"
 #include "core/logger.h"
 #include "physics/breakable_component.h"
@@ -228,6 +229,59 @@ void readRagdoll(const json& j, Entity& e, ResourceManager&)
     if (const auto it = j.find("getsUp"); it != j.end() && it->is_boolean())
     {
         c->getsUp = it->get<bool>();
+    }
+}
+
+// --- MotionMatching ---
+json writeMotionMatching(const MotionMatchingComponent& c)
+{
+    json route = json::array();
+    for (const MotionRoutePoint& point : c.route)
+    {
+        route.push_back({{"offset", {point.offset.x, point.offset.y}}, {"speed", point.speed}});
+    }
+    return {{"route", route}, {"loopRoute", c.loopRoute}, {"excludedClips", c.excludedClips}};
+}
+
+void readMotionMatching(const json& j, Entity& e, ResourceManager&)
+{
+    using C = MotionMatchingComponent;
+    auto* c = e.addComponent<C>();
+    if (const auto route = j.find("route"); route != j.end() && route->is_array())
+    {
+        for (const json& saved : *route)
+        {
+            if (c->route.size() == C::MAX_ROUTE_POINTS)
+            {
+                break;
+            }
+            MotionRoutePoint point;
+            const auto offset = saved.is_object() ? saved.find("offset") : saved.end();
+            // A point without a place would send the character somewhere else.
+            if (offset == saved.end() || !offset->is_array() || offset->size() != 2
+                || !JsonNumber::toFloat((*offset)[0], point.offset.x)
+                || !JsonNumber::toFloat((*offset)[1], point.offset.y))
+            {
+                continue;
+            }
+            point.offset = glm::clamp(point.offset, -C::MAX_OFFSET, C::MAX_OFFSET);
+            point.speed = readClamped(saved, "speed", point.speed, 0.0f, C::MAX_SPEED);
+            c->route.push_back(point);
+        }
+    }
+    if (const auto loop = j.find("loopRoute"); loop != j.end() && loop->is_boolean())
+    {
+        c->loopRoute = loop->get<bool>();
+    }
+    if (const auto names = j.find("excludedClips"); names != j.end() && names->is_array())
+    {
+        for (const json& name : *names)
+        {
+            if (name.is_string() && c->excludedClips.size() < C::MAX_EXCLUDED_CLIPS)
+            {
+                c->excludedClips.push_back(name.get<std::string>());
+            }
+        }
     }
 }
 
@@ -512,6 +566,8 @@ void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry)
     add<SkeletonAnimator>(registry, "SkeletonAnimator", writeAnimator, readAnimator);
     add<AnimationStateMachineComponent>(registry, "AnimationStateMachine",
                                         writeStateMachine, readStateMachine);
+    add<MotionMatchingComponent>(registry, "MotionMatching", writeMotionMatching,
+                                 readMotionMatching);
     add<InteractableComponent>(registry, "Interactable", writeInteractable, readInteractable);
     add<FreezableComponent>(registry, "Freezable", writeFreezable, readFreezable);
 }

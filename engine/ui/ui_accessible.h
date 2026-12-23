@@ -17,16 +17,11 @@
 /// with end users running screen readers — the collector has no
 /// consumer outside tests.
 ///
-/// **Why we kept the collector instead of relocating to
-/// `engine/experimental/`:** the collector is platform-agnostic data
-/// extraction (~50 lines of pure tree walking). Only the *consumer*
-/// is platform-specific. Keeping it in `engine/ui/` lets game / editor
-/// code add accessibility metadata to their custom widgets today, so
-/// the work isn't lost when the bridge eventually arrives. Compare
-/// with the W12 / W13 zombies — those are full subsystems whose
-/// experimental relocation made sense; `UIAccessibility` is an API
-/// surface, not a runtime, and demoting it would create more churn
-/// than it would prevent.
+/// **Why the collector is here without a consumer:** it is
+/// platform-agnostic data extraction, a pure tree walk. Only the
+/// *consumer* is platform-specific. Game and editor code can add
+/// accessibility metadata to custom widgets now, so the work is there
+/// when the bridge arrives.
 ///
 /// **What the bridge will need:** an event-stream consumer that calls
 /// `UICanvas::collectAccessible()` on every announce-relevant

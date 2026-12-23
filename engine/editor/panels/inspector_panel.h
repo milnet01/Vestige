@@ -84,6 +84,7 @@ private:
     void drawJoint(Entity& entity);
     void drawBreakable(Entity& entity);
     void drawRagdoll(Entity& entity);
+    void drawMotionMatching(Entity& entity);
     void drawDismemberable(Entity& entity);
     void drawIK(Entity& entity);
     void drawSkeletonAnimator(Entity& entity);

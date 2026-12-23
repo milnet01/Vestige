@@ -58,8 +58,10 @@ public:
 
     /// @brief Creates the standard 27-dimension schema.
     /// Requires bone indices for left foot, right foot, and hip.
+    /// @param trajectoryWeight How much where it is going counts against how
+    ///        its feet stand and move.
     static FeatureSchema createDefault(int leftFootBone, int rightFootBone,
-                                       int hipBone);
+                                       int hipBone, float trajectoryWeight = 1.0f);
 
     /// @brief Gets the bone features.
     const std::vector<BoneFeature>& getBoneFeatures() const;
@@ -97,6 +99,10 @@ public:
     /// its inverse, which takes the heading back to CHARACTER_FORWARD.
     static float rootYaw(const glm::quat& rootRotation);
 
+    /// @brief How far a joint has turned about +Y from @a rest (radians), for a
+    /// root joint whose rotation at rest does not face CHARACTER_FORWARD.
+    static float headingFrom(const glm::quat& rest, const glm::quat& rotation);
+
     /// @brief The yaw about +Y (radians) that turns CHARACTER_FORWARD to the
     /// XZ direction @a directionXZ (x, z).
     static float headingYaw(const glm::vec2& directionXZ);
@@ -129,6 +135,12 @@ public:
 class FeatureNormalizer
 {
 public:
+    /// @brief The least stddev a feature is given, in its own unit (m, m/s or a
+    ///        part of a direction). One that hardly differs between the frames
+    ///        says little about them, and may not count for more than the rest.
+    /// TODO: revisit via Formula Workbench
+    static constexpr float MIN_SPREAD = 0.05f;
+
     /// @brief Computes mean and stddev from a feature matrix.
     /// @param features Row-major feature matrix (numFrames × numFeatures).
     /// @param numFrames Number of rows.

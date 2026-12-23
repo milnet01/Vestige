@@ -4,17 +4,22 @@
 /// @file test_motion_matching.cpp
 /// @brief Unit tests for the motion matching system.
 
-#include "experimental/animation/feature_vector.h"
-#include "experimental/animation/kd_tree.h"
-#include "experimental/animation/motion_database.h"
-#include "experimental/animation/trajectory_predictor.h"
-#include "experimental/animation/inertialization.h"
-#include "experimental/animation/motion_matcher.h"
-#include "experimental/animation/motion_preprocessor.h"
-#include "experimental/animation/mirror_generator.h"
+#include "animation/feature_vector.h"
+#include "animation/kd_tree.h"
+#include "animation/motion_database.h"
+#include "animation/motion_database_cache.h"
+#include "animation/trajectory_predictor.h"
+#include "animation/inertialization.h"
+#include "animation/motion_matcher.h"
+#include "animation/motion_preprocessor.h"
+#include "animation/mirror_generator.h"
 #include "animation/skeleton.h"
 #include "animation/animation_clip.h"
 #include "animation/skeleton_animator.h"
+
+#include "animation/ik_component.h"
+#include "core/logger.h"
+#include "scene/entity.h"
 
 #include "alloc_counter.h"
 
@@ -23,8 +28,14 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iostream>
+#include <limits>
 #include <memory>
+#include <new>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -221,6 +232,10 @@ TEST(FeatureNormalizerTest, ComputeMeanAndStddev)
     EXPECT_FLOAT_EQ(normalizer.getMean()[0], 4.0f);
     EXPECT_FLOAT_EQ(normalizer.getMean()[1], 5.0f);
     EXPECT_FLOAT_EQ(normalizer.getMean()[2], 6.0f);
+    for (int d = 0; d < 3; ++d)
+    {
+        EXPECT_FLOAT_EQ(normalizer.getStddev()[static_cast<size_t>(d)], std::sqrt(5.0f));
+    }
 }
 
 TEST(FeatureNormalizerTest, NormalizeAndDenormalize)
@@ -234,8 +249,9 @@ TEST(FeatureNormalizerTest, NormalizeAndDenormalize)
     float original[] = {3.0f, 7.0f};
 
     normalizer.normalize(query, 2);
-    // After normalization, values should be shifted
-    EXPECT_NE(query[0], 3.0f);
+    // Means 1.5 and 5.5, and both stray half a unit from them.
+    EXPECT_FLOAT_EQ(query[0], 3.0f);
+    EXPECT_FLOAT_EQ(query[1], 3.0f);
 
     normalizer.denormalize(query, 2);
     // After denormalization, should be back to original
@@ -245,14 +261,18 @@ TEST(FeatureNormalizerTest, NormalizeAndDenormalize)
 
 TEST(FeatureNormalizerTest, ConstantFeatureHandled)
 {
-    // All values the same — stddev would be 0
-    float features[] = {5.0f, 5.0f, 5.0f, 5.0f};
+    // The first never changes, the second only by rounding, the third by enough.
+    float features[] = {5.0f, 1.00001f, 1.0f,
+                        5.0f, 0.99999f, 1.2f,
+                        5.0f, 1.00001f, 1.0f,
+                        5.0f, 0.99999f, 1.2f};
 
     FeatureNormalizer normalizer;
-    normalizer.compute(features, 4, 1);
+    normalizer.compute(features, 4, 3);
 
-    // Stddev should be 1.0 (clamped, not zero)
-    EXPECT_GT(normalizer.getStddev()[0], 0.0f);
+    EXPECT_FLOAT_EQ(normalizer.getStddev()[0], FeatureNormalizer::MIN_SPREAD);
+    EXPECT_FLOAT_EQ(normalizer.getStddev()[1], FeatureNormalizer::MIN_SPREAD);
+    EXPECT_NEAR(normalizer.getStddev()[2], 0.1f, 1e-6f);
 }
 
 // ---------------------------------------------------------------------------
@@ -340,6 +360,25 @@ TEST(KDTreeTest, EmptyTree)
     float query[] = {1.0f};
     KDSearchResult result = tree.findNearest(query);
     EXPECT_EQ(result.frameIndex, -1);
+}
+
+// A route's end is steered by where it would stop.
+TEST(TrajectoryPredictorTest, ItStopsWhereItSaysItWill)
+{
+    for (const float dt : {0.25f, 1.0f / 20.0f, 1.0f / 144.0f})  // from the engine's longest frame
+    {
+        TrajectoryPredictor predictor;
+        for (float t = 0.0f; t < 0.3f; t += dt)  // still speeding up
+        {
+            predictor.update(glm::vec2(0.6f, 0.8f), 20.0f, 0.0f, dt);
+        }
+        const glm::vec2 foretold = predictor.getCurrentPosition() + predictor.getStoppingTravel();
+        for (float t = 0.0f; t < 4.0f; t += dt)
+        {
+            predictor.update(glm::vec2(0.0f), 0.0f, 0.0f, dt);
+        }
+        EXPECT_LT(glm::distance(predictor.getCurrentPosition(), foretold), 1e-3f) << dt;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -483,6 +522,40 @@ TEST(InertializationTest, OffsetDecaysToZero)
 
     // After 1 second (10× halflife), offset should be negligible
     EXPECT_NEAR(pos[0].x, 0.0f, 0.01f);
+}
+
+// The last of it must not vanish in one frame.
+TEST(InertializationTest, TheBlendEndsWithoutAJolt)
+{
+    SkeletonPose from;
+    from.positions = {glm::vec3(1.0f, 0.0f, 0.0f)};
+    from.rotations = {glm::angleAxis(1.0f, glm::vec3(0.0f, 1.0f, 0.0f))};
+    from.velocities = {glm::vec3(0.0f)};
+    SkeletonPose to = from;
+    to.positions = {glm::vec3(0.0f)};
+    to.rotations = {glm::quat(1.0f, 0.0f, 0.0f, 0.0f)};
+    Inertialization blend;
+    blend.start(from, to, 0.1f);
+    float left = 1.0f;
+    float turnLeft = 1.0f;
+    int frames = 0;
+    while (blend.isActive())
+    {
+        ASSERT_LT(++frames, 120) << "it never ends";
+        blend.update(1.0f / 60.0f);
+        SkeletonPose shown = to;
+        blend.apply(shown);
+        const float turn = glm::length(Inertialization::toRotationVector(shown.rotations[0]));
+        EXPECT_LE(shown.positions[0].x, left);
+        EXPECT_LE(left - shown.positions[0].x, 0.2f);
+        if (!blend.isActive())
+        {
+            EXPECT_LT(left, 1e-3f) << "this much was dropped in the last frame";
+            EXPECT_LT(turnLeft, 1e-3f);
+        }
+        left = shown.positions[0].x;
+        turnLeft = turn;
+    }
 }
 
 TEST(InertializationTest, InitialOffsetApplied)
@@ -1090,8 +1163,7 @@ TEST(MotionMatchingIntegration, TrajectoryToDatabaseSearch)
 // Every frame of this clip is a distinct pose: the root walks along +Z at
 // 1.75 m/s and the left foot slides forward relative to it, while the right
 // foot holds its bind pose. Left and right differ, so no plain frame matches a
-// mirrored one. Every joint has a channel: a joint without one keeps whatever
-// clip the animator played before.
+// mirrored one.
 static std::shared_ptr<AnimationClip> createRampClip(float duration)
 {
     auto clip = std::make_shared<AnimationClip>();
@@ -1371,9 +1443,9 @@ TEST(MotionDatabaseTest, SamplesJointsParentFirst_C232)
     EXPECT_NEAR(pose.positions[0].z, hips.z, 1e-4f);
 }
 
-// C-233: a look-ahead past the clip's end reads the clip's last frame on the
+// C-233: a look-ahead past the clip's end reads the pose the clip ends in on the
 // same mirror side, not the current frame (which would read as standing still).
-TEST_F(MotionDatabaseFixtureTest, LookAheadPastClipEndClampsToLastFrame_C233)
+TEST_F(MotionDatabaseFixtureTest, LookAheadPastClipEndClampsToItsEnd_C233)
 {
     FeatureSchema schema;
     schema.addTrajectorySample({1.0f, 1.0f, 0.0f});  // future position only
@@ -1385,8 +1457,7 @@ TEST_F(MotionDatabaseFixtureTest, LookAheadPastClipEndClampsToLastFrame_C233)
     ASSERT_EQ(db.getFeatureCount(), 2);
 
     const int f = plainCount - 11;  // one second ahead is past the end
-    const float expectedZ = db.getPose(plainCount - 1).positions[0].z
-                          - db.getPose(f).positions[0].z;
+    const float expectedZ = db.getClipSpan(0).endRoot.z - db.getPose(f).positions[0].z;
     ASSERT_GT(expectedZ, 0.5f);
     for (int frame : {f, f + plainCount})
     {
@@ -1905,7 +1976,7 @@ TEST(InertializationTest, OffsetVelocityIsTheOffsetsRateOfChange)
     const SkeletonPose zero = dst;  // pose the offsets are added to, at rest
 
     const float h = 1e-3f;
-    for (float t : {0.05f, 0.2f, 0.4f})  // inside the active window (5 halflives)
+    for (float t : {0.05f, 0.2f, 0.4f})  // while the blend lasts
     {
         inert.update(t - h - inert.getElapsedTime());
         const SkeletonPose before = shownAt(zero);
@@ -1967,7 +2038,7 @@ TEST_F(MotionDatabaseFixtureTest, ExcludedBestMatchCostsOneTreeWalk_1232)
     buildDb(static_cast<float>(KDTree::MIN_FRAMES_FOR_TREE) / 30.0f + 2.0f);
     const int frameCount = db.getFrameCount();
     ASSERT_GE(frameCount, KDTree::MIN_FRAMES_FOR_TREE);
-    const int frame = 2500;
+    const int frame = frameCount / 2;
     const int dims = db.getFeatureCount();
     const auto query = rawFeatures(db, frame);
     std::vector<float> searched = query;
@@ -2000,7 +2071,8 @@ TEST_F(MotionDatabaseFixtureTest, ExcludedBestMatchCostsOneTreeWalk_1232)
 // and both return the best frame outside it.
 TEST(KDTreeTest, ExcludedRangeIsSkippedOnBothPaths_1232)
 {
-    const int numFrames = KDTree::MIN_FRAMES_FOR_TREE + 1000;
+    const int numFrames = 6000;
+    ASSERT_GE(numFrames, KDTree::MIN_FRAMES_FOR_TREE);
     const int dims = 6;
     std::vector<float> features(static_cast<size_t>(numFrames * dims));
     uint32_t seed = 7u;
@@ -2181,11 +2253,10 @@ TEST(MotionMatcherTest, WalkingForwardMatchesTheDatabaseDirection_ForwardAxis)
         poseAt(animator, 0, 1.0f);
 
         // Input along the walk's world direction, held until the predicted
-        // facing settles on it: at the default halflife it swings past the
-        // goal and back for about fifteen seconds.
+        // facing has settled on it.
         const glm::vec2 input(std::sin(heading), std::cos(heading));
         MotionMatcher matcher;
-        for (int i = 0; i < 1200; ++i)
+        for (int i = 0; i < 300; ++i)
         {
             matcher.getTrajectoryPredictor().update(input, 1.75f, 0.0f, 1.0f / 60.0f);
         }
@@ -2299,4 +2370,1091 @@ TEST_F(MotionDatabaseFixtureTest, SecondMirroringIsRefused)
     const int count = mirroredAtBuild.getFrameCount();
     mirroredAtBuild.addMirroredFrames({{1, 2}});
     EXPECT_EQ(mirroredAtBuild.getFrameCount(), count);
+}
+
+// ---------------------------------------------------------------------------
+// Review 2026-12-03 batch 11: motion matching in the engine
+// ---------------------------------------------------------------------------
+
+// 3D_E-1412: a joint the new clip does not move goes back to its bind pose.
+TEST(SkeletonAnimatorTest, AJointTheNewClipDoesNotMoveShowsItsBindPose_1412)
+{
+    auto skeleton = createTestSkeleton();
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(2.0f));                       // moves the left foot
+    animator.addClip(createTurningClip(2.0f, 0.0f));  // the root only
+    poseAt(animator, 0, 2.0f);
+    ASSERT_GT(std::abs(animator.getJointGlobalTransforms()[1][3].z
+                       - animator.getJointGlobalTransforms()[0][3].z), 0.2f);
+    poseAt(animator, 1, 1.0f);
+    expectPositionsNear(animator.getJointGlobalTransforms(),
+                        {{0.0f, 1.0f, 0.0f}, {-0.2f, 0.0f, 0.0f}, {0.2f, 0.0f, 0.0f}}, 1e-5f);
+}
+
+// 3D_E-1421: the facing turns to its goal without swinging past it.
+TEST(TrajectoryPredictorTest, FacingSettlesWithinASecondWithoutOvershoot_1421)
+{
+    TrajectoryPredictor predictor;
+    predictor.reset();
+    float last = 0.0f;
+    for (int i = 0; i < 60; ++i)
+    {
+        predictor.update(glm::vec2(1.0f, 0.0f), 1.0f, 0.0f, 1.0f / 60.0f);
+        const float yaw = predictor.getFacingYaw();
+        EXPECT_GE(yaw, last - 1e-5f) << "it turned back in frame " << i;
+        EXPECT_LE(yaw, glm::half_pi<float>() + 1e-4f) << "frame " << i;
+        last = yaw;
+    }
+    EXPECT_NEAR(last, glm::half_pi<float>(), 0.01f);
+}
+
+// The facing it foretells is the one it comes to.
+TEST(TrajectoryPredictorTest, ThePredictedFacingIsWhereItEndsUp_1421)
+{
+    TrajectoryPredictor predictor;
+    predictor.reset(glm::vec2(0.0f), 3.0f);  // the short way to -3 is over the seam at pi
+    const glm::vec2 input(std::sin(-3.0f), std::cos(-3.0f));
+    for (int i = 0; i < 6; ++i)
+    {
+        predictor.update(input, 1.0f, 0.0f, 1.0f / 60.0f);
+    }
+    const float time = 0.2f;
+    glm::vec2 position(0.0f);
+    glm::vec2 foretold(0.0f);
+    predictor.predictTrajectory(&position, &foretold, &time, 1);
+    for (int i = 0; i < 12; ++i)
+    {
+        predictor.update(input, 1.0f, 0.0f, 1.0f / 60.0f);
+        EXPECT_GT(std::abs(predictor.getFacingYaw()), 2.9f) << "it went the long way round";
+    }
+    // One long step and many short ones differ by the spring's approximated decay.
+    EXPECT_NEAR(foretold.x, predictor.getCurrentDirection().x, 5e-3f);
+    EXPECT_NEAR(foretold.y, predictor.getCurrentDirection().y, 5e-3f);
+}
+
+static std::shared_ptr<MotionDatabase> buildLoopingDatabase(const FeatureSchema& schema,
+                                                            const std::shared_ptr<AnimationClip>& clip,
+                                                            const Skeleton& skeleton, bool mirrored = false)
+{
+    auto db = std::make_shared<MotionDatabase>();
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = clip;
+    clips[0].loops = true;
+    db->build(schema, clips, skeleton, 30.0f,
+              mirrored ? std::vector<std::pair<int, int>>{{1, 2}} : std::vector<std::pair<int, int>>{});
+    return db;
+}
+
+// 3D_E-1413: past the end of a looping clip, the tracked frame is the one the
+// animator shows again near the start.
+TEST(MotionMatcherTest, TheTrackedFrameFollowsALoop_1413)
+{
+    auto skeleton = createTestSkeleton();
+    auto clip = createRampClip(1.0f);
+    auto db = buildLoopingDatabase(footPositionSchema(), clip, *skeleton);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(clip);
+    poseAt(animator, 0, 0.5f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.setTransitionCost(1.0e6f);  // it stays with its first match
+    animator.setSpeed(1.5f);
+    for (int i = 0; i < 80; ++i)  // two seconds of the clip
+    {
+        matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+        const int frame = matcher.getCurrentFrame();
+        if (i > 0 && i % 6 == 0)  // it has just searched
+        {
+            // One update behind: the search comes before the animator's.
+            const float shown = animator.getCurrentTime();
+            const float off = std::remainder(shown - db->getFrameInfo(frame).clipTime, 1.0f);
+            EXPECT_LT(std::abs(off), 2.0f / 30.0f) << "update " << i;
+        }
+        animator.update(1.0f / 60.0f);
+    }
+    EXPECT_EQ(matcher.getFramesSinceTransition(), 79) << "a clip that loops needs no other after a second";
+}
+
+// 3D_E-1413: nothing comes before frame 0, but it moves all the same.
+TEST(MotionDatabaseTest, TheFirstFrameHasAVelocity_1413)
+{
+    auto skeleton = createTestSkeleton();
+    MotionDatabase db;
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = createRampClip(1.0f);
+    db.build(footPositionSchema(), clips, *skeleton, 30.0f);
+    EXPECT_NEAR(db.getPose(0).velocities[0].z, 1.75f, 1e-3f);
+    EXPECT_NEAR(db.getPose(0).velocities[1].z, 2.15f, 1e-3f);
+    clips[0].clip = createTurningClip(1.0f, 0.5f);
+    db.build(footPositionSchema(), clips, *skeleton, 30.0f);
+    EXPECT_NEAR(db.getPose(0).angularVelocities[0].y, 0.5f, 1e-3f);
+}
+
+// 3D_E-1413: a short loop foretells what it does when it plays on, not that it
+// stops at its end.
+TEST(MotionDatabaseTest, TheLookAheadRunsThroughTheLoopPoint_1413)
+{
+    auto skeleton = createTestSkeleton();
+    FeatureSchema schema;
+    schema.addTrajectorySample({1.0f, 1.0f, 1.0f});
+
+    // 0.45 s: the loop point falls between two frames.
+    auto straight = std::make_shared<AnimationClip>(*createRampClip(0.5f));
+    straight->m_duration = 0.45f;
+    auto db = buildLoopingDatabase(schema, straight, *skeleton);
+    for (int f = 0; f < db->getFrameCount(); ++f)
+    {
+        const auto row = rawFeatures(*db, f);
+        EXPECT_NEAR(row[0], 0.0f, 1e-3f) << "frame " << f;
+        EXPECT_NEAR(row[1], 1.75f, 0.01f) << "frame " << f;
+    }
+
+    // Turning: each round starts as far turned as the last one ended.
+    db = buildLoopingDatabase(schema, createTurningClip(0.5f, 1.0f), *skeleton, true);
+    for (int f = 0; f < db->getFrameCount(); ++f)
+    {
+        const float side = db->getFrameInfo(f).mirrored ? -1.0f : 1.0f;
+        const auto row = rawFeatures(*db, f);
+        EXPECT_NEAR(row[2], side * std::sin(1.0f), 0.01f) << "frame " << f;
+        EXPECT_NEAR(row[3], std::cos(1.0f), 0.01f) << "frame " << f;
+    }
+
+    // A long loop keeps its own path, and runs through too.
+    db = buildLoopingDatabase(schema, createRampClip(3.0f), *skeleton);
+    for (int f = 0; f < db->getFrameCount(); ++f)
+    {
+        EXPECT_NEAR(rawFeatures(*db, f)[1], 1.75f, 0.01f) << "frame " << f;
+    }
+}
+
+/// A walk of 0.75 s whose hips sway and twist with each step, as real ones do.
+static std::shared_ptr<AnimationClip> createSwayingWalk()
+{
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = "Sway";
+    AnimationChannel place;
+    place.jointIndex = 0;
+    place.targetPath = AnimTargetPath::TRANSLATION;
+    place.interpolation = AnimInterpolation::LINEAR;
+    AnimationChannel heading = place;
+    heading.targetPath = AnimTargetPath::ROTATION;
+    AnimationChannel feet[2] = {place, place};
+    const int keys = 24;
+    for (int i = 0; i <= keys; ++i)
+    {
+        const float t = 0.75f * static_cast<float>(i) / static_cast<float>(keys);
+        const float phase = 2.0f * glm::pi<float>() * static_cast<float>(i) / static_cast<float>(keys);
+        place.timestamps.push_back(t);
+        place.values.insert(place.values.end(), {0.03f * std::sin(phase), 1.0f, 1.2f * t});
+        const glm::quat q = glm::angleAxis(0.15f * std::cos(phase), glm::vec3(0, 1, 0));
+        heading.timestamps.push_back(t);
+        heading.values.insert(heading.values.end(), {q.x, q.y, q.z, q.w});
+        for (int side = 0; side < 2; ++side)
+        {
+            const float sign = side == 0 ? -1.0f : 1.0f;
+            feet[side].jointIndex = 1 + side;
+            feet[side].timestamps.push_back(t);
+            feet[side].values.insert(feet[side].values.end(),
+                {0.2f * sign, -1.0f + 0.05f * std::sin(phase), 0.3f * sign * std::cos(phase)});
+        }
+    }
+    clip->m_channels = {place, heading, feet[0], feet[1]};
+    clip->computeDuration();
+    return clip;
+}
+
+// 3D_E-1413: the sway of a step is no part of where the character goes: every
+// moment of a walk foretells the same way.
+TEST(MotionDatabaseTest, AWalkForetellsAnEvenWay_1413)
+{
+    auto skeleton = createTestSkeleton();
+    FeatureSchema schema;
+    schema.addTrajectorySample({0.33f, 1.0f, 1.0f});
+    auto db = buildLoopingDatabase(schema, createSwayingWalk(), *skeleton, true);
+    ASSERT_GT(db->getFrameCount(), 40);
+    for (int f = 0; f < db->getFrameCount(); ++f)
+    {
+        const auto row = rawFeatures(*db, f);
+        EXPECT_NEAR(row[0], 0.0f, 0.005f) << "frame " << f;
+        EXPECT_NEAR(row[1], 1.2f * 0.33f, 0.005f) << "frame " << f;
+        EXPECT_NEAR(row[2], 0.0f, 0.005f) << "frame " << f;
+        EXPECT_NEAR(row[3], 1.0f, 0.005f) << "frame " << f;
+    }
+}
+
+// 3D_E-1411: a walk that suits the wish plays on, round after round, though the
+// model has the same walk twice.
+TEST(MotionMatcherTest, AWalkThatSuitsPlaysOn_1411)
+{
+    auto skeleton = createTestSkeleton();
+    auto walk = createSwayingWalk();
+    auto db = std::make_shared<MotionDatabase>();
+    std::vector<AnimClipEntry> clips(3);
+    clips[0].clip = walk;
+    clips[1].clip = std::make_shared<AnimationClip>(*walk);
+    clips[2].clip = createTurningClip(2.0f, 0.5f);
+    clips[0].loops = clips[1].loops = true;
+    db->build(FeatureSchema::createDefault(1, 2, 0, 8.0f), clips, *skeleton, 30.0f, {{1, 2}});
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    for (const auto& entry : clips)
+    {
+        animator.addClip(entry.clip);
+    }
+    animator.setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    poseAt(animator, 0, 0.1f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    for (int i = 0; i < 480; ++i)
+    {
+        matcher.update(glm::vec2(0.0f, 1.0f), 1.2f, 0.0f, 1.0f / 60.0f);
+        animator.update(1.0f / 60.0f);
+        matcher.applyPoseCorrections();
+    }
+    EXPECT_NE(matcher.getLastMatchClip(), 2);
+    EXPECT_GT(matcher.getFramesSinceTransition(), 240);
+}
+
+TEST(MotionDatabaseTest, ASeamlessLoopIsRecognised)
+{
+    auto skeleton = createTestSkeleton();
+    auto walk = std::make_shared<AnimationClip>();
+    AnimationChannel root;
+    root.jointIndex = 0;
+    root.targetPath = AnimTargetPath::TRANSLATION;
+    root.interpolation = AnimInterpolation::LINEAR;
+    root.timestamps = {0.0f, 1.0f};
+    root.values = {0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.5f};
+    AnimationChannel foot = root;
+    foot.jointIndex = 1;
+    foot.timestamps = {0.0f, 0.5f, 1.0f};
+    foot.values = {-0.2f, -1.0f, 0.3f, -0.2f, -1.0f, -0.3f, -0.2f, -1.0f, 0.3f};
+    walk->m_channels = {root, foot};
+    walk->computeDuration();
+    EXPECT_TRUE(MotionDatabase::isSeamlessLoop(*walk, *skeleton)) << "its travel is no seam";
+    EXPECT_TRUE(MotionDatabase::isSeamlessLoop(*createTurningClip(1.0f, 0.5f), *skeleton));
+    EXPECT_FALSE(MotionDatabase::isSeamlessLoop(*createRampClip(1.0f), *skeleton));
+    EXPECT_FALSE(MotionDatabase::isSeamlessLoop(AnimationClip{}, *skeleton));
+}
+
+// 3D_E-1411 (1): with root motion on, the pose shown stays in place, so a
+// transition between frames metres apart must not throw the character about.
+TEST(MotionMatcherTest, ATransitionCarriesNoRootTravel_1411)
+{
+    auto skeleton = createTestSkeleton();
+    auto clip = createTurnedClip(*createRampClip(2.0f), glm::half_pi<float>());
+    auto straight = createRampClip(2.0f);
+    auto db = std::make_shared<MotionDatabase>();
+    std::vector<AnimClipEntry> clips(2);
+    clips[0].clip = straight;
+    clips[1].clip = clip;
+    db->build(footPositionSchema(), clips, *skeleton, 30.0f);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(straight);
+    animator.addClip(clip);
+    animator.setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    poseAt(animator, 0, 0.3f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.setSearchInterval(1.0f / 60.0f);
+    matcher.setInertializationHalflife(100.0f);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    animator.update(1.0f / 60.0f);
+
+    for (const int target : {0, 1})
+    {
+        poseAt(animator, target, 1.5f - 0.6f * static_cast<float>(target));
+        matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+        ASSERT_EQ(matcher.getFramesSinceTransition(), 0);
+        ASSERT_TRUE(matcher.getInertialization().isActive());
+        animator.update(1.0f / 60.0f);
+        matcher.applyPoseCorrections();
+        const glm::mat4& root = animator.getJointGlobalTransforms()[0];
+        EXPECT_NEAR(root[3].x, 0.0f, 0.02f);
+        EXPECT_NEAR(root[3].z, 0.0f, 0.02f);
+        EXPECT_NEAR(root[2].x, 0.0f, 0.02f) << "it turned";
+    }
+}
+
+// 3D_E-1411 (1): the wish is a world direction. A character that faces it walks
+// straight on, whichever way that is.
+TEST(MotionMatcherTest, TheQueryIsSeenFromTheCharactersHeading_1411)
+{
+    auto skeleton = createTestSkeleton();
+    FeatureSchema schema;
+    schema.addTrajectorySample({0.33f, 0.0f, 1.0f});
+    auto walk = createRampClip(2.0f);
+    auto turning = createTurningClip(2.0f, glm::quarter_pi<float>());
+    auto db = std::make_shared<MotionDatabase>();
+    std::vector<AnimClipEntry> clips(2);
+    clips[0].clip = walk;
+    clips[1].clip = turning;
+    db->build(schema, clips, *skeleton, 30.0f);
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(walk);
+    animator.addClip(turning);
+    animator.setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    poseAt(animator, 0, 1.0f);
+
+    MotionMatcher matcher;
+    matcher.getTrajectoryPredictor().reset(glm::vec2(0.0f), glm::half_pi<float>());
+    matcher.setCharacterYaw(glm::half_pi<float>());
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(glm::vec2(1.0f, 0.0f), 1.75f, 0.0f, 1.0f / 60.0f);
+    EXPECT_EQ(matcher.getLastMatchClip(), 0);
+    EXPECT_LT(matcher.getLastSearchCost(), 1e-3f);
+}
+
+// A root joint at rest need not be unrotated: ours points sideways and leans.
+// Taking its travel and turn out leaves both, and what hangs from it.
+TEST(SkeletonAnimatorTest, RootMotionKeepsTheRootsRestRotation_1411)
+{
+    auto skeleton = createTestSkeleton();
+    const glm::quat rest = glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 1, 0))
+                         * glm::angleAxis(0.2f, glm::vec3(0, 0, 1));
+    glm::mat4& bind = skeleton->m_joints[0].localBindTransform;
+    bind = glm::translate(glm::mat4(1.0f), glm::vec3(0, 1, 0)) * glm::mat4_cast(rest);
+    auto clip = createTurningClip(1.0f, 1.0f);  // from unrotated: make each key a turn of the rest
+    auto& channel = clip->m_channels[0];
+    for (size_t k = 0; k < channel.values.size(); k += 4)
+    {
+        const glm::quat turned = glm::quat(channel.values[k + 3], channel.values[k],
+                                           channel.values[k + 1], channel.values[k + 2]) * rest;
+        channel.values[k] = turned.x;
+        channel.values[k + 1] = turned.y;
+        channel.values[k + 2] = turned.z;
+        channel.values[k + 3] = turned.w;
+    }
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(clip);
+    animator.setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    poseAt(animator, 0, 0.7f);
+    const glm::vec3 foot(bind * glm::vec4(-0.2f, -1.0f, 0.0f, 1.0f));
+    const glm::vec3 other(bind * glm::vec4(0.2f, -1.0f, 0.0f, 1.0f));
+    expectPositionsNear(animator.getJointGlobalTransforms(), {{0, 1, 0}, foot, other}, 1e-3f);
+
+    // The database takes them out the same way.
+    MotionDatabase db;
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = clip;
+    db.build(footPositionSchema(), clips, *skeleton, 30.0f);
+    SkeletonPose pose = db.getPose(21);
+    EXPECT_NEAR(db.rootHeading(pose.rotations[0]), 0.7f, 1e-3f);
+    db.makeRootRelative(pose);
+    expectPositionsNear(animator.getJointGlobalTransforms(), pose.positions, 1e-3f);
+}
+
+// 3D_E-1411 (2): a mirrored match reports mirrored root motion.
+TEST(MotionMatcherTest, AMirroredMatchReportsMirroredRootMotion_1411)
+{
+    auto skeleton = createTestSkeleton();
+    auto ramp = createRampClip(2.0f);
+    auto turning = std::make_shared<AnimationClip>(*ramp);
+    for (size_t k = 0; k < turning->m_channels[0].values.size(); k += 3)
+    {
+        turning->m_channels[0].values[k] = static_cast<float>(k / 3) / 30.0f * 0.6f;  // to +X
+    }
+    turning->m_channels.push_back(createTurningClip(2.0f, 0.5f)->m_channels[0]);
+    ClipEvent step;
+    step.time = 1.0f;
+    step.name = "footstep_L";
+    step.mirroredName = "footstep_R";
+    turning->m_events = {step};
+    auto db = std::make_shared<MotionDatabase>();
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = turning;
+    db->build(footPositionSchema(), clips, *skeleton, 30.0f, {{1, 2}});
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(turning);
+    animator.addClip(createMirroredClip(*ramp));
+    animator.setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    poseAt(animator, 1, 0.9f);
+
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(&animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    ASSERT_TRUE(db->getFrameInfo(matcher.getCurrentFrame()).mirrored);
+    const float dt = 1.0f / 60.0f;
+    bool stepped = false;
+    for (int i = 0; i < 10; ++i)
+    {
+        animator.update(dt);
+        matcher.applyPoseCorrections();
+        if (i > 0)  // the first update after a seek only takes its bearings
+        {
+            EXPECT_NEAR(animator.getRootMotionDeltaPosition().x, -0.6f * dt, 1e-4f);
+            EXPECT_NEAR(animator.getRootMotionDeltaPosition().z, 1.75f * dt, 1e-4f);
+            EXPECT_NEAR(2.0f * animator.getRootMotionDeltaRotation().y, -0.5f * dt, 1e-4f);
+        }
+        for (const PassedClipEvent& passed : animator.getPassedEvents())
+        {
+            stepped = true;
+            EXPECT_EQ(passed.name(), "footstep_R");
+        }
+    }
+    EXPECT_TRUE(stepped);
+}
+
+// 3D_E-1411 (3): IK bends the pose that is shown, after the mirroring.
+TEST(MotionMatcherTest, IkBendsTheCorrectedPose_1411)
+{
+    auto skeleton = createTestSkeleton();
+    auto ramp = createRampClip(2.0f);
+    auto db = buildRampDatabase(*skeleton, 2.0f, true);
+    Entity entity("Character");
+    auto* animator = entity.addComponent<SkeletonAnimator>();
+    animator->setSkeleton(skeleton);
+    animator->addClip(ramp);
+    animator->addClip(createMirroredClip(*ramp));
+    poseAt(*animator, 1, 1.0f);
+    MotionMatcher matcher;
+    matcher.setDatabase(db);
+    matcher.setAnimator(animator);
+    matcher.update(kNoInput, 0.0f, 0.0f, 1.0f / 60.0f);
+    ASSERT_TRUE(db->getFrameInfo(matcher.getCurrentFrame()).mirrored);
+
+    auto* ik = entity.addComponent<IKComponent>();
+    ik->mode = IKComponent::Mode::LOOK_AT;
+    ik->startJoint = "LeftFoot";
+    ik->maxAngleDeg = 180.0f;
+    ik->targetPosition = glm::vec3(-5.0f, 0.0f, 1.75f);
+    animator->update(1.0f / 60.0f);
+    matcher.applyPoseCorrections();
+    // Look-at IK turns a joint's -Z to the target.
+    const auto lookOf = [](const glm::mat4& joint) { return -glm::normalize(glm::vec3(joint[2])); };
+    const auto& globals = animator->getJointGlobalTransforms();
+    const glm::vec3 toTarget = glm::normalize(ik->targetPosition - glm::vec3(globals[1][3]));
+    EXPECT_GT(glm::dot(lookOf(globals[1]), toTarget), 0.999f);
+    EXPECT_LT(lookOf(globals[2]).z, -0.999f) << "the other foot turned";
+
+    // Handed back, the animator bends its own pose again.
+    matcher.setAnimator(nullptr);
+    animator->setDriven(false);
+    poseAt(*animator, 0, 1.0f);
+    const glm::mat4& foot = animator->getJointGlobalTransforms()[1];
+    EXPECT_GT(glm::dot(lookOf(foot), glm::normalize(ik->targetPosition - glm::vec3(foot[3]))),
+              0.999f);
+}
+
+// --- Clip events ---
+
+class ClipEventTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        auto clip = createRampClip(1.0f);
+        clip->m_events = {{0.0f, "start", "start", ""}, {0.25f, "footstep_L", "footstep_R", "walk"},
+                          {0.75f, "footstep_R", "footstep_L", "walk"}};
+        auto silent = createRampClip(1.0f);
+        silent->m_events = {{0.05f, "other", "other", ""}};
+        m_animator.setSkeleton(createTestSkeleton());
+        m_animator.addClip(clip);
+        m_animator.addClip(silent);
+    }
+
+    /// Runs the animator and lists what it passed, one letter per event.
+    std::string passedIn(int updates, float dt)
+    {
+        std::string passed;
+        for (int i = 0; i < updates; ++i)
+        {
+            m_animator.update(dt);
+            for (const PassedClipEvent& event : m_animator.getPassedEvents())
+            {
+                passed += event.name() == "footstep_L" ? 'L' : event.name() == "footstep_R" ? 'R'
+                        : event.name() == "start" ? 's' : 'o';
+            }
+        }
+        return passed;
+    }
+
+    SkeletonAnimator m_animator;
+};
+
+TEST_F(ClipEventTest, EachIsPassedOnceARound)
+{
+    m_animator.playIndex(0);
+    EXPECT_EQ(passedIn(150, 1.0f / 60.0f), "sLRsLRsL");  // two and a half rounds
+    m_animator.playIndex(0);
+    EXPECT_EQ(passedIn(4, 0.25f), "sLR") << "a step that ends on one leaves it to the next";
+}
+
+TEST_F(ClipEventTest, SpeedAndDirectionCount)
+{
+    m_animator.playIndex(0);
+    m_animator.setSpeed(2.0f);
+    EXPECT_EQ(passedIn(59, 1.0f / 60.0f), "sLRsLR");
+    m_animator.playIndex(0);
+    m_animator.setCurrentTime(0.5f);
+    m_animator.setSpeed(-1.0f);
+    EXPECT_EQ(passedIn(47, 1.0f / 60.0f), "LsR");
+    m_animator.playIndex(0);
+    m_animator.setSpeed(0.0f);
+    EXPECT_EQ(passedIn(5, 1.0f / 60.0f), "");
+}
+
+TEST_F(ClipEventTest, AHitchPassesEachAtMostOnce)
+{
+    m_animator.playIndex(0);
+    m_animator.setCurrentTime(0.3f);
+    EXPECT_EQ(passedIn(1, 6.8f), "RsL");  // to 0.1 s, seven rounds on
+}
+
+TEST_F(ClipEventTest, OneStepListsThemInTheOrderPassed)
+{
+    m_animator.playIndex(0);
+    m_animator.setCurrentTime(0.3f);
+    EXPECT_EQ(passedIn(1, 0.98f), "RsL") << "over the loop point, to 0.28 s";
+    m_animator.playIndex(0);
+    m_animator.setSpeed(-1.0f);
+    m_animator.setCurrentTime(0.9f);
+    EXPECT_EQ(passedIn(1, 0.7f), "RL") << "backwards";
+    m_animator.setCurrentTime(0.3f);
+    EXPECT_EQ(passedIn(1, 0.6f), "LsR") << "backwards over the loop point, to 0.7 s";
+}
+
+// Whoever still has to publish them can outlive what the animator plays.
+TEST_F(ClipEventTest, APassedEventKeepsItsOwnClip)
+{
+    m_animator.playIndex(0);
+    m_animator.update(0.1f);
+    ASSERT_EQ(m_animator.getPassedEvents().size(), 1u);
+    const PassedClipEvent passed = m_animator.getPassedEvents().front();
+    m_animator.playIndex(1);
+    EXPECT_EQ(passed.clip, m_animator.getClip(0));
+    m_animator.setModel("", nullptr, {});
+    EXPECT_EQ(passed.name(), "start");
+}
+
+TEST_F(ClipEventTest, ASeekPassesNone)
+{
+    m_animator.playIndex(0);
+    m_animator.update(0.1f);
+    m_animator.setCurrentTime(0.5f);
+    EXPECT_EQ(passedIn(1, 0.1f), "");
+    m_animator.setPaused(true);
+    EXPECT_EQ(passedIn(60, 0.1f), "");
+}
+
+TEST_F(ClipEventTest, AClipThatStopsPassesItsLastInstant)
+{
+    m_animator.getClip(0)->m_events.push_back({1.0f, "end", "end", ""});
+    m_animator.setLooping(false);
+    m_animator.playIndex(0);
+    EXPECT_EQ(passedIn(90, 1.0f / 60.0f), "sLRo");
+}
+
+TEST_F(ClipEventTest, ACrossfadePassesOnlyTheNewClips)
+{
+    m_animator.playIndex(0);
+    m_animator.update(0.2f);
+    m_animator.crossfadeToIndex(1, 0.5f);
+    EXPECT_EQ(passedIn(20, 1.0f / 60.0f), "o");
+}
+
+TEST_F(ClipEventTest, OneFlagSaysWhetherAnyWasPassed)
+{
+    SkeletonAnimator::takeAnyEventPassed();
+    m_animator.playIndex(0);
+    m_animator.setCurrentTime(0.3f);
+    m_animator.update(0.1f);
+    EXPECT_FALSE(SkeletonAnimator::takeAnyEventPassed());
+    m_animator.update(0.5f);
+    EXPECT_TRUE(SkeletonAnimator::takeAnyEventPassed());
+    EXPECT_FALSE(SkeletonAnimator::takeAnyEventPassed());
+}
+
+// --- 3D_E-1420: the search ---
+
+// Walks, runs and strafes with their own step length, sway and turn, as a
+// motion-capture session gives them. No capture data is at hand; this has its
+// shape: a few hundred frames a take, neighbours alike, takes far apart.
+static std::shared_ptr<AnimationClip> createTake(std::mt19937& random, float duration)
+{
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+    const float speed = 5.0f * unit(random);
+    const float turnRate = 2.0f * unit(random) - 1.0f;
+    const float drift = unit(random) < 0.3f ? 3.0f * unit(random) - 1.5f : 0.0f;  // a strafe
+    const float stepRate = 0.9f + 0.25f * speed + 0.2f * unit(random);
+    const float width = 0.08f + 0.1f * unit(random);
+    float phase = 6.28f * unit(random);
+
+    auto clip = std::make_shared<AnimationClip>();
+    AnimationChannel root;
+    root.jointIndex = 0;
+    root.targetPath = AnimTargetPath::TRANSLATION;
+    root.interpolation = AnimInterpolation::LINEAR;
+    AnimationChannel left = root;
+    left.jointIndex = 1;
+    AnimationChannel right = root;
+    right.jointIndex = 2;
+    AnimationChannel heading = root;
+    heading.targetPath = AnimTargetPath::ROTATION;
+    glm::vec2 place(0.0f);
+    float yaw = 0.0f;
+    const int keys = static_cast<int>(duration * 30.0f) + 1;
+    for (int i = 0; i < keys; ++i)
+    {
+        const float time = static_cast<float>(i) / 30.0f;
+        const float now = std::max(0.0f, speed * (1.0f + 0.4f * std::sin(0.7f * time + phase)));
+        const float sway = 0.03f * std::sin(phase);
+        root.timestamps.push_back(time);
+        root.values.insert(root.values.end(),
+                           {place.x + sway, 1.0f + 0.03f * std::sin(2.0f * phase), place.y});
+        const glm::quat q = glm::angleAxis(yaw + 0.05f * std::sin(phase), glm::vec3(0, 1, 0));
+        heading.timestamps.push_back(time);
+        heading.values.insert(heading.values.end(), {q.x, q.y, q.z, q.w});
+        const float stride = now / stepRate * 0.5f;
+        for (const float side : {-1.0f, 1.0f})
+        {
+            AnimationChannel& foot = side < 0.0f ? left : right;
+            const float at = phase + (side < 0.0f ? 0.0f : glm::pi<float>());
+            foot.timestamps.push_back(time);
+            foot.values.insert(foot.values.end(),
+                               {side * width - sway,
+                                -0.95f + (0.05f + 0.05f * now) * std::max(0.0f, std::sin(at)),
+                                0.5f * stride * std::cos(at)});
+        }
+        phase += 6.28f * stepRate / 30.0f;
+        place += FeatureExtractor::headingDirection(yaw + drift) * now / 30.0f;
+        yaw += turnRate / 30.0f;
+    }
+    clip->m_channels = {root, heading, left, right};
+    clip->computeDuration();
+    return clip;
+}
+
+struct TakesDatabase
+{
+    std::shared_ptr<Skeleton> skeleton = createTestSkeleton();
+    std::vector<std::shared_ptr<AnimationClip>> clips;
+    std::shared_ptr<MotionDatabase> database = std::make_shared<MotionDatabase>();
+
+    TakesDatabase(int takes, float seconds, bool mirrored)
+    {
+        std::mt19937 random(7u);
+        std::vector<AnimClipEntry> entries;
+        for (int i = 0; i < takes; ++i)
+        {
+            clips.push_back(createTake(random, seconds));
+            entries.push_back({clips.back(), 0u, false});
+        }
+        database->build(FeatureSchema::createDefault(1, 2, 0), entries, *skeleton, 30.0f,
+                        mirrored ? std::vector<std::pair<int, int>>{{1, 2}}
+                                 : std::vector<std::pair<int, int>>{});
+    }
+};
+
+/// Drives a matcher with a wish that changes twice a second and calls
+/// @a afterSearch after each search.
+template <typename AfterSearch>
+static void walkAbout(const TakesDatabase& takes, int searches, AfterSearch afterSearch)
+{
+    SkeletonAnimator animator;
+    animator.setSkeleton(takes.skeleton);
+    for (const auto& clip : takes.clips)
+    {
+        animator.addClip(clip);
+    }
+    animator.setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    animator.playIndex(0);
+    animator.update(0.0f);
+    MotionMatcher matcher;
+    matcher.setDatabase(takes.database);
+    matcher.setAnimator(&animator);
+    std::mt19937 random(11u);
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+    glm::vec2 wish(0.0f, 1.0f);
+    float speed = 1.0f;
+    for (int i = 0; i < searches; ++i)
+    {
+        if (i % 5 == 0)
+        {
+            wish = FeatureExtractor::headingDirection(6.28f * unit(random));
+            speed = 5.0f * unit(random);
+        }
+        matcher.setCharacterYaw(matcher.getTrajectoryPredictor().getFacingYaw());
+        matcher.update(wish, speed, 0.0f, 0.1f);  // a search every update
+        animator.update(0.1f);
+        matcher.applyPoseCorrections();
+        afterSearch(matcher);
+    }
+}
+
+// The matcher's wishes lie far from every frame, where pruning on one split
+// plane at a time visited all of them.
+TEST(KDTreeTest, AQueryFarFromEveryFrameVisitsFew_1420)
+{
+    const TakesDatabase takes(20, 10.0f, false);
+    const MotionDatabase& db = *takes.database;
+    const int frames = db.getFrameCount();
+    ASSERT_GE(frames, KDTree::MIN_FRAMES_FOR_TREE);
+    KDTree tree;
+    tree.build(db.getFeatures(0), frames, db.getFeatureCount());
+
+    std::mt19937 random(3u);
+    std::uniform_int_distribution<int> pick(0, frames - 1);
+    std::vector<uint32_t> tags(static_cast<size_t>(frames));
+    for (size_t f = 0; f < tags.size(); ++f)
+    {
+        tags[f] = f / 300 % 2 == 0 ? 1u : 2u;
+    }
+    long visited = 0;
+    for (int q = 0; q < 100; ++q)
+    {
+        // The pose of one frame with the future of another.
+        std::vector<float> query;
+        const float* pose = db.getFeatures(pick(random));
+        const float* future = db.getFeatures(pick(random));
+        query.assign(pose, pose + 15);
+        query.insert(query.end(), future + 15, future + db.getFeatureCount());
+        const uint32_t mask = q % 3 == 0 ? 1u : 0u;
+        const KDSearchResult walked = tree.findNearest(query.data(), mask, tags.data());
+        const KDSearchResult scanned = tree.bruteForceSearch(query.data(), mask, tags.data());
+        EXPECT_EQ(walked.frameIndex, scanned.frameIndex) << "query " << q;
+        EXPECT_NEAR(walked.cost, scanned.cost, 1e-3f * (1.0f + scanned.cost)) << "query " << q;
+        visited += walked.distanceEvaluations;
+    }
+    EXPECT_LT(static_cast<double>(visited) / 100.0, 0.3 * frames);
+}
+
+// 3D_E-1420's budget: 50 us for the matcher's own search at 24,000 frames, in 99
+// searches of 100. A Release build on a quiet machine gives that reading, in the
+// log beside the load. The median is what the test holds to the budget: other
+// work on the machine lands in a high percentile, not in the median.
+TEST(MotionMatchingBenchmark, TheSearchHoldsItsBudget_1420)
+{
+#if !defined(NDEBUG)
+    const bool reading = false;
+#else
+    const bool reading = true;
+#endif
+    double load = 0.0;
+    std::ifstream("/proc/loadavg") >> load;
+    for (const bool mirrored : {false, true})
+    {
+        const TakesDatabase takes(reading ? 60 : 4, 400.0f / 30.0f, mirrored);
+        std::vector<double> micros;
+        walkAbout(takes, reading ? 3000 : 60, [&](const MotionMatcher& matcher)
+        {
+            micros.push_back(static_cast<double>(matcher.getSearchTimeMicros()));
+        });
+        micros.erase(micros.begin(), micros.begin() + static_cast<long>(micros.size() / 10));
+        std::sort(micros.begin(), micros.end());
+        const double p50 = micros[micros.size() / 2];
+        const double p99 = micros[micros.size() * 99 / 100];
+        std::cout << "[ BENCH    ] motion search, " << takes.database->getFrameCount() << " frames x "
+                  << takes.database->getFeatureCount() << " features, " << micros.size()
+                  << " searches, load " << load << (reading ? "" : ", not a reading: a debug build")
+                  << "\n[ BENCH    ]   p50 " << p50 << " us (budget 50)\n[ BENCH    ]   p99 " << p99
+                  << " us\n[ BENCH    ]   max " << micros.back() << " us" << std::endl;
+        if (reading)
+        {
+            EXPECT_LE(p50, 50.0);
+        }
+    }
+}
+
+// --- What build() cannot use ---
+
+/// A clip of two keys that long.
+static std::shared_ptr<AnimationClip> createClipOfLength(const std::string& name, float seconds)
+{
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = name;
+    AnimationChannel place;
+    place.jointIndex = 0;
+    place.targetPath = AnimTargetPath::TRANSLATION;
+    place.interpolation = AnimInterpolation::LINEAR;
+    place.timestamps = {0.0f, seconds};
+    place.values = {0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 2.0f};
+    clip->m_channels = {place};
+    clip->computeDuration();
+    return clip;
+}
+
+static int warningsAbout(const std::string& text)
+{
+    int count = 0;
+    for (const LogEntry& entry : Logger::getEntries())
+    {
+        count += entry.message.find(text) != std::string::npos ? 1 : 0;
+    }
+    return count;
+}
+
+TEST(MotionDatabaseTest, AClipThatIsTooLongIsLeftOut)
+{
+    const auto skeleton = createTestSkeleton();
+    std::vector<AnimClipEntry> clips(5);
+    clips[0].clip = createClipOfLength("a day", 86400.0f);
+    clips[1].clip = createClipOfLength("for ever", 1.0f);
+    clips[1].clip->m_duration = std::numeric_limits<float>::infinity();
+    clips[2].clip = createRampClip(1.0f);
+    clips[3].clip = createClipOfLength("one too many", 40.0f);
+    clips[4].clip = createClipOfLength("a day", 1.0e6f);
+    Logger::clearEntries();
+    MotionDatabase db;
+    db.build(footPositionSchema(), clips, *skeleton, 1000.0f, {{1, 2}});
+    ASSERT_TRUE(db.isBuilt());
+    EXPECT_EQ(db.getClipSpan(0).frameCount, 0);
+    EXPECT_EQ(db.getClipSpan(1).frameCount, 0);
+    EXPECT_NEAR(db.getClipSpan(2).frameCount, 1000, 1);
+    EXPECT_EQ(db.getClipSpan(3).frameCount, 0) << "its mirrored frames count too";
+    EXPECT_EQ(db.getFrameCount(), 2 * db.getClipSpan(2).frameCount);
+    EXPECT_EQ(warningsAbout("\"a day\" is left out: it is longer"), 2);
+    EXPECT_EQ(warningsAbout("\"for ever\" is left out"), 1);
+    EXPECT_EQ(warningsAbout("\"one too many\" is left out"), 1);
+}
+
+TEST(MotionDatabaseTest, AClipWithABadKeyIsLeftOut)
+{
+    const auto skeleton = createTestSkeleton();
+    const auto good = createRampClip(1.0f);
+    for (const float bad : {std::numeric_limits<float>::quiet_NaN(),
+                            std::numeric_limits<float>::infinity(), 1.0e30f})
+    {
+        auto broken = createRampClip(1.0f);
+        broken->m_name = "broken";
+        broken->m_channels[0].values[31] = bad;
+        std::vector<AnimClipEntry> clips(2);
+        clips[0].clip = broken;
+        clips[1].clip = good;
+        Logger::clearEntries();
+        MotionDatabase db;
+        db.build(footPositionSchema(), clips, *skeleton);
+        ASSERT_TRUE(db.isBuilt());
+        EXPECT_EQ(warningsAbout("\"broken\" is left out"), 1);
+        EXPECT_EQ(db.getClipSpan(0).frameCount, 0);
+        EXPECT_EQ(db.getFrameCount(), db.getClipSpan(1).frameCount);
+        const std::vector<float> query = rawFeatures(db, 5);
+        const MotionSearchResult found = db.search(query.data());
+        EXPECT_GE(found.frameIndex, 0) << "one bad key spoils every search";
+        EXPECT_LT(found.cost, 1e-3f);
+        clips.pop_back();
+        MotionDatabase none;
+        none.build(footPositionSchema(), clips, *skeleton);
+        EXPECT_FALSE(none.isBuilt());
+    }
+}
+
+// A bad number that none of the sampled poses shows breaks the drawn one all the same.
+TEST(MotionDatabaseTest, ABadKeyIsFoundWhereverItIs)
+{
+    constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+    const auto skeleton = createTestSkeleton();
+    AnimationChannel turn;
+    turn.jointIndex = 1;  // no joint hangs from it
+    turn.targetPath = AnimTargetPath::ROTATION;
+    turn.interpolation = AnimInterpolation::LINEAR;
+    turn.timestamps = {0.0f, 1.0f};
+    turn.values = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, NOT_A_NUMBER, 1.0f};
+    AnimationChannel size = turn;
+    size.targetPath = AnimTargetPath::SCALE;
+    size.values = {1.0f, 1.0f, 1.0f, 1.0f, NOT_A_NUMBER, 1.0f};
+    AnimationChannel between = size;  // frames are taken at 0.5 and 0.533 s
+    between.timestamps = {0.0f, 0.505f, 0.51f, 0.515f, 1.0f};
+    between.values.assign(15, 1.0f);
+    AnimationChannel when = between;
+    between.values[7] = NOT_A_NUMBER;
+    when.timestamps[2] = NOT_A_NUMBER;
+    AnimationChannel face = turn;
+    face.jointIndex = -1;
+    face.targetPath = AnimTargetPath::WEIGHTS;
+    face.values = {0.0f, NOT_A_NUMBER};
+    for (const AnimationChannel& bad : {turn, size, between, when, face})
+    {
+        std::vector<AnimClipEntry> clips(2);
+        clips[0].clip = createRampClip(1.0f);
+        clips[1].clip = createRampClip(1.0f);
+        clips[0].clip->m_channels.push_back(bad);
+        MotionDatabase db;
+        db.build(footPositionSchema(), clips, *skeleton);
+        EXPECT_EQ(db.getClipSpan(0).frameCount, 0) << static_cast<int>(bad.targetPath);
+        EXPECT_GT(db.getClipSpan(1).frameCount, 0);
+    }
+    // Usable keys that multiply to a number no pose can have.
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = createRampClip(1.0f);
+    size.values.assign(6, 9.0e5f);
+    size.jointIndex = 0;
+    clips[0].clip->m_channels.push_back(size);
+    size.jointIndex = 1;
+    clips[0].clip->m_channels.push_back(size);
+    MotionDatabase db;
+    db.build(footPositionSchema(), clips, *skeleton);
+    EXPECT_FALSE(db.isBuilt());
+}
+
+TEST(MotionDatabaseTest, AClipThatLeapsIsLeftOut)
+{
+    const auto skeleton = createTestSkeleton();
+    std::vector<AnimClipEntry> clips(3);
+    clips[0].clip = createRampClip(1.0f);
+    clips[1].clip = createClipOfLength("a blink", 0.001f);  // one frame, 2 m
+    clips[2].clip = createRampClip(1.0f);
+    clips[2].clip->m_name = "a leap";
+    std::vector<float>& way = clips[2].clip->m_channels[0].values;
+    for (std::size_t z = 47; z < way.size(); z += 3)
+    {
+        way[z] += 5.0f;
+    }
+    Logger::clearEntries();
+    MotionDatabase db;
+    db.build(footPositionSchema(), clips, *skeleton);
+    EXPECT_GT(db.getClipSpan(0).frameCount, 0);
+    EXPECT_EQ(db.getClipSpan(1).frameCount, 0);
+    EXPECT_EQ(db.getClipSpan(2).frameCount, 0);
+    EXPECT_EQ(warningsAbout("\"a blink\" is left out: its first joint moves faster"), 1);
+    EXPECT_EQ(warningsAbout("\"a leap\" is left out: its first joint moves faster"), 1);
+
+    // The same leap is a stride for a model made in centimetres.
+    auto large = std::make_shared<Skeleton>(*skeleton);
+    for (Joint& joint : large->m_joints)
+    {
+        joint.localBindTransform[3] *= glm::vec4(glm::vec3(100.0f), 1.0f);
+    }
+    std::vector<AnimClipEntry> inCentimetres(1);
+    inCentimetres[0].clip = createRampClip(1.0f);
+    for (AnimationChannel& channel : inCentimetres[0].clip->m_channels)
+    {
+        for (float& value : channel.values)
+        {
+            value *= 100.0f;
+        }
+    }
+    db.build(footPositionSchema(), inCentimetres, *large);
+    EXPECT_GT(db.getClipSpan(0).frameCount, 0);
+}
+
+TEST(MotionDatabaseTest, ABuildThatThrowsIsReported)
+{
+    SharedMotionDatabase shared;
+    EXPECT_FALSE(shared.isReady() || shared.hasFailed());
+    shared.finish([]() -> std::shared_ptr<MotionDatabase> { throw std::bad_alloc(); });
+    EXPECT_TRUE(shared.hasFailed());
+    EXPECT_FALSE(shared.isReady());
+    SharedMotionDatabase empty;
+    empty.finish([]() { return std::make_shared<MotionDatabase>(); });
+    EXPECT_TRUE(empty.hasFailed()) << "it holds no frames";
+}
+
+// --- Look-ahead and neighbours ---
+
+TEST(MotionDatabaseTest, AClipThatEndsLooksAheadBetweenItsFrames)
+{
+    const auto skeleton = createTestSkeleton();
+    FeatureSchema schema;
+    schema.addTrajectorySample({0.05f, 1.0f, 1.0f});  // one and a half frames
+    std::vector<AnimClipEntry> clips(1);
+    clips[0].clip = createClipOfLength("ends", 1.02f);  // its last frame is at 1 s
+    MotionDatabase db;
+    db.build(schema, clips, *skeleton);
+    ASSERT_EQ(db.getFrameCount(), 31);
+    const float speed = 2.0f / 1.02f;
+    EXPECT_NEAR(rawFeatures(db, 10)[1], 0.05f * speed, 1e-4f);
+    EXPECT_NEAR(rawFeatures(db, 30)[1], 0.02f * speed, 1e-4f) << "to the clip's end, no further";
+}
+
+// The frame after a loop's last is its first.
+TEST(MotionDatabaseTest, NeighboursGoRoundTheLoopPoint)
+{
+    const auto skeleton = createTestSkeleton();
+    for (const bool mirrored : {false, true})
+    {
+        const auto db = buildLoopingDatabase(footPositionSchema(), createSwayingWalk(), *skeleton, true);
+        const int count = db->getClipSpan(0).frameCount;
+        const int first = mirrored ? count : 0;
+        const int last = first + count - 1;
+        const std::vector<float> beside = rawFeatures(*db, first + 6);
+        MotionSearchResult found = db->search(beside.data(), 0, first + 5, 3);
+        EXPECT_LT(found.currentFrameCost, 1e-4f) << "what is shown lies between two frames";
+        const std::vector<float> start = rawFeatures(*db, first);
+        found = db->search(start.data(), 0, last, 3);
+        EXPECT_LT(found.currentFrameCost, 1e-4f) << "the first frame speaks for the last";
+        EXPECT_GT(found.cost, 1e-4f);
+        for (int next = 0; next < 3; ++next)
+        {
+            const std::vector<float> query = rawFeatures(*db, first + next);
+            EXPECT_NE(db->search(query.data(), 0, last, 3).frameIndex, first + next);
+        }
+        const std::vector<float> end = rawFeatures(*db, last - 1);
+        found = db->search(end.data(), 0, first, 3);
+        EXPECT_NE(found.frameIndex, last - 1);
+        EXPECT_LT(found.currentFrameCost, 1e-4f);
+        // Fewer frames than the radius takes: every one of the clip's is left out.
+        found = db->search(end.data(), 0, first, 2 * count);
+        EXPECT_TRUE(found.frameIndex < first || found.frameIndex > last) << found.frameIndex;
+    }
+}
+
+// With root motion on, the shown pose faces ahead whichever way its clip was made to go.
+TEST(MotionMatcherTest, AClipThatGoesSidewaysSuitsItself)
+{
+    const auto skeleton = createTestSkeleton();
+    for (const float angle : {0.0f, glm::half_pi<float>()})
+    {
+        const auto walk = createTurnedClip(*createWalkClip(2.0f), angle);
+        auto db = std::make_shared<MotionDatabase>();
+        std::vector<AnimClipEntry> clips(1);
+        clips[0].clip = walk;
+        db->build(FeatureSchema::createDefault(1, 2, 0), clips, *skeleton);
+        SkeletonAnimator animator;
+        animator.setSkeleton(skeleton);
+        animator.addClip(walk);
+        animator.setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+        animator.playIndex(0);
+        MotionMatcher matcher;
+        matcher.setDatabase(db);
+        matcher.setAnimator(&animator);
+        matcher.restartFromPlaying();
+        const float dt = 1.0f / 60.0f;
+        int scored = 0;
+        for (int i = 0; i < 60; ++i)
+        {
+            // The clip's own speed, so its look-ahead is what is wished.
+            matcher.update(glm::vec2(0.0f, 1.0f), 1.75f, 0.0f, dt);
+            animator.update(dt);
+            matcher.applyPoseCorrections();
+            if (i > 50 && matcher.getLastPlayingCost() < 1e29f)
+            {
+                ++scored;
+                EXPECT_LT(matcher.getLastPlayingCost(), 0.5f) << "turned " << angle << ", frame " << i;
+            }
+        }
+        EXPECT_GT(scored, 0);
+    }
+}
+
+TEST(MotionMatcherTest, ALongFrameOwesOneSearch)
+{
+    const auto skeleton = createTestSkeleton();
+    SkeletonAnimator animator;
+    animator.setSkeleton(skeleton);
+    animator.addClip(createRampClip(2.0f));
+    MotionMatcher matcher;
+    matcher.setDatabase(buildRampDatabase(*skeleton, 2.0f, false));
+    matcher.setAnimator(&animator);
+    const float dt = 1.0f / 60.0f;
+    matcher.update(kNoInput, 0.0f, 0.0f, dt);
+    EXPECT_EQ(matcher.getSearchCount(), 1u);
+    matcher.update(kNoInput, 0.0f, 0.0f, 0.25f);
+    EXPECT_EQ(matcher.getSearchCount(), 2u);
+    matcher.update(kNoInput, 0.0f, 0.0f, dt);
+    EXPECT_EQ(matcher.getSearchCount(), 2u) << "it makes up for the frames that were missed";
 }

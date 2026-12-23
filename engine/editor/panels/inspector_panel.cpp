@@ -31,6 +31,7 @@
 #include "physics/joint_component.h"
 #include "physics/ragdoll_component.h"
 #include "animation/ik_component.h"
+#include "animation/motion_matching_component.h"
 #include "animation/skeleton_animator.h"
 #include "animation/facial_animation_component.h"
 #include "animation/lip_sync_component.h"
@@ -310,6 +311,28 @@ struct RagdollFields
         return knockdownImpulse == o.knockdownImpulse && bodyMass == o.bodyMass
             && stiffness == o.stiffness && getsUp == o.getsUp && getUpDelay == o.getUpDelay
             && getUpTime == o.getUpTime;
+    }
+};
+
+struct MotionMatchingFields
+{
+    std::vector<MotionRoutePoint> route;
+    bool loopRoute = true;
+    std::vector<std::string> excludedClips;
+
+    static MotionMatchingFields capture(const MotionMatchingComponent& c)
+    {
+        return {c.route, c.loopRoute, c.excludedClips};
+    }
+    void apply(MotionMatchingComponent& c) const
+    {
+        c.route = route;
+        c.loopRoute = loopRoute;
+        c.excludedClips = excludedClips;
+    }
+    bool operator==(const MotionMatchingFields& o) const
+    {
+        return route == o.route && loopRoute == o.loopRoute && excludedClips == o.excludedClips;
     }
 };
 
@@ -789,6 +812,10 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
     if (entity->hasComponent<RagdollComponent>())
     {
         drawRagdoll(*entity);
+    }
+    if (entity->hasComponent<MotionMatchingComponent>())
+    {
+        drawMotionMatching(*entity);
     }
     if (entity->hasComponent<DismemberableComponent>())
     {
@@ -3467,6 +3494,93 @@ void InspectorPanel::drawRagdoll(Entity& entity)
     s_undo.end(tr, *ragdoll, entity.getId(), m_commandHistory, m_currentScene,
                "Change Ragdoll property");
     if (const char* problem = ragdoll->problem())
+    {
+        drawProblem(problem);
+    }
+    ImGui::Spacing();
+}
+
+/// The points a character walks to, each with its place and speed.
+static void editRoute(EditTracker& tr, MotionMatchingComponent& character)
+{
+    using C = MotionMatchingComponent;
+    ImGui::TextUnformatted("Route (metres from where it starts)");
+    int removed = -1;
+    for (int i = 0; i < static_cast<int>(character.route.size()); ++i)
+    {
+        MotionRoutePoint& point = character.route[static_cast<size_t>(i)];
+        ImGui::PushID(i);
+        tr.track(ImGui::DragFloat2("Left, ahead", &point.offset.x, 0.1f, -C::MAX_OFFSET,
+                                   C::MAX_OFFSET, "%.1f", ImGuiSliderFlags_AlwaysClamp));
+        tr.track(ImGui::DragFloat("Speed (m/s)", &point.speed, 0.05f, 0.0f, C::MAX_SPEED, "%.2f",
+                                  ImGuiSliderFlags_AlwaysClamp));
+        if (ImGui::SmallButton("Remove point"))
+        {
+            removed = i;
+        }
+        ImGui::Separator();
+        ImGui::PopID();
+    }
+    if (removed >= 0)
+    {
+        character.route.erase(character.route.begin() + removed);
+    }
+    ImGui::BeginDisabled(character.route.size() >= C::MAX_ROUTE_POINTS);
+    const bool added = ImGui::Button("Add point");
+    ImGui::EndDisabled();
+    if (added)
+    {
+        // Two metres on from the last, so that a new point is somewhere to go.
+        MotionRoutePoint next = character.route.empty() ? MotionRoutePoint{} : character.route.back();
+        next.offset.y += 2.0f;
+        character.route.push_back(next);
+    }
+    tr.track(added || removed >= 0);
+    tr.track(ImGui::Checkbox("Start again after the last point", &character.loopRoute));
+}
+
+/// Motion Matching (3D_E-1248), with undo.
+void InspectorPanel::drawMotionMatching(Entity& entity)
+{
+    auto* character = entity.getComponent<MotionMatchingComponent>();
+    if (!character || !drawComponentHeader("Motion Matching"))
+    {
+        return;
+    }
+    static SectionUndo<MotionMatchingComponent, MotionMatchingFields> s_undo;
+    s_undo.begin(*character);
+    EditTracker tr;
+    ImGui::PushID("MotionMatching");
+    editRoute(tr, *character);
+
+    const auto* animator = entity.getComponent<SkeletonAnimator>();
+    if (animator && animator->getClipCount() > 0 && ImGui::TreeNode("Clips it may play"))
+    {
+        auto& excluded = character->excludedClips;
+        for (int i = 0; i < animator->getClipCount(); ++i)
+        {
+            const std::string& name = animator->getClip(i)->getName();
+            const auto found = std::find(excluded.begin(), excluded.end(), name);
+            bool used = found == excluded.end();
+            ImGui::PushID(i);
+            const bool changed = ImGui::Checkbox(name.c_str(), &used);
+            ImGui::PopID();
+            tr.track(changed);
+            if (changed && used)
+            {
+                excluded.erase(found);
+            }
+            else if (changed && excluded.size() < MotionMatchingComponent::MAX_EXCLUDED_CLIPS)
+            {
+                excluded.push_back(name);
+            }
+        }
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
+    s_undo.end(tr, *character, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Motion Matching property");
+    if (const char* problem = character->problem())
     {
         drawProblem(problem);
     }

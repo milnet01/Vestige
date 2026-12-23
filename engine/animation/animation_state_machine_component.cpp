@@ -60,6 +60,13 @@ void AnimationStateMachineComponent::update(float deltaTime)
     {
         return;
     }
+    if (animator->isDriven())
+    {
+        // Motion matching has the animator. Start over once it lets go: the
+        // clip of the machine's state is no longer playing then.
+        m_built = false;
+        return;
+    }
     if (!m_built)
     {
         rebuild();

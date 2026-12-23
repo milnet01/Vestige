@@ -4,6 +4,7 @@
 /// @file scene.cpp
 /// @brief Scene implementation.
 #include "scene/scene.h"
+#include "animation/motion_matching_component.h"
 #include "physics/cloth_component.h"
 #include "physics/ragdoll_component.h"
 #include "physics/rigid_body.h"
@@ -677,6 +678,14 @@ void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& c
         if (ragdoll && (ragdoll->isLimp() || (tags && ragdoll->hasBodies())))
         {
             return;
+        }
+    }
+    if (tags && MotionMatchingComponent::liveCount() > 0)
+    {
+        const auto* walker = entity.getComponent<MotionMatchingComponent>();
+        if (walker && walker->isMatching())
+        {
+            return;  // a fixed box would stand where it walked away from
         }
     }
 

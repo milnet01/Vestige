@@ -152,15 +152,10 @@ Vestige/                              # repo root (the Vestige source tree)
 │   │              IkSolver, MorphTarget, SpriteAnimation,
 │   │              FacialAnimationComponent, LipSyncComponent, FacialAnimator,
 │   │              FacialPresets, EyeController, LipSyncPlayer, AudioAnalyzer,
-│   │              VisemeMap, SkeletonPose, HumanoidRig
-│   ├── experimental/  Off-roadmap subsystems with passing tests but no
-│   │   │              production consumer (Phase 10.9 W12/W13). Production
-│   │   │              code MUST NOT include from here; tests + future
-│   │   │              demos may. See engine/experimental/animation/README.md.
-│   │   ├── animation/ MotionMatcher, MotionDatabase, MotionPreprocessor,
-│   │   │              TrajectoryPredictor, FeatureVector, KdTree,
-│   │   │              MirrorGenerator, Inertialization
-│   │   └── physics/   Empty; its README says when to use it
+│   │              VisemeMap, SkeletonPose, HumanoidRig, MotionMatchingComponent,
+│   │              MotionMatcher, MotionDatabase, MotionDatabaseCache,
+│   │              MotionPreprocessor, TrajectoryPredictor, FeatureVector,
+│   │              KdTree, MirrorGenerator, Inertialization
 │   ├── environment/ Terrain, EnvironmentForces, DensityMap, FoliageChunk,
 │   │              FoliageManager, SplinePath, BiomePreset
 │   ├── formula/    Expression, ExpressionEval, Formula, FormulaLibrary,
@@ -179,8 +174,8 @@ Vestige/                              # repo root (the Vestige source tree)
 │   │              here, not in engine/systems/); core/event/action/pure/
 │   │              flow/latent nodes
 │   ├── systems/    Domain ISystem impls: Atmosphere, Particle, Water, Vegetation,
-│   │              Terrain, Cloth, Destruction, Ragdoll, Dismemberment,
-│   │              Character, Lighting, Audio, UI,
+│   │              Terrain, Cloth, Destruction, MotionMatching, Ragdoll,
+│   │              Dismemberment, AnimationEvent, Character, Lighting, Audio, UI,
 │   │              Navigation, FacialAnimation
 │   │              (ScriptingSystem lives in engine/scripting/ above)
 │   ├── editor/     ImGui editor (dockable)
@@ -318,7 +313,9 @@ Script nodes for these exist (`BreakObject`, `GoLimp`, `GetUp`, `SeverLimb`), bu
 
 **Lip sync.** `LipSync` supports pre-processed phoneme tracks (JSON) and real-time amplitude fallback. `VisemeMap` phoneme→viseme. `AudioAnalyzer` — FFT frequency + RMS volume.
 
-**Motion matching (Phase 7).** `MotionDatabase` stores sampled poses with feature vectors (joint pos, vel, trajectory). `KDTree` O(log n) NN search. `MotionMatcher` searches at configurable intervals; `Inertialization` smooths transitions. `TrajectoryPredictor` extrapolates input.
+**Motion matching.** A `MotionMatchingComponent` on an animated character walks it along a saved route, or where `MotionMatchingSystem::walk` says. `MotionDatabase` stores sampled poses of the model's own clips with feature vectors (joint pos, vel, trajectory); it is built on a `JobSystem` worker and shared by characters of one model. `MotionMatcher` searches it at an interval (`KDTree`); `Inertialization` smooths transitions. `TrajectoryPredictor` moves the character and foretells its path. It keeps to the ground but does not collide with walls.
+
+**Clip events.** Named instants in a clip, read from the glTF animation's extras. `AnimationEventSystem` publishes each one an animator passes as an `AnimationClipEvent`; `FootstepSystem` plays those named `footstep…`.
 
 ---
 

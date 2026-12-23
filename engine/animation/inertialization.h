@@ -5,7 +5,7 @@
 /// @brief Inertialization blending for smooth animation transitions.
 #pragma once
 
-#include "experimental/animation/feature_vector.h"
+#include "animation/feature_vector.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -93,17 +93,13 @@ private:
                                  const glm::vec3& velocity,
                                  float halflife, float t);
 
-    /// @brief Rate of change of springDecay() at time t: the derivative of
-    /// the fastNegexp form it uses, not of the exact exponential.
+    /// @brief Rate of change of springDecay() at time t.
     static glm::vec3 springDecayVelocity(const glm::vec3& offset,
                                          const glm::vec3& velocity,
                                          float halflife, float t);
 
     /// @brief Converts halflife to damping coefficient.
     static float halflifeToDamping(float halflife);
-
-    /// @brief Fast negative exponential approximation.
-    static float fastNegexp(float x);
 
     std::vector<BoneInertializationState> m_states;
     float m_halflife = 0.1f;

@@ -21,6 +21,8 @@ set(ENGINE_SOURCES
     systems/destruction_system.cpp
     systems/dismemberment_system.cpp
     systems/ragdoll_system.cpp
+    systems/motion_matching_system.cpp
+    systems/animation_event_system.cpp
     systems/character_system.cpp
     systems/footstep_system.cpp
     systems/interaction_system.cpp
@@ -34,6 +36,7 @@ set(ENGINE_SOURCES
     core/demo_interaction.cpp
     core/demo_talking_head.cpp
     core/demo_characters.cpp
+    core/demo_walker.cpp
     core/engine_paths.cpp
     core/first_person_controller.cpp
     scene/component.cpp
@@ -235,22 +238,16 @@ set(ENGINE_SOURCES
     animation/audio_analyzer.cpp
     animation/lip_sync.cpp
     animation/lip_sync_component.cpp
-    # Phase 10.9 Slice 8 W12: animation zombie cluster relocated to
-    # engine/experimental/animation/ — these compile into the same
-    # vestige_engine library so existing tests link, but the new path
-    # carries the "no production caller" semantic. To activate, plumb
-    # one or more entry points (skeleton-driving demo,
-    # motion-matched character controller) into the
-    # game-side or editor surface and move the consumed files back to
-    # animation/. See engine/experimental/animation/README.md.
-    experimental/animation/feature_vector.cpp
-    experimental/animation/kd_tree.cpp
-    experimental/animation/motion_database.cpp
-    experimental/animation/trajectory_predictor.cpp
-    experimental/animation/inertialization.cpp
-    experimental/animation/motion_matcher.cpp
-    experimental/animation/motion_preprocessor.cpp
-    experimental/animation/mirror_generator.cpp
+    animation/feature_vector.cpp
+    animation/kd_tree.cpp
+    animation/motion_database.cpp
+    animation/trajectory_predictor.cpp
+    animation/inertialization.cpp
+    animation/motion_matcher.cpp
+    animation/motion_preprocessor.cpp
+    animation/mirror_generator.cpp
+    animation/motion_database_cache.cpp
+    animation/motion_matching_component.cpp
     physics/physics_world.cpp
     physics/static_collider_bodies.cpp
     physics/rigid_body.cpp
@@ -277,6 +274,7 @@ set(ENGINE_SOURCES
     physics/breakable_component.cpp
     physics/dismemberable_component.cpp
     physics/ragdoll_component.cpp
+    physics/ground_probe.cpp
     physics/severed_limb.cpp
     physics/ragdoll_preset.cpp
     physics/ragdoll.cpp

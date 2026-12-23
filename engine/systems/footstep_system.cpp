@@ -7,10 +7,15 @@
 
 #include "audio/audio_engine.h"
 #include "core/engine.h"
+#include "core/system_events.h"
 #include "core/system_registry.h"
+#include "physics/ground_probe.h"
 #include "physics/physics_character_controller.h"
 #include "physics/physics_world.h"
 #include "physics/surface_material.h"
+#include "scene/entity.h"
+#include "scene/scene.h"
+#include "scene/scene_manager.h"
 #include "systems/audio_system.h"
 #include "systems/character_system.h"
 
@@ -31,6 +36,9 @@ constexpr float kStrideBaseMeters    = 0.85f;  ///< Walk stride at the speed flo
 constexpr float kStridePerSpeed      = 0.18f;  ///< Extra metres of stride per m/s.
 constexpr float kLandingMinSpeedMps  = 1.5f;   ///< Descent below this = a soft step-down.
 constexpr float kLandingEnvelopeScale = 1.3f;  ///< Landing rings longer than a step.
+constexpr float kInPlaceStepSpeedMps  = 1.2f;  ///< A step of a clip that walks on the spot.
+constexpr float kGroundProbeAbove     = 0.5f;  ///< Metres above a character's origin to look
+constexpr float kGroundProbeReach     = 1.5f;  ///< down from, and how far, for its surface.
 
 /// @brief Surface material under the foot, read from the controller's ground
 ///        contact body. Invalid / removed ground → Default (handled by
@@ -71,6 +79,30 @@ bool StrideAccumulator::tick(float horizontalSpeedMps, float dt)
     return false;
 }
 
+std::optional<ClipFootstep> footstepOf(const AnimationClipEvent& event, const PhysicsWorld& world,
+                                       Scene* scene)
+{
+    constexpr std::string_view PREFIX = "footstep";
+    if (event.name.substr(0, PREFIX.size()) != PREFIX)
+    {
+        return std::nullopt;
+    }
+    ClipFootstep step;
+    step.position = event.position;
+    step.speed = event.speed < kMinFootstepSpeedMps ? kInPlaceStepSpeedMps : event.speed;
+    if (world.isInitialized())
+    {
+        const Entity* walker = scene ? scene->findEntityById(event.entityId) : nullptr;
+        const auto ground = findGround(world, event.position + glm::vec3(0.0f, kGroundProbeAbove, 0.0f),
+                                       kGroundProbeReach, walker);
+        if (ground)
+        {
+            step.surface = world.getSurfaceMaterial(ground->body);
+        }
+    }
+    return step;
+}
+
 bool FootstepSystem::initialize(Engine& engine)
 {
     SystemRegistry& reg = engine.getSystemRegistry();
@@ -83,6 +115,10 @@ bool FootstepSystem::initialize(Engine& engine)
         m_audio = &audioSys->getAudioEngine();
     }
     m_world = &engine.getPhysicsWorld();
+    m_scenes = &engine.getSceneManager();
+    m_bus = &engine.getEventBus();
+    m_clipEventSub = m_bus->subscribe<AnimationClipEvent>(
+        [this](const AnimationClipEvent& event) { onClipEvent(event); });
     m_playbackGate.attach(engine.getEventBus(),
         [this](bool)
         {
@@ -97,15 +133,40 @@ bool FootstepSystem::initialize(Engine& engine)
 void FootstepSystem::shutdown()
 {
     m_playbackGate.detach();
+    if (m_bus != nullptr && m_clipEventSub != 0)
+    {
+        m_bus->unsubscribe(m_clipEventSub);
+    }
+    m_clipEventSub = 0;
+    m_bus = nullptr;
     m_audio = nullptr;
     m_controller = nullptr;
     m_world = nullptr;
+    m_scenes = nullptr;
 }
 
 void FootstepSystem::emitStep(float speedMps, float envelopeScale)
 {
     const SurfaceMaterial mat = surfaceUnderFoot(*m_controller, *m_world);
     m_audio->playSynth(mat, speedMps, m_controller->getPosition(), envelopeScale);
+}
+
+void FootstepSystem::onClipEvent(const AnimationClipEvent& event)
+{
+    if (!m_playbackGate.playing() || m_audio == nullptr || !m_audio->isAvailable())
+    {
+        return;
+    }
+    if (glm::distance(event.position, m_audio->getListenerPosition())
+        > AudioEngine::ONE_SHOT_HEARING_DISTANCE)
+    {
+        return;  // it would only take a voice from a sound that is heard
+    }
+    if (const auto step = footstepOf(event, *m_world, m_scenes->getActiveScene()))
+    {
+        m_audio->playSynth(step->surface, step->speed, step->position, 1.0f, AudioBus::Sfx,
+                           SoundPriority::Low);
+    }
 }
 
 void FootstepSystem::update(float deltaTime)

@@ -238,6 +238,7 @@ add_executable(vestige_tests
     test_destruction_system.cpp
     test_ragdoll_rigs.cpp
     test_ragdoll_system.cpp
+    test_motion_matching_system.cpp
     test_dismemberment_system.cpp
     test_editor_viewers.cpp
     test_navigation_panel.cpp

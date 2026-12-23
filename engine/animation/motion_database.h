@@ -5,8 +5,8 @@
 /// @brief Motion matching database — stores feature vectors and supports search.
 #pragma once
 
-#include "experimental/animation/feature_vector.h"
-#include "experimental/animation/kd_tree.h"
+#include "animation/feature_vector.h"
+#include "animation/kd_tree.h"
 #include "animation/animation_clip.h"
 #include "animation/skeleton.h"
 
@@ -48,6 +48,26 @@ struct AnimClipEntry
 {
     std::shared_ptr<AnimationClip> clip;
     uint32_t defaultTags = 0;  ///< Applied to all frames unless overridden
+    /// It ends in the pose it starts in, so it can play on past its end: the
+    /// look-ahead runs through the loop point. See MotionDatabase::isSeamlessLoop.
+    bool loops = false;
+};
+
+/// @brief Where a clip's frames are in the database, and what its loop does.
+struct ClipSpan
+{
+    int firstFrame = -1;       ///< Of its plain frames; -1 when it gave none.
+    int frameCount = 0;
+    float duration = 0.0f;     ///< Seconds.
+    bool loops = false;        ///< See AnimClipEntry::loops.
+    glm::vec3 startRoot{0.0f}; ///< Root place at time 0.
+    glm::vec3 endRoot{0.0f};   ///< Root place at the clip's end.
+    float loopTurn = 0.0f;     ///< Heading at the end less the one at the start (radians).
+    /// A short loop is a gait: its look-ahead is the even travel and turn below,
+    /// without the sway and twist of each step.
+    bool isGait = false;
+    glm::vec3 gaitVelocity{0.0f}; ///< As the character sees it (m/s).
+    float gaitTurnRate = 0.0f;    ///< Radians per second.
 };
 
 /// @brief Result of a motion database search.
@@ -58,7 +78,7 @@ struct MotionSearchResult
     int clipIndex = -1;        ///< Source clip index
     float clipTime = 0.0f;     ///< Time within source clip
     bool mirrored = false;     ///< Whether the frame is mirrored
-    float currentFrameCost = 1e30f; ///< Cost of search()'s excludeFrame (the caller's current frame); 1e30 when none
+    float currentFrameCost = 1e30f; ///< Least cost of search()'s excludeFrame (the caller's current frame) and the frames excluded round it; 1e30 when none
     int distanceEvaluations = 0; ///< Frames whose distance the search computed, currentFrameCost's excluded (diagnostics)
 };
 
@@ -79,7 +99,21 @@ public:
     MotionDatabase(MotionDatabase&&) noexcept = default;
     MotionDatabase& operator=(MotionDatabase&&) noexcept = default;
 
-    /// @brief Builds the database from animation clips.
+    /// @brief The longest clip build() takes. A mistaken last key can stretch a
+    ///        clip to days, which would fill the memory.
+    static constexpr float MAX_CLIP_SECONDS = 600.0f;
+
+    /// @brief The most frames build() makes, mirrored ones included.
+    static constexpr int MAX_FRAMES = 60000;
+
+    /// @brief The fastest a clip's first joint may move, in m/s for a person whose
+    ///        joints reach a metre from it; for other sizes, in proportion.
+    static constexpr float MAX_ROOT_SPEED = 100.0f;
+
+    /// @brief Builds the database from animation clips. A clip is left out, with
+    ///        a warning, when it is too long, does not fit within MAX_FRAMES any
+    ///        more, moves faster than MAX_ROOT_SPEED, or has a key, on any
+    ///        channel, with a number no pose can have.
     /// @param schema Feature schema defining extraction.
     /// @param clips Animation clips to include.
     /// @param skeleton The character skeleton.
@@ -125,6 +159,24 @@ public:
     /// @brief Gets frame info for a given frame index.
     const FrameInfo& getFrameInfo(int frameIndex) const;
 
+    /// @brief Gets a clip's span. An empty one when @a clipIndex is out of range.
+    const ClipSpan& getClipSpan(int clipIndex) const;
+
+    /// @brief The last frame at or before @a time in a clip's stretch, or -1.
+    int frameAt(int clipIndex, bool mirrored, float time) const;
+
+    /// @brief How far a root rotation has turned from the bind pose about +Y
+    ///        (radians): the character's heading in model space.
+    float rootHeading(const glm::quat& rootRotation) const;
+
+    /// @brief Takes the root's travel and turn, and their rates, out of a pose,
+    ///        as SkeletonAnimator does with root motion on. Height and lean stay.
+    void makeRootRelative(SkeletonPose& pose) const;
+
+    /// @brief True when a clip ends in the pose it starts in, the root's travel
+    ///        and turn aside.
+    static bool isSeamlessLoop(const AnimationClip& clip, const Skeleton& skeleton);
+
     /// @brief Gets the skeleton pose data for a frame.
     const SkeletonPose& getPose(int frameIndex) const;
 
@@ -157,20 +209,37 @@ public:
     /// @brief The bone pairs addMirroredFrames() was given (empty if none).
     const std::vector<std::pair<int, int>>& getMirrorPairs() const;
 
+    /// @brief Mirrors a pose as addMirroredFrames() stores it: mirrorPose(),
+    ///        then each joint turned so that its mesh is mirrored too. A joint
+    ///        whose axes are not the mirror image of its partner's (a pelvis
+    ///        that points sideways, say) would turn its mesh round otherwise.
+    void mirror(SkeletonPose& pose) const;
+
+    /// @brief The turn mirror() gives the root joint in its own space.
+    glm::quat getRootMirrorTurn() const;
+
     /// @brief Mirrors a model-space pose across X = 0, swapping each
-    /// left/right bone pair: what addMirroredFrames() stores for a frame.
+    /// left/right bone pair.
     static void mirrorPose(SkeletonPose& pose,
                            const std::vector<std::pair<int, int>>& leftRightPairs);
 
 private:
+    /// Samples a clip into frames, at most @a frameLimit of them in all.
     void sampleClip(int clipIdx, const AnimClipEntry& entry,
-                    const Skeleton& skeleton, float sampleRate);
+                    const Skeleton& skeleton, float sampleRate, int frameLimit);
     /// Appends a mirrored copy of every frame's pose and info.
     void appendMirroredFrames(const std::vector<std::pair<int, int>>& leftRightPairs);
     /// From the poses: features, normalisation, weighting, search tags and
     /// the search index.
     void buildFeaturesAndIndex();
     void extractFeatures();
+    /// Works out a looping clip's ClipSpan::isGait and what goes with it.
+    void findGait(ClipSpan& span) const;
+    /// How far the root goes in the @a seconds after a frame, as the character
+    /// sees it there, and how far it turns.
+    void lookAhead(int frame, float seconds, glm::vec3& outTravel, float& outTurn) const;
+    /// The root's place and heading @a seconds after a frame, sway and all.
+    void rootAhead(int frame, float seconds, glm::vec3& outPosition, float& outHeading) const;
     /// Frames search() skips for this exclusion (empty when radius <= 0).
     KDExcludedRange excludedRange(int excludeFrame, int excludeRadius) const;
     /// Squared distance between a normalised, weighted query and a frame's row.
@@ -182,8 +251,13 @@ private:
     // Per-frame data
     std::vector<float> m_features;       ///< Row-major: numFrames × numFeatures
     std::vector<FrameInfo> m_frameInfo;
+    std::vector<ClipSpan> m_spans;       ///< Per clip given to build()
+    int m_plainFrameCount = 0;           ///< Mirrored frames follow the plain ones
+    glm::quat m_rootRest{1.0f, 0.0f, 0.0f, 0.0f}; ///< Of m_bindRotations, the root joint's
     std::vector<SkeletonPose> m_poses;
     std::vector<std::pair<int, int>> m_mirrorPairs;
+    std::vector<glm::quat> m_bindRotations; ///< Per joint, model space
+    std::vector<glm::quat> m_mirrorTurns;   ///< Per joint: see mirror()
 
     // Normalization and weighting
     FeatureNormalizer m_normalizer;

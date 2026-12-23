@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// @file character_test_fixture.h
-/// @brief An engine with physics, ragdolls and dismemberment, for tests of animated characters.
+/// @brief An engine with physics, motion matching, ragdolls and dismemberment, for tests
+///        of animated characters.
 #pragma once
 
 #include "alloc_counter.h"
@@ -25,7 +26,9 @@
 #include "scripting/script_context.h"
 #include "scripting/script_graph.h"
 #include "scripting/script_instance.h"
+#include "systems/animation_event_system.h"
 #include "systems/dismemberment_system.h"
+#include "systems/motion_matching_system.h"
 #include "systems/ragdoll_system.h"
 
 #include <gtest/gtest.h>
@@ -49,8 +52,10 @@ protected:
     Engine m_engine;
     ResourceManager m_resources;
     Scene* m_scene = nullptr;
+    MotionMatchingSystem* m_walkers = nullptr;
     RagdollSystem* m_ragdolls = nullptr;
     DismembermentSystem* m_dismemberment = nullptr;
+    AnimationEventSystem* m_clipEvents = nullptr;
 
     void SetUp() override
     {
@@ -65,8 +70,10 @@ protected:
         m_engine.getSceneManager().setActiveScene("Characters");
         ASSERT_TRUE(m_engine.getPhysicsWorld().initialize());
         m_engine.getPhysicsWorld().setEventBus(m_engine.getEventBus());
+        m_walkers = m_engine.getSystemRegistry().registerSystem<MotionMatchingSystem>();
         m_ragdolls = m_engine.getSystemRegistry().registerSystem<RagdollSystem>();
         m_dismemberment = m_engine.getSystemRegistry().registerSystem<DismembermentSystem>();
+        m_clipEvents = m_engine.getSystemRegistry().registerSystem<AnimationEventSystem>();
         ASSERT_TRUE(m_engine.getSystemRegistry().initializeAll(m_engine));
         m_engine.getSystemRegistry().subscribeSceneEvents(m_engine.getEventBus());
 
@@ -231,7 +238,7 @@ protected:
         context.executeNode(node);  // entity 0 means the script's own
     }
 
-    /// Heap allocations the two systems make in a second of play.
+    /// Heap allocations the character systems make in a second of play.
     std::size_t allocationsPerSecond()
     {
         std::size_t total = 0;
@@ -242,8 +249,10 @@ protected:
             m_engine.syncPhysicsToScene(*m_scene);
             m_engine.getPhysicsWorld().update(DT);
             AllocationCounter counter;
+            m_walkers->update(DT);
             m_ragdolls->update(DT);
             m_dismemberment->update(DT);
+            m_clipEvents->update(DT);
             total += counter.count();
         }
         return total;

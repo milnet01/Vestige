@@ -4,8 +4,9 @@
 /// @file feature_vector.cpp
 /// @brief Motion matching feature schema and extraction implementation.
 
-#include "experimental/animation/feature_vector.h"
+#include "animation/feature_vector.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace Vestige
@@ -42,7 +43,7 @@ int FeatureSchema::getDimensionCount() const
 }
 
 FeatureSchema FeatureSchema::createDefault(int leftFootBone, int rightFootBone,
-                                           int hipBone)
+                                           int hipBone, float trajectoryWeight)
 {
     FeatureSchema schema;
 
@@ -54,9 +55,9 @@ FeatureSchema FeatureSchema::createDefault(int leftFootBone, int rightFootBone,
     schema.addBoneFeature({hipBone, false, true, 1.0f});
 
     // Three future trajectory sample points
-    schema.addTrajectorySample({0.33f, 1.0f, 1.0f});
-    schema.addTrajectorySample({0.67f, 1.0f, 1.0f});
-    schema.addTrajectorySample({1.00f, 1.0f, 1.0f});
+    schema.addTrajectorySample({0.33f, trajectoryWeight, trajectoryWeight});
+    schema.addTrajectorySample({0.67f, trajectoryWeight, trajectoryWeight});
+    schema.addTrajectorySample({1.00f, trajectoryWeight, trajectoryWeight});
 
     return schema;
 }
@@ -117,6 +118,11 @@ float FeatureExtractor::rootYaw(const glm::quat& rootRotation)
 {
     const glm::vec3 forward = rootRotation * CHARACTER_FORWARD;
     return headingYaw(glm::vec2(forward.x, forward.z));
+}
+
+float FeatureExtractor::headingFrom(const glm::quat& rest, const glm::quat& rotation)
+{
+    return rootYaw(rotation * glm::inverse(rest));
 }
 
 float FeatureExtractor::headingYaw(const glm::vec2& directionXZ)
@@ -254,6 +260,7 @@ void FeatureNormalizer::compute(const float* features, int numFrames, int numFea
     }
 
     // Compute stddev
+    std::fill(m_stddev.begin(), m_stddev.end(), 0.0f);
     for (int f = 0; f < numFrames; ++f)
     {
         for (int d = 0; d < numFeatures; ++d)
@@ -266,9 +273,9 @@ void FeatureNormalizer::compute(const float* features, int numFrames, int numFea
     {
         m_stddev[static_cast<size_t>(d)] =
             std::sqrt(m_stddev[static_cast<size_t>(d)] / static_cast<float>(numFrames));
-        // Avoid division by zero
-        if (m_stddev[static_cast<size_t>(d)] < 1e-8f)
-            m_stddev[static_cast<size_t>(d)] = 1.0f;
+        // Next to nothing would turn rounding noise into a large cost.
+        m_stddev[static_cast<size_t>(d)] =
+            std::max(m_stddev[static_cast<size_t>(d)], MIN_SPREAD);
     }
 
     m_ready = true;

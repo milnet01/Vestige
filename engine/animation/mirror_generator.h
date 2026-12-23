@@ -33,6 +33,11 @@ public:
     /// @return Mirror configuration with detected bone pairs.
     static MirrorConfig autoDetect(const Skeleton& skeleton);
 
+    /// @brief A joint or event name with its side swapped: "LeftFoot" gives
+    ///        "RightFoot", "footstep_L" gives "footstep_R". Empty when the
+    ///        name has no side.
+    static std::string mirroredName(const std::string& name);
+
     /// @brief Creates a mirror config from explicit bone name pairs.
     /// @param skeleton The skeleton.
     /// @param namePairs Pairs of bone names (left, right).

@@ -326,7 +326,6 @@ Dual implementations (CPU spec + GPU runtime) are allowed when a parity test pin
 | `engine/<subsystem>/<subsystem>.h` (subsystem facade) | public; semver-respecting |
 | `engine/<subsystem>/internal/...` | private; may break across commits |
 | inside `.cpp` (anonymous namespace, file-local) | private |
-| `engine/experimental/...` | opt-in, no stability guarantees |
 
 Public APIs get full Doxygen (section 26). Internal helpers a one-line `///` is fine.
 

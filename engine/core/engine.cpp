@@ -16,9 +16,11 @@
 #include "core/engine_paths.h"
 #include "core/demo_interaction.h"
 #include "core/demo_talking_head.h"
+#include "core/demo_walker.h"
 #include "core/logger.h"
 #include "core/stop_signal.h"
 #include "physics/cloth_component.h"
+#include "systems/animation_event_system.h"
 #include "systems/atmosphere_system.h"
 #include "systems/particle_system.h"
 #include "systems/water_system.h"
@@ -28,6 +30,7 @@
 #include "systems/cloth_system.h"
 #include "systems/destruction_system.h"
 #include "systems/dismemberment_system.h"
+#include "systems/motion_matching_system.h"
 #include "systems/ragdoll_system.h"
 #include "systems/character_system.h"
 #include "systems/facial_animation_system.h"
@@ -389,10 +392,14 @@ bool Engine::initialize(const EngineConfig& config)
     auto* terrainSys = m_systemRegistry.registerSystem<TerrainSystem>();
     m_systemRegistry.registerSystem<ClothSystem>();
     m_systemRegistry.registerSystem<DestructionSystem>();
-    // Ragdolls first: a hit that knocks a character over and takes a limb off
+    // Motion matching first: a ragdoll's limbs follow the pose it corrects.
+    m_systemRegistry.registerSystem<MotionMatchingSystem>();
+    // Ragdolls before limbs: a hit that knocks a character over and takes a limb off
     // gives the limb the speed of the fall.
     m_systemRegistry.registerSystem<RagdollSystem>();
     m_systemRegistry.registerSystem<DismembermentSystem>();
+    // After what decides whether, and mirrored or not, an animation is shown.
+    m_systemRegistry.registerSystem<AnimationEventSystem>();
     auto* charSys    = m_systemRegistry.registerSystem<CharacterSystem>();
     m_systemRegistry.registerSystem<LightingSystem>();
 
@@ -4490,6 +4497,7 @@ void Engine::setupMaterialDemoScene()
 
     addBreakablesDemo(*scene, *m_resourceManager, *m_foliageManager);
     addCharactersDemo(*scene, *m_resourceManager, *m_foliageManager);
+    addWalkerDemo(*scene, *m_resourceManager, *m_foliageManager);
 
     // Initial scene update to compute world matrices
     scene->update(0.0f);

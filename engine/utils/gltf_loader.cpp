@@ -7,6 +7,7 @@
 #include "profiler/run_inputs.h"
 #include "animation/skeleton.h"
 #include "animation/animation_clip.h"
+#include "animation/mirror_generator.h"
 #include "animation/morph_target.h"
 #include "core/logger.h"
 #include "utils/path_sandbox.h"
@@ -1482,6 +1483,89 @@ static std::vector<float> readFloatAccessor(const tinygltf::Model& gltfModel,
     return result;
 }
 
+/// @brief Reads the moments a clip marks, from `extras.bonedry.events`: a list
+///        of {name, time, value}. An entry that makes no sense is left out.
+static std::vector<ClipEvent> readClipEvents(const tinygltf::Value& extras, float duration)
+{
+    constexpr size_t MAX_EVENTS = 256;
+    constexpr size_t MAX_TEXT = 64;
+    std::vector<ClipEvent> events;
+    if (!extras.IsObject() || !extras.Get("bonedry").IsObject())
+    {
+        return events;
+    }
+    const tinygltf::Value& list = extras.Get("bonedry").Get("events");
+    if (!list.IsArray())
+    {
+        return events;
+    }
+    size_t unusable = 0;
+    size_t tooMany = 0;
+    size_t longValues = 0;
+    for (size_t i = 0; i < list.ArrayLen(); ++i)
+    {
+        if (events.size() >= MAX_EVENTS)
+        {
+            tooMany = list.ArrayLen() - i;
+            break;
+        }
+        const tinygltf::Value& entry = list.Get(i);
+        if (!entry.IsObject())
+        {
+            ++unusable;
+            continue;
+        }
+        const tinygltf::Value& name = entry.Get("name");
+        const tinygltf::Value& time = entry.Get("time");
+        const tinygltf::Value& value = entry.Get("value");
+        if (!name.IsString() || !time.IsNumber())
+        {
+            ++unusable;
+            continue;
+        }
+        ClipEvent event;
+        event.name = name.Get<std::string>();
+        event.time = static_cast<float>(time.GetNumberAsDouble());
+        // Written so that NaN fails too.
+        if (event.name.empty() || event.name.size() > MAX_TEXT
+            || !(event.time >= 0.0f && event.time <= duration))
+        {
+            ++unusable;
+            continue;
+        }
+        if (value.IsString())
+        {
+            event.value = value.Get<std::string>();
+            if (event.value.size() > MAX_TEXT)
+            {
+                event.value.clear();
+                ++longValues;
+            }
+        }
+        event.mirroredName = MirrorGenerator::mirroredName(event.name);
+        if (event.mirroredName.empty())
+        {
+            event.mirroredName = event.name;  // it has no side
+        }
+        events.push_back(std::move(event));
+    }
+    const auto warn = [](size_t count, const std::string& what)
+    {
+        if (count > 0)
+        {
+            Logger::warning("glTF: " + std::to_string(count) + " event(s) of an animation " + what);
+        }
+    };
+    const std::string mostText = std::to_string(MAX_TEXT);
+    warn(unusable, "were left out: no name, one longer than " + mostText
+                       + " letters, or a time outside the animation");
+    warn(tooMany, "were left out: more than " + std::to_string(MAX_EVENTS) + " in one animation");
+    warn(longValues, "lost their value: it is longer than " + mostText + " letters");
+    std::stable_sort(events.begin(), events.end(),
+                     [](const ClipEvent& a, const ClipEvent& b) { return a.time < b.time; });
+    return events;
+}
+
 /// @brief Loads animation clips from glTF.
 static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
 {
@@ -1603,6 +1687,17 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
             animChannel.values = readFloatAccessor(
                 gltfModel, sampler.output, components, "animation values");
 
+            if (!animChannel.hasUsableKeys())
+            {
+                const std::string what = isWeightsChannel ? "the blend shapes"
+                    : "joint \"" + outModel.m_skeleton->m_joints[
+                          static_cast<size_t>(animChannel.jointIndex)].name + "\"";
+                Logger::warning("glTF: animation \"" + clip->m_name + "\" does not move "
+                    + what + " (" + channel.target_path
+                    + "): a key holds a number that no pose can have");
+                continue;
+            }
+
             if (!animChannel.timestamps.empty() && !animChannel.values.empty())
             {
                 clip->m_channels.push_back(std::move(animChannel));
@@ -1612,6 +1707,7 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
         if (!clip->m_channels.empty())
         {
             clip->computeDuration();
+            clip->m_events = readClipEvents(gltfAnim.extras, clip->getDuration());
             outModel.m_animationClips.push_back(clip);
 
             Logger::info("glTF animation loaded: '" + clip->getName()

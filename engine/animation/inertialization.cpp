@@ -4,7 +4,7 @@
 /// @file inertialization.cpp
 /// @brief Inertialization blending implementation.
 
-#include "experimental/animation/inertialization.h"
+#include "animation/inertialization.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,17 +21,14 @@ float Inertialization::halflifeToDamping(float halflife)
     return (4.0f * 0.69314718056f) / (halflife + 1e-8f);
 }
 
-float Inertialization::fastNegexp(float x)
-{
-    return 1.0f / (1.0f + x + 0.48f * x * x + 0.235f * x * x * x);
-}
-
 glm::vec3 Inertialization::springDecay(const glm::vec3& offset,
                                        const glm::vec3& velocity,
                                        float halflife, float t)
 {
     float y = halflifeToDamping(halflife) / 2.0f;
-    float eydt = fastNegexp(y * t);
+    // Exact: the usual quick stand-in for e^-x is many times too large in the
+    // tail, and the blend would end in a jolt.
+    float eydt = std::exp(-y * t);
 
     // Critically damped spring: x(t) = e^(-yt) * (j0 + j1*t)
     // where j0 = initial offset, j1 = initial velocity + j0 * y
@@ -46,20 +43,8 @@ glm::vec3 Inertialization::springDecayVelocity(const glm::vec3& offset,
                                                float halflife, float t)
 {
     const float y = halflifeToDamping(halflife) / 2.0f;
-    const float x = y * t;
-
-    // springDecay() is f(yt) * (j0 + j1*t) with f = fastNegexp = 1 / p(x).
-    // Differentiating that, not the exact e^(-yt) it stands in for, keeps
-    // this the true rate of the offset apply() adds (the two part by over
-    // half the rate a couple of halflives in).
-    const float p = 1.0f + x + 0.48f * x * x + 0.235f * x * x * x;
-    const float dp = 1.0f + 0.96f * x + 0.705f * x * x;
-    const float f = 1.0f / p;
-    const float df = -dp / (p * p);  // d f / d x
-
-    const glm::vec3 j0 = offset;
     const glm::vec3 j1 = velocity + offset * y;
-    return y * df * (j0 + j1 * t) + f * j1;
+    return std::exp(-y * t) * (velocity - j1 * (y * t));
 }
 
 // ---------------------------------------------------------------------------
@@ -129,9 +114,10 @@ void Inertialization::update(float dt)
 
     m_elapsed += dt;
 
-    // Check if offsets have decayed to negligible
-    // After ~5 halflives, offsets are < 3% of initial value
-    if (m_elapsed > m_halflife * 5.0f)
+    // By then less than a thousandth of the offset is left, so its end does
+    // not show.
+    constexpr float HALFLIVES_TO_NOTHING = 8.0f;
+    if (m_elapsed > m_halflife * HALFLIVES_TO_NOTHING)
     {
         m_active = false;
     }

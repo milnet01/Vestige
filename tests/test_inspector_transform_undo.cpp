@@ -12,6 +12,7 @@
 /// lands anywhere.
 #include <gtest/gtest.h>
 
+#include "animation/motion_matching_component.h"
 #include "animation/skeleton_animator.h"
 #include "editor/command_history.h"
 #include "editor/panels/inspector_panel.h"
@@ -433,6 +434,34 @@ TEST_F(InspectorSectionUndoTest, RagdollEditsAreUndoable_1251)
     ASSERT_TRUE(m_history.canUndo()) << "the checkbox was not recorded";
     m_history.undo();
     EXPECT_TRUE(ragdoll->getsUp);
+    EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
+}
+
+TEST_F(InspectorSectionUndoTest, MotionMatchingEditsAreUndoable_1248)
+{
+    m_windowHeight = 470.0f;
+    auto* walker = m_entity->addComponent<MotionMatchingComponent>();
+    frame();
+    const auto idOf = [](const char* label)
+    {
+        return ImHashStr(label, 0, itemId("MotionMatching"));
+    };
+    const auto box = locateAnywhere(idOf("Start again after the last point"));
+    ASSERT_TRUE(box.has_value()) << "the Motion Matching section is not drawn";
+    click(*box);
+    ASSERT_FALSE(walker->loopRoute);
+    ASSERT_TRUE(m_history.canUndo()) << "the checkbox was not recorded";
+    m_history.undo();
+    EXPECT_TRUE(walker->loopRoute);
+    ASSERT_FALSE(m_history.canUndo()) << "more than one step recorded";
+
+    const auto add = locateAnywhere(idOf("Add point"));
+    ASSERT_TRUE(add.has_value());
+    click(*add);
+    ASSERT_EQ(walker->route.size(), 1u);
+    EXPECT_GT(walker->route[0].offset.y, 0.5f);
+    m_history.undo();
+    EXPECT_TRUE(walker->route.empty());
     EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
 }
 

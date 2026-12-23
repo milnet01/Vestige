@@ -12,6 +12,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -50,6 +51,18 @@ struct AnimatorPlayback
     }
 };
 
+class IKComponent;
+
+/// @brief A clip event the animator passed in its last update.
+struct PassedClipEvent
+{
+    std::shared_ptr<AnimationClip> clip;  ///< Holds @a event, which is one of its own.
+    const ClipEvent* event = nullptr;
+    bool mirrored = false;  ///< Shown mirrored: event->mirroredName is its name.
+
+    const std::string& name() const { return mirrored ? event->mirroredName : event->name; }
+};
+
 /// @brief Component that drives skeletal animation playback on an entity.
 /// Attach to the root entity of a skinned model. Each frame, update() advances
 /// playback, samples keyframes, walks the joint hierarchy, and computes the
@@ -61,6 +74,8 @@ class SkeletonAnimator : public Component
 public:
     SkeletonAnimator();
     ~SkeletonAnimator() override;
+    SkeletonAnimator(const SkeletonAnimator&) = delete;  // see clone()
+    SkeletonAnimator& operator=(const SkeletonAnimator&) = delete;
 
     /// @brief Per-frame update — advances playback and recomputes bone matrices.
     void update(float deltaTime) override;
@@ -93,6 +108,10 @@ public:
     ///        clip is found by index when the name there matches, else by
     ///        name; one the model lacks leaves nothing playing.
     void setPlayback(const AnimatorPlayback& playback);
+
+    /// @brief setPlayback() for a character in play: its blend shapes keep their
+    ///        weights, so a face does not lose its expression.
+    void resumePlayback(const AnimatorPlayback& playback);
 
     /// @brief Poses the skeleton at the current time without advancing it, for
     ///        a scene that is not running.
@@ -197,11 +216,60 @@ public:
     /// @brief Sets which joint is the root motion bone (default: 0).
     void setRootMotionBone(int jointIndex);
 
+    /// @brief Gets which joint is the root motion bone.
+    int getRootMotionBone() const { return m_rootMotionBone; }
+
+    /// @brief How fast the active clip carries its root joint over the ground,
+    ///        at the current playback speed (model units per second, never
+    ///        negative). 0 for a clip that stays in place, or none.
+    float getClipTravelSpeed() const;
+
     /// @brief Gets the root motion delta position accumulated this frame.
     glm::vec3 getRootMotionDeltaPosition() const;
 
     /// @brief Gets the root motion delta rotation accumulated this frame.
     glm::quat getRootMotionDeltaRotation() const;
+
+    // --- Clip events ---
+
+    /// @brief The events of the active clip that the last update() passed, each
+    ///        at most once, in the order it came by them. A seek passes none, and
+    ///        neither does the clip a crossfade leaves. Valid until the next
+    ///        update(), setModel() or clearPassedEvents().
+    const std::vector<PassedClipEvent>& getPassedEvents() const { return m_passedEvents; }
+
+    /// @brief For who has dealt with them: an animator that is not updated again
+    ///        would go on reporting them.
+    void clearPassedEvents() { m_passedEvents.clear(); }
+
+    /// @brief True when any animator passed an event since this was last asked,
+    ///        so that a frame without any costs no search for them.
+    static bool takeAnyEventPassed()
+    {
+        return s_anyEventPassed.exchange(false, std::memory_order_relaxed);
+    }
+
+    // --- Driving from outside (motion matching) ---
+
+    /// @brief While driven, a MotionMatcher picks the clips and corrects the
+    ///        pose after update(). So update() leaves IK to finishDrivenPose(),
+    ///        and an AnimationStateMachineComponent keeps its hands off.
+    void setDriven(bool driven) { m_driven = driven; }
+    bool isDriven() const { return m_driven; }
+
+    /// @brief A pointer that is empty once this animator is gone, for a driver
+    ///        that has to hand it back. It does not keep the animator alive.
+    std::weak_ptr<SkeletonAnimator> getWeakHandle() const { return m_handle; }
+
+    /// @brief Bends the corrected pose with the entity's IK component. The
+    ///        driver calls it once per pose; does nothing unless driven.
+    void finishDrivenPose();
+
+    /// @brief Mirrors what the last update() reports besides the pose: the
+    ///        root motion delta (across X = 0) and the sides of passed events.
+    /// @param rootTurn The turn the mirrored root joint gets in its own space
+    ///        (MotionDatabase::getRootMirrorTurn).
+    void mirrorReportedMotion(const glm::quat& rootTurn);
 
     // --- Output ---
 
@@ -247,7 +315,7 @@ public:
 
     /// @brief Changes each time the pose is recomputed from the local pose:
     /// every computeBoneMatrices() call, which a playing update() makes once
-    /// (twice with IK), update(0) included. Unchanged while paused, stopped
+    /// (IK adds one), update(0) included. Unchanged while paused, stopped
     /// or finished, and by setJointGlobalTransforms(), so a post-pass can
     /// tell a fresh pose from one it has already edited.
     uint64_t getPoseGeneration() const { return m_poseGeneration; }
@@ -255,11 +323,26 @@ public:
     /// @brief Joint local rotations. IKComponent edits these, then asks for a recompute.
     std::vector<glm::quat>& getLocalRotations() { return m_localRotations; }
 private:
+    /// @brief Makes room for all events of any one clip in m_passedEvents.
+    void makeRoomForEvents();
+
+    /// @brief Adds the active clip's events between two times to m_passedEvents.
+    /// @param before, after Playback time before and after the step.
+    /// @param wraps advanceAndSample()'s answer for the step.
+    void notePassedEvents(float before, float after, float step, int wraps);
+
+    /// @brief The entity's IK component when it would bend the pose, or null.
+    const IKComponent* findWorkingIk() const;
+
+    /// @brief Sets the local pose to what gives the current global pose.
+    void takeLocalsFromGlobals();
+
     /// @brief Evaluates all channels of the current clip at the current time,
     /// then walks the joint hierarchy to compute global transforms and bone matrices.
     void computeBoneMatrices();
 
-    /// @brief Advances a clip's time and samples all channels into the given pose buffers.
+    /// @brief Advances a clip's time and samples all channels into the given pose
+    /// buffers. Joints the clip has no channel for get their bind pose.
     /// @param speed, looping The clip's own playback settings: an outgoing clip keeps
     /// the ones it had when the crossfade began.
     /// @return How many times a looping clip wrapped: positive forward, negative when
@@ -278,7 +361,9 @@ private:
     void addRootWrapTravel(int clipIndex, int wraps, float weight,
                            glm::vec3& offset, glm::quat& turn) const;
 
-    /// @brief Extracts root motion delta and zeroes the root bone's horizontal motion.
+    /// @brief Extracts root motion delta and takes the root bone's horizontal place
+    /// and its turn from the bind pose's heading out of the pose. Its height and
+    /// lean stay.
     /// @param wrapOffset Travel lost at loop points this frame (addRootWrapTravel).
     /// @param wrapTurn Turn lost at loop points this frame (addRootWrapTravel).
     void extractRootMotion(const glm::vec3& wrapOffset, const glm::quat& wrapTurn);
@@ -289,8 +374,8 @@ private:
     /// @brief Puts every joint's local transform back to the bind pose.
     void resetToBindPose();
 
-    /// @brief Poses the skeleton at the current time of the active clip. Joints
-    ///        the clip does not move keep the local transform they have.
+    /// @brief Poses the skeleton at the current time of the active clip. A clip
+    ///        without length leaves the local transforms as they are.
     void sampleHeldPose();
 
     /// @brief Bends the pose with the entity's IK component, if one is at work.
@@ -305,7 +390,11 @@ private:
     /// @brief The clip setPlayback() means, or -1. See setPlayback().
     int findClip(const std::string& name, int index) const;
 
+    /// Owns nothing: see getWeakHandle().
+    std::shared_ptr<SkeletonAnimator> m_handle{this, [](SkeletonAnimator*) {}};
+
     bool m_addedForWeights = false;  ///< See setWeightCarrier().
+    bool m_driven = false;           ///< See setDriven().
     bool m_ikHeld = false;           ///< updateInEditor() last showed an IK pose.
     std::string m_modelPath;
     /// What setPlayback() asked for when the model has no such clip.
@@ -324,6 +413,14 @@ private:
     std::vector<glm::vec3> m_localTranslations;
     std::vector<glm::quat> m_localRotations;
     std::vector<glm::vec3> m_localScales;
+
+    // The bind pose, split once per skeleton: every sample starts from it.
+    std::vector<glm::vec3> m_bindTranslations;
+    std::vector<glm::quat> m_bindRotations;
+    std::vector<glm::vec3> m_bindScales;
+
+    std::vector<PassedClipEvent> m_passedEvents;
+    static std::atomic<bool> s_anyEventPassed;
 
     // Intermediate: global transform per joint (before inverse bind)
     std::vector<glm::mat4> m_globalTransforms;

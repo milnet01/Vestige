@@ -5,7 +5,7 @@
 | Field | Value |
 |-------|-------|
 | Subsystem | `engine/animation` |
-| Status | `shipped` (motion matching is not wired in: `engine/experimental/animation/`) |
+| Status | `shipped` |
 | Spec version | `1.0` |
 | Last reviewed | `2026-04-28` (initial draft — pending cold-eyes review) |
 | Owners | `milnet01` |
@@ -21,7 +21,9 @@ It exists as its own subsystem because every one of those primitives is consumed
 
 For the engine's primary use case — first-person walkthroughs of biblical structures — animation is the path that makes the High Priest's vestments swing, the Tabernacle's veil draw, and any future non-player character (NPC) walk. It is not the primary load-bearing subsystem of an architectural walkthrough, but the engine targets broader games as a secondary use case (per CLAUDE.md), and `engine/animation` is the foundation those games stand on.
 
-Motion matching has no production caller and lives in `engine/experimental/animation/` (see §15).
+**Motion matching.** `MotionMatchingComponent` on the entity with the `SkeletonAnimator` makes a character walk: along a saved route, or where `walk(direction, speed)` says. Ten times a second `MotionMatcher` looks for the frame of the model's own clips whose pose and movement ahead fit best, and plays on from there. `MotionMatchingSystem` (`engine/systems/`) drives it, in Play only. A `TrajectoryPredictor` moves the entity rather than the clips' root motion, because a small clip set holds no turns, starts or stops; the clip's playback speed follows the character's.
+
+**Clip events.** A clip can hold named instants, such as a footstep. The glTF loader reads them from an animation's `extras.bonedry.events`: a list of `{name, time, value}`. The animator lists those it passes in each update, and `AnimationEventSystem` publishes them as `AnimationClipEvent`.
 
 **Faces.** `FacialAnimationComponent` gives a model with ARKit-named blend shapes an expression, blinks and a gaze; `LipSyncComponent` beside it moves the mouth, following the entity's `AudioSourceComponent` or a cue track on its own clock. `FacialAnimationSystem` (`engine/systems/`) drives both each frame, after the animators have posed and AudioSystem has run. `FacialAnimator`, `EyeController`, `LipSyncPlayer`, `AudioAnalyzer` and `VisemeMap` do the work behind them.
 
@@ -40,7 +42,9 @@ Motion matching has no production caller and lives in `engine/experimental/anima
 | `Tween`, `TweenManager` (`Component`) — float / vec3 / vec4 / quat property animation with easing + events | Animation-curve editor — N/A |
 | `EaseType` + Penner easings + `CubicBezierEase` (CSS-style control points) | Spline curve types beyond cubic bezier — `engine/utils/spline.h` |
 | `SpriteAnimation` (Aseprite-compatible per-frame-duration clips) | Sprite atlas / texture binding — `engine/renderer/sprite_*` |
-| Root motion extraction (delta translation + rotation per frame) | Applying delta to the entity transform — caller's policy (gameplay code or future character system) |
+| Root motion extraction (delta translation + rotation per frame) | Applying delta to the entity transform — caller's policy |
+| Motion matching — features, database, search, transitions, mirroring, a character's route | Moving the entity and keeping it to the ground — `engine/systems/motion_matching_system.h` |
+| Clip events — holding them, and listing those an update passed | Reading them from glTF — `engine/utils/gltf_loader`; publishing them — `engine/systems/animation_event_system.h` |
 | Pose blending (single crossfade at a time) | Multi-track blend trees, additive layers, layered IK rigs — deferred (see §15) |
 | Inverse kinematics analytic solvers | Iterative FABRIK / CCD chains — N/A; see §14 references and §15 |
 
@@ -103,6 +107,13 @@ Key abstractions:
 | `sampleVec3 / sampleQuat` | free functions | Stateless single-channel evaluators; binary-search keyframe lookup. `engine/animation/animation_sampler.h:20,26` |
 | `SkeletonAnimator` | class (`Component`) | Per-entity playback driver — owns pose buffers, runs sampler, blends crossfade, walks hierarchy. `engine/animation/skeleton_animator.h:35` |
 | `RootMotionMode` | enum | `IGNORE` / `APPLY_TO_TRANSFORM`. `engine/animation/skeleton_animator.h:23` |
+| `ClipEvent` / `PassedClipEvent` | structs | A named instant of a clip, and one that an update passed, with its name's other side for a mirrored pose. `animation_clip.h`, `skeleton_animator.h` |
+| `MotionMatchingComponent` | class (`Component`) | A character's route, wish and excluded clips; owns its matcher and trajectory. `motion_matching_component.h` |
+| `MotionDatabaseCache` | class | Builds a model's `MotionDatabase` on a worker, once for all characters with the same clips. `motion_database_cache.h` |
+| `MotionDatabase` / `FeatureSchema` / `FeatureExtractor` | classes | Clips sampled at a fixed rate, mirrored too, with a normalised feature row per frame. `motion_database.h`, `feature_vector.h` |
+| `KDTree` | class | Nearest-row search; scans every row below `MIN_FRAMES_FOR_TREE`. `kd_tree.h` |
+| `MotionMatcher` | class | Searches at an interval, plays the match, blends the change away, mirrors the pose. `motion_matcher.h` |
+| `TrajectoryPredictor` / `Inertialization` / `MirrorGenerator` / `MotionPreprocessor` | classes | Damped velocity and facing; decaying pose offsets; left-right swaps; clip clean-up. |
 | `AnimationStateMachine` | class | States + parameterised transitions; drives a `SkeletonAnimator` via `crossfadeToIndex`. `engine/animation/animation_state_machine.h:61` |
 | `TwoBoneIKRequest / Result` + `solveTwoBoneIK` | structs + free function | Analytic two-bone IK with pole vector (audit A4). `engine/animation/ik_solver.h:19,37,47` |
 | `LookAtIKRequest / Result` + `solveLookAtIK` | structs + free function | Look-at with max-angle clamp. `engine/animation/ik_solver.h:54,68,76` |
@@ -154,6 +165,7 @@ public:
     std::string        m_name;
     std::vector<AnimationChannel> m_channels;
     float              m_duration = 0.0f;
+    std::vector<ClipEvent> m_events;      // sorted by time: {time, name, mirroredName, value}
 };
 ```
 
@@ -201,6 +213,12 @@ public:
     glm::vec3     getRootMotionDeltaPosition() const;
     glm::quat     getRootMotionDeltaRotation() const;
 
+    // Clip events the last update passed; a seek passes none
+    const std::vector<PassedClipEvent>& getPassedEvents() const;
+
+    // Driven from outside (motion matching): IK waits for finishDrivenPose()
+    void setDriven(bool); bool isDriven() const;
+
     // Output
     const std::vector<glm::mat4>& getBoneMatrices() const;        // one per joint, ready for GPU
     bool                          hasBones() const;
@@ -209,6 +227,22 @@ public:
     const std::vector<float>& getMorphWeights() const;
     void setMorphWeight(int index, float weight);
     void setMorphTargetCount(int count);
+};
+```
+
+```cpp
+// animation/motion_matching_component.h  — Component; see header for full surface
+struct MotionRoutePoint { glm::vec2 offset; float speed; };   // metres to its left and ahead, m/s
+class MotionMatchingComponent : public Component {
+public:
+    std::vector<MotionRoutePoint> route;                      // from where it starts
+    bool loopRoute = true;
+    std::vector<std::string> excludedClips;
+    void walk(const glm::vec2& direction, float speed);       // world x/z; replaces the route
+    void followRoute();
+    bool isRouteDone() const;
+    bool isMatching() const;
+    const char* problem() const;                              // null when it can walk
 };
 ```
 
@@ -324,7 +358,10 @@ public:
 - **`SkeletonAnimator` shares its `Skeleton` and `AnimationClip`s via `std::shared_ptr` across instances.** Only the per-instance pose buffers (`m_localTranslations`, `m_globalTransforms`, `m_boneMatrices`, `m_morphWeights`, source crossfade buffers) are owned by the animator. `clone()` deep-copies the pointer state (skeleton + clips remain shared), allocates fresh pose buffers, resets `m_currentTime` to 0.
 - **`crossfadeTo` keeps advancing the source clip during the blend** — the source's own playback time progresses by `dt * speed`, so if you crossfade out of a walk the source walk keeps walking until the blend completes. Setting `m_sourceClipIndex = -1` (special case) freezes the source pose buffers instead.
 - **`AnimationStateMachine::update` evaluates one transition per frame.** Transitions are checked in declaration order; first one whose conditions are all true (AND logic) and whose `exitTime` constraint passes fires. `setTrigger` is consumed when a transition that references the trigger fires.
-- **Root motion delta is computed AFTER sampling/blending and BEFORE bone-matrix computation.** `extractRootMotion` zeroes the root bone's X/Z translation and rotation in `m_localTranslations[rootIdx]` so the resulting bone matrices keep the mesh centred; the caller is responsible for applying the delta to the entity transform (currently no built-in path — the field is exposed via `getRootMotion*`). Y translation is preserved for jumps / stairs.
+- **Root motion delta is computed AFTER sampling/blending and BEFORE bone-matrix computation.** `extractRootMotion` takes the root bone's X/Z travel and its turn about the vertical axis out of the local pose, so that the mesh stays centred and faces ahead; the caller applies the delta to the entity transform. The root keeps its height, its lean and its bind-pose rotation.
+- **A joint the playing clip has no channel for shows its bind pose**, whatever clip played before.
+- **Who poses a character.** While motion matching drives the animator (`isDriven`), it wins over an `AnimationStateMachineComponent`, which starts afresh once let go, and over any clip played by hand. A limp ragdoll wins over motion matching; while a character gets up it stands still. IK bends the pose last. An animator that is paused or switched off pauses the walk.
+- **Motion matching works without a character controller**: it follows the ground up and down small steps, but walks through walls, and past an edge with no ground within reach it walks on through the air.
 - **WEIGHTS channels have `jointIndex == -1`** (they target the mesh, not a joint). Sampler in `SkeletonAnimator::advanceAndSample` interpolates them inline and writes into `m_morphWeights` — no separate API call required.
 - **`Tween` is move-only.** `TweenManager::add` takes by value (move-construction), returns a reference into its internal vector. The reference can dangle if more tweens are added subsequently and the vector reallocates — chain configuration calls in one statement (`mgr.add(t).setDelay(0.5f).onComplete(...)`).
 - **`evaluateEasing` for `EASE_*_ELASTIC` / `EASE_*_BACK` deliberately overshoots [0,1].** Callers that animate a clamped-range target must clamp themselves.
@@ -348,9 +385,10 @@ public:
 1. Early-out if not playing / paused / no skeleton / no active clip — also clears `m_rootMotionDelta*`.
 2. **Single-clip path:** `advanceAndSample(activeClip, m_currentTime, dt, m_localTranslations, m_localRotations, m_localScales)`. WEIGHTS channels write into `m_morphWeights` inline.
 3. **Crossfade path:** `advanceAndSample` the source clip into source buffers, then the target clip into primary buffers, then per-bone blend `mix(src, tgt, blendFactor)` for T/S and `slerp` for R. When `blendFactor >= 1` the crossfade ends.
-4. Non-looping clip past its end → `m_playing = false`.
-5. `extractRootMotion()` — store delta from prev → current root pose; zero root X/Z translation + rotation in the local pose so the mesh stays centred.
-6. `computeBoneMatrices()` — iterate `m_skeleton->m_updateOrder` (DFS pre-order, audit A1); each joint's global = parent's global × local Translation/Rotation/Scale (TRS); bone matrix = global × inverse-bind.
+4. List the clip events between the old and the new clip time, loops included, in the order they were passed.
+5. Non-looping clip past its end → `m_playing = false` (not during a crossfade).
+6. `extractRootMotion()` — store delta from prev → current root pose; take the root's X/Z travel and turn out of the local pose so the mesh stays centred.
+7. `computeBoneMatrices()` — iterate `m_skeleton->m_updateOrder` (DFS pre-order, audit A1); each joint's global = parent's global × local Translation/Rotation/Scale (TRS); bone matrix = global × inverse-bind.
 
 **State machine driving an animator (`update(animator, dt)`):**
 
@@ -380,6 +418,8 @@ Per CLAUDE.md Rule 7. Animation is a CPU/GPU split: pose evaluation and bone-mat
 | Morph-target deformation (per-vertex weighted delta sum) | **GPU** (vertex shader; deltas in SSBO at binding 3, non-zero weights as a uniform array, up to `Mesh::MAX_MORPH_TARGETS`) | Per-vertex × targets; data-parallel; same heuristic as skinning. |
 | `blendMorphPositions / blendMorphNormals` (CPU spec) | CPU | **Reference / spec only.** Used by `tests/test_morph_target.cpp` to pin the expected blend semantics; NOT called per-frame in production. The runtime path is the GPU vertex shader. |
 | IK solvers | CPU (main thread, on-demand) | Branching, sparse, per-character (not per-vertex). |
+| Motion matching search and pose correction | CPU (main thread) | Ten searches a second per character, branchy, and the result is needed at once. |
+| Motion database build | CPU (`JobSystem` worker) | Once per model; too long for a frame. |
 | Sprite animation tick | CPU (main thread) | Scalar bookkeeping; one frame per sprite per frame. |
 | Tween tick | CPU (main thread) | Scalar property writes; finished-tween removal is a sparse decision. |
 
@@ -390,9 +430,9 @@ Per CLAUDE.md Rule 7. Animation is a CPU/GPU split: pose evaluation and bone-mat
 | Caller thread | Allowed APIs | Locks held |
 |---------------|--------------|------------|
 | **Main thread** | All of `engine/animation`. `Scene::update` walks the component tree on the main thread, calling `Component::update(dt)` on each `SkeletonAnimator` / `TweenManager` / `SpriteAnimation`. In the editor's Edit mode it calls `updateInEditor(dt)`, which holds a `SkeletonAnimator` in its pose. An `IKComponent` bends that held pose each frame, so its target, weight and pole vector can be set by eye. State machines and IK solvers are also main-thread. | None — no internal locks. |
-| **Worker threads** | None of `engine/animation` is currently invoked from worker threads. | N/A |
+| **Worker threads** | `MotionDatabase::build`, submitted by `MotionDatabaseCache`. It reads only the shared `Skeleton` and `AnimationClip`s, and writes a database no one reads until its atomic `built` flag is set. | None |
 
-**Main-thread-only by contract.** No internal mutex, no atomic. Animation has no `std::shared_ptr` race because per-instance buffers (`m_local*`, `m_boneMatrices`, `m_morphWeights`) are never read on a thread other than the one running `update`. The shared `Skeleton` and `AnimationClip` are read-only after asset load.
+**Main-thread-only by contract**, apart from that build. Animation has no `std::shared_ptr` race because per-instance buffers (`m_local*`, `m_boneMatrices`, `m_morphWeights`) are never read on a thread other than the one running `update`. The shared `Skeleton` and `AnimationClip` are read-only after asset load.
 
 **Worker-thread sampling — flagged but not implemented.** Per-character pose evaluation (steps 1–5 of §5's per-frame flow, ending at `m_boneMatrices`) is embarrassingly parallel across animators (no cross-instance state). A future job-system migration could move every animator's pose evaluation to a worker pool fan-out and join before the renderer's bone-matrix upload. Tracked as Open Q3 in §15 — the public API does not promise thread-safety today and downstream callers must not assume it.
 
@@ -409,6 +449,7 @@ Tentative target shape (will replace once measured):
 - `AnimationStateMachine::update` per character: target < 0.01 ms.
 - `Tween::update`: target < 0.001 ms each; manager hot path budget < 0.1 ms total.
 - `SpriteAnimation::tick`: target < 0.005 ms each.
+- Motion matching search: 50 µs in 99 of 100 searches at 24,000 frames (`MotionMatchingBenchmark` prints the reading in a Release build).
 - IK solver call (one of two-bone / look-at / foot): target < 0.01 ms each.
 
 **Profiler markers / capture points:** `engine/animation` does not currently emit `glPushDebugGroup` markers (no GPU work in this subsystem). The relevant downstream site is the renderer's bone-matrix-upload pass at `engine/renderer/renderer.cpp:1500-1510`, but **no `glPushDebugGroup` is emitted there today** — this matches the renderer spec's §15 Q2 "GPU debug markers not yet wired" debt. When that debt closes, the proposed marker name for this site is `scene_pass_skinned_upload`. For CPU-side capture under Tracy / `PerformanceProfiler`, the registry-level `SystemMetrics` table catches the time spent inside each system's `update` — animation work currently rolls up under `Scene` (component-tree update) rather than a dedicated system, which is part of why §15-Q4 calls for a wrapper system.
@@ -459,6 +500,8 @@ Per CODING_STANDARDS §11. No exceptions in steady-state.
 | `SkeletonAnimator` playback, crossfade, bone-matrix correctness, shuffled-vs-sorted equivalence | `tests/test_skeleton_animator.cpp` | Public API contract + audit regression |
 | Saving and loading an animated `.glb`, Play then Stop, holding still in Edit mode | `tests/test_animated_model_save.cpp` | 3D_E-1425 |
 | Root motion delta extraction | `tests/test_root_motion.cpp` | Public API contract |
+| Motion matching: features, search, transitions, loops, mirroring, prediction; clip events; the search benchmark | `tests/test_motion_matching.cpp` | Public API contract + regression |
+| Motion matching, clip events and footsteps run through the engine; the glTF event reader | `tests/test_motion_matching_system.cpp` | Integration |
 | IK solvers (two-bone reach + pole vector A4, look-at clamp, foot IK + pelvis offset) | `tests/test_ik_solver.cpp` | Public API contract + audit regression |
 | Morph target CPU blend (positions + normals) | `tests/test_morph_target.cpp` | Public API contract |
 | Morph target GPU pipeline parity (CPU spec ↔ GPU vert shader) | `tests/test_morph_target_pipeline.cpp` | Cross-subsystem CPU/GPU parity |
@@ -485,11 +528,14 @@ Per CODING_STANDARDS §11. No exceptions in steady-state.
 
 | Dependency | Type | Why |
 |------------|------|-----|
-| `engine/scene/component.h` | engine subsystem | `SkeletonAnimator` and `TweenManager` are `Component` subclasses. |
+| `engine/scene/component.h`, `entity.h` | engine subsystem | `SkeletonAnimator` and `TweenManager` are `Component` subclasses; a component finds its neighbours through its entity. |
+| `engine/core/logger.h`, `job_system.h` | engine subsystem | Warnings; the motion database is built on a worker. |
+| `engine/audio/audio_spectrum.h` | engine subsystem | Loudness-driven lip sync. |
+| `engine/utils/spsc_ring.h`, `path_sandbox.h`, `json_number.h` | engine subsystem | Lip sync tracks: hand-over between threads, safe paths, checked numbers. |
 | `<glm/glm.hpp>`, `<glm/gtc/quaternion.hpp>` | external | Math primitives — `vec3`, `mat4`, `quat`, `slerp`, `mix`. |
 | `<cmath>`, `<algorithm>`, `<vector>`, `<unordered_map>`, `<memory>`, `<string>`, `<functional>`, `<cstdint>` | std | Standard library — public-header includes (the `<cstring>` / `<cassert>` uses are `.cpp`-only and not part of the public API surface). |
 
-**Direction:** `engine/animation` is depended on by `engine/scene` (component update tree), `engine/renderer/mesh` (morph data + bone matrices), `engine/utils/gltf_loader` (asset construction), `engine/resource/model` (asset bundle), `engine/editor/panels/model_viewer_panel` (preview UI), and the `engine/experimental/animation/*` cluster (which `#include`s production headers — the *forbidden* direction is `engine/animation` → `engine/experimental/animation`, not the other way around). `engine/animation` does **not** depend on `engine/renderer`, `engine/audio`, `engine/physics`, or `engine/core` — keeping the include graph one-way is what makes the subsystem unit-testable headlessly without an `Engine` instance.
+**Direction:** `engine/animation` is depended on by `engine/scene` (component update tree), `engine/renderer/mesh` (morph data + bone matrices), `engine/utils/gltf_loader` (asset construction), `engine/resource/model` (asset bundle), `engine/editor/panels/model_viewer_panel` (preview UI) and `engine/systems` (drives the components). `engine/animation` does **not** depend on `engine/renderer`, `engine/physics` or `engine/systems`, nor on `Engine`, so it can be tested without a window. From `engine/audio` it uses only the spectrum maths, not the audio engine.
 
 ## 14. References
 
@@ -498,11 +544,11 @@ External / current (≤ 1 year old where possible):
 - Daniel Holden. *Inertialization* (2024–2025, ongoing series) — canonical write-up of inertialization-as-blend-replacement; pole-vector / forward-kinematics conventions used in the IK audit. <https://theorangeduck.com/page/inertialization>
 - Saeed Ghorbani. *Interactive Inverse Kinematics: CCD, FABRIK, and Jacobian Transpose* (2025). Comparison of analytical vs. iterative chain solvers; informs the choice to ship analytic two-bone first. <https://saeed1262.github.io/blog/2025/inverse-kinematics-models/>
 - Andreas Aristidou et al. *FABRIK: A fast, iterative solver for the Inverse Kinematics problem.* — reference for any future N-bone chain support. <https://andreasaristidou.com/FABRIK>
-- Epic Games. *Game Animation Sample Project — UE 5.7 updates* (2025). Current best-practice motion-matching + chooser pattern; informs the experimental cluster's reactivation criteria. <https://www.unrealengine.com/tech-blog/explore-the-updates-to-the-game-animation-sample-project-in-ue-5-7>
+- Epic Games. *Game Animation Sample Project — UE 5.7 updates* (2025). Current best-practice motion-matching + chooser pattern. <https://www.unrealengine.com/tech-blog/explore-the-updates-to-the-game-animation-sample-project-in-ue-5-7>
 - Khronos Group. *glTF 2.0 specification — Animation and Skinning* (DeepWiki summary, 2025). Authoritative interpolation modes (STEP / LINEAR / CUBICSPLINE), JOINTS_n / WEIGHTS_n attributes, inverse-bind matrices. <https://deepwiki.com/facebook/glTF/2.5-animation-and-skinning>
 - KhronosGroup. *glTF Tutorials — Simple Skin* (current). Used in cross-checking `loadSkin` semantics. <https://github.com/KhronosGroup/glTF-Tutorials/blob/main/gltfTutorial/gltfTutorial_019_SimpleSkin.md>
 - Guillaume Blanc. *ozz-animation — open-source C++ skeletal animation library and toolset* (2025). Reference architecture for runtime sampling + blending; the engine deliberately ships a smaller surface than ozz but the conceptual split (skeleton ↔ clip ↔ sampler ↔ animator) matches.  <https://guillaumeblanc.github.io/ozz-animation/>
-- David Bizzocchi (Bungie). *Inertialization: High-Performance Animation Transitions in Gears of War.* GDC. — origin of the technique; the relocated `engine/experimental/animation/inertialization.{h,cpp}` is a port. <https://www.youtube.com/watch?v=BYyv4KTegJI>
+- David Bizzocchi (Bungie). *Inertialization: High-Performance Animation Transitions in Gears of War.* GDC. — origin of the technique; `inertialization.{h,cpp}` is a port. <https://www.youtube.com/watch?v=BYyv4KTegJI>
 - Daniel Holden. *Dead Blending* (2025) — natural successor / alternative framing for blending; informs §15 thinking about the next blend implementation. <https://theorangeduck.com/page/dead-blending>
 - Robert Penner. *Easing Equations* (canonical, embedded into `easing.cpp`).
 - W3C / CSS Working Group. *cubic-bezier(x1, y1, x2, y2)* — the four-control-point form `CubicBezierEase` matches.
@@ -513,7 +559,6 @@ Internal cross-references:
 - `ARCHITECTURE.md` (subsystem map; component update flow).
 - `ROADMAP.md` Phase 7 (foundation), Phase 10.9 Slice 6 (A1–A5 audit fixes), Phase 10.9 Slice 8 W12 (zombie relocation).
 - `docs/phases/phase_07a_design.md`, `phase_07b_design.md`, `phase_07c_design.md`, `phase_07d_design.md` — original design.
-- `engine/experimental/animation/README.md` — the relocated cluster's status doc.
 
 ## 15. Open questions
 
@@ -525,7 +570,7 @@ Internal cross-references:
 | 4 | No dedicated `AnimationSystem` (`ISystem`) — the per-frame work rolls up under `Scene`'s component update. A wrapper would surface metrics in the `SystemRegistry` table and pair naturally with `CharacterSystem`'s "owns animation" comment in `engine/systems/character_system.h:21`. | `milnet01` | Phase 11 entry |
 | 5 | §8 performance numbers are placeholders. Need a Tracy capture across the standard demo + a populated-NPC scene. | `milnet01` | Phase 11 audit (concrete: end of Phase 10.9 cycle) |
 | 6 | No `Result<T, E>` / `std::expected` adoption — silent no-ops on bad inputs predate the codebase-wide policy. Migration on the broader engine debt list. | `milnet01` | post-MIT release (Phase 12) |
-| 7 | The motion-matching cluster in `engine/experimental/animation/` is not wired in: it needs a character controller that queries it. The README there documents the recipe. | `milnet01` | triage (depends on biblical-game phase scoping) |
+| 7 | A motion-matched character does not collide with walls: it has no character controller. | `milnet01` | triage (depends on biblical-game phase scoping) |
 | 8 | `SkeletonAnimator` exposes pose-buffer member access (`m_clips`, `m_localTranslations`) as public for the loader's convenience. Migrating the loader to a friend or a builder would re-encapsulate. | `milnet01` | post-MIT release (Phase 12) |
 | 9 | Root motion `APPLY_TO_TRANSFORM` mode — the delta is computed and exposed, but no built-in path applies it to the entity. Currently the caller is responsible; documenting that explicitly OR shipping a default applier is open. | `milnet01` | Phase 11 entry |
 | 10 | No CCD or FABRIK chain solver — analytic two-bone is sufficient for arms / legs. A general N-bone solver (tails, spines, finger chains) is out of scope for v0.x; FABRIK is the recommended starting point per §14 references. | `milnet01` | post-MIT release (Phase 12) |

@@ -4,7 +4,7 @@
 /// @file mirror_generator.cpp
 /// @brief Animation mirroring utilities implementation.
 
-#include "experimental/animation/mirror_generator.h"
+#include "animation/mirror_generator.h"
 
 #include <cctype>
 
@@ -71,6 +71,11 @@ static std::string swapSide(const std::string& name)
     }
 
     return ""; // No side indicator found
+}
+
+std::string MirrorGenerator::mirroredName(const std::string& name)
+{
+    return swapSide(name);
 }
 
 MirrorConfig MirrorGenerator::autoDetect(const Skeleton& skeleton)

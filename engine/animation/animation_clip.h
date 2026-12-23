@@ -39,6 +39,19 @@ struct AnimationChannel
     std::vector<float> values;             ///< Packed keyframe values:
                                            ///<   TRANSLATION/SCALE: 3 floats per key
                                            ///<   ROTATION: 4 floats per key (x,y,z,w)
+
+    /// @brief False when a key's time or value is not finite, or absurdly large.
+    ///        One such key breaks the pose, if only for a frame.
+    bool hasUsableKeys() const;
+};
+
+/// @brief A named moment in a clip, such as a foot touching the ground.
+struct ClipEvent
+{
+    float time = 0.0f;         ///< Seconds into the clip.
+    std::string name;
+    std::string mirroredName;  ///< Its name when the clip plays mirrored: left and right swapped.
+    std::string value;         ///< Free text from the file; may be empty.
 };
 
 /// @brief A named animation clip containing one or more channels.
@@ -56,6 +69,7 @@ public:
 
     std::string m_name;
     std::vector<AnimationChannel> m_channels;
+    std::vector<ClipEvent> m_events;  ///< In order of time.
     float m_duration = 0.0f;  ///< Cached during load
 };
 

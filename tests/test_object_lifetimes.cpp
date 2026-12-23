@@ -7,7 +7,7 @@
 ///        named store, and a script instance destroyed while registered.
 
 #include "core/engine.h"
-#include "experimental/animation/motion_database.h"
+#include "animation/motion_database.h"
 #include "resource/resource_manager.h"
 #include "scene/scene.h"
 #include "scripting/script_component.h"

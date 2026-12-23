@@ -49,11 +49,27 @@ public:
     /// @brief Sets the velocity simulation halflife (default 0.27s).
     void setVelocityHalflife(float halflife);
 
-    /// @brief Sets the facing direction simulation halflife (default 0.27s).
+    /// @brief The velocity it is heading for (XZ): that of the last wish.
+    glm::vec2 getGoalVelocity() const { return m_goalVelocity; }
+
+    /// @brief The way it would still go if it were told to stop now (XZ). Where
+    ///        that ends moves at the goal velocity, however fast it goes itself.
+    glm::vec2 getStoppingTravel() const;
+
+    /// @brief Turns everything it holds, as something that carries the character
+    ///        turns it: the facing and where it is going, not the position.
+    /// @param yaw Radians about +Y.
+    void turn(float yaw);
+
+    /// @brief Gets the current facing as a yaw from CHARACTER_FORWARD (radians).
+    float getFacingYaw() const;
+
+    /// @brief Sets the facing direction simulation halflife (default 0.18s).
     void setFacingHalflife(float halflife);
 
-    /// @brief Resets state to zero velocity at the given position.
-    void reset(const glm::vec2& position = glm::vec2(0.0f));
+    /// @brief Resets state to zero velocity at the given position, facing
+    ///        @a facingYaw (from CHARACTER_FORWARD, radians).
+    void reset(const glm::vec2& position = glm::vec2(0.0f), float facingYaw = 0.0f);
 
 private:
     /// @brief Critically damped spring update for a single axis.
@@ -66,6 +82,12 @@ private:
                               float acceleration, float goalVelocity,
                               float halflife, float futureTime,
                               float& outPosition, float& outVelocity);
+
+    /// @brief A critically damped turn towards a goal angle, the shorter way
+    ///        round: angle and angular velocity after @a time.
+    static void springTurn(float angle, float angularVelocity, float goalAngle,
+                           float halflife, float time,
+                           float& outAngle, float& outAngularVelocity);
 
     /// @brief Converts halflife to damping coefficient.
     static float halflifeToDamping(float halflife);
@@ -82,7 +104,6 @@ private:
     // reset predictor faces it
     float m_facingAngle = 0.0f;
     float m_facingVelocity = 0.0f;
-    float m_facingAcceleration = 0.0f;
 
     // Goal (from input)
     glm::vec2 m_goalVelocity = glm::vec2(0.0f);
@@ -90,7 +111,9 @@ private:
 
     // Parameters
     float m_velocityHalflife = 0.27f;
-    float m_facingHalflife = 0.27f;
+    /// Settles a quarter turn to within 0.01 rad in a second.
+    /// TODO: revisit via Formula Workbench
+    float m_facingHalflife = 0.18f;
 };
 
 } // namespace Vestige

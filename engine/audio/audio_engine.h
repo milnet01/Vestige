@@ -58,6 +58,10 @@ public:
     /// @brief Maximum simultaneous audio sources.
     static constexpr int MAX_SOURCES = 32;
 
+    /// How far `playSound` and `playSynth` carry (m): no quieter beyond it, and
+    /// by then as good as silent.
+    static constexpr float ONE_SHOT_HEARING_DISTANCE = 50.0f;
+
     AudioEngine();
     ~AudioEngine();
 
@@ -84,6 +88,9 @@ public:
     /// @param up Listener up direction.
     void updateListener(const glm::vec3& position, const glm::vec3& forward,
                         const glm::vec3& up);
+
+    /// @brief Where the listener was put last.
+    const glm::vec3& getListenerPosition() const { return m_listenerPosition; }
 
     /// @brief Sets the listener velocity (m/s) for Doppler-shift
     ///        calculations. The stored value is uploaded to OpenAL

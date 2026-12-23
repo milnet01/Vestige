@@ -5,6 +5,7 @@
 /// @brief KD-tree for fast nearest-neighbor search in feature space.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -19,14 +20,21 @@ struct KDSearchResult
     int distanceEvaluations = 0; ///< Frames whose distance the search computed (diagnostics)
 };
 
-/// @brief Frames a search skips: the inclusive index range [first, last].
-/// Empty when last < first, as by default.
+/// @brief Frames a search skips: the inclusive index range [first, last], and
+/// a second one for frames that are neighbours across a loop's end.
+/// A range is empty when its last < first, as by default.
 struct KDExcludedRange
 {
     int first = 0;
     int last = -1;
+    int wrappedFirst = 0;
+    int wrappedLast = -1;
 
-    bool contains(int frame) const { return frame >= first && frame <= last; }
+    bool contains(int frame) const
+    {
+        return (frame >= first && frame <= last)
+            || (frame >= wrappedFirst && frame <= wrappedLast);
+    }
 };
 
 /// @brief KD-tree for nearest-neighbor search over feature vectors.
@@ -35,16 +43,20 @@ struct KDExcludedRange
 /// by pre-scaling features by sqrt(weight) before construction.
 ///
 /// Leaf nodes contain up to MAX_LEAF_SIZE frames. Splits on the dimension
-/// with highest variance using the median value.
+/// with highest variance using the median value. Each node keeps the box its
+/// frames fill, and a search skips a node whose whole box is further away
+/// than the best frame so far. A split plane alone prunes nothing for a query
+/// far from every frame, which is what a character's wish usually gives
+/// (3D_E-1420).
 class KDTree
 {
 public:
     /// @brief Maximum frames per leaf node.
-    static constexpr int MAX_LEAF_SIZE = 32;
+    static constexpr int MAX_LEAF_SIZE = 16;
 
     /// @brief findNearest() walks the tree only for this many frames or
     /// more; a smaller tree is searched by bruteForceSearch().
-    static constexpr int MIN_FRAMES_FOR_TREE = 5000;
+    static constexpr int MIN_FRAMES_FOR_TREE = 512;
 
     /// @brief Builds the KD-tree from a feature matrix.
     /// @param features Row-major feature matrix (numFrames × numFeatures).
@@ -83,15 +95,17 @@ public:
 private:
     struct Node
     {
-        int splitDimension = -1;  ///< -1 = leaf node
-        float splitValue = 0.0f;
-        int leftChild = -1;       ///< Index into m_nodes
+        int leftChild = -1;       ///< Index into m_nodes; -1 = leaf node
         int rightChild = -1;
 
         // Leaf data
         int frameStart = 0;       ///< Start index in m_indices
         int frameCount = 0;       ///< Number of frames in this leaf
     };
+
+    /// Distances are summed in this many lanes, which compilers turn into one
+    /// vector instruction each. Rows and boxes are padded with zeros to it.
+    static constexpr size_t LANES = 4;
 
     /// Which frames a search may return.
     struct Filter
@@ -103,20 +117,29 @@ private:
         bool rejects(int frame) const;
     };
 
-    void buildRecursive(int nodeIndex, int start, int count, int depth);
-    void searchRecursive(int nodeIndex, const float* query,
+    void buildRecursive(int nodeIndex, int start, int count);
+    /// From the finished nodes: the boxes, and the rows in m_indices' order.
+    void buildBoxesAndRows();
+    void searchRecursive(int nodeIndex, const float* paddedQuery,
                          KDSearchResult& best, const Filter& filter) const;
+    void searchLeaf(const Node& leaf, const float* paddedQuery,
+                    KDSearchResult& best, const Filter& filter) const;
+    /// Squared distance from the query to the nearest point of a node's box.
+    float distanceToBox(int nodeIndex, const float* paddedQuery) const;
     float computeDistance(const float* a, const float* b) const;
     int findHighestVarianceDimension(int start, int count) const;
 
     const float* m_features = nullptr;
     int m_numFrames = 0;
     int m_numFeatures = 0;
+    size_t m_paddedFeatures = 0;  ///< m_numFeatures rounded up to whole LANES.
     bool m_built = false;
     int m_buildCount = 0;
 
     std::vector<Node> m_nodes;
     std::vector<int> m_indices;  ///< Permuted frame indices
+    std::vector<float> m_boxes;  ///< Per node: padded lows, then padded highs
+    std::vector<float> m_rows;   ///< Padded rows in m_indices' order, so a leaf's are together
 };
 
 } // namespace Vestige

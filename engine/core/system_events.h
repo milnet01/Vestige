@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace Vestige
 {
@@ -98,6 +99,19 @@ struct TerrainModifiedEvent : public Event
         : minX(x0), minZ(z0), maxX(x1), maxZ(z1)
     {
     }
+};
+
+/// @brief Fired when an animated entity's clip passes one of its events, such as
+///        a foot touching the ground. A looping clip fires each event once a round;
+///        a jump to another time fires none.
+struct AnimationClipEvent : public Event
+{
+    std::uint32_t entityId = 0;
+    std::string_view name;   ///< Left and right swapped when the clip plays mirrored.
+                             ///< Valid only during the call, like @a value.
+    std::string_view value;  ///< Free text from the clip.
+    glm::vec3 position{0.0f};  ///< The entity's place in the world.
+    float speed = 0.0f;  ///< How fast the entity moves, or its clip would carry it (m/s).
 };
 
 /// @brief A request for a one-shot sound effect at a position. Nothing

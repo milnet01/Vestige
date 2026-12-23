@@ -35,7 +35,7 @@ shipped in this repo carry their own licenses, listed below.
 | `CesiumMan.glb` | [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan) | **CC-BY 4.0** with Trademark Limitations | © 2017 Cesium |
 | `Fox.glb` | [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox) | Mesh: **CC0 1.0**; rigging/animation/conversion: **CC-BY 4.0** (composite) | tomkranis, @AsoboStudio, @scurest |
 | `RiggedFigure.glb` | [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/RiggedFigure) | **CC-BY 4.0** | © 2017 Cesium |
-| `bonedry_biped.glb` | The sample character of BoneDry, a rigging tool (built at its commit `1b9c3e9`), from no outside material | **MIT** | © 2026 wrong-nebula |
+| `bonedry_biped.glb` | The sample character of BoneDry, a rigging tool (built at its commit `80abf38`), from no outside material | **MIT** | © 2026 wrong-nebula |
 | `talking_head.glb` | Made for Vestige by `tools/asset_prep/make_talking_head.py`, from no outside material | **MIT**, as the engine | None |
 
 Full attribution lines reproduced in

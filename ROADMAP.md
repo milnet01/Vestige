@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1432 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1437 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -162,6 +162,8 @@ GPU particles (compute-shader driven, billboard rendering with alpha blend) for 
 
 glTF skeletal playback (bone hierarchy, vertex skinning, keyframe interpolation, cross-fade blend, state machine, root motion). Property animation (curves: linear / ease / cubic-bezier; loop / ping-pong / one-shot; keyframe-event callbacks). IK suite: two-bone, foot (slopes / stairs), hand, look-at / head, weighted IK-on-animation blend. GPU morph-target pipeline (SSBO binding 3, up to 8 targets, WEIGHTS animation channel sampling, procedural `setMorphWeight` API, Mesa-safe dummy SSBO). glTF import covers skeletal clips, morph clips, and multi-clip-per-model.
 
+> **Resolved 2026-12-23 (3D_E-1248 to 3D_E-1255):** the systems named in the note below now run in the engine, in Play. The note stays as the record.
+>
 > **T0 audit 2026-04-24 (Phase 10.9 Slice 0):** Several items shipped as class + unit tests but have **no production caller** outside `tests/`. They compile and pass tests but nothing runs them at runtime. Remediation tracked by **Phase 10.9 Slice 8 W12** (wire an end-to-end demo OR relocate to `engine/experimental/animation/`). Affected: `LipSyncPlayer` (audio-driven lip sync — no phoneme caller), `EyeController` (no skeleton attaches one), `FacialAnimator` (orchestrator class — morph SSBO upload + vertex shader ARE live, the orchestrator is not), `MotionMatcher` / `MotionDatabase` / `MirrorGenerator` / `Inertialization::apply` (entire motion-matching subsystem — no rig queries it). Phase 7 header keeps (COMPLETE) because glTF skeletal playback, IK, skeletal state machines, and morph targets (sans FacialAnimator orchestrator) **are** live.
 
 ### Milestone
@@ -178,6 +180,8 @@ XPBD cloth (Phase 8D/E) with wind + gust state machine, pin constraints, presets
 
 PBR-style FabricMaterial (areal density GSM, tensile / shear / bending stiffness, internal friction, air permeability, thickness) with KES-to-XPBD mapping and built-in database (linen / cotton / silk / goat hair / leather / velvet). Hybrid cloth collision: triangle-mesh colliders with BVH, auto-collider generation per entity (None / Primitive / Mesh / Custom), Jolt MeshShape integration, edge/triangle CCD against tunneling, spatial-hash self-collision.
 
+> **Resolved 2026-12-23 (3D_E-1248 to 3D_E-1255):** the systems named in the note below now run in the engine, in Play. The note stays as the record.
+>
 > **T0 audit 2026-04-24 (Phase 10.9 Slice 0):** The destruction / ragdoll / grab / stasis / dismemberment cluster shipped as class + unit tests but has **no production caller**. `DestructionSystem::update` is a 41-line empty pump. Remediation tracked by **Phase 10.9 Slice 8 W13** (wire a real pump OR relocate to `engine/experimental/physics/` and demote claims). Affected: `Ragdoll` + presets + powered-ragdoll (skeleton-to-ragdoll switch never fires), `GrabSystem` (no `m_grabSystem` in Engine; no game loop raycasts from camera to grab), `StasisSystem` (per-body freeze unused), `Fracture` + `BreakableComponent::fracture` (call chain has zero callers, break thresholds never fire), `Dismemberment` system. Rigid-body dynamics, character controller, constraints/joints, and cloth simulation **are** live.
 
 ### Milestone
@@ -13230,7 +13234,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1248] **Motion matching runs in the engine, not only in tests.**
+- ✅ [3D_E-1248] **Motion matching runs in the engine, not only in tests.**
   Review type: Codebase. Motion matching lives in engine/experimental/
   (motion_matcher, motion_database, motion_preprocessor, feature_vector,
   kd_tree, trajectory_predictor, inertialization, mirror_generator) with
@@ -13240,6 +13244,12 @@ until every batch is done.
   and a test that runs it through the engine. Readability's earlier
   advice to delete fracture and breakable_component is overruled. Fix
   first, or with it: U-B20-13, U-P20-1, U-P20-2, U-P20-5, U-P20-7.
+  Shipped 2026-12-23 in batch 11 part 5: MotionMatchingComponent (route
+  or walk(), saved, cloned, Add Component, Inspector with undo) and
+  MotionMatchingSystem run it in Play; the material demo has a walker
+  with footsteps from clip events. The five named findings were fixed in
+  batch 10. The code moved to engine/animation/; engine/experimental/ is
+  gone.
   **Layman:** Motion matching is written but nothing in the engine uses it yet; this connects it.
   Kind: feature.
   Source: user-decision-2026-12-03.
@@ -19087,32 +19097,41 @@ until every batch is done.
   Source: batch-9-2026-12-15.
   Lanes: physics, editor, scene.
 
-- 📋 [3D_E-1411] **Motion matching stays right with root motion and foot IK on.**
+- ✅ [3D_E-1411] **Motion matching stays right with root motion and foot IK on.**
   Found in batch 10 part 1 (review lanes on 3D_E-1276/1279 fixes).
   Where: engine/experimental/animation/motion_matcher.cpp (applyPoseCorrections, buildQueryVector, performSearch); engine/animation/skeleton_animator.cpp (extractRootMotion, IK in update()).
   What: (1) with a root-motion mode other than IGNORE the animator zeroes the root's x/z and yaw but database poses keep them, so transition offsets carry the root's travel and turn, and the query yaw is always 0; (2) a mirrored match mirrors the pose but not the root motion the animator reports, so a mirrored left turn shows a right-turning pose while the entity turns left; (3) IK runs inside update(), before applyPoseCorrections, so a planted foot is mirrored to the other side and shifted by the offsets.
   Fix: work in root-relative space for offsets and query when root motion is extracted; mirror the extracted root delta on mirrored frames; run IK after the corrections (or give the animator a post-pose hook).
   Done when: tests with root motion IN_PLACE, a mirrored turn and an IK target each fail before and pass after. Do with or before 3D_E-1248.
+  Shipped 2026-12-23 in batch 11 part 5: query and offsets are seen from
+  the character's own heading, velocities are turned by the tracked
+  frame's heading, mirrored root turns mirror, and IK runs after the
+  corrections. Each test seen red.
   **Layman:** Motion matching could put a character in the wrong pose once it moves the character itself or plants its feet; nobody is affected until motion matching is switched on.
   Kind: fix.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1412] **A joint the new clip does not animate returns to its bind pose after playIndex.**
+- ✅ [3D_E-1412] **A joint the new clip does not animate returns to its bind pose after playIndex.**
   Found in batch 10 part 1 (a motion-matching test hit it; not yet confirmed as a bug).
   Where: engine/animation/skeleton_animator.cpp, playIndex / sampling of joints with no channel in the active clip.
   What: after playIndex, a joint the new clip has no channel for keeps the previous clip's local pose instead of its bind pose.
   Fix: on a clip change, reset local transforms of joints the new clip does not animate to their bind pose (or decide and document that holding is intended).
   Done when: a test playing clip A (animates joint J) then clip B (does not) shows J at bind pose, red before the fix.
+  Shipped 2026-12-23 in batch 11 part 5: confirmed as a bug; a joint
+  without a channel returns to its bind pose on a clip change. Test seen
+  red.
   **Layman:** After switching animations, a bone the new animation does not move may stay frozen in the old animation’s pose.
   Kind: fix.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1413] **Motion matching tracks the playing frame across a clip loop and gives frame 0 a velocity.**
+- ✅ [3D_E-1413] **Motion matching tracks the playing frame across a clip loop and gives frame 0 a velocity.**
   Found in batch 10 part 1.
   Where: engine/experimental/animation/motion_matcher.cpp advanceCurrentFrame; motion_database.cpp velocity sampling.
   What: at a clip's end the tracked frame holds at the last frame while a looping animator wraps to the start, so the gate scores a frame that is no longer playing; frame 0's velocity is zero (backward difference), so a transition out of frame 0 carries no velocity.
   Fix: wrap the tracked frame when the animator loops the clip; use a forward difference (or the loop's previous frame) for frame 0.
   Done when: tests for each fail before and pass after.
+  Shipped 2026-12-23 in batch 11 part 5: the tracked frame wraps with
+  the clip and frame 0 has a velocity. Tests seen red.
   **Layman:** Small accuracy gaps in motion matching at the start and end of each animation; nobody is affected until it is switched on.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -19182,16 +19201,23 @@ until every batch is done.
   Where: engine/experimental/animation/kd_tree.{h,cpp}, motion_database.cpp search.
   Fix: choose an index that helps far-from-data queries: a lower-dimension index (e.g. trajectory-only first pass), per-tag partitions, a bounding-volume hierarchy over clip segments as in Learned Motion Matching (Holden 2020) / the Ubisoft AABB scheme, or SIMD brute force; measure on real motion-capture clips, not only synthetic ones.
   Done when: MotionMatcher::update's search holds 50 us p99 at 24k frames in a Release build on a quiet machine, with a benchmark recorded. Do with 3D_E-1248. CPU/GPU placement: CPU (per-character, branchy, small).
+  2026-12-23, batch 11 part 5: the k-d tree now prunes by boxes and a
+  search on a synthetic 24,000-frame database took 15-18 us median,
+  48-77 us p99, on a busy machine (load about 19). Open until the p99 is
+  read on a quiet machine:
+  MotionMatchingBenchmark.TheSearchHoldsItsBudget_1420, Release.
   **Layman:** Once motion matching is switched on, choosing each character’s next animation would take too long per frame; this makes it fast enough.
   Kind: perf.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1421] **The trajectory predictor's facing settles without overshoot.**
+- ✅ [3D_E-1421] **The trajectory predictor's facing settles without overshoot.**
   Found in batch 10 part 2.
   Where: engine/experimental/animation/trajectory_predictor.cpp, TrajectoryPredictor::update.
   What: the facing angle difference divided by the halflife feeds a velocity spring, so the facing overshoots its goal and settles only after ~15 s at the default 0.27 s halflife (0.29 rad off at 2 s, 0.026 rad at 5 s).
   Fix: a critically damped angle spring (wrapped angle difference).
   Done when: a test holding a 90° input shows the facing within 0.01 rad after 1 s with no overshoot, red before the fix.
+  Shipped 2026-12-23 in batch 11 part 5: a critically damped angle
+  spring takes the short way round without overshoot. Test seen red.
   **Layman:** The predicted facing direction swings past where the player is heading and takes many seconds to settle; this makes it turn smoothly.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -19262,6 +19288,9 @@ until every batch is done.
   What: frameledger (FLED-0136, unreleased) names the segments of a slow one-second window, but our log writes none.
   Fix: one segment per camera stretch; update external/frameledger once released.
   Done when: frameledger floor names the segment of a slow window.
+  2026-12-23: when doing this, end the flight on the first stretch's
+  view again, held for some seconds: frameledger's slowed_down warning
+  (FLED-0151) judges only a segment seen twice in one run.
   **Layman:** When the demo flight has a slow moment, the report will say where in the flight it happened.
   Kind: enhancement.
   Source: batch-11-2026-12-23.
@@ -19299,6 +19328,59 @@ until every batch is done.
   **Layman:** A few things can still be lost when a scene is saved: switched-off parts turn back on, and models can vanish in very large scenes.
   Kind: fix.
   Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1433] **A walking character keeps clear of walls and does not step off a ledge.**
+  Found while building 3D_E-1248 (batch 11 part 5).
+  Where: engine/systems/motion_matching_system.cpp step(), engine/physics/ground_probe.cpp.
+  What: the character follows the ground but has no collision with walls, and past a drop of more than 1.5 m it goes on level.
+  Fix: look ahead along the wish, slide along or stop at a wall, stop at a drop; a CharacterVirtual body is one way.
+  Done when: tests walk it into a wall, a corner and up to a ledge, and it stays outside and on the ground.
+  Priority: 3 — visible in a scene with walls, but routes can be laid round them.
+  **Layman:** Characters that walk by themselves go through walls and walk on air past a high ledge; this makes them steer round and stop.
+  Kind: feature.
+  Source: batch-11-part-5-2026-12-23.
+
+- 📋 [3D_E-1434] **A walking character starts, stops and turns with clips made for it.**
+  Found while building 3D_E-1248 (batch 11 part 5).
+  Where: assets/models/bonedry_biped.glb and its script in BoneDry.
+  What: the clip set has idle, walk, run and strafes but no start, stop or turn on the spot, so the feet slide about 0.4 m on stopping.
+  Fix: ask BoneDry for the clips, add them, and check that the matcher picks them.
+  Done when: a stop from a walk slides the planted foot less than 0.05 m.
+  Priority: 4 — looks only.
+  **Layman:** A character that stops still slides a little, because there is no recorded movement for stopping.
+  Kind: enhancement.
+  Source: batch-11-part-5-2026-12-23.
+
+- 📋 [3D_E-1435] **The motion matching numbers set by hand are fitted in the Formula Workbench.**
+  Found while building 3D_E-1248 (batch 11 part 5).
+  Where: engine/animation/motion_matcher.h, feature_vector.cpp, trajectory_predictor.h, motion_matching_component.cpp, motion_database.cpp.
+  What: path weight 8, transition gate 0.05, least spread 0.05, facing half-life 0.18 s, loop limit 2.5 s and event repeat time 0.2 s are hand-set on one model (CLAUDE.md rule 6).
+  Fix: fit them on several clip sets with a foot-slide and a path-error measure.
+  Done when: each has a Workbench fit or a written reason to stay.
+  Priority: 4 — they work on the sample character.
+  **Layman:** A few settings for the walking animation were chosen by eye on one character; this fits them properly.
+  Kind: refactor.
+  Source: batch-11-part-5-2026-12-23.
+
+- 📋 [3D_E-1436] **A script can tell a character to walk.**
+  Found while building 3D_E-1248 (batch 11 part 5). Do with or after 3D_E-S0042, as scripts do not run in the engine yet.
+  Where: engine/scripting/action_nodes.cpp; MotionMatchingSystem::walk and followRoute are ready to call.
+  Fix: Walk and FollowRoute nodes, and an event when a route ends.
+  Done when: a script test sends a character along its route and hears that it arrived.
+  Priority: 4 — nothing is broken.
+  **Layman:** Scripts could send a character somewhere, not only code.
+  Kind: feature.
+  Source: batch-11-part-5-2026-12-23.
+
+- 📋 [3D_E-1437] **The demo flythrough can repeat its route, each lap marked in the frame log.**
+  Asked by frameledger (its FLED-0150 waits for a 10-minute healthy run of 4 laps or more). Do beside 3D_E-1428, which touches the same path end.
+  Where: engine/testing/demo_flythrough.*, app/cli_args.cpp, engine/profiler/frame_ledger_log.*.
+  Fix: a lap count option for --demo-flythrough, and one frameledger segment a lap (lap:1, lap:2, ...).
+  Done when: a run of several laps logs a segment for each and memory at the same point can be compared lap by lap.
+  Priority: 4 — tooling.
+  **Layman:** Lets us record a long run over the same path, to see whether memory keeps growing.
+  Kind: enhancement.
+  Source: peer-request-frameledger-2026-12-23.
 
 ## 0.3.0 — An editor a builder can use
 

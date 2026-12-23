@@ -144,7 +144,8 @@ public:
     ///        children: a static box would stand inside that body and push it
     ///        out. One whose body could not be made (a shape too small) keeps
     ///        its box, or nothing would stop at it. A character whose
-    ///        limbs have ragdoll bodies is left out in the same way.
+    ///        limbs have ragdoll bodies, or that motion matching walks about,
+    ///        is left out in the same way.
     ///        @p tags gets each collider's entity and surface material, index
     ///        for index. Both lists are cleared first.
     void collectColliders(std::vector<AABB>& colliders, std::vector<BodyTag>& tags) const;

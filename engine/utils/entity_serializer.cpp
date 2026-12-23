@@ -1017,8 +1017,7 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
             " component(s) whose type is not registered with "
             "ComponentSerializerRegistry — silently dropped from the "
             "serialised output. Register via "
-            "ComponentSerializerRegistry::instance().registerEntry(...) "
-            "or relocate to engine/experimental/.");
+            "ComponentSerializerRegistry::instance().registerEntry(...).");
     }
 
     // Children (recursive)

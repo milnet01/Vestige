@@ -35,6 +35,7 @@
 
 #include "animation/facial_animation_component.h"
 #include "animation/lip_sync_component.h"
+#include "animation/motion_matching_component.h"
 #include "animation/tween.h"
 #include "audio/audio_source_component.h"
 #include "physics/breakable_component.h"
@@ -67,6 +68,7 @@ using CloneableComponentTypes = ::testing::Types<
     BreakableComponent,
     DismemberableComponent,
     RagdollComponent,
+    MotionMatchingComponent,
     MeshRenderer,
     DirectionalLightComponent,
     PointLightComponent,

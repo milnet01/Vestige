@@ -3,22 +3,31 @@
 
 /// @file footstep_system.h
 /// @brief AX4 S6 — procedural footstep + landing audio for the character
-///        controller. The surface under the foot comes from the controller's
-///        existing ground-contact body (no raycast); the sound is synthesised
-///        on the fly via AudioEngine::playSynth (the S5 play glue).
+///        controller, and footsteps for animated characters whose clips mark
+///        them. The player's surface comes from the controller's existing
+///        ground-contact body (no raycast), a character's from a ray; the sound
+///        is synthesised on the fly via AudioEngine::playSynth (the S5 play glue).
 #pragma once
 
 #include "core/i_system.h"
 #include "core/scene_playback_gate.h"
+#include "physics/surface_material.h"
 
+#include <glm/glm.hpp>
+
+#include <cstdint>
+#include <optional>
 #include <string>
 
 namespace Vestige
 {
 
+struct AnimationClipEvent;
 class AudioEngine;
+class EventBus;
 class PhysicsCharacterController;
 class PhysicsWorld;
+class SceneManager;
 
 // ---------------------------------------------------------------------------
 // Pure cadence logic — no engine deps, unit-tested in isolation
@@ -53,6 +62,21 @@ struct StrideAccumulator
     float m_distance = 0.0f;   ///< Horizontal distance banked since last step (m).
 };
 
+/// @brief What an animated character's step sounds like, and where.
+struct ClipFootstep
+{
+    SurfaceMaterial surface = SurfaceMaterial::Default;
+    float speed = 0.0f;  ///< For the loudness and pitch curves (m/s).
+    glm::vec3 position{0.0f};
+};
+
+/// @brief The step a clip event stands for: one whose name starts with
+///        "footstep". Nothing for any other event.
+/// @param scene Where to find whose step it is: its own bodies are not its
+///        ground. May be null.
+std::optional<ClipFootstep> footstepOf(const AnimationClipEvent& event, const PhysicsWorld& world,
+                                       Scene* scene);
+
 // ---------------------------------------------------------------------------
 // The system
 // ---------------------------------------------------------------------------
@@ -62,7 +86,13 @@ struct StrideAccumulator
 ///        horizontal speed and ground body, looks up the surface material under
 ///        the foot, and plays a synthesised strike via AudioEngine::playSynth.
 ///
-/// No physics-core change: the surface is read from the controller's existing
+/// It also plays a step for every "footstep" event an animation clip fires
+/// (AnimationClipEvent), at the same loudness and through the same bus and
+/// procedural-audio setting as the player's own, from where the character is.
+/// It leaves out steps too far off to hear, and when sounds run short the
+/// player's own steps go before a crowd's.
+///
+/// No physics-core change: the player's surface is read from the controller's existing
 /// ground contact (`CharacterVirtual::GetGroundBodyID`), not a raycast.
 class FootstepSystem : public ISystem
 {
@@ -80,11 +110,16 @@ private:
     ///        the foot as the timbre and `speedMps` as the impact energy.
     void emitStep(float speedMps, float envelopeScale);
 
+    void onClipEvent(const AnimationClipEvent& event);
+
     static inline const std::string m_name = "Footstep";
 
     AudioEngine* m_audio = nullptr;
     PhysicsCharacterController* m_controller = nullptr;
     PhysicsWorld* m_world = nullptr;
+    SceneManager* m_scenes = nullptr;
+    EventBus* m_bus = nullptr;
+    std::uint32_t m_clipEventSub = 0;
 
     ScenePlaybackGate m_playbackGate;   ///< Silent while the editor is in EDIT mode.
     StrideAccumulator m_stride;
