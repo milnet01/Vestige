@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1628 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1642 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -21997,6 +21997,192 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — controller users; spec promise.
   Lanes: ui, input, accessibility.
+
+- 📋 [3D_E-1629] **Each shadow cascade covers the full depth of the view slice it was fitted to. A mesh between the sun and a shadow cascade still casts into it.**
+  Part 1. Each shadow cascade covers the full depth of the view slice it was fitted to.
+  Where: engine/renderer/cascaded_shadow_map.cpp computeCascadeMatrix.
+  What: minZ and maxZ go to glm::ortho as near and far, mirroring the depth range.
+  Fix: Pass -maxZ, -minZ. Fix together with the cascade caster cull: alone, this moves the near plane closer to the view slice.
+  Done when: a test projects all eight slice corners inside depth -1..1 for a small slice.
+  Part 2. A mesh between the sun and a shadow cascade still casts into it.
+  Where: engine/renderer/renderer.cpp renderShadowPass; grass_renderer.cpp drawField has the same test (little effect).
+  What: Casters in front of the near plane are culled although depth clamp would keep them.
+  Fix: Use CascadedShadowMap::boundsOverlapCascadeXY for shadow casters.
+  Done when: a test keeps a caster far toward the sun inside the cascade XY footprint.
+  Review ref: 27-1, 27-2.
+  **Layman:** Surfaces that should be shaded can look sunlit close to the camera. Sunlight can leak through a roof or other object that is well above the area being viewed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — Default shadow settings, close-range surfaces.
+  Lanes: renderer.
+
+- 📋 [3D_E-1630] **Terrain casts shadows into every cascade.**
+  Where: engine/renderer/terrain_renderer.cpp renderShadow; renderer.cpp renderShadowPass.
+  What: The terrain shadow draw exists but nothing calls it. Deferred on 2026-06-24, with no roadmap item found.
+  Fix: Wire it into the cascade loop; correct docs/phases/phase_05i_design.md, which says it is already called.
+  Done when: a test shows the terrain drawn in the shadow pass; a hill shades the ground behind it.
+  Review ref: 27-3.
+  **Layman:** Hills never cast shadows.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Visible on hilly outdoor scenes; known deferral.
+  Lanes: renderer, terrain.
+
+- 📋 [3D_E-1631] **The two point lights nearest the camera are the ones that cast shadows.**
+  Where: engine/renderer/point_shadow_map.h selectShadowCastersFromLights.
+  What: Scene order decides which two lights get shadows.
+  Fix: Rank shadow-casting lights by camera distance before taking two.
+  Done when: a test with three lights, the nearest listed last, selects it.
+  Review ref: 27-4.
+  **Layman:** With three or more shadow lamps, the lamp beside you may cast no shadow.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Needs more than two shadow-casting lamps.
+  Lanes: renderer.
+
+- 📋 [3D_E-1632] **Tree shaders take texture samples and derivatives before any per-pixel discard.**
+  Where: assets/shaders/tree_mesh.frag.glsl and tree_shadow.frag.glsl main.
+  What: The crossfade discard comes before implicit-derivative operations.
+  Fix: Sample and take derivatives first, then discard. See 3D_E-1167, which met the same trap in scene.frag.
+  Done when: no discard precedes an implicit-derivative operation in either shader.
+  Review ref: 27-5.
+  **Layman:** Possibly speckled leaf edges while a tree changes detail level; not seen.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — Latent; driver effect unmeasured.
+  Lanes: renderer, shaders.
+
+- 📋 [3D_E-1633] **Distant grass fades to nothing before its chunk stops being drawn. Grass blades never project narrower than the design width floor.**
+  Part 1. Distant grass fades to nothing before its chunk stops being drawn.
+  Where: engine/environment/grass_lod.h grassKeptFraction and assets/shaders/grass.vert.glsl.
+  What: Nothing fades the kept blades before the cull distance.
+  Fix: Add a last band fading to 0 before cullDist, in the CPU and shader copies.
+  Done when: kept fraction is 0 at cullDist for all quality tiers.
+  Part 2. Grass blades never project narrower than the design width floor.
+  Where: assets/shaders/grass.vert.glsl halfW.
+  What: Edge-on and far blades go sub-pixel.
+  Fix: Clamp projected blade width to the design floor, widening as blades turn edge-on.
+  Done when: a moving-camera check shows no crawl; blade width stays at or above the floor.
+  Review ref: 27-6, 27-10.
+  **Layman:** Whole patches of distant grass appear or vanish at once as you move. Thin distant grass can shimmer or break into bright dots while you pan.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Visible while moving in grass scenes.
+  Lanes: renderer, foliage.
+
+- 📋 [3D_E-1634] **All four terrain skirts face outward.**
+  Where: engine/renderer/terrain_renderer.cpp grid mesh build.
+  What: The two z-edge skirts are wound inward and are back-face culled from outside.
+  Fix: Reverse the index order of the z=0 and z=1 skirts.
+  Done when: a test finds every skirt triangle normal pointing out of the node.
+  Review ref: 27-7.
+  **Layman:** Thin gaps can show between terrain detail levels along two of the four edges.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Shows only at detail-level joins.
+  Lanes: terrain, renderer.
+
+- 📋 [3D_E-1635] **Tree draws use the tree instance buffers even after the same mesh was batch-drawn as ordinary objects.**
+  Where: engine/renderer/tree_renderer.cpp bindInstanceBuffers and draws.
+  What: Models are cached, so both paths share one mesh VAO. The scene path also re-points attribute 12, which trees use for fade.
+  Fix: Rebind the instance streams and attribute 12 before each tree draw, or give trees their own VAO.
+  Done when: a test batch-draws the shared mesh, then the tree draw still reads tree buffers.
+  Review ref: 27-9.
+  **Layman:** Placing several copies of a tree model as ordinary objects may scramble the planted trees of that species.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Needs the same tree file used both ways.
+  Lanes: renderer, foliage.
+
+- 📋 [3D_E-1636] **Only opaque scene objects write the motion, normal and light-bounce buffers.**
+  Where: engine/renderer/renderer.cpp end of renderScene; engine.cpp main passes.
+  What: Attachments 1-3 are writable while shaders without those outputs draw.
+  Fix: Keep masks 1-3 off until the last scene-target draw, then restore them.
+  Done when: a test reads attachments 1-3 unchanged after a terrain and a water draw.
+  Review ref: 29-2.
+  **Layman:** Terrain, grass, trees and water may ghost, smear or add stray bounce light, depending on the graphics driver.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — Default TAA; values are undefined by the GL spec.
+  Lanes: renderer.
+
+- 📋 [3D_E-1637] **Motion vectors exclude the anti-aliasing jitter.**
+  Where: engine/renderer/renderer.cpp renderScene and motion shaders.
+  What: With a still camera and scene, motion equals the change in jitter.
+  Fix: Compute motion from unjittered current and previous matrices (scene pass and camera motion pass); amend the design.
+  Done when: a still camera and scene give zero motion on consecutive jittered frames.
+  Review ref: 29-3.
+  **Layman:** With the default anti-aliasing a still picture may wobble very slightly and look soft.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — Default TAA; visual size unmeasured.
+  Lanes: renderer.
+
+- 📋 [3D_E-1638] **The editor menu screenshot saves the picture the user sees.**
+  Where: engine/core/engine.cpp frame end, consumeScreenshotRequest.
+  What: The read happens after the clear and before the UI is drawn.
+  Fix: Capture after m_editor->endFrame(), or read the scene output target.
+  Done when: a menu screenshot is not a single flat colour.
+  Review ref: 29-5.
+  **Layman:** Taking a screenshot from the editor menu saves a plain grey image and reports success.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Menu path in editor; loses the picture, not saved work.
+  Lanes: editor, renderer.
+
+- 📋 [3D_E-1639] **Simple-quality water uses the map's real slopes.**
+  Where: assets/shaders/water.frag.glsl Simple branch.
+  What: The map is Y-up; the shader treats green as the Z slope. The comment above it is wrong.
+  Fix: Read texNormal.z (blue) for world Z and correct the comment.
+  Done when: a flat map texel gives an untilted normal.
+  Review ref: 29-6.
+  **Layman:** On the Simple water setting the surface looks tilted one way and half its ripples are missing.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Only the Simple water tier.
+  Lanes: renderer, shaders.
+
+- 📋 [3D_E-1640] **A scene without a sun gets no sun-lit haze.**
+  Where: engine/renderer/renderer.cpp volumetric FrameParams.
+  What: The previous or default directional light feeds the fog, unshadowed.
+  Fix: Pass zero sun radiance and ambient when there is no directional light.
+  Done when: a sunless frame builds fog parameters with zero sun terms.
+  Review ref: 29-7.
+  **Layman:** An indoor scene with no sun can still show a sunlit haze.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Sunless scenes with volumetric fog on.
+  Lanes: renderer.
+
+- 📋 [3D_E-1641] **Light shafts are not written into the anti-aliasing history. Light shafts do not multiply the brightness of open sky.**
+  Part 1. Light shafts are not written into the anti-aliasing history.
+  Where: engine/renderer/renderer.cpp god-ray combine.
+  What: Rays accumulate in history while the new frame lacks them until added again.
+  Fix: Combine rays into a target that is not kept as history.
+  Done when: the TAA history is unchanged by the god-ray pass.
+  Part 2. Light shafts do not multiply the brightness of open sky.
+  Where: assets/shaders/god_rays.frag.glsl.
+  What: The sample weights are not normalised.
+  Fix: Normalise by the sum of the weights and retune EXPOSURE.
+  Done when: an all-sky ray adds no more than the chosen fraction of sky colour.
+  Review ref: 29-8, 29-9.
+  **Layman:** With screen-space light shafts and the default anti-aliasing, shafts may leave trails. On lower quality settings the sky can turn several times brighter when the sun is on screen.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Low/Medium presets or volumetric fog off; trails not observed.
+  Lanes: renderer, shaders.
+
+- 📋 [3D_E-1642] **Depth blits use matching source and destination formats.**
+  Where: engine/renderer/framebuffer.cpp depth attachment.
+  What: The resolve depth format differs from the scene depth format.
+  Fix: Use one depth or depth-stencil format on both ends.
+  Done when: glGetError is clean after the depth resolve and the two formats match.
+  Review ref: 29-10.
+  **Layman:** Nothing on the development card; a stricter driver could break shadows and several effects.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — Latent; strict drivers only, untested.
+  Lanes: renderer.
 
 ## 0.3.0 — An editor a builder can use
 
