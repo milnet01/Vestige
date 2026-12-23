@@ -20396,6 +20396,9 @@ until every batch is done.
   Fix: target zero gain or use the fallback (with 3D_E-1194).
   Done when: test: failed load gives zero or fallback wet.
   Review ref: 10-6, 10-7.
+  Also (batch 12, 2026-12-24): an impulse file that decodes but fails to
+  upload to OpenAL is tried again every frame; it was not reproduced on
+  the null device.
   **Layman:** Adding one baked probe silences echo zones elsewhere in the scene. A room with a missing echo file takes on the last room's echo.
   Kind: fix.
   Source: review-code-2026-12-23.
