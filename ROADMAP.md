@@ -20539,6 +20539,10 @@ until every batch is done.
   Fix: delete only after a save or autosave succeeds.
   Done when: recover, then the file still exists.
   Review ref: 13-2.
+  Also (read of batch 13, 2026-12-24): in FileMenu::recoverAutoSave,
+  when the recovered scene has warnings and keepFailedAutoSave cannot
+  keep the file, deleteAutoSave still removes it. Delete only what was
+  kept or saved.
   **Layman:** A crash soon after recovering loses the recovered work.
   Kind: fix.
   Source: review-code-2026-12-23.
