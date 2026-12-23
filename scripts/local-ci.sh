@@ -187,8 +187,13 @@ STAGE_NAMES=()
 STAGE_RESULTS=()
 STAGE_TIMES=()
 
+# Progress for `quiet-machine queue`, where that tool exists; elsewhere nothing.
+task() { command -v quiet-machine >/dev/null 2>&1 && quiet-machine tasks "$1" >/dev/null 2>&1 || true; }
+task 8   # every mode records 8 stages, skipped ones included
+
 record() {  # record <name> <ok|fail|skip> <seconds>
     STAGE_NAMES+=("$1"); STAGE_RESULTS+=("$2"); STAGE_TIMES+=("$3")
+    [[ "${RECORD_COUNTED:-0}" -eq 1 ]] || task +1
 }
 
 hr()    { printf '%s\n' "------------------------------------------------------------"; }
@@ -534,7 +539,7 @@ merge_lane() {  # merge_lane <name> <log> <tsv>
     cat "$2"
     if [[ -f "$3" ]]; then
         while IFS=$'\t' read -r name result secs; do
-            record "$name" "$result" "$secs"; n=$((n + 1))
+            RECORD_COUNTED=1 record "$name" "$result" "$secs"; n=$((n + 1))   # its lane counted it
         done < "$3"
     fi
     if [[ $n -lt 2 ]]; then

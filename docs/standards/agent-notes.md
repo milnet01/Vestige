@@ -12,7 +12,9 @@ Per-agent settings for this project. Each shared agent under
 - **Build:** `cc-job start <unique-name> -- quiet-machine run "<reason>" -- cmake --build build --target vestige_tests -j6`,
   then `cc-job wait <unique-name>`. `build/` is a Debug ASan tree that
   other lanes share: before each build, wait until `cc-job status` shows
-  no other lane's build running.
+  no other lane's build running. A script of several steps run this way
+  calls `quiet-machine tasks <how many>` first and
+  `quiet-machine tasks +1` after each step.
 - **Tests:** `LIBGL_ALWAYS_SOFTWARE=1 ./build/bin/vestige_tests --gtest_filter='<suites>'`
   is the software renderer GitHub CI uses. Read the `[  PASSED  ]` line,
   not the exit status: a GL subset ends with a known driver leak report.

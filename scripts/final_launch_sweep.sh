@@ -65,6 +65,12 @@ else
     c_reset=''
 fi
 
+# Progress for `quiet-machine queue`, where that tool exists; elsewhere nothing.
+task() {
+    command -v quiet-machine >/dev/null 2>&1 && quiet-machine tasks "$1" >/dev/null 2>&1 || true
+}
+task 3
+
 step() {
     echo ""
     echo "${c_bold}=== $* ===${c_reset}"
@@ -106,6 +112,7 @@ else
         || fail "gitleaks found leaks. Review output above, remediate, and re-run."
     ok "gitleaks clean."
 fi
+task +1
 
 # ---------------------------------------------------------------------------
 # Step 2 — audit tool pass (advisory by default, strict under STRICT_MODE=1)
@@ -344,6 +351,8 @@ for msg in data["regressions"]:
     fi
 fi
 
+task +1
+
 # ---------------------------------------------------------------------------
 # Step 3 — clean-slate CMake build + ctest
 # ---------------------------------------------------------------------------
@@ -365,6 +374,7 @@ else
         || fail "ctest reported failures."
     ok "Build + tests clean."
 fi
+task +1
 
 # ---------------------------------------------------------------------------
 # Done.
