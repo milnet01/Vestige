@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1598 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1628 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -19345,6 +19345,8 @@ until every batch is done.
   Found in batch 11, 2026-12-23.
   What: (1) no component's enabled flag is saved; (2) once more than 128 models are cached, a dropped one has no key and is lost when a scene using it is saved; (3) a model from outside the asset folder is refused on load, so Play then Stop loses it; (4) an invalid procedural recipe loses its mesh and material on the next save (an existing test expects this).
   Done when: each has a round-trip test, or is recorded as intended with a message to the user.
+  Review 31-6 (2026-12-23) found part (2) again: a dropped model is lost
+  on save. It destroys saved work, so do it with the first save fixes.
   **Layman:** A few things can still be lost when a scene is saved: switched-off parts turn back on, and models can vanish in very large scenes.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -21544,6 +21546,457 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 4 — needs an absurd file.
   Lanes: editor, environment.
+
+- 📋 [3D_E-1599] **A glTF texture whose file name has spaces or other escaped characters loads. Textures embedded as data URIs load the right way up.**
+  Part 1. A glTF texture whose file name has spaces or other escaped characters loads.
+  Where: engine/utils/gltf_loader.cpp loadTextures and resolveUri
+  What: image.uri is still percent-encoded when joined to the model folder.
+  Fix: decode once, before the sandbox check and the join.
+  Done when: a .gltf naming "Base%20Color.png" loads the file "Base Color.png".
+  Part 2. Textures embedded as data URIs load the right way up.
+  Where: engine/utils/gltf_loader.cpp image loader callback
+  What: the callback inherits stb_image's per-thread flip flag and the raw upload flips a second time.
+  Fix: set the thread flip flag to false inside the callback.
+  Done when: a data-URI image loads in the same orientation after any earlier texture load.
+  Review ref: 31-3, 31-4.
+  **Layman:** A model whose texture file name contains a space appears white. Some models show their textures upside down, depending on what loaded before them.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — real; only names that need escaping.
+  Lanes: resource, loaders.
+
+- 📋 [3D_E-1600] **Embedded images are range-checked before they are decoded. Loading a model has a total limit on decoded image memory. A model with one unreadable image still loads, with a default texture for it.**
+  Part 1. Embedded images are range-checked before they are decoded.
+  Where: engine/utils/gltf_loader.cpp image loading
+  What: the details are in the private review notes, docs/private/reviews/2026-12-23/security.md.
+  Fix: check an embedded image before using it.
+  Done when: a damaged model loads with the default texture, clean under ASan.
+  Part 2. Loading a model has a total limit on decoded image memory.
+  Where: engine/utils/gltf_loader.cpp image loader callback, GltfLoadLimits
+  What: decoded pixels have no total budget; external images are decoded twice.
+  Fix: decode in loadTextures only, and add an image budget to GltfLoadLimits.
+  Done when: a file over the budget is refused or falls back, with a log line.
+  Part 3. A model with one unreadable image still loads, with a default texture for it.
+  Where: engine/utils/gltf_loader.cpp image loader callback
+  What: a decode error fails the whole file, so the per-image fallback is never reached.
+  Fix: let the callback succeed and fall back per image in loadTextures.
+  Done when: a model with one corrupt image loads and logs one warning.
+  Review ref: 31-5, 31-7, 31-8.
+  **Layman:** A damaged or crafted model file can crash the program. A small model file with many large images can use up all the memory. One broken picture stops the whole model from loading.
+  Kind: security.
+  Source: review-code-2026-12-23.
+  Priority: 2 — memory safety on an untrusted file.
+  Lanes: resource, loaders.
+
+- 📋 [3D_E-1601] **External glTF buffers and images are held to a per-file and total size limit. glTF JSON is held to the same nesting limit as other JSON. A node is instantiated once however often the scene lists it.**
+  Part 1. External glTF buffers and images are held to a per-file and total size limit.
+  Where: engine/utils/gltf_loader.cpp load and FsCallbacks
+  What: the 256 MB cap does not cover external files.
+  Fix: call SetMaxExternalFileSize and keep a running total in ReadWholeFile.
+  Done when: an oversize external buffer is refused with a log line.
+  Part 2. glTF JSON is held to the same nesting limit as other JSON.
+  Where: engine/utils/gltf_loader.cpp load
+  What: nesting depth is not checked before parsing.
+  Fix: check the JSON text depth (JSON chunk for .glb) before tinygltf.
+  Done when: a file nested past the limit is refused, not crashed on.
+  Part 3. A node is instantiated once however often the scene lists it.
+  Where: engine/utils/gltf_loader.cpp buildNodeHierarchy
+  What: repeated roots, and roots that are also children, are accepted.
+  Fix: skip a root already listed or already claimed as a child.
+  Done when: a file listing node 0 many times instantiates it once.
+  Review ref: 31-9, 31-10, 31-11.
+  **Layman:** A tiny model file can make the program read gigabytes. A crafted model file can crash the program. A crafted model file can freeze the program while placing it.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs a crafted or extreme file.
+  Lanes: resource, loaders.
+
+- 📋 [3D_E-1602] **Normalized byte and short UVs and animation keys are read correctly.**
+  Where: engine/utils/gltf_loader.cpp TEXCOORD_0 and readFloatAccessor
+  What: componentType is assumed to be float.
+  Fix: convert by componentType, as COLOR_0 does.
+  Done when: normalized UVs and rotation keys load with the right values.
+  Review ref: 31-12.
+  **Layman:** Some valid models show scrambled textures or broken animation.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — valid files, less common encoding.
+  Lanes: resource, loaders.
+
+- 📋 [3D_E-1603] **A file with several skins deforms correctly or says it cannot. Vertices keep weights that sum to one after an influence is dropped.**
+  Part 1. A file with several skins deforms correctly or says it cannot.
+  Where: engine/utils/gltf_loader.cpp loadSkin
+  What: other skins' joint numbers are applied to the first skeleton.
+  Fix: remap joints per skin, or at least warn.
+  Done when: a two-skin test file deforms correctly or logs a warning.
+  Part 2. Vertices keep weights that sum to one after an influence is dropped.
+  Where: engine/utils/gltf_loader.cpp sanitizeBoneInfluences
+  What: the remaining weights are not rescaled.
+  Fix: renormalise, with a fallback joint when none remain.
+  Done when: a test with a dropped influence sums to 1.
+  Review ref: 31-13, 31-15.
+  **Layman:** A character made of several rigs deforms wrongly with no message. On rigs with too many bones, parts of the mesh are pulled towards the model origin.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — narrow; multi-skin files.
+  Lanes: resource, animation.
+
+- 📋 [3D_E-1604] **Meshes without normals are shaded flat, as glTF requires.**
+  Where: engine/utils/gltf_loader.cpp generateFlatNormals
+  What: shared vertices make the result smooth and file tangents are kept.
+  Fix: split vertices per face and ignore file tangents.
+  Done when: an indexed cube without normals has three distinct normals at each corner.
+  Review ref: 31-16.
+  **Layman:** A box without stored normals looks rounded.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only files without normals.
+  Lanes: resource, loaders.
+
+- 📋 [3D_E-1605] **Model bounds include the node transforms.**
+  Where: engine/resource/model.cpp Model::getBounds
+  What: node transforms are ignored.
+  Fix: walk the node tree and transform each primitive's bounds (shared with 3D_E-1592 part 1).
+  Done when: a model scaled 0.01 by its node reports the scaled bounds.
+  Review ref: 31-17.
+  **Layman:** Scaled or offset models get wrong sizes, so grass clearings are wrong.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — real; node-transformed models.
+  Lanes: resource, editor.
+
+- 📋 [3D_E-1606] **OBJ lines continued with a backslash are joined. OBJ loading has the same vertex and index limits as glTF.**
+  Part 1. OBJ lines continued with a backslash are joined.
+  Where: engine/utils/obj_loader.cpp line reader
+  What: the continuation backslash becomes a vertex and the next line is dropped.
+  Fix: join continued lines before parsing.
+  Done when: a face split over two lines loads as one face.
+  Part 2. OBJ loading has the same vertex and index limits as glTF.
+  Where: engine/utils/obj_loader.cpp loadObj
+  What: no vertex or index limit.
+  Fix: apply the GltfLoadLimits totals.
+  Done when: a file over the limit is refused with a log line.
+  Review ref: 31-18, 31-19.
+  **Layman:** Some OBJ files import with spikes to the middle of the model. A very large OBJ file can use up all the memory.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — narrow; out-of-range index half already filed (3D_E-1291 C-268).
+  Lanes: resource, loaders.
+
+- 📋 [3D_E-1607] **SMAA targets are cleared to zero.**
+  Where: engine/renderer/renderer.cpp endFrame SMAA passes
+  What: edge and blend targets inherit the scene clear colour.
+  Fix: clear both with glClearNamedFramebufferfv to zero.
+  Done when: a test reads zero in a non-edge texel with a non-black clear colour.
+  Review ref: 26-1.
+  **Layman:** With SMAA selected, long edges stay jagged.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — SMAA is not the default.
+  Lanes: renderer.
+
+- 📋 [3D_E-1608] **Fog is measured from the real camera when water reflects. Reflection, refraction and probe captures do not read the main view's GI cache. The sky is drawn without the water clip plane enabled.**
+  Part 1. Fog is measured from the real camera when water reflects.
+  Where: engine/renderer/renderer.cpp renderScene
+  What: the reflection pass leaves the mirrored camera position for the fog composite.
+  Fix: skip the write when geometryOnly, or save and restore it.
+  Done when: a test keeps the position after a geometry-only render.
+  Part 2. Reflection, refraction and probe captures do not read the main view's GI cache.
+  Where: engine/renderer/renderer.cpp renderScene
+  What: capture passes read GI cells belonging to the main view.
+  Fix: set u_dynamicGiEnabled false when geometryOnly.
+  Done when: a geometry-only render has GI off.
+  Part 3. The sky is drawn without the water clip plane enabled.
+  Where: engine/renderer/renderer.cpp skybox pass
+  What: an enabled clip distance is left unwritten.
+  Fix: disable it around the skybox draw and restore.
+  Done when: the clip distance is off during the skybox draw.
+  Review ref: 26-2, 26-4, 26-10.
+  **Layman:** Near reflective water, fog and underwater tint have the wrong thickness. Water reflections show bounce light in the wrong places. On some graphics drivers the sky could vanish from reflections.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs planar water.
+  Lanes: renderer, water, gi.
+
+- 📋 [3D_E-1609] **A user can load a .cube colour grade from the editor or settings.**
+  Where: engine/renderer/renderer.cpp loadColorGradingLut
+  What: no UI or settings path reaches it.
+  Fix: add an import control; fix DOMAIN handling first (3D_E-1291 C-553).
+  Done when: a chosen .cube file appears as a preset and changes the image.
+  Review ref: 26-5.
+  **Layman:** Only the built-in colour looks can be chosen; own look files cannot be loaded.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 4 — unwired feature.
+  Lanes: renderer, editor.
+
+- 📋 [3D_E-1610] **Cloth and transparent objects use their own light probe.**
+  Where: engine/renderer/renderer.cpp cloth and transparent passes
+  What: they keep the last opaque batch's probe.
+  Fix: assign a probe per item.
+  Done when: two items at different probes get their own.
+  Review ref: 26-6.
+  **Layman:** Curtains and glass can change their reflections as the camera turns.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs light probes.
+  Lanes: renderer.
+
+- 📋 [3D_E-1611] **Cloth can be clicked and shows a selection outline. Picking matches what is visible for two-sided and cut-out materials.**
+  Part 1. Cloth can be clicked and shows a selection outline.
+  Where: engine/renderer/renderer.cpp renderIdBuffer, renderSelectionOutline
+  What: clothItems are skipped.
+  Fix: draw clothItems in both passes.
+  Done when: picking a cloth pixel returns the cloth entity.
+  Part 2. Picking matches what is visible for two-sided and cut-out materials.
+  Where: engine/renderer/renderer.cpp renderIdBuffer
+  What: material cull and cutoff state are ignored.
+  Fix: disable culling for double-sided and discard below the cutoff.
+  Done when: the back of a two-sided plane picks it; a hole does not.
+  Review ref: 26-7, 26-8.
+  **Layman:** Clicking a curtain in the editor selects what is behind it. Some visible surfaces cannot be clicked, and holes can be.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — editor only, cloth scenes.
+  Lanes: renderer, editor.
+
+- 📋 [3D_E-1612] **Two-sided meshes cast shadows from either side.**
+  Where: engine/renderer/renderer.cpp drawShadowBatch
+  What: double-sided materials are back-face culled in shadow passes.
+  Fix: disable culling for such batches.
+  Done when: a two-sided plane facing away casts a shadow.
+  Review ref: 26-9.
+  **Layman:** Thin sheets facing away from the light cast no shadow.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — two-sided single sheets.
+  Lanes: renderer, shadows.
+
+- 📋 [3D_E-1613] **Soft particles use this frame's depth.**
+  Where: engine/core/engine.cpp particle pass; renderer.cpp resolveSceneForWater
+  What: the mid-frame depth resolve is never run.
+  Fix: resolve depth before the particle pass.
+  Done when: after a camera jump the particle depth matches the new view.
+  Review ref: 26-11.
+  **Layman:** While the camera moves, smoke and fire fade along the wrong outlines.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — visible only with particles in motion.
+  Lanes: renderer, particles.
+
+- 📋 [3D_E-1614] **Hebrew lines with brackets, keys, hyphens or numbers read in the right order.**
+  Where: engine/utils/rtl.cpp toVisualOrderInPlace
+  What: any other character splits the line into pieces left in left-to-right order.
+  Fix: for a Hebrew-first line reverse the whole line, re-reverse Latin and digit runs, mirror brackets.
+  Done when: the he.json prompt and caption strings produce the expected visual order.
+  Review ref: 25-1.
+  **Layman:** Hebrew prompts and captions read in the wrong order.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Hebrew players only.
+  Lanes: localization, text.
+
+- 📋 [3D_E-1615] **The caption plate covers the whole of its text.**
+  Where: engine/ui/subtitle_renderer.cpp computeSubtitleLayout
+  What: row height assumes text is as tall as the type size.
+  Fix: size rows from the font's ascender minus descender.
+  Done when: the last row's descender is inside the plate at every preset.
+  Review ref: 25-2.
+  **Layman:** The tails of letters like g and y hang below the dark caption background.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — every caption, small overhang.
+  Lanes: ui, subtitles.
+
+- 📋 [3D_E-1616] **The speaker name in dialogue captions is drawn in its own colour.**
+  Where: engine/ui/subtitle_renderer.cpp layout and renderSubtitles
+  What: the speaker colour is dropped.
+  Fix: carry the speaker span and colour and draw it as its own run.
+  Done when: a dialogue caption draws the name in yellow.
+  Review ref: 25-3.
+  **Layman:** Speaker names are the same white as the speech.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — promised accessibility feature.
+  Lanes: ui, subtitles.
+
+- 📋 [3D_E-1617] **3D text and engraved text are reachable from a scene or the editor. 3D text draws upright. The text height map is non-blank and reads back at any width.**
+  Part 1. 3D text and engraved text are reachable from a scene or the editor.
+  Where: engine/renderer/text_renderer.cpp
+  What: no consumer.
+  Fix: wire to a text component; fix the two drawing faults in this group first.
+  Done when: a scene entity shows upright 3D text.
+  Part 2. 3D text draws upright.
+  Where: engine/renderer/text_renderer.cpp renderText3D
+  What: the 2D y-down layout is used in y-up space.
+  Fix: negate Y in the 3D path.
+  Done when: the top of a glyph projects above its bottom.
+  Part 3. The text height map is non-blank and reads back at any width.
+  Where: engine/renderer/text_renderer.cpp generateTextHeightMap
+  What: culling can remove every quad; odd widths overrun the readback size.
+  Fix: disable culling and set GL_PACK_ALIGNMENT to 1, restoring both.
+  Done when: with culling on, a width of 130 yields lit pixels.
+  Review ref: 25-4, 25-5, 25-6.
+  **Layman:** Text cannot be placed in the 3D world. Nothing yet; 3D text would appear upside down once used. Nothing yet; engraved-text images would come out blank.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 4 — unwired feature.
+  Lanes: renderer, text.
+
+- 📋 [3D_E-1618] **Caption text is length-limited when loaded.**
+  Where: engine/ui/caption_map.cpp; engine/ui/text_wrap.cpp
+  What: wrapping cost grows with the square of a long word, every frame.
+  Fix: cap caption length on load and stop wrapping past the line limit.
+  Done when: an oversize entry is cut with a warning.
+  Review ref: 25-8.
+  **Layman:** A wrongly huge caption entry would freeze the game while it shows.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs a broken project file; only slows.
+  Lanes: ui, subtitles.
+
+- 📋 [3D_E-1619] **A missing translation key logs one warning in debug builds.**
+  Where: engine/localization/localization_service.cpp tr
+  What: the promised warning is unreachable.
+  Fix: warn once in tr when both tables miss.
+  Done when: a test sees one warning for two lookups of a missing key.
+  Review ref: 25-9.
+  **Layman:** A missing text shows as its internal name with nothing in the log.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — developer diagnostic.
+  Lanes: localization.
+
+- 📋 [3D_E-1620] **Only grayscale glyph bitmaps are copied, row by row.**
+  Where: engine/renderer/font.cpp glyph load
+  What: a one-bit bitmap is smaller than assumed.
+  Fix: load with FT_LOAD_NO_BITMAP or check pixel_mode and pitch.
+  Done when: a font with a bitmap strike loads clean under ASan.
+  Review ref: 25-10.
+  **Layman:** Nothing with the shipped fonts.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs a replaced font file.
+  Lanes: renderer, text.
+
+- 📋 [3D_E-1621] **Keyboard focus and scroll position survive a settings screen rebuild. Tab and arrows skip disabled controls. Moving focus closes an open dropdown list.**
+  Part 1. Keyboard focus and scroll position survive a settings screen rebuild.
+  Where: engine/systems/ui_system.cpp rebuildOpenScreens
+  What: the rebuild clears focus and page position.
+  Fix: record the focused tab index and first row, restore after.
+  Done when: two Right presses on Interface scale change it twice.
+  Part 2. Tab and arrows skip disabled controls.
+  Where: engine/systems/ui_system.cpp tab walk
+  What: disabled controls stay in tab order.
+  Fix: skip elements whose isEnabled() is false.
+  Done when: Down from Resume reaches Settings.
+  Part 3. Moving focus closes an open dropdown list.
+  Where: engine/systems/ui_system.cpp handleKey
+  What: the list outlives focus.
+  Fix: call closeOpenDropdown on focus change and before replacing it.
+  Done when: Down after opening a list closes it.
+  Review ref: 24-2, 24-3, 24-11.
+  **Layman:** Changing size or language by keyboard loses your place after one step. Keyboard focus disappears on greyed-out buttons such as Save. A list stays open over other controls after you move away by keyboard.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — keyboard users lose their place, Enter can drop edits.
+  Lanes: ui, accessibility.
+
+- 📋 [3D_E-1622] **Open screens take the high-contrast palette at once. A language or size change keeps widgets a game added itself.**
+  Part 1. Open screens take the high-contrast palette at once.
+  Where: engine/systems/ui_system.cpp
+  What: screens are not marked stale on a contrast change.
+  Fix: mark stale on a flag change (needs the focus fix). Toasts are 3D_E-1442.
+  Done when: an open label has the high-contrast colour after the next update.
+  Part 2. A language or size change keeps widgets a game added itself.
+  Where: engine/systems/ui_system.cpp rebuildOpenScreens
+  What: the canvas is cleared even when nothing rebuilds it.
+  Fix: clear only when a builder exists and signal the rebuild.
+  Done when: a hand-added element survives with root screen None.
+  Review ref: 24-4, 24-12.
+  **Layman:** Turning on High contrast changes only part of the open menu. A game's own on-screen items would vanish after a language change.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — accessibility setting, partial until rebuild.
+  Lanes: ui, accessibility.
+
+- 📋 [3D_E-1623] **Footer button text grows with interface scale. Menu buttons never overlap at any interface scale.**
+  Part 1. Footer button text grows with interface scale.
+  Where: engine/ui/menu_prefabs.cpp Settings header and footer
+  What: widths do not scale.
+  Fix: scale widths and positions with the theme.
+  Done when: the Apply label at 2x is larger than at 1x.
+  Part 2. Menu buttons never overlap at any interface scale.
+  Where: engine/ui/menu_prefabs.cpp main and pause menus
+  What: the row step ignores the scaled button height.
+  Fix: step by drawnHeight plus gap, keeping the stack on screen.
+  Done when: no two menu button rectangles intersect at any preset.
+  Review ref: 24-5, 24-6.
+  **Layman:** At the largest size, Apply and Revert have smaller text than at normal size. At large sizes, clicking Settings can quit the game.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — an ordinary click closes the game at 1.5x-2x.
+  Lanes: ui, accessibility.
+
+- 📋 [3D_E-1624] **Menus fit and can be clicked at any window size.**
+  Where: engine/ui/menu_prefabs.cpp; engine/systems/ui_system.cpp
+  What: no mapping from the design canvas to the window.
+  Fix: scale and centre a 1920x1080 canvas for drawing and hit tests.
+  Done when: at 1280x720 every menu button lies inside the window and takes clicks.
+  Review ref: 24-7.
+  **Layman:** In a window smaller than 1920x1080, some menu buttons are off screen.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — whole buttons unreachable on small screens.
+  Lanes: ui.
+
+- 📋 [3D_E-1625] **Every dropdown option can be seen and picked with the mouse.**
+  Where: engine/ui/ui_dropdown.cpp
+  What: the list is capped, does not scroll and always opens downwards.
+  Fix: scroll the list and open upwards when there is no room.
+  Done when: a mouse pick of the ninth language works at 1080p.
+  Review ref: 24-8.
+  **Layman:** The last languages in the list cannot be picked with the mouse.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — three of nine languages; keyboard still steps.
+  Lanes: ui, localization.
+
+- 📋 [3D_E-1626] **Game input ignores clicks the UI has claimed.**
+  Where: engine/systems/ui_system.h; engine/core/engine.cpp input loop
+  What: the documented capture path is not wired.
+  Fix: call updateMouseHit on mouse move and consult wantsCaptureInput.
+  Done when: a click on a HUD button does not also act in the world.
+  Review ref: 24-9.
+  **Layman:** Nothing visible with the shipped menus.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 4 — unwired; menus already gate input.
+  Lanes: ui, input.
+
+- 📋 [3D_E-1627] **Buttons and controls show hover and pressed feedback.**
+  Where: engine/systems/ui_system.cpp mouse handlers
+  What: state is never set.
+  Fix: set hover and press state from mouse move, press and release.
+  Done when: a mouse move over a button sets HOVERED.
+  Review ref: 24-10.
+  **Layman:** Menu buttons do not react when the mouse is over them.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — every mouse user, cosmetic feedback.
+  Lanes: ui.
+
+- 📋 [3D_E-1628] **Menus can be driven with a gamepad.**
+  Where: engine/core/input_manager.cpp; engine/systems/ui_system.cpp
+  What: no gamepad path to handleKey.
+  Fix: map D-pad and A/B to the same navigation.
+  Done when: synthetic D-pad and A input moves focus and activates.
+  Review ref: 24-14.
+  **Layman:** A controller cannot move through or use the menus.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — controller users; spec promise.
+  Lanes: ui, input, accessibility.
 
 ## 0.3.0 — An editor a builder can use
 
