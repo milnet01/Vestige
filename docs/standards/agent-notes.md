@@ -18,5 +18,10 @@ Per-agent settings for this project. Each shared agent under
   not the exit status: a GL subset ends with a known driver leak report.
 - **Red runs:** a file swapped in or restored for a red run needs a fresh
   mtime (`touch`), or ninja keeps the stale object.
+- **Running the app:** set `ALSOFT_DRIVERS=null` (a hidden display hides
+  the picture, not the sound) and point `XDG_CONFIG_HOME`,
+  `XDG_STATE_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` at your scratch
+  folder, or the run plays on the user's speakers and rewrites their
+  settings.
 - **Scratch:** only under `/mnt/Emulators/.claude/Scratchpad/Vestige/<your-subfolder>/`,
   never `/tmp`.
