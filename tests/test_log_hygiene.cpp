@@ -240,16 +240,11 @@ TEST_F(LogHygieneTest, ScriptGraphLogsDoNotCarryTheFolder)
 // C-687
 TEST_F(LogHygieneTest, DrainedGlErrorsAreLogged)
 {
-    std::vector<unsigned> pending = {0x0502u, 0x0500u};
-    auto getError = [&pending]() -> unsigned
+    const std::vector<unsigned> pending = {0x0502u, 0x0500u};
+    std::size_t next = 0;
+    auto getError = [&pending, &next]() -> unsigned
     {
-        if (pending.empty())
-        {
-            return 0u;
-        }
-        const unsigned code = pending.front();
-        pending.erase(pending.begin());
-        return code;
+        return next < pending.size() ? pending[next++] : 0u;
     };
     EXPECT_EQ(logAndDrainGlErrors("IBL generation", getError), 2);
     EXPECT_TRUE(anyEntryContains("0x0502"));
