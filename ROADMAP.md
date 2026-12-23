@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1478 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1536 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -19054,6 +19054,7 @@ until every batch is done.
 
 - 📋 [3D_E-1403] **--demo-flythrough exits with an error on a scene with no fly-through path.**
   Found in batch 9 part 2: --demo-flythrough with --biblical-demo never ends; it had to be stopped with SIGTERM.
+  Also (review 12-1): cover --demo-capture in the test.
   **Layman:** Asking for a fly-through of the Tabernacle runs forever, because it has no path to fly.
   Kind: fix.
   Source: batch-9-2026-12-14.
@@ -19588,6 +19589,9 @@ until every batch is done.
   What: undo keeps the entity alive, and with it the Jolt body. 3D_E-1085 is the 2D half.
   Fix: when a subtree leaves the scene, destroy its bodies, ragdoll bodies and joints, and the joints of others that point at it; PhysicsSceneSync makes them again on undo. JointComponent::isCreated() stays true on a dead handle, so reset it.
   Done when: a ray misses after the delete and hits again after undo, with and without a joint.
+  Also (review 06-4): a joint keeps a stale handle when its body is
+  remade, as when a ragdolled character gets up; isCreated() must ask
+  the world.
   **Layman:** Deleting an object in the editor leaves an invisible wall where it stood.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -19599,6 +19603,9 @@ until every batch is done.
   What: no editor or load path fills the vertices, so no body is made and an error is logged every frame.
   Fix: with no data set, fill it from the entity's mesh, scaled, when the body is made. Deriving it each time means nothing needs saving.
   Done when: a hull entity has a body after a step, and again after save and load.
+  Also (review 06-1): the load must keep a hull or mesh shape type;
+  physics_animation_serializers.cpp clamps both to capsule, and the next
+  save makes it permanent.
   **Layman:** Choosing the hull or mesh collision shape in the editor does nothing but log errors.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -19854,6 +19861,768 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 2 — damages the only copy of the work, but only after a recovery has already failed.
   Lanes: editor.
+
+- 📋 [3D_E-1479] **Root motion stays correct while one animation fades into another.**
+  Where: engine/animation/skeleton_animator.cpp extractRootMotion, crossfadeToIndex
+  What: the delta includes the blend-weight change times the gap between clip roots, and each fade drops one frame of travel.
+  Fix: take each clip's delta separately and blend the deltas.
+  Done when: a test fades between two clips with different root positions and sees no false travel.
+  Review ref: 01-1.
+  **Layman:** A character using animation-driven movement would slide or hitch during a fade.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — latent: nothing in the engine applies the delta.
+  Lanes: animation.
+
+- 📋 [3D_E-1480] **Blend-shape animation on several meshes drives each mesh with its own weights.**
+  Where: engine/animation/skeleton_animator.cpp sampleMorphWeights call; engine/utils/gltf_loader.cpp
+  What: channels for different meshes overwrite each other.
+  Fix: keep the target node on the channel and store weights per mesh.
+  Done when: a test with two meshes and two weights channels sees both values.
+  Review ref: 01-2.
+  **Layman:** A face with separate head and teeth animation shows one channel's shape on both.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — real; needs multi-mesh blend shapes (see 3D_E-1126).
+  Lanes: animation, resource.
+
+- 📋 [3D_E-1481] **A joint scaled to zero gives no invalid transforms when poses are blended or read back. IK reads joint rotations correctly for mirrored or zero-scaled joints.**
+  Part 1. A joint scaled to zero gives no invalid transforms when poses are blended or read back.
+  Where: engine/animation/skeleton_pose.cpp blendPoses; skeleton_animator.cpp takeLocalsFromGlobals
+  What: a singular parent matrix is inverted, giving NaN for its children.
+  Fix: for a singular parent use the child's bind-pose local transform.
+  Done when: a test blends and reads back a pose with a zero-scaled joint and finds only finite numbers.
+  Part 2. IK reads joint rotations correctly for mirrored or zero-scaled joints.
+  Where: engine/animation/ik_component.cpp rotationOf
+  What: a private extractor normalises a zero vector (NaN) and mis-reads reflections.
+  Fix: call jointRotation().
+  Done when: a test solves IK on a mirrored chain and one with a zero-scaled joint.
+  Review ref: 01-3, 02-2.
+  **Layman:** A character with a hidden (zero-size) joint could break visually when getting up. A mirrored or partly hidden rig can bend its limbs wrongly or vanish.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs a zero-scaled joint.
+  Lanes: animation, physics.
+
+- 📋 [3D_E-1482] **A rigged model with no clip chosen has bind-pose joint transforms.**
+  Where: engine/animation/skeleton_animator.cpp applyPose
+  What: m_globalTransforms is never filled (or stale from an earlier clip); RagdollComponent copies it.
+  Fix: fill it from bindPoseInModelSpace in this branch.
+  Done when: a test on a never-played animator reads bind-pose joint transforms.
+  Review ref: 01-4.
+  **Layman:** A rigged model with no animation can get a ragdoll or limb cut that does not match what you see.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — real with ragdoll or dismemberment on an unanimated rig.
+  Lanes: animation, physics.
+
+- 📋 [3D_E-1483] **A one-shot clip played backward stops at its start.**
+  Where: engine/animation/skeleton_animator.cpp advanceAndSample, update
+  What: time runs below zero and playback never ends.
+  Fix: clamp at 0 and finish when speed is negative.
+  Done when: a test plays backward past the start, then forward, and the pose moves at once.
+  Review ref: 01-5.
+  **Layman:** After playing an animation in reverse, setting it forward again leaves the character frozen.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs negative speed.
+  Lanes: animation.
+
+- 📋 [3D_E-1484] **A looping tween reports each wrap once and fires each event once. A tween cancelled from its own onLoop writes nothing more.**
+  Part 1. A looping tween reports each wrap once and fires each event once.
+  Where: engine/animation/tween.cpp update, LOOP case
+  What: wrap count and progress are computed two ways that disagree at a loop point.
+  Fix: derive both from one computation, as ping-pong does.
+  Done when: a test with duration 0.1 and steps 0.65, 0.05, 0.05 fires each event once.
+  Part 2. A tween cancelled from its own onLoop writes nothing more.
+  Where: engine/animation/tween.cpp update, firePingPongLegs
+  What: the cancelled tween still writes its value and fires events.
+  Fix: call onLoop after the write and check m_stoppedInUpdate before each later callback.
+  Done when: a test cancels from onLoop and the replacement value survives.
+  Review ref: 01-6, 01-7.
+  **Layman:** A looping animation can occasionally fire a timed event early or twice. Cancelling a looping tween from its own callback can still overwrite the value just set.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — no production caller adds events.
+  Lanes: animation.
+
+- 📋 [3D_E-1485] **Tween events and completion are reachable from scripts, or the spec says they are code-only.**
+  Where: engine/animation/tween.h; docs/engine/animation/spec.md
+  What: much of the documented tween API is used only by tests.
+  Fix: expose completion and events to scripts, or mark them code-only in the spec.
+  Done when: a script node fires on completion, or the spec states the limit.
+  Review ref: 01-8.
+  **Layman:** Scripts cannot react when a tween finishes or reaches a point.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 4 — unused API, no fault.
+  Lanes: animation, scripting.
+
+- 📋 [3D_E-1486] **A character that finished its route can be sent round it again.**
+  Where: engine/animation/motion_matching_component.h followRoute / .cpp walk
+  What: m_routeDone stays set, and isRouteDone stays true.
+  Fix: clear m_routeDone when walk() takes over.
+  Done when: a test finishes, walks away, follows the route and sees it move.
+  Review ref: 02-1.
+  **Layman:** After a finished route and a manual walk, telling the character to follow the route does nothing.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — no production caller of walk yet (3D_E-1436).
+  Lanes: animation.
+
+- 📋 [3D_E-1487] **Every rig accepted as humanoid gets correctly paired mirrored frames.**
+  Where: engine/animation/mirror_generator.cpp swapSide
+  What: thigh_l, thigh.L and "Bip01 L Thigh" give no pairs; numbered names can pair wrong segments.
+  Fix: take limb pairs from HumanoidRig and use one side parser.
+  Done when: a test over those naming styles pairs left with right correctly.
+  Review ref: 02-3.
+  **Layman:** For some character files, motion matching silently lacks mirrored moves or mirrors the wrong limb.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — common naming styles (thigh_l, thigh.L).
+  Lanes: animation.
+
+- 📋 [3D_E-1488] **Lip sync shares decoded clips, within a byte budget, and only for sounds that play.**
+  Where: engine/systems/facial_animation_system.cpp followLoudness, requestSamples
+  What: no sharing and no total budget; bypasses the audio cache cap.
+  Fix: cache by path under a budget; request when the sound plays.
+  Done when: a test with two components on one clip holds one decode.
+  Review ref: 03-1.
+  **Layman:** A scene with many talking characters on long clips can use gigabytes of memory.
+  Kind: perf.
+  Source: review-code-2026-12-23.
+  Priority: 3 — memory grows per component.
+  Lanes: animation, audio.
+
+- 📋 [3D_E-1489] **Lip-sync tracks are parsed with the shared size and depth caps. Lip-sync errors log file names, not full paths.**
+  Part 1. Lip-sync tracks are parsed with the shared size and depth caps.
+  Where: engine/animation/lip_sync.cpp loadTrackFromString
+  What: SECURITY.md §5 limits are only half applied.
+  Fix: load through JsonSizeCap with the 16 MB cap.
+  Done when: a deeply nested track is refused.
+  Part 2. Lip-sync errors log file names, not full paths.
+  Where: engine/animation/lip_sync.cpp loadTrack
+  What: three messages log the whole path (SECURITY.md §8).
+  Fix: use Logger::fileNameForLog.
+  Done when: a test of a missing track finds no directory in the log.
+  Review ref: 03-2, 03-3.
+  **Layman:** A badly formed lip-sync file can stall the program and use a lot of memory. An error message can write your home folder path into the log file.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs a damaged file.
+  Lanes: animation.
+
+- 📋 [3D_E-1490] **The stump cap is drawn in place on the frame of the cut.**
+  Where: engine/systems/dismemberment_system.cpp removeLimbFromMeshes
+  What: the new stump child has an identity world matrix that frame.
+  Fix: update its world matrix from the mesh entity.
+  Done when: a test cuts and reads the stump world matrix before any scene update.
+  Review ref: 04-1.
+  **Layman:** When a limb is cut off, the wound face flashes at the wrong spot for one frame.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — every cut, one frame.
+  Lanes: physics, systems.
+
+- 📋 [3D_E-1491] **A huge script impulse cannot give a ragdoll invalid velocities.**
+  Where: engine/physics/ragdoll.cpp applyBlow
+  What: finite but huge impulse becomes NaN velocity on every limb.
+  Fix: clamp the impulse magnitude.
+  Done when: a test with 1e20 leaves all body velocities finite.
+  Review ref: 04-2.
+  **Layman:** An absurdly large push from a script can make a character disappear.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs an absurd value.
+  Lanes: physics.
+
+- 📋 [3D_E-1492] **Cutting works the same whatever units the model was made in.**
+  Where: engine/physics/dismemberment.cpp
+  What: fixed tolerances weld or skip real cut points.
+  Fix: scale both by the cut radius or edge length.
+  Done when: a test cuts a mesh scaled down 100x and gets closed caps.
+  Review ref: 04-3.
+  **Layman:** Limbs on a very small-unit model can be left open or cut jaggedly.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs an unusually scaled mesh.
+  Lanes: physics.
+
+- 📋 [3D_E-1493] **Limb damage is shown before a limb comes off, or the unused fields are gone from code and design.**
+  Where: engine/physics/dismemberment_zones.h; phase 8 design
+  What: the three promised visual fields do nothing.
+  Fix: feed damage to the material; drop the unused indices or implement them.
+  Done when: damage changes the look, or design and code agree.
+  Review ref: 04-4.
+  **Layman:** A badly damaged limb looks untouched until it falls off.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 4 — missing visual only.
+  Lanes: physics, renderer.
+
+- 📋 [3D_E-1494] **Long thin objects break without losing most of their pieces.**
+  Where: engine/physics/fracture.cpp fractureMesh
+  What: the sliver cutoff scales with length cubed and drops real pieces.
+  Fix: make it a fraction of mesh volume divided by piece count.
+  Done when: a pole breaks into pieces summing to about its volume.
+  Review ref: 05-1.
+  **Layman:** A breakable pole or beam can lose much of its length when it breaks.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — planks and posts are common.
+  Lanes: physics.
+
+- 📋 [3D_E-1495] **Many breakables are ready within a fraction of a second, as the header promises.**
+  Where: engine/systems/destruction_system.cpp updatePieces
+  What: one turn per frame scene-wide; hits are ignored meanwhile.
+  Fix: budget by time or bytes and share cuts between identical recipes.
+  Done when: a test with 120 jars has all ready within a stated frame count.
+  Review ref: 05-2.
+  **Layman:** In a scene full of breakables, hits do nothing for several seconds after loading.
+  Kind: perf.
+  Source: review-code-2026-12-23.
+  Priority: 4 — only with dozens of objects.
+  Lanes: physics, systems.
+
+- 📋 [3D_E-1496] **A body that cannot be made is reported once, and the editor and loader share its minimum size.**
+  Where: engine/physics/rigid_body.cpp createBody; physics_scene_sync.cpp step
+  What: endless retry and warning; mismatched minimums.
+  Fix: remember the failure until settings change; one shared minimum.
+  Done when: a test steps twice and logs once. (3D_E-1455 covers only the hull case.)
+  Review ref: 06-2.
+  **Layman:** A thin box set to 4 cm never becomes solid and fills the log every frame.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — log grows without limit; inspector offers the value.
+  Lanes: physics, editor.
+
+- 📋 [3D_E-1497] **Static and kinematic bodies use their friction and restitution settings.**
+  Where: engine/physics/physics_world.cpp; rigid_body.cpp createBody
+  What: values are dropped for two of three motion types.
+  Fix: pass both for all types.
+  Done when: a test reads them back from all three body types.
+  Review ref: 06-3.
+  **Layman:** An ice floor set to zero friction behaves like any other floor.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — inspector offers sliders that do nothing.
+  Lanes: physics.
+
+- 📋 [3D_E-1498] **Jolt capacity errors are logged and the limits fit the body count.**
+  Where: engine/physics/physics_world.cpp update
+  What: EPhysicsUpdateError is ignored.
+  Fix: log each error kind once and size the limits.
+  Done when: a test with tiny limits logs the error.
+  Review ref: 06-6.
+  **Layman:** In a crowded scene objects can start sinking through each other with no message.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — silent failure in large scenes.
+  Lanes: physics.
+
+- 📋 [3D_E-1499] **A force applied every frame pushes the same at any frame rate.**
+  Where: engine/physics/physics_world.cpp applyForce
+  What: forces from several frames stack into one step; a frame with two steps applies it once.
+  Fix: hold the frame force and apply it in every fixed step, without summing across stepless frames.
+  Done when: speed after 1 s matches at 30, 60 and 144 FPS.
+  Review ref: 06-7.
+  **Layman:** A script that pushes an object pushes much harder at high frame rates than at low ones.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — any scripted continuous force.
+  Lanes: physics, scripting.
+
+- 📋 [3D_E-1500] **An inactive object has no physics body.**
+  Where: engine/physics/physics_scene_sync.cpp step
+  What: bodies of inactive branches stay or are recreated.
+  Fix: skip inactive branches and destroy their bodies.
+  Done when: untick Active; no body exists.
+  Review ref: 06-8.
+  **Layman:** An object switched off in the editor still blocks the player.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — any use of the Active tick.
+  Lanes: physics, scene.
+
+- 📋 [3D_E-1501] **Cloth sleeps only when it has nearly stopped, whatever its weight.**
+  Where: engine/physics/cloth_simulator.cpp; gpu_cloth_simulator.cpp judgeSleep
+  What: energy not divided by mass makes light cloth look settled.
+  Fix: compare mean squared speed in both backends; update the interface comment.
+  Done when: a dropped chiffon sheet keeps falling until at rest.
+  Review ref: 07-1.
+  **Layman:** Light cloth such as chiffon can freeze in mid-air while still moving.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — light fabrics in calm wind.
+  Lanes: physics, cloth.
+
+- 📋 [3D_E-1502] **Applying a cloth preset keeps the wind direction.**
+  Where: engine/physics/cloth_component.cpp applyPreset
+  What: direction is lost at zero strength.
+  Fix: use getWindDirection(), +Z only if zero.
+  Done when: test: zero strength, apply preset, direction unchanged.
+  Review ref: 07-2.
+  **Layman:** Choosing a preset after setting wind to zero resets which way the cloth blows.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — narrow editor case.
+  Lanes: physics, cloth, editor.
+
+- 📋 [3D_E-1503] **Cloth mesh colliders refuse invalid model data.**
+  Where: engine/physics/bvh.cpp; cloth_mesh_collider.cpp
+  What: vertex positions are not validated before use.
+  Fix: validate positions on build and update; bound values both ways.
+  Done when: a test with invalid positions is refused.
+  Review ref: 07-3.
+  **Layman:** Nothing today; a damaged model could crash the program once mesh colliders are used.
+  Kind: security.
+  Source: review-code-2026-12-23.
+  Priority: 4 — latent: no production caller.
+  Lanes: physics, cloth.
+
+- 📋 [3D_E-1504] **Photosensitive safe mode keeps every part of the light flicker under the ceiling.**
+  Where: engine/scene/particle_emitter.cpp getCoupledLight
+  What: harmonics exceed the cap; torchFire is unaffected by safe mode.
+  Fix: divide the cap by the highest multiplier or drop harmonics in safe mode; fix the comment.
+  Done when: a test of the signal shows no component above the ceiling.
+  Review ref: 08-1.
+  **Layman:** With safe mode on, torch light can still flicker about five or six times a second.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — a health and safety setting that does not hold.
+  Lanes: particles, accessibility.
+
+- 📋 [3D_E-1505] **Every GL read or write after compute writes has the buffer-update barrier.**
+  Where: engine/physics/gpu_cloth_simulator.cpp; engine/renderer/gpu_particle_system.cpp
+  What: missing GL_BUFFER_UPDATE_BARRIER_BIT on non-default paths.
+  Fix: add the bit as depth_reducer.cpp:76 does.
+  Done when: each API access after a dispatch follows a barrier with the bit.
+  Review ref: 08-3.
+  **Layman:** On a strict graphics driver, cloth or particle data could be stale for a frame.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — default cloth path is covered.
+  Lanes: renderer, physics.
+
+- 📋 [3D_E-1506] **A GPU emitter spawns at its entity's position and rotation. Live particles of a finished one-shot GPU effect still age and die.**
+  Part 1. A GPU emitter spawns at its entity's position and rotation.
+  Where: engine/scene/gpu_particle_emitter.cpp buildEmissionParams
+  What: world transform never filled.
+  Fix: take it from the owner's world matrix.
+  Done when: a test emitter away from the origin spawns there.
+  Part 2. Live particles of a finished one-shot GPU effect still age and die.
+  Where: engine/scene/gpu_particle_emitter.cpp update
+  What: expiry stops simulation, not just emission.
+  Fix: skip only emission.
+  Done when: a test runs past duration and the alive count falls to 0.
+  Review ref: 08-4, 08-5.
+  **Layman:** Nothing today; GPU particles would appear at the world origin once used. Nothing today; finished GPU effects would freeze on screen once used.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — latent: path unused (3D_E-1213).
+  Lanes: particles.
+
+- 📋 [3D_E-1507] **Particle draws bind a valid texture to every declared sampler. Alpha-blended CPU particles draw back to front.**
+  Part 1. Particle draws bind a valid texture to every declared sampler.
+  Where: engine/renderer/particle_renderer.cpp render, renderGPU
+  What: samplers may be left without a valid texture.
+  Fix: bind sharedSamplerFallback() 2D texture.
+  Done when: a GL error check over an untextured, hard-particle draw is clean with nothing else bound.
+  Part 2. Alpha-blended CPU particles draw back to front.
+  Where: engine/renderer/particle_renderer.cpp render
+  What: alpha particles are not depth sorted.
+  Fix: sort by view depth for ALPHA_BLEND emitters.
+  Done when: a test sees far particles drawn first.
+  Review ref: 08-6, 08-7.
+  **Layman:** On some AMD drivers untextured particles may raise graphics errors. Smoke and incense layers can visibly pop when a particle dies.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — standard breach, harm unverified.
+  Lanes: renderer, particles.
+
+- 📋 [3D_E-1508] **Loading a clip never evicts the clip being loaded.**
+  Where: engine/audio/audio_engine.cpp loadBuffer, enforceBufferCacheLimit
+  What: a deleted buffer id can be returned and the loop retried each frame.
+  Fix: skip the just-inserted entry, or return 0 so backoff applies.
+  Done when: a test with a tiny budget and an attached buffer gets a live id.
+  Review ref: 09-1.
+  **Layman:** With very long looping sounds, the game can freeze, re-reading a file every frame.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs over 512 MB of clips in use.
+  Lanes: audio.
+
+- 📋 [3D_E-1509] **A wrong value in mix_graph.json drops that route with a warning.**
+  Where: engine/audio/audio_ducking.cpp parseDuckingRoutes
+  What: type_error reaches main.
+  Fix: type-check fields or catch per route.
+  Done when: a test with a numeric source keeps the other routes.
+  Review ref: 09-2.
+  **Layman:** A typo in the audio mix file stops the engine from starting.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — hand-edited project file.
+  Lanes: audio.
+
+- 📋 [3D_E-1510] **Only sounds that can be heard duck the music.**
+  Where: engine/audio/audio_engine.cpp busesWithLivePlayback
+  What: activity ignores mute, fade and distance.
+  Fix: for component voices test the pre-duck audible gain including distance.
+  Done when: a silent looping voice source leaves music at full.
+  Review ref: 09-3.
+  **Layman:** A muted or far-away voice can keep the music quiet, and a voice faded in may not lower it.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — shipped mix file enables it.
+  Lanes: audio.
+
+- 📋 [3D_E-1511] **A stereo clip on a positioned source is heard from its position.**
+  Where: engine/audio/audio_engine.cpp playSoundSpatial
+  What: OpenAL does not spatialise multichannel buffers.
+  Fix: downmix to mono or enable AL_SOURCE_SPATIALIZE_SOFT, and warn.
+  Done when: a stereo clip attenuates with distance.
+  Review ref: 09-4.
+  **Layman:** A stereo sound placed in the world plays at full volume everywhere nearby, then drops suddenly.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — stereo files are common.
+  Lanes: audio.
+
+- 📋 [3D_E-1512] **Sounds first used by scripts or during play are decoded off the main thread. A queued stinger is decoded before it is due.**
+  Part 1. Sounds first used by scripts or during play are decoded off the main thread.
+  Where: engine/audio/audio_engine.cpp loadBuffer
+  What: script-named and late-loaded clips decode on the frame (not timed).
+  Fix: start after a background decode; prefetch clips named in script graphs.
+  Done when: a PlaySound of a new clip decodes on a worker.
+  Part 2. A queued stinger is decoded before it is due.
+  Where: engine/audio/audio_music_player.cpp enqueueStinger
+  What: decode happens on the frame it plays.
+  Fix: prefetchClip on enqueue.
+  Done when: a queued stinger decodes on a worker.
+  Review ref: 09-5, 11-6.
+  **Layman:** The first play of a sound can cause a visible hitch. The first stinger can cause a hitch.
+  Kind: perf.
+  Source: review-code-2026-12-23.
+  Priority: 3 — breaks the frame limit for long clips.
+  Lanes: audio.
+
+- 📋 [3D_E-1513] **Forced HRTF can be chosen, or the spec no longer promises it.**
+  Where: engine/core/settings_apply.cpp; docs/engine/audio/spec.md §12
+  What: Forced mode and its status listener are unreachable.
+  Fix: add the mode control (with 3D_E-0677) or correct the spec.
+  Done when: settings offer Forced, or spec matches.
+  Review ref: 09-6.
+  **Layman:** There is no way to force headphone 3D audio on.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 4 — 3D_E-0677 covers only the profile picker.
+  Lanes: audio, settings.
+
+- 📋 [3D_E-1514] **Under Auto, audio comes back after a failed reopen. Music loaded while the device was lost plays once it returns.**
+  Part 1. Under Auto, audio comes back after a failed reopen.
+  Where: engine/audio/audio_engine.cpp onDeviceDisconnected
+  What: no retry without a default-device event.
+  Fix: retry the default reopen on a slow timer (do with 3D_E-1465).
+  Done when: a test whose first reopen fails recovers on a later tick.
+  Part 2. Music loaded while the device was lost plays once it returns.
+  Where: engine/audio/audio_music_player.cpp loadTrack, startOnNewSource
+  What: uploads to buffer 0 fail forever; alGenBuffers unchecked.
+  Fix: generate missing buffers in startOnNewSource and check.
+  Done when: load unavailable, restore, buffers are queued.
+  Review ref: 09-7, 11-2.
+  **Layman:** Unplugging and replugging your only headset can leave the game silent until restart. Music stays silent after your headset comes back, until the scene is reloaded.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs the reopen to fail.
+  Lanes: audio.
+
+- 📋 [3D_E-1515] **A baked probe shows as baked.**
+  Where: engine/editor/panels/audio_panel.cpp; acoustic_baker.cpp commit
+  What: the field is never filled.
+  Fix: read the loaded index, or set the field on commit.
+  Done when: panel shows the file after a bake.
+  Review ref: 10-1.
+  **Layman:** After a successful bake the panel still says "(not baked)".
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — display only.
+  Lanes: audio, editor.
+
+- 📋 [3D_E-1516] **The facet merge is fast and can be cancelled.**
+  Where: engine/audio/acoustic_baker.cpp mergeTrianglesToFacets
+  What: quadratic merge ignores cancel.
+  Fix: bucket facets by plane and poll cancel.
+  Done when: a 100k-triangle curved mesh merges quickly and cancels.
+  Review ref: 10-2.
+  **Layman:** Baking a scene with detailed curved walls can hang, and Cancel does nothing.
+  Kind: perf.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs large static meshes.
+  Lanes: audio.
+
+- 📋 [3D_E-1517] **A bake with no geometry fails and keeps authored reverb zones. A moved static object's body follows it.**
+  Part 1. A bake with no geometry fails and keeps authored reverb zones.
+  Where: engine/audio/acoustic_baker.cpp
+  What: silent impulse files override the zones.
+  Fix: fail the bake when there are no facets.
+  Done when: an empty bake reports failure and writes no index.
+  Part 2. A moved static object's body follows it.
+  Where: engine/physics/rigid_body.cpp syncTransform
+  What: static bodies keep their creation pose.
+  Fix: update a static body when its entity transform changes.
+  Done when: move a static wall; raycast and bake use the new place.
+  Review ref: 10-3, 10-4.
+  **Layman:** Baking a level without solid walls reports success and removes all echo. Moving a wall in the editor leaves its collision and its echo at the old place.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — demo scenes have no such geometry (3D_E-1396).
+  Lanes: audio, physics.
+
+- 📋 [3D_E-1518] **Where no probe covers the listener, authored zones apply, and a covering probe beats a nearer small one. A room whose impulse file fails to load does not sound like the previous room.**
+  Part 1. Where no probe covers the listener, authored zones apply, and a covering probe beats a nearer small one.
+  Where: engine/systems/reverb_system.cpp driveFromBakedProbes
+  What: 3D_E-1471 falls back only when a file fails.
+  Fix: pick the nearest covering probe, else zones.
+  Done when: listener outside all probes hears the zone.
+  Part 2. A room whose impulse file fails to load does not sound like the previous room.
+  Where: engine/systems/reverb_system.cpp driveSlot
+  What: the previous response stays.
+  Fix: target zero gain or use the fallback (with 3D_E-1194).
+  Done when: test: failed load gives zero or fallback wet.
+  Review ref: 10-6, 10-7.
+  **Layman:** Adding one baked probe silences echo zones elsewhere in the scene. A room with a missing echo file takes on the last room's echo.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — mixed probe and zone scenes.
+  Lanes: audio.
+
+- 📋 [3D_E-1519] **Streamed surround music plays on the right speakers.**
+  Where: engine/audio/audio_music_player.cpp stepDecodeOnce
+  What: channel order is not converted.
+  Fix: share the reorder and apply per chunk.
+  Done when: a 6-channel chunk uploads in OpenAL order.
+  Review ref: 11-1.
+  **Layman:** 5.1 or 7.1 music comes out of the wrong speakers.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs surround music.
+  Lanes: audio.
+
+- 📋 [3D_E-1520] **A play-once track can be played again.**
+  Where: engine/audio/audio_music_player.cpp playLayer; music_system.cpp resumeLayers
+  What: a finished layer stays finished.
+  Fix: rewind and reset on start; restart finished layers on Play.
+  Done when: play, end, play again is audible.
+  Review ref: 11-3.
+  **Layman:** After music ends once, pressing Play again gives silence.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — any non-looping scene music.
+  Lanes: audio.
+
+- 📋 [3D_E-1521] **Music intensity and silence reset with the scene and Play session. Queued stingers are dropped on scene change and Stop.**
+  Part 1. Music intensity and silence reset with the scene and Play session.
+  Where: engine/systems/music_system.cpp
+  What: values outlive their scene.
+  Fix: reset both on scene load and leaving Play.
+  Done when: test: silence 1, reload, silence 0.
+  Part 2. Queued stingers are dropped on scene change and Stop.
+  Where: engine/audio/audio_music_player.cpp clearAllLayers
+  What: the queue survives.
+  Fix: clear it there and on leaving Play.
+  Done when: queue, stop, play: nothing fires.
+  Review ref: 11-4, 11-9.
+  **Layman:** A script that silences the music leaves later scenes silent. A sound queued in one scene plays later in another.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — any use of the script node.
+  Lanes: audio, scripting.
+
+- 📋 [3D_E-1522] **The spectrum view shows levels in dB relative to full scale.**
+  Where: engine/editor/panels/audio_panel.cpp; viewer design §3.5
+  What: no window/size normalisation in the UI conversion.
+  Fix: divide by about N/4 before log, keep raw magnitudes; fix the design.
+  Done when: a full-scale sine reads about 0 dB.
+  Review ref: 11-7.
+  **Layman:** The sound level graph reads about 54 dB too high and runs off the top.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — editor tool display.
+  Lanes: audio, editor.
+
+- 📋 [3D_E-1523] **Clips under 400 ms are loudness-normalised.**
+  Where: engine/audio/audio_loudness.cpp
+  What: short clips read as silence and get unity gain.
+  Fix: pad or repeat to one block, or use ungated mean; document it.
+  Done when: a 300 ms tone gets about the gain of a 500 ms one.
+  Review ref: 11-8.
+  **Layman:** Short loud clicks play much louder than other sounds.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — most one-shot effects are short.
+  Lanes: audio.
+
+- 📋 [3D_E-1524] **Unattended runs exit non-zero when something failed.**
+  Where: app/main.cpp; engine/core/engine.cpp run
+  What: no status returned.
+  Fix: return a status; failed --scene is fatal when unattended.
+  Done when: a missing --scene run exits non-zero.
+  Review ref: 12-2.
+  **Layman:** Automated test runs report success after failing.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — can hide failures from checks.
+  Lanes: core, testing.
+
+- 📋 [3D_E-1525] **Leaving Play in physics-walk mode frees the editor camera.**
+  Where: engine/core/engine.cpp main loop
+  What: walker overrides the editor camera.
+  Fix: skip in Edit mode; re-sync on entering Play.
+  Done when: Edit camera moves after P, Esc.
+  Review ref: 12-3.
+  **Layman:** After pressing P then Esc, the editor view cannot pan, zoom or orbit.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs the P developer key.
+  Lanes: core, editor.
+
+- 📋 [3D_E-1526] **The frame log records the real render size and the loaded scene.**
+  Where: engine/core/engine.cpp
+  What: --window-size does not set play resolution.
+  Fix: log render size, set play size from --window-size, name after load.
+  Done when: a 1440p request logs what was rendered.
+  Review ref: 12-4.
+  **Layman:** Performance logs can claim the wrong resolution or scene.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — correct at the standard 1080p run.
+  Lanes: core.
+
+- 📋 [3D_E-1527] **Stills viewpoints sit above the terrain in any scene.**
+  Where: engine/core/engine.cpp setupVisualTestViewpoints
+  What: terrain ignored outside the meadow.
+  Fix: register after initializeAll and sample terrain.
+  Done when: ~1.7 on a hill is 1.7 m above it.
+  Review ref: 12-5.
+  **Layman:** Saved pictures on hilly scenes can be taken from underground.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — narrow tool case.
+  Lanes: core, testing.
+
+- 📋 [3D_E-1528] **Closing and opening the log file take the log lock.**
+  Where: engine/core/logger.cpp
+  What: unlocked stream access while a job may log.
+  Fix: lock in open and close.
+  Done when: both functions hold the mutex.
+  Review ref: 13-1.
+  **Layman:** A rare crash is possible on exit.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — narrow shutdown race.
+  Lanes: core.
+
+- 📋 [3D_E-1529] **The autosave stays until the recovered work is saved.**
+  Where: engine/editor/file_menu.cpp recoverAutoSave
+  What: recovered work exists only in memory.
+  Fix: delete only after a save or autosave succeeds.
+  Done when: recover, then the file still exists.
+  Review ref: 13-2.
+  **Layman:** A crash soon after recovering loses the recovered work.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — a second crash soon after recovering loses the work.
+  Lanes: editor.
+
+- 📋 [3D_E-1530] **Save As asks before replacing an existing scene.**
+  Where: engine/editor/file_menu.cpp saveSceneTo
+  What: existing scene and its terrain are overwritten without asking.
+  Fix: confirm before overwriting another file.
+  Done when: saving onto another scene asks; cancel leaves it.
+  Review ref: 13-4.
+  **Layman:** Choosing an existing name in Save As silently destroys that scene.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — loses work.
+  Lanes: editor.
+
+- 📋 [3D_E-1531] **Navmesh baking refuses bad settings and oversized grids.**
+  Where: engine/navigation/nav_mesh_builder.cpp recastConfig
+  What: no check of config or grid size.
+  Fix: clamp config; refuse non-finite bounds and oversized grids.
+  Done when: cell size 0 and huge bounds return an error.
+  Review ref: 13-5.
+  **Layman:** Typing 0 into cell size, or a stray far-off object, can crash or exhaust memory on bake.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — crash with unsaved work.
+  Lanes: navigation.
+
+- 📋 [3D_E-1532] **Changing scene clears the old navmesh.**
+  Where: engine/systems/navigation_system.cpp
+  What: installed mesh survives unload.
+  Fix: clear on a non-restoring unload.
+  Done when: New after bake: no navmesh.
+  Review ref: 13-6.
+  **Layman:** After New or Open, the old walkable area is still shown and used.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — any scene change after a bake.
+  Lanes: navigation.
+
+- 📋 [3D_E-1533] **Saving a scene keeps terrain files another scene file still names.**
+  Where: engine/editor/scene_serializer.cpp garbageCollectEpochFiles
+  What: copies share side files named after the original.
+  Fix: skip files named by another .scene in the folder.
+  Done when: copy, save original, copy still loads terrain.
+  Review ref: 14-1.
+  **Layman:** Saving a scene can strip the landscape from a copy you made in a file manager.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs a manual file copy.
+  Lanes: editor, resource.
+
+- 📋 [3D_E-1534] **Scene numbers are read and written as finite values.**
+  Where: engine/utils/entity_serializer.cpp readVec3, readVec4
+  What: infinity saves as null and the next load throws.
+  Fix: use JsonNumber; replace non-finite on save.
+  Done when: 1e39 loads finite and round-trips.
+  Review ref: 14-3.
+  **Layman:** One out-of-range number can, after a save, make an object lose its parts on the next load.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — corrupt or edited files.
+  Lanes: resource.
+
+- 📋 [3D_E-1535] **Strict JSON loading reports every bad file without ending the program. Prefab and material saves cope with names that are not valid UTF-8.**
+  Part 1. Strict JSON loading reports every bad file without ending the program.
+  Where: engine/utils/json_size_cap.cpp
+  What: out_of_range escapes; 3D_E-1457 (batch 13) misses it.
+  Fix: catch json::exception.
+  Done when: a prefab holding 1e999 is refused.
+  Part 2. Prefab and material saves cope with names that are not valid UTF-8.
+  Where: engine/editor/prefab_system.cpp; engine/utils/material_library.cpp
+  What: dump throws type_error.
+  Fix: one dump helper with the replace handler.
+  Done when: such a prefab saves.
+  Review ref: 14-4, 14-5.
+  **Layman:** A prefab with an absurd number closes the editor. A texture file with an odd name can close the editor on Save as Prefab.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — closes the editor with unsaved work.
+  Lanes: resource, editor.
+
+- 📋 [3D_E-1536] **A file that was written is reported as saved.**
+  Where: engine/editor, engine/environment/terrain.cpp
+  What: DirFsyncFailed counted as failure.
+  Fix: one wasWritten(status) helper used everywhere.
+  Done when: a simulated folder-sync failure reports saved with a warning.
+  Review ref: 14-6.
+  **Layman:** On some drives every save is reported as failed although it worked.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — only where folder sync is unsupported.
+  Lanes: editor, resource.
 
 ## 0.3.0 — An editor a builder can use
 
