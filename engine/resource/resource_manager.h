@@ -47,6 +47,21 @@ public:
     /// @return True if at least one cached form was reloaded.
     bool reloadTexture(const std::string& filePath);
 
+    /// @brief Gets a texture by the key findTexturePath() returns: an image
+    ///        file, or "models/fox.glb#2" for the third image of a model.
+    ///
+    /// A model's image was read as colour or as linear data when the model
+    /// loaded, by how its materials use it, so @a linear applies to a file only.
+    /// @return The texture, or the default one when it cannot be loaded.
+    std::shared_ptr<Texture> getTextureByKey(const std::string& key, bool linear = false);
+
+    /// @brief Whether @a texture is the white one that stands in for a texture
+    ///        that could not be loaded.
+    bool isDefaultTexture(const std::shared_ptr<Texture>& texture) const
+    {
+        return texture && texture == m_defaultTexture;
+    }
+
     /// @brief Gets a solid-color fallback texture.
     std::shared_ptr<Texture> getDefaultTexture();
 
@@ -108,8 +123,10 @@ public:
     /// @throws std::out_of_range if it is outside 1 to 1024.
     static uint32_t parseBuiltinSegmentCount(const std::string& text);
 
-    /// @brief Finds the file path for a cached texture (strips cache key suffix).
-    /// @return The original file path, or empty if not found.
+    /// @brief Finds the key for a texture: its file path, or "models/fox.glb#2"
+    ///        for the third image of a model that carries it inside.
+    /// @return The key for getTextureByKey(), or empty if the texture is not
+    ///         in a cache or is the default one.
     std::string findTexturePath(const std::shared_ptr<Texture>& texture) const;
 
     // --- Management ---
@@ -194,12 +211,20 @@ private:
     ///        unchanged when it is absolute or no asset root is set.
     std::string openPathFor(const std::string& key) const;
 
-    /// @brief Between a model's path and a mesh's index in a model mesh key.
-    static constexpr char MODEL_MESH_SEPARATOR = '#';
+    /// @brief Between a model's path and the index of one of its meshes or
+    ///        images in a key.
+    static constexpr char MODEL_PART_SEPARATOR = '#';
 
-    /// @brief Where the '#' of a "path#index" model mesh key is, or npos when
+    /// @brief Where the '#' of a "path#index" model part key is, or npos when
     ///        @a key is not one: a plain file's own name may hold a '#'.
-    static size_t modelMeshSeparator(const std::string& key);
+    static size_t modelPartSeparator(const std::string& key);
+
+    /// @brief The model a "path#index" key names, loading it if needed.
+    /// @param separator Position of the '#' in @a key.
+    /// @param index Receives the index; the caller checks it against the model.
+    /// @return nullptr when the model does not load or the index is unusable.
+    std::shared_ptr<Model> loadModelOfPart(const std::string& key, size_t separator,
+                                           size_t& index);
 
     /// @brief The mesh a "path#index" key names, loading the model if needed.
     /// @param separator Position of the '#' in @a key.

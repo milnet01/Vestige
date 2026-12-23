@@ -5,6 +5,7 @@
 /// @brief Scene implementation.
 #include "scene/scene.h"
 #include "physics/cloth_component.h"
+#include "physics/ragdoll_component.h"
 #include "physics/rigid_body.h"
 #include "scene/camera_component.h"
 #include "core/event_bus.h"
@@ -49,13 +50,13 @@ Entity* Scene::createEntity(const std::string& name)
     return ptr;
 }
 
-void Scene::update(float deltaTime)
+void Scene::update(float deltaTime, bool isEditing)
 {
     // S2: wrap the traversal so a component's update (typically a script
     // node) that calls `createEntity` / `removeEntity` gets deferred-
     // until-drain semantics instead of invalidating the walk.
     ScopedUpdate guard(*this);
-    m_root->update(deltaTime);
+    m_root->update(deltaTime, glm::mat4(1.0f), isEditing);
 }
 
 void Scene::beginUpdate()
@@ -669,6 +670,14 @@ void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& c
         && body->motionType != BodyMotionType::STATIC)
     {
         return;
+    }
+    if (RagdollComponent::liveCount() > 0)
+    {
+        const auto* ragdoll = entity.getComponent<RagdollComponent>();
+        if (ragdoll && (ragdoll->isLimp() || (tags && ragdoll->hasBodies())))
+        {
+            return;
+        }
     }
 
     auto* meshRenderer = entity.getComponent<MeshRenderer>();

@@ -19,6 +19,8 @@ set(ENGINE_SOURCES
     systems/terrain_system.cpp
     systems/cloth_system.cpp
     systems/destruction_system.cpp
+    systems/dismemberment_system.cpp
+    systems/ragdoll_system.cpp
     systems/character_system.cpp
     systems/footstep_system.cpp
     systems/interaction_system.cpp
@@ -31,6 +33,7 @@ set(ENGINE_SOURCES
     core/demo_breakables.cpp
     core/demo_interaction.cpp
     core/demo_talking_head.cpp
+    core/demo_characters.cpp
     core/engine_paths.cpp
     core/first_person_controller.cpp
     scene/component.cpp
@@ -211,6 +214,8 @@ set(ENGINE_SOURCES
     formula/formula_benchmark.cpp
     formula/formula_doc_generator.cpp
     animation/skeleton.cpp
+    animation/skeleton_pose.cpp
+    animation/humanoid_rig.cpp
     animation/animation_clip.cpp
     animation/animation_sampler.cpp
     animation/animation_state_machine.cpp
@@ -270,16 +275,13 @@ set(ENGINE_SOURCES
     physics/fracture.cpp
     physics/fracture_pieces.cpp
     physics/breakable_component.cpp
-    # Phase 10.9 Slice 8 W13: physics zombie cluster relocated to
-    # engine/experimental/physics/ — same vestige_engine library, new
-    # path carries the "no production caller" semantic. To activate,
-    # plumb a game-side / character consumer (ragdoll-on-death) and
-    # move the consumed files back to physics/. See
-    # engine/experimental/physics/README.md.
-    experimental/physics/ragdoll_preset.cpp
-    experimental/physics/ragdoll.cpp
-    experimental/physics/dismemberment_zones.cpp
-    experimental/physics/dismemberment.cpp
+    physics/dismemberable_component.cpp
+    physics/ragdoll_component.cpp
+    physics/severed_limb.cpp
+    physics/ragdoll_preset.cpp
+    physics/ragdoll.cpp
+    physics/dismemberment_zones.cpp
+    physics/dismemberment.cpp
     scene/interactable_component.cpp
     scene/freezable_component.cpp
     scene/pressure_plate_component.cpp
@@ -318,6 +320,7 @@ set(ENGINE_SOURCES
     editor/tools/roof_tool.cpp
     editor/tools/stair_tool.cpp
     editor/tools/path_tool.cpp
+    utils/entity_references.cpp
     utils/entity_serializer.cpp
     utils/physics_animation_serializers.cpp
     utils/facial_animation_serializers.cpp

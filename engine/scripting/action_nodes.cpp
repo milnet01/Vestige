@@ -20,7 +20,9 @@
 #include "scene/light_component.h"
 #include "systems/audio_system.h"
 #include "systems/destruction_system.h"
+#include "systems/dismemberment_system.h"
 #include "systems/music_system.h"
+#include "systems/ragdoll_system.h"
 #include "audio/audio_music.h"
 #include "physics/rigid_body.h"
 
@@ -378,6 +380,93 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
                         ctx.engine()->getSystemRegistry().getSystem<DestructionSystem>())
                 {
                     destruction->breakEntity(e->getId(), e->getWorldPosition(), impulse);
+                }
+            }
+            ctx.triggerOutput(node, "Then");
+        }
+    });
+
+    registry.registerNode({
+        "GoLimp",
+        "Go Limp",
+        "Physics",
+        "Makes a character that has a Ragdoll component fall, or pushes it when it has",
+        {
+            {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
+            {PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},
+            {PinKind::DATA, "impulse", ScriptDataType::VEC3, ScriptValue(glm::vec3(0.0f))},
+        },
+        {{PinKind::EXECUTION, "Then", ScriptDataType::BOOL, {}}},
+        "",
+        false, false,
+        [](ScriptContext& ctx, const ScriptNodeInstance& node)
+        {
+            const auto impulse = ctx.readInputAs<glm::vec3>(node, "impulse");
+            const Entity* e = readEntityInput(ctx, node, "entity");
+            if (e && ctx.engine() != nullptr)
+            {
+                if (auto* ragdolls =
+                        ctx.engine()->getSystemRegistry().getSystem<RagdollSystem>())
+                {
+                    ragdolls->goLimp(e->getId(), e->getWorldPosition(), impulse);
+                }
+            }
+            ctx.triggerOutput(node, "Then");
+        }
+    });
+
+    registry.registerNode({
+        "GetUp",
+        "Get Up",
+        "Physics",
+        "Makes a fallen character that has a Ragdoll component get up",
+        {
+            {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
+            {PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},
+        },
+        {{PinKind::EXECUTION, "Then", ScriptDataType::BOOL, {}}},
+        "",
+        false, false,
+        [](ScriptContext& ctx, const ScriptNodeInstance& node)
+        {
+            const Entity* e = readEntityInput(ctx, node, "entity");
+            if (e && ctx.engine() != nullptr)
+            {
+                if (auto* ragdolls =
+                        ctx.engine()->getSystemRegistry().getSystem<RagdollSystem>())
+                {
+                    ragdolls->getUp(e->getId());
+                }
+            }
+            ctx.triggerOutput(node, "Then");
+        }
+    });
+
+    registry.registerNode({
+        "SeverLimb",
+        "Sever Limb",
+        "Physics",
+        "Cuts a limb off a character that has a Dismemberable component: a joint name, or LeftUpperArm, Head and so on",
+        {
+            {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
+            {PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},
+            {PinKind::DATA, "limb", ScriptDataType::STRING, ScriptValue(std::string("LeftLowerArm"))},
+            {PinKind::DATA, "impulse", ScriptDataType::VEC3, ScriptValue(glm::vec3(0.0f))},
+        },
+        {{PinKind::EXECUTION, "Then", ScriptDataType::BOOL, {}}},
+        "",
+        false, false,
+        [](ScriptContext& ctx, const ScriptNodeInstance& node)
+        {
+            const auto limb = ctx.readInputAs<std::string>(node, "limb");
+            const auto impulse = ctx.readInputAs<glm::vec3>(node, "impulse");
+            const Entity* e = readEntityInput(ctx, node, "entity");
+            if (e && ctx.engine() != nullptr)
+            {
+                if (auto* dismemberment =
+                        ctx.engine()->getSystemRegistry().getSystem<DismembermentSystem>())
+                {
+                    dismemberment->severLimb(e->getId(), limb, impulse);
                 }
             }
             ctx.triggerOutput(node, "Then");

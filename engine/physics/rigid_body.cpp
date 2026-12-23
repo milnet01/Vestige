@@ -216,7 +216,8 @@ void RigidBody::createBody(PhysicsWorld& world)
         m_bodyId = world.createStaticBody(shape, pos, rot);
         break;
     case BodyMotionType::DYNAMIC:
-        m_bodyId = world.createDynamicBody(shape, pos, rot, mass, friction, restitution);
+        m_bodyId = world.createDynamicBody(shape, pos, rot, mass, friction, restitution,
+                                           sweeps);
         break;
     case BodyMotionType::KINEMATIC:
         m_bodyId = world.createKinematicBody(shape, pos, rot);
@@ -386,6 +387,7 @@ std::unique_ptr<Component> RigidBody::clone() const
     copy->friction = friction;
     copy->restitution = restitution;
     copy->surfaceMaterial = surfaceMaterial;
+    copy->sweeps = sweeps;
     copy->collisionVertices = collisionVertices;
     copy->collisionIndices = collisionIndices;
     copy->setEnabled(isEnabled());

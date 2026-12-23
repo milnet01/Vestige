@@ -35,6 +35,9 @@ public:
     SkeletonAnimator* findAnimator() const;
 
     void update(float deltaTime) override;
+
+    /// @brief Does nothing: the machine starts when the scene plays.
+    void updateInEditor(float deltaTime) override;
     std::unique_ptr<Component> clone() const override;
 
 private:

@@ -4,16 +4,145 @@
 /// @file dismemberment.cpp
 /// @brief Runtime mesh splitting implementation.
 
-#include "experimental/physics/dismemberment.h"
+#include "physics/dismemberment.h"
+#include "animation/humanoid_rig.h"
 #include "animation/skeleton.h"
 
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace Vestige
 {
+
+namespace
+{
+
+/// Per joint: whether a cut at @a cutBone takes it off with the limb.
+std::vector<bool> severedJoints(const Skeleton& skeleton, int cutBone)
+{
+    std::vector<bool> severed;
+    for (int joint = 0; joint < skeleton.getJointCount(); ++joint)
+    {
+        severed.push_back(isJointInBranch(skeleton, joint, cutBone));
+    }
+    return severed;
+}
+
+/// Which vertices share an edge with each vertex.
+std::vector<std::vector<uint32_t>> findNeighbours(size_t vertexCount,
+                                                  const std::vector<uint32_t>& indices)
+{
+    std::vector<std::vector<uint32_t>> neighbours(vertexCount);
+    for (size_t i = 0; i + 2 < indices.size(); i += 3)
+    {
+        const uint32_t t[3] = {indices[i], indices[i + 1], indices[i + 2]};
+        if (t[0] >= vertexCount || t[1] >= vertexCount || t[2] >= vertexCount)
+            continue;
+        for (int e = 0; e < 3; ++e)
+        {
+            neighbours[t[e]].push_back(t[(e + 1) % 3]);
+            neighbours[t[(e + 1) % 3]].push_back(t[e]);
+        }
+    }
+    return neighbours;
+}
+
+/// Marks everything reached from one vertex through edges, as far as
+/// @a mayJoin lets it. Gives the marked vertices.
+template <typename MayJoin>
+std::vector<uint32_t> spreadFrom(uint32_t start,
+                                 const std::vector<std::vector<uint32_t>>& neighbours,
+                                 std::vector<int>& marked, MayJoin mayJoin)
+{
+    marked[start] = 1;
+    std::vector<uint32_t> reached = {start};
+    for (size_t next = 0; next < reached.size(); ++next)
+    {
+        for (const uint32_t n : neighbours[reached[next]])
+        {
+            if (marked[n] == 0 && mayJoin(n))
+            {
+                marked[n] = 1;
+                reached.push_back(n);
+            }
+        }
+    }
+    return reached;
+}
+
+/// Skin past the cut that follows the limb. A few vertices of the chest can
+/// follow the arm as well; a patch that small, with body skin past the cut
+/// around it, is left out.
+std::vector<uint32_t> findLimbSkin(const std::vector<int>& limbSkinned,
+                                   const std::vector<float>& distance,
+                                   const std::vector<std::vector<uint32_t>>& neighbours)
+{
+    constexpr float kLeastShare = 0.05f;
+    const auto isLimb = [&](uint32_t v) { return limbSkinned[v] == 1 && distance[v] >= 0.0f; };
+    size_t limbCount = 0;
+    for (uint32_t v = 0; v < limbSkinned.size(); ++v)
+    {
+        limbCount += isLimb(v) ? 1u : 0u;
+    }
+
+    std::vector<uint32_t> skin;
+    std::vector<int> seen(limbSkinned.size(), 0);
+    for (uint32_t v = 0; v < limbSkinned.size(); ++v)
+    {
+        if (seen[v] != 0 || !isLimb(v))
+        {
+            continue;
+        }
+        const std::vector<uint32_t> patch = spreadFrom(v, neighbours, seen, isLimb);
+        const bool onTheBody = std::any_of(patch.begin(), patch.end(), [&](uint32_t p)
+        {
+            return std::any_of(neighbours[p].begin(), neighbours[p].end(), [&](uint32_t n)
+            {
+                return distance[n] >= 0.0f && !isLimb(n);
+            });
+        });
+        if (!onTheBody
+            || static_cast<float>(patch.size()) >= kLeastShare * static_cast<float>(limbCount))
+        {
+            skin.insert(skin.end(), patch.begin(), patch.end());
+        }
+    }
+    return skin;
+}
+
+/// How thick the limb is where it is cut: how far its skin usually lies from
+/// the line through the cut along its normal. Looks at the first quarter of
+/// the limb, or at all of it when no vertex lies there.
+float limbRadiusAtCut(const std::vector<uint32_t>& limbSkin, const std::vector<float>& distance,
+                      const std::vector<float>& fromLine)
+{
+    float reach = 0.0f;
+    for (const uint32_t v : limbSkin)
+    {
+        reach = std::max(reach, distance[v]);
+    }
+    std::vector<float> nearCut;
+    std::vector<float> anywhere;
+    for (const uint32_t v : limbSkin)
+    {
+        anywhere.push_back(fromLine[v]);
+        if (distance[v] <= 0.25f * reach)
+        {
+            nearCut.push_back(fromLine[v]);
+        }
+    }
+    std::vector<float>& radii = nearCut.empty() ? anywhere : nearCut;
+    if (radii.empty())
+    {
+        return 0.0f;
+    }
+    const auto middle = radii.begin() + static_cast<std::ptrdiff_t>(radii.size() / 2);
+    std::nth_element(radii.begin(), middle, radii.end());
+    return *middle;
+}
+
+} // namespace
 
 SplitResult Dismemberment::splitAtBone(
     const std::vector<Vertex>& vertices,
@@ -55,72 +184,55 @@ SplitResult Dismemberment::splitAtBone(
         }
     }
 
-    // Which side of the cut each vertex goes to (1 = severed limb). The plane
-    // decides, among the vertices that make up the limb near the cut: those
-    // the weights give the limb, and those skinned to the joint the limb hangs
-    // from (the parent), which can lie past a cut at or before the weight
-    // boundary. The limb side is everything such reached from a limb-skinned
-    // vertex past the plane through mesh edges without crossing the plane, so
-    // a separate body part past the plane stays with the body.
+    // Which side of the cut each vertex goes to (1 = severed limb). Past the
+    // plane, the limb side is the limb's own skin and what mesh edges join to
+    // it of the joint the limb hangs from (the parent), which can lie past a
+    // cut at or before the weight boundary. Only near the limb's line: the
+    // plane under a shoulder also passes through the chest.
     constexpr float kWeightThreshold = 0.1f;
     std::vector<int> limbSkinned;
     classifyVertices(vertices, zone.boneIndex, skeleton, kWeightThreshold, limbSkinned);
     const int parentJoint = zone.boneIndex < skeleton.getJointCount()
         ? skeleton.m_joints[static_cast<size_t>(zone.boneIndex)].parentIndex
         : -1;
-    auto mayJoinLimb = [&](size_t v)
+    std::vector<float> distance(vertices.size());
+    std::vector<float> fromLine(vertices.size());
+    for (size_t v = 0; v < vertices.size(); ++v)
     {
-        if (limbSkinned[v] == 1)
-            return true;
+        const glm::vec3 toVertex = vertices[v].position - cutCenter;
+        distance[v] = glm::dot(toVertex, cutNormal);
+        fromLine[v] = glm::length(toVertex - distance[v] * cutNormal);
+    }
+
+    const std::vector<std::vector<uint32_t>> neighbours =
+        findNeighbours(vertices.size(), indices);
+    const std::vector<uint32_t> limbSkin = findLimbSkin(limbSkinned, distance, neighbours);
+    std::vector<int> side(vertices.size(), 0);
+    for (const uint32_t v : limbSkin)
+    {
+        side[v] = 1;
+    }
+    constexpr float kUnevenness = 1.5f;  // a limb is not round
+    const float limbRadius = kUnevenness * limbRadiusAtCut(limbSkin, distance, fromLine);
+    const auto isNearbyParentSkin = [&](uint32_t v)
+    {
+        if (parentJoint < 0 || distance[v] < 0.0f || fromLine[v] > limbRadius)
+        {
+            return false;
+        }
         for (int bi = 0; bi < 4; ++bi)
         {
-            if (vertices[v].boneIds[bi] == parentJoint && parentJoint >= 0
+            if (vertices[v].boneIds[bi] == parentJoint
                 && vertices[v].boneWeights[bi] >= kWeightThreshold)
+            {
                 return true;
+            }
         }
         return false;
     };
-    std::vector<float> distance(vertices.size());
-    for (size_t v = 0; v < vertices.size(); ++v)
+    for (const uint32_t v : limbSkin)
     {
-        distance[v] = glm::dot(vertices[v].position - cutCenter, cutNormal);
-    }
-
-    std::vector<std::vector<uint32_t>> neighbours(vertices.size());
-    for (size_t i = 0; i + 2 < indices.size(); i += 3)
-    {
-        const uint32_t t[3] = {indices[i], indices[i + 1], indices[i + 2]};
-        if (t[0] >= vertices.size() || t[1] >= vertices.size() || t[2] >= vertices.size())
-            continue;
-        for (int e = 0; e < 3; ++e)
-        {
-            neighbours[t[e]].push_back(t[(e + 1) % 3]);
-            neighbours[t[(e + 1) % 3]].push_back(t[e]);
-        }
-    }
-
-    std::vector<int> side(vertices.size(), 0);
-    std::vector<uint32_t> frontier;
-    for (size_t v = 0; v < vertices.size(); ++v)
-    {
-        if (limbSkinned[v] == 1 && distance[v] >= 0.0f)
-        {
-            side[v] = 1;
-            frontier.push_back(static_cast<uint32_t>(v));
-        }
-    }
-    while (!frontier.empty())
-    {
-        const uint32_t v = frontier.back();
-        frontier.pop_back();
-        for (uint32_t n : neighbours[v])
-        {
-            if (side[n] == 0 && distance[n] >= 0.0f && mayJoinLimb(n))
-            {
-                side[n] = 1;
-                frontier.push_back(n);
-            }
-        }
+        spreadFrom(v, neighbours, side, isNearbyParentSkin);
     }
 
     // Track vertex remapping for body and limb meshes
@@ -283,6 +395,25 @@ SplitResult Dismemberment::splitAtBone(
         result.limbVolume = size.x * size.y * size.z;
     }
 
+    // The stump follows the joint the limb hung from: near the cut its
+    // vertices also have weight on the severed bones.
+    if (parentJoint >= 0)
+    {
+        const std::vector<bool> severed = severedJoints(skeleton, zone.boneIndex);
+        for (Vertex& vertex : result.bodyVertices)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                const int bone = vertex.boneIds[i];
+                if (bone >= 0 && bone < skeleton.getJointCount()
+                    && severed[static_cast<size_t>(bone)])
+                {
+                    vertex.boneIds[i] = parentJoint;
+                }
+            }
+        }
+    }
+
     result.success = !result.bodyVertices.empty() && !result.limbVertices.empty();
     return result;
 }
@@ -296,30 +427,8 @@ void Dismemberment::classifyVertices(
 {
     outSide.resize(vertices.size(), 0);
 
-    // Build set of bones that are part of the severed limb
-    // (the cut bone and all its descendants)
-    std::unordered_set<int> limbBones;
-    limbBones.insert(cutBoneIndex);
-
-    // Find all descendants
-    int jointCount = skeleton.getJointCount();
-    bool changed = true;
-    while (changed)
-    {
-        changed = false;
-        for (int i = 0; i < jointCount; ++i)
-        {
-            if (limbBones.count(i))
-                continue;
-
-            int parent = skeleton.m_joints[static_cast<size_t>(i)].parentIndex;
-            if (parent >= 0 && limbBones.count(parent))
-            {
-                limbBones.insert(i);
-                changed = true;
-            }
-        }
-    }
+    const int jointCount = skeleton.getJointCount();
+    const std::vector<bool> limbBones = severedJoints(skeleton, cutBoneIndex);
 
     // Classify each vertex based on bone weight dominance
     for (size_t vi = 0; vi < vertices.size(); ++vi)
@@ -339,7 +448,7 @@ void Dismemberment::classifyVertices(
             if (boneIdx < 0 || boneIdx >= jointCount)
                 continue;
 
-            if (limbBones.count(boneIdx))
+            if (limbBones[static_cast<size_t>(boneIdx)])
             {
                 limbWeight += weight;
             }
@@ -472,6 +581,9 @@ void Dismemberment::generateCapMesh(
     Vertex centerVert;
     centerVert.position = center;
     centerVert.normal = normal;
+    centerVert.tangent = tangent;
+    centerVert.bitangent = bitangent;
+    centerVert.color = glm::vec3(1.0f);
     centerVert.texCoord = glm::vec2(0.5f, 0.5f);
     centerVert.boneIds = glm::ivec4(boneIndex, 0, 0, 0);
     centerVert.boneWeights = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
@@ -483,6 +595,9 @@ void Dismemberment::generateCapMesh(
         Vertex v;
         v.position = p;
         v.normal = normal;
+        v.tangent = tangent;
+        v.bitangent = bitangent;
+        v.color = glm::vec3(1.0f);
         // UV from planar projection
         glm::vec3 d = p - center;
         v.texCoord = glm::vec2(glm::dot(d, tangent), glm::dot(d, bitangent));

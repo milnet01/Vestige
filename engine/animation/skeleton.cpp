@@ -128,10 +128,30 @@ void decomposeJointTransform(const glm::mat4& transform, glm::vec3& translation,
         scale.x = -scale.x;
     }
 
-    const auto safe = [](float s) { return std::abs(s) > 1e-8f ? s : 1e-8f; };
-    rotation = glm::normalize(glm::quat_cast(glm::mat3(axisX / safe(scale.x),
-                                                       axisY / safe(scale.y),
-                                                       axisZ / safe(scale.z))));
+    // An axis scaled to nothing (a joint shrunk to hide it) has no direction of
+    // its own: the other two give it. With two such axes there is no turn left.
+    constexpr float LEAST_SCALE = 1e-8f;
+    glm::mat3 turn(1.0f);
+    int flatAxis = -1;
+    int flatCount = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        if (std::abs(scale[i]) > LEAST_SCALE)
+        {
+            turn[i] = glm::vec3(transform[i]) / scale[i];
+        }
+        else
+        {
+            flatAxis = i;
+            ++flatCount;
+        }
+    }
+    if (flatCount == 1)
+    {
+        turn[flatAxis] = glm::cross(turn[(flatAxis + 1) % 3], turn[(flatAxis + 2) % 3]);
+    }
+    rotation = flatCount <= 1 ? glm::normalize(glm::quat_cast(turn))
+                              : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 }
 
 glm::quat jointRotation(const glm::mat4& transform)

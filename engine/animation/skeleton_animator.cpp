@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace Vestige
 {
@@ -201,11 +202,7 @@ void SkeletonAnimator::update(float deltaTime)
     // Snapshot last frame's pose as "previous" (for animated motion vectors) — ABOVE the
     // early-return guard, so it runs even on the paused/stopped path. m_boneMatrices still
     // holds last frame's uploaded pose at this point; copy it before this frame recomputes.
-    if (m_prevPoseValid)
-    {
-        m_prevBoneMatrices = m_boneMatrices;
-        m_prevMorphWeights = m_morphWeights;
-    }
+    keepPreviousPose();
 
     if (!m_playing || m_paused || m_activeClipIndex < 0 || !m_skeleton)
     {
@@ -213,12 +210,7 @@ void SkeletonAnimator::update(float deltaTime)
         m_rootMotionDeltaPos = glm::vec3(0.0f);
         m_rootMotionDeltaRot = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
         // Seed prev = current so the frozen pose yields zero motion (prev == current).
-        if (!m_prevPoseValid)
-        {
-            m_prevBoneMatrices = m_boneMatrices;
-            m_prevMorphWeights = m_morphWeights;
-            m_prevPoseValid = true;
-        }
+        seedPreviousPose();
         return;
     }
 
@@ -304,23 +296,94 @@ void SkeletonAnimator::update(float deltaTime)
 
     computeBoneMatrices();
 
-    // IK corrects the sampled pose, then the bone matrices are rebuilt from it.
-    if (Entity* owner = getOwner())
-    {
-        const IKComponent* ik = owner->getComponent<IKComponent>();
-        if (ik && ik->isEnabled() && ik->apply(*this))
-        {
-            computeBoneMatrices();
-        }
-    }
+    applyIk();
 
     // First update with a real pose: seed prev = current so frame 1 has zero pose motion.
+    seedPreviousPose();
+}
+
+void SkeletonAnimator::keepPreviousPose()
+{
+    if (m_prevPoseValid)
+    {
+        m_prevBoneMatrices = m_boneMatrices;
+        m_prevMorphWeights = m_morphWeights;
+    }
+}
+
+void SkeletonAnimator::seedPreviousPose()
+{
     if (!m_prevPoseValid)
     {
         m_prevBoneMatrices = m_boneMatrices;
         m_prevMorphWeights = m_morphWeights;
         m_prevPoseValid = true;
     }
+}
+
+void SkeletonAnimator::applyIk()
+{
+    // IK corrects the sampled pose, then the bone matrices are rebuilt from it.
+    Entity* owner = getOwner();
+    const IKComponent* ik = owner ? owner->getComponent<IKComponent>() : nullptr;
+    if (ik && ik->isEnabled() && ik->apply(*this))
+    {
+        computeBoneMatrices();
+    }
+}
+
+void SkeletonAnimator::updateInEditor(float /*deltaTime*/)
+{
+    const Entity* owner = getOwner();
+    const IKComponent* ik = owner ? owner->getComponent<IKComponent>() : nullptr;
+    const bool hasPose = m_skeleton && m_activeClipIndex >= 0;
+    const bool bends = hasPose && ik && ik->isEnabled() && ik->weight > 0.0f;
+    if (!bends && !m_ikHeld)
+    {
+        // The pose is still, so last frame's equals this one's: the previous-
+        // pose getters return the current pose while this is false.
+        m_prevPoseValid = false;
+        return;
+    }
+    // From the clip's own pose each frame, or a part weight would bend further
+    // and further. Once more after the IK is gone, to straighten up.
+    keepPreviousPose();
+    if (hasPose)
+    {
+        resetToBindPose();
+        sampleHeldPose();
+        applyIk();
+    }
+    seedPreviousPose();
+    m_ikHeld = bends;
+}
+
+void SkeletonAnimator::applyPose()
+{
+    if (!m_skeleton)
+    {
+        return;
+    }
+    initializeBuffers();
+    if (m_activeClipIndex < 0)
+    {
+        // No clip: the mesh as modelled, as an animator never updated shows it.
+        std::fill(m_boneMatrices.begin(), m_boneMatrices.end(), glm::mat4(1.0f));
+        return;
+    }
+    sampleHeldPose();
+}
+
+void SkeletonAnimator::sampleHeldPose()
+{
+    advanceAndSample(m_activeClipIndex, m_currentTime, 0.0f, m_speed, m_looping,
+                     m_localTranslations, m_localRotations, m_localScales);
+    // As update() shows it, root motion taken out; the next update() starts
+    // its own baseline.
+    m_rootMotionInitialized = false;
+    extractRootMotion(glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    m_rootMotionInitialized = false;
+    computeBoneMatrices();
 }
 
 // ---------------------------------------------------------------------------
@@ -438,8 +501,12 @@ void SkeletonAnimator::initializeBuffers()
     m_sourceRotations.resize(count);
     m_sourceScales.resize(count);
 
-    // Initialize from bind pose
-    for (size_t i = 0; i < count; ++i)
+    resetToBindPose();
+}
+
+void SkeletonAnimator::resetToBindPose()
+{
+    for (size_t i = 0; i < m_localTranslations.size(); ++i)
     {
         // quat_cast of a scaled or reflected matrix is not its rotation.
         decomposeJointTransform(m_skeleton->m_joints[i].localBindTransform,
@@ -496,6 +563,9 @@ void SkeletonAnimator::computeBoneMatrices()
 std::unique_ptr<Component> SkeletonAnimator::clone() const
 {
     auto copy = std::make_unique<SkeletonAnimator>();
+    copy->m_addedForWeights = m_addedForWeights;
+    copy->m_modelPath = m_modelPath;
+    copy->m_missingClip = m_missingClip;
     copy->m_skeleton = m_skeleton;
     copy->m_clips = m_clips;
     copy->m_activeClipIndex = m_activeClipIndex;
@@ -512,9 +582,98 @@ std::unique_ptr<Component> SkeletonAnimator::clone() const
     if (m_skeleton)
     {
         copy->initializeBuffers();
+        copy->applyPose();  // a copy made in Edit mode is not updated
     }
 
     return copy;
+}
+
+// ---------------------------------------------------------------------------
+// Model and playback settings (3D_E-1425)
+// ---------------------------------------------------------------------------
+void SkeletonAnimator::setModel(std::string assetPath, std::shared_ptr<Skeleton> skeleton,
+                                std::vector<std::shared_ptr<AnimationClip>> clips)
+{
+    stop();
+    m_modelPath = std::move(assetPath);
+    m_clips.clear();
+    for (auto& clip : clips)
+    {
+        addClip(std::move(clip));
+    }
+    setSkeleton(std::move(skeleton));
+}
+
+int SkeletonAnimator::findClip(const std::string& name, int index) const
+{
+    const int count = static_cast<int>(m_clips.size());
+    if (index >= 0 && index < count && m_clips[static_cast<size_t>(index)]->getName() == name)
+    {
+        return index;
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        if (m_clips[static_cast<size_t>(i)]->getName() == name)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+AnimatorPlayback SkeletonAnimator::getPlayback() const
+{
+    AnimatorPlayback playback;
+    if (m_missingClip)
+    {
+        playback = *m_missingClip;
+    }
+    else
+    {
+        if (m_activeClipIndex >= 0)
+        {
+            playback.clip = m_clips[static_cast<size_t>(m_activeClipIndex)]->getName();
+            playback.clipIndex = m_activeClipIndex;
+        }
+        playback.time = m_currentTime;
+        playback.playing = m_playing;
+        playback.paused = m_paused;
+    }
+    playback.speed = m_speed;
+    playback.looping = m_looping;
+    playback.rootMotionMode = m_rootMotionMode;
+    playback.rootMotionBone = m_rootMotionBone;
+    return playback;
+}
+
+void SkeletonAnimator::setPlayback(const AnimatorPlayback& playback)
+{
+    stop();
+    m_speed = playback.speed;
+    m_looping = playback.looping;
+    m_paused = playback.paused;
+    m_rootMotionMode = playback.rootMotionMode;
+    m_rootMotionBone = playback.rootMotionBone;
+    // The old clip's shapes are not this one's; what drives a face sizes the
+    // list again.
+    m_morphWeights.clear();
+    m_prevMorphWeights.clear();
+
+    if (!playback.clip.empty())
+    {
+        const int index = findClip(playback.clip, playback.clipIndex);
+        if (index < 0)
+        {
+            m_missingClip = playback;
+        }
+        else
+        {
+            m_activeClipIndex = index;
+            m_currentTime = playback.time;
+            m_playing = playback.playing;
+        }
+    }
+    applyPose();
 }
 
 // ---------------------------------------------------------------------------
@@ -594,6 +753,7 @@ void SkeletonAnimator::playIndex(int index)
     {
         return;
     }
+    m_missingClip.reset();
     m_activeClipIndex = index;
     m_currentTime = 0.0f;
     m_playing = true;
@@ -604,6 +764,7 @@ void SkeletonAnimator::playIndex(int index)
 
 void SkeletonAnimator::stop()
 {
+    m_missingClip.reset();
     m_playing = false;
     m_currentTime = 0.0f;
     m_activeClipIndex = -1;

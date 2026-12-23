@@ -54,13 +54,11 @@ Entity* Model::instantiate(Scene& scene, Entity* parent, const std::string& name
     if (m_skeleton && !m_animationClips.empty())
     {
         auto* animator = root->addComponent<SkeletonAnimator>();
-        animator->setSkeleton(m_skeleton);
-        for (const auto& clip : m_animationClips)
-        {
-            animator->addClip(clip);
-        }
-        // Auto-play the first clip
-        animator->play(m_animationClips[0]->getName());
+        animator->setModel(m_assetPath, m_skeleton, m_animationClips);
+        // Auto-play the first clip. It starts with the scene, so pose it now
+        // for Edit mode.
+        animator->playIndex(0);
+        animator->applyPose();
         Logger::info("Attached SkeletonAnimator with "
             + std::to_string(m_animationClips.size()) + " clip(s) to '" + name + "'");
     }

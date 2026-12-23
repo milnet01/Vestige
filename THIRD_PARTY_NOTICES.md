@@ -133,6 +133,11 @@ Source: <https://github.com/KhronosGroup/glTF-Sample-Assets>
 - **`RiggedFigure.glb`** — © 2017 Cesium. Licensed under
   **CC-BY 4.0 International**.
 
+### Ragdoll demo character — `assets/models/bonedry_biped.glb`
+
+- **BoneDry sample biped** — Copyright (c) 2026 wrong-nebula. Licensed under
+  the **MIT License**.
+
 ### Nature props — `assets/models/nature/`
 
 Source: <https://kenney.nl/assets/nature-kit> (Nature Kit 2.1)

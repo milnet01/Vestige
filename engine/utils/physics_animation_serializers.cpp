@@ -2,15 +2,22 @@
 // SPDX-License-Identifier: MIT
 
 /// @file physics_animation_serializers.cpp
-/// @brief JSON read/write for RigidBody, Joint, Breakable, IK, AnimationStateMachine,
-///        Interactable and Freezable components.
+/// @brief JSON read/write for RigidBody, Joint, Breakable, Ragdoll, Dismemberable,
+///        IK, SkeletonAnimator, AnimationStateMachine, Interactable and
+///        Freezable components.
 #include "utils/physics_animation_serializers.h"
 
 #include "animation/animation_state_machine_component.h"
 #include "animation/ik_component.h"
+#include "animation/skeleton_animator.h"
+#include "core/logger.h"
 #include "physics/breakable_component.h"
+#include "physics/dismemberable_component.h"
 #include "physics/joint_component.h"
+#include "physics/ragdoll_component.h"
 #include "physics/rigid_body.h"
+#include "resource/model.h"
+#include "resource/resource_manager.h"
 #include "scene/entity.h"
 #include "scene/freezable_component.h"
 #include "scene/interactable_component.h"
@@ -18,6 +25,7 @@
 #include "utils/json_number.h"
 #include "utils/json_string.h"
 #include "utils/material_json.h"
+#include "utils/path_sandbox.h"
 #include "renderer/material.h"
 
 #include <nlohmann/json.hpp>
@@ -154,6 +162,20 @@ json writeBreakable(const BreakableComponent& c, const ResourceManager& resource
     return j;
 }
 
+/// The material of cut faces; null when the object's own is used.
+std::shared_ptr<Material> readInsideMaterial(const json& j, ResourceManager& resources)
+{
+    const auto it = j.find("insideMaterial");
+    if (it == j.end() || !it->is_object())
+    {
+        return nullptr;
+    }
+    auto material = std::make_shared<Material>();
+    material->name = "Inside";
+    MaterialJson::apply(*it, *material, resources, MaterialJson::TexturePaths::SandboxedRelative);
+    return material;
+}
+
 void readBreakable(const json& j, Entity& e, ResourceManager& resources)
 {
     auto* c = e.addComponent<BreakableComponent>();
@@ -167,13 +189,73 @@ void readBreakable(const json& j, Entity& e, ResourceManager& resources)
     c->fragmentMassDensity = std::clamp(
         JsonNumber::valueOr(j, "fragmentMassDensity", c->fragmentMassDensity),
         BreakableComponent::MIN_DENSITY, BreakableComponent::MAX_DENSITY);
-    if (const auto it = j.find("insideMaterial"); it != j.end() && it->is_object())
+    c->insideMaterial = readInsideMaterial(j, resources);
+}
+
+/// A number kept within a range. One of the wrong type keeps the fallback,
+/// where JsonNumber::valueOr would throw.
+float readClamped(const json& j, const char* key, float fallback, float low, float high)
+{
+    const auto it = j.find(key);
+    float value = fallback;
+    return it != j.end() && JsonNumber::toFloat(*it, value) ? std::clamp(value, low, high)
+                                                            : fallback;
+}
+
+// --- Ragdoll ---
+json writeRagdoll(const RagdollComponent& c)
+{
+    return {
+        {"knockdownImpulse", c.knockdownImpulse},
+        {"bodyMass", c.bodyMass},
+        {"stiffness", c.stiffness},
+        {"getsUp", c.getsUp},
+        {"getUpDelay", c.getUpDelay},
+        {"getUpTime", c.getUpTime}
+    };
+}
+
+void readRagdoll(const json& j, Entity& e, ResourceManager&)
+{
+    using C = RagdollComponent;
+    auto* c = e.addComponent<C>();
+    c->knockdownImpulse =
+        readClamped(j, "knockdownImpulse", c->knockdownImpulse, 0.0f, C::MAX_KNOCKDOWN_IMPULSE);
+    c->bodyMass = readClamped(j, "bodyMass", c->bodyMass, C::MIN_MASS, C::MAX_MASS);
+    c->stiffness = readClamped(j, "stiffness", c->stiffness, 0.0f, 1.0f);
+    c->getUpDelay = readClamped(j, "getUpDelay", c->getUpDelay, 0.0f, C::MAX_SECONDS);
+    c->getUpTime = readClamped(j, "getUpTime", c->getUpTime, 0.0f, C::MAX_SECONDS);
+    if (const auto it = j.find("getsUp"); it != j.end() && it->is_boolean())
     {
-        c->insideMaterial = std::make_shared<Material>();
-        c->insideMaterial->name = "Inside";
-        MaterialJson::apply(*it, *c->insideMaterial, resources,
-                            MaterialJson::TexturePaths::SandboxedRelative);
+        c->getsUp = it->get<bool>();
     }
+}
+
+// --- Dismemberable ---
+json writeDismemberable(const DismemberableComponent& c, const ResourceManager& resources)
+{
+    json j = {
+        {"toughness", c.toughness},
+        {"minimumImpulse", c.minimumImpulse},
+        {"limbLifetime", c.limbLifetime}
+    };
+    if (c.insideMaterial)
+    {
+        j["insideMaterial"] = MaterialJson::toJson(*c.insideMaterial, resources);
+    }
+    return j;
+}
+
+void readDismemberable(const json& j, Entity& e, ResourceManager& resources)
+{
+    using C = DismemberableComponent;
+    auto* c = e.addComponent<C>();
+    c->toughness = readClamped(j, "toughness", c->toughness, C::MIN_TOUGHNESS, C::MAX_TOUGHNESS);
+    c->minimumImpulse =
+        readClamped(j, "minimumImpulse", c->minimumImpulse, 0.0f, C::MAX_IMPULSE);
+    c->limbLifetime =
+        readClamped(j, "limbLifetime", c->limbLifetime, C::MIN_LIFETIME, C::MAX_LIFETIME);
+    c->insideMaterial = readInsideMaterial(j, resources);
 }
 
 // --- IK ---
@@ -204,6 +286,83 @@ void readIK(const json& j, Entity& e, ResourceManager&)
     c->poleVector = readVec3(j, "poleVector", glm::vec3(0.0f, 0.0f, 1.0f));
     c->maxAngleDeg = std::clamp(JsonNumber::valueOr(j, "maxAngleDeg", 90.0f), 0.0f, 180.0f);
     c->weight = std::clamp(JsonNumber::valueOr(j, "weight", 1.0f), 0.0f, 1.0f);
+}
+
+// --- SkeletonAnimator (3D_E-1425): its model by path, its clip by name ---
+json writeAnimator(const SkeletonAnimator& c)
+{
+    if (c.isWeightCarrier())
+    {
+        return nullptr;  // not saved: the face system adds it again
+    }
+    const AnimatorPlayback p = c.getPlayback();
+    return {
+        {"model", c.getModelPath()},
+        {"clip", p.clip},
+        {"clipIndex", p.clipIndex},
+        {"time", p.time},
+        {"speed", p.speed},
+        {"looping", p.looping},
+        {"playing", p.playing},
+        {"paused", p.paused},
+        {"rootMotion", static_cast<int>(p.rootMotionMode)},
+        {"rootMotionBone", p.rootMotionBone}
+    };
+}
+
+void readAnimator(const json& j, Entity& e, ResourceManager& resources)
+{
+    // As readClamped() does, a value of the wrong type keeps its default.
+    const auto integer = [&j](const char* key, int fallback, int low, int high)
+    {
+        const auto it = j.find(key);
+        int value = fallback;
+        return it != j.end() && JsonNumber::toInt(*it, value) ? std::clamp(value, low, high)
+                                                              : fallback;
+    };
+    const auto flag = [&j](const char* key, bool fallback)
+    {
+        const auto it = j.find(key);
+        return it != j.end() && it->is_boolean() ? it->get<bool>() : fallback;
+    };
+    constexpr float kMaxSpeed = 100.0f;
+    constexpr float kMaxSeconds = 86400.0f;
+    constexpr int kMaxClipIndex = 65535;
+
+    auto* c = e.addComponent<SkeletonAnimator>();
+    std::string path = JsonString::valueOr(j, "model", "");
+    if (!PathSandbox::isSafeRelativeAsset(path))
+    {
+        Logger::warning("scene: unsafe path rejected for model: " + path);
+        path.clear();
+    }
+    if (const auto model = path.empty() ? nullptr : resources.loadModel(path))
+    {
+        c->setModel(path, model->m_skeleton, model->m_animationClips);
+    }
+    else
+    {
+        c->setModel(path, nullptr, {});
+    }
+
+    AnimatorPlayback p;
+    p.clip = JsonString::valueOr(j, "clip", p.clip);
+    p.clipIndex = integer("clipIndex", p.clipIndex, -1, kMaxClipIndex);
+    p.time = readClamped(j, "time", p.time, 0.0f, kMaxSeconds);
+    p.speed = readClamped(j, "speed", p.speed, -kMaxSpeed, kMaxSpeed);
+    p.looping = flag("looping", p.looping);
+    p.playing = flag("playing", p.playing);
+    p.paused = flag("paused", p.paused);
+    p.rootMotionMode = static_cast<RootMotionMode>(
+        integer("rootMotion", static_cast<int>(p.rootMotionMode), 0,
+                static_cast<int>(RootMotionMode::APPLY_TO_TRANSFORM)));
+    p.rootMotionBone = integer("rootMotionBone", p.rootMotionBone, 0, Skeleton::MAX_JOINTS - 1);
+    c->setPlayback(p);
+    if (!p.clip.empty() && c->getActiveClipIndex() < 0)
+    {
+        Logger::warning("scene: entity '" + e.getName() + "': model '" + path
+                        + "' has no clip '" + p.clip + "'; nothing plays");
+    }
 }
 
 // --- Animation state machine (states and transitions without conditions) ---
@@ -339,7 +498,18 @@ void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry)
         },
         readBreakable
     });
+    add<RagdollComponent>(registry, "Ragdoll", writeRagdoll, readRagdoll);
+    registry.registerEntry({
+        "Dismemberable",
+        [](const Entity& e, const ResourceManager& resources) -> json
+        {
+            const auto* c = e.getComponent<DismemberableComponent>();
+            return c ? writeDismemberable(*c, resources) : json();
+        },
+        readDismemberable
+    });
     add<IKComponent>(registry, "IK", writeIK, readIK);
+    add<SkeletonAnimator>(registry, "SkeletonAnimator", writeAnimator, readAnimator);
     add<AnimationStateMachineComponent>(registry, "AnimationStateMachine",
                                         writeStateMachine, readStateMachine);
     add<InteractableComponent>(registry, "Interactable", writeInteractable, readInteractable);

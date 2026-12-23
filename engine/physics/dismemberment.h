@@ -5,7 +5,7 @@
 /// @brief Runtime mesh splitting and dismemberment system.
 #pragma once
 
-#include "experimental/physics/dismemberment_zones.h"
+#include "physics/dismemberment_zones.h"
 #include "renderer/mesh.h"
 
 #include <glm/glm.hpp>
@@ -19,7 +19,9 @@ namespace Vestige
 /// @brief Result of splitting a skinned mesh at a bone boundary.
 struct SplitResult
 {
-    // Body side (stays attached)
+    // Body side (stays attached). Nothing here follows the severed bone or the
+    // bones below it: weights on those are moved to the joint the limb hung
+    // from, so the stump stays put when they move.
     std::vector<Vertex> bodyVertices;
     std::vector<uint32_t> bodyIndices;
 
@@ -47,8 +49,9 @@ struct SplitResult
 /// @brief Performs runtime mesh splitting for dismemberment.
 ///
 /// The cut plane splits the limb: the vertices the weights give the limb, and
-/// those skinned to the joint it hangs from that join it past the plane. A
-/// triangle that straddles the cut is split at the plane (pieces of no area are
+/// those skinned to the joint it hangs from that join it past the plane, no
+/// further from the limb's line than the limb is thick (so an arm takes no
+/// chest along). A triangle that straddles the cut is split at the plane (pieces of no area are
 /// dropped), and a cap closes each side's cross-section. Limit: where a body
 /// vertex that cannot join the limb lies past the plane next to a limb vertex,
 /// the cut on that edge snaps to the body vertex.

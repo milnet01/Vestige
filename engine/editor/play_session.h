@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// @file play_session.h
-/// @brief Pauses physics in Edit mode and restores the scene after Play
-///        (3D_E-1367).
+/// @brief Pauses physics and animation in Edit mode and restores the scene
+///        after Play (3D_E-1367).
 #pragma once
 
 #include "core/scene_playback_gate.h"
@@ -23,8 +23,8 @@ class ResourceManager;
 class SceneManager;
 
 /// @brief Follows ScenePlaybackChangedEvent: entering Play copies the active
-///        scene and resumes physics; leaving it pauses physics and puts the
-///        copy back. The engine makes one only when it has an editor.
+///        scene and resumes physics and animation; leaving it pauses both and
+///        puts the copy back. The engine makes one only when it has an editor.
 class PlaySession
 {
 public:

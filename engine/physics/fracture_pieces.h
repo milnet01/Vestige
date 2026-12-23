@@ -71,6 +71,12 @@ struct FracturePieces
 ///        coordinates in metres.
 FracturePieces cutIntoPieces(const FractureSource& source);
 
+/// @brief Leaves at most MAX_HULL_CORNERS corners: those that stick out furthest
+///        in directions spread evenly over a sphere. A piece of a finely divided
+///        sphere has hundreds, and the physics engine builds the hull in the
+///        frame of the break.
+void thinHull(std::vector<glm::vec3>& hull);
+
 /// @brief The random seed for cutting a mesh: a hash of its corners, the same
 ///        on every platform.
 std::uint32_t fractureSeed(const std::vector<glm::vec3>& positions);

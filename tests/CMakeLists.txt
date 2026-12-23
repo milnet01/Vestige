@@ -148,6 +148,8 @@ add_executable(vestige_tests
     test_audio_no_scene_ducking.cpp
     test_scene_playback_edit_silence.cpp
     test_play_snapshot.cpp
+    test_animated_model_save.cpp
+    test_entity_references.cpp
     test_audio_source_gone.cpp
     test_audio_clip_prefetch.cpp
     test_audio_source_reuse.cpp
@@ -234,6 +236,9 @@ add_executable(vestige_tests
     test_job_system.cpp
     test_domain_systems.cpp
     test_destruction_system.cpp
+    test_ragdoll_rigs.cpp
+    test_ragdoll_system.cpp
+    test_dismemberment_system.cpp
     test_editor_viewers.cpp
     test_navigation_panel.cpp
     test_nav_mesh_query.cpp

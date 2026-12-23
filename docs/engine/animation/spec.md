@@ -34,7 +34,8 @@ Motion matching has no production caller and lives in `engine/experimental/anima
 | `AnimationSampler` (free functions) — interpolate one channel at one time | Long-running clip authoring tools — N/A |
 | `SkeletonAnimator` (`Component`) — playback, crossfade blend, root motion, morph weight sampling | Skin deformation in vertex shader — `assets/shaders/scene.vert` + `engine/renderer` |
 | `AnimationStateMachine` — data-driven states + parameterised transitions driving a `SkeletonAnimator` | Visual state-graph editor UI — not yet built |
-| `IK solvers` — analytic two-bone, look-at, foot IK | Procedural ragdoll, hand-on-prop attachment — `engine/experimental/physics/ragdoll.*` |
+| `IK solvers` — analytic two-bone, look-at, foot IK | Ragdolls — `engine/physics/ragdoll_component.h`; hand-on-prop attachment — not yet built |
+| `skeleton_pose.h` — bind poses and pose blending; `findHumanoidRig` — a humanoid's parts, up and front from its joint names and places | Retargeting a clip to another skeleton — not yet built |
 | `MorphTargetData` + `blendMorphPositions` / `blendMorphNormals` (CPU spec) | GPU morph SSBO upload + vertex-shader blending — `engine/renderer/mesh.{h,cpp}` (binding 3) |
 | `Tween`, `TweenManager` (`Component`) — float / vec3 / vec4 / quat property animation with easing + events | Animation-curve editor — N/A |
 | `EaseType` + Penner easings + `CubicBezierEase` (CSS-style control points) | Spline curve types beyond cubic bezier — `engine/utils/spline.h` |
@@ -86,7 +87,7 @@ Motion matching has no production caller and lives in `engine/experimental/anima
    SpriteAnimation ─── owned by ──▶ SpriteComponent ─── SpriteSystem renders frame name
 
    IK solvers (free functions) ─── caller passes in joint state, gets corrected local rots ──▶
-       caller writes back into SkeletonAnimator local pose (no built-in IK loop yet)
+       caller writes back into SkeletonAnimator local pose (IKComponent does it)
 ```
 
 Key abstractions:
@@ -328,7 +329,7 @@ public:
 - **`Tween` is move-only.** `TweenManager::add` takes by value (move-construction), returns a reference into its internal vector. The reference can dangle if more tweens are added subsequently and the vector reallocates — chain configuration calls in one statement (`mgr.add(t).setDelay(0.5f).onComplete(...)`).
 - **`evaluateEasing` for `EASE_*_ELASTIC` / `EASE_*_BACK` deliberately overshoots [0,1].** Callers that animate a clamped-range target must clamp themselves.
 - **`SpriteAnimation::play(name)` always resets to the first frame**, even if `name` is the currently-playing clip — call `isPlayingClip(name)` first if you want to preserve playback state across identical transitions (e.g. running into a transition that re-asserts "run").
-- **IK solvers are stateless and analytic.** They do not mutate the input request; they return a result struct. Caller wires the corrected `localRot` back into `SkeletonAnimator::m_localRotations` itself — there is no built-in `applyIK` step in the animator's update loop.
+- **IK solvers are stateless and analytic.** They do not mutate the input request; they return a result struct. `IKComponent::apply` writes the corrected rotations of a two-bone or look-at solve back into the animator, which calls it after sampling a pose; any other caller does so itself.
 
 **Stability:** the facade above is semver-respecting for `v0.x`. `SkeletonAnimator` exposes its pose-buffer members and `m_clips` as public for the loader's convenience (a smell — the renderer reads `getBoneMatrices()` only, but `gltf_loader` mutates `m_clips` via `addClip`); migrating to a friend-class or builder is on the open-questions list. Audit-driven changes since `v0.1.0` (A1 / A2 / A4 / A5) were behaviour-preserving for correct inputs and behaviour-changing for inputs that previously hit the bugs.
 
@@ -340,7 +341,7 @@ public:
 2. `loadAnimations` walks every glTF animation, builds `AnimationChannel`s with timestamps + packed values, calls `AnimationClip::computeDuration()`.
 3. `loadMorphTargets` populates `MorphTargetData`.
 4. The owning `Model` (`engine/resource/model.h`) holds `shared_ptr<Skeleton>` + `vector<shared_ptr<AnimationClip>>` + `MorphTargetData`.
-5. Scene instantiates an entity, attaches a `SkeletonAnimator` component, calls `setSkeleton(skeleton)` → allocates pose buffers from bind pose; `addClip(clip)` for each.
+5. Scene instantiates an entity, attaches a `SkeletonAnimator` component, calls `setModel(assetPath, skeleton, clips)` → allocates pose buffers from bind pose. A saved scene keeps the model's path and the `AnimatorPlayback` (clip, time, speed and the rest), and `setPlayback` poses the skeleton from it on load.
 
 **Per-frame, per `SkeletonAnimator` (`update(dt)`):**
 
@@ -388,7 +389,7 @@ Per CLAUDE.md Rule 7. Animation is a CPU/GPU split: pose evaluation and bone-mat
 
 | Caller thread | Allowed APIs | Locks held |
 |---------------|--------------|------------|
-| **Main thread** | All of `engine/animation`. `Scene::update` walks the component tree on the main thread, calling `Component::update(dt)` on each `SkeletonAnimator` / `TweenManager` / `SpriteAnimation`. State machines and IK solvers are also main-thread. | None — no internal locks. |
+| **Main thread** | All of `engine/animation`. `Scene::update` walks the component tree on the main thread, calling `Component::update(dt)` on each `SkeletonAnimator` / `TweenManager` / `SpriteAnimation`. In the editor's Edit mode it calls `updateInEditor(dt)`, which holds a `SkeletonAnimator` in its pose. An `IKComponent` bends that held pose each frame, so its target, weight and pole vector can be set by eye. State machines and IK solvers are also main-thread. | None — no internal locks. |
 | **Worker threads** | None of `engine/animation` is currently invoked from worker threads. | N/A |
 
 **Main-thread-only by contract.** No internal mutex, no atomic. Animation has no `std::shared_ptr` race because per-instance buffers (`m_local*`, `m_boneMatrices`, `m_morphWeights`) are never read on a thread other than the one running `update`. The shared `Skeleton` and `AnimationClip` are read-only after asset load.
@@ -456,6 +457,7 @@ Per CODING_STANDARDS §11. No exceptions in steady-state.
 | State machine transitions, triggers, exit-time | `tests/test_animation_state_machine.cpp` | Public API contract |
 | Skeleton joint hierarchy + DFS update order (audit A1) | `tests/test_skeleton.cpp` | Public API contract + audit regression |
 | `SkeletonAnimator` playback, crossfade, bone-matrix correctness, shuffled-vs-sorted equivalence | `tests/test_skeleton_animator.cpp` | Public API contract + audit regression |
+| Saving and loading an animated `.glb`, Play then Stop, holding still in Edit mode | `tests/test_animated_model_save.cpp` | 3D_E-1425 |
 | Root motion delta extraction | `tests/test_root_motion.cpp` | Public API contract |
 | IK solvers (two-bone reach + pole vector A4, look-at clamp, foot IK + pelvis offset) | `tests/test_ik_solver.cpp` | Public API contract + audit regression |
 | Morph target CPU blend (positions + normals) | `tests/test_morph_target.cpp` | Public API contract |

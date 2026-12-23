@@ -9,6 +9,7 @@
 
 #include <glm/glm.hpp>
 
+#include <map>
 #include <memory>
 #include <string>
 
@@ -255,6 +256,11 @@ public:
 
     /// @brief Name of this material (for debugging/identification).
     std::string name;
+
+    /// @brief Saved keys of textures that could not be loaded, by the name of
+    ///        their slot in the file. MaterialJson fills and writes them, so
+    ///        saving a scene does not lose a file that is missing today.
+    std::map<std::string, std::string> missingTextures;
 
 private:
     MaterialType m_type;

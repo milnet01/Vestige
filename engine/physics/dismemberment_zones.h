@@ -70,11 +70,25 @@ public:
     /// @brief Resets all zones to full health and unsevered state.
     void reset();
 
-    /// @brief Creates default humanoid dismemberment zones.
-    /// Expects standard bone names (LeftUpperArm, RightUpperArm, LeftUpperLeg, etc.).
+    /// @brief Creates default humanoid dismemberment zones: both arms and legs
+    ///        at each of their joints, and the head. Each cut runs square
+    ///        across the bone, a little way along it, whichever way the rig's
+    ///        joints are turned.
     /// @param skeleton The skeleton to create zones for.
-    /// @return Configured DismembermentZones.
-    static DismembermentZones createHumanoid(const Skeleton& skeleton);
+    /// @param jointTransforms Global transform per joint in the bind pose.
+    /// @return No zones for a skeleton findHumanoidRig() does not recognise.
+    static DismembermentZones createHumanoid(const Skeleton& skeleton,
+                                             const std::vector<glm::mat4>& jointTransforms);
+
+    /// @brief A cut square across a joint's bone, a little way along it. The
+    ///        bone runs to @a boneEnd, given in the space of @a jointTransform.
+    static DismembermentZone cutAcrossBone(int boneIndex, const glm::mat4& jointTransform,
+                                           const glm::vec3& boneEnd);
+
+    /// @brief The same for any joint of any skeleton: its bone runs to its
+    ///        furthest child, or on from its parent's when it has none.
+    static DismembermentZone cutAtJoint(const Skeleton& skeleton,
+                                        const std::vector<glm::mat4>& jointTransforms, int joint);
 
 private:
     /// @brief Recursively severs child zones.

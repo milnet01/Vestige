@@ -68,7 +68,7 @@ Key abstractions:
 | `loadTexture(path, linear)` | method | Sandbox-validate → cache-lookup → `Texture::loadFromFile` → cache. Cache key includes `:srgb`/`:linear`. `engine/resource/resource_manager.cpp:40` |
 | `loadMesh(path)` / `loadModel(path)` | method | Same shape as `loadTexture`, dispatches to OBJ / glTF loader. `engine/resource/resource_manager.cpp:84,220` |
 | `getCubeMesh` / `getPlaneMesh` / `getSphereMesh` / `getCylinderMesh` / `getConeMesh` / `getWedgeMesh` | method | Procedural built-ins keyed by `__builtin_<shape>[_<params>]`. `engine/resource/resource_manager.cpp:112+` |
-| `findMeshKey` / `findTexturePath` / `getMeshByKey` | method | Reverse-lookup for `engine/scene/scene_serializer` (round-trip preservation of built-in vs. file-loaded primitives). `engine/resource/resource_manager.cpp:249,261,356` |
+| `findMeshKey` / `findTexturePath` / `getMeshByKey` / `getTextureByKey` | method | Reverse-lookup for `engine/scene/scene_serializer` (round-trip preservation of built-in vs. file-loaded primitives). `engine/resource/resource_manager.cpp:249,261,356` |
 | `setSandboxRoots` / `getSandboxRoots` / `validatePath` | method | Path-allow-list enforcement; `validatePath` is the choke-point every public load runs through. `engine/resource/resource_manager.cpp:21,26` |
 | `Model` | class | glTF scene-graph container — primitives + nodes + materials + textures + skeleton + animation clips; `instantiate(Scene&, parent, name)` walks the node tree to materialise entities. `engine/resource/model.h:65` |
 | `ModelNode` | struct | One glTF node — TRS (translation/rotation/scale) decomposition or direct matrix; child + primitive indices. `engine/resource/model.h:39` |
@@ -110,6 +110,8 @@ std::shared_ptr<Model>     loadModel(const std::string& path);  // .gltf / .glb
 std::string                findMeshKey(const std::shared_ptr<Mesh>& mesh) const;
 std::shared_ptr<Mesh>      getMeshByKey(const std::string& key);
 std::string                findTexturePath(const std::shared_ptr<Texture>& tex) const;
+std::shared_ptr<Texture>   getTextureByKey(const std::string& key, bool linear = false);
+// A mesh or image inside a model has the key "models/fox.glb#2".
 ```
 
 ```cpp
@@ -130,7 +132,7 @@ AABB                       Model::getBounds() const;
 - **Cache key ≠ canonical path** — known §32 violation. `loadTexture` keys on the *original* `filePath` argument plus `:srgb` / `:linear`. Two callers that pass `models/foo.glb` and `models/./foo.glb` produce two cache entries (sandbox canonicalisation only feeds `Texture::loadFromFile`). CODING_STANDARDS §32 mandates `path::lexically_normal()` for asset-registry keys; current behaviour does not yet comply. Tracked as Open Q4 — fix is a one-line `lexically_normal()` call before the cache lookup, deferred until a callsite actually trips on the duplication.
 - **`loadTexture` never returns `nullptr`.** Sandbox rejection or load failure both fall back to `getDefaultTexture()` (solid white). `loadMesh` and `loadModel` *do* return `nullptr` on failure — caller must check.
 - **`getDefaultTexture()` is lazy.** First call creates the white 1x1; subsequent calls return the cached shared_ptr. The texture is created with a live GL context — calling it from a no-context test environment (e.g. `tests/test_resource_manager_sandbox.cpp`) returns a `Texture` whose GPU handle is 0; that's fine for the tests' purposes.
-- **`loadModel` recursively re-enters `ResourceManager`.** `GltfLoader::load(path, *this)` calls back into `loadTexture` for embedded base-color / normal / metallic-roughness maps and `createMaterial` for each glTF material — sharing the same cache so two models that reference the same texture upload it once.
+- **`loadModel` recursively re-enters `ResourceManager`.** `GltfLoader::load(path, *this)` calls back into `loadTexture` for the image files the model names — sharing the same cache so two models that reference the same texture upload it once. The model's materials are its own: they are made straight into the `Model`, not through `createMaterial`.
 - **Sandbox empty = disabled.** Default `m_sandboxRoots` is empty → `validatePath` returns the input unchanged. Production wires `[install_root, project_root, asset_library_root]` from `Engine::initialize`. Tests typically leave it empty.
 - **`clearAll` is idempotent** — safe to call from `Engine::shutdown` regardless of state. It does *not* explicitly release GPU handles; the `~Texture` / `~Mesh` destructors do, triggered when the last `shared_ptr` drops. Caller responsibility: drop scene references before calling `clearAll`.
 - **`Model::instantiate` is `const`** — instantiating multiple times into different scenes shares the same GPU resources (meshes, materials, textures). Per-instance state (transforms, animation playback) lives on the `Entity`s the call creates, never on `Model`.
@@ -153,7 +155,7 @@ AABB                       Model::getBounds() const;
 
 1. Caller → `loadModel("assets/models/CesiumMan.glb")`.
 2. Cache check + sandbox validate (as above).
-3. `GltfLoader::load(safePath, *this)` parses the glTF, then for every embedded image calls back into `loadTexture` (recursive cache use), and for every material calls `createMaterial`.
+3. `GltfLoader::load(safePath, *this)` parses the glTF, then for every image file it names calls back into `loadTexture` (recursive cache use; an image inside the `.glb` is decoded into the `Model` itself). Each glTF material becomes a `Material` in `Model::m_materials`.
 4. Skeleton + animation clips populated into `Model::m_skeleton` / `m_animationClips`.
 5. `Model` stored in `m_models[filePath]`; returned as `shared_ptr<Model>`.
 6. Caller typically calls `model->instantiate(scene, parent, name)` to materialise entities.

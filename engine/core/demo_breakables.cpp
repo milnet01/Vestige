@@ -5,6 +5,7 @@
 /// @brief Builds the material demo's breakable-objects station.
 #include "core/demo_breakables.h"
 
+#include "core/demo_material.h"
 #include "environment/foliage_manager.h"
 #include "physics/breakable_component.h"
 #include "physics/rigid_body.h"
@@ -25,17 +26,6 @@ namespace
 constexpr float STATION_Z = -10.5f;
 constexpr float GROUND_Y = 0.02f;  ///< The demo's ground plane.
 constexpr float PLINTH_HEIGHT = 0.3f;
-
-std::shared_ptr<Material> plainMaterial(ResourceManager& resources, const std::string& name,
-                                        const glm::vec3& colour, float metallic, float roughness)
-{
-    auto material = resources.createMaterial(name);
-    material->setType(MaterialType::PBR);
-    material->setAlbedo(colour);
-    material->setMetallic(metallic);
-    material->setRoughness(roughness);
-    return material;
-}
 
 /// A mesh with a box body of the same size, standing on @p base.
 Entity* addSolid(Scene& scene, const std::string& name, const std::shared_ptr<Mesh>& mesh,
@@ -70,14 +60,14 @@ void addBreakablesDemo(Scene& scene, ResourceManager& resources, FoliageManager&
 {
     foliage.eraseAllFoliage(glm::vec3(0.0f, 0.0f, STATION_Z), 4.0f);
 
-    const auto stone = plainMaterial(resources, "breakable_stone",
-                                     glm::vec3(0.72f, 0.69f, 0.62f), 0.0f, 0.8f);
-    const auto glaze = plainMaterial(resources, "breakable_glaze",
-                                     glm::vec3(0.10f, 0.28f, 0.45f), 0.0f, 0.2f);
-    const auto clay = plainMaterial(resources, "breakable_clay",
-                                    glm::vec3(0.65f, 0.32f, 0.18f), 0.0f, 0.9f);
-    const auto iron = plainMaterial(resources, "breakable_iron",
-                                    glm::vec3(0.35f, 0.35f, 0.37f), 1.0f, 0.4f);
+    const auto stone = makePlainMaterial(resources, "breakable_stone",
+                                         glm::vec3(0.72f, 0.69f, 0.62f), 0.0f, 0.8f);
+    const auto glaze = makePlainMaterial(resources, "breakable_glaze",
+                                         glm::vec3(0.10f, 0.28f, 0.45f), 0.0f, 0.2f);
+    const auto clay = makePlainMaterial(resources, "breakable_clay",
+                                        glm::vec3(0.65f, 0.32f, 0.18f), 0.0f, 0.9f);
+    const auto iron = makePlainMaterial(resources, "breakable_iron",
+                                        glm::vec3(0.35f, 0.35f, 0.37f), 1.0f, 0.4f);
     const auto cube = resources.getCubeMesh();
     const auto cylinder = resources.getCylinderMesh();
 

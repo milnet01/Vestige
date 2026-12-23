@@ -77,7 +77,8 @@ TEST(PhysicsAnimationComponents, SurviveASaveAndLoad)
     ASSERT_TRUE(AddComponent::addByName("AnimationStateMachine", *e, r));
     e->getComponent<RigidBody>()->motionType = BodyMotionType::DYNAMIC;
     e->getComponent<RigidBody>()->mass = 7.0f;
-    e->getComponent<JointComponent>()->connectedEntityId = 42;
+    e->getComponent<JointComponent>()->connectedEntityId =
+        e->addChild(std::make_unique<Entity>("Other"))->getId();
     e->getComponent<IKComponent>()->endJoint = "hand";
     e->getComponent<AnimationStateMachineComponent>()->states.push_back({"idle", 0, 1.0f, true});
 
@@ -89,7 +90,8 @@ TEST(PhysicsAnimationComponents, SurviveASaveAndLoad)
     EXPECT_EQ(back->getComponent<RigidBody>()->motionType, BodyMotionType::DYNAMIC);
     EXPECT_FLOAT_EQ(back->getComponent<RigidBody>()->mass, 7.0f);
     ASSERT_NE(back->getComponent<JointComponent>(), nullptr);
-    EXPECT_EQ(back->getComponent<JointComponent>()->connectedEntityId, 42u);
+    EXPECT_EQ(back->getComponent<JointComponent>()->connectedEntityId,
+              back->getChildren()[0]->getId());
     ASSERT_NE(back->getComponent<IKComponent>(), nullptr);
     EXPECT_EQ(back->getComponent<IKComponent>()->endJoint, "hand");
     ASSERT_NE(back->getComponent<AnimationStateMachineComponent>(), nullptr);

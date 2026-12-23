@@ -26,7 +26,7 @@
 | `PhysicsWorld` — Jolt `PhysicsSystem` wrapper, factory + filters, fixed-step accumulator update, body create / destroy, raycasts, applyForce / applyImpulse / applyImpulseAtPoint | Per-frame engine main loop / scene graph / event bus — `engine/core/` |
 | `RigidBody` component — entity-attached static / dynamic / kinematic bodies, sync-to-transform, force / impulse helpers, mesh + convex-hull collider build | Mesh / vertex data sources for the colliders — `engine/renderer/mesh.h` (we copy positions out) |
 | `PhysicsCharacterController` — Jolt `CharacterVirtual` capsule, slope / step / floor-stick logic, fly-mode toggle | Camera shake, FOV, mouse-look — `engine/core/first_person_controller.h` (FPC drives input + camera; this controller drives translation) |
-| Constraint API — hinge / fixed / distance / point / slider; per-handle breakable threshold; deterministic `std::map` storage with per-slot generation counter | High-level interactables (doors, levers, ragdolls) — those compose constraints from gameplay code or `engine/experimental/physics/` |
+| Constraint API — hinge / fixed / distance / point / slider; per-handle breakable threshold; deterministic `std::map` storage with per-slot generation counter | High-level interactables (doors, levers) — those compose constraints from gameplay code |
 | Object + broadphase layer system — `STATIC` / `DYNAMIC` / `PLAYER_CHARACTER` / `NPC_CHARACTER` / `TRIGGER` / `NON_COLLIDING` object layers, three-broadphase grouping, `BroadPhaseLayerMapping`, `ObjectLayerPairFilter` | Physics-2D — `engine/physics2d/` (separate subsystem; box2d-style top-down) |
 | `ClothSimulator` (CPU XPBD) + `GpuClothSimulator` (GPU compute) sharing `IClothSolverBackend`; `chooseClothBackend()` auto-selection at the 1024-particle threshold | Render-side mesh / shader / material — `engine/renderer/dynamic_mesh.h`, `material.h` (cloth only writes positions + normals into the buffer) |
 | `ClothComponent` — entity wrapper that owns a backend + dynamic mesh + cloth preset | Cloth UI panel — `engine/editor/panels/inspector_panel.cpp` |
@@ -38,7 +38,8 @@
 | `PhysicsDebugDraw` — wireframe overlay of every body + constraint, motion-type-coloured | Profiler / GPU markers — `engine/profiler/` |
 | `jolt_helpers.h` — `glm::vec3 ↔ JPH::Vec3`, `glm::quat ↔ JPH::Quat`, `glm::mat4 ↔ JPH::Mat44` conversions | Anything Jolt does not expose through these helpers — feature code goes through `PhysicsWorld` |
 | `ColliderGenerator` — utility that builds a `ClothMeshCollider` from raw vertex / index data | Triangle-soup generation from rendered geometry — caller's responsibility |
-| (out) Ragdoll / dismemberment | `engine/experimental/physics/` — code shipped + tested but no production caller (ROADMAP §10.9 W13) |
+| `Ragdoll`, `RagdollPreset`, `RagdollComponent` — bodies fitted to a skeleton, following its animation or limp | Deciding when a character falls — `engine/systems/ragdoll_system.h` |
+| `Dismemberment`, `DismembermentZones`, `cutLimb`, `DismemberableComponent` — limb damage and cutting a skinned mesh at a joint, on a worker | Spawning the limb, and which hits count — `engine/systems/dismemberment_system.h` |
 
 If a reader can't tell which side of the line a feature falls on after reading this table, the table needs more rows.
 
@@ -127,6 +128,13 @@ Key abstractions:
 | `ClothPresetType` / `ClothPresets` | enum + class | UI-friendly presets (`LINEN_CURTAIN`, `TENT_FABRIC`, `BANNER`, `HEAVY_DRAPE`, `STIFF_FENCE`). `cloth_presets.h:24, 36` |
 | `DeformableMesh` | class (static utility) | Vertex denting + normal recompute for pre-fracture impact damage. `deformable_mesh.h:21` |
 | `BreakableComponent` | `Component` | Break threshold, piece count, lifetime and density, and inside material; holds the prepared pieces. `breakable_component.h` |
+| `RagdollPreset` | struct | Shape, mass and joint limits per body part; `fitToSkeleton` derives them from a skeleton's bind pose. `ragdoll_preset.h` |
+| `Ragdoll` | class | A Jolt ragdoll and its conversion to and from skeleton poses. Its per-frame calls allocate nothing. `ragdoll.h` |
+| `RagdollComponent` | `Component` | Knock-down impulse, mass, stiffness and getting-up times; owns the character's `Ragdoll`. `ragdoll_component.h` |
+| `Strike` / `strikesOf` / `addStrike` | struct + functions | What one body does to another in a `CollisionEvent`, counting only the striker's own motion; one strike per striker and struck entity. `strike.h` |
+| `DismembermentZones` | class | Health and cut plane per severable limb; severing one severs those below it. `dismemberment_zones.h` |
+| `cutLimb` | function | Cuts every mesh of a character at one joint; touches no GPU state, so it runs on a worker. `severed_limb.h` |
+| `DismemberableComponent` | `Component` | Toughness, weakest hit, limb lifetime and inside material; holds the damage and the cuts under way. `dismemberable_component.h` |
 | `PhysicsDebugDraw` | class | Wireframe overlay (green = static, blue = dynamic, yellow = kinematic) + constraint visualisation. `physics_debug.h:21` |
 | `toJolt(...)` / `toGlm(...)` | free functions (header-only) | `glm::vec3 ↔ JPH::Vec3`, `glm::quat ↔ JPH::Quat`, `glm::mat4 ↔ JPH::Mat44` (column-major preserving). `jolt_helpers.h:19` |
 
@@ -550,6 +558,8 @@ Per CODING_STANDARDS §11 — no exceptions on the steady-state path.
 | Constraints — every type + breakable + handle generation + deterministic order | `tests/test_physics_constraint.cpp` | Public API + Ph6 / Ph7 determinism |
 | Character controller — capsule motion, slope limits, fly mode | `tests/test_physics_character_controller.cpp` | Public API contract |
 | Rigid body component — sync direction, motion-type semantics, Ph9 quaternion-exact | `tests/test_rigid_body.cpp` | Component contract |
+| Ragdolls fitted to real rigs — hinge directions, duplicate bones, no per-frame allocation | `tests/test_ragdoll_rigs.cpp` | Regression |
+| Cutting a skinned mesh, limb damage | `tests/test_dismemberment.cpp` | Public API + regression |
 | Cloth simulator core — XPBD step, pins, LRA, sleep, wind, collisions, NaN guard | `tests/test_cloth_simulator.cpp` | Public API + Cl2 / Cl7 / Cl8 |
 | Cloth backend interface — every backend honours the IClothSolverBackend contract | `tests/test_cloth_solver_backend.cpp` | Polymorphic contract parity (proxy until Cl1 parity test) |
 | Cloth backend factory — auto / force / fallback policy | `tests/test_cloth_backend_factory.cpp` | Policy table + GL-context fallback |
@@ -592,7 +602,7 @@ Constraint summary for downstream UIs / gameplay code:
 | `<glad/gl.h>` | external | OpenGL 4.5 entry points (GPU cloth SSBOs / compute dispatch). |
 | `<map>`, `<memory>`, `<vector>`, `<cstdint>`, `<thread>`, `<cmath>`, `<cstdarg>`, `<cstdio>`, `<string>` | std | Constraint storage, RAII, particle SoA, type widths, Jolt thread-count probe, Jolt trace formatting. |
 
-**Direction:** `engine/physics` depends on `engine/scene`, `engine/utils`, `engine/core`, `engine/renderer`. Nothing in `engine/physics` includes `engine/scene/scene.h`, `engine/scene/scene_manager.h`, or `engine/editor/`. Downstream subsystems that depend on physics: `engine/core` (engine.h owns one `PhysicsWorld`), `engine/systems/cloth_system.h` (drives `ClothComponent::update`), `engine/editor/panels/*` (read `PhysicsWorld` state for inspector / debug). `engine/experimental/physics/` depends on this subsystem (uses `PhysicsWorld`) and is **out of scope** for this spec.
+**Direction:** `engine/physics` depends on `engine/scene`, `engine/animation`, `engine/utils`, `engine/core`, `engine/renderer`. Only `grab_system.cpp` and `physics_scene_sync.cpp` include `engine/scene/scene.h`; nothing in `engine/physics` includes `engine/scene/scene_manager.h` or `engine/editor/`. Downstream subsystems that depend on physics: `engine/core` (engine.h owns one `PhysicsWorld`), `engine/systems/cloth_system.h` (drives `ClothComponent::update`), `engine/editor/panels/*` (read `PhysicsWorld` state for inspector / debug).
 
 ## 14. References
 

@@ -1,52 +1,6 @@
-# `engine/experimental/physics/` — relocated zombie cluster
+# `engine/experimental/physics/`
 
-This directory holds physics subsystems that **compile and pass their unit tests but have no production caller** as of Phase 10.9 (T0 audit, Slice 0). They were relocated here from `engine/physics/` by Phase 10.9 Slice 8 W13 to make the "no caller" status visible at the path level rather than buried in audit notes.
+Nothing is here now. The directory is for physics code that compiles and passes its tests but has no production caller, so that its path says so.
 
-## What's here
-
-| Subsystem | Files | Tests | Original Phase |
-|---|---|---|---|
-| Ragdoll | `ragdoll.{h,cpp}`, `ragdoll_preset.{h,cpp}` | (none — covered tangentially by `test_advanced_physics.cpp`) | Phase 8 |
-| Dismemberment | `dismemberment.{h,cpp}`, `dismemberment_zones.{h,cpp}` | `test_advanced_physics.cpp` | Phase 8 |
-
-## What stays live in `engine/physics/`
-
-These are consumed by production code (the Engine main loop, character controller, cloth simulation, scene serialiser):
-
-- `physics_world` — Jolt PhysicsWorld wrapper.
-- `rigid_body` — RigidBodyComponent.
-- `physics_character_controller` — Jolt CharacterVirtual wrapper.
-- `physics_constraint`, `physics_debug` — joint + viz APIs.
-- `cloth_simulator`, `cloth_component`, `cloth_presets`, `cloth_mesh_collider`, `cloth_backend_factory`, `cloth_constraint_graph`, `gpu_cloth_simulator`, `fabric_material`, `spatial_hash`, `bvh`, `collider_generator`.
-- `grab_system`, `stasis_system` — driven by `InteractionSystem`.
-- `fracture`, `fracture_pieces`, `breakable_component` — driven by `DestructionSystem`.
-- `deformable_mesh` — soft dents; no production caller yet.
-
-## Why "experimental" instead of deleted
-
-- ~3,000 LoC of working features with passing unit tests; deleting throws that away.
-- Wiring requires a destruction / ragdoll gameplay push (Phase 11B territory).
-- Open-source target: future contributors may want to activate any of these without re-deriving the math.
-- T0 audit confirmed the zero-caller status — this isn't speculative.
-
-## How to activate
-
-To bring a subsystem back to production:
-
-1. Build a real caller: a game-side death-trigger that spawns a Ragdoll, an attack system that calls Dismemberment, etc.
-2. Move the consumed files back from `engine/experimental/physics/` to `engine/physics/`.
-3. Update `engine/CMakeLists.txt` to remove the `experimental/physics/` prefix.
-4. Update `#include` paths in the cluster's own files + their tests.
-5. Write at least one integration test that exercises the production call path, not just the math.
-
-## Constraints
-
-- **Don't add new code here unless it's deliberately a scratch / not-yet-wired prototype.** This directory is for relocated zombies, not a permanent home for incomplete work.
-- **Production code must not `#include "experimental/physics/..."`.** That re-establishes the zombie's status as live, which defeats the relocation.
-- **Tests in `tests/test_*.cpp` may include from here** — the cluster's existing tests do, and they remain in the test suite as regression pins for the math.
-
-## Audit reference
-
-- ROADMAP Phase 10.9 Slice 0 T0: zombie audit confirming no production caller.
-- ROADMAP Phase 10.9 Slice 8 W13: this relocation.
-- ROADMAP Phase 8: original "shipped" state of the subsystems (with the post-T0 caveat block noting the zombie status).
+- **Production code must not `#include "experimental/physics/..."`.** Tests may.
+- To bring code into production: give it a real caller, move it to `engine/physics/` (its includes and `engine/CMakeLists.txt` with it), and add a test that runs it through the engine.

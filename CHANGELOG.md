@@ -25,6 +25,35 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-23 Added — ragdolls, dismemberment, and animated characters that survive saving (review 2026-12-03, batch 11)
+
+- **Characters fall when hit.** A Ragdoll component on an animated
+  character lets it fall under a hard enough hit, lie still and get up
+  again. Only what strikes the character counts, not what it walks into
+  (3D_E-1251). The limits are fitted to the character's own skeleton, so
+  knees and elbows bend one way, also on mirrored rigs; a skeleton that is
+  not a humanoid gets general limits (3D_E-1415).
+- **Characters can lose limbs.** A Dismemberable component wears down
+  under hits and lets a limb go as a falling object, with cut faces closed
+  (3D_E-1254). The stump stays with the body (3D_E-1417).
+- Script nodes GoLimp, GetUp and SeverLimb exist, but scripts do not run
+  in the engine yet (3D_E-S0042).
+- The material demo (`--material-demo --play`) has a character that is
+  knocked over and one that loses an arm.
+- **Animated characters survive saving, and Play then Stop**: a Skeleton
+  Animator keeps its model, clip, time and settings, has an Inspector
+  section with undo, and images inside a `.glb` are kept (3D_E-1425).
+- **Links between entities survive saving**: a joint's other body and an
+  IK target. A scene saved before this warns, and the target must be
+  picked once more.
+- **A model or image file that is missing is no longer dropped on save**;
+  the object shows again once the file is back.
+- **Changed**: animation holds still in Edit mode, with IK shown on the
+  held pose. Moving bodies no longer pass through thin objects at speed,
+  except debris.
+- **Fixed**: baking global illumination in Edit mode no longer starts the
+  scene's animation.
+
 ### 2026-12-23 Added — grabbing, freezing, breakable objects, faces and lip sync (review 2026-12-03, batch 11)
 
 - **Pick up, carry and throw objects, and freeze them in time**, in Play
@@ -33,8 +62,9 @@ may change any interface without notice.
   on-screen prompts name the key and are translated (3D_E-1252,
   3D_E-1253).
 - **Objects can break.** A Breakable component shatters an object into
-  solid pieces when it is hit hard enough or a script says so; the pieces
-  carry on its motion and weigh what it did (3D_E-1255).
+  solid pieces when it is hit hard enough; the pieces carry on its motion
+  and weigh what it did. A script node for it exists, but scripts do not
+  run in the engine yet (3D_E-1255, 3D_E-S0042).
 - **Faces move.** Facial Animation gives a model with blend shapes
   expressions, blinking and a gaze; Lip Sync moves its mouth from a
   Rhubarb track or the loudness of its sound (3D_E-1249, 3D_E-1250).

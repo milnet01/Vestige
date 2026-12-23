@@ -112,10 +112,16 @@ json toJson(const Material& mat, const ResourceManager& resources)
         {
             continue;
         }
-        const std::string path = resources.findTexturePath((mat.*slot.get)());
+        const TexturePtr& texture = (mat.*slot.get)();
+        const std::string path = resources.findTexturePath(texture);
+        const auto missing = mat.missingTextures.find(slot.key);
         if (!path.empty())
         {
             j[slot.key] = path;
+        }
+        else if (missing != mat.missingTextures.end() && resources.isDefaultTexture(texture))
+        {
+            j[slot.key] = missing->second;
         }
     }
 
@@ -164,6 +170,7 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
     // Loads read every slot, PBR-only ones included, as both old copies did.
     for (const auto& slot : TEXTURE_SLOTS)
     {
+        mat.missingTextures.erase(slot.key);
         if (!j.contains(slot.key))
         {
             continue;
@@ -173,9 +180,13 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
         {
             continue;
         }
-        if (auto tex = resources.loadTexture(path, slot.linear))
+        if (auto tex = resources.getTextureByKey(path, slot.linear))
         {
             (mat.*slot.set)(tex);
+            if (resources.isDefaultTexture(tex))
+            {
+                mat.missingTextures[slot.key] = path;
+            }
         }
     }
 

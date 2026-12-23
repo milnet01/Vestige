@@ -119,6 +119,26 @@ bool ResourceManager::reloadTexture(const std::string& filePath)
     return reloaded;
 }
 
+std::shared_ptr<Texture> ResourceManager::getTextureByKey(const std::string& key, bool linear)
+{
+    // Apart from loadTexture() on purpose: a model names its image files to
+    // loadTexture() while it loads, and one that named a part of itself there
+    // would load itself without end.
+    const size_t separator = modelPartSeparator(key);
+    if (separator == std::string::npos)
+    {
+        return loadTexture(key, linear);
+    }
+    size_t index = 0;
+    const auto model = loadModelOfPart(key, separator, index);
+    if (!model || index >= model->m_textures.size())
+    {
+        Logger::warning("Model has no such texture: " + key + " — using default");
+        return getDefaultTexture();
+    }
+    return model->m_textures[index];
+}
+
 std::shared_ptr<Texture> ResourceManager::getDefaultTexture()
 {
     if (!m_defaultTexture)
@@ -308,6 +328,7 @@ std::shared_ptr<Model> ResourceManager::loadModel(const std::string& filePath)
     }
 
     auto shared = std::shared_ptr<Model>(std::move(model));
+    shared->m_assetPath = key;
     insertAndEnforceCache(m_models, m_modelOrder, key, shared, m_modelLimit);
     return shared;
 }
@@ -329,16 +350,16 @@ std::string ResourceManager::findMeshKey(const std::shared_ptr<Mesh>& mesh) cons
         {
             if (primitives[i].mesh == mesh)
             {
-                return key + MODEL_MESH_SEPARATOR + std::to_string(i);
+                return key + MODEL_PART_SEPARATOR + std::to_string(i);
             }
         }
     }
     return "";
 }
 
-size_t ResourceManager::modelMeshSeparator(const std::string& key)
+size_t ResourceManager::modelPartSeparator(const std::string& key)
 {
-    const size_t separator = key.rfind(MODEL_MESH_SEPARATOR);
+    const size_t separator = key.rfind(MODEL_PART_SEPARATOR);
     if (separator == std::string::npos || separator + 1 == key.size()
         || key.find_first_not_of("0123456789", separator + 1) != std::string::npos)
     {
@@ -350,16 +371,23 @@ size_t ResourceManager::modelMeshSeparator(const std::string& key)
     return (extension == ".glb" || extension == ".gltf") ? separator : std::string::npos;
 }
 
-std::shared_ptr<Mesh> ResourceManager::getModelMesh(const std::string& key, size_t separator)
+std::shared_ptr<Model> ResourceManager::loadModelOfPart(const std::string& key, size_t separator,
+                                                        size_t& index)
 {
     const std::string digits = key.substr(separator + 1);
     if (digits.size() > 9)  // nine digits always fit an int
     {
-        Logger::warning("Model mesh key has no usable index: " + key);
+        Logger::warning("Model part key has no usable index: " + key);
         return nullptr;
     }
-    const auto model = loadModel(key.substr(0, separator));
-    const size_t index = static_cast<size_t>(std::stoi(digits));
+    index = static_cast<size_t>(std::stoi(digits));
+    return loadModel(key.substr(0, separator));
+}
+
+std::shared_ptr<Mesh> ResourceManager::getModelMesh(const std::string& key, size_t separator)
+{
+    size_t index = 0;
+    const auto model = loadModelOfPart(key, separator, index);
     if (!model || index >= model->m_primitives.size())
     {
         Logger::warning("Model has no such mesh: " + key);
@@ -473,7 +501,7 @@ std::shared_ptr<Mesh> ResourceManager::getMeshByKey(const std::string& key)
         return getConeMesh();
     }
 
-    const size_t separator = modelMeshSeparator(key);
+    const size_t separator = modelPartSeparator(key);
     if (separator != std::string::npos)
     {
         return getModelMesh(key, separator);
@@ -496,6 +524,21 @@ std::string ResourceManager::findTexturePath(const std::shared_ptr<Texture>& tex
                 return key.substr(0, colonPos);
             }
             return key;
+        }
+    }
+    // An image inside a model is cached with the model. One that failed to
+    // load stands there as the default texture, which belongs to no model.
+    if (!texture || isDefaultTexture(texture))
+    {
+        return "";
+    }
+    for (const auto& [key, cached] : m_models)
+    {
+        const auto& textures = cached.value->m_textures;
+        const auto found = std::find(textures.begin(), textures.end(), texture);
+        if (found != textures.end())
+        {
+            return key + MODEL_PART_SEPARATOR + std::to_string(found - textures.begin());
         }
     }
     return "";

@@ -94,6 +94,7 @@ public:
 
     // Data populated by the loader
     std::string m_name;
+    std::string m_assetPath;  ///< Set by ResourceManager::loadModel: its cache key, which a scene saves.
     std::vector<ModelPrimitive> m_primitives;
     std::vector<std::shared_ptr<Material>> m_materials;
     std::vector<std::shared_ptr<Texture>> m_textures;

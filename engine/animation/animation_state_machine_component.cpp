@@ -71,6 +71,11 @@ void AnimationStateMachineComponent::update(float deltaTime)
     m_machine.update(*animator, deltaTime);
 }
 
+void AnimationStateMachineComponent::updateInEditor(float /*deltaTime*/)
+{
+    // Starting would change the animator's clip, and a save would keep that.
+}
+
 std::unique_ptr<Component> AnimationStateMachineComponent::clone() const
 {
     auto copy = std::make_unique<AnimationStateMachineComponent>();

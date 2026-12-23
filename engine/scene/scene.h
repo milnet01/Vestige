@@ -104,7 +104,8 @@ public:
 
     /// @brief Updates all entities in the scene.
     /// @param deltaTime Time elapsed since last frame.
-    void update(float deltaTime);
+    /// @param isEditing The editor is in Edit mode: see Component::updateInEditor().
+    void update(float deltaTime, bool isEditing = false);
 
     /// @brief Collects all renderable data for the renderer.
     /// @return Render data containing meshes, materials, transforms, and lights.
@@ -123,7 +124,8 @@ public:
         bool photosensitiveEnabled = false,
         const PhotosensitiveLimits& limits = {}) const;
 
-    /// @brief Collects all world-space AABBs for collision detection.
+    /// @brief Collects all world-space AABBs for collision detection. A
+    ///        character lying limp has none: its box stands upright.
     /// @return List of world-space bounding boxes.
     std::vector<AABB> collectColliders() const;
 
@@ -141,7 +143,8 @@ public:
     ///        enabled, moves and has its physics body is left out, with its
     ///        children: a static box would stand inside that body and push it
     ///        out. One whose body could not be made (a shape too small) keeps
-    ///        its box, or nothing would stop at it.
+    ///        its box, or nothing would stop at it. A character whose
+    ///        limbs have ragdoll bodies is left out in the same way.
     ///        @p tags gets each collider's entity and surface material, index
     ///        for index. Both lists are cleared first.
     void collectColliders(std::vector<AABB>& colliders, std::vector<BodyTag>& tags) const;

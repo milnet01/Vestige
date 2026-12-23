@@ -356,7 +356,8 @@ JPH::BodyID PhysicsWorld::createDynamicBody(const JPH::Shape* shape,
                                              const glm::quat& rotation,
                                              float mass,
                                              float friction,
-                                             float restitution)
+                                             float restitution,
+                                             bool sweeps)
 {
     JPH::BodyCreationSettings settings(
         shape,
@@ -369,6 +370,8 @@ JPH::BodyID PhysicsWorld::createDynamicBody(const JPH::Shape* shape,
     settings.mRestitution = restitution;
     settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
     settings.mMassPropertiesOverride.mMass = mass;
+    settings.mMotionQuality =
+        sweeps ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete;
 
     return addBody(settings, JPH::EActivation::Activate, "dynamic");
 }

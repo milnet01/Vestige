@@ -11,6 +11,7 @@
 /// their own entries before calling `serializeEntity` /
 /// `deserializeEntity`.
 #include "utils/entity_serializer.h"
+#include "animation/skeleton_animator.h"
 #include "utils/facial_animation_serializers.h"
 #include "utils/physics_animation_serializers.h"
 #include "audio/acoustic_probe_component.h"
@@ -27,6 +28,7 @@
 #include "scene/scene.h"
 #include "core/logger.h"
 #include "utils/component_serializer_registry.h"
+#include "utils/entity_references.h"
 #include "utils/material_json.h"
 #include "utils/json_number.h"
 #include "utils/mesh_recipe.h"
@@ -175,6 +177,10 @@ static json serializeMeshRenderer(const MeshRenderer& mr, const ResourceManager&
             j["procedural"] = recipe->toJson();
         }
     }
+    else if (!mr.getMissingMesh().empty())
+    {
+        j["mesh"] = mr.getMissingMesh();
+    }
 
     if (mr.getMaterial())
     {
@@ -189,12 +195,19 @@ static json serializeMeshRenderer(const MeshRenderer& mr, const ResourceManager&
 static void deserializeMeshRenderer(const json& j, Entity& entity, ResourceManager& resources)
 {
     std::shared_ptr<Mesh> mesh;
+    std::string missing;  // the key of a mesh whose file is not there today
     if (j.contains("mesh"))
     {
         const std::string key = sanitizeAssetPath(j["mesh"].get<std::string>(), "mesh");
         if (!key.empty())
         {
             mesh = resources.getMeshByKey(key);
+            if (!mesh)
+            {
+                missing = key;
+                Logger::warning("Entity '" + entity.getName() + "': mesh '" + key
+                                + "' could not be loaded; it is kept for when the file is back");
+            }
         }
     }
     else if (j.contains("procedural"))
@@ -217,9 +230,10 @@ static void deserializeMeshRenderer(const json& j, Entity& entity, ResourceManag
         material = deserializeMaterial(j["material"], resources, entity.getId());
     }
 
-    if (mesh)
+    if (mesh || !missing.empty())
     {
         auto* mr = entity.addComponent<MeshRenderer>(mesh, material);
+        mr->setMissingMesh(missing);
         mr->setCastsShadow(j.value("castsShadow", true));
         const int surface = JsonNumber::valueOr(j, "surfaceMaterial", 0);
         mr->setSurfaceMaterial(surface >= 0 && surface < kSurfaceMaterialCount
@@ -923,16 +937,22 @@ void ensureBuiltinsRegistered()
 // Main serialize
 // ---------------------------------------------------------------------------
 
+/// @param numbers What a file writes for each entity another one names. Null
+///        for the Play copy, which keeps every entity's own id instead.
 static json serializeEntityTree(const Entity& entity, const ResourceManager& resources,
-                                bool withIds)
+                                const EntityReferences::FileNumbers* numbers)
 {
     json j;
 
-    if (withIds)
+    if (!numbers)
     {
         // Snapshot-only: a scene file keeps neither (3D_E-1367).
         j["id"] = entity.getId();
         j["active"] = entity.isActive();
+    }
+    else if (const auto number = numbers->find(entity.getId()); number != numbers->end())
+    {
+        j["refId"] = number->second;
     }
     j["name"] = entity.getName();
 
@@ -971,9 +991,20 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
             ++registeredHits;
         }
     }
+    if (numbers)
+    {
+        EntityReferences::writeFileNumbers(components, *numbers, entity.getName());
+    }
     if (!components.empty())
     {
         j["components"] = components;
+    }
+
+    // Left out on purpose: the face system adds one to a face that has none.
+    const auto* animator = entity.getComponent<SkeletonAnimator>();
+    if (animator && animator->isWeightCarrier())
+    {
+        ++registeredHits;
     }
 
     const std::size_t totalComponents = entity.getComponentTypeIds().size();
@@ -1001,7 +1032,7 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
             {
                 continue;
             }
-            childArray.push_back(serializeEntityTree(*child, resources, withIds));
+            childArray.push_back(serializeEntityTree(*child, resources, numbers));
         }
         j["children"] = childArray;
     }
@@ -1011,14 +1042,25 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
 
 json serializeEntity(const Entity& entity, const ResourceManager& resources)
 {
+    return serializeEntities({&entity}, resources).front();
+}
+
+json serializeEntities(const std::vector<const Entity*>& entities, const ResourceManager& resources)
+{
     ensureBuiltinsRegistered();
-    return serializeEntityTree(entity, resources, /*withIds=*/false);
+    const EntityReferences::FileNumbers numbers = EntityReferences::numberTargets(entities);
+    json array = json::array();
+    for (const Entity* entity : entities)
+    {
+        array.push_back(serializeEntityTree(*entity, resources, &numbers));
+    }
+    return array;
 }
 
 json serializeEntityWithIds(const Entity& entity, const ResourceManager& resources)
 {
     ensureBuiltinsRegistered();
-    return serializeEntityTree(entity, resources, /*withIds=*/true);
+    return serializeEntityTree(entity, resources, /*numbers=*/nullptr);
 }
 
 // ---------------------------------------------------------------------------
@@ -1034,9 +1076,11 @@ json serializeEntityWithIds(const Entity& entity, const ResourceManager& resourc
 /// CesiumMan ~15) yet far below the stack-frame budget.
 static constexpr int kMaxEntityRecursionDepth = 128;
 
+/// @param references Collects links between entities for a file, whose ids are
+///        new. Null for the Play copy, which gives each entity its own id back.
 static Entity* deserializeEntityRecursive(
     const json& j, Scene& scene, ResourceManager& resources, Entity* parent,
-    int depth, bool keepIds)
+    int depth, EntityReferences::Loader* references)
 {
     if (depth > kMaxEntityRecursionDepth)
     {
@@ -1065,7 +1109,7 @@ static Entity* deserializeEntityRecursive(
         entity = scene.createEntity(name);
     }
 
-    if (keepIds)
+    if (!references)
     {
         if (j.contains("id") && j["id"].is_number_unsigned())
         {
@@ -1125,12 +1169,17 @@ static Entity* deserializeEntityRecursive(
         }
     }
 
+    if (references)
+    {
+        references->add(*entity, j);
+    }
+
     // Children (recursive)
     if (j.contains("children") && j["children"].is_array())
     {
         for (const auto& childJson : j["children"])
         {
-            deserializeEntityRecursive(childJson, scene, resources, entity, depth + 1, keepIds);
+            deserializeEntityRecursive(childJson, scene, resources, entity, depth + 1, references);
         }
     }
 
@@ -1139,16 +1188,24 @@ static Entity* deserializeEntityRecursive(
 
 Entity* deserializeEntity(const json& j, Scene& scene, ResourceManager& resources)
 {
+    EntityReferences::Loader references;
+    Entity* entity = deserializeEntity(j, scene, resources, references);
+    references.resolve();
+    return entity;
+}
+
+Entity* deserializeEntity(const json& j, Scene& scene, ResourceManager& resources,
+                          EntityReferences::Loader& references)
+{
     ensureBuiltinsRegistered();
-    return deserializeEntityRecursive(j, scene, resources, nullptr, /*depth=*/0,
-                                      /*keepIds=*/false);
+    return deserializeEntityRecursive(j, scene, resources, nullptr, /*depth=*/0, &references);
 }
 
 Entity* deserializeEntityKeepingIds(const json& j, Scene& scene, ResourceManager& resources)
 {
     ensureBuiltinsRegistered();
     return deserializeEntityRecursive(j, scene, resources, nullptr, /*depth=*/0,
-                                      /*keepIds=*/true);
+                                      /*references=*/nullptr);
 }
 
 } // namespace EntitySerializer

@@ -5,8 +5,9 @@
 /// @brief Ragdoll system — wraps Jolt's native ragdoll with Vestige skeleton conversion.
 #pragma once
 
-#include "experimental/physics/ragdoll_preset.h"
+#include "physics/ragdoll_preset.h"
 #include "physics/physics_world.h"
+#include "physics/surface_material.h"
 #include "animation/skeleton.h"
 
 #include <Jolt/Jolt.h>
@@ -36,11 +37,13 @@ enum class RagdollState : uint8_t
 /// @brief Manages a Jolt ragdoll instance and converts between Vestige and Jolt skeletons.
 ///
 /// Usage:
-/// 1. Call create() with a skeleton, preset, and current bone world matrices
-/// 2. Call activate() to start physics simulation
-/// 3. Call getBoneMatrices() each frame for rendering
-/// 4. Call driveToPose() for powered ragdoll mode
+/// 1. Call create() with a skeleton, preset, and the bind pose's bone world matrices
+/// 2. Call setPose() with the current pose, then activate() to start physics simulation
+/// 3. Call getJointWorldMatrices() or getBoneMatrices() each frame for rendering
+/// 4. Call driveToPose() for powered or kinematic mode
 /// 5. Call deactivate() or destroy() when done
+///
+/// Steps 3 and 4 allocate nothing once their output holds one matrix per joint.
 class Ragdoll
 {
 public:
@@ -57,13 +60,24 @@ public:
     /// @param preset Defines shapes, masses, and joint limits for each bone.
     /// @param boneWorldMatrices Raw global joint transforms, one per joint. Not the
     ///        skinning matrices that SkeletonAnimator::getBoneMatrices returns.
-    /// @return True if creation succeeded.
+    ///        The preset's joint limits are measured from this pose.
+    /// @return True if creation succeeded. A preset that lists a bone twice is
+    ///        refused.
     bool create(PhysicsWorld& world, const Skeleton& skeleton,
                 const RagdollPreset& preset,
                 const std::vector<glm::mat4>& boneWorldMatrices);
 
     /// @brief Removes the ragdoll from the physics world and releases resources.
     void destroy();
+
+    /// @brief Places every body on a pose at once, keeping its velocity. Joints
+    ///        without a body keep the place this pose gives them next to the
+    ///        nearest body above them; those above the root body follow it.
+    /// @param worldMatrices As for create(); ignored with fewer than one per joint.
+    void setPose(const std::vector<glm::mat4>& worldMatrices);
+
+    /// @brief Names the entity and surface every body reports in collisions.
+    void setBodyTags(EntityId entityId, SurfaceMaterial material);
 
     /// @brief Activates ragdoll for full physics simulation (go limp).
     void activate();
@@ -107,6 +121,10 @@ public:
     /// @param outMatrices Receives one matrix per skeleton joint.
     void getBoneMatrices(std::vector<glm::mat4>& outMatrices) const;
 
+    /// @brief Gets every joint's global transform, in world space.
+    /// @param outMatrices Receives one matrix per skeleton joint.
+    void getJointWorldMatrices(std::vector<glm::mat4>& outMatrices) const;
+
     /// @brief Gets the world-space root position of the ragdoll.
     glm::vec3 getRootPosition() const;
 
@@ -133,6 +151,19 @@ public:
     /// @return Invalid BodyID if the joint has no ragdoll body.
     JPH::BodyID getBodyIdForJoint(int jointIndex) const;
 
+    /// @brief The skeleton joint of a body, by its place in the ragdoll
+    ///        (0 to getBodyCount() - 1); -1 outside that.
+    int getJointOfBody(int bodyIndex) const;
+
+    /// @brief Pushes the ragdoll as a blow would: the part nearest the point
+    ///        takes it first, going no faster than the striker, and the whole
+    ///        body shares what is left.
+    /// @param worldPoint Where the blow lands.
+    /// @param impulse World-space impulse (N*s).
+    /// @param strikerSpeed How fast it came in (m/s); 0 or less shares all of
+    ///        the impulse between the parts by weight.
+    void applyBlow(const glm::vec3& worldPoint, const glm::vec3& impulse, float strikerSpeed);
+
     /// @brief Applies an impulse to a specific ragdoll body.
     /// @param jointIndex Skeleton joint index.
     /// @param impulse World-space impulse.
@@ -156,9 +187,20 @@ private:
     /// @brief Creates a Jolt shape from a RagdollJointDef.
     JPH::Ref<JPH::Shape> createShape(const RagdollJointDef& def) const;
 
-    /// @brief Converts Vestige bone world matrices to a JPH::SkeletonPose.
-    void toJoltPose(const std::vector<glm::mat4>& boneWorldMatrices,
-                    JPH::SkeletonPose& outPose) const;
+    /// @brief Puts the parts' world matrices in m_pose.
+    void fillPose(const std::vector<glm::mat4>& boneWorldMatrices);
+
+    /// @brief Notes where each joint lies on the body that carries it.
+    void attachJoints(const std::vector<glm::mat4>& boneWorldMatrices);
+
+    /// @brief A joint and the body that carries it.
+    struct JointCarrier
+    {
+        int part = 0;
+        /// The joint in the body's space. It also holds the scale and shear
+        /// of the joint's matrix, which the body's rigid transform lacks.
+        glm::mat4 fromBody = glm::mat4(1.0f);
+    };
 
     PhysicsWorld* m_world = nullptr;
     const Skeleton* m_skeleton = nullptr;
@@ -176,9 +218,11 @@ private:
     // Mapping: ragdoll part index -> Vestige joint index
     std::vector<int> m_partToJointIndex;
 
-    // Per part: the scale and shear of its bind matrix, which the body's
-    // rigid transform lacks (inverse(rigid bind) * bind).
-    std::vector<glm::mat4> m_partBindResidual;
+    std::vector<JointCarrier> m_carriers;  // one per Vestige joint
+
+    // Reused by the calls made each frame.
+    JPH::SkeletonPose m_pose;
+    mutable std::vector<JPH::Mat44> m_partMatrices;
 
     // Collision group counter for ragdoll instances
     static uint32_t s_nextGroupId;

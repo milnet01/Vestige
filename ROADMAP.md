@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1428 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1432 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -13279,7 +13279,7 @@ until every batch is done.
   Source: user-decision-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1251] **Ragdolls runs in the engine, not only in tests.**
+- ✅ [3D_E-1251] **Ragdolls runs in the engine, not only in tests.**
   Review type: Codebase. Ragdolls lives in engine/experimental/
   (ragdoll, ragdoll_preset) with no production caller. User decision
   2026-12-03: every experimental feature is wired into the engine; none
@@ -13287,6 +13287,10 @@ until every batch is done.
   editor access, a demo use, and a test that runs it through the engine.
   Readability's earlier advice to delete fracture and
   breakable_component is overruled.
+  Ragdoll component run by RagdollSystem in Play: a character falls
+  under a hard hit or a call, lies still and gets up; addable, saved,
+  undoable; shown in the material demo. Script nodes wait for
+  3D_E-S0042.
   **Layman:** Ragdolls is written but nothing in the engine uses it yet; this connects it.
   Kind: feature.
   Source: user-decision-2026-12-03.
@@ -13324,7 +13328,7 @@ until every batch is done.
   Source: user-decision-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1254] **Dismemberment runs in the engine, not only in tests.**
+- ✅ [3D_E-1254] **Dismemberment runs in the engine, not only in tests.**
   Review type: Codebase. Dismemberment lives in engine/experimental/
   (dismemberment, dismemberment_zones) with no production caller. User
   decision 2026-12-03: every experimental feature is wired into the
@@ -13332,6 +13336,10 @@ until every batch is done.
   that drives it, editor access, a demo use, and a test that runs it
   through the engine. Readability's earlier advice to delete fracture
   and breakable_component is overruled.
+  Dismemberable component run by DismembermentSystem in Play: hits wear
+  limbs down and take them off as falling objects, bounded in number and
+  lifetime; shown in the material demo. Script node waits for
+  3D_E-S0042.
   **Layman:** Dismemberment is written but nothing in the engine uses it yet; this connects it.
   Kind: feature.
   Source: user-decision-2026-12-03.
@@ -19122,12 +19130,15 @@ until every batch is done.
   Kind: fix.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1415] **Ragdoll presets match real character rigs.**
+- ✅ [3D_E-1415] **Ragdoll presets match real character rigs.**
   Found in batch 10 part 4a.
   Where: engine/experimental/physics/ragdoll_preset.{h,cpp}, ragdoll.cpp.
   What: (1) the bone axis is fixed at local +Y (Blender's convention) and the humanoid preset assumes each limb bone's local +Z faces the character's front, for the one-way knee/elbow offsets; neither is checked against a real rig. (2) getBoneMatrices and driveToPose allocate on every call. (3) a preset naming the same bone twice makes two bodies for one joint.
   Fix: a per-preset bone axis and front axis, checked on import against a real humanoid (e.g. a Mixamo or Blender rig); reuse buffers; reject duplicate bones.
   Done when: a test with a real rig's bind pose bends knees forward only; an allocation test (tests/alloc_counter.h) shows 0 per frame after warm-up; a duplicate-bone preset is refused. Do with 3D_E-1251.
+  The preset is fitted to the character's own bind pose; checked against
+  three real human rigs and a fox, knees and elbows bend one way; no
+  allocation per frame; a bone named twice is refused.
   **Layman:** The ragdoll assumes how a character’s bones point; a model made differently could flop the wrong way. This checks it against real characters.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -19142,12 +19153,14 @@ until every batch is done.
   Kind: fix.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1417] **A dismembered body’s stump is skinned to the bone it still has.**
+- ✅ [3D_E-1417] **A dismembered body’s stump is skinned to the bone it still has.**
   Found in batch 10 part 4b.
   Where: engine/experimental/physics/dismemberment.cpp (splitAtBone).
   What: the stump between the joint and the cut stays with the body mesh but its vertices are still weighted to the severed bone.
   Fix: reweight stump vertices (and body-side cap vertices) to the parent bone of the cut joint.
   Done when: a test moving the severed bone after a cut leaves the body mesh's stump in place. Do with 3D_E-1254.
+  Stump and cut-face vertices follow the parent bone; a test moves the
+  severed bone and the stump stays.
   **Layman:** After a limb is cut off, the short piece left on the body may still move with the lost limb; this ties it to the body.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -19190,6 +19203,8 @@ until every batch is done.
   type, and nothing on the scene-load path catches it.
   Fix: one catch around each component read, with a warning; use JsonString::valueOr for scene_serializer.cpp's stringOr.
   Done when: a test loads a scene with a wrong-typed field in each reader and keeps the rest.
+  2026-12-23: insideMaterial of Breakable and Dismemberable has the same
+  fault.
   **Layman:** A damaged scene file can close the program; this makes it skip the bad value.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -19212,11 +19227,14 @@ until every batch is done.
   Kind: fix.
   Source: batch-11-2026-12-23.
 
-- 📋 [3D_E-1425] **SkeletonAnimator and embedded textures survive saving and Play then Stop.**
+- ✅ [3D_E-1425] **SkeletonAnimator and embedded textures survive saving and Play then Stop.**
   Found in batch 11, 2026-12-23.
   Where: entity_serializer.cpp, resource_manager.cpp.
   What: SkeletonAnimator has no serializer, so an animated model stops moving after a save and load; joint and IK entity targets dangle after a reload; textures inside a .glb are lost.
   Done when: an animated, textured .glb round-trips with its clip playing. Needed by 3D_E-1251 and 3D_E-1248.
+  SkeletonAnimator saves its model, clip, time and settings; joint and
+  IK targets and images inside a .glb survive a save and Play then Stop.
+  Old scenes with a link warn once and need the target picked again.
   **Layman:** Animated characters stop moving after a scene is saved and opened again; this fixes that.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -19246,6 +19264,40 @@ until every batch is done.
   Done when: frameledger floor names the segment of a slow window.
   **Layman:** When the demo flight has a slow moment, the report will say where in the flight it happened.
   Kind: enhancement.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1429] **An Inspector edit ends safely when another object is clicked.**
+  Found in the batch 11 reviews, 2026-12-23.
+  Where: engine/editor/panels/inspector_panel.cpp, edit_tracker.h.
+  What: fields share one ImGui id for every entity and the Hierarchy selects before the Inspector draws. A value left without Enter can land on the clicked entity (entity name, material save name, clip and track paths, state names, IK and face joint names, typed numbers), or stay but lose its undo step (EditTracker drops the start value when the owner changes). The Joint, IK and state machine sections have no undo at all.
+  Done when: a two-entity test covers text and number fields, the edit stays with its entity and undoes, and the three sections undo. Collapsed sections stay collapsed across entities.
+  **Layman:** Typing a value and then clicking another object can change the wrong object or make the change impossible to undo.
+  Kind: fix.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1430] **IK in Play does not build up on joints the clip leaves alone.**
+  Found in batch 11, 2026-12-23.
+  Where: engine/animation/skeleton_animator.cpp (update, applyIk).
+  What: a joint with no track in the clip keeps last frame's IK result, so a part weight bends it further each frame. Edit mode resets to the bind pose first; Play does not.
+  Done when: a test with an unanimated IK joint at weight 0.5 holds one angle over many frames, with no allocation.
+  **Layman:** An arm set to reach halfway can creep all the way to its target while the scene plays.
+  Kind: fix.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1431] **Duplicated groups link to each other, not to the originals.**
+  Found in batch 11, 2026-12-23.
+  What: duplicating several entities leaves the copies' joint and IK targets on the originals. utils/entity_references.h already does this for files.
+  Done when: a duplicated pair joined to each other is joined copy to copy, and a link to something outside the group stays.
+  **Layman:** Copying a door and its frame together leaves the new door hinged to the old frame.
+  Kind: fix.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1432] **Saving keeps component on/off switches and every model.**
+  Found in batch 11, 2026-12-23.
+  What: (1) no component's enabled flag is saved; (2) once more than 128 models are cached, a dropped one has no key and is lost when a scene using it is saved; (3) a model from outside the asset folder is refused on load, so Play then Stop loses it; (4) an invalid procedural recipe loses its mesh and material on the next save (an existing test expects this).
+  Done when: each has a round-trip test, or is recorded as intended with a message to the user.
+  **Layman:** A few things can still be lost when a scene is saved: switched-off parts turn back on, and models can vanish in very large scenes.
+  Kind: fix.
   Source: batch-11-2026-12-23.
 
 ## 0.3.0 — An editor a builder can use
@@ -22946,6 +22998,8 @@ The rendering research update (Phase 13 "2026-04 Research Update") makes pixels 
   option. Needs a spec (three subsystems, real design choices). CPU/GPU
   placement: CPU, it runs inside the Jolt step per character. Depends on
   the experimental ragdoll leaving experimental/.
+  2026-12-23: the ragdoll now lives in engine/physics/ragdoll.h and runs
+  in the engine through RagdollSystem (3D_E-1251).
   **Layman:** Characters that react to being pushed or falling the way a real body does (catching their balance, putting an arm out) instead of going limp or playing a canned animation.
   Kind: research.
   Source: user-request-2026-10-12.

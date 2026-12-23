@@ -37,48 +37,6 @@ std::uint32_t hashFloatBits(std::uint32_t hash, float value)
     return hash;
 }
 
-/// Leaves at most MAX_HULL_CORNERS corners: those that stick out furthest in
-/// directions spread evenly over a sphere. A piece of a finely divided sphere
-/// has hundreds, and the physics engine builds the hull in the frame of the
-/// break.
-void thinHull(std::vector<glm::vec3>& hull)
-{
-    if (hull.size() <= MAX_HULL_CORNERS)
-    {
-        return;
-    }
-    std::vector<std::size_t> chosen;
-    chosen.reserve(MAX_HULL_CORNERS);
-    const float goldenAngle = 3.14159265f * (3.0f - std::sqrt(5.0f));
-    for (std::size_t i = 0; i < MAX_HULL_CORNERS; ++i)
-    {
-        // A Fibonacci spiral from pole to pole.
-        const float step = static_cast<float>(i) + 0.5f;
-        const float y = 1.0f - 2.0f * step / static_cast<float>(MAX_HULL_CORNERS);
-        const float radius = std::sqrt(1.0f - y * y);
-        const glm::vec3 direction(radius * std::cos(goldenAngle * step), y,
-                                  radius * std::sin(goldenAngle * step));
-        std::size_t furthest = 0;
-        for (std::size_t c = 1; c < hull.size(); ++c)
-        {
-            if (glm::dot(hull[c], direction) > glm::dot(hull[furthest], direction))
-            {
-                furthest = c;
-            }
-        }
-        chosen.push_back(furthest);
-    }
-    std::sort(chosen.begin(), chosen.end());
-    chosen.erase(std::unique(chosen.begin(), chosen.end()), chosen.end());
-    std::vector<glm::vec3> kept;
-    kept.reserve(chosen.size());
-    for (const std::size_t c : chosen)
-    {
-        kept.push_back(hull[c]);
-    }
-    hull = std::move(kept);
-}
-
 /// A source triangle, at the object's real size.
 struct SurfaceTriangle
 {
@@ -256,6 +214,44 @@ FracturePiece makePiece(const FractureFragment& cell, const FractureSource& sour
 }
 
 } // namespace
+
+void thinHull(std::vector<glm::vec3>& hull)
+{
+    if (hull.size() <= MAX_HULL_CORNERS)
+    {
+        return;
+    }
+    std::vector<std::size_t> chosen;
+    chosen.reserve(MAX_HULL_CORNERS);
+    const float goldenAngle = 3.14159265f * (3.0f - std::sqrt(5.0f));
+    for (std::size_t i = 0; i < MAX_HULL_CORNERS; ++i)
+    {
+        // A Fibonacci spiral from pole to pole.
+        const float step = static_cast<float>(i) + 0.5f;
+        const float y = 1.0f - 2.0f * step / static_cast<float>(MAX_HULL_CORNERS);
+        const float radius = std::sqrt(1.0f - y * y);
+        const glm::vec3 direction(radius * std::cos(goldenAngle * step), y,
+                                  radius * std::sin(goldenAngle * step));
+        std::size_t furthest = 0;
+        for (std::size_t c = 1; c < hull.size(); ++c)
+        {
+            if (glm::dot(hull[c], direction) > glm::dot(hull[furthest], direction))
+            {
+                furthest = c;
+            }
+        }
+        chosen.push_back(furthest);
+    }
+    std::sort(chosen.begin(), chosen.end());
+    chosen.erase(std::unique(chosen.begin(), chosen.end()), chosen.end());
+    std::vector<glm::vec3> kept;
+    kept.reserve(chosen.size());
+    for (const std::size_t c : chosen)
+    {
+        kept.push_back(hull[c]);
+    }
+    hull = std::move(kept);
+}
 
 std::uint32_t fractureSeed(const std::vector<glm::vec3>& positions)
 {

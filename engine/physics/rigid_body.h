@@ -66,6 +66,11 @@ public:
     /// user-data by createBody(); Default = generic dull-thud bank.
     SurfaceMaterial surfaceMaterial = SurfaceMaterial::Default;
 
+    /// @brief A dynamic body cannot pass through something thin in one step
+    ///        (see PhysicsWorld::createDynamicBody). Off for debris. Set by
+    ///        code only: scenes do not save it.
+    bool sweeps = true;
+
     /// @brief Vertex positions for CONVEX_HULL or MESH shapes.
     /// For CONVEX_HULL, only positions are needed (Jolt builds the hull).
     /// For MESH, both vertices and indices are required.

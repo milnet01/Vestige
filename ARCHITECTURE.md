@@ -144,13 +144,15 @@ Vestige/                              # repo root (the Vestige source tree)
 │   │              PhysicsConstraint, ClothSimulator, ClothComponent,
 │   │              ClothPresets, FabricMaterial, ClothMeshCollider, Bvh,
 │   │              ColliderGenerator, SpatialHash, DeformableMesh, PhysicsDebug,
-│   │              GrabSystem, StasisSystem, Fracture, BreakableComponent
+│   │              GrabSystem, StasisSystem, Fracture, BreakableComponent,
+│   │              Ragdoll, RagdollPreset, RagdollComponent, Dismemberment,
+│   │              DismembermentZones, SeveredLimb, DismemberableComponent
 │   ├── animation/  Skeleton, AnimationClip, AnimationSampler,
 │   │              AnimationStateMachine, SkeletonAnimator, Easing, Tween,
 │   │              IkSolver, MorphTarget, SpriteAnimation,
 │   │              FacialAnimationComponent, LipSyncComponent, FacialAnimator,
 │   │              FacialPresets, EyeController, LipSyncPlayer, AudioAnalyzer,
-│   │              VisemeMap
+│   │              VisemeMap, SkeletonPose, HumanoidRig
 │   ├── experimental/  Off-roadmap subsystems with passing tests but no
 │   │   │              production consumer (Phase 10.9 W12/W13). Production
 │   │   │              code MUST NOT include from here; tests + future
@@ -158,7 +160,7 @@ Vestige/                              # repo root (the Vestige source tree)
 │   │   ├── animation/ MotionMatcher, MotionDatabase, MotionPreprocessor,
 │   │   │              TrajectoryPredictor, FeatureVector, KdTree,
 │   │   │              MirrorGenerator, Inertialization
-│   │   └── physics/   Ragdoll (+Preset), Dismemberment (+Zones)
+│   │   └── physics/   Empty; its README says when to use it
 │   ├── environment/ Terrain, EnvironmentForces, DensityMap, FoliageChunk,
 │   │              FoliageManager, SplinePath, BiomePreset
 │   ├── formula/    Expression, ExpressionEval, Formula, FormulaLibrary,
@@ -177,7 +179,8 @@ Vestige/                              # repo root (the Vestige source tree)
 │   │              here, not in engine/systems/); core/event/action/pure/
 │   │              flow/latent nodes
 │   ├── systems/    Domain ISystem impls: Atmosphere, Particle, Water, Vegetation,
-│   │              Terrain, Cloth, Destruction, Character, Lighting, Audio, UI,
+│   │              Terrain, Cloth, Destruction, Ragdoll, Dismemberment,
+│   │              Character, Lighting, Audio, UI,
 │   │              Navigation, FacialAnimation
 │   │              (ScriptingSystem lives in engine/scripting/ above)
 │   ├── editor/     ImGui editor (dockable)
@@ -297,13 +300,15 @@ Rigid-body via Jolt, character controller, XPBD cloth, constraints.
 
 **Cloth pipeline.** Accumulate dt → 60 Hz step: external forces (gravity, wind) → distance constraints → LRA tethers → collisions → pin constraints → copy positions + recomputed normals to GPU via `glBufferSubData`.
 
-**Ragdoll (Phase 8).** `Ragdoll` wraps Jolt native ragdoll + skeleton conversion; `RagdollPreset` defines shapes, masses, `SwingTwistConstraint` limits. Supports full (limp), powered (motors to animation pose), partial (some joints kinematic). Uses `Stabilize()` + `DisableParentChildCollisions()`.
+**Ragdoll.** `Ragdoll` wraps Jolt native ragdoll + skeleton conversion; `RagdollPreset` defines shapes, masses, `SwingTwistConstraint` limits, and `RagdollPreset::fitToSkeleton` derives them from any skeleton (`HumanoidRig` finds a humanoid's parts and front). A `RagdollComponent` on an animated character gives its limbs bodies that follow the animation. A physics hit of `knockdownImpulse` or `RagdollSystem::goLimp` lets it fall (what the character itself walks into or lands on does not count as a hit); it then lies still, and blends back into its animation where it lies. Supports full (limp), powered (motors to animation pose), partial (some joints kinematic). Uses `Stabilize()` + `DisableParentChildCollisions()`.
 
 **Grab, throw, freeze.** `InteractionSystem` drives both from the player's bindings while the scene plays. `GrabSystem` + `InteractableComponent` — raycast look-at, invisible kinematic holder that collides with nothing, spring distance constraint; configurable mass/throw/hold. `StasisSystem` + `FreezableComponent` — freezes or slows one body; slow motion scales its speed, gravity and damping.
 
-**Destruction.** An entity with a `BreakableComponent`, a convex mesh and a `RigidBody` shatters when a physics hit reaches its `breakImpulse`, or through `DestructionSystem::breakEntity` and the BreakObject script node. `DestructionSystem` has the pieces cut on a `JobSystem` worker beforehand (`Fracture`, Voronoi cells), so a break only spawns them. Pieces are transient entities, never saved, limited in lifetime and number. `DeformableMesh` — soft impact deformation with spatial falloff.
+**Destruction.** An entity with a `BreakableComponent`, a convex mesh and a `RigidBody` shatters when a physics hit reaches its `breakImpulse`, or through `DestructionSystem::breakEntity`. `DestructionSystem` has the pieces cut on a `JobSystem` worker beforehand (`Fracture`, Voronoi cells), so a break only spawns them. Pieces are transient entities, never saved, limited in lifetime and number. `DeformableMesh` — soft impact deformation with spatial falloff.
 
-**Dismemberment (Phase 8).** `DismembermentZones` — per-bone health + cascade. `Dismemberment` — runtime mesh split via bone-weight dominance, boundary triangle split, cap generation.
+**Dismemberment.** `DismembermentZones` — per-bone health + cascade. `Dismemberment` — runtime mesh split via bone-weight dominance, boundary triangle split, cap generation; the stump follows the parent joint. A `DismemberableComponent` on an animated character loses a limb when hits by moving bodies wear it down, or through `DismembermentSystem::severLimb`. The cut runs on a `JobSystem` worker. The limb becomes a transient falling entity, limited in lifetime and number.
+
+Script nodes for these exist (`BreakObject`, `GoLimp`, `GetUp`, `SeverLimb`), but do nothing in Play until the engine runs a `ScriptingSystem` (3D_E-S0042).
 
 ---
 

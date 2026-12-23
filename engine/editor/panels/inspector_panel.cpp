@@ -27,8 +27,11 @@
 #include "scene/freezable_component.h"
 #include "physics/rigid_body.h"
 #include "physics/breakable_component.h"
+#include "physics/dismemberable_component.h"
 #include "physics/joint_component.h"
+#include "physics/ragdoll_component.h"
 #include "animation/ik_component.h"
+#include "animation/skeleton_animator.h"
 #include "animation/facial_animation_component.h"
 #include "animation/lip_sync_component.h"
 #include "animation/animation_state_machine_component.h"
@@ -40,8 +43,11 @@
 #include "renderer/material.h"
 #include "renderer/texture.h"
 #include "renderer/light_utils.h"
+#include "resource/model.h"
+#include "resource/resource_manager.h"
 #include "utils/material_json.h"
 #include "utils/material_library.h"
+#include "utils/path_sandbox.h"
 
 #include <imgui.h>
 #include <glad/gl.h>
@@ -220,26 +226,46 @@ struct PressurePlateFields
     }
 };
 
+/// The material a component gives to cut faces.
+struct InsideMaterialFields
+{
+    std::shared_ptr<Material> material;
+    glm::vec3 colour{0.0f};
+    float roughness = 0.0f;
+
+    static InsideMaterialFields capture(const std::shared_ptr<Material>& material)
+    {
+        return material ? InsideMaterialFields{material, material->getAlbedo(),
+                                               material->getRoughness()}
+                        : InsideMaterialFields{};
+    }
+    void apply(std::shared_ptr<Material>& to) const
+    {
+        to = material;
+        if (material)
+        {
+            material->setAlbedo(colour);
+            material->setRoughness(roughness);
+        }
+    }
+    bool operator==(const InsideMaterialFields& o) const
+    {
+        return material == o.material && colour == o.colour && roughness == o.roughness;
+    }
+};
+
 struct BreakableFields
 {
     float breakImpulse = 0.0f;
     int fragmentCount = 0;
     float fragmentLifetime = 0.0f;
     float fragmentMassDensity = 0.0f;
-    std::shared_ptr<Material> insideMaterial;
-    glm::vec3 insideColour{0.0f};
-    float insideRoughness = 0.0f;
+    InsideMaterialFields inside;
 
     static BreakableFields capture(const BreakableComponent& c)
     {
-        BreakableFields f{c.breakImpulse, c.fragmentCount, c.fragmentLifetime,
-                          c.fragmentMassDensity, c.insideMaterial};
-        if (c.insideMaterial)
-        {
-            f.insideColour = c.insideMaterial->getAlbedo();
-            f.insideRoughness = c.insideMaterial->getRoughness();
-        }
-        return f;
+        return {c.breakImpulse, c.fragmentCount, c.fragmentLifetime, c.fragmentMassDensity,
+                InsideMaterialFields::capture(c.insideMaterial)};
     }
     void apply(BreakableComponent& c) const
     {
@@ -247,20 +273,69 @@ struct BreakableFields
         c.fragmentCount = fragmentCount;
         c.fragmentLifetime = fragmentLifetime;
         c.fragmentMassDensity = fragmentMassDensity;
-        c.insideMaterial = insideMaterial;
-        if (insideMaterial)
-        {
-            insideMaterial->setAlbedo(insideColour);
-            insideMaterial->setRoughness(insideRoughness);
-        }
+        inside.apply(c.insideMaterial);
     }
     bool operator==(const BreakableFields& o) const
     {
         return breakImpulse == o.breakImpulse && fragmentCount == o.fragmentCount
             && fragmentLifetime == o.fragmentLifetime
-            && fragmentMassDensity == o.fragmentMassDensity
-            && insideMaterial == o.insideMaterial && insideColour == o.insideColour
-            && insideRoughness == o.insideRoughness;
+            && fragmentMassDensity == o.fragmentMassDensity && inside == o.inside;
+    }
+};
+
+struct RagdollFields
+{
+    float knockdownImpulse = 0.0f;
+    float bodyMass = 0.0f;
+    float stiffness = 0.0f;
+    bool getsUp = false;
+    float getUpDelay = 0.0f;
+    float getUpTime = 0.0f;
+
+    static RagdollFields capture(const RagdollComponent& c)
+    {
+        return {c.knockdownImpulse, c.bodyMass, c.stiffness, c.getsUp, c.getUpDelay, c.getUpTime};
+    }
+    void apply(RagdollComponent& c) const
+    {
+        c.knockdownImpulse = knockdownImpulse;
+        c.bodyMass = bodyMass;
+        c.stiffness = stiffness;
+        c.getsUp = getsUp;
+        c.getUpDelay = getUpDelay;
+        c.getUpTime = getUpTime;
+    }
+    bool operator==(const RagdollFields& o) const
+    {
+        return knockdownImpulse == o.knockdownImpulse && bodyMass == o.bodyMass
+            && stiffness == o.stiffness && getsUp == o.getsUp && getUpDelay == o.getUpDelay
+            && getUpTime == o.getUpTime;
+    }
+};
+
+struct DismemberableFields
+{
+    float toughness = 0.0f;
+    float minimumImpulse = 0.0f;
+    float limbLifetime = 0.0f;
+    InsideMaterialFields inside;
+
+    static DismemberableFields capture(const DismemberableComponent& c)
+    {
+        return {c.toughness, c.minimumImpulse, c.limbLifetime,
+                InsideMaterialFields::capture(c.insideMaterial)};
+    }
+    void apply(DismemberableComponent& c) const
+    {
+        c.toughness = toughness;
+        c.minimumImpulse = minimumImpulse;
+        c.limbLifetime = limbLifetime;
+        inside.apply(c.insideMaterial);
+    }
+    bool operator==(const DismemberableFields& o) const
+    {
+        return toughness == o.toughness && minimumImpulse == o.minimumImpulse
+            && limbLifetime == o.limbLifetime && inside == o.inside;
     }
 };
 
@@ -317,6 +392,30 @@ struct FreezableFields
     bool operator==(const FreezableFields& o) const
     {
         return duration == o.duration && timeScale == o.timeScale;
+    }
+};
+
+/// Holds the loaded model itself, so an undo needs no file.
+struct SkeletonAnimatorFields
+{
+    std::string modelPath;
+    std::shared_ptr<Skeleton> skeleton;
+    std::vector<std::shared_ptr<AnimationClip>> clips;
+    AnimatorPlayback playback;
+
+    static SkeletonAnimatorFields capture(const SkeletonAnimator& c)
+    {
+        return {c.getModelPath(), c.getSkeleton(), c.getClips(), c.getPlayback()};
+    }
+    void apply(SkeletonAnimator& c) const
+    {
+        c.setModel(modelPath, skeleton, clips);
+        c.setPlayback(playback);
+    }
+    bool operator==(const SkeletonAnimatorFields& o) const
+    {
+        return modelPath == o.modelPath && skeleton == o.skeleton && clips == o.clips
+            && playback == o.playback;
     }
 };
 
@@ -687,9 +786,22 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
     {
         drawBreakable(*entity);
     }
+    if (entity->hasComponent<RagdollComponent>())
+    {
+        drawRagdoll(*entity);
+    }
+    if (entity->hasComponent<DismemberableComponent>())
+    {
+        drawDismemberable(*entity);
+    }
     if (entity->hasComponent<IKComponent>())
     {
         drawIK(*entity);
+    }
+    if (const auto* animator = entity->getComponent<SkeletonAnimator>();
+        animator && !animator->isWeightCarrier())
+    {
+        drawSkeletonAnimator(*entity);
     }
     if (entity->hasComponent<FacialAnimationComponent>())
     {
@@ -824,6 +936,11 @@ void InspectorPanel::drawMeshRenderer(Entity& entity)
     if (mr->getMesh())
     {
         ImGui::Text("Mesh: loaded");
+    }
+    else if (!mr->getMissingMesh().empty())
+    {
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Mesh: %s could not be loaded",
+                           mr->getMissingMesh().c_str());
     }
     else
     {
@@ -3203,7 +3320,7 @@ void InspectorPanel::drawJoint(Entity& entity)
         joint->type = static_cast<ConstraintType>(type);
     }
     int other = static_cast<int>(joint->connectedEntityId);
-    if (ImGui::InputInt("Connected entity ID (0 = world)", &other))
+    if (ImGui::InputInt("Connected entity ID (0 = world, -1 = missing)", &other))
     {
         joint->connectedEntityId = static_cast<uint32_t>(std::max(other, 0));
     }
@@ -3215,6 +3332,49 @@ void InspectorPanel::drawJoint(Entity& entity)
     ImGui::TextDisabled(joint->isCreated() ? "Joint active"
                                            : "Needs a RigidBody here (and on the other entity)");
     ImGui::Spacing();
+}
+
+/// Lets the author give cut faces a material of their own.
+static void drawInsideMaterial(EditTracker& tr, std::shared_ptr<Material>& material)
+{
+    bool ownInside = material != nullptr;
+    const bool insideToggled = ImGui::Checkbox("Different material inside", &ownInside);
+    tr.track(insideToggled);
+    if (insideToggled)
+    {
+        material = ownInside ? std::make_shared<Material>() : nullptr;
+        if (ownInside)
+        {
+            material->name = "Inside";
+            material->setType(MaterialType::PBR);
+        }
+    }
+    if (material)
+    {
+        glm::vec3 colour = material->getAlbedo();
+        const bool colourChanged = ImGui::ColorEdit3("Inside colour", &colour.x);
+        tr.track(colourChanged);
+        if (colourChanged)
+        {
+            material->setAlbedo(colour);
+        }
+        float roughness = material->getRoughness();
+        const bool roughnessChanged =
+            ImGui::SliderFloat("Inside roughness", &roughness, 0.04f, 1.0f);
+        tr.track(roughnessChanged);
+        if (roughnessChanged)
+        {
+            material->setRoughness(roughness);
+        }
+    }
+}
+
+/// Says why a component does nothing yet.
+static void drawProblem(const char* problem)
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.0f, 1.0f));
+    ImGui::TextWrapped("%s", problem);
+    ImGui::PopStyleColor();
 }
 
 /// Breakable (3D_E-1255), with undo.
@@ -3251,49 +3411,105 @@ void InspectorPanel::drawBreakable(Entity& entity)
                           "The pieces of a Dynamic object share out its own mass.");
     }
 
-    bool ownInside = breakable->insideMaterial != nullptr;
-    const bool insideToggled = ImGui::Checkbox("Different material inside", &ownInside);
-    tr.track(insideToggled);
-    if (insideToggled)
-    {
-        breakable->insideMaterial = ownInside ? std::make_shared<Material>() : nullptr;
-        if (ownInside)
-        {
-            breakable->insideMaterial->name = "Inside";
-            breakable->insideMaterial->setType(MaterialType::PBR);
-        }
-    }
-    if (breakable->insideMaterial)
-    {
-        glm::vec3 colour = breakable->insideMaterial->getAlbedo();
-        const bool colourChanged = ImGui::ColorEdit3("Inside colour", &colour.x);
-        tr.track(colourChanged);
-        if (colourChanged)
-        {
-            breakable->insideMaterial->setAlbedo(colour);
-        }
-        float roughness = breakable->insideMaterial->getRoughness();
-        const bool roughnessChanged =
-            ImGui::SliderFloat("Inside roughness", &roughness, 0.04f, 1.0f);
-        tr.track(roughnessChanged);
-        if (roughnessChanged)
-        {
-            breakable->insideMaterial->setRoughness(roughness);
-        }
-    }
+    drawInsideMaterial(tr, breakable->insideMaterial);
     s_undo.end(tr, *breakable, entity.getId(), m_commandHistory, m_currentScene,
                "Change Breakable property");
 
     if (const char* problem = breakableProblem(entity))
     {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.0f, 1.0f));
-        ImGui::TextWrapped("%s", problem);
-        ImGui::PopStyleColor();
+        drawProblem(problem);
     }
     else
     {
         ImGui::TextColored(ImVec4(0.3f, 0.8f, 0.3f, 1.0f), "Ready to break: %zu pieces",
                            breakable->getPieces().size());
+    }
+    ImGui::Spacing();
+}
+
+/// Ragdoll (3D_E-1251), with undo.
+void InspectorPanel::drawRagdoll(Entity& entity)
+{
+    auto* ragdoll = entity.getComponent<RagdollComponent>();
+    if (!ragdoll || !drawComponentHeader("Ragdoll"))
+    {
+        return;
+    }
+    static SectionUndo<RagdollComponent, RagdollFields> s_undo;
+    s_undo.begin(*ragdoll);
+    EditTracker tr;
+    tr.track(ImGui::DragFloat("Hit to fall (N s)", &ragdoll->knockdownImpulse, 1.0f, 0.0f,
+                              RagdollComponent::MAX_KNOCKDOWN_IMPULSE, "%.1f",
+                              ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("The weakest hit that knocks it over: mass times speed.\n"
+                          "A 10 kg ball at 5 m/s hits with 50.");
+    }
+    tr.track(ImGui::DragFloat("Body mass (kg)", &ragdoll->bodyMass, 1.0f,
+                              RagdollComponent::MIN_MASS, RagdollComponent::MAX_MASS, "%.1f",
+                              ImGuiSliderFlags_AlwaysClamp));
+    tr.track(ImGui::SliderFloat("Stiffness", &ragdoll->stiffness, 0.0f, 1.0f, "%.2f",
+                                ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("How hard it holds the pose it fell in: 0 is fully limp.");
+    }
+    tr.track(ImGui::Checkbox("Gets up by itself", &ragdoll->getsUp));
+    ImGui::BeginDisabled(!ragdoll->getsUp);
+    tr.track(ImGui::DragFloat("Lies still for (s)", &ragdoll->getUpDelay, 0.1f, 0.0f,
+                              RagdollComponent::MAX_SECONDS, "%.1f",
+                              ImGuiSliderFlags_AlwaysClamp));
+    ImGui::EndDisabled();
+    tr.track(ImGui::DragFloat("Gets up in (s)", &ragdoll->getUpTime, 0.05f, 0.0f,
+                              RagdollComponent::MAX_SECONDS, "%.2f",
+                              ImGuiSliderFlags_AlwaysClamp));
+    s_undo.end(tr, *ragdoll, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Ragdoll property");
+    if (const char* problem = ragdoll->problem())
+    {
+        drawProblem(problem);
+    }
+    ImGui::Spacing();
+}
+
+/// Dismemberable (3D_E-1254), with undo.
+void InspectorPanel::drawDismemberable(Entity& entity)
+{
+    auto* dismemberable = entity.getComponent<DismemberableComponent>();
+    if (!dismemberable || !drawComponentHeader("Dismemberable"))
+    {
+        return;
+    }
+    static SectionUndo<DismemberableComponent, DismemberableFields> s_undo;
+    s_undo.begin(*dismemberable);
+    EditTracker tr;
+    tr.track(ImGui::DragFloat("Toughness", &dismemberable->toughness, 0.05f,
+                              DismemberableComponent::MIN_TOUGHNESS,
+                              DismemberableComponent::MAX_TOUGHNESS, "%.2f",
+                              ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("At 1, hits that add up to 40 N s take a hand off,\n"
+                          "and 120 N s the head. At 2 they need twice that.");
+    }
+    tr.track(ImGui::DragFloat("Weakest hit (N s)", &dismemberable->minimumImpulse, 1.0f, 0.0f,
+                              DismemberableComponent::MAX_IMPULSE, "%.1f",
+                              ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("Hits weaker than this do no harm: mass times speed.");
+    }
+    tr.track(ImGui::DragFloat("Limbs last (s)", &dismemberable->limbLifetime, 0.1f,
+                              DismemberableComponent::MIN_LIFETIME,
+                              DismemberableComponent::MAX_LIFETIME, "%.1f",
+                              ImGuiSliderFlags_AlwaysClamp));
+    drawInsideMaterial(tr, dismemberable->insideMaterial);
+    s_undo.end(tr, *dismemberable, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Dismemberable property");
+    if (const char* problem = dismemberable->problem())
+    {
+        drawProblem(problem);
     }
     ImGui::Spacing();
 }
@@ -3335,7 +3551,7 @@ void InspectorPanel::drawIK(Entity& entity)
         ImGui::DragFloat("Max angle", &ik->maxAngleDeg, 1.0f, 1.0f, 180.0f);
     }
     int target = static_cast<int>(ik->targetEntityId);
-    if (ImGui::InputInt("Target entity ID (0 = fixed point)", &target))
+    if (ImGui::InputInt("Target entity ID (0 = fixed point, -1 = missing)", &target))
     {
         ik->targetEntityId = static_cast<uint32_t>(std::max(target, 0));
     }
@@ -3345,6 +3561,200 @@ void InspectorPanel::drawIK(Entity& entity)
     }
     ImGui::SliderFloat("Weight", &ik->weight, 0.0f, 1.0f);
     ImGui::TextDisabled("Needs a SkeletonAnimator on this entity");
+    ImGui::Spacing();
+}
+
+namespace
+{
+
+/// Gives @a animator the model at @a path. It keeps its clip and settings when
+/// the new model has a clip of that name, and else plays the first one.
+void changeAnimatorModel(SkeletonAnimator& animator, const std::string& path,
+                         ResourceManager* resources)
+{
+    const AnimatorPlayback playback = animator.getPlayback();
+    const auto model = (path.empty() || !resources) ? nullptr : resources->loadModel(path);
+    if (!model)
+    {
+        animator.setModel(path, nullptr, {});
+        animator.setPlayback(playback);
+        return;
+    }
+    animator.setModel(model->m_assetPath, model->m_skeleton, model->m_animationClips);
+    animator.setPlayback(playback);
+    if (animator.getActiveClipIndex() < 0 && animator.getClipCount() > 0)
+    {
+        animator.playIndex(0);
+        animator.applyPose();
+    }
+}
+
+/// Why the animator moves nothing, or null when it can.
+const char* skeletonAnimatorProblem(const SkeletonAnimator& animator)
+{
+    if (animator.getModelPath().empty())
+    {
+        return animator.getSkeleton() ? nullptr
+            : "Type the path of an animated model, from the asset folder: models/CesiumMan.glb";
+    }
+    if (!PathSandbox::isSafeRelativeAsset(animator.getModelPath()))
+    {
+        return "This model is outside the asset folder, so a saved scene cannot load it. "
+               "Copy it into the asset folder.";
+    }
+    if (!animator.getSkeleton())
+    {
+        return "This model could not be loaded, or it has no skeleton.";
+    }
+    if (animator.getClipCount() == 0)
+    {
+        return "This model has no animation clips.";
+    }
+    return nullptr;
+}
+
+/// Root motion: what becomes of the walk a clip gives its root joint, and which
+/// joint that is.
+/// @param edited Called after each widget with whether it changed @a playback.
+template <typename Edited>
+void editRootMotion(AnimatorPlayback& playback, const Skeleton* skeleton, const Edited& edited)
+{
+    static const char* kRootMotion[] = {"Ignore", "Hand to game code"};
+    static_assert(static_cast<int>(RootMotionMode::APPLY_TO_TRANSFORM) + 1
+                      == IM_ARRAYSIZE(kRootMotion),
+                  "kRootMotion must list every RootMotionMode");
+    int mode = static_cast<int>(playback.rootMotionMode);
+    edited(ImGui::Combo("Root motion", &mode, kRootMotion, IM_ARRAYSIZE(kRootMotion)));
+    playback.rootMotionMode = static_cast<RootMotionMode>(mode);
+    if (!skeleton || playback.rootMotionMode == RootMotionMode::IGNORE)
+    {
+        return;
+    }
+    const auto& joints = skeleton->m_joints;
+    const auto bone = static_cast<size_t>(playback.rootMotionBone);
+    if (!ImGui::BeginCombo("Root joint", bone < joints.size() ? joints[bone].name.c_str() : ""))
+    {
+        return;
+    }
+    for (size_t i = 0; i < joints.size(); ++i)
+    {
+        ImGui::PushID(static_cast<int>(i));
+        const bool picked = ImGui::Selectable(joints[i].name.c_str(), i == bone);
+        edited(picked);
+        if (picked)
+        {
+            playback.rootMotionBone = static_cast<int>(i);
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndCombo();
+}
+
+} // namespace
+
+void InspectorPanel::drawSkeletonAnimator(Entity& entity)
+{
+    auto* animator = entity.getComponent<SkeletonAnimator>();
+    if (!animator || !drawComponentHeader("Skeleton Animator"))
+    {
+        return;
+    }
+    static SectionUndo<SkeletonAnimator, SkeletonAnimatorFields> s_undo;
+    s_undo.begin(*animator);
+    EditTracker tr;
+    // ImGui keeps the text of the field being typed in by the field's id: with
+    // one id for all, it would hand that text to the entity selected next.
+    ImGui::PushID(static_cast<int>(entity.getId()));
+
+    // The model loads when the field is left, not at every letter typed.
+    static std::string s_typedPath;
+    static uint32_t s_typingFor = 0;  // the entity whose path is being typed
+    static int s_typedFrame = 0;      // when a path field was last drawn
+    if (s_typingFor != entity.getId() || s_typedFrame + 1 != ImGui::GetFrameCount())
+    {
+        s_typingFor = 0;  // another entity was selected meanwhile: drop the text
+    }
+    s_typedFrame = ImGui::GetFrameCount();
+    char path[512];
+    std::snprintf(path, sizeof(path), "%s",
+                  s_typingFor == entity.getId() ? s_typedPath.c_str()
+                                                : animator->getModelPath().c_str());
+    const bool pathTyped = ImGui::InputText("Model file", path, sizeof(path));
+    tr.track(pathTyped);
+    if (pathTyped)
+    {
+        s_typedPath = path;
+        s_typingFor = entity.getId();
+    }
+    if (ImGui::IsItemDeactivated() && s_typingFor == entity.getId())
+    {
+        s_typingFor = 0;
+        if (s_typedPath != animator->getModelPath())
+        {
+            changeAnimatorModel(*animator, s_typedPath, m_resourceManager);
+        }
+    }
+
+    AnimatorPlayback playback = animator->getPlayback();
+    bool playbackChanged = false;
+    const bool clipMissing = !playback.clip.empty() && animator->getActiveClipIndex() < 0;
+    const std::string shownClip = playback.clip.empty() ? "None"
+        : playback.clip + (clipMissing ? " (not in this model)" : "");
+    if (ImGui::BeginCombo("Clip", shownClip.c_str()))
+    {
+        // -1 is "None".
+        for (int i = -1; i < animator->getClipCount(); ++i)
+        {
+            ImGui::PushID(i);
+            const std::string name = i < 0 ? std::string() : animator->getClip(i)->getName();
+            const bool picked = ImGui::Selectable(i < 0 ? "None" : name.c_str(),
+                                                  i == playback.clipIndex);
+            tr.track(picked);
+            if (picked)
+            {
+                playback.clip = name;
+                playback.clipIndex = i;
+                playback.time = 0.0f;
+                playback.playing = i >= 0;
+                playback.paused = false;
+                playbackChanged = true;
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    const auto edited = [&tr, &playbackChanged](bool changed)
+    {
+        tr.track(changed);
+        playbackChanged = playbackChanged || changed;
+    };
+    if (!playback.clip.empty())
+    {
+        edited(ImGui::Checkbox("Plays##animator", &playback.playing));
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("The clip runs while the scene plays. In Edit mode the model\n"
+                              "holds the clip's first pose.");
+        }
+        edited(ImGui::Checkbox("Loop##animator", &playback.looping));
+        edited(ImGui::DragFloat("Speed##animator", &playback.speed, 0.01f, -10.0f, 10.0f, "%.2f",
+                                ImGuiSliderFlags_AlwaysClamp));
+    }
+    editRootMotion(playback, animator->getSkeleton().get(), edited);
+    if (playbackChanged)
+    {
+        animator->setPlayback(playback);
+    }
+    s_undo.end(tr, *animator, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Skeleton Animator property");
+    ImGui::PopID();
+
+    if (const char* problem = skeletonAnimatorProblem(*animator))
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.0f, 1.0f));
+        ImGui::TextWrapped("%s", problem);
+        ImGui::PopStyleColor();
+    }
     ImGui::Spacing();
 }
 

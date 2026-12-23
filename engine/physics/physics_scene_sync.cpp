@@ -17,11 +17,6 @@ namespace Vestige
 namespace PhysicsSceneSync
 {
 
-namespace
-{
-
-/// Removes the static boxes Scene::collectColliders leaves out for a moving
-/// body: the entity's and its children's.
 void removeStaticBoxes(const Entity& entity, PhysicsWorld& world, StaticColliderBodies& boxes)
 {
     boxes.removeBoxesOf(world, entity.getId());
@@ -30,8 +25,6 @@ void removeStaticBoxes(const Entity& entity, PhysicsWorld& world, StaticCollider
         removeStaticBoxes(*child, world, boxes);
     }
 }
-
-} // namespace
 
 void step(Scene& scene, PhysicsWorld& world, StaticColliderBodies* staticBoxes)
 {

@@ -107,12 +107,17 @@ public:
                                   const glm::quat& rotation = glm::quat(1, 0, 0, 0));
 
     /// @brief Creates a dynamic body and adds it to the world.
+    /// @param sweeps Keeps the body from passing through something thin in one
+    ///        step, for the price of a shape cast whenever it moves far for its
+    ///        size: 0.75 of its inner radius per step, which for a 10 cm piece
+    ///        is under 3 m/s. Not worth it for debris that is soon gone.
     JPH::BodyID createDynamicBody(const JPH::Shape* shape,
                                    const glm::vec3& position,
                                    const glm::quat& rotation = glm::quat(1, 0, 0, 0),
                                    float mass = 1.0f,
                                    float friction = 0.5f,
-                                   float restitution = 0.3f);
+                                   float restitution = 0.3f,
+                                   bool sweeps = true);
 
     /// @brief Creates a kinematic body and adds it to the world.
     JPH::BodyID createKinematicBody(const JPH::Shape* shape,

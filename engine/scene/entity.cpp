@@ -41,7 +41,7 @@ void Entity::restoreId(uint32_t id)
 
 Entity::~Entity() = default;
 
-void Entity::update(float deltaTime, const glm::mat4& parentWorldMatrix)
+void Entity::update(float deltaTime, const glm::mat4& parentWorldMatrix, bool isEditing)
 {
     if (!m_isActive)
     {
@@ -54,7 +54,15 @@ void Entity::update(float deltaTime, const glm::mat4& parentWorldMatrix)
     // Update all components
     for (auto& [id, component] : m_components)
     {
-        if (component->isEnabled())
+        if (!component->isEnabled())
+        {
+            continue;
+        }
+        if (isEditing)
+        {
+            component->updateInEditor(deltaTime);
+        }
+        else
         {
             component->update(deltaTime);
         }
@@ -63,7 +71,7 @@ void Entity::update(float deltaTime, const glm::mat4& parentWorldMatrix)
     // Update children
     for (auto& child : m_children)
     {
-        child->update(deltaTime, m_worldMatrix);
+        child->update(deltaTime, m_worldMatrix, isEditing);
     }
 }
 

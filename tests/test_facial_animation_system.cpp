@@ -261,6 +261,34 @@ TEST_F(FacialAnimationSystemTest, ShapesThatAreNotOfAFaceKeepTheirWeight)
     EXPECT_FLOAT_EQ(drawnWeight(scene(), "BodyFat"), 0.3f);
 }
 
+// 3D_E-1425: the animator the system adds to such a mesh is its own business:
+// a scene does not save it. One the user adds is saved.
+TEST_F(FacialAnimationSystemTest, AnAnimatorAddedForAFaceIsNotSaved)
+{
+    Entity* e = scene().createEntity("Mask");
+    e->addComponent<MeshRenderer>(makeMaskMesh(), m_resources->createMaterial("mask"));
+    e->addComponent<FacialAnimationComponent>()->expression = Emotion::SURPRISED;
+    run(kFrame);
+    ASSERT_NE(e->getComponent<SkeletonAnimator>(), nullptr);
+    const auto hasSavedAnimator = [this](const Entity& entity)
+    {
+        return EntitySerializer::serializeEntity(entity, *m_resources)["components"]
+            .contains("SkeletonAnimator");
+    };
+    Logger::clearEntries();
+    EXPECT_FALSE(hasSavedAnimator(*e));
+    for (const LogEntry& entry : Logger::getEntries())
+    {
+        EXPECT_EQ(entry.message.find("not registered"), std::string::npos) << entry.message;
+    }
+    EXPECT_FALSE(hasSavedAnimator(*scene().duplicateEntity(e->getId())));
+
+    ASSERT_TRUE(AddComponent::addByName("SkeletonAnimator", *e, *m_resources));
+    run(kFrame);
+    EXPECT_TRUE(hasSavedAnimator(*e));
+    EXPECT_GT(drawnWeight(scene(), "jawOpen"), 0.1f) << "and the face still uses it";
+}
+
 TEST_F(FacialAnimationSystemTest, FaceSwitchedOffOrRemovedGoesBackToTheModelsOwnLook)
 {
     Entity* e = scene().createEntity("Mask");

@@ -185,6 +185,15 @@ TEST(ContactEvent, AHitIsMeasuredWithoutTheStepsGravity)
     EXPECT_NEAR(touch.impulse, 6000.0f, 40.0f);
 }
 
+// The floor was made first, so the box is the entity with the higher id.
+TEST(ContactEvent, OnlyTheBodyThatMovesBringsSpeedToAHit)
+{
+    const CollisionEvent touch = firstTouch(0.51f, -3.0f);
+    const bool boxIsA = touch.entityA > touch.entityB;
+    EXPECT_NEAR(boxIsA ? touch.ownSpeedA : touch.ownSpeedB, 3.0f, 0.02f);
+    EXPECT_EQ(boxIsA ? touch.ownSpeedB : touch.ownSpeedA, 0.0f);
+}
+
 TEST(ContactEvent, RemovingBodyEmitsExit)
 {
     PhysicsWorld world;

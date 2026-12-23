@@ -6,6 +6,7 @@
 #include "editor/scene_serializer.h"
 #include "audio/audio_music_player.h"
 #include "utils/atomic_write.h"
+#include "utils/entity_references.h"
 #include "utils/entity_serializer.h"
 #include "environment/foliage_manager.h"
 #include "environment/terrain.h"
@@ -185,21 +186,20 @@ static json buildSceneJson(const Scene& scene, const ResourceManager& resources,
     root["vestige_scene"] = metadata;
 
     // Serialize all root children (skip the hidden root node itself)
-    json entities = json::array();
+    std::vector<const Entity*> topLevel;
     const Entity* sceneRoot = const_cast<Scene&>(scene).getRoot();
     if (sceneRoot)
     {
         for (const auto& child : sceneRoot->getChildren())
         {
-            if (child->isTransient())
+            if (!child->isTransient())
             {
-                continue;
+                topLevel.push_back(child.get());
             }
-            entities.push_back(EntitySerializer::serializeEntity(*child, resources));
         }
     }
 
-    root["entities"] = entities;
+    root["entities"] = EntitySerializer::serializeEntities(topLevel, resources);
 
     return root;
 }
@@ -579,9 +579,11 @@ static SceneSerializerResult loadSceneEntities(
 
     // Deserialize entities
     const auto& entities = sceneJson["entities"];
+    EntityReferences::Loader references;
     for (const auto& entityJson : entities)
     {
-        Entity* entity = EntitySerializer::deserializeEntity(entityJson, scene, resources);
+        Entity* entity = EntitySerializer::deserializeEntity(entityJson, scene, resources,
+                                                             references);
         if (entity)
         {
             result.entityCount++;
@@ -594,6 +596,8 @@ static SceneSerializerResult loadSceneEntities(
             Logger::warning("Scene load: failed to deserialize an entity");
         }
     }
+
+    references.resolve();
 
     // Rebuild entity ID lookup index after bulk deserialization
     scene.rebuildEntityIndex();

@@ -98,7 +98,7 @@ numbering.
 | Editor (Phase 5)         | Complete      | Dockable ImGui editor, gizmos, undo/redo, console, Add Component      |
 | Particles / effects      | Complete      | GPU-instanced particle system                                         |
 | Animation                | Core complete | Skeletal animation, two-bone and look-at IK, state machines (exit-time transitions), morph targets, facial expressions, eyes and lip sync live; motion matching implemented, production wiring tracked in Phase 10.9 |
-| Physics                  | Core complete | Jolt rigid bodies, character controller, joints, XPBD cloth (CPU + GPU) live; grabbing, throwing and freezing objects live; breakable objects live; ragdoll implemented, wiring tracked in Phase 10.9 |
+| Physics                  | Core complete | Jolt rigid bodies, character controller, joints, XPBD cloth (CPU + GPU) live; grabbing, throwing and freezing objects live; breakable objects live; characters that fall, get up and lose limbs live |
 | Audio                    | Complete      | OpenAL Soft 3D audio + streaming music, geometry-driven occlusion (sound is muffled by real walls) and convolution reverb with baked per-room acoustics on placed audio sources, procedural footsteps/impacts, loudness normalisation |
 | UI / HUD                 | Complete      | Menus, HUD, notifications, theme tokens, in-game screen state machine |
 | Navigation / pathfinding | Foundation    | Recast navmesh + Detour A*; AI state / editor tooling in follow-ons   |

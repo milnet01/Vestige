@@ -21,6 +21,7 @@ MeshRenderer::MeshRenderer(std::shared_ptr<Mesh> mesh, std::shared_ptr<Material>
 void MeshRenderer::setMesh(std::shared_ptr<Mesh> mesh)
 {
     m_mesh = std::move(mesh);
+    m_missingMesh.clear();
 
     // Bounds follow the mesh, so a swapped-in mesh is culled by its own box.
     // A caller wanting other bounds calls setBounds after this.
@@ -79,6 +80,7 @@ bool MeshRenderer::castsShadow() const
 std::unique_ptr<Component> MeshRenderer::clone() const
 {
     auto copy = std::make_unique<MeshRenderer>(m_mesh, m_material);
+    copy->m_missingMesh = m_missingMesh;
     copy->m_bounds = m_bounds;
     copy->m_cullingBounds = m_cullingBounds;
     copy->m_hasCullingBounds = m_hasCullingBounds;

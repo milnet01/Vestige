@@ -23,12 +23,14 @@ enum class TexturePaths
     SandboxedRelative,  ///< Scene files: relative, no "..", else skipped with a warning.
 };
 
-/// @brief Writes every material field and each texture's path.
+/// @brief Writes every material field and each texture's path, that of a
+///        texture apply() could not load included.
 /// The material's name is not written; a caller that keeps one adds it.
 nlohmann::json toJson(const Material& material, const ResourceManager& resources);
 
 /// @brief Sets @a material from @a j. A missing field takes its default; a
-///        texture path @a paths rejects, or that fails to load, is skipped.
+///        texture path @a paths rejects is skipped. One that fails to load
+///        shows as white, and its path is noted in Material::missingTextures.
 void apply(const nlohmann::json& j, Material& material, ResourceManager& resources,
            TexturePaths paths);
 

@@ -93,7 +93,9 @@ public:
     /// @brief Updates this entity and all its children.
     /// @param deltaTime Time elapsed since last frame.
     /// @param parentWorldMatrix The parent's world transform (identity for root).
-    void update(float deltaTime, const glm::mat4& parentWorldMatrix = glm::mat4(1.0f));
+    /// @param isEditing Edit mode: components get updateInEditor() instead of update().
+    void update(float deltaTime, const glm::mat4& parentWorldMatrix = glm::mat4(1.0f),
+                bool isEditing = false);
 
     // --- Component management ---
 

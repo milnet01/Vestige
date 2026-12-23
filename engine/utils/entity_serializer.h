@@ -7,12 +7,19 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include <vector>
+
 namespace Vestige
 {
 
 class Entity;
 class ResourceManager;
 class Scene;
+
+namespace EntityReferences
+{
+class Loader;
+}
 
 namespace EntitySerializer
 {
@@ -22,6 +29,13 @@ namespace EntitySerializer
 /// @param resources ResourceManager for resolving mesh/texture cache keys.
 /// @return JSON representation of the entity tree.
 nlohmann::json serializeEntity(const Entity& entity, const ResourceManager& resources);
+
+/// @brief A JSON array of the entities, each as serializeEntity() writes it.
+///        A link from one to another (a joint, an IK target) is kept across
+///        the whole array (entity_references.h), so a file that holds several
+///        entities saves them in one call.
+nlohmann::json serializeEntities(const std::vector<const Entity*>& entities,
+                                 const ResourceManager& resources);
 
 /// @brief As serializeEntity, plus each entity's `"id"`: the in-memory form
 ///        PlaySnapshot keeps (3D_E-1367). Never written to a scene file.
@@ -43,6 +57,12 @@ void ensureBuiltinsRegistered();
 /// @param resources ResourceManager for loading meshes/textures/materials.
 /// @return Pointer to the root entity created, or nullptr on failure.
 Entity* deserializeEntity(const nlohmann::json& j, Scene& scene, ResourceManager& resources);
+
+/// @brief As above, for one of several entities that may link to each other:
+///        what serializeEntities() wrote. Pass one @a references for them all
+///        and call its resolve() after the last.
+Entity* deserializeEntity(const nlohmann::json& j, Scene& scene, ResourceManager& resources,
+                          EntityReferences::Loader& references);
 
 } // namespace EntitySerializer
 } // namespace Vestige

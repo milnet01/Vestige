@@ -5,14 +5,15 @@
 /// @brief Dismemberment mesh splitting and zone damage (review 2026-12-03
 /// batch 10: C-236, C-237, C-466).
 
-#include "experimental/physics/dismemberment.h"
-#include "experimental/physics/dismemberment_zones.h"
+#include "physics/dismemberment.h"
+#include "physics/dismemberment_zones.h"
 #include "animation/skeleton.h"
 
 #include <gtest/gtest.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -302,6 +303,80 @@ TEST(DismembermentSplit, BodyCapIsSkinnedToTheParentJoint_D3)
     }
 }
 
+// The stump and its cap kept the severed arm's weights where the skin follows
+// the arm before the cut, so moving that joint afterwards dragged them along.
+TEST(DismembermentSplit, TheStumpNoLongerFollowsTheSeveredJoint_1417)
+{
+    Skeleton skeleton = makeArmSkeleton();
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    makeTube(vertices, indices, -0.25f);  // the arm's from the ring at x = 0 on
+    for (Vertex& v : vertices)
+    {
+        if (v.position.x == 0.0f)
+        {
+            v.boneIds = glm::ivec4(0, 1, 0, 0);
+            v.boneWeights = glm::vec4(0.25f, 0.75f, 0.0f, 0.0f);
+        }
+    }
+    DismembermentZone zone;
+    zone.boneIndex = 1;
+    zone.cutPlaneNormal = glm::vec3(1.0f, 0.0f, 0.0f);
+    zone.cutPlaneOffset = 0.25f;
+    const std::vector<glm::mat4> joints(2, glm::mat4(1.0f));
+    const SplitResult result =
+        Dismemberment::splitAtBone(vertices, indices, zone, skeleton, joints);
+    ASSERT_TRUE(result.success);
+
+    const glm::mat4 skin[2] = {glm::mat4(1.0f),
+                               glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 5.0f, 0.0f))};
+    for (const std::vector<Vertex>* part : {&result.bodyVertices, &result.capVertices})
+    {
+        ASSERT_FALSE(part->empty());
+        for (const Vertex& v : *part)
+        {
+            glm::vec3 drawn(0.0f);
+            for (int i = 0; i < 4; ++i)
+            {
+                drawn += v.boneWeights[i] * glm::vec3(skin[v.boneIds[i]] * glm::vec4(v.position, 1.0f));
+            }
+            EXPECT_LT(glm::length(drawn - v.position), 1e-4f) << "at x = " << v.position.x;
+        }
+    }
+}
+
+// The plane under a shoulder passes through the chest too. Where the chest's
+// skin joins the arm's past the cut, all of the chest below it came along.
+TEST(DismembermentSplit, TheChestStaysWithTheBody)
+{
+    Skeleton skeleton = makeArmSkeleton();
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    makeTube(vertices, indices);
+    constexpr float CHEST_SIDE = 4.0f;  // the arm's radius is 1
+    const auto chest = static_cast<uint32_t>(vertices.size());
+    for (const float x : {0.6f, 1.0f})
+    {
+        Vertex v = vertices[0];  // skinned to the body
+        v.position = glm::vec3(x, CHEST_SIDE, 0.0f);
+        vertices.push_back(v);
+    }
+    const uint32_t armpit = 9;  // in the ring at x = 0.5
+    indices.insert(indices.end(), {armpit, chest, chest + 1});
+
+    DismembermentZone zone;
+    zone.boneIndex = 1;
+    zone.cutPlaneNormal = glm::vec3(1.0f, 0.0f, 0.0f);
+    zone.cutPlaneOffset = 0.25f;
+    const std::vector<glm::mat4> joints(2, glm::mat4(1.0f));
+    const SplitResult result =
+        Dismemberment::splitAtBone(vertices, indices, zone, skeleton, joints);
+    ASSERT_TRUE(result.success);
+    const auto isChest = [](const Vertex& v) { return v.position.y == CHEST_SIDE; };
+    EXPECT_EQ(std::count_if(result.limbVertices.begin(), result.limbVertices.end(), isChest), 0);
+    EXPECT_GE(std::count_if(result.bodyVertices.begin(), result.bodyVertices.end(), isChest), 2);
+}
+
 // D3: only the body got a cap, so the severed limb's cut end was open. The
 // limb's cap faces the other way and follows the severed bone.
 TEST(DismembermentSplit, LimbGetsItsOwnCapFacingBack_D3)
@@ -337,4 +412,10 @@ TEST(DismembermentSplit, LimbGetsItsOwnCapFacingBack_D3)
     };
     EXPECT_GT(facing(result.capVertices, result.capIndices).x, 0.0f) << "the body cap faces into the body";
     EXPECT_LT(facing(result.limbCapVertices, result.limbCapIndices).x, 0.0f) << "the limb cap faces into the limb";
+    for (const Vertex& v : result.limbCapVertices)
+    {
+        EXPECT_EQ(v.color, glm::vec3(1.0f)) << "the cap tints its material";
+        EXPECT_NEAR(glm::length(v.tangent), 1.0f, 1e-4f);
+        EXPECT_NEAR(glm::length(v.bitangent), 1.0f, 1e-4f);
+    }
 }

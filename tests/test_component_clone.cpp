@@ -38,6 +38,8 @@
 #include "animation/tween.h"
 #include "audio/audio_source_component.h"
 #include "physics/breakable_component.h"
+#include "physics/dismemberable_component.h"
+#include "physics/ragdoll_component.h"
 #include "physics/cloth_component.h"
 #include "scene/camera_2d_component.h"
 #include "scene/camera_component.h"
@@ -63,6 +65,8 @@ class ComponentCloneTest : public ::testing::Test {};
 using CloneableComponentTypes = ::testing::Types<
     ClothComponent,
     BreakableComponent,
+    DismemberableComponent,
+    RagdollComponent,
     MeshRenderer,
     DirectionalLightComponent,
     PointLightComponent,

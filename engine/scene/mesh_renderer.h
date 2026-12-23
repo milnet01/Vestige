@@ -12,6 +12,8 @@
 #include "utils/aabb.h"
 
 #include <memory>
+#include <string>
+#include <utility>
 
 namespace Vestige
 {
@@ -28,6 +30,14 @@ public:
 
     /// @brief Sets the material to use.
     void setMaterial(std::shared_ptr<Material> material);
+
+    /// @brief Notes the saved key of a mesh that could not be loaded, so that
+    ///        saving the scene again keeps it (3D_E-1425). Nothing is drawn.
+    ///        setMesh() forgets it.
+    void setMissingMesh(std::string key) { m_missingMesh = std::move(key); }
+
+    /// @brief The key setMissingMesh() was given; empty when no mesh is missing.
+    const std::string& getMissingMesh() const { return m_missingMesh; }
 
     /// @brief Gets the mesh.
     const std::shared_ptr<Mesh>& getMesh() const;
@@ -76,6 +86,7 @@ public:
 
 private:
     std::shared_ptr<Mesh> m_mesh;
+    std::string m_missingMesh;
     std::shared_ptr<Material> m_material;
     AABB m_bounds;
     AABB m_cullingBounds;

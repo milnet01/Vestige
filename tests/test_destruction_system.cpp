@@ -310,6 +310,9 @@ TEST_F(DestructionTest, AHardHitShattersIt)
         auto* body = piece->getComponent<RigidBody>();
         ASSERT_TRUE(body && body->hasBody());
         EXPECT_EQ(body->shapeType, CollisionShapeType::CONVEX_HULL);
+        EXPECT_EQ(m_engine.getPhysicsWorld().getBodyInterface().GetMotionQuality(body->getBodyId()),
+                  JPH::EMotionQuality::Discrete)
+            << "a sweep for each of many small pieces";
         mass += body->mass;
     }
     EXPECT_TRUE(anyInside) << "no cut faces with the inside material";

@@ -12,10 +12,13 @@
 /// lands anywhere.
 #include <gtest/gtest.h>
 
+#include "animation/skeleton_animator.h"
 #include "editor/command_history.h"
 #include "editor/panels/inspector_panel.h"
 #include "editor/selection.h"
 #include "physics/breakable_component.h"
+#include "physics/dismemberable_component.h"
+#include "physics/ragdoll_component.h"
 #include "renderer/material.h"
 #include "resource/resource_manager.h"
 #include "scene/entity.h"
@@ -24,6 +27,7 @@
 #include "scene/interactable_component.h"
 #include "scene/freezable_component.h"
 #include "scene/scene.h"
+#include "skeleton_test_helpers.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -293,6 +297,36 @@ protected:
     {
         return ImGui::FindWindowByName("inspector")->GetID(label);
     }
+
+    /// A widget of @a entity's Skeleton Animator section.
+    static ImGuiID animatorItemId(const Entity& entity, const char* label)
+    {
+        ImGuiWindow* window = ImGui::FindWindowByName("inspector");
+        return ImHashStr(label, 0, window->GetID(static_cast<int>(entity.getId())));
+    }
+
+    /// Replaces the text of the field at @a at, and goes on typing in it.
+    void typeInto(ImVec2 at, const char* text)
+    {
+        click(at);
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddKeyEvent(ImGuiMod_Ctrl, true);
+        io.AddKeyEvent(ImGuiKey_A, true);
+        frame();
+        io.AddKeyEvent(ImGuiKey_A, false);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        frame();
+        io.AddInputCharactersUTF8(text);
+        frame();
+    }
+
+    void pressEnter()
+    {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+        frame();
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+        idle(3);
+    }
 };
 
 TEST_F(InspectorSectionUndoTest, PressurePlateDragIsOneUndoStep_1076)
@@ -385,6 +419,127 @@ TEST_F(InspectorSectionUndoTest, BreakableInsideMaterialIsUndoable_1255)
     m_history.undo();
     EXPECT_EQ(breakable->insideMaterial, nullptr);
     EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
+}
+
+TEST_F(InspectorSectionUndoTest, RagdollEditsAreUndoable_1251)
+{
+    m_windowHeight = 470.0f;
+    auto* ragdoll = m_entity->addComponent<RagdollComponent>();
+    frame();
+    const auto box = locateAnywhere(itemId("Gets up by itself"));
+    ASSERT_TRUE(box.has_value()) << "the Ragdoll section is not drawn";
+    click(*box);
+    ASSERT_FALSE(ragdoll->getsUp);
+    ASSERT_TRUE(m_history.canUndo()) << "the checkbox was not recorded";
+    m_history.undo();
+    EXPECT_TRUE(ragdoll->getsUp);
+    EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
+}
+
+TEST_F(InspectorSectionUndoTest, DismemberableInsideMaterialIsUndoable_1254)
+{
+    m_windowHeight = 470.0f;
+    auto* dismemberable = m_entity->addComponent<DismemberableComponent>();
+    frame();
+    const auto box = locateAnywhere(itemId("Different material inside"));
+    ASSERT_TRUE(box.has_value()) << "the Dismemberable section is not drawn";
+    click(*box);
+    ASSERT_NE(dismemberable->insideMaterial, nullptr);
+    ASSERT_TRUE(m_history.canUndo()) << "the checkbox was not recorded";
+    m_history.undo();
+    EXPECT_EQ(dismemberable->insideMaterial, nullptr);
+    EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
+}
+
+// 3D_E-1425: the Skeleton Animator section takes a model path when the field is
+// left, and its edits can be undone, the model with them.
+TEST_F(InspectorSectionUndoTest, SkeletonAnimatorEditsAreUndoable_1425)
+{
+    m_windowHeight = 470.0f;
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = "Walk";
+    auto* animator = m_entity->addComponent<SkeletonAnimator>();
+    const auto skeleton = Testing::makeJointChainSkeleton(2);
+    animator->setModel("old.glb", skeleton, {clip});
+    animator->playIndex(0);
+    ResourceManager resources;
+    m_panel.setResourceManager(&resources);
+    frame();
+
+    const auto loop = locateAnywhere(animatorItemId(*m_entity, "Loop##animator"));
+    ASSERT_TRUE(loop.has_value()) << "the Skeleton Animator section is not drawn";
+    click(*loop);
+    EXPECT_FALSE(animator->isLooping());
+    ASSERT_TRUE(m_history.canUndo()) << "the checkbox was not recorded";
+    m_history.undo();
+    EXPECT_TRUE(animator->isLooping());
+    ASSERT_FALSE(m_history.canUndo()) << "more than one step recorded";
+
+    const auto field = locateAnywhere(animatorItemId(*m_entity, "Model file"));
+    ASSERT_TRUE(field.has_value()) << "Model file not found";
+    typeInto(*field, "none.glb");
+    EXPECT_EQ(animator->getModelPath(), "old.glb") << "a model was looked for at a letter typed";
+    pressEnter();
+    EXPECT_EQ(animator->getModelPath(), "none.glb");
+    EXPECT_EQ(animator->getSkeleton(), nullptr);
+
+    ASSERT_TRUE(m_history.canUndo()) << "the new model was not recorded";
+    m_history.undo();
+    EXPECT_EQ(animator->getModelPath(), "old.glb");
+    EXPECT_EQ(animator->getSkeleton(), skeleton);
+    EXPECT_EQ(animator->getActiveClipIndex(), 0);
+    EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
+}
+
+// A click in the Hierarchy changes the selection while a path is still being
+// typed. The text was the first entity's: it is dropped, never handed on.
+TEST_F(InspectorSectionUndoTest, ATypedModelPathNeverReachesAnotherEntity_1425)
+{
+    m_windowHeight = 470.0f;
+    ResourceManager resources;
+    m_panel.setResourceManager(&resources);
+    auto* first = m_entity->addComponent<SkeletonAnimator>();
+    first->setModel("first.glb", nullptr, {});
+    Entity* other = m_scene.createEntity("Other");
+    auto* second = other->addComponent<SkeletonAnimator>();
+    second->setModel("second.glb", nullptr, {});
+    Entity* plain = m_scene.createEntity("Plain");
+    frame();
+    const auto field = locateAnywhere(animatorItemId(*m_entity, "Model file"));
+    ASSERT_TRUE(field.has_value()) << "Model file not found";
+
+    typeInto(*field, "typed.glb");
+    m_selection.select(other->getId());
+    idle(3);
+    pressEnter();
+    EXPECT_EQ(second->getModelPath(), "second.glb");
+    EXPECT_EQ(first->getModelPath(), "first.glb");
+
+    // By way of an entity without an animator, and back.
+    m_selection.select(m_entity->getId());
+    idle(3);
+    typeInto(*field, "typed.glb");
+    m_selection.select(plain->getId());
+    idle(3);
+    m_selection.select(m_entity->getId());
+    idle(3);
+    click(*field);
+    pressEnter();
+    EXPECT_EQ(first->getModelPath(), "first.glb") << "the old text came back";
+    EXPECT_FALSE(m_history.canUndo());
+}
+
+// A face without an animator is given one by the engine, for its weights only.
+TEST_F(InspectorSectionUndoTest, AnAnimatorAddedForAFaceIsNotShown_1425)
+{
+    m_windowHeight = 470.0f;
+    auto* animator = m_entity->addComponent<SkeletonAnimator>();
+    frame();
+    const ImGuiID field = animatorItemId(*m_entity, "Model file");
+    EXPECT_TRUE(locateAnywhere(field).has_value()) << "one the user added";
+    animator->setWeightCarrier();
+    frame();  // GetHoveredID() falls back to the frame before, which had the field
+    EXPECT_FALSE(locateAnywhere(field).has_value());
 }
 
 }  // namespace Vestige::Test

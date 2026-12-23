@@ -230,6 +230,7 @@ class Component
 public:
     virtual ~Component() = default;
     virtual void update(float dt);
+    virtual void updateInEditor(float dt);  // Edit mode; calls update() by default
     Entity* getOwner() const;   void setOwner(Entity*);
     void    setEnabled(bool);   bool isEnabled() const;
     /// Pure-virtual — every subclass must deep-copy itself. Audit
@@ -495,10 +496,10 @@ struct ParticlePresets {
 
 **Per-frame (`SceneManager::update` driven by `Engine::run` step 7 — see `engine/core/spec.md` §5):**
 
-1. Caller → `SceneManager::update(dt)` → forwards to `Scene::update(dt)`.
+1. Caller → `SceneManager::update(dt)` → forwards to `Scene::update(dt, isEditing)`; the editor's `PlaySession` sets `isEditing` through `SceneManager::setEditing`.
 2. `Scene::update` opens a `ScopedUpdate` guard → walks the tree depth-first via `m_root->update(dt, identity)`, which:
    - Updates each entity's world matrix from `parentWorldMatrix * Transform::getLocalMatrix()`.
-   - Calls `Component::update(dt)` on every enabled component (`MeshRenderer` is a no-op; particle emitters tick the SoA sim; tilemap advances the global animation timer; etc.).
+   - Calls `Component::update(dt)` on every enabled component, or `Component::updateInEditor(dt)` in the editor's Edit mode: the same thing by default, but `SkeletonAnimator` holds its pose there, bent by IK only, and `AnimationStateMachineComponent` does nothing (`MeshRenderer` is a no-op; particle emitters tick the SoA sim; tilemap advances the global animation timer; etc.).
    - Recurses into children with the freshly-computed world matrix.
 3. Any `createEntity` / `removeEntity` / `duplicateEntity` calls during step 2 enqueue (see §4 contract details).
 4. `ScopedUpdate` destructs → `endUpdate` → `drainPendingMutations` applies queued adds, then queued removals.
@@ -518,7 +519,7 @@ struct ParticlePresets {
 
 **Cold scene-save (`SceneSerializer::saveScene`):**
 
-1. `buildSceneJson` walks the live tree; `EntitySerializer::serializeEntity` iterates every entry in `ComponentSerializerRegistry` and asks each "do you own one of me?" via `trySerialize`. Order is registration order (so files diff cleanly).
+1. `buildSceneJson` walks the live tree; `EntitySerializer::serializeEntity` iterates every entry in `ComponentSerializerRegistry` and asks each "do you own one of me?" via `trySerialize`. The file lists them in alphabetical order, as `nlohmann::json` sorts an object's keys (so files diff cleanly). An entity that a joint or an IK target names gets a `refId` number, and the link is written as that number: ids are new in every session (`engine/utils/entity_references.h`). Loading turns the numbers back into ids once every entity exists.
 2. `nlohmann::json::dump(4)` pretty-prints with 4-space indent.
 3. `AtomicWrite::writeFile` writes via temp-file + `fsync` + `rename` + `fsync(dir)` — crash-safe (the old file remains intact if power is lost mid-write).
 4. On save failure (disk full, permission), the JSON dump is discarded; the in-memory scene is unchanged.
@@ -605,6 +606,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 | `Entity` hierarchy + transform + world-matrix + clone-by-component | `tests/test_entity.cpp` | Hierarchy + transform |
 | `Entity` deep-clone fidelity per component | `tests/test_component_clone.cpp` | Phase 10.9 Slice 1 F2 contract |
 | `EntitySerializer` round-trip | `tests/test_entity_serializer_registry.cpp` | Component-name dispatch (forward-compat) |
+| Joint and IK links across a save and load | `tests/test_entity_references.cpp` | 3D_E-1425 |
 | `EntitySerializer` JSON depth cap | `tests/test_entity_serializer_depth_cap.cpp` | Stack-bomb defence (Phase 10.9 Slice 5 D7) |
 | `SceneSerializer` metadata read + JSON envelope structure | `tests/test_scene_serializer.cpp` | Header / format-version / clearEntities / setName |
 | `SceneSerializer` atomic-write (save → .tmp → rename) | `tests/test_atomic_write_routing.cpp` | Production atomic-write path (the prior `tests/test_scene_serializer.cpp` `AtomicWrite*` tests stand-in tests via `std::ofstream` were removed 2026-05-02 — they didn't invoke the SceneSerializer save path) |

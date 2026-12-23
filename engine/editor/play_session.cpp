@@ -87,11 +87,13 @@ void PlaySession::onPlaybackChanged(bool playing)
     {
         captureIfPlaying();
         m_physics.setPaused(false);
+        m_scenes.setEditing(false);
         return;
     }
 
     // Pause first, so no step runs between the restore and the next frame.
     m_physics.setPaused(true);
+    m_scenes.setEditing(true);
     Scene* scene = m_scenes.getActiveScene();
     const auto start = std::chrono::steady_clock::now();
     int skipped = 0;

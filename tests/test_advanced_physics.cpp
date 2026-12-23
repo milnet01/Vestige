@@ -6,15 +6,15 @@
 
 #include <gtest/gtest.h>
 
-#include "experimental/physics/ragdoll_preset.h"
-#include "experimental/physics/ragdoll.h"
+#include "physics/ragdoll_preset.h"
+#include "physics/ragdoll.h"
 #include "physics/grab_system.h"
 #include "physics/fracture.h"
 #include "physics/deformable_mesh.h"
 #include "physics/breakable_component.h"
 #include "physics/fracture_pieces.h"
-#include "experimental/physics/dismemberment_zones.h"
-#include "experimental/physics/dismemberment.h"
+#include "physics/dismemberment_zones.h"
+#include "physics/dismemberment.h"
 #include "scene/interactable_component.h"
 #include "physics/physics_world.h"
 #include "physics/rigid_body.h"
@@ -1340,7 +1340,7 @@ TEST_F(DismembermentZonesTest, Reset)
 TEST_F(DismembermentZonesTest, CreateHumanoid)
 {
     auto skeleton = createTestSkeleton();
-    auto zones = DismembermentZones::createHumanoid(*skeleton);
+    auto zones = DismembermentZones::createHumanoid(*skeleton, createIdentityBoneMatrices());
 
     // Should have zones for arms, legs, and head
     EXPECT_GE(zones.getZoneCount(), 10);
@@ -1466,7 +1466,7 @@ class AdvancedPhysicsIntegration : public ::testing::Test {};
 TEST_F(AdvancedPhysicsIntegration, DismembermentZonesMatchSkeleton)
 {
     auto skeleton = createTestSkeleton();
-    auto zones = DismembermentZones::createHumanoid(*skeleton);
+    auto zones = DismembermentZones::createHumanoid(*skeleton, createIdentityBoneMatrices());
 
     for (int i = 0; i < zones.getZoneCount(); ++i)
     {
@@ -1633,7 +1633,7 @@ TEST(DismembermentClassification, VerticesClassifiedByDominantBone)
 TEST(DismembermentZonesCascade, SeveringParentSeverChildren)
 {
     auto skeleton = createTestSkeleton();
-    auto zones = DismembermentZones::createHumanoid(*skeleton);
+    auto zones = DismembermentZones::createHumanoid(*skeleton, createIdentityBoneMatrices());
 
     // Find the left upper arm zone
     int leftUpperArm = zones.findZoneForBone(skeleton->findJoint("LeftUpperArm"));
@@ -1661,7 +1661,7 @@ TEST(DismembermentZonesCascade, SeveringParentSeverChildren)
 TEST(DismembermentZonesCascade, ResetRestoresAllZones)
 {
     auto skeleton = createTestSkeleton();
-    auto zones = DismembermentZones::createHumanoid(*skeleton);
+    auto zones = DismembermentZones::createHumanoid(*skeleton, createIdentityBoneMatrices());
 
     // Sever a leaf zone, a parent that cascades to its children, and damage
     // one more without severing it.

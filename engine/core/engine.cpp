@@ -5,6 +5,7 @@
 /// @brief Engine implementation — main loop and subsystem orchestration.
 #include "core/engine.h"
 #include "core/demo_breakables.h"
+#include "core/demo_characters.h"
 #include "physics/physics_scene_sync.h"
 #include "core/system_events.h"
 #include "utils/path_sandbox.h"
@@ -26,6 +27,8 @@
 #include "systems/terrain_system.h"
 #include "systems/cloth_system.h"
 #include "systems/destruction_system.h"
+#include "systems/dismemberment_system.h"
+#include "systems/ragdoll_system.h"
 #include "systems/character_system.h"
 #include "systems/facial_animation_system.h"
 #include "systems/footstep_system.h"
@@ -386,6 +389,10 @@ bool Engine::initialize(const EngineConfig& config)
     auto* terrainSys = m_systemRegistry.registerSystem<TerrainSystem>();
     m_systemRegistry.registerSystem<ClothSystem>();
     m_systemRegistry.registerSystem<DestructionSystem>();
+    // Ragdolls first: a hit that knocks a character over and takes a limb off
+    // gives the limb the speed of the fall.
+    m_systemRegistry.registerSystem<RagdollSystem>();
+    m_systemRegistry.registerSystem<DismembermentSystem>();
     auto* charSys    = m_systemRegistry.registerSystem<CharacterSystem>();
     m_systemRegistry.registerSystem<LightingSystem>();
 
@@ -4482,6 +4489,7 @@ void Engine::setupMaterialDemoScene()
     }
 
     addBreakablesDemo(*scene, *m_resourceManager, *m_foliageManager);
+    addCharactersDemo(*scene, *m_resourceManager, *m_foliageManager);
 
     // Initial scene update to compute world matrices
     scene->update(0.0f);
@@ -4497,7 +4505,9 @@ void Engine::bakeGlobalIllumination(Scene& scene)
         Logger::warning("[GI] No SH probe grid on this renderer; nothing baked.");
         return;
     }
-    scene.update(0.0f);  // world matrices must be current before a bake
+    // World matrices must be current before a bake. In Edit mode the scene must
+    // not start playing: that would change its animators' clips and times.
+    scene.update(0.0f, m_sceneManager->isEditing());
     auto renderData = scene.collectRenderData();
     AABB bounds;
     if (!sceneRenderBounds(renderData, bounds))

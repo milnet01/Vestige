@@ -90,13 +90,15 @@ public:
         // world-space accessor for the first (deepest) contact point.
         const JPH::RVec3 worldPoint = manifold.GetWorldSpaceContactPointOn1(0);
         const JPH::Vec3  normal = manifold.mWorldSpaceNormal;
-        const JPH::Vec3  relVel = b1.GetPointVelocity(worldPoint) - b2.GetPointVelocity(worldPoint);
         // The normal points from body 1 to body 2, so they close along it.
         // Jolt has already added this step's gravity to both. An object at
         // rest has only that speed, and it is not a hit. Bodies moving apart
         // do not approach at all.
-        const JPH::Vec3  gravity = (gravityFactor(b1) - gravityFactor(b2)) * m_gravityStep;
-        const float      approachSpeed = std::max(0.0f, (relVel - gravity).Dot(normal));
+        const float      towards2 =
+            (b1.GetPointVelocity(worldPoint) - gravityFactor(b1) * m_gravityStep).Dot(normal);
+        const float      towards1 =
+            -(b2.GetPointVelocity(worldPoint) - gravityFactor(b2) * m_gravityStep).Dot(normal);
+        const float      approachSpeed = std::max(0.0f, towards2 + towards1);
 
         const std::uint64_t ud1 = b1.GetUserData();
         const std::uint64_t ud2 = b2.GetUserData();
@@ -114,6 +116,9 @@ public:
         pc.approachSpeed = approachSpeed;
         const float inverseMasses = inverseMass(b1) + inverseMass(b2);
         pc.impulse = inverseMasses > 0.0f ? approachSpeed / inverseMasses : 0.0f;
+        // A body chasing one that moves away only brings the difference.
+        pc.ownSpeedA = std::clamp(towards2, 0.0f, approachSpeed);
+        pc.ownSpeedB = std::clamp(towards1, 0.0f, approachSpeed);
         pc.matA = unpackMaterial(ud1);
         pc.matB = unpackMaterial(ud2);
         pc.phase = PendingContact::Phase::Enter;

@@ -210,6 +210,7 @@ void FacialAnimationSystem::driveFace(Scene& scene, Entity& entity,
         // A model with blend shapes but no animated skeleton has none; without
         // it the renderer has nowhere to read weights from.
         skeleton = entity.addComponent<SkeletonAnimator>();
+        skeleton->setWeightCarrier();
     }
     ensureWeights(*skeleton, *mesh);
     m_driven.push_back({skeleton->getOwner()->getId(), mesh});

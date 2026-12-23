@@ -97,7 +97,7 @@ bool DestructionSystem::initialize(Engine& engine)
         Scene* scene = m_scenes->getActiveScene();
         if (!playing && scene)
         {
-            removeOldestPieces(*scene, m_livePieces.size());
+            m_livePieces.trimTo(*scene, 0);
         }
     });
     m_collisionSub = m_bus->subscribe<CollisionEvent>(
@@ -119,14 +119,14 @@ void DestructionSystem::shutdown()
     m_staticBoxes = nullptr;
     m_jobs = nullptr;
     m_requests.clear();
-    m_livePieces.clear();
+    m_livePieces.forget();
 }
 
 void DestructionSystem::onSceneUnload(Scene& /*scene*/)
 {
     // The pieces go with the scene's entities.
     m_requests.clear();
-    m_livePieces.clear();
+    m_livePieces.forget();
 }
 
 void DestructionSystem::update(float deltaTime)
@@ -147,7 +147,7 @@ void DestructionSystem::update(float deltaTime)
     // Before the new breaks, so a new piece keeps its whole lifetime.
     if (!m_livePieces.empty() && !m_physics->isPaused())
     {
-        removeExpiredPieces(*scene, deltaTime);
+        m_livePieces.update(*scene, deltaTime);
     }
     if (!m_requests.empty())
     {
@@ -321,10 +321,7 @@ void DestructionSystem::shatter(Scene& scene, Entity& entity, BreakableComponent
     body.setEnabled(false);
     renderer.setEnabled(false);
 
-    if (m_livePieces.size() + pieces.size() > MAX_LIVE_PIECES)
-    {
-        removeOldestPieces(scene, m_livePieces.size() + pieces.size() - MAX_LIVE_PIECES);
-    }
+    m_livePieces.trimTo(scene, MAX_LIVE_PIECES - pieces.size());
 
     const float lifetime = std::clamp(breakable.fragmentLifetime,
                                       BreakableComponent::MIN_LIFETIME,
@@ -358,6 +355,7 @@ void DestructionSystem::shatter(Scene& scene, Entity& entity, BreakableComponent
 
         auto* fragmentBody = fragment->addComponent<RigidBody>();
         fragmentBody->motionType = BodyMotionType::DYNAMIC;
+        fragmentBody->sweeps = false;
         fragmentBody->shapeType = CollisionShapeType::CONVEX_HULL;
         fragmentBody->collisionVertices = piece.hull;
         fragmentBody->mass = density * piece.volume;
@@ -387,35 +385,8 @@ void DestructionSystem::shatter(Scene& scene, Entity& entity, BreakableComponent
         }
         bodies.SetLinearAndAngularVelocity(fragmentBody->getBodyId(), toJolt(glm::vec3(velocity)),
                                            toJolt(motion.angularVelocity));
-        m_livePieces.push_back({fragment->getId(), lifetime});
+        m_livePieces.add(fragment->getId(), lifetime);
     }
-}
-
-void DestructionSystem::removeExpiredPieces(Scene& scene, float deltaTime)
-{
-    const auto expired = [&](LivePiece& piece)
-    {
-        piece.secondsLeft -= deltaTime;
-        if (piece.secondsLeft > 0.0f && scene.findEntityById(piece.entityId))
-        {
-            return false;
-        }
-        scene.removeEntity(piece.entityId);
-        return true;
-    };
-    m_livePieces.erase(std::remove_if(m_livePieces.begin(), m_livePieces.end(), expired),
-                       m_livePieces.end());
-}
-
-void DestructionSystem::removeOldestPieces(Scene& scene, std::size_t count)
-{
-    count = std::min(count, m_livePieces.size());
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        scene.removeEntity(m_livePieces[i].entityId);
-    }
-    m_livePieces.erase(m_livePieces.begin(),
-                       m_livePieces.begin() + static_cast<std::ptrdiff_t>(count));
 }
 
 } // namespace Vestige

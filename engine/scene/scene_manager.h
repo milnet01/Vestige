@@ -41,6 +41,13 @@ public:
     /// @param deltaTime Time elapsed since last frame.
     void update(float deltaTime);
 
+    /// @brief Tells update() whether the editor is in Edit mode, where
+    ///        animation holds still. False, the default, for a game.
+    void setEditing(bool isEditing) { m_isEditing = isEditing; }
+
+    /// @brief What setEditing() was last told, for a Scene::update() of one's own.
+    bool isEditing() const { return m_isEditing; }
+
     /// @brief Removes a scene by name.
     void removeScene(const std::string& name);
 
@@ -60,6 +67,7 @@ private:
     std::unordered_map<std::string, std::unique_ptr<Scene>> m_scenes;
     Scene* m_activeScene;
     EventBus* m_eventBus = nullptr;
+    bool m_isEditing = false;
 };
 
 } // namespace Vestige

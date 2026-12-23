@@ -5,6 +5,7 @@
 /// @brief addInteractionDemo implementation.
 #include "core/demo_interaction.h"
 
+#include "core/demo_material.h"
 #include "physics/joint_component.h"
 #include "physics/rigid_body.h"
 #include "renderer/material.h"
@@ -27,18 +28,6 @@ namespace Vestige
 
 namespace
 {
-
-std::shared_ptr<Material> makePlainMaterial(ResourceManager& resources, const std::string& name,
-                                            const glm::vec3& albedo, float metallic,
-                                            float roughness)
-{
-    auto material = resources.createMaterial(name);
-    material->setType(MaterialType::PBR);
-    material->setAlbedo(albedo);
-    material->setMetallic(metallic);
-    material->setRoughness(roughness);
-    return material;
-}
 
 Entity& addMeshEntity(Scene& scene, const std::string& name, const std::shared_ptr<Mesh>& mesh,
                       const std::shared_ptr<Material>& material, const glm::vec3& position,

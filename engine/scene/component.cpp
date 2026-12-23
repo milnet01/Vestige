@@ -15,6 +15,11 @@ void Component::update(float /*deltaTime*/)
     // Default: do nothing — subclasses override as needed
 }
 
+void Component::updateInEditor(float deltaTime)
+{
+    update(deltaTime);
+}
+
 Entity* Component::getOwner() const
 {
     return m_owner;

@@ -10,6 +10,21 @@
 
 using namespace Vestige;
 
+// A joint squashed flat (to hide it) has two axes left to read its turn from.
+TEST(SkeletonTransformTest, AFlatJointKeepsItsTurn)
+{
+    const glm::quat turn = glm::angleAxis(glm::radians(70.0f), glm::normalize(glm::vec3(1, 2, 3)));
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        glm::vec3 scale(1.0f, 2.0f, 0.5f);
+        scale[axis] = 0.0f;
+        const glm::quat read =
+            jointRotation(glm::mat4_cast(turn) * glm::scale(glm::mat4(1.0f), scale));
+        EXPECT_NEAR(std::abs(glm::dot(read, turn)), 1.0f, 1e-4f) << "axis " << axis;
+    }
+    EXPECT_NEAR(jointRotation(glm::scale(glm::mat4(1.0f), glm::vec3(0.0f))).w, 1.0f, 1e-6f);
+}
+
 TEST(SkeletonTest, EmptySkeletonHasZeroJoints)
 {
     Skeleton skeleton;

@@ -39,6 +39,11 @@ public:
     /// @param deltaTime Time elapsed since last frame in seconds.
     virtual void update(float deltaTime);
 
+    /// @brief Called instead of update() while the editor is in Edit mode.
+    ///        Runs update() unless overridden; a component that must stand
+    ///        still until the scene plays overrides it.
+    virtual void updateInEditor(float deltaTime);
+
     /// @brief Gets the entity that owns this component.
     Entity* getOwner() const;
 

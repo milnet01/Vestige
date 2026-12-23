@@ -15,7 +15,7 @@
 
 ## 1. Purpose
 
-`engine/systems` is the layer that *implements* the engine's domain `ISystem` (Interface for an engine subsystem) contracts — the concrete `TerrainSystem`, `AtmosphereSystem`, `AudioSystem`, `UISystem`, `LightingSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `SpriteSystem`, `VegetationSystem`, `WaterSystem`, `ClothSystem`, `CharacterSystem`, `DestructionSystem` classes that `engine/core`'s `SystemRegistry` instantiates, sorts, ticks, and tears down each frame. Each class in this directory is a thin façade that:
+`engine/systems` is the layer that *implements* the engine's domain `ISystem` (Interface for an engine subsystem) contracts — the concrete `TerrainSystem`, `AtmosphereSystem`, `AudioSystem`, `UISystem`, `LightingSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `SpriteSystem`, `VegetationSystem`, `WaterSystem`, `ClothSystem`, `CharacterSystem`, `DestructionSystem`, `RagdollSystem`, `DismembermentSystem` classes that `engine/core`'s `SystemRegistry` instantiates, sorts, ticks, and tears down each frame. Each class in this directory is a thin façade that:
 
 - holds the *primitive* subsystems that actually do the work (e.g. `TerrainSystem` owns the `Terrain` heightfield + `TerrainRenderer`; `AudioSystem` owns the `AudioEngine` OpenAL wrapper; `NavigationSystem` owns the `NavMeshBuilder` + `NavMeshQuery` Recast/Detour wrappers),
 - declares its `UpdatePhase` placement (`PreUpdate` / `Update` / `PostCamera` / `PostPhysics` / `Render`) so `SystemRegistry` can stable-sort it,
@@ -29,7 +29,7 @@ The directory exists as its own subsystem because the alternative — letting ev
 
 | In scope | Out of scope |
 |----------|--------------|
-| Concrete `ISystem` implementations: `AtmosphereSystem`, `AudioSystem`, `CharacterSystem`, `ClothSystem`, `DestructionSystem`, `FacialAnimationSystem`, `InteractionSystem`, `LightingSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `SpriteSystem`, `TerrainSystem`, `UISystem`, `VegetationSystem`, `WaterSystem` | The `ISystem` interface, `UpdatePhase` enum, `SystemRegistry` lifecycle / dispatch — `engine/core/i_system.h`, `engine/core/system_registry.h` |
+| Concrete `ISystem` implementations: `AtmosphereSystem`, `AudioSystem`, `CharacterSystem`, `ClothSystem`, `DestructionSystem`, `DismembermentSystem`, `FacialAnimationSystem`, `InteractionSystem`, `LightingSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `RagdollSystem`, `SpriteSystem`, `TerrainSystem`, `UISystem`, `VegetationSystem`, `WaterSystem` | The `ISystem` interface, `UpdatePhase` enum, `SystemRegistry` lifecycle / dispatch — `engine/core/i_system.h`, `engine/core/system_registry.h` |
 | Per-system declaration of update phase, opt-in lifecycle hooks (`onSceneLoad`, `onSceneUnload`, `drawDebug`) | Cross-system orchestration, init-prefix rollback, per-frame phase walk — `engine/core/system_registry.cpp` |
 | Per-system thin forwarders that call into the primitive subsystem(s) they own (e.g. `AtmosphereSystem::update` → `EnvironmentForces::update`) | The primitive subsystems themselves (`Terrain`, `TerrainRenderer`, `EnvironmentForces`, `AudioEngine`, `NavMeshBuilder`, `FoliageManager`, `ParticleRenderer`, `WaterRenderer`, `WaterFbo`, `SpriteRenderer`, `SpriteBatchRenderer`, `PhysicsCharacterController`, `JPH::PhysicsSystem`, `UICanvas`, `UITheme`, `NotificationQueue`, …) — those live in `engine/{environment,audio,navigation,physics,renderer,ui}/` |
 | `UISystem`'s screen-stack state machine, modal capture, focus / tab navigation, accessibility-toggle plumbing, notification queue tick | The pure `GameScreen` state machine + ImGui editor panels — `engine/ui/`, `engine/editor/` |
@@ -84,12 +84,14 @@ Status by system (shipping behaviour as of Phase 10.9):
 | `CharacterSystem` | `character_system.{h,cpp}` | active (init-only) | `PhysicsCharacterController` | `Update` |
 | `ClothSystem` | `cloth_system.{h,cpp}` | empty-pump (active per-component) | none directly | `Update` |
 | `DestructionSystem` | `destruction_system.{h,cpp}` | active | none (drives `BreakableComponent`) | `Update` |
+| `DismembermentSystem` | `dismemberment_system.{h,cpp}` | active | none (drives `DismemberableComponent`) | `Update`, after `RagdollSystem` |
 | `FacialAnimationSystem` | `facial_animation_system.{h,cpp}` | active | none (drives `FacialAnimationComponent`, `LipSyncComponent`) | `PostCamera`, after `AudioSystem` |
 | `InteractionSystem` | `interaction_system.{h,cpp}` | active | `GrabSystem`, `StasisSystem` | `Update` |
 | `LightingSystem` | `lighting_system.{h,cpp}` | empty-pump (Renderer-embedded) | none | `Update` |
 | `NavigationSystem` | `navigation_system.{h,cpp}` | active (editor-driven bake; runtime queries) | `NavMeshBuilder`, `NavMeshQuery` | `Update` |
 | `ParticleVfxSystem` | `particle_system.{h,cpp}` | empty-pump (component-driven) | `ParticleRenderer` | `Update` |
 | `Physics2DSystem` | `physics2d_system.{h,cpp}` | active | shares `PhysicsWorld` (3D Jolt) | `Update` |
+| `RagdollSystem` | `ragdoll_system.{h,cpp}` | active | none (drives `RagdollComponent`) | `Update` |
 | `SpriteSystem` | `sprite_system.{h,cpp}` | active | `SpriteRenderer` | `Update` |
 | `TerrainSystem` | `terrain_system.{h,cpp}` | active | `Terrain`, `TerrainRenderer` | `Update` |
 | `UISystem` | `ui_system.{h,cpp}` | active | `SpriteBatchRenderer`, `UICanvas`, `UITheme`, `NotificationQueue` | `Render` |
@@ -105,12 +107,14 @@ Key abstractions (small per-class surface; one-line each):
 | `CharacterSystem` | `ISystem` impl | Wraps `PhysicsCharacterController`; lifecycle only — controller is stepped from `Engine::run`. `engine/systems/character_system.h:22` |
 | `ClothSystem` | `ISystem` impl | Domain grouping for `ClothComponent`; per-component update via scene traversal. `engine/systems/cloth_system.h:21` |
 | `DestructionSystem` | `ISystem` impl | Keeps the pieces of breakable objects cut, shatters them on a hard hit or `breakEntity`, and removes old pieces. `engine/systems/destruction_system.h` |
+| `DismembermentSystem` | `ISystem` impl | Cuts limbs off characters worn down by hits or on `severLimb`, drops them as entities, and removes old ones. `engine/systems/dismemberment_system.h` |
 | `FacialAnimationSystem` | `ISystem` impl | Writes the blend-shape weights of every face: expression, blinks, gaze and lip sync in Play, the expression alone in Edit. `engine/systems/facial_animation_system.h` |
 | `InteractionSystem` | `ISystem` impl | The player's grab, throw and freeze actions, and their prompts; idle outside Play. `engine/systems/interaction_system.h` |
 | `LightingSystem` | `ISystem` impl | Empty pump; lighting lives inside `Renderer` (Forward+ pass). `engine/systems/lighting_system.h:21` |
 | `NavigationSystem` | `ISystem` impl | Recast bake + Detour query façade + `NavMeshBakedEvent` publisher. `engine/systems/navigation_system.h:23` |
 | `ParticleVfxSystem` | `ISystem` impl | Owns `ParticleRenderer`; emitters are entity components. `engine/systems/particle_system.h:21` |
 | `Physics2DSystem` | `ISystem` impl | 2D rigid-body sim on top of shared 3D Jolt with `Plane2D` Degrees-Of-Freedom (DOF). `engine/systems/physics2d_system.h:44` |
+| `RagdollSystem` | `ISystem` impl | Makes characters fall on a hard hit or `goLimp`, and get up again. `engine/systems/ragdoll_system.h` |
 | `SpriteSystem` | `ISystem` impl | 2D sprite pass; headless sort + batch helpers + per-frame instanced draw. `engine/systems/sprite_system.h:59` |
 | `TerrainSystem` | `ISystem` impl | Owns `Terrain` + `TerrainRenderer`; default demo heightfield seeded at init. `engine/systems/terrain_system.h:21` |
 | `UISystem` | `ISystem` impl | Screen stack, modal capture, theme + accessibility, focus/tab nav, toast queue. `engine/systems/ui_system.h:33` |
@@ -170,6 +174,29 @@ class DestructionSystem : public ISystem {
     void update(float) override;               // cuts, breaks, removes old pieces.
     void onSceneUnload(Scene&) override;
     void breakEntity(uint32_t entityId, const glm::vec3& worldPoint, const glm::vec3& impulse);
+};
+```
+
+```cpp
+// engine/systems/ragdoll_system.h
+class RagdollSystem : public ISystem {
+    bool initialize(Engine&) override;         // subscribes to CollisionEvent.
+    void update(float) override;               // moves the characters, applies falls.
+    void onSceneUnload(Scene&) override;
+    void goLimp(uint32_t entityId, const glm::vec3& worldPoint, const glm::vec3& impulse);
+    void getUp(uint32_t entityId);
+    void severJoint(uint32_t entityId, int joint);   // for DismembermentSystem.
+};
+```
+
+```cpp
+// engine/systems/dismemberment_system.h
+class DismembermentSystem : public ISystem {
+    bool initialize(Engine&) override;         // subscribes to CollisionEvent.
+    void update(float) override;               // cuts, spawns and removes limbs.
+    void onSceneUnload(Scene&) override;
+    void severLimb(uint32_t entityId, const std::string& limb, const glm::vec3& impulse);
+    size_t liveLimbCount() const;              // at most MAX_LIVE_LIMBS.
 };
 ```
 
@@ -315,6 +342,9 @@ class WaterSystem : public ISystem {
 - `AudioOcclusionSystem`, `ReverbSystem`, `AmbientSystem`, `AudioSystem` and `FacialAnimationSystem` run in **`UpdatePhase::PostCamera`**, in that registration order, and `UISystem` in **`UpdatePhase::Render`** (every other system uses the default `UpdatePhase::Update`). Order matters: AudioSystem reads camera pos/forward/up *after* the camera is stepped (closes the listener-after-camera dependency, Slice 11 W6); FacialAnimationSystem reads each sound's position after AudioSystem has updated it; UISystem prepares ImGui-frame state *after* every other domain system has settled.
 - Every system is active from `SystemRegistry::initializeAll` until `setActive(false)` or shutdown (3D_E-0721). Nothing switches a system off because of what a scene contains (3D_E-0730).
 - `DestructionSystem` cuts an object's pieces ahead of time on a `JobSystem` worker and uploads their meshes on the main thread, one object per frame, so a break only spawns entities. It breaks objects only while the scene plays, in the order they were hit, and makes at most `MAX_PIECES_PER_FRAME` pieces a frame; the rest wait for the next. A physics hit on an object whose pieces are not ready yet is ignored; `breakEntity` waits for them. Pieces are marked `Entity::setTransient`, which keeps them out of scene saves and the Play copy.
+- `RagdollSystem` gives a character's limbs kinematic bodies that follow its animation, only while the scene plays. They replace the fixed box a mesh without a `RigidBody` gets. A character with a `RigidBody` of its own keeps that one until it falls. The scale of a character is read when its bodies are made. A hit counts with the striker's own speed towards the character, so nothing the character walks into or lands on knocks it over; of a striker that touches several limbs in one frame only the hardest touch counts. A character that is inactive, or below an inactive entity, has no bodies, and one that lay down stands up there; so does a copy of one that lies down.
+- `DismembermentSystem` counts hits as `RagdollSystem` does, and only those by a `RigidBody` that is switched on and is not a severed limb: falling on the floor takes nothing off, and a striker that touches several limbs in one frame wears down the one it hits hardest. Skinned meshes are cut on a `JobSystem` worker (CPU work: a cut is rare, branchy and needs the result in physics) and uploaded on the main thread; one mesh a frame is read back from the GPU ahead of time. A cut mesh loses its blend shapes. Limbs are transient, like the pieces above. A skeleton that is not a humanoid's has no zones, so only `severLimb` with a joint's name cuts it.
+- The script nodes that call these three systems (`BreakObject`, `GoLimp`, `GetUp`, `SeverLimb`) exist, but do nothing in Play until the engine runs a `ScriptingSystem` (3D_E-S0042).
 - `Physics2DSystem` shares the **single** `PhysicsWorld` with the 3D physics path (Phase 9F-2). 2D bodies are extruded along Z by `zThickness` (clamped to ≥ 0.06 m for Jolt's convex radius) with `JPH::EAllowedDOFs::Plane2D`. There is no separate broadphase.
 - `SpriteSystem`'s static helpers (`collectVisible`, `sortDrawList`, `buildBatches`) are **deliberately Graphics-Library-free** so the sort + pack logic is unit-testable without a window. Only `render()` touches the GPU.
 - `NavigationSystem::bakeNavMesh` is **editor-driven** — there is no implicit auto-bake on scene load. After bake it publishes `NavMeshBakedEvent` on the shared `EventBus`.
@@ -342,7 +372,7 @@ class WaterSystem : public ISystem {
 
 **Cold start / shutdown:**
 
-1. `Engine::initialize` registers every system in a fixed order (atmosphere, particle, water, vegetation, terrain, cloth, destruction, character, lighting, audio, UI, navigation, sprite, physics2D — `engine/core/engine.cpp:153`).
+1. `Engine::initialize` registers every system in a fixed order (atmosphere, particle, water, vegetation, terrain, cloth, destruction, ragdoll, dismemberment, character, lighting, audio, UI, navigation, sprite, physics2D — `engine/core/engine.cpp:153`).
 2. `SystemRegistry::initializeAll(engine)` stable-sorts by `UpdatePhase`, calls `initialize(engine)` in order, rolls back the prefix in reverse on first failure.
 3. `SystemRegistry::shutdownAll()` then `clear()` runs at `Engine::shutdown` *while* GL / Window / Renderer are still alive (per Audit §H17 — GL-bound primitives like `WaterFbo` and `ParticleRenderer` need a live context to release GPU resources).
 
@@ -400,6 +430,7 @@ Per CODING_STANDARDS §13. The wrapper layer is **main-thread-only** by contract
 | `CharacterSystem::update` | < 0.01 ms (no-op) | TBD — measure by Phase 11 audit |
 | `ClothSystem::update` | < 0.01 ms (wrapper no-op; cost is per-`ClothComponent`) | TBD — measure by Phase 11 audit |
 | `DestructionSystem::update` | nothing with no breakable in the scene; else one matrix comparison per breakable, and a mesh readback or upload for one object | A cut, on a worker, Ryzen 5 5600: 0.1 ms for a cube in 8 pieces, about 12 ms for a 960-triangle sphere in 8, about 100 ms at the 4096-triangle limit. A break's physics hulls, on the main thread: at most about 1.5 ms for 32 pieces, the most made in one frame |
+| `RagdollSystem::update`, `DismembermentSystem::update` | nothing with no such component in the scene; else no allocation once the bodies are made | TBD — not yet measured |
 | `LightingSystem::update` | < 0.01 ms (no-op) | TBD — measure by Phase 11 audit |
 | `NavigationSystem::update` | < 0.05 ms (no-op until Phase 11A agent advance) | TBD — measure by Phase 11 audit |
 | `NavigationSystem::bakeNavMesh` (one-shot, editor-driven) | < 2000 ms (full Tabernacle scene) | TBD — measure by Phase 11 audit |
@@ -474,7 +505,9 @@ Per CODING_STANDARDS §11. Wrapper-layer policy is **uniform across every system
 | `TerrainSystem` size caps | `tests/test_terrain_size_caps.cpp` | Heightfield bounds |
 | `AtmosphereSystem` / `LightingSystem` / `VegetationSystem` | `tests/test_domain_systems.cpp` | Name / owned primitives only — no per-frame body to test |
 | `FacialAnimationSystem` | `tests/test_facial_animation_system.cpp` | Expressions, eyes and lip sync up to the drawn picture; Play and Stop; saving; no per-frame allocation |
-| `DestructionSystem` | `tests/test_destruction_system.cpp` | Breaking by a physics hit, code and script; pieces, lifetime and count; Play and Stop; saving |
+| `DestructionSystem` | `tests/test_destruction_system.cpp` | Breaking by a physics hit, code and script node; pieces, lifetime and count; Play and Stop; saving |
+| `RagdollSystem` | `tests/test_ragdoll_system.cpp` | Falling by a hit, code and script node; getting up; the character's own body; Play and Stop; saving; no per-frame allocation |
+| `DismembermentSystem` | `tests/test_dismemberment_system.cpp` | Losing limbs by a hit, code and script node; where the limb starts, its lifetime and count; Play and Stop; saving; the demo |
 | Lighting effects (emissive surfaces) | `tests/test_emissive_lighting.cpp` | Renderer-side emissive contribution |
 
 **Adding a test for this subsystem:** drop a new `tests/test_<system>_<thing>.cpp` next to its peers; link against `vestige_engine` + `gtest_main` in `tests/CMakeLists.txt` (auto-discovered via `gtest_discover_tests`). Use the system class directly without an `Engine` instance — every wrapper in this directory **except `UISystem::renderUI`, `SpriteSystem::render`, and the `*Renderer::init` calls inside `initialize()`** is unit-testable headlessly because the wrapper is pure forwarding logic. GPU / GLFW-bound paths exercise via `engine/testing/visual_test_runner.h`. Headless `Physics2DSystem` tests use `setPhysicsWorldForTesting(...)` to bypass `Engine::initialize`.
@@ -496,7 +529,7 @@ Several systems in this directory produce user-facing output and carry first-cla
 - **`UISystem`** also drives the **photosensitive safety** caps (`maxFlashAlpha`, `maxStrobeHz`, `bloomIntensityScale`) applied via `RendererAccessibilityApplySink`, which is built around `UISystemAccessibilityApplySink` / `PhotosensitiveStoreApplySink` in `engine/core/settings_apply.h`.
 - **`NavigationSystem`** produces no user-facing output; debug-draw is off by default (Phase 11A wireframe will be a debug-overlay and must respect the existing in-game / dev-mode gate).
 - **`SpriteSystem`** produces user-facing pixels but no game-state-conveying colour-only encoding. Sprite tint defaults respect the global UI-theme palette only when used for HUD widgets (in which case they should route through `UISystem`'s sprite batch instead).
-- All other systems in this directory (`AtmosphereSystem`, `CharacterSystem`, `ClothSystem`, `DestructionSystem`, `LightingSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `TerrainSystem`, `VegetationSystem`, `WaterSystem`) produce no direct user-facing UX — accessibility is a non-issue at the wrapper layer.
+- All other systems in this directory (`AtmosphereSystem`, `CharacterSystem`, `ClothSystem`, `DestructionSystem`, `DismembermentSystem`, `LightingSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `RagdollSystem`, `TerrainSystem`, `VegetationSystem`, `WaterSystem`) produce no direct user-facing UX — accessibility is a non-issue at the wrapper layer.
 
 Constraint summary for downstream code that consumes `engine/systems`:
 

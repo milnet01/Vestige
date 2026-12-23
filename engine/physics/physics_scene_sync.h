@@ -8,6 +8,7 @@
 namespace Vestige
 {
 
+class Entity;
 class PhysicsWorld;
 class Scene;
 class StaticColliderBodies;
@@ -22,6 +23,10 @@ namespace PhysicsSceneSync
 ///        An entity whose new body moves loses its own box, and its children's,
 ///        at once: left standing inside the body, they would push it away.
 void step(Scene& scene, PhysicsWorld& world, StaticColliderBodies* staticBoxes = nullptr);
+
+/// @brief Removes the boxes of an entity and its children at once, for one that
+///        has just stopped being a fixed obstacle.
+void removeStaticBoxes(const Entity& entity, PhysicsWorld& world, StaticColliderBodies& boxes);
 
 } // namespace PhysicsSceneSync
 } // namespace Vestige

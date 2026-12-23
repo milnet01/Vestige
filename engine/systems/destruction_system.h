@@ -7,6 +7,7 @@
 
 #include "core/i_system.h"
 #include "core/scene_playback_gate.h"
+#include "systems/expiring_entities.h"
 
 #include <glm/glm.hpp>
 
@@ -90,19 +91,11 @@ private:
         bool fromHit = false;  ///< A physics hit, not breakEntity.
     };
 
-    struct LivePiece
-    {
-        std::uint32_t entityId = 0;
-        float secondsLeft = 0.0f;
-    };
-
     void onCollision(const CollisionEvent& event);
     void updatePieces(Scene& scene);
     void applyBreaks(Scene& scene);
     void shatter(Scene& scene, Entity& entity, BreakableComponent& breakable,
                  const BreakRequest& request);
-    void removeExpiredPieces(Scene& scene, float deltaTime);
-    void removeOldestPieces(Scene& scene, std::size_t count);
 
     static inline const std::string m_name = "Destruction";
 
@@ -115,7 +108,7 @@ private:
     std::uint32_t m_collisionSub = 0;
 
     std::vector<BreakRequest> m_requests;
-    std::vector<LivePiece> m_livePieces;  ///< Oldest first.
+    ExpiringEntities m_livePieces;
 };
 
 } // namespace Vestige

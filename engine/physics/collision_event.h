@@ -48,6 +48,8 @@ struct PendingContact
     glm::vec3       normal{0.0f};           ///< Enter only.
     float           approachSpeed = 0.0f;   ///< Enter only, m/s; see CollisionEvent.
     float           impulse = 0.0f;         ///< Enter only, N*s; see CollisionEvent.
+    float           ownSpeedA = 0.0f;       ///< Enter only, m/s; see CollisionEvent.
+    float           ownSpeedB = 0.0f;       ///< Enter only, m/s; see CollisionEvent.
     SurfaceMaterial matA = SurfaceMaterial::Default;  ///< Enter only.
     SurfaceMaterial matB = SurfaceMaterial::Default;  ///< Enter only.
     Phase           phase = Phase::Enter;
@@ -68,6 +70,10 @@ struct CollisionEvent : public Event
     /// How hard the hit is: the momentum it takes to stop the approach along
     /// the normal, from both bodies' masses. 0 when neither can be pushed.
     float           impulse = 0.0f;
+    /// How much of approachSpeed is each body's own motion towards the other:
+    /// 0 for a crate at rest that something walks into.
+    float           ownSpeedA = 0.0f;
+    float           ownSpeedB = 0.0f;
     SurfaceMaterial matA = SurfaceMaterial::Default;
     SurfaceMaterial matB = SurfaceMaterial::Default;
     bool            isEnter = true;
@@ -81,6 +87,8 @@ struct CollisionEvent : public Event
         , normal(pc.normal)
         , approachSpeed(pc.approachSpeed)
         , impulse(pc.impulse)
+        , ownSpeedA(pc.ownSpeedA)
+        , ownSpeedB(pc.ownSpeedB)
         , matA(pc.matA)
         , matB(pc.matB)
         , isEnter(pc.phase == PendingContact::Phase::Enter)

@@ -86,7 +86,7 @@ void SceneManager::update(float deltaTime)
 {
     if (m_activeScene)
     {
-        m_activeScene->update(deltaTime);
+        m_activeScene->update(deltaTime, m_isEditing);
     }
 }
 
