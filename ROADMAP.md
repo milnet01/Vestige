@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1542 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1583 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -18591,6 +18591,9 @@ until every batch is done.
   panel test paints a tile; each fails before its fix.
   Also closes review finding C-173 (3D_E-1269): the Tilemap help text
   promises click-to-paint (2026-12-07).
+  The missing serializers, with Play and Stop, are 3D_E-1574 (priority
+  1); the standing test is 3D_E-1577. The click-to-paint part stays
+  here.
   **Layman:** 2D sprites and tilemaps now show in the game, but a saved scene loses them and the tile painter does nothing when clicked.
   Kind: fix.
   Source: batch2-2026-12-06.
@@ -19488,6 +19491,7 @@ until every batch is done.
   What: Apply Biome reads the first foliage layer only; generateStreamMesh has no caller.
   Fix: let the brush paint every layer by its density, and give the path tool a stream choice that builds the mesh with the water material.
   Done when: tests cover a two-layer biome and a stream made from a path.
+  Also (review 21-8): the biome's ground-material layer is not applied.
   **Layman:** The editor uses only the first plant type of a biome, and cannot yet turn a path into a stream.
   Kind: feature.
   Source: batch-13-2026-12-23.
@@ -20468,6 +20472,8 @@ until every batch is done.
   Fix: return a status; failed --scene is fatal when unattended.
   Done when: a missing --scene run exits non-zero.
   Review ref: 12-2.
+  Also (review 32-7): visual_test_runner.cpp skips a failed capture and
+  still ends as done; count those as failures.
   **Layman:** Automated test runs report success after failing.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20689,6 +20695,602 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — promised nodes that do nothing.
   Lanes: scripting, scene, environment.
+
+- 📋 [3D_E-1543] **Numbers in a script file are range-checked before they are used.**
+  Where: engine/scripting/script_graph.cpp fromJson; script_value.cpp entity case.
+  What: posX, ids and entity ids are converted without range checks; 2^32 becomes entity 0, the owner.
+  Fix: use JsonNumber::valueOr / toInt for every number read.
+  Done when: posX 1e39 and an id over 2^32 are refused or defaulted, and the saved graph reloads.
+  Review ref: 23-3.
+  **Layman:** A damaged script file can load with wrong ids or positions, save, and then refuse to open.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — needs a damaged or hand-edited file.
+  Lanes: scripting.
+
+- 📋 [3D_E-1544] **Nested script events share one node budget.**
+  Where: engine/scripting/scripting_system.cpp subscribe lambdas.
+  What: each nested dispatch starts a fresh budget, so loop and depth caps multiply.
+  Fix: carry one budget across nested dispatches.
+  Done when: the looping custom-event graph stops after one budget.
+  Review ref: 23-4.
+  **Layman:** A script that re-sends its own event inside a loop freezes the engine.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — latent: nothing registers script instances yet.
+  Lanes: scripting.
+
+- 📋 [3D_E-1545] **A script list changed during a script tick is applied after the tick. Re-initialising a registered script unregisters it first. Destroying a scripted object unregisters its scripts.**
+  Part 1. A script list changed during a script tick is applied after the tick.
+  Where: engine/scripting/scripting_system.cpp tickUpdateNodes, tickLatentActions.
+  What: the loops iterate the live vector that unload or unregister modifies.
+  Fix: defer removals, or iterate a copy and re-check liveness.
+  Done when: a test unloading the scene from inside OnUpdate passes under ASan.
+  Part 2. Re-initialising a registered script unregisters it first.
+  Where: engine/scripting/script_instance.cpp initialize.
+  What: subscription ids are dropped; the instance stays listed and cannot be re-registered.
+  Fix: refuse initialize while registered, or unregister first.
+  Done when: stop/restart of a registered instance fires its events once.
+  Part 3. Destroying a scripted object unregisters its scripts.
+  Where: engine/scripting/script_component.h/.cpp; scripting_system.cpp comment near line 31.
+  What: nothing unregisters on destruction and the comment claims the check is safe without it.
+  Fix: unregister in a destructor and correct the comment and ARCHITECTURE.
+  Done when: destroying a component with a registered instance then updating passes under ASan.
+  Review ref: 23-7, 23-8, 23-9.
+  **Layman:** If a script event ever changes the scene, the engine can crash. A restarted script stays dead and leaves handlers behind. Deleting an object with a running script could crash the engine.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — latent: no in-tree listener changes the list.
+  Lanes: scripting.
+
+- 📋 [3D_E-1546] **Sensor contacts fire On Trigger Enter and Exit, not On Collision. The collision normal always points the same way relative to the owning object.**
+  Part 1. Sensor contacts fire On Trigger Enter and Exit, not On Collision.
+  Where: engine/scripting/scripting_system.cpp subscribeEventNodes.
+  What: collision nodes ignore isTrigger, and OnTriggerEnter/Exit have no subscription (the review missed this half).
+  Fix: skip trigger contacts in the collision nodes and route them to the trigger nodes.
+  Done when: a sensor contact fires On Trigger Enter and not On Collision Enter.
+  Part 2. The collision normal always points the same way relative to the owning object.
+  Where: engine/scripting/scripting_system.cpp:482.
+  What: the normal is A to B whichever side owns the script.
+  Fix: negate it when the owner is entityB.
+  Done when: both body orders give the same normal at the node.
+  Review ref: 23-11, 23-12.
+  **Layman:** Walking into a trigger area fires a collision script, and trigger scripts never run. The same hit can report opposite directions to a script.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — all five script templates start with On Trigger Enter.
+  Lanes: scripting.
+
+- 📋 [3D_E-1547] **Set Light Intensity keeps the light colour through zero.**
+  Where: engine/scripting/action_nodes.cpp SetLightIntensity. 3D_E-1541 covers Set Light Color only.
+  What: colour is derived from the current value, so zero destroys it; the fallback is not unit length.
+  Fix: keep colour and intensity apart, or do not overwrite direction at zero.
+  Done when: amber at 0 then 1 is amber at intensity 1.
+  Review ref: 23-13.
+  **Layman:** A coloured lamp switched off and on by script comes back white and brighter.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — wrong on every off/on cycle, only from scripts.
+  Lanes: scripting, renderer.
+
+- 📋 [3D_E-1548] **The pickup and checkpoint templates keep what they record. Template sounds play at the door or pickup.**
+  Part 1. The pickup and checkpoint templates keep what they record.
+  Where: engine/scripting/script_templates.cpp.
+  What: the variable is private to the object the script destroys.
+  Fix: publish a score event, or use a shared scope once 3D_E-1083 lands.
+  Done when: after pickup the score is readable elsewhere.
+  Part 2. Template sounds play at the door or pickup.
+  Where: engine/scripting/script_templates.cpp door and collectible.
+  What: the position pin is left at (0,0,0).
+  Fix: wire the owner position into PlaySound.
+  Done when: each template sound uses the owner position.
+  Review ref: 23-14, 23-15.
+  **Layman:** The collect-item template says it awards score but the score is lost. Template sounds play from the middle of the world.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — templates cannot run yet (see 23-11); the comment half is C-536 in 3D_E-1294.
+  Lanes: scripting.
+
+- 📋 [3D_E-1549] **A failed Windows restart reports that nothing was installed. A Windows update restarts Vestige with the same arguments.**
+  Part 1. A failed Windows restart reports that nothing was installed.
+  Where: engine/editor/panels/update_dialog.cpp onInstallDone.
+  What: the message assumes apply() replaced the program, true only for AppImage.
+  Fix: have the installer report whether the new version is in place.
+  Done when: a failing Windows relaunch shows a not-installed message.
+  Part 2. A Windows update restarts Vestige with the same arguments.
+  Where: engine/update/update_installer.cpp swap script.
+  What: the helper starts the exe with no arguments.
+  Fix: pass the arguments to the helper, quoted safely.
+  Done when: a test sees --assets reach the restarted process.
+  Review ref: 32-1, 32-2.
+  **Layman:** Windows can say the update is installed when it was thrown away. After a Windows update your start options are gone.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only when the helper cannot start.
+  Lanes: update.
+
+- 📋 [3D_E-1550] **Every extracted update file is checked after it is closed.**
+  Where: engine/update/update_installer.cpp extractZip.
+  What: a late write error is lost in the destructor and the folder is swapped in.
+  Fix: close, then check the stream (or use AtomicWrite).
+  Done when: an injected flush failure makes apply() return an error.
+  Review ref: 32-3.
+  **Layman:** On a full disk an update can install cut-off files and report success.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — damages the installed program, but only on a nearly full disk.
+  Lanes: update.
+
+- 📋 [3D_E-1551] **Cancel works during the signature download.**
+  Where: engine/update/update_service.cpp download.
+  What: the progress callback that carries cancel is not passed.
+  Fix: forward the cancel answer only.
+  Done when: a cancel during the signature transfer ends it.
+  Review ref: 32-5.
+  **Layman:** Cancel does nothing and closing can hang for half a minute on a stalled link.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — a 1 KB download on a stalled link.
+  Lanes: update.
+
+- 📋 [3D_E-1552] **Starting a second copy never deletes an update in progress.**
+  Where: engine/update/update_installer.cpp sweepStaleUpdateFiles.
+  What: another copy's live staging folder or .part file is removed.
+  Fix: hold a lock file while updating, or sweep only old entries.
+  Done when: a sweep during a staged update leaves it intact.
+  Review ref: 32-6.
+  **Layman:** Opening a second Vestige while the first updates can break that update.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs two copies at once, but can swap in a partial folder.
+  Lanes: update.
+
+- 📋 [3D_E-1553] **A folder with accented or Hebrew letters can be chosen on Windows.**
+  Where: engine/platform/folder_dialog.cpp; app/main.cpp asset root.
+  What: UTF-8 from the dialog is decoded as the ANSI code page.
+  Fix: convert with u8path, or add a UTF-8 code-page manifest (which also covers argv).
+  Done when: a Hebrew-named assets folder loads on the Windows box.
+  Review ref: 32-8.
+  **Layman:** On Windows such a folder is refused and asked for again.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Windows users with non-ASCII paths; read only, not run.
+  Lanes: platform.
+
+- 📋 [3D_E-1554] **Painted scatter objects are drawn. The Surface Alignment slider tilts scatter objects to the ground.**
+  Part 1. Painted scatter objects are drawn.
+  Where: engine/environment/foliage_manager.cpp; no renderer reads chunk scatter.
+  What: scatter is stored and saved but never rendered.
+  Fix: feed scatter into the instanced renderer.
+  Done when: a painted rock appears on screen.
+  Part 2. The Surface Alignment slider tilts scatter objects to the ground.
+  Where: engine/environment/foliage_manager.cpp scatter placement.
+  What: rotation is always upright and ignores yaw too.
+  Fix: rotate from the terrain normal by the slider amount.
+  Done when: alignment 1 on a slope follows the normal.
+  Review ref: 21-1, 21-9.
+  **Layman:** Painting in Scatter mode shows nothing. The Surface Alignment slider does nothing.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — a visible editor mode does nothing.
+  Lanes: environment, renderer.
+
+- 📋 [3D_E-1555] **Painted plants and objects sit on the terrain under the cursor.**
+  Where: engine/editor/tools/brush_tool.cpp; engine/environment/foliage_manager.cpp.
+  What: the brush never looks at terrain height. Architectural tools use the same plane (engine.cpp:1972).
+  Fix: raycast the terrain and take each instance height from it.
+  Done when: a stamp on a hill places instances at ground height.
+  Review ref: 21-2.
+  **Layman:** On the meadow, painted plants are buried underground and land away from the cursor.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — default meadow scene, first use of the brush.
+  Lanes: environment, editor.
+
+- 📋 [3D_E-1556] **The accepted terrain detail levels match what the shaders hold. Drawn ground matches the ground used for walking and placing. A non-square terrain stops at its edges.**
+  Part 1. The accepted terrain detail levels match what the shaders hold.
+  Where: engine/environment/terrain.cpp limits.
+  What: levels 9 and 10 index past the shader array.
+  Fix: cap at 8.
+  Done when: a config of 10 is refused.
+  Part 2. Drawn ground matches the ground used for walking and placing.
+  Where: assets/shaders/terrain.vert.glsl and the shadow twin.
+  What: heights, normals and splat are sampled between texel centres.
+  Fix: remap uv to (uv*(w-1)+0.5)/w.
+  Done when: drawn height equals getHeight at edge points.
+  Part 3. A non-square terrain stops at its edges.
+  Where: engine/environment/terrain.cpp buildQuadtree.
+  What: nodes outside the map are drawn with clamped samples.
+  Fix: skip outside nodes and clip at the edge.
+  Done when: a 257x129 terrain draws nothing past Z extent.
+  Review ref: 21-3, 21-5, 21-6.
+  **Layman:** A scene with 9 or 10 terrain detail levels draws unpredictably. Near the map edges feet and props float or sink slightly. A non-square terrain draws a smeared strip past the map.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — up to half a texel on every terrain.
+  Lanes: environment, renderer.
+
+- 📋 [3D_E-1557] **Each stamp places new positions.**
+  Where: engine/environment/foliage_manager.cpp paint and scatter.
+  What: same centre gives same positions, for every plant type.
+  Fix: mix the type and a stamp counter into the seed.
+  Done when: two stamps at one point give different positions.
+  Review ref: 21-7.
+  **Layman:** Painting twice on one spot stacks exact copies.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — cost grows with nothing visible.
+  Lanes: environment.
+
+- 📋 [3D_E-1558] **Each plant type sways by its own wind settings.**
+  Where: engine/environment/foliage_instance.h; engine/renderer/foliage_renderer.cpp.
+  What: the type values never reach the shader.
+  Fix: pass per-type values and scale them by the global wind.
+  Done when: two types with different amplitude sway differently.
+  Review ref: 21-10.
+  **Layman:** The per-plant wind sliders do nothing.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — two visible sliders are dead.
+  Lanes: environment, renderer.
+
+- 📋 [3D_E-1559] **Clearing along a path walks the path once.**
+  Where: engine/environment/density_map.cpp clearAlongPath; foliage_manager.cpp:512.
+  What: each sample re-walks the spline from the start.
+  Fix: walk once with a running arc length.
+  Done when: a 1 km path test evaluates the spline a linear number of times.
+  Review ref: 21-11.
+  **Layman:** Finishing a long path may stall the editor for a moment.
+  Kind: perf.
+  Source: review-code-2026-12-23.
+  Priority: 4 — estimate only; not measured.
+  Lanes: environment.
+
+- 📋 [3D_E-1560] **A resized window comes back at the same size. Toggling VSync leaves the window size alone. Quitting in fullscreen keeps the windowed position and size.**
+  Part 1. A resized window comes back at the same size.
+  Where: engine/core/window.cpp; engine/core/engine.cpp:800.
+  What: the saved window state is overwritten by display settings.
+  Fix: let one of them own the windowed size.
+  Done when: resize, restart: same size.
+  Part 2. Toggling VSync leaves the window size alone.
+  Where: engine/core/settings_editor.cpp pushPendingToSinks.
+  What: size and vsync share one mode, also undoing --window-size.
+  Fix: apply vsync on its own.
+  Done when: toggling vsync after a resize keeps the size.
+  Part 3. Quitting in fullscreen keeps the windowed position and size.
+  Where: engine/core/window.cpp saveWindowState.
+  What: the monitor rectangle is saved as windowed state.
+  Fix: save the remembered windowed rectangle.
+  Done when: quit fullscreen, switch to windowed: old position.
+  Review ref: 15-1, 15-5, 15-8.
+  **Layman:** Your window size is forgotten at every start. Ticking VSync snaps the window back to an old size. After quitting fullscreen, the window can open with its title bar off screen.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — default settings, anyone who resizes.
+  Lanes: core, settings.
+
+- 📋 [3D_E-1561] **Controller sticks and triggers can be rebound. Each key binding can be reset on its own.**
+  Part 1. Controller sticks and triggers can be rebound.
+  Where: engine/core/input_manager.cpp; engine/editor/panels/settings_editor_panel.cpp.
+  What: analog bindings are never made or read; the controller hard-codes axes.
+  Fix: capture axes and read movement through actionAxisValue.
+  Done when: a swapped stick binding moves accordingly.
+  Part 2. Each key binding can be reset on its own.
+  Where: engine/editor/panels/settings_editor_panel.cpp bindings table.
+  What: the per-row reset exists in code only.
+  Fix: add a reset button per row.
+  Done when: resetting one row leaves the others.
+  Review ref: 15-2, 15-3.
+  **Layman:** Controller sticks and triggers cannot be changed. Undoing one bad key change resets them all.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — spec says every binding is rebindable.
+  Lanes: input, editor.
+
+- 📋 [3D_E-1562] **Engine hotkeys work from whatever button they are bound to.**
+  Where: engine/core/engine.cpp key handler.
+  What: mouse and gamepad slots are accepted and ignored.
+  Fix: poll through InputManager, or refuse those slots.
+  Done when: a gamepad-bound Screenshot fires.
+  Review ref: 15-4.
+  **Layman:** A screenshot bound to a mouse or gamepad button never fires.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — only non-keyboard rebinds of four hotkeys.
+  Lanes: input.
+
+- 📋 [3D_E-1563] **A wrong value in an old settings file loses only that setting. The old welcome flag is removed only after its value is saved.**
+  Part 1. A wrong value in an old settings file loses only that setting.
+  Where: engine/core/settings_migration.cpp.
+  What: a non-string qualityPreset aborts the whole load.
+  Fix: check is_string first.
+  Done when: schema 6 with "qualityPreset": 2 keeps other settings.
+  Part 2. The old welcome flag is removed only after its value is saved.
+  Where: engine/core/settings.cpp promoteLegacyOnboardingFlag; engine.cpp load.
+  What: the flag file is deleted before anything persists it.
+  Fix: delete after a successful save and keep the promoted value on failure.
+  Done when: a corrupt-file load followed by restart shows no wizard.
+  Review ref: 15-6, 15-7.
+  **Layman:** One wrong value in an old settings file resets everything. The welcome wizard can come back after it was dismissed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — old hand-edited files; a .corrupt copy is kept.
+  Lanes: core, settings.
+
+- 📋 [3D_E-1564] **Key labels follow the keyboard layout.**
+  Where: engine/input/input_bindings.cpp.
+  What: letters get fixed QWERTY names, against input spec section 3.
+  Fix: ask glfwGetKeyName first for printable keys, table for the rest.
+  Done when: an AZERTY scancode shows Z.
+  Review ref: 15-9.
+  **Layman:** On a non-QWERTY keyboard the key names shown are wrong.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — label only; keys work.
+  Lanes: input.
+
+- 📋 [3D_E-1565] **A window failure says why.**
+  Where: engine/core/window.cpp.
+  What: GLFW errors are never reported.
+  Fix: install an error callback before glfwInit and include its text.
+  Done when: a failed window creation logs the GLFW description.
+  Review ref: 15-10.
+  **Layman:** On an unsupported computer the start-up error gives no reason.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — first-run failure with no cause.
+  Lanes: core.
+
+- 📋 [3D_E-1566] **Dragging the gizmo keeps the object orientation.**
+  Where: engine/editor/editor.cpp near 2286.
+  What: angles are read in the opposite order to how they are applied; (10,20,30) is off 13.4 deg on frame one. Mirrors are also lost.
+  Fix: decompose with EntityActions::localTransformUnderGroup(local, vec3(0), ...).
+  Done when: a translate-only drag of a (30,40,0) and a mirrored object leaves rotation and scale unchanged.
+  Review ref: 17-1.
+  **Layman:** Moving a tilted object also turns it, more the longer you drag.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — ordinary use on any object turned on two axes; undo restores.
+  Lanes: editor.
+
+- 📋 [3D_E-1567] **Brushes and tools act only when the mouse is in the viewport. Painting or placing does not change the selection.**
+  Part 1. Brushes and tools act only when the mouse is in the viewport.
+  Where: engine/core/engine.cpp brush and tool input; editor.h m_viewportHovered.
+  What: clicks on panels reach the tools.
+  Fix: expose viewport hover and require it to start a stroke or click.
+  Done when: a panel drag changes neither foliage nor terrain.
+  Part 2. Painting or placing does not change the selection.
+  Where: engine/editor/editor.cpp processViewportClick.
+  What: picking runs while a brush or placement tool owns the mouse.
+  Fix: skip picking while one is active.
+  Done when: a stroke leaves the selection unchanged.
+  Review ref: 17-2, 17-5.
+  **Layman:** Dragging a slider with the brush on paints the ground off screen. Painting a stroke also draws a selection box and changes what is selected.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — ordinary use; unseen scene edits.
+  Lanes: editor.
+
+- 📋 [3D_E-1568] **The editor can be driven with a controller.**
+  Where: engine/editor/editor.cpp:105.
+  What: only keyboard navigation is enabled.
+  Fix: set the gamepad flag and check the gamepad backend feeds it.
+  Done when: a pad can open a menu and pick an item.
+  Review ref: 17-4.
+  **Layman:** A controller cannot move around the editor menus.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — promised in the spec.
+  Lanes: editor.
+
+- 📋 [3D_E-1569] **Paste Transform can be undone on imported models. Align and Distribute move imported models. A duplicated imported model is offset like any other.**
+  Part 1. Paste Transform can be undone on imported models.
+  Where: engine/editor/editor.cpp near 63.
+  What: the paste bypasses history and destroys the matrix.
+  Fix: push ClearMatrixOverride plus Transform as one composite, as the gizmo does.
+  Done when: Ctrl+Z restores the matrix.
+  Part 2. Align and Distribute move imported models.
+  Where: engine/editor/commands/align_distribute_command.h.
+  What: position is hidden by the matrix, and hidden zeros skew the target.
+  Fix: read and write the effective translation.
+  Done when: two imported nodes align visibly.
+  Part 3. A duplicated imported model is offset like any other.
+  Where: engine/editor/entity_actions.cpp duplicateEntity.
+  What: the copy sits exactly on the original.
+  Fix: offset the override matrix when present.
+  Done when: the copy differs by 0.5 on X.
+  Review ref: 17-6, 17-7, 17-8.
+  **Layman:** Pasting a transform on an imported model cannot be undone, and Undo reverts something else. Align does nothing to imported models but says it worked. Duplicating an imported model seems to do nothing.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — every imported model; original placement lost.
+  Lanes: editor.
+
+- 📋 [3D_E-1570] **Grouping in the Hierarchy behaves like grouping elsewhere.**
+  Where: engine/editor/panels/hierarchy_panel.cpp Ctrl+G.
+  What: no root filtering; dead ids can record an empty step.
+  Fix: call EntityActions::buildGroupCommand.
+  Done when: parent plus child selection keeps the child inside.
+  Review ref: 17-9.
+  **Layman:** Grouping a parent and child in the list pulls the child out.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — narrow selection, changes scene structure.
+  Lanes: editor.
+
+- 📋 [3D_E-1571] **Single-letter shortcuts ignore Ctrl, Shift and Alt.**
+  Where: engine/editor/editor.cpp gizmo shortcuts.
+  What: modified key presses trigger plain shortcuts.
+  Fix: require no modifiers.
+  Done when: Ctrl+G leaves the grid as it was.
+  Review ref: 17-10.
+  **Layman:** Grouping with Ctrl+G also hides or shows the grid.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — harmless but surprising.
+  Lanes: editor.
+
+- 📋 [3D_E-1572] **Menu dialogs open in fullscreen viewport mode.**
+  Where: engine/editor/editor.cpp drawPanels.
+  What: both dialogs are drawn inside the side-panel block.
+  Fix: move them outside it.
+  Done when: the dialog appears in fullscreen.
+  Review ref: 17-11.
+  **Layman:** New from Template does nothing in fullscreen until you leave it.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — fullscreen mode only.
+  Lanes: editor.
+
+- 📋 [3D_E-1573] **Opening a model or texture does not freeze the editor.**
+  Where: engine/editor/editor.cpp asset double-click.
+  What: loading is synchronous on the main thread.
+  Fix: load on a worker, open the viewer when ready.
+  Done when: a frame log shows no long frame on open.
+  Review ref: 17-13.
+  **Layman:** Double-clicking a big model freezes the editor while it loads.
+  Kind: perf.
+  Source: review-code-2026-12-23.
+  Priority: 3 — load times not measured.
+  Lanes: editor, resource.
+
+- 📋 [3D_E-1574] **Play, Stop, save and reopen keep every 2D, camera and pressure plate component.**
+  Where: engine/utils/entity_serializer.cpp; editor/play_snapshot.cpp.
+  What: unregistered components are dropped with only a log warning. 3D_E-1361 omits CameraComponent and PressurePlate and does not name Play/Stop: raise or merge it.
+  Fix: register all eight; until then warn or refuse the restore.
+  Done when: round-trip and Play/Stop tests keep all eight.
+  Review ref: 22-1.
+  **Layman:** Pressing Play then Stop on a 2D template empties its objects, and saving loses them.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 1 — destroys user work with a shipped template; 3D_E-1361 names four of the eight.
+  Lanes: scene, editor.
+
+- 📋 [3D_E-1575] **Sprites and tiles show their image.**
+  Where: engine/editor/panels/sprite_panel.cpp; engine/renderer/sprite_atlas.cpp.
+  What: the atlas image is never loaded, so texture 0 is bound.
+  Fix: load meta.image with the atlas and set the id.
+  Done when: a loaded atlas draws its pixels.
+  Review ref: 22-2.
+  **Layman:** Sprites never show their picture.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 2 — the whole 2D feature, default use.
+  Lanes: scene, 2d, renderer.
+
+- 📋 [3D_E-1576] **Moving a 2D object in the editor moves its physics body.**
+  Where: engine/systems/physics2d_system.cpp.
+  What: update is not gated by Edit mode and editor moves never reach bodies.
+  Fix: in Edit mode push entity pose to body; rebuild on Play.
+  Done when: a dragged player stays and a moved platform collides at its new place.
+  Review ref: 22-3.
+  **Layman:** In the 2D template a dragged player snaps back, and moved platforms collide where they were.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — shipped 2D template, first edit.
+  Lanes: scene, physics.
+
+- 📋 [3D_E-1577] **Ground is detected from contact. Wall slide happens when a player hugs a wall.**
+  Part 1. Ground is detected from contact.
+  Where: engine/systems/scene_2d_runtime.cpp stepScene2D.
+  What: a slow vertical speed counts as standing, e.g. after a jump cut near the apex.
+  Fix: use contact normals or a short downward cast.
+  Done when: no second jump at the apex.
+  Part 2. Wall slide happens when a player hugs a wall.
+  Where: engine/systems/scene_2d_runtime.cpp.
+  What: nothing sets wall contact.
+  Fix: set both from side contacts with the ground fix.
+  Done when: falling against a wall is capped.
+  Review ref: 22-4, 22-5.
+  **Layman:** A player can jump again in mid-air. Wall slide never happens.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — shipped platformer template; 3D_E-1361 mentions it without a done-check.
+  Lanes: scene, 2d.
+
+- 📋 [3D_E-1578] **Pressure plates trigger and can be added and saved.**
+  Where: engine/scene/pressure_plate_component.h.
+  What: update returns early and no code path creates one.
+  Fix: register it, inject the world, publish an event scripts can hear.
+  Done when: a body on a plate fires it.
+  Review ref: 22-6.
+  **Layman:** Pressure plates never react.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — dead feature with an inspector section.
+  Lanes: scene, physics, scripting.
+
+- 📋 [3D_E-1579] **Play looks through the active camera.**
+  Where: engine/core/engine.cpp frame loop; scene/camera_component.
+  What: the frame is drawn with the engine camera.
+  Fix: in Play, sync from the active component.
+  Done when: a changed FOV shows in Play.
+  Review ref: 22-7.
+  **Layman:** Ticking Active Camera or changing its view angle does nothing in Play.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — every 3D template carries one.
+  Lanes: scene, core.
+
+- 📋 [3D_E-1580] **The shoot-em-up template has a moving player and scrolling backdrop.**
+  Where: engine/scene/game_templates_2d.cpp; engine/systems/scene_2d_runtime.cpp.
+  What: no code drives the player, scrolls the backdrop or reads bulletFrameName.
+  Fix: add a shmup movement and scroll step.
+  Done when: input moves the player in Play.
+  Review ref: 22-9.
+  **Layman:** The shoot-em-up template opens with a player that never moves.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 2 — shipped template does not work.
+  Lanes: scene, 2d.
+
+- 📋 [3D_E-1581] **Releasing jump cuts upward speed once. The editor shows a 2D camera where its entity is.**
+  Part 1. Releasing jump cuts upward speed once.
+  Where: engine/scene/character_controller_2d_component.cpp.
+  What: the cut compounds each frame.
+  Fix: apply on the release edge only.
+  Done when: same height at 60 and 144 Hz.
+  Part 2. The editor shows a 2D camera where its entity is.
+  Where: engine/systems/scene_2d_runtime.cpp computeCamera2DViewProj.
+  What: Edit mode always views (0,0) for a new camera.
+  Fix: use the entity world position until initialised.
+  Done when: a camera at (10,0) views (10,0) in Edit.
+  Review ref: 22-12, 22-14.
+  **Layman:** Jump height depends on frame rate and the setting barely matters. Moving a 2D camera in the editor does not change what you see.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — every released jump.
+  Lanes: scene, 2d.
+
+- 📋 [3D_E-1582] **Hiding a parent hides its sprites and tiles. Tilemaps draw in their chosen layer order.**
+  Part 1. Hiding a parent hides its sprites and tiles.
+  Where: engine/systems/sprite_system.cpp; scene_2d_runtime.cpp.
+  What: hidden or inactive parents are not pruned.
+  Fix: walk recursively and prune.
+  Done when: children of a hidden parent are not collected.
+  Part 2. Tilemaps draw in their chosen layer order.
+  Where: engine/systems/sprite_system.cpp.
+  What: sorting fields and zOrder are unread.
+  Fix: merge tilemap layers into the sprite sort.
+  Done when: a foreground tilemap covers a sprite.
+  Review ref: 22-13, 22-15.
+  **Layman:** Hiding a group leaves its sprites on screen. A tilemap can never be drawn in front of sprites.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — templates nest everything under one parent.
+  Lanes: scene, 2d.
+
+- 📋 [3D_E-1583] **2D collision masks filter collisions.**
+  Where: engine/systems/physics2d_system.cpp ensureBody.
+  What: documented filtering is not applied.
+  Fix: map them to a Jolt group filter.
+  Done when: maskBits 0 collides with nothing.
+  Review ref: 22-16.
+  **Layman:** Changing what a 2D object collides with has no effect.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 4 — no UI sets them.
+  Lanes: physics, 2d.
 
 ## 0.3.0 — An editor a builder can use
 
