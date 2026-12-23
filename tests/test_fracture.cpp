@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_fracture.cpp
-/// @brief Fracture cell geometry and BreakableComponent breaking (review
+/// @brief Fracture cell geometry and the cutting of a mesh into pieces (review
 /// 2026-12-03 batch 10: C-180, C-238, C-239, C-235, C-465).
 
-#include "experimental/physics/breakable_component.h"
-#include "experimental/physics/fracture.h"
-#include "core/logger.h"
-#include "scene/scene.h"
+#include "physics/breakable_component.h"
+#include "physics/fracture.h"
+#include "physics/fracture_pieces.h"
 
 #include <gtest/gtest.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -59,6 +59,31 @@ void makeOctahedron(std::vector<glm::vec3>& positions, std::vector<uint32_t>& in
         0, 2, 4,  2, 1, 4,  1, 3, 4,  3, 0, 4,
         2, 0, 5,  1, 2, 5,  3, 1, 5,  0, 3, 5
     };
+}
+
+std::vector<Vertex> verticesAt(const std::vector<glm::vec3>& positions)
+{
+    std::vector<Vertex> vertices(positions.size());
+    for (size_t i = 0; i < positions.size(); ++i)
+    {
+        vertices[i].position = positions[i];
+        vertices[i].normal = glm::normalize(positions[i]);
+        vertices[i].color = glm::vec3(1.0f);
+    }
+    return vertices;
+}
+
+// Signed: positive when the triangles are wound outward.
+float outwardVolume(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices)
+{
+    float volume = 0.0f;
+    for (size_t t = 0; t + 2 < indices.size(); t += 3)
+    {
+        volume += glm::dot(vertices[indices[t]].position,
+                           glm::cross(vertices[indices[t + 1]].position,
+                                      vertices[indices[t + 2]].position)) / 6.0f;
+    }
+    return volume;
 }
 
 // Welds positions closer than 1e-4 so shared corners count once.
@@ -324,59 +349,14 @@ TEST(FracturePolyhedron, RepeatedSeedsDoNotOverlap)
     EXPECT_NEAR(totalVolume, 1.0f, 1e-3f) << "cells overlap";
 }
 
-// C-235: fracture() ignored the impulse and breakImpulse.
+// C-235: a hit was not compared with breakImpulse.
 TEST(BreakableFracture, ImpulseBelowTheThresholdDoesNotBreak_C235)
 {
-    std::vector<glm::vec3> positions;
-    std::vector<uint32_t> indices;
-    makeUnitCube(positions, indices);
-
     BreakableComponent comp;
     comp.breakImpulse = 50.0f;
-    comp.fragmentCount = 3;
-    comp.precomputeFragments(positions, indices);
-
-    comp.fracture(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 10.0f));
-    EXPECT_FALSE(comp.isFractured()) << "an impulse of 10 broke a 50 threshold";
-
-    comp.fracture(glm::vec3(0.0f), glm::vec3(std::numeric_limits<float>::quiet_NaN()));
-    EXPECT_FALSE(comp.isFractured()) << "a NaN impulse broke it";
-
-    comp.fracture(glm::vec3(0.0f), glm::vec3(0.0f, 30.0f, 40.0f));  // exactly 50
-    EXPECT_TRUE(comp.isFractured());
-}
-
-// C-235: breaking made no fragments; it now re-cuts the mesh with the impact
-// point (taken into mesh space) as the seed bias. That the seeds gather
-// around the bias point is generateSeeds' own test (SeedBiasTowardImpact).
-TEST(BreakableFracture, BreakingRecutsTheMeshAtTheImpactPoint_C235)
-{
-    std::vector<glm::vec3> positions;
-    std::vector<uint32_t> indices;
-    makeUnitCube(positions, indices);
-
-    Scene scene;
-    Entity* crate = scene.createEntity("Crate");
-    crate->transform.position = glm::vec3(10.0f, 0.0f, 0.0f);
-    scene.update(0.0f);
-    auto* comp = crate->addComponent<BreakableComponent>();
-    comp->fragmentCount = 3;
-    comp->precomputeFragments(positions, indices);
-
-    const glm::vec3 impactLocal(0.45f, 0.4f, -0.3f);
-    comp->fracture(glm::vec3(10.0f, 0.0f, 0.0f) + impactLocal, glm::vec3(0.0f, 0.0f, -100.0f));
-    ASSERT_TRUE(comp->isFractured());
-
-    auto expected = Fracture::fractureConvex(
-        positions, indices, 3, impactLocal, comp->getFractureSeed());
-    ASSERT_TRUE(expected.success);
-    const auto& got = comp->getFragments();
-    ASSERT_EQ(got.size(), expected.fragments.size());
-    for (size_t i = 0; i < got.size(); ++i)
-    {
-        EXPECT_NEAR(glm::distance(got[i].centroid, expected.fragments[i].centroid), 0.0f, 1e-4f)
-            << "fragment " << i << " was not cut around the impact point";
-    }
+    EXPECT_FALSE(comp.breaksUnder(10.0f));
+    EXPECT_FALSE(comp.breaksUnder(std::numeric_limits<float>::quiet_NaN()));
+    EXPECT_TRUE(comp.breaksUnder(50.0f));
 }
 
 // C-465: std::hash<float> differs between standard libraries, so the seed
@@ -384,49 +364,124 @@ TEST(BreakableFracture, BreakingRecutsTheMeshAtTheImpactPoint_C235)
 // bit patterns (+0 and -0 alike), so this value holds on every platform.
 TEST(BreakableFracture, SeedIsAFixedHashOfTheVertexBits_C465)
 {
-    const std::vector<glm::vec3> vertices = {{0.0f, 0.0f, 0.0f}, {1.0f, -2.0f, 0.5f}};
-    BreakableComponent comp;
-    comp.precomputeFragments(vertices, {});
-    EXPECT_EQ(comp.getFractureSeed(), 1375456453u);
-
-    BreakableComponent negativeZero;
-    negativeZero.precomputeFragments({{-0.0f, 0.0f, 0.0f}, {1.0f, -2.0f, 0.5f}}, {});
-    EXPECT_EQ(negativeZero.getFractureSeed(), 1375456453u);
+    EXPECT_EQ(fractureSeed({{0.0f, 0.0f, 0.0f}, {1.0f, -2.0f, 0.5f}}), 1375456453u);
+    EXPECT_EQ(fractureSeed({{-0.0f, 0.0f, 0.0f}, {1.0f, -2.0f, 0.5f}}), 1375456453u);
 }
 
 // Review lane 2026-12-17: fractureConvex cuts a concave mesh down to the
-// intersection of its faces' half-spaces, so a concave mesh is refused when it
-// is given, and with no fragments to make, nothing breaks.
-TEST(BreakableFracture, ConcaveMeshIsRefused)
+// intersection of its faces' half-spaces, so a concave mesh is refused.
+TEST(FracturePieces, SaysWhyAMeshCannotBeCut)
 {
     std::vector<glm::vec3> positions;
-    std::vector<uint32_t> indices;
-    makeOctahedron(positions, indices);
-    positions[0] = glm::vec3(-0.5f, 0.0f, 0.0f);  // push the +x tip in: a dent
+    FractureSource source;
+    EXPECT_EQ(cutIntoPieces(source).status, FractureStatus::NoMesh);
 
-    const LogLevel previousLevel = Logger::getLevel();
-    Logger::setLevel(LogLevel::Info);
-    Logger::clearEntries();
+    makeOctahedron(positions, source.indices);
+    source.vertices = verticesAt(positions);
+    EXPECT_EQ(cutIntoPieces(source).status, FractureStatus::Ready);
 
-    BreakableComponent comp;
-    comp.precomputeFragments(positions, indices);
-    EXPECT_FALSE(comp.hasPrecomputedFragments());
-    bool logged = false;
-    for (const LogEntry& entry : Logger::getEntries())
-    {
-        logged = logged || entry.message.find("not convex") != std::string::npos;
-    }
-    EXPECT_TRUE(logged) << "refusing the mesh left no log line";
-    Logger::setLevel(previousLevel);
+    source.vertices[0].position = glm::vec3(-0.5f, 0.0f, 0.0f);  // push the +x tip in: a dent
+    const FracturePieces dented = cutIntoPieces(source);
+    EXPECT_EQ(dented.status, FractureStatus::NotConvex);
+    EXPECT_TRUE(dented.pieces.empty());
 
-    EXPECT_FALSE(comp.fracture(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 100.0f)));
-    EXPECT_FALSE(comp.isFractured());
+    source.vertices = verticesAt(positions);
+    source.linear = glm::mat3(glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 0.0f, 1.0f)));
+    EXPECT_EQ(cutIntoPieces(source).status, FractureStatus::TooThin);
+
+    source.linear = glm::mat3(1.0f);
+    source.indices.resize(3 * (MAX_FRACTURE_TRIANGLES + 1), 0);
+    EXPECT_EQ(cutIntoPieces(source).status, FractureStatus::TooManyTriangles);
 }
 
-TEST(BreakableFracture, WithoutAMeshNothingBreaks)
+// The pieces are the object at its real size: a cube scaled to 2 x 1 x 1 m
+// (mirrored, which flips the winding) gives 2 cubic metres, wound outward.
+TEST(FracturePieces, PiecesFillTheScaledObject)
 {
-    BreakableComponent comp;
-    EXPECT_FALSE(comp.fracture(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 100.0f)));
-    EXPECT_FALSE(comp.isFractured());
-    EXPECT_TRUE(comp.getFragments().empty());
+    std::vector<glm::vec3> positions;
+    FractureSource source;
+    makeUnitCube(positions, source.indices);
+    source.vertices = verticesAt(positions);
+    source.linear = glm::mat3(glm::scale(glm::mat4(1.0f), glm::vec3(-2.0f, 1.0f, 1.0f)));
+
+    const FracturePieces cut = cutIntoPieces(source);
+    ASSERT_EQ(cut.status, FractureStatus::Ready);
+    float volume = 0.0f;
+    glm::vec3 low(1e9f);
+    glm::vec3 high(-1e9f);
+    for (const FracturePiece& piece : cut.pieces)
+    {
+        volume += piece.volume;
+        EXPECT_GT(outwardVolume(piece.vertices, piece.indices), 0.0f) << "wound inward";
+        EXPECT_TRUE(piece.insideIndices.empty());
+        for (const Vertex& v : piece.vertices)
+        {
+            low = glm::min(low, piece.centroid + v.position);
+            high = glm::max(high, piece.centroid + v.position);
+        }
+    }
+    EXPECT_NEAR(volume, 2.0f, 1e-2f);
+    EXPECT_NEAR(glm::distance(low, glm::vec3(-1.0f, -0.5f, -0.5f)), 0.0f, 1e-2f);
+    EXPECT_NEAR(glm::distance(high, glm::vec3(1.0f, 0.5f, 0.5f)), 0.0f, 1e-2f);
+}
+
+// Modelling tools often leave a mesh far from its origin. Volumes summed from an
+// origin 1000 m away are lost in single precision.
+TEST(FracturePieces, AMeshFarFromItsOriginIsCutTheSame)
+{
+    std::vector<glm::vec3> positions;
+    FractureSource source;
+    makeUnitCube(positions, source.indices);
+    source.vertices = verticesAt(positions);
+    const FracturePieces here = cutIntoPieces(source);
+    ASSERT_EQ(here.status, FractureStatus::Ready);
+
+    const glm::vec3 offset(1000.0f, -1000.0f, 1000.0f);
+    for (Vertex& vertex : source.vertices)
+    {
+        vertex.position += offset;
+    }
+    const FracturePieces away = cutIntoPieces(source);
+    ASSERT_EQ(away.status, FractureStatus::Ready);
+    ASSERT_EQ(away.pieces.size(), here.pieces.size());
+    for (std::size_t i = 0; i < away.pieces.size(); ++i)
+    {
+        EXPECT_NEAR(away.pieces[i].volume, here.pieces[i].volume, 1e-4f) << "piece " << i;
+        EXPECT_NEAR(glm::distance(away.pieces[i].centroid - offset, here.pieces[i].centroid), 0.0f,
+                    1e-3f)
+            << "piece " << i;
+    }
+}
+
+// With a separate inside, the two meshes of a piece share out its surface:
+// the inside one holds only cut faces, which are within the cube.
+TEST(FracturePieces, CutFacesGoInTheirOwnMesh)
+{
+    std::vector<glm::vec3> positions;
+    FractureSource source;
+    makeUnitCube(positions, source.indices);
+    source.vertices = verticesAt(positions);
+    const FracturePieces whole = cutIntoPieces(source);
+    source.separateInside = true;
+    const FracturePieces split = cutIntoPieces(source);
+    ASSERT_EQ(split.status, FractureStatus::Ready);
+    ASSERT_EQ(split.pieces.size(), whole.pieces.size());
+    for (std::size_t i = 0; i < split.pieces.size(); ++i)
+    {
+        const FracturePiece& piece = split.pieces[i];
+        EXPECT_FALSE(piece.insideIndices.empty());
+        EXPECT_EQ(piece.indices.size() + piece.insideIndices.size(),
+                  whole.pieces[i].indices.size());
+        for (std::size_t t = 0; t + 2 < piece.insideIndices.size(); t += 3)
+        {
+            glm::vec3 middle = piece.centroid;
+            for (std::size_t k = 0; k < 3; ++k)
+            {
+                middle += piece.insideVertices[piece.insideIndices[t + k]].position / 3.0f;
+            }
+            const glm::vec3 size = glm::abs(middle);
+            EXPECT_LT(std::max({size.x, size.y, size.z}), 0.499f)
+                << "an outer face is in the inside mesh";
+        }
+    }
 }

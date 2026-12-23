@@ -46,7 +46,8 @@ struct PendingContact
     EntityId        entityB = 0;
     glm::vec3       point{0.0f};            ///< Enter only (zero on Exit).
     glm::vec3       normal{0.0f};           ///< Enter only.
-    float           approachSpeed = 0.0f;   ///< Enter only, m/s.
+    float           approachSpeed = 0.0f;   ///< Enter only, m/s; see CollisionEvent.
+    float           impulse = 0.0f;         ///< Enter only, N*s; see CollisionEvent.
     SurfaceMaterial matA = SurfaceMaterial::Default;  ///< Enter only.
     SurfaceMaterial matB = SurfaceMaterial::Default;  ///< Enter only.
     Phase           phase = Phase::Enter;
@@ -61,7 +62,12 @@ struct CollisionEvent : public Event
     EntityId        entityB = 0;
     glm::vec3       point{0.0f};
     glm::vec3       normal{0.0f};
+    /// Speed they close at along the normal (m/s), without the bit gravity
+    /// added in this very step: 0 for an object that is only resting.
     float           approachSpeed = 0.0f;
+    /// How hard the hit is: the momentum it takes to stop the approach along
+    /// the normal, from both bodies' masses. 0 when neither can be pushed.
+    float           impulse = 0.0f;
     SurfaceMaterial matA = SurfaceMaterial::Default;
     SurfaceMaterial matB = SurfaceMaterial::Default;
     bool            isEnter = true;
@@ -74,6 +80,7 @@ struct CollisionEvent : public Event
         , point(pc.point)
         , normal(pc.normal)
         , approachSpeed(pc.approachSpeed)
+        , impulse(pc.impulse)
         , matA(pc.matA)
         , matB(pc.matB)
         , isEnter(pc.phase == PendingContact::Phase::Enter)

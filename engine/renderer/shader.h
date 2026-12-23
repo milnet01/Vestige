@@ -75,6 +75,9 @@ public:
     /// @brief Sets a vec4 uniform.
     void setVec4(std::string_view name, const glm::vec4& value) const;
 
+    /// @brief Sets the first @a count elements of a vec4 array uniform in one call.
+    void setVec4Array(std::string_view name, const glm::vec4* values, int count) const;
+
     /// @brief Sets a mat3 uniform.
     void setMat3(std::string_view name, const glm::mat3& value) const;
 

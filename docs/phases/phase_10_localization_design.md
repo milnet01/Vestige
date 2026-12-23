@@ -169,9 +169,10 @@ Every piece of this subsystem runs on the **CPU**:
   one pass per string. Bounded by string length (plaque titles are
   ≤ 32 codepoints; plaque body text is ≤ 256 codepoints per
   paragraph). Trivially CPU.
-- **String-table lookup** — `std::unordered_map<std::string, std::string>`,
-  called once per UI string per **panel rebuild**, not per frame
-  (see § 5.6 for the caching contract). CPU.
+- **String-table lookup** — `std::map<std::string, std::string, std::less<>>`,
+  called once per UI string per **panel rebuild** (see § 5.6 for the caching
+  contract), and per frame by an on-screen interaction prompt. A lookup
+  allocates nothing. CPU.
 - **JSON parsing** — only at boot + language-change, not per-frame.
 
 The existing atlas texture upload (one-time, at font init) is the
@@ -516,7 +517,7 @@ public:
     size_t size() const;
 
 private:
-    std::unordered_map<std::string, std::string> m_map;
+    std::map<std::string, std::string, std::less<>> m_map;
 #if defined(VESTIGE_LOCALIZATION_WARN_MISSING)
     mutable std::unordered_set<std::string> m_loggedMisses;
 #endif

@@ -4,7 +4,7 @@
 /// @file facial_animation.cpp
 /// @brief FacialAnimator implementation: emotion transitions, layer merging.
 
-#include "experimental/animation/facial_animation.h"
+#include "animation/facial_animation.h"
 #include "animation/skeleton_animator.h"
 #include "core/logger.h"
 
@@ -45,28 +45,6 @@ void FacialAnimator::update(float deltaTime)
 
     // 3. Merge all layers and write to animator
     mergeAndApply();
-}
-
-std::unique_ptr<Component> FacialAnimator::clone() const
-{
-    auto cloned = std::make_unique<FacialAnimator>();
-    cloned->m_shapeNameToIndex = m_shapeNameToIndex;
-    cloned->m_mappedShapes = m_mappedShapes;
-    cloned->m_mouthShapeToIndex = m_mouthShapeToIndex;
-    cloned->m_totalTargets = m_totalTargets;
-    cloned->m_currentEmotion = m_currentEmotion;
-    cloned->m_targetEmotion = m_targetEmotion;
-    cloned->m_transitioning = m_transitioning;
-    cloned->m_transitionTime = 0.0f;
-    cloned->m_transitionDuration = 0.0f;
-    cloned->m_intensity = m_intensity;
-    cloned->m_sourceWeights = m_sourceWeights;
-    cloned->m_targetWeights = m_targetWeights;
-    cloned->m_eyeController = m_eyeController;
-    cloned->m_lipSyncWeights.assign(static_cast<size_t>(m_totalTargets), 0.0f);
-    cloned->m_lipSyncAlpha = m_lipSyncAlpha;
-    // m_animator intentionally not copied — must be set for the new entity.
-    return cloned;
 }
 
 // --- Setup ---
@@ -128,7 +106,7 @@ void FacialAnimator::mapBlendShapes(const std::vector<std::string>& shapeNames)
             m_unmappedLipSyncWeights[name] = weight;
         }
     }
-    // m_hasLipSync is unchanged: the layer stays on or off across a remap.
+    // m_lipSyncShare is unchanged: the layer stays on or off across a remap.
 
     // Resolve each mapped shape's layers once, so the per-frame merge does no
     // name hashing or prefix compares.
@@ -136,7 +114,10 @@ void FacialAnimator::mapBlendShapes(const std::vector<std::string>& shapeNames)
     m_mappedShapes.reserve(m_shapeNameToIndex.size());
     for (const auto& [name, index] : m_shapeNameToIndex)
     {
-        m_mappedShapes.push_back({index, EyeController::findShapeSlot(name), isMouthShape(name)});
+        if (drivesShape(name))
+        {
+            m_mappedShapes.push_back({index, EyeController::findShapeSlot(name), isMouthShape(name)});
+        }
     }
     std::sort(m_mappedShapes.begin(), m_mappedShapes.end(),
               [](const MappedShape& a, const MappedShape& b)
@@ -273,13 +254,17 @@ void FacialAnimator::setLipSyncWeight(const std::string& shapeName, float weight
         // Not mapped (yet): kept by name so a later mapBlendShapes() applies it.
         m_unmappedLipSyncWeights[shapeName] = weight;
     }
-    m_hasLipSync = true;
+    m_lipSyncShare = 1.0f;
 }
 
 void FacialAnimator::setLipSyncWeights(const VisemeWeights& weights)
 {
     constexpr float kUnsetBelow = 0.001f;
+    // The weight sum at which lip sync owns the mouth outright. Every viseme
+    // but rest adds up to more.
+    constexpr float kFullShareSum = 0.5f;
     clearLipSync();
+    float sum = 0.0f;
     for (size_t id = 0; id < MOUTH_SHAPE_COUNT; ++id)
     {
         if (weights[id] <= kUnsetBelow)
@@ -288,13 +273,14 @@ void FacialAnimator::setLipSyncWeights(const VisemeWeights& weights)
         }
         // Like setLipSyncWeight(), a set weight turns the layer on even when
         // the model lacks that shape.
-        m_hasLipSync = true;
+        sum += weights[id];
         const int idx = m_mouthShapeToIndex[id];
         if (idx >= 0)
         {
             m_lipSyncWeights[static_cast<size_t>(idx)] = weights[id];
         }
     }
+    m_lipSyncShare = std::min(sum / kFullShareSum, 1.0f);
 }
 
 void FacialAnimator::clearLipSync()
@@ -304,7 +290,7 @@ void FacialAnimator::clearLipSync()
     {
         m_unmappedLipSyncWeights.clear();
     }
-    m_hasLipSync = false;
+    m_lipSyncShare = 0.0f;
 }
 
 void FacialAnimator::setLipSyncAlpha(float alpha)
@@ -353,9 +339,10 @@ void FacialAnimator::mergeAndApply()
 
         // Lip sync layer: regional override for mouth shapes
         float finalW;
-        if (m_hasLipSync && shape.isMouth)
+        if (m_lipSyncShare > 0.0f && shape.isMouth)
         {
-            finalW = glm::mix(emotionW, m_lipSyncWeights[idx], m_lipSyncAlpha) + eyeW;
+            finalW = emotionW * (1.0f - m_lipSyncAlpha * m_lipSyncShare)
+                + m_lipSyncWeights[idx] * m_lipSyncAlpha + eyeW;
         }
         else
         {
@@ -371,6 +358,20 @@ int FacialAnimator::resolveIndex(const std::string& shapeName) const
 {
     auto it = m_shapeNameToIndex.find(shapeName);
     return (it != m_shapeNameToIndex.end()) ? it->second : -1;
+}
+
+bool FacialAnimator::drivesShape(const std::string& name)
+{
+    if (isMouthShape(name) || EyeController::findShapeSlot(name) >= 0)
+    {
+        return true;
+    }
+    const auto& presets = FacialPresets::getAll();
+    return std::any_of(presets.begin(), presets.end(), [&name](const EmotionPreset& preset)
+    {
+        return std::any_of(preset.entries.begin(), preset.entries.end(),
+                           [&name](const EmotionEntry& entry) { return entry.shapeName == name; });
+    });
 }
 
 bool FacialAnimator::isMouthShape(const std::string& name)

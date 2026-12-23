@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_stasis_system.cpp
-/// @brief Unit tests for StasisSystem state management.
-/// @note Actual physics freeze/restore requires a full Jolt setup and is not tested here.
+/// @brief StasisSystem: freezing and slowing bodies in a real physics world.
 
-#include "experimental/physics/stasis_system.h"
+#include "physics/stasis_system.h"
 
 #include "physics/physics_world.h"
 
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
+#include <glm/glm.hpp>
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
 
 using namespace Vestige;
@@ -86,10 +88,9 @@ TEST(StasisSystemTest, MultipleOperationsSequenceDoesNotCrash)
     EXPECT_EQ(system.getActiveCount(), 0u);
 }
 
-// 3D_E-0874 (lane-08 stasis_system 47): a full freeze put the body to sleep
-// once. Anything that woke it (a contact, an impulse) left it moving for the
-// rest of the stasis.
-TEST(StasisSystemTest, FrozenBodyWokenByAPushIsFrozenAgain_0874)
+// 3D_E-0874 (lane-08 stasis_system 47): anything that pushed a frozen body
+// left it moving for the rest of the stasis.
+TEST(StasisSystemTest, FrozenBodyIgnoresAPush_0874)
 {
     PhysicsWorld world;
     ASSERT_TRUE(world.initialize());
@@ -103,12 +104,12 @@ TEST(StasisSystemTest, FrozenBodyWokenByAPushIsFrozenAgain_0874)
     JPH::BodyInterface& bodies = world.getBodyInterface();
     ASSERT_FALSE(bodies.IsActive(id));
 
-    bodies.AddImpulse(id, JPH::Vec3(5.0f, 0.0f, 0.0f));  // wakes the body
-    ASSERT_TRUE(bodies.IsActive(id));
-
-    system.update(1.0f / 60.0f);
+    bodies.AddImpulse(id, JPH::Vec3(5.0f, 0.0f, 0.0f));
+    bodies.SetLinearVelocity(id, JPH::Vec3(5.0f, 0.0f, 0.0f));
+    world.update(world.getFixedTimestep());
+    system.update(world.getFixedTimestep());
     EXPECT_FALSE(bodies.IsActive(id));
-    EXPECT_EQ(bodies.GetLinearVelocity(id), JPH::Vec3::sZero());
+    EXPECT_EQ(world.getBodyPosition(id), glm::vec3(0.0f, 10.0f, 0.0f));
 
     system.releaseAll();
     world.destroyBody(id);
@@ -304,5 +305,243 @@ TEST(StasisSlowMotionTest, ReleaseKeepsAGravityFactorSetDuringStasis)
     EXPECT_FLOAT_EQ(bodies.GetGravityFactor(id), 2.0f);
 
     world.destroyBody(id);
+    world.shutdown();
+}
+
+// 3D_E-1418: slow motion left damping at full strength, so a slowed body lost
+// speed to drag as fast as a normal one. In time that runs ten times slower,
+// ten seconds must cost what one second does.
+TEST(StasisSlowMotionTest, DampingRunsInSlowTime_1418)
+{
+    const auto shareOfSpeedLeft = [](float timeScale, float seconds)
+    {
+        PhysicsWorld world;
+        EXPECT_TRUE(world.initialize());
+        const JPH::BodyID id = makeMovingBall(world);
+        JPH::BodyInterface& bodies = world.getBodyInterface();
+        bodies.SetGravityFactor(id, 0.0f);
+        bodies.SetAngularVelocity(id, JPH::Vec3(0.0f, 5.0f, 0.0f));
+        {
+            JPH::BodyLockWrite lock(world.getSystem()->GetBodyLockInterface(), id);
+            lock.GetBody().GetMotionProperties()->SetLinearDamping(0.5f);
+            lock.GetBody().GetMotionProperties()->SetAngularDamping(0.5f);
+        }
+        StasisSystem system;
+        system.setPhysicsWorld(&world);
+        const uint32_t key = id.GetIndexAndSequenceNumber();
+        if (timeScale < 1.0f)
+        {
+            system.applyStasis(key, 0.0f, timeScale);
+        }
+        const float dt = world.getFixedTimestep();
+        const int steps = static_cast<int>(std::lround(seconds / dt));
+        for (int i = 0; i < steps; ++i)
+        {
+            world.update(dt);
+            system.update(dt);
+        }
+        system.releaseStasis(key);  // back to normal-time speeds
+        {
+            JPH::BodyLockRead lock(world.getSystem()->GetBodyLockInterface(), id);
+            EXPECT_FLOAT_EQ(lock.GetBody().GetMotionProperties()->GetLinearDamping(), 0.5f);
+            EXPECT_FLOAT_EQ(lock.GetBody().GetMotionProperties()->GetAngularDamping(), 0.5f);
+        }
+        const glm::vec2 left(bodies.GetLinearVelocity(id).GetX() / 10.0f,
+                             bodies.GetAngularVelocity(id).GetY() / 5.0f);
+        world.destroyBody(id);
+        world.shutdown();
+        return left;
+    };
+    const glm::vec2 normal = shareOfSpeedLeft(1.0f, 1.0f);
+    const glm::vec2 slowed = shareOfSpeedLeft(0.1f, 10.0f);
+    EXPECT_NEAR(normal.x, 0.606f, 0.01f);  // e^-0.5
+    EXPECT_NEAR(slowed.x, normal.x, 0.01f) << "linear damping ran in normal time";
+    EXPECT_NEAR(slowed.y, normal.y, 0.01f) << "angular damping ran in normal time";
+}
+
+// 3D_E-1253: slow motion falls so gently that Jolt took the body for one at
+// rest and put it to sleep in mid-air, where it stayed after its release.
+TEST(StasisSlowMotionTest, SlowedBodyDoesNotFallAsleepInTheAir)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    const JPH::BodyID id =
+        world.createDynamicBody(new JPH::SphereShape(0.5f), glm::vec3(0.0f, 20.0f, 0.0f));
+    StasisSystem system;
+    system.setPhysicsWorld(&world);
+    system.applyStasis(id.GetIndexAndSequenceNumber(), 0.0f, 0.1f);
+    const float dt = world.getFixedTimestep();
+    for (int i = 0; i < static_cast<int>(10.0f / dt); ++i)
+    {
+        world.update(dt);
+        system.update(dt);
+    }
+    // Ten slow seconds are one normal second of falling: about 4.9 m.
+    EXPECT_NEAR(world.getBodyPosition(id).y, 15.1f, 0.2f);
+
+    system.releaseStasis(id.GetIndexAndSequenceNumber());
+    {
+        JPH::BodyLockRead lock(world.getSystem()->GetBodyLockInterface(), id);
+        EXPECT_TRUE(lock.GetBody().GetAllowSleeping()) << "the released body can never sleep again";
+    }
+    world.destroyBody(id);
+    world.shutdown();
+}
+
+// 3D_E-1253: a frozen body was only asleep. What landed on it woke it inside
+// the physics step, which moved it before the next update stopped it again.
+TEST(StasisSystemTest, FrozenBodyHoldsStillUnderAFallingWeight)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    const glm::quat upright(1.0f, 0.0f, 0.0f, 0.0f);
+    const auto addCrate = [&](float height, float mass)
+    {
+        return world.createDynamicBody(new JPH::BoxShape(JPH::Vec3::sReplicate(0.5f)),
+                                       glm::vec3(0.0f, height, 0.0f), upright, mass, 0.5f, 0.0f);
+    };
+    const JPH::BodyID frozen = addCrate(10.0f, 1.0f);
+    const JPH::BodyID weight = addCrate(12.0f, 500.0f);
+    ASSERT_FALSE(frozen.IsInvalid());
+    ASSERT_FALSE(weight.IsInvalid());
+    JPH::BodyInterface& bodies = world.getBodyInterface();
+    const JPH::Vec3 linear(3.0f, 1.0f, 0.0f);
+    const JPH::Vec3 angular(0.0f, 2.0f, 0.0f);
+    bodies.SetLinearAndAngularVelocity(frozen, linear, angular);
+
+    StasisSystem system;
+    system.setPhysicsWorld(&world);
+    const uint32_t key = frozen.GetIndexAndSequenceNumber();
+    system.applyStasis(key, 0.0f, 0.0f);
+
+    const float dt = world.getFixedTimestep();
+    for (int i = 0; i < static_cast<int>(1.0f / dt); ++i)
+    {
+        world.update(dt);
+        system.update(dt);
+        ASSERT_EQ(world.getBodyPosition(frozen), glm::vec3(0.0f, 10.0f, 0.0f)) << "step " << i;
+        ASSERT_EQ(world.getBodyRotation(frozen), upright) << "step " << i;
+    }
+    ASSERT_NEAR(world.getBodyPosition(weight).y, 11.0f, 0.05f)
+        << "the weight does not lie on the frozen body, so this proves nothing";
+
+    system.releaseStasis(key);
+    EXPECT_EQ(bodies.GetMotionType(frozen), JPH::EMotionType::Dynamic);
+    EXPECT_EQ(bodies.GetLinearVelocity(frozen), linear);
+    EXPECT_EQ(bodies.GetAngularVelocity(frozen), angular);
+    for (int i = 0; i < 30; ++i)
+    {
+        world.update(dt);
+    }
+    EXPECT_LT(world.getBodyPosition(frozen).y, 9.5f) << "the released body still hangs there";
+
+    world.destroyBody(weight);
+    world.destroyBody(frozen);
+    world.shutdown();
+}
+
+TEST(StasisSystemTest, EveryWayOutOfAFreezeGivesTheMotionBack)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    const JPH::BodyID id = makeMovingBall(world);
+    const uint32_t key = id.GetIndexAndSequenceNumber();
+    const JPH::BodyInterface& bodies = world.getBodyInterface();
+    StasisSystem system;
+    system.setPhysicsWorld(&world);
+    const auto expectSpeed = [&](float speed, const char* way)
+    {
+        EXPECT_EQ(bodies.GetMotionType(id), JPH::EMotionType::Dynamic) << way;
+        EXPECT_TRUE(bodies.IsActive(id)) << way;
+        EXPECT_NEAR(bodies.GetLinearVelocity(id).GetX(), speed, 1e-4f) << way;
+    };
+
+    system.applyStasis(key, 0.0f, 0.0f);
+    system.releaseStasis(key);
+    expectSpeed(10.0f, "releaseStasis");
+
+    system.applyStasis(key, 0.0f, 0.0f);
+    system.releaseAll();
+    expectSpeed(10.0f, "releaseAll");
+
+    system.applyStasis(key, 0.5f, 0.0f);
+    system.update(1.0f);
+    EXPECT_FALSE(system.isInStasis(key));
+    expectSpeed(10.0f, "running out");
+
+    system.applyStasis(key, 0.0f, 0.0f);
+    system.applyStasis(key, 0.0f, 0.0f);
+    system.applyStasis(key, 0.0f, 0.5f);
+    expectSpeed(5.0f, "slowed instead");
+    system.releaseStasis(key);
+    expectSpeed(10.0f, "released from slow motion");
+
+    world.destroyBody(id);
+    world.shutdown();
+}
+
+// The demo's pendulum, with a second weight hung from the first.
+TEST(StasisSystemTest, FrozenPendulumHoldsItsLoadAndSwingsOnWhenReleased)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    const glm::vec3 pivot(0.0f, 10.0f, 0.0f);
+    const JPH::BodyID bob =
+        world.createDynamicBody(new JPH::SphereShape(0.1f), pivot + glm::vec3(1.0f, 0.0f, 0.0f));
+    const JPH::BodyID load =
+        world.createDynamicBody(new JPH::SphereShape(0.1f), pivot + glm::vec3(2.0f, 0.0f, 0.0f));
+    ASSERT_TRUE(world.addPointConstraint(JPH::BodyID(), bob, pivot).isValid());
+    ASSERT_TRUE(world.addPointConstraint(bob, load, world.getBodyPosition(bob)).isValid());
+    StasisSystem system;
+    system.setPhysicsWorld(&world);
+    const float dt = world.getFixedTimestep();
+    const auto steps = [&](int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            world.update(dt);
+            system.update(dt);
+        }
+    };
+    steps(15);  // a quarter of a second: it is swinging down
+    const glm::vec3 bobAt = world.getBodyPosition(bob);
+    const glm::vec3 loadAt = world.getBodyPosition(load);
+    const float speed = world.getBodyInterface().GetLinearVelocity(bob).Length();
+    ASSERT_GT(speed, 0.5f);
+
+    const uint32_t key = bob.GetIndexAndSequenceNumber();
+    system.applyStasis(key, 0.0f, 0.0f);
+    steps(30);
+    EXPECT_EQ(world.getBodyPosition(bob), bobAt) << "its joints moved the frozen body";
+    EXPECT_GT(glm::distance(world.getBodyPosition(load), loadAt), 0.2f)
+        << "what hangs from the frozen body froze with it";
+    EXPECT_NEAR(glm::distance(world.getBodyPosition(load), bobAt), 1.0f, 0.05f);
+
+    system.releaseStasis(key);
+    EXPECT_NEAR(world.getBodyInterface().GetLinearVelocity(bob).Length(), speed, 1e-4f);
+    steps(30);
+    EXPECT_GT(glm::distance(world.getBodyPosition(bob), bobAt), 0.2f) << "it does not swing on";
+    EXPECT_NEAR(glm::distance(world.getBodyPosition(bob), pivot), 1.0f, 0.05f)
+        << "it came off its pivot";
+
+    world.destroyBody(load);
+    world.destroyBody(bob);
+    world.shutdown();
+}
+
+// 3D_E-1253: in the engine the scene can delete a frozen object; one with no
+// end time stayed in the list for good.
+TEST(StasisSystemTest, DestroyedBodyIsForgotten)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    const JPH::BodyID id = makeMovingBall(world);
+    StasisSystem system;
+    system.setPhysicsWorld(&world);
+    system.applyStasis(id.GetIndexAndSequenceNumber(), 0.0f, 0.0f);
+    ASSERT_EQ(system.getActiveCount(), 1u);
+    world.destroyBody(id);
+    system.update(1.0f / 60.0f);
+    EXPECT_EQ(system.getActiveCount(), 0u);
     world.shutdown();
 }

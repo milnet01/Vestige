@@ -5,15 +5,11 @@
 /// @brief Phase 10.9 Slice 5 D11 — pin LipSyncPlayer's path-sandbox
 ///        for `loadTrack`.
 ///
-/// LipSyncPlayer is in `engine/experimental/animation/` (relocated by
-/// W12) but the test still runs as part of the regular suite because
-/// the experimental README permits test files to include from there.
-///
 /// The sandbox roots are stored in a process-wide static; tests reset
 /// to empty in TearDown so they don't leak state between cases.
 
 #include <gtest/gtest.h>
-#include "experimental/animation/lip_sync.h"
+#include "animation/lip_sync.h"
 
 #include <filesystem>
 #include <fstream>

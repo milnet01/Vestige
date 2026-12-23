@@ -35,6 +35,7 @@ shipped in this repo carry their own licenses, listed below.
 | `CesiumMan.glb` | [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan) | **CC-BY 4.0** with Trademark Limitations | © 2017 Cesium |
 | `Fox.glb` | [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox) | Mesh: **CC0 1.0**; rigging/animation/conversion: **CC-BY 4.0** (composite) | tomkranis, @AsoboStudio, @scurest |
 | `RiggedFigure.glb` | [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/RiggedFigure) | **CC-BY 4.0** | © 2017 Cesium |
+| `talking_head.glb` | Made for Vestige by `tools/asset_prep/make_talking_head.py`, from no outside material | **MIT**, as the engine | None |
 
 Full attribution lines reproduced in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for licence-compliance
@@ -106,6 +107,12 @@ The meadow's ambient beds (3D_E-0036). Each is a 90-second cut of
 Freesound's high-quality OGG preview. Its end is crossfaded into its start
 so it loops without a seam. One fixed gain sets it to -20 LUFS.
 `tools/audio/make_ambient_loop.sh` does both.
+
+## Audio — `assets/audio/speech/`
+
+| File | Source | License | Attribution required |
+|------|--------|---------|----------------------|
+| `talking_head.ogg`, `talking_head.json` | Made for Vestige by `tools/asset_prep/make_talking_head_speech.py`: a synthetic voice, with no recording or voice model behind it | **MIT**, as the engine | None |
 
 ---
 

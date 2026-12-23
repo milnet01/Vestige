@@ -102,6 +102,11 @@
   "ui.slider.percent": "{value} %",
   "ui.prompt.interact": "Preme [{key}] ut {action}",
   "ui.prompt.verb.use": "utaris",
+  "ui.prompt.verb.grab": "tollas",
+  "ui.prompt.verb.drop": "deponas",
+  "ui.prompt.verb.throw": "iacias",
+  "ui.prompt.verb.freeze": "sistas",
+  "ui.prompt.verb.unfreeze": "solvas",
   "subtitle.speaker_line": "{speaker}: {text}",
   "subtitle.sound_cue": "[{text}]"
 }

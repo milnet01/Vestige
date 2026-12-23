@@ -191,6 +191,10 @@ static json buildSceneJson(const Scene& scene, const ResourceManager& resources,
     {
         for (const auto& child : sceneRoot->getChildren())
         {
+            if (child->isTransient())
+            {
+                continue;
+            }
             entities.push_back(EntitySerializer::serializeEntity(*child, resources));
         }
     }

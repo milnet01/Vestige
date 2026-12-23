@@ -5,6 +5,7 @@
 /// @brief Scene implementation.
 #include "scene/scene.h"
 #include "physics/cloth_component.h"
+#include "physics/rigid_body.h"
 #include "scene/camera_component.h"
 #include "core/event_bus.h"
 #include "core/system_events.h"
@@ -66,7 +67,8 @@ void Scene::endUpdate()
 {
     assert(m_updateDepth > 0 && "endUpdate without matching beginUpdate");
     --m_updateDepth;
-    if (m_updateDepth == 0)
+    // Most updates change nothing, and the drain allocates even then.
+    if (m_updateDepth == 0 && !(m_pendingAdds.empty() && m_pendingRemovals.empty()))
     {
         drainPendingMutations();
     }
@@ -163,10 +165,16 @@ std::vector<AABB> Scene::collectColliders() const
     return colliders;
 }
 
-void Scene::collectColliders(std::vector<AABB>& colliders) const
+void Scene::collectColliders(std::vector<AABB>& colliders, uint32_t leftOutEntityId) const
 {
     colliders.clear();
-    collectCollidersRecursive(*m_root, colliders, nullptr);
+    collectCollidersRecursive(*m_root, colliders, nullptr, leftOutEntityId);
+}
+
+void Scene::collectEntityColliders(const Entity& entity, std::vector<AABB>& colliders) const
+{
+    colliders.clear();
+    collectCollidersRecursive(entity, colliders, nullptr);
 }
 
 void Scene::collectColliders(std::vector<AABB>& colliders, std::vector<BodyTag>& tags) const
@@ -434,6 +442,11 @@ void Scene::collectRenderDataRecursive(
 
         // Morph target SSBO from mesh
         auto mesh = meshRenderer->getMesh();
+        // With nothing animating the shapes, the file's own default weights show.
+        if (mesh && !item.morphWeights && !mesh->getMorphDefaultWeights().empty())
+        {
+            item.morphWeights = &mesh->getMorphDefaultWeights();
+        }
         if (mesh && mesh->getMorphSSBO() != 0)
         {
             item.morphSSBO = mesh->getMorphSSBO();
@@ -643,9 +656,17 @@ void Scene::unregisterEntityRecursive(Entity* entity)
 }
 
 void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& colliders,
-                                      std::vector<BodyTag>* tags) const
+                                      std::vector<BodyTag>* tags, uint32_t leftOutEntityId) const
 {
-    if (!entity.isActive())
+    if (!entity.isActive() || entity.getId() == leftOutEntityId)
+    {
+        return;
+    }
+
+    // Physics boxes only (tags are asked for): see the header.
+    const RigidBody* body = tags ? entity.getComponent<RigidBody>() : nullptr;
+    if (body && body->isEnabled() && body->hasBody()
+        && body->motionType != BodyMotionType::STATIC)
     {
         return;
     }
@@ -667,7 +688,7 @@ void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& c
 
     for (const auto& child : entity.getChildren())
     {
-        collectCollidersRecursive(*child, colliders, tags);
+        collectCollidersRecursive(*child, colliders, tags, leftOutEntityId);
     }
 }
 

@@ -1648,6 +1648,23 @@ bool AudioEngine::isSourcePlaying(unsigned int source) const
     return state == AL_PLAYING;
 }
 
+std::optional<float> AudioEngine::playbackSeconds(unsigned int source) const
+{
+    if (!m_available || source == 0)
+    {
+        return std::nullopt;
+    }
+    ALint state = AL_INITIAL;
+    alGetSourcei(source, AL_SOURCE_STATE, &state);
+    if (state != AL_PLAYING && state != AL_PAUSED)
+    {
+        return std::nullopt;
+    }
+    ALfloat seconds = 0.0f;
+    alGetSourcef(source, AL_SEC_OFFSET, &seconds);
+    return seconds;
+}
+
 void AudioEngine::applySourceState(unsigned int source,
                                    const AudioSourceAlState& state)
 {

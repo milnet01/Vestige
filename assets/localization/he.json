@@ -102,6 +102,11 @@
   "ui.slider.percent": "{value} %",
   "ui.prompt.interact": "הקש [{key}] כדי {action}",
   "ui.prompt.verb.use": "להשתמש",
+  "ui.prompt.verb.grab": "להרים",
+  "ui.prompt.verb.drop": "לשחרר",
+  "ui.prompt.verb.throw": "לזרוק",
+  "ui.prompt.verb.freeze": "להקפיא",
+  "ui.prompt.verb.unfreeze": "להפשיר",
   "subtitle.speaker_line": "{speaker}: {text}",
   "subtitle.sound_cue": "[{text}]"
 }

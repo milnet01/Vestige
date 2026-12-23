@@ -11,7 +11,10 @@
 #include "utils/asset_path.h"
 #include "core/logger.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <filesystem>
 #include <stdexcept>
 
 namespace Vestige
@@ -318,7 +321,51 @@ std::string ResourceManager::findMeshKey(const std::shared_ptr<Mesh>& mesh) cons
             return key;
         }
     }
+    // A model's meshes are cached inside the model: name one by its place in it.
+    for (const auto& [key, cached] : m_models)
+    {
+        const auto& primitives = cached.value->m_primitives;
+        for (size_t i = 0; i < primitives.size(); ++i)
+        {
+            if (primitives[i].mesh == mesh)
+            {
+                return key + MODEL_MESH_SEPARATOR + std::to_string(i);
+            }
+        }
+    }
     return "";
+}
+
+size_t ResourceManager::modelMeshSeparator(const std::string& key)
+{
+    const size_t separator = key.rfind(MODEL_MESH_SEPARATOR);
+    if (separator == std::string::npos || separator + 1 == key.size()
+        || key.find_first_not_of("0123456789", separator + 1) != std::string::npos)
+    {
+        return std::string::npos;
+    }
+    std::string extension = std::filesystem::path(key.substr(0, separator)).extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return (extension == ".glb" || extension == ".gltf") ? separator : std::string::npos;
+}
+
+std::shared_ptr<Mesh> ResourceManager::getModelMesh(const std::string& key, size_t separator)
+{
+    const std::string digits = key.substr(separator + 1);
+    if (digits.size() > 9)  // nine digits always fit an int
+    {
+        Logger::warning("Model mesh key has no usable index: " + key);
+        return nullptr;
+    }
+    const auto model = loadModel(key.substr(0, separator));
+    const size_t index = static_cast<size_t>(std::stoi(digits));
+    if (!model || index >= model->m_primitives.size())
+    {
+        Logger::warning("Model has no such mesh: " + key);
+        return nullptr;
+    }
+    return model->m_primitives[index].mesh;
 }
 
 uint32_t ResourceManager::parseBuiltinSegmentCount(const std::string& text)
@@ -424,6 +471,12 @@ std::shared_ptr<Mesh> ResourceManager::getMeshByKey(const std::string& key)
         {
         }
         return getConeMesh();
+    }
+
+    const size_t separator = modelMeshSeparator(key);
+    if (separator != std::string::npos)
+    {
+        return getModelMesh(key, separator);
     }
 
     // Try loading as file path (OBJ)

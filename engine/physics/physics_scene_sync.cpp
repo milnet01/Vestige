@@ -8,6 +8,7 @@
 #include "physics/joint_component.h"
 #include "physics/physics_world.h"
 #include "physics/rigid_body.h"
+#include "physics/static_collider_bodies.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 
@@ -16,7 +17,23 @@ namespace Vestige
 namespace PhysicsSceneSync
 {
 
-void step(Scene& scene, PhysicsWorld& world)
+namespace
+{
+
+/// Removes the static boxes Scene::collectColliders leaves out for a moving
+/// body: the entity's and its children's.
+void removeStaticBoxes(const Entity& entity, PhysicsWorld& world, StaticColliderBodies& boxes)
+{
+    boxes.removeBoxesOf(world, entity.getId());
+    for (const auto& child : entity.getChildren())
+    {
+        removeStaticBoxes(*child, world, boxes);
+    }
+}
+
+} // namespace
+
+void step(Scene& scene, PhysicsWorld& world, StaticColliderBodies* staticBoxes)
 {
     if (!world.isInitialized())
     {
@@ -28,6 +45,10 @@ void step(Scene& scene, PhysicsWorld& world)
         if (auto* rb = entity.getComponent<RigidBody>(); rb && rb->isEnabled() && !rb->hasBody())
         {
             rb->createBody(world);
+            if (staticBoxes && rb->hasBody() && rb->motionType != BodyMotionType::STATIC)
+            {
+                removeStaticBoxes(entity, world, *staticBoxes);
+            }
         }
     });
 

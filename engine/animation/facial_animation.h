@@ -5,11 +5,10 @@
 /// @brief FacialAnimator component: emotion presets, eye animation, and lip sync layering.
 #pragma once
 
-#include "experimental/animation/eye_controller.h"
-#include "experimental/animation/facial_presets.h"
-#include "experimental/animation/viseme_map.h"
+#include "animation/eye_controller.h"
+#include "animation/facial_presets.h"
+#include "animation/viseme_map.h"
 #include "animation/morph_target.h"
-#include "scene/component.h"
 
 #include <array>
 #include <cstdint>
@@ -22,7 +21,8 @@ namespace Vestige
 
 class SkeletonAnimator;
 
-/// @brief Component that drives facial blend shape animation.
+/// @brief Drives facial blend shape animation. A scene uses it through
+///        FacialAnimationComponent, which FacialAnimationSystem drives.
 ///
 /// Manages three additive layers:
 ///   1. Emotion (base): Preset expressions with smooth crossfade transitions
@@ -33,17 +33,14 @@ class SkeletonAnimator;
 /// SkeletonAnimator via setMorphWeight(). Requires mapBlendShapes() to be called
 /// once at setup time to resolve ARKit shape names to morph target indices; the
 /// per-frame merge then works on those indices and allocates nothing.
-class FacialAnimator : public Component
+class FacialAnimator
 {
 public:
     FacialAnimator();
-    ~FacialAnimator() override;
+    ~FacialAnimator();
 
     /// @brief Per-frame update: advances emotion transition, eye animation, and merges layers.
-    void update(float deltaTime) override;
-
-    /// @brief Deep copy for entity duplication (animator pointer not copied).
-    std::unique_ptr<Component> clone() const override;
+    void update(float deltaTime);
 
     // --- Setup ---
 
@@ -61,6 +58,12 @@ public:
 
     /// @brief Returns true if blend shapes have been mapped.
     bool isMapped() const;
+
+    /// @brief Whether some layer moves the shape of this name: an expression,
+    ///        the eyes, or lip sync's mouth, jaw and tongue. update() leaves
+    ///        every other shape at the weight it has, which may be the model's
+    ///        own default or an animation's.
+    static bool drivesShape(const std::string& name);
 
     // --- Emotions ---
 
@@ -108,7 +111,9 @@ public:
     ///        Weights at or below 0.001 count as unset; when all are, the lip
     ///        sync layer is off, as after clearLipSync(). As with
     ///        setLipSyncWeight(), a set weight turns the layer on even for a
-    ///        shape the model lacks.
+    ///        shape the model lacks. Weights adding up to less than 0.5 take
+    ///        over the mouth only in part, so an expression comes back
+    ///        gradually as speech dies away, not in one step.
     void setLipSyncWeights(const VisemeWeights& weights);
 
     /// @brief Clears all lip sync weights.
@@ -161,7 +166,7 @@ private:
     // Lip sync
     std::vector<float> m_lipSyncWeights;  ///< Per morph target index.
     std::unordered_map<std::string, float> m_unmappedLipSyncWeights;  ///< Set by name, not mapped.
-    bool m_hasLipSync = false;
+    float m_lipSyncShare = 0.0f;  ///< How far the layer is on: 0 off, 1 full.
     float m_lipSyncAlpha = 0.8f;
 };
 

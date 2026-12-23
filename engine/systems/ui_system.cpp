@@ -77,6 +77,18 @@ std::vector<UIElement*> collectTabOrderFromCanvas(const UICanvas& canvas)
     return out;
 }
 
+bool hasVisibleElement(const UICanvas& canvas)
+{
+    for (size_t i = 0; i < canvas.getElementCount(); ++i)
+    {
+        if (canvas.getElementAt(i)->visible)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 bool UISystem::initialize(Engine& engine)
@@ -108,6 +120,7 @@ void UISystem::shutdown()
     dropInputTargets();  // the canvases they point into go
     m_modalCanvas.clear();
     m_canvas.clear();
+    m_worldCanvas.clear();
     m_spriteBatch.shutdown();
     m_engine = nullptr;
     Logger::info("[UISystem] Shut down");
@@ -253,11 +266,12 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
     // game code populating a UICanvas first).
     const bool rootHasElements  = m_canvas.getElementCount() > 0;
     const bool modalHasElements = m_modalCanvas.getElementCount() > 0;
+    const bool worldHasVisible  = hasVisibleElement(m_worldCanvas);
     const bool hasSubtitles =
         m_engine != nullptr &&
         !m_engine->getSubtitleQueue().activeSubtitles().empty();
     if (!m_spriteBatch.isInitialized() ||
-        (!rootHasElements && !modalHasElements && !hasSubtitles))
+        (!rootHasElements && !modalHasElements && !worldHasVisible && !hasSubtitles))
     {
         return;
     }
@@ -270,9 +284,11 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
         ? m_engine->getRenderer().getTextRenderer()
         : nullptr;
 
-    // Root canvas, then the modal over it — each a layer of its own, so the
-    // modal covers the root's text and not only its panels (3D_E-0749).
-    renderUICanvasLayers({rootHasElements ? &m_canvas : nullptr,
+    // World labels, the root canvas, then the modal over it — each a layer
+    // of its own, so the modal covers the root's text and not only its
+    // panels (3D_E-0749).
+    renderUICanvasLayers({worldHasVisible ? &m_worldCanvas : nullptr,
+                          rootHasElements ? &m_canvas : nullptr,
                           modalHasElements ? &m_modalCanvas : nullptr},
                          m_spriteBatch, textPtrForBatch, screenWidth, screenHeight);
 

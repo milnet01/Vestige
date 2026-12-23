@@ -341,7 +341,7 @@ WorldToScreenResult projectWorldToScreen(const glm::vec3& worldPos,
 6. `UISystem::renderUI(w, h)` (main thread, after the 3D composite):
    a. Set GL state — disable depth test, enable src-alpha / one-minus-src-alpha blend.
    b. `m_spriteBatch.begin(w, h)` → ortho projection from `(0,0)` top-left to `(w,h)` bottom-right.
-   c. `m_canvas.render(m_spriteBatch, w, h)` — root walks every `UIElement` in insertion order; widgets emit `drawQuad` / `drawTexturedQuad` calls and recurse into children.
+   c. `m_worldCanvas.render(...)` when one of its labels is visible — world-anchored prompts, under everything else — then `m_canvas.render(m_spriteBatch, w, h)` — root walks every `UIElement` in insertion order; widgets emit `drawQuad` / `drawTexturedQuad` calls and recurse into children.
    d. If `!m_modalStack.empty()` → `m_modalCanvas.render(m_spriteBatch, w, h)` — modal draws on top.
    e. Subtitle pass: `computeSubtitleLayout(queue, params, &TextRenderer::measureTextWidth)` → `renderSubtitles(layout, batch, textRenderer, w, h)` — plates batch with everything else, then a flush, then the text-renderer dispatch.
    f. `m_spriteBatch.end()` — flushes any pending draw, restores nothing (caller's job).
@@ -372,7 +372,7 @@ WorldToScreenResult projectWorldToScreen(const glm::vec3& worldPos,
 4. Apply-sinks (built by `Engine` from `Settings`) now call `setScalePreset` / `setHighContrastMode` / `setReducedMotion` (or the batched `applyAccessibilityBatch`) — each call invokes `rebuildTheme()`.
 5. Game code drives the cold-start screen (`setRootScreen(MainMenu)` for shipped builds; the editor leaves it `None`).
 
-**Shutdown:** `m_spriteBatch.shutdown()` releases GL resources; `m_canvas.clear()` and `m_modalCanvas.clear()` drop every owned widget. `SubtitleQueue` and `NotificationQueue` are clear-on-destroy via std-vector.
+**Shutdown:** `m_spriteBatch.shutdown()` releases GL resources; `m_canvas.clear()`, `m_modalCanvas.clear()` and `m_worldCanvas.clear()` drop every owned widget. `SubtitleQueue` and `NotificationQueue` are clear-on-destroy via std-vector.
 
 **Exception path:** none thrown from `engine/ui` in steady-state. Init failures (shader load) surface as `SpriteBatchRenderer::initialize` returning `false` → `UISystem::initialize` returns `false` → `SystemRegistry` rolls back the prefix.
 
@@ -435,7 +435,7 @@ Profiler markers / RenderDoc capture points: `SpriteBatchRenderer::flush` should
 | Allocation pattern | Heap (every widget owned via `std::unique_ptr<UIElement>`); per-frame **vertex scratch** in `SpriteBatchRenderer::m_vertices` (reused across frames so the hot path doesn't reallocate). No arena, no per-frame transient allocator. |
 | Reusable per-frame buffers | `SpriteBatchRenderer::m_vertices` (capacity = `MAX_VERTICES` = 4000); subtitle layout vector + notification active vector (both cap to 3 entries by default). |
 | Peak working set | Negligible. Sprite-batch vertex / index buffers ≈ 96 KB GPU + 96 KB CPU; theme + caption map + queues a few KB; canvases dominate (≈ 2 KB per shipped widget × ≈ 50 widgets per menu = 100 KB). Single-digit MB across every UI structure even with all menus + HUD live. |
-| Ownership | `UISystem` owns `m_spriteBatch`, `m_canvas`, `m_modalCanvas`, `m_baseTheme`, `m_theme`, `m_notifications`, `m_screenBuilders`, `m_modalStack`, `m_focusedElement` (raw, non-owning — points into the canvases). `Engine` owns the `SubtitleQueue` + `CaptionMap` (per Phase 10.7 design — they cross UI / audio so they live on the engine). |
+| Ownership | `UISystem` owns `m_spriteBatch`, `m_canvas`, `m_modalCanvas`, `m_worldCanvas`, `m_baseTheme`, `m_theme`, `m_notifications`, `m_screenBuilders`, `m_modalStack`, `m_focusedElement` (raw, non-owning — points into the canvases). `Engine` owns the `SubtitleQueue` + `CaptionMap` (per Phase 10.7 design — they cross UI / audio so they live on the engine). |
 | Lifetimes | Engine-lifetime — every `engine/ui` allocation lives from `UISystem::initialize` until `UISystem::shutdown`. Per-canvas widgets recycle on screen change (`m_modalCanvas.clear()` + rebuild). |
 
 No `new` / `delete` outside `unique_ptr` factories (CODING_STANDARDS §12). GL handles are RAII-wrapped by the sprite batch.

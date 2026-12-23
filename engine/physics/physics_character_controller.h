@@ -100,6 +100,17 @@ public:
     void setFlyMode(bool fly);
     bool isFlyMode() const { return m_flyMode; }
 
+    /// @brief The one body the character passes through, such as an object
+    ///        the player is carrying: without this a held object could push,
+    ///        lift or trap the character. An invalid id (the default) means none.
+    void setIgnoredBody(JPH::BodyID bodyId) { m_ignoredBody = bodyId; }
+    JPH::BodyID getIgnoredBody() const { return m_ignoredBody; }
+
+    /// @brief True when the character's bounding box touches the body's, so
+    ///        making the body solid again now could throw the character aside.
+    ///        False for a body that is no longer in the world.
+    bool isTouchingBounds(JPH::BodyID bodyId) const;
+
     bool isInitialized() const { return m_initialized; }
 
     const PhysicsControllerConfig& getConfig() const { return m_config; }
@@ -109,6 +120,7 @@ private:
     JPH::Ref<JPH::CharacterVirtual> m_character;
     PhysicsWorld* m_world = nullptr;
     PhysicsControllerConfig m_config;
+    JPH::BodyID m_ignoredBody;
     bool m_initialized = false;
     bool m_flyMode = false;
 };

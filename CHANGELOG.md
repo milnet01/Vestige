@@ -25,6 +25,30 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-23 Added — grabbing, freezing, breakable objects, faces and lip sync (review 2026-12-03, batch 11)
+
+- **Pick up, carry and throw objects, and freeze them in time**, in Play
+  mode: R grabs or drops, T throws, X freezes (gamepad buttons too, all
+  rebindable). Add an Interactable or Freezable component in the editor;
+  on-screen prompts name the key and are translated (3D_E-1252,
+  3D_E-1253).
+- **Objects can break.** A Breakable component shatters an object into
+  solid pieces when it is hit hard enough or a script says so; the pieces
+  carry on its motion and weigh what it did (3D_E-1255).
+- **Faces move.** Facial Animation gives a model with blend shapes
+  expressions, blinking and a gaze; Lip Sync moves its mouth from a
+  Rhubarb track or the loudness of its sound (3D_E-1249, 3D_E-1250).
+- **Slow motion also slows drag** (3D_E-1418), and sound can reach the
+  lip-sync analyzer safely from another thread (3D_E-1414).
+- The material demo (`--material-demo --play`) has things to grab, freeze
+  and break, and a talking head.
+- **Models keep more when loaded and saved**: up to 64 blend shapes (was
+  8) with their names and sparse data; a model's meshes now survive
+  saving the scene and Play then Stop.
+- **Fixed**: heavy objects no longer count their own weight as a hit;
+  mirrored moving objects no longer flip when Play starts; a moving
+  object too thin for a physics body still blocks other things.
+
 ### 2026-12-14 Fixed — physics review findings (review 2026-12-03, batch 9)
 
 - **Footsteps, impact sounds and sound blocking know what a prop or the

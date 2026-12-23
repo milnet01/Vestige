@@ -4,7 +4,7 @@
 /// @file facial_presets.cpp
 /// @brief Built-in emotion preset data based on FACS Action Unit research.
 
-#include "experimental/animation/facial_presets.h"
+#include "animation/facial_presets.h"
 
 #include <cassert>
 
@@ -26,6 +26,19 @@ const char* emotionName(Emotion emotion)
         case Emotion::COUNT:     return "Unknown";
     }
     return "Unknown";
+}
+
+std::optional<Emotion> emotionFromName(const std::string& name)
+{
+    for (int i = 0; i < static_cast<int>(Emotion::COUNT); ++i)
+    {
+        const Emotion emotion = static_cast<Emotion>(i);
+        if (name == emotionName(emotion))
+        {
+            return emotion;
+        }
+    }
+    return std::nullopt;
 }
 
 const EmotionPreset& FacialPresets::get(Emotion emotion)

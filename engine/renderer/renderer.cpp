@@ -1979,38 +1979,28 @@ void Renderer::drawMesh(const Mesh& mesh, const glm::mat4& modelMatrix,
     int activeMorphCount = 0;
     if (morphWeights && morphWeightCount > 0 && mesh.getMorphSSBO() != 0)
     {
-        activeMorphCount = std::min(morphWeightCount, mesh.getMorphTargetCount());
-        activeMorphCount = std::min(activeMorphCount, Mesh::MAX_MORPH_TARGETS);
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, mesh.getMorphSSBO());
-        m_sceneShader.setInt("u_morphVertexCount", mesh.getMorphVertexCount());
-        // Pre-cache the indexed uniform names so we don't build
-        // "u_morphWeights[i]" on every draw. (AUDIT H7.)
-        static const std::array<std::string, Mesh::MAX_MORPH_TARGETS> MORPH_NAMES = []{
-            std::array<std::string, Mesh::MAX_MORPH_TARGETS> a;
-            for (int i = 0; i < Mesh::MAX_MORPH_TARGETS; ++i)
-            {
-                a[static_cast<size_t>(i)] = "u_morphWeights[" + std::to_string(i) + "]";
-            }
-            return a;
-        }();
-        // Slice R2: parallel previous-frame morph weights for animated motion.
-        static const std::array<std::string, Mesh::MAX_MORPH_TARGETS> PREV_MORPH_NAMES = []{
-            std::array<std::string, Mesh::MAX_MORPH_TARGETS> a;
-            for (int i = 0; i < Mesh::MAX_MORPH_TARGETS; ++i)
-            {
-                a[static_cast<size_t>(i)] = "u_prevMorphWeights[" + std::to_string(i) + "]";
-            }
-            return a;
-        }();
-        for (int i = 0; i < activeMorphCount; ++i)
+        // Only the targets in use now or last frame reach the shader.
+        const int targetCount = std::min({morphWeightCount, mesh.getMorphTargetCount(),
+                                          Mesh::MAX_MORPH_TARGETS});
+        std::array<glm::vec4, Mesh::MAX_MORPH_TARGETS> activeMorphs;
+        for (int i = 0; i < targetCount; ++i)
         {
-            m_sceneShader.setFloat(MORPH_NAMES[static_cast<size_t>(i)],
-                                    morphWeights[i]);
-            m_sceneShader.setFloat(PREV_MORPH_NAMES[static_cast<size_t>(i)],
-                                    prevMorphWeights[i]);
+            if (morphWeights[i] != 0.0f || prevMorphWeights[i] != 0.0f)
+            {
+                activeMorphs[static_cast<size_t>(activeMorphCount)] =
+                    glm::vec4(static_cast<float>(i), morphWeights[i], prevMorphWeights[i], 0.0f);
+                ++activeMorphCount;
+            }
+        }
+        if (activeMorphCount > 0)
+        {
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, mesh.getMorphSSBO());
+            m_sceneShader.setInt("u_morphVertexCount", mesh.getMorphVertexCount());
+            m_sceneShader.setInt("u_morphTargetCount", mesh.getMorphTargetCount());
+            m_sceneShader.setVec4Array("u_activeMorphs", activeMorphs.data(), activeMorphCount);
         }
     }
-    m_sceneShader.setInt("u_morphTargetCount", activeMorphCount);
+    m_sceneShader.setInt("u_morphActiveCount", activeMorphCount);
 
     uploadMaterialUniforms(material);
 
@@ -3592,6 +3582,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         m_sceneShader.setBool("u_useInstancing", false);
         m_sceneShader.setBool("u_useMDI", true);
         m_sceneShader.setBool("u_hasBones", false);  // MDI path doesn't support skinning
+        m_sceneShader.setInt("u_morphActiveCount", 0);  // nor morph targets
         // m_lastView, not the camera's own view: a probe capture passes a view
         // override. With the camera's view here every probe captured the main
         // camera's picture on every face (3D_E-0735). Not reached today: see
@@ -3686,6 +3677,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
                 m_sceneShader.setBool("u_useInstancing", true);
                 m_sceneShader.setBool("u_useMDI", false);
                 m_sceneShader.setBool("u_hasBones", false);  // Instancing doesn't support skinning
+                m_sceneShader.setInt("u_morphActiveCount", 0);  // nor morphs: clear the last draw's
 
                 // Upload instance matrices and bind to mesh VAO
                 const GLintptr at = m_instanceBuffer->upload(batch.modelMatrices);
@@ -3773,6 +3765,7 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         m_sceneShader.setMat4("u_view", m_lastView);
         m_sceneShader.setMat4("u_projection", m_lastProjection);
         m_sceneShader.setBool("u_hasBones", false);
+        m_sceneShader.setInt("u_morphActiveCount", 0);
 
         uploadMaterialUniforms(*clothItem.material);
 

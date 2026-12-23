@@ -23,6 +23,9 @@ struct GltfLoadLimits
 {
     std::size_t maxTotalVertices = std::size_t{8} * 1024 * 1024;   ///< Across all primitives.
     std::size_t maxTotalIndices = std::size_t{24} * 1024 * 1024;   ///< Across all primitives.
+    /// Vertices times morph targets, across all primitives. A mesh that would
+    /// pass it loads without its morph targets.
+    std::size_t maxTotalMorphDeltas = std::size_t{8} * 1024 * 1024;
 };
 
 /// @brief Loads glTF 2.0 files into Model objects.
@@ -37,7 +40,7 @@ public:
                                         ResourceManager& resourceManager);
 
     /// @brief Loads a glTF model, refusing it (nullptr) once its primitives
-    ///        together pass @p limits.
+    ///        together pass the vertex or index limit in @p limits.
     static std::unique_ptr<Model> load(const std::string& filePath,
                                         ResourceManager& resourceManager,
                                         const GltfLoadLimits& limits);

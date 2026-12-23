@@ -4,7 +4,7 @@
 /// @file fracture.cpp
 /// @brief Voronoi fracture algorithm implementation.
 
-#include "experimental/physics/fracture.h"
+#include "physics/fracture.h"
 
 #include <algorithm>
 #include <cmath>
@@ -154,6 +154,17 @@ Cell makeBoxCell(const glm::vec3& bMin, const glm::vec3& bMax, float weld)
 void clipCell(Cell& cell, const glm::vec3& planePoint, const glm::vec3& keepNormal,
               bool interiorCut, const Tolerances& tol)
 {
+    // Most planes of a finely divided mesh miss a small cell altogether.
+    const auto clearOfThePlane = [&](const CellFace& face)
+    {
+        return std::all_of(face.polygon.begin(), face.polygon.end(), [&](const glm::vec3& p)
+            { return glm::dot(p - planePoint, keepNormal) > tol.plane; });
+    };
+    if (std::all_of(cell.begin(), cell.end(), clearOfThePlane))
+    {
+        return;
+    }
+
     Cell kept;
     kept.reserve(cell.size() + 1);
     std::vector<glm::vec3> capPoints;
@@ -176,6 +187,9 @@ void clipCell(Cell& cell, const glm::vec3& planePoint, const glm::vec3& keepNorm
             if (glm::dot(face.normal, keepNormal) < 0.0f)
             {
                 kept.push_back(face);
+                // Two cells that meet exactly on the mesh's surface: that
+                // face is surface.
+                kept.back().interior = face.interior && interiorCut;
                 capExists = true;
             }
             continue;
@@ -326,18 +340,15 @@ FractureResult Fracture::fractureConvex(
     const auto surfacePlanes = meshFacePlanes(vertices, indices, tol.plane);
 
     // Each Voronoi cell starts as the (slightly grown) bounding box, is cut
-    // down to the mesh by its face planes (surface faces), then by the
-    // bisector plane between its seed and every other seed (interior faces).
+    // by the bisector plane between its seed and every other seed (interior
+    // faces), then down to the mesh by its face planes (surface faces). The
+    // few bisectors come first, so that most of the many face planes miss
+    // what is left.
     for (size_t si = 0; si < seeds.size(); ++si)
     {
         const glm::vec3& cellSeed = seeds[si];
         const glm::vec3 grow(1e-3f * diagonal);
         Cell cell = makeBoxCell(bounds.min - grow, bounds.max + grow, tol.weld);
-
-        for (const auto& [point, outward] : surfacePlanes)
-        {
-            clipCell(cell, point, -outward, false, tol);
-        }
 
         for (size_t sj = 0; sj < seeds.size() && cell.size() >= 4; ++sj)
         {
@@ -348,6 +359,13 @@ FractureResult Fracture::fractureConvex(
             glm::vec3 diff = cellSeed - seeds[sj];
             float diffLen = glm::length(diff);  // > 0: repeated seeds were dropped
             clipCell(cell, 0.5f * (cellSeed + seeds[sj]), diff / diffLen, true, tol);
+        }
+
+        for (const auto& [point, outward] : surfacePlanes)
+        {
+            if (cell.size() < 4)
+                break;
+            clipCell(cell, point, -outward, false, tol);
         }
 
         if (cell.size() < 4)

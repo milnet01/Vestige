@@ -199,6 +199,16 @@ bool Entity::isLocked() const
     return m_isLocked;
 }
 
+void Entity::setTransient(bool isTransient)
+{
+    m_isTransient = isTransient;
+}
+
+bool Entity::isTransient() const
+{
+    return m_isTransient;
+}
+
 std::unique_ptr<Entity> Entity::clone() const
 {
     auto copy = std::make_unique<Entity>(m_name);
@@ -206,6 +216,7 @@ std::unique_ptr<Entity> Entity::clone() const
     copy->m_isActive = m_isActive;
     copy->m_isVisible = m_isVisible;
     copy->m_isLocked = m_isLocked;
+    copy->m_isTransient = m_isTransient;
 
     // Clone all components — `Component::clone()` is pure virtual, so
     // every concrete subclass returns a valid deep copy.

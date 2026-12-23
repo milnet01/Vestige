@@ -126,6 +126,8 @@ Mesh::Mesh(Mesh&& other) noexcept
     , m_morphSSBO(other.m_morphSSBO)
     , m_morphTargetCount(other.m_morphTargetCount)
     , m_morphVertexCount(other.m_morphVertexCount)
+    , m_morphTargetNames(std::move(other.m_morphTargetNames))
+    , m_morphDefaultWeights(std::move(other.m_morphDefaultWeights))
     , m_recipe(std::move(other.m_recipe))
     , m_contentId(other.m_contentId)
 {
@@ -153,6 +155,8 @@ Mesh& Mesh::operator=(Mesh&& other) noexcept
         m_morphSSBO = other.m_morphSSBO;
         m_morphTargetCount = other.m_morphTargetCount;
         m_morphVertexCount = other.m_morphVertexCount;
+        m_morphTargetNames = std::move(other.m_morphTargetNames);
+        m_morphDefaultWeights = std::move(other.m_morphDefaultWeights);
         m_recipe = std::move(other.m_recipe);
         m_contentId = other.m_contentId;
         other.m_contentId = 0;
@@ -267,6 +271,32 @@ void Mesh::upload(const std::vector<Vertex>& vertices, const std::vector<uint32_
 
     Logger::debug("Mesh uploaded: " + std::to_string(vertices.size()) + " vertices, "
         + std::to_string(indices.size()) + " indices");
+}
+
+void Mesh::readGeometry(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) const
+{
+    vertices.clear();
+    indices.clear();
+    if (m_vbo == 0 || m_ebo == 0)
+    {
+        return;
+    }
+    GLint vertexBytes = 0;
+    GLint indexBytes = 0;
+    glGetNamedBufferParameteriv(m_vbo, GL_BUFFER_SIZE, &vertexBytes);
+    glGetNamedBufferParameteriv(m_ebo, GL_BUFFER_SIZE, &indexBytes);
+    vertices.resize(static_cast<size_t>(vertexBytes) / sizeof(Vertex));
+    indices.resize(static_cast<size_t>(indexBytes) / sizeof(uint32_t));
+    if (!vertices.empty())
+    {
+        glGetNamedBufferSubData(m_vbo, 0,
+            static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)), vertices.data());
+    }
+    if (!indices.empty())
+    {
+        glGetNamedBufferSubData(m_ebo, 0,
+            static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)), indices.data());
+    }
 }
 
 void Mesh::bind() const
@@ -756,6 +786,11 @@ void Mesh::uploadMorphTargets(const MorphTargetData& data)
     int targetCount = static_cast<int>(std::min(data.targetCount(),
                                                  static_cast<size_t>(MAX_MORPH_TARGETS)));
     int vertCount = static_cast<int>(data.vertexCount);
+    if (data.targetCount() > static_cast<size_t>(MAX_MORPH_TARGETS))
+    {
+        Logger::warning("Mesh: " + std::to_string(data.targetCount()) + " morph targets; only the first "
+                        + std::to_string(MAX_MORPH_TARGETS) + " are kept");
+    }
 
     // SSBO layout: [pos deltas for all targets] [nor deltas for all targets]
     // Each delta is vec4 (xyz = delta, w = 0) for std430 alignment.
@@ -805,6 +840,22 @@ void Mesh::uploadMorphTargets(const MorphTargetData& data)
 
     m_morphTargetCount = targetCount;
     m_morphVertexCount = vertCount;
+
+    const size_t kept = static_cast<size_t>(targetCount);
+    m_morphTargetNames.clear();
+    for (size_t t = 0; t < kept; ++t)
+    {
+        m_morphTargetNames.push_back(data.targets[t].name);
+    }
+    m_morphDefaultWeights.assign(data.defaultWeights.begin(),
+        data.defaultWeights.begin()
+            + static_cast<std::ptrdiff_t>(std::min(kept, data.defaultWeights.size())));
+    const bool allZero = std::all_of(m_morphDefaultWeights.begin(), m_morphDefaultWeights.end(),
+                                     [](float w) { return w == 0.0f; });
+    if (allZero)
+    {
+        m_morphDefaultWeights.clear();
+    }
 }
 
 GLuint Mesh::getMorphSSBO() const
@@ -847,6 +898,8 @@ void Mesh::cleanup()
     m_indexCount = 0;
     m_morphTargetCount = 0;
     m_morphVertexCount = 0;
+    m_morphTargetNames.clear();
+    m_morphDefaultWeights.clear();
     m_contentId = 0;
     m_localBounds = {};
 }

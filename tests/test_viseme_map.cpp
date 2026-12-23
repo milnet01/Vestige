@@ -3,7 +3,7 @@
 
 /// @file test_viseme_map.cpp
 /// @brief Unit tests for the VisemeMap phoneme-to-blend-shape table.
-#include "experimental/animation/viseme_map.h"
+#include "animation/viseme_map.h"
 
 #include <gtest/gtest.h>
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /// @file fracture.h
-/// @brief Voronoi fracture algorithm for dynamic destruction.
+/// @brief Cuts a convex mesh into Voronoi cells.
 #pragma once
 
 #include "utils/aabb.h"
@@ -36,21 +36,23 @@ struct FractureResult
 
 /// @brief Voronoi-based mesh fracture algorithm.
 ///
-/// Splits a convex mesh into multiple fragments using Voronoi cells.
-/// Seed points are biased toward the impact location for realistic
-/// fracture patterns (more small fragments near impact, fewer large
-/// fragments far away).
+/// Splits a convex mesh into multiple fragments using Voronoi cells. The seed
+/// points gather around one place, so the fragments are smaller there. Objects
+/// are cut before anything hits them (cutIntoPieces), so that place is the
+/// mesh's middle, not where a hit landed.
 class Fracture
 {
 public:
     /// @brief Fractures a convex mesh into fragments using Voronoi decomposition.
     ///
     /// The mesh must be convex (see isConvex). Seeds that land on one point
-    /// make one fragment, so fewer than fragmentCount can come back.
+    /// make one fragment, so fewer than fragmentCount can come back. Keep the
+    /// mesh near the origin: volumes and centres of mass are summed from it, in
+    /// single precision.
     /// @param vertices Mesh vertex positions.
     /// @param indices Triangle indices.
     /// @param fragmentCount Number of fragments to produce.
-    /// @param impactPoint World-space point of impact (seeds biased toward this).
+    /// @param impactPoint Where the seeds gather, in the same space as @p vertices.
     /// @param seed Random seed for reproducible results.
     /// @return Fracture result containing fragments.
     static FractureResult fractureConvex(
@@ -60,10 +62,10 @@ public:
         const glm::vec3& impactPoint,
         uint32_t seed = 0);
 
-    /// @brief Generates Voronoi seed points biased toward the impact location.
+    /// @brief Generates Voronoi seed points, more of them near one place.
     /// @param bounds Bounding box of the mesh.
     /// @param count Number of seed points to generate.
-    /// @param impactBias Impact point (more seeds placed near here).
+    /// @param impactBias The place more seeds are put near.
     /// @param seed Random seed.
     /// @return Generated seed points within the bounding box.
     static std::vector<glm::vec3> generateSeeds(

@@ -155,7 +155,7 @@ void PhysicsCharacterController::update(float deltaTime, const glm::vec3& desire
     // Build collision filters from the world's layer rules
     CharacterBroadPhaseFilter bpFilter(m_world->getObjectVsBroadPhaseFilter());
     CharacterObjectLayerFilter objFilter(m_world->getObjectPairFilter());
-    JPH::BodyFilter bodyFilter;
+    const JPH::IgnoreSingleBodyFilter bodyFilter(m_ignoredBody);
     JPH::ShapeFilter shapeFilter;
 
     if (m_flyMode)
@@ -229,6 +229,20 @@ void PhysicsCharacterController::setPosition(const glm::vec3& feetPosition)
         return;
     }
     m_character->SetPosition(toJolt(feetPosition));
+}
+
+bool PhysicsCharacterController::isTouchingBounds(JPH::BodyID bodyId) const
+{
+    if (!m_initialized || m_character == nullptr || bodyId.IsInvalid()
+        || !m_world->getBodyInterface().IsAdded(bodyId))
+    {
+        return false;
+    }
+    JPH::AABox character = m_character->GetTransformedShape().GetWorldSpaceBounds();
+    character.ExpandBy(JPH::Vec3::sReplicate(m_config.characterPadding
+                                             + m_config.predictiveContactDistance));
+    return character.Overlaps(
+        m_world->getBodyInterface().GetTransformedShape(bodyId).GetWorldSpaceBounds());
 }
 
 glm::vec3 PhysicsCharacterController::getEyePosition() const

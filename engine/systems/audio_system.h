@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -59,6 +60,10 @@ public:
 
     /// @brief Whether audio hardware is available.
     bool isAvailable() const { return m_audioEngine.isAvailable(); }
+
+    /// @brief How far into its clip the entity's auto-played sound is, in
+    ///        seconds; nullopt while it makes none.
+    std::optional<float> playbackSeconds(std::uint32_t entityId) const;
 
     /// @brief AX13 — installs the side-chain duck routes (normally loaded
     ///        from `assets/audio/mix_graph.json` at init; also used by

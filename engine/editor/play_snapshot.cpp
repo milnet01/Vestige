@@ -29,6 +29,10 @@ bool PlaySnapshot::capture(const Scene& scene, const ResourceManager& resources)
         {
             for (const auto& child : root->getChildren())
             {
+                if (child->isTransient())
+                {
+                    continue;
+                }
                 entities.push_back(EntitySerializer::serializeEntityWithIds(*child, resources));
             }
         }

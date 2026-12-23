@@ -23,16 +23,12 @@
 namespace Vestige
 {
 
-namespace
-{
-
-/// The rotation in a matrix, with scale, shear and mirroring removed.
-/// Gram-Schmidt keeps the X axis's direction and the X-Y plane, and Z is
-/// X cross Y. So a mirrored basis (negative scale) still gives a proper
-/// rotation, and a zero Z scale does not matter. A zero-length X axis, or
-/// a Y axis parallel to X, has no rotation to recover: that gives identity,
-/// never NaN, because Jolt asserts on a quaternion that is not unit length.
-glm::quat rotationOf(const glm::mat4& matrix)
+// Gram-Schmidt keeps the X axis's direction and the X-Y plane, and Z is
+// X cross Y. So a mirrored basis (negative scale) still gives a proper
+// rotation, and a zero Z scale does not matter. A zero-length X axis, or
+// a Y axis parallel to X, has no rotation to recover: that gives identity,
+// never NaN, because Jolt asserts on a quaternion that is not unit length.
+glm::quat worldRotationOf(const glm::mat4& matrix)
 {
     constexpr float kMinAxisLength = 1e-6f;
     const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
@@ -55,6 +51,35 @@ glm::quat rotationOf(const glm::mat4& matrix)
     const glm::vec3 y = yIn / yLength;
 
     return glm::normalize(glm::quat_cast(glm::mat3(x, y, glm::cross(x, y))));
+}
+
+namespace
+{
+
+/// The size an entity is drawn with along its body's axes, from the lengths of
+/// its own axes. worldRotationOf points the body's X and Y along the entity's
+/// and makes Z their cross product, so mirroring is left in Z alone.
+glm::vec3 scaleOnBodyAxes(const glm::vec3& lengths, bool mirrored)
+{
+    return {lengths.x, lengths.y, mirrored ? -lengths.z : lengths.z};
+}
+
+/// The rotation part of a Transform with this @p scale, from worldRotationOf
+/// its matrix: undoes the turn that a negative X or Y scale gave there.
+glm::mat4 rotationBeforeScale(const glm::quat& bodyRotation, const glm::vec3& scale)
+{
+    glm::mat4 rotation = glm::mat4_cast(bodyRotation);
+    if (scale.x < 0.0f)
+    {
+        rotation[0] = -rotation[0];
+        rotation[2] = -rotation[2];
+    }
+    if (scale.y < 0.0f)
+    {
+        rotation[1] = -rotation[1];
+        rotation[2] = -rotation[2];
+    }
+    return rotation;
 }
 
 } // namespace
@@ -80,7 +105,7 @@ void RigidBody::createBody(PhysicsWorld& world)
     if (owner)
     {
         pos = owner->getWorldPosition();
-        rot = rotationOf(owner->getWorldMatrix());
+        rot = worldRotationOf(owner->getWorldMatrix());
     }
 
     // Create the collision shape with dimension validation per shape type
@@ -239,7 +264,7 @@ void RigidBody::syncTransform(float deltaTime)
         // Edit mode (3D_E-1367): the author's transform wins, so a gizmo
         // move sticks, and the body starts Play at rest from there.
         const glm::mat4 world = owner->getWorldMatrix();
-        m_world->holdBodyAt(m_bodyId, glm::vec3(world[3]), rotationOf(world));
+        m_world->holdBodyAt(m_bodyId, glm::vec3(world[3]), worldRotationOf(world));
     }
     else if (motionType == BodyMotionType::DYNAMIC)
     {
@@ -261,8 +286,11 @@ void RigidBody::syncTransform(float deltaTime)
         // the world now, and take it into the parent's space. A parent
         // with zero scale cannot be inverted: then the pose is written as
         // if there were no parent, as before.
-        glm::mat4 local = glm::translate(glm::mat4(1.0f), pos) * glm::mat4_cast(rot)
-                          * glm::scale(glm::mat4(1.0f), owner->transform.scale);
+        const glm::vec3 scale = owner->transform.scale;
+        const bool mirrored = ((scale.x < 0.0f) != (scale.y < 0.0f)) != (scale.z < 0.0f);
+        glm::mat4 local =
+            glm::translate(glm::mat4(1.0f), pos) * glm::mat4_cast(rot)
+            * glm::scale(glm::mat4(1.0f), scaleOnBodyAxes(glm::abs(scale), mirrored));
         glm::quat localRot = rot;
         const Entity* parent = owner->getParent();
         if (parent)
@@ -271,13 +299,13 @@ void RigidBody::syncTransform(float deltaTime)
             if (std::abs(glm::determinant(glm::mat3(parentWorld))) > 1e-12f)
             {
                 const glm::mat4 world = owner->getWorldMatrix();
-                const glm::vec3 worldScale =
+                const glm::vec3 worldScale = scaleOnBodyAxes(
                     glm::vec3(glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])),
-                              glm::length(glm::vec3(world[2])))
-                    * glm::sign(owner->transform.scale);
+                              glm::length(glm::vec3(world[2]))),
+                    glm::determinant(glm::mat3(world)) < 0.0f);
                 local = glm::inverse(parentWorld) * glm::translate(glm::mat4(1.0f), pos)
                         * glm::mat4_cast(rot) * glm::scale(glm::mat4(1.0f), worldScale);
-                localRot = rotationOf(local);
+                localRot = worldRotationOf(local);
             }
         }
 
@@ -286,7 +314,7 @@ void RigidBody::syncTransform(float deltaTime)
         // (entity.h), so extract in that order and convert. glm::eulerAngles
         // gave radians in another order, so the inspector showed nonsense.
         glm::vec3 xyz(0.0f);
-        glm::extractEulerAngleXYZ(glm::mat4_cast(localRot), xyz.x, xyz.y, xyz.z);
+        glm::extractEulerAngleXYZ(rotationBeforeScale(localRot, scale), xyz.x, xyz.y, xyz.z);
         owner->transform.rotation = glm::degrees(xyz);
         owner->transform.setLocalMatrix(local);
     }
@@ -303,11 +331,11 @@ void RigidBody::syncTransform(float deltaTime)
             // Moved, not teleported: the world moves the body here over this
             // frame's physics steps, with the velocity of the move, so it
             // carries and pushes the dynamic bodies it touches.
-            m_world->setKinematicTarget(m_bodyId, glm::vec3(world[3]), rotationOf(world));
+            m_world->setKinematicTarget(m_bodyId, glm::vec3(world[3]), worldRotationOf(world));
         }
         else
         {
-            m_world->setBodyTransform(m_bodyId, glm::vec3(world[3]), rotationOf(world));
+            m_world->setBodyTransform(m_bodyId, glm::vec3(world[3]), worldRotationOf(world));
         }
     }
     // Static bodies: no sync needed

@@ -33,7 +33,7 @@
 | `ParticleEmitterComponent` (CPU Structure Of Arrays (SoA) sim) + `GPUParticleEmitter` (compute-shader sim) + `ParticlePresets` factories | Particle vertex / fragment passes — `engine/renderer/` |
 | `WaterSurfaceComponent` — wave config + GPU mesh cache + reflection-mode enum | Water shader, planar-reflection Frame Buffer Object (FBO), caustics texture — `engine/renderer/` |
 | `SpriteComponent`, `TilemapComponent` — 2D draw atoms (atlas + frame name + sort key) | Sprite atlas asset, batched draw — `engine/animation/sprite_animation.h`, `engine/renderer/sprite_system.h` |
-| `InteractableComponent`, `PressurePlateComponent` + `computePressurePlateCenter()` helper | Grab-system + puzzle-system behaviour — `engine/systems/` |
+| `InteractableComponent`, `FreezableComponent`, `PressurePlateComponent` + `computePressurePlateCenter()` helper | Grab-system + puzzle-system behaviour — `engine/systems/` |
 | `RigidBody2DComponent`, `Collider2DComponent`, `CharacterController2DComponent` + `stepCharacterController2D` | Jolt body lifecycle, contact listener — `engine/systems/physics2d_system.h`, `engine/physics/` |
 | `Camera2DComponent` + `updateCamera2DFollow` deadzone / spring helper | The 3D-camera follow code — `engine/core/first_person_controller.h` |
 | `game_templates_2d.h` — `createSideScrollerTemplate` / `createShmupTemplate` (build-a-starter-scene helpers) | Real art binding — `engine/editor/` |
@@ -102,6 +102,7 @@ Key abstractions:
 | `SpriteComponent` | component | 2D atlas-frame reference + tint + pivot + sort key + optional `SpriteAnimation`. `engine/scene/sprite_component.h:34` |
 | `TilemapComponent` + `TilemapLayer` + `TilemapAnimatedTile` | components | Multi-layer tile grid + animated-tile sequences + `forEachVisibleTile` walker. `engine/scene/tilemap_component.h:80,34,59` |
 | `InteractableComponent` | component | Marks grab / push / toggle target; max mass, throw force, hold-spring tuning. `engine/scene/interactable_component.h:25` |
+| `FreezableComponent` | component | Marks an entity the player can freeze or slow in time; duration, time scale. `engine/scene/freezable_component.h` |
 | `PressurePlateComponent` + `computePressurePlateCenter` | component + helper | Sphere-overlap trigger volume; helper returns world-space query centre (parented-plate fix). `engine/scene/pressure_plate_component.h:45,37` |
 | `RigidBody2DComponent`, `Collider2DComponent`, `CharacterController2DComponent`, `Camera2DComponent` | components | The 2D-game stack: Jolt-backed body + shape description + platformer controller + smooth-follow camera. `engine/scene/rigid_body_2d_component.h:33`, `collider_2d_component.h:32`, `character_controller_2d_component.h:35`, `camera_2d_component.h:29` |
 | `createSideScrollerTemplate` / `createShmupTemplate` | free functions | Build-a-starter-scene helpers for the 2D path. `engine/scene/game_templates_2d.h:65,81` |
@@ -163,7 +164,8 @@ public:
                                          const PhotosensitiveLimits& = {}) const;
     void              collectRenderData(SceneRenderData& out, /* ... */) const;  // capacity-preserving
     std::vector<AABB> collectColliders() const;
-    void              collectColliders(std::vector<AABB>& out) const;
+    void              collectColliders(std::vector<AABB>& out, uint32_t leftOutEntityId = 0) const;
+    void              collectEntityColliders(const Entity&, std::vector<AABB>& out) const;
 
     void              setActiveCamera(CameraComponent*);
     CameraComponent*  getActiveCamera() const;
@@ -217,6 +219,7 @@ public:
     void        setActive(bool); bool isActive() const;
     void        setVisible(bool); bool isVisible() const;     // render-only gate
     void        setLocked(bool);  bool isLocked()  const;     // viewport-pick gate
+    void        setTransient(bool); bool isTransient() const; // left out of saves and the Play copy
 };
 ```
 
@@ -423,7 +426,7 @@ public:
     float           maxGrabMass = 50.0f, throwForce = 10.0f, grabDistance = 3.0f,
                     holdDistance = 1.5f, holdSpringFrequency = 8.0f, holdSpringDamping = 1.0f;
     bool            highlighted = false;
-    std::string     promptText  = "Grab";
+    std::string     promptText  = "ui.prompt.verb.grab";
 };
 ```
 
@@ -500,7 +503,7 @@ struct ParticlePresets {
 3. Any `createEntity` / `removeEntity` / `duplicateEntity` calls during step 2 enqueue (see §4 contract details).
 4. `ScopedUpdate` destructs → `endUpdate` → `drainPendingMutations` applies queued adds, then queued removals.
 5. Renderer (separately) → `Scene::collectRenderData(out, photosensitiveEnabled, limits)` → recurses, appending to the supplied `SceneRenderData` (capacity preserved across frames per the audit-driven hot-path contract).
-6. `FirstPersonController` (or character-physics path) → `Scene::collectColliders(out)` → builds AABB list.
+6. `InteractionSystem::collectPlayerColliders` → `Scene::collectColliders(out, leftOutEntityId)` → builds the AABB list `FirstPersonController` collides with, without a held object.
 7. Renderer reads `out` and submits draws.
 
 **Cold scene-load (`SceneSerializer::loadScene` — `engine/editor/scene_serializer.cpp:245`, lives outside this subsystem but is the only legitimate scene-load path):**
@@ -641,7 +644,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
   5. User Interface (UI) scale — owned by `Settings`, never appears in `*.scene`.
   Round-trip rule: opening a scene file in the editor, saving it untouched, and reopening it on a machine with different `Settings::accessibility` MUST produce a byte-identical (`SceneSerializer::serializeToString`) file. A future audit checks this constraint by saving + diffing under different accessibility profiles. (Open Q4.)
 - **Locked entities (`Entity::isLocked`)** are deliberately invisible to viewport-pick raycasts in the editor. This is keyboard-pick parity insurance — a partially-sighted user who navigates the hierarchy panel by keyboard rather than the viewport gets the same selection set.
-- **`InteractableComponent::promptText`** is a string the UI subtitle / caption layer renders — not a translation key today (Open Q5). When the engine adds localisation, the prompt becomes a key + `caption_map.h` lookup.
+- **`InteractableComponent::promptText`** is a string-table key, or plain words shown as written; `InteractionSystem` passes it to `UIInteractionPrompt`, which translates it.
 
 For the Tabernacle / Solomon's Temple use case specifically, the scene-load path must be deterministic with respect to the user's accessibility profile. A guided tour built around captioned audio sources, with photosensitive-safe braziers and lamps, must produce the same authored content on every supported machine — only the runtime *effects* of accessibility flags vary.
 
@@ -696,7 +699,7 @@ Internal cross-references:
 | 2 | Entity-id collision after bulk deserialise has no explicit guard — `Scene::rebuildEntityIndex` lets the second insert win. Should we (a) reassign colliding ids on load with a warning, (b) refuse to load with an error, or (c) treat as programmer error and assert? Currently (c) by default; (a) is friendliest. | milnet01 | Phase 11 entry |
 | 3 | `WaterSurfaceConfig::waves` are not clamped under `reducedMotion`. Should the wave amplitude / speed be scaled at draw time the same way particle `flickerSpeed` is? Need a partially-sighted user-test pass before deciding. | milnet01 | Phase 11 accessibility audit |
 | 4 | "No accessibility-owned field appears in `*.scene` files" is asserted in §12 but there is no automated test for it. Add a test that saves the same scene under three `Settings::accessibility` profiles and diffs the bytes. | milnet01 | Phase 11 entry |
-| 5 | `InteractableComponent::promptText` and `PressurePlateComponent` callbacks are raw strings / `std::function` — no localisation key path yet. When `engine/audio/caption_map` becomes the canonical key store, cut these over. | milnet01 | post-MIT release (Phase 12) |
+| 5 | `PressurePlateComponent` callbacks are `std::function` — no localisation key path yet. When `engine/audio/caption_map` becomes the canonical key store, cut them over. | milnet01 | post-MIT release (Phase 12) |
 | 6 | `Result<T,E>` / `std::expected` adoption — `SceneSerializerResult` predates the policy. Migration on the broader engine-wide debt list, not scene-specific. | milnet01 | post-MIT release (Phase 12) |
 | 7 | `Entity::transform.rotation` stores Euler degrees; quaternion variant on the roadmap requires a `format_version` bump and a migrator. Decide whether to ship Euler-and-quaternion side-by-side or hot-swap. | milnet01 | triage (no scheduled phase) |
 | 8 | Terrain chunking (`project_terrain_chunking.md`) will likely add a frustum-cull early-out parameter to `Scene::collectRenderData`. Decide whether to ship that as an additive parameter or a new `collectVisibleRenderData` overload. | milnet01 | triage (depends on terrain-chunking phase) |

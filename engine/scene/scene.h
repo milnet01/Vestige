@@ -129,10 +129,21 @@ public:
 
     /// @brief Fills existing collider list (clears and reuses allocated memory).
     /// @param colliders Output vector — cleared but capacity is preserved.
-    void collectColliders(std::vector<AABB>& colliders) const;
+    /// @param leftOutEntityId Entity to leave out, with its children. 0, which
+    ///        is no entity's id, leaves out nothing.
+    void collectColliders(std::vector<AABB>& colliders, uint32_t leftOutEntityId = 0) const;
 
-    /// @brief As above, and @p tags gets each collider's entity and surface
-    ///        material, index for index. Both lists are cleared first.
+    /// @brief The boxes collectColliders() gathers for @p entity and its children.
+    /// @param colliders Output vector — cleared but capacity is preserved.
+    void collectEntityColliders(const Entity& entity, std::vector<AABB>& colliders) const;
+
+    /// @brief The boxes the physics world needs. An entity whose RigidBody is
+    ///        enabled, moves and has its physics body is left out, with its
+    ///        children: a static box would stand inside that body and push it
+    ///        out. One whose body could not be made (a shape too small) keeps
+    ///        its box, or nothing would stop at it.
+    ///        @p tags gets each collider's entity and surface material, index
+    ///        for index. Both lists are cleared first.
     void collectColliders(std::vector<AABB>& colliders, std::vector<BodyTag>& tags) const;
 
     /// @brief Finds an entity by name (searches entire hierarchy).
@@ -316,7 +327,7 @@ private:
         bool photosensitiveEnabled,
         const PhotosensitiveLimits& limits) const;
     void collectCollidersRecursive(const Entity& entity, std::vector<AABB>& colliders,
-                                   std::vector<BodyTag>* tags) const;
+                                   std::vector<BodyTag>* tags, uint32_t leftOutEntityId = 0) const;
 
     std::string m_name;
     std::string m_sourcePath;  ///< Path last loaded from; empty if in-memory (AX3 B4).

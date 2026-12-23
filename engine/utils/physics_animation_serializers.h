@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// @file physics_animation_serializers.h
-/// @brief Registry entries for RigidBody, Joint, IK and AnimationStateMachine components.
+/// @brief Registry entries for RigidBody, Joint, Breakable, IK, AnimationStateMachine,
+///        Interactable and Freezable components.
 #pragma once
 
 namespace Vestige
@@ -10,7 +11,7 @@ namespace Vestige
 
 class ComponentSerializerRegistry;
 
-/// @brief Adds the four physics and animation component types to the registry, so the
+/// @brief Adds the physics and animation component types to the registry, so the
 ///        editor can add them and scenes save and load them.
 void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry);
 

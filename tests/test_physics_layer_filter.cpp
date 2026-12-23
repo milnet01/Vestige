@@ -105,6 +105,16 @@ TEST(PhysicsLayerFilter, DynamicVsDynamicCollides)
     EXPECT_TRUE(collides(ObjectLayers::DYNAMIC, ObjectLayers::DYNAMIC));
 }
 
+// 3D_E-1252: the grab system's holder body only leads the held object; one
+// that collided would shove whatever the player looks at.
+TEST(PhysicsLayerFilter, NonCollidingLayerCollidesWithNothing)
+{
+    for (JPH::ObjectLayer other = 0; other < ObjectLayers::NUM_LAYERS; ++other)
+    {
+        EXPECT_FALSE(collides(ObjectLayers::NON_COLLIDING, other)) << "layer " << other;
+    }
+}
+
 // Broadphase mapping: both character flavours map to the same broadphase
 // layer so the broadphase acceleration structure isn't accidentally
 // fragmented by the split.

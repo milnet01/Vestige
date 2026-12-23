@@ -10,10 +10,10 @@
 ///
 /// Output is fed to FacialAnimator::setLipSyncWeights() which handles the
 /// emotion/lip-sync merge in mergeAndApply().
-#include "experimental/animation/lip_sync.h"
+#include "animation/lip_sync.h"
 #include "utils/json_number.h"
 
-#include "experimental/animation/facial_animation.h"
+#include "animation/facial_animation.h"
 #include "core/logger.h"
 #include "utils/path_sandbox.h"
 
@@ -57,6 +57,8 @@ LipSyncPlayer::~LipSyncPlayer() = default;
 
 void LipSyncPlayer::update(float deltaTime)
 {
+    drainAudioFeed(deltaTime);
+
     if (m_facialAnimator == nullptr)
     {
         return;
@@ -101,16 +103,36 @@ void LipSyncPlayer::update(float deltaTime)
     applyTrackWeights(deltaTime);
 }
 
-std::unique_ptr<Component> LipSyncPlayer::clone() const
+void LipSyncPlayer::updateAt(float time, float deltaTime)
 {
-    auto copy = std::make_unique<LipSyncPlayer>();
-    copy->m_track = m_track;
-    copy->m_hasTrack = m_hasTrack;
-    copy->m_looping = m_looping;
-    copy->m_smoothing = m_smoothing;
-    copy->m_amplitudeMode = m_amplitudeMode;
-    // Don't copy playback state or animator pointer
-    return copy;
+    if (m_facialAnimator == nullptr || !m_hasTrack)
+    {
+        return;
+    }
+    setTime(time);
+    applyTrackWeights(deltaTime);
+}
+
+std::optional<Emotion> LipSyncPlayer::trackExpression() const
+{
+    std::optional<Emotion> current;
+    if (m_hasTrack && m_time < m_track.duration)
+    {
+        for (const ExpressionCue& cue : m_track.expressions)
+        {
+            if (cue.start > m_time)
+            {
+                break;
+            }
+            current = cue.expression;
+        }
+    }
+    return current;
+}
+
+void LipSyncPlayer::relax(float deltaTime)
+{
+    smoothWeights(VisemeWeights{}, deltaTime);
 }
 
 // ---------------------------------------------------------------------------
@@ -226,15 +248,10 @@ bool LipSyncPlayer::loadTrackFromString(const std::string& json)
                 return false;
             }
 
-            std::string value = cue["value"].get<std::string>();
-            if (!value.empty())
-            {
-                lsc.viseme = VisemeMap::fromRhubarbChar(value[0]);
-            }
-            else
-            {
-                lsc.viseme = Viseme::X;
-            }
+            const auto valueIt = cue.find("value");
+            const std::string value = (valueIt != cue.end() && valueIt->is_string())
+                                          ? valueIt->get<std::string>() : std::string();
+            lsc.viseme = value.empty() ? Viseme::X : VisemeMap::fromRhubarbChar(value[0]);
 
             track.cues.push_back(lsc);
 
@@ -243,6 +260,33 @@ bool LipSyncPlayer::loadTrackFromString(const std::string& json)
             {
                 track.duration = lsc.end;
             }
+        }
+
+        const auto expressionCues = doc.find("expressionCues");
+        if (expressionCues != doc.end() && expressionCues->is_array())
+        {
+            for (const auto& cue : *expressionCues)
+            {
+                const auto startIt = cue.find("start");
+                const auto valueIt = cue.find("value");
+                ExpressionCue parsed{};
+                const std::optional<Emotion> expression =
+                    (valueIt != cue.end() && valueIt->is_string())
+                        ? emotionFromName(valueIt->get<std::string>()) : std::nullopt;
+                if (!expression || startIt == cue.end()
+                    || !JsonNumber::toFloat(*startIt, parsed.start))
+                {
+                    Logger::error("LipSyncPlayer: an expression cue has an unusable time or name");
+                    return false;
+                }
+                parsed.expression = *expression;
+                track.expressions.push_back(parsed);
+            }
+            std::sort(track.expressions.begin(), track.expressions.end(),
+                      [](const ExpressionCue& a, const ExpressionCue& b)
+                      {
+                          return a.start < b.start;
+                      });
         }
 
         // Sort by start time (should already be sorted, but be safe)
@@ -340,6 +384,14 @@ bool LipSyncPlayer::loadTrackFromTSV(const std::string& tsv)
                  std::to_string(m_track.cues.size()) + " cues, duration " +
                  std::to_string(m_track.duration) + "s");
     return true;
+}
+
+void LipSyncPlayer::clearTrack()
+{
+    m_track = LipSyncTrack{};
+    m_hasTrack = false;
+    m_time = 0.0f;
+    m_state = LipSyncState::STOPPED;
 }
 
 const LipSyncTrack* LipSyncPlayer::getTrack() const
@@ -442,6 +494,41 @@ bool LipSyncPlayer::isAmplitudeMode() const
 void LipSyncPlayer::feedAudioSamples(const float* samples, size_t count, int sampleRate)
 {
     m_analyzer.feedSamples(samples, count, sampleRate);
+}
+
+void LipSyncPlayer::enableAudioFeed(int sampleRate, size_t capacity)
+{
+    m_feed.reset(new AudioFeed{SpscRing<float>(capacity), {}, sampleRate});
+    m_feed->block.resize(m_feed->ring.capacity());
+}
+
+size_t LipSyncPlayer::pushAudioSamples(const float* samples, size_t count) noexcept
+{
+    return (m_feed && samples != nullptr) ? m_feed->ring.push(samples, count) : 0;
+}
+
+void LipSyncPlayer::drainAudioFeed(float deltaTime)
+{
+    if (!m_feed)
+    {
+        return;
+    }
+    // Longer than any audio callback's block, so a gap between two blocks is
+    // not taken for the end of the sound.
+    constexpr float kSilentAfterSeconds = 0.1f;
+
+    const size_t count = m_feed->ring.pop(m_feed->block.data(), m_feed->block.size());
+    if (count > 0)
+    {
+        m_feed->secondsWithoutSamples = 0.0f;
+        m_analyzer.feedSamples(m_feed->block.data(), count, m_feed->sampleRate);
+        return;
+    }
+    m_feed->secondsWithoutSamples += deltaTime;
+    if (m_feed->secondsWithoutSamples > kSilentAfterSeconds)
+    {
+        m_analyzer.reset();
+    }
 }
 
 const AudioAnalyzer& LipSyncPlayer::getAnalyzer() const

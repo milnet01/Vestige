@@ -124,6 +124,9 @@ int SkeletonAnimator::advanceAndSample(
             if (m_morphWeights.size() < static_cast<size_t>(morphCount))
             {
                 m_morphWeights.resize(static_cast<size_t>(morphCount), 0.0f);
+                // The renderer reads as many previous weights as current ones,
+                // and update() has already taken this frame's previous ones.
+                m_prevMorphWeights.resize(static_cast<size_t>(morphCount), 0.0f);
             }
 
             // Find keyframe pair for interpolation
@@ -822,6 +825,8 @@ void SkeletonAnimator::setMorphTargetCount(int count)
     if (count > 0)
     {
         m_morphWeights.resize(static_cast<size_t>(count), 0.0f);
+        // The renderer reads as many previous weights as current ones.
+        m_prevMorphWeights.resize(static_cast<size_t>(count), 0.0f);
     }
 }
 

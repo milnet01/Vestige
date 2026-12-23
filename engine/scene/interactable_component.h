@@ -31,13 +31,22 @@ public:
     void update(float deltaTime) override;
     std::unique_ptr<Component> clone() const override;
 
-    /// @brief Type of interaction.
+    /// @brief The farthest the player reaches (metres): the longest useful
+    ///        grabDistance, and where a carried object that got stuck is let go.
+    static constexpr float MAX_REACH = 5.0f;
+
+    /// @brief The longest holdDistance: short of MAX_REACH, so an object held
+    ///        that far is not let go as it swings.
+    static constexpr float MAX_HOLD_DISTANCE = 4.0f;
+
+    /// @brief Type of interaction. Only GRAB does anything so far.
     InteractionType type = InteractionType::GRAB;
 
     /// @brief Maximum mass the player can pick up (kg).
     float maxGrabMass = 50.0f;
 
-    /// @brief Impulse multiplier when throwing.
+    /// @brief Impulse of a throw (N s): it adds throwForce / mass to the
+    ///        object's speed (m/s).
     float throwForce = 10.0f;
 
     /// @brief Maximum reach distance for interaction (meters).
@@ -55,8 +64,10 @@ public:
     /// @brief Whether this entity is currently highlighted (looked at).
     bool highlighted = false;
 
-    /// @brief Optional interaction prompt text.
-    std::string promptText = "Grab";
+    /// @brief What the on-screen prompt says the action does ("Press [R] to
+    ///        ..."): a string-table key, or plain words shown as written.
+    ///        Empty shows no prompt.
+    std::string promptText = "ui.prompt.verb.grab";
 };
 
 } // namespace Vestige

@@ -22,6 +22,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <set>
 #include <unordered_map>
 
@@ -460,6 +461,186 @@ static void generateFlatNormals(std::vector<Vertex>& vertices,
     }
 }
 
+/// @brief Where @a count tightly packed elements of @a elementSize start, at
+///        @a byteOffset into a buffer view, or nullptr when they do not fit.
+static const unsigned char* sparseData(const tinygltf::Model& model, int bufferViewIndex,
+                                       size_t byteOffset, size_t count, size_t elementSize)
+{
+    if (bufferViewIndex < 0
+        || static_cast<size_t>(bufferViewIndex) >= model.bufferViews.size())
+    {
+        return nullptr;
+    }
+    const auto& view = model.bufferViews[static_cast<size_t>(bufferViewIndex)];
+    if (view.buffer < 0 || static_cast<size_t>(view.buffer) >= model.buffers.size())
+    {
+        return nullptr;
+    }
+    // Subtract and divide: every value is the file's, so a sum could wrap.
+    const auto& data = model.buffers[static_cast<size_t>(view.buffer)].data;
+    if (view.byteOffset > data.size() || byteOffset > data.size() - view.byteOffset
+        || count > (data.size() - view.byteOffset - byteOffset) / elementSize)
+    {
+        return nullptr;
+    }
+    return data.data() + view.byteOffset + byteOffset;
+}
+
+/// @brief Applies a glTF sparse accessor's (index, vec3) pairs over @a values.
+/// @return False when the sparse part is malformed; @a values may be part written.
+static bool applySparseVec3(const tinygltf::Model& model, const tinygltf::Accessor& accessor,
+                            std::vector<glm::vec3>& values)
+{
+    const auto& sparse = accessor.sparse;
+    if (sparse.count < 0 || static_cast<size_t>(sparse.count) > values.size())
+    {
+        return false;
+    }
+    const size_t count = static_cast<size_t>(sparse.count);
+    size_t indexSize = 0;
+    switch (sparse.indices.componentType)
+    {
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:  indexSize = 1; break;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: indexSize = 2; break;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT:   indexSize = 4; break;
+        default: return false;  // glTF allows no other type for an index
+    }
+    const unsigned char* indices = sparseData(model, sparse.indices.bufferView,
+        static_cast<size_t>(sparse.indices.byteOffset), count, indexSize);
+    const unsigned char* data = sparseData(model, sparse.values.bufferView,
+        static_cast<size_t>(sparse.values.byteOffset), count, sizeof(float) * 3);
+    if (!indices || !data)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < count; ++i)
+    {
+        uint32_t index = 0;
+        std::memcpy(&index, indices + i * indexSize, indexSize);  // glTF is little-endian
+        if (index >= values.size())
+        {
+            return false;
+        }
+        std::memcpy(&values[index], data + i * sizeof(float) * 3, sizeof(float) * 3);
+    }
+    return true;
+}
+
+/// @brief Reads one attribute's vec3 deltas of a morph target.
+///
+/// Blender writes shape keys as sparse accessors by default (only the moved
+/// vertices, over an all-zero base), so those are read too.
+/// @return One delta per vertex, or empty when the target has no usable data.
+static std::vector<glm::vec3> readMorphDeltas(const tinygltf::Model& model,
+                                              const std::map<std::string, int>& attributes,
+                                              const char* attribute, size_t vertexCount)
+{
+    const auto it = attributes.find(attribute);
+    if (it == attributes.end() || it->second < 0
+        || static_cast<size_t>(it->second) >= model.accessors.size())
+    {
+        return {};
+    }
+    const auto& accessor = model.accessors[static_cast<size_t>(it->second)];
+    const std::string label = std::string("morph ") + attribute;
+    if (accessor.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT
+        || accessor.type != TINYGLTF_TYPE_VEC3 || accessor.count != vertexCount)
+    {
+        Logger::warning("glTF: unsupported layout for " + label);
+        return {};
+    }
+
+    std::vector<glm::vec3> deltas(vertexCount, glm::vec3(0.0f));
+    if (accessor.bufferView >= 0 || !accessor.sparse.isSparse)
+    {
+        const unsigned char* data = validateAccessorData(model, it->second,
+                                                         sizeof(float) * 3, label.c_str());
+        if (!data)
+        {
+            return {};
+        }
+        const auto& view = model.bufferViews[static_cast<size_t>(accessor.bufferView)];
+        const size_t stride = view.byteStride > 0 ? view.byteStride : sizeof(float) * 3;
+        for (size_t i = 0; i < vertexCount; ++i)
+        {
+            // memcpy: a glTF stride need not keep the floats 4-byte aligned.
+            std::memcpy(&deltas[i], data + stride * i, sizeof(float) * 3);
+        }
+    }
+    if (accessor.sparse.isSparse && !applySparseVec3(model, accessor, deltas))
+    {
+        Logger::warning("glTF: malformed sparse data for " + label);
+        return {};
+    }
+    return deltas;
+}
+
+/// @brief A morph target's name from the mesh's `extras.targetNames`, where
+///        exporters put it, or "target_N" when the file gives none.
+static std::string morphTargetName(const tinygltf::Mesh& mesh, size_t index)
+{
+    if (mesh.extras.IsObject() && mesh.extras.Has("targetNames"))
+    {
+        const tinygltf::Value& names = mesh.extras.Get("targetNames");
+        if (names.IsArray() && index < names.ArrayLen()
+            && names.Get(index).IsString())
+        {
+            return names.Get(index).Get<std::string>();
+        }
+    }
+    return "target_" + std::to_string(index);
+}
+
+/// @brief Reads a primitive's morph targets, up to what a mesh keeps.
+/// @param totalMorphDeltas Morph vertices the model has read so far; updated.
+/// @return Empty when the primitive has none, or when they would take the
+///         model past its budget: the mesh is then kept without them.
+static MorphTargetData readMorphTargets(const tinygltf::Model& model, const tinygltf::Mesh& mesh,
+                                        const tinygltf::Primitive& primitive, size_t vertexCount,
+                                        const GltfLoadLimits& limits, size_t& totalMorphDeltas)
+{
+    MorphTargetData morphData;
+    const size_t targetCount = std::min(primitive.targets.size(),
+                                        static_cast<size_t>(Mesh::MAX_MORPH_TARGETS));
+    if (targetCount == 0 || vertexCount == 0)
+    {
+        return morphData;
+    }
+    if (primitive.targets.size() > targetCount)
+    {
+        Logger::warning("glTF: mesh '" + mesh.name + "' has "
+            + std::to_string(primitive.targets.size()) + " morph targets; only the first "
+            + std::to_string(targetCount) + " are read");
+    }
+    // A sparse accessor may name millions of vertices in a few bytes, so the
+    // file's own size does not bound this. Divide: a product could wrap.
+    if (vertexCount > (limits.maxTotalMorphDeltas - totalMorphDeltas) / targetCount)
+    {
+        Logger::warning("glTF: model has more than " + std::to_string(limits.maxTotalMorphDeltas)
+            + " morph target vertices; mesh '" + mesh.name + "' loads without its morph targets");
+        return morphData;
+    }
+    totalMorphDeltas += vertexCount * targetCount;
+
+    morphData.vertexCount = vertexCount;
+    for (size_t i = 0; i < targetCount; ++i)
+    {
+        const auto& attributes = primitive.targets[i];
+        MorphTarget target;
+        target.name = morphTargetName(mesh, i);
+        target.positionDeltas = readMorphDeltas(model, attributes, "POSITION", vertexCount);
+        target.normalDeltas = readMorphDeltas(model, attributes, "NORMAL", vertexCount);
+        target.tangentDeltas = readMorphDeltas(model, attributes, "TANGENT", vertexCount);
+        morphData.targets.push_back(std::move(target));
+        // Zero where the file gives fewer weights than targets.
+        morphData.defaultWeights.push_back(
+            i < mesh.weights.size() ? static_cast<float>(mesh.weights[i]) : 0.0f);
+    }
+    Logger::info("glTF: loaded " + std::to_string(targetCount)
+        + " morph target(s) for mesh '" + mesh.name + "'");
+    return morphData;
+}
+
 /// @brief Per-glTF-mesh primitive range in `outModel.m_primitives`.
 ///
 /// Slice 5 D10: returned from `loadMeshes` so `buildNodeHierarchy` can
@@ -488,6 +669,7 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
     // checks do not bound the model (3D_E-1037).
     std::size_t totalVertices = 0;
     std::size_t totalIndices = 0;
+    std::size_t totalMorphDeltas = 0;
 
     const int jointLimit = gltfModel.skins.empty() ? 0
         : std::min(static_cast<int>(gltfModel.skins[0].joints.size()), Skeleton::MAX_JOINTS);
@@ -819,107 +1001,8 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
             }
 
             // --- Read morph targets (primitive.targets) ---
-            MorphTargetData morphData;
-            if (!primitive.targets.empty())
-            {
-                morphData.vertexCount = vertices.size();
-
-                for (size_t ti = 0; ti < primitive.targets.size(); ++ti)
-                {
-                    const auto& targetAttrs = primitive.targets[ti];
-                    MorphTarget mt;
-
-                    // Target name from mesh extras or gltfMesh.extras
-                    if (ti < gltfMesh.extras.Size())
-                    {
-                        // Some exporters store target names in mesh extras
-                    }
-                    mt.name = "target_" + std::to_string(ti);
-
-                    // Position deltas
-                    auto posIt = targetAttrs.find("POSITION");
-                    if (posIt != targetAttrs.end() && posIt->second >= 0)
-                    {
-                        const unsigned char* data = validateAccessorData(
-                            gltfModel, posIt->second, sizeof(float) * 3, "morph POSITION");
-                        if (data)
-                        {
-                            const auto& acc = gltfModel.accessors[static_cast<size_t>(posIt->second)];
-                            const auto& bv = gltfModel.bufferViews[static_cast<size_t>(acc.bufferView)];
-                            size_t stride = bv.byteStride > 0 ? bv.byteStride : sizeof(float) * 3;
-                            // Copy via memcpy rather than reinterpret_cast —
-                            // glTF byteStride is not guaranteed to keep the
-                            // float triple 4-byte aligned, and reinterpret
-                            // of unsigned char* to float* is a strict-aliasing
-                            // violation regardless of alignment. Mirrors the
-                            // nav_mesh_builder fix from engine 0.1.4 (commit
-                            // 1f6fd24); completes that sweep.
-                            mt.positionDeltas.resize(acc.count);
-                            for (size_t i = 0; i < acc.count; ++i)
-                            {
-                                float fp[3];
-                                std::memcpy(fp, data + stride * i, sizeof(fp));
-                                mt.positionDeltas[i] = glm::vec3(fp[0], fp[1], fp[2]);
-                            }
-                        }
-                    }
-
-                    // Normal deltas
-                    auto norIt = targetAttrs.find("NORMAL");
-                    if (norIt != targetAttrs.end() && norIt->second >= 0)
-                    {
-                        const unsigned char* data = validateAccessorData(
-                            gltfModel, norIt->second, sizeof(float) * 3, "morph NORMAL");
-                        if (data)
-                        {
-                            const auto& acc = gltfModel.accessors[static_cast<size_t>(norIt->second)];
-                            const auto& bv = gltfModel.bufferViews[static_cast<size_t>(acc.bufferView)];
-                            size_t stride = bv.byteStride > 0 ? bv.byteStride : sizeof(float) * 3;
-                            mt.normalDeltas.resize(acc.count);
-                            for (size_t i = 0; i < acc.count; ++i)
-                            {
-                                float fp[3];
-                                std::memcpy(fp, data + stride * i, sizeof(fp));
-                                mt.normalDeltas[i] = glm::vec3(fp[0], fp[1], fp[2]);
-                            }
-                        }
-                    }
-
-                    // Tangent deltas
-                    auto tanIt = targetAttrs.find("TANGENT");
-                    if (tanIt != targetAttrs.end() && tanIt->second >= 0)
-                    {
-                        const unsigned char* data = validateAccessorData(
-                            gltfModel, tanIt->second, sizeof(float) * 3, "morph TANGENT");
-                        if (data)
-                        {
-                            const auto& acc = gltfModel.accessors[static_cast<size_t>(tanIt->second)];
-                            const auto& bv = gltfModel.bufferViews[static_cast<size_t>(acc.bufferView)];
-                            size_t stride = bv.byteStride > 0 ? bv.byteStride : sizeof(float) * 3;
-                            mt.tangentDeltas.resize(acc.count);
-                            for (size_t i = 0; i < acc.count; ++i)
-                            {
-                                float fp[3];
-                                std::memcpy(fp, data + stride * i, sizeof(fp));
-                                mt.tangentDeltas[i] = glm::vec3(fp[0], fp[1], fp[2]);
-                            }
-                        }
-                    }
-
-                    morphData.targets.push_back(std::move(mt));
-                }
-
-                // Default weights from mesh
-                for (double w : gltfMesh.weights)
-                {
-                    morphData.defaultWeights.push_back(static_cast<float>(w));
-                }
-                // Pad with zeros if fewer weights than targets
-                morphData.defaultWeights.resize(morphData.targets.size(), 0.0f);
-
-                Logger::info("glTF: loaded " + std::to_string(morphData.targets.size())
-                    + " morph target(s) for mesh '" + gltfMesh.name + "'");
-            }
+            MorphTargetData morphData = readMorphTargets(gltfModel, gltfMesh, primitive,
+                                                         vertices.size(), limits, totalMorphDeltas);
 
             // --- Read indices ---
             if (primitive.indices >= 0)

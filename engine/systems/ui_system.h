@@ -58,6 +58,15 @@ public:
     UICanvas& getCanvas() { return m_canvas; }
     const UICanvas& getCanvas() const { return m_canvas; }
 
+    /// @brief Labels that hang in the 3D world, such as interaction prompts.
+    ///        Drawn under the screens' canvases, and kept when a screen
+    ///        changes (getCanvas() is emptied then). Costs nothing while
+    ///        every element in it is hidden. Elements live until shutdown().
+    UICanvas& getWorldCanvas() { return m_worldCanvas; }
+
+    /// @brief The text renderer the UI draws with; null when there is none.
+    TextRenderer* getTextRenderer() const { return m_textRenderer; }
+
     /// @brief Renders the UI overlay. Called from the engine render loop.
     /// @param screenWidth Viewport width.
     /// @param screenHeight Viewport height.
@@ -342,6 +351,7 @@ private:
     static inline const std::string m_name = "UI";
     SpriteBatchRenderer m_spriteBatch;
     UICanvas m_canvas;
+    UICanvas m_worldCanvas;
     Engine* m_engine = nullptr;
     UITheme m_baseTheme = UITheme::defaultTheme();
     UITheme m_theme     = UITheme::defaultTheme();

@@ -76,6 +76,18 @@ void AudioSystem::shutdown()
     Logger::info("[AudioSystem] Shut down");
 }
 
+std::optional<float> AudioSystem::playbackSeconds(std::uint32_t entityId) const
+{
+    const AudioSourceTracker::TrackedSource* tracked = m_sourceTracker.find(entityId);
+    // The ticket check: another sound may have taken the source over.
+    if (tracked == nullptr || tracked->ticket == 0
+        || m_audioEngine.playbackTicket(tracked->source) != tracked->ticket)
+    {
+        return std::nullopt;
+    }
+    return m_audioEngine.playbackSeconds(tracked->source);
+}
+
 void AudioSystem::onSceneLoad(Scene& scene)
 {
     if (m_engine != nullptr)

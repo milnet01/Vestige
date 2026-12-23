@@ -102,6 +102,11 @@
   "ui.slider.percent": "{value} %",
   "ui.prompt.interact": "Πατήστε [{key}] για {action}",
   "ui.prompt.verb.use": "χρήση",
+  "ui.prompt.verb.grab": "σήκωμα",
+  "ui.prompt.verb.drop": "άφημα",
+  "ui.prompt.verb.throw": "ρίψη",
+  "ui.prompt.verb.freeze": "πάγωμα",
+  "ui.prompt.verb.unfreeze": "ξεπάγωμα",
   "subtitle.speaker_line": "{speaker}: {text}",
   "subtitle.sound_cue": "[{text}]"
 }

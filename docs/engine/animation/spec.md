@@ -5,7 +5,7 @@
 | Field | Value |
 |-------|-------|
 | Subsystem | `engine/animation` |
-| Status | `shipped` (foundation; W12 cluster relocated to `engine/experimental/animation/`) |
+| Status | `shipped` (motion matching is not wired in: `engine/experimental/animation/`) |
 | Spec version | `1.0` |
 | Last reviewed | `2026-04-28` (initial draft — pending cold-eyes review) |
 | Owners | `milnet01` |
@@ -21,7 +21,9 @@ It exists as its own subsystem because every one of those primitives is consumed
 
 For the engine's primary use case — first-person walkthroughs of biblical structures — animation is the path that makes the High Priest's vestments swing, the Tabernacle's veil draw, and any future non-player character (NPC) walk. It is not the primary load-bearing subsystem of an architectural walkthrough, but the engine targets broader games as a secondary use case (per CLAUDE.md), and `engine/animation` is the foundation those games stand on.
 
-The directory was larger before the Phase 10.9 Slice 8 W12 audit relocated the unwired motion-matching, lip-sync, and facial-animation cluster to `engine/experimental/animation/` (see §15). What remains here is the production-live subset.
+Motion matching has no production caller and lives in `engine/experimental/animation/` (see §15).
+
+**Faces.** `FacialAnimationComponent` gives a model with ARKit-named blend shapes an expression, blinks and a gaze; `LipSyncComponent` beside it moves the mouth, following the entity's `AudioSourceComponent` or a cue track on its own clock. `FacialAnimationSystem` (`engine/systems/`) drives both each frame, after the animators have posed and AudioSystem has run. `FacialAnimator`, `EyeController`, `LipSyncPlayer`, `AudioAnalyzer` and `VisemeMap` do the work behind them.
 
 ## 2. Scope
 
@@ -356,7 +358,7 @@ public:
 3. On fire: `animator.setSpeed/setLooping`, `animator.crossfadeToIndex(targetState.clipIndex, transition.crossfadeDuration)`, consume any triggers referenced by the conditions.
 4. Only one transition per frame.
 
-**Renderer consumption:** `engine/renderer` reads `SkeletonAnimator::getBoneMatrices()` (max 128, `Skeleton::MAX_JOINTS`) and uploads to a bone-matrix Shader Storage Buffer Object (SSBO); reads `getMorphWeights()` and uploads via uniform array (`u_morphWeights[i]`) plus binds the morph SSBO at binding 3. On Mesa, an always-bound dummy SSBO at binding 3 satisfies driver validation when the mesh has no morphs (per project memory `feedback_mesa_sampler_binding`).
+**Renderer consumption:** `engine/renderer` reads `SkeletonAnimator::getBoneMatrices()` (max 128, `Skeleton::MAX_JOINTS`) and uploads to a bone-matrix Shader Storage Buffer Object (SSBO); reads `getMorphWeights()` and uploads the non-zero ones via a uniform array (`u_activeMorphs[]`: target index, weight, previous weight) plus binds the morph SSBO at binding 3; with no animator weights the mesh is drawn with its file's default weights. On Mesa, an always-bound dummy SSBO at binding 3 satisfies driver validation when the mesh has no morphs (per project memory `feedback_mesa_sampler_binding`).
 
 **Sprite animation drive:** `SpriteComponent::update(dt)` → `animation->tick(dt)` → renderer reads `currentFrameName()` to look up the atlas entry. No SSBO involved.
 
@@ -374,7 +376,7 @@ Per CLAUDE.md Rule 7. Animation is a CPU/GPU split: pose evaluation and bone-mat
 | Crossfade pose blend (per-bone slerp / lerp) | CPU (main thread) | Same reason — per-bone, ≤ 128 joints. |
 | Joint-hierarchy walk + bone-matrix multiply | CPU (main thread) | Sparse / pointer-chasing through parent indices; sequential dependency (parent before child). Suits CPU; not data-parallel without restructuring. |
 | Linear blend skinning (per-vertex deformation) | **GPU** (vertex shader, `assets/shaders/scene.vert`) | Per-vertex × bones-per-vertex; the textbook GPU workload. |
-| Morph-target deformation (per-vertex weighted delta sum) | **GPU** (vertex shader; deltas in SSBO at binding 3, weights as uniform array up to `MAX_MORPH_TARGETS = 8`) | Per-vertex × targets; data-parallel; same heuristic as skinning. |
+| Morph-target deformation (per-vertex weighted delta sum) | **GPU** (vertex shader; deltas in SSBO at binding 3, non-zero weights as a uniform array, up to `Mesh::MAX_MORPH_TARGETS`) | Per-vertex × targets; data-parallel; same heuristic as skinning. |
 | `blendMorphPositions / blendMorphNormals` (CPU spec) | CPU | **Reference / spec only.** Used by `tests/test_morph_target.cpp` to pin the expected blend semantics; NOT called per-frame in production. The runtime path is the GPU vertex shader. |
 | IK solvers | CPU (main thread, on-demand) | Branching, sparse, per-character (not per-vertex). |
 | Sprite animation tick | CPU (main thread) | Scalar bookkeeping; one frame per sprite per frame. |
@@ -415,7 +417,7 @@ Tentative target shape (will replace once measured):
 | Aspect | Value |
 |--------|-------|
 | Allocation pattern | Heap. `std::vector` for pose buffers, channels, weights; `std::shared_ptr` for skeletons + clips (shared across instances); `std::unordered_map` in state machine + sprite animation. No arena, no per-frame transient allocator. |
-| Per-instance peak | A single `SkeletonAnimator` with 64 joints: ~16 KB pose buffers (T/R/S × prev + current + global + bone-matrices). Doubled during crossfade. Morph weights bounded by `Mesh::MAX_MORPH_TARGETS = 8` × 4 bytes. |
+| Per-instance peak | A single `SkeletonAnimator` with 64 joints: ~16 KB pose buffers (T/R/S × prev + current + global + bone-matrices). Doubled during crossfade. Morph weights bounded by `Mesh::MAX_MORPH_TARGETS` × 4 bytes. |
 | Shared peak | `Skeleton` ~10 KB (128 joints × ~80 bytes); `AnimationClip` size dominated by keyframe data — typical humanoid clip ~50 KB–1 MB depending on duration and channel density. Morph data scales with vertex count × target count: a 5k-vert head with 8 targets ≈ 480 KB of position deltas alone. |
 | Ownership | `Skeleton` + `AnimationClip` + `MorphTargetData` owned by `Model` in `engine/resource`; `SkeletonAnimator` holds `shared_ptr` references. `Tween` / `TweenManager` / `SpriteAnimation` own their internal state outright. |
 | Lifetimes | Asset-resident: scene-load lifetime (until model unloaded). Per-instance: entity lifetime. Reusable pose buffers retain capacity across frames once `setSkeleton` has resized them — no re-alloc on the hot path. |
@@ -473,7 +475,7 @@ Per CODING_STANDARDS §11. No exceptions in steady-state.
 
 - **Reduced motion (`Settings::accessibility.reducedMotion`)** — when enabled, downstream consumers should reduce or disable camera-shake, screen-flash, and exaggerated tween-driven UI motion. The setting flows through `engine/core` apply-sinks; `engine/animation` itself reads no settings, but `Tween` / `TweenManager` are the most common animation-of-UI primitive and any UI built atop them must respect the flag (consume via the renderer accessibility sink, gate the `mgr.add(t)` call). `SkeletonAnimator` playback speed is rebindable via `setSpeed` if a future "slow down characters" toggle is added.
 - **Photosensitive caps (`PhotosensitiveSafetyWire`)** — flash and strobe limits live in `engine/accessibility/photosensitive_safety.h`. `Tween` event callbacks driving full-screen flashes must run through the photosensitive store, not write the screen directly.
-- **Captions / subtitles** — facial / lip-sync animation is the natural pair for spoken dialogue; the cluster lives in `engine/experimental/animation/` (W12, see §15) and is not currently wired. When it activates, captions must be the primary information channel and lip-sync the supplement (per memory `user_accessibility`).
+- **Captions / subtitles** — a spoken clip needs a caption in `assets/captions.json`: that is the primary channel, and lip sync a supplement to it.
 
 `engine/animation` itself has no input, no UI rendering, and no audio.
 
@@ -521,7 +523,7 @@ Internal cross-references:
 | 4 | No dedicated `AnimationSystem` (`ISystem`) — the per-frame work rolls up under `Scene`'s component update. A wrapper would surface metrics in the `SystemRegistry` table and pair naturally with `CharacterSystem`'s "owns animation" comment in `engine/systems/character_system.h:21`. | `milnet01` | Phase 11 entry |
 | 5 | §8 performance numbers are placeholders. Need a Tracy capture across the standard demo + a populated-NPC scene. | `milnet01` | Phase 11 audit (concrete: end of Phase 10.9 cycle) |
 | 6 | No `Result<T, E>` / `std::expected` adoption — silent no-ops on bad inputs predate the codebase-wide policy. Migration on the broader engine debt list. | `milnet01` | post-MIT release (Phase 12) |
-| 7 | `engine/experimental/animation/` cluster (motion-matching, lip-sync, facial, eye, inertialization) — relocated in W12 but not yet activated. Future activation requires building real consumers (character controller, phoneme pipeline, rigged head); the README at the relocated path documents the recipe. **Not a `engine/animation` open question per se** — listed here so the spec doesn't read as if those features are in this directory. | `milnet01` | triage (depends on biblical-game phase scoping) |
+| 7 | The motion-matching cluster in `engine/experimental/animation/` is not wired in: it needs a character controller that queries it. The README there documents the recipe. | `milnet01` | triage (depends on biblical-game phase scoping) |
 | 8 | `SkeletonAnimator` exposes pose-buffer member access (`m_clips`, `m_localTranslations`) as public for the loader's convenience. Migrating the loader to a friend or a builder would re-encapsulate. | `milnet01` | post-MIT release (Phase 12) |
 | 9 | Root motion `APPLY_TO_TRANSFORM` mode — the delta is computed and exposed, but no built-in path applies it to the entity. Currently the caller is responsible; documenting that explicitly OR shipping a default applier is open. | `milnet01` | Phase 11 entry |
 | 10 | No CCD or FABRIK chain solver — analytic two-bone is sufficient for arms / legs. A general N-bone solver (tails, spines, finger chains) is out of scope for v0.x; FABRIK is the recommended starting point per §14 references. | `milnet01` | post-MIT release (Phase 12) |

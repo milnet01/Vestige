@@ -134,6 +134,57 @@ TEST(ContactEvent, RestingContactDoesNotKeepFiring)
     world.shutdown();
 }
 
+/// The first contact of a box set down at @p height with @p velocity, on the
+/// floor at Y=0. The box is 1 m and 2000 kg.
+static CollisionEvent firstTouch(float height, float velocity)
+{
+    PhysicsWorld world;
+    EXPECT_TRUE(world.initialize());
+    EventBus bus;
+    world.setEventBus(bus);
+    std::vector<CollisionEvent> enters;
+    bus.subscribe<CollisionEvent>([&](const CollisionEvent& e)
+    {
+        if (e.isEnter)
+        {
+            enters.push_back(e);
+        }
+    });
+    Entity floor("Floor");
+    setupFloor(floor, world);
+    Entity box("Box");
+    box.transform.position = glm::vec3(0.0f, height, 0.0f);
+    auto* rb = box.addComponent<RigidBody>();
+    rb->motionType = BodyMotionType::DYNAMIC;
+    rb->shapeSize = glm::vec3(0.5f);
+    rb->mass = 2000.0f;
+    box.update(0.0f);
+    rb->createBody(world);
+    world.getBodyInterface().SetLinearVelocity(rb->getBodyId(), JPH::Vec3(0.0f, velocity, 0.0f));
+    step(world, 5);
+    EXPECT_FALSE(enters.empty()) << "it never touched the floor";
+    const CollisionEvent first = enters.empty() ? CollisionEvent() : enters.front();
+    world.shutdown();
+    return first;
+}
+
+// Jolt reports a contact after adding the step's gravity, so a body that only
+// rests came in at 0.16 m/s: 327 N*s for this one.
+TEST(ContactEvent, RestingIsNotAHit)
+{
+    const CollisionEvent touch = firstTouch(0.5f, 0.0f);
+    EXPECT_LT(touch.approachSpeed, 0.01f);
+    EXPECT_LT(touch.impulse, 20.0f);
+}
+
+// A real hit is measured at the speed the body came in with.
+TEST(ContactEvent, AHitIsMeasuredWithoutTheStepsGravity)
+{
+    const CollisionEvent touch = firstTouch(0.51f, -3.0f);
+    EXPECT_NEAR(touch.approachSpeed, 3.0f, 0.02f);
+    EXPECT_NEAR(touch.impulse, 6000.0f, 40.0f);
+}
+
 TEST(ContactEvent, RemovingBodyEmitsExit)
 {
     PhysicsWorld world;

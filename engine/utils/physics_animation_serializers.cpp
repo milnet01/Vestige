@@ -2,16 +2,23 @@
 // SPDX-License-Identifier: MIT
 
 /// @file physics_animation_serializers.cpp
-/// @brief JSON read/write for RigidBody, Joint, IK and AnimationStateMachine components.
+/// @brief JSON read/write for RigidBody, Joint, Breakable, IK, AnimationStateMachine,
+///        Interactable and Freezable components.
 #include "utils/physics_animation_serializers.h"
 
 #include "animation/animation_state_machine_component.h"
 #include "animation/ik_component.h"
+#include "physics/breakable_component.h"
 #include "physics/joint_component.h"
 #include "physics/rigid_body.h"
 #include "scene/entity.h"
+#include "scene/freezable_component.h"
+#include "scene/interactable_component.h"
 #include "utils/component_serializer_registry.h"
 #include "utils/json_number.h"
+#include "utils/json_string.h"
+#include "utils/material_json.h"
+#include "renderer/material.h"
 
 #include <nlohmann/json.hpp>
 
@@ -131,6 +138,44 @@ void readJoint(const json& j, Entity& e, ResourceManager&)
     c->breakForce = std::max(0.0f, JsonNumber::valueOr(j, "breakForce", 0.0f));
 }
 
+// --- Breakable ---
+json writeBreakable(const BreakableComponent& c, const ResourceManager& resources)
+{
+    json j = {
+        {"breakImpulse", c.breakImpulse},
+        {"fragmentCount", c.fragmentCount},
+        {"fragmentLifetime", c.fragmentLifetime},
+        {"fragmentMassDensity", c.fragmentMassDensity}
+    };
+    if (c.insideMaterial)
+    {
+        j["insideMaterial"] = MaterialJson::toJson(*c.insideMaterial, resources);
+    }
+    return j;
+}
+
+void readBreakable(const json& j, Entity& e, ResourceManager& resources)
+{
+    auto* c = e.addComponent<BreakableComponent>();
+    c->breakImpulse = std::clamp(JsonNumber::valueOr(j, "breakImpulse", c->breakImpulse),
+                                 0.0f, BreakableComponent::MAX_BREAK_IMPULSE);
+    c->fragmentCount = std::clamp(JsonNumber::valueOr(j, "fragmentCount", c->fragmentCount),
+                                  BreakableComponent::MIN_PIECES, BreakableComponent::MAX_PIECES);
+    c->fragmentLifetime = std::clamp(
+        JsonNumber::valueOr(j, "fragmentLifetime", c->fragmentLifetime),
+        BreakableComponent::MIN_LIFETIME, BreakableComponent::MAX_LIFETIME);
+    c->fragmentMassDensity = std::clamp(
+        JsonNumber::valueOr(j, "fragmentMassDensity", c->fragmentMassDensity),
+        BreakableComponent::MIN_DENSITY, BreakableComponent::MAX_DENSITY);
+    if (const auto it = j.find("insideMaterial"); it != j.end() && it->is_object())
+    {
+        c->insideMaterial = std::make_shared<Material>();
+        c->insideMaterial->name = "Inside";
+        MaterialJson::apply(*it, *c->insideMaterial, resources,
+                            MaterialJson::TexturePaths::SandboxedRelative);
+    }
+}
+
 // --- IK ---
 json writeIK(const IKComponent& c)
 {
@@ -221,6 +266,50 @@ void readStateMachine(const json& j, Entity& e, ResourceManager&)
     }
 }
 
+// --- Interactable and Freezable (what the player can grab, throw and freeze) ---
+json writeInteractable(const InteractableComponent& c)
+{
+    return {
+        {"type", static_cast<int>(c.type)},
+        {"maxGrabMass", c.maxGrabMass},
+        {"throwForce", c.throwForce},
+        {"grabDistance", c.grabDistance},
+        {"holdDistance", c.holdDistance},
+        {"holdSpringFrequency", c.holdSpringFrequency},
+        {"holdSpringDamping", c.holdSpringDamping},
+        {"promptText", c.promptText}
+    };
+}
+
+void readInteractable(const json& j, Entity& e, ResourceManager&)
+{
+    auto* c = e.addComponent<InteractableComponent>();
+    c->type = readEnum(j, "type", InteractionType::GRAB, 2);
+    c->maxGrabMass = std::clamp(JsonNumber::valueOr(j, "maxGrabMass", c->maxGrabMass), 0.0f, 1.0e6f);
+    c->throwForce = std::clamp(JsonNumber::valueOr(j, "throwForce", c->throwForce), 0.0f, 1.0e6f);
+    c->grabDistance = std::clamp(JsonNumber::valueOr(j, "grabDistance", c->grabDistance), 0.0f,
+                                 InteractableComponent::MAX_REACH);
+    c->holdDistance = std::clamp(JsonNumber::valueOr(j, "holdDistance", c->holdDistance), 0.1f,
+                                 InteractableComponent::MAX_HOLD_DISTANCE);
+    c->holdSpringFrequency = std::clamp(
+        JsonNumber::valueOr(j, "holdSpringFrequency", c->holdSpringFrequency), 0.1f, 30.0f);
+    c->holdSpringDamping = std::clamp(
+        JsonNumber::valueOr(j, "holdSpringDamping", c->holdSpringDamping), 0.0f, 10.0f);
+    c->promptText = JsonString::valueOr(j, "promptText", c->promptText);
+}
+
+json writeFreezable(const FreezableComponent& c)
+{
+    return {{"duration", c.duration}, {"timeScale", c.timeScale}};
+}
+
+void readFreezable(const json& j, Entity& e, ResourceManager&)
+{
+    auto* c = e.addComponent<FreezableComponent>();
+    c->duration = std::clamp(JsonNumber::valueOr(j, "duration", c->duration), 0.0f, 86400.0f);
+    c->timeScale = std::clamp(JsonNumber::valueOr(j, "timeScale", c->timeScale), 0.0f, 1.0f);
+}
+
 template <typename T, typename W>
 void add(ComponentSerializerRegistry& reg, const char* name, W write,
          ComponentSerializerRegistry::DeserializeFn read)
@@ -241,9 +330,20 @@ void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry)
 {
     add<RigidBody>(registry, "RigidBody", writeRigidBody, readRigidBody);
     add<JointComponent>(registry, "Joint", writeJoint, readJoint);
+    registry.registerEntry({
+        "Breakable",
+        [](const Entity& e, const ResourceManager& resources) -> json
+        {
+            const auto* c = e.getComponent<BreakableComponent>();
+            return c ? writeBreakable(*c, resources) : json();
+        },
+        readBreakable
+    });
     add<IKComponent>(registry, "IK", writeIK, readIK);
     add<AnimationStateMachineComponent>(registry, "AnimationStateMachine",
                                         writeStateMachine, readStateMachine);
+    add<InteractableComponent>(registry, "Interactable", writeInteractable, readInteractable);
+    add<FreezableComponent>(registry, "Freezable", writeFreezable, readFreezable);
 }
 
 } // namespace Vestige

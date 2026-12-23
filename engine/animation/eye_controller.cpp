@@ -4,8 +4,8 @@
 /// @file eye_controller.cpp
 /// @brief Procedural eye animation implementation.
 
-#include "experimental/animation/eye_controller.h"
-#include "experimental/animation/facial_presets.h"
+#include "animation/eye_controller.h"
+#include "animation/facial_presets.h"
 
 #include <algorithm>
 #include <cmath>
@@ -122,6 +122,8 @@ void EyeController::setBlinkInterval(float minSeconds, float maxSeconds)
 {
     m_blinkMinInterval = std::max(0.1f, minSeconds);
     m_blinkMaxInterval = std::max(m_blinkMinInterval, maxSeconds);
+    // The wait already under way must not outlast the new longest one.
+    m_blinkTimer = std::min(m_blinkTimer, m_blinkMaxInterval);
 }
 
 void EyeController::triggerBlink()

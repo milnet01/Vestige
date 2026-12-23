@@ -4,7 +4,7 @@
 /// @file test_grab_system.cpp
 /// @brief GrabSystem mass limit (review 2026-12-03 batch 10: C-240).
 
-#include "experimental/physics/grab_system.h"
+#include "physics/grab_system.h"
 #include "physics/physics_world.h"
 #include "physics/rigid_body.h"
 #include "renderer/camera.h"

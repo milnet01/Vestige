@@ -79,8 +79,13 @@ private:
     void drawRigidBody(Entity& entity);
     void drawClothComponent(Entity& entity);
     void drawPressurePlate(Entity& entity);
+    void drawInteractable(Entity& entity);
+    void drawFreezable(Entity& entity);
     void drawJoint(Entity& entity);
+    void drawBreakable(Entity& entity);
     void drawIK(Entity& entity);
+    void drawFacialAnimation(Entity& entity);
+    void drawLipSync(Entity& entity);
     void drawAnimationStateMachine(Entity& entity);
 
     MaterialPreview m_materialPreview;

@@ -7,15 +7,13 @@ This directory holds animation subsystems that **compile and pass their unit tes
 | Subsystem | Files | Tests | Original Phase |
 |---|---|---|---|
 | Motion matching | `motion_matcher.{h,cpp}`, `motion_database.{h,cpp}`, `motion_preprocessor.{h,cpp}`, `trajectory_predictor.{h,cpp}`, `feature_vector.{h,cpp}`, `kd_tree.{h,cpp}`, `mirror_generator.{h,cpp}`, `inertialization.{h,cpp}` | `tests/test_motion_matching.cpp` | Phase 7 |
-| Lip sync | `lip_sync.{h,cpp}`, `audio_analyzer.{h,cpp}`, `viseme_map.{h,cpp}` | `tests/test_lip_sync.cpp` | Phase 7 |
-| Facial animation orchestrator | `facial_animation.{h,cpp}`, `facial_presets.{h,cpp}`, `eye_controller.{h,cpp}` | `tests/test_facial_animation.cpp` | Phase 7 |
 
-The morph-target SSBO upload + vertex-shader skinning that `FacialAnimator` was supposed to drive **are live** at the renderer / mesh layer — only the orchestrator class is dead. Same for the skeleton + bone-matrix path: `Skeleton`, `SkeletonAnimator`, `AnimationClip`, `AnimationSampler`, `AnimationStateMachine`, `IKSolver`, `MorphTarget` all live in `engine/animation/` and are consumed by production code.
+The skeleton + bone-matrix path is live: `Skeleton`, `SkeletonAnimator`, `AnimationClip`, `AnimationSampler`, `AnimationStateMachine`, `IKSolver`, `MorphTarget` all live in `engine/animation/` and are consumed by production code.
 
 ## Why "experimental" instead of deleted
 
-- The code is ~2,400 LoC of working features with passing unit tests; deleting throws that away.
-- Wiring any of these subsystems into production requires a multi-week feature push: motion-matching needs a character controller that queries it, lip-sync needs an authored phoneme pipeline, facial animation needs a rigged head with morph targets and an audio source.
+- The code is working features with passing unit tests; deleting throws that away.
+- Wiring any of these subsystems into production requires a feature push: motion-matching needs a character controller that queries it.
 - Open-source target: future contributors may want to activate these without re-deriving the math.
 - T0 audit (Phase 10.9 Slice 0) confirmed the zero-caller status — this isn't speculative.
 

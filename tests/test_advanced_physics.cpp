@@ -8,16 +8,18 @@
 
 #include "experimental/physics/ragdoll_preset.h"
 #include "experimental/physics/ragdoll.h"
-#include "experimental/physics/grab_system.h"
-#include "experimental/physics/fracture.h"
+#include "physics/grab_system.h"
+#include "physics/fracture.h"
 #include "physics/deformable_mesh.h"
-#include "experimental/physics/breakable_component.h"
+#include "physics/breakable_component.h"
+#include "physics/fracture_pieces.h"
 #include "experimental/physics/dismemberment_zones.h"
 #include "experimental/physics/dismemberment.h"
 #include "scene/interactable_component.h"
 #include "physics/physics_world.h"
 #include "physics/rigid_body.h"
 #include "renderer/camera.h"
+#include "renderer/material.h"
 #include "scene/scene.h"
 #include "animation/skeleton.h"
 #include "renderer/mesh.h"
@@ -1167,63 +1169,15 @@ TEST_F(BreakableComponentTest, DefaultValues)
     EXPECT_FLOAT_EQ(comp.fragmentLifetime, 5.0f);
 }
 
-TEST_F(BreakableComponentTest, Fracture)
-{
-    std::vector<glm::vec3> positions;
-    std::vector<uint32_t> indices;
-    createBoxVerticesAndIndices(positions, indices);
-
-    BreakableComponent comp;
-    comp.precomputeFragments(positions, indices);
-    EXPECT_FALSE(comp.isFractured());
-
-    comp.fracture(glm::vec3(0.4f, 0, 0), glm::vec3(0, 0, comp.breakImpulse));
-    EXPECT_TRUE(comp.isFractured());
-}
-
-TEST_F(BreakableComponentTest, FractureOnlyOnce)
-{
-    // Each fracture that happens logs one "Entity fractured" line, so the
-    // count of those lines is how many times the component broke.
-    const LogLevel previousLevel = Logger::getLevel();
-    Logger::setLevel(LogLevel::Info);
-    Logger::clearEntries();
-    auto fractureLines = []()
-    {
-        size_t n = 0;
-        for (const LogEntry& entry : Logger::getEntries())
-        {
-            if (entry.message.find("Entity fractured") != std::string::npos)
-            {
-                ++n;
-            }
-        }
-        return n;
-    };
-
-    std::vector<glm::vec3> positions;
-    std::vector<uint32_t> indices;
-    createBoxVerticesAndIndices(positions, indices);
-
-    BreakableComponent comp;
-    comp.precomputeFragments(positions, indices);
-    comp.fracture(glm::vec3(0.4f, 0, 0), glm::vec3(0, 0, comp.breakImpulse));
-    EXPECT_TRUE(comp.isFractured());
-    EXPECT_EQ(fractureLines(), 1u) << "the first fracture did not happen";
-
-    // Second fracture should be a no-op
-    comp.fracture(glm::vec3(-0.4f, 0, 0), glm::vec3(0, 0, 2.0f * comp.breakImpulse));
-    EXPECT_TRUE(comp.isFractured());
-    EXPECT_EQ(fractureLines(), 1u) << "an already fractured component broke again";
-    Logger::setLevel(previousLevel);
-}
-
 TEST_F(BreakableComponentTest, Clone)
 {
     BreakableComponent comp;
     comp.breakImpulse = 100.0f;
     comp.fragmentCount = 12;
-    comp.interiorMaterial = "concrete_interior";
+    comp.fragmentLifetime = 3.0f;
+    comp.fragmentMassDensity = 900.0f;
+    comp.insideMaterial = std::make_shared<Material>();
+    comp.setEnabled(false);
 
     auto cloned = comp.clone();
     auto* clonedComp = dynamic_cast<BreakableComponent*>(cloned.get());
@@ -1231,23 +1185,16 @@ TEST_F(BreakableComponentTest, Clone)
 
     EXPECT_FLOAT_EQ(clonedComp->breakImpulse, 100.0f);
     EXPECT_EQ(clonedComp->fragmentCount, 12);
-    EXPECT_EQ(clonedComp->interiorMaterial, "concrete_interior");
+    EXPECT_FLOAT_EQ(clonedComp->fragmentLifetime, 3.0f);
+    EXPECT_FLOAT_EQ(clonedComp->fragmentMassDensity, 900.0f);
+    EXPECT_EQ(clonedComp->insideMaterial, comp.insideMaterial);
+    EXPECT_FALSE(clonedComp->isEnabled());
     EXPECT_FALSE(clonedComp->isFractured());
-}
 
-TEST_F(BreakableComponentTest, PrecomputeFragments)
-{
-    BreakableComponent comp;
-    comp.fragmentCount = 4;
-
-    std::vector<glm::vec3> positions;
-    std::vector<uint32_t> indices;
-    createBoxVerticesAndIndices(positions, indices);
-
-    comp.precomputeFragments(positions, indices);
-
-    EXPECT_TRUE(comp.hasPrecomputedFragments());
-    EXPECT_GE(static_cast<int>(comp.getFragments().size()), 2);
+    // A copy of a broken object is broken.
+    comp.shatter();
+    auto brokenCopy = comp.clone();
+    EXPECT_TRUE(static_cast<BreakableComponent*>(brokenCopy.get())->isFractured());
 }
 
 // The seed is a hash of the mesh, so two meshes that differ only in depth
@@ -1264,15 +1211,7 @@ TEST_F(BreakableComponentTest, FractureSeedDependsOnDepth)
         p.z *= 3.0f;
     }
 
-    BreakableComponent shallow;
-    shallow.fragmentCount = 4;
-    shallow.precomputeFragments(positions, indices);
-
-    BreakableComponent deep;
-    deep.fragmentCount = 4;
-    deep.precomputeFragments(deeper, indices);
-
-    EXPECT_NE(shallow.getFractureSeed(), deep.getFractureSeed());
+    EXPECT_NE(fractureSeed(positions), fractureSeed(deeper));
 }
 
 // ============================================================

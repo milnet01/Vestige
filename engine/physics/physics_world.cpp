@@ -300,6 +300,8 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
 
     for (int step = 0; step < steps; ++step)
     {
+        m_contactListener->setGravityStep(m_physicsSystem->GetGravity() * m_fixedTimestep
+                                          / static_cast<float>(m_collisionSteps));
         m_physicsSystem->Update(m_fixedTimestep, m_collisionSteps,
                                  m_tempAllocator.get(), m_jobSystem.get());
         // Phase 10.9 Slice 7 Ph1: per-substep callback hook so callers

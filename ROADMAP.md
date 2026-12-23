@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1421 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1428 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -13245,7 +13245,7 @@ until every batch is done.
   Source: user-decision-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1249] **Lip sync runs in the engine, not only in tests.**
+- ✅ [3D_E-1249] **Lip sync runs in the engine, not only in tests.**
   Review type: Codebase. Lip sync lives in engine/experimental/
   (lip_sync, audio_analyzer, viseme_map) with no production caller. User
   decision 2026-12-03: every experimental feature is wired into the
@@ -13254,12 +13254,15 @@ until every batch is done.
   through the engine. Readability's earlier advice to delete fracture
   and breakable_component is overruled. Fix first, or with it: U-B20-19,
   U-P20-4, U-P20-6.
+  Shipped 2026-12-23 in batch 11 parts 1-3: Lip Sync component (track or
+  loudness, timed by the sound) run by FacialAnimationSystem; shown in
+  the material demo.
   **Layman:** Lip sync is written but nothing in the engine uses it yet; this connects it.
   Kind: feature.
   Source: user-decision-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1250] **Facial expressions and eye movement runs in the engine, not only in tests.**
+- ✅ [3D_E-1250] **Facial expressions and eye movement runs in the engine, not only in tests.**
   Review type: Codebase. Facial expressions and eye movement lives in
   engine/experimental/ (facial_animation, facial_presets,
   eye_controller) with no production caller. User decision 2026-12-03:
@@ -13268,6 +13271,9 @@ until every batch is done.
   access, a demo use, and a test that runs it through the engine.
   Readability's earlier advice to delete fracture and
   breakable_component is overruled. Fix first, or with it: U-P20-3.
+  Shipped 2026-12-23 in batch 11 parts 1-3: Facial Animation component
+  (expression, blinking, gaze) run by FacialAnimationSystem; shown in
+  the material demo.
   **Layman:** Facial expressions and eye movement is written but nothing in the engine uses it yet; this connects it.
   Kind: feature.
   Source: user-decision-2026-12-03.
@@ -13286,7 +13292,7 @@ until every batch is done.
   Source: user-decision-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1252] **Grabbing and carrying objects runs in the engine, not only in tests.**
+- ✅ [3D_E-1252] **Grabbing and carrying objects runs in the engine, not only in tests.**
   Review type: Codebase. Grabbing and carrying objects lives in
   engine/experimental/ (grab_system) with no production caller. User
   decision 2026-12-03: every experimental feature is wired into the
@@ -13294,12 +13300,15 @@ until every batch is done.
   that drives it, editor access, a demo use, and a test that runs it
   through the engine. Readability's earlier advice to delete fracture
   and breakable_component is overruled.
+  Shipped 2026-12-23 in batch 11 parts 1-3: InteractionSystem drives
+  grabbing and throwing from the player bindings in Play; Interactable
+  is addable, saved and undoable; shown in the material demo.
   **Layman:** Grabbing and carrying objects is written but nothing in the engine uses it yet; this connects it.
   Kind: feature.
   Source: user-decision-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1253] **Stasis (freezing objects in time) runs in the engine, not only in tests.**
+- ✅ [3D_E-1253] **Stasis (freezing objects in time) runs in the engine, not only in tests.**
   Review type: Codebase. Stasis (freezing objects in time) lives in
   engine/experimental/ (stasis_system) with no production caller. User
   decision 2026-12-03: every experimental feature is wired into the
@@ -13307,6 +13316,9 @@ until every batch is done.
   that drives it, editor access, a demo use, and a test that runs it
   through the engine. Readability's earlier advice to delete fracture
   and breakable_component is overruled.
+  Shipped 2026-12-23 in batch 11 parts 1-3: InteractionSystem drives
+  stasis; new Freezable component; a frozen body is a static Jolt body
+  until release; shown in the material demo.
   **Layman:** Stasis (freezing objects in time) is written but nothing in the engine uses it yet; this connects it.
   Kind: feature.
   Source: user-decision-2026-12-03.
@@ -13325,7 +13337,7 @@ until every batch is done.
   Source: user-decision-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1255] **Fracture and breakable objects runs in the engine, not only in tests.**
+- ✅ [3D_E-1255] **Fracture and breakable objects runs in the engine, not only in tests.**
   Review type: Codebase. Fracture and breakable objects lives in
   engine/experimental/ (fracture, breakable_component) with no
   production caller. User decision 2026-12-03: every experimental
@@ -13333,6 +13345,9 @@ until every batch is done.
   engine system or component that drives it, editor access, a demo use,
   and a test that runs it through the engine. Readability's earlier
   advice to delete fracture and breakable_component is overruled.
+  Shipped 2026-12-23 in batch 11 parts 1-3: DestructionSystem breaks
+  Breakable objects on a hard hit, a script node or a call, bounded per
+  frame and in all; shown in the material demo.
   **Layman:** Fracture and breakable objects is written but nothing in the engine uses it yet; this connects it.
   Kind: feature.
   Source: user-decision-2026-12-03.
@@ -19094,12 +19109,15 @@ until every batch is done.
   Kind: fix.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1414] **Lip sync takes audio from the audio thread through a lock-free hand-off.**
+- ✅ [3D_E-1414] **Lip sync takes audio from the audio thread through a lock-free hand-off.**
   Found in batch 10 part 3 (C-460).
   Where: engine/experimental/animation/lip_sync.{h,cpp} feedAudioSamples / update.
   What: LipSyncPlayer is game-thread-only (documented 2026-12-17); an audio callback cannot feed it directly without a data race on the analyzer.
   Fix: a single-producer single-consumer ring the audio callback writes and update() drains on the game thread.
   Done when: a test feeding from a second thread under TSan is clean and the analyzer sees every sample. Do with 3D_E-1249.
+  Shipped 2026-12-23 in batch 11 parts 1-3: SpscRing carries audio from
+  another thread to the analyzer; TSan clean, red with weakened
+  ordering.
   **Layman:** Before lip sync can follow live speech, the sound has to reach it safely from the audio system; this adds that bridge.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -19134,12 +19152,14 @@ until every batch is done.
   Kind: fix.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1418] **Stasis slow motion also slows damping and other forces.**
+- ✅ [3D_E-1418] **Stasis slow motion also slows damping and other forces.**
   Found in batch 10 part 4b.
   Where: engine/experimental/physics/stasis_system.cpp.
   What: slow motion scales velocity on entry and gravity by timeScale^2, but linear/angular damping and other forces (wind, buoyancy, motors) act at normal strength.
   Fix: scale damping per step to the slow time (damping^timeScale), and document which forces follow slow time.
   Done when: a damped body in stasis at 0.1 loses speed over 10 s as a normal one does in 1 s. Do with 3D_E-1253.
+  Shipped 2026-12-23 in batch 11 parts 1-3: Slow motion scales damping
+  to slow time (test DampingRunsInSlowTime_1418).
   **Layman:** Objects slowed by stasis fall at the right slow speed but still lose speed to drag as fast as normal; this makes slow motion consistent.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -19162,6 +19182,71 @@ until every batch is done.
   **Layman:** The predicted facing direction swings past where the player is heading and takes many seconds to settle; this makes it turn smoothly.
   Kind: fix.
   Source: full-review-2026-12-03.
+
+- 📋 [3D_E-1422] **A scene file with a wrong-typed value loads instead of ending the program.**
+  Found in batch 11, 2026-12-23.
+  Where: the component loop in engine/utils/entity_serializer.cpp; material_json.cpp.
+  What: json.value() throws when a number or true/false field holds another
+  type, and nothing on the scene-load path catches it.
+  Fix: one catch around each component read, with a warning; use JsonString::valueOr for scene_serializer.cpp's stringOr.
+  Done when: a test loads a scene with a wrong-typed field in each reader and keeps the rest.
+  **Layman:** A damaged scene file can close the program; this makes it skip the bad value.
+  Kind: fix.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1423] **A fixed RigidBody follows its object when it is moved.**
+  Found in batch 11, 2026-12-23.
+  Where: RigidBody::syncTransform (engine/physics/rigid_body.cpp).
+  What: a STATIC body is placed once at creation; moving the object in the editor or by script leaves its collider behind.
+  Done when: a test moves a static object and a ray hits it at the new place.
+  **Layman:** If you move a wall, the invisible thing you bump into stays where it was.
+  Kind: fix.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1424] **Inspector edits to a RigidBody reach the body that already exists.**
+  Found in batch 11, 2026-12-23.
+  Where: inspector_panel.cpp, PhysicsSceneSync::step.
+  What: changing shape, motion type or mass does not rebuild the body. A body that cannot be made is also retried, with a warning, every frame.
+  Done when: tests show each edit taking effect, and one warning per failed body until it is edited.
+  **Layman:** Changing how heavy or what shape an object is does nothing until the scene is reloaded.
+  Kind: fix.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1425] **SkeletonAnimator and embedded textures survive saving and Play then Stop.**
+  Found in batch 11, 2026-12-23.
+  Where: entity_serializer.cpp, resource_manager.cpp.
+  What: SkeletonAnimator has no serializer, so an animated model stops moving after a save and load; joint and IK entity targets dangle after a reload; textures inside a .glb are lost.
+  Done when: an animated, textured .glb round-trips with its clip playing. Needed by 3D_E-1251 and 3D_E-1248.
+  **Layman:** Animated characters stop moving after a scene is saved and opened again; this fixes that.
+  Kind: fix.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1426] **Blend-shape clips play in models without a skeleton.**
+  Found in batch 11, 2026-12-23.
+  Where: engine/utils/gltf_loader.cpp.
+  What: weight animation clips are loaded only for models with a skin.
+  Done when: a test plays a morph clip on an unskinned mesh.
+  **Layman:** Some models animate by changing shape and not by bones; those animations are ignored today.
+  Kind: fix.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1427] **Talking-head demo and prompt polish.**
+  Found in batch 11, 2026-12-23.
+  What: the caption shows once although the speech loops; talking_head.glb is 3.2 MB; removing the face component freezes the last expression; prompts name the keyboard key to gamepad players; on software GL the demo's grass draws black in blocks (not checked on the commit before batch 11).
+  Done when: each is fixed or recorded as intended.
+  **Layman:** Small leftovers from the new demo: a caption that shows only once, a large file and a key prompt that ignores controllers.
+  Kind: enhancement.
+  Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1428] **The flythrough frame log names its segments.**
+  Found in batch 11, 2026-12-23.
+  Where: engine/profiler/frame_ledger_log.cpp.
+  What: frameledger (FLED-0136, unreleased) names the segments of a slow one-second window, but our log writes none.
+  Fix: one segment per camera stretch; update external/frameledger once released.
+  Done when: frameledger floor names the segment of a slow window.
+  **Layman:** When the demo flight has a slow moment, the report will say where in the flight it happened.
+  Kind: enhancement.
+  Source: batch-11-2026-12-23.
 
 ## 0.3.0 — An editor a builder can use
 

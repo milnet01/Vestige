@@ -851,3 +851,61 @@ TEST(EntitySerializerRegistry, WaterGridResolutionFromTheFileIsClamped)
         EXPECT_LE(loaded, 256) << fromFile;
     }
 }
+
+// An imported model's node is posed by a matrix alone, so a file that kept only
+// position, rotation and scale lost its pose.
+TEST(EntitySerializerTransform, MatrixPoseSurvivesARoundTrip)
+{
+    const glm::mat4 pose(1.0f, 0.1f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f,
+                         0.3f, 1.0f, 0.0f, 0.0f, 0.5f, 2.0f, 0.25f, 1.0f);
+    Scene scene("Pose");
+    ResourceManager resources;
+    Entity* original = scene.createEntity("Z_UP");
+    original->transform.position = glm::vec3(7.0f);
+    original->transform.setLocalMatrix(pose);
+
+    const json saved = EntitySerializer::serializeEntity(*original, resources);
+    const Entity* back = EntitySerializer::deserializeEntity(json::parse(saved.dump()), scene, resources);
+    ASSERT_NE(back, nullptr);
+    ASSERT_TRUE(back->transform.hasMatrixOverride());
+    EXPECT_EQ(back->transform.getLocalMatrix(), pose);
+    EXPECT_EQ(back->transform.position, glm::vec3(7.0f)) << "shown again when the matrix is cleared";
+}
+
+TEST(EntitySerializerTransform, EntityWithoutAMatrixIsSavedAsBefore)
+{
+    Scene scene("Plain");
+    ResourceManager resources;
+    Entity* plain = scene.createEntity("Plain");
+    plain->transform.position = glm::vec3(1.0f, 2.0f, 3.0f);
+    const json saved = EntitySerializer::serializeEntity(*plain, resources);
+    EXPECT_FALSE(saved["transform"].contains("matrix"));
+    const Entity* back = EntitySerializer::deserializeEntity(saved, scene, resources);
+    ASSERT_NE(back, nullptr);
+    EXPECT_FALSE(back->transform.hasMatrixOverride());
+}
+
+TEST(EntitySerializerTransform, UnusableMatrixIsIgnoredWithAWarning)
+{
+    json tooBig = json::array();
+    for (int i = 0; i < 16; ++i)
+    {
+        tooBig.push_back(1e300);  // finite as a double, not as a float
+    }
+    const json withText = json::array({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, "1"});
+    for (const json& bad : {json::array({1.0f, 2.0f}), json("matrix"), json(nullptr), tooBig, withText})
+    {
+        json entityJson;
+        entityJson["name"] = "BadMatrix";
+        entityJson["transform"]["position"] = {1.0f, 2.0f, 3.0f};
+        entityJson["transform"]["matrix"] = bad;
+        Logger::clearEntries();
+        Scene scene("Bad");
+        ResourceManager resources;
+        const Entity* loaded = EntitySerializer::deserializeEntity(entityJson, scene, resources);
+        ASSERT_NE(loaded, nullptr);
+        EXPECT_FALSE(loaded->transform.hasMatrixOverride()) << bad.dump();
+        EXPECT_EQ(loaded->transform.position, glm::vec3(1.0f, 2.0f, 3.0f));
+        EXPECT_FALSE(firstWarningContaining("BadMatrix").empty()) << bad.dump();
+    }
+}

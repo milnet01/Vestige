@@ -8,8 +8,12 @@
 
 #include <limits>
 
+#include "physics/physics_scene_sync.h"
 #include "physics/physics_world.h"
+#include "physics/rigid_body.h"
 #include "physics/static_collider_bodies.h"
+#include "scene/mesh_renderer.h"
+#include "scene/scene.h"
 
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
@@ -113,6 +117,97 @@ TEST(StaticColliderBodies, BoxesFollowAnEditOnceItSettles)
     EXPECT_TRUE(statics.update(world, {}));
     EXPECT_EQ(bodyCount(world), 0u);
 
+    world.shutdown();
+}
+
+// One entity's box can go at once. The others stay as they are, and the rest of
+// the scene is not rebuilt for it. When the entity's box is wanted again, as
+// after Stop brings a broken object back, it returns.
+TEST(StaticColliderBodies, OneEntitysBoxGoesAtOnce)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    StaticColliderBodies statics;
+    const std::vector<AABB> all = {box(0.0f), box(5.0f), box(9.0f)};
+    const std::vector<BodyTag> tags = {{7, SurfaceMaterial::Stone}, {8, SurfaceMaterial::Wood}};
+    statics.rebuild(world, all, tags);  // the last one is a tree: no entity
+    const std::vector<JPH::BodyID> built = statics.bodies();
+    ASSERT_EQ(built.size(), 3u);
+
+    statics.removeBoxesOf(world, 0);
+    EXPECT_EQ(bodyCount(world), 3u) << "0 is no entity";
+    statics.removeBoxesOf(world, 7);
+    EXPECT_EQ(statics.bodies(), (std::vector<JPH::BodyID>{built[1], built[2]}));
+    EXPECT_EQ(bodyCount(world), 2u);
+
+    const std::vector<AABB> rest = {box(5.0f), box(9.0f)};
+    const std::vector<BodyTag> restTags = {{8, SurfaceMaterial::Wood}};
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_FALSE(statics.update(world, rest, restTags)) << "rebuilt for nothing";
+    }
+    EXPECT_FALSE(statics.update(world, all, tags));
+    EXPECT_TRUE(statics.update(world, all, tags));
+    EXPECT_EQ(statics.bodies().size(), 3u);
+
+    // Also when it returns before any update saw it gone.
+    statics.removeBoxesOf(world, 7);
+    statics.update(world, all, tags);
+    EXPECT_TRUE(statics.update(world, all, tags));
+    EXPECT_EQ(statics.bodies().size(), 3u);
+
+    world.shutdown();
+}
+
+// At startup the boxes are built before any rigid body is, so a crate that is
+// to move has a static box. It must be gone before the first physics step, or
+// it shoves the crate away.
+TEST(StaticColliderBodies, ANewMovingBodyTakesItsBoxesPlace)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    Scene scene;
+    const auto addMesh = [](Entity& entity)
+    {
+        entity.addComponent<MeshRenderer>()->setBounds(AABB::unitCube());
+    };
+    Entity* crate = scene.createEntity("Crate");
+    addMesh(*crate);
+    crate->addComponent<RigidBody>()->motionType = BodyMotionType::DYNAMIC;
+    auto lid = std::make_unique<Entity>("Lid");
+    lid->transform.position = glm::vec3(0.3f, 0.4f, 0.0f);
+    addMesh(*lid);
+    scene.registerEntityRecursive(crate->addChild(std::move(lid)));
+    Entity* wall = scene.createEntity("Wall");
+    addMesh(*wall);
+    wall->transform.position = glm::vec3(20.0f, 0.0f, 0.0f);
+    scene.update(0.0f);
+
+    StaticColliderBodies statics;
+    std::vector<AABB> colliders;
+    std::vector<BodyTag> tags;
+    scene.collectColliders(colliders, tags);
+    ASSERT_EQ(tags.size(), 3u) << "crate, lid and wall: no body yet";
+    statics.rebuild(world, colliders, tags);
+
+    PhysicsSceneSync::step(scene, world, &statics);
+    ASSERT_EQ(statics.bodies().size(), 1u);
+    EXPECT_EQ(world.getBodyEntity(statics.bodies()[0]), wall->getId());
+    scene.collectColliders(colliders, tags);
+    EXPECT_FALSE(statics.update(world, colliders, tags));
+    EXPECT_FALSE(statics.update(world, colliders, tags)) << "already as it should be";
+
+    for (int i = 0; i < 10; ++i)
+    {
+        world.update(1.0f / 60.0f);
+    }
+    const glm::vec3 fell = world.getBodyPosition(crate->getComponent<RigidBody>()->getBodyId());
+    EXPECT_LT(fell.y, -0.05f);
+    EXPECT_NEAR(fell.x, 0.0f, 1e-3f) << "pushed aside";
+
+    {
+        Scene::Replacement empty(scene);  // bodies go before their world
+    }
     world.shutdown();
 }
 

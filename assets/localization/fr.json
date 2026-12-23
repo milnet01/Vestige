@@ -102,6 +102,11 @@
   "ui.slider.percent": "{value} %",
   "ui.prompt.interact": "Appuyez sur [{key}] pour {action}",
   "ui.prompt.verb.use": "utiliser",
+  "ui.prompt.verb.grab": "prendre",
+  "ui.prompt.verb.drop": "lâcher",
+  "ui.prompt.verb.throw": "lancer",
+  "ui.prompt.verb.freeze": "figer",
+  "ui.prompt.verb.unfreeze": "libérer",
   "subtitle.speaker_line": "{speaker} : {text}",
   "subtitle.sound_cue": "[{text}]"
 }

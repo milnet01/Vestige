@@ -79,14 +79,16 @@ uniform mat3 u_normalMatrix;  // Precomputed on CPU for non-instanced path
 uniform vec4 u_clipPlane;     // Water clip plane (0,0,0,0 = disabled)
 
 // Morph target uniforms
-// Cap on simultaneous morph targets; must match the u_morphWeights[] size
-// below and the C++-side MAX_MORPH_TARGETS constant.
-const int MAX_MORPH_TARGETS = 8;
+// Must match Mesh::MAX_MORPH_TARGETS on the C++ side.
+const int MAX_MORPH_TARGETS = 64;
 
-uniform int u_morphTargetCount;                   // 0 = no morph targets
-uniform int u_morphVertexCount;                   // Vertex count for SSBO indexing
-uniform float u_morphWeights[MAX_MORPH_TARGETS];  // Per-target blend weight
-uniform float u_prevMorphWeights[MAX_MORPH_TARGETS]; // Previous-frame weights — motion (R2)
+uniform int u_morphTargetCount;                 // Targets in u_morphDeltas (its normals start after them)
+uniform int u_morphVertexCount;                 // Vertex count for SSBO indexing
+uniform int u_morphActiveCount;                 // Entries used in u_activeMorphs; 0 = not morphed
+// One entry per target with a weight this frame or last, so a face with 50
+// shapes and five in use costs five steps:
+// x = target index, y = weight, z = previous-frame weight (motion, R2)
+uniform vec4 u_activeMorphs[MAX_MORPH_TARGETS];
 
 // Normalize `v`; fall back to `fallback` when length is too small for the
 // division to be numerically meaningful. Prevents NaN/Inf propagation into
@@ -157,29 +159,24 @@ void main()
     // identically. `tc` addresses the normal-delta region and must match the
     // engine-side upload count exactly, so it stays unclamped. `loopCount` bounds
     // the iteration so a corrupt / out-of-range uniform can never drive a loop past
-    // the u_morphWeights[] array size.
+    // the u_activeMorphs[] array size.
     int vid = gl_VertexID;
     int vc = u_morphVertexCount;
     int tc = u_morphTargetCount;
-    int loopCount = min(tc, MAX_MORPH_TARGETS);
+    int loopCount = min(u_morphActiveCount, MAX_MORPH_TARGETS);
 
     // --- Morph target deformation (before bone skinning) ---
     vec3 morphedPos = position;
     vec3 morphedNor = normal;
 
-    if (u_morphTargetCount > 0)
+    for (int i = 0; i < loopCount; i++)
     {
-        for (int i = 0; i < loopCount; i++)
-        {
-            float w = u_morphWeights[i];
-            if (w != 0.0)
-            {
-                // Position delta: buffer[i * vertCount + vertexID]
-                morphedPos += w * u_morphDeltas[i * vc + vid].xyz;
-                // Normal delta: buffer[targetCount * vertCount + i * vertCount + vertexID]
-                morphedNor += w * u_morphDeltas[tc * vc + i * vc + vid].xyz;
-            }
-        }
+        int target = int(u_activeMorphs[i].x);
+        float w = u_activeMorphs[i].y;
+        // Position delta: buffer[target * vertCount + vertexID]
+        morphedPos += w * u_morphDeltas[target * vc + vid].xyz;
+        // Normal delta: buffer[targetCount * vertCount + target * vertCount + vertexID]
+        morphedNor += w * u_morphDeltas[tc * vc + target * vc + vid].xyz;
     }
 
     // --- Skeletal animation skinning ---
@@ -241,14 +238,9 @@ void main()
     // needs no normals). Absent prev data ⇒ prev buffers equal current ⇒ zero pose
     // motion (the CPU seeds prev = current; a dummy SSBO keeps binding 7 live).
     vec3 prevMorphedPos = position;
-    if (u_morphTargetCount > 0)
+    for (int i = 0; i < loopCount; i++)
     {
-        for (int i = 0; i < loopCount; i++)
-        {
-            float pw = u_prevMorphWeights[i];
-            if (pw != 0.0)
-                prevMorphedPos += pw * u_morphDeltas[i * vc + vid].xyz;
-        }
+        prevMorphedPos += u_activeMorphs[i].z * u_morphDeltas[int(u_activeMorphs[i].x) * vc + vid].xyz;
     }
     vec3 prevSkinnedPos = prevMorphedPos;
     if (u_hasBones)

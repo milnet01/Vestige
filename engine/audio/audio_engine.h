@@ -408,6 +408,10 @@ public:
     ///        is unavailable or the source ID is 0.
     bool isSourcePlaying(unsigned int source) const;
 
+    /// @brief How far into its clip a source is, in seconds, while it plays or
+    ///        is paused. nullopt otherwise, and without an audio device.
+    std::optional<float> playbackSeconds(unsigned int source) const;
+
     /// @brief 3D_E-0739 — the ticket of the playback now holding `source`,
     ///        or 0 when the source is free or unknown. Every grant of a
     ///        pool slot gets a new ticket that never repeats, so a caller

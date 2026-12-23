@@ -27,17 +27,18 @@
 | `RigidBody` component — entity-attached static / dynamic / kinematic bodies, sync-to-transform, force / impulse helpers, mesh + convex-hull collider build | Mesh / vertex data sources for the colliders — `engine/renderer/mesh.h` (we copy positions out) |
 | `PhysicsCharacterController` — Jolt `CharacterVirtual` capsule, slope / step / floor-stick logic, fly-mode toggle | Camera shake, FOV, mouse-look — `engine/core/first_person_controller.h` (FPC drives input + camera; this controller drives translation) |
 | Constraint API — hinge / fixed / distance / point / slider; per-handle breakable threshold; deterministic `std::map` storage with per-slot generation counter | High-level interactables (doors, levers, ragdolls) — those compose constraints from gameplay code or `engine/experimental/physics/` |
-| Object + broadphase layer system — `STATIC` / `DYNAMIC` / `PLAYER_CHARACTER` / `NPC_CHARACTER` / `TRIGGER` object layers, three-broadphase grouping, `BroadPhaseLayerMapping`, `ObjectLayerPairFilter` | Physics-2D — `engine/physics2d/` (separate subsystem; box2d-style top-down) |
+| Object + broadphase layer system — `STATIC` / `DYNAMIC` / `PLAYER_CHARACTER` / `NPC_CHARACTER` / `TRIGGER` / `NON_COLLIDING` object layers, three-broadphase grouping, `BroadPhaseLayerMapping`, `ObjectLayerPairFilter` | Physics-2D — `engine/physics2d/` (separate subsystem; box2d-style top-down) |
 | `ClothSimulator` (CPU XPBD) + `GpuClothSimulator` (GPU compute) sharing `IClothSolverBackend`; `chooseClothBackend()` auto-selection at the 1024-particle threshold | Render-side mesh / shader / material — `engine/renderer/dynamic_mesh.h`, `material.h` (cloth only writes positions + normals into the buffer) |
 | `ClothComponent` — entity wrapper that owns a backend + dynamic mesh + cloth preset | Cloth UI panel — `engine/editor/panels/inspector_panel.cpp` |
 | `ClothMeshCollider` + `BVH` — Surface-Area-Heuristic (SAH) Bounding Volume Hierarchy for triangle-mesh proximity queries against cloth | General-purpose mesh BVH for rendering / GI culling — owned by the renderer |
 | `SpatialHash` — Teschner-2003 / Müller counting-sort uniform grid, used for cloth self-collision broad-phase | Broadphase for rigid bodies — Jolt owns that internally |
 | `FabricMaterial` + `FabricDatabase` + `ClothPresets` — Kawabata-derived (KES) physical fabric parameters mapped to XPBD compliances | Visual material (albedo / normal / roughness) — `engine/renderer/material.h` |
-| `DeformableMesh` — pre-fracture vertex denting on impact | Full fracture / Voronoi shatter — `engine/experimental/physics/fracture.cpp` (zombie cluster, see ROADMAP §10.9 W13) |
+| `DeformableMesh` — pre-fracture vertex denting on impact | Drawing and spawning the pieces — `engine/systems/destruction_system.h` |
+| `Fracture`, `cutIntoPieces`, `BreakableComponent` — Voronoi cuts of a convex mesh, prepared ahead of the break | Deciding when an object breaks — `engine/systems/destruction_system.h` |
 | `PhysicsDebugDraw` — wireframe overlay of every body + constraint, motion-type-coloured | Profiler / GPU markers — `engine/profiler/` |
 | `jolt_helpers.h` — `glm::vec3 ↔ JPH::Vec3`, `glm::quat ↔ JPH::Quat`, `glm::mat4 ↔ JPH::Mat44` conversions | Anything Jolt does not expose through these helpers — feature code goes through `PhysicsWorld` |
 | `ColliderGenerator` — utility that builds a `ClothMeshCollider` from raw vertex / index data | Triangle-soup generation from rendered geometry — caller's responsibility |
-| (out) Ragdoll / fracture / dismemberment / grab / stasis | `engine/experimental/physics/` — code shipped + tested but no production caller (ROADMAP §10.9 W13) |
+| (out) Ragdoll / dismemberment | `engine/experimental/physics/` — code shipped + tested but no production caller (ROADMAP §10.9 W13) |
 
 If a reader can't tell which side of the line a feature falls on after reading this table, the table needs more rows.
 
@@ -111,7 +112,7 @@ Key abstractions:
 | `ConstraintHandle` | struct (POD) | `(index, generation)` pair into `PhysicsWorld::m_constraints`. `physics_constraint.h:25` |
 | `ConstraintType` | enum | `HINGE` / `FIXED` / `DISTANCE` / `POINT` / `SLIDER`. `physics_constraint.h:44` |
 | `PhysicsConstraint` | class | Wraps a `JPH::TwoBodyConstraint` with break-force threshold + last-step force + body-pair tracking. `physics_constraint.h:58` |
-| `ObjectLayers` / `BroadPhaseLayers` | constants | 5 object layers (`STATIC` / `DYNAMIC` / `PLAYER_CHARACTER` / `NPC_CHARACTER` / `TRIGGER`; `CHARACTER` is an alias for `PLAYER_CHARACTER`) ↦ 3 broadphase layers (`STATIC` / `DYNAMIC` / `CHARACTER`). `physics_layers.h:18,46` |
+| `ObjectLayers` / `BroadPhaseLayers` | constants | 6 object layers (`STATIC` / `DYNAMIC` / `PLAYER_CHARACTER` / `NPC_CHARACTER` / `TRIGGER` / `NON_COLLIDING`; `CHARACTER` is an alias for `PLAYER_CHARACTER`) ↦ 3 broadphase layers (`STATIC` / `DYNAMIC` / `CHARACTER`). `physics_layers.h:18,46` |
 | `BroadPhaseLayerMapping` / `ObjectLayerPairFilter` / `ObjectVsBroadPhaseFilter` | classes | The three filter interfaces Jolt requires. `physics_layers.h:55, 95, 139` |
 | `IClothSolverBackend` | interface | Polymorphic surface shared by CPU XPBD and GPU compute backends. `cloth_solver_backend.h:56` |
 | `ClothConfig` | struct | Grid (`width × height`), `spacing`, `particleMass`, `substeps` (≤ `MAX_SUBSTEPS = 64`), stretch / shear / bend compliance, damping, sleep threshold, gravity. `cloth_simulator.h:23` |
@@ -125,6 +126,7 @@ Key abstractions:
 | `FabricType` / `FabricMaterial` / `FabricDatabase` | enum + struct + class | Named fabrics (chiffon, silk, cotton … fine linen, goat hair, ram skin, tachash) with KES-derived compliances. `fabric_material.h:22, 50, 67` |
 | `ClothPresetType` / `ClothPresets` | enum + class | UI-friendly presets (`LINEN_CURTAIN`, `TENT_FABRIC`, `BANNER`, `HEAVY_DRAPE`, `STIFF_FENCE`). `cloth_presets.h:24, 36` |
 | `DeformableMesh` | class (static utility) | Vertex denting + normal recompute for pre-fracture impact damage. `deformable_mesh.h:21` |
+| `BreakableComponent` | `Component` | Break threshold, piece count, lifetime and density, and inside material; holds the prepared pieces. `breakable_component.h` |
 | `PhysicsDebugDraw` | class | Wireframe overlay (green = static, blue = dynamic, yellow = kinematic) + constraint visualisation. `physics_debug.h:21` |
 | `toJolt(...)` / `toGlm(...)` | free functions (header-only) | `glm::vec3 ↔ JPH::Vec3`, `glm::quat ↔ JPH::Quat`, `glm::mat4 ↔ JPH::Mat44` (column-major preserving). `jolt_helpers.h:19` |
 
@@ -271,8 +273,8 @@ class PhysicsConstraint {
 **`physics_layers.h`** — collision filtering. Layer constants only; classes are construction details.
 
 ```cpp
-namespace ObjectLayers      { /* STATIC=0, DYNAMIC=1, PLAYER_CHARACTER=2, NPC_CHARACTER=3, TRIGGER=4; CHARACTER aliases PLAYER_CHARACTER */ }
-namespace BroadPhaseLayers  { /* STATIC, DYNAMIC, CHARACTER (both character layers map to CHARACTER bp; TRIGGER maps to DYNAMIC bp) */ }
+namespace ObjectLayers      { /* STATIC=0, DYNAMIC=1, PLAYER_CHARACTER=2, NPC_CHARACTER=3, TRIGGER=4, NON_COLLIDING=5; CHARACTER aliases PLAYER_CHARACTER */ }
+namespace BroadPhaseLayers  { /* STATIC, DYNAMIC, CHARACTER (both character layers map to CHARACTER bp; TRIGGER and NON_COLLIDING map to DYNAMIC bp) */ }
 class BroadPhaseLayerMapping  : public JPH::BroadPhaseLayerInterface { /* … */ };
 class ObjectLayerPairFilter   : public JPH::ObjectLayerPairFilter   { /* … */ };
 class ObjectVsBroadPhaseFilter: public JPH::ObjectVsBroadPhaseLayerFilter { /* … */ };

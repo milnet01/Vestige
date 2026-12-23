@@ -50,10 +50,16 @@ public:
     void rebuild(PhysicsWorld& world, const std::vector<AABB>& colliders,
                  const std::vector<BodyTag>& tags = {});
 
+    /// @brief Removes one entity's box at once and leaves the others alone.
+    ///        For an entity that stops being a fixed obstacle in the middle of
+    ///        a frame: the next rebuild may be frames away. update() then takes
+    ///        the set without that box as the one that is built.
+    void removeBoxesOf(PhysicsWorld& world, EntityId entity);
+
     /// @brief Removes every box this object built.
     void clear(PhysicsWorld& world);
 
-    /// @brief The bodies built by the last rebuild.
+    /// @brief The bodies built by the last rebuild, less those removed since.
     const std::vector<JPH::BodyID>& bodies() const { return m_bodies; }
 
     /// @brief Boxes the last rebuild could not add (the world's body limit
@@ -63,6 +69,10 @@ public:
 private:
     ColliderSync m_sync;
     std::vector<JPH::BodyID> m_bodies;
+    /// The set m_bodies stands for: the last rebuild's, less what was removed.
+    std::vector<AABB> m_builtColliders;
+    std::vector<BodyTag> m_builtTags;
+    bool m_boxRemoved = false;  ///< m_sync has not been told of a removal yet.
     size_t m_failedCount = 0;
 };
 

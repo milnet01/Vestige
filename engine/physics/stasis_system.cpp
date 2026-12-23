@@ -3,11 +3,13 @@
 
 /// @file stasis_system.cpp
 /// @brief StasisSystem implementation -- per-body freeze and slow-motion effects.
-#include "experimental/physics/stasis_system.h"
+#include "physics/stasis_system.h"
 #include "physics/physics_world.h"
 #include "core/logger.h"
 
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Body/MotionProperties.h>
 
 #include <cmath>
 #include <string>
@@ -16,9 +18,26 @@
 namespace Vestige
 {
 
+namespace
+{
+
+/// Runs @p fn on the body, for the settings BodyInterface does not offer.
+/// Does nothing for a static or destroyed body.
+template <typename Fn>
+void withMovingBody(PhysicsWorld& world, JPH::BodyID bodyId, Fn&& fn)
+{
+    JPH::BodyLockWrite lock(world.getSystem()->GetBodyLockInterface(), bodyId);
+    if (lock.Succeeded() && !lock.GetBody().IsStatic())
+    {
+        fn(lock.GetBody());
+    }
+}
+
+} // namespace
+
 void StasisSystem::applyStasis(uint32_t bodyId, float duration, float timeScale)
 {
-    if (!m_physicsWorld)
+    if (!m_physicsWorld || !m_physicsWorld->isInitialized())
     {
         return;
     }
@@ -54,24 +73,43 @@ void StasisSystem::applyStasis(uint32_t bodyId, float duration, float timeScale)
     state.duration = duration;
     state.elapsed = 0.0f;
 
-    if (timeScale < 0.001f)
+    if (bodyInterface.GetMotionType(joltId) != JPH::EMotionType::Dynamic)
     {
-        // Full freeze: zero velocities and deactivate
-        bodyInterface.SetLinearVelocity(joltId, JPH::Vec3::sZero());
-        bodyInterface.SetAngularVelocity(joltId, JPH::Vec3::sZero());
-        bodyInterface.DeactivateBody(joltId);
+        // Static and kinematic bodies are left alone: their motion is their
+        // driver's.
     }
-    else if (bodyInterface.GetMotionType(joltId) == JPH::EMotionType::Dynamic)
+    else if (timeScale < 0.001f)
+    {
+        // Full freeze. Only putting it to sleep would not hold it: a contact
+        // wakes a sleeping body and moves it within the same physics step.
+        state.madeStatic = true;
+        bodyInterface.SetMotionType(joltId, JPH::EMotionType::Static,
+                                    JPH::EActivation::DontActivate);
+    }
+    else
     {
         // Slow motion: time runs timeScale times slower for this body, so its
-        // speed scales by timeScale and its gravity by timeScale squared.
-        // Contacts then act on the slowed motion as usual. Static and
-        // kinematic bodies are left alone: their motion is their driver's.
+        // speed and damping scale by timeScale and its gravity by timeScale
+        // squared (damping takes a share of the speed each second).
+        // Contacts then act on the slowed motion as usual.
         state.slowsMotion = true;
         state.gravityFactor = bodyInterface.GetGravityFactor(joltId);
         bodyInterface.SetLinearVelocity(joltId, linVel * timeScale);
         bodyInterface.SetAngularVelocity(joltId, angVel * timeScale);
         bodyInterface.SetGravityFactor(joltId, state.gravityFactor * timeScale * timeScale);
+        withMovingBody(*m_physicsWorld, joltId, [&](JPH::Body& body)
+        {
+            // Jolt puts a body to sleep when it hardly moves for half a
+            // second. In slow time that is any body at the top of its arc,
+            // and it would hang there.
+            state.allowSleeping = body.GetAllowSleeping();
+            body.SetAllowSleeping(false);
+            JPH::MotionProperties& motion = *body.GetMotionProperties();
+            state.linearDamping = motion.GetLinearDamping();
+            state.angularDamping = motion.GetAngularDamping();
+            motion.SetLinearDamping(state.linearDamping * timeScale);
+            motion.SetAngularDamping(state.angularDamping * timeScale);
+        });
     }
 
     m_stasisMap[bodyId] = state;
@@ -87,7 +125,7 @@ void StasisSystem::releaseStasis(uint32_t bodyId)
         return;
     }
 
-    if (m_physicsWorld)
+    if (m_physicsWorld && m_physicsWorld->isInitialized())
     {
         JPH::BodyInterface& bodyInterface = m_physicsWorld->getBodyInterface();
         JPH::BodyID joltId(bodyId);
@@ -96,20 +134,23 @@ void StasisSystem::releaseStasis(uint32_t bodyId)
         {
             const StasisState& state = it->second;
 
-            if (state.timeScale < 0.001f)
+            if (state.madeStatic)
             {
-                // A frozen body did not move: give back its original velocities.
-                bodyInterface.SetLinearVelocity(
-                    joltId,
-                    JPH::Vec3(state.linearVelocity.x,
-                               state.linearVelocity.y,
-                               state.linearVelocity.z));
-                bodyInterface.SetAngularVelocity(
-                    joltId,
-                    JPH::Vec3(state.angularVelocity.x,
-                               state.angularVelocity.y,
-                               state.angularVelocity.z));
-                bodyInterface.ActivateBody(joltId);
+                // A motion type set by something else meanwhile stays, and
+                // the body is then no longer ours to move.
+                if (bodyInterface.GetMotionType(joltId) == JPH::EMotionType::Static)
+                {
+                    bodyInterface.SetMotionType(joltId, JPH::EMotionType::Dynamic,
+                                                JPH::EActivation::Activate);
+                    bodyInterface.SetLinearAndAngularVelocity(
+                        joltId,
+                        JPH::Vec3(state.linearVelocity.x,
+                                  state.linearVelocity.y,
+                                  state.linearVelocity.z),
+                        JPH::Vec3(state.angularVelocity.x,
+                                  state.angularVelocity.y,
+                                  state.angularVelocity.z));
+                }
             }
             else if (state.slowsMotion)
             {
@@ -120,13 +161,27 @@ void StasisSystem::releaseStasis(uint32_t bodyId)
                     joltId, bodyInterface.GetLinearVelocity(joltId) * speedUp);
                 bodyInterface.SetAngularVelocity(
                     joltId, bodyInterface.GetAngularVelocity(joltId) * speedUp);
-                // Put the gravity factor back only if it is still the one
-                // stasis set; something that changed it meanwhile keeps its own.
+                // Put the gravity factor and damping back only where they are
+                // still what stasis set; something that changed one meanwhile
+                // keeps its own.
                 if (bodyInterface.GetGravityFactor(joltId)
                     == state.gravityFactor * state.timeScale * state.timeScale)
                 {
                     bodyInterface.SetGravityFactor(joltId, state.gravityFactor);
                 }
+                withMovingBody(*m_physicsWorld, joltId, [&](JPH::Body& body)
+                {
+                    body.SetAllowSleeping(state.allowSleeping);
+                    JPH::MotionProperties& motion = *body.GetMotionProperties();
+                    if (motion.GetLinearDamping() == state.linearDamping * state.timeScale)
+                    {
+                        motion.SetLinearDamping(state.linearDamping);
+                    }
+                    if (motion.GetAngularDamping() == state.angularDamping * state.timeScale)
+                    {
+                        motion.SetAngularDamping(state.angularDamping);
+                    }
+                });
             }
         }
     }
@@ -161,7 +216,7 @@ float StasisSystem::getRemainingDuration(uint32_t bodyId) const
 
 void StasisSystem::update(float deltaTime)
 {
-    if (!m_physicsWorld || m_stasisMap.empty())
+    if (m_stasisMap.empty() || !m_physicsWorld || !m_physicsWorld->isInitialized())
     {
         return;
     }
@@ -171,31 +226,26 @@ void StasisSystem::update(float deltaTime)
     // Collect expired body IDs to avoid iterator invalidation during release
     std::vector<uint32_t> expired;
 
-    for (auto& [bodyId, state] : m_stasisMap)
+    for (auto it = m_stasisMap.begin(); it != m_stasisMap.end();)
     {
-        // Check for timed expiration
+        const uint32_t bodyId = it->first;
+        const JPH::BodyID joltId(bodyId);
+        if (!bodyInterface.IsAdded(joltId))
+        {
+            it = m_stasisMap.erase(it);  // destroyed during stasis
+            continue;
+        }
+        StasisState& state = it->second;
+        ++it;
+
+        // Only the time runs on here: what holds or slows a body was set
+        // when its stasis began.
         if (state.duration > 0.0f)
         {
             state.elapsed += deltaTime;
             if (state.elapsed >= state.duration)
             {
                 expired.push_back(bodyId);
-                continue;
-            }
-        }
-
-        // A slowed body needs nothing per frame: its scaled speed and gravity
-        // were set on entry.
-        if (state.timeScale < 0.001f)
-        {
-            // A fully frozen body was put to sleep when stasis began. A
-            // contact or an impulse wakes it; put it back.
-            JPH::BodyID joltId(bodyId);
-            if (bodyInterface.IsAdded(joltId) && bodyInterface.IsActive(joltId))
-            {
-                bodyInterface.SetLinearVelocity(joltId, JPH::Vec3::sZero());
-                bodyInterface.SetAngularVelocity(joltId, JPH::Vec3::sZero());
-                bodyInterface.DeactivateBody(joltId);
             }
         }
     }

@@ -473,6 +473,51 @@ TEST(RigidBody, KinematicMirroredEntityKeepsItsXAndYAxes)
     world.shutdown();
 }
 
+// Writing a dynamic body's pose back must not turn a mirrored object round: a
+// negative X or Y scale gives the body a half turn the entity does not have.
+TEST(RigidBody, SyncKeepsAMirroredObjectAsItWas)
+{
+    for (const bool withMirroredParent : {false, true})
+    {
+        for (const glm::vec3& scale :
+             {glm::vec3(1.0f, 2.0f, 3.0f), glm::vec3(-1.0f, 2.0f, 3.0f), glm::vec3(1.0f, -2.0f, 3.0f),
+              glm::vec3(1.0f, 2.0f, -3.0f), glm::vec3(-1.0f, -2.0f, 3.0f)})
+        {
+            SCOPED_TRACE(::testing::Message() << (withMirroredParent ? "child, " : "root, ")
+                                              << scale.x << " " << scale.y << " " << scale.z);
+            PhysicsWorld world;
+            ASSERT_TRUE(world.initialize());
+            Entity root("Root");
+            Entity* object = &root;
+            if (withMirroredParent)
+            {
+                root.transform.scale = glm::vec3(-2.0f, 2.0f, 2.0f);
+                root.transform.rotation = glm::vec3(0.0f, 40.0f, 0.0f);
+                object = root.addChild(std::make_unique<Entity>("Child"));
+            }
+            object->transform.scale = scale;
+            object->transform.rotation = glm::vec3(20.0f, 30.0f, -40.0f);
+            root.update(0.0f);
+            const glm::mat3 built(object->getWorldMatrix());
+
+            auto* rb = addBox(*object, BodyMotionType::DYNAMIC);
+            rb->createBody(world);
+            for (int i = 0; i < 3; ++i)
+            {
+                root.update(0.0f);  // no physics step: the body has not moved
+            }
+            expectMat3Near(glm::mat3(object->getWorldMatrix()), built);
+
+            // The Inspector's rotation and scale describe the same pose.
+            Transform shown = object->transform;
+            shown.clearMatrixOverride();
+            expectMat3Near(glm::mat3(shown.getLocalMatrix()),
+                           glm::mat3(object->transform.getLocalMatrix()));
+            world.shutdown();
+        }
+    }
+}
+
 // A non-uniformly scaled parent with a rotated child shears the child's
 // world basis. The body keeps the world X axis and the X-Y plane.
 TEST(RigidBody, KinematicShearedChildKeepsItsWorldXAxis)

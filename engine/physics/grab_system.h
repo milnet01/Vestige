@@ -33,6 +33,8 @@ public:
     GrabSystem& operator=(const GrabSystem&) = delete;
 
     /// @brief Per-frame update: moves held object, updates look-at detection.
+    /// Lets go of the held object when it is gone, its body was rebuilt, or it
+    /// is stuck farther than maxLookDistance from the camera.
     /// @param world The physics world.
     /// @param camera The player camera (for ray origin and direction).
     /// @param scene The current scene (for entity lookup).
@@ -53,6 +55,10 @@ public:
     void throwObject(PhysicsWorld& world, const glm::vec3& direction,
                      float forceMultiplier = 1.0f);
 
+    /// @brief Lets go and forgets the scene. Call before the scene unloads or
+    ///        play stops; the next update starts afresh.
+    void reset();
+
     /// @brief Returns true if currently holding an object.
     bool isHolding() const { return m_holding; }
 
@@ -65,8 +71,15 @@ public:
     /// @brief Returns the distance to the looked-at entity.
     float getLookAtDistance() const { return m_lookAtDistance; }
 
-    /// @brief The type and reach part of canGrab: a GRAB interactable within
-    /// its own grab distance.
+    /// @brief The entity whose body the last update's look ray hit, whether
+    ///        or not it can be grabbed; nullptr for none, and while holding.
+    Entity* getRayHitEntity() const { return findEntity(m_rayHitEntityId); }
+
+    /// @brief The held object's body, or an invalid id when holding nothing.
+    JPH::BodyID getHeldBodyId() const { return m_heldBodyId; }
+
+    /// @brief The type and reach part of canGrab: an enabled GRAB interactable
+    /// within its own grab distance.
     static bool canGrab(const InteractableComponent& interactable, float distance);
 
     /// @brief The one rule for "this object can be grabbed from here": the
@@ -78,9 +91,23 @@ public:
                         const RigidBody& body);
 
     /// @brief Maximum ray distance for look-at detection.
-    float maxLookDistance = 5.0f;
+    float maxLookDistance = InteractableComponent::MAX_REACH;
 
 private:
+    /// @brief The entity a look ray from the camera hits, or null. The player
+    ///        has no body in the world, so the ray never hits the player.
+    /// @param outDistance Metres from the camera to the hit.
+    /// @param outBodyId The body hit.
+    Entity* castLookRay(const PhysicsWorld& world, const Camera& camera, Scene& scene,
+                        float& outDistance, JPH::BodyID& outBodyId) const;
+
+    /// @brief True while the held entity still has the body that was grabbed
+    ///        and the hold constraint exists, within reach of the camera.
+    bool isHoldIntact(const PhysicsWorld& world, const Camera& camera) const;
+
+    /// @brief Clears the highlight and forgets what was looked at.
+    void clearLookAt();
+
     /// @brief Updates the look-at detection raycast.
     void updateLookAt(PhysicsWorld& world, const Camera& camera, Scene& scene);
 
@@ -113,11 +140,13 @@ private:
     JPH::BodyID m_heldBodyId;
     JPH::BodyID m_holderBodyId;        ///< Invisible kinematic body at hold position
     ConstraintHandle m_holdConstraint;
+    glm::vec3 m_grabPointLocal{0.0f};  ///< Where it was grabbed, in the held body's space.
     float m_holdDistance = 1.5f;        ///< Cached from InteractableComponent
     float m_throwForce = 10.0f;        ///< Cached from InteractableComponent
 
     // Look-at state
     uint32_t m_lookedAtEntityId = 0;
+    uint32_t m_rayHitEntityId = 0;
     float m_lookAtDistance = 0.0f;
 };
 

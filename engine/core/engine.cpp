@@ -4,6 +4,7 @@
 /// @file engine.cpp
 /// @brief Engine implementation — main loop and subsystem orchestration.
 #include "core/engine.h"
+#include "core/demo_breakables.h"
 #include "physics/physics_scene_sync.h"
 #include "core/system_events.h"
 #include "utils/path_sandbox.h"
@@ -12,6 +13,8 @@
 #include "update/update_installer.h"
 #include "update/update_version.h"
 #include "core/engine_paths.h"
+#include "core/demo_interaction.h"
+#include "core/demo_talking_head.h"
 #include "core/logger.h"
 #include "core/stop_signal.h"
 #include "physics/cloth_component.h"
@@ -24,8 +27,10 @@
 #include "systems/cloth_system.h"
 #include "systems/destruction_system.h"
 #include "systems/character_system.h"
+#include "systems/facial_animation_system.h"
 #include "systems/footstep_system.h"
 #include "systems/impact_audio_system.h"
+#include "systems/interaction_system.h"
 #include "systems/lighting_system.h"
 #include "systems/audio_occlusion_system.h"
 #include "systems/reverb_system.h"
@@ -279,6 +284,7 @@ bool Engine::initialize(const EngineConfig& config)
         {
             m_resourceManager->setSandboxRoots(assetRoots);
             CubeLoader::setSandboxRoots(assetRoots);
+            LipSyncPlayer::setSandboxRoots(assetRoots);
             m_sandboxRoots = assetRoots;  // AudioEngine is wired once AudioSystem exists
         }
     }
@@ -416,6 +422,10 @@ bool Engine::initialize(const EngineConfig& config)
     }
     audioSys->getAudioEngine().setAssetRoot(config.assetPath);
 
+    // 3D_E-1249, 3D_E-1250: faces. Same PostCamera phase, registered AFTER
+    // AudioSystem so lip sync reads where each sound is in this frame.
+    m_systemRegistry.registerSystem<FacialAnimationSystem>();
+
     m_musicPlayer = std::make_unique<AudioMusicPlayer>(audioSys->getAudioEngine());
     m_systemRegistry.registerSystem<MusicSystem>(*m_musicPlayer);
 
@@ -430,6 +440,9 @@ bool Engine::initialize(const EngineConfig& config)
     // AudioSystem's engine — no per-frame work, so registration order is
     // irrelevant here (all systems registered before initializeAll()).
     m_systemRegistry.registerSystem<ImpactAudioSystem>();
+
+    // 3D_E-1252, 3D_E-1253: grab, throw and freeze, from the player's input.
+    m_systemRegistry.registerSystem<InteractionSystem>();
 
     auto* uiSys = m_systemRegistry.registerSystem<UISystem>();
     m_systemRegistry.registerSystem<NavigationSystem>();
@@ -607,62 +620,22 @@ bool Engine::initialize(const EngineConfig& config)
         // in a focused follow-on (sinks need live refs to the
         // renderer / mixer / ui system / input map, some of which
         // finish construction later in this function).
-        // Pre-register a small demo set of input actions that
-        // mirror the engine's hardcoded F-key shortcuts. Gives the
-        // Settings editor's Controls tab something to bind against
+        // Give the Settings editor's Controls tab something to bind against
         // without a game project. Projects that build on Vestige
         // can add, override, or clear these before their first
         // Settings apply.
-        {
-            auto addActionIn = [this](const std::string& category,
-                                      const std::string& id,
-                                      const std::string& label,
-                                      InputBinding primary)
-            {
-                InputAction a;
-                a.id       = id;
-                a.label    = label;
-                a.category = category;
-                a.primary  = primary;
-                m_inputActionMap.addAction(a);
-            };
-            auto addAction = [&addActionIn](const std::string& id,
-                                            const std::string& label,
-                                            InputBinding primary)
-            {
-                addActionIn("Demo", id, label, primary);
-            };
-            // I1 — default bindings stored as scancodes so they survive
-            // a layout switch (QWERTY → AZERTY etc.). glfwGetKeyScancode
-            // is safe here because the engine is past glfwInit + window
-            // creation by the time this runs.
-            auto kbScan = [](int glfwKey) {
-                return InputBinding::scancode(glfwGetKeyScancode(glfwKey));
-            };
-            // 3D_E-0628b — the movement verbs FirstPersonController reads.
-            // These must exist for a rebind to mean anything: before this,
-            // the map held only the four F-key demo actions, so the
-            // controller had nothing to poll through and fell back to
-            // hardcoded WASD. Registered first so they head the Controls
-            // tab, which lists actions in insertion order.
-            addActionIn("Movement", MovementActions::Forward,  "Move forward",  kbScan(GLFW_KEY_W));
-            addActionIn("Movement", MovementActions::Backward, "Move backward", kbScan(GLFW_KEY_S));
-            addActionIn("Movement", MovementActions::Left,     "Move left",     kbScan(GLFW_KEY_A));
-            addActionIn("Movement", MovementActions::Right,    "Move right",    kbScan(GLFW_KEY_D));
-            addActionIn("Movement", MovementActions::Up,       "Move up / jump", kbScan(GLFW_KEY_SPACE));
-            addActionIn("Movement", MovementActions::Down,     "Move down / crouch",
-                        kbScan(GLFW_KEY_LEFT_SHIFT));
-            addActionIn("Movement", MovementActions::Sprint,   "Sprint",        kbScan(GLFW_KEY_LEFT_CONTROL));
-
-            for (const EngineHotkey& hotkey : kEngineHotkeys)
-            {
-                addAction(hotkey.id, hotkey.label, kbScan(hotkey.defaultKey));
-            }
-        }
+        addDefaultInputActions(m_inputActionMap);
 
         // Apply persisted keybindings from Settings (if any) on top
         // of the freshly-registered defaults.
         applyInputBindings(m_settings.controls.bindings, m_inputActionMap);
+
+        // The player acts on objects only while they control the movement
+        // controller: not in a menu, nor in the editor's Edit mode.
+        m_systemRegistry.getSystem<InteractionSystem>()->setPlayer(
+            {m_camera.get(), &m_inputActionMap,
+             [this](const InputBinding& b) { return m_inputManager->isBindingDown(b); },
+             [this]() { return m_controller->isEnabled(); }});
 
         // Slice 13.5d: concrete apply-sink instances wrapping live
         // subsystems. Each forwarder is trivial (no state, just a
@@ -1535,10 +1508,41 @@ bool Engine::initialize(const EngineConfig& config)
 
     m_isRunning = true;
     Logger::info("Engine initialized successfully");
-    Logger::info("Controls: Escape=toggle editor/play, WASD=move (play mode), Mouse=look (play mode), E=interact, F1=wireframe, F2=tonemapper, F3=HDR debug, F4=POM, F5=bloom, F6=SSAO, F7=AA mode (None/MSAA/TAA/SMAA/FXAA), F8=color grading, F9=CSM debug, F10=auto-exposure, F11=diagnostic capture, V=frame cap cycle, P=toggle physics controller, G=walk/fly, Ctrl+Q=quit");
+    Logger::info("Controls: Escape=toggle editor/play, WASD=move (play mode), Mouse=look (play mode), E=interact, R=grab/drop, T=throw, X=freeze, F1=wireframe, F2=tonemapper, F3=HDR debug, F4=POM, F5=bloom, F6=SSAO, F7=AA mode (None/MSAA/TAA/SMAA/FXAA), F8=color grading, F9=CSM debug, F10=auto-exposure, F11=diagnostic capture, V=frame cap cycle, P=toggle physics controller, G=walk/fly, Ctrl+Q=quit");
     Logger::info("Editor camera: Alt+LMB=orbit, MMB=pan, Scroll=zoom, F=focus, Numpad 1/3/7=front/right/top");
-    Logger::info("Gamepad: Left stick=move, Right stick=look, LB=sprint, Triggers=up/down");
+    Logger::info("Gamepad: Left stick=move, Right stick=look, LB=sprint, Triggers=up/down, X=grab/drop, RB=throw, Y=freeze");
     return true;
+}
+
+void Engine::addDefaultInputActions(InputActionMap& map)
+{
+    // Stored as scancodes so they survive a layout switch (QWERTY to AZERTY).
+    const auto add = [&map](const char* category, const char* id, const char* label, int key)
+    {
+        InputAction action;
+        action.id = id;
+        action.label = label;
+        action.category = category;
+        action.primary = InputBinding::scancode(glfwGetKeyScancode(key));
+        map.addAction(action);
+    };
+    // The verbs FirstPersonController reads (3D_E-0628b): a verb missing here
+    // is a key that does nothing. First, so they head the Controls tab, which
+    // lists actions in insertion order.
+    add("Movement", MovementActions::Forward,  "Move forward",       GLFW_KEY_W);
+    add("Movement", MovementActions::Backward, "Move backward",      GLFW_KEY_S);
+    add("Movement", MovementActions::Left,     "Move left",          GLFW_KEY_A);
+    add("Movement", MovementActions::Right,    "Move right",         GLFW_KEY_D);
+    add("Movement", MovementActions::Up,       "Move up / jump",     GLFW_KEY_SPACE);
+    add("Movement", MovementActions::Down,     "Move down / crouch", GLFW_KEY_LEFT_SHIFT);
+    add("Movement", MovementActions::Sprint,   "Sprint",             GLFW_KEY_LEFT_CONTROL);
+
+    addInteractionActions(map);
+
+    for (const EngineHotkey& hotkey : kEngineHotkeys)
+    {
+        add("Demo", hotkey.id, hotkey.label, hotkey.defaultKey);
+    }
 }
 
 void Engine::runEngineHotkey(const std::string& actionId)
@@ -2090,17 +2094,9 @@ void Engine::run()
                                            [this]() { return m_terrain->getSplatTotals(); });
             }
 
-            // Opening another scene, or adding, moving or deleting a blocking
-            // prop, changes the static boxes; rebuild once the edit settles
-            // (3D_E-0796).
             if (Scene* scene = m_sceneManager->getActiveScene())
             {
-                gatherStaticColliders(*scene, m_colliders, m_colliderTags);
-                m_staticBodies.update(m_physicsWorld, m_colliders, m_colliderTags);
-
-                // Rigid bodies and joints added in the editor get their Jolt
-                // bodies and constraints here (3D_E-1054).
-                PhysicsSceneSync::step(*scene, m_physicsWorld);
+                syncPhysicsToScene(*scene);
             }
 
             // Pre-compute look + velocity once per frame for the
@@ -2188,7 +2184,8 @@ void Engine::run()
             }
             else if (activeScene)
             {
-                activeScene->collectColliders(m_colliders);
+                m_systemRegistry.getSystem<InteractionSystem>()->collectPlayerColliders(
+                    *activeScene, m_controller->getPlayerBounds(), m_colliders);
             }
             else
             {
@@ -3032,6 +3029,20 @@ void Engine::gatherStaticColliders(const Scene& scene, std::vector<AABB>& collid
         m_foliageManager->appendTreeTrunkColliders(colliders, tags, kTreeTrunkRadius,
                                                    kTreeTrunkHeight);
     }
+}
+
+void Engine::syncPhysicsToScene(Scene& scene)
+{
+    // Rigid bodies and joints added in the editor get their Jolt bodies and
+    // constraints here (3D_E-1054). Before the boxes are gathered, which
+    // leaves out the entities that have a moving body.
+    PhysicsSceneSync::step(scene, m_physicsWorld, &m_staticBodies);
+
+    // Opening another scene, or adding, moving or deleting a blocking prop,
+    // changes the static boxes; they are rebuilt once the edit settles
+    // (3D_E-0796).
+    gatherStaticColliders(scene, m_colliders, m_colliderTags);
+    m_staticBodies.update(m_physicsWorld, m_colliders, m_colliderTags);
 }
 
 void Engine::createPhysicsStaticBodies()
@@ -4422,6 +4433,9 @@ void Engine::setupMaterialDemoScene()
         wCfg.normalStrength = 0.8f;
     }
 
+    addInteractionDemo(*scene, *m_resourceManager);
+    addTalkingHeadDemo(*scene, *m_resourceManager);
+
     // --- Demo foliage (10K grass instances around the ground plane) ---
     {
         FoliageTypeConfig grassConfig;
@@ -4455,6 +4469,8 @@ void Engine::setupMaterialDemoScene()
             {{-4.5f, 0.0f,  4.0f}, 0.8f},   // Wedge
             {{ 5.0f, 0.0f, -3.0f}, 2.0f},   // glTF model
             {{ 5.0f, 0.0f,  4.0f}, 6.0f},   // Hill basin + water
+            {{-10.2f, 0.0f, -9.8f}, 3.4f},  // Grab, throw and freeze station
+            {{10.0f, 0.0f, -9.0f}, 1.6f},   // Talking head
         };
         for (const auto& ex : exclusions)
         {
@@ -4464,6 +4480,8 @@ void Engine::setupMaterialDemoScene()
         Logger::info("Demo foliage: " + std::to_string(m_foliageManager->getTotalFoliageCount())
                      + " grass instances across " + std::to_string(m_foliageManager->getChunkCount()) + " chunks");
     }
+
+    addBreakablesDemo(*scene, *m_resourceManager, *m_foliageManager);
 
     // Initial scene update to compute world matrices
     scene->update(0.0f);

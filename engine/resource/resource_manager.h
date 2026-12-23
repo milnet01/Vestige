@@ -94,7 +94,8 @@ public:
 
     // --- Reverse lookup (for serialization) ---
 
-    /// @brief Finds the cache key for a mesh (e.g. "__builtin_cube" or file path).
+    /// @brief Finds the cache key for a mesh: a builtin name ("__builtin_cube"),
+    ///        a file path, or "models/fox.glb#2" for the third mesh of a model.
     /// @return The key string, or empty if the mesh is not in the cache.
     std::string findMeshKey(const std::shared_ptr<Mesh>& mesh) const;
 
@@ -192,6 +193,18 @@ private:
     /// @brief The file a root-relative cache key names: root / key, or the key
     ///        unchanged when it is absolute or no asset root is set.
     std::string openPathFor(const std::string& key) const;
+
+    /// @brief Between a model's path and a mesh's index in a model mesh key.
+    static constexpr char MODEL_MESH_SEPARATOR = '#';
+
+    /// @brief Where the '#' of a "path#index" model mesh key is, or npos when
+    ///        @a key is not one: a plain file's own name may hold a '#'.
+    static size_t modelMeshSeparator(const std::string& key);
+
+    /// @brief The mesh a "path#index" key names, loading the model if needed.
+    /// @param separator Position of the '#' in @a key.
+    /// @return nullptr when the model does not load or has no such mesh.
+    std::shared_ptr<Mesh> getModelMesh(const std::string& key, size_t separator);
 
     // LRU helpers live in `resource/lru_cache.h` so they can be unit-
     // tested against a non-GL value type.

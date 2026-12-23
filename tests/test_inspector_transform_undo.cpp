@@ -15,11 +15,14 @@
 #include "editor/command_history.h"
 #include "editor/panels/inspector_panel.h"
 #include "editor/selection.h"
+#include "physics/breakable_component.h"
 #include "renderer/material.h"
 #include "resource/resource_manager.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 #include "scene/pressure_plate_component.h"
+#include "scene/interactable_component.h"
+#include "scene/freezable_component.h"
 #include "scene/scene.h"
 
 #include <imgui.h>
@@ -319,6 +322,38 @@ TEST_F(InspectorSectionUndoTest, PressurePlateDragIsOneUndoStep_1076)
     EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
 }
 
+// 3D_E-1252, 3D_E-1253: both sections are drawn and record their edits.
+TEST_F(InspectorSectionUndoTest, InteractableAndFreezableDragsAreUndoSteps)
+{
+    m_windowHeight = 470.0f;
+    auto* interactable = m_entity->addComponent<InteractableComponent>();
+    auto* freezable = m_entity->addComponent<FreezableComponent>();
+    const auto checkDrag = [this](const char* label, const float& value)
+    {
+        const float before = value;
+        frame();
+        const auto field = locateAnywhere(itemId(label));
+        ASSERT_TRUE(field.has_value()) << label << " not found";
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMousePosEvent(field->x, field->y); frame();
+        io.AddMouseButtonEvent(0, true); frame();
+        for (int i = 1; i <= 10; ++i)
+        {
+            io.AddMousePosEvent(field->x + 4.0f * static_cast<float>(i), field->y);
+            frame();
+        }
+        io.AddMouseButtonEvent(0, false); frame();
+        idle(3);
+        ASSERT_NE(value, before) << label << ": the drag changed nothing";
+        ASSERT_TRUE(m_history.canUndo()) << label << ": the drag was not recorded";
+        m_history.undo();
+        EXPECT_FLOAT_EQ(value, before) << label;
+        EXPECT_FALSE(m_history.canUndo()) << label << ": more than one step recorded";
+    };
+    checkDrag("Throw Impulse", interactable->throwForce);
+    checkDrag("Freeze Duration", freezable->duration);
+}
+
 TEST_F(InspectorSectionUndoTest, MeshRendererCheckboxIsUndoable_1076)
 {
     m_windowHeight = 470.0f;
@@ -333,6 +368,23 @@ TEST_F(InspectorSectionUndoTest, MeshRendererCheckboxIsUndoable_1076)
     ASSERT_TRUE(m_history.canUndo()) << "the checkbox was not recorded";
     m_history.undo();
     EXPECT_EQ(mr->castsShadow(), casts);
+}
+
+// 3D_E-1255: the Breakable section is there, and its edits can be undone.
+TEST_F(InspectorSectionUndoTest, BreakableInsideMaterialIsUndoable_1255)
+{
+    m_windowHeight = 470.0f;
+    auto* breakable = m_entity->addComponent<BreakableComponent>();
+    frame();
+    const auto box = locateAnywhere(itemId("Different material inside"));
+    ASSERT_TRUE(box.has_value()) << "the Breakable section is not drawn";
+
+    click(*box);
+    ASSERT_NE(breakable->insideMaterial, nullptr);
+    ASSERT_TRUE(m_history.canUndo()) << "the checkbox was not recorded";
+    m_history.undo();
+    EXPECT_EQ(breakable->insideMaterial, nullptr);
+    EXPECT_FALSE(m_history.canUndo()) << "more than one step recorded";
 }
 
 }  // namespace Vestige::Test

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,9 @@ enum class Emotion : uint8_t
 
 /// @brief Returns the display name for an Emotion.
 const char* emotionName(Emotion emotion);
+
+/// @brief The Emotion with this display name ("Happy"); nullopt for any other text.
+std::optional<Emotion> emotionFromName(const std::string& name);
 
 /// @brief A single blend shape entry in an emotion preset.
 struct EmotionEntry

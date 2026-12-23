@@ -11,7 +11,7 @@
 #include "editor/widgets/animation_curve.h"
 #include "editor/widgets/color_gradient.h"
 #include "environment/spline_path.h"
-#include "experimental/animation/lip_sync.h"
+#include "animation/lip_sync.h"
 #include "formula/expression.h"
 #include "formula/formula.h"
 #include "formula/formula_preset.h"

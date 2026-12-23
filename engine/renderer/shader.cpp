@@ -215,6 +215,11 @@ void Shader::setVec4(std::string_view name, const glm::vec4& value) const
     glUniform4fv(getUniformLocation(name), 1, glm::value_ptr(value));
 }
 
+void Shader::setVec4Array(std::string_view name, const glm::vec4* values, int count) const
+{
+    glUniform4fv(getUniformLocation(name), count, glm::value_ptr(values[0]));
+}
+
 void Shader::setMat3(std::string_view name, const glm::mat3& value) const
 {
     glUniformMatrix3fv(getUniformLocation(name), 1, GL_FALSE, glm::value_ptr(value));

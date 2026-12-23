@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_lip_sync_player.cpp
-/// @brief Unit tests for LipSyncPlayer track loading, playback, amplitude mode, and clone.
-#include "experimental/animation/lip_sync.h"
-#include "experimental/animation/facial_animation.h"
-#include "experimental/animation/facial_presets.h"
+/// @brief Unit tests for LipSyncPlayer track loading, playback, amplitude mode and expression cues.
+#include "animation/lip_sync.h"
+#include "animation/facial_animation.h"
+#include "animation/facial_presets.h"
 #include "animation/skeleton_animator.h"
-#include "experimental/animation/viseme_map.h"
+#include "animation/viseme_map.h"
 #include "alloc_counter.h"
 
 #include <gtest/gtest.h>
@@ -564,28 +564,27 @@ TEST_F(LipSyncAmplitudeTest, AnalyzerAccessible)
     EXPECT_FLOAT_EQ(analyzer.getRMS(), 0.0f);  // No samples fed yet
 }
 
-TEST(LipSyncCloneTest, ClonePreservesTrack)
+TEST(LipSyncExpressionCues, HoldUntilTheNextAndEndWithTheTrack_1250)
 {
-    LipSyncPlayer original;
-    original.loadTrackFromString(R"({
-        "mouthCues": [
-            {"start": 0.0, "end": 1.0, "value": "D"}
-        ]
-    })");
-    original.setSmoothing(0.5f);
-    original.setLooping(true);
+    LipSyncPlayer player;
+    ASSERT_TRUE(player.loadTrackFromString(R"({
+        "mouthCues": [{"start": 0.0, "end": 3.0, "value": "D"}],
+        "expressionCues": [{"start": 2.0, "value": "Sad"}, {"start": 1.0, "value": "Happy"}]
+    })"));
+    const auto at = [&player](float time)
+    {
+        player.setTime(time);
+        return player.trackExpression();
+    };
+    EXPECT_FALSE(at(0.5f).has_value());
+    EXPECT_EQ(at(1.5f), Emotion::HAPPY);
+    EXPECT_EQ(at(2.5f), Emotion::SAD);
+    EXPECT_FALSE(at(3.0f).has_value());
 
-    auto cloned = original.clone();
-    auto* clonedPlayer = dynamic_cast<LipSyncPlayer*>(cloned.get());
-    ASSERT_NE(clonedPlayer, nullptr);
-
-    EXPECT_NE(clonedPlayer->getTrack(), nullptr);
-    EXPECT_EQ(clonedPlayer->getTrack()->cues.size(), 1u);
-    EXPECT_FLOAT_EQ(clonedPlayer->getSmoothing(), 0.5f);
-    EXPECT_TRUE(clonedPlayer->isLooping());
-
-    // Playback state should NOT be cloned
-    EXPECT_EQ(clonedPlayer->getState(), LipSyncState::STOPPED);
+    EXPECT_FALSE(player.loadTrackFromString(R"({
+        "mouthCues": [], "expressionCues": [{"start": 0.0, "value": "Smug"}]
+    })")) << "an unknown expression must be reported, not ignored";
+    EXPECT_FALSE(player.loadTrackFromString(R"({"mouthCues": [], "expressionCues": [7]})"));
 }
 
 // 3D_E-0874 — the mouth closes the same share of the gap to its target in

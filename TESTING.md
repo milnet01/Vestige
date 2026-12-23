@@ -89,7 +89,7 @@ flickers, low frame rate, misaligned text, controls that don't work:
 
 1. **Launch** — does the editor window open? Does the demo scene render?
 2. **Move around** (press **Esc** to enter play mode) — WASD + mouse
-   look, Shift to sprint, Esc again to return to editor.
+   look, left Ctrl to sprint, Esc again to return to editor.
 3. **Fullscreen toggle** — press **F12**. Then press it again to go back.
 4. **Frame counter** — press **F10**. Does the overlay show ≥60 FPS?
 5. **Screenshot** — press **F11**. Does `~/Pictures/Screenshots/` (Linux)

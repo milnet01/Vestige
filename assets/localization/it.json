@@ -102,6 +102,11 @@
   "ui.slider.percent": "{value} %",
   "ui.prompt.interact": "Premi [{key}] per {action}",
   "ui.prompt.verb.use": "usare",
+  "ui.prompt.verb.grab": "prendere",
+  "ui.prompt.verb.drop": "lasciare",
+  "ui.prompt.verb.throw": "lanciare",
+  "ui.prompt.verb.freeze": "congelare",
+  "ui.prompt.verb.unfreeze": "scongelare",
   "subtitle.speaker_line": "{speaker}: {text}",
   "subtitle.sound_cue": "[{text}]"
 }

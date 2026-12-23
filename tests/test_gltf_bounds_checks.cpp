@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 #include "utils/gltf_loader.h"
+#include "resource/model.h"
 #include "resource/resource_manager.h"
 
 #include <filesystem>
@@ -470,6 +471,99 @@ TEST_F(GltfIndexRangeTest, ModelPastTheIndexBudgetIsRefused)
     EXPECT_EQ(GltfLoader::load(m_path.string(), rm, limits), nullptr);
     limits.maxTotalIndices = 9;
     EXPECT_NE(GltfLoader::load(m_path.string(), rm, limits), nullptr);
+}
+
+// A triangle with @p targetCount morph targets, all naming one accessor that has
+// no data of its own but the moved vertices in @p sparse. The buffer holds the
+// positions (36 bytes), the indices 0 1 2 (6), at 44 the byte 2 and at 48 the
+// vector (0.5, 0, 0).
+static std::string gltfTriangleWithSparseMorph(size_t targetCount, const std::string& sparse)
+{
+    std::string targets;
+    for (size_t i = 0; i < targetCount; ++i)
+    {
+        targets += (i == 0 ? "" : ",") + std::string(R"({"POSITION": 2})");
+    }
+    return R"({
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": 60, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIAAAACAAAAAAAAPwAAAAAAAAAA"}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                        {"buffer": 0, "byteOffset": 36, "byteLength": 6},
+                        {"buffer": 0, "byteOffset": 44, "byteLength": 1},
+                        {"buffer": 0, "byteOffset": 48, "byteLength": 12}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 3},
+                      {"bufferView": 1, "componentType": 5123, "type": "SCALAR", "count": 3},
+                      {"componentType": 5126, "type": "VEC3", "count": 3, "sparse": )" + sparse + R"(}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1,
+                                    "targets": [)" + targets + R"(]}]}],
+        "nodes": [{"mesh": 0}],
+        "scenes": [{"nodes": [0]}],
+        "scene": 0
+    })";
+}
+
+static const char* const kGoodSparse = R"({"count": 1,
+    "indices": {"bufferView": 2, "componentType": 5121}, "values": {"bufferView": 3}})";
+
+TEST_F(GltfIndexRangeTest, MorphTargetsPastWhatAMeshKeepsAreNotRead)
+{
+    std::ofstream{m_path} << gltfTriangleWithSparseMorph(70, kGoodSparse);
+    ResourceManager rm;
+    const auto model = GltfLoader::load(m_path.string(), rm);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_primitives.size(), 1u);
+    const MorphTargetData& morphs = model->m_primitives[0].morphTargets;
+    ASSERT_EQ(morphs.targets.size(), static_cast<size_t>(Mesh::MAX_MORPH_TARGETS));
+    ASSERT_EQ(morphs.targets[63].positionDeltas.size(), 3u);
+    EXPECT_EQ(morphs.targets[63].positionDeltas[2], glm::vec3(0.5f, 0.0f, 0.0f));
+}
+
+// Each target costs the file a few bytes, whatever its vertex count.
+TEST_F(GltfIndexRangeTest, MorphTargetsPastTheBudgetAreLeftOutAndTheMeshKept)
+{
+    std::ofstream{m_path} << gltfTriangleWithSparseMorph(2, kGoodSparse);
+    ResourceManager rm;
+    GltfLoadLimits limits;
+    limits.maxTotalMorphDeltas = 5;  // two targets of three vertices need six
+    auto model = GltfLoader::load(m_path.string(), rm, limits);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_primitives.size(), 1u);
+    EXPECT_TRUE(model->m_primitives[0].morphTargets.empty());
+    EXPECT_EQ(model->m_primitives[0].mesh->getMorphTargetCount(), 0);
+
+    limits.maxTotalMorphDeltas = 6;
+    model = GltfLoader::load(m_path.string(), rm, limits);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(model->m_primitives[0].morphTargets.targets.size(), 2u);
+}
+
+TEST_F(GltfIndexRangeTest, MalformedSparseMorphDataIsIgnored)
+{
+    const char* const kBad[] = {
+        // More moved vertices than the mesh has.
+        R"({"count": 4, "indices": {"bufferView": 0, "componentType": 5121}, "values": {"bufferView": 0}})",
+        // An index past the last vertex: byte 51 of the buffer is 0x3F.
+        R"({"count": 1, "indices": {"bufferView": 3, "byteOffset": 3, "componentType": 5121}, "values": {"bufferView": 3}})",
+        // Indices that are floats.
+        R"({"count": 1, "indices": {"bufferView": 2, "componentType": 5126}, "values": {"bufferView": 3}})",
+        // Values, then indices, that start past the end of the buffer.
+        R"({"count": 1, "indices": {"bufferView": 2, "componentType": 5121}, "values": {"bufferView": 3, "byteOffset": 9999}})",
+        R"({"count": 1, "indices": {"bufferView": 2, "byteOffset": 9999, "componentType": 5121}, "values": {"bufferView": 3}})",
+        // Buffer views that do not exist.
+        R"({"count": 1, "indices": {"bufferView": 99, "componentType": 5121}, "values": {"bufferView": 3}})",
+        R"({"count": 1, "indices": {"bufferView": 2, "componentType": 5121}, "values": {"bufferView": 99}})",
+    };
+    for (const char* sparse : kBad)
+    {
+        std::ofstream{m_path} << gltfTriangleWithSparseMorph(1, sparse);
+        ResourceManager rm;
+        const auto model = GltfLoader::load(m_path.string(), rm);
+        ASSERT_NE(model, nullptr) << sparse;
+        ASSERT_EQ(model->m_primitives.size(), 1u) << sparse;
+        const MorphTargetData& morphs = model->m_primitives[0].morphTargets;
+        ASSERT_EQ(morphs.targets.size(), 1u) << sparse;
+        EXPECT_TRUE(morphs.targets[0].positionDeltas.empty()) << sparse;
+    }
 }
 
 }  // namespace Vestige::GltfBoundsChecks::Test

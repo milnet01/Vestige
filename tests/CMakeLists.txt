@@ -203,6 +203,8 @@ add_executable(vestige_tests
     test_viseme_map.cpp
     test_audio_analyzer.cpp
     test_lip_sync_player.cpp
+    test_lip_sync_audio_feed.cpp
+    test_facial_animation_system.cpp
     test_bvh.cpp
     test_spatial_hash.cpp
     test_cloth_mesh_collider.cpp
@@ -227,9 +229,11 @@ add_executable(vestige_tests
     test_fracture.cpp
     test_dismemberment.cpp
     test_grab_system.cpp
+    test_interaction_system.cpp
     test_system_registry.cpp
     test_job_system.cpp
     test_domain_systems.cpp
+    test_destruction_system.cpp
     test_editor_viewers.cpp
     test_navigation_panel.cpp
     test_nav_mesh_query.cpp

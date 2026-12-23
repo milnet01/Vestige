@@ -19,6 +19,7 @@
 #include "scene/entity.h"
 #include "scene/light_component.h"
 #include "systems/audio_system.h"
+#include "systems/destruction_system.h"
 #include "systems/music_system.h"
 #include "audio/audio_music.h"
 #include "physics/rigid_body.h"
@@ -348,6 +349,35 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
                 if (auto* rb = e->getComponent<RigidBody>())
                 {
                     rb->addImpulse(impulse);
+                }
+            }
+            ctx.triggerOutput(node, "Then");
+        }
+    });
+
+    registry.registerNode({
+        "BreakObject",
+        "Break Object",
+        "Physics",
+        "Shatters an entity that has a Breakable component, however strong it is",
+        {
+            {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
+            {PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},
+            {PinKind::DATA, "impulse", ScriptDataType::VEC3, ScriptValue(glm::vec3(0.0f))},
+        },
+        {{PinKind::EXECUTION, "Then", ScriptDataType::BOOL, {}}},
+        "",
+        false, false,
+        [](ScriptContext& ctx, const ScriptNodeInstance& node)
+        {
+            const auto impulse = ctx.readInputAs<glm::vec3>(node, "impulse");
+            const Entity* e = readEntityInput(ctx, node, "entity");
+            if (e && ctx.engine() != nullptr)
+            {
+                if (auto* destruction =
+                        ctx.engine()->getSystemRegistry().getSystem<DestructionSystem>())
+                {
+                    destruction->breakEntity(e->getId(), e->getWorldPosition(), impulse);
                 }
             }
             ctx.triggerOutput(node, "Then");

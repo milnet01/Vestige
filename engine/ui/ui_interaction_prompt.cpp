@@ -8,6 +8,7 @@
 #include "ui/ui_world_projection.h"
 
 #include <algorithm>
+#include <string_view>
 
 namespace Vestige
 {
@@ -29,10 +30,20 @@ float UIInteractionPrompt::computeFadeAlpha(float distanceToCamera) const
     return std::clamp(1.0f - t, 0.0f, 1.0f);
 }
 
-std::string UIInteractionPrompt::composedText() const
+const std::string& UIInteractionPrompt::composedText() const
 {
-    return trf("ui.prompt.interact",
-               {{"key", keyLabel}, {"action", std::string(tr(actionVerb))}});
+    // Comparing the translated words, not their keys, catches a new language.
+    const std::string_view pattern = tr("ui.prompt.interact");
+    const std::string_view verb = tr(actionVerb);
+    if (pattern != m_composedPattern || verb != m_composedVerb || keyLabel != m_composedKey)
+    {
+        m_composedPattern = pattern;
+        m_composedVerb = verb;
+        m_composedKey = keyLabel;
+        m_composed = substituteTrArgs(m_composedPattern,
+                                      {{"key", m_composedKey}, {"action", m_composedVerb}});
+    }
+    return m_composed;
 }
 
 void UIInteractionPrompt::render(SpriteBatchRenderer& /*batch*/,

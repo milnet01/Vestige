@@ -11,6 +11,7 @@
 /// their own entries before calling `serializeEntity` /
 /// `deserializeEntity`.
 #include "utils/entity_serializer.h"
+#include "utils/facial_animation_serializers.h"
 #include "utils/physics_animation_serializers.h"
 #include "audio/acoustic_probe_component.h"
 #include "audio/audio_source_component.h"
@@ -102,6 +103,39 @@ static glm::vec3 readVec3(const json& j, const std::string& key, const glm::vec3
         );
     }
     return defaultVal;
+}
+
+/// @brief A matrix as 16 numbers, column by column, as glTF writes one.
+static json mat4ToJson(const glm::mat4& m)
+{
+    json numbers = json::array();
+    for (int column = 0; column < 4; ++column)
+    {
+        for (int row = 0; row < 4; ++row)
+        {
+            numbers.push_back(m[column][row]);
+        }
+    }
+    return numbers;
+}
+
+/// @brief Reads mat4ToJson()'s form. False unless @a j is 16 finite numbers.
+static bool readMat4(const json& j, glm::mat4& out)
+{
+    if (!j.is_array() || j.size() != 16)
+    {
+        return false;
+    }
+    glm::mat4 m(1.0f);
+    for (int i = 0; i < 16; ++i)
+    {
+        if (!JsonNumber::toFloat(j[static_cast<size_t>(i)], m[i / 4][i % 4]))
+        {
+            return false;
+        }
+    }
+    out = m;
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -881,6 +915,7 @@ void ensureBuiltinsRegistered()
         });
 
         registerPhysicsAnimationSerializers(reg);
+        registerFacialAnimationSerializers(reg);
     });
 }
 
@@ -906,6 +941,12 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
     transform["position"] = vec3ToJson(entity.transform.position);
     transform["rotation"] = vec3ToJson(entity.transform.rotation);
     transform["scale"] = vec3ToJson(entity.transform.scale);
+    if (entity.transform.hasMatrixOverride())
+    {
+        // It is the pose instead of the three above: an imported model's nodes
+        // have only this.
+        transform["matrix"] = mat4ToJson(entity.transform.getLocalMatrix());
+    }
     j["transform"] = transform;
 
     // Entity state
@@ -956,6 +997,10 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
         json childArray = json::array();
         for (const auto& child : children)
         {
+            if (child->isTransient())
+            {
+                continue;
+            }
             childArray.push_back(serializeEntityTree(*child, resources, withIds));
         }
         j["children"] = childArray;
@@ -1036,6 +1081,19 @@ static Entity* deserializeEntityRecursive(
         entity->transform.position = readVec3(t, "position", glm::vec3(0.0f));
         entity->transform.rotation = readVec3(t, "rotation", glm::vec3(0.0f));
         entity->transform.scale = readVec3(t, "scale", glm::vec3(1.0f));
+        if (t.contains("matrix"))
+        {
+            glm::mat4 matrix(1.0f);
+            if (readMat4(t["matrix"], matrix))
+            {
+                entity->transform.setLocalMatrix(matrix);
+            }
+            else
+            {
+                Logger::warning("EntitySerializer: entity '" + name
+                    + "' has an unusable transform matrix (16 finite numbers needed); ignored");
+            }
+        }
     }
 
     // Entity state

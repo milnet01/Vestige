@@ -21,12 +21,16 @@ set(ENGINE_SOURCES
     systems/destruction_system.cpp
     systems/character_system.cpp
     systems/footstep_system.cpp
+    systems/interaction_system.cpp
     systems/impact_audio_system.cpp
     systems/lighting_system.cpp
     core/window.cpp
     core/window_state.cpp
     core/input_manager.cpp
     core/engine.cpp
+    core/demo_breakables.cpp
+    core/demo_interaction.cpp
+    core/demo_talking_head.cpp
     core/engine_paths.cpp
     core/first_person_controller.cpp
     scene/component.cpp
@@ -218,20 +222,22 @@ set(ENGINE_SOURCES
     animation/animation_state_machine_component.cpp
     animation/morph_target.cpp
     animation/sprite_animation.cpp
+    animation/facial_presets.cpp
+    animation/eye_controller.cpp
+    animation/facial_animation.cpp
+    animation/facial_animation_component.cpp
+    animation/viseme_map.cpp
+    animation/audio_analyzer.cpp
+    animation/lip_sync.cpp
+    animation/lip_sync_component.cpp
     # Phase 10.9 Slice 8 W12: animation zombie cluster relocated to
     # engine/experimental/animation/ — these compile into the same
     # vestige_engine library so existing tests link, but the new path
     # carries the "no production caller" semantic. To activate, plumb
-    # one or more entry points (skeleton-driving demo, lip-sync-on-
-    # audio-clip, motion-matched character controller) into the
+    # one or more entry points (skeleton-driving demo,
+    # motion-matched character controller) into the
     # game-side or editor surface and move the consumed files back to
     # animation/. See engine/experimental/animation/README.md.
-    experimental/animation/facial_presets.cpp
-    experimental/animation/eye_controller.cpp
-    experimental/animation/facial_animation.cpp
-    experimental/animation/viseme_map.cpp
-    experimental/animation/audio_analyzer.cpp
-    experimental/animation/lip_sync.cpp
     experimental/animation/feature_vector.cpp
     experimental/animation/kd_tree.cpp
     experimental/animation/motion_database.cpp
@@ -259,22 +265,23 @@ set(ENGINE_SOURCES
     physics/collider_generator.cpp
     physics/spatial_hash.cpp
     physics/deformable_mesh.cpp
+    physics/grab_system.cpp
+    physics/stasis_system.cpp
+    physics/fracture.cpp
+    physics/fracture_pieces.cpp
+    physics/breakable_component.cpp
     # Phase 10.9 Slice 8 W13: physics zombie cluster relocated to
     # engine/experimental/physics/ — same vestige_engine library, new
     # path carries the "no production caller" semantic. To activate,
-    # plumb a real DestructionSystem::update + game-side / character
-    # consumers (ragdoll-on-death, grab-and-throw, stasis-cast) and
+    # plumb a game-side / character consumer (ragdoll-on-death) and
     # move the consumed files back to physics/. See
     # engine/experimental/physics/README.md.
     experimental/physics/ragdoll_preset.cpp
     experimental/physics/ragdoll.cpp
-    experimental/physics/grab_system.cpp
-    experimental/physics/fracture.cpp
-    experimental/physics/breakable_component.cpp
     experimental/physics/dismemberment_zones.cpp
     experimental/physics/dismemberment.cpp
-    experimental/physics/stasis_system.cpp
     scene/interactable_component.cpp
+    scene/freezable_component.cpp
     scene/pressure_plate_component.cpp
     renderer/dynamic_mesh.cpp
     profiler/gpu_timer.cpp
@@ -313,6 +320,7 @@ set(ENGINE_SOURCES
     editor/tools/path_tool.cpp
     utils/entity_serializer.cpp
     utils/physics_animation_serializers.cpp
+    utils/facial_animation_serializers.cpp
     utils/component_serializer_registry.cpp
     utils/material_library.cpp
     utils/material_json.cpp
@@ -352,6 +360,7 @@ set(ENGINE_SOURCES
     audio/procedural/phisem.cpp
     audio/procedural/material_sound_bank.cpp
     systems/audio_system.cpp
+    systems/facial_animation_system.cpp
     systems/audio_occlusion_system.cpp
     systems/reverb_system.cpp
     systems/ambient_system.cpp

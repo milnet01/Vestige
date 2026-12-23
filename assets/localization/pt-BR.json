@@ -102,6 +102,11 @@
   "ui.slider.percent": "{value} %",
   "ui.prompt.interact": "Pressione [{key}] para {action}",
   "ui.prompt.verb.use": "usar",
+  "ui.prompt.verb.grab": "pegar",
+  "ui.prompt.verb.drop": "soltar",
+  "ui.prompt.verb.throw": "arremessar",
+  "ui.prompt.verb.freeze": "congelar",
+  "ui.prompt.verb.unfreeze": "descongelar",
   "subtitle.speaker_line": "{speaker}: {text}",
   "subtitle.sound_cue": "[{text}]"
 }

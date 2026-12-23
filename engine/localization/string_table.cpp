@@ -11,8 +11,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include <algorithm>
-
 namespace Vestige
 {
 
@@ -31,8 +29,7 @@ bool StringTable::loadFromFile(const std::string& path)
 
     // Flat key→value schema (design § 5.5). Build into a fresh map and swap on
     // success so a partial/invalid parse never half-replaces the live table.
-    std::unordered_map<std::string, std::string> fresh;
-    fresh.reserve(doc->size());
+    decltype(m_map) fresh;
     for (auto& [key, value] : doc->items())
     {
         if (value.is_string())
@@ -50,10 +47,7 @@ bool StringTable::loadFromFile(const std::string& path)
 
 std::string_view StringTable::get(std::string_view key) const
 {
-    // unordered_map lacks heterogeneous lookup pre-C++20-with-custom-hash, so
-    // materialise the key for the find. Lookups happen at panel-rebuild time,
-    // not per-frame (design § 3), so this allocation is not on the hot path.
-    auto it = m_map.find(std::string(key));
+    auto it = m_map.find(key);
     if (it != m_map.end())
     {
         return it->second;
@@ -71,12 +65,12 @@ std::string_view StringTable::get(std::string_view key) const
 
 bool StringTable::contains(std::string_view key) const
 {
-    return m_map.find(std::string(key)) != m_map.end();
+    return m_map.find(key) != m_map.end();
 }
 
 const std::string* StringTable::find(std::string_view key) const
 {
-    const auto it = m_map.find(std::string(key));
+    const auto it = m_map.find(key);
     return it != m_map.end() ? &it->second : nullptr;
 }
 
@@ -94,8 +88,7 @@ std::vector<std::string> StringTable::keys() const
         (void)value;
         out.push_back(key);
     }
-    std::sort(out.begin(), out.end());
-    return out;
+    return out;  // sorted: the map is
 }
 
 } // namespace Vestige

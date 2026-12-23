@@ -6,7 +6,7 @@
 ///        and drained GL errors are logged.
 #include "core/logger.h"
 #include "audio/audio_clip.h"
-#include "experimental/animation/lip_sync.h"
+#include "animation/lip_sync.h"
 #include "renderer/gl_error_log.h"
 #include "scripting/script_graph.h"
 

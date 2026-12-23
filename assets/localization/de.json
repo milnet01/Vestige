@@ -100,8 +100,13 @@
   "ui.keybind.press_key": "TASTE DRÜCKEN...",
   "ui.hud.fps": "{fps} FPS",
   "ui.slider.percent": "{value} %",
-  "ui.prompt.interact": "Drücke [{key}], um zu {action}",
+  "ui.prompt.interact": "Mit [{key}] {action}",
   "ui.prompt.verb.use": "benutzen",
+  "ui.prompt.verb.grab": "aufheben",
+  "ui.prompt.verb.drop": "fallen lassen",
+  "ui.prompt.verb.throw": "werfen",
+  "ui.prompt.verb.freeze": "einfrieren",
+  "ui.prompt.verb.unfreeze": "auftauen",
   "subtitle.speaker_line": "{speaker}: {text}",
   "subtitle.sound_cue": "[{text}]"
 }

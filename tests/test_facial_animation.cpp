@@ -4,9 +4,9 @@
 /// @file test_facial_animation.cpp
 /// @brief Unit tests for facial animation: presets, eye controller, facial animator.
 
-#include "experimental/animation/facial_animation.h"
-#include "experimental/animation/facial_presets.h"
-#include "experimental/animation/eye_controller.h"
+#include "animation/facial_animation.h"
+#include "animation/facial_presets.h"
+#include "animation/eye_controller.h"
 #include "animation/skeleton_animator.h"
 #include "animation/morph_target.h"
 #include "alloc_counter.h"
@@ -638,18 +638,21 @@ TEST_F(FacialAnimatorTest, ClearLipSyncRestoresEmotion)
     EXPECT_NEAR(getWeight(BlendShape::JAW_OPEN), 0.1f, 0.001f);
 }
 
-TEST_F(FacialAnimatorTest, ClonePreservesState)
+// Speech fading out hands the mouth back a little at a time.
+TEST_F(FacialAnimatorTest, QuietLipSyncSharesTheMouthWithTheExpression_1250)
 {
-    facialAnimator.setEmotionImmediate(Emotion::ANGRY);
-    facialAnimator.setEmotionIntensity(0.8f);
+    facialAnimator.setEmotionImmediate(Emotion::HAPPY);
+    facialAnimator.setLipSyncAlpha(1.0f);
+    VisemeWeights weights{};
+    weights[static_cast<size_t>(MouthShape::JAW_OPEN)] = 0.25f;  // half the full-share sum
+    facialAnimator.setLipSyncWeights(weights);
+    facialAnimator.update(0.0f);
+    EXPECT_NEAR(getWeight(BlendShape::MOUTH_SMILE_LEFT), 0.35f, 0.001f);
 
-    auto cloned = facialAnimator.clone();
-    auto* clonedFacial = dynamic_cast<FacialAnimator*>(cloned.get());
-    ASSERT_NE(clonedFacial, nullptr);
-
-    EXPECT_EQ(clonedFacial->getCurrentEmotion(), Emotion::ANGRY);
-    EXPECT_FLOAT_EQ(clonedFacial->getEmotionIntensity(), 0.8f);
-    EXPECT_TRUE(clonedFacial->isMapped());
+    weights[static_cast<size_t>(MouthShape::JAW_OPEN)] = 0.6f;
+    facialAnimator.setLipSyncWeights(weights);
+    facialAnimator.update(0.0f);
+    EXPECT_NEAR(getWeight(BlendShape::MOUTH_SMILE_LEFT), 0.0f, 0.001f);
 }
 
 TEST_F(FacialAnimatorTest, PartialShapeMapping)

@@ -34,8 +34,8 @@ public:
     std::string keyLabel = "E";
 
     /// @brief Action verb as a string-table key (3D_E-0024), e.g.
-    ///        "ui.prompt.verb.use"; resolved with `tr` each time the text is
-    ///        built. A plain word ("open") shows as written, untranslated.
+    ///        "ui.prompt.verb.use"; resolved with `tr` by composedText().
+    ///        A plain word ("open") shows as written, untranslated.
     std::string actionVerb = "ui.prompt.verb.use";
 
     /// @brief Below this distance the prompt is fully opaque.
@@ -48,8 +48,17 @@ public:
     /// @return 1.0 at or below fadeNear, 0.0 at or above fadeFar, linear in between.
     float computeFadeAlpha(float distanceToCamera) const;
 
-    /// @brief Returns the composed display string ("Press [E] to use").
-    std::string composedText() const;
+    /// @brief The display string ("Press [E] to use"). Built again only when
+    ///        the key, the verb or the language has changed, so a prompt on
+    ///        screen allocates nothing per frame. Valid until the next call.
+    const std::string& composedText() const;
+
+private:
+    // The last composedText() and what it was built from.
+    mutable std::string m_composed;
+    mutable std::string m_composedPattern;
+    mutable std::string m_composedKey;
+    mutable std::string m_composedVerb;
 };
 
 } // namespace Vestige

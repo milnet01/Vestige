@@ -19,6 +19,10 @@
 namespace Vestige
 {
 
+/// @brief The rotation in a world matrix, with scale, shear and mirroring
+///        removed. Identity when the matrix has no rotation to recover.
+glm::quat worldRotationOf(const glm::mat4& matrix);
+
 /// @brief Motion type for a rigid body.
 enum class BodyMotionType : uint8_t
 {

@@ -12,6 +12,7 @@
 #include <glm/glm.hpp>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace Vestige
@@ -99,8 +100,10 @@ public:
 
     // --- Morph targets ---
 
-    /// @brief Maximum morph targets supported simultaneously by the shader.
-    static constexpr int MAX_MORPH_TARGETS = 8;
+    /// @brief Most morph targets a mesh keeps; later ones are dropped with a
+    ///        warning. Above the 52 shapes of an ARKit face. Must match the
+    ///        array size in scene.vert.glsl.
+    static constexpr int MAX_MORPH_TARGETS = 64;
 
     /// @brief Uploads morph target deltas to a GPU SSBO for shader-based deformation.
     /// Layout: [target0_pos_vert0..N, target1_pos_vert0..N, ..., target0_nor_vert0..N, ...]
@@ -116,6 +119,19 @@ public:
 
     /// @brief Gets the vertex count used for morph target indexing.
     int getMorphVertexCount() const;
+
+    /// @brief Name of each uploaded morph target, in weight order. Empty when
+    ///        the mesh has none.
+    const std::vector<std::string>& getMorphTargetNames() const { return m_morphTargetNames; }
+
+    /// @brief The weights the mesh is drawn with when nothing animates it.
+    ///        Empty when they are all zero.
+    const std::vector<float>& getMorphDefaultWeights() const { return m_morphDefaultWeights; }
+
+    /// @brief Reads the vertices and triangle indices back from the GPU. Waits
+    ///        for the GPU, so keep it to load time and editing. Both come back
+    ///        empty when nothing was uploaded.
+    void readGeometry(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) const;
 
     /// @brief Creates a unit cube mesh (1x1x1, centered at origin).
     /// @return A mesh containing a colored cube.
@@ -160,6 +176,8 @@ private:
     GLuint m_morphSSBO = 0;
     int m_morphTargetCount = 0;
     int m_morphVertexCount = 0;
+    std::vector<std::string> m_morphTargetNames;
+    std::vector<float> m_morphDefaultWeights;
 
     std::shared_ptr<const MeshRecipe> m_recipe;
 

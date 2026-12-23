@@ -6,7 +6,7 @@
 ///
 /// Uses RMS energy, and for spectral analysis the shared radix-2 `computeFFT`
 /// in audio/audio_spectrum.h.
-#include "experimental/animation/audio_analyzer.h"
+#include "animation/audio_analyzer.h"
 
 #include "audio/audio_spectrum.h"  // shared radix-2 computeFFT (extracted, AX12)
 

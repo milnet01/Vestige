@@ -23,9 +23,14 @@
 #include "audio/audio_source_component.h"
 #include "physics/cloth_component.h"
 #include "scene/pressure_plate_component.h"
+#include "scene/interactable_component.h"
+#include "scene/freezable_component.h"
 #include "physics/rigid_body.h"
+#include "physics/breakable_component.h"
 #include "physics/joint_component.h"
 #include "animation/ik_component.h"
+#include "animation/facial_animation_component.h"
+#include "animation/lip_sync_component.h"
 #include "animation/animation_state_machine_component.h"
 #include "physics/fabric_material.h"
 #include "editor/commands/component_property_command.h"
@@ -212,6 +217,176 @@ struct PressurePlateFields
     {
         return detectionRadius == o.detectionRadius && detectionHeight == o.detectionHeight
             && queryInterval == o.queryInterval && inverted == o.inverted;
+    }
+};
+
+struct BreakableFields
+{
+    float breakImpulse = 0.0f;
+    int fragmentCount = 0;
+    float fragmentLifetime = 0.0f;
+    float fragmentMassDensity = 0.0f;
+    std::shared_ptr<Material> insideMaterial;
+    glm::vec3 insideColour{0.0f};
+    float insideRoughness = 0.0f;
+
+    static BreakableFields capture(const BreakableComponent& c)
+    {
+        BreakableFields f{c.breakImpulse, c.fragmentCount, c.fragmentLifetime,
+                          c.fragmentMassDensity, c.insideMaterial};
+        if (c.insideMaterial)
+        {
+            f.insideColour = c.insideMaterial->getAlbedo();
+            f.insideRoughness = c.insideMaterial->getRoughness();
+        }
+        return f;
+    }
+    void apply(BreakableComponent& c) const
+    {
+        c.breakImpulse = breakImpulse;
+        c.fragmentCount = fragmentCount;
+        c.fragmentLifetime = fragmentLifetime;
+        c.fragmentMassDensity = fragmentMassDensity;
+        c.insideMaterial = insideMaterial;
+        if (insideMaterial)
+        {
+            insideMaterial->setAlbedo(insideColour);
+            insideMaterial->setRoughness(insideRoughness);
+        }
+    }
+    bool operator==(const BreakableFields& o) const
+    {
+        return breakImpulse == o.breakImpulse && fragmentCount == o.fragmentCount
+            && fragmentLifetime == o.fragmentLifetime
+            && fragmentMassDensity == o.fragmentMassDensity
+            && insideMaterial == o.insideMaterial && insideColour == o.insideColour
+            && insideRoughness == o.insideRoughness;
+    }
+};
+
+struct InteractableFields
+{
+    InteractionType type = InteractionType::GRAB;
+    float maxGrabMass = 0.0f;
+    float throwForce = 0.0f;
+    float grabDistance = 0.0f;
+    float holdDistance = 0.0f;
+    float holdSpringFrequency = 0.0f;
+    float holdSpringDamping = 0.0f;
+    std::string promptText;
+
+    static InteractableFields capture(const InteractableComponent& c)
+    {
+        return {c.type, c.maxGrabMass, c.throwForce, c.grabDistance, c.holdDistance,
+                c.holdSpringFrequency, c.holdSpringDamping, c.promptText};
+    }
+    void apply(InteractableComponent& c) const
+    {
+        c.type = type;
+        c.maxGrabMass = maxGrabMass;
+        c.throwForce = throwForce;
+        c.grabDistance = grabDistance;
+        c.holdDistance = holdDistance;
+        c.holdSpringFrequency = holdSpringFrequency;
+        c.holdSpringDamping = holdSpringDamping;
+        c.promptText = promptText;
+    }
+    bool operator==(const InteractableFields& o) const
+    {
+        return type == o.type && maxGrabMass == o.maxGrabMass && throwForce == o.throwForce
+            && grabDistance == o.grabDistance && holdDistance == o.holdDistance
+            && holdSpringFrequency == o.holdSpringFrequency
+            && holdSpringDamping == o.holdSpringDamping && promptText == o.promptText;
+    }
+};
+
+struct FreezableFields
+{
+    float duration = 0.0f;
+    float timeScale = 0.0f;
+
+    static FreezableFields capture(const FreezableComponent& c)
+    {
+        return {c.duration, c.timeScale};
+    }
+    void apply(FreezableComponent& c) const
+    {
+        c.duration = duration;
+        c.timeScale = timeScale;
+    }
+    bool operator==(const FreezableFields& o) const
+    {
+        return duration == o.duration && timeScale == o.timeScale;
+    }
+};
+
+struct FacialAnimationFields
+{
+    Emotion expression = Emotion::NEUTRAL;
+    float intensity = 0.0f;
+    float transitionSeconds = 0.0f;
+    bool blink = false;
+    float blinkMinSeconds = 0.0f;
+    float blinkMaxSeconds = 0.0f;
+    bool eyeJitter = false;
+    FacialAnimationComponent::GazeMode gaze = FacialAnimationComponent::GazeMode::AHEAD;
+    std::string gazeTarget;
+    glm::vec3 eyePosition{0.0f};
+    std::string headJoint;
+
+    static FacialAnimationFields capture(const FacialAnimationComponent& c)
+    {
+        return {c.expression, c.intensity, c.transitionSeconds, c.blink, c.blinkMinSeconds,
+                c.blinkMaxSeconds, c.eyeJitter, c.gaze, c.gazeTarget, c.eyePosition, c.headJoint};
+    }
+    void apply(FacialAnimationComponent& c) const
+    {
+        c.expression = expression;
+        c.intensity = intensity;
+        c.transitionSeconds = transitionSeconds;
+        c.blink = blink;
+        c.blinkMinSeconds = blinkMinSeconds;
+        c.blinkMaxSeconds = blinkMaxSeconds;
+        c.eyeJitter = eyeJitter;
+        c.gaze = gaze;
+        c.gazeTarget = gazeTarget;
+        c.eyePosition = eyePosition;
+        c.headJoint = headJoint;
+    }
+    bool operator==(const FacialAnimationFields& o) const
+    {
+        return expression == o.expression && intensity == o.intensity
+            && transitionSeconds == o.transitionSeconds && blink == o.blink
+            && blinkMinSeconds == o.blinkMinSeconds && blinkMaxSeconds == o.blinkMaxSeconds
+            && eyeJitter == o.eyeJitter && gaze == o.gaze && gazeTarget == o.gazeTarget
+            && eyePosition == o.eyePosition && headJoint == o.headJoint;
+    }
+};
+
+struct LipSyncFields
+{
+    LipSyncComponent::Source source = LipSyncComponent::Source::TRACK;
+    std::string trackPath;
+    bool loop = false;
+    float strength = 0.0f;
+    float smoothing = 0.0f;
+
+    static LipSyncFields capture(const LipSyncComponent& c)
+    {
+        return {c.source, c.trackPath, c.loop, c.strength, c.smoothing};
+    }
+    void apply(LipSyncComponent& c) const
+    {
+        c.source = source;
+        c.trackPath = trackPath;
+        c.loop = loop;
+        c.strength = strength;
+        c.smoothing = smoothing;
+    }
+    bool operator==(const LipSyncFields& o) const
+    {
+        return source == o.source && trackPath == o.trackPath && loop == o.loop
+            && strength == o.strength && smoothing == o.smoothing;
     }
 };
 
@@ -495,13 +670,34 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
         drawPressurePlate(*entity);
     }
 
+    if (entity->hasComponent<InteractableComponent>())
+    {
+        drawInteractable(*entity);
+    }
+    if (entity->hasComponent<FreezableComponent>())
+    {
+        drawFreezable(*entity);
+    }
+
     if (entity->hasComponent<JointComponent>())
     {
         drawJoint(*entity);
     }
+    if (entity->hasComponent<BreakableComponent>())
+    {
+        drawBreakable(*entity);
+    }
     if (entity->hasComponent<IKComponent>())
     {
         drawIK(*entity);
+    }
+    if (entity->hasComponent<FacialAnimationComponent>())
+    {
+        drawFacialAnimation(*entity);
+    }
+    if (entity->hasComponent<LipSyncComponent>())
+    {
+        drawLipSync(*entity);
     }
     if (entity->hasComponent<AnimationStateMachineComponent>())
     {
@@ -2877,6 +3073,113 @@ void InspectorPanel::drawPressurePlate(Entity& entity)
     ImGui::Spacing();
 }
 
+// ---------------------------------------------------------------------------
+// Interactable and Freezable: what the player can grab, throw and freeze
+// ---------------------------------------------------------------------------
+
+namespace
+{
+/// Both sections act on a moving body, so they say when there is none.
+void drawDynamicBodyHint(const Entity& entity)
+{
+    const auto* body = entity.getComponent<RigidBody>();
+    if (!body || body->motionType != BodyMotionType::DYNAMIC)
+    {
+        ImGui::TextDisabled("Needs a RigidBody with Motion Type Dynamic");
+    }
+}
+}  // namespace
+
+void InspectorPanel::drawInteractable(Entity& entity)
+{
+    auto* comp = entity.getComponent<InteractableComponent>();
+    if (!comp || !drawComponentHeader("Interactable"))
+    {
+        return;
+    }
+    static SectionUndo<InteractableComponent, InteractableFields> s_undo;
+    s_undo.begin(*comp);
+    EditTracker tr;
+
+    static const char* kTypes[] = {"Grab", "Push", "Toggle"};
+    static_assert(static_cast<int>(InteractionType::TOGGLE) + 1 == IM_ARRAYSIZE(kTypes),
+                  "kTypes must list every InteractionType");
+    int type = static_cast<int>(comp->type);
+    const bool typeChanged = ImGui::Combo("Interaction", &type, kTypes, IM_ARRAYSIZE(kTypes));
+    tr.track(typeChanged);
+    if (typeChanged)
+    {
+        comp->type = static_cast<InteractionType>(type);
+    }
+
+    if (comp->type == InteractionType::GRAB)
+    {
+        constexpr ImGuiSliderFlags kClamp = ImGuiSliderFlags_AlwaysClamp;
+        tr.track(ImGui::DragFloat("Max Grab Mass", &comp->maxGrabMass, 0.5f, 0.0f, 1.0e6f, "%.1f kg", kClamp));
+        tr.track(ImGui::DragFloat("Throw Impulse", &comp->throwForce, 0.5f, 0.0f, 1.0e6f, "%.1f N s", kClamp));
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Throw speed in m/s is this divided by the body's mass in kg");
+        }
+        tr.track(ImGui::DragFloat("Grab Distance", &comp->grabDistance, 0.05f, 0.0f,
+                                  InteractableComponent::MAX_REACH, "%.2f m", kClamp));
+        tr.track(ImGui::DragFloat("Hold Distance", &comp->holdDistance, 0.05f, 0.1f,
+                                  InteractableComponent::MAX_HOLD_DISTANCE, "%.2f m", kClamp));
+        tr.track(ImGui::DragFloat("Hold Stiffness", &comp->holdSpringFrequency, 0.1f, 0.1f, 30.0f, "%.1f Hz", kClamp));
+        tr.track(ImGui::DragFloat("Hold Damping", &comp->holdSpringDamping, 0.01f, 0.0f, 10.0f, "%.2f", kClamp));
+
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "%s", comp->promptText.c_str());
+        const bool promptChanged = ImGui::InputText("Prompt", buf, sizeof(buf));
+        tr.track(promptChanged);
+        if (promptChanged)
+        {
+            comp->promptText = buf;
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Completes \"Press [key] to ...\". A string-table key is translated;\n"
+                              "other words show as written. Empty shows no prompt.");
+        }
+        drawDynamicBodyHint(entity);
+    }
+    else
+    {
+        ImGui::TextDisabled("Only Grab has an action in the game so far");
+    }
+    s_undo.end(tr, *comp, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Interactable property");
+    ImGui::Spacing();
+}
+
+void InspectorPanel::drawFreezable(Entity& entity)
+{
+    auto* comp = entity.getComponent<FreezableComponent>();
+    if (!comp || !drawComponentHeader("Freezable"))
+    {
+        return;
+    }
+    static SectionUndo<FreezableComponent, FreezableFields> s_undo;
+    s_undo.begin(*comp);
+    EditTracker tr;
+    tr.track(ImGui::DragFloat("Freeze Duration", &comp->duration, 0.1f, 0.0f, 86400.0f, "%.1f s",
+                              ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("0 = until the player releases it");
+    }
+    tr.track(ImGui::SliderFloat("Time Scale", &comp->timeScale, 0.0f, 1.0f, "%.2f",
+                                ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("How fast time runs while frozen: 0 stops it, 0.1 is ten times slower");
+    }
+    drawDynamicBodyHint(entity);
+    s_undo.end(tr, *comp, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Freezable property");
+    ImGui::Spacing();
+}
+
 } // namespace Vestige
 
 namespace Vestige
@@ -2911,6 +3214,87 @@ void InspectorPanel::drawJoint(Entity& entity)
     ImGui::DragFloat("Break force (N, 0 = never)", &joint->breakForce, 10.0f, 0.0f, 1.0e7f);
     ImGui::TextDisabled(joint->isCreated() ? "Joint active"
                                            : "Needs a RigidBody here (and on the other entity)");
+    ImGui::Spacing();
+}
+
+/// Breakable (3D_E-1255), with undo.
+void InspectorPanel::drawBreakable(Entity& entity)
+{
+    auto* breakable = entity.getComponent<BreakableComponent>();
+    if (!breakable || !drawComponentHeader("Breakable"))
+    {
+        return;
+    }
+    static SectionUndo<BreakableComponent, BreakableFields> s_undo;
+    s_undo.begin(*breakable);
+    EditTracker tr;
+    tr.track(ImGui::DragFloat("Hit to break (N s)", &breakable->breakImpulse, 1.0f, 0.0f,
+                              BreakableComponent::MAX_BREAK_IMPULSE, "%.1f",
+                              ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("The weakest hit that breaks it: mass times speed.\n"
+                          "A 10 kg ball at 5 m/s hits a heavy object with 50.");
+    }
+    tr.track(ImGui::SliderInt("Pieces", &breakable->fragmentCount, BreakableComponent::MIN_PIECES,
+                              BreakableComponent::MAX_PIECES, "%d",
+                              ImGuiSliderFlags_AlwaysClamp));
+    tr.track(ImGui::DragFloat("Pieces last (s)", &breakable->fragmentLifetime, 0.1f,
+                              BreakableComponent::MIN_LIFETIME, BreakableComponent::MAX_LIFETIME,
+                              "%.1f", ImGuiSliderFlags_AlwaysClamp));
+    tr.track(ImGui::DragFloat("Density (kg/m3)", &breakable->fragmentMassDensity, 10.0f,
+                              BreakableComponent::MIN_DENSITY, BreakableComponent::MAX_DENSITY,
+                              "%.0f", ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("How heavy the pieces are when the Rigid Body is Static or Kinematic.\n"
+                          "The pieces of a Dynamic object share out its own mass.");
+    }
+
+    bool ownInside = breakable->insideMaterial != nullptr;
+    const bool insideToggled = ImGui::Checkbox("Different material inside", &ownInside);
+    tr.track(insideToggled);
+    if (insideToggled)
+    {
+        breakable->insideMaterial = ownInside ? std::make_shared<Material>() : nullptr;
+        if (ownInside)
+        {
+            breakable->insideMaterial->name = "Inside";
+            breakable->insideMaterial->setType(MaterialType::PBR);
+        }
+    }
+    if (breakable->insideMaterial)
+    {
+        glm::vec3 colour = breakable->insideMaterial->getAlbedo();
+        const bool colourChanged = ImGui::ColorEdit3("Inside colour", &colour.x);
+        tr.track(colourChanged);
+        if (colourChanged)
+        {
+            breakable->insideMaterial->setAlbedo(colour);
+        }
+        float roughness = breakable->insideMaterial->getRoughness();
+        const bool roughnessChanged =
+            ImGui::SliderFloat("Inside roughness", &roughness, 0.04f, 1.0f);
+        tr.track(roughnessChanged);
+        if (roughnessChanged)
+        {
+            breakable->insideMaterial->setRoughness(roughness);
+        }
+    }
+    s_undo.end(tr, *breakable, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Breakable property");
+
+    if (const char* problem = breakableProblem(entity))
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.0f, 1.0f));
+        ImGui::TextWrapped("%s", problem);
+        ImGui::PopStyleColor();
+    }
+    else
+    {
+        ImGui::TextColored(ImVec4(0.3f, 0.8f, 0.3f, 1.0f), "Ready to break: %zu pieces",
+                           breakable->getPieces().size());
+    }
     ImGui::Spacing();
 }
 
@@ -2961,6 +3345,166 @@ void InspectorPanel::drawIK(Entity& entity)
     }
     ImGui::SliderFloat("Weight", &ik->weight, 0.0f, 1.0f);
     ImGui::TextDisabled("Needs a SkeletonAnimator on this entity");
+    ImGui::Spacing();
+}
+
+void InspectorPanel::drawFacialAnimation(Entity& entity)
+{
+    auto* face = entity.getComponent<FacialAnimationComponent>();
+    if (!face || !drawComponentHeader("Facial Animation"))
+    {
+        return;
+    }
+    static SectionUndo<FacialAnimationComponent, FacialAnimationFields> s_undo;
+    s_undo.begin(*face);
+    EditTracker tr;
+
+    if (ImGui::BeginCombo("Expression", emotionName(face->expression)))
+    {
+        for (int i = 0; i < static_cast<int>(Emotion::COUNT); ++i)
+        {
+            const Emotion option = static_cast<Emotion>(i);
+            const bool picked = ImGui::Selectable(emotionName(option), option == face->expression);
+            tr.track(picked);
+            if (picked)
+            {
+                face->expression = option;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    tr.track(ImGui::SliderFloat("Strength##face", &face->intensity, 0.0f, 1.0f, "%.2f",
+                                ImGuiSliderFlags_AlwaysClamp));
+    tr.track(ImGui::DragFloat("Change takes (s)", &face->transitionSeconds, 0.01f, 0.0f, 10.0f,
+                              "%.2f", ImGuiSliderFlags_AlwaysClamp));
+
+    tr.track(ImGui::Checkbox("Blink", &face->blink));
+    if (face->blink)
+    {
+        tr.track(ImGui::DragFloatRange2("Every (s)", &face->blinkMinSeconds, &face->blinkMaxSeconds,
+                                        0.05f, FacialAnimationComponent::MIN_BLINK_WAIT, 60.0f,
+                                        "%.1f", "%.1f", ImGuiSliderFlags_AlwaysClamp));
+    }
+    tr.track(ImGui::Checkbox("Small eye movements", &face->eyeJitter));
+
+    const auto text = [&tr](const char* label, std::string& value)
+    {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "%s", value.c_str());
+        const bool changed = ImGui::InputText(label, buf, sizeof(buf));
+        tr.track(changed);
+        if (changed)
+        {
+            value = buf;
+        }
+    };
+    static const char* kGazeModes[] = {"Straight ahead", "The camera", "An entity"};
+    static_assert(static_cast<int>(FacialAnimationComponent::GazeMode::ENTITY) + 1
+                      == IM_ARRAYSIZE(kGazeModes),
+                  "kGazeModes must list every GazeMode");
+    int gaze = static_cast<int>(face->gaze);
+    const bool gazeChanged = ImGui::Combo("Look at", &gaze, kGazeModes, IM_ARRAYSIZE(kGazeModes));
+    tr.track(gazeChanged);
+    if (gazeChanged)
+    {
+        face->gaze = static_cast<FacialAnimationComponent::GazeMode>(gaze);
+    }
+    if (face->gaze == FacialAnimationComponent::GazeMode::ENTITY)
+    {
+        text("Entity name", face->gazeTarget);
+    }
+    if (face->gaze != FacialAnimationComponent::GazeMode::AHEAD)
+    {
+        tr.track(ImGui::DragFloat3("Eye position", &face->eyePosition.x, 0.005f));
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("The point between the eyes, measured from this entity.\n"
+                              "The model faces +Z.");
+        }
+        text("Head joint", face->headJoint);
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("The skeleton joint the head turns with.\n"
+                              "Leave empty when the head does not move on its own.");
+        }
+    }
+    s_undo.end(tr, *face, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Facial Animation property");
+
+    if (!face->hasFace())
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.0f, 1.0f));
+        ImGui::TextWrapped("No mesh with blend shapes here or below. Put this on a model "
+                           "whose face has them (ARKit names, such as jawOpen).");
+        ImGui::PopStyleColor();
+    }
+    ImGui::Spacing();
+}
+
+void InspectorPanel::drawLipSync(Entity& entity)
+{
+    auto* lips = entity.getComponent<LipSyncComponent>();
+    if (!lips || !drawComponentHeader("Lip Sync"))
+    {
+        return;
+    }
+    static SectionUndo<LipSyncComponent, LipSyncFields> s_undo;
+    s_undo.begin(*lips);
+    EditTracker tr;
+
+    static const char* kSources[] = {"A mouth-cue track", "The sound's loudness"};
+    static_assert(static_cast<int>(LipSyncComponent::Source::LOUDNESS) + 1
+                      == IM_ARRAYSIZE(kSources),
+                  "kSources must list every LipSyncComponent::Source");
+    int source = static_cast<int>(lips->source);
+    const bool sourceChanged = ImGui::Combo("Follow", &source, kSources, IM_ARRAYSIZE(kSources));
+    tr.track(sourceChanged);
+    if (sourceChanged)
+    {
+        lips->source = static_cast<LipSyncComponent::Source>(source);
+    }
+    const bool hasSound = entity.hasComponent<AudioSourceComponent>();
+    if (lips->source == LipSyncComponent::Source::TRACK)
+    {
+        char buf[512];
+        std::snprintf(buf, sizeof(buf), "%s", lips->trackPath.c_str());
+        const bool pathChanged = ImGui::InputText("Track Path", buf, sizeof(buf));
+        tr.track(pathChanged);
+        if (pathChanged)
+        {
+            lips->trackPath = buf;
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("A Rhubarb Lip Sync .json or .tsv file, from the asset folder.");
+        }
+        if (!hasSound)
+        {
+            tr.track(ImGui::Checkbox("Loop##lips", &lips->loop));
+        }
+    }
+    tr.track(ImGui::SliderFloat("Strength##lips", &lips->strength, 0.0f, 1.0f, "%.2f",
+                                ImGuiSliderFlags_AlwaysClamp));
+    tr.track(ImGui::SliderFloat("Crispness", &lips->smoothing, LipSyncComponent::MIN_SMOOTHING,
+                                1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
+    s_undo.end(tr, *lips, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Lip Sync property");
+
+    if (!entity.hasComponent<FacialAnimationComponent>())
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.0f, 1.0f));
+        ImGui::TextWrapped("Add a FacialAnimation component too: it holds the mouth this moves.");
+        ImGui::PopStyleColor();
+    }
+    else if (hasSound)
+    {
+        ImGui::TextWrapped("Follows this entity's Audio Source. A sound that a script node plays "
+                           "does not move the mouth.");
+    }
+    else if (lips->source == LipSyncComponent::Source::LOUDNESS)
+    {
+        ImGui::TextDisabled("Needs an Audio Source on this entity");
+    }
     ImGui::Spacing();
 }
 

@@ -22,7 +22,8 @@ namespace ObjectLayers
     static constexpr JPH::ObjectLayer PLAYER_CHARACTER = 2;
     static constexpr JPH::ObjectLayer NPC_CHARACTER    = 3;
     static constexpr JPH::ObjectLayer TRIGGER          = 4;
-    static constexpr JPH::ObjectLayer NUM_LAYERS       = 5;
+    static constexpr JPH::ObjectLayer NON_COLLIDING    = 5;  ///< Touches nothing: helper bodies that only anchor a constraint.
+    static constexpr JPH::ObjectLayer NUM_LAYERS       = 6;
 
     /// @brief Phase 10.9 Slice 7 Ph5: pre-Ph5 there was a single
     ///        `CHARACTER` layer; "character vs character — never" in
@@ -61,6 +62,7 @@ public:
         m_map[ObjectLayers::PLAYER_CHARACTER] = BroadPhaseLayers::CHARACTER;
         m_map[ObjectLayers::NPC_CHARACTER]    = BroadPhaseLayers::CHARACTER;
         m_map[ObjectLayers::TRIGGER]          = BroadPhaseLayers::DYNAMIC;
+        m_map[ObjectLayers::NON_COLLIDING]    = BroadPhaseLayers::DYNAMIC;
     }
 
     unsigned int GetNumBroadPhaseLayers() const override
@@ -96,6 +98,11 @@ class ObjectLayerPairFilter final : public JPH::ObjectLayerPairFilter
 public:
     bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override
     {
+        if (a == ObjectLayers::NON_COLLIDING || b == ObjectLayers::NON_COLLIDING)
+        {
+            return false;
+        }
+
         // Static vs static — never
         if (a == ObjectLayers::STATIC && b == ObjectLayers::STATIC)
         {

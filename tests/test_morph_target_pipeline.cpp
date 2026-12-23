@@ -254,3 +254,35 @@ TEST(MorphTargetPipeline, CrossfadeBlendsMorphWeights)
     animator.update(0.5f);
     EXPECT_FLOAT_EQ(animator.getMorphWeights()[0], 1.0f) << "the fade has ended";
 }
+
+// The renderer reads one previous weight per current one, so a clip that brings
+// more shapes than were there must lengthen both lists in the same frame.
+TEST(MorphTargetPipeline, PreviousWeightsGrowWithTheCurrentOnes)
+{
+    auto wide = makeConstantWeightClip("wide", 1.0f);
+    wide->m_channels[0].values.assign(10, 1.0f);  // five shapes, two keys
+    for (const bool fade : {false, true})
+    {
+        SkeletonAnimator animator;
+        animator.setSkeleton(makeMinimalSkeleton());
+        animator.addClip(makeConstantWeightClip("narrow", 0.5f));
+        animator.addClip(wide);
+        animator.play("narrow");
+        animator.update(0.1f);
+        ASSERT_EQ(animator.getPrevMorphWeights().size(), 1u);
+
+        if (fade)
+        {
+            animator.crossfadeTo("wide", 1.0f);
+        }
+        else
+        {
+            animator.play("wide");
+        }
+        animator.update(0.1f);
+        ASSERT_EQ(animator.getMorphWeights().size(), 5u) << fade;
+        ASSERT_EQ(animator.getPrevMorphWeights().size(), 5u) << fade;
+        EXPECT_FLOAT_EQ(animator.getPrevMorphWeights()[0], 0.5f) << fade;
+        EXPECT_FLOAT_EQ(animator.getPrevMorphWeights()[4], 0.0f) << fade;
+    }
+}

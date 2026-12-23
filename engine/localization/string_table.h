@@ -11,9 +11,10 @@
 /// i18n, and RTL layout for menu chrome.
 #pragma once
 
+#include <functional>
+#include <map>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 #if defined(VESTIGE_LOCALIZATION_WARN_MISSING)
 #include <unordered_set>
@@ -50,7 +51,7 @@ public:
 
     /// @brief The value for @a key, or null when the table has none. One
     ///        lookup for "hit or miss, and the value", where contains() then
-    ///        get() would hash the key twice (C-653).
+    ///        get() would search twice (C-653).
     const std::string* find(std::string_view key) const;
 
     /// @brief Number of loaded keys. Used by the editor "missing keys" overlay.
@@ -62,7 +63,10 @@ public:
     std::vector<std::string> keys() const;
 
 private:
-    std::unordered_map<std::string, std::string> m_map;
+    // std::less<> searches with a string_view as it is. An unordered_map
+    // would need a std::string built per lookup, and on-screen prompts look
+    // their words up every frame.
+    std::map<std::string, std::string, std::less<>> m_map;
 #if defined(VESTIGE_LOCALIZATION_WARN_MISSING)
     mutable std::unordered_set<std::string> m_loggedMisses;
 #endif

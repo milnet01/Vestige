@@ -4,7 +4,7 @@
 /// @file grab_system.cpp
 /// @brief Object grab/carry/throw system implementation.
 
-#include "experimental/physics/grab_system.h"
+#include "physics/grab_system.h"
 #include "physics/rigid_body.h"
 #include "scene/interactable_component.h"
 #include "scene/scene.h"
@@ -62,11 +62,31 @@ Entity* GrabSystem::findEntity(uint32_t id) const
     return (m_scene != nullptr && id != 0) ? m_scene->findEntityById(id) : nullptr;
 }
 
+Entity* GrabSystem::castLookRay(const PhysicsWorld& world, const Camera& camera, Scene& scene,
+                                float& outDistance, JPH::BodyID& outBodyId) const
+{
+    if (!world.rayCast(camera.getPosition(), camera.getFront(), maxLookDistance,
+                       outBodyId, outDistance))
+    {
+        return nullptr;
+    }
+    // The body carries its owner's id. Static colliders built from a mesh
+    // carry one too, so check that this is the entity's own RigidBody.
+    Entity* entity = scene.findEntityById(world.getBodyEntity(outBodyId));
+    const auto* body = entity ? entity->getComponent<RigidBody>() : nullptr;
+    return (body && body->getBodyId() == outBodyId) ? entity : nullptr;
+}
+
 void GrabSystem::update(PhysicsWorld& world, const Camera& camera,
                         Scene& scene, float deltaTime)
 {
     bindWorld(world);
     m_scene = &scene;
+
+    if (m_holding && !isHoldIntact(world, camera))
+    {
+        release(world);
+    }
 
     updateLookAt(world, camera, scene);
 
@@ -74,6 +94,29 @@ void GrabSystem::update(PhysicsWorld& world, const Camera& camera,
     {
         updateHeldPosition(world, camera, deltaTime);
     }
+}
+
+bool GrabSystem::isHoldIntact(const PhysicsWorld& world, const Camera& camera) const
+{
+    const Entity* held = findEntity(m_heldEntityId);
+    const auto* body = held ? held->getComponent<RigidBody>() : nullptr;
+    if (!body || body->getBodyId() != m_heldBodyId || !world.getConstraint(m_holdConstraint))
+    {
+        return false;
+    }
+    const glm::vec3 grabPoint = world.getBodyPosition(m_heldBodyId)
+        + world.getBodyRotation(m_heldBodyId) * m_grabPointLocal;
+    return glm::distance(grabPoint, camera.getPosition()) <= maxLookDistance;
+}
+
+void GrabSystem::reset()
+{
+    if (m_world)
+    {
+        release(*m_world);
+    }
+    clearLookAt();
+    m_scene = nullptr;
 }
 
 bool GrabSystem::tryGrab(PhysicsWorld& world, const Camera& camera, Scene& scene)
@@ -86,27 +129,9 @@ bool GrabSystem::tryGrab(PhysicsWorld& world, const Camera& camera, Scene& scene
     bindWorld(world);
     m_scene = &scene;
 
-    // Raycast from camera
-    glm::vec3 origin = camera.getPosition();
-    glm::vec3 direction = camera.getFront() * maxLookDistance;
-
     JPH::BodyID hitBody;
-    float hitFraction = 0.0f;
-
-    if (!world.rayCast(origin, direction, hitBody, hitFraction))
-        return false;
-
-    // Find the entity that owns this body
-    Entity* hitEntity = nullptr;
-    scene.forEachEntity([&](Entity& entity)
-    {
-        auto* rb = entity.getComponent<RigidBody>();
-        if (rb && rb->hasBody() && rb->getBodyId() == hitBody)
-        {
-            hitEntity = &entity;
-        }
-    });
-
+    float hitDistance = 0.0f;
+    Entity* hitEntity = castLookRay(world, camera, scene, hitDistance, hitBody);
     if (!hitEntity)
         return false;
 
@@ -115,11 +140,7 @@ bool GrabSystem::tryGrab(PhysicsWorld& world, const Camera& camera, Scene& scene
     if (!interactable)
         return false;
 
-    auto* rb = hitEntity->getComponent<RigidBody>();
-    if (!rb || !rb->hasBody())
-        return false;
-
-    if (!canGrab(*interactable, maxLookDistance * hitFraction, *rb))
+    if (!canGrab(*interactable, hitDistance, *hitEntity->getComponent<RigidBody>()))
         return false;
 
     // Cache interaction properties
@@ -136,13 +157,16 @@ bool GrabSystem::tryGrab(PhysicsWorld& world, const Camera& camera, Scene& scene
         Logger::error("Failed to create holder body for grab system");
         return false;
     }
+    // It only carries the constraint: solid, it would push the held object,
+    // the player and whatever else it swept through.
+    world.getBodyInterface().SetObjectLayer(m_holderBodyId, ObjectLayers::NON_COLLIDING);
 
     // Create distance constraint between held object and holder
-    glm::vec3 grabPoint = origin + camera.getFront() * (maxLookDistance * hitFraction);
+    const glm::vec3 grabPoint = camera.getPosition() + camera.getFront() * hitDistance;
     m_holdConstraint = world.addDistanceConstraint(
         m_holderBodyId, hitBody,
         holdPos, grabPoint,
-        0.0f, 0.0f,  // auto-detect distance
+        0.0f, 0.0f,  // the grabbed point is pulled right onto the holder
         interactable->holdSpringFrequency,
         interactable->holdSpringDamping);
 
@@ -156,6 +180,8 @@ bool GrabSystem::tryGrab(PhysicsWorld& world, const Camera& camera, Scene& scene
     m_holding = true;
     m_heldEntityId = hitEntity->getId();
     m_heldBodyId = hitBody;
+    m_grabPointLocal = glm::inverse(world.getBodyRotation(hitBody))
+        * (grabPoint - world.getBodyPosition(hitBody));
 
     Logger::info("Grabbed entity '" + hitEntity->getName() + "'");
     return true;
@@ -163,7 +189,8 @@ bool GrabSystem::tryGrab(PhysicsWorld& world, const Camera& camera, Scene& scene
 
 bool GrabSystem::canGrab(const InteractableComponent& interactable, float distance)
 {
-    return interactable.type == InteractionType::GRAB
+    return interactable.isEnabled()
+        && interactable.type == InteractionType::GRAB
         && distance <= interactable.grabDistance;
 }
 
@@ -207,50 +234,37 @@ void GrabSystem::throwObject(PhysicsWorld& world, const glm::vec3& direction,
     Logger::info("Threw object with force " + std::to_string(force));
 }
 
-void GrabSystem::updateLookAt(PhysicsWorld& world, const Camera& camera, Scene& scene)
+void GrabSystem::clearLookAt()
 {
-    // Clear previous highlight
     if (Entity* lookedAt = findEntity(m_lookedAtEntityId))
     {
-        auto* interactable = lookedAt->getComponent<InteractableComponent>();
-        if (interactable)
+        if (auto* interactable = lookedAt->getComponent<InteractableComponent>())
+        {
             interactable->highlighted = false;
+        }
     }
     m_lookedAtEntityId = 0;
+    m_rayHitEntityId = 0;
+}
+
+void GrabSystem::updateLookAt(PhysicsWorld& world, const Camera& camera, Scene& scene)
+{
+    clearLookAt();
 
     // Don't update look-at while holding
     if (m_holding)
         return;
 
-    glm::vec3 origin = camera.getPosition();
-    glm::vec3 direction = camera.getFront() * maxLookDistance;
-
     JPH::BodyID hitBody;
-    float hitFraction = 0.0f;
-
-    if (!world.rayCast(origin, direction, hitBody, hitFraction))
-        return;
-
-    // Find entity
-    Entity* hitEntity = nullptr;
-    scene.forEachEntity([&](Entity& entity)
-    {
-        auto* rb = entity.getComponent<RigidBody>();
-        if (rb && rb->hasBody() && rb->getBodyId() == hitBody)
-        {
-            hitEntity = &entity;
-        }
-    });
-
+    float distance = 0.0f;
+    Entity* hitEntity = castLookRay(world, camera, scene, distance, hitBody);
     if (!hitEntity)
         return;
 
-    auto* interactable = hitEntity->getComponent<InteractableComponent>();
-    if (!interactable)
-        return;
+    m_rayHitEntityId = hitEntity->getId();
 
-    float distance = maxLookDistance * hitFraction;
-    if (!canGrab(*interactable, distance, *hitEntity->getComponent<RigidBody>()))
+    auto* interactable = hitEntity->getComponent<InteractableComponent>();
+    if (!interactable || !canGrab(*interactable, distance, *hitEntity->getComponent<RigidBody>()))
         return;
 
     m_lookedAtEntityId = hitEntity->getId();

@@ -241,6 +241,14 @@ public:
     /// but skipped in the ID buffer, preventing viewport selection.
     bool isLocked() const;
 
+    /// @brief Marks an entity a running system made (a piece of a broken
+    ///        object): scene saves and the Play copy leave it out, with its
+    ///        children.
+    void setTransient(bool isTransient);
+
+    /// @brief True when saves leave this entity out.
+    bool isTransient() const;
+
 private:
     uint32_t m_id;
     std::string m_name;
@@ -251,6 +259,7 @@ private:
     bool m_isActive;
     bool m_isVisible;
     bool m_isLocked;
+    bool m_isTransient = false;
 
     static uint32_t s_nextId;
 };

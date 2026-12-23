@@ -3,7 +3,7 @@
 
 /// @file test_audio_analyzer.cpp
 /// @brief Unit tests for the AudioAnalyzer RMS/FFT/centroid analysis.
-#include "experimental/animation/audio_analyzer.h"
+#include "animation/audio_analyzer.h"
 #include "alloc_counter.h"
 
 #include <gtest/gtest.h>

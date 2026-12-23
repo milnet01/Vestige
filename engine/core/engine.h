@@ -206,6 +206,11 @@ public:
     ///        and not in a game without the editor.
     bool isEditorEditing() const;
 
+    /// @brief Registers every action the engine binds by default (movement,
+    ///        interaction, hotkeys). GLFW must be initialised (keys are
+    ///        scancodes).
+    static void addDefaultInputActions(InputActionMap& map);
+
     /// @brief Shuts down all subsystems and releases resources.
     void shutdown();
 
@@ -472,6 +477,12 @@ public:
     Renderer& getRenderer() { return *m_renderer; }
     SceneManager& getSceneManager() { return *m_sceneManager; }
     PhysicsWorld& getPhysicsWorld() { return m_physicsWorld; }
+    /// @brief The physics boxes of the scene's fixed meshes and trees.
+    StaticColliderBodies& getStaticColliderBodies() { return m_staticBodies; }
+    /// @brief Gives @p scene's new rigid bodies, joints and blocking meshes
+    ///        their physics bodies. run() calls it each frame, before the
+    ///        physics step.
+    void syncPhysicsToScene(Scene& scene);
     PerformanceProfiler& getProfiler() { return m_profiler; }
 
     /// @brief The MT2 CPU job system (submit / parallelFor / runOnMainThread).

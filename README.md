@@ -97,8 +97,8 @@ numbering.
 | Global illumination      | Core complete | Baked SH probe grid + radiosity, plus real-time screen-space GI (SSGI) with froxel colour injection. World-space dynamic GI is next (`docs/research/gi_roadmap.md`) |
 | Editor (Phase 5)         | Complete      | Dockable ImGui editor, gizmos, undo/redo, console, Add Component      |
 | Particles / effects      | Complete      | GPU-instanced particle system                                         |
-| Animation                | Core complete | Skeletal animation, two-bone and look-at IK, state machines (exit-time transitions), morph targets live; motion matching / facial / lip-sync implemented, production wiring tracked in Phase 10.9 |
-| Physics                  | Core complete | Jolt rigid bodies, character controller, joints, XPBD cloth (CPU + GPU) live; ragdoll / fracture / grab implemented, wiring tracked in Phase 10.9 |
+| Animation                | Core complete | Skeletal animation, two-bone and look-at IK, state machines (exit-time transitions), morph targets, facial expressions, eyes and lip sync live; motion matching implemented, production wiring tracked in Phase 10.9 |
+| Physics                  | Core complete | Jolt rigid bodies, character controller, joints, XPBD cloth (CPU + GPU) live; grabbing, throwing and freezing objects live; breakable objects live; ragdoll implemented, wiring tracked in Phase 10.9 |
 | Audio                    | Complete      | OpenAL Soft 3D audio + streaming music, geometry-driven occlusion (sound is muffled by real walls) and convolution reverb with baked per-room acoustics on placed audio sources, procedural footsteps/impacts, loudness normalisation |
 | UI / HUD                 | Complete      | Menus, HUD, notifications, theme tokens, in-game screen state machine |
 | Navigation / pathfinding | Foundation    | Recast navmesh + Detour A*; AI state / editor tooling in follow-ons   |
@@ -236,7 +236,10 @@ asset.
 | Key              | Action                                             |
 |------------------|----------------------------------------------------|
 | **Esc**          | Toggle between editor and first-person play mode   |
-| **WASD** + mouse | Move (play mode); Shift to sprint                  |
+| **WASD** + mouse | Move (play mode); left Ctrl to sprint              |
+| **R**            | Grab the object looked at; drop it (play mode)     |
+| **T**            | Throw the held object (play mode)                  |
+| **X**            | Freeze or unfreeze the object looked at (play mode)|
 | **F1**           | Toggle wireframe                                   |
 | **F2**           | Cycle tonemapper (Reinhard → ACES → linear clamp)  |
 | **F3**           | HDR false-color luminance overlay                  |

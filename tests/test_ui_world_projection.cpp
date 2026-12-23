@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include "alloc_counter.h"
 #include "ui/ui_world_projection.h"
 #include "ui/ui_interaction_prompt.h"
 #include "localization_test_helpers.h"
@@ -87,6 +88,35 @@ TEST(UIInteractionPrompt, ComposedTextFormat)
     p.keyLabel = "F";
     p.actionVerb = "open door";  // a plain word, not a key: shown as written
     EXPECT_EQ(p.composedText(), "Press [F] to open door");
+}
+
+// 3D_E-1252: a prompt on screen built its text anew every frame.
+TEST(UIInteractionPrompt, TextIsBuiltOnceAndFollowsKeyVerbAndLanguage)
+{
+    UIInteractionPrompt p;
+    p.keyLabel = "Right Control";
+    p.actionVerb = "ui.prompt.verb.unfreeze";
+    {
+        TestLocalization::EnglishStrings english;
+        ASSERT_TRUE(english.loaded());
+        EXPECT_EQ(p.composedText(), "Press [Right Control] to unfreeze");
+        {
+            const Vestige::Test::AllocationCounter counter;
+            for (int i = 0; i < 60; ++i)
+            {
+                p.composedText();
+            }
+            EXPECT_EQ(counter.count(), 0u);
+        }
+        p.keyLabel = "F";
+        EXPECT_EQ(p.composedText(), "Press [F] to unfreeze");
+        p.actionVerb = "ui.prompt.verb.freeze";
+        EXPECT_EQ(p.composedText(), "Press [F] to freeze");
+    }
+    StringTable german;
+    ASSERT_TRUE(german.loadFromFile(std::string(VESTIGE_LOCALIZATION_DIR) + "/de.json"));
+    const ScopedStringTableOverride scope(german);
+    EXPECT_EQ(p.composedText(), "Mit [F] einfrieren");
 }
 
 // The fade-alpha band has three regimes — full (≤ fadeNear), zero

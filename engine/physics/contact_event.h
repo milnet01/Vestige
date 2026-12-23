@@ -42,7 +42,7 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/Shape/SubShapeIDPair.h>
 
-#include <cmath>
+#include <algorithm>
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
@@ -70,6 +70,11 @@ public:
         return m_drained;
     }
 
+    /// @brief Sets the speed one Jolt collision step of gravity adds, which
+    ///        approachSpeed leaves out. Call before each physics step, never
+    ///        during one: the callbacks read it without a lock.
+    void setGravityStep(const JPH::Vec3& speed) { m_gravityStep = speed; }
+
     void OnContactAdded(const JPH::Body& b1, const JPH::Body& b2,
                         const JPH::ContactManifold& manifold,
                         JPH::ContactSettings&) override
@@ -86,7 +91,12 @@ public:
         const JPH::RVec3 worldPoint = manifold.GetWorldSpaceContactPointOn1(0);
         const JPH::Vec3  normal = manifold.mWorldSpaceNormal;
         const JPH::Vec3  relVel = b1.GetPointVelocity(worldPoint) - b2.GetPointVelocity(worldPoint);
-        const float      approachSpeed = std::abs(relVel.Dot(normal));
+        // The normal points from body 1 to body 2, so they close along it.
+        // Jolt has already added this step's gravity to both. An object at
+        // rest has only that speed, and it is not a hit. Bodies moving apart
+        // do not approach at all.
+        const JPH::Vec3  gravity = (gravityFactor(b1) - gravityFactor(b2)) * m_gravityStep;
+        const float      approachSpeed = std::max(0.0f, (relVel - gravity).Dot(normal));
 
         const std::uint64_t ud1 = b1.GetUserData();
         const std::uint64_t ud2 = b2.GetUserData();
@@ -102,6 +112,8 @@ public:
         pc.point = glm::vec3(worldPoint.GetX(), worldPoint.GetY(), worldPoint.GetZ());
         pc.normal = glm::vec3(normal.GetX(), normal.GetY(), normal.GetZ());
         pc.approachSpeed = approachSpeed;
+        const float inverseMasses = inverseMass(b1) + inverseMass(b2);
+        pc.impulse = inverseMasses > 0.0f ? approachSpeed / inverseMasses : 0.0f;
         pc.matA = unpackMaterial(ud1);
         pc.matB = unpackMaterial(ud2);
         pc.phase = PendingContact::Phase::Enter;
@@ -132,6 +144,18 @@ public:
     }
 
 private:
+    /// @brief 0 for a body no hit can push (static or kinematic).
+    static float inverseMass(const JPH::Body& body)
+    {
+        return body.IsDynamic() ? body.GetMotionProperties()->GetInverseMass() : 0.0f;
+    }
+
+    /// @brief How much of the world's gravity pulls the body; 0 when none does.
+    static float gravityFactor(const JPH::Body& body)
+    {
+        return body.IsDynamic() ? body.GetMotionProperties()->GetGravityFactor() : 0.0f;
+    }
+
     /// @brief Per-contact record kept so OnContactRemoved (which has no body
     ///        access at all) can still name the entity pair on Exit.
     struct PairInfo
@@ -139,6 +163,8 @@ private:
         EntityId entityA = 0;
         EntityId entityB = 0;
     };
+
+    JPH::Vec3 m_gravityStep = JPH::Vec3::sZero();  ///< Written between steps only.
 
     std::mutex m_mutex;
     std::vector<PendingContact> m_pending;   ///< Filled on job threads.

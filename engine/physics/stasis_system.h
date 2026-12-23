@@ -24,7 +24,11 @@ struct StasisState
     glm::vec3 angularVelocity{0.0f}; ///< On entry; a frozen body gets it back on release.
     float timeScale = 0.0f;         ///< 0 = frozen, 0.1 = slow-mo, 1.0 = normal.
     float gravityFactor = 1.0f;     ///< Slow motion: the gravity factor on entry, restored on release.
+    float linearDamping = 0.0f;     ///< Slow motion: the linear damping on entry, restored on release.
+    float angularDamping = 0.0f;    ///< Slow motion: the angular damping on entry, restored on release.
+    bool allowSleeping = true;      ///< Slow motion: whether it could sleep on entry, restored on release.
     bool slowsMotion = false;       ///< Slow motion scaled this body (dynamic bodies only).
+    bool madeStatic = false;        ///< A full freeze made this body static (dynamic bodies only).
     float duration = 0.0f;          ///< Total stasis time (0 = indefinite).
     float elapsed = 0.0f;           ///< Time elapsed since stasis started.
 };
@@ -33,20 +37,33 @@ struct StasisState
 ///
 /// When a body enters stasis:
 /// - Its velocity is stored
-/// - For full freeze (timeScale < 0.001), the velocity is zeroed and the body
-///   is deactivated in place (and put back to sleep if anything wakes it)
+/// - For full freeze (timeScale < 0.001), the body becomes static, so nothing
+///   that hits, pushes or pulls it moves it. Others rest on it and hang from
+///   it as from a wall. A push or a velocity it is given meanwhile is lost
 /// - For slow motion, time runs timeScale times slower for the body: its
-///   velocity is scaled by timeScale and its gravity by timeScale squared,
-///   and contacts act on it as usual. The body lives in slow time: anything
-///   that sets its velocity during stasis (an impulse, a contact, a grab, a
-///   script) sets a slow-time velocity, which release scales by 1 / timeScale.
-///   Static and kinematic bodies are not scaled; their motion is their driver's
+///   velocity and its damping are scaled by timeScale and its gravity by
+///   timeScale squared, and contacts act on it as usual. It never falls
+///   asleep, or it would hang at the top of an arc. The body lives in
+///   slow time: anything that sets its velocity during stasis (an impulse, a
+///   contact, a grab, a script) sets a slow-time velocity, which release
+///   scales by 1 / timeScale.
+/// - Static and kinematic bodies are neither frozen nor slowed; their motion is
+///   their driver's
+/// - What does NOT follow slow time: forces something applies each frame
+///   (wind, buoyancy, PhysicsWorld::applyForce), constraint springs and motors
+///   (a grab, a joint), and the speed below which Jolt lets a body land
+///   without bouncing. They act at full strength, so in slow time they move
+///   the body more than they would have
 /// - A visual tint can be applied (caller's responsibility)
 ///
 /// When stasis ends:
-/// - A frozen body gets its original velocity back and is reactivated
+/// - A frozen body becomes dynamic again with its original velocity, unless
+///   something else changed its motion type during stasis
 /// - A slowed body's current velocity is scaled back up by 1 / timeScale, and
-///   its gravity factor restored unless something changed it during stasis
+///   its gravity factor and damping restored unless something changed them
+///   during stasis
+///
+/// A body destroyed during stasis is dropped by the next update.
 class StasisSystem
 {
 public:
@@ -84,7 +101,7 @@ public:
 private:
     PhysicsWorld* m_physicsWorld = nullptr;
     // std::map gives deterministic (sorted-by-bodyId) iteration so the
-    // per-frame re-freeze pass and timed-expiry order are
+    // timed-expiry and release order are
     // reproducible across runs — a hash-dependent order would not be.
     std::map<uint32_t, StasisState> m_stasisMap;
 };

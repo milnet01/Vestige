@@ -3,6 +3,7 @@
 
 /// @file test_scene.cpp
 /// @brief Unit tests for the Scene and SceneManager systems.
+#include "alloc_counter.h"
 #include "scene/camera_component.h"
 #include "renderer/material.h"
 #include "scene/light_component.h"
@@ -323,4 +324,19 @@ TEST(SceneTest, DisabledRendererGivesNoEmissiveLight)
 
     renderer->setEnabled(false);
     EXPECT_EQ(scene.collectRenderData().pointLights.size(), 0u);
+}
+
+TEST(SceneTest, UpdateThatChangesNothingAllocatesNothing)
+{
+    Scene scene("TestScene");
+    scene.createEntity("A");
+    scene.createEntity("B");
+    scene.update(0.016f);
+
+    Vestige::Test::AllocationCounter allocations;
+    for (int i = 0; i < 10; ++i)
+    {
+        scene.update(0.016f);
+    }
+    EXPECT_EQ(allocations.count(), 0u);
 }

@@ -25,6 +25,7 @@ std::unique_ptr<Component> InteractableComponent::clone() const
     copy->holdSpringFrequency = holdSpringFrequency;
     copy->holdSpringDamping = holdSpringDamping;
     copy->promptText = promptText;
+    copy->setEnabled(isEnabled());
     return copy;
 }
 

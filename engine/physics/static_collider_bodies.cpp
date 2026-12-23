@@ -8,6 +8,7 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -67,6 +68,11 @@ std::uint64_t hashColliders(const std::vector<AABB>& colliders,
 bool StaticColliderBodies::update(PhysicsWorld& world, const std::vector<AABB>& colliders,
                                   const std::vector<BodyTag>& tags)
 {
+    if (m_boxRemoved)
+    {
+        m_sync.markBuilt(hashColliders(m_builtColliders, m_builtTags));
+        m_boxRemoved = false;
+    }
     if (!m_sync.shouldRebuild(hashColliders(colliders, tags)))
     {
         return false;
@@ -80,6 +86,9 @@ void StaticColliderBodies::rebuild(PhysicsWorld& world, const std::vector<AABB>&
 {
     m_sync.markBuilt(hashColliders(colliders, tags));
     clear(world);
+    m_builtColliders = colliders;
+    m_builtTags = tags;
+    m_boxRemoved = false;
     m_failedCount = 0;
 
     for (size_t i = 0; i < colliders.size(); ++i)
@@ -107,6 +116,37 @@ void StaticColliderBodies::rebuild(PhysicsWorld& world, const std::vector<AABB>&
         }
         m_bodies.push_back(id);
     }
+}
+
+void StaticColliderBodies::removeBoxesOf(PhysicsWorld& world, EntityId entity)
+{
+    const auto isIts = [entity](const BodyTag& tag) { return tag.entity == entity; };
+    if (entity == 0 || std::none_of(m_builtTags.begin(), m_builtTags.end(), isIts))
+    {
+        return;
+    }
+    m_bodies.erase(std::remove_if(m_bodies.begin(), m_bodies.end(), [&](JPH::BodyID id)
+    {
+        if (world.getBodyEntity(id) != entity)
+        {
+            return false;
+        }
+        world.destroyBody(id);
+        return true;
+    }), m_bodies.end());
+
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < m_builtColliders.size(); ++i)
+    {
+        if (i >= m_builtTags.size() || !isIts(m_builtTags[i]))
+        {
+            m_builtColliders[kept++] = m_builtColliders[i];
+        }
+    }
+    m_builtColliders.resize(kept);
+    m_builtTags.erase(std::remove_if(m_builtTags.begin(), m_builtTags.end(), isIts),
+                      m_builtTags.end());
+    m_boxRemoved = true;
 }
 
 void StaticColliderBodies::clear(PhysicsWorld& world)

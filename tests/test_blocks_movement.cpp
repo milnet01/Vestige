@@ -10,6 +10,8 @@
 #include "editor/entity_factory.h"
 #include "environment/foliage_manager.h"
 #include "gl_test_fixture.h"
+#include "physics/physics_scene_sync.h"
+#include "physics/rigid_body.h"
 #include "resource/resource_manager.h"
 #include "scene/mesh_renderer.h"
 #include "scene/scene.h"
@@ -76,6 +78,37 @@ TEST(BlocksMovement, CollidersCarryTheirEntityAndSurfaceMaterial)
     EXPECT_EQ(tags[0].material, SurfaceMaterial::Stone);
     EXPECT_EQ(tags[1].entity, scene.findEntity("Plank")->getId());
     EXPECT_EQ(tags[1].material, SurfaceMaterial::Wood);
+}
+
+// A moving body stands for its mesh, so the mesh gets no static box. A shape too
+// thin for Jolt makes no body: without its box nothing would stop at it.
+TEST(BlocksMovement, OnlyAMadeMovingBodyReplacesTheBox)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    Scene scene;
+    const auto addMoving = [&scene](const char* name, const glm::vec3& halfSize)
+    {
+        Entity* entity = addBoxMesh(scene, name)->getOwner();
+        auto* body = entity->addComponent<RigidBody>();
+        body->motionType = BodyMotionType::DYNAMIC;
+        body->shapeSize = halfSize;
+        return entity;
+    };
+    addMoving("Crate", glm::vec3(0.5f));
+    const Entity* sheet = addMoving("Sheet", glm::vec3(0.5f, 0.01f, 0.5f));
+    PhysicsSceneSync::step(scene, world);
+
+    std::vector<AABB> colliders;
+    std::vector<BodyTag> tags;
+    scene.collectColliders(colliders, tags);
+    ASSERT_EQ(tags.size(), 1u);
+    EXPECT_EQ(tags[0].entity, sheet->getId());
+
+    {
+        Scene::Replacement empty(scene);  // bodies go before their world
+    }
+    world.shutdown();
 }
 
 TEST(BlocksMovement, SurfaceMaterialSurvivesClone)

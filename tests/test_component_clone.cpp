@@ -33,10 +33,11 @@
 
 #include <gtest/gtest.h>
 
-#include "experimental/animation/facial_animation.h"
-#include "experimental/animation/lip_sync.h"
+#include "animation/facial_animation_component.h"
+#include "animation/lip_sync_component.h"
 #include "animation/tween.h"
 #include "audio/audio_source_component.h"
+#include "physics/breakable_component.h"
 #include "physics/cloth_component.h"
 #include "scene/camera_2d_component.h"
 #include "scene/camera_component.h"
@@ -44,6 +45,7 @@
 #include "scene/collider_2d_component.h"
 #include "scene/gpu_particle_emitter.h"
 #include "scene/interactable_component.h"
+#include "scene/freezable_component.h"
 #include "scene/light_component.h"
 #include "scene/mesh_renderer.h"
 #include "scene/particle_emitter.h"
@@ -60,6 +62,7 @@ class ComponentCloneTest : public ::testing::Test {};
 
 using CloneableComponentTypes = ::testing::Types<
     ClothComponent,
+    BreakableComponent,
     MeshRenderer,
     DirectionalLightComponent,
     PointLightComponent,
@@ -77,9 +80,10 @@ using CloneableComponentTypes = ::testing::Types<
     WaterSurfaceComponent,
     PressurePlateComponent,
     InteractableComponent,
+    FreezableComponent,
     AudioSourceComponent,
-    FacialAnimator,
-    LipSyncPlayer,
+    FacialAnimationComponent,
+    LipSyncComponent,
     TweenManager
 >;
 TYPED_TEST_SUITE(ComponentCloneTest, CloneableComponentTypes);
