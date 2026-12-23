@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1657 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1687 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -22401,6 +22401,471 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — large scenes.
   Lanes: editor, gi.
+
+- 📋 [3D_E-1658] **Every part of the released AppImage is a fixed, checksum-verified download.**
+  Where: .github/workflows/release.yml, Build AppImage step.
+  What: the details are in the private review notes, docs/private/reviews/2026-12-23/security.md.
+  Done when: The step uses only checksum-verified files.
+  Review ref: 37-1.
+  **Layman:** One piece of the Linux download is fetched at release time without any check.
+  Kind: security.
+  Source: review-code-2026-12-23.
+  Priority: 3 — latent; affects every released AppImage.
+  Lanes: build, ci.
+
+- 📋 [3D_E-1659] **The Linux tarball contains its OpenAL library, and the release fails if it does not.**
+  Where: .github/workflows/release.yml, Stage tarball.
+  What: The find matches nothing and exits 0, so lib/ ships empty.
+  Fix: Copy libopenal.so* from build/lib and fail if libopenal.so.1 is missing.
+  Done when: A release tarball lists lib/libopenal.so.1.
+  Review ref: 37-2.
+  **Layman:** The Linux tarball does not start on a computer without the OpenAL sound library installed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only tarball users without a system OpenAL Soft.
+  Lanes: build, ci.
+
+- 📋 [3D_E-1660] **The nightly full audit fails on anything that is not a known findings result. The CI exit code is the same whatever output format is chosen.**
+  Part 1. The nightly full audit fails on anything that is not a known findings result.
+  Where: .github/workflows/audit-full.yml; tools/audit/audit.py exit codes.
+  What: Exit 1 means both HIGH findings and an infrastructure error.
+  Fix: Give infrastructure errors their own code; accept only the known severity codes.
+  Done when: A forced config error turns the job red.
+  Part 2. The CI exit code is the same whatever output format is chosen.
+  Where: tools/audit/audit.py.
+  What: --json disables CI behaviour and other outputs.
+  Fix: Compute the CI exit code regardless; honour or reject the other combinations.
+  Done when: --ci --json with HIGH findings exits 1.
+  Review ref: 37-6, 34-13.
+  **Layman:** A nightly audit that broke can show as passed with a warning. Asking for JSON in CI mode passes even with serious findings.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — a broken night reads as green.
+  Lanes: build, ci, tools, audit.
+
+- 📋 [3D_E-1661] **The launch sweep fails when the audit did not finish its checks. Regressions are measured against the last run that passed the sweep.**
+  Part 1. The launch sweep fails when the audit did not finish its checks.
+  Where: scripts/final_launch_sweep.sh, launch-mode verdict.
+  What: Exit 3 and exit 1 are reported as known baseline findings.
+  Fix: Call fail on exit 3 and on errors.
+  Done when: A run with a failed check stops the sweep.
+  Part 2. Regressions are measured against the last run that passed the sweep.
+  Where: scripts/final_launch_sweep.sh, classifier.
+  What: The newest comparable snapshot wins, whether or not that run passed.
+  Fix: Record a passing sweep and compare only with those.
+  Done when: Re-running after an abort aborts again.
+  Review ref: 37-7, 37-8.
+  **Layman:** The pre-release check can pass although some checks never ran. Running the pre-release check twice makes a new problem pass the second time.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — can pass an unchecked release.
+  Lanes: build, ci.
+
+- 📋 [3D_E-1662] **A Windows test run reports only its own results.**
+  Where: scripts/wintest.sh, run and wait loop.
+  What: A stale done.txt is read if the new task has not yet started.
+  Fix: Delete done.txt and results.txt over ssh before schtasks /run.
+  Done when: A task that never starts ends in the timeout error.
+  Review ref: 37-9.
+  **Layman:** The Windows test script can report the previous run as this one.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — false pass with --no-stage or a task that does not start.
+  Lanes: tools.
+
+- 📋 [3D_E-1663] **The workflow hardening test runs in CI and in the local gate.**
+  Where: scripts/test_workflow_hardening.py; ci.yml workflow-lint; scripts/local-ci.sh.
+  What: Nothing calls the test.
+  Fix: Run it in workflow-lint and in the local lint stage.
+  Done when: Dropping a hardening flag fails both.
+  Review ref: 37-10.
+  **Layman:** A test meant to protect the build settings is never run.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — guard is inert.
+  Lanes: build, ci.
+
+- 📋 [3D_E-1664] **Two local gate runs never share a source copy or build tree at once.**
+  Where: scripts/local-ci.sh.
+  What: A hand run takes no lock, so it can overlap a gated push.
+  Fix: Hold flock on a file in $CI_DIR for the whole run.
+  Done when: A second run waits or refuses.
+  Review ref: 37-11.
+  **Layman:** A push during a hand-run test can give a verdict on mixed code.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs two overlapping runs.
+  Lanes: build, ci.
+
+- 📋 [3D_E-1665] **An engine commit needs a changelog entry but no version change.**
+  Where: .pre-commit-config.yaml engine-changelog hook.
+  What: The engine pair demands a VERSION change that releasing rules forbid between releases.
+  Fix: Drop the VERSION argument for engine/.
+  Done when: An engine plus CHANGELOG commit passes the hook.
+  Review ref: 37-12.
+  **Layman:** With the commit hooks installed, an ordinary engine change is blocked unless the version is edited.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — contributors with pre-commit installed.
+  Lanes: tools, build.
+
+- 📋 [3D_E-1666] **The door and window tool selects the wall under the click. The ruler measures between the points clicked on objects. Only one placement tool or brush is active at a time.**
+  Part 1. The door and window tool selects the wall under the click.
+  Where: engine/core/engine.cpp, cutout tool click.
+  What: The ID buffer read is from an earlier pick.
+  Fix: Select from the completed pick result, or render the ID buffer first.
+  Done when: The first click selects the clicked wall.
+  Part 2. The ruler measures between the points clicked on objects.
+  Where: engine/core/engine.cpp ruler click.
+  What: Only the flat ground is hit.
+  Fix: Use a scene or depth hit, falling back to the plane.
+  Done when: Two clicks on a 3 m wall top and foot read 3 m.
+  Part 3. Only one placement tool or brush is active at a time.
+  Where: engine/editor/editor.cpp tool menu; engine.cpp click chain.
+  What: Turning one tool on leaves the others on.
+  Fix: Cancel other tools on activation.
+  Done when: Activating Path turns Wall off.
+  Review ref: 20-2, 20-5, 20-6.
+  **Layman:** The first click with the door tool does nothing or picks a different wall. Clicking the top of a wall measures the ground behind it, so the distance is wrong. With two tools on, one click does two things.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — every use of the tool; a wrong wall can be cut.
+  Lanes: editor.
+
+- 📋 [3D_E-1667] **A placed wall is always one the scene can save and load. A created path sits just above the ground. Room floors and ceilings do not share a surface with walls or ground.**
+  Part 1. A placed wall is always one the scene can save and load.
+  Where: engine/editor/tools/wall_tool.cpp; editor.cpp wall fields.
+  What: Height, thickness and length are unchecked.
+  Fix: Add clampParameters like the sibling tools and refuse walls over 1000 m.
+  Done when: Out-of-range values are clamped or refused; round-trip keeps the wall.
+  Part 2. A created path sits just above the ground.
+  Where: engine/utils/procedural_mesh.cpp createPath.
+  What: The ribbon is coplanar with ground at y=0.
+  Fix: Lift by 0.01 m as SplinePath does.
+  Done when: Path vertices are 0.01 m above the waypoints.
+  Part 3. Room floors and ceilings do not share a surface with walls or ground.
+  Where: engine/editor/tools/room_tool.cpp.
+  What: Ceiling top is level with wall tops and the floor top with the ground.
+  Fix: Offset each by at least 1 cm.
+  Done when: No coplanar faces in a new room.
+  Review ref: 20-3, 20-4, 20-10.
+  **Layman:** A wall with a typed zero height or a very long wall disappears after reopening. A new path on flat ground can flicker. Room floors and the tops of walls can flicker.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs a typed or far-off value; the wall is then lost.
+  Lanes: editor.
+
+- 📋 [3D_E-1668] **A particle curve with far too many points is limited with a warning and costs little per particle.**
+  Where: engine/editor/widgets/animation_curve.cpp and color_gradient.cpp.
+  What: Large keyframe lists are scanned per particle per frame; excess is dropped silently.
+  Fix: Use a much smaller cap with a warning, or binary search.
+  Done when: An oversized list logs a warning and is bounded.
+  Review ref: 20-7.
+  **Layman:** A crafted scene file can make the editor crawl.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — only a hostile or broken file; slows only.
+  Lanes: editor.
+
+- 📋 [3D_E-1669] **The ruler is switched off in Play mode and queues no lines there. Turning the terrain brush off removes its ring and ends any stroke.**
+  Part 1. The ruler is switched off in Play mode and queues no lines there.
+  Where: engine/editor/editor.cpp.
+  What: Lines accumulate and are never cleared in Play.
+  Fix: Cancel the ruler in cancelSceneTools and queue only in EDIT.
+  Done when: After entering Play the vertex count stays zero.
+  Part 2. Turning the terrain brush off removes its ring and ends any stroke.
+  Where: engine/editor/tools/terrain_brush.cpp.
+  What: getHitPoint and setEnabled differ from BrushTool.
+  Fix: Mirror BrushTool in both.
+  Done when: A disabled brush returns no hit point.
+  Review ref: 20-8, 20-9.
+  **Layman:** With the ruler on, Play mode keeps its label on screen and uses ever more memory. The terrain brush circle stays on the ground after the brush is switched off.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — slow unbounded growth in Play.
+  Lanes: editor.
+
+- 📋 [3D_E-1670] **Wall end points snap to the grid.**
+  Where: engine/editor/tools/wall_tool.cpp.
+  What: Neither click is snapped.
+  Fix: Snap both clicks to the translation snap value.
+  Done when: Placed walls start and end on grid points.
+  Review ref: 20-11.
+  **Layman:** Walls cannot be lined up exactly.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — promised and missing.
+  Lanes: editor.
+
+- 📋 [3D_E-1671] **Changing fog marks the scene as unsaved.**
+  Where: engine/editor/panels/fog_panel.cpp; editor.cpp.
+  What: No fog edit marks the scene dirty, so no prompt or autosave.
+  Fix: Return "edited" from draw and mark dirty, or use undo commands.
+  Done when: A fog edit makes isDirty true.
+  Review ref: 19-1.
+  **Layman:** Fog changes are lost on quit with no question asked.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — silent loss in ordinary use.
+  Lanes: editor.
+
+- 📋 [3D_E-1672] **A new template scene applies every setting its window lists. A scene made from a template starts with empty undo history.**
+  Part 1. A new template scene applies every setting its window lists.
+  Where: engine/editor/panels/template_dialog.cpp.
+  What: Gravity and input profile are display only, and the camera is not made active.
+  Fix: Wire them in and set the camera active, after 3D_E-1579.
+  Done when: A test sees each listed setting applied.
+  Part 2. A scene made from a template starts with empty undo history.
+  Where: engine/editor/panels/template_dialog.cpp.
+  What: Old undo commands survive the scene swap.
+  Fix: Clear history and mark unsaved, as the wizard path does.
+  Done when: Undo after template creation does nothing.
+  Review ref: 19-4, 19-5.
+  **Layman:** The template window lists gravity and input settings that do nothing. After New from Template, Ctrl+Z can bring an object from the old scene into the new one.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — every template; camera part already filed.
+  Lanes: editor.
+
+- 📋 [3D_E-1673] **Check for Updates during the start-up check still reports the result.**
+  Where: engine/editor/panels/update_dialog.cpp startCheck.
+  What: A manual request during an automatic check is dropped.
+  Fix: Upgrade the running check to manual and open the popup.
+  Done when: A manual call while checking reports "up to date".
+  Review ref: 19-7.
+  **Layman:** Choosing Check for Updates just after start-up can show nothing at all.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — short time window.
+  Lanes: editor, update.
+
+- 📋 [3D_E-1674] **Save As adds .vscript when the name has no extension. A saved script reopens with its nodes where they were left.**
+  Part 1. Save As adds .vscript when the name has no extension.
+  Where: engine/editor/panels/script_editor_panel.cpp.
+  What: No extension is appended.
+  Fix: Append .vscript as scene saving appends .scene.
+  Done when: Saving "door" writes door.vscript.
+  Part 2. A saved script reopens with its nodes where they were left.
+  Where: engine/editor/panels/script_editor_panel.cpp.
+  What: Positions live only in the editor settings under the old key.
+  Fix: Copy current node positions into the graph before saving.
+  Done when: Reopening the saved file restores positions.
+  Review ref: 19-9, 19-10.
+  **Layman:** A script saved by typing a name is hidden from the Open window. The node arrangement of a script made from a template is lost after Save As.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — anyone typing a bare name.
+  Lanes: editor, scripting.
+
+- 📋 [3D_E-1675] **The setup wizard and the Welcome screen are separate windows. Escape in the wizard skips or goes back and does not start Play. Closing the Welcome reference screen does not cancel the setup wizard.**
+  Part 1. The setup wizard and the Welcome screen are separate windows.
+  Where: first_run_wizard.cpp; welcome_panel.cpp.
+  What: Same title means same ImGui window.
+  Fix: Give each a unique ### id.
+  Done when: Both can be open separately.
+  Part 2. Escape in the wizard skips or goes back and does not start Play.
+  Where: first_run_wizard.cpp; engine.cpp key handler.
+  What: Escape is not handled by the wizard.
+  Fix: Handle Escape as Skip/Back and consume it.
+  Done when: Escape on step 2 returns to step 1 in edit mode.
+  Part 3. Closing the Welcome reference screen does not cancel the setup wizard.
+  Where: engine/editor/panels/welcome_panel.cpp.
+  What: A reference panel writes the first-run flag and offers a meaningless checkbox.
+  Fix: Stop writing the flag and remove the box.
+  Done when: Closing the panel creates no flag file.
+  Review ref: 19-11, 19-12, 19-14.
+  **Layman:** Opening both mixes their contents in one window. Pressing Escape in the welcome wizard starts Play mode. Closing the Welcome screen can stop the first-run wizard ever returning.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — first-run users.
+  Lanes: editor.
+
+- 📋 [3D_E-1676] **Typing a new tile layer size resizes only when the number is finished.**
+  Where: engine/editor/panels/tilemap_panel.cpp.
+  What: An intermediate value truncates the layer.
+  Fix: Resize when the edit is committed (IsItemDeactivatedAfterEdit).
+  Done when: Typing 32 over 16 keeps all 16 columns.
+  Review ref: 19-16.
+  **Layman:** Typing a new size can wipe most of a tile layer.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — destroys template or loaded tiles, no undo.
+  Lanes: editor, 2d.
+
+- 📋 [3D_E-1677] **The Config builder saves what its controls show. The raw config editor shows an error instead of saving it as settings. Detection runs only when the root changes and keeps a typed config path.**
+  Part 1. The Config builder saves what its controls show.
+  Where: tools/audit/web/templates/index.html.
+  What: No control value is sent.
+  Fix: Merge the form over the current file and PUT /api/config, or remove the controls and rename the button.
+  Done when: An edited build command is in the saved file.
+  Part 2. The raw config editor shows an error instead of saving it as settings.
+  Where: tools/audit/web/templates/index.html showRawYaml.
+  What: Status is not checked.
+  Fix: Check resp.ok and show the error.
+  Done when: A 404 shows no editor.
+  Part 3. Detection runs only when the root changes and keeps a typed config path.
+  Where: tools/audit/web/templates/index.html autoDetectProject.
+  What: Blur alone re-detects and overwrites.
+  Fix: Detect on change only; do not overwrite a user-edited path.
+  Done when: Tabbing through keeps the typed path.
+  Review ref: 34-1, 34-17, 34-18.
+  **Layman:** Edits in the Config builder are thrown away and the hand-tuned settings file is replaced, while it says saved. Opening a missing settings file and pressing Save stores the error message as settings. A typed settings path can be replaced just before Run or Save.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — loses a curated config in ordinary use.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1678] **Rules that look inside quoted text can match.**
+  Where: tools/audit/lib/auto_config.py; tier2_patterns.py.
+  What: Comment skipping also removes string contents.
+  Fix: Add a comments-only option for rules needing literals.
+  Done when: A password literal is reported; a commented one is not.
+  Review ref: 34-2.
+  **Layman:** The hard-coded password check can never find anything.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — generated configs only; the project config lacks these rules.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1679] **Runs are compared only over the checks both of them ran. Suppressions and comparisons survive lines moving.**
+  Part 1. Runs are compared only over the checks both of them ran.
+  Where: tools/audit/lib/runner.py, trends.py, diff_report.py.
+  What: Tier set is not recorded.
+  Fix: Store tiers_run and compare shared tiers only.
+  Done when: A -t 1 2 run shows no false resolved items.
+  Part 2. Suppressions and comparisons survive lines moving.
+  Where: tools/audit/lib/findings.py.
+  What: The key includes the line number.
+  Fix: Add a key from normalised line text and occurrence index, keeping old keys readable.
+  Done when: Inserting a line leaves diff and suppressions unchanged.
+  Review ref: 34-3, 34-12.
+  **Layman:** A partial audit looks like a big improvement and lists findings as resolved. Adding one line brings back suppressed findings and shows old ones as new.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — documented -t option.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1680] **Build errors and failing tests are named in the report. Every counted finding appears or is counted as omitted in the report.**
+  Part 1. Build errors and failing tests are named in the report.
+  Where: tools/audit/lib/report.py _build_tier1_section.
+  What: build and tests findings are not rendered.
+  Fix: Render them with _compact_findings_section.
+  Done when: A failing test name appears.
+  Part 2. Every counted finding appears or is counted as omitted in the report.
+  Where: tools/audit/lib/report.py _build_tier4_section.
+  What: Six detectors have no markdown output.
+  Fix: Add a compact table of the remaining findings.
+  Done when: Each category appears.
+  Review ref: 34-4, 34-5.
+  **Layman:** The report says a test failed but not which one. Some findings raise the totals but never appear in the report.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — HIGH findings are unreadable in the report.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1681] **The audit web API accepts only requests from the page it served. The report routes serve only report files inside the allowed folders.**
+  Part 1. The audit web API accepts only requests from the page it served.
+  Where: tools/audit/web/app.py.
+  What: the details are in the private review notes, docs/private/reviews/2026-12-23/security.md.
+  Done when: A request without the token is refused.
+  Part 2. The report routes serve only report files inside the allowed folders.
+  Where: tools/audit/web/app.py.
+  What: the details are in the private review notes, docs/private/reviews/2026-12-23/security.md.
+  Done when: Both routes refuse the same paths.
+  Review ref: 34-6, 34-7.
+  **Layman:** Other programs on the same computer can drive the audit web page. The report download route is less strict than its sibling.
+  Kind: security.
+  Source: review-code-2026-12-23.
+  Priority: 3 — local developer tool while open.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1682] **Regenerating a config keeps the version it replaces.**
+  Where: tools/audit/lib/utils.py.
+  What: Only the first backup is ever kept.
+  Fix: Use a timestamped backup when content differs from the existing .bak.
+  Done when: Both earlier versions exist after two runs.
+  Review ref: 34-8.
+  **Layman:** A second regeneration loses the hand-tuned settings file.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs two regenerations.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1683] **A generated config points at the project wherever it is saved. A missing source folder is reported and the run is marked incomplete. An empty section in the config keeps the defaults or gives a clear error.**
+  Part 1. A generated config points at the project wherever it is saved.
+  Where: tools/audit/lib/auto_config.py.
+  What: Root ignores the output path.
+  Fix: Write root relative to output_path parent.
+  Done when: A config saved elsewhere resolves to the project root.
+  Part 2. A missing source folder is reported and the run is marked incomplete.
+  Where: tools/audit/lib/utils.py file enumeration.
+  What: No warning or gap when nothing is found.
+  Fix: Warn in both branches and add a gap for zero files.
+  Done when: A bad source_dirs exits 3.
+  Part 3. An empty section in the config keeps the defaults or gives a clear error.
+  Where: tools/audit/lib/config.py.
+  What: None overwrites a default section.
+  Fix: Keep the default for None and raise ConfigError for wrong types.
+  Done when: static_analysis: alone loads.
+  Review ref: 34-9, 34-10, 34-14.
+  **Layman:** A settings file saved in another folder makes the audit scan that folder. A wrong folder name scans nothing and still looks clean. Commenting out every line of a section crashes the audit.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — happens after a web save under tools/audit.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1684] **Adding a suppression never merges with the previous line.**
+  Where: tools/audit/lib/suppress.py and verified.py.
+  What: No final-newline check.
+  Fix: Write a newline first when missing.
+  Done when: Append to an unterminated file keeps both keys.
+  Review ref: 34-11.
+  **Layman:** Adding a suppression can silently break two of them.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — hand-edited files only.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1685] **History and Config can be opened at any time. A reloaded page shows the same state as a live finish.**
+  Part 1. History and Config can be opened at any time.
+  Where: tools/audit/web/templates/index.html.
+  What: Tabs are inside the hidden results section.
+  Fix: Always show the tab bar; hide only result tabs.
+  Done when: A fresh page opens Config.
+  Part 2. A reloaded page shows the same state as a live finish.
+  Where: tools/audit/web/templates/index.html.
+  What: Two copies of completion logic have drifted.
+  Fix: Share one function.
+  Done when: Reload of an incomplete run shows Incomplete.
+  Review ref: 34-15, 34-16.
+  **Layman:** Old reports and settings cannot be opened until a run finishes. After a refresh an incomplete audit shows a green Done.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — blocks fixing a broken config.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1686] **The web page can run Tier 6.**
+  Where: tools/audit/web/app.py and templates/index.html.
+  What: Tier 6 is rejected and not offered.
+  Fix: Accept 6 and add the checkbox, name and filter option.
+  Done when: A web run lists Tier 6.
+  Review ref: 34-19.
+  **Layman:** The web page never runs the sixth check and does not say so.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — one tier missing from every web run.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1687] **Reports never contain the value of a matched secret.**
+  Where: tools/audit/lib report, JSON, SARIF and web outputs.
+  What: the details are in the private review notes, docs/private/reviews/2026-12-23/security.md.
+  Done when: No output contains the matched value.
+  Review ref: 34-20.
+  **Layman:** A found password or key is copied into the report files.
+  Kind: security.
+  Source: review-code-2026-12-23.
+  Priority: 3 — generated or preset configs only.
+  Lanes: tools, audit.
 
 ## 0.3.0 — An editor a builder can use
 
