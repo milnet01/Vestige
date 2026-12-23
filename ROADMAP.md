@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1438 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1474 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -18571,6 +18571,10 @@ until every batch is done.
   solver tolerance.
   Done when: a test that asserts the reach within tolerance fails before
   the fix and passes after.
+  Cause found 2026-12-24 (review-code-2026-12-23, by calculation):
+  ik_solver.cpp applies the swing before the bend; startLocalRot * r2 *
+  r0 reaches the target. Bent limbs miss too when the target is out of
+  the bend plane.
   **Layman:** Arm or leg reaching (IK) stops a little short of its target in some poses.
   Kind: fix.
   Source: batch2-2026-12-06.
@@ -19085,6 +19089,10 @@ until every batch is done.
 
 - 📋 [3D_E-1408] **A cloth can drape over chosen meshes (wire in ColliderGenerator::fromMesh).**
   Finding C-482 (3D_E-1282): ColliderGenerator::fromMesh has no production caller, and neither does ClothSimulator::addMeshCollider. Wiring needs a way to choose which meshes a cloth collides with (a ClothComponent setting, saved, with inspector support) and owned collider storage (addMeshCollider takes a raw pointer). It would work on the CPU solver only, as mesh colliders are CPU-only.
+  Also (review-code-2026-12-23): cloth self-collision
+  (enableSelfCollision, setSelfCollisionDistance, setParticleRadius) has
+  no engine caller and is not on IClothSolverBackend; wire it in with
+  this item.
   **Layman:** A curtain or tablecloth could drape over a statue or table shape, not just boxes and spheres; the code exists but nothing uses it yet.
   Kind: feature.
   Source: batch-9-2026-12-15.
@@ -19253,6 +19261,10 @@ until every batch is done.
   Where: inspector_panel.cpp, PhysicsSceneSync::step.
   What: changing shape, motion type or mass does not rebuild the body. A body that cannot be made is also retried, with a warning, every frame.
   Done when: tests show each edit taking effect, and one warning per failed body until it is edited.
+  Also (review-code-2026-12-23): friction, restitution and surface
+  edits, and joint edits after creation, do not reach an existing body
+  or joint. Recreating a body must also reset the joints at both ends,
+  since JointComponent::isCreated() stays true on a dead handle.
   **Layman:** Changing how heavy or what shape an object is does nothing until the scene is reloaded.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -19396,6 +19408,408 @@ until every batch is done.
   **Layman:** The new falling characters and the demo scene mostly run very fast, but some single frames were too slow; we need a reading on a quiet PC to know whether that is our fault.
   Kind: perf.
   Source: batch-11-2026-12-23.
+
+- 📋 [3D_E-1439] **Accents stored as separate characters show on their letters, Greek included.**
+  Found in batch 13 (3D_E-1125).
+  Where: engine/renderer/text_renderer.cpp, the glyph ranges behind primaryUiGlyphRanges().
+  What: no range loads U+0300-036F, so a mark outside a composed letter is skipped; Inter Tight has most of them.
+  Fix: compose the text (NFC) before drawing where a composed letter exists, and load the marks for the rest.
+  Done when: composed and decomposed Greek draw the same pixels in a test.
+  **Layman:** Some Greek text loses its accents on screen, because the font's separate accent marks are not loaded.
+  Kind: fix.
+  Source: batch-13-2026-12-23.
+  Priority: 3 — wrong text for a biblical-text use, but most Greek text is stored composed.
+  Lanes: ui, renderer.
+
+- 📋 [3D_E-1440] **Hebrew vowel points sit centred under or over their letter.**
+  Found in batch 13 (3D_E-1125).
+  Where: engine/renderer/text_renderer.cpp.
+  What: the font has the points with zero advance, but its positioning table (GPOS) is not read. Cantillation marks are not in the font.
+  Fix: use a text shaper such as HarfBuzz, checked against .claude/rules/dependency-pins.md, or read the mark anchors.
+  Done when: a test shows a point within a pixel or two of its anchor on a wide and a narrow letter.
+  **Layman:** Hebrew vowel points are drawn at the left edge of the letter instead of under its middle.
+  Kind: fix.
+  Source: batch-13-2026-12-23.
+  Priority: 3 — visible in every pointed Hebrew text.
+  Lanes: ui, renderer.
+
+- 📋 [3D_E-1441] **Three long captions at the largest size stay on the screen.**
+  Found in batch 13 (3D_E-1125).
+  Where: engine/ui/subtitle_renderer.cpp, computeSubtitleLayout.
+  What: three XL captions of four rows each are taller than a 1280x1024 window.
+  Fix: show the newest that fit and keep the others queued until there is room; do not shrink the text.
+  Done when: a test at 1280x1024 and 800x600 keeps every row inside the window and loses no caption.
+  **Layman:** Three long captions at once, at the largest text size, can run off the top of a small window.
+  Kind: fix.
+  Source: batch-13-2026-12-23.
+  Priority: 3 — only at the largest size in a small window, but those players need it most.
+  Lanes: ui.
+
+- 📋 [3D_E-1442] **Notifications fit the screen, fade as one piece and follow a high-contrast change at once.**
+  Found in batch 13 (3D_E-1087).
+  Where: engine/ui/ui_notification_toast.cpp, engine/ui/ui_label.h, engine/systems/ui_system.cpp.
+  What: three full toasts at 2x need about 840 px of a 720-line screen; UILabel has no alpha, so text does not fade with its box; toasts on screen keep the old colours when high contrast is toggled.
+  Fix: hold back toasts with no room, give the label an alpha, and restyle live toasts on a theme change.
+  Done when: a test for each of the three fails before and passes after.
+  **Layman:** Several long notifications at double size can run off a small screen, and their text does not fade or recolour with the box.
+  Kind: fix.
+  Source: batch-13-2026-12-23.
+  Priority: 4 — needs several long notifications, or a setting changed while one shows.
+  Lanes: ui.
+
+- 📋 [3D_E-1443] **A terrain side file holding broken numbers is reported and does not reach the terrain.**
+  Found in batch 13 (3D_E-1097, 3D_E-1098).
+  Where: engine/environment/terrain.cpp, loadHeightmap and loadSplatmap.
+  What: NaN and infinite values in the .r32 and .splat files are loaded as they are.
+  Fix: check on load, replace a bad value (flat or grass) and count it in the load report.
+  Done when: a test with a NaN and an infinity in each file fails before and passes after.
+  **Layman:** A damaged terrain height file can put invalid numbers into the landscape without any message.
+  Kind: fix.
+  Source: batch-13-2026-12-23.
+  Priority: 2 — damaged data goes into heights, physics and rendering unseen.
+  Lanes: environment.
+
+- 📋 [3D_E-1444] **Two saved entries for the same plant chunk are merged, not overwritten.**
+  Found in batch 13 (3D_E-1097).
+  Where: engine/environment/foliage_manager.cpp, deserialize.
+  What: a second entry for a chunk key replaces the first without a word.
+  Fix: add its plants to the chunk and warn.
+  Done when: a test with a duplicate key keeps the plants of both.
+  **Layman:** If a scene file lists the same patch of plants twice, the first patch is lost.
+  Kind: fix.
+  Source: batch-13-2026-12-23.
+  Priority: 4 — needs a hand-edited or merged scene file.
+  Lanes: environment.
+
+- 📋 [3D_E-1445] **Applying a biome uses all of its plant layers, and streams can be made from a path.**
+  Found in batch 13 (3D_E-1275, C-175).
+  Where: engine/editor/panels/environment_panel.cpp (Apply Biome), engine/environment/spline_path.h generateStreamMesh, engine/editor/tools/path_tool.cpp.
+  What: Apply Biome reads the first foliage layer only; generateStreamMesh has no caller.
+  Fix: let the brush paint every layer by its density, and give the path tool a stream choice that builds the mesh with the water material.
+  Done when: tests cover a two-layer biome and a stream made from a path.
+  **Layman:** The editor uses only the first plant type of a biome, and cannot yet turn a path into a stream.
+  Kind: feature.
+  Source: batch-13-2026-12-23.
+  Priority: 3 — promised editor features that are half connected.
+  Lanes: environment, editor.
+
+- 📋 [3D_E-1446] **Autosave of a very large scene no longer holds the editor for half a second.**
+  Found in batch 13 (3D_E-1187).
+  Where: engine/editor/scene_serializer.cpp takeSnapshot, engine/environment/foliage_chunk.cpp serialize.
+  What: copying the scene took 19, 107 and 569 ms at 12.7k, 51k and 203k plants (busy machine, rough), and stays on the main thread. At the 8193 x 8193 maximum the terrain copy is about 1.3 GB.
+  Fix: copy the plant arrays and build their JSON in the background; share or stream the terrain data.
+  Done when: the main-thread part at 203k plants is under 16 ms, measured in Release on a quiet machine.
+  **Layman:** On a scene with about 200,000 plants, each autosave can still pause the editor for about half a second.
+  Kind: perf.
+  Source: batch-13-2026-12-23.
+  Priority: 4 — only very heavily painted scenes; most scenes pause under 0.1 s.
+  Lanes: editor, environment.
+
+- 📋 [3D_E-1447] **Generated shader formulas give the right power of a negative number on every graphics card.**
+  Reported by ExperiRays, 2026-12-23.
+  Where: engine/formula/safe_math.h glslPrelude(), safePow; also assets/shaders/brdf_lut.frag.glsl, pow(1.0 - VdotH, 5.0).
+  What: safePow calls pow(b, e) with b < 0 for whole exponents. C++ defines that; GLSL leaves it undefined. In the BRDF table VdotH can round above 1.
+  Fix: pow(abs(b), e) with the sign put back for odd e; clamp the base to 0 in the table.
+  Done when: a GL test compares GLSL and C++ safePow for bases -2 to 2 and exponents -3 to 3, and the prelude holds no pow() of a negative base.
+  **Layman:** A formula exported to a shader can give a wrong or invalid number on some graphics cards when it raises a negative number to a whole power.
+  Kind: fix.
+  Source: experirays-2026-12-23.
+  Priority: 3 — undefined result, but no shipped shader uses the exported function today.
+  Lanes: formula, renderer.
+
+- 📋 [3D_E-1448] **An animation state set to loop moves on when its exit time is reached.**
+  Where: engine/animation/animation_state_machine.cpp evaluateTransition; skeleton_animator.cpp advanceAndSample.
+  What: a looping clip's time wraps below its length, so exitTime 1.0 is never reached.
+  Fix: remember, for the state entered, that the clip has wrapped, and treat the exit time as passed from then on.
+  Done when: two looping states with exitTime 1.0 reach the second in a test that fails before.
+  **Layman:** A chain of animations built in the editor never moves past the first one.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — the Inspector's own "Add state" builds exactly this case.
+  Lanes: animation.
+
+- 📋 [3D_E-1449] **A fade out of a finished one-shot clip fades and does not snap.**
+  Where: engine/animation/skeleton_animator.cpp crossfadeToIndex.
+  What: the clip's end clears m_playing, so the fade falls through to playIndex.
+  Fix: with an active but stopped clip, fade from the frozen pose, as an interrupted fade already does.
+  Done when: a test finds a half-way pose half-way through the fade.
+  **Layman:** When a play-once animation ends, the next one pops in suddenly.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — a visible pop, only after a play-once clip.
+  Lanes: animation.
+
+- 📋 [3D_E-1450] **A looking character turns its face to the target, not another side of its head.**
+  Where: engine/animation/ik_component.cpp LOOK_AT; ik_solver.h forwardAxis.
+  What: the joint's -Z is taken as forward; none of the five sample rigs has that.
+  Fix: work out the joint's own forward from its bind pose and CHARACTER_FORWARD. Tests that state the -Z rule change with it.
+  Done when: the BoneDry biped looking straight ahead keeps its bind pose, and turns its face to a target at the side.
+  **Layman:** A character told to look at something turns the wrong side of its head to it.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — no sample character has a head joint with the axis the code assumes.
+  Lanes: animation.
+
+- 📋 [3D_E-1451] **Animation state conditions are saved, editable and settable from scripts.**
+  Where: engine/animation/animation_state_machine.h; engine/utils/physics_animation_serializers.cpp writeStateMachine; the Inspector.
+  What: parameters are set only in tests, and conditions are not saved, so a conditional transition reloads as one that fires at once.
+  Fix: save and load conditions, add them to the Inspector, and add script nodes that set a parameter (scripts run with 3D_E-S0042).
+  Done when: a round trip keeps a condition, and a node changes the state in a test.
+  **Layman:** Animations can only follow each other by time, because conditions such as "when running" cannot be set or saved.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — unconnected feature; the state machine works by time without it.
+  Lanes: animation, editor, scripting.
+
+- 📋 [3D_E-1452] **Sprite animations can be made in the Sprite panel and are saved.**
+  Where: engine/animation/sprite_animation.h; engine/editor/panels/sprite_panel.cpp.
+  What: nothing creates a SpriteAnimation. Near 3D_E-S0847 (importing a sheet) and 3D_E-1361 (saving 2D objects).
+  Fix: build a clip from chosen atlas frames, attach it to the sprite, save it with 3D_E-1361.
+  Done when: a sprite given a clip in the panel's code path changes frame in Play and after a reload.
+  **Layman:** 2D sprites cannot be animated in the editor, although the code for it exists.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — unconnected feature.
+  Lanes: animation, editor.
+
+- 📋 [3D_E-1453] **Objects resting on something that disappears fall.**
+  Where: engine/physics/physics_world.cpp destroyBody and removeConstraint.
+  What: Jolt does not wake neighbours when a body is removed (its Architecture.md says so), and we never do.
+  Fix: before removing, wake the jointed partners and the bodies in slightly grown bounds (ActivateBodiesInAABox); the same for a removed joint.
+  Done when: a sleeping box falls within a second of its support being destroyed, and a jointed sleeper moves when its joint goes.
+  **Layman:** When rubble or a support vanishes, things resting on it can hang in the air.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — seen after rubble expires or a support is removed.
+  Lanes: physics.
+
+- 📋 [3D_E-1454] **An object deleted in the editor takes its collider with it.**
+  Where: engine/editor/commands/delete_entity_command.h, create_entity_command.h, group commands; engine/physics/rigid_body.cpp.
+  What: undo keeps the entity alive, and with it the Jolt body. 3D_E-1085 is the 2D half.
+  Fix: when a subtree leaves the scene, destroy its bodies, ragdoll bodies and joints, and the joints of others that point at it; PhysicsSceneSync makes them again on undo. JointComponent::isCreated() stays true on a dead handle, so reset it.
+  Done when: a ray misses after the delete and hits again after undo, with and without a joint.
+  **Layman:** Deleting an object in the editor leaves an invisible wall where it stood.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — an invisible wall for anyone who deletes a physics object.
+  Lanes: physics, editor, scene.
+
+- 📋 [3D_E-1455] **Convex-hull and mesh colliders take their shape from the object's own mesh.**
+  Where: engine/physics/rigid_body.cpp setCollisionMesh, createBody; the Inspector.
+  What: no editor or load path fills the vertices, so no body is made and an error is logged every frame.
+  Fix: with no data set, fill it from the entity's mesh, scaled, when the body is made. Deriving it each time means nothing needs saving.
+  Done when: a hull entity has a body after a step, and again after save and load.
+  **Layman:** Choosing the hull or mesh collision shape in the editor does nothing but log errors.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — two of the offered shapes never work.
+  Lanes: physics, editor.
+
+- 📋 [3D_E-1456] **A crash-recovery offer survives until it is answered.**
+  Where: engine/editor/file_menu.cpp processShortcuts, newScene, the open and save paths, performAutoSave, drawLoadProblemModal; engine/editor/panels/update_dialog.cpp.
+  What: only quit honours m_recoveryUnanswered; New, Open, Save and the next autosave delete or overwrite the recovery file. A second root popup (Scene Problem, the update prompt) replaces the offer for good.
+  Fix: block file shortcuts and autosave while the offer is open or unanswered, never delete an unanswered file, and open one root popup at a time.
+  Done when: a test for each path keeps the file and the offer.
+  **Layman:** After a crash, pressing Ctrl+N or seeing another message can throw away the recovered work.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 1 — can lose the only copy of unsaved work.
+  Lanes: editor.
+
+- 📋 [3D_E-1457] **A damaged prefab or material preset is refused, not fatal.**
+  Where: engine/editor/prefab_system.cpp loadPrefab; engine/utils/material_library.cpp loadMaterial; material_json.cpp apply.
+  What: a field of the wrong type throws, and nothing up to main catches it. A preset also leaves the material half changed, and does not clear textures the preset lacks.
+  Fix: catch, remove the half-built entity, apply a preset to a copy and then commit it; an absent texture slot is empty.
+  Done when: tests with wrong types return failure, leave scene and material as they were, and an untextured preset clears textures.
+  **Layman:** Loading a damaged prefab or material file closes the editor and loses unsaved work.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 1 — closes the program with unsaved work.
+  Lanes: editor, resource.
+
+- 📋 [3D_E-1458] **Changes made in the Audio panel count as unsaved changes and can be undone.**
+  Where: engine/editor/panels/audio_panel.cpp, all add, remove, rename and value edits.
+  What: none records a command, so isDirty() stays false. "Remove reverb zone" deletes the entity with no undo.
+  Fix: send them through CommandHistory with the create, delete and property commands.
+  Done when: a test per kind of edit is dirty after it, and undo restores the scene.
+  **Layman:** Edits in the Audio panel are not noticed, so closing the editor loses them without a warning.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 1 — loses work without a warning, and autosave skips it too.
+  Lanes: editor, audio.
+
+- 📋 [3D_E-1459] **A particle emitter with a negative size loads safely.**
+  Where: engine/utils/entity_serializer.cpp shapeRadius, shapeBoxSize, shapeConeAngle; engine/scene/particle_emitter.cpp randomFloat.
+  What: a negative radius or box gives uniform_real_distribution min > max: undefined, and an abort where libstdc++ assertions are on.
+  Fix: keep the sizes finite and not negative on load, in the Inspector and in setters; order the pair in randomFloat.
+  Done when: a test with negative and huge sizes spawns finite particles.
+  **Layman:** A scene file with a negative particle size can stop the program.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 1 — a crafted or damaged scene file can stop the program.
+  Lanes: scene.
+
+- 📋 [3D_E-1460] **A failed update after "Don't Save" leaves the scene marked as unsaved.**
+  Where: engine/editor/file_menu.cpp, the Don't Save button with PendingAction::CALLBACK.
+  What: markClean() runs before the download; a failure leaves edits marked clean, with no autosave and no question on quit.
+  Fix: mark clean only when the exit happens.
+  Done when: a test with a failing callback stays dirty.
+  **Layman:** If you choose not to save and the update then fails, the editor forgets that you have unsaved work.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — needs a failed or cancelled update.
+  Lanes: editor, update.
+
+- 📋 [3D_E-1461] **A scene knows its file after Save As, New and recovery.**
+  Where: engine/editor/scene_serializer.cpp, the only caller of Scene::setSourcePath; engine/systems/reverb_system.cpp.
+  What: the path is set on load only. After Save As or New a bake writes into the old scene's _acoustics folder; a new scene saved once is still told to save first; after a recovery the path is the autosave.
+  Fix: set it on a successful save and to the real path on recovery; clear it when the scene is replaced.
+  Done when: tests cover Save As, New and recovery.
+  **Layman:** Baking room echo after Save As or New can overwrite another scene's baked echo files.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — replaces another scene's baked data; it can be baked again.
+  Lanes: editor, audio, scene.
+
+- 📋 [3D_E-1462] **Leaving Play in the default meadow keeps its pond, rocks and logs.**
+  Where: engine/core/engine.cpp, captureIfPlaying() before finalizeMeadowTerrain().
+  Fix: capture after the meadow is finished.
+  Done when: a test of --play then Edit finds the pond and props.
+  **Layman:** Starting straight in Play and then leaving it removes the pond and rocks from the demo meadow.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — the next save would write the scene without them.
+  Lanes: core, editor.
+
+- 📋 [3D_E-1463] **The command-line acoustic bake places walls and probes where they are.**
+  Where: engine/audio/acoustic_baker.cpp bakeScene; engine/core/engine.cpp bakeActiveSceneAcoustics.
+  What: no scene update runs before the bake, so world matrices are still identity.
+  Fix: scene.update(0.0f, true) before the physics sync, as bakeGlobalIllumination does.
+  Done when: a CLI-path bake equals the editor's bake for a room away from the origin.
+  **Layman:** Baking room echo from the command line gives wrong results and replaces good ones.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — silently replaces a good bake with a wrong one.
+  Lanes: audio, core.
+
+- 📋 [3D_E-1464] **A reverb zone without an impulse file still has its own echo.**
+  Where: engine/systems/reverb_system.cpp driveFromZones.
+  What: with the convolution backend, which the bundled OpenAL Soft offers, an empty irPath drives nothing and the preset is ignored.
+  Fix: make an impulse response from the preset's parameters, or switch the slot to the parametric effect for that zone.
+  Done when: a test hears (or reads from the slot) each preset's decay with no file set.
+  **Layman:** A new reverb zone makes no echo of its own.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — the default zone does nothing on the default sound path.
+  Lanes: audio.
+
+- 📋 [3D_E-1465] **Sound comes back after the headphones or speakers change.**
+  Where: engine/audio/audio_engine.cpp deviceEventTrampoline, reopenToDefaultDevice; setDeviceChangeListener has no caller.
+  What: "Notify", the default, has no listener, so nothing asks. "Auto" passes OpenAL Soft's sentence ("Default playback device changed: ...") as a device name, so the reopen fails.
+  Fix: ignore the message and reopen with no name; register a listener that asks in the UI and reopens on yes.
+  Done when: tests cover both modes with a fake reopen call.
+  **Layman:** Unplugging a headset can silence the program until it is restarted.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — no sound until a restart, with the default setting.
+  Lanes: audio, ui.
+
+- 📋 [3D_E-1466] **A sound fully behind a wall stays muffled and in its place.**
+  Where: engine/audio/audio_lod.cpp audioLodTier.
+  What: occlusion alone raises the LOD tier; CheapSpatial drops the low-pass and Drop2D drops the 3D position.
+  Fix: choose the tier by distance only, or keep filter and position when occlusion caused it. Update audio_lod.h.
+  Done when: a near source keeps its low-pass and position from 0 to 1 occlusion.
+  **Layman:** A sound behind a thick wall becomes clear again and seems to come from inside your head.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — heard in any scene with walls, with the default settings.
+  Lanes: audio.
+
+- 📋 [3D_E-1467] **Captions show when there is no working sound device.**
+  Where: engine/systems/audio_system.cpp update; ambient beds; the PlaySound script node.
+  What: an early return without a device skips the captions.
+  Fix: announce due captions before the device check.
+  Done when: a test with no device shows an auto-play, an ambient and a PlaySound caption.
+  **Layman:** People without working sound do not get captions for sounds that start by themselves.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — captions matter most to exactly these users.
+  Lanes: audio, ui, accessibility.
+
+- 📋 [3D_E-1468] **The player's footsteps sound in the default walking mode.**
+  Where: engine/systems/footstep_system.cpp; engine/core/engine.h m_usePhysicsController (false).
+  What: steps are read from the Jolt controller only, which does not run in the default mode.
+  Fix: feed the system the velocity and ground state of the controller in use.
+  Done when: a test in each mode hears steps and a landing.
+  **Layman:** The player makes no footstep sounds unless a hidden key switches the walking mode.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — a promised sound that is missing by default.
+  Lanes: audio, physics.
+
+- 📋 [3D_E-1469] **A sound on a solid object is not muffled by that object.**
+  Where: engine/systems/audio_occlusion_system.cpp, ignoreBody.
+  What: only a RigidBody is ignored; the box StaticColliderBodies makes for a plain mesh is not.
+  Fix: ignore every body whose tag names the source entity.
+  Done when: a source on a mesh without a RigidBody has occlusion 0 in the open.
+  **Layman:** A radio placed in a scene sounds as if it were behind a wall.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — any sound put on an ordinary mesh.
+  Lanes: audio, physics.
+
+- 📋 [3D_E-1470] **Preloading sounds keeps to its memory limit.**
+  Where: engine/audio/audio_engine.cpp prefetch budget.
+  What: clips are counted at their compressed file size and never again after decoding.
+  Fix: count the decoded size from the file header, and drop a finished decode that does not fit.
+  Done when: a test with small files that decode large stays inside the budget.
+  **Layman:** A scene with many compressed sounds can use far more memory than the limit allows.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs a very large sound set or a crafted file.
+  Lanes: audio.
+
+- 📋 [3D_E-1471] **Baked room echo survives a reload and works from any folder.**
+  Where: engine/audio/acoustic_baker.cpp (probe id match); engine/systems/reverb_system.cpp loadIndex, driveFromBakedProbes.
+  What: entity ids change on reload, so the match fails. A sidecar outside the asset root is refused by the sandbox, while authored zones stay switched off.
+  Fix: match on position and radius; allow the loaded scene's own sidecar folder; fall back to zones when a file fails.
+  Done when: tests cover a reload and a scene outside the assets.
+  **Layman:** Baked room echo is wrongly called out of date after a reload, and is silent for scenes outside the assets folder.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — a false warning and a repeat bake; silent echo for scenes kept elsewhere.
+  Lanes: audio.
+
+- 📋 [3D_E-1472] **Missing models and textures are counted when a scene opens.**
+  Where: engine/utils/entity_serializer.cpp, material_json.cpp; SceneSerializerResult::warningCount.
+  Fix: carry a warning count through the loader object to the result.
+  Done when: a scene with one missing mesh and one missing texture reports two.
+  **Layman:** A scene whose textures were moved opens without telling you that anything is missing.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — the log names them, but the new dialog stays silent.
+  Lanes: editor, resource.
+
+- 📋 [3D_E-1473] **Scenes with accented or Hebrew file names keep their terrain on Windows.**
+  Where: engine/editor/scene_serializer.cpp writeSceneFiles; path.string() into JSON.
+  What: the side-file name is in the ANSI code page, so it is damaged in the JSON; the next load is flat, and the next save deletes the real file. Not yet run on Windows.
+  Fix: UTF-8 (u8string) for names in JSON and u8path when reading.
+  Done when: a test saves and reloads a terrain as Café and as a Hebrew name on Windows.
+  **Layman:** On Windows, a scene with an accented name can lose its terrain.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — lost terrain, but seen only by reading; check on the Windows box first.
+  Lanes: editor, platform.
+
+- 📋 [3D_E-1474] **The Audio panel's zone overlay is drawn.**
+  Where: engine/editor/panels/audio_panel.cpp m_showZoneOverlay; isZoneOverlayEnabled has no caller.
+  Fix: draw the core and falloff spheres with DebugDraw when it is on.
+  Done when: a test counts the lines with the box on and off.
+  **Layman:** The "Show zone overlays" box in the Audio panel does nothing.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 4 — a convenience.
+  Lanes: editor, audio.
 
 ## 0.3.0 — An editor a builder can use
 
