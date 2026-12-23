@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1477 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1478 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -19843,6 +19843,17 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 2 — met by anyone who renames an object.
   Lanes: editor, input.
+
+- 📋 [3D_E-1478] **An autosave that could not be opened keeps its landscape files.**
+  Where: engine/editor/file_menu.cpp keepFailedAutoSave, removeAutoSaveFiles; scene_serializer.cpp garbageCollectEpochFiles.
+  What: only the .scene file is renamed to .failed.scene. The height and splat files keep the autosave's stem, so the delete that follows, or the next autosave, removes them.
+  Fix: keep the side files with the kept scene, under names it refers to, and out of reach of the clean-up.
+  Done when: a test keeps a failed autosave with terrain, autosaves again, and the kept scene still loads its terrain.
+  **Layman:** If a recovered scene will not open, the copy kept for you loses its landscape.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — damages the only copy of the work, but only after a recovery has already failed.
+  Lanes: editor.
 
 ## 0.3.0 — An editor a builder can use
 
