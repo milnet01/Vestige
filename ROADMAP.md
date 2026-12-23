@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1536 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1542 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -20623,6 +20623,72 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 4 — only where folder sync is unsupported.
   Lanes: editor, resource.
+
+- 📋 [3D_E-1537] **A Windows update keeps the files a user added to the install folder.**
+  Where: engine/update/update_installer.cpp, the swap script and cleanupAfterUpdate; prefab_system.cpp saves to <install>/assets/prefabs. The update spec section 4.6 prescribes the swap, so amend it.
+  What: the install folder is renamed to .old, a clean one takes its place, and the new build deletes .old about 3 s after it starts.
+  Fix: carry files that the old release did not ship into the new folder, and never delete .old while it holds any. An already installed version runs its own swap script, so the new build must do the carrying when it finds .old.
+  Done when: a test updates a folder with an added prefab and an added texture, from the old script too, and both are in the new folder.
+  **Layman:** Updating on Windows deletes prefabs, textures and models you saved in the program's folder.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 1 — deletes the only copy of a user's work, in released versions too.
+  Lanes: update, platform.
+
+- 📋 [3D_E-1538] **A failed Windows update can always go back to the old version.**
+  Where: engine/core/engine.cpp start-up update check; Update::cleanupAfterUpdate; the swap script's 20 s watch.
+  What: the new build deletes the .old copy after 3 s, while the helper still watches it for 20 s and would need it to go back.
+  Fix: delete .old only well after the watch has ended, or let the helper do it.
+  Done when: a test fails the new build at 10 s and the old one is restored.
+  **Layman:** If a new version crashes just after an update, there may be no working program left.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 1 — can leave the user with no program.
+  Lanes: update, platform.
+
+- 📋 [3D_E-1539] **Saving a script graph never empties the file.**
+  Where: engine/scripting/script_graph.cpp saveToFile; the 256-byte text cut on load.
+  What: the file is opened, and so emptied, before the graph is turned into text; a throw leaves it empty. A full disk is reported as saved. Loading can cut a letter in half, which makes the next save throw.
+  Fix: make the text first, write it with AtomicWrite::writeFile and check the status; cut text only between letters.
+  Done when: tests with a cut Hebrew text and a failing write keep the old file and report failure.
+  **Layman:** A failed save can wipe out a script you made.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 1 — a failed save destroys the user's file.
+  Lanes: scripting, editor.
+
+- 📋 [3D_E-1540] **A script that finds no entity acts on nothing.**
+  Where: engine/scripting/pure_nodes.cpp FindEntityByName; event_nodes.cpp otherEntity; action_nodes.cpp entity inputs; SpawnEntity's failed result.
+  What: "not found" is 0, and every entity input reads 0 as the script's own entity.
+  Fix: a separate "none" id that resolves to nothing; 0 stays for an unconnected pin.
+  Done when: FindEntityByName of a missing name into DestroyEntity leaves the owner alive.
+  **Layman:** A script told to destroy an enemy that is not there destroys itself instead.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — scripts are not wired to a panel yet, but every graph that searches meets it.
+  Lanes: scripting.
+
+- 📋 [3D_E-1541] **Set Light Color keeps the light's brightness.**
+  Where: engine/scripting/action_nodes.cpp SetLightColor, all three light kinds.
+  What: the new colour is multiplied by the old length without being normalised; white grows by 1.73 per call.
+  Fix: scale by the old length over the new colour's length; black gives black without losing the brightness for later.
+  Done when: setting white a hundred times leaves the brightness as it was.
+  **Layman:** A script that sets a light's colour makes it brighter every time.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — wrong on every use, but only from scripts.
+  Lanes: scripting, renderer.
+
+- 📋 [3D_E-1542] **The On Destroy and On Weather Changed script events fire.**
+  Where: engine/scripting/core_nodes.cpp OnDestroy, event_nodes.cpp OnWeatherChanged; Scene::removeEntity; the weather code.
+  What: nothing publishes EntityDestroyedEvent or WeatherChangedEvent.
+  Fix: publish both where the change happens.
+  Done when: a test graph hears each once.
+  **Layman:** Two script events can be chosen but never happen.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — promised nodes that do nothing.
+  Lanes: scripting, scene, environment.
 
 ## 0.3.0 — An editor a builder can use
 
