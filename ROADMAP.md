@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1687 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1711 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -10739,6 +10739,9 @@ until every batch is done.
   converged=false with statusMessage, or check input coverage in
   Workbench::importCsv.
   Done when: a test fails before the fix and passes after.
+  The crash after a fit with too few points happens after the fitter
+  returns, so catching errors inside the fitter does not cover it: see
+  3D_E-1705. (2026-12-23 code review, checked 2026-12-24)
   **Layman:** Importing a CSV with wrong column names and pressing Fit crashes the Workbench.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10994,6 +10997,9 @@ until every batch is done.
   Fix: Parse with stof(cell, &pos), require pos == cell.size() and
   std::isfinite, and skip the row otherwise.
   Done when: a test fails before the fix and passes after.
+  Benchmark number parsing must also accept very small numbers such as
+  1e-46 instead of throwing. (2026-12-23 code review, checked
+  2026-12-24)
   **Layman:** One bad data cell silently corrupts every fit and leaderboard.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -14866,6 +14872,9 @@ until every batch is done.
     the connections again for every input. Fix: Remove the per-frame
     calls first (finding 1), and index connections by node only if a
     profile still shows this.
+  For C-184: wire the lookup-table loader and generator in; do not mark
+  them unimplemented (experimental features get wired in). (2026-12-23
+  code review, checked 2026-12-24)
   **Layman:** Small code problems found in the formula library, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -16003,6 +16012,9 @@ until every batch is done.
     cancel() loading the pid and calling kill(), the worker can clear
     and reap the child, so SIGTERM can reach a recycled pid. Fix: Use
     pidfd_open/pidfd_send_signal.
+  For C-192: give executeReferenceCase a way to be run from the tool;
+  rewording the README is not enough. (2026-12-23 code review, checked
+  2026-12-24)
   **Layman:** Small code problems found in the Formula Workbench, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -17407,6 +17419,8 @@ until every batch is done.
     `codegen_cpp.cpp:204-211`) — generateSnippet` rewrites the
     signature/body `generateFunction` builds; Fix: generateFunction`
     takes the coefficient map.
+  For R-15-8: read the three literals through var(); documenting them is
+  not enough. (2026-12-23 code review, checked 2026-12-24)
   **Layman:** Small readability problems found in the formula library, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -22721,6 +22735,9 @@ until every batch is done.
   Fix: Add a comments-only option for rules needing literals.
   Done when: A password literal is reported; a commented one is not.
   Review ref: 34-2.
+  The two project rules that search inside strings (predictable_temp,
+  command_injection in audit_config.yaml) must also use the new
+  comments-only option. (2026-12-23 code review, checked 2026-12-24)
   **Layman:** The hard-coded password check can never find anything.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22866,6 +22883,456 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — generated or preset configs only.
   Lanes: tools, audit.
+
+- 📋 [3D_E-1688] **A clang-tidy run that dies is reported as a gap, never as a clean result. Excluded folders are matched relative to the project root. Aborted and missing tests are named beside ordinary failures.**
+  Part 1. A clang-tidy run that dies is reported as a gap, never as a clean result.
+  Where: tools/audit/lib/tier1_clangtidy.py, _analyze loop.
+  What: Exit codes other than -1 are not checked. A missing binary (rc -1) is already handled.
+  Fix: Record a gap for any code other than 0 or 1, and for 1 with no parsed diagnostic.
+  Done when: A stubbed clang-tidy exiting -9 gives a gap and a HIGH finding.
+  Part 2. Excluded folders are matched relative to the project root.
+  Where: tools/audit/lib/tier1_clangtidy.py _parse_output; tools/audit/lib/tier1_build.py warning loop.
+  What: Substring test on the absolute path.
+  Fix: Relativise to the root, then match leading path parts.
+  Done when: A diagnostic under <x>/.claude/repo/engine/ is kept.
+  Part 3. Aborted and missing tests are named beside ordinary failures.
+  Where: tools/audit/lib/tier1_build.py run_tests.
+  What: Those two ctest line shapes are not matched.
+  Fix: Allow text before ***, add Not Run, compare with ctest’s failed count.
+  Done when: A fixture with all three shapes yields three findings.
+  Review ref: 35-1, 35-2, 35-27.
+  **Layman:** If the code analyser is killed or cannot start, the audit can report no problems. In a copy of the project under a build or .claude folder, the audit drops every compiler and analyser finding. A crashed or missing test is left out when another test failed normally.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — false clean result, needs a failing tool.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1689] **Member functions defined outside their class are scored and counted. A one-line function ends on its own line. Nesting raises the score when the brace is on its own line. A function is reported on its own line.**
+  Part 1. Member functions defined outside their class are scored and counted.
+  Where: tools/audit/lib/tier4_cognitive.py _CFAMILY_FUNC_RE; tools/audit/lib/tier4_refactoring.py.
+  What: `void Renderer::render(` never matches.
+  Fix: Allow `(?:\w+::)*` before the name.
+  Done when: A fixture `void A::f() {}` is scored and counted.
+  Part 2. A one-line function ends on its own line.
+  Where: tools/audit/lib/tier4_cognitive.py, _compute_cognitive_brace.
+  What: Closing braces on the opening line are ignored.
+  Fix: Count both brace kinds on the opening line; stop at depth 0.
+  Done when: `float f(float t){return t;}` scores 0 whatever follows.
+  Part 3. Nesting raises the score when the brace is on its own line.
+  Where: tools/audit/lib/tier4_cognitive.py _compute_cognitive_brace.
+  What: Control keyword and brace must share a line.
+  Fix: Carry a pending control keyword to the next `{`.
+  Done when: Allman and same-line fixtures score equally.
+  Part 4. A function is reported on its own line.
+  Where: tools/audit/lib/tier4_cognitive.py _analyze_brace_language.
+  What: Line taken from the match start.
+  Fix: Use m.start(1).
+  Done when: A function after two blank lines reports its signature line.
+  Review ref: 35-3, 35-4, 35-13, 35-14.
+  **Layman:** The complexity check skips most of the engine’s functions. One-line functions are charged with the code that follows them, so scores are wrong. Deeply nested code scores as if it were flat. The report points at the blank line above a function.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — most .cpp code unmeasured.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1690] **Only real definitions or declarations are reported as long parameter lists, and each smell has its own cap. Deep nesting is found in functions whose brace is on its own line.**
+  Part 1. Only real definitions or declarations are reported as long parameter lists, and each smell has its own cap.
+  Where: tools/audit/lib/tier4_refactoring.py _FUNC_SIG_PATTERNS, analyze_refactoring.
+  What: Calls count as signatures.
+  Fix: Require a body or declaration; cap each smell separately.
+  Done when: A six-argument call yields nothing; a god file still appears beside many long lists.
+  Part 2. Deep nesting is found in functions whose brace is on its own line.
+  Where: tools/audit/lib/tier4_refactoring.py _detect_deep_nesting.
+  What: Allman-style functions are never entered.
+  Fix: Carry a pending signature to the next `{`.
+  Done when: An Allman fixture nested six deep is reported.
+  Review ref: 35-5, 35-6.
+  **Layman:** Ordinary function calls are reported as design problems and can crowd out real ones. The deep-nesting check never starts on code formatted the way this project requires.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — noise hides real findings.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1691] **A CVE is judged only against version ranges of the dependency itself. All matching CVEs are read before the list is sorted and cut.**
+  Part 1. A CVE is judged only against version ranges of the dependency itself.
+  Where: tools/audit/lib/tier5_nvd.py cve_affects_version; audit_config.yaml dependencies.
+  What: CPE product is never checked.
+  Fix: Configure a CPE vendor and product per dependency; skip others; unmatched means unknown.
+  Done when: A fixture with only a browser range is not tagged AFFECTS PINNED.
+  Part 2. All matching CVEs are read before the list is sorted and cut.
+  Where: tools/audit/lib/tier5_nvd.py query_nvd.
+  What: Sorting happens after a three-result cut. Result order from NVD was not checked.
+  Fix: Fetch all pages, sort, then cap the listing.
+  Done when: A stubbed reply over two pages lists the affecting CVE from page two.
+  Review ref: 35-7, 35-8.
+  **Layman:** Another product’s version numbers can mark a harmless vulnerability as affecting the pinned library. The vulnerability lookup reads only the first three results per library.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — false alarms in the CVE report.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1692] **The audit checks the dependency versions actually pinned. Every approved dependency is looked up or reported as not looked up.**
+  Part 1. The audit checks the dependency versions actually pinned.
+  Where: tools/audit/audit_config.yaml research.nvd.dependencies.
+  What: Hand-copied version is stale.
+  Fix: Set 2.15.0, or read pins from CMake.
+  Done when: A test compares the list with the CMake pins.
+  Part 2. Every approved dependency is looked up or reported as not looked up.
+  Where: tools/audit/audit_config.yaml research.nvd.dependencies.
+  What: Missing entries, with no notice.
+  Fix: Add them, or report dependencies absent from the list.
+  Done when: A CMake dependency missing from the list fails a test or is reported.
+  Review ref: 35-9, 35-10.
+  **Layman:** The audit checks an old FreeType version and can report a fixed vulnerability as live. Several libraries the engine uses are never checked for vulnerabilities.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — wrong CVE verdicts.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1693] **The raw memory and unsafe string rules match what the audit standard lists. The include order check follows the project standard. Every class holding a graphics handle is audited under its own name. A hardening flag counts only when it is set in real CMake code.**
+  Part 1. The raw memory and unsafe string rules match what the audit standard lists.
+  Where: tools/audit/audit_config.yaml patterns.
+  What: Patterns narrower than AUDIT_STANDARDS.md section 4.
+  Fix: Use `\bnew\s+\w+`, cover `delete[]`, add gets.
+  Done when: Fixtures for reset(new T), return new T, delete[] p and gets() are reported.
+  Part 2. The include order check follows the project standard.
+  Where: tools/audit/lib/tier4_includes.py _classify_include, _check_include_order.
+  What: Hard-coded Google order.
+  Fix: Make the order configurable; set the CODING_STANDARDS section 4 order.
+  Done when: A compliant fixture gives no violation.
+  Part 3. Every class holding a graphics handle is audited under its own name.
+  Where: tools/audit/lib/tier4_stats.py _audit_rule_of_five.
+  What: Residual of 3D_E-1260 C-276: nested structs and second classes.
+  Fix: Match braces to find the enclosing class, for every handle.
+  Done when: Fixtures with a nested struct and two owners report both owners.
+  Part 4. A hardening flag counts only when it is set in real CMake code.
+  Where: tools/audit/lib/tier4_build_audit.py _audit_cmake; alt flags of -D_FORTIFY_SOURCE=2.
+  What: Comments are searched; bare FORTIFY_SOURCE accepted.
+  Fix: Strip CMake comments; drop the bare form.
+  Done when: A comment-only flag is reported missing.
+  Review ref: 35-12, 35-18, 35-21, 35-22.
+  **Layman:** Some uses of manual memory management and one unsafe function go unreported. Correctly ordered files are reported as wrong. The resource-safety check names the wrong class and skips others. The build check says a safety flag is present when only a comment mentions it.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — promised checks have holes.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1694] **The documented minimum clone size is applied. Clone pairs merge only when both sides overlap. A block is never reported as a copy of itself.**
+  Part 1. The documented minimum clone size is applied.
+  Where: tools/audit/lib/tier4_duplication.py analyze_duplication.
+  What: min_tokens is never read by this detector.
+  Fix: Enforce min_tokens per block.
+  Done when: A five-line block under 50 tokens is not reported.
+  Part 2. Clone pairs merge only when both sides overlap.
+  Where: tools/audit/lib/tier4_duplication.py _merge_overlapping.
+  What: Overlap checked in file A only.
+  Fix: Require overlap on both sides.
+  Done when: Two pairs with distant B ranges stay separate.
+  Part 3. A block is never reported as a copy of itself.
+  Where: tools/audit/lib/tier4_duplication.py _find_clones.
+  What: Overlapping same-file ranges are compared.
+  Fix: Skip same-file pairs whose ranges overlap.
+  Done when: Six similar consecutive lines give no clone.
+  Review ref: 35-15, 35-16, 35-17.
+  **Layman:** Five short similar lines are reported as copied code. The duplication figure can count hundreds of unrelated lines. A run of similar lines is reported as a clone of the same lines shifted by one.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — noise in duplication results.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1695] **Every shader setter the engine uses is recognised. Uniforms with named array sizes, default values or qualifiers are seen.**
+  Part 1. Every shader setter the engine uses is recognised.
+  Where: tools/audit/lib/tier4_uniforms.py CPP_SETTER_RE.
+  What: setUInt and setVec4Array missing.
+  Fix: Add both.
+  Done when: A setUInt fixture is not listed as never set.
+  Part 2. Uniforms with named array sizes, default values or qualifiers are seen.
+  Where: tools/audit/lib/tier4_uniforms.py GLSL_UNIFORM_RE.
+  What: Those declarations do not match.
+  Fix: Accept [NAME], = value and qualifiers.
+  Done when: Fixtures of each form are collected.
+  Review ref: 35-19, 35-20.
+  **Layman:** Settings that are passed to shaders are listed as never set. Some shader settings are skipped or reported as undeclared.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — false findings.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1696] **Technology detection matches whole words and shares the query cap between domains. A cut-off reply fails that one lookup and keeps the others. Cache problems never stop or fail a lookup.**
+  Part 1. Technology detection matches whole words and shares the query cap between domains.
+  Where: tools/audit/lib/tier5_improvements.py SECURITY_SIGNATURES, get_security_queries.
+  What: No word boundaries; first domains take the cap.
+  Fix: Add \b; take queries round-robin.
+  Done when: On this repo Game Engine and File I/O queries are kept.
+  Part 2. A cut-off reply fails that one lookup and keeps the others.
+  Where: tools/audit/lib/tier5_nvd.py _fetch.
+  What: Exception escapes run_nvd_queries; a gap is recorded but results are lost.
+  Fix: Also catch http.client.HTTPException.
+  Done when: A stubbed IncompleteRead on one dependency keeps the rest.
+  Part 3. Cache problems never stop or fail a lookup.
+  Where: tools/audit/lib/tier5_research.py _run_web_queries, _search_with_cache; tier5_nvd.py run_nvd_queries.
+  What: Cache errors are fatal.
+  Fix: Catch OSError around mkdir and writes; continue uncached.
+  Done when: With a file at the cache path, lookups still return.
+  Review ref: 35-24, 35-28, 35-29.
+  **Layman:** The research step searches for a terminal program and a database, and drops the game engine searches. A broken reply from the vulnerability database throws away all lookup results. An unwritable cache folder stops the research step, including the vulnerability lookup.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — wrong searches, every full run.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1697] **The changed-line scan reads plain patches whatever the user’s git settings. Changed files with non-English names are scanned.**
+  Part 1. The changed-line scan reads plain patches whatever the user’s git settings.
+  Where: tools/audit/lib/tier3_changes.py _scan_diff_for_security, _get_changed_functions.
+  What: External diff output has no + lines.
+  Fix: Pass --no-ext-diff --no-textconv --no-color.
+  Done when: With diff.external set, an added risky line is still found.
+  Part 2. Changed files with non-English names are scanned.
+  Where: tools/audit/lib/tier3_changes.py run, _parse_name_status.
+  What: git quotes such paths.
+  Fix: Use -z and split on NUL.
+  Done when: A changed engine/é.cpp is listed and scanned.
+  Review ref: 35-25, 35-26.
+  **Layman:** With a custom diff tool set up in git, the security scan of changes finds nothing and says so nowhere. Changed files with accented names are silently left out.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — needs diff.external set.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1698] **The README says what happens without xmltodict.**
+  Where: tools/audit/README.md dependencies list.
+  What: Claim is wrong.
+  Fix: Say results are not read and a gap is recorded, or parse with the standard library.
+  Done when: README and code agree.
+  Review ref: 35-30.
+  **Layman:** The audit’s instructions promise a fallback that does not exist.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — document only; the code now records a gap.
+  Lanes: tools, audit.
+
+- 📋 [3D_E-1699] **Formula quality tiers can be chosen in settings and the engine obeys them.**
+  Where: engine/core/engine.cpp water tier; engine/formula/quality_manager.*.
+  What: Nothing sets a tier; the global tier is ignored there.
+  Fix: Wire settings and UI; use getEffectiveTier.
+  Done when: Choosing a water tier in settings changes what the renderer uses.
+  Review ref: 33-3.
+  **Layman:** The promised lower-quality formula settings cannot be switched on.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — promised, incl. accessibility use, unreachable.
+  Lanes: formula.
+
+- 📋 [3D_E-1700] **A formula style preset can be applied in the engine and changes what is drawn. Each formula tool the documents promise can be reached from the Workbench or the build.**
+  Part 1. A formula style preset can be applied in the engine and changes what is drawn.
+  Where: engine/formula/formula_preset.cpp; engine/core/settings.h.
+  What: No engine apply path.
+  Fix: Add the preset setting and apply it at settings-apply and scene load; runtime must read the library.
+  Done when: Picking a preset visibly changes a running scene.
+  Part 2. Each formula tool the documents promise can be reached from the Workbench or the build.
+  Where: engine/formula/*; tools/; docs/engine/formula/spec.md.
+  What: Code exists with no caller.
+  Fix: Add Workbench actions and the formula_codegen target.
+  Done when: Each has a caller and a test through it.
+  Review ref: 33-5, 33-6.
+  **Layman:** No style preset can change how the engine looks. Several documented formula tools cannot be used.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — shipped presets are unreachable.
+  Lanes: formula, tools.
+
+- 📋 [3D_E-1701] **Convergence and R-squared are judged relative to the size of the data.**
+  Where: engine/formula/curve_fitter.cpp gradient test and computeStatistics.
+  What: Absolute limits.
+  Fix: Scale both by the data’s magnitude.
+  Done when: The stokes_drag case with mu doubled recovers mu and reports honest R².
+  Review ref: 33-7.
+  **Layman:** Fitting very small values can report a perfect fit while the coefficient is far off.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — silently wrong fit, small magnitudes only.
+  Lanes: formula.
+
+- 📋 [3D_E-1702] **The fast depth-of-field formula agrees with the full one near focus. The blur size uses the lens opening diameter computed from the f-number. The drag formula has a correct unit and states truthfully what it matches.**
+  Part 1. The fast depth-of-field formula agrees with the full one near focus.
+  Where: engine/formula/physics_templates.cpp createDofCoc APPROXIMATE.
+  What: Drops f/(S-f).
+  Fix: abs(A*f*(S-d)/(S*(S-f))), or refit.
+  Done when: At depths near focus it is within 5% of FULL.
+  Part 2. The blur size uses the lens opening diameter computed from the f-number.
+  Where: engine/formula/physics_templates.cpp createDofCoc.
+  What: At 10 m it gives about 14 mm instead of about 0.09 mm.
+  Fix: Rename to fNumber; use focalLength / fNumber.
+  Done when: A test pins the thin-lens value and that a larger f-number blurs less.
+  Part 3. The drag formula has a correct unit and states truthfully what it matches.
+  Where: engine/formula/physics_templates.cpp aerodynamic drag template.
+  What: Unit is kg/s, not N; differs from cloth by the air density.
+  Fix: Square the speed for N, or correct source and unit.
+  Done when: Unit, source text and a numeric test agree.
+  Review ref: 33-14, 33-15, 33-18.
+  **Layman:** The fast version of the blur-size formula is wrong by a large factor. The depth-of-field formula gives blur far too large, and a smaller lens opening blurs more. A drag formula claims to match the cloth code and does not.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — exported formula wrong; no engine consumer.
+  Lanes: formula.
+
+- 📋 [3D_E-1703] **Every fast tier approximates the same quantity as the full formula.**
+  Where: engine/formula/physics_templates.cpp bloom_threshold, hooke_spring, gerstner_wave APPROXIMATE.
+  What: Bloom is a different curve; spring loses sign; wave is shifted a quarter.
+  Fix: Correct or remove those tiers.
+  Done when: A parity test bounds FULL against APPROXIMATE for each.
+  Review ref: 33-16.
+  **Layman:** Some fast versions of formulas give very different answers.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — wrong results if the tier is used.
+  Lanes: formula.
+
+- 📋 [3D_E-1704] **A lookup table with bad bounds is refused and a bad input returns a boundary value.**
+  Where: engine/formula/lut_loader.cpp loadFromFile, toIndex.
+  What: No finiteness check.
+  Fix: Require finite max > min; map NaN input to the minimum.
+  Done when: Tests with NaN bounds and NaN input pass.
+  Review ref: 33-19.
+  **Layman:** A damaged lookup table would give nonsense values.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — latent: nothing loads tables yet.
+  Lanes: formula.
+
+- 📋 [3D_E-1705] **A fit that could not run shows its reason and leaves the Workbench open. Undo only restores coefficients of the selected formula.**
+  Part 1. A fit that could not run shows its reason and leaves the Workbench open.
+  Where: tools/formula_workbench/workbench.cpp runFit, runValidation.
+  What: Empty coefficients treated as a fit. 3D_E-1119’s catch in the fitter would not cover this.
+  Fix: Treat empty coefficients as failure; skip the rebuild.
+  Done when: Fit with one row on gerstner_wave shows a message.
+  Part 2. Undo only restores coefficients of the selected formula.
+  Where: tools/formula_workbench/workbench.cpp selectFormula, undo, redo.
+  What: History survives a formula change.
+  Fix: Clear both stacks on change.
+  Done when: Fit A, select B, Undo does nothing.
+  Review ref: 36-1, 36-3.
+  **Layman:** Fitting with too few data points closes the Formula Workbench. Undo after switching formulas can load the wrong values and crash on the next fit.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — crash from an ordinary action.
+  Lanes: tools, formula.
+
+- 📋 [3D_E-1706] **The dumped library contains the fitted formulas the user gives it. The Workbench can open a formula library file.**
+  Part 1. The dumped library contains the fitted formulas the user gives it.
+  Where: tools/formula_workbench/benchmark.cpp runDumpLibraryCli; README.md.
+  What: No way to merge fits.
+  Fix: Accept a library or export file to merge.
+  Done when: Dump with an export file shows its coefficients.
+  Part 2. The Workbench can open a formula library file.
+  Where: tools/formula_workbench/workbench.cpp, main.cpp.
+  What: No load path in the GUI, benchmark or suggestion modes.
+  Fix: Add Open library and a command line option.
+  Done when: A loaded formula appears and can be fitted.
+  Review ref: 36-6, 36-7.
+  **Layman:** Following the instructions saves a formula file without the fitted values. The window cannot open your own formula library although the instructions say it can.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — fitted work silently left out.
+  Lanes: tools, formula.
+
+- 📋 [3D_E-1707] **A fit history save never destroys the old file and never crashes. Export writes the coefficients shown on screen.**
+  Part 1. A fit history save never destroys the old file and never crashes.
+  Where: tools/formula_workbench/fit_history.cpp save.
+  What: Truncate, then a throwing dump.
+  Fix: Serialise first with the replace handler; temp file and rename.
+  Done when: A Latin-1 header exports and history survives.
+  Part 2. Export writes the coefficients shown on screen.
+  Where: tools/formula_workbench/workbench.cpp exportFormula.
+  What: Edited values are not written.
+  Fix: Fall back to m_coefficients.
+  Done when: Edit, export, reload: edited value present.
+  Review ref: 36-8, 36-11.
+  **Layman:** Importing a file with an unusual column name can crash the Workbench on export and empty the fit history. Exporting without fitting ignores the values you edited but reports success.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — crash and lost history, narrow trigger.
+  Lanes: tools, formula.
+
+- 📋 [3D_E-1708] **Changing the data discards the old fit. Validation scores the same kind of fit that is exported. The fitted curve is drawn at the values the data was taken at, and says which. The error-limit message appears only for a scored fit.**
+  Part 1. Changing the data discards the old fit.
+  Where: tools/formula_workbench/workbench.cpp data writers.
+  What: Fit outlives its data.
+  Fix: Invalidate the fit and validation on any data change.
+  Done when: Fit A, generate B: no fit shown or recorded.
+  Part 2. Validation scores the same kind of fit that is exported.
+  Where: tools/formula_workbench/workbench.cpp runValidation.
+  What: Weights and bounds skipped.
+  Fix: Share one fit helper.
+  Done when: With bounds on, validation coefficients respect them.
+  Part 3. The fitted curve is drawn at the values the data was taken at, and says which.
+  Where: tools/formula_workbench/workbench.cpp rebuildVisualizationCache.
+  What: Library defaults used for other inputs.
+  Fix: Use the data’s constant or median value; label it.
+  Done when: gerstner_wave data at t=2 is drawn through its points.
+  Part 4. The error-limit message appears only for a scored fit.
+  Where: tools/formula_workbench/workbench_fit_options.cpp maxErrorWithinLimit.
+  What: Unscored fits pass.
+  Fix: Require a scored fit.
+  Done when: A nan row shows no green line.
+  Review ref: 36-9, 36-10, 36-13, 36-14.
+  **Layman:** After changing data the old results stay on screen and can be saved against the new data. With weighting or limits on, the validation panel tests a different model. A good fit can be drawn far from its own data points. A failed fit can show a green "within the error limit".
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — misleads and poisons later seeding.
+  Lanes: tools, formula.
+
+- 📋 [3D_E-1709] **Sampling a reference curve warns or refuses when it would be cut short. Symbolic regression results with non-finite numbers are still listed, and a parse failure is shown. A fit that was refused is reported with its real reason. A CSV saved with a byte-order mark loads with correct column names.**
+  Part 1. Sampling a reference curve warns or refuses when it would be cut short.
+  Where: tools/formula_workbench/reference_harness.cpp sweepRecurse; workbench.cpp sampleReferenceCurve.
+  What: No truncation result.
+  Fix: Return it and show it.
+  Done when: Two inputs at 1000 samples shows a warning.
+  Part 2. Symbolic regression results with non-finite numbers are still listed, and a parse failure is shown.
+  Where: tools/formula_workbench/scripts/pysr_driver.py; workbench.cpp PySR panel.
+  What: Non-finite values break the whole tail.
+  Fix: Emit null; show an error on parse failure.
+  Done when: A row with inf score still imports.
+  Part 3. A fit that was refused is reported with its real reason.
+  Where: tools/formula_workbench/benchmark.cpp runBenchmark.
+  What: Failure read as SSE 0.
+  Fix: Check for empty coefficients first; keep statusMessage.
+  Done when: Three rows on gerstner_wave reports too few points.
+  Part 4. A CSV saved with a byte-order mark loads with correct column names.
+  Where: tools/formula_workbench/benchmark.cpp loadCsvDataset.
+  What: BOM not stripped.
+  Fix: Strip it from the first header.
+  Done when: A BOM file matches input x.
+  Review ref: 36-15, 36-16, 36-17, 36-19.
+  **Layman:** Sampling can cover only part of the range without saying so. The results table can stay empty with no message. The benchmark calls a failed fit a perfect one. Files saved by Excel as UTF-8 are not recognised.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — partial curve gets fitted.
+  Lanes: tools, formula.
+
+- 📋 [3D_E-1710] **Formulas can be composed in the node editor and saved.**
+  Where: tools/formula_workbench/formula_node_editor_panel.*.
+  What: No link editing or export.
+  Fix: Implement link create and delete, and export to the library.
+  Done when: A formula built by dragging links can be exported.
+  Review ref: 36-21.
+  **Layman:** The node editor only displays templates; nothing can be connected or saved.
+  Kind: feature.
+  Source: review-code-2026-12-23.
+  Priority: 3 — advertised composition absent.
+  Lanes: tools, formula.
+
+- 📋 [3D_E-1711] **The ambient loop script writes files with no added silence at the start.**
+  Where: tools/audio/make_ambient_loop.sh; assets/audio/ambience/.
+  What: Limiter delay not compensated.
+  Fix: Add latency=1; re-make the beds after checking their first samples.
+  Done when: Output first 5 ms is not silent and length matches.
+  Review ref: 36-25.
+  **Layman:** Ambient loops may have a tiny gap each time they repeat.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — shipped loops made by this script.
+  Lanes: tools, audio.
 
 ## 0.3.0 — An editor a builder can use
 
