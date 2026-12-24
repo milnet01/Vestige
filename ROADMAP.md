@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1738 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1745 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -24090,6 +24090,90 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — no test asserts the command groups.
   Lanes: tests, editor, geometry, procedural mesh.
+
+- 📋 [3D_E-1739] **Hiding an object also hides its 2D children.**
+  Where: engine/systems/sprite_system.cpp:141 and :169; engine/scene/scene_2d_runtime.cpp:32, :65, :85.
+  What: the 2D walks use forEachEntity, which still visits the children of a hidden or inactive object; the 3D walk skips them.
+  Fix: one scene walk that prunes hidden and inactive branches, used in all five places.
+  Done when: a test with a hidden parent draws no sprite or tile of its children.
+  Review ref: review-readability 2026-12-24, checked against the code.
+  **Layman:** If you hide a group in a 2D scene, its pictures and tiles stay on screen.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Visible fault in 2D scenes.
+  Lanes: scene, 2d.
+
+- 📋 [3D_E-1740] **Each engine constant and list of choices is written once.**
+  Part 1, camera near distance: 0.1f is typed at engine.cpp:2604 and :2618, renderer.cpp:3279, cascaded_shadow_map.cpp:381 and in four headers. Use DEFAULT_NEAR_PLANE. Part filed as R-19-7 (3D_E-0826).
+  Part 2, anti-aliasing modes: names are listed in editor.cpp:755, renderer.cpp:2356 and frame_diagnostics.cpp:122; graphics_settings_page.cpp:183 clamps to a typed 4. One name function, kAntiAliasModeCount and std::size.
+  Part 3, key names: the switch and kKeycodes in input_bindings.cpp are two lists. Build both from one table.
+  Part 4, saved choices: the maxima in physics_animation_serializers.cpp:111 and :138 are typed by hand, so a new joint type reloads as Slider. Derive them from the enum's last member; guard the Inspector's joint names too.
+  Done when: a new entry in each list needs one edit, or fails to compile.
+  Review ref: review-readability 2026-12-24, checked against the code.
+  **Layman:** Adding a graphics mode, key or joint type in one place can silently miss the others.
+  Kind: refactor.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Next addition breaks silently.
+  Lanes: renderer, settings, input, physics.
+
+- 📋 [3D_E-1741] **Loading a scene and its settings has one shared routine.**
+  Part 1: load a scene, then apply its music and fog, is written in Open, Open Recent, Recover (file_menu.cpp) and start-up (engine.cpp:544). Check batch 13 first: it changes the start-up copy.
+  Part 2: scene_serializer.cpp has its own JSON file loader beside JsonSizeCap::loadJsonWithSizeCap. Use the shared one.
+  Part 3: the vector reader exists in entity_serializer.cpp:97, material_json.cpp:29, physics_animation_serializers.cpp:51, scene_fog_settings.cpp:60 and foliage_chunk.cpp:78, with different checks. One range-checked reader beside json_number.h (see 3D_E-1534).
+  Done when: each has one home and the existing tests pass.
+  Review ref: review-readability 2026-12-24, checked against the code.
+  **Layman:** The start-up way of opening a scene differs from File > Open, so some settings can be missed.
+  Kind: refactor.
+  Source: review-code-2026-12-23.
+  Priority: 3 — The copies have already drifted.
+  Lanes: editor, scene.
+
+- 📋 [3D_E-1742] **Physics shapes, cloth presets and cloth wind each have one set of rules.**
+  Part 1: the smallest shape is 0.05 in rigid_body.cpp:116, 0.01 in the Inspector and 0.001 in the loader. One named limit per shape, with its reason. test_rigid_body.cpp TooSmallShapeIsReported pins the refusal.
+  Part 2: applying a cloth preset is written in ClothComponent::applyPreset and twice in inspector_panel.cpp (:2986, :3016); the fabric buttons drop windStrength. One function for all three.
+  Part 3: ClothWindModel::updateGustState copies EnvironmentForces::updateGustState and has drifted. Share one gust state machine.
+  Done when: the Inspector cannot set a refused size, and a fabric click applies its wind.
+  Review ref: review-readability 2026-12-24, checked against the code.
+  **Layman:** You can set a box so thin that it silently gets no physics, and choosing a cloth fabric ignores its wind strength.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Two of the three are visible to a user.
+  Lanes: physics, cloth, editor.
+
+- 📋 [3D_E-1743] **Drawing state and grass shadows are set up in one place each.**
+  Part 1: culling, winding and wireframe are set and undone in four draw paths of renderer.cpp (:2007, :3618, :3698, :3772). One scoped guard.
+  Part 2: the grass shadow filter is copied in foliage.frag.glsl:75, grass.frag.glsl:70 and tree_mesh.frag.glsl:80. Same name and shape, all three registered as "same" in test_shader_copies_registry.cpp.
+  Done when: each has one home or a test that compares the copies.
+  Review ref: review-readability 2026-12-24, checked against the code.
+  **Layman:** A change to mirrored objects or plant shadows can be made in one place and missed in others.
+  Kind: refactor.
+  Source: review-code-2026-12-23.
+  Priority: 4 — The copies agree today.
+  Lanes: renderer, shaders.
+
+- 📋 [3D_E-1744] **Small and large particle effects spawn particles the same way.**
+  Where: engine/scene/particle_emitter.cpp:284, :295, :326; assets/shaders/particle_emit.comp.glsl:97, :146, :157.
+  What: the sphere, the cone base and the box direction are spread differently on the processor and the graphics card.
+  Fix: use the shader's even spread on both. Do it with 3D_E-1213, which wires the graphics-card emitter in.
+  Done when: a parity test compares the spread of each shape.
+  Review ref: review-readability 2026-12-24, checked against the code.
+  **Layman:** The same effect can look different once it has enough particles to move to the graphics card.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Visible when an effect grows.
+  Lanes: particles.
+
+- 📋 [3D_E-1745] **Voice slots, the safe visual preset and script text limits have one home each.**
+  Part 1: freeing a voice slot is written in releaseSource, stopAll and reclaimFinishedSources (audio_engine.cpp). One private function.
+  Part 2: applySafeVisualPreset (settings_editor.cpp:177) lists the flags by hand, as postProcessFromWire does the other way. Keep both directions side by side.
+  Part 3: blackboard.cpp:17 copies ScriptGraph::MAX_STRING_BYTES, and three clamp helpers differ in logging. One constant and one helper.
+  Done when: each has one home.
+  Review ref: review-readability 2026-12-24, checked against the code.
+  **Layman:** A later change to sound, the safe-visuals button or scripts could be made in one place and missed in another.
+  Kind: refactor.
+  Source: review-code-2026-12-23.
+  Priority: 4 — The copies agree today.
+  Lanes: audio, settings, scripting.
 
 ## 0.3.0 — An editor a builder can use
 
