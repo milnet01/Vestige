@@ -167,6 +167,68 @@ void ReverbSystem::shutdown()
     m_audioEngine = nullptr;
 }
 
+void ReverbSystem::onSceneLoad(Scene& /*scene*/)
+{
+    m_preloadListStale = true;
+}
+
+void ReverbSystem::listIrsToPreload(Scene& scene)
+{
+    m_irsToPreload.clear();
+    m_irPreloadNext    = 0;
+    m_preloadListStale = false;
+    for (const LoadedAcousticProbe& probe : m_bakedProbes)
+    {
+        m_irsToPreload.push_back(probe.irPath);
+    }
+    if (!m_bakedProbes.empty())
+    {
+        return;  // Probes drive the slot in preference to zones.
+    }
+    scene.forEachEntity([this](Entity& entity)
+    {
+        const auto* zone = entity.getComponent<ReverbZoneComponent>();
+        if (zone != nullptr && !zone->irPath.empty())
+        {
+            m_irsToPreload.push_back(zone->irPath);
+        }
+    });
+}
+
+void ReverbSystem::preloadNextIr()
+{
+    if (m_irPreloadNext >= m_irsToPreload.size() || !m_audioEngine->isReverbEnabled()
+        || m_audioEngine->reverbBackend() != AudioEngine::ReverbBackend::Convolution)
+    {
+        return;
+    }
+    m_audioEngine->preloadReverbIrs({m_irsToPreload[m_irPreloadNext]});
+    ++m_irPreloadNext;
+    if (m_audioEngine->reverbIrPoolBytes() >= m_audioEngine->reverbIrPoolLimitBytes())
+    {
+        m_irPreloadNext = m_irsToPreload.size();  // full: the rest load on demand
+    }
+}
+
+void ReverbSystem::driveSlot(float targetWetGain, const std::string& irPath, float deltaTime)
+{
+    const float target = std::min(targetWetGain, m_audioEngine->reverbWetCap());
+    const float slew   = std::clamp(deltaTime * kReverbGainSlewPerSec, 0.0f, 1.0f);
+    m_slotWetGain      = slewReverbWetGain(m_slotWetGain, target, slew);
+
+    if (!irPath.empty() && irPath != m_attachedIrPath)
+    {
+        const unsigned int buffer = m_audioEngine->loadReverbIr(irPath);
+        if (buffer != 0)
+        {
+            m_audioEngine->attachReverbIr(buffer);
+            m_attachedIrPath = irPath;
+            m_slotWetGain    = 0.0f;
+        }
+    }
+    m_audioEngine->setReverbWetGain(m_slotWetGain);
+}
+
 void ReverbSystem::update(float deltaTime)
 {
     if (m_engine == nullptr)
@@ -207,7 +269,7 @@ void ReverbSystem::update(float deltaTime)
 
         // A new scene or a re-bake may have written IRs that failed before.
         m_audioEngine->forgetFailedReverbIrLoads();
-        m_irPreloadNext = 0;
+        m_preloadListStale = true;
 
         // Owe a check that the loaded bake still matches the scene (design
         // §6.3); it runs off the main thread, in the editor only.
@@ -217,20 +279,14 @@ void ReverbSystem::update(float deltaTime)
         startOwedStaleCheck();
     }
 
-    // Pool the probe IRs ahead of the listener, one per frame: a read and
-    // decode takes milliseconds, so loading them all at once, or on the frame
-    // the listener first reaches a probe, would miss the frame budget.
-    if (m_irPreloadNext < m_bakedProbes.size() &&
-        m_audioEngine->isReverbEnabled() &&
-        m_audioEngine->reverbBackend() == AudioEngine::ReverbBackend::Convolution)
+    // Pool the IRs ahead of the listener, one per frame: a read and decode
+    // takes milliseconds, so loading them all at once, or on the frame the
+    // listener first reaches one, would miss the frame budget.
+    if (m_preloadListStale)
     {
-        m_audioEngine->preloadReverbIrs({m_bakedProbes[m_irPreloadNext].irPath});
-        ++m_irPreloadNext;
-        if (m_audioEngine->reverbIrPoolBytes() >= m_audioEngine->reverbIrPoolLimitBytes())
-        {
-            m_irPreloadNext = m_bakedProbes.size();  // full: the rest load on demand
-        }
+        listIrsToPreload(*scene);
     }
+    preloadNextIr();
 
     // A baked scene drives the slot from the nearest probe IR, in preference to
     // authored zones (§6.3). When it declines (reverb off, parametric backend,
@@ -293,33 +349,13 @@ void ReverbSystem::update(float deltaTime)
     }
 
     // --- Drive the slot: character (params or IR swap) + slewed wet gain.
-    // AX2 R4 — cap the target at the accessibility ceiling before slewing.
-    const float target =
-        std::min(sel.targetWetGain, m_audioEngine->reverbWetCap());
-    const float slew = std::clamp(deltaTime * kReverbGainSlewPerSec, 0.0f, 1.0f);
-    m_slotWetGain = slewReverbWetGain(m_slotWetGain, target, slew);
-
+    static const std::string NO_IR;
+    const std::string* winnerIr = &NO_IR;
     if (m_audioEngine->reverbBackend() == AudioEngine::ReverbBackend::Convolution)
     {
-        // Convolution: snap to the winning zone's IR. On a change, dip the wet
-        // gain to 0 this frame and let the slew ramp it back over the next few
-        // — a glitch-free swap without a second slot (§5.2 step 3; a dual-slot
-        // crossfade is the documented v2 refinement). An IR-less winning zone
-        // simply leaves the last IR attached (nothing to swap to).
         if (sel.winner >= 0)
         {
-            const std::string& winnerIr =
-                *zones[static_cast<std::size_t>(sel.winner)].irPath;
-            if (!winnerIr.empty() && winnerIr != m_attachedIrPath)
-            {
-                const unsigned int buf = m_audioEngine->loadReverbIr(winnerIr);
-                if (buf != 0)
-                {
-                    m_audioEngine->attachReverbIr(buf);
-                    m_attachedIrPath = winnerIr;
-                    m_slotWetGain    = 0.0f;  // dip; slew ramps it back.
-                }
-            }
+            winnerIr = zones[static_cast<std::size_t>(sel.winner)].irPath;
         }
     }
     else
@@ -328,7 +364,7 @@ void ReverbSystem::update(float deltaTime)
         // unchanged; setReverbParams itself no-ops when there is no slot.
         m_audioEngine->setReverbParams(sel.blendedParams);
     }
-    m_audioEngine->setReverbWetGain(m_slotWetGain);
+    driveSlot(sel.targetWetGain, *winnerIr, deltaTime);
 
     // --- Per-source send: unity for any spatial source inside any zone, else 0
     //     (v1 policy — audio_source_state.h). ReverbSystem writes reverbSend;
@@ -381,26 +417,8 @@ bool ReverbSystem::driveFromBakedProbes(const glm::vec3& listenerPos, float delt
     const bool inside =
         glm::length(probe.position - listenerPos) <= probe.influenceRadius;
 
-    // Snap-with-dip IR swap on a winner change: load + attach the new IR, then
-    // dip the wet gain so the slew ramps it back over the next few frames —
-    // click-free without a second slot (§5.2 step 3, same as the zone path).
-    if (!probe.irPath.empty() && probe.irPath != m_attachedIrPath)
-    {
-        const unsigned int buf = m_audioEngine->loadReverbIr(probe.irPath);
-        if (buf != 0)
-        {
-            m_audioEngine->attachReverbIr(buf);
-            m_attachedIrPath = probe.irPath;
-            m_slotWetGain    = 0.0f;  // dip; slew ramps it back.
-        }
-    }
-
-    // Inside the nearest probe's reach → wet up to the accessibility ceiling;
-    // beyond every probe → dry. The slew keeps both transitions click-free.
-    const float target = inside ? m_audioEngine->reverbWetCap() : 0.0f;
-    const float slew   = std::clamp(deltaTime * kReverbGainSlewPerSec, 0.0f, 1.0f);
-    m_slotWetGain      = slewReverbWetGain(m_slotWetGain, target, slew);
-    m_audioEngine->setReverbWetGain(m_slotWetGain);
+    // Inside the nearest probe's reach the slot is fully wet, beyond it dry.
+    driveSlot(inside ? 1.0f : 0.0f, probe.irPath, deltaTime);
 
     m_winningZoneName = inside ? ("probe #" + std::to_string(probe.id)) : std::string();
 

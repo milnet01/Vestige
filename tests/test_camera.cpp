@@ -538,3 +538,22 @@ TEST(CameraTest, ExtremeAspectRatioProjection)
     EXPECT_FALSE(std::isinf(proj[0][0]));
     EXPECT_LT(proj[0][0], 0.1f);
 }
+
+// The one projection Camera and CameraComponent draw with.
+TEST(CameraTest, ReverseZInfinitePerspectiveMapsNearToOneAndFarToZero)
+{
+    const glm::mat4 proj = reverseZInfinitePerspective(90.0f, 2.0f, 0.5f);
+    auto depthAt = [&proj](float distance)
+    {
+        const glm::vec4 clip = proj * glm::vec4(0.0f, 0.0f, -distance, 1.0f);
+        return clip.z / clip.w;
+    };
+    EXPECT_NEAR(depthAt(0.5f), 1.0f, EPSILON);
+    EXPECT_NEAR(depthAt(1.0f), 0.5f, EPSILON);
+    EXPECT_NEAR(depthAt(1.0e6f), 0.0f, EPSILON);
+
+    // 90 degrees tall: the top edge at distance 1 is 1 up, and 2 across.
+    const glm::vec4 corner = proj * glm::vec4(2.0f, 1.0f, -1.0f, 1.0f);
+    EXPECT_NEAR(corner.x / corner.w, 1.0f, EPSILON);
+    EXPECT_NEAR(corner.y / corner.w, 1.0f, EPSILON);
+}

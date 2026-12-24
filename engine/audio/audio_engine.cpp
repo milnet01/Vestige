@@ -5,6 +5,7 @@
 /// @brief AudioEngine implementation — OpenAL device, source pool, buffer cache.
 #include "audio/audio_engine.h"
 #include "audio/audio_source_state.h"
+#include "audio/procedural/audio_curves.h"
 #include "core/logger.h"
 #include "utils/path_sandbox.h"
 #include "utils/asset_path.h"
@@ -878,10 +879,47 @@ unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority)
         return source;
     }
 
-    // Phase 10.9 P7 — still no slot. Build VoiceCandidates from live
-    // playbacks and ask the admission-controlled evictor. A victim is
-    // returned only if its priority tier is strictly lower than the
-    // incoming; otherwise the incoming drops.
+    // Phase 10.9 P7 — still no slot. Take over a voice whose priority tier is
+    // strictly lower than the incoming's; with none, the incoming drops.
+    if (const unsigned int victimSource = findSourceToEvict(incomingPriority);
+        victimSource != 0)
+    {
+        releaseSource(victimSource);  // stops the voice, frees pool slot
+        if (const unsigned int source = claimFreeSource(); source != 0)
+        {
+            return source;
+        }
+        // Defensive: releaseSource must have freed a slot, so reaching
+        // here means the pool vector and m_sourceInUse got out of sync.
+        Logger::warning("[AudioEngine] Eviction freed no slot (pool state desynchronised)");
+        return 0;
+    }
+
+    Logger::warning("[AudioEngine] Source pool exhausted — incoming priority too low to evict");
+    return 0;
+}
+
+bool AudioEngine::hasFreeSource() const
+{
+    return std::find(m_sourceInUse.begin(), m_sourceInUse.end(), std::uint8_t{0}) != m_sourceInUse.end();
+}
+
+bool AudioEngine::canAcquireSource(SoundPriority incomingPriority)
+{
+    if (!m_available)
+    {
+        return false;
+    }
+    if (hasFreeSource())
+    {
+        return true;
+    }
+    reclaimFinishedSources();
+    return hasFreeSource() || findSourceToEvict(incomingPriority) != 0;
+}
+
+unsigned int AudioEngine::findSourceToEvict(SoundPriority incomingPriority) const
+{
     const auto now = std::chrono::steady_clock::now();
     std::vector<VoiceCandidate> candidates;
     std::vector<unsigned int>   candidateSources;
@@ -911,22 +949,7 @@ unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority)
 
     const std::size_t victimIdx =
         chooseVoiceToEvictForIncoming(candidates, incomingPriority);
-    if (victimIdx != static_cast<std::size_t>(-1))
-    {
-        const unsigned int victimSource = candidateSources[victimIdx];
-        releaseSource(victimSource);  // stops the voice, frees pool slot
-        if (const unsigned int source = claimFreeSource(); source != 0)
-        {
-            return source;
-        }
-        // Defensive: releaseSource must have freed a slot, so reaching
-        // here means the pool vector and m_sourceInUse got out of sync.
-        Logger::warning("[AudioEngine] Eviction freed no slot (pool state desynchronised)");
-        return 0;
-    }
-
-    Logger::warning("[AudioEngine] Source pool exhausted — incoming priority too low to evict");
-    return 0;
+    return victimIdx != static_cast<std::size_t>(-1) ? candidateSources[victimIdx] : 0;
 }
 
 void AudioEngine::releaseSource(unsigned int source)
@@ -955,6 +978,16 @@ std::uint64_t AudioEngine::playbackTicket(unsigned int source) const
         }
     }
     return 0;
+}
+
+bool AudioEngine::ownsPlayback(unsigned int source, std::uint64_t ticket) const
+{
+    return ticket != 0 && playbackTicket(source) == ticket;
+}
+
+bool AudioEngine::isOwnedPlaybackPlaying(unsigned int source, std::uint64_t ticket) const
+{
+    return ownsPlayback(source, ticket) && isSourcePlaying(source);
 }
 
 namespace
@@ -1030,6 +1063,10 @@ void placeInWorld(ALuint source, const glm::vec3& position, const glm::vec3& vel
     alSourcei(source, AL_SOURCE_RELATIVE, AL_FALSE);
 }
 
+/// Added to a strike's number to seed its random variation; any fixed value
+/// makes a session replay the same.
+constexpr std::uint32_t kSynthSeed = 1337u;
+
 /// The fixed attenuation of `playSound` and `playSynth`.
 AttenuationParams defaultPointAttenuation()
 {
@@ -1079,12 +1116,13 @@ float AudioEngine::beginPlayback(unsigned int source, unsigned int buffer, Audio
 
 unsigned int AudioEngine::prepareFilePlayback(const std::string& filePath, float volume,
                                               bool loop, AudioBus bus,
-                                              SoundPriority priority)
+                                              SoundPriority priority,
+                                              CaptionCue caption)
 {
     // Phase 10.9 P4: fire the caption announcer BEFORE the availability
     // check — a user with broken audio hardware / deafness still needs
     // the caption when game code intends to play a sound.
-    if (m_captionAnnouncer)
+    if (m_captionAnnouncer && caption == CaptionCue::Show)
     {
         m_captionAnnouncer(filePath);
     }
@@ -1115,7 +1153,8 @@ unsigned int AudioEngine::playSound(const std::string& filePath, const glm::vec3
                                      float volume, bool loop, AudioBus bus,
                                      SoundPriority priority)
 {
-    const ALuint source = prepareFilePlayback(filePath, volume, loop, bus, priority);
+    const ALuint source =
+        prepareFilePlayback(filePath, volume, loop, bus, priority, CaptionCue::Show);
     if (source == 0)
     {
         return 0;
@@ -1145,9 +1184,10 @@ unsigned int AudioEngine::playSoundSpatial(const std::string& filePath,
                                            float volume,
                                            bool loop,
                                            AudioBus bus,
-                                           SoundPriority priority)
+                                           SoundPriority priority,
+                                           CaptionCue caption)
 {
-    const ALuint source = prepareFilePlayback(filePath, volume, loop, bus, priority);
+    const ALuint source = prepareFilePlayback(filePath, volume, loop, bus, priority, caption);
     if (source == 0)
     {
         return 0;
@@ -1161,9 +1201,10 @@ unsigned int AudioEngine::playSoundSpatial(const std::string& filePath,
 unsigned int AudioEngine::playSound2D(const std::string& filePath, float volume,
                                        AudioBus bus,
                                        SoundPriority priority,
-                                       bool loop)
+                                       bool loop,
+                                       CaptionCue caption)
 {
-    const ALuint source = prepareFilePlayback(filePath, volume, loop, bus, priority);
+    const ALuint source = prepareFilePlayback(filePath, volume, loop, bus, priority, caption);
     if (source == 0)
     {
         return 0;
@@ -1186,9 +1227,19 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
         return 0;
     }
 
-    // Synthesise into the reused staging buffer. The injected uniform draws from
-    // the engine's single impact-emission RNG (fixed seed → replayable, §5c);
-    // PhISEM clamps it away from 0 internally.
+    // A strike takes tens to hundreds of microseconds to synthesise, so first
+    // make sure it can be heard. Its number seeds its variation (§5c), so
+    // whether an earlier strike found a voice does not change this one.
+    ++m_synthStrikes;
+    if (!canAcquireSource(priority))
+    {
+        return 0;
+    }
+
+    // Synthesise into the reused staging buffer. PhISEM clamps the injected
+    // uniform away from 0 internally.
+    ++m_synthesisCount;
+    m_synthRng.seed(kSynthSeed + m_synthStrikes);
     std::uniform_real_distribution<float> dist(1e-6f, 1.0f);
     auto sample = [this, &dist]() { return dist(m_synthRng); };
     const std::size_t produced =
@@ -1261,6 +1312,13 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
     recordPlacement(source, position, defaultPointAttenuation());
     alSourcePlay(source);
     return source;
+}
+
+float AudioEngine::synthLoudnessAt(float approachSpeed, const glm::vec3& position) const
+{
+    return Procedural::impactLoudnessGain(approachSpeed)
+         * computeAttenuation(m_distanceModel, defaultPointAttenuation(),
+                              glm::length(position - m_listenerPosition));
 }
 
 void AudioEngine::setDistanceModel(AttenuationModel model)

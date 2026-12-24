@@ -153,6 +153,7 @@ std::unique_ptr<Component> PressurePlateComponent::clone() const
     copy->detectionHeight = detectionHeight;
     copy->queryInterval = queryInterval;
     copy->inverted = inverted;
+    copy->setEnabled(isEnabled());
     // Callbacks and runtime state are NOT copied
     return copy;
 }

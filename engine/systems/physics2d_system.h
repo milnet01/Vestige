@@ -12,15 +12,10 @@
 /// works against both 2D and 3D objects — you can drop a 2D character
 /// onto a 3D slab in a mixed scene if you need to.
 ///
-/// Planned events for the shared EventBus (not implemented: no event type
-/// exists and nothing emits them yet):
-///   - `CollisionEnter2D(entityA, entityB, contact)`
-///   - `CollisionExit2D(entityA, entityB)`
-///   - `TriggerEnter2D(entityA, entityB)`
-///   - `TriggerExit2D(entityA, entityB)`
-///
-/// Phase 9E-2 script nodes (`OnCollisionEnter`, `OnTriggerEnter`) can
-/// subscribe to these once the naming bridge lands.
+/// 2D contacts arrive on the EventBus as the same `CollisionEvent` as 3D ones
+/// (`physics/collision_event.h`, published by `PhysicsWorld::update`): each
+/// body is tagged with its entity's id, `isEnter` tells the start of a contact
+/// from its end, and `isTrigger` marks a contact with a sensor collider.
 #pragma once
 
 #include "core/i_system.h"
@@ -30,6 +25,8 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyID.h>
 
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 
@@ -85,6 +82,12 @@ public:
     /// active scene. The body is the authority; move one with setTransform.
     void syncTransforms(Scene& scene);
 
+    /// @brief Brings the bodies in line with @a scene: destroys the body of an
+    /// entity that has left it or lost its 2D components, and makes one again
+    /// when that entity is back (the editor's undo), or when another entity
+    /// has taken its id. update() calls it for the active scene.
+    void syncBodies(Scene& scene);
+
     // -- Headless (test-facing) --
 
     /// @brief Whether the underlying PhysicsWorld is initialised. False
@@ -101,9 +104,22 @@ public:
     void setPhysicsWorldForTesting(PhysicsWorld* world) { m_physicsWorld = world; }
 
     /// @brief Number of live 2D bodies currently tracked by the system.
-    std::size_t liveBodyCount() const { return m_bodyByEntity.size(); }
+    std::size_t liveBodyCount() const;
 
 private:
+    /// @brief The body made for one entity.
+    struct TrackedBody
+    {
+        JPH::BodyID id;  ///< Invalid while the entity is out of the scene.
+        std::weak_ptr<const void> owner;  ///< RigidBody2DComponent::lifeToken.
+    };
+
+    /// @brief Destroys the body, if there is one, and invalidates its id.
+    void destroyTracked(TrackedBody& tracked);
+
+    /// @brief Destroys every body and forgets every entity.
+    void destroyAllBodies();
+
     static inline const std::string m_name = "Physics2D";
     Engine* m_engine = nullptr;
     PhysicsWorld* m_physicsWorld = nullptr;
@@ -111,7 +127,7 @@ private:
     // Body registry keyed by entity id so the system can find the JPH
     // body without storing a raw pointer on the component (bodyId is on
     // the component for fast access from gameplay code).
-    std::unordered_map<uint32_t, JPH::BodyID> m_bodyByEntity;
+    std::unordered_map<uint32_t, TrackedBody> m_bodyByEntity;
 };
 
 } // namespace Vestige

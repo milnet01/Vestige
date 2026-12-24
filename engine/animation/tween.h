@@ -156,16 +156,36 @@ private:
     bool m_finished = false;
     bool m_paused = false;
     bool m_started = false;
+    bool m_stoppedInUpdate = false;  ///< A callback of the running update() called stop().
 
     std::vector<TweenEvent> m_events;
     std::function<void()> m_onComplete;
     std::function<void()> m_onLoop;
 };
 
+/// @brief The part of an entity's transform a tween moves.
+enum class TransformProperty : uint8_t
+{
+    POSITION,
+    ROTATION,   ///< Euler angles in degrees; each goes straight to its target.
+    SCALE
+};
+
+/// @brief A move of the entity itself, set up in the editor.
+struct TransformTweenSettings
+{
+    TransformProperty property = TransformProperty::POSITION;
+    glm::vec3 change = glm::vec3(0.0f);  ///< Added to the value at the start; zero = no tween.
+    float duration = 1.0f;               ///< Seconds.
+    EaseType ease = EaseType::LINEAR;
+    TweenPlayback playback = TweenPlayback::ONCE;
+};
+
 /// @brief Component that manages multiple tweens on an entity.
 ///
 /// Add to any entity that needs property animation. The manager ticks
 /// all active tweens each frame and removes finished ones automatically.
+/// Tweens run only while the scene plays, and end with the component.
 class TweenManager : public Component
 {
 public:
@@ -184,14 +204,39 @@ public:
     /// @brief Cancels all active tweens.
     void cancelAll();
 
+    /// Started by the first update() after the component is made.
+    TransformTweenSettings startTween;
+
+    /// @brief Moves the owner's position, rotation or scale from what it is
+    ///        now to @a to, in place of any tween already moving it.
+    ///
+    /// A duration that is not above zero sets the value at once. Does nothing
+    /// without an owner, for a target that is not finite, or for a transform
+    /// under a matrix override, which these three do not reach.
+    void tweenTransform(TransformProperty property, const glm::vec3& to, float duration,
+                        EaseType ease = EaseType::LINEAR,
+                        TweenPlayback playback = TweenPlayback::ONCE);
+
+    /// @brief Cancels every tween of the owner's transform; it stays where it is.
+    void cancelTransformTweens();
+
     /// @brief Returns the number of active (non-finished) tweens.
     size_t activeTweenCount() const;
 
     // --- Component interface ---
     void update(float deltaTime) override;
+
+    /// @brief Does nothing: tweens stand still until the scene plays.
+    void updateInEditor(float deltaTime) override;
+
+    /// @brief Copies startTween. Running tweens point at their own targets, so
+    ///        they are not copied.
     std::unique_ptr<Component> clone() const override;
 
 private:
+    void beginStartTween();
+
+    bool m_startTweenPending = true;
     std::vector<Tween> m_tweens;
     std::vector<Tween> m_addedDuringUpdate;  ///< Held until update() finishes.
     bool m_updating = false;

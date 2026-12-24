@@ -15,6 +15,8 @@
 #include "scripting/node_type_registry.h"
 #include "scripting/script_context.h"
 #include "scripting/script_events.h"
+#include "animation/tween.h"
+#include "core/logger.h"
 #include "core/engine.h"
 #include "scene/entity.h"
 #include "scene/light_component.h"
@@ -68,6 +70,68 @@ void registerTransformVec3Setter(
             if (Entity* e = readEntityInput(ctx, node, "entity"))
             {
                 e->transform.*member = value;
+            }
+            ctx.triggerOutput(node, "Then");
+        }
+    });
+}
+
+/// @brief Reads how a tween node's tween moves on after its first pass.
+TweenPlayback readTweenLoop(const std::string& name)
+{
+    if (name == "Loop")
+    {
+        return TweenPlayback::LOOP;
+    }
+    if (name == "PingPong")
+    {
+        return TweenPlayback::PING_PONG;
+    }
+    if (name != "Once")
+    {
+        Logger::warning("[Script] Tween: unknown loop '" + name + "', plays once");
+    }
+    return TweenPlayback::ONCE;
+}
+
+/// @brief Register a node that moves one part of an entity's transform to a
+/// target over time.
+void registerTransformTween(NodeTypeRegistry& registry, const char* typeName,
+                            const char* displayName, const char* tooltip,
+                            glm::vec3 defaultTarget, TransformProperty property)
+{
+    registry.registerNode({
+        typeName, displayName, "Transform", tooltip,
+        {
+            {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
+            {PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},
+            {PinKind::DATA, "target", ScriptDataType::VEC3, ScriptValue(defaultTarget)},
+            {PinKind::DATA, "duration", ScriptDataType::FLOAT, ScriptValue(1.0f)},
+            {PinKind::DATA, "ease", ScriptDataType::STRING, ScriptValue(std::string("Linear"))},
+            {PinKind::DATA, "loop", ScriptDataType::STRING, ScriptValue(std::string("Once"))},
+        },
+        {{PinKind::EXECUTION, "Then", ScriptDataType::BOOL, {}}},
+        "", false, false,
+        [property](ScriptContext& ctx, const ScriptNodeInstance& node)
+        {
+            if (Entity* e = readEntityInput(ctx, node, "entity"))
+            {
+                const auto easeName = ctx.readInputAs<std::string>(node, "ease");
+                const auto ease = easeTypeFromName(easeName);
+                if (!ease)
+                {
+                    Logger::warning("[Script] Tween: unknown ease '" + easeName
+                                    + "', uses Linear");
+                }
+                auto* tweens = e->getComponent<TweenManager>();
+                if (!tweens)
+                {
+                    tweens = e->addComponent<TweenManager>();
+                }
+                tweens->tweenTransform(property, ctx.readInputAs<glm::vec3>(node, "target"),
+                                       ctx.readInputAs<float>(node, "duration"),
+                                       ease.value_or(EaseType::LINEAR),
+                                       readTweenLoop(ctx.readInputAs<std::string>(node, "loop")));
             }
             ctx.triggerOutput(node, "Then");
         }
@@ -299,6 +363,47 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
     registerTransformVec3Setter(registry, "SetScale", "Set Scale",
         "Sets an entity's local scale",
         "scale", glm::vec3(1.0f), &Transform::scale);
+
+    // -----------------------------------------------------------------------
+    // TweenPosition / TweenRotation / TweenScale / StopTweens — the same
+    // edits over time, run by the entity's TweenManager.
+    // -----------------------------------------------------------------------
+    registerTransformTween(registry, "TweenPosition", "Tween Position",
+        "Moves an entity to a local position over time. "
+        "Ease: Linear, EaseInOutQuad, ...; loop: Once, Loop or PingPong",
+        glm::vec3(0.0f), TransformProperty::POSITION);
+    registerTransformTween(registry, "TweenRotation", "Tween Rotation",
+        "Turns an entity to a local rotation (Euler degrees) over time. "
+        "Ease: Linear, EaseInOutQuad, ...; loop: Once, Loop or PingPong",
+        glm::vec3(0.0f), TransformProperty::ROTATION);
+    registerTransformTween(registry, "TweenScale", "Tween Scale",
+        "Resizes an entity to a local scale over time. "
+        "Ease: Linear, EaseInOutQuad, ...; loop: Once, Loop or PingPong",
+        glm::vec3(1.0f), TransformProperty::SCALE);
+    registry.registerNode({
+        "StopTweens",
+        "Stop Tweens",
+        "Transform",
+        "Stops an entity's position, rotation and scale tweens where they are",
+        {
+            {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
+            {PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},
+        },
+        {{PinKind::EXECUTION, "Then", ScriptDataType::BOOL, {}}},
+        "",
+        false, false,
+        [](ScriptContext& ctx, const ScriptNodeInstance& node)
+        {
+            if (Entity* e = readEntityInput(ctx, node, "entity"))
+            {
+                if (auto* tweens = e->getComponent<TweenManager>())
+                {
+                    tweens->cancelTransformTweens();
+                }
+            }
+            ctx.triggerOutput(node, "Then");
+        }
+    });
 
     // -----------------------------------------------------------------------
     // ApplyForce / ApplyImpulse — physics body actions.

@@ -6,7 +6,9 @@
 #include "systems/physics2d_system.h"
 #include "core/engine.h"
 #include "core/logger.h"
+#include "physics/physics_layers.h"
 #include "physics/physics_world.h"
+#include "physics/surface_material.h"
 #include "scene/collider_2d_component.h"
 #include "scene/entity.h"
 #include "scene/rigid_body_2d_component.h"
@@ -30,6 +32,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <vector>
 
 namespace Vestige
 {
@@ -191,19 +195,34 @@ void Physics2DSystem::shutdown()
     // Remove any lingering bodies — the shared PhysicsWorld might outlive
     // us if another subsystem holds a reference, and orphaned bodies
     // would silently leak.
-    if (m_physicsWorld && m_physicsWorld->isInitialized())
-    {
-        for (auto& [_, id] : m_bodyByEntity)
-        {
-            if (!id.IsInvalid())
-            {
-                m_physicsWorld->destroyBody(id);
-            }
-        }
-    }
-    m_bodyByEntity.clear();
+    destroyAllBodies();
     m_physicsWorld = nullptr;
     m_engine = nullptr;
+}
+
+void Physics2DSystem::destroyTracked(TrackedBody& tracked)
+{
+    if (m_physicsWorld && m_physicsWorld->isInitialized())
+    {
+        m_physicsWorld->destroyBody(tracked.id);  // ignores an invalid id
+    }
+    tracked.id = JPH::BodyID();
+}
+
+void Physics2DSystem::destroyAllBodies()
+{
+    for (auto& [entityId, tracked] : m_bodyByEntity)
+    {
+        destroyTracked(tracked);
+    }
+    m_bodyByEntity.clear();
+}
+
+std::size_t Physics2DSystem::liveBodyCount() const
+{
+    return static_cast<std::size_t>(
+        std::count_if(m_bodyByEntity.begin(), m_bodyByEntity.end(),
+                      [](const auto& entry) { return !entry.second.id.IsInvalid(); }));
 }
 
 void Physics2DSystem::update(float /*deltaTime*/)
@@ -213,14 +232,6 @@ void Physics2DSystem::update(float /*deltaTime*/)
         return;
     }
 
-    // Phase 10.9 Slice 13 Pe2 — write cached velocities back onto components
-    // so gameplay code / script nodes can read them without touching Jolt
-    // directly. Walking `m_bodyByEntity` directly skips the O(N) entity-tree
-    // visit per frame: only entities that own a tracked body are queried, and
-    // every one of them already has a known body id, so the prior
-    // `forEachEntity` + `getComponent + IsInvalid` filter chain was redundant
-    // work proportional to scene size rather than 2D-physics-body count.
-    auto& bodyInterface = m_physicsWorld->getBodyInterface();
     if (!m_engine)
     {
         return;
@@ -230,8 +241,14 @@ void Physics2DSystem::update(float /*deltaTime*/)
     {
         return;
     }
-    for (const auto& [entityId, bodyId] : m_bodyByEntity)
+    syncBodies(*scene);
+
+    // Each body's velocities go to its component, where gameplay code and
+    // script nodes read them without touching Jolt.
+    auto& bodyInterface = m_physicsWorld->getBodyInterface();
+    for (const auto& [entityId, tracked] : m_bodyByEntity)
     {
+        const JPH::BodyID bodyId = tracked.id;
         if (bodyId.IsInvalid())
         {
             continue;
@@ -255,6 +272,50 @@ void Physics2DSystem::update(float /*deltaTime*/)
     syncTransforms(*scene);
 }
 
+void Physics2DSystem::syncBodies(Scene& scene)
+{
+    if (!m_physicsWorld || !m_physicsWorld->isInitialized())
+    {
+        return;
+    }
+    std::vector<Entity*> toRemake;
+    for (auto it = m_bodyByEntity.begin(); it != m_bodyByEntity.end(); )
+    {
+        TrackedBody& tracked = it->second;
+        Entity* entity = scene.findEntityById(it->first);
+        auto* rb = entity ? entity->getComponent<RigidBody2DComponent>() : nullptr;
+        const bool complete = rb && entity->getComponent<Collider2DComponent>();
+        if (complete && !tracked.id.IsInvalid() && rb->bodyId == tracked.id)
+        {
+            ++it;
+            continue;
+        }
+
+        destroyTracked(tracked);
+        if (rb)
+        {
+            rb->bodyId = JPH::BodyID();
+        }
+        if (complete)
+        {
+            toRemake.push_back(entity);  // ensureBody tracks it again
+            it = m_bodyByEntity.erase(it);
+        }
+        else if (!entity && tracked.owner.expired())
+        {
+            it = m_bodyByEntity.erase(it);  // gone for good
+        }
+        else
+        {
+            ++it;  // undo can still bring the entity or its components back
+        }
+    }
+    for (Entity* entity : toRemake)
+    {
+        ensureBody(*entity);
+    }
+}
+
 void Physics2DSystem::syncTransforms(Scene& scene)
 {
     if (!m_physicsWorld || !m_physicsWorld->isInitialized())
@@ -262,8 +323,9 @@ void Physics2DSystem::syncTransforms(Scene& scene)
         return;
     }
     auto& bodyInterface = m_physicsWorld->getBodyInterface();
-    for (const auto& [entityId, bodyId] : m_bodyByEntity)
+    for (const auto& [entityId, tracked] : m_bodyByEntity)
     {
+        const JPH::BodyID bodyId = tracked.id;
         if (bodyId.IsInvalid()
             || bodyInterface.GetMotionType(bodyId) == JPH::EMotionType::Static)
         {
@@ -323,6 +385,8 @@ void Physics2DSystem::onSceneLoad(Scene& scene)
 void Physics2DSystem::onSceneUnload(Scene& scene)
 {
     scene.forEachEntity([this](Entity& e) { removeBody(e); });
+    // Those left belong to entities deleted since the last update().
+    destroyAllBodies();
 }
 
 JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
@@ -331,17 +395,21 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
     {
         return {};
     }
-    const auto existing = m_bodyByEntity.find(entity.getId());
-    if (existing != m_bodyByEntity.end() && !existing->second.IsInvalid())
-    {
-        return existing->second;
-    }
-
     auto* rb = entity.getComponent<RigidBody2DComponent>();
     auto* cc = entity.getComponent<Collider2DComponent>();
     if (!rb || !cc)
     {
         return {};
+    }
+
+    const auto existing = m_bodyByEntity.find(entity.getId());
+    if (existing != m_bodyByEntity.end() && !existing->second.id.IsInvalid())
+    {
+        if (rb->bodyId == existing->second.id)
+        {
+            return existing->second.id;
+        }
+        destroyTracked(existing->second);  // made for an earlier owner of this id
     }
 
     if (cc->shape == ColliderShape2D::EdgeChain && rb->type == BodyType2D::Dynamic)
@@ -369,17 +437,19 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
     const float zRadians = zAngleOf(world, entity.transform.scale.x);
     JPH::Quat rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), zRadians);
 
-    // BodyCreationSettings with 2D DOF lock. We bypass PhysicsWorld's
-    // convenience wrappers because they don't expose mAllowedDOFs.
-    auto& bodyInterface = m_physicsWorld->getBodyInterface();
-
     JPH::EMotionType motion = JPH::EMotionType::Dynamic;
-    JPH::ObjectLayer layer = 1;  // DYNAMIC
+    JPH::ObjectLayer layer = ObjectLayers::DYNAMIC;
     switch (rb->type)
     {
-        case BodyType2D::Static:    motion = JPH::EMotionType::Static;    layer = 0; break;
-        case BodyType2D::Kinematic: motion = JPH::EMotionType::Kinematic; layer = 1; break;
-        case BodyType2D::Dynamic:   motion = JPH::EMotionType::Dynamic;   layer = 1; break;
+        case BodyType2D::Static:
+            motion = JPH::EMotionType::Static;
+            layer  = ObjectLayers::STATIC;
+            break;
+        case BodyType2D::Kinematic:
+            motion = JPH::EMotionType::Kinematic;
+            break;
+        case BodyType2D::Dynamic:
+            break;
     }
 
     JPH::BodyCreationSettings settings(shape, position, rotation, motion, layer);
@@ -397,19 +467,19 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
         settings.mMassPropertiesOverride.mMass = std::max(0.001f, rb->mass);
     }
 
-    const JPH::EActivation activation =
-        (rb->type == BodyType2D::Static) ? JPH::EActivation::DontActivate
-                                         : JPH::EActivation::Activate;
-    const JPH::BodyID id = bodyInterface.CreateAndAddBody(settings, activation);
+    const JPH::BodyID id = m_physicsWorld->createBody(settings);
     if (id.IsInvalid())
     {
-        Logger::warning("[Physics2DSystem] CreateAndAddBody failed for '" +
-                        entity.getName() + "'");
+        Logger::warning("[Physics2DSystem] No body created for '" + entity.getName() + "'");
         return {};
     }
+    // Collision events name the entity by this tag. A 2D collider has no
+    // surface material.
+    m_physicsWorld->setBodyTags(id, entity.getId(), SurfaceMaterial::Default);
 
     rb->bodyId = id;
-    m_bodyByEntity[entity.getId()] = id;
+    rb->lifeToken = std::make_shared<char>();
+    m_bodyByEntity[entity.getId()] = TrackedBody{id, rb->lifeToken};
     return id;
 }
 
@@ -420,11 +490,7 @@ void Physics2DSystem::removeBody(Entity& entity)
     {
         return;
     }
-    if (m_physicsWorld && m_physicsWorld->isInitialized() &&
-        !it->second.IsInvalid())
-    {
-        m_physicsWorld->destroyBody(it->second);
-    }
+    destroyTracked(it->second);
     if (auto* rb = entity.getComponent<RigidBody2DComponent>())
     {
         rb->bodyId = {};

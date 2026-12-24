@@ -16,8 +16,8 @@ namespace Vestige
 
 /// @brief Attaches navigation agent parameters to an entity.
 ///
-/// The NavigationSystem uses these parameters for pathfinding queries
-/// and path-following updates.
+/// Data only: nothing reads these to move the entity yet, and path queries
+/// use the agent size the navmesh was baked for.
 class NavAgentComponent : public Component
 {
 public:
@@ -35,7 +35,7 @@ public:
     /// @brief Maximum acceleration (meters/second^2).
     float maxAcceleration = 8.0f;
 
-    /// @brief Current path waypoints (set by NavigationSystem).
+    /// @brief Current path waypoints, for the caller to fill and follow.
     std::vector<glm::vec3> currentPath;
 
     /// @brief Current waypoint index in the path.

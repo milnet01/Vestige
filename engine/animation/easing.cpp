@@ -224,6 +224,18 @@ const char* easeTypeName(EaseType type)
     return s_easeNames[idx];
 }
 
+std::optional<EaseType> easeTypeFromName(std::string_view name)
+{
+    for (int i = 0; i < static_cast<int>(EaseType::COUNT); ++i)
+    {
+        if (name == s_easeNames[i])
+        {
+            return static_cast<EaseType>(i);
+        }
+    }
+    return std::nullopt;
+}
+
 // ---------------------------------------------------------------------------
 // CubicBezierEase
 // ---------------------------------------------------------------------------
@@ -258,16 +270,31 @@ float CubicBezierEase::sampleDerivativeX(float t) const
 float CubicBezierEase::solveForT(float x) const
 {
     // Newton-Raphson iteration to find t where sampleX(t) = x
+    constexpr float TOLERANCE = 1e-6f;
     float t = x;  // Initial guess
     for (int i = 0; i < 8; ++i)
     {
-        float error = sampleX(t) - x;
-        if (std::abs(error) < 1e-6f) break;
-        float dx = sampleDerivativeX(t);
-        if (std::abs(dx) < 1e-6f) break;
+        const float error = sampleX(t) - x;
+        if (std::abs(error) < TOLERANCE)
+        {
+            return std::clamp(t, 0.0f, 1.0f);
+        }
+        const float dx = sampleDerivativeX(t);
+        if (std::abs(dx) < TOLERANCE) break;
         t -= error / dx;
+        if (t < 0.0f || t > 1.0f) break;
     }
-    return std::clamp(t, 0.0f, 1.0f);
+
+    // Where the curve is nearly flat a step overshoots. x(t) rises from 0 to 1
+    // for control points in [0, 1], so halving always closes in.
+    float low = 0.0f;
+    float high = 1.0f;
+    for (int i = 0; i < 24; ++i)
+    {
+        t = 0.5f * (low + high);
+        (sampleX(t) < x ? low : high) = t;
+    }
+    return t;
 }
 
 float CubicBezierEase::evaluate(float t) const

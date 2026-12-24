@@ -17,8 +17,12 @@
 #include <glad/gl.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <string>
+#include <unordered_map>
+#include <utility>
 
 namespace Vestige
 {
@@ -34,156 +38,123 @@ bool initNavMeshTakingData(dtNavMesh& navMesh, unsigned char* data, int dataSize
     return true;
 }
 
-NavMeshBuilder::NavMeshBuilder() = default;
-
-NavMeshBuilder::~NavMeshBuilder()
+void NavMeshDeleter::operator()(dtNavMesh* navMesh) const
 {
-    clear();
+    dtFreeNavMesh(navMesh);
 }
+
+NavMeshBuilder::NavMeshBuilder() = default;
+NavMeshBuilder::~NavMeshBuilder() = default;
 
 void NavMeshBuilder::clear()
 {
-    if (m_navMesh)
-    {
-        dtFreeNavMesh(m_navMesh);
-        m_navMesh = nullptr;
-    }
+    m_navMesh.reset();
     m_polyCount = 0;
     ++m_revision;
 }
 
-void NavMeshBuilder::collectSceneGeometry(Scene& scene,
-                                           std::vector<float>& vertices,
-                                           std::vector<int>& indices)
+namespace
 {
-    // Iterate all entities in the scene via forEachEntity
-    scene.forEachEntity([&](Entity& entity)
+
+/// Puts back the vertex array and array buffer bindings it was made under.
+class VertexBindingGuard
+{
+public:
+    VertexBindingGuard()
     {
-        // Get MeshRenderer component
-        auto* meshRenderer = entity.getComponent<MeshRenderer>();
-        if (!meshRenderer)
-        {
-            return;
-        }
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &m_vertexArray);
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &m_arrayBuffer);
+    }
+    ~VertexBindingGuard()
+    {
+        glBindVertexArray(static_cast<GLuint>(m_vertexArray));
+        glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(m_arrayBuffer));
+    }
+    VertexBindingGuard(const VertexBindingGuard&) = delete;
+    VertexBindingGuard& operator=(const VertexBindingGuard&) = delete;
 
-        const auto& meshPtr = meshRenderer->getMesh();
-        if (!meshPtr)
-        {
-            return;
-        }
+private:
+    GLint m_vertexArray = 0;
+    GLint m_arrayBuffer = 0;
+};
 
-        uint32_t indexCount = meshPtr->getIndexCount();
-        if (indexCount == 0)
-        {
-            return;
-        }
+/// Reads a mesh's positions and indices back from the GPU. Leaves the vertex
+/// array and array buffer bindings changed.
+NavMeshGeometry::MeshData readMeshFromGpu(const Mesh& mesh)
+{
+    NavMeshGeometry::MeshData data;
+    glBindVertexArray(mesh.getVao());
 
-        // Read vertex positions back from GPU (editor-time operation)
-        GLuint vao = meshPtr->getVao();
-        if (vao == 0)
-        {
-            return;
-        }
+    GLint eboSize = 0;
+    glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER, GL_BUFFER_SIZE, &eboSize);
+    data.indices.resize(static_cast<size_t>(eboSize) / sizeof(uint32_t));
+    glGetBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, eboSize, data.indices.data());
 
-        glBindVertexArray(vao);
+    // The VBO bound to VAO attribute 0
+    GLint vboBinding = 0;
+    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &vboBinding);
+    GLint vboSize = 0;
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(vboBinding));
+    glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &vboSize);
+    std::vector<uint8_t> vboData(static_cast<size_t>(vboSize));
+    glGetBufferSubData(GL_ARRAY_BUFFER, 0, vboSize, vboData.data());
 
-        // Read index buffer
-        GLint eboSize = 0;
-        glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER, GL_BUFFER_SIZE, &eboSize);
-        size_t numIndices = static_cast<size_t>(eboSize) / sizeof(uint32_t);
-
-        std::vector<uint32_t> meshIndices(numIndices);
-        glGetBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, eboSize, meshIndices.data());
-
-        // Read vertex buffer — get VBO bound to VAO attribute 0
-        GLint vboBinding = 0;
-        glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &vboBinding);
-
-        GLint vboSize = 0;
-        glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(vboBinding));
-        glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &vboSize);
-
-        // Read raw VBO data
-        std::vector<uint8_t> vboData(static_cast<size_t>(vboSize));
-        glGetBufferSubData(GL_ARRAY_BUFFER, 0, vboSize, vboData.data());
-
-        glBindVertexArray(0);
-
-        // The VBO holds Mesh's interleaved Vertex structs; take each one's
-        // position from where Mesh::upload declares it.
-        constexpr size_t VERTEX_STRIDE = sizeof(Vertex);
-        constexpr size_t POSITION_OFFSET = offsetof(Vertex, position);
-        size_t numVertices = static_cast<size_t>(vboSize) / VERTEX_STRIDE;
-
-        // Get entity world transform
-        glm::mat4 worldMatrix = entity.getWorldMatrix();
-
-        // Record base vertex index for offset
-        int baseVertex = static_cast<int>(vertices.size() / 3);
-
-        // Transform and add vertices. Copy the three position floats out of
-        // the uint8_t buffer via memcpy rather than reinterpret_cast to the
-        // raw bytes — the latter is a strict-aliasing violation and was
-        // flagged by cppcheck (invalidPointerCast, portability). memcpy is
-        // the standard-blessed way to reinterpret bytes as a different
-        // trivially-copyable type and optimises to the same load on AMD64.
-        for (size_t v = 0; v < numVertices; ++v)
-        {
-            float pos[3];
-            std::memcpy(pos, vboData.data() + v * VERTEX_STRIDE + POSITION_OFFSET, sizeof(pos));
-            glm::vec4 worldPos = worldMatrix * glm::vec4(pos[0], pos[1], pos[2], 1.0f);
-            vertices.push_back(worldPos.x);
-            vertices.push_back(worldPos.y);
-            vertices.push_back(worldPos.z);
-        }
-
-        // Add indices (offset by base vertex)
-        for (size_t idx = 0; idx < numIndices; ++idx)
-        {
-            indices.push_back(baseVertex + static_cast<int>(meshIndices[idx]));
-        }
-    });
+    // The VBO holds Mesh's interleaved Vertex structs; take each one's
+    // position from where Mesh::upload declares it. memcpy, because reading a
+    // float through a cast byte pointer breaks strict aliasing.
+    constexpr size_t VERTEX_STRIDE = sizeof(Vertex);
+    constexpr size_t POSITION_OFFSET = offsetof(Vertex, position);
+    data.positions.resize(static_cast<size_t>(vboSize) / VERTEX_STRIDE);
+    for (size_t v = 0; v < data.positions.size(); ++v)
+    {
+        std::memcpy(&data.positions[v], vboData.data() + v * VERTEX_STRIDE + POSITION_OFFSET,
+                    sizeof(glm::vec3));
+    }
+    return data;
 }
 
-bool NavMeshBuilder::buildFromScene(Scene& scene, const NavMeshBuildConfig& config)
+/// One triangle list in world space, as Recast takes it.
+struct TriangleSoup
 {
-    auto startTime = std::chrono::high_resolution_clock::now();
-
-    // Clear previous navmesh
-    clear();
-
-    // Collect geometry
     std::vector<float> vertices;
     std::vector<int> indices;
-    collectSceneGeometry(scene, vertices, indices);
+};
 
-    if (vertices.empty() || indices.empty())
+TriangleSoup placeInstances(const NavMeshGeometry& geometry)
+{
+    TriangleSoup soup;
+    for (const NavMeshGeometry::Instance& instance : geometry.instances)
     {
-        Logger::warning("[NavMeshBuilder] No geometry found in scene");
-        return false;
-    }
-
-    int nverts = static_cast<int>(vertices.size() / 3);
-    int ntris = static_cast<int>(indices.size() / 3);
-
-    Logger::info("[NavMeshBuilder] Building navmesh from " +
-                 std::to_string(nverts) + " vertices, " +
-                 std::to_string(ntris) + " triangles");
-
-    // Compute bounding box
-    float bmin[3] = { vertices[0], vertices[1], vertices[2] };
-    float bmax[3] = { vertices[0], vertices[1], vertices[2] };
-    for (int i = 1; i < nverts; ++i)
-    {
-        int idx = i * 3;
-        for (int j = 0; j < 3; ++j)
+        const NavMeshGeometry::MeshData& mesh = geometry.meshes[instance.mesh];
+        const int baseVertex = static_cast<int>(soup.vertices.size() / 3);
+        for (const glm::vec3& position : mesh.positions)
         {
-            bmin[j] = std::min(bmin[j], vertices[static_cast<size_t>(idx + j)]);
-            bmax[j] = std::max(bmax[j], vertices[static_cast<size_t>(idx + j)]);
+            const glm::vec4 world = instance.world * glm::vec4(position, 1.0f);
+            soup.vertices.insert(soup.vertices.end(), {world.x, world.y, world.z});
+        }
+        for (const uint32_t index : mesh.indices)
+        {
+            soup.indices.push_back(baseVertex + static_cast<int>(index));
         }
     }
+    return soup;
+}
 
-    // --- Recast build pipeline ---
+template <auto FreeFunction>
+struct RecastDeleter
+{
+    template <typename T>
+    void operator()(T* p) const { FreeFunction(p); }
+};
+using HeightfieldPtr = std::unique_ptr<rcHeightfield, RecastDeleter<rcFreeHeightField>>;
+using CompactHeightfieldPtr =
+    std::unique_ptr<rcCompactHeightfield, RecastDeleter<rcFreeCompactHeightfield>>;
+using ContourSetPtr = std::unique_ptr<rcContourSet, RecastDeleter<rcFreeContourSet>>;
+using PolyMeshPtr = std::unique_ptr<rcPolyMesh, RecastDeleter<rcFreePolyMesh>>;
+using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, RecastDeleter<rcFreePolyMeshDetail>>;
+
+rcConfig recastConfig(const NavMeshBuildConfig& config, const std::vector<float>& vertices)
+{
     rcConfig cfg = {};
     cfg.cs = config.cellSize;
     cfg.ch = config.cellHeight;
@@ -198,141 +169,42 @@ bool NavMeshBuilder::buildFromScene(Scene& scene, const NavMeshBuildConfig& conf
     cfg.maxVertsPerPoly = config.vertsPerPoly;
     cfg.detailSampleDist = config.detailSampleDist < 0.9f ? 0 : config.cellSize * config.detailSampleDist;
     cfg.detailSampleMaxError = config.cellHeight * config.detailSampleMaxError;
-    rcVcopy(cfg.bmin, bmin);
-    rcVcopy(cfg.bmax, bmax);
+    rcCalcBounds(vertices.data(), static_cast<int>(vertices.size() / 3), cfg.bmin, cfg.bmax);
     rcCalcGridSize(cfg.bmin, cfg.bmax, cfg.cs, &cfg.width, &cfg.height);
+    return cfg;
+}
 
-    rcContext ctx;
-
-    // Step 1: Create heightfield
-    rcHeightfield* solid = rcAllocHeightfield();
-    if (!solid || !rcCreateHeightfield(&ctx, *solid, cfg.width, cfg.height,
-                                        cfg.bmin, cfg.bmax, cfg.cs, cfg.ch))
+/// Turns the polygon mesh into a Detour navmesh; null, with the reason logged,
+/// when Detour will not take it.
+std::unique_ptr<dtNavMesh, NavMeshDeleter> createDetourMesh(rcPolyMesh& pmesh,
+                                                            const rcPolyMeshDetail& dmesh,
+                                                            const NavMeshBuildConfig& config)
+{
+    for (int i = 0; i < pmesh.npolys; ++i)
     {
-        Logger::error("[NavMeshBuilder] Failed to create heightfield");
-        rcFreeHeightField(solid);
-        return false;
-    }
-
-    // Step 2: Rasterize triangles
-    std::vector<unsigned char> triAreas(static_cast<size_t>(ntris), 0);
-    rcMarkWalkableTriangles(&ctx, cfg.walkableSlopeAngle,
-                             vertices.data(), nverts,
-                             indices.data(), ntris,
-                             triAreas.data());
-    if (!rcRasterizeTriangles(&ctx, vertices.data(), nverts,
-                               indices.data(), triAreas.data(), ntris,
-                               *solid, cfg.walkableClimb))
-    {
-        Logger::error("[NavMeshBuilder] Failed to rasterize triangles");
-        rcFreeHeightField(solid);
-        return false;
-    }
-
-    // Step 3: Filter walkable surfaces
-    rcFilterLowHangingWalkableObstacles(&ctx, cfg.walkableClimb, *solid);
-    rcFilterLedgeSpans(&ctx, cfg.walkableHeight, cfg.walkableClimb, *solid);
-    rcFilterWalkableLowHeightSpans(&ctx, cfg.walkableHeight, *solid);
-
-    // Step 4: Build compact heightfield
-    rcCompactHeightfield* chf = rcAllocCompactHeightfield();
-    if (!chf || !rcBuildCompactHeightfield(&ctx, cfg.walkableHeight, cfg.walkableClimb,
-                                            *solid, *chf))
-    {
-        Logger::error("[NavMeshBuilder] Failed to build compact heightfield");
-        rcFreeHeightField(solid);
-        rcFreeCompactHeightfield(chf);
-        return false;
-    }
-    rcFreeHeightField(solid);
-
-    // Step 5: Erode walkable area
-    if (!rcErodeWalkableArea(&ctx, cfg.walkableRadius, *chf))
-    {
-        Logger::error("[NavMeshBuilder] Failed to erode walkable area");
-        rcFreeCompactHeightfield(chf);
-        return false;
-    }
-
-    // Step 6: Build distance field and regions
-    if (!rcBuildDistanceField(&ctx, *chf))
-    {
-        Logger::error("[NavMeshBuilder] Failed to build distance field");
-        rcFreeCompactHeightfield(chf);
-        return false;
-    }
-    if (!rcBuildRegions(&ctx, *chf, 0, cfg.minRegionArea, cfg.mergeRegionArea))
-    {
-        Logger::error("[NavMeshBuilder] Failed to build regions");
-        rcFreeCompactHeightfield(chf);
-        return false;
-    }
-
-    // Step 7: Build contours
-    rcContourSet* cset = rcAllocContourSet();
-    if (!cset || !rcBuildContours(&ctx, *chf, cfg.maxSimplificationError,
-                                   cfg.maxEdgeLen, *cset))
-    {
-        Logger::error("[NavMeshBuilder] Failed to build contours");
-        rcFreeCompactHeightfield(chf);
-        rcFreeContourSet(cset);
-        return false;
-    }
-
-    // Step 8: Build poly mesh
-    rcPolyMesh* pmesh = rcAllocPolyMesh();
-    if (!pmesh || !rcBuildPolyMesh(&ctx, *cset, cfg.maxVertsPerPoly, *pmesh))
-    {
-        Logger::error("[NavMeshBuilder] Failed to build poly mesh");
-        rcFreeCompactHeightfield(chf);
-        rcFreeContourSet(cset);
-        rcFreePolyMesh(pmesh);
-        return false;
-    }
-
-    // Step 9: Build detail mesh
-    rcPolyMeshDetail* dmesh = rcAllocPolyMeshDetail();
-    if (!dmesh || !rcBuildPolyMeshDetail(&ctx, *pmesh, *chf,
-                                          cfg.detailSampleDist,
-                                          cfg.detailSampleMaxError, *dmesh))
-    {
-        Logger::error("[NavMeshBuilder] Failed to build detail mesh");
-        rcFreeCompactHeightfield(chf);
-        rcFreeContourSet(cset);
-        rcFreePolyMesh(pmesh);
-        rcFreePolyMeshDetail(dmesh);
-        return false;
-    }
-
-    rcFreeCompactHeightfield(chf);
-    rcFreeContourSet(cset);
-
-    // Step 10: Create Detour navmesh
-    for (int i = 0; i < pmesh->npolys; ++i)
-    {
-        pmesh->flags[i] = 1;  // All polygons walkable
+        pmesh.flags[i] = 1;  // All polygons walkable
     }
 
     dtNavMeshCreateParams params = {};
-    params.verts = pmesh->verts;
-    params.vertCount = pmesh->nverts;
-    params.polys = pmesh->polys;
-    params.polyAreas = pmesh->areas;
-    params.polyFlags = pmesh->flags;
-    params.polyCount = pmesh->npolys;
-    params.nvp = pmesh->nvp;
-    params.detailMeshes = dmesh->meshes;
-    params.detailVerts = dmesh->verts;
-    params.detailVertsCount = dmesh->nverts;
-    params.detailTris = dmesh->tris;
-    params.detailTriCount = dmesh->ntris;
+    params.verts = pmesh.verts;
+    params.vertCount = pmesh.nverts;
+    params.polys = pmesh.polys;
+    params.polyAreas = pmesh.areas;
+    params.polyFlags = pmesh.flags;
+    params.polyCount = pmesh.npolys;
+    params.nvp = pmesh.nvp;
+    params.detailMeshes = dmesh.meshes;
+    params.detailVerts = dmesh.verts;
+    params.detailVertsCount = dmesh.nverts;
+    params.detailTris = dmesh.tris;
+    params.detailTriCount = dmesh.ntris;
     params.walkableHeight = config.agentHeight;
     params.walkableRadius = config.agentRadius;
     params.walkableClimb = config.agentMaxClimb;
-    rcVcopy(params.bmin, pmesh->bmin);
-    rcVcopy(params.bmax, pmesh->bmax);
-    params.cs = cfg.cs;
-    params.ch = cfg.ch;
+    rcVcopy(params.bmin, pmesh.bmin);
+    rcVcopy(params.bmax, pmesh.bmax);
+    params.cs = config.cellSize;
+    params.ch = config.cellHeight;
     params.buildBvTree = true;
 
     unsigned char* navData = nullptr;
@@ -340,43 +212,211 @@ bool NavMeshBuilder::buildFromScene(Scene& scene, const NavMeshBuildConfig& conf
     if (!dtCreateNavMeshData(&params, &navData, &navDataSize))
     {
         Logger::error("[NavMeshBuilder] Failed to create Detour navmesh data");
-        rcFreePolyMesh(pmesh);
-        rcFreePolyMeshDetail(dmesh);
-        return false;
+        return nullptr;
     }
-
-    m_navMesh = dtAllocNavMesh();
-    if (!m_navMesh)
+    std::unique_ptr<dtNavMesh, NavMeshDeleter> navMesh(dtAllocNavMesh());
+    if (!navMesh)
     {
         Logger::error("[NavMeshBuilder] Failed to allocate Detour navmesh");
         dtFree(navData);
-        rcFreePolyMesh(pmesh);
-        rcFreePolyMeshDetail(dmesh);
-        return false;
+        return nullptr;
     }
-
-    if (!initNavMeshTakingData(*m_navMesh, navData, navDataSize))
+    if (!initNavMeshTakingData(*navMesh, navData, navDataSize))
     {
         Logger::error("[NavMeshBuilder] Failed to initialize Detour navmesh");
-        dtFreeNavMesh(m_navMesh);
-        m_navMesh = nullptr;
-        rcFreePolyMesh(pmesh);
-        rcFreePolyMeshDetail(dmesh);
+        return nullptr;
+    }
+    return navMesh;
+}
+
+NavMeshBuildResult buildFailed(const char* what)
+{
+    Logger::error(std::string("[NavMeshBuilder] Failed to ") + what);
+    return {};
+}
+
+float millisecondsSince(std::chrono::steady_clock::time_point start)
+{
+    return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start)
+        .count();
+}
+
+} // namespace
+
+NavMeshGeometry collectNavMeshGeometry(Scene& scene)
+{
+    NavMeshGeometry geometry;
+    std::unordered_map<const Mesh*, size_t> meshIndices;
+    const VertexBindingGuard bindings;
+    scene.forEachEntity([&](Entity& entity)
+    {
+        const auto* meshRenderer = entity.getComponent<MeshRenderer>();
+        const Mesh* mesh = meshRenderer ? meshRenderer->getMesh().get() : nullptr;
+        if (!mesh || mesh->getIndexCount() == 0 || mesh->getVao() == 0)
+        {
+            return;
+        }
+        // Reading back waits for the GPU, so a mesh many entities share is
+        // read once.
+        const auto [slot, isNew] = meshIndices.try_emplace(mesh, geometry.meshes.size());
+        if (isNew)
+        {
+            geometry.meshes.push_back(readMeshFromGpu(*mesh));
+        }
+        geometry.instances.push_back({slot->second, entity.getWorldMatrix()});
+    });
+    return geometry;
+}
+
+NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
+                                const NavMeshBuildConfig& config,
+                                NavMeshBuildProgress* progress)
+{
+    const auto startTime = std::chrono::steady_clock::now();
+    /// Counts a finished step; false when the build should stop.
+    const auto stepDone = [progress]()
+    {
+        if (!progress)
+        {
+            return true;
+        }
+        const int done = ++progress->stepsDone;
+        if (progress->onStep)
+        {
+            progress->onStep(done);
+        }
+        return !progress->cancelRequested.load();
+    };
+
+    const TriangleSoup soup = placeInstances(geometry);
+    if (soup.vertices.empty() || soup.indices.empty())
+    {
+        Logger::warning("[NavMeshBuilder] No geometry found in scene");
+        return {};
+    }
+    const int nverts = static_cast<int>(soup.vertices.size() / 3);
+    const int ntris = static_cast<int>(soup.indices.size() / 3);
+    Logger::info("[NavMeshBuilder] Building navmesh from " +
+                 std::to_string(nverts) + " vertices, " +
+                 std::to_string(ntris) + " triangles");
+
+    const rcConfig cfg = recastConfig(config, soup.vertices);
+    rcContext ctx;
+
+    // Step 1: Voxelise the triangles
+    HeightfieldPtr solid(rcAllocHeightfield());
+    if (!solid || !rcCreateHeightfield(&ctx, *solid, cfg.width, cfg.height,
+                                       cfg.bmin, cfg.bmax, cfg.cs, cfg.ch))
+    {
+        return buildFailed("create heightfield");
+    }
+    std::vector<unsigned char> triAreas(static_cast<size_t>(ntris), 0);
+    rcMarkWalkableTriangles(&ctx, cfg.walkableSlopeAngle, soup.vertices.data(), nverts,
+                            soup.indices.data(), ntris, triAreas.data());
+    if (!rcRasterizeTriangles(&ctx, soup.vertices.data(), nverts, soup.indices.data(),
+                              triAreas.data(), ntris, *solid, cfg.walkableClimb))
+    {
+        return buildFailed("rasterize triangles");
+    }
+    if (!stepDone()) return {};
+
+    // Step 2: Filter walkable surfaces
+    rcFilterLowHangingWalkableObstacles(&ctx, cfg.walkableClimb, *solid);
+    rcFilterLedgeSpans(&ctx, cfg.walkableHeight, cfg.walkableClimb, *solid);
+    rcFilterWalkableLowHeightSpans(&ctx, cfg.walkableHeight, *solid);
+    if (!stepDone()) return {};
+
+    // Step 3: Build compact heightfield
+    CompactHeightfieldPtr chf(rcAllocCompactHeightfield());
+    if (!chf || !rcBuildCompactHeightfield(&ctx, cfg.walkableHeight, cfg.walkableClimb,
+                                           *solid, *chf))
+    {
+        return buildFailed("build compact heightfield");
+    }
+    solid.reset();
+    if (!stepDone()) return {};
+
+    // Step 4: Erode walkable area
+    if (!rcErodeWalkableArea(&ctx, cfg.walkableRadius, *chf))
+    {
+        return buildFailed("erode walkable area");
+    }
+    if (!stepDone()) return {};
+
+    // Step 5: Build distance field
+    if (!rcBuildDistanceField(&ctx, *chf))
+    {
+        return buildFailed("build distance field");
+    }
+    if (!stepDone()) return {};
+
+    // Step 6: Build regions
+    if (!rcBuildRegions(&ctx, *chf, 0, cfg.minRegionArea, cfg.mergeRegionArea))
+    {
+        return buildFailed("build regions");
+    }
+    if (!stepDone()) return {};
+
+    // Step 7: Build contours
+    ContourSetPtr cset(rcAllocContourSet());
+    if (!cset || !rcBuildContours(&ctx, *chf, cfg.maxSimplificationError,
+                                  cfg.maxEdgeLen, *cset))
+    {
+        return buildFailed("build contours");
+    }
+    if (!stepDone()) return {};
+
+    // Step 8: Build poly mesh
+    PolyMeshPtr pmesh(rcAllocPolyMesh());
+    if (!pmesh || !rcBuildPolyMesh(&ctx, *cset, cfg.maxVertsPerPoly, *pmesh))
+    {
+        return buildFailed("build poly mesh");
+    }
+    if (!stepDone()) return {};
+
+    // Step 9: Build detail mesh
+    PolyMeshDetailPtr dmesh(rcAllocPolyMeshDetail());
+    if (!dmesh || !rcBuildPolyMeshDetail(&ctx, *pmesh, *chf, cfg.detailSampleDist,
+                                         cfg.detailSampleMaxError, *dmesh))
+    {
+        return buildFailed("build detail mesh");
+    }
+    if (!stepDone()) return {};
+
+    // Step 10: Create Detour navmesh
+    NavMeshBuildResult result;
+    result.navMesh = createDetourMesh(*pmesh, *dmesh, config);
+    if (!result.navMesh)
+    {
+        return {};
+    }
+    result.polyCount = pmesh->npolys;
+    result.buildTimeMs = millisecondsSince(startTime);
+    stepDone();
+    Logger::info("[NavMeshBuilder] Built navmesh: " +
+                 std::to_string(result.polyCount) + " polygons in " +
+                 std::to_string(result.buildTimeMs) + " ms");
+    return result;
+}
+
+bool NavMeshBuilder::buildFromScene(Scene& scene, const NavMeshBuildConfig& config)
+{
+    const auto startTime = std::chrono::steady_clock::now();
+    NavMeshBuildResult result = buildNavMesh(collectNavMeshGeometry(scene), config);
+    result.buildTimeMs = millisecondsSince(startTime);
+    return install(std::move(result));
+}
+
+bool NavMeshBuilder::install(NavMeshBuildResult result)
+{
+    if (!result.navMesh)
+    {
         return false;
     }
-
-    m_polyCount = pmesh->npolys;
-
-    rcFreePolyMesh(pmesh);
-    rcFreePolyMeshDetail(dmesh);
-
-    auto endTime = std::chrono::high_resolution_clock::now();
-    m_lastBuildTimeMs = std::chrono::duration<float, std::milli>(endTime - startTime).count();
+    m_navMesh = std::move(result.navMesh);
+    m_polyCount = result.polyCount;
+    m_lastBuildTimeMs = result.buildTimeMs;
     ++m_revision;
-
-    Logger::info("[NavMeshBuilder] Built navmesh: " +
-                 std::to_string(m_polyCount) + " polygons in " +
-                 std::to_string(m_lastBuildTimeMs) + " ms");
     return true;
 }
 
@@ -392,7 +432,7 @@ void NavMeshBuilder::extractPolygonEdges(std::vector<glm::vec3>& outSegments,
     // The const-qualified `getTile(int) const` overload is the public one —
     // route through a const* alias so we don't pick up the private
     // non-const overload.
-    const dtNavMesh* mesh = m_navMesh;
+    const dtNavMesh* mesh = m_navMesh.get();
     const int maxTiles = mesh->getMaxTiles();
     for (int t = 0; t < maxTiles; ++t)
     {

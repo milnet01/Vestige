@@ -120,3 +120,27 @@ TEST(ImpactAudioSystem, UpdateBeforeInitializeIsANoOp)
     ImpactAudioSystem system;
     EXPECT_NO_FATAL_FAILURE(system.update(1.0f / 60.0f));
 }
+
+// --- The frame's loudest impacts (3D_E-1193) --------------------------------
+
+TEST(KeepLoudestImpacts, KeepsTheLoudestAndTheEarlierOfEquals)
+{
+    const auto impact = [](float speed, float loudness)
+    {
+        PendingImpact p;
+        p.approachSpeed = speed;  // tells them apart
+        p.loudness = loudness;
+        return p;
+    };
+    std::vector<PendingImpact> impacts = {impact(1.0f, 0.5f), impact(2.0f, 0.1f),
+                                          impact(3.0f, 0.9f), impact(4.0f, 0.5f),
+                                          impact(5.0f, 0.5f)};
+    keepLoudestImpacts(impacts, 3);
+    ASSERT_EQ(impacts.size(), 3u);
+    EXPECT_FLOAT_EQ(impacts[0].approachSpeed, 3.0f);
+    EXPECT_FLOAT_EQ(impacts[1].approachSpeed, 1.0f);
+    EXPECT_FLOAT_EQ(impacts[2].approachSpeed, 4.0f);
+
+    keepLoudestImpacts(impacts, 10);
+    EXPECT_EQ(impacts.size(), 3u) << "a quiet frame keeps them all";
+}

@@ -124,6 +124,12 @@ public:
                                      const glm::vec3& position,
                                      const glm::quat& rotation = glm::quat(1, 0, 0, 0));
 
+    /// @brief Creates a body from full Jolt settings and adds it to the world,
+    ///        for what the calls above leave out, such as `mAllowedDOFs` (a
+    ///        body locked to a plane). Take the layer from `ObjectLayers`.
+    /// @return The body ID, or invalid if creation failed.
+    JPH::BodyID createBody(const JPH::BodyCreationSettings& settings);
+
     /// @brief Removes a body from the world and destroys it.
     void destroyBody(JPH::BodyID bodyId);
 

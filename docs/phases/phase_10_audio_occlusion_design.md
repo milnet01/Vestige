@@ -326,7 +326,8 @@ Only these sources get **rays** each frame (all spatial sources still get the §
 slew pass regardless):
 
 - **Spatial** (3D-positioned; excludes `playSound2D` / Ui-bus sources).
-- **Audible** — currently playing (has a live voice this frame) **and** a
+- **Audible** — currently playing, or started by `AudioSystem` later this frame
+  (such a source takes the measured fraction at once, with no slew), **and** a
   *pre-compose* gain estimate above a small epsilon:
   `resolveSourceGain(mixer, comp.bus, comp.volume)` (the pure 3-arg overload,
   `audio_mixer.h:132`) — `master × bus × volume` with **no** occlusion or ducking

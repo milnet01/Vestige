@@ -33,6 +33,7 @@
 #include "animation/ik_component.h"
 #include "animation/motion_matching_component.h"
 #include "animation/skeleton_animator.h"
+#include "animation/tween.h"
 #include "animation/facial_animation_component.h"
 #include "animation/lip_sync_component.h"
 #include "animation/animation_state_machine_component.h"
@@ -418,6 +419,21 @@ struct FreezableFields
     }
 };
 
+struct TweenFields
+{
+    TransformTweenSettings settings;
+
+    static TweenFields capture(const TweenManager& c) { return {c.startTween}; }
+    void apply(TweenManager& c) const { c.startTween = settings; }
+    bool operator==(const TweenFields& o) const
+    {
+        const TransformTweenSettings& a = settings;
+        const TransformTweenSettings& b = o.settings;
+        return a.property == b.property && a.change == b.change && a.duration == b.duration
+            && a.ease == b.ease && a.playback == b.playback;
+    }
+};
+
 /// Holds the loaded model itself, so an undo needs no file.
 struct SkeletonAnimatorFields
 {
@@ -799,6 +815,10 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
     if (entity->hasComponent<FreezableComponent>())
     {
         drawFreezable(*entity);
+    }
+    if (entity->hasComponent<TweenManager>())
+    {
+        drawTween(*entity);
     }
 
     if (entity->hasComponent<JointComponent>())
@@ -3321,6 +3341,51 @@ void InspectorPanel::drawFreezable(Entity& entity)
     drawDynamicBodyHint(entity);
     s_undo.end(tr, *comp, entity.getId(), m_commandHistory, m_currentScene,
                "Change Freezable property");
+    ImGui::Spacing();
+}
+
+void InspectorPanel::drawTween(Entity& entity)
+{
+    auto* comp = entity.getComponent<TweenManager>();
+    if (!comp || !drawComponentHeader("Tween"))
+    {
+        return;
+    }
+    static SectionUndo<TweenManager, TweenFields> s_undo;
+    s_undo.begin(*comp);
+    EditTracker tr;
+    TransformTweenSettings& s = comp->startTween;
+
+    static const char* kProperties[] = {"Position", "Rotation", "Scale"};
+    int property = static_cast<int>(s.property);
+    tr.track(ImGui::Combo("Animates", &property, kProperties, IM_ARRAYSIZE(kProperties)));
+    s.property = static_cast<TransformProperty>(property);
+    tr.track(ImGui::DragFloat3("Change", &s.change.x, 0.05f, -1.0e6f, 1.0e6f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp));
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("How far it moves, turns (degrees) or grows, from when the scene "
+                          "plays. All zero = no tween");
+    }
+    tr.track(ImGui::DragFloat("Tween Duration", &s.duration, 0.05f, 0.0f, 86400.0f, "%.2f s",
+                              ImGuiSliderFlags_AlwaysClamp));
+    int ease = static_cast<int>(s.ease);
+    const auto easeName = [](void*, int index)
+    {
+        return easeTypeName(static_cast<EaseType>(index));
+    };
+    tr.track(ImGui::Combo("Ease", &ease, easeName, nullptr, static_cast<int>(EaseType::COUNT)));
+    s.ease = static_cast<EaseType>(ease);
+    static const char* kLoops[] = {"Once", "Loop", "Back and forth"};
+    int playback = static_cast<int>(s.playback);
+    tr.track(ImGui::Combo("Repeat", &playback, kLoops, IM_ARRAYSIZE(kLoops)));
+    s.playback = static_cast<TweenPlayback>(playback);
+    if (entity.transform.hasMatrixOverride())
+    {
+        ImGui::TextWrapped("Clear the matrix override above: it holds the entity in place.");
+    }
+    s_undo.end(tr, *comp, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Tween property");
     ImGui::Spacing();
 }
 

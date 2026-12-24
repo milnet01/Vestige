@@ -281,8 +281,8 @@ TEST_F(SceneEnvelopeAtomicityTest, ReadMetadataDoesNotRejectManifestKeys_Ed11)
 // stays at the old epoch because the failed writeFile preserved it."
 // The literal early-return in saveScene needs no test (it's C++
 // short-circuit). What does need testing is that writeFile honours the
-// rollback contract — which the test hooks let us exercise without a
-// real filesystem failure.
+// rollback contract, so those tests make the filesystem fail for real:
+// the test hook returns before writeFile touches it.
 // ---------------------------------------------------------------------------
 
 class AtomicWriteRollbackTest : public ::testing::Test
@@ -325,7 +325,9 @@ TEST_F(AtomicWriteRollbackTest, ForcedFailureReturnsTheArmedStatus_Ed11)
     EXPECT_EQ(status, AtomicWrite::Status::RenameFailed);
 }
 
-TEST_F(AtomicWriteRollbackTest, ForcedFailureLeavesExistingTargetUntouched_Ed11)
+// A real failure: a folder already has the temp file's name, so the new content
+// cannot be written anywhere.
+TEST_F(AtomicWriteRollbackTest, TempWriteFailureLeavesExistingTargetUntouched_Ed11)
 {
     // Plant the old-epoch scene.json equivalent.
     {
@@ -333,35 +335,40 @@ TEST_F(AtomicWriteRollbackTest, ForcedFailureLeavesExistingTargetUntouched_Ed11)
         out << "OLD-EPOCH-CONTENT";
     }
     ASSERT_EQ(readAll(m_target), "OLD-EPOCH-CONTENT");
+    fs::path tmp = m_target;
+    tmp += ".tmp";
+    ASSERT_TRUE(fs::create_directory(tmp));
 
-    AtomicWrite::TestHooks::forceNextWriteFailure(
-        AtomicWrite::Status::TempWriteFailed);
-
-    const auto status = AtomicWrite::writeFile(m_target, "NEW-EPOCH-CONTENT");
-    ASSERT_NE(status, AtomicWrite::Status::Ok)
-        << "hook must not return Ok";
+    EXPECT_EQ(AtomicWrite::writeFile(m_target, "NEW-EPOCH-CONTENT"),
+              AtomicWrite::Status::TempWriteFailed);
 
     // The headline Ed11 invariant: on writeFile failure, the target
     // file is bit-identical to its pre-call state. saveScene's
     // "scene.json is the commit point" guarantee reduces to this.
     EXPECT_EQ(readAll(m_target), "OLD-EPOCH-CONTENT")
-        << "forced AtomicWrite failure must not overwrite the target";
+        << "a failed write must not overwrite the target";
 }
 
-TEST_F(AtomicWriteRollbackTest, ForcedFailureLeavesNoTmpArtifact_Ed11)
+// A real failure after the temp file is written: the target is a folder, which
+// a file cannot replace.
+TEST_F(AtomicWriteRollbackTest, RenameFailureLeavesTargetAndNoTmpArtifact_Ed11)
 {
-    AtomicWrite::TestHooks::forceNextWriteFailure(
-        AtomicWrite::Status::FsyncFailed);
+    ASSERT_TRUE(fs::create_directory(m_target));
+    {
+        std::ofstream out(m_target / "kept.txt");
+        out << "KEPT";
+    }
 
-    const auto status = AtomicWrite::writeFile(m_target, "doesn't matter");
-    ASSERT_NE(status, AtomicWrite::Status::Ok);
+    EXPECT_EQ(AtomicWrite::writeFile(m_target, "doesn't matter"),
+              AtomicWrite::Status::RenameFailed);
 
+    EXPECT_EQ(readAll(m_target / "kept.txt"), "KEPT");
+#ifndef _WIN32
+    // Windows keeps the temp file for a post-mortem (atomic_write.cpp).
     fs::path tmp = m_target;
     tmp += ".tmp";
-    EXPECT_FALSE(fs::exists(m_target))
-        << "forced failure must not create the target";
-    EXPECT_FALSE(fs::exists(tmp))
-        << "forced failure must not leave a .tmp sidecar";
+    EXPECT_FALSE(fs::exists(tmp)) << "a failed rename must not leave a .tmp sidecar";
+#endif
 }
 
 TEST_F(AtomicWriteRollbackTest, FailureIsSingleShotAndAutoClears_Ed11)

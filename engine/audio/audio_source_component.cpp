@@ -26,6 +26,7 @@ std::unique_ptr<Component> AudioSourceComponent::clone() const
     copy->autoPlay          = autoPlay;
     copy->spatial           = spatial;
     copy->priority          = priority;
+    copy->setEnabled(isEnabled());
     // reverbSend is not copied: ReverbSystem derives it from reverb zones or
     // baked probes each frame, so a clone starts at 0 like a new source.
     return copy;

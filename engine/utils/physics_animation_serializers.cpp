@@ -3,7 +3,7 @@
 
 /// @file physics_animation_serializers.cpp
 /// @brief JSON read/write for RigidBody, Joint, Breakable, Ragdoll, Dismemberable,
-///        IK, SkeletonAnimator, AnimationStateMachine, MotionMatching,
+///        IK, SkeletonAnimator, AnimationStateMachine, MotionMatching, Tween,
 ///        Interactable and Freezable components.
 #include "utils/physics_animation_serializers.h"
 
@@ -11,6 +11,7 @@
 #include "animation/ik_component.h"
 #include "animation/motion_matching_component.h"
 #include "animation/skeleton_animator.h"
+#include "animation/tween.h"
 #include "core/logger.h"
 #include "physics/breakable_component.h"
 #include "physics/dismemberable_component.h"
@@ -523,6 +524,33 @@ void readFreezable(const json& j, Entity& e, ResourceManager&)
     c->timeScale = std::clamp(JsonNumber::valueOr(j, "timeScale", c->timeScale), 0.0f, 1.0f);
 }
 
+// --- Tween (a move of the entity itself, from when the scene plays) ---
+json writeTween(const TweenManager& c)
+{
+    const TransformTweenSettings& s = c.startTween;
+    return {
+        {"property", static_cast<int>(s.property)},
+        {"change", vec3Json(s.change)},
+        {"duration", s.duration},
+        {"ease", easeTypeName(s.ease)},
+        {"playback", static_cast<int>(s.playback)}
+    };
+}
+
+void readTween(const json& j, Entity& e, ResourceManager&)
+{
+    TransformTweenSettings& s = e.addComponent<TweenManager>()->startTween;
+    s.property = readEnum(j, "property", s.property, static_cast<int>(TransformProperty::SCALE));
+    s.change = glm::clamp(readVec3(j, "change", s.change), glm::vec3(-1.0e6f), glm::vec3(1.0e6f));
+    s.duration = std::clamp(JsonNumber::valueOr(j, "duration", s.duration), 0.0f, 86400.0f);
+    const auto ease = j.find("ease");
+    if (ease != j.end() && ease->is_string())
+    {
+        s.ease = easeTypeFromName(ease->get<std::string>()).value_or(s.ease);
+    }
+    s.playback = readEnum(j, "playback", s.playback, static_cast<int>(TweenPlayback::PING_PONG));
+}
+
 template <typename T, typename W>
 void add(ComponentSerializerRegistry& reg, const char* name, W write,
          ComponentSerializerRegistry::DeserializeFn read)
@@ -570,6 +598,7 @@ void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry)
                                  readMotionMatching);
     add<InteractableComponent>(registry, "Interactable", writeInteractable, readInteractable);
     add<FreezableComponent>(registry, "Freezable", writeFreezable, readFreezable);
+    add<TweenManager>(registry, "Tween", writeTween, readTween);
 }
 
 } // namespace Vestige

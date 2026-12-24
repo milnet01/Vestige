@@ -16,7 +16,7 @@ namespace Vestige
 /// @brief Manages particle rendering and VFX.
 ///
 /// Owns the ParticleRenderer. Particle emitters are entity components
-/// (ParticleEmitter, GpuParticleEmitter) that update through the scene
+/// (ParticleEmitterComponent, GPUParticleEmitter) that update through the scene
 /// manager; this system handles the renderer lifecycle.
 class ParticleVfxSystem : public ISystem
 {

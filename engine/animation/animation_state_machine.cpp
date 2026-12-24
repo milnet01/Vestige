@@ -84,8 +84,16 @@ void AnimationStateMachine::start(SkeletonAnimator& animator)
         return;
     }
 
-    m_currentState = 0;
+    // As in update(): a state naming a clip the animator does not have cannot
+    // be entered.
     const auto& state = m_states[0];
+    if (state.clipIndex < 0 || state.clipIndex >= animator.getClipCount())
+    {
+        m_currentState = -1;
+        return;
+    }
+
+    m_currentState = 0;
     animator.setSpeed(state.playbackSpeed);
     animator.setLooping(state.loop);
     animator.playIndex(state.clipIndex);
@@ -203,8 +211,9 @@ bool AnimationStateMachine::evaluateTransition(
     const AnimTransition& transition,
     const SkeletonAnimator& animator) const
 {
-    // Check exit time constraint
-    if (transition.exitTime > 0.0f)
+    // Check exit time constraint. A clip that has looped has passed them all;
+    // its time starts again below them.
+    if (transition.exitTime > 0.0f && !animator.hasPassedClipEnd())
     {
         int activeClip = animator.getActiveClipIndex();
         if (activeClip >= 0)

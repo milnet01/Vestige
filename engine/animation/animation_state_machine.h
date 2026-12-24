@@ -48,7 +48,7 @@ struct AnimTransition
     int fromState = -1;        ///< Source state index (-1 = "any state" wildcard)
     int toState = -1;          ///< Target state index
     float crossfadeDuration = 0.2f;  ///< Crossfade duration in seconds
-    float exitTime = 0.0f;    ///< Minimum normalized time (0–1) in source clip before transition can fire
+    float exitTime = 0.0f;    ///< How much of the source clip (0–1) must have played, in its first pass
     std::vector<AnimTransitionCondition> conditions;  ///< ALL must be true (AND logic)
 };
 
@@ -56,7 +56,7 @@ struct AnimTransition
 ///
 /// States represent animation clips. Transitions define how/when to switch
 /// between states based on named parameters (floats, bools, triggers).
-/// The state machine drives a SkeletonAnimator, calling crossfadeTo() when
+/// The state machine drives a SkeletonAnimator, calling crossfadeToIndex() when
 /// transitions fire.
 class AnimationStateMachine
 {
@@ -94,7 +94,8 @@ public:
 
     // --- Runtime ---
 
-    /// @brief Enters the initial state (index 0) and starts playback.
+    /// @brief Enters the initial state (index 0) and starts playback. Does
+    ///        not start when that state names a clip the animator lacks.
     void start(SkeletonAnimator& animator);
 
     /// @brief Evaluates transitions and drives the animator. Call once per frame.

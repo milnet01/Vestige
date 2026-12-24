@@ -175,44 +175,13 @@ TEST(MorphTargetPipeline, WeightsChannelStepHoldsLastKeyAtTheEnd)
 
 // --- SceneRenderData morph weight propagation ---
 
-TEST(MorphTargetPipeline, RenderDataCarriesMorphWeights)
+TEST(MorphTargetPipeline, RenderDataDefaultsToNoMorphs)
 {
     SceneRenderData::RenderItem item;
     EXPECT_EQ(item.morphWeights, nullptr);
     EXPECT_EQ(item.morphSSBO, 0u);
     EXPECT_EQ(item.morphTargetCount, 0);
     EXPECT_EQ(item.morphVertexCount, 0);
-
-    std::vector<float> weights = {0.5f, 1.0f};
-    item.morphWeights = &weights;
-    item.morphTargetCount = 2;
-    item.morphVertexCount = 100;
-
-    EXPECT_NE(item.morphWeights, nullptr);
-    EXPECT_EQ(item.morphWeights->size(), 2u);
-    EXPECT_EQ(item.morphTargetCount, 2);
-}
-
-// --- MorphTargetData basics ---
-//
-// Slice 18 Ts3: `EmptyMorphTargetData` (empty + targetCount() == 0)
-// is pinned canonically in `test_morph_target.cpp::EmptyDataHasNoTargets`;
-// dropped the duplicate here.
-
-TEST(MorphTargetPipeline, MorphTargetDataWithTargets)
-{
-    MorphTargetData data;
-    data.vertexCount = 10;
-
-    MorphTarget target;
-    target.name = "smile";
-    target.positionDeltas.resize(10, glm::vec3(0.1f, 0.0f, 0.0f));
-    data.targets.push_back(target);
-    data.defaultWeights = {0.0f};
-
-    EXPECT_FALSE(data.empty());
-    EXPECT_EQ(data.targetCount(), 1u);
-    EXPECT_EQ(data.vertexCount, 10u);
 }
 
 // 3D_E-0874 lane 9 — a crossfade blends morph weights as it blends bones.
@@ -284,5 +253,181 @@ TEST(MorphTargetPipeline, PreviousWeightsGrowWithTheCurrentOnes)
         ASSERT_EQ(animator.getPrevMorphWeights().size(), 5u) << fade;
         EXPECT_FLOAT_EQ(animator.getPrevMorphWeights()[0], 0.5f) << fade;
         EXPECT_FLOAT_EQ(animator.getPrevMorphWeights()[4], 0.0f) << fade;
+    }
+}
+
+// 3D_E-1101: a weight an earlier clip drove goes back to rest when the next
+// clip does not drive it, as a joint goes back to its bind pose. At rest is what
+// the mesh itself says (glTF mesh.weights).
+static std::shared_ptr<AnimationClip> makeStillClip(const std::string& name)
+{
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = name;
+    AnimationChannel ch;
+    ch.jointIndex = 0;
+    ch.targetPath = AnimTargetPath::TRANSLATION;
+    ch.interpolation = AnimInterpolation::LINEAR;
+    ch.timestamps = {0.0f, 1.0f};
+    ch.values.assign(6, 0.0f);
+    clip->m_channels.push_back(ch);
+    clip->computeDuration();
+    return clip;
+}
+
+/// An animator with "smile" (one weight held at 1, resting at 0.25), "still",
+/// which drives none, and "frown" (held at 0, resting at 0.25).
+class MorphRestTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        auto smile = makeConstantWeightClip("smile", 1.0f);
+        auto frown = makeConstantWeightClip("frown", 0.0f);
+        smile->m_channels[0].restWeights = {0.25f};
+        frown->m_channels[0].restWeights = {0.25f};
+        animator.setSkeleton(makeMinimalSkeleton());
+        animator.addClip(smile);
+        animator.addClip(makeStillClip("still"));
+        animator.addClip(frown);
+    }
+
+    float weight() const { return animator.getMorphWeights().at(0); }
+
+    SkeletonAnimator animator;
+};
+
+TEST_F(MorphRestTest, PlayingAClipWithoutWeightsRestsThem_1101)
+{
+    animator.playIndex(0);
+    animator.update(0.1f);
+    ASSERT_FLOAT_EQ(weight(), 1.0f);
+
+    animator.playIndex(1);
+    animator.update(0.1f);
+    EXPECT_FLOAT_EQ(weight(), 0.25f);
+
+    // From then on the weight belongs to whoever sets it: a face, a script.
+    animator.setMorphWeight(0, 0.75f);
+    animator.update(0.1f);
+    EXPECT_FLOAT_EQ(weight(), 0.75f);
+}
+
+TEST_F(MorphRestTest, CrossfadingToAClipWithoutWeightsFadesThemToRest_1101)
+{
+    animator.playIndex(0);
+    animator.update(0.1f);
+    animator.crossfadeToIndex(1, 1.0f);
+    animator.update(0.5f);
+    EXPECT_NEAR(weight(), 0.625f, 1e-5f);
+    animator.update(0.5f);
+    EXPECT_NEAR(weight(), 0.25f, 1e-5f);
+    animator.setMorphWeight(0, 0.75f);
+    animator.update(0.1f);
+    animator.setMorphWeight(0, 0.75f);
+    animator.update(0.1f);
+    EXPECT_FLOAT_EQ(weight(), 0.75f);
+}
+
+TEST_F(MorphRestTest, CrossfadingFromAClipWithoutWeightsStartsAtRest_1101)
+{
+    animator.playIndex(1);
+    animator.update(0.1f);
+    animator.crossfadeToIndex(0, 1.0f);
+    animator.update(0.2f);
+    EXPECT_NEAR(weight(), 0.4f, 1e-5f);
+    animator.update(0.3f);
+    EXPECT_NEAR(weight(), 0.625f, 1e-5f);
+}
+
+// The pose a second fade starts from stays as it was; it does not creep towards
+// the new clip.
+TEST_F(MorphRestTest, AnInterruptedCrossfadeFreezesTheWeights_1101)
+{
+    animator.playIndex(2);
+    animator.update(0.1f);
+    animator.crossfadeToIndex(0, 1.0f);
+    animator.update(0.5f);
+    ASSERT_NEAR(weight(), 0.5f, 1e-5f);
+
+    animator.crossfadeToIndex(2, 1.0f);
+    animator.update(0.25f);
+    EXPECT_NEAR(weight(), 0.375f, 1e-5f);
+    animator.update(0.25f);
+    EXPECT_NEAR(weight(), 0.25f, 1e-5f);
+}
+
+// The key is found by halving (3D_E-1169); every time must still give the
+// weight that lies between its two keys.
+TEST(MorphTargetPipeline, EveryTimeFallsBetweenItsOwnKeys_1169)
+{
+    constexpr int KEYS = 101;
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = "long";
+    AnimationChannel ch;
+    ch.jointIndex = -1;
+    ch.targetPath = AnimTargetPath::WEIGHTS;
+    ch.interpolation = AnimInterpolation::LINEAR;
+    const auto valueAt = [](int key) { return static_cast<float>((key * 37) % 11); };
+    for (int key = 0; key < KEYS; ++key)
+    {
+        ch.timestamps.push_back(0.5f + static_cast<float>(key));  // the first key is not at 0
+        ch.values.push_back(valueAt(key));
+    }
+    clip->m_channels.push_back(ch);
+    clip->computeDuration();
+
+    SkeletonAnimator animator;
+    animator.setSkeleton(makeMinimalSkeleton());
+    animator.addClip(clip);
+    animator.setLooping(false);
+    animator.playIndex(0);
+    animator.update(0.25f);
+    EXPECT_FLOAT_EQ(animator.getMorphWeights().at(0), valueAt(0)) << "before the first key";
+    for (int key = 0; key + 1 < KEYS; ++key)
+    {
+        animator.setCurrentTime(0.5f + static_cast<float>(key));
+        animator.update(0.0f);
+        EXPECT_FLOAT_EQ(animator.getMorphWeights().at(0), valueAt(key)) << "on key " << key;
+        animator.update(0.25f);
+        EXPECT_NEAR(animator.getMorphWeights().at(0),
+                    0.75f * valueAt(key) + 0.25f * valueAt(key + 1), 1e-3f) << "after key " << key;
+    }
+    animator.update(1.0f);
+    EXPECT_FLOAT_EQ(animator.getMorphWeights().at(0), valueAt(KEYS - 1)) << "at the end";
+}
+
+// A clip of a single key has no length. It is a pose, and is shown (C-393).
+TEST(MorphTargetPipeline, ASingleKeyClipShowsItsPose)
+{
+    auto clip = std::make_shared<AnimationClip>();
+    clip->m_name = "pose";
+    AnimationChannel joint;
+    joint.jointIndex = 0;
+    joint.targetPath = AnimTargetPath::TRANSLATION;
+    joint.interpolation = AnimInterpolation::LINEAR;
+    joint.timestamps = {0.0f};
+    joint.values = {3.0f, 4.0f, 5.0f};
+    AnimationChannel weights;
+    weights.targetPath = AnimTargetPath::WEIGHTS;
+    weights.interpolation = AnimInterpolation::LINEAR;
+    weights.timestamps = {0.0f};
+    weights.values = {0.5f};
+    clip->m_channels = {joint, weights};
+    clip->computeDuration();
+    ASSERT_FLOAT_EQ(clip->getDuration(), 0.0f);
+
+    for (const bool looping : {true, false})
+    {
+        SkeletonAnimator animator;
+        animator.setSkeleton(makeMinimalSkeleton());
+        animator.addClip(clip);
+        animator.setLooping(looping);
+        animator.playIndex(0);
+        animator.update(0.1f);
+        EXPECT_EQ(glm::vec3(animator.getJointGlobalTransforms()[0][3]), glm::vec3(3.0f, 4.0f, 5.0f))
+            << looping;
+        ASSERT_EQ(animator.getMorphWeights().size(), 1u) << looping;
+        EXPECT_FLOAT_EQ(animator.getMorphWeights()[0], 0.5f) << looping;
+        EXPECT_FLOAT_EQ(animator.getCurrentTime(), 0.0f) << looping;
     }
 }

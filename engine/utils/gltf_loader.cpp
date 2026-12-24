@@ -1566,6 +1566,28 @@ static std::vector<ClipEvent> readClipEvents(const tinygltf::Value& extras, floa
     return events;
 }
 
+/// @brief The blend shape weights a node's mesh has while nothing animates it.
+static std::vector<float> meshRestWeights(const tinygltf::Model& gltfModel, int node)
+{
+    if (node < 0 || static_cast<size_t>(node) >= gltfModel.nodes.size())
+    {
+        return {};
+    }
+    const int mesh = gltfModel.nodes[static_cast<size_t>(node)].mesh;
+    if (mesh < 0 || static_cast<size_t>(mesh) >= gltfModel.meshes.size())
+    {
+        return {};
+    }
+    const auto& weights = gltfModel.meshes[static_cast<size_t>(mesh)].weights;
+    std::vector<float> rest;
+    rest.reserve(weights.size());
+    for (const double weight : weights)
+    {
+        rest.push_back(static_cast<float>(weight));
+    }
+    return rest;
+}
+
 /// @brief Loads animation clips from glTF.
 static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
 {
@@ -1633,6 +1655,7 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
             else if (channel.target_path == "weights")
             {
                 animChannel.targetPath = AnimTargetPath::WEIGHTS;
+                animChannel.restWeights = meshRestWeights(gltfModel, channel.target_node);
             }
             else
             {

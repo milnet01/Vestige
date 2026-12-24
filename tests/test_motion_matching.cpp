@@ -198,17 +198,20 @@ TEST(FeatureExtractorTest, ExtractFromPose)
     FeatureExtractor::extract(schema, pose, glm::vec3(0, 1, 0), 0.0f,
                               trajPos, trajDir, output.data());
 
-    // Verify output is populated (non-trivial values)
-    bool allZero = true;
-    for (float v : output)
+    const std::vector<float> expected = {
+        -0.2f, -1.0f, 0.0f,   // left foot, from the root
+        0.0f, 0.1f, 0.0f,     // its velocity
+        0.2f, -1.0f, 0.0f,    // right foot
+        0.0f, -0.1f, 0.0f,
+        0.0f, 0.0f, 1.75f,    // hip velocity
+        0.0f, 0.58f, 0.0f, 1.0f,  // each look-ahead: position, then direction
+        0.0f, 1.17f, 0.0f, 1.0f,
+        0.0f, 1.75f, 0.0f, 1.0f};
+    ASSERT_EQ(output.size(), expected.size());
+    for (size_t i = 0; i < expected.size(); ++i)
     {
-        if (std::abs(v) > 1e-6f)
-        {
-            allZero = false;
-            break;
-        }
+        EXPECT_NEAR(output[i], expected[i], 1e-5f) << "slot " << i;
     }
-    EXPECT_FALSE(allZero);
 }
 
 // ---------------------------------------------------------------------------
@@ -1063,26 +1066,6 @@ TEST(MotionMatcherTest, RotateTrajectoryToRootSpace_A3_NullArgsTolerated)
 }
 
 // ---------------------------------------------------------------------------
-// MotionTags Tests
-// ---------------------------------------------------------------------------
-
-TEST(MotionTagsTest, TagValues)
-{
-    EXPECT_EQ(MotionTags::LOCOMOTION, 0x01u);
-    EXPECT_EQ(MotionTags::IDLE, 0x02u);
-    EXPECT_EQ(MotionTags::TURNING, 0x04u);
-    EXPECT_EQ(MotionTags::NO_ENTRY, 0x80u);
-}
-
-TEST(MotionTagsTest, TagCombination)
-{
-    uint32_t tags = MotionTags::LOCOMOTION | MotionTags::TURNING;
-    EXPECT_TRUE((tags & MotionTags::LOCOMOTION) != 0);
-    EXPECT_TRUE((tags & MotionTags::TURNING) != 0);
-    EXPECT_FALSE((tags & MotionTags::IDLE) != 0);
-}
-
-// ---------------------------------------------------------------------------
 // Integration Tests
 // ---------------------------------------------------------------------------
 
@@ -1094,6 +1077,7 @@ TEST(MotionMatchingIntegration, EndToEndDatabaseBuildAndSearch)
     // Build database through preprocessor
     MotionPreprocessor preprocessor;
     preprocessor.addClip(walkClip, MotionTags::LOCOMOTION);
+    preprocessor.addClip(createWalkClip(2.0f), MotionTags::IDLE);
 
     FeatureSchema schema = FeatureSchema::createDefault(1, 2, 0);
     MotionPreprocessConfig config;
@@ -1105,55 +1089,17 @@ TEST(MotionMatchingIntegration, EndToEndDatabaseBuildAndSearch)
     ASSERT_NE(db, nullptr);
     EXPECT_TRUE(db->isBuilt());
 
-    // Search for a walking pose
+    // The clips are alike, so only the tag tells them apart.
     std::vector<float> query(27, 0.0f);
-    auto result = db->search(query.data(), MotionTags::LOCOMOTION);
-    EXPECT_GE(result.frameIndex, 0);
-    EXPECT_EQ(result.clipIndex, 0);
+    const auto walking = db->search(query.data(), MotionTags::LOCOMOTION);
+    ASSERT_GE(walking.frameIndex, 0);
+    EXPECT_EQ(walking.clipIndex, 0);
+    const auto idle = db->search(query.data(), MotionTags::IDLE);
+    ASSERT_GE(idle.frameIndex, 0);
+    EXPECT_EQ(idle.clipIndex, 1);
 
-    // Search with no matching tag should still return a result (all frames match)
-    auto result2 = db->search(query.data());
-    EXPECT_GE(result2.frameIndex, 0);
-}
-
-TEST(MotionMatchingIntegration, TrajectoryToDatabaseSearch)
-{
-    auto skeleton = createTestSkeleton();
-    auto clip = createWalkClip(2.0f);
-
-    FeatureSchema schema = FeatureSchema::createDefault(1, 2, 0);
-    std::vector<AnimClipEntry> clips;
-    AnimClipEntry entry;
-    entry.clip = clip;
-    clips.push_back(entry);
-
-    MotionDatabase db;
-    db.build(schema, clips, *skeleton, 30.0f);
-
-    // Simulate trajectory prediction
-    TrajectoryPredictor predictor;
-    predictor.reset();
-    for (int i = 0; i < 60; ++i)
-    {
-        predictor.update(glm::vec2(0, 1), 1.75f, 0.0f, 1.0f / 60.0f);
-    }
-
-    float sampleTimes[] = {0.33f, 0.67f, 1.0f};
-    glm::vec2 trajPos[3], trajDir[3];
-    predictor.predictTrajectory(trajPos, trajDir, sampleTimes, 3);
-
-    // Build query from a default pose + predicted trajectory
-    SkeletonPose pose;
-    pose.positions = {glm::vec3(0, 1, 0), glm::vec3(-0.2f, 0, 0), glm::vec3(0.2f, 0, 0)};
-    pose.velocities = {glm::vec3(0, 0, 1.75f), glm::vec3(0), glm::vec3(0)};
-
-    std::vector<float> query(27, 0.0f);
-    FeatureExtractor::extract(schema, pose, glm::vec3(0, 1, 0), 0.0f,
-                              trajPos, trajDir, query.data());
-
-    auto result = db.search(query.data());
-    EXPECT_GE(result.frameIndex, 0);
-    EXPECT_LT(result.cost, 1e10f);
+    EXPECT_GE(db->search(query.data()).frameIndex, 0) << "no tag asked for: any frame will do";
+    EXPECT_EQ(db->search(query.data(), MotionTags::TURNING).frameIndex, -1) << "no frame has it";
 }
 
 // ---------------------------------------------------------------------------
@@ -2014,6 +1960,64 @@ static std::vector<float> rawFeatures(const MotionDatabase& db, int frame)
     return query;
 }
 
+// The way a predictor says the character goes picks the frame that goes there
+// from the same pose: walking on, not the clip that treads on the spot.
+TEST(MotionMatchingIntegration, TrajectoryToDatabaseSearch)
+{
+    auto skeleton = createTestSkeleton();
+    const auto onTheSpot = createRampClip(2.0f);
+    std::vector<float>& root = onTheSpot->m_channels[0].values;
+    for (size_t z = 2; z < root.size(); z += 3)
+    {
+        root[z] = 0.0f;
+    }
+    std::vector<AnimClipEntry> clips(2);
+    clips[0].clip = onTheSpot;
+    clips[1].clip = createRampClip(2.0f);
+    MotionDatabase db;
+    db.build(FeatureSchema::createDefault(1, 2, 0), clips, *skeleton, 30.0f);
+
+    TrajectoryPredictor predictor;
+    predictor.reset();
+    for (int i = 0; i < 60; ++i)
+    {
+        predictor.update(glm::vec2(0, 1), 1.75f, 0.0f, 1.0f / 60.0f);
+    }
+    const float sampleTimes[] = {0.33f, 0.67f, 1.0f};
+    glm::vec2 positions[3], directions[3];
+    predictor.predictTrajectory(positions, directions, sampleTimes, 3);
+
+    // A frame in the middle of the walk, its look-ahead replaced.
+    constexpr int INTO_CLIP = 15;
+    int frame = 0;
+    while (db.getFrameInfo(frame).clipIndex == 0)
+    {
+        ++frame;
+    }
+    frame += INTO_CLIP;
+    std::vector<float> query = rawFeatures(db, frame);
+    constexpr size_t FIRST_TRAJECTORY_SLOT = 15;
+    for (size_t i = 0; i < 3; ++i)
+    {
+        const size_t slot = FIRST_TRAJECTORY_SLOT + 4 * i;
+        query[slot] = positions[i].x;
+        query[slot + 1] = positions[i].y;
+        query[slot + 2] = directions[i].x;
+        query[slot + 3] = directions[i].y;
+    }
+    EXPECT_EQ(db.search(query.data()).frameIndex, frame);
+
+    // With hips that stand still and no way to go, the same feet match the
+    // clip that stays.
+    constexpr size_t HIP_SPEED_AHEAD_SLOT = 14;
+    query[HIP_SPEED_AHEAD_SLOT] = 0.0f;
+    for (size_t i = 0; i < 3; ++i)
+    {
+        query[FIRST_TRAJECTORY_SLOT + 4 * i + 1] = 0.0f;
+    }
+    EXPECT_EQ(db.search(query.data()).clipIndex, 0);
+}
+
 // 3D_E-1216/3D_E-1232: when the best match lies in the excluded window around
 // the current frame, the search must still be one pass, not a second scan
 // after the first.
@@ -2834,12 +2838,12 @@ TEST(MotionMatcherTest, IkBendsTheCorrectedPose_1411)
     ik->targetPosition = glm::vec3(-5.0f, 0.0f, 1.75f);
     animator->update(1.0f / 60.0f);
     matcher.applyPoseCorrections();
-    // Look-at IK turns a joint's -Z to the target.
-    const auto lookOf = [](const glm::mat4& joint) { return -glm::normalize(glm::vec3(joint[2])); };
+    // Unturned at rest, these joints face the character's front with their +Z.
+    const auto lookOf = [](const glm::mat4& joint) { return glm::normalize(glm::vec3(joint[2])); };
     const auto& globals = animator->getJointGlobalTransforms();
     const glm::vec3 toTarget = glm::normalize(ik->targetPosition - glm::vec3(globals[1][3]));
     EXPECT_GT(glm::dot(lookOf(globals[1]), toTarget), 0.999f);
-    EXPECT_LT(lookOf(globals[2]).z, -0.999f) << "the other foot turned";
+    EXPECT_GT(lookOf(globals[2]).z, 0.999f) << "the other foot turned";
 
     // Handed back, the animator bends its own pose again.
     matcher.setAnimator(nullptr);

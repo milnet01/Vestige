@@ -113,7 +113,7 @@ bool AudioPanel::startPreview(AudioEngine& engine, const AudioSourceComponent& s
 
 void AudioPanel::stopPreview(AudioEngine& engine)
 {
-    if (m_previewTicket != 0 && engine.playbackTicket(m_previewSource) == m_previewTicket)
+    if (engine.ownsPlayback(m_previewSource, m_previewTicket))
     {
         engine.stopSound(m_previewSource);
     }
@@ -123,9 +123,7 @@ void AudioPanel::stopPreview(AudioEngine& engine)
 
 bool AudioPanel::isPreviewing(const AudioEngine& engine) const
 {
-    return m_previewTicket != 0
-        && engine.playbackTicket(m_previewSource) == m_previewTicket
-        && engine.isSourcePlaying(m_previewSource);
+    return engine.isOwnedPlaybackPlaying(m_previewSource, m_previewTicket);
 }
 
 Entity* AudioPanel::createAmbientZone(Scene& scene)

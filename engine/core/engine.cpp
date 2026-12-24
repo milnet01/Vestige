@@ -451,8 +451,8 @@ bool Engine::initialize(const EngineConfig& config)
 
     // AX4 S7: procedural collision impacts. Subscribes to the S3 CollisionEvent
     // bus at initialize() time and synthesises material-aware strikes via
-    // AudioSystem's engine — no per-frame work, so registration order is
-    // irrelevant here (all systems registered before initializeAll()).
+    // AudioSystem's engine in its update, which runs after the physics step;
+    // registration order is irrelevant here.
     m_systemRegistry.registerSystem<ImpactAudioSystem>();
 
     // 3D_E-1252, 3D_E-1253: grab, throw and freeze, from the player's input.

@@ -54,8 +54,8 @@ struct GameTemplate2DConfig
 ///   "SideScrollerWorld"  (root)
 ///     ├── "Player"       (sprite + RB2D dynamic + Collider2D capsule
 ///     │                   + CharacterController2D)
-///     ├── "Ground"       (sprite-less tilemap + RB2D static +
-///     │                   Collider2D edge-chain, 40×1 floor)
+///     ├── "Ground"       (RB2D static + Collider2D box, 40×1 floor;
+///     │                   no sprite)
 ///     ├── "Platform_A"   (RB2D static + Collider2D box, 3×0.5 unit)
 ///     ├── "Platform_B"   (as above)
 ///     └── "Camera"       (Camera2D — follows Player, deadzone, bounds).

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// @file footstep_system.cpp
-/// @brief AX4 S6 — footstep + landing emission implementation.
+/// @brief AX4 S6 — footstep + landing emission implementation. The § marks are
+///        sections of docs/phases/phase_10_procedural_audio_design.md.
 #include "systems/footstep_system.h"
 
 #include "audio/audio_engine.h"

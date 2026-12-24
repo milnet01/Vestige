@@ -5,14 +5,20 @@
 /// @brief AX4 S7 — procedural object-collision audio. Subscribes to the S3
 ///        `CollisionEvent` bus and synthesises a material-aware impact strike
 ///        per contact onset via AudioEngine::playSynth (the S5 play glue).
+///        Design: docs/phases/phase_10_procedural_audio_design.md; the § marks
+///        below are its sections.
 #pragma once
 
 #include "core/i_system.h"
 #include "core/scene_playback_gate.h"
 #include "physics/surface_material.h"
 
+#include <glm/glm.hpp>
+
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
@@ -56,19 +62,35 @@ struct ImpactDecision
 /// AX4 S7.
 ImpactDecision decideImpact(const CollisionEvent& event, bool emitUntaggedCollisions);
 
+/// @brief The most impacts sounded in one frame; the quieter rest are not
+///        heard. A strike takes up to about 0.2 ms to synthesise on the dev
+///        hardware, so a pile landing at once would otherwise spend 6 ms of
+///        the 16.7 ms frame filling all 32 voices. Among louder strikes in the
+///        same instant a fifth is hard to make out.
+inline constexpr std::size_t kMaxImpactsPerFrame = 4;
+
+/// @brief One impact waiting for the frame's update.
+struct PendingImpact
+{
+    SurfaceMaterial material = SurfaceMaterial::Default;
+    float           approachSpeed = 0.0f;
+    glm::vec3       point{0.0f};
+    float           loudness = 0.0f;  ///< `AudioEngine::synthLoudnessAt`.
+};
+
+/// @brief Keeps the `maxCount` loudest impacts, loudest first; equally loud
+///        ones keep their order, so a replay picks the same.
+void keepLoudestImpacts(std::vector<PendingImpact>& impacts, std::size_t maxCount);
+
 // ---------------------------------------------------------------------------
 // The system
 // ---------------------------------------------------------------------------
 
-/// @brief Turns physics collisions into procedural impact sounds. It owns no
-///        per-frame work: on initialize() it subscribes to the `CollisionEvent`
-///        bus (published by PhysicsWorld's main-thread contact drain, S3) and
-///        synthesises inside that synchronous dispatch. update() is a no-op.
-///
-/// Emission is naturally bounded by the contact-*onset* rate (one Enter per
-/// body pair at first contact, then silence until they separate) and the
-/// 32-voice source pool, so — mirroring S3's dropped per-pair throttle — no
-/// per-frame synth cap is needed (see the S7 as-built note in the design doc).
+/// @brief Turns physics collisions into procedural impact sounds. It collects
+///        the `CollisionEvent`s that should sound (published by PhysicsWorld's
+///        main-thread contact drain, S3) and plays the frame's loudest
+///        `kMaxImpactsPerFrame` in update(), which runs after the physics step
+///        in the same frame.
 class ImpactAudioSystem : public ISystem
 {
 public:
@@ -78,10 +100,10 @@ public:
     const std::string& getSystemName() const override { return m_name; }
     bool initialize(Engine& engine) override;
     void shutdown() override;
-    void update(float deltaTime) override { (void)deltaTime; }  // event-driven
+    void update(float deltaTime) override;
 
 private:
-    /// @brief Bus callback: decide + synthesise one impact strike. The
+    /// @brief Bus callback: decide, and keep the impact for update(). The
     ///        untagged-collision gate is read live from
     ///        `AudioEngine::emitUntaggedCollisions()` — S9 wires that flag to
     ///        the `proceduralAudio.emitUntaggedCollisions` setting, so a single
@@ -94,6 +116,7 @@ private:
     EventBus*    m_bus = nullptr;
     ScenePlaybackGate m_playbackGate;       ///< Silent while the editor is in EDIT mode.
     std::uint32_t m_subId = 0;              ///< CollisionEvent subscription (0 = none).
+    std::vector<PendingImpact> m_pending;   ///< This frame's impacts so far.
 };
 
 } // namespace Vestige

@@ -284,10 +284,9 @@ namespace
 AmbientZoneMixInput zoneAt(float base, int priority)
 {
     AmbientZoneMixInput in;
-    in.zone.maxVolume = base;
-    in.zone.priority  = priority;
-    in.windows        = kAllTimeOfDayWindows;
-    in.distance       = 0.0f;
+    in.volume   = base;
+    in.priority = priority;
+    in.windows  = kAllTimeOfDayWindows;
     return in;
 }
 

@@ -288,7 +288,8 @@ public:
     glm::mat4   getProjectionMatrix       (float aspect) const;  // reverse-Z, infinite-far
     glm::mat4   getCullingProjectionMatrix(float aspect) const;  // finite-far for culling
     glm::vec3   getWorldPosition() const, getForward() const, getRight() const, getUp() const;
-    const Camera& getCamera() const;        // legacy bridge
+    // Bridge to the standalone Camera: both look along the entity's world -Z.
+    const Camera& getCamera() const;
     void        syncFromCamera(const Camera&);
     void        syncToCamera(Camera&) const;
 };

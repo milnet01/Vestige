@@ -54,8 +54,7 @@ struct SceneRenderData
         int morphTargetCount = 0;                              ///< Number of active morph targets
         int morphVertexCount = 0;                              ///< Vertex count for SSBO indexing
 
-        // AUDIT.md §H15 / FIXPLAN G1: per-object previous-frame world
-        // matrix, used by the motion-vector pass so TAA can reproject
+        // Per-object previous-frame world matrix, used by the motion-vector pass so TAA can reproject
         // dynamic / animated objects correctly. The renderer owns a
         // cache keyed by entityId; this field is populated during the
         // motion vector pass (left as identity at construction — the
@@ -87,6 +86,21 @@ struct SceneRenderData
         uint32_t entityId = 0;
     };
     std::vector<ClothRenderItem> clothItems;
+
+    /// @brief Empties the bundle for the next frame, keeping allocated memory.
+    ///        A new collection above must be cleared here too, or it grows
+    ///        every frame.
+    void clear()
+    {
+        renderItems.clear();
+        transparentItems.clear();
+        hasDirectionalLight = false;
+        pointLights.clear();
+        spotLights.clear();
+        particleEmitters.clear();
+        waterSurfaces.clear();
+        clothItems.clear();
+    }
 };
 
 /// @brief A complete scene — owns a hierarchy of entities.
@@ -220,7 +234,8 @@ public:
     void attachEventBus(EventBus* bus) { m_eventBus = bus; }
 
     /// @brief Removes an entity by ID (and all its descendants).
-    /// @return True if the entity was found and removed.
+    /// @return True if the entity was found and is removed: at once, or when
+    ///         the running update ends. False for an unknown id or the root.
     bool removeEntity(uint32_t id);
 
     /// @brief Duplicates an entity and all its descendants.
@@ -328,6 +343,7 @@ private:
     void collectRenderDataRecursive(
         const Entity& entity,
         SceneRenderData& data,
+        const SkeletonAnimator* ancestorAnimator,
         bool photosensitiveEnabled,
         const PhotosensitiveLimits& limits) const;
     void collectCollidersRecursive(const Entity& entity, std::vector<AABB>& colliders,

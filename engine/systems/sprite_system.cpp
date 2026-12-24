@@ -22,9 +22,9 @@ namespace Vestige
 namespace
 {
 /// @brief Remaps a normalised sort position (0..1) into the depth range
-/// sprites occupy in the shared depth buffer. The range is empirical —
-/// [0.99, 0.999] sits just in front of cleared depth (far plane = 1.0)
-/// yet leaves headroom for the UI overlay that draws in clip-space.
+/// sprites occupy in the shared depth buffer. Depth is reversed (near plane
+/// = 1, cleared to 0 at the far plane, nearer wins), so [0.99, 0.999] sits
+/// almost at the near plane: sprites draw in front of the 3D scene.
 constexpr float kSpriteDepthMin = 0.99f;
 constexpr float kSpriteDepthMax = 0.999f;
 

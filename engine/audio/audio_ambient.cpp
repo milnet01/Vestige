@@ -100,8 +100,7 @@ std::vector<float> computeAmbientZoneWeights(
     base.reserve(zones.size());
     for (const AmbientZoneMixInput& z : zones)
     {
-        base.push_back(computeAmbientZoneVolume(z.zone, z.distance)
-                       * timeOfDayWindowWeight(z.windows, hourOfDay));
+        base.push_back(z.volume * timeOfDayWindowWeight(z.windows, hourOfDay));
     }
 
     std::vector<float> weights(zones.size(), 0.0f);
@@ -110,7 +109,7 @@ std::vector<float> computeAmbientZoneWeights(
         float shadow = 0.0f;
         for (std::size_t j = 0; j < zones.size(); ++j)
         {
-            if (zones[j].zone.priority > zones[i].zone.priority)
+            if (zones[j].priority > zones[i].priority)
             {
                 shadow = std::max(shadow, base[j]);
             }

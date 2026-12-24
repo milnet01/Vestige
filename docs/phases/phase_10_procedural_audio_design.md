@@ -641,8 +641,8 @@ Script authors should treat point/normal as valid on Enter only.
 > **S7 as-built (2026-07-01, commit pending):** shipped as a standalone
 > force-active `ImpactAudioSystem` (registered ISystem, mirrors FootstepSystem)
 > that subscribes to the `CollisionEvent` bus in `initialize()` and synthesises
-> inside that synchronous dispatch; `update()` is a no-op (purely event-driven),
-> `shutdown()` unsubscribes. Deviations / pinned choices:
+> in `update()`, in the same frame after the physics step; `shutdown()`
+> unsubscribes. Deviations / pinned choices:
 > 1. **Whole S7 policy is one pure function** `decideImpact(CollisionEvent,
 >    emitUntaggedCollisions) → {play, material}` + `harderMaterial` /
 >    `materialHardnessRank` (Metal=9…Water=1, **Default=0** so a single tagged
@@ -652,14 +652,11 @@ Script authors should treat point/normal as valid on Enter only.
 >    (`kMinImpactSpeed`, shared with the bus) + Default↔Default suppression both
 >    live in this subscriber, not the bus — so scripting (S8) still sees every
 >    contact. Impact `envelopeScale = 1.5` (Rule-6 TODO marker).
-> 2. **No per-frame synth budget / overflow queue** (design §4/§10). Dropped for
->    the same reason S3 dropped the per-pair throttle: emission is bounded by the
->    contact-*onset* rate (one Enter per pair at first contact, then silence) and
->    the 32-voice pool, not the per-frame contact count — so unbounded per-frame
->    synthesis is not a realistic path. If a pathological many-simultaneous-onset
->    burst (a collapsing stack landing on one frame) ever spikes a frame, a
->    per-frame strike-count cap is the cheap fix; deferred until measured
->    (Rule 5: named, not hidden).
+> 2. **A per-frame strike count instead of the synth budget / overflow queue**
+>    (design §4/§10). A strike takes up to about 0.2 ms to synthesise (Release,
+>    Ryzen 5 5600), so many onsets in one frame could spend 6 ms filling the 32
+>    voices. The loudest `kMaxImpactsPerFrame` of a frame are synthesised and the
+>    rest are not heard; `playSynth` synthesises nothing when no voice is free.
 > 3. **Weapon-impact path is not built** — there is **no weapon / gameplay
 >    raycast system in the engine** today (grep empty), so there is nothing to
 >    hook. It needs **no new plumbing**: a future weapon system calls the same

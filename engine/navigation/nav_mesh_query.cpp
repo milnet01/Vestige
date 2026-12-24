@@ -22,7 +22,9 @@ bool isPartialPathStatus(unsigned int status)
     // would be misleading — callers distinguish failure (empty
     // waypoints) from partial (non-empty but short) and passing the
     // partial bit through on failure would poison that contract.
-    return dtStatusSucceed(status) && dtStatusDetail(status, DT_PARTIAL_RESULT);
+    // A full buffer cuts the path short just as an unreachable target does.
+    return dtStatusSucceed(status)
+        && dtStatusDetail(status, DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL);
 }
 
 } // namespace detail
@@ -112,20 +114,24 @@ PathResult NavMeshQuery::findPathWithStatus(const glm::vec3& start, const glm::v
         return out;
     }
 
-    // S8: surface Detour's partial-result flag so AI consumers can
-    // notice when the path stops short of the requested target
-    // (e.g. target inside a disconnected island, or behind an
-    // obstacle Detour cannot route around).
+    // S8: surface it when the path stops short of the requested target
+    // (e.g. target inside a disconnected island, behind an obstacle
+    // Detour cannot route around, or too many polygons away).
     out.partial = detail::isPartialPathStatus(status);
 
     // Convert polygon path to waypoints using string pulling
     float straightPath[MAX_PATH_POLYS * 3];
     int straightPathCount = 0;
 
-    m_query->findStraightPath(startNearest, endNearest,
-                               pathPolys, pathCount,
-                               straightPath, nullptr, nullptr,
-                               &straightPathCount, MAX_PATH_POLYS, 0);
+    status = m_query->findStraightPath(startNearest, endNearest,
+                                       pathPolys, pathCount,
+                                       straightPath, nullptr, nullptr,
+                                       &straightPathCount, MAX_PATH_POLYS, 0);
+    if (dtStatusFailed(status))
+    {
+        return PathResult();
+    }
+    out.partial = out.partial || detail::isPartialPathStatus(status);
 
     out.waypoints.reserve(static_cast<size_t>(straightPathCount));
     for (int i = 0; i < straightPathCount; ++i)

@@ -242,3 +242,29 @@ TEST(ColorGradientTest, IndexAfterRemovalFollowsTheSelectedStop)
     EXPECT_EQ(ColorGradient::indexAfterRemoval(0, 2), 0);   // a later stop went
 }
 
+TEST(AnimationCurveTest, FromJsonCapsTheKeyframeCount)
+{
+    constexpr size_t OVER_CAP = 65536 + 10;
+    nlohmann::json j = nlohmann::json::array();
+    for (size_t i = 0; i < OVER_CAP; ++i)
+    {
+        j.push_back({{"t", 0.5f}});
+    }
+
+    EXPECT_EQ(AnimationCurve::fromJson(j).keyframes.size(), 65536u);
+}
+
+TEST(AnimationCurveTest, FromJsonWithTooFewKeysGivesTheDefaultCurve)
+{
+    const nlohmann::json none = nlohmann::json::array();
+    const nlohmann::json one = {{{"t", 0.5f}, {"v", 0.25f}}};
+    for (const nlohmann::json& j : {none, one})
+    {
+        const AnimationCurve curve = AnimationCurve::fromJson(j);
+        ASSERT_EQ(curve.keyframes.size(), 2u) << j;
+        EXPECT_FLOAT_EQ(curve.keyframes[0].time, 0.0f);
+        EXPECT_FLOAT_EQ(curve.keyframes[0].value, 1.0f);
+        EXPECT_FLOAT_EQ(curve.keyframes[1].time, 1.0f);
+        EXPECT_FLOAT_EQ(curve.keyframes[1].value, 0.0f);
+    }
+}

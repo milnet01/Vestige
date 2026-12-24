@@ -47,6 +47,11 @@ TEST(TwoBoneIKTest, ReachableTarget)
     bool startChanged = glm::dot(result.startLocalRot, identity) < 0.999f;
     bool midChanged = glm::dot(result.midLocalRot, identity) < 0.999f;
     EXPECT_TRUE(startChanged && midChanged);
+
+    // The chain starts at the origin, unrotated, with bones of length 1 up +Y.
+    const glm::vec3 bone(0.0f, 1.0f, 0.0f);
+    const glm::vec3 end = result.startLocalRot * (bone + result.midLocalRot * bone);
+    EXPECT_LT(glm::distance(end, req.target), 1e-3f);
 }
 
 TEST(TwoBoneIKTest, TargetAtEndEffector)
@@ -102,13 +107,14 @@ TEST(TwoBoneIKTest, WeightHalfProducesIntermediate)
     auto fullResult = solveTwoBoneIK(makeVerticalChain(glm::vec3(1.0f, 1.0f, 0.0f)));
     auto halfResult = solveTwoBoneIK(req);
 
-    // Half weight should be between identity and full
-    glm::quat identity(1, 0, 0, 0);
-    float dotFull = std::abs(glm::dot(fullResult.startLocalRot, identity));
-    float dotHalf = std::abs(glm::dot(halfResult.startLocalRot, identity));
-
-    // Half should be closer to identity than full
-    EXPECT_GT(dotHalf, dotFull - 0.01f);
+    // Half weight is halfway from identity to full, at both joints.
+    const glm::quat identity(1, 0, 0, 0);
+    ASSERT_LT(std::abs(glm::dot(fullResult.startLocalRot, identity)), 0.99f);
+    ASSERT_LT(std::abs(glm::dot(fullResult.midLocalRot, identity)), 0.99f);
+    const glm::quat halfStart = glm::slerp(identity, fullResult.startLocalRot, 0.5f);
+    const glm::quat halfMid = glm::slerp(identity, fullResult.midLocalRot, 0.5f);
+    EXPECT_NEAR(std::abs(glm::dot(halfResult.startLocalRot, halfStart)), 1.0f, 1e-5f);
+    EXPECT_NEAR(std::abs(glm::dot(halfResult.midLocalRot, halfMid)), 1.0f, 1e-5f);
 }
 
 TEST(TwoBoneIKTest, DifferentBoneLengths)
@@ -245,9 +251,9 @@ TEST(LookAtIKTest, RotatesToFaceTarget)
     auto req = makeLookAtReq(glm::vec3(1.0f, 0.0f, 0.0f)); // Target to the right
     LookAtIKResult result = solveLookAtIK(req);
 
-    // Forward should now point roughly toward +X
+    // Forward should now point at the target, along +X
     glm::vec3 newForward = result.localRot * req.forwardAxis;
-    EXPECT_GT(newForward.x, 0.5f);
+    EXPECT_NEAR(newForward.x, 1.0f, 1e-3f);
 }
 
 TEST(LookAtIKTest, AlreadyFacingTarget)
@@ -360,4 +366,34 @@ TEST(FootIKTest, WeightZeroNoChange)
 
     EXPECT_NEAR(result.pelvisOffset, 0.0f, 0.001f);
     EXPECT_NEAR(result.hipLocalRot.w, 1.0f, 0.001f);
+}
+
+// A bent limb, its joints already turned, reaches a target out of the plane it
+// bends in and at a new distance (3D_E-1360).
+TEST(TwoBoneIKTest, ABentLimbReachesATargetOutOfItsPlane_1360)
+{
+    TwoBoneIKRequest req;
+    req.startPos = glm::vec3(0.0f);
+    req.midPos = glm::vec3(0.0f, 0.8f, 0.6f);
+    req.endPos = glm::vec3(0.0f, 1.6f, 0.0f);
+    req.startGlobalRot = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 0.5f)));
+    req.midGlobalRot = glm::angleAxis(-1.1f, glm::normalize(glm::vec3(0.3f, 1.0f, -1.0f)));
+    const glm::quat parentGlobal = glm::angleAxis(0.4f, glm::vec3(0.0f, 0.0f, 1.0f));
+    req.startLocalRot = glm::inverse(parentGlobal) * req.startGlobalRot;
+    req.midLocalRot = glm::inverse(req.startGlobalRot) * req.midGlobalRot;
+    req.target = glm::vec3(1.0f, 0.9f, 0.4f);
+    const glm::vec3 upperBone = glm::inverse(req.startGlobalRot) * (req.midPos - req.startPos);
+    const glm::vec3 lowerBone = glm::inverse(req.midGlobalRot) * (req.endPos - req.midPos);
+
+    for (const glm::vec3& pole : {glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, -1.0f)})
+    {
+        req.poleVector = pole;
+        const TwoBoneIKResult result = solveTwoBoneIK(req);
+        const glm::quat startGlobal = parentGlobal * result.startLocalRot;
+        const glm::vec3 mid = startGlobal * upperBone;
+        const glm::vec3 end = mid + startGlobal * result.midLocalRot * lowerBone;
+        EXPECT_LT(glm::distance(end, req.target), 1e-3f) << "pole z " << pole.z;
+        const glm::vec3 at = glm::normalize(req.target);
+        EXPECT_GT(glm::dot(mid - at * glm::dot(mid, at), pole), 0.05f) << "pole z " << pole.z;
+    }
 }

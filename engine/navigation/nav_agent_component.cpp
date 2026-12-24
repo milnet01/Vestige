@@ -21,6 +21,7 @@ std::unique_ptr<Component> NavAgentComponent::clone() const
     copy->height = height;
     copy->maxSpeed = maxSpeed;
     copy->maxAcceleration = maxAcceleration;
+    copy->setEnabled(isEnabled());
     return copy;
 }
 

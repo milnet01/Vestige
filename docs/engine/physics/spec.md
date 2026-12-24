@@ -158,6 +158,7 @@ class PhysicsWorld {
     JPH::BodyID createDynamicBody  (const JPH::Shape*, const vec3&, const quat& = {},
                                      float mass=1, float friction=0.5, float restitution=0.3);
     JPH::BodyID createKinematicBody(const JPH::Shape*, const vec3&, const quat& = {});
+    JPH::BodyID createBody(const JPH::BodyCreationSettings&);   // what the three above leave out, e.g. allowed DOFs.
     void        destroyBody(JPH::BodyID);
 
     // Body queries / mutators.

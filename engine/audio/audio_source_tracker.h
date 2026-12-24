@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -33,8 +34,8 @@ namespace Vestige
 ///
 /// A start that got no source (pool full, clip missing) is tried
 /// again after a wait that doubles with each failure in a row, from one frame
-/// up to `kMaxRetryWaitFrames`, so a clip that cannot start is not retried,
-/// and its caption not announced, every frame.
+/// up to `kMaxRetryWaitFrames`, so a clip that cannot start is not retried
+/// every frame. `isRetry` tells the caller not to show its caption again.
 ///
 /// Kept free of OpenAL and the scene so the start / reap cycle can be
 /// tested frame by frame without an audio device.
@@ -71,11 +72,19 @@ public:
         return retry == m_retry.end() || retry->second.framesLeft == 0;
     }
 
+    /// @brief True when the last try to start `clip` for `entityId` failed, so
+    ///        its caption has been shown already.
+    bool isRetry(std::uint32_t entityId, const std::string& clip) const
+    {
+        auto retry = m_retry.find(entityId);
+        return retry != m_retry.end() && retry->second.clip == clip;
+    }
+
     /// @brief Records the playback started for `entityId`. A 0 source marks
     ///        "attempted"; the next reap drops it, and a later frame retries
     ///        once the backoff wait has passed.
     void started(std::uint32_t entityId, unsigned int source,
-                 std::uint64_t ticket, bool loop)
+                 std::uint64_t ticket, bool loop, const std::string& clip = {})
     {
         m_active[entityId] = TrackedSource{source, ticket, loop};
         if (source != 0)
@@ -88,6 +97,7 @@ public:
             Retry& retry = m_retry[entityId];
             retry.framesLeft = retry.nextWait;
             retry.nextWait = std::min(retry.nextWait * 2, kMaxRetryWaitFrames);
+            retry.clip = clip;
         }
     }
 
@@ -156,6 +166,7 @@ private:
     {
         unsigned int framesLeft = 0;  ///< Frames before the next try.
         unsigned int nextWait   = 1;  ///< Wait after the next failure.
+        std::string  clip;            ///< The clip that failed to start.
     };
 
     std::unordered_map<std::uint32_t, TrackedSource> m_active;

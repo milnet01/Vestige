@@ -275,6 +275,14 @@ public:
     unsigned int acquireSource(
         SoundPriority incomingPriority = SoundPriority::Normal);
 
+    /// @brief True when `acquireSource` would get a source now. Stops no
+    ///        voice; the caller can skip costly work for a sound that has none.
+    bool canAcquireSource(SoundPriority incomingPriority = SoundPriority::Normal);
+
+    /// @brief Whether a `playSound*` call shows the clip's caption. A caller
+    ///        trying a failed start again passes `AlreadyShown`.
+    enum class CaptionCue { Show, AlreadyShown };
+
     /// @brief Returns a source to the pool (stops it first).
     /// @param source The OpenAL source ID to release.
     void releaseSource(unsigned int source);
@@ -327,6 +335,7 @@ public:
     /// Doppler parameters (`setDopplerFactor`, `setSpeedOfSound`),
     /// OpenAL will apply the pitch shift from the formula in
     /// `audio_doppler.h`.
+    /// @param caption See `CaptionCue`.
     /// @param priority Phase 10.9 P7 eviction tier — see `playSound`.
     /// @returns Acquired OpenAL source ID, or 0 on failure.
     unsigned int playSoundSpatial(const std::string& filePath,
@@ -336,7 +345,8 @@ public:
                                   float volume = 1.0f,
                                   bool loop = false,
                                   AudioBus bus = AudioBus::Sfx,
-                                  SoundPriority priority = SoundPriority::Normal);
+                                  SoundPriority priority = SoundPriority::Normal,
+                                  CaptionCue caption = CaptionCue::Show);
 
     /// @brief Plays a non-spatial (2D) sound. A 4-channel (first-order
     ///        ambisonic) clip plays as a world-locked soundfield that turns
@@ -349,11 +359,13 @@ public:
     /// @param priority Phase 10.9 P7 eviction tier — see `playSound`.
     /// @param loop Whether the sound loops. A looping caller must keep the
     ///             returned handle and `stopSound` it (see below).
+    /// @param caption See `CaptionCue`.
     /// @returns Acquired OpenAL source ID, or 0 on failure.
     unsigned int playSound2D(const std::string& filePath, float volume = 1.0f,
                              AudioBus bus = AudioBus::Ui,
                              SoundPriority priority = SoundPriority::Normal,
-                             bool loop = false);
+                             bool loop = false,
+                             CaptionCue caption = CaptionCue::Show);
 
     /// @brief Phase 10.9 Slice 15 Au1 — stops a previously-acquired source
     ///        and returns it to the pool.
@@ -402,11 +414,19 @@ public:
     /// @param bus           Mixer bus (defaults to `Sfx`).
     /// @param priority      Pool-exhaustion eviction tier — see `playSound`.
     /// @returns The acquired OpenAL source ID, or 0 on failure (no hardware,
-    ///          silent strike, pool exhausted, or buffer-upload error).
+    ///          silent strike, pool exhausted, or buffer-upload error). With no
+    ///          voice to be had, nothing is synthesised.
     unsigned int playSynth(SurfaceMaterial material, float approachSpeed,
                            const glm::vec3& position, float envelopeScale = 1.0f,
                            AudioBus bus = AudioBus::Sfx,
                            SoundPriority priority = SoundPriority::Normal);
+
+    /// @brief How many strikes `playSynth` has synthesised, played or not.
+    std::uint64_t synthesisCount() const { return m_synthesisCount; }
+
+    /// @brief How loud a `playSynth` strike would reach the listener, 0..1:
+    ///        its loudness at that speed times the fall-off with distance.
+    float synthLoudnessAt(float approachSpeed, const glm::vec3& position) const;
 
     /// @brief Phase 10.9 P2 — polls the OpenAL state of `source` and
     ///        returns true iff it is currently in `AL_PLAYING`.
@@ -427,6 +447,13 @@ public:
     ///        eviction hands the victim's source name to the new sound.
     std::uint64_t playbackTicket(unsigned int source) const;
 
+    /// @brief True while `source` still belongs to the playback that was
+    ///        given `ticket`, playing or not. False for ticket 0.
+    bool ownsPlayback(unsigned int source, std::uint64_t ticket) const;
+
+    /// @brief `ownsPlayback`, and the source is playing.
+    bool isOwnedPlaybackPlaying(unsigned int source, std::uint64_t ticket) const;
+
     /// @brief 3D_E-S0016 — replaces the volume of a playback the engine is
     ///        tracking; the next `updateGains` uploads it. `volume` is
     ///        pre-makeup, as passed to `playSound2D`: the engine applies the
@@ -443,7 +470,8 @@ public:
     ///
     /// Every `playSound*` overload invokes this at the top of the
     /// function — before the `!m_available` early-return — with the
-    /// clip path the caller requested. The engine wires it to
+    /// clip path the caller requested, unless the caller passes
+    /// `CaptionCue::AlreadyShown`. The engine wires it to
     /// `CaptionMap::enqueueFor(clip, SubtitleQueue&)` at startup, so
     /// captions are announced at source-acquire rather than polled
     /// every frame from somewhere else.
@@ -879,7 +907,8 @@ private:
     /// @return The source, not yet positioned or playing; 0 when the sound
     ///         cannot start.
     unsigned int prepareFilePlayback(const std::string& filePath, float volume,
-                                     bool loop, AudioBus bus, SoundPriority priority);
+                                     bool loop, AudioBus bus, SoundPriority priority,
+                                     CaptionCue caption);
 
     /// @brief Records a voice placed in the world (position and attenuation,
     ///        under the engine-wide model) for the eviction score.
@@ -1164,9 +1193,10 @@ private:
     // -- Procedural material-aware audio (AX4 S5) -------------------------
     //
     // `m_synthBank` holds the per-material synthesis params (loaded from JSON,
-    // built-in thud fallback). `m_synthRng` is the single impact-emission
-    // generator — fixed seed so a session replays identically (§5c); footstep
-    // emitters (S6) own their own generators. `m_synthBuffers` maps an OpenAL
+    // built-in thud fallback). `m_synthRng` varies the strikes (§5c). It is
+    // seeded afresh from the strike's number, so a strike that finds no voice
+    // leaves the later ones as they were; footstep emitters (S6) own their own
+    // generators. `m_synthBuffers` maps an OpenAL
     // source ID to a dedicated synth buffer, generated once on that slot's first
     // synth use and refilled per strike — never per-strike `alGenBuffers`, and
     // never overwritten while attached to a playing source (acquireSource only
@@ -1175,7 +1205,9 @@ private:
     // source-keyed association. `m_synthScratch` is the reused float→int16 PCM
     // staging buffer (no per-strike heap churn).
     Procedural::MaterialSoundBank m_synthBank;
-    std::mt19937 m_synthRng{1337u};
+    std::mt19937 m_synthRng;
+    std::uint32_t m_synthStrikes = 0;    ///< Strikes asked for, with a voice or not.
+    std::uint64_t m_synthesisCount = 0;
     std::unordered_map<unsigned int, unsigned int> m_synthBuffers;
     std::vector<std::int16_t> m_synthScratch;
 
@@ -1194,6 +1226,13 @@ private:
     ///        filter and the reverb send.
     /// @return The source, or 0 when every source is in use.
     unsigned int claimFreeSource();
+
+    /// @brief True when a pooled source is not in use.
+    bool hasFreeSource() const;
+
+    /// @brief The playing source a sound of `incomingPriority` may take over,
+    ///        or 0 when none has a low enough priority.
+    unsigned int findSourceToEvict(SoundPriority incomingPriority) const;
 
     /// @brief Pops LRU-tail entries from `m_bufferCache` (with
     ///        `alDeleteBuffers`) while its size exceeds `m_bufferCacheLimit`

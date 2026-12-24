@@ -12,6 +12,8 @@
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
 
+#include <string>
+
 using namespace Vestige;
 
 // ---------------------------------------------------------------------------
@@ -401,4 +403,88 @@ TEST_F(StateMachineTest, OutgoingClipKeepsLoopingDuringTheFade)
     m_animator.update(0.2f);
     // idle wraps to 0.1 s (x 0.05), walk at 0.2 s (x 0.2), blend 0.2.
     EXPECT_NEAR(jointX(m_animator), 0.08f, 1e-4f);
+}
+
+// Starting in a state whose clip is missing would run the machine while the
+// animator plays nothing (C-392).
+TEST_F(StateMachineTest, StartWithAMissingClipDoesNotStart)
+{
+    AnimationStateMachine sm;
+    AnimState lost;
+    lost.name = "lost";
+    lost.clipIndex = 7;
+    lost.playbackSpeed = 3.0f;
+    sm.addState(lost);
+
+    sm.start(m_animator);
+
+    EXPECT_FALSE(sm.isRunning());
+    EXPECT_FALSE(m_animator.isPlaying());
+    EXPECT_FLOAT_EQ(m_animator.getSpeed(), 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// Exit time of a looping clip (3D_E-1448)
+// ---------------------------------------------------------------------------
+
+/// The chain the Inspector's "Add state" builds: each clip plays through, then
+/// the next one starts.
+static AnimationStateMachine makeLoopingChain(int stateCount)
+{
+    AnimationStateMachine sm;
+    for (int i = 0; i < stateCount; ++i)
+    {
+        sm.addState({"state " + std::to_string(i), i, 1.0f, true});
+        if (i > 0)
+        {
+            AnimTransition next;
+            next.fromState = i - 1;
+            next.toState = i;
+            next.exitTime = 1.0f;
+            sm.addTransition(next);
+        }
+    }
+    return sm;
+}
+
+TEST_F(StateMachineTest, LoopingStatesMoveOnAfterOnePass_1448)
+{
+    AnimationStateMachine sm = makeLoopingChain(3);
+    sm.start(m_animator);
+    const auto step = [&](float dt)
+    {
+        m_animator.update(dt);
+        sm.update(m_animator, dt);
+        return sm.getCurrentStateIndex();
+    };
+    for (int i = 0; i < 6; ++i)
+    {
+        EXPECT_EQ(step(0.3f), 0) << "the clip lasts 2 s; step " << i;
+    }
+    EXPECT_EQ(step(0.3f), 1);
+    // The next state counts from its own start.
+    EXPECT_EQ(step(0.5f), 1);
+    EXPECT_EQ(step(0.6f), 2);
+}
+
+TEST_F(StateMachineTest, AFrameLongerThanTheClipMovesOn_1448)
+{
+    AnimationStateMachine sm = makeLoopingChain(2);
+    sm.start(m_animator);
+    m_animator.update(5.0f);
+    sm.update(m_animator, 5.0f);
+    EXPECT_EQ(sm.getCurrentStateIndex(), 1);
+}
+
+TEST_F(StateMachineTest, AClipWithoutLengthMovesOn_1448)
+{
+    SkeletonAnimator animator;
+    animator.setSkeleton(m_skel);
+    animator.addClip(makeClip("pose", 0.0f));
+    animator.addClip(m_walk);
+    AnimationStateMachine sm = makeLoopingChain(2);
+    sm.start(animator);
+    animator.update(0.1f);
+    sm.update(animator, 0.1f);
+    EXPECT_EQ(sm.getCurrentStateIndex(), 1);
 }

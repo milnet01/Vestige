@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <iterator>
 #include <utility>
 
 namespace Vestige
@@ -22,6 +24,127 @@ SkeletonAnimator::SkeletonAnimator() = default;
 SkeletonAnimator::~SkeletonAnimator() = default;
 
 // ---------------------------------------------------------------------------
+// Morph weights
+// ---------------------------------------------------------------------------
+
+/// Floats a WEIGHTS channel packs per key and morph target: a cubic key holds
+/// an in-tangent, the value and an out-tangent; any other key only the value.
+static size_t weightElementsPerKey(const AnimationChannel& channel)
+{
+    return channel.interpolation == AnimInterpolation::CUBICSPLINE ? 3 : 1;
+}
+
+/// How many morph targets a WEIGHTS channel drives.
+static size_t countMorphTargets(const AnimationChannel& channel)
+{
+    const size_t keys = channel.timestamps.size() * weightElementsPerKey(channel);
+    return keys == 0 ? 0 : channel.values.size() / keys;
+}
+
+/// @brief Writes a WEIGHTS channel's value at `time` into the first
+///        `targetCount` of `weights`, which must hold that many.
+static void sampleMorphWeights(const AnimationChannel& channel, float time,
+                               size_t targetCount, std::vector<float>& weights)
+{
+    constexpr size_t IN_TANGENT = 0;
+    constexpr size_t VALUE = 1;
+    constexpr size_t OUT_TANGENT = 2;
+    const size_t elementsPerKey = weightElementsPerKey(channel);
+    const bool cubic = elementsPerKey > 1;
+    const auto at = [&](size_t key, size_t element, size_t target)
+    {
+        const size_t slot = cubic ? key * elementsPerKey + element : key;
+        return channel.values[slot * targetCount + target];
+    };
+
+    // The last key at or before the time, and the one after it. Outside the
+    // keys both ends hold.
+    const auto& times = channel.timestamps;
+    const auto next = std::upper_bound(times.begin(), times.end(), time);
+    const size_t k = next == times.begin()
+        ? 0 : static_cast<size_t>(std::distance(times.begin(), next)) - 1;
+    const size_t k1 = std::min(k + 1, times.size() - 1);
+
+    if (channel.interpolation == AnimInterpolation::STEP || k == k1)
+    {
+        for (size_t m = 0; m < targetCount; ++m)
+        {
+            weights[m] = at(k, VALUE, m);
+        }
+        return;
+    }
+
+    const float dt = times[k1] - times[k];
+    const float alpha = dt > 0.0f ? glm::clamp((time - times[k]) / dt, 0.0f, 1.0f) : 0.0f;
+    if (!cubic)
+    {
+        for (size_t m = 0; m < targetCount; ++m)
+        {
+            weights[m] = glm::mix(at(k, VALUE, m), at(k1, VALUE, m), alpha);
+        }
+        return;
+    }
+
+    // Cubic Hermite spline (glTF 2.0 Appendix C).
+    const float a2 = alpha * alpha;
+    const float a3 = a2 * alpha;
+    const float h00 = 2.0f * a3 - 3.0f * a2 + 1.0f;
+    const float h10 = a3 - 2.0f * a2 + alpha;
+    const float h01 = -2.0f * a3 + 3.0f * a2;
+    const float h11 = a3 - a2;
+    for (size_t m = 0; m < targetCount; ++m)
+    {
+        weights[m] = h00 * at(k, VALUE, m) + h10 * dt * at(k, OUT_TANGENT, m)
+                   + h01 * at(k1, VALUE, m) + h11 * dt * at(k1, IN_TANGENT, m);
+    }
+}
+
+void SkeletonAnimator::noteClipDrivesWeights(const AnimationChannel& channel, size_t targetCount)
+{
+    if (m_clipMorphRest.size() < targetCount)
+    {
+        m_clipMorphRest.resize(targetCount, 0.0f);
+    }
+    for (size_t m = 0; m < targetCount; ++m)
+    {
+        m_clipMorphRest[m] = m < channel.restWeights.size() ? channel.restWeights[m] : 0.0f;
+    }
+    if (m_morphWeights.size() < targetCount)
+    {
+        const auto from = m_clipMorphRest.begin()
+            + static_cast<std::ptrdiff_t>(m_morphWeights.size());
+        m_morphWeights.insert(m_morphWeights.end(), from,
+                              m_clipMorphRest.begin() + static_cast<std::ptrdiff_t>(targetCount));
+    }
+    // The renderer reads as many previous weights as current ones, and update()
+    // has already taken this frame's previous ones.
+    for (size_t m = m_prevMorphWeights.size(); m < m_morphWeights.size(); ++m)
+    {
+        m_prevMorphWeights.push_back(m_morphWeights[m]);
+    }
+}
+
+void SkeletonAnimator::restClipDrivenWeights()
+{
+    const size_t count = std::min(m_clipMorphRest.size(), m_morphWeights.size());
+    std::copy_n(m_clipMorphRest.begin(), count, m_morphWeights.begin());
+    if (!m_crossfading)
+    {
+        // The clip sampled next names its own again. A weight no clip drives
+        // is left to whoever sets it.
+        m_clipMorphRest.clear();
+    }
+}
+
+int SkeletonAnimator::sampleActiveClip(float deltaTime)
+{
+    restClipDrivenWeights();
+    return advanceAndSample(m_activeClipIndex, m_currentTime, deltaTime, m_speed, m_looping,
+                            m_localTranslations, m_localRotations, m_localScales,
+                            m_morphWeights);
+}
+
+// ---------------------------------------------------------------------------
 // advanceAndSample — advance a clip's playback time and sample all channels
 // ---------------------------------------------------------------------------
 int SkeletonAnimator::advanceAndSample(
@@ -29,7 +152,8 @@ int SkeletonAnimator::advanceAndSample(
     float speed, bool looping,
     std::vector<glm::vec3>& translations,
     std::vector<glm::quat>& rotations,
-    std::vector<glm::vec3>& scales)
+    std::vector<glm::vec3>& scales,
+    std::vector<float>& morphWeights)
 {
     if (clipIndex < 0 || clipIndex >= static_cast<int>(m_clips.size()))
     {
@@ -37,7 +161,7 @@ int SkeletonAnimator::advanceAndSample(
     }
 
     const auto& clip = m_clips[static_cast<size_t>(clipIndex)];
-    if (!clip || clip->getDuration() <= 0.0f)
+    if (!clip)
     {
         return 0;
     }
@@ -46,7 +170,11 @@ int SkeletonAnimator::advanceAndSample(
     time += deltaTime * speed;
     int wraps = 0;
 
-    if (looping)
+    if (clip->getDuration() <= 0.0f)
+    {
+        time = 0.0f;  // A single-key clip is a still pose.
+    }
+    else if (looping)
     {
         // Clamped before the int conversion; a huge time step would overflow it.
         constexpr float MAX_WRAPS = 1024.0f;
@@ -106,96 +234,17 @@ int SkeletonAnimator::advanceAndSample(
             break;
         case AnimTargetPath::WEIGHTS:
         {
-            // Morph target weight animation: values are packed as N floats per keyframe
-            // where N = number of morph targets (3N for CUBICSPLINE: N in-tangents,
-            // N values, N out-tangents). The jointIndex is -1 for WEIGHTS channels.
-            if (channel.timestamps.empty() || channel.values.empty())
+            const size_t targetCount = countMorphTargets(channel);
+            if (targetCount == 0)
             {
                 break;
             }
-            const bool cubic = (channel.interpolation == AnimInterpolation::CUBICSPLINE);
-            const size_t elementsPerKey = cubic ? 3 : 1;
-            size_t keyCount = channel.timestamps.size();
-            size_t totalValues = channel.values.size();
-            int morphCount = static_cast<int>(totalValues / (keyCount * elementsPerKey));
-            if (morphCount <= 0)
+            noteClipDrivesWeights(channel, targetCount);
+            if (morphWeights.size() < targetCount)
             {
-                break;
+                morphWeights.resize(targetCount, 0.0f);
             }
-            const size_t n = static_cast<size_t>(morphCount);
-            // element: 0 = in-tangent, 1 = value, 2 = out-tangent (cubic only)
-            auto at = [&](size_t key, size_t element, size_t m)
-            {
-                return cubic ? channel.values[(key * 3 + element) * n + m]
-                             : channel.values[key * n + m];
-            };
-
-            // Resize morph weights if needed
-            if (m_morphWeights.size() < static_cast<size_t>(morphCount))
-            {
-                m_morphWeights.resize(static_cast<size_t>(morphCount), 0.0f);
-                // The renderer reads as many previous weights as current ones,
-                // and update() has already taken this frame's previous ones.
-                m_prevMorphWeights.resize(static_cast<size_t>(morphCount), 0.0f);
-            }
-
-            // Find keyframe pair for interpolation
-            size_t k = 0;
-            for (size_t t = 0; t + 1 < keyCount; ++t)
-            {
-                if (time < channel.timestamps[t + 1])
-                {
-                    k = t;
-                    break;
-                }
-                k = t;
-            }
-            if (time >= channel.timestamps[keyCount - 1])
-            {
-                k = keyCount - 1;  // At or past the end: hold the last key.
-            }
-            size_t k1 = std::min(k + 1, keyCount - 1);
-
-            if (channel.interpolation == AnimInterpolation::STEP || k == k1)
-            {
-                for (size_t m = 0; m < n; ++m)
-                {
-                    m_morphWeights[m] = at(k, 1, m);
-                }
-            }
-            else
-            {
-                float t0 = channel.timestamps[k];
-                float t1 = channel.timestamps[k1];
-                float alpha = (t1 > t0) ? (time - t0) / (t1 - t0) : 0.0f;
-                alpha = glm::clamp(alpha, 0.0f, 1.0f);
-
-                if (cubic)
-                {
-                    // Cubic Hermite spline (glTF 2.0 Appendix C).
-                    const float dt = t1 - t0;
-                    const float a2 = alpha * alpha;
-                    const float a3 = a2 * alpha;
-                    const float h00 = 2.0f * a3 - 3.0f * a2 + 1.0f;
-                    const float h10 = a3 - 2.0f * a2 + alpha;
-                    const float h01 = -2.0f * a3 + 3.0f * a2;
-                    const float h11 = a3 - a2;
-                    for (size_t m = 0; m < n; ++m)
-                    {
-                        m_morphWeights[m] = h00 * at(k, 1, m)
-                                          + h10 * dt * at(k, 2, m)
-                                          + h01 * at(k1, 1, m)
-                                          + h11 * dt * at(k1, 0, m);
-                    }
-                }
-                else
-                {
-                    for (size_t m = 0; m < n; ++m)
-                    {
-                        m_morphWeights[m] = glm::mix(at(k, 0, m), at(k1, 0, m), alpha);
-                    }
-                }
-            }
+            sampleMorphWeights(channel, time, targetCount, morphWeights);
             break;
         }
         }
@@ -241,15 +290,11 @@ void SkeletonAnimator::update(float deltaTime)
         int sourceWraps = advanceAndSample(m_sourceClipIndex, m_sourceTime, deltaTime,
                                            m_sourceSpeed, m_sourceLooping,
                                            m_sourceTranslations, m_sourceRotations,
-                                           m_sourceScales);
-        // A frozen source leaves last frame's blended weights here, which is its pose.
-        m_sourceMorphWeights = m_morphWeights;
+                                           m_sourceScales, m_sourceMorphWeights);
 
         // Sample target (incoming) clip into primary buffers
-        int targetWraps = advanceAndSample(m_activeClipIndex, m_currentTime, deltaTime,
-                                           m_speed, m_looping,
-                                           m_localTranslations, m_localRotations,
-                                           m_localScales);
+        int targetWraps = sampleActiveClip(deltaTime);
+        m_passedClipEnd = m_passedClipEnd || targetWraps > 0;
         addRootWrapTravel(m_sourceClipIndex, sourceWraps, 1.0f - blendFactor,
                           wrapOffset, wrapTurn);
         addRootWrapTravel(m_activeClipIndex, targetWraps, blendFactor,
@@ -269,12 +314,13 @@ void SkeletonAnimator::update(float deltaTime)
                 m_sourceScales[idx], m_localScales[idx], blendFactor);
         }
 
-        // Blend morph weights the same way. A weight the source has no value
-        // for keeps the target's.
-        const size_t morphCount = std::min(m_sourceMorphWeights.size(), m_morphWeights.size());
-        for (size_t m = 0; m < morphCount; ++m)
+        // Blend the morph weights a clip drives the same way. One the source
+        // has no value for was at rest.
+        for (size_t m = 0; m < m_clipMorphRest.size(); ++m)
         {
-            m_morphWeights[m] = glm::mix(m_sourceMorphWeights[m], m_morphWeights[m], blendFactor);
+            const float source = m < m_sourceMorphWeights.size() ? m_sourceMorphWeights[m]
+                                                                 : m_clipMorphRest[m];
+            m_morphWeights[m] = glm::mix(source, m_morphWeights[m], blendFactor);
         }
 
         // Crossfade complete?
@@ -287,9 +333,8 @@ void SkeletonAnimator::update(float deltaTime)
     else
     {
         // Single clip playback
-        int wraps = advanceAndSample(m_activeClipIndex, m_currentTime, deltaTime,
-                                     m_speed, m_looping,
-                                     m_localTranslations, m_localRotations, m_localScales);
+        int wraps = sampleActiveClip(deltaTime);
+        m_passedClipEnd = m_passedClipEnd || wraps > 0;
         addRootWrapTravel(m_activeClipIndex, wraps, 1.0f, wrapOffset, wrapTurn);
         notePassedEvents(timeBefore, m_currentTime, deltaTime * m_speed, wraps);
 
@@ -501,6 +546,7 @@ void SkeletonAnimator::applyPose()
     if (m_activeClipIndex < 0)
     {
         // No clip: the mesh as modelled, as an animator never updated shows it.
+        restClipDrivenWeights();
         std::fill(m_boneMatrices.begin(), m_boneMatrices.end(), glm::mat4(1.0f));
         return;
     }
@@ -509,8 +555,7 @@ void SkeletonAnimator::applyPose()
 
 void SkeletonAnimator::sampleHeldPose()
 {
-    advanceAndSample(m_activeClipIndex, m_currentTime, 0.0f, m_speed, m_looping,
-                     m_localTranslations, m_localRotations, m_localScales);
+    sampleActiveClip(0.0f);
     // As update() shows it, root motion taken out; the next update() starts
     // its own baseline.
     m_rootMotionInitialized = false;
@@ -520,7 +565,7 @@ void SkeletonAnimator::sampleHeldPose()
 }
 
 // ---------------------------------------------------------------------------
-// extractRootMotion
+// Root motion: loop travel and extraction
 // ---------------------------------------------------------------------------
 void SkeletonAnimator::addRootWrapTravel(int clipIndex, int wraps, float weight,
                                          glm::vec3& offset, glm::quat& turn) const
@@ -797,6 +842,7 @@ void SkeletonAnimator::setPlayback(const AnimatorPlayback& playback)
     // list again.
     m_morphWeights.clear();
     m_prevMorphWeights.clear();
+    m_clipMorphRest.clear();
     resumePlayback(playback);
 }
 
@@ -820,6 +866,7 @@ void SkeletonAnimator::resumePlayback(const AnimatorPlayback& playback)
         {
             m_activeClipIndex = index;
             m_currentTime = playback.time;
+            m_passedClipEnd = false;
             m_playing = playback.playing;
         }
     }
@@ -907,6 +954,7 @@ void SkeletonAnimator::playIndex(int index)
     m_missingClip.reset();
     m_activeClipIndex = index;
     m_currentTime = 0.0f;
+    m_passedClipEnd = false;
     m_playing = true;
     m_paused = false;
     m_crossfading = false;
@@ -919,6 +967,7 @@ void SkeletonAnimator::stop()
     m_missingClip.reset();
     m_playing = false;
     m_currentTime = 0.0f;
+    m_passedClipEnd = false;
     m_activeClipIndex = -1;
     m_crossfading = false;
     m_rootMotionInitialized = false;
@@ -967,6 +1016,7 @@ float SkeletonAnimator::getCurrentTime() const
 void SkeletonAnimator::setCurrentTime(float time)
 {
     m_currentTime = time;
+    m_passedClipEnd = false;
     m_rootMotionInitialized = false;
 }
 
@@ -1004,15 +1054,17 @@ void SkeletonAnimator::crossfadeToIndex(int index, float duration)
         return;
     }
 
-    if (m_crossfading)
+    // The weights the outgoing clip does not drive are blended from here too.
+    m_sourceMorphWeights = m_morphWeights;
+    if (m_crossfading || (m_activeClipIndex >= 0 && !m_playing))
     {
-        // Already crossfading: snapshot the current blended pose as new source
+        // Mid-fade, or a clip that has ended: fade from the pose that shows
         m_sourceTranslations = m_localTranslations;
         m_sourceRotations = m_localRotations;
         m_sourceScales = m_localScales;
         m_sourceClipIndex = -1;  // Frozen pose
     }
-    else if (m_activeClipIndex >= 0 && m_playing)
+    else if (m_activeClipIndex >= 0)
     {
         // Normal: current clip becomes source
         m_sourceTranslations = m_localTranslations;
@@ -1032,6 +1084,7 @@ void SkeletonAnimator::crossfadeToIndex(int index, float duration)
 
     m_activeClipIndex = index;
     m_currentTime = 0.0f;
+    m_passedClipEnd = false;
     m_crossfading = true;
     m_crossfadeTime = 0.0f;
     m_crossfadeDuration = duration;

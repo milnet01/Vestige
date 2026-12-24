@@ -98,7 +98,10 @@ public:
             (b1.GetPointVelocity(worldPoint) - gravityFactor(b1) * m_gravityStep).Dot(normal);
         const float      towards1 =
             -(b2.GetPointVelocity(worldPoint) - gravityFactor(b2) * m_gravityStep).Dot(normal);
-        const float      approachSpeed = std::max(0.0f, towards2 + towards1);
+        // A sensor is passed through: nothing is hit, however fast.
+        const bool       isTrigger = b1.IsSensor() || b2.IsSensor();
+        const float      approachSpeed =
+            isTrigger ? 0.0f : std::max(0.0f, towards2 + towards1);
 
         const std::uint64_t ud1 = b1.GetUserData();
         const std::uint64_t ud2 = b2.GetUserData();
@@ -121,10 +124,11 @@ public:
         pc.ownSpeedB = std::clamp(towards1, 0.0f, approachSpeed);
         pc.matA = unpackMaterial(ud1);
         pc.matB = unpackMaterial(ud2);
+        pc.isTrigger = isTrigger;
         pc.phase = PendingContact::Phase::Enter;
 
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_pairCache[key] = PairInfo{eA, eB};  // remember the pair for the Exit.
+        m_pairCache[key] = PairInfo{eA, eB, isTrigger};  // remember the pair for the Exit.
         m_pending.push_back(pc);
     }
 
@@ -143,6 +147,7 @@ public:
         PendingContact pc;
         pc.entityA = it->second.entityA;
         pc.entityB = it->second.entityB;
+        pc.isTrigger = it->second.isTrigger;
         pc.phase = PendingContact::Phase::Exit;
         m_pending.push_back(pc);
         m_pairCache.erase(it);
@@ -167,6 +172,7 @@ private:
     {
         EntityId entityA = 0;
         EntityId entityB = 0;
+        bool     isTrigger = false;
     };
 
     JPH::Vec3 m_gravityStep = JPH::Vec3::sZero();  ///< Written between steps only.

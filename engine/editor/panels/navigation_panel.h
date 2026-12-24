@@ -19,7 +19,8 @@ class Scene;
 /// @brief Editor panel for navmesh bake controls + polygon visualisation.
 ///
 /// Drives `NavigationSystem` from the editor: exposes Recast build params,
-/// fires `bakeNavMesh()` on demand, reports last-bake stats, and toggles
+/// starts a background bake on demand, shows its progress and the navmesh's
+/// stats, and toggles
 /// a debug overlay drawn by the engine's render pass.
 class NavigationPanel : public IPanel
 {
@@ -50,11 +51,6 @@ private:
     bool m_open = false;
     bool m_visualize = false;
     NavMeshBuildConfig m_config;
-
-    // Last-bake telemetry (populated after a successful bake).
-    bool m_haveLastBakeStats = false;
-    int m_lastPolyCount = 0;
-    float m_lastBuildTimeMs = 0.0f;
 
     // Overlay rendering parameters.
     glm::vec3 m_overlayColor = glm::vec3(0.20f, 0.85f, 1.00f);  ///< Cyan

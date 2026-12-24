@@ -5,7 +5,9 @@
 /// @brief Domain system for navmesh pathfinding and navigation.
 #pragma once
 
+#include "core/event_bus.h"
 #include "core/i_system.h"
+#include "navigation/nav_mesh_bake_job.h"
 #include "navigation/nav_mesh_builder.h"
 #include "navigation/nav_mesh_query.h"
 #include "navigation/nav_mesh_config.h"
@@ -18,8 +20,8 @@ namespace Vestige
 /// @brief Manages navigation mesh generation and pathfinding queries.
 ///
 /// Owns the NavMeshBuilder (Recast) and NavMeshQuery (Detour) subsystems.
-/// Navmesh is baked on demand from the editor (not at startup). Agents
-/// with NavAgentComponent follow paths computed by the system.
+/// Navmesh is baked on demand from the editor (not at startup). It answers
+/// path queries only: nothing moves an entity with a NavAgentComponent yet.
 class NavigationSystem : public ISystem
 {
 public:
@@ -38,7 +40,29 @@ public:
 
     // -- Editor-facing API --
 
-    /// @brief Bakes a navmesh from all static geometry in the current scene.
+    /// @brief Starts baking a navmesh from the meshes of @a scene on a worker.
+    ///        Their geometry is read back here; update() installs the result.
+    ///        The navmesh in use stays until then, and when the bake fails.
+    ///        Leaving @a scene cancels the bake.
+    /// @return False, starting nothing, while a bake runs or when the scene
+    ///         has no geometry.
+    bool startBakeNavMesh(Scene& scene, const NavMeshBuildConfig& config = {});
+
+    /// @brief True while a bake runs that nobody has cancelled.
+    bool isBakingNavMesh() const { return m_bakeJob.isBaking(); }
+
+    /// @brief Steps the running bake has finished, of
+    ///        NavMeshBuildProgress::STEP_COUNT.
+    int bakeStepsDone() const { return m_bakeJob.stepsDone(); }
+
+    /// @brief Drops the running bake; the navmesh in use stays.
+    void cancelBakeNavMesh() { m_bakeJob.cancel(); }
+
+    /// @brief True when the last startBakeNavMesh() gave no navmesh.
+    bool hasBakeFailed() const { return m_bakeFailed; }
+
+    /// @brief Bakes a navmesh from the meshes of @a scene and waits for it.
+    ///        Cancels a bake that startBakeNavMesh() left running.
     /// @param scene The scene to bake from.
     /// @param config Build parameters (optional, uses defaults).
     /// @return True if bake succeeded.
@@ -62,7 +86,15 @@ private:
     static inline const std::string m_name = "Navigation";
     NavMeshBuilder m_builder;
     NavMeshQuery m_query;
+    NavMeshBakeJob m_bakeJob;
+    const Scene* m_bakeScene = nullptr;  ///< Only compared; it may be gone.
+    bool m_bakeFailed = false;
+    SubscriptionId m_sceneUnloadedSub = 0;
     Engine* m_engine = nullptr;
+
+    /// @brief Installs a finished build, points the query at it and tells the
+    ///        engine.
+    bool install(NavMeshBuildResult result);
 };
 
 } // namespace Vestige

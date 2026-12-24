@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// @file impact_audio_system.cpp
-/// @brief AX4 S7 — object-collision impact emission implementation.
+/// @brief AX4 S7 — object-collision impact emission implementation. The §
+///        marks are sections of docs/phases/phase_10_procedural_audio_design.md.
 #include "systems/impact_audio_system.h"
 
 #include "audio/audio_engine.h"
@@ -11,6 +12,8 @@
 #include "core/system_registry.h"
 #include "physics/collision_event.h"
 #include "systems/audio_system.h"
+
+#include <algorithm>
 
 namespace Vestige
 {
@@ -66,6 +69,14 @@ ImpactDecision decideImpact(const CollisionEvent& event, bool emitUntaggedCollis
     return {true, harderMaterial(event.matA, event.matB)};
 }
 
+void keepLoudestImpacts(std::vector<PendingImpact>& impacts, std::size_t maxCount)
+{
+    std::stable_sort(impacts.begin(), impacts.end(),
+                     [](const PendingImpact& a, const PendingImpact& b)
+                     { return a.loudness > b.loudness; });
+    impacts.resize(std::min(impacts.size(), maxCount));
+}
+
 bool ImpactAudioSystem::initialize(Engine& engine)
 {
     if (AudioSystem* audioSys = engine.getSystemRegistry().getSystem<AudioSystem>())
@@ -89,6 +100,18 @@ void ImpactAudioSystem::shutdown()
     m_subId = 0;
     m_bus = nullptr;
     m_audio = nullptr;
+    m_pending.clear();
+}
+
+void ImpactAudioSystem::update(float /*deltaTime*/)
+{
+    keepLoudestImpacts(m_pending, kMaxImpactsPerFrame);
+    for (const PendingImpact& impact : m_pending)
+    {
+        m_audio->playSynth(impact.material, impact.approachSpeed, impact.point,
+                           kImpactEnvelopeScale);
+    }
+    m_pending.clear();
 }
 
 void ImpactAudioSystem::onCollision(const CollisionEvent& event)
@@ -103,10 +126,8 @@ void ImpactAudioSystem::onCollision(const CollisionEvent& event)
     {
         return;
     }
-    // Runs inside the synchronous EventBus dispatch on the main thread (S3
-    // drains + publishes after the physics step) — a plain positional one-shot.
-    m_audio->playSynth(decision.material, event.approachSpeed, event.point,
-                       kImpactEnvelopeScale);
+    m_pending.push_back({decision.material, event.approachSpeed, event.point,
+                         m_audio->synthLoudnessAt(event.approachSpeed, event.point)});
 }
 
 } // namespace Vestige

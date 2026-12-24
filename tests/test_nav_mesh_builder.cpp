@@ -19,9 +19,11 @@
 
 #include <DetourAlloc.h>
 #include <DetourNavMesh.h>
+#include <glad/gl.h>
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -118,4 +120,80 @@ TEST_F(NavMeshBuilderTest, OverlayCacheRebuildsOnlyWhenTheMeshOrLiftChanges)
     ASSERT_TRUE(builder.buildFromScene(scene));
     EXPECT_EQ(cache.segments(builder, 0.2f).size(), edgeCount);
     EXPECT_EQ(cache.getRebuildCount(), 4);
+}
+
+/// A flat square floor of 20 m at @a position.
+static Entity* addFloor(Scene& scene, const std::shared_ptr<Mesh>& mesh, const glm::vec3& position)
+{
+    Entity* floor = scene.createEntity("Floor");
+    floor->transform.position = position;
+    floor->addComponent<MeshRenderer>()->setMesh(mesh);
+    return floor;
+}
+
+TEST_F(NavMeshBuilderTest, ExtractPolygonEdgesAppendsRatherThanClears)
+{
+    Scene scene;
+    addFloor(scene, std::make_shared<Mesh>(Mesh::createPlane(10.0f)), glm::vec3(0.0f));
+    NavMeshBuilder builder;
+    ASSERT_TRUE(builder.buildFromScene(scene));
+
+    std::vector<glm::vec3> segments = {glm::vec3(1.0f), glm::vec3(2.0f)};
+    builder.extractPolygonEdges(segments);
+    ASSERT_GT(segments.size(), 2u);
+    EXPECT_EQ(segments[0], glm::vec3(1.0f));
+    EXPECT_EQ(segments[1], glm::vec3(2.0f));
+}
+
+// Reading a mesh back waits for the GPU, so entities that share one must not
+// each read it (C-625). Each still stands where it is.
+TEST_F(NavMeshBuilderTest, ASharedMeshIsReadOnce)
+{
+    Scene scene;
+    const auto mesh = std::make_shared<Mesh>(Mesh::createPlane(10.0f));
+    addFloor(scene, mesh, glm::vec3(0.0f));
+    addFloor(scene, mesh, glm::vec3(20.0f, 0.0f, 0.0f));
+    scene.update(0.0f);
+
+    const NavMeshGeometry geometry = collectNavMeshGeometry(scene);
+    EXPECT_EQ(geometry.meshes.size(), 1u);
+    ASSERT_EQ(geometry.instances.size(), 2u);
+
+    NavMeshBuilder builder;
+    ASSERT_TRUE(builder.install(buildNavMesh(geometry, {})));
+    std::vector<glm::vec3> edges;
+    builder.extractPolygonEdges(edges);
+    float farthest = 0.0f;
+    for (const glm::vec3& p : edges)
+    {
+        farthest = std::max(farthest, p.x);
+    }
+    EXPECT_GT(farthest, 28.0f) << "the second floor is missing";
+}
+
+// The bake runs between frames of a renderer that keeps its own bindings
+// (C-654).
+TEST_F(NavMeshBuilderTest, ReadingMeshesKeepsTheGlBindings)
+{
+    Scene scene;
+    addFloor(scene, std::make_shared<Mesh>(Mesh::createPlane(10.0f)), glm::vec3(0.0f));
+    GLuint vao = 0;
+    GLuint vbo = 0;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+
+    collectNavMeshGeometry(scene);
+
+    GLint boundVao = 0;
+    GLint boundVbo = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &boundVao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &boundVbo);
+    EXPECT_EQ(static_cast<GLuint>(boundVao), vao);
+    EXPECT_EQ(static_cast<GLuint>(boundVbo), vbo);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glDeleteVertexArrays(1, &vao);
+    glDeleteBuffers(1, &vbo);
 }

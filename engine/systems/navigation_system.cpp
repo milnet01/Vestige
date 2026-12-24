@@ -8,18 +8,36 @@
 #include "core/logger.h"
 #include "core/system_events.h"
 
+#include <optional>
+#include <utility>
+
 namespace Vestige
 {
 
 bool NavigationSystem::initialize(Engine& engine)
 {
     m_engine = &engine;
+    // onSceneUnload() cannot tell leaving Play, which puts the same scene back,
+    // from a scene that goes away.
+    m_sceneUnloadedSub = engine.getEventBus().subscribe<SceneUnloadedEvent>(
+        [this](const SceneUnloadedEvent& event)
+        {
+            if (!event.restoring && event.scene == m_bakeScene)
+            {
+                m_bakeJob.cancel();
+            }
+        });
     Logger::info("[NavigationSystem] Initialized");
     return true;
 }
 
 void NavigationSystem::shutdown()
 {
+    m_bakeJob.cancel();
+    if (m_engine)
+    {
+        m_engine->getEventBus().unsubscribe(m_sceneUnloadedSub);
+    }
     m_query.shutdown();
     m_builder.clear();
     m_engine = nullptr;
@@ -28,7 +46,10 @@ void NavigationSystem::shutdown()
 
 void NavigationSystem::update(float /*deltaTime*/)
 {
-    // Future: advance NavAgentComponent entities along their paths
+    if (std::optional<NavMeshBuildResult> result = m_bakeJob.takeResult())
+    {
+        m_bakeFailed = !install(std::move(*result));
+    }
 }
 
 void NavigationSystem::drawDebug()
@@ -36,9 +57,32 @@ void NavigationSystem::drawDebug()
     // Future: render navmesh wireframe via DebugDraw
 }
 
+bool NavigationSystem::startBakeNavMesh(Scene& scene, const NavMeshBuildConfig& config)
+{
+    if (!m_engine || m_bakeJob.isActive())
+    {
+        return false;
+    }
+    NavMeshGeometry geometry = collectNavMeshGeometry(scene);
+    m_bakeFailed = geometry.instances.empty();
+    if (m_bakeFailed)
+    {
+        Logger::warning("[NavigationSystem] Nothing to bake: the scene has no meshes");
+        return false;
+    }
+    m_bakeScene = &scene;
+    return m_bakeJob.start(std::move(geometry), config, m_engine->getJobSystem());
+}
+
 bool NavigationSystem::bakeNavMesh(Scene& scene, const NavMeshBuildConfig& config)
 {
-    if (!m_builder.buildFromScene(scene, config))
+    m_bakeJob.cancel();
+    return install(buildNavMesh(collectNavMeshGeometry(scene), config));
+}
+
+bool NavigationSystem::install(NavMeshBuildResult result)
+{
+    if (!m_builder.install(std::move(result)))
     {
         return false;
     }

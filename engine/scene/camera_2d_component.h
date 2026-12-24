@@ -60,7 +60,8 @@ public:
     float smoothTimeSec = 0.2f;
 
     /// @brief Max speed the camera can move (world units / second).
-    /// Infinity by default — set a finite value for cinematic pacing.
+    /// Effectively unlimited by default (1e6) — set a lower value for
+    /// cinematic pacing.
     float maxSpeed = 1.0e6f;
 
     /// @brief When true, the computed position is clamped inside

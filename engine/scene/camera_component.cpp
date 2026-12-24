@@ -3,13 +3,40 @@
 
 /// @file camera_component.cpp
 /// @brief Camera component implementation.
+#define GLM_ENABLE_EXPERIMENTAL
 #include "scene/camera_component.h"
+#include "physics/rigid_body.h"
 #include "scene/entity.h"
 
+#include <glm/gtx/euler_angles.hpp>
+
+#include <algorithm>
 #include <cmath>
 
 namespace Vestige
 {
+
+namespace
+{
+
+/// @brief Turns @p camera to look along @p forward. An entity looks along its
+///        own -Z, while a Camera with yaw 0 looks along +X, so the angles come
+///        from the world direction and not from the entity's rotation.
+/// @param up The entity's up direction: it gives the heading when @p forward is
+///        straight up or down.
+void aimCamera(Camera& camera, const glm::vec3& forward, const glm::vec3& up)
+{
+    constexpr float MIN_LEVEL_LENGTH = 1e-4f;
+    glm::vec3 heading = forward;
+    if (std::hypot(forward.x, forward.z) < MIN_LEVEL_LENGTH)
+    {
+        heading = (forward.y > 0.0f) ? -up : up;
+    }
+    camera.setYaw(glm::degrees(std::atan2(heading.z, heading.x)));
+    camera.setPitch(glm::degrees(std::asin(std::clamp(forward.y, -1.0f, 1.0f))));
+}
+
+} // namespace
 
 CameraComponent::CameraComponent()
     : m_camera(glm::vec3(0.0f), DEFAULT_YAW, DEFAULT_PITCH)
@@ -76,17 +103,7 @@ glm::mat4 CameraComponent::getProjectionMatrix(float aspectRatio) const
         return ortho;
     }
 
-    // Perspective: reverse-Z infinite far plane (matches Camera::getProjectionMatrix)
-    float fovRad = glm::radians(fov);
-    float f = 1.0f / std::tan(fovRad * 0.5f);
-
-    glm::mat4 proj(0.0f);
-    proj[0][0] = f / aspectRatio;
-    proj[1][1] = f;
-    proj[2][3] = -1.0f;
-    proj[3][2] = nearPlane;
-
-    return proj;
+    return reverseZInfinitePerspective(fov, aspectRatio, nearPlane);
 }
 
 glm::mat4 CameraComponent::getCullingProjectionMatrix(float aspectRatio) const
@@ -149,10 +166,7 @@ const Camera& CameraComponent::getCamera() const
         glm::vec3 pos = m_owner->getWorldPosition();
         m_camera.setPosition(pos);
 
-        // Derive yaw/pitch from entity rotation (entity uses degrees: x=pitch, y=yaw)
-        glm::vec3 rot = m_owner->transform.rotation;
-        m_camera.setYaw(rot.y);
-        m_camera.setPitch(rot.x);
+        aimCamera(m_camera, getForward(), getUp());
 
         m_cameraDirty = false;
     }
@@ -168,10 +182,28 @@ void CameraComponent::syncFromCamera(const Camera& camera)
 
     if (m_owner)
     {
-        m_owner->transform.position = camera.getPosition();
-        m_owner->transform.rotation.x = camera.getPitch();
-        m_owner->transform.rotation.y = camera.getYaw();
-        m_owner->transform.rotation.z = 0.0f;
+        // The view matrix's rotation is the inverse of the camera's own.
+        glm::mat4 rotation(glm::transpose(glm::mat3(camera.getViewMatrix())));
+        glm::vec3 position = camera.getPosition();
+
+        // The transform is local, so take the parent's pose out. A parent
+        // squashed flat has no inverse: leave its pose in.
+        const Entity* parent = m_owner->getParent();
+        if (parent)
+        {
+            const glm::mat4 parentWorld = parent->getWorldMatrix();
+            if (std::abs(glm::determinant(glm::mat3(parentWorld))) > 1e-12f)
+            {
+                rotation = glm::mat4_cast(glm::inverse(worldRotationOf(parentWorld))) * rotation;
+                position = glm::vec3(glm::inverse(parentWorld) * glm::vec4(position, 1.0f));
+            }
+        }
+
+        // Transform::rotation is Euler degrees applied X, then Y, then Z.
+        glm::vec3 xyz(0.0f);
+        glm::extractEulerAngleXYZ(rotation, xyz.x, xyz.y, xyz.z);
+        m_owner->transform.position = position;
+        m_owner->transform.rotation = glm::degrees(xyz);
     }
 
     m_cameraDirty = true;
@@ -183,8 +215,7 @@ void CameraComponent::syncToCamera(Camera& camera) const
     if (m_owner)
     {
         camera.setPosition(m_owner->getWorldPosition());
-        camera.setYaw(m_owner->transform.rotation.y);
-        camera.setPitch(m_owner->transform.rotation.x);
+        aimCamera(camera, getForward(), getUp());
     }
 }
 

@@ -355,3 +355,115 @@ TEST(SceneDeferredMutation, ReplacementDropsSpawnsQueuedBeforeIt)
     }
     EXPECT_EQ(names, std::vector<std::string>{"NewSceneEntity"});
 }
+
+// ---------------------------------------------------------------------------
+// 3D_E-1123: an entity spawned and destroyed in one update. Its attach to the
+// tree is still queued, so it has no parent when the removal is asked for.
+// ---------------------------------------------------------------------------
+
+TEST(SceneDeferredMutation, SpawnThenDestroyInOneUpdateLeavesNothing_1123)
+{
+    Scene scene;
+    scene.createEntity("A");
+
+    uint32_t spawnedId = 0;
+    bool removed = false;
+    scene.forEachEntity([&](Entity&)
+    {
+        spawnedId = scene.createEntity("Spawned")->getId();
+        removed = scene.removeEntity(spawnedId);
+    });
+
+    EXPECT_TRUE(removed);
+    EXPECT_EQ(scene.findEntityById(spawnedId), nullptr);
+    EXPECT_EQ(scene.findEntity("Spawned"), nullptr);
+    EXPECT_EQ(scene.getRoot()->getChildren().size(), 1u);
+}
+
+TEST(SceneDeferredMutation, DestroyingAFreshDuplicateTakesItsChildren_1123)
+{
+    Scene scene;
+    Entity* original = scene.createEntity("Original");
+    scene.registerEntityRecursive(original->addChild(std::make_unique<Entity>("Child")));
+
+    scene.beginUpdate();
+    Entity* copy = scene.duplicateEntity(original->getId());
+    ASSERT_NE(copy, nullptr);
+    ASSERT_EQ(copy->getChildren().size(), 1u);
+    const uint32_t copyId = copy->getId();
+    const uint32_t copyChildId = copy->getChildren()[0]->getId();
+    EXPECT_TRUE(scene.removeEntity(copyId));
+    scene.endUpdate();
+
+    EXPECT_EQ(scene.findEntityById(copyId), nullptr);
+    EXPECT_EQ(scene.findEntityById(copyChildId), nullptr);
+    EXPECT_EQ(scene.getRoot()->getChildren().size(), 1u);
+    EXPECT_EQ(original->getChildren().size(), 1u);
+}
+
+// Parent and child queued together, in both orders, and each one twice.
+TEST(SceneDeferredMutation, ParentAndChildQueuedTogetherAreBothRemoved_1123)
+{
+    for (const bool childFirst : {true, false})
+    {
+        SCOPED_TRACE(childFirst ? "child first" : "parent first");
+        Scene scene;
+        Entity* parent = scene.createEntity("Parent");
+        Entity* child = parent->addChild(std::make_unique<Entity>("Child"));
+        scene.registerEntityRecursive(child);
+        const uint32_t parentId = parent->getId();
+        const uint32_t childId = child->getId();
+
+        scene.beginUpdate();
+        for (int i = 0; i < 2; ++i)
+        {
+            EXPECT_TRUE(scene.removeEntity(childFirst ? childId : parentId));
+            EXPECT_TRUE(scene.removeEntity(childFirst ? parentId : childId));
+        }
+        scene.endUpdate();
+
+        EXPECT_EQ(scene.findEntityById(parentId), nullptr);
+        EXPECT_EQ(scene.findEntityById(childId), nullptr);
+        EXPECT_TRUE(scene.getRoot()->getChildren().empty());
+    }
+}
+
+TEST(SceneDeferredMutation, RemovalInANestedUpdateWaitsForTheOuterOne_1123)
+{
+    Scene scene;
+    uint32_t spawnedId = 0;
+    {
+        Scene::ScopedUpdate outer(scene);
+        {
+            Scene::ScopedUpdate inner(scene);
+            spawnedId = scene.createEntity("Spawned")->getId();
+            EXPECT_TRUE(scene.removeEntity(spawnedId));
+        }
+        EXPECT_NE(scene.findEntityById(spawnedId), nullptr)
+            << "removed while the outer walk could still reach it";
+    }
+    EXPECT_EQ(scene.findEntityById(spawnedId), nullptr);
+}
+
+TEST(SceneDeferredMutation, RemovingAnUnknownIdOrTheRootReportsFalse_1123)
+{
+    Scene scene;
+    const uint32_t goneId = scene.createEntity("Gone")->getId();
+    ASSERT_TRUE(scene.removeEntity(goneId));
+
+    for (const bool updating : {false, true})
+    {
+        SCOPED_TRACE(updating ? "during an update" : "outside an update");
+        if (updating)
+        {
+            scene.beginUpdate();
+        }
+        EXPECT_FALSE(scene.removeEntity(goneId));
+        EXPECT_FALSE(scene.removeEntity(0));
+        EXPECT_FALSE(scene.removeEntity(scene.getRoot()->getId()));
+        if (updating)
+        {
+            scene.endUpdate();
+        }
+    }
+}

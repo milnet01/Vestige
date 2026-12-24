@@ -63,8 +63,11 @@ protected:
 
 TEST_F(SceneSerializerTest, ReadMetadataFromEmptyFile)
 {
-    // Non-existent file returns default metadata
-    SceneMetadata meta = SceneSerializer::readMetadata(m_testDir / "nonexistent.scene");
+    const fs::path path = m_testDir / "empty.scene";
+    std::ofstream(path).close();
+    ASSERT_EQ(fs::file_size(path), 0u);
+
+    SceneMetadata meta = SceneSerializer::readMetadata(path);
     EXPECT_EQ(meta.formatVersion, 0);
     EXPECT_TRUE(meta.name.empty());
 }
@@ -119,19 +122,10 @@ TEST(SceneSerializerEngineVersion, MatchesTheCMakeProjectVersion)
     EXPECT_EQ(version, m[1].str()) << "VERSION and CMakeLists.txt project(VERSION) disagree";
 }
 
-// Note: serializeToString and the full save/load round-trip require a
-// ResourceManager (GL context) and are exercised by integration tests
-// rather than this unit-test file.
-
 // ---------------------------------------------------------------------------
 // File structure validation
 // ---------------------------------------------------------------------------
 
-// Slice 18 Ts1 cleanup: renamed from `LoadRejectsMissingHeader` — the
-// body only exercises `readMetadata`, which is the standalone
-// header-parsing helper. `loadScene` itself needs GL and is exercised
-// at engine launch. Same `*ShapeReferenceDocument`/`*DoesNotReject`
-// naming precedent shipped with the Ed11 metadata pins.
 TEST_F(SceneSerializerTest, ReadMetadataReturnsZeroVersionForMissingHeader)
 {
     // Write a JSON file without the vestige_scene header
@@ -143,9 +137,6 @@ TEST_F(SceneSerializerTest, ReadMetadataReturnsZeroVersionForMissingHeader)
     out << j.dump(4);
     out.close();
 
-    Scene scene("Test");
-    // We need a ResourceManager for loadScene but can't create one without GPU.
-    // Just test that the metadata validation rejects this file.
     SceneMetadata meta = SceneSerializer::readMetadata(path);
     EXPECT_EQ(meta.formatVersion, 0);  // Missing header → version 0
 }
@@ -153,8 +144,7 @@ TEST_F(SceneSerializerTest, ReadMetadataReturnsZeroVersionForMissingHeader)
 TEST_F(SceneSerializerTest, ReadMetadataEchoesRawFormatVersion)
 {
     // readMetadata() is a thin parser; it does not gate on format version.
-    // The actual rejection of a future format happens later in loadScene
-    // (which requires a GL context and is covered by integration tests).
+    // loadScene rejects a future format (RejectedLoadPublishesNothing_INV7).
     nlohmann::json j;
     j["vestige_scene"]["format_version"] = 999;
     j["vestige_scene"]["name"] = "Future";
@@ -273,10 +263,25 @@ TEST_F(SceneSerializerResetGlTest, BlocklessSceneClearsPreviousTerrainAndFoliage
     }
 }
 
+// A file that cannot be read is refused, and the open scene stays as it was.
+static void expectLoadRefused(const fs::path& path)
+{
+    EXPECT_EQ(SceneSerializer::readMetadata(path).formatVersion, 0);
+
+    Scene scene("Kept");
+    const uint32_t keptId = scene.createEntity("KeepMe")->getId();
+    ResourceManager resources;
+    const SceneSerializerResult result = SceneSerializer::loadScene(scene, path, resources);
+
+    EXPECT_FALSE(result.success);
+    EXPECT_FALSE(result.errorMessage.empty());
+    EXPECT_NE(scene.findEntityById(keptId), nullptr);
+    EXPECT_EQ(scene.getName(), "Kept");
+}
+
 TEST_F(SceneSerializerTest, LoadRejectsNonexistentFile)
 {
-    SceneMetadata meta = SceneSerializer::readMetadata(m_testDir / "does_not_exist.scene");
-    EXPECT_EQ(meta.formatVersion, 0);
+    expectLoadRefused(m_testDir / "does_not_exist.scene");
 }
 
 TEST_F(SceneSerializerTest, LoadRejectsInvalidJson)
@@ -286,8 +291,7 @@ TEST_F(SceneSerializerTest, LoadRejectsInvalidJson)
     out << "not valid json {{{";
     out.close();
 
-    SceneMetadata meta = SceneSerializer::readMetadata(path);
-    EXPECT_EQ(meta.formatVersion, 0);
+    expectLoadRefused(path);
 }
 
 // ---------------------------------------------------------------------------

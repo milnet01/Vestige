@@ -28,27 +28,27 @@ struct PathResult
     /// @brief Waypoint positions in world space. Empty if no path.
     std::vector<glm::vec3> waypoints;
 
-    /// @brief True when Detour returned `DT_PARTIAL_RESULT` — the
-    /// path reaches a best-guess polygon close to the requested end,
-    /// not the end itself. AI consumers should treat this as "target
-    /// unreachable, decide what to do next" (re-plan, notify,
-    /// give up) rather than "arrived".
+    /// @brief True when the path stops short of the requested end:
+    /// Detour found no way there and went for a best-guess polygon
+    /// close to it, or the way is longer than one query holds. AI
+    /// consumers should decide what to do next (re-plan from the last
+    /// waypoint, notify, give up) rather than treat it as "arrived".
     bool partial = false;
 };
 
 namespace detail
 {
 
-/// @brief Extracts the DT_PARTIAL_RESULT flag from a Detour status.
+/// @brief Whether a Detour status says the path stops short: either
+/// DT_PARTIAL_RESULT or DT_BUFFER_TOO_SMALL.
 ///
 /// Exposed for testability: the bit arithmetic is exercised directly
 /// by unit tests so we don't need to build a real Recast/Detour nav
-/// mesh to validate partial-flag propagation. Returns true only
-/// when the status is both successful and carries DT_PARTIAL_RESULT
-/// — a failed status never reports partial, even if the partial bit
-/// is incidentally set (failure means no path at all).
+/// mesh to validate partial-flag propagation. A failed status never
+/// reports partial, even if such a bit is incidentally set (failure
+/// means no path at all).
 /// @param dtStatus Raw `dtStatus` value from a `dtNavMeshQuery` call.
-/// @return True iff the status is successful and partial.
+/// @return True iff the status is successful and the path is short.
 bool isPartialPathStatus(unsigned int dtStatus);
 
 } // namespace detail
@@ -78,13 +78,13 @@ public:
     /// @brief Whether the query is ready for use.
     bool isReady() const { return m_query != nullptr; }
 
-    /// @brief Finds a path between two world positions, surfacing
-    /// Detour's `DT_PARTIAL_RESULT` flag.
+    /// @brief Finds a path between two world positions, and says
+    /// whether it reaches the end.
     /// @param start Start position in world space.
     /// @param end End position in world space.
     /// @return A `PathResult` whose `waypoints` are the path (empty
     /// if no path) and whose `partial` bit is true when the path
-    /// is a best-guess stop short of the requested target. AI
+    /// stops short of the requested target. AI
     /// consumers should branch on `partial` to decide between
     /// arriving, re-planning, or notifying.
     PathResult findPathWithStatus(const glm::vec3& start, const glm::vec3& end);

@@ -9,18 +9,32 @@
 /// system via `setPhysicsWorldForTesting`, builds a handful of entities
 /// with 2D rigid bodies + colliders, and validates the resulting Jolt
 /// simulation behaves 2D (Z locked, planar motion, gravity falls).
+#include "core/engine.h"
 #include "core/event_bus.h"
 #include "core/system_events.h"
+#include "editor/commands/delete_entity_command.h"
+#include "physics/collision_event.h"
+#include "physics/physics_layers.h"
 #include "physics/physics_world.h"
 #include "scene/collider_2d_component.h"
 #include "scene/entity.h"
 #include "scene/rigid_body_2d_component.h"
 #include "scene/scene.h"
+#include "scene/scene_manager.h"
 #include "systems/physics2d_system.h"
 
 #include <gtest/gtest.h>
 
+#include <Jolt/Physics/Body/AllowedDOFs.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+
+#include <algorithm>
 #include <cmath>
+#include <memory>
+#include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -450,4 +464,233 @@ TEST(Physics2DSystem, MovingBodyMovesItsEntity)
     EXPECT_NEAR(box->transform.rotation.z,
                 glm::degrees(2.0f * std::atan2(rot.z, rot.w)), 1e-3f);
     EXPECT_GT(box->transform.rotation.z, 1.0f) << "the test's rotation was lost";
+}
+
+// --- Bodies follow the scene (3D_E-1085) -------------------------------------
+
+namespace
+{
+
+/// A bare engine with physics and an active scene, and the 2D system on it.
+struct EngineRig
+{
+    Engine engine;
+    Physics2DSystem system;
+    Scene* scene = nullptr;
+
+    EngineRig()
+    {
+        engine.getPhysicsWorld().initialize();
+        system.initialize(engine);
+        scene = activate("first");
+    }
+
+    ~EngineRig() { system.shutdown(); }
+
+    Scene* activate(const std::string& name)
+    {
+        engine.getSceneManager().createScene(name);
+        engine.getSceneManager().setActiveScene(name);
+        return engine.getSceneManager().getActiveScene();
+    }
+
+    bool exists(JPH::BodyID id)
+    {
+        return engine.getPhysicsWorld().getBodyInterface().IsAdded(id);
+    }
+};
+
+void addBox2D(Entity& entity)
+{
+    entity.addComponent<RigidBody2DComponent>()->type = BodyType2D::Dynamic;
+    entity.addComponent<Collider2DComponent>()->shape = ColliderShape2D::Box;
+}
+
+/// A script that deletes another entity from its own update.
+class DeletesEntity : public Component
+{
+public:
+    DeletesEntity(Scene& scene, uint32_t victim) : m_scene(scene), m_victim(victim) {}
+    void update(float /*deltaTime*/) override { m_scene.removeEntity(m_victim); }
+    std::unique_ptr<Component> clone() const override
+    {
+        return std::make_unique<DeletesEntity>(m_scene, m_victim);
+    }
+
+private:
+    Scene& m_scene;
+    uint32_t m_victim;
+};
+
+}  // namespace
+
+TEST(Physics2DBodyLifetime, DeletedEntityLosesItsBody)
+{
+    EngineRig rig;
+    Entity* entity = rig.scene->createEntity("Box");
+    addBox2D(*entity);
+    const JPH::BodyID id = rig.system.ensureBody(*entity);
+    ASSERT_TRUE(rig.exists(id));
+
+    ASSERT_TRUE(rig.scene->removeEntity(entity->getId()));
+    rig.system.update(0.016f);
+
+    EXPECT_FALSE(rig.exists(id)) << "an invisible body stayed in the world";
+    EXPECT_EQ(rig.system.liveBodyCount(), 0u);
+}
+
+TEST(Physics2DBodyLifetime, EntityDeletedByAScriptDuringUpdateLosesItsBody)
+{
+    EngineRig rig;
+    Entity* victim = rig.scene->createEntity("Victim");
+    addBox2D(*victim);
+    const JPH::BodyID id = rig.system.ensureBody(*victim);
+    rig.scene->createEntity("Script")->addComponent<DeletesEntity>(*rig.scene,
+                                                                   victim->getId());
+    rig.scene->update(0.016f);
+    rig.system.update(0.016f);
+
+    EXPECT_FALSE(rig.exists(id));
+    EXPECT_EQ(rig.system.liveBodyCount(), 0u);
+}
+
+TEST(Physics2DBodyLifetime, SceneChangeRemovesTheBodyOfAnEntityDeletedJustBefore)
+{
+    EngineRig rig;
+    Entity* entity = rig.scene->createEntity("Box");
+    addBox2D(*entity);
+    const JPH::BodyID id = rig.system.ensureBody(*entity);
+    rig.scene->removeEntity(entity->getId());
+
+    rig.system.onSceneUnload(*rig.scene);  // no update() in between
+
+    EXPECT_FALSE(rig.exists(id));
+    EXPECT_EQ(rig.system.liveBodyCount(), 0u);
+}
+
+TEST(Physics2DBodyLifetime, EntityWithAReusedIdGetsItsOwnBody)
+{
+    EngineRig rig;
+    Entity* first = rig.scene->createEntity("First");
+    addBox2D(*first);
+    const uint32_t entityId = first->getId();
+    const JPH::BodyID oldBody = rig.system.ensureBody(*first);
+    rig.scene->removeEntity(entityId);
+
+    Entity* second = rig.scene->createEntity("Second");
+    second->restoreId(entityId);
+    rig.scene->rebuildEntityIndex();
+    second->transform.position = glm::vec3(7.0f, 0.0f, 0.0f);
+    addBox2D(*second);
+    const JPH::BodyID newBody = rig.system.ensureBody(*second);
+
+    EXPECT_NE(newBody, oldBody) << "the new entity was given the deleted one's body";
+    EXPECT_FALSE(rig.exists(oldBody));
+    ASSERT_TRUE(rig.exists(newBody));
+    EXPECT_NEAR(rig.engine.getPhysicsWorld().getBodyPosition(newBody).x, 7.0f, 1e-4f);
+    EXPECT_EQ(second->getComponent<RigidBody2DComponent>()->bodyId, newBody);
+    EXPECT_EQ(rig.system.liveBodyCount(), 1u);
+}
+
+TEST(Physics2DBodyLifetime, UndoingADeleteGivesTheBodyBack)
+{
+    EngineRig rig;
+    Entity* entity = rig.scene->createEntity("Box");
+    addBox2D(*entity);
+    const JPH::BodyID id = rig.system.ensureBody(*entity);
+
+    DeleteEntityCommand command(*rig.scene, entity->getId());
+    command.execute();
+    rig.system.update(0.016f);
+    rig.system.update(0.016f);  // stays deleted for more than one frame
+    EXPECT_FALSE(rig.exists(id));
+    EXPECT_EQ(rig.system.liveBodyCount(), 0u);
+
+    command.undo();
+    rig.system.update(0.016f);
+    EXPECT_EQ(rig.system.liveBodyCount(), 1u);
+    EXPECT_TRUE(rig.exists(entity->getComponent<RigidBody2DComponent>()->bodyId));
+}
+
+TEST(Physics2DBodyLifetime, RemovedColliderTakesTheBodyAwayAndANewOneBringsItBack)
+{
+    EngineRig rig;
+    Entity* entity = rig.scene->createEntity("Box");
+    addBox2D(*entity);
+    const JPH::BodyID id = rig.system.ensureBody(*entity);
+
+    entity->removeComponent<Collider2DComponent>();
+    rig.system.update(0.016f);
+    EXPECT_FALSE(rig.exists(id));
+
+    entity->addComponent<Collider2DComponent>();
+    rig.system.update(0.016f);
+    EXPECT_EQ(rig.system.liveBodyCount(), 1u);
+}
+
+// --- Collision events of 2D bodies (3D_E-1295) -------------------------------
+
+TEST(Physics2DEvents, ContactNamesBothEntities)
+{
+    PhysicsFixture fx;
+    EventBus bus;
+    fx.world.setEventBus(bus);
+    std::vector<CollisionEvent> events;
+    bus.subscribe<CollisionEvent>([&](const CollisionEvent& e) { events.push_back(e); });
+
+    auto floor = makeStaticFloor({0.0f, 0.0f}, {10.0f, 0.5f});
+    auto box = makeDynamic({0.0f, 3.0f});
+    fx.system.ensureBody(*floor);
+    fx.system.ensureBody(*box);
+    fx.step(1.0f / 60.0f, 90);
+
+    ASSERT_FALSE(events.empty());
+    const CollisionEvent& hit = events.front();
+    EXPECT_TRUE(hit.isEnter);
+    EXPECT_FALSE(hit.isTrigger);
+    EXPECT_GT(hit.approachSpeed, 1.0f);
+    EXPECT_EQ(std::min(hit.entityA, hit.entityB), std::min(floor->getId(), box->getId()));
+    EXPECT_EQ(std::max(hit.entityA, hit.entityB), std::max(floor->getId(), box->getId()));
+}
+
+TEST(Physics2DEvents, SensorReportsEnterAndExitAsATriggerWithNoForce)
+{
+    PhysicsFixture fx;
+    EventBus bus;
+    fx.world.setEventBus(bus);
+    std::vector<CollisionEvent> events;
+    bus.subscribe<CollisionEvent>([&](const CollisionEvent& e) { events.push_back(e); });
+
+    auto zone = makeStaticFloor({0.0f, 0.0f}, {10.0f, 0.5f});
+    zone->getComponent<Collider2DComponent>()->isSensor = true;
+    auto box = makeDynamic({0.0f, 3.0f});
+    fx.system.ensureBody(*zone);
+    fx.system.ensureBody(*box);
+    fx.step(1.0f / 60.0f, 180);  // falls through the zone
+
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_TRUE(events[0].isEnter);
+    EXPECT_TRUE(events[0].isTrigger);
+    EXPECT_FLOAT_EQ(events[0].approachSpeed, 0.0f) << "a trigger must not sound like a hit";
+    EXPECT_FLOAT_EQ(events[0].impulse, 0.0f);
+    EXPECT_FALSE(events[1].isEnter);
+    EXPECT_TRUE(events[1].isTrigger);
+}
+
+TEST(PhysicsWorldCreateBody, KeepsTheAllowedDegreesOfFreedom)
+{
+    PhysicsFixture fx;
+    JPH::BodyCreationSettings settings(new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f)),
+                                       JPH::RVec3(0.0f, 5.0f, 2.0f), JPH::Quat::sIdentity(),
+                                       JPH::EMotionType::Dynamic, ObjectLayers::DYNAMIC);
+    settings.mAllowedDOFs = JPH::EAllowedDOFs::Plane2D;
+    settings.mLinearVelocity = JPH::Vec3(1.0f, 0.0f, 4.0f);
+    const JPH::BodyID id = fx.world.createBody(settings);
+    ASSERT_FALSE(id.IsInvalid());
+    fx.step(1.0f / 60.0f, 30);
+
+    const glm::vec3 position = fx.world.getBodyPosition(id);
+    EXPECT_GT(position.x, 0.2f) << "the body was not awake";
+    EXPECT_LT(position.y, 4.5f);
+    EXPECT_NEAR(position.z, 2.0f, 1e-4f) << "the body left its plane";
 }

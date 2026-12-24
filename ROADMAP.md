@@ -10032,7 +10032,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scripting.
 
-- 📋 [3D_E-1085] **Deleting a 2D physics object also removes its collider.**
+- ✅ [3D_E-1085] **Deleting a 2D physics object also removes its collider.**
   Review type: Codebase. Finding C-037 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/systems/physics2d_system.cpp:325.
@@ -10048,6 +10048,7 @@ until every batch is done.
   findEntityById returns null, and have onSceneUnload destroy every
   entry left in m_bodyByEntity.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** After deleting a 2D object, an invisible collider stays behind and still blocks things.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10362,7 +10363,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1101] **Switching animation clips resets limbs and facial shapes that the new clip does not move.**
+- ✅ [3D_E-1101] **Switching animation clips resets limbs and facial shapes that the new clip does not move.**
   Review type: Codebase. Finding C-053 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/animation/skeleton_animator.cpp:582.
@@ -10376,6 +10377,7 @@ until every batch is done.
   Fix: On a clip change, reset local T/R/S from each joint's bind
   transform and morph weights from their defaults before sampling.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** In the model viewer, switching clips can leave limbs or faces frozen in the old pose.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10817,7 +10819,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1123] **A script that spawns and destroys an entity in the same frame leaves nothing behind.**
+- ✅ [3D_E-1123] **A script that spawns and destroys an entity in the same frame leaves nothing behind.**
   Review type: Codebase. Finding C-075 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/scene/scene.cpp:265.
@@ -10831,6 +10833,7 @@ until every batch is done.
   m_pendingRemovals before the parent check (the drain already handles
   it after adds).
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Spawning and destroying an entity in one frame leaves the entity alive in the scene.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11184,7 +11187,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1142] **Duplicating an object keeps its disabled particle, pressure plate and interaction components disabled.**
+- ✅ [3D_E-1142] **Duplicating an object keeps its disabled particle, pressure plate and interaction components disabled.**
   Review type: Codebase. Finding C-094 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/scene/particle_emitter.cpp:192.
@@ -11196,6 +11199,7 @@ until every batch is done.
   Fix: Copy the enabled state in all four clone methods.
   Also covers: R-23-11, C-530.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** A copy of an object with one of these components switched off has it switched on.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11723,7 +11727,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1169] **Morph-weight animation finds its keyframe without scanning from the start each time.**
+- ✅ [3D_E-1169] **Morph-weight animation finds its keyframe without scanning from the start each time.**
   Review type: Codebase. Finding C-119 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/animation/skeleton_animator.cpp:126.
@@ -11735,6 +11739,7 @@ until every batch is done.
   Fix: Find the keyframe with std::upper_bound, as joint channels do,
   keeping the hold-last-key behaviour.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Characters with long morph-target animations cost extra processor time each frame.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12154,7 +12159,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1192] **A sound that cannot get a voice is not retried every frame.**
+- ✅ [3D_E-1192] **A sound that cannot get a voice is not retried every frame.**
   Review type: Codebase. Finding C-142 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/systems/audio_system.cpp:309.
@@ -12165,12 +12170,13 @@ until every batch is done.
   on each retry.
   Fix: Apply a back-off like ambientRetryDelay to failed auto-plays.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** A missing sound file is re-read every frame, and a full voice pool causes a retry every frame.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: systems.
 
-- 📋 [3D_E-1193] **Impact sounds are capped per frame and a voice is acquired before sound is synthesised.**
+- ✅ [3D_E-1193] **Impact sounds are capped per frame and a voice is acquired before sound is synthesised.**
   Review type: Codebase. Finding C-143 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/systems/impact_audio_system.cpp:106.
@@ -12182,12 +12188,13 @@ until every batch is done.
   Fix: Cap strikes per frame, or check that a voice can be obtained
   before synthesising, keeping the random-number draw order in mind.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Many objects landing at once may cause a frame hitch.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: systems.
 
-- 📋 [3D_E-1194] **A reverb impulse file that fails to load is not retried every frame.**
+- ✅ [3D_E-1194] **A reverb impulse file that fails to load is not retried every frame.**
   Review type: Codebase. Finding C-144 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/systems/reverb_system.cpp:271.
@@ -12204,12 +12211,13 @@ until every batch is done.
   Fix: Remember the last failed IR path and skip the reload until the
   winning path changes.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** One missing or wrongly named reverb file makes the engine retry the disk every frame.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: systems.
 
-- 📋 [3D_E-1195] **A broken room-echo file is remembered as failed and not reloaded each frame.**
+- ✅ [3D_E-1195] **A broken room-echo file is remembered as failed and not reloaded each frame.**
   Review type: Codebase. Finding C-145 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/systems/reverb_system.cpp:271.
@@ -12220,12 +12228,13 @@ until every batch is done.
   every frame while the player is in that area.
   Fix: Remember the failed path and clear it on scene change or re-bake.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** A scene with one broken room-echo file does repeated file work while the player is in that room.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: systems.
 
-- 📋 [3D_E-1196] **New room-echo files load ahead of time, not in the frame the player enters the area.**
+- ✅ [3D_E-1196] **New room-echo files load ahead of time, not in the frame the player enters the area.**
   Review type: Codebase. Finding C-146 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/systems/reverb_system.cpp:345.
@@ -12237,6 +12246,7 @@ until every batch is done.
   Fix: Preload the scene's impulse responses within the pool's byte
   limit when the index loads.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** There may be a hitch when first walking into a new acoustic area.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12575,12 +12585,14 @@ until every batch is done.
   Fix: Measure it, then either do the planned GPU promotion (3D_E-S0592)
   or record why these emitters stay on the CPU.
   Done when: a test fails before the fix and passes after.
+  2026-12-24: do C-188 and C-528 (from 3D_E-1293) with this: they wire
+  in the GPU emitter it needs.
   **Layman:** Frame time grows with particle count.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: scene.
 
-- 📋 [3D_E-1214] **A water grid resolution outside 2 to 256 does not rebuild the mesh every frame.**
+- ✅ [3D_E-1214] **A water grid resolution outside 2 to 256 does not rebuild the mesh every frame.**
   Review type: Codebase. Finding C-164 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/scene/water_surface.cpp:44.
@@ -12594,6 +12606,7 @@ until every batch is done.
   Fix: Compare m_builtResolution against
   std::clamp(m_config.gridResolution, 2, 256), or clamp at load.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-24, batch 12.
   **Layman:** A water surface with an out-of-range grid resolution re-uploads a large mesh over and over.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -13383,7 +13396,7 @@ until every batch is done.
   Source: user-decision-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1256] **Review 2026-12-03: 11 small code findings in the animation and navigation.**
+- ✅ [3D_E-1256] **Review 2026-12-03: 11 small code findings in the animation and navigation.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-169 engine/animation/animation_state_machine.h:61 —
@@ -13430,6 +13443,8 @@ until every batch is done.
     leaves GL_ARRAY_BUFFER bound to the mesh VBO and sets the VAO to 0
     rather than restoring the previous bindings. Fix: Save the previous
     VAO and array-buffer bindings and restore them after readback.
+  Shipped 2026-12-24, batch 12. Foot IK, the last part of C-170, is
+  3D_E-1005.
   **Layman:** Small code problems found in the animation and navigation, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -15648,7 +15663,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1293] **Review 2026-12-03: 12 small code findings in the scene.**
+- ✅ [3D_E-1293] **Review 2026-12-03: 12 small code findings in the scene.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-188 engine/scene/gpu_particle_emitter.cpp:317 — GPUParticleEmitter
@@ -15698,6 +15713,8 @@ until every batch is done.
     the entity ID after the first lookup. (Needs a run to settle: The
     linear search is real (scene.cpp:172-179), and FindEntityByName is
     non-memoizable, so it ...)
+  Shipped 2026-12-24, batch 12, except C-188 and C-528: they go with
+  3D_E-1213.
   **Layman:** Small code problems found in the scene, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -15759,7 +15776,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scripting.
 
-- 📋 [3D_E-1295] **Review 2026-12-03: 13 small code findings in the systems.**
+- ✅ [3D_E-1295] **Review 2026-12-03: 13 small code findings in the systems.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-262 engine/systems/physics2d_system.h:15 — The systems spec lists
@@ -15815,6 +15832,7 @@ until every batch is done.
     components. Fix: Share one per-frame list of audio-source entities
     (ambient looks for a different component and needs its own list).
   - C-709 — security hardening; fixed 2026-12-06 (git log --grep=C-709).
+  Shipped 2026-12-24, batch 12.
   **Layman:** Small code problems found in the systems, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -16143,7 +16161,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1302] **Review 2026-12-03: 19 small test findings in the animation and navigation.**
+- ✅ [3D_E-1302] **Review 2026-12-03: 19 small test findings in the animation and navigation.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-11 tests/test_animation_curve.cpp:113 — AnimationCurve::fromJson
@@ -16191,6 +16209,7 @@ until every batch is done.
     `= m_currentTime` in clone() (skeleton_animator.cpp:486) stays
     green. Fix: update(0.3f) before clone.
   - T-183 tests/test_skeleton.cpp:69-91 — Field readback. Fix: Delete.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Small test problems found in the animation and navigation, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
@@ -16813,7 +16832,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1317] **Review 2026-12-03: 6 small test findings in the scene.**
+- ✅ [3D_E-1317] **Review 2026-12-03: 6 small test findings in the scene.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-69 tests/test_entity_serializer_depth_cap.cpp:59,69,101 — Too-deep
@@ -16835,6 +16854,7 @@ until every batch is done.
     missing/invalid file untested here. Fix: Call loadScene.
   - T-171 tests/test_scene_serializer.cpp:64 — Exact duplicate of :276;
     never tests an empty file. Fix: Write zero-byte file or delete one.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Small test problems found in the scene, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
@@ -16932,7 +16952,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1322] **Review 2026-12-03: 4 small readability findings in the animation and navigation.**
+- ✅ [3D_E-1322] **Review 2026-12-03: 4 small readability findings in the animation and navigation.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-03-3 engine/animation/skeleton_animator.cpp:111 — For non-cubic
@@ -16947,6 +16967,7 @@ until every batch is done.
   - R-03-16 engine/animation/animation_state_machine.h:59 — Code calls
     `crossfadeToIndex` (cpp:131), then `setSpeed`/`setLooping`. Fix:
     Name `crossfadeToIndex`.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Small readability problems found in the animation and navigation, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -17911,7 +17932,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1341] **Review 2026-12-03: 6 small readability findings in the scene.**
+- ✅ [3D_E-1341] **Review 2026-12-03: 6 small readability findings in the scene.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-23-12 gpu_particle_emitter.cpp:118 (also 120, 305; 248, 266, 284;
@@ -17931,6 +17952,7 @@ until every batch is done.
     "effectively unlimited (1e6)".
   - R-23-28 camera_mode.h:63 — CameraComponent defaults to DEFAULT_FOV =
     45 (renderer/camera.h:18); Fix: Use DEFAULT_FOV or state why 75.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Small readability problems found in the scene, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -17972,7 +17994,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scripting.
 
-- 📋 [3D_E-1343] **Review 2026-12-03: 8 small readability findings in the systems.**
+- ✅ [3D_E-1343] **Review 2026-12-03: 8 small readability findings in the systems.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-25-1 engine/systems/sprite_system.cpp:24 — The engine is reverse-Z
@@ -18007,6 +18029,7 @@ until every batch is done.
   - R-25-22 engine/systems/particle_system.h:19 — Real classes are
     `ParticleEmitterComponent` and `GPUParticleEmitter`; Fix: Use real
     names.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Small readability problems found in the systems, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -18588,7 +18611,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1360] **The two-bone IK solver reaches a target in a straight chain.**
+- ✅ [3D_E-1360] **The two-bone IK solver reaches a target in a straight chain.**
   Found while wiring IKComponent (3D_E-1054, 2026-12-06): in
   tests/test_physics_animation_components.cpp IkMovesTheEndJointToTheTarget,
   the end joint of a straight three-joint chain ends 0.41 units short of a
@@ -18601,6 +18624,7 @@ until every batch is done.
   ik_solver.cpp applies the swing before the bend; startLocalRot * r2 *
   r0 reaches the target. Bent limbs miss too when the target is out of
   the bend plane.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Arm or leg reaching (IK) stops a little short of its target in some poses.
   Kind: fix.
   Source: batch2-2026-12-06.
@@ -18998,20 +19022,22 @@ until every batch is done.
   Source: batch-8-2026-12-12.
   Lanes: audio.
 
-- 📋 [3D_E-1393] **ReverbSystem has a test harness.**
+- ✅ [3D_E-1393] **ReverbSystem has a test harness.**
   ReverbSystem needs a full Engine, so its one-IR-per-frame preload
   and its forget-failed-IRs-on-reload call (batch 8 part 2) have no
   test. Give it a seam (engine interface or injected AudioEngine) and
   cover both.
+  Shipped 2026-12-24, batch 12.
   **Layman:** Add a way to test the reverb system on its own, without starting the whole engine.
   Kind: test.
   Source: batch-8-2026-12-12.
   Lanes: audio.
 
-- 📋 [3D_E-1394] **A clip that keeps failing to start does not repeat its caption.**
+- ✅ [3D_E-1394] **A clip that keeps failing to start does not repeat its caption.**
   After 3D_E-1102 a failing auto-play is retried about once a second
   at most, and the caption announcer is called on every try. Announce
   once per start attempt chain, or only after a source is granted.
+  Shipped 2026-12-24, batch 12.
   **Layman:** A broken sound that keeps retrying should not keep showing its subtitle.
   Kind: fix.
   Source: batch-8-2026-12-12.
@@ -19550,33 +19576,36 @@ until every batch is done.
   Priority: 3 — undefined result, but no shipped shader uses the exported function today.
   Lanes: formula, renderer.
 
-- 📋 [3D_E-1448] **An animation state set to loop moves on when its exit time is reached.**
+- ✅ [3D_E-1448] **An animation state set to loop moves on when its exit time is reached.**
   Where: engine/animation/animation_state_machine.cpp evaluateTransition; skeleton_animator.cpp advanceAndSample.
   What: a looping clip's time wraps below its length, so exitTime 1.0 is never reached.
   Fix: remember, for the state entered, that the clip has wrapped, and treat the exit time as passed from then on.
   Done when: two looping states with exitTime 1.0 reach the second in a test that fails before.
+  Shipped 2026-12-24, batch 12.
   **Layman:** A chain of animations built in the editor never moves past the first one.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — the Inspector's own "Add state" builds exactly this case.
   Lanes: animation.
 
-- 📋 [3D_E-1449] **A fade out of a finished one-shot clip fades and does not snap.**
+- ✅ [3D_E-1449] **A fade out of a finished one-shot clip fades and does not snap.**
   Where: engine/animation/skeleton_animator.cpp crossfadeToIndex.
   What: the clip's end clears m_playing, so the fade falls through to playIndex.
   Fix: with an active but stopped clip, fade from the frozen pose, as an interrupted fade already does.
   Done when: a test finds a half-way pose half-way through the fade.
+  Shipped 2026-12-24, batch 12.
   **Layman:** When a play-once animation ends, the next one pops in suddenly.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — a visible pop, only after a play-once clip.
   Lanes: animation.
 
-- 📋 [3D_E-1450] **A looking character turns its face to the target, not another side of its head.**
+- ✅ [3D_E-1450] **A looking character turns its face to the target, not another side of its head.**
   Where: engine/animation/ik_component.cpp LOOK_AT; ik_solver.h forwardAxis.
   What: the joint's -Z is taken as forward; none of the five sample rigs has that.
   Fix: work out the joint's own forward from its bind pose and CHARACTER_FORWARD. Tests that state the -Z rule change with it.
   Done when: the BoneDry biped looking straight ahead keeps its bind pose, and turns its face to a target at the side.
+  Shipped 2026-12-24, batch 12.
   **Layman:** A character told to look at something turns the wrong side of its head to it.
   Kind: fix.
   Source: review-code-2026-12-23.

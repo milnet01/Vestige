@@ -7,19 +7,23 @@
 ///
 /// A maliciously-crafted scene JSON with deeply-nested `children:`
 /// blocks could blow the default 8 MB stack. D7 caps recursion at 128
-/// levels; deeper inputs are rejected (return nullptr on
-/// `deserializeEntity`, return partial-count from `countJsonEntities`).
+/// levels: `deserializeEntity` drops the children below that and keeps the
+/// rest, and `countJsonEntities` counts no further.
 
 #include <gtest/gtest.h>
 
+#include "editor/scene_serializer.h"
 #include "resource/resource_manager.h"
 #include "scene/scene.h"
+#include "test_helpers.h"
 #include "utils/entity_serializer.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <functional>
+#include <filesystem>
+#include <memory>
+#include <string>
 
 using json = nlohmann::json;
 
@@ -45,6 +49,17 @@ json buildNestedChain(int depth)
     }
     return root;
 }
+
+/// @brief Levels of children below @a root along its deepest branch.
+int measureDepth(const Entity& root)
+{
+    int deepest = 0;
+    for (const auto& child : root.getChildren())
+    {
+        deepest = std::max(deepest, 1 + measureDepth(*child));
+    }
+    return deepest;
+}
 }
 
 TEST(EntitySerializerDepthCap, AcceptsDepthJustBelowBoundary_D7_CV9)
@@ -57,7 +72,8 @@ TEST(EntitySerializerDepthCap, AcceptsDepthJustBelowBoundary_D7_CV9)
     ResourceManager rm;
     auto j = buildNestedChain(127);
     auto* e = EntitySerializer::deserializeEntity(j, scene, rm);
-    EXPECT_NE(e, nullptr);
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(measureDepth(*e), 127);
 }
 
 TEST(EntitySerializerDepthCap, AcceptsDepthAtBoundary_D7)
@@ -67,7 +83,8 @@ TEST(EntitySerializerDepthCap, AcceptsDepthAtBoundary_D7)
     ResourceManager rm;
     auto j = buildNestedChain(128);
     auto* e = EntitySerializer::deserializeEntity(j, scene, rm);
-    EXPECT_NE(e, nullptr);
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(measureDepth(*e), 128);
 }
 
 TEST(EntitySerializerDepthCap, RejectsDepthAboveBoundary_D7)
@@ -82,24 +99,34 @@ TEST(EntitySerializerDepthCap, RejectsDepthAboveBoundary_D7)
     auto* e = EntitySerializer::deserializeEntity(j, scene, rm);
     ASSERT_NE(e, nullptr);
 
-    // Walk the deserialised tree and measure the deepest chain.
-    auto measureDepth = [](const Entity* root) {
-        int maxDepth = 0;
-        std::function<void(const Entity*, int)> walk =
-            [&](const Entity* node, int d) {
-                maxDepth = std::max(maxDepth, d);
-                for (const auto& child : node->getChildren())
-                {
-                    walk(child.get(), d + 1);
-                }
-            };
-        walk(root, 0);
-        return maxDepth;
-    };
+    EXPECT_EQ(measureDepth(*e), 128);
+}
 
-    const int actualDepth = measureDepth(e);
-    EXPECT_LE(actualDepth, 128) << "depth cap not enforced — deserialised "
-                                << actualDepth << " levels from a 200-level input";
+// A saved scene reports how many entities it holds. The count reads the file's
+// nested children, so it stops at the same depth as the loader: the top entity
+// and 128 levels below it.
+TEST(EntitySerializerDepthCap, SaveAndLoadCountTheSameCappedChain_D7)
+{
+    Scene deep("Deep");
+    Entity* tip = deep.createEntity("root");
+    for (int i = 0; i < 200; ++i)
+    {
+        tip = tip->addChild(std::make_unique<Entity>("level" + std::to_string(i)));
+    }
+
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_depth_cap_" + Testing::vestigeTestStamp() + ".scene");
+    ResourceManager rm;
+    const SceneSerializerResult saved = SceneSerializer::saveScene(deep, path, rm);
+    Scene loadedScene("Loaded");
+    const SceneSerializerResult loaded = SceneSerializer::loadScene(loadedScene, path, rm);
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+
+    ASSERT_TRUE(saved.success) << saved.errorMessage;
+    EXPECT_EQ(saved.entityCount, 129);
+    ASSERT_TRUE(loaded.success) << loaded.errorMessage;
+    EXPECT_EQ(loaded.entityCount, 129);
 }
 
 TEST(EntitySerializerDepthCap, FlatTreeWithManyChildrenIsAccepted_D7)
@@ -118,7 +145,8 @@ TEST(EntitySerializerDepthCap, FlatTreeWithManyChildrenIsAccepted_D7)
         j["children"].push_back(child);
     }
     auto* e = EntitySerializer::deserializeEntity(j, scene, rm);
-    EXPECT_NE(e, nullptr);
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(e->getChildren().size(), 5000u);
 }
 
 }  // namespace Vestige::EntitySerializerDepthCap::Test

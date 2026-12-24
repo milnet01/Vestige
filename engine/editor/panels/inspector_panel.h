@@ -81,6 +81,7 @@ private:
     void drawPressurePlate(Entity& entity);
     void drawInteractable(Entity& entity);
     void drawFreezable(Entity& entity);
+    void drawTween(Entity& entity);
     void drawJoint(Entity& entity);
     void drawBreakable(Entity& entity);
     void drawRagdoll(Entity& entity);

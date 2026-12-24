@@ -39,6 +39,11 @@ struct AnimationChannel
     std::vector<float> values;             ///< Packed keyframe values:
                                            ///<   TRANSLATION/SCALE: 3 floats per key
                                            ///<   ROTATION: 4 floats per key (x,y,z,w)
+                                           ///<   WEIGHTS: 1 float per key and target
+
+    /// WEIGHTS only: what each morph target shows while no clip drives it, by
+    /// target. One past the end rests at 0.
+    std::vector<float> restWeights;
 
     /// @brief False when a key's time or value is not finite, or absurdly large.
     ///        One such key breaks the pose, if only for a frame.

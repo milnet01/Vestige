@@ -84,7 +84,7 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
     }
     Entity* player = root->addChild(std::move(playerOwned));
 
-    // --- Ground: wide static edge-chain (frictional floor) ---
+    // --- Ground: wide static box (frictional floor) ---
     {
         auto ground = std::make_unique<Entity>("Ground");
         ground->transform.position = glm::vec3(0.0f, -1.0f, 0.0f);

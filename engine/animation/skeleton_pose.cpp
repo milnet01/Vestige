@@ -24,23 +24,34 @@ void bindPoseInMeshSpace(const Skeleton& skeleton, std::vector<glm::mat4>& outGl
     }
 }
 
-void bindPoseInModelSpace(const Skeleton& skeleton, std::vector<glm::mat4>& outGlobals)
+/// Mesh space to model space. The root joint is in both: at rest the animator
+/// has it at its local transform.
+static glm::mat4 meshToModelSpace(const Skeleton& skeleton)
 {
-    bindPoseInMeshSpace(skeleton, outGlobals);
-    // The root joint is in both spaces: at rest the animator has it at its
-    // local transform.
     for (const Joint& joint : skeleton.m_joints)
     {
         if (joint.parentIndex < 0)
         {
-            const glm::mat4 meshToModel = joint.localBindTransform * joint.inverseBindMatrix;
-            for (glm::mat4& global : outGlobals)
-            {
-                global = meshToModel * global;
-            }
-            return;
+            return joint.localBindTransform * joint.inverseBindMatrix;
         }
     }
+    return glm::mat4(1.0f);
+}
+
+void bindPoseInModelSpace(const Skeleton& skeleton, std::vector<glm::mat4>& outGlobals)
+{
+    bindPoseInMeshSpace(skeleton, outGlobals);
+    const glm::mat4 meshToModel = meshToModelSpace(skeleton);
+    for (glm::mat4& global : outGlobals)
+    {
+        global = meshToModel * global;
+    }
+}
+
+glm::mat4 jointBindInModelSpace(const Skeleton& skeleton, int joint)
+{
+    return meshToModelSpace(skeleton)
+        * glm::inverse(skeleton.m_joints[static_cast<std::size_t>(joint)].inverseBindMatrix);
 }
 
 void blendPoses(const Skeleton& skeleton, const std::vector<glm::mat4>& from,

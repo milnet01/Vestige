@@ -69,7 +69,7 @@ public:
 ///
 /// Reads the current body velocity + ground flags, applies the input,
 /// and writes a new linear velocity to the Physics2D body. Requires:
-///   - a `Physics2DSystem` to drive (null-safe — no-op if null)
+///   - a `Physics2DSystem` to drive
 ///   - a `RigidBody2DComponent` on @p entity (no-op if missing)
 ///   - ground/wall contact flags pre-populated on the controller
 ///     (callers feed these from the physics contact listener — Phase

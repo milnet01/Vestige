@@ -17,12 +17,19 @@ constexpr float DEFAULT_SPEED = 2.5f;
 constexpr float DEFAULT_SENSITIVITY = 0.1f;
 constexpr float DEFAULT_FOV = 45.0f;
 
-/// @brief Default depth-range planes for the culling projection. The render
-/// projection is reverse-Z and infinite-far; these only apply to
-/// `getCullingProjectionMatrix()`. Exposed so tests can mirror the engine
+/// @brief Default depth-range planes. The near plane applies to the render and
+/// the culling projection; the render projection is infinite-far, so the far
+/// plane only applies to `getCullingProjectionMatrix()`. Exposed so tests can mirror the engine
 /// defaults instead of duplicating the literals.
 constexpr float DEFAULT_NEAR_PLANE = 0.1f;
 constexpr float DEFAULT_FAR_PLANE = 1000.0f;
+
+/// @brief The engine's perspective render projection: reverse-Z (the near plane
+///        maps to depth 1, infinity to 0) in a [0, 1] depth range.
+/// @param fovDegrees Vertical field of view in degrees.
+/// @param aspectRatio Width / height.
+/// @param nearPlane Near plane distance in metres.
+glm::mat4 reverseZInfinitePerspective(float fovDegrees, float aspectRatio, float nearPlane);
 
 /// @brief First-person fly camera with WASD movement and mouse look.
 class Camera

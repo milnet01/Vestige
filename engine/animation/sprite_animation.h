@@ -63,9 +63,9 @@ public:
     /// @brief Looks up a clip by name; returns nullptr if not found.
     const SpriteAnimationClip* findClip(const std::string& name) const;
 
-    /// @brief Starts playing the named clip from its first frame.
-    /// If the clip is already active, calling this resets it to the first
-    /// frame; call `isPlayingClip(name)` first if you want to preserve
+    /// @brief Starts playing the named clip from the frame its direction
+    /// begins on: the last one for Reverse, the first otherwise.
+    /// If the clip is already active, calling this starts it over; call `isPlayingClip(name)` first if you want to preserve
     /// playback state across identical transitions.
     void play(const std::string& clipName);
 

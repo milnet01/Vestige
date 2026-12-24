@@ -5,9 +5,11 @@
 /// @brief IKComponent implementation.
 #include "animation/ik_component.h"
 
+#include "animation/feature_vector.h"
 #include "animation/ik_solver.h"
 #include "animation/skeleton.h"
 #include "animation/skeleton_animator.h"
+#include "animation/skeleton_pose.h"
 #include "scene/entity.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -92,6 +94,9 @@ bool IKComponent::apply(SkeletonAnimator& animator) const
         req.jointGlobalRot = rotationOf(globals[si]);
         req.jointLocalRot = locals[si];
         req.target = target;
+        // A rig's joints point any way; at rest the character faces its front.
+        req.forwardAxis = glm::inverse(rotationOf(jointBindInModelSpace(*skeleton, start)))
+            * CHARACTER_FORWARD;
         req.maxAngle = glm::radians(maxAngleDeg);
         req.weight = weight;
         locals[si] = solveLookAtIK(req).localRot;

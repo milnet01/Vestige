@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /// @file audio_occlusion_system.cpp
-/// @brief AudioOcclusionSystem implementation (AX1 S2 — single-ray skeleton).
+/// @brief AudioOcclusionSystem implementation (AX1).
 #include "systems/audio_occlusion_system.h"
 
 #include "audio/audio_engine.h"
@@ -94,71 +94,12 @@ const std::array<glm::vec3, kMaxOcclusionRayCount>& occlusionRayOffsets()
     return table;
 }
 
-OcclusionMeasurement measureOcclusion(const PhysicsWorld& physics,
-                                      const glm::vec3& listenerPos,
-                                      const glm::vec3& sourcePos,
-                                      int rayCount,
-                                      float sourceRadius,
-                                      JPH::BodyID ignoreBody)
-{
-    OcclusionMeasurement result;
-
-    const int n = std::clamp(rayCount, 1, kMaxOcclusionRayCount);
-    const std::array<glm::vec3, kMaxOcclusionRayCount>& offsets =
-        occlusionRayOffsets();
-
-    int blockedRays = 0;
-    float nearestDistance = std::numeric_limits<float>::max();
-    JPH::BodyID nearestBody;
-
-    for (int i = 0; i < n; ++i)
-    {
-        const glm::vec3 target =
-            sourcePos + offsets[static_cast<std::size_t>(i)] * sourceRadius;
-        const glm::vec3 toTarget = target - listenerPos;
-        const float distance     = glm::length(toTarget);
-
-        // Coincident listener/target → zero-length direction. Skip this ray
-        // (it counts toward the denominator as an un-blocked sample) rather
-        // than normalise a zero vector. At rayCount==1 with a coincident
-        // source this means the whole source reads unoccluded.
-        if (distance <= 0.0f)
-        {
-            continue;
-        }
-
-        JPH::BodyID hitBody;
-        float hitDistance = 0.0f;
-        if (physics.rayCast(listenerPos, toTarget / distance, distance,
-                            hitBody, hitDistance, ignoreBody))
-        {
-            ++blockedRays;
-            if (hitDistance < nearestDistance)
-            {
-                nearestDistance = hitDistance;
-                nearestBody     = hitBody;  // nearest wall along any sampled path
-            }
-        }
-    }
-
-    if (blockedRays > 0)
-    {
-        result.blocked        = true;
-        result.targetFraction =
-            static_cast<float>(blockedRays) / static_cast<float>(n);
-        // Resolve the nearest blocking body's material (main-thread body lock).
-        result.material = occlusionPresetForSurface(
-            physics.getSurfaceMaterial(nearestBody));
-    }
-    return result;
-}
-
 namespace
 {
 
-/// @brief One flattened ray in the batch. A degenerate (zero-length) ray is
-///        encoded as `maxDist == 0`, which `rayCast` reports as a miss — no
-///        skip flag needed.
+/// @brief One ray of a query. A target on top of the listener has no direction:
+///        its ray keeps `maxDist == 0`, which `rayCast` reports as a miss, so
+///        it counts as an unblocked sample.
 struct FlatRay
 {
     glm::vec3 origin{0.0f};
@@ -174,44 +115,103 @@ struct RayHit
     float distance = 0.0f;
 };
 
+int clampedRayCount(const OcclusionQuery& query)
+{
+    return std::clamp(query.rayCount, 1, kMaxOcclusionRayCount);
+}
+
+/// @brief The query's ray number @a index, towards its point in the source sphere.
+FlatRay makeRay(const OcclusionQuery& query, int index)
+{
+    const glm::vec3 target =
+        query.sourcePos
+        + occlusionRayOffsets()[static_cast<std::size_t>(index)] * query.sourceRadius;
+    const glm::vec3 toTarget = target - query.listenerPos;
+    const float distance     = glm::length(toTarget);
+
+    FlatRay ray;
+    ray.origin     = query.listenerPos;
+    ray.ignoreBody = query.ignoreBody;
+    if (distance > 0.0f)
+    {
+        ray.dir     = toTarget / distance;
+        ray.maxDist = distance;
+    }
+    return ray;
+}
+
+/// @brief Casts one ray. Read-only and lock-free, so safe on a worker.
+RayHit castRay(const PhysicsWorld& physics, const FlatRay& ray)
+{
+    RayHit hit;
+    hit.blocked = physics.rayCast(ray.origin, ray.dir, ray.maxDist, hit.body,
+                                  hit.distance, ray.ignoreBody);
+    return hit;
+}
+
+/// @brief Turns one query's @a count ray results into its measurement: the
+///        blocked fraction and the nearest blocker's material. Main thread
+///        only (the material read takes a body lock).
+OcclusionMeasurement foldHits(const PhysicsWorld& physics, const RayHit* hits, int count)
+{
+    int blockedRays = 0;
+    float nearestDistance = std::numeric_limits<float>::max();
+    JPH::BodyID nearestBody;
+    for (int i = 0; i < count; ++i)
+    {
+        const RayHit& hit = hits[i];
+        if (hit.blocked)
+        {
+            ++blockedRays;
+            if (hit.distance < nearestDistance)
+            {
+                nearestDistance = hit.distance;
+                nearestBody     = hit.body;
+            }
+        }
+    }
+
+    OcclusionMeasurement result;
+    if (blockedRays > 0)
+    {
+        result.blocked        = true;
+        result.targetFraction = static_cast<float>(blockedRays) / static_cast<float>(count);
+        result.material       = occlusionPresetForSurface(physics.getSurfaceMaterial(nearestBody));
+    }
+    return result;
+}
+
 } // namespace
+
+OcclusionMeasurement measureOcclusion(const PhysicsWorld& physics,
+                                      const glm::vec3& listenerPos,
+                                      const glm::vec3& sourcePos,
+                                      int rayCount,
+                                      float sourceRadius,
+                                      JPH::BodyID ignoreBody)
+{
+    const OcclusionQuery query{listenerPos, sourcePos, rayCount, sourceRadius, ignoreBody};
+    const int count = clampedRayCount(query);
+    std::array<RayHit, kMaxOcclusionRayCount> hits;
+    for (int i = 0; i < count; ++i)
+    {
+        hits[static_cast<std::size_t>(i)] = castRay(physics, makeRay(query, i));
+    }
+    return foldHits(physics, hits.data(), count);
+}
 
 std::vector<OcclusionMeasurement> measureOcclusionBatch(
     const PhysicsWorld& physics, JobSystem& jobs,
     const std::vector<OcclusionQuery>& queries)
 {
-    std::vector<OcclusionMeasurement> out(queries.size());
-
-    // --- main: flatten every query's rays into one array + record spans ---
-    const std::array<glm::vec3, kMaxOcclusionRayCount>& offsets =
-        occlusionRayOffsets();
+    // --- main: every query's rays in one array, each query's in one run ---
     std::vector<FlatRay> rays;
-    std::vector<std::size_t> spanBegin(queries.size());
-    std::vector<int> spanCount(queries.size());
-    for (std::size_t q = 0; q < queries.size(); ++q)
+    for (const OcclusionQuery& query : queries)
     {
-        const OcclusionQuery& query = queries[q];
-        const int n = std::clamp(query.rayCount, 1, kMaxOcclusionRayCount);
-        spanBegin[q] = rays.size();
-        spanCount[q] = n;
-        for (int i = 0; i < n; ++i)
+        const int count = clampedRayCount(query);
+        for (int i = 0; i < count; ++i)
         {
-            const glm::vec3 target =
-                query.sourcePos
-                + offsets[static_cast<std::size_t>(i)] * query.sourceRadius;
-            const glm::vec3 toTarget = target - query.listenerPos;
-            const float distance     = glm::length(toTarget);
-
-            FlatRay ray;
-            ray.origin     = query.listenerPos;
-            ray.ignoreBody = query.ignoreBody;
-            if (distance > 0.0f)
-            {
-                ray.dir     = toTarget / distance;
-                ray.maxDist = distance;
-            }
-            // else: maxDist stays 0 → guaranteed miss (degenerate ray).
-            rays.push_back(ray);
+            rays.push_back(makeRay(query, i));
         }
     }
 
@@ -223,46 +223,20 @@ std::vector<OcclusionMeasurement> measureOcclusionBatch(
         {
             for (std::uint32_t i = begin; i < end; ++i)
             {
-                const FlatRay& ray = rays[i];
-                JPH::BodyID body;
-                float distance = 0.0f;
-                if (physics.rayCast(ray.origin, ray.dir, ray.maxDist, body,
-                                    distance, ray.ignoreBody))
-                {
-                    hits[i] = RayHit{true, body, distance};
-                }
+                hits[i] = castRay(physics, rays[i]);
             }
         });
     jobs.wait(handle);
 
-    // --- main: fold each span → fraction + nearest-blocker material ---
-    for (std::size_t q = 0; q < queries.size(); ++q)
+    // --- main: fold each query's run of hits ---
+    std::vector<OcclusionMeasurement> out;
+    out.reserve(queries.size());
+    const RayHit* next = hits.data();
+    for (const OcclusionQuery& query : queries)
     {
-        int blockedRays = 0;
-        float nearestDistance = std::numeric_limits<float>::max();
-        JPH::BodyID nearestBody;
-        const std::size_t begin = spanBegin[q];
-        for (int i = 0; i < spanCount[q]; ++i)
-        {
-            const RayHit& hit = hits[begin + static_cast<std::size_t>(i)];
-            if (hit.blocked)
-            {
-                ++blockedRays;
-                if (hit.distance < nearestDistance)
-                {
-                    nearestDistance = hit.distance;
-                    nearestBody     = hit.body;
-                }
-            }
-        }
-        if (blockedRays > 0)
-        {
-            out[q].blocked        = true;
-            out[q].targetFraction = static_cast<float>(blockedRays)
-                                    / static_cast<float>(spanCount[q]);
-            out[q].material = occlusionPresetForSurface(
-                physics.getSurfaceMaterial(nearestBody));  // main-thread lock
-        }
+        const int count = clampedRayCount(query);
+        out.push_back(foldHits(physics, next, count));
+        next += count;
     }
     return out;
 }
@@ -315,9 +289,10 @@ bool AudioOcclusionSystem::initialize(Engine& engine)
     // Cache the AudioEngine the occlusion settings live on. All systems are
     // registered before initializeAll(), so AudioSystem resolves here; its
     // AudioEngine member exists from construction (device comes up later).
-    if (auto* audioSys = engine.getSystemRegistry().getSystem<AudioSystem>())
+    m_audioSystem = engine.getSystemRegistry().getSystem<AudioSystem>();
+    if (m_audioSystem != nullptr)
     {
-        m_audioEngine = &audioSys->getAudioEngine();
+        m_audioEngine = &m_audioSystem->getAudioEngine();
     }
     return true;
 }
@@ -325,6 +300,8 @@ bool AudioOcclusionSystem::initialize(Engine& engine)
 void AudioOcclusionSystem::shutdown()
 {
     m_engine = nullptr;
+    m_audioSystem = nullptr;
+    m_audioEngine = nullptr;
 }
 
 void AudioOcclusionSystem::update(float deltaTime)
@@ -371,8 +348,8 @@ void AudioOcclusionSystem::update(float deltaTime)
         std::clamp(deltaTime * kOcclusionSlewPerSec, 0.0f, 1.0f);
 
     // --- Pass 1: classify every source, build the eligible work list. ---
-    // Every spatial source is slewed (Pass 4); only eligible ones get rays.
-    struct Visited { std::uint32_t id; AudioSourceComponent* comp; };
+    // Every source is slewed (Pass 4); only eligible ones get rays.
+    struct Visited { std::uint32_t id; AudioSourceComponent* comp; bool starting; };
     struct EligibleSource { std::uint32_t id; OcclusionQuery query; };
     std::vector<Visited> allSources;
     std::vector<EligibleSource> eligible;
@@ -387,22 +364,18 @@ void AudioOcclusionSystem::update(float deltaTime)
         }
         const std::uint32_t id = entity.getId();
         seen.insert(id);
-        allSources.push_back({id, comp});
+        const AudioSystem::SceneVoice voice = m_audioSystem != nullptr
+            ? m_audioSystem->sceneVoice(id, *comp) : AudioSystem::SceneVoice::Playing;
+        allSources.push_back({id, comp, voice == AudioSystem::SceneVoice::Starting});
 
-        // Eligible = spatial + audible (pre-compose gain above the floor) +
-        // in range. A non-spatial / silent / distant source is CULLED: its
-        // target is forced to 0 so the slew releases it (never frozen muffled).
-        //
-        // The design's "has a live voice this frame" clause is approximated by
-        // the pre-compose gain estimate: this system runs before AudioSystem
-        // and deliberately does NOT reach into its playback registry (keeping
-        // occlusion decoupled from voice bookkeeping). A source that is audible
-        // by the mixer + in range but not yet voiced only over-casts a few
-        // rays — harmless, since nothing reads its occlusionFraction until it
-        // plays. Uses the pure 3-arg resolveSourceGain (master × bus × volume,
-        // no occlusion/ducking) — the composed gain doesn't exist yet here.
+        // Eligible = spatial + playing, or started by AudioSystem later this
+        // frame + audible (pre-compose gain above the floor) + in range. Any
+        // other source is CULLED: its target is forced to 0 so the slew
+        // releases it (never frozen muffled). Uses the pure 3-arg
+        // resolveSourceGain (master × bus × volume, no occlusion/ducking) —
+        // the composed gain doesn't exist yet here.
         bool eligibleNow = false;
-        if (enabled && comp->spatial)
+        if (enabled && comp->spatial && voice != AudioSystem::SceneVoice::Silent)
         {
             const glm::vec3 sourcePos = entity.getWorldPosition();
             const float distance = glm::length(sourcePos - listenerPos);
@@ -476,8 +449,10 @@ void AudioOcclusionSystem::update(float deltaTime)
     for (const Visited& v : allSources)
     {
         const OcclusionTarget& target = m_targets[v.id];
+        // A sound that starts now has no old gain to fade from: it starts at
+        // the measured value, already muffled when behind a wall.
         v.comp->occlusionFraction = slewOcclusionFraction(
-            v.comp->occlusionFraction, target.fraction, slew);
+            v.comp->occlusionFraction, target.fraction, v.starting ? 1.0f : slew);
         // Material is only audible once fraction is audibly > 0, by which time
         // both have moved together; a target of 0 holds the last material.
         if (target.fraction > 0.0f)

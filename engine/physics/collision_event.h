@@ -52,12 +52,14 @@ struct PendingContact
     float           ownSpeedB = 0.0f;       ///< Enter only, m/s; see CollisionEvent.
     SurfaceMaterial matA = SurfaceMaterial::Default;  ///< Enter only.
     SurfaceMaterial matB = SurfaceMaterial::Default;  ///< Enter only.
+    bool            isTrigger = false;      ///< Enter and Exit; see CollisionEvent.
     Phase           phase = Phase::Enter;
 };
 
-/// @brief EventBus payload. Fields after the entity ids are valid only when
-///        `isEnter` (Exit cannot carry geometry — Jolt's OnContactRemoved has
-///        no body access at all).
+/// @brief EventBus payload, for 2D bodies (`Physics2DSystem`) as well as 3D.
+///        The entity ids and `isTrigger` are always valid, the other fields
+///        only when `isEnter` (Exit cannot carry geometry — Jolt's
+///        OnContactRemoved has no body access at all).
 struct CollisionEvent : public Event
 {
     EntityId        entityA = 0;
@@ -77,6 +79,9 @@ struct CollisionEvent : public Event
     SurfaceMaterial matA = SurfaceMaterial::Default;
     SurfaceMaterial matB = SurfaceMaterial::Default;
     bool            isEnter = true;
+    /// One of the two is a sensor: they overlap and nothing is hit, so the
+    /// speeds and the impulse are 0.
+    bool            isTrigger = false;
 
     CollisionEvent() = default;
 
@@ -92,6 +97,7 @@ struct CollisionEvent : public Event
         , matA(pc.matA)
         , matB(pc.matB)
         , isEnter(pc.phase == PendingContact::Phase::Enter)
+        , isTrigger(pc.isTrigger)
     {
     }
 };

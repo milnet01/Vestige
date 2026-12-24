@@ -135,7 +135,9 @@ TwoBoneIKResult solveTwoBoneIK(const TwoBoneIKRequest& req)
     glm::quat r2 = glm::angleAxis(acat0, localAxis1Start);
 
     // Apply corrections
-    glm::quat newStartLocal = req.startLocalRot * r0 * r2;
+    // The rightmost turn comes first: bend the chain where it stands, which is
+    // where r0's axis was found, then swing it to the target.
+    glm::quat newStartLocal = req.startLocalRot * r2 * r0;
     glm::quat newMidLocal = req.midLocalRot * r1;
 
     // --- Pole vector alignment ---

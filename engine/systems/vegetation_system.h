@@ -18,8 +18,8 @@ namespace Vestige
 
 /// @brief Manages vegetation placement, LOD, and rendering.
 ///
-/// Owns FoliageManager, FoliageRenderer, and TreeRenderer. Vegetation
-/// is environment-based, not entity components.
+/// Owns FoliageManager, FoliageRenderer, GrassRenderer and TreeRenderer.
+/// Vegetation is environment-based, not entity components.
 class VegetationSystem : public ISystem
 {
 public:

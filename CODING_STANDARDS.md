@@ -552,7 +552,7 @@ Jolt is the engine's physics backend (`engine/physics/`). Jolt-touching code fol
 
 | Topic | Rule |
 |-------|------|
-| Body creation | through `PhysicsWorld::createStaticBody` / `createDynamicBody` / `createKinematicBody`; never `BodyInterface::CreateBody` directly from feature code |
+| Body creation | through `PhysicsWorld::createStaticBody` / `createDynamicBody` / `createKinematicBody`, or `createBody` for settings those leave out; never `BodyInterface::CreateBody` directly from feature code |
 | Body IDs | `JPH::BodyID()` is the sentinel — use `id.IsInvalid()`, never `id == 0` |
 | Layers | `BroadPhaseLayer` and `ObjectLayer` constants live in `engine/physics/physics_layers.h` — feature code references named constants, never raw integers |
 | Step | the engine's configured fixed timestep (`PhysicsWorldConfig::fixedTimestep`, set at world-init time); never call `Update` with a variable `dt` from the render loop |

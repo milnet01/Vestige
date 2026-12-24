@@ -7,6 +7,8 @@
 ///        them. The player's surface comes from the controller's existing
 ///        ground-contact body (no raycast), a character's from a ray; the sound
 ///        is synthesised on the fly via AudioEngine::playSynth (the S5 play glue).
+///        Design: docs/phases/phase_10_procedural_audio_design.md; the § marks
+///        are its sections.
 #pragma once
 
 #include "core/i_system.h"

@@ -126,6 +126,7 @@ add_executable(vestige_tests
     test_root_motion.cpp
     test_easing.cpp
     test_tween.cpp
+    test_tween_wiring.cpp
     test_ik_solver.cpp
     test_morph_target.cpp
     test_physics_world.cpp
@@ -144,6 +145,7 @@ add_executable(vestige_tests
     test_water_presets.cpp
     test_audio_playback_ticket.cpp
     test_ambient_system.cpp
+    test_audio_systems_engine.cpp
     test_audio_bus_activity.cpp
     test_audio_no_scene_ducking.cpp
     test_scene_playback_edit_silence.cpp
@@ -244,6 +246,7 @@ add_executable(vestige_tests
     test_navigation_panel.cpp
     test_nav_mesh_query.cpp
     test_nav_mesh_builder.cpp
+    test_nav_mesh_bake_job.cpp
     test_mesh_renderer.cpp
     test_cloth_solver_backend.cpp
     test_cloth_constraint_graph.cpp
@@ -317,6 +320,7 @@ add_executable(vestige_tests
     test_audio_occlusion_system.cpp
     test_audio_reverb.cpp
     test_reverb_ir_pool.cpp
+    test_reverb_system.cpp
     test_reverb_zone_select.cpp
     test_acoustic_bake.cpp
     test_acoustic_baker.cpp

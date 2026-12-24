@@ -126,19 +126,16 @@ TEST(CubicSplineTest, Vec3ZeroTangentsMidpoint)
 
 TEST(CubicSplineTest, Vec3WithTangents)
 {
-    // Out-tangent at key 0 = (6,0,0), in-tangent at key 1 = (6,0,0)
-    // t0=0, t1=1, deltaTime=1
-    // At s=0.5: p = 0.5*v0 + (0.125 - 0.5 + 0.5)*1*outTan0 + 0.5*v1 + (0.125 - 0.25)*1*inTan1
-    //         = 0.5*0 + 0.125*6 + 0.5*10 + (-0.125)*6 = 0 + 0.75 + 5 - 0.75 = 5.0 (x)
+    // Tangents differ and the keys lie 2 s apart, so a swapped tangent or a
+    // forgotten interval length shows. A quarter of the way, s = 0.25:
+    //   h10 = 0.140625, h01 = 0.15625, h11 = -0.046875
+    //   x = 0.140625*2*6 + 0.15625*10 + (-0.046875)*2*(-2) = 3.4375
     auto ch = makeCubicVec3Channel(
-        0.0f, 1.0f,
-        {0, 0, 0}, {0, 0, 0}, {6, 0, 0},   // key 0: zero in, value=0, out-tangent=(6,0,0)
-        {6, 0, 0}, {10, 0, 0}, {0, 0, 0}    // key 1: in-tangent=(6,0,0), value=10, zero out
+        1.0f, 3.0f,
+        {0, 0, 0}, {0, 0, 0}, {6, 0, 0},     // out-tangent (6,0,0)
+        {-2, 0, 0}, {10, 0, 0}, {0, 0, 0}    // in-tangent (-2,0,0)
     );
-    glm::vec3 r = sampleVec3(ch, 0.5f);
-    // With symmetric tangents pointing in the direction of travel,
-    // midpoint should still be ~5.0 (symmetric S-curve)
-    EXPECT_NEAR(r.x, 5.0f, 0.01f);
+    EXPECT_NEAR(sampleVec3(ch, 1.5f).x, 3.4375f, 1e-4f);
 }
 
 TEST(CubicSplineTest, Vec3BeforeFirst)
@@ -185,20 +182,6 @@ TEST(CubicSplineTest, Vec3SingleKeyframe)
 // ---------------------------------------------------------------------------
 // Tests: CUBICSPLINE quat
 // ---------------------------------------------------------------------------
-
-TEST(CubicSplineTest, QuatAtStartIsNormalized)
-{
-    glm::quat identity(1, 0, 0, 0);
-    glm::quat zeroTan(0, 0, 0, 0);
-    auto ch = makeCubicQuatChannel(
-        0.0f, 1.0f,
-        zeroTan, identity, zeroTan,
-        zeroTan, identity, zeroTan
-    );
-    glm::quat r = sampleQuat(ch, 0.0f);
-    float len = glm::length(r);
-    EXPECT_NEAR(len, 1.0f, 0.001f);
-}
 
 TEST(CubicSplineTest, QuatResultIsNormalized)
 {

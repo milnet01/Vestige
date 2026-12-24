@@ -9,7 +9,11 @@
 
 #include <glm/glm.hpp>
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <vector>
 
 // Forward declarations for Detour types
@@ -28,11 +32,63 @@ class Scene;
 /// @return True if the navmesh was initialised.
 bool initNavMeshTakingData(dtNavMesh& navMesh, unsigned char* data, int dataSize);
 
-/// @brief Generates a navigation mesh from scene triangle geometry using Recast.
+/// @brief The meshes of a scene as a bake needs them: copies, so that a worker
+///        can read them while the scene goes on.
+struct NavMeshGeometry
+{
+    struct MeshData
+    {
+        std::vector<glm::vec3> positions;
+        std::vector<std::uint32_t> indices;
+    };
+    struct Instance
+    {
+        std::size_t mesh = 0;  ///< Index into meshes.
+        glm::mat4 world = glm::mat4(1.0f);
+    };
+
+    std::vector<MeshData> meshes;     ///< Each mesh once, however many entities show it.
+    std::vector<Instance> instances;
+};
+
+/// @brief Reads the geometry of every entity with a mesh back from the GPU.
+///        Main thread only; leaves the GL bindings as they were.
+NavMeshGeometry collectNavMeshGeometry(Scene& scene);
+
+/// @brief Frees a Detour navmesh.
+struct NavMeshDeleter
+{
+    void operator()(dtNavMesh* navMesh) const;
+};
+
+/// @brief What a build made; a null navMesh when it failed or was cancelled.
+struct NavMeshBuildResult
+{
+    std::unique_ptr<dtNavMesh, NavMeshDeleter> navMesh;
+    int polyCount = 0;
+    float buildTimeMs = 0.0f;
+};
+
+/// @brief Follows a build on another thread, and stops it.
+struct NavMeshBuildProgress
+{
+    static constexpr int STEP_COUNT = 10;
+    std::atomic<int> stepsDone{0};
+    std::atomic<bool> cancelRequested{false};  ///< Obeyed after the running step.
+    /// Called after each step, on the thread that builds.
+    std::function<void(int stepsDone)> onStep;
+};
+
+/// @brief Builds a navmesh with Recast. Touches neither the scene nor GL, so
+///        any thread may call it.
+NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
+                                const NavMeshBuildConfig& config,
+                                NavMeshBuildProgress* progress = nullptr);
+
+/// @brief Holds the navmesh of a scene, and bakes one on the calling thread.
 ///
-/// Collects vertex/index data from all static mesh entities in a scene,
-/// voxelizes the geometry, and builds a Detour-compatible navmesh.
-/// This is an editor-time operation (not real-time).
+/// This is an editor-time operation (not real-time). NavMeshBakeJob bakes on
+/// a worker instead.
 class NavMeshBuilder
 {
 public:
@@ -43,11 +99,17 @@ public:
     NavMeshBuilder(const NavMeshBuilder&) = delete;
     NavMeshBuilder& operator=(const NavMeshBuilder&) = delete;
 
-    /// @brief Builds a navmesh from all static geometry in the scene.
+    /// @brief Builds a navmesh from the geometry of the scene's meshes. The one
+    ///        built before stays when this fails.
     /// @param scene The scene to extract geometry from.
     /// @param config Build parameters (cell size, agent dimensions, etc.).
     /// @return True if the navmesh was built successfully.
     bool buildFromScene(Scene& scene, const NavMeshBuildConfig& config = {});
+
+    /// @brief Takes over a finished build. The navmesh held before stays when
+    ///        @a result has none.
+    /// @return True if @a result had a navmesh.
+    bool install(NavMeshBuildResult result);
 
     /// @brief Releases the built navmesh.
     void clear();
@@ -56,8 +118,8 @@ public:
     bool hasMesh() const { return m_navMesh != nullptr; }
 
     /// @brief Gets the built Detour navmesh (for query use).
-    dtNavMesh* getNavMesh() { return m_navMesh; }
-    const dtNavMesh* getNavMesh() const { return m_navMesh; }
+    dtNavMesh* getNavMesh() { return m_navMesh.get(); }
+    const dtNavMesh* getNavMesh() const { return m_navMesh.get(); }
 
     /// @brief Gets the number of polygons in the built navmesh.
     int getPolyCount() const { return m_polyCount; }
@@ -78,15 +140,10 @@ public:
                               float yLift = 0.0f) const;
 
 private:
-    dtNavMesh* m_navMesh = nullptr;
+    std::unique_ptr<dtNavMesh, NavMeshDeleter> m_navMesh;
     int m_polyCount = 0;
     float m_lastBuildTimeMs = 0.0f;
     std::uint64_t m_revision = 0;
-
-    /// @brief Collects all triangle geometry from the scene.
-    void collectSceneGeometry(Scene& scene,
-                              std::vector<float>& vertices,
-                              std::vector<int>& indices);
 };
 
 } // namespace Vestige

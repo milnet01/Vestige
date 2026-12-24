@@ -25,6 +25,8 @@
 namespace Vestige
 {
 
+class AudioSourceComponent;
+
 /// @brief Manages audio playback, spatial sound, and listener positioning.
 ///
 /// Owns the AudioEngine subsystem that wraps OpenAL for 3D audio. Syncs
@@ -64,6 +66,15 @@ public:
     /// @brief How far into its clip the entity's auto-played sound is, in
     ///        seconds; nullopt while it makes none.
     std::optional<float> playbackSeconds(std::uint32_t entityId) const;
+
+    /// @brief What a scene source's own voice does this frame.
+    enum class SceneVoice
+    {
+        Silent,    ///< None: idle, finished, waiting to retry, or edit mode.
+        Starting,  ///< `update` tries to start it this frame.
+        Playing,
+    };
+    SceneVoice sceneVoice(std::uint32_t entityId, const AudioSourceComponent& source) const;
 
     /// @brief AX13 — installs the side-chain duck routes (normally loaded
     ///        from `assets/audio/mix_graph.json` at init; also used by

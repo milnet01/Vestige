@@ -140,9 +140,7 @@ TEST(PhysicsAnimationComponents, IkMovesTheEndJointToTheTarget)
     ik->targetPosition = glm::vec3(1.0f, 1.0f, 0.0f);
     scene.update(0.016f);
     const glm::vec3 after(animator->getJointGlobalTransforms()[2][3]);
-    // The end joint swings toward the target: from 1.41 away to well under 1.
-    // (The solver's own accuracy is covered by test_ik_solver.cpp.)
-    EXPECT_LT(glm::length(after - ik->targetPosition), 0.6f);
+    EXPECT_LT(glm::length(after - ik->targetPosition), 1e-3f);
 }
 
 class SceneSyncTest : public ::Vestige::Testing::PhysicsWorldFixture {};

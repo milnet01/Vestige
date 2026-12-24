@@ -17,6 +17,13 @@ using namespace Vestige;
 
 // --- Basic construction ---
 
+static void expectSameDirection(const glm::vec3& actual, const glm::vec3& expected)
+{
+    EXPECT_NEAR(actual.x, expected.x, 0.001f);
+    EXPECT_NEAR(actual.y, expected.y, 0.001f);
+    EXPECT_NEAR(actual.z, expected.z, 0.001f);
+}
+
 TEST(CameraComponent, DefaultConstruction)
 {
     CameraComponent cam;
@@ -174,7 +181,7 @@ TEST(CameraComponent, GetCameraReturnsSyncedCamera)
 {
     Entity entity("CamEntity");
     entity.transform.position = glm::vec3(3.0f, 7.0f, -2.0f);
-    entity.transform.rotation = glm::vec3(-15.0f, 45.0f, 0.0f);  // pitch=-15, yaw=45
+    entity.transform.rotation = glm::vec3(-15.0f, 45.0f, 0.0f);
     entity.update(0.0f);
 
     auto* comp = entity.addComponent<CameraComponent>();
@@ -184,8 +191,7 @@ TEST(CameraComponent, GetCameraReturnsSyncedCamera)
     EXPECT_NEAR(camera.getPosition().x, 3.0f, 0.001f);
     EXPECT_NEAR(camera.getPosition().y, 7.0f, 0.001f);
     EXPECT_NEAR(camera.getPosition().z, -2.0f, 0.001f);
-    EXPECT_NEAR(camera.getYaw(), 45.0f, 0.001f);
-    EXPECT_NEAR(camera.getPitch(), -15.0f, 0.001f);
+    expectSameDirection(camera.getFront(), comp->getForward());
 }
 
 TEST(CameraComponent, SyncFromCamera)
@@ -197,12 +203,15 @@ TEST(CameraComponent, SyncFromCamera)
 
     Camera cam(glm::vec3(1.0f, 2.0f, 3.0f), -90.0f, 10.0f);
     comp->syncFromCamera(cam);
+    entity.update(0.0f);
 
     EXPECT_NEAR(entity.transform.position.x, 1.0f, 0.001f);
     EXPECT_NEAR(entity.transform.position.y, 2.0f, 0.001f);
     EXPECT_NEAR(entity.transform.position.z, 3.0f, 0.001f);
-    EXPECT_NEAR(entity.transform.rotation.x, 10.0f, 0.001f);  // pitch
-    EXPECT_NEAR(entity.transform.rotation.y, -90.0f, 0.001f);  // yaw
+    // Camera yaw -90 looks along -Z, which is an entity with no turn.
+    EXPECT_NEAR(entity.transform.rotation.x, 10.0f, 0.001f);
+    EXPECT_NEAR(entity.transform.rotation.y, 0.0f, 0.001f);
+    expectSameDirection(comp->getForward(), cam.getFront());
     EXPECT_FLOAT_EQ(comp->fov, DEFAULT_FOV);
 }
 
@@ -221,8 +230,81 @@ TEST(CameraComponent, SyncToCamera)
     EXPECT_NEAR(cam.getPosition().x, 5.0f, 0.001f);
     EXPECT_NEAR(cam.getPosition().y, 6.0f, 0.001f);
     EXPECT_NEAR(cam.getPosition().z, 7.0f, 0.001f);
-    EXPECT_NEAR(cam.getYaw(), 120.0f, 0.001f);
-    EXPECT_NEAR(cam.getPitch(), -30.0f, 0.001f);
+    expectSameDirection(cam.getFront(), comp->getForward());
+}
+
+// 3D_E-1293 C-259: an entity with no turn looks along -Z, but its rotation was
+// copied into the camera's yaw, where 0 looks along +X.
+TEST(CameraComponent, SyncedCameraLooksWhereTheComponentLooks)
+{
+    for (const glm::vec3& rotation : {glm::vec3(0.0f), glm::vec3(0.0f, 90.0f, 0.0f),
+                                      glm::vec3(0.0f, -30.0f, 0.0f), glm::vec3(40.0f, 0.0f, 0.0f),
+                                      glm::vec3(-25.0f, 60.0f, 0.0f)})
+    {
+        SCOPED_TRACE(testing::Message() << rotation.x << ", " << rotation.y);
+        Entity parent("Parent");
+        parent.transform.rotation = glm::vec3(0.0f, 35.0f, 0.0f);
+        Entity* entity = parent.addChild(std::make_unique<Entity>("CamEntity"));
+        entity->transform.rotation = rotation;
+        auto* comp = entity->addComponent<CameraComponent>();
+        parent.update(0.0f);
+
+        Camera cam;
+        comp->syncToCamera(cam);
+        expectSameDirection(cam.getFront(), comp->getForward());
+        expectSameDirection(comp->getCamera().getFront(), comp->getForward());
+    }
+}
+
+// Looking straight down has no level direction; the heading comes from the top
+// of the picture. The camera stops at 89 degrees.
+TEST(CameraComponent, SyncedCameraKeepsItsHeadingLookingStraightDown)
+{
+    Entity entity("CamEntity");
+    entity.transform.rotation = glm::vec3(-90.0f, 0.0f, 0.0f);
+    auto* comp = entity.addComponent<CameraComponent>();
+    entity.update(0.0f);
+
+    Camera cam;
+    comp->syncToCamera(cam);
+    EXPECT_FLOAT_EQ(cam.getPitch(), -89.0f);
+    EXPECT_NEAR(cam.getYaw(), -90.0f, 0.01f);
+}
+
+TEST(CameraComponent, SyncFromCameraPosesTheEntityUnderATurnedParent)
+{
+    Entity parent("Parent");
+    parent.transform.position = glm::vec3(4.0f, 0.0f, -3.0f);
+    parent.transform.rotation = glm::vec3(0.0f, 70.0f, 0.0f);
+    parent.transform.scale = glm::vec3(2.0f);
+    Entity* entity = parent.addChild(std::make_unique<Entity>("CamEntity"));
+    auto* comp = entity->addComponent<CameraComponent>();
+    parent.update(0.0f);
+
+    for (const float yaw : {-90.0f, 0.0f, 135.0f})
+    {
+        SCOPED_TRACE(yaw);
+        const Camera cam(glm::vec3(1.0f, 2.0f, 3.0f), yaw, -20.0f);
+        comp->syncFromCamera(cam);
+        parent.update(0.0f);
+
+        expectSameDirection(comp->getForward(), cam.getFront());
+        EXPECT_NEAR(glm::distance(comp->getWorldPosition(), cam.getPosition()), 0.0f, 0.001f);
+        EXPECT_NEAR(comp->getRight().y, 0.0f, 0.001f) << "the picture is tilted";
+    }
+}
+
+// The component and the standalone camera draw with one projection.
+TEST(CameraComponent, PerspectiveProjectionMatchesTheStandaloneCamera)
+{
+    CameraComponent comp;
+    comp.fov = 60.0f;
+    Camera cam;
+    cam.setFov(60.0f);
+    EXPECT_EQ(comp.getProjectionMatrix(1.5f), cam.getProjectionMatrix(1.5f));
+
+    comp.nearPlane = 0.5f;
+    EXPECT_EQ(comp.getProjectionMatrix(1.5f), reverseZInfinitePerspective(60.0f, 1.5f, 0.5f));
 }
 
 // 3D_E-0874: the component's field of view reaches the camera it drives.

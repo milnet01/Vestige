@@ -38,6 +38,7 @@
 #include "animation/motion_matching_component.h"
 #include "animation/tween.h"
 #include "audio/audio_source_component.h"
+#include "navigation/nav_agent_component.h"
 #include "physics/breakable_component.h"
 #include "physics/dismemberable_component.h"
 #include "physics/ragdoll_component.h"
@@ -90,7 +91,8 @@ using CloneableComponentTypes = ::testing::Types<
     AudioSourceComponent,
     FacialAnimationComponent,
     LipSyncComponent,
-    TweenManager
+    TweenManager,
+    NavAgentComponent
 >;
 TYPED_TEST_SUITE(ComponentCloneTest, CloneableComponentTypes);
 
@@ -100,4 +102,14 @@ TYPED_TEST(ComponentCloneTest, DefaultInstanceClonesToSameDynamicType)
     auto copy = comp.clone();
     ASSERT_NE(copy, nullptr);
     EXPECT_NE(dynamic_cast<TypeParam*>(copy.get()), nullptr);
+}
+
+// 3D_E-1142: duplicating an object keeps a switched-off component off.
+TYPED_TEST(ComponentCloneTest, CloneKeepsTheEnabledState)
+{
+    TypeParam comp;
+    EXPECT_TRUE(comp.clone()->isEnabled());
+
+    comp.setEnabled(false);
+    EXPECT_FALSE(comp.clone()->isEnabled()) << "the copy came back switched on";
 }

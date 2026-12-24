@@ -4,6 +4,8 @@
 /// @file tween.cpp
 /// @brief Tween and TweenManager implementation.
 #include "animation/tween.h"
+#include "core/logger.h"
+#include "scene/entity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,6 +129,7 @@ void Tween::stop()
 {
     m_finished = true;
     m_paused = false;
+    m_stoppedInUpdate = true;
 }
 
 void Tween::restart()
@@ -156,6 +159,7 @@ void Tween::update(float deltaTime)
         return;
     }
 
+    m_stoppedInUpdate = false;
     m_elapsed += deltaTime;
 
     // Delay phase
@@ -168,7 +172,7 @@ void Tween::update(float deltaTime)
     float oldProgress = m_progress;
     float newProgress = 0.0f;
     bool loopWrapped = false;
-    bool ranToEnd = false;  // not m_finished: an event callback may stop() this tween
+    bool ranToEnd = false;
     float pingPongFirstHalf = 0.0f;
     float pingPongLastHalf = 0.0f;
 
@@ -246,8 +250,8 @@ void Tween::update(float deltaTime)
         fireEvents(oldProgress, newProgress, loopWrapped, firstUpdate);
     }
 
-    // Fire onComplete for ONCE mode
-    if (ranToEnd && m_onComplete)
+    // Fire onComplete for ONCE mode, unless an event callback cancelled it.
+    if (ranToEnd && !m_stoppedInUpdate && m_onComplete)
     {
         m_onComplete();
     }
@@ -449,8 +453,75 @@ size_t TweenManager::activeTweenCount() const
     return count;
 }
 
+/// The Transform member a TransformProperty names.
+static glm::vec3& transformValue(Transform& transform, TransformProperty property)
+{
+    switch (property)
+    {
+    case TransformProperty::ROTATION: return transform.rotation;
+    case TransformProperty::SCALE:    return transform.scale;
+    case TransformProperty::POSITION: break;
+    }
+    return transform.position;
+}
+
+void TweenManager::tweenTransform(TransformProperty property, const glm::vec3& to,
+                                  float duration, EaseType ease, TweenPlayback playback)
+{
+    const bool isFinite = std::isfinite(to.x) && std::isfinite(to.y) && std::isfinite(to.z);
+    if (!m_owner || !isFinite)
+    {
+        return;
+    }
+    if (m_owner->transform.hasMatrixOverride())
+    {
+        Logger::warning("Tween: '" + m_owner->getName() + "' is placed by a matrix, so its "
+                        "position, rotation and scale cannot be animated. Clear the matrix "
+                        "override in the Inspector first.");
+        return;
+    }
+    glm::vec3& value = transformValue(m_owner->transform, property);
+    cancelTarget(&value);
+    if (!std::isfinite(duration) || duration <= 0.0f)
+    {
+        value = to;
+        return;
+    }
+    add(Tween::vec3Tween(&value, value, to, duration, ease)).setPlayback(playback);
+}
+
+void TweenManager::cancelTransformTweens()
+{
+    if (m_owner)
+    {
+        cancelTarget(&m_owner->transform.position);
+        cancelTarget(&m_owner->transform.rotation);
+        cancelTarget(&m_owner->transform.scale);
+    }
+}
+
+void TweenManager::beginStartTween()
+{
+    m_startTweenPending = false;
+    if (m_owner && startTween.change != glm::vec3(0.0f))
+    {
+        const glm::vec3 from = transformValue(m_owner->transform, startTween.property);
+        tweenTransform(startTween.property, from + startTween.change, startTween.duration,
+                       startTween.ease, startTween.playback);
+    }
+}
+
+void TweenManager::updateInEditor(float /*deltaTime*/)
+{
+}
+
 void TweenManager::update(float deltaTime)
 {
+    if (m_startTweenPending)
+    {
+        beginStartTween();
+    }
+
     // Tick all tweens
     m_updating = true;
     for (auto& t : m_tweens)
@@ -475,9 +546,10 @@ void TweenManager::update(float deltaTime)
 
 std::unique_ptr<Component> TweenManager::clone() const
 {
-    // Tweens reference external pointers — cloning doesn't make sense
-    // Return an empty manager
-    return std::make_unique<TweenManager>();
+    auto copy = std::make_unique<TweenManager>();
+    copy->startTween = startTween;
+    copy->setEnabled(isEnabled());
+    return copy;
 }
 
 } // namespace Vestige

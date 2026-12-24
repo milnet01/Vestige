@@ -26,12 +26,13 @@ class Engine;
 class PhysicsWorld;
 class JobSystem;
 class AudioEngine;
+class AudioSystem;
 
-/// @brief Hard ceiling on rays cast per frame across all sources (§4.5). The
-///        pool-max product `MAX_SOURCES(32) × kMaxOcclusionRayCount(16)`, so at
-///        the settings maximum the offered load exactly meets it and the
-///        round-robin never engages within the shipped ranges. It engages only
-///        if a future bump pushes the offered load past this.
+/// @brief Hard ceiling on rays cast per frame across all sources (§4.5): the
+///        pool-max product `MAX_SOURCES(32) × kMaxOcclusionRayCount(16)`. The
+///        sources playing at once stay within it. It is passed, and the
+///        round-robin then spreads the measuring over frames, when more spatial
+///        sources in range start in one frame than the pool has voices.
 /// TODO: revisit via Formula Workbench once measured cast-cost data exists.
 inline constexpr int kMaxOcclusionRaysPerFrame = 512;
 
@@ -154,11 +155,11 @@ float slewOcclusionFraction(float current, float target, float slewAmount);
 ///
 /// Design of record: docs/phases/phase_10_audio_occlusion_design.md.
 ///
-/// S2 scope: a single centre ray per spatial source (binary blocked/clear),
-/// resolved on the main thread (no jobs yet), with per-source temporal
-/// smoothing so the fraction never snaps. Multi-ray volumetric sampling (S3),
-/// MT2 parallelisation + budget/cull (S4), and settings/editor exposure (S5)
-/// build on this skeleton.
+/// Rays go to spatial sources that are playing, or that `AudioSystem` starts
+/// this frame, and are audible and in range. They are cast on `JobSystem`
+/// workers while `update` waits; everything else runs on the main thread. A
+/// playing source's fraction is eased towards the measured one; a starting
+/// source takes it at once.
 class AudioOcclusionSystem : public ISystem
 {
 public:
@@ -196,6 +197,10 @@ private:
     ///        if there is no AudioSystem (some test harnesses); then the system
     ///        falls back to its built-in defaults, enabled.
     AudioEngine* m_audioEngine = nullptr;
+
+    /// @brief Tells which sources have a voice. Null as above; then every
+    ///        source counts as playing.
+    AudioSystem* m_audioSystem = nullptr;
 
     /// @brief Per-source target, keyed by entity id. Persists across frames so
     ///        a deferred source can hold its last measurement. Reaped for

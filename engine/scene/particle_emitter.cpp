@@ -197,6 +197,7 @@ std::unique_ptr<Component> ParticleEmitterComponent::clone() const
     copy->m_config = m_config;
     copy->m_data.resize(m_config.maxParticles);
     copy->m_paused = m_paused;
+    copy->setEnabled(isEnabled());
     return copy;
 }
 

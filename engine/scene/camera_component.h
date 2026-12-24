@@ -83,13 +83,16 @@ public:
 
     /// @brief Returns a Camera object matching this component's current state.
     /// Used for backward compatibility with renderer APIs that take const Camera&.
+    /// It looks where getForward() points, as of the entity's last update.
     const Camera& getCamera() const;
 
     /// @brief Copies current state from a standalone Camera (for initialization or sync).
-    /// Updates the owning entity's transform to match the camera's position and orientation.
+    /// Updates the owning entity's transform so that its world pose, from its next
+    /// update on, matches the camera's position and orientation.
     void syncFromCamera(const Camera& camera);
 
-    /// @brief Copies current state to a standalone Camera.
+    /// @brief Copies current state to a standalone Camera, which then looks where
+    /// getForward() points, as of the entity's last update.
     void syncToCamera(Camera& camera) const;
 
 private:

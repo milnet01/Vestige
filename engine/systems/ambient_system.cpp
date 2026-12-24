@@ -82,7 +82,7 @@ std::vector<AmbientBedAction> planAmbientBeds(
         if (deviceAvailable && bed.retryIn <= 0.0f)
         {
             actions.push_back({AmbientBedAction::Kind::Start, zone.entityId,
-                               0, zone.clip, zone.weight});
+                               0, std::string(zone.clip), zone.weight});
         }
     }
 
@@ -206,10 +206,8 @@ void AmbientSystem::stopSceneSounds()
     {
         for (const auto& [entityId, bed] : m_beds)
         {
-            // Only a bed that still owns its source: eviction may have
-            // handed the source to another sound (3D_E-0739).
-            if (bed.ticket != 0
-                && m_audioEngine->playbackTicket(bed.source) == bed.ticket)
+            // Eviction may have handed the source to another sound.
+            if (m_audioEngine->ownsPlayback(bed.source, bed.ticket))
             {
                 m_audioEngine->stopSound(bed.source);
             }
@@ -293,8 +291,9 @@ void AmbientSystem::update(float deltaTime)
             }
             const glm::vec3 center = entity.getWorldPosition();
             gathered.push_back({entity.getId(), center, comp});
-            inputs.push_back({comp->zone, comp->windows,
-                              glm::length(center - listenerPos)});
+            inputs.push_back({computeAmbientZoneVolume(comp->zone,
+                                                       glm::length(center - listenerPos)),
+                              comp->zone.priority, comp->windows});
         });
     }
     const std::vector<float> weights = computeAmbientZoneWeights(inputs, m_hour);
@@ -309,9 +308,7 @@ void AmbientSystem::update(float deltaTime)
     AudioEngine& audio = *m_audioEngine;
     const auto owns = [&audio](const AmbientBed& bed)
     {
-        return bed.ticket != 0
-            && audio.playbackTicket(bed.source) == bed.ticket
-            && audio.isSourcePlaying(bed.source);
+        return audio.isOwnedPlaybackPlaying(bed.source, bed.ticket);
     };
     const std::vector<AmbientBedAction> actions =
         planAmbientBeds(m_beds, frames, owns, deltaTime, audio.isAvailable());
@@ -321,9 +318,12 @@ void AmbientSystem::update(float deltaTime)
         {
         case AmbientBedAction::Kind::Start:
         {
+            AmbientBed& bed = m_beds[a.entityId];
+            const auto caption = bed.failedStarts > 0
+                ? AudioEngine::CaptionCue::AlreadyShown : AudioEngine::CaptionCue::Show;
             const unsigned int source = audio.playSound2D(
-                a.clip, a.volume, AudioBus::Ambient, SoundPriority::Low, true);
-            recordAmbientBedStart(m_beds[a.entityId], source, audio.playbackTicket(source));
+                a.clip, a.volume, AudioBus::Ambient, SoundPriority::Low, true, caption);
+            recordAmbientBedStart(bed, source, audio.playbackTicket(source));
             break;
         }
         case AmbientBedAction::Kind::SetVolume:

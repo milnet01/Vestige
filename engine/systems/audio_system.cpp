@@ -79,13 +79,27 @@ void AudioSystem::shutdown()
 std::optional<float> AudioSystem::playbackSeconds(std::uint32_t entityId) const
 {
     const AudioSourceTracker::TrackedSource* tracked = m_sourceTracker.find(entityId);
-    // The ticket check: another sound may have taken the source over.
-    if (tracked == nullptr || tracked->ticket == 0
-        || m_audioEngine.playbackTicket(tracked->source) != tracked->ticket)
+    // Another sound may have taken the source over.
+    if (tracked == nullptr || !m_audioEngine.ownsPlayback(tracked->source, tracked->ticket))
     {
         return std::nullopt;
     }
     return m_audioEngine.playbackSeconds(tracked->source);
+}
+
+AudioSystem::SceneVoice AudioSystem::sceneVoice(std::uint32_t entityId,
+                                                const AudioSourceComponent& source) const
+{
+    if (!m_audioEngine.isAvailable() || !m_playbackGate.playing())
+    {
+        return SceneVoice::Silent;
+    }
+    if (const AudioSourceTracker::TrackedSource* tracked = m_sourceTracker.find(entityId))
+    {
+        return tracked->source != 0 ? SceneVoice::Playing : SceneVoice::Silent;
+    }
+    return m_sourceTracker.shouldStart(entityId, source.autoPlay, !source.clipPath.empty())
+        ? SceneVoice::Starting : SceneVoice::Silent;
 }
 
 void AudioSystem::onSceneLoad(Scene& scene)
@@ -139,28 +153,18 @@ void AudioSystem::releaseSourcesGoneFrom(Scene& scene)
 
 void AudioSystem::releaseSources(const std::function<bool(std::uint32_t)>& isGone)
 {
-    // 3D_E-0739 — a tracked playback is ours only while its source still
-    // carries the ticket we stored: eviction hands the victim's source name
-    // to the new sound.
-    auto carriesOurPlayback = [this](const AudioSourceTracker::TrackedSource& t)
-    {
-        return t.ticket != 0
-            && m_audioEngine.playbackTicket(t.source) == t.ticket;
-    };
-
     for (const auto& [entityId, tracked] : m_sourceTracker.active())
     {
-        if (isGone(entityId) && carriesOurPlayback(tracked))
+        if (isGone(entityId) && m_audioEngine.ownsPlayback(tracked.source, tracked.ticket))
         {
             m_audioEngine.stopSound(tracked.source);
         }
     }
     m_sourceTracker.reap(
         isGone,
-        [this, &carriesOurPlayback](const AudioSourceTracker::TrackedSource& t)
+        [this](const AudioSourceTracker::TrackedSource& t)
         {
-            return carriesOurPlayback(t)
-                && m_audioEngine.isSourcePlaying(t.source);
+            return m_audioEngine.isOwnedPlaybackPlaying(t.source, t.ticket);
         });
 
     // AX5 — keep the tier map in step with the tracked sources.
@@ -227,20 +231,8 @@ void AudioSystem::update(float deltaTime)
     m_audioEngine.setMixerSnapshot(&m_engine->getAudioMixer());
     m_audioEngine.updateGains();
 
-    // Phase 10.9 P2 — iterate every AudioSourceComponent in the active
-    // scene, auto-acquire an AL source for any component tagged
-    // `autoPlay=true` that we aren't already tracking, and push the
-    // composed AudioSourceAlState so pitch / velocity / occlusion /
-    // attenuation edits reach AL every frame instead of only at
-    // source-acquire time. Nine component fields that were dead data
-    // in shipping code (pitch, velocity, attenuationModel, min/max/
-    // rolloff, occlusionMaterial/Fraction, spatial, autoPlay) now
-    // drive the playing source live.
-    // AX13 — a bus is "active" for next frame's router pass if a live
-    // playback on it is above a small volume floor (read pre-duck to avoid
-    // feedback). 3D_E-0742: read from the engine's live playbacks at the end
-    // of this update, so sounds played by script nodes, stingers and
-    // AmbientSystem count as well as scene audio sources.
+    // A bus with any live sound above this volume, before ducking, is active
+    // for the router next frame.
     constexpr float kBusActiveVolume = 0.01f;
 
     // EDIT mode: the scene is silent. Sounds started elsewhere (the Audio
@@ -281,18 +273,10 @@ void AudioSystem::update(float deltaTime)
     AudioLodConfig lod = m_lodConfig;
     lod.enabled        = m_audioEngine.isLodEnabled();
 
-    // 3D_E-0739 — a tracked playback is ours only while it still plays and
-    // its source still carries the ticket we stored: eviction hands the
-    // victim's source name to the new sound.
-    auto ownsPlayback = [this](const AudioSourceTracker::TrackedSource& t)
-    {
-        return t.ticket != 0
-            && m_audioEngine.playbackTicket(t.source) == t.ticket
-            && m_audioEngine.isSourcePlaying(t.source);
-    };
-
+    // Start the sources whose auto-play is due, and push every playing source's
+    // whole state each frame, so an edited or moved source is heard at once.
     scene->forEachEntity([this, &mixer, duck, &listenerPos, &air, &lod,
-                          &routerDuck, &ownsPlayback, deltaTime](Entity& entity)
+                          &routerDuck, deltaTime](Entity& entity)
     {
         auto* comp = entity.getComponent<AudioSourceComponent>();
         if (comp == nullptr)
@@ -363,6 +347,8 @@ void AudioSystem::update(float deltaTime)
             {
                 return;
             }
+            const auto caption = m_sourceTracker.isRetry(entityId, comp->clipPath)
+                ? AudioEngine::CaptionCue::AlreadyShown : AudioEngine::CaptionCue::Show;
             unsigned int source = 0;
             if (comp->spatial)
             {
@@ -372,13 +358,13 @@ void AudioSystem::update(float deltaTime)
                 params.rolloffFactor     = comp->rolloffFactor;
                 source = m_audioEngine.playSoundSpatial(
                     comp->clipPath, position, comp->velocity, params,
-                    comp->volume, comp->loop, comp->bus, comp->priority);
+                    comp->volume, comp->loop, comp->bus, comp->priority, caption);
             }
             else
             {
                 source = m_audioEngine.playSound2D(
                     comp->clipPath, comp->volume, comp->bus, comp->priority,
-                    comp->loop);
+                    comp->loop, caption);
             }
             // Record even a 0 source ID — it marks "we've attempted
             // autoplay for this entity so don't retry every frame".
@@ -388,7 +374,7 @@ void AudioSystem::update(float deltaTime)
             // restarted until autoPlay is unticked and ticked again.
             m_sourceTracker.started(entityId, source,
                                     m_audioEngine.playbackTicket(source),
-                                    comp->loop);
+                                    comp->loop, comp->clipPath);
             if (source != 0)
             {
                 // Push the full composed state immediately so pitch
@@ -401,7 +387,7 @@ void AudioSystem::update(float deltaTime)
 
         // Tracked — push the per-frame state.
         const unsigned int source = tracked->source;
-        if (source == 0 || !ownsPlayback(*tracked))
+        if (!m_audioEngine.isOwnedPlaybackPlaying(source, tracked->ticket))
         {
             // Autoplay attempted but no source acquired (pool
             // exhausted, file missing, or no hardware), or the

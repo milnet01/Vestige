@@ -304,6 +304,8 @@ TEST(SkeletonAnimatorTest, ClonePreservesState)
     animator.setSpeed(1.5f);
     animator.setLooping(false);
     animator.play("Walk");
+    animator.update(0.3f);
+    ASSERT_GT(animator.getCurrentTime(), 0.0f);
 
     auto cloned = animator.clone();
     auto* clonedAnim = dynamic_cast<SkeletonAnimator*>(cloned.get());

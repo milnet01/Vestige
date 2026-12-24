@@ -105,7 +105,8 @@ struct ParticleData
     std::vector<float> lifetimes;
     std::vector<float> normalizedAges;  ///< age / lifetime [0, 1] for rendering
 
-    /// @brief Allocates all arrays to the given capacity. Resets count to 0.
+    /// @brief Allocates all arrays to the given capacity. Live particles are
+    ///        kept; those beyond the new capacity are dropped.
     void resize(int max);
 
     /// @brief Kills particle at index by swapping with the last live particle.

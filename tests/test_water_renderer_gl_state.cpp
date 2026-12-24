@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_water_renderer_gl_state.cpp
-/// @brief WaterRenderer::render() leaves the caller's depth-write mask.
+/// @brief WaterRenderer::render() leaves the caller's depth-write mask, and a
+///        water mesh is not rebuilt while nothing changed.
 ///
 /// Water is transparent, so the pass turns depth writes off while it draws.
 /// It used to turn them back on at the end, whatever the caller had.
@@ -70,4 +71,29 @@ TEST_F(WaterRendererGlState, RenderLeavesTheCallersDepthMask)
     glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
     EXPECT_EQ(depthMask, GL_FALSE) << "depth writes were turned back on";
     water.shutdown();
+}
+
+// 3D_E-1214: the mesh is built with a grid size cut to 2..256. Comparing that
+// with the uncut setting rebuilt the mesh on every draw.
+TEST_F(WaterRendererGlState, OutOfRangeGridSizeIsBuiltOnce)
+{
+    for (const int requested : {-7, 1, 300})
+    {
+        SCOPED_TRACE(requested);
+        WaterSurfaceComponent surface;
+        surface.getConfig().gridResolution = requested;
+        surface.rebuildMeshIfNeeded();
+        const GLuint vao = surface.getVao();
+        ASSERT_NE(vao, 0u);
+
+        // A rebuilt mesh may get the same id again, so mark this one.
+        constexpr GLuint UNUSED_ATTRIBUTE = 7;
+        glEnableVertexArrayAttrib(vao, UNUSED_ATTRIBUTE);
+        surface.rebuildMeshIfNeeded();
+
+        ASSERT_EQ(surface.getVao(), vao);
+        GLint marked = GL_FALSE;
+        glGetVertexArrayIndexediv(vao, UNUSED_ATTRIBUTE, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &marked);
+        EXPECT_EQ(marked, GL_TRUE) << "the mesh was rebuilt with nothing changed";
+    }
 }

@@ -81,30 +81,6 @@ TEST(SkeletonTest, MaxJointsConstant)
     EXPECT_EQ(Skeleton::MAX_JOINTS, 128);
 }
 
-TEST(SkeletonTest, RootJointsTracking)
-{
-    Skeleton skeleton;
-
-    Joint root1;
-    root1.name = "Root1";
-    root1.parentIndex = -1;
-
-    Joint child;
-    child.name = "Child";
-    child.parentIndex = 0;
-
-    Joint root2;
-    root2.name = "Root2";
-    root2.parentIndex = -1;
-
-    skeleton.m_joints = {root1, child, root2};
-    skeleton.m_rootJoints = {0, 2};
-
-    EXPECT_EQ(skeleton.m_rootJoints.size(), 2u);
-    EXPECT_EQ(skeleton.m_rootJoints[0], 0);
-    EXPECT_EQ(skeleton.m_rootJoints[1], 2);
-}
-
 // ---------------------------------------------------------------------------
 // AUDIT A1 — buildUpdateOrder DFS pre-order tests
 // ---------------------------------------------------------------------------

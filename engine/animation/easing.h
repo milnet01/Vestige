@@ -6,6 +6,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 namespace Vestige
 {
@@ -39,10 +41,14 @@ float evaluateEasing(EaseType type, float t);
 /// @brief Returns the display name for an EaseType.
 const char* easeTypeName(EaseType type);
 
+/// @brief The EaseType easeTypeName() calls @a name, or nothing.
+std::optional<EaseType> easeTypeFromName(std::string_view name);
+
 /// @brief Custom cubic bezier easing curve (CSS-style control points).
 ///
 /// Defined by two control points (x1,y1) and (x2,y2), with endpoints
-/// fixed at (0,0) and (1,1). Uses Newton-Raphson to solve x(t) = input.
+/// fixed at (0,0) and (1,1). Solves x(t) = input by Newton-Raphson,
+/// and by bisection where that does not settle.
 class CubicBezierEase
 {
 public:

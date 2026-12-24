@@ -17,6 +17,7 @@
 #include <functional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -42,12 +43,13 @@ struct AmbientBed
     float         retryIn      = 0.0f;
 };
 
-/// @brief One zone's inputs to the bed planner for this frame.
+/// @brief One zone's inputs to the bed planner for this frame. `clip` borrows
+///        the zone's own string, so building the frame copies no text.
 struct AmbientZoneFrame
 {
-    std::uint32_t entityId = 0;
-    std::string   clip;
-    float         weight   = 0.0f;
+    std::uint32_t    entityId = 0;
+    std::string_view clip;
+    float            weight   = 0.0f;
 };
 
 /// @brief One change the planner asks `AmbientSystem` to make.

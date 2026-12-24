@@ -56,7 +56,8 @@ public:
     /// @brief Checks if this component is enabled.
     bool isEnabled() const;
 
-    /// @brief Creates a deep copy of this component (new instance, same data).
+    /// @brief Creates a deep copy of this component (new instance, same data,
+    ///        and switched off if this one is).
     ///
     /// Pure virtual — every concrete `Component` subclass must supply
     /// its own deep-copy. The contract exists because `Entity::clone()`

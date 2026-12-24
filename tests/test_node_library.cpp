@@ -95,6 +95,7 @@ TEST_F(NodeLibraryTest, RegistersExpectedActionNodes)
     const char* expected[] = {
         "PlaySound", "SpawnEntity", "DestroyEntity",
         "SetPosition", "SetRotation", "SetScale",
+        "TweenPosition", "TweenRotation", "TweenScale", "StopTweens",
         "ApplyForce", "ApplyImpulse", "BreakObject", "GoLimp", "GetUp", "SeverLimb",
         "PlayAnimation", "SpawnParticles",
         "SetMaterial", "SetVisibility",

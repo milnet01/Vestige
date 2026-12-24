@@ -25,6 +25,39 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-24 Added and fixed — tweens, background navmesh baking, and cleaner sound and 2D physics (review 2026-12-03, batch 12)
+
+- **Objects can move by themselves.** A Tween section in the Inspector
+  moves, turns or resizes an object while the scene plays: once, in a loop,
+  or back and forth. It has undo and is saved. The script nodes
+  TweenPosition, TweenRotation, TweenScale and StopTweens exist, but scripts
+  do not run in the engine yet (3D_E-1256).
+- **The navmesh bakes in the background**, with its progress and a Cancel
+  button. The navmesh in use stays until the new one is ready, and when a
+  bake fails (3D_E-1256).
+- **Fixed, animation**: a new clip no longer leaves limbs or face shapes as
+  the last clip had them (3D_E-1101); a looping state moves on after one
+  pass (3D_E-1448); the fade out of a clip that has ended is smooth
+  (3D_E-1449); look-at IK turns the face to the target on any rig
+  (3D_E-1450); two-bone IK reaches targets outside the limb's plane
+  (3D_E-1360).
+- **Fixed, 2D physics**: a deleted 2D object no longer leaves its body
+  behind, and undo brings it back (3D_E-1085). 2D contacts name their
+  objects (3D_E-1295).
+- **Fixed, sound**: a sound that waits for a voice shows its caption once
+  (3D_E-1192, 3D_E-1394); the echo files of reverb zones load ahead of time
+  (3D_E-1196).
+- **Fixed, scene**: an object made and destroyed in the same frame goes
+  away (3D_E-1123); copies of switched-off emitters, pressure plates, sound
+  sources and navigation agents stay off (3D_E-1142); a camera component faces the way its object does
+  (3D_E-1293).
+- **Changed**: at most four impact sounds start in one frame, the loudest
+  first (3D_E-1193). Contacts with a sensor report no speed, so they no
+  longer sound, break objects or knock characters over. A sound that starts
+  behind a wall is muffled at once.
+- **Known limit**: large particle emitters still run on the CPU
+  (3D_E-1213).
+
 ### 2026-12-23 Added — characters that walk by themselves, and footsteps from animation (review 2026-12-03, batch 11)
 
 - **Characters walk with matched animation.** A Motion Matching component

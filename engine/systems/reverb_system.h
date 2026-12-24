@@ -76,6 +76,10 @@ public:
     void shutdown() override;
     void update(float deltaTime) override;
 
+    /// @brief Asks for the scene's reverb IRs to be pooled again: a scene
+    ///        reloaded in place may name other files.
+    void onSceneLoad(Scene& scene) override;
+
     /// @brief PostCamera — same phase as AudioSystem, registered before it.
     UpdatePhase getUpdatePhase() const override { return UpdatePhase::PostCamera; }
 
@@ -135,6 +139,21 @@ public:
     void pollAcousticsJobs();
 
 private:
+    /// @brief Slews the wet gain towards `targetWetGain` (held to the
+    ///        accessibility ceiling) and sends it to the slot. When `irPath`
+    ///        names an IR that is not attached, attaches it first and drops the
+    ///        wet gain to 0, for the slew to bring back over the next frames: a
+    ///        click-free swap without a second slot (§5.2 step 3). Empty keeps
+    ///        the attached IR.
+    void driveSlot(float targetWetGain, const std::string& irPath, float deltaTime);
+
+    /// @brief Lists the IRs to pool ahead of the listener: the baked probes',
+    ///        or with no bake the authored zones'.
+    void listIrsToPreload(Scene& scene);
+
+    /// @brief Pools the next listed IR, one per frame.
+    void preloadNextIr();
+
     /// @brief Drives the slot from the nearest baked probe's IR when the active
     ///        scene has a bake, taking precedence over authored zones (§6.3).
     ///        Convolution-only (probes are IR, never parametric params); returns
@@ -181,9 +200,12 @@ private:
     /// @brief Starts the owed up-to-date check when the tracker allows it.
     void startOwedStaleCheck();
 
-    /// @brief Index of the next baked probe whose IR is preloaded (one per
-    ///        frame); `m_bakedProbes.size()` when done.
+    /// @brief IRs still to pool, and the next one's index; at the end when done.
+    std::vector<std::string> m_irsToPreload;
     std::size_t m_irPreloadNext = 0;
+
+    /// @brief Set by onSceneLoad: list the IRs again at the next update.
+    bool m_preloadListStale = true;
 
     /// @brief Probes loaded from the active scene's `acoustics_index.json`.
     std::vector<LoadedAcousticProbe> m_bakedProbes;

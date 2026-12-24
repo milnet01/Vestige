@@ -9,6 +9,7 @@
 #include "animation/animation_state_machine_component.h"
 #include "animation/ik_component.h"
 #include "animation/motion_matching_component.h"
+#include "animation/skeleton_pose.h"
 #include "core/demo_walker.h"
 #include "core/logger.h"
 #include "editor/panels/add_component.h"
@@ -783,6 +784,54 @@ TEST_F(MotionMatchingSystemTest, ItFallsAndGoesOnFromWhereItGotUp)
     EXPECT_NEAR(figure.getWorldPosition().y, 0.0f, 0.03f);
 }
 
+/// Which way a joint of an animator's pose faces, in model space, when at rest
+/// it faces the character's front, +Z.
+static glm::vec3 faceOf(const SkeletonAnimator& animator, std::size_t joint)
+{
+    std::vector<glm::mat4> bind;
+    bindPoseInModelSpace(*animator.getSkeleton(), bind);
+    const glm::vec4 forward = glm::inverse(bind[joint]) * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+    return glm::normalize(glm::vec3(animator.getJointGlobalTransforms()[joint] * forward));
+}
+
+// 3D_E-1450: the rig's head joint has its -Z at the side of the face.
+TEST_F(MotionMatchingSystemTest, LookAtTurnsTheFaceToTheTarget_1450)
+{
+    Entity* biped = addBiped();
+    ASSERT_NE(biped, nullptr);
+    const auto& skeleton = biped->getComponent<SkeletonAnimator>()->getSkeleton();
+    std::vector<glm::mat4> bind;
+    bindPoseInModelSpace(*skeleton, bind);
+    const int joint = skeleton->findJoint("head");
+    ASSERT_GE(joint, 0);
+    const auto head = static_cast<std::size_t>(joint);
+    const glm::vec3 eyes(bind[head][3]);
+
+    // A clip that moves nothing holds the bind pose.
+    Entity figure("Figure");
+    auto* animator = figure.addComponent<SkeletonAnimator>();
+    animator->setSkeleton(skeleton);
+    animator->addClip(std::make_shared<AnimationClip>());
+    animator->playIndex(0);
+    auto* ik = figure.addComponent<IKComponent>();
+    ik->mode = IKComponent::Mode::LOOK_AT;
+    ik->startJoint = "head";
+
+    ik->targetPosition = eyes + glm::vec3(0.0f, 0.0f, 3.0f);
+    animator->update(1.0f / 60.0f);
+    const glm::mat4 ahead = animator->getJointGlobalTransforms()[head];
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        EXPECT_LT(glm::distance(ahead[axis], bind[head][axis]), 1e-3f)
+            << "looking ahead, the head turned; axis " << axis;
+    }
+
+    ik->targetPosition = eyes + glm::vec3(2.0f, 0.0f, 2.0f);
+    animator->update(1.0f / 60.0f);
+    EXPECT_GT(glm::dot(faceOf(*animator, head), glm::normalize(glm::vec3(1.0f, 0.0f, 1.0f))),
+              0.999f);
+}
+
 TEST_F(MotionMatchingSystemTest, IkReachesItsTargetWhileItWalks)
 {
     MotionMatchingComponent* walker = addWalker();
@@ -805,8 +854,9 @@ TEST_F(MotionMatchingSystemTest, IkReachesItsTargetWhileItWalks)
             const glm::vec3 toTarget =
                 glm::normalize(ik->targetPosition - glm::vec3(world[3]));
             // The pose was made for where the entity is drawn.
-            // Look-at IK turns the joint's -Z to it.
-            ASSERT_GT(glm::dot(-glm::normalize(glm::vec3(world[2])), toTarget), 0.99f) << "frame " << i;
+            const glm::vec3 face =
+                glm::normalize(glm::mat3(figure.getWorldMatrix()) * faceOf(animator, head));
+            ASSERT_GT(glm::dot(face, toTarget), 0.99f) << "frame " << i;
         }
     }
 }
@@ -1441,6 +1491,34 @@ TEST_F(ClipEventFileTest, AChannelWithABadKeyIsLeftOut)
     };
     EXPECT_TRUE(isLogged("animation \"idle\" does not move joint \"head\" (rotation)"));
     EXPECT_TRUE(isLogged("animation \"idle\" does not move the blend shapes (weights)"));
+}
+
+// What a blend shape rests at is written on the mesh, not in the animation
+// (3D_E-1101).
+TEST_F(ClipEventFileTest, AWeightsChannelKnowsItsMeshsRestWeights_1101)
+{
+    const auto clip = loadChanged([](nlohmann::json& gltf, char*)
+    {
+        nlohmann::json& nodes = gltf["nodes"];
+        const auto node = std::find_if(nodes.begin(), nodes.end(),
+            [](const nlohmann::json& n) { return n.contains("mesh"); });
+        ASSERT_NE(node, nodes.end());
+        gltf["meshes"][(*node)["mesh"].get<std::size_t>()]["weights"] = {0.25, 0.5};
+        nlohmann::json& idle = gltf["animations"][0];
+        nlohmann::json keys = gltf["accessors"][idle["samplers"][0]["output"].get<std::size_t>()];
+        keys["type"] = "SCALAR";
+        gltf["accessors"].push_back(keys);
+        idle["samplers"].push_back({{"input", idle["samplers"][0]["input"]},
+                                    {"output", gltf["accessors"].size() - 1}});
+        idle["channels"].push_back({{"sampler", idle["samplers"].size() - 1},
+                                    {"target", {{"node", node - nodes.begin()},
+                                                {"path", "weights"}}}});
+    });
+    ASSERT_NE(clip, nullptr);
+    const auto weights = std::find_if(clip->m_channels.begin(), clip->m_channels.end(),
+        [](const AnimationChannel& c) { return c.targetPath == AnimTargetPath::WEIGHTS; });
+    ASSERT_NE(weights, clip->m_channels.end());
+    EXPECT_EQ(weights->restWeights, (std::vector<float>{0.25f, 0.5f}));
 }
 
 TEST_F(ClipEventFileTest, EventsAreReadInOrder)

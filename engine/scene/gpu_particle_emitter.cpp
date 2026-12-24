@@ -89,6 +89,7 @@ std::unique_ptr<Component> GPUParticleEmitter::clone() const
     copy->m_behaviorBlock = m_behaviorBlock;
     copy->m_behaviorsDirty = true;
     copy->m_shaderPath = m_shaderPath;
+    copy->setEnabled(isEnabled());
     // GPU system will be initialized separately
     return copy;
 }

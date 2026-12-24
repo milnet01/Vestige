@@ -184,6 +184,10 @@ public:
     /// @brief Gets the current playback time.
     float getCurrentTime() const;
 
+    /// @brief True once a looping clip has passed its end since it was started
+    ///        or last sought.
+    bool hasPassedClipEnd() const { return m_passedClipEnd; }
+
     /// @brief Gets the active clip index (-1 if none).
     int getActiveClipIndex() const;
 
@@ -342,7 +346,8 @@ private:
     void computeBoneMatrices();
 
     /// @brief Advances a clip's time and samples all channels into the given pose
-    /// buffers. Joints the clip has no channel for get their bind pose.
+    /// buffers. Joints the clip has no channel for get their bind pose; morph
+    /// weights it has none for are left as they are.
     /// @param speed, looping The clip's own playback settings: an outgoing clip keeps
     /// the ones it had when the crossfade began.
     /// @return How many times a looping clip wrapped: positive forward, negative when
@@ -351,7 +356,21 @@ private:
                          float speed, bool looping,
                          std::vector<glm::vec3>& translations,
                          std::vector<glm::quat>& rotations,
-                         std::vector<glm::vec3>& scales);
+                         std::vector<glm::vec3>& scales,
+                         std::vector<float>& morphWeights);
+
+    /// @brief Advances and samples the active clip into the local pose. A morph
+    ///        weight that an earlier clip drove and this one does not goes back
+    ///        to rest.
+    /// @return As advanceAndSample().
+    int sampleActiveClip(float deltaTime);
+
+    /// @brief Puts the morph weights that clips have driven back to rest.
+    void restClipDrivenWeights();
+
+    /// @brief Notes the rest values of the weights a WEIGHTS channel drives,
+    ///        and makes room for them.
+    void noteClipDrivesWeights(const AnimationChannel& channel, size_t targetCount);
 
     /// @brief The root travel a clip's loop points add to this frame's delta.
     ///
@@ -375,7 +394,7 @@ private:
     void resetToBindPose();
 
     /// @brief Poses the skeleton at the current time of the active clip. A clip
-    ///        without length leaves the local transforms as they are.
+    ///        without length is a still pose.
     void sampleHeldPose();
 
     /// @brief Bends the pose with the entity's IK component, if one is at work.
@@ -408,6 +427,7 @@ private:
     bool m_looping = true;
     bool m_paused = false;
     bool m_playing = false;
+    bool m_passedClipEnd = false;    ///< See hasPassedClipEnd().
 
     // Per-joint local transforms (written by sampler each frame)
     std::vector<glm::vec3> m_localTranslations;
@@ -447,12 +467,14 @@ private:
     std::vector<glm::vec3> m_sourceTranslations;
     std::vector<glm::quat> m_sourceRotations;
     std::vector<glm::vec3> m_sourceScales;
-    /// The outgoing clip's morph weights this frame. Both clips sample into
-    /// m_morphWeights, so the source's are copied here before the target's land.
+    /// The outgoing clip's morph weights this frame; those it does not drive
+    /// stay as they were when the fade began.
     std::vector<float> m_sourceMorphWeights;
 
     // --- Morph target weights ---
     std::vector<float> m_morphWeights;
+    /// The rest value of each weight, from 0 up, that the playing clips drive.
+    std::vector<float> m_clipMorphRest;
 
     // --- Root motion state ---
     RootMotionMode m_rootMotionMode = RootMotionMode::IGNORE;

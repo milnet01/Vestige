@@ -108,13 +108,13 @@ float timeOfDayWindowWeight(std::uint8_t windows, float hourOfDay);
 /// @brief One zone's inputs to `computeAmbientZoneWeights`.
 struct AmbientZoneMixInput
 {
-    AmbientZone   zone;
+    float         volume   = 0.0f;  ///< `computeAmbientZoneVolume` at the listener.
+    int           priority = 0;     ///< `AmbientZone::priority`.
     std::uint8_t  windows  = kAllTimeOfDayWindows;
-    float         distance = 0.0f;  ///< Listener distance to the zone (m).
 };
 
 /// @brief Every zone's weight for one frame (3D_E-S0016 §4.2):
-///        `base = computeAmbientZoneVolume × timeOfDayWindowWeight`, then
+///        `base = volume × timeOfDayWindowWeight`, then
 ///        `weight = base × (1 − shadow)`, where `shadow` is the largest
 ///        `base` among zones of strictly higher priority. Equal priorities
 ///        do not shadow each other. Same order as `zones`.

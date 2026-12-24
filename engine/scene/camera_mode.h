@@ -60,7 +60,10 @@ struct CameraViewOutput
 {
     glm::vec3      position    = glm::vec3(0.0f);
     glm::quat      orientation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    float          fov         = 75.0f;        ///< Vertical FOV (perspective only).
+    /// Vertical FOV (perspective only). 75 is the authored default of the
+    /// first-person mode (docs/phases/phase_10_8_camera_modes_design.md §4.3),
+    /// wider than CameraComponent's DEFAULT_FOV.
+    float          fov         = 75.0f;
     float          orthoSize   = 10.0f;        ///< Half-height (ortho only).
     float          nearPlane   = 0.1f;
     float          farPlane    = 1000.0f;

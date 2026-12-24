@@ -153,9 +153,21 @@ TEST_F(CrossfadeTest, TransitionInterruptionFreezesPose)
     EXPECT_TRUE(m_animator.isCrossfading());
     EXPECT_EQ(m_animator.getActiveClipIndex(), 2);
 
+    // The fade starts from the blended pose it interrupted, (3, 6, 9), and
+    // that pose holds still.
+    const auto rootPosition = [this]
+    {
+        return glm::vec3(m_animator.getJointGlobalTransforms()[0][3]);
+    };
+    m_animator.update(0.125f);
+    EXPECT_LT(glm::distance(rootPosition(), glm::vec3(27.25f, 29.5f, 31.75f)), 1e-3f);
+    m_animator.update(0.125f);
+    EXPECT_LT(glm::distance(rootPosition(), glm::vec3(51.5f, 53.0f, 54.5f)), 1e-3f);
+
     // Complete the new crossfade
     m_animator.update(0.6f);
     EXPECT_FALSE(m_animator.isCrossfading());
+    EXPECT_LT(glm::distance(rootPosition(), glm::vec3(100.0f)), 1e-3f);
 }
 
 TEST_F(CrossfadeTest, CrossfadeWithNothingPlayingJustPlays)
@@ -176,4 +188,20 @@ TEST_F(CrossfadeTest, InvalidIndexIgnored)
     // Should not have changed
     EXPECT_EQ(m_animator.getActiveClipIndex(), 0);
     EXPECT_FALSE(m_animator.isCrossfading());
+}
+
+// A clip played once has stopped by the time it ends; what comes next still
+// fades in from its last pose (3D_E-1449).
+TEST_F(CrossfadeTest, FadesOutOfAClipThatHasEnded_1449)
+{
+    m_animator.setLooping(false);
+    m_animator.playIndex(0);
+    m_animator.update(1.5f);
+    ASSERT_FALSE(m_animator.isPlaying());
+
+    m_animator.crossfadeToIndex(1, 0.5f);
+    EXPECT_TRUE(m_animator.isCrossfading());
+    m_animator.update(0.25f);
+    const glm::vec3 halfWay(m_animator.getJointGlobalTransforms()[0][3]);
+    EXPECT_LT(glm::distance(halfWay, glm::vec3(5.0f, 10.0f, 15.0f)), 1e-3f);
 }

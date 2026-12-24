@@ -23,6 +23,9 @@ void bindPoseInMeshSpace(const Skeleton& skeleton, std::vector<glm::mat4>& outGl
 ///        skeleton that the animator does not have; this takes them out.
 void bindPoseInModelSpace(const Skeleton& skeleton, std::vector<glm::mat4>& outGlobals);
 
+/// @brief One joint of bindPoseInModelSpace.
+glm::mat4 jointBindInModelSpace(const Skeleton& skeleton, int joint);
+
 /// @brief Blends two poses of global joint transforms, joint by joint in each
 ///        parent's space, so bones keep their length on the way.
 /// @param amount 0 gives @a from, 1 gives @a to.

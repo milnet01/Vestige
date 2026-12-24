@@ -400,6 +400,7 @@ set(ENGINE_SOURCES
     systems/physics2d_system.cpp
     # Navigation system
     navigation/nav_mesh_builder.cpp
+    navigation/nav_mesh_bake_job.cpp
     navigation/nav_mesh_overlay_cache.cpp
     physics/cloth_backend_factory.cpp
     physics/cloth_constraint_graph.cpp

@@ -15,7 +15,7 @@
 
 ## 1. Purpose
 
-`engine/systems` is the layer that *implements* the engine's domain `ISystem` (Interface for an engine subsystem) contracts — the concrete `TerrainSystem`, `AtmosphereSystem`, `AudioSystem`, `UISystem`, `LightingSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `SpriteSystem`, `VegetationSystem`, `WaterSystem`, `ClothSystem`, `CharacterSystem`, `DestructionSystem`, `MotionMatchingSystem`, `RagdollSystem`, `DismembermentSystem`, `AnimationEventSystem` classes that `engine/core`'s `SystemRegistry` instantiates, sorts, ticks, and tears down each frame. Each class in this directory is a thin façade that:
+`engine/systems` is the layer that *implements* the engine's domain `ISystem` (Interface for an engine subsystem) contracts — the concrete `TerrainSystem`, `AtmosphereSystem`, `AudioSystem`, `UISystem`, `LightingSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `SpriteSystem`, `VegetationSystem`, `WaterSystem`, `ClothSystem`, `CharacterSystem`, `DestructionSystem`, `MotionMatchingSystem`, `RagdollSystem`, `DismembermentSystem`, `AnimationEventSystem`, `AmbientSystem`, `AudioOcclusionSystem`, `ReverbSystem`, `MusicSystem`, `FootstepSystem`, `ImpactAudioSystem`, `FacialAnimationSystem`, `InteractionSystem` classes that `engine/core`'s `SystemRegistry` instantiates, sorts, ticks, and tears down each frame. Each class in this directory is a thin façade that:
 
 - holds the *primitive* subsystems that actually do the work (e.g. `TerrainSystem` owns the `Terrain` heightfield + `TerrainRenderer`; `AudioSystem` owns the `AudioEngine` OpenAL wrapper; `NavigationSystem` owns the `NavMeshBuilder` + `NavMeshQuery` Recast/Detour wrappers),
 - declares its `UpdatePhase` placement (`PreUpdate` / `Update` / `PostCamera` / `PostPhysics` / `Render`) so `SystemRegistry` can stable-sort it,
@@ -29,12 +29,12 @@ The directory exists as its own subsystem because the alternative — letting ev
 
 | In scope | Out of scope |
 |----------|--------------|
-| Concrete `ISystem` implementations: `AnimationEventSystem`, `AtmosphereSystem`, `AudioSystem`, `CharacterSystem`, `ClothSystem`, `DestructionSystem`, `DismembermentSystem`, `FacialAnimationSystem`, `FootstepSystem`, `InteractionSystem`, `LightingSystem`, `MotionMatchingSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `RagdollSystem`, `SpriteSystem`, `TerrainSystem`, `UISystem`, `VegetationSystem`, `WaterSystem` | The `ISystem` interface, `UpdatePhase` enum, `SystemRegistry` lifecycle / dispatch — `engine/core/i_system.h`, `engine/core/system_registry.h` |
+| Concrete `ISystem` implementations: `AmbientSystem`, `AnimationEventSystem`, `AtmosphereSystem`, `AudioOcclusionSystem`, `AudioSystem`, `CharacterSystem`, `ClothSystem`, `DestructionSystem`, `DismembermentSystem`, `FacialAnimationSystem`, `FootstepSystem`, `ImpactAudioSystem`, `InteractionSystem`, `LightingSystem`, `MotionMatchingSystem`, `MusicSystem`, `NavigationSystem`, `ParticleVfxSystem`, `Physics2DSystem`, `RagdollSystem`, `ReverbSystem`, `SpriteSystem`, `TerrainSystem`, `UISystem`, `VegetationSystem`, `WaterSystem` | The `ISystem` interface, `UpdatePhase` enum, `SystemRegistry` lifecycle / dispatch — `engine/core/i_system.h`, `engine/core/system_registry.h` |
 | Per-system declaration of update phase, opt-in lifecycle hooks (`onSceneLoad`, `onSceneUnload`, `drawDebug`) | Cross-system orchestration, init-prefix rollback, per-frame phase walk — `engine/core/system_registry.cpp` |
 | Per-system thin forwarders that call into the primitive subsystem(s) they own (e.g. `AtmosphereSystem::update` → `EnvironmentForces::update`) | The primitive subsystems themselves (`Terrain`, `TerrainRenderer`, `EnvironmentForces`, `AudioEngine`, `NavMeshBuilder`, `FoliageManager`, `ParticleRenderer`, `WaterRenderer`, `WaterFbo`, `SpriteRenderer`, `SpriteBatchRenderer`, `PhysicsCharacterController`, `JPH::PhysicsSystem`, `UICanvas`, `UITheme`, `NotificationQueue`, …) — those live in `engine/{environment,audio,navigation,physics,renderer,ui}/` |
 | `UISystem`'s screen-stack state machine, modal capture, focus / tab navigation, accessibility-toggle plumbing, notification queue tick | The pure `GameScreen` state machine + ImGui editor panels — `engine/ui/`, `engine/editor/` |
 | `NavigationSystem`'s editor-facing `bakeNavMesh` + runtime `findPath` / `findNearestPoint` query API | The Recast / Detour wrappers themselves — `engine/navigation/` |
-| `Physics2DSystem`'s 2D body lifecycle (`ensureBody` / `removeBody`), impulse / velocity / transform helpers, collision-event publishing on the shared `EventBus` | The shared 3D Jolt `PhysicsWorld`, broadphase, layer table — `engine/physics/physics_world.h` |
+| `Physics2DSystem`'s 2D body lifecycle (`ensureBody` / `removeBody`), impulse / velocity / transform helpers, tagging bodies so `CollisionEvent` names their entities | The shared 3D Jolt `PhysicsWorld`, broadphase, layer table, publishing `CollisionEvent` — `engine/physics/physics_world.h` |
 | `SpriteSystem`'s headless `collectVisible` / `sortDrawList` / `buildBatches` static helpers (testable without a Graphics-Library context) | The instanced quad shader + `SpriteRenderer` GPU pump — `engine/renderer/sprite_renderer.h` |
 | `AudioSystem`'s per-frame listener sync, ducking advance, `AudioSourceComponent` auto-acquire + per-frame `AL_GAIN` / pitch / position push | OpenAL device + buffer cache, Head-Related Transfer Function (HRTF) chain, mixer struct — `engine/audio/` |
 
@@ -88,6 +88,11 @@ Status by system (shipping behaviour as of Phase 10.9):
 | `DismembermentSystem` | `dismemberment_system.{h,cpp}` | active | none (drives `DismemberableComponent`) | `Update`, after `RagdollSystem` |
 | `FacialAnimationSystem` | `facial_animation_system.{h,cpp}` | active | none (drives `FacialAnimationComponent`, `LipSyncComponent`) | `PostCamera`, after `AudioSystem` |
 | `FootstepSystem` | `footstep_system.{h,cpp}` | active | none (plays through `AudioEngine`) | `Update` |
+| `AudioOcclusionSystem` | `audio_occlusion_system.{h,cpp}` | active | none (writes `AudioSourceComponent`) | `PostCamera`, before `AudioSystem` |
+| `ReverbSystem` | `reverb_system.{h,cpp}` | active | none (drives the reverb slot of `AudioEngine`) | `PostCamera`, before `AudioSystem` |
+| `AmbientSystem` | `ambient_system.{h,cpp}` | active | none (plays through `AudioEngine`) | `PostCamera`, before `AudioSystem` |
+| `MusicSystem` | `music_system.{h,cpp}` | active | none (drives the engine's `AudioMusicPlayer`) | `Update` |
+| `ImpactAudioSystem` | `impact_audio_system.{h,cpp}` | active | none (plays through `AudioEngine`) | `Update` |
 | `InteractionSystem` | `interaction_system.{h,cpp}` | active | `GrabSystem`, `StasisSystem` | `Update` |
 | `LightingSystem` | `lighting_system.{h,cpp}` | empty-pump (Renderer-embedded) | none | `Update` |
 | `MotionMatchingSystem` | `motion_matching_system.{h,cpp}` | active | none (drives `MotionMatchingComponent`) | `Update`, before `RagdollSystem` |
@@ -106,6 +111,11 @@ Key abstractions (small per-class surface; one-line each):
 | Abstraction | Type | Purpose |
 |-------------|------|---------|
 | `AnimationEventSystem` | `ISystem` impl | Publishes the clip events the animators passed as `AnimationClipEvent`. `engine/systems/animation_event_system.h` |
+| `AmbientSystem` | `ISystem` impl | Plays the ambient zones: a looping bed each, by distance and time of day, and random one-shots. `engine/systems/ambient_system.h` |
+| `AudioOcclusionSystem` | `ISystem` impl | Measures with rays how much of each playing sound the scene blocks. `engine/systems/audio_occlusion_system.h` |
+| `ImpactAudioSystem` | `ISystem` impl | Synthesises the loudest few impacts of a frame, by surface material. `engine/systems/impact_audio_system.h` |
+| `MusicSystem` | `ISystem` impl | Updates the music player each frame. `engine/systems/music_system.h` |
+| `ReverbSystem` | `ISystem` impl | Drives the one reverb slot from baked probes, or else the authored zones, and pools their impulse responses ahead. `engine/systems/reverb_system.h` |
 | `AtmosphereSystem` | `ISystem` impl | Wraps `EnvironmentForces` for global wind / weather. `engine/systems/atmosphere_system.h:21` |
 | `AudioSystem` | `ISystem` impl | Wraps `AudioEngine`; per-frame listener sync + ducking + per-source state push. `engine/systems/audio_system.h:23` |
 | `CharacterSystem` | `ISystem` impl | Wraps `PhysicsCharacterController`; lifecycle only — controller is stepped from `Engine::run`. `engine/systems/character_system.h:22` |
@@ -133,7 +143,7 @@ Key abstractions (small per-class surface; one-line each):
 
 ## 4. Public API
 
-This subsystem has 14 public headers (≥ 8 → facade pattern: one block per header, headline functions only). Every `engine/systems/<name>_system.h` is a legitimate `#include` target; downstream code typically reaches them via `Engine::getSystemRegistry().getSystem<T>()` rather than direct construction.
+One block per header, headline functions only, for the systems other code calls. Every `engine/systems/<name>_system.h` is a legitimate `#include` target; downstream code typically reaches them via `Engine::getSystemRegistry().getSystem<T>()` rather than direct construction.
 
 ```cpp
 // engine/systems/atmosphere_system.h — global wind / weather.
@@ -152,7 +162,8 @@ class AudioSystem : public ISystem {
     UpdatePhase getUpdatePhase() const override { return UpdatePhase::PostCamera; }
     bool isAvailable() const;                  // false if no audio hardware.
     AudioEngine& getAudioEngine();
-    const std::unordered_map<uint32_t, unsigned int>& activeSources() const;
+    const std::unordered_map<std::uint32_t, AudioSourceTracker::TrackedSource>& activeSources() const;
+    SceneVoice sceneVoice(std::uint32_t entityId, const AudioSourceComponent&) const;  // Silent, Starting or Playing.
 };
 ```
 
@@ -227,10 +238,13 @@ class LightingSystem : public ISystem {
 // engine/systems/navigation_system.h — Recast bake + Detour query.
 class NavigationSystem : public ISystem {
     bool initialize(Engine&) override;
-    void update(float) override;               // no-op (Phase 11A: agent path advance).
+    void update(float) override;               // installs a finished bake; moves no agent.
     void drawDebug() override;                 // no-op (Phase 11A: navmesh wireframe).
 
-    bool bakeNavMesh(Scene&, const NavMeshBuildConfig& = {});
+    bool startBakeNavMesh(Scene&, const NavMeshBuildConfig& = {});   // on a worker
+    bool isBakingNavMesh() const;  int bakeStepsDone() const;
+    void cancelBakeNavMesh();      bool hasBakeFailed() const;
+    bool bakeNavMesh(Scene&, const NavMeshBuildConfig& = {});        // waits
     bool hasNavMesh() const;
     void clearNavMesh();
     std::vector<glm::vec3> findPath(const glm::vec3& start, const glm::vec3& end);
@@ -251,9 +265,10 @@ class ParticleVfxSystem : public ISystem {
 // engine/systems/physics2d_system.h — 2D rigid-body sim on shared 3D Jolt.
 class Physics2DSystem : public ISystem {
     bool initialize(Engine&) override;
-    void update(float dt) override;            // body-velocity-cache writeback to components.
+    void update(float dt) override;            // syncBodies, then velocities and transforms back to entities.
+    void syncBodies(Scene&);                   // bodies follow deleted, restored and replaced entities.
     void onSceneLoad(Scene&) override;         // ensureBody for every entity with RigidBody2D + Collider2D.
-    void onSceneUnload(Scene&) override;       // removeBody for all entities.
+    void onSceneUnload(Scene&) override;       // destroys every body.
 
     JPH::BodyID ensureBody(Entity&);           // idempotent.
     void removeBody(Entity&);
@@ -361,14 +376,14 @@ class WaterSystem : public ISystem {
 - `AnimationEventSystem` publishes nothing for a character that lies limp or gets up, and nothing on a seek. `FootstepSystem` plays an `AnimationClipEvent` whose name starts with `footstep`: the sound comes from the character's place, suits the surface under it, and follows the same volume settings as the player's own steps. A step further off than a one-shot sound carries is left out, and when sounds run short the player's steps go first.
 - `RagdollSystem` gives a character's limbs kinematic bodies that follow its animation, only while the scene plays. They replace the fixed box a mesh without a `RigidBody` gets. A character with a `RigidBody` of its own keeps that one until it falls. The scale of a character is read when its bodies are made. A hit counts with the striker's own speed towards the character, so nothing the character walks into or lands on knocks it over; of a striker that touches several limbs in one frame only the hardest touch counts. A character that is inactive, or below an inactive entity, has no bodies, and one that lay down stands up there; so does a copy of one that lies down.
 - `DismembermentSystem` counts hits as `RagdollSystem` does, and only those by a `RigidBody` that is switched on and is not a severed limb: falling on the floor takes nothing off, and a striker that touches several limbs in one frame wears down the one it hits hardest. Skinned meshes are cut on a `JobSystem` worker (CPU work: a cut is rare, branchy and needs the result in physics) and uploaded on the main thread; one mesh a frame is read back from the GPU ahead of time. A cut mesh loses its blend shapes. Limbs are transient, like the pieces above. A skeleton that is not a humanoid's has no zones, so only `severLimb` with a joint's name cuts it.
-- The script nodes that call these three systems (`BreakObject`, `GoLimp`, `GetUp`, `SeverLimb`) exist, but do nothing in Play until the engine runs a `ScriptingSystem` (3D_E-S0042).
-- `Physics2DSystem` shares the **single** `PhysicsWorld` with the 3D physics path (Phase 9F-2). 2D bodies are extruded along Z by `zThickness` (clamped to ≥ 0.06 m for Jolt's convex radius) with `JPH::EAllowedDOFs::Plane2D`. There is no separate broadphase.
+- The script nodes that call these three systems (`BreakObject`, `GoLimp`, `GetUp`, `SeverLimb`), and the tween nodes, exist, but do nothing in Play until the engine runs a `ScriptingSystem` (3D_E-S0042).
+- `Physics2DSystem` shares the **single** `PhysicsWorld` with the 3D physics path (Phase 9F-2). 2D bodies are extruded along Z by `zThickness` (clamped to ≥ 0.06 m for Jolt's convex radius) with `JPH::EAllowedDOFs::Plane2D`. There is no separate broadphase. A 2D contact arrives as the same `CollisionEvent` as a 3D one, with the entities' ids, once when it starts and once when it ends; `isTrigger` marks a contact with a sensor collider, which carries no speed or impulse.
 - `SpriteSystem`'s static helpers (`collectVisible`, `sortDrawList`, `buildBatches`) are **deliberately Graphics-Library-free** so the sort + pack logic is unit-testable without a window. Only `render()` touches the GPU.
-- `NavigationSystem::bakeNavMesh` is **editor-driven** — there is no implicit auto-bake on scene load. After bake it publishes `NavMeshBakedEvent` on the shared `EventBus`.
+- `NavigationSystem` bakes only when **the editor asks** — there is no implicit auto-bake on scene load. `startBakeNavMesh` reads the meshes on the main thread and builds on a `JobSystem` worker; the navmesh in use stays until `update` installs the new one, which then publishes `NavMeshBakedEvent` on the shared `EventBus`. Leaving the scene cancels the bake.
 - `UISystem::setScreenBuilder(screen, {})` clears any override and falls back to the built-in `menu_prefabs` default. Passing `GameScreen::None` to `setRootScreen` clears the canvas (used by editor / headless tests).
 - `CharacterSystem::update` is **intentionally empty** — the controller step is in `Engine::run` because it is tightly coupled with `Camera` and `FirstPersonController`. The system exists for lifecycle + future animation subsystems.
 
-**Stability:** every `<name>_system.h` header in this directory is part of the engine's public façade and respects semantic versioning for v0.x. Two evolution points to flag explicitly: (a) `UISystem`'s screen-stack and accessibility setters are still settling (multiple sub-slice revisions through Phase 10.9) — additive only, but the prefab override contract may change; (b) `NavigationSystem::update` and `drawDebug` are placeholders pending Phase 11A agent advance + navmesh wireframe.
+**Stability:** every `<name>_system.h` header in this directory is part of the engine's public façade and respects semantic versioning for v0.x. Two evolution points to flag explicitly: (a) `UISystem`'s screen-stack and accessibility setters are still settling (multiple sub-slice revisions through Phase 10.9) — additive only, but the prefab override contract may change; (b) `NavigationSystem` moves no agent and its `drawDebug` is empty, pending Phase 11A.
 
 ## 5. Data Flow
 
@@ -376,7 +391,7 @@ class WaterSystem : public ISystem {
 
 1. `SystemRegistry` walks `m_systems` in stable phase order (`PreUpdate` → `Update` → `PostCamera` → `PostPhysics` → `Render`).
 2. For each *active* system: start `steady_clock` → call `update(dt)` → stop clock → record `m_lastUpdateTimeMs` → log warning if `> m_frameBudgetMs`.
-3. **`Update`** phase pumps (registration order, all default phase): `AtmosphereSystem` advances `EnvironmentForces`; `Physics2DSystem` writes back per-body velocities to components and each moving body's position and Z rotation to its entity's transform (`syncTransforms`); `SpriteSystem`/`ParticleVfxSystem`/`ClothSystem`/`WaterSystem`/`VegetationSystem`/`TerrainSystem`/`LightingSystem`/`CharacterSystem`/`NavigationSystem` are no-ops at this layer (their primitives tick via scene-traversal or render-loop callbacks).
+3. **`Update`** phase pumps (registration order, all default phase): `AtmosphereSystem` advances `EnvironmentForces`; `Physics2DSystem` destroys the bodies of entities that left the scene, then writes back per-body velocities to components and each moving body's position and Z rotation to its entity's transform (`syncTransforms`); `SpriteSystem`/`ParticleVfxSystem`/`ClothSystem`/`WaterSystem`/`VegetationSystem`/`TerrainSystem`/`LightingSystem`/`CharacterSystem` are no-ops at this layer (their primitives tick via scene-traversal or render-loop callbacks); `NavigationSystem` installs a finished navmesh bake.
 4. **`PostCamera`** phase: `AudioOcclusionSystem`, `ReverbSystem` and `AmbientSystem` run first; then `AudioSystem` syncs the listener to the freshly-stepped camera, advances `DuckingState`, pushes mixer snapshot, walks `AudioSourceComponent`s in the active scene (auto-acquires sources for `autoPlay=true` clips, pushes per-frame `AudioSourceAlState` for tracked sources, reaps stopped sources / vanished entities); then `FacialAnimationSystem` writes each face's morph weights, reading the camera for gaze and each sound's position for lip sync.
 5. **`Render`** phase: `UISystem` advances `NotificationQueue` by `dt × m_theme.transitionDuration`; modal capture state is sticky.
 6. After the registry walk, `SystemRegistry::submitRenderDataAll(renderData)` lets opt-in systems push drawables. The actual GPU draws for sprites / UI / terrain / water / vegetation / particles are issued from the renderer's pass list, not from `update()`.
@@ -384,7 +399,7 @@ class WaterSystem : public ISystem {
 **Scene load / unload:**
 
 1. `Scene::Replacement` publishes `SceneUnloadedEvent` before a scene's contents are cleared and `SceneLoadedEvent` once the new contents are in place; `SceneManager` does the same when the active scene changes. `SystemRegistry` turns each into `onSceneUnload` / `onSceneLoad` on every active system (`docs/specs/3D_E-0730-scene-change-events.md`).
-2. `Physics2DSystem::onSceneLoad(scene)` calls `ensureBody` for every entity with both `RigidBody2DComponent` + `Collider2DComponent`. `onSceneUnload` removes them all.
+2. `Physics2DSystem::onSceneLoad(scene)` calls `ensureBody` for every entity with both `RigidBody2DComponent` + `Collider2DComponent`. `onSceneUnload` destroys every body, those of entities already deleted included.
 3. (Other systems with scene-load hooks are reserved for Phase 11A — `NavigationSystem` agent activation, `AudioSystem` ambience prebake.)
 
 **Cold start / shutdown:**
@@ -409,7 +424,7 @@ Per CLAUDE.md Rule 7. This subsystem is mostly thin CPU forwarders into primitiv
 | Terrain rasterization (TerrainRenderer, owned but not pumped here) | GPU (vertex + tessellation + fragment shaders) | Per-vertex / per-pixel — §17 default. |
 | Foliage / tree / water / particle / sprite rasterization | GPU (instanced draws) | Per-vertex / per-pixel / per-instance — §17 default. |
 | Sprite sort + batch pack (SpriteSystem static helpers) | CPU (main thread) | Sparse decision (atlas grouping, layer sort) — §17 default. Stable sort + linear pack are not data-parallel enough to benefit from GPU. |
-| Recast navmesh bake (NavigationSystem) | CPU (main thread; one-shot, editor-driven) | Heavy, infrequent, branching geometric algorithm. Off the per-frame budget by design. |
+| Recast navmesh bake (NavigationSystem) | CPU (`JobSystem` worker; one-shot, editor-driven) | Heavy, infrequent, branching geometric algorithm. Only the mesh readback is on the main thread. |
 | Detour pathfinding query (`findPath`, `findNearestPoint`) | CPU (main thread) | A* with priority queue; sparse, branching. |
 | Jolt 2D rigid-body integration (Physics2DSystem) | CPU (Jolt's job system; main-thread by default in this engine) | Jolt's design: SIMD-friendly per-island steps on CPU. |
 | Per-body velocity writeback to components (Physics2DSystem update) | CPU (main thread) | Iteration over `m_bodyByEntity`; small. |
@@ -421,13 +436,14 @@ Per CLAUDE.md Rule 7. This subsystem is mostly thin CPU forwarders into primitiv
 
 ## 7. Threading model
 
-Per CODING_STANDARDS §13. The wrapper layer is **main-thread-only** by contract; primitives may have their own off-thread work that the wrapper does not directly enter.
+Per CODING_STANDARDS §13. A system's methods are **main-thread-only** by contract. Some systems hand work to `JobSystem` workers and collect it on the main thread.
 
 | Caller thread | Allowed APIs | Locks held |
 |---------------|--------------|------------|
 | **Main thread** (the only thread that drives `SystemRegistry::updateAll`) | every public method on every system in this directory | none — main thread is single-threaded by contract |
 | **Audio thread** (owned by OpenAL inside `AudioEngine`) | does not enter `engine/systems` directly; consumes the snapshot pushed each frame by `AudioSystem::update` | none at this layer |
-| **Job-system worker** (Jolt's pool, owned by `PhysicsWorld`) | does not enter `engine/systems`; bodies created/destroyed via `BodyInterface` from the main thread | none at this layer |
+| **Jolt worker** (owned by `PhysicsWorld`) | does not enter `engine/systems`; bodies are created and destroyed through `PhysicsWorld` from the main thread | none at this layer |
+| **`JobSystem` worker** (owned by `Engine`) | runs jobs a system hands out, never a system's public methods. `AudioOcclusionSystem::update` casts its rays there and waits for them within the frame; acoustic bakes (`ReverbSystem`), navmesh bakes, mesh cuts and motion databases run in the background and are collected on the main thread | none at this layer |
 | **Async-texture-loader thread** (owned by `engine/resource`) | does not enter `engine/systems` | none at this layer |
 
 **Main-thread-only:** every method on every system in this directory. Calling them from a worker is undefined.
@@ -450,7 +466,7 @@ Per CODING_STANDARDS §13. The wrapper layer is **main-thread-only** by contract
 | `MotionMatchingSystem::update`, `AnimationEventSystem::update` | nothing with no such component or event; else no allocation once a character walks | TBD — not yet measured |
 | `RagdollSystem::update`, `DismembermentSystem::update` | nothing with no such component in the scene; else no allocation once the bodies are made | TBD — not yet measured |
 | `LightingSystem::update` | < 0.01 ms (no-op) | TBD — measure by Phase 11 audit |
-| `NavigationSystem::update` | < 0.05 ms (no-op until Phase 11A agent advance) | TBD — measure by Phase 11 audit |
+| `NavigationSystem::update` | < 0.05 ms | TBD — measure by Phase 11 audit |
 | `NavigationSystem::bakeNavMesh` (one-shot, editor-driven) | < 2000 ms (full Tabernacle scene) | TBD — measure by Phase 11 audit |
 | `ParticleVfxSystem::update` | < 0.01 ms (wrapper no-op; cost is per-emitter) | TBD — measure by Phase 11 audit |
 | `Physics2DSystem::update` (≤ 256 bodies) | < 0.3 ms | TBD — measure by Phase 11 audit |
@@ -478,7 +494,7 @@ Profiler markers / capture points: per-system entries appear in the `SystemRegis
 |--------|-------|
 | Allocation pattern | Heap (each system is constructed via `SystemRegistry::registerSystem<T>` → `std::make_unique`); per-system primitives own their own buffers. `SpriteSystem` retains `m_entriesScratch` + `m_batchesScratch` across frames so the per-frame draw-list pass does not heap-alloc (Phase 10.9 Slice 13 Pe2). |
 | Per-frame transients | None at the wrapper layer for shipping systems; `SpriteSystem` clears its scratch vectors in place (capacity preserved). `AudioSystem` walks `m_activeSources` in place (no transient containers). `Physics2DSystem` walks `m_bodyByEntity` in place. |
-| Peak working set | Wrapper-layer overhead is negligible (≤ ~1 MB across all 14 systems for the wrapper structs themselves). The dominant memory belongs to primitives: `Terrain` heightfield ≈ 257 × 257 × 4 B ≈ 264 KB on the CPU side + matching GPU textures; `WaterFbo` reflection/refraction render targets at 25 % screen ≈ 480 × 270 × 4 B × 2 ≈ 1 MB; `AudioEngine` buffer cache scales with loaded clips; `UICanvas` + `NotificationQueue` ≈ tens of KB; `ParticleRenderer` GPU instance buffer scales with active emitters. |
+| Peak working set | Wrapper-layer overhead is negligible (≤ ~1 MB across all systems for the wrapper structs themselves). The dominant memory belongs to primitives: `Terrain` heightfield ≈ 257 × 257 × 4 B ≈ 264 KB on the CPU side + matching GPU textures; `WaterFbo` reflection/refraction render targets at 25 % screen ≈ 480 × 270 × 4 B × 2 ≈ 1 MB; `AudioEngine` buffer cache scales with loaded clips; `UICanvas` + `NotificationQueue` ≈ tens of KB; `ParticleRenderer` GPU instance buffer scales with active emitters. |
 | Ownership | `SystemRegistry::m_systems` owns every `ISystem` via `std::unique_ptr`. Each system owns its primitives by value (e.g. `TerrainSystem::m_terrain`, `AudioSystem::m_audioEngine`). `Physics2DSystem::m_bodyByEntity` keys onto `JPH::BodyID`s owned by the shared `PhysicsWorld`. |
 | Lifetimes | Engine-lifetime — every wrapper is constructed at `Engine::initialize` and destroyed at `Engine::shutdown`. Primitives follow the same lifetime by composition. The single exception is `Physics2DSystem`'s body table, which is scene-scoped (cleared in `onSceneUnload`). |
 
@@ -493,6 +509,7 @@ Per CODING_STANDARDS §11. Wrapper-layer policy is **uniform across every system
 | Primitive renderer init failed (`m_particleRenderer.init`, `m_foliageRenderer.init`, `m_treeRenderer.init`, `m_terrainRenderer.init`, `m_waterRenderer.init`, `m_renderer.initialize`, `m_spriteBatch.initialize`) | `Logger::warning("[XSystem] X init failed — feature unavailable")` + system's `initialize` still returns `true` | Engine continues; affected feature is inert (no draws) but the system stays registered. |
 | OpenAL device unavailable (`AudioSystem::initialize`) | `Logger::warning` + `AudioEngine::isAvailable()` returns false | Engine continues silently; `AudioSystem::update` returns early when not available. |
 | Physics not initialised (`CharacterSystem`, `Physics2DSystem`) | `Logger::info` / early return; `Physics2DSystem::isInitialized()` returns false | Engine continues; physics-dependent features inert. |
+| A clip or impulse response that cannot be read | One `Logger::warning`; the failure is remembered, a source's caption is shown once | Its source is retried at growing intervals; impulse responses after a scene load or a new bake. |
 | `Physics2DSystem::ensureBody` malformed collider (e.g. polygon < 3 verts) | `Logger::warning` + return invalid `JPH::BodyID` | Body skipped; gameplay code must check `BodyID::IsInvalid()`. |
 | `NavigationSystem::bakeNavMesh` build failed | `false` return + (Recast / Detour internal log via `Logger::error`) | Editor surfaces failure; previous navmesh (if any) retained on `m_builder`. |
 | `NavigationSystem::bakeNavMesh` build succeeded but query init failed | `Logger::error` + `false` return | Same — navmesh data retained, queries unavailable. |
@@ -509,13 +526,15 @@ Per CODING_STANDARDS §11. Wrapper-layer policy is **uniform across every system
 
 | Concern | Test file | Coverage |
 |---------|-----------|----------|
-| `ISystem` invariants for every concrete system (name, initial state, owned primitives) | `tests/test_domain_systems.cpp` | All 14 systems — pinned contract |
+| `ISystem` invariants for every concrete system (name, initial state, owned primitives) | `tests/test_domain_systems.cpp` | The systems it lists — pinned contract |
 | `SystemRegistry` registration / phase sort / init-prefix rollback | `tests/test_system_registry.cpp` | Lifecycle (in `engine/core`'s test set, listed here for cross-reference) |
 | `AudioSystem` listener / mixer / per-source state push | `tests/test_audio_attenuation.cpp`, `test_audio_doppler.cpp`, `test_audio_occlusion.cpp`, `test_audio_source_state.cpp`, `test_audio_source_component.cpp`, `test_audio_engine_sandbox.cpp`, `test_audio_mixer.cpp`, `test_audio_music.cpp`, `test_audio_music_stream.cpp`, `test_audio_reverb.cpp`, `test_audio_hrtf.cpp`, `test_audio_ambient.cpp`, `test_audio_panel.cpp`, `test_audio_stop_sound.cpp` | Full mixer + per-component pipeline |
-| `Physics2DSystem` body lifecycle + impulse / velocity / transform | `tests/test_physics2d_system.cpp` | Body create / destroy, scene-load auto-spawn, helpers |
+| `Physics2DSystem` body lifecycle + impulse / velocity / transform | `tests/test_physics2d_system.cpp` | Body create / destroy, deleted and restored entities, collision and trigger events, scene-load auto-spawn, helpers |
+| `AudioSystem`, `AmbientSystem`, `AudioOcclusionSystem`, `ImpactAudioSystem` frame by frame | `tests/test_audio_systems_engine.cpp`, `test_ambient_system.cpp`, `test_audio_occlusion_system.cpp`, `test_impact_audio_system.cpp` | Captions of failing clips, rays only for sounds with a voice, the impact limit, no copying of zones |
+| `ReverbSystem` | `tests/test_reverb_system.cpp` | Pooling zone impulse responses ahead; the fade on entering a zone |
 | `SpriteSystem` collect / sort / pack | `tests/test_sprite_renderer.cpp`, `test_sprite_atlas.cpp`, `test_sprite_animation.cpp`, `test_sprite_panel.cpp` | Headless sort + batch helpers; renderer pump |
 | `UISystem` accessibility / focus / hit / theme / runtime / world projection / screen stack | `tests/test_ui_system_input.cpp`, `test_ui_system_screen_stack.cpp`, `test_ui_focus_navigation.cpp`, `test_ui_hit_test.cpp`, `test_ui_widgets.cpp`, `test_ui_design_widgets.cpp`, `test_ui_layout_panel.cpp`, `test_ui_runtime_panel.cpp`, `test_ui_theme_accessibility.cpp`, `test_ui_world_projection.cpp`, `test_ui_accessible.cpp` | Modal / focus / hit / accessibility batch / state machine |
-| `NavigationSystem` bake + query | `tests/test_nav_mesh_query.cpp`, `test_navigation_panel.cpp` | Query API correctness + editor panel smoke |
+| `NavigationSystem` bake + query | `tests/test_nav_mesh_query.cpp`, `test_nav_mesh_builder.cpp`, `test_nav_mesh_bake_job.cpp`, `test_navigation_panel.cpp` | Query API correctness, the bake and its worker, editor panel |
 | `WaterSystem` water surface component | `tests/test_water_surface.cpp` | Component round-trip |
 | `CharacterSystem` (via physics character controller suite) | `tests/test_physics_character_controller.cpp`, `test_character_controller_2d.cpp` | Controller behaviour |
 | `ClothSystem` (via cloth simulator suite) | `tests/test_cloth_simulator.cpp`, `test_cloth_collision.cpp`, `test_cloth_constraint_graph.cpp`, `test_cloth_presets.cpp`, `test_cloth_solver_backend.cpp`, `test_cloth_solver_improvements.cpp`, `test_cloth_backend_factory.cpp`, `test_gpu_cloth_simulator.cpp` | Component simulation + solver parity |
@@ -563,7 +582,8 @@ Constraint summary for downstream code that consumes `engine/systems`:
 | `engine/core/i_system.h` | engine subsystem | Base interface every class here implements. |
 | `engine/core/engine.h` | engine subsystem | `initialize(Engine&)` receives the engine for shared infrastructure access (camera, physics, scene manager, asset path). |
 | `engine/core/logger.h` | engine subsystem | Init / shutdown breadcrumbs and primitive-init-failed warnings. |
-| `engine/core/system_events.h` | engine subsystem | `NavMeshBakedEvent` (NavigationSystem); collision events (Physics2DSystem). |
+| `engine/core/system_events.h` | engine subsystem | `NavMeshBakedEvent` (NavigationSystem). |
+| `engine/physics/collision_event.h` | engine subsystem | `CollisionEvent`, published by `PhysicsWorld`; read by the impact, destruction, ragdoll and dismemberment systems. |
 | `engine/scene/component.h`, `entity.h`, `scene.h`, `scene_manager.h` | engine subsystem | Component-id lookup (`ComponentTypeId::get<T>()`); per-frame scene traversal (Audio, Sprite, Physics2D). |
 | `engine/animation/skeleton_animator.h`, `motion_matching_component.h`, `motion_database_cache.h`, `facial_animation_component.h`, `lip_sync_component.h` | engine subsystem | Per-frame component walk of the motion matching, animation event, facial animation and dismemberment systems. |
 | `engine/audio/audio_engine.h`, `audio_source_component.h`, `audio_source_state.h` | engine subsystem | Owned by `AudioSystem`. |
@@ -609,10 +629,9 @@ Internal cross-references:
 | # | Question | Owner | Target |
 |---|----------|-------|--------|
 | 2 | `LightingSystem` is an empty pump (lighting lives in `Renderer`). Does Phase 11 lift the global-illumination probe grid (per `docs/GI_ROADMAP.md`) into this wrapper, or keep lighting renderer-embedded? | milnet01 | Phase 11 entry |
-| 3 | `NavigationSystem::update` is a no-op (agents have no path-advance yet). Phase 11A is expected to land agent advance + `drawDebug` wireframe. | milnet01 | Phase 11A |
+| 3 | `NavigationSystem` moves no agents yet. Phase 11A is expected to land agent advance + `drawDebug` wireframe. | milnet01 | Phase 11A |
 | 4 | Performance budgets in §8 are placeholders. Need a one-shot Tracy / RenderDoc capture across a populated Tabernacle scene to fill measured numbers. | milnet01 | Phase 11 audit (concrete: end of Phase 10.9) |
 | 5 | `TerrainSystem` seeds its own demo heightfield in `initialize()` — should that be moved to a demo-scene loader so `TerrainSystem` is content-agnostic? Tied to terrain chunking (project memory `project_terrain_chunking.md`). | milnet01 | Phase 11 entry |
-| 6 | `Physics2DSystem::ensureBody` extracts `zRadians = 0.0f` from the entity transform (TODO at `physics2d_system.cpp:275`). Pending a quaternion-to-Z-rotation helper. | milnet01 | Phase 11A |
 | 7 | `CharacterSystem::update` is empty because the controller step is in `Engine::run`. Eventually move the step into `update(dt)` so the system is self-contained — blocked on decoupling the controller from `FirstPersonController`. | milnet01 | Phase 11 entry |
 | 8 | Wrappers downgrade primitive-init failures to `Logger::warning` and return `true` from `initialize`. Should any of these be promoted to hard-fail (e.g. terrain renderer missing → cannot render world)? Tied to `engine/core` Q1. | milnet01 | Phase 11 entry |
 

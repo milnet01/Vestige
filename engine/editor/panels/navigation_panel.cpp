@@ -5,10 +5,11 @@
 /// @brief NavigationPanel implementation.
 
 #include "editor/panels/navigation_panel.h"
-#include "core/logger.h"
 #include "systems/navigation_system.h"
 
 #include <imgui.h>
+
+#include <cstdio>
 
 namespace Vestige
 {
@@ -34,11 +35,9 @@ void NavigationPanel::draw(NavigationSystem* navSystem, Scene* scene)
     if (navSystem->hasNavMesh())
     {
         ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.5f, 1.0f), "Navmesh: built");
-        if (m_haveLastBakeStats)
-        {
-            ImGui::Text("Polygons: %d", m_lastPolyCount);
-            ImGui::Text("Last bake: %.1f ms", static_cast<double>(m_lastBuildTimeMs));
-        }
+        const NavMeshBuilder& builder = navSystem->getBuilder();
+        ImGui::Text("Polygons: %d", builder.getPolyCount());
+        ImGui::Text("Last bake: %.1f ms", static_cast<double>(builder.getLastBuildTimeMs()));
     }
     else
     {
@@ -91,22 +90,30 @@ void NavigationPanel::draw(NavigationSystem* navSystem, Scene* scene)
 
     // -- Bake / clear actions --
     const bool sceneAvailable = scene != nullptr;
-    if (!sceneAvailable) ImGui::BeginDisabled();
-    if (ImGui::Button("Bake navmesh"))
+    const bool baking = navSystem->isBakingNavMesh();
+    if (baking)
     {
-        const bool ok = navSystem->bakeNavMesh(*scene, m_config);
-        if (ok)
+        const int done = navSystem->bakeStepsDone();
+        constexpr int TOTAL = NavMeshBuildProgress::STEP_COUNT;
+        char label[32];
+        std::snprintf(label, sizeof(label), "Step %d / %d", done, TOTAL);
+        ImGui::TextUnformatted("Baking navmesh...");
+        ImGui::ProgressBar(static_cast<float>(done) / static_cast<float>(TOTAL),
+                           ImVec2(-1.0f, 0.0f), label);
+        if (ImGui::Button("Cancel bake"))
         {
-            m_haveLastBakeStats = true;
-            m_lastPolyCount     = navSystem->getBuilder().getPolyCount();
-            m_lastBuildTimeMs   = navSystem->getBuilder().getLastBuildTimeMs();
-        }
-        else
-        {
-            Logger::warning("NavigationPanel: bake failed (see prior logs)");
+            navSystem->cancelBakeNavMesh();
         }
     }
-    if (!sceneAvailable) ImGui::EndDisabled();
+    else
+    {
+        if (!sceneAvailable) ImGui::BeginDisabled();
+        if (ImGui::Button("Bake navmesh"))
+        {
+            navSystem->startBakeNavMesh(*scene, m_config);
+        }
+        if (!sceneAvailable) ImGui::EndDisabled();
+    }
 
     ImGui::SameLine();
 
@@ -115,12 +122,14 @@ void NavigationPanel::draw(NavigationSystem* navSystem, Scene* scene)
     if (ImGui::Button("Clear"))
     {
         navSystem->clearNavMesh();
-        m_haveLastBakeStats = false;
-        m_lastPolyCount     = 0;
-        m_lastBuildTimeMs   = 0.0f;
     }
     if (!canClear) ImGui::EndDisabled();
 
+    if (!baking && navSystem->hasBakeFailed())
+    {
+        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f),
+                           "The bake made no navmesh: is there a floor to walk on? (see log)");
+    }
     if (!sceneAvailable)
     {
         ImGui::TextDisabled("(load a scene to enable baking)");

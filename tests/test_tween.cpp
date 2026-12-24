@@ -4,12 +4,15 @@
 /// @file test_tween.cpp
 /// @brief Unit tests for the tween system (property animation).
 #include "animation/tween.h"
+#include "scene/entity.h"
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <cmath>
+#include <limits>
+#include <memory>
 
 using namespace Vestige;
 
@@ -585,4 +588,123 @@ TEST(TweenManagerTest, TweenCancelledFromItsOwnEventDoesNotComplete)
 
     mgr.update(1.0f);
     EXPECT_FALSE(completed);
+}
+
+// The same on the update that reaches the end, where the tween has run its
+// course before the event is told (C-394).
+TEST(TweenManagerTest, TweenCancelledOnItsLastUpdateDoesNotComplete)
+{
+    TweenManager mgr;
+    float value = 0.0f;
+    bool completed = false;
+
+    auto& tween = mgr.add(Tween::floatTween(&value, 0.0f, 10.0f, 1.0f));
+    tween.addEvent(0.5f, [&]() { mgr.cancelTarget(&value); });
+    tween.onComplete([&]() { completed = true; });
+
+    mgr.update(1.5f);
+    EXPECT_FALSE(completed);
+    EXPECT_EQ(mgr.activeTweenCount(), 0u);
+}
+
+// ---------------------------------------------------------------------------
+// Tweens of the owner's transform (C-171)
+// ---------------------------------------------------------------------------
+
+TEST(TransformTweenTest, StartTweenRunsInPlayOnly)
+{
+    Entity door("Door");
+    door.transform.position = glm::vec3(1.0f, 0.0f, 0.0f);
+    auto* tweens = door.addComponent<TweenManager>();
+    tweens->startTween.change = glm::vec3(0.0f, 4.0f, 0.0f);
+    tweens->startTween.duration = 2.0f;
+
+    door.update(1.0f, glm::mat4(1.0f), true);
+    EXPECT_EQ(door.transform.position, glm::vec3(1.0f, 0.0f, 0.0f)) << "Edit mode";
+
+    door.update(1.0f);
+    EXPECT_NEAR(door.transform.position.y, 2.0f, 1e-5f);
+    EXPECT_FLOAT_EQ(door.transform.position.x, 1.0f);
+    door.update(1.0f);
+    door.update(1.0f);
+    EXPECT_NEAR(door.transform.position.y, 4.0f, 1e-5f) << "it plays once";
+    EXPECT_EQ(tweens->activeTweenCount(), 0u);
+}
+
+TEST(TransformTweenTest, EachPropertyEaseAndLoop)
+{
+    Entity e("Lamp");
+    auto* tweens = e.addComponent<TweenManager>();
+    tweens->tweenTransform(TransformProperty::ROTATION, glm::vec3(0.0f, 90.0f, 0.0f), 1.0f,
+                           EaseType::EASE_IN_QUAD);
+    tweens->tweenTransform(TransformProperty::SCALE, glm::vec3(3.0f), 1.0f, EaseType::LINEAR,
+                           TweenPlayback::PING_PONG);
+    e.update(0.5f);
+    EXPECT_NEAR(e.transform.rotation.y, 22.5f, 1e-3f);
+    EXPECT_NEAR(e.transform.scale.x, 2.0f, 1e-5f);
+    e.update(1.0f);
+    EXPECT_NEAR(e.transform.rotation.y, 90.0f, 1e-3f);
+    EXPECT_NEAR(e.transform.scale.x, 2.0f, 1e-5f) << "on its way back";
+    EXPECT_EQ(tweens->activeTweenCount(), 1u);
+}
+
+TEST(TransformTweenTest, ANewTweenReplacesTheOneOfTheSameProperty)
+{
+    Entity e("Lift");
+    auto* tweens = e.addComponent<TweenManager>();
+    tweens->tweenTransform(TransformProperty::POSITION, glm::vec3(10.0f, 0.0f, 0.0f), 1.0f);
+    e.update(0.5f);
+    tweens->tweenTransform(TransformProperty::POSITION, glm::vec3(0.0f), 1.0f);
+    EXPECT_EQ(tweens->activeTweenCount(), 1u);
+    e.update(0.5f);
+    EXPECT_NEAR(e.transform.position.x, 2.5f, 1e-5f) << "it starts from where the entity is";
+}
+
+TEST(TransformTweenTest, NoDurationSetsItAtOnceAndBadValuesDoNothing)
+{
+    Entity e("Rock");
+    auto* tweens = e.addComponent<TweenManager>();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    tweens->tweenTransform(TransformProperty::POSITION, glm::vec3(nan, 0.0f, 0.0f), 1.0f);
+    EXPECT_EQ(tweens->activeTweenCount(), 0u);
+    tweens->tweenTransform(TransformProperty::POSITION, glm::vec3(5.0f), nan);
+    EXPECT_EQ(e.transform.position, glm::vec3(5.0f));
+    EXPECT_EQ(tweens->activeTweenCount(), 0u);
+
+    e.transform.setLocalMatrix(glm::mat4(1.0f));
+    tweens->tweenTransform(TransformProperty::POSITION, glm::vec3(9.0f), 1.0f);
+    EXPECT_EQ(tweens->activeTweenCount(), 0u) << "a matrix holds it in place";
+
+    TweenManager unowned;
+    unowned.startTween.change = glm::vec3(1.0f);
+    unowned.update(0.1f);
+    unowned.cancelTransformTweens();
+    EXPECT_EQ(unowned.activeTweenCount(), 0u);
+}
+
+TEST(TransformTweenTest, RemovingTheComponentStopsTheEntityWhereItIs)
+{
+    Entity e("Door");
+    e.addComponent<TweenManager>()->tweenTransform(TransformProperty::POSITION,
+                                                   glm::vec3(4.0f, 0.0f, 0.0f), 1.0f);
+    e.update(0.5f);
+    e.removeComponent<TweenManager>();
+    e.update(0.5f);
+    EXPECT_NEAR(e.transform.position.x, 2.0f, 1e-5f);
+}
+
+TEST(TransformTweenTest, ACopyRunsItsOwnStartTween)
+{
+    Entity e("Fan");
+    auto* tweens = e.addComponent<TweenManager>();
+    tweens->startTween.property = TransformProperty::ROTATION;
+    tweens->startTween.change = glm::vec3(0.0f, 0.0f, 90.0f);
+    tweens->startTween.playback = TweenPlayback::LOOP;
+    const std::unique_ptr<Entity> copy = e.clone();
+    copy->update(0.5f);
+    EXPECT_NEAR(copy->transform.rotation.z, 45.0f, 1e-3f);
+    EXPECT_FLOAT_EQ(e.transform.rotation.z, 0.0f);
+
+    tweens->setEnabled(false);
+    EXPECT_FALSE(e.clone()->getComponent<TweenManager>()->isEnabled());
 }

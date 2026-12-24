@@ -4,6 +4,8 @@
 /// @file test_scene.cpp
 /// @brief Unit tests for the Scene and SceneManager systems.
 #include "alloc_counter.h"
+#include "animation/skeleton.h"
+#include "animation/skeleton_animator.h"
 #include "scene/camera_component.h"
 #include "renderer/material.h"
 #include "scene/light_component.h"
@@ -324,6 +326,87 @@ TEST(SceneTest, DisabledRendererGivesNoEmissiveLight)
 
     renderer->setEnabled(false);
     EXPECT_EQ(scene.collectRenderData().pointLights.size(), 0u);
+}
+
+// A mesh is posed by its own animator, or else by the nearest ancestor's.
+TEST(SceneTest, MeshTakesTheNearestAnimator)
+{
+    auto skeleton = std::make_shared<Skeleton>();
+    Joint joint;
+    joint.name = "Root";
+    joint.parentIndex = -1;
+    skeleton->m_joints = {joint};
+    skeleton->m_rootJoints = {0};
+    auto addAnimator = [&skeleton](Entity* entity)
+    {
+        auto* animator = entity->addComponent<SkeletonAnimator>();
+        animator->setSkeleton(skeleton);
+        return animator;
+    };
+    auto addMesh = [](Entity* entity)
+    {
+        entity->addComponent<MeshRenderer>(std::make_shared<Mesh>(), std::make_shared<Material>());
+        return entity;
+    };
+
+    Scene scene("Animated");
+    addMesh(scene.createEntity("Static"));
+    Entity* outer = scene.createEntity("Outer");
+    auto* outerAnimator = addAnimator(outer);
+    Entity* plain = outer->addChild(std::make_unique<Entity>("Plain"));
+    Entity* underOuter = addMesh(plain->addChild(std::make_unique<Entity>("UnderOuter")));
+    Entity* inner = addMesh(outer->addChild(std::make_unique<Entity>("Inner")));
+    auto* innerAnimator = addAnimator(inner);
+    Entity* underInner = addMesh(inner->addChild(std::make_unique<Entity>("UnderInner")));
+    ASSERT_TRUE(outerAnimator->hasBones());
+
+    auto bonesOf = [](const SceneRenderData& data, uint32_t id) -> const std::vector<glm::mat4>*
+    {
+        for (const auto& item : data.renderItems)
+        {
+            if (item.entityId == id)
+            {
+                return item.boneMatrices;
+            }
+        }
+        ADD_FAILURE() << "entity " << id << " is not drawn";
+        return nullptr;
+    };
+    const SceneRenderData data = scene.collectRenderData();
+    ASSERT_EQ(data.renderItems.size(), 4u);
+    EXPECT_EQ(bonesOf(data, scene.findEntity("Static")->getId()), nullptr);
+    EXPECT_EQ(bonesOf(data, underOuter->getId()), &outerAnimator->getBoneMatrices());
+    EXPECT_EQ(bonesOf(data, inner->getId()), &innerAnimator->getBoneMatrices());
+    EXPECT_EQ(bonesOf(data, underInner->getId()), &innerAnimator->getBoneMatrices());
+
+    // A switched-off animator still hides the one above it.
+    innerAnimator->setEnabled(false);
+    EXPECT_EQ(bonesOf(scene.collectRenderData(), underInner->getId()), nullptr);
+}
+
+TEST(SceneTest, RenderDataClearEmptiesEveryCollection)
+{
+    SceneRenderData data;
+    data.renderItems.resize(3);
+    data.transparentItems.resize(3);
+    data.hasDirectionalLight = true;
+    data.pointLights.resize(3);
+    data.spotLights.resize(3);
+    data.particleEmitters.resize(3);
+    data.waterSurfaces.resize(3);
+    data.clothItems.resize(3);
+
+    data.clear();
+
+    EXPECT_TRUE(data.renderItems.empty());
+    EXPECT_TRUE(data.transparentItems.empty());
+    EXPECT_FALSE(data.hasDirectionalLight);
+    EXPECT_TRUE(data.pointLights.empty());
+    EXPECT_TRUE(data.spotLights.empty());
+    EXPECT_TRUE(data.particleEmitters.empty());
+    EXPECT_TRUE(data.waterSurfaces.empty());
+    EXPECT_TRUE(data.clothItems.empty());
+    EXPECT_GE(data.renderItems.capacity(), 3u) << "the memory is reused each frame";
 }
 
 TEST(SceneTest, UpdateThatChangesNothingAllocatesNothing)

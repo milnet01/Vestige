@@ -587,17 +587,24 @@ TEST_F(FacialAnimatorTest, EyeControllerIntegration)
 
 TEST_F(FacialAnimatorTest, EyeWeightsAdditiveWithEmotion)
 {
-    // Pain preset has eyeSquintLeft = 0.7
-    facialAnimator.setEmotionImmediate(Emotion::PAIN);
+    // Halfway through closing, the blink alone and pain's 0.3 stay below 1.
+    EyeController alone;
+    alone.setBlinkEnabled(true);
+    alone.triggerBlink();
+    alone.update(0.03f);
+    const float blink = alone.getWeight(BlendShape::EYE_BLINK_LEFT);
+    ASSERT_GT(blink, 0.1f);
+    ASSERT_LT(blink, 0.6f);
 
-    // Trigger a blink (eyeBlinkLeft additive on top of pain's 0.3)
+    facialAnimator.setEmotionImmediate(Emotion::PAIN);
     facialAnimator.getEyeController().setBlinkEnabled(true);
     facialAnimator.getEyeController().triggerBlink();
-    facialAnimator.update(0.08f);  // near full closure
+    facialAnimator.update(0.03f);
+    EXPECT_NEAR(getWeight(BlendShape::EYE_BLINK_LEFT), 0.3f + blink, 1e-4f);
 
-    // eyeBlinkLeft from pain = 0.3, plus blink weight (~1.0) should clamp to 1.0
-    float blinkW = getWeight(BlendShape::EYE_BLINK_LEFT);
-    EXPECT_NEAR(blinkW, 1.0f, 0.05f);
+    // Shut, the two would pass 1; the weight stops there.
+    facialAnimator.update(0.0495f);
+    EXPECT_FLOAT_EQ(getWeight(BlendShape::EYE_BLINK_LEFT), 1.0f);
 }
 
 TEST_F(FacialAnimatorTest, LipSyncOverridesMouthShapes)
@@ -809,18 +816,4 @@ TEST_F(FacialAnimatorTest, NoAnimatorDoesNotCrash)
     orphan.mapBlendShapes(shapeNames);
     orphan.setEmotionImmediate(Emotion::HAPPY);
     orphan.update(1.0f / 60.0f);  // should not crash
-}
-
-TEST_F(FacialAnimatorTest, WeightsClampedTo01)
-{
-    facialAnimator.setEmotionImmediate(Emotion::PAIN);  // eyeBlinkLeft = 0.3
-
-    // Add blink on top (should clamp to 1.0, not exceed)
-    facialAnimator.getEyeController().setBlinkEnabled(true);
-    facialAnimator.getEyeController().triggerBlink();
-    facialAnimator.update(0.08f);
-
-    float blinkW = getWeight(BlendShape::EYE_BLINK_LEFT);
-    EXPECT_LE(blinkW, 1.0f);
-    EXPECT_GE(blinkW, 0.0f);
 }

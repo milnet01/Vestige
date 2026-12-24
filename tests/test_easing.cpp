@@ -235,3 +235,26 @@ TEST(CubicBezierTest, EaseOutShape)
     // At midpoint, easeOut should produce more than 0.5
     EXPECT_GT(easeOut.evaluate(0.5f), 0.5f);
 }
+
+// With both control points at x = 0 the curve is flat at the start, where
+// Newton-Raphson alone jumps out of range or stops short (C-199). There
+// x = t^3, and y = t^3 + 3 t^2 (1 - t) with both y at (0, 1).
+TEST(CubicBezierTest, FlatStartIsSolved_C199)
+{
+    CubicBezierEase ease(0.0f, 0.0f, 0.0f, 1.0f);
+    for (const float x : {0.001f, 0.01f, 0.05f, 0.1f, 0.3f, 0.7f, 0.95f})
+    {
+        const float t = std::cbrt(x);
+        EXPECT_NEAR(ease.evaluate(x), t * t * t + 3.0f * t * t * (1.0f - t), 1e-3f) << "x=" << x;
+    }
+}
+
+TEST(EasingTest, NamesReadBack)
+{
+    for (int i = 0; i < static_cast<int>(EaseType::COUNT); ++i)
+    {
+        const auto type = static_cast<EaseType>(i);
+        EXPECT_EQ(easeTypeFromName(easeTypeName(type)), type);
+    }
+    EXPECT_FALSE(easeTypeFromName("Wobble").has_value());
+}

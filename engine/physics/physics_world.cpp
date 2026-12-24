@@ -390,6 +390,20 @@ JPH::BodyID PhysicsWorld::createKinematicBody(const JPH::Shape* shape,
     return addBody(settings, JPH::EActivation::Activate, "kinematic");
 }
 
+JPH::BodyID PhysicsWorld::createBody(const JPH::BodyCreationSettings& settings)
+{
+    switch (settings.mMotionType)
+    {
+        case JPH::EMotionType::Static:
+            return addBody(settings, JPH::EActivation::DontActivate, "static");
+        case JPH::EMotionType::Kinematic:
+            return addBody(settings, JPH::EActivation::Activate, "kinematic");
+        case JPH::EMotionType::Dynamic:
+            break;
+    }
+    return addBody(settings, JPH::EActivation::Activate, "dynamic");
+}
+
 JPH::BodyID PhysicsWorld::addBody(const JPH::BodyCreationSettings& settings,
                                   JPH::EActivation activation, const char* kind)
 {

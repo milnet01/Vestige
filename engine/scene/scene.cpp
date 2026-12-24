@@ -131,7 +131,7 @@ SceneRenderData Scene::collectRenderData(
     const PhotosensitiveLimits& limits) const
 {
     SceneRenderData data;
-    collectRenderDataRecursive(*m_root, data, photosensitiveEnabled, limits);
+    collectRenderDataRecursive(*m_root, data, nullptr, photosensitiveEnabled, limits);
     return data;
 }
 
@@ -145,19 +145,12 @@ void Scene::collectRenderData(
     size_t prevRenderCount = std::max(data.renderItems.capacity(), size_t(64));
     size_t prevTransparentCount = std::max(data.transparentItems.capacity(), size_t(16));
 
-    data.renderItems.clear();
-    data.transparentItems.clear();
-    data.pointLights.clear();
-    data.spotLights.clear();
-    data.particleEmitters.clear();
-    data.waterSurfaces.clear();
-    data.clothItems.clear();
-    data.hasDirectionalLight = false;
+    data.clear();
 
     data.renderItems.reserve(prevRenderCount);
     data.transparentItems.reserve(prevTransparentCount);
 
-    collectRenderDataRecursive(*m_root, data, photosensitiveEnabled, limits);
+    collectRenderDataRecursive(*m_root, data, nullptr, photosensitiveEnabled, limits);
 }
 
 std::vector<AABB> Scene::collectColliders() const
@@ -278,21 +271,22 @@ bool Scene::removeEntity(uint32_t id)
         return false;
     }
 
+    if (m_updateDepth > 0)
+    {
+        // S2: defer. The entity stays alive and reachable (in
+        // m_entityIndex) until the outermost `ScopedUpdate` releases.
+        // The walk in flight above us still sees this entity — removal
+        // semantics are "apply after the current traversal", not "skip
+        // during it". An entity spawned in this same update has no parent
+        // yet; the drain attaches it before it removes it.
+        m_pendingRemovals.push_back(id);
+        return true;
+    }
+
     Entity* parent = entity->getParent();
     if (!parent)
     {
         return false;
-    }
-
-    if (m_updateDepth > 0)
-    {
-        // S2: defer. The entity stays alive and reachable (in the tree,
-        // in m_entityIndex) until the outermost `ScopedUpdate` releases.
-        // The walk in flight above us still sees this entity — removal
-        // semantics are "apply after the current traversal", not "skip
-        // during it".
-        m_pendingRemovals.push_back(id);
-        return true;
     }
 
     unregisterEntityRecursive(entity);
@@ -392,6 +386,7 @@ bool Scene::reparentEntity(uint32_t entityId, uint32_t newParentId)
 void Scene::collectRenderDataRecursive(
     const Entity& entity,
     SceneRenderData& data,
+    const SkeletonAnimator* ancestorAnimator,
     bool photosensitiveEnabled,
     const PhotosensitiveLimits& limits) const
 {
@@ -404,6 +399,14 @@ void Scene::collectRenderDataRecursive(
     if (!entity.isVisible())
     {
         return;
+    }
+
+    // The animator that poses this entity's mesh: its own, or else the nearest
+    // ancestor's.
+    const auto* animator = entity.getComponent<SkeletonAnimator>();
+    if (!animator)
+    {
+        animator = ancestorAnimator;
     }
 
     // Check for MeshRenderer
@@ -419,18 +422,6 @@ void Scene::collectRenderDataRecursive(
         item.castsShadow = meshRenderer->castsShadow();
         item.isLocked = entity.isLocked();
 
-        // Check for skeletal animation — animator may be on this entity or a parent
-        auto* animator = entity.getComponent<SkeletonAnimator>();
-        if (!animator)
-        {
-            const Entity* parent = entity.getParent();
-            while (parent)
-            {
-                animator = parent->getComponent<SkeletonAnimator>();
-                if (animator) break;
-                parent = parent->getParent();
-            }
-        }
         if (animator && animator->isEnabled() && animator->hasBones())
         {
             item.boneMatrices = &animator->getBoneMatrices();
@@ -578,7 +569,7 @@ void Scene::collectRenderDataRecursive(
     // Recurse into children
     for (const auto& child : entity.getChildren())
     {
-        collectRenderDataRecursive(*child, data,
+        collectRenderDataRecursive(*child, data, animator,
                                    photosensitiveEnabled, limits);
     }
 }

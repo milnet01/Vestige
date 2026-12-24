@@ -13,35 +13,29 @@
 /// flag-extraction logic independently testable without a live
 /// Detour nav mesh.
 ///
-/// These tests deliberately do not build a full Recast/Detour nav
-/// mesh — that would require a Scene with triangle geometry and
-/// couples unit tests to the heavy editor-time build path. Instead
-/// we pin the two things that were missing:
-///
-///   1. the bit-extraction helper treats DT_FAILURE as "not partial"
-///      even when DT_PARTIAL_RESULT is also set, so a failed query
-///      never masquerades as a partial path;
-///   2. the uninitialised-query path returns an empty `PathResult`
-///      with `partial == false`, matching the legacy `findPath`
-///      contract that empty means "no path".
-///
-/// Integration verification (real Detour nav mesh producing a
-/// partial result) is covered by manual editor-launch testing of
-/// the upcoming AI replanning consumer.
+/// Pinned here: the bit-extraction helper, the empty result of an
+/// uninitialised query, and paths over a hand-made strip of polygons too long
+/// for one query. Baking from a scene is test_nav_mesh_builder.cpp's.
 
 #include <gtest/gtest.h>
 
+#include "navigation/nav_mesh_builder.h"
 #include "navigation/nav_mesh_query.h"
 
-// DT_* status bits — mirror DetourStatus.h. Re-declared here (rather
-// than including the Detour header) so the test compiles without
-// dragging Detour into the test's include chain.
+#include <DetourNavMesh.h>
+#include <DetourNavMeshBuilder.h>
+
+#include <memory>
+#include <vector>
+
+// DT_* status bits, as DetourStatus.h numbers them.
 namespace
 {
 constexpr unsigned int kDtFailure       = 1u << 31;
 constexpr unsigned int kDtSuccess       = 1u << 30;
 constexpr unsigned int kDtPartialResult = 1u << 6;
 constexpr unsigned int kDtOutOfNodes    = 1u << 5;
+constexpr unsigned int kDtBufferTooSmall = 1u << 4;
 }
 
 using namespace Vestige;
@@ -134,4 +128,86 @@ TEST(NavMeshQueryWithStatus, LegacyFindPathStillReturnsEmptyWhenUninitialised_S8
     const std::vector<glm::vec3> waypoints =
         query.findPath(glm::vec3(0.0f), glm::vec3(10.0f, 0.0f, 0.0f));
     EXPECT_TRUE(waypoints.empty());
+}
+
+// =============================================================================
+// A path too long for one query (C-247)
+// =============================================================================
+
+TEST(NavMeshPartialStatus, SuccessWithAFullBufferIsPartial_C247)
+{
+    EXPECT_TRUE(detail::isPartialPathStatus(kDtSuccess | kDtBufferTooSmall));
+    EXPECT_FALSE(detail::isPartialPathStatus(kDtFailure | kDtBufferTooSmall));
+}
+
+/// A straight strip of @a length square polygons, 1 m along X and 4 m wide.
+static std::unique_ptr<dtNavMesh, NavMeshDeleter> makeStrip(int length)
+{
+    constexpr int VERTS_PER_POLY = 4;
+    constexpr unsigned short NO_NEIGHBOUR = 0xffff;
+    std::vector<unsigned short> verts;
+    for (int x = 0; x <= length; ++x)
+    {
+        const auto column = static_cast<unsigned short>(x);
+        verts.insert(verts.end(), {column, 0, 0, column, 0, 4});
+    }
+    std::vector<unsigned short> polys;
+    for (int i = 0; i < length; ++i)
+    {
+        const auto first = static_cast<unsigned short>(2 * i);
+        const auto at = [first](int offset) { return static_cast<unsigned short>(first + offset); };
+        const auto before = i > 0 ? static_cast<unsigned short>(i - 1) : NO_NEIGHBOUR;
+        const auto after = i + 1 < length ? static_cast<unsigned short>(i + 1) : NO_NEIGHBOUR;
+        polys.insert(polys.end(), {at(0), at(1), at(3), at(2),
+                                   before, NO_NEIGHBOUR, after, NO_NEIGHBOUR});
+    }
+    std::vector<unsigned char> areas(static_cast<size_t>(length), 0);
+    std::vector<unsigned short> flags(static_cast<size_t>(length), 1);
+
+    dtNavMeshCreateParams params = {};
+    params.verts = verts.data();
+    params.vertCount = static_cast<int>(verts.size() / 3);
+    params.polys = polys.data();
+    params.polyAreas = areas.data();
+    params.polyFlags = flags.data();
+    params.polyCount = length;
+    params.nvp = VERTS_PER_POLY;
+    params.walkableHeight = 1.8f;
+    params.walkableRadius = 0.4f;
+    params.walkableClimb = 0.4f;
+    params.bmax[0] = static_cast<float>(length);
+    params.bmax[1] = 1.0f;
+    params.bmax[2] = 4.0f;
+    params.cs = 1.0f;
+    params.ch = 1.0f;
+    params.buildBvTree = true;
+
+    unsigned char* data = nullptr;
+    int size = 0;
+    std::unique_ptr<dtNavMesh, NavMeshDeleter> mesh(dtAllocNavMesh());
+    if (!dtCreateNavMeshData(&params, &data, &size) || !initNavMeshTakingData(*mesh, data, size))
+    {
+        return nullptr;
+    }
+    return mesh;
+}
+
+TEST(NavMeshQueryWithStatus, APathTooLongForOneQueryIsPartial_C247)
+{
+    const auto strip = makeStrip(400);
+    ASSERT_NE(strip, nullptr);
+    NavMeshQuery query;
+    ASSERT_TRUE(query.initialize(strip.get()));
+
+    const PathResult shortPath =
+        query.findPathWithStatus(glm::vec3(0.5f, 0.0f, 2.0f), glm::vec3(100.5f, 0.0f, 2.0f));
+    ASSERT_FALSE(shortPath.waypoints.empty());
+    EXPECT_NEAR(shortPath.waypoints.back().x, 100.5f, 0.01f);
+    EXPECT_FALSE(shortPath.partial);
+
+    const PathResult longPath =
+        query.findPathWithStatus(glm::vec3(0.5f, 0.0f, 2.0f), glm::vec3(399.5f, 0.0f, 2.0f));
+    ASSERT_FALSE(longPath.waypoints.empty());
+    EXPECT_LT(longPath.waypoints.back().x, 300.0f);
+    EXPECT_TRUE(longPath.partial) << "it stops short, and must say so";
 }

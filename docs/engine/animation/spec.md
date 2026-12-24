@@ -117,14 +117,14 @@ Key abstractions:
 | `AnimationStateMachine` | class | States + parameterised transitions; drives a `SkeletonAnimator` via `crossfadeToIndex`. `engine/animation/animation_state_machine.h:61` |
 | `TwoBoneIKRequest / Result` + `solveTwoBoneIK` | structs + free function | Analytic two-bone IK with pole vector (audit A4). `engine/animation/ik_solver.h:19,37,47` |
 | `LookAtIKRequest / Result` + `solveLookAtIK` | structs + free function | Look-at with max-angle clamp. `engine/animation/ik_solver.h:54,68,76` |
-| `FootIKRequest / Result` + `solveFootIK` | structs + free function | Two-bone IK to ground point + ankle alignment + pelvis offset. `engine/animation/ik_solver.h:83,107,118` |
+| `FootIKRequest / Result` + `solveFootIK` | structs + free function | Two-bone IK to ground point + ankle alignment + pelvis offset; no component calls it yet. `engine/animation/ik_solver.h:83,107,118` |
 | `MorphTarget / MorphTargetData` | structs | Per-vertex deltas (positions / normals / tangents) + default weights. `engine/animation/morph_target.h:20,30` |
 | `blendMorphPositions / blendMorphNormals` | free functions | CPU reference blend (the GPU runtime is in `engine/renderer/mesh`). `engine/animation/morph_target.h:50,63` |
 | `EaseType` | enum | 32 Penner easings + `LINEAR` / `STEP`. `engine/animation/easing.h:14` |
 | `evaluateEasing` | free function | `EaseType + t → eased t`. `engine/animation/easing.h:37` |
-| `CubicBezierEase` | class | CSS-style cubic bezier (Newton-Raphson solve x(t)=input). `engine/animation/easing.h:46` |
+| `CubicBezierEase` | class | CSS-style cubic bezier (Newton-Raphson solve x(t)=input, by halving where the curve is too flat for that). `engine/animation/easing.h:46` |
 | `Tween` | class | One float / vec3 / vec4 / quat property animation; builder API; events at normalised times. `engine/animation/tween.h:40` |
-| `TweenManager` | class (`Component`) | Owns + ticks a vector of `Tween`s; cancels by target pointer. `engine/animation/tween.h:159` |
+| `TweenManager` | class (`Component`) | Owns + ticks a vector of `Tween`s; cancels by target pointer. Moves its entity's position, rotation or scale, from an inspector setting or a script node. `engine/animation/tween.h:159` |
 | `SpriteAnimation` | class | Aseprite-compatible per-frame-duration clip player; forward / reverse / ping-pong. `engine/animation/sprite_animation.h:51` |
 
 ## 4. Public API
@@ -297,7 +297,7 @@ const char* easeTypeName  (EaseType);
 class CubicBezierEase {
 public:
     CubicBezierEase(float x1, float y1, float x2, float y2);  // CSS cubic-bezier control points
-    float evaluate(float t) const;                            // Newton-Raphson, max 8 iters
+    float evaluate(float t) const;                            // Newton-Raphson, then bisection where that stalls
 };
 ```
 
@@ -326,6 +326,10 @@ public:
     void   cancelTarget(void* target);
     void   cancelAll  ();
     size_t activeTweenCount() const;
+    TransformTweenSettings startTween;                        // set in the inspector; runs when Play starts
+    void   tweenTransform(TransformProperty, const glm::vec3& to, float duration,
+                          EaseType = EaseType::LINEAR, TweenPlayback = TweenPlayback::ONCE);
+    void   cancelTransformTweens();
 };
 ```
 
@@ -356,17 +360,18 @@ public:
 - **Time and angles are in radians and seconds at every API boundary** (CODING_STANDARDS §27). `AnimationChannel::timestamps` are seconds; `LookAtIKRequest::maxAngle` is radians; `SpriteAnimationFrame::durationMs` is the deliberate exception (Aseprite's exporter writes ms — converting on import would lose the round-trip property).
 - **`Skeleton::buildUpdateOrder()` MUST be called after `m_joints` and `m_rootJoints` are populated.** glTF's `skin.joints` array is not required to be parent-before-child; iterating storage order produced silent corruption pre-A1. `gltf_loader::loadSkin` calls it; hand-built skeletons in tests must call it themselves.
 - **`SkeletonAnimator` shares its `Skeleton` and `AnimationClip`s via `std::shared_ptr` across instances.** Only the per-instance pose buffers (`m_localTranslations`, `m_globalTransforms`, `m_boneMatrices`, `m_morphWeights`, source crossfade buffers) are owned by the animator. `clone()` deep-copies the pointer state (skeleton + clips remain shared), allocates fresh pose buffers, resets `m_currentTime` to 0.
-- **`crossfadeTo` keeps advancing the source clip during the blend** — the source's own playback time progresses by `dt * speed`, so if you crossfade out of a walk the source walk keeps walking until the blend completes. Setting `m_sourceClipIndex = -1` (special case) freezes the source pose buffers instead.
-- **`AnimationStateMachine::update` evaluates one transition per frame.** Transitions are checked in declaration order; first one whose conditions are all true (AND logic) and whose `exitTime` constraint passes fires. `setTrigger` is consumed when a transition that references the trigger fires.
+- **`crossfadeTo` keeps advancing the source clip during the blend** — the source's own playback time progresses by `dt * speed`, so if you crossfade out of a walk the source walk keeps walking until the blend completes. A fade that starts in the middle of another, or after a one-shot clip has ended, starts from the pose that shows, which then holds still (`m_sourceClipIndex == -1`).
+- **`AnimationStateMachine::update` evaluates one transition per frame.** Transitions are checked in declaration order; first one whose conditions are all true (AND logic) and whose `exitTime` constraint passes fires. `exitTime` counts in the clip's first pass: once a looping clip has passed its end, every exit time has passed. `setTrigger` is consumed when a transition that references the trigger fires.
 - **Root motion delta is computed AFTER sampling/blending and BEFORE bone-matrix computation.** `extractRootMotion` takes the root bone's X/Z travel and its turn about the vertical axis out of the local pose, so that the mesh stays centred and faces ahead; the caller applies the delta to the entity transform. The root keeps its height, its lean and its bind-pose rotation.
-- **A joint the playing clip has no channel for shows its bind pose**, whatever clip played before.
+- **A joint the playing clip has no channel for shows its bind pose**, whatever clip played before. **A blend shape that clip has no channel for** goes back to its mesh's rest weight (`AnimationChannel::restWeights`) when an earlier clip drove it. A weight that no clip drove keeps what the face or lip sync set.
 - **Who poses a character.** While motion matching drives the animator (`isDriven`), it wins over an `AnimationStateMachineComponent`, which starts afresh once let go, and over any clip played by hand. A limp ragdoll wins over motion matching; while a character gets up it stands still. IK bends the pose last. An animator that is paused or switched off pauses the walk.
 - **Motion matching works without a character controller**: it follows the ground up and down small steps, but walks through walls, and past an edge with no ground within reach it walks on through the air.
 - **WEIGHTS channels have `jointIndex == -1`** (they target the mesh, not a joint). Sampler in `SkeletonAnimator::advanceAndSample` interpolates them inline and writes into `m_morphWeights` — no separate API call required.
 - **`Tween` is move-only.** `TweenManager::add` takes by value (move-construction), returns a reference into its internal vector. The reference can dangle if more tweens are added subsequently and the vector reallocates — chain configuration calls in one statement (`mgr.add(t).setDelay(0.5f).onComplete(...)`).
+- **A tween of the entity's transform** (`tweenTransform`) replaces the one already moving that property. Such tweens run only while the scene plays and end with the component or its entity, so none writes to an entity that is gone. A copy of the component takes the `startTween` setting, not the running tweens. The script nodes `TweenPosition`, `TweenRotation`, `TweenScale` and `StopTweens` call it.
 - **`evaluateEasing` for `EASE_*_ELASTIC` / `EASE_*_BACK` deliberately overshoots [0,1].** Callers that animate a clamped-range target must clamp themselves.
 - **`SpriteAnimation::play(name)` always resets to the first frame**, even if `name` is the currently-playing clip — call `isPlayingClip(name)` first if you want to preserve playback state across identical transitions (e.g. running into a transition that re-asserts "run").
-- **IK solvers are stateless and analytic.** They do not mutate the input request; they return a result struct. `IKComponent::apply` writes the corrected rotations of a two-bone or look-at solve back into the animator, which calls it after sampling a pose; any other caller does so itself.
+- **IK solvers are stateless and analytic.** They do not mutate the input request; they return a result struct. `IKComponent::apply` writes the corrected rotations of a two-bone or look-at solve back into the animator, which calls it after sampling a pose; any other caller does so itself. For a look-at it works out which way the joint faces from the bind pose, in which the character faces +Z.
 
 **Stability:** the facade above is semver-respecting for `v0.x`. `SkeletonAnimator` exposes its pose-buffer members and `m_clips` as public for the loader's convenience (a smell — the renderer reads `getBoneMatrices()` only, but `gltf_loader` mutates `m_clips` via `addClip`); migrating to a friend-class or builder is on the open-questions list. Audit-driven changes since `v0.1.0` (A1 / A2 / A4 / A5) were behaviour-preserving for correct inputs and behaviour-changing for inputs that previously hit the bugs.
 
@@ -401,9 +406,9 @@ public:
 
 **Sprite animation drive:** `SpriteComponent::update(dt)` → `animation->tick(dt)` → renderer reads `currentFrameName()` to look up the atlas entry. No SSBO involved.
 
-**Tween drive:** `Scene::update(dt)` walks the component tree; `TweenManager::update(dt)` ticks every owned `Tween`, removes finished ones, fires `onComplete`/`onLoop`/event callbacks at normalised-time crossings.
+**Tween drive:** `Scene::update(dt)` walks the component tree; `TweenManager::update(dt)` starts `startTween` on its first update, then ticks every owned `Tween`, fires `onComplete`/`onLoop`/event callbacks at normalised-time crossings, and removes finished ones. A tween that a callback cancels fires no `onComplete`. In the editor's Edit mode tweens stand still.
 
-**Exception path:** asset version drift surfaces at load time, not runtime — `gltf_loader` rejects malformed clips before they reach `engine/animation`. At runtime the sampler tolerates empty channels (returns identity / zero), out-of-range joint indices (skips), and zero-duration clips (early-out in `advanceAndSample`). No exceptions cross the API boundary.
+**Exception path:** asset version drift surfaces at load time, not runtime — `gltf_loader` rejects malformed clips before they reach `engine/animation`. At runtime the sampler tolerates empty channels (returns identity / zero), out-of-range joint indices (skips), and zero-duration clips (a still pose). No exceptions cross the API boundary.
 
 ## 6. CPU / GPU placement
 
@@ -476,7 +481,7 @@ Per CODING_STANDARDS §11. No exceptions in steady-state.
 | `play(name)` with unknown clip name | Silent (loop falls through; `m_activeClipIndex` unchanged) | Caller checks `getActiveClipIndex()` to confirm; an optional `bool play(...)` return is on the open list (Q2). |
 | `playIndex(out-of-range)` / `getClip(out-of-range)` | Silent (early return) / null `shared_ptr` | Caller validates against `getClipCount()`. |
 | Joint index out of skeleton range in a channel | Channel skipped during sampling | Asset-level error; `gltf_loader` should have caught it. |
-| Zero-duration clip | Early-out in `advanceAndSample`; pose buffers unchanged | Caller treats as "still in bind pose". |
+| Zero-duration clip | Sampled at time 0, as a still pose | None needed. |
 | Empty channel timestamps / values | `sampleVec3` returns zero, `sampleQuat` returns identity | Authoring error; surfaces as "T-pose for that bone". |
 | Asset version drift (glTF schema bumps) | Caught at `gltf_loader` (out of scope here) | Loader returns failure; engine substitutes a placeholder model. |
 | Mismatched bone count between clip's joint indices and the bound skeleton | Channels with `jointIndex >= jointCount` skipped | Author retargets the clip; runtime keeps running with bind pose for affected bones. |
@@ -505,8 +510,9 @@ Per CODING_STANDARDS §11. No exceptions in steady-state.
 | IK solvers (two-bone reach + pole vector A4, look-at clamp, foot IK + pelvis offset) | `tests/test_ik_solver.cpp` | Public API contract + audit regression |
 | Morph target CPU blend (positions + normals) | `tests/test_morph_target.cpp` | Public API contract |
 | Morph target GPU pipeline parity (CPU spec ↔ GPU vert shader) | `tests/test_morph_target_pipeline.cpp` | Cross-subsystem CPU/GPU parity |
-| Easing curves (Penner + cubic bezier Newton-Raphson) | `tests/test_easing.cpp` | Public API contract |
+| Easing curves (Penner + cubic bezier) | `tests/test_easing.cpp` | Public API contract |
 | `Tween` + `TweenManager` (factory, easing, events, loop / ping-pong, cancel-by-target) | `tests/test_tween.cpp` | Public API contract |
+| `TweenManager` in the engine: script nodes, saving, Play mode, removal mid-tween | `tests/test_tween_wiring.cpp` | Integration |
 | `SpriteAnimation` (forward / reverse / ping-pong, frame timing, `advancedLastTick`) | `tests/test_sprite_animation.cpp` | Public API contract |
 | Motion-vector overlay's `prevWorldMatrix` for skinned objects | `tests/test_motion_overlay_prev_world.cpp` | Cross-subsystem regression |
 

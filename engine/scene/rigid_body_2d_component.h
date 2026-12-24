@@ -61,6 +61,11 @@ public:
 
     JPH::BodyID bodyId;  ///< Invalid (all bits set) until the system creates it.
 
+    /// @brief Set with `bodyId`. The system keeps only a weak reference to it,
+    /// which tells a component that is gone for good from one that left the
+    /// scene but is still held, as a deleted entity is for the editor's undo.
+    std::shared_ptr<const void> lifeToken;
+
     /// @brief Cached linear velocity from the last step. Written by the
     /// system's post-step pass so gameplay code reads it in the XY plane
     /// without touching the Jolt body interface directly.

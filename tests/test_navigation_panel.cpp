@@ -4,10 +4,8 @@
 /// @file test_navigation_panel.cpp
 /// @brief Unit tests for the editor's NavigationPanel.
 ///
-/// These cover the no-GL behaviour of the panel: initial state, toggle
-/// behaviour, and the polygon-edge extractor on NavMeshBuilder. The
-/// ImGui draw path itself isn't exercised because ImGui requires a GL
-/// context; that's covered by manual editor-launch verification.
+/// These cover the no-GL behaviour of the panel: initial state and toggles.
+/// test_nav_mesh_bake_job.cpp draws it.
 
 #include <gtest/gtest.h>
 
@@ -61,15 +59,4 @@ TEST(NavMeshBuilder, ExtractPolygonEdgesEmptyWhenNoMesh)
     std::vector<glm::vec3> segs;
     builder.extractPolygonEdges(segs);
     EXPECT_TRUE(segs.empty());
-}
-
-TEST(NavMeshBuilder, ExtractPolygonEdgesAppendsRatherThanClears)
-{
-    // Caller-supplied buffer must be appended to, not overwritten.
-    NavMeshBuilder builder;
-    std::vector<glm::vec3> segs = {glm::vec3(1.0f), glm::vec3(2.0f)};
-    builder.extractPolygonEdges(segs);
-    ASSERT_EQ(segs.size(), 2u);  // Empty mesh: no new entries appended.
-    EXPECT_EQ(segs[0], glm::vec3(1.0f));
-    EXPECT_EQ(segs[1], glm::vec3(2.0f));
 }

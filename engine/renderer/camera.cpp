@@ -33,17 +33,15 @@ glm::mat4 Camera::getViewMatrix() const
     return glm::lookAt(m_position, m_position + m_front, m_up);
 }
 
-glm::mat4 Camera::getProjectionMatrix(float aspectRatio) const
+glm::mat4 reverseZInfinitePerspective(float fovDegrees, float aspectRatio, float nearPlane)
 {
     // Reverse-Z infinite projection: near maps to 1.0, far maps to 0.0.
     // Combined with glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE), this gives
     // near-uniform depth precision across the entire view range and eliminates
     // Z-fighting at distance. The far plane is at infinity — no clipping.
-    float fovRad = glm::radians(m_fov);
+    float fovRad = glm::radians(fovDegrees);
     float f = 1.0f / std::tan(fovRad * 0.5f);
-    float nearPlane = 0.1f;
 
-    // Reverse-Z infinite far plane projection matrix for [0, 1] depth range.
     // Row-major layout (GLM uses column-major, so we build column by column):
     //   f/aspect  0     0      0
     //   0         f     0      0
@@ -56,6 +54,11 @@ glm::mat4 Camera::getProjectionMatrix(float aspectRatio) const
     proj[3][2] = nearPlane;     // maps near plane to depth 1.0
 
     return proj;
+}
+
+glm::mat4 Camera::getProjectionMatrix(float aspectRatio) const
+{
+    return reverseZInfinitePerspective(m_fov, aspectRatio, DEFAULT_NEAR_PLANE);
 }
 
 glm::mat4 Camera::getCullingProjectionMatrix(float aspectRatio) const

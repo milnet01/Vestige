@@ -17,7 +17,7 @@ namespace Vestige
 /// @brief Manages water surface rendering and fluid effects.
 ///
 /// Owns WaterRenderer and WaterFbo. Water surfaces are entity components
-/// (WaterSurface) that provide per-surface configuration; this system
+/// (WaterSurfaceComponent) that provide per-surface configuration; this system
 /// handles the shared rendering infrastructure.
 class WaterSystem : public ISystem
 {
