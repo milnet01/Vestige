@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1729 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1738 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -23854,6 +23854,242 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — only behaviour test.
   Lanes: tests, physics cloth, physics cloth gpu.
+
+- 📋 [3D_E-1730] **Tests never use or clean up the real settings folder.**
+  Where: tests/test_file_menu.cpp FileMenuTest
+  What: FileMenu uses the real config folder; a clean quit with no autosave.scene removes autosave.path and autosave terrain files.
+  Fix: set VESTIGE_CONFIG_DIR in SetUp, as RecentFilesTest does, before any FileMenu.
+  Done when: the test binary leaves files planted in the default config folder untouched.
+  Review ref: F549 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Running the tests directly could delete your unsaved-work copy of a landscape.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — running tests can delete user files.
+  Lanes: tests, editor, autosave.
+
+- 📋 [3D_E-1731] **Tests prove that gamepad stick settings and autosaves are written and read back.**
+  Part 1. A test saves and reloads a gamepad stick binding through the settings code.
+  Where: tests/test_input_bindings.cpp GamepadAxisRoundTripsAsGamepadAxisWireDevice_I3
+  What: the settings-apply conversion is never called.
+  Fix: extractInputBindings on an axis binding, assert "gamepadaxis", then applyInputBindings the literal.
+  Done when: the test fails when either wire string is renamed and passes without it.
+  Part 2. The autosave test observes that the first write finished before the second began.
+  Where: tests/test_file_menu.cpp SecondAutosaveWaitsAndTheLaterSceneWins_1187
+  What: removing waitForAutoSave() leaves it green.
+  Fix: observe ordering through a test hook or log order.
+  Done when: the test fails with waitForAutoSave() removed from performAutoSave and passes with it.
+  Review ref: F431, F551 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Your stick settings or an autosave could be lost unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — only test of saving a gamepad-axis binding.
+  Lanes: tests, input, settings, editor.
+
+- 📋 [3D_E-1732] **Tests of size and name limits on opened files fail when the limit is removed.**
+  Part 1. The baked-acoustics size limit has a test that depends on it.
+  Where: tests/test_acoustics_index_load.cpp
+  What: one bounds check is not exercised by its test.
+  Fix: make the test input one that is only refused by that check.
+  Done when: the test fails when the check is removed and passes with it.
+  Part 2. The preset load test depends on the name check.
+  Where: tests/test_material_json.cpp
+  What: one load-side check is not exercised by its test.
+  Fix: set the test up so only that check can refuse.
+  Done when: the test fails when the check is removed and passes with it.
+  Review ref: F353, F497 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Protection against damaged or harmful files could vanish unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — only test of this limit; 256 MiB default cap still applies.
+  Lanes: tests, audio, acoustics, materials.
+
+- 📋 [3D_E-1733] **Tests of echo, muffling, footsteps and silence after Play fail when those break.**
+  Part 1. A reverb selection test puts the winning zone somewhere other than first.
+  Where: tests/test_reverb_zone_select.cpp WinnerIsTheHighestWeightedZone
+  What: in every case the heaviest zone is listed first.
+  Fix: put the heavier zone at index 1 and assert winner 1, neighbour 0.
+  Done when: the test fails when the first in-range zone wins and passes without it.
+  Part 2. The occlusion budget test covers a frame whose batch wraps past the last source.
+  Where: tests/test_audio_occlusion_system.cpp BudgetPlanRoundRobinsWhenOverBudget
+  What: neither frame needs the modulo on the serviced index.
+  Fix: add a call with cursor 8 and assert 8, 9, 0, 1, 2.
+  Done when: the test fails with "% eligibleCount" removed from serviced and passes with it.
+  Part 3. The nearest-blocker test has rays that hit different materials.
+  Where: tests/test_audio_occlusion_system.cpp MultiRayPicksNearestBlockerMaterial
+  What: every ray hits the near wall, so any ray gives Metal.
+  Fix: use partial walls at two depths so the last blocked ray is not the nearest.
+  Done when: the test fails when the last blocked ray picks the material and passes without it.
+  Part 4. The zero-span test reaches the divide-by-zero guard.
+  Where: tests/test_audio_attenuation.cpp ZeroSpanLinearReturnsUnity
+  What: the query distance equals referenceDistance and returns early.
+  Fix: query a distance above referenceDistance, such as 10.
+  Done when: the test fails with the span <= 0 guard removed and passes with it.
+  Part 5. Leaving Play is tested to silence the sound itself, not only forget it.
+  Where: tests/test_scene_playback_edit_silence.cpp LeavingPlayStopsSoundsAndRearmsAutoPlay
+  What: playing() never asks OpenAL after the tracker entry goes; a one-shot sound is not covered at all.
+  Fix: save the source id and a one-shot id before announce(false); assert neither is playing.
+  Done when: the test fails with stopAll() removed from stopSceneSounds and passes with it.
+  Part 6. The footstep cadence test fails if the leftover distance is thrown away.
+  Where: tests/test_footstep_system.cpp CadenceTracksDistanceWithoutDrift
+  What: over 10 s at 120 Hz, dropping the remainder gives the same 21 steps.
+  Fix: run long enough, or with a larger dt, that the dropped overshoot costs several steps.
+  Done when: the test fails with m_distance reset to 0 on a step and passes without it.
+  Review ref: F354, F355, F356, F372, F390, F336 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Sounds could be wrong or keep playing unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only test of zone selection order.
+  Lanes: tests, audio, reverb, occlusion.
+
+- 📋 [3D_E-1734] **Tests of faces, lip movement, Stop and the flicker limit check the real result.**
+  Part 1. The instanced-props picture test proves the props are in the picture.
+  Where: tests/test_facial_animation_system.cpp InstancedPropsDrawnAfterAFaceKeepTheirShape
+  What: two empty pictures compare equal.
+  Fix: assert alone differs from an empty-scene picture by well over 150 pixels.
+  Done when: the test fails with the instanced draw call removed and passes with it.
+  Part 2. The audio-feed test notices a block that was read but not analysed.
+  Where: tests/test_lip_sync_audio_feed.cpp AnalyzerHearsEverySampleOfASecondThread_1414
+  What: a skipped or one-update-late block reads the same loudness.
+  Fix: vary spike height per block and expect that block's own RMS.
+  Done when: the test fails when every other block is popped and not analysed, and passes without it.
+  Part 3. The imported-node test proves Stop actually restored the scene.
+  Where: tests/test_facial_animation_system.cpp ImportedNodesKeepTheirPoseAfterPlayAndStop
+  What: the untouched node keeps its matrix whether or not a restore ran.
+  Fix: change the node during Play and assert Stop undoes it.
+  Done when: the test fails when restore is skipped and passes with it.
+  Part 4. The safe-mode flicker test pins the exact clamped light value.
+  Where: tests/test_photosensitive_retrofit.cpp SafeModeClampsAboveCeilingEmitter
+  What: any different value passes. Related engine bug: 3D_E-1504.
+  Fix: assert the expected diffuse at the pinned phase; add a custom limit below 2 Hz.
+  Done when: the test fails when the clamp uses 2.9 Hz or ignores limits, and passes without it.
+  Review ref: F402, F403, F404, F415 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Faces, lip movement or the safe-flicker setting could break unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only colour-pass check of these instanced props.
+  Lanes: tests, renderer, morph, animation.
+
+- 📋 [3D_E-1735] **Menu and on-screen display tests check something that menu alone has.**
+  Part 1. The toast test notices children rebuilt on an alpha-only change.
+  Where: tests/test_notification_queue.cpp AlphaOnlyChangeDoesNotRebuildChildren
+  What: a rebuild gives the same count.
+  Fix: mark the first child label before the second update and assert the mark survives.
+  Done when: the test fails with the textChanged early return removed and passes with it.
+  Part 2. Each menu preview test checks something only that menu has.
+  Where: tests/test_ui_runtime_panel.cpp menu preview tests
+  What: loose counts let one menu stand in for another.
+  Fix: assert a button caption unique to each menu.
+  Done when: the test fails with two preview cases swapped and passes without it.
+  Part 3. The screen-log cap test checks that the oldest entry is the one dropped.
+  Where: tests/test_ui_runtime_panel.cpp ScreenLogCapsAtCapacity
+  What: only the size is checked.
+  Fix: make first and last entries distinct; check front() and back().
+  Done when: the test fails when a full log drops the newest and passes without it.
+  Part 4. The HUD test builds with a scaled theme so crosshair sizing is checked.
+  Where: tests/test_default_hud.cpp CrosshairAnchorsAtCenter
+  What: the assertions match the widget defaults.
+  Fix: build with defaultTheme().withScale(2.0f).
+  Done when: the test fails with the two size assignments removed and passes with them.
+  Part 5. The placeholder-text menu tests read the English strings players see.
+  Where: tests/test_menu_prefabs.cpp MainMenuNamesNoChapter, MenusShowTheRealVersionAndNoPlaceholderData
+  What: they scan key names, not en.json values.
+  Fix: run both with the English localization service.
+  Done when: they fail with a banned word in en.json ui.menu.tagline and pass without it.
+  Review ref: F428, F429, F430, F432, F433 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** A menu or on-screen message could be wrong unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 4 — guards per-frame churn only.
+  Lanes: tests, ui, notifications, editor.
+
+- 📋 [3D_E-1736] **Tests of 2D drawing order, turned cameras and late jumps use cases that can fail.**
+  Part 1. The y-sort opt-out test uses an order that differs from y order.
+  Where: tests/test_sprite_renderer.cpp SortByYIgnoredWhenFlagOff
+  What: both orderings put id 10 first.
+  Fix: give the lower id the lower y.
+  Done when: the test fails when sortByY is ignored and passes without it.
+  Part 2. The layer-order test uses ids that run against the expected order.
+  Where: tests/test_sprite_renderer.cpp SortByLayerThenOrder
+  What: expected order equals id order.
+  Fix: assign ids opposite to the expected order.
+  Done when: the test fails with the orderInLayer comparison removed and passes with it.
+  Part 3. The component view-matrix test uses a rotated camera.
+  Where: tests/test_camera_component.cpp ViewMatrixFromEntityTransform
+  What: rotation and transpose are never exercised.
+  Fix: rotate the entity; a point ahead maps to -Z, one to its right to +X.
+  Done when: the test fails with rotation ignored or untransposed and passes without it.
+  Part 4. A test refuses a jump after the coyote window has passed.
+  Where: tests/test_character_controller_2d.cpp
+  What: "onGround || timeSinceGrounded < 999" passes every jump test.
+  Fix: leave ground, step past coyoteTimeSec, press jump, expect false.
+  Done when: the test fails with that rule and passes without it.
+  Review ref: F447, F448, F449, F450 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** 2D objects could be drawn in the wrong order, or jumps misjudged, unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only test of the opt-out.
+  Lanes: tests, scene2d, sprites, scene.
+
+- 📋 [3D_E-1737] **Tests of wind, plants and landscape blending check what the engine really draws.**
+  Part 1. The wind force test fails when wind produces no force.
+  Where: tests/test_environment_forces.cpp WindForceProportionalToArea
+  What: a zero force satisfies both wind-force tests; nothing in the engine calls getWindForce yet.
+  Fix: assert force1 is clearly non-zero along the normal before comparing with force2.
+  Done when: the test fails when getWindForce returns zero and passes without it.
+  Part 2. The scatter test reaches the outside-region rejection.
+  Where: tests/test_meadow_terrain.cpp RespectsRegionExclusionDistanceAndRanges
+  What: only the region part holds: no jittered point can leave the region. The min-distance assert does catch removal (review was wrong there).
+  Fix: add a case whose jitter pushes points past regionMin/Max.
+  Done when: the test fails with the region rejection removed and passes with it.
+  Part 3. The dirt-patch test checks the weights the terrain actually produces.
+  Where: tests/test_terrain_material_set.cpp MoveConservesGrassPlusDirtMassPreNormalize
+  What: it tests its own copy of the transfer.
+  Fix: generate splat weights with dirtPatchAmount > 0 and assert on them.
+  Done when: the test fails when grass is not reduced and passes without it.
+  Part 4. The terrain blend tests run the shader functions beside the CPU copies.
+  Where: tests/test_terrain_material_set.cpp parity tests
+  What: nothing compares heightBlendWeights, whiteoutBlend or distance tiling with the shader.
+  Fix: extract the GLSL functions and compare outputs with the CPU copies.
+  Done when: the test fails with TERRAIN_BLEND_DEPTH 0.5 or the y/z swap dropped.
+  Part 5. The grass shape tests check the generator in the shader.
+  Where: tests/test_grass_blade.cpp
+  What: only the CPU mirror is exercised.
+  Fix: capture grass.vert.glsl vertices for a seed and compare.
+  Done when: the test fails with a changed shader control point and passes without it.
+  Part 6. The update test calls often enough to read video memory.
+  Where: tests/test_memory_tracker.cpp UpdateDoesNotCrash
+  What: readGpuVram never runs.
+  Fix: call update() at least 60 times.
+  Done when: the test fails when readGpuVram throws and passes without it.
+  Review ref: F335, F337, F475, F476, F477, F517 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Wind, grass and ground textures could change unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only test of getWindForce; no engine caller.
+  Lanes: tests, environment, wind, scatter.
+
+- 📋 [3D_E-1738] **Tests of grouping, wall openings and paths check the shape that results.**
+  Part 1. Grouping tests check that the chosen objects end up in the new group.
+  Where: tests/test_entity_actions.cpp EntityActionsGroup
+  What: a no-op execute() passes.
+  Fix: after execute assert both getParent() is the Group entity; after undo the old parent.
+  Done when: the tests fail with execute() or the reparenting emptied and pass without it.
+  Part 2. Opening tests check that the hole is empty on both faces.
+  Where: tests/test_procedural_mesh.cpp opening tests
+  What: solid faces plus reveals still pass.
+  Fix: assert no front or back triangle covers a point inside each opening.
+  Done when: the tests fail with blocked ignored and pass without it.
+  Part 3. A spline mesh test checks width across a horizontal path.
+  Where: tests/test_spline_path.cpp
+  What: pathRight always +X passes; a path along X has zero width.
+  Fix: on a horizontal path assert the edge pair is 2*halfWidth apart and perpendicular to travel.
+  Done when: the test fails with pathRight returning +X and passes without it.
+  Review ref: F534, F550, F552 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Doorways, groups or paths could come out wrong unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — no test asserts the command groups.
+  Lanes: tests, editor, geometry, procedural mesh.
 
 ## 0.3.0 — An editor a builder can use
 
