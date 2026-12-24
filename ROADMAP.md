@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1711 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1712 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -10154,7 +10154,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1091] **A CVE affecting all versions of a dependency is reported as affecting it.**
+- ✅ [3D_E-1091] **A CVE affecting all versions of a dependency is reported as affecting it.**
   Review type: Codebase. Finding C-043 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/audit/lib/tier5_nvd.py:186.
@@ -10167,12 +10167,13 @@ until every batch is done.
   Fix: Treat '*' with no bounds as affected, and return None (unknown)
   for '-' or an unparseable version.
   Done when: a test fails before the fix and passes after.
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** The dependency audit labels a vulnerability that hits every version as not affecting us.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1092] **A network failure or rate limit in the CVE check is not recorded as no vulnerabilities.**
+- ✅ [3D_E-1092] **A network failure or rate limit in the CVE check is not recorded as no vulnerabilities.**
   Review type: Codebase. Finding C-044 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/audit/lib/tier5_nvd.py:277.
@@ -10184,12 +10185,13 @@ until every batch is done.
   Fix: Return None or raise on failure, never cache it, and retry a 429
   after a delay.
   Done when: a test fails before the fix and passes after.
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** One network outage makes every dependency look clean for up to a week.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1093] **The nightly audit runs its CVE lookups even without the web-search library.**
+- ✅ [3D_E-1093] **The nightly audit runs its CVE lookups even without the web-search library.**
   Review type: Codebase. Finding C-045 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/audit/lib/tier5_research.py:95.
@@ -10202,6 +10204,7 @@ until every batch is done.
   Fix: Call run_nvd_queries whether or not DDGS or the web query list is
   present.
   Done when: a test fails before the fix and passes after.
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** The nightly audit says it does CVE research but runs no CVE lookup when one library is missing.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10905,7 +10908,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1128] **A scan tier that crashes is reported as failed, not as a clean pass.**
+- ✅ [3D_E-1128] **A scan tier that crashes is reported as failed, not as a clean pass.**
   Review type: Codebase. Finding C-080 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/audit/lib/runner.py:359.
@@ -10920,12 +10923,13 @@ until every batch is done.
   Fix: Record failed tiers separately and show 'TIER FAILED' in the
   report and the exit code.
   Done when: a test fails before the fix and passes after.
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** A scan that crashed shows up as a clean pass and can exit with success.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1129] **A corrupt audit statistics file is kept and reported, not overwritten with an empty one.**
+- ✅ [3D_E-1129] **A corrupt audit statistics file is kept and reported, not overwritten with an empty one.**
   Review type: Codebase. Finding C-081 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/audit/lib/stats.py:170.
@@ -10938,12 +10942,13 @@ until every batch is done.
   Fix: On a load error, back up the file or refuse to save, and write
   through a temp file plus os.replace.
   Done when: a test fails before the fix and passes after.
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** The audit tool's accumulated per-rule history can be silently wiped.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1130] **Version numbers like 1.0.0-rc1 and 3.4 compare correctly in the CVE check.**
+- ✅ [3D_E-1130] **Version numbers like 1.0.0-rc1 and 3.4 compare correctly in the CVE check.**
   Review type: Codebase. Finding C-082 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/audit/lib/tier5_nvd.py:67.
@@ -10956,6 +10961,7 @@ until every batch is done.
   Fix: Cut the string at the first '-' or '+', and zero-pad both tuples
   to equal length before comparing.
   Done when: a test fails before the fix and passes after.
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** Some pinned versions are compared wrongly, so a real vulnerability can be missed.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -13635,7 +13641,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1260] **Review 2026-12-03: 14 small code findings in the audit tool (part 1 of 3).**
+- ✅ [3D_E-1260] **Review 2026-12-03: 14 small code findings in the audit tool (part 1 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-191 tools/audit/lib/tier1_build.py:126 — Only ctest '***Failed'
@@ -13699,12 +13705,13 @@ until every batch is done.
     and complexity hotspots. Fix: Render ad.uniform_sync,
     ad.include_analysis and ad.complexity, or correct the README.
   - C-333 — security hardening; fixed 2026-12-05 (git log --grep=C-333).
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** Small code problems found in the audit tool, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1261] **Review 2026-12-03: 19 small code findings in the audit tool (part 2 of 3).**
+- ✅ [3D_E-1261] **Review 2026-12-03: 19 small code findings in the audit tool (part 2 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-334 — security hardening; fixed 2026-12-05 (git log --grep=C-334).
@@ -13768,12 +13775,13 @@ until every batch is done.
   - C-574 tools/audit/lib/tier4_includes.py:185 — The first clause has
     no path boundary, so 'shader.h' can resolve to e.g. Fix: Require key
     == include_path or key.endswith('/' + include_path).
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** Small code problems found in the audit tool, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1262] **Review 2026-12-03: 13 small code findings in the audit tool (part 3 of 3).**
+- ✅ [3D_E-1262] **Review 2026-12-03: 13 small code findings in the audit tool (part 3 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-575 tools/audit/lib/tier4_uniforms.py:21 — Setter calls through a
@@ -13822,6 +13830,7 @@ until every batch is done.
     parses an empty <errors></errors> to None, so .get raises
     AttributeError on a clean cppcheck run. Fix: Use
     (results.get('errors') or {}).get('error') or [].
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** Small code problems found in the audit tool, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -16256,7 +16265,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1304] **Review 2026-12-03: 27 small test findings in the audit tool (part 1 of 2).**
+- ✅ [3D_E-1304] **Review 2026-12-03: 27 small test findings in the audit tool (part 1 of 2).**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-210 tools/audit/tests/test_diff_report.py:69 — No file with stem
@@ -16321,12 +16330,13 @@ until every batch is done.
     the hostile ref; Fix: Monkeypatch start, assert not called.
   - T-236 tools/audit/tests/test_web_app.py:50 — Path("") cannot raise
     TypeError; Fix: Input raising ValueError (NUL).
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** Small test problems found in the audit tool, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1305] **Review 2026-12-03: 6 small test findings in the audit tool (part 2 of 2).**
+- ✅ [3D_E-1305] **Review 2026-12-03: 6 small test findings in the audit tool (part 2 of 2).**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-237 tools/audit/tests/test_tier5_improvements.py:168 — Exactly 2
@@ -16343,6 +16353,7 @@ until every batch is done.
     run by no gate: neither scripts/local-ci.sh, .github/workflows nor
     tests/CMakeLists.txt run it. Fix: Add a pytest stage to local-ci.sh
     and ci.yml.
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** Small test problems found in the audit tool, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
@@ -17009,7 +17020,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audio.
 
-- 📋 [3D_E-1324] **Review 2026-12-03: 19 small readability findings in the audit tool.**
+- ✅ [3D_E-1324] **Review 2026-12-03: 19 small readability findings in the audit tool.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-28-7 tools/audit/lib/runner.py:66 — AUDIT.md` and `FIXPLAN.md` do
@@ -17068,6 +17079,7 @@ until every batch is done.
   - R-29-33 tools/audit/lib/utils.py:247 — Counts non-empty lines only,
     but tier4_stats stores it as LOC and compares with
     `complexity_threshold`; Fix: Rename `count_nonblank_lines`.
+  Fixed 2026-12-24 in c431e12 (batch 17).
   **Layman:** Small readability problems found in the audit tool, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -23333,6 +23345,16 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — shipped loops made by this script.
   Lanes: tools, audio.
+
+- 📋 [3D_E-1712] **The audit lists every limit and unread file, in every report format**
+  Where: tools/audit/lib tier4 detectors, tier1_cppcheck.py, html_report.py, sarif_output.py.
+  What: caps in the Tier 4 detectors other than clang-tidy and pattern scan are not listed as limits; several scanners skip an unreadable file silently; cppcheck in text-output mode with no findings may be marked as not run; CVE results appear only in Markdown and JSON.
+  Done when: each is listed under NOT CHECKED or shown in HTML and SARIF, with a test.
+  **Layman:** Some gaps in an audit are still not shown, and library vulnerabilities are missing from two of the report formats.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Left over from batch 17.
+  Lanes: tools, audit.
 
 ## 0.3.0 — An editor a builder can use
 
