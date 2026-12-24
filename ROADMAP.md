@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1745 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1747 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -20699,6 +20699,7 @@ until every batch is done.
   What: the install folder is renamed to .old, a clean one takes its place, and the new build deletes .old about 3 s after it starts.
   Fix: carry files that the old release did not ship into the new folder, and never delete .old while it holds any. An already installed version runs its own swap script, so the new build must do the carrying when it finds .old.
   Done when: a test updates a folder with an added prefab and an added texture, from the old script too, and both are in the new folder.
+  2026-12-24: goes in the early repair release (user decision).
   **Layman:** Updating on Windows deletes prefabs, textures and models you saved in the program's folder.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20710,6 +20711,7 @@ until every batch is done.
   What: the new build deletes the .old copy after 3 s, while the helper still watches it for 20 s and would need it to go back.
   Fix: delete .old only well after the watch has ended, or let the helper do it.
   Done when: a test fails the new build at 10 s and the old one is restored.
+  2026-12-24: goes in the early repair release (user decision).
   **Layman:** If a new version crashes just after an update, there may be no working program left.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20721,6 +20723,7 @@ until every batch is done.
   What: the file is opened, and so emptied, before the graph is turned into text; a throw leaves it empty. A full disk is reported as saved. Loading can cut a letter in half, which makes the next save throw.
   Fix: make the text first, write it with AtomicWrite::writeFile and check the status; cut text only between letters.
   Done when: tests with a cut Hebrew text and a failing write keep the old file and report failure.
+  2026-12-24: goes in the early repair release (user decision).
   **Layman:** A failed save can wipe out a script you made.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21224,6 +21227,7 @@ until every batch is done.
   Fix: register all eight; until then warn or refuse the restore.
   Done when: round-trip and Play/Stop tests keep all eight.
   Review ref: 22-1.
+  2026-12-24: goes in the early repair release (user decision).
   **Layman:** Pressing Play then Stop on a 2D template empties its objects, and saving loses them.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24203,6 +24207,27 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 4 — The copies agree today.
   Lanes: audio, settings, scripting.
+
+- 📋 [3D_E-1746] **In the pause menu, music plays on and all other sounds pause.**
+  Decision: user, 2026-12-24 (music only).
+  What: batch 13 (3D_E-1476) stops the world while the pause menu is open, but sounds already playing run to their end while their captions freeze.
+  Fix: pause every voice that is not on the Music bus when the world pauses, and resume the same voices after. Menu clicks on the UI bus still sound. An editor pause does the same.
+  Done when: a test pauses with a music and a footstep voice playing: the first plays on, the second is paused and resumes from the same place.
+  **Layman:** When you pause a game, footsteps, impacts and voices stop, then carry on where they were; the music keeps playing.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — User decision for the early release.
+  Lanes: audio, ui, engine.
+
+- 📋 [3D_E-1747] **Native speakers check the menu texts in all eight languages.**
+  Decision: user, 2026-12-24 (keep the texts, check them later).
+  Where: assets/localization/*.json (de, el, es, fr, he, it, la, pt-BR). None of the newer texts has been read by a native speaker, among them the four batch 13 adds (save_failed and the narrator_style texts).
+  Done when: each language has been read by a speaker, and their corrections are in.
+  **Layman:** Someone who speaks each language reads the menus and corrects odd wording.
+  Kind: chore.
+  Source: review-code-2026-12-23.
+  Priority: 3 — Wording only; the texts work.
+  Lanes: localization.
 
 ## 0.3.0 — An editor a builder can use
 
