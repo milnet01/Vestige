@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <future>
+#include <string>
 #include <vector>
 
 namespace Vestige
@@ -162,19 +164,40 @@ bool TerrainMaterialSet::load(const std::array<TerrainLayerDesc, 4>& layers)
 {
     release();
 
+    // The glTF image reader does not set stb's flip flag, so it uses whatever this
+    // thread set last. The decoding threads below set their own.
     stbi_set_flip_vertically_on_load_thread(true);
 
-    // Decode all 12 source maps up front (albedo forced RGBA, normal/material RGB).
+    // Decode all 12 source maps up front (albedo forced RGBA, normal/material RGB),
+    // each on its own thread: they are independent, and decoding is most of the load.
     // Decode-first ordering means any failure aborts before a single GL texture is
     // created, so no partial cleanup is needed.
+    const auto decodeAsync = [](const std::string& path, int channels)
+    {
+        return std::async(std::launch::async, [&path, channels]()
+        {
+            stbi_set_flip_vertically_on_load_thread(true);  // stb keeps this per thread
+            return decodeForced(path, channels);
+        });
+    };
+    std::array<std::future<DecodedImage>, 4> albedoJobs;
+    std::array<std::future<DecodedImage>, 4> normalJobs;
+    std::array<std::future<DecodedImage>, 4> materialJobs;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        albedoJobs[i] = decodeAsync(layers[i].albedoPath, 4);
+        normalJobs[i] = decodeAsync(layers[i].normalPath, 3);
+        materialJobs[i] = decodeAsync(layers[i].materialPath, 3);
+    }
+
     std::array<DecodedImage, 4> albedo;
     std::array<DecodedImage, 4> normal;
     std::array<DecodedImage, 4> material;
     for (std::size_t i = 0; i < 4; ++i)
     {
-        albedo[i] = decodeForced(layers[i].albedoPath, 4);
-        normal[i] = decodeForced(layers[i].normalPath, 3);
-        material[i] = decodeForced(layers[i].materialPath, 3);
+        albedo[i] = albedoJobs[i].get();
+        normal[i] = normalJobs[i].get();
+        material[i] = materialJobs[i].get();
         if (!albedo[i].ok || !normal[i].ok || !material[i].ok)
         {
             Logger::error("TerrainMaterialSet: layer " + std::to_string(i)

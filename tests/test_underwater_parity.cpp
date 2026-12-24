@@ -38,7 +38,19 @@ TEST(UnderwaterParity, CompositeAppliesTheTintWhenUnderwater)
     const std::string src = ::Vestige::Test::readShaderFile("screen_quad.frag.glsl");
     const size_t gate = src.find("if (u_underwaterEnabled)");
     ASSERT_NE(gate, std::string::npos) << "composite never tints the underwater view";
-    EXPECT_NE(src.find("waterColumnTint(color", gate), std::string::npos);
+
+    // The tint has to be inside the gate's own block, not anywhere after it.
+    const size_t open = src.find('{', gate);
+    ASSERT_NE(open, std::string::npos);
+    size_t close = open;
+    int depth = 0;
+    do
+    {
+        depth += src[close] == '{' ? 1 : (src[close] == '}' ? -1 : 0);
+        ++close;
+    } while (depth > 0 && close < src.size());
+    ASSERT_EQ(depth, 0) << "unbalanced braces after the underwater gate";
+    EXPECT_NE(src.substr(open, close - open).find("waterColumnTint(color"), std::string::npos);
 }
 
 TEST(UnderwaterParity, SurfaceRefractionUsesTheSharedTint)

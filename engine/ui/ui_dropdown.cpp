@@ -4,6 +4,7 @@
 #include "ui/ui_dropdown.h"
 #include "renderer/text_renderer.h"
 #include "ui/sprite_batch_renderer.h"
+#include "ui/ui_border.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -102,16 +103,6 @@ void UIDropdown::pointerPress(const glm::vec2& local)
 namespace
 {
 const std::string EMPTY_LABEL;
-
-void drawBorder(SpriteBatchRenderer& batch, const glm::vec2& pos,
-                const glm::vec2& sz, const glm::vec4& color, float thickness)
-{
-    if (color.a <= 0.0f || thickness <= 0.0f) return;
-    batch.drawQuad(pos, {sz.x, thickness}, color);
-    batch.drawQuad({pos.x, pos.y + sz.y - thickness}, {sz.x, thickness}, color);
-    batch.drawQuad(pos, {thickness, sz.y}, color);
-    batch.drawQuad({pos.x + sz.x - thickness, pos.y}, {thickness, sz.y}, color);
-}
 } // namespace
 
 const std::string& UIDropdown::currentLabel() const
@@ -146,7 +137,12 @@ void UIDropdown::render(SpriteBatchRenderer& batch,
     if (open)        strokeColor = theme->accent;
     else if (hovered) strokeColor = theme->panelStrokeStrong;
     else              strokeColor = theme->panelStroke;
-    drawBorder(batch, absPos, size, strokeColor, theme->panelBorderWidth);
+    drawUIBorder(batch, absPos, size, strokeColor, theme->panelBorderWidth);
+
+    if (focused)
+    {
+        drawUIFocusRing(batch, absPos, size, *theme);
+    }
 
     // Label + caret.
     if (textRenderer != nullptr)
@@ -189,8 +185,8 @@ void UIDropdown::renderOpenList(SpriteBatchRenderer& batch, int screenWidth, int
         const glm::vec2 menuSize{size.x, menuH};
 
         batch.drawQuad(menuPos, menuSize, theme->bgRaised);
-        drawBorder(batch, menuPos, menuSize, theme->panelStrokeStrong,
-                    theme->panelBorderWidth);
+        drawUIBorder(batch, menuPos, menuSize, theme->panelStrokeStrong,
+                     theme->panelBorderWidth);
 
         for (size_t i = 0; i < options.size(); ++i)
         {
@@ -198,6 +194,13 @@ void UIDropdown::renderOpenList(SpriteBatchRenderer& batch, int screenWidth, int
             if (yOff + itemH > menuH) break;  // Don't overflow visible area.
 
             const bool selected = (static_cast<int>(i) == selectedIndex);
+            // The bar marks the chosen row by shape, so it can be told apart
+            // without seeing the colour of its text.
+            if (selected)
+            {
+                batch.drawQuad({menuPos.x, menuPos.y + yOff},
+                               {theme->buttonAccentTickWidth, itemH}, theme->accent);
+            }
             const glm::vec3 col = selected ? glm::vec3(theme->accent) : theme->textPrimary;
             const float scale = textRenderer->scaleToFit(options[i].label, kTextScale * ui,
                                                          size.x - 2.0f * pad);

@@ -45,6 +45,7 @@ public:
     void shutdown() override;
 
     void update(float deltaSeconds) override;
+    bool runsInRealTime() const override { return true; }
 
     // getUpdatePhase() not overridden — default UpdatePhase::Update
     // matches spec.md §5 (separate ISystem, Update phase).

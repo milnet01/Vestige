@@ -176,7 +176,7 @@ void BrushTool::endStroke(FoliageManager& manager, CommandHistory& history)
         if (after != m_densityBefore)
         {
             history.execute(std::make_unique<DensityPaintCommand>(
-                *densityMap, std::move(m_densityBefore), std::move(after)));
+                *densityMap, m_densityBefore, after));
         }
         m_densityBefore.clear();
         return;

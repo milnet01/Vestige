@@ -276,20 +276,16 @@ std::string numberedCategory(std::size_t index, const char* key)
 
 constexpr float kCategoryStep = 56.0f;
 
+// The footer's status line. A failed save must be noticed, so it is larger.
+constexpr float kFooterStatusScale  = 0.22f;
+constexpr float kFooterFailureScale = 0.34f;
+
 // The legacy sidebar: five labels with Display highlighted; nothing reacts.
 void addStaticSettingsCategories(UICanvas& canvas, const UITheme& theme,
                                  TextRenderer* textRenderer, const glm::vec2& sidebar,
                                  float sidebarW)
 {
-    // String-table keys (3D_E-0024).
-    const char* categories[] = {
-        "ui.settings.category.display",
-        "ui.settings.category.audio",
-        "ui.settings.category.controls",
-        "ui.settings.category.gameplay",
-        "ui.settings.category.accessibility",
-    };
-    for (size_t i = 0; i < std::size(categories); ++i)
+    for (std::size_t i = 0; i < kSettingsCategories.size(); ++i)
     {
         const float catY = sidebar.y + 16.0f + static_cast<float>(i) * kCategoryStep;
         // Active-highlight strip on the first item (Display) — accent vertical bar.
@@ -303,7 +299,7 @@ void addStaticSettingsCategories(UICanvas& canvas, const UITheme& theme,
         const glm::vec3 col = (i == 0)
             ? glm::vec3(theme.accent)
             : theme.textPrimary;
-        canvas.addElement(makeLabel(numberedCategory(i, categories[i]),
+        canvas.addElement(makeLabel(numberedCategory(i, kSettingsCategories[i].key),
                                       {sidebar.x + 48.0f, catY + 18.0f},
                                       0.34f, col, textRenderer));
     }
@@ -429,24 +425,24 @@ void buildSettingsMenuImpl(UICanvas& canvas, const UITheme& theme,
     const float footerY = modalY + modalH - 70.0f;
     canvas.addElement(makePanel({modalX + 48.0f, footerY - 16.0f},
                                   {modalW - 96.0f, 1}, theme.ruleStrong));
-    auto status = makeLabel(std::string(Vestige::tr("ui.settings.saved")),
+    auto status = makeLabel(std::string(Vestige::tr(SettingsFooterKey::kSaved)),
                             {modalX + 48.0f, footerY + 18.0f},
-                            0.22f, theme.textSecondary, textRenderer);
+                            kFooterStatusScale, theme.textSecondary, textRenderer);
 
-    auto defaultsBtn = makeButton(std::string(Vestige::tr("ui.settings.restore_defaults")),
+    auto defaultsBtn = makeButton(std::string(Vestige::tr(SettingsFooterKey::kRestoreDefaults)),
                                     {modalX + modalW - 600.0f, footerY},
                                     {200.0f, 40.0f},
                                     UIButtonStyle::GHOST, theme, textRenderer);
     defaultsBtn->small = true;
 
-    auto revertBtn = makeButton(std::string(Vestige::tr("ui.settings.revert")),
+    auto revertBtn = makeButton(std::string(Vestige::tr(SettingsFooterKey::kRevert)),
                                   {modalX + modalW - 380.0f, footerY},
                                   {120.0f, 40.0f},
                                   UIButtonStyle::DEFAULT, theme, textRenderer);
     revertBtn->small = true;
     revertBtn->disabled = true;
 
-    auto applyBtn = makeButton(std::string(Vestige::tr("ui.settings.apply")),
+    auto applyBtn = makeButton(std::string(Vestige::tr(SettingsFooterKey::kApply)),
                                  {modalX + modalW - 240.0f, footerY},
                                  {120.0f, 40.0f},
                                  UIButtonStyle::PRIMARY, theme, textRenderer);
@@ -464,13 +460,18 @@ void buildSettingsMenuImpl(UICanvas& canvas, const UITheme& theme,
         UIButton* apply  = applyBtn.get();
         UILabel*  label  = status.get();
         canvas.addElement(std::make_unique<UIFrameHook>(
-            [revert, apply, label, isDirty = actions->isDirty]()
+            [revert, apply, label, th = &theme, isDirty = actions->isDirty,
+             saveFailed = actions->saveFailed]()
             {
-                const bool dirty = isDirty && isDirty();
+                const bool dirty  = isDirty && isDirty();
+                const bool failed = dirty && saveFailed && saveFailed();
                 revert->disabled = !dirty;
                 apply->disabled  = !dirty;
-                label->text = std::string(Vestige::tr(dirty ? "ui.settings.unsaved"
-                                                            : "ui.settings.saved"));
+                label->text = std::string(Vestige::tr(
+                    failed ? SettingsFooterKey::kSaveFailed
+                           : dirty ? SettingsFooterKey::kUnsaved : SettingsFooterKey::kSaved));
+                label->scale = failed ? kFooterFailureScale : kFooterStatusScale;
+                label->color = failed ? th->textPrimary : th->textSecondary;
             }));
     }
 
@@ -573,13 +574,16 @@ void buildDefaultHud(UICanvas& canvas, const UITheme& theme,
 
     // (4) Notification stack — three pre-created toast slots at TOP_RIGHT,
     // stacked vertically with a small gap. Each slot starts at alpha 0;
-    // game code pushes notifications into the queue and reconciles them
-    // into these widgets each frame. The container panel itself is an
+    // game code pushes notifications into the queue, and UISystem::update
+    // copies them into these widgets each frame. The container panel itself is an
     // invisible layout holder (drawn with alpha 0 so hit-tests still pass
     // through cleanly).
-    const float toastWidth   = 320.0f;
-    const float toastHeight  = 56.0f;
-    const float toastGap     = 8.0f;
+    // Sized for a title and one body line at 1x; the text inside grows with
+    // the interface scale, so the boxes do too.
+    const float ui           = theme.defaultTextScale;
+    const float toastWidth   = 320.0f * ui;
+    const float toastHeight  = 56.0f * ui;
+    const float toastGap     = 8.0f * ui;
     const float stackHeight  = NotificationQueue::DEFAULT_CAPACITY * toastHeight
                              + (NotificationQueue::DEFAULT_CAPACITY - 1) * toastGap;
 

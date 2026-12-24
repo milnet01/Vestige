@@ -457,6 +457,7 @@ static void applyParticleEmitter(const json& j, ParticleEmitterComponent& comp)
     cfg.shapeRadius = JsonNumber::valueOr(j, "shapeRadius", cfg.shapeRadius);
     cfg.shapeConeAngle = JsonNumber::valueOr(j, "shapeConeAngle", cfg.shapeConeAngle);
     cfg.shapeBoxSize = readVec3(j, "shapeBoxSize", cfg.shapeBoxSize);
+    cfg.clampShape();
 
     // Over-lifetime
     cfg.useColorOverLifetime = JsonNumber::valueOr(j, "useColorOverLifetime", false);
@@ -1075,6 +1076,22 @@ json serializeEntityWithIds(const Entity& entity, const ResourceManager& resourc
 /// CesiumMan ~15) yet far below the stack-frame budget.
 static constexpr int kMaxEntityRecursionDepth = 128;
 
+/// @brief How many files @a entity names and could not load.
+static int countMissingAssets(const Entity& entity)
+{
+    const auto* mr = entity.getComponent<MeshRenderer>();
+    if (!mr)
+    {
+        return 0;
+    }
+    int missing = mr->getMissingMesh().empty() ? 0 : 1;
+    if (const auto& material = mr->getMaterial())
+    {
+        missing += static_cast<int>(material->missingTextures.size());
+    }
+    return missing;
+}
+
 /// @param references Collects links between entities for a file, whose ids are
 ///        new. Null for the Play copy, which gives each entity its own id back.
 static Entity* deserializeEntityRecursive(
@@ -1171,6 +1188,7 @@ static Entity* deserializeEntityRecursive(
     if (references)
     {
         references->add(*entity, j);
+        references->addMissingAssets(countMissingAssets(*entity));
     }
 
     // Children (recursive)

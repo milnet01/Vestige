@@ -25,10 +25,13 @@ struct UIDropdownOption
 
 /// @brief Settings dropdown matching the design's `.dropdown` component.
 ///
-/// 40 px tall, mono caret, hover brightens border, selected item rendered in
-/// accent. The popup menu is drawn inline (z-ordered after the closed state
-/// is drawn) when `open == true`. Click handling is left to the caller —
-/// `selectedIndex` is the source of truth and is mutated externally.
+/// A box with a caret; hover brightens its border. `render` draws the box
+/// only, and `renderOpenList` draws the list below it while `open` is true.
+/// The selected row has an accent bar on its left edge and accent text.
+/// The widget handles its own keys and presses (`activate`, `adjust`,
+/// `pointerPress`): they change `selectedIndex` and fire
+/// `onSelectionChanged`. A caller may also set `selectedIndex` directly,
+/// which fires nothing.
 class UIDropdown : public UIElement
 {
 public:

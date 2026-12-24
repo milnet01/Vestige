@@ -4,8 +4,15 @@
 /// @file path_tool.cpp
 /// @brief PathTool implementation -- interactive spline-based path/road creation.
 #include "editor/tools/path_tool.h"
+#include "editor/commands/composite_command.h"
 #include "editor/commands/create_entity_command.h"
+#include "editor/commands/density_paint_command.h"
+#include "editor/commands/paint_foliage_command.h"
+#include "editor/commands/paint_scatter_command.h"
+#include "editor/commands/place_tree_command.h"
 #include "editor/command_history.h"
+#include "environment/foliage_manager.h"
+#include "environment/spline_path.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
@@ -72,7 +79,7 @@ bool PathTool::processClick(const glm::vec3& hitPoint)
 }
 
 bool PathTool::finishPath(Scene& scene, ResourceManager& resources,
-                          CommandHistory& history)
+                          CommandHistory& history, FoliageManager* foliage)
 {
     if (m_spline.getPointCount() < 2)
     {
@@ -80,7 +87,7 @@ bool PathTool::finishPath(Scene& scene, ResourceManager& resources,
         return false;
     }
 
-    generatePathMesh(scene, resources, history);
+    generatePathMesh(scene, resources, history, foliage);
     m_spline.clear();
     m_state = State::INACTIVE;
     return true;
@@ -197,6 +204,7 @@ void PathTool::drawConfigPanel()
                          ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragInt("Samples/Segment", &samplesPerSegment, 1, kMinSamples, kMaxSamples, "%d",
                        ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Checkbox("Clear plants under path", &clearPlants);
         clampParameters();
 
         ImGui::Separator();
@@ -266,7 +274,7 @@ void PathTool::applyPreset(PathPreset p)
 }
 
 void PathTool::generatePathMesh(Scene& scene, ResourceManager& resources,
-                                CommandHistory& history)
+                                CommandHistory& history, FoliageManager* foliage)
 {
     clampParameters();
     std::vector<glm::vec3> points;
@@ -296,14 +304,80 @@ void PathTool::generatePathMesh(Scene& scene, ResourceManager& resources,
     entity->addComponent<MeshRenderer>(mesh, material);
 
     // Register with undo system
-    auto cmd = std::make_unique<CreateEntityCommand>(scene, entity->getId());
-    history.execute(std::move(cmd));
+    std::vector<std::unique_ptr<EditorCommand>> commands;
+    commands.push_back(std::make_unique<CreateEntityCommand>(scene, entity->getId()));
+    if (foliage && clearPlants)
+    {
+        clearPlantsUnderPath(*foliage, commands);
+    }
+    if (commands.size() == 1)
+    {
+        history.execute(std::move(commands.front()));
+    }
+    else
+    {
+        history.execute(std::make_unique<CompositeCommand>("Create path", std::move(commands)));
+    }
 
     float pathLength = m_spline.getApproxLength(samplesPerSegment);
     Logger::info("PathTool: created path (" + std::to_string(pathLength)
                  + "m long, " + std::to_string(pathWidth)
                  + "m wide, " + std::to_string(m_spline.getPointCount())
                  + " waypoints)");
+}
+
+void PathTool::clearPlantsUnderPath(FoliageManager& foliage,
+                                    std::vector<std::unique_ptr<EditorCommand>>& commands) const
+{
+    // Follow the points the mesh is built from: SplinePath curves differently
+    // between waypoints, so the placed waypoints alone would clear a strip
+    // beside the path on a bend.
+    SplinePath strip;
+    strip.width = pathWidth * 0.5f;  // clearing reaches this far to each side
+    for (const glm::vec3& point : m_spline.sample(samplesPerSegment))
+    {
+        strip.addWaypoint(point);
+    }
+
+    ClearedInstances cleared;
+    foliage.clearAlongPath(strip, clearMargin, &cleared);
+    if (!cleared.foliage.empty())
+    {
+        commands.push_back(std::make_unique<PaintFoliageCommand>(
+            foliage, std::vector<FoliageInstanceRef>{}, std::move(cleared.foliage)));
+    }
+    if (!cleared.scatter.empty())
+    {
+        std::vector<ScatterInstanceRef> removed;
+        for (const auto& [chunkKey, instance] : cleared.scatter)
+        {
+            removed.push_back({chunkKey, instance});
+        }
+        commands.push_back(std::make_unique<PaintScatterCommand>(
+            foliage, std::vector<ScatterInstanceRef>{}, std::move(removed)));
+    }
+    if (!cleared.trees.empty())
+    {
+        std::vector<TreeInstanceRef> removed;
+        for (const auto& [chunkKey, instance] : cleared.trees)
+        {
+            removed.push_back({chunkKey, instance});
+        }
+        commands.push_back(std::make_unique<PlaceTreeCommand>(
+            foliage, std::vector<TreeInstanceRef>{}, std::move(removed)));
+    }
+
+    DensityMap& density = foliage.getDensityMap();
+    if (density.isInitialized())
+    {
+        const std::vector<float> before = density.snapshot();
+        density.clearAlongPath(strip, clearMargin);
+        const std::vector<float> after = density.snapshot();
+        if (after != before)
+        {
+            commands.push_back(std::make_unique<DensityPaintCommand>(density, before, after));
+        }
+    }
 }
 
 } // namespace Vestige

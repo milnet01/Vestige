@@ -19,6 +19,8 @@
 #include "ui/ui_checkbox.h"
 #include "ui/ui_dropdown.h"
 #include "ui/ui_frame_hook.h"
+#include "ui/ui_label.h"
+#include "ui/ui_scroll_rows.h"
 #include "ui/ui_slider.h"
 #include "ui/ui_theme.h"
 
@@ -27,6 +29,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -223,10 +226,12 @@ TEST(AccessibilitySettingsPage, DropdownsWriteTheStoredStrings)
     AccessibilityFixture f;
     f.page.interfaceScale->choose(2);
     f.page.subtitleSize->choose(3);
+    f.page.narratorStyle->choose(0);
     f.page.colourVisionFilter->choose(1);
     const AccessibilitySettings& a = f.pending().accessibility;
     EXPECT_EQ(a.uiScalePreset, "1.5x");
     EXPECT_EQ(a.subtitleSize, "xl");
+    EXPECT_EQ(a.subtitleNarratorStyle, "italic");
     EXPECT_EQ(a.colorVisionFilter, "protanopia");
 }
 
@@ -271,6 +276,7 @@ TEST(AccessibilitySettingsPage, FrameHookShowsPending)
     {
         s.accessibility.uiScalePreset = "2.0x";
         s.accessibility.subtitleSize = "small";
+        s.accessibility.subtitleNarratorStyle = "italic";
         s.accessibility.colorVisionFilter = "tritanopia";
         s.accessibility.highContrast = true;
         s.accessibility.postProcess.fogIntensityScale = 0.3f;
@@ -279,6 +285,7 @@ TEST(AccessibilitySettingsPage, FrameHookShowsPending)
     runFrameHooks(f.page.root);
     EXPECT_EQ(f.page.interfaceScale->selectedIndex, 3);
     EXPECT_EQ(f.page.subtitleSize->selectedIndex, 0);
+    EXPECT_EQ(f.page.narratorStyle->selectedIndex, 0);
     EXPECT_EQ(f.page.colourVisionFilter->selectedIndex, 3);
     EXPECT_TRUE(f.page.highContrast->checked);
     EXPECT_FLOAT_EQ(f.page.fogIntensity->value, 0.3f);
@@ -290,8 +297,13 @@ TEST(AccessibilitySettingsPage, LastRowStaysAboveTheFooterRule)
     AccessibilityFixture f;
     // menu_prefabs.cpp: footer rule at modalY + modalH - 70 - 16.
     constexpr float kFooterRuleY = 80.0f + 920.0f - 70.0f - 16.0f;
-    const UIElement* last = f.page.freezeLighting;
-    EXPECT_LT(last->position.y + last->size.y, kFooterRuleY);
+    // The page has more rows than fit, so scroll the last one into view.
+    auto* rows = dynamic_cast<UIScrollRows*>(f.page.root);
+    ASSERT_NE(rows, nullptr);
+    const UIElement* last = f.page.safePreset;
+    rows->reveal(last);
+    const float scrolled = static_cast<float>(rows->firstRow()) * rows->rowStep;
+    EXPECT_LT(last->position.y + last->size.y - scrolled, kFooterRuleY);
 }
 
 // 3D_E-1059: saving Settings pushes a toast.
@@ -317,6 +329,126 @@ TEST(SettingsScreen, ApplyPushesASavedToast)
     EXPECT_EQ(ui.getNotifications().size(), 1u);
 }
 
+// What the footer's status line reads after a frame. Labels sit directly on the
+// canvas, and the status is the one showing a status key's text.
+const UILabel* footerStatus(UISystem& ui)
+{
+    UICanvas& canvas = ui.getModalCanvas();
+    for (std::size_t i = 0; i < canvas.getElementCount(); ++i)
+    {
+        if (const auto* hook = dynamic_cast<const UIFrameHook*>(canvas.getElementAt(i)))
+        {
+            hook->runNow();
+        }
+    }
+    for (std::size_t i = 0; i < canvas.getElementCount(); ++i)
+    {
+        const auto* label = dynamic_cast<const UILabel*>(canvas.getElementAt(i));
+        for (const char* key : {"ui.settings.saved", "ui.settings.unsaved",
+                                "ui.settings.save_failed"})
+        {
+            if (label != nullptr && label->text == std::string(tr(key)))
+            {
+                return label;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// A save that cannot be written must say so: without it the player believes
+// the choice was kept.
+TEST(SettingsScreen, FailedApplySaysSoInTheFooter)
+{
+    // A path inside a regular file can never be written.
+    const std::filesystem::path blocker = std::filesystem::temp_directory_path()
+        / ("vestige_apply_blocked_"
+           + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+    std::ofstream(blocker) << "not a folder";
+    SettingsEditor editor{Settings{}, {}};
+    UISystem ui;
+    wireSettingsScreen(ui, editor, blocker / "settings.json");
+    ui.pushModalScreen(GameScreen::Settings);
+    editor.mutate([](Settings& s) { s.accessibility.highContrast = true; });
+
+    const UILabel* status = footerStatus(ui);
+    ASSERT_NE(status, nullptr);
+    EXPECT_EQ(status->text, tr("ui.settings.unsaved"));
+    const float quietScale = status->scale;
+
+    findFooterButton(ui, "ui.settings.apply")->activate();
+    status = footerStatus(ui);
+    ASSERT_NE(status, nullptr);
+    EXPECT_EQ(status->text, tr("ui.settings.save_failed"));
+    EXPECT_GT(status->scale, quietScale);
+    EXPECT_TRUE(editor.isDirty());
+    EXPECT_TRUE(ui.getNotifications().empty()) << "a failed save claimed success";
+
+    findFooterButton(ui, "ui.settings.revert")->activate();
+    status = footerStatus(ui);
+    ASSERT_NE(status, nullptr);
+    EXPECT_EQ(status->text, tr("ui.settings.saved"));
+    std::filesystem::remove(blocker);
+}
+
+// The failure notice belongs to one attempt. Once nothing is unsaved, however
+// that came about, a new edit reads as unsaved and not as a failed save.
+TEST(SettingsScreen, AnEditAfterARecoveredFailureIsOnlyUnsaved)
+{
+    const std::filesystem::path blocker = std::filesystem::temp_directory_path()
+        / ("vestige_apply_recovered_"
+           + std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+    std::ofstream(blocker) << "not a folder";
+    SettingsEditor editor{Settings{}, {}};
+    UISystem ui;
+    wireSettingsScreen(ui, editor, blocker / "settings.json");
+    ui.pushModalScreen(GameScreen::Settings);
+    editor.mutate([](Settings& s) { s.accessibility.highContrast = true; });
+    findFooterButton(ui, "ui.settings.apply")->activate();
+    const UILabel* status = footerStatus(ui);
+    ASSERT_NE(status, nullptr);
+    ASSERT_EQ(status->text, tr("ui.settings.save_failed"));
+
+    editor.revert();  // as the in-editor panel does it, not this screen's button
+    status = footerStatus(ui);
+    ASSERT_NE(status, nullptr);
+    EXPECT_EQ(status->text, tr("ui.settings.saved"));
+    editor.mutate([](Settings& s) { s.accessibility.highContrast = true; });
+    status = footerStatus(ui);
+    ASSERT_NE(status, nullptr);
+    EXPECT_EQ(status->text, tr("ui.settings.unsaved"));
+    std::filesystem::remove(blocker);
+}
+
+// After this screen's own Apply or Revert, a close drops only what came later.
+TEST(SettingsScreen, CloseAfterApplyOrRevertGoesToTheSavedValue)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_apply_then_close_"
+           + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + ".json");
+    for (const bool apply : {true, false})
+    {
+        SCOPED_TRACE(apply ? "Apply" : "Revert");
+        SettingsEditor editor{Settings{}, {}};
+        UISystem ui;
+        wireSettingsScreen(ui, editor, path);
+        const float original = editor.applied().controls.mouseSensitivity;
+        // Pending from before the screen opened, so a close that went back to
+        // the opening state would show.
+        editor.mutate([](Settings& s) { s.controls.mouseSensitivity = 2.0f; });
+        ui.pushModalScreen(GameScreen::Settings);
+        editor.mutate([](Settings& s) { s.controls.mouseSensitivity = 3.0f; });
+        footerStatus(ui);  // a frame, which enables the buttons
+        findFooterButton(ui, apply ? "ui.settings.apply" : "ui.settings.revert")->activate();
+        editor.mutate([](Settings& s) { s.controls.mouseSensitivity = 4.0f; });
+        ui.popModalScreen();
+
+        EXPECT_FLOAT_EQ(editor.pending().controls.mouseSensitivity, apply ? 3.0f : original);
+        EXPECT_FALSE(editor.isDirty());
+    }
+    std::filesystem::remove(path);
+}
+
 // -- Large interface scales (3D_E-0874, lane-21 settings_page_layout.h) --------
 
 // A dropdown draws theme.dropdownHeight tall, which grows with the interface
@@ -331,7 +463,7 @@ TEST(SettingsPageLayout, RowsDoNotOverlapAtDoubleScale)
 
     // Two dropdowns on neighbouring rows.
     const float upperBottom = page.subtitleSize->position.y + theme.dropdownHeight;
-    EXPECT_GE(page.colourVisionFilter->position.y, upperBottom);
+    EXPECT_GE(page.narratorStyle->position.y, upperBottom);
 }
 
 // The y at which a press in the control column lands on @a control, or a
@@ -371,7 +503,7 @@ TEST(SettingsScreen, EveryAccessibilityRowIsReachableAtDoubleScale)
             controls.push_back(el);
         }
     }
-    ASSERT_EQ(controls.size(), 13u);
+    ASSERT_EQ(controls.size(), 14u);
 
     f.ui.setFocusedElement(nullptr);
     for (int i = 0; i < 500 && f.ui.getFocusedElement() != controls.front(); ++i)
@@ -403,7 +535,7 @@ TEST(SettingsScreen, WheelScrollsRowsThatDoNotFit)
             controls.push_back(el);
         }
     }
-    ASSERT_EQ(controls.size(), 13u);
+    ASSERT_EQ(controls.size(), 14u);
     f.ui.setFocusedElement(nullptr);
     f.ui.handleMouseScroll(100.0);  // walking the tab order left the last row showing
 
@@ -426,11 +558,11 @@ TEST(SettingsScreen, WheelScrollsRowsThatDoNotFit)
     EXPECT_FLOAT_EQ(pressableTop(f.ui, controls.front()), firstTop);
 }
 
-// At the default scale every page fits, so nothing moves.
+// At the default scale the Display page fits, so nothing moves.
 TEST(SettingsScreen, WheelMovesNothingWhenEveryRowFits)
 {
     ScreenFixture f;
-    f.select("ui.settings.category.accessibility");
+    f.select("ui.settings.category.display");
     const std::vector<UIElement*> order = tabOrder(f.ui);
     f.ui.setFocusedElement(nullptr);
     UIElement* lastControl = nullptr;
@@ -500,7 +632,7 @@ TEST(SettingsScreen, EachCategoryShowsItsOwnControls)
     order = tabOrder(f.ui);
     EXPECT_EQ(countOf<UISlider>(order), 1u);
     EXPECT_EQ(countOf<UICheckbox>(order), 9u);
-    EXPECT_EQ(countOf<UIDropdown>(order), 3u);
+    EXPECT_EQ(countOf<UIDropdown>(order), 4u);
 
     f.select("ui.settings.category.display");
     order = tabOrder(f.ui);

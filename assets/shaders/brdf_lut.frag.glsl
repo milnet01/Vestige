@@ -91,7 +91,7 @@ vec2 integrateBRDF(float NdotV, float roughness)
 
         float NdotL = max(L.z, 0.0);
         float NdotH = max(H.z, 0.0);
-        float VdotH = max(dot(V, H), 0.0);
+        float VdotH = clamp(dot(V, H), 0.0, 1.0);  // above 1, pow() below is undefined
 
         if (NdotL > 0.0)
         {

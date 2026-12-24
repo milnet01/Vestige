@@ -58,6 +58,12 @@ struct ParticleEmitterConfig
     float shapeConeAngle = 25.0f;        ///< Half-angle in degrees
     glm::vec3 shapeBoxSize = {1.0f, 1.0f, 1.0f};
 
+    static constexpr float MAX_SHAPE_SIZE = 10000.0f;  ///< Metres.
+
+    /// @brief Keeps the shape sizes finite, not negative and no larger than
+    ///        the spawn code can draw between (3D_E-1459).
+    void clampShape();
+
     // Over-lifetime modifiers
     bool useColorOverLifetime = false;
     ColorGradient colorOverLifetime;      ///< RGBA gradient sampled by normalized age

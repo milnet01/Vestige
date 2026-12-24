@@ -12,8 +12,8 @@
 /// `vestige-ui-hud-inworld` design hand-off (Claude Design, 2026-04-20):
 /// warm parchment / bone text on deep walnut-ink with burnished-brass
 /// accent. The alternative **Plumbline** register (monastic minimal,
-/// near-black + single accent) is documented in the spec sheet and can be
-/// applied by overriding individual fields at startup.
+/// near-black + single accent) comes from `UITheme::plumbline()`; pass it to
+/// `UISystem::setBaseTheme()` to use it.
 #pragma once
 
 #include <glm/glm.hpp>
@@ -173,8 +173,7 @@ namespace ui_contrast
 /// Implements the piecewise sRGB-to-linear transfer from WCAG 2.2
 /// Understanding §1.4.3 (the standard formula shared by all
 /// contrast-ratio checks). Input channels are in [0, 1]; values
-/// outside that range are clamped implicitly by the caller's colour
-/// source (theme values are authored in [0, 1]).
+/// outside that range are clamped to it first.
 /// @param srgb Colour in sRGB space, channels in [0, 1].
 /// @return Relative luminance in [0, 1].
 float relativeLuminance(const glm::vec3& srgb);

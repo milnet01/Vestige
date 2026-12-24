@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace Vestige
@@ -23,8 +24,8 @@ namespace Vestige
 /// @brief Configuration for a terrain instance.
 struct TerrainConfig
 {
-    int width = 257;              ///< Heightmap width (power-of-two + 1).
-    int depth = 257;              ///< Heightmap depth (power-of-two + 1).
+    int width = 257;              ///< Heightmap width (ideally power-of-two + 1).
+    int depth = 257;              ///< Heightmap depth (ideally power-of-two + 1).
     float spacingX = 1.0f;        ///< World units per texel (X axis).
     float spacingZ = 1.0f;        ///< World units per texel (Z axis).
     float heightScale = 50.0f;    ///< Maximum height in world units.
@@ -73,10 +74,16 @@ public:
     Terrain(const Terrain&) = delete;
     Terrain& operator=(const Terrain&) = delete;
 
+    /// @brief What makes initialize() refuse a configuration, in words a user
+    ///        can act on; empty when it is accepted. Sizes that are not a
+    ///        power of two plus one are accepted.
+    static std::string configProblem(const TerrainConfig& config);
+
     /// @brief Initializes the terrain with the given configuration.
     /// Creates a flat heightmap and all GPU textures.
     /// @param config Terrain configuration.
-    /// @return True if initialization succeeded.
+    /// @return True if initialization succeeded. False, leaving the terrain as
+    ///         it was, when configProblem() finds something wrong.
     bool initialize(const TerrainConfig& config);
 
     /// @brief Releases all GPU resources and data.
@@ -88,13 +95,15 @@ public:
     // --- Height queries ---
 
     /// @brief Gets the interpolated height at a world position.
-    /// Uses bilinear interpolation between heightmap texels.
+    /// Uses bilinear interpolation between heightmap texels. Off the map the
+    /// height at the nearest edge point is returned.
     /// @param worldX World X coordinate.
     /// @param worldZ World Z coordinate.
     /// @return Interpolated height in world units.
     float getHeight(float worldX, float worldZ) const;
 
-    /// @brief Gets the interpolated normal at a world position.
+    /// @brief Gets the interpolated normal at a world position; off the map,
+    ///        the one at the nearest edge point.
     /// @param worldX World X coordinate.
     /// @param worldZ World Z coordinate.
     /// @return Normalized surface normal.
@@ -132,7 +141,7 @@ public:
     /// @brief Gets the heightmap texture (R32F).
     GLuint getHeightmapTexture() const { return m_heightmapTex; }
 
-    /// @brief Gets the normal map texture (RGB8).
+    /// @brief Gets the normal map texture (RGB16).
     GLuint getNormalMapTexture() const { return m_normalMapTex; }
 
     /// @brief Gets the splatmap texture (RGBA8).
@@ -208,9 +217,9 @@ public:
     /// @return True if deserialization and reinitialization succeeded.
     bool deserializeSettings(const nlohmann::json& j);
 
-    /// @brief Validates a deserialized JSON config against the size caps
-    ///        (Phase 10.9 Slice 5 D8). Returns true iff every dimension
-    ///        falls within bounds. Pure validator — no GL state required;
+    /// @brief Validates a deserialized JSON config: every value is a usable
+    ///        number and configProblem() accepts the result; logs what is
+    ///        wrong when not. Pure validator — no GL state required;
     ///        used by `deserializeSettings` before calling `initialize`,
     ///        and exposed for unit testing the acceptance branch without
     ///        a GL context. Logs an "out of range" error on rejection.
@@ -220,6 +229,22 @@ public:
     /// @param path Output file path (typically .r32 extension).
     /// @return True if the save succeeded.
     bool saveHeightmap(const std::filesystem::path& path) const;
+
+    /// @brief Writes the files saveHeightmap() and saveSplatmap() write, from a
+    ///        copy of the data (getHeights(), getSplats()). Safe on any thread.
+    static bool writeHeightmapFile(const std::filesystem::path& path,
+                                   const std::vector<float>& heights);
+    static bool writeSplatmapFile(const std::filesystem::path& path,
+                                  const std::vector<glm::vec4>& splats);
+
+    /// @brief Every texel's normalized height, row-major.
+    const std::vector<float>& getHeights() const { return m_heightData; }
+
+    /// @brief Every texel's splat weights, row-major.
+    const std::vector<glm::vec4>& getSplats() const { return m_splatData; }
+
+    /// @brief The LOD quadtree's nodes, children after their parent.
+    const std::vector<CDLODNode>& getNodes() const { return m_nodes; }
 
     /// @brief Loads a heightmap from a raw R32F binary file.
     /// @param path Input file path.
@@ -289,7 +314,27 @@ public:
     void generateAutoTexture(const AutoTextureConfig& config);
 
 private:
+    /// The four texels around a position (indices into the texel arrays) and
+    /// how far it lies between them, 0..1 on each axis.
+    struct TexelCell
+    {
+        size_t i00, i10, i01, i11;  ///< Texel (x, z), (x+1, z), (x, z+1), (x+1, z+1).
+        float fx, fz;
+    };
+
+    /// Finds the texel cell a world position falls in, clamped to the map.
+    TexelCell texelCellAt(float worldX, float worldZ) const;
+
+    /// Allocates the three textures and fills them from the CPU data.
     void createGpuTextures();
+
+    /// Copies a rectangle of the CPU heights to the GPU; does not count as an edit.
+    void uploadHeightRegion(int x, int z, int w, int h);
+
+    /// Encodes a rectangle of the CPU normals and copies it to the GPU. The
+    /// rectangle must lie on the map.
+    void uploadNormalRegion(int x, int z, int w, int h);
+
     void computeAllNormals();
     void computeNormalAt(int x, int z);
 
@@ -300,6 +345,9 @@ private:
 
     /// @brief Recursive CDLOD quadtree builder.
     int buildNode(float cx, float cz, float halfSize, int lodLevel);
+
+    /// Sets a leaf node's height range by reading every texel it covers.
+    void scanNodeHeights(CDLODNode& node) const;
 
     /// @brief Recursive CDLOD node selection.
     void selectNode(int nodeIdx, const glm::vec3& cameraPos,

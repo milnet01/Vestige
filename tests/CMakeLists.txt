@@ -80,6 +80,8 @@ add_executable(vestige_tests
     test_frustum_culling.cpp
     test_scene_serializer.cpp
     test_file_menu.cpp
+    test_unsaved_work.cpp
+    test_config_sandbox.cpp
     test_review_b5_l1.cpp
     test_review_b5_l2.cpp
     test_review_b5_l3.cpp
@@ -264,6 +266,8 @@ add_executable(vestige_tests
     test_text_centering.cpp
     test_ui_canvas_layers.cpp
     test_ui_checkbox_render.cpp
+    test_ui_focus_ring_render.cpp
+    test_ui_notification_toast_fit.cpp
     test_ui_text_scale.cpp
     test_ui_interaction_prompt_fade.cpp
     test_graphics_settings_page.cpp

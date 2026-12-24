@@ -5,11 +5,17 @@
 /// @brief FoliageManager implementation — chunk grid management, painting, and culling.
 #include "environment/foliage_manager.h"
 #include "core/logger.h"
+#include "environment/skipped_entries.h"
+#include "utils/json_number.h"
 
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <map>
 #include <random>
+#include <string>
+#include <utility>
 
 namespace Vestige
 {
@@ -212,19 +218,38 @@ void FoliageManager::restoreFoliage(const std::vector<FoliageInstanceRef>& insta
 
 void FoliageManager::removeFoliage(const std::vector<FoliageInstanceRef>& instances)
 {
-    // Group removals by chunk for efficiency
+    // One pass over each (chunk, type) list, however many instances leave it.
+    std::map<std::pair<uint64_t, uint32_t>, std::vector<glm::vec3>> positionsByList;
     for (const auto& ref : instances)
     {
-        auto it = m_chunks.find(ref.chunkKey);
-        if (it == m_chunks.end())
+        positionsByList[{ref.chunkKey, ref.typeId}].push_back(ref.instance.position);
+    }
+    for (const auto& [list, positions] : positionsByList)
+    {
+        const auto it = m_chunks.find(list.first);
+        if (it != m_chunks.end())
         {
-            continue;
+            it->second->removeFoliageAt(list.second, positions);
         }
-
-        // Remove the specific instance by matching position (effectively unique)
-        it->second->removeOneFoliageNear(ref.typeId, ref.instance.position, 0.001f);
     }
 }
+
+namespace
+{
+
+/// The locations' positions, grouped by chunk, so each chunk is visited once.
+std::unordered_map<uint64_t, std::vector<glm::vec3>> positionsByChunk(
+    const std::vector<InstanceLocation>& locations)
+{
+    std::unordered_map<uint64_t, std::vector<glm::vec3>> grouped;
+    for (const InstanceLocation& location : locations)
+    {
+        grouped[location.chunkKey].push_back(location.position);
+    }
+    return grouped;
+}
+
+} // namespace
 
 // --- Scatter API ---
 
@@ -348,14 +373,16 @@ void FoliageManager::addScatterDirect(int gridX, int gridZ, const ScatterInstanc
     chunk.addScatter(instance);
 }
 
-void FoliageManager::removeScatterAt(uint64_t chunkKey, const glm::vec3& position)
+void FoliageManager::removeScatter(const std::vector<InstanceLocation>& locations)
 {
-    auto it = m_chunks.find(chunkKey);
-    if (it == m_chunks.end())
+    for (const auto& [chunkKey, positions] : positionsByChunk(locations))
     {
-        return;
+        const auto it = m_chunks.find(chunkKey);
+        if (it != m_chunks.end())
+        {
+            it->second->removeScatterAt(positions);
+        }
     }
-    it->second->removeOneScatterAt(position);
 }
 
 // --- Tree API ---
@@ -437,36 +464,47 @@ void FoliageManager::addTreeDirect(int gridX, int gridZ, const TreeInstance& ins
     chunk.addTree(instance);
 }
 
-void FoliageManager::removeTreeAt(uint64_t chunkKey, const glm::vec3& position)
+void FoliageManager::removeTrees(const std::vector<InstanceLocation>& locations)
 {
-    auto it = m_chunks.find(chunkKey);
-    if (it == m_chunks.end()) return;
-    it->second->removeOneTreeAt(position);
+    for (const auto& [chunkKey, positions] : positionsByChunk(locations))
+    {
+        const auto it = m_chunks.find(chunkKey);
+        if (it != m_chunks.end())
+        {
+            it->second->removeTreesAt(positions);
+        }
+    }
 }
 
 // --- Path clearing ---
 
-int FoliageManager::clearAlongPath(const SplinePath& path, float margin)
+int FoliageManager::clearAlongPath(const SplinePath& path, float margin,
+                                   ClearedInstances* cleared)
 {
     if (path.getWaypointCount() < 2)
     {
         return 0;
     }
 
-    int totalRemoved = 0;
-    float totalLength = path.getLength();
-    if (totalLength < 0.001f)
+    float totalLength = path.getArcLength();
+    float clearRadius = path.width + margin;
+    if (totalLength < 0.001f || clearRadius <= 0.0f)
     {
         return 0;
     }
 
-    float clearRadius = path.width + margin;
+    int totalRemoved = 0;
 
     // Sample at intervals smaller than the clear radius, stepped by
     // DISTANCE along the path so a long stretch gets its share of samples
     // (path.evaluate(t) splits t evenly between waypoints instead).
     float stepSize = clearRadius * 0.5f;
     int sampleCount = std::max(2, static_cast<int>(totalLength / stepSize) + 1);
+
+    const auto append = [](auto& to, const auto& from)
+    {
+        to.insert(to.end(), from.begin(), from.end());
+    };
 
     for (int i = 0; i < sampleCount; ++i)
     {
@@ -481,6 +519,13 @@ int FoliageManager::clearAlongPath(const SplinePath& path, float margin)
 
         auto removedTrees = eraseTrees(pos, clearRadius);
         totalRemoved += static_cast<int>(removedTrees.size());
+
+        if (cleared)
+        {
+            append(cleared->foliage, removedFoliage);
+            append(cleared->scatter, removedScatter);
+            append(cleared->trees, removedTrees);
+        }
     }
 
     if (totalRemoved > 0)
@@ -603,7 +648,7 @@ nlohmann::json FoliageManager::serialize() const
         }
     }
 
-    j["chunks"] = chunksArr;
+    j["chunks"] = std::move(chunksArr);
 
     // 3D_E-0632: the painted mask travels with the scene. Only written when
     // something actually painted, so a scene that never touched it gains no key.
@@ -615,9 +660,10 @@ nlohmann::json FoliageManager::serialize() const
     return j;
 }
 
-void FoliageManager::deserialize(const nlohmann::json& j)
+int FoliageManager::deserialize(const nlohmann::json& j)
 {
     clear();
+    SkippedEntries skipped;
 
     // BEFORE the chunks guard below, deliberately. That guard returns early
     // when "chunks" is absent, and a scene can carry a painted mask with no
@@ -625,29 +671,40 @@ void FoliageManager::deserialize(const nlohmann::json& j)
     // drop exactly that case (3D_E-0632).
     if (j.contains("densityMap"))
     {
-        m_densityMap.deserialize(j["densityMap"]);
+        m_densityMap.deserialize(j["densityMap"], skipped);
     }
 
-    if (!j.contains("chunks") || !j["chunks"].is_array())
+    if (!j.contains("chunks"))
     {
-        return;
+        return skipped.count();
+    }
+    if (!j["chunks"].is_array())
+    {
+        skipped.add("the foliage chunks: not a list");
+        return skipped.count();
     }
 
-    for (const auto& chunkJson : j["chunks"])
+    const auto& chunks = j["chunks"];
+    for (size_t i = 0; i < chunks.size(); ++i)
     {
-        if (!chunkJson.contains("gridX") || !chunkJson.contains("gridZ"))
+        const auto& chunkJson = chunks[i];
+        int gx = 0;
+        int gz = 0;
+        if (!chunkJson.contains("gridX") || !chunkJson.contains("gridZ")
+            || !JsonNumber::toInt(chunkJson["gridX"], gx)
+            || !JsonNumber::toInt(chunkJson["gridZ"], gz))
         {
-            Logger::warning("Skipping foliage chunk with missing gridX/gridZ");
+            skipped.add("foliage chunk " + std::to_string(i)
+                        + ": gridX or gridZ is missing or not a usable number");
             continue;
         }
-        int gx = chunkJson.value("gridX", 0);
-        int gz = chunkJson.value("gridZ", 0);
-        FoliageChunk& chunk = getOrCreateChunk(gx, gz);
-        chunk.deserialize(chunkJson);
+        getOrCreateChunk(gx, gz).deserialize(chunkJson, skipped);
     }
 
     Logger::info("Loaded environment: " + std::to_string(m_chunks.size()) + " chunks, "
-                 + std::to_string(getTotalFoliageCount()) + " total instances");
+                 + std::to_string(getTotalFoliageCount()) + " total instances, "
+                 + std::to_string(skipped.count()) + " skipped");
+    return skipped.count();
 }
 
 void FoliageManager::clear()

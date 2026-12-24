@@ -313,7 +313,7 @@ class TerrainSystem : public ISystem {
 // engine/systems/ui_system.h — game UI / HUD / menus / accessibility (large surface).
 class UISystem : public ISystem {
     bool initialize(Engine&) override;
-    void update(float dt) override;            // ticks NotificationQueue with theme transitionDuration.
+    void update(float dt) override;            // ticks NotificationQueue with theme transitionDuration; held while a menu covers the HUD's toasts.
     UpdatePhase getUpdatePhase() const override { return UpdatePhase::Render; }
 
     void renderUI(int screenW, int screenH);

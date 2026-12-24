@@ -42,6 +42,7 @@ public:
     bool initialize(Engine& engine) override;
     void shutdown() override;
     void update(float deltaTime) override;
+    bool runsInRealTime() const override { return true; }
 
     /// @brief Queues the scene's sound clips for decoding as background work.
     void onSceneLoad(Scene& scene) override;

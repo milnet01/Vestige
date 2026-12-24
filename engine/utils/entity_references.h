@@ -62,7 +62,12 @@ public:
     ///        while all of them still exist.
     void resolve();
 
+    /// @brief Adds models or textures an entity of this load could not find.
+    void addMissingAssets(int count) { m_missingAssets += count; }
+    int missingAssets() const { return m_missingAssets; }
+
 private:
+    int m_missingAssets = 0;
     std::unordered_map<uint32_t, uint32_t> m_idByNumber;
     std::vector<Entity*> m_withReferences;
 };

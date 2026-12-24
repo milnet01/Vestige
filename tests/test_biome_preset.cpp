@@ -5,10 +5,16 @@
 /// @brief Unit tests for BiomePreset and BiomeLibrary.
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 
+#include "editor/panels/environment_panel.h"
+#include "editor/tools/brush_tool.h"
 #include "environment/biome_preset.h"
+#include "test_helpers.h"
 
 using namespace Vestige;
 
@@ -93,7 +99,86 @@ TEST(BiomeLibraryTest, DeserializeUserPresets)
     j.push_back({{"name", "Imported Biome"}, {"foliageLayers", {{{"typeId", 0}, {"density", 2.0}}}},
                  {"scatterLayers", nlohmann::json::array()}, {"treeLayers", nlohmann::json::array()}});
 
-    library.deserializeUserPresets(j);
+    EXPECT_EQ(library.deserializeUserPresets(j), 0);
     EXPECT_EQ(library.getPresetCount(), initialCount + 1);
     EXPECT_EQ(library.getPreset(initialCount).name, "Imported Biome");
+}
+
+// Saving under a user biome's name replaces it; a built-in is never replaced.
+TEST(BiomeLibraryTest, SaveUserPresetReplacesByNameButNeverABuiltIn)
+{
+    BiomeLibrary library;
+    const int builtIns = library.getPresetCount();
+    BiomePreset preset;
+    EXPECT_FALSE(library.saveUserPreset(preset)) << "a preset needs a name";
+
+    preset.name = library.getPreset(0).name;
+    EXPECT_FALSE(library.saveUserPreset(preset));
+
+    preset.name = "Mine";
+    preset.foliageLayers = {{1, 2.0f}};
+    EXPECT_TRUE(library.saveUserPreset(preset));
+    preset.foliageLayers = {{1, 7.0f}};
+    EXPECT_TRUE(library.saveUserPreset(preset));
+    ASSERT_EQ(library.getPresetCount(), builtIns + 1);
+    EXPECT_FLOAT_EQ(library.getPreset(builtIns).foliageLayers[0].density, 7.0f);
+}
+
+// A damaged entry is left out; loading again does not add the others twice.
+TEST(BiomeLibraryTest, DamagedUserPresetIsSkipped)
+{
+    nlohmann::json j = nlohmann::json::array();
+    j.push_back({{"name", "Good"}});
+    j.push_back({{"name", 5}});
+    j.push_back("text");
+    BiomeLibrary library;
+    const int builtIns = library.getPresetCount();
+    EXPECT_EQ(library.deserializeUserPresets(j), 2);
+    EXPECT_EQ(library.deserializeUserPresets(j), 2);
+    ASSERT_EQ(library.getPresetCount(), builtIns + 1);
+    EXPECT_EQ(library.getPreset(builtIns).name, "Good");
+}
+
+// A biome saved from the brush is there after the editor restarts.
+TEST(BiomeUserPresetFile, SavedBrushIsThereNextTime)
+{
+    const Testing::ScopedTempDir dir("biome_presets");
+    const std::filesystem::path file = dir.path() / "biome_presets.json";
+    BrushTool brush;
+    brush.selectedTypeId = 2;
+    brush.density = 3.5f;
+    {
+        EnvironmentPanel panel;
+        panel.setUserPresetFile(file);
+        EXPECT_EQ(panel.saveBrushAsBiome(brush, "My Meadow"), "");
+        EXPECT_NE(panel.saveBrushAsBiome(brush, ""), "");
+    }
+    std::ifstream in(file);
+    ASSERT_TRUE(in.is_open());
+    BiomeLibrary library;
+    const int builtIns = library.getPresetCount();
+    EXPECT_EQ(library.deserializeUserPresets(nlohmann::json::parse(in)), 0);
+    ASSERT_EQ(library.getPresetCount(), builtIns + 1);
+    EXPECT_EQ(library.getPreset(builtIns).name, "My Meadow");
+    EXPECT_EQ(library.getPreset(builtIns).foliageLayers[0].typeId, 2u);
+    EXPECT_FLOAT_EQ(library.getPreset(builtIns).foliageLayers[0].density, 3.5f);
+}
+
+// The user's damaged file may be the only copy, so saving never replaces it.
+TEST(BiomeUserPresetFile, DamagedFileIsNotOverwritten)
+{
+    const Testing::ScopedTempDir dir("biome_presets");
+    const std::filesystem::path file = dir.path() / "biome_presets.json";
+    const std::string damaged = "[{\"name\": \"Keep me\"}, ";
+    {
+        std::ofstream out(file);
+        out << damaged;
+    }
+    EnvironmentPanel panel;
+    panel.setUserPresetFile(file);
+    EXPECT_NE(panel.saveBrushAsBiome(BrushTool{}, "New"), "");
+
+    std::ifstream in(file);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(text, damaged);
 }

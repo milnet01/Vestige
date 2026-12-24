@@ -7,11 +7,13 @@
 #include <gtest/gtest.h>
 
 #include "audio/audio_engine.h"
+#include "core/logger.h"
 #include "ui/caption_map.h"
 #include "ui/subtitle.h"
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -23,6 +25,25 @@ TEST(CaptionMap, EmptyByDefault)
     EXPECT_TRUE(map.empty());
     EXPECT_EQ(map.size(), 0u);
     EXPECT_EQ(map.lookup("anything"), nullptr);
+}
+
+// Asking the system about this path fails outright (the name is too long),
+// which is not the same as a missing file. Loading must report it, not throw.
+TEST(CaptionMap, PathThatCannotBeCheckedLoadsNothing)
+{
+    CaptionMap map;
+    bool loaded = true;
+    Logger::clearEntries();
+    EXPECT_NO_THROW(loaded = map.loadFromFile(std::string(5000, 'a') + ".json"));
+    EXPECT_FALSE(loaded);
+    EXPECT_TRUE(map.empty());
+
+    const auto entries = Logger::getEntries();
+    EXPECT_TRUE(std::any_of(entries.begin(), entries.end(), [](const LogEntry& entry)
+    {
+        return entry.level == LogLevel::Warning
+            && entry.message.find("[CaptionMap] Cannot check for") != std::string::npos;
+    })) << "the path problem was not reported";
 }
 
 TEST(CaptionMap, ParsesSingleDialogueEntry)

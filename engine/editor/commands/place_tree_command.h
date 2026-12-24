@@ -49,18 +49,12 @@ public:
             FoliageManager::unpackChunkKey(ref.chunkKey, gx, gz);
             m_manager.addTreeDirect(gx, gz, ref.instance);
         }
-        for (const auto& ref : m_removed)
-        {
-            m_manager.removeTreeAt(ref.chunkKey, ref.instance.position);
-        }
+        m_manager.removeTrees(locationsOf(m_removed));
     }
 
     void undo() override
     {
-        for (const auto& ref : m_added)
-        {
-            m_manager.removeTreeAt(ref.chunkKey, ref.instance.position);
-        }
+        m_manager.removeTrees(locationsOf(m_added));
         for (const auto& ref : m_removed)
         {
             int gx, gz;
@@ -79,6 +73,17 @@ public:
     }
 
 private:
+    static std::vector<InstanceLocation> locationsOf(const std::vector<TreeInstanceRef>& refs)
+    {
+        std::vector<InstanceLocation> locations;
+        locations.reserve(refs.size());
+        for (const auto& ref : refs)
+        {
+            locations.push_back({ref.chunkKey, ref.instance.position});
+        }
+        return locations;
+    }
+
     FoliageManager& m_manager;
     std::vector<TreeInstanceRef> m_added;
     std::vector<TreeInstanceRef> m_removed;

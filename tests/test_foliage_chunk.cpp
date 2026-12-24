@@ -7,10 +7,16 @@
 
 #include "environment/foliage_chunk.h"
 #include "environment/foliage_manager.h"
+#include "environment/spline_path.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <random>
+#include <string>
+#include <vector>
+
+#include "test_helpers.h"
 
 using namespace Vestige;
 
@@ -255,19 +261,19 @@ TEST(FoliageChunkTest, CachedBoundsMatchRescanAfterEveryChange)
             case 0:
                 if (!f.empty())
                 {
-                    EXPECT_TRUE(chunk.removeOneFoliageNear(type, highest(f)->position, 0.001f));
+                    EXPECT_EQ(chunk.removeFoliageAt(type, {highest(f)->position}), 1);
                 }
                 break;
             case 1:
                 if (!trees.empty())
                 {
-                    EXPECT_TRUE(chunk.removeOneTreeAt(highest(trees)->position));
+                    EXPECT_EQ(chunk.removeTreesAt({highest(trees)->position}), 1);
                 }
                 break;
             default:
                 if (!scatter.empty())
                 {
-                    EXPECT_TRUE(chunk.removeOneScatterAt(highest(scatter)->position));
+                    EXPECT_EQ(chunk.removeScatterAt({highest(scatter)->position}), 1);
                 }
                 break;
             }
@@ -631,7 +637,7 @@ TEST(FoliageManagerTest, RemoveAtLeavesACloseNeighbour)
     manager.addScatterDirect(0, 0, mine);
     manager.addScatterDirect(0, 0, neighbour);
 
-    manager.removeScatterAt(key, mine.position);
+    manager.removeScatter({{key, mine.position}});
 
     const auto& scatter = manager.getChunk(0, 0)->getScatter();
     ASSERT_EQ(scatter.size(), 1u);
@@ -644,9 +650,168 @@ TEST(FoliageManagerTest, RemoveAtLeavesACloseNeighbour)
     manager.addTreeDirect(0, 0, myTree);
     manager.addTreeDirect(0, 0, nearTree);
 
-    manager.removeTreeAt(key, myTree.position);
+    manager.removeTrees({{key, myTree.position}});
 
     const auto& trees = manager.getChunk(0, 0)->getTrees();
     ASSERT_EQ(trees.size(), 1u);
     EXPECT_EQ(trees[0].position, nearTree.position);
+}
+
+// Puts one plant of a type at a position, in the chunk that position is in.
+static void addGrass(FoliageManager& manager, uint32_t typeId, const glm::vec3& position)
+{
+    FoliageInstanceRef ref{};
+    ref.chunkKey = FoliageManager::packChunkKey(
+        static_cast<int>(std::floor(position.x / FoliageChunk::CHUNK_SIZE)),
+        static_cast<int>(std::floor(position.z / FoliageChunk::CHUNK_SIZE)));
+    ref.typeId = typeId;
+    ref.instance.position = position;
+    manager.restoreFoliage({ref});
+}
+
+// 3D_E-1188: undo of a stroke takes away exactly the plants of that stroke. A
+// plant of another stroke within a millimetre stays, a position listed twice
+// takes two plants standing there, and a position with no plant takes none.
+TEST(FoliageManagerTest, RemoveFoliageTakesEachListedPlantOnce_1188)
+{
+    FoliageManager manager;
+    const uint64_t key = FoliageManager::packChunkKey(0, 0);
+    const auto plantAt = [key](float x, float scale)
+    {
+        FoliageInstanceRef ref{};
+        ref.chunkKey = key;
+        ref.typeId = 0;
+        ref.instance.position = glm::vec3(x, 0.0f, 2.0f);
+        ref.instance.scale = scale;
+        return ref;
+    };
+    const FoliageInstanceRef mine = plantAt(2.0f, 1.0f);
+    const FoliageInstanceRef neighbour = plantAt(2.0005f, 2.0f);
+    const FoliageInstanceRef twin = plantAt(4.0f, 3.0f);
+    manager.restoreFoliage({neighbour, mine, twin, twin, twin});
+
+    manager.removeFoliage({mine, mine, twin, twin});
+
+    const auto& left = manager.getChunk(0, 0)->getFoliage(0);
+    ASSERT_EQ(left.size(), 2u);
+    EXPECT_FLOAT_EQ(left[0].scale, 2.0f);
+    EXPECT_FLOAT_EQ(left[1].scale, 3.0f);
+}
+
+// 3D_E-1188: a list that spans chunks and types removes from each of them.
+TEST(FoliageManagerTest, RemoveFoliageAcrossChunksAndTypes_1188)
+{
+    FoliageManager manager;
+    std::vector<FoliageInstanceRef> stroke;
+    for (int gridX = 0; gridX < 3; ++gridX)
+    {
+        for (uint32_t type = 0; type < 2; ++type)
+        {
+            FoliageInstanceRef ref{};
+            ref.chunkKey = FoliageManager::packChunkKey(gridX, -1);
+            ref.typeId = type;
+            ref.instance.position = glm::vec3(static_cast<float>(gridX) * 16.0f + 1.0f, 0.0f, -3.0f);
+            stroke.push_back(ref);
+        }
+    }
+    manager.restoreFoliage(stroke);
+    ASSERT_EQ(manager.getTotalFoliageCount(), 6);
+
+    const FoliageInstanceRef kept = stroke.back();
+    stroke.pop_back();
+    manager.removeFoliage(stroke);
+
+    EXPECT_EQ(manager.getTotalFoliageCount(), 1);
+    EXPECT_EQ(manager.getChunk(2, -1)->getFoliage(kept.typeId).size(), 1u);
+}
+
+// 3D_E-1097, 3D_E-1143: a damaged entry is left out and named; the plants
+// round it load.
+TEST(FoliageManagerTest, DamagedEntriesAreSkippedAndNamed_1097_1143)
+{
+    FoliageManager manager;
+    for (float x : {1.0f, 2.0f, 3.0f})
+    {
+        addGrass(manager, 4, glm::vec3(x, 0.0f, 1.0f));
+        ScatterInstance rock;
+        rock.position = glm::vec3(x, 0.0f, 2.0f);
+        manager.addScatterDirect(0, 0, rock);
+        TreeInstance tree;
+        tree.position = glm::vec3(x, 0.0f, 3.0f);
+        manager.addTreeDirect(0, 0, tree);
+    }
+    nlohmann::json j = manager.serialize();
+    nlohmann::json& chunk = j["chunks"][0];
+    chunk["foliage"]["4"][1]["pos"][1] = "high";
+    chunk["foliage"]["abc"] = nlohmann::json::array();
+    chunk["scatter"][0].erase("pos");
+    chunk["scatter"][2]["rot"] = {1.0, 0.0};
+    chunk["trees"][1]["species"] = -3;
+    j["chunks"].push_back({{"gridX", "left"}, {"gridZ", 0}});
+    j["chunks"].push_back(5);
+
+    Logger::clearEntries();
+    FoliageManager loaded;
+    EXPECT_EQ(loaded.deserialize(j), 7);
+
+    const FoliageChunk* kept = loaded.getChunk(0, 0);
+    ASSERT_NE(kept, nullptr);
+    ASSERT_EQ(kept->getFoliage(4).size(), 2u);
+    EXPECT_FLOAT_EQ(kept->getFoliage(4)[1].position.x, 3.0f);
+    ASSERT_EQ(kept->getScatter().size(), 1u);
+    EXPECT_FLOAT_EQ(kept->getScatter()[0].position.x, 2.0f);
+    ASSERT_EQ(kept->getTrees().size(), 2u);
+    EXPECT_FLOAT_EQ(kept->getTrees()[1].position.x, 3.0f);
+    EXPECT_EQ(Testing::countWarningsContaining("foliage chunk (0, 0), foliage type 4, entry 1"), 1u);
+    EXPECT_EQ(Testing::countWarningsContaining("foliage type 'abc'"), 1u);
+    EXPECT_EQ(Testing::countWarningsContaining("trees, entry 1"), 1u);
+}
+
+// A list or block of the wrong type is one skipped thing, not a crash.
+TEST(FoliageManagerTest, WrongTypedBlocksAreSkipped_1097_1143)
+{
+    FoliageManager loaded;
+    nlohmann::json j;
+    j["chunks"] = "none";
+    EXPECT_EQ(loaded.deserialize(j), 1);
+
+    j["chunks"] = nlohmann::json::array();
+    j["chunks"].push_back({{"gridX", 0}, {"gridZ", 0}, {"foliage", 3},
+                           {"scatter", "x"}, {"trees", true}});
+    EXPECT_EQ(loaded.deserialize(j), 3);
+    EXPECT_EQ(loaded.getTotalFoliageCount(), 0);
+}
+
+// However many entries are damaged, the log stays readable: the first ones are
+// named and the count covers the rest.
+TEST(FoliageManagerTest, ManyDamagedEntriesDoNotFloodTheLog_1097)
+{
+    nlohmann::json trees = nlohmann::json::array();
+    for (int i = 0; i < 500; ++i)
+    {
+        trees.push_back("damaged");
+    }
+    nlohmann::json j;
+    j["chunks"] = nlohmann::json::array();
+    j["chunks"].push_back({{"gridX", 0}, {"gridZ", 0}, {"trees", trees}});
+    Logger::clearEntries();
+    FoliageManager loaded;
+    EXPECT_EQ(loaded.deserialize(j), 500);
+    EXPECT_LE(Testing::countWarningsContaining("Scene load"), 21u);
+}
+
+// Clearing with no reach does nothing. The step along the path is a fraction
+// of the reach, so a reach of 0 divided by zero.
+TEST(FoliageManagerTest, ClearAlongPathWithNoReachRemovesNothing)
+{
+    FoliageManager manager;
+    addGrass(manager, 0, glm::vec3(1.0f, 0.0f, 1.0f));
+    SplinePath path;
+    path.width = 0.5f;
+    path.addWaypoint(glm::vec3(0.0f, 0.0f, 1.0f));
+    path.addWaypoint(glm::vec3(5.0f, 0.0f, 1.0f));
+
+    EXPECT_EQ(manager.clearAlongPath(path, -0.5f), 0);
+    EXPECT_EQ(manager.clearAlongPath(path, -2.0f), 0);
+    EXPECT_EQ(manager.getTotalFoliageCount(), 1);
 }

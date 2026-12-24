@@ -116,6 +116,11 @@ public:
     /// `Render`). See `UpdatePhase` for slot meanings.
     virtual UpdatePhase getUpdatePhase() const { return UpdatePhase::Update; }
 
+    /// @brief True for a system that keeps real time while a pause menu stops
+    ///        the world: what the player sees and hears of the menu itself
+    ///        (3D_E-1476).
+    virtual bool runsInRealTime() const { return false; }
+
     // -----------------------------------------------------------------------
     // Opt-in virtual no-ops -- override only when needed
     // -----------------------------------------------------------------------

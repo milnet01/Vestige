@@ -26,6 +26,8 @@
 #include <iomanip>
 #include <optional>
 #include <sstream>
+#include <system_error>
+#include <utility>
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
@@ -70,11 +72,34 @@ static std::string openAndParseSceneJson(const fs::path& path, json& outJson)
     {
         outJson = json::parse(file);
     }
-    catch (const json::parse_error& e)
+    catch (const json::exception& e)
     {
+        // Not only parse_error: a number too large for a double is out_of_range.
         return "JSON parse error in " + path.string() + ": " + e.what();
     }
     return {};
+}
+
+/// @brief Runs one part of a scene load. A part that throws on data nothing
+///        else caught is reported and left out, so a damaged file never stops
+///        the program or the rest of the load.
+/// @return False when the part threw; the caller undoes what it half did.
+template <typename Load>
+static bool loadScenePart(const std::string& part, const fs::path& path, int& warningCount,
+                          Load&& load)
+{
+    try
+    {
+        load();
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        ++warningCount;
+        Logger::warning("Scene load: skipped " + part + " in " + path.string()
+                        + ": " + e.what());
+        return false;
+    }
 }
 
 // json::value() throws when the key holds another type, so a broken or
@@ -123,6 +148,21 @@ static std::string currentTimestamp()
     return ss.str();
 }
 
+/// @brief Gives a scene about to replace the file at @a path that file's
+///        creation time, when it has one.
+static void keepCreatedTime(json& sceneJson, const fs::path& path)
+{
+    if (!fs::exists(path))
+    {
+        return;
+    }
+    const SceneMetadata existing = SceneSerializer::readMetadata(path);
+    if (!existing.created.empty())
+    {
+        sceneJson["vestige_scene"]["created"] = existing.created;
+    }
+}
+
 /// @brief Counts entities in a subtree (including the root).
 static int countEntities(const Entity& entity)
 {
@@ -162,8 +202,7 @@ static int countJsonEntities(const json& entities, int depth = 0)
 }
 
 /// @brief Builds the scene envelope JSON (metadata + entities).
-static json buildSceneJson(const Scene& scene, const ResourceManager& resources,
-                           const std::string& existingCreated)
+static json buildSceneJson(const Scene& scene, const ResourceManager& resources)
 {
     json root;
 
@@ -173,15 +212,8 @@ static json buildSceneJson(const Scene& scene, const ResourceManager& resources,
     metadata["name"] = scene.getName();
     metadata["engine_version"] = SceneSerializer::ENGINE_VERSION;
 
-    if (!existingCreated.empty())
-    {
-        metadata["created"] = existingCreated;
-    }
-    else
-    {
-        metadata["created"] = currentTimestamp();
-    }
-    metadata["modified"] = currentTimestamp();
+    metadata["created"] = currentTimestamp();
+    metadata["modified"] = metadata["created"];
 
     root["vestige_scene"] = metadata;
 
@@ -467,19 +499,9 @@ SceneSerializerResult SceneSerializer::saveScene(
 {
     SceneSerializerResult result;
 
-    // Try to preserve original creation timestamp if the file already exists
-    std::string existingCreated;
-    if (fs::exists(path))
-    {
-        SceneMetadata existing = readMetadata(path);
-        if (!existing.created.empty())
-        {
-            existingCreated = existing.created;
-        }
-    }
-
     // Build JSON
-    json sceneJson = buildSceneJson(scene, resources, existingCreated);
+    json sceneJson = buildSceneJson(scene, resources);
+    keepCreatedTime(sceneJson, path);
 
     std::string content = dumpSceneJson(sceneJson);
 
@@ -580,24 +602,29 @@ static SceneSerializerResult loadSceneEntities(
     // Deserialize entities
     const auto& entities = sceneJson["entities"];
     EntityReferences::Loader references;
-    for (const auto& entityJson : entities)
+    for (size_t i = 0; i < entities.size(); ++i)
     {
-        Entity* entity = EntitySerializer::deserializeEntity(entityJson, scene, resources,
-                                                             references);
-        if (entity)
+        loadScenePart("part of entity " + std::to_string(i), path, result.warningCount, [&]()
         {
-            result.entityCount++;
-            // Count descendants too
-            result.entityCount += countEntities(*entity) - 1;
-        }
-        else
-        {
-            result.warningCount++;
-            Logger::warning("Scene load: failed to deserialize an entity");
-        }
+            Entity* entity = EntitySerializer::deserializeEntity(entities[i], scene, resources,
+                                                                 references);
+            if (entity)
+            {
+                result.entityCount++;
+                // Count descendants too
+                result.entityCount += countEntities(*entity) - 1;
+            }
+            else
+            {
+                result.warningCount++;
+                Logger::warning("Scene load: failed to deserialize an entity");
+            }
+        });
     }
 
-    references.resolve();
+    loadScenePart("links between entities", path, result.warningCount,
+                  [&]() { references.resolve(); });
+    result.missingAssetCount = references.missingAssets();
 
     // Rebuild entity ID lookup index after bulk deserialization
     scene.rebuildEntityIndex();
@@ -609,7 +636,8 @@ static SceneSerializerResult loadSceneEntities(
     result.success = true;
     Logger::info("Loaded scene '" + sceneName + "' from " + path.string()
                  + " (" + std::to_string(result.entityCount) + " entities, "
-                 + std::to_string(result.warningCount) + " warnings)");
+                 + std::to_string(result.warningCount) + " warnings, "
+                 + std::to_string(result.missingAssetCount) + " missing files)");
 
     return result;
 }
@@ -630,7 +658,7 @@ std::string SceneSerializer::serializeToString(
 {
     try
     {
-        json sceneJson = buildSceneJson(scene, resources, "");
+        json sceneJson = buildSceneJson(scene, resources);
         return dumpSceneJson(sceneJson);
     }
     catch (const std::exception& e)
@@ -710,62 +738,20 @@ SceneSerializerResult SceneSerializer::saveScene(
     return saveScene(scene, path, resources, environment, terrain, music, nullptr);
 }
 
-SceneSerializerResult SceneSerializer::saveScene(
-    const Scene& scene,
-    const fs::path& path,
-    const ResourceManager& resources,
-    const FoliageManager* environment,
-    const Terrain* terrain,
-    const MusicSceneSettings* music,
-    const FogSceneSettings* fog)
+/// @brief The scene file's content: entities and every block that is present.
+///        The terrain block does not name its side files yet.
+static json buildFullSceneJson(const Scene& scene, const ResourceManager& resources,
+                               const FoliageManager* environment, const Terrain* terrain,
+                               const MusicSceneSettings* music, const FogSceneSettings* fog)
 {
-    SceneSerializerResult result;
-
-    // Preserve original creation timestamp if the file already exists.
-    std::string existingCreated;
-    if (fs::exists(path))
-    {
-        SceneMetadata existing = readMetadata(path);
-        if (!existing.created.empty())
-        {
-            existingCreated = existing.created;
-        }
-    }
-
-    // If terrain is present, mint an epoch token and stage the side-files
-    // BEFORE building the scene.json that references them. The terrain
-    // section embeds the new file names as manifest entries.
-    const bool hasTerrain = (terrain && terrain->isInitialized());
-    fs::path heightmapPath;
-    fs::path splatmapPath;
-    std::string heightmapFileName;
-    std::string splatmapFileName;
-    if (hasTerrain)
-    {
-        const std::string epoch = makeEpochToken();
-        const std::string stem  = path.stem().string();
-        heightmapFileName = stem + ".heightmap." + epoch + ".r32";
-        splatmapFileName  = stem + ".splatmap."  + epoch + ".splat";
-        heightmapPath = path.parent_path() / heightmapFileName;
-        splatmapPath  = path.parent_path() / splatmapFileName;
-    }
-
-    // Build the full envelope (entities + environment + terrain settings +
-    // manifest entries) in one structure so the scene.json write below is
-    // the single commit point.
-    json sceneJson = buildSceneJson(scene, resources, existingCreated);
-
+    json sceneJson = buildSceneJson(scene, resources);
     if (environment)
     {
         sceneJson["environment"] = environment->serialize();
     }
-
-    if (hasTerrain)
+    if (terrain && terrain->isInitialized())
     {
-        json terrainJson = terrain->serializeSettings();
-        terrainJson["heightmap_file"] = heightmapFileName;
-        terrainJson["splatmap_file"]  = splatmapFileName;
-        sceneJson["terrain"] = terrainJson;
+        sceneJson["terrain"] = terrain->serializeSettings();
     }
 
     // W8: per-scene streaming music. Only emit the block when there's at
@@ -781,21 +767,48 @@ SceneSerializerResult SceneSerializer::saveScene(
     {
         sceneJson["fog"] = fogSettingsToJson(*fog);
     }
+    return sceneJson;
+}
 
-    // Stage the terrain side-files first. If either fails, return without
-    // touching scene.json — the on-disk scene stays at its previous epoch
-    // and the partially-written side-file is an orphan that the next
-    // successful save will GC.
+/// @brief Writes a scene built by buildFullSceneJson(), side files first.
+/// @param saveHeightmap, saveSplatmap Write one terrain side file to a given
+///        path, returning success. Called only when the scene has a terrain block.
+template <typename SaveHeightmap, typename SaveSplatmap>
+static SceneSerializerResult writeSceneFiles(json& sceneJson, const fs::path& path,
+                                             SaveHeightmap&& saveHeightmap,
+                                             SaveSplatmap&& saveSplatmap)
+{
+    SceneSerializerResult result;
+    keepCreatedTime(sceneJson, path);
+
+    // Mint an epoch token for the terrain side files and name them in the
+    // terrain block, which is their manifest.
+    const bool hasTerrain = sceneJson.contains("terrain");
+    fs::path heightmapPath;
+    fs::path splatmapPath;
     if (hasTerrain)
     {
-        if (!terrain->saveHeightmap(heightmapPath))
+        const std::string epoch = makeEpochToken();
+        const std::string stem  = path.stem().string();
+        const std::string heightmapFileName = stem + ".heightmap." + epoch + ".r32";
+        const std::string splatmapFileName  = stem + ".splatmap."  + epoch + ".splat";
+        sceneJson["terrain"]["heightmap_file"] = heightmapFileName;
+        sceneJson["terrain"]["splatmap_file"]  = splatmapFileName;
+        heightmapPath = path.parent_path() / heightmapFileName;
+        splatmapPath  = path.parent_path() / splatmapFileName;
+
+        // Stage the side files first. If either fails, return without
+        // touching scene.json — the on-disk scene stays at its previous epoch
+        // and the partially-written side-file is an orphan that the next
+        // successful save will GC.
+        if (!saveHeightmap(heightmapPath))
         {
             result.success = false;
             result.errorMessage = "heightmap write failed for "
                                 + heightmapPath.string();
             return result;
         }
-        if (!terrain->saveSplatmap(splatmapPath))
+        if (!saveSplatmap(splatmapPath))
         {
             result.success = false;
             result.errorMessage = "splatmap write failed for "
@@ -825,8 +838,8 @@ SceneSerializerResult SceneSerializer::saveScene(
     // harmless.
     if (hasTerrain)
     {
-        garbageCollectEpochFiles(path.parent_path(), path.stem().string(),
-                                 heightmapPath, splatmapPath);
+        SceneSerializer::garbageCollectEpochFiles(path.parent_path(), path.stem().string(),
+                                                  heightmapPath, splatmapPath);
     }
 
     // Count entities for the result.
@@ -835,18 +848,113 @@ SceneSerializerResult SceneSerializer::saveScene(
         result.entityCount = countJsonEntities(sceneJson["entities"]);
     }
 
-    if (environment)
-    {
-        Logger::info("Saved environment data: "
-                     + std::to_string(environment->getTotalFoliageCount())
-                     + " instances");
-    }
-
     result.success = true;
-    Logger::info("Saved scene '" + scene.getName() + "' to " + path.string()
+    Logger::info("Saved scene '" + stringOr(sceneJson["vestige_scene"], "name", "")
+                 + "' to " + path.string()
                  + " (" + std::to_string(result.entityCount) + " entities)");
 
     return result;
+}
+
+SceneSerializerResult SceneSerializer::saveScene(
+    const Scene& scene,
+    const fs::path& path,
+    const ResourceManager& resources,
+    const FoliageManager* environment,
+    const Terrain* terrain,
+    const MusicSceneSettings* music,
+    const FogSceneSettings* fog)
+{
+    json sceneJson = buildFullSceneJson(scene, resources, environment, terrain, music, fog);
+    return writeSceneFiles(
+        sceneJson, path,
+        [terrain](const fs::path& file) { return terrain->saveHeightmap(file); },
+        [terrain](const fs::path& file) { return terrain->saveSplatmap(file); });
+}
+
+/// A copy of everything a scene file and its terrain side files hold.
+struct SceneSerializer::Snapshot
+{
+    json sceneJson;
+    std::vector<float> heights;       ///< Empty without terrain.
+    std::vector<glm::vec4> splats;    ///< Empty without terrain.
+};
+
+std::shared_ptr<SceneSerializer::Snapshot> SceneSerializer::takeSnapshot(
+    const Scene& scene,
+    const ResourceManager& resources,
+    const FoliageManager* environment,
+    const Terrain* terrain,
+    const MusicSceneSettings* music,
+    const FogSceneSettings* fog)
+{
+    auto snapshot = std::make_shared<Snapshot>();
+    snapshot->sceneJson = buildFullSceneJson(scene, resources, environment, terrain, music, fog);
+    if (terrain && terrain->isInitialized())
+    {
+        snapshot->heights = terrain->getHeights();
+        snapshot->splats = terrain->getSplats();
+    }
+    return snapshot;
+}
+
+bool SceneSerializer::hasTerrain(const Snapshot& snapshot)
+{
+    return snapshot.sceneJson.contains("terrain");
+}
+
+SceneSerializerResult SceneSerializer::writeSnapshot(Snapshot& snapshot, const fs::path& path)
+{
+    return writeSceneFiles(
+        snapshot.sceneJson, path,
+        [&snapshot](const fs::path& file)
+        { return Terrain::writeHeightmapFile(file, snapshot.heights); },
+        [&snapshot](const fs::path& file)
+        { return Terrain::writeSplatmapFile(file, snapshot.splats); });
+}
+
+/// @brief Sets up the terrain from its settings block and side files. A side
+///        file the block names but that is missing or unusable leaves that part
+///        flat (heights) or grass (splatmap) and adds a warning.
+/// @return False when the settings are unusable: the scene then has no terrain
+///         and no side file is read into the previous one (3D_E-1138).
+static bool loadTerrainBlock(const json& terrainJson, const fs::path& path, Terrain& terrain,
+                             int& warningCount)
+{
+    if (!terrain.deserializeSettings(terrainJson))
+    {
+        Logger::warning("Scene load: invalid terrain settings in " + path.string()
+                        + "; the scene loads without terrain");
+        ++warningCount;
+        return false;
+    }
+
+    // Ed11: prefer manifest-named side-files (heightmap_file /
+    // splatmap_file keys), fall back to the pre-Ed11 unsuffixed
+    // names so existing scenes on disk still load.
+    const auto loadSideFile = [&](const char* key, const std::string& fallbackName, auto load)
+    {
+        const std::string named = stringOr(terrainJson, key, "");
+        const fs::path file = SceneSerializer::terrainSideFile(path.parent_path(), named,
+                                                               fallbackName);
+        std::error_code ec;
+        if (named.empty() && !fs::exists(file, ec))
+        {
+            return;  // a scene saved without side files has flat terrain
+        }
+        if (file.empty() || !load(file))
+        {
+            ++warningCount;
+            Logger::warning("Scene load: the terrain's " + std::string(key) + " could not be read ("
+                            + (named.empty() ? fallbackName : named) + ")");
+        }
+    };
+    const std::string stem = path.stem().string();
+    loadSideFile("heightmap_file", stem + ".heightmap.r32",
+                 [&](const fs::path& file) { return terrain.loadHeightmap(file); });
+    loadSideFile("splatmap_file", stem + ".splatmap.splat",
+                 [&](const fs::path& file) { return terrain.loadSplatmap(file); });
+    return true;
 }
 
 SceneSerializerResult SceneSerializer::loadScene(
@@ -891,71 +999,66 @@ SceneSerializerResult SceneSerializer::loadScene(
 
     if (music)
     {
-        musicSettingsFromJson(sceneJson, *music, result.warningCount);
+        loadScenePart("the music", path, result.warningCount, [&]()
+        {
+            musicSettingsFromJson(sceneJson, *music, result.warningCount);
+        });
     }
 
     if (fog)
     {
-        result.warningCount += fogSettingsFromJson(sceneJson, *fog);
-    }
-
-    if (environment && sceneJson.contains("environment") && sceneJson["environment"].is_object())
-    {
-        environment->deserialize(sceneJson["environment"]);
-    }
-    else if (environment)
-    {
-        // No block: the scene has no foliage. Keep nothing of the last one
-        // (3D_E-0854); File New does the same.
-        environment->clear();
-    }
-
-    if (terrain && sceneJson.contains("terrain") && sceneJson["terrain"].is_object())
-    {
-        const auto& terrainJson = sceneJson["terrain"];
-        if (!terrain->deserializeSettings(terrainJson))
+        loadScenePart("the fog", path, result.warningCount, [&]()
         {
-            // Keep nothing of the previous scene's terrain, and load no side
-            // file into it (3D_E-1138).
-            Logger::warning("Scene load: invalid terrain settings in " + path.string()
-                            + "; the scene loads without terrain");
-            ++result.warningCount;
-            if (terrain->isInitialized())
+            result.warningCount += fogSettingsFromJson(sceneJson, *fog);
+        });
+    }
+
+    // A block of the wrong type cannot be read at all; say so, then treat it
+    // as absent.
+    const auto readableBlock = [&](const char* key) -> bool
+    {
+        const auto it = sceneJson.find(key);
+        if (it == sceneJson.end() || it->is_object())
+        {
+            return it != sceneJson.end();
+        }
+        ++result.warningCount;
+        Logger::warning(std::string("Scene load: skipped the ") + key + " block in "
+                        + path.string() + ": it is not a table of values");
+        return false;
+    };
+
+    if (environment)
+    {
+        // Without a block the scene has no foliage. Keep nothing of the last
+        // one (3D_E-0854); File New does the same.
+        const bool loaded = readableBlock("environment")
+            && loadScenePart("the environment", path, result.warningCount, [&]()
+               {
+                   result.warningCount += environment->deserialize(sceneJson["environment"]);
+               });
+        if (!loaded)
+        {
+            environment->clear();
+        }
+    }
+
+    if (terrain)
+    {
+        // Without a block the scene has no terrain (3D_E-0854).
+        bool loaded = false;
+        if (readableBlock("terrain"))
+        {
+            loadScenePart("the terrain", path, result.warningCount, [&]()
             {
-                terrain->shutdown();
-            }
-            return result;
+                loaded = loadTerrainBlock(sceneJson["terrain"], path, *terrain,
+                                          result.warningCount);
+            });
         }
-
-        // Ed11: prefer manifest-named side-files (heightmap_file /
-        // splatmap_file keys), fall back to the pre-Ed11 unsuffixed
-        // names so existing scenes on disk still load.
-        const fs::path dir  = path.parent_path();
-        const std::string stem = path.stem().string();
-
-        const auto named = [&](const char* key) -> std::string
+        if (!loaded && terrain->isInitialized())
         {
-            return terrainJson.contains(key) && terrainJson[key].is_string()
-                ? terrainJson[key].get<std::string>() : std::string();
-        };
-        const fs::path heightmapPath = terrainSideFile(
-            dir, named("heightmap_file"), stem + ".heightmap.r32");
-        const fs::path splatmapPath = terrainSideFile(
-            dir, named("splatmap_file"), stem + ".splatmap.splat");
-
-        if (!heightmapPath.empty() && fs::exists(heightmapPath))
-        {
-            terrain->loadHeightmap(heightmapPath);
+            terrain->shutdown();
         }
-        if (!splatmapPath.empty() && fs::exists(splatmapPath))
-        {
-            terrain->loadSplatmap(splatmapPath);
-        }
-    }
-    else if (terrain && terrain->isInitialized())
-    {
-        // No block: the scene has no terrain (3D_E-0854).
-        terrain->shutdown();
     }
 
     return result;

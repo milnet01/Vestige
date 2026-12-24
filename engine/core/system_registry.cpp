@@ -134,7 +134,7 @@ void SystemRegistry::clear()
     m_initialized = false;
 }
 
-void SystemRegistry::updateAll(float deltaTime)
+void SystemRegistry::updateAll(float worldDeltaTime, float realDeltaTime)
 {
     for (auto& system : m_systems)
     {
@@ -149,7 +149,7 @@ void SystemRegistry::updateAll(float deltaTime)
             // profile logs show each system's update (3D_E-0792). The name is
             // the system's own member string, alive as long as the system.
             CpuProfileScope scope(system->getSystemName().c_str());
-            system->update(deltaTime);
+            system->update(system->runsInRealTime() ? realDeltaTime : worldDeltaTime);
         }
         auto end = std::chrono::steady_clock::now();
 

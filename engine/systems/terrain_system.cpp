@@ -23,10 +23,18 @@ bool TerrainSystem::initialize(Engine& engine)
                         "— terrain will be unavailable");
     }
 
-    buildDefaultField();
+    buildStartupField();
 
     Logger::info("[TerrainSystem] Initialized");
     return true;
+}
+
+void TerrainSystem::buildStartupField()
+{
+    if (!m_keepLoadedField)
+    {
+        buildDefaultField();
+    }
 }
 
 void TerrainSystem::buildDefaultField()

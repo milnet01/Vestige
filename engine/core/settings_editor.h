@@ -33,9 +33,11 @@
 #include "core/settings.h"
 #include "core/settings_apply.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace Vestige
 {
@@ -138,6 +140,33 @@ public:
     ///        video mode differs from the last one sent.
     void revert();
 
+    /// @brief What `restorePending` goes back to; take one with
+    ///        `snapshotPending()`.
+    struct PendingSnapshot
+    {
+        Settings pending;
+        std::vector<ActionBindingWire> mapBindings;  ///< The input map's; empty without a map.
+        std::uint32_t commitCount = 0;               ///< Commits and reverts made before it.
+    };
+
+    /// @brief The pending edits and the input map's bindings as they are now.
+    PendingSnapshot snapshotPending() const;
+
+    /// @brief Drops the edits and rebinds made since @a earlier was taken and
+    ///        re-pushes the sinks. It keeps the edits that were pending before,
+    ///        where `revert()` would drop both. The player's Settings screen
+    ///        uses it on close, because the in-editor settings panel shares
+    ///        this editor.
+    ///
+    /// When `apply()` or `revert()` has run since, from any window, there is
+    /// nothing older left to keep, so this does what `revert()` does.
+    ///
+    /// The update and onboarding fields stay as they are now. The update prompt
+    /// and the first-run wizard have saved theirs already; a change on the
+    /// editor panel's Updates tab is an ordinary unsaved edit, and stays
+    /// pending there.
+    void restorePending(const PendingSnapshot& earlier);
+
     /// @brief Reset one category of `m_pending` to struct defaults.
     ///        Live-applies the change through the affected sinks.
     void restoreDisplayDefaults();
@@ -198,6 +227,10 @@ private:
     /// name no action ("use the registered default"), so re-pushing it
     /// cannot undo a rebind; revert() restores this first (3D_E-0866).
     std::vector<ActionBindingWire> m_appliedMapBindings;
+
+    /// How often `apply()` has saved or `revert()` has run. A snapshot taken
+    /// at an older count holds edits that are already saved or dropped.
+    std::uint32_t m_commitCount = 0;
 };
 
 } // namespace Vestige

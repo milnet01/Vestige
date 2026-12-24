@@ -2171,6 +2171,7 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
             default:
                 break;
         }
+        cfg.clampShape();  // Ctrl+click takes any typed number
 
         if (auto dragBefore = s_drag.commitBefore(tr, before, entity.getId()))
         {

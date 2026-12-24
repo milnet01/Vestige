@@ -111,6 +111,10 @@ inline constexpr std::size_t SUBTITLE_MAX_LINES = 2;
 /// hard-broken at the limit rather than pushed whole onto a new line,
 /// which would otherwise guarantee plate overflow.
 ///
+/// Both limits count displayed letters (`utf8::letterCount`), so a Greek or
+/// Hebrew caption gets as much text per line as an English one. No cut falls
+/// inside a letter or between a letter and its accents or vowel points.
+///
 /// `maxLines` caps the output vector length. If the full input would
 /// produce more than `maxLines` lines, the last emitted line is
 /// truncated and suffixed with a UTF-8 ellipsis ("…", `U+2026`) so

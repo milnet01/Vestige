@@ -7,9 +7,10 @@
 #include "renderer/tilemap_renderer.h"
 #include "scene/tilemap_component.h"
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 
-#include <filesystem>
 #include <fstream>
 #include <string>
 #include <unordered_map>
@@ -21,14 +22,10 @@ namespace
 
 std::shared_ptr<SpriteAtlas> makeTileAtlas()
 {
-    // ctest runs tests in parallel as separate processes; suffix by test name
-    // so each process writes to its own tiles.json instead of racing on a
-    // shared path (intermittent Debug CI failure observed 2026-04-24).
-    const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    const std::string key = info ? info->name() : "unknown";
-    auto dir = std::filesystem::temp_directory_path() / ("vestige_tilemap_test_" + key);
-    std::filesystem::create_directories(dir);
-    const auto path = dir / "tiles.json";
+    // The folder is this process's and test's own, since ctest runs tests in
+    // parallel, and it is removed once the atlas is loaded.
+    const Testing::ScopedTempDir dir("tilemap");
+    const auto path = dir.path() / "tiles.json";
     std::ofstream out(path);
     out << R"JSON({
       "frames": [

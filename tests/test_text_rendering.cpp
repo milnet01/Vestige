@@ -12,10 +12,12 @@
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
 
-#include <memory>
-
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -481,6 +483,61 @@ TEST_F(FontGLTest, HeightMapNullForEmptyString)
     TextRenderer tr;
     ASSERT_TRUE(tr.initialize(arimoPath(), assetRoot(), 48));
     EXPECT_EQ(tr.generateTextHeightMap("", 512, 512, true), nullptr);
+}
+
+// The interface font loads no combining accents. A Greek word whose accents are
+// separate characters must measure and draw as the bare letters, not with a "?"
+// after each accented one.
+TEST_F(FontGLTest, AccentsNoFontHasTakeNoRoomAndDrawNothing)
+{
+    TextRenderer tr;
+    ASSERT_TRUE(tr.initialize(std::string(VESTIGE_FONT_DIR) + "/inter_tight.ttf", assetRoot(), 48));
+    const std::string bare = "λογος";
+    std::string accented;
+    for (std::size_t i = 0; i < bare.size(); i += 2)  // two bytes a letter
+    {
+        accented += bare.substr(i, 2);
+        utf8::encode(0x0301, accented);  // combining acute
+        utf8::encode(0x0313, accented);  // combining smooth breathing
+    }
+    ASSERT_FALSE(tr.getFontStack().fontAt(0)->hasGlyph(0x0301));
+    EXPECT_FLOAT_EQ(tr.measureTextWidth(accented), tr.measureTextWidth(bare));
+
+    // renderText2D, renderText3D and the height map share one glyph list, and
+    // the height map hands its pixels back.
+    const auto pixelsOf = [&tr](const std::string& text)
+    {
+        Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+        const std::shared_ptr<Texture> map = tr.generateTextHeightMap(text, 256, 64);
+        std::vector<unsigned char> px(256u * 64u, 0);
+        if (map != nullptr)
+        {
+            glGetTextureImage(map->getId(), 0, GL_RED, GL_UNSIGNED_BYTE,
+                              static_cast<GLsizei>(px.size()), px.data());
+        }
+        return px;
+    };
+    const std::vector<unsigned char> expected = pixelsOf(bare);
+    ASSERT_GT(std::count(expected.begin(), expected.end(), 255), 0)
+        << "the word itself did not draw";
+    EXPECT_EQ(pixelsOf(accented), expected);
+}
+
+// A Hebrew vowel point the font does have is drawn, over its letter: it takes
+// no room of its own.
+TEST_F(FontGLTest, HebrewVowelPointsTakeNoRoom)
+{
+    TextRenderer tr;
+    ASSERT_TRUE(tr.initialize(std::string(VESTIGE_FONT_DIR) + "/inter_tight.ttf", assetRoot(), 48));
+    ASSERT_EQ(tr.getFontStack().fontCount(), 2u);
+    const std::string shin = "ש";
+    for (const std::uint32_t point : {0x05B0u, 0x05B4u, 0x05B7u, 0x05B8u, 0x05B9u, 0x05BCu, 0x05C1u})
+    {
+        EXPECT_TRUE(tr.getFontStack().fontAt(1)->hasGlyph(point)) << point;
+        std::string pointed = shin;
+        utf8::encode(point, pointed);
+        EXPECT_FLOAT_EQ(tr.measureTextWidth(pointed), tr.measureTextWidth(shin)) << point;
+    }
 }
 
 // 3D_E-0874 lane-05: the height map draws into its own framebuffer, then must

@@ -97,11 +97,14 @@ inline const char* glslPrelude()
         "float safeDiv(float l, float r) { return (r == 0.0) ? 0.0 : (l / r); }\n"
         "float safeSqrt(float x) { return sqrt(abs(x)); }\n"
         "float safeLog(float x) { return (x > 0.0) ? log(x) : 0.0; }\n"
+        // GLSL leaves pow() undefined for a negative base, and for 0 to the 0.
         "float safePow(float b, float e) {\n"
+        "    if (e == 0.0) { return 1.0; }\n"
         "    if (b < 0.0) {\n"
         "        float r = floor(e + 0.5);\n"
-        "        if (abs(e - r) < 1e-6) { return pow(b, e); }\n"
-        "        return 0.0;\n"
+        "        if (abs(e - r) >= 1e-6) { return 0.0; }\n"
+        "        float p = pow(-b, e);\n"
+        "        return (mod(r, 2.0) == 1.0) ? -p : p;\n"
         "    }\n"
         "    return pow(b, e);\n"
         "}\n";

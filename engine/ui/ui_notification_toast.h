@@ -58,8 +58,8 @@ const char* notificationSeverityLabel(NotificationSeverity severity);
 /// @brief Authored notification passed to `NotificationQueue::push`.
 struct Notification
 {
-    std::string title;                                ///< Bold, one line.
-    std::string body;                                 ///< Optional, up to two lines.
+    std::string title;                                ///< Short; wraps, see `UINotificationToast`.
+    std::string body;                                 ///< Optional; wraps, see `UINotificationToast`.
     NotificationSeverity severity = NotificationSeverity::Info;
     float durationSeconds = 4.0f;                     ///< Including both fades.
 };
@@ -164,10 +164,19 @@ glm::vec4 notificationSeverityColor(NotificationSeverity severity,
 /// Layout responsibility stays with the caller — the widget anchors
 /// itself wherever the HUD prefab places it (top-right, stacked).
 /// Width / height are pre-sized by the theme; callers can override
-/// `size` before adding children.
+/// `size` before the first notification arrives.
+///
+/// Text is always drawn at the theme's type size. A title or body too wide for
+/// the box wraps, and the box grows downwards to hold the lines, up to
+/// `MAX_TITLE_LINES` and `MAX_BODY_LINES`; past those the text ends in an
+/// ellipsis. The height set by the caller is the smallest the box takes.
 class UINotificationToast : public UIElement
 {
 public:
+    /// Three toasts at these limits stay on a 1080-line screen at double scale.
+    static constexpr std::size_t MAX_TITLE_LINES = 2;
+    static constexpr std::size_t MAX_BODY_LINES  = 4;
+
     UINotificationToast();
 
     void render(SpriteBatchRenderer& batch, const glm::vec2& parentOffset,
@@ -180,6 +189,13 @@ public:
     void updateFromNotification(const ActiveNotification& notification,
                                 const UITheme& theme,
                                 TextRenderer* textRenderer);
+
+    /// @brief How much taller than the caller's height the box is now.
+    float growth() const { return m_baseHeight < 0.0f ? 0.0f : size.y - m_baseHeight; }
+
+    /// @brief Puts the toast @a pixels below the place the caller gave it, to
+    ///        make room for taller toasts above. Replaces any earlier shift.
+    void shiftDownBy(float pixels);
 
     /// @brief The severity colour used for the left-edge accent strip.
     glm::vec4 accentColor = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -199,6 +215,8 @@ public:
 private:
     std::string m_title;
     std::string m_body;
+    float m_baseHeight = -1.0f;  ///< The caller's height; negative until the first text.
+    float m_shift      = 0.0f;   ///< What `shiftDownBy` has added to `position.y`.
 };
 
 } // namespace Vestige

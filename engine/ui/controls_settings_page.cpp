@@ -33,11 +33,6 @@ constexpr const char* kRowLabels[] = {
     "ui.settings.controls.right_dead_zone",
 };
 
-// The editor's Controls tab uses the same ranges.
-constexpr float kMinSensitivity = 0.1f;
-constexpr float kMaxSensitivity = 10.0f;
-constexpr float kMaxDeadZone    = 0.9f;
-
 std::string twoDecimals(float v)
 {
     char buffer[16];
@@ -56,13 +51,13 @@ ControlsSettingsPage buildControlsSettingsPage(UICanvas& canvas, const UITheme& 
     page.root = root.get();
     addRowLabels(*root, kRowLabels, std::size(kRowLabels), theme, text);
 
-    auto sensitivity = makeSlider(theme, text, 0, kRowLabels[0], kMinSensitivity,
-                                  kMaxSensitivity, 0.1f, twoDecimals);
+    auto sensitivity = makeSlider(theme, text, 0, kRowLabels[0], kMinMouseSensitivity,
+                                  kMaxMouseSensitivity, 0.1f, twoDecimals);
     auto invert      = makeCheckbox(theme, text, 1, kRowLabels[1]);
-    auto leftZone    = makeSlider(theme, text, 2, kRowLabels[2], 0.0f, kMaxDeadZone,
-                                  0.05f, percentText);
-    auto rightZone   = makeSlider(theme, text, 3, kRowLabels[3], 0.0f, kMaxDeadZone,
-                                  0.05f, percentText);
+    auto leftZone    = makeSlider(theme, text, 2, kRowLabels[2], 0.0f,
+                                  kMaxGamepadDeadzone, 0.05f, percentText);
+    auto rightZone   = makeSlider(theme, text, 3, kRowLabels[3], 0.0f,
+                                  kMaxGamepadDeadzone, 0.05f, percentText);
     page.mouseSensitivity   = sensitivity.get();
     page.invertMouse        = invert.get();
     page.leftStickDeadZone  = leftZone.get();
@@ -93,10 +88,10 @@ ControlsSettingsPage buildControlsSettingsPage(UICanvas& canvas, const UITheme& 
     {
         const ControlsSettings& c = ed->pending().controls;
         page.mouseSensitivity->value =
-            std::clamp(c.mouseSensitivity, kMinSensitivity, kMaxSensitivity);
+            std::clamp(c.mouseSensitivity, kMinMouseSensitivity, kMaxMouseSensitivity);
         page.invertMouse->checked = c.invertY;
-        page.leftStickDeadZone->value  = std::clamp(c.gamepadDeadzoneLeft, 0.0f, kMaxDeadZone);
-        page.rightStickDeadZone->value = std::clamp(c.gamepadDeadzoneRight, 0.0f, kMaxDeadZone);
+        page.leftStickDeadZone->value  = std::clamp(c.gamepadDeadzoneLeft, 0.0f, kMaxGamepadDeadzone);
+        page.rightStickDeadZone->value = std::clamp(c.gamepadDeadzoneRight, 0.0f, kMaxGamepadDeadzone);
     }));
 
     root->addChild(std::move(sensitivity));
@@ -105,6 +100,18 @@ ControlsSettingsPage buildControlsSettingsPage(UICanvas& canvas, const UITheme& 
     root->addChild(std::move(rightZone));
     canvas.addElement(std::move(root));
     return page;
+}
+
+void restoreControlsPageDefaults(SettingsEditor& editor)
+{
+    editor.mutate([](Settings& s)
+    {
+        const ControlsSettings defaults{};
+        s.controls.mouseSensitivity     = defaults.mouseSensitivity;
+        s.controls.invertY              = defaults.invertY;
+        s.controls.gamepadDeadzoneLeft  = defaults.gamepadDeadzoneLeft;
+        s.controls.gamepadDeadzoneRight = defaults.gamepadDeadzoneRight;
+    });
 }
 
 std::vector<std::string_view> controlsSettingsPageKeys()

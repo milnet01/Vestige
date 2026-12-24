@@ -68,6 +68,11 @@ public:
     /// Out-of-range s clamps to the spline endpoints.
     glm::vec3 evaluateByArcLength(float s) const;
 
+    /// @brief The path's length as evaluateByArcLength measures it: passing
+    ///        this value lands on the path's end, and smaller values divide the
+    ///        whole path. Use it, not getLength(), to step along the path.
+    float getArcLength() const;
+
     /// @brief Approximates the total arc length by sampling.
     /// @param samples Number of segments to sample. Higher = more accurate.
     float getLength(int samples = 100) const;
@@ -79,10 +84,10 @@ public:
     PathMeshData generatePathMesh(float width, float sampleSpacing = 0.5f) const;
 
     /// @brief Generates a water surface mesh for a stream along the spline.
-    /// Similar to generatePathMesh but with Y offset and different UV mapping.
+    /// Like generatePathMesh, but nearer the ground and with a longer texture repeat.
     /// @param halfWidth Stream half-width in meters.
     /// @param sampleSpacing Distance between samples.
-    /// @return Mesh data suitable for WaterRenderer integration.
+    /// @return Mesh data. No renderer draws it yet.
     PathMeshData generateStreamMesh(float halfWidth, float sampleSpacing = 0.5f) const;
 
     /// @brief Serializes the spline to JSON.
@@ -97,6 +102,15 @@ public:
     std::string materialPath;
 
 private:
+    /// How finely evaluateByArcLength and getArcLength measure the curve.
+    static constexpr int ARC_LENGTH_SAMPLES = 256;
+
+    /// @brief Builds the flat ribbon behind generatePathMesh and generateStreamMesh.
+    /// @param heightOffset How far above the spline the ribbon lies, in meters.
+    /// @param metersPerRepeat Length along the path of one texture repeat.
+    PathMeshData generateRibbonMesh(float halfWidth, float sampleSpacing,
+                                    float heightOffset, float metersPerRepeat) const;
+
     /// @brief Evaluates a single Catmull-Rom segment.
     /// @param in0 Point before the segment start (may equal p1 at the path's
     ///            first segment; a mirrored phantom point is used then).

@@ -95,7 +95,12 @@ public:
     ///        editor's Edit mode). While paused `update` steps nothing, and
     ///        RigidBody::syncTransform moves dynamic bodies to their entities.
     void setPaused(bool paused) { m_paused = paused; }
-    bool isPaused() const { return m_paused; }
+    bool isPaused() const { return m_paused || m_suspended; }
+
+    /// @brief The game's own stop (a pause menu), held apart from setPaused()
+    ///        so leaving the menu does not restart a world the editor paused
+    ///        (3D_E-1476). The world steps only when neither holds it.
+    void setSuspended(bool suspended) { m_suspended = suspended; }
 
     /// @brief Returns the configured fixed timestep (seconds).
     float getFixedTimestep() const { return m_fixedTimestep; }
@@ -347,6 +352,7 @@ private:
     float m_accumulator = 0.0f;
     bool m_initialized = false;
     bool m_paused = false;
+    bool m_suspended = false;
     std::vector<std::pair<const void*, std::function<void()>>> m_shutdownListeners;
 
     // ----- Collision-event bus (AX4 S3) -----

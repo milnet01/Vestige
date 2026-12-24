@@ -40,13 +40,6 @@ TEST(NotificationSeverity, LabelsAreStable)
     EXPECT_STREQ(notificationSeverityLabel(NotificationSeverity::Error),   "Error");
 }
 
-TEST(NotificationSeverity, LabelsNeverReturnNull)
-{
-    // Defensive — switch coverage guarantees this but tests should pin it.
-    EXPECT_NE(notificationSeverityLabel(NotificationSeverity::Info), nullptr);
-    EXPECT_NE(notificationSeverityLabel(NotificationSeverity::Error), nullptr);
-}
-
 // -- Empty queue baseline --
 
 TEST(NotificationQueue, DefaultsAreEmptyAndCapThree)

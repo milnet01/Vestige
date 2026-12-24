@@ -206,7 +206,14 @@ private:
     ///        it only mutates the mutable MRU cache.
     FontStack::Hit resolveGlyph(uint32_t codepoint) const;
 
-    /// @brief Decode @p text into codepoints and reorder them into visual
+    /// @brief True for a zero-width mark (`utf8::isZeroWidthMark`) that no font
+    ///        in the stack has. Such a mark is neither drawn nor measured: the
+    ///        fallback '?' would take a letter's room beside the letter it
+    ///        belongs to.
+    bool isMissingMark(uint32_t codepoint) const;
+
+    /// @brief Decode @p text into codepoints, leave out the marks no font has
+    ///        (`isMissingMark`), and reorder them into visual
     ///        (left-to-right screen) order for RTL scripts (Phase 10
     ///        Localization L3). Returns a reference to a REUSED scratch buffer
     ///        — valid only until the next call. Reuse keeps the hot path free

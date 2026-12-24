@@ -4,13 +4,14 @@
 /// @file accessibility_wire_strings.h
 /// @brief 3D_E-0868 — the one list of each accessibility choice stored as text.
 ///
-/// `AccessibilitySettings` stores the UI scale, subtitle size and colour-vision
-/// filter as these strings. Settings validation, the apply converters, the
+/// `AccessibilitySettings` stores the UI scale, subtitle size, narrator caption
+/// style and colour-vision filter as these strings. Settings validation, the apply converters, the
 /// editor's Accessibility tab and the player's Accessibility page all read
 /// these lists, so a new choice is added here and nowhere else.
 ///
 /// Each list is in its enum's order: index i is the enum value i
-/// (`UIScalePreset`, `SubtitleSizePreset`, `ColorVisionMode`).
+/// (`UIScalePreset`, `SubtitleSizePreset`, `SubtitleNarratorStyle`,
+/// `ColorVisionMode`).
 /// settings_apply.cpp checks each list's length against its enum at compile time.
 #pragma once
 
@@ -29,6 +30,12 @@ inline constexpr std::array<const char*, 4> kUiScaleWireStrings = {
 /// @brief Subtitle sizes, in `SubtitleSizePreset` order. Default "medium".
 inline constexpr std::array<const char*, 4> kSubtitleSizeWireStrings = {
     "small", "medium", "large", "xl",
+};
+
+/// @brief Narrator caption styles, in `SubtitleNarratorStyle` order. Default
+///        "colour".
+inline constexpr std::array<const char*, 2> kNarratorStyleWireStrings = {
+    "italic", "colour",
 };
 
 /// @brief Colour-vision filters, in `ColorVisionMode` order. Default "none".

@@ -12,6 +12,7 @@
 
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <system_error>
 
 namespace Vestige
 {
@@ -92,10 +93,17 @@ bool populateFromJson(const nlohmann::json& j,
 bool CaptionMap::loadFromFile(const std::string& path)
 {
     m_entries.clear();
-    if (!std::filesystem::exists(path))
+    std::error_code error;
+    if (!std::filesystem::exists(path, error))
     {
         // Absent captions.json is a valid state — not every project
-        // ships captions. Silent return.
+        // ships captions — so that is silent. A path the system cannot even
+        // look at is not.
+        if (error)
+        {
+            Logger::warning("[CaptionMap] Cannot check for '" + path + "': "
+                            + error.message() + ".");
+        }
         return false;
     }
 

@@ -1,0 +1,763 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file test_unsaved_work.cpp
+/// @brief Review 2026-12-23: ways the editor could lose a user's work
+///        (3D_E-1456, 1457, 1459, 1460, 1461, 1462, 1472, 1475).
+#include "editor/command_history.h"
+#include "core/i_system.h"
+#include "core/system_registry.h"
+#include "core/world_clock.h"
+#include "editor/file_menu.h"
+#include "editor/imgui_key_filter.h"
+#include "editor/panels/update_dialog.h"
+#include "editor/prefab_system.h"
+#include "editor/recent_files.h"
+#include "editor/scene_serializer.h"
+#include "editor/selection.h"
+#include "environment/terrain.h"
+#include "gl_test_fixture.h"
+#include "renderer/material.h"
+#include "renderer/texture.h"
+#include "resource/resource_manager.h"
+#include "scene/entity.h"
+#include "scene/particle_emitter.h"
+#include "scene/scene.h"
+#include "systems/audio_system.h"
+#include "systems/terrain_system.h"
+#include "systems/ui_system.h"
+#include "utils/entity_serializer.h"
+#include "utils/material_library.h"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+
+#include "posix_env_shim.h"  // portable setenv/unsetenv (MSVC)
+#include "test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <imgui.h>
+#include <imgui_internal.h>  // ClearActiveID
+#include <nlohmann/json.hpp>
+
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <system_error>
+
+using namespace Vestige;
+using Vestige::Test::GLTestFixture;
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+
+namespace
+{
+
+/// A config folder of this test's own, so the autosave and the recent list are
+/// not the user's, and a folder for its files.
+struct ScopedConfig
+{
+    ScopedConfig()
+        : root(fs::temp_directory_path()
+               / ("vestige_unsaved_work_" + Testing::vestigeTestStamp()))
+    {
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        fs::create_directories(root / "vestige");
+        const char* previous = std::getenv("XDG_CONFIG_HOME");
+        previousXdg = previous ? previous : "";
+        setenv("XDG_CONFIG_HOME", root.string().c_str(), 1);
+        setenv("VESTIGE_CONFIG_DIR", (root / "vestige").string().c_str(), 1);
+    }
+
+    ~ScopedConfig()
+    {
+        unsetenv("VESTIGE_CONFIG_DIR");
+        if (previousXdg.empty())
+        {
+            unsetenv("XDG_CONFIG_HOME");
+        }
+        else
+        {
+            setenv("XDG_CONFIG_HOME", previousXdg.c_str(), 1);
+        }
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    }
+
+    ScopedConfig(const ScopedConfig&) = delete;
+    ScopedConfig& operator=(const ScopedConfig&) = delete;
+
+    fs::path autoSave() const { return RecentFiles::getConfigDir() / "autosave.scene"; }
+
+    fs::path root;
+    std::string previousXdg;
+};
+
+void writeText(const fs::path& path, const std::string& text)
+{
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+}
+
+std::string readText(const fs::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+/// A scene file holding one entity named @a entityName.
+void writeScene(const fs::path& path, const std::string& entityName)
+{
+    Scene scene("Saved");
+    scene.createEntity(entityName);
+    ResourceManager resources;
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources).success);
+}
+
+/// A File menu wired as the editor wires it, for a scene with no terrain.
+struct Editing
+{
+    Editing()
+    {
+        menu.setCommandHistory(&history);
+        menu.setResourceManager(&resources);
+    }
+
+    CommandHistory history;
+    ResourceManager resources;
+    Selection selection;
+    Scene scene{"Working"};
+    FileMenu menu;
+};
+
+/// An ImGui context with a font, for frames run headless.
+struct ScopedImGui
+{
+    ScopedImGui()
+    {
+        ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.DisplaySize = ImVec2(640.0f, 480.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.Fonts->AddFontDefault();
+    }
+    ~ScopedImGui() { ImGui::DestroyContext(); }
+    ScopedImGui(const ScopedImGui&) = delete;
+    ScopedImGui& operator=(const ScopedImGui&) = delete;
+};
+
+constexpr const char* OFFERED = "{\"unsaved\": \"work\"}";
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// 3D_E-1456: a crash-recovery offer survives until it is answered
+// ---------------------------------------------------------------------------
+
+TEST(RecoveryOffer, NewOpenSaveAndQuitKeepTheFile_1456)
+{
+    const ScopedConfig config;
+    writeText(config.autoSave(), OFFERED);
+    writeScene(config.root / "other.scene", "Other");
+    auto first = std::make_unique<Editing>();
+    Editing& editing = *first;
+    ASSERT_TRUE(editing.menu.hasRecoveryOffer());
+
+    const auto expectKept = [&](const char* after)
+    {
+        EXPECT_EQ(readText(config.autoSave()), OFFERED) << "after " << after;
+        EXPECT_TRUE(editing.menu.hasRecoveryOffer()) << "after " << after;
+    };
+
+    editing.menu.newScene(&editing.scene, editing.selection);
+    expectKept("New");
+    editing.menu.openSceneFile(&editing.scene, editing.selection, config.root / "other.scene");
+    expectKept("Open");
+    editing.menu.saveScene(&editing.scene);
+    expectKept("Save");
+    editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "as");
+    expectKept("Save As");
+    editing.menu.requestQuit();
+    EXPECT_TRUE(editing.menu.shouldQuit());
+    expectKept("Quit");
+
+    // A later start still offers it.
+    first.reset();
+    EXPECT_TRUE(Editing().menu.hasRecoveryOffer());
+}
+
+TEST(RecoveryOffer, AutoSaveDoesNotWriteOverTheFile_1456)
+{
+    const ScopedConfig config;
+    writeText(config.autoSave(), OFFERED);
+    {
+        Editing editing;
+        editing.scene.createEntity("Newer");
+        editing.menu.performAutoSave(editing.scene);
+    }  // closing the menu waits for a write, had one started
+    EXPECT_EQ(readText(config.autoSave()), OFFERED);
+}
+
+TEST(RecoveryOffer, DiscardAnswersIt_1456)
+{
+    const ScopedConfig config;
+    writeText(config.autoSave(), OFFERED);
+    Editing editing;
+    editing.menu.discardAutoSave();
+    EXPECT_FALSE(editing.menu.hasRecoveryOffer());
+    EXPECT_FALSE(fs::exists(config.autoSave()));
+}
+
+TEST(RecoveryOffer, FileShortcutsWaitForTheAnswer_1456)
+{
+    const ScopedConfig config;
+    writeText(config.autoSave(), OFFERED);
+    Editing editing;
+    editing.scene.createEntity("Keep");
+    const ScopedImGui imgui;
+
+    const auto frame = [&]()
+    {
+        ImGui::NewFrame();
+        editing.menu.processShortcuts(&editing.scene, editing.selection);
+        ImGui::Render();
+    };
+    const auto pressCtrlN = [&]()
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        frame();  // the shortcut's route is claimed a frame ahead
+        io.AddKeyEvent(ImGuiMod_Ctrl, true);
+        io.AddKeyEvent(ImGuiKey_N, true);
+        frame();
+        io.AddKeyEvent(ImGuiKey_N, false);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        frame();
+        frame();
+    };
+
+    pressCtrlN();
+    EXPECT_NE(editing.scene.findEntity("Keep"), nullptr);
+
+    // Once answered the same keys work, so the frames above did press them.
+    editing.menu.discardAutoSave();
+    pressCtrlN();
+    EXPECT_EQ(editing.scene.findEntity("Keep"), nullptr);
+}
+
+TEST(RecoveryOffer, AnotherDialogWaitsInsteadOfReplacingIt_1456)
+{
+    const ScopedConfig config;
+    writeText(config.autoSave(), OFFERED);
+    Editing editing;
+    SceneSerializerResult failed;
+    failed.errorMessage = "broken";
+    editing.menu.reportLoad("broken.scene", failed);
+    UpdateDialog update;
+    const ScopedImGui imgui;
+
+    bool offerOpen = false;
+    for (int i = 0; i < 4; ++i)
+    {
+        if (i == 2)
+        {
+            update.askAboutAutomaticChecks();
+        }
+        ImGui::NewFrame();
+        update.draw();
+        editing.menu.drawDialogs(&editing.scene, editing.selection);
+        offerOpen = ImGui::IsPopupOpen("Recover Auto-Save");
+        ImGui::Render();
+        EXPECT_TRUE(offerOpen) << "frame " << i;
+    }
+    EXPECT_TRUE(editing.menu.hasLoadProblemToShow()) << "it is still waiting its turn";
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1460: a failed update after "Don't Save"
+// ---------------------------------------------------------------------------
+
+TEST(UnsavedBeforeUpdate, DontSaveStaysDirtyUntilTheExit_1460)
+{
+    const ScopedConfig config;
+    Editing editing;
+    editing.menu.markDirty();
+    bool ran = false;
+    editing.menu.runAfterUnsavedCheck([&ran]() { ran = true; });  // the update then fails
+    editing.menu.discardUnsavedChanges(&editing.scene, editing.selection);
+
+    EXPECT_TRUE(ran);
+    EXPECT_TRUE(editing.menu.isDirty());
+
+    // An update that installs quits without asking a second time.
+    editing.menu.quitForUpdate();
+    EXPECT_TRUE(editing.menu.shouldQuit());
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1461: a scene knows its file
+// ---------------------------------------------------------------------------
+
+TEST(SceneSourcePath, FollowsSaveAsAndNew_1461)
+{
+    const ScopedConfig config;
+    Editing editing;
+    editing.scene.setSourcePath("old.scene");
+
+    editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "copy");
+    EXPECT_EQ(editing.scene.getSourcePath(), (config.root / "copy.scene").string());
+
+    editing.menu.newScene(&editing.scene, editing.selection);
+    EXPECT_EQ(editing.scene.getSourcePath(), "");
+}
+
+TEST(SceneSourcePath, IsTheRealFileAfterARecovery_1461)
+{
+    const ScopedConfig config;
+    writeScene(config.autoSave(), "Recovered");
+    const fs::path original = config.root / "garden.scene";
+    writeText(config.root / "vestige" / "autosave.path", original.string());
+    Editing editing;
+
+    editing.menu.recoverAutoSave(&editing.scene, editing.selection);
+
+    ASSERT_NE(editing.scene.findEntity("Recovered"), nullptr);
+    EXPECT_EQ(editing.scene.getSourcePath(), original.string());
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1462: the Play copy is of the finished meadow
+// ---------------------------------------------------------------------------
+
+// Engine::initialize needs a window and the whole asset tree, so the order is
+// read from its source.
+TEST(PlayFromStart, SceneIsCopiedAfterTheMeadowIsFinished_1462)
+{
+    const std::string source = readText(
+        fs::path(VESTIGE_ROOT_CMAKELISTS).parent_path() / "engine" / "core" / "engine.cpp");
+    const size_t begin = source.find("bool Engine::initialize");
+    const size_t end = source.find("void Engine::addDefaultInputActions");
+    ASSERT_NE(begin, std::string::npos);
+    ASSERT_NE(end, std::string::npos);
+    const std::string body = source.substr(begin, end - begin);
+
+    const size_t finished = body.find("finalizeMeadowTerrain();");
+    const size_t copied = body.find("captureIfPlaying();");
+    ASSERT_NE(finished, std::string::npos);
+    ASSERT_NE(copied, std::string::npos);
+    EXPECT_GT(copied, finished);
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1457: a damaged prefab or material preset is refused
+// ---------------------------------------------------------------------------
+
+TEST(DamagedFile, PrefabWithAWrongTypeLeavesTheSceneAlone_1457)
+{
+    const ScopedConfig config;
+    const fs::path file = config.root / "bad.json";
+    writeText(file, R"({"name":"Bad","root":{"name":"Top","children":[{"name":5}]}})");
+    Scene scene("Working");
+    scene.createEntity("Keep");
+    ResourceManager resources;
+    PrefabSystem prefabs;
+
+    Entity* loaded = nullptr;
+    EXPECT_NO_THROW(loaded = prefabs.loadPrefab(file.string(), scene, resources));
+
+    EXPECT_EQ(loaded, nullptr);
+    EXPECT_EQ(scene.getRoot()->getChildren().size(), 1u);
+    EXPECT_EQ(scene.findEntity("Top"), nullptr);
+}
+
+TEST(DamagedFile, PresetWithAWrongTypeLeavesTheMaterialAlone_1457)
+{
+    const ScopedConfig config;
+    writeText(config.root / "materials" / "bad.json",
+              R"({"type":"PBR","albedo":[0.9,0.9,0.9],"metallic":"x"})");
+    writeText(config.root / "materials" / "list.json", "[]");
+    ResourceManager resources;
+    Material material;
+    material.setAlbedo(glm::vec3(0.1f, 0.2f, 0.3f));
+
+    for (const char* name : {"bad", "list"})
+    {
+        bool loaded = true;
+        EXPECT_NO_THROW(loaded = MaterialLibrary::loadMaterial(
+                            name, material, resources, config.root.string()));
+        EXPECT_FALSE(loaded) << name;
+        EXPECT_EQ(material.getAlbedo(), glm::vec3(0.1f, 0.2f, 0.3f)) << name;
+    }
+}
+
+TEST(DamagedFile, UntexturedPresetClearsTheTextures_1457)
+{
+    const ScopedConfig config;
+    writeText(config.root / "materials" / "plain.json", R"({"type":"PBR"})");
+    ResourceManager resources;
+    Material material;
+    material.setDiffuseTexture(std::make_shared<Texture>());
+    material.setNormalMap(std::make_shared<Texture>());
+
+    ASSERT_TRUE(MaterialLibrary::loadMaterial("plain", material, resources,
+                                              config.root.string()));
+
+    EXPECT_EQ(material.getDiffuseTexture(), nullptr);
+    EXPECT_EQ(material.getNormalMap(), nullptr);
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1459: negative and huge emitter sizes
+// ---------------------------------------------------------------------------
+
+TEST(ParticleShapeSizes, AreKeptInRangeOnLoad_1459)
+{
+    ResourceManager resources;
+    for (const char* shape : {"sphere", "cone", "box"})
+    {
+        json emitter = {{"shape", shape},
+                        {"shapeRadius", -3.0},
+                        {"shapeConeAngle", 1e30},
+                        {"shapeBoxSize", {-2.0, 1e38, 1.0}},
+                        {"emissionRate", 100.0},
+                        {"maxParticles", 50}};
+        const json entityJson = {{"name", "Emitter"},
+                                 {"components", {{"ParticleEmitter", emitter}}}};
+        Scene scene("Loaded");
+        Entity* entity = EntitySerializer::deserializeEntity(entityJson, scene, resources);
+        ASSERT_NE(entity, nullptr);
+        auto* comp = entity->getComponent<ParticleEmitterComponent>();
+        ASSERT_NE(comp, nullptr);
+
+        const ParticleEmitterConfig& cfg = comp->getConfig();
+        EXPECT_EQ(cfg.shapeRadius, 0.0f);
+        EXPECT_EQ(cfg.shapeConeAngle, 180.0f);
+        EXPECT_EQ(cfg.shapeBoxSize,
+                  glm::vec3(0.0f, ParticleEmitterConfig::MAX_SHAPE_SIZE, 1.0f));
+
+        entity->update(0.1f);
+        const ParticleData& data = comp->getData();
+        ASSERT_GT(data.count, 0) << shape;
+        for (int i = 0; i < data.count; ++i)
+        {
+            const size_t u = static_cast<size_t>(i);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                EXPECT_TRUE(std::isfinite(data.positions[u][axis])) << shape;
+                EXPECT_TRUE(std::isfinite(data.velocities[u][axis])) << shape;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1472 and 3D_E-1475 (textures and terrain need a GL context)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+class UnsavedWorkGlTest : public GLTestFixture {};
+
+MusicSceneSettings ambientMusic()
+{
+    MusicSceneSettings music;
+    MusicLayerEntry entry;
+    entry.layer = MusicLayer::Ambient;
+    entry.clipPath = "audio/test_ambient.ogg";
+    music.layers.push_back(entry);
+    return music;
+}
+
+/// Saves to @a path a scene with a terrain (one raised point) and music.
+void writeLandscape(const fs::path& path)
+{
+    Scene scene("Landscape");
+    ResourceManager resources;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(TerrainConfig{}));
+    terrain.setRawHeight(4, 4, 0.75f);
+    const MusicSceneSettings music = ambientMusic();
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources, nullptr, &terrain,
+                                           &music).success);
+}
+
+void expectLandscape(const fs::path& path)
+{
+    Scene scene("Check");
+    ResourceManager resources;
+    Terrain terrain;
+    MusicSceneSettings music;
+    ASSERT_TRUE(SceneSerializer::loadScene(scene, path, resources, nullptr, &terrain,
+                                           &music).success);
+    ASSERT_TRUE(terrain.isInitialized());
+    EXPECT_FLOAT_EQ(terrain.getRawHeight(4, 4), 0.75f);
+    ASSERT_EQ(music.layers.size(), 1u);
+    EXPECT_EQ(music.layers[0].clipPath, "audio/test_ambient.ogg");
+}
+
+}  // namespace
+
+// The command line's route: Engine::initialize loads the file, tells the File
+// menu, then the terrain system starts.
+TEST_F(UnsavedWorkGlTest, StartupSceneKeepsItsTerrainAndMusic_1475)
+{
+    const ScopedConfig config;
+    const fs::path path = config.root / "land.scene";
+    writeLandscape(path);
+    Editing editing;
+    TerrainSystem system;
+    editing.menu.setTerrain(&system.getTerrain());
+
+    MusicSceneSettings music;
+    ASSERT_TRUE(SceneSerializer::loadScene(editing.scene, path, editing.resources, nullptr,
+                                           &system.getTerrain(), &music).success);
+    editing.menu.sceneOpened(editing.scene, path, music);
+    system.keepLoadedField();
+    system.buildStartupField();
+
+    EXPECT_EQ(editing.menu.getCurrentScenePath(), path);
+    editing.menu.saveScene(&editing.scene);
+    expectLandscape(path);
+}
+
+TEST_F(UnsavedWorkGlTest, OpenedSceneKeepsItsTerrainAndMusic_1475)
+{
+    const ScopedConfig config;
+    const fs::path path = config.root / "land.scene";
+    writeLandscape(path);
+    Editing editing;
+    Terrain terrain;
+    editing.menu.setTerrain(&terrain);
+
+    editing.menu.openSceneFile(&editing.scene, editing.selection, path);
+    editing.menu.saveScene(&editing.scene);
+
+    expectLandscape(path);
+}
+
+TEST_F(UnsavedWorkGlTest, StartupSceneWithoutTerrainHasNone_1475)
+{
+    const ScopedConfig config;
+    const fs::path path = config.root / "bare.scene";
+    writeScene(path, "Only");
+    Scene scene("Start");
+    ResourceManager resources;
+    TerrainSystem system;
+    ASSERT_TRUE(SceneSerializer::loadScene(scene, path, resources, nullptr,
+                                           &system.getTerrain()).success);
+    system.keepLoadedField();
+    system.buildStartupField();
+    EXPECT_FALSE(system.getTerrain().isInitialized());
+}
+
+TEST_F(UnsavedWorkGlTest, MissingModelAndTextureAreCounted_1472)
+{
+    const ScopedConfig config;
+    const fs::path path = config.root / "moved.scene";
+    json scene;
+    scene["vestige_scene"] = {{"format_version", SceneSerializer::CURRENT_FORMAT_VERSION},
+                              {"name", "Moved"}};
+    const json renderer = {{"mesh", "no_such_folder/model.obj"},
+                           {"material", {{"diffuseTexture", "no_such_folder/wood.png"}}}};
+    scene["entities"] = json::array(
+        {{{"name", "Crate"}, {"components", {{"MeshRenderer", renderer}}}}});
+    writeText(path, scene.dump());
+    Scene loaded("Loaded");
+    ResourceManager resources;
+
+    const SceneSerializerResult result = SceneSerializer::loadScene(loaded, path, resources);
+
+    ASSERT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.missingAssetCount, 2);
+    EXPECT_NE(FileMenu::describeLoadProblem(path, result).find("2 models or textures"),
+              std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1478: a failed autosave keeps its landscape
+// ---------------------------------------------------------------------------
+
+TEST_F(UnsavedWorkGlTest, KeptAutosaveStillLoadsItsTerrain_1478)
+{
+    const ScopedConfig config;
+    const fs::path path = config.root / "autosave.scene";
+    ResourceManager resources;
+    Scene scene("Crashed");
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(TerrainConfig{}));
+    terrain.setRawHeight(4, 4, 0.75f);
+    ASSERT_TRUE(FileMenu::writeAutoSave(scene, path, resources, nullptr, &terrain,
+                                        nullptr).success);
+
+    const fs::path kept = FileMenu::keepFailedAutoSave(path);
+    ASSERT_FALSE(kept.empty());
+    // The next autosave and the delete after it must not reach the kept files.
+    terrain.setRawHeight(4, 4, 0.25f);
+    ASSERT_TRUE(FileMenu::writeAutoSave(scene, path, resources, nullptr, &terrain,
+                                        nullptr).success);
+    FileMenu::removeAutoSaveFiles(path);
+
+    Scene loaded("Kept");
+    Terrain restored;
+    ASSERT_TRUE(SceneSerializer::loadScene(loaded, kept, resources, nullptr,
+                                           &restored).success);
+    ASSERT_TRUE(restored.isInitialized());
+    EXPECT_FLOAT_EQ(restored.getRawHeight(4, 4), 0.75f);
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1476: the pause menu stops the world
+// ---------------------------------------------------------------------------
+
+TEST(PausedWorld, BodiesAndEntitiesStopAndGoOn_1476)
+{
+    PhysicsWorld physics;
+    ASSERT_TRUE(physics.initialize());
+    const JPH::BodyID ball =
+        physics.createDynamicBody(new JPH::SphereShape(0.25f), glm::vec3(0, 10, 0));
+    Scene scene("World");
+    auto* emitter =
+        scene.createEntity("Smoke")->addComponent<ParticleEmitterComponent>();
+    emitter->getConfig().emissionRate = 100.0f;
+    WorldClock clock;
+    const float frame = 1.0f / 60.0f;
+    const auto run = [&](GameScreen shown)
+    {
+        for (int i = 0; i < 30; ++i)
+        {
+            const float worldDelta = clock.tick(frame, shown, physics);
+            scene.update(worldDelta);
+            physics.update(worldDelta);
+        }
+    };
+
+    run(GameScreen::Paused);
+    EXPECT_FLOAT_EQ(physics.getBodyPosition(ball).y, 10.0f);
+    EXPECT_EQ(emitter->getData().count, 0);
+
+    run(GameScreen::Playing);
+    EXPECT_LT(physics.getBodyPosition(ball).y, 10.0f);
+    EXPECT_GT(emitter->getData().count, 0);
+    physics.shutdown();
+}
+
+TEST(PausedWorld, ResumingLeavesAnEditorPausePaused_1476)
+{
+    PhysicsWorld physics;
+    WorldClock clock;
+    physics.setPaused(true);  // Edit mode
+
+    clock.tick(0.1f, GameScreen::Paused, physics);
+    clock.tick(0.1f, GameScreen::Playing, physics);
+    EXPECT_TRUE(physics.isPaused());
+
+    clock.tick(0.1f, GameScreen::Paused, physics);
+    physics.setPaused(false);  // Play pressed behind the menu
+    EXPECT_TRUE(physics.isPaused());
+
+    // No game screens (the editor): nothing is suspended.
+    EXPECT_FLOAT_EQ(clock.tick(0.1f, GameScreen::None, physics), 0.1f);
+    EXPECT_FALSE(physics.isPaused());
+}
+
+namespace
+{
+
+/// Records the time step the registry hands it.
+class TimedSystem : public ISystem
+{
+public:
+    const std::string& getSystemName() const override { return m_name; }
+    bool initialize(Engine&) override { return true; }
+    void shutdown() override {}
+    void update(float deltaTime) override { last = deltaTime; }
+
+    float last = -1.0f;
+
+private:
+    std::string m_name = "Timed";
+};
+
+class RealTimeSystem : public TimedSystem
+{
+public:
+    bool runsInRealTime() const override { return true; }
+};
+
+}  // namespace
+
+TEST(PausedWorld, OnlyRealTimeSystemsGetTheFrameTime_1476)
+{
+    SystemRegistry registry;
+    auto* world = registry.registerSystem<TimedSystem>();
+    auto* menu = registry.registerSystem<RealTimeSystem>();
+    world->setActive(true);
+    menu->setActive(true);
+
+    registry.updateAll(0.0f, 0.5f);
+
+    EXPECT_EQ(world->last, 0.0f);
+    EXPECT_EQ(menu->last, 0.5f);
+    EXPECT_TRUE(UISystem().runsInRealTime());
+    EXPECT_TRUE(AudioSystem().runsInRealTime());
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1477: a text box or popup keeps its keys
+// ---------------------------------------------------------------------------
+
+TEST(ViewKeys, ATextFieldOrPopupKeepsThem_1477)
+{
+    const ScopedImGui imgui;
+    char name[16] = "";
+    const auto frame = [&](bool focusText, bool openPopup)
+    {
+        ImGui::NewFrame();
+        ImGui::Begin("Hierarchy");
+        if (openPopup)
+        {
+            ImGui::OpenPopup("menu");
+        }
+        if (ImGui::BeginPopup("menu"))
+        {
+            ImGui::TextUnformatted("item");
+            ImGui::EndPopup();
+        }
+        if (focusText)
+        {
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::InputText("name", name, sizeof(name));
+        ImGui::End();
+        ImGui::Render();
+    };
+
+    frame(false, false);
+    frame(false, false);
+    EXPECT_FALSE(imguiTakesViewKey(GLFW_KEY_ESCAPE)) << "nothing has it: it toggles Play";
+    EXPECT_FALSE(imguiTakesViewKey(GLFW_KEY_F));
+
+    for (int i = 0; i < 4; ++i)
+    {
+        frame(i == 0, false);
+    }
+    for (const int key : {GLFW_KEY_ESCAPE, GLFW_KEY_F, GLFW_KEY_KP_1, GLFW_KEY_KP_3,
+                          GLFW_KEY_KP_7})
+    {
+        EXPECT_TRUE(imguiTakesViewKey(key)) << key;
+    }
+    EXPECT_FALSE(imguiTakesViewKey(GLFW_KEY_F3));
+
+    ImGui::ClearActiveID();
+    frame(false, true);
+    frame(false, false);
+    EXPECT_TRUE(imguiTakesViewKey(GLFW_KEY_ESCAPE)) << "Escape closes the popup first";
+}

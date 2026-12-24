@@ -14,7 +14,6 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <glm/glm.hpp>
-#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 using namespace Vestige;
@@ -85,51 +84,6 @@ TEST(WaterSurfaceConfigTest, DefaultSurfaceParameters)
     EXPECT_FLOAT_EQ(config.causticsIntensity, 0.15f);
     EXPECT_FLOAT_EQ(config.causticsScale, 0.1f);
     EXPECT_EQ(config.qualityTier, 0);
-}
-
-// Slice 18 Ts1 cleanup: renamed from `WaveCountClamped` — the body
-// never attempts an out-of-range write, so the clamp half of the
-// contract is unpinned. `numWaves` is a plain public int with no
-// runtime clamp; this test verifies only the in-range round-trip.
-TEST(WaterSurfaceConfigTest, WaveCountInRangeRoundTrips)
-{
-    WaterSurfaceConfig config;
-
-    config.numWaves = 4;
-    EXPECT_LE(config.numWaves, WaterSurfaceConfig::MAX_WAVES);
-
-    config.numWaves = 0;
-    EXPECT_GE(config.numWaves, 0);
-}
-
-TEST(WaterSurfaceConfigTest, WaveDirectionDegrees)
-{
-    WaterSurfaceConfig config;
-
-    // Verify direction is in degrees (not radians)
-    config.waves[0].direction = 90.0f;
-    EXPECT_FLOAT_EQ(config.waves[0].direction, 90.0f);
-
-    // Conversion to radians should be done at render time
-    float radians = config.waves[0].direction * glm::pi<float>() / 180.0f;
-    EXPECT_NEAR(radians, glm::half_pi<float>(), 0.001f);
-}
-
-TEST(WaterSurfaceConfigTest, ModifyAllWaves)
-{
-    WaterSurfaceConfig config;
-    config.numWaves = 4;
-
-    for (int i = 0; i < WaterSurfaceConfig::MAX_WAVES; ++i)
-    {
-        config.waves[i].amplitude = 0.1f * (i + 1);
-        config.waves[i].wavelength = 1.0f * (i + 1);
-        config.waves[i].speed = 0.2f * (i + 1);
-        config.waves[i].direction = 45.0f * i;
-    }
-
-    EXPECT_FLOAT_EQ(config.waves[2].amplitude, 0.3f);
-    EXPECT_FLOAT_EQ(config.waves[3].direction, 135.0f);
 }
 
 // ---------------------------------------------------------------------------

@@ -51,11 +51,16 @@ struct SubtitleStyle
 /// * `SoundCue` — cyan-grey body, upright, text pre-bracketed by
 ///   the layout pass.
 ///
-/// `narratorStyle` defaults to `Colour` to match the queue default,
-/// so existing call sites that don't care about the new preference
-/// continue to compile unchanged.
+/// `narratorStyle` defaults to `Colour` to match the queue default.
+///
+/// With `highContrast` the plate is opaque and the amber narrator text takes
+/// the high-contrast theme's brighter accent. The other text colours already
+/// pass 7:1 on black. The colours live here and not in `UITheme` because a
+/// caption sits on its own black plate over the scene, never on a theme
+/// background.
 SubtitleStyle styleFor(SubtitleCategory category,
-                       SubtitleNarratorStyle narratorStyle = SubtitleNarratorStyle::Colour);
+                       SubtitleNarratorStyle narratorStyle = SubtitleNarratorStyle::Colour,
+                       bool highContrast = false);
 
 /// @brief Pure layout parameters — everything the layout pass needs.
 ///
@@ -68,10 +73,11 @@ struct SubtitleLayoutParams
     float baseReferencePx = 46.0f; ///< GAG 1080p minimum. Scaled with resolution.
     float referenceHeight = 1080.0f; ///< Reference viewport height for basePx scaling.
     float bottomMarginFrac = 0.12f;  ///< Distance from bottom of viewport, as fraction of height.
+    float sideMarginFrac = 0.025f;   ///< Clear space left and right of a plate, as fraction of width.
     float platePaddingX = 8.0f;  ///< Horizontal padding (pixels) inside the plate.
     float platePaddingY = 4.0f;  ///< Vertical padding (pixels) inside the plate.
     float lineSpacingPx = 4.0f;  ///< Gap between stacked plates.
-    bool  highContrast  = false; ///< Opaque plates, so no scene shows behind a caption.
+    bool  highContrast  = false; ///< Styles captions for high contrast; see `styleFor`.
 };
 
 /// @brief One laid-out subtitle line. Every field is pre-computed so
@@ -79,7 +85,9 @@ struct SubtitleLayoutParams
 struct SubtitleLineLayout
 {
     std::string fullText;          ///< Composed string (pre-wrap) for back-compat.
-    /// Wrapped caption rows (Phase 10.9 P1). `wrappedLines[0]` is the
+    /// Wrapped caption rows (Phase 10.9 P1): `SUBTITLE_MAX_LINES` at most by
+    /// the letter limit, and more only where a narrow window cannot hold those
+    /// rows at the chosen size. `wrappedLines[0]` is the
     /// topmost row; `wrappedLines.back()` is the bottommost. `fullText`
     /// is preserved as the pre-wrap composition so existing callers
     /// (and tests) that check composition can keep doing so without
@@ -127,12 +135,13 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
 ///   - Having already set up a 2D overlay pass (depth-test off,
 ///     blend src-alpha / one-minus-src-alpha). `UISystem::renderUI`
 ///     does this.
-///   - Having called `batch.begin()` before `renderSubtitles` and
-///     `batch.end()` after. This keeps the sprite-batch flush under
-///     the caller's control.
+///   - Having called `batch.begin()` before `renderSubtitles`.
 ///
-/// Draws plates through the sprite batch, then flushes and draws
-/// text through `TextRenderer::renderText2D`. Plates and text end
+/// Draws plates through the sprite batch, then **ends the batch** so the
+/// plates land under the text, and draws the text through
+/// `TextRenderer::renderText2D`. To draw more sprites afterwards the caller
+/// calls `batch.begin()` again; calling `batch.end()` again is harmless.
+/// An empty @a lines returns at once and leaves the batch open. Plates and text end
 /// up on separate draw calls, but that is fine at < 10 plates per
 /// frame.
 void renderSubtitles(const std::vector<SubtitleLineLayout>& lines,

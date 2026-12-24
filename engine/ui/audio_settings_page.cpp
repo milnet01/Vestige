@@ -34,7 +34,9 @@ constexpr const char* kRowLabels[] = {
     "ui.settings.audio.interface",
     "ui.settings.audio.headphone_3d",
 };
-constexpr int kHeadphoneRow = 6;
+constexpr int kHeadphoneRow = static_cast<int>(kSettingsBusCount);
+static_assert(std::size(kRowLabels) == kSettingsBusCount + 1,
+              "one row per mixer bus, then the headphone row");
 
 } // namespace
 
@@ -47,7 +49,7 @@ AudioSettingsPage buildAudioSettingsPage(UICanvas& canvas, const UITheme& theme,
     page.root = root.get();
     addRowLabels(*root, kRowLabels, std::size(kRowLabels), theme, text);
 
-    std::array<std::unique_ptr<UISlider>, 6> sliders;
+    std::array<std::unique_ptr<UISlider>, kSettingsBusCount> sliders;
     SettingsEditor* ed = &editor;
     for (std::size_t bus = 0; bus < sliders.size(); ++bus)
     {

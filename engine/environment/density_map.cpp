@@ -5,9 +5,12 @@
 /// @brief DensityMap implementation — world-space density texture for foliage modulation.
 #include "environment/density_map.h"
 #include "core/logger.h"
+#include "environment/skipped_entries.h"
+#include "utils/json_number.h"
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace Vestige
 {
@@ -148,13 +151,6 @@ void DensityMap::paint(const glm::vec3& center, float radius,
     }
 }
 
-namespace
-{
-// The sample count SplinePath::evaluateByArcLength walks, so the length
-// measured here matches the distances it resolves.
-constexpr int kArcLengthSamples = 256;
-}  // namespace
-
 void DensityMap::clearAlongPath(const SplinePath& path, float margin)
 {
     if (!m_initialized || path.getWaypointCount() < 2)
@@ -162,13 +158,12 @@ void DensityMap::clearAlongPath(const SplinePath& path, float margin)
         return;
     }
 
-    float totalLength = path.getLength(kArcLengthSamples);
-    if (totalLength < 0.001f)
+    float totalLength = path.getArcLength();
+    float clearRadius = path.width + margin;
+    if (totalLength < 0.001f || clearRadius <= 0.0f)
     {
         return;
     }
-
-    float clearRadius = path.width + margin;
 
     // Half-texel spacing so no texel is missed, stepped by DISTANCE along
     // the path. path.evaluate(t) gives every stretch between two waypoints
@@ -231,24 +226,59 @@ nlohmann::json DensityMap::serialize() const
     return j;
 }
 
-void DensityMap::deserialize(const nlohmann::json& j)
+int DensityMap::deserialize(const nlohmann::json& j)
 {
-    float ox = j.value("originX", 0.0f);
-    float oz = j.value("originZ", 0.0f);
-    float ww = j.value("worldWidth", 100.0f);
-    float wd = j.value("worldDepth", 100.0f);
-    float tpm = j.value("texelsPerMeter", 1.0f);
+    SkippedEntries skipped;
+    deserialize(j, skipped);
+    return skipped.count();
+}
+
+void DensityMap::deserialize(const nlohmann::json& j, SkippedEntries& skipped)
+{
+    // Without its place and size the mask cannot be put anywhere, so one bad
+    // value there skips the whole mask.
+    float ox = 0.0f;
+    float oz = 0.0f;
+    float ww = 100.0f;
+    float wd = 100.0f;
+    float tpm = 1.0f;
+    const auto readField = [&j](const char* key, float& out)
+    {
+        return !j.contains(key) || JsonNumber::toFloat(j[key], out);
+    };
+    if (!j.is_object() || !readField("originX", ox) || !readField("originZ", oz)
+        || !readField("worldWidth", ww) || !readField("worldDepth", wd)
+        || !readField("texelsPerMeter", tpm))
+    {
+        skipped.add("the density map: its position, size or resolution is not a usable number");
+        *this = DensityMap{};
+        return;
+    }
 
     initialize(ox, oz, ww, wd, tpm);
 
-    if (j.contains("data") && j["data"].is_array())
+    if (!j.contains("data"))
     {
-        size_t expected = static_cast<size_t>(m_width) * static_cast<size_t>(m_height);
-        const auto& arr = j["data"];
-        size_t count = std::min(arr.size(), expected);
-        for (size_t i = 0; i < count; ++i)
+        return;
+    }
+    const auto& arr = j["data"];
+    if (!arr.is_array())
+    {
+        skipped.add("the density map's values: not a list");
+        return;
+    }
+    const size_t count = std::min(arr.size(), m_data.size());
+    for (size_t i = 0; i < count; ++i)
+    {
+        float value = 1.0f;
+        if (JsonNumber::toFloat(arr[i], value))
         {
-            m_data[i] = std::clamp(arr[i].get<float>(), 0.0f, 1.0f);
+            m_data[i] = std::clamp(value, 0.0f, 1.0f);
+        }
+        else
+        {
+            skipped.add("density map value " + std::to_string(i)
+                        + ": not a usable number (left at full density)");
         }
     }
 }

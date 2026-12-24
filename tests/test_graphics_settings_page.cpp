@@ -9,6 +9,7 @@
 #include "core/settings.h"
 #include "core/settings_apply.h"
 #include "core/settings_editor.h"
+#include "input/input_bindings.h"
 #include "localization/supported_languages.h"
 #include "systems/ui_system.h"
 #include "ui/graphics_settings_page.h"
@@ -176,6 +177,107 @@ TEST(GraphicsSettingsPage, RootChangeWhileSettingsIsOpenReverts)
     ui.setRootScreen(GameScreen::MainMenu);
     EXPECT_FALSE(editor.isDirty());
     EXPECT_TRUE(sink.bloom);
+}
+
+// The editor is shared with the in-editor settings panel. Opening and closing
+// the player's Settings screen must not throw away an edit pending there.
+TEST(GraphicsSettingsPage, CloseKeepsEditsPendingFromBeforeItOpened)
+{
+    BloomSink sink;
+    SettingsEditor::ApplyTargets targets{};
+    targets.rendererQuality = &sink;
+    SettingsEditor editor(Settings{}, targets);
+    editor.forceLiveApply();
+    editor.mutate([](Settings& s) { s.display.graphics.bloom = false; });
+
+    UISystem ui;
+    wireSettingsScreen(ui, editor, std::filesystem::path("unused-settings.json"));
+    ui.pushModalScreen(GameScreen::Settings);
+    editor.mutate([](Settings& s) { s.controls.mouseSensitivity = 3.0f; });
+    ui.popModalScreen();
+
+    EXPECT_FALSE(editor.pending().display.graphics.bloom) << "the earlier edit was dropped";
+    EXPECT_FALSE(sink.bloom);
+    EXPECT_FLOAT_EQ(editor.pending().controls.mouseSensitivity, 1.0f)
+        << "the edit made on the Settings screen was kept without Apply";
+}
+
+// The in-editor panel shares the editor and can save or revert while the
+// player's Settings is open. What was pending before then is saved or dropped,
+// so closing Settings goes to the saved state and brings nothing old back.
+TEST(GraphicsSettingsPage, CloseAfterThePanelSavedOrRevertedKeepsNothingOld)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_panel_save_"
+           + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + ".json");
+    for (const bool panelSaves : {true, false})
+    {
+        SCOPED_TRACE(panelSaves ? "the panel saved" : "the panel reverted");
+        SettingsEditor editor(Settings{}, SettingsEditor::ApplyTargets{});
+        UISystem ui;
+        wireSettingsScreen(ui, editor, std::filesystem::path("unused-settings.json"));
+        editor.mutate([](Settings& s) { s.controls.mouseSensitivity = 2.0f; });
+        ui.pushModalScreen(GameScreen::Settings);
+
+        if (panelSaves)
+        {
+            editor.mutate([](Settings& s) { s.controls.mouseSensitivity = 3.0f; });
+            ASSERT_EQ(editor.apply(path), SaveStatus::Ok);
+        }
+        else
+        {
+            editor.revert();
+        }
+        const float saved = editor.applied().controls.mouseSensitivity;
+        editor.mutate([](Settings& s) { s.controls.mouseSensitivity = 4.0f; });
+        ui.popModalScreen();
+
+        EXPECT_FLOAT_EQ(editor.pending().controls.mouseSensitivity, saved);
+        EXPECT_FALSE(editor.isDirty());
+    }
+    std::filesystem::remove(path);
+}
+
+// A rebind made while Settings was open goes with the other unsaved edits, even
+// when the saved settings list no bindings and so cannot name the old key.
+TEST(GraphicsSettingsPage, CloseUndoesARebindMadeWhileOpen)
+{
+    InputActionMap map;
+    InputAction jump;
+    jump.id = "Jump";
+    jump.primary = InputBinding::scancode(100);
+    map.addAction(jump);
+    SettingsEditor::ApplyTargets targets{};
+    targets.inputMap = &map;
+    SettingsEditor editor(Settings{}, targets);
+    UISystem ui;
+    wireSettingsScreen(ui, editor, std::filesystem::path("unused-settings.json"));
+    ui.pushModalScreen(GameScreen::Settings);
+
+    map.setPrimary("Jump", InputBinding::scancode(200));
+    ui.popModalScreen();
+
+    ASSERT_NE(map.findAction("Jump"), nullptr);
+    EXPECT_EQ(map.findAction("Jump")->primary.code, 100);
+    EXPECT_FALSE(editor.isDirty());
+}
+
+// An answer to the update prompt is saved when it is given, so closing
+// Settings afterwards does not undo it.
+TEST(SettingsEditorRestorePending, KeepsUpdateAndOnboardingAnswers)
+{
+    SettingsEditor editor(Settings{}, SettingsEditor::ApplyTargets{});
+    const SettingsEditor::PendingSnapshot earlier = editor.snapshotPending();
+    editor.mutate([](Settings& s)
+    {
+        s.display.graphics.bloom = false;
+        s.updates.skippedVersion = "9.9.9";
+        s.onboarding.hasCompletedFirstRun = true;
+    });
+    editor.restorePending(earlier);
+    EXPECT_TRUE(editor.pending().display.graphics.bloom);
+    EXPECT_EQ(editor.pending().updates.skippedVersion, "9.9.9");
+    EXPECT_TRUE(editor.pending().onboarding.hasCompletedFirstRun);
 }
 
 // The editor is shared with the in-editor settings panel: a root change with

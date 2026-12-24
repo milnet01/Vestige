@@ -368,3 +368,32 @@ TEST(SplinePathTest, VerticalSegmentGivesFiniteMeshVertices)
         EXPECT_NEAR(glm::distance(mesh.positions[0], mesh.positions[1]), 1.0f, 1e-4f);
     }
 }
+
+// getArcLength() is the length evaluateByArcLength() measures with, so walking
+// that far ends on the last waypoint and walking half of it does not.
+TEST(SplinePathTest, ArcLengthReachesExactlyTheEnd)
+{
+    SplinePath path;
+    path.addWaypoint(glm::vec3(0.0f, 0.0f, 0.0f));
+    path.addWaypoint(glm::vec3(2.0f, 0.0f, 9.0f));
+    path.addWaypoint(glm::vec3(30.0f, 0.0f, -4.0f));
+
+    const float length = path.getArcLength();
+    EXPECT_LT(glm::distance(path.evaluateByArcLength(length), glm::vec3(30.0f, 0.0f, -4.0f)), 1e-3f);
+    EXPECT_GT(glm::distance(path.evaluateByArcLength(length * 0.99f),
+                            glm::vec3(30.0f, 0.0f, -4.0f)), 0.1f);
+}
+
+// A stream lies lower than a path and stretches its texture twice as far.
+TEST(SplinePathTest, StreamAndPathMeshesDifferInHeightAndTexture)
+{
+    SplinePath path;
+    path.addWaypoint(glm::vec3(0.0f));
+    path.addWaypoint(glm::vec3(8.0f, 0.0f, 0.0f));
+    const PathMeshData paving = path.generatePathMesh(0.5f, 1.0f);
+    const PathMeshData stream = path.generateStreamMesh(0.5f, 1.0f);
+    ASSERT_EQ(paving.positions.size(), stream.positions.size());
+    EXPECT_FLOAT_EQ(paving.positions[0].y, 0.01f);
+    EXPECT_FLOAT_EQ(stream.positions[0].y, 0.005f);
+    EXPECT_NEAR(paving.uvs.back().y, 2.0f * stream.uvs.back().y, 1e-4f);
+}

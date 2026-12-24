@@ -50,19 +50,13 @@ public:
             FoliageManager::unpackChunkKey(ref.chunkKey, gx, gz);
             m_manager.addScatterDirect(gx, gz, ref.instance);
         }
-        for (const auto& ref : m_removed)
-        {
-            m_manager.removeScatterAt(ref.chunkKey, ref.instance.position);
-        }
+        m_manager.removeScatter(locationsOf(m_removed));
     }
 
     void undo() override
     {
         // Remove what was added, restore what was removed
-        for (const auto& ref : m_added)
-        {
-            m_manager.removeScatterAt(ref.chunkKey, ref.instance.position);
-        }
+        m_manager.removeScatter(locationsOf(m_added));
         for (const auto& ref : m_removed)
         {
             int gx, gz;
@@ -81,6 +75,17 @@ public:
     }
 
 private:
+    static std::vector<InstanceLocation> locationsOf(const std::vector<ScatterInstanceRef>& refs)
+    {
+        std::vector<InstanceLocation> locations;
+        locations.reserve(refs.size());
+        for (const auto& ref : refs)
+        {
+            locations.push_back({ref.chunkKey, ref.instance.position});
+        }
+        return locations;
+    }
+
     FoliageManager& m_manager;
     std::vector<ScatterInstanceRef> m_added;
     std::vector<ScatterInstanceRef> m_removed;

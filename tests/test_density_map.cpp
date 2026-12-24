@@ -5,6 +5,7 @@
 /// @brief Unit tests for DensityMap, path clearing, and bank blending.
 
 #include "editor/command_history.h"
+#include "editor/commands/density_paint_command.h"
 #include "editor/tools/brush_tool.h"
 #include "environment/density_map.h"
 #include "environment/foliage_manager.h"
@@ -14,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <vector>
 
 using namespace Vestige;
 
@@ -59,9 +61,14 @@ TEST(DensityMapTest, SetAndGetTexel)
     map.setTexel(5, 5, 0.3f);
     EXPECT_FLOAT_EQ(map.getTexel(5, 5), 0.3f);
 
-    // Out-of-bounds should be safe
+    // Writing outside the map changes nothing, the nearest edge texels included
     map.setTexel(-1, 0, 0.5f);
     map.setTexel(100, 0, 0.5f);
+    map.setTexel(0, -1, 0.5f);
+    map.setTexel(0, 100, 0.5f);
+    EXPECT_FLOAT_EQ(map.getTexel(0, 0), 1.0f);
+    EXPECT_FLOAT_EQ(map.getTexel(map.getWidth() - 1, 0), 1.0f);
+    EXPECT_FLOAT_EQ(map.getTexel(0, map.getHeight() - 1), 1.0f);
     EXPECT_FLOAT_EQ(map.getTexel(-1, 0), 1.0f);  // Returns default for out-of-bounds
 }
 
@@ -336,8 +343,13 @@ TEST(FoliageDensityModulationTest, FullDensityMapNoEffect)
     auto added = manager.paintFoliage(
         0, glm::vec3(0.0f), 5.0f, 5.0f, 0.0f, config, &fullMap);
 
-    // Should get roughly the same as without a map (density=5/m², area=~78.5m²)
-    EXPECT_GT(static_cast<int>(added.size()), 0);
+    // With no edge taper every planned plant is placed, so a full map must
+    // give exactly the count of a stroke without one.
+    FoliageManager unmasked;
+    const auto expected = unmasked.paintFoliage(
+        0, glm::vec3(0.0f), 5.0f, 5.0f, 0.0f, config);
+    ASSERT_GT(expected.size(), 0u);
+    EXPECT_EQ(added.size(), expected.size());
 }
 
 // =============================================================================
@@ -420,4 +432,55 @@ TEST(DensityMapTest, DeserializeCapsTheGridSize)
                                         {"texelsPerMeter", 1.0f}});
     EXPECT_GE(negative.getWidth(), 1);
     EXPECT_LE(negative.getWidth(), 8192);
+}
+
+// =============================================================================
+// Damaged scene data and undo
+// =============================================================================
+
+// 3D_E-1097, 3D_E-1143: one bad value stays at full density; the rest load.
+TEST(DensityMapTest, BadValueIsSkipped_1097_1143)
+{
+    DensityMap map;
+    map.initialize(0.0f, 0.0f, 4.0f, 4.0f, 1.0f);
+    map.fill(0.25f);
+    nlohmann::json j = map.serialize();
+    j["data"][2] = "wet";
+
+    DensityMap loaded;
+    EXPECT_EQ(loaded.deserialize(j), 1);
+    EXPECT_FLOAT_EQ(loaded.getTexel(1, 0), 0.25f);
+    EXPECT_FLOAT_EQ(loaded.getTexel(2, 0), 1.0f);
+    EXPECT_FLOAT_EQ(loaded.getTexel(3, 0), 0.25f);
+}
+
+// A map whose place or size is unreadable cannot be put anywhere.
+TEST(DensityMapTest, BadHeaderSkipsTheMap_1097_1143)
+{
+    DensityMap map;
+    map.initialize(0.0f, 0.0f, 4.0f, 4.0f, 1.0f);
+    nlohmann::json j = map.serialize();
+    j["worldWidth"] = "wide";
+
+    DensityMap loaded;
+    EXPECT_EQ(loaded.deserialize(j), 1);
+    EXPECT_FALSE(loaded.isInitialized());
+}
+
+// A stroke's undo keeps the texels it changed, not the whole map.
+TEST(DensityPaintCommandTest, KeepsOnlyTheChangedRectangle)
+{
+    DensityMap map;
+    map.initialize(0.0f, 0.0f, 100.0f, 50.0f, 1.0f);
+    const std::vector<float> before = map.snapshot();
+    map.setTexel(10, 20, 0.5f);
+    map.setTexel(13, 24, 0.25f);
+    const std::vector<float> after = map.snapshot();
+    DensityPaintCommand command(map, before, after);
+
+    EXPECT_EQ(command.getStoredTexelCount(), 2u * 4u * 5u);
+    command.undo();
+    EXPECT_EQ(map.snapshot(), before);
+    command.execute();
+    EXPECT_EQ(map.snapshot(), after);
 }

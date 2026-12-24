@@ -83,7 +83,7 @@ Key abstractions:
 | `menu_prefabs::buildMainMenu` etc. | free functions | Canvas-population factories matching the Claude Design hand-off. `engine/ui/menu_prefabs.h:35` |
 | `SubtitleQueue` | class | FIFO of active captions with per-tick countdown, size preset, narrator-style preset, `setEnabled` consumer-visible flag. `engine/ui/subtitle.h:165` |
 | `Subtitle` / `ActiveSubtitle` | struct | Authored caption + queue-side countdown view. `engine/ui/subtitle.h:125` / `:153` |
-| `wrapSubtitleText` | free function | Greedy word-wrap to `SUBTITLE_SOFT_WRAP_CHARS` (40) with `SUBTITLE_MAX_LINES` (2) cap and Unicode ellipsis tail. `engine/ui/subtitle.h:119` |
+| `wrapSubtitleText` | free function | Greedy word-wrap to `SUBTITLE_SOFT_WRAP_CHARS` (40) with `SUBTITLE_MAX_LINES` (2) cap and Unicode ellipsis tail. Both count displayed letters, not bytes. `engine/ui/subtitle.h:119` |
 | `CaptionMap` | class | JSON-loaded `clipPath → Subtitle` lookup; `enqueueFor(clip, queue)`. `engine/ui/caption_map.h:49` |
 | `SubtitleLayoutParams` / `SubtitleLineLayout` | struct | Pure layout-pass inputs / outputs. `engine/ui/subtitle_renderer.h:63` / `:78` |
 | `computeSubtitleLayout` | free function | Pure layout — no GL — testable with a stub width-measurer. `engine/ui/subtitle_renderer.h:113` |
@@ -199,6 +199,7 @@ void buildPauseMenu    (UICanvas&, const UITheme&, TextRenderer*);
 void buildPauseMenu    (UICanvas&, const UITheme&, TextRenderer*, UISystem&);
 void buildSettingsMenu (UICanvas&, const UITheme&, TextRenderer*);
 void buildSettingsMenu (UICanvas&, const UITheme&, TextRenderer*, UISystem&);
+void buildSettingsMenu (UICanvas&, const UITheme&, TextRenderer*, UISystem&, const SettingsMenuActions&);
 void buildDefaultHud   (UICanvas&, const UITheme&, TextRenderer*, UISystem&);
 ```
 
@@ -248,13 +249,15 @@ SubtitleCategory parseSubtitleCategory(const std::string&);
 // engine/ui/subtitle_renderer.h — pure layout + GL dispatch.
 struct SubtitleStyle        { glm::vec3 textColor, speakerColor; glm::vec4 plateColor; bool italic; };
 struct SubtitleLayoutParams { int screenW, screenH, fontPixelSize; float baseReferencePx,
-                              referenceHeight, bottomMarginFrac, platePaddingX, platePaddingY,
-                              lineSpacingPx; };
+                              referenceHeight, bottomMarginFrac, sideMarginFrac,
+                              platePaddingX, platePaddingY,
+                              lineSpacingPx; bool highContrast; };
 struct SubtitleLineLayout   { std::string fullText; std::vector<std::string> wrappedLines;
                               glm::vec2 platePos, plateSize; glm::vec4 plateColor;
                               glm::vec2 textBaseline; float lineStepPx, textScale;
                               glm::vec3 textColor; SubtitleCategory category; bool italic; };
-SubtitleStyle styleFor(SubtitleCategory, SubtitleNarratorStyle = SubtitleNarratorStyle::Colour);
+SubtitleStyle styleFor(SubtitleCategory, SubtitleNarratorStyle = SubtitleNarratorStyle::Colour,
+                       bool highContrast = false);
 std::vector<SubtitleLineLayout> computeSubtitleLayout(
     const SubtitleQueue&, const SubtitleLayoutParams&,
     const std::function<float(const std::string&)>& measureTextWidthPx);
@@ -302,7 +305,7 @@ WorldToScreenResult projectWorldToScreen(const glm::vec3& worldPos,
 | `ui_button.h` | `.btn` — DEFAULT / PRIMARY / GHOST / DANGER + small + shortcut keycap |
 | `ui_slider.h` | track + fill + thumb + value readout; external drag handling |
 | `ui_checkbox.h` | 20 × 20 with stroke + checkmark + inline label |
-| `ui_dropdown.h` | 40-px combo with popup; selectedIndex external mutation |
+| `ui_dropdown.h` | 40-px combo with popup; handles its own keys and presses, fires `onSelectionChanged` |
 | `ui_keybind_row.h` | label + keycap + CLEAR; "PRESS ANY KEY…" listening state |
 | `ui_progress_bar.h` | horizontal value / maxValue fill — clamps at render time |
 | `ui_crosshair.h` | centred reticle (length / thickness / centreGap) |
@@ -320,8 +323,11 @@ WorldToScreenResult projectWorldToScreen(const glm::vec3& worldPos,
 - `UIScalePreset` and `SubtitleSizePreset` share the same 1.0× / 1.25× / 1.5× / 2.0× ladder **deliberately** — users tune both with one mental model. The two are independent settings: a partially-sighted user can pick XL captions with a 1.0× UI scale or Small captions with a 2.0× UI scale.
 - `SubtitleQueue::enqueue` is **push-newest, drop-oldest** when at `maxConcurrent` — current dialogue wins over stale lines.
 - `SubtitleQueue::setEnabled(false)` hides every entry from `activeSubtitles()` / `size()` / `empty()` **without clearing internal storage** — re-enabling restores any unexpired lines (Phase 10.9 P5 closed the gap where the apply-sink wrote a flag nothing read).
-- `CaptionMap::loadFromFile` treats **missing file as success** with an empty map — games that ship without captions don't get warning spam. Malformed JSON logs a warning and leaves the map empty.
-- `wrapSubtitleText` **hard-breaks** overlong tokens at the limit rather than pushing whole on a new line (would otherwise guarantee plate overflow). Truncated tail is suffixed with U+2026 ellipsis so the user sees content was cut, not silently lost.
+- `CaptionMap::loadFromFile` leaves the map empty and returns `false` for a **missing file without a warning** — games that ship without captions don't get warning spam. Malformed JSON, or a path the system cannot look at, logs a warning and leaves the map empty. It does not throw for either.
+- `wrapSubtitleText` **hard-breaks** overlong tokens at the limit rather than pushing whole on a new line (would otherwise guarantee plate overflow). Truncated tail is suffixed with U+2026 ellipsis so the user sees content was cut, not silently lost. Both limits count displayed letters (`utf8::letterCount`), and no cut parts a letter from its accents or vowel points.
+- `computeSubtitleLayout` never shrinks a caption to fit. Where a row at the chosen size is wider than the window less its side margins, it wraps by measured width too and takes more than `SUBTITLE_MAX_LINES` rows rather than lose a word.
+- `UINotificationToast` draws text at the theme's type size, never smaller. Text too wide for the box wraps (`wrapText`, `text_wrap.h`) and the box grows, up to `MAX_TITLE_LINES` and `MAX_BODY_LINES`, then ends in an ellipsis. `UISystem` moves the toasts below a grown one down, so a custom stack must run top to bottom.
+- `wireSettingsScreen` (`graphics_settings_page.h`) drops, on close, only the edits and rebinds made while Settings was open; edits already pending in the shared `SettingsEditor` stay, unless an Apply or Revert since then has saved or dropped them. When Apply cannot write the file, the changes stay unsaved and the footer reads `ui.settings.save_failed`.
 - `applyGameScreenIntent` is **total** — every (screen, intent) pair returns a value. Invalid combinations return the input screen unchanged. Callers can fire intents defensively without branching on current state.
 - `UIInteractionPrompt::computeFadeAlpha` is **piecewise linear** — 1.0 at or below `fadeNear`, 0.0 at or above `fadeFar`, linear interpolation between. Render is skipped when alpha is 0.
 - `NotificationQueue::advance` with `fadeSeconds <= 0` (reduced motion) collapses the envelope to a step function: alpha is 1.0 for the full duration, then 0.0.
@@ -336,10 +342,10 @@ WorldToScreenResult projectWorldToScreen(const glm::vec3& worldPos,
 1. `EventBus::publish<KeyPressedEvent>` (from `engine/core/InputManager`) → `UISystem::handleKey(key, mods)` → consumes Tab / Shift-Tab / arrows / Enter / Space against the active canvas tab order; sets `UIElement::focused`; fires the focused element's `onClick` on activation.
 2. `EventBus::publish<MouseMoveEvent>` → `UISystem::updateMouseHit(cursor, w, h)` → `UICanvas::hitTest` against root + topmost modal canvas → toggles `m_cursorOverInteractive`.
 3. `UISystem::wantsCaptureInput()` reads `m_modalCapture || m_cursorOverInteractive` — game-input handlers consult and skip movement / look bindings while it is true.
-4. `UISystem::update(dt)` → `m_notifications.advance(dt, theme.transitionDuration)` (per-frame fade math) → tick widget-internal smoothing (`UIFpsCounter::tick(dt)`).
+4. `UISystem::update(dt)` → `m_notifications.advance(dt, theme.transitionDuration)` (per-frame fade math), skipped while a pause screen or modal covers a HUD with toast slots, so no toast expires unseen → tick each `UIFpsCounter` on the root canvas (`tick(dt)`).
 5. Scene render passes execute (3D geometry / lighting / post). `engine/ui` produces nothing during these passes.
 6. `UISystem::renderUI(w, h)` (main thread, after the 3D composite):
-   a. Set GL state — disable depth test, enable src-alpha / one-minus-src-alpha blend.
+   a. Set GL state (`UIOverlayGlState`) — viewport to `(w,h)`; disable depth test, scissor test and face culling; enable src-alpha / one-minus-src-alpha blend. All of it is restored afterwards.
    b. `m_spriteBatch.begin(w, h)` → ortho projection from `(0,0)` top-left to `(w,h)` bottom-right.
    c. `m_worldCanvas.render(...)` when one of its labels is visible — world-anchored prompts, under everything else — then `m_canvas.render(m_spriteBatch, w, h)` — root walks every `UIElement` in insertion order; widgets emit `drawQuad` / `drawTexturedQuad` calls and recurse into children.
    d. If `!m_modalStack.empty()` → `m_modalCanvas.render(m_spriteBatch, w, h)` — modal draws on top.
@@ -480,8 +486,11 @@ Per CODING_STANDARDS §11 — no exceptions in the steady-state path.
 | Menu prefabs — element counts, button-onClick wiring, default-HUD composition | `tests/test_menu_prefabs.cpp` | `buildMainMenu` / `buildPauseMenu` / `buildSettingsMenu` / `buildDefaultHud` |
 | Subtitle queue — enqueue / tick / overflow / size preset / narrator style / setEnabled | `tests/test_subtitle.cpp` | All `SubtitleQueue` API |
 | Subtitle narrator-style branching (italic vs colour) | `tests/test_subtitle_narrator_style.cpp` | `styleFor`, layout `italic` flag |
-| Subtitle layout pass + word-wrap + ellipsis + plate sizing | `tests/test_subtitle_renderer.cpp` | `wrapSubtitleText`, `computeSubtitleLayout` |
+| Subtitle layout pass + word-wrap + ellipsis + plate sizing + contrast of every caption style over white and black scenes | `tests/test_subtitle_renderer.cpp` | `wrapSubtitleText`, `computeSubtitleLayout` |
+| Focus ring on every focusable control; chosen row of an open dropdown (GL) | `tests/test_ui_focus_ring_render.cpp` | `drawUIFocusRing`, `UIDropdown::renderOpenList` |
+| GL state the overlay sets and restores (GL) | `tests/test_ui_overlay_gl_state.cpp` | `UIOverlayGlState` |
 | Caption map — JSON parse + lookup + enqueueFor | `tests/test_caption_map.cpp` | `loadFromFile`, `loadFromString`, `enqueueFor`, malformed-JSON tolerance |
+| Toast text wrapping, box growth and stacking, measured with the interface font (GL) | `tests/test_ui_notification_toast_fit.cpp` | `UINotificationToast`, `UISystem::update` |
 | Notification queue — push / advance / fade envelope / capacity / reduced-motion | `tests/test_notification_queue.cpp` | `NotificationQueue`, `notificationAlphaAt` step-function path |
 | World-to-screen projection + frustum cull | `tests/test_ui_world_projection.cpp` | `projectWorldToScreen` |
 | `UISystem` ↔ EventBus / InputManager input plumbing | `tests/test_ui_system_input.cpp` | Engine → InputManager → EventBus → `UISystem` smoke |
@@ -501,13 +510,13 @@ This is high-stakes for `engine/ui` — UI is the **producer side** of every pla
 - **UI scale presets.** `UIScalePreset::{X1_0, X1_25, X1_5, X2_0}` — minimum 1.5× recommended for partially-sighted users (project memory). Routed via `Settings` → `UIAccessibilityApplySink::setUIScale` → `UISystem::setScalePreset(preset)` → `UITheme::withScale`. Touches sizes only.
 - **Reduced motion.** `UITheme::withReducedMotion()` zeroes `transitionDuration`. Toast fade-in / fade-out collapse to step-function via `notificationAlphaAt(elapsed, dur, 0.0)`. Routed via `Settings` → `UIAccessibilityApplySink` (or the photosensitive-safety chain) → `UISystem::setReducedMotion(bool)`.
 - **Photosensitive-safe defaults.** `UITheme::transitionDuration` defaults to 0.14 s (well below WCAG 2.3.1's three-flashes-per-second threshold). Notification queue is capacity-3 with 0.14 s fades — never strobing. Crosshair / panel strokes are static.
-- **Closed captions / subtitles.** `SubtitleQueue` + `CaptionMap` + `computeSubtitleLayout` + `renderSubtitles`. Caption display follows BBC / Game Accessibility Guidelines — 40-char soft wrap (`SUBTITLE_SOFT_WRAP_CHARS`), 2-line hard cap (`SUBTITLE_MAX_LINES`), Unicode ellipsis tail on truncation. Capacity 3, push-newest / drop-oldest. Size presets (Small / Medium / Large / XL) compose with UI scale. Per-category styling (Dialogue / Narrator / SoundCue) is colour-distinguished AND prefix-distinguished (speaker name for dialogue, `[brackets]` for sound cues, italic-or-amber for narrator) — never colour-only.
+- **Closed captions / subtitles.** `SubtitleQueue` + `CaptionMap` + `computeSubtitleLayout` + `renderSubtitles`. Caption display follows BBC / Game Accessibility Guidelines — 40-char soft wrap (`SUBTITLE_SOFT_WRAP_CHARS`), 2-line hard cap (`SUBTITLE_MAX_LINES`), Unicode ellipsis tail on truncation; a window too narrow for those lines at the chosen size adds lines instead of shrinking or losing text. Capacity 3, push-newest / drop-oldest. Size presets (Small / Medium / Large / XL) compose with UI scale. Per-category styling (Dialogue / Narrator / SoundCue) is colour-distinguished AND prefix-distinguished (speaker name for dialogue, `[brackets]` for sound cues, italic-or-amber for narrator) — never colour-only. Every style clears 4.5:1 over a white or a black scene on its 85 % black plate; high-contrast mode makes the plate opaque and brightens the amber, for 7:1. The colours live in `styleFor` rather than the theme because a caption always sits on its own plate.
 - **Caption-on-by-default toggle.** `SubtitleQueue::setEnabled` + `Settings::accessibility.subtitlesEnabled` → `SubtitleApplySink::setSubtitlesEnabled`. Phase 10.9 P5 closed the gap where the apply-sink wrote a flag nothing read.
 - **Captioned non-dialogue audio.** `CaptionMap` keys on clip path so `[footsteps behind]`, `[door creaks]`, etc. can be authored declaratively per game project.
 - **Speaker identification.** `Subtitle::speaker` is rendered as a coloured prefix for `Dialogue` entries — the FCC 2026 Closed-Captioning Settings rule treats speaker ID as a required readability axis.
-- **Narrator style choice.** `SubtitleNarratorStyle::{Italic, Colour}` — defaults to `Colour` (warm amber, upright) per the accessibility-first decision in Phase 10.9 P6. The italic option is shipped via vertex-shear (no italic atlas yet) for users who specifically prefer the original §4.2 styling.
+- **Narrator style choice.** `SubtitleNarratorStyle::{Italic, Colour}` — defaults to `Colour` (warm amber, upright) per the accessibility-first decision in Phase 10.9 P6. The italic option is shipped via vertex-shear (no italic atlas yet) for users who specifically prefer the original §4.2 styling. The player picks it with *Narrator captions* on the Accessibility page (and in the editor's settings panel): `Settings::accessibility.subtitleNarratorStyle` → `SubtitleApplySink::setNarratorStyle` → `SubtitleQueue::setNarratorStyle`.
 - **Keyboard navigation.** Every interactive widget is reachable via Tab / Shift-Tab / arrow keys; `UISystem::handleKey` (Phase 10.9 Slice 3 S4) wraps tab order, traps focus inside the topmost modal, and fires `onClick` on Enter / Space / KP_Enter. Activation is keyboard-equivalent to mouse click — no time-pressure puzzles.
-- **Focus ring.** `UITheme::focusRingThickness = 2 px` and `UITheme::focusRingOffset = 3 px` against the burnished-brass accent (or saturated accent in high-contrast mode) — 3:1 contrast against `bgBase` at the at-rest theme (verified via `ui_contrast::contrastRatio` per Phase 10.9 S9 palette-correctness pass). Never colour-only — the ring is a geometric outline, distinct from interior fill.
+- **Focus ring.** Every control that takes focus (button, checkbox, slider, dropdown, key-binding row) draws the same one through `drawUIFocusRing` (`ui_border.h`); a new focusable widget must too. `UITheme::focusRingThickness = 2 px` and `UITheme::focusRingOffset = 3 px` against the burnished-brass accent (or saturated accent in high-contrast mode) — 3:1 contrast against `bgBase`, `bgRaised` and `panelBg` in both registers, normal and high-contrast (verified via `ui_contrast::contrastRatio` per Phase 10.9 S9 palette-correctness pass). Never colour-only — the ring is a geometric outline, distinct from interior fill.
 - **Per-element accessibility metadata.** `UIAccessibleInfo { role, label, description, hint, value }` carried by every `UIElement`; `UICanvas::collectAccessible` produces a flat snapshot for downstream TTS bridges. Role is set in widget constructors (`UIPanel::Panel`, `UIButton::Button`, `UISlider::Slider`, …); callers set context-specific labels at wire time.
 - **Screen-reader-friendly state machine.** `gameScreenLabel(screen)` / `gameScreenIntentLabel(intent)` produce stable strings — never nullptr — so a future TTS bridge can announce screen transitions verbatim.
 - **WCAG 2.2 contrast verification.** `ui_contrast::contrastRatio` exposed as a free function so palette-correctness tests run without a GL stack. Phase 10.9 S9 bumped `panelStroke` α 0.22 → 0.48 (clears WCAG 1.4.11 ≥ 3:1 against `bgBase`) and `textDisabled` `#5C5447` → `#8E8570` (clears WCAG 1.4.3 ≥ 4.5:1).
@@ -515,7 +524,7 @@ This is high-stakes for `engine/ui` — UI is the **producer side** of every pla
 
 **Producer-side rules — every `engine/ui` change must respect:**
 
-- **Never colour-only encoding.** State (selected, disabled, error, severity) is always backed by text, prefix, geometry, or position. The notification severity strip is colour AND positioned as a left-edge accent strip; the dropdown selected option is colour AND prefix.
+- **Never colour-only encoding.** State (selected, disabled, error, severity) is always backed by text, prefix, geometry, or position. The notification severity strip is colour AND positioned as a left-edge accent strip; the dropdown's selected option is colour AND an accent bar on the row's left edge.
 - **Contrast targets.** Body text must clear WCAG 1.4.3 (≥ 4.5:1) against its background; UI components and graphical objects must clear 1.4.11 (≥ 3:1). Verify via `ui_contrast::contrastRatio` in any palette-touching test.
 - **Keyboard parity.** Every interaction available with the mouse must be available via keyboard. A widget that responds only to `onHover` is broken.
 - **Gamepad parity.** Same as keyboard — see `engine/core`'s `InputManager` gamepad path; UI consumes the same Tab / arrow / activate semantics from gamepad bindings (handled by `UISystem` from `EventBus` — UI subsystem itself is input-source-agnostic).
@@ -576,7 +585,6 @@ Internal cross-references:
 | 5 | `m_wantsCaptureInput` field on `UISystem` is kept "for ABI continuity" but is no longer the canonical capture source (the union of `m_modalCapture` and `m_cursorOverInteractive` is). Either delete it or document the ABI guarantee. | `milnet01` | Phase 11 entry (debt sweep) |
 | 6 | Performance budgets in §8 are placeholders. Need a one-shot Tracy / RenderDoc capture of HUD-only and full-menu paths to fill in measured numbers. | `milnet01` | Phase 11 audit (concrete: end of Phase 10.9) |
 | 7 | Caption-direction-degree visualisation (the `Subtitle::directionDegrees` field is authored + plumbed but never rendered). Spatial-audio caption indicator (arrow glyph) deferred. | `milnet01` | triage (no scheduled phase) |
-| 8 | Per-category subtitle styling colour values (`Dialogue` yellow speaker, `Narrator` amber/italic, `SoundCue` cyan-grey) are hard-coded in `styleFor`. Consider making them theme-driven so high-contrast can override them as a unit. | `milnet01` | Phase 11 entry |
 
 ## 16. Spec change log
 

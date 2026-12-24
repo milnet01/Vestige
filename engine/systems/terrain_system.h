@@ -33,6 +33,14 @@ public:
     ///        so does a scene replacement that emptied the terrain (3D_E-1067).
     void buildDefaultField();
 
+    /// @brief A scene loaded before the systems started supplies the terrain,
+    ///        or has none, so start-up leaves it alone (3D_E-1475).
+    void keepLoadedField() { m_keepLoadedField = true; }
+
+    /// @brief What initialize() does to the field: builds the default one,
+    ///        unless keepLoadedField() was called.
+    void buildStartupField();
+
     // -- Accessors --
     Terrain& getTerrain() { return m_terrain; }
     const Terrain& getTerrain() const { return m_terrain; }
@@ -43,6 +51,7 @@ private:
     static inline const std::string m_name = "Terrain";
     Terrain m_terrain;
     TerrainRenderer m_terrainRenderer;
+    bool m_keepLoadedField = false;
 };
 
 } // namespace Vestige

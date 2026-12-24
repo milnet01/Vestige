@@ -496,7 +496,8 @@ void SettingsEditorPanel::drawControlsTab()
     ImGui::Separator();
 
     float sens = p.controls.mouseSensitivity;
-    if (ImGui::SliderFloat("Mouse sensitivity", &sens, 0.1f, 10.0f, "%.2f"))
+    if (ImGui::SliderFloat("Mouse sensitivity", &sens, kMinMouseSensitivity,
+                           kMaxMouseSensitivity, "%.2f"))
     {
         m_editor->mutate([sens](Settings& s) { s.controls.mouseSensitivity = sens; });
     }
@@ -508,13 +509,15 @@ void SettingsEditorPanel::drawControlsTab()
     }
 
     float dzL = p.controls.gamepadDeadzoneLeft;
-    if (ImGui::SliderFloat("Gamepad left stick deadzone", &dzL, 0.0f, 0.9f, "%.2f"))
+    if (ImGui::SliderFloat("Gamepad left stick deadzone", &dzL, 0.0f,
+                           kMaxGamepadDeadzone, "%.2f"))
     {
         m_editor->mutate([dzL](Settings& s) { s.controls.gamepadDeadzoneLeft = dzL; });
     }
 
     float dzR = p.controls.gamepadDeadzoneRight;
-    if (ImGui::SliderFloat("Gamepad right stick deadzone", &dzR, 0.0f, 0.9f, "%.2f"))
+    if (ImGui::SliderFloat("Gamepad right stick deadzone", &dzR, 0.0f,
+                           kMaxGamepadDeadzone, "%.2f"))
     {
         m_editor->mutate([dzR](Settings& s) { s.controls.gamepadDeadzoneRight = dzR; });
     }
@@ -627,7 +630,7 @@ void SettingsEditorPanel::drawAccessibilityTab()
     ImGui::Separator();
 
     // UI scale preset — combo over the wire strings
-    // (core/accessibility_wire_strings.h, as are the two combos below).
+    // (core/accessibility_wire_strings.h, as are the three combos below).
     int scaleIdx = std::max(0, wireStringIndex(kUiScaleWireStrings, p.accessibility.uiScalePreset));
     if (ImGui::Combo("UI scale", &scaleIdx, kUiScaleWireStrings.data(),
                      static_cast<int>(kUiScaleWireStrings.size())))
@@ -660,6 +663,17 @@ void SettingsEditorPanel::drawAccessibilityTab()
     {
         const std::string s = kSubtitleSizeWireStrings[static_cast<std::size_t>(subIdx)];
         m_editor->mutate([s](Settings& set) { set.accessibility.subtitleSize = s; });
+    }
+
+    // Narrator caption style combo; a string not in the list shows "colour".
+    const int narratorFound =
+        wireStringIndex(kNarratorStyleWireStrings, p.accessibility.subtitleNarratorStyle);
+    int narratorIdx = narratorFound < 0 ? 1 : narratorFound;
+    if (ImGui::Combo("Narrator captions", &narratorIdx, kNarratorStyleWireStrings.data(),
+                     static_cast<int>(kNarratorStyleWireStrings.size())))
+    {
+        const std::string s = kNarratorStyleWireStrings[static_cast<std::size_t>(narratorIdx)];
+        m_editor->mutate([s](Settings& set) { set.accessibility.subtitleNarratorStyle = s; });
     }
 
     // Color-vision filter combo.

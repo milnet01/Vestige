@@ -4,6 +4,9 @@
 /// @file biome_preset.cpp
 /// @brief BiomePreset and BiomeLibrary implementation.
 #include "environment/biome_preset.h"
+#include "core/logger.h"
+
+#include <algorithm>
 
 namespace Vestige
 {
@@ -125,13 +128,58 @@ nlohmann::json BiomeLibrary::serializeUserPresets() const
     return arr;
 }
 
-void BiomeLibrary::deserializeUserPresets(const nlohmann::json& j)
+int BiomeLibrary::deserializeUserPresets(const nlohmann::json& j)
 {
-    if (!j.is_array()) return;
-    for (const auto& item : j)
+    m_presets.resize(static_cast<size_t>(m_builtInCount));
+    if (!j.is_array())
     {
-        m_presets.push_back(BiomePreset::deserialize(item));
+        Logger::warning("Biome presets: not a list; none were loaded");
+        return 1;
     }
+
+    int skipped = 0;
+    for (size_t i = 0; i < j.size(); ++i)
+    {
+        std::string problem;
+        try
+        {
+            if (!saveUserPreset(BiomePreset::deserialize(j[i])))
+            {
+                problem = "its name is empty or belongs to a built-in biome";
+            }
+        }
+        catch (const nlohmann::json::exception& e)
+        {
+            problem = e.what();
+        }
+        if (!problem.empty())
+        {
+            ++skipped;
+            Logger::warning("Biome presets: skipped entry " + std::to_string(i) + ": " + problem);
+        }
+    }
+    return skipped;
+}
+
+bool BiomeLibrary::saveUserPreset(const BiomePreset& preset)
+{
+    if (preset.name.empty())
+    {
+        return false;
+    }
+    const auto found = std::find_if(m_presets.begin(), m_presets.end(),
+        [&preset](const BiomePreset& existing) { return existing.name == preset.name; });
+    if (found == m_presets.end())
+    {
+        m_presets.push_back(preset);
+        return true;
+    }
+    if (found - m_presets.begin() < m_builtInCount)
+    {
+        return false;
+    }
+    *found = preset;
+    return true;
 }
 
 void BiomeLibrary::createBuiltInPresets()

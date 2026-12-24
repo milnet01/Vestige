@@ -427,6 +427,26 @@ TEST_P(UIThemeContrastRegister, StrokeStrongStillBrighterThanStroke_S9)
            "so hover/active state is discernable post-S9.";
 }
 
+TEST_P(UIThemeContrastRegister, FocusRingShowsOnEveryBackground)
+{
+    // WCAG 1.4.11 / 2.4.11: 3:1 between the ring and what it is drawn on, in
+    // the normal and the high-contrast palette.
+    for (const bool highContrast : {false, true})
+    {
+        const UITheme base = GetParam().factory();
+        const UITheme t = highContrast ? base.withHighContrast() : base;
+        const glm::vec3 screen(t.bgBase);
+        const glm::vec3 ring = ui_contrast::compositeOver(t.accent, screen);
+        EXPECT_GE(ui_contrast::contrastRatio(ring, screen), 3.0f)
+            << "on bgBase, high contrast " << highContrast;
+        EXPECT_GE(ui_contrast::contrastRatio(ring, glm::vec3(t.bgRaised)), 3.0f)
+            << "on bgRaised, high contrast " << highContrast;
+        EXPECT_GE(ui_contrast::contrastRatio(
+                      ring, ui_contrast::compositeOver(t.panelBg, screen)), 3.0f)
+            << "on panelBg, high contrast " << highContrast;
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(
     Registers,
     UIThemeContrastRegister,

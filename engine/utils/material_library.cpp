@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <exception>
 #include <filesystem>
 
 using json = nlohmann::json;
@@ -82,7 +83,19 @@ bool loadMaterial(const std::string& name, Material& target,
         return false;
     }
 
-    MaterialJson::apply(*j, target, resources, MaterialJson::TexturePaths::Any);
+    // Into a copy: a field of the wrong type throws part way through, and the
+    // material must stay as it was (3D_E-1457).
+    try
+    {
+        Material staged = target;
+        MaterialJson::apply(*j, staged, resources, MaterialJson::TexturePaths::Any);
+        target = staged;
+    }
+    catch (const std::exception& e)
+    {
+        Logger::error("MaterialLibrary: Preset '" + name + "' is damaged: " + e.what());
+        return false;
+    }
     Logger::info("MaterialLibrary: Loaded preset '" + name + "'");
     return true;
 }

@@ -52,7 +52,7 @@ int brightPixels(std::initializer_list<Vestige::UICanvas*> layers,
     glClear(GL_COLOR_BUFFER_BIT);
     {
         Vestige::Test::ScopedLeakCheckDisable noLeakTracking;  // llvmpipe JIT
-        const Vestige::UIOverlayGlState overlay;
+        const Vestige::UIOverlayGlState overlay(W, H);
         Vestige::renderUICanvasLayers(layers, batch, &text, W, H);
     }
 

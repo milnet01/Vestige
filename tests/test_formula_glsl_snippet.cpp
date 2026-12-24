@@ -13,10 +13,13 @@
 #include "formula/codegen_glsl.h"
 #include "formula/expression.h"
 #include "formula/formula.h"
+#include "formula/safe_math.h"
+#include "shader_parity_helpers.h"
 
 #include <gtest/gtest.h>
 #include <glad/gl.h>
 
+#include <cmath>
 #include <map>
 #include <string>
 
@@ -73,6 +76,32 @@ TEST_F(FormulaGlslSnippetTest, SnippetWithDivisionCompilesWhenPasted_0874)
         << "the formula no longer emits safeDiv; pick one that does";
 
     EXPECT_EQ(compileLog("#version 450 core\n" + snippet + kMain), "");
+}
+
+// GLSL's pow() is undefined for a negative base; the evaluator the formula
+// was fitted with is not, so the shader must give the evaluator's answer.
+TEST_F(FormulaGlslSnippetTest, PowerOfANegativeNumberMatchesTheEvaluator_1447)
+{
+    ::Vestige::Test::ShaderProgram program(
+        "#version 450 core\n" + std::string(SafeMath::glslPrelude())
+        + "uniform float u_base;\nuniform float u_exp;\nout vec4 outColor;\n"
+          "void main() { outColor = vec4(safePow(u_base, u_exp)); }\n");
+    ASSERT_TRUE(program.valid());
+
+    for (const float base : {-2.0f, -1.5f, -1.0f, -0.5f, 0.0f, 0.5f, 2.0f})
+    {
+        for (const float exponent : {-3.0f, -2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 2.0f, 3.0f, 5.0f})
+        {
+            if (base == 0.0f && exponent < 0.0f)
+            {
+                continue;  // infinite in C++, undefined in GLSL
+            }
+            const float expected = SafeMath::safePow(base, exponent);
+            const float actual = program.run({{"u_base", base}, {"u_exp", exponent}}).x;
+            EXPECT_NEAR(actual, expected, 1e-4f * (1.0f + std::fabs(expected)))
+                << "base " << base << ", exponent " << exponent;
+        }
+    }
 }
 
 TEST_F(FormulaGlslSnippetTest, TwoPastedSnippetsCompileTogether_0874)

@@ -10,7 +10,7 @@
 /// `UIElement::collectAccessible` / `UICanvas::collectAccessible`
 /// walkers, the `UIAccessibilitySnapshot` flat-list output, and every
 /// widget's role-setting constructor work as designed and are pinned
-/// by 13 unit tests. **What is not wired:** the platform-side bridge
+/// by `tests/test_ui_accessible.cpp`. **What is not wired:** the platform-side bridge
 /// that hands those snapshots to a real screen reader (AT-SPI on
 /// Linux / UIA on Windows). Until that bridge lands — currently
 /// targeted for Phase 11+ once the engine has actual shipping games

@@ -133,9 +133,8 @@ void FoliageRenderer::render(
             continue;
         }
 
-        for (uint32_t typeId : chunk->getFoliageTypeIds())
+        for (const auto& [typeId, instances] : chunk->getFoliageByType())
         {
-            const auto& instances = chunk->getFoliage(typeId);
             // AUDIT M30: hoist the map lookup out of the per-instance loop —
             // one hash probe per (chunk, typeId) instead of per (chunk, typeId,
             // instance). Thousands of probes per frame become tens.
@@ -265,9 +264,8 @@ void FoliageRenderer::prepareShadowCasters(
             continue;
         }
 
-        for (uint32_t typeId : chunk->getFoliageTypeIds())
+        for (const auto& [typeId, instances] : chunk->getFoliageByType())
         {
-            const auto& instances = chunk->getFoliage(typeId);
             // AUDIT M30: one hash probe per (chunk, typeId), not per instance.
             auto& visibleVec = m_shadowByType[typeId];
             const size_t begin = visibleVec.size();

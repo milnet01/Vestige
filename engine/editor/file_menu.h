@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <string>
 
 struct GLFWwindow;
@@ -105,6 +106,14 @@ public:
     /// @param scene Active scene to serialize.
     void tickAutoSave(const Scene* scene);
 
+    /// @brief Starts an autosave of the scene as it is now. The files are
+    ///        written in the background; saving, quitting or replacing the
+    ///        scene waits for them. Does nothing when auto-save is off.
+    void performAutoSave(const Scene& scene);
+
+    /// @brief True while an autosave is being written.
+    bool isAutoSaving() const;
+
     /// @brief Draws File menu items. Call inside ImGui::BeginMenu("File").
     /// @param scene Active scene (for save/load operations).
     /// @param selection Selection to clear on new/open.
@@ -135,6 +144,43 @@ public:
     ///        before it restarts the editor (3D_E-0729).
     void runAfterUnsavedCheck(std::function<void()> action);
 
+    // What the menu, shortcuts and dialogs do.
+
+    /// @brief Replaces @a scene with an empty, untitled one.
+    void newScene(Scene* scene, Selection& selection);
+
+    /// @brief Loads @a path over @a scene, as File > Open does.
+    void openSceneFile(Scene* scene, Selection& selection, const std::filesystem::path& path);
+
+    /// @brief Records that @a scene was just loaded from @a path with @a music:
+    ///        its file, its music block, a clean history and the recent list.
+    ///        Every route that opens a scene file ends here.
+    void sceneOpened(Scene& scene, const std::filesystem::path& path,
+                     const MusicSceneSettings& music);
+
+    /// @brief Saves to the scene's own file, or asks for one when it has none.
+    void saveScene(Scene* scene);
+
+    /// @brief Saves as @a path (".scene" is added), which becomes the scene's file.
+    void saveSceneTo(Scene* scene, Selection& selection, std::filesystem::path path);
+
+    /// @brief The "Don't Save" button: runs the action that was waiting.
+    void discardUnsavedChanges(Scene* scene, Selection& selection);
+
+    /// @brief True while an autosave found at start awaits Recover / Discard.
+    ///        Until then nothing writes, moves or deletes it.
+    bool hasRecoveryOffer() const { return m_recoveryUnanswered; }
+
+    /// @brief The "Recover" button.
+    void recoverAutoSave(Scene* scene, Selection& selection);
+
+    /// @brief The "Discard" button.
+    void discardAutoSave();
+
+    /// @brief Quits after an installed update. The unsaved changes were dealt
+    ///        with before the download, so it does not ask again.
+    void quitForUpdate();
+
     /// @brief Marks the scene as modified (title bar shows *).
     void markDirty();
 
@@ -162,10 +208,11 @@ public:
     ///        side files (`<stem>.heightmap.*.r32`, `<stem>.splatmap.*.splat`).
     static void removeAutoSaveFiles(const std::filesystem::path& autoSavePath);
 
-    /// @brief Keeps an autosave that failed to recover, renamed to
-    ///        `<stem>.failed.scene` beside it (replacing an older one), since
-    ///        it may be the only copy of the unsaved work (3D_E-1107).
-    /// @return The kept file, or empty when the rename failed.
+    /// @brief Keeps an autosave that failed to recover, moved with its terrain
+    ///        side files into a `<stem>.failed` folder beside it (replacing an
+    ///        older one), since it may be the only copy of the unsaved work
+    ///        (3D_E-1107).
+    /// @return The kept scene file, or empty when the move failed.
     static std::filesystem::path keepFailedAutoSave(const std::filesystem::path& autoSavePath);
 
     /// @brief Gets the current scene file path (empty if untitled).
@@ -180,6 +227,19 @@ public:
     ///        wizard), or the next Save writes the new scene over the old file
     ///        (3D_E-1067).
     void clearSceneIdentity();
+
+    /// @brief What to tell the user about a finished scene load: that it
+    ///        failed, or that damaged parts were left out. Empty when it went
+    ///        well.
+    static std::string describeLoadProblem(const std::filesystem::path& path,
+                                           const SceneSerializerResult& result);
+
+    /// @brief Shows describeLoadProblem() in a dialog on the next frame, if
+    ///        there is anything to tell. Call it after every scene load.
+    void reportLoad(const std::filesystem::path& path, const SceneSerializerResult& result);
+
+    /// @brief True from reportLoad() until the dialog opens.
+    bool hasLoadProblemToShow() const { return m_showLoadProblem; }
 
     /// @brief Updates the GLFW window title to reflect scene name and dirty state.
     /// @param sceneName Scene name to display.
@@ -197,23 +257,32 @@ private:
         CALLBACK
     };
 
-    void newScene(Scene* scene, Selection& selection);
     void openScene();
     void openRecentScene(Scene* scene, Selection& selection);
-    void saveScene(Scene* scene);
     void saveSceneAs(Scene* scene);
     void handleUnsavedChanges(PendingAction action, Scene* scene, Selection& selection);
     void proceedWithPendingAction(Scene* scene, Selection& selection);
     void handleOpenResult(Scene* scene, Selection& selection);
     void handleSaveResult(Scene* scene, Selection& selection);
     void drawRecentFilesMenu(Scene* scene, Selection& selection);
-    void performAutoSave(const Scene& scene);
     void deleteAutoSave();
+    void waitForAutoSave();
+
+    /// Writes a snapshot over the autosave at @a autoSavePath, removing terrain
+    /// side files the scene no longer has.
+    static SceneSerializerResult writeAutoSaveSnapshot(
+        SceneSerializer::Snapshot& snapshot, const std::filesystem::path& autoSavePath);
+
+    /// The background half of performAutoSave(): the autosave, then the
+    /// sidecar naming the scene file it belongs to. Logs a failure.
+    static void writeAutoSaveFiles(SceneSerializer::Snapshot& snapshot,
+                                   const std::filesystem::path& autoSavePath,
+                                   const std::filesystem::path& scenePath);
     void drawRecoveryModal(Scene* scene, Selection& selection);
+    void drawLoadProblemModal();
 
     /// @brief Sets shouldQuit and removes this editor's autosave, so a quit
-    ///        on purpose is not offered as a crash next start. An autosave
-    ///        still waiting for its Recover / Discard answer is kept.
+    ///        on purpose is not offered as a crash next start.
     void quitNow();
 
     /// @brief Returns this editor's autosave file path (see AutoSaveSlot);
@@ -258,14 +327,19 @@ private:
     static constexpr float AUTO_SAVE_INTERVAL = 120.0f;
     std::chrono::steady_clock::time_point m_lastAutoSaveTime;
     AutoSaveSlot m_autoSaveSlot;
+    /// The autosave being written. Declared after the slot, so destruction
+    /// waits for the write before giving the slot to another editor.
+    std::future<void> m_autoSaveJob;
 
     // Window title last set, so an unchanged title is not sent every frame.
     std::string m_lastWindowTitle;
 
+    // The last scene load's problem, shown in a dialog
+    std::string m_loadProblem;
+    bool m_showLoadProblem = false;  ///< Open the dialog on the next frame.
+
     // Crash recovery
-    bool m_recoveryPending = false;
     bool m_recoveryUnanswered = false;  ///< An autosave found at start awaits Recover / Discard.
-    bool m_showRecoveryModal = false;
     std::string m_recoveryTimeText;  ///< Autosave timestamp, read once when the dialog opens.
 };
 

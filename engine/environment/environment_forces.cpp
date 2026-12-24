@@ -204,10 +204,12 @@ void EnvironmentForces::update(float deltaTime)
     updateGustState(deltaTime);
 
     // Cache flutter value (depends only on m_elapsed — constant for all queries this frame)
+    // TODO: revisit via Formula Workbench — hand-set flutter amplitudes and rates.
     m_cachedFlutter = 1.0f + 0.15f * std::sin(m_elapsed * 7.3f + 1.1f)
                           + 0.08f * std::sin(m_elapsed * 13.7f + 3.2f);
 
     // Accumulate/drain surface wetness based on precipitation
+    // TODO: revisit via Formula Workbench — hand-set 30 s wetting and 120 s drying times.
     if (m_weather.precipitation > 0.0f)
     {
         // Wetting rate: full precipitation saturates in ~30 seconds
@@ -258,6 +260,7 @@ glm::vec3 EnvironmentForces::getWindForce(const glm::vec3& worldPos,
 
     // Aerodynamic drag: F = 0.5 * Cd * rho * A * (v . n) * n
     // Using Cd=0.47 (sphere-like, general purpose) and air density from weather
+    // TODO: revisit via Formula Workbench — hand-set drag coefficient.
     return surfaceNormal * (0.5f * 0.47f * m_weather.airDensity * surfaceArea * vDotN);
 }
 

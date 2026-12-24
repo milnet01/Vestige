@@ -406,7 +406,7 @@ Six independent buses with persisted gain — Master, Music, Voice, SFX, Ambient
 
 **Subtitle apply-sink (Phase 10.7 Slice B):**
 
-`SubtitleApplySink` (in `engine/core/settings_apply.h`) routes Settings → `SubtitleQueue` configuration: scale preset (Small 1.0× / Medium 1.25× / Large 1.5× / XL 2.0×), background opacity, per-category styling. The audio subsystem produces the queue events; the UI subsystem renders them; the apply-sink configures the rendering — three separate concerns, single Settings vocabulary.
+`SubtitleApplySink` (in `engine/core/settings_apply.h`) routes Settings → `SubtitleQueue` configuration: the on/off switch, the size preset (Small 1.0× / Medium 1.25× / Large 1.5× / XL 2.0×) and the narrator caption style. The audio subsystem produces the queue events; the UI subsystem renders them; the apply-sink configures the rendering — three separate concerns, single Settings vocabulary.
 
 **HRTF policy (headphones-only, off by default for speakers):**
 

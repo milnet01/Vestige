@@ -40,6 +40,12 @@ struct ControlsSettingsPage
 ControlsSettingsPage buildControlsSettingsPage(UICanvas& canvas, const UITheme& theme,
                                                TextRenderer* text, SettingsEditor& editor);
 
+/// @brief Sets the options this page shows back to their defaults. Unlike
+///        `SettingsEditor::restoreControlsDefaults()` it leaves the key
+///        bindings alone, which this page neither shows nor can revert. A
+///        control added to the page is added here too.
+void restoreControlsPageDefaults(SettingsEditor& editor);
+
 /// @brief Every localisation key the page uses.
 std::vector<std::string_view> controlsSettingsPageKeys();
 

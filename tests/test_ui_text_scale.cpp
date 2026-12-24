@@ -68,19 +68,28 @@ Vestige::UITheme greenTextTheme(float scale)
     return theme.withScale(scale);
 }
 
+/// The renderers are shared by the whole suite: building the font atlas costs
+/// far more than any one test, and no test changes them.
 class UITextScaleTest : public GLTestFixture
 {
 protected:
-    void SetUp() override
+    static void SetUpTestSuite()
     {
-        GLTestFixture::SetUp();
-        if (IsSkipped())
+        if (!Vestige::Test::GLTestEnvironment::wasInitialized())
         {
-            return;
+            return;  // every test skips itself
         }
-        ASSERT_TRUE(m_batch.initialize(std::string(VESTIGE_FONT_DIR) + "/.."));
-        ASSERT_TRUE(m_text.initialize(std::string(VESTIGE_FONT_DIR) + "/inter_tight.ttf",
-                                      std::string(VESTIGE_FONT_DIR) + "/..", 48));
+        s_batch = std::make_unique<Vestige::SpriteBatchRenderer>();
+        s_text = std::make_unique<Vestige::TextRenderer>();
+        ASSERT_TRUE(s_batch->initialize(std::string(VESTIGE_FONT_DIR) + "/.."));
+        ASSERT_TRUE(s_text->initialize(std::string(VESTIGE_FONT_DIR) + "/inter_tight.ttf",
+                                       std::string(VESTIGE_FONT_DIR) + "/..", 48));
+    }
+
+    static void TearDownTestSuite()
+    {
+        s_text.reset();
+        s_batch.reset();
     }
 
     /// Draws @a element alone and returns where its green text landed.
@@ -102,8 +111,8 @@ protected:
         glClear(GL_COLOR_BUFFER_BIT);
         {
             Vestige::Test::ScopedLeakCheckDisable noLeakTracking;  // llvmpipe JIT
-            const Vestige::UIOverlayGlState overlay;
-            Vestige::renderUICanvasLayers({&canvas}, m_batch, &m_text, W, H);
+            const Vestige::UIOverlayGlState overlay(W, H);
+            Vestige::renderUICanvasLayers({&canvas}, *s_batch, s_text.get(), W, H);
         }
 
         std::vector<unsigned char> px(static_cast<std::size_t>(W * H * 4));
@@ -139,7 +148,7 @@ protected:
         b->size = {width, theme.buttonHeight};
         b->label = label;
         b->theme = &theme;
-        b->textRenderer = &m_text;
+        b->textRenderer = s_text.get();
         return b;
     }
 
@@ -152,7 +161,7 @@ protected:
         d->options.push_back({"only", label});
         d->selectedIndex = 0;
         d->theme = &theme;
-        d->textRenderer = &m_text;
+        d->textRenderer = s_text.get();
         return d;
     }
 
@@ -160,8 +169,8 @@ protected:
     const std::string kCaps = "HEMI";
     const std::string kLong = "HEMI HEMI HEMI HEMI HEMI HEMI HEMI HEMI HEMI HEMI";
 
-    Vestige::SpriteBatchRenderer m_batch;
-    Vestige::TextRenderer m_text;
+    static inline std::unique_ptr<Vestige::SpriteBatchRenderer> s_batch;
+    static inline std::unique_ptr<Vestige::TextRenderer> s_text;
 };
 
 /// The text is twice as tall at 2x as at 1x, to within a pixel of rounding
@@ -199,7 +208,7 @@ TEST_F(UITextScaleTest, CheckboxLabelGrowsWithTheInterfaceScale)
         c->size = {24.0f, 20.0f};
         c->label = kCaps;
         c->theme = &theme;
-        c->textRenderer = &m_text;
+        c->textRenderer = s_text.get();
         return c;
     };
     const Vestige::UITheme x1 = greenTextTheme(1.0f);
@@ -217,7 +226,7 @@ TEST_F(UITextScaleTest, KeybindRowTextGrowsWithTheInterfaceScale)
         r->label = kCaps;
         r->keyText = "H";
         r->theme = &theme;
-        r->textRenderer = &m_text;
+        r->textRenderer = s_text.get();
         return r;
     };
     const Vestige::UITheme x1 = greenTextTheme(1.0f);
@@ -229,14 +238,14 @@ TEST_F(UITextScaleTest, KeybindRowTextGrowsWithTheInterfaceScale)
 
 TEST_F(UITextScaleTest, SliderValueGrowsWithTheInterfaceScale)
 {
-    const auto slider = [this](const Vestige::UITheme& theme)
+    const auto slider = [](const Vestige::UITheme& theme)
     {
         auto s = std::make_unique<Vestige::UISlider>();
         s->position = {kLeft, kTop};
         s->size = {600.0f, theme.sliderHeight};
         s->formatter = [](float) { return std::string("HEMI"); };
         s->theme = &theme;
-        s->textRenderer = &m_text;
+        s->textRenderer = s_text.get();
         return s;
     };
     // The value readout is secondary text: make that the green one.
@@ -250,7 +259,8 @@ TEST_F(UITextScaleTest, SliderValueGrowsWithTheInterfaceScale)
     expectDoubled(draw(slider(x1)), draw(slider(x2)), "slider value");
 }
 
-TEST_F(UITextScaleTest, DropdownListRowsGrowWithTheInterfaceScale)
+// No drawing in this one: only where the rows of the open list are.
+TEST(UITextScaleLayout, DropdownListRowsGrowWithTheInterfaceScale)
 {
     // 60 px below the top of the open list is inside the second row at 1x
     // and, with rows twice as tall, inside the first at 2x.
@@ -259,9 +269,11 @@ TEST_F(UITextScaleTest, DropdownListRowsGrowWithTheInterfaceScale)
     const auto rowUnder = [&](float scale)
     {
         const Vestige::UITheme theme = greenTextTheme(scale);
-        auto d = dropdown(theme, kCaps, 600.0f);
-        d->options.push_back({"second", kCaps});
-        return d->optionAt({20.0f, d->size.y + gapBelowBox + intoList});
+        Vestige::UIDropdown d;
+        d.size = {600.0f, theme.dropdownHeight};
+        d.options = {{"first", "HEMI"}, {"second", "HEMI"}};
+        d.theme = &theme;
+        return d.optionAt({20.0f, d.size.y + gapBelowBox + intoList});
     };
     EXPECT_EQ(rowUnder(1.0f), 1);
     EXPECT_EQ(rowUnder(2.0f), 0);
@@ -287,7 +299,7 @@ TEST_F(UITextScaleTest, DropdownTextTooWideForItsBoxIsDrawnSmaller)
     EXPECT_LE(static_cast<float>(text.right), kLeft + width);
 }
 
-TEST_F(UITextScaleTest, SettingsRowLabelsGrowWithTheInterfaceScale)
+TEST(UITextScaleLayout, SettingsRowLabelsGrowWithTheInterfaceScale)
 {
     const char* const keys[] = {"HEMI"};
     const auto labelScale = [&keys](float scale)
@@ -308,12 +320,12 @@ TEST_F(UITextScaleTest, SettingsRowLabelTooWideForItsColumnIsDrawnSmaller)
     const char* const keys[] = {"HEMI", kLong.c_str()};
     const Vestige::UITheme theme = Vestige::UITheme::defaultTheme().withScale(2.0f);
     Vestige::UIPanel root;
-    addRowLabels(root, keys, 2, theme, &m_text);
+    addRowLabels(root, keys, 2, theme, s_text.get());
 
     const auto* fits = dynamic_cast<const Vestige::UILabel*>(root.getChildAt(0));
     const auto* wide = dynamic_cast<const Vestige::UILabel*>(root.getChildAt(1));
     ASSERT_NE(fits, nullptr);
     ASSERT_NE(wide, nullptr);
     EXPECT_LT(wide->scale, fits->scale) << "only the label that does not fit shrinks";
-    EXPECT_LE(wide->position.x + m_text.measureTextWidth(wide->text) * wide->scale, kControlX);
+    EXPECT_LE(wide->position.x + s_text->measureTextWidth(wide->text) * wide->scale, kControlX);
 }

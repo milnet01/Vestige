@@ -145,4 +145,68 @@ bool isGreek(uint32_t cp)
            (cp >= 0x1F00u && cp <= 0x1FFFu);    // Greek Extended (polytonic)
 }
 
+bool isZeroWidthMark(uint32_t cp)
+{
+    struct Range
+    {
+        uint32_t first;
+        uint32_t last;
+    };
+    // The gaps in the Hebrew rows are punctuation that takes room of its own.
+    static constexpr Range kRanges[] = {
+        {0x0300u, 0x036Fu},  // combining accents (decomposed Greek, Latin)
+        {0x0483u, 0x0489u},  // Cyrillic combining marks
+        {0x0591u, 0x05BDu},  // Hebrew cantillation and vowel points
+        {0x05BFu, 0x05BFu},
+        {0x05C1u, 0x05C2u},
+        {0x05C4u, 0x05C5u},
+        {0x05C7u, 0x05C7u},
+        {0x064Bu, 0x065Fu},  // Arabic vowel marks
+        {0x0670u, 0x0670u},
+        {0x1AB0u, 0x1AFFu},  // combining marks, extended
+        {0x1DC0u, 0x1DFFu},  // combining marks, supplement
+        {0x200Bu, 0x200Fu},  // zero-width space, joiners, direction marks
+        {0x202Au, 0x202Eu},  // direction embeddings and overrides
+        {0x2060u, 0x2069u},  // word joiner, invisible operators, isolates
+        {0x20D0u, 0x20FFu},  // combining marks for symbols
+        {0xFB1Eu, 0xFB1Eu},  // Hebrew point varika
+        {0xFE00u, 0xFE0Fu},  // variation selectors
+        {0xFE20u, 0xFE2Fu},  // combining half marks
+        {0xFEFFu, 0xFEFFu},  // byte-order mark
+    };
+    for (const Range& range : kRanges)
+    {
+        if (cp >= range.first && cp <= range.last)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+size_t letterEnd(std::string_view s, size_t pos)
+{
+    size_t end = pos + static_cast<size_t>(decodeAt(s, pos).bytesRead);
+    while (end < s.size())
+    {
+        const DecodeResult next = decodeAt(s, end);
+        if (!isZeroWidthMark(next.codepoint))
+        {
+            break;
+        }
+        end += static_cast<size_t>(next.bytesRead);
+    }
+    return end;
+}
+
+size_t letterCount(std::string_view s)
+{
+    size_t count = 0;
+    for (size_t pos = 0; pos < s.size(); pos = letterEnd(s, pos))
+    {
+        ++count;
+    }
+    return count;
+}
+
 } // namespace Vestige::utf8

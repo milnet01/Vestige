@@ -51,10 +51,15 @@ struct GraphicsSettingsPage
 GraphicsSettingsPage buildGraphicsSettingsPage(UICanvas& canvas, const UITheme& theme,
                                                TextRenderer* text, SettingsEditor& editor);
 
-/// @brief Registers the Settings builder and connects `onModalPopped` and
-///        `onRootScreenChanged`: when the Settings modal closes, by a pop or
-///        by a root-screen change, with unsaved changes, `editor.revert()`. The engine
+/// @brief Registers the Settings builder and connects `onModalPushed`,
+///        `onModalPopped` and `onRootScreenChanged`: when the Settings modal
+///        closes, by a pop or by a root-screen change, the edits made in it
+///        and not applied are dropped. Edits already pending when it opened,
+///        such as the in-editor settings panel's, stay pending. The engine
 ///        and the tests both call this, so they run the same wiring.
+///
+/// An Apply that cannot write @a settingsPath leaves the changes unsaved, logs
+/// a warning, and the footer says the save failed.
 ///
 /// The builder adds the chrome with a working footer and a sidebar of
 /// Display, Audio, Controls and Accessibility (3D_E-0759), then each page in

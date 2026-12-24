@@ -45,4 +45,24 @@ bool isHebrew(uint32_t cp);
 ///        Extended (U+1F00..U+1FFF) — polytonic glyphs live in the latter.
 bool isGreek(uint32_t cp);
 
+/// @brief True iff @p cp takes no room of its own on screen: an accent or
+///        vowel point drawn on the letter before it (Hebrew points, Greek and
+///        Latin accents written as separate characters, variation selectors),
+///        or an invisible joiner or direction mark.
+///
+/// Covers the scripts the engine ships fonts for plus the general combining
+/// blocks. It is not the full Unicode grapheme-cluster table.
+bool isZeroWidthMark(uint32_t cp);
+
+/// @brief Byte offset just past the displayed letter that starts at @p pos:
+///        one codepoint and every zero-width mark after it. An invalid byte
+///        counts as a letter of its own.
+/// @pre pos < s.size().
+size_t letterEnd(std::string_view s, size_t pos);
+
+/// @brief How many letters a reader sees in @p s, marks not counted. This is
+///        the length to use for a reading limit; `s.size()` counts bytes, and a
+///        Greek or Hebrew letter is two or more of them.
+size_t letterCount(std::string_view s);
+
 } // namespace Vestige::utf8

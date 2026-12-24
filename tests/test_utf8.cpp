@@ -133,6 +133,26 @@ TEST(Utf8Encode, ClampsInvalidCodepoints)
     EXPECT_EQ(utf8::decodeAt(out, 0).codepoint, 0xFFFDu);
 }
 
+// Letters as a reader counts them: accents and points belong to the letter
+// before them, and a broken byte is one letter.
+TEST(Utf8Letters, CountsWhatIsDisplayed)
+{
+    EXPECT_EQ(utf8::letterCount(""), 0u);
+    EXPECT_EQ(utf8::letterCount("abc"), 3u);
+    EXPECT_EQ(utf8::letterCount("\xCE\xB1\xCE\xB2"), 2u);              // two Greek letters
+    EXPECT_EQ(utf8::letterCount("\xD7\x91\xD6\xBC\xD6\xB0"), 1u);      // beth with two points
+    EXPECT_EQ(utf8::letterCount("e\xCC\x81x"), 2u);                     // e + accent, x
+    EXPECT_EQ(utf8::letterCount("\xD7\x90\xD6\xBE\xD7\x91"), 3u);      // the maqaf takes room
+    EXPECT_EQ(utf8::letterCount("\x80" "a\xCE"), 3u);                   // broken bytes
+}
+
+TEST(Utf8Letters, LetterEndTakesTheMarksWithTheLetter)
+{
+    const std::string s = "e\xCC\x81x";
+    EXPECT_EQ(utf8::letterEnd(s, 0), 3u);
+    EXPECT_EQ(utf8::letterEnd(s, 3), 4u);
+}
+
 // Script classification used by the FontStack routing + RTL detection.
 TEST(Utf8Classify, HebrewAndGreek)
 {

@@ -9,6 +9,7 @@
 #include "environment/terrain_material_blend.h"
 #include "core/logger.h"
 #include "utils/atomic_write.h"
+#include "utils/json_number.h"
 #include "utils/stream_read.h"
 
 #include <nlohmann/json.hpp>
@@ -17,6 +18,8 @@
 #include <cmath>
 #include <fstream>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 
 namespace Vestige
 {
@@ -30,6 +33,13 @@ Terrain::~Terrain()
 
 bool Terrain::initialize(const TerrainConfig& config)
 {
+    const std::string problem = configProblem(config);
+    if (!problem.empty())
+    {
+        Logger::error("Terrain: " + problem);
+        return false;
+    }
+
     if (m_initialized)
     {
         shutdown();
@@ -37,13 +47,6 @@ bool Terrain::initialize(const TerrainConfig& config)
 
     m_config = config;
     ++m_heightRevision;  // A new (or resized) heightmap.
-
-    // Validate dimensions (should be power-of-two + 1)
-    if (m_config.width < 3 || m_config.depth < 3)
-    {
-        Logger::error("Terrain: width and depth must be >= 3");
-        return false;
-    }
 
     // Grid resolution must be odd so boundary vertices (index 0 and index res-1)
     // are both even-indexed "anchor" vertices in the CDLOD morph scheme.
@@ -122,56 +125,45 @@ void Terrain::shutdown()
 // Height queries
 // ---------------------------------------------------------------------------
 
-float Terrain::getHeight(float worldX, float worldZ) const
+Terrain::TexelCell Terrain::texelCellAt(float worldX, float worldZ) const
 {
     float tx = 0.0f;
     float tz = 0.0f;
     worldToTexel(worldX, worldZ, tx, tz);
 
-    int ix = static_cast<int>(std::floor(tx));
-    int iz = static_cast<int>(std::floor(tz));
-    float fx = tx - static_cast<float>(ix);
-    float fz = tz - static_cast<float>(iz);
+    // Clamp the position before splitting it into a cell and a fraction: a
+    // point off the map then reads the edge texel, and one on the last row or
+    // column reads that row or column (as fraction 1 of the last cell).
+    tx = std::clamp(tx, 0.0f, static_cast<float>(m_config.width - 1));
+    tz = std::clamp(tz, 0.0f, static_cast<float>(m_config.depth - 1));
 
-    ix = std::clamp(ix, 0, m_config.width - 2);
-    iz = std::clamp(iz, 0, m_config.depth - 2);
+    const int ix = std::min(static_cast<int>(tx), m_config.width - 2);
+    const int iz = std::min(static_cast<int>(tz), m_config.depth - 2);
 
-    int w = m_config.width;
-    float h00 = m_heightData[static_cast<size_t>(iz * w + ix)];
-    float h10 = m_heightData[static_cast<size_t>(iz * w + ix + 1)];
-    float h01 = m_heightData[static_cast<size_t>((iz + 1) * w + ix)];
-    float h11 = m_heightData[static_cast<size_t>((iz + 1) * w + ix + 1)];
+    TexelCell cell;
+    cell.i00 = static_cast<size_t>(iz * m_config.width + ix);
+    cell.i10 = cell.i00 + 1;
+    cell.i01 = cell.i00 + static_cast<size_t>(m_config.width);
+    cell.i11 = cell.i01 + 1;
+    cell.fx = tx - static_cast<float>(ix);
+    cell.fz = tz - static_cast<float>(iz);
+    return cell;
+}
 
-    float h0 = h00 * (1.0f - fx) + h10 * fx;
-    float h1 = h01 * (1.0f - fx) + h11 * fx;
-    float h = h0 * (1.0f - fz) + h1 * fz;
-
-    return h * m_config.heightScale;
+float Terrain::getHeight(float worldX, float worldZ) const
+{
+    const TexelCell c = texelCellAt(worldX, worldZ);
+    float h0 = m_heightData[c.i00] * (1.0f - c.fx) + m_heightData[c.i10] * c.fx;
+    float h1 = m_heightData[c.i01] * (1.0f - c.fx) + m_heightData[c.i11] * c.fx;
+    return (h0 * (1.0f - c.fz) + h1 * c.fz) * m_config.heightScale;
 }
 
 glm::vec3 Terrain::getNormal(float worldX, float worldZ) const
 {
-    float tx = 0.0f;
-    float tz = 0.0f;
-    worldToTexel(worldX, worldZ, tx, tz);
-
-    int ix = static_cast<int>(std::floor(tx));
-    int iz = static_cast<int>(std::floor(tz));
-    float fx = tx - static_cast<float>(ix);
-    float fz = tz - static_cast<float>(iz);
-
-    ix = std::clamp(ix, 0, m_config.width - 2);
-    iz = std::clamp(iz, 0, m_config.depth - 2);
-
-    int w = m_config.width;
-    const auto& n00 = m_normalData[static_cast<size_t>(iz * w + ix)];
-    const auto& n10 = m_normalData[static_cast<size_t>(iz * w + ix + 1)];
-    const auto& n01 = m_normalData[static_cast<size_t>((iz + 1) * w + ix)];
-    const auto& n11 = m_normalData[static_cast<size_t>((iz + 1) * w + ix + 1)];
-
-    glm::vec3 n0 = n00 * (1.0f - fx) + n10 * fx;
-    glm::vec3 n1 = n01 * (1.0f - fx) + n11 * fx;
-    return glm::normalize(n0 * (1.0f - fz) + n1 * fz);
+    const TexelCell c = texelCellAt(worldX, worldZ);
+    glm::vec3 n0 = m_normalData[c.i00] * (1.0f - c.fx) + m_normalData[c.i10] * c.fx;
+    glm::vec3 n1 = m_normalData[c.i01] * (1.0f - c.fx) + m_normalData[c.i11] * c.fx;
+    return glm::normalize(n0 * (1.0f - c.fz) + n1 * c.fz);
 }
 
 float Terrain::getRawHeight(int x, int z) const
@@ -218,19 +210,58 @@ void Terrain::buildQuadtree()
 
 int Terrain::buildNode(float cx, float cz, float halfSize, int lodLevel)
 {
-    // Determine min/max height in this node's region
-    float worldMinX = cx - halfSize;
-    float worldMaxX = cx + halfSize;
-    float worldMinZ = cz - halfSize;
-    float worldMaxZ = cz + halfSize;
+    CDLODNode node{};
+    node.center = glm::vec2(cx, cz);
+    node.size = halfSize;
+    node.lodLevel = lodLevel;
 
-    // Convert to texel range
+    // Children only when the node is large enough to benefit from subdivision
+    // (at least a few texels across).
+    const float texelsAcross = (halfSize * 2.0f) / m_config.spacingX;
+    const bool subdivide = lodLevel > 0
+        && texelsAcross > static_cast<float>(m_config.gridResolution);
+
+    // Reserve this node's slot before its children take theirs.
+    const int nodeIdx = static_cast<int>(m_nodes.size());
+    m_nodes.push_back(node);
+
+    if (subdivide)
+    {
+        const float childHalf = halfSize * 0.5f;
+        node.children[0] = buildNode(cx - childHalf, cz - childHalf, childHalf, lodLevel - 1);
+        node.children[1] = buildNode(cx + childHalf, cz - childHalf, childHalf, lodLevel - 1);
+        node.children[2] = buildNode(cx - childHalf, cz + childHalf, childHalf, lodLevel - 1);
+        node.children[3] = buildNode(cx + childHalf, cz + childHalf, childHalf, lodLevel - 1);
+
+        // The children cover this node, so their ranges give its range without
+        // reading the same texels again.
+        node.minHeight = std::numeric_limits<float>::max();
+        node.maxHeight = std::numeric_limits<float>::lowest();
+        for (const int child : node.children)
+        {
+            const CDLODNode& c = m_nodes[static_cast<size_t>(child)];
+            node.minHeight = std::min(node.minHeight, c.minHeight);
+            node.maxHeight = std::max(node.maxHeight, c.maxHeight);
+        }
+    }
+    else
+    {
+        scanNodeHeights(node);
+    }
+
+    m_nodes[static_cast<size_t>(nodeIdx)] = node;
+    return nodeIdx;
+}
+
+void Terrain::scanNodeHeights(CDLODNode& node) const
+{
+    // Convert the node's world extent to a texel range
     float txMin = 0.0f;
     float tzMin = 0.0f;
     float txMax = 0.0f;
     float tzMax = 0.0f;
-    worldToTexel(worldMinX, worldMinZ, txMin, tzMin);
-    worldToTexel(worldMaxX, worldMaxZ, txMax, tzMax);
+    worldToTexel(node.center.x - node.size, node.center.y - node.size, txMin, tzMin);
+    worldToTexel(node.center.x + node.size, node.center.y + node.size, txMax, tzMax);
 
     int ixMin = std::clamp(static_cast<int>(std::floor(txMin)), 0, m_config.width - 1);
     int izMin = std::clamp(static_cast<int>(std::floor(tzMin)), 0, m_config.depth - 1);
@@ -252,40 +283,8 @@ int Terrain::buildNode(float cx, float cz, float halfSize, int lodLevel)
     }
 
     // Scale to world units
-    minH *= m_config.heightScale;
-    maxH *= m_config.heightScale;
-
-    CDLODNode node;
-    node.center = glm::vec2(cx, cz);
-    node.size = halfSize;
-    node.minHeight = minH;
-    node.maxHeight = maxH;
-    node.lodLevel = lodLevel;
-
-    int nodeIdx = static_cast<int>(m_nodes.size());
-    m_nodes.push_back(node);
-
-    // Recurse into children if not at finest level
-    if (lodLevel > 0)
-    {
-        float childHalf = halfSize * 0.5f;
-        // Only create children if the node is large enough to benefit from subdivision
-        // (at least a few texels across)
-        float texelsAcross = (halfSize * 2.0f) / m_config.spacingX;
-        if (texelsAcross > static_cast<float>(m_config.gridResolution))
-        {
-            m_nodes[static_cast<size_t>(nodeIdx)].children[0] =
-                buildNode(cx - childHalf, cz - childHalf, childHalf, lodLevel - 1);
-            m_nodes[static_cast<size_t>(nodeIdx)].children[1] =
-                buildNode(cx + childHalf, cz - childHalf, childHalf, lodLevel - 1);
-            m_nodes[static_cast<size_t>(nodeIdx)].children[2] =
-                buildNode(cx - childHalf, cz + childHalf, childHalf, lodLevel - 1);
-            m_nodes[static_cast<size_t>(nodeIdx)].children[3] =
-                buildNode(cx + childHalf, cz + childHalf, childHalf, lodLevel - 1);
-        }
-    }
-
-    return nodeIdx;
+    node.minHeight = minH * m_config.heightScale;
+    node.maxHeight = maxH * m_config.heightScale;
 }
 
 void Terrain::selectNodes(const Camera& camera, float aspectRatio,
@@ -399,62 +398,24 @@ void Terrain::createGpuTextures()
     int w = m_config.width;
     int d = m_config.depth;
 
-    // Heightmap: R32F (DSA)
-    glCreateTextures(GL_TEXTURE_2D, 1, &m_heightmapTex);
-    glTextureStorage2D(m_heightmapTex, 1, GL_R32F, w, d);
-    glTextureSubImage2D(m_heightmapTex, 0, 0, 0, w, d,
-                        GL_RED, GL_FLOAT, m_heightData.data());
-    glTextureParameteri(m_heightmapTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTextureParameteri(m_heightmapTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTextureParameteri(m_heightmapTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTextureParameteri(m_heightmapTex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-    // Normal map: RGB16 (encoded as n * 0.5 + 0.5). 8-bit gave only ~6 codes
-    // across a gentle slope's near-vertical normal → banded ("contour") shading
-    // on flat terrain; 16-bit removes it. Round (+0.5) rather than truncate.
-    std::vector<uint16_t> normalWords(static_cast<size_t>(w * d * 3));
-    for (size_t i = 0; i < m_normalData.size(); ++i)
+    const auto createTexture = [w, d](GLuint& tex, GLenum internalFormat)
     {
-        const auto& n = m_normalData[i];
-        normalWords[i * 3 + 0] = static_cast<uint16_t>((n.x * 0.5f + 0.5f) * 65535.0f + 0.5f);
-        normalWords[i * 3 + 1] = static_cast<uint16_t>((n.y * 0.5f + 0.5f) * 65535.0f + 0.5f);
-        normalWords[i * 3 + 2] = static_cast<uint16_t>((n.z * 0.5f + 0.5f) * 65535.0f + 0.5f);
-    }
+        glCreateTextures(GL_TEXTURE_2D, 1, &tex);
+        glTextureStorage2D(tex, 1, internalFormat, w, d);
+        glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTextureParameteri(tex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTextureParameteri(tex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    };
+    createTexture(m_heightmapTex, GL_R32F);
+    // 16-bit normals: 8-bit gave only ~6 codes across a gentle slope's
+    // near-vertical normal → banded ("contour") shading on flat terrain.
+    createTexture(m_normalMapTex, GL_RGB16);
+    createTexture(m_splatmapTex, GL_RGBA8);
 
-    glCreateTextures(GL_TEXTURE_2D, 1, &m_normalMapTex);
-    glTextureStorage2D(m_normalMapTex, 1, GL_RGB16, w, d);
-    // RGB rows are 3 components wide, so at odd widths the row length is not a
-    // multiple of the default 4-byte unpack alignment — GL then misreads each
-    // row start and shears the normals into diagonal bands. Upload tightly
-    // packed (alignment 1), then restore the default.
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTextureSubImage2D(m_normalMapTex, 0, 0, 0, w, d,
-                        GL_RGB, GL_UNSIGNED_SHORT, normalWords.data());
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glTextureParameteri(m_normalMapTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTextureParameteri(m_normalMapTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTextureParameteri(m_normalMapTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTextureParameteri(m_normalMapTex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-    // Splatmap: RGBA8
-    std::vector<uint8_t> splatBytes(static_cast<size_t>(w * d * 4));
-    for (size_t i = 0; i < m_splatData.size(); ++i)
-    {
-        const auto& s = m_splatData[i];
-        splatBytes[i * 4 + 0] = static_cast<uint8_t>(s.r * 255.0f);
-        splatBytes[i * 4 + 1] = static_cast<uint8_t>(s.g * 255.0f);
-        splatBytes[i * 4 + 2] = static_cast<uint8_t>(s.b * 255.0f);
-        splatBytes[i * 4 + 3] = static_cast<uint8_t>(s.a * 255.0f);
-    }
-
-    glCreateTextures(GL_TEXTURE_2D, 1, &m_splatmapTex);
-    glTextureStorage2D(m_splatmapTex, 1, GL_RGBA8, w, d);
-    glTextureSubImage2D(m_splatmapTex, 0, 0, 0, w, d,
-                        GL_RGBA, GL_UNSIGNED_BYTE, splatBytes.data());
-    glTextureParameteri(m_splatmapTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTextureParameteri(m_splatmapTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTextureParameteri(m_splatmapTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTextureParameteri(m_splatmapTex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    uploadHeightRegion(0, 0, w, d);
+    uploadNormalRegion(0, 0, w, d);
+    updateSplatmapRegion(0, 0, w, d);
 }
 
 // ---------------------------------------------------------------------------
@@ -463,7 +424,12 @@ void Terrain::createGpuTextures()
 
 void Terrain::updateHeightmapRegion(int x, int z, int w, int h)
 {
-    ++m_heightRevision;  // Before the GL check: the CPU heights changed either way.
+    ++m_heightRevision;  // The CPU heights changed, whether or not a texture exists.
+    uploadHeightRegion(x, z, w, h);
+}
+
+void Terrain::uploadHeightRegion(int x, int z, int w, int h)
+{
     if (!m_heightmapTex) return;
 
     // Extract the sub-rectangle from the CPU data
@@ -501,27 +467,32 @@ void Terrain::updateNormalMapRegion(int x, int z, int w, int h)
         }
     }
 
-    // Upload the updated region
-    int uploadW = x1 - x0 + 1;
-    int uploadH = z1 - z0 + 1;
-    std::vector<uint16_t> normalWords(static_cast<size_t>(uploadW * uploadH * 3));
-    for (int rz = 0; rz < uploadH; ++rz)
+    uploadNormalRegion(x0, z0, x1 - x0 + 1, z1 - z0 + 1);
+}
+
+void Terrain::uploadNormalRegion(int x, int z, int w, int h)
+{
+    // Encoded as n * 0.5 + 0.5, rounded (+0.5) rather than truncated.
+    std::vector<uint16_t> normalWords(static_cast<size_t>(w * h * 3));
+    for (int rz = 0; rz < h; ++rz)
     {
-        for (int rx = 0; rx < uploadW; ++rx)
+        for (int rx = 0; rx < w; ++rx)
         {
-            int srcIdx = (z0 + rz) * m_config.width + (x0 + rx);
+            int srcIdx = (z + rz) * m_config.width + (x + rx);
             const auto& n = m_normalData[static_cast<size_t>(srcIdx)];
-            size_t dstIdx = static_cast<size_t>(rz * uploadW + rx) * 3;
+            size_t dstIdx = static_cast<size_t>(rz * w + rx) * 3;
             normalWords[dstIdx + 0] = static_cast<uint16_t>((n.x * 0.5f + 0.5f) * 65535.0f + 0.5f);
             normalWords[dstIdx + 1] = static_cast<uint16_t>((n.y * 0.5f + 0.5f) * 65535.0f + 0.5f);
             normalWords[dstIdx + 2] = static_cast<uint16_t>((n.z * 0.5f + 0.5f) * 65535.0f + 0.5f);
         }
     }
 
-    // Tight packing — RGB rows aren't 4-byte aligned at odd widths (see
-    // initializeGpuResources); default alignment shears the normals diagonally.
+    // RGB rows are 3 components wide, so at odd widths the row length is not a
+    // multiple of the default 4-byte unpack alignment — GL then misreads each
+    // row start and shears the normals into diagonal bands. Upload tightly
+    // packed (alignment 1), then restore the default.
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTextureSubImage2D(m_normalMapTex, 0, x0, z0, uploadW, uploadH,
+    glTextureSubImage2D(m_normalMapTex, 0, x, z, w, h,
                         GL_RGB, GL_UNSIGNED_SHORT, normalWords.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 }
@@ -693,23 +664,8 @@ nlohmann::json Terrain::serializeSettings() const
     return j;
 }
 
-bool Terrain::validateJsonConfig(const nlohmann::json& j)
+std::string Terrain::configProblem(const TerrainConfig& config)
 {
-    TerrainConfig config;
-
-    try
-    {
-        config.width = j.value("width", config.width);
-        config.depth = j.value("depth", config.depth);
-        config.gridResolution = j.value("gridResolution", config.gridResolution);
-        config.maxLodLevels = j.value("maxLodLevels", config.maxLodLevels);
-    }
-    catch (const nlohmann::json::exception& e)
-    {
-        Logger::error("Terrain: failed to deserialize settings: " + std::string(e.what()));
-        return false;
-    }
-
     // Phase 10.9 Slice 5 D8: hard caps on attacker-controllable JSON inputs.
     // `width * depth * sizeof(float)` on uncapped JSON requests up to ~320 GB
     // of heap when paired with width=depth=2^17 — instant OOM kill. The caps
@@ -721,71 +677,166 @@ bool Terrain::validateJsonConfig(const nlohmann::json& j)
     constexpr int kMinGridResolution = 3;
     constexpr int kMaxLodLevels = 10;         // 1024x reduction at deepest LOD
     constexpr int kMinLodLevels = 1;
+    // raycast() steps one texel at a time and worldToTexel() divides by the
+    // spacing, so a tiny, zero or negative spacing never ends or gives infinity.
+    constexpr float kMinSpacing = 0.01f;
 
-    if (config.width < kMinDimension || config.width > kMaxDimension
-        || config.depth < kMinDimension || config.depth > kMaxDimension)
+    const auto outOfRange = [](const char* name, auto value, auto low, auto high)
     {
-        Logger::error("Terrain: width/depth out of range ["
-            + std::to_string(kMinDimension) + ", "
-            + std::to_string(kMaxDimension) + "]: width="
-            + std::to_string(config.width) + " depth="
-            + std::to_string(config.depth));
-        return false;
+        return std::string(name) + " is " + std::to_string(value) + ", outside ["
+             + std::to_string(low) + ", " + std::to_string(high) + "]";
+    };
+
+    for (const auto& [name, value] : {std::pair{"width", config.width},
+                                      std::pair{"depth", config.depth}})
+    {
+        if (value < kMinDimension || value > kMaxDimension)
+        {
+            return outOfRange(name, value, kMinDimension, kMaxDimension);
+        }
     }
     if (config.gridResolution < kMinGridResolution
         || config.gridResolution > kMaxGridResolution)
     {
-        Logger::error("Terrain: gridResolution out of range ["
-            + std::to_string(kMinGridResolution) + ", "
-            + std::to_string(kMaxGridResolution) + "]: "
-            + std::to_string(config.gridResolution));
-        return false;
+        return outOfRange("gridResolution", config.gridResolution,
+                          kMinGridResolution, kMaxGridResolution);
     }
     if (config.maxLodLevels < kMinLodLevels || config.maxLodLevels > kMaxLodLevels)
     {
-        Logger::error("Terrain: maxLodLevels out of range ["
-            + std::to_string(kMinLodLevels) + ", "
-            + std::to_string(kMaxLodLevels) + "]: "
-            + std::to_string(config.maxLodLevels));
-        return false;
+        return outOfRange("maxLodLevels", config.maxLodLevels, kMinLodLevels, kMaxLodLevels);
     }
 
-    return true;
+    // The world position of the far edge, which overflows when the spacing or
+    // the origin is absurdly large.
+    const float farX = config.origin.x + static_cast<float>(config.width - 1) * config.spacingX;
+    const float farZ = config.origin.z + static_cast<float>(config.depth - 1) * config.spacingZ;
+    if (!(config.spacingX >= kMinSpacing) || !(config.spacingZ >= kMinSpacing)
+        || !std::isfinite(farX) || !std::isfinite(farZ))
+    {
+        return "spacing is " + std::to_string(config.spacingX) + " by "
+             + std::to_string(config.spacingZ) + "; it must be at least "
+             + std::to_string(kMinSpacing) + " and the terrain's size finite";
+    }
+    if (!std::isfinite(config.heightScale))
+    {
+        return "heightScale is not a finite number";
+    }
+    if (!std::isfinite(config.baseLodDistance) || config.baseLodDistance <= 0.0f)
+    {
+        return "baseLodDistance is " + std::to_string(config.baseLodDistance)
+             + "; it must be above 0";
+    }
+    return {};
+}
+
+namespace
+{
+
+/// Reads a scene file's terrain settings; an absent one keeps its default.
+/// Returns what is wrong with them, or an empty string.
+std::string readTerrainConfig(const nlohmann::json& j, TerrainConfig& config)
+{
+    if (!j.is_object())
+    {
+        return "the settings are not a table of values";
+    }
+
+    std::string problem;
+    const auto read = [&j, &problem](const char* key, auto& out)
+    {
+        const auto it = j.find(key);
+        if (it == j.end() || !problem.empty())
+        {
+            return;
+        }
+        bool ok = false;
+        if constexpr (std::is_same_v<std::decay_t<decltype(out)>, float>)
+        {
+            ok = JsonNumber::toFloat(*it, out);
+        }
+        else
+        {
+            ok = JsonNumber::toInt(*it, out);
+        }
+        if (!ok)
+        {
+            problem = std::string(key) + " is not a usable number";
+        }
+    };
+    read("width", config.width);
+    read("depth", config.depth);
+    read("spacingX", config.spacingX);
+    read("spacingZ", config.spacingZ);
+    read("heightScale", config.heightScale);
+    read("gridResolution", config.gridResolution);
+    read("maxLodLevels", config.maxLodLevels);
+    read("baseLodDistance", config.baseLodDistance);
+    if (!problem.empty())
+    {
+        return problem;
+    }
+
+    if (j.contains("origin"))
+    {
+        const auto& origin = j["origin"];
+        if (!origin.is_array() || origin.size() != 3
+            || !JsonNumber::toFloat(origin[0], config.origin.x)
+            || !JsonNumber::toFloat(origin[1], config.origin.y)
+            || !JsonNumber::toFloat(origin[2], config.origin.z))
+        {
+            return "origin is not a list of three usable numbers";
+        }
+    }
+    return Terrain::configProblem(config);
+}
+
+} // namespace
+
+bool Terrain::validateJsonConfig(const nlohmann::json& j)
+{
+    TerrainConfig config;
+    const std::string problem = readTerrainConfig(j, config);
+    if (!problem.empty())
+    {
+        Logger::error("Terrain: invalid settings: " + problem);
+    }
+    return problem.empty();
 }
 
 bool Terrain::deserializeSettings(const nlohmann::json& j)
 {
-    if (!validateJsonConfig(j))
-    {
-        return false;
-    }
-
     TerrainConfig config;
-    try
+    const std::string problem = readTerrainConfig(j, config);
+    if (!problem.empty())
     {
-        config.width = j.value("width", config.width);
-        config.depth = j.value("depth", config.depth);
-        config.spacingX = j.value("spacingX", config.spacingX);
-        config.spacingZ = j.value("spacingZ", config.spacingZ);
-        config.heightScale = j.value("heightScale", config.heightScale);
-        config.gridResolution = j.value("gridResolution", config.gridResolution);
-        config.maxLodLevels = j.value("maxLodLevels", config.maxLodLevels);
-        config.baseLodDistance = j.value("baseLodDistance", config.baseLodDistance);
-
-        if (j.contains("origin") && j["origin"].is_array() && j["origin"].size() == 3)
-        {
-            config.origin.x = j["origin"][0].get<float>();
-            config.origin.y = j["origin"][1].get<float>();
-            config.origin.z = j["origin"][2].get<float>();
-        }
-    }
-    catch (const nlohmann::json::exception& e)
-    {
-        Logger::error("Terrain: failed to deserialize settings: " + std::string(e.what()));
+        Logger::error("Terrain: invalid settings: " + problem);
         return false;
     }
-
     return initialize(config);
+}
+
+/// Writes raw bytes to a terrain side file; `what` names it in the log.
+static bool writeSideFile(const std::filesystem::path& path, const char* what,
+                          std::string_view payload)
+{
+    const AtomicWrite::Status s = AtomicWrite::writeFile(path, payload);
+    if (s != AtomicWrite::Status::Ok)
+    {
+        Logger::error(std::string("Terrain: ") + what + " save "
+                      + AtomicWrite::describe(s) + " for " + path.string());
+        return false;
+    }
+    Logger::info(std::string("Terrain: saved ") + what + " to " + path.string()
+                 + " (" + std::to_string(payload.size()) + " bytes)");
+    return true;
+}
+
+bool Terrain::writeHeightmapFile(const std::filesystem::path& path,
+                                 const std::vector<float>& heights)
+{
+    return writeSideFile(path, "heightmap",
+                         std::string_view(reinterpret_cast<const char*>(heights.data()),
+                                          heights.size() * sizeof(float)));
 }
 
 bool Terrain::saveHeightmap(const std::filesystem::path& path) const
@@ -795,23 +846,7 @@ bool Terrain::saveHeightmap(const std::filesystem::path& path) const
         Logger::error("Terrain: cannot save heightmap — not initialized");
         return false;
     }
-
-    // Raw float32 grid — std::string_view is binary-safe (may contain
-    // NUL bytes). Routed through the canonical AtomicWrite helper.
-    const std::string_view payload(
-        reinterpret_cast<const char*>(m_heightData.data()),
-        m_heightData.size() * sizeof(float));
-    AtomicWrite::Status s = AtomicWrite::writeFile(path, payload);
-    if (s != AtomicWrite::Status::Ok)
-    {
-        Logger::error(std::string("Terrain: heightmap save ")
-                      + AtomicWrite::describe(s) + " for " + path.string());
-        return false;
-    }
-
-    Logger::info("Terrain: saved heightmap to " + path.string()
-                 + " (" + std::to_string(payload.size()) + " bytes)");
-    return true;
+    return writeHeightmapFile(path, m_heightData);
 }
 
 bool Terrain::loadHeightmap(const std::filesystem::path& path)
@@ -877,6 +912,14 @@ bool Terrain::loadHeightmap(const std::filesystem::path& path)
     return true;
 }
 
+bool Terrain::writeSplatmapFile(const std::filesystem::path& path,
+                                const std::vector<glm::vec4>& splats)
+{
+    return writeSideFile(path, "splatmap",
+                         std::string_view(reinterpret_cast<const char*>(splats.data()),
+                                          splats.size() * sizeof(glm::vec4)));
+}
+
 bool Terrain::saveSplatmap(const std::filesystem::path& path) const
 {
     if (!m_initialized)
@@ -884,21 +927,7 @@ bool Terrain::saveSplatmap(const std::filesystem::path& path) const
         Logger::error("Terrain: cannot save splatmap — not initialized");
         return false;
     }
-
-    const std::string_view payload(
-        reinterpret_cast<const char*>(m_splatData.data()),
-        m_splatData.size() * sizeof(glm::vec4));
-    AtomicWrite::Status s = AtomicWrite::writeFile(path, payload);
-    if (s != AtomicWrite::Status::Ok)
-    {
-        Logger::error(std::string("Terrain: splatmap save ")
-                      + AtomicWrite::describe(s) + " for " + path.string());
-        return false;
-    }
-
-    Logger::info("Terrain: saved splatmap to " + path.string()
-                 + " (" + std::to_string(payload.size()) + " bytes)");
-    return true;
+    return writeSplatmapFile(path, m_splatData);
 }
 
 bool Terrain::loadSplatmap(const std::filesystem::path& path)

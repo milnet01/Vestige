@@ -9,6 +9,8 @@
 /// Settings drops it.
 #pragma once
 
+#include "core/settings.h"
+
 #include <array>
 #include <string_view>
 #include <vector>
@@ -29,7 +31,7 @@ struct AudioSettingsPage
 {
     /// One volume per mixer bus, in `AudioSettings::busGains` order:
     /// Master, Music, Voice, Effects, Ambient, Interface.
-    std::array<UISlider*, 6> volumes{};
+    std::array<UISlider*, kSettingsBusCount> volumes{};
     UICheckbox* headphone3d = nullptr;
     UIElement*  root        = nullptr;  ///< Holds every control; hidden off this page.
 };

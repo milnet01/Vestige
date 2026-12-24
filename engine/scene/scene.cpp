@@ -240,6 +240,12 @@ Scene::Replacement::Replacement(Scene& scene, Kind kind)
         m_scene.m_eventBus->publish(SceneUnloadedEvent(&m_scene, kind == Kind::Restore));
     }
     m_scene.clearEntities();
+    // Other contents are not the old file's: a bake would write into its
+    // folder (3D_E-1461). A load or save records the new path afterwards.
+    if (kind == Kind::NewContents)
+    {
+        m_scene.m_sourcePath.clear();
+    }
 }
 
 Scene::Replacement::~Replacement()

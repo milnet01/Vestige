@@ -8,12 +8,14 @@
 #include "utils/entity_serializer.h"
 #include "utils/json_size_cap.h"
 #include "scene/entity.h"
+#include "scene/scene.h"
 #include "core/logger.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cctype>
+#include <exception>
 #include <filesystem>
 
 using json = nlohmann::json;
@@ -170,15 +172,31 @@ Entity* PrefabSystem::loadPrefab(const std::string& filePath, Scene& scene,
         return nullptr;
     }
 
-    std::string prefabName = prefab.value("name", std::string("Prefab"));
-
-    Entity* entity = EntitySerializer::deserializeEntity(prefab["root"], scene, resources);
-    if (entity)
+    // A field of the wrong type throws part way through; what it had built
+    // is taken out again, so the scene stays as it was (3D_E-1457).
+    Entity* root = scene.getRoot();
+    const size_t childrenBefore = root->getChildren().size();
+    try
     {
-        Logger::info("Loaded prefab '" + prefabName + "' from " + filePath);
-    }
+        std::string prefabName = prefab.value("name", std::string("Prefab"));
 
-    return entity;
+        Entity* entity = EntitySerializer::deserializeEntity(prefab["root"], scene, resources);
+        if (entity)
+        {
+            Logger::info("Loaded prefab '" + prefabName + "' from " + filePath);
+        }
+
+        return entity;
+    }
+    catch (const std::exception& e)
+    {
+        while (root->getChildren().size() > childrenBefore
+               && scene.removeEntity(root->getChildren().back()->getId()))
+        {
+        }
+        Logger::error("Prefab load: " + std::string(e.what()) + " in " + filePath);
+        return nullptr;
+    }
 }
 
 std::vector<std::string> PrefabSystem::listPrefabs(const std::string& assetsPath) const

@@ -10,6 +10,8 @@
 #include <cmath>
 #include "ui/subtitle.h"
 #include "ui/subtitle_renderer.h"
+#include "ui/ui_theme.h"
+#include "utils/utf8.h"
 #include "subtitle_test_helpers.h"
 #include "localization_test_helpers.h"
 
@@ -76,6 +78,111 @@ TEST(SubtitleRenderer, PlateIsDarkEnoughForReadableCaptionsOverWhite)
         const float textL = lum(s.textColor.r, s.textColor.g, s.textColor.b);
         const float bgL = lum(bg, bg, bg);
         EXPECT_GE((textL + 0.05f) / (bgL + 0.05f), 4.5f) << static_cast<int>(category);
+    }
+}
+
+// Every caption a player can see, over the brightest and the darkest scene:
+// 4.5:1 (WCAG 1.4.3) normally, 7:1 (WCAG 1.4.6) in high-contrast mode.
+TEST(SubtitleRendererLayout, EveryCaptionStyleIsReadableOverAnyScene)
+{
+    for (const bool highContrast : {false, true})
+    {
+        for (const SubtitleNarratorStyle narrator :
+             {SubtitleNarratorStyle::Italic, SubtitleNarratorStyle::Colour})
+        {
+            SubtitleQueue queue;
+            queue.setNarratorStyle(narrator);
+            queue.enqueue(makeLine("Who goes there?", 3.0f, SubtitleCategory::Dialogue, "Joshua"));
+            queue.enqueue(makeLine("The heavens declare.", 3.0f, SubtitleCategory::Narrator));
+            queue.enqueue(makeLine("wind howls", 3.0f, SubtitleCategory::SoundCue));
+            SubtitleLayoutParams params;
+            params.highContrast = highContrast;
+            const auto lines = computeSubtitleLayout(queue, params, fixedWidth);
+            ASSERT_EQ(lines.size(), 3u);
+
+            for (const SubtitleLineLayout& line : lines)
+            {
+                for (const float scene : {0.0f, 1.0f})
+                {
+                    const glm::vec3 plate =
+                        ui_contrast::compositeOver(line.plateColor, glm::vec3(scene));
+                    EXPECT_GE(ui_contrast::contrastRatio(line.textColor, plate),
+                              highContrast ? 7.0f : 4.5f)
+                        << "category " << static_cast<int>(line.category)
+                        << ", narrator style " << static_cast<int>(narrator)
+                        << ", scene brightness " << scene
+                        << ", high contrast " << highContrast;
+                }
+            }
+        }
+    }
+}
+
+// The amber is written out in the caption style table, so this keeps it the
+// theme's accent in both modes.
+TEST(SubtitleRenderer, AmberNarratorTextIsTheThemesAccent)
+{
+    const UITheme theme = UITheme::defaultTheme();
+    const auto amber = [](bool highContrast)
+    {
+        return styleFor(SubtitleCategory::Narrator, SubtitleNarratorStyle::Colour, highContrast)
+            .textColor;
+    };
+    EXPECT_EQ(amber(false), glm::vec3(theme.accent));
+    EXPECT_EQ(amber(true), glm::vec3(theme.withHighContrast().accent));
+}
+
+// A player picks XL to be able to read, so in a narrow window the text keeps its
+// size and takes more rows: every word shows, and nothing runs off the screen.
+TEST(SubtitleRendererLayout, XlCaptionsKeepEveryWordOnScreenInANarrowWindow)
+{
+    // The interface font's average letter: about 0.45 of the type size.
+    const auto measure = [](const std::string& s)
+    {
+        return static_cast<float>(utf8::letterCount(s)) * 21.6f;
+    };
+    // Each fits the two rows of 40 letters the reading limit allows.
+    const std::string texts[] = {
+        "And Moses went up into the mount, and a cloud covered the mountain for six days",
+        "Και ανέβη ο Μωυσής στο όρος, και η νεφέλη σκέπασε το βουνό για έξι ημέρες",
+        "ויעל משה אל ההר ויכס הענן את ההר וישכן כבוד יהוה על הר סיני ששת ימים רצופים",
+    };
+    struct Window { int width; int height; };
+    for (const Window window : {Window{1280, 1024}, Window{800, 600}})
+    {
+        for (const std::string& text : texts)
+        {
+            SCOPED_TRACE(std::to_string(window.width) + " wide: " + text);
+            ASSERT_LE(wrapSubtitleText(text, SUBTITLE_SOFT_WRAP_CHARS, 99).size(),
+                      SUBTITLE_MAX_LINES);
+            SubtitleQueue queue;
+            queue.setSizePreset(SubtitleSizePreset::XL);
+            queue.enqueue(makeLine(text, 3.0f, SubtitleCategory::Narrator));
+            SubtitleLayoutParams params;
+            params.screenWidth  = window.width;
+            params.screenHeight = window.height;
+            const auto lines = computeSubtitleLayout(queue, params, measure);
+            ASSERT_EQ(lines.size(), 1u);
+            const SubtitleLineLayout& line = lines[0];
+
+            const float margin = params.sideMarginFrac * static_cast<float>(window.width);
+            EXPECT_GE(line.platePos.x, margin - 0.01f);
+            EXPECT_LE(line.platePos.x + line.plateSize.x,
+                      static_cast<float>(window.width) - margin + 0.01f);
+            EXPECT_GE(line.platePos.y, 0.0f);
+
+            // XL: twice 46 px at 1080 lines, not shrunk to fit.
+            EXPECT_NEAR(line.textScale * static_cast<float>(params.fontPixelSize),
+                        92.0f * static_cast<float>(window.height) / 1080.0f, 0.01f);
+
+            std::string shown;
+            for (const std::string& row : line.wrappedLines)
+            {
+                EXPECT_LE(utf8::letterCount(row), SUBTITLE_SOFT_WRAP_CHARS);
+                shown += (shown.empty() ? "" : " ") + row;
+            }
+            EXPECT_EQ(shown, text) << "a word was lost";
+        }
     }
 }
 

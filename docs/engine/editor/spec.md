@@ -219,7 +219,7 @@ static SceneSerializerResult SceneSerializer::loadScene(
     Scene&, const std::filesystem::path&, ResourceManager&,
     FoliageManager* = nullptr, Terrain* = nullptr);
 static std::string SceneSerializer::serializeToString(
-    const Scene&, const ResourceManager&);             // for auto-save
+    const Scene&, const ResourceManager&);
 static SceneMetadata SceneSerializer::readMetadata(
     const std::filesystem::path&);                     // peek without loading
 static constexpr int CURRENT_FORMAT_VERSION = 1;
@@ -272,7 +272,7 @@ Panel and tool surfaces follow a uniform template — most expose `initialize / 
 - `CommandHistory::execute` discards the redo branch and trims the oldest commands once the buffer hits `MAX_COMMANDS` (200). When trimming would erase the saved version, `m_savedVersionLost` flips to `true` and `isDirty()` returns `true` permanently until `markSaved()` runs again — by design, because the file on disk no longer corresponds to a state the user can reach via undo.
 - A slider drag is one undo entry, recorded when the drag ends. Inspector blocks track each widget with `EditTracker` and take the entry's "before" from `DragUndo`, which keeps the value from the frame the drag started (`engine/editor/panels/edit_tracker.h`). Commands are not merged.
 - `SceneSerializer::saveScene` writes via `engine/utils/atomic_write.h` — write-temp + fsync(file) + rename + fsync(dir). On failure the original file is intact and `SceneSerializerResult::success == false` with a populated `errorMessage`.
-- `FileMenu::tickAutoSave` writes `~/.config/vestige/autosave.scene` every 120 s **only when dirty**. On clean shutdown the autosave is deleted; if it survives a launch, the recovery modal offers to load it (`drawRecoveryModal` — `engine/editor/file_menu.h:123`).
+- `FileMenu::tickAutoSave` writes `~/.config/vestige/autosave.scene` every 120 s **only when dirty**. It copies the scene on the main thread (`SceneSerializer::takeSnapshot`) and writes the copy on a background thread (`writeSnapshot`). One write runs at a time: a due autosave waits for the running one, and save, New, Open and quit wait for it before they remove the autosave. On clean shutdown the autosave is deleted; if it survives a launch, the recovery modal offers to load it (`drawRecoveryModal` — `engine/editor/file_menu.h:123`).
 - `EditorMode::PLAY` hides every panel, captures the cursor, and routes input to `FirstPersonController`. The transition is instant — there is no scene rebuild on either side of the toggle (CODING_STANDARDS §33).
 - `wireFirstRunWizard` does **not** transfer ownership of `OnboardingSettings*`; `engine/core` owns the `Settings` struct. The editor reads + writes the substruct in place and signals "wizard closed" through `consumeWizardJustClosed()` so the engine layer can fire `Settings::saveAtomic`.
 - Panel state is **not** serialised with the scene — dock layout, expanded/collapsed sections, viewport gizmo mode etc. live in ImGui's `imgui.ini` (auto-managed by ImGui itself) and `Settings.uiState` (engine/core).
@@ -297,7 +297,7 @@ Panel and tool surfaces follow a uniform template — most expose `initialize / 
    8. Draw notification overlay (auto-fades `m_notifyTimer`).
 5. `Editor::processViewportClick(fboW, fboH)` — translates mouse position to FBO-space pick coords if the viewport was clicked this frame (suppressed when gizmo was active).
 6. Engine renders the scene into the renderer's FBO; if `isPickRequested()` it also reads the ID buffer and calls `Editor::handlePickResult(entityId)` which routes through `Selection`.
-7. `FileMenu::tickAutoSave(scene)` — writes `autosave.scene` atomically when dirty + interval elapsed.
+7. `FileMenu::tickAutoSave(scene)` — when dirty + interval elapsed, copies the scene and starts the background write of `autosave.scene`.
 8. `Editor::endFrame()` — `ImGui::Render` + `ImGui_ImplOpenGL3_RenderDrawData`. ImGui draws as the final overlay before `Window::swapBuffers`.
 
 **EDIT → PLAY toggle:**
@@ -343,7 +343,7 @@ The editor is overwhelmingly CPU work. The 3D viewport hooks the renderer's exis
 | ImGui render-data → draw-list → GL submission | CPU (ImGui assembly) → GPU (`ImGui_ImplOpenGL3_RenderDrawData`) | ImGui's hand-tuned vertex assembly + textured-quad rasterisation; vendor-blessed. |
 | Editor camera orbit / pan / zoom math | CPU (main thread) | Per-frame; ≤ a handful of `glm` ops; not data-parallel. |
 | Selection set updates, undo/redo dispatch | CPU (main thread) | Sparse, branching, indirect (each command knows its own target). |
-| Scene save / load JSON parse + atomic write | CPU (main thread, save / load only) | I/O + parse; never per-frame. Auto-save likewise (every 120 s). |
+| Scene save / load JSON parse + atomic write | CPU (main thread, save / load only) | I/O + parse; never per-frame. Auto-save (every 120 s) copies the scene on the main thread and writes it on a worker. |
 | Material preview sphere render | GPU (one frag-shader pass) | Per-pixel shading is the canonical GPU case; only re-rendered when the underlying material is mutated (`MaterialPreview::markDirty`). |
 | Brush preview overlay (terrain ring, foliage stamp) | GPU (forward overlay pass driven by editor; `BrushPreviewRenderer`) | Per-pixel; integrates with the renderer's overlay pass. |
 | Terrain sculpt apply (heightmap mutation) | CPU (main thread) | Sparse update → small region of a texture; the GPU upload is a `glTexSubImage2D` triggered by the editor command's `execute`. |
@@ -356,7 +356,7 @@ No dual implementation; no parity test required. The editor is a control surface
 | Caller thread | Allowed APIs | Locks held |
 |---------------|--------------|------------|
 | **Main thread** (the only thread that runs `Engine::run`) | All of `Editor`, every panel, every tool, `Selection`, `CommandHistory`, `FileMenu`, `SceneSerializer::saveScene/loadScene`, `PrefabSystem`, `EntityFactory`, `EntityActions`, `EditorCamera`, `MaterialPreview`. ImGui context lives here. | None. |
-| Worker threads | None. The editor must not be touched off-thread. | — |
+| Worker threads | `SceneSerializer::writeSnapshot` only, on a snapshot taken by the main thread (autosave). | None. |
 
 ImGui is not thread-safe — its global context is single-threaded by design, and `Editor::prepareFrame / drawPanels / endFrame` are bracketed by `ImGui::NewFrame / Render` calls on the main thread. GLFW callbacks fire on the main thread (CODING_STANDARDS §13), so input → ImGui IO is a same-thread hop.
 
@@ -395,7 +395,8 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 | `Editor::initialize` failed (ImGui context create, GL backend init, font load) | `Logger::error` + `return false` from `initialize` | Engine logs a warning and continues without editor (CODING_STANDARDS §11 — soft-disable per `engine/core/engine.cpp` initialization pattern). |
 | Scene save failed (disk full, permission, atomic-write rename failed) | `SceneSerializerResult{ success=false, errorMessage }` — atomic-write didn't commit; old file intact | `FileMenu` surfaces "save failed" via notification + Logger. `m_isDirty` stays true so the user can retry; `CommandHistory::markSaved` is **not** called. |
 | Scene load — JSON parse error / unknown format version | `SceneSerializerResult{ success=false }` + `Logger::error` | Scene left empty; user notified; `CommandHistory::clear` still runs (post-load state is consistent). |
-| Scene load — missing asset references (mesh / texture / material) | `warningCount` incremented inside `SceneSerializerResult`; entity created with placeholder material | Surface as "loaded with N warnings" toast; user can hand-edit the JSON. |
+| Scene load — missing asset references (mesh / texture / material) | `warningCount` incremented inside `SceneSerializerResult`; entity created with placeholder material | `FileMenu::reportLoad` shows a dialog with the count; the Console names each. |
+| Scene load — a damaged part (entity, foliage entry, density value, terrain settings, side file, a block of the wrong type) | The part is left out, a warning names it and `warningCount` counts it; `success` stays true | The same dialog, which also says that saving over the file removes those parts for good. |
 | Prefab save failed | `PrefabSystem::savePrefab` returns `false` + `Logger::error` | Notification; user retries. |
 | Prefab load failed | `PrefabSystem::loadPrefab` returns `nullptr` + `Logger::error` | Caller (Asset Browser drag-drop) restores no entity. |
 | Auto-save write failed | Logger warning; the user-visible scene state is unaffected | Next 120 s tick retries. The crash-recovery modal will not offer a stale autosave because the previous successful write is what survives on disk. |

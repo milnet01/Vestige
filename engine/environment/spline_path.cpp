@@ -127,18 +127,17 @@ glm::vec3 SplinePath::evaluateByArcLength(float s) const
     // close enough at this sample density to give constant-speed
     // playback within ~10% per-step error (pinned by
     // SplinePathTest.EvaluateByArcLengthConstantSpeed).
-    constexpr int kSamples = 256;
     glm::vec3 prev = evaluate(0.0f);
     float accumulated = 0.0f;
-    for (int i = 1; i <= kSamples; ++i)
+    for (int i = 1; i <= ARC_LENGTH_SAMPLES; ++i)
     {
-        const float tCurr = static_cast<float>(i) / static_cast<float>(kSamples);
+        const float tCurr = static_cast<float>(i) / static_cast<float>(ARC_LENGTH_SAMPLES);
         const glm::vec3 curr = evaluate(tCurr);
         const float segLen = glm::distance(prev, curr);
         if (accumulated + segLen >= s)
         {
             const float frac = (segLen > 1e-6f) ? (s - accumulated) / segLen : 0.0f;
-            const float tPrev = static_cast<float>(i - 1) / static_cast<float>(kSamples);
+            const float tPrev = static_cast<float>(i - 1) / static_cast<float>(ARC_LENGTH_SAMPLES);
             return evaluate(glm::mix(tPrev, tCurr, glm::clamp(frac, 0.0f, 1.0f)));
         }
         accumulated += segLen;
@@ -146,6 +145,11 @@ glm::vec3 SplinePath::evaluateByArcLength(float s) const
     }
     // s exceeds total length — clamp to the endpoint.
     return evaluate(1.0f);
+}
+
+float SplinePath::getArcLength() const
+{
+    return getLength(ARC_LENGTH_SAMPLES);
 }
 
 float SplinePath::getLength(int samples) const
@@ -166,69 +170,20 @@ float SplinePath::getLength(int samples) const
 
 PathMeshData SplinePath::generatePathMesh(float halfWidth, float sampleSpacing) const
 {
-    PathMeshData mesh;
-
-    if (m_waypoints.size() < 2) return mesh;
-
-    float totalLength = getLength();
-    if (totalLength < 0.001f) return mesh;
-
-    int sampleCount = std::max(2, static_cast<int>(totalLength / sampleSpacing) + 1);
-    const size_t sampleCountU = static_cast<size_t>(sampleCount);
-
-    mesh.positions.reserve(sampleCountU * 2);
-    mesh.normals.reserve(sampleCountU * 2);
-    mesh.uvs.reserve(sampleCountU * 2);
-    mesh.indices.reserve((sampleCountU - 1) * 6);
-
-    float accLength = 0.0f;
-    glm::vec3 prevPos = evaluate(0.0f);
-
-    for (int i = 0; i < sampleCount; ++i)
-    {
-        float t = static_cast<float>(i) / static_cast<float>(sampleCount - 1);
-        glm::vec3 pos = evaluate(t);
-        glm::vec3 tangent = evaluateTangent(t);
-
-        if (i > 0) accLength += glm::distance(prevPos, pos);
-        prevPos = pos;
-
-        // Surface normal: up (for flat ground paths)
-        glm::vec3 up(0.0f, 1.0f, 0.0f);
-
-        // Right vector: perpendicular to tangent on the XZ plane
-        glm::vec3 right = pathRight(tangent);
-
-        // Left and right edge vertices
-        glm::vec3 leftPos = pos + right * halfWidth + glm::vec3(0.0f, 0.01f, 0.0f);
-        glm::vec3 rightPos = pos - right * halfWidth + glm::vec3(0.0f, 0.01f, 0.0f);
-
-        mesh.positions.push_back(leftPos);
-        mesh.positions.push_back(rightPos);
-        mesh.normals.push_back(up);
-        mesh.normals.push_back(up);
-
-        float v = accLength / (halfWidth * 2.0f);  // UV tiling based on path length
-        mesh.uvs.push_back(glm::vec2(0.0f, v));
-        mesh.uvs.push_back(glm::vec2(1.0f, v));
-
-        // Indices (triangle strip as indexed triangles)
-        if (i > 0)
-        {
-            uint32_t base = static_cast<uint32_t>((i - 1) * 2);
-            mesh.indices.push_back(base);
-            mesh.indices.push_back(base + 1);
-            mesh.indices.push_back(base + 2);
-            mesh.indices.push_back(base + 1);
-            mesh.indices.push_back(base + 3);
-            mesh.indices.push_back(base + 2);
-        }
-    }
-
-    return mesh;
+    // Lifted 1 cm clear of the ground, and one texture repeat per path width,
+    // so the texture keeps its proportions.
+    return generateRibbonMesh(halfWidth, sampleSpacing, 0.01f, halfWidth * 2.0f);
 }
 
 PathMeshData SplinePath::generateStreamMesh(float halfWidth, float sampleSpacing) const
+{
+    // Lower than paving, so a path drawn over a stream covers it, and one
+    // texture repeat per two stream widths.
+    return generateRibbonMesh(halfWidth, sampleSpacing, 0.005f, halfWidth * 4.0f);
+}
+
+PathMeshData SplinePath::generateRibbonMesh(float halfWidth, float sampleSpacing,
+                                            float heightOffset, float metersPerRepeat) const
 {
     PathMeshData mesh;
 
@@ -257,27 +212,23 @@ PathMeshData SplinePath::generateStreamMesh(float halfWidth, float sampleSpacing
         if (i > 0) accLength += glm::distance(prevPos, pos);
         prevPos = pos;
 
+        // Surface normal: up (the ribbon lies flat across its width)
         glm::vec3 up(0.0f, 1.0f, 0.0f);
         glm::vec3 right = pathRight(tangent);
 
-        // Water sits at a slight offset above the ground
-        float waterY = pos.y + 0.005f;
-
-        glm::vec3 leftPos = pos + right * halfWidth;
-        leftPos.y = waterY;
-        glm::vec3 rightPos = pos - right * halfWidth;
-        rightPos.y = waterY;
-
-        mesh.positions.push_back(leftPos);
-        mesh.positions.push_back(rightPos);
+        // Left and right edge vertices
+        glm::vec3 lift(0.0f, heightOffset, 0.0f);
+        mesh.positions.push_back(pos + right * halfWidth + lift);
+        mesh.positions.push_back(pos - right * halfWidth + lift);
         mesh.normals.push_back(up);
         mesh.normals.push_back(up);
 
-        // UV: tile along length, 0..1 across width
-        float v = accLength / (halfWidth * 4.0f);
+        // UV: 0..1 across the width, repeating along the length
+        float v = accLength / metersPerRepeat;
         mesh.uvs.push_back(glm::vec2(0.0f, v));
         mesh.uvs.push_back(glm::vec2(1.0f, v));
 
+        // Indices (triangle strip as indexed triangles)
         if (i > 0)
         {
             uint32_t base = static_cast<uint32_t>((i - 1) * 2);

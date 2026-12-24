@@ -17,6 +17,8 @@
 namespace Vestige
 {
 
+class SkippedEntries;
+
 /// @brief A world-space grayscale texture that modulates foliage spawn probability.
 ///
 /// Values range from 0.0 (no foliage) to 1.0 (full density). The map covers
@@ -61,7 +63,8 @@ public:
 
     /// @brief Clears density along a spline path (writes zero).
     /// @param path The spline path to clear along.
-    /// @param margin Extra clearance beyond the path's width (meters).
+    /// @param margin Extra clearance beyond the path's width (meters). Nothing
+    ///        is cleared when width plus margin is not above 0.
     void clearAlongPath(const SplinePath& path, float margin = 0.5f);
 
     /// @brief Fills the entire map with a uniform value.
@@ -77,10 +80,10 @@ public:
     /// @brief Sets the raw texel value at map coordinates.
     void setTexel(int x, int z, float value);
 
-    /// @brief Gets the map width in texels.
     /// @brief A copy of every texel, row-major (an undo snapshot).
     std::vector<float> snapshot() const { return m_data; }
 
+    /// @brief Gets the map width in texels.
     int getWidth() const { return m_width; }
 
     /// @brief Gets the map height in texels.
@@ -98,8 +101,14 @@ public:
     /// @brief Serializes the density map to JSON.
     nlohmann::json serialize() const;
 
-    /// @brief Deserializes the density map from JSON.
-    void deserialize(const nlohmann::json& j);
+    /// @brief Replaces the map from JSON. A texel that cannot be read stays at
+    /// full density; a bad position, size or resolution leaves the map
+    /// uninitialised. Each is logged.
+    /// @return Number of entries skipped.
+    int deserialize(const nlohmann::json& j);
+
+    /// @brief As above, adding to a count the caller shares with other blocks.
+    void deserialize(const nlohmann::json& j, SkippedEntries& skipped);
 
 private:
     /// @brief Converts world coordinates to fractional texel coordinates.

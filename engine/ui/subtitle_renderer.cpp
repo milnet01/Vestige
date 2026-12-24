@@ -8,6 +8,8 @@
 
 #include "renderer/text_renderer.h"
 #include "ui/sprite_batch_renderer.h"
+#include "ui/text_wrap.h"
+#include "utils/utf8.h"
 
 #include <algorithm>
 
@@ -15,12 +17,14 @@ namespace Vestige
 {
 
 SubtitleStyle styleFor(SubtitleCategory category,
-                       SubtitleNarratorStyle narratorStyle)
+                       SubtitleNarratorStyle narratorStyle,
+                       bool highContrast)
 {
     SubtitleStyle style;
     // 85 % black: over a white scene the plate still blends dark enough for
     // 4.5:1 text contrast (3D_E-1060, C-038). A half-clear plate did not.
-    style.plateColor = glm::vec4(0.0f, 0.0f, 0.0f, 0.85f);
+    // High contrast lets nothing of the scene through.
+    style.plateColor = glm::vec4(0.0f, 0.0f, 0.0f, highContrast ? 1.0f : 0.85f);
     switch (category)
     {
         case SubtitleCategory::Dialogue:
@@ -44,12 +48,11 @@ SubtitleStyle styleFor(SubtitleCategory category,
             }
             else
             {
-                // Warm-amber tone (theme `accent` family; same
-                // hue as `UITheme::accent = {0.784, 0.604, 0.243}`
-                // but rendered at its authored value here because
-                // SubtitleStyle is theme-agnostic — the subtitle
-                // renderer doesn't consult UITheme today).
-                style.textColor = glm::vec3(0.784f, 0.604f, 0.243f);
+                // The theme's accent, and in high contrast the
+                // high-contrast theme's.
+                style.textColor = highContrast
+                    ? glm::vec3(1.0f, 0.85f, 0.25f)
+                    : glm::vec3(0.784f, 0.604f, 0.243f);
                 style.italic    = false;
             }
             style.speakerColor = style.textColor;
@@ -81,6 +84,42 @@ std::string composeSubtitleText(const Subtitle& s)
     }
     return s.text;
 }
+
+namespace
+{
+
+/// @brief Wraps a caption by the letter limit and, where a row then does not
+///        fit the window, by width too. The text keeps the size the player
+///        chose, so a narrow window costs extra rows and never words.
+std::vector<std::string> wrapCaption(const std::string& text,
+                                     const std::function<bool(const std::string&)>& fitsWidth)
+{
+    std::vector<std::string> rows = wrapSubtitleText(text);
+    if (std::all_of(rows.begin(), rows.end(), fitsWidth))
+    {
+        return rows;
+    }
+
+    const auto fitsLetters = [](const std::string& row)
+    {
+        return utf8::letterCount(row) <= SUBTITLE_SOFT_WRAP_CHARS;
+    };
+    std::string kept = text;
+    if (wrapText(text, fitsLetters, kUnlimitedLines).size() > rows.size())
+    {
+        // Longer than the reading limit: only what that leaves is shown.
+        kept.clear();
+        for (const std::string& row : rows)
+        {
+            kept += (kept.empty() ? "" : " ") + row;
+        }
+    }
+    return wrapText(kept,
+                    [&](const std::string& row) { return fitsLetters(row) && fitsWidth(row); },
+                    kUnlimitedLines);
+}
+
+} // namespace
 
 std::vector<SubtitleLineLayout> computeSubtitleLayout(
     const SubtitleQueue& queue,
@@ -115,6 +154,17 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
     // that keeps plates non-overlapping for every loaded font).
     const float lineHeightPx = basePx + 2.0f * params.platePaddingY;
 
+    // The widest a row may be, at the font's own size as the measurer sees it.
+    const float maxRowWidthPx =
+        (static_cast<float>(params.screenWidth) * (1.0f - 2.0f * params.sideMarginFrac)
+         - 2.0f * params.platePaddingX) / textScale;
+    const auto fitsWidth = [&](const std::string& row)
+    {
+        // A window with no room at all sets no limit: nothing can be read in it.
+        return !measureTextWidthPx || maxRowWidthPx <= 0.0f
+            || measureTextWidthPx(row) <= maxRowWidthPx;
+    };
+
     // Stack plates from the bottom upward. activeSubtitles() returns
     // entries in enqueue order (oldest first). Convention: newest
     // caption sits at the bottom-most slot; older captions stack
@@ -128,18 +178,15 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
         // P6: the queue owns the narrator-style preference; forward
         // it so styleFor's Narrator branch picks italic vs colour.
         // Dialogue / SoundCue ignore the selector.
-        const SubtitleStyle style = styleFor(sub.category, queue.narratorStyle());
+        const SubtitleStyle style = styleFor(sub.category, queue.narratorStyle(),
+                                             params.highContrast);
 
         SubtitleLineLayout line;
         line.fullText      = composeSubtitleText(sub);
-        line.wrappedLines  = wrapSubtitleText(line.fullText);
+        line.wrappedLines  = wrapCaption(line.fullText, fitsWidth);
         line.category      = sub.category;
         line.textColor     = style.textColor;
         line.plateColor    = style.plateColor;
-        if (params.highContrast)
-        {
-            line.plateColor.a = 1.0f;  // opaque: nothing of the scene shows through
-        }
         line.textScale     = textScale;
         line.italic        = style.italic;
 

@@ -204,7 +204,7 @@ public:
     void      setSplatWeight(int x, int z, int channel, float weight);
     glm::vec4 getSplatWeight(int x, int z) const;
     GLuint    getHeightmapTexture () const;  // R32F
-    GLuint    getNormalMapTexture () const;  // RGB8
+    GLuint    getNormalMapTexture () const;  // RGB16
     GLuint    getSplatmapTexture  () const;  // RGBA8
     bool      raycast(const Ray&, float maxDist, glm::vec3& outHit) const;
 
@@ -214,6 +214,7 @@ public:
     void generateAutoTexture(const AutoTextureConfig&);
 
     // Persistence.
+    static std::string configProblem(const TerrainConfig&);   // empty = initialize() accepts it
     nlohmann::json serializeSettings() const;
     bool           deserializeSettings(const nlohmann::json&);
     bool           saveHeightmap (const std::filesystem::path&) const;
@@ -238,7 +239,7 @@ public:
     bool           isEmpty()                const;
     int            getTotalInstanceCount()  const;
     nlohmann::json serialize()              const;
-    void           deserialize(const nlohmann::json&);
+    int            deserialize(const nlohmann::json&);   // entries skipped
 };
 ```
 
@@ -260,7 +261,8 @@ public:
     // Scatter / trees — symmetric API. See foliage_manager.h:104 for full surface.
 
     // Path clearing.
-    int clearAlongPath(const SplinePath&, float margin = 0.5f);
+    int clearAlongPath(const SplinePath&, float margin = 0.5f,
+                       ClearedInstances* cleared = nullptr);   // cleared: for undo
 
     // Frustum / shadow culling — out-param overloads avoid per-frame allocations.
     std::vector<const FoliageChunk*> getVisibleChunks(const glm::mat4& viewProj) const;
@@ -273,7 +275,7 @@ public:
     int            getTotalFoliageCount() const;
     int            getChunkCount       () const;
     nlohmann::json serialize           () const;
-    void           deserialize         (const nlohmann::json&);
+    int            deserialize         (const nlohmann::json&);   // entries skipped
     void           clear               ();
 
     static uint64_t packChunkKey  (int gridX, int gridZ);
@@ -316,7 +318,8 @@ public:
     std::vector<std::string>  getPresetNames() const;
     void                      addPreset(const BiomePreset&);
     nlohmann::json            serializeUserPresets() const;     // built-ins skipped
-    void                      deserializeUserPresets(const nlohmann::json&);
+    bool                      saveUserPreset(const BiomePreset&);     // add or replace by name
+    int                       deserializeUserPresets(const nlohmann::json&);  // entries skipped
 };
 ```
 
@@ -353,6 +356,8 @@ public:
     glm::vec3    evaluate       (float t01) const;            // clamped, passes through waypoints
     glm::vec3    evaluateTangent(float t01) const;            // unit vector
     float        getLength      (int samples = 100) const;
+    glm::vec3    evaluateByArcLength(float metres) const;     // steps evenly by distance
+    float        getArcLength   () const;                     // the length that function measures with
     PathMeshData generatePathMesh  (float halfWidth, float spacing = 0.5f) const;
     PathMeshData generateStreamMesh(float halfWidth, float spacing = 0.5f) const;
     nlohmann::json serialize() const;
@@ -371,7 +376,8 @@ public:
 - `EnvironmentForces` query results are **frame-coherent** within an `update()` cycle: `m_cachedFlutter` is computed once per `update` and re-used by every `getWindVelocity()` call until the next `update`, so two systems that query the same world position in the same frame see the same wind vector (deterministic).
 - `getTemperature`, `getHumidity`, `getWetness`, `getAirDensity` accept a `worldPos` but currently return the global field — the position parameter is **forward-compat** (Phase 15 will introduce position-varying weather). Treat the signature as load-bearing, not the implementation.
 - `EnvironmentForces::reset()` re-seeds the LCG (Linear Congruential Generator) RNG (Random Number Generator) with the fixed seed `54321u` — gust-state replays are deterministic across runs.
-- `Terrain::initialize` requires `(width − 1)` and `(depth − 1)` to be **powers of two** — see `TerrainConfig` defaults `257 × 257`. The CDLOD quadtree assumes power-of-two-plus-one; non-conforming dimensions return `false` with a warning.
+- `Terrain::initialize` refuses a configuration `Terrain::configProblem` finds fault with: a size, grid resolution or LOD count out of range, a spacing below 0.01 m, or a value that is not finite. It logs the setting, returns `false` and leaves the terrain as it was. `(width − 1)` and `(depth − 1)` should be powers of two so LOD nodes line up with texels; other sizes are accepted, because the quadtree works in world units.
+- `Terrain::getHeight` / `getNormal` clamp the position to the map, so a point off it reads the nearest edge point.
 - `Terrain::deserializeSettings` **reinitialises** the terrain (destructive). Heightmap data is reset to flat; load the `.r32` heightmap separately via `loadHeightmap`.
 - `Terrain::raycast` uses uniform stepping then bilinear-height refinement — `maxDist` is metres, not heightmap texels.
 - `FoliageChunk::CHUNK_SIZE = 16.0` m is **load-bearing** for the packed-key format (`packChunkKey(x, z)` assumes int32 grid coords); changing it without a versioned save migration breaks scene files.
@@ -379,6 +385,11 @@ public:
 - `FoliageManager::paintScatter` / `placeTree` enforce **minimum spacing** (`TreeSpeciesConfig::minSpacing`) — too-close placement returns an empty undo record, not an error.
 - `FoliageManager::getVisibleChunks` (out-param overload) preserves caller-owned vector capacity across frames; the by-value overload allocates each call (audit-flagged H9). Render callers must use the out-param form.
 - `DensityMap::sample` returns **`1.0` for out-of-bounds** queries (forgiving; foliage paint then proceeds at full requested density). This is intentional — an uninitialised density map is "all on" so callers don't need a null-check around every sample.
+- `FoliageManager::deserialize`, `FoliageChunk::deserialize` and `DensityMap::deserialize` skip an entry they cannot read, log a warning naming it, keep the rest and return how many they skipped (3D_E-1097). After 20 names the log only counts. `SceneSerializer::loadScene` adds the number to `warningCount`.
+- `FoliageManager::removeFoliage` / `removeScatter` / `removeTrees` take one instance per listed position, matched exactly, in one pass per chunk.
+- `clearAlongPath` reaches `path.width + margin` to each side. The editor's `PathTool` calls it when a path is finished (its "Clear plants under path" box), as one undo step with the path.
+- User biome presets live in `biome_presets.json` in the config folder. `EnvironmentPanel` loads it and adds to it with "Save Brush as Biome"; a damaged file is never written over.
+- `SplinePath::generateStreamMesh` has no caller: there is no stream tool.
 - `BiomeLibrary::serializeUserPresets` deliberately **skips built-ins** — built-ins live in code, not on disk. `m_builtInCount` is the dividing line.
 - `SplinePath::evaluate(t)` clamps `t ∈ [0, 1]`. The spline **passes through** all waypoints (Catmull-Rom interpolating form, not B-spline). Endpoints are duplicated internally for the first/last segment.
 
@@ -419,7 +430,7 @@ public:
 **Cold start:**
 
 1. `AtmosphereSystem::initialize()` is a no-op aside from constructing `EnvironmentForces` (which calls `reset()` itself); no GL resources.
-2. `Terrain::initialize(config)` allocates CPU buffers and creates GL textures (R32F heightmap, RGB8 normal, RGBA8 splat) on the main thread.
+2. `Terrain::initialize(config)` allocates CPU buffers and creates GL textures (R32F heightmap, RGB16 normal, RGBA8 splat) on the main thread.
 3. Scene load populates the foliage chunk grid via `FoliageManager::deserialize`.
 
 **Exception path:** every primitive returns `bool` / empty-vector / `false` on failure, logs a warning, and leaves prior state intact. No exceptions are thrown.
@@ -434,7 +445,7 @@ Per CLAUDE.md Rule 7. `engine/environment` is a **mostly-CPU** subsystem with `T
 | `EnvironmentForces::update` (gust state machine + flutter cache + wetness integration) | **CPU** (main thread, `AtmosphereSystem`) | Per-frame, sequential state machine; no per-pixel/per-particle workload to vectorise. |
 | Wind sampling **inside** cloth / foliage / water shaders | **GPU** (consumer-side) | The CPU hands a sparse uniform set (`baseDir`, `strength`, `gustIntensity`, `flutter`) and the shader does the per-vertex / per-particle eval. Spatial noise in the shader would re-implement `hashNoise` from `environment_forces.cpp:50` — not yet shared; flagged as Open Q1. |
 | `Terrain` heightmap / normal / splat data (CPU side) | **CPU** | Edited via raycast / sculpt / paint — sparse, branching, undo-tracked. |
-| Heightmap / normal / splatmap **textures** | **GPU** (R32F / RGB8 / RGBA8 owned by `Terrain`) | Sampled per-vertex (terrain morph) and per-pixel (terrain shading) by `TerrainRenderer`. CPU edits are pushed to GPU via `glTexSubImage2D` regions (`Terrain::updateHeightmapRegion` etc.) on the main thread. |
+| Heightmap / normal / splatmap **textures** | **GPU** (R32F / RGB16 / RGBA8 owned by `Terrain`) | Sampled per-vertex (terrain morph) and per-pixel (terrain shading) by `TerrainRenderer`. CPU edits are pushed to GPU via `glTexSubImage2D` regions (`Terrain::updateHeightmapRegion` etc.) on the main thread. |
 | CDLOD node selection | **CPU** | Camera-frustum + distance — sparse decision; output is a small draw-list (≤ 64 nodes typical). |
 | `Terrain::raycast` | **CPU** | Editor picking; sparse, branching. |
 | `FoliageManager` paint / erase / cull / serialize | **CPU** | Editor authoring + per-frame frustum cull (small `n`); GPU side lives in `engine/renderer/foliage_renderer.h`. |
@@ -478,7 +489,7 @@ Profiler markers / capture points (per `engine/profiler/performance_profiler.h`)
 |--------|-------|
 | Allocation pattern | Heap (`std::vector` / `std::unordered_map` for chunk grid, foliage instances, terrain CPU buffers); GL textures on GPU. No arena, no per-frame transient allocator. |
 | Reusable per-frame buffers | `FoliageManager::getVisibleChunks(out)` and `getAllChunks(out)` accept caller-owned vectors so render callers retain capacity (audit H9). `Terrain::selectNodes(out)` likewise. |
-| Peak working set (terrain, default 257 × 257) | CPU: heightmap 257² × 4 B ≈ 256 KB; normal map 257² × 12 B ≈ 768 KB; splatmap 257² × 16 B ≈ 1 MB. GPU: heightmap R32F 256 KB, normal map RGB8 ≈ 192 KB, splatmap RGBA8 ≈ 256 KB. Total ≈ ~3 MB CPU + ~1 MB GPU per terrain. |
+| Peak working set (terrain, default 257 × 257) | CPU: heightmap 257² × 4 B ≈ 256 KB; normal map 257² × 12 B ≈ 768 KB; splatmap 257² × 16 B ≈ 1 MB. GPU: heightmap R32F 256 KB, normal map RGB16 ≈ 384 KB, splatmap RGBA8 ≈ 256 KB. Total ≈ ~3 MB CPU + ~1 MB GPU per terrain. |
 | Peak working set (foliage) | Per `FoliageInstance` ≈ 28 B; a "generous" scene (5 K instances) ≈ 140 KB CPU. Tree + scatter add proportionally. The GPU instance buffer (in `foliage_renderer`) is the upper bound, not this subsystem. |
 | `EnvironmentForces` working set | < 200 B (a handful of floats + RNG state); negligible. |
 | Ownership | `Engine` owns `Terrain` + `FoliageManager` (raw-pointer cached, allocated by registered systems / scene). `AtmosphereSystem` owns `EnvironmentForces` by value. `FoliageManager::m_chunks` owns its `std::unique_ptr<FoliageChunk>` entries. |
@@ -492,7 +503,7 @@ Per CODING_STANDARDS section 11 — no exceptions in steady state.
 
 | Failure mode | Reported as | Caller's recourse |
 |--------------|-------------|-------------------|
-| `Terrain::initialize` invalid config (non-power-of-two-plus-one, zero spacing, etc.) | `Logger::warning` + `return false` | Caller falls back to defaults / aborts scene load. |
+| `Terrain::initialize` invalid config (see `configProblem`) | `Logger::error` naming the setting + `return false`; the terrain is left as it was | The scene loader opens the scene without terrain and counts a warning. |
 | `Terrain::loadHeightmap` size mismatch with current config | `Logger::warning` + `return false`; existing heights untouched | Caller logs + retries with correct dimensions. |
 | `Terrain::raycast` no intersection within `maxDist` | `return false`; `outHit` unchanged | Caller treats as a miss. |
 | `Terrain` query out-of-bounds (`getHeight(worldX, worldZ)` outside heightmap) | Returns clamped-edge height (no error); same for `getNormal` (clamped). | Caller may pre-check `getWorldWidth()` / `getWorldDepth()` if it wants to detect off-map queries. |
@@ -504,7 +515,7 @@ Per CODING_STANDARDS section 11 — no exceptions in steady state.
 | `FoliageChunk::getFoliage(typeId)` unknown id | Returns `EMPTY_FOLIAGE` (static empty vector — never dangling). | Caller iterates the empty range as a no-op. |
 | `DensityMap::sample` outside bounds | Returns `1.0` (forgiving — uninitialised mask = "no modulation"). | Caller relies on the documented OOB behaviour. |
 | `DensityMap::paint` before `initialize` | No-op (writes to an empty buffer); `Logger::warning` not currently emitted. | Caller checks `isInitialized()` first. **Open Q2: should this assert?** |
-| JSON deserialisation of any primitive | Schema-mismatched fields fall back to defaults; unknown fields ignored; `Logger::warning` for major fields. | Caller logs + continues with the partially-loaded result. |
+| Damaged JSON in foliage, scatter, trees or the density map | The entry is skipped with a `Logger::warning` naming it; the skipped count is returned. | The scene opens; the editor tells the user how many parts were left out. |
 | Save failure (`saveHeightmap` / `saveSplatmap` disk full / permission) | `return false` (atomic-write didn't commit; old file intact via `engine/utils/atomic_write.h`). | Caller surfaces the error to the user. |
 | Programmer error (negative texel, OOB `setRawHeight`) | `assert` (debug) / UB (release) | Fix the caller. |
 
@@ -515,8 +526,10 @@ Per CODING_STANDARDS section 11 — no exceptions in steady state.
 | Concern | Test file | Coverage |
 |---------|-----------|----------|
 | `EnvironmentForces` wind / gust / weather query API + determinism | `tests/test_environment_forces.cpp` | Public API contract + LCG-seeded replay |
-| `Terrain` config caps + memory upper bound | `tests/test_terrain_size_caps.cpp` | Size validation guard |
-| `FoliageChunk` add / remove / serialize round-trip | `tests/test_foliage_chunk.cpp` | Public API contract |
+| `Terrain` config limits (size, spacing, usable numbers) | `tests/test_terrain_size_caps.cpp` | Settings validation |
+| `Terrain` heights and normals at and beyond the edge; refused `initialize` | `tests/test_terrain_edges.cpp` | GL fixture |
+| `Terrain::selectNodes` LOD scale; quadtree height ranges | `tests/test_terrain_lod_scale.cpp` | GL fixture |
+| `FoliageChunk` / `FoliageManager` add / remove / serialize round-trip; damaged entries | `tests/test_foliage_chunk.cpp` | Public API contract |
 | `BiomePreset` + `BiomeLibrary` JSON round-trip + built-in invariance | `tests/test_biome_preset.cpp` | Schema |
 | `DensityMap` paint / sample / clear-along-path / serialize | `tests/test_density_map.cpp` | Public API contract |
 | `SplinePath` Catmull-Rom evaluation, mesh generation, serialize | `tests/test_spline_path.cpp` | Public API contract |
@@ -527,7 +540,7 @@ Per CODING_STANDARDS section 11 — no exceptions in steady state.
 
 - `Terrain` GPU upload / partial-region update is not unit-tested — requires a GL context. Visual coverage via `engine/testing/visual_test_runner.h` (terrain sculpt tools).
 - `FoliageManager::paintFoliage` / `paintScatter` density-map modulation **integration** — covered in spirit by `test_density_map.cpp` + `test_foliage_chunk.cpp` separately, but no end-to-end paint-with-mask test exists. Open Q4.
-- CDLOD node selection (`Terrain::selectNodes`) has no dedicated unit test (camera-frustum integration is implicit). Visual-test only. Open Q5.
+- CDLOD node selection is tested for the LOD scale only; which nodes a view selects is visual-test only. Open Q5.
 
 **Adding a test for `engine/environment`:** drop a new `tests/test_<thing>.cpp` next to its peers, link against `vestige_engine` + `gtest_main` in `tests/CMakeLists.txt` (auto-discovered via `gtest_discover_tests`). Use `EnvironmentForces` / `FoliageManager` / `DensityMap` / `SplinePath` directly without an `Engine` instance — every primitive **except `Terrain`'s GPU side and any code path that calls `glTexSubImage2D`** is unit-testable headlessly. Determinism: `EnvironmentForces` re-seeds via `reset()`; tests should call it explicitly.
 

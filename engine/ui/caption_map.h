@@ -53,7 +53,8 @@ public:
 
     /// @brief Loads entries from a JSON file on disk. Missing file is
     ///        treated as "no captions in this project" (no warning);
-    ///        malformed JSON logs a warning and leaves the map empty.
+    ///        malformed JSON, or a path that cannot be looked at, logs a
+    ///        warning and leaves the map empty. Never throws for either.
     ///
     /// @return True if the file existed and parsed cleanly. False on
     ///         missing file (empty map) or parse failure.

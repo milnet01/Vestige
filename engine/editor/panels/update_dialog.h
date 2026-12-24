@@ -97,6 +97,8 @@ private:
     void drawOffer();
     void drawProgress();
     void drawFailed();
+    /// Opens this dialog's window once no other editor dialog is up.
+    void openWhenFree(const char* title);
     void joinWorker();
     UpdateSettings currentPreferences() const;
     void changePreferences(const std::function<void(UpdateSettings&)>& change);

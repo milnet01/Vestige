@@ -11,10 +11,13 @@
 #include "ui/ui_canvas.h"
 #include "ui/ui_crosshair.h"
 #include "ui/ui_fps_counter.h"
+#include "ui/ui_label.h"
 #include "ui/ui_notification_toast.h"
 #include "ui/ui_panel.h"
 #include "ui/ui_theme.h"
 #include "systems/ui_system.h"
+
+#include <memory>
 
 using namespace Vestige;
 
@@ -216,4 +219,146 @@ TEST(UISystemNotifications, PushedNotificationShowsInTheHudToast)
 
     ui.update(10.0f);  // past the duration: the queue empties
     EXPECT_FLOAT_EQ(first->alpha, 0.0f);
+}
+
+TEST(UISystemNotifications, ReducedMotionShowsAToastAtOnceWithoutAFade)
+{
+    UISystem ui;
+    ui.setReducedMotion(true);
+    ui.setRootScreen(GameScreen::Playing);
+    Notification n;
+    n.title = "Screenshot saved";
+    n.durationSeconds = 4.0f;
+    ui.getNotifications().push(n);
+    ui.update(0.001f);
+
+    auto* stack = dynamic_cast<UIPanel*>(ui.getCanvas().getElementAt(3));
+    ASSERT_NE(stack, nullptr);
+    auto* toast = dynamic_cast<UINotificationToast*>(stack->getChildAt(0));
+    ASSERT_NE(toast, nullptr);
+    EXPECT_FLOAT_EQ(toast->alpha, 1.0f);
+    ui.update(3.9f);
+    EXPECT_FLOAT_EQ(toast->alpha, 1.0f) << "the toast faded out under reduced motion";
+}
+
+// A pause screen replaces the HUD, and a modal covers it. A toast must not run
+// out behind either: the player would never have seen it.
+TEST(UISystemNotifications, ToastsWaitWhileAMenuCoversTheHud)
+{
+    for (const bool pause : {true, false})
+    {
+        SCOPED_TRACE(pause ? "pause screen" : "settings over the HUD");
+        UISystem ui;
+        ui.setRootScreen(GameScreen::Playing);
+        Notification n;
+        n.title = "Item collected";
+        n.durationSeconds = 2.0f;
+        ui.getNotifications().push(n);
+        ui.update(0.5f);
+
+        if (pause)
+        {
+            ui.applyIntent(GameScreenIntent::Pause);
+            ui.update(5.0f);
+            ui.applyIntent(GameScreenIntent::OpenSettings);  // and Settings over the pause
+        }
+        else
+        {
+            ui.pushModalScreen(GameScreen::Settings);
+        }
+        ui.update(5.0f);
+        ASSERT_EQ(ui.getNotifications().size(), 1u) << "expired behind the menu";
+        EXPECT_FLOAT_EQ(ui.getNotifications().active()[0].elapsedSeconds, 0.5f);
+
+        ui.popModalScreen();
+        if (pause)
+        {
+            ui.applyIntent(GameScreenIntent::Resume);
+        }
+        ui.update(0.5f);
+        auto* stack = dynamic_cast<UIPanel*>(ui.getCanvas().getElementAt(3));
+        ASSERT_NE(stack, nullptr);
+        auto* toast = dynamic_cast<UINotificationToast*>(stack->getChildAt(0));
+        ASSERT_NE(toast, nullptr);
+        EXPECT_GT(toast->alpha, 0.0f) << "not shown after the menu closed";
+        ui.update(5.0f);
+        EXPECT_TRUE(ui.getNotifications().empty());
+    }
+}
+
+// A game whose HUD has no toast slots draws active() itself, also over a menu.
+// Leaving a paused game for the main menu does not hold the queue either.
+TEST(UISystemNotifications, QueueAgesWhereNoToastsAreCovered)
+{
+    Notification n;
+    n.title = "Item collected";
+    n.durationSeconds = 2.0f;
+
+    UISystem ownHud;
+    ownHud.setScreenBuilder(GameScreen::Playing,
+        [](UICanvas& canvas, const UITheme&, TextRenderer*, UISystem&)
+        {
+            canvas.addElement(std::make_unique<UIPanel>());
+        });
+    ownHud.setRootScreen(GameScreen::Playing);
+    ownHud.applyIntent(GameScreenIntent::Pause);
+    ownHud.getNotifications().push(n);
+    ownHud.update(5.0f);
+    EXPECT_TRUE(ownHud.getNotifications().empty()) << "held for a HUD with no toasts";
+
+    UISystem quit;
+    quit.setRootScreen(GameScreen::Playing);
+    quit.applyIntent(GameScreenIntent::Pause);
+    quit.applyIntent(GameScreenIntent::QuitToMain);
+    quit.getNotifications().push(n);
+    quit.update(5.0f);
+    EXPECT_TRUE(quit.getNotifications().empty()) << "held after the game was left";
+}
+
+// The title and body sit one above the other inside the toast's box, at the
+// smallest and the largest interface scale. Text long enough to wrap needs a
+// font: test_ui_notification_toast_fit.cpp.
+TEST(UISystemNotifications, ToastTextFitsItsBoxAtEveryInterfaceScale)
+{
+    for (const UIScalePreset preset : {UIScalePreset::X1_0, UIScalePreset::X2_0})
+    {
+        SCOPED_TRACE(scaleFactorOf(preset));
+        UISystem ui;
+        ui.setScalePreset(preset);
+        ui.setRootScreen(GameScreen::Playing);
+        Notification n;
+        n.title = "Saved";
+        n.body = "Autosave complete.";
+        n.durationSeconds = 4.0f;
+        ui.getNotifications().push(n);
+        ui.update(0.5f);
+
+        auto* stack = dynamic_cast<UIPanel*>(ui.getCanvas().getElementAt(3));
+        ASSERT_NE(stack, nullptr);
+        auto* toast = dynamic_cast<UINotificationToast*>(stack->getChildAt(0));
+        ASSERT_NE(toast, nullptr);
+        ASSERT_EQ(toast->getChildCount(), 2u);
+        const auto* title = dynamic_cast<const UILabel*>(toast->getChildAt(0));
+        const auto* body = dynamic_cast<const UILabel*>(toast->getChildAt(1));
+        ASSERT_NE(title, nullptr);
+        ASSERT_NE(body, nullptr);
+
+        const float fontPx = 48.0f;  // the size the engine loads its UI font at
+        EXPECT_FLOAT_EQ(title->scale * fontPx, ui.getTheme().typeBody);
+        EXPECT_FLOAT_EQ(body->scale * fontPx, ui.getTheme().typeCaption);
+        EXPECT_LE(title->position.y + title->scale * fontPx, body->position.y);
+        EXPECT_LE(body->position.y + body->scale * fontPx, toast->size.y);
+    }
+}
+
+TEST(UISystemHud, UpdateFeedsTheFrameRateReadout)
+{
+    UISystem ui;
+    ui.setRootScreen(GameScreen::Playing);
+    auto* fps = dynamic_cast<UIFpsCounter*>(ui.getCanvas().getElementAt(1));
+    ASSERT_NE(fps, nullptr);
+    ASSERT_FLOAT_EQ(fps->getSmoothedFps(), 0.0f);
+
+    ui.update(1.0f / 60.0f);
+    EXPECT_NEAR(fps->getSmoothedFps(), 60.0f, 0.01f);
 }

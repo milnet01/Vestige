@@ -152,6 +152,7 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     // Initialize welcome panel (checks the config folder for first-launch flag)
     const std::string configDir = editorConfigDir();
     m_welcomePanel.initialize(configDir);
+    m_environmentPanel.setUserPresetFile(std::filesystem::path(configDir) / "biome_presets.json");
 
     // §H16 (CHANGELOG.md, "Editor (§H16, §M1–§M4)"): settings file is re-enabled now that
     // NodeEditorWidget routes Save/Load through an m_isShuttingDown-gated

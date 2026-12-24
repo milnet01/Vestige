@@ -5,6 +5,7 @@
 #include "editor/panels/update_dialog.h"
 
 #include "core/logger.h"
+#include "editor/root_popup.h"
 #include "update/update_key.h"
 
 #include <imgui.h>
@@ -247,6 +248,12 @@ void UpdateDialog::onInstallDone(const std::string& error)
 
 // ---------------------------------------------------------------- drawing
 
+void UpdateDialog::openWhenFree(const char* title)
+{
+    openRootPopupWhenFree(title, m_openPopup,
+                          {kAskTitle, kResultTitle, kOfferTitle, kProgressTitle, kFailedTitle});
+}
+
 void UpdateDialog::draw()
 {
     switch (m_stage)
@@ -257,11 +264,7 @@ void UpdateDialog::draw()
         case Stage::Checking:
             if (m_manual)
             {
-                if (m_openPopup)
-                {
-                    ImGui::OpenPopup(kResultTitle);
-                    m_openPopup = false;
-                }
+                openWhenFree(kResultTitle);
                 centreNextWindow(360.0f);
                 if (ImGui::BeginPopupModal(kResultTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
                 {
@@ -279,11 +282,7 @@ void UpdateDialog::draw()
 
 void UpdateDialog::drawAsk()
 {
-    if (m_openPopup)
-    {
-        ImGui::OpenPopup(kAskTitle);
-        m_openPopup = false;
-    }
+    openWhenFree(kAskTitle);
     centreNextWindow(440.0f);
     if (ImGui::BeginPopupModal(kAskTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
@@ -311,11 +310,7 @@ void UpdateDialog::drawAsk()
 
 void UpdateDialog::drawResult()
 {
-    if (m_openPopup)
-    {
-        ImGui::OpenPopup(kResultTitle);
-        m_openPopup = false;
-    }
+    openWhenFree(kResultTitle);
     centreNextWindow(420.0f);
     if (ImGui::BeginPopupModal(kResultTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
@@ -332,16 +327,8 @@ void UpdateDialog::drawResult()
 
 void UpdateDialog::drawOffer()
 {
-    if (m_openPopup)
-    {
-        // An automatic offer waits until no other modal is open (spec §4.7).
-        if (!m_manual && ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
-        {
-            return;
-        }
-        ImGui::OpenPopup(kOfferTitle);
-        m_openPopup = false;
-    }
+    // Waits until no other dialog is up (spec §4.7).
+    openWhenFree(kOfferTitle);
     centreNextWindow(640.0f);
     if (!ImGui::BeginPopupModal(kOfferTitle, nullptr, ImGuiWindowFlags_None))
     {
@@ -446,11 +433,7 @@ void UpdateDialog::drawOffer()
 
 void UpdateDialog::drawProgress()
 {
-    if (m_openPopup)
-    {
-        ImGui::OpenPopup(kProgressTitle);
-        m_openPopup = false;
-    }
+    openWhenFree(kProgressTitle);
     centreNextWindow(420.0f);
     if (ImGui::BeginPopupModal(kProgressTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
@@ -474,11 +457,7 @@ const char* UpdateDialog::failedHeadline(bool installed)
 
 void UpdateDialog::drawFailed()
 {
-    if (m_openPopup)
-    {
-        ImGui::OpenPopup(kFailedTitle);
-        m_openPopup = false;
-    }
+    openWhenFree(kFailedTitle);
     centreNextWindow(440.0f);
     if (ImGui::BeginPopupModal(kFailedTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {

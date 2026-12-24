@@ -8,10 +8,13 @@
 
 #include "renderer/text_renderer.h"
 #include "ui/sprite_batch_renderer.h"
+#include "ui/text_wrap.h"
 #include "ui/ui_label.h"
 #include "ui/ui_theme.h"
 
 #include <algorithm>
+#include <memory>
+#include <utility>
 
 namespace Vestige
 {
@@ -148,6 +151,17 @@ void NotificationQueue::setCapacity(std::size_t capacity)
 
 // -- UINotificationToast -------------------------------------------------
 
+namespace
+{
+/// The size the engine loads its UI font at; used when there is no text
+/// renderer to ask.
+constexpr float kDefaultFontPx = 48.0f;
+
+/// Distance between the tops of two lines, as a multiple of the type size. The
+/// interface font's letters, descenders included, are about 1.21 of it tall.
+constexpr float kLinePitch = 1.25f;
+}
+
 UINotificationToast::UINotificationToast()
 {
     interactive = false;
@@ -188,29 +202,54 @@ void UINotificationToast::updateFromNotification(const ActiveNotification& notif
 
     clearChildren();
 
+    if (m_baseHeight < 0.0f)
+    {
+        m_baseHeight = size.y;
+    }
+
     const float padX = theme.buttonPadX * 0.5f;
     const float padY = theme.settingRowVerticalPad * 0.5f;
+    const float textRoom = size.x - 2.0f * padX;
 
-    auto title = std::make_unique<UILabel>();
-    title->text = m_title;
-    title->color = theme.textPrimary;
-    title->scale = theme.typeBody / theme.typeBody;  // 1.0× baseline
-    title->textRenderer = textRenderer;
-    title->anchor = Anchor::TOP_LEFT;
-    title->position = {padX, padY};
-    addChild(std::move(title));
+    // The theme's type sizes are in pixels; a label's scale multiplies the
+    // pixel size the font was loaded at.
+    const bool canMeasure = (textRenderer != nullptr) && textRenderer->isInitialized();
+    const float fontPx = canMeasure
+        ? static_cast<float>(textRenderer->getFont().getPixelSize())
+        : kDefaultFontPx;
 
-    if (!m_body.empty())
+    float y = padY;
+    const auto addLines = [&](const std::string& text, float typePx, const glm::vec3& color,
+                              std::size_t maxLines)
     {
-        auto body = std::make_unique<UILabel>();
-        body->text = m_body;
-        body->color = theme.textSecondary;
-        body->scale = theme.typeCaption / theme.typeBody;
-        body->textRenderer = textRenderer;
-        body->anchor = Anchor::TOP_LEFT;
-        body->position = {padX, padY + theme.typeBody + 4.0f};
-        addChild(std::move(body));
-    }
+        const float scale = typePx / fontPx;
+        const auto fits = [&](const std::string& line)
+        {
+            return !canMeasure || textRenderer->measureTextWidth(line) * scale <= textRoom;
+        };
+        for (std::string& line : wrapText(text, fits, maxLines))
+        {
+            auto label = std::make_unique<UILabel>();
+            label->text = std::move(line);
+            label->color = color;
+            label->scale = scale;
+            label->textRenderer = textRenderer;
+            label->anchor = Anchor::TOP_LEFT;
+            label->position = {padX, y};
+            addChild(std::move(label));
+            y += typePx * kLinePitch;
+        }
+    };
+    addLines(m_title, theme.typeBody, theme.textPrimary, MAX_TITLE_LINES);
+    addLines(m_body, theme.typeCaption, theme.textSecondary, MAX_BODY_LINES);
+
+    size.y = std::max(m_baseHeight, y + padY);
+}
+
+void UINotificationToast::shiftDownBy(float pixels)
+{
+    position.y += pixels - m_shift;
+    m_shift = pixels;
 }
 
 void UINotificationToast::render(SpriteBatchRenderer& batch,

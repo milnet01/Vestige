@@ -28,6 +28,7 @@
 #include "profiler/performance_profiler.h"
 #include "profiler/frame_ledger_log.h"
 #include "profiler/profile_log.h"
+#include "core/world_clock.h"
 #include "physics/physics_world.h"
 #include "physics/physics_debug.h"
 #include "physics/collider_sync.h"
@@ -317,6 +318,7 @@ private:
     MachineLoadSampler m_machineLoad;    ///< Idle unless --frame-log is given.
     double m_profileElapsedSec = 0.0;    ///< Cumulative time_s passed to sample().
     PhysicsWorld m_physicsWorld;
+    WorldClock m_worldClock;  ///< Stops the world behind a pause menu.
     /// Pauses physics in Edit mode and restores the scene after Play
     /// (3D_E-1367); editor only. Declared after the bus and the world it
     /// uses, so it is destroyed first.

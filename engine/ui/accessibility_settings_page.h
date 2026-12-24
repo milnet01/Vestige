@@ -35,6 +35,7 @@ struct AccessibilitySettingsPage
     UICheckbox* reducedMotion      = nullptr;
     UICheckbox* subtitles          = nullptr;
     UIDropdown* subtitleSize       = nullptr;
+    UIDropdown* narratorStyle      = nullptr;  ///< Italic white or upright amber captions.
     UIDropdown* colourVisionFilter = nullptr;
     UICheckbox* photosensitiveSafe = nullptr;
     UICheckbox* fog                = nullptr;

@@ -265,7 +265,7 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
 {
     // Paused (Edit mode, 3D_E-1367): no step, no substep callback, and no
     // time banked for later.
-    if (!m_initialized || m_paused)
+    if (!m_initialized || isPaused())
     {
         return;
     }

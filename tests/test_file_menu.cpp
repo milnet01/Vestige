@@ -23,6 +23,7 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 #include "test_helpers.h"
 #include "posix_env_shim.h"  // portable setenv/unsetenv (MSVC)
@@ -564,4 +565,104 @@ TEST_F(RecentFilesTest, GetConfigDirReturnsValidPath)
     EXPECT_FALSE(configDir.empty());
     // Should end with "vestige"
     EXPECT_EQ(configDir.filename(), "vestige");
+}
+
+// ---------------------------------------------------------------------------
+// Telling the user about a damaged scene (3D_E-1097, 3D_E-1098, 3D_E-1143)
+// ---------------------------------------------------------------------------
+
+TEST(FileMenuLoadProblem, SaysWhatHappened_1097_1143)
+{
+    SceneSerializerResult result;
+    result.success = true;
+    EXPECT_EQ(FileMenu::describeLoadProblem("/scenes/garden.scene", result), "");
+
+    result.warningCount = 3;
+    const std::string damaged = FileMenu::describeLoadProblem("/scenes/garden.scene", result);
+    EXPECT_NE(damaged.find("garden.scene"), std::string::npos);
+    EXPECT_NE(damaged.find("3 parts"), std::string::npos);
+
+    result.success = false;
+    result.errorMessage = "JSON parse error";
+    const std::string failed = FileMenu::describeLoadProblem("/scenes/garden.scene", result);
+    EXPECT_NE(failed.find("could not be opened"), std::string::npos);
+    EXPECT_NE(failed.find("JSON parse error"), std::string::npos);
+}
+
+TEST_F(RecentFilesTest, ReportLoadShowsADialogOnlyForAProblem_1097_1143)
+{
+    FileMenu menu;
+    SceneSerializerResult result;
+    result.success = true;
+    menu.reportLoad("a.scene", result);
+    EXPECT_FALSE(menu.hasLoadProblemToShow());
+    result.warningCount = 1;
+    menu.reportLoad("a.scene", result);
+    EXPECT_TRUE(menu.hasLoadProblemToShow());
+}
+
+// ---------------------------------------------------------------------------
+// Background autosave (3D_E-1187)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// A menu with a scene heavy enough that its autosave takes a while to write.
+struct HeavyAutoSave
+{
+    HeavyAutoSave()
+    {
+        std::vector<FoliageInstanceRef> grass(30000);
+        for (size_t i = 0; i < grass.size(); ++i)
+        {
+            grass[i].chunkKey = FoliageManager::packChunkKey(0, 0);
+            grass[i].typeId = 0;
+            grass[i].instance.position = glm::vec3(static_cast<float>(i) * 0.0005f, 0.0f, 1.0f);
+        }
+        foliage.restoreFoliage(grass);
+        menu.setResourceManager(&resources);
+        menu.setFoliageManager(&foliage);
+    }
+
+    ResourceManager resources;
+    FoliageManager foliage;
+    Scene scene{"Heavy"};
+    FileMenu menu;
+};
+
+} // namespace
+
+// Quitting on purpose removes the autosave. If the write were still running it
+// would put the file back, and the next start would offer a false recovery.
+TEST_F(RecentFilesTest, QuittingDuringAnAutosaveLeavesNoFile_1187)
+{
+    HeavyAutoSave heavy;
+    heavy.menu.performAutoSave(heavy.scene);
+    heavy.menu.requestQuit();
+    EXPECT_FALSE(heavy.menu.isAutoSaving());
+    EXPECT_FALSE(fs::exists(RecentFiles::getConfigDir() / "autosave.scene"));
+    EXPECT_FALSE(fs::exists(RecentFiles::getConfigDir() / "autosave.path"));
+}
+
+// Two autosaves in a row, and closing the menu, each wait for the write before
+// them: the file left behind is whole and is the later one.
+TEST_F(RecentFilesTest, SecondAutosaveWaitsAndTheLaterSceneWins_1187)
+{
+    const fs::path file = RecentFiles::getConfigDir() / "autosave.scene";
+    {
+        HeavyAutoSave heavy;
+        heavy.menu.performAutoSave(heavy.scene);
+        heavy.scene.createEntity("Later");
+        heavy.menu.performAutoSave(heavy.scene);
+        EXPECT_TRUE(fs::exists(file)) << "the first write had to finish first";
+    }
+    Scene loaded;
+    ResourceManager resources;
+    FoliageManager foliage;
+    const SceneSerializerResult result =
+        SceneSerializer::loadScene(loaded, file, resources, &foliage);
+    ASSERT_TRUE(result.success) << result.errorMessage;
+    EXPECT_NE(loaded.findEntity("Later"), nullptr);
+    EXPECT_EQ(foliage.getTotalFoliageCount(), 30000);
 }

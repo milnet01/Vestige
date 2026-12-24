@@ -170,7 +170,9 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
     // Loads read every slot, PBR-only ones included, as both old copies did.
     for (const auto& slot : TEXTURE_SLOTS)
     {
+        // A slot the file does not name is empty, not what was there before.
         mat.missingTextures.erase(slot.key);
+        (mat.*slot.set)(nullptr);
         if (!j.contains(slot.key))
         {
             continue;

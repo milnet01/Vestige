@@ -171,6 +171,9 @@ void applyAudio(const AudioSettings& audio, AudioApplySink& sink)
 namespace
 {
 
+static_assert(kSettingsBusCount == AudioBusCount,
+              "AudioSettings::busGains must hold one gain per mixer bus");
+
 // Each list in core/accessibility_wire_strings.h is in its enum's order, so a
 // string's index is its enum value. These catch a list and an enum that
 // differ in length.
@@ -178,6 +181,8 @@ static_assert(kUiScaleWireStrings.size() == static_cast<std::size_t>(UIScalePres
               "kUiScaleWireStrings must list every UIScalePreset, in order");
 static_assert(kSubtitleSizeWireStrings.size() == static_cast<std::size_t>(SubtitleSizePreset::XL) + 1,
               "kSubtitleSizeWireStrings must list every SubtitleSizePreset, in order");
+static_assert(kNarratorStyleWireStrings.size() == static_cast<std::size_t>(SubtitleNarratorStyle::Colour) + 1,
+              "kNarratorStyleWireStrings must list every SubtitleNarratorStyle, in order");
 static_assert(kColorVisionWireStrings.size() == static_cast<std::size_t>(ColorVisionMode::Tritanopia) + 1,
               "kColorVisionWireStrings must list every ColorVisionMode, in order");
 
@@ -289,6 +294,11 @@ SubtitleSizePreset subtitleSizeFromWireString(const std::string& s)
     return enumFromWireString(kSubtitleSizeWireStrings, s, SubtitleSizePreset::Medium);
 }
 
+SubtitleNarratorStyle narratorStyleFromWireString(const std::string& s)
+{
+    return enumFromWireString(kNarratorStyleWireStrings, s, SubtitleNarratorStyle::Colour);
+}
+
 } // namespace
 
 SubtitleQueueApplySink::SubtitleQueueApplySink(SubtitleQueue& queue)
@@ -301,11 +311,17 @@ void SubtitleQueueApplySink::setSubtitleSize(SubtitleSizePreset preset)
     m_queue.setSizePreset(preset);
 }
 
+void SubtitleQueueApplySink::setNarratorStyle(SubtitleNarratorStyle style)
+{
+    m_queue.setNarratorStyle(style);
+}
+
 void applySubtitleSettings(const AccessibilitySettings& access,
                             SubtitleApplySink& sink)
 {
     sink.setSubtitlesEnabled(access.subtitlesEnabled);
     sink.setSubtitleSize(subtitleSizeFromWireString(access.subtitleSize));
+    sink.setNarratorStyle(narratorStyleFromWireString(access.subtitleNarratorStyle));
 }
 
 // ================================================================

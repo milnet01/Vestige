@@ -98,6 +98,7 @@ void GPUParticleEmitter::setConfig(const ParticleEmitterConfig& config)
 {
     bool needsReinit = (config.maxParticles != m_config.maxParticles);
     m_config = config;
+    m_config.clampShape();
 
     if (needsReinit && m_gpuInitialized && !m_shaderPath.empty())
     {

@@ -31,6 +31,21 @@ struct FoliageInstanceRef
     FoliageInstance instance; ///< The actual instance data.
 };
 
+/// @brief Where a scatter object or tree stands (for undo support).
+struct InstanceLocation
+{
+    uint64_t chunkKey;   ///< Packed (gridX, gridZ) key.
+    glm::vec3 position;  ///< The instance's exact position.
+};
+
+/// @brief What clearAlongPath removed, with chunk keys (for undo).
+struct ClearedInstances
+{
+    std::vector<FoliageInstanceRef> foliage;
+    std::vector<std::pair<uint64_t, ScatterInstance>> scatter;
+    std::vector<std::pair<uint64_t, TreeInstance>> trees;
+};
+
 /// @brief Manages all environment instances across a 2D chunk grid.
 ///
 /// Provides the high-level API for painting and erasing foliage, scatter,
@@ -74,7 +89,9 @@ public:
     /// @brief Re-adds instances that were previously removed (for redo).
     void restoreFoliage(const std::vector<FoliageInstanceRef>& instances);
 
-    /// @brief Removes specific instances by reference (for undo of paint).
+    /// @brief Removes one instance per reference (for undo of paint), found by
+    ///        its exact position. Pass the whole stroke in one call: the cost is
+    ///        one pass per chunk and type, not one per instance.
     void removeFoliage(const std::vector<FoliageInstanceRef>& instances);
 
     /// @brief Returns pointers to all chunks that intersect the view frustum.
@@ -140,8 +157,9 @@ public:
     /// @brief Directly adds a scatter instance to a chunk (for undo/redo).
     void addScatterDirect(int gridX, int gridZ, const ScatterInstance& instance);
 
-    /// @brief Removes a scatter instance at a specific position (for undo/redo).
-    void removeScatterAt(uint64_t chunkKey, const glm::vec3& position);
+    /// @brief Removes one scatter instance per location (for undo/redo). Pass
+    ///        the whole stroke in one call, as for removeFoliage().
+    void removeScatter(const std::vector<InstanceLocation>& locations);
 
     // --- Tree API ---
 
@@ -158,16 +176,20 @@ public:
     /// @brief Directly adds a tree to a chunk (for undo/redo).
     void addTreeDirect(int gridX, int gridZ, const TreeInstance& instance);
 
-    /// @brief Removes a tree at a specific position (for undo/redo).
-    void removeTreeAt(uint64_t chunkKey, const glm::vec3& position);
+    /// @brief Removes one tree per location (for undo/redo). Pass the whole
+    ///        stroke in one call, as for removeFoliage().
+    void removeTrees(const std::vector<InstanceLocation>& locations);
 
     // --- Path clearing ---
 
     /// @brief Erases all foliage, scatter, and trees along a spline path.
     /// @param path The spline path to clear along.
-    /// @param margin Extra clearance beyond the path's width (meters).
+    /// @param margin Extra clearance beyond the path's width (meters). Nothing
+    ///        is cleared when width plus margin is not above 0.
+    /// @param cleared Receives the removed instances when not null (for undo).
     /// @return Total number of instances removed.
-    int clearAlongPath(const SplinePath& path, float margin = 0.5f);
+    int clearAlongPath(const SplinePath& path, float margin = 0.5f,
+                       ClearedInstances* cleared = nullptr);
 
     // --- Stats ---
 
@@ -192,8 +214,10 @@ public:
     /// @brief Serializes all environment data to JSON.
     nlohmann::json serialize() const;
 
-    /// @brief Deserializes environment data from JSON.
-    void deserialize(const nlohmann::json& j);
+    /// @brief Replaces all environment data from JSON. An entry that cannot be
+    ///        read is skipped with a warning naming it; the rest are kept.
+    /// @return Number of entries skipped.
+    int deserialize(const nlohmann::json& j);
 
     /// @brief Clears all environment data.
     void clear();

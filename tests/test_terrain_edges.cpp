@@ -75,5 +75,52 @@ TEST_F(TerrainEdgeTest, FlatPlateauHasUprightNormalsAtEveryEdge_0858)
     }
 }
 
+// 3D_E-1116: the last row and column are read as themselves, and a position off
+// the map reads the nearest edge point rather than extending the slope there.
+TEST_F(TerrainEdgeTest, HeightAtAndBeyondTheEdgeIsTheEdgeHeight_1116)
+{
+    const int lastX = m_config.width - 1;
+    const int lastZ = m_config.depth - 1;
+    for (int z = 0; z <= lastZ; ++z)
+    {
+        for (int x = 0; x <= lastX; ++x)
+        {
+            m_terrain.setRawHeight(x, z, static_cast<float>(x + z) / 100.0f);
+        }
+    }
+    m_terrain.updateNormalMapRegion(0, 0, m_config.width, m_config.depth);
+
+    const auto heightAt = [this](float texelX, float texelZ)
+    {
+        return m_terrain.getHeight(m_config.origin.x + texelX * m_config.spacingX,
+                                   m_config.origin.z + texelZ * m_config.spacingZ);
+    };
+    const float scale = m_config.heightScale;
+    const float maxX = static_cast<float>(lastX);
+    const float maxZ = static_cast<float>(lastZ);
+    EXPECT_NEAR(heightAt(maxX, maxZ), (maxX + maxZ) / 100.0f * scale, 1e-3f);
+    EXPECT_NEAR(heightAt(maxX, 4.0f), (maxX + 4.0f) / 100.0f * scale, 1e-3f);
+    EXPECT_NEAR(heightAt(4.5f, maxZ), (4.5f + maxZ) / 100.0f * scale, 1e-3f);
+    EXPECT_NEAR(heightAt(maxX + 3.0f, 4.0f), heightAt(maxX, 4.0f), 1e-3f);
+    EXPECT_NEAR(heightAt(-3.0f, 4.0f), heightAt(0.0f, 4.0f), 1e-3f);
+    EXPECT_NEAR(heightAt(4.0f, -0.5f), heightAt(4.0f, 0.0f), 1e-3f);
+    EXPECT_NEAR(heightAt(4.0f, maxZ + 9.0f), heightAt(4.0f, maxZ), 1e-3f);
+
+    const glm::vec3 inside = m_terrain.getNormal(m_config.origin.x, m_config.origin.z);
+    const glm::vec3 outside = m_terrain.getNormal(m_config.origin.x - 2.0f * m_config.spacingX,
+                                                  m_config.origin.z - 2.0f * m_config.spacingZ);
+    EXPECT_NEAR(glm::distance(inside, outside), 0.0f, 1e-5f);
+}
+
+// 3D_E-1098: a refused configuration leaves the terrain that was there.
+TEST_F(TerrainEdgeTest, InitializeRefusesBadSpacingAndKeepsTheTerrain_1098)
+{
+    TerrainConfig bad = m_config;
+    bad.spacingX = 0.0f;
+    EXPECT_FALSE(m_terrain.initialize(bad));
+    EXPECT_TRUE(m_terrain.isInitialized());
+    EXPECT_FLOAT_EQ(m_terrain.getRawHeight(3, 3), 0.6f);
+}
+
 } // namespace
 } // namespace Vestige

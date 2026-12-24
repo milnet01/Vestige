@@ -83,6 +83,7 @@
 #include "renderer/light_utils.h"
 #include "utils/frustum.h"
 #include "editor/tools/brush_tool.h"
+#include "editor/imgui_key_filter.h"
 #include "editor/scene_serializer.h"
 #include "profiler/build_stamp.h"
 #include "profiler/cpu_profiler.h"
@@ -546,12 +547,26 @@ bool Engine::initialize(const EngineConfig& config)
             auto result = SceneSerializer::loadScene(
                 *activeScene, resolved, *m_resourceManager,
                 m_foliageManager, m_terrain, &music, &fog);
+            if (m_editor)
+            {
+                m_editor->getFileMenu().reportLoad(resolved, result);
+            }
             if (result.success)
             {
                 applyFogSettings(fog, *m_renderer);  // the scene's own fog (3D_E-1063)
                 if (m_musicPlayer)
                 {
                     applyMusicSceneSettings(*m_musicPlayer, music);
+                }
+                if (m_editor)
+                {
+                    m_editor->getFileMenu().sceneOpened(*activeScene, resolved, music);
+                }
+                // The terrain system starts later and would refill the terrain
+                // the file supplied, or left out (3D_E-1475).
+                if (auto* terrainSystem = m_systemRegistry.getSystem<TerrainSystem>())
+                {
+                    terrainSystem->keepLoadedField();
                 }
                 // The loaded scene is not the meadow: no pond, props or meadow
                 // terrain shape after init (3D_E-1067, C-019).
@@ -830,7 +845,7 @@ bool Engine::initialize(const EngineConfig& config)
             hooks.afterUnsavedCheck = [this](std::function<void()> action) {
                 m_editor->getFileMenu().runAfterUnsavedCheck(std::move(action));
             };
-            hooks.requestExit = [this]() { requestEditorQuit(); };
+            hooks.requestExit = [this]() { m_editor->getFileMenu().quitForUpdate(); };
             hooks.openUrl = [](const std::string& url) { Update::openInBrowser(url); };
             m_editor->getUpdateDialog().initialize(
                 std::move(hooks),
@@ -992,6 +1007,12 @@ bool Engine::initialize(const EngineConfig& config)
         }
 
         if (event.isRepeat)
+        {
+            return;
+        }
+
+        // Typing in a box or a popup: Escape closes it and letters stay in it.
+        if (m_editor && imguiTakesViewKey(event.keyCode))
         {
             return;
         }
@@ -1388,7 +1409,8 @@ bool Engine::initialize(const EngineConfig& config)
     {
         // Physics pauses in Edit mode, and leaving Play restores the scene
         // (3D_E-1367). Attached first so it hears the editor's first word; a
-        // start in Play announces no change, so it copies the scene itself.
+        // start in Play announces no change, so the scene is copied below, once
+        // it is finished.
         m_playSession = std::make_unique<PlaySession>(
             *m_sceneManager, *m_resourceManager, m_physicsWorld);
         m_playSession->setOnRestored([this]()
@@ -1400,7 +1422,6 @@ bool Engine::initialize(const EngineConfig& config)
         });
         m_playSession->attach(m_eventBus);
         m_editor->setEventBus(&m_eventBus);
-        m_playSession->captureIfPlaying();
     }
 
     // 3D_E-1067: terrain, foliage, trees and grass belong to the renderer, not
@@ -1409,11 +1430,11 @@ bool Engine::initialize(const EngineConfig& config)
     m_sceneEnvironmentReset = std::make_unique<SceneEnvironmentReset>(
         m_eventBus, m_foliageManager, m_terrain, m_grassRenderer);
 
-    // Post-init wiring: give the controller terrain reference for walk-mode collision
+    // Post-init wiring: give the controller terrain reference for walk-mode
+    // collision. A startup scene without terrain may be followed by one with it.
+    m_controller->setTerrain(m_terrain);
     if (m_terrain && m_terrain->isInitialized())
     {
-        m_controller->setTerrain(m_terrain);
-
         // The default meadow scene reshapes the freshly-initialized terrain and
         // carves its pond here — the heightmap does not exist at scene-setup time
         // (see setupDemoScene → finalizeMeadowTerrain).
@@ -1427,6 +1448,13 @@ bool Engine::initialize(const EngineConfig& config)
     // Static physics bodies for the physics walker. After the meadow is
     // finalized, which places its rocks, logs and trees (3D_E-0779).
     createPhysicsStaticBodies();
+
+    // The Play copy, of the finished scene: taken earlier it would lack the
+    // meadow's pond and props, and leaving Play would remove them (3D_E-1462).
+    if (m_playSession)
+    {
+        m_playSession->captureIfPlaying();
+    }
 
     // Apply --isolate-feature CLI override (visual-regression bisection).
     // Logged loudly so accompanying frame reports are easy to attribute.
@@ -1847,6 +1875,13 @@ void Engine::run()
         // A screen asked the game to end, or to move on (Loading → Playing).
         tickGameScreens();
 
+        // The world's share of this frame: nothing while a menu stops it.
+        // Sound and the UI keep the real deltaTime.
+        const float worldDelta = m_worldClock.tick(
+            deltaTime,
+            m_enableGameScreens && m_uiSystem ? m_uiSystem->getCurrentScreen() : GameScreen::None,
+            m_physicsWorld);
+
         // Start ImGui frame early (so editor camera can read ImGui IO state)
         if (m_editor)
         {
@@ -2063,7 +2098,7 @@ void Engine::run()
                     if (pathTool.finishRequested())
                     {
                         pathTool.finishPath(*toolScene,
-                            *m_resourceManager, m_editor->getCommandHistory());
+                            *m_resourceManager, m_editor->getCommandHistory(), m_foliageManager);
                     }
                 }
             }
@@ -2072,7 +2107,7 @@ void Engine::run()
         // 4. Scene — update entities and components (includes cloth simulation)
         {
             VESTIGE_PROFILE_SCOPE("SceneUpdate");
-            m_sceneManager->update(deltaTime);
+            m_sceneManager->update(worldDelta);
         }
 
         // 4b. Physics — step the Jolt simulation
@@ -2125,7 +2160,7 @@ void Engine::run()
                 desiredVelocity = m_controller->computeDesiredVelocity(deltaTime);
             }
 
-            m_physicsWorld.update(deltaTime,
+            m_physicsWorld.update(worldDelta,
                 [this, useJoltCharacter, desiredVelocity](float fixedDt)
                 {
                     if (useJoltCharacter)
@@ -2144,13 +2179,14 @@ void Engine::run()
         // 4c. Domain systems — update all active domain systems
         {
             VESTIGE_PROFILE_SCOPE("DomainSystems");
-            m_systemRegistry.updateAll(deltaTime);
+            m_systemRegistry.updateAll(worldDelta, deltaTime);
         }
 
         // 4c'. 2D runtime (3D_E-1053): platformer controller + 2D camera
         //      follow. Play mode only; the editor viewport shows the pose
         //      the author set. A scene with no 2D entities costs one walk.
-        if (!(m_editor && m_editor->getMode() == EditorMode::EDIT))
+        if (!(m_editor && m_editor->getMode() == EditorMode::EDIT)
+            && !m_worldClock.isSuspended())
         {
             VESTIGE_PROFILE_SCOPE("Scene2D");
             if (Scene* scene2D = m_sceneManager->getActiveScene())
@@ -2174,7 +2210,7 @@ void Engine::run()
         //     Settings toggle.
         {
             VESTIGE_PROFILE_SCOPE("AccessibilityTick");
-            m_subtitleQueue.tick(deltaTime);
+            m_subtitleQueue.tick(worldDelta);
             if (m_renderer)
             {
                 m_renderer->setPhotosensitive(m_photosensitiveEnabled,
@@ -2264,7 +2300,8 @@ void Engine::run()
                 m_photosensitiveLimits);
 
             // Sync foliage wind time for shadow pass (must match main foliage pass)
-            m_renderer->setFoliageShadowTime(static_cast<float>(m_timer->getElapsedTime()));
+            m_renderer->setFoliageShadowTime(static_cast<float>(m_timer->getElapsedTime()
+                - m_worldClock.getSuspendedSeconds()));
 
             // Same sync for the GPU grass (3D_E-0042): the shadow pass runs BEFORE the
             // visible pass, so the sway that bends a blade cannot be an argument to
@@ -2286,7 +2323,8 @@ void Engine::run()
                 float waterY = waterMatrix[3][1];
                 float waterX = waterMatrix[3][0];
                 float waterZ = waterMatrix[3][2];
-                float elapsed = static_cast<float>(m_timer->getElapsedTime());
+                float elapsed = static_cast<float>(m_timer->getElapsedTime()
+                - m_worldClock.getSuspendedSeconds());
 
                 // Get water surface dimensions for XZ bounds
                 const auto& waterCfg = m_renderData.waterSurfaces[0].first->getConfig();
@@ -2353,7 +2391,8 @@ void Engine::run()
                 // Out-param form reuses m_scratchVisibleChunks' capacity. (AUDIT H9.)
                 m_foliageManager->getVisibleChunks(viewProj, m_scratchVisibleChunks);
                 auto& visibleChunks = m_scratchVisibleChunks;
-                float elapsed = static_cast<float>(m_timer->getElapsedTime());
+                float elapsed = static_cast<float>(m_timer->getElapsedTime()
+                - m_worldClock.getSuspendedSeconds());
 
                 // Sync foliage wind with global environment
                 m_foliageRenderer->windDirection = m_environmentForces->getBaseWindDirection();
@@ -2448,7 +2487,8 @@ void Engine::run()
                     lightColor = m_renderData.directionalLight.diffuse;
                 }
 
-                float elapsed = static_cast<float>(m_timer->getElapsedTime());
+                float elapsed = static_cast<float>(m_timer->getElapsedTime()
+                - m_worldClock.getSuspendedSeconds());
 
                 // 3D_E-0028: the refraction and reflection passes each re-render the
                 // whole scene into an off-screen FBO, and until now both ran whenever

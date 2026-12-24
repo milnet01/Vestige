@@ -17,6 +17,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
+#include <set>
 
 using namespace Vestige;
 
@@ -137,13 +139,14 @@ TEST(GrassClump, DegenerateKernelFallbackIsFinite_G2)
 TEST(GrassClump, HashDeterministicAndSpread_G2)
 {
     EXPECT_EQ(grassCellHash(5, -9, 0u), grassCellHash(5, -9, 0u));   // stable
-    int collisions = 0;
-    std::uint32_t prev = grassCellHash(0, 0, 0u);
-    for (int i = 1; i < 1000; ++i)
+    // Over a square of cells, so both coordinates have to matter on their own.
+    std::set<std::uint32_t> ids;
+    for (int z = -16; z < 16; ++z)
     {
-        const std::uint32_t h = grassCellHash(i, -i, 0u);
-        if (h == prev) ++collisions;
-        prev = h;
+        for (int x = -16; x < 16; ++x)
+        {
+            ids.insert(grassCellHash(x, z, 0u));
+        }
     }
-    EXPECT_EQ(collisions, 0);
+    EXPECT_EQ(ids.size(), 32u * 32u);
 }

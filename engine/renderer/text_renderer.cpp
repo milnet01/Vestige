@@ -235,6 +235,23 @@ FontStack::Hit TextRenderer::resolveGlyph(uint32_t codepoint) const
     return hit;
 }
 
+bool TextRenderer::isMissingMark(uint32_t codepoint) const
+{
+    // The first zero-width mark is U+0300, so plain Latin text stops here.
+    if (codepoint < 0x0300 || !utf8::isZeroWidthMark(codepoint))
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < m_fontStack.fontCount(); ++i)
+    {
+        if (m_fontStack.fontAt(i)->hasGlyph(codepoint))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 const std::vector<uint32_t>& TextRenderer::toVisualCodepoints(const std::string& text,
                                                               std::size_t maxGlyphs)
 {
@@ -245,7 +262,10 @@ const std::vector<uint32_t>& TextRenderer::toVisualCodepoints(const std::string&
     {
         const auto [cp, n] = utf8::decodeAt(text, i);
         i += static_cast<size_t>(n);
-        m_cpScratch.push_back(cp);
+        if (!isMissingMark(cp))
+        {
+            m_cpScratch.push_back(cp);
+        }
     }
     // No-op for pure-LTR text; reverses each Hebrew run for RTL display.
     rtl::toVisualOrderInPlace(m_cpScratch);
@@ -673,6 +693,10 @@ float TextRenderer::measureTextWidth(const std::string& text) const
     {
         const auto [cp, n] = utf8::decodeAt(text, i);
         i += static_cast<size_t>(n);
+        if (isMissingMark(cp))
+        {
+            continue;
+        }
         const FontStack::Hit hit = resolveGlyph(cp);
         width += static_cast<float>(hit.glyph->advance) / 64.0f;
     }

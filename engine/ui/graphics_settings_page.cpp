@@ -7,6 +7,7 @@
 #include "ui/audio_settings_page.h"
 #include "ui/controls_settings_page.h"
 
+#include "core/logger.h"
 #include "core/settings.h"
 #include "core/settings_editor.h"
 #include "localization/localization_service.h"
@@ -26,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -86,14 +88,6 @@ constexpr const char* kRowLabels[] = {
     "ui.settings.graphics.vsync",
     "ui.settings.graphics.window_mode",
     "ui.settings.graphics.language",
-};
-
-constexpr const char* kFooterKeys[] = {
-    "ui.settings.saved",
-    "ui.settings.unsaved",
-    "ui.settings.apply",
-    "ui.settings.revert",
-    "ui.settings.restore_defaults",
 };
 
 /// The language dropdown: one option per shipped language, valued by its code
@@ -159,10 +153,20 @@ GraphicsSettingsPage buildGraphicsSettingsPage(UICanvas& canvas, const UITheme& 
     auto window    = makeDropdown(kWindowOptions, theme, text, 11, kRowLabels[11]);
     auto language  = makeLanguageDropdown(theme, text, 12, kRowLabels[12]);
 
-    page = {preset.get(), scale.get(), antiAlias.get(), ao.get(), bloom.get(),
-            volume.get(), terrain.get(), foliage.get(), grass.get(), tree.get(),
-            vsync.get(), window.get(), language.get()};
-    page.root = root.get();
+    page.preset           = preset.get();
+    page.renderScale      = scale.get();
+    page.antiAlias        = antiAlias.get();
+    page.ambientOcclusion = ao.get();
+    page.bloom            = bloom.get();
+    page.volumetrics      = volume.get();
+    page.terrainDetail    = terrain.get();
+    page.foliageDetail    = foliage.get();
+    page.grassDetail      = grass.get();
+    page.treeDetail       = tree.get();
+    page.vsync            = vsync.get();
+    page.windowMode       = window.get();
+    page.language         = language.get();
+    page.root             = root.get();
 
     SettingsEditor* ed = &editor;
     page.preset->onSelectionChanged.connect([ed](int i)
@@ -274,14 +278,8 @@ GraphicsSettingsPage buildGraphicsSettingsPage(UICanvas& canvas, const UITheme& 
 namespace
 {
 
-// The player sidebar, in order. Gameplay is left out: the engine has no
-// gameplay options of its own (3D_E-0782).
-constexpr const char* kCategoryKeys[] = {
-    "ui.settings.category.display",
-    "ui.settings.category.audio",
-    "ui.settings.category.controls",
-    "ui.settings.category.accessibility",
-};
+// The player sidebar: the entries of kSettingsCategories that have an engine
+// page, in the same order.
 enum SettingsCategory : int
 {
     kDisplayCategory = 0,
@@ -290,6 +288,23 @@ enum SettingsCategory : int
     kAccessibilityCategory,
     kCategoryCount,
 };
+
+constexpr std::array<const char*, kCategoryCount> playerCategoryKeys()
+{
+    std::array<const char*, kCategoryCount> keys{};
+    std::size_t next = 0;
+    for (const SettingsCategoryInfo& category : kSettingsCategories)
+    {
+        if (category.hasEnginePage)
+        {
+            keys[next++] = category.key;  // too many pages is a compile error here
+        }
+    }
+    return keys;
+}
+constexpr std::array<const char*, kCategoryCount> kPlayerCategoryKeys = playerCategoryKeys();
+static_assert(kPlayerCategoryKeys.back() != nullptr,
+              "SettingsCategory names a page that kSettingsCategories does not list");
 
 using PageRoots = std::array<UIElement*, kCategoryCount>;
 
@@ -313,20 +328,8 @@ void restorePageDefaults(SettingsEditor& editor, int active)
             editor.restoreAudioDefaults();
             break;
         case kControlsCategory:
-        {
-            // Not restoreControlsDefaults(): that also clears the key
-            // bindings and resets the live input map, which this page
-            // neither shows nor can revert.
-            const ControlsSettings defaults{};
-            editor.mutate([&defaults](Settings& s)
-            {
-                s.controls.mouseSensitivity     = defaults.mouseSensitivity;
-                s.controls.invertY              = defaults.invertY;
-                s.controls.gamepadDeadzoneLeft  = defaults.gamepadDeadzoneLeft;
-                s.controls.gamepadDeadzoneRight = defaults.gamepadDeadzoneRight;
-            });
+            restoreControlsPageDefaults(editor);
             break;
-        }
         case kAccessibilityCategory:
             editor.restoreAccessibilityDefaults();
             break;
@@ -337,41 +340,70 @@ void restorePageDefaults(SettingsEditor& editor, int active)
     }
 }
 
+// What one visit to the Settings screen has to remember. It outlives a rebuild
+// of the open screen (a language change).
+struct SettingsVisit
+{
+    // The page on show; back to Display whenever Settings closes.
+    int activePage = kDisplayCategory;
+
+    // What a close goes back to: the pending edits as they were when the screen
+    // opened. Empty while Settings is closed.
+    std::optional<SettingsEditor::PendingSnapshot> keepOnClose;
+
+    // The last Apply could not be written to disk, and its changes are still
+    // unsaved.
+    bool saveFailed = false;
+};
+
 } // namespace
 
 void wireSettingsScreen(UISystem& ui, SettingsEditor& editor,
                         const std::filesystem::path& settingsPath)
 {
     SettingsEditor* ed = &editor;
-    // The page on show. It outlives a rebuild of the open screen (a language
-    // change), and goes back to Display whenever Settings closes.
-    auto active = std::make_shared<int>(kDisplayCategory);
+    auto visit = std::make_shared<SettingsVisit>();
     ui.setScreenBuilder(GameScreen::Settings,
-        [ed, settingsPath, active](UICanvas& canvas, const UITheme& theme, TextRenderer* text,
-                                   UISystem& system)
+        [ed, settingsPath, visit](UICanvas& canvas, const UITheme& theme, TextRenderer* text,
+                                  UISystem& system)
         {
             UISystem* uiSystem = &system;
             auto roots = std::make_shared<PageRoots>();
             SettingsMenuActions actions;
-            actions.apply           = [ed, settingsPath, uiSystem]
+            actions.apply           = [ed, settingsPath, uiSystem, visit]
             {
-                // A toast confirms the save in the HUD (3D_E-1059).
-                if (ed->apply(settingsPath) == SaveStatus::Ok)
+                visit->saveFailed = ed->apply(settingsPath) != SaveStatus::Ok;
+                if (visit->saveFailed)
                 {
-                    Notification saved;
-                    saved.title = std::string(tr("ui.settings.saved"));
-                    saved.severity = NotificationSeverity::Success;
-                    uiSystem->getNotifications().push(saved);
+                    // The footer tells the player; a toast would sit in the
+                    // HUD, which Settings covers.
+                    Logger::warning("Settings: could not save " + settingsPath.string()
+                                    + "; the changes are dropped when Settings closes.");
+                    return;
                 }
+                // A toast confirms the save in the HUD (3D_E-1059).
+                Notification saved;
+                saved.title = std::string(tr(SettingsFooterKey::kSaved));
+                saved.severity = NotificationSeverity::Success;
+                uiSystem->getNotifications().push(saved);
             };
             actions.revert          = [ed] { ed->revert(); };
-            actions.restoreDefaults = [ed, active] { restorePageDefaults(*ed, *active); };
-            actions.isDirty         = [ed] { return ed->isDirty(); };
-            actions.categories.assign(std::begin(kCategoryKeys), std::end(kCategoryKeys));
-            actions.activeCategory  = *active;
-            actions.selectCategory  = [active, roots](int category)
+            actions.restoreDefaults = [ed, visit] { restorePageDefaults(*ed, visit->activePage); };
+            // The footer asks every frame. Once nothing is unsaved, the failed
+            // save is over, however that came about (the in-editor panel can
+            // save or revert too), and a later edit must not bring it back.
+            actions.isDirty         = [ed, visit]
             {
-                *active = category;
+                const bool dirty = ed->isDirty();
+                visit->saveFailed = visit->saveFailed && dirty;
+                return dirty;
+            };
+            actions.saveFailed      = [visit] { return visit->saveFailed; };
+            actions.categories.assign(kPlayerCategoryKeys.begin(), kPlayerCategoryKeys.end());
+            actions.activeCategory  = visit->activePage;
+            actions.selectCategory  = [visit, roots](int category)
+            {
+                visit->activePage = category;
                 showPage(*roots, category);
             };
             buildSettingsMenu(canvas, theme, text, system, actions);
@@ -381,26 +413,25 @@ void wireSettingsScreen(UISystem& ui, SettingsEditor& editor,
                 buildControlsSettingsPage(canvas, theme, text, *ed).root;
             (*roots)[kAccessibilityCategory] =
                 buildAccessibilitySettingsPage(canvas, theme, text, *ed).root;
-            showPage(*roots, *active);
+            showPage(*roots, visit->activePage);
         });
-    // Whether Settings is open. The editor is shared with the in-editor
-    // settings panel, so a close reverts only edits made while it was open.
-    auto open = std::make_shared<bool>(false);
-    ui.onModalPushed.connect([open](GameScreen pushed)
+    // The editor is shared with the in-editor settings panel, so a close drops
+    // only the edits made while Settings was open.
+    ui.onModalPushed.connect([ed, visit](GameScreen pushed)
     {
         if (pushed == GameScreen::Settings)
         {
-            *open = true;
+            visit->keepOnClose = ed->snapshotPending();
         }
     });
-    auto closeSettings = [ed, active, open]
+    auto closeSettings = [ed, visit]
     {
-        *active = kDisplayCategory;
-        if (*open && ed->isDirty())
+        // Not only when dirty: a rebind can change the input map alone.
+        if (visit->keepOnClose)
         {
-            ed->revert();
+            ed->restorePending(*visit->keepOnClose);
         }
-        *open = false;
+        *visit = SettingsVisit{};
     };
     ui.onModalPopped.connect([closeSettings](GameScreen popped)
     {
@@ -423,8 +454,8 @@ std::vector<std::string_view> settingsPageKeys()
     keys.insert(keys.end(), std::begin(kAntiAliasOptions), std::end(kAntiAliasOptions));
     keys.insert(keys.end(), std::begin(kDetailOptions), std::end(kDetailOptions));
     keys.insert(keys.end(), std::begin(kWindowOptions), std::end(kWindowOptions));
-    keys.insert(keys.end(), std::begin(kFooterKeys), std::end(kFooterKeys));
-    keys.insert(keys.end(), std::begin(kCategoryKeys), std::end(kCategoryKeys));
+    keys.insert(keys.end(), SettingsFooterKey::kAll.begin(), SettingsFooterKey::kAll.end());
+    keys.insert(keys.end(), kPlayerCategoryKeys.begin(), kPlayerCategoryKeys.end());
     for (const auto& pageKeys : {audioSettingsPageKeys(), controlsSettingsPageKeys(),
                                  accessibilitySettingsPageKeys()})
     {

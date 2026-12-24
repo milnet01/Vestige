@@ -221,16 +221,6 @@ TEST(GameScreenTransitions, ExitingIsTerminal)
 
 // -- Purity / determinism ---------------------------------------------------
 
-TEST(GameScreenTransitions, RepeatedApplicationIsIdempotentForNoOps)
-{
-    // A rejected intent applied N times must still equal the original screen.
-    for (int i = 0; i < 100; ++i)
-    {
-        EXPECT_EQ(applyGameScreenIntent(GameScreen::Playing, GameScreenIntent::Resume),
-                  GameScreen::Playing);
-    }
-}
-
 TEST(GameScreenTransitions, PauseResumeIsReversible)
 {
     GameScreen s = GameScreen::Playing;

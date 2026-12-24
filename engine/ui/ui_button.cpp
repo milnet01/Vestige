@@ -4,6 +4,7 @@
 #include "ui/ui_button.h"
 #include "renderer/text_renderer.h"
 #include "ui/sprite_batch_renderer.h"
+#include "ui/ui_border.h"
 
 namespace Vestige
 {
@@ -88,17 +89,6 @@ glm::vec3 textColor(UIButtonStyle s, UIButtonState st, const UITheme& t)
     return t.textPrimary;
 }
 
-// Stamp a 1-pixel border around (pos, size) using four 1-px quads.
-void drawBorder(SpriteBatchRenderer& batch, const glm::vec2& pos,
-                const glm::vec2& sz, const glm::vec4& color, float thickness)
-{
-    if (color.a <= 0.0f || thickness <= 0.0f) return;
-    batch.drawQuad(pos, {sz.x, thickness}, color);                                  // top
-    batch.drawQuad({pos.x, pos.y + sz.y - thickness}, {sz.x, thickness}, color);    // bottom
-    batch.drawQuad(pos, {thickness, sz.y}, color);                                  // left
-    batch.drawQuad({pos.x + sz.x - thickness, pos.y}, {thickness, sz.y}, color);    // right
-}
-
 } // namespace
 
 void UIButton::render(SpriteBatchRenderer& batch,
@@ -121,24 +111,14 @@ void UIButton::render(SpriteBatchRenderer& batch,
     if (bg.a > 0.0f) batch.drawQuad(absPos, size, bg);
 
     // 2. Border
-    drawBorder(batch, absPos, size, borderColor(style, renderState, *theme),
-                theme->panelBorderWidth);
+    drawUIBorder(batch, absPos, size, borderColor(style, renderState, *theme),
+                 theme->panelBorderWidth);
 
-    // Phase 10.9 S4 — keyboard focus ring: drawn OUTSIDE the button
-    // bounds, offset by `theme->focusRingOffset`, stroked at
-    // `theme->focusRingThickness` in the theme accent. Disabled
-    // buttons are never routable via Tab (the focus walker could
-    // still land on one if the caller seeds focus manually, so skip
-    // the ring rather than painting it at a half-dimmed tick).
+    // Tab skips a disabled button, but a caller can still set `focused` on
+    // one by hand; it shows no ring then, because it cannot be used.
     if (focused && !disabled)
     {
-        const float ringOffset = theme->focusRingOffset;
-        const float ringThick  = theme->focusRingThickness;
-        drawBorder(batch,
-                   absPos - glm::vec2(ringOffset),
-                   size + glm::vec2(2.0f * ringOffset),
-                   theme->accent,
-                   ringThick);
+        drawUIFocusRing(batch, absPos, size, *theme);
     }
 
     // 3. Hover accent tick (4 px brass strip on the left edge) — DEFAULT + DANGER only.
@@ -181,8 +161,8 @@ void UIButton::render(SpriteBatchRenderer& batch,
             // On a filled PRIMARY button the dim key-cap colours vanish into
             // the accent fill; take the label's ink instead (3D_E-0748).
             const bool filled = (style == UIButtonStyle::PRIMARY);
-            drawBorder(batch, kbdPos, {kbdW, kbdH},
-                       filled ? glm::vec4(col, 1.0f) : theme->panelStroke, 1.0f);
+            drawUIBorder(batch, kbdPos, {kbdW, kbdH},
+                         filled ? glm::vec4(col, 1.0f) : theme->panelStroke, 1.0f);
             textRenderer->renderText2D(shortcut.text,
                                         kbdPos.x + 6.0f * ui,
                                         textRenderer->topForCenteredCaps(

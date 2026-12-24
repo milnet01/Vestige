@@ -4,9 +4,17 @@
 /// @file foliage_chunk.cpp
 /// @brief FoliageChunk implementation — spatial cell for environment instances.
 #include "environment/foliage_chunk.h"
+#include "environment/skipped_entries.h"
+#include "utils/json_number.h"
 
 #include <algorithm>
+#include <charconv>
+#include <functional>
 #include <limits>
+#include <string>
+#include <system_error>
+#include <type_traits>
+#include <utility>
 
 namespace Vestige
 {
@@ -14,23 +22,162 @@ namespace Vestige
 namespace
 {
 
-/// Removes the first instance stored at exactly `position`. Undo and redo pass
-/// back the position they were given, so an exact match is the right test: a
-/// tolerance would also take a neighbour that happens to sit within it.
-template <typename Instance>
-bool removeOneAt(std::vector<Instance>& instances, const glm::vec3& position)
+/// Hashes a position so equal positions meet in one bucket (std::hash gives 0
+/// and -0, which compare equal, the same value).
+struct PositionHash
 {
-    auto found = std::find_if(instances.begin(), instances.end(),
-        [&](const Instance& inst)
+    size_t operator()(const glm::vec3& p) const
+    {
+        const std::hash<float> h;
+        size_t seed = h(p.x);
+        seed = seed * 31u + h(p.y);
+        return seed * 31u + h(p.z);
+    }
+};
+
+/// Removes one instance per listed position, in one pass over the instances.
+/// Undo and redo pass back the positions they were given, so an exact match is
+/// the right test: a tolerance would also take a neighbour that happens to sit
+/// within it. Where several instances share a position, the earliest go first.
+/// Returns how many were removed.
+template <typename Instance>
+int removeAtPositions(std::vector<Instance>& instances, const std::vector<glm::vec3>& positions)
+{
+    std::unordered_map<glm::vec3, int, PositionHash> owed;
+    owed.reserve(positions.size());
+    for (const glm::vec3& position : positions)
+    {
+        ++owed[position];
+    }
+
+    size_t kept = 0;
+    for (size_t i = 0; i < instances.size(); ++i)
+    {
+        const auto it = owed.find(instances[i].position);
+        if (it != owed.end() && it->second > 0)
         {
-            return inst.position == position;
-        });
-    if (found == instances.end())
+            --it->second;
+            continue;
+        }
+        if (kept != i)
+        {
+            instances[kept] = instances[i];
+        }
+        ++kept;
+    }
+    const int removed = static_cast<int>(instances.size() - kept);
+    instances.erase(instances.begin() + static_cast<std::ptrdiff_t>(kept), instances.end());
+    return removed;
+}
+
+// --- Reading a scene file ---
+//
+// The file may be damaged or hand-edited, so every value is type- and
+// range-checked: a read that fails skips that one instance.
+
+bool readVec3(const nlohmann::json& v, glm::vec3& out)
+{
+    return v.is_array() && v.size() >= 3
+        && JsonNumber::toFloat(v[0], out.x)
+        && JsonNumber::toFloat(v[1], out.y)
+        && JsonNumber::toFloat(v[2], out.z);
+}
+
+/// Reads an optional number: true when the key is absent (`out` keeps its
+/// default) or readable, false when it holds anything else.
+template <typename T>
+bool readOptional(const nlohmann::json& item, const char* key, T& out)
+{
+    const auto it = item.find(key);
+    if (it == item.end())
+    {
+        return true;
+    }
+    if constexpr (std::is_same_v<T, float>)
+    {
+        return JsonNumber::toFloat(*it, out);
+    }
+    else
+    {
+        return JsonNumber::toInt(*it, out);
+    }
+}
+
+bool readPosition(const nlohmann::json& item, glm::vec3& out)
+{
+    return item.is_object() && item.contains("pos") && readVec3(item["pos"], out);
+}
+
+bool readInstance(const nlohmann::json& item, FoliageInstance& inst)
+{
+    return readPosition(item, inst.position)
+        && readOptional(item, "rot", inst.rotation)
+        && readOptional(item, "scale", inst.scale)
+        && (!item.contains("tint") || readVec3(item["tint"], inst.colorTint));
+}
+
+bool readInstance(const nlohmann::json& item, ScatterInstance& inst)
+{
+    if (!readPosition(item, inst.position)
+        || !readOptional(item, "scale", inst.scale)
+        || !readOptional(item, "meshIdx", inst.meshIndex))
     {
         return false;
     }
-    instances.erase(found);
+    if (item.contains("rot"))
+    {
+        const auto& rot = item["rot"];
+        return rot.is_array() && rot.size() >= 4
+            && JsonNumber::toFloat(rot[0], inst.rotation.w)
+            && JsonNumber::toFloat(rot[1], inst.rotation.x)
+            && JsonNumber::toFloat(rot[2], inst.rotation.y)
+            && JsonNumber::toFloat(rot[3], inst.rotation.z);
+    }
     return true;
+}
+
+bool readInstance(const nlohmann::json& item, TreeInstance& inst)
+{
+    return readPosition(item, inst.position)
+        && readOptional(item, "rot", inst.rotation)
+        && readOptional(item, "scale", inst.scale)
+        && readOptional(item, "species", inst.speciesIndex);
+}
+
+/// Appends every readable instance of `list` to `out`; each other one is
+/// recorded in `skipped` under `where` and its place in the list.
+template <typename Instance>
+void readInstances(const nlohmann::json& list, const std::string& where,
+                   std::vector<Instance>& out, SkippedEntries& skipped)
+{
+    if (!list.is_array())
+    {
+        skipped.add(where + ": not a list");
+        return;
+    }
+    out.reserve(out.size() + list.size());
+    for (size_t i = 0; i < list.size(); ++i)
+    {
+        Instance inst;
+        if (readInstance(list[i], inst))
+        {
+            out.push_back(inst);
+        }
+        else
+        {
+            skipped.add(where + ", entry " + std::to_string(i)
+                        + ": a value is missing or not a usable number");
+        }
+    }
+}
+
+/// The foliage type a scene-file key names; false unless the whole key is a
+/// number that fits.
+bool readTypeId(const std::string& key, uint32_t& typeId)
+{
+    const char* end = key.data() + key.size();
+    const auto [parsedTo, error] = std::from_chars(key.data(), end, typeId);
+    return error == std::errc{} && parsedTo == end;
 }
 
 } // namespace
@@ -120,29 +267,23 @@ const std::vector<FoliageInstance>& FoliageChunk::getFoliage(uint32_t typeId) co
     return EMPTY_FOLIAGE;
 }
 
-bool FoliageChunk::removeOneFoliageNear(uint32_t typeId, const glm::vec3& position,
-                                        float tolerance)
+int FoliageChunk::removeFoliageAt(uint32_t typeId, const std::vector<glm::vec3>& positions)
 {
     auto it = m_foliage.find(typeId);
     if (it == m_foliage.end())
     {
-        return false;
+        return 0;
     }
-    auto& instances = it->second;
-    auto found = std::find_if(instances.begin(), instances.end(),
-        [&](const FoliageInstance& inst)
-        {
-            return glm::distance(inst.position, position) < tolerance;
-        });
-    if (found == instances.end())
+    const int removed = removeAtPositions(it->second, positions);
+    if (it->second.empty())
     {
-        return false;
+        m_foliage.erase(it);
     }
-    // Swap-and-pop: order within a type does not matter.
-    *found = instances.back();
-    instances.pop_back();
-    recomputeYRange();
-    return true;
+    if (removed > 0)
+    {
+        recomputeYRange();
+    }
+    return removed;
 }
 
 std::vector<uint32_t> FoliageChunk::getFoliageTypeIds() const
@@ -190,10 +331,10 @@ int FoliageChunk::removeScatterInRadius(const glm::vec3& center, float radius)
     return removed;
 }
 
-bool FoliageChunk::removeOneScatterAt(const glm::vec3& position)
+int FoliageChunk::removeScatterAt(const std::vector<glm::vec3>& positions)
 {
-    const bool removed = removeOneAt(m_scatter, position);
-    if (removed)
+    const int removed = removeAtPositions(m_scatter, positions);
+    if (removed > 0)
     {
         recomputeYRange();
     }
@@ -236,10 +377,10 @@ int FoliageChunk::removeTreesInRadius(const glm::vec3& center, float radius)
     return removed;
 }
 
-bool FoliageChunk::removeOneTreeAt(const glm::vec3& position)
+int FoliageChunk::removeTreesAt(const std::vector<glm::vec3>& positions)
 {
-    const bool removed = removeOneAt(m_trees, position);
-    if (removed)
+    const int removed = removeAtPositions(m_trees, positions);
+    if (removed > 0)
     {
         recomputeYRange();
     }
@@ -337,9 +478,9 @@ nlohmann::json FoliageChunk::serialize() const
                 {"tint", {inst.colorTint.x, inst.colorTint.y, inst.colorTint.z}}
             });
         }
-        foliageJson[std::to_string(typeId)] = arr;
+        foliageJson[std::to_string(typeId)] = std::move(arr);
     }
-    j["foliage"] = foliageJson;
+    j["foliage"] = std::move(foliageJson);
 
     // Scatter
     nlohmann::json scatterArr = nlohmann::json::array();
@@ -352,7 +493,7 @@ nlohmann::json FoliageChunk::serialize() const
             {"meshIdx", inst.meshIndex}
         });
     }
-    j["scatter"] = scatterArr;
+    j["scatter"] = std::move(scatterArr);
 
     // Trees
     nlohmann::json treeArr = nlohmann::json::array();
@@ -365,86 +506,60 @@ nlohmann::json FoliageChunk::serialize() const
             {"species", inst.speciesIndex}
         });
     }
-    j["trees"] = treeArr;
+    j["trees"] = std::move(treeArr);
 
     return j;
 }
 
-void FoliageChunk::deserialize(const nlohmann::json& j)
+int FoliageChunk::deserialize(const nlohmann::json& j)
+{
+    SkippedEntries skipped;
+    deserialize(j, skipped);
+    return skipped.count();
+}
+
+void FoliageChunk::deserialize(const nlohmann::json& j, SkippedEntries& skipped)
 {
     // Clear existing data
     m_foliage.clear();
     m_scatter.clear();
     m_trees.clear();
 
-    // Foliage
-    if (j.contains("foliage") && j["foliage"].is_object())
+    const std::string where = "foliage chunk (" + std::to_string(m_gridX) + ", "
+                            + std::to_string(m_gridZ) + ")";
+
+    if (j.contains("foliage"))
     {
-        for (auto& [key, arr] : j["foliage"].items())
+        if (!j["foliage"].is_object())
         {
-            uint32_t typeId = static_cast<uint32_t>(std::stoul(key));
-            for (const auto& item : arr)
+            skipped.add(where + ", foliage: not a table of types");
+        }
+        else
+        {
+            for (const auto& [key, list] : j["foliage"].items())
             {
-                if (!item.contains("pos") || !item["pos"].is_array() || item["pos"].size() < 3)
+                uint32_t typeId = 0;
+                if (!readTypeId(key, typeId))
                 {
+                    skipped.add(where + ", foliage type '" + key + "': not a type number");
                     continue;
                 }
-                FoliageInstance inst;
-                auto pos = item["pos"];
-                inst.position = glm::vec3(pos[0].get<float>(), pos[1].get<float>(), pos[2].get<float>());
-                inst.rotation = item.value("rot", 0.0f);
-                inst.scale = item.value("scale", 1.0f);
-                if (item.contains("tint") && item["tint"].is_array() && item["tint"].size() >= 3)
+                std::vector<FoliageInstance>& instances = m_foliage[typeId];
+                readInstances(list, where + ", foliage type " + key, instances, skipped);
+                if (instances.empty())
                 {
-                    auto tint = item["tint"];
-                    inst.colorTint = glm::vec3(tint[0].get<float>(), tint[1].get<float>(), tint[2].get<float>());
+                    m_foliage.erase(typeId);
                 }
-                m_foliage[typeId].push_back(inst);
             }
         }
     }
-
-    // Scatter
-    if (j.contains("scatter") && j["scatter"].is_array())
+    if (j.contains("scatter"))
     {
-        for (const auto& item : j["scatter"])
-        {
-            if (!item.contains("pos") || !item["pos"].is_array() || item["pos"].size() < 3)
-            {
-                continue;
-            }
-            ScatterInstance inst;
-            auto pos = item["pos"];
-            inst.position = glm::vec3(pos[0].get<float>(), pos[1].get<float>(), pos[2].get<float>());
-            if (item.contains("rot") && item["rot"].is_array() && item["rot"].size() >= 4)
-            {
-                auto rot = item["rot"];
-                inst.rotation = glm::quat(rot[0].get<float>(), rot[1].get<float>(),
-                                           rot[2].get<float>(), rot[3].get<float>());
-            }
-            inst.scale = item.value("scale", 1.0f);
-            inst.meshIndex = item.value("meshIdx", static_cast<uint32_t>(0));
-            m_scatter.push_back(inst);
-        }
+        readInstances(j["scatter"], where + ", scatter", m_scatter, skipped);
     }
-
-    // Trees
-    if (j.contains("trees") && j["trees"].is_array())
+    if (j.contains("trees"))
     {
-        for (const auto& item : j["trees"])
-        {
-            if (!item.contains("pos") || !item["pos"].is_array() || item["pos"].size() < 3)
-            {
-                continue;
-            }
-            TreeInstance inst;
-            auto pos = item["pos"];
-            inst.position = glm::vec3(pos[0].get<float>(), pos[1].get<float>(), pos[2].get<float>());
-            inst.rotation = item.value("rot", 0.0f);
-            inst.scale = item.value("scale", 1.0f);
-            inst.speciesIndex = item.value("species", static_cast<uint32_t>(0));
-            m_trees.push_back(inst);
-        }
+        readInstances(j["trees"], where + ", trees", m_trees, skipped);
     }
 
     recomputeYRange();

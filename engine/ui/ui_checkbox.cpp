@@ -4,6 +4,7 @@
 #include "ui/ui_checkbox.h"
 #include "renderer/text_renderer.h"
 #include "ui/sprite_batch_renderer.h"
+#include "ui/ui_border.h"
 
 #include <cmath>
 
@@ -23,19 +24,6 @@ void UICheckbox::activate()
     onClick.emit();
 }
 
-namespace
-{
-void drawBorder(SpriteBatchRenderer& batch, const glm::vec2& pos,
-                const glm::vec2& sz, const glm::vec4& color, float thickness)
-{
-    if (color.a <= 0.0f || thickness <= 0.0f) return;
-    batch.drawQuad(pos, {sz.x, thickness}, color);
-    batch.drawQuad({pos.x, pos.y + sz.y - thickness}, {sz.x, thickness}, color);
-    batch.drawQuad(pos, {thickness, sz.y}, color);
-    batch.drawQuad({pos.x + sz.x - thickness, pos.y}, {thickness, sz.y}, color);
-}
-} // namespace
-
 void UICheckbox::render(SpriteBatchRenderer& batch,
                         const glm::vec2& parentOffset,
                         int screenWidth, int screenHeight)
@@ -50,13 +38,9 @@ void UICheckbox::render(SpriteBatchRenderer& batch,
     // the box unclickable.
     size = glm::max(size, glm::vec2(box));
 
-    // Keyboard focus ring, drawn outside the box as UIButton draws its own.
     if (focused)
     {
-        const float ringOffset = theme->focusRingOffset;
-        drawBorder(batch, absPos - glm::vec2(ringOffset),
-                   glm::vec2(box + 2.0f * ringOffset),
-                   theme->accent, theme->focusRingThickness);
+        drawUIFocusRing(batch, absPos, {box, box}, *theme);
     }
 
     // Box.
@@ -96,7 +80,7 @@ void UICheckbox::render(SpriteBatchRenderer& batch,
         const glm::vec4 stroke = hovered
             ? glm::vec4(theme->textPrimary, 1.0f)
             : theme->panelStrokeStrong;
-        drawBorder(batch, absPos, {box, box}, stroke, theme->checkboxStroke);
+        drawUIBorder(batch, absPos, {box, box}, stroke, theme->checkboxStroke);
     }
 
     // Label to the right (12 px gap per design).

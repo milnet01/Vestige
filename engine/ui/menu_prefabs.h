@@ -8,18 +8,19 @@
 ///
 /// Each builder takes a fresh `UICanvas`, the active theme, and the engine's
 /// text renderer; populates the canvas with positioned widgets matching the
-/// design's React layouts. Callers wire signals (button clicks, slider
-/// changes) after construction.
+/// design's React layouts. The overloads that take a `UISystem` also connect
+/// the buttons to it; without one the caller connects them.
 ///
-/// **Status:** Main and Pause are full layout matches. Settings ships the
-/// chrome (header / category sidebar / content frame / footer) — populating
-/// the per-category controls is a per-game integration concern (the engine
-/// can't decide which settings exist for any given game project).
+/// The Settings builder makes the chrome only: header, category sidebar,
+/// content frame and footer. The engine's own pages (Display, Audio, Controls,
+/// Accessibility) go into that frame from `wireSettingsScreen`
+/// (ui/graphics_settings_page.h), which the engine calls at start-up.
 #pragma once
 
 #include "ui/ui_canvas.h"
 #include "ui/ui_theme.h"
 
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -80,10 +81,10 @@ void buildPauseMenu(UICanvas& canvas,
 /// Accessibility) and content area on the right, footer with
 /// Restore Defaults / Revert / Apply buttons + dirty indicator.
 ///
-/// **Per-category controls are not added here** — game projects extend the
-/// content area by appending widgets to the canvas after this function
-/// returns. The chrome is provided so every game's settings menu shares the
-/// same framing language.
+/// **Per-category controls are not added here.** `wireSettingsScreen` adds the
+/// engine's own pages; a game with its own settings screen appends its widgets
+/// to the canvas after this function returns, and keeps the same framing.
+/// Nothing in this overload reacts.
 void buildSettingsMenu(UICanvas& canvas,
                         const UITheme& theme,
                         TextRenderer* textRenderer);
@@ -91,11 +92,45 @@ void buildSettingsMenu(UICanvas& canvas,
 /// @brief Phase 10 slice 12.2 overload. Builds the chrome **and** wires
 ///        the header `ESC CLOSE` button's `onClick` signal to
 ///        `UISystem::applyIntent(CloseSettings)`. Restore Defaults /
-///        Revert / Apply remain inert — per-game concerns.
+///        Revert / Apply stay inert: pass `SettingsMenuActions` to the
+///        overload below to make them work.
 void buildSettingsMenu(UICanvas& canvas,
                         const UITheme& theme,
                         TextRenderer* textRenderer,
                         UISystem& uiSystem);
+
+/// @brief One category in the Settings sidebar.
+struct SettingsCategoryInfo
+{
+    const char* key;            ///< String-table key of its name.
+    bool        hasEnginePage;  ///< The engine has options of its own to show there.
+};
+
+/// @brief Every Settings category, in sidebar order. The static sidebar lists
+///        them all; the player's screen (`wireSettingsScreen`) lists those
+///        with a page. The engine has no gameplay options of its own
+///        (3D_E-0782).
+inline constexpr std::array<SettingsCategoryInfo, 5> kSettingsCategories = {{
+    {"ui.settings.category.display",       true},
+    {"ui.settings.category.audio",         true},
+    {"ui.settings.category.controls",      true},
+    {"ui.settings.category.gameplay",      false},
+    {"ui.settings.category.accessibility", true},
+}};
+
+/// @brief String-table keys of the Settings footer.
+namespace SettingsFooterKey
+{
+inline constexpr const char* kSaved           = "ui.settings.saved";
+inline constexpr const char* kUnsaved         = "ui.settings.unsaved";
+inline constexpr const char* kSaveFailed      = "ui.settings.save_failed";
+inline constexpr const char* kApply           = "ui.settings.apply";
+inline constexpr const char* kRevert          = "ui.settings.revert";
+inline constexpr const char* kRestoreDefaults = "ui.settings.restore_defaults";
+inline constexpr std::array<const char*, 6> kAll = {
+    kSaved, kUnsaved, kSaveFailed, kApply, kRevert, kRestoreDefaults,
+};
+} // namespace SettingsFooterKey
 
 /// @brief 3D_E-0035 — what the Settings footer buttons do.
 struct SettingsMenuActions
@@ -104,6 +139,7 @@ struct SettingsMenuActions
     std::function<void()> revert;           ///< Drop the unsaved changes.
     std::function<void()> restoreDefaults;  ///< Reset the page's options.
     std::function<bool()> isDirty;          ///< True while there are unsaved changes.
+    std::function<bool()> saveFailed;       ///< True when the last Apply could not be saved.
 
     /// 3D_E-0759: the sidebar's categories, as string-table keys, top to
     /// bottom. Non-empty: each is a focusable button that highlights itself
@@ -117,6 +153,8 @@ struct SettingsMenuActions
 /// @brief 3D_E-0035 overload: the chrome with working footer buttons. Apply
 ///        and Revert are enabled, and the status reads `ui.settings.unsaved`,
 ///        only while `actions.isDirty()` is true; this updates each frame.
+///        While `actions.saveFailed()` is true as well, the status says so
+///        instead, in larger, brighter text.
 ///        With `actions.categories` set, the sidebar lists those categories
 ///        and switches between them (3D_E-0759).
 void buildSettingsMenu(UICanvas& canvas,

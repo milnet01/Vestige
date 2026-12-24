@@ -113,7 +113,7 @@ protected:
         glClear(GL_COLOR_BUFFER_BIT);
         {
             Vestige::Test::ScopedLeakCheckDisable noLeakTracking;  // llvmpipe JIT
-            const Vestige::UIOverlayGlState overlay;
+            const Vestige::UIOverlayGlState overlay(W, H);
             Vestige::renderUICanvasLayers({&m_canvas}, m_batch, nullptr, W, H);
         }
 

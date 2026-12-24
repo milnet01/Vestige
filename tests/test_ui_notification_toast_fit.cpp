@@ -1,0 +1,186 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file test_ui_notification_toast_fit.cpp
+/// @brief Toasts with more text than one line holds, measured with the real
+///        interface font: the text keeps its size, stays inside its box, and a
+///        box that grew does not cover the next toast.
+
+#include "gl_test_fixture.h"
+
+#include "renderer/text_renderer.h"
+#include "systems/ui_system.h"
+#include "ui/ui_label.h"
+#include "ui/ui_notification_toast.h"
+#include "ui/ui_panel.h"
+#include "ui/ui_theme.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+using namespace Vestige;
+
+namespace
+{
+
+/// Every line of @a toast at @a typePx, joined with spaces.
+std::string textAt(const UINotificationToast& toast, float typePx, float fontPx)
+{
+    std::string joined;
+    for (std::size_t i = 0; i < toast.getChildCount(); ++i)
+    {
+        const auto* label = dynamic_cast<const UILabel*>(toast.getChildAt(i));
+        if (label != nullptr && std::abs(label->scale * fontPx - typePx) < 0.01f)
+        {
+            joined += (joined.empty() ? "" : " ") + label->text;
+        }
+    }
+    return joined;
+}
+
+class UINotificationToastFitTest : public ::Vestige::Test::GLTestFixture
+{
+protected:
+    void SetUp() override
+    {
+        GLTestFixture::SetUp();
+        if (IsSkipped())
+        {
+            return;
+        }
+        ASSERT_TRUE(m_text.initialize(std::string(VESTIGE_FONT_DIR) + "/inter_tight.ttf",
+                                      std::string(VESTIGE_FONT_DIR) + "/..", 48));
+        m_fontPx = static_cast<float>(m_text.getFont().getPixelSize());
+    }
+
+    /// Shows @a shown on a fresh HUD at @a preset and returns its toasts.
+    std::vector<UINotificationToast*> show(UISystem& ui, UIScalePreset preset,
+                                           const std::vector<Notification>& shown)
+    {
+        ui.setTextRenderer(&m_text);
+        ui.setScalePreset(preset);
+        ui.setRootScreen(GameScreen::Playing);
+        for (const Notification& n : shown)
+        {
+            ui.getNotifications().push(n);
+        }
+        ui.update(0.5f);
+        return toastsOf(ui);
+    }
+
+    static std::vector<UINotificationToast*> toastsOf(UISystem& ui)
+    {
+        std::vector<UINotificationToast*> toasts;
+        auto* stack = dynamic_cast<UIPanel*>(ui.getCanvas().getElementAt(3));
+        for (std::size_t i = 0; stack != nullptr && i < stack->getChildCount(); ++i)
+        {
+            if (auto* toast = dynamic_cast<UINotificationToast*>(stack->getChildAt(i)))
+            {
+                toasts.push_back(toast);
+            }
+        }
+        return toasts;
+    }
+
+    /// Each line, as the font measures it, is inside the box and clear of the
+    /// line below it.
+    void expectLinesInsideTheBox(const UINotificationToast& toast) const
+    {
+        const float lineHeight = m_text.getFontStack().fontAt(0)->getAscender()
+                               - m_text.getFontStack().fontAt(0)->getDescender();
+        for (std::size_t i = 0; i < toast.getChildCount(); ++i)
+        {
+            const auto* label = dynamic_cast<const UILabel*>(toast.getChildAt(i));
+            ASSERT_NE(label, nullptr);
+            SCOPED_TRACE(label->text);
+            EXPECT_LE(label->position.x + m_text.measureTextWidth(label->text) * label->scale,
+                      toast.size.x);
+            const float floor = (i + 1 < toast.getChildCount())
+                ? toast.getChildAt(i + 1)->position.y
+                : toast.size.y;
+            EXPECT_LE(label->position.y + lineHeight * label->scale, floor);
+        }
+    }
+
+    TextRenderer m_text;
+    float m_fontPx = 0.0f;
+};
+
+Notification longNotification()
+{
+    Notification n;
+    n.title = "The offering for the sanctuary is recorded";
+    n.body  = "Your progress has been saved to the first slot, and the previous save was "
+              "kept beside it in case you want to go back.";
+    n.durationSeconds = 4.0f;
+    return n;
+}
+
+} // namespace
+
+TEST_F(UINotificationToastFitTest, LongTextWrapsAtFullSizeInsideAGrowingBox)
+{
+    for (const UIScalePreset preset : {UIScalePreset::X1_0, UIScalePreset::X2_0})
+    {
+        SCOPED_TRACE(scaleFactorOf(preset));
+        UISystem ui;
+        const auto toasts = show(ui, preset, {longNotification()});
+        ASSERT_FALSE(toasts.empty());
+        const UINotificationToast& toast = *toasts[0];
+
+        // Found by its size, so text drawn any smaller is missing here.
+        EXPECT_EQ(textAt(toast, ui.getTheme().typeBody, m_fontPx), longNotification().title);
+        EXPECT_EQ(textAt(toast, ui.getTheme().typeCaption, m_fontPx), longNotification().body);
+        EXPECT_GT(toast.getChildCount(), 2u);
+        EXPECT_GT(toast.growth(), 0.0f);
+        expectLinesInsideTheBox(toast);
+    }
+}
+
+TEST_F(UINotificationToastFitTest, TextPastTheMostLinesEndsInAnEllipsis)
+{
+    Notification n = longNotification();
+    n.body += " " + n.body + " " + n.body;
+    UISystem ui;
+    const auto toasts = show(ui, UIScalePreset::X1_0, {n});
+    ASSERT_FALSE(toasts.empty());
+    ASSERT_LE(toasts[0]->getChildCount(),
+              UINotificationToast::MAX_TITLE_LINES + UINotificationToast::MAX_BODY_LINES);
+    const std::string body = textAt(*toasts[0], ui.getTheme().typeCaption, m_fontPx);
+    const std::string ellipsis = "…";
+    ASSERT_GT(body.size(), ellipsis.size());
+    EXPECT_EQ(body.substr(body.size() - ellipsis.size()), ellipsis);
+    expectLinesInsideTheBox(*toasts[0]);
+}
+
+TEST_F(UINotificationToastFitTest, AGrownToastPushesTheNextOnesDown)
+{
+    Notification first = longNotification();
+    first.durationSeconds = 1.0f;
+    Notification second;
+    second.title = "Item collected";
+    second.durationSeconds = 4.0f;
+
+    UISystem ui;
+    const auto toasts = show(ui, UIScalePreset::X1_0, {first, second});
+    ASSERT_GE(toasts.size(), 2u);
+    const float top = toasts[0]->position.y;
+    EXPECT_GT(toasts[1]->position.y, toasts[0]->position.y + toasts[0]->size.y);
+
+    // The long one ends. The short one takes its slot, at its own height.
+    ui.update(1.0f);
+    ASSERT_EQ(ui.getNotifications().size(), 1u);
+    EXPECT_FLOAT_EQ(toasts[0]->position.y, top);
+    EXPECT_FLOAT_EQ(toasts[0]->growth(), 0.0f);
+
+    // The slot below goes back to where a HUD with short toasts has it.
+    ui.getNotifications().push(second);
+    ui.update(0.1f);
+    UISystem fresh;
+    const auto shortToasts = show(fresh, UIScalePreset::X1_0, {second, second});
+    ASSERT_GE(shortToasts.size(), 2u);
+    EXPECT_FLOAT_EQ(toasts[1]->position.y, shortToasts[1]->position.y);
+}

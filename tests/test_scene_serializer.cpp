@@ -610,3 +610,164 @@ TEST_F(SceneSerializerTest, SceneWithoutFogBlockLoadsAsNoFog)
     EXPECT_EQ(back.mode, FogMode::None);
     EXPECT_TRUE(back.volumes.empty());
 }
+
+// 3D_E-1097, 3D_E-1143: a scene with damaged plants opens. What is damaged is
+// left out and counted; the rest is there.
+TEST_F(SceneSerializerTest, DamagedEnvironmentStillOpens_1097_1143)
+{
+    Scene scene("Garden");
+    scene.createEntity("Bench");
+    ResourceManager resources;
+    FoliageManager foliage;
+    for (float x : {1.0f, 2.0f})
+    {
+        TreeInstance tree;
+        tree.position = glm::vec3(x, 0.0f, 1.0f);
+        foliage.placeTree(tree, 0.0f);
+    }
+    const fs::path path = m_testDir / "garden.scene";
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources, &foliage).success);
+
+    nlohmann::json j;
+    {
+        std::ifstream in(path);
+        j = nlohmann::json::parse(in);
+    }
+    j["environment"]["chunks"][0]["trees"][0]["pos"] = "here";
+    j["environment"]["chunks"][0]["foliage"]["grass"] = nlohmann::json::array();
+    {
+        std::ofstream out(path);
+        out << j.dump();
+    }
+
+    Scene loaded;
+    FoliageManager loadedFoliage;
+    const SceneSerializerResult result =
+        SceneSerializer::loadScene(loaded, path, resources, &loadedFoliage);
+    ASSERT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 2);
+    EXPECT_NE(loaded.findEntity("Bench"), nullptr);
+    EXPECT_EQ(treeCount(loadedFoliage), 1u);
+}
+
+// A block that is not a table at all is reported, not taken for an absent one.
+TEST_F(SceneSerializerTest, WrongTypedBlocksAreReported_1097_1143)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+    j["vestige_scene"]["name"] = "Broken";
+    j["entities"] = nlohmann::json::array();
+    j["environment"] = "gone";
+    j["terrain"] = 7;
+    const fs::path path = m_testDir / "broken.scene";
+    {
+        std::ofstream out(path);
+        out << j.dump();
+    }
+
+    Scene scene;
+    ResourceManager resources;
+    FoliageManager foliage;
+    Terrain terrain;
+    const SceneSerializerResult result =
+        SceneSerializer::loadScene(scene, path, resources, &foliage, &terrain);
+    EXPECT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 2);
+}
+
+// 3D_E-1097: a number no double can hold makes the JSON reader throw something
+// other than a parse error. The load fails with a message; nothing escapes.
+TEST_F(SceneSerializerTest, HugeNumberFailsTheLoadWithoutThrowing_1097)
+{
+    const fs::path path = m_testDir / "huge.scene";
+    {
+        std::ofstream out(path);
+        out << R"({"vestige_scene": {"format_version": 1, "name": "Huge"},)"
+            << R"( "entities": [], "environment": {"x": 1e999}})";
+    }
+    Scene scene("Kept");
+    ResourceManager resources;
+    SceneSerializerResult result;
+    ASSERT_NO_THROW(result = SceneSerializer::loadScene(scene, path, resources));
+    EXPECT_FALSE(result.success);
+    EXPECT_FALSE(result.errorMessage.empty());
+    EXPECT_EQ(scene.getName(), "Kept");
+}
+
+// 3D_E-1098: one bad terrain setting costs the terrain, not the scene.
+TEST_F(SceneSerializerResetGlTest, BadTerrainSpacingStillOpensTheScene_1098)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+    j["vestige_scene"]["name"] = "Squashed";
+    j["entities"] = nlohmann::json::array();
+    j["terrain"]["width"] = 33;
+    j["terrain"]["depth"] = 33;
+    j["terrain"]["spacingX"] = 0.0;
+    const fs::path path = m_dir / "squashed.scene";
+    {
+        std::ofstream out(path);
+        out << j.dump();
+    }
+    Scene scene;
+    ResourceManager resources;
+    Terrain terrain;
+    const SceneSerializerResult result = SceneSerializer::loadScene(
+        scene, path, resources, nullptr, &terrain, nullptr);
+    EXPECT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 1);
+    EXPECT_FALSE(terrain.isInitialized());
+}
+
+// A side file the scene names but that is gone leaves flat ground and says so.
+TEST_F(SceneSerializerResetGlTest, MissingTerrainSideFileIsReported_1097)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+    j["vestige_scene"]["name"] = "Flat";
+    j["entities"] = nlohmann::json::array();
+    j["terrain"]["width"] = 33;
+    j["terrain"]["depth"] = 33;
+    j["terrain"]["heightmap_file"] = "flat.heightmap.1-1.r32";
+    const fs::path path = m_dir / "flat.scene";
+    {
+        std::ofstream out(path);
+        out << j.dump();
+    }
+    Scene scene;
+    ResourceManager resources;
+    Terrain terrain;
+    const SceneSerializerResult result = SceneSerializer::loadScene(
+        scene, path, resources, nullptr, &terrain, nullptr);
+    EXPECT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 1);
+    EXPECT_TRUE(terrain.isInitialized());
+}
+
+// 3D_E-1187: an autosave is written while the user goes on editing, so it must
+// hold the scene as it was when it started.
+TEST_F(SceneSerializerTest, SnapshotIsUntouchedByLaterEdits_1187)
+{
+    Scene scene("Garden");
+    scene.createEntity("Bench");
+    ResourceManager resources;
+    FoliageManager foliage;
+    TreeInstance tree;
+    tree.position = glm::vec3(1.0f, 0.0f, 1.0f);
+    foliage.placeTree(tree, 0.0f);
+
+    const auto snapshot = SceneSerializer::takeSnapshot(
+        scene, resources, &foliage, nullptr, nullptr, nullptr);
+    scene.createEntity("Late");
+    foliage.clear();
+    const fs::path path = m_testDir / "snapshot.scene";
+    ASSERT_TRUE(SceneSerializer::writeSnapshot(*snapshot, path).success);
+
+    Scene loaded;
+    FoliageManager loadedFoliage;
+    ASSERT_TRUE(SceneSerializer::loadScene(loaded, path, resources, &loadedFoliage).success);
+    EXPECT_EQ(loaded.getName(), "Garden");
+    EXPECT_NE(loaded.findEntity("Bench"), nullptr);
+    EXPECT_EQ(loaded.findEntity("Late"), nullptr);
+    EXPECT_EQ(treeCount(loadedFoliage), 1u);
+}

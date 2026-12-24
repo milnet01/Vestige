@@ -71,11 +71,18 @@ public:
     /// @brief Adds a user-defined preset.
     void addPreset(const BiomePreset& preset);
 
+    /// @brief Adds a user preset, or replaces the user preset of the same name.
+    /// @return False, changing nothing, when the name is empty or belongs to a
+    ///         built-in preset.
+    bool saveUserPreset(const BiomePreset& preset);
+
     /// @brief Serializes user presets (not built-ins) to JSON.
     nlohmann::json serializeUserPresets() const;
 
-    /// @brief Deserializes user presets from JSON (adds to library).
-    void deserializeUserPresets(const nlohmann::json& j);
+    /// @brief Replaces the user presets with those in a JSON list. An entry that
+    ///        cannot be read is skipped with a warning naming it.
+    /// @return Number of entries skipped (1 when `j` is not a list).
+    int deserializeUserPresets(const nlohmann::json& j);
 
 private:
     void createBuiltInPresets();

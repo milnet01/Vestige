@@ -54,7 +54,9 @@ recorded. Claude made these; each is reversible in one place.
 - **A named preset is a label for its row, re-derived on load.** A file
   saying `High` gets High's current values, so retuning a preset reaches
   every player on it. Only Custom keeps its own stored values.
-- **Closing Settings without Apply reverts**, as most games do.
+- **Closing Settings without Apply drops the edits made in it**, as most
+  games do. Edits already pending when it opened, from the in-editor
+  settings panel, stay.
 - **Render scale in the player menu runs 50–100 %.** The editor keeps
   its 25–200 % range for developers.
 - **Graphics options go on the existing Display page.** The other four
@@ -168,6 +170,7 @@ struct SettingsMenuActions
     std::function<void()> revert;           // SettingsEditor::revert()
     std::function<void()> restoreDefaults;  // SettingsEditor::restoreGraphicsDefaults()
     std::function<bool()> isDirty;          // SettingsEditor::isDirty()
+    std::function<bool()> saveFailed;       // the last Apply could not be written
 };
 ```
 
@@ -177,7 +180,8 @@ fields — preset, render scale, `graphics`, `vsync`, `fullscreen` — to
 does not show. `restoreDisplayDefaults` stays as it is for the editor.
 
 Apply and Revert are enabled only while `isDirty()` is true, and the
-footer status reads `ui.settings.saved` or `ui.settings.unsaved` to match.
+footer status reads `ui.settings.saved` or `ui.settings.unsaved` to match,
+or `ui.settings.save_failed` after an Apply that could not be written.
 These update each frame like the page.
 
 One free function in `graphics_settings_page.h` does the wiring, so the
@@ -185,7 +189,9 @@ engine and the tests run the same code:
 
 ```cpp
 /// Registers the Settings builder (chrome, actions, page) and connects
-/// onModalPopped: when Settings closes and `editor` is dirty, revert().
+/// onModalPushed / onModalPopped: when Settings closes, `editor` goes back
+/// to what was pending when it opened, or to the saved settings if an Apply
+/// or Revert ran since, here or in the editor's panel.
 void wireSettingsScreen(UISystem& ui, SettingsEditor& editor,
                         const std::filesystem::path& settingsPath);
 
@@ -273,10 +279,12 @@ Tab always move focus.
   *Breaks when:* `applyGraphics` sends `graphics.volumetrics` anywhere
   but `setHeavyPostEnabled`.
 
-- **INV-7** — Closing Settings with unapplied changes reverts them: the
-  sinks receive the applied state again, and `isDirty()` is false.
-  *Test:* `tests/test_graphics_settings_page.cpp`, `CloseWithoutApplyReverts`,
-  which calls `wireSettingsScreen`.
+- **INV-7** — Closing Settings drops the unapplied changes made in it: the
+  sinks receive the state from before it opened, and `isDirty()` is false
+  when nothing was pending then. Changes pending from before stay.
+  *Test:* `tests/test_graphics_settings_page.cpp`, `CloseWithoutApplyReverts`
+  and `CloseKeepsEditsPendingFromBeforeItOpened`, which call
+  `wireSettingsScreen`.
   *Breaks when:* `wireSettingsScreen` does not connect the close handler,
   or the handler runs before the modal pops.
 
@@ -309,7 +317,7 @@ Tab always move focus.
   no-ops that setter already (`RendererQualityApplySinkImpl`); the
   control still saves its value.
 - **Apply fails to write the file:** `SettingsEditor::apply` leaves the
-  editor dirty; the footer keeps reading unsaved and Apply stays enabled.
+  editor dirty; the footer says the save failed and Apply stays enabled.
 - **Window mode change fails:** the dropdown still shows the pending
   value, and Revert or closing restores the previous mode through
   `applyDisplay`. What `applyDisplay` does on a failed mode switch is

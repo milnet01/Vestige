@@ -7,13 +7,17 @@
 #include "editor/command_history.h"
 #include "editor/commands/clear_foliage_command.h"
 #include "editor/commands/density_paint_command.h"
+#include "core/logger.h"
 #include "environment/foliage_manager.h"
+#include "utils/atomic_write.h"
 
 #include <imgui.h>
 
 #include <algorithm>
+#include <fstream>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -23,6 +27,59 @@ namespace Vestige
 float EnvironmentPanel::clampBrushDensity(float density)
 {
     return std::clamp(density, 0.1f, MAX_BRUSH_DENSITY);
+}
+
+void EnvironmentPanel::setUserPresetFile(const std::filesystem::path& path)
+{
+    m_userPresetFile = path;
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec))
+    {
+        return;
+    }
+
+    bool readable = false;
+    try
+    {
+        std::ifstream in(path);
+        readable = m_biomeLibrary.deserializeUserPresets(nlohmann::json::parse(in)) == 0;
+    }
+    catch (const nlohmann::json::exception& e)
+    {
+        Logger::warning("Biome presets: " + path.string() + ": " + e.what());
+    }
+    if (!readable)
+    {
+        Logger::warning("Biome presets: " + path.string()
+                        + " is damaged; it is left as it is and new presets are not saved");
+        m_userPresetFile.clear();
+    }
+}
+
+std::string EnvironmentPanel::saveBrushAsBiome(const BrushTool& brushTool, const std::string& name)
+{
+    if (m_userPresetFile.empty())
+    {
+        return "Not saved: the biome preset file is missing or damaged (see the Console).";
+    }
+
+    BiomePreset preset;
+    preset.name = name;
+    preset.foliageLayers = {{brushTool.selectedTypeId, brushTool.density}};
+    if (!m_biomeLibrary.saveUserPreset(preset))
+    {
+        return "Not saved: type a name that no built-in biome uses.";
+    }
+
+    const std::string text = m_biomeLibrary.serializeUserPresets().dump(
+        4, ' ', false, nlohmann::json::error_handler_t::replace);
+    const AtomicWrite::Status status = AtomicWrite::writeFile(m_userPresetFile, text);
+    if (status != AtomicWrite::Status::Ok)
+    {
+        return std::string("Kept for this session only: writing the file failed (")
+             + AtomicWrite::describe(status) + ").";
+    }
+    return {};
 }
 
 void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
@@ -219,10 +276,10 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
             // Undoable, like a painted stroke (3D_E-1112).
             const auto fillUndoable = [&densityMap, &history](float value)
             {
-                std::vector<float> before = densityMap.snapshot();
+                const std::vector<float> before = densityMap.snapshot();
                 densityMap.fill(value);
                 history.execute(std::make_unique<DensityPaintCommand>(
-                    densityMap, std::move(before), densityMap.snapshot()));
+                    densityMap, before, densityMap.snapshot()));
             };
             if (ImGui::Button("Fill All"))
             {
@@ -318,10 +375,13 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
                 for (int i = 0; i < static_cast<int>(names.size()); ++i)
                 {
                     bool selected = (i == m_selectedBiome);
+                    // User presets share this list, so the text need not be unique.
+                    ImGui::PushID(i);
                     if (ImGui::Selectable(names[static_cast<size_t>(i)].c_str(), selected))
                     {
                         m_selectedBiome = i;
                     }
+                    ImGui::PopID();
                 }
                 ImGui::EndCombo();
             }
@@ -345,6 +405,20 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
             {
                 ImGui::SetTooltip("Sets brush to the biome's primary foliage type and density");
             }
+        }
+
+        ImGui::InputText("New Biome Name", m_newBiomeName, sizeof(m_newBiomeName));
+        // A preset is applied to the foliage brush, so only that brush can make one.
+        ImGui::BeginDisabled(brushTool.mode != BrushTool::Mode::FOLIAGE);
+        if (ImGui::Button("Save Brush as Biome"))
+        {
+            const std::string problem = saveBrushAsBiome(brushTool, m_newBiomeName);
+            m_biomeMessage = problem.empty() ? "Biome saved." : problem;
+        }
+        ImGui::EndDisabled();
+        if (!m_biomeMessage.empty())
+        {
+            ImGui::TextWrapped("%s", m_biomeMessage.c_str());
         }
     }
 

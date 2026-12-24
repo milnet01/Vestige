@@ -19,9 +19,10 @@ class TextRenderer;
 /// @brief Displays smoothed FPS as text using `TextRenderer`.
 ///
 /// Caller drives the value via `tick(deltaTimeSeconds)` each frame; the
-/// widget keeps an exponential moving average to avoid flicker. Display
-/// format defaults to `"%.0f FPS"`. Set `textRenderer` (UISystem typically
-/// does this for you).
+/// widget keeps an exponential moving average to avoid flicker. UISystem
+/// ticks the counters on its HUD canvas. The text comes from the
+/// `ui.hud.fps` localisation pattern. Set `textRenderer` (UISystem
+/// typically does this for you).
 class UIFpsCounter : public UIElement
 {
 public:

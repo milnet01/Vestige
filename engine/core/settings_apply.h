@@ -314,21 +314,18 @@ void applyRendererAccessibility(const AccessibilitySettings& access,
 // Slice 13.3b — Subtitle apply path
 // ================================================================
 
-/// @brief Sink for subtitle enable toggle + size preset.
+/// @brief Sink for subtitle enable toggle, size preset and narrator style.
 class SubtitleApplySink
 {
 public:
     virtual ~SubtitleApplySink() = default;
     virtual void setSubtitlesEnabled(bool enabled) = 0;
     virtual void setSubtitleSize(SubtitleSizePreset preset) = 0;
+    virtual void setNarratorStyle(SubtitleNarratorStyle style) = 0;
 };
 
-/// @brief Production sink wrapping a live `SubtitleQueue`.
-///
-/// The queue doesn't currently expose an "enabled" flag — the engine
-/// layer drains the queue whether or not subtitles are on. This sink
-/// stores the enabled state for the engine layer to query; slice 14
-/// (UI wiring) will route the query at render time.
+/// @brief Production sink wrapping a live `SubtitleQueue`. It stores
+///        nothing itself: the queue holds the state the renderer reads.
 class SubtitleQueueApplySink final : public SubtitleApplySink
 {
 public:
@@ -339,6 +336,7 @@ public:
     /// a local `m_enabled` flag that nothing read.
     void setSubtitlesEnabled(bool enabled) override { m_queue.setEnabled(enabled); }
     void setSubtitleSize(SubtitleSizePreset preset) override;
+    void setNarratorStyle(SubtitleNarratorStyle style) override;
     bool subtitlesEnabled() const { return m_queue.isEnabled(); }
 
 private:
@@ -346,9 +344,10 @@ private:
 };
 
 /// @brief Pushes the subtitle fields onto a sink. Translates the
-///        wire-format size-preset string (`kSubtitleSizeWireStrings`,
-///        core/accessibility_wire_strings.h) to the typed `SubtitleSizePreset`.
-///        Unknown strings fall back to `Medium`.
+///        wire-format size and narrator-style strings
+///        (`kSubtitleSizeWireStrings`, `kNarratorStyleWireStrings`,
+///        core/accessibility_wire_strings.h) to their enums.
+///        Unknown strings fall back to `Medium` and `Colour`.
 void applySubtitleSettings(const AccessibilitySettings& access,
                             SubtitleApplySink& sink);
 

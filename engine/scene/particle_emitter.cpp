@@ -23,6 +23,10 @@ static thread_local std::mt19937 s_rng(std::random_device{}());
 
 static float randomFloat(float minVal, float maxVal)
 {
+    if (maxVal < minVal)
+    {
+        std::swap(minVal, maxVal);  // the distribution requires min <= max
+    }
     std::uniform_real_distribution<float> dist(minVal, maxVal);
     return dist(s_rng);
 }
@@ -38,6 +42,26 @@ static glm::vec3 randomUnitSphere()
         v.z = randomFloat(-1.0f, 1.0f);
     } while (glm::dot(v, v) > 1.0f || glm::dot(v, v) < 0.0001f);
     return glm::normalize(v);
+}
+
+// ---------------------------------------------------------------------------
+// ParticleEmitterConfig
+// ---------------------------------------------------------------------------
+
+void ParticleEmitterConfig::clampShape()
+{
+    const ParticleEmitterConfig defaults;
+    const auto keep = [](float value, float fallback, float maximum)
+    {
+        return std::isfinite(value) ? std::clamp(value, 0.0f, maximum) : fallback;
+    };
+    shapeRadius = keep(shapeRadius, defaults.shapeRadius, MAX_SHAPE_SIZE);
+    shapeConeAngle = keep(shapeConeAngle, defaults.shapeConeAngle, 180.0f);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        shapeBoxSize[axis] = keep(shapeBoxSize[axis], defaults.shapeBoxSize[axis],
+                                  MAX_SHAPE_SIZE);
+    }
 }
 
 // ---------------------------------------------------------------------------

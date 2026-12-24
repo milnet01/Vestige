@@ -50,6 +50,12 @@ constexpr const char* kSubtitleSizeOptions[] = {
 };
 static_assert(std::size(kSubtitleSizeOptions) == kSubtitleSizeWireStrings.size());
 
+constexpr const char* kNarratorStyleOptions[] = {
+    "ui.settings.accessibility.narrator_style.italic",
+    "ui.settings.accessibility.narrator_style.colour",
+};
+static_assert(std::size(kNarratorStyleOptions) == kNarratorStyleWireStrings.size());
+
 constexpr const char* kColourVisionOptions[] = {
     "ui.settings.accessibility.colour_vision.none",
     "ui.settings.accessibility.colour_vision.protanopia",
@@ -64,6 +70,7 @@ constexpr const char* kRowLabels[] = {
     "ui.settings.accessibility.reduced_motion",
     "ui.settings.accessibility.subtitles",
     "ui.settings.accessibility.subtitle_size",
+    "ui.settings.accessibility.narrator_style",
     "ui.settings.accessibility.colour_vision",
     "ui.settings.accessibility.photosensitive",
     "ui.settings.accessibility.fog",
@@ -117,26 +124,27 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     auto reducedMotion = makeCheckbox(theme, text, 2, kRowLabels[2]);
     auto subtitles     = makeCheckbox(theme, text, 3, kRowLabels[3]);
     auto subtitleSize  = makeDropdown(kSubtitleSizeOptions, theme, text, 4, kRowLabels[4]);
-    auto colourVision  = makeDropdown(kColourVisionOptions, theme, text, 5, kRowLabels[5]);
-    auto photosafe     = makeCheckbox(theme, text, 6, kRowLabels[6]);
-    auto fog           = makeCheckbox(theme, text, 7, kRowLabels[7]);
-    auto fogIntensity  = makeSlider(theme, text, 8, kRowLabels[8], 0.0f, 1.0f, 0.05f,
+    auto narratorStyle = makeDropdown(kNarratorStyleOptions, theme, text, 5, kRowLabels[5]);
+    auto colourVision  = makeDropdown(kColourVisionOptions, theme, text, 6, kRowLabels[6]);
+    auto photosafe     = makeCheckbox(theme, text, 7, kRowLabels[7]);
+    auto fog           = makeCheckbox(theme, text, 8, kRowLabels[8]);
+    auto fogIntensity  = makeSlider(theme, text, 9, kRowLabels[9], 0.0f, 1.0f, 0.05f,
                                     percentText);
-    auto volumetricFog = makeCheckbox(theme, text, 9, kRowLabels[9]);
-    auto godRays       = makeCheckbox(theme, text, 10, kRowLabels[10]);
-    auto dynamicGi     = makeCheckbox(theme, text, 11, kRowLabels[11]);
-    auto freezeGi      = makeCheckbox(theme, text, 12, kRowLabels[12]);
+    auto volumetricFog = makeCheckbox(theme, text, 10, kRowLabels[10]);
+    auto godRays       = makeCheckbox(theme, text, 11, kRowLabels[11]);
+    auto dynamicGi     = makeCheckbox(theme, text, 12, kRowLabels[12]);
+    auto freezeGi      = makeCheckbox(theme, text, 13, kRowLabels[13]);
 
     // One click to the safe visual preset (3D_E-1060): the row label on the
     // left, the button on the right.
     auto safePreset = std::make_unique<UIButton>();
     safePreset->label        = std::string(tr(kSafePresetButtonKey));
-    safePreset->position     = {kControlX, rowY(13, theme)};
+    safePreset->position     = {kControlX, rowY(14, theme)};
     safePreset->size         = {320.0f, 40.0f};
     safePreset->style        = UIButtonStyle::DEFAULT;
     safePreset->theme        = &theme;
     safePreset->textRenderer = text;
-    safePreset->accessible().label = std::string(tr(kRowLabels[13]));
+    safePreset->accessible().label = std::string(tr(kRowLabels[14]));
     page.safePreset = safePreset.get();
 
     page.interfaceScale     = scale.get();
@@ -144,6 +152,7 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     page.reducedMotion      = reducedMotion.get();
     page.subtitles          = subtitles.get();
     page.subtitleSize       = subtitleSize.get();
+    page.narratorStyle      = narratorStyle.get();
     page.colourVisionFilter = colourVision.get();
     page.photosensitiveSafe = photosafe.get();
     page.fog                = fog.get();
@@ -162,6 +171,10 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     page.subtitleSize->onSelectionChanged.connect([ed](int i)
     {
         ed->mutate([v = valueAt(kSubtitleSizeWireStrings, i)](Settings& s) { s.accessibility.subtitleSize = v; });
+    });
+    page.narratorStyle->onSelectionChanged.connect([ed](int i)
+    {
+        ed->mutate([v = valueAt(kNarratorStyleWireStrings, i)](Settings& s) { s.accessibility.subtitleNarratorStyle = v; });
     });
     page.colourVisionFilter->onSelectionChanged.connect([ed](int i)
     {
@@ -201,6 +214,7 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
         page.reducedMotion->checked            = a.reducedMotion;
         page.subtitles->checked                = a.subtitlesEnabled;
         page.subtitleSize->selectedIndex       = wireIndexOrFirst(kSubtitleSizeWireStrings, a.subtitleSize);
+        page.narratorStyle->selectedIndex      = wireIndexOrFirst(kNarratorStyleWireStrings, a.subtitleNarratorStyle);
         page.colourVisionFilter->selectedIndex = wireIndexOrFirst(kColorVisionWireStrings, a.colorVisionFilter);
         page.photosensitiveSafe->checked       = a.photosensitiveSafety.enabled;
         page.fog->checked                      = a.postProcess.fogEnabled;
@@ -216,6 +230,7 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     root->addChild(std::move(reducedMotion));
     root->addChild(std::move(subtitles));
     root->addChild(std::move(subtitleSize));
+    root->addChild(std::move(narratorStyle));
     root->addChild(std::move(colourVision));
     root->addChild(std::move(photosafe));
     root->addChild(std::move(fog));
@@ -235,6 +250,7 @@ std::vector<std::string_view> accessibilitySettingsPageKeys()
     keys.push_back(kSafePresetButtonKey);
     keys.insert(keys.end(), std::begin(kScaleOptions), std::end(kScaleOptions));
     keys.insert(keys.end(), std::begin(kSubtitleSizeOptions), std::end(kSubtitleSizeOptions));
+    keys.insert(keys.end(), std::begin(kNarratorStyleOptions), std::end(kNarratorStyleOptions));
     keys.insert(keys.end(), std::begin(kColourVisionOptions), std::end(kColourVisionOptions));
     return keys;
 }

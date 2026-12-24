@@ -97,7 +97,7 @@ public:
     /// specific strings when wiring the widget into a menu. Kept as
     /// `public` rather than a separate getter/setter pair because the
     /// struct itself is small and stringly-typed, so a callsite like
-    /// `btn->accessible.label = "Play Game"` is clearer than
+    /// `btn->accessible().label = "Play Game"` is clearer than
     /// `btn->setAccessibleLabel("Play Game")`.
     UIAccessibleInfo& accessible() { return m_accessible; }
     const UIAccessibleInfo& accessible() const { return m_accessible; }
@@ -162,7 +162,7 @@ public:
 
     // -- Signals --
     Signal<> onClick;   ///< Fired when clicked
-    Signal<> onHover;   ///< Fired when mouse enters
+    Signal<> onHover;   ///< For "the mouse entered"; nothing in the engine fires it yet
 
 protected:
     std::vector<std::unique_ptr<UIElement>> m_children;

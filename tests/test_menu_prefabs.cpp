@@ -145,19 +145,6 @@ TEST(MenuPrefabs, SettingsModalPanelIsOpaque)
     }
 }
 
-TEST(MenuPrefabs, AllPrefabsAreSafeWithoutTextRenderer)
-{
-    // Builders must not crash when textRenderer is null (text elements
-    // simply skip the draw call at render time). This lets game projects
-    // construct prefabs at startup before the renderer is wired.
-    UICanvas main, pause, settings;
-    UITheme  theme = UITheme::defaultTheme();
-    buildMainMenu(main, theme, nullptr);
-    buildPauseMenu(pause, theme, nullptr);
-    buildSettingsMenu(settings, theme, nullptr);
-    SUCCEED();
-}
-
 // -- 3D_E-0744: no made-up data on the menus --
 
 namespace

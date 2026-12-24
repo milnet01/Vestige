@@ -38,6 +38,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -164,12 +165,17 @@ void selectQualityPreset(DisplaySettings& display, QualityPreset preset);
 // Audio section — mixer bus gains + HRTF toggle.
 // --------------------------------------------------------------
 
+/// @brief How many mixer buses have a stored volume. Written out so this
+///        header does not pull in the mixer; settings_apply.cpp checks it
+///        against `AudioBusCount`.
+inline constexpr std::size_t kSettingsBusCount = 6;
+
 /// @brief Six-bus gain table mirroring `AudioMixer::busGain`.
 ///        Index order matches `enum class AudioBus`
 ///        (Master / Music / Voice / Sfx / Ambient / Ui).
 struct AudioSettings
 {
-    std::array<float, 6> busGains = {
+    std::array<float, kSettingsBusCount> busGains = {
         1.0f,  // Master
         0.8f,  // Music
         1.0f,  // Voice
@@ -267,6 +273,13 @@ struct AudioSettings
 // in Phase 10.9 Slice 9 I2 — input-domain types belong in the input subsystem;
 // `ControlsSettings` is the only settings-layer wrapper that stays here.
 
+/// @brief The ranges the controls settings are held to. Validation clamps to
+///        them, and the sliders on the player's Controls page and the editor's
+///        Controls tab run between them.
+inline constexpr float kMinMouseSensitivity = 0.1f;
+inline constexpr float kMaxMouseSensitivity = 10.0f;
+inline constexpr float kMaxGamepadDeadzone  = 0.9f;
+
 struct ControlsSettings
 {
     float mouseSensitivity     = 1.0f;
@@ -360,13 +373,15 @@ struct PhotosensitiveSafetyWire
 struct AccessibilitySettings
 {
     /// UIScalePreset on disk; the allowed strings are kUiScaleWireStrings
-    /// (core/accessibility_wire_strings.h), as for the two below.
+    /// (core/accessibility_wire_strings.h), as for the three below.
     std::string uiScalePreset   = "1.0x";
     bool        highContrast    = false;
     bool        reducedMotion   = false;
     bool        subtitlesEnabled = true;
     /// SubtitleSizePreset on disk: kSubtitleSizeWireStrings.
     std::string subtitleSize   = "medium";
+    /// SubtitleNarratorStyle on disk: kNarratorStyleWireStrings.
+    std::string subtitleNarratorStyle = "colour";
     /// ColorVisionMode on disk: kColorVisionWireStrings.
     std::string colorVisionFilter = "none";
 

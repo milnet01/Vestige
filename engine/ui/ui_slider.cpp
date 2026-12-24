@@ -5,6 +5,7 @@
 #include "localization/localization_service.h"
 #include "renderer/text_renderer.h"
 #include "ui/sprite_batch_renderer.h"
+#include "ui/ui_border.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -76,6 +77,11 @@ void UISlider::render(SpriteBatchRenderer& batch,
     const float trackX = absPos.x;
     const float trackW = trackWidth();
     const float r = ratio();
+
+    if (focused)
+    {
+        drawUIFocusRing(batch, absPos, size, *theme);
+    }
 
     // Track background.
     batch.drawQuad({trackX, trackY},

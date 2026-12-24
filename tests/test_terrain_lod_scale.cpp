@@ -74,5 +74,31 @@ TEST_F(TerrainLodScaleTest, LodScaleReachesNodeSelection_1191)
     EXPECT_TRUE(finerSomewhere);
 }
 
+// A node's height range decides whether the camera sees it, so a single peak
+// must reach every node above it, whichever quarter it stands in.
+TEST_F(TerrainLodScaleTest, PeakRaisesTheNodesThatCoverIt)
+{
+    const int peakX = 400;
+    const int peakZ = 150;
+    m_terrain.setRawHeight(peakX, peakZ, 1.0f);
+    m_terrain.buildQuadtree();
+    const glm::vec2 peak(m_config.origin.x + static_cast<float>(peakX) * m_config.spacingX,
+                         m_config.origin.z + static_cast<float>(peakZ) * m_config.spacingZ);
+
+    const std::vector<CDLODNode>& nodes = m_terrain.getNodes();
+    ASSERT_GT(nodes.size(), 4u);
+    int covering = 0;
+    for (const CDLODNode& node : nodes)
+    {
+        const glm::vec2 offset = glm::abs(peak - node.center);
+        const bool covers = offset.x < node.size && offset.y < node.size;
+        covering += covers ? 1 : 0;
+        EXPECT_FLOAT_EQ(node.maxHeight, covers ? m_config.heightScale : 0.0f)
+            << "node at (" << node.center.x << ", " << node.center.y << ") size " << node.size;
+        EXPECT_FLOAT_EQ(node.minHeight, 0.0f);
+    }
+    EXPECT_GE(covering, 2);
+}
+
 } // namespace
 } // namespace Vestige

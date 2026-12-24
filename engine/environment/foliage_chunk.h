@@ -18,6 +18,8 @@
 namespace Vestige
 {
 
+class SkippedEntries;
+
 /// @brief A 16m x 16m spatial cell that stores all environment instances within its bounds.
 class FoliageChunk
 {
@@ -52,12 +54,21 @@ public:
     /// @brief Gets all foliage instances for a given type (const).
     const std::vector<FoliageInstance>& getFoliage(uint32_t typeId) const;
 
-    /// @brief Removes one foliage instance of the type within `tolerance` of a position
-    /// (undo/redo). Swaps the last instance into its slot.
-    /// @return True if one was removed.
-    bool removeOneFoliageNear(uint32_t typeId, const glm::vec3& position, float tolerance);
+    /// @brief Removes one foliage instance of the type per listed position
+    /// (undo/redo). Positions match exactly; one with no instance is ignored.
+    /// Call it once per batch: each call is one pass over the type's list.
+    /// @return Number of instances removed.
+    int removeFoliageAt(uint32_t typeId, const std::vector<glm::vec3>& positions);
+
+    /// @brief Every foliage instance, by type ID. For loops that only read; a
+    /// loop that removes instances needs the copy from getFoliageTypeIds().
+    const std::unordered_map<uint32_t, std::vector<FoliageInstance>>& getFoliageByType() const
+    {
+        return m_foliage;
+    }
 
     /// @brief Gets all foliage type IDs that have instances in this chunk.
+    /// Returns a copy, so the caller may remove instances while looping.
     std::vector<uint32_t> getFoliageTypeIds() const;
 
     // --- Scatter (rocks, debris) ---
@@ -69,9 +80,9 @@ public:
     /// @return Number of instances removed.
     int removeScatterInRadius(const glm::vec3& center, float radius);
 
-    /// @brief Removes one scatter object at exactly this position (undo/redo).
-    /// @return True if one was removed.
-    bool removeOneScatterAt(const glm::vec3& position);
+    /// @brief Removes one scatter object per listed position (see removeFoliageAt).
+    /// @return Number of instances removed.
+    int removeScatterAt(const std::vector<glm::vec3>& positions);
 
     /// @brief Gets all scatter instances.
     const std::vector<ScatterInstance>& getScatter() const;
@@ -85,9 +96,9 @@ public:
     /// @return Number of instances removed.
     int removeTreesInRadius(const glm::vec3& center, float radius);
 
-    /// @brief Removes one tree at exactly this position (undo/redo).
-    /// @return True if one was removed.
-    bool removeOneTreeAt(const glm::vec3& position);
+    /// @brief Removes one tree per listed position (see removeFoliageAt).
+    /// @return Number of instances removed.
+    int removeTreesAt(const std::vector<glm::vec3>& positions);
 
     /// @brief Gets all tree instances.
     const std::vector<TreeInstance>& getTrees() const;
@@ -122,8 +133,13 @@ public:
     /// @brief Serializes all chunk data to JSON.
     nlohmann::json serialize() const;
 
-    /// @brief Deserializes chunk data from JSON.
-    void deserialize(const nlohmann::json& j);
+    /// @brief Replaces the chunk's data from JSON. An entry that cannot be read
+    /// is skipped with a warning naming it; the rest are kept.
+    /// @return Number of entries skipped.
+    int deserialize(const nlohmann::json& j);
+
+    /// @brief As above, adding to a count the caller shares between chunks.
+    void deserialize(const nlohmann::json& j, SkippedEntries& skipped);
 
 private:
     /// Widens the cached Y range to include y.

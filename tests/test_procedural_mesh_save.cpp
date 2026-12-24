@@ -14,6 +14,7 @@
 #include "editor/tools/room_tool.h"
 #include "editor/tools/stair_tool.h"
 #include "editor/tools/wall_tool.h"
+#include "environment/foliage_manager.h"
 #include "gl_test_fixture.h"
 #include "resource/resource_manager.h"
 #include "scene/entity.h"
@@ -26,6 +27,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -195,6 +197,66 @@ TEST_F(ProceduralMeshSaveTest, PathToolPathSurvivesSaveAndLoad)
     ASSERT_TRUE(tool.processClick(glm::vec3(9.0f, 0.5f, -1.0f)));
     ASSERT_TRUE(tool.finishPath(scene, resources, history));
     expectSurvivesSaveAndLoad(lastPlaced(scene), resources);
+}
+
+// Finishing a path clears the plants it covers, and one undo takes the path away
+// and brings every one of them back.
+TEST_F(ProceduralMeshSaveTest, PathClearsPlantsUnderItAsOneUndoStep)
+{
+    ResourceManager resources;
+    Scene scene;
+    CommandHistory history;
+    FoliageManager foliage;
+    const auto plantGrass = [&foliage](const glm::vec3& position)
+    {
+        FoliageInstanceRef ref{};
+        ref.chunkKey = FoliageManager::packChunkKey(0, 0);
+        ref.instance.position = position;
+        foliage.restoreFoliage({ref});
+    };
+    plantGrass(glm::vec3(5.0f, 0.0f, 5.0f));
+    plantGrass(glm::vec3(5.0f, 0.0f, 12.0f));  // well clear of the path
+    ScatterInstance rock;
+    rock.position = glm::vec3(3.0f, 0.0f, 5.5f);
+    foliage.addScatterDirect(0, 0, rock);
+    TreeInstance tree;
+    tree.position = glm::vec3(8.0f, 0.0f, 4.5f);
+    foliage.addTreeDirect(0, 0, tree);
+    foliage.getDensityMap().initialize(0.0f, 0.0f, 16.0f, 16.0f, 1.0f);
+    const auto counts = [&foliage]()
+    {
+        const FoliageChunk& chunk = *foliage.getChunk(0, 0);
+        return std::array<size_t, 3>{chunk.getFoliage(0).size(), chunk.getScatter().size(),
+                                     chunk.getTrees().size()};
+    };
+    const std::array<size_t, 3> planted{2, 1, 1};
+    const std::array<size_t, 3> cleared{1, 0, 0};
+    ASSERT_EQ(counts(), planted);
+
+    const auto drawPath = [&](PathTool& tool)
+    {
+        tool.pathWidth = 2.0f;
+        tool.activate();
+        ASSERT_TRUE(tool.processClick(glm::vec3(1.0f, 0.0f, 5.0f)));
+        ASSERT_TRUE(tool.processClick(glm::vec3(10.0f, 0.0f, 5.0f)));
+        ASSERT_TRUE(tool.finishPath(scene, resources, history, &foliage));
+    };
+    PathTool tool;
+    drawPath(tool);
+    EXPECT_EQ(counts(), cleared);
+    EXPECT_FLOAT_EQ(foliage.getDensityMap().getTexel(5, 5), 0.0f);
+    EXPECT_FLOAT_EQ(foliage.getDensityMap().getTexel(5, 12), 1.0f);
+
+    history.undo();
+    EXPECT_EQ(counts(), planted);
+    EXPECT_FLOAT_EQ(foliage.getDensityMap().getTexel(5, 5), 1.0f);
+    EXPECT_TRUE(scene.getRoot()->getChildren().empty());
+    EXPECT_FALSE(history.canUndo());
+
+    PathTool keeping;
+    keeping.clearPlants = false;
+    drawPath(keeping);
+    EXPECT_EQ(counts(), planted);
 }
 
 // 3D_E-1113, 1114, 1115: a typed value outside a tool's range is clamped

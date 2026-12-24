@@ -6,38 +6,51 @@
 ///        restored after it.
 #pragma once
 
+#include "renderer/scoped_blend_state.h"
+
 #include <glad/gl.h>
+
+#include <array>
 
 namespace Vestige
 {
 
-/// @brief Sets the overlay's GL state for its lifetime: no depth test,
-///        alpha blending, and no face culling.
+/// @brief Sets the overlay's GL state for its lifetime: a viewport covering
+///        the screen, no scissor or depth test, alpha blending, and no face
+///        culling.
+///
+/// The overlay places its sprites in screen pixels, so a viewport left smaller
+/// by an earlier pass would squeeze them and a scissor box would cut them.
 ///
 /// Culling matters (3D_E-0747): the overlay's top-left-origin projection
 /// makes every sprite quad clockwise, so the 3D pass's back-face culling,
-/// left enabled, discards the whole overlay. The previous depth, blend and
-/// cull switches come back on destruction; the blend function does not.
+/// left enabled, discards the whole overlay. Everything set here goes back to
+/// what it was on destruction.
 class UIOverlayGlState
 {
 public:
-    UIOverlayGlState()
+    /// @param width  Width of the framebuffer the overlay covers, in pixels.
+    /// @param height Its height.
+    UIOverlayGlState(int width, int height)
+        : m_blend(true, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
     {
         glGetBooleanv(GL_DEPTH_TEST, &m_depth);
-        glGetBooleanv(GL_BLEND, &m_blend);
         glGetBooleanv(GL_CULL_FACE, &m_cull);
+        glGetBooleanv(GL_SCISSOR_TEST, &m_scissor);
+        glGetIntegerv(GL_VIEWPORT, m_viewport.data());
 
         glDisable(GL_DEPTH_TEST);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDisable(GL_CULL_FACE);
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, width, height);
     }
 
     ~UIOverlayGlState()
     {
         restore(GL_DEPTH_TEST, m_depth);
-        restore(GL_BLEND, m_blend);
         restore(GL_CULL_FACE, m_cull);
+        restore(GL_SCISSOR_TEST, m_scissor);
+        glViewport(m_viewport[0], m_viewport[1], m_viewport[2], m_viewport[3]);
     }
 
     UIOverlayGlState(const UIOverlayGlState&) = delete;
@@ -58,9 +71,11 @@ private:
         }
     }
 
-    GLboolean m_depth = GL_FALSE;
-    GLboolean m_blend = GL_FALSE;
-    GLboolean m_cull  = GL_FALSE;
+    ScopedBlendState m_blend;  ///< Restores the blend switch and all four factors.
+    GLboolean m_depth   = GL_FALSE;
+    GLboolean m_cull    = GL_FALSE;
+    GLboolean m_scissor = GL_FALSE;
+    std::array<GLint, 4> m_viewport{};  ///< x, y, width, height
 };
 
 } // namespace Vestige

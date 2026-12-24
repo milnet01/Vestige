@@ -43,6 +43,7 @@ public:
     bool initialize(Engine& engine) override;
     void shutdown() override;
     void update(float deltaTime) override;
+    bool runsInRealTime() const override { return true; }
 
     /// @brief UI runs in the Render phase so screen-stack / canvas /
     ///        ImGui-frame state is prepared after every domain-system
@@ -315,7 +316,10 @@ public:
     ///        stack populated by `buildDefaultHud`. Game events push into
     ///        this queue (`getNotifications().push(...)`) and `UISystem::update`
     ///        advances it each frame using the active theme's
-    ///        `transitionDuration` as the fade-in / fade-out ramp.
+    ///        `transitionDuration` as the fade-in / fade-out ramp. The queue
+    ///        does not age while a pause or other menu covers a HUD that shows
+    ///        toasts, so none expires unseen. A game whose HUD has no toast
+    ///        slots and draws `active()` itself sees them age all the time.
     NotificationQueue& getNotifications() { return m_notifications; }
     const NotificationQueue& getNotifications() const { return m_notifications; }
 
@@ -336,8 +340,16 @@ private:
     static ScreenBuilder defaultBuilderFor(GameScreen screen);
 
     /// @brief Copies the active notifications into the HUD's toast slots and
-    ///        blanks the unused ones (3D_E-1059).
+    ///        blanks the unused ones (3D_E-1059). A toast that grew pushes the
+    ///        slots after it down, so a stack must run from top to bottom.
     void syncNotificationToasts();
+
+    /// @brief True while a pause screen or a modal covers the HUD's toasts.
+    bool menuHidesToasts();
+
+    /// @brief Feeds the frame time to every frame-rate readout on the root
+    ///        canvas, shown or not, so one that is switched on is up to date.
+    void tickFpsCounters(float deltaTime);
 
     /// @brief Rebuilds the root canvas and the top modal in place (3D_E-0024).
     void rebuildOpenScreens();
@@ -370,6 +382,8 @@ private:
 
     // Phase 10 slice 12.4 — transient notification queue (toast stack).
     NotificationQueue m_notifications;
+    // The HUD that the Paused screen replaced had toast slots.
+    bool m_pausedHudHasToasts = false;
 
     // Phase 10.9 Slice 3 S4 — currently keyboard-focused element.
     // Non-owning; points into m_canvas / m_modalCanvas.

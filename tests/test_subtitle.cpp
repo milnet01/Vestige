@@ -293,6 +293,17 @@ bool isWholeUtf8(const std::string& s)
     }
     return true;
 }
+
+/// @a letter written @a count times.
+std::string repeated(const std::string& letter, int count)
+{
+    std::string out;
+    for (int i = 0; i < count; ++i)
+    {
+        out += letter;
+    }
+    return out;
+}
 }  // namespace
 
 TEST(SubtitleWrap, HardBreakNeverSplitsAMultiByteLetter)
@@ -311,15 +322,58 @@ TEST(SubtitleWrap, HardBreakNeverSplitsAMultiByteLetter)
 TEST(SubtitleWrap, EllipsisTruncationNeverSplitsAMultiByteLetter)
 {
     // Three full lines of two-byte letters force the last kept line to be
-    // truncated with an ellipsis.
-    std::string word;
-    for (int i = 0; i < 20; ++i) word += "\xCE\xB1";   // 40 bytes
-    auto lines = wrapSubtitleText(word + " " + word + " " + word);
-    ASSERT_FALSE(lines.empty());
-    for (const auto& line : lines)
+    // truncated with an ellipsis: 39 letters, then the ellipsis in the 40th
+    // place.
+    const std::string word = repeated("\xCE\xB1", 40);
+    const auto lines = wrapSubtitleText(word + " " + word + " " + word);
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_EQ(lines[0], word);
+    EXPECT_EQ(lines[1], repeated("\xCE\xB1", 39) + "\xE2\x80\xA6");
+}
+
+// The 40-letter limit is about what a reader sees, so a caption in a script
+// whose letters take two bytes gets the same line length as an English one.
+TEST(SubtitleWrap, LineLimitCountsLettersNotBytes)
+{
+    const std::string greek40 = repeated("\xCE\xB1", 19) + " " + repeated("\xCE\xB2", 20);
+    EXPECT_EQ(wrapSubtitleText(greek40), std::vector<std::string>{greek40});
+
+    const auto split = wrapSubtitleText(greek40 + "\xCE\xB2");  // 41 letters
+    ASSERT_EQ(split.size(), 2u);
+    EXPECT_EQ(split[0], repeated("\xCE\xB1", 19));
+}
+
+// Hebrew points and accents written as separate characters sit on the letter
+// before them: they add nothing to the count, and no cut parts them from it.
+TEST(SubtitleWrap, MarksStayOnTheirLetterAndAreNotCounted)
+{
+    const std::string beth = "\xD7\x91\xD6\xBC\xD6\xB0";          // beth, dagesh, sheva
+    const std::string alphaAcute = "\xCE\xB1\xCC\x93\xCC\x81";    // alpha, breathing, acute
+    for (const std::string& letter : {beth, alphaAcute})
     {
-        EXPECT_TRUE(isWholeUtf8(line)) << line;
+        SCOPED_TRACE(letter);
+        const std::string full = repeated(letter, 40);
+        EXPECT_EQ(wrapSubtitleText(full), std::vector<std::string>{full});
+
+        const auto broken = wrapSubtitleText(repeated(letter, 45));
+        ASSERT_EQ(broken.size(), 2u);
+        EXPECT_EQ(broken[0], full) << "the hard break parted a letter from its marks";
+        EXPECT_EQ(broken[1], repeated(letter, 5));
+
+        const auto trimmed = wrapSubtitleText(full + " " + full + " " + full);
+        ASSERT_EQ(trimmed.size(), 2u);
+        EXPECT_EQ(trimmed[1], repeated(letter, 39) + "\xE2\x80\xA6")
+            << "the ellipsis cut parted a letter from its marks";
     }
+}
+
+// Broken UTF-8 in a caption file must not hang or lose the text around it.
+TEST(SubtitleWrap, InvalidBytesCountAsOneLetterEach)
+{
+    const std::string stray = std::string(39, 'a') + "\x80\x80";
+    const auto lines = wrapSubtitleText(stray);
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_EQ(lines[0] + lines[1], stray);
 }
 
 TEST(SubtitleWrap, ClampsToMaxLinesWithEllipsis_P1)

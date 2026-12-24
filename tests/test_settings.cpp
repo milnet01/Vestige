@@ -291,6 +291,7 @@ TEST(Settings, RoundTripsThroughJson)
     original.accessibility.highContrast      = true;
     original.accessibility.reducedMotion     = true;
     original.accessibility.colorVisionFilter = "deuteranopia";
+    original.accessibility.subtitleNarratorStyle = "italic";
     original.accessibility.photosensitiveSafety.enabled = true;
     original.accessibility.postProcess.motionBlurEnabled = false;
 
@@ -516,6 +517,36 @@ TEST(Settings, ValidationFallsBackUnknownSubtitleSize)
     Settings restored;
     ASSERT_TRUE(restored.fromJson(j));
     EXPECT_EQ(restored.accessibility.subtitleSize, "medium");
+}
+
+TEST(Settings, NarratorStyleDefaultsToColourAndSurvivesASave)
+{
+    EXPECT_EQ(Settings{}.accessibility.subtitleNarratorStyle, "colour");
+
+    Settings original;
+    original.accessibility.subtitleNarratorStyle = "italic";
+    EXPECT_NE(original.accessibility, AccessibilitySettings{})
+        << "a change of narrator style alone must count as unsaved";
+    Settings restored;
+    ASSERT_TRUE(restored.fromJson(original.toJson()));
+    EXPECT_EQ(restored.accessibility.subtitleNarratorStyle, "italic");
+
+    // A settings file written before the option existed.
+    json old = Settings{}.toJson();
+    old["accessibility"].erase("subtitleNarratorStyle");
+    Settings fromOld;
+    ASSERT_TRUE(fromOld.fromJson(old));
+    EXPECT_EQ(fromOld.accessibility.subtitleNarratorStyle, "colour");
+}
+
+TEST(Settings, ValidationFallsBackUnknownNarratorStyle)
+{
+    json j = Settings{}.toJson();
+    j["accessibility"]["subtitleNarratorStyle"] = "wavy";
+
+    Settings restored;
+    ASSERT_TRUE(restored.fromJson(j));
+    EXPECT_EQ(restored.accessibility.subtitleNarratorStyle, "colour");
 }
 
 TEST(Settings, ValidationFallsBackUnknownColorVisionFilter)
@@ -1345,10 +1376,12 @@ class RecordingSubtitleSink final : public SubtitleApplySink
 public:
     bool               enabled = false;
     SubtitleSizePreset size    = SubtitleSizePreset::Medium;
+    SubtitleNarratorStyle narrator = SubtitleNarratorStyle::Colour;
     int                calls   = 0;
 
     void setSubtitlesEnabled(bool e) override { enabled = e; ++calls; }
     void setSubtitleSize(SubtitleSizePreset p) override { size = p; ++calls; }
+    void setNarratorStyle(SubtitleNarratorStyle s) override { narrator = s; ++calls; }
 };
 
 class RecordingHrtfSink final : public AudioHrtfApplySink
@@ -1803,6 +1836,21 @@ TEST(SettingsApply, SubtitleMapsEverySizeStringToDistinctEnum)
         applySubtitleSettings(a, sink);
         EXPECT_EQ(sink.size, c.expect) << "Input: " << c.s;
     }
+}
+
+TEST(SettingsApply, NarratorStyleReachesTheCaptionQueue)
+{
+    SubtitleQueue queue;
+    SubtitleQueueApplySink sink(queue);
+
+    AccessibilitySettings a;
+    a.subtitleNarratorStyle = "italic";
+    applySubtitleSettings(a, sink);
+    EXPECT_EQ(queue.narratorStyle(), SubtitleNarratorStyle::Italic);
+
+    a.subtitleNarratorStyle = "colour";
+    applySubtitleSettings(a, sink);
+    EXPECT_EQ(queue.narratorStyle(), SubtitleNarratorStyle::Colour);
 }
 
 TEST(SettingsApply, SubtitleForwardsEnabledFlag)

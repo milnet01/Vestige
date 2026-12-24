@@ -6,6 +6,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -44,7 +45,8 @@ struct SceneSerializerResult
     bool success = false;
     std::string errorMessage;
     int entityCount = 0;       ///< Number of entities saved/loaded.
-    int warningCount = 0;      ///< Number of non-fatal warnings (e.g., missing assets).
+    int warningCount = 0;      ///< Parts that could not be read and were left out.
+    int missingAssetCount = 0; ///< Models and textures named but not found; kept on save.
 };
 
 /// @brief Scene metadata stored in the JSON file header.
@@ -101,7 +103,7 @@ public:
         const std::filesystem::path& path,
         ResourceManager& resources);
 
-    /// @brief Serializes the scene to a JSON string (for auto-save background writes).
+    /// @brief Serializes the scene to a JSON string.
     /// @param scene The scene to serialize.
     /// @param resources ResourceManager for resolving cache keys.
     /// @return JSON string, or empty string on failure.
@@ -157,6 +159,28 @@ public:
         const Terrain* terrain,
         const MusicSceneSettings* music,
         const FogSceneSettings* fog);
+
+    /// @brief A copy of a scene's saved state, apart from the scene itself.
+    struct Snapshot;
+
+    /// @brief Copies what saveScene() would save, so writeSnapshot() can write
+    ///        it while the scene goes on changing. Call it on the thread that
+    ///        owns the scene.
+    static std::shared_ptr<Snapshot> takeSnapshot(
+        const Scene& scene,
+        const ResourceManager& resources,
+        const FoliageManager* environment,
+        const Terrain* terrain,
+        const MusicSceneSettings* music,
+        const FogSceneSettings* fog);
+
+    /// @brief Whether a snapshot holds terrain, so writing it makes side files.
+    static bool hasTerrain(const Snapshot& snapshot);
+
+    /// @brief Writes a snapshot exactly as saveScene() would have. Safe on any
+    ///        thread, one write per @a path at a time.
+    static SceneSerializerResult writeSnapshot(Snapshot& snapshot,
+                                               const std::filesystem::path& path);
 
     /// @brief Loads scene with environment, terrain, music and fog. When `fog`
     ///        is non-null it is set from the scene's `fog` block, and to the

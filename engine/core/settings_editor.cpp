@@ -43,6 +43,7 @@ SaveStatus SettingsEditor::apply(const std::filesystem::path& settingsPath)
         // (from the live-apply invariant) but isDirty() stays true so
         // the caller knows persistence didn't happen.
         m_applied = m_pending;
+        ++m_commitCount;
         if (m_targets.inputMap)
         {
             m_appliedMapBindings = extractInputBindings(*m_targets.inputMap);
@@ -84,11 +85,41 @@ SaveStatus SettingsEditor::commitOnboarding(const OnboardingSettings& onboarding
 void SettingsEditor::revert()
 {
     m_pending = m_applied;
+    ++m_commitCount;
     // Rebinds are reverted too: put the map back as it was committed,
     // then the push below lays the committed wire list on top.
     if (m_targets.inputMap)
     {
         applyInputBindings(m_appliedMapBindings, *m_targets.inputMap);
+    }
+    pushPendingToSinks();
+}
+
+SettingsEditor::PendingSnapshot SettingsEditor::snapshotPending() const
+{
+    PendingSnapshot now;
+    now.pending     = m_pending;
+    now.commitCount = m_commitCount;
+    if (m_targets.inputMap)
+    {
+        now.mapBindings = extractInputBindings(*m_targets.inputMap);
+    }
+    return now;
+}
+
+void SettingsEditor::restorePending(const PendingSnapshot& earlier)
+{
+    Settings next = (earlier.commitCount == m_commitCount) ? earlier.pending : m_applied;
+    next.updates    = m_pending.updates;
+    next.onboarding = m_pending.onboarding;
+    m_pending = std::move(next);
+    // As in revert(): the wire list may not name a rebound action, so the map
+    // goes back first and the push lays the list on top.
+    if (m_targets.inputMap)
+    {
+        applyInputBindings(earlier.commitCount == m_commitCount ? earlier.mapBindings
+                                                                : m_appliedMapBindings,
+                           *m_targets.inputMap);
     }
     pushPendingToSinks();
 }

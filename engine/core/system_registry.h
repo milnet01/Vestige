@@ -175,7 +175,12 @@ public:
 
     /// @brief Calls update() on all active systems. Measures per-system timing.
     /// @param deltaTime Variable-rate frame delta in seconds.
-    void updateAll(float deltaTime);
+    void updateAll(float deltaTime) { updateAll(deltaTime, deltaTime); }
+
+    /// @brief As above, with the world's time apart from the frame's: systems
+    ///        that runsInRealTime() get @a realDeltaTime, the rest get
+    ///        @a worldDeltaTime.
+    void updateAll(float worldDeltaTime, float realDeltaTime);
 
     /// @brief Calls fixedUpdate() on all active systems.
     /// @param fixedDeltaTime Fixed timestep in seconds.

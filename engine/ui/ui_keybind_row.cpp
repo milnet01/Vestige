@@ -5,6 +5,7 @@
 #include "localization/localization_service.h"
 #include "renderer/text_renderer.h"
 #include "ui/sprite_batch_renderer.h"
+#include "ui/ui_border.h"
 
 #include <string>
 
@@ -17,19 +18,6 @@ UIKeybindRow::UIKeybindRow()
     size = {520.0f, 48.0f};
     m_accessible.role = UIAccessibleRole::KeybindRow;
 }
-
-namespace
-{
-void drawBorder(SpriteBatchRenderer& batch, const glm::vec2& pos,
-                const glm::vec2& sz, const glm::vec4& color, float thickness)
-{
-    if (color.a <= 0.0f || thickness <= 0.0f) return;
-    batch.drawQuad(pos, {sz.x, thickness}, color);
-    batch.drawQuad({pos.x, pos.y + sz.y - thickness}, {sz.x, thickness}, color);
-    batch.drawQuad(pos, {thickness, sz.y}, color);
-    batch.drawQuad({pos.x + sz.x - thickness, pos.y}, {thickness, sz.y}, color);
-}
-} // namespace
 
 void UIKeybindRow::render(SpriteBatchRenderer& batch,
                           const glm::vec2& parentOffset,
@@ -45,6 +33,11 @@ void UIKeybindRow::render(SpriteBatchRenderer& batch,
     const float clearW  = 60.0f * ui;
     const float gap     = 16.0f * ui;
     const float keyX    = absPos.x + size.x - clearW - gap - keyW;
+
+    if (focused)
+    {
+        drawUIFocusRing(batch, absPos, size, *theme);
+    }
 
     // Label (left). One too wide for the room left of the key is drawn smaller.
     if (textRenderer != nullptr && !label.empty())
@@ -64,8 +57,8 @@ void UIKeybindRow::render(SpriteBatchRenderer& batch,
     const glm::vec4 keyStroke = (listening || hovered)
         ? theme->accent
         : theme->panelStrokeStrong;
-    drawBorder(batch, {keyX, keyY}, {keyW, keyH}, keyStroke,
-                theme->panelBorderWidth);
+    drawUIBorder(batch, {keyX, keyY}, {keyW, keyH}, keyStroke,
+                 theme->panelBorderWidth);
 
     if (textRenderer != nullptr)
     {

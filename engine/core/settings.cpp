@@ -260,6 +260,7 @@ bool AccessibilitySettings::operator==(const AccessibilitySettings& o) const
         && reducedMotion        == o.reducedMotion
         && subtitlesEnabled     == o.subtitlesEnabled
         && subtitleSize         == o.subtitleSize
+        && subtitleNarratorStyle == o.subtitleNarratorStyle
         && colorVisionFilter    == o.colorVisionFilter
         && photosensitiveSafety == o.photosensitiveSafety
         && postProcess          == o.postProcess;
@@ -612,6 +613,7 @@ json accessibilityToJson(const AccessibilitySettings& a)
         {"reducedMotion",        a.reducedMotion},
         {"subtitlesEnabled",     a.subtitlesEnabled},
         {"subtitleSize",         a.subtitleSize},
+        {"subtitleNarratorStyle", a.subtitleNarratorStyle},
         {"colorVisionFilter",    a.colorVisionFilter},
         {"photosensitiveSafety", photosensitiveToJson(a.photosensitiveSafety)},
         {"postProcess",          postProcessAccessToJson(a.postProcess)},
@@ -625,6 +627,7 @@ void accessibilityFromJson(const json& j, AccessibilitySettings& a)
     a.reducedMotion     = readOr(j, "reducedMotion",     a.reducedMotion);
     a.subtitlesEnabled  = readOr(j, "subtitlesEnabled",  a.subtitlesEnabled);
     a.subtitleSize      = readOr(j, "subtitleSize",      a.subtitleSize);
+    a.subtitleNarratorStyle = readOr(j, "subtitleNarratorStyle", a.subtitleNarratorStyle);
     a.colorVisionFilter = readOr(j, "colorVisionFilter", a.colorVisionFilter);
 
     if (j.contains("photosensitiveSafety") && j["photosensitiveSafety"].is_object())
@@ -810,21 +813,24 @@ bool validate(Settings& s)
     // --- Controls ---
 
     const float msOrig = s.controls.mouseSensitivity;
-    s.controls.mouseSensitivity = std::clamp(s.controls.mouseSensitivity, 0.1f, 10.0f);
+    s.controls.mouseSensitivity = std::clamp(s.controls.mouseSensitivity,
+                                             kMinMouseSensitivity, kMaxMouseSensitivity);
     if (s.controls.mouseSensitivity != msOrig)
     {
         clamped = true;
     }
 
     const float dzlOrig = s.controls.gamepadDeadzoneLeft;
-    s.controls.gamepadDeadzoneLeft = std::clamp(s.controls.gamepadDeadzoneLeft, 0.0f, 0.9f);
+    s.controls.gamepadDeadzoneLeft = std::clamp(s.controls.gamepadDeadzoneLeft,
+                                                0.0f, kMaxGamepadDeadzone);
     if (s.controls.gamepadDeadzoneLeft != dzlOrig)
     {
         clamped = true;
     }
 
     const float dzrOrig = s.controls.gamepadDeadzoneRight;
-    s.controls.gamepadDeadzoneRight = std::clamp(s.controls.gamepadDeadzoneRight, 0.0f, 0.9f);
+    s.controls.gamepadDeadzoneRight = std::clamp(s.controls.gamepadDeadzoneRight,
+                                                 0.0f, kMaxGamepadDeadzone);
     if (s.controls.gamepadDeadzoneRight != dzrOrig)
     {
         clamped = true;
@@ -845,6 +851,15 @@ bool validate(Settings& s)
         Logger::warning("Settings: unknown subtitleSize '" + s.accessibility.subtitleSize
                         + "' — falling back to " + accessDefaults.subtitleSize + ".");
         s.accessibility.subtitleSize = accessDefaults.subtitleSize;
+        clamped = true;
+    }
+
+    if (wireStringIndex(kNarratorStyleWireStrings, s.accessibility.subtitleNarratorStyle) < 0)
+    {
+        Logger::warning("Settings: unknown subtitleNarratorStyle '"
+                        + s.accessibility.subtitleNarratorStyle + "' — falling back to "
+                        + accessDefaults.subtitleNarratorStyle + ".");
+        s.accessibility.subtitleNarratorStyle = accessDefaults.subtitleNarratorStyle;
         clamped = true;
     }
 

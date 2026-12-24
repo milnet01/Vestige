@@ -11,6 +11,9 @@
 #include "environment/density_map.h"
 #include "environment/terrain.h"
 
+#include <filesystem>
+#include <string>
+
 namespace Vestige
 {
 
@@ -43,6 +46,17 @@ public:
     /// @brief Gets the biome library for preset access.
     BiomeLibrary& getBiomeLibrary() { return m_biomeLibrary; }
 
+    /// @brief Names the file the user's biome presets are kept in, and loads
+    ///        the ones it holds. A missing file is not an error. A damaged one
+    ///        is never written over: saving presets then fails until it is
+    ///        repaired or removed.
+    void setUserPresetFile(const std::filesystem::path& path);
+
+    /// @brief Keeps the brush's foliage type and density as a biome preset
+    ///        called @a name, in the library and in the preset file.
+    /// @return What went wrong, for the user; empty when it was saved.
+    std::string saveBrushAsBiome(const BrushTool& brushTool, const std::string& name);
+
     /// @brief Whether the panel is currently open/visible.
     bool isOpen() const override { return m_open; }
 
@@ -55,6 +69,9 @@ private:
     bool m_open = false;
     BiomeLibrary m_biomeLibrary;
     int m_selectedBiome = 0;
+    std::filesystem::path m_userPresetFile;  ///< Empty when presets cannot be saved.
+    char m_newBiomeName[64] = {};
+    std::string m_biomeMessage;  ///< The last save's outcome, shown under the button.
 
     // Density map
 
