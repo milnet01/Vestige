@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1712 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1720 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -22879,6 +22879,10 @@ until every batch is done.
   Fix: Accept 6 and add the checkbox, name and filter option.
   Done when: A web run lists Tier 6.
   Review ref: 34-19.
+  Also (review-tests 2026-12-24, F689): tools/audit/web/app.py accepts
+  only tiers 1 to 5, while the default config includes tier 6, so a
+  config made in the page is refused. The test must run a config made in
+  the page.
   **Layman:** The web page never runs the sixth check and does not say so.
   Kind: feature.
   Source: review-code-2026-12-23.
@@ -23355,6 +23359,224 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — Left over from batch 17.
   Lanes: tools, audit.
+
+- 📋 [3D_E-1713] **Tests of the script compiler and its limits fail when a limit or loop rule breaks.**
+  Part 1. The deep-chain cycle test makes the compiler walk the whole chain and succeed.
+  Where: tests/test_script_compiler.cpp DeepPureChainNoStackOverflow_Sc7
+  What: Chain is wired in add order, so depth stays one. Overlaps 3D_E-1318 T-178 (do together).
+  Fix: Wire ids[i] to feed ids[i-1]; assert success and 10000 compiled nodes; run on a small-stack thread.
+  Done when: the test fails with the recursive cycle walk restored and passes without it.
+  Part 2. The execution-loop test builds a real loop and requires it to compile.
+  Where: tests/test_script_compiler.cpp ExecutionCycleIsAllowed
+  What: The graph has no cycle. T-168 fix alone would leave it empty.
+  Fix: Loop through two nodes, assert both connections were added, assert result.success.
+  Done when: the test fails with a compiler that rejects execution cycles and passes without it.
+  Part 3. The variable-read memo test reads GetVariable through a connected input.
+  Where: tests/test_script_context.cpp GetVariableNotMemoizedAcrossMutation
+  What: executeNode bypasses the memo cache.
+  Fix: Wire GetVariable into a consumer; readInput before and after ctx.setVariable.
+  Done when: the test fails with GetVariable marked memoizable and passes without it.
+  Part 4. The script call-depth test checks the exact depth at which a loop stops.
+  Where: tests/test_script_context.cpp CallDepthLimit
+  What: Upper bound only.
+  Fix: EXPECT_EQ(nodesExecuted, ScriptContext::MAX_CALL_DEPTH).
+  Done when: the test fails with the depth check removed from executeNode and passes with it.
+  Part 5. The pure-node limit test checks that evaluation stops exactly at the node limit.
+  Where: tests/test_script_context.cpp pure fan-out test (3D_E-0874)
+  What: Zero counted nodes passes.
+  Fix: EXPECT_EQ(nodesExecuted, MAX_NODES_PER_CHAIN).
+  Done when: the test fails with the pure-node count removed and passes with it.
+  Review ref: F573, F574, F576, F578, F579 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Script loops and runaway-script limits could break unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only guard.
+  Lanes: tests, scripting.
+
+- 📋 [3D_E-1714] **Tests of script events and switches prove which node ran.**
+  Part 1. Script event tests prove that the node wired after an event runs, and does not run on a mismatch.
+  Where: tests/test_scripting_system_bridge.cpp
+  What: No assertion on anything downstream of a real event.
+  Fix: Assert the wired node ran (variable or log line); on filter mismatch that it did not.
+  Done when: the test fails with ctx.triggerOutput deleted from both subscribe helpers and passes with it.
+  Part 2. The event re-entrancy test asserts that the cap was reached.
+  Where: tests/test_scripting_system_bridge.cpp CustomEventReEntrancyHitsDepthLimit
+  What: No assertion.
+  Fix: Assert the "Event re-entrancy cap hit" warning appeared.
+  Done when: the test fails when the event never reaches the graph and passes when the cap fires.
+  Part 3. The integer switch test proves which case fired.
+  Where: tests/test_node_library.cpp SwitchIntRoutesByCase
+  What: Both cases are indistinguishable.
+  Fix: Wire only Case 2, or give each sink a visible effect.
+  Done when: the test fails with value 2 routed to Case 0 and passes without it.
+  Review ref: F580, F581, F598 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Game events could stop running scripts, or a switch take the wrong branch, unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only guard of dispatch.
+  Lanes: tests, scripting.
+
+- 📋 [3D_E-1715] **A test proves that saving a script graph keeps node settings, positions and links.**
+  Where: tests/test_script_graph.cpp JsonRoundTrip
+  What: Properties, positions and connection ends are never compared. Variable defaults are covered only at VariableDef level (test_script_value.cpp).
+  Fix: Compare properties, posX/posY, each connection end and pin, variable default.
+  Done when: the test fails with toJson dropping node properties and passes without it.
+  Review ref: F583 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Saving could lose what you set on script nodes and no test would notice.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — only test of saving a script.
+  Lanes: tests, scripting.
+
+- 📋 [3D_E-1716] **Tests of saved formulas, fitting and exported shader maths fail when those break.**
+  Part 1. The port-type round-trip test uses a non-default type.
+  Where: tests/test_node_graph.cpp PreservesPortDataTypes
+  What: FLOAT is also the fallback.
+  Fix: Round-trip a VEC3 port.
+  Done when: the test fails with dataType left out of toJson and passes with it.
+  Part 2. The best-seed test has two entries above the threshold, the newer one less similar.
+  Where: tests/test_fit_history.cpp PrefersMostSimilarOverMostRecent
+  What: Only one candidate passes the threshold.
+  Fix: Make the newer entry score above 0.5 but below the older.
+  Done when: the test fails with bestSeedFor taking the newest passing entry and passes without it.
+  Part 3. The shader safe-maths helpers are run and compared with the engine versions.
+  Where: tests/test_formula_compiler.cpp GlslPreludeDefinesAllFourHelpers
+  What: Function bodies are never evaluated.
+  Fix: Run safeDiv/Sqrt/Log/Pow in a shader on degenerate inputs; compare with SafeMath.
+  Done when: the test fails with safeDiv returning l / r and passes without it.
+  Review ref: F601, F603, F628 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Saved formula graphs, fitting and exported shaders could go wrong unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only JSON guard; no app path calls toJson yet.
+  Lanes: tests, formula, node graph, formula workbench.
+
+- 📋 [3D_E-1717] **Every Python and script test runs in the gate and fails when its check breaks.**
+  Part 1. Every Python test file under tools is run by the gate.
+  Where: tools/asset_prep/tests, tools/audio/tests; ci.yml, scripts/local-ci.sh
+  What: No gate runs them.
+  Fix: Register them as ctest entries (and in the MSVC exclude list) or add a pytest step to both gates.
+  Done when: a deliberately failing assertion in either file turns the gate red.
+  Part 2. The ambient-loop script tests also prove the script ran through.
+  Where: tools/audio/tests/test_make_ambient_loop.py
+  What: Only an absence is asserted.
+  Fix: Also assert the stub ffmpeg was called and the expected exit status.
+  Done when: the test fails when the script exits at once and passes when it completes.
+  Part 3. The sync test detects an unchanged file being copied again.
+  Where: scripts/test_ci_src_sync.sh
+  What: Same-second restamp is invisible.
+  Fix: touch -d the copied other.h to a past time after the first sync and record that.
+  Done when: the test fails with --checksum removed and passes with it.
+  Part 4. Each shader lint rule has a test that fails if the rule is removed.
+  Where: tests/CMakeLists.txt ShaderLintCatchesViolation
+  What: One fixture, two faults, exit status only.
+  Fix: One fixture per rule, or require both messages.
+  Done when: removing either check in tools/shader_lint.py turns a test red.
+  Review ref: F672, F673, F674, F675 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Some tests never run, and some pass even when the thing they check is gone.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — the only tests of those safeguards never run.
+  Lanes: tests, tools, ci, audio.
+
+- 📋 [3D_E-1718] **Tests of the audit detectors fail when a switch, filter or threshold breaks.**
+  Part 1. The exclude-filter test fails when already-excluded tokens are proposed.
+  Where: tools/audit/tests/test_propose_fixes.py test_skips_tokens_already_in_existing_exclude
+  What: Bare name never appears.
+  Fix: assert sigs == [].
+  Done when: the test fails with the existing-exclude filter deleted and passes with it.
+  Part 2. The disabled-detector test uses input the enabled detector flags.
+  Where: tools/audit/tests/test_tier4_dead_public_api.py test_disabled_returns_empty
+  What: Nothing to find either way.
+  Fix: Use class OrphanWidget.
+  Done when: the test fails with enabled:false ignored and passes without it.
+  Part 3. The comment-skip test uses a comment with no check words.
+  Where: tools/audit/tests/test_tier4_file_read_gcount.py test_comment_line_ignored
+  What: Passes without the comment skip.
+  Fix: Drop .gcount() from the comment text.
+  Done when: the test fails with the comment-skip branch removed and passes with it.
+  Part 4. The disabled clone detector test uses files the enabled run pairs.
+  Where: tools/audit/tests/test_tier4_token_shingle.py test_disabled_returns_empty
+  What: Files skipped either way.
+  Fix: Set min_tokens low or use large files.
+  Done when: the test fails with enabled:false ignored and passes without it.
+  Part 5. The separate-switches test fails if counts carry between switches.
+  Where: tools/audit/tests/test_tier4_refactoring.py test_separate_switches_independent
+  What: Sum is below threshold.
+  Fix: 5 labels in each switch.
+  Done when: the test fails with the reset removed and passes with it.
+  Part 6. The threshold test compares files longer than the threshold.
+  Where: tools/audit/tests/test_tier4_duplication.py test_below_threshold_not_detected
+  What: Matcher never runs.
+  Fix: Longer files sharing fewer than min_lines lines.
+  Done when: the test fails with the window fixed at 2 and passes with min_lines.
+  Part 7. The wrong-version test carries data that must be discarded.
+  Where: tools/audit/tests/test_stats.py test_wrong_schema_version_starts_fresh
+  What: Empty either way.
+  Fix: Put a rule and a run in the payload.
+  Done when: the test fails with the version check deleted and passes with it.
+  Review ref: F688, F735, F736, F744, F745, F746, F747 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** The audit tool could report the wrong things unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only guard.
+  Lanes: tests, tools, audit.
+
+- 📋 [3D_E-1719] **Tests of vulnerability lookups cover bad keys, expired answers and failed lookups.**
+  Part 1. The key-shape test is rejected for its characters, not its length.
+  Where: tools/audit/tests/test_tier5_nvd.py test_crlf_injection_rejected
+  What: The input is rejected for length.
+  Fix: Use a long enough input.
+  Done when: the test fails with the character rule relaxed and passes without it.
+  Part 2. An expired cache entry with a valid stamp is proven to be queried again.
+  Where: tools/audit/tests/test_tier5_nvd.py test_expired_cache_triggers_api_call
+  What: Stale for other reasons.
+  Fix: Zone-aware stamp older than TTL plus "total".
+  Done when: the test fails with "age < ttl" removed from cache_is_fresh and passes with it.
+  Part 3. A failed vulnerability lookup is proven to mark the run incomplete.
+  Where: tools/audit/tests/test_cve_verdicts.py test_failures_and_truncation_are_reported_as_gaps
+  What: Failure half untested.
+  Fix: Make urlopen raise, pass config.add_gap, assert a failed gap.
+  Done when: the test fails with the failure gap call removed and passes with it.
+  Review ref: F713, F714, F716 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Old or missing vulnerability answers could pass unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only guard of expiry.
+  Lanes: tests, tools, audit.
+
+- 📋 [3D_E-1720] **Tests of a crashed or interrupted audit fail when the result is misreported.**
+  Part 1. The unwritable-output test reaches the write.
+  Where: tools/audit/tests/test_not_checked.py test_unwritable_compile_db_falls_back
+  What: Returns None for the parse error.
+  Fix: Use a command that parses.
+  Done when: the test fails with OSError no longer caught and passes with it.
+  Part 2. A crashed build step is proven not to be recorded as passing.
+  Where: tools/audit/tests/test_not_checked.py test_crashed_build_step_is_not_a_passing_baseline
+  What: Build status never asserted.
+  Fix: Assert build_ok is not True and the report has no "Build: Clean".
+  Done when: the test fails with the crash handler setting build_ok True and passes without it.
+  Part 3. A crashed research step is proven to keep other findings.
+  Where: tools/audit/tests/test_not_checked.py test_crashed_research_tier_keeps_the_other_results
+  What: No other results.
+  Fix: Also run a tier that yields a finding and assert it survives.
+  Done when: the test fails with the handler clearing findings and passes without it.
+  Part 4. The sort test puts the low-severity finding first by file name.
+  Where: tools/audit/tests/test_findings.py test_sorts_by_severity_then_file_then_line
+  What: Fixture cannot tell the two orders apart.
+  Fix: Give the LOW finding the first file name.
+  Done when: the test fails with severity ignored in the sort and passes without it.
+  Part 5. A saved suppression is read back by the loader.
+  Where: tools/audit/tests/test_suppress.py TestSaveSuppression
+  What: A commented-out line passes.
+  Fix: assert load_suppressions(tmp_path) == {both keys} after two saves.
+  Done when: the test fails with the key written behind # and passes without it.
+  Review ref: F715, F717, F718, F719, F720 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** A crashed audit step could look clean, or throw away results, unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only guard.
+  Lanes: tests, tools, audit.
 
 ## 0.3.0 — An editor a builder can use
 
