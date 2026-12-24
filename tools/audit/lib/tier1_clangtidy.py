@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .config import Config
 from .findings import Finding, Severity
-from .utils import run_cmd, enumerate_files, relative_path
+from .utils import atomic_write_text, split_args, run_cmd, enumerate_files, relative_path
 
 log = logging.getLogger("audit")
 
@@ -67,16 +67,20 @@ def _write_pch_free_compile_db(cc_dir: Path, out_dir: Path) -> Path | None:
                     "build's own database, which may carry a GCC PCH", src, exc)
         return None
 
-    for entry in entries:
-        if "arguments" in entry:
-            entry["arguments"] = _strip_pch_tokens(list(entry["arguments"]))
-        elif "command" in entry:
-            stripped = _strip_pch_tokens(shlex.split(entry["command"]))
-            entry["command"] = " ".join(shlex.quote(t) for t in stripped)
-
     out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "compile_commands.json").write_text(json.dumps(entries))
+    try:
+        for entry in entries:
+            if "arguments" in entry:
+                entry["arguments"] = _strip_pch_tokens(list(entry["arguments"]))
+            elif "command" in entry:
+                stripped = _strip_pch_tokens(shlex.split(entry["command"]))
+                entry["command"] = " ".join(shlex.quote(t) for t in stripped)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(out_dir / "compile_commands.json", json.dumps(entries))
+    except (OSError, ValueError, TypeError) as exc:
+        log.warning("clang-tidy: cannot write a PCH-free database (%s) — "
+                    "analysing against the build's own", exc)
+        return None
     return out_dir
 
 
@@ -227,6 +231,8 @@ def run(config: Config) -> list[Finding]:
     ct_config = config.get("static_analysis", "clang_tidy", default={})
 
     if not ct_config.get("enabled", False):
+        if ct_config.get("missing"):
+            config.add_gap(1, "clang-tidy", "enabled in the config but not installed")
         log.info("clang-tidy disabled — skipping")
         return findings
 
@@ -242,21 +248,38 @@ def run(config: Config) -> list[Finding]:
     timeout = ct_config.get("timeout", 600)
 
     # Determine source files to analyze
-    source_files = _get_target_files(config, max_files)
+    all_files = _get_target_files(config, None)
+    source_files = all_files[:max_files] if max_files else all_files
     if not source_files:
         log.warning("No source files found for clang-tidy")
+        config.add_gap(1, "clang-tidy", "no .cpp files found", failed=False)
         return findings
+    if len(source_files) < len(all_files):
+        capped = (f"analysed {len(source_files)} of {len(all_files)} .cpp files "
+                  f"(static_analysis.clang_tidy.max_files)")
+        config.add_gap(1, "clang-tidy", capped, failed=False)
+        findings.append(Finding(
+            file="",
+            line=None,
+            severity=Severity.INFO,
+            category="clang_tidy",
+            source_tier=1,
+            title=f"clang-tidy {capped}",
+            pattern_name="clangtidy_capped",
+        ))
 
     # Check for compile_commands.json — auto-generate if possible
     cc_path = (config.root / compile_commands) if compile_commands else None
     has_compile_db = _ensure_compile_commands(config, cc_path)
 
     if not has_compile_db:
+        config.add_gap(1, "clang-tidy",
+                       "no compile_commands.json, results are unreliable", failed=False)
         log.warning("compile_commands.json not found — clang-tidy results will have "
                      "many false positives from missing includes. Consider running: "
                      "cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
 
-    # Build the base argv (shell=False per AUDIT.md §C1 / FIXPLAN C1b). Each
+    # Build the base argv (shell=False). Each
     # file is analysed in its own process so they can run concurrently — a
     # single clang-tidy invocation processes positional files serially, which
     # made this step the Tier 1 long pole.
@@ -278,11 +301,10 @@ def run(config: Config) -> list[Finding]:
         cmd_suffix: list[str] = []
     else:
         # Trailing `--` separates clang-tidy options from compiler flags.
-        import shlex as _shlex
         base_cmd = [binary]
         if checks is not None:
             base_cmd.append(f"--checks={checks}")
-        cmd_suffix = ["--"] + _shlex.split(fallback_flags)
+        cmd_suffix = ["--"] + split_args(fallback_flags)
 
     workers = _clangtidy_workers(ct_config)
     log.info("Running clang-tidy on %d files (%d parallel workers)...",
@@ -295,15 +317,35 @@ def run(config: Config) -> list[Finding]:
 
     outputs: list[str] = []
     timed_out: list[str] = []
+    not_run: list[tuple[str, str]] = []
     with ThreadPoolExecutor(max_workers=workers,
                             thread_name_prefix="clang-tidy") as executor:
         for src, rc, stdout, stderr in executor.map(_analyze, source_files):
             if rc == -1 and "TIMEOUT" in stderr:
                 timed_out.append(src)
                 continue
+            if rc == -1:
+                not_run.append((src, " ".join(stderr.split())[:200]))
+                continue
             outputs.append(stdout + "\n" + stderr)
 
+    if not_run:
+        reason = (f"did not run on {len(not_run)} of {len(source_files)} file(s): "
+                  f"{not_run[0][1]}")
+        config.add_gap(1, "clang-tidy", reason)
+        findings.append(Finding(
+            file=not_run[0][0],
+            line=None,
+            severity=Severity.HIGH,
+            category="clang_tidy",
+            source_tier=1,
+            title=f"clang-tidy {reason}",
+            pattern_name="clangtidy_not_run",
+        ))
+
     if timed_out:
+        config.add_gap(1, "clang-tidy",
+                       f"timed out after {timeout}s on {len(timed_out)} file(s)")
         # A per-file timeout is still a real problem worth gating on, but it no
         # longer aborts analysis of the other files.
         findings.append(Finding(
@@ -324,7 +366,10 @@ def run(config: Config) -> list[Finding]:
     # Before the diagnostics: did clang-tidy actually analyse anything? An
     # abandoned file produces no parseable diagnostic, so without this a run
     # that analysed nothing reports zero findings and exits clean.
-    findings.extend(_detect_analysis_failures(merged))
+    failures = _detect_analysis_failures(merged)
+    for failure in failures:
+        config.add_gap(1, "clang-tidy", failure.title)
+    findings.extend(failures)
 
     # Parse merged output — clang-tidy writes diagnostics to stdout
     findings.extend(_parse_output(merged, config))
@@ -333,8 +378,9 @@ def run(config: Config) -> list[Finding]:
     return findings
 
 
-def _get_target_files(config: Config, max_files: int) -> list[str]:
-    """Get list of .cpp files to analyze (limited by max_files)."""
+def _get_target_files(config: Config, max_files: int | None) -> list[str]:
+    """.cpp files to analyze, engine/, app/ and tests/ first, at most
+    ``max_files`` of them (None: all)."""
     files = enumerate_files(
         root=config.root,
         source_dirs=config.source_dirs,
@@ -349,8 +395,9 @@ def _get_target_files(config: Config, max_files: int) -> list[str]:
     def top(rel: str) -> str:
         return rel.split("/", 1)[0]
 
-    ordered = [r for top_dir in ("engine", "app", "tests")
-               for r in rel_files if top(r) == top_dir]
+    first = ("engine", "app", "tests")
+    ordered = [r for top_dir in first for r in rel_files if top(r) == top_dir]
+    ordered += [r for r in rel_files if top(r) not in first]
     return ordered[:max_files]
 
 

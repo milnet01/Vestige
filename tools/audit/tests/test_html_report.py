@@ -117,8 +117,7 @@ class TestHtmlSeverityBadges:
         cfg = _make_config(tmp_path)
         findings = [Finding("a.cpp", 1, Severity.CRITICAL, "cat", 1, "Crit")]
         html = generate_html_report(_make_results(findings), cfg)
-        assert "badge-critical" in html
-        assert "CRITICAL" in html
+        assert '<span class="badge badge-critical">CRITICAL</span>' in html
 
     def test_multiple_severities(self, tmp_path: Path):
         cfg = _make_config(tmp_path)
@@ -127,7 +126,8 @@ class TestHtmlSeverityBadges:
             Finding("b.cpp", 2, Severity.LOW, "cat", 2, "Low"),
         ]
         html = generate_html_report(_make_results(findings), cfg)
-        assert "badge-high" in html
+        assert '<span class="badge badge-high">HIGH</span>' in html
+        assert '<span class="badge badge-low">LOW</span>' in html
         assert "badge-low" in html
 
 

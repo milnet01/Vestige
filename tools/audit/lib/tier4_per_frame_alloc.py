@@ -233,62 +233,73 @@ def _find_function_bodies(
     return bodies
 
 
+@dataclass
+class _Loop:
+    """A loop that is open while a function body is scanned."""
+    depth: int            # brace depth at the loop keyword
+    braced: bool = False  # its opening brace has been seen
+    parens: int = 0       # unclosed "(" of its header
+
+
 def _scan_body(
     body: str, body_start_line: int,
 ) -> list[tuple[int, str, str, bool]]:
     """Scan a function body for allocations.
 
     Returns a list of ``(line_number, alloc_kind, line_text, in_loop)``.
-    Loop nesting is tracked by counting brace-depth changes after a line
-    that contains a ``for``/``while``/``do`` keyword.
+    A ``for``/``while``/``do`` line opens a loop, which ends when the brace it
+    opens closes or, without a brace, when its one statement ends.
     """
     hits: list[tuple[int, str, str, bool]] = []
 
-    loop_stack: list[int] = []      # brace depth at each loop entry
+    loops: list[_Loop] = []
     depth = 0                       # current brace depth relative to body
 
-    for offset, raw_line in enumerate(body.splitlines()):
-        # Check the raw line for opt-out markers first — they live in
-        # comments (e.g. ``// ALLOC-OK``) which the comment stripper
-        # would otherwise erase before the substring check could see them.
-        if any(sub in raw_line for sub in _EXCLUDE_LINE_SUBSTRINGS):
-            line = _strip_line_comment(raw_line)
-            depth += line.count("{") - line.count("}")
-            while loop_stack and depth <= loop_stack[-1]:
-                loop_stack.pop()
-            continue
+    def close_loops(line: str) -> None:
+        """Account for ``line``'s braces and drop the loops it ends."""
+        nonlocal depth
+        peak = depth
+        for char in line:
+            if char == "{":
+                depth += 1
+                peak = max(peak, depth)
+            elif char == "}":
+                depth -= 1
+        for loop in loops:
+            loop.parens += line.count("(") - line.count(")")
+            loop.braced = loop.braced or peak > loop.depth
+        statement_ended = line.rstrip().endswith(";")
+        while loops:
+            loop = loops[-1]
+            if loop.braced:
+                ended = depth <= loop.depth
+            else:
+                ended = depth < loop.depth or (statement_ended and loop.parens <= 0)
+            if not ended:
+                break
+            loops.pop()
 
+    for offset, raw_line in enumerate(body.splitlines()):
         line = _strip_line_comment(raw_line)
         if not line.strip():
-            depth += line.count("{") - line.count("}")
-            while loop_stack and depth <= loop_stack[-1]:
-                loop_stack.pop()
             continue
 
-        # Detect loop opening on this line. We push a marker at the
-        # current depth so the next "}" that drops us back to it pops.
         if _LOOP_KEYWORD_RE.search(line):
-            loop_stack.append(depth)
+            loops.append(_Loop(depth))
 
-        # Allocation check
-        in_loop = bool(loop_stack)
-        for kind, regex in _ALLOC_PATTERNS:
-            if regex.search(line):
-                hits.append((
-                    body_start_line + offset,
-                    kind,
-                    line.strip()[:120],
-                    in_loop,
-                ))
-                break
+        # Opt-out markers live in comments, so they are read from the raw line.
+        if not any(sub in raw_line for sub in _EXCLUDE_LINE_SUBSTRINGS):
+            for kind, regex in _ALLOC_PATTERNS:
+                if regex.search(line):
+                    hits.append((
+                        body_start_line + offset,
+                        kind,
+                        line.strip()[:120],
+                        bool(loops),
+                    ))
+                    break
 
-        # Update depth at end of line, then pop loops once we drop
-        # back to the depth at which they were opened. Using ``<=`` so
-        # that single-line braced loops (``for (...) { stmt; }``) pop
-        # in the same line they open.
-        depth += line.count("{") - line.count("}")
-        while loop_stack and depth <= loop_stack[-1]:
-            loop_stack.pop()
+        close_loops(line)
 
     return hits
 

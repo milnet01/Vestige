@@ -37,12 +37,15 @@ class TrendSnapshot:
     build_ok: bool | None = None
     build_warnings: int = 0
     build_errors: int = 0
-    tests_passed: int = 0
-    tests_failed: int = 0
-    tests_skipped: int = 0
-    total_loc: int = 0
-    file_count: int = 0
+    # None: not collected by that run (tests or tier 4 skipped).
+    tests_passed: int | None = None
+    tests_failed: int | None = None
+    tests_skipped: int | None = None
+    total_loc: int | None = None
+    file_count: int | None = None
     duration_seconds: float = 0.0
+    # False when a check did not run, so its finding counts are too low.
+    complete: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to a JSON-compatible dict."""
@@ -60,6 +63,7 @@ class TrendSnapshot:
             "total_loc": self.total_loc,
             "file_count": self.file_count,
             "duration_seconds": self.duration_seconds,
+            "complete": self.complete,
         }
 
     @classmethod
@@ -78,11 +82,12 @@ class TrendSnapshot:
             build_ok=data.get("build_ok", None),
             build_warnings=data.get("build_warnings", 0),
             build_errors=data.get("build_errors", 0),
-            tests_passed=data.get("tests_passed", 0),
-            tests_failed=data.get("tests_failed", 0),
-            tests_skipped=data.get("tests_skipped", 0),
-            total_loc=data.get("total_loc", 0),
-            file_count=data.get("file_count", 0),
+            tests_passed=data.get("tests_passed"),
+            tests_failed=data.get("tests_failed"),
+            tests_skipped=data.get("tests_skipped"),
+            total_loc=data.get("total_loc"),
+            file_count=data.get("file_count"),
+            complete=data.get("complete", True),
             duration_seconds=data.get("duration_seconds", 0.0),
         )
 
@@ -127,10 +132,13 @@ class BaselineComparison:
     severity_deltas: dict[str, int] = field(default_factory=dict)
     category_deltas: dict[str, int] = field(default_factory=dict)
     build_status_change: str = ""  # "OK", "FAILED", "OK→FAILED", "FAILED→OK", or ""
-    test_passed_delta: int = 0
-    test_failed_delta: int = 0
-    loc_delta: int = 0
-    file_count_delta: int = 0
+    # None: one of the two runs did not collect the value.
+    test_passed_delta: int | None = 0
+    test_failed_delta: int | None = 0
+    loc_delta: int | None = 0
+    file_count_delta: int | None = 0
+    # False when either run skipped a check: finding deltas mean nothing.
+    comparable: bool = True
     duration_delta: float = 0.0
     previous_captured_baseline: bool = False
 
@@ -148,6 +156,7 @@ class BaselineComparison:
             "file_count_delta": self.file_count_delta,
             "duration_delta": self.duration_delta,
             "previous_captured_baseline": self.previous_captured_baseline,
+            "comparable": self.comparable,
         }
 
 
@@ -158,14 +167,15 @@ def save_snapshot(
     tier1_summary: dict | None = None,
     audit_data: Any = None,
     duration: float = 0.0,
+    complete: bool = True,
 ) -> TrendSnapshot:
     """Save a JSON snapshot of current findings to results_dir.
 
     Returns the saved :class:`TrendSnapshot`.
 
-    AUDIT.md §L9 / FIXPLAN I5: *keep* caps the number of trend snapshots
+    *keep* caps the number of trend snapshots
     retained on disk. Older files are unlinked after the new snapshot
-    lands. Pass ``None`` (the default) to preserve legacy behaviour and
+    lands. Pass ``None`` (the default) to
     keep every snapshot ever taken; pass a positive integer to enable
     rolling retention.
 
@@ -189,8 +199,8 @@ def save_snapshot(
     # than misreporting "build OK" when no build was attempted.
     build_info = (tier1_summary or {}).get("build") or {}
     test_info = (tier1_summary or {}).get("tests") or {}
-    total_loc = getattr(audit_data, "total_loc", 0) if audit_data else 0
-    file_count = getattr(audit_data, "file_count", 0) if audit_data else 0
+    total_loc = getattr(audit_data, "total_loc", None) if audit_data else None
+    file_count = getattr(audit_data, "file_count", None) if audit_data else None
 
     snapshot = TrendSnapshot(
         timestamp=timestamp,
@@ -200,9 +210,10 @@ def save_snapshot(
         build_ok=build_info.get("build_ok"),
         build_warnings=build_info.get("warnings", 0),
         build_errors=build_info.get("errors", 0),
-        tests_passed=test_info.get("passed", 0),
-        tests_failed=test_info.get("failed", 0),
-        tests_skipped=test_info.get("skipped", 0),
+        tests_passed=test_info.get("passed"),
+        tests_failed=test_info.get("failed"),
+        tests_skipped=test_info.get("skipped"),
+        complete=complete,
         total_loc=total_loc,
         file_count=file_count,
         duration_seconds=round(duration, 1),
@@ -289,6 +300,10 @@ def compute_trends(snapshots: list[TrendSnapshot]) -> TrendReport:
     newest = snapshots[0]
     oldest = snapshots[-1]
 
+    if not (newest.complete and oldest.complete):
+        # A run that skipped a check would read as an improvement.
+        return TrendReport(direction="unknown", finding_delta=0)
+
     finding_delta = newest.finding_count - oldest.finding_count
 
     # Overall direction
@@ -374,7 +389,10 @@ def compute_baseline_comparison(
         # current state without claiming a transition.
         build_status_change = "OK" if current.build_ok else "FAILED"
 
-    previous_captured = previous.build_ok is not None or previous.total_loc > 0
+    previous_captured = previous.build_ok is not None or bool(previous.total_loc)
+
+    def delta(now: int | None, before: int | None) -> int | None:
+        return None if now is None or before is None else now - before
 
     return BaselineComparison(
         previous_timestamp=previous.timestamp,
@@ -383,10 +401,11 @@ def compute_baseline_comparison(
         severity_deltas=severity_deltas,
         category_deltas=category_deltas,
         build_status_change=build_status_change,
-        test_passed_delta=current.tests_passed - previous.tests_passed,
-        test_failed_delta=current.tests_failed - previous.tests_failed,
-        loc_delta=current.total_loc - previous.total_loc,
-        file_count_delta=current.file_count - previous.file_count,
+        test_passed_delta=delta(current.tests_passed, previous.tests_passed),
+        test_failed_delta=delta(current.tests_failed, previous.tests_failed),
+        loc_delta=delta(current.total_loc, previous.total_loc),
+        file_count_delta=delta(current.file_count, previous.file_count),
+        comparable=current.complete and previous.complete,
         duration_delta=round(current.duration_seconds - previous.duration_seconds, 1),
         previous_captured_baseline=previous_captured,
     )

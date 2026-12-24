@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from .findings import Finding, Severity
+from .findings import Finding, Gap, Severity
 
 
 def _escape_data(s: str) -> str:
@@ -21,7 +21,11 @@ def _escape_property(s: str) -> str:
     return _escape_data(s).replace(":", "%3A").replace(",", "%2C")
 
 
-def format_github_annotations(findings: list[Finding], max_annotations: int = 50) -> str:
+def format_github_annotations(
+    findings: list[Finding],
+    max_annotations: int = 50,
+    gaps: list[Gap] | None = None,
+) -> str:
     """Format findings as GitHub Actions annotation commands.
 
     GitHub limits: 10 warnings + 10 errors per step, 50 per run.
@@ -30,6 +34,11 @@ def format_github_annotations(findings: list[Finding], max_annotations: int = 50
     lines: list[str] = []
     error_count = 0
     warning_count = 0
+
+    for gap in gaps or []:
+        if gap.failed and error_count < 10:
+            lines.append(f"::error title=Audit incomplete::{_escape_data(gap.describe())}")
+            error_count += 1
 
     sorted_findings = sorted(findings, key=lambda f: (f.severity, f.file, f.line or 0))
 
@@ -65,6 +74,11 @@ def format_step_summary(results_dict: dict[str, Any]) -> str:
     tests = t1.get("tests", {})
     duration = results_dict.get("duration", 0)
 
+    gaps = [Gap(**g) for g in results_dict.get("not_checked", [])]
+    build_row = {True: "Pass", False: "Fail", None: "Not run"}[build.get("build_ok")]
+    test_row = (f"{tests.get('passed', 0)} passed, {tests.get('failed', 0)} failed"
+                if "passed" in tests else "Not run")
+
     lines = [
         "## Audit Results",
         "",
@@ -75,10 +89,15 @@ def format_step_summary(results_dict: dict[str, Any]) -> str:
         f"| Medium | {counts.get('medium', 0)} |",
         f"| Low | {counts.get('low', 0)} |",
         f"| Total | {len(findings)} |",
-        f"| Build | {'Pass' if build.get('build_ok') else 'Fail'} |",
-        f"| Tests | {tests.get('passed', 0)} passed, {tests.get('failed', 0)} failed |",
+        f"| Build | {build_row} |",
+        f"| Tests | {test_row} |",
         f"| Duration | {duration}s |",
     ]
+
+    if gaps:
+        heading = ("### INCOMPLETE — checks that did not run" if any(g.failed for g in gaps)
+                   else "### Limits on this run")
+        lines += ["", heading, ""] + [f"- {g.describe()}" for g in gaps]
 
     return "\n".join(lines)
 

@@ -9,6 +9,7 @@
 #   2. Release build + ctest   ← linux-build-test (Release)        [container]
 #   3. Windows MSVC build+test  ← windows-build-test  (msvc-wine, host)
 #   4. Tier-1 static audit      ← audit-tool-tier1  (cppcheck + clang-tidy + warnings) [container]
+#      "Audit tool tests" (stage 4a) is that job's pytest step over tools/audit/tests.
 #   5. gitleaks secret scan     ← secret-scan.yml   (full git history)
 #   6. actionlint workflow lint ← workflow-lint     (schema + shellcheck over run: blocks)
 #   7. CMake compat, 3.21.0 and latest ← cmake-compat's two matrix legs     [container]
@@ -189,7 +190,7 @@ STAGE_TIMES=()
 
 # Progress for `quiet-machine queue`, where that tool exists; elsewhere nothing.
 task() { command -v quiet-machine >/dev/null 2>&1 && quiet-machine tasks "$1" >/dev/null 2>&1 || true; }
-task 8   # every mode records 8 stages, skipped ones included
+task 9   # every mode records 9 stages, skipped ones included
 
 record() {  # record <name> <ok|fail|skip> <seconds>
     STAGE_NAMES+=("$1"); STAGE_RESULTS+=("$2"); STAGE_TIMES+=("$3")
@@ -445,6 +446,22 @@ stage_windows() {
     fi
 }
 
+# --- stage 4a: the audit tool's own tests ------------------------------------
+# Mirrors the pytest step of ci.yml's audit job, in the same container.
+stage_audit_tests() {
+    if [[ $QUICK -eq 0 && $CI_IMAGE_OK -eq 1 ]]; then
+        local start=$SECONDS
+        banner "Audit tool tests — pytest tools/audit/tests (Ubuntu 24.04 container)"
+        if in_ci debug "python3 -m pytest tools/audit/tests -q -p no:cacheprovider"; then
+            record "Audit tool tests" ok $((SECONDS - start))
+        else
+            record "Audit tool tests" fail $((SECONDS - start))
+        fi
+    else
+        record "Audit tool tests" skip 0
+    fi
+}
+
 # --- stage 4: Tier-1 static audit -------------------------------------------
 # In the container, on stage 1's Debug tree (audit's internal `cmake --build
 # build` is a warm no-op there), with CI's cppcheck and clang-tidy versions.
@@ -471,7 +488,7 @@ stage_audit() {
 }
 
 # --- stages 1-4 as two lanes (3D_E-0718) -------------------------------------
-# Lane A is stage 1 then stage 4, which reuses stage 1's Debug tree. Lane B is
+# Lane A is stage 1 then stages 4a and 4, which reuse stage 1's Debug tree. Lane B is
 # stage 2 then stage 3. They share no tree, so they can run side by side.
 # Measured 2026-09-28 (3D_E-0710), before the container: 583 s serial, the lanes
 # about 223 s and 346 s. Two cold builds side by side could exhaust memory, so
@@ -483,7 +500,7 @@ PAR_MAX_STEPS="${VESTIGE_CI_PARALLEL_MAX_STEPS:-40}"
 PAR_MIN_MEM_GB="${VESTIGE_CI_PARALLEL_MIN_MEM_GB:-12}"
 
 # shellcheck disable=SC2329  # called by name through run_lane
-lane_a() { build_and_test "Debug build+test" debug Debug || true; stage_audit; }
+lane_a() { build_and_test "Debug build+test" debug Debug || true; stage_audit_tests; stage_audit; }
 # shellcheck disable=SC2329  # called by name through run_lane
 lane_b() { stage_release; stage_windows; }
 
@@ -533,8 +550,8 @@ run_lane() {  # run_lane <lane function> <log> <tsv>
 }
 
 # Print each lane's log whole, then take its results. A lane that died before
-# writing both of its stages is recorded as a FAILED stage, never left out.
-merge_lane() {  # merge_lane <name> <log> <tsv>
+# writing all of its stages is recorded as a FAILED stage, never left out.
+merge_lane() {  # merge_lane <name> <log> <tsv> <stages the lane records>
     local n=0 name result secs
     cat "$2"
     if [[ -f "$3" ]]; then
@@ -542,8 +559,8 @@ merge_lane() {  # merge_lane <name> <log> <tsv>
             RECORD_COUNTED=1 record "$name" "$result" "$secs"; n=$((n + 1))   # its lane counted it
         done < "$3"
     fi
-    if [[ $n -lt 2 ]]; then
-        echo "  !! $1 ended early: $n of its 2 stages reported"
+    if [[ $n -lt $4 ]]; then
+        echo "  !! $1 ended early: $n of its $4 stages reported"
         record "$1 (incomplete)" fail 0
     fi
 }
@@ -562,8 +579,8 @@ if lanes_parallel_ok; then
     run_lane lane_a "$lane_dir/a.log" "$lane_dir/a.tsv" & lane_a_pid=$!
     run_lane lane_b "$lane_dir/b.log" "$lane_dir/b.tsv" & lane_b_pid=$!
     wait "$lane_a_pid" "$lane_b_pid"
-    merge_lane "Lane A" "$lane_dir/a.log" "$lane_dir/a.tsv"
-    merge_lane "Lane B" "$lane_dir/b.log" "$lane_dir/b.tsv"
+    merge_lane "Lane A" "$lane_dir/a.log" "$lane_dir/a.tsv" 3
+    merge_lane "Lane B" "$lane_dir/b.log" "$lane_dir/b.tsv" 2
     rm -rf "$lane_dir"
     JOBS=$lane_jobs_total
 else
@@ -571,6 +588,7 @@ else
     build_and_test "Debug build+test" debug Debug || true
     stage_release
     stage_windows
+    stage_audit_tests
     stage_audit
 fi
 

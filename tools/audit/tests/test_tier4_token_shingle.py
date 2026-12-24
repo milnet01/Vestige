@@ -172,13 +172,15 @@ class TestAnalyzeTokenShingle:
     def test_self_exempt_basename(self, tmp_path: Path):
         # A file literally named tier4_token_shingle.py would otherwise
         # match its own description strings — exempt it.
-        _write(tmp_path, "tier4_token_shingle.py",
-               "# token shingle similarity description\n" * 50)
-        _write(tmp_path, "real.cpp",
-               "void render() { draw(); }\n" * 30)
+        code = "".join(f"value_{i} = compute_{i}(alpha, beta) + offset_{i}\n"
+                       for i in range(30))
+        for name in ("tier4_token_shingle.py", "first.py", "second.py"):
+            _write(tmp_path, name, code)
         config = _make_config(tmp_path)
-        config.raw["project"]["source_extensions"] = [".cpp", ".h", ".py"]
+        config.raw["project"]["source_extensions"] = [".py"]
         result, findings = analyze_token_shingle(config)
+        assert result.files_scanned == 2
+        assert result.pairs
         for p in result.pairs:
             assert "tier4_token_shingle" not in p.file_a
             assert "tier4_token_shingle" not in p.file_b

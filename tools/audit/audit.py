@@ -13,6 +13,12 @@ Usage:
     python3 tools/audit/audit.py --json                # Raw JSON output
     python3 tools/audit/audit.py --no-research         # Skip web research
     python3 tools/audit/audit.py --no-color            # Disable ANSI (CI-friendly)
+
+Exit codes:
+    0  completed, no critical findings
+    1  config or infrastructure error; with --ci, HIGH findings
+    2  critical findings
+    3  incomplete: a check that should have run did not (outranks 0-2)
 """
 
 from __future__ import annotations
@@ -29,7 +35,7 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from lib.config import load_config
+from lib.config import ConfigError, load_config
 from lib.runner import AuditRunner
 
 
@@ -150,6 +156,11 @@ def main() -> int:
         help="Auto-detect project settings and generate audit_config.yaml",
     )
     parser.add_argument(
+        "--force",
+        action="store_true",
+        help="With --init, replace an existing config file",
+    )
+    parser.add_argument(
         "--suppress-show",
         action="store_true",
         help="Print current suppressions from .audit_suppress and exit",
@@ -218,7 +229,7 @@ def main() -> int:
              "and exit. The report ranks rules by (noise_ratio × hits) so "
              "loud false-positive sources surface first — the automated "
              "equivalent of a hand-written AUDIT_TOOL_IMPROVEMENTS.md. "
-             "Runs an audit first if no stats file exists yet.",
+             "Needs the history of at least one earlier run.",
     )
     parser.add_argument(
         "--stats-show",
@@ -247,7 +258,7 @@ def main() -> int:
         default=None,
         metavar="N",
         help="Retain only the N most recent trend_snapshot_*.json files "
-             "in docs/ (default: keep all). See AUDIT.md §L9.",
+             "in the report folder (default: keep all).",
     )
     parser.add_argument(
         "--no-color",
@@ -266,8 +277,7 @@ def main() -> int:
         help="Skip the Tier 1 ctest step. Use in CI when another job has "
              "already run the same test suite against the same build "
              "(the GitHub Actions Linux Debug job's ctest pass) so we "
-             "don't double-charge the runner for ~3200 cases that just "
-             "passed. Build / cppcheck / clang-tidy run as normal.",
+             "don't double-charge the runner. Build / cppcheck / clang-tidy run as normal.",
     )
 
     args = parser.parse_args()
@@ -293,11 +303,29 @@ def main() -> int:
     logging.getLogger("primp").setLevel(logging.WARNING)
     logging.getLogger("duckduckgo_search").setLevel(logging.WARNING)
 
+    # The maintenance commands below read and write files at the project root:
+    # resolve it the way an audit run does.
+    def project_root_dir() -> Path:
+        if args.project_root:
+            return Path(args.project_root).resolve()
+        config_path = Path(args.config) if args.config else find_default_config()
+        if args.config or config_path.exists():
+            return load_config(config_path).root
+        return Path.cwd()
+
+    maintenance = (args.suppress_show or args.suppress_add or args.verified_show
+                   or args.verified_add or args.verified_remove or args.stats_show
+                   or args.propose_fixes_show or args.stats_reset or args.self_triage)
+    if maintenance:
+        try:
+            root = project_root_dir()
+        except ConfigError as e:
+            print(e, file=sys.stderr)
+            return 1
+
     # --suppress-show: print current suppressions and exit
     if args.suppress_show:
         from lib.suppress import load_suppressions
-        # Determine root: use --project-root if given, else cwd
-        root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         keys = load_suppressions(root)
         if not keys:
             print("No suppressions configured (no .audit_suppress file or it is empty).")
@@ -310,7 +338,6 @@ def main() -> int:
     # --suppress-add: add a key and exit
     if args.suppress_add:
         from lib.suppress import save_suppression
-        root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         save_suppression(root, args.suppress_add, annotation="added via --suppress-add")
         print(f"Added suppression: {args.suppress_add}")
         return 0
@@ -318,7 +345,6 @@ def main() -> int:
     # --verified-show: print current verified keys and exit (D3)
     if args.verified_show:
         from lib.verified import load_verified
-        root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         keys = load_verified(root)
         if not keys:
             print("No verified findings (no .audit_verified file or it is empty).")
@@ -331,7 +357,6 @@ def main() -> int:
     # --verified-add: add a key and exit (D3)
     if args.verified_add:
         from lib.verified import save_verified
-        root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         save_verified(root, args.verified_add, annotation="added via --verified-add")
         print(f"Verified: {args.verified_add}")
         return 0
@@ -339,14 +364,12 @@ def main() -> int:
     # --stats-show: print raw stats JSON and exit
     if args.stats_show:
         from lib.stats import load_stats
-        root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         stats = load_stats(root)
         print(json.dumps(stats.to_dict(), indent=2, sort_keys=True))
         return 0
 
     # --propose-fixes-show: print the last Phase 3 report and exit
     if args.propose_fixes_show:
-        root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         path = root / ".audit_propose_fixes.md"
         if path.exists():
             print(path.read_text())
@@ -359,7 +382,6 @@ def main() -> int:
 
     # --stats-reset: delete the stats file and exit
     if args.stats_reset:
-        root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         path = root / ".audit_stats.json"
         if path.exists():
             path.unlink()
@@ -371,7 +393,6 @@ def main() -> int:
     # --self-triage: emit the triage markdown and exit
     if args.self_triage:
         from lib.stats import load_stats, render_triage_markdown
-        root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         stats = load_stats(root)
         if not stats.rules:
             print("No stats recorded yet. Run an audit first:",
@@ -384,7 +405,6 @@ def main() -> int:
     # --verified-remove: remove a key and exit (D3)
     if args.verified_remove:
         from lib.verified import remove_verified
-        root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         if remove_verified(root, args.verified_remove):
             print(f"Removed verified: {args.verified_remove}")
             return 0
@@ -429,8 +449,14 @@ def main() -> int:
     # --init: auto-generate config and exit
     if args.init:
         from lib.auto_config import generate_config
+        from lib.utils import backup_once
         project_root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         output = Path(args.config) if args.config else project_root / "audit_config.yaml"
+        if output.exists() and not args.force:
+            print(f"{output} already exists; --init would replace it. "
+                  "Use --force to overwrite.", file=sys.stderr)
+            return 1
+        backup_once(output)
         generate_config(project_root, output)
         print(f"Config generated: {output}")
         print(f"Review it, then run: python3 {sys.argv[0]}")
@@ -440,7 +466,7 @@ def main() -> int:
     config_path = args.config or find_default_config()
     try:
         config = load_config(config_path, project_root=args.project_root)
-    except SystemExit:
+    except ConfigError:
         return 1
 
     # Apply CLI overrides
@@ -500,13 +526,15 @@ def main() -> int:
     # Compute differential report if requested
     diff = None
     if args.diff:
-        from lib.diff_report import load_previous_results, compute_diff
+        from lib.diff_report import (compute_diff, find_previous_sidecar,
+                                     load_previous_results)
         report_dir = config.report_path.parent
         current_stem = config.report_path.stem
-        previous = load_previous_results(report_dir, current_stem)
+        sidecar = find_previous_sidecar(report_dir, current_stem)
+        previous = load_previous_results(report_dir, current_stem, sidecar)
         if previous is not None:
             diff = compute_diff(previous, results.findings)
-            diff.previous_path = str(report_dir)
+            diff.previous_path = str(sidecar)
             log.info("Diff: %d new, %d resolved, %d persistent",
                      len(diff.new_findings), len(diff.resolved_findings),
                      diff.persistent_count)
@@ -524,7 +552,7 @@ def main() -> int:
         # CI mode: emit annotations. The exit code is CI's own (HIGH fails
         # too); --html and --sarif below still run.
         from lib.ci_output import format_github_annotations, write_step_summary, get_exit_code
-        annotations = format_github_annotations(results.findings)
+        annotations = format_github_annotations(results.findings, gaps=results.gaps)
         if annotations:
             print(annotations)
         write_step_summary(results.to_dict())
@@ -559,10 +587,15 @@ def main() -> int:
     if args.sarif and not args.json_output:
         from lib.sarif_output import write_sarif
         sarif_path = config.report_path.with_suffix(".sarif")
-        write_sarif(results.findings, sarif_path)
+        write_sarif(results.findings, sarif_path, gaps=results.gaps)
         log.info("SARIF report written to %s", sarif_path)
 
-    # Exit code
+    # Exit code. An incomplete run outranks the severity codes: whoever reads
+    # the code must not take a run that skipped a check for a full one.
+    if results.incomplete:
+        log.error("Audit INCOMPLETE: %s",
+                  "; ".join(g.describe() for g in results.gaps if g.failed))
+        return 3
     if ci_exit_code is not None:
         return ci_exit_code
     if results.has_critical:

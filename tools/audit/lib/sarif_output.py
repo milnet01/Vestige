@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .findings import Finding, Severity
+from .findings import Finding, Gap, Severity
 
 SARIF_SCHEMA = (
     "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/"
@@ -68,7 +68,7 @@ def _build_result(finding: Finding) -> dict:
     }
 
     if finding.file:
-        # AUDIT.md §M23 / FIXPLAN J4: uriBaseId is a symbolic name
+        # uriBaseId is a symbolic name
         # (not `%SRCROOT%` — the legacy SARIF-1 placeholder form).
         # The corresponding URI binding lives in
         # run.originalUriBaseIds below.
@@ -87,7 +87,22 @@ def _build_result(finding: Finding) -> dict:
     return result
 
 
-def generate_sarif(findings: list[Finding], version: str = "2.0.0") -> dict:
+def _build_invocation(gaps: list[Gap]) -> dict:
+    """SARIF's place for "did the tool run properly": one notification per gap."""
+    return {
+        "executionSuccessful": not any(g.failed for g in gaps),
+        "toolExecutionNotifications": [
+            {"level": "error" if g.failed else "note", "message": {"text": g.describe()}}
+            for g in gaps
+        ],
+    }
+
+
+def generate_sarif(
+    findings: list[Finding],
+    version: str = "2.0.0",
+    gaps: list[Gap] | None = None,
+) -> dict:
     """Convert findings list to SARIF 2.1.0 JSON structure."""
     return {
         "$schema": SARIF_SCHEMA,
@@ -102,7 +117,7 @@ def generate_sarif(findings: list[Finding], version: str = "2.0.0") -> dict:
                         "rules": _build_rules(findings),
                     },
                 },
-                # AUDIT.md §M23 / FIXPLAN J4: SARIF 2.1 requires
+                # SARIF 2.1 requires
                 # originalUriBaseIds when artifactLocation.uri uses a
                 # relative path with a uriBaseId. Without this, GitHub
                 # Advanced Security and the VS Code SARIF viewer reject
@@ -117,6 +132,7 @@ def generate_sarif(findings: list[Finding], version: str = "2.0.0") -> dict:
                         },
                     },
                 },
+                "invocations": [_build_invocation(gaps or [])],
                 "results": [_build_result(f) for f in findings],
             },
         ],
@@ -127,8 +143,9 @@ def write_sarif(
     findings: list[Finding],
     output_path: Path,
     version: str = "2.0.0",
+    gaps: list[Gap] | None = None,
 ) -> None:
     """Write SARIF JSON to file."""
-    sarif = generate_sarif(findings, version=version)
+    sarif = generate_sarif(findings, version=version, gaps=gaps)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(sarif, indent=2) + "\n")

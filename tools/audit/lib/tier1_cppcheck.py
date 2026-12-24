@@ -6,11 +6,10 @@
 from __future__ import annotations
 
 import logging
-import shlex
 
 from .config import Config
 from .findings import Finding, Severity
-from .utils import run_cmd
+from .utils import run_cmd, split_args
 
 log = logging.getLogger("audit")
 
@@ -21,6 +20,8 @@ def run(config: Config) -> list[Finding]:
     cpp_config = config.get("static_analysis", "cppcheck", default={})
 
     if not cpp_config.get("enabled", False):
+        if cpp_config.get("missing"):
+            config.add_gap(1, "cppcheck", "enabled in the config but not installed")
         log.info("cppcheck disabled — skipping")
         return findings
 
@@ -29,16 +30,16 @@ def run(config: Config) -> list[Finding]:
     targets = cpp_config.get("targets", [])
     timeout = cpp_config.get("timeout", 600)
 
-    # Build argv list for shell=False execution (AUDIT.md §C1 / FIXPLAN C1b).
+    # Build argv list for shell=False execution.
     # `args` is authored in audit_config.yaml as a shell-shaped string; split
     # it with shlex so embedded quotes and escape sequences behave the same
     # as they would under a shell but without shell metachar interpretation
     # in the overall command line. `targets` is a YAML list of source dirs.
     cmd: list[str] = [binary, "--xml", "--xml-version=2"]
     if args:
-        cmd.extend(shlex.split(args))
+        cmd.extend(split_args(args))
     if isinstance(targets, str):
-        cmd.extend(shlex.split(targets))
+        cmd.extend(split_args(targets))
     else:
         cmd.extend(targets)
 
@@ -46,6 +47,7 @@ def run(config: Config) -> list[Finding]:
     rc, stdout, stderr = run_cmd(cmd, cwd=config.root, timeout=timeout)
 
     if rc == -1 and "TIMEOUT" in stderr:
+        config.add_gap(1, "cppcheck", f"timed out after {timeout}s")
         findings.append(Finding(
             file="",
             line=None,
@@ -58,12 +60,26 @@ def run(config: Config) -> list[Finding]:
         return findings
 
     # cppcheck writes XML to stderr
-    findings.extend(_parse_xml(stderr, config))
+    if rc != -1:
+        findings.extend(_parse_xml(stderr, config))
 
-    if "<?xml" not in stderr:
-        # Not XML (an older cppcheck, or args overriding --xml): read text.
-        # XML whose findings were all filtered is a clean result, not this.
-        findings.extend(_parse_text(stderr, config))
+        if "<?xml" not in stderr:
+            # Not XML (an older cppcheck, or args overriding --xml): read text.
+            # XML whose findings were all filtered is a clean result, not this.
+            findings.extend(_parse_text(stderr, config))
+
+    if rc == -1 or ("<?xml" not in stderr and not findings):
+        reason = " ".join((stderr or stdout).split())[:200] or f"no output, exit code {rc}"
+        config.add_gap(1, "cppcheck", reason)
+        findings.append(Finding(
+            file="",
+            line=None,
+            severity=Severity.HIGH,
+            category="cppcheck",
+            source_tier=1,
+            title=f"cppcheck did not run: {reason}",
+            pattern_name="cppcheck_not_run",
+        ))
 
     log.info("cppcheck: %d findings", len(findings))
     return findings
@@ -76,6 +92,7 @@ def _parse_xml(xml_text: str, config: Config) -> list[Finding]:
         import xmltodict
     except ImportError:
         log.warning("xmltodict not installed — cppcheck XML output not read")
+        config.add_gap(1, "cppcheck", "xmltodict not installed, results not read")
         return findings
 
     if "<?xml" not in xml_text:
@@ -85,10 +102,12 @@ def _parse_xml(xml_text: str, config: Config) -> list[Finding]:
         parsed = xmltodict.parse(xml_text)
     except Exception as e:
         log.warning("Failed to parse cppcheck XML: %s", e)
+        config.add_gap(1, "cppcheck", f"output could not be read: {e}")
         return findings
 
-    results = parsed.get("results", {})
-    errors = results.get("errors", {}).get("error", [])
+    # xmltodict gives None for an empty element.
+    results = parsed.get("results") or {}
+    errors = (results.get("errors") or {}).get("error") or []
 
     # xmltodict returns a single dict if there's only one error
     if isinstance(errors, dict):

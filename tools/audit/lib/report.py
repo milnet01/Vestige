@@ -18,6 +18,7 @@ from .findings import (
     AuditData,
     ChangeSummary,
     Finding,
+    Gap,
     ResearchResult,
     Severity,
     deduplicate,
@@ -90,6 +91,7 @@ class ReportBuilder:
         diff: ReportDiff | None = None,
         trend_report: Any = None,
         baseline_comparison: Any = None,
+        gaps: list[Gap] | None = None,
     ) -> str:
         """Build the full report and write to file. Returns the report text."""
         deduped = deduplicate(findings)
@@ -101,16 +103,23 @@ class ReportBuilder:
         sections.append(f"**Tiers run:** {tiers_run}")
         sections.append("")
 
+        gaps = gaps or []
+        crashed = {g.tier: g for g in gaps if g.check == "tier"}
+        if gaps:
+            sections.append(self._build_not_checked_section(gaps))
+
         # Agent Playbook — 5-phase instruction block for the downstream LLM
         # consumer. Placed before the Executive Summary so the agent reads
         # "do not jump to fixes" before the finding counts.
         if self.include_playbook:
             sections.append(
-                agent_playbook.build(deduped, tier1_summary, self.approval_threshold)
+                agent_playbook.build(deduped, tier1_summary, self.approval_threshold,
+                                     gaps)
             )
 
         # Executive Summary
-        sections.append(self._build_summary(deduped, tier1_summary, audit_data, tiers_run, duration))
+        sections.append(self._build_summary(deduped, tier1_summary, audit_data, tiers_run, duration,
+                                            complete=not any(g.failed for g in gaps)))
 
         # Baseline Comparison (D5) — previous-vs-current delta. Always
         # rendered when the audit has at least one prior snapshot to
@@ -121,35 +130,51 @@ class ReportBuilder:
 
         # Differential report section (if available)
         if diff is not None:
-            sections.append(self._build_diff_section(diff))
+            sections.append(self._build_diff_section(diff, any(g.failed for g in gaps)))
 
         # Trend section (if available)
         if trend_report is not None:
             sections.append(self._build_trend_section(trend_report))
 
+        def section(tier: int, name: str, text: str) -> None:
+            """Add a tier's section, or the failure in place of a tier that
+            crashed: an empty section would read as a clean result."""
+            if tier in crashed:
+                text = f"## Tier {tier}: {name}\n\n**{crashed[tier].describe()}**\n"
+            elif any(g.tier == tier and g.failed for g in gaps):
+                text += ("\n**Part of this tier did not run; see NOT CHECKED above. "
+                         "Its results are not complete.**\n")
+            if text:
+                sections.append(text)
+
         # Tier 1: Build & Static Analysis
         if 1 in tiers_run:
-            sections.append(self._build_tier1_section(deduped, tier1_summary))
+            section(1, "Build & Static Analysis",
+                    self._build_tier1_section(deduped, tier1_summary))
 
         # Tier 2: Pattern Scan
         if 2 in tiers_run:
-            sections.append(self._build_tier2_section(deduped))
+            section(2, "Pattern Scan", self._build_tier2_section(deduped))
 
         # Tier 3: Changed Files
-        if 3 in tiers_run and change_summary:
-            sections.append(self._build_tier3_section(change_summary, deduped))
+        if 3 in tiers_run:
+            section(3, "Changed Files",
+                    self._build_tier3_section(change_summary, deduped)
+                    if change_summary else "")
 
         # Tier 4: Statistics
-        if 4 in tiers_run and audit_data:
-            sections.append(self._build_tier4_section(audit_data))
+        if 4 in tiers_run:
+            section(4, "Statistics",
+                    self._build_tier4_section(audit_data) if audit_data else "")
 
         # Tier 5: Research
-        if 5 in tiers_run and research_results:
-            sections.append(self._build_tier5_section(research_results))
+        if 5 in tiers_run:
+            section(5, "Online Research",
+                    self._build_tier5_section(research_results) if research_results else "")
 
         # D4 (2.6.0): Tier 6 — Feature Coverage
         if 6 in tiers_run:
-            sections.append(self._build_tier6_section(deduped))
+            section(6, "Feature Coverage", self._build_tier6_section(deduped))
 
         report = "\n".join(sections)
 
@@ -184,6 +209,19 @@ class ReportBuilder:
 
         return report
 
+    def _build_not_checked_section(self, gaps: list[Gap]) -> str:
+        """List what this run did not check, failures first."""
+        lines = ["## NOT CHECKED", ""]
+        if any(g.failed for g in gaps):
+            lines.append("**This audit is INCOMPLETE: the checks marked FAILED did not "
+                         "run. No finding from them does not mean the code is clean.**")
+        else:
+            lines.append("These limits applied to this run:")
+        lines.append("")
+        lines += [f"- {g.describe()}" for g in sorted(gaps, key=lambda g: (not g.failed, g.tier))]
+        lines.append("")
+        return "\n".join(lines)
+
     def _build_baseline_section(self, comp: Any) -> str:
         """Render the previous-vs-current run delta block (D5).
 
@@ -211,15 +249,15 @@ class ReportBuilder:
         if comp.previous_captured_baseline:
             if comp.build_status_change:
                 lines.append(f"- **Build:** {comp.build_status_change}")
-            if comp.test_failed_delta != 0 or comp.test_passed_delta != 0:
+            if comp.test_failed_delta or comp.test_passed_delta:
                 pf = _signed(comp.test_passed_delta)
                 ff = _signed(comp.test_failed_delta)
                 lines.append(
                     f"- **Tests:** passed {pf}, failed {ff}"
                 )
-            if comp.loc_delta != 0:
+            if comp.loc_delta:
                 lines.append(f"- **LOC:** {_signed(comp.loc_delta)}")
-            if comp.file_count_delta != 0:
+            if comp.file_count_delta:
                 lines.append(f"- **Files:** {_signed(comp.file_count_delta)}")
             if abs(comp.duration_delta) >= 0.5:
                 lines.append(
@@ -228,6 +266,11 @@ class ReportBuilder:
         elif comp.build_status_change:
             # Previous run was legacy — only surface current build state.
             lines.append(f"- **Build:** {comp.build_status_change} (no prior baseline)")
+
+        if not comp.comparable:
+            lines.append("- **Findings:** not compared, one of the two runs was incomplete")
+            lines.append("")
+            return "\n".join(lines)
 
         # Findings delta — always show overall + severity breakdown.
         lines.append(f"- **Findings:** {_signed(comp.finding_delta)} total")
@@ -255,12 +298,17 @@ class ReportBuilder:
         lines.append("")
         return "\n".join(lines)
 
-    def _build_diff_section(self, diff: ReportDiff) -> str:
+    def _build_diff_section(self, diff: ReportDiff, incomplete: bool = False) -> str:
         """Build the differential comparison section."""
         lines = ["## Differential Report", ""]
 
         if diff.previous_path:
             lines.append(f"**Compared against:** `{diff.previous_path}`")
+            lines.append("")
+
+        if incomplete:
+            lines.append("**This run was incomplete: a finding listed as resolved may only "
+                         "have gone unchecked.**")
             lines.append("")
 
         lines.append(f"- **New findings:** {len(diff.new_findings)}")
@@ -303,6 +351,7 @@ class ReportBuilder:
         audit_data: AuditData | None,
         tiers_run: list[int],
         duration: float,
+        complete: bool = True,
     ) -> str:
         """Build the executive summary with JSON block."""
         counts = defaultdict(int)
@@ -319,6 +368,7 @@ class ReportBuilder:
         test_info = tier1_summary.get("tests", {})
 
         summary_data = {
+            "complete": complete,
             "findings": {
                 "critical": counts.get("critical", 0),
                 "high": counts.get("high", 0),
@@ -379,7 +429,10 @@ class ReportBuilder:
 
         # Tests
         tests = tier1_summary.get("tests", {})
-        if tests:
+        if tests.get("skipped_by_request"):
+            lines.append("**Tests:** not run (skipped by request)")
+            lines.append("")
+        elif tests:
             lines.append(f"**Tests:** {tests.get('passed', 0)} passed, "
                          f"{tests.get('failed', 0)} failed, "
                          f"{tests.get('skipped', 0)} skipped")

@@ -44,18 +44,32 @@ def run(config: Config) -> tuple[ChangeSummary, list[Finding]]:
     findings: list[Finding] = []
     base_ref = config.get("changes", "base_ref", default="HEAD~1")
 
+    def not_run(reason: str) -> tuple[ChangeSummary, list[Finding]]:
+        log.warning("%s — skipping Tier 3", reason)
+        config.add_gap(3, "changed files", reason)
+        findings.append(Finding(
+            file="",
+            line=None,
+            severity=Severity.MEDIUM,
+            category="diff_security",
+            source_tier=3,
+            title=f"Changed-files check did not run: {reason}",
+            pattern_name="diff_not_run",
+        ))
+        return summary, findings
+
     # Check we're in a git repo
     git_dir = config.root / ".git"
     if not git_dir.exists():
         log.warning("Not a git repository — skipping Tier 3")
+        config.add_gap(3, "changed files", "not a git repository", failed=False)
         return summary, findings
 
     # Only the web UI validates base_ref; the CLI and the YAML pass it as
     # written. One starting with "-" would reach git as an option
     # ("--output=FILE" writes FILE), so it reaches no git command at all.
     if not isinstance(base_ref, str) or not base_ref or base_ref.startswith("-"):
-        log.warning("base_ref %r is not a git revision — skipping Tier 3", base_ref)
-        return summary, findings
+        return not_run(f"base_ref {base_ref!r} is not a git revision")
 
     log.info("Tier 3: analyzing changes since %s", base_ref)
 
@@ -66,8 +80,8 @@ def run(config: Config) -> tuple[ChangeSummary, list[Finding]]:
         cwd=config.root,
     )
     if rc != 0:
-        log.warning("git diff failed (bad base_ref '%s'?) — skipping Tier 3", base_ref)
-        return summary, findings
+        return not_run(f"git diff failed: base_ref '{base_ref}' does not resolve "
+                       "(a shallow clone has no HEAD~1)")
 
     changed_files = _parse_name_status(stdout)
 
@@ -76,6 +90,8 @@ def run(config: Config) -> tuple[ChangeSummary, list[Finding]]:
         ["git", "diff", "--numstat", base_ref, "--"],
         cwd=config.root,
     )
+    if rc != 0:
+        config.add_gap(3, "changed files", "git diff --numstat failed, line counts missing")
     line_counts = _parse_numstat(numstat_out)
 
     # Get changed functions per file
@@ -111,6 +127,9 @@ def run(config: Config) -> tuple[ChangeSummary, list[Finding]]:
 
         # Diff-aware security scanning on added lines
         diff_findings = _scan_diff_for_security(config.root, base_ref, fname)
+        if diff_findings is None:
+            config.add_gap(3, "changed files", f"{fname}: diff not read, not scanned")
+            diff_findings = []
         findings.extend(diff_findings)
 
         summary.changed_files.append(entry)
@@ -144,10 +163,21 @@ def _parse_numstat(output: str) -> dict[str, tuple[int, int]]:
             try:
                 added = int(parts[0]) if parts[0] != "-" else 0
                 removed = int(parts[1]) if parts[1] != "-" else 0
-                counts[parts[2]] = (added, removed)
+                counts[_renamed_to(parts[2])] = (added, removed)
             except ValueError:
                 continue
     return counts
+
+
+def _renamed_to(path: str) -> str:
+    """The new name in a numstat path: "old => new" or "dir/{a => b}/f"."""
+    if " => " not in path:
+        return path
+    brace = re.match(r"(.*)\{.* => (.*)\}(.*)", path)
+    if brace:
+        before, new, after = brace.groups()
+        return (before + new + after).replace("//", "/")
+    return path.split(" => ", 1)[1]
 
 
 def _get_subsystem(path: str) -> str:
@@ -190,8 +220,11 @@ def _get_changed_functions(root: Path, base_ref: str, filename: str) -> list[str
     return sorted(funcs)
 
 
-def _scan_diff_for_security(root: Path, base_ref: str, filename: str) -> list[Finding]:
-    """Scan added lines in a diff for security-sensitive patterns."""
+def _scan_diff_for_security(
+    root: Path, base_ref: str, filename: str,
+) -> list[Finding] | None:
+    """Scan added lines in a diff for security-sensitive patterns. None when
+    the diff could not be read."""
     # Only scan source files
     if not filename.endswith((".cpp", ".h", ".hpp", ".py", ".js", ".ts", ".go", ".rs",
                                ".java", ".c", ".cc", ".cxx")):
@@ -202,7 +235,7 @@ def _scan_diff_for_security(root: Path, base_ref: str, filename: str) -> list[Fi
         cwd=root,
     )
     if rc != 0:
-        return []
+        return None
 
     findings: list[Finding] = []
     current_line = 0

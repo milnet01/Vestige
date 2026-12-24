@@ -203,6 +203,7 @@ Options:
   --json                  Output raw JSON instead of markdown report
   --list-patterns         Print all configured grep patterns and exit
   --init                  Auto-detect project and generate audit_config.yaml
+  --force                 With --init, overwrite an existing config (kept as .bak)
   --diff                  Compare findings against previous audit run
   --ci                    CI mode: emit GitHub Actions annotations
   --patterns PRESET       Use a pattern preset: strict, relaxed, security, performance
@@ -253,8 +254,15 @@ rules surface and get tuned without a human hand-triaging every report.
 | Code | Meaning |
 |------|---------|
 | 0 | Audit completed, no critical findings |
-| 1 | Config error or infrastructure failure |
+| 1 | Config error or infrastructure failure; with `--ci`, HIGH findings |
 | 2 | Audit completed with critical findings (useful for CI) |
+| 3 | Audit incomplete: a check that should have run did not. Outranks the codes above |
+
+A check that failed, crashed or could not run is listed under **NOT CHECKED** in
+the report, the HTML page, the SARIF notifications and the JSON
+(`complete`, `not_checked`). A deliberate limit, such as a file cap or a skipped
+tier, is listed there too and does not change the exit code. `--init` refuses to
+overwrite an existing config unless `--force` is given.
 
 ### Pattern Presets
 
@@ -358,7 +366,7 @@ Start with `python3 tools/audit/web/app.py` (runs at http://127.0.0.1:5800).
   - **Stats** — LOC bar chart, Rule-of-Five audit, event lifecycle, uniform-shader sync, include analysis, complexity hotspots
   - **Research** — web search results and NVD CVE results as cards
   - **History** — browse all timestamped audit reports with View buttons
-  - **Config** — inline YAML editor with Save (validates YAML, creates .bak backup) and Reload
+  - **Config** — inline YAML editor with Save (validates YAML, keeps the first `.bak` backup) and Reload
 - **Live log viewer** with auto-scroll (pauses when scrolled up) and level color-coding
 - **View Report** button to open the generated markdown in a new tab
 - **Dark theme** (#0d1117 background) optimized for developer use
@@ -377,7 +385,7 @@ Start with `python3 tools/audit/web/app.py` (runs at http://127.0.0.1:5800).
 | POST | `/api/init` | Auto-generate config for a project |
 | GET | `/api/report` | Latest generated markdown report |
 | GET | `/api/config` | Current YAML config content |
-| PUT | `/api/config` | Save edited YAML config (validates, creates .bak) |
+| PUT | `/api/config` | Save edited YAML config (validates, keeps the first .bak) |
 | GET | `/api/reports` | List all timestamped reports (filename, date, size) |
 | GET | `/api/reports/<file>` | Fetch a specific timestamped report |
 | GET | `/api/version` | Version string and full changelog |

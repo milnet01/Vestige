@@ -131,11 +131,13 @@ class TestDetectBuildSystem:
 class TestGetLanguageDefaults:
     """_get_language_defaults should return language-specific patterns and settings."""
 
-    @pytest.mark.parametrize("lang", ["cpp", "c", "python", "rust", "js", "ts", "java", "go"])
-    def test_known_language_returns_dict(self, lang: str):
+    @pytest.mark.parametrize("lang, ext", [
+        ("cpp", ".cpp"), ("c", ".c"), ("python", ".py"), ("rust", ".rs"),
+        ("js", ".js"), ("ts", ".ts"), ("java", ".java"), ("go", ".go")])
+    def test_known_language_returns_dict(self, lang: str, ext: str):
         defaults = _get_language_defaults(lang)
         assert isinstance(defaults, dict)
-        assert "source_extensions" in defaults
+        assert ext in defaults["source_extensions"]
 
     def test_cpp_has_patterns(self):
         defaults = _get_language_defaults("cpp")

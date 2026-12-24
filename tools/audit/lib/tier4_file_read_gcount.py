@@ -41,7 +41,7 @@ _READ_RE = re.compile(r"\.read\s*\(")
 # post-read .good()/.fail() check catches short reads just as reliably as
 # gcount() does. The intent of the rule is "did the caller verify the read
 # succeeded in full?" — any of these patterns satisfies it.
-_GCOUNT_RE = re.compile(
+_READ_CHECKED_RE = re.compile(
     r"\.gcount\s*\("
     r"|\.good\s*\(\s*\)"
     r"|\.fail\s*\(\s*\)"
@@ -137,7 +137,7 @@ def _scan_file(
         # for a .gcount() reference.
         end = min(len(lines), idx + 1 + window_lines)
         window_text = "\n".join(lines[idx:end])
-        if _GCOUNT_RE.search(window_text):
+        if _READ_CHECKED_RE.search(window_text):
             continue
 
         results.append({
@@ -208,8 +208,8 @@ def analyze_file_read_gcount(
             source_tier=4,
             title="stream.read() without .gcount() check",
             detail=(
-                f"Binary read may silently truncate; no .gcount() "
-                f"found in the next {window_lines} lines. "
+                f"Binary read may silently truncate; no .gcount() or "
+                f"stream-state check found in the next {window_lines} lines. "
                 f"Line: {item['text']}"
             ),
             pattern_name="file_read_no_gcount",

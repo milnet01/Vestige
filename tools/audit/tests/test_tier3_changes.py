@@ -53,7 +53,8 @@ def test_a_base_ref_that_reads_as_an_option_reaches_no_git_command(tmp_path, mon
     calls = _record_git(monkeypatch)
     summary, findings = tier3_changes.run(_make_config(tmp_path, "--output=/tmp/x"))
     assert calls == []
-    assert summary.changed_files == [] and findings == []
+    assert summary.changed_files == []
+    assert [f.pattern_name for f in findings] == ["diff_not_run"]
 
 
 def test_the_base_ref_is_closed_off_from_the_paths(tmp_path, monkeypatch):
@@ -62,3 +63,13 @@ def test_the_base_ref_is_closed_off_from_the_paths(tmp_path, monkeypatch):
     tier3_changes.run(_make_config(tmp_path, "HEAD~1"))
     assert calls[0] == ["git", "diff", "--name-status", "HEAD~1", "--"]
     assert ["git", "diff", "--numstat", "HEAD~1", "--"] in calls
+
+
+def test_diff_security_scan_reports_added_lines_only(tmp_path: Path, monkeypatch):
+    diff = ("@@ -1,2 +10,3 @@\n"
+            "-    gets(removed);\n"
+            "+    int ok = 1;\n"
+            "+    strcpy(dst, src);\n")
+    monkeypatch.setattr(tier3_changes, "run_cmd", lambda *a, **k: (0, diff, ""))
+    findings = tier3_changes._scan_diff_for_security(tmp_path, "HEAD~1", "a.cpp")
+    assert [(f.line, f.pattern_name) for f in findings] == [(11, "diff_new_unsafe_c_str")]

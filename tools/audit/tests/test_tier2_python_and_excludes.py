@@ -221,8 +221,9 @@ class TestRuleSourceExclude:
 
 
 class TestGitLsFilesIntegration:
-    def test_non_git_root_falls_back(self, tmp_path: Path):
-        # tmp_path is not a git repo; _git_ls_files should return None.
+    def test_non_git_root_falls_back(self, tmp_path: Path, monkeypatch):
+        # tmp_path is not a git repo; stop git finding one that encloses it.
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
         assert _git_ls_files(tmp_path) is None
 
     def test_git_repo_returns_list(self, tmp_path: Path):

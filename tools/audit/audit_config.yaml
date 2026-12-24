@@ -30,21 +30,15 @@ build:
   # test_scene_serializer.cpp / test_file_menu.cpp using per-process
   # tmpdirs).
   test_cmd: "cd build && ctest --output-on-failure -j $(nproc) 2>&1"
-  # 1800 s (was hard-coded 600 in tier1_build.py). Test suite grew past
-  # 3200 cases (Phase 10.9 Slice 18) — even with `-j $(nproc)` parallel,
+  # Even with `-j $(nproc)` parallel,
   # ASan-instrumented runs on GH free runners cross 10+ min when the
   # parametric Photosensitive / Reference-case suites land on a slow
   # shard. The 45-min job-level timeout in `.github/workflows/ci.yml`
   # is the upper bound; 1800 s leaves headroom for build + analysis
   # passes after tests.
   test_timeout: 1800
-  sanitizer:
-    enabled: false
-    configure_cmd: >-
-      cmake -B build-asan -DCMAKE_BUILD_TYPE=Debug
-      -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
-    build_cmd: "cmake --build build-asan"
-    test_cmd: "cd build-asan && ctest --output-on-failure"
+  # A cold build takes longer than the 300 s default.
+  build_timeout: 1800
 
 # -- Tier 1: Static Analysis -------------------------------------------------
 static_analysis:
@@ -53,7 +47,7 @@ static_analysis:
     binary: null  # Auto-detected
     # --inline-suppr: honour `// cppcheck-suppress <rule>` comments in source.
     # Without this, inline-suppressed false positives are re-reported every
-    # audit. Current FP sites (verified, see AUDIT.md):
+    # audit. Current FP sites (verified):
     #   engine/scene/entity.cpp (return ptr after std::move) — returnDanglingLifetime
     #   engine/formula/node_graph.cpp (post-resize access) — containerOutOfBounds
     #   tests/test_command_history.cpp (undo-block log[] reads) — containerOutOfBounds
@@ -113,7 +107,7 @@ static_analysis:
 # -- Tier 2: Pattern Scanning ------------------------------------------------
 patterns:
   memory_safety:
-    # AUDIT.md §M21 / FIXPLAN J7: tightened. The prior exclude
+    # Tightened. The prior exclude
     # `new Q\\w+\\(` matched ordinary types starting with 'Q' (e.g.
     # `new Quad()`) as if they were Qt widgets. Restrict to the actual
     # Qt widget classes we expect to see. For non-Qt projects this
@@ -132,7 +126,7 @@ patterns:
       description: "Raw delete — should use smart pointers"
       exclude_pattern: "JPH::|tinygltf|stb_|dr_"
       skip_comments: true
-    # AUDIT.md §M21 / FIXPLAN J7: reject #define FOO_NULL ... lines.
+    # Reject #define FOO_NULL ... lines.
     # The `\\bNULL\\b` match was firing on constant names ending in
     # _NULL (e.g. `#define FOO_NULL 0`) and on TLS config tokens.
     - name: "null_macro"
@@ -219,7 +213,7 @@ patterns:
       severity: "medium"
       description: "Unbounded buffer growth from I/O — verify size limits"
       skip_comments: true
-    # AUDIT.md §M21 / FIXPLAN J7: anchor mktemp/tmpnam/tempnam with \b
+    # Anchor mktemp/tmpnam/tempnam with \b
     # so wrappers like `my_mktemp_wrapper(` don't false-positive.
     - name: "predictable_temp"
       pattern: "(?:/tmp/|/var/tmp/).*\\+|\\btmpnam\\(|\\btempnam\\(|\\bmktemp\\("
@@ -393,9 +387,8 @@ research:
   nvd:
     enabled: true
     # SECURITY: NEVER commit an API key here. Use the NVD_API_KEY env var.
-    # The previous literal key committed in this file was rotated on 2026-04-13
-    # per AUDIT.md §C2. Leaving `api_key: null` and relying on the env var is
-    # the only supported configuration.
+    # Leaving `api_key: null` and relying on the env var is the only supported
+    # configuration.
     api_key: null
     api_key_env: "NVD_API_KEY"  # Required: set this env var to use NVD rate limits
     # D6 (audit tool 2.3.0): each entry can be a bare string (name-only,
@@ -434,7 +427,6 @@ research:
 report:
   output_path: "docs/archive/audits/AUTOMATED_AUDIT_REPORT.md"
   max_findings_per_category: 100
-  include_json_blocks: true
   include_token_estimate: true
   # Agent Playbook — 5-phase instruction block rendered at the top of the
   # report, telling the downstream LLM consumer (e.g. a Claude Code session

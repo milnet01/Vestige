@@ -10,11 +10,12 @@ import json
 import logging
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from .config import Config
 from .findings import ResearchResult
+from .utils import cache_is_fresh, utc_stamp
 
 log = logging.getLogger("audit")
 
@@ -90,19 +91,46 @@ def run(config: Config, findings: list | None = None) -> list[ResearchResult]:
 
     if not research_config.get("enabled", True):
         log.info("Research disabled — skipping Tier 5")
-        return results
-
-    if not HAS_DDGS:
-        log.warning("duckduckgo-search not installed — skipping Tier 5")
-        log.warning("Install with: pip install duckduckgo-search")
-        results.append(ResearchResult(
-            query="(library not installed)",
-            error="duckduckgo-search not installed. Run: pip install duckduckgo-search",
-        ))
+        config.add_gap(5, "research", "disabled for this run", failed=False)
         return results
 
     cache_dir = config.root / research_config.get("cache_dir", ".audit_cache")
     cache_ttl = timedelta(days=research_config.get("cache_ttl_days", 7))
+
+    if HAS_DDGS:
+        results.extend(_run_web_queries(config, research_config, cache_dir, cache_ttl))
+    else:
+        log.warning("duckduckgo-search not installed — skipping web research")
+        log.warning("Install with: pip install duckduckgo-search")
+        config.add_gap(5, "web search",
+                       "duckduckgo-search not installed, no web query ran", failed=False)
+        results.append(ResearchResult(
+            query="(library not installed)",
+            error="duckduckgo-search not installed. Run: pip install duckduckgo-search",
+        ))
+
+    # NVD needs only the standard library, so it runs whatever happened above.
+    try:
+        from .tier5_nvd import run_nvd_queries
+        results.extend(run_nvd_queries(research_config, cache_dir, cache_ttl, config.add_gap))
+    except Exception as e:
+        log.warning("NVD queries failed: %s", e)
+        config.add_gap(5, "CVE lookup", f"stopped early: {e}")
+
+    cached_count = sum(1 for r in results if r.cached)
+    log.info("Tier 5: %d results (%d cached, %d fresh)",
+             len(results), cached_count, len(results) - cached_count)
+    return results
+
+
+def _run_web_queries(
+    config: Config,
+    research_config: dict,
+    cache_dir: Path,
+    cache_ttl: timedelta,
+) -> list[ResearchResult]:
+    """Run the configured and generated web searches."""
+    results: list[ResearchResult] = []
     max_results = research_config.get("max_results_per_query", 3)
 
     # Collect all queries
@@ -128,6 +156,7 @@ def run(config: Config, findings: list | None = None) -> list[ResearchResult]:
             queries.extend(sec_queries)
     except Exception as e:
         log.warning("Security query generation failed: %s", e)
+        config.add_gap(5, "web search", f"security queries not generated: {e}")
 
     # Auto-detected improvement queries (scan codebase for technologies)
     try:
@@ -138,9 +167,10 @@ def run(config: Config, findings: list | None = None) -> list[ResearchResult]:
             queries.extend(improvement_queries)
     except Exception as e:
         log.warning("Tech detection failed: %s", e)
+        config.add_gap(5, "web search", f"improvement queries not generated: {e}")
 
     if not queries:
-        log.info("No research queries configured — skipping Tier 5")
+        log.info("No research queries configured — no web search")
         return results
 
     log.info("Tier 5: running %d research queries", len(queries))
@@ -155,17 +185,12 @@ def run(config: Config, findings: list | None = None) -> list[ResearchResult]:
         if not result.cached:
             time.sleep(1.0)
 
-    # NVD API queries (if configured)
-    try:
-        from .tier5_nvd import run_nvd_queries
-        nvd_results = run_nvd_queries(research_config, cache_dir, cache_ttl)
-        results.extend(nvd_results)
-    except Exception as e:
-        log.warning("NVD queries failed: %s", e)
-
-    cached_count = sum(1 for r in results if r.cached)
-    log.info("Tier 5: %d results (%d cached, %d fresh)",
-             len(results), cached_count, len(results) - cached_count)
+    # Web results are reading matter, not a check of this code, so a failed
+    # search is reported without failing the run.
+    failed = sum(1 for r in results if r.error)
+    if failed:
+        config.add_gap(5, "web search",
+                       f"{failed} of {len(results)} web searches failed", failed=False)
     return results
 
 
@@ -187,15 +212,14 @@ def _search_with_cache(
     if cache_file.exists():
         try:
             data = json.loads(cache_file.read_text())
-            cached_time = datetime.fromisoformat(data.get("timestamp", ""))
-            if datetime.now() - cached_time < cache_ttl:
+            if data.get("results") and cache_is_fresh(data.get("timestamp"), cache_ttl):
                 log.debug("Cache hit: %s", query)
                 return ResearchResult(
                     query=query,
                     results=data.get("results", []),
                     cached=True,
                 )
-        except (json.JSONDecodeError, ValueError, KeyError):
+        except (OSError, AttributeError, ValueError, KeyError):
             pass  # Stale or corrupt cache — re-fetch
 
     # Live search — request extra results so we have enough after filtering
@@ -228,10 +252,12 @@ def _search_with_cache(
         # Write to cache
         cache_data = {
             "query": query,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": utc_stamp(),
             "results": filtered,
         }
-        cache_file.write_text(json.dumps(cache_data, indent=2))
+        # An empty answer is what a throttled search looks like: ask again.
+        if filtered:
+            cache_file.write_text(json.dumps(cache_data, indent=2))
 
         return ResearchResult(query=query, results=filtered)
 

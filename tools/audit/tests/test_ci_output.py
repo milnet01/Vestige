@@ -61,7 +61,7 @@ class TestFormatGitHubAnnotations:
         ]
         result = format_github_annotations(findings, max_annotations=5)
         lines = [line for line in result.strip().split("\n") if line]
-        assert len(lines) <= 5
+        assert len(lines) == 5
 
     def test_error_limit_10(self):
         findings = [
@@ -70,7 +70,7 @@ class TestFormatGitHubAnnotations:
         ]
         result = format_github_annotations(findings)
         error_count = result.count("::error")
-        assert error_count <= 10
+        assert error_count == 10
 
     def test_warning_limit_10(self):
         findings = [
@@ -79,7 +79,7 @@ class TestFormatGitHubAnnotations:
         ]
         result = format_github_annotations(findings)
         warning_count = result.count("::warning")
-        assert warning_count <= 10
+        assert warning_count == 10
 
     def test_file_and_line_in_output(self):
         findings = [Finding("src/main.cpp", 42, Severity.HIGH, "cat", 1, "Bug")]
@@ -132,9 +132,8 @@ class TestFormatStepSummary:
         }
         result = format_step_summary(results_dict)
         assert "## Audit Results" in result
-        assert "Critical" in result
-        assert "High" in result
-        assert "Total" in result
+        for row in ("| Critical | 1 |", "| High | 1 |", "| Medium | 1 |", "| Total | 3 |"):
+            assert row in result
 
     @pytest.mark.parametrize("build_ok, shown", [(True, "Pass"), (False, "Fail")])
     def test_build_row_reads_tier1_build_result(self, build_ok, shown):

@@ -167,7 +167,7 @@ class TestLoadSnapshots:
                 json.dumps(snap.to_dict())
             )
         result = load_snapshots(tmp_path, max_count=3)
-        assert len(result) == 3
+        assert [s.finding_count for s in result] == [9, 8, 7]
 
     def test_nonexistent_dir_returns_empty(self, tmp_path: Path):
         result = load_snapshots(tmp_path / "nonexistent")
@@ -281,8 +281,8 @@ class TestTrendSnapshotBaselineFields:
         snap = TrendSnapshot()
         # build_ok=None signals "not captured" (legacy snapshot)
         assert snap.build_ok is None
-        assert snap.tests_passed == 0
-        assert snap.total_loc == 0
+        assert snap.tests_passed is None
+        assert snap.total_loc is None
         assert snap.duration_seconds == 0.0
 
     def test_to_dict_includes_baseline(self):
@@ -314,8 +314,8 @@ class TestTrendSnapshotBaselineFields:
         # No baseline → build_ok must be None so the comparator can
         # tell legacy from "build was OK".
         assert snap.build_ok is None
-        assert snap.tests_passed == 0
-        assert snap.total_loc == 0
+        assert snap.tests_passed is None
+        assert snap.total_loc is None
 
     def test_round_trip_preserves_baseline(self):
         snap = TrendSnapshot(
@@ -369,7 +369,7 @@ class TestSaveSnapshotBaseline:
         """Legacy callers (no baseline kwargs) must still work."""
         snap = save_snapshot(tmp_path, findings=[])
         assert snap.build_ok is None
-        assert snap.total_loc == 0
+        assert snap.total_loc is None
         assert snap.duration_seconds == 0.0
 
     def test_missing_build_key_does_not_invent_state(self, tmp_path: Path):

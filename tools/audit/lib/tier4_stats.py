@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .config import Config
 from .findings import AuditData
-from .utils import enumerate_files, relative_path, count_lines
+from .utils import enumerate_files, relative_path, count_nonblank_lines
 
 log = logging.getLogger("audit")
 
@@ -35,7 +35,7 @@ def run(config: Config) -> tuple[AuditData, list]:
     loc_map: dict[str, int] = defaultdict(int)
     for f in all_files:
         subsystem = _get_subsystem(f, config.root)
-        lines = count_lines(f)
+        lines = count_nonblank_lines(f)
         loc_map[subsystem] += lines
         data.total_loc += lines
 
@@ -44,7 +44,7 @@ def run(config: Config) -> tuple[AuditData, list]:
     # Large files (above threshold)
     threshold = config.get("tier4", "complexity_threshold", default=500)
     for f in all_files:
-        lines = count_lines(f)
+        lines = count_nonblank_lines(f)
         if lines >= threshold:
             data.large_files.append({
                 "file": relative_path(f, config.root),
@@ -186,6 +186,13 @@ def _get_subsystem(path: Path, root: Path) -> str:
     return "other"
 
 
+_CLASS_DEFINITION_RE = re.compile(
+    r"^[ \t]*(?:template\s*<[^;{]*>\s*)?(?:class|struct)\s+(?:\w+_API\s+)?"
+    r"(\w+)(?:\s+final)?\s*(?::(?!:)[^;{]*)?\{",
+    re.MULTILINE,
+)
+
+
 def _audit_rule_of_five(
     headers: list[Path],
     gpu_pattern: str,
@@ -204,12 +211,14 @@ def _audit_rule_of_five(
         if not gpu_re.search(content):
             continue
 
-        # Find class name
-        class_m = re.search(r"class\s+(\w+)", content)
-        if not class_m:
+        # The class that holds the handle: the last definition before it. A
+        # forward declaration or an ``enum class`` is not a definition.
+        definitions = [m for m in _CLASS_DEFINITION_RE.finditer(content)
+                       if m.start() < gpu_re.search(content).start()]
+        if not definitions:
             continue
 
-        class_name = class_m.group(1)
+        class_name = definitions[-1].group(1)
         rel = relative_path(hfile, config.root)
 
         # Check for the five special members
@@ -224,7 +233,9 @@ def _audit_rule_of_five(
         assign_deleted = bool(re.search(r"operator\s*=.*=\s*delete", content))
 
         status = "OK"
-        if has_dtor and not (has_move_ctor and has_move_assign):
+        if not has_dtor:
+            status = "NO_DESTRUCTOR"
+        elif not (has_move_ctor and has_move_assign):
             if not (copy_deleted and assign_deleted):
                 status = "INCOMPLETE"
 

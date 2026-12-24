@@ -24,6 +24,7 @@ def run(config: Config) -> list[Finding]:
 
     if not patterns_config:
         log.info("No patterns configured — skipping Tier 2")
+        config.add_gap(2, "patterns", "no patterns configured", failed=False)
         return findings
 
     # Collect all source and shader files
@@ -34,7 +35,7 @@ def run(config: Config) -> list[Finding]:
         exclude_dirs=config.exclude_dirs,
     )
 
-    # Task A1 — rule-source file exclusion. Files that register
+    # Rule-source file exclusion. Files that register
     # audit rules (and therefore contain the tokens the rules are
     # looking for as *descriptive text*, not as code) produce
     # 100% false positives when a scan happens to include them.
@@ -43,7 +44,7 @@ def run(config: Config) -> list[Finding]:
     # — the `unsafe_gets` rule matches on that line.
     #
     # Honour two sources: per-project `exclude_file_patterns` in the
-    # config (already declared in DEFAULTS but previously unread), and
+    # config and
     # a hard-coded set of built-in audit rule-source files so the
     # exclusion applies even when the user forgot to configure it.
     # Matching is a glob on the filename only (not the full path), so
@@ -71,8 +72,6 @@ def run(config: Config) -> list[Finding]:
 
     log.info("Tier 2: scanning %d files against %d pattern categories",
              len(all_files), len(patterns_config))
-
-    # Build a mapping of file extension globs -> files for efficient matching
     max_per_cat = config.get("report", "max_findings_per_category", default=100)
 
     # Pre-compile all regex patterns once (not per-file)
@@ -87,14 +86,17 @@ def run(config: Config) -> list[Finding]:
             except re.error as e:
                 log.warning("Invalid regex in pattern '%s': %s",
                             pat_def.get("name", "unnamed"), e)
+                config.add_gap(2, f"pattern {pat_def.get('name', 'unnamed')}",
+                               f"invalid regex, not scanned for: {e}")
                 continue
             exclude_re = None
             exclude_pattern = pat_def.get("exclude_pattern", "")
             if exclude_pattern:
                 try:
                     exclude_re = re.compile(exclude_pattern)
-                except re.error:
-                    pass
+                except re.error as e:
+                    log.warning("Invalid exclude_pattern in pattern '%s': %s",
+                                pat_def.get("name", "unnamed"), e)
             globs = [g.strip() for g in pat_def.get("file_glob", "*").split(",")]
             compiled_patterns.append((category_name, pat_def, regex, exclude_re, globs))
 
@@ -131,6 +133,10 @@ def run(config: Config) -> list[Finding]:
                 ))
                 cat_count += 1
         cat_counts[category_name] = cat_count
+        if cat_count >= max_per_cat:
+            config.add_gap(2, f"category {category_name}",
+                           f"stopped at {max_per_cat} findings "
+                           "(report.max_findings_per_category)", failed=False)
 
     log.info("Tier 2: %d total findings", len(findings))
     return findings

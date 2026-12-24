@@ -17,7 +17,7 @@ dependency to ``ReportBuilder``.
 
 from __future__ import annotations
 
-from .findings import Finding, Severity
+from .findings import Finding, Gap, Severity
 
 
 # Severity → human-readable "at or above" string used in the approval-gate
@@ -47,6 +47,7 @@ def build(
     findings: list[Finding],
     tier1_summary: dict,
     approval_threshold: Severity = Severity.MEDIUM,
+    gaps: list[Gap] | None = None,
 ) -> str:
     """Render the agent playbook section as markdown.
 
@@ -68,7 +69,7 @@ def build(
     """
     build_info = tier1_summary.get("build", {}) or {}
     test_info = tier1_summary.get("tests", {}) or {}
-    build_ok = build_info.get("build_ok", True)
+    build_ok = build_info.get("build_ok")
     tests_failed = int(test_info.get("failed", 0) or 0)
 
     threshold_phrase = _THRESHOLD_PHRASING.get(
@@ -77,12 +78,18 @@ def build(
 
     baseline_warning = ""
     if build_ok is False or tests_failed > 0:
-        build_status = "OK" if build_ok else "FAILED"
+        build_status = {True: "OK", False: "FAILED", None: "not run"}[build_ok]
         baseline_warning = (
             "\n> **Baseline is already broken.** "
             f"Build: {build_status}; tests failed: {tests_failed}. "
             "Surface this to the user and get acknowledgement before "
             "proceeding past Phase 1.\n"
+        )
+
+    if any(g.failed for g in gaps or []):
+        baseline_warning += (
+            "\n> **This audit is incomplete.** Some checks did not run (see NOT "
+            "CHECKED). Do not report those areas as clean; tell the user first.\n"
         )
 
     return (

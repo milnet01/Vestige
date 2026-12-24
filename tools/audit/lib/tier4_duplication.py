@@ -66,7 +66,7 @@ class ClonePair:
     end_a: int
     start_b: int
     end_b: int
-    lines: int
+    lines: int  # original source lines the block spans in file_a
     clone_type: int  # 1 = exact, 2 = renamed identifiers
 
     def to_dict(self) -> dict[str, Any]:
@@ -120,7 +120,7 @@ def _strip_comments(content: str, ext: str) -> str:
         if text.startswith(("'", '"')):
             return text
         # Replace comment with space (preserves line count for block comments)
-        return re.sub(r'[^\n]', '', text)
+        return " " + "\n" * text.count("\n")
 
     return pattern.sub(_replace, content)
 
@@ -282,7 +282,7 @@ def _find_clones(
                     file_a=fa, file_b=fb,
                     start_a=orig_start_a, end_a=orig_end_a,
                     start_b=orig_start_b, end_b=orig_end_b,
-                    lines=match_len,
+                    lines=orig_end_a - orig_start_a + 1,
                     clone_type=clone_type,
                 ))
 
@@ -324,6 +324,23 @@ def _merge_overlapping(pairs: list[ClonePair]) -> list[ClonePair]:
         merged.append(current)
 
     return merged
+
+
+def _covered_lines(
+    clones: list[ClonePair],
+    file_data: dict[str, tuple[list[int], list[str]]],
+) -> int:
+    """Scanned lines inside at least one clone, each counted once."""
+    ranges: dict[str, list[tuple[int, int]]] = {}
+    for c in clones:
+        ranges.setdefault(c.file_a, []).append((c.start_a, c.end_a))
+        ranges.setdefault(c.file_b, []).append((c.start_b, c.end_b))
+    return sum(
+        1
+        for name, spans in ranges.items()
+        for line in file_data[name][0]
+        if any(start <= line <= end for start, end in spans)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -403,7 +420,7 @@ def analyze_duplication(config: Config) -> tuple[DuplicationResult, list[Finding
     all_clones.sort(key=lambda c: -c.lines)  # largest first
 
     result.clone_pairs = all_clones
-    result.duplicated_lines = sum(c.lines for c in all_clones)
+    result.duplicated_lines = _covered_lines(all_clones, file_data)
     if result.total_lines_scanned > 0:
         result.duplication_pct = (result.duplicated_lines / result.total_lines_scanned) * 100
 

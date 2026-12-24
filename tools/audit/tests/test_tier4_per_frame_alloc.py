@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from lib import tier4_per_frame_alloc
 from lib.config import Config, DEFAULTS, _deep_merge
 from lib.tier4_per_frame_alloc import (
     PerFrameAllocResult,
@@ -102,7 +103,7 @@ class TestFindFunctionBodies:
         name, start, end, _ = bodies[0]
         # Body should span the whole render() function.
         assert text[start] == "{"
-        assert text[end] == "}"
+        assert end == text.rindex("}")
 
     def test_handles_string_with_brace(self):
         text = (
@@ -113,6 +114,7 @@ class TestFindFunctionBodies:
         )
         bodies = _find_function_bodies(text, _DEFAULT_PER_FRAME_PATTERNS)
         assert len(bodies) == 1
+        assert bodies[0][2] == text.rindex("}")
 
 
 # ---------------------------------------------------------------------------
@@ -255,22 +257,18 @@ class TestAnalyzePerFrameAlloc:
         assert len(result.findings) == 1
         assert result.findings[0]["function"] == "simulate"
 
-    def test_self_exempt_basename(self, tmp_path: Path):
-        # File literally named tier4_per_frame_alloc.py (rule source) is
-        # exempt to avoid false-positives on its own description strings.
-        _write(tmp_path, "tier4_per_frame_alloc.py",
-               "# render() new pattern description\n")
-        # And drop one real C++ violation so we know the scanner ran.
-        _write(tmp_path, "real.cpp",
-               "void render() {\n"
-               "    auto p = new Foo();\n"
-               "}\n")
-        config = _make_config(tmp_path)
-        config.raw["project"]["source_extensions"] = [".cpp", ".h", ".py"]
-        result, findings = analyze_per_frame_alloc(config)
-        assert all("tier4_per_frame_alloc" not in f["file"]
-                   for f in result.findings)
-        assert any("real.cpp" in f["file"] for f in result.findings)
+    def test_self_exempt_basename(self, tmp_path: Path, monkeypatch):
+        # A file named in the exempt set is skipped. The scanner reads only
+        # C++, so the set is given a C++ name it would otherwise flag.
+        monkeypatch.setattr(tier4_per_frame_alloc, "_EXEMPT_BASENAMES",
+                            frozenset({"rules.cpp"}))
+        code = ("void render() {\n"
+                "    auto p = new Foo();\n"
+                "}\n")
+        _write(tmp_path, "rules.cpp", code)
+        _write(tmp_path, "real.cpp", code)
+        result, _ = analyze_per_frame_alloc(_make_config(tmp_path))
+        assert [f["file"] for f in result.findings] == ["real.cpp"]
 
 
 class TestPerFrameAllocResult:

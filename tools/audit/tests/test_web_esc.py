@@ -46,6 +46,7 @@ def test_esc_escapes_quotes():
     ).stdout
     assert '"' not in out
     assert "'" not in out
+    assert "&quot;" in out and "&#39;" in out
 
 
 def _js_function(name: str) -> str:
@@ -87,7 +88,11 @@ EVIL = '<img src=x onerror=alert(1)>'
 def test_stats_tab_escapes_names_from_the_scanned_tree():
     ad = {"gpu_resource_classes": [{"class": EVIL, "file": EVIL, "status": "BAD"}],
           "event_lifecycle": [{"file": EVIL, "status": "LEAK", "subscribes": 1, "unsubscribes": 0}],
-          "deferred_markers_by_subsystem": {EVIL: 2}}
+          "deferred_markers_by_subsystem": {EVIL: 2},
+          "uniform_sync": {"declared_not_set": [EVIL], "set_not_declared": [EVIL]},
+          "include_analysis": {"heavy_headers": [EVIL], "circular_pairs": [[EVIL, EVIL]],
+                               "order_violations": [{"file": EVIL, "line": 1, "include": EVIL}]},
+          "complexity": {"hotspots": [{"name": EVIL, "file": EVIL, "line": 1, "complexity": 9}]}}
     out = _render("renderStats(%s)" % json.dumps(ad), "#tab-stats", "renderStats", "esc")
     assert "<img" not in out
 

@@ -170,19 +170,12 @@ class TestCountCoverageForSubsystem:
                          includes=["other/lib.h"])
         assert _count_coverage_for_subsystem("scene", [t1]) == 0
 
-    def test_similar_prefix_not_counted(self, tmp_path: Path):
-        """'test_sceneviewer.cpp' starts with 'test_scene' — that's a legit
-        filename-prefix match, so it SHOULD count for 'scene'. We only
-        want false positives NOT to count."""
-        tests_dir = tmp_path / "tests"
-        # 'test_renderer.cpp' should NOT match subsystem 'render' because
-        # the prefix check is 'test_<subsystem>' and 'render' != 'renderer'.
-        t1 = _write_test(tests_dir, "test_renderer.cpp")
+    def test_filename_prefix_of_a_longer_name_counts(self, tmp_path: Path):
+        """A heuristic limit: 'test_renderer.cpp' also starts 'test_render', so
+        it counts for a subsystem named 'render'. excluded_subsystems is the
+        way out of a collision."""
+        t1 = _write_test(tmp_path / "tests", "test_renderer.cpp")
         assert _count_coverage_for_subsystem("render", [t1]) == 1
-        # Wait — 'test_renderer.cpp' DOES start with 'test_render', so it
-        # matches the prefix for a subsystem named 'render'. This is a
-        # heuristic; prefix collisions are rare in practice and the
-        # config has excluded_subsystems as the escape hatch.
 
     def test_multiple_tests_counted(self, tmp_path: Path):
         tests_dir = tmp_path / "tests"

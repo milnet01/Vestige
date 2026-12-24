@@ -13,6 +13,7 @@ from typing import Any
 
 from .config import Config
 from .findings import Finding, Severity
+from .utils import is_build_artifact
 
 log = logging.getLogger("audit")
 
@@ -159,9 +160,8 @@ def _audit_cmake(config: Config, result: BuildAuditResult, findings: list[Findin
     """Audit CMakeLists.txt files for security and best practices."""
     cmake_files: list[Path] = []
     for cmake_path in config.root.rglob("CMakeLists.txt"):
-        # Skip build directories and external
         rel = str(cmake_path.relative_to(config.root))
-        if any(rel.startswith(ex.rstrip("/")) for ex in config.exclude_dirs):
+        if is_build_artifact(cmake_path, config.root) or any(rel.startswith(ex.rstrip("/")) for ex in config.exclude_dirs):
             continue
         cmake_files.append(cmake_path)
 

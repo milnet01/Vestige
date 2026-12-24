@@ -217,6 +217,7 @@ class TestAnalyzeDuplication:
         config = _make_config(tmp_path)
         _, findings = analyze_duplication(config)
 
+        assert findings
         for f in findings:
             assert f.category == "duplication"
             assert f.source_tier == 4

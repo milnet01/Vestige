@@ -276,7 +276,7 @@ jobs:
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxxf86vm-dev libcurl4-openssl-dev
             libwayland-dev libxkbcommon-dev
             xvfb cppcheck clang-tidy
-            python3 python3-pip python3-xmltodict python3-yaml python3-flask
+            python3 python3-pip python3-xmltodict python3-yaml python3-flask python3-pytest
 
       - name: Set up ccache
         # Same rationale as linux-build-test. This job builds the same
@@ -333,6 +333,10 @@ jobs:
         # means audit.py's subsequent `cmake --build` is a warm no-op and the
         # test binary exists so Tier 1's test step sees all 1768 tests.
         run: cmake --build build -j "$(nproc)"
+
+      - name: Audit tool tests
+        # The audit's own tests. Mirrored by local-ci.sh's "Audit tool tests".
+        run: python3 -m pytest tools/audit/tests -q -p no:cacheprovider
 
       - name: Run audit Tier 1
         # --ci: emit ::error/::warning annotations per finding + write

@@ -263,7 +263,7 @@ td.file{font-family:var(--mono);font-size:12px;max-width:300px;overflow:hidden;t
   <div class="modal">
     <div class="modal-header">
       <h2>Changelog</h2>
-      <button class="modal-close" onclick="$('#changelog-modal').style.display='none'">&times;</button>
+      <button type="button" class="modal-close" id="changelog-close">&times;</button>
     </div>
     <div class="modal-body" id="changelog-body">Loading...</div>
   </div>
@@ -288,6 +288,7 @@ $('#version-label').addEventListener('click', async () => {
     body.innerHTML = markdownToHtml(data.changelog || 'No changelog available.');
   } catch(e) { body.innerHTML = 'Failed to load changelog.'; }
 });
+$('#changelog-close').addEventListener('click', () => { $('#changelog-modal').style.display='none'; });
 $('#changelog-modal').addEventListener('click', e => {
   if(e.target === e.currentTarget) e.currentTarget.style.display='none';
 });
@@ -451,11 +452,13 @@ function onTierEnd(ev){
   if(badge && state.running) badge.textContent = `Running ${overall}%`;
 }
 function onComplete(ev){
+  if(state.eventSource) state.eventSource.close();
   state.results = ev.results;
   state.findings = ev.results.findings||[];
   setRunning(false);
   const badge = $('#status-badge');
-  badge.textContent='Done'; badge.className='badge badge-done';
+  badge.textContent=ev.results.complete===false?'Incomplete':'Done';
+  badge.className=ev.results.complete===false?'badge badge-error':'badge badge-done';
   $('#btn-report').disabled = false;
   $('#btn-copy-prompt').disabled = false;
   if(state.eventSource) state.eventSource.close();
@@ -469,8 +472,10 @@ function onError(ev){
   if(state.eventSource) state.eventSource.close();
   appendLog({level:'error',message:'ERROR: '+ev.message});
 }
-function onCancelled(){
+function onCancelled(ev){
   setRunning(false);
+  if(ev?.results){ state.results = ev.results; state.findings = ev.results.findings||[];
+    renderResults(ev.results); $('#results-section').style.display='block'; }
   const badge = $('#status-badge');
   badge.textContent='Cancelled'; badge.className='badge badge-idle';
   if(state.eventSource) state.eventSource.close();
@@ -503,19 +508,28 @@ function renderSummary(r){
   const t1 = r.tier1_summary||{};
   const build = t1.build||{};
   const tests = t1.tests||{};
+  const gaps = r.not_checked||[];
+  const incomplete = r.complete === false;
+  const gapHtml = !gaps.length ? '' :
+    `<div class="stat-section" style="border:2px solid #e94560;border-radius:8px;padding:12px">
+     <h4>${incomplete?'NOT CHECKED — this audit is incomplete':'Limits on this run'}</h4><ul style="padding-left:20px">` +
+    gaps.map(g=>`<li>${g.failed?'FAILED':'limited'}: Tier ${Number(g.tier)} ${esc(g.check)}: ${esc(g.reason)}</li>`).join('') +
+    '</ul></div>';
+  const testsRan = tests.passed !== undefined;
+  const buildText = build.build_ok === true ? '✅ Clean' : build.build_ok === false ? '❌ Failed' : 'Not run';
 
-  $('#tab-summary').innerHTML = `
+  $('#tab-summary').innerHTML = gapHtml + `
     <div class="summary-cards">
       <div class="card critical"><div class="value">${counts.critical}</div><div class="label">Critical</div></div>
       <div class="card high"><div class="value">${counts.high}</div><div class="label">High</div></div>
       <div class="card medium"><div class="value">${counts.medium}</div><div class="label">Medium</div></div>
       <div class="card low"><div class="value">${counts.low}</div><div class="label">Low</div></div>
       <div class="card"><div class="value">${f.length}</div><div class="label">Total</div></div>
-      <div class="card ok"><div class="value">${tests.passed||0}</div><div class="label">Tests Passed</div></div>
-      <div class="card ${tests.failed?'critical':'ok'}"><div class="value">${tests.failed||0}</div><div class="label">Tests Failed</div></div>
+      <div class="card ok"><div class="value">${testsRan?tests.passed:'-'}</div><div class="label">Tests Passed</div></div>
+      <div class="card ${tests.failed?'critical':'ok'}"><div class="value">${testsRan?tests.failed:'-'}</div><div class="label">Tests Failed</div></div>
       <div class="card"><div class="value">${r.duration||0}s</div><div class="label">Duration</div></div>
     </div>
-    <p style="color:var(--text2);font-size:13px">Build: ${build.ok?'\u2705 Clean':'\u274c Failed'} &nbsp;|&nbsp; LOC: ${(r.audit_data?.total_loc||0).toLocaleString()} &nbsp;|&nbsp; Files: ${r.audit_data?.file_count||'?'}</p>`;
+    <p style="color:var(--text2);font-size:13px">Build: ${buildText} &nbsp;|&nbsp; LOC: ${(r.audit_data?.total_loc||0).toLocaleString()} &nbsp;|&nbsp; Files: ${r.audit_data?.file_count||'?'}</p>`;
 }
 
 function renderFindings(findings){
@@ -654,10 +668,25 @@ function renderStats(ad){
       Object.entries(markers).map(([k,v])=>`<span class="subsystem-badge">${esc(k)}: ${v}</span>`).join(' ') + '</div>';
   }
 
+  const list = (title, rows) => !rows.length ? '' :
+    `<div class="stat-section"><h4>${title} (${rows.length})</h4><ul style="padding-left:20px">` +
+    rows.map(row=>`<li>${esc(row)}</li>`).join('') + '</ul></div>';
+  const text = x => typeof x==='string' ? x : JSON.stringify(x);
+  const sync = ad.uniform_sync||{};
+  const inc = ad.include_analysis||{};
+  const cx = ad.complexity||{};
+  const analysisHtml =
+    list('Uniforms declared but never set', (sync.declared_not_set||[]).map(text)) +
+    list('Uniforms set but not declared', (sync.set_not_declared||[]).map(text)) +
+    list('Heavy headers', (inc.heavy_headers||[]).map(text)) +
+    list('Circular includes', (inc.circular_pairs||[]).map(p=>p.join(' <-> '))) +
+    list('Include order violations', (inc.order_violations||[]).map(v=>`${v.file}:${v.line} ${v.include}`)) +
+    list('Complexity hotspots', (cx.hotspots||[]).map(f=>`${f.name} in ${f.file}:${f.line} (${f.complexity})`));
+
   $('#tab-stats').innerHTML = `
     <div class="stat-section"><h4>LOC by Subsystem (${ad.total_loc?.toLocaleString()||'?'} total, ${ad.file_count||'?'} files)</h4>
     <div class="bar-chart">${bars}</div></div>
-    ${gpuHtml}${evHtml}${markerHtml}`;
+    ${gpuHtml}${evHtml}${markerHtml}${analysisHtml}`;
 }
 
 function renderResearch(research){
@@ -838,9 +867,9 @@ function renderConfigBuilder(){
   $('#tab-config').innerHTML = `
     <div class="config-builder">
       <div style="display:flex;gap:8px;margin-bottom:4px">
-        <button class="btn-primary" style="font-size:12px;padding:4px 12px" onclick="saveConfigFromBuilder()">Save Config</button>
-        <button class="btn-secondary" style="font-size:12px;padding:4px 12px" onclick="autoDetectProject().then(renderConfigBuilder)">Re-detect</button>
-        <button class="btn-secondary" style="font-size:12px;padding:4px 12px" onclick="showRawYaml()">Edit Raw YAML</button>
+        <button class="btn-primary" style="font-size:12px;padding:4px 12px" data-action="save-builder">Save Config</button>
+        <button class="btn-secondary" style="font-size:12px;padding:4px 12px" data-action="redetect">Re-detect</button>
+        <button class="btn-secondary" style="font-size:12px;padding:4px 12px" data-action="raw-yaml">Edit Raw YAML</button>
         <span id="config-status" style="font-size:12px;color:var(--text2);line-height:28px"></span>
       </div>
 
@@ -915,8 +944,8 @@ async function showRawYaml(){
   const text = await resp.text();
   $('#tab-config').innerHTML = `
     <div style="margin-bottom:8px;display:flex;gap:8px">
-      <button class="btn-primary" style="font-size:12px;padding:4px 12px" onclick="saveRawYaml()">Save</button>
-      <button class="btn-secondary" style="font-size:12px;padding:4px 12px" onclick="renderConfigBuilder()">Back to Builder</button>
+      <button class="btn-primary" style="font-size:12px;padding:4px 12px" data-action="save-raw">Save</button>
+      <button class="btn-secondary" style="font-size:12px;padding:4px 12px" data-action="builder">Back to Builder</button>
       <span id="config-status" style="font-size:12px;color:var(--text2);line-height:28px"></span>
     </div>
     <textarea id="config-editor" style="width:100%;height:400px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px;font-family:var(--mono);font-size:12px;resize:vertical;tab-size:2">${esc(text)}</textarea>`;
@@ -934,6 +963,19 @@ async function saveRawYaml(){
   else { if(status){status.textContent='Saved!'; status.style.color='var(--ok)'; setTimeout(()=>{status.textContent='';},3000);} }
 }
 
+// Buttons drawn by script carry data-action instead of an inline handler.
+const ACTIONS = {
+  'save-builder': () => saveConfigFromBuilder(),
+  'redetect': () => autoDetectProject().then(renderConfigBuilder),
+  'raw-yaml': () => showRawYaml(),
+  'save-raw': () => saveRawYaml(),
+  'builder': () => renderConfigBuilder(),
+};
+document.addEventListener('click', e => {
+  const action = e.target.closest?.('[data-action]')?.dataset.action;
+  if(action) ACTIONS[action]?.();
+});
+
 // Tab activation hooks — load data lazily
 document.addEventListener('click', e=>{
   if(e.target.dataset?.tab==='history') loadHistory();
@@ -946,7 +988,8 @@ document.addEventListener('click', e=>{
   const s = await resp.json();
   if(s.running) { setRunning(true); connectSSE(); }
   else if(s.results) { state.results=s.results; state.findings=s.results.findings||[];
-    const badge=$('#status-badge'); badge.textContent='Done'; badge.className='badge badge-done';
+    const badge=$('#status-badge'); badge.textContent=s.cancelled?'Cancelled':'Done';
+    badge.className=s.cancelled?'badge badge-idle':'badge badge-done';
     $('#btn-report').disabled=false; renderResults(s.results); $('#results-section').style.display='block'; }
 })();
 </script>

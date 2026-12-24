@@ -108,7 +108,7 @@ class TestBuildThresholdPhrasing:
     def test_phrasing_per_threshold(self, threshold: Severity, phrase: str):
         text = agent_playbook.build([], self._clean_summary(), threshold)
         # Phrase should appear in the approval-gate paragraph.
-        assert phrase in text
+        assert f"before touching code for any finding at {phrase}." in text
 
 
 # ---------------------------------------------------------------------------

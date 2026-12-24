@@ -10,7 +10,8 @@
 #     a no-op and the other tiers still run.
 #
 # Report-only by design: it uploads the full report and writes the run summary
-# but does NOT fail on findings. Tiers 2-6 have never been gated, so failing on
+# but does NOT fail on findings. It does fail when the audit could not finish
+# its checks (exit 3), so an unchecked night never reads as green. Tiers 2-6 have never been gated, so failing on
 # pre-existing findings would make this perpetually red and ignored. The
 # deterministic gate stays in ci.yml (Tier 1). Gating this on *new* findings vs
 # a committed baseline is a possible follow-on.
@@ -48,6 +49,9 @@ jobs:
         with:
           # This job only reads the tree; the token does not need to persist.
           persist-credentials: false
+          # The changed-files check compares with HEAD~1, which a one-commit
+          # clone does not have.
+          fetch-depth: 2
 
       - name: Install audit tool dependencies
         # Same package set as ci.yml's audit job.
@@ -124,15 +128,22 @@ jobs:
       - name: Run full audit (all tiers)
         # No -t → every tier runs. --no-tests: the per-push Debug job is the
         # test-runner of record; this job adds the static/research coverage CI
-        # skips. Report-only — the `|| echo` swallows the severity exit code so
-        # pre-existing Tier 2-6 findings don't fail the run; the step summary
-        # and uploaded report carry the signal.
+        # skips. Report-only for findings: a severity exit code is a warning,
+        # so pre-existing Tier 2-6 findings don't fail the run; the step
+        # summary and uploaded report carry the signal. Exit 3 (the audit is
+        # incomplete) fails it.
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: |
+          rc=0
           xvfb-run --auto-servernum python3 tools/audit/audit.py \
-            --ci --no-color --no-tests || \
+            --ci --no-color --no-tests || rc=$?
+          if [ "$rc" -eq 3 ]; then
+            echo "::error::Full audit is incomplete: some checks did not run. See the step summary."
+            exit 1
+          elif [ "$rc" -ne 0 ]; then
             echo "::warning::Full audit reported findings (report-only) — see the step summary and the full-audit-report artifact."
+          fi
 
       - name: Upload full audit report
         if: always()

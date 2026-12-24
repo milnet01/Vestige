@@ -47,14 +47,9 @@ def test_is_safe_path_allows_audit_tool_files(web_app):
     assert web_app._is_safe_path(audit)
 
 
-def test_is_safe_path_handles_typeerror_gracefully(web_app):
-    """Malformed inputs should not raise; they should return False."""
-    # Path("") resolves to cwd — may or may not be safe depending on cwd.
-    # We only assert it doesn't crash.
-    try:
-        web_app._is_safe_path(Path(""))
-    except Exception as e:
-        pytest.fail(f"_is_safe_path raised on empty path: {e}")
+def test_is_safe_path_rejects_an_unresolvable_path(web_app):
+    """A path that cannot be resolved (embedded NUL) is unsafe, not an error."""
+    assert web_app._is_safe_path(Path(web_app.DEFAULT_ROOT) / "a\0b") is False
 
 
 def test_allowed_roots_covers_both_trees(web_app):
@@ -100,12 +95,12 @@ def test_api_config_rejects_etc_shadow(client):
     assert response.status_code == 403
 
 
-def test_api_init_rejects_ssh_overwrite(client):
+def test_api_init_rejects_ssh_overwrite(client, web_app):
     """POST /api/init with output_path outside the tree must return 403."""
     response = client.post(
         "/api/init",
         json={
-            "project_root": "/tmp/fakeproj",
+            "project_root": web_app.DEFAULT_ROOT,
             "output_path": "/home/somebody/.ssh/authorized_keys",
         },
     )
@@ -129,7 +124,19 @@ def test_api_init_rejects_non_yaml_suffix(client, web_app):
 # --- Input validation guards (FIXPLAN C1a) ---
 
 
-def test_api_run_rejects_injection_in_base_ref(client, web_app):
+@pytest.fixture
+def no_run(web_app, monkeypatch):
+    """Records runs instead of starting them: a validator regression must not
+    launch an audit with a hostile ref."""
+    started: list = []
+    from web import audit_bridge
+    monkeypatch.setattr(audit_bridge.AuditSession, "start",
+                        lambda self, **kw: started.append(kw))
+    yield started
+    assert started == []
+
+
+def test_api_run_rejects_injection_in_base_ref(client, web_app, no_run):
     """`base_ref: HEAD; touch /tmp/pwn` must be rejected with 400."""
     response = client.post(
         "/api/run",
@@ -141,11 +148,9 @@ def test_api_run_rejects_injection_in_base_ref(client, web_app):
         },
     )
     assert response.status_code == 400
-    # Confirm the injection did NOT run.
-    assert not Path("/tmp/pwn_c1a").exists()
 
 
-def test_api_run_rejects_backtick_in_base_ref(client, web_app):
+def test_api_run_rejects_backtick_in_base_ref(client, web_app, no_run):
     """Backtick and $() command substitution must be rejected."""
     for bad in ("`whoami`", "$(whoami)", "HEAD && rm -rf /"):
         response = client.post(
@@ -178,7 +183,7 @@ def test_api_run_accepts_normal_git_refs(client, web_app, monkeypatch):
                 "tiers": [1],
             },
         )
-        assert response.status_code in (200, 409, 500), (
+        assert response.status_code == 200, (
             f"unexpected {response.status_code} for {good!r}: {response.data!r}"
         )
 

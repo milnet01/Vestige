@@ -41,6 +41,10 @@ class ComplexityResult:
         }
 
 
+# Cyclomatic complexity at which a hotspot is HIGH, whatever the reporting threshold.
+HIGH_COMPLEXITY = 25
+
+
 def analyze_complexity(config: Config) -> tuple[ComplexityResult | None, list[Finding]]:
     """Run lizard complexity analysis. Returns (result, findings)."""
     findings: list[Finding] = []
@@ -51,6 +55,7 @@ def analyze_complexity(config: Config) -> tuple[ComplexityResult | None, list[Fi
     if not HAS_LIZARD:
         log.warning("lizard not installed — skipping complexity analysis. "
                      "Install with: pip install lizard")
+        config.add_gap(4, "complexity", "lizard not installed", failed=False)
         return None, findings
 
     threshold = config.get("tier4", "complexity", "threshold", default=15)
@@ -77,6 +82,8 @@ def analyze_complexity(config: Config) -> tuple[ComplexityResult | None, list[Fi
             file_info = lizard.analyze_file(str(src_file))
         except Exception as e:
             log.debug("lizard failed on %s: %s", src_file, e)
+            config.add_gap(4, "complexity",
+                           f"lizard could not read {src_file.name}: {e}", failed=False)
             continue
 
         result.files_analyzed += 1
@@ -105,7 +112,8 @@ def analyze_complexity(config: Config) -> tuple[ComplexityResult | None, list[Fi
 
     # Generate findings for complex functions
     for func in all_complex[:max_findings]:
-        sev = Severity.HIGH if func["complexity"] >= 25 else Severity.MEDIUM
+        sev = (Severity.HIGH if func["complexity"] >= HIGH_COMPLEXITY
+               else Severity.MEDIUM)
         findings.append(Finding(
             file=func["file"],
             line=func["line"],

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Anthony Schemel
 # SPDX-License-Identifier: MIT
 
-"""Tier 1: Build compilation, test execution, and sanitizer runs."""
+"""Tier 1: build compilation and test execution."""
 
 from __future__ import annotations
 
@@ -26,21 +26,25 @@ def run_build(config: Config) -> tuple[list[Finding], dict]:
     build_cmd = config.get("build", "build_cmd")
     if not build_cmd:
         log.info("No build command configured — skipping build check")
-        return findings, summary
+        config.add_gap(1, "build", "no build command configured", failed=False)
+        return findings, {}
 
     # build_cmd is user-authored (e.g. "cmake --build build 2>&1"); shell
     # interpretation is legitimately needed for redirection / chaining.
-    # Use run_shell_cmd so the shell=True surface is explicit + auditable
-    # (AUDIT.md §C1 / FIXPLAN C1b).
+    # Use run_shell_cmd so the shell=True surface is explicit + auditable.
     log.info("Running build...")
-    rc, stdout, stderr = run_shell_cmd(build_cmd, cwd=config.root, timeout=300)
+    timeout = config.get("build", "build_timeout", default=300)
+    rc, stdout, stderr = run_shell_cmd(build_cmd, cwd=config.root, timeout=timeout)
+    timed_out = rc == -1 and stderr.startswith("TIMEOUT")
     output = stdout + "\n" + stderr
     warning_regex = config.get("build", "warning_regex", default=r"warning:|error:")
 
     for line in output.splitlines():
         if re.search(warning_regex, line, re.IGNORECASE):
-            # Skip external/ lines
-            if "/external/" in line or "external/" in line:
+            # Skip diagnostics from excluded directories
+            where = re.match(r"(.+?):\d+:", line)
+            path = where.group(1) if where else line
+            if any(ex in path for ex in config.exclude_dirs):
                 continue
             is_error = "error:" in line.lower()
             if is_error:
@@ -66,14 +70,17 @@ def run_build(config: Config) -> tuple[list[Finding], dict]:
     # A linker error has no file:line, so it is counted but makes no finding.
     # Report the failure unless some error already has a finding of its own.
     located_error = any(f.severity is Severity.HIGH for f in findings)
-    if rc != 0 and not located_error:
+    if timed_out:
+        config.add_gap(1, "build", f"timed out after {timeout}s")
+    if rc != 0 and (timed_out or not located_error):
         findings.append(Finding(
             file="",
             line=None,
             severity=Severity.CRITICAL,
             category="build",
             source_tier=1,
-            title="Build failed with non-zero exit code",
+            title=(f"Build timed out after {timeout}s" if timed_out
+                   else "Build failed with non-zero exit code"),
             detail=f"Exit code: {rc}",
             pattern_name="build_failure",
         ))
@@ -95,12 +102,11 @@ def run_tests(config: Config) -> tuple[list[Finding], dict]:
     test_cmd = config.get("build", "test_cmd")
     if not test_cmd:
         log.info("No test command configured — skipping tests")
-        return findings, summary
+        config.add_gap(1, "tests", "no test command configured", failed=False)
+        return findings, {}
 
     # Configurable via build.test_timeout in audit_config.yaml.
-    # Default 1800 s — Phase 10.9 Slice 18 bump from the prior 600 s
-    # hard-coded value, which started tripping after the test count
-    # crossed 3200 under ASan on GH free runners.
+    # Default 1800 s: an ASan test run on a CI runner passes 600 s.
     test_timeout = config.get("build", "test_timeout", default=1800)
 
     # test_cmd is user-authored (e.g. "cd build && ctest ..."); see build.
@@ -123,7 +129,7 @@ def run_tests(config: Config) -> tuple[list[Finding], dict]:
 
     # Find individual test failures
     for line in output.splitlines():
-        fail_match = re.match(r"\s*\d+/\d+ Test\s+#\d+:\s+(\S+)\s+\.+\s*\*\*\*Failed", line)
+        fail_match = re.match(r"\s*\d+/\d+ Test\s+#\d+:\s+(\S+)\s+\.+\s*\*\*\*(?:Failed|Exception|Timeout)", line)
         if fail_match:
             findings.append(Finding(
                 file="tests/",
@@ -135,6 +141,22 @@ def run_tests(config: Config) -> tuple[list[Finding], dict]:
                 detail=line.strip(),
                 pattern_name="test_failure",
             ))
+
+    timed_out = rc == -1 and stderr.startswith("TIMEOUT")
+    if timed_out or (rc != 0 and not m):
+        config.add_gap(1, "tests", f"timed out after {test_timeout}s" if timed_out
+                       else f"no result summary, exit code {rc}")
+    if rc != 0 and not findings:
+        findings.append(Finding(
+            file="tests/",
+            line=None,
+            severity=Severity.HIGH,
+            category="tests",
+            source_tier=1,
+            title=(f"Test run timed out after {test_timeout}s" if timed_out
+                   else f"Test run failed (exit code {rc}) without naming a test"),
+            pattern_name="test_run_failure",
+        ))
 
     log.info("Tests: %d passed, %d failed, %d skipped",
              summary["passed"], summary["failed"], summary["skipped"])
@@ -149,7 +171,7 @@ def run(config: Config) -> tuple[list[Finding], dict]:
     pass is skipped when the caller has already verified the suite
     elsewhere (e.g. the CI Linux Debug job's ctest step — see
     `.github/workflows/ci.yml`). Skipping avoids running the same
-    ~3200-case suite twice in the same CI pipeline.
+    suite twice in the same CI pipeline.
     """
     all_findings: list[Finding] = []
     summary: dict = {}
@@ -161,6 +183,7 @@ def run(config: Config) -> tuple[list[Finding], dict]:
     if config.get("runtime", "skip_tests", default=False):
         log.info("Skipping test step (--no-tests / runtime.skip_tests=true)")
         summary["tests"] = {"skipped_by_request": True}
+        config.add_gap(1, "tests", "skipped by request (--no-tests)", failed=False)
     else:
         test_findings, test_summary = run_tests(config)
         all_findings.extend(test_findings)

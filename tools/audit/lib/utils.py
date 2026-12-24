@@ -3,7 +3,7 @@
 
 """Shared utilities: subprocess execution, file enumeration, token estimation.
 
-Subprocess policy (AUDIT.md §C1 / FIXPLAN C1b):
+Subprocess policy:
 - ``run_cmd(cmd: list[str], ...)`` is the default — ``shell=False``, no
   shell metachar interpretation, no string concatenation → no shell
   injection surface.
@@ -20,14 +20,18 @@ Subprocess policy (AUDIT.md §C1 / FIXPLAN C1b):
 from __future__ import annotations
 
 import logging
+import os
+import shlex
+import signal
 import subprocess
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 log = logging.getLogger("audit")
 
-# AUDIT.md §M19 / FIXPLAN J5: cap subprocess captured output. cppcheck on
+# Cap subprocess captured output. cppcheck on
 # large codebases can emit 100+ MB of XML into stderr. Each stream goes to
 # a temporary file and only its start and its end are read back, up to
 # 64 MB, so the cap bounds memory as well as the returned text. Both ends
@@ -61,19 +65,30 @@ def _run_captured(cmd, shell: bool, cwd, timeout: int, cmd_desc) -> tuple[int, s
     """Run ``cmd`` with stdout and stderr sent to temporary files, and
     return (returncode, stdout, stderr) with each stream capped."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        result = subprocess.run(
-            cmd,
-            cwd=cwd,
-            shell=shell,
-            stdout=out,
-            stderr=err,
-            timeout=timeout,
-        )
+        # Its own process group, so a timeout stops the compilers and test
+        # programs the command started, not only the command itself.
+        with subprocess.Popen(cmd, cwd=cwd, shell=shell, stdout=out, stderr=err,
+                              start_new_session=True) as process:
+            try:
+                returncode = process.wait(timeout=timeout)
+            except BaseException:
+                _kill_tree(process)
+                raise
         return (
-            result.returncode,
+            returncode,
             _read_capped(out, "stdout", cmd_desc),
             _read_capped(err, "stderr", cmd_desc),
         )
+
+
+def _kill_tree(process: subprocess.Popen) -> None:
+    """Kill ``process`` and everything in its process group."""
+    if hasattr(os, "killpg"):
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    process.kill()
 
 
 def run_cmd(
@@ -219,16 +234,19 @@ def _git_ls_files(root: Path) -> list[str] | None:
     try:
         result = subprocess.run(
             ["git", "-C", str(root), "ls-files",
-             "--cached", "--others", "--exclude-standard"],
+             "--cached", "--others", "--exclude-standard", "-z"],
             capture_output=True,
             text=True,
+            # -z keeps names unquoted; a name that is not UTF-8 survives as is.
+            encoding="utf-8",
+            errors="surrogateescape",
             timeout=30,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
         return None
     if result.returncode != 0:
         return None
-    return [line for line in result.stdout.splitlines() if line]
+    return [name for name in result.stdout.split("\0") if name]
 
 
 def relative_path(path: Path, root: Path) -> str:
@@ -239,12 +257,79 @@ def relative_path(path: Path, root: Path) -> str:
         return str(path)
 
 
+def utc_stamp() -> str:
+    """The current time, with its zone, for a cache entry."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def cache_is_fresh(stamp: object, ttl: timedelta) -> bool:
+    """True when a cache entry stamped ``stamp`` is younger than ``ttl``.
+
+    A stamp without a zone, in the future or unreadable is stale: its age
+    cannot be trusted.
+    """
+    try:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(str(stamp))
+    except (TypeError, ValueError):
+        return False
+    return timedelta(0) <= age < ttl
+
+
+def split_args(text: str) -> list[str]:
+    """``shlex.split`` for a configured argument string; an unbalanced quote
+    falls back to splitting on spaces."""
+    try:
+        return shlex.split(text)
+    except ValueError as e:
+        log.warning("Cannot parse arguments %r (%s) — splitting on spaces", text, e)
+        return text.split()
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` so a failed write leaves the old file."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, path.stat().st_mode & 0o777 if path.exists() else 0o644)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def backup_once(path: Path) -> None:
+    """Copy ``path`` to ``<name>.bak`` unless that backup exists, so the
+    first hand-written version survives any number of saves."""
+    backup = path.with_name(path.name + ".bak")
+    if path.is_file() and not backup.exists():
+        backup.write_bytes(path.read_bytes())
+
+
+_BUILD_ARTIFACT_PARTS = {
+    "build", "out", "_deps", "__pycache__", ".git", ".cache", "node_modules",
+}
+
+
+def is_build_artifact(path: Path, root: Path) -> bool:
+    """Whether a build file below ``root`` belongs to a build tree or a vendored
+    library rather than to the project. Folders ``root`` sits in do not count."""
+    parts = path.relative_to(root).parts
+    for index, part in enumerate(parts):
+        if part in _BUILD_ARTIFACT_PARTS or part.startswith(("build_", "cmake-build-")):
+            return True
+        # external/CMakeLists.txt is the project's; external/foo/... is not.
+        if part == "external" and index < len(parts) - 2:
+            return True
+    return False
+
+
 def estimate_tokens(text: str) -> int:
     """Approximate token count (1 token ~ 4 characters for English/code)."""
     return len(text) // 4
 
 
-def count_lines(path: Path) -> int:
+def count_nonblank_lines(path: Path) -> int:
     """Count non-empty lines in a file."""
     try:
         with open(path, "r", errors="replace") as f:

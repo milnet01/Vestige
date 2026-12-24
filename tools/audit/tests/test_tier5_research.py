@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -56,7 +56,7 @@ class TestSearchWithCacheHit:
         cache_file = tmp_path / f"{_cache_key(query)}.json"
         cache_data = {
             "query": query,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "results": [{"title": "Cached Result", "url": "http://example.com", "snippet": "cached"}],
         }
         cache_file.write_text(json.dumps(cache_data))
@@ -71,7 +71,7 @@ class TestSearchWithCacheHit:
         cache_file = tmp_path / f"{_cache_key(query)}.json"
         cache_data = {
             "query": query,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "results": [{"title": "X"}],
         }
         cache_file.write_text(json.dumps(cache_data))

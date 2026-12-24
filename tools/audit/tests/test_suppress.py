@@ -115,7 +115,7 @@ class TestFilterSuppressed:
 
     def test_partial_match_keeps_finding(self):
         f = Finding("a.cpp", 1, Severity.HIGH, "cat", 1, "issue")
-        active, count = filter_suppressed([f], {"not_a_real_key"})
+        active, count = filter_suppressed([f], {f.dedup_key[:8]})
         assert len(active) == 1
         assert count == 0
 

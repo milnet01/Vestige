@@ -64,7 +64,7 @@ class TestStripStringsAndComments:
         assert "#" not in result
         assert "x = 1" in result
 
-    def test_preserves_string_content(self):
+    def test_strips_string_content(self):
         result = _strip_strings_and_comments('x = "hello world"', "cpp")
         assert 'x = ""' == result.strip()
 

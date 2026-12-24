@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -16,6 +16,7 @@ import pytest
 
 from lib.tier5_nvd import (
     CVEResult,
+    NvdError,
     _extract_cpe_version,
     _resolve_api_key,
     cve_affects_version,
@@ -183,20 +184,22 @@ class TestQueryNvd:
         assert results[0].base_score == 7.5
         assert results[0].severity == "HIGH"
 
-    def test_http_429_returns_empty(self):
+    def test_http_429_raises_after_retrying(self):
         error = urllib.error.HTTPError(
             url="http://test", code=429, msg="Rate limited",
             hdrs=None, fp=None,  # type: ignore[arg-type]
         )
-        with patch("lib.tier5_nvd.urllib.request.urlopen", side_effect=error):
-            results = query_nvd("opengl")
-        assert results == []
+        with patch("lib.tier5_nvd.urllib.request.urlopen", side_effect=error) as opened, \
+             patch("lib.tier5_nvd.time.sleep"):
+            with pytest.raises(NvdError):
+                query_nvd("opengl")
+        assert opened.call_count == 3
 
-    def test_timeout_returns_empty(self):
+    def test_timeout_raises(self):
         with patch("lib.tier5_nvd.urllib.request.urlopen",
                    side_effect=urllib.error.URLError("timeout")):
-            results = query_nvd("opengl")
-        assert results == []
+            with pytest.raises(NvdError):
+                query_nvd("opengl")
 
     def test_api_key_added_to_header(self):
         with patch("lib.tier5_nvd.urllib.request.urlopen",
@@ -242,7 +245,8 @@ class TestRunNvdQueriesCacheHits:
         cache_file = tmp_path / f"nvd_{cache_hash}.json"
         cache_data = {
             "query": dep_name,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "total": 1,
             "results": [{"title": "cached result"}],
         }
         cache_file.write_text(json.dumps(cache_data))
@@ -359,10 +363,9 @@ class TestVersionInRange:
         """Defensive: caller treats as unknown/no-match."""
         assert not version_in_range((3, 4))
 
-    def test_unparseable_bound_ignored(self):
-        """Unparseable bounds default to "no bound on that side"."""
-        # end_excluding="garbage" → ignored, so only start bound checked.
-        assert version_in_range((99, 0), start_including="3.0.0", end_excluding="garbage")
+    def test_unparseable_bound_is_unknown_unless_another_excludes(self):
+        assert version_in_range((99, 0), start_including="3.0.0", end_excluding="garbage") is None
+        assert version_in_range((2, 0), start_including="3.0.0", end_excluding="garbage") is False
 
 
 class TestExtractCpeVersion:
@@ -517,11 +520,10 @@ class TestCVEResultAffectsPinnedTag:
         d = cve.to_dict()
         assert d["title"].startswith("[unaffected@3.4]")
 
-    def test_affects_pinned_none_no_prefix(self):
-        """None (unknown) state should not add a prefix to avoid noise."""
+    def test_affects_pinned_none_is_marked_for_checking(self):
         cve = CVEResult(cve_id="CVE-2024-0001", affects_pinned=None)
         d = cve.to_dict()
-        assert not d["title"].startswith("[")
+        assert d["title"].startswith("[CHECK: no pinned version]")
 
     def test_no_pinned_version_no_prefix_even_if_true(self):
         """Edge: affects_pinned=True with empty pinned_version → skip prefix.

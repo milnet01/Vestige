@@ -18,7 +18,7 @@ log = logging.getLogger("audit")
 
 # Regex patterns
 GLSL_UNIFORM_RE = re.compile(r"uniform\s+\w+\s+(u_\w+)(?:\[(\d+)\])?\s*;")
-CPP_SETTER_RE = re.compile(r"\.set(?:Bool|Int|Float|Vec[234]|Mat[34])\(\s*\"(u_[^\"]+)\"")
+CPP_SETTER_RE = re.compile(r"(?:\.|->)set(?:Bool|Int|Float|Vec[234]|Mat[34])\(\s*\"(u_[^\"]+)\"")
 CPP_ARRAY_RE = re.compile(r"\"(u_\w+)\[")
 
 

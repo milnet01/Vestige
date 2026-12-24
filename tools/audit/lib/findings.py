@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import IntEnum
 from typing import Any
 
@@ -225,6 +225,30 @@ def apply_auto_demotions(
         f.severity = Severity(new_value)
         applied[rid] = applied.get(rid, 0) + 1
     return applied
+
+
+@dataclass
+class Gap:
+    """Something the audit did not check, so no finding there means nothing.
+
+    ``failed`` is True when a check was meant to run and did not (crash,
+    missing tool, timeout, network error): the run is incomplete and exits 3.
+    False is a limit the run was asked or configured to have (a cap, a
+    skipped step): it is reported, and does not change the exit code.
+    """
+    tier: int
+    check: str
+    reason: str
+    failed: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def describe(self) -> str:
+        """One line for a report: what was not checked, and why."""
+        reason = " ".join(self.reason.split())[:300]
+        label = "TIER FAILED" if self.check == "tier" else ("FAILED" if self.failed else "limited")
+        return f"{label}: Tier {self.tier} {self.check}: {reason}"
 
 
 @dataclass

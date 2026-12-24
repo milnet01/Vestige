@@ -27,6 +27,7 @@ blanket demotion.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -36,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from .findings import Finding
+from .utils import atomic_write_text
 
 log = logging.getLogger("audit")
 
@@ -164,10 +166,38 @@ def load_stats(root: Path, filename: str = ".audit_stats.json") -> AuditStats:
     if not path.exists():
         return AuditStats()
     try:
-        return AuditStats.from_dict(json.loads(path.read_text()))
-    except (json.JSONDecodeError, ValueError) as e:
+        return _read_stats(path)
+    except _UNREADABLE as e:
         log.warning("Failed to load %s: %s — starting fresh", path, e)
         return AuditStats()
+
+
+# Everything a damaged or other-version file can raise while being read.
+_UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)
+
+
+def _read_stats(path: Path) -> AuditStats:
+    return AuditStats.from_dict(json.loads(path.read_text()))
+
+
+def unreadable_backup(root: Path, filename: str = ".audit_stats.json") -> Path | None:
+    """Copy a stats file this version cannot read aside, and return the copy.
+
+    None when there is nothing to protect. Raises OSError when the file
+    cannot be copied, so the caller does not replace it.
+    """
+    path = root / filename
+    if not path.exists():
+        return None
+    try:
+        _read_stats(path)
+        return None
+    except _UNREADABLE:
+        content = path.read_bytes()
+    backup = path.with_name(
+        f"{filename}.unreadable-{hashlib.sha256(content).hexdigest()[:8]}")
+    backup.write_bytes(content)
+    return backup
 
 
 def save_stats(
@@ -175,9 +205,12 @@ def save_stats(
     root: Path,
     filename: str = ".audit_stats.json",
 ) -> None:
-    """Persist audit stats to disk."""
+    """Persist audit stats to disk, keeping a copy of any history it cannot read."""
     path = root / filename
-    path.write_text(json.dumps(stats.to_dict(), indent=2, sort_keys=True) + "\n")
+    backup = unreadable_backup(root, filename)
+    if backup is not None:
+        log.warning("Unreadable history kept as %s", backup)
+    atomic_write_text(path, json.dumps(stats.to_dict(), indent=2, sort_keys=True) + "\n")
     log.debug("Saved stats for %d rules to %s", len(stats.rules), path)
 
 

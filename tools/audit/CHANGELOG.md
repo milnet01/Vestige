@@ -4,6 +4,21 @@ All notable changes to the Audit Tool are documented in this file.
 
 ## [Unreleased]
 
+### 2026-12-23 Fixed — A run that did not check something no longer reads as clean
+
+- **A check that fails, crashes, times out or has no tool is listed as NOT CHECKED in the report, HTML, SARIF, JSON and CI annotations, and the run exits 3.** Deliberate caps and skips are listed without changing the exit code. (3D_E-1128, 3D_E-1260)
+- **A CVE is judged affected, unaffected or unknown.** All-versions entries count as affected, versions such as 1.0.0-rc1 and 3.4 compare correctly, and unknown is labelled as needing a look. (3D_E-1091, 3D_E-1130)
+- **A failed or rate-limited NVD query is an error, never cached as no vulnerabilities.** (3D_E-1092)
+- **A corrupt statistics file is copied aside and reported before anything replaces it.** (3D_E-1129)
+- **Failed web searches and a missing search library are reported; NVD runs without them.** (3D_E-1093)
+- **Nightly full audit fails when it is incomplete, and the audit tool's tests run in CI and in the local gate.** (3D_E-1260, 3D_E-1305)
+- **The web UI gives each open page every event, ends a stopped run as cancelled, shows what was not checked and the uniform, include and complexity results, and reads reports from the last run's config.** (3D_E-1260, 3D_E-1261)
+- **The web UI refuses missing paths and wrongly typed input, and keeps the first backup of a config it overwrites.** (3D_E-1262)
+- **`--init` keeps Tier 6 on and refuses to overwrite a config without `--force`.** (3D_E-1260, 3D_E-1324)
+- **An `else if` body now nests like an `else` body, so some cognitive-complexity scores rise.** (3D_E-1324)
+- **The `build.sanitizer` config key is gone; nothing read it.** (3D_E-1324)
+- **Tests that passed with their behaviour broken now fail.** (3D_E-1304, 3D_E-1305)
+
 ### 2026-12-05 Security — Text from files and the web stays text
 
 - **Names from the scanned project are escaped on the Stats tab**, and a report's file name reaches the History tab's View button as data, not inside script. (3D_E-1261)

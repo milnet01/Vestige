@@ -12,6 +12,7 @@ from typing import Any
 
 from .config import Config
 from .findings import Finding, Severity
+from .tier4_cognitive import _EXT_TO_LANG
 from .utils import enumerate_files, relative_path
 
 log = logging.getLogger("audit")
@@ -82,18 +83,6 @@ _FUNC_DEF_PATTERNS: dict[str, re.Pattern] = {
         r'(?:async\s+)?\w+\s*\([^)]*\)\s*(?::\s*\w+)?\s*\{)',
         re.MULTILINE,
     ),
-}
-
-# Map file extensions to language keys
-_EXT_TO_LANG: dict[str, str] = {
-    ".cpp": "cpp", ".hpp": "cpp", ".cxx": "cpp", ".cc": "cpp",
-    ".c": "cpp", ".h": "cpp",
-    ".py": "python",
-    ".rs": "rust",
-    ".go": "go",
-    ".java": "java",
-    ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript",
-    ".ts": "typescript", ".tsx": "typescript",
 }
 
 

@@ -321,6 +321,7 @@ class TestAnalyzeRefactoring:
         _write_file(tmp_path, "big.cpp", funcs)
         config = _make_config(tmp_path)
         _, findings = analyze_refactoring(config)
+        assert findings
         for f in findings:
             assert f.category == "refactoring"
             assert f.source_tier == 4
@@ -334,6 +335,7 @@ class TestAnalyzeRefactoring:
         _write_file(tmp_path, "smelly.cpp", funcs)
         config = _make_config(tmp_path)
         result, _ = analyze_refactoring(config)
+        assert result.long_param_lists and result.god_files
         expected = (
             len(result.long_param_lists) + len(result.god_files)
             + len(result.large_switch_chains) + len(result.deep_nesting)

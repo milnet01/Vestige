@@ -352,9 +352,10 @@ class TestBaselineSection:
             previous_captured_baseline=True,
         )
         report = _build_report(tmp_path, baseline_comparison=comp)
-        # The biggest mover (cat_19, +20) should be present; cat_0 (+1) must not.
-        assert "cat_19 +20" in report
-        assert "cat_0 +1" not in report
+        line = next(l for l in report.splitlines() if "top movers:" in l)
+        # The five biggest movers, and no more.
+        assert line.split("top movers:")[1].strip() == ", ".join(
+            f"cat_{i} +{i + 1}" for i in (19, 18, 17, 16, 15))
 
     def test_section_under_token_budget(self, tmp_path: Path):
         """The baseline section must stay compact (~100 tokens or so)."""

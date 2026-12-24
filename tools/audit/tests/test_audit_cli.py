@@ -16,12 +16,22 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 # audit.py lives one level above tools/audit/tests/
 SCRIPT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from audit import apply_no_color  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def help_run() -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT_DIR / "audit.py"), "--help"],
+        capture_output=True, text=True, timeout=30,
+    )
 
 
 class TestApplyNoColor:
@@ -58,14 +68,16 @@ class TestApplyNoColor:
         assert env.get("NO_COLOR", "") == ""
 
     def test_explicit_beats_everything(self):
-        """Explicit flag disables even with a TTY and no env var."""
-        env: dict[str, str] = {}
+        """Explicit flag disables even with a TTY and an empty env var."""
+        env = {"NO_COLOR": ""}
         assert apply_no_color(explicit=True, env=env, stdout_is_tty=True) is True
         assert env["NO_COLOR"] == "1"
 
     def test_default_env_is_os_environ(self, monkeypatch):
         """Smoke-test that the default ``env=None`` path hits os.environ."""
-        monkeypatch.delenv("NO_COLOR", raising=False)
+        # Set then delete, so monkeypatch removes what the call writes.
+        monkeypatch.setenv("NO_COLOR", "")
+        monkeypatch.delenv("NO_COLOR")
         # Force non-TTY deterministically via the kwarg so this test doesn't
         # depend on how pytest captures stdout.
         result = apply_no_color(explicit=True, stdout_is_tty=False)
@@ -80,16 +92,10 @@ class TestAuditCliAcceptsNoColor:
     here (via ``--help``-style early exit), not the full audit run, which
     is covered by the runner tests."""
 
-    def test_no_color_in_help_text(self):
+    def test_no_color_in_help_text(self, help_run):
         """``--help`` should mention the new flag."""
-        result = subprocess.run(
-            [sys.executable, str(SCRIPT_DIR / "audit.py"), "--help"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert result.returncode == 0
-        assert "--no-color" in result.stdout
+        assert help_run.returncode == 0
+        assert "--no-color" in help_run.stdout
 
     def test_no_color_parses_without_error(self, tmp_path):
         """``--no-color`` combined with a harmless early-exit flag
@@ -135,16 +141,10 @@ class TestNvdTestCli:
     call and is left to integration testing.
     """
 
-    def test_nvd_test_in_help_text(self):
+    def test_nvd_test_in_help_text(self, help_run):
         """--help should mention the new flag."""
-        result = subprocess.run(
-            [sys.executable, str(SCRIPT_DIR / "audit.py"), "--help"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert result.returncode == 0
-        assert "--nvd-test" in result.stdout
+        assert help_run.returncode == 0
+        assert "--nvd-test" in help_run.stdout
 
     def test_missing_key_exits_one(self, monkeypatch):
         """No NVD_API_KEY → exit 1 with an actionable message on stderr."""
@@ -173,7 +173,7 @@ class TestNvdTestCli:
             env=env,
         )
         assert result.returncode == 2
-        assert "rejected" in result.stderr.lower() or "fails" in result.stderr.lower()
+        assert "fails the shape check" in result.stderr
 
 
 class TestCiModeStillWritesRequestedReports:

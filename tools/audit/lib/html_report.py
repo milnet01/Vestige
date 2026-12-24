@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from .config import Config
-from .findings import Finding, deduplicate
+from .findings import Finding, Gap, deduplicate
 from .runner import AuditResults
 
 log = logging.getLogger("audit")
@@ -170,6 +170,9 @@ def generate_html_report(
     parts.append(f'<p class="meta">Generated: {now} | Tiers: {results.tiers_run} '
                  f'| Duration: {results.duration:.1f}s</p>')
 
+    if results.gaps:
+        parts.append(_build_gaps_section(results.gaps))
+
     # Executive summary badges
     parts.append(_build_summary_section(findings, results))
 
@@ -177,7 +180,7 @@ def generate_html_report(
     parts.append(_build_tier_breakdown(results))
 
     # Findings table
-    parts.append(_build_findings_table(findings))
+    parts.append(_build_findings_table(findings, results.incomplete))
 
     # Trend chart
     if trend_report is not None:
@@ -201,6 +204,17 @@ def _esc(text: str) -> str:
 def _severity_badge(severity: str) -> str:
     """Return an HTML badge span for a severity level."""
     return f'<span class="badge badge-{severity}">{severity.upper()}</span>'
+
+
+def _build_gaps_section(gaps: list[Gap]) -> str:
+    """Return the NOT CHECKED banner."""
+    failed = any(g.failed for g in gaps)
+    color = "#e94560" if failed else "#f0c040"
+    heading = "NOT CHECKED — this audit is incomplete" if failed else "Limits on this run"
+    items = "".join(f"<li>{_esc(g.describe())}</li>"
+                    for g in sorted(gaps, key=lambda g: (not g.failed, g.tier)))
+    return (f'<div style="border: 2px solid {color}; border-radius: 8px; padding: 1rem;">'
+            f'<h2 style="margin-top: 0;">{_esc(heading)}</h2><ul>{items}</ul></div>')
 
 
 def _build_summary_section(findings: list[Finding], results: AuditResults) -> str:
@@ -231,7 +245,9 @@ def _build_summary_section(findings: list[Finding], results: AuditResults) -> st
         lines.append(_card("Build", status))
 
     tests = results.tier1_summary.get("tests", {})
-    if tests:
+    if tests.get("skipped_by_request"):
+        lines.append(_card("Tests", "Not run"))
+    elif tests:
         lines.append(_card("Tests", f"{tests.get('passed', 0)}P / {tests.get('failed', 0)}F"))
 
     lines.append("</div>")
@@ -251,7 +267,8 @@ def _build_tier_breakdown(results: AuditResults) -> str:
     lines: list[str] = ["<h2>Tier Breakdown</h2>"]
 
     tier_names = {1: "Build & Static Analysis", 2: "Pattern Scanning",
-                  3: "Changed Files", 4: "Statistics", 5: "Online Research"}
+                  3: "Changed Files", 4: "Statistics", 5: "Online Research",
+                  6: "Feature Coverage"}
 
     tier_counts: dict[int, int] = defaultdict(int)
     for f in results.findings:
@@ -261,18 +278,21 @@ def _build_tier_breakdown(results: AuditResults) -> str:
     for t in results.tiers_run:
         name = tier_names.get(t, f"Tier {t}")
         count = tier_counts.get(t, 0)
-        lines.append(_card(f"Tier {t}: {name}", f"{count} findings"))
+        crashed = any(g.tier == t and g.check == "tier" for g in results.gaps)
+        lines.append(_card(f"Tier {t}: {name}",
+                           "TIER FAILED" if crashed else f"{count} findings"))
     lines.append("</div>")
 
     return "\n".join(lines)
 
 
-def _build_findings_table(findings: list[Finding]) -> str:
+def _build_findings_table(findings: list[Finding], incomplete: bool = False) -> str:
     """Build a sortable findings table."""
     lines: list[str] = ["<h2>Findings</h2>"]
 
     if not findings:
-        lines.append("<p>No findings.</p>")
+        lines.append("<p>No findings from the checks that ran. The audit is incomplete.</p>"
+                     if incomplete else "<p>No findings.</p>")
         return "\n".join(lines)
 
     lines.append("<table>")

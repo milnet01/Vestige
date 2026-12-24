@@ -9,7 +9,8 @@ import logging
 import queue
 import threading
 import time
-from typing import Any
+from collections import deque
+from typing import Any, Callable
 
 import sys
 from pathlib import Path
@@ -49,15 +50,15 @@ def _deliver(event_queue: queue.Queue, event: dict[str, Any]) -> None:
 
 
 class QueueLogHandler(logging.Handler):
-    """Captures log records and pushes them to an event queue."""
+    """Captures log records and publishes them as events."""
 
-    def __init__(self, event_queue: queue.Queue):
+    def __init__(self, publish: Callable[[dict[str, Any]], None]):
         super().__init__()
-        self._queue = event_queue
+        self._publish = publish
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            _offer(self._queue, {
+            self._publish({
                 "type": "log",
                 "level": record.levelname.lower(),
                 "message": self.format(record),
@@ -82,7 +83,35 @@ class AuditSession:
         self.results: dict | None = None
         self.running = False
         self.error: str | None = None
+        self.cancelled = False
+        # Where the last started run writes its report.
+        self.report_path: Path | None = None
         self._lock = threading.Lock()
+        # Each /api/events reader has its own queue, and ``_history`` lets
+        # one that connects late see the run so far.
+        self._history: deque[dict[str, Any]] = deque(maxlen=1000)
+        self._readers: list[queue.Queue] = []
+
+    def subscribe(self) -> queue.Queue:
+        """A queue of this run's events, past and future."""
+        reader: queue.Queue = queue.Queue(maxsize=1100)
+        with self._lock:
+            for event in self._history:
+                reader.put_nowait(event)
+            self._readers.append(reader)
+        return reader
+
+    def unsubscribe(self, reader: queue.Queue) -> None:
+        with self._lock:
+            if reader in self._readers:
+                self._readers.remove(reader)
+
+    def _publish(self, event: dict[str, Any], final: bool = False) -> None:
+        send = _deliver if final else _offer
+        with self._lock:
+            self._history.append(event)
+            for target in [self.event_queue, *self._readers]:
+                send(target, event)
 
     def start(
         self,
@@ -101,6 +130,9 @@ class AuditSession:
         self._cancel_flag.clear()
         self.results = None
         self.error = None
+        self.cancelled = False
+        with self._lock:
+            self._history.clear()
 
         # Drain any old events
         while not self.event_queue.empty():
@@ -111,7 +143,7 @@ class AuditSession:
 
         def _run() -> None:
             # Setup log capture
-            self._log_handler = QueueLogHandler(self.event_queue)
+            self._log_handler = QueueLogHandler(self._publish)
             self._log_handler.setFormatter(
                 logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", "%H:%M:%S")
             )
@@ -126,6 +158,8 @@ class AuditSession:
                 if base_ref:
                     config.raw["changes"]["base_ref"] = base_ref
 
+                self.report_path = getattr(config, "report_path", None)
+
                 runner = AuditRunner(
                     config,
                     verbose=verbose,
@@ -137,19 +171,20 @@ class AuditSession:
                 runner.build_report(result_obj)
 
                 self.results = result_obj.to_dict()
-                _deliver(self.event_queue, {
-                    "type": "complete",
+                self.cancelled = self._cancel_flag.is_set()
+                self._publish({
+                    "type": "cancelled" if self.cancelled else "complete",
                     "results": self.results,
                     "timestamp": time.time(),
-                })
+                }, final=True)
 
             except Exception as e:
                 self.error = str(e)
-                _deliver(self.event_queue, {
+                self._publish({
                     "type": "error",
                     "message": str(e),
                     "timestamp": time.time(),
-                })
+                }, final=True)
             finally:
                 with self._lock:
                     self.running = False
@@ -164,9 +199,12 @@ class AuditSession:
 
     def _on_progress(self, event_type: str, data: dict[str, Any]) -> None:
         """Called by AuditRunner on each progress event."""
+        # The final event is sent by the run thread, with the results.
+        if event_type == "cancelled":
+            return
         data["type"] = event_type
         data["timestamp"] = time.time()
-        _offer(self.event_queue, data)
+        self._publish(data)
 
     def get_status(self) -> dict[str, Any]:
         """Return current session state."""
@@ -174,4 +212,5 @@ class AuditSession:
             "running": self.running,
             "results": self.results,
             "error": self.error,
+            "cancelled": self.cancelled,
         }

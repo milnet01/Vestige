@@ -168,7 +168,7 @@ class TestGetImprovementQueries:
     def test_respects_max_queries_cap(self, tmp_path: Path):
         cfg = self._make_config(tmp_path, max_queries=2)
         queries = get_improvement_queries(cfg)
-        assert len(queries) <= 2
+        assert len(queries) == 2
 
     def test_disabled_returns_empty(self, tmp_path: Path):
         cfg = self._make_config(tmp_path, enabled=False)

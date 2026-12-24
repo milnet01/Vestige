@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .config import Config
-from .findings import AuditData, ChangeSummary, Finding, ResearchResult
+from .findings import AuditData, ChangeSummary, Finding, Gap, ResearchResult
 from .report import ReportBuilder
 
 log = logging.getLogger("audit")
@@ -32,6 +32,12 @@ class AuditResults:
     research_results: list[ResearchResult] = field(default_factory=list)
     tiers_run: list[int] = field(default_factory=list)
     duration: float = 0.0
+    gaps: list[Gap] = field(default_factory=list)
+
+    @property
+    def incomplete(self) -> bool:
+        """True when a check that was meant to run did not."""
+        return any(g.failed for g in self.gaps)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -42,6 +48,8 @@ class AuditResults:
             "research": [r.to_dict() for r in self.research_results],
             "tiers_run": self.tiers_run,
             "duration": round(self.duration, 1),
+            "complete": not self.incomplete,
+            "not_checked": [g.to_dict() for g in self.gaps],
         }
 
     @property
@@ -63,7 +71,7 @@ class AuditRunner:
         self.config = config
         self.verbose = verbose
         self._progress_cb = progress_callback
-        # AUDIT.md §L9 / FIXPLAN I5: None = unlimited (legacy); positive
+        # None = unlimited; a positive
         # integer = rolling retention of trend snapshot files.
         self.keep_snapshots = keep_snapshots
 
@@ -77,6 +85,12 @@ class AuditRunner:
         results = AuditResults()
         tiers = self.config.enabled_tiers
         start = time.monotonic()
+        # Gaps found while loading the config (a missing tool) are recorded by
+        # the tier that wanted it, so a re-used config starts empty.
+        self.config.gaps.clear()
+
+        def cancelled() -> bool:
+            return bool(cancel_event and cancel_event.is_set())
 
         log.info("Starting audit: %s (tiers: %s)", self.config.project_name, tiers)
         self._emit("audit_start", project=self.config.project_name, tiers=tiers)
@@ -96,15 +110,20 @@ class AuditRunner:
         # D4 (2.6.0): Tier 6 (feature coverage) is filesystem-only, no cross
         # dependencies on other tiers, so it joins the parallel group.
         parallel_tiers = [t for t in [2, 3, 4, 6] if t in tiers]
-        if parallel_tiers and not (cancel_event and cancel_event.is_set()):
+        if parallel_tiers and not cancelled():
             self._run_parallel_tiers(results, parallel_tiers, cancel_event)
 
         # Phase 3: Tier 5 needs findings from earlier tiers for research context
-        if 5 in tiers and not (cancel_event and cancel_event.is_set()):
+        if 5 in tiers and not cancelled():
             results.tiers_run.append(5)
             self._emit("tier_start", tier=5, name="Online Research")
             self._run_tier5(results)
             self._emit("tier_end", tier=5, findings_count=len(results.findings))
+
+        for tier in tiers:
+            if tier not in results.tiers_run:
+                reason = "cancelled before it ran" if cancelled() else "not a known tier"
+                self.config.add_gap(tier, "tier", reason)
 
         # Pipeline ordering:
         #   1. deduplicate    — collapse same-dedup_key entries
@@ -181,7 +200,12 @@ class AuditRunner:
         # requires seeing the suppressed findings too. See
         # ``lib/stats.py`` module docstring.
         try:
-            from .stats import load_stats, save_stats, update_stats
+            from .stats import load_stats, save_stats, unreadable_backup, update_stats
+            if unreadable_backup(self.config.root) is not None:
+                self.config.add_gap(
+                    0, "rule history",
+                    ".audit_stats.json could not be read; a copy was kept and "
+                    "counting restarted", failed=False)
             stats = load_stats(self.config.root)
             pre_filter_duration = time.monotonic() - start
             update_stats(
@@ -231,6 +255,9 @@ class AuditRunner:
             results.findings, suppressed_count = filter_suppressed(results.findings, suppressed)
             log.info("Suppressed %d findings (%d active)", suppressed_count, len(results.findings))
 
+        if cancelled():
+            self.config.add_gap(0, "run", "cancelled by the user")
+        results.gaps = list(self.config.gaps)
         results.duration = time.monotonic() - start
         log.info("Audit complete in %.1fs — %d findings", results.duration, len(results.findings))
         self._emit("audit_end", duration=round(results.duration, 1),
@@ -252,6 +279,7 @@ class AuditRunner:
                 tier1_summary=results.tier1_summary,
                 audit_data=results.audit_data,
                 duration=results.duration,
+                complete=not results.incomplete,
             )
         except Exception as e:
             log.warning("Failed to save trend snapshot: %s", e)
@@ -298,6 +326,7 @@ class AuditRunner:
                 results.tier1_summary = build_summary
             except Exception as e:
                 log.error("Build step failed: %s", e)
+                self.config.add_gap(1, "build", f"crashed: {e!r}")
 
             # Collect cppcheck results
             try:
@@ -305,6 +334,7 @@ class AuditRunner:
                 results.findings.extend(cppcheck_findings)
             except Exception as e:
                 log.error("cppcheck step failed: %s", e)
+                self.config.add_gap(1, "cppcheck", f"crashed: {e!r}")
 
             # Collect clang-tidy results
             try:
@@ -312,6 +342,7 @@ class AuditRunner:
                 results.findings.extend(clangtidy_findings)
             except Exception as e:
                 log.error("clang-tidy step failed: %s", e)
+                self.config.add_gap(1, "clang-tidy", f"crashed: {e!r}")
 
     def _run_parallel_tiers(
         self,
@@ -369,6 +400,7 @@ class AuditRunner:
                         results.audit_data = tier_result["audit_data"]
                 except Exception as e:
                     log.error("Tier %d failed: %s", tier_num, e)
+                    self.config.add_gap(tier_num, "tier", f"crashed: {e!r}")
                 finally:
                     self._emit("tier_end", tier=tier_num, findings_count=len(results.findings))
 
@@ -376,7 +408,11 @@ class AuditRunner:
         """Run Tier 5: Online research."""
         log.info("=== Tier 5: Research ===")
         from . import tier5_research
-        results.research_results = tier5_research.run(self.config, results.findings)
+        try:
+            results.research_results = tier5_research.run(self.config, results.findings)
+        except Exception as e:
+            log.error("Tier 5 failed: %s", e)
+            self.config.add_gap(5, "tier", f"crashed: {e!r}")
 
     def build_report(self, results: AuditResults, diff=None) -> str:
         """Generate the markdown report from results."""
@@ -412,4 +448,5 @@ class AuditRunner:
             diff=diff,
             trend_report=trend_report,
             baseline_comparison=baseline_comparison,
+            gaps=results.gaps,
         )

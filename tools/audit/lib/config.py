@@ -14,6 +14,8 @@ from typing import Any
 
 import yaml
 
+from .findings import Gap
+
 log = logging.getLogger("audit")
 
 
@@ -71,12 +73,7 @@ _DEFAULTS_BUILD: dict[str, Any] = {
     # `.github/workflows/ci.yml`. Override via audit_config.yaml's
     # `build.test_timeout`.
     "test_timeout": 1800,
-    "sanitizer": {
-        "enabled": False,
-        "configure_cmd": None,
-        "build_cmd": None,
-        "test_cmd": None,
-    },
+    "build_timeout": 300,
 }
 
 _DEFAULTS_STATIC_ANALYSIS: dict[str, Any] = {
@@ -134,8 +131,9 @@ _DEFAULTS_STATIC_ANALYSIS: dict[str, Any] = {
         #     / graphics values (matrix strides, common ratios,
         #     dimension counts). Apply in new code and during natural
         #     edits; don't force a codebase-wide rewrite.
-        # Every other modernize-*, bugprone-*, performance-*, and
-        # readability-* check stays active.
+        # Every other modernize-*, bugprone-* and performance-* check stays
+        # active. No readability-* check is enabled here, so the
+        # readability exclusions only matter if a project adds readability-*.
         "checks": (
             "bugprone-*,performance-*,modernize-*,"
             "-modernize-use-trailing-return-type,"
@@ -290,7 +288,6 @@ _DEFAULTS_TIER6: dict[str, Any] = {
 _DEFAULTS_REPORT: dict[str, Any] = {
     "output_path": "docs/archive/audits/AUTOMATED_AUDIT_REPORT.md",
     "max_findings_per_category": 100,
-    "include_json_blocks": True,
     "include_token_estimate": True,
 }
 
@@ -316,6 +313,13 @@ class Config:
     """Resolved audit configuration."""
     raw: dict[str, Any] = field(default_factory=dict)
     root: Path = field(default_factory=lambda: Path("."))
+    gaps: list[Gap] = field(default_factory=list)
+
+    def add_gap(self, tier: int, check: str, reason: str, failed: bool = True) -> None:
+        """Record something this run did not check (see ``Gap``)."""
+        gap = Gap(tier, check, reason, failed)
+        if gap not in self.gaps:
+            self.gaps.append(gap)
 
     # Convenience accessors
     def get(self, *keys: str, default: Any = None) -> Any:
@@ -366,6 +370,10 @@ class Config:
                                      default="docs/archive/audits/AUTOMATED_AUDIT_REPORT.md")
 
 
+class ConfigError(Exception):
+    """The config file cannot be used; the reason is in the message."""
+
+
 def load_config(path: str | Path | None, project_root: str | Path | None = None) -> Config:
     """Load YAML config, merge with defaults, resolve paths."""
     # A deep copy: tool detection below writes into the nested tables.
@@ -375,9 +383,20 @@ def load_config(path: str | Path | None, project_root: str | Path | None = None)
         config_path = Path(path)
         if not config_path.exists():
             log.error("Config file not found: %s", config_path)
-            raise SystemExit(1)
-        with open(config_path, "r") as f:
-            user_raw = yaml.safe_load(f) or {}
+            raise ConfigError(f"Config file not found: {config_path}")
+        try:
+            with open(config_path, "r", encoding="utf-8") as f:
+                user_raw = yaml.safe_load(f)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+            log.error("Cannot read config %s: %s", config_path, e)
+            raise ConfigError(f"Cannot read config {config_path}: {e}") from e
+        if user_raw is None:
+            user_raw = {}
+        if not isinstance(user_raw, dict):
+            message = (f"Config {config_path} must be a set of keys and values, "
+                       f"not a {type(user_raw).__name__}")
+            log.error(message)
+            raise ConfigError(message)
         raw = _deep_merge(raw, user_raw)
 
     # Resolve project root
@@ -410,6 +429,7 @@ def _detect_tools(raw: dict) -> None:
         else:
             log.warning("cppcheck not found — Tier 1 cppcheck will be skipped")
             cpp["enabled"] = False
+            cpp["missing"] = True
 
     # clang-tidy
     ct = sa.get("clang_tidy", {})
@@ -420,6 +440,7 @@ def _detect_tools(raw: dict) -> None:
         else:
             log.warning("clang-tidy not found — Tier 1 clang-tidy will be skipped")
             ct["enabled"] = False
+            ct["missing"] = True
 
 
 def apply_pattern_preset(raw: dict, preset: str, language: str) -> None:

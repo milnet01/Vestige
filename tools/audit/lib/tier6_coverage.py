@@ -129,13 +129,11 @@ def _count_coverage_for_subsystem(
             if any(test_path.name.startswith(p) for p in keyword_prefixes):
                 matched = True
         if not matched:
-            # Read only the head of the file — includes are at the top.
-            # 4KB is enough for the longest reasonable include block.
             try:
-                head = test_path.read_text(errors="replace")[:4096]
+                content = test_path.read_text(errors="replace")
             except OSError:
                 continue
-            if include_re.search(head):
+            if include_re.search(content):
                 matched = True
         if matched:
             count += 1

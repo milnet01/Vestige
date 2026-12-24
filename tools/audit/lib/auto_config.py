@@ -5,12 +5,16 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import re
 from pathlib import Path
 
 import yaml
+
+from .config import DEFAULTS
+from .utils import is_build_artifact
 
 log = logging.getLogger("audit")
 
@@ -120,8 +124,8 @@ def _get_language_defaults(lang: str) -> dict:
                     "enabled": True,
                     # See lib/config.py for per-exclusion rationale.
                     # Short version: project style rules override the
-                    # blanket checks for 8 specific cases; every
-                    # other check stays active.
+                    # blanket checks for 8 specific cases; every other
+                    # modernize/bugprone/performance check stays active.
                     "checks": (
                         "bugprone-*,performance-*,modernize-*,"
                         "-modernize-use-trailing-return-type,"
@@ -319,7 +323,7 @@ def _cpp_patterns() -> dict:
              "file_glob": "*.cpp", "severity": "high",
              "description": "Loading untrusted code — verify sandbox (CWE-502)",
              "skip_comments": True},
-            # AUDIT 2026-04-19 §detector-8: json::parse(file) with no nearby
+            # json::parse(file) with no nearby
             # file_size / MAX_* cap is unbounded — an adversarial JSON blob
             # drives multi-GB allocation. Fold into loadJsonWithSizeCap.
             # Exclude the helper itself and sites that already hand off to
@@ -332,10 +336,10 @@ def _cpp_patterns() -> dict:
              "file_glob": "*.cpp", "severity": "medium",
              "description": "json::parse(identifier) — verify file-size cap "
                             "via Vestige::JsonSizeCap or equivalent "
-                            "(AUDIT H4/M17-M26, CWE-400)",
+                            "(CWE-400)",
              "exclude_pattern": "JsonSizeCap|loadJsonWithSizeCap|file_size",
              "skip_comments": True},
-            # AUDIT 2026-04-19 §detector-16: shader / text-asset load via
+            # Shader / text-asset load via
             # `stream << rdbuf()` with no size cap. Mirrors the gltf/obj
             # loader pattern; 10GB GLSL file would otherwise be slurped
             # into memory.
@@ -343,7 +347,7 @@ def _cpp_patterns() -> dict:
              "pattern": "<<\\s*\\w+File\\.rdbuf\\s*\\(\\s*\\)",
              "file_glob": "*.cpp", "severity": "medium",
              "description": "Stream read via rdbuf() — add file-size cap "
-                            "(AUDIT M26, CWE-400). Use Vestige::JsonSizeCap::"
+                            "(CWE-400). Use Vestige::JsonSizeCap::"
                             "loadTextFileWithSizeCap.",
              "exclude_pattern": "JsonSizeCap|loadTextFileWithSizeCap",
              "skip_comments": True},
@@ -395,7 +399,7 @@ def _cpp_patterns() -> dict:
         "performance": [
             {"name": "std_endl", "pattern": "std::endl", "file_glob": "*.cpp,*.h",
              "severity": "low", "description": "std::endl flushes stream — use '\\n'"},
-            # AUDIT 2026-04-19 §detector-19: shader setter with a string
+            # Shader setter with a string
             # literal long enough to defeat libstdc++'s SSO (≥16 chars).
             # Each call heap-allocates a std::string temporary — hundreds
             # of allocs per frame when called inside the render loop. The
@@ -405,10 +409,9 @@ def _cpp_patterns() -> dict:
                         "\\s*\\(\\s*\"[A-Za-z_][A-Za-z0-9_\\[\\]\\.]{15,}\"",
              "file_glob": "*.cpp", "severity": "low",
              "description": "Long uniform name literal defeats SSO — use "
-                            "string_view overload or pre-cache as const char* "
-                            "(AUDIT H6/H7/M31/M32)",
+                            "string_view overload or pre-cache as const char*",
              "skip_comments": True},
-            # AUDIT 2026-04-19 §detector-20: `"..." + std::to_string(i)` or
+            # `"..." + std::to_string(i)` or
             # `std::to_string(i) + "..."` inside a function-body `for` loop
             # allocates a new temporary std::string each iteration. Ofttimes
             # the right fix is a pre-cached `names[i]` array.
@@ -416,7 +419,7 @@ def _cpp_patterns() -> dict:
              "pattern": "\"[^\"]*\"\\s*\\+\\s*std::to_string\\s*\\(",
              "file_glob": "*.cpp", "severity": "low",
              "description": "String + std::to_string — check caller for hot-path "
-                            "loop; pre-cache names array if so (AUDIT H7, M31, M32)",
+                            "loop; pre-cache names array if so",
              "skip_comments": True},
             {"name": "shared_ptr", "pattern": "std::shared_ptr", "file_glob": "*.cpp,*.h",
              "severity": "low", "description": "shared_ptr — verify unique_ptr not sufficient"},
@@ -444,7 +447,7 @@ def _cpp_patterns() -> dict:
             {"name": "empty_catch", "pattern": "catch\\s*\\([^)]*\\)\\s*\\{\\s*\\}",
              "file_glob": "*.cpp,*.h", "severity": "medium",
              "description": "Empty catch block — silently swallowed error (CWE-390)"},
-            # AUDIT 2026-04-19 §detector-1: EventBus subscribe with [this]
+            # EventBus subscribe with [this]
             # capture. The subscription outlives a destroyed subscriber
             # unless the dtor calls unsubscribe on the same bus. Any hit
             # here is a prompt to check the class dtor manually.
@@ -453,17 +456,16 @@ def _cpp_patterns() -> dict:
                         "\\s*[.>-]+\\s*subscribe\\s*<[^>]+>\\s*\\(\\s*\\[\\s*this",
              "file_glob": "*.cpp", "severity": "low",
              "description": "EventBus::subscribe captures [this] — verify "
-                            "matching unsubscribe in the class destructor "
-                            "(AUDIT M9)",
+                            "matching unsubscribe in the class destructor",
              "skip_comments": True},
-            # AUDIT 2026-04-19 §detector-15: gamepad axis read without
+            # Gamepad axis read without
             # clamping / isfinite. A bad HID or driver bug lets NaN flow
             # through rotate()/translate() and pollute the camera.
             {"name": "gamepad_axis_no_clamp",
              "pattern": "\\.axes\\s*\\[\\s*GLFW_GAMEPAD_AXIS_",
              "file_glob": "*.cpp", "severity": "low",
              "description": "Gamepad axis read — verify std::clamp + isfinite "
-                            "on the value (AUDIT M28)",
+                            "on the value",
              "exclude_pattern": "clamp|isfinite",
              "skip_comments": True},
         ],
@@ -703,8 +705,7 @@ def _detect_cmake_deps(root: Path) -> list[dict]:
     1. ``find_package(Foo X.Y)`` — version is the optional second arg.
     2. ``FetchContent_Declare(name ... GIT_TAG <version> ...)`` — the
        canonical form for source-fetched deps. We look up to the
-       closing parenthesis for a ``GIT_TAG`` line. (D5 / 2.8.0 — was
-       previously version-blank.)
+       closing parenthesis for a ``GIT_TAG`` line.
     3. ``FetchContent_Declare(name ... URL <url> ...)`` — used for
        tarball-based fetches (e.g. nlohmann/json release tarballs).
        The version is extracted from the URL path component that
@@ -721,36 +722,9 @@ def _detect_cmake_deps(root: Path) -> list[dict]:
     # deps). The names are checked against every path component below
     # `root`, so `build/`, `external/foo-src/`, `build/_deps/...` all
     # get filtered, and the folders `root` itself sits in do not count.
-    BUILD_ARTIFACT_PARTS = {
-        "build", "out", "_deps", "__pycache__",
-        ".git", ".cache", "node_modules",
-    }
-
-    def _is_in_artifact_dir(path: Path) -> bool:
-        # Path component check: skip anything whose path contains a known
-        # artifact-dir name. Also skip CMake build trees that match
-        # patterns like `build_release/`, `cmake-build-debug/`.
-        parts = path.relative_to(root).parts
-        for part in parts:
-            if part in BUILD_ARTIFACT_PARTS:
-                return True
-            if part.startswith("build_") or part.startswith("cmake-build-"):
-                return True
-            # Skip third-party source trees (FetchContent extracts into
-            # `<build>/_deps/<name>-src/` and developers sometimes vendor
-            # into `external/<name>/`). The `_deps/` check above covers
-            # FetchContent. For vendored deps under external/, the deps
-            # we care about are declared at the top-level CMakeLists.txt
-            # via FetchContent_Declare or in external/CMakeLists.txt
-            # itself — not in nested vendored CMakeLists.
-            if part == "external" and parts.index(part) < len(parts) - 2:
-                # external/foo/CMakeLists.txt → skip; external/CMakeLists.txt → keep
-                return True
-        return False
-
     deps: list[dict] = []
     for cmake_file in root.rglob("CMakeLists.txt"):
-        if _is_in_artifact_dir(cmake_file):
+        if is_build_artifact(cmake_file, root):
             continue
         try:
             content = cmake_file.read_text(errors="replace")
@@ -928,6 +902,7 @@ def detect_project(root: Path) -> dict:
             "complexity_threshold": 500,
         },
         "research": {
+            **copy.deepcopy(DEFAULTS["research"]),
             "enabled": True,
             "cache_dir": ".audit_cache",
             "cache_ttl_days": 7,
@@ -936,12 +911,12 @@ def detect_project(root: Path) -> dict:
             "custom_queries": [],
         },
         "report": {
+            **copy.deepcopy(DEFAULTS["report"]),
             "output_path": "docs/archive/audits/AUTOMATED_AUDIT_REPORT.md",
             "max_findings_per_category": 100,
-            "include_json_blocks": True,
             "include_token_estimate": True,
         },
-        "tiers": [1, 2, 3, 4, 5],
+        "tiers": list(DEFAULTS["tiers"]),
     }
 
     return config
@@ -996,7 +971,6 @@ def _detect_build_system(root: Path, language: str) -> tuple[str | None, dict]:
                 "build_cmd": bs.get("build_cmd"),
                 "warning_regex": "warning:|error:",
                 "test_cmd": bs.get("test_cmd"),
-                "sanitizer": {"enabled": False},
             }
 
     # No build system detected
@@ -1007,7 +981,6 @@ def _detect_build_system(root: Path, language: str) -> tuple[str | None, dict]:
         "build_cmd": None,
         "warning_regex": "warning:|error:",
         "test_cmd": None,
-        "sanitizer": {"enabled": False},
     }
 
 

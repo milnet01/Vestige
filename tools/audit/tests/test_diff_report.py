@@ -69,11 +69,9 @@ class TestLoadPreviousResultsValidFile:
     def test_excludes_current_stem(self, tmp_path: Path):
         """Should not load a file matching the current stem exactly."""
         data = [{"file": "a.cpp", "dedup_key": "abc"}]
-        # The stem must not match current_stem
-        (tmp_path / "OTHER_results.json").write_text(json.dumps(data))
-        result = load_previous_results(tmp_path, "OTHER")
-        # The file stem is "OTHER_results" which != "OTHER", so it should be found
-        assert result is not None
+        (tmp_path / "REPORT_2_results.json").write_text(json.dumps(data))
+        assert load_previous_results(tmp_path, "REPORT_2_results") is None
+        assert load_previous_results(tmp_path, "REPORT_3_results") == data
 
 
 class TestLoadPreviousResultsCorrupt:

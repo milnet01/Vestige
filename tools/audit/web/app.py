@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
 import re
 import sys
@@ -26,6 +27,7 @@ _GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/~^-]{1,128}$")
 AUDIT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(AUDIT_ROOT))
 
+from lib.utils import atomic_write_text, backup_once
 from web.audit_bridge import AuditSession
 
 VERSION = "2.8.1"
@@ -65,6 +67,38 @@ DEFAULT_CONFIG = str(AUDIT_ROOT / "audit_config.yaml")
 CHANGELOG_PATH = AUDIT_ROOT / "CHANGELOG.md"
 
 
+class BadRequestBody(ValueError):
+    """The request's JSON is not the shape the route expects."""
+
+
+@app.errorhandler(BadRequestBody)
+def bad_request_body(error: BadRequestBody):
+    return jsonify({"error": str(error)}), 400
+
+
+@app.errorhandler(OSError)
+def file_error(error: OSError):
+    return jsonify({"error": str(error)}), 500
+
+
+def _json_body(*string_fields: str) -> dict:
+    """The request's JSON object; each of ``string_fields`` in it is a string."""
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise BadRequestBody("the request body must be a JSON object")
+    for name in string_fields:
+        value = data.get(name)
+        if value is not None and not isinstance(value, str):
+            raise BadRequestBody(f"{name} must be a string")
+    return data
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def _allowed_roots() -> list[Path]:
     """Paths the web UI is allowed to read/write under."""
     return [Path(DEFAULT_ROOT).resolve(), AUDIT_ROOT.resolve()]
@@ -74,9 +108,7 @@ def _is_safe_path(path: Path) -> bool:
     """Return True if path resolves to a location inside an allowed root.
 
     Used to block path-traversal in GET/POST endpoints that accept a
-    user-supplied ``path`` / ``output_path`` (AUDIT.md §H1-H3). Follows
-    the same pattern as the PUT /api/config handler, which was already
-    hardened in 2.0.0 but whose sibling GET handlers were overlooked.
+    user-supplied ``path`` / ``output_path``.
     """
     try:
         resolved = path.resolve()
@@ -104,17 +136,14 @@ def api_run():
     if session.running:
         return jsonify({"error": "Audit already running"}), 409
 
-    data = request.get_json(silent=True) or {}
-    project_root = data.get("project_root", DEFAULT_ROOT)
-    config_path = data.get("config_path", DEFAULT_CONFIG)
+    data = _json_body("project_root", "config_path")
+    project_root = data.get("project_root") or DEFAULT_ROOT
+    config_path = data.get("config_path") or DEFAULT_CONFIG
     tiers = data.get("tiers", [1, 2, 3, 4, 5])
     base_ref = data.get("base_ref", "HEAD~1")
     verbose = data.get("verbose", False)
 
-    # Security (AUDIT.md §C1 / FIXPLAN C1a): validate ref-shaped values
-    # before they're passed into subprocess.run(…, shell=True). This
-    # narrows the command-injection attack surface until C1b lands the
-    # full shell=False refactor.
+    # Security: a ref is validated before it reaches git.
     if not isinstance(base_ref, str) or not _GIT_REF_RE.fullmatch(base_ref):
         return jsonify({"error": "invalid base_ref"}), 400
 
@@ -124,6 +153,11 @@ def api_run():
         return jsonify({"error": "project_root outside allowed roots"}), 403
     if not _is_safe_path(Path(config_path)):
         return jsonify({"error": "config_path outside allowed roots"}), 403
+
+    if not Path(project_root).is_dir():
+        return jsonify({"error": f"project_root is not a directory: {project_root}"}), 400
+    if not Path(config_path).is_file():
+        return jsonify({"error": f"Config not found: {config_path}"}), 400
 
     # tiers must be a list of small ints (1-5). Reject anything exotic.
     if not isinstance(tiers, list) or not all(
@@ -156,18 +190,21 @@ def api_stop():
 @app.route("/api/events")
 def api_events():
     """SSE endpoint — streams audit progress events."""
+    reader = session.subscribe()
+
     def generate():
-        while True:
-            try:
-                event = session.event_queue.get(timeout=30)
-                yield f"data: {json.dumps(event, default=str)}\n\n"
-                if event.get("type") in ("complete", "error", "cancelled"):
-                    break
-            except queue.Empty:
-                # Keepalive to prevent browser/proxy timeout
-                yield ": keepalive\n\n"
-            except GeneratorExit:
-                break
+        try:
+            while True:
+                try:
+                    event = reader.get(timeout=30)
+                    yield f"data: {json.dumps(event, default=str)}\n\n"
+                    if event.get("type") in ("complete", "error", "cancelled"):
+                        break
+                except queue.Empty:
+                    # Keepalive to prevent browser/proxy timeout
+                    yield ": keepalive\n\n"
+        finally:
+            session.unsubscribe(reader)
 
     return Response(
         generate(),
@@ -189,14 +226,14 @@ def api_status():
 @app.route("/api/init", methods=["POST"])
 def api_init():
     """Auto-generate config for a project."""
-    data = request.get_json(silent=True) or {}
-    project_root = data.get("project_root", DEFAULT_ROOT)
+    data = _json_body("project_root", "output_path")
+    project_root = data.get("project_root") or DEFAULT_ROOT
     output_path = data.get("output_path")
 
     if not output_path:
         output_path = str(Path(project_root) / "audit_config.yaml")
 
-    # Security (AUDIT.md §H3): reject writes outside allowed roots, and
+    # Security: reject writes outside allowed roots, and
     # refuse anything that isn't a .yaml/.yml file.
     out_p = Path(output_path)
     if not _is_safe_path(out_p):
@@ -213,13 +250,19 @@ def api_init():
 
     try:
         from lib.auto_config import generate_config
-        # The builder's "Save Config" lands here and regenerates the file, so
-        # keep what it replaces. Only when the text changed: saving twice
-        # must not overwrite the backup with the generated copy.
-        previous = out_p.read_text() if out_p.is_file() else None
-        generate_config(root_p, out_p)
-        if previous is not None and previous != out_p.read_text():
-            out_p.with_name(out_p.name + ".bak").write_text(previous)
+        # The builder's "Save Config" lands here and regenerates the file.
+        # Generate beside it, keep what it replaces, then swap it in.
+        draft = out_p.with_name(f".{out_p.stem}.new{out_p.suffix}")
+        try:
+            generate_config(root_p, draft)
+            if out_p.is_file() and out_p.read_bytes() != draft.read_bytes():
+                backup_once(out_p)
+            os.replace(draft, out_p)
+        except Exception:
+            backup_once(out_p)
+            raise
+        finally:
+            draft.unlink(missing_ok=True)
         return jsonify({"status": "ok", "config_path": output_path})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -231,13 +274,11 @@ def api_detect():
 
     Returns structured data for the visual config builder.
     """
-    data = request.get_json(silent=True) or {}
-    project_root = data.get("project_root", DEFAULT_ROOT)
+    data = _json_body("project_root")
+    project_root = data.get("project_root") or DEFAULT_ROOT
     root = Path(project_root)
 
-    # AUDIT H5: sibling endpoints all gate `project_root` on _is_safe_path;
-    # `/api/detect` previously did not, allowing a local (or CSRF-susceptible)
-    # caller to enumerate directories outside the allowed roots.
+    # Without this a local (or forged) caller could list directories anywhere.
     if not _is_safe_path(root):
         return jsonify({"error": "Path outside allowed roots"}), 403
 
@@ -278,7 +319,9 @@ def api_detect():
 
 
 def _configured_report_path() -> Path:
-    """The latest-report path the audit writes, taken from the config's report_path."""
+    """The latest-report path of the last run, else the default config's."""
+    if session.report_path is not None:
+        return session.report_path
     from lib.config import load_config
     return load_config(DEFAULT_CONFIG, DEFAULT_ROOT).report_path
 
@@ -289,7 +332,7 @@ def api_report():
     report_path = _configured_report_path()
 
     # Allow override via query param, but only inside allowed roots
-    # (AUDIT.md §H1): previously no check → arbitrary file read.
+    # (without the check this reads any file).
     custom = request.args.get("path")
     if custom:
         report_path = Path(custom)
@@ -304,7 +347,7 @@ def api_report():
     if not report_path.exists():
         return jsonify({"error": "Report not generated yet"}), 404
 
-    return Response(report_path.read_text(), mimetype="text/plain")
+    return Response(_read(report_path), mimetype="text/plain")
 
 
 @app.route("/api/config")
@@ -313,22 +356,20 @@ def api_config():
     config_path = request.args.get("path", DEFAULT_CONFIG)
     path = Path(config_path)
 
-    # Security (AUDIT.md §H2): the PUT sibling was hardened in 2.0.0;
-    # the GET wasn't. Apply the same allowed-roots check.
+    # Security: the same allowed-roots check as PUT.
     if not _is_safe_path(path):
         return jsonify({"error": "path outside allowed roots"}), 403
     path = path.resolve()
 
-    # AUDIT M27: the PUT sibling restricts to .yaml/.yml — mirror here so a
-    # safe-path-rooted read doesn't hand out arbitrary source files (e.g.
-    # SECURITY.md, .cpp) when the attacker controls the `path` query string.
+    # YAML only, as PUT: the caller controls `path`, and source files under
+    # the root must not be served.
     if path.suffix not in (".yaml", ".yml"):
         return jsonify({"error": "Only YAML files can be read"}), 400
 
     if not path.exists():
         return jsonify({"error": f"Config not found: {config_path}"}), 404
 
-    return Response(path.read_text(), mimetype="text/plain")
+    return Response(_read(path), mimetype="text/plain")
 
 
 @app.route("/api/config", methods=["PUT"])
@@ -336,12 +377,12 @@ def api_config_save():
     """Save updated YAML config."""
     import yaml
 
-    data = request.get_json(silent=True) or {}
-    config_path = Path(data.get("path", DEFAULT_CONFIG))
-    content = data.get("content", "")
+    data = _json_body("path", "content")
+    config_path = Path(data.get("path") or DEFAULT_CONFIG)
+    content = data.get("content") or ""
 
     # Security: restrict writes to project root or audit tool directory.
-    # Shared helper across all file-path endpoints (AUDIT.md §H1-H3).
+    # Shared helper across all file-path endpoints.
     if not _is_safe_path(config_path):
         return jsonify({"error": "Path outside project directory"}), 403
     config_path = config_path.resolve()
@@ -356,12 +397,8 @@ def api_config_save():
     except yaml.YAMLError as e:
         return jsonify({"error": f"Invalid YAML: {e}"}), 400
 
-    # Backup before overwriting
-    if config_path.exists():
-        backup = config_path.with_suffix(".yaml.bak")
-        backup.write_text(config_path.read_text())
-
-    config_path.write_text(content)
+    backup_once(config_path)
+    atomic_write_text(config_path, content)
     return jsonify({"status": "saved"})
 
 
@@ -396,7 +433,7 @@ def api_report_file(filename: str):
         return jsonify({"error": "Access denied"}), 403
     if not path.exists():
         return jsonify({"error": "Not found"}), 404
-    return Response(path.read_text(), mimetype="text/plain")
+    return Response(_read(path), mimetype="text/plain")
 
 
 @app.route("/api/version")
@@ -404,7 +441,7 @@ def api_version():
     """Return version and changelog."""
     changelog = ""
     if CHANGELOG_PATH.exists():
-        changelog = CHANGELOG_PATH.read_text()
+        changelog = _read(CHANGELOG_PATH)
     return jsonify({"version": VERSION, "changelog": changelog})
 
 

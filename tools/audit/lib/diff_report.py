@@ -34,17 +34,10 @@ class ReportDiff:
         }
 
 
-def load_previous_results(
-    report_dir: Path,
-    current_stem: str,
-) -> list[dict] | None:
-    """Find the most recent ``*_results.json`` sidecar, excluding the current one.
-
-    Returns the parsed findings list or ``None`` if no previous results exist.
-    """
+def find_previous_sidecar(report_dir: Path, current_stem: str) -> Path | None:
+    """The newest ``*_results.json`` sidecar, excluding the current one."""
     if not report_dir.is_dir():
         return None
-
     candidates = sorted(
         (
             p
@@ -54,12 +47,24 @@ def load_previous_results(
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
+    return candidates[0] if candidates else None
 
-    if not candidates:
+
+def load_previous_results(
+    report_dir: Path,
+    current_stem: str,
+    sidecar: Path | None = None,
+) -> list[dict] | None:
+    """Read the previous findings from ``sidecar``, or from the one
+    :func:`find_previous_sidecar` picks.
+
+    Returns the parsed findings list or ``None`` if no previous results exist.
+    """
+    latest = sidecar or find_previous_sidecar(report_dir, current_stem)
+    if latest is None:
         log.info("No previous results sidecar found in %s", report_dir)
         return None
 
-    latest = candidates[0]
     log.info("Loading previous results from %s", latest)
     try:
         data = json.loads(latest.read_text())

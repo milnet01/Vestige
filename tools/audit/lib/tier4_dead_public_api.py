@@ -76,14 +76,11 @@ _FREE_FUNC_DECL_RE = re.compile(
     re.MULTILINE,
 )
 
-# Names that look like identifiers but are too noisy to grep for. Many
-# of these are virtual-method names ubiquitous across the codebase; if
-# they really were dead, the broader ``unused_functions`` deadcode pass
-# would catch them anyway.
+# Names never reported: entry points, C++ keywords, and container-style names
+# that are declared and called through so many types that a name-only search
+# cannot tell them apart. Nothing else checks them for dead code.
 _NAME_BLOCKLIST: frozenset[str] = frozenset({
-    "init", "run", "stop", "start", "step", "tick", "main",
-    "begin", "end", "size", "data", "empty", "clear",
-    "reset", "update", "render", "draw", "load", "save",
+    "main", "begin", "end", "size", "data", "empty", "clear",
     "set", "get", "has", "is", "to_string", "operator",
     # C++ keywords / operators that can otherwise leak through.
     "true", "false", "nullptr",

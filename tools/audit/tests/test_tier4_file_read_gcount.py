@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
+from lib import tier4_file_read_gcount
 from lib.config import Config, DEFAULTS, _deep_merge
 from lib.tier4_file_read_gcount import (
     FileReadGcountResult,
@@ -198,7 +199,7 @@ class TestAnalyzeFileReadGcount:
         # stream read and must not be flagged.
         _write(tmp_path, "text.cpp",
                "void load(const std::filesystem::path& p) {\n"
-               "    auto text = p.read_text();\n"
+               "    auto text = cache.read(std::filesystem::absolute(p));\n"
                "    parse(text);\n"
                "}\n")
         config = _make_config(tmp_path)
@@ -206,30 +207,19 @@ class TestAnalyzeFileReadGcount:
         assert len(result.findings) == 0
         assert len(findings) == 0
 
-    def test_auto_config_not_flagged(self, tmp_path: Path):
-        # FP corner case: the audit tool's own rule-source file contains
-        # description strings that match .read(. It's in _EXEMPT_BASENAMES
-        # so must not be flagged even when present in the scan root.
-        _write(tmp_path, "auto_config.py",
-               '# A rule description: "flag stream.read(buf, N) without gcount"\n'
-               'RULES = {"pattern": r".read\\s*\\("}\n')
-        # Also drop a real violation elsewhere to prove the scanner ran.
-        _write(tmp_path, "real.cpp",
-               "void load(std::ifstream& f) {\n"
-               "    char buf[256];\n"
-               "    f.read(buf, 256);\n"
-               "}\n")
-        config = _make_config(
-            tmp_path,
-            # Widen extensions to include .py so the scanner *could* hit
-            # auto_config.py if it weren't exempt.
-        )
-        # Manually widen source_extensions for this test.
-        config.raw["project"]["source_extensions"] = [".cpp", ".h", ".py"]
-        result, findings = analyze_file_read_gcount(config)
-        # Only the real.cpp hit — auto_config.py is exempt.
-        assert all("auto_config" not in f["file"] for f in result.findings)
-        assert any("real.cpp" in f["file"] for f in result.findings)
+    def test_auto_config_not_flagged(self, tmp_path: Path, monkeypatch):
+        # A file named in the exempt set is skipped. The scanner reads only
+        # C++, so the set is given a C++ name it would otherwise flag.
+        monkeypatch.setattr(tier4_file_read_gcount, "_EXEMPT_BASENAMES",
+                            frozenset({"rules.cpp"}))
+        code = ("void load(std::ifstream& f) {\n"
+                "    char buf[256];\n"
+                "    f.read(buf, 256);\n"
+                "}\n")
+        _write(tmp_path, "rules.cpp", code)
+        _write(tmp_path, "real.cpp", code)
+        result, _ = analyze_file_read_gcount(_make_config(tmp_path))
+        assert [f["file"] for f in result.findings] == ["real.cpp"]
 
     def test_disabled_returns_empty(self, tmp_path: Path):
         _write(tmp_path, "loader.cpp",

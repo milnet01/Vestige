@@ -182,7 +182,7 @@ def _resolve_include(include_path: str, graph: dict[str, list[str]]) -> str | No
         return include_path
     # Try matching the suffix (e.g., "renderer/shader.h" matches "engine/renderer/shader.h")
     for key in graph:
-        if key.endswith(include_path) or key.endswith("/" + include_path):
+        if key.endswith("/" + include_path):
             return key
     return None
 

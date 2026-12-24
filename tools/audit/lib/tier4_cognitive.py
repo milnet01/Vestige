@@ -266,27 +266,23 @@ def _compute_cognitive_brace(
             )
 
         # --- Track braces for nesting depth ---
-        # Determine if this line opens a control structure brace
+        # Determine if this line opens a control structure brace. An else-if
+        # body nests like an else body: only its keyword is scored flat.
         has_control = bool(
             nesting_matches
             or is_else_if
             or is_else
         )
-        # Filter: only count 'if' in nesting_matches when not else-if
-        effective_control = has_control and not (
-            nesting_matches == ['if'] and is_else_if
-        )
-
         open_braces = code.count('{')
         close_braces = code.count('}')
 
         for _ in range(open_braces):
             # First opening brace on a line with a control keyword is a
             # control brace — it increments the nesting level
-            if effective_control:
+            if has_control:
                 brace_stack.append(True)
                 control_nesting += 1
-                effective_control = False  # only first brace per line
+                has_control = False  # only first brace per line
             else:
                 brace_stack.append(False)
             brace_depth += 1

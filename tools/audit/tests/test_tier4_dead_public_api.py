@@ -84,14 +84,15 @@ class TestExtractSymbols:
 
     def test_skips_blocklisted_names(self, tmp_path: Path):
         p = _write(tmp_path, "x.h",
-                   "void run();\n"
+                   "void clear();\n"
+                   "void empty();\n"
                    "void init();\n"
                    "void doActualThing();\n")
         syms = _extract_symbols_from_header(p, "x.h")
         names = [s["name"] for s in syms]
-        assert "run" not in names
-        assert "init" not in names
-        assert "doActualThing" in names
+        # Nothing else checks a name on the list, so only container-style
+        # names are on it; init and its like are reported.
+        assert names == ["init", "doActualThing"]
 
     def test_skips_short_names(self, tmp_path: Path):
         p = _write(tmp_path, "x.h",

@@ -137,6 +137,7 @@ id_ed25519
 # (see tools/audit/lib/stats.py). Not committed; each developer's
 # copy reflects their own audit runs + verify/suppress actions.
 .audit_stats.json
+.audit_stats.json.unreadable-*
 
 # Formula Workbench fit history — per-user, per-machine record of
 # exported fits (see tools/formula_workbench/fit_history.h). Feeds

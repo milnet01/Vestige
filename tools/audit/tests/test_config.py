@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from lib.config import Config, DEFAULTS, _deep_merge, _detect_tools, load_config
+from lib.config import ConfigError, Config, DEFAULTS, _deep_merge, _detect_tools, load_config
 
 
 # ---------------------------------------------------------------------------
@@ -73,8 +73,8 @@ class TestLoadConfigYAML:
         # source_dirs should still be default
         assert cfg.source_dirs == ["src/"]
 
-    def test_missing_yaml_raises_system_exit(self, tmp_path: Path):
-        with pytest.raises(SystemExit):
+    def test_missing_yaml_raises_config_error(self, tmp_path: Path):
+        with pytest.raises(ConfigError):
             load_config(str(tmp_path / "nonexistent.yaml"))
 
     def test_project_root_override(self, tmp_path: Path):
