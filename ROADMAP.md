@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1720 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1729 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -23577,6 +23577,283 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — only guard.
   Lanes: tests, tools, audit.
+
+- 📋 [3D_E-1721] **Motion matching tests use a file each, and the timing check runs apart from the push check.**
+  Part 1. Each clip-event test writes its own file.
+  Where: tests/test_motion_matching_system.cpp ClipEventFileTest::loadChanged
+  What: shared vestige_clip_events.glb; tests/CMakeLists.txt requires vestigeTestStamp()
+  Fix: put vestigeTestStamp() in the file name
+  Done when: two concurrent processes use different paths
+  Part 2. The motion search timing check is run with the other timing checks.
+  Where: tests/CMakeLists.txt VESTIGE_PERF_TESTS; MotionMatchingBenchmark.TheSearchHoldsItsBudget_1420
+  What: a timing assert sits in the push gate; its comment argues the median is load-safe
+  Fix: add MotionMatchingBenchmark.* to VESTIGE_PERF_TESTS (keeps it in nightly and launch runs)
+  Done when: ctest -LE perf no longer runs it
+  Review ref: F155, F141 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** A push can be refused at random, because tests share a file or the computer is busy.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 2 — flaky test can block a push.
+  Lanes: tests, motion matching.
+
+- 📋 [3D_E-1722] **Tests of events, cameras, captions and pressure plates fail when those break.**
+  Part 1. The nested-publish test fails if the event bus applies queued subscribers before the outermost publish ends.
+  Where: tests/test_event_bus.cpp NestedPublishDoesNotPrematurelyDrain_Pe4; engine/core/event_bus.h DispatchScope
+  What: the nested event is a different type, so an early drain is never observed
+  Fix: after the inner publish, publish the subscribed type again while still nested (guard recursion)
+  Done when: the test fails when DispatchScope drains on every exit and passes without it
+  Part 2. The nested-camera removal test starts with a working active camera.
+  Where: tests/test_scene.cpp RemoveDescendantCameraEntityNullsActiveCamera_S1
+  What: the nested camera is never registered, so the assert holds before anything is removed
+  Fix: attach with createEntity + reparentEntity (or registerEntityRecursive) and ASSERT the camera is active first
+  Done when: the test fails when unregisterEntityRecursive skips children
+  Part 3. Turning subtitles on and off is proven to reach the caption system.
+  Where: tests/test_settings.cpp SettingsApply.SubtitleForwardsEnabledFlag
+  What: default values equal expected ones
+  Fix: run true and false and assert calls
+  Done when: the test fails when setSubtitlesEnabled is not called
+  Part 4. The pressure-plate crash and disabled tests reach the code they name.
+  Where: tests/test_pressure_plate.cpp UpdateWithoutPhysicsWorld / UpdateDisabled / SetPhysicsWorldToNull
+  What: all three stop at the throttle
+  Fix: call update(1.0f); for disabled use PlateScene with a box
+  Done when: tests fail when the null guard or the enabled check is removed
+  Part 5. The clone test starts from an activated plate.
+  Where: tests/test_pressure_plate.cpp CloneDoesNotCopyRuntimeState
+  What: compares defaults with defaults
+  Fix: press the source with a box, assert active, then clone
+  Done when: the test fails when clone copies m_activated
+  Review ref: F17, F34, F174, F325, F326 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Event order, nested cameras, the captions switch and pressure plates could break unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only nested-drain guard.
+  Lanes: tests, event bus, scene, settings accessibility.
+
+- 📋 [3D_E-1723] **Tests of bloom, light through skin, light units and bounce light check the shipped shaders.**
+  Part 1. The shipped bloom combine step is compared with its CPU reference.
+  Where: tests/test_bloom_downsample_karis.cpp; assets/shaders/bloom_downsample.frag.glsl main()
+  What: only the CPU header is tested; no production code calls it
+  Fix: run the real first downsample on a centre-bright input and compare with combineBloomKarisGroups
+  Done when: the test fails with equal group weights in the shader
+  Part 2. The subsurface parity test detects a changed or missing distortion term.
+  Where: tests/test_subsurface_parity.cpp BackScatterMatchesCpuAcrossViewAndThickness; scene.frag.glsl sssBackScatter
+  What: L parallel to N hides SSS_DISTORTION
+  Fix: add cases with L at an angle to N
+  Done when: the test fails when "+ N * SSS_DISTORTION" is removed from the shader
+  Part 3. The light-unit test also covers the PBR lighting lines.
+  Where: tests/test_sun_scale_parity.cpp; assets/shaders/scene.frag.glsl calc*LightPBR
+  What: lines using "radiance" are never checked
+  Fix: also match radiance lines, or run the PBR functions and check brightness
+  Done when: the test fails when "/ PI" is removed from the PBR baseLighting line
+  Part 4. The grass shadow test fails if the flux output is never written.
+  Where: tests/test_grass_shadow_parity.cpp CasterWritesTheRsmFluxAttachment
+  What: checks names, not the write
+  Fix: assert the fluxOut assignment in comment-stripped source, or run the shader
+  Done when: the test fails when the fluxOut assignment is deleted
+  Part 5. The cascade flux test proves the right layer is attached.
+  Where: tests/test_gi_probe_gpu.cpp CascadedShadowFboCompleteWithFlux; CascadedShadowMap::beginCascade
+  What: completeness holds without re-attaching
+  Fix: use beginCascade(1) and query object and layer of GL_COLOR_ATTACHMENT0
+  Done when: the test fails when beginCascade stops attaching flux
+  Review ref: F47, F48, F49, F50, F243 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Lighting could change on screen while the tests still pass.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — shader step unguarded.
+  Lanes: tests, renderer bloom, renderer materials, renderer lighting.
+
+- 📋 [3D_E-1724] **Tests of batching, motion blur data and views run the code the renderer uses.**
+  Part 1. The batching tests exercise the grouping the renderer really uses.
+  Where: tests/test_instanced_rendering.cpp; engine/renderer/renderer.cpp buildInstanceBatches
+  What: a hand-kept mirror is tested; the scene draw threshold is untested
+  Fix: make both paths share one grouping function (or test the live one through Renderer)
+  Done when: the test fails when the live skinned/morph bypass or mirrored key is removed
+  Part 2. Motion-vector tests run the real shaders, and the CPU copy matches them.
+  Where: tests/test_motion_vectors_mrt.cpp; engine/renderer/motion_vector_math.h computeDisocclusionVMask
+  What: CPU-only tests of a test-only header that has already drifted on nPrev
+  Fix: add the nPrev guard; run the real shaders on the same inputs and compare
+  Done when: the test fails with the sky test inverted in motion_vectors.frag.glsl, and with zero nPrev unguarded
+  Part 3. A view override is proven to change what is drawn.
+  Where: tests/test_renderer_view_override.cpp; renderer.cpp "m_lastView = hasOverrides ? ..."
+  What: source scan only; its "no test can build a Renderer" comment is untrue
+  Fix: render with a view override unlike the camera and read pixels back
+  Done when: the test fails when m_lastView is always the camera view
+  Part 4. An off-centre point is proven to land on the right side of the screen.
+  Where: tests/test_ui_world_projection.cpp PointDirectlyAheadIsCentred
+  What: centre is symmetric
+  Fix: project an up-right point and assert the pixel
+  Done when: the test fails without the Y flip or with X mirrored
+  Part 5. The yaw test fails if yaw is ignored.
+  Where: tests/test_equirect_preview_pitch.cpp YawTurnsThePanorama
+  What: 45 degrees stays in the same column
+  Fix: use 90 degrees and expect column 4
+  Done when: the test fails with the yaw block removed from equirect_preview.frag.glsl
+  Review ref: F67, F68, F69, F194, F224 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Objects could be drawn wrongly while the tests still pass.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — test-only copy.
+  Lanes: tests, renderer instancing, renderer taa, renderer probes.
+
+- 📋 [3D_E-1725] **Tests of sky, water, reflections and fog prove the graphics card did the work.**
+  Part 1. The GPU sky tests fail when the GPU conversion did not run.
+  Where: tests/test_equirect_to_cubemap.cpp
+  What: fallback hides failure, including the clamp test
+  Fix: assert no "GPU sky conversion failed" warning was logged (the "on the GPU" line is not proof)
+  Done when: the tests fail when buildCubemapOnGpu returns 0
+  Part 2. The water test proves the caller depth mask is restored both ways.
+  Where: tests/test_water_renderer_gl_state.cpp RenderLeavesTheCallersDepthMask
+  What: only the value render itself sets is tried
+  Fix: also render with GL_TRUE and expect GL_TRUE
+  Done when: the test fails when the restore line is deleted
+  Part 3. Each captured cube face is checked for orientation.
+  Where: tests/test_ibl_face_pass.cpp EveryFaceIsCoveredAndLooksAlongItsAxis
+  What: average direction ignores roll and flip
+  Fix: check an off-centre texel per face
+  Done when: the test fails when the +X up vector is flipped
+  Part 4. The negative-exponent fog test uses an off-axis view.
+  Where: tests/test_fog.cpp SunInscatterNegativeExponentTreatedAsZero
+  What: pow(1, x) is 1
+  Fix: use the 60 degree view and expect 1.0
+  Done when: the test fails without the max()
+  Review ref: F225, F226, F227, F260 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Sky, water or reflections could go wrong unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only GPU conversion tests.
+  Lanes: tests, renderer sky, renderer water, renderer ibl.
+
+- 📋 [3D_E-1726] **Physics tests prove that bodies move, turn and stay joined as asked.**
+  Part 1. The kinematic tests require physics steps to happen at high frame rates.
+  Where: tests/test_rigid_body.cpp KinematicTrack / driveKinematic
+  What: no assertion that any frame stepped
+  Fix: count stepped frames and assert the expected number
+  Done when: the 200 FPS tests fail when update() discards banked time
+  Part 2. Force and impulse are each proven to move a dynamic body.
+  Where: tests/test_rigid_body.cpp ForceOnlyAffectsDynamic
+  What: impulse alone clears the threshold
+  Fix: use separate bodies for force and impulse (force moves about 0.28 m in one step)
+  Done when: the test fails when RigidBody::addForce is empty
+  Part 3. A strong constraint is proven to hold while a weak one breaks.
+  Where: tests/test_physics_constraint.cpp BreakableConstraint
+  What: no case with a large non-zero break force
+  Fix: add a very large break force that must stay enabled
+  Done when: the test fails when any non-zero break force disables the constraint
+  Part 4. The body-rotation test fails if the rotation is rebuilt from Euler angles.
+  Where: tests/test_rigid_body.cpp (Ph9 matrix override test)
+  What: the chosen rotation round-trips exactly
+  Fix: use a compound rotation near Y = 90 with X and Z turns; confirm red against a round-trip version
+  Done when: the test fails when the override is built from Euler angles
+  Review ref: F88, F89, F90, F91 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Pushes, turns and breakable joints could stop working unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — no other accumulation test.
+  Lanes: tests, physics.
+
+- 📋 [3D_E-1727] **Tests of curves, tweens and matched walking fail when the motion is wrong.**
+  Part 1. The spline test checks a curved point between control points.
+  Where: tests/test_catmull_rom_spline.cpp
+  What: knots, two-point midpoint and continuity only
+  Fix: assert a hand-computed point, e.g. evaluate(0.5) on the three-point curve
+  Done when: the test fails with straight-line interpolation
+  Part 2. The quaternion tween test tells slerp from straight blending.
+  Where: tests/test_tween.cpp QuatUsesSlerp
+  What: midpoint sample and loose tolerance
+  Fix: sample t=0.25 and require 22.5 degrees tightly
+  Done when: the test fails with nlerp
+  Part 3. A test fails if finished tweens are never removed.
+  Where: tests/test_tween.cpp RemovesFinishedTweens; TweenManager::update
+  What: the public count hides finished tweens
+  Fix: add a stored-count accessor and assert it
+  Done when: the test fails when the erase in update() is deleted
+  Part 4. A same-clip transition is proven to seek the animator.
+  Where: tests/test_motion_matching.cpp TransitionSeeksAnimatorToMatchedTime_C177
+  What: animator already stands at the match
+  Fix: match a time far from the animator on the same clip and assert it moved
+  Done when: the test fails when transitionTo skips the seek if the clip is unchanged
+  Part 5. BruteForceMatchesKDTree compares the tree walk with the scan.
+  Where: tests/test_motion_matching.cpp KDTreeTest.BruteForceMatchesKDTree
+  What: too few frames to build a tree search
+  Fix: use at least MIN_FRAMES_FOR_TREE frames
+  Done when: the test fails with a broken tree walk
+  Part 6. Playback past the last plain frame is proven to stay off the mirrored frames.
+  Where: tests/test_motion_matching.cpp FrameAdvanceStaysOnItsMirrorSide_C464; MotionDatabase::frameAt
+  What: the time wraps, so the bound is never hit
+  Fix: call frameAt past the end for both sides and check the side
+  Done when: the test fails when frameAt has no upper bound
+  Part 7. Under a turning parent the figure is proven to move and face the right way.
+  Where: tests/test_motion_matching_system.cpp ItWalksUnderAnyParent
+  What: getGroundSpeed() is not entity movement
+  Fix: assert world displacement and facing against wish for the turning case too
+  Done when: the test fails when the figure circles with its parent
+  Review ref: F124, F125, F126, F138, F139, F140, F156 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Characters and moving objects could move wrongly unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only shape test.
+  Lanes: tests, utils spline, animation tween, motion matching.
+
+- 📋 [3D_E-1728] **Tests of reaching limbs and turning heads use real poses.**
+  Part 1. The ankle test checks the sole matches the slope.
+  Where: tests/test_ik_solver.cpp SlopedGroundAlignsAnkle
+  What: asserts only "not identity" (roadmap 3D_E-1005 covers flipped normal, not this)
+  Fix: assert the rotated up axis equals slopeNormal
+  Done when: the test fails with -alignAngle
+  Part 2. IK is tested on a rotated chain with non-identity local rotations.
+  Where: tests/test_ik_solver.cpp makeVerticalChain/makeLookAtReq
+  What: dropping local rotations or the inverse-global conversion passes
+  Fix: add rotated-parent cases checked by forward kinematics
+  Done when: the test fails when invStartGlobal is removed
+  Part 3. An uneven limb is proven to reach its target.
+  Where: tests/test_ik_solver.cpp DifferentBoneLengths
+  What: no end-position check
+  Fix: rebuild the end position and compare with target
+  Done when: the test fails with lab and lcb swapped
+  Part 4. An out-of-reach target is proven to pull the limb toward it.
+  Where: tests/test_ik_solver.cpp UnreachableTarget
+  What: returning the input pose passes
+  Fix: assert the end lies along the direction to the target
+  Done when: the test fails when the input pose is returned
+  Part 5. The look-at limit test requires the full clamped turn.
+  Where: tests/test_ik_solver.cpp MaxAngleConstraint
+  What: upper bound only
+  Fix: EXPECT_NEAR(angle, 45 degrees)
+  Done when: the test fails when the anti-parallel branch returns the input
+  Review ref: F158, F159, F160, F161, F162 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Arms, feet and heads could miss their target unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — production two-bone path unguarded.
+  Lanes: tests, animation ik.
+
+- 📋 [3D_E-1729] **Cloth tests prove the cloth really touches what it falls on.**
+  Part 1. The cylinder test checks particles that are really at the cylinder.
+  Where: tests/test_cloth_simulator.cpp CylinderColliderPushesParticlesOut
+  What: assert is skipped for particles below the base
+  Fix: lower the base well below the fall and ASSERT_GT a checked count
+  Done when: the test fails when cylinder collision does nothing
+  Part 2. The sphere test proves the cloth is held up by the sphere.
+  Where: tests/test_cloth_simulator.cpp SphereCollisionPushesParticlesOut
+  What: only "outside the sphere" is asserted
+  Fix: also assert inner particles stay above center.y
+  Done when: the test fails when sphere collision does nothing
+  Part 3. The zero-wind test would move the cloth if strength were ignored.
+  Where: tests/test_cloth_simulator.cpp ZeroWindStrengthHasNoEffect
+  What: calm start and in-plane wind
+  Fix: blow along +Y and run past the first gust
+  Done when: the test fails when zero strength is treated as non-zero
+  Part 4. The reset-before-init test fails if the guard is removed.
+  Where: tests/test_gpu_cloth_simulator.cpp ResetBeforeInitIsNoOp
+  What: EXPECT_NO_THROW cannot see GL errors
+  Fix: drain glGetError, call reset, expect GL_NO_ERROR
+  Done when: the test fails without the m_initialized guard
+  Review ref: F273, F274, F275, F287 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  **Layman:** Cloth could fall through objects unnoticed.
+  Kind: fix.
+  Source: review-code-2026-12-23.
+  Priority: 3 — only behaviour test.
+  Lanes: tests, physics cloth, physics cloth gpu.
 
 ## 0.3.0 — An editor a builder can use
 
