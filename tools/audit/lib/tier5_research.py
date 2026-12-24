@@ -29,6 +29,7 @@ except ImportError:
         HAS_DDGS = True
     except ImportError:
         HAS_DDGS = False
+        DDGS = None
 
 # ---------------------------------------------------------------------------
 # Result quality filtering
