@@ -37,6 +37,11 @@ std::vector<uint32_t> decode(std::string_view s);
 ///         surrogates U+D800..U+DFFF) are clamped to U+FFFD.
 int encode(uint32_t codepoint, std::string& out);
 
+/// @brief @p s cut to at most @p maxBytes bytes, at the end of a codepoint. A
+///        cut inside one leaves bytes that are not UTF-8, which JSON refuses
+///        to write.
+std::string truncated(std::string s, size_t maxBytes);
+
 /// @brief True iff @p cp is in the Hebrew block (U+0590..U+05FF) or the
 ///        Hebrew Presentation Forms block (U+FB1D..U+FB4F).
 bool isHebrew(uint32_t cp);

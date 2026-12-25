@@ -5,6 +5,9 @@
 /// @brief Blackboard and VariableDef implementation.
 #include "scripting/blackboard.h"
 #include "core/logger.h"
+#include "utils/utf8.h"
+
+#include <utility>
 
 namespace Vestige
 {
@@ -18,11 +21,7 @@ constexpr size_t kBlackboardMaxStringBytes = 256;
 
 std::string clampKey(std::string s)
 {
-    if (s.size() > kBlackboardMaxStringBytes)
-    {
-        s.resize(kBlackboardMaxStringBytes);
-    }
-    return s;
+    return utf8::truncated(std::move(s), kBlackboardMaxStringBytes);
 }
 } // namespace
 

@@ -34,6 +34,7 @@
 #include "utils/mesh_recipe.h"
 #include "utils/path_sandbox.h"
 #include "utils/procedural_mesh.h"
+#include "utils/scene_component_serializers.h"
 
 #include <nlohmann/json.hpp>
 
@@ -931,6 +932,7 @@ void ensureBuiltinsRegistered()
 
         registerPhysicsAnimationSerializers(reg);
         registerFacialAnimationSerializers(reg);
+        registerSceneComponentSerializers(reg);
     });
 }
 

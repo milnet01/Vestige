@@ -7,10 +7,13 @@
 #include "core/logger.h"
 #include "utils/json_size_cap.h"
 #include "utils/path_sandbox.h"
+#include "utils/atomic_write.h"
+#include "utils/utf8.h"
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <utility>
 
 namespace Vestige
 {
@@ -27,9 +30,8 @@ std::string clampString(std::string s, size_t maxBytes)
         Logger::warning("[ScriptGraph] String exceeded " +
                         std::to_string(maxBytes) +
                         " bytes — truncated");
-        s.resize(maxBytes);
     }
-    return s;
+    return utf8::truncated(std::move(s), maxBytes);
 }
 
 } // namespace
@@ -435,24 +437,26 @@ std::optional<ScriptGraph> ScriptGraph::loadFromChosenFile(const std::string& fi
 
 bool ScriptGraph::saveToFile(const std::string& filePath) const
 {
-    std::ofstream file(filePath);
-    if (!file.is_open())
-    {
-        Logger::error("[ScriptGraph] Failed to write: " + Logger::fileNameForLog(filePath));
-        return false;
-    }
-
+    // The whole text first: a throw must not have touched the user's file.
+    std::string text;
     try
     {
-        file << toJson().dump(4);
-        Logger::info("[ScriptGraph] Saved: " + Logger::fileNameForLog(filePath));
-        return true;
+        text = toJson().dump(4);
     }
     catch (const std::exception& e)
     {
-        Logger::error("[ScriptGraph] Write error for " + Logger::fileNameForLog(filePath) + ": " + e.what());
+        Logger::error("[ScriptGraph] Not saved: " + Logger::fileNameForLog(filePath) + ": " + e.what());
         return false;
     }
+    const AtomicWrite::Status status = AtomicWrite::writeFile(filePath, text);
+    if (status != AtomicWrite::Status::Ok)
+    {
+        Logger::error("[ScriptGraph] Not saved: " + Logger::fileNameForLog(filePath) + ": "
+                      + AtomicWrite::describe(status));
+        return false;
+    }
+    Logger::info("[ScriptGraph] Saved: " + Logger::fileNameForLog(filePath));
+    return true;
 }
 
 } // namespace Vestige

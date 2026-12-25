@@ -6,6 +6,7 @@
 #include "scripting/script_value.h"
 #include "scripting/script_graph.h"
 #include "utils/json_number.h"
+#include "utils/utf8.h"
 
 #include <array>
 #include <cmath>
@@ -21,12 +22,7 @@ namespace
 /// script file (ScriptGraph::MAX_STRING_BYTES).
 std::string clampedString(const nlohmann::json& val)
 {
-    std::string s = val.get<std::string>();
-    if (s.size() > ScriptGraph::MAX_STRING_BYTES)
-    {
-        s.resize(ScriptGraph::MAX_STRING_BYTES);
-    }
-    return s;
+    return utf8::truncated(val.get<std::string>(), ScriptGraph::MAX_STRING_BYTES);
 }
 
 } // namespace

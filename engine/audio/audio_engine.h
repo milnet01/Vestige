@@ -451,7 +451,8 @@ public:
     ///        given `ticket`, playing or not. False for ticket 0.
     bool ownsPlayback(unsigned int source, std::uint64_t ticket) const;
 
-    /// @brief `ownsPlayback`, and the source is playing.
+    /// @brief `ownsPlayback`, and the source is playing or held by
+    ///        `setWorldPaused`: the playback has not ended.
     bool isOwnedPlaybackPlaying(unsigned int source, std::uint64_t ticket) const;
 
     /// @brief 3D_E-S0016 — replaces the volume of a playback the engine is
@@ -482,6 +483,13 @@ public:
     /// to play a sound. Captions are the accessibility substitute for
     /// the audio itself, not a side-effect of audio actually reaching
     /// the speakers.
+    /// @brief Holds every voice of the world while a pause menu stops it, and
+    ///        lets the same voices carry on where they were after. Music and
+    ///        menu clicks (the Music and Ui buses) play on. A world sound
+    ///        started meanwhile waits, silent, until the world runs again.
+    ///        Call every frame; only a change does anything.
+    void setWorldPaused(bool paused);
+
     using CaptionAnnouncer = std::function<void(const std::string& clipPath)>;
     void setCaptionAnnouncer(CaptionAnnouncer announcer)
     {
@@ -1066,8 +1074,15 @@ private:
         /// bus/volume mix.
         bool             componentDriven = false;
         float            audibleGain     = 1.0f;
+        /// Held by `setWorldPaused`, or started while the world was paused.
+        bool             heldByPause     = false;
     };
     std::unordered_map<unsigned int, SourceMix> m_livePlaybacks;
+    bool m_worldPaused = false;
+
+    /// @brief Starts a source `beginPlayback` prepared, or holds it when the
+    ///        world is paused and it is a sound of the world.
+    void startPlayback(unsigned int source);
     /// The engine-owned mixer, read with no lock (see `setMixerSnapshot`).
     /// `nullptr` means "no snapshot published yet" and the reader uses a
     /// function-local default-constructed `AudioMixer`.

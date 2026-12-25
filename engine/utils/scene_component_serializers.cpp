@@ -1,0 +1,592 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file scene_component_serializers.cpp
+/// @brief JSON read/write for Camera, PressurePlate and the 2D components.
+#include "utils/scene_component_serializers.h"
+
+#include "animation/sprite_animation.h"
+#include "core/logger.h"
+#include "renderer/sprite_atlas.h"
+#include "scene/camera_2d_component.h"
+#include "scene/camera_component.h"
+#include "scene/character_controller_2d_component.h"
+#include "scene/collider_2d_component.h"
+#include "scene/entity.h"
+#include "scene/pressure_plate_component.h"
+#include "scene/rigid_body_2d_component.h"
+#include "scene/sprite_component.h"
+#include "scene/tilemap_component.h"
+#include "utils/component_serializer_registry.h"
+#include "utils/json_number.h"
+#include "utils/json_string.h"
+#include "utils/path_sandbox.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <utility>
+
+namespace Vestige
+{
+
+namespace
+{
+
+using json = nlohmann::json;
+
+// A scene file can hold any number; keep each read to what the engine can use.
+constexpr float kMaxExtent = 1.0e6f;
+constexpr float kMaxSeconds = 3600.0f;
+constexpr float kMinSize = 0.001f;
+
+template <typename Vec>
+json vecJson(const Vec& v)
+{
+    json out = json::array();
+    for (int i = 0; i < Vec::length(); ++i)
+    {
+        out.push_back(v[i]);
+    }
+    return out;
+}
+
+/// @brief A vector of finite numbers, each in [-kMaxExtent, kMaxExtent];
+///        anything else keeps @a fallback.
+template <typename Vec>
+Vec vecOr(const json& v, const Vec& fallback)
+{
+    if (!v.is_array() || v.size() != static_cast<size_t>(Vec::length()))
+    {
+        return fallback;
+    }
+    Vec out;
+    for (int i = 0; i < Vec::length(); ++i)
+    {
+        float number = 0.0f;
+        if (!JsonNumber::toFloat(v[static_cast<size_t>(i)], number))
+        {
+            return fallback;
+        }
+        out[i] = std::clamp(number, -kMaxExtent, kMaxExtent);
+    }
+    return out;
+}
+
+template <typename Vec>
+Vec readVec(const json& j, const char* key, const Vec& fallback)
+{
+    const auto it = j.find(key);
+    return it == j.end() ? fallback : vecOr(*it, fallback);
+}
+
+float readClamped(const json& j, const char* key, float fallback, float low, float high)
+{
+    return std::clamp(JsonNumber::valueOr(j, key, fallback), low, high);
+}
+
+/// @brief An enum stored as its number; @a fallback when it names no value.
+template <typename E>
+E readEnum(const json& j, const char* key, E fallback, E last)
+{
+    const int value = JsonNumber::valueOr(j, key, static_cast<int>(fallback));
+    return (value >= 0 && value <= static_cast<int>(last)) ? static_cast<E>(value) : fallback;
+}
+
+/// @brief The array at @a key, or an empty one.
+const json& arrayAt(const json& j, const char* key)
+{
+    static const json kEmpty = json::array();
+    const auto it = j.find(key);
+    return (it != j.end() && it->is_array()) ? *it : kEmpty;
+}
+
+// --- Sprite atlas ---
+json writeAtlas(const std::shared_ptr<SpriteAtlas>& atlas, const Entity& owner)
+{
+    if (!atlas)
+    {
+        return "";
+    }
+    if (atlas->sourcePath().empty())
+    {
+        Logger::warning("scene: the sprite atlas of '" + owner.getName()
+                        + "' was not loaded from a file, so it cannot be saved");
+    }
+    return atlas->sourcePath();
+}
+
+/// @brief The atlas the file names. One that cannot be read comes back empty
+///        but keeps its path, so saving again does not lose the reference.
+std::shared_ptr<SpriteAtlas> readAtlas(const json& j, const Entity& owner)
+{
+    const std::string path = JsonString::valueOr(j, "atlas", "");
+    if (path.empty())
+    {
+        return nullptr;
+    }
+    if (auto inUse = SpriteAtlas::findInUse(path))
+    {
+        return inUse;
+    }
+    std::shared_ptr<SpriteAtlas> atlas;
+    if (PathSandbox::isSafeRelativeAsset(path))
+    {
+        atlas = SpriteAtlas::loadFromJson(path);
+    }
+    if (!atlas)
+    {
+        Logger::warning("Entity '" + owner.getName() + "': sprite atlas '"
+                        + Logger::fileNameForLog(path)
+                        + "' could not be loaded; it is kept for when the file is back");
+        atlas = SpriteAtlas::makeMissing(path);
+    }
+    return atlas;
+}
+
+// --- Camera ---
+json writeCamera(const CameraComponent& c)
+{
+    return {
+        {"fov", c.fov},
+        {"nearPlane", c.nearPlane},
+        {"farPlane", c.farPlane},
+        {"orthoSize", c.orthoSize},
+        {"projection", static_cast<int>(c.projectionType)}
+    };
+}
+
+void readCamera(const json& j, Entity& e)
+{
+    auto* c = e.addComponent<CameraComponent>();
+    c->fov = readClamped(j, "fov", c->fov, 1.0f, 179.0f);
+    c->nearPlane = readClamped(j, "nearPlane", c->nearPlane, kMinSize, kMaxExtent);
+    c->farPlane = readClamped(j, "farPlane", c->farPlane, c->nearPlane + kMinSize, 2.0f * kMaxExtent);
+    c->orthoSize = readClamped(j, "orthoSize", c->orthoSize, kMinSize, kMaxExtent);
+    c->projectionType = readEnum(j, "projection", c->projectionType, ProjectionType::ORTHOGRAPHIC);
+}
+
+// --- PressurePlate ---
+json writePressurePlate(const PressurePlateComponent& c)
+{
+    return {
+        {"detectionRadius", c.detectionRadius},
+        {"detectionHeight", c.detectionHeight},
+        {"queryInterval", c.queryInterval},
+        {"inverted", c.inverted}
+    };
+}
+
+void readPressurePlate(const json& j, Entity& e)
+{
+    auto* c = e.addComponent<PressurePlateComponent>();
+    c->detectionRadius = readClamped(j, "detectionRadius", c->detectionRadius, kMinSize, kMaxExtent);
+    c->detectionHeight = readClamped(j, "detectionHeight", c->detectionHeight, -kMaxExtent, kMaxExtent);
+    c->queryInterval = readClamped(j, "queryInterval", c->queryInterval, 0.0f, kMaxSeconds);
+    c->inverted = JsonNumber::valueOr(j, "inverted", c->inverted);
+}
+
+// --- Sprite ---
+json writeSpriteAnimation(const SpriteAnimation& animation)
+{
+    json clips = json::array();
+    for (const std::string& name : animation.clipNames())
+    {
+        const SpriteAnimationClip* clip = animation.findClip(name);
+        if (clip == nullptr)
+        {
+            continue;
+        }
+        json frames = json::array();
+        for (const SpriteAnimationFrame& frame : clip->frames)
+        {
+            frames.push_back({{"name", frame.name}, {"ms", frame.durationMs}});
+        }
+        clips.push_back({
+            {"name", clip->name},
+            {"direction", static_cast<int>(clip->direction)},
+            {"loop", clip->loop},
+            {"frames", std::move(frames)}
+        });
+    }
+    return {
+        {"clips", std::move(clips)},
+        {"current", animation.currentClipName()},
+        {"playing", animation.isPlaying()}
+    };
+}
+
+std::shared_ptr<SpriteAnimation> readSpriteAnimation(const json& j)
+{
+    auto animation = std::make_shared<SpriteAnimation>();
+    for (const json& entry : arrayAt(j, "clips"))
+    {
+        if (!entry.is_object())
+        {
+            continue;
+        }
+        SpriteAnimationClip clip;
+        clip.name = JsonString::valueOr(entry, "name", "");
+        clip.direction = readEnum(entry, "direction", clip.direction,
+                                  SpriteAnimationDirection::PingPong);
+        clip.loop = JsonNumber::valueOr(entry, "loop", clip.loop);
+        for (const json& frameJson : arrayAt(entry, "frames"))
+        {
+            SpriteAnimationFrame frame;
+            if (frameJson.is_object())
+            {
+                frame.name = JsonString::valueOr(frameJson, "name", "");
+                frame.durationMs = readClamped(frameJson, "ms", frame.durationMs,
+                                               1.0f, kMaxSeconds * 1000.0f);
+            }
+            clip.frames.push_back(std::move(frame));
+        }
+        animation->addClip(std::move(clip));
+    }
+    const std::string current = JsonString::valueOr(j, "current", "");
+    if (animation->findClip(current) != nullptr)
+    {
+        animation->play(current);
+        if (!JsonNumber::valueOr(j, "playing", true))
+        {
+            animation->stop();
+        }
+    }
+    return animation;
+}
+
+json writeSprite(const SpriteComponent& c)
+{
+    json out = {
+        {"atlas", writeAtlas(c.atlas, *c.getOwner())},
+        {"frame", c.frameName},
+        {"tint", vecJson(c.tint)},
+        {"pivot", vecJson(c.pivot)},
+        {"flipX", c.flipX},
+        {"flipY", c.flipY},
+        {"pixelsPerUnit", c.pixelsPerUnit},
+        {"sortingLayer", c.sortingLayer},
+        {"orderInLayer", c.orderInLayer},
+        {"sortByY", c.sortByY},
+        {"transparent", c.isTransparent}
+    };
+    if (c.animation)
+    {
+        out["animation"] = writeSpriteAnimation(*c.animation);
+    }
+    return out;
+}
+
+void readSprite(const json& j, Entity& e)
+{
+    auto* c = e.addComponent<SpriteComponent>();
+    c->atlas = readAtlas(j, e);
+    c->frameName = JsonString::valueOr(j, "frame", c->frameName);
+    c->tint = readVec(j, "tint", c->tint);
+    c->pivot = readVec(j, "pivot", c->pivot);
+    c->flipX = JsonNumber::valueOr(j, "flipX", c->flipX);
+    c->flipY = JsonNumber::valueOr(j, "flipY", c->flipY);
+    c->pixelsPerUnit = readClamped(j, "pixelsPerUnit", c->pixelsPerUnit, kMinSize, kMaxExtent);
+    c->sortingLayer = JsonNumber::valueOr(j, "sortingLayer", c->sortingLayer);
+    c->orderInLayer = JsonNumber::valueOr(j, "orderInLayer", c->orderInLayer);
+    c->sortByY = JsonNumber::valueOr(j, "sortByY", c->sortByY);
+    c->isTransparent = JsonNumber::valueOr(j, "transparent", c->isTransparent);
+    const auto animation = j.find("animation");
+    if (animation != j.end() && animation->is_object())
+    {
+        c->animation = readSpriteAnimation(*animation);
+    }
+}
+
+// --- Tilemap ---
+json writeTilemap(const TilemapComponent& c)
+{
+    json tiles = json::array();
+    for (const TilemapTileDefinition& def : c.tileDefs)
+    {
+        tiles.push_back({
+            {"frame", def.atlasFrameName},
+            {"animated", def.isAnimated},
+            {"animation", def.animationIndex}
+        });
+    }
+    json animations = json::array();
+    for (const TilemapAnimatedTile& animation : c.animations)
+    {
+        animations.push_back({
+            {"firstTile", animation.firstTileId},
+            {"frames", animation.frames},
+            {"framePeriod", animation.framePeriodSec},
+            {"pingPong", animation.pingPong}
+        });
+    }
+    json layers = json::array();
+    for (const TilemapLayer& layer : c.layers)
+    {
+        layers.push_back({
+            {"name", layer.name},
+            {"width", layer.width},
+            {"height", layer.height},
+            {"zOrder", layer.zOrder},
+            {"cells", layer.tiles}
+        });
+    }
+    return {
+        {"atlas", writeAtlas(c.atlas, *c.getOwner())},
+        {"tiles", std::move(tiles)},
+        {"animations", std::move(animations)},
+        {"tileWorldSize", c.tileWorldSize},
+        {"pixelsPerUnit", c.pixelsPerUnit},
+        {"layers", std::move(layers)},
+        {"sortingLayer", c.sortingLayer},
+        {"orderInLayer", c.orderInLayer}
+    };
+}
+
+TilemapLayer readTilemapLayer(const json& j, const Entity& owner)
+{
+    TilemapLayer layer;
+    layer.name = JsonString::valueOr(j, "name", layer.name);
+    layer.zOrder = JsonNumber::valueOr(j, "zOrder", layer.zOrder);
+
+    // The grid is never larger than the cells the file really holds, so a
+    // false width or height cannot ask for the memory.
+    const json& cells = arrayAt(j, "cells");
+    const int width = std::clamp(JsonNumber::valueOr(j, "width", 0), 0, 0x7FFF);
+    const int height = std::clamp(JsonNumber::valueOr(j, "height", 0), 0, 0x7FFF);
+    const size_t rowsHeld = width > 0 ? cells.size() / static_cast<size_t>(width) : 0;
+    const int rows = static_cast<int>(std::min(rowsHeld, static_cast<size_t>(height)));
+    if (static_cast<size_t>(width) * static_cast<size_t>(height) != cells.size())
+    {
+        Logger::warning("Entity '" + owner.getName() + "': tilemap layer '" + layer.name
+                        + "' does not hold the number of cells its size needs; "
+                        + std::to_string(rows) + " rows are read");
+    }
+    layer.resize(width, rows);
+    for (size_t i = 0; i < layer.tiles.size(); ++i)
+    {
+        TileId id = kEmptyTile;
+        if (JsonNumber::toInt(cells[i], id))
+        {
+            layer.tiles[i] = id;
+        }
+    }
+    return layer;
+}
+
+void readTilemap(const json& j, Entity& e)
+{
+    auto* c = e.addComponent<TilemapComponent>();
+    c->atlas = readAtlas(j, e);
+    // Tiles are numbered by their place, so an entry of the wrong type still
+    // takes one.
+    for (const json& tile : arrayAt(j, "tiles"))
+    {
+        TilemapTileDefinition def;
+        if (tile.is_object())
+        {
+            def.atlasFrameName = JsonString::valueOr(tile, "frame", "");
+            def.isAnimated = JsonNumber::valueOr(tile, "animated", def.isAnimated);
+            def.animationIndex = JsonNumber::valueOr(tile, "animation", def.animationIndex);
+        }
+        c->tileDefs.push_back(std::move(def));
+    }
+    for (const json& entry : arrayAt(j, "animations"))
+    {
+        TilemapAnimatedTile animation;
+        if (entry.is_object())
+        {
+            animation.firstTileId = JsonNumber::valueOr(entry, "firstTile", animation.firstTileId);
+            for (const json& frame : arrayAt(entry, "frames"))
+            {
+                animation.frames.push_back(frame.is_string() ? frame.get<std::string>()
+                                                             : std::string());
+            }
+            animation.framePeriodSec = readClamped(entry, "framePeriod",
+                                                   animation.framePeriodSec, kMinSize, kMaxSeconds);
+            animation.pingPong = JsonNumber::valueOr(entry, "pingPong", animation.pingPong);
+        }
+        c->animations.push_back(std::move(animation));
+    }
+    c->tileWorldSize = readClamped(j, "tileWorldSize", c->tileWorldSize, kMinSize, kMaxExtent);
+    c->pixelsPerUnit = readClamped(j, "pixelsPerUnit", c->pixelsPerUnit, kMinSize, kMaxExtent);
+    for (const json& layer : arrayAt(j, "layers"))
+    {
+        if (layer.is_object())
+        {
+            c->layers.push_back(readTilemapLayer(layer, e));
+        }
+    }
+    c->sortingLayer = JsonNumber::valueOr(j, "sortingLayer", c->sortingLayer);
+    c->orderInLayer = JsonNumber::valueOr(j, "orderInLayer", c->orderInLayer);
+}
+
+// --- RigidBody2D ---
+json writeRigidBody2D(const RigidBody2DComponent& c)
+{
+    return {
+        {"type", static_cast<int>(c.type)},
+        {"mass", c.mass},
+        {"friction", c.friction},
+        {"restitution", c.restitution},
+        {"linearDamping", c.linearDamping},
+        {"angularDamping", c.angularDamping},
+        {"gravityScale", c.gravityScale},
+        {"fixedRotation", c.fixedRotation},
+        {"categoryBits", c.categoryBits},
+        {"maskBits", c.maskBits}
+    };
+}
+
+void readRigidBody2D(const json& j, Entity& e)
+{
+    auto* c = e.addComponent<RigidBody2DComponent>();
+    c->type = readEnum(j, "type", c->type, BodyType2D::Dynamic);
+    c->mass = readClamped(j, "mass", c->mass, kMinSize, kMaxExtent);
+    c->friction = readClamped(j, "friction", c->friction, 0.0f, 10.0f);
+    c->restitution = readClamped(j, "restitution", c->restitution, 0.0f, 1.0f);
+    c->linearDamping = readClamped(j, "linearDamping", c->linearDamping, 0.0f, 1000.0f);
+    c->angularDamping = readClamped(j, "angularDamping", c->angularDamping, 0.0f, 1000.0f);
+    c->gravityScale = readClamped(j, "gravityScale", c->gravityScale, -1000.0f, 1000.0f);
+    c->fixedRotation = JsonNumber::valueOr(j, "fixedRotation", c->fixedRotation);
+    c->categoryBits = JsonNumber::valueOr(j, "categoryBits", c->categoryBits);
+    c->maskBits = JsonNumber::valueOr(j, "maskBits", c->maskBits);
+}
+
+// --- Collider2D ---
+json writeCollider2D(const Collider2DComponent& c)
+{
+    json vertices = json::array();
+    for (const glm::vec2& vertex : c.vertices)
+    {
+        vertices.push_back(vecJson(vertex));
+    }
+    return {
+        {"shape", static_cast<int>(c.shape)},
+        {"halfExtents", vecJson(c.halfExtents)},
+        {"radius", c.radius},
+        {"height", c.height},
+        {"vertices", std::move(vertices)},
+        {"sensor", c.isSensor},
+        {"zThickness", c.zThickness},
+        {"zOffset", c.zOffset}
+    };
+}
+
+void readCollider2D(const json& j, Entity& e)
+{
+    auto* c = e.addComponent<Collider2DComponent>();
+    c->shape = readEnum(j, "shape", c->shape, ColliderShape2D::EdgeChain);
+    c->halfExtents = glm::max(readVec(j, "halfExtents", c->halfExtents), glm::vec2(kMinSize));
+    c->radius = readClamped(j, "radius", c->radius, kMinSize, kMaxExtent);
+    c->height = readClamped(j, "height", c->height, kMinSize, kMaxExtent);
+    for (const json& vertex : arrayAt(j, "vertices"))
+    {
+        c->vertices.push_back(vecOr(vertex, glm::vec2(0.0f)));
+    }
+    c->isSensor = JsonNumber::valueOr(j, "sensor", c->isSensor);
+    c->zThickness = readClamped(j, "zThickness", c->zThickness, kMinSize, kMaxExtent);
+    c->zOffset = readClamped(j, "zOffset", c->zOffset, -kMaxExtent, kMaxExtent);
+}
+
+// --- Camera2D ---
+json writeCamera2D(const Camera2DComponent& c)
+{
+    return {
+        {"orthoHalfHeight", c.orthoHalfHeight},
+        {"zDistance", c.cameraZDistance},
+        {"followOffset", vecJson(c.followOffset)},
+        {"deadzoneHalfSize", vecJson(c.deadzoneHalfSize)},
+        {"smoothTime", c.smoothTimeSec},
+        {"maxSpeed", c.maxSpeed},
+        {"clampToBounds", c.clampToBounds},
+        {"worldBounds", vecJson(c.worldBounds)}
+    };
+}
+
+void readCamera2D(const json& j, Entity& e)
+{
+    auto* c = e.addComponent<Camera2DComponent>();
+    c->orthoHalfHeight = readClamped(j, "orthoHalfHeight", c->orthoHalfHeight, kMinSize, kMaxExtent);
+    c->cameraZDistance = readClamped(j, "zDistance", c->cameraZDistance, -kMaxExtent, kMaxExtent);
+    c->followOffset = readVec(j, "followOffset", c->followOffset);
+    c->deadzoneHalfSize = glm::max(readVec(j, "deadzoneHalfSize", c->deadzoneHalfSize),
+                                   glm::vec2(0.0f));
+    c->smoothTimeSec = readClamped(j, "smoothTime", c->smoothTimeSec, 0.0f, kMaxSeconds);
+    c->maxSpeed = readClamped(j, "maxSpeed", c->maxSpeed, 0.0f, kMaxExtent);
+    c->clampToBounds = JsonNumber::valueOr(j, "clampToBounds", c->clampToBounds);
+    const glm::vec4 bounds = readVec(j, "worldBounds", c->worldBounds);
+    // Clamping to a box whose minimum is over its maximum is undefined.
+    if (bounds.x <= bounds.z && bounds.y <= bounds.w)
+    {
+        c->worldBounds = bounds;
+    }
+}
+
+// --- CharacterController2D ---
+json writeCharacterController2D(const CharacterController2DComponent& c)
+{
+    return {
+        {"maxSpeed", c.maxSpeed},
+        {"acceleration", c.acceleration},
+        {"airAcceleration", c.airAcceleration},
+        {"groundFriction", c.groundFriction},
+        {"jumpVelocity", c.jumpVelocity},
+        {"variableJumpCut", c.variableJumpCut},
+        {"coyoteTime", c.coyoteTimeSec},
+        {"jumpBuffer", c.jumpBufferSec},
+        {"wallSlideMaxSpeed", c.wallSlideMaxSpeed}
+    };
+}
+
+void readCharacterController2D(const json& j, Entity& e)
+{
+    auto* c = e.addComponent<CharacterController2DComponent>();
+    const auto read = [&j](const char* key, float& value, float high)
+    {
+        value = readClamped(j, key, value, 0.0f, high);
+    };
+    read("maxSpeed", c->maxSpeed, kMaxExtent);
+    read("acceleration", c->acceleration, kMaxExtent);
+    read("airAcceleration", c->airAcceleration, kMaxExtent);
+    read("groundFriction", c->groundFriction, kMaxExtent);
+    read("jumpVelocity", c->jumpVelocity, kMaxExtent);
+    read("variableJumpCut", c->variableJumpCut, 1.0f);
+    read("coyoteTime", c->coyoteTimeSec, kMaxSeconds);
+    read("jumpBuffer", c->jumpBufferSec, kMaxSeconds);
+    read("wallSlideMaxSpeed", c->wallSlideMaxSpeed, kMaxExtent);
+}
+
+template <typename T>
+void add(ComponentSerializerRegistry& registry, const char* name,
+         json (*write)(const T&), void (*read)(const json&, Entity&))
+{
+    registry.registerEntry({
+        name,
+        [write](const Entity& e, const ResourceManager&) -> json
+        {
+            const T* c = e.getComponent<T>();
+            return c ? write(*c) : json();
+        },
+        [read](const json& j, Entity& e, ResourceManager&) { read(j, e); }
+    });
+}
+
+} // namespace
+
+void registerSceneComponentSerializers(ComponentSerializerRegistry& registry)
+{
+    add<CameraComponent>(registry, "Camera", writeCamera, readCamera);
+    add<PressurePlateComponent>(registry, "PressurePlate", writePressurePlate, readPressurePlate);
+    add<SpriteComponent>(registry, "Sprite", writeSprite, readSprite);
+    add<TilemapComponent>(registry, "Tilemap", writeTilemap, readTilemap);
+    add<RigidBody2DComponent>(registry, "RigidBody2D", writeRigidBody2D, readRigidBody2D);
+    add<Collider2DComponent>(registry, "Collider2D", writeCollider2D, readCollider2D);
+    add<Camera2DComponent>(registry, "Camera2D", writeCamera2D, readCamera2D);
+    add<CharacterController2DComponent>(registry, "CharacterController2D",
+                                        writeCharacterController2D, readCharacterController2D);
+}
+
+} // namespace Vestige

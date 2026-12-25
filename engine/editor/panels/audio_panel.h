@@ -16,6 +16,7 @@
 
 #include <glm/glm.hpp>
 
+#include <any>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -27,6 +28,7 @@ class AmbientSystem;
 class AudioEngine;
 class AudioSourceComponent;
 class AudioSystem;
+class CommandHistory;
 class Entity;
 class ReverbSystem;
 class Scene;
@@ -143,6 +145,11 @@ public:
     {
         return m_engineDuckingParams ? *m_engineDuckingParams : m_duckingParams;
     }
+
+    /// @brief The history every change to the scene is recorded in, so it can
+    ///        be undone and counts as unsaved. Without one (tests) changes are
+    ///        still made, but not recorded.
+    void setCommandHistory(CommandHistory* history) { m_history = history; }
 
     // -- Reverb zones (scene-backed ReverbZoneComponent, AX2 R4) ---
     //
@@ -265,9 +272,27 @@ public:
 private:
     void drawMixerTab();
     void drawSourcesTab(Scene* scene, AudioSystem* audioSystem);
+    /// @brief Records an entity this panel just added as one step.
+    void recordCreated(Scene& scene, const Entity& entity);
+
+    /// @brief Deletes an entity as one step. False when the scene has none.
+    bool removeEntity(Scene& scene, std::uint32_t entityId);
+
+    /// @brief Draws the widgets that edit one entity's name and component, and
+    ///        records what they change: one step per drag or typed value.
+    template <typename Comp, typename DrawFn>
+    void editEntity(Scene& scene, Entity& entity, Comp& component,
+                    const char* description, DrawFn&& drawWidgets);
+
     void drawZonesTab(Scene* scene);
     void drawDebugTab(AudioSystem* audioSystem);
     void drawSpectrumViewer(AudioSystem* audioSystem);  ///< AX12
+
+    CommandHistory* m_history = nullptr;
+    /// The value from before the edit a held widget is making, and whose it
+    /// is. ImGui holds one widget at a time, so one is enough.
+    std::any      m_heldBefore;
+    std::uint32_t m_heldEntity = 0;
 
     bool m_open = false;
 

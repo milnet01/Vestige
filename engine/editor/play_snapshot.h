@@ -9,12 +9,15 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 namespace Vestige
 {
 
 class ResourceManager;
 class Scene;
+class SpriteAtlas;
 
 /// @brief Copies every entity of a scene, with its id, and puts the copy back.
 ///
@@ -48,6 +51,8 @@ private:
     uint32_t m_rootId = 0;
     nlohmann::json m_entities;
     uint32_t m_activeCameraEntityId = 0;
+    /// Emptying the scene would unload these; the copy names them by path only.
+    std::vector<std::shared_ptr<SpriteAtlas>> m_atlases;
 };
 
 } // namespace Vestige

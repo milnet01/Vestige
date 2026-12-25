@@ -148,6 +148,7 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
     m_inspectorPanel.setCommandHistory(&m_commandHistory);
     m_hierarchyPanel.setCommandHistory(&m_commandHistory);
     m_importDialog.setCommandHistory(&m_commandHistory);
+    m_audioPanel.setCommandHistory(&m_commandHistory);
 
     // Initialize welcome panel (checks the config folder for first-launch flag)
     const std::string configDir = editorConfigDir();

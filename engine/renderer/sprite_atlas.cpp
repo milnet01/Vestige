@@ -16,6 +16,18 @@
 namespace Vestige
 {
 
+namespace
+{
+
+/// The atlases loaded from a file, by path. Weak, so none is kept alive.
+std::unordered_map<std::string, std::weak_ptr<SpriteAtlas>>& loadedAtlases()
+{
+    static std::unordered_map<std::string, std::weak_ptr<SpriteAtlas>> s_atlases;
+    return s_atlases;
+}
+
+} // namespace
+
 std::shared_ptr<SpriteAtlas> SpriteAtlas::loadFromJson(const std::string& jsonPath)
 try
 {
@@ -154,6 +166,7 @@ try
 
     Logger::info("[SpriteAtlas] Loaded " + std::to_string(atlas->m_frames.size()) +
                  " frames from " + jsonPath);
+    loadedAtlases()[jsonPath] = atlas;
     return atlas;
 }
 catch (const nlohmann::json::exception& e)
@@ -162,6 +175,19 @@ catch (const nlohmann::json::exception& e)
     Logger::error(std::string("[SpriteAtlas] Malformed field in ") + jsonPath +
                   ": " + e.what());
     return nullptr;
+}
+
+std::shared_ptr<SpriteAtlas> SpriteAtlas::findInUse(const std::string& jsonPath)
+{
+    const auto it = loadedAtlases().find(jsonPath);
+    return it != loadedAtlases().end() ? it->second.lock() : nullptr;
+}
+
+std::shared_ptr<SpriteAtlas> SpriteAtlas::makeMissing(const std::string& jsonPath)
+{
+    auto atlas = std::make_shared<SpriteAtlas>();
+    atlas->m_sourcePath = jsonPath;
+    return atlas;
 }
 
 const SpriteAtlasFrame* SpriteAtlas::find(const std::string& name) const

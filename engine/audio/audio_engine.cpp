@@ -987,7 +987,63 @@ bool AudioEngine::ownsPlayback(unsigned int source, std::uint64_t ticket) const
 
 bool AudioEngine::isOwnedPlaybackPlaying(unsigned int source, std::uint64_t ticket) const
 {
-    return ownsPlayback(source, ticket) && isSourcePlaying(source);
+    if (!ownsPlayback(source, ticket))
+    {
+        return false;
+    }
+    // A voice the pause menu holds has not ended: its owner must not forget
+    // it or start it again.
+    const auto it = m_livePlaybacks.find(source);
+    return (it != m_livePlaybacks.end() && it->second.heldByPause) || isSourcePlaying(source);
+}
+
+namespace
+{
+
+/// Whether a pause menu stops the sounds of @a bus. The user's choice
+/// (2026-12-24): music plays on. The menu's own clicks do too.
+bool stopsWithWorld(AudioBus bus)
+{
+    return bus != AudioBus::Music && bus != AudioBus::Ui;
+}
+
+} // namespace
+
+void AudioEngine::setWorldPaused(bool paused)
+{
+    if (paused == m_worldPaused)
+    {
+        return;
+    }
+    m_worldPaused = paused;
+    if (!m_available)
+    {
+        return;
+    }
+    for (auto& [source, mix] : m_livePlaybacks)
+    {
+        if (paused && stopsWithWorld(mix.bus) && isSourcePlaying(source))
+        {
+            alSourcePause(source);
+            mix.heldByPause = true;
+        }
+        else if (!paused && mix.heldByPause)
+        {
+            alSourcePlay(source);
+            mix.heldByPause = false;
+        }
+    }
+}
+
+void AudioEngine::startPlayback(unsigned int source)
+{
+    const auto it = m_livePlaybacks.find(source);
+    if (m_worldPaused && it != m_livePlaybacks.end() && stopsWithWorld(it->second.bus))
+    {
+        it->second.heldByPause = true;
+        return;
+    }
+    alSourcePlay(source);
 }
 
 namespace
@@ -1161,7 +1217,7 @@ unsigned int AudioEngine::playSound(const std::string& filePath, const glm::vec3
     }
     placeInWorld(source, position, glm::vec3(0.0f), defaultPointAttenuation());
     recordPlacement(source, position, defaultPointAttenuation());
-    alSourcePlay(source);
+    startPlayback(source);
     return source;
 }
 
@@ -1194,7 +1250,7 @@ unsigned int AudioEngine::playSoundSpatial(const std::string& filePath,
     }
     placeInWorld(source, position, velocity, params);
     recordPlacement(source, position, params);
-    alSourcePlay(source);
+    startPlayback(source);
     return source;
 }
 
@@ -1211,7 +1267,7 @@ unsigned int AudioEngine::playSound2D(const std::string& filePath, float volume,
     }
     alSource3f(source, AL_POSITION, 0.0f, 0.0f, 0.0f);
     applyNonSpatialMode(source);  // listener-pinned, or a world-locked soundfield
-    alSourcePlay(source);
+    startPlayback(source);
     return source;
 }
 
@@ -1310,7 +1366,7 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
 
     placeInWorld(source, position, glm::vec3(0.0f), defaultPointAttenuation());
     recordPlacement(source, position, defaultPointAttenuation());
-    alSourcePlay(source);
+    startPlayback(source);
     return source;
 }
 

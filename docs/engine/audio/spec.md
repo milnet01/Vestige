@@ -263,6 +263,7 @@ class AudioSourceComponent : public Component {
 3. Ducking decay — `updateDucking(state, params, dt)` slews the global duck gain toward floor-or-1; the result is published via `AudioEngine::setDuckingSnapshot`.
 4. Mixer publish — `AudioEngine::setMixerSnapshot(&engineMixer)` (no-op when pointer unchanged; lifetime-equal-to-engine).
 5. `AudioEngine::updateGains()` — sweeps `m_livePlaybacks`, releases AL_STOPPED sources back to the pool, re-uploads composed gain for every still-playing source. Picks up Settings slider changes on the next frame.
+   `setWorldPaused(paused)`, which the engine calls each frame before the systems, holds every voice but those on the Music and Ui buses while a pause menu is up; `isOwnedPlaybackPlaying` still counts a held voice, so its owner neither forgets it nor starts it again.
 6. Caption queue tick — handled by `engine/ui/subtitle.h` consumers, fed by `CaptionAnnouncer` callbacks fired during step 2's `playSound*` calls.
 
 **`AmbientSystem::update` (separate `ISystem`, Update phase):**
@@ -373,6 +374,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady state.
 | Concern | Test file | Coverage |
 |---------|-----------|----------|
 | Mixer bus gain + clamp + `effectiveBusGain` + 3/4-arg `resolveSourceGain` + ducking + voice eviction | `tests/test_audio_mixer.cpp` (45 tests) | Public API contract |
+| Pause menu: music and clicks play on, world voices are held and resume | `tests/test_audio_pause_menu.cpp` | Real voices on OpenAL's null device |
 | Distance attenuation curves vs OpenAL spec formulas | `tests/test_audio_attenuation.cpp` (15 tests) | Parity with OpenAL native |
 | Doppler-shift pitch ratio formula | `tests/test_audio_doppler.cpp` (15 tests) | Parity with OpenAL native |
 | Material occlusion gain + low-pass blend | `tests/test_audio_occlusion.cpp` (15 tests) | Per-material + edge cases |

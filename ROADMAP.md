@@ -19719,11 +19719,13 @@ until every batch is done.
   Priority: 1 — closes the program with unsaved work.
   Lanes: editor, resource.
 
-- 📋 [3D_E-1458] **Changes made in the Audio panel count as unsaved changes and can be undone.**
+- ✅ [3D_E-1458] **Changes made in the Audio panel count as unsaved changes and can be undone.**
   Where: engine/editor/panels/audio_panel.cpp, all add, remove, rename and value edits.
   What: none records a command, so isDirty() stays false. "Remove reverb zone" deletes the entity with no undo.
   Fix: send them through CommandHistory with the create, delete and property commands.
   Done when: a test per kind of edit is dirty after it, and undo restores the scene.
+  Shipped 2026-12-25. Tests: AudioPanelUndoTest. The result of an
+  acoustics bake is 3D_E-1751.
   **Layman:** Edits in the Audio panel are not noticed, so closing the editor loses them without a warning.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20775,12 +20777,14 @@ until every batch is done.
   Priority: 1 — can leave the user with no program.
   Lanes: update, platform.
 
-- 📋 [3D_E-1539] **Saving a script graph never empties the file.**
+- ✅ [3D_E-1539] **Saving a script graph never empties the file.**
   Where: engine/scripting/script_graph.cpp saveToFile; the 256-byte text cut on load.
   What: the file is opened, and so emptied, before the graph is turned into text; a throw leaves it empty. A full disk is reported as saved. Loading can cut a letter in half, which makes the next save throw.
   Fix: make the text first, write it with AtomicWrite::writeFile and check the status; cut text only between letters.
   Done when: tests with a cut Hebrew text and a failing write keep the old file and report failure.
   2026-12-24: goes in the early repair release (user decision).
+  Shipped 2026-12-25. Tests: ScriptGraphSave, Utf8Truncated. The same
+  cut in script values and variable names is mended too.
   **Layman:** A failed save can wipe out a script you made.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21278,13 +21282,16 @@ until every batch is done.
   Priority: 3 — load times not measured.
   Lanes: editor, resource.
 
-- 📋 [3D_E-1574] **Play, Stop, save and reopen keep every 2D, camera and pressure plate component.**
+- ✅ [3D_E-1574] **Play, Stop, save and reopen keep every 2D, camera and pressure plate component.**
   Where: engine/utils/entity_serializer.cpp; editor/play_snapshot.cpp.
   What: unregistered components are dropped with only a log warning. 3D_E-1361 omits CameraComponent and PressurePlate and does not name Play/Stop: raise or merge it.
   Fix: register all eight; until then warn or refuse the restore.
   Done when: round-trip and Play/Stop tests keep all eight.
   Review ref: 22-1.
   2026-12-24: goes in the early repair release (user decision).
+  Shipped 2026-12-25. Tests: SceneComponentSerializers. A missing atlas
+  keeps its path; an atlas made in code, with no file, cannot be saved
+  and is reported. Pressure plates still do not trigger: 3D_E-1578.
   **Layman:** Pressing Play then Stop on a 2D template empties its objects, and saving loses them.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24268,11 +24275,15 @@ until every batch is done.
   Priority: 4 — The copies agree today.
   Lanes: audio, settings, scripting.
 
-- 📋 [3D_E-1746] **In the pause menu, music plays on and all other sounds pause.**
+- ✅ [3D_E-1746] **In the pause menu, music plays on and all other sounds pause.**
   Decision: user, 2026-12-24 (music only).
   What: batch 13 (3D_E-1476) stops the world while the pause menu is open, but sounds already playing run to their end while their captions freeze.
   Fix: pause every voice that is not on the Music bus when the world pauses, and resume the same voices after. Menu clicks on the UI bus still sound. An editor pause does the same.
   Done when: a test pauses with a music and a footstep voice playing: the first plays on, the second is paused and resumes from the same place.
+  Shipped 2026-12-25. Tests: PauseMenuSoundTest. The editor has no pause
+  that keeps the scene (leaving Play restores it and is silent), so
+  there was nothing to do there. The call from the frame loop has no
+  test.
   **Layman:** When you pause a game, footsteps, impacts and voices stop, then carry on where they were; the music keeps playing.
   Kind: fix.
   Source: review-code-2026-12-23.

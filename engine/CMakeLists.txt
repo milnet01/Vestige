@@ -323,6 +323,7 @@ set(ENGINE_SOURCES
     utils/entity_serializer.cpp
     utils/physics_animation_serializers.cpp
     utils/facial_animation_serializers.cpp
+    utils/scene_component_serializers.cpp
     utils/component_serializer_registry.cpp
     utils/material_library.cpp
     utils/material_json.cpp

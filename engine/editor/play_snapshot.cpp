@@ -9,6 +9,8 @@
 #include "scene/camera_component.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
+#include "scene/sprite_component.h"
+#include "scene/tilemap_component.h"
 #include "utils/entity_serializer.h"
 
 #include <exception>
@@ -50,6 +52,19 @@ bool PlaySnapshot::capture(const Scene& scene, const ResourceManager& resources)
     const CameraComponent* camera = scene.getActiveCamera();
     m_activeCameraEntityId = (camera && camera->getOwner()) ? camera->getOwner()->getId() : 0;
     m_scene = &scene;
+    scene.forEachEntity([this](const Entity& entity)
+    {
+        const auto* sprite = entity.getComponent<SpriteComponent>();
+        if (sprite && sprite->atlas)
+        {
+            m_atlases.push_back(sprite->atlas);
+        }
+        const auto* tilemap = entity.getComponent<TilemapComponent>();
+        if (tilemap && tilemap->atlas)
+        {
+            m_atlases.push_back(tilemap->atlas);
+        }
+    });
     return true;
 }
 
@@ -115,6 +130,7 @@ void PlaySnapshot::clear()
     m_entities = nlohmann::json();
     m_rootId = 0;
     m_activeCameraEntityId = 0;
+    m_atlases.clear();
 }
 
 } // namespace Vestige

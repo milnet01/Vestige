@@ -25,6 +25,21 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-25 Fixed — lost scripts, 2D objects and Audio panel edits; sounds in the pause menu
+
+- **Fixed, lost work**: a failed save no longer empties a script file, and a
+  full disk is reported. Long text is cut between letters, not inside one
+  (3D_E-1539).
+- **Fixed, lost work**: cameras, pressure plates, sprites, tilemaps and 2D
+  physics, camera and character settings are saved with the scene, and
+  Play then Stop keeps them (3D_E-1574). A sprite whose atlas file is missing
+  keeps the file's name. An atlas outside the project folder is not read when
+  a scene opens.
+- **Fixed, lost work**: changes made in the Audio panel can be undone and
+  count as unsaved (3D_E-1458).
+- **Pause menu**: music plays on. Every other sound stops and carries on from
+  the same place when the game resumes (3D_E-1746).
+
 ### 2026-12-25 Fixed — lost work, damaged scenes, pause and menus (review 2026-12-03, batch 13)
 
 - **Fixed, lost work**: a crash-recovery offer stays until it is answered

@@ -57,6 +57,14 @@ public:
     ///         `Logger::error` so failures surface in the console.
     static std::shared_ptr<SpriteAtlas> loadFromJson(const std::string& jsonPath);
 
+    /// @brief The atlas last loaded from @p jsonPath, while something still
+    ///        uses it; nullptr otherwise. Main thread only, as loadFromJson is.
+    static std::shared_ptr<SpriteAtlas> findInUse(const std::string& jsonPath);
+
+    /// @brief An atlas with no frames that keeps the path of a file that could
+    ///        not be loaded, so saving a scene does not lose the reference.
+    static std::shared_ptr<SpriteAtlas> makeMissing(const std::string& jsonPath);
+
     /// @brief Looks up a frame by name.
     /// @param name Frame name (matches the `filename` field in JSON).
     /// @return Pointer to the frame, or nullptr if not found.

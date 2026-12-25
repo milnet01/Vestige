@@ -18,6 +18,10 @@
 #include "audio/reverb_zone_component.h"
 #include "core/settings.h"
 #include "core/settings_editor.h"
+#include "editor/command_history.h"
+#include "editor/commands/component_property_command.h"
+#include "editor/commands/create_entity_command.h"
+#include "editor/commands/delete_entity_command.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "systems/ambient_system.h"
@@ -30,6 +34,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
+#include <tuple>
+#include <utility>
 
 namespace Vestige
 {
@@ -52,7 +59,123 @@ void popZoneRowId()
     ImGui::PopID();
 }
 
+// The fields of each component this panel edits. A probe's baked path is left
+// out: the bake writes it, not the user.
+auto editedFields(ReverbZoneComponent& c)
+{
+    return std::tie(c.coreRadius, c.falloffBand, c.preset, c.irPath, c.wetGain);
+}
+
+auto editedFields(AcousticProbeComponent& c)
+{
+    return std::tie(c.influenceRadius);
+}
+
+auto editedFields(AmbientZoneComponent& c)
+{
+    return std::tie(c.zone.clipPath, c.zone.coreRadius, c.zone.falloffBand, c.zone.maxVolume,
+                    c.zone.priority, c.windows, c.oneShotClips, c.oneShotVolume,
+                    c.minIntervalSeconds, c.maxIntervalSeconds);
+}
+
+auto editedFields(AudioSourceComponent& c)
+{
+    return std::tie(c.volume, c.pitch, c.minDistance, c.maxDistance);
+}
+
+template <typename... T>
+std::tuple<T...> copyOf(const std::tuple<T&...>& fields)
+{
+    return fields;
+}
+
+/// An entity's name and the edited fields of its Comp, for undo.
+template <typename Comp>
+struct EditedState
+{
+    std::string name;
+    decltype(copyOf(editedFields(std::declval<Comp&>()))) fields;
+
+    static EditedState capture(const Entity& entity, Comp& component)
+    {
+        return {entity.getName(), copyOf(editedFields(component))};
+    }
+    bool operator==(const EditedState& o) const { return name == o.name && fields == o.fields; }
+};
+
 } // namespace
+
+void AudioPanel::recordCreated(Scene& scene, const Entity& entity)
+{
+    if (m_history != nullptr)
+    {
+        m_history->execute(std::make_unique<CreateEntityCommand>(scene, entity.getId()));
+    }
+}
+
+bool AudioPanel::removeEntity(Scene& scene, std::uint32_t entityId)
+{
+    if (m_history == nullptr)
+    {
+        return scene.removeEntity(entityId);
+    }
+    if (scene.findEntityById(entityId) == nullptr)
+    {
+        return false;
+    }
+    m_history->execute(std::make_unique<DeleteEntityCommand>(scene, entityId));
+    return true;
+}
+
+template <typename Comp, typename DrawFn>
+void AudioPanel::editEntity(Scene& scene, Entity& entity, Comp& component,
+                            const char* description, DrawFn&& drawWidgets)
+{
+    using State = EditedState<Comp>;
+    const std::uint32_t id = entity.getId();
+    const State frameStart = State::capture(entity, component);
+
+    ImGui::BeginGroup();
+    drawWidgets();
+    ImGui::EndGroup();
+    const bool held = ImGui::IsItemActive();  // a widget inside the group
+
+    const State* heldBefore =
+        (m_heldEntity == id) ? std::any_cast<State>(&m_heldBefore) : nullptr;
+    const State before = (heldBefore != nullptr) ? *heldBefore : frameStart;
+    if (held)
+    {
+        m_heldBefore = before;
+        m_heldEntity = id;
+        return;
+    }
+    if (heldBefore != nullptr)
+    {
+        m_heldBefore.reset();
+        m_heldEntity = 0;
+    }
+
+    const State after = State::capture(entity, component);
+    if (m_history == nullptr || before == after)
+    {
+        return;
+    }
+    m_history->execute(std::make_unique<ComponentPropertyCommand<State>>(
+        before, after, description,
+        [&scene, id](const State& state)
+        {
+            Entity* target = scene.findEntityById(id);
+            if (target == nullptr)
+            {
+                return;
+            }
+            target->setName(state.name);
+            if (auto* comp = target->getComponent<Comp>())
+            {
+                editedFields(*comp) = state.fields;
+            }
+        }));
+}
 
 // ----- State mutators (ImGui-free, unit-testable) ----------------
 
@@ -61,12 +184,13 @@ Entity* AudioPanel::createReverbZone(Scene& scene)
     Entity* entity = scene.createEntity("Reverb Zone");
     entity->addComponent<ReverbZoneComponent>();
     m_selectedReverbZoneEntity = entity->getId();
+    recordCreated(scene, *entity);
     return entity;
 }
 
 bool AudioPanel::removeReverbZone(Scene& scene, std::uint32_t entityId)
 {
-    const bool removed = scene.removeEntity(entityId);
+    const bool removed = removeEntity(scene, entityId);
     if (removed && m_selectedReverbZoneEntity == entityId)
     {
         m_selectedReverbZoneEntity = 0;
@@ -79,12 +203,13 @@ Entity* AudioPanel::createAcousticProbe(Scene& scene)
     Entity* entity = scene.createEntity("Acoustic Probe");
     entity->addComponent<AcousticProbeComponent>();
     m_selectedAcousticProbeEntity = entity->getId();
+    recordCreated(scene, *entity);
     return entity;
 }
 
 bool AudioPanel::removeAcousticProbe(Scene& scene, std::uint32_t entityId)
 {
-    const bool removed = scene.removeEntity(entityId);
+    const bool removed = removeEntity(scene, entityId);
     if (removed && m_selectedAcousticProbeEntity == entityId)
     {
         m_selectedAcousticProbeEntity = 0;
@@ -96,6 +221,7 @@ Entity* AudioPanel::createSoundEmitter(Scene& scene)
 {
     Entity* entity = scene.createEntity("Sound Emitter");
     entity->addComponent<AudioSourceComponent>();
+    recordCreated(scene, *entity);
     return entity;
 }
 
@@ -131,12 +257,13 @@ Entity* AudioPanel::createAmbientZone(Scene& scene)
     Entity* entity = scene.createEntity("Ambient Zone");
     entity->addComponent<AmbientZoneComponent>();
     m_selectedAmbientZoneEntity = entity->getId();
+    recordCreated(scene, *entity);
     return entity;
 }
 
 bool AudioPanel::removeAmbientZone(Scene& scene, std::uint32_t entityId)
 {
-    const bool removed = scene.removeEntity(entityId);
+    const bool removed = removeEntity(scene, entityId);
     if (removed && m_selectedAmbientZoneEntity == entityId)
     {
         m_selectedAmbientZoneEntity = 0;
@@ -350,10 +477,13 @@ void AudioPanel::drawSourcesTab(Scene* scene, AudioSystem* audioSystem)
         }
 
         ImGui::Indent();
-        ImGui::SliderFloat("Volume", &src->volume, 0.0f, 1.0f, "%.2f");
-        ImGui::SliderFloat("Pitch",  &src->pitch,  0.1f, 4.0f, "%.2f");
-        ImGui::InputFloat("Min distance", &src->minDistance);
-        ImGui::InputFloat("Max distance", &src->maxDistance);
+        editEntity(*scene, entity, *src, "Change sound emitter", [src]()
+        {
+            ImGui::SliderFloat("Volume", &src->volume, 0.0f, 1.0f, "%.2f");
+            ImGui::SliderFloat("Pitch",  &src->pitch,  0.1f, 4.0f, "%.2f");
+            ImGui::InputFloat("Min distance", &src->minDistance);
+            ImGui::InputFloat("Max distance", &src->maxDistance);
+        });
         ImGui::Text("Attenuation: %s",
                     attenuationModelLabel(src->attenuationModel));
         ImGui::Unindent();
@@ -440,33 +570,36 @@ void AudioPanel::drawZonesTab(Scene* scene)
         {
             ImGui::Separator();
             pushZoneRowId("reverb", m_selectedReverbZoneEntity);
-            char nameBuf[128];
-            std::snprintf(nameBuf, sizeof(nameBuf), "%s",
-                          selected->getName().c_str());
-            if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf)))
+            editEntity(*scene, *selected, *z, "Change reverb zone", [selected, z]()
             {
-                selected->setName(nameBuf);
-            }
-            // Position is the entity transform — set it via the scene
-            // hierarchy / gizmo like any entity, not here.
-            ImGui::SliderFloat("Core radius",  &z->coreRadius,  0.1f, 100.0f, "%.1f");
-            ImGui::SliderFloat("Falloff band", &z->falloffBand, 0.0f, 100.0f, "%.1f");
-            const char* presets[] = {"Generic", "SmallRoom", "LargeHall",
-                                      "Cave", "Outdoor", "Underwater"};
-            static_assert(static_cast<int>(ReverbPreset::Underwater) + 1 == IM_ARRAYSIZE(presets),
-                          "presets must list every ReverbPreset");
-            int presetIdx = static_cast<int>(z->preset);
-            if (ImGui::Combo("Preset", &presetIdx, presets, IM_ARRAYSIZE(presets)))
-            {
-                z->preset = static_cast<ReverbPreset>(presetIdx);
-            }
-            char irBuf[256];
-            std::snprintf(irBuf, sizeof(irBuf), "%s", z->irPath.c_str());
-            if (ImGui::InputText("IR path (convolution)", irBuf, sizeof(irBuf)))
-            {
-                z->irPath = irBuf;
-            }
-            ImGui::SliderFloat("Wet gain", &z->wetGain, 0.0f, 1.0f, "%.2f");
+                char nameBuf[128];
+                std::snprintf(nameBuf, sizeof(nameBuf), "%s",
+                              selected->getName().c_str());
+                if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf)))
+                {
+                    selected->setName(nameBuf);
+                }
+                // Position is the entity transform — set it via the scene
+                // hierarchy / gizmo like any entity, not here.
+                ImGui::SliderFloat("Core radius",  &z->coreRadius,  0.1f, 100.0f, "%.1f");
+                ImGui::SliderFloat("Falloff band", &z->falloffBand, 0.0f, 100.0f, "%.1f");
+                const char* presets[] = {"Generic", "SmallRoom", "LargeHall",
+                                          "Cave", "Outdoor", "Underwater"};
+                static_assert(static_cast<int>(ReverbPreset::Underwater) + 1 == IM_ARRAYSIZE(presets),
+                              "presets must list every ReverbPreset");
+                int presetIdx = static_cast<int>(z->preset);
+                if (ImGui::Combo("Preset", &presetIdx, presets, IM_ARRAYSIZE(presets)))
+                {
+                    z->preset = static_cast<ReverbPreset>(presetIdx);
+                }
+                char irBuf[256];
+                std::snprintf(irBuf, sizeof(irBuf), "%s", z->irPath.c_str());
+                if (ImGui::InputText("IR path (convolution)", irBuf, sizeof(irBuf)))
+                {
+                    z->irPath = irBuf;
+                }
+                ImGui::SliderFloat("Wet gain", &z->wetGain, 0.0f, 1.0f, "%.2f");
+            });
             if (ImGui::Button("Remove reverb zone"))
             {
                 removeReverbZone(*scene, m_selectedReverbZoneEntity);
@@ -509,15 +642,18 @@ void AudioPanel::drawZonesTab(Scene* scene)
         {
             ImGui::Separator();
             pushZoneRowId("probe", m_selectedAcousticProbeEntity);
-            char nameBuf[128];
-            std::snprintf(nameBuf, sizeof(nameBuf), "%s", selected->getName().c_str());
-            if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf)))
+            editEntity(*scene, *selected, *probe, "Change acoustic probe", [selected, probe]()
             {
-                selected->setName(nameBuf);
-            }
-            // Position is the entity transform (gizmo), like a reverb zone.
-            ImGui::SliderFloat("Influence radius", &probe->influenceRadius,
-                               0.1f, 100.0f, "%.1f");
+                char nameBuf[128];
+                std::snprintf(nameBuf, sizeof(nameBuf), "%s", selected->getName().c_str());
+                if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf)))
+                {
+                    selected->setName(nameBuf);
+                }
+                // Position is the entity transform (gizmo), like a reverb zone.
+                ImGui::SliderFloat("Influence radius", &probe->influenceRadius,
+                                   0.1f, 100.0f, "%.1f");
+            });
             // Baked IR path is written by the bake, not hand-edited — show it.
             ImGui::Text("Baked IR: %s",
                         probe->bakedIrPath.empty() ? "(not baked)"
@@ -639,65 +775,68 @@ void AudioPanel::drawZonesTab(Scene* scene)
     }
     ImGui::Separator();
     pushZoneRowId("ambient", m_selectedAmbientZoneEntity);
-    char nameBuf[128];
-    std::snprintf(nameBuf, sizeof(nameBuf), "%s", selected->getName().c_str());
-    if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf)))
+    editEntity(*scene, *selected, *z, "Change ambient zone", [selected, z]()
     {
-        selected->setName(nameBuf);
-    }
-    // Position is the entity transform — set it via the scene hierarchy /
-    // gizmo like any entity, not here.
-    char clipBuf[256];
-    std::snprintf(clipBuf, sizeof(clipBuf), "%s", z->zone.clipPath.c_str());
-    if (ImGui::InputText("Bed clip", clipBuf, sizeof(clipBuf)))
-    {
-        z->zone.clipPath = clipBuf;
-    }
-    ImGui::SliderFloat("Core radius",  &z->zone.coreRadius,  0.1f, 100.0f, "%.1f");
-    ImGui::SliderFloat("Falloff band", &z->zone.falloffBand, 0.0f, 100.0f, "%.1f");
-    ImGui::SliderFloat("Max volume",   &z->zone.maxVolume,   0.0f, 1.0f,   "%.2f");
-    ImGui::InputInt("Priority", &z->zone.priority);
+        char nameBuf[128];
+        std::snprintf(nameBuf, sizeof(nameBuf), "%s", selected->getName().c_str());
+        if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf)))
+        {
+            selected->setName(nameBuf);
+        }
+        // Position is the entity transform — set it via the scene hierarchy /
+        // gizmo like any entity, not here.
+        char clipBuf[256];
+        std::snprintf(clipBuf, sizeof(clipBuf), "%s", z->zone.clipPath.c_str());
+        if (ImGui::InputText("Bed clip", clipBuf, sizeof(clipBuf)))
+        {
+            z->zone.clipPath = clipBuf;
+        }
+        ImGui::SliderFloat("Core radius",  &z->zone.coreRadius,  0.1f, 100.0f, "%.1f");
+        ImGui::SliderFloat("Falloff band", &z->zone.falloffBand, 0.0f, 100.0f, "%.1f");
+        ImGui::SliderFloat("Max volume",   &z->zone.maxVolume,   0.0f, 1.0f,   "%.2f");
+        ImGui::InputInt("Priority", &z->zone.priority);
 
-    ImGui::TextUnformatted("Plays at");
-    for (int n = 0; n < 4; ++n)
-    {
-        const auto bit = static_cast<std::uint8_t>(1u << static_cast<unsigned int>(n));
-        bool on = (z->windows & bit) != 0;
-        ImGui::SameLine();
-        if (ImGui::Checkbox(timeOfDayWindowLabel(static_cast<TimeOfDayWindow>(n)), &on))
+        ImGui::TextUnformatted("Plays at");
+        for (int n = 0; n < 4; ++n)
         {
-            z->windows = static_cast<std::uint8_t>(on ? (z->windows | bit)
-                                                      : (z->windows & ~bit));
+            const auto bit = static_cast<std::uint8_t>(1u << static_cast<unsigned int>(n));
+            bool on = (z->windows & bit) != 0;
+            ImGui::SameLine();
+            if (ImGui::Checkbox(timeOfDayWindowLabel(static_cast<TimeOfDayWindow>(n)), &on))
+            {
+                z->windows = static_cast<std::uint8_t>(on ? (z->windows | bit)
+                                                          : (z->windows & ~bit));
+            }
         }
-    }
 
-    ImGui::TextUnformatted("One-shots");
-    for (std::size_t i = 0; i < z->oneShotClips.size(); ++i)
-    {
-        ImGui::PushID(static_cast<int>(i));
-        char shotBuf[256];
-        std::snprintf(shotBuf, sizeof(shotBuf), "%s", z->oneShotClips[i].c_str());
-        if (ImGui::InputText("Clip", shotBuf, sizeof(shotBuf)))
+        ImGui::TextUnformatted("One-shots");
+        for (std::size_t i = 0; i < z->oneShotClips.size(); ++i)
         {
-            z->oneShotClips[i] = shotBuf;
+            ImGui::PushID(static_cast<int>(i));
+            char shotBuf[256];
+            std::snprintf(shotBuf, sizeof(shotBuf), "%s", z->oneShotClips[i].c_str());
+            if (ImGui::InputText("Clip", shotBuf, sizeof(shotBuf)))
+            {
+                z->oneShotClips[i] = shotBuf;
+            }
+            ImGui::SameLine();
+            const bool removeShot = ImGui::Button("Remove");
+            ImGui::PopID();
+            if (removeShot)
+            {
+                z->oneShotClips.erase(z->oneShotClips.begin()
+                                      + static_cast<std::ptrdiff_t>(i));
+                break;
+            }
         }
-        ImGui::SameLine();
-        const bool removeShot = ImGui::Button("Remove");
-        ImGui::PopID();
-        if (removeShot)
+        if (ImGui::Button("Add one-shot clip"))
         {
-            z->oneShotClips.erase(z->oneShotClips.begin()
-                                  + static_cast<std::ptrdiff_t>(i));
-            break;
+            z->oneShotClips.emplace_back();
         }
-    }
-    if (ImGui::Button("Add one-shot clip"))
-    {
-        z->oneShotClips.emplace_back();
-    }
-    ImGui::SliderFloat("One-shot volume", &z->oneShotVolume, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("Min interval (s)", &z->minIntervalSeconds, 0.5f, 300.0f, "%.1f");
-    ImGui::SliderFloat("Max interval (s)", &z->maxIntervalSeconds, 0.5f, 300.0f, "%.1f");
+        ImGui::SliderFloat("One-shot volume", &z->oneShotVolume, 0.0f, 1.0f, "%.2f");
+        ImGui::SliderFloat("Min interval (s)", &z->minIntervalSeconds, 0.5f, 300.0f, "%.1f");
+        ImGui::SliderFloat("Max interval (s)", &z->maxIntervalSeconds, 0.5f, 300.0f, "%.1f");
+    });
 
     if (ImGui::Button("Remove ambient zone"))
     {

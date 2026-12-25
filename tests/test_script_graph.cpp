@@ -8,10 +8,12 @@
 #include "scripting/node_type_registry.h"
 #include "scripting/core_nodes.h"
 #include "scripting/script_value.h"
+#include "scripting/blackboard.h"
 
 #include <gtest/gtest.h>
 
 #include "test_helpers.h"
+#include "utils/atomic_write.h"
 
 #include <filesystem>
 #include <fstream>
@@ -406,4 +408,65 @@ TEST(ScriptGraphLoad, RefusesAFileOverTheByteCap)
 
     std::error_code ec;
     fs::remove(path, ec);
+}
+
+namespace
+{
+
+std::string readAll(const std::filesystem::path& path)
+{
+    std::ifstream in(path);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// 255 bytes, then the two-byte letter alef: the 256-byte cap falls inside it.
+std::string textCutInsideALetter()
+{
+    return std::string(ScriptGraph::MAX_STRING_BYTES - 1, 'a') + "\xD7\x90" + "more";
+}
+
+} // namespace
+
+// 3D_E-1539: the cap cut the letter in half, and the next save threw.
+TEST(ScriptGraphSave, TextOverTheCapIsCutBetweenLettersAndSavesAgain)
+{
+    ScriptGraph graph;
+    graph.name = textCutInsideALetter();
+    const ScriptGraph loaded = ScriptGraph::fromJson(graph.toJson());
+    EXPECT_EQ(loaded.name, std::string(ScriptGraph::MAX_STRING_BYTES - 1, 'a'));
+    EXPECT_NO_THROW(loaded.toJson().dump());
+
+    const ScriptValue value =
+        ScriptValue::fromJson(ScriptValue(textCutInsideALetter()).toJson());
+    EXPECT_NO_THROW(value.toJson().dump());
+
+    nlohmann::json variables;
+    variables[textCutInsideALetter()] = ScriptValue(1.0f).toJson();
+    EXPECT_NO_THROW(Blackboard::fromJson(variables).toJson().dump());
+}
+
+// 3D_E-1539: the file was emptied before the graph was turned into text.
+TEST(ScriptGraphSave, AFailedSaveKeepsTheOldFileAndIsReported)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_graph_save_" + Testing::vestigeTestStamp() + ".vscript");
+    const Testing::ScopedTempFiles cleanup{{path.string()}};
+    ScriptGraph graph;
+    graph.name = "First";
+    ASSERT_TRUE(graph.saveToFile(path.string()));
+    const std::string before = readAll(path);
+    ASSERT_NE(before.find("First"), std::string::npos);
+
+    ScriptGraph broken;
+    broken.name = "\xD7";  // half a letter: JSON refuses it
+    EXPECT_FALSE(broken.saveToFile(path.string()));
+    EXPECT_EQ(readAll(path), before);
+
+    graph.name = "Second";
+    AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::TempWriteFailed);
+    EXPECT_FALSE(graph.saveToFile(path.string())) << "a full disk was reported as saved";
+    EXPECT_EQ(readAll(path), before);
+
+    EXPECT_TRUE(graph.saveToFile(path.string()));
+    EXPECT_NE(readAll(path).find("Second"), std::string::npos);
 }

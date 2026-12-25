@@ -184,6 +184,20 @@ bool isZeroWidthMark(uint32_t cp)
     return false;
 }
 
+std::string truncated(std::string s, size_t maxBytes)
+{
+    if (s.size() > maxBytes)
+    {
+        size_t end = maxBytes;
+        while (end > 0 && (static_cast<unsigned char>(s[end]) & 0xC0u) == 0x80u)
+        {
+            --end;
+        }
+        s.resize(end);
+    }
+    return s;
+}
+
 size_t letterEnd(std::string_view s, size_t pos)
 {
     size_t end = pos + static_cast<size_t>(decodeAt(s, pos).bytesRead);

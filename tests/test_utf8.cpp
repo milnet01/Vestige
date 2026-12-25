@@ -153,6 +153,16 @@ TEST(Utf8Letters, LetterEndTakesTheMarksWithTheLetter)
     EXPECT_EQ(utf8::letterEnd(s, 3), 4u);
 }
 
+TEST(Utf8Truncated, CutsAtTheEndOfALetter)
+{
+    const std::string s = "a\xD7\x90\xE2\x82\xAC";  // a, alef, euro sign
+    EXPECT_EQ(utf8::truncated(s, 6), s);
+    EXPECT_EQ(utf8::truncated(s, 5), "a\xD7\x90");
+    EXPECT_EQ(utf8::truncated(s, 3), "a\xD7\x90");
+    EXPECT_EQ(utf8::truncated(s, 2), "a");
+    EXPECT_EQ(utf8::truncated(s, 0), "");
+}
+
 // Script classification used by the FontStack routing + RTL detection.
 TEST(Utf8Classify, HebrewAndGreek)
 {

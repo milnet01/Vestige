@@ -1881,6 +1881,10 @@ void Engine::run()
             deltaTime,
             m_enableGameScreens && m_uiSystem ? m_uiSystem->getCurrentScreen() : GameScreen::None,
             m_physicsWorld);
+        if (AudioSystem* audio = m_systemRegistry.getSystem<AudioSystem>())
+        {
+            audio->getAudioEngine().setWorldPaused(m_worldClock.isSuspended());
+        }
 
         // Start ImGui frame early (so editor camera can read ImGui IO state)
         if (m_editor)

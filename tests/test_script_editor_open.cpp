@@ -95,7 +95,8 @@ TEST(ScriptEditorOpen, FailedSaveAsKeepsThePreviousPath)
     ASSERT_TRUE(panel.saveAs(file.string()));
 
     panel.graph().name = "door2";
-    EXPECT_FALSE(panel.saveAs((dir / "no_such_folder" / "x.vscript").string()));
+    // The script file stands where a folder is needed, so this cannot be written.
+    EXPECT_FALSE(panel.saveAs((file / "x.vscript").string()));
     EXPECT_TRUE(panel.save()) << "Save lost the previous path";
 
     ScriptEditorPanel reader;
