@@ -417,6 +417,10 @@ jobs:
           "%~dp0vestige.exe" %*
           EOF
 
+          # Lists what this release ships, so a later update can tell the
+          # user's own files apart. Last, so it lists everything above.
+          python scripts/write_release_manifest.py "$STAGE"
+
           # Use PowerShell's Compress-Archive via cmd so we get a real
           # zip with Windows-friendly path separators.
           powershell -NoProfile -Command "Compress-Archive -Path '$STAGE' -DestinationPath '${STAGE}.zip' -Force"

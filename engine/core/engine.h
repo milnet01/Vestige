@@ -66,6 +66,7 @@ class SceneEnvironmentReset;
 class PhysicsCharacterController;
 class UISystem;
 class AudioMusicPlayer;
+namespace Update { class UpdateCleanup; }
 
 /// @brief Configuration for the engine.
 struct EngineConfig
@@ -340,9 +341,10 @@ private:
     bool m_demoFlythroughMode = false;
 
     /// @brief Self-update startup step (3D_E-0729): a few seconds after the
-    ///        first frame, clean up after a Windows update, then ask the
+    ///        first frame, start cleaning up after an update, then ask the
     ///        one-time question or run the automatic check. Once per launch.
     void tickUpdateStartup(float deltaTime);
+    std::unique_ptr<Update::UpdateCleanup> m_updateCleanup;  ///< Set once started.
     float m_updateStartupTimer = 0.0f;
     bool m_updateStartupDone = false;
     static constexpr double DEMO_CAPTURE_FPS = 30.0;  ///< --demo-capture frame rate

@@ -418,7 +418,7 @@ build_and_test_msvc() {
         # with a forced 3 s limit: nothing was left running).
         VESTIGE_TEST_NO_GL=1 "${GL_WRAP[@]}" ctest --test-dir build-msvc --output-on-failure -j "$JOBS" -LE perf \
             --timeout "$MSVC_TEST_TIMEOUT" \
-            -E 'LocalizationAudit|ShaderLint|ShaderCompile|PerfGate|InputPollAudit|FpsFloor' || exit 1
+            -E 'LocalizationAudit|ShaderLint|ShaderCompile|PerfGate|InputPollAudit|FpsFloor|ReleaseManifest' || exit 1
     )
     local rc=$?
     if [[ $rc -eq 0 ]]; then record "$label" ok $((SECONDS - start)); else record "$label" fail $((SECONDS - start)); fi

@@ -95,10 +95,6 @@ std::string extractZip(const std::vector<std::uint8_t>& zip, const std::filesyst
 ///        shell). Anything but https:// is refused. Returns false on failure.
 bool openInBrowser(const std::string& url);
 
-/// @brief Windows zip only: deletes `<install>.old`, left by the swap helper,
-///        once this build has reached its first frame. No-op elsewhere.
-void cleanupAfterUpdate(InstallKind kind, const std::filesystem::path& installDir);
-
 /// @brief Removes what a failed or interrupted update left behind: the
 ///        `.vestige-update-*` temp files beside the AppImage and the
 ///        `<install>.update-*` staging folders beside a Windows install.

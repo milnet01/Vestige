@@ -160,16 +160,6 @@ TEST_F(UpdateInstallerTest, ZipEntriesCannotEscapeTheirFolder)
     EXPECT_FALSE(fs::exists(m_root / "escaped.txt"));
 }
 
-TEST_F(UpdateInstallerTest, CleanupRemovesOnlyTheOldWindowsFolder)
-{
-    const fs::path install = m_root / "vestige";
-    fs::create_directories(install.string() + ".old");
-    cleanupAfterUpdate(InstallKind::AppImage, install);
-    EXPECT_TRUE(fs::exists(install.string() + ".old"));
-    cleanupAfterUpdate(InstallKind::WindowsZip, install);
-    EXPECT_FALSE(fs::exists(install.string() + ".old"));
-}
-
 // C-693
 #ifndef _WIN32
 TEST_F(UpdateInstallerTest, AppImageTempFileIsNotAPlantedLink)

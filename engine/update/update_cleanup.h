@@ -1,0 +1,56 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file update_cleanup.h
+/// @brief What a new version does about the one it replaced: carries the
+///        user's files across, then deletes the old folder (3D_E-0729, spec
+///        §4.6).
+#pragma once
+
+#include "update/stop_signal.h"
+#include "update/update_installer.h"
+
+#include <chrono>
+#include <filesystem>
+#include <thread>
+
+namespace Vestige::Update
+{
+
+/// How long this process runs before it may delete the previous version. The
+/// update helper, in every released version, watches a new build for its first
+/// 20 seconds and needs the old folder if it has to go back.
+inline constexpr std::chrono::milliseconds UPDATE_WATCH_TIME{40'000};
+
+/// @brief Windows zip only; no-op elsewhere. Copies the user's files out of
+///        `<install>.old` and every `<install>.old-kept-<n>`, waits for
+///        @a watchTime, then deletes each folder whose files are all in the
+///        install folder. The others stay for the next start. Returns early,
+///        deleting nothing more, when @a stop is requested.
+void cleanupAfterUpdate(InstallKind kind, const std::filesystem::path& installDir,
+                        StopSignal& stop,
+                        std::chrono::milliseconds watchTime = UPDATE_WATCH_TIME);
+
+/// @brief Runs sweepStaleUpdateFiles() and cleanupAfterUpdate() on a thread of
+///        its own: they wait far longer than a job-system worker should be held.
+class UpdateCleanup
+{
+public:
+    /// @param installDir   Folder holding vestige.exe; used for a Windows zip only.
+    /// @param appimagePath The AppImage; may be empty.
+    UpdateCleanup(InstallKind kind, std::filesystem::path installDir,
+                  std::filesystem::path appimagePath,
+                  std::chrono::milliseconds watchTime = UPDATE_WATCH_TIME);
+
+    /// Stops the work where it is; the next start finishes it.
+    ~UpdateCleanup();
+
+    UpdateCleanup(const UpdateCleanup&) = delete;
+    UpdateCleanup& operator=(const UpdateCleanup&) = delete;
+
+private:
+    StopSignal m_stop;
+    std::thread m_thread;
+};
+
+}  // namespace Vestige::Update

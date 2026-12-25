@@ -363,10 +363,15 @@ while (Get-Process | Where-Object { $_.Path -eq $exe }) {
     Start-Sleep -Milliseconds 250
 }
 
-# A leftover .old from an earlier update must go first; if it cannot, stop
-# here with the working install untouched.
+# A leftover .old may hold files the user saved, so it is never deleted here:
+# it moves aside, and the new build carries those files across. If it cannot
+# move, stop here with the working install untouched.
 try {
-    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction Stop }
+    if (Test-Path -LiteralPath $old) {
+        $n = 1
+        while (Test-Path -LiteralPath "$old-kept-$n") { $n++ }
+        Rename-Item -LiteralPath $old -NewName "$leaf.old-kept-$n" -ErrorAction Stop
+    }
 } catch { Drop-Staging; Start-Vestige | Out-Null; exit 1 }
 
 $renamed = $false
@@ -380,8 +385,8 @@ try {
     # a null code is not a failure.
     if ($p.WaitForExit(20000) -and $null -ne $p.ExitCode -and $p.ExitCode -ne 0) { throw 'new build exited with an error' }
 } catch {
-    # Touch the install only if this run moved it aside.
-    if ($renamed) {
+    # Touch the install only if this run moved it aside and can put it back.
+    if ($renamed -and (Test-Path -LiteralPath $old)) {
         if (Test-Path -LiteralPath $Install) { Remove-Item -LiteralPath $Install -Recurse -Force -ErrorAction SilentlyContinue }
         Rename-Item -LiteralPath $old -NewName $leaf
     }
@@ -559,13 +564,15 @@ void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
                            const std::filesystem::path& installDir)
 {
     namespace fs = std::filesystem;
-    auto sweepBeside = [](const fs::path& folder, const std::string& prefix,
-                          const std::string& suffix, bool directories) {
+    // Names are compared as the system stores them: turning a name in another
+    // language into a narrow string can throw on Windows.
+    auto sweepBeside = [](const fs::path& folder, const fs::path::string_type& prefix,
+                          const fs::path::string_type& suffix, bool directories) {
         std::error_code ec;
         std::vector<fs::path> doomed;
         for (const auto& entry : fs::directory_iterator(folder, ec))
         {
-            const std::string name = entry.path().filename().string();
+            const fs::path::string_type name = entry.path().filename().native();
             std::error_code typeEc;
             const bool isDir = entry.is_directory(typeEc) && !entry.is_symlink(typeEc);
             if (isDir == directories && name.size() >= prefix.size() + suffix.size()
@@ -582,22 +589,15 @@ void sweepStaleUpdateFiles(const std::filesystem::path& appimagePath,
     };
     if (!appimagePath.empty() && appimagePath.has_parent_path())
     {
-        sweepBeside(appimagePath.parent_path(), ".vestige-update-", ".part", false);
+        sweepBeside(appimagePath.parent_path(), fs::path(".vestige-update-").native(),
+                    fs::path(".part").native(), false);
     }
     if (!installDir.empty() && installDir.has_parent_path() && installDir.has_filename())
     {
-        sweepBeside(installDir.parent_path(), installDir.filename().string() + ".update-", "", true);
+        fs::path prefix = installDir.filename();
+        prefix += ".update-";
+        sweepBeside(installDir.parent_path(), prefix.native(), {}, true);
     }
-}
-
-void cleanupAfterUpdate(InstallKind kind, const std::filesystem::path& installDir)
-{
-    if (kind != InstallKind::WindowsZip || installDir.empty())
-    {
-        return;
-    }
-    std::error_code ec;
-    std::filesystem::remove_all(installDir.string() + ".old", ec);
 }
 
 }  // namespace Vestige::Update

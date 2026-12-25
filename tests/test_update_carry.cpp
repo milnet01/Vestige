@@ -1,0 +1,419 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file test_update_carry.cpp
+/// @brief After a Windows update the user's own files reach the new folder and
+///        the old one stays until the update helper is done with it (3D_E-1537,
+///        3D_E-1538). Plain folders, so it runs on every platform.
+
+#include <gtest/gtest.h>
+
+#include "update/stop_signal.h"
+#include "update/update_carry.h"
+#include "update/update_cleanup.h"
+#include "utils/sha256.h"
+
+#include "test_helpers.h"
+
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <sstream>
+#include <string>
+#include <thread>
+
+namespace fs = std::filesystem;
+
+namespace Vestige::Update::Test
+{
+namespace
+{
+
+using namespace std::chrono_literals;
+
+const fs::path HEBREW_NAME = fs::u8path(u8"assets/models/דגם.glb");
+
+class UpdateCarryTest : public ::testing::Test
+{
+protected:
+    fs::path m_root;
+    fs::path m_install;  ///< The new version.
+    fs::path m_old;      ///< The version the update replaced.
+    StopSignal m_stop;
+
+    void SetUp() override
+    {
+        m_root = fs::temp_directory_path()
+               / ("vestige_update_carry_" + ::Vestige::Testing::vestigeTestStamp());
+        fs::remove_all(m_root);
+        m_install = m_root / "vestige";
+        m_old = m_root / "vestige.old";
+        write(m_install / "vestige.exe", "new program");
+        write(m_install / "assets/shaders/scene.vert", "new shader");
+        write(m_old / "vestige.exe", "old program");
+        write(m_old / "dropped.dll", "a library the new version does not use");
+        write(m_old / "assets/shaders/scene.vert", "old shader");
+        write(m_old / "assets/shaders/dropped.vert", "a shader the new version does not use");
+    }
+    void TearDown() override
+    {
+        std::error_code ec;
+        for (const auto& entry : fs::recursive_directory_iterator(m_root, ec))
+        {
+            if (!entry.is_symlink())
+            {
+                fs::permissions(entry.path(), fs::perms::owner_all, fs::perm_options::add, ec);
+            }
+        }
+        fs::remove_all(m_root, ec);
+    }
+
+    static std::string read(const fs::path& p)
+    {
+        std::ifstream in(p, std::ios::binary);
+        std::stringstream s;
+        s << in.rdbuf();
+        return s.str();
+    }
+    static void write(const fs::path& p, const std::string& text)
+    {
+        fs::create_directories(p.parent_path());
+        std::ofstream(p, std::ios::binary) << text;
+    }
+    /// Lists what the old folder holds now as shipped.
+    void writeManifest() const
+    {
+        std::string text;
+        for (const auto& entry : fs::recursive_directory_iterator(m_old))
+        {
+            if (entry.is_regular_file())
+            {
+                const std::string content = read(entry.path());
+                text += sha256Hex(content.data(), content.size()) + "  "
+                      + entry.path().lexically_relative(m_old).generic_u8string() + "\n";
+            }
+        }
+        write(m_old / RELEASE_MANIFEST_NAME, text);
+    }
+    /// The whole job, with a watch short enough for a test.
+    void finishUpdate()
+    {
+        cleanupAfterUpdate(InstallKind::WindowsZip, m_install, m_stop, 1ms);
+    }
+    static std::ptrdiff_t entriesIn(const fs::path& folder)
+    {
+        std::error_code ec;
+        return std::distance(fs::directory_iterator(folder, ec), fs::directory_iterator{});
+    }
+    static std::map<fs::path, std::string> contentsOf(const fs::path& folder)
+    {
+        std::map<fs::path, std::string> contents;
+        for (const auto& entry : fs::recursive_directory_iterator(folder))
+        {
+            if (entry.is_regular_file())
+            {
+                contents[entry.path().lexically_relative(folder)] = read(entry.path());
+            }
+        }
+        return contents;
+    }
+};
+
+// 3D_E-1537
+TEST_F(UpdateCarryTest, AddedFilesAreCarriedFromAVersionWithoutAManifest)
+{
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    write(m_old / "assets/textures/mine.png", "my texture");
+    write(m_old / HEBREW_NAME, "my model");
+
+    finishUpdate();
+
+    EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "my chair");
+    EXPECT_EQ(read(m_install / "assets/textures/mine.png"), "my texture");
+    EXPECT_EQ(read(m_install / HEBREW_NAME), "my model");
+    EXPECT_EQ(read(m_install / "vestige.exe"), "new program");
+    EXPECT_EQ(read(m_install / "assets/shaders/scene.vert"), "new shader");
+    EXPECT_FALSE(fs::exists(m_install / "dropped.dll"));
+    EXPECT_FALSE(fs::exists(m_install / "your-files-from-1"));
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+// 3D_E-1537
+TEST_F(UpdateCarryTest, AddedFilesAreCarriedFromAVersionWithAManifest)
+{
+    writeManifest();
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    write(m_old / "assets/textures/mine.png", "my texture");
+    write(m_old / HEBREW_NAME, "my model");
+
+    finishUpdate();
+
+    EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "my chair");
+    EXPECT_EQ(read(m_install / "assets/textures/mine.png"), "my texture");
+    EXPECT_EQ(read(m_install / HEBREW_NAME), "my model");
+    // Files the old version shipped are not the user's.
+    EXPECT_FALSE(fs::exists(m_install / "dropped.dll"));
+    EXPECT_FALSE(fs::exists(m_install / "assets/shaders/dropped.vert"));
+    EXPECT_FALSE(fs::exists(m_install / RELEASE_MANIFEST_NAME));
+    EXPECT_FALSE(fs::exists(m_install / "your-files-from-1"));
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+TEST_F(UpdateCarryTest, AShippedFileTheUserChangedIsKeptBesideTheNewOne)
+{
+    writeManifest();
+    write(m_old / "assets/shaders/scene.vert", "my shader");
+
+    finishUpdate();
+
+    EXPECT_EQ(read(m_install / "assets/shaders/scene.vert"), "new shader");
+    EXPECT_EQ(read(m_install / "your-files-from-1/assets/shaders/scene.vert"), "my shader");
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+TEST_F(UpdateCarryTest, ANameTheNewVersionShipsIsNotOverwritten)
+{
+    for (const char* name : {"assets/prefabs/chair.json", "assets/materials/chair.json"})
+    {
+        write(m_old / name, "my chair");
+        write(m_install / name, "shipped chair");
+    }
+    write(m_old / "assets/prefabs/same.json", "the same");
+    write(m_install / "assets/prefabs/same.json", "the same");
+
+    finishUpdate();
+
+    for (const char* name : {"assets/prefabs/chair.json", "assets/materials/chair.json"})
+    {
+        EXPECT_EQ(read(m_install / name), "shipped chair");
+        EXPECT_EQ(read(m_install / "your-files-from-1" / name), "my chair");
+    }
+    EXPECT_FALSE(fs::exists(m_install / "your-files-from-1/assets/prefabs/same.json"));
+}
+
+TEST_F(UpdateCarryTest, AFileIsKeptWhereTheNewVersionHasAFolderOfThatName)
+{
+    write(m_old / "assets/mine", "my file");
+    write(m_install / "assets/mine/shipped.txt", "shipped");
+
+    finishUpdate();
+
+    EXPECT_EQ(read(m_install / "your-files-from-1/assets/mine"), "my file");
+    EXPECT_EQ(read(m_install / "assets/mine/shipped.txt"), "shipped");
+}
+
+TEST_F(UpdateCarryTest, AFailedCopyIsReported)
+{
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    // A file where the folder for unfinished copies has to go.
+    write(m_root / "blocked", "");
+
+    const CarryPlan plan = planCarry(m_old, m_install, m_stop);
+    ASSERT_TRUE(plan.complete);
+    const CarryResult result =
+        carryUserFiles(plan, m_old, m_install, m_root / "blocked", m_stop);
+
+    EXPECT_FALSE(result.complete);
+    EXPECT_FALSE(fs::exists(m_install / "assets/prefabs/chair.json"));
+}
+
+TEST_F(UpdateCarryTest, AFileThatCannotBeCopiedKeepsTheOldFolder)
+{
+    const fs::path locked = m_old / "assets/prefabs/locked.json";
+    write(locked, "my locked prefab");
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    fs::permissions(locked, fs::perms::none);
+    if (std::ifstream(locked).good())
+    {
+        GTEST_SKIP() << "this system or user can read a file with no permissions";
+    }
+
+    finishUpdate();
+
+    EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "my chair");
+    ASSERT_TRUE(fs::exists(locked)) << "the only copy was deleted";
+
+    // The next start tries again.
+    fs::permissions(locked, fs::perms::owner_read);
+    finishUpdate();
+    EXPECT_EQ(read(m_install / "assets/prefabs/locked.json"), "my locked prefab");
+    EXPECT_FALSE(fs::exists(m_old));
+}
+
+TEST_F(UpdateCarryTest, StoppedHalfWayTheNextStartFinishesTheJob)
+{
+    writeManifest();
+    write(m_old / "assets/prefabs/a.json", "first");
+    write(m_old / "assets/prefabs/b.json", "second");
+    const auto before = contentsOf(m_old);
+
+    // One file done, one half written, then the program is killed.
+    CarryPlan plan = planCarry(m_old, m_install, m_stop);
+    ASSERT_EQ(plan.userFiles.size(), 2u);
+    plan.userFiles.resize(1);
+    ASSERT_EQ(plan.userFiles[0], fs::path("assets/prefabs/a.json"));
+    carryUserFiles(plan, m_old, m_install, m_root / "vestige.update-carry-1", m_stop);
+    write(m_root / "vestige.update-carry-1/unfinished", "sec");
+    EXPECT_EQ(contentsOf(m_old), before) << "the old folder must stay whole";
+
+    {
+        UpdateCleanup cleanup(InstallKind::WindowsZip, m_install, {}, 1ms);
+        for (int i = 0; i < 1000 && entriesIn(m_root) > 1; ++i)
+        {
+            std::this_thread::sleep_for(10ms);
+        }
+    }
+
+    EXPECT_EQ(read(m_install / "assets/prefabs/a.json"), "first");
+    EXPECT_EQ(read(m_install / "assets/prefabs/b.json"), "second");
+    EXPECT_FALSE(fs::exists(m_install / "your-files-from-1")) << "a file was carried twice";
+    EXPECT_FALSE(fs::exists(m_old));
+    EXPECT_EQ(entriesIn(m_root), 1) << "something was left beside the install";
+}
+
+TEST_F(UpdateCarryTest, AStopKeepsTheOldFolderWhole)
+{
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    const auto before = contentsOf(m_old);
+    m_stop.request();
+    finishUpdate();
+    EXPECT_EQ(contentsOf(m_old), before);
+}
+
+// 3D_E-1538: the helper watches the new version for 20 s and goes back to the
+// old folder if it fails, so that folder must still be there and whole.
+TEST_F(UpdateCarryTest, TheOldFolderStaysWholeWhileTheHelperMayGoBackToIt)
+{
+    EXPECT_GE(UPDATE_WATCH_TIME, 40s);
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    const auto before = contentsOf(m_old);
+
+    std::chrono::steady_clock::time_point stopping;
+    {
+        UpdateCleanup cleanup(InstallKind::WindowsZip, m_install, {});
+        for (int i = 0; i < 1000 && !fs::exists(m_install / "assets/prefabs/chair.json"); ++i)
+        {
+            std::this_thread::sleep_for(10ms);
+        }
+        std::this_thread::sleep_for(500ms);  // time to delete it, were it going to
+        stopping = std::chrono::steady_clock::now();
+    }
+    EXPECT_LT(std::chrono::steady_clock::now() - stopping, 5s) << "closing the program waited";
+    EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "my chair");
+    ASSERT_TRUE(fs::exists(m_old));
+    EXPECT_EQ(contentsOf(m_old), before);
+}
+
+TEST_F(UpdateCarryTest, AReadOnlyFileIsCarriedAndTheOldFolderStillDeleted)
+{
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    fs::permissions(m_old / "assets/prefabs/chair.json", fs::perms::owner_read);
+    fs::permissions(m_old / "assets/prefabs", fs::perms::owner_read | fs::perms::owner_exec);
+    finishUpdate();
+    EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "my chair");
+    EXPECT_FALSE(fs::exists(m_old));
+    EXPECT_FALSE(fs::exists(m_root / "vestige.old-done-1"));
+}
+
+TEST_F(UpdateCarryTest, FoldersTheHelperMovedAsideAreCarriedToo)
+{
+    write(m_old / "assets/prefabs/chair.json", "newer chair");
+    write(m_root / "vestige.old-kept-1/assets/prefabs/chair.json", "older chair");
+    write(m_root / "vestige.old-kept-1/assets/prefabs/lamp.json", "my lamp");
+    write(m_root / "vestige.old-photos/me.jpg", "not Vestige's");
+
+    finishUpdate();
+
+    EXPECT_EQ(read(m_install / "assets/prefabs/chair.json"), "newer chair");
+    EXPECT_EQ(read(m_install / "your-files-from-1/assets/prefabs/chair.json"), "older chair");
+    EXPECT_EQ(read(m_install / "assets/prefabs/lamp.json"), "my lamp");
+    EXPECT_FALSE(fs::exists(m_root / "vestige.old-kept-1"));
+    EXPECT_TRUE(fs::exists(m_root / "vestige.old-photos/me.jpg"));
+}
+
+TEST_F(UpdateCarryTest, ADeleteCutShortIsFinishedNotCarried)
+{
+    fs::remove_all(m_old);
+    write(m_root / "vestige.old-done-1/assets/shaders/dropped.vert", "shipped once");
+    finishUpdate();
+    EXPECT_FALSE(fs::exists(m_root / "vestige.old-done-1"));
+    EXPECT_FALSE(fs::exists(m_install / "assets/shaders/dropped.vert"));
+}
+
+TEST_F(UpdateCarryTest, OnlyAWindowsZipInstallIsTouched)
+{
+    write(m_old / "assets/prefabs/chair.json", "my chair");
+    for (const InstallKind kind : {InstallKind::None, InstallKind::AppImage, InstallKind::Tarball})
+    {
+        cleanupAfterUpdate(kind, m_install, m_stop, 1ms);
+        EXPECT_TRUE(fs::exists(m_old));
+        EXPECT_FALSE(fs::exists(m_install / "assets/prefabs/chair.json"));
+    }
+}
+
+TEST_F(UpdateCarryTest, ALinkIsNeverFollowed)
+{
+    write(m_root / "library/big.glb", "the user's own library");
+    std::error_code ec;
+    fs::create_directory_symlink(m_root / "library", m_old / "assets/linked", ec);
+    if (ec)
+    {
+        GTEST_SKIP() << "this account may not make links: " << ec.message();
+    }
+
+    const CarryPlan plan = planCarry(m_old, m_install, m_stop);
+    EXPECT_EQ(plan.links, std::vector<fs::path>{fs::path("assets/linked")});
+    for (const fs::path& file : plan.userFiles)
+    {
+        EXPECT_NE(file.filename(), "big.glb");
+    }
+    carryUserFiles(plan, m_old, m_install, m_root / "temp", m_stop);
+    EXPECT_FALSE(fs::exists(fs::symlink_status(m_install / "assets/linked")))
+        << "a link in the new folder while the helper may still delete that folder";
+
+    finishUpdate();
+    EXPECT_FALSE(fs::exists(m_old));
+    EXPECT_EQ(read(m_root / "library/big.glb"), "the user's own library");
+    EXPECT_TRUE(fs::is_symlink(m_install / "assets/linked"));
+}
+
+// tests/test_release_manifest.py runs the script on this same release and
+// expects the same list.
+TEST_F(UpdateCarryTest, TheListTheReleaseScriptWritesIsRead)
+{
+    const fs::path expected =
+        fs::path(VESTIGE_SOURCE_ROOT) / "tests/fixtures/release_manifest/expected.txt";
+    ASSERT_TRUE(fs::exists(expected));
+    fs::remove_all(m_old);
+    write(m_old / RELEASE_MANIFEST_NAME, read(expected));
+    write(m_old / "vestige.exe", "program");
+    write(m_old / "assets/shaders/scene.vert", "void main() {}\n");
+    write(m_old / HEBREW_NAME, "model");
+    write(m_old / "assets/empty.txt", "");
+
+    CarryPlan plan = planCarry(m_old, m_install, m_stop);
+    EXPECT_TRUE(plan.complete);
+    EXPECT_TRUE(plan.userFiles.empty()) << "a shipped file was taken for the user's: "
+                                        << plan.userFiles.front().u8string();
+
+    write(m_old / HEBREW_NAME, "my model");
+    plan = planCarry(m_old, m_install, m_stop);
+    EXPECT_EQ(plan.userFiles, std::vector<fs::path>{HEBREW_NAME});
+}
+
+// The helper is PowerShell and runs only on Windows
+// (scripts/wintest_update_swap.sh); this pins the one line that lost files.
+TEST(UpdateSwapScript, NeverDeletesAPreviousVersion)
+{
+    std::ifstream in(fs::path(VESTIGE_SOURCE_ROOT) / "engine/update/update_installer.cpp");
+    std::stringstream source;
+    source << in.rdbuf();
+    ASSERT_NE(source.str().find("Rename-Item -LiteralPath $old"), std::string::npos);
+    EXPECT_EQ(source.str().find("Remove-Item -LiteralPath $old"), std::string::npos);
+}
+
+}  // namespace
+}  // namespace Vestige::Update::Test

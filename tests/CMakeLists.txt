@@ -311,6 +311,7 @@ add_executable(vestige_tests
     test_update_core.cpp
     test_update_service.cpp
     test_update_installer.cpp
+    test_update_carry.cpp
     test_post_process_accessibility.cpp
     test_audio_attenuation.cpp
     test_audio_doppler.cpp
@@ -598,11 +599,41 @@ else()
 endif()
 add_test(NAME frameledger_header_check COMMAND frameledger_header_check)
 
+# Plays vestige.exe in scripts/wintest_update_swap.sh, with the real clean-up
+# after an update. Only the files it needs, so it builds in seconds.
+if(WIN32)
+    add_executable(update_swap_stand_in
+        update_swap_stand_in.cpp
+        ${CMAKE_SOURCE_DIR}/engine/core/logger.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/stop_signal.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_carry.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_cleanup.cpp
+        ${CMAKE_SOURCE_DIR}/engine/update/update_installer.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/asset_locator.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/atomic_write.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/config_path.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/path_sandbox.cpp
+        ${CMAKE_SOURCE_DIR}/engine/utils/sha256.cpp)
+    target_include_directories(update_swap_stand_in PRIVATE ${CMAKE_SOURCE_DIR}/engine)
+    target_link_libraries(update_swap_stand_in PRIVATE miniz)
+    # The engine files call getenv, which MSVC warns about at this level.
+    target_compile_definitions(update_swap_stand_in PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(update_swap_stand_in PRIVATE /W4 /WX)
+endif()
+
 # --- Phase 10 Localization L6 — string-coverage lint (design § 5.7) ----------
 # The audit is a standalone Python regex line-scan, so it runs as its own ctest
 # entries rather than inside the gtest binary.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
+    # The Windows release's list of shipped files (3D_E-1537). The same list is
+    # read by test_update_carry.cpp.
+    add_test(
+        NAME ReleaseManifest
+        COMMAND Python3::Interpreter -I
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_release_manifest.py
+    )
+
     # STRICT gate on the real tree — must pass (no hardcoded user-visible
     # strings, every literal tr() key present in en.json). Reviewer decision 4.
     add_test(

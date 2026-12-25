@@ -66,11 +66,15 @@ engine/update/http_transport.h/.cpp   IHttpTransport, CurlTransport
 engine/update/update_service.h/.cpp   UpdateService: check, download, verify
 engine/update/update_installer.h/.cpp detectInstall, AppImageInstaller,
                                       WindowsZipInstaller
+engine/update/update_carry.h/.cpp     planCarry, carryUserFiles
+engine/update/update_cleanup.h/.cpp   UpdateCleanup (own thread)
+engine/update/stop_signal.h/.cpp      StopSignal
 engine/update/notes_markup.h/.cpp     parseNotes -> std::vector<NotesLine> (pure)
 engine/editor/panels/update_dialog.h/.cpp  UpdateDialog (ImGui modal)
 engine/core/settings.*                UpdateSettings, schema v6
 external/monocypher/                  Monocypher 4.0.3, vendored
 tools/sign_release.py                 CI signer
+scripts/write_release_manifest.py     lists the Windows zip's files, in CI
 ```
 
 Every decision a test needs to reach is a pure function, following
@@ -232,8 +236,33 @@ starts the new `vestige.exe`, and waits 20 s. **The new build failed** when
 any rename fails, the process cannot be created, or it exits within those 20 s
 with a non-zero code; then the helper puts `.old` back, deletes the staging
 folder and starts the old `vestige.exe`. The
-editor exits once the helper has started. The next successful launch deletes
-`<install>.old`.
+editor exits once the helper has started. The helper never deletes a `.old` it
+finds: it renames it to a free `<install>.old-kept-<n>`.
+
+**The user's files (Windows zip).** The editor saves inside the install folder,
+so the new build copies the user's files out of `.old` and every
+`.old-kept-<n>`. It does this itself because an installed version updates with
+the helper it shipped with. `UpdateCleanup` starts on its own thread three
+seconds after the first frame:
+
+1. The zip's top folder holds `release-manifest.txt`, one
+   `<sha256>  <path>` line per shipped file. If the old folder has one, a user
+   file is one it does not list, or whose content differs from its hash.
+2. If it has none (0.1.76 and earlier), a user file is one the new folder does
+   not have, except an `.exe` or `.dll` at the top; and, under
+   `assets/prefabs`, `assets/materials` and `assets/scenes`, one whose content
+   differs from the new folder's.
+3. Each is copied to the same path, through a temporary folder
+   `<install>.update-carry-<random>` and read back. A path taken by other content is
+   never overwritten: the file goes to `your-files-from-<n>/<path>` in the
+   install folder, and the log names it. Links and junctions are not followed.
+4. The old folder is never changed before the helper's watch is over. After a
+   further 40 s, a folder whose user files are all in the new one is renamed to
+   `<install>.old-done-<n>` and deleted; its links are made again first where
+   Windows allows it, or named in the log. If a file could not be copied, the
+   folder stays and the next start tries again.
+
+Closing the editor stops this work at once; the next start finishes it.
 
 **Tarball and None.** No install. The dialog shows the notes and an *Open
 download page* button (`https://github.com/milnet01/Vestige/releases/latest`,
@@ -307,11 +336,12 @@ relaunches or shows the error.
 - **INV-5** — A failed update leaves the installed version runnable.
   *Test:* `tests/test_update_installer.cpp` — AppImage path in a temp dir with a
   fake `$APPIMAGE`: a verification failure leaves the original file byte-identical
-  and no temp file behind. The Windows helper's rename-back is a manual recipe
-  on the `wintest` box: stage a build whose `vestige.exe` exits with code 1 at
-  once, run the update, check the old folder is back and running.
-  *Breaks when:* the rename happens before verification, or the helper deletes
-  `<install>.old` before the new build has started.
+  and no temp file behind. `tests/test_update_carry.cpp` — the old Windows
+  folder stays whole while the helper may go back to it.
+  `scripts/wintest_update_swap.sh` runs the helper on the `wintest` box: a new
+  build that fails after 10 s leaves the old folder back and running.
+  *Breaks when:* the rename happens before verification, or `<install>.old` is
+  deleted during the helper's 20 s watch.
 
 - **INV-6** — The notes shown are every CHANGELOG line added between the
   installed tag and the offered one, each once, in the offered file's order.
@@ -339,6 +369,14 @@ relaunches or shows the error.
   `shouldAskAboutUpdateChecks` only for `Ask` once the wizard is done.
   *Breaks when:* the migration is skipped or defaults the mode to `On`.
 
+- **INV-9** — A Windows update loses no file the user added to, or changed in,
+  the install folder, except one changed outside the folders in §4.6 step 2
+  when the old version has no manifest.
+  *Test:* `tests/test_update_carry.cpp`; `tests/test_release_manifest.py` pins
+  the list the release script writes to the one the C++ code reads.
+  *Breaks when:* `.old` is deleted with a file in it that was not copied, or a
+  copy overwrites a file of the new version.
+
 ## 6. Failure modes
 
 | Assumption | When it breaks | Result |
@@ -351,13 +389,15 @@ relaunches or shows the error.
 | Signature verifies | tampered or re-tagged asset, key rotated | "The download could not be verified", nothing installed. |
 | Install folder writable | AppImage in a root-owned dir, zip in Program Files | dialog says so and offers the download page. |
 | Old process exits (Windows) | the editor hangs on exit | helper gives up after 60 s, deletes staging, leaves the install as it was. |
-| New build starts | missing driver, crash | Linux: the user runs the old version from its download page (no rollback, 3D_E-S0461). Windows: within 20 s the helper restores `.old` (§4.6); a later crash leaves `.old` on disk, deleted only by a launch that reaches its first frame. |
+| New build starts | missing driver, crash | Linux: the user runs the old version from its download page (no rollback, 3D_E-S0461). Windows: within 20 s the helper restores `.old` (§4.6); a later crash leaves `.old` on disk until a launch runs long enough to delete it. |
+| Every user file can be copied | full disk, a locked or unreadable file | `.old` is kept, the log says so, and the next start tries again (§4.6). |
 
 ## 7. Tests
 
 `tests/test_update_core.cpp` (INV-1, INV-2, INV-6, asset choice, install
 detection), `test_update_service.cpp` (INV-2, INV-4, INV-6 through the service),
-`test_update_installer.cpp` (INV-5, INV-7), additions to `test_settings.cpp`
+`test_update_installer.cpp` (INV-5, INV-7), `test_update_carry.cpp` (INV-5,
+INV-9), additions to `test_settings.cpp`
 (INV-8),
 all listed in `tests/CMakeLists.txt`'s `vestige_tests` sources. No test touches
 the network: the service takes an `IHttpTransport&`, and the tests pass a fake.
@@ -402,10 +442,11 @@ against a stub before its code lands.
 | INV-2 | `tests/test_update_core.cpp` |
 | INV-3 | `release.yml` signature-verification step |
 | INV-4 | `tests/test_update_service.cpp` |
-| INV-5 | Partial: `tests/test_update_installer.cpp` covers the AppImage path; the Windows helper is a manual recipe on `wintest` |
+| INV-5 | `tests/test_update_installer.cpp` (AppImage), `tests/test_update_carry.cpp` (Windows folder); the helper itself only by `scripts/wintest_update_swap.sh`, run by hand |
 | INV-6 | `tests/test_update_core.cpp` |
 | INV-7 | `tests/test_update_installer.cpp` |
 | INV-8 | `tests/test_settings.cpp` |
+| INV-9 | `tests/test_update_carry.cpp`, `tests/test_release_manifest.py` |
 | The private key never enters the repo | **nothing** — gitleaks in CI catches common key shapes, not a raw base64 seed |
 
 ## 11. Cross-doc impact

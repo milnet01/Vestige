@@ -140,6 +140,9 @@ set(ENGINE_SOURCES
     update/update_release.cpp
     update/update_signature.cpp
     update/update_installer.cpp
+    update/stop_signal.cpp
+    update/update_carry.cpp
+    update/update_cleanup.cpp
     update/notes_markup.cpp
     update/http_transport.cpp
     update/update_service.cpp

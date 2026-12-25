@@ -11,6 +11,7 @@
 #include "utils/path_sandbox.h"
 #include "utils/asset_path.h"
 #include "utils/asset_locator.h"
+#include "update/update_cleanup.h"
 #include "update/update_installer.h"
 #include "update/update_version.h"
 #include "core/engine_paths.h"
@@ -3010,6 +3011,7 @@ void Engine::shutdown()
     }
 
     Logger::info("Shutting down engine...");
+    m_updateCleanup.reset();  // stops it; the next start finishes the work
     m_sceneEnvironmentReset.reset();
 
     // Save window position/size before destroying anything
@@ -5723,6 +5725,15 @@ void Engine::tickUpdateStartup(float deltaTime)
     {
         return;  // let the first frames settle before touching disk or network
     }
+    if (!m_updateCleanup)
+    {
+        // Copying the user's files out of the previous version and deleting it
+        // can take seconds, so a thread of its own does it, not a frame.
+        const char* appimage = std::getenv("APPIMAGE");
+        m_updateCleanup = std::make_unique<Update::UpdateCleanup>(
+            Update::detectInstall(), executableDir(),
+            appimage != nullptr ? std::filesystem::path(appimage) : std::filesystem::path());
+    }
     UpdateDialog& dialog = m_editor->getUpdateDialog();
     const UpdateSettings& updates = m_settingsEditor->applied().updates;
     const bool wizardDone = m_settings.onboarding.hasCompletedFirstRun
@@ -5732,21 +5743,6 @@ void Engine::tickUpdateStartup(float deltaTime)
         return;  // ask only once the first-run wizard is out of the way
     }
     m_updateStartupDone = true;
-    // Deleting a previous install or stale download is a recursive delete
-    // that can take seconds, so it runs on a worker, not in a frame. Both
-    // calls touch only the filesystem; ~JobSystem waits for the task.
-    const Update::InstallKind kind = Update::detectInstall();
-    const std::filesystem::path installDir = executableDir();
-    const char* appimage = std::getenv("APPIMAGE");
-    const std::filesystem::path appimagePath =
-        appimage != nullptr ? std::filesystem::path(appimage) : std::filesystem::path();
-    m_jobSystem.submit([kind, installDir, appimagePath]()
-    {
-        Update::cleanupAfterUpdate(kind, installDir);
-        Update::sweepStaleUpdateFiles(appimagePath,
-                                      kind == Update::InstallKind::WindowsZip
-                                          ? installDir : std::filesystem::path());
-    });
     if (shouldAskAboutUpdateChecks(updates, wizardDone))
     {
         dialog.askAboutAutomaticChecks();
