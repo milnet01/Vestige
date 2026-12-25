@@ -281,6 +281,145 @@ TEST(RecoveryOffer, AnotherDialogWaitsInsteadOfReplacingIt_1456)
 }
 
 // ---------------------------------------------------------------------------
+// 3D_E-1529: recovering never removes the only copy
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// An autosave whose one entity reads and whose other entry does not.
+void writeDamagedAutoSave(const ScopedConfig& config)
+{
+    writeScene(config.autoSave(), "Recovered");
+    json scene = json::parse(readText(config.autoSave()));
+    scene["entities"].push_back(5);
+    writeText(config.autoSave(), scene.dump());
+    writeText(config.root / "vestige" / "autosave.path", "garden.scene");
+}
+
+/// Makes the copy fail, as a full disk would: a folder under a side file's name
+/// cannot be copied as a file.
+void blockTheCopy(const ScopedConfig& config)
+{
+    fs::create_directories(config.root / "vestige" / "autosave.heightmap.1.r32");
+}
+
+}  // namespace
+
+TEST(RecoverAutoSave, TheFileStaysUntilTheSceneIsSaved_1529)
+{
+    const ScopedConfig config;
+    writeScene(config.autoSave(), "Recovered");
+    Editing editing;
+    editing.menu.recoverAutoSave(&editing.scene, editing.selection);
+    ASSERT_NE(editing.scene.findEntity("Recovered"), nullptr);
+    EXPECT_FALSE(editing.menu.hasRecoveryOffer());
+    EXPECT_FALSE(editing.menu.hasLoadProblemToShow());
+    EXPECT_TRUE(fs::exists(config.autoSave()));
+
+    editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "saved");
+    EXPECT_FALSE(fs::exists(config.autoSave()));
+}
+
+TEST(RecoverAutoSave, UnreadPartsAreCopiedAndTheDialogSaysWhere_1529)
+{
+    const ScopedConfig config;
+    for (const char* folder : {"autosave.failed", "autosave.failed-2"})
+    {
+        SCOPED_TRACE(folder);
+        writeDamagedAutoSave(config);
+        const std::string whole = readText(config.autoSave());
+        Editing editing;
+        editing.menu.recoverAutoSave(&editing.scene, editing.selection);
+
+        const fs::path kept = config.root / "vestige" / folder / "autosave.scene";
+        EXPECT_EQ(readText(kept), whole);
+        EXPECT_EQ(readText(kept.parent_path() / "autosave.path"), "garden.scene");
+        EXPECT_NE(editing.menu.getLoadProblem().find(kept.string()), std::string::npos)
+            << editing.menu.getLoadProblem();
+        EXPECT_TRUE(fs::exists(config.autoSave()));
+    }
+}
+
+TEST(RecoverAutoSave, AnUnreadableFileIsCopiedAndNotOfferedAgain_1529)
+{
+    const ScopedConfig config;
+    writeText(config.autoSave(), OFFERED);
+    Editing editing;
+    editing.menu.recoverAutoSave(&editing.scene, editing.selection);
+
+    const fs::path kept = config.root / "vestige" / "autosave.failed" / "autosave.scene";
+    EXPECT_EQ(readText(kept), OFFERED);
+    EXPECT_NE(editing.menu.getLoadProblem().find(kept.string()), std::string::npos);
+    EXPECT_FALSE(fs::exists(config.autoSave()));
+}
+
+TEST(RecoverAutoSave, WithoutACopyNothingReplacesTheFile_1529)
+{
+    for (const bool readable : {true, false})
+    {
+        SCOPED_TRACE(readable ? "parts were read" : "nothing was read");
+        const ScopedConfig config;
+        if (readable)
+        {
+            writeDamagedAutoSave(config);
+        }
+        else
+        {
+            writeText(config.autoSave(), OFFERED);
+        }
+        blockTheCopy(config);
+        const std::string whole = readText(config.autoSave());
+        {
+            Editing editing;
+            editing.menu.recoverAutoSave(&editing.scene, editing.selection);
+            EXPECT_NE(editing.menu.getLoadProblem().find("Auto-save is off"), std::string::npos);
+            editing.menu.performAutoSave(editing.scene);
+            editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "saved");
+            editing.menu.newScene(&editing.scene, editing.selection);
+        }
+        EXPECT_EQ(readText(config.autoSave()), whole);
+        EXPECT_FALSE(fs::exists(config.root / "vestige" / "autosave.failed"));
+        EXPECT_TRUE(Editing().menu.hasRecoveryOffer());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1530: Save As asks before it replaces another scene
+// ---------------------------------------------------------------------------
+
+TEST(SaveAs, AsksBeforeReplacingAnotherScene_1530)
+{
+    const ScopedConfig config;
+    const fs::path other = config.root / "other.scene";
+    writeScene(other, "Theirs");
+    const std::string before = readText(other);
+    Editing editing;
+    editing.scene.createEntity("Mine");
+
+    // The browser returns the name as typed, without the extension.
+    editing.menu.chooseSavePath(&editing.scene, editing.selection, config.root / "other");
+    EXPECT_EQ(editing.menu.getReplacePath(), other);
+    EXPECT_EQ(readText(other), before);
+
+    editing.menu.cancelReplace();
+    EXPECT_TRUE(editing.menu.getReplacePath().empty());
+    EXPECT_EQ(readText(other), before);
+
+    editing.menu.chooseSavePath(&editing.scene, editing.selection, other);
+    editing.menu.confirmReplace(&editing.scene, editing.selection);
+    EXPECT_NE(readText(other).find("Mine"), std::string::npos);
+    EXPECT_EQ(editing.menu.getCurrentScenePath(), other);
+
+    // Its own file and a new name are saved at once.
+    editing.menu.chooseSavePath(&editing.scene, editing.selection, other);
+    EXPECT_TRUE(editing.menu.getReplacePath().empty());
+    editing.menu.chooseSavePath(&editing.scene, editing.selection, config.root / "fresh");
+    EXPECT_TRUE(editing.menu.getReplacePath().empty());
+    EXPECT_TRUE(fs::exists(config.root / "fresh.scene"));
+}
+
+// ---------------------------------------------------------------------------
 // 3D_E-1460: a failed update after "Don't Save"
 // ---------------------------------------------------------------------------
 
@@ -597,7 +736,7 @@ TEST_F(UnsavedWorkGlTest, KeptAutosaveStillLoadsItsTerrain_1478)
     ASSERT_TRUE(FileMenu::writeAutoSave(scene, path, resources, nullptr, &terrain,
                                         nullptr).success);
 
-    const fs::path kept = FileMenu::keepFailedAutoSave(path);
+    const fs::path kept = FileMenu::keepAutoSaveCopy(path);
     ASSERT_FALSE(kept.empty());
     // The next autosave and the delete after it must not reach the kept files.
     terrain.setRawHeight(4, 4, 0.25f);

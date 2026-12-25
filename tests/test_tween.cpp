@@ -13,6 +13,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <string>
 
 using namespace Vestige;
 
@@ -291,6 +292,42 @@ TEST(TweenTest, LoopWrapFiresOnlyCrossedEvents)
     tween.update(0.5f);   // 0.6 -> wrap -> 0.1: crosses 0.98, not 0.5
     EXPECT_EQ(midFired, 1);
     EXPECT_EQ(endFired, 1);
+}
+
+// GitHub issue #29: a long frame can span several cycles. The callbacks must
+// not depend on how the same time is split into updates.
+TEST(TweenTest, LoopCallbacksDoNotDependOnTheFrameLength)
+{
+    for (const bool split : {true, false})
+    {
+        SCOPED_TRACE(split ? "short frames" : "one long frame");
+        float value = 0.0f;
+        std::string calls;
+        auto tween = Tween::floatTween(&value, 0.0f, 10.0f, 0.125f);
+        tween.setPlayback(TweenPlayback::LOOP);
+        tween.onLoop([&calls]() { calls += 'L'; });
+        tween.addEvent(0.0f, [&calls]() { calls += '0'; });
+        tween.addEvent(0.75f, [&calls]() { calls += '7'; });
+
+        tween.update(0.0625f);
+        for (int i = 0; i < (split ? 5 : 1); ++i)
+        {
+            tween.update(split ? 0.0625f : 0.3125f);
+        }
+        EXPECT_EQ(calls, "07L07L07L0");
+        EXPECT_FLOAT_EQ(value, 0.0f);
+    }
+}
+
+TEST(TweenTest, StoppingInOnLoopEndsALongFrame)
+{
+    float value = 0.0f;
+    int loops = 0;
+    auto tween = Tween::floatTween(&value, 0.0f, 10.0f, 0.125f);
+    tween.setPlayback(TweenPlayback::LOOP);
+    tween.onLoop([&]() { ++loops; tween.stop(); });
+    tween.update(1.0f);
+    EXPECT_EQ(loops, 1);
 }
 
 // 3D_E-0860: an update that turns a ping-pong tween round must fire the

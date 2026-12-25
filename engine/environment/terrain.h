@@ -222,7 +222,7 @@ public:
     ///        wrong when not. Pure validator — no GL state required;
     ///        used by `deserializeSettings` before calling `initialize`,
     ///        and exposed for unit testing the acceptance branch without
-    ///        a GL context. Logs an "out of range" error on rejection.
+    ///        a GL context.
     static bool validateJsonConfig(const nlohmann::json& j);
 
     /// @brief Saves the heightmap to a raw R32F binary file.

@@ -134,8 +134,9 @@ Terrain::TexelCell Terrain::texelCellAt(float worldX, float worldZ) const
     // Clamp the position before splitting it into a cell and a fraction: a
     // point off the map then reads the edge texel, and one on the last row or
     // column reads that row or column (as fraction 1 of the last cell).
-    tx = std::clamp(tx, 0.0f, static_cast<float>(m_config.width - 1));
-    tz = std::clamp(tz, 0.0f, static_cast<float>(m_config.depth - 1));
+    // The comparison is false for a NaN position too, which std::clamp keeps.
+    tx = tx > 0.0f ? std::min(tx, static_cast<float>(m_config.width - 1)) : 0.0f;
+    tz = tz > 0.0f ? std::min(tz, static_cast<float>(m_config.depth - 1)) : 0.0f;
 
     const int ix = std::min(static_cast<int>(tx), m_config.width - 2);
     const int iz = std::min(static_cast<int>(tz), m_config.depth - 2);
@@ -431,6 +432,12 @@ void Terrain::updateHeightmapRegion(int x, int z, int w, int h)
 void Terrain::uploadHeightRegion(int x, int z, int w, int h)
 {
     if (!m_heightmapTex) return;
+
+    if (x == 0 && z == 0 && w == m_config.width && h == m_config.depth)
+    {
+        glTextureSubImage2D(m_heightmapTex, 0, 0, 0, w, h, GL_RED, GL_FLOAT, m_heightData.data());
+        return;
+    }
 
     // Extract the sub-rectangle from the CPU data
     std::vector<float> region(static_cast<size_t>(w * h));
@@ -905,7 +912,7 @@ bool Terrain::loadHeightmap(const std::filesystem::path& path)
     // Rebuild GPU textures and quadtree from loaded data
     updateHeightmapRegion(0, 0, m_config.width, m_config.depth);
     computeAllNormals();
-    updateNormalMapRegion(0, 0, m_config.width, m_config.depth);
+    uploadNormalRegion(0, 0, m_config.width, m_config.depth);
     buildQuadtree();
 
     Logger::info("Terrain: loaded heightmap from " + path.string());

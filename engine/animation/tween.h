@@ -126,12 +126,13 @@ private:
     Tween() = default;
 
     void applyValue(float easedProgress);
-    void fireEvents(float oldProgress, float newProgress, bool loopWrapped,
-                    bool includeStart);
     /// Fires events crossed moving from `from` to `to` in one direction:
     /// (from, to] forward, [to, from) backward. `includeStart` also fires an
     /// event sitting exactly on `from`: the tween's first active update.
     void fireLeg(float from, float to, bool includeStart = false);
+    /// Fires each cycle of a looping update that restarted `restarts` times,
+    /// calling onLoop at each restart.
+    void fireLoopCycles(float oldProgress, float newProgress, float restarts, bool includeStart);
     /// Fires each leg of a ping-pong update that ran from half-cycle
     /// `firstHalf` to `lastHalf`, calling onLoop at each turnaround.
     void firePingPongLegs(float oldProgress, float newProgress,

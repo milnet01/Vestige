@@ -480,7 +480,6 @@ Not yet measured — will be filled by Phase 11 audit (Tracy capture); tracked a
 Profiler markers / capture points (per `engine/profiler/performance_profiler.h`):
 
 - `AtmosphereSystem::update` is one of the registered `ISystem` entries; its per-frame timing falls out of `SystemRegistry` metrics under the system name `"Atmosphere"`.
-- Terrain partial uploads emit `glPushDebugGroup("Terrain heightmap region")` markers (verify with RenderDoc capture against `terrain.cpp` once Phase 11 audit confirms — currently TBD pending audit).
 - No `engine/environment` code emits its own `glPushDebugGroup` markers today — the GPU work is upstream in `engine/renderer/`.
 
 ## 9. Memory
@@ -504,7 +503,7 @@ Per CODING_STANDARDS section 11 — no exceptions in steady state.
 | Failure mode | Reported as | Caller's recourse |
 |--------------|-------------|-------------------|
 | `Terrain::initialize` invalid config (see `configProblem`) | `Logger::error` naming the setting + `return false`; the terrain is left as it was | The scene loader opens the scene without terrain and counts a warning. |
-| `Terrain::loadHeightmap` size mismatch with current config | `Logger::warning` + `return false`; existing heights untouched | Caller logs + retries with correct dimensions. |
+| `Terrain::loadHeightmap` size mismatch with current config | `Logger::error` + `return false`; existing heights untouched | Caller logs + retries with correct dimensions. |
 | `Terrain::raycast` no intersection within `maxDist` | `return false`; `outHit` unchanged | Caller treats as a miss. |
 | `Terrain` query out-of-bounds (`getHeight(worldX, worldZ)` outside heightmap) | Returns clamped-edge height (no error); same for `getNormal` (clamped). | Caller may pre-check `getWorldWidth()` / `getWorldDepth()` if it wants to detect off-map queries. |
 | `EnvironmentForces` query at any position | Always defined (no OOB concept — wind is global); positions far from origin yield large hash inputs but still finite floats. | n/a — no failure path. |
@@ -517,7 +516,7 @@ Per CODING_STANDARDS section 11 — no exceptions in steady state.
 | `DensityMap::paint` before `initialize` | No-op (writes to an empty buffer); `Logger::warning` not currently emitted. | Caller checks `isInitialized()` first. **Open Q2: should this assert?** |
 | Damaged JSON in foliage, scatter, trees or the density map | The entry is skipped with a `Logger::warning` naming it; the skipped count is returned. | The scene opens; the editor tells the user how many parts were left out. |
 | Save failure (`saveHeightmap` / `saveSplatmap` disk full / permission) | `return false` (atomic-write didn't commit; old file intact via `engine/utils/atomic_write.h`). | Caller surfaces the error to the user. |
-| Programmer error (negative texel, OOB `setRawHeight`) | `assert` (debug) / UB (release) | Fix the caller. |
+| OOB `setRawHeight` (negative or past the grid) | Ignored. | None needed. |
 
 `Result<T, E>` / `std::expected` not yet used in `engine/environment` (predates the engine-wide policy). Migration is on the broader engine debt list, not specific to this subsystem.
 

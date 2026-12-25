@@ -58,7 +58,7 @@ class SystemRegistry
 {
 public:
     SystemRegistry() = default;
-    ~SystemRegistry() = default;
+    ~SystemRegistry();
 
     // Non-copyable, non-movable
     SystemRegistry(const SystemRegistry&) = delete;

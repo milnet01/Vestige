@@ -198,6 +198,7 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
         // app can respond to subsequent close/quit requests.
         m_pendingAction = PendingAction::NONE;
     }
+    drawReplaceModal(scene, selection);
 
     // --- Unsaved changes modal ---
     openRootPopupWhenFree("Unsaved Changes", m_showUnsavedModal);
@@ -674,7 +675,75 @@ void FileMenu::handleSaveResult(Scene* scene, Selection& selection)
 {
     const fs::path selectedPath = m_saveBrowser.GetSelected();
     m_saveBrowser.ClearSelected();
-    saveSceneTo(scene, selection, selectedPath);
+    chooseSavePath(scene, selection, selectedPath);
+}
+
+static fs::path withSceneExtension(fs::path path)
+{
+    if (path.extension() != ".scene")
+    {
+        path += ".scene";
+    }
+    return path;
+}
+
+void FileMenu::chooseSavePath(Scene* scene, Selection& selection, const fs::path& chosen)
+{
+    if (chosen.empty())
+    {
+        return;
+    }
+    const fs::path path = withSceneExtension(chosen);
+    std::error_code ec;
+    if (fs::exists(path, ec) && !fs::equivalent(path, m_currentScenePath, ec))
+    {
+        m_replacePath = path;
+        m_showReplaceModal = true;
+        return;
+    }
+    saveSceneTo(scene, selection, path);
+}
+
+void FileMenu::confirmReplace(Scene* scene, Selection& selection)
+{
+    const fs::path path = std::move(m_replacePath);
+    m_replacePath.clear();
+    saveSceneTo(scene, selection, path);
+}
+
+void FileMenu::cancelReplace()
+{
+    m_replacePath.clear();
+    m_pendingAction = PendingAction::NONE;  // as when the Save As browser is cancelled
+}
+
+void FileMenu::drawReplaceModal(Scene* scene, Selection& selection)
+{
+    openRootPopupWhenFree("Replace Scene", m_showReplaceModal);
+
+    const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("Replace Scene", nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
+    {
+        ImGui::Text("\"%s\" already exists.", m_replacePath.filename().string().c_str());
+        ImGui::Text("Replacing it removes the scene that is in it now.");
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        if (ImGui::Button("Replace", ImVec2(120, 0)))
+        {
+            ImGui::CloseCurrentPopup();
+            confirmReplace(scene, selection);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120, 0)))
+        {
+            ImGui::CloseCurrentPopup();
+            cancelReplace();
+        }
+        ImGui::EndPopup();
+    }
 }
 
 void FileMenu::saveSceneTo(Scene* scene, Selection& selection, fs::path selectedPath)
@@ -684,11 +753,7 @@ void FileMenu::saveSceneTo(Scene* scene, Selection& selection, fs::path selected
         return;
     }
 
-    // Ensure .scene extension
-    if (selectedPath.extension() != ".scene")
-    {
-        selectedPath += ".scene";
-    }
+    selectedPath = withSceneExtension(std::move(selectedPath));
 
     const fs::path previousPath = m_currentScenePath;
     const std::string previousName = scene->getName();
@@ -841,43 +906,55 @@ SceneSerializerResult FileMenu::writeAutoSaveSnapshot(SceneSerializer::Snapshot&
     return result;
 }
 
-fs::path FileMenu::keepFailedAutoSave(const fs::path& autoSavePath)
+fs::path FileMenu::keepAutoSaveCopy(const fs::path& autoSavePath)
 {
-    // A folder of its own, with every file under its own name: the scene still
-    // finds its terrain side files, without having to be readable here, and the
-    // autosave's clean-up does not look inside (3D_E-1478).
     const std::string stem = autoSavePath.stem().string();
-    const fs::path folder = autoSavePath.parent_path() / (stem + ".failed");
-    const fs::path kept = folder / autoSavePath.filename();
+    const fs::path parent = autoSavePath.parent_path();
     std::error_code ec;
-    fs::create_directories(folder, ec);
-    fs::rename(autoSavePath, kept, ec);
-    if (ec)
+
+    // A new folder each time: an older copy may still be the only one.
+    fs::path folder;
+    for (int number = 1; folder.empty() && !ec; ++number)
     {
-        Logger::warning("Auto-save: could not keep " + autoSavePath.string() + ": " + ec.message());
-        return {};
+        const fs::path candidate =
+            parent / (stem + ".failed" + (number > 1 ? "-" + std::to_string(number) : ""));
+        if (fs::create_directory(candidate, ec))
+        {
+            folder = candidate;
+        }
     }
 
-    // An older kept scene was just replaced, so its side files go.
-    SceneSerializer::garbageCollectEpochFiles(folder, stem, {}, {});
-    std::vector<fs::path> sideFiles;
-    for (const auto& entry : fs::directory_iterator(autoSavePath.parent_path(), ec))
+    // Every file under its own name, so the scene still finds its terrain side
+    // files without having to be readable here. The autosave's clean-up does
+    // not look inside the folder (3D_E-1478).
+    std::vector<fs::path> files{autoSavePath};
+    if (!ec)
     {
-        const std::string name = entry.path().filename().string();
-        if (name.rfind(stem + ".heightmap.", 0) == 0 || name.rfind(stem + ".splatmap.", 0) == 0)
+        for (fs::directory_iterator it(parent, ec), end; !ec && it != end; it.increment(ec))
         {
-            sideFiles.push_back(entry.path());
+            const std::string name = it->path().filename().string();
+            if (name == stem + ".path" || name.rfind(stem + ".heightmap.", 0) == 0
+                || name.rfind(stem + ".splatmap.", 0) == 0)
+            {
+                files.push_back(it->path());
+            }
         }
     }
-    for (const fs::path& sideFile : sideFiles)
+    for (size_t i = 0; i < files.size() && !ec; ++i)
     {
-        fs::rename(sideFile, folder / sideFile.filename(), ec);
-        if (ec)
-        {
-            Logger::warning("Auto-save: could not keep " + sideFile.string() + ": " + ec.message());
-        }
+        fs::copy_file(files[i], folder / files[i].filename(), ec);
     }
-    return kept;
+    if (ec)
+    {
+        Logger::warning("Auto-save: could not copy " + autoSavePath.string() + ": "
+                        + ec.message());
+        if (!folder.empty())
+        {
+            fs::remove_all(folder, ec);  // part of a copy, and the original stays
+        }
+        return {};
+    }
+    return folder / autoSavePath.filename();
 }
 
 void FileMenu::removeAutoSaveFiles(const fs::path& autoSavePath)
@@ -908,34 +985,44 @@ void FileMenu::performAutoSave(const Scene& scene)
     {
         return;  // Every slot is held by another editor: auto-save is off.
     }
-    if (m_recoveryUnanswered)
+    if (m_recoveryUnanswered || m_autoSaveHeld)
     {
-        return;  // It would write over the file still on offer.
+        return;  // It would write over the only copy of earlier work.
     }
 
     waitForAutoSave();
-    FogSceneSettings fogStorage;
-    auto snapshot = SceneSerializer::takeSnapshot(
-        scene, *m_resources, m_foliageManager, m_terrain, &m_sceneMusic,
-        currentFogPtr(fogStorage));
+    try
+    {
+        FogSceneSettings fogStorage;
+        auto snapshot = SceneSerializer::takeSnapshot(
+            scene, *m_resources, m_foliageManager, m_terrain, &m_sceneMusic,
+            currentFogPtr(fogStorage));
 
-    // Turning the snapshot into text and waiting for the disk take most of the
-    // time, so they run beside the editor. The job holds copies only.
-    m_autoSaveJob = std::async(std::launch::async,
-        [snapshot = std::move(snapshot), autoSavePath, scenePath = m_currentScenePath]() mutable
-        {
-            // Out of the job, which m_autoSaveJob keeps until the next autosave,
-            // so the copy of the scene is freed as soon as it is written.
-            const auto content = std::move(snapshot);
-            try
+        // Turning the snapshot into text and waiting for the disk take most of
+        // the time, so they run beside the editor. The job holds copies only.
+        m_autoSaveJob = std::async(std::launch::async,
+            [snapshot = std::move(snapshot), autoSavePath,
+             scenePath = m_currentScenePath]() mutable
             {
-                writeAutoSaveFiles(*content, autoSavePath, scenePath);
-            }
-            catch (const std::exception& e)
-            {
-                Logger::warning(std::string("Auto-save failed: ") + e.what());
-            }
-        });
+                // Out of the job, which m_autoSaveJob keeps until the next
+                // autosave, so the copy of the scene is freed once written.
+                const auto content = std::move(snapshot);
+                try
+                {
+                    writeAutoSaveFiles(*content, autoSavePath, scenePath);
+                }
+                catch (const std::exception& e)
+                {
+                    Logger::warning(std::string("Auto-save failed: ") + e.what());
+                }
+            });
+    }
+    catch (const std::exception& e)
+    {
+        // No memory for the copy, or no thread: an optional save must not end
+        // the editor. The next interval tries again.
+        Logger::warning(std::string("Auto-save skipped: ") + e.what());
+    }
 }
 
 void FileMenu::writeAutoSaveFiles(SceneSerializer::Snapshot& snapshot,
@@ -980,8 +1067,9 @@ void FileMenu::deleteAutoSave()
 {
     waitForAutoSave();  // or it would write the file again after the delete
     const fs::path autoSavePath = getAutoSavePath();
-    // Every delete goes through here: a file still on offer is kept.
-    if (autoSavePath.empty() || m_recoveryUnanswered)
+    // Every delete goes through here: a file still on offer is kept, and so is
+    // one that could not be copied.
+    if (autoSavePath.empty() || m_recoveryUnanswered || m_autoSaveHeld)
     {
         return;
     }
@@ -1120,20 +1208,22 @@ void FileMenu::AutoSaveSlot::release()
 // ---------------------------------------------------------------------------
 
 std::string FileMenu::describeLoadProblem(const fs::path& path,
-                                          const SceneSerializerResult& result)
+                                          const SceneSerializerResult& result,
+                                          const std::string& whereKept)
 {
     const std::string name = path.filename().string();
     if (!result.success)
     {
-        return "\"" + name + "\" could not be opened.\n\n" + result.errorMessage;
+        return "\"" + name + "\" could not be opened.\n\n" + result.errorMessage
+             + (whereKept.empty() ? "" : "\n\n" + whereKept);
     }
     std::string problem;
     if (result.warningCount > 0)
     {
         problem = "\"" + name + "\" opened, but " + std::to_string(result.warningCount)
                 + (result.warningCount == 1 ? " part" : " parts")
-                + " of it could not be read and were left out.\n\n"
-                  "The Console names them. Saving over the file removes them for good.";
+                + " of it could not be read and were left out.\n\nThe Console names them. "
+                + (whereKept.empty() ? "Saving over the file removes them for good." : whereKept);
     }
     if (result.missingAssetCount > 0)
     {
@@ -1146,9 +1236,10 @@ std::string FileMenu::describeLoadProblem(const fs::path& path,
     return problem;
 }
 
-void FileMenu::reportLoad(const fs::path& path, const SceneSerializerResult& result)
+void FileMenu::reportLoad(const fs::path& path, const SceneSerializerResult& result,
+                          const std::string& whereKept)
 {
-    m_loadProblem = describeLoadProblem(path, result);
+    m_loadProblem = describeLoadProblem(path, result, whereKept);
     m_showLoadProblem = !m_loadProblem.empty();
 }
 
@@ -1243,14 +1334,25 @@ void FileMenu::recoverAutoSave(Scene* scene, Selection& selection)
     SceneSerializerResult result = SceneSerializer::loadScene(
         *scene, autoSavePath, *m_resources, m_foliageManager,
         m_terrain, &music, &fog);
-    reportLoad(autoSavePath, result);
+
+    // The file holds what could not be read, so a copy is set aside before
+    // anything may replace it.
+    std::string whereKept;
+    if (!result.success || result.warningCount > 0)
+    {
+        const fs::path kept = keepAutoSaveCopy(autoSavePath);
+        m_autoSaveHeld = kept.empty();
+        whereKept = m_autoSaveHeld
+            ? "The auto-save could not be copied, so it stays as " + autoSavePath.string()
+                  + ". Auto-save is off until the editor restarts, so that nothing replaces it."
+            : "The whole auto-save is kept as " + kept.string() + ".";
+    }
+    reportLoad(autoSavePath, result, whereKept);
 
     if (!result.success)
     {
-        const fs::path kept = keepFailedAutoSave(autoSavePath);
-        Logger::error("Failed to recover auto-save: " + result.errorMessage
-                      + (kept.empty() ? std::string()
-                                      : "; the file is kept as " + kept.string()));
+        Logger::error("Failed to recover auto-save: " + result.errorMessage + " " + whereKept);
+        deleteAutoSave();  // the copy has it, and it would be offered at every start
         return;
     }
 
@@ -1300,12 +1402,8 @@ void FileMenu::recoverAutoSave(Scene* scene, Selection& selection)
         // quit. Same path as wizard apply.
         m_commandHistory->markUnsavedChange();
     }
-    if (result.warningCount > 0)
-    {
-        // The file still holds the parts that were left out.
-        keepFailedAutoSave(autoSavePath);
-    }
-    deleteAutoSave();
+    // The autosave stays: until the scene is saved it is the only copy on disk
+    // (3D_E-1529).
     updateWindowTitle(scene->getName());
     Logger::info("Recovered auto-save ("
                  + std::to_string(result.entityCount) + " entities)");

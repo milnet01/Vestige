@@ -76,10 +76,11 @@ inline std::uint32_t grassHashU32(std::uint32_t x)
 /// @brief Hash a cell coordinate pair with a per-attribute salt → a fresh 32-bit word.
 inline std::uint32_t grassCellHash(std::int32_t cellX, std::int32_t cellZ, std::uint32_t salt)
 {
-    std::uint32_t h = static_cast<std::uint32_t>(cellX) * 0x9E3779B1u
-                    ^ static_cast<std::uint32_t>(cellZ) * 0x85EBCA77u
-                    ^ salt * 0xC2B2AE3Du;
-    return grassHashU32(h);
+    // One coordinate at a time: mixed in one step, the two products often
+    // cancel and nearby cells share an id.
+    const std::uint32_t h = grassHashU32(static_cast<std::uint32_t>(cellX) * 0x9E3779B1u
+                                         ^ salt * 0xC2B2AE3Du);
+    return grassHashU32(h ^ static_cast<std::uint32_t>(cellZ) * 0x85EBCA77u);
 }
 
 /// @brief Map a 32-bit word to a float in [0, 1).

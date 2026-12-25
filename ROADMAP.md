@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1747 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1751 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -10280,7 +10280,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1097] **Bad foliage or density values in a scene show a load error and do not stop the editor.**
+- ✅ [3D_E-1097] **Bad foliage or density values in a scene show a load error and do not stop the editor.**
   Review type: Codebase. Finding C-049 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/environment/foliage_chunk.cpp:334.
@@ -10297,12 +10297,15 @@ until every batch is done.
   key) or wrap FoliageManager::deserialize in try/catch that logs and
   skips.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** One bad value in a scene's foliage or density data stops the whole program.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1098] **A terrain with zero or negative spacing opens safely and the brush does not freeze the editor.**
+- ✅ [3D_E-1098] **A terrain with zero or negative spacing opens safely and the brush does not freeze the editor.**
   Review type: Codebase. Finding C-050 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/environment/terrain.cpp:580.
@@ -10318,6 +10321,9 @@ until every batch is done.
   Fix: Reject non-finite or <= epsilon spacingX/spacingZ and non-finite
   heightScale in validateJsonConfig and initialize.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Opening a scene with zero terrain spacing and using the brush freezes the editor.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10674,7 +10680,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1116] **Terrain height lookups at the last row, column or off the map edge return the edge height.**
+- ✅ [3D_E-1116] **Terrain height lookups at the last row, column or off the map edge return the edge height.**
   Review type: Codebase. Finding C-068 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/environment/terrain.cpp:135.
@@ -10688,6 +10694,9 @@ until every batch is done.
   Fix: Clamp tx/tz to [0,width-1] first, then derive ix (clamped to
   width-2) and fx = tx - ix.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Objects or the camera on the map edge get a slightly wrong ground height.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11205,7 +11214,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scene.
 
-- 📋 [3D_E-1143] **A damaged or crafted foliage entry in a scene file shows a load error and does not close the program.**
+- ✅ [3D_E-1143] **A damaged or crafted foliage entry in a scene file shows a load error and does not close the program.**
   Review type: Codebase. Finding C-095 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/environment/foliage_chunk.cpp:334.
@@ -11217,6 +11226,9 @@ until every batch is done.
   Fix: Parse the key with std::from_chars and skip bad entries, and
   catch exceptions around environment deserialization in loadScene.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Opening a damaged or crafted scene closes the program and loses unsaved work instead of showing a load error.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -12061,7 +12073,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1187] **Autosave of a heavily painted scene no longer pauses the editor.**
+- ✅ [3D_E-1187] **Autosave of a heavily painted scene no longer pauses the editor.**
   Review type: Codebase. Finding C-137 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/environment/density_map.cpp:219.
@@ -12073,6 +12085,9 @@ until every batch is done.
   Fix: Snapshot the data on the UI thread, then serialize and write on a
   worker.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** The editor may pause at each autosave on a heavily painted scene.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -19564,12 +19579,15 @@ until every batch is done.
   Priority: 4 — only very heavily painted scenes; most scenes pause under 0.1 s.
   Lanes: editor, environment.
 
-- 📋 [3D_E-1447] **Generated shader formulas give the right power of a negative number on every graphics card.**
+- ✅ [3D_E-1447] **Generated shader formulas give the right power of a negative number on every graphics card.**
   Reported by ExperiRays, 2026-12-23.
   Where: engine/formula/safe_math.h glslPrelude(), safePow; also assets/shaders/brdf_lut.frag.glsl, pow(1.0 - VdotH, 5.0).
   What: safePow calls pow(b, e) with b < 0 for whole exponents. C++ defines that; GLSL leaves it undefined. In the BRDF table VdotH can round above 1.
   Fix: pow(abs(b), e) with the sign put back for odd e; clamp the base to 0 in the table.
   Done when: a GL test compares GLSL and C++ safePow for bases -2 to 2 and exponents -3 to 3, and the prelude holds no pow() of a negative base.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** A formula exported to a shader can give a wrong or invalid number on some graphics cards when it raises a negative number to a whole power.
   Kind: fix.
   Source: experirays-2026-12-23.
@@ -19673,22 +19691,28 @@ until every batch is done.
   Priority: 3 — two of the offered shapes never work.
   Lanes: physics, editor.
 
-- 📋 [3D_E-1456] **A crash-recovery offer survives until it is answered.**
+- ✅ [3D_E-1456] **A crash-recovery offer survives until it is answered.**
   Where: engine/editor/file_menu.cpp processShortcuts, newScene, the open and save paths, performAutoSave, drawLoadProblemModal; engine/editor/panels/update_dialog.cpp.
   What: only quit honours m_recoveryUnanswered; New, Open, Save and the next autosave delete or overwrite the recovery file. A second root popup (Scene Problem, the update prompt) replaces the offer for good.
   Fix: block file shortcuts and autosave while the offer is open or unanswered, never delete an unanswered file, and open one root popup at a time.
   Done when: a test for each path keeps the file and the offer.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** After a crash, pressing Ctrl+N or seeing another message can throw away the recovered work.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 1 — can lose the only copy of unsaved work.
   Lanes: editor.
 
-- 📋 [3D_E-1457] **A damaged prefab or material preset is refused, not fatal.**
+- ✅ [3D_E-1457] **A damaged prefab or material preset is refused, not fatal.**
   Where: engine/editor/prefab_system.cpp loadPrefab; engine/utils/material_library.cpp loadMaterial; material_json.cpp apply.
   What: a field of the wrong type throws, and nothing up to main catches it. A preset also leaves the material half changed, and does not clear textures the preset lacks.
   Fix: catch, remove the half-built entity, apply a preset to a copy and then commit it; an absent texture slot is empty.
   Done when: tests with wrong types return failure, leave scene and material as they were, and an untextured preset clears textures.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Loading a damaged prefab or material file closes the editor and loses unsaved work.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -19706,43 +19730,55 @@ until every batch is done.
   Priority: 1 — loses work without a warning, and autosave skips it too.
   Lanes: editor, audio.
 
-- 📋 [3D_E-1459] **A particle emitter with a negative size loads safely.**
+- ✅ [3D_E-1459] **A particle emitter with a negative size loads safely.**
   Where: engine/utils/entity_serializer.cpp shapeRadius, shapeBoxSize, shapeConeAngle; engine/scene/particle_emitter.cpp randomFloat.
   What: a negative radius or box gives uniform_real_distribution min > max: undefined, and an abort where libstdc++ assertions are on.
   Fix: keep the sizes finite and not negative on load, in the Inspector and in setters; order the pair in randomFloat.
   Done when: a test with negative and huge sizes spawns finite particles.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** A scene file with a negative particle size can stop the program.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 1 — a crafted or damaged scene file can stop the program.
   Lanes: scene.
 
-- 📋 [3D_E-1460] **A failed update after "Don't Save" leaves the scene marked as unsaved.**
+- ✅ [3D_E-1460] **A failed update after "Don't Save" leaves the scene marked as unsaved.**
   Where: engine/editor/file_menu.cpp, the Don't Save button with PendingAction::CALLBACK.
   What: markClean() runs before the download; a failure leaves edits marked clean, with no autosave and no question on quit.
   Fix: mark clean only when the exit happens.
   Done when: a test with a failing callback stays dirty.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** If you choose not to save and the update then fails, the editor forgets that you have unsaved work.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — needs a failed or cancelled update.
   Lanes: editor, update.
 
-- 📋 [3D_E-1461] **A scene knows its file after Save As, New and recovery.**
+- ✅ [3D_E-1461] **A scene knows its file after Save As, New and recovery.**
   Where: engine/editor/scene_serializer.cpp, the only caller of Scene::setSourcePath; engine/systems/reverb_system.cpp.
   What: the path is set on load only. After Save As or New a bake writes into the old scene's _acoustics folder; a new scene saved once is still told to save first; after a recovery the path is the autosave.
   Fix: set it on a successful save and to the real path on recovery; clear it when the scene is replaced.
   Done when: tests cover Save As, New and recovery.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Baking room echo after Save As or New can overwrite another scene's baked echo files.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — replaces another scene's baked data; it can be baked again.
   Lanes: editor, audio, scene.
 
-- 📋 [3D_E-1462] **Leaving Play in the default meadow keeps its pond, rocks and logs.**
+- ✅ [3D_E-1462] **Leaving Play in the default meadow keeps its pond, rocks and logs.**
   Where: engine/core/engine.cpp, captureIfPlaying() before finalizeMeadowTerrain().
   Fix: capture after the meadow is finished.
   Done when: a test of --play then Edit finds the pond and props.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Starting straight in Play and then leaving it removes the pond and rocks from the demo meadow.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -19848,10 +19884,13 @@ until every batch is done.
   Priority: 3 — a false warning and a repeat bake; silent echo for scenes kept elsewhere.
   Lanes: audio.
 
-- 📋 [3D_E-1472] **Missing models and textures are counted when a scene opens.**
+- ✅ [3D_E-1472] **Missing models and textures are counted when a scene opens.**
   Where: engine/utils/entity_serializer.cpp, material_json.cpp; SceneSerializerResult::warningCount.
   Fix: carry a warning count through the loader object to the result.
   Done when: a scene with one missing mesh and one missing texture reports two.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** A scene whose textures were moved opens without telling you that anything is missing.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -19879,44 +19918,56 @@ until every batch is done.
   Priority: 4 — a convenience.
   Lanes: editor, audio.
 
-- 📋 [3D_E-1475] **A scene opened from the command line or by double-click keeps its own terrain and music.**
+- ✅ [3D_E-1475] **A scene opened from the command line or by double-click keeps its own terrain and music.**
   Where: engine/core/engine.cpp, the --scene load; engine/systems/terrain_system.cpp initialize -> buildDefaultField; FileMenu::setCurrentScenePath (no caller).
   What: the terrain system starts after the load and refills the terrain with default hills; a save then deletes the old side files. The File menu never learns the path or the music, so Ctrl+S asks for a name and writes no music.
   Fix: build the default field only when no startup scene loaded, and give FileMenu one "scene opened" entry used by both routes.
   Done when: a test opens a scene with terrain and music by both routes, saves it, and finds both unchanged; a scene without terrain has none.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Double-clicking a scene file and then saving it can wipe out its landscape and music.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 1 — saving destroys the scene's terrain files and music layers.
   Lanes: core, editor, environment.
 
-- 📋 [3D_E-1476] **The pause menu stops the world.**
+- ✅ [3D_E-1476] **The pause menu stops the world.**
   Where: engine/core/engine.cpp main loop; isWorldSimulationSuspended() has no caller.
   What: physics, animation and systems run on behind the Paused screen.
   Fix: a world delta time of zero and paused physics while the predicate is true; the UI keeps real time.
   Done when: a test in Paused sees no body or animation move, and both go on after resuming.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** When the player pauses the game, things in the world carry on moving.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — a promised behaviour every player meets.
   Lanes: core, ui, physics.
 
-- 📋 [3D_E-1477] **Typing in an editor text box does not trigger view shortcuts.**
+- ✅ [3D_E-1477] **Typing in an editor text box does not trigger view shortcuts.**
   Where: engine/core/engine.cpp key handler (Escape, F and numpad pass the ImGui filter).
   What: nothing checks WantTextInput or an open popup.
   Fix: return early while ImGui wants text or a popup is open.
   Done when: a test with a focused text field sees no view change and no mode switch.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Typing the letter F in a name box moves the camera, and Escape there starts Play.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — met by anyone who renames an object.
   Lanes: editor, input.
 
-- 📋 [3D_E-1478] **An autosave that could not be opened keeps its landscape files.**
+- ✅ [3D_E-1478] **An autosave that could not be opened keeps its landscape files.**
   Where: engine/editor/file_menu.cpp keepFailedAutoSave, removeAutoSaveFiles; scene_serializer.cpp garbageCollectEpochFiles.
   What: only the .scene file is renamed to .failed.scene. The height and splat files keep the autosave's stem, so the delete that follows, or the next autosave, removes them.
   Fix: keep the side files with the kept scene, under names it refers to, and out of reach of the clean-up.
   Done when: a test keeps a failed autosave with terrain, autosaves again, and the kept scene still loads its terrain.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** If a recovered scene will not open, the copy kept for you loses its landscape.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20588,7 +20639,7 @@ until every batch is done.
   Priority: 4 — narrow shutdown race.
   Lanes: core.
 
-- 📋 [3D_E-1529] **The autosave stays until the recovered work is saved.**
+- ✅ [3D_E-1529] **The autosave stays until the recovered work is saved.**
   Where: engine/editor/file_menu.cpp recoverAutoSave
   What: recovered work exists only in memory.
   Fix: delete only after a save or autosave succeeds.
@@ -20598,18 +20649,24 @@ until every batch is done.
   when the recovered scene has warnings and keepFailedAutoSave cannot
   keep the file, deleteAutoSave still removes it. Delete only what was
   kept or saved.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** A crash soon after recovering loses the recovered work.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — a second crash soon after recovering loses the work.
   Lanes: editor.
 
-- 📋 [3D_E-1530] **Save As asks before replacing an existing scene.**
+- ✅ [3D_E-1530] **Save As asks before replacing an existing scene.**
   Where: engine/editor/file_menu.cpp saveSceneTo
   What: existing scene and its terrain are overwritten without asking.
   Fix: confirm before overwriting another file.
   Done when: saving onto another scene asks; cancel leaves it.
   Review ref: 13-4.
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Choosing an existing name in Save As silently destroys that scene.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23888,12 +23945,15 @@ until every batch is done.
   Priority: 3 — only behaviour test.
   Lanes: tests, physics cloth, physics cloth gpu.
 
-- 📋 [3D_E-1730] **Tests never use or clean up the real settings folder.**
+- ✅ [3D_E-1730] **Tests never use or clean up the real settings folder.**
   Where: tests/test_file_menu.cpp FileMenuTest
   What: FileMenu uses the real config folder; a clean quit with no autosave.scene removes autosave.path and autosave terrain files.
   Fix: set VESTIGE_CONFIG_DIR in SetUp, as RecentFilesTest does, before any FileMenu.
   Done when: the test binary leaves files planted in the default config folder untouched.
   Review ref: F549 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Shipped 2026-12-25, batch 13. Its tests name this id; each was red
+  with the old code. Whole suite green on software GL, ctest green on
+  the RX 6600.
   **Layman:** Running the tests directly could delete your unsaved-work copy of a landscape.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24228,6 +24288,55 @@ until every batch is done.
   Source: review-code-2026-12-23.
   Priority: 3 — Wording only; the texts work.
   Lanes: localization.
+
+- 📋 [3D_E-1748] **Saving a biome under a name that exists asks first.**
+  Where: engine/editor/panels/environment_panel.cpp, the preset save;
+  biome_preset.cpp mergeUserPresets.
+  What: a preset of the same name is replaced without a question. Two
+  entries of one name in the file are not reported.
+  Fix: ask as Save As does; report a double name.
+  Done when: saving over a preset asks, and cancel keeps the old one.
+  **Layman:** Saving a plant mix under a name you already used replaces the old one without asking.
+  Kind: fix.
+  Source: review-code-2026-12-24.
+  Priority: 3 — loses a saved preset, but only one the user named again.
+  Lanes: editor, environment.
+
+- 📋 [3D_E-1749] **A landscape whose height file is missing says so when the scene opens.**
+  Where: engine/editor/scene_serializer.cpp, the terrain load.
+  What: a heightmap key of the wrong type, or a missing file named the old
+  way, opens flat ground without a warning.
+  Fix: report both in the load dialog.
+  Done when: a test for each finds the problem named.
+  **Layman:** If a scene's landscape file is gone, the ground opens flat and nothing tells you why.
+  Kind: fix.
+  Source: review-code-2026-12-24.
+  Priority: 3 — the next save writes the flat landscape over the reference.
+  Lanes: editor, environment.
+
+- 📋 [3D_E-1750] **The label "Clear plants under path" says all that it clears.**
+  Where: engine/editor/panels/environment_panel.cpp.
+  What: it also clears trees, rocks, the mask and a margin beside the path,
+  and takes no notice of height.
+  Fix: name these in the label or its tip.
+  Done when: the text matches what is cleared.
+  **Layman:** The button also clears trees and rocks beside the path, which its label does not say.
+  Kind: fix.
+  Source: review-code-2026-12-24.
+  Priority: 4 — a wording fault; undo brings everything back.
+  Lanes: editor.
+
+- 📋 [3D_E-1751] **Baking acoustics marks the scene as unsaved.**
+  Where: engine/systems/reverb_system.cpp, the bake result; audio_panel.cpp.
+  What: the bake writes each probe's bakedIrPath, but nothing marks the
+  scene as changed. Left out of 3D_E-1458, which covers hand edits.
+  Fix: call CommandHistory::markUnsavedChange when a bake changes a path.
+  Done when: a test bakes and finds the scene dirty.
+  **Layman:** After baking room echo, closing the editor can lose the result without a warning.
+  Kind: fix.
+  Source: review-code-2026-12-24.
+  Priority: 3 — the bake must be run again; no hand work is lost.
+  Lanes: editor, audio.
 
 ## 0.3.0 — An editor a builder can use
 

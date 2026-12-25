@@ -687,6 +687,33 @@ TEST_F(SystemRegistryTest, EachSystemUpdateIsACpuProfileScope)
     EXPECT_FALSE(sawBeta);
 }
 
+// The profiler points at a system's name, so nothing may be left when the system
+// is freed: a later profile log would read freed memory.
+TEST(SystemRegistryProfiling, NoScopeOutlivesItsSystem)
+{
+    for (const bool useClear : {true, false})
+    {
+        SCOPED_TRACE(useClear ? "clear()" : "destructor");
+        CpuProfiler& cpu = getCpuProfiler();
+        auto registry = std::make_unique<SystemRegistry>();
+        registry->registerSystem<MockSystem>("Alpha")->setActive(true);
+        cpu.beginFrame();
+        registry->updateAll(0.016f);
+        cpu.endFrame();
+        ASSERT_FALSE(cpu.getLastFrame().empty());
+
+        if (useClear)
+        {
+            registry->clear();
+        }
+        else
+        {
+            registry.reset();
+        }
+        EXPECT_TRUE(cpu.getLastFrame().empty());
+    }
+}
+
 // =============================================================================
 // Cross-system events
 // =============================================================================

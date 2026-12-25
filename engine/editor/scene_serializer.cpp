@@ -83,7 +83,8 @@ static std::string openAndParseSceneJson(const fs::path& path, json& outJson)
 /// @brief Runs one part of a scene load. A part that throws on data nothing
 ///        else caught is reported and left out, so a damaged file never stops
 ///        the program or the rest of the load.
-/// @return False when the part threw; the caller undoes what it half did.
+/// @return False when the part threw. What it did before that stays, unless the
+///         caller undoes it.
 template <typename Load>
 static bool loadScenePart(const std::string& part, const fs::path& path, int& warningCount,
                           Load&& load)

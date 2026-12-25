@@ -161,6 +161,14 @@ int BiomeLibrary::deserializeUserPresets(const nlohmann::json& j)
     return skipped;
 }
 
+void BiomeLibrary::mergeUserPresets(const BiomeLibrary& other)
+{
+    for (size_t i = static_cast<size_t>(other.m_builtInCount); i < other.m_presets.size(); ++i)
+    {
+        saveUserPreset(other.m_presets[i]);
+    }
+}
+
 bool BiomeLibrary::saveUserPreset(const BiomePreset& preset)
 {
     if (preset.name.empty())

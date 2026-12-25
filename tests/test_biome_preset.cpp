@@ -5,6 +5,7 @@
 /// @brief Unit tests for BiomePreset and BiomeLibrary.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -162,6 +163,26 @@ TEST(BiomeUserPresetFile, SavedBrushIsThereNextTime)
     EXPECT_EQ(library.getPreset(builtIns).name, "My Meadow");
     EXPECT_EQ(library.getPreset(builtIns).foliageLayers[0].typeId, 2u);
     EXPECT_FLOAT_EQ(library.getPreset(builtIns).foliageLayers[0].density, 3.5f);
+}
+
+// Two editors share the file: a save keeps what the other one added.
+TEST(BiomeUserPresetFile, SavingKeepsWhatAnotherEditorSaved)
+{
+    const Testing::ScopedTempDir dir("biome_presets");
+    const std::filesystem::path file = dir.path() / "biome_presets.json";
+    EnvironmentPanel first;
+    EnvironmentPanel second;
+    first.setUserPresetFile(file);
+    second.setUserPresetFile(file);
+    EXPECT_EQ(first.saveBrushAsBiome(BrushTool{}, "First"), "");
+    EXPECT_EQ(second.saveBrushAsBiome(BrushTool{}, "Second"), "");
+
+    std::ifstream in(file);
+    BiomeLibrary library;
+    ASSERT_EQ(library.deserializeUserPresets(nlohmann::json::parse(in)), 0);
+    const auto names = library.getPresetNames();
+    EXPECT_EQ(std::count(names.begin(), names.end(), "First"), 1);
+    EXPECT_EQ(std::count(names.begin(), names.end(), "Second"), 1);
 }
 
 // The user's damaged file may be the only copy, so saving never replaces it.

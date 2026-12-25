@@ -160,6 +160,7 @@ void Tween::update(float deltaTime)
     }
 
     m_stoppedInUpdate = false;
+    const float prevActive = std::max(0.0f, m_elapsed - m_delay);
     m_elapsed += deltaTime;
 
     // Delay phase
@@ -171,7 +172,7 @@ void Tween::update(float deltaTime)
     float activeTime = m_elapsed - m_delay;
     float oldProgress = m_progress;
     float newProgress = 0.0f;
-    bool loopWrapped = false;
+    float loopRestarts = 0.0f;
     bool ranToEnd = false;
     float pingPongFirstHalf = 0.0f;
     float pingPongLastHalf = 0.0f;
@@ -190,16 +191,9 @@ void Tween::update(float deltaTime)
     }
     case TweenPlayback::LOOP:
     {
-        // A wrap is a change of whole-cycle count since the last update.
-        // (activeTime only grows, so testing activeTime >= m_duration would
-        // report a wrap on every update after the first cycle.)
-        float prevActive = std::max(0.0f, activeTime - deltaTime);
-        loopWrapped = m_started
-            && std::floor(activeTime / m_duration) > std::floor(prevActive / m_duration);
-        if (loopWrapped && m_onLoop)
-        {
-            m_onLoop();
-        }
+        // The change of whole-cycle count since the last update; one update
+        // can span several cycles.
+        loopRestarts = std::floor(activeTime / m_duration) - std::floor(prevActive / m_duration);
         newProgress = std::fmod(activeTime, m_duration) / m_duration;
         break;
     }
@@ -209,7 +203,6 @@ void Tween::update(float deltaTime)
         // and backward when k is odd. One update can span several halves,
         // so count them rather than compare directions: two turnarounds
         // in one update leave the direction unchanged.
-        float prevActive = std::max(0.0f, activeTime - deltaTime);
         pingPongFirstHalf = std::floor(prevActive / m_duration);
         pingPongLastHalf = std::floor(activeTime / m_duration);
 
@@ -247,7 +240,7 @@ void Tween::update(float deltaTime)
     }
     else
     {
-        fireEvents(oldProgress, newProgress, loopWrapped, firstUpdate);
+        fireLoopCycles(oldProgress, newProgress, loopRestarts, firstUpdate);
     }
 
     // Fire onComplete for ONCE mode, unless an event callback cancelled it.
@@ -305,24 +298,23 @@ void Tween::applyValue(float easedProgress)
 // Fire events that were crossed between oldProgress and newProgress
 // ---------------------------------------------------------------------------
 
-void Tween::fireEvents(float oldProgress, float newProgress, bool loopWrapped,
-                       bool includeStart)
+void Tween::fireLoopCycles(float oldProgress, float newProgress, float restarts,
+                           bool includeStart)
 {
-    if (!loopWrapped)
+    if (restarts < 1.0f)
     {
         fireLeg(oldProgress, newProgress, includeStart);
         return;
     }
 
-    // LOOP wrap: progress ran to the end and restarted, so the crossed
-    // span is (oldProgress, 1] plus [0, newProgress].
-    for (auto& evt : m_events)
+    fireLeg(oldProgress, 1.0f, includeStart);
+    for (float cycle = 1.0f; cycle <= restarts && !m_stoppedInUpdate; cycle += 1.0f)
     {
-        bool crossed = (evt.normalizedTime > oldProgress || evt.normalizedTime <= newProgress);
-        if (crossed && evt.callback)
+        if (m_onLoop)
         {
-            evt.callback();
+            m_onLoop();
         }
+        fireLeg(0.0f, (cycle < restarts) ? 1.0f : newProgress, true);
     }
 }
 

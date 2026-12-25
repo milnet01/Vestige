@@ -208,7 +208,8 @@ static constexpr float AUTO_SAVE_INTERVAL = 120.0f;    // seconds
 ```cpp
 // engine/editor/scene_serializer.h:44
 struct SceneSerializerResult { bool success; std::string errorMessage;
-                               int entityCount; int warningCount; };
+                               int entityCount; int warningCount;
+                               int missingAssetCount; };
 struct SceneMetadata { std::string name, description, author,
                        created, modified, engineVersion;
                        int formatVersion; };
@@ -330,8 +331,9 @@ Panel and tool surfaces follow a uniform template — most expose `initialize / 
 **Crash recovery:**
 
 1. On `Editor::initialize` (via `FileMenu`), check whether `~/.config/vestige/autosave.scene` exists.
-2. If yes → `m_recoveryPending = true`, show recovery modal on first frame: "Recover unsaved changes from <timestamp>? [Recover] [Discard]".
-3. Recover loads the autosave file via `SceneSerializer::loadScene` — same path as a normal Ctrl+O.
+2. If yes → `m_recoveryUnanswered = true`, show recovery modal on first frame: "Recover unsaved changes from <timestamp>? [Recover] [Discard]".
+3. Recover loads the autosave file via `SceneSerializer::loadScene` — same path as a normal Ctrl+O. The autosave stays until the scene is saved or the next autosave replaces it.
+4. If parts could not be read, or nothing could, all its files are first copied to an `autosave.failed` folder beside it, and the dialog names that folder. If the copy fails, the autosave is left alone and auto-save is off until the editor restarts.
 
 ## 6. CPU / GPU placement
 
@@ -395,7 +397,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 | `Editor::initialize` failed (ImGui context create, GL backend init, font load) | `Logger::error` + `return false` from `initialize` | Engine logs a warning and continues without editor (CODING_STANDARDS §11 — soft-disable per `engine/core/engine.cpp` initialization pattern). |
 | Scene save failed (disk full, permission, atomic-write rename failed) | `SceneSerializerResult{ success=false, errorMessage }` — atomic-write didn't commit; old file intact | `FileMenu` surfaces "save failed" via notification + Logger. `m_isDirty` stays true so the user can retry; `CommandHistory::markSaved` is **not** called. |
 | Scene load — JSON parse error / unknown format version | `SceneSerializerResult{ success=false }` + `Logger::error` | Scene left empty; user notified; `CommandHistory::clear` still runs (post-load state is consistent). |
-| Scene load — missing asset references (mesh / texture / material) | `warningCount` incremented inside `SceneSerializerResult`; entity created with placeholder material | `FileMenu::reportLoad` shows a dialog with the count; the Console names each. |
+| Scene load — missing asset references (mesh / texture / material) | `missingAssetCount` incremented inside `SceneSerializerResult`; entity created with placeholder material | `FileMenu::reportLoad` shows a dialog with the count; the Console names each. |
 | Scene load — a damaged part (entity, foliage entry, density value, terrain settings, side file, a block of the wrong type) | The part is left out, a warning names it and `warningCount` counts it; `success` stays true | The same dialog, which also says that saving over the file removes those parts for good. |
 | Prefab save failed | `PrefabSystem::savePrefab` returns `false` + `Logger::error` | Notification; user retries. |
 | Prefab load failed | `PrefabSystem::loadPrefab` returns `nullptr` + `Logger::error` | Caller (Asset Browser drag-drop) restores no entity. |

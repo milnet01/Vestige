@@ -29,26 +29,31 @@ float EnvironmentPanel::clampBrushDensity(float density)
     return std::clamp(density, 0.1f, MAX_BRUSH_DENSITY);
 }
 
-void EnvironmentPanel::setUserPresetFile(const std::filesystem::path& path)
+/// Reads the user presets in `path` into `library`. True when every entry was
+/// read, or there is no file.
+static bool readUserPresetFile(const std::filesystem::path& path, BiomeLibrary& library)
 {
-    m_userPresetFile = path;
     std::error_code ec;
     if (!std::filesystem::exists(path, ec))
     {
-        return;
+        return true;
     }
-
-    bool readable = false;
     try
     {
         std::ifstream in(path);
-        readable = m_biomeLibrary.deserializeUserPresets(nlohmann::json::parse(in)) == 0;
+        return library.deserializeUserPresets(nlohmann::json::parse(in)) == 0;
     }
     catch (const nlohmann::json::exception& e)
     {
         Logger::warning("Biome presets: " + path.string() + ": " + e.what());
+        return false;
     }
-    if (!readable)
+}
+
+void EnvironmentPanel::setUserPresetFile(const std::filesystem::path& path)
+{
+    m_userPresetFile = path;
+    if (!readUserPresetFile(path, m_biomeLibrary))
     {
         Logger::warning("Biome presets: " + path.string()
                         + " is damaged; it is left as it is and new presets are not saved");
@@ -62,6 +67,14 @@ std::string EnvironmentPanel::saveBrushAsBiome(const BrushTool& brushTool, const
     {
         return "Not saved: the biome preset file is missing or damaged (see the Console).";
     }
+
+    // Another editor may have saved a biome since this one read the file.
+    BiomeLibrary onDisk;
+    if (!readUserPresetFile(m_userPresetFile, onDisk))
+    {
+        return "Not saved: the biome preset file is damaged (see the Console).";
+    }
+    m_biomeLibrary.mergeUserPresets(onDisk);
 
     BiomePreset preset;
     preset.name = name;

@@ -291,9 +291,9 @@ TEST(AutoSaveRecovery, FailedRecoveryKeepsTheFile_1107)
         out << "{\"unsaved\": \"work\"}";
     }
 
-    const fs::path kept = FileMenu::keepFailedAutoSave(autosave);
+    const fs::path kept = FileMenu::keepAutoSaveCopy(autosave);
 
-    EXPECT_FALSE(fs::exists(autosave)) << "a kept file would offer recovery again forever";
+    EXPECT_TRUE(fs::exists(autosave)) << "only the caller may remove the original";
     ASSERT_FALSE(kept.empty());
     ASSERT_TRUE(fs::exists(kept));
     std::ifstream in(kept);

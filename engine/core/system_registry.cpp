@@ -108,6 +108,12 @@ void SystemRegistry::shutdownAll()
     Logger::info("SystemRegistry: all systems shut down");
 }
 
+SystemRegistry::~SystemRegistry()
+{
+    // The profiler still points at the systems' names.
+    getCpuProfiler().clear();
+}
+
 void SystemRegistry::clear()
 {
     unsubscribeSceneEvents();
@@ -120,6 +126,9 @@ void SystemRegistry::clear()
     // Drop the type lookup first — any stale getSystem<T>() call after
     // clear() should return nullptr rather than dangle into freed memory.
     m_typeMap.clear();
+
+    // The profiler still points at the systems' names.
+    getCpuProfiler().clear();
 
     // Destroy in reverse registration order, mirroring shutdownAll(), so a
     // system registered later (which may depend on systems registered

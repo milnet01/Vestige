@@ -12,6 +12,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <limits>
+
 namespace Vestige
 {
 namespace
@@ -77,6 +80,15 @@ TEST_F(TerrainEdgeTest, FlatPlateauHasUprightNormalsAtEveryEdge_0858)
 
 // 3D_E-1116: the last row and column are read as themselves, and a position off
 // the map reads the nearest edge point rather than extending the slope there.
+// A position that is not a number must not become an index far outside the map.
+TEST_F(TerrainEdgeTest, NotANumberReadsTheMapsFirstCorner)
+{
+    m_terrain.setRawHeight(0, 0, 0.5f);
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FLOAT_EQ(m_terrain.getHeight(nan, nan), 0.5f * m_config.heightScale);
+    EXPECT_FALSE(std::isnan(m_terrain.getNormal(nan, nan).y));
+}
+
 TEST_F(TerrainEdgeTest, HeightAtAndBeyondTheEdgeIsTheEdgeHeight_1116)
 {
     const int lastX = m_config.width - 1;

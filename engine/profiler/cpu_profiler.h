@@ -15,7 +15,7 @@ namespace Vestige
 /// @brief A single profiling entry recorded during a frame.
 struct ProfileEntry
 {
-    const char* name = nullptr;  ///< String literal — no allocation.
+    const char* name = nullptr;  ///< Not copied; see CpuProfiler::clear().
     float startMs = 0.0f;        ///< Start time relative to frame start.
     float endMs = 0.0f;          ///< End time relative to frame start.
     int parentIndex = -1;        ///< Index of parent scope (-1 = root).
@@ -45,6 +45,11 @@ public:
 
     /// @brief Pops the current scope, recording its end time.
     void popScope();
+
+    /// @brief Drops both frames' entries and any open scope. Entries point at
+    ///        their names, so call it before freeing one that is not a string
+    ///        literal (a system's name).
+    void clear();
 
     /// @brief Gets the profiling data from the last completed frame.
     const std::vector<ProfileEntry>& getLastFrame() const { return m_lastFrame; }

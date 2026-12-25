@@ -76,6 +76,10 @@ public:
     ///         built-in preset.
     bool saveUserPreset(const BiomePreset& preset);
 
+    /// @brief Adds every user preset of @a other, which wins where a name is in
+    ///        both. Presets already here keep their index.
+    void mergeUserPresets(const BiomeLibrary& other);
+
     /// @brief Serializes user presets (not built-ins) to JSON.
     nlohmann::json serializeUserPresets() const;
 

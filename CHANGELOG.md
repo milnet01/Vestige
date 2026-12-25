@@ -25,6 +25,40 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-25 Fixed — lost work, damaged scenes, pause and menus (review 2026-12-03, batch 13)
+
+- **Fixed, lost work**: a crash-recovery offer stays until it is answered
+  (3D_E-1456). After a recovery the auto-save stays until the scene is saved
+  or auto-saved again (3D_E-1529). A recovery that could not read everything
+  copies the whole auto-save to an `autosave.failed` folder first, and the
+  dialog names the folder (3D_E-1478). Save As asks before it replaces another
+  scene (3D_E-1530). A failed update after "Don't Save" leaves the scene
+  marked as unsaved (3D_E-1460). Two editors that save biomes keep each
+  other's.
+- **Fixed, damaged files**: bad plant, density or terrain values in a scene
+  are left out and reported, and no longer close the program (3D_E-1097,
+  3D_E-1098, 3D_E-1143). A damaged prefab or material preset is refused
+  (3D_E-1457). A negative particle size loads safely (3D_E-1459). Missing
+  models and textures are counted in the load message (3D_E-1472).
+- **Auto-save writes in the background** (3D_E-1187). The copy it works from
+  is still made at once, which can be felt in a very large scene
+  (3D_E-1446).
+- **Fixed, scenes**: a scene knows its file after Save As, New and recovery
+  (3D_E-1461). A scene opened from the command line keeps its own terrain and
+  music (3D_E-1475). Leaving Play in the default meadow keeps its pond, rocks
+  and logs (3D_E-1462). The ground height at and past the map edge is the edge
+  height (3D_E-1116).
+- **Fixed, pause and keys**: the pause menu stops the world (3D_E-1476).
+  Typing in a text field no longer triggers view keys (3D_E-1477).
+- **Menus and captions**: text in captions, notifications and settings pages
+  wraps and fits at large sizes. Closing Settings drops edits that were not
+  applied. The narrator's caption style is a setting.
+- **Fixed, tweens**: a looping tween calls its loop and event callbacks once
+  for every cycle, also when one long frame spans several (GitHub issue #29).
+- **Fixed, grass**: neighbouring clumps no longer share a look by accident.
+- **Shaders**: exported formulas give the right power of a negative number on
+  every graphics card (3D_E-1447).
+
 ### 2026-12-24 Added and fixed — tweens, background navmesh baking, and cleaner sound and 2D physics (review 2026-12-03, batch 12)
 
 - **Objects can move by themselves.** A Tween section in the Inspector

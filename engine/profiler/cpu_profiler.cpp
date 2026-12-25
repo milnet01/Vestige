@@ -72,6 +72,13 @@ void CpuProfiler::popScope()
     m_currentFrame[static_cast<size_t>(index)].endMs = elapsed;
 }
 
+void CpuProfiler::clear()
+{
+    m_currentFrame.clear();
+    m_lastFrame.clear();
+    m_scopeStack.clear();
+}
+
 // RAII scope helper
 CpuProfileScope::CpuProfileScope(const char* name)
 {

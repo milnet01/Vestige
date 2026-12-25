@@ -38,7 +38,8 @@ struct PositionHash
 /// Removes one instance per listed position, in one pass over the instances.
 /// Undo and redo pass back the positions they were given, so an exact match is
 /// the right test: a tolerance would also take a neighbour that happens to sit
-/// within it. Where several instances share a position, the earliest go first.
+/// within it. Where several instances share a position, the latest go first: a
+/// stamp appends, so they are the ones being undone.
 /// Returns how many were removed.
 template <typename Instance>
 int removeAtPositions(std::vector<Instance>& instances, const std::vector<glm::vec3>& positions)
@@ -50,8 +51,9 @@ int removeAtPositions(std::vector<Instance>& instances, const std::vector<glm::v
         ++owed[position];
     }
 
-    size_t kept = 0;
-    for (size_t i = 0; i < instances.size(); ++i)
+    // Back to front, moving the kept ones towards the end.
+    size_t firstKept = instances.size();
+    for (size_t i = instances.size(); i-- > 0;)
     {
         const auto it = owed.find(instances[i].position);
         if (it != owed.end() && it->second > 0)
@@ -59,14 +61,14 @@ int removeAtPositions(std::vector<Instance>& instances, const std::vector<glm::v
             --it->second;
             continue;
         }
-        if (kept != i)
+        --firstKept;
+        if (firstKept != i)
         {
-            instances[kept] = instances[i];
+            instances[firstKept] = instances[i];
         }
-        ++kept;
     }
-    const int removed = static_cast<int>(instances.size() - kept);
-    instances.erase(instances.begin() + static_cast<std::ptrdiff_t>(kept), instances.end());
+    const int removed = static_cast<int>(firstKept);
+    instances.erase(instances.begin(), instances.begin() + static_cast<std::ptrdiff_t>(firstKept));
     return removed;
 }
 

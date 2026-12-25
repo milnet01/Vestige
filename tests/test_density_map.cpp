@@ -454,6 +454,24 @@ TEST(DensityMapTest, BadValueIsSkipped_1097_1143)
     EXPECT_FLOAT_EQ(loaded.getTexel(3, 0), 0.25f);
 }
 
+// Missing values read as full density, so a list of the wrong length is told.
+TEST(DensityMapTest, MissingValuesAreReported)
+{
+    DensityMap map;
+    map.initialize(0.0f, 0.0f, 4.0f, 4.0f, 1.0f);
+    map.fill(0.25f);
+    nlohmann::json shortList = map.serialize();
+    shortList["data"].erase(shortList["data"].size() - 1);
+    nlohmann::json none = map.serialize();
+    none.erase("data");
+
+    DensityMap loaded;
+    EXPECT_EQ(loaded.deserialize(map.serialize()), 0);
+    EXPECT_EQ(loaded.deserialize(shortList), 1);
+    EXPECT_FLOAT_EQ(loaded.getTexel(0, 0), 0.25f);
+    EXPECT_EQ(loaded.deserialize(none), 1);
+}
+
 // A map whose place or size is unreadable cannot be put anywhere.
 TEST(DensityMapTest, BadHeaderSkipsTheMap_1097_1143)
 {

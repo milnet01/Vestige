@@ -164,6 +164,19 @@ public:
     /// @brief Saves as @a path (".scene" is added), which becomes the scene's file.
     void saveSceneTo(Scene* scene, Selection& selection, std::filesystem::path path);
 
+    /// @brief The name picked in Save As: saves there, or asks first when it is
+    ///        another scene's file (3D_E-1530).
+    void chooseSavePath(Scene* scene, Selection& selection, const std::filesystem::path& chosen);
+
+    /// @brief The file that awaits Replace / Cancel; empty when none does.
+    const std::filesystem::path& getReplacePath() const { return m_replacePath; }
+
+    /// @brief The "Replace" button.
+    void confirmReplace(Scene* scene, Selection& selection);
+
+    /// @brief The "Cancel" button of the same dialog.
+    void cancelReplace();
+
     /// @brief The "Don't Save" button: runs the action that was waiting.
     void discardUnsavedChanges(Scene* scene, Selection& selection);
 
@@ -208,12 +221,13 @@ public:
     ///        side files (`<stem>.heightmap.*.r32`, `<stem>.splatmap.*.splat`).
     static void removeAutoSaveFiles(const std::filesystem::path& autoSavePath);
 
-    /// @brief Keeps an autosave that failed to recover, moved with its terrain
-    ///        side files into a `<stem>.failed` folder beside it (replacing an
-    ///        older one), since it may be the only copy of the unsaved work
-    ///        (3D_E-1107).
-    /// @return The kept scene file, or empty when the move failed.
-    static std::filesystem::path keepFailedAutoSave(const std::filesystem::path& autoSavePath);
+    /// @brief Copies an autosave that could not be read in full, with its
+    ///        terrain side files and `.path` file, into a new `<stem>.failed`
+    ///        folder beside it (then `.failed-2`, ...), since it may be the only
+    ///        copy of the unsaved work (3D_E-1107).
+    /// @return The copied scene file, or empty when any file could not be
+    ///         copied. The autosave itself is never touched.
+    static std::filesystem::path keepAutoSaveCopy(const std::filesystem::path& autoSavePath);
 
     /// @brief Gets the current scene file path (empty if untitled).
     const std::filesystem::path& getCurrentScenePath() const;
@@ -231,15 +245,22 @@ public:
     /// @brief What to tell the user about a finished scene load: that it
     ///        failed, or that damaged parts were left out. Empty when it went
     ///        well.
+    /// @param whereKept For a recovery: a sentence saying where the unread
+    ///        parts are, in place of the warning about saving over the file.
     static std::string describeLoadProblem(const std::filesystem::path& path,
-                                           const SceneSerializerResult& result);
+                                           const SceneSerializerResult& result,
+                                           const std::string& whereKept = {});
 
     /// @brief Shows describeLoadProblem() in a dialog on the next frame, if
     ///        there is anything to tell. Call it after every scene load.
-    void reportLoad(const std::filesystem::path& path, const SceneSerializerResult& result);
+    void reportLoad(const std::filesystem::path& path, const SceneSerializerResult& result,
+                    const std::string& whereKept = {});
 
     /// @brief True from reportLoad() until the dialog opens.
     bool hasLoadProblemToShow() const { return m_showLoadProblem; }
+
+    /// @brief The text of that dialog.
+    const std::string& getLoadProblem() const { return m_loadProblem; }
 
     /// @brief Updates the GLFW window title to reflect scene name and dirty state.
     /// @param sceneName Scene name to display.
@@ -279,6 +300,7 @@ private:
                                    const std::filesystem::path& autoSavePath,
                                    const std::filesystem::path& scenePath);
     void drawRecoveryModal(Scene* scene, Selection& selection);
+    void drawReplaceModal(Scene* scene, Selection& selection);
     void drawLoadProblemModal();
 
     /// @brief Sets shouldQuit and removes this editor's autosave, so a quit
@@ -338,7 +360,12 @@ private:
     std::string m_loadProblem;
     bool m_showLoadProblem = false;  ///< Open the dialog on the next frame.
 
+    // Save As onto another scene's file
+    std::filesystem::path m_replacePath;  ///< Awaits Replace / Cancel.
+    bool m_showReplaceModal = false;      ///< Open the dialog on the next frame.
+
     // Crash recovery
+    bool m_autoSaveHeld = false;  ///< The autosave holds work no copy has: leave it this session.
     bool m_recoveryUnanswered = false;  ///< An autosave found at start awaits Recover / Discard.
     std::string m_recoveryTimeText;  ///< Autosave timestamp, read once when the dialog opens.
 };

@@ -259,6 +259,7 @@ void DensityMap::deserialize(const nlohmann::json& j, SkippedEntries& skipped)
 
     if (!j.contains("data"))
     {
+        skipped.add("the density map's values: missing (left at full density)");
         return;
     }
     const auto& arr = j["data"];
@@ -266,6 +267,11 @@ void DensityMap::deserialize(const nlohmann::json& j, SkippedEntries& skipped)
     {
         skipped.add("the density map's values: not a list");
         return;
+    }
+    if (arr.size() != m_data.size())
+    {
+        skipped.add("the density map's values: " + std::to_string(arr.size()) + " instead of "
+                    + std::to_string(m_data.size()) + " (the missing ones are left at full density)");
     }
     const size_t count = std::min(arr.size(), m_data.size());
     for (size_t i = 0; i < count; ++i)

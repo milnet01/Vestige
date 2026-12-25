@@ -800,16 +800,35 @@ TEST(FoliageManagerTest, ManyDamagedEntriesDoNotFloodTheLog_1097)
     EXPECT_LE(Testing::countWarningsContaining("Scene load"), 21u);
 }
 
+// Two stamps at one spot give the same positions; undo takes back the later one.
+TEST(FoliageChunkTest, RemovingAtASharedPositionTakesTheLatest)
+{
+    FoliageChunk chunk(0, 0);
+    for (const uint32_t mesh : {1u, 2u, 3u})
+    {
+        ScatterInstance rock;
+        rock.position = glm::vec3(mesh == 3u ? 5.0f : 2.0f, 0.0f, 2.0f);
+        rock.meshIndex = mesh;
+        chunk.addScatter(rock);
+    }
+    EXPECT_EQ(chunk.removeScatterAt({glm::vec3(2.0f, 0.0f, 2.0f)}), 1);
+    ASSERT_EQ(chunk.getScatter().size(), 2u);
+    EXPECT_EQ(chunk.getScatter()[0].meshIndex, 1u);
+    EXPECT_EQ(chunk.getScatter()[1].meshIndex, 3u);
+}
+
 // Clearing with no reach does nothing. The step along the path is a fraction
 // of the reach, so a reach of 0 divided by zero.
 TEST(FoliageManagerTest, ClearAlongPathWithNoReachRemovesNothing)
 {
     FoliageManager manager;
-    addGrass(manager, 0, glm::vec3(1.0f, 0.0f, 1.0f));
+    // On the path, and far enough inside a chunk that a negative reach still
+    // looks there.
+    addGrass(manager, 0, glm::vec3(4.0f, 0.0f, 8.0f));
     SplinePath path;
     path.width = 0.5f;
-    path.addWaypoint(glm::vec3(0.0f, 0.0f, 1.0f));
-    path.addWaypoint(glm::vec3(5.0f, 0.0f, 1.0f));
+    path.addWaypoint(glm::vec3(4.0f, 0.0f, 8.0f));
+    path.addWaypoint(glm::vec3(9.0f, 0.0f, 8.0f));
 
     EXPECT_EQ(manager.clearAlongPath(path, -0.5f), 0);
     EXPECT_EQ(manager.clearAlongPath(path, -2.0f), 0);
