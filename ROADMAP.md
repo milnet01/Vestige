@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1751 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1754 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -10094,7 +10094,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: ui.
 
-- 📋 [3D_E-1088] **A freshly updated Windows editor that crashes soon after start is not rolled back to nothing.**
+- ✅ [3D_E-1088] **A freshly updated Windows editor that crashes soon after start is not rolled back to nothing.**
   Review type: Codebase. Finding C-040 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/update/update_installer.cpp:345.
@@ -10109,6 +10109,8 @@ until every batch is done.
   succeeds, and stop cleanupAfterUpdate deleting .old until the helper's
   window has closed (e.g. let the helper delete .old on success).
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-25 by 3D_E-1538: the old folder stays for the whole
+  watch, and going back needs it to be there.
   **Layman:** A Windows user whose updated editor crashes within 20 seconds can be left with no working install.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -12267,7 +12269,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: systems.
 
-- 📋 [3D_E-1197] **On Windows zip installs, the old install folder is deleted off the main thread.**
+- ✅ [3D_E-1197] **On Windows zip installs, the old install folder is deleted off the main thread.**
   Review type: Codebase. Finding C-147 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/update/update_installer.cpp:519.
@@ -12278,6 +12280,8 @@ until every batch is done.
   Fix: Delete on a worker thread, and only after the swap script's
   20-second watch window, because the script needs .old to roll back.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-25 by 3D_E-1537: a thread of its own does it, after
+  the watch.
   **Layman:** On the first editor start after an update, the program may freeze briefly.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -20753,24 +20757,28 @@ until every batch is done.
   Priority: 4 — only where folder sync is unsupported.
   Lanes: editor, resource.
 
-- 📋 [3D_E-1537] **A Windows update keeps the files a user added to the install folder.**
+- ✅ [3D_E-1537] **A Windows update keeps the files a user added to the install folder.**
   Where: engine/update/update_installer.cpp, the swap script and cleanupAfterUpdate; prefab_system.cpp saves to <install>/assets/prefabs. The update spec section 4.6 prescribes the swap, so amend it.
   What: the install folder is renamed to .old, a clean one takes its place, and the new build deletes .old about 3 s after it starts.
   Fix: carry files that the old release did not ship into the new folder, and never delete .old while it holds any. An already installed version runs its own swap script, so the new build must do the carrying when it finds .old.
   Done when: a test updates a folder with an added prefab and an added texture, from the old script too, and both are in the new folder.
   2026-12-24: goes in the early repair release (user decision).
+  Shipped 2026-12-25. Tests: test_update_carry.cpp,
+  test_release_manifest.py. Not yet run on real Windows:
+  scripts/wintest_update_swap.sh, when the wintest box is on.
   **Layman:** Updating on Windows deletes prefabs, textures and models you saved in the program's folder.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 1 — deletes the only copy of a user's work, in released versions too.
   Lanes: update, platform.
 
-- 📋 [3D_E-1538] **A failed Windows update can always go back to the old version.**
+- ✅ [3D_E-1538] **A failed Windows update can always go back to the old version.**
   Where: engine/core/engine.cpp start-up update check; Update::cleanupAfterUpdate; the swap script's 20 s watch.
   What: the new build deletes the .old copy after 3 s, while the helper still watches it for 20 s and would need it to go back.
   Fix: delete .old only well after the watch has ended, or let the helper do it.
   Done when: a test fails the new build at 10 s and the old one is restored.
   2026-12-24: goes in the early repair release (user decision).
+  Shipped 2026-12-25 with 3D_E-1537; the same Windows run is owed.
   **Layman:** If a new version crashes just after an update, there may be no working program left.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24348,6 +24356,49 @@ until every batch is done.
   Source: review-code-2026-12-24.
   Priority: 3 — the bake must be run again; no hand work is lost.
   Lanes: editor, audio.
+
+- 📋 [3D_E-1752] **A failed Windows update goes back even when the new folder cannot be deleted.**
+  Where: engine/update/update_installer.cpp, the swap script's catch block.
+  What: going back deletes the new folder with errors ignored, then renames
+  .old to the install's name. If a file in the new folder is held open, the
+  folder stays and the rename fails, so nothing starts. The old version is
+  still on disk as <install>.old.
+  Fix: rename the new folder aside first; delete it afterwards.
+  Done when: scripts/wintest_update_swap.sh holds a file open in the new
+  folder and the old version still comes back.
+  **Layman:** If a Windows update fails while a virus scanner holds a file open, the old version may not come back by itself.
+  Kind: fix.
+  Source: update-carry-2026-12-25.
+  Priority: 2 — can leave the user with no program at its usual place.
+  Lanes: update, platform.
+
+- 📋 [3D_E-1753] **A scene opened just after a Windows update finds the user's own textures and models.**
+  Where: engine/core/engine.cpp tickUpdateStartup; engine/update/update_cleanup.cpp.
+  What: carrying the user's files starts about 3 s after the first frame, so
+  a scene opened before a file has been carried misses it until it is
+  reloaded.
+  Fix: hold a scene load while files are being carried, or reload what
+  was missing once they are there.
+  Done when: a test opens a scene whose texture is still in .old and the
+  texture shows.
+  **Layman:** Right after an update, a scene opened very quickly may show missing textures until it is opened again.
+  Kind: fix.
+  Source: update-carry-2026-12-25.
+  Priority: 3.
+  Lanes: update, editor.
+
+- 📋 [3D_E-1754] **The editor's window layout survives a Windows update.**
+  Where: imgui.ini, written in the install folder.
+  What: the new version writes its own imgui.ini before the old one is
+  carried, so the user's layout can end up in your-files-from-1 or be
+  replaced.
+  Fix: keep the layout file in the user's settings folder.
+  Done when: a test shows the layout path is outside the install folder.
+  **Layman:** After an update on Windows, the editor's panels may be back in their default places.
+  Kind: fix.
+  Source: update-carry-2026-12-25.
+  Priority: 4.
+  Lanes: update, editor.
 
 ## 0.3.0 — An editor a builder can use
 
