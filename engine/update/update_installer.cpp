@@ -356,7 +356,57 @@ $old = "$Install.old"
 # Not Split-Path: Windows PowerShell refuses -LiteralPath together with -Leaf.
 $leaf = [IO.Path]::GetFileName($Install)
 function Drop-Staging { Remove-Item -LiteralPath $StagingRoot -Recurse -Force -ErrorAction SilentlyContinue }
-function Start-Vestige { $p = Start-Process -FilePath $exe -WorkingDirectory $Install -PassThru; $null = $p.Handle; $p }
+function Start-Vestige([string]$from = $Install) { $p = Start-Process -FilePath (Join-Path $from 'vestige.exe') -WorkingDirectory $from -PassThru; $null = $p.Handle; $p }
+
+# Windows will not rename a folder while any file inside it is open, and a virus
+# scanner opens new files. It soon lets go, so keep trying for a while.
+function Rename-Patiently([string]$path, [string]$name) {
+    $until = (Get-Date).AddSeconds(15)
+    while ($true) {
+        try { Rename-Item -LiteralPath $path -NewName $name -ErrorAction Stop; return $true }
+        catch { if ((Get-Date) -gt $until) { return $false } }
+        Start-Sleep -Milliseconds 250
+    }
+}
+
+# Moves what is in $from into $to. A folder Windows will not move whole is
+# gone through, so only a file that is itself held open stays behind. A link
+# moves as a link.
+function Move-Contents([string]$from, [string]$to) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $from -Force)) {
+        $target = Join-Path $to $item.Name
+        try {
+            if ($item.PSIsContainer) { [IO.Directory]::Move($item.FullName, $target) }
+            else { [IO.File]::Move($item.FullName, $target) }
+        } catch {
+            if ($item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                try { $null = [IO.Directory]::CreateDirectory($target); Move-Contents $item.FullName $target } catch { }
+            }
+        }
+    }
+    try { [IO.Directory]::Delete($from) } catch { }  # refuses a folder that still holds something
+}
+
+# Puts the old version back and returns the folder to start it from.
+function Restore-Old {
+    $aside = "$Install.update-failed"  # a leftover .update-* folder is removed at the next start
+    Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
+    $clear = -not (Test-Path -LiteralPath $Install) -or (Rename-Patiently $Install "$leaf.update-failed")
+    if ($clear -and (Rename-Patiently $old $leaf)) {
+        Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
+        return $Install
+    }
+    # A file is still held open: go back file by file. Nothing moves until the
+    # old vestige.exe has, because without it the old folder is the one to run.
+    Remove-Item -LiteralPath $Install -Recurse -Force -ErrorAction SilentlyContinue
+    try {
+        $null = [IO.Directory]::CreateDirectory($Install)
+        [IO.File]::Move((Join-Path $old 'vestige.exe'), $exe)
+    } catch { return $old }
+    Move-Contents $old $Install
+    Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue
+    return $Install
+}
 
 $deadline = (Get-Date).AddSeconds(60)
 while (Get-Process | Where-Object { $_.Path -eq $exe }) {
@@ -387,12 +437,10 @@ try {
     if ($p.WaitForExit(20000) -and $null -ne $p.ExitCode -and $p.ExitCode -ne 0) { throw 'new build exited with an error' }
 } catch {
     # Touch the install only if this run moved it aside and can put it back.
-    if ($renamed -and (Test-Path -LiteralPath $old)) {
-        if (Test-Path -LiteralPath $Install) { Remove-Item -LiteralPath $Install -Recurse -Force -ErrorAction SilentlyContinue }
-        Rename-Item -LiteralPath $old -NewName $leaf
-    }
+    $from = $Install
+    if ($renamed -and (Test-Path -LiteralPath $old)) { $from = Restore-Old }
     Drop-Staging
-    Start-Vestige | Out-Null
+    Start-Vestige $from | Out-Null
 }
 )PS";
 

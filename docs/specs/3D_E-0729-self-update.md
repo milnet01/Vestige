@@ -235,7 +235,9 @@ install folder to `<install>.old`, renames the staging folder into its place,
 starts the new `vestige.exe`, and waits 20 s. **The new build failed** when
 any rename fails, the process cannot be created, or it exits within those 20 s
 with a non-zero code; then the helper puts `.old` back, deletes the staging
-folder and starts the old `vestige.exe`. The
+folder and starts the old `vestige.exe`. Windows will not rename a folder
+while a file in it is open, so the helper tries for 15 s, then moves the old
+files back one by one around the open one. The
 editor exits once the helper has started. The helper never deletes a `.old` it
 finds: it renames it to a free `<install>.old-kept-<n>`. The helper in 0.1.76
 cannot swap, because Windows PowerShell refuses its `Split-Path` calls: it
@@ -341,7 +343,8 @@ relaunches or shows the error.
   and no temp file behind. `tests/test_update_carry.cpp` — the old Windows
   folder stays whole while the helper may go back to it.
   `scripts/wintest_update_swap.sh` runs the helper on the `wintest` box: a new
-  build that fails after 10 s leaves the old folder back and running.
+  build that fails after 10 s leaves the old folder back and running, also
+  while another program holds one of its files open.
   *Breaks when:* the rename happens before verification, or `<install>.old` is
   deleted during the helper's 20 s watch.
 
