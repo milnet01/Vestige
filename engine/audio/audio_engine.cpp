@@ -1847,6 +1847,15 @@ void AudioEngine::applySourceState(unsigned int source,
         {
             alSource3i(source, AL_AUXILIARY_SEND_FILTER,
                        static_cast<ALint>(m_reverbSlot), 0, AL_FILTER_NULL);
+        }
+        else
+        {
+            alSource3i(source, AL_AUXILIARY_SEND_FILTER,
+                       AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
+        }
+    }
+}
+
 void AudioEngine::deleteReverbEffect(unsigned int& effect)
 {
     if (effect != 0 && m_alDeleteEffects)
@@ -1878,15 +1887,6 @@ AudioEngine::ReverbSlotEffect AudioEngine::reverbSlotEffect() const
     }
     return static_cast<unsigned int>(effect) == m_convolutionEffect
         ? ReverbSlotEffect::ImpulseResponse : ReverbSlotEffect::Preset;
-}
-
-        }
-        else
-        {
-            alSource3i(source, AL_AUXILIARY_SEND_FILTER,
-                       AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
-        }
-    }
 }
 
 void AudioEngine::setReverbParams(const ReverbParams& params)
@@ -2024,11 +2024,6 @@ size_t AudioEngine::preloadReverbIrs(const std::vector<std::string>& paths)
 void AudioEngine::attachReverbIr(unsigned int irBuffer)
 {
     // Only the convolution backend consumes IRs; on the parametric backend (or
-    // The slot plays whichever effect it holds, so an IR is heard only once the
-    // convolution effect replaces a preset's (or nothing). Attached after the
-    // buffer: the driver then prepares the IR once.
-    attachReverbEffect(m_convolutionEffect);
-    m_lastReverbParams.reset();  // the preset must be attached again to be heard
     // no slot) this is a silent no-op. Attaching pins the buffer against LRU
     // eviction (the extension forbids deleting an attached buffer). Passing 0
     // detaches, unpinning the previously-attached IR.
@@ -2038,6 +2033,11 @@ void AudioEngine::attachReverbIr(unsigned int irBuffer)
     }
     reinterpret_cast<LPALAUXILIARYEFFECTSLOTI>(m_alAuxiliaryEffectSloti)(
         m_reverbSlot, AL_BUFFER, static_cast<ALint>(irBuffer));
+    // The slot plays whichever effect it holds, so an IR is heard only once the
+    // convolution effect replaces a preset's (or nothing). Attached after the
+    // buffer: the driver then prepares the IR once.
+    attachReverbEffect(m_convolutionEffect);
+    m_lastReverbParams.reset();  // the preset must be attached again to be heard
     m_reverbIrPool.setPinned(irBuffer);
 }
 

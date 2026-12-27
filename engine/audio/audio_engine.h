@@ -1283,6 +1283,11 @@ private:
     /// @brief True when any pooled source has @p buffer attached.
     bool isBufferAttached(unsigned int buffer) const;
 
+    /// @brief Deletes a reverb effect object and zeroes @a effect; 0 is none.
+    void deleteReverbEffect(unsigned int& effect);
+    /// @brief Makes the reverb slot play @a effect, in place of its last one.
+    void attachReverbEffect(unsigned int effect);
+
     /// @brief AX2 R2 — deletes the evicted IR buffer IDs a pool operation
     ///        returned, then logs if the pool still exceeds its cap because the
     ///        only survivors are the pinned + MRU-front IRs (Rule 5 — no silent
@@ -1291,8 +1296,3 @@ private:
 };
 
 } // namespace Vestige
-    /// @brief Deletes a reverb effect object and zeroes @a effect; 0 is none.
-    void deleteReverbEffect(unsigned int& effect);
-    /// @brief Makes the reverb slot play @a effect, in place of its last one.
-    void attachReverbEffect(unsigned int effect);
-
