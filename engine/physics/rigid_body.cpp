@@ -225,8 +225,8 @@ bool RigidBody::refreshBody(PhysicsWorld& world)
 
     // The entity's matrix is a step behind a body that physics moves, so its
     // place is taken from the body itself. In Edit mode the entity is right.
-    const bool isMoving =
-        hasBody() && m_madeFrom.motionType == BodyMotionType::DYNAMIC && !world.isPaused();
+    const bool isMoving = hasBody() && m_madeFrom.motionType == BodyMotionType::DYNAMIC
+                          && !world.isPausedForEditing();
     glm::vec3 position(0.0f);
     glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
     JPH::Vec3 velocity = JPH::Vec3::sZero();
@@ -437,10 +437,12 @@ void RigidBody::syncTransform(float deltaTime)
             m_world->moveStaticBody(m_bodyId, glm::vec3(world[3]), worldRotationOf(world));
         m_editMoveCount += isMoved && m_world->isPausedForEditing() ? 1u : 0u;
     }
-    else if (m_world->isPaused())
+    else if (m_world->isPausedForEditing()
+             || (motion == BodyMotionType::KINEMATIC && m_world->isPaused()))
     {
         // Edit mode (3D_E-1367): the author's transform wins, so a gizmo
-        // move sticks, and the body starts Play at rest from there.
+        // move sticks, and the body starts Play at rest from there. The game's
+        // own pause leaves a dynamic body alone, so it keeps its speed.
         const glm::mat4 world = owner->getWorldMatrix();
         const bool isMoved =
             m_world->holdBodyAt(m_bodyId, glm::vec3(world[3]), worldRotationOf(world));

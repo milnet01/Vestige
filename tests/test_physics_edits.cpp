@@ -32,6 +32,48 @@ std::ptrdiff_t loggedProblems(const std::string& text)
 }
 
 // ---------------------------------------------------------------------------
+// 3D_E-1761: the game's pause menu
+// ---------------------------------------------------------------------------
+
+TEST_F(PhysicsEditTest, AMovingBodyKeepsItsSpeedThroughThePauseMenu_1761)
+{
+    Entity* ball = addBox("Ball", glm::vec3(0.0f, 50.0f, 0.0f), BodyMotionType::DYNAMIC);
+    frame();
+    const auto velocity = [this, ball]()
+    {
+        return world.getBodyInterface().GetLinearVelocity(bodyOf(*ball).getBodyId());
+    };
+    world.getBodyInterface().SetLinearVelocity(bodyOf(*ball).getBodyId(), JPH::Vec3(5, 0, 0));
+    frames(30);
+    const JPH::Vec3 before = velocity();
+    ASSERT_GT(before.GetX(), 4.0f);
+    ASSERT_LT(before.GetY(), -4.0f);
+    const glm::vec3 place = world.getBodyPosition(bodyOf(*ball).getBodyId());
+
+    world.setSuspended(true);
+    frames(5);
+    EXPECT_TRUE(velocity().IsClose(before)) << velocity().GetX() << ", " << velocity().GetY();
+    bodyOf(*ball).mass = 7.0f;  // a script's change, which needs a new body
+    frames(2);
+    EXPECT_TRUE(velocity().IsClose(before)) << velocity().GetX() << ", " << velocity().GetY();
+    EXPECT_NEAR(glm::distance(world.getBodyPosition(bodyOf(*ball).getBodyId()), place), 0.0f, 1e-4f)
+        << "it moved in a stopped world";
+
+    world.setSuspended(false);
+    frame();
+    EXPECT_NEAR(velocity().GetX(), before.GetX(), 0.1f);
+
+    // The editor's pause is another matter: there the author's move wins.
+    world.setPaused(true);
+    frame();
+    ball->transform.clearMatrixOverride();
+    ball->transform.position = glm::vec3(3.0f, 20.0f, 0.0f);
+    frame();
+    EXPECT_NEAR(world.getBodyPosition(bodyOf(*ball).getBodyId()).x, 3.0f, 1e-4f);
+    EXPECT_TRUE(velocity().IsNearZero());
+}
+
+// ---------------------------------------------------------------------------
 // 3D_E-1424: settings
 // ---------------------------------------------------------------------------
 
