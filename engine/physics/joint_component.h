@@ -33,20 +33,33 @@ public:
     float limitMax = 180.0f;
     float breakForce = 0.0f;                        ///< Newtons; 0 = unbreakable.
 
-    /// @brief True once the Jolt constraint exists.
-    bool isCreated() const { return m_handle.isValid(); }
+    /// @brief True while the Jolt constraint exists. It goes when either of
+    ///        its bodies does.
+    bool isCreated() const;
+
+    /// @brief True once the joint broke. It stays broken when its body is made
+    ///        again; create() mends it.
+    bool isBroken() const { return m_isBroken; }
 
     /// @brief Creates the constraint between the two bodies. Returns false if it could not.
     bool create(PhysicsWorld& world, JPH::BodyID bodyA, JPH::BodyID bodyB);
 
+    /// @brief Creates the constraint if there is none and the joint is not
+    ///        broken. Cheap when there is nothing to do; called every frame.
+    void refresh(PhysicsWorld& world, JPH::BodyID bodyA, JPH::BodyID bodyB);
+
     /// @brief Removes the constraint if one exists.
     void destroy();
 
+    void onLeaveScene() override { destroy(); }
     std::unique_ptr<Component> clone() const override;
 
 private:
+    PhysicsConstraint* liveConstraint() const;
+
     ConstraintHandle m_handle;
     PhysicsWorld* m_world = nullptr;
+    bool m_isBroken = false;
 };
 
 } // namespace Vestige

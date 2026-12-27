@@ -187,6 +187,24 @@ bool Entity::isActive() const
     return m_isActive;
 }
 
+bool Entity::isActiveInScene() const
+{
+    const Entity* at = this;
+    while (at && at->isActive())
+    {
+        at = at->getParent();
+    }
+    return at == nullptr;
+}
+
+void Entity::leaveScene()
+{
+    for (auto& [id, component] : m_components)
+    {
+        component->onLeaveScene();
+    }
+}
+
 void Entity::setVisible(bool visible)
 {
     m_isVisible = visible;

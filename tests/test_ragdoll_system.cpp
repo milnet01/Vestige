@@ -6,6 +6,7 @@
 
 #include "character_test_fixture.h"
 
+#include "editor/commands/delete_entity_command.h"
 #include "editor/panels/add_component.h"
 #include "editor/play_session.h"
 #include "utils/entity_serializer.h"
@@ -266,6 +267,25 @@ TEST_F(RagdollSystemTest, HitInMidAirItGetsUpOnTheFloor)
         EXPECT_EQ(ragdoll->getPhase(), RagdollPhase::ANIMATED);
         EXPECT_NEAR(figure.getWorldPosition().y, 0.0f, 0.05f) << "hit at " << height;
     }
+}
+
+// Undo keeps the deleted character, and with it the bodies it lay on the floor with.
+TEST_F(RagdollSystemTest, DeletedWhileItLiesItLeavesNothingBehind)
+{
+    Entity* figure = addFigureWithOwnBody(BodyMotionType::KINEMATIC);
+    ASSERT_NE(figure, nullptr);
+    const auto* ragdoll = figure->getComponent<RagdollComponent>();
+    collapse(*figure);
+    ASSERT_TRUE(ragdoll->hasBodies());
+
+    DeleteEntityCommand remove(*m_scene, figure->getId());
+    remove.execute();
+    EXPECT_FALSE(ragdoll->hasBodies()) << "its limbs still lie there";
+    EXPECT_FALSE(figure->getComponent<RigidBody>()->hasBody());
+    remove.undo();
+    frames(3);
+    EXPECT_FALSE(ragdoll->isLimp());
+    EXPECT_TRUE(figure->getComponent<RigidBody>()->hasBody());
 }
 
 TEST_F(RagdollSystemTest, SwitchedOffItHasNoBodies)

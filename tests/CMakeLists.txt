@@ -135,6 +135,7 @@ add_executable(vestige_tests
     test_physics_debug.cpp
     test_rigid_body.cpp
     test_physics_waking.cpp
+    test_physics_lifecycle.cpp
     test_surface_material.cpp
     test_contact_event.cpp
     test_procedural_synth.cpp

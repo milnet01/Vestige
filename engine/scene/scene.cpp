@@ -647,11 +647,17 @@ void Scene::unregisterEntityRecursive(Entity* entity)
         m_activeCameraEntityId = 0;
     }
 
+    entity->leaveScene();
     m_entityIndex.erase(entity->getId());
     for (const auto& child : entity->getChildren())
     {
         unregisterEntityRecursive(child.get());
     }
+}
+
+void Scene::leaveActive()
+{
+    forEachEntity([](Entity& entity) { entity.leaveScene(); });
 }
 
 void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& colliders,

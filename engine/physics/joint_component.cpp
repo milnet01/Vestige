@@ -18,9 +18,33 @@ JointComponent::~JointComponent()
     destroy();
 }
 
+PhysicsConstraint* JointComponent::liveConstraint() const
+{
+    return m_world ? m_world->getConstraint(m_handle) : nullptr;
+}
+
+bool JointComponent::isCreated() const
+{
+    return liveConstraint() != nullptr;
+}
+
+void JointComponent::refresh(PhysicsWorld& world, JPH::BodyID bodyA, JPH::BodyID bodyB)
+{
+    if (const PhysicsConstraint* constraint = liveConstraint())
+    {
+        m_isBroken = !constraint->isEnabled();
+        return;
+    }
+    if (!m_isBroken)
+    {
+        create(world, bodyA, bodyB);
+    }
+}
+
 bool JointComponent::create(PhysicsWorld& world, JPH::BodyID bodyA, JPH::BodyID bodyB)
 {
     destroy();
+    m_isBroken = false;
     const glm::vec3 pivot = (getOwner() ? getOwner()->getWorldPosition() : glm::vec3(0.0f)) + pivotOffset;
     const glm::vec3 dir = glm::length(axis) > 1e-5f ? glm::normalize(axis) : glm::vec3(0.0f, 1.0f, 0.0f);
 

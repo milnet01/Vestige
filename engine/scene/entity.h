@@ -229,6 +229,13 @@ public:
     /// @brief Checks if this entity is active.
     bool isActive() const;
 
+    /// @brief True when neither this entity nor one above it is switched off.
+    bool isActiveInScene() const;
+
+    /// @brief Tells this entity's components that it leaves its scene
+    ///        (Component::onLeaveScene). Its children are not told.
+    void leaveScene();
+
     /// @brief Sets whether this entity is visible (affects rendering only, not update).
     void setVisible(bool visible);
 

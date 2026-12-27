@@ -44,6 +44,13 @@ public:
     ///        still until the scene plays overrides it.
     virtual void updateInEditor(float deltaTime);
 
+    /// @brief Called when the owner leaves its scene, or the scene stops being
+    ///        the active one. The entity may live on: undo keeps a deleted one.
+    ///        A component gives back here what it holds outside the entity,
+    ///        such as a physics body, and gets it again once the entity is
+    ///        updated in a scene.
+    virtual void onLeaveScene() {}
+
     /// @brief Gets the entity that owns this component.
     Entity* getOwner() const;
 

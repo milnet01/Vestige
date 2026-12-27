@@ -264,8 +264,14 @@ public:
     /// @brief Registers an entity (and all descendants) in the lookup index.
     void registerEntityRecursive(Entity* entity);
 
-    /// @brief Unregisters an entity (and all descendants) from the lookup index.
+    /// @brief Unregisters an entity (and all descendants) from the lookup
+    ///        index, as the first step of taking it out of the scene. Their
+    ///        components are told (Component::onLeaveScene).
     void unregisterEntityRecursive(Entity* entity);
+
+    /// @brief Tells every component that this scene stops being the active
+    ///        one, so that nothing of it stays in the shared physics world.
+    void leaveActive();
 
     // ------------------------------------------------------------------
     // Phase 10.9 Slice 3 S2 — mid-update mutation contract.

@@ -26,6 +26,73 @@ void removeStaticBoxes(const Entity& entity, PhysicsWorld& world, StaticCollider
     }
 }
 
+namespace
+{
+
+/// What a frame's walk needs, behind one pointer: more than a std::function
+/// holds without allocating.
+struct Sync
+{
+    Scene& scene;
+    PhysicsWorld& world;
+    StaticColliderBodies* staticBoxes;
+    bool hasJoints = false;
+};
+
+void syncBody(Entity& entity, Sync& sync)
+{
+    sync.hasJoints = sync.hasJoints || entity.hasComponent<JointComponent>();
+    auto* body = entity.getComponent<RigidBody>();
+    if (!body)
+    {
+        return;
+    }
+    if (!body->isEnabled() || !entity.isActiveInScene())
+    {
+        body->destroyBody();
+        return;
+    }
+    if (body->hasBody())
+    {
+        return;
+    }
+    body->createBody(sync.world);
+    if (sync.staticBoxes && body->hasBody() && body->motionType != BodyMotionType::STATIC)
+    {
+        removeStaticBoxes(entity, sync.world, *sync.staticBoxes);
+    }
+}
+
+/// The body of the entity a joint names; null while there is none.
+const RigidBody* connectedBody(const Entity& entity, const JointComponent& joint, Scene& scene)
+{
+    const Entity* other = scene.findEntityById(joint.connectedEntityId);
+    const auto* body = other && other != &entity ? other->getComponent<RigidBody>() : nullptr;
+    return body && body->hasBody() ? body : nullptr;
+}
+
+void syncJoint(Entity& entity, Sync& sync)
+{
+    auto* joint = entity.getComponent<JointComponent>();
+    if (!joint)
+    {
+        return;
+    }
+    const auto* own = entity.getComponent<RigidBody>();
+    const bool isToWorld = joint->connectedEntityId == 0;
+    const RigidBody* other = isToWorld ? nullptr : connectedBody(entity, *joint, sync.scene);
+    if (!joint->isEnabled() || !own || !own->hasBody() || (!isToWorld && !other))
+    {
+        joint->destroy();
+        return;
+    }
+    // Jolt wants the world, an invalid id, as body A.
+    joint->refresh(sync.world, isToWorld ? JPH::BodyID() : own->getBodyId(),
+                   isToWorld ? own->getBodyId() : other->getBodyId());
+}
+
+} // namespace
+
 void step(Scene& scene, PhysicsWorld& world, StaticColliderBodies* staticBoxes)
 {
     if (!world.isInitialized())
@@ -33,41 +100,12 @@ void step(Scene& scene, PhysicsWorld& world, StaticColliderBodies* staticBoxes)
         return;
     }
 
-    scene.forEachEntity([&](Entity& entity)
+    Sync sync{scene, world, staticBoxes};
+    scene.forEachEntity([&sync](Entity& entity) { syncBody(entity, sync); });
+    if (sync.hasJoints)
     {
-        if (auto* rb = entity.getComponent<RigidBody>(); rb && rb->isEnabled() && !rb->hasBody())
-        {
-            rb->createBody(world);
-            if (staticBoxes && rb->hasBody() && rb->motionType != BodyMotionType::STATIC)
-            {
-                removeStaticBoxes(entity, world, *staticBoxes);
-            }
-        }
-    });
-
-    scene.forEachEntity([&](Entity& entity)
-    {
-        auto* joint = entity.getComponent<JointComponent>();
-        auto* rb = entity.getComponent<RigidBody>();
-        if (!joint || !joint->isEnabled() || joint->isCreated() || !rb || !rb->hasBody())
-        {
-            return;
-        }
-        JPH::BodyID bodyA;  // invalid = the world (Jolt wants the world as body A)
-        JPH::BodyID bodyB = rb->getBodyId();
-        if (joint->connectedEntityId != 0)
-        {
-            Entity* target = scene.findEntityById(joint->connectedEntityId);
-            auto* otherBody = target ? target->getComponent<RigidBody>() : nullptr;
-            if (!otherBody || !otherBody->hasBody())
-            {
-                return;  // wait until the other body exists
-            }
-            bodyA = bodyB;
-            bodyB = otherBody->getBodyId();
-        }
-        joint->create(world, bodyA, bodyB);
-    });
+        scene.forEachEntity([&sync](Entity& entity) { syncJoint(entity, sync); });
+    }
 }
 
 } // namespace PhysicsSceneSync

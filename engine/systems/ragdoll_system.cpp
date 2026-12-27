@@ -27,17 +27,6 @@ bool isFinite(const glm::vec3& v)
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-/// True when neither the entity nor one above it is switched off.
-bool isActiveInScene(const Entity& entity)
-{
-    const Entity* at = &entity;
-    while (at && at->isActive())
-    {
-        at = at->getParent();
-    }
-    return at == nullptr;
-}
-
 } // namespace
 
 bool RagdollSystem::initialize(Engine& engine)
@@ -122,7 +111,7 @@ void RagdollSystem::update(float deltaTime)
             {
                 return;
             }
-            if (isActiveInScene(entity))
+            if (entity.isActiveInScene())
             {
                 ragdoll->step(step.physics, step.staticBoxes, step.deltaTime);
             }

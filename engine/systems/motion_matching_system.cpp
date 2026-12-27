@@ -36,17 +36,6 @@ constexpr float STEP_DOWN = 1.5f;
 /// How fast it goes up or down a step (m/s), so that a kerb is not a jolt.
 constexpr float CLIMB_SPEED = 4.0f;
 
-/// True when neither the entity nor one above it is switched off.
-bool isActiveInScene(const Entity& entity)
-{
-    const Entity* at = &entity;
-    while (at && at->isActive())
-    {
-        at = at->getParent();
-    }
-    return at == nullptr;
-}
-
 float yawOf(const glm::mat4& world)
 {
     return std::atan2(world[2].x, world[2].z);  // where +Z points
@@ -171,7 +160,7 @@ void MotionMatchingSystem::update(float deltaTime)
 
 void MotionMatchingSystem::step(Entity& entity, MotionMatchingComponent& character, float deltaTime)
 {
-    if (!character.isEnabled() || !isActiveInScene(entity) || isMovedByPhysics(entity)
+    if (!character.isEnabled() || !entity.isActiveInScene() || isMovedByPhysics(entity)
         || character.problem() != nullptr)
     {
         character.letGo();

@@ -67,6 +67,10 @@ bool SceneManager::setActiveScene(const std::string& name)
         m_eventBus->publish(SceneUnloadedEvent(m_activeScene));
         m_activeScene->attachEventBus(nullptr);
     }
+    if (m_activeScene)
+    {
+        m_activeScene->leaveActive();
+    }
     m_activeScene = next;
     Logger::info("Active scene switched to: " + name);
     if (m_eventBus)

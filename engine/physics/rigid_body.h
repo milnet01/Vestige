@@ -112,6 +112,7 @@ public:
 
     // --- Component interface ---
     void update(float deltaTime) override;
+    void onLeaveScene() override { destroyBody(); }
     std::unique_ptr<Component> clone() const override;
 
 private:

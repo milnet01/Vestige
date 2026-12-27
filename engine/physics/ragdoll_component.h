@@ -119,6 +119,8 @@ public:
     /// @brief Removes the bodies and hands the skeleton back to the animation.
     void release();
 
+    void onLeaveScene() override { release(); }
+
     /// @brief release() for a character that stays in play, for when it is
     ///        switched off: one that lies somewhere stands there. Its own body
     ///        stays off until step(): nothing updates the place of an entity
