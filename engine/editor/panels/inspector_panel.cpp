@@ -2831,7 +2831,7 @@ void InspectorPanel::drawRigidBody(Entity& entity)
     }
     else
     {
-        ImGui::TextDisabled("No body yet (created when the scene runs)");
+        ImGui::TextDisabled("No body: switched off, or its shape is not usable (see the console)");
     }
 
     ImGui::Spacing();
@@ -3419,11 +3419,12 @@ void InspectorPanel::drawJoint(Entity& entity)
     }
     ImGui::DragFloat3("Pivot offset", &joint->pivotOffset.x, 0.05f);
     ImGui::DragFloat3("Axis", &joint->axis.x, 0.01f);
-    ImGui::DragFloat("Limit min", &joint->limitMin, 1.0f);
-    ImGui::DragFloat("Limit max", &joint->limitMax, 1.0f);
+    ImGui::DragFloat("Limit min (0 or less)", &joint->limitMin, 1.0f, -10000.0f, 0.0f);
+    ImGui::DragFloat("Limit max (0 or more)", &joint->limitMax, 1.0f, 0.0f, 10000.0f);
     ImGui::DragFloat("Break force (N, 0 = never)", &joint->breakForce, 10.0f, 0.0f, 1.0e7f);
-    ImGui::TextDisabled(joint->isCreated() ? "Joint active"
-                                           : "Needs a RigidBody here (and on the other entity)");
+    ImGui::TextDisabled(joint->isBroken()    ? "Broken. Edit the joint to mend it."
+                        : joint->isCreated() ? "Joint active"
+                                             : "Needs a RigidBody here (and on the other entity)");
     ImGui::Spacing();
 }
 

@@ -52,12 +52,8 @@ void syncBody(Entity& entity, Sync& sync)
         body->destroyBody();
         return;
     }
-    if (body->hasBody())
-    {
-        return;
-    }
-    body->createBody(sync.world);
-    if (sync.staticBoxes && body->hasBody() && body->motionType != BodyMotionType::STATIC)
+    if (body->refreshBody(sync.world) && sync.staticBoxes
+        && body->motionType != BodyMotionType::STATIC)
     {
         removeStaticBoxes(entity, sync.world, *sync.staticBoxes);
     }
@@ -86,9 +82,7 @@ void syncJoint(Entity& entity, Sync& sync)
         joint->destroy();
         return;
     }
-    // Jolt wants the world, an invalid id, as body A.
-    joint->refresh(sync.world, isToWorld ? JPH::BodyID() : own->getBodyId(),
-                   isToWorld ? own->getBodyId() : other->getBodyId());
+    joint->refresh(sync.world, *own, other);
 }
 
 } // namespace

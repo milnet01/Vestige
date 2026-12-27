@@ -544,27 +544,68 @@ void PhysicsWorld::warnConstraintRefused(const char* why)
     Logger::warning(std::string("PhysicsWorld: constraint not created; ") + why);
 }
 
-void PhysicsWorld::holdBodyAt(JPH::BodyID bodyId,
-                              const glm::vec3& position,
-                              const glm::quat& rotation)
+bool PhysicsWorld::isBodyAt(JPH::BodyID bodyId,
+                            const glm::vec3& position,
+                            const glm::quat& rotation) const
 {
-    // Compared first, so an untouched body costs a read, not a broad-phase
-    // update every Edit-mode frame.
-    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
+    const JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
     const glm::vec3 oldPosition = toGlm(bodyInterface.GetPosition(bodyId));
     const glm::quat oldRotation = toGlm(bodyInterface.GetRotation(bodyId));
     // Float round-off only: the position tolerance grows with distance from
     // the origin, and 1e-8 on 1 - |dot| is about 0.02 degree.
     const float kPositionEpsilon = 1e-5f * std::max(1.0f, glm::length(position));
     const float kRotationEpsilon = 1e-8f;
-    if (glm::length(position - oldPosition) <= kPositionEpsilon
-        && 1.0f - std::abs(glm::dot(rotation, oldRotation)) <= kRotationEpsilon)
+    return glm::length(position - oldPosition) <= kPositionEpsilon
+        && 1.0f - std::abs(glm::dot(rotation, oldRotation)) <= kRotationEpsilon;
+}
+
+bool PhysicsWorld::holdBodyAt(JPH::BodyID bodyId,
+                              const glm::vec3& position,
+                              const glm::quat& rotation)
+{
+    // Compared first, so an untouched body costs a read, not a broad-phase
+    // update every Edit-mode frame.
+    if (isBodyAt(bodyId, position, rotation))
+    {
+        return false;
+    }
+    setBodyTransform(bodyId, position, rotation);
+    m_physicsSystem->GetBodyInterface().SetLinearAndAngularVelocity(
+        bodyId, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+    return true;
+}
+
+bool PhysicsWorld::moveStaticBody(JPH::BodyID bodyId,
+                                  const glm::vec3& position,
+                                  const glm::quat& rotation)
+{
+    if (!m_initialized || bodyId.IsInvalid() || isBodyAt(bodyId, position, rotation))
+    {
+        return false;
+    }
+    wakeBodiesNear(bodyId);
+    m_physicsSystem->GetBodyInterface().SetPositionAndRotation(
+        bodyId, toJolt(position), toJolt(rotation), JPH::EActivation::DontActivate);
+    wakeBodiesNear(bodyId);
+    for (const auto& [index, constraint] : m_constraints)
+    {
+        if (constraint.getBodyA() == bodyId || constraint.getBodyB() == bodyId)
+        {
+            wakeJointedBodies(constraint);
+        }
+    }
+    return true;
+}
+
+void PhysicsWorld::setBodySurface(JPH::BodyID bodyId, float friction, float restitution)
+{
+    if (!m_initialized || bodyId.IsInvalid())
     {
         return;
     }
-    bodyInterface.SetPositionAndRotation(bodyId, toJolt(position), toJolt(rotation),
-                                         JPH::EActivation::Activate);
-    bodyInterface.SetLinearAndAngularVelocity(bodyId, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
+    bodyInterface.SetFriction(bodyId, friction);
+    bodyInterface.SetRestitution(bodyId, restitution);
 }
 
 void PhysicsWorld::applyForce(JPH::BodyID bodyId, const glm::vec3& force)

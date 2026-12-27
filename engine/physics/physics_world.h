@@ -98,6 +98,10 @@ public:
     void setPaused(bool paused) { m_paused = paused; }
     bool isPaused() const { return m_paused || m_suspended; }
 
+    /// @brief True in the editor's Edit mode only: every move of an object is
+    ///        then the author's.
+    bool isPausedForEditing() const { return m_paused; }
+
     /// @brief The game's own stop (a pause menu), held apart from setPaused()
     ///        so leaving the menu does not restart a world the editor paused
     ///        (3D_E-1476). The world steps only when neither holds it.
@@ -183,9 +187,21 @@ public:
     /// @brief Moves a body to @p position / @p rotation and stops it, when it
     ///        is not already there. Used while paused, so an edited dynamic
     ///        body starts Play from rest where the author put it.
-    void holdBodyAt(JPH::BodyID bodyId,
+    /// @return True when it had to be moved.
+    bool holdBodyAt(JPH::BodyID bodyId,
                     const glm::vec3& position,
                     const glm::quat& rotation);
+
+    /// @brief Moves a static body to @p position / @p rotation when it is not
+    ///        already there, and wakes what rested on it, what it now touches
+    ///        and what is jointed to it. The body and its shape stay.
+    /// @return True when it had to be moved.
+    bool moveStaticBody(JPH::BodyID bodyId,
+                        const glm::vec3& position,
+                        const glm::quat& rotation);
+
+    /// @brief Gives a body its grip and bounce. Wakes nobody.
+    void setBodySurface(JPH::BodyID bodyId, float friction, float restitution);
 
     /// @brief Applies a force to a dynamic body.
     void applyForce(JPH::BodyID bodyId, const glm::vec3& force);
@@ -391,6 +407,9 @@ private:
 
     /// @brief Wakes both bodies of a constraint that no longer holds them.
     void wakeJointedBodies(const PhysicsConstraint& constraint);
+
+    /// @brief True when a body stands at this pose, but for float round-off.
+    bool isBodyAt(JPH::BodyID bodyId, const glm::vec3& position, const glm::quat& rotation) const;
 
     /// @brief Moves each pending kinematic body to its target over
     ///        @p duration of steps, then forgets the targets.

@@ -89,61 +89,101 @@ RigidBody::~RigidBody()
     destroyBody();
 }
 
-void RigidBody::createBody(PhysicsWorld& world)
+bool RigidBody::BodySource::operator==(const BodySource& other) const
 {
-    if (hasBody())
+    return motionType == other.motionType && shapeType == other.shapeType
+        && shapeSize == other.shapeSize && mass == other.mass && sweeps == other.sweeps
+        && collisionMeshRevision == other.collisionMeshRevision
+        && collisionVertexCount == other.collisionVertexCount
+        && collisionIndexCount == other.collisionIndexCount;
+}
+
+RigidBody::BodySource RigidBody::currentSource() const
+{
+    BodySource source;
+    source.motionType = motionType;
+    source.shapeType = shapeType;
+    source.shapeSize = shapeSize;
+    source.mass = mass;
+    source.sweeps = sweeps;
+    source.collisionMeshRevision = m_collisionMeshRevision;
+    source.collisionVertexCount = collisionVertices.size();
+    source.collisionIndexCount = collisionIndices.size();
+    return source;
+}
+
+bool RigidBody::refreshBody(PhysicsWorld& world)
+{
+    if (m_isTried && currentSource() == m_madeFrom)
     {
-        destroyBody();
+        if (hasBody()
+            && (friction != m_madeFriction || restitution != m_madeRestitution
+                || surfaceMaterial != m_madeSurface))
+        {
+            applySurface();
+            world.wakeBodiesNear(m_bodyId);  // what rests on it may slide now
+        }
+        return false;
     }
 
-    m_world = &world;
-
-    // Get initial transform from the owning entity
-    Entity* owner = getOwner();
-    glm::vec3 pos(0.0f);
-    glm::quat rot(1.0f, 0.0f, 0.0f, 0.0f);
-    if (owner)
+    // The entity's matrix is a step behind a body that physics moves, so its
+    // place is taken from the body itself. In Edit mode the entity is right.
+    const bool isMoving =
+        hasBody() && m_madeFrom.motionType == BodyMotionType::DYNAMIC && !world.isPaused();
+    glm::vec3 position(0.0f);
+    glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+    JPH::Vec3 velocity = JPH::Vec3::sZero();
+    JPH::Vec3 spin = JPH::Vec3::sZero();
+    if (isMoving)
     {
-        pos = owner->getWorldPosition();
-        rot = worldRotationOf(owner->getWorldMatrix());
+        position = world.getBodyPosition(m_bodyId);
+        rotation = world.getBodyRotation(m_bodyId);
+        world.getBodyInterface().GetLinearAndAngularVelocity(m_bodyId, velocity, spin);
     }
 
-    // Create the collision shape with dimension validation per shape type
-    JPH::ShapeRefC shape;
+    createBody(world);
+    if (isMoving && hasBody() && motionType == BodyMotionType::DYNAMIC)
+    {
+        world.setBodyTransform(m_bodyId, position, rotation);
+        world.getBodyInterface().SetLinearAndAngularVelocity(m_bodyId, velocity, spin);
+    }
+    return hasBody();
+}
+
+JPH::RefConst<JPH::Shape> RigidBody::makeShape() const
+{
+    // Dimensions are checked per shape type: Jolt asserts on the rest.
     switch (shapeType)
     {
     case CollisionShapeType::BOX:
         if (shapeSize.x < 0.05f || shapeSize.y < 0.05f || shapeSize.z < 0.05f)
         {
             Logger::warning("RigidBody: no body created; each box half-extent must be at least 0.05 m");
-            return;
+            return nullptr;
         }
-        shape = new JPH::BoxShape(JPH::Vec3(shapeSize.x, shapeSize.y, shapeSize.z));
-        break;
+        return new JPH::BoxShape(JPH::Vec3(shapeSize.x, shapeSize.y, shapeSize.z));
     case CollisionShapeType::SPHERE:
         if (shapeSize.x <= 0.0f)
         {
             Logger::warning("RigidBody: no body created; the sphere radius must be positive");
-            return;
+            return nullptr;
         }
-        shape = new JPH::SphereShape(shapeSize.x);
-        break;
+        return new JPH::SphereShape(shapeSize.x);
     case CollisionShapeType::CAPSULE:
         if (shapeSize.x <= 0.0f || shapeSize.y <= 0.0f)  // radius, halfHeight
         {
             Logger::warning("RigidBody: no body created; the capsule radius and half-height "
                             "must be positive");
-            return;
+            return nullptr;
         }
-        shape = new JPH::CapsuleShape(shapeSize.y, shapeSize.x);
-        break;
+        return new JPH::CapsuleShape(shapeSize.y, shapeSize.x);
     case CollisionShapeType::CONVEX_HULL:
     {
         if (collisionVertices.size() < 4)
         {
             Logger::error("Convex hull requires at least 4 vertices, got "
                           + std::to_string(collisionVertices.size()));
-            return;
+            return nullptr;
         }
 
         // Convert glm::vec3 to Jolt Vec3
@@ -159,24 +199,16 @@ void RigidBody::createBody(PhysicsWorld& world)
         if (result.HasError())
         {
             Logger::error("Convex hull creation failed: " + std::string(result.GetError().c_str()));
-            return;
+            return nullptr;
         }
-        shape = result.Get();
-        break;
+        return result.Get();
     }
     case CollisionShapeType::MESH:
     {
         if (collisionVertices.size() < 3 || collisionIndices.size() < 3)
         {
             Logger::error("Mesh shape requires at least 1 triangle");
-            return;
-        }
-
-        // Mesh shapes must be static — force it and warn
-        if (motionType != BodyMotionType::STATIC)
-        {
-            Logger::warning("Mesh collision shapes must be static — forcing STATIC motion type");
-            motionType = BodyMotionType::STATIC;
+            return nullptr;
         }
 
         // Build indexed triangle mesh
@@ -200,12 +232,41 @@ void RigidBody::createBody(PhysicsWorld& world)
         if (result.HasError())
         {
             Logger::error("Mesh shape creation failed: " + std::string(result.GetError().c_str()));
-            return;
+            return nullptr;
         }
-        shape = result.Get();
-        break;
+        return result.Get();
     }
     default:
+        return nullptr;
+    }
+}
+
+void RigidBody::createBody(PhysicsWorld& world)
+{
+    destroyBody();
+    m_world = &world;
+    if (shapeType == CollisionShapeType::MESH && motionType != BodyMotionType::STATIC)
+    {
+        Logger::warning("Mesh collision shapes must be static — forcing STATIC motion type");
+        motionType = BodyMotionType::STATIC;
+    }
+    m_isTried = true;
+    m_madeFrom = currentSource();
+
+    // Get initial transform from the owning entity
+    Entity* owner = getOwner();
+    glm::vec3 pos(0.0f);
+    glm::quat rot(1.0f, 0.0f, 0.0f, 0.0f);
+    if (owner)
+    {
+        m_placedAt = owner->getWorldMatrix();
+        pos = glm::vec3(m_placedAt[3]);
+        rot = worldRotationOf(m_placedAt);
+    }
+
+    const JPH::ShapeRefC shape = makeShape();
+    if (!shape)
+    {
         return;
     }
 
@@ -223,18 +284,22 @@ void RigidBody::createBody(PhysicsWorld& world)
         m_bodyId = world.createKinematicBody(shape, pos, rot);
         break;
     }
-
-    // Tag the body with its owning entity id + surface material so the
-    // collision-event bus (S3) and procedural-audio emission (S6/S7) can
-    // recover both from a Jolt contact without a side map. Done post-create
-    // so the three create*Body signatures stay untouched. A body with no
-    // owning entity (e.g. static world geometry created outside a RigidBody)
-    // would get entity id 0 — here `owner` is the component's entity.
-    if (!m_bodyId.IsInvalid())
+    if (hasBody())
     {
-        const EntityId entityId = owner ? owner->getId() : 0;
-        world.setBodyTags(m_bodyId, entityId, surfaceMaterial);
+        applySurface();
     }
+}
+
+void RigidBody::applySurface()
+{
+    m_madeFriction = friction;
+    m_madeRestitution = restitution;
+    m_madeSurface = surfaceMaterial;
+    m_world->setBodySurface(m_bodyId, friction, restitution);
+    // The owning entity's id and the surface material, so that the
+    // collision-event bus and the impact sounds can recover both from a Jolt
+    // contact without a side map. A body with no owner gets entity id 0.
+    m_world->setBodyTags(m_bodyId, getOwner() ? getOwner()->getId() : 0, surfaceMaterial);
 }
 
 void RigidBody::destroyBody()
@@ -245,6 +310,7 @@ void RigidBody::destroyBody()
         m_bodyId = JPH::BodyID();
     }
     m_world = nullptr;
+    m_isTried = false;
 }
 
 void RigidBody::syncTransform(float deltaTime)
@@ -260,14 +326,30 @@ void RigidBody::syncTransform(float deltaTime)
         return;
     }
 
-    if (motionType == BodyMotionType::DYNAMIC && m_world->isPaused())
+    // Of the body that exists: a new motionType has not reached it yet.
+    const BodyMotionType motion = m_madeFrom.motionType;
+    if (motion == BodyMotionType::STATIC)
+    {
+        const glm::mat4 world = owner->getWorldMatrix();
+        if (world == m_placedAt)
+        {
+            return;
+        }
+        m_placedAt = world;
+        const bool isMoved =
+            m_world->moveStaticBody(m_bodyId, glm::vec3(world[3]), worldRotationOf(world));
+        m_editMoveCount += isMoved && m_world->isPausedForEditing() ? 1u : 0u;
+    }
+    else if (m_world->isPaused())
     {
         // Edit mode (3D_E-1367): the author's transform wins, so a gizmo
         // move sticks, and the body starts Play at rest from there.
         const glm::mat4 world = owner->getWorldMatrix();
-        m_world->holdBodyAt(m_bodyId, glm::vec3(world[3]), worldRotationOf(world));
+        const bool isMoved =
+            m_world->holdBodyAt(m_bodyId, glm::vec3(world[3]), worldRotationOf(world));
+        m_editMoveCount += isMoved && m_world->isPausedForEditing() ? 1u : 0u;
     }
-    else if (motionType == BodyMotionType::DYNAMIC)
+    else if (motion == BodyMotionType::DYNAMIC)
     {
         // Physics -> entity. Phase 10.9 Ph9: write the quaternion-derived
         // local matrix directly into the Transform's matrix override
@@ -319,7 +401,7 @@ void RigidBody::syncTransform(float deltaTime)
         owner->transform.rotation = glm::degrees(xyz);
         owner->transform.setLocalMatrix(local);
     }
-    else if (motionType == BodyMotionType::KINEMATIC)
+    else if (motion == BodyMotionType::KINEMATIC)
     {
         // Entity -> physics
         // Position and rotation both from the world matrix, so a parented
@@ -327,7 +409,7 @@ void RigidBody::syncTransform(float deltaTime)
         // degrees applied X, Y, Z; reading it as radians turned a kinematic
         // body about 57x too little.
         const glm::mat4 world = owner->getWorldMatrix();
-        if (deltaTime > 0.0f && !m_world->isPaused())
+        if (deltaTime > 0.0f)
         {
             // Moved, not teleported: the world moves the body here over this
             // frame's physics steps, with the velocity of the move, so it
@@ -339,7 +421,6 @@ void RigidBody::syncTransform(float deltaTime)
             m_world->setBodyTransform(m_bodyId, glm::vec3(world[3]), worldRotationOf(world));
         }
     }
-    // Static bodies: no sync needed
 }
 
 void RigidBody::addForce(const glm::vec3& force)
@@ -361,6 +442,7 @@ void RigidBody::addImpulse(const glm::vec3& impulse)
 void RigidBody::setCollisionMesh(const glm::vec3* positions, size_t vertexCount,
                                   const uint32_t* indices, size_t indexCount)
 {
+    ++m_collisionMeshRevision;
     collisionVertices.assign(positions, positions + vertexCount);
     if (indices && indexCount > 0)
     {

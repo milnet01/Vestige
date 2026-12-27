@@ -20,7 +20,8 @@ namespace PhysicsSceneSync
 ///        Jolt body, and takes it from the others. Then does the same for the
 ///        constraint of every JointComponent, which also needs its two bodies.
 ///        An entity that leaves the scene gives both back by itself
-///        (Component::onLeaveScene).
+///        (Component::onLeaveScene). Edited settings reach the bodies and
+///        constraints that exist, too.
 ///        Cheap when nothing is new; call once per frame before the physics step.
 /// @param staticBoxes The boxes of the scene's fixed meshes, if there are any.
 ///        An entity whose new body moves loses its own box, and its children's,
