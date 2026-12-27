@@ -314,8 +314,9 @@ void DestructionSystem::shatter(Scene& scene, Entity& entity, BreakableComponent
                       * hitShare(center, request.point, reach);
     }
 
-    // The object goes before its pieces arrive in its place. A fixed one also
-    // has a box for its mesh, which the static boxes would keep a while longer.
+    // The object goes before its pieces arrive in its place. A fixed one whose
+    // body is new can still have a box for its mesh, which the static boxes
+    // would keep a while longer.
     m_staticBoxes->removeBoxesOf(*m_physics, entity.getId());
     body.destroyBody();
     body.setEnabled(false);

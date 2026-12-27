@@ -6,8 +6,11 @@
 ///        component and moves of their object, and are left alone otherwise.
 #include "alloc_counter.h"
 #include "core/logger.h"
+#include "physics/physics_character_controller.h"
 #include "physics/physics_constraint.h"
+#include "physics/static_collider_bodies.h"
 #include "physics_scene_fixture.h"
+#include "scene/mesh_renderer.h"
 
 #include <Jolt/Physics/Body/BodyLock.h>
 
@@ -71,6 +74,99 @@ TEST_F(PhysicsEditTest, AMovingBodyKeepsItsSpeedThroughThePauseMenu_1761)
     frame();
     EXPECT_NEAR(world.getBodyPosition(bodyOf(*ball).getBodyId()).x, 3.0f, 1e-4f);
     EXPECT_TRUE(velocity().IsNearZero());
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1762: a fixed object's own collider is its only one
+// ---------------------------------------------------------------------------
+
+namespace
+{
+void addTriangleBox(std::vector<glm::vec3>& points, std::vector<uint32_t>& indices,
+                    const glm::vec3& low, const glm::vec3& high)
+{
+    const auto first = static_cast<uint32_t>(points.size());
+    for (int i = 0; i < 8; ++i)
+    {
+        points.emplace_back((i & 1) ? high.x : low.x, (i & 2) ? high.y : low.y,
+                            (i & 4) ? high.z : low.z);
+    }
+    static constexpr uint32_t CORNERS[] = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6,
+                                           0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7,
+                                           0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5};
+    for (const uint32_t corner : CORNERS)
+    {
+        indices.push_back(first + corner);
+    }
+}
+} // namespace
+
+TEST_F(PhysicsEditTest, AnArchWithItsOwnColliderCanBeWalkedThrough_1762)
+{
+    // Two posts and a lintel: an opening 2 m wide and 3 m high along Z.
+    Entity* arch = scene.createEntity("Arch");
+    std::vector<glm::vec3> points;
+    std::vector<uint32_t> indices;
+    addTriangleBox(points, indices, {-2.0f, 0.0f, -0.5f}, {-1.0f, 4.0f, 0.5f});
+    addTriangleBox(points, indices, {1.0f, 0.0f, -0.5f}, {2.0f, 4.0f, 0.5f});
+    addTriangleBox(points, indices, {-1.0f, 3.0f, -0.5f}, {1.0f, 4.0f, 0.5f});
+    auto* body = arch->addComponent<RigidBody>();
+    body->shapeType = CollisionShapeType::MESH;
+    body->setCollisionMesh(points.data(), points.size(), indices.data(), indices.size());
+    auto* renderer = arch->addComponent<MeshRenderer>();
+    renderer->setBounds(AABB{glm::vec3(-2.0f, 0.0f, -0.5f), glm::vec3(2.0f, 4.0f, 0.5f)});
+    renderer->setSurfaceMaterial(SurfaceMaterial::Stone);
+    // A sign on the arch, with no collider of its own, still has its box.
+    Entity* sign = arch->addChild(std::make_unique<Entity>("Sign"));
+    sign->transform.position = glm::vec3(-1.5f, 5.0f, 0.0f);
+    sign->addComponent<MeshRenderer>()->setBounds(AABB::unitCube());
+
+    StaticColliderBodies boxes;
+    std::vector<AABB> colliders;
+    std::vector<BodyTag> tags;
+    for (int i = 0; i < 4; ++i)  // the boxes settle, as in the engine's frame
+    {
+        frame();
+        scene.collectColliders(colliders, tags);
+        boxes.update(world, colliders, tags);
+    }
+    ASSERT_EQ(tags.size(), 1u);
+    EXPECT_EQ(tags[0].entity, sign->getId());
+
+    JPH::BodyID hit;
+    float distance = 0.0f;
+    const glm::vec3 ahead(0.0f, 0.0f, 1.0f);
+    EXPECT_FALSE(world.rayCast(glm::vec3(0.0f, 1.0f, -5.0f), ahead, 10.0f, hit, distance))
+        << "the opening is closed";
+    ASSERT_TRUE(world.rayCast(glm::vec3(1.5f, 1.0f, -5.0f), ahead, 10.0f, hit, distance));
+    EXPECT_EQ(world.getBodyEntity(hit), arch->getId());
+    EXPECT_EQ(world.getSurfaceMaterial(hit), SurfaceMaterial::Stone)
+        << "the mesh's material went with its box";
+    renderer->setSurfaceMaterial(SurfaceMaterial::Wood);
+    frame();
+    EXPECT_EQ(world.getSurfaceMaterial(hit), SurfaceMaterial::Wood);
+    body->surfaceMaterial = SurfaceMaterial::Metal;
+    frame();
+    EXPECT_EQ(world.getSurfaceMaterial(hit), SurfaceMaterial::Metal) << "its own comes first";
+
+    PhysicsCharacterController walker;
+    ASSERT_TRUE(walker.initialize(world, glm::vec3(0.0f, 0.0f, -4.0f)));
+    for (int i = 0; i < 180; ++i)
+    {
+        walker.update(DT, glm::vec3(0.0f, 0.0f, 3.0f));
+        world.update(DT);
+    }
+    EXPECT_GT(walker.getPosition().z, 3.0f) << "stopped in the opening";
+    walker.setPosition(glm::vec3(1.5f, 0.0f, -4.0f));
+    for (int i = 0; i < 180; ++i)
+    {
+        walker.update(DT, glm::vec3(0.0f, 0.0f, 3.0f));
+        world.update(DT);
+    }
+    EXPECT_LT(walker.getPosition().z, 0.0f) << "walked through a post";
+    walker.shutdown();
+    boxes.clear(world);
+    scene.removeEntity(arch->getId());
 }
 
 // ---------------------------------------------------------------------------

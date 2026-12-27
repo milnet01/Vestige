@@ -451,9 +451,9 @@ TEST_F(DestructionTest, ARestingObjectHitFromAboveKeepsItsOwnMotion)
     EXPECT_NEAR(momentum / mass, vaseSpeed, 0.05f) << "m/s upward";
 }
 
-// The object's own mesh box must not stand, static, inside its moving body. One
+// A body stands for its object's mesh, so the mesh has no static box as well. One
 // whose body could not be made (Jolt takes no box this thin) keeps its box.
-TEST_F(DestructionTest, AMovingBodysMeshIsNotAlsoAStaticBox)
+TEST_F(DestructionTest, ABodysMeshIsNotAlsoAStaticBox)
 {
     Entity* moving = addSolid("Moving", glm::vec3(0.0f, 5.0f, 0.0f), glm::vec3(1.0f),
                               BodyMotionType::DYNAMIC);
@@ -470,7 +470,7 @@ TEST_F(DestructionTest, AMovingBodysMeshIsNotAlsoAStaticBox)
     std::vector<AABB> boxes;
     std::vector<BodyTag> tags;
     m_scene->collectColliders(boxes, tags);
-    EXPECT_EQ(boxes.size(), 3u) << "only the meshes that stay put need a box";
+    EXPECT_EQ(boxes.size(), 2u) << "only Plain and Thin have no body of their own";
     EXPECT_EQ(tags.size(), boxes.size());
 
     std::vector<AABB> walkerBoxes;
@@ -478,23 +478,32 @@ TEST_F(DestructionTest, AMovingBodysMeshIsNotAlsoAStaticBox)
     EXPECT_EQ(walkerBoxes.size(), 5u) << "the walker without physics still needs them all";
 }
 
-// A fixed object has two bodies: its RigidBody and the box of its mesh. The
-// pieces must not start inside either, also while something else on the move
-// keeps the boxes from being rebuilt.
+// An object just given its body still has the box of its mesh as well. The pieces
+// must not start inside either, also while something else on the move keeps the
+// boxes from being rebuilt.
 TEST_F(DestructionTest, AFixedObjectsMeshBoxGoesTheMomentItBreaks)
 {
-    const std::uint32_t crateId = addCrate()->getId();
-    const std::uint32_t postId =
-        addSolid("Post", glm::vec3(9.0f, 5.0f, 0.0f), glm::vec3(1.0f), BodyMotionType::STATIC)
-            ->getId();
+    Entity* crate = addCrate();
+    const std::uint32_t crateId = crate->getId();
+    Entity* postEntity = m_scene->createEntity("Post");
+    postEntity->addComponent<MeshRenderer>(m_resources.getCubeMesh(), nullptr);
+    postEntity->transform.position = glm::vec3(9.0f, 5.0f, 0.0f);
+    const std::uint32_t postId = postEntity->getId();
     Entity* cart = m_scene->createEntity("Cart");
     cart->addComponent<MeshRenderer>(m_resources.getCubeMesh(), nullptr);
     cart->transform.position = glm::vec3(20.0f, 5.0f, 0.0f);
     cutPieces();
+    auto* body = crate->getComponent<RigidBody>();
+    body->destroyBody();
+    body->setEnabled(false);
     frames(3);
-    ASSERT_EQ(bodiesOf(crateId).size(), 2u);
+    ASSERT_EQ(bodiesOf(crateId).size(), 1u) << "the box of its mesh";
     const std::vector<JPH::BodyID> post = bodiesOf(postId);
-    ASSERT_EQ(post.size(), 2u);
+    ASSERT_EQ(post.size(), 1u);
+    body->setEnabled(true);
+    cart->transform.position.x += 0.1f;
+    frame();
+    ASSERT_EQ(bodiesOf(crateId).size(), 2u) << "its body, and still the box";
 
     cart->transform.position.x += 0.1f;
     m_system->breakEntity(crateId, glm::vec3(0.0f), glm::vec3(0.0f));
@@ -505,7 +514,7 @@ TEST_F(DestructionTest, AFixedObjectsMeshBoxGoesTheMomentItBreaks)
 
     frames(3);  // the cart stops: now they are rebuilt
     EXPECT_TRUE(bodiesOf(crateId).empty());
-    EXPECT_EQ(bodiesOf(postId).size(), 2u);
+    EXPECT_EQ(bodiesOf(postId).size(), 1u);
 }
 
 // A static body stays where it was made. The object was moved since, in the

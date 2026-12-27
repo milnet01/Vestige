@@ -215,7 +215,7 @@ bool RigidBody::refreshBody(PhysicsWorld& world)
     {
         if (hasBody()
             && (friction != m_madeFriction || restitution != m_madeRestitution
-                || surfaceMaterial != m_madeSurface))
+                || surfaceOfBody() != m_madeSurface))
         {
             applySurface();
             world.wakeBodiesNear(m_bodyId);  // what rests on it may slide now
@@ -386,16 +386,27 @@ void RigidBody::createBody(PhysicsWorld& world)
     }
 }
 
+SurfaceMaterial RigidBody::surfaceOfBody() const
+{
+    if (surfaceMaterial == SurfaceMaterial::Default && motionType == BodyMotionType::STATIC
+        && getOwner())
+    {
+        const auto* renderer = getOwner()->getComponent<MeshRenderer>();
+        return renderer ? renderer->surfaceMaterial() : surfaceMaterial;
+    }
+    return surfaceMaterial;
+}
+
 void RigidBody::applySurface()
 {
     m_madeFriction = friction;
     m_madeRestitution = restitution;
-    m_madeSurface = surfaceMaterial;
+    m_madeSurface = surfaceOfBody();
     m_world->setBodySurface(m_bodyId, friction, restitution);
     // The owning entity's id and the surface material, so that the
     // collision-event bus and the impact sounds can recover both from a Jolt
     // contact without a side map. A body with no owner gets entity id 0.
-    m_world->setBodyTags(m_bodyId, getOwner() ? getOwner()->getId() : 0, surfaceMaterial);
+    m_world->setBodyTags(m_bodyId, getOwner() ? getOwner()->getId() : 0, m_madeSurface);
 }
 
 void RigidBody::destroyBody()

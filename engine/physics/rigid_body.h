@@ -164,8 +164,12 @@ private:
     /// The hull or triangles of the entity's own mesh, at its scale.
     JPH::RefConst<JPH::Shape> makeOwnMeshShape();
 
-    /// Gives the body friction, restitution and surfaceMaterial.
+    /// Gives the body friction, restitution and surfaceOfBody().
     void applySurface();
+
+    /// What footsteps and impacts hear. A fixed body takes the place of its
+    /// mesh's box, so with no material of its own it has the mesh's.
+    SurfaceMaterial surfaceOfBody() const;
 
     JPH::BodyID m_bodyId;
     PhysicsWorld* m_world = nullptr;

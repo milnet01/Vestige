@@ -154,10 +154,12 @@ public:
     void collectEntityColliders(const Entity& entity, std::vector<AABB>& colliders) const;
 
     /// @brief The boxes the physics world needs. An entity whose RigidBody is
-    ///        enabled, moves and has its physics body is left out, with its
-    ///        children: a static box would stand inside that body and push it
-    ///        out. One whose body could not be made (a shape too small) keeps
-    ///        its box, or nothing would stop at it. A character whose
+    ///        enabled and has its physics body is left out: that body is its
+    ///        collider, and a box would close the opening of an arch. If the
+    ///        body moves, its children are left out too: a static box would
+    ///        stand inside that body and push it out. One whose body could not
+    ///        be made (a shape too small) keeps its box, or nothing would stop
+    ///        at it. A character whose
     ///        limbs have ragdoll bodies, or that motion matching walks about,
     ///        is left out in the same way.
     ///        @p tags gets each collider's entity and surface material, index

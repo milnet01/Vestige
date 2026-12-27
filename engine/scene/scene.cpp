@@ -670,8 +670,8 @@ void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& c
 
     // Physics boxes only (tags are asked for): see the header.
     const RigidBody* body = tags ? entity.getComponent<RigidBody>() : nullptr;
-    if (body && body->isEnabled() && body->hasBody()
-        && body->motionType != BodyMotionType::STATIC)
+    const bool hasOwnBody = body && body->isEnabled() && body->hasBody();
+    if (hasOwnBody && body->motionType != BodyMotionType::STATIC)
     {
         return;
     }
@@ -693,7 +693,8 @@ void Scene::collectCollidersRecursive(const Entity& entity, std::vector<AABB>& c
     }
 
     auto* meshRenderer = entity.getComponent<MeshRenderer>();
-    if (meshRenderer && meshRenderer->isEnabled() && meshRenderer->blocksMovement())
+    if (!hasOwnBody && meshRenderer && meshRenderer->isEnabled()
+        && meshRenderer->blocksMovement())
     {
         AABB bounds = meshRenderer->getBounds();
         // Only add if bounds are non-zero (has collision)
