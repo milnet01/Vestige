@@ -144,14 +144,19 @@ FogVolume volumeFromJson(const json& j, int& dropped)
 FogSceneSettings captureFogSettings(const Renderer& renderer)
 {
     FogSceneSettings s;
-    s.mode          = renderer.getFogMode();
-    s.distance      = renderer.getFogParams();
-    s.heightEnabled = renderer.isHeightFogEnabled();
-    s.height        = renderer.getHeightFogParams();
-    s.volumetric    = renderer.getVolumetricFogParams();
-    s.godRays       = renderer.getGodRayParams();
-    s.volumes       = renderer.fogVolumes();
+    captureFogSettings(renderer, s);
     return s;
+}
+
+void captureFogSettings(const Renderer& renderer, FogSceneSettings& out)
+{
+    out.mode          = renderer.getFogMode();
+    out.distance      = renderer.getFogParams();
+    out.heightEnabled = renderer.isHeightFogEnabled();
+    out.height        = renderer.getHeightFogParams();
+    out.volumetric    = renderer.getVolumetricFogParams();
+    out.godRays       = renderer.getGodRayParams();
+    out.volumes       = renderer.fogVolumes();
 }
 
 void applyFogSettings(const FogSceneSettings& settings, Renderer& renderer)

@@ -38,6 +38,9 @@ struct FogSceneSettings
 /// @brief Reads the renderer's current fog.
 FogSceneSettings captureFogSettings(const Renderer& renderer);
 
+/// @brief As above, into @a out: the memory @a out already has is used again.
+void captureFogSettings(const Renderer& renderer, FogSceneSettings& out);
+
 /// @brief Replaces the renderer's fog with @a settings.
 void applyFogSettings(const FogSceneSettings& settings, Renderer& renderer);
 

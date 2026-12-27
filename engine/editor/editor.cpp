@@ -1309,7 +1309,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         }
 
         // --- Fog panel (slice 11.10) ---
-        m_fogPanel.draw(renderer);
+        m_fogPanel.draw(renderer, &m_commandHistory);
 
         // --- Sprite + Tilemap panels (Phase 9F-6 — wired by Phase 10.9 W14) ---
         // Both classes shipped + tested in Phase 9F-6 but were never reachable

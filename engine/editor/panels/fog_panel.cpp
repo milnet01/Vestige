@@ -6,13 +6,18 @@
 
 #include "editor/panels/fog_panel.h"
 
+#include "editor/command_history.h"
+#include "editor/commands/component_property_command.h"
 #include "renderer/fog.h"
 #include "renderer/renderer.h"
 
 #include <imgui.h>
+#include <nlohmann/json.hpp>
 
 #include <cfloat>
 #include <cstdio>
+#include <memory>
+#include <utility>
 
 namespace Vestige
 {
@@ -51,13 +56,55 @@ bool FogPanel::removeVolume(int index)
 }
 
 // --------------------------------------------------------------------------
+// Undo
+// --------------------------------------------------------------------------
+
+void FogPanel::captureState(const Renderer& renderer, FogState& out)
+{
+    captureFogSettings(renderer, out.scene);
+    out.sunEnabled = renderer.isSunInscatterEnabled();
+    out.sun        = renderer.getSunInscatterParams();
+}
+
+bool FogPanel::isSame(const FogState& a, const FogState& b)
+{
+    return a.sunEnabled == b.sunEnabled && a.sun.colour == b.sun.colour
+        && a.sun.exponent == b.sun.exponent && a.sun.startDistance == b.sun.startDistance
+        && fogSettingsToJson(a.scene) == fogSettingsToJson(b.scene);
+}
+
+void FogPanel::recordEdit(Renderer& renderer, CommandHistory* history)
+{
+    m_editPending = false;
+    FogState after;
+    captureState(renderer, after);
+    if (!history || isSame(m_before, after))
+    {
+        return;
+    }
+    history->execute(std::make_unique<ComponentPropertyCommand<FogState>>(
+        m_before, std::move(after), "Change fog",
+        [&renderer](const FogState& state)
+        {
+            applyFogSettings(state.scene, renderer);
+            renderer.setSunInscatterEnabled(state.sunEnabled);
+            renderer.setSunInscatterParams(state.sun);
+        }));
+    m_seenVolumesRevision = renderer.fogVolumesRevision();  // still the panel's own volumes
+}
+
+// --------------------------------------------------------------------------
 // Draw
 // --------------------------------------------------------------------------
 
-void FogPanel::draw(Renderer* renderer)
+void FogPanel::draw(Renderer* renderer, CommandHistory* history)
 {
     if (!m_open)
     {
+        if (m_editPending && renderer)
+        {
+            recordEdit(*renderer, history);  // closed in the middle of an edit
+        }
         // Re-seed the working set the next time the panel opens.
         m_syncedFromRenderer = false;
         return;
@@ -65,6 +112,10 @@ void FogPanel::draw(Renderer* renderer)
 
     if (!ImGui::Begin("Fog", &m_open))
     {
+        if (m_editPending && renderer)
+        {
+            recordEdit(*renderer, history);  // collapsed in the middle of an edit
+        }
         ImGui::End();
         return;
     }
@@ -89,38 +140,60 @@ void FogPanel::draw(Renderer* renderer)
         m_selectedVolume = -1;
         m_syncedFromRenderer = true;
         m_seenVolumesRevision = renderer->fogVolumesRevision();
+        m_editPending = false;  // the fog it began with is gone
     }
 
-    if (ImGui::BeginTabBar("FogTabs"))
+    // A drag changes the fog every frame and is recorded once, when the widget
+    // is let go. ImGui's group is active while a widget inside it is held, one
+    // in a colour picker's popup included.
+    if (!m_editPending)
     {
-        if (ImGui::BeginTabItem("Distance"))
-        {
-            drawDistanceTab(*renderer);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Height"))
-        {
-            drawHeightTab(*renderer);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Volumetric"))
-        {
-            drawVolumetricTab(*renderer);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Debug"))
-        {
-            drawDebugTab(*renderer);
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
+        captureState(*renderer, m_before);
+    }
+    ImGui::BeginGroup();
+    m_editPending |= drawTabs(*renderer);
+    ImGui::EndGroup();
+    if (m_editPending && !ImGui::IsItemActive())
+    {
+        recordEdit(*renderer, history);
     }
 
     ImGui::End();
 }
 
-void FogPanel::drawDistanceTab(Renderer& renderer)
+bool FogPanel::drawTabs(Renderer& renderer)
 {
+    bool edited = false;
+    if (ImGui::BeginTabBar("FogTabs"))
+    {
+        if (ImGui::BeginTabItem("Distance"))
+        {
+            edited |= drawDistanceTab(renderer);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Height"))
+        {
+            edited |= drawHeightTab(renderer);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Volumetric"))
+        {
+            edited |= drawVolumetricTab(renderer);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Debug"))
+        {
+            drawDebugTab(renderer);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+    return edited;
+}
+
+bool FogPanel::drawDistanceTab(Renderer& renderer)
+{
+    bool edited = false;
     // Curve mode combo (labels from the engine's stable fogModeLabel).
     static const FogMode kModes[] = {
         FogMode::None, FogMode::Linear, FogMode::Exponential, FogMode::ExponentialSquared};
@@ -133,6 +206,7 @@ void FogPanel::drawDistanceTab(Renderer& renderer)
             if (ImGui::Selectable(fogModeLabel(candidate), selected))
             {
                 renderer.setFogMode(candidate);
+                edited = true;
             }
             if (selected) ImGui::SetItemDefaultFocus();
         }
@@ -149,14 +223,17 @@ void FogPanel::drawDistanceTab(Renderer& renderer)
     {
         renderer.setFogParams(params);
     }
+    return edited || changed;
 }
 
-void FogPanel::drawHeightTab(Renderer& renderer)
+bool FogPanel::drawHeightTab(Renderer& renderer)
 {
+    bool edited = false;
     bool heightEnabled = renderer.isHeightFogEnabled();
     if (ImGui::Checkbox("Height fog", &heightEnabled))
     {
         renderer.setHeightFogEnabled(heightEnabled);
+        edited = true;
     }
     if (heightEnabled)
     {
@@ -171,6 +248,7 @@ void FogPanel::drawHeightTab(Renderer& renderer)
         {
             renderer.setHeightFogParams(h);
         }
+        edited |= changed;
     }
 
     ImGui::Separator();
@@ -179,6 +257,7 @@ void FogPanel::drawHeightTab(Renderer& renderer)
     if (ImGui::Checkbox("Sun inscatter lobe", &sunEnabled))
     {
         renderer.setSunInscatterEnabled(sunEnabled);
+        edited = true;
     }
     if (sunEnabled)
     {
@@ -191,10 +270,12 @@ void FogPanel::drawHeightTab(Renderer& renderer)
         {
             renderer.setSunInscatterParams(s);
         }
+        edited |= changed;
     }
+    return edited;
 }
 
-void FogPanel::drawVolumetricTab(Renderer& renderer)
+bool FogPanel::drawVolumetricTab(Renderer& renderer)
 {
     // The master volumetric/god-ray enables are the accessibility post-process
     // settings, set in Help > Settings > Accessibility (3D_E-0767); surface the
@@ -321,6 +402,7 @@ void FogPanel::drawVolumetricTab(Renderer& renderer)
         renderer.setFogVolumes(m_volumes);
         m_seenVolumesRevision = renderer.fogVolumesRevision();
     }
+    return vChanged || gChanged || volumesChanged;
 }
 
 void FogPanel::drawDebugTab(Renderer& renderer)

@@ -6,6 +6,8 @@
 #pragma once
 
 #include "editor/panels/i_panel.h"
+#include "editor/scene_fog_settings.h"
+#include "renderer/fog.h"
 #include "renderer/volumetric_fog.h"   // FogVolume / FogVolumeShape
 
 #include <cstdint>
@@ -14,6 +16,7 @@
 namespace Vestige
 {
 
+class CommandHistory;
 class Renderer;
 
 /// @brief Editor panel for authoring all fog layers on the active renderer.
@@ -41,7 +44,10 @@ public:
     /// @brief Draws the panel inside its own ImGui window.
     /// @param renderer Live renderer to author. Null → early-return (the
     ///        headless tests never touch GL through this path).
-    void draw(Renderer* renderer);
+    /// @param history Each edit is one undo step in it, a drag as a whole, and
+    ///        so marks the scene unsaved (3D_E-1671). Null records nothing.
+    ///        @a renderer must outlive it.
+    void draw(Renderer* renderer, CommandHistory* history = nullptr);
 
     bool isOpen() const override { return m_open; }
     void setOpen(bool open) override { m_open = open; }
@@ -65,9 +71,24 @@ public:
     int selectedVolume() const { return m_selectedVolume; }
 
 private:
-    void drawDistanceTab(Renderer& renderer);
-    void drawHeightTab(Renderer& renderer);
-    void drawVolumetricTab(Renderer& renderer);
+    /// Everything the panel edits, for undo.
+    struct FogState
+    {
+        FogSceneSettings scene;
+        bool sunEnabled = false;
+        SunInscatterParams sun;
+    };
+    static void captureState(const Renderer& renderer, FogState& out);
+    static bool isSame(const FogState& a, const FogState& b);
+
+    /// Records what changed since m_before as one undo step.
+    void recordEdit(Renderer& renderer, CommandHistory* history);
+
+    // Each returns true when it changed the renderer's fog this frame.
+    bool drawTabs(Renderer& renderer);
+    bool drawDistanceTab(Renderer& renderer);
+    bool drawHeightTab(Renderer& renderer);
+    bool drawVolumetricTab(Renderer& renderer);
     void drawDebugTab(Renderer& renderer);
 
     bool m_open = false;
@@ -85,6 +106,9 @@ private:
     /// The renderer's fog-volume revision at the last sync or push; a different
     /// value means another path replaced the volumes (3D_E-1063).
     std::uint64_t m_seenVolumesRevision = 0;
+
+    FogState m_before;          ///< The fog before the edit in progress.
+    bool m_editPending = false; ///< The fog differs from m_before; not recorded yet.
 };
 
 } // namespace Vestige
