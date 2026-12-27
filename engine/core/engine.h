@@ -6,6 +6,7 @@
 #pragma once
 
 #include "accessibility/photosensitive_safety.h"
+#include "audio/audio_device_question.h"
 #include "audio/audio_mixer.h"
 #include "core/event_bus.h"
 #include "core/window.h"
@@ -226,7 +227,8 @@ private:
 
     /// @brief Runs one of the rebindable engine hotkey actions by id
     ///        (ToggleWireframe, CycleTonemap, Screenshot,
-    ///        TogglePerformancePanel). Unknown ids do nothing.
+    ///        TogglePerformancePanel, SwitchAudioDevice). Unknown ids do
+    ///        nothing.
     void runEngineHotkey(const std::string& actionId);
 
     /// @brief 3D_E-0746 — under game screens, shows the cursor and stops the
@@ -300,6 +302,10 @@ private:
     std::unique_ptr<SceneManager> m_sceneManager;
     std::unique_ptr<ResourceManager> m_resourceManager;
     std::unique_ptr<Editor> m_editor;
+
+    /// @brief Asks whether sound should move to another output device
+    ///        (3D_E-1465).
+    AudioDeviceQuestion m_audioDeviceQuestion;
 
     /// @brief Streaming-music player (W8 part 2/2). Owned by the engine;
     ///        borrows AudioSystem's AudioEngine. MusicSystem (registry-owned)

@@ -800,7 +800,7 @@ public:
     ///        playback device changes mid-session.
     ///
     /// `Notify` (default) fires the device-change listener so the UI can
-    /// offer a "switch?" toast; `Auto` swaps silently; `Off` ignores the
+    /// ask whether to switch; `Auto` swaps silently; `Off` ignores the
     /// change. Stored only — `pollAndHandleDeviceChange` reads it each frame.
     void setDeviceHotSwapMode(DeviceHotSwapMode mode) { m_deviceHotSwapMode = mode; }
 
@@ -809,10 +809,10 @@ public:
 
     /// @brief AX11 — listener fired on the main thread (from
     ///        `pollAndHandleDeviceChange`) when the default device changed
-    ///        and the policy is `Notify`. The argument is the new default
-    ///        device name. The UI shows a toast and, on confirm, calls
-    ///        `reopenToDefaultDevice(name)`. May be null (no-op).
-    using DeviceChangeListener = std::function<void(const std::string& newDeviceName)>;
+    ///        and the policy is `Notify`, or the open device was lost.
+    ///        `AudioDeviceQuestion` asks the user and, on yes, calls
+    ///        `reopenToDefaultDevice`. May be null (no-op).
+    using DeviceChangeListener = std::function<void(AudioDeviceChange change)>;
     void setDeviceChangeListener(DeviceChangeListener listener)
     {
         m_deviceChangeListener = std::move(listener);
@@ -839,31 +839,41 @@ public:
         return m_deviceChangePending.load(std::memory_order_acquire);
     }
 
-    /// @brief AX11 — reopen the live device onto @a deviceName (empty =
-    ///        driver default) via `alcReopenDeviceSOFT`, keeping the
-    ///        context, sources and buffers alive, then re-evaluate HRTF so
-    ///        `Auto` HRTF re-detects headphones. The `Notify` confirm path
+    /// @brief AX11 — reopen the live device onto the system's default one
+    ///        via `alcReopenDeviceSOFT`, keeping the context, sources and
+    ///        buffers alive, then re-evaluate HRTF so `Auto` HRTF re-detects
+    ///        headphones. No name is passed: the driver knows its default, and
+    ///        the change event carries none. The `Notify` confirm path
     ///        calls this directly; a success also brings back a lost device.
     ///        A no-op returning false when no device is open or the reopen
     ///        extension is absent — but HRTF
     ///        re-eval (and its status listener) still fires so the Settings
     ///        UI reflects the change.
-    bool reopenToDefaultDevice(const std::string& deviceName);
+    bool reopenToDefaultDevice();
+
+    /// @brief Replaces the `alcReopenDeviceSOFT` call with @a reopen, which
+    ///        gets the device name the driver would get (null = its default)
+    ///        and returns whether it opened. For tests; empty restores the
+    ///        driver's.
+    using DeviceReopenCall = std::function<bool(const char* deviceName)>;
+    void setDeviceReopenCall(DeviceReopenCall reopen)
+    {
+        m_deviceReopenCall = std::move(reopen);
+    }
 
     /// @brief AX11 — records a default-device change. Normally invoked on
     ///        OpenAL's internal event thread via the engine's event
     ///        trampoline; public for headless testing. Does the minimum
-    ///        safe on a foreign thread: stash @a newDeviceName under a mutex
-    ///        and set the atomic pending flag. No ALC calls, no engine
-    ///        mutation, no allocation beyond the string copy.
-    void onDeviceChanged(const std::string& newDeviceName);
+    ///        safe on a foreign thread: sets the atomic pending flag. No ALC
+    ///        calls, no other engine state, no allocation.
+    void onDeviceChanged();
 
     /// @brief Handles the loss of the open device (ALC_CONNECTED read false;
     ///        `pollAndHandleDeviceChange` calls it, and tests do). Under the
     ///        `Auto` policy it reopens onto the driver default; otherwise, or
     ///        when that fails, it logs an error and the engine becomes
     ///        unavailable. Under `Notify` it then fires the device-change
-    ///        listener with an empty name (the driver default). The device
+    ///        listener with `AudioDeviceChange::Lost`. The device
     ///        stays open, so `reopenToDefaultDevice`, or a later default-device
     ///        change under `Auto`, brings audio back. Main thread only.
     /// @return true iff the device was reopened.
@@ -1040,9 +1050,8 @@ private:
     DeviceHotSwapMode    m_deviceHotSwapMode = DeviceHotSwapMode::Notify;
     DeviceChangeListener m_deviceChangeListener;  ///< Notify-path UI hook (may be empty).
     DeviceConnectedQuery m_deviceConnectedQuery;  ///< Test override of the ALC_CONNECTED read.
+    DeviceReopenCall     m_deviceReopenCall;      ///< Test override of the reopen call.
     std::atomic<bool>    m_deviceChangePending{false};  ///< set by event thread, cleared by poll.
-    std::mutex           m_deviceChangeMutex;     ///< guards m_pendingDeviceName (event ↔ main).
-    std::string          m_pendingDeviceName;     ///< new default name stashed by the event.
 
     /// @brief Applies `m_hrtf` to the device via `alcResetDeviceSOFT`.
     ///        Called from `initialize()` and whenever the settings

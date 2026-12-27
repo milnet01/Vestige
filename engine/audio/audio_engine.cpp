@@ -32,11 +32,13 @@ namespace
 ///
 /// Runs on OpenAL's internal event thread. Forwards a default-*playback*-
 /// device change to `AudioEngine::onDeviceChanged` via @p userParam (the
-/// engine `this`). Ignores every other event type / device type. The
-/// minimal-work-on-a-foreign-thread contract lives in `onDeviceChanged`.
+/// engine `this`). Ignores every other event type / device type, and the
+/// message: it is a sentence for a person ("Default playback device changed:
+/// ..."), and opening a device by that name fails. The minimal-work-on-a-
+/// foreign-thread contract lives in `onDeviceChanged`.
 void ALC_APIENTRY deviceEventTrampoline(ALCenum eventType, ALCenum deviceType,
                                         ALCdevice* /*device*/, ALCsizei /*length*/,
-                                        const ALCchar* message, void* userParam) noexcept
+                                        const ALCchar* /*message*/, void* userParam) noexcept
 {
     if (eventType != ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT
         || deviceType != ALC_PLAYBACK_DEVICE_SOFT)
@@ -48,9 +50,7 @@ void ALC_APIENTRY deviceEventTrampoline(ALCenum eventType, ALCenum deviceType,
     {
         return;
     }
-    // `message` is the new default device's (null-terminated) name.
-    self->onDeviceChanged(message != nullptr ? std::string(message)
-                                             : std::string());
+    self->onDeviceChanged();
 }
 
 /// Integrated loudness (LUFS) of a decoded clip, as loadBuffer stores it.
@@ -1603,15 +1603,10 @@ void AudioEngine::applyHrtfSettings()
     }
 }
 
-void AudioEngine::onDeviceChanged(const std::string& newDeviceName)
+void AudioEngine::onDeviceChanged()
 {
-    // Runs on OpenAL's event thread (or a test thread). Minimal work: stash
-    // the name under the mutex and flag the main thread. No ALC calls, no
-    // engine mutation beyond these two cross-thread fields.
-    {
-        std::lock_guard<std::mutex> lock(m_deviceChangeMutex);
-        m_pendingDeviceName = newDeviceName;
-    }
+    // Runs on OpenAL's event thread (or a test thread), so it only flags the
+    // main thread: no ALC calls and no other engine state.
     m_deviceChangePending.store(true, std::memory_order_release);
 }
 
@@ -1645,12 +1640,6 @@ bool AudioEngine::pollAndHandleDeviceChange()
         return false;
     }
 
-    std::string name;
-    {
-        std::lock_guard<std::mutex> lock(m_deviceChangeMutex);
-        name = m_pendingDeviceName;
-    }
-
     switch (decideDeviceSwapAction(m_deviceHotSwapMode))
     {
         case DeviceSwapAction::Ignore:
@@ -1658,11 +1647,11 @@ bool AudioEngine::pollAndHandleDeviceChange()
         case DeviceSwapAction::Notify:
             if (m_deviceChangeListener)
             {
-                m_deviceChangeListener(name);
+                m_deviceChangeListener(AudioDeviceChange::NewDefault);
             }
             return false;
         case DeviceSwapAction::Swap:
-            return reopenToDefaultDevice(name);
+            return reopenToDefaultDevice();
     }
     return false;
 }
@@ -1674,36 +1663,38 @@ bool AudioEngine::onDeviceDisconnected()
         return false;
     }
     const DeviceSwapAction action = decideDeviceSwapAction(m_deviceHotSwapMode);
-    if (action == DeviceSwapAction::Swap && reopenToDefaultDevice(std::string()))
+    if (action == DeviceSwapAction::Swap && reopenToDefaultDevice())
     {
         return true;
     }
     Logger::error("[AudioEngine] Audio device disconnected — audio unavailable");
     m_available = false;
-    // The device stays open, so the UI can offer to reopen onto the default
-    // (the empty name), as for a default-device change.
+    // The device stays open, so the UI can offer to reopen onto the default,
+    // as for a default-device change.
     if (action == DeviceSwapAction::Notify && m_deviceChangeListener)
     {
-        m_deviceChangeListener(std::string());
+        m_deviceChangeListener(AudioDeviceChange::Lost);
     }
     return false;
 }
 
-bool AudioEngine::reopenToDefaultDevice(const std::string& deviceName)
+bool AudioEngine::reopenToDefaultDevice()
 {
+    constexpr const ALCchar* DRIVER_DEFAULT = nullptr;
     // Keyed on the open device, not m_available, so a lost device can come back.
     bool swapped = false;
-    if (m_alcReopenDeviceSOFT != nullptr && m_device != nullptr)
+    if (m_deviceReopenCall)
+    {
+        swapped = m_deviceReopenCall(DRIVER_DEFAULT);
+    }
+    else if (m_alcReopenDeviceSOFT != nullptr && m_device != nullptr)
     {
         auto reopen = reinterpret_cast<LPALCREOPENDEVICESOFT>(m_alcReopenDeviceSOFT);
-        const ALCchar* name = deviceName.empty() ? nullptr : deviceName.c_str();
-        if (reopen(m_device, name, nullptr) == ALC_TRUE)
+        if (reopen(m_device, DRIVER_DEFAULT, nullptr) == ALC_TRUE)
         {
             swapped = true;
             m_available = true;  // a lost device is back
-            Logger::info("[AudioEngine] Reopened audio device" +
-                         (deviceName.empty() ? std::string(" (driver default)")
-                                             : ": " + deviceName));
+            Logger::info("[AudioEngine] Reopened audio on the default device");
         }
         else
         {

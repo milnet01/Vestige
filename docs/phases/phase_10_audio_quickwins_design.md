@@ -470,11 +470,12 @@ a restart and re-enables HRTF automatically.
 **Design.** Register an `ALC_SOFT_system_events` callback at `AudioEngine::initialize`
 (right after the existing `alcGetProcAddress` extension-pointer loads). The
 callback fires on **OpenAL's own event thread** — so it does the *minimum*: set a
-`std::atomic<bool> m_deviceChangePending{true}` and stash the new default-device
-name under a small mutex. The **main-thread** `AudioSystem::update` calls
+`std::atomic<bool> m_deviceChangePending{true}`. The event's message is a sentence
+for a person, not a device name, so nothing is kept of it. The **main-thread** `AudioSystem::update` calls
 `AudioEngine::pollAndHandleDeviceChange()` at the top of the frame; if the flag is
 set it performs the actual swap on the main thread via
-`alcReopenDeviceSOFT(device, newDeviceName, attrs)` — which keeps the context,
+`alcReopenDeviceSOFT(device, nullptr, attrs)` (null = the driver's default
+device) — which keeps the context,
 sources, and buffers alive (no re-acquire).
 
 ```cpp
@@ -486,21 +487,19 @@ void* m_alcReopenDeviceSOFT = nullptr;
 void* m_alcEventControlSOFT = nullptr;
 void* m_alcEventCallbackSOFT = nullptr;
 std::atomic<bool> m_deviceChangePending{false};
-std::mutex m_deviceChangeMutex;            // guards m_pendingDeviceName (event thread ↔ main)
-std::string m_pendingDeviceName;
 bool pollAndHandleDeviceChange();          // main-thread; returns true if a swap occurred
 ```
 
-**Thread-safety (load-bearing):** the only cross-thread state is the atomic flag
-and the mutex-guarded device-name string. The callback never touches OpenAL
-objects, never calls back into the engine, never allocates beyond the std::string
-assignment. All ALC mutation (`alcReopenDeviceSOFT`, `alcResetDeviceSOFT`) happens
+**Thread-safety (load-bearing):** the only cross-thread state is the atomic flag.
+The callback never touches OpenAL objects, never calls back into the engine and
+never allocates. All ALC mutation (`alcReopenDeviceSOFT`, `alcResetDeviceSOFT`) happens
 on the main thread. This is the OpenAL-recommended pattern (the event callback is
 explicitly documented as running on an internal thread).
 
 **Policy:** a Settings toggle `deviceHotSwap { Off, Notify, Auto }` (default
-`Notify`): `Auto` swaps silently; `Notify` raises a toast "Default device changed
-(USB headphones) — switch?" and swaps on confirm; `Off` ignores. After a swap,
+`Notify`): `Auto` swaps silently; `Notify` asks and swaps on yes
+(`AudioDeviceQuestion`: a dialog in the editor, a toast that names the
+`SwitchAudioDevice` key in play); `Off` ignores. After a swap,
 re-run `applyHrtfSettings()` so HRTF Auto re-detects headphones (the Phase 10 HRTF
 Auto path already exists — audio_engine.h:374/445).
 
@@ -524,10 +523,9 @@ device change). Test the swap *decision* logic headlessly; the actual
 `alcReopenDeviceSOFT` call is gated by `isAvailable()` and exercised manually.
 
 **Tests** (`tests/test_audio_device_swap.cpp`): the poll state machine
-(pending→handled), the `{Off,Notify,Auto}` policy decision table, name-stash
-thread-safety contract (single-threaded simulation of "callback sets flag, main
-clears it"), HRTF re-eval requested after swap. No device needed (the ALC calls
-are behind `isAvailable()`).
+(pending→handled), the `{Off,Notify,Auto}` policy decision table, the default
+device (never a name) asked of the driver, the question and its answers, HRTF
+re-eval requested after swap. No device needed (the reopen call is a test seam).
 
 ---
 

@@ -312,6 +312,7 @@ set(ENGINE_SOURCES
     editor/panels/water_presets.cpp
     editor/panels/first_run_wizard.cpp
     editor/panels/update_dialog.cpp
+    editor/panels/audio_device_dialog.cpp
     editor/panels/settings_editor_panel.cpp
     editor/panels/panel_registry.cpp
     core/settings_editor.cpp
@@ -338,6 +339,7 @@ set(ENGINE_SOURCES
     audio/audio_engine.cpp
     audio/audio_clip.cpp
     audio/pcm_resample.cpp
+    audio/audio_device_question.cpp
     audio/audio_source_component.cpp
     audio/audio_attenuation.cpp
     audio/audio_doppler.cpp

@@ -308,18 +308,16 @@ TEST(AudioEngineFailures, LostDeviceUnderNotifyOffersAReopenThatBringsAudioBack)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     int offers = 0;
-    std::string offered = "unset";
-    engine.setDeviceChangeListener([&](const std::string& name)
+    engine.setDeviceChangeListener([&](AudioDeviceChange change)
     {
         ++offers;
-        offered = name;
+        EXPECT_EQ(change, AudioDeviceChange::Lost);
     });
     EXPECT_FALSE(engine.onDeviceDisconnected());
     EXPECT_FALSE(engine.isAvailable());
     EXPECT_EQ(offers, 1) << "Notify must tell the UI";
-    EXPECT_EQ(offered, "");
 
-    EXPECT_TRUE(engine.reopenToDefaultDevice(offered));
+    EXPECT_TRUE(engine.reopenToDefaultDevice());
     EXPECT_TRUE(engine.isAvailable()) << "a reopen must bring a lost device back";
 }
 
@@ -337,9 +335,22 @@ TEST(AudioEngineFailures, AudioSystemPollsALostDeviceBackUnderAuto)
 
     // The user switches to Auto and a new default device appears.
     engine.setDeviceHotSwapMode(DeviceHotSwapMode::Auto);
-    engine.onDeviceChanged("");
+    engine.onDeviceChanged();
     system.update(1.0f / 60.0f);
     EXPECT_TRUE(engine.isAvailable()) << "an unavailable engine was never polled";
+}
+
+TEST(AudioEngineFailures, ANewDefaultDeviceUnderAutoIsOpened)
+{
+    AudioEngine engine;
+    engine.setDeviceHotSwapMode(DeviceHotSwapMode::Auto);
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    engine.onDeviceChanged();
+    EXPECT_TRUE(engine.pollAndHandleDeviceChange()) << "the real driver refused the device";
+    EXPECT_TRUE(engine.isAvailable());
 }
 
 TEST(AudioEngineFailures, LostDeviceUnderAutoReopensOntoTheDefault)

@@ -24,6 +24,7 @@
 #include "scripting/node_type_registry.h"
 #include "editor/panels/validation_panel.h"
 #include "editor/panels/first_run_wizard.h"
+#include "editor/panels/audio_device_dialog.h"
 #include "editor/panels/update_dialog.h"
 #include "editor/panels/settings_editor_panel.h"
 #include "editor/panels/welcome_panel.h"
@@ -279,6 +280,9 @@ public:
     /// @brief The self-update UI (3D_E-0729); the Engine wires its hooks.
     UpdateDialog& getUpdateDialog() { return m_updateDialog; }
 
+    /// @brief The "switch sound output?" dialog; the Engine gives it its question.
+    AudioDeviceDialog& getAudioDeviceDialog() { return m_audioDeviceDialog; }
+
     /// @brief Wires the onboarding settings + asset root into the
     ///        first-run wizard, and supplies a callback for the
     ///        "Show me the Demo" button (dispatches to
@@ -413,6 +417,7 @@ private:
     WelcomePanel m_welcomePanel;
     FirstRunWizard m_firstRunWizard;
     UpdateDialog m_updateDialog;
+    AudioDeviceDialog m_audioDeviceDialog;
     SettingsEditorPanel m_settingsEditorPanel;
     std::function<void()> m_applyDemoCallback;
     bool m_wizardWasOpenLastFrame = false;

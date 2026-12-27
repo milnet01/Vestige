@@ -113,6 +113,9 @@ namespace
 /// so probes behind a wall do not leak light through it.
 constexpr float kSHNormalBiasMetres = 0.3f;
 
+/// The key that says yes to AudioDeviceQuestion outside the editor.
+constexpr const char* kSwitchAudioDeviceAction = "SwitchAudioDevice";
+
 /// Shows a toast that a screenshot was written (3D_E-1059). Nothing shows when
 /// the capture failed (an empty path) or the game UI is off.
 void notifyScreenshotSaved(UISystem* ui, const std::string& path)
@@ -128,6 +131,25 @@ void notifyScreenshotSaved(UISystem* ui, const std::string& path)
     ui->getNotifications().push(toast);
 }
 
+/// Shows a toast that the sound output changed or is gone, naming the key that
+/// switches to the current one (3D_E-1465). Longer than most: it asks something.
+void notifyAudioDeviceChange(UISystem* ui, const InputActionMap& bindings, AudioDeviceChange change)
+{
+    const InputAction* action = bindings.findAction(kSwitchAudioDeviceAction);
+    if (ui == nullptr || action == nullptr)
+    {
+        return;
+    }
+    const std::string key = bindingDisplayLabel(action->primary);
+    Notification toast;
+    toast.title = std::string(tr(change == AudioDeviceChange::Lost
+        ? "ui.notification.sound_output_lost" : "ui.notification.sound_output_changed"));
+    toast.body = trf("ui.notification.sound_output_switch", {{"key", key}});
+    toast.severity = NotificationSeverity::Warning;
+    toast.durationSeconds = 10.0f;
+    ui->getNotifications().push(toast);
+}
+
 /// The rebindable engine hotkeys: one row each, read by the action-map
 /// registration and the key filter. Engine::runEngineHotkey holds the
 /// handlers and logs an id it does not handle.
@@ -137,11 +159,12 @@ struct EngineHotkey
     const char* label;
     int defaultKey;
 };
-constexpr std::array<EngineHotkey, 4> kEngineHotkeys = {{
+constexpr std::array<EngineHotkey, 5> kEngineHotkeys = {{
     {"ToggleWireframe",        "Toggle wireframe",         GLFW_KEY_F1},
     {"CycleTonemap",           "Cycle tonemapper",         GLFW_KEY_F2},
     {"Screenshot",             "Screenshot + diagnostics", GLFW_KEY_F11},
     {"TogglePerformancePanel", "Toggle performance panel", GLFW_KEY_F12},
+    {kSwitchAudioDeviceAction, "Switch sound output",      GLFW_KEY_O},
 }};
 
 /// Tree trunk collider at unit scale: trees are foliage, not scene entities,
@@ -920,6 +943,21 @@ bool Engine::initialize(const EngineConfig& config)
         // AX4 S5 — load the procedural-audio material bank. Absent / malformed
         // is non-fatal: the engine keeps its built-in dull-thud fallback.
         audio->getAudioEngine().loadSynthBank(synthBankPath(m_assetPath));
+
+        // Another sound output: the editor's dialog asks while editing, a
+        // toast with a key to press asks otherwise.
+        m_audioDeviceQuestion.attach(audio->getAudioEngine(),
+            [this](AudioDeviceChange change)
+            {
+                if (!isEditorEditing())
+                {
+                    notifyAudioDeviceChange(m_uiSystem, m_inputActionMap, change);
+                }
+            });
+        if (m_editor)
+        {
+            m_editor->getAudioDeviceDialog().setQuestion(&m_audioDeviceQuestion);
+        }
     }
 
     // Startup mode — editor (default) or play (CLI `--play`).
@@ -1616,6 +1654,14 @@ void Engine::runEngineHotkey(const std::string& actionId)
         m_editor->getPerformancePanel().toggleOpen();
         Logger::info(std::string("Performance panel: ")
                      + (m_editor->getPerformancePanel().isOpen() ? "ON" : "OFF"));
+    }
+    else if (actionId == kSwitchAudioDeviceAction)
+    {
+        // The editor asks in a dialog, and typing Ctrl+O there is no answer.
+        if (!isEditorEditing())
+        {
+            m_audioDeviceQuestion.answer(true);
+        }
     }
     else if (actionId != "TogglePerformancePanel")
     {

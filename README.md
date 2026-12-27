@@ -248,6 +248,7 @@ asset.
 | **F10**          | Toggle automatic exposure                          |
 | **F11**          | Capture screenshot + frame diagnostics             |
 | **F12**          | Toggle performance panel                           |
+| **O**            | Switch to the new sound output, when asked (play mode) |
 
 Gamepad input (Xbox / PlayStation) is supported via GLFW.
 

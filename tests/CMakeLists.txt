@@ -320,6 +320,7 @@ add_executable(vestige_tests
     test_audio_hrtf.cpp
     test_audio_output_mode.cpp
     test_audio_device_swap.cpp
+    test_audio_device_question.cpp
     test_audio_loudness.cpp
     test_audio_voice_eviction.cpp
     test_audio_air_absorption.cpp

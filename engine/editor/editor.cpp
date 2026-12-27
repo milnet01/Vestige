@@ -1547,6 +1547,9 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         // --- Self-update (3D_E-0729) ---
         m_updateDialog.draw();
 
+        // --- Another sound output (3D_E-1465) ---
+        m_audioDeviceDialog.draw();
+
         // --- Settings editor panel (Phase 10 slice 13.5b) ---
         m_settingsEditorPanel.draw();
 

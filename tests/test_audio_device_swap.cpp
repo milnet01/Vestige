@@ -6,7 +6,7 @@
 ///        hot-swap. The pure policy decision table + the settings-token
 ///        round-trip live in the headless `audio_device_hotswap` module;
 ///        the poll state machine, the {Off,Notify,Auto} dispatch, the
-///        callback→main name hand-off contract, and the post-swap HRTF
+///        callback→main hand-off contract, and the post-swap HRTF
 ///        re-evaluation are exercised on a default-constructed (never
 ///        initialised) `AudioEngine` — the actual `alcReopenDeviceSOFT`
 ///        is gated behind `isAvailable()`, so no audio device is needed.
@@ -15,8 +15,6 @@
 
 #include "audio/audio_device_hotswap.h"
 #include "audio/audio_engine.h"
-
-#include <string>
 
 using namespace Vestige;
 
@@ -64,7 +62,7 @@ TEST(AudioDeviceHotSwap, ChangeIsPendingUntilPolledThenCleared)
     EXPECT_FALSE(engine.isDeviceChangePending());
 
     // Simulate the OpenAL event thread flagging a default-device change.
-    engine.onDeviceChanged("USB Headphones");
+    engine.onDeviceChanged();
     EXPECT_TRUE(engine.isDeviceChangePending());
 
     // The poll consumes the pending change exactly once.
@@ -92,30 +90,31 @@ TEST(AudioDeviceHotSwap, OffModeNeverNotifies)
     engine.setDeviceHotSwapMode(DeviceHotSwapMode::Off);
 
     bool notified = false;
-    engine.setDeviceChangeListener([&](const std::string&) { notified = true; });
+    engine.setDeviceChangeListener([&](AudioDeviceChange) { notified = true; });
 
-    engine.onDeviceChanged("Speakers");
+    engine.onDeviceChanged();
     EXPECT_FALSE(engine.pollAndHandleDeviceChange());
     EXPECT_FALSE(notified);
 }
 
-TEST(AudioDeviceHotSwap, NotifyModeFiresListenerWithStashedNameAndDefersSwap)
+TEST(AudioDeviceHotSwap, NotifyModeFiresListenerAndDefersSwap)
 {
     AudioEngine engine;
     engine.setDeviceHotSwapMode(DeviceHotSwapMode::Notify);
 
-    std::string heardName;
-    int         calls = 0;
-    engine.setDeviceChangeListener([&](const std::string& name)
-                                   { heardName = name; ++calls; });
+    int calls = 0;
+    engine.setDeviceChangeListener([&](AudioDeviceChange change)
+    {
+        ++calls;
+        EXPECT_EQ(change, AudioDeviceChange::NewDefault);
+    });
 
-    engine.onDeviceChanged("USB Headphones");
+    engine.onDeviceChanged();
 
     // Notify dispatches the listener but does NOT report a swap (the swap is
     // deferred to the UI confirm path).
     EXPECT_FALSE(engine.pollAndHandleDeviceChange());
     EXPECT_EQ(calls, 1);
-    EXPECT_EQ(heardName, "USB Headphones");  // exact name handed off
 }
 
 TEST(AudioDeviceHotSwap, AutoModeRequestsHrtfReevalAfterSwap)
@@ -128,7 +127,7 @@ TEST(AudioDeviceHotSwap, AutoModeRequestsHrtfReevalAfterSwap)
     int hrtfReevals = 0;
     engine.setHrtfStatusListener([&](const HrtfStatusEvent&) { ++hrtfReevals; });
 
-    engine.onDeviceChanged("HDMI Output");
+    engine.onDeviceChanged();
     // No live device ⟹ no actual swap occurred, so poll reports false.
     EXPECT_FALSE(engine.pollAndHandleDeviceChange());
     EXPECT_EQ(hrtfReevals, 1);
@@ -142,7 +141,7 @@ TEST(AudioDeviceHotSwap, ConfirmPathReevalsHrtfEvenWithoutDevice)
 
     // The Notify confirm path calls reopenToDefaultDevice directly; it
     // no-ops the reopen (no device) but still re-evaluates HRTF.
-    EXPECT_FALSE(engine.reopenToDefaultDevice("Bluetooth Speaker"));
+    EXPECT_FALSE(engine.reopenToDefaultDevice());
     EXPECT_EQ(hrtfReevals, 1);
 }
 

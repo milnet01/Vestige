@@ -35,6 +35,14 @@ enum class DeviceHotSwapMode
     Auto,    ///< Swap to the new default device silently.
 };
 
+/// @brief What happened to the sound output, as the device-change listener
+///        is told.
+enum class AudioDeviceChange
+{
+    NewDefault,  ///< The system's default output is another device now.
+    Lost,        ///< The open device is gone, and sound with it.
+};
+
 /// @brief The action `AudioEngine::pollAndHandleDeviceChange` takes for a
 ///        pending change under a given policy. Pure result of
 ///        `decideDeviceSwapAction` — no device state involved, so the
