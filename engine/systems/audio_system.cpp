@@ -304,8 +304,7 @@ void AudioSystem::update(float deltaTime)
             if (comp->spatial)
             {
                 const float distance = glm::length(position - listenerPos);
-                tier = audioLodTier(distance, comp->maxDistance,
-                                    comp->occlusionFraction, comp->priority,
+                tier = audioLodTier(distance, comp->maxDistance, comp->priority,
                                     prev, lod);
             }
             m_lodTiers[entityId] = tier;

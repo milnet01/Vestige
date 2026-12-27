@@ -6,8 +6,8 @@
 ///        ladder.
 ///
 /// Dense-source scenes (markets, crowds, battle) must stay at 60 FPS.
-/// Distant / heavily-occluded low-priority sources shouldn't keep paying
-/// for full spatialisation. A pure decision function picks a tier per
+/// Distant low-priority sources shouldn't keep paying for full
+/// spatialisation. A pure decision function picks a tier per
 /// source per frame; the compose stage applies it.
 ///
 /// HRTF is a **device-global** ALC attribute — there is no per-source
@@ -45,11 +45,9 @@ struct AudioLodConfig
 
 /// @brief Picks the LOD tier for one source this frame.
 ///
-/// The decision is driven by an **effective audibility-loss ratio** =
-/// `max(distance / maxDistance, occlusionFraction)` — a near source that
-/// is heavily occluded is as treble-dead as a distant one, so it can be
-/// cheapened too (no new magic threshold: occlusion reuses the same
-/// distance-factor boundaries). Boundaries are applied with a
+/// The decision is driven by `distance / maxDistance` alone. A sound behind a
+/// wall is not cheapened for it: every tier below `Full` drops the low-pass,
+/// which is what makes the wall heard. Boundaries are applied with a
 /// `previousTier`-seeded hysteresis dead-band. `SoundPriority::Critical`
 /// (dialogue, scripted, boss stingers) never drops below `CheapSpatial`,
 /// so accessibility-critical audio keeps its 3D position.
@@ -58,7 +56,7 @@ struct AudioLodConfig
 /// alive or released under pool pressure is decided in the apply layer
 /// (which knows live pool occupancy), not here (§12-Q2).
 AudioLodTier audioLodTier(float distance, float maxDistance,
-                          float occlusionFraction, SoundPriority priority,
+                          SoundPriority priority,
                           AudioLodTier previousTier, const AudioLodConfig& cfg);
 
 /// @brief Stable label for debug panels / tests.

@@ -309,11 +309,12 @@ test: air × occlusion combine multiplicatively; 2D sources unaffected.
 ## 5. AX5 — Audio LOD ladder [slice A-LOD]
 
 **User value:** dense-source scenes (markets, crowds, battle) stay at 60 FPS —
-distant/occluded low-priority sources stop paying for full spatialisation.
+distant low-priority sources stop paying for full spatialisation.
 
 **Design.** A pure decision function picks a tier per source per frame; the
 compose stage applies the tier. No new state on the component beyond the existing
-`priority`, `minDistance/maxDistance`, `occlusionFraction`.
+`priority` and `minDistance/maxDistance`. Occlusion plays no part: a near sound
+behind a wall must stay muffled and in its place, which the lower tiers drop.
 
 ```cpp
 // engine/audio/audio_lod.h  (new, pure)
@@ -325,7 +326,7 @@ struct AudioLodConfig {
     float hysteresis          = 0.05f; // × maxDistance dead-band to stop tier flapping
     bool  enabled             = true;
 };
-AudioLodTier audioLodTier(float distance, float maxDistance, float occlusionFraction,
+AudioLodTier audioLodTier(float distance, float maxDistance,
                           SoundPriority priority, AudioLodTier previousTier,
                           const AudioLodConfig& cfg);
 ```

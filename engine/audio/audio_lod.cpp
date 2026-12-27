@@ -13,7 +13,7 @@ namespace Vestige
 {
 
 AudioLodTier audioLodTier(float distance, float maxDistance,
-                          float occlusionFraction, SoundPriority priority,
+                          SoundPriority priority,
                           AudioLodTier previousTier, const AudioLodConfig& cfg)
 {
     if (!cfg.enabled || maxDistance <= 0.0f)
@@ -21,10 +21,7 @@ AudioLodTier audioLodTier(float distance, float maxDistance,
         return AudioLodTier::Full;
     }
 
-    const float distanceRatio = distance / maxDistance;
-    const float occ           = std::clamp(occlusionFraction, 0.0f, 1.0f);
-    // Effective audibility-loss ratio: distance OR occlusion can demote.
-    const float ratio = std::max(distanceRatio, occ);
+    const float ratio = distance / maxDistance;
 
     const float h    = cfg.hysteresis;
     const int   prev = static_cast<int>(previousTier);
