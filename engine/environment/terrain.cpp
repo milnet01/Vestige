@@ -856,7 +856,48 @@ bool Terrain::saveHeightmap(const std::filesystem::path& path) const
     return writeHeightmapFile(path, m_heightData);
 }
 
-bool Terrain::loadHeightmap(const std::filesystem::path& path)
+namespace
+{
+
+bool isFinite(float value)
+{
+    return std::isfinite(value);
+}
+
+bool isFinite(const glm::vec4& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y)
+        && std::isfinite(value.z) && std::isfinite(value.w);
+}
+
+/// Puts @a replacement wherever a value read from @a path is NaN or infinite:
+/// one would spread through the normals, the physics and the picture. Warns
+/// when it replaced any, and returns how many.
+template <typename T>
+std::size_t replaceNonFinite(std::vector<T>& values, const T& replacement,
+                             const std::filesystem::path& path)
+{
+    std::size_t replaced = 0;
+    for (T& value : values)
+    {
+        if (!isFinite(value))
+        {
+            value = replacement;
+            ++replaced;
+        }
+    }
+    if (replaced > 0)
+    {
+        Logger::warning("Terrain: " + path.string() + " is damaged: "
+                        + std::to_string(replaced) + " of " + std::to_string(values.size())
+                        + " values were not numbers and were replaced");
+    }
+    return replaced;
+}
+
+} // anonymous namespace
+
+bool Terrain::loadHeightmap(const std::filesystem::path& path, std::size_t* replacedValues)
 {
     if (!m_initialized)
     {
@@ -909,6 +950,12 @@ bool Terrain::loadHeightmap(const std::filesystem::path& path)
         return false;
     }
 
+    const std::size_t replaced = replaceNonFinite(m_heightData, 0.0f, path);
+    if (replacedValues)
+    {
+        *replacedValues = replaced;
+    }
+
     // Rebuild GPU textures and quadtree from loaded data
     updateHeightmapRegion(0, 0, m_config.width, m_config.depth);
     computeAllNormals();
@@ -937,7 +984,7 @@ bool Terrain::saveSplatmap(const std::filesystem::path& path) const
     return writeSplatmapFile(path, m_splatData);
 }
 
-bool Terrain::loadSplatmap(const std::filesystem::path& path)
+bool Terrain::loadSplatmap(const std::filesystem::path& path, std::size_t* replacedValues)
 {
     if (!m_initialized)
     {
@@ -986,6 +1033,12 @@ bool Terrain::loadSplatmap(const std::filesystem::path& path)
                      + std::to_string(gotSplatBytes) + " / "
                      + std::to_string(expectedSize) + " bytes");
         return false;
+    }
+    const glm::vec4 grass(1.0f, 0.0f, 0.0f, 0.0f);
+    const std::size_t replaced = replaceNonFinite(m_splatData, grass, path);
+    if (replacedValues)
+    {
+        *replacedValues = replaced;
     }
     ++m_splatRevision;
 

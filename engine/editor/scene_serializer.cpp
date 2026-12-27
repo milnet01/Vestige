@@ -936,18 +936,25 @@ static bool loadTerrainBlock(const json& terrainJson, const fs::path& path, Terr
         {
             return;  // a scene saved without side files has flat terrain
         }
-        if (file.empty() || !load(file))
+        std::size_t replacedValues = 0;
+        if (file.empty() || !load(file, replacedValues))
         {
             ++warningCount;
             Logger::warning("Scene load: the terrain's " + std::string(key) + " could not be read ("
                             + (named.empty() ? fallbackName : named) + ")");
         }
+        else if (replacedValues > 0)
+        {
+            ++warningCount;  // the terrain has logged what it replaced
+        }
     };
     const std::string stem = path.stem().string();
     loadSideFile("heightmap_file", stem + ".heightmap.r32",
-                 [&](const fs::path& file) { return terrain.loadHeightmap(file); });
+                 [&](const fs::path& file, std::size_t& replacedValues)
+                 { return terrain.loadHeightmap(file, &replacedValues); });
     loadSideFile("splatmap_file", stem + ".splatmap.splat",
-                 [&](const fs::path& file) { return terrain.loadSplatmap(file); });
+                 [&](const fs::path& file, std::size_t& replacedValues)
+                 { return terrain.loadSplatmap(file, &replacedValues); });
     return true;
 }
 

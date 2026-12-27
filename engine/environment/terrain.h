@@ -13,6 +13,7 @@
 #include <glm/glm.hpp>
 #include <nlohmann/json_fwd.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -246,20 +247,27 @@ public:
     /// @brief The LOD quadtree's nodes, children after their parent.
     const std::vector<CDLODNode>& getNodes() const { return m_nodes; }
 
-    /// @brief Loads a heightmap from a raw R32F binary file.
+    /// @brief Loads a heightmap from a raw R32F binary file. A height that is
+    ///        not a finite number becomes 0 (flat), with one warning per file.
     /// @param path Input file path.
+    /// @param replacedValues Receives how many heights were replaced.
     /// @return True if the load succeeded (file size must match dimensions).
-    bool loadHeightmap(const std::filesystem::path& path);
+    bool loadHeightmap(const std::filesystem::path& path,
+                       std::size_t* replacedValues = nullptr);
 
     /// @brief Saves the splatmap to a raw RGBA32F binary file.
     /// @param path Output file path (typically .splat extension).
     /// @return True if the save succeeded.
     bool saveSplatmap(const std::filesystem::path& path) const;
 
-    /// @brief Loads a splatmap from a raw RGBA32F binary file.
+    /// @brief Loads a splatmap from a raw RGBA32F binary file. A texel holding
+    ///        a weight that is not a finite number becomes grass, with one
+    ///        warning per file.
     /// @param path Input file path.
+    /// @param replacedValues Receives how many texels were replaced.
     /// @return True if the load succeeded.
-    bool loadSplatmap(const std::filesystem::path& path);
+    bool loadSplatmap(const std::filesystem::path& path,
+                      std::size_t* replacedValues = nullptr);
 
     /// @brief Configuration for bank blending near water edges.
     struct BankBlendConfig

@@ -23,8 +23,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <regex>
 #include <string>
+#include <vector>
 
 #include "test_helpers.h"
 
@@ -323,6 +325,57 @@ TEST_F(SceneSerializerResetGlTest, InvalidTerrainSettingsDropThePreviousTerrain_
     EXPECT_TRUE(result.success) << result.errorMessage;
     EXPECT_GE(result.warningCount, 1);
     EXPECT_FALSE(terrain.isInitialized());
+}
+
+// 3D_E-1443: a damaged side file can hold NaN or infinity. Each bad value is
+// replaced (flat height, grass), the rest stay, and the load says so.
+TEST_F(SceneSerializerResetGlTest, NonFiniteTerrainValuesAreReplacedAndReported_1443)
+{
+    constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+    constexpr float ENDLESS = std::numeric_limits<float>::infinity();
+    ResourceManager resources;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(TerrainConfig{}));
+    std::vector<float> heights(terrain.getHeights().size(), 0.5f);
+    heights[0] = NOT_A_NUMBER;
+    heights[1] = ENDLESS;
+    heights[2] = -ENDLESS;
+    const glm::vec4 rock(0.0f, 1.0f, 0.0f, 0.0f);
+    const glm::vec4 grass(1.0f, 0.0f, 0.0f, 0.0f);
+    std::vector<glm::vec4> splats(terrain.getSplats().size(), rock);
+    splats[0].y = NOT_A_NUMBER;
+    splats[1].w = ENDLESS;
+
+    const fs::path path = m_dir / "damaged.scene";
+    Scene scene("Damaged");
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources, nullptr, &terrain).success);
+    for (const auto& entry : fs::directory_iterator(m_dir))
+    {
+        if (entry.path().extension() == ".r32")
+        {
+            ASSERT_TRUE(Terrain::writeHeightmapFile(entry.path(), heights));
+        }
+        else if (entry.path().extension() == ".splat")
+        {
+            ASSERT_TRUE(Terrain::writeSplatmapFile(entry.path(), splats));
+        }
+    }
+
+    const SceneSerializerResult result =
+        SceneSerializer::loadScene(scene, path, resources, nullptr, &terrain);
+
+    ASSERT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 2);  // one for each file
+    ASSERT_EQ(terrain.getHeights().size(), heights.size());
+    for (const std::size_t i : {0u, 1u, 2u})
+    {
+        EXPECT_EQ(terrain.getHeights()[i], 0.0f) << i;
+    }
+    EXPECT_EQ(terrain.getHeights()[3], 0.5f);
+    ASSERT_EQ(terrain.getSplats().size(), splats.size());
+    EXPECT_EQ(terrain.getSplats()[0], grass);
+    EXPECT_EQ(terrain.getSplats()[1], grass);
+    EXPECT_EQ(terrain.getSplats()[2], rock);
 }
 
 TEST_F(SceneSerializerTest, ClearEntitiesRemovesAllChildren)
