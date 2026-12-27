@@ -149,10 +149,33 @@ FetchContent_Declare(
     SOURCE_SUBDIR  __engine_defines_target__
 )
 FetchContent_MakeAvailable(tinygltf)
+
+# loadTextures() in engine/utils/gltf_loader.cpp checks and decodes a model's
+# images. tinygltf has no switch for leaving an image in a buffer alone, so the
+# engine compiles a copy of the header with that step turned off. The copy is
+# in the build tree: an edited checkout could not move to a new tag. When an
+# update no longer has this line, look for how that version loads such images.
+file(READ "${tinygltf_SOURCE_DIR}/tiny_gltf.h" _tinygltf_header)
+set(_tinygltf_buffer_image_step "      if (image.bufferView != -1) {")
+string(FIND "${_tinygltf_header}" "${_tinygltf_buffer_image_step}" _tinygltf_step_at)
+if(_tinygltf_step_at EQUAL -1)
+    message(FATAL_ERROR "tinygltf changed how it loads images: see external/CMakeLists.txt")
+endif()
+string(REPLACE "${_tinygltf_buffer_image_step}"
+       "      if (false) {  // Vestige: loadTextures() reads it"
+       _tinygltf_header "${_tinygltf_header}")
+set(_tinygltf_copy_dir "${CMAKE_CURRENT_BINARY_DIR}/tinygltf")
+file(WRITE "${_tinygltf_copy_dir}/tiny_gltf.h.new" "${_tinygltf_header}")
+file(COPY_FILE "${_tinygltf_copy_dir}/tiny_gltf.h.new" "${_tinygltf_copy_dir}/tiny_gltf.h"
+     ONLY_IF_DIFFERENT)
+unset(_tinygltf_header)
+
+# The copy first, then the checkout for the json.hpp it includes.
+set(tinygltf_INCLUDE_DIRS "${_tinygltf_copy_dir}" "${tinygltf_SOURCE_DIR}")
 add_library(tinygltf INTERFACE)
-target_include_directories(tinygltf INTERFACE ${tinygltf_SOURCE_DIR})
-# Make source dir available to parent scope (for engine include paths)
-set(tinygltf_SOURCE_DIR ${tinygltf_SOURCE_DIR} PARENT_SCOPE)
+target_include_directories(tinygltf INTERFACE ${tinygltf_INCLUDE_DIRS})
+# Make the folders available to parent scope (for engine include paths)
+set(tinygltf_INCLUDE_DIRS ${tinygltf_INCLUDE_DIRS} PARENT_SCOPE)
 
 # FreeType — font rendering
 FetchContent_Declare(

@@ -193,106 +193,180 @@ static std::set<int> determineSrgbImages(const tinygltf::Model& gltfModel)
     return srgbImageIndices;
 }
 
+/// @brief Adds up the memory a model's decoded images take, against
+///        GltfLoadLimits::maxTotalImageBytes. A small file can hold images that
+///        decode to many gigabytes.
+class ImageBudget
+{
+public:
+    explicit ImageBudget(size_t bytes) : m_left(bytes) {}
+
+    /// @brief Takes a width x height image out of the budget. False, with a
+    ///        warning naming @a image, when it does not fit; nothing is taken.
+    bool take(int width, int height, size_t bytesPerPixel, const std::string& image)
+    {
+        const size_t bytes = static_cast<size_t>(std::max(width, 0))
+            * static_cast<size_t>(std::max(height, 0)) * bytesPerPixel;
+        if (bytes > m_left)
+        {
+            Logger::warning("glTF: the model's images take too much memory; left out "
+                + image + " (" + std::to_string(width) + "x" + std::to_string(height) + ")");
+            return false;
+        }
+        m_left -= bytes;
+        return true;
+    }
+
+private:
+    size_t m_left;
+};
+
+/// Bytes per pixel an 8-bit image is counted at, whatever its channels.
+static constexpr size_t RGBA8_BYTES = 4;
+/// Bytes per pixel of an EXR image on the GPU (RGBA16F).
+static constexpr size_t RGBA16F_BYTES = 8;
+
+/// @brief Loads an image file beside the model. Null when its path is refused
+///        or it does not fit @a budget.
+static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image,
+                                              const std::string& gltfDir, bool linear,
+                                              ResourceManager& resourceManager,
+                                              ImageBudget& budget,
+                                              std::set<std::string>& counted)
+{
+    // Phase 10.9 Slice 5 D5: a path that resolveUri rejects gets the default
+    // texture without passing "" on to loadTexture, which would log a second
+    // warning that names no path.
+    const std::string fullPath = resolveUri(gltfDir, image.uri);
+    if (fullPath.empty())
+    {
+        return nullptr;
+    }
+
+    // One file loads once for each colour space, however many images name it.
+    const bool isNew = counted.insert(fullPath + (linear ? ":linear" : ":srgb")).second;
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    const bool measured = stbi_info(fullPath.c_str(), &width, &height, &channels) != 0;
+    if (isNew && measured && !budget.take(width, height, RGBA8_BYTES, image.uri))
+    {
+        return nullptr;
+    }
+
+    // resolveUri decided the sandbox question on the canonical
+    // path. Load by the lexical join instead, so a model under a
+    // linked folder keys its textures below the asset root and a
+    // saved scene keeps them (3D_E-0874).
+    const std::string lexicalPath =
+        (std::filesystem::path(gltfDir) / image.uri).lexically_normal().string();
+    auto texture = resourceManager.loadTexture(lexicalPath, linear);
+    // stb cannot measure an EXR file, so that one is counted once it is loaded.
+    if (isNew && !measured && texture
+        && !budget.take(texture->getWidth(), texture->getHeight(), RGBA16F_BYTES, image.uri))
+    {
+        return nullptr;
+    }
+    return texture;
+}
+
+/// @brief The part of a buffer that holds an embedded image, or null (with a
+///        warning) when the model names a part that does not exist.
+static const unsigned char* embeddedImageData(const tinygltf::Model& gltfModel,
+                                              const tinygltf::Image& image, size_t& outSize)
+{
+    if (static_cast<size_t>(image.bufferView) >= gltfModel.bufferViews.size())
+    {
+        Logger::warning("glTF: invalid bufferView for embedded image: " + image.name);
+        return nullptr;
+    }
+    const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(image.bufferView)];
+    if (bufferView.buffer < 0
+        || static_cast<size_t>(bufferView.buffer) >= gltfModel.buffers.size())
+    {
+        Logger::warning("glTF: invalid buffer for embedded image: " + image.name);
+        return nullptr;
+    }
+    const auto& buffer = gltfModel.buffers[static_cast<size_t>(bufferView.buffer)];
+    // Both operands are size_t straight from the file, so the sum can
+    // wrap: byteOffset = 2^64-8 with byteLength = 16 sums to 8 and
+    // passes, after which data() + byteOffset is a wild pointer.
+    // Compare without adding.
+    if (bufferView.byteOffset > buffer.data.size() ||
+        bufferView.byteLength > buffer.data.size() - bufferView.byteOffset)
+    {
+        Logger::warning("glTF: buffer data out of range for embedded image: " + image.name);
+        return nullptr;
+    }
+    outSize = bufferView.byteLength;
+    return buffer.data.data() + bufferView.byteOffset;
+}
+
+/// @brief Decodes an image file held in memory. Null, with a warning, when it
+///        cannot be decoded or does not fit @a budget.
+static std::shared_ptr<Texture> decodeImage(const unsigned char* data, size_t size, bool linear,
+                                            const std::string& name, ImageBudget& budget)
+{
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    const bool measured = size <= static_cast<size_t>(std::numeric_limits<int>::max())
+        && stbi_info_from_memory(data, static_cast<int>(size), &width, &height, &channels) != 0;
+    if (measured && !budget.take(width, height, RGBA8_BYTES, "embedded image " + name))
+    {
+        return nullptr;
+    }
+    auto texture = std::make_shared<Texture>();
+    if (!texture->loadFromMemory(data, size, linear))
+    {
+        Logger::warning("Failed to decode embedded glTF texture: " + name);
+        return nullptr;
+    }
+    return texture;
+}
+
 /// @brief Loads all textures from a glTF model with correct sRGB/linear format.
+///        An image that cannot be used gets the default texture, so the rest of
+///        the model still loads.
 static void loadTextures(const tinygltf::Model& gltfModel,
                           const std::string& gltfDir,
                           ResourceManager& resourceManager,
                           Model& outModel,
-                          const std::set<int>& srgbImageIndices)
+                          const std::set<int>& srgbImageIndices,
+                          const GltfLoadLimits& limits)
 {
+    ImageBudget budget(limits.maxTotalImageBytes);
+    std::set<std::string> countedFiles;
     for (size_t imgIdx = 0; imgIdx < gltfModel.images.size(); imgIdx++)
     {
         const auto& image = gltfModel.images[imgIdx];
-        bool linear = (srgbImageIndices.find(static_cast<int>(imgIdx)) == srgbImageIndices.end());
+        const bool linear = srgbImageIndices.count(static_cast<int>(imgIdx)) == 0;
 
-        if (!image.uri.empty() && image.bufferView < 0)
+        std::shared_ptr<Texture> texture;
+        if (image.bufferView >= 0)
         {
-            // External image file — load via ResourceManager (cached).
-            // Phase 10.9 Slice 5 D5: if resolveUri rejected the path
-            // (returns empty), substitute the default texture explicitly
-            // instead of passing "" through to loadTexture (which would
-            // also default but log a redundant "Failed to load texture: "
-            // warning with no path information).
-            std::string fullPath = resolveUri(gltfDir, image.uri);
-            if (fullPath.empty())
+            size_t size = 0;
+            if (const unsigned char* data = embeddedImageData(gltfModel, image, size))
             {
-                outModel.m_textures.push_back(resourceManager.getDefaultTexture());
-            }
-            else
-            {
-                // resolveUri decided the sandbox question on the canonical
-                // path. Load by the lexical join instead, so a model under a
-                // linked folder keys its textures below the asset root and a
-                // saved scene keeps them (3D_E-0874).
-                const std::string lexicalPath =
-                    (std::filesystem::path(gltfDir) / image.uri).lexically_normal().string();
-                auto texture = resourceManager.loadTexture(lexicalPath, linear);
-                outModel.m_textures.push_back(texture);
+                texture = decodeImage(data, size, linear, image.name, budget);
             }
         }
-        else if (image.bufferView >= 0)
+        else if (!image.uri.empty())
         {
-            // Embedded in GLB buffer — decode from memory
-            if (static_cast<size_t>(image.bufferView) >= gltfModel.bufferViews.size())
-            {
-                Logger::warning("glTF: invalid bufferView for embedded image: " + image.name);
-                outModel.m_textures.push_back(resourceManager.getDefaultTexture());
-                continue;
-            }
-            const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(image.bufferView)];
-            if (bufferView.buffer < 0
-                || static_cast<size_t>(bufferView.buffer) >= gltfModel.buffers.size())
-            {
-                Logger::warning("glTF: invalid buffer for embedded image: " + image.name);
-                outModel.m_textures.push_back(resourceManager.getDefaultTexture());
-                continue;
-            }
-            const auto& buffer = gltfModel.buffers[static_cast<size_t>(bufferView.buffer)];
-            // Both operands are size_t straight from the file, so the sum can
-            // wrap: byteOffset = 2^64-8 with byteLength = 16 sums to 8 and
-            // passes, after which data() + byteOffset is a wild pointer.
-            // Compare without adding.
-            if (bufferView.byteOffset > buffer.data.size() ||
-                bufferView.byteLength > buffer.data.size() - bufferView.byteOffset)
-            {
-                Logger::warning("glTF: buffer data out of range for embedded image: " + image.name);
-                outModel.m_textures.push_back(resourceManager.getDefaultTexture());
-                continue;
-            }
-            const unsigned char* data = buffer.data.data() + bufferView.byteOffset;
-            size_t dataSize = bufferView.byteLength;
-
-            auto texture = std::make_shared<Texture>();
-            if (texture->loadFromMemory(data, dataSize, linear))
-            {
-                outModel.m_textures.push_back(texture);
-            }
-            else
-            {
-                Logger::warning("Failed to decode embedded glTF texture: " + image.name);
-                outModel.m_textures.push_back(resourceManager.getDefaultTexture());
-            }
+            texture = loadImageFile(image, gltfDir, linear, resourceManager, budget,
+                                    countedFiles);
         }
         else if (!image.image.empty())
         {
-            // Pre-decoded raw pixel data (tinygltf already decoded it)
-            auto texture = std::make_shared<Texture>();
-            if (texture->loadFromMemory(image.image.data(),
-                                         image.width, image.height, image.component, linear))
-            {
-                outModel.m_textures.push_back(texture);
-            }
-            else
-            {
-                Logger::warning("Failed to load raw glTF texture: " + image.name);
-                outModel.m_textures.push_back(resourceManager.getDefaultTexture());
-            }
+            // A data URI: the loader's image callback kept its bytes.
+            texture = decodeImage(image.image.data(), image.image.size(), linear, image.name,
+                                  budget);
         }
         else
         {
             Logger::warning("glTF image has no data: " + image.name);
-            outModel.m_textures.push_back(resourceManager.getDefaultTexture());
         }
+        outModel.m_textures.push_back(texture ? texture : resourceManager.getDefaultTexture());
     }
 }
 
@@ -1784,31 +1858,15 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
     tinygltf::Model gltfModel;
     tinygltf::TinyGLTF loader;
 
-    // Provide stb_image callback for embedded/external images (we disabled tinygltf's
-    // built-in stb_image to avoid duplicate symbol conflicts with our stb_image_impl.cpp).
+    // tinygltf calls this only for an image written into the JSON as a data
+    // URI. Keep the bytes as they are: loadTextures decodes every image, so one
+    // that cannot be read costs its texture and not the model.
     loader.SetImageLoader(
-        [](tinygltf::Image* image, const int /*imageIdx*/, std::string* err,
+        [](tinygltf::Image* image, const int /*imageIdx*/, std::string* /*err*/,
            std::string* /*warn*/, int /*reqWidth*/, int /*reqHeight*/,
            const unsigned char* bytes, int size, void* /*userData*/) -> bool
         {
-            int w = 0, h = 0, comp = 0;
-            unsigned char* data = stbi_load_from_memory(
-                bytes, size, &w, &h, &comp, 4);  // Force RGBA
-            if (!data)
-            {
-                if (err)
-                {
-                    *err = "stb_image: failed to decode image";
-                }
-                return false;
-            }
-            image->width = w;
-            image->height = h;
-            image->component = 4;
-            image->bits = 8;
-            image->pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE;
-            image->image.assign(data, data + static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
-            stbi_image_free(data);
+            image->image.assign(bytes, bytes + size);
             return true;
         },
         nullptr);
@@ -1982,7 +2040,7 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
     std::set<int> srgbImages = determineSrgbImages(gltfModel);
 
     // Load in dependency order: textures → materials → meshes → skins → animations → nodes
-    loadTextures(gltfModel, gltfDir, resourceManager, *model, srgbImages);
+    loadTextures(gltfModel, gltfDir, resourceManager, *model, srgbImages, limits);
     loadMaterials(gltfModel, *model);
     bool overBudget = false;
     auto meshRanges = loadMeshes(gltfModel, *model, limits, overBudget);

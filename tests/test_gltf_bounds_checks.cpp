@@ -19,6 +19,9 @@
 #include "resource/model.h"
 #include "resource/resource_manager.h"
 
+#include <stb_image_write.h>
+
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -563,6 +566,108 @@ TEST_F(GltfIndexRangeTest, MalformedSparseMorphDataIsIgnored)
         const MorphTargetData& morphs = model->m_primitives[0].morphTargets;
         ASSERT_EQ(morphs.targets.size(), 1u) << sparse;
         EXPECT_TRUE(morphs.targets[0].positionDeltas.empty()) << sparse;
+    }
+}
+
+// -- Images. Buffer 1 is a 4 x 4 RGBA PNG (75 bytes), and buffer view 2 is the
+// part of it that an image names.
+
+static const char* const kPngBase64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR42mM4oaHx"
+    "HxkzkC4AAGw4IXGxLAXgAAAAAElFTkSuQmCC";
+
+static std::string gltfWithImages(const std::string& images, const std::string& imageView)
+{
+    return R"({
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": 44, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIAAAA="},
+                    {"byteLength": 75, "uri": "data:application/octet-stream;base64,)" + std::string(kPngBase64) + R"("}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                        {"buffer": 0, "byteOffset": 36, "byteLength": 6},
+                        )" + imageView + R"(],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 3},
+                      {"bufferView": 1, "componentType": 5123, "type": "SCALAR", "count": 3}],
+        "images": [)" + images + R"(],
+        "textures": [{"source": 0}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
+        "nodes": [{"mesh": 0}],
+        "scenes": [{"nodes": [0]}],
+        "scene": 0
+    })";
+}
+
+static const char* const kWholePng = R"({"buffer": 1, "byteLength": 75})";
+static const char* const kEmbedded = R"({"bufferView": 2, "mimeType": "image/png"})";
+
+// 3D_E-1600.
+TEST_F(GltfIndexRangeTest, EmbeddedImageOutsideItsBufferGetsTheDefaultTexture_1600)
+{
+    const char* const kBadViews[] = {
+        R"({"buffer": 1, "byteOffset": 75, "byteLength": 16})",
+        R"({"buffer": 1, "byteOffset": 8, "byteLength": 75})",
+        R"({"buffer": 1, "byteOffset": 1073741824, "byteLength": 16})",
+        R"({"buffer": 1, "byteOffset": 18446744073709551608, "byteLength": 16})",
+        R"({"buffer": 9, "byteLength": 16})",
+    };
+    for (const char* view : kBadViews)
+    {
+        std::ofstream{m_path} << gltfWithImages(kEmbedded, view);
+        ResourceManager rm;
+        const auto model = GltfLoader::load(m_path.string(), rm);
+        ASSERT_NE(model, nullptr) << view;
+        ASSERT_EQ(model->m_textures.size(), 1u) << view;
+        EXPECT_EQ(model->m_textures[0], rm.getDefaultTexture()) << view;
+        EXPECT_EQ(model->getMeshCount(), 1u) << view;
+    }
+}
+
+TEST_F(GltfIndexRangeTest, ModelWithOneUnreadableImageLoadsTheRest_1600)
+{
+    const std::string corrupt = R"({"uri": "data:image/png;base64,AAAAAAAAAAAAAAAA"}, )";
+    const std::string inJson =
+        R"(, {"uri": "data:image/png;base64,)" + std::string(kPngBase64) + R"("})";
+    std::ofstream{m_path} << gltfWithImages(corrupt + kEmbedded + inJson, kWholePng);
+    ResourceManager rm;
+    const auto warningsBefore = Testing::countWarningsContaining("glTF");
+    const auto model = GltfLoader::load(m_path.string(), rm);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(Testing::countWarningsContaining("glTF"), warningsBefore + 1);
+    ASSERT_EQ(model->m_textures.size(), 3u);
+    EXPECT_EQ(model->m_textures[0], rm.getDefaultTexture());
+    for (const std::size_t i : {1u, 2u})
+    {
+        EXPECT_NE(model->m_textures[i], rm.getDefaultTexture()) << i;
+        EXPECT_EQ(model->m_textures[i]->getWidth(), 4) << i;
+    }
+}
+
+TEST_F(GltfIndexRangeTest, ImagesPastTheBudgetGetTheDefaultTexture_1600)
+{
+    // One of each kind: a file beside the model, in the buffer, in the JSON.
+    const fs::path png = fs::path(m_path).replace_extension(".png");
+    const std::string beside = R"({"uri": ")" + png.filename().string() + R"("}, )";
+    const std::string inJson =
+        R"(, {"uri": "data:image/png;base64,)" + std::string(kPngBase64) + R"("})";
+    std::ofstream{m_path} << gltfWithImages(beside + kEmbedded + inJson, kWholePng);
+    const std::array<unsigned char, 4 * 4 * 4> pixels{};
+    ASSERT_NE(stbi_write_png(png.string().c_str(), 4, 4, 4, pixels.data(), 16), 0);
+    const Testing::ScopedTempFiles cleanup({png.string()});
+
+    // Each image is 4 x 4 x 4 = 64 bytes.
+    for (const std::size_t fits : {0u, 1u, 2u, 3u})
+    {
+        ResourceManager rm;
+        GltfLoadLimits limits;
+        limits.maxTotalImageBytes = 64 * fits + 63;
+        const auto model = GltfLoader::load(m_path.string(), rm, limits);
+        ASSERT_NE(model, nullptr) << fits;
+        ASSERT_EQ(model->m_textures.size(), 3u) << fits;
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            EXPECT_EQ(model->m_textures[i] == rm.getDefaultTexture(), i >= fits)
+                << "room for " << fits << ", image " << i;
+        }
     }
 }
 

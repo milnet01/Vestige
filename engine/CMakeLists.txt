@@ -461,7 +461,7 @@ target_include_directories(vestige_engine
         ${CMAKE_SOURCE_DIR}/external/stb
         ${CMAKE_SOURCE_DIR}/external/dr_libs
         ${tinyexr_SOURCE_DIR}
-        ${tinygltf_SOURCE_DIR}
+        ${tinygltf_INCLUDE_DIRS}
     PRIVATE
         ${freetype_SOURCE_DIR}/include
 )

@@ -26,6 +26,9 @@ struct GltfLoadLimits
     /// Vertices times morph targets, across all primitives. A mesh that would
     /// pass it loads without its morph targets.
     std::size_t maxTotalMorphDeltas = std::size_t{8} * 1024 * 1024;
+    /// Decoded image bytes, across all images. An image that would pass it
+    /// gets the default texture.
+    std::size_t maxTotalImageBytes = std::size_t{4} * 1024 * 1024 * 1024;
 };
 
 /// @brief Loads glTF 2.0 files into Model objects.
