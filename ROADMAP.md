@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1764 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1767 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -21201,12 +21201,13 @@ until every batch is done.
   Priority: 3 — first-run failure with no cause.
   Lanes: core.
 
-- 📋 [3D_E-1566] **Dragging the gizmo keeps the object orientation.**
+- ✅ [3D_E-1566] **Dragging the gizmo keeps the object orientation.**
   Where: engine/editor/editor.cpp near 2286.
   What: angles are read in the opposite order to how they are applied; (10,20,30) is off 13.4 deg on frame one. Mirrors are also lost.
   Fix: decompose with EntityActions::localTransformUnderGroup(local, vec3(0), ...).
   Done when: a translate-only drag of a (30,40,0) and a mirrored object leaves rotation and scale unchanged.
   Review ref: 17-1.
+  Done (2026-12-28): fixed in f8f6e6c7.
   **Layman:** Moving a tilted object also turns it, more the longer you drag.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21243,7 +21244,7 @@ until every batch is done.
   Priority: 3 — promised in the spec.
   Lanes: editor.
 
-- 📋 [3D_E-1569] **Paste Transform can be undone on imported models. Align and Distribute move imported models. A duplicated imported model is offset like any other.**
+- ✅ [3D_E-1569] **Paste Transform can be undone on imported models. Align and Distribute move imported models. A duplicated imported model is offset like any other.**
   Part 1. Paste Transform can be undone on imported models.
   Where: engine/editor/editor.cpp near 63.
   What: the paste bypasses history and destroys the matrix.
@@ -21260,6 +21261,7 @@ until every batch is done.
   Fix: offset the override matrix when present.
   Done when: the copy differs by 0.5 on X.
   Review ref: 17-6, 17-7, 17-8.
+  Done (2026-12-28): fixed in ae609dcc.
   **Layman:** Pasting a transform on an imported model cannot be undone, and Undo reverts something else. Align does nothing to imported models but says it worked. Duplicating an imported model seems to do nothing.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21456,12 +21458,13 @@ until every batch is done.
   Priority: 4 — no UI sets them.
   Lanes: physics, 2d.
 
-- 📋 [3D_E-1584] **Adding a component can be undone and marks the scene unsaved.**
+- ✅ [3D_E-1584] **Adding a component can be undone and marks the scene unsaved.**
   Where: engine/editor/panels/inspector_panel.cpp Add Component.
   What: no history entry, no dirty mark, and no Remove Component.
   Fix: an add-component command whose undo removes it.
   Done when: adding marks dirty and Ctrl+Z removes the component.
   Review ref: 16-3.
+  Done (2026-12-28): fixed in b151c624.
   **Layman:** An added component is lost on quit with no warning.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21548,12 +21551,17 @@ until every batch is done.
   Priority: 3 — every selection change.
   Lanes: editor.
 
-- 📋 [3D_E-1590] **A choice made by keyboard or gamepad can be undone.**
+- 🚫 [3D_E-1590] **A choice made by keyboard or gamepad can be undone.**
   Where: engine/editor/panels/inspector_panel.cpp Expression, Clip, Root joint.
   What: the release frame is never seen.
   Fix: commit on the pick.
   Done when: a keyboard pick records one undo step.
   Review ref: 16-15.
+  Dropped (2026-12-28): not a fault. In a panel test on the old code,
+  picks by mouse, Enter and Space were each recorded as an undo step for
+  Expression, Clip and Root joint; the gamepad button too for Clip and
+  Root joint. Expression by gamepad was not checked; it uses the same
+  tracking code.
   **Layman:** Picks made with the keyboard cannot be undone and do not count as changes.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21663,7 +21671,7 @@ until every batch is done.
   Priority: 3 — files outside the allowed folders.
   Lanes: editor.
 
-- 📋 [3D_E-1596] **Generating and loading terrain data can be undone. Bank blending and creating a density map can be undone and mark the scene unsaved.**
+- ✅ [3D_E-1596] **Generating and loading terrain data can be undone. Bank blending and creating a density map can be undone and mark the scene unsaved.**
   Part 1. Generating and loading terrain data can be undone.
   Where: engine/editor/panels/terrain_panel.cpp.
   What: three whole-terrain overwrites bypass history.
@@ -21675,6 +21683,7 @@ until every batch is done.
   Fix: record commands.
   Done when: both mark dirty and undo.
   Review ref: 18-12, 18-14.
+  Done (2026-12-28): fixed in 94248c48.
   **Layman:** Generate or Load overwrites painted terrain with no undo or warning. Bank blend changes are lost or cannot be undone.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22753,12 +22762,13 @@ until every batch is done.
   Priority: 3 — promised and missing.
   Lanes: editor.
 
-- 📋 [3D_E-1671] **Changing fog marks the scene as unsaved.**
+- ✅ [3D_E-1671] **Changing fog marks the scene as unsaved.**
   Where: engine/editor/panels/fog_panel.cpp; editor.cpp.
   What: No fog edit marks the scene dirty, so no prompt or autosave.
   Fix: Return "edited" from draw and mark dirty, or use undo commands.
   Done when: A fog edit makes isDirty true.
   Review ref: 19-1.
+  Done (2026-12-28): fixed in 7b63c8ae.
   **Layman:** Fog changes are lost on quit with no question asked.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24511,7 +24521,7 @@ until every batch is done.
   Priority: 3 — a baked echo ignores ordinary solid walls.
   Lanes: audio, physics.
 
-- 📋 [3D_E-1761] **Moving objects carry on after the pause menu closes.**
+- ✅ [3D_E-1761] **Moving objects carry on after the pause menu closes.**
   Where: engine/physics/rigid_body.cpp syncTransform.
   What: a game pause (PhysicsWorld::isPaused) takes the Edit-mode branch, and
   holdBodyAt clears the speed. A probe on 2026-12-27 read (4.88, -4.84) before a
@@ -24519,17 +24529,19 @@ until every batch is done.
   Fix: only isPausedForEditing() lets the author's transform win.
   Done when: a test pauses and resumes a moving body and its speed is unchanged,
   and an Edit-mode move still sticks.
+  Done (2026-12-28): fixed in 96970679.
   **Layman:** Pausing the game stops falling or rolling objects dead.
   Kind: fix.
   Source: physics-lane-2026-12-27.
   Priority: 2 — seen by any player who pauses while something moves.
   Lanes: physics.
 
-- 📋 [3D_E-1762] **A fixed object with its own collider does not also keep a plain box.**
+- ✅ [3D_E-1762] **A fixed object with its own collider does not also keep a plain box.**
   Where: engine/scene/scene.cpp collectCollidersRecursive.
   What: only moving bodies are left out, so an object with a static RigidBody
   also gives its bounding box. Found by reading; not run.
   Done when: a test walks and casts a ray through an arch with a mesh collider.
+  Done (2026-12-28): fixed in 3c692b2d.
   **Layman:** You may be unable to walk through an arch even when it has an exact collision shape.
   Kind: fix.
   Source: physics-lane-2026-12-27.
@@ -24554,6 +24566,42 @@ until every batch is done.
   Source: physics-lane-2026-12-27.
   Priority: 4 — test tooling; the ragdoll tests fail there until it is done.
   Lanes: tests.
+
+- 📋 [3D_E-1765] **The default walking mode goes through an arch that has its own collider.**
+  Where: engine/core/first_person_controller.cpp applyCollision;
+  Scene::collectColliders without tags.
+  What: that walker knows boxes only, so a mesh collider's opening is closed to
+  it. 3D_E-1762 fixed the physics walker, rays and moving objects.
+  Fix: decide between making the physics walker the default and letting this one
+  ask the physics world.
+  Done when: a test walks through an arch in the default mode.
+  **Layman:** In the normal walking mode you still bump into an invisible box in the opening of an arch.
+  Kind: fix.
+  Source: undo-lane-2026-12-28.
+  Priority: 3 — arches and doorways are the main use; press P works around it.
+  Lanes: physics, scene.
+
+- 📋 [3D_E-1766] **The Sprite and Tilemap panels and the last Inspector sections record their edits.**
+  What: no undo step and no unsaved mark, found by reading on 2026-12-28:
+  Sprite panel "Assign atlas" and "Use selected frame"; the whole Tilemap panel;
+  the Inspector's IK and Animation State Machine sections and "Active Camera".
+  Done when: a test makes each edit, sees the scene unsaved and undoes it.
+  **Layman:** Some edits still cannot be undone and are lost on quit with no warning.
+  Kind: fix.
+  Source: undo-lane-2026-12-28.
+  Priority: 3 — loses work silently, 2D scenes and a few sections only.
+  Lanes: editor.
+
+- 📋 [3D_E-1767] **The fog sun glow is saved with the scene.**
+  Where: engine/editor/scene_fog_settings.cpp, FogSceneSettings.
+  What: the sun inscatter switch and its colour, exponent and start distance are
+  not in the scene file.
+  Done when: a test saves and loads them, and an old scene keeps today's look.
+  **Layman:** The sun glow set in the Fog panel is gone when the scene is opened again.
+  Kind: fix.
+  Source: undo-lane-2026-12-28.
+  Priority: 3 — an authored setting is lost on reload.
+  Lanes: editor, renderer.
 
 ## 0.3.0 — An editor a builder can use
 

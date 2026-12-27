@@ -26,6 +26,27 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-28 Fixed — undo in the editor, pausing, arches
+
+- **Fixed**: moving objects keep their speed through the pause menu. They
+  stopped dead before (3D_E-1761).
+- **Fixed, lost work**: generating or loading terrain, blending a water bank
+  and creating a density map can be undone, and mark the scene as unsaved
+  (3D_E-1596).
+- **Fixed, lost work**: fog changes mark the scene as unsaved, and each one can
+  be undone (3D_E-1671).
+- **Fixed, lost work**: adding a component marks the scene as unsaved and can
+  be undone (3D_E-1584).
+- **Fixed**: moving or scaling a tilted object no longer turns it (3D_E-1566).
+- **Fixed**: Paste Transform, Align, Distribute and Duplicate work on imported
+  models, and a pasted transform can be undone (3D_E-1569).
+- **Changed**: a fixed object with its own collider no longer has a plain box
+  around it as well, so objects and the physics walking mode (P) pass through
+  an arch. The default walking mode still stops at the box. Check large walls
+  whose collider was left at its small starting size (3D_E-1762).
+- **Changed**: the editor forgets the oldest undo steps when terrain and
+  density steps together hold more than 256 MB (3D_E-1596).
+
 ### 2026-12-27 Fixed — colliders follow their objects
 
 - **Fixed**: deleting a physics object in the editor no longer leaves an
