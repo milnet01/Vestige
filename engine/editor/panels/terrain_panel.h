@@ -54,7 +54,7 @@ public:
 
 private:
     void drawSculptSection(TerrainBrush& brush);
-    void drawPaintSection(TerrainBrush& brush, Terrain& terrain);
+    void drawPaintSection(TerrainBrush& brush, Terrain& terrain, CommandHistory& history);
     void drawSettingsSection(Terrain& terrain);
     void drawImportExportSection(Terrain& terrain, CommandHistory& history);
     void reportQuickResult(bool ok, const char* doneVerb, const std::filesystem::path& path);

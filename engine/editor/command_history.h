@@ -27,7 +27,8 @@ public:
 
     /// @brief Executes a command and pushes it onto the stack.
     /// Discards any redo branch (commands after the current index).
-    /// Trims the oldest commands if the stack exceeds MAX_COMMANDS.
+    /// Trims the oldest commands if the stack exceeds MAX_COMMANDS or, the
+    /// newest command apart, MAX_BYTES.
     void execute(std::unique_ptr<EditorCommand> cmd);
 
     /// @brief Undoes the last executed command.
@@ -72,7 +73,14 @@ public:
     /// @brief Maximum number of commands kept in history.
     static constexpr size_t MAX_COMMANDS = 200;
 
+    /// @brief Most memory the kept commands may hold (EditorCommand::getMemoryBytes).
+    ///        The newest is kept whatever its size: an edit can always be undone.
+    static constexpr size_t MAX_BYTES = 256u * 1024u * 1024u;
+
 private:
+    /// @brief How many of the oldest commands the two limits no longer allow.
+    size_t countOverLimits() const;
+
     std::vector<std::unique_ptr<EditorCommand>> m_commands;
     int m_currentIndex = -1;
     int m_version = 0;

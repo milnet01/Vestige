@@ -54,7 +54,7 @@ void TerrainPanel::draw(TerrainBrush& brush, Terrain& terrain, CommandHistory& h
         }
         if (ImGui::BeginTabItem("Paint"))
         {
-            drawPaintSection(brush, terrain);
+            drawPaintSection(brush, terrain, history);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Settings"))
@@ -120,7 +120,7 @@ void TerrainPanel::drawSculptSection(TerrainBrush& brush)
                        "Alt+LMB to orbit camera instead.");
 }
 
-void TerrainPanel::drawPaintSection(TerrainBrush& brush, Terrain& terrain)
+void TerrainPanel::drawPaintSection(TerrainBrush& brush, Terrain& terrain, CommandHistory& history)
 {
     // Enable/disable brush
     bool active = brush.isActive();
@@ -203,7 +203,11 @@ void TerrainPanel::drawPaintSection(TerrainBrush& brush, Terrain& terrain)
         cfg.slopeRockStart = m_slopeRockStart;
         cfg.noiseScale = m_noiseScale;
         cfg.noiseAmplitude = m_noiseAmplitude;
-        terrain.generateAutoTexture(cfg);
+        recordSplatEdit(terrain, history, "Generate auto-texture", [&terrain, &cfg]()
+        {
+            terrain.generateAutoTexture(cfg);
+            return true;
+        });
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
@@ -315,7 +319,9 @@ void TerrainPanel::drawImportExportSection(Terrain& terrain, CommandHistory& his
     ImGui::SameLine();
     if (ImGui::Button("Load Heightmap (.r32)"))
     {
-        reportQuickResult(terrain.loadHeightmap(heightPath), "Loaded", heightPath);
+        const bool isLoaded = recordHeightEdit(terrain, history, "Load heightmap", [&]()
+            { return terrain.loadHeightmap(heightPath); });
+        reportQuickResult(isLoaded, "Loaded", heightPath);
     }
 
     if (ImGui::Button("Save Splatmap (.splat)"))
@@ -325,7 +331,9 @@ void TerrainPanel::drawImportExportSection(Terrain& terrain, CommandHistory& his
     ImGui::SameLine();
     if (ImGui::Button("Load Splatmap (.splat)"))
     {
-        reportQuickResult(terrain.loadSplatmap(splatPath), "Loaded", splatPath);
+        const bool isLoaded = recordSplatEdit(terrain, history, "Load splatmap", [&]()
+            { return terrain.loadSplatmap(splatPath); });
+        reportQuickResult(isLoaded, "Loaded", splatPath);
     }
 
     if (!m_quickStatus.empty())

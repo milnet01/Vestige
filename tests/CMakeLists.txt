@@ -182,6 +182,7 @@ add_executable(vestige_tests
     test_inspector_transform_undo.cpp
     test_hierarchy_delete_key.cpp
     test_terrain_panel_tabs.cpp
+    test_terrain_edit_undo.cpp
     test_history_panel_scroll.cpp
     test_script_editor_shortcuts.cpp
     test_script_editor_warn_once.cpp

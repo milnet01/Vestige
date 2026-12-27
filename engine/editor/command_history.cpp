@@ -9,6 +9,23 @@
 namespace Vestige
 {
 
+size_t CommandHistory::countOverLimits() const
+{
+    // From the newest back, for as long as the commands fit.
+    size_t kept = 0;
+    size_t bytes = 0;
+    while (kept < m_commands.size() && kept < MAX_COMMANDS)
+    {
+        bytes += m_commands[m_commands.size() - 1 - kept]->getMemoryBytes();
+        if (bytes > MAX_BYTES && kept > 0)
+        {
+            break;
+        }
+        ++kept;
+    }
+    return m_commands.size() - kept;
+}
+
 void CommandHistory::execute(std::unique_ptr<EditorCommand> cmd)
 {
     if (!cmd)
@@ -37,10 +54,9 @@ void CommandHistory::execute(std::unique_ptr<EditorCommand> cmd)
     m_currentIndex = static_cast<int>(m_commands.size()) - 1;
     ++m_version;
 
-    // Trim oldest commands if we exceed the limit
-    if (m_commands.size() > MAX_COMMANDS)
+    // Trim oldest commands if we exceed a limit
+    if (const size_t trimCount = countOverLimits(); trimCount > 0)
     {
-        size_t trimCount = m_commands.size() - MAX_COMMANDS;
         m_commands.erase(m_commands.begin(),
                          m_commands.begin() + static_cast<ptrdiff_t>(trimCount));
         m_currentIndex -= static_cast<int>(trimCount);

@@ -6,7 +6,9 @@
 #include "editor/panels/environment_panel.h"
 #include "editor/command_history.h"
 #include "editor/commands/clear_foliage_command.h"
+#include "editor/commands/component_property_command.h"
 #include "editor/commands/density_paint_command.h"
+#include "editor/commands/terrain_sculpt_command.h"
 #include "core/logger.h"
 #include "environment/foliage_manager.h"
 #include "utils/atomic_write.h"
@@ -267,8 +269,11 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
             if (ImGui::Button("Create Density Map"))
             {
                 // Default: covers 256x256m centered at origin, 1 texel/m
-                densityMap.initialize(-128.0f, -128.0f, 256.0f, 256.0f, 1.0f);
-                brushTool.densityMap = &densityMap;
+                DensityMap created;
+                created.initialize(-128.0f, -128.0f, 256.0f, 256.0f, 1.0f);
+                history.execute(std::make_unique<ComponentPropertyCommand<DensityMap>>(
+                    densityMap, std::move(created), "Create density map",
+                    [&densityMap](const DensityMap& map) { densityMap = map; }));
             }
             ImGui::TextDisabled("No density map. Create one to start painting.");
         }
@@ -343,8 +348,12 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
 
             if (ImGui::Button("Apply Bank Blend"))
             {
-                terrain->applyBankBlend(m_bankWaterCenter, m_bankWaterHalfExtent,
-                                        m_bankBlendConfig);
+                recordSplatEdit(*terrain, history, "Blend water bank", [this, terrain]()
+                {
+                    terrain->applyBankBlend(m_bankWaterCenter, m_bankWaterHalfExtent,
+                                            m_bankBlendConfig);
+                    return true;
+                });
             }
             ImGui::SameLine();
             ImGui::TextDisabled("(?)");

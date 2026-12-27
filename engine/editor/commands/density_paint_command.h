@@ -6,9 +6,9 @@
 #pragma once
 
 #include "editor/commands/editor_command.h"
+#include "editor/commands/texel_rect.h"
 #include "environment/density_map.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -38,37 +38,9 @@ public:
             return;  // the map was re-initialised during the stroke
         }
 
-        int maxX = -1;
-        int maxZ = -1;
-        m_minX = m_mapWidth;
-        m_minZ = m_mapHeight;
-        for (int z = 0; z < m_mapHeight; ++z)
-        {
-            for (int x = 0; x < m_mapWidth; ++x)
-            {
-                if (before[indexOf(x, z)] != after[indexOf(x, z)])
-                {
-                    m_minX = std::min(m_minX, x);
-                    maxX = std::max(maxX, x);
-                    m_minZ = std::min(m_minZ, z);
-                    maxZ = z;
-                }
-            }
-        }
-        if (maxX < 0)
-        {
-            return;  // nothing changed
-        }
-
-        m_rectWidth = maxX - m_minX + 1;
-        for (int z = m_minZ; z <= maxZ; ++z)
-        {
-            const auto first = static_cast<std::ptrdiff_t>(indexOf(m_minX, z));
-            m_before.insert(m_before.end(), before.begin() + first,
-                            before.begin() + first + m_rectWidth);
-            m_after.insert(m_after.end(), after.begin() + first,
-                           after.begin() + first + m_rectWidth);
-        }
+        m_rect = changedRect(before, after, m_mapWidth);
+        m_before = copyRect(before, m_mapWidth, m_rect);
+        m_after = copyRect(after, m_mapWidth, m_rect);
     }
 
     /// Re-applies the stroke. The first call (CommandHistory::execute) writes
@@ -79,15 +51,12 @@ public:
 
     std::string getDescription() const override { return "Paint density"; }
 
+    size_t getMemoryBytes() const override { return getStoredTexelCount() * sizeof(float); }
+
     /// @brief How many texels this command keeps, over both copies.
     size_t getStoredTexelCount() const { return m_before.size() + m_after.size(); }
 
 private:
-    size_t indexOf(int x, int z) const
-    {
-        return static_cast<size_t>(z) * static_cast<size_t>(m_mapWidth) + static_cast<size_t>(x);
-    }
-
     void apply(const std::vector<float>& texels)
     {
         if (m_map.getWidth() != m_mapWidth || m_map.getHeight() != m_mapHeight)
@@ -96,18 +65,16 @@ private:
         }
         for (size_t i = 0; i < texels.size(); ++i)
         {
-            const int column = static_cast<int>(i % static_cast<size_t>(m_rectWidth));
-            const int row = static_cast<int>(i / static_cast<size_t>(m_rectWidth));
-            m_map.setTexel(m_minX + column, m_minZ + row, texels[i]);
+            const int column = static_cast<int>(i % static_cast<size_t>(m_rect.width));
+            const int row = static_cast<int>(i / static_cast<size_t>(m_rect.width));
+            m_map.setTexel(m_rect.x + column, m_rect.z + row, texels[i]);
         }
     }
 
     DensityMap& m_map;
     int m_mapWidth;
     int m_mapHeight;
-    int m_minX = 0;       ///< The changed rectangle's first column.
-    int m_minZ = 0;       ///< The changed rectangle's first row.
-    int m_rectWidth = 0;  ///< The changed rectangle's width in texels.
+    TexelRect m_rect;              ///< What the stroke changed.
     std::vector<float> m_before;  ///< The rectangle before the stroke, row-major.
     std::vector<float> m_after;   ///< The rectangle after the stroke, row-major.
 };
