@@ -538,6 +538,13 @@ public:
     /// @return Entity ID, or 0 if background/empty.
     uint32_t pickEntityAt(int x, int y);
 
+    /// @brief Reads the depth of the frame just rendered at pixel (x, y):
+    ///        terrain, plants and locked objects count. Waits for the GPU, so
+    ///        call it for a click, not every frame.
+    /// @param x,y As for pickEntityAt().
+    /// @return 1 at the near plane; 0 where nothing was drawn.
+    float readSceneDepthAt(int x, int y);
+
     /// @brief Reads a rectangular region of the ID buffer and returns unique entity IDs.
     /// @param x0 Left pixel X.
     /// @param y0 Bottom pixel Y.

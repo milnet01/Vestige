@@ -17,8 +17,16 @@ namespace Vestige
 bool TerrainBrush::processInput(const Ray& mouseRay, bool mouseDown, float deltaTime,
                                 Terrain& terrain, CommandHistory& history)
 {
-    if (!m_enabled || !terrain.isInitialized())
+    if (!terrain.isInitialized())
     {
+        return false;
+    }
+    if (!m_enabled)
+    {
+        if (m_painting)
+        {
+            endStroke(terrain, history);  // Turned off mid-stroke: keep its undo entry.
+        }
         return false;
     }
 
@@ -49,7 +57,7 @@ bool TerrainBrush::processInput(const Ray& mouseRay, bool mouseDown, float delta
 
 bool TerrainBrush::getHitPoint(glm::vec3& outPoint, glm::vec3& outNormal) const
 {
-    if (!m_hasHit) return false;
+    if (!m_hasHit || !m_enabled) return false;
     outPoint = m_hitPoint;
     outNormal = m_hitNormal;
     return true;

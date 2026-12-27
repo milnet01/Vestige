@@ -148,6 +148,15 @@ Ray BrushTool::createRay(const Camera& camera, float screenX, float screenY,
     return ray;
 }
 
+glm::vec3 BrushTool::pointAtDepth(const Camera& camera, float screenX, float screenY,
+                                  float aspectRatio, float depth)
+{
+    const glm::mat4 viewProj = camera.getProjectionMatrix(aspectRatio) * camera.getViewMatrix();
+    const glm::vec4 point = glm::inverse(viewProj)
+        * glm::vec4(screenX * 2.0f - 1.0f, 1.0f - screenY * 2.0f, depth, 1.0f);
+    return glm::vec3(point) / point.w;
+}
+
 void BrushTool::beginStroke()
 {
     m_painting = true;

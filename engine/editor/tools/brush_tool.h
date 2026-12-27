@@ -86,6 +86,13 @@ public:
     static Ray createRay(const Camera& camera, float screenX, float screenY,
                          float aspectRatio);
 
+    /// @brief The world point a rendered pixel shows.
+    /// @param screenX,screenY,aspectRatio As for createRay().
+    /// @param depth The pixel's depth-buffer value: near is 1, and 0 means
+    ///        nothing was drawn there, which has no point.
+    static glm::vec3 pointAtDepth(const Camera& camera, float screenX, float screenY,
+                                  float aspectRatio, float depth);
+
     // --- Configuration ---
     Mode mode = Mode::FOLIAGE;
     float radius = 5.0f;           ///< Brush radius in meters.

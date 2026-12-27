@@ -1064,8 +1064,9 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
             ImVec2 viewportSize = ImGui::GetContentRegionAvail();
 
             // Store viewport bounds for click detection (used next frame in processViewportClick)
-            m_viewportMin = glm::vec2(contentMin.x, contentMin.y);
-            m_viewportMax = glm::vec2(contentMin.x + viewportSize.x, contentMin.y + viewportSize.y);
+            setViewportArea(glm::vec2(contentMin.x, contentMin.y),
+                            glm::vec2(contentMin.x + viewportSize.x, contentMin.y + viewportSize.y),
+                            ImGui::IsWindowHovered());
 
             if (viewportSize.x > 0 && viewportSize.y > 0 && renderer)
             {
@@ -1104,7 +1105,6 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
             }
 
             m_viewportFocused = ImGui::IsWindowFocused();
-            m_viewportHovered = ImGui::IsWindowHovered();
         }
         ImGui::End();
         ImGui::PopStyleVar();
@@ -2044,15 +2044,16 @@ const Entity* Editor::focusSelection(Scene* scene)
     return selected;
 }
 
-void Editor::processViewportClick(int fboWidth, int fboHeight)
+void Editor::processViewportClick(int fboWidth, int fboHeight, const Terrain* shownTerrain)
 {
     m_pickRequested = false;
 
-    if (!m_isInitialized || m_mode != EditorMode::EDIT)
+    if (ImGui::GetCurrentContext() == nullptr || m_mode != EditorMode::EDIT)
     {
         m_boxSelectActive = false;
         return;
     }
+    keepOneToolOn();
 
     ImGuiIO& io = ImGui::GetIO();
     float vpWidth = m_viewportMax.x - m_viewportMin.x;
@@ -2062,17 +2063,20 @@ void Editor::processViewportClick(int fboWidth, int fboHeight)
         return;
     }
 
-    // Helper: map screen pos to FBO pixel coords
-    auto screenToFbo = [&](float sx, float sy, int& outX, int& outY)
-    {
-        float u = (sx - m_viewportMin.x) / vpWidth;
-        float v = (sy - m_viewportMin.y) / vpHeight;
-        outX = std::clamp(static_cast<int>(u * static_cast<float>(fboWidth)), 0, fboWidth - 1);
-        outY = std::clamp(static_cast<int>((1.0f - v) * static_cast<float>(fboHeight)), 0, fboHeight - 1);
-    };
+    m_fboSize = glm::ivec2(std::max(fboWidth, 1), std::max(fboHeight, 1));
+
+    ViewportMouse::Input input;
+    input.isPressed = io.MouseClicked[0];
+    input.isDown = io.MouseDown[0];
+    input.isInViewport = isMouseInViewport();
+    input.isAltHeld = io.KeyAlt;
+    input.isOverGizmo = m_gizmoActive;
+    input.isGizmoDragged = m_gizmoActive && m_wasGizmoUsing;
+    input.isToolWaiting = isToolWaitingForClick(shownTerrain);
+    m_viewportMouse.update(input);
 
     // --- Start a drag on LMB press in viewport ---
-    if (io.MouseClicked[0] && m_viewportHovered && !io.KeyAlt && !m_gizmoActive)
+    if (m_viewportMouse.isPressedFor(ViewportMouse::Owner::SELECTION))
     {
         m_boxSelectActive = true;
         m_boxSelectStart = glm::vec2(io.MousePos.x, io.MousePos.y);
@@ -2106,14 +2110,20 @@ void Editor::processViewportClick(int fboWidth, int fboHeight)
         if (dx < 5.0f && dy < 5.0f)
         {
             // Small drag = point pick (same as before)
-            screenToFbo(m_boxSelectStart.x, m_boxSelectStart.y, m_pickX, m_pickY);
+            const glm::ivec2 pixel = screenToFbo(m_boxSelectStart);
+            m_pickX = pixel.x;
+            m_pickY = pixel.y;
             m_pickRequested = true;
         }
         else
         {
             // Large drag = box select
-            screenToFbo(m_boxSelectStart.x, m_boxSelectStart.y, m_boxPickX0, m_boxPickY0);
-            screenToFbo(m_boxSelectEnd.x, m_boxSelectEnd.y, m_boxPickX1, m_boxPickY1);
+            const glm::ivec2 from = screenToFbo(m_boxSelectStart);
+            const glm::ivec2 to = screenToFbo(m_boxSelectEnd);
+            m_boxPickX0 = from.x;
+            m_boxPickY0 = from.y;
+            m_boxPickX1 = to.x;
+            m_boxPickY1 = to.y;
             m_boxSelectPending = true;
         }
     }
@@ -2165,11 +2175,6 @@ void Editor::getViewportSize(int& outWidth, int& outHeight) const
 {
     outWidth = static_cast<int>(m_viewportMax.x - m_viewportMin.x);
     outHeight = static_cast<int>(m_viewportMax.y - m_viewportMin.y);
-}
-
-bool Editor::isGizmoActive() const
-{
-    return m_gizmoActive;
 }
 
 void Editor::drawGizmo(Camera* camera, Scene* scene)

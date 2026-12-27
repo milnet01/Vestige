@@ -4698,6 +4698,20 @@ uint32_t Renderer::pickEntityAt(int x, int y)
     return id;
 }
 
+float Renderer::readSceneDepthAt(int x, int y)
+{
+    float depth = 0.0f;
+    if (m_resolveDepthFbo)
+    {
+        x = std::clamp(x, 0, m_windowWidth - 1);
+        y = std::clamp(y, 0, m_windowHeight - 1);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_resolveDepthFbo->getId());
+        glReadPixels(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    }
+    return depth;
+}
+
 std::vector<uint32_t> Renderer::pickEntitiesInRect(int x0, int y0, int x1, int y1)
 {
     std::vector<uint32_t> result;

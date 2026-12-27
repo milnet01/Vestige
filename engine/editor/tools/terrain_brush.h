@@ -57,7 +57,8 @@ public:
     /// @brief Checks if the terrain brush is enabled.
     bool isActive() const { return m_enabled; }
 
-    /// @brief Sets whether the terrain brush is enabled.
+    /// @brief Sets whether the terrain brush is enabled. Turned off mid-stroke,
+    ///        the next processInput() ends the stroke, so keep calling it.
     void setEnabled(bool enabled) { m_enabled = enabled; }
 
     // --- Configuration ---

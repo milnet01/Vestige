@@ -52,6 +52,7 @@
 #include "editor/tools/stair_tool.h"
 #include "editor/tools/terrain_brush.h"
 #include "editor/tools/wall_tool.h"
+#include "editor/viewport_mouse.h"
 
 #include <imgui.h>
 #include <ImGuizmo.h>
@@ -81,6 +82,7 @@ class PerformanceProfiler;
 class Renderer;
 class ResourceManager;
 class Scene;
+struct SceneRenderData;
 class Terrain;
 
 /// @brief Editor/Play mode toggle.
@@ -169,13 +171,6 @@ public:
     /// @param outHeight Set to viewport height.
     void getViewportSize(int& outWidth, int& outHeight) const;
 
-    /// @brief Gets the viewport minimum screen position (top-left corner).
-    glm::vec2 getViewportMin() const { return m_viewportMin; }
-
-    /// @brief Returns true if the gizmo was hovered or used last frame.
-    /// Used to suppress viewport picks when interacting with the gizmo.
-    bool isGizmoActive() const;
-
     /// @brief Returns true if ImGui wants to capture mouse input.
     bool wantCaptureMouse() const;
 
@@ -187,9 +182,32 @@ public:
 
     /// @brief Checks for viewport clicks and computes FBO pick coordinates.
     /// Call after prepareFrame() and before rendering.
+    ///
+    /// Also keeps one tool on at a time and gives a new press its owner, so
+    /// call it before processTools(). While a tool waits for clicks, none selects.
     /// @param fboWidth Width of the render FBO in pixels.
     /// @param fboHeight Height of the render FBO in pixels.
-    void processViewportClick(int fboWidth, int fboHeight);
+    /// @param shownTerrain The terrain in the scene, or nullptr.
+    void processViewportClick(int fboWidth, int fboHeight, const Terrain* shownTerrain);
+
+    /// @brief Runs the active brush or placement tool for this frame. Call
+    ///        after the camera has moved.
+    /// @param scene The open scene; nullptr leaves the placement tools idle.
+    /// @param shownTerrain The terrain in the scene, or nullptr.
+    void processTools(const Camera& camera, Scene* scene, Terrain* shownTerrain, float deltaTime);
+
+    /// @brief True when a tool's click waits for this frame's picture.
+    bool isToolPickPending() const { return m_toolPick.isPending; }
+
+    /// @brief Finishes a door/window or ruler click with what the frame shows
+    ///        under it. Call after the scene is rendered. It waits for the GPU
+    ///        to read one pixel, once per click, as selecting does.
+    void resolveToolPick(Renderer& renderer, const SceneRenderData& renderData,
+                         const Camera& camera, Scene& scene);
+
+    /// @brief Tells the editor where the scene's picture is on screen.
+    /// @param isHovered The viewport window is the one under the mouse.
+    void setViewportArea(const glm::vec2& min, const glm::vec2& max, bool isHovered);
 
     /// @brief Returns true if a pick request is pending this frame.
     bool isPickRequested() const;
@@ -363,7 +381,40 @@ public:
     const UIRuntimePanel& getUIRuntimePanel() const { return m_uiRuntimePanel; }
 
 private:
+    /// The brushes and placement tools, of which one at most is on.
+    enum class EditorTool
+    {
+        NONE,
+        PLANT_BRUSH,
+        TERRAIN_BRUSH,
+        RULER,
+        WALL,
+        ROOM,
+        CUTOUT,
+        ROOF,
+        STAIR,
+        PATH
+    };
+
+    /// A click that needs the rendered frame to know what it hit.
+    struct ToolPick
+    {
+        bool isPending = false;
+        glm::ivec2 pixel{0};       ///< In the render target, y up.
+        bool hasGround = false;    ///< The ground under the cursor, for a click on the sky.
+        glm::vec3 ground{0.0f};
+    };
+
     static void setupTheme();
+    bool isToolOn(EditorTool tool) const;
+    void cancelTool(EditorTool tool);
+    /// @brief Turns off every tool but the one turned on last.
+    void keepOneToolOn();
+    bool isToolWaitingForClick(const Terrain* shownTerrain) const;
+    bool isMouseInViewport() const;
+    glm::ivec2 screenToFbo(const glm::vec2& screen) const;
+    void processPlacementTool(const Ray& ray, Scene& scene, ResourceManager& resources,
+                              const Terrain* shownTerrain);
     void drawGizmo(Camera* camera, Scene* scene);
     void drawGizmoOverlay();
 
@@ -474,6 +525,11 @@ private:
     // Viewport bounds (stored from drawPanels, used next frame for click detection)
     glm::vec2 m_viewportMin = glm::vec2(0.0f);
     glm::vec2 m_viewportMax = glm::vec2(0.0f);
+
+    ViewportMouse m_viewportMouse;
+    EditorTool m_activeTool = EditorTool::NONE;
+    ToolPick m_toolPick;
+    glm::ivec2 m_fboSize{1};  ///< Render target size, from processViewportClick().
 
     // Pick request state
     bool m_pickRequested = false;

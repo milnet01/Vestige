@@ -64,7 +64,6 @@
 #include "environment/grass_placement.h"
 #include "environment/environment_forces.h"
 #include "environment/foliage_manager.h"
-#include "environment/ground_query.h"
 #include "environment/scene_environment_reset.h"
 #include "environment/terrain.h"
 #include "environment/meadow_terrain.h"
@@ -1986,179 +1985,14 @@ void Engine::run()
         {
             // Viewport click processing (uses previous frame's viewport bounds)
             m_editor->processViewportClick(
-                m_renderer->getRenderWidth(), m_renderer->getRenderHeight());
+                m_renderer->getRenderWidth(), m_renderer->getRenderHeight(), shownTerrain());
 
             m_editor->updateEditorCamera(deltaTime);
             m_editor->applyEditorCamera(*m_camera);
 
-            // 3b. Process brush tool input for environment painting
-            BrushTool& brush = m_editor->getBrushTool();
-            if (brush.isActive() && !m_editor->isGizmoActive())
-            {
-                int vpW = 0, vpH = 0;
-                m_editor->getViewportSize(vpW, vpH);
-                if (vpW > 0 && vpH > 0)
-                {
-                    ImGuiIO& brushIo = ImGui::GetIO();
-                    float mouseX = (brushIo.MousePos.x - m_editor->getViewportMin().x)
-                                 / static_cast<float>(vpW);
-                    float mouseY = (brushIo.MousePos.y - m_editor->getViewportMin().y)
-                                 / static_cast<float>(vpH);
-                    float aspect = static_cast<float>(vpW) / static_cast<float>(vpH);
-
-                    Ray mouseRay = BrushTool::createRay(*m_camera, mouseX, mouseY, aspect);
-                    bool mouseDown = brushIo.MouseDown[0] && !brushIo.KeyAlt;
-                    brush.processInput(mouseRay, mouseDown, deltaTime,
-                                       *m_foliageManager, m_editor->getCommandHistory(),
-                                       shownTerrain());
-                }
-            }
-
-            // 3c. Process terrain brush input for sculpting/painting
-            TerrainBrush& terrainBrush = m_editor->getTerrainBrush();
-            if (terrainBrush.isActive() && !m_editor->isGizmoActive()
-                && m_terrainEnabled && m_terrain->isInitialized())
-            {
-                int vpW = 0, vpH = 0;
-                m_editor->getViewportSize(vpW, vpH);
-                if (vpW > 0 && vpH > 0)
-                {
-                    ImGuiIO& brushIo = ImGui::GetIO();
-                    float mouseX = (brushIo.MousePos.x - m_editor->getViewportMin().x)
-                                 / static_cast<float>(vpW);
-                    float mouseY = (brushIo.MousePos.y - m_editor->getViewportMin().y)
-                                 / static_cast<float>(vpH);
-                    float aspect = static_cast<float>(vpW) / static_cast<float>(vpH);
-
-                    Ray mouseRay = BrushTool::createRay(*m_camera, mouseX, mouseY, aspect);
-                    bool mouseDown = brushIo.MouseDown[0] && !brushIo.KeyAlt;
-                    terrainBrush.processInput(mouseRay, mouseDown, deltaTime,
-                                              *m_terrain, m_editor->getCommandHistory());
-                }
-            }
-
-            // 3d. Process architectural tool clicks (wall, room, roof, stair, path)
-            {
-                Scene* toolScene = m_sceneManager->getActiveScene();
-                int vpW = 0, vpH = 0;
-                m_editor->getViewportSize(vpW, vpH);
-                ImGuiIO& toolIo = ImGui::GetIO();
-                bool clicked = toolIo.MouseClicked[0] && !toolIo.KeyAlt
-                             && !m_editor->isGizmoActive();
-
-                if (vpW > 0 && vpH > 0 && toolScene)
-                {
-                    float mouseX = (toolIo.MousePos.x - m_editor->getViewportMin().x)
-                                 / static_cast<float>(vpW);
-                    float mouseY = (toolIo.MousePos.y - m_editor->getViewportMin().y)
-                                 / static_cast<float>(vpH);
-                    float aspect = static_cast<float>(vpW) / static_cast<float>(vpH);
-                    Ray mouseRay = BrushTool::createRay(*m_camera, mouseX, mouseY, aspect);
-
-                    GroundHit ground;
-                    const bool hasHit = groundUnderRay(mouseRay, shownTerrain(), ground);
-                    const glm::vec3& hitPoint = ground.point;
-
-                    // Ruler / measure tool (3D_E-0639).
-                    //
-                    // FIRST in the chain, and it CONSUMES the click. Both are
-                    // required by RulerTool's own contract: isActive() returns
-                    // true in MEASURED because a click in that state restarts
-                    // the measurement, and ruler_tool.h says outright that
-                    // "callers must not route those clicks to other tools".
-                    // Placed after any tool, a restart click would also drop a
-                    // wall segment or a room corner.
-                    RulerTool& rulerTool = m_editor->getRulerTool();
-                    if (rulerTool.isActive())
-                    {
-                        rulerTool.queueDebugDraw();
-                        if (clicked && hasHit)
-                        {
-                            rulerTool.processClick(hitPoint);
-                            clicked = false;
-                        }
-                    }
-
-                    // Wall tool
-                    WallTool& wallTool = m_editor->getWallTool();
-                    if (wallTool.isActive())
-                    {
-                        if (hasHit)
-                        {
-                            wallTool.queueDebugDraw(hitPoint);
-                        }
-                        if (clicked && hasHit)
-                        {
-                            wallTool.processClick(hitPoint, *toolScene,
-                                *m_resourceManager, m_editor->getCommandHistory());
-                        }
-                    }
-
-                    // Room tool (click mode)
-                    RoomTool& roomTool = m_editor->getRoomTool();
-                    if (roomTool.getState() == RoomTool::State::WAITING_CORNER && hasHit)
-                    {
-                        roomTool.queueDebugDraw(hitPoint);
-                    }
-                    if (roomTool.getState() == RoomTool::State::WAITING_CORNER
-                        && clicked && hasHit)
-                    {
-                        roomTool.processClick(hitPoint, *toolScene,
-                            *m_resourceManager, m_editor->getCommandHistory());
-                    }
-
-                    // Cutout tool (select wall by picking)
-                    CutoutTool& cutoutTool = m_editor->getCutoutTool();
-                    if (cutoutTool.getState() == CutoutTool::State::SELECT_WALL
-                        && clicked)
-                    {
-                        int pickX = static_cast<int>(mouseX * static_cast<float>(m_renderer->getRenderWidth()));
-                        int pickY = static_cast<int>((1.0f - mouseY) * static_cast<float>(m_renderer->getRenderHeight()));
-                        uint32_t entityId = m_renderer->pickEntityAt(pickX, pickY);
-                        if (entityId != 0)
-                        {
-                            cutoutTool.selectWall(entityId, *toolScene);
-                        }
-                    }
-
-                    // Roof tool (click to place)
-                    RoofTool& roofTool = m_editor->getRoofTool();
-                    if (roofTool.getState() == RoofTool::State::PLACING
-                        && clicked && hasHit)
-                    {
-                        roofTool.processClick(hitPoint, *toolScene,
-                            *m_resourceManager, m_editor->getCommandHistory());
-                    }
-
-                    // Stair tool (click to place)
-                    StairTool& stairTool = m_editor->getStairTool();
-                    if (stairTool.getState() == StairTool::State::PLACING
-                        && clicked && hasHit)
-                    {
-                        stairTool.processClick(hitPoint, *toolScene,
-                            *m_resourceManager, m_editor->getCommandHistory());
-                    }
-
-                    // Path tool
-                    PathTool& pathTool = m_editor->getPathTool();
-                    if (pathTool.isActive())
-                    {
-                        if (hasHit)
-                        {
-                            pathTool.queueDebugDraw(hitPoint);
-                        }
-                        if (clicked && hasHit)
-                        {
-                            pathTool.processClick(hitPoint);
-                        }
-                    }
-                    if (pathTool.finishRequested())
-                    {
-                        pathTool.finishPath(*toolScene,
-                            *m_resourceManager, m_editor->getCommandHistory(), m_foliageManager);
-                    }
-                }
-            }
+            // 3b. The active brush or placement tool
+            m_editor->processTools(*m_camera, m_sceneManager->getActiveScene(),
+                                   shownTerrain(), deltaTime);
         }
 
         // 4. Scene — update entities and components (includes cloth simulation)
@@ -2766,6 +2600,14 @@ void Engine::run()
                 {
                     Logger::info("Selection cleared (clicked background)");
                 }
+            }
+
+            // Finish a door/window or ruler click with this frame's picture
+            if (m_editor->isToolPickPending() && activeScene)
+            {
+                m_profiler.getGpuTimer().beginPass("Pick");
+                m_editor->resolveToolPick(*m_renderer, m_renderData, *m_camera, *activeScene);
+                m_profiler.getGpuTimer().endPass();
             }
 
             // Process pending box-select request
