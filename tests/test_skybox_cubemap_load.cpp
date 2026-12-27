@@ -29,6 +29,7 @@
 #ifndef _WIN32
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -265,6 +266,14 @@ namespace
 void serveFifo(const std::string& path, std::vector<std::vector<char>> payloads,
                const std::atomic<bool>& stop)
 {
+    // Linux gives a user with many pipes open new ones of a page or two. The
+    // write then blocks, and fails once the reader has its header and closes.
+    // Unmasked, that would kill the test program; the reader needs no more.
+    sigset_t pipeSignal;
+    sigemptyset(&pipeSignal);
+    sigaddset(&pipeSignal, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipeSignal, nullptr);
+
     for (const auto& payload : payloads)
     {
         int fd = -1;
@@ -307,8 +316,7 @@ TEST_F(SkyboxCubemapLoadTest, FaceDecodedAtAnotherSizeThanItsHeaderIsRefused)
     const std::string decodePng = writeGreyFace("fifo_dec", kFaceW - 1, kFaceH - 1, 3);
     cleanup.add(decodePng);
     // stdio asks a pipe for whole buffers and blocks until it has them, so
-    // each PNG is padded past what a read asks for (stb stops at IEND), and
-    // stays within the pipe's capacity so the write never blocks.
+    // each PNG is padded past what a read asks for (stb stops at IEND).
     std::vector<std::vector<char>> payloads{readAll(headerPng), readAll(decodePng)};
     for (auto& payload : payloads)
     {
