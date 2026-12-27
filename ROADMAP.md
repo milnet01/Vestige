@@ -2365,7 +2365,7 @@ Full spatial audio pipeline with dynamic mixing, occlusion, and adaptive music. 
   harness's noise. The proof here is the derivation and the selection
   contract, not a demonstrated catch.
 
-- 💭 [3D_E-0625] **WITHDRAWN — the god-ray pass was thought to have no headroom on the tier it exists for; the harness was wrong, not the pass.**
+- 🚫 [3D_E-0625] **WITHDRAWN — the god-ray pass was thought to have no headroom on the tier it exists for; the harness was wrong, not the pass.**
   Measured 2026-08-21 by 3D_E-0624 step (c)'s new tier gate. Six runs on
   the GTX 1050 at the Medium preset (renderScale 0.75, 720x405 gather +
   1440x810 combine), via scripts/wintest.sh:
@@ -2434,6 +2434,9 @@ Full spatial audio pipeline with dynamic mixing, occlusion, and adaptive music. 
 
   The blocking relationship is discharged: 3D_E-0626 shipped, and what it
   showed is that the work this bullet describes was never indicated.
+  Dropped (2026-12-27 considered review): the item is withdrawn; its
+  measurement was a fault of the test harness (3D_E-0626) and nothing
+  needs fixing. Revive it if the budget tightens.
 
 - ✅ [3D_E-0626] **The fog GPU benchmark cannot reproduce its own verdict.**
   Found 2026-08-21 while measuring 3D_E-0624 step (c). Same binary, same
@@ -26925,6 +26928,9 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   improvement to froxel volumetrics -- there was no froxel talk in SIGGRAPH
   Advances 2024 or 2025, so the fog pipeline is otherwise at the state of
   practice.
+  Licence read since (see 3D_E-0680): a BSD-3-Clause variant with a
+  fourth clause on EA and SEED marks. Strip their branding files and
+  reproduce clause 4 in THIRD_PARTY_NOTICES.md when vendoring.
   **Layman:** A better random-number texture makes five existing effects look cleaner for almost nothing.
   Kind: enhancement.
   Source: tech-survey-2026-09-02.
@@ -30163,7 +30169,7 @@ record, and a real clearance before commercial release needs counsel.
   Source: tech-survey-2026-09-02.
   Lanes: renderer.
 
-- 💭 [3D_E-0667] **Analytic fog primitives for localised unlit fog the froxel grid resolves poorly.**
+- 📋 [3D_E-0667] **Analytic fog primitives for localised unlit fog the froxel grid resolves poorly.**
   Closed-form integrals of radial density functions bounded by spheres,
   boxes and planes, with shader code published (Matej Lou, 2025-02-11).
   Never aliases, costs a handful of ALU.
@@ -30174,9 +30180,13 @@ record, and a real clearance before commercial release needs counsel.
   shaft, courtyard mist -- that a 64-slice grid resolves badly.
 
   Low priority. Filed so the option is on record.
+  Moved to planned (2026-12-27 considered review): nothing blocks it.
+  The method and its shader code are published and it adds to the fog
+  grid without replacing it. Low priority.
   **Layman:** A cheap exact way to draw a shaft of dust or a pocket of mist, where the current grid is too coarse.
   Kind: enhancement.
   Source: tech-survey-2026-09-02.
+  Priority: 5 — optional set dressing; no scene needs it yet.
   Lanes: renderer.
 
 - 💭 [3D_E-0668] **Concurrent binary trees for terrain — watch; CDLOD is not currently a bottleneck.**
@@ -30596,7 +30606,7 @@ record, and a real clearance before commercial release needs counsel.
   Source: user-request-2026-09-28 (two red CI runs).
   Lanes: ci.
 
-- 💭 [3D_E-0741] **Talking characters: activate lip sync and facial animation from engine/experimental.**
+- ✅ [3D_E-0741] **Talking characters: activate lip sync and facial animation from engine/experimental.**
   DECISION FOR THE USER. Split from 3D_E-S0021 on 2026-10-02, when the
   voice-line half was built (PlayDialogue node). LipSyncPlayer,
   FacialAnimator, AudioAnalyzer and VisemeMap compile and pass their
@@ -30610,6 +30620,9 @@ record, and a real clearance before commercial release needs counsel.
   possible) rather than lip-synced characters.
   User decision 2026-10-07: schedule with the release that first ships
   a talking character, as recommended. Stays unscheduled until then.
+  Done (2026-12-27 considered review): shipped in 0.1.77 by 3D_E-1249
+  and 3D_E-1250. Lip sync and facial animation run in the engine, and
+  the material demo has a talking head.
   **Layman:** Make a character's mouth and face move in time with the words it speaks.
   Kind: feature.
   Source: in-session-2026-10-02 (split from 3D_E-S0021).
