@@ -389,3 +389,96 @@ TEST(EntityActionsGizmo, AnImportedMatrixIsKeptBesidesTheMove_1566)
     EXPECT_FALSE(transform.hasMatrixOverride());
     expectMatrixNear(transform.getLocalMatrix(), imported);
 }
+
+// ---------------------------------------------------------------------------
+// 3D_E-1569: actions on an object placed by a matrix (an imported model's node)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+/// An object the way glTF import makes it: a matrix, and position, rotation and
+/// scale fields that say nothing about it.
+Entity* addImported(Scene& scene, const char* name, const glm::vec3& position)
+{
+    Entity* entity = scene.createEntity(name);
+    entity->transform.setLocalMatrix(
+        glm::translate(glm::mat4(1.0f), position)
+        * glm::rotate(glm::mat4(1.0f), 0.7f, glm::vec3(0.0f, 1.0f, 0.0f)));
+    return entity;
+}
+} // namespace
+
+TEST(EntityActionsImported, PasteTransformIsOneUndoStep_1569)
+{
+    Scene scene("Imported");
+    CommandHistory history;
+    Entity* source = scene.createEntity("Source");
+    source->transform = tiltedTransform(glm::vec3(2.0f));
+    Entity* node = addImported(scene, "Node", glm::vec3(5.0f, 6.0f, 7.0f));
+    const glm::mat4 imported = node->transform.getLocalMatrix();
+
+    EntityActions::TransformClipboard clipboard;
+    EntityActions::copyTransform(scene, source->getId(), clipboard);
+    EntityActions::pasteTransform(scene, history, node->getId(), clipboard);
+    expectMatrixNear(node->transform.getLocalMatrix(), source->transform.getLocalMatrix());
+    EXPECT_TRUE(history.isDirty());
+    ASSERT_TRUE(history.canUndo());
+
+    history.undo();
+    EXPECT_EQ(node->transform.getLocalMatrix(), imported);
+    EXPECT_FALSE(history.isDirty());
+    EXPECT_FALSE(history.canUndo());
+    history.redo();
+    expectMatrixNear(node->transform.getLocalMatrix(), source->transform.getLocalMatrix());
+
+    // Copied from an imported node, it is the placement the user sees.
+    history.undo();
+    EntityActions::copyTransform(scene, node->getId(), clipboard);
+    EntityActions::pasteTransform(scene, history, source->getId(), clipboard);
+    expectMatrixNear(source->transform.getLocalMatrix(), imported);
+}
+
+TEST(EntityActionsImported, AlignAndDistributeMoveThem_1569)
+{
+    Scene scene("Imported");
+    CommandHistory history;
+    Selection selection;
+    Entity* a = addImported(scene, "A", glm::vec3(2.0f, 1.0f, 0.0f));
+    Entity* b = addImported(scene, "B", glm::vec3(3.0f, 5.0f, 0.0f));
+    Entity* c = scene.createEntity("C");
+    c->transform.position = glm::vec3(10.0f, 9.0f, 0.0f);
+    const glm::mat4 before = b->transform.getLocalMatrix();
+    selection.select(a->getId());
+    selection.addToSelection(b->getId());
+    selection.addToSelection(c->getId());
+    const auto shown = [](const Entity* e) { return glm::vec3(e->transform.getLocalMatrix()[3]); };
+
+    EntityActions::distributeEntities(scene, selection, history, EntityActions::AlignAxis::X);
+    EXPECT_EQ(shown(a), glm::vec3(2.0f, 1.0f, 0.0f));
+    EXPECT_EQ(shown(b), glm::vec3(6.0f, 5.0f, 0.0f));
+    EXPECT_EQ(shown(c), glm::vec3(10.0f, 9.0f, 0.0f));
+    EXPECT_EQ(glm::mat3(b->transform.getLocalMatrix()), glm::mat3(before)) << "it turned";
+    history.undo();
+    EXPECT_EQ(b->transform.getLocalMatrix(), before);
+
+    EntityActions::alignEntities(scene, selection, history, EntityActions::AlignAxis::Y,
+                                 EntityActions::AlignAnchor::MIN);
+    EXPECT_EQ(shown(a).y, 1.0f);
+    EXPECT_EQ(shown(b).y, 1.0f);
+    EXPECT_EQ(shown(c).y, 1.0f);
+    history.undo();
+    EXPECT_EQ(b->transform.getLocalMatrix(), before);
+    EXPECT_EQ(shown(c).y, 9.0f);
+}
+
+TEST(EntityActionsImported, ADuplicateStandsBesideTheOriginal_1569)
+{
+    Scene scene("Imported");
+    Selection selection;
+    const Entity* node = addImported(scene, "Node", glm::vec3(5.0f, 6.0f, 7.0f));
+    const Entity* copy = EntityActions::duplicateEntity(scene, selection, node->getId());
+    ASSERT_NE(copy, nullptr);
+    glm::mat4 expected = node->transform.getLocalMatrix();
+    expected[3].x += 0.5f;
+    EXPECT_EQ(copy->transform.getLocalMatrix(), expected);
+}

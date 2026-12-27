@@ -8,6 +8,7 @@
 #include "editor/commands/align_distribute_command.h"
 #include "editor/commands/composite_command.h"
 #include "editor/commands/delete_entity_command.h"
+#include "editor/commands/gizmo_drag_command.h"
 #include "editor/commands/group_entities_command.h"
 #include "editor/selection.h"
 #include "scene/entity.h"
@@ -109,7 +110,8 @@ Entity* duplicateEntity(Scene& scene, Selection& selection, uint32_t entityId)
     clone->setName(generateDuplicateName(clone->getName(), clone->getParent()));
 
     // Offset +0.5m on X so it doesn't overlap the original exactly
-    clone->transform.position.x += 0.5f;
+    setLocalPosition(clone->transform,
+                     localPositionOf(clone->transform) + glm::vec3(0.5f, 0.0f, 0.0f));
 
     // Auto-select the clone
     selection.select(clone->getId());
@@ -222,15 +224,24 @@ void copyTransform(Scene& scene, uint32_t entityId, TransformClipboard& clipboar
         return;
     }
 
-    clipboard.position = entity->transform.position;
-    clipboard.rotation = entity->transform.rotation;
-    clipboard.scale = entity->transform.scale;
+    if (entity->transform.hasMatrixOverride())
+    {
+        localTransformUnderGroup(entity->transform.getLocalMatrix(), glm::vec3(0.0f),
+                                 clipboard.position, clipboard.rotation, clipboard.scale);
+    }
+    else
+    {
+        clipboard.position = entity->transform.position;
+        clipboard.rotation = entity->transform.rotation;
+        clipboard.scale = entity->transform.scale;
+    }
     clipboard.hasData = true;
 
     Logger::info("Copied transform from '" + entity->getName() + "'");
 }
 
-void pasteTransform(Scene& scene, uint32_t entityId, const TransformClipboard& clipboard)
+void pasteTransform(Scene& scene, CommandHistory& history, uint32_t entityId,
+                    const TransformClipboard& clipboard)
 {
     if (!clipboard.hasData)
     {
@@ -243,17 +254,33 @@ void pasteTransform(Scene& scene, uint32_t entityId, const TransformClipboard& c
         return;
     }
 
+    // The same undo step as a gizmo drag: it brings a matrix override back.
+    const GizmoDragStart before = GizmoDragStart::capture(*entity);
     entity->transform.position = clipboard.position;
     entity->transform.rotation = clipboard.rotation;
     entity->transform.scale = clipboard.scale;
-
-    // Clear matrix override if present (user is setting explicit TRS values)
-    if (entity->transform.hasMatrixOverride())
-    {
-        entity->transform.clearMatrixOverride();
-    }
+    entity->transform.clearMatrixOverride();
+    history.execute(makeGizmoDragCommand(scene, before));
 
     Logger::info("Pasted transform to '" + entity->getName() + "'");
+}
+
+glm::vec3 localPositionOf(const Transform& transform)
+{
+    return transform.hasMatrixOverride() ? glm::vec3(transform.getLocalMatrix()[3])
+                                         : transform.position;
+}
+
+void setLocalPosition(Transform& transform, const glm::vec3& position)
+{
+    if (!transform.hasMatrixOverride())
+    {
+        transform.position = position;
+        return;
+    }
+    glm::mat4 matrix = transform.getLocalMatrix();
+    matrix[3] = glm::vec4(position, 1.0f);
+    transform.setLocalMatrix(matrix);
 }
 
 void localTransformUnderGroup(const glm::mat4& world, const glm::vec3& parentPosition,
@@ -462,7 +489,7 @@ void alignEntities(Scene& scene, const Selection& selection,
     for (uint32_t id : ids)
     {
         Entity* e = scene.findEntityById(id);
-        if (e) infos.push_back({id, e->transform.position});
+        if (e) infos.push_back({id, localPositionOf(e->transform)});
     }
     if (infos.size() < 2) return;
 
@@ -539,8 +566,8 @@ void distributeEntities(Scene& scene, const Selection& selection,
         Entity* e = scene.findEntityById(id);
         if (e)
         {
-            float val = getAxisValue(e->transform.position, axis);
-            infos.push_back({id, e->transform.position, val});
+            const glm::vec3 position = localPositionOf(e->transform);
+            infos.push_back({id, position, getAxisValue(position, axis)});
         }
     }
     if (infos.size() < 3) return;

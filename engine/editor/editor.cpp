@@ -4,7 +4,6 @@
 /// @file editor.cpp
 /// @brief Editor implementation — ImGui lifecycle, docking workspace, editor camera, theme.
 #include "editor/editor.h"
-#include "editor/commands/transform_command.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/commands/entity_property_command.h"
 #include "core/event_bus.h"
@@ -43,34 +42,6 @@
 
 namespace Vestige
 {
-
-namespace
-{
-
-/// Pastes the clipboard transform through the history, so Ctrl+Z undoes it and
-/// the scene counts as changed.
-void pasteTransformUndoable(Scene& scene, CommandHistory& history, uint32_t entityId,
-                            const EntityActions::TransformClipboard& clipboard)
-{
-    const Entity* entity = scene.findEntityById(entityId);
-    if (!clipboard.hasData || !entity)
-    {
-        return;
-    }
-    if (entity->transform.hasMatrixOverride())
-    {
-        // A matrix override is not part of TransformCommand; paste directly.
-        EntityActions::pasteTransform(scene, entityId, clipboard);
-        history.markUnsavedChange();
-        return;
-    }
-    history.execute(std::make_unique<TransformCommand>(
-        scene, entityId,
-        entity->transform.position, entity->transform.rotation, entity->transform.scale,
-        clipboard.position, clipboard.rotation, clipboard.scale));
-}
-
-}  // namespace
 
 Editor::Editor() = default;
 
@@ -416,7 +387,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 }
                 if (ImGui::MenuItem("Paste Transform", "Ctrl+Shift+V", false, hasSel && scene))
                 {
-                    pasteTransformUndoable(*scene, m_commandHistory,
+                    EntityActions::pasteTransform(*scene, m_commandHistory,
                         m_selection.getPrimaryId(), m_transformClipboard);
                 }
 
@@ -973,7 +944,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                                     prefabFile, *scene, *m_resourceManager);
                                 if (e)
                                 {
-                                    e->transform.position = spawnPos;
+                                    EntityActions::setLocalPosition(e->transform, spawnPos);
                                     m_selection.select(e->getId());
                                     m_commandHistory.execute(
                                         std::make_unique<CreateEntityCommand>(*scene, e->getId()));
@@ -2465,7 +2436,7 @@ void Editor::processEntityShortcuts(Scene* scene)
     if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_V)
         && m_selection.hasSelection())
     {
-        pasteTransformUndoable(*scene, m_commandHistory,
+        EntityActions::pasteTransform(*scene, m_commandHistory,
             m_selection.getPrimaryId(), m_transformClipboard);
     }
 }

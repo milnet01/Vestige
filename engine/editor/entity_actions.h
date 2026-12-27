@@ -85,17 +85,28 @@ struct TransformClipboard
     bool hasData = false;
 };
 
-/// @brief Copies an entity's local transform into the clipboard.
+/// @brief Copies an entity's local transform into the clipboard: the one it is
+///        drawn with, also when a matrix override gives it.
 /// @param scene The active scene.
 /// @param entityId Entity to copy from.
 /// @param clipboard Output clipboard.
 void copyTransform(Scene& scene, uint32_t entityId, TransformClipboard& clipboard);
 
-/// @brief Pastes a clipboard transform onto an entity.
+/// @brief Pastes a clipboard transform onto an entity as one undo step. A matrix
+///        override goes, and undo brings it back.
 /// @param scene The active scene.
+/// @param history Command history for undo support.
 /// @param entityId Entity to paste onto.
 /// @param clipboard The stored transform data.
-void pasteTransform(Scene& scene, uint32_t entityId, const TransformClipboard& clipboard);
+void pasteTransform(Scene& scene, CommandHistory& history, uint32_t entityId,
+                    const TransformClipboard& clipboard);
+
+/// @brief Where a transform puts its object, in the parent's space. An imported
+///        model's node has a matrix override, and its position field is unused.
+glm::vec3 localPositionOf(const Transform& transform);
+
+/// @brief Moves an object there, whether it has a matrix override or not.
+void setLocalPosition(Transform& transform, const glm::vec3& position);
 
 /// @brief Groups all selected entities under a new empty parent "Group".
 /// The group's position is set to the centroid of the selected entities.
@@ -153,7 +164,7 @@ enum class AlignAnchor
 };
 
 /// @brief Aligns all selected entities along the given axis and anchor.
-/// Uses local positions (transform.position), not world-space ones.
+/// Uses local positions (localPositionOf), not world-space ones.
 /// Creates an undoable command.
 /// @param scene The active scene.
 /// @param selection Current selection (must have 2+ entities).

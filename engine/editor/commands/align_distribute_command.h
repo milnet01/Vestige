@@ -6,6 +6,7 @@
 #pragma once
 
 #include "editor/commands/editor_command.h"
+#include "editor/entity_actions.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 
@@ -18,6 +19,7 @@ namespace Vestige
 {
 
 /// @brief Stores entity ID + old/new position for undoable batch alignment.
+///        Positions are EntityActions::localPositionOf().
 class AlignDistributeCommand : public EditorCommand
 {
 public:
@@ -41,7 +43,7 @@ public:
         for (const auto& e : m_entries)
         {
             Entity* entity = m_scene.findEntityById(e.entityId);
-            if (entity) entity->transform.position = e.newPosition;
+            if (entity) EntityActions::setLocalPosition(entity->transform, e.newPosition);
         }
     }
 
@@ -50,7 +52,7 @@ public:
         for (const auto& e : m_entries)
         {
             Entity* entity = m_scene.findEntityById(e.entityId);
-            if (entity) entity->transform.position = e.oldPosition;
+            if (entity) EntityActions::setLocalPosition(entity->transform, e.oldPosition);
         }
     }
 
