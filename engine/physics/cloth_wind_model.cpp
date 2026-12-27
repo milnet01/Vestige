@@ -241,6 +241,7 @@ void ClothWindModel::precompute(uint32_t gridW, uint32_t gridH,
     {
         size_t triCount = indices.size() / 3;
         m_triangleTurb.resize(triCount);
+        const glm::vec2 offset = turbulenceOffset();
 
         for (size_t ti = 0; ti < triCount; ++ti)
         {
@@ -248,15 +249,13 @@ void ClothWindModel::precompute(uint32_t gridW, uint32_t gridH,
             uint32_t i1 = indices[ti * 3 + 1];
             uint32_t i2 = indices[ti * 3 + 2];
 
-            // From the vertex sum, not the centroid: centroid.x * 3 is the
-            // sum's x, centroid.y * 2 its y * 2/3. The GPU twin,
-            // cloth_wind_turbulence.comp.glsl, repeats each step, and with no
-            // divide and explicit fma every step rounds the same on both, so
-            // the noise (which hashes the floats' bits) matches (3D_E-1229).
-            constexpr float kTwoThirds = 2.0f / 3.0f;
+            // From the vertex sum, not the centroid. The GPU twin,
+            // cloth_wind_turbulence.comp.glsl, repeats each step. Adds only:
+            // with a multiply before the add, Ubuntu 24.04's software driver
+            // rounded otherwise than the CPU, `precise` or not, and the noise
+            // hashes the floats' bits (3D_E-1229).
             const glm::vec3 sum = positions[i0] + positions[i1] + positions[i2];
-            float spatialNoise = hashNoise(std::fma(t, 1.1f, sum.x),
-                                           std::fma(t, 0.8f, sum.y * kTwoThirds));
+            float spatialNoise = hashNoise(sum.x + offset.x, sum.y + offset.y);
             m_triangleTurb[ti] = 0.5f + spatialNoise;  // [0.5, 1.5]
         }
     }

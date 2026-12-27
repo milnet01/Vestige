@@ -254,7 +254,10 @@ SplitResult Dismemberment::splitAtBone(
     auto triangle = [&](bool limb, uint32_t a, uint32_t b, uint32_t c)
     {
         std::vector<uint32_t>& out = limb ? result.limbIndices : result.bodyIndices;
-        out.insert(out.end(), {a, b, c});
+        for (const uint32_t index : {a, b, c})
+        {
+            out.push_back(index);
+        }
     };
     // A piece of a split triangle; skipped when it has no area (a cut that
     // falls on a corner of the triangle).

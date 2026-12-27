@@ -32,8 +32,8 @@ enum class AnimTargetPath
 struct AnimationChannel
 {
     int jointIndex = -1;                   ///< Which joint this channel animates
-    AnimTargetPath targetPath;             ///< Which property (T, R, or S)
-    AnimInterpolation interpolation;       ///< How to interpolate between keyframes
+    AnimTargetPath targetPath = AnimTargetPath::TRANSLATION;  ///< Which property (T, R, or S)
+    AnimInterpolation interpolation = AnimInterpolation::LINEAR;  ///< How to interpolate between keyframes
 
     std::vector<float> timestamps;         ///< Keyframe times in seconds (sorted ascending)
     std::vector<float> values;             ///< Packed keyframe values:

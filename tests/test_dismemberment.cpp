@@ -353,7 +353,7 @@ TEST(DismembermentSplit, TheChestStaysWithTheBody)
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     makeTube(vertices, indices);
-    constexpr float CHEST_SIDE = 4.0f;  // the arm's radius is 1
+    static constexpr float CHEST_SIDE = 4.0f;  // the arm's radius is 1
     const auto chest = static_cast<uint32_t>(vertices.size());
     for (const float x : {0.6f, 1.0f})
     {

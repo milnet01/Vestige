@@ -157,8 +157,8 @@ TEST(ClothSelfCollision, FoldedClothMaintainsMinDistance)
 {
     // A 2x10 strip folded into a hanging loop: its two end rows are pinned
     // 3 cm apart, so the two halves hang side by side and press together.
-    constexpr uint32_t kW = 2;
-    constexpr uint32_t kH = 10;
+    static constexpr uint32_t kW = 2;
+    static constexpr uint32_t kH = 10;
     constexpr float kGap = 0.03f;
     constexpr float kCollisionDist = 0.08f;
 

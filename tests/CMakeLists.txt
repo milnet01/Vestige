@@ -560,7 +560,7 @@ target_precompile_headers(vestige_tests PRIVATE
 # which is not timed. A new timing test left off this list stays in the push
 # gate, which is the safe direction.
 set(VESTIGE_PERF_TESTS
-    "FogBenchmarkTest.*:TextRendererPerfTest.*:ReverbZoneSelect.SelectionUnderPerFrameBudget")
+    "FogBenchmarkTest.*:TextRendererPerfTest.*:ReverbZoneSelect.SelectionUnderPerFrameBudget:MotionMatchingBenchmark.*")
 #
 # The push-gate entry is split into VESTIGE_TEST_SHARDS processes by gtest's own
 # sharding (GTEST_TOTAL_SHARDS / GTEST_SHARD_INDEX), so `ctest -j` runs them side

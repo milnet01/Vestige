@@ -66,6 +66,9 @@ public:
 
     float gustCurrent() const { return m_gustCurrent; }
     float elapsed()     const { return m_elapsed; }
+    /// @brief What the turbulence noise adds to a triangle's vertex sum this
+    ///        frame, so the pattern changes with time. Both backends use it.
+    glm::vec2 turbulenceOffset() const { return {m_elapsed * 1.1f, m_elapsed * 0.8f}; }
 
     // --- per-frame precompute (call once per frame, after advance) ---
 

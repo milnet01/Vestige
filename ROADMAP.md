@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1755 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1756 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -24418,6 +24418,23 @@ until every batch is done.
   Source: in-session-2026-12-27 wintest update check before release 0.1.77.
   Priority: 1 — no Windows user could update from inside Vestige.
   Lanes: update, platform.
+
+- 📋 [3D_E-1756] **Motion search keeps its 50 us budget in the builds users download.**
+  Measured 2026-12-27, Release, median of 2700 searches: native GCC 16
+  15 us at 24,000 frames and 18 us at 48,000; the Ubuntu 24.04 container
+  (GCC 13, the release build's compiler) 41 and 52 us. The machine was
+  loaded in both runs (load average 16 to 23), so read them again on a
+  quiet one first.
+  MotionMatchingBenchmark now runs with the perf-labelled tests, which the
+  nightly CI run also starts, on software machines: check that it does not
+  fail there for the machine's speed.
+  Done when: the GCC 13 build holds 50 us at both sizes on a quiet machine,
+  or the budget is restated with the reason.
+  **Layman:** Finding the next walking pose is about three times slower in the kind of build people download than in ours.
+  Kind: perf.
+  Source: in-session-2026-12-27 release checks for 0.1.77.
+  Priority: 3 — within budget on the dev machine; the downloads use the older compiler.
+  Lanes: animation, build.
 
 ## 0.3.0 — An editor a builder can use
 

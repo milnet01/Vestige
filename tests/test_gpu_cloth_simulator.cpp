@@ -1354,8 +1354,8 @@ TEST_F(GpuClothSleepReadbackTest, SimulateDoesNotWaitForTheFrameBefore_1229)
 // 3D_E-1229 — the FULL tier's per-triangle turbulence is computed on the GPU
 // (cloth_wind_turbulence.comp.glsl); ClothWindModel keeps the CPU twin. The
 // noise hashes the floats' bits, so the twins must round every step alike: both
-// work from the vertex sum with no divide, and use only adds, multiplies and
-// fma, which GLSL (`precise`) and C++ round correctly. Irregular positions
+// work from the vertex sum and use only adds, which GLSL (`precise`) and C++
+// round correctly. Irregular positions
 // make that rounding matter; the factors must agree bit for bit.
 class GpuClothWindTurbulenceParity : public ::Vestige::Test::GLTestFixture {};
 

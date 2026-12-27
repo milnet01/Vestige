@@ -107,7 +107,7 @@ void samplePose(const AnimationClip& clip, const Skeleton& skeleton, float time,
 /// is not finite or absurdly large. Usable keys can still multiply to one.
 bool isUsablePose(const std::vector<glm::mat4>& globals)
 {
-    constexpr float LARGEST = 1.0e6f;
+    static constexpr float LARGEST = 1.0e6f;
     return std::all_of(globals.begin(), globals.end(), [](const glm::mat4& joint)
     {
         const float* const numbers = glm::value_ptr(joint);

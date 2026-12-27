@@ -13,7 +13,7 @@ namespace Vestige
 
 bool AnimationChannel::hasUsableKeys() const
 {
-    constexpr float LARGEST = 1.0e6f;
+    static constexpr float LARGEST = 1.0e6f;
     const auto isUsable = [](float value) { return std::abs(value) <= LARGEST; };  // NaN is not
     return std::all_of(timestamps.begin(), timestamps.end(), isUsable)
         && std::all_of(values.begin(), values.end(), isUsable);

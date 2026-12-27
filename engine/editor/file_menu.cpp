@@ -455,7 +455,7 @@ void FileMenu::proceedWithPendingAction(Scene* scene, Selection& selection)
         case PendingAction::QUIT:
             quitNow();
             break;
-        case PendingAction::CALLBACK:
+        case PendingAction::RUN_CALLBACK:
         {
             auto callback = std::move(m_pendingCallback);
             m_pendingCallback = nullptr;
@@ -485,7 +485,7 @@ void FileMenu::runAfterUnsavedCheck(std::function<void()> action)
         return;
     }
     m_pendingCallback = std::move(action);
-    m_pendingAction = PendingAction::CALLBACK;
+    m_pendingAction = PendingAction::RUN_CALLBACK;
     m_showUnsavedModal = true;
 }
 

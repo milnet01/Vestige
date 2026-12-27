@@ -791,7 +791,7 @@ void GpuClothSimulator::simulate(float deltaTime)
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_INDICES,        m_indicesSSBO);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, BIND_TRIANGLE_TURB,  m_triangleTurbSSBO);
             m_windTurbulenceShader.setUInt("u_triCount", m_triangleCount);
-            m_windTurbulenceShader.setFloat("u_time",    m_windModel.elapsed());
+            m_windTurbulenceShader.setVec2("u_offset", m_windModel.turbulenceOffset());
             glDispatchCompute((m_triangleCount + 63u) / 64u, 1, 1);
             glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
         }

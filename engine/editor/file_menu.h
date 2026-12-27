@@ -275,7 +275,7 @@ private:
         OPEN_SCENE,
         OPEN_RECENT,
         QUIT,
-        CALLBACK
+        RUN_CALLBACK  // not CALLBACK: windows.h defines that as a macro
     };
 
     void openScene();
@@ -340,7 +340,7 @@ private:
     // Unsaved changes modal
     bool m_showUnsavedModal = false;
     PendingAction m_pendingAction = PendingAction::NONE;
-    std::function<void()> m_pendingCallback;  ///< For PendingAction::CALLBACK.
+    std::function<void()> m_pendingCallback;  ///< For PendingAction::RUN_CALLBACK.
 
     // Recent files
     RecentFiles m_recentFiles;

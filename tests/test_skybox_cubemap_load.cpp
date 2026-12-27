@@ -59,7 +59,7 @@ std::string writeGreyFace(const std::string& name, int w, int h, uint8_t base)
 std::vector<char> readAll(const std::string& path)
 {
     std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    return std::vector<char>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
 /// Writes a 1x1 PNG whose header claims w x h. stb_image reads the size

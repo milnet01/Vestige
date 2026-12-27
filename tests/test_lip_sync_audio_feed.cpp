@@ -39,7 +39,7 @@ TEST(SpscRing, FullRingTakesWhatFitsAndKeepsOrder)
 
 TEST(SpscRing, EveryValueCrossesOnceInOrder)
 {
-    constexpr int kTotal = 200000;
+    static constexpr int kTotal = 200000;
     SpscRing<int> ring(256);
     std::thread producer([&ring]
     {
