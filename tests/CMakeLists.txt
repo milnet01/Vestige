@@ -140,6 +140,7 @@ add_executable(vestige_tests
     test_material_sound_bank.cpp
     test_audio_curves_parity.cpp
     test_footstep_system.cpp
+    test_player_footsteps.cpp
     test_impact_audio_system.cpp
     test_audio_source_tracker.cpp
     test_audio_engine_failures.cpp
@@ -148,8 +149,8 @@ add_executable(vestige_tests
     test_audio_playback_ticket.cpp
     test_ambient_system.cpp
     test_audio_systems_engine.cpp
-    test_audio_bus_activity.cpp
     test_audio_captions_no_device.cpp
+    test_audio_bus_activity.cpp
     test_audio_no_scene_ducking.cpp
     test_scene_playback_edit_silence.cpp
     test_play_snapshot.cpp

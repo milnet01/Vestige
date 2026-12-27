@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 /// @file footstep_system.h
-/// @brief AX4 S6 — procedural footstep + landing audio for the character
-///        controller, and footsteps for animated characters whose clips mark
-///        them. The player's surface comes from the controller's existing
-///        ground-contact body (no raycast), a character's from a ray; the sound
+/// @brief AX4 S6 — procedural footstep + landing audio for the player, and
+///        footsteps for animated characters whose clips mark them. The physics
+///        character's surface comes from its existing ground-contact body (no
+///        raycast), the default walker's and an animated character's from a
+///        ray cast only when a step sounds; the sound
 ///        is synthesised on the fly via AudioEngine::playSynth (the S5 play glue).
 ///        Design: docs/phases/phase_10_procedural_audio_design.md; the § marks
 ///        are its sections.
@@ -27,6 +28,7 @@ namespace Vestige
 struct AnimationClipEvent;
 class AudioEngine;
 class EventBus;
+class FirstPersonController;
 class PhysicsCharacterController;
 class PhysicsWorld;
 class SceneManager;
@@ -83,10 +85,11 @@ std::optional<ClipFootstep> footstepOf(const AnimationClipEvent& event, const Ph
 // The system
 // ---------------------------------------------------------------------------
 
-/// @brief Emits procedural footstep + landing sounds for the physics character
-///        controller. Each frame it reads the controller's ground state,
-///        horizontal speed and ground body, looks up the surface material under
-///        the foot, and plays a synthesised strike via AudioEngine::playSynth.
+/// @brief Emits procedural footstep + landing sounds for the player, whichever
+///        of the two controllers moves them (setWalker). Each frame it reads
+///        the controller's ground state and speed, and when a step or landing
+///        is due it looks up the surface material under the foot and plays a
+///        synthesised strike via AudioEngine::playSynth.
 ///
 /// It also plays a step for every "footstep" event an animation clip fires
 /// (AnimationClipEvent), at the same loudness and through the same bus and
@@ -94,8 +97,8 @@ std::optional<ClipFootstep> footstepOf(const AnimationClipEvent& event, const Ph
 /// It leaves out steps too far off to hear, and when sounds run short the
 /// player's own steps go before a crowd's.
 ///
-/// No physics-core change: the player's surface is read from the controller's existing
-/// ground contact (`CharacterVirtual::GetGroundBodyID`), not a raycast.
+/// The physics character's surface is read from its existing ground contact
+/// (`CharacterVirtual::GetGroundBodyID`), not a raycast.
 class FootstepSystem : public ISystem
 {
 public:
@@ -107,10 +110,33 @@ public:
     void shutdown() override;
     void update(float deltaTime) override;
 
+    /// @brief The controller that moves the player: the default one, or null
+    ///        for CharacterSystem's physics character. Not owned; must stay
+    ///        valid until replaced or shutdown().
+    void setWalker(const FirstPersonController* walker);
+
 private:
+    /// @brief What a step needs to know of the player this frame.
+    struct PlayerMotion
+    {
+        glm::vec3 velocity{0.0f};
+        glm::vec3 feet{0.0f};
+        bool onGround = false;
+    };
+
+    /// @brief The motion of the controller in use; nothing when none is, or
+    ///        while the player flies.
+    std::optional<PlayerMotion> playerMotion() const;
+
+    /// @brief Forgets the stride and fall in progress.
+    void resetCadence();
+
+    /// @brief The surface under the player's feet; nothing when there is none.
+    std::optional<SurfaceMaterial> surfaceUnder(const glm::vec3& feet) const;
+
     /// @brief Synthesise + play one strike at the foot, with the surface under
     ///        the foot as the timbre and `speedMps` as the impact energy.
-    void emitStep(float speedMps, float envelopeScale);
+    void emitStep(const glm::vec3& feet, float speedMps, float envelopeScale);
 
     void onClipEvent(const AnimationClipEvent& event);
 
@@ -118,6 +144,7 @@ private:
 
     AudioEngine* m_audio = nullptr;
     PhysicsCharacterController* m_controller = nullptr;
+    const FirstPersonController* m_walker = nullptr;  ///< See setWalker().
     PhysicsWorld* m_world = nullptr;
     SceneManager* m_scenes = nullptr;
     EventBus* m_bus = nullptr;

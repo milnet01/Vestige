@@ -576,6 +576,10 @@ Gated by a settings toggle (§9). NPC footsteps respect the per-source LOD ladde
 >    (`StrideAccumulator`, `strideLengthMeters`, `landingTriggered`) is split out
 >    engine-free and unit-tested (`test_footstep_system.cpp`); the thin
 >    physics→audio glue is verified by read (it reuses S2/S3-tested accessors).
+> 5. **Both player controllers step.** `FootstepSystem::setWalker` names the
+>    default `FirstPersonController` while it moves the player, and null for the
+>    physics character. The default one has no ground contact, so its surface
+>    comes from one downward ray (`findGround`), cast only when a step sounds.
 
 ---
 

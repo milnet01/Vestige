@@ -8,6 +8,7 @@
 
 #include "audio/audio_engine.h"
 #include "core/engine.h"
+#include "core/first_person_controller.h"
 #include "core/system_events.h"
 #include "core/system_registry.h"
 #include "physics/ground_probe.h"
@@ -40,15 +41,6 @@ constexpr float kLandingEnvelopeScale = 1.3f;  ///< Landing rings longer than a 
 constexpr float kInPlaceStepSpeedMps  = 1.2f;  ///< A step of a clip that walks on the spot.
 constexpr float kGroundProbeAbove     = 0.5f;  ///< Metres above a character's origin to look
 constexpr float kGroundProbeReach     = 1.5f;  ///< down from, and how far, for its surface.
-
-/// @brief Surface material under the foot, read from the controller's ground
-///        contact body. Invalid / removed ground → Default (handled by
-///        getSurfaceMaterial). Main thread only.
-SurfaceMaterial surfaceUnderFoot(const PhysicsCharacterController& controller,
-                                 const PhysicsWorld& world)
-{
-    return world.getSurfaceMaterial(controller.getGroundBodyId());
-}
 
 }  // namespace
 
@@ -124,11 +116,22 @@ bool FootstepSystem::initialize(Engine& engine)
         [this](bool)
         {
             // Walking in the editor must not bank steps for the next PLAY.
-            m_stride.reset();
-            m_airborneDownSpeed = 0.0f;
-            m_wasOnGround = true;
+            resetCadence();
         });
     return true;
+}
+
+void FootstepSystem::setWalker(const FirstPersonController* walker)
+{
+    m_walker = walker;
+    resetCadence();
+}
+
+void FootstepSystem::resetCadence()
+{
+    m_stride.reset();
+    m_airborneDownSpeed = 0.0f;
+    m_wasOnGround = true;
 }
 
 void FootstepSystem::shutdown()
@@ -142,14 +145,61 @@ void FootstepSystem::shutdown()
     m_bus = nullptr;
     m_audio = nullptr;
     m_controller = nullptr;
+    m_walker = nullptr;
     m_world = nullptr;
     m_scenes = nullptr;
 }
 
-void FootstepSystem::emitStep(float speedMps, float envelopeScale)
+std::optional<FootstepSystem::PlayerMotion> FootstepSystem::playerMotion() const
 {
-    const SurfaceMaterial mat = surfaceUnderFoot(*m_controller, *m_world);
-    m_audio->playSynth(mat, speedMps, m_controller->getPosition(), envelopeScale);
+    if (m_walker != nullptr)
+    {
+        if (!m_walker->isWalkMode())
+        {
+            return std::nullopt;
+        }
+        return PlayerMotion{m_walker->getLinearVelocity(), m_walker->getFeetPosition(),
+                            m_walker->isOnGround()};
+    }
+    if (m_controller == nullptr || !m_controller->isInitialized())
+    {
+        return std::nullopt;
+    }
+    return PlayerMotion{m_controller->getLinearVelocity(), m_controller->getPosition(),
+                        m_controller->isOnGround()};
+}
+
+std::optional<SurfaceMaterial> FootstepSystem::surfaceUnder(const glm::vec3& feet) const
+{
+    if (m_walker == nullptr)
+    {
+        // Invalid / removed ground reads as Default.
+        return m_world->getSurfaceMaterial(m_controller->getGroundBodyId());
+    }
+    if (!m_world->isInitialized())
+    {
+        return SurfaceMaterial::Default;
+    }
+    if (const auto ground = findGround(*m_world, feet + glm::vec3(0.0f, kGroundProbeAbove, 0.0f),
+                                       kGroundProbeReach, nullptr))
+    {
+        return m_world->getSurfaceMaterial(ground->body);
+    }
+    // The default walker's floor of last resort is world Y = 0, which has no
+    // body (FirstPersonController::flyModeFloorY). Any higher is thin air.
+    if (feet.y <= kGroundProbeReach - kGroundProbeAbove)
+    {
+        return SurfaceMaterial::Default;
+    }
+    return std::nullopt;
+}
+
+void FootstepSystem::emitStep(const glm::vec3& feet, float speedMps, float envelopeScale)
+{
+    if (const auto surface = surfaceUnder(feet))
+    {
+        m_audio->playSynth(*surface, speedMps, feet, envelopeScale);
+    }
 }
 
 void FootstepSystem::onClipEvent(const AnimationClipEvent& event)
@@ -176,30 +226,32 @@ void FootstepSystem::update(float deltaTime)
     {
         return;  // EDIT mode: the scene is silent.
     }
-    if (m_controller == nullptr || !m_controller->isInitialized())
-    {
-        return;
-    }
     if (m_audio == nullptr || !m_audio->isAvailable())
     {
         return;
     }
+    const std::optional<PlayerMotion> motion = playerMotion();
+    if (!motion)
+    {
+        resetCadence();
+        return;
+    }
 
-    const glm::vec3 vel = m_controller->getLinearVelocity();
+    const glm::vec3 vel = motion->velocity;
     const float horizSpeed = std::sqrt(vel.x * vel.x + vel.z * vel.z);
-    const bool onGround = m_controller->isOnGround();
+    const bool onGround = motion->onGround;
 
     if (landingTriggered(m_wasOnGround, onGround, m_airborneDownSpeed))
     {
         // A hard landing is one louder strike, not a walk step: energy from the
         // descent speed, a slightly longer ring (§7 step 4-5). Reset the walk
         // cadence so the first stride after landing starts fresh.
-        emitStep(m_airborneDownSpeed, kLandingEnvelopeScale);
+        emitStep(motion->feet, m_airborneDownSpeed, kLandingEnvelopeScale);
         m_stride.reset();
     }
     else if (onGround && m_stride.tick(horizSpeed, deltaTime))
     {
-        emitStep(horizSpeed, 1.0f);   // footstep envelopeScale = 1.0 (§7 step 5)
+        emitStep(motion->feet, horizSpeed, 1.0f);   // footstep envelopeScale = 1.0 (§7 step 5)
     }
 
     // Track descent for the next landing; cleared once grounded. Read AFTER the

@@ -48,6 +48,7 @@ FirstPersonController::FirstPersonController(Camera& camera, InputManager& input
 
 void FirstPersonController::update(float deltaTime, const std::vector<AABB>& colliders)
 {
+    m_velocity = glm::vec3(0.0f);
     if (!m_isEnabled)
     {
         return;
@@ -139,6 +140,10 @@ void FirstPersonController::update(float deltaTime, const std::vector<AABB>& col
 
         // Update camera position directly
         m_camera.setPosition(newPosition);
+        if (deltaTime > 0.0f)
+        {
+            m_velocity = (newPosition - currentPos) / deltaTime;
+        }
     }
 }
 
@@ -296,6 +301,7 @@ void FirstPersonController::applyTerrainCollision(glm::vec3& newPosition, float 
     }
 
     newPosition.y = m_smoothedTerrainY;
+    m_heightAboveGround = m_smoothedTerrainY - targetY;
 }
 
 void FirstPersonController::applyCollision(glm::vec3& newPosition, const std::vector<AABB>& colliders)
@@ -423,7 +429,27 @@ void FirstPersonController::setWalkMode(bool walk)
         // Initialize smoothed height from current camera position
         m_smoothedTerrainY = m_camera.getPosition().y;
     }
+    if (walk != m_walkMode)
+    {
+        m_velocity = glm::vec3(0.0f);
+        m_heightAboveGround = 0.0f;  // measured by the next update()
+    }
     m_walkMode = walk;
+}
+
+bool FirstPersonController::isOnGround() const
+{
+    // Easing down towards falling ground trails it by its fall per second over
+    // the easing rate; a sprint down the steepest walkable slope trails most.
+    const float steepest = std::tan(glm::radians(m_config.maxSlopeAngle));
+    const float trail = m_config.moveSpeed * m_config.sprintMultiplier * steepest
+        / std::max(m_config.terrainDampingDown, 0.001f);
+    return m_walkMode && m_heightAboveGround <= trail;
+}
+
+glm::vec3 FirstPersonController::getFeetPosition() const
+{
+    return m_camera.getPosition() - glm::vec3(0.0f, m_config.playerHeight, 0.0f);
 }
 
 bool FirstPersonController::isWalkMode() const

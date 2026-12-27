@@ -1284,6 +1284,8 @@ bool Engine::initialize(const EngineConfig& config)
                 if (m_physicsCharController->isInitialized())
                 {
                     m_usePhysicsController = !m_usePhysicsController;
+                    m_systemRegistry.getSystem<FootstepSystem>()->setWalker(
+                        m_usePhysicsController ? nullptr : m_controller.get());
                     if (m_usePhysicsController)
                     {
                         // Sync camera position to physics controller
@@ -1434,6 +1436,7 @@ bool Engine::initialize(const EngineConfig& config)
     // Post-init wiring: give the controller terrain reference for walk-mode
     // collision. A startup scene without terrain may be followed by one with it.
     m_controller->setTerrain(m_terrain);
+    m_systemRegistry.getSystem<FootstepSystem>()->setWalker(m_controller.get());
     if (m_terrain && m_terrain->isInitialized())
     {
         // The default meadow scene reshapes the freshly-initialized terrain and

@@ -137,6 +137,19 @@ public:
     /// @brief Returns true if walk mode is active.
     bool isWalkMode() const;
 
+    /// @brief How the player really moved in the last update(), after walls
+    ///        and ground (m/s). Zero while disabled, and right after a change
+    ///        between walking and flying.
+    glm::vec3 getLinearVelocity() const { return m_velocity; }
+
+    /// @brief True while walking with the feet on the ground, or no further
+    ///        above it than the eye trails on a downhill run. Without terrain
+    ///        a walk keeps its height, and counts as on the ground.
+    bool isOnGround() const;
+
+    /// @brief Where the player's feet are: the player's height below the eye.
+    glm::vec3 getFeetPosition() const;
+
     /// @brief Processes only camera look input (mouse + gamepad right stick).
     /// Used when the physics character controller handles movement.
     void processLookOnly(float deltaTime);
@@ -188,6 +201,8 @@ private:
     bool m_isGamepadSprinting;
     int m_gamepadId;
     float m_smoothedTerrainY = 0.0f; // Smoothed terrain height for damping
+    float m_heightAboveGround = 0.0f; // Of the feet, while walking on terrain
+    glm::vec3 m_velocity{0.0f};
     float m_cosMaxSlope = 0.0f;      // Pre-computed cos(maxSlopeAngle)
 
     // Joystick-presence probe rate-limit (ROADMAP Pe7). Before it we ran
