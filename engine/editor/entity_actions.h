@@ -20,6 +20,7 @@ class EditorCommand;
 class Entity;
 class Scene;
 class Selection;
+struct Transform;
 
 /// @brief Editor-level entity operations (duplicate, delete, transform clipboard).
 namespace EntityActions
@@ -116,6 +117,24 @@ Entity* groupEntities(Scene& scene, Selection& selection);
 void localTransformUnderGroup(const glm::mat4& world, const glm::vec3& parentPosition,
                               glm::vec3& position, glm::vec3& rotationDegrees,
                               glm::vec3& scale);
+
+/// @brief What a gizmo drag edits.
+enum class GizmoEdit
+{
+    MOVE,
+    ROTATE,
+    SCALE
+};
+
+/// @brief Takes a gizmo's result into a transform, changing only the part the
+///        gizmo edits: a move leaves rotation and scale as they are, to the
+///        bit, and a mirrored object stays mirrored on the same axis
+///        (3D_E-1566).
+/// A matrix override is first turned into position, rotation and scale.
+/// @param transform The transform being dragged.
+/// @param local The gizmo's matrix, in the parent's space.
+/// @param edit What the gizmo edits.
+void applyGizmoMatrix(Transform& transform, const glm::mat4& local, GizmoEdit edit);
 
 /// @brief Axis for align/distribute operations.
 enum class AlignAxis

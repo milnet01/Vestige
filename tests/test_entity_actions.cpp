@@ -321,3 +321,71 @@ TEST(EntityActionsGroup, DirectGroupKeepsWorldOrientationAndSize_0855)
 
     expectMatrixNear(f.child->getWorldMatrix(), before);
 }
+
+// ---------------------------------------------------------------------------
+// 3D_E-1566: a gizmo drag changes only what the gizmo edits
+// ---------------------------------------------------------------------------
+
+namespace
+{
+Transform tiltedTransform(const glm::vec3& scale)
+{
+    Transform transform;
+    transform.position = glm::vec3(1.0f, 2.0f, 3.0f);
+    transform.rotation = glm::vec3(30.0f, 40.0f, 0.0f);
+    transform.scale = scale;
+    return transform;
+}
+} // namespace
+
+TEST(EntityActionsGizmo, AMoveKeepsRotationAndScale_1566)
+{
+    for (const glm::vec3& scale : {glm::vec3(1.0f), glm::vec3(1.0f, 2.0f, 3.0f),
+                                   glm::vec3(1.0f, -2.0f, 1.0f), glm::vec3(-1.0f, -1.0f, -1.0f)})
+    {
+        Transform transform = tiltedTransform(scale);
+        for (int frame = 0; frame < 50; ++frame)
+        {
+            glm::mat4 moved = transform.getLocalMatrix();
+            moved[3].x += 0.1f;
+            EntityActions::applyGizmoMatrix(transform, moved, EntityActions::GizmoEdit::MOVE);
+        }
+        EXPECT_NEAR(transform.position.x, 6.0f, 1e-4f);
+        EXPECT_EQ(transform.rotation, glm::vec3(30.0f, 40.0f, 0.0f));
+        EXPECT_EQ(transform.scale, scale);
+    }
+}
+
+TEST(EntityActionsGizmo, ATurnAndAScaleKeepTheRest_1566)
+{
+    const glm::vec3 mirrored(1.0f, -2.0f, 1.0f);
+    Transform transform = tiltedTransform(mirrored);
+    const glm::mat4 turned =
+        glm::rotate(glm::mat4(1.0f), 0.5f, glm::vec3(0.0f, 0.0f, 1.0f))
+        * glm::mat4(glm::mat3(transform.getLocalMatrix()));
+    EntityActions::applyGizmoMatrix(transform, turned, EntityActions::GizmoEdit::ROTATE);
+    EXPECT_EQ(transform.position, glm::vec3(1.0f, 2.0f, 3.0f));
+    EXPECT_EQ(transform.scale, mirrored);
+    glm::mat4 shown = transform.getLocalMatrix();
+    shown[3] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    expectMatrixNear(shown, turned);
+
+    transform = tiltedTransform(mirrored);
+    const glm::mat4 larger =
+        transform.getLocalMatrix() * glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 3.0f, 1.0f));
+    EntityActions::applyGizmoMatrix(transform, larger, EntityActions::GizmoEdit::SCALE);
+    EXPECT_EQ(transform.rotation, glm::vec3(30.0f, 40.0f, 0.0f));
+    EXPECT_NEAR(transform.scale.y, -6.0f, 1e-4f);
+    EXPECT_NEAR(transform.scale.x, 1.0f, 1e-5f);
+}
+
+TEST(EntityActionsGizmo, AnImportedMatrixIsKeptBesidesTheMove_1566)
+{
+    Transform transform;
+    glm::mat4 imported = tiltedTransform(glm::vec3(2.0f, 1.0f, 1.0f)).getLocalMatrix();
+    transform.setLocalMatrix(imported);
+    imported[3].y += 4.0f;
+    EntityActions::applyGizmoMatrix(transform, imported, EntityActions::GizmoEdit::MOVE);
+    EXPECT_FALSE(transform.hasMatrixOverride());
+    expectMatrixNear(transform.getLocalMatrix(), imported);
+}

@@ -2283,24 +2283,10 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
             localMatrix = glm::inverse(parent->getWorldMatrix()) * model;
         }
 
-        // Decompose into translation, rotation (degrees), scale
-        float translation[3];
-        float rotation[3];
-        float scale[3];
-        ImGuizmo::DecomposeMatrixToComponents(
-            glm::value_ptr(localMatrix),
-            translation, rotation, scale
-        );
-
-        entity->transform.position = glm::vec3(translation[0], translation[1], translation[2]);
-        entity->transform.rotation = glm::vec3(rotation[0], rotation[1], rotation[2]);
-        entity->transform.scale = glm::vec3(scale[0], scale[1], scale[2]);
-
-        // Clear matrix override if present (user is now editing via TRS gizmo)
-        if (entity->transform.hasMatrixOverride())
-        {
-            entity->transform.clearMatrixOverride();
-        }
+        const auto edit = m_gizmoOperation == ImGuizmo::ROTATE ? EntityActions::GizmoEdit::ROTATE
+                        : m_gizmoOperation == ImGuizmo::SCALE  ? EntityActions::GizmoEdit::SCALE
+                                                               : EntityActions::GizmoEdit::MOVE;
+        EntityActions::applyGizmoMatrix(entity->transform, localMatrix, edit);
     }
 
     // Track gizmo hover/use for next frame's pick suppression

@@ -295,6 +295,42 @@ void localTransformUnderGroup(const glm::mat4& world, const glm::vec3& parentPos
     rotationDegrees = glm::degrees(glm::vec3(a, b, c));
 }
 
+void applyGizmoMatrix(Transform& transform, const glm::mat4& local, GizmoEdit edit)
+{
+    if (transform.hasMatrixOverride())
+    {
+        const glm::mat4 imported = transform.getLocalMatrix();
+        localTransformUnderGroup(imported, glm::vec3(0.0f), transform.position,
+                                 transform.rotation, transform.scale);
+        transform.clearMatrixOverride();
+    }
+
+    const glm::vec3 mirror(transform.scale.x < 0.0f ? -1.0f : 1.0f,
+                           transform.scale.y < 0.0f ? -1.0f : 1.0f,
+                           transform.scale.z < 0.0f ? -1.0f : 1.0f);
+    switch (edit)
+    {
+    case GizmoEdit::MOVE:
+        transform.position = glm::vec3(local[3]);
+        break;
+    case GizmoEdit::ROTATE:
+    {
+        // The mirroring stays in the scale, so it is taken out of the matrix:
+        // it would be read as part of the turn.
+        glm::vec3 position(0.0f);
+        glm::vec3 scale(1.0f);
+        localTransformUnderGroup(local * glm::scale(glm::mat4(1.0f), mirror), glm::vec3(0.0f),
+                                 position, transform.rotation, scale);
+        break;
+    }
+    case GizmoEdit::SCALE:
+        transform.scale = mirror * glm::vec3(glm::length(glm::vec3(local[0])),
+                                             glm::length(glm::vec3(local[1])),
+                                             glm::length(glm::vec3(local[2])));
+        break;
+    }
+}
+
 Entity* groupEntities(Scene& scene, Selection& selection)
 {
     if (!selection.hasSelection())
