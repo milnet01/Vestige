@@ -620,6 +620,11 @@ void PhysicsWorld::applyImpulse(JPH::BodyID bodyId, const glm::vec3& impulse)
     bodyInterface.AddImpulse(bodyId, toJolt(impulse));
 }
 
+bool PhysicsWorld::hasRoomForBody() const
+{
+    return m_initialized && m_physicsSystem->GetNumBodies() < m_physicsSystem->GetMaxBodies();
+}
+
 unsigned int PhysicsWorld::getActiveBodyCount() const
 {
     if (!m_initialized)

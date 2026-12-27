@@ -209,6 +209,9 @@ public:
     /// @brief Applies an impulse to a dynamic body.
     void applyImpulse(JPH::BodyID bodyId, const glm::vec3& impulse);
 
+    /// @brief True while the body limit leaves room for another body.
+    bool hasRoomForBody() const;
+
     /// @brief Returns the number of active bodies.
     unsigned int getActiveBodyCount() const;
 

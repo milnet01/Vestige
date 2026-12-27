@@ -210,7 +210,8 @@ RigidBody::BodySource RigidBody::currentSource() const
 
 bool RigidBody::refreshBody(PhysicsWorld& world)
 {
-    if (m_isTried && currentSource() == m_madeFrom)
+    const bool isWorthRetrying = m_isRefused && world.hasRoomForBody();
+    if (m_isTried && !isWorthRetrying && currentSource() == m_madeFrom)
     {
         if (hasBody()
             && (friction != m_madeFriction || restitution != m_madeRestitution
@@ -378,6 +379,7 @@ void RigidBody::createBody(PhysicsWorld& world)
         m_bodyId = world.createKinematicBody(shape, pos, rot);
         break;
     }
+    m_isRefused = !hasBody();
     if (hasBody())
     {
         applySurface();
@@ -405,6 +407,7 @@ void RigidBody::destroyBody()
     }
     m_world = nullptr;
     m_isTried = false;
+    m_isRefused = false;
 }
 
 void RigidBody::syncTransform(float deltaTime)

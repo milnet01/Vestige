@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace Vestige::Testing
 {
@@ -21,13 +22,12 @@ namespace
 
 using PhysicsEditTest = PhysicsSceneFixture;
 
-std::ptrdiff_t bodyWarnings()
+std::ptrdiff_t loggedProblems(const std::string& text)
 {
     const auto entries = Logger::getEntries();
-    return std::count_if(entries.begin(), entries.end(), [](const LogEntry& entry)
+    return std::count_if(entries.begin(), entries.end(), [&text](const LogEntry& entry)
     {
-        return entry.level >= LogLevel::Warning
-            && entry.message.find("no body created") != std::string::npos;
+        return entry.level >= LogLevel::Warning && entry.message.find(text) != std::string::npos;
     });
 }
 
@@ -127,15 +127,40 @@ TEST_F(PhysicsEditTest, ABodyThatCannotBeMadeWarnsOnceUntilItIsEdited)
     Logger::clearEntries();
     frames(10);
     EXPECT_FALSE(bodyOf(*box).hasBody());
-    EXPECT_EQ(bodyWarnings(), 1);
+    EXPECT_EQ(loggedProblems("no body created"), 1);
 
     bodyOf(*box).shapeSize.z = 0.02f;  // still too thin
     frames(10);
-    EXPECT_EQ(bodyWarnings(), 2);
+    EXPECT_EQ(loggedProblems("no body created"), 2);
     bodyOf(*box).shapeSize.z = 0.5f;
     frames(10);
     EXPECT_TRUE(bodyOf(*box).hasBody());
-    EXPECT_EQ(bodyWarnings(), 2);
+    EXPECT_EQ(loggedProblems("no body created"), 2);
+}
+
+TEST(PhysicsEditFullWorldTest, ABodyRefusedByAFullWorldIsMadeOnceThereIsRoom)
+{
+    PhysicsWorldConfig config;
+    config.maxBodies = 1;
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize(config));
+    Scene scene("Full");
+    Entity* first = scene.createEntity("First");
+    first->addComponent<RigidBody>();
+    Entity* second = scene.createEntity("Second");
+    second->addComponent<RigidBody>();
+    Logger::clearEntries();
+    for (int i = 0; i < 10; ++i)
+    {
+        PhysicsSceneSync::step(scene, world);
+    }
+    EXPECT_FALSE(second->getComponent<RigidBody>()->hasBody());
+    EXPECT_EQ(loggedProblems("body limit"), 1);
+
+    scene.removeEntity(first->getId());
+    PhysicsSceneSync::step(scene, world);
+    EXPECT_TRUE(second->getComponent<RigidBody>()->hasBody());
+    world.shutdown();
 }
 
 TEST_F(PhysicsEditTest, JointEditsReachTheJointThatExists)

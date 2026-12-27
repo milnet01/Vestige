@@ -100,7 +100,7 @@ public:
     ///        new surface, or makes it again for a new shape, motion type or
     ///        mass (a moving body keeps its place and speed). Only compares
     ///        when nothing changed. Settings that gave no body are not tried
-    ///        again until they change.
+    ///        again until they change, or until a full world has room.
     /// @return True when it made a body.
     bool refreshBody(PhysicsWorld& world);
 
@@ -171,6 +171,7 @@ private:
     PhysicsWorld* m_world = nullptr;
 
     bool m_isTried = false;    ///< createBody() ran for m_madeFrom, body or not.
+    bool m_isRefused = false;  ///< It had a shape, but the world was full.
     BodySource m_madeFrom;
     float m_madeFriction = 0.0f;
     float m_madeRestitution = 0.0f;
