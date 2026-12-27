@@ -444,6 +444,11 @@ set(ENGINE_SOURCES
 # Create static library
 add_library(vestige_engine STATIC ${ENGINE_SOURCES})
 
+# Every program that links the engine takes file names as UTF-8 text.
+if(MSVC)
+    target_sources(vestige_engine INTERFACE ${CMAKE_SOURCE_DIR}/cmake/utf8_code_page.manifest)
+endif()
+
 # Precompiled headers — GLM appears in nearly every engine TU; precompiling it
 # once speeds clean builds (engine_pch.h says why the STL is left out). Routed through a
 # header file (not inline <angle> headers, which clash with the genexp's own

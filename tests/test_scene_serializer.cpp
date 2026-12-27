@@ -378,6 +378,49 @@ TEST_F(SceneSerializerResetGlTest, NonFiniteTerrainValuesAreReplacedAndReported_
     EXPECT_EQ(terrain.getSplats()[2], rock);
 }
 
+// 3D_E-1473: on Windows the side files' names went into the scene in the
+// system's 8-bit code page, so a scene named in another alphabet lost its
+// terrain on the next load, and the save after that deleted the files.
+TEST_F(SceneSerializerResetGlTest, SceneNamedInAnyAlphabetKeepsItsTerrain_1473)
+{
+    const char* const names[] = {
+        "Caf\xC3\xA9",                       // Café
+        "\xD7\x9E\xD7\xA9\xD7\x9B\xD7\x9F",  // mishkan, the Tabernacle, in Hebrew
+    };
+    for (const char* name : names)
+    {
+        SCOPED_TRACE(name);
+        const fs::path folder = m_dir / fs::u8path(name);
+        fs::create_directories(folder);
+        const fs::path path = folder / fs::u8path(std::string(name) + ".scene");
+        ResourceManager resources;
+        Terrain terrain;
+        ASSERT_TRUE(terrain.initialize(TerrainConfig{}));
+        const std::vector<float> hill(terrain.getHeights().size(), 0.5f);
+        const fs::path raw = m_dir / "hill.r32";
+        ASSERT_TRUE(Terrain::writeHeightmapFile(raw, hill));
+        ASSERT_TRUE(terrain.loadHeightmap(raw));
+
+        Scene scene(name);
+        for (int round = 0; round < 2; ++round)  // the second save cleans up after the first
+        {
+            SceneSerializerResult result;
+            ASSERT_NO_THROW(result = SceneSerializer::saveScene(scene, path, resources, nullptr,
+                                                                &terrain));
+            ASSERT_TRUE(result.success) << result.errorMessage;
+            terrain.shutdown();
+            ASSERT_NO_THROW(result = SceneSerializer::loadScene(scene, path, resources, nullptr,
+                                                                &terrain));
+            ASSERT_TRUE(result.success) << result.errorMessage;
+            EXPECT_EQ(result.warningCount, 0);
+            ASSERT_TRUE(terrain.isInitialized());
+            EXPECT_EQ(terrain.getHeights(), hill);
+        }
+        EXPECT_EQ(std::distance(fs::directory_iterator(folder), fs::directory_iterator{}), 3)
+            << "one scene, one heightmap, one splatmap";
+    }
+}
+
 TEST_F(SceneSerializerTest, ClearEntitiesRemovesAllChildren)
 {
     Scene scene("Test");

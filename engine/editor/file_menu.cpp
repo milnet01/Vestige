@@ -1372,7 +1372,17 @@ void FileMenu::recoverAutoSave(Scene* scene, Selection& selection)
         std::string originalPath;
         if (std::getline(pathIn, originalPath) && !originalPath.empty())
         {
-            m_currentScenePath = originalPath;
+            try
+            {
+                m_currentScenePath = originalPath;
+            }
+            catch (const std::exception& e)
+            {
+                // Windows refuses a path that is not UTF-8. Version 0.1.77 and
+                // earlier wrote an accented one in the computer's code page.
+                Logger::warning(std::string("Recovery: the scene's own path could not be read: ")
+                                + e.what());
+            }
         }
     }
 
