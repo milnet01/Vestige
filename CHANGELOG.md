@@ -26,6 +26,27 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-27 Fixed — echo, footsteps, captions, switching headphones
+
+- **Captions now appear when the computer has no working sound device**, also
+  for sounds that start by themselves (3D_E-1467).
+- **New**: when your headphones or speakers change or are unplugged, Vestige
+  asks whether to move the sound to the current ones. The editor asks in a
+  window; in play mode, press O. You can change that key in the settings. The
+  automatic setting failed before; it now moves the sound without asking
+  (3D_E-1465).
+- **Fixed**: rooms have their echo. A reverb zone with no recording plays its
+  preset, and zones with a recording or a baked echo are heard too; all of
+  them were silent before (3D_E-1464).
+- **Fixed**: you hear your own footsteps and landings in the default walking
+  mode, which G turns on (3D_E-1468).
+- **Fixed**: a sound fully behind a wall stays muffled and keeps its direction
+  (3D_E-1466).
+- **Fixed**: a sound placed on a solid object is no longer muffled by that
+  object (3D_E-1469).
+- **Fixed**: baking room echo from the command line puts walls and listening
+  points where the editor does (3D_E-1463).
+
 ### 2026-12-27 Fixed — safe mode flicker, damaged files, names in any alphabet, updates
 
 - **Photosensitive safe mode now slows torch, candle and campfire light

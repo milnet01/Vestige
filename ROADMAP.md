@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1757 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1760 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -19795,77 +19795,84 @@ until every batch is done.
   Priority: 2 — the next save would write the scene without them.
   Lanes: core, editor.
 
-- 📋 [3D_E-1463] **The command-line acoustic bake places walls and probes where they are.**
+- ✅ [3D_E-1463] **The command-line acoustic bake places walls and probes where they are.**
   Where: engine/audio/acoustic_baker.cpp bakeScene; engine/core/engine.cpp bakeActiveSceneAcoustics.
   What: no scene update runs before the bake, so world matrices are still identity.
   Fix: scene.update(0.0f, true) before the physics sync, as bakeGlobalIllumination does.
   Done when: a CLI-path bake equals the editor's bake for a room away from the origin.
+  Done (2026-12-27): fixed in 9b27895a.
   **Layman:** Baking room echo from the command line gives wrong results and replaces good ones.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — silently replaces a good bake with a wrong one.
   Lanes: audio, core.
 
-- 📋 [3D_E-1464] **A reverb zone without an impulse file still has its own echo.**
+- ✅ [3D_E-1464] **A reverb zone without an impulse file still has its own echo.**
   Where: engine/systems/reverb_system.cpp driveFromZones.
   What: with the convolution backend, which the bundled OpenAL Soft offers, an empty irPath drives nothing and the preset is ignored.
   Fix: make an impulse response from the preset's parameters, or switch the slot to the parametric effect for that zone.
   Done when: a test hears (or reads from the slot) each preset's decay with no file set.
+  Done (2026-12-27): fixed in 4e64853e and dc6ef0a7.
   **Layman:** A new reverb zone makes no echo of its own.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — the default zone does nothing on the default sound path.
   Lanes: audio.
 
-- 📋 [3D_E-1465] **Sound comes back after the headphones or speakers change.**
+- ✅ [3D_E-1465] **Sound comes back after the headphones or speakers change.**
   Where: engine/audio/audio_engine.cpp deviceEventTrampoline, reopenToDefaultDevice; setDeviceChangeListener has no caller.
   What: "Notify", the default, has no listener, so nothing asks. "Auto" passes OpenAL Soft's sentence ("Default playback device changed: ...") as a device name, so the reopen fails.
   Fix: ignore the message and reopen with no name; register a listener that asks in the UI and reopens on yes.
   Done when: tests cover both modes with a fake reopen call.
+  Done (2026-12-27): fixed in 9f3f18b9.
   **Layman:** Unplugging a headset can silence the program until it is restarted.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — no sound until a restart, with the default setting.
   Lanes: audio, ui.
 
-- 📋 [3D_E-1466] **A sound fully behind a wall stays muffled and in its place.**
+- ✅ [3D_E-1466] **A sound fully behind a wall stays muffled and in its place.**
   Where: engine/audio/audio_lod.cpp audioLodTier.
   What: occlusion alone raises the LOD tier; CheapSpatial drops the low-pass and Drop2D drops the 3D position.
   Fix: choose the tier by distance only, or keep filter and position when occlusion caused it. Update audio_lod.h.
   Done when: a near source keeps its low-pass and position from 0 to 1 occlusion.
+  Done (2026-12-27): fixed in 904d80df.
   **Layman:** A sound behind a thick wall becomes clear again and seems to come from inside your head.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — heard in any scene with walls, with the default settings.
   Lanes: audio.
 
-- 📋 [3D_E-1467] **Captions show when there is no working sound device.**
+- ✅ [3D_E-1467] **Captions show when there is no working sound device.**
   Where: engine/systems/audio_system.cpp update; ambient beds; the PlaySound script node.
   What: an early return without a device skips the captions.
   Fix: announce due captions before the device check.
   Done when: a test with no device shows an auto-play, an ambient and a PlaySound caption.
+  Done (2026-12-27): fixed in 190be72f.
   **Layman:** People without working sound do not get captions for sounds that start by themselves.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — captions matter most to exactly these users.
   Lanes: audio, ui, accessibility.
 
-- 📋 [3D_E-1468] **The player's footsteps sound in the default walking mode.**
+- ✅ [3D_E-1468] **The player's footsteps sound in the default walking mode.**
   Where: engine/systems/footstep_system.cpp; engine/core/engine.h m_usePhysicsController (false).
   What: steps are read from the Jolt controller only, which does not run in the default mode.
   Fix: feed the system the velocity and ground state of the controller in use.
   Done when: a test in each mode hears steps and a landing.
+  Done (2026-12-27): fixed in 83be3458.
   **Layman:** The player makes no footstep sounds unless a hidden key switches the walking mode.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — a promised sound that is missing by default.
   Lanes: audio, physics.
 
-- 📋 [3D_E-1469] **A sound on a solid object is not muffled by that object.**
+- ✅ [3D_E-1469] **A sound on a solid object is not muffled by that object.**
   Where: engine/systems/audio_occlusion_system.cpp, ignoreBody.
   What: only a RigidBody is ignored; the box StaticColliderBodies makes for a plain mesh is not.
   Fix: ignore every body whose tag names the source entity.
   Done when: a source on a mesh without a RigidBody has occlusion 0 in the open.
+  Done (2026-12-27): fixed in e86fb342 and dc6ef0a7.
   **Layman:** A radio placed in a scene sounds as if it were behind a wall.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24456,6 +24463,48 @@ until every batch is done.
   Source: fix-3D_E-1600-2026-12-27.
   Priority: 4 — rare files; the model is refused with a message, nothing is lost.
   Lanes: resource, loaders.
+
+- 📋 [3D_E-1758] **Loading and attaching a room recording never holds up a frame.**
+  Where: engine/audio/audio_engine.cpp loadReverbIrWithin, attachReverbIr;
+  engine/systems/reverb_system.cpp preloadNextIr.
+  What: decoding and rate conversion run on the main thread. Standalone timings
+  on a busy machine (2026-12-27) for 5 s of stereo: about 13 ms to convert,
+  about 11 ms to attach on entering the room. The pool budget is checked only
+  after converting. A recording loaded before a device change keeps the old
+  rate, so attaching it costs more.
+  Fix: decode and convert on a worker, check the budget from the frame count
+  first, convert again after a device change, and limit or split the attach.
+  Done when: a Release frame log of entering a room with a 5 s stereo recording
+  has no frame over 16.667 ms.
+  **Layman:** Walking into a room with a long recorded echo can make the picture stutter for a moment.
+  Kind: perf.
+  Source: fix-3D_E-1464-2026-12-27.
+  Priority: 3 — long recordings only, but 60 FPS per frame is a hard requirement.
+  Lanes: audio.
+
+- 📋 [3D_E-1759] **A sound on a part of a solid object is not muffled by the rest of that object.**
+  Where: engine/systems/audio_occlusion_system.cpp PassThroughSoundSource.
+  What: the ray passes the bodies of the source entity and of its children, not
+  those of its parent. A sound entity placed under a solid mesh is still blocked.
+  Fix: decide how far up counts as the same object, then pass those bodies.
+  Done when: a source on a child of a solid mesh has occlusion 0 in the open.
+  **Layman:** A sound attached to part of an object can still sound muffled by the object itself.
+  Kind: fix.
+  Source: fix-3D_E-1469-2026-12-27.
+  Priority: 4 — only sounds attached below a solid parent.
+  Lanes: audio, physics.
+
+- 📋 [3D_E-1760] **The acoustic bake counts every solid mesh as a wall.**
+  Where: engine/audio/acoustic_baker.cpp gatherBakeInputs.
+  What: only static RigidBody components give walls. A solid mesh without one
+  blocks sounds, but the bake does not see it. Found by reading; not run.
+  Done when: a room of plain solid meshes bakes the same echo as one of static
+  rigid bodies.
+  **Layman:** A baked room echo can ignore walls that are ordinary solid objects.
+  Kind: fix.
+  Source: fix-3D_E-1463-2026-12-27.
+  Priority: 3 — a baked echo ignores ordinary solid walls.
+  Lanes: audio, physics.
 
 ## 0.3.0 — An editor a builder can use
 
