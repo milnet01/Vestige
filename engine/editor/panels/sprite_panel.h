@@ -18,6 +18,7 @@
 namespace Vestige
 {
 
+class CommandHistory;
 class Scene;
 class Selection;
 class SpriteAtlas;
@@ -35,7 +36,9 @@ public:
     /// @brief Draws the panel. Call inside the ImGui frame.
     /// Null @p scene / @p selection are safe — the panel renders as
     /// "no scene" / "no selection" messaging.
-    void draw(Scene* scene, Selection* selection);
+    /// @param history Adding a SpriteComponent is an undo step in it; null
+    ///        records nothing.
+    void draw(Scene* scene, Selection* selection, CommandHistory* history = nullptr);
 
     /// @brief Returns the atlas currently loaded in the panel, if any.
     std::shared_ptr<SpriteAtlas> getLoadedAtlas() const { return m_atlas; }

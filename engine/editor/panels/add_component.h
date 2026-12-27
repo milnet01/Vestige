@@ -11,8 +11,10 @@
 namespace Vestige
 {
 
+class CommandHistory;
 class Entity;
 class ResourceManager;
+class Scene;
 
 namespace AddComponent
 {
@@ -26,6 +28,10 @@ std::vector<std::string> addableNames(const Entity& entity, const ResourceManage
 /// @return true when the entity now owns it; false for an unknown name, a type
 ///         the entity already owns, or one that cannot be made from defaults.
 bool addByName(const std::string& typeName, Entity& entity, ResourceManager& resources);
+
+/// @brief As addByName(), as one undo step.
+bool addByNameUndoable(const std::string& typeName, Entity& entity, ResourceManager& resources,
+                       Scene& scene, CommandHistory& history);
 
 } // namespace AddComponent
 } // namespace Vestige

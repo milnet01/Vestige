@@ -5,6 +5,8 @@
 /// @brief SpritePanel implementation.
 #include "editor/panels/sprite_panel.h"
 
+#include "editor/command_history.h"
+#include "editor/commands/add_component_command.h"
 #include "editor/selection.h"
 #include "renderer/sprite_atlas.h"
 #include "scene/entity.h"
@@ -12,6 +14,9 @@
 #include "scene/sprite_component.h"
 
 #include <imgui.h>
+
+#include <memory>
+#include <vector>
 
 namespace Vestige
 {
@@ -31,7 +36,7 @@ bool SpritePanel::loadAtlasFromPath(const std::string& jsonPath)
     return true;
 }
 
-void SpritePanel::draw(Scene* scene, Selection* selection)
+void SpritePanel::draw(Scene* scene, Selection* selection, CommandHistory* history)
 {
     if (!m_visible)
     {
@@ -117,6 +122,13 @@ void SpritePanel::draw(Scene* scene, Selection* selection)
             if (ImGui::Button("Add SpriteComponent"))
             {
                 sprite = selectedEntity->addComponent<SpriteComponent>();
+                if (history)
+                {
+                    history->execute(std::make_unique<AddComponentCommand>(
+                        *scene, *selectedEntity,
+                        std::vector<uint32_t>{ComponentTypeId::get<SpriteComponent>()},
+                        "SpriteComponent"));
+                }
             }
         }
         if (sprite)

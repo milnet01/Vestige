@@ -159,6 +159,18 @@ public:
         m_components.erase(id);
     }
 
+    /// @brief Takes a component off this entity and hands it over, so that an
+    ///        undo step can keep it. It gives back what it holds outside the
+    ///        entity (Component::onLeaveScene) and has no owner until
+    ///        putComponent().
+    /// @param typeId Its type, as in getComponentTypeIds().
+    /// @return The component, or nullptr when there is none of that type.
+    std::unique_ptr<Component> takeComponent(uint32_t typeId);
+
+    /// @brief Gives this entity a component that takeComponent() took. It
+    ///        replaces one of the same type.
+    void putComponent(uint32_t typeId, std::unique_ptr<Component> component);
+
     /// @brief Returns the type IDs of all components attached to this entity.
     std::vector<uint32_t> getComponentTypeIds() const
     {

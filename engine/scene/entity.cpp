@@ -197,6 +197,29 @@ bool Entity::isActiveInScene() const
     return at == nullptr;
 }
 
+std::unique_ptr<Component> Entity::takeComponent(uint32_t typeId)
+{
+    const auto it = m_components.find(typeId);
+    if (it == m_components.end())
+    {
+        return nullptr;
+    }
+    it->second->onLeaveScene();
+    std::unique_ptr<Component> component = std::move(it->second);
+    m_components.erase(it);
+    component->setOwner(nullptr);
+    return component;
+}
+
+void Entity::putComponent(uint32_t typeId, std::unique_ptr<Component> component)
+{
+    if (component)
+    {
+        component->setOwner(this);
+        m_components[typeId] = std::move(component);
+    }
+}
+
 void Entity::leaveScene()
 {
     for (auto& [id, component] : m_components)

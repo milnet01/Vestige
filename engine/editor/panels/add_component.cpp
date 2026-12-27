@@ -5,11 +5,17 @@
 /// @brief Inspector "Add Component" list .
 #include "editor/panels/add_component.h"
 
+#include "editor/command_history.h"
+#include "editor/commands/add_component_command.h"
 #include "scene/entity.h"
 #include "utils/component_serializer_registry.h"
 #include "utils/entity_serializer.h"
 
 #include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <memory>
+#include <utility>
 
 namespace Vestige
 {
@@ -55,6 +61,31 @@ bool addByName(const std::string& typeName, Entity& entity, ResourceManager& res
     }
     entry->deserialize(nlohmann::json::object(), entity, resources);
     return owns(*entry, entity, resources);
+}
+
+bool addByNameUndoable(const std::string& typeName, Entity& entity, ResourceManager& resources,
+                       Scene& scene, CommandHistory& history)
+{
+    const std::vector<uint32_t> before = entity.getComponentTypeIds();
+    if (!addByName(typeName, entity, resources))
+    {
+        return false;
+    }
+    std::vector<uint32_t> added = entity.getComponentTypeIds();
+    added.erase(std::remove_if(added.begin(), added.end(),
+                               [&before](uint32_t id)
+                               { return std::find(before.begin(), before.end(), id) != before.end(); }),
+                added.end());
+    if (added.empty())
+    {
+        // It took the place of one the engine had made for itself (an animator
+        // that only carries face weights), so there is none to take off again.
+        history.markUnsavedChange();
+        return true;
+    }
+    history.execute(std::make_unique<AddComponentCommand>(scene, entity, std::move(added),
+                                                          typeName));
+    return true;
 }
 
 } // namespace AddComponent

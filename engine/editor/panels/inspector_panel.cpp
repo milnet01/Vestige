@@ -874,7 +874,15 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
             {
                 if (ImGui::Selectable(name.c_str()))
                 {
-                    AddComponent::addByName(name, *entity, *m_resourceManager);
+                    if (m_commandHistory && m_currentScene)
+                    {
+                        AddComponent::addByNameUndoable(name, *entity, *m_resourceManager,
+                                                        *m_currentScene, *m_commandHistory);
+                    }
+                    else
+                    {
+                        AddComponent::addByName(name, *entity, *m_resourceManager);
+                    }
                 }
             }
             ImGui::EndCombo();
