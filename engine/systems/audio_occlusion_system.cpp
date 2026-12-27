@@ -15,7 +15,7 @@
 #include "core/system_registry.h"
 #include "systems/audio_system.h"
 #include "physics/physics_world.h"
-#include "physics/rigid_body.h"
+#include "physics/surface_material.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
@@ -105,7 +105,39 @@ struct FlatRay
     glm::vec3 origin{0.0f};
     glm::vec3 dir{0.0f, 0.0f, 1.0f};  // placeholder for maxDist==0 rays
     float maxDist = 0.0f;
-    JPH::BodyID ignoreBody;
+    Scene* scene = nullptr;
+    const Entity* source = nullptr;
+};
+
+/// @brief Lets a ray through the bodies of the object that makes the sound: its
+///        rigid body, the static box of its mesh, and those of the parts below
+///        it, all of which carry the id of their entity.
+class PassThroughSoundSource : public JPH::BodyFilter
+{
+public:
+    PassThroughSoundSource(Scene* scene, const Entity* source)
+        : m_scene(scene), m_source(source)
+    {
+    }
+
+    bool ShouldCollideLocked(const JPH::Body& body) const override
+    {
+        const EntityId id = unpackEntity(body.GetUserData());
+        if (m_scene == nullptr || m_source == nullptr || id == 0)
+        {
+            return true;
+        }
+        const Entity* part = m_scene->findEntityById(id);
+        while (part != nullptr && part != m_source)
+        {
+            part = part->getParent();
+        }
+        return part == nullptr;
+    }
+
+private:
+    Scene* m_scene;
+    const Entity* m_source;
 };
 
 struct RayHit
@@ -130,8 +162,9 @@ FlatRay makeRay(const OcclusionQuery& query, int index)
     const float distance     = glm::length(toTarget);
 
     FlatRay ray;
-    ray.origin     = query.listenerPos;
-    ray.ignoreBody = query.ignoreBody;
+    ray.origin = query.listenerPos;
+    ray.scene  = query.scene;
+    ray.source = query.source;
     if (distance > 0.0f)
     {
         ray.dir     = toTarget / distance;
@@ -140,12 +173,14 @@ FlatRay makeRay(const OcclusionQuery& query, int index)
     return ray;
 }
 
-/// @brief Casts one ray. Read-only and lock-free, so safe on a worker.
+/// @brief Casts one ray. Only reads the physics world and the scene, which
+///        nothing changes while the main thread waits, so safe on a worker.
 RayHit castRay(const PhysicsWorld& physics, const FlatRay& ray)
 {
     RayHit hit;
     hit.blocked = physics.rayCast(ray.origin, ray.dir, ray.maxDist, hit.body,
-                                  hit.distance, ray.ignoreBody);
+                                  hit.distance,
+                                  PassThroughSoundSource(ray.scene, ray.source));
     return hit;
 }
 
@@ -188,9 +223,9 @@ OcclusionMeasurement measureOcclusion(const PhysicsWorld& physics,
                                       const glm::vec3& sourcePos,
                                       int rayCount,
                                       float sourceRadius,
-                                      JPH::BodyID ignoreBody)
+                                      Scene* scene, const Entity* source)
 {
-    const OcclusionQuery query{listenerPos, sourcePos, rayCount, sourceRadius, ignoreBody};
+    const OcclusionQuery query{listenerPos, sourcePos, rayCount, sourceRadius, scene, source};
     const int count = clampedRayCount(query);
     std::array<RayHit, kMaxOcclusionRayCount> hits;
     for (int i = 0; i < count; ++i)
@@ -383,20 +418,13 @@ void AudioOcclusionSystem::update(float deltaTime)
                 resolveSourceGain(mixer, comp->bus, comp->volume);
             if (preGain > kAudibleGainEps && distance <= maxDistance)
             {
-                // A source with its own body must not occlude itself; a source
-                // with no body casts with an invalid ignore id ({}).
-                JPH::BodyID ignoreBody;
-                if (auto* body = entity.getComponent<RigidBody>();
-                    body != nullptr && body->hasBody())
-                {
-                    ignoreBody = body->getBodyId();
-                }
                 OcclusionQuery query;
                 query.listenerPos  = listenerPos;
                 query.sourcePos    = sourcePos;
                 query.rayCount     = rayCount;
                 query.sourceRadius = sourceRadius;
-                query.ignoreBody   = ignoreBody;
+                query.scene        = scene;
+                query.source       = &entity;
                 eligible.push_back({id, query});
                 eligibleNow = true;
             }

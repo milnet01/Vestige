@@ -14,6 +14,7 @@
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyID.h>
 #include <Jolt/Physics/Body/BodyLockMulti.h>
 #include <Jolt/Physics/Body/Body.h>
@@ -299,6 +300,13 @@ public:
                  float maxDistance,
                  JPH::BodyID& outBodyId, float& outHitDistance,
                  JPH::BodyID ignoreBodyId = JPH::BodyID()) const;
+
+    /// @brief As the overload above, but the ray passes through every body
+    ///        @a bodyFilter turns away.
+    bool rayCast(const glm::vec3& origin, const glm::vec3& direction,
+                 float maxDistance,
+                 JPH::BodyID& outBodyId, float& outHitDistance,
+                 const JPH::BodyFilter& bodyFilter) const;
 
     /// @brief Sweeps a sphere along a direction and returns the closest hit.
     ///

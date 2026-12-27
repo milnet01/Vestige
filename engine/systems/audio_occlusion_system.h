@@ -8,9 +8,6 @@
 #include "core/i_system.h"
 #include "audio/audio_occlusion.h"
 
-#include <Jolt/Jolt.h>  // prelude: defines JPH_NAMESPACE_* + fixed-width types
-#include <Jolt/Physics/Body/BodyID.h>
-
 #include <glm/glm.hpp>
 
 #include <array>
@@ -27,6 +24,8 @@ class PhysicsWorld;
 class JobSystem;
 class AudioEngine;
 class AudioSystem;
+class Entity;
+class Scene;
 
 /// @brief Hard ceiling on rays cast per frame across all sources (§4.5): the
 ///        pool-max product `MAX_SOURCES(32) × kMaxOcclusionRayCount(16)`. The
@@ -76,9 +75,10 @@ const std::array<glm::vec3, kMaxOcclusionRayCount>& occlusionRayOffsets();
 /// @param sourcePos   World-space source position — the sphere centre.
 /// @param rayCount    Rays to sample, clamped to [1, kMaxOcclusionRayCount].
 /// @param sourceRadius Radius of the source sampling sphere (metres).
-/// @param ignoreBody  The source's own physics body, excluded so a source can
-///                    never occlude itself. Pass an invalid id ({}) when the
-///                    source has no body.
+/// @param scene       The scene `source` is in. Null excludes nothing.
+/// @param source      The entity that makes the sound. Its own bodies, and those
+///                    of the entities below it, never block its sound. Null
+///                    excludes nothing.
 /// @note Main-thread only — resolves the nearest blocking body's material via
 ///       `getSurfaceMaterial`, which takes a body lock (`physics_world.h`).
 OcclusionMeasurement measureOcclusion(const PhysicsWorld& physics,
@@ -86,7 +86,8 @@ OcclusionMeasurement measureOcclusion(const PhysicsWorld& physics,
                                       const glm::vec3& sourcePos,
                                       int rayCount = 1,
                                       float sourceRadius = 0.0f,
-                                      JPH::BodyID ignoreBody = JPH::BodyID());
+                                      Scene* scene = nullptr,
+                                      const Entity* source = nullptr);
 
 /// @brief One source's occlusion measurement request, for the batched
 ///        (parallel) path.
@@ -96,7 +97,8 @@ struct OcclusionQuery
     glm::vec3 sourcePos{0.0f};
     int rayCount = 1;
     float sourceRadius = 0.0f;
-    JPH::BodyID ignoreBody;
+    Scene* scene = nullptr;          ///< As `measureOcclusion`'s.
+    const Entity* source = nullptr;  ///< As `measureOcclusion`'s.
 };
 
 /// @brief Measures many sources at once, casting every ray across MT2 workers

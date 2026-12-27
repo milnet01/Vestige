@@ -949,6 +949,16 @@ bool PhysicsWorld::rayCast(const glm::vec3& origin, const glm::vec3& direction,
                             JPH::BodyID& outBodyId, float& outHitDistance,
                             JPH::BodyID ignoreBodyId) const
 {
+    // The invalid id matches no body, so nothing is ignored by default.
+    return rayCast(origin, direction, maxDistance, outBodyId, outHitDistance,
+                   JPH::IgnoreSingleBodyFilter{ignoreBodyId});
+}
+
+bool PhysicsWorld::rayCast(const glm::vec3& origin, const glm::vec3& direction,
+                            float maxDistance,
+                            JPH::BodyID& outBodyId, float& outHitDistance,
+                            const JPH::BodyFilter& bodyFilter) const
+{
     outBodyId = JPH::BodyID();
     if (!m_initialized || maxDistance <= 0.0f || isZeroDirection(direction))
     {
@@ -963,13 +973,8 @@ bool PhysicsWorld::rayCast(const glm::vec3& origin, const glm::vec3& direction,
     const JPH::RRayCast ray(toJolt(origin), toJolt(direction * maxDistance));
     JPH::RayCastResult result;
 
-    const JPH::NarrowPhaseQuery& query = m_physicsSystem->GetNarrowPhaseQuery();
-    const bool hit = ignoreBodyId.IsInvalid()
-        ? query.CastRay(ray, result)
-        : query.CastRay(ray, result,
-                        JPH::BroadPhaseLayerFilter{},
-                        JPH::ObjectLayerFilter{},
-                        JPH::IgnoreSingleBodyFilter{ignoreBodyId});
+    const bool hit = m_physicsSystem->GetNarrowPhaseQuery().CastRay(
+        ray, result, JPH::BroadPhaseLayerFilter{}, JPH::ObjectLayerFilter{}, bodyFilter);
 
     if (hit)
     {

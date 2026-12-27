@@ -19,6 +19,8 @@
 #include "core/job_system.h"
 #include "physics/physics_world.h"
 #include "physics/surface_material.h"
+#include "scene/entity.h"
+#include "scene/scene.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
@@ -44,8 +46,7 @@ JPH::BodyID makeWall(PhysicsWorld& world, const glm::vec3& pos,
 } // namespace
 
 // A wall on the listener→source line blocks (target fraction 1) and the picked
-// material is the blocking body's surface. `ignoreBody` defaults to {}, so this
-// also covers "a source with no physics body still casts".
+// material is the blocking body's surface.
 TEST(AudioOcclusionSystem, WallBetweenBlocksAndPicksMaterial)
 {
     PhysicsWorld world;
@@ -97,24 +98,43 @@ TEST(AudioOcclusionSystem, CoincidentSourceListenerSkipsCast)
     world.shutdown();
 }
 
-// A source embedded in its own collider must not occlude itself: passing that
-// body as `ignoreBody` skips it, so with no other geometry the path is clear.
-TEST(AudioOcclusionSystem, SourceOwnBodyIsIgnored)
+// A source embedded in its own collider must not occlude itself, nor may a part
+// of it. Any other object still does, its own parent and a body of no entity
+// included.
+TEST(AudioOcclusionSystem, OnlyTheSourcesOwnBodiesLetItsSoundThrough)
 {
     PhysicsWorld world;
     ASSERT_TRUE(world.initialize());
+    Scene scene("occlusion");
+    Entity* stand = scene.createEntity("stand");
+    Entity* radio = scene.createEntity("radio");
+    scene.reparentEntity(radio->getId(), stand->getId());
+    Entity* dial = scene.createEntity("dial");
+    scene.reparentEntity(dial->getId(), radio->getId());
+    Entity* door = scene.createEntity("door");
 
     const glm::vec3 listener(0.0f);
     const glm::vec3 source(0.0f, 0.0f, 10.0f);
-    // The source's own body straddles the source point (spans z 9.5..10.5).
-    const JPH::BodyID ownBody = makeWall(
-        world, source, glm::vec3(0.5f), SurfaceMaterial::Wood);
+    // Straddles the source point (spans z 9.5..10.5).
+    const JPH::BodyID body = makeWall(world, source, glm::vec3(0.5f), SurfaceMaterial::Wood);
+    const auto blockedByBodyOf = [&](EntityId owner)
+    {
+        world.setBodyTags(body, owner, SurfaceMaterial::Wood);
+        return measureOcclusion(world, listener, source, 1, 0.0f, &scene, radio).blocked;
+    };
+    EXPECT_FALSE(blockedByBodyOf(radio->getId()));
+    EXPECT_FALSE(blockedByBodyOf(dial->getId()));
+    EXPECT_TRUE(blockedByBodyOf(door->getId()));
+    EXPECT_TRUE(blockedByBodyOf(stand->getId()));
+    EXPECT_TRUE(blockedByBodyOf(0));
 
-    // Without the filter the source occludes itself...
-    EXPECT_TRUE(measureOcclusion(world, listener, source).blocked);
-    // ...but excluding its own body clears the path.
-    EXPECT_FALSE(
-        measureOcclusion(world, listener, source, 1, 0.0f, ownBody).blocked);
+    // A wall in front of the source's own body is still found.
+    world.setBodyTags(body, radio->getId(), SurfaceMaterial::Wood);
+    makeWall(world, glm::vec3(0.0f, 0.0f, 5.0f), glm::vec3(2.0f, 2.0f, 0.5f),
+             SurfaceMaterial::Stone);
+    const auto walled = measureOcclusion(world, listener, source, 1, 0.0f, &scene, radio);
+    EXPECT_TRUE(walled.blocked);
+    EXPECT_EQ(walled.material, occlusionPresetForSurface(SurfaceMaterial::Stone));
 
     world.shutdown();
 }
@@ -211,9 +231,9 @@ TEST(AudioOcclusionSystem, BatchInSyncModeEqualsSerial)
 
     const glm::vec3 listener(0.0f);
     std::vector<OcclusionQuery> queries;
-    queries.push_back({listener, glm::vec3(0.0f, 0.0f, 10.0f), 8, 0.5f, {}});
-    queries.push_back({listener, glm::vec3(20.0f, 0.0f, 0.0f), 8, 0.5f, {}}); // clear
-    queries.push_back({listener, glm::vec3(0.0f, 0.0f, 10.0f), 1, 0.0f, {}}); // binary
+    queries.push_back({listener, glm::vec3(0.0f, 0.0f, 10.0f), 8, 0.5f, nullptr, nullptr});
+    queries.push_back({listener, glm::vec3(20.0f, 0.0f, 0.0f), 8, 0.5f, nullptr, nullptr}); // clear
+    queries.push_back({listener, glm::vec3(0.0f, 0.0f, 10.0f), 1, 0.0f, nullptr, nullptr}); // binary
 
     JobSystem jobs(JobSystemConfig{0});  // synchronous — deterministic
     ASSERT_TRUE(jobs.isSynchronous());
@@ -225,7 +245,8 @@ TEST(AudioOcclusionSystem, BatchInSyncModeEqualsSerial)
     {
         const OcclusionMeasurement serial = measureOcclusion(
             world, queries[i].listenerPos, queries[i].sourcePos,
-            queries[i].rayCount, queries[i].sourceRadius, queries[i].ignoreBody);
+            queries[i].rayCount, queries[i].sourceRadius, queries[i].scene,
+            queries[i].source);
         EXPECT_EQ(batch[i].blocked, serial.blocked) << "query " << i;
         EXPECT_FLOAT_EQ(batch[i].targetFraction, serial.targetFraction)
             << "query " << i;

@@ -199,8 +199,9 @@ effectively *at* the source, so there is nothing to occlude.
 - Each ray: `dir = normalize(target - listenerPos)`, `maxDistance =
   length(target - listenerPos)`. A hit **before** the target distance = blocked;
   a clear cast (or hit at/after target) = open.
-- `ignoreBodyId` = the source entity's own physics body if it has one (avoids a
-  source occluding itself). Sources without a body pass `{}`.
+- The ray passes through the source object's own bodies (a source never occludes
+  itself): its rigid body, the static box of its mesh, and those of the entities
+  below it. A body filter reads the entity id each body carries.
 
 Single-ray (S2) is exactly `N==1` (ray 0 only) → binary fraction. So S2 and S3
 share one code path; S3 only raises the default `N` and adds the offset set.
@@ -221,7 +222,7 @@ per frame, in AudioOcclusionSystem::update (PostCamera, before AudioSystem):
        • culled   — not eligible (non-spatial excluded upstream, inaudible, or out
          of range).
      Only **measured** sources get rays: append each one's N rays to a preallocated
-     flat ray array [{origin,dir,maxDist,ignoreBody}] and record that source's
+     flat ray array [{origin,dir,maxDist,scene,source}] and record that source's
      contiguous span [rayBegin, rayEnd). N varies with occlusionRayCount, so the
      span is stored PER SOURCE — never a fixed stride. A results array [{blocked,
      JPH::BodyID hitBody, float hitDist}] holds one slot per ray at the same indices.

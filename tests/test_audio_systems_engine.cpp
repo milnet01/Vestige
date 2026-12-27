@@ -18,6 +18,7 @@
 #include "physics/collision_event.h"
 #include "physics/physics_world.h"
 #include "scene/entity.h"
+#include "scene/mesh_renderer.h"
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
 #include "systems/ambient_system.h"
@@ -25,6 +26,7 @@
 #include "systems/audio_system.h"
 #include "systems/impact_audio_system.h"
 #include "test_helpers.h"
+#include "utils/aabb.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
@@ -266,6 +268,51 @@ TEST(AudioOcclusionVoices, OnlySoundsWithAVoiceAreMeasured)
     rig.engine.getEventBus().publish(ScenePlaybackChangedEvent(false));
     for (int i = 0; i < 300; ++i) occlusion.update(kFrame);
     EXPECT_LT(playing->occlusionFraction, 0.01f);
+    occlusion.shutdown();
+}
+
+// A radio, say: the static box its mesh gets blocked its own sound (3D_E-1469).
+TEST(AudioOcclusionVoices, ASoundOnASolidObjectIsNotMuffledByIt)
+{
+    AudioRig rig;
+    if (!rig.ready) GTEST_SKIP() << "no OpenAL device could be opened";
+    ASSERT_TRUE(rig.engine.getPhysicsWorld().initialize());
+    const auto wav = TestAudio::writeTestWav("radio.wav", 2.0f);
+    Testing::ScopedTempFiles files({wav.string()});
+    AudioOcclusionSystem occlusion;
+    occlusion.initialize(rig.engine);
+
+    const glm::vec3 listener = rig.engine.getCamera().getPosition();
+    const auto addSolid = [&](const char* name, const glm::vec3& offset)
+    {
+        Entity* entity = rig.scene->createEntity(name);
+        entity->transform.position = listener + offset;
+        entity->addComponent<MeshRenderer>()->setBounds(
+            AABB::fromCenterSize(glm::vec3(0.0f), glm::vec3(1.0f)));
+        return entity;
+    };
+    auto* radio = addSolid("radio", glm::vec3(6.0f, 0.0f, 0.0f))
+        ->addComponent<AudioSourceComponent>();
+    auto* behindDoor = rig.scene->createEntity("behind");
+    behindDoor->transform.position = listener + glm::vec3(0.0f, 0.0f, 9.0f);
+    auto* muffled = behindDoor->addComponent<AudioSourceComponent>();
+    addSolid("door", glm::vec3(0.0f, 0.0f, 5.0f));
+    for (AudioSourceComponent* source : {radio, muffled})
+    {
+        source->clipPath = wav.string();
+        source->autoPlay = true;
+        source->loop = true;
+    }
+    rig.scene->update(0.0f);
+
+    for (int i = 0; i < 90; ++i)
+    {
+        rig.engine.syncPhysicsToScene(*rig.scene);  // the boxes come once the scene settles
+        occlusion.update(kFrame);
+        rig.audio->update(kFrame);
+    }
+    EXPECT_FLOAT_EQ(radio->occlusionFraction, 0.0f) << "the radio muffles itself";
+    EXPECT_GT(muffled->occlusionFraction, 0.9f) << "the door blocks nothing";
     occlusion.shutdown();
 }
 

@@ -178,6 +178,10 @@ class PhysicsWorld {
                          float maxDistance,
                          JPH::BodyID& outBody, float& outHitDistance,
                          JPH::BodyID ignoreBodyId = {}) const;
+    bool        rayCast(const vec3& origin, const vec3& direction,        // skips what the filter refuses
+                         float maxDistance,
+                         JPH::BodyID& outBody, float& outHitDistance,
+                         const JPH::BodyFilter& bodyFilter) const;
 
     // Constraints.
     ConstraintHandle addHingeConstraint   (BodyID a, BodyID b, vec3 pivot, vec3 hingeAxis,
