@@ -8,6 +8,7 @@
 
 #include "core/engine.h"
 #include "animation/motion_database.h"
+#include "gl_test_fixture.h"
 #include "resource/resource_manager.h"
 #include "scene/scene.h"
 #include "scripting/script_component.h"
@@ -34,7 +35,10 @@ TEST(ObjectLifetimes, MotionDatabaseCannotBeCopied)
 
 // C-332 / C-689: each loaded MeshRenderer used to register "__prefab_mat_<id>"
 // in the resource manager's named store, which only clearAll empties.
-TEST(ObjectLifetimes, LoadedSceneMaterialsAreNotKeptInTheNamedStore)
+// The built-in cube uploads its mesh, so this needs a GL context.
+class ObjectLifetimesGL : public ::Vestige::Test::GLTestFixture {};
+
+TEST_F(ObjectLifetimesGL, LoadedSceneMaterialsAreNotKeptInTheNamedStore)
 {
     Scene scene;
     ResourceManager resources;

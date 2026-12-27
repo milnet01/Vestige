@@ -541,13 +541,19 @@ TEST(ObjLoaderTest, UnreadableFileSizeIsRefused)
 
     EXPECT_FALSE(ObjLoader::load(dir, vertices, indices));
 
-    bool sawSizeError = false;
+    // Windows gives a directory a size, so there it is refused at the open.
+#ifdef _WIN32
+    const std::string expected = "Failed to open";
+#else
+    const std::string expected = "Cannot read the size";
+#endif
+    bool sawError = false;
     for (const auto& e : Logger::getEntries())
     {
-        if (e.level == LogLevel::Error && e.message.find("Cannot read the size") != std::string::npos)
+        if (e.level == LogLevel::Error && e.message.find(expected) != std::string::npos)
         {
-            sawSizeError = true;
+            sawError = true;
         }
     }
-    EXPECT_TRUE(sawSizeError);
+    EXPECT_TRUE(sawError) << expected;
 }

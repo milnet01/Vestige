@@ -15,7 +15,8 @@ namespace fs = std::filesystem;
 TEST(FrameDiagnosticsDirTest, DefaultDirWithoutHomeIsNotHardcodedTmp_C092)
 {
     const std::string dir = FrameDiagnostics::defaultOutputDir(nullptr);
-    EXPECT_EQ(fs::path(dir).parent_path(), fs::temp_directory_path());
+    // Through a child: on Windows the temp path itself ends in a separator.
+    EXPECT_EQ(fs::path(dir).parent_path(), (fs::temp_directory_path() / "x").parent_path());
     EXPECT_EQ(FrameDiagnostics::defaultOutputDir("/home/x"), "/home/x/Pictures/Screenshots");
 }
 

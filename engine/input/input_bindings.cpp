@@ -11,7 +11,6 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
-#include <mutex>
 #include <unordered_map>
 
 namespace Vestige
@@ -324,19 +323,21 @@ const char* keyboardKeycodeToName(int code)
     }
 }
 
-// Lazy scancode → display-name table. Built once on first call from the
-// keycode-keyed table above, mapping each known GLFW_KEY_* to its platform
-// scancode. Empty if GLFW isn't initialised — display falls through to
+// Lazy scancode → display-name table. Built on the first call made with GLFW
+// initialised, from the keycode-keyed table above, mapping each known
+// GLFW_KEY_* to its platform scancode. Main thread only, like GLFW's key
+// calls. Until then it stays empty and display falls through to
 // `glfwGetKeyName` (which itself returns nullptr without init), then to
 // the debug `"Key NN"` token.
 const std::unordered_map<int, const char*>& scancodeToNameMap()
 {
     static std::unordered_map<int, const char*> map;
-    static std::once_flag flag;
-    std::call_once(flag, []() {
+    if (map.empty())
+    {
         // Iterate every keycode the I6 table covers; resolve each to a
-        // scancode via GLFW. Out-of-range scancodes (-1) just don't get
-        // recorded — the debug fallback handles them at display time.
+        // scancode via GLFW. A key the platform lacks gives -1, and every key
+        // gives 0 before glfwInit; neither is recorded, so the debug
+        // fallback handles them at display time.
         constexpr int kKeycodes[] = {
             GLFW_KEY_A, GLFW_KEY_B, GLFW_KEY_C, GLFW_KEY_D, GLFW_KEY_E,
             GLFW_KEY_F, GLFW_KEY_G, GLFW_KEY_H, GLFW_KEY_I, GLFW_KEY_J,
@@ -377,13 +378,13 @@ const std::unordered_map<int, const char*>& scancodeToNameMap()
         for (int kc : kKeycodes)
         {
             const int sc = glfwGetKeyScancode(kc);
-            if (sc < 0) continue;
+            if (sc <= 0) continue;
             if (const char* n = keyboardKeycodeToName(kc))
             {
                 map.emplace(sc, n);
             }
         }
-    });
+    }
     return map;
 }
 

@@ -86,16 +86,6 @@ Font& Font::operator=(Font&& other) noexcept
 bool Font::loadFromFile(const std::string& filePath, int pixelSize,
                         const std::vector<CodepointRange>& ranges)
 {
-    // The atlas must fit the driver's texture limit; a glyph wider than the
-    // atlas cannot be packed.
-    GLint maxTextureSize = 0;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
-    if (maxTextureSize <= 0)
-    {
-        maxTextureSize = 2048;
-    }
-    const int maxAtlasWidth = std::min(2048, static_cast<int>(maxTextureSize));
-
     FT_Library ft;
     if (FT_Init_FreeType(&ft))
     {
@@ -119,6 +109,16 @@ bool Font::loadFromFile(const std::string& filePath, int pixelSize,
         FT_Done_FreeType(ft);
         return false;
     }
+
+    // The atlas must fit the driver's texture limit; a glyph wider than the
+    // atlas cannot be packed.
+    GLint maxTextureSize = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+    if (maxTextureSize <= 0)
+    {
+        maxTextureSize = 2048;
+    }
+    const int maxAtlasWidth = std::min(2048, static_cast<int>(maxTextureSize));
 
     // Font metrics; stored only once nothing below can fail, so a failed
     // reload leaves the last load's metrics with its glyphs and atlas.

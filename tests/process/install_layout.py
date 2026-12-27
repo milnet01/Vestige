@@ -40,7 +40,8 @@ def main() -> int:
     # The assets rule: src bin/assets -> share/vestige, in component vestige_assets.
     with open(os.path.join(build, "app", "cmake_install.cmake"), encoding="utf-8") as f:
         rules = f.read()
-    if not re.search(r'CMAKE_INSTALL_COMPONENT STREQUAL "vestige_assets"[^\n]*\n\s*'
+    # CMake 3.21 writes the comparison as "x${CMAKE_INSTALL_COMPONENT}x" STREQUAL "xvestige_assetsx".
+    if not re.search(r'CMAKE_INSTALL_COMPONENT(?:\}x")? STREQUAL "x?vestige_assetsx?"[^\n]*\n\s*'
                      r'file\(INSTALL DESTINATION "[^"]*/share/vestige" TYPE DIRECTORY '
                      r'FILES "[^"]*/bin/assets"\)', rules):
         failures.append("no install rule puts the build tree's bin/assets in share/vestige "
