@@ -23,6 +23,8 @@
 namespace Vestige
 {
 
+class Terrain;
+
 /// @brief Identifies an instance within the chunk grid (for undo support).
 struct FoliageInstanceRef
 {
@@ -63,6 +65,8 @@ public:
     /// @param falloff Edge falloff (0 = sharp edge, 1 = full taper).
     /// @param config Type configuration (scale range, tint variation).
     /// @param densityMap Optional density map for spatial modulation (nullptr = no modulation).
+    /// @param terrain When given, each instance stands on the ground below it
+    ///        (groundHeightAt); without one they all stand at center.y.
     /// @return List of added instances with their chunk keys (for undo).
     std::vector<FoliageInstanceRef> paintFoliage(
         uint32_t typeId,
@@ -71,7 +75,8 @@ public:
         float density,
         float falloff,
         const FoliageTypeConfig& config,
-        const DensityMap* densityMap = nullptr);
+        const DensityMap* densityMap = nullptr,
+        const Terrain* terrain = nullptr);
 
     /// @brief Erases foliage of the given type within a radius.
     /// @return List of removed instances with their chunk keys (for undo).
@@ -139,6 +144,7 @@ public:
     /// @param density Instances per m².
     /// @param falloff Edge falloff.
     /// @param densityMap Optional density map for spatial modulation (nullptr = no modulation).
+    /// @param terrain As for paintFoliage().
     /// @return References to added instances (for undo).
     std::vector<std::pair<uint64_t, ScatterInstance>> paintScatter(
         const ScatterTypeConfig& config,
@@ -147,7 +153,8 @@ public:
         float radius,
         float density,
         float falloff,
-        const DensityMap* densityMap = nullptr);
+        const DensityMap* densityMap = nullptr,
+        const Terrain* terrain = nullptr);
 
     /// @brief Erases scatter instances within a radius.
     /// @return References to removed instances (for undo).

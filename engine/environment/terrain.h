@@ -182,12 +182,15 @@ public:
 
     // --- Raycast ---
 
-    /// @brief Raycasts against the terrain for editor picking.
+    /// @brief Finds where a ray coming from above first meets the terrain, for
+    ///        editor picking. The ground stops at the map's edge.
     /// @param ray Camera ray.
-    /// @param maxDist Maximum ray distance.
-    /// @param outHit Output hit position.
+    /// @param outHit Output hit position; unchanged on a miss.
     /// @return True if the ray hits the terrain.
-    bool raycast(const Ray& ray, float maxDist, glm::vec3& outHit) const;
+    bool raycast(const Ray& ray, glm::vec3& outHit) const;
+
+    /// @brief True when the world position is on the map, edges included.
+    bool contains(float worldX, float worldZ) const;
 
     // --- Config ---
 

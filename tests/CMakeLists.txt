@@ -209,6 +209,7 @@ add_executable(vestige_tests
     test_ruler_tool.cpp
     test_density_map.cpp
     test_brush_tool.cpp
+    test_ground_under_cursor.cpp
     test_procedural_mesh.cpp
     test_procedural_mesh_save.cpp
     test_mesh_recipe.cpp

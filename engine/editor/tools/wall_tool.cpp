@@ -15,6 +15,7 @@
 #include "utils/procedural_mesh.h"
 #include "core/logger.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -66,9 +67,10 @@ bool WallTool::processClick(const glm::vec3& hitPoint, Scene& scene,
         // start click to the end click.
         float angle = glm::degrees(std::atan2(-dz, dx));
 
-        // The mesh's base is at y = 0, so the midpoint of the clicks puts
-        // the wall's foot on the clicked ground.
+        // The mesh's base is at y = 0, so this puts the wall's foot on the
+        // clicked ground: on a slope, at the lower end, so no gap shows.
         glm::vec3 midpoint = (m_startPoint + endPoint) * 0.5f;
+        midpoint.y = std::min(m_startPoint.y, endPoint.y);
 
         // Create the wall entity
         Entity* entity = scene.createEntity("Wall");
@@ -111,8 +113,11 @@ void WallTool::queueDebugDraw(const glm::vec3& currentHit) const
 
     glm::vec3 color(0.0f, 1.0f, 1.0f); // Cyan preview line
 
-    // Draw the preview line from start to current cursor position
-    DebugDraw::line(m_startPoint, currentHit, color);
+    // The wall stands level at the lower end's height, as processClick builds it.
+    const float footHeight = std::min(m_startPoint.y, currentHit.y);
+    const glm::vec3 footStart(m_startPoint.x, footHeight, m_startPoint.z);
+    const glm::vec3 footEnd(currentHit.x, footHeight, currentHit.z);
+    DebugDraw::line(footStart, footEnd, color);
 
     // Draw markers at the start point
     float markerSize = 0.15f;
@@ -124,11 +129,11 @@ void WallTool::queueDebugDraw(const glm::vec3& currentHit) const
                     m_startPoint + glm::vec3(0.0f, 0.0f, markerSize), color);
 
     // Draw a rectangle preview showing wall height at the current position
-    glm::vec3 topStart = m_startPoint + glm::vec3(0.0f, height, 0.0f);
-    glm::vec3 topEnd = currentHit + glm::vec3(0.0f, height, 0.0f);
+    glm::vec3 topStart = footStart + glm::vec3(0.0f, height, 0.0f);
+    glm::vec3 topEnd = footEnd + glm::vec3(0.0f, height, 0.0f);
     DebugDraw::line(topStart, topEnd, color);
-    DebugDraw::line(m_startPoint, topStart, color);
-    DebugDraw::line(currentHit, topEnd, color);
+    DebugDraw::line(footStart, topStart, color);
+    DebugDraw::line(footEnd, topEnd, color);
 }
 
 } // namespace Vestige

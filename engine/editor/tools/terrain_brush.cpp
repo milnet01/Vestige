@@ -24,7 +24,7 @@ bool TerrainBrush::processInput(const Ray& mouseRay, bool mouseDown, float delta
 
     // Raycast against terrain for brush position
     glm::vec3 hitPoint;
-    m_hasHit = terrain.raycast(mouseRay, 500.0f, hitPoint);
+    m_hasHit = terrain.raycast(mouseRay, hitPoint);
     if (m_hasHit)
     {
         m_hitPoint = hitPoint;

@@ -285,6 +285,9 @@ private:
     ///        physics walker (P key) stands on the ground (3D_E-0757). Called
     ///        from the post-init block, after the meadow reshapes the heightmap.
     void createTerrainCollider();
+    /// @brief The terrain on show, which the editor's tools place things on;
+    ///        nullptr in a scene without one.
+    Terrain* shownTerrain() const;
 
     EventBus m_eventBus;
 

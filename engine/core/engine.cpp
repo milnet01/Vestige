@@ -64,6 +64,7 @@
 #include "environment/grass_placement.h"
 #include "environment/environment_forces.h"
 #include "environment/foliage_manager.h"
+#include "environment/ground_query.h"
 #include "environment/scene_environment_reset.h"
 #include "environment/terrain.h"
 #include "environment/meadow_terrain.h"
@@ -2008,7 +2009,8 @@ void Engine::run()
                     Ray mouseRay = BrushTool::createRay(*m_camera, mouseX, mouseY, aspect);
                     bool mouseDown = brushIo.MouseDown[0] && !brushIo.KeyAlt;
                     brush.processInput(mouseRay, mouseDown, deltaTime,
-                                       *m_foliageManager, m_editor->getCommandHistory());
+                                       *m_foliageManager, m_editor->getCommandHistory(),
+                                       shownTerrain());
                 }
             }
 
@@ -2053,8 +2055,9 @@ void Engine::run()
                     float aspect = static_cast<float>(vpW) / static_cast<float>(vpH);
                     Ray mouseRay = BrushTool::createRay(*m_camera, mouseX, mouseY, aspect);
 
-                    glm::vec3 hitPoint;
-                    bool hasHit = BrushTool::rayGroundIntersect(mouseRay, hitPoint);
+                    GroundHit ground;
+                    const bool hasHit = groundUnderRay(mouseRay, shownTerrain(), ground);
+                    const glm::vec3& hitPoint = ground.point;
 
                     // Ruler / measure tool (3D_E-0639).
                     //
@@ -3184,6 +3187,11 @@ void Engine::createPhysicsStaticBodies()
 
     Logger::info("Physics: created " + std::to_string(count) +
                  " static bodies from scene + ground plane");
+}
+
+Terrain* Engine::shownTerrain() const
+{
+    return m_terrainEnabled && m_terrain && m_terrain->isInitialized() ? m_terrain : nullptr;
 }
 
 void Engine::createTerrainCollider()

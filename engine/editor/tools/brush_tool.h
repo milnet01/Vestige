@@ -19,6 +19,7 @@ namespace Vestige
 class Camera;
 class CommandHistory;
 class Scene;
+class Terrain;
 
 /// @brief A ray from camera through a screen point.
 struct Ray
@@ -49,9 +50,12 @@ public:
     /// @param deltaTime Frame time.
     /// @param manager Foliage manager to paint into.
     /// @param history Command history for undo support.
+    /// @param terrain The terrain to paint on; without one, the brush works on
+    ///        the flat ground plane (y=0).
     /// @return True if the brush consumed the input.
     bool processInput(const Ray& mouseRay, bool mouseDown, float deltaTime,
-                      FoliageManager& manager, CommandHistory& history);
+                      FoliageManager& manager, CommandHistory& history,
+                      const Terrain* terrain = nullptr);
 
     /// @brief Checks if the brush tool is active (user is painting).
     bool isActive() const { return m_enabled; }
@@ -112,7 +116,7 @@ public:
 private:
     void beginStroke();
     void endStroke(FoliageManager& manager, CommandHistory& history);
-    void stampAt(const glm::vec3& position, FoliageManager& manager);
+    void stampAt(const glm::vec3& position, FoliageManager& manager, const Terrain* terrain);
 
     /// @brief Converts (key, instance) pairs to ScatterInstanceRef vector.
     static std::vector<ScatterInstanceRef> convertScatterRefs(

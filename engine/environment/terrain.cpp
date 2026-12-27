@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -572,39 +573,99 @@ glm::vec4 Terrain::getSplatWeight(int x, int z) const
 // Raycast
 // ---------------------------------------------------------------------------
 
-bool Terrain::raycast(const Ray& ray, float maxDist, glm::vec3& outHit) const
+bool Terrain::raycast(const Ray& ray, glm::vec3& outHit) const
 {
-    float stepSize = m_config.spacingX;  // Step by one texel width
-
-    for (float t = 0.0f; t < maxDist; t += stepSize)
+    if (!m_initialized)
     {
-        glm::vec3 p = ray.origin + ray.direction * t;
-        float terrainH = getHeight(p.x, p.z);
-
-        if (p.y < terrainH)
-        {
-            // Binary search refinement
-            float lo = t - stepSize;
-            float hi = t;
-            for (int i = 0; i < 8; ++i)
-            {
-                float mid = (lo + hi) * 0.5f;
-                glm::vec3 mp = ray.origin + ray.direction * mid;
-                if (mp.y < getHeight(mp.x, mp.z))
-                {
-                    hi = mid;
-                }
-                else
-                {
-                    lo = mid;
-                }
-            }
-            outHit = ray.origin + ray.direction * ((lo + hi) * 0.5f);
-            return true;
-        }
+        return false;
     }
 
-    return false;
+    // The stretch of the ray that is over the map.
+    float enter = 0.0f;
+    float exit = std::numeric_limits<float>::max();
+    const auto clipToSide = [&enter, &exit](float origin, float direction, float low, float high)
+    {
+        if (std::abs(direction) < 1e-8f)
+        {
+            return origin >= low && origin <= high;
+        }
+        const float a = (low - origin) / direction;
+        const float b = (high - origin) / direction;
+        enter = std::max(enter, std::min(a, b));
+        exit = std::min(exit, std::max(a, b));
+        return enter <= exit;
+    };
+    if (!clipToSide(ray.origin.x, ray.direction.x, m_config.origin.x,
+                    m_config.origin.x + getWorldWidth())
+        || !clipToSide(ray.origin.z, ray.direction.z, m_config.origin.z,
+                       m_config.origin.z + getWorldDepth()))
+    {
+        return false;
+    }
+
+    const auto isBelowGround = [this, &ray](float t)
+    {
+        const glm::vec3 p = ray.origin + ray.direction * t;
+        return p.y < getHeight(p.x, p.z);
+    };
+    if (isBelowGround(enter))
+    {
+        return false;  // Already under the ground: there is no top side to hit.
+    }
+
+    // Half a texel along the ground per step, so no slope is stepped over.
+    // A ray that goes straight down crosses no texels and needs one step.
+    const float alongGround = glm::length(glm::vec2(ray.direction.x, ray.direction.z));
+    const float halfTexel = 0.5f * std::min(m_config.spacingX, m_config.spacingZ);
+    float above = enter;
+    float below = 0.0f;
+    bool isCrossed = false;
+    if (alongGround < 1e-4f)
+    {
+        if (ray.direction.y >= 0.0f)
+        {
+            return false;
+        }
+        const glm::vec3 start = ray.origin + ray.direction * enter;
+        below = enter + (start.y - getHeight(start.x, start.z)) / -ray.direction.y + halfTexel;
+        isCrossed = true;
+    }
+    else
+    {
+        const float step = halfTexel / alongGround;
+        while (!isCrossed && above < exit)
+        {
+            below = std::min(above + step, exit);
+            isCrossed = isBelowGround(below);
+            if (!isCrossed)
+            {
+                // The next float up at least, so a huge distance still ends.
+                above = std::max(below, std::nextafter(above, exit));
+            }
+        }
+    }
+    if (!isCrossed)
+    {
+        return false;
+    }
+
+    for (int i = 0; i < 24; ++i)
+    {
+        const float middle = (above + below) * 0.5f;
+        (isBelowGround(middle) ? below : above) = middle;
+    }
+    outHit = ray.origin + ray.direction * above;
+    outHit.x = std::clamp(outHit.x, m_config.origin.x, m_config.origin.x + getWorldWidth());
+    outHit.z = std::clamp(outHit.z, m_config.origin.z, m_config.origin.z + getWorldDepth());
+    outHit.y = getHeight(outHit.x, outHit.z);
+    return true;
+}
+
+bool Terrain::contains(float worldX, float worldZ) const
+{
+    return m_initialized
+        && worldX >= m_config.origin.x && worldX <= m_config.origin.x + getWorldWidth()
+        && worldZ >= m_config.origin.z && worldZ <= m_config.origin.z + getWorldDepth();
 }
 
 // ---------------------------------------------------------------------------

@@ -10,6 +10,7 @@
 #include "editor/commands/composite_command.h"
 #include "editor/commands/density_paint_command.h"
 #include "editor/command_history.h"
+#include "environment/ground_query.h"
 #include "renderer/camera.h"
 
 #include <cmath>
@@ -40,7 +41,8 @@ void BrushTool::setEnabled(bool enabled, FoliageManager& manager, CommandHistory
 }
 
 bool BrushTool::processInput(const Ray& mouseRay, bool mouseDown, float deltaTime,
-                              FoliageManager& manager, CommandHistory& history)
+                              FoliageManager& manager, CommandHistory& history,
+                              const Terrain* terrain)
 {
     (void)deltaTime;
 
@@ -49,10 +51,8 @@ bool BrushTool::processInput(const Ray& mouseRay, bool mouseDown, float deltaTim
         return false;
     }
 
-    // Intersect ray with ground plane (y=0)
-    m_hasHit = rayGroundIntersect(mouseRay, m_currentHitPoint);
-    m_currentHitNormal = glm::vec3(0.0f, 1.0f, 0.0f);
-
+    GroundHit ground;
+    m_hasHit = groundUnderRay(mouseRay, terrain, ground);
     if (!m_hasHit)
     {
         if (m_painting)
@@ -61,6 +61,8 @@ bool BrushTool::processInput(const Ray& mouseRay, bool mouseDown, float deltaTim
         }
         return false;
     }
+    m_currentHitPoint = ground.point;
+    m_currentHitNormal = ground.normal;
 
     if (mouseDown)
     {
@@ -68,7 +70,7 @@ bool BrushTool::processInput(const Ray& mouseRay, bool mouseDown, float deltaTim
         {
             beginStroke();
             // Stamp immediately at the starting position
-            stampAt(m_currentHitPoint, manager);
+            stampAt(m_currentHitPoint, manager, terrain);
             m_lastStampPos = m_currentHitPoint;
         }
         else
@@ -78,7 +80,7 @@ bool BrushTool::processInput(const Ray& mouseRay, bool mouseDown, float deltaTim
             float dist = glm::distance(m_currentHitPoint, m_lastStampPos);
             if (dist >= minDist)
             {
-                stampAt(m_currentHitPoint, manager);
+                stampAt(m_currentHitPoint, manager, terrain);
                 m_lastStampPos = m_currentHitPoint;
             }
         }
@@ -254,7 +256,8 @@ void BrushTool::endStroke(FoliageManager& manager, CommandHistory& history)
     m_treesRemoved.clear();
 }
 
-void BrushTool::stampAt(const glm::vec3& position, FoliageManager& manager)
+void BrushTool::stampAt(const glm::vec3& position, FoliageManager& manager,
+                        const Terrain* terrain)
 {
     if (m_strokeMode == Mode::ERASER)
     {
@@ -270,13 +273,13 @@ void BrushTool::stampAt(const glm::vec3& position, FoliageManager& manager)
     else if (m_strokeMode == Mode::FOLIAGE)
     {
         auto added = manager.paintFoliage(
-            selectedTypeId, position, radius, density, falloff, foliageConfig, densityMap);
+            selectedTypeId, position, radius, density, falloff, foliageConfig, densityMap, terrain);
         m_strokeAdded.insert(m_strokeAdded.end(), added.begin(), added.end());
     }
     else if (m_strokeMode == Mode::SCATTER)
     {
         auto added = manager.paintScatter(
-            scatterConfig, selectedTypeId, position, radius, density, falloff, densityMap);
+            scatterConfig, selectedTypeId, position, radius, density, falloff, densityMap, terrain);
         m_scatterAdded.insert(m_scatterAdded.end(), added.begin(), added.end());
     }
     else if (m_strokeMode == Mode::TREE)

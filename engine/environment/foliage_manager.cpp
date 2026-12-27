@@ -4,6 +4,7 @@
 /// @file foliage_manager.cpp
 /// @brief FoliageManager implementation — chunk grid management, painting, and culling.
 #include "environment/foliage_manager.h"
+#include "environment/ground_query.h"
 #include "core/logger.h"
 #include "environment/skipped_entries.h"
 #include "utils/json_number.h"
@@ -31,7 +32,8 @@ std::vector<FoliageInstanceRef> FoliageManager::paintFoliage(
     float density,
     float falloff,
     const FoliageTypeConfig& config,
-    const DensityMap* densityMap)
+    const DensityMap* densityMap,
+    const Terrain* terrain)
 {
     std::vector<FoliageInstanceRef> added;
 
@@ -92,7 +94,7 @@ std::vector<FoliageInstanceRef> FoliageManager::paintFoliage(
         }
 
         FoliageInstance inst;
-        inst.position = glm::vec3(x, center.y, z);
+        inst.position = glm::vec3(x, terrain ? groundHeightAt(terrain, x, z) : center.y, z);
         inst.rotation = rotDist(rng);
         inst.scale = scaleDist(rng);
         inst.colorTint = glm::vec3(
@@ -260,7 +262,8 @@ std::vector<std::pair<uint64_t, ScatterInstance>> FoliageManager::paintScatter(
     float radius,
     float density,
     float falloff,
-    const DensityMap* densityMap)
+    const DensityMap* densityMap,
+    const Terrain* terrain)
 {
     std::vector<std::pair<uint64_t, ScatterInstance>> added;
 
@@ -314,7 +317,7 @@ std::vector<std::pair<uint64_t, ScatterInstance>> FoliageManager::paintScatter(
         }
 
         ScatterInstance inst;
-        inst.position = glm::vec3(x, center.y, z);
+        inst.position = glm::vec3(x, terrain ? groundHeightAt(terrain, x, z) : center.y, z);
         inst.rotation = glm::quat(1, 0, 0, 0);  // Upright for now (surface alignment in later phase)
         inst.scale = scaleDist(rng);
         inst.meshIndex = meshIndex;

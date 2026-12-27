@@ -199,6 +199,7 @@ set(ENGINE_SOURCES
     environment/spline_path.cpp
     environment/biome_preset.cpp
     environment/terrain.cpp
+    environment/ground_query.cpp
     environment/terrain_material_set.cpp
     environment/meadow_terrain.cpp
     environment/scene_environment_reset.cpp
