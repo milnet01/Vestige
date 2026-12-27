@@ -149,6 +149,7 @@ add_executable(vestige_tests
     test_ambient_system.cpp
     test_audio_systems_engine.cpp
     test_audio_bus_activity.cpp
+    test_audio_captions_no_device.cpp
     test_audio_no_scene_ducking.cpp
     test_scene_playback_edit_silence.cpp
     test_play_snapshot.cpp

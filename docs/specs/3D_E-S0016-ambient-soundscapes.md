@@ -122,8 +122,9 @@ Each frame it:
    clip, takes a source or checks for a device, so each failed start shows the
    caption too. After a zone's n-th failed start in a row (source 0) it waits
    min(2^(n−1), 60) seconds before the next: 1, 2, 4 … 60. A successful start,
-   a clip change or the weight reaching 0 resets n. No start is attempted while
-   `AudioEngine::isAvailable()` is false.
+   a clip change or the weight reaching 0 resets n. While
+   `AudioEngine::isAvailable()` is false only the first start is attempted, for
+   its caption; the next waits for a device.
 4. Arms each zone's `RandomOneShotScheduler` when the system first sees the
    zone, with `timeUntilNextFire` drawn from its interval as a fire would draw
    it, and ticks it only while the zone's weight is above 0. On a fire it
@@ -236,8 +237,9 @@ and the index-based selection go. The tab also shows and sets
 - More zones above weight 0 than the source pool holds: beds play at
   `SoundPriority::Low` and cannot evict each other, so a waiting zone backs off
   the same way and restarts when a source frees.
-- No audio device: no bed is started (§4.3 step 3). One-shots still fire and
-  announce their captions, as every `playSound*` call does with no device.
+- No audio device: a bed is started once, which plays nothing and announces its
+  caption (§4.3 step 3). One-shots still fire and announce their captions, as
+  every `playSound*` call does with no device.
 
 ## 7. Tests
 

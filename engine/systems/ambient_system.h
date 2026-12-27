@@ -69,7 +69,8 @@ using AmbientBedOwnsFn = std::function<bool(const AmbientBed&)>;
 /// @brief Plans this frame's bed changes (spec §4.3 step 3) and updates
 ///        `beds`: a lost bed is forgotten, a zone absent from `zones` is
 ///        stopped and erased, and a zone waiting out a failed start's
-///        back-off is not started. Never returns an action for a source
+///        back-off is not started. With no device only a zone's first start
+///        is planned: it announces the clip's caption. Never returns an action for a source
 ///        `owns` rejects.
 std::vector<AmbientBedAction> planAmbientBeds(
     std::unordered_map<std::uint32_t, AmbientBed>& beds,

@@ -161,12 +161,28 @@ TEST(AmbientBedPlanner, ClipChangeStopsAndRestartsInOneFrame)
     EXPECT_EQ(actions[1].clip, "rain.ogg");
 }
 
-TEST(AmbientBedPlanner, EmptyClipOrNoDeviceStartsNothing)
+TEST(AmbientBedPlanner, EmptyClipStartsNothing)
 {
     Beds beds;
     FakePool pool;
     EXPECT_TRUE(frame(beds, pool, 1.0f, "").empty());
-    EXPECT_TRUE(frame(beds, pool, 1.0f, "wind.ogg", kFrame, false).empty());
+}
+
+// With no device a bed is started once, for its caption, and then waits for a
+// device; it plays soon after one comes back.
+TEST(AmbientBedPlanner, NoDeviceStartsABedOnceForItsCaption)
+{
+    Beds beds;
+    FakePool pool;
+    const auto first = frame(beds, pool, 1.0f, "wind.ogg", kFrame, false);
+    ASSERT_EQ(first.size(), 1u);
+    EXPECT_EQ(first[0].kind, AmbientBedAction::Kind::Start);
+    startAll(beds, pool, first, 0);
+    for (int i = 0; i < 600; ++i)
+    {
+        EXPECT_TRUE(frame(beds, pool, 1.0f, "wind.ogg", kFrame, false).empty());
+    }
+    EXPECT_EQ(frame(beds, pool, 1.0f, "wind.ogg", kFrame, true).size(), 1u);
 }
 
 TEST(AmbientBedPlanner, FailedStartsBackOff)

@@ -507,7 +507,7 @@ Per CODING_STANDARDS §11. Wrapper-layer policy is **uniform across every system
 | Failure mode | Reported as | Caller's recourse |
 |--------------|-------------|-------------------|
 | Primitive renderer init failed (`m_particleRenderer.init`, `m_foliageRenderer.init`, `m_treeRenderer.init`, `m_terrainRenderer.init`, `m_waterRenderer.init`, `m_renderer.initialize`, `m_spriteBatch.initialize`) | `Logger::warning("[XSystem] X init failed — feature unavailable")` + system's `initialize` still returns `true` | Engine continues; affected feature is inert (no draws) but the system stays registered. |
-| OpenAL device unavailable (`AudioSystem::initialize`) | `Logger::warning` + `AudioEngine::isAvailable()` returns false | Engine continues silently; `AudioSystem::update` returns early when not available. |
+| OpenAL device unavailable (`AudioSystem::initialize`) | `Logger::warning` + `AudioEngine::isAvailable()` returns false | Engine continues silently; `AudioSystem::update` still runs, so a source that cannot play shows its caption. |
 | Physics not initialised (`CharacterSystem`, `Physics2DSystem`) | `Logger::info` / early return; `Physics2DSystem::isInitialized()` returns false | Engine continues; physics-dependent features inert. |
 | A clip or impulse response that cannot be read | One `Logger::warning`; the failure is remembered, a source's caption is shown once | Its source is retried at growing intervals; impulse responses after a scene load or a new bake. |
 | `Physics2DSystem::ensureBody` malformed collider (e.g. polygon < 3 verts) | `Logger::warning` + return invalid `JPH::BodyID` | Body skipped; gameplay code must check `BodyID::IsInvalid()`. |

@@ -184,7 +184,10 @@ void AudioSystem::update(float deltaTime)
     // ALC_CONNECTED query and one atomic exchange.
     m_audioEngine.pollAndHandleDeviceChange();
 
-    if (!m_audioEngine.isAvailable() || !m_engine)
+    // With no device everything below still runs: a sound that cannot play
+    // shows its caption all the same (3D_E-1467), and the engine calls that
+    // need a device do nothing.
+    if (!m_engine)
     {
         return;
     }

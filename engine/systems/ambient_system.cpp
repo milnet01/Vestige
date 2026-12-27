@@ -79,7 +79,9 @@ std::vector<AmbientBedAction> planAmbientBeds(
         }
 
         bed.retryIn = std::max(0.0f, bed.retryIn - deltaTime);
-        if (deviceAvailable && bed.retryIn <= 0.0f)
+        // With no device the first start is still attempted, for its caption;
+        // the rest wait until there is one.
+        if (bed.retryIn <= 0.0f && (deviceAvailable || bed.failedStarts == 0))
         {
             actions.push_back({AmbientBedAction::Kind::Start, zone.entityId,
                                0, std::string(zone.clip), zone.weight});

@@ -169,7 +169,7 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
             {
                 auto* audioSys = ctx.engine()->getSystemRegistry()
                                     .getSystem<AudioSystem>();
-                if (audioSys && audioSys->isAvailable())
+                if (audioSys)  // with no device the caption still shows
                 {
                     audioSys->getAudioEngine().playSound(clip, pos, vol);
                 }
