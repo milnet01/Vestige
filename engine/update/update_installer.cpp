@@ -199,6 +199,7 @@ std::string extractZip(const std::vector<std::uint8_t>& zip, const std::filesyst
         std::ofstream out(target, std::ios::binary | std::ios::trunc);
         out.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
         mz_free(data);
+        out.close();  // a full disk can show only here
         if (!out)
         {
             error = "could not write " + target;
@@ -462,6 +463,7 @@ public:
         {
             std::ofstream out(script, std::ios::trunc);
             out << kSwapScript;
+            out.close();  // a full disk can show only here
             if (!out)
             {
                 return fail("could not write the update helper");

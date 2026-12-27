@@ -27,6 +27,8 @@
 #include <process.h>
 #define VESTIGE_GETPID() _getpid()
 #else
+#include <csignal>
+#include <sys/resource.h>
 #include <unistd.h>
 #define VESTIGE_GETPID() getpid()
 #endif
@@ -113,6 +115,37 @@ public:
 private:
     std::vector<std::string> m_paths;
 };
+
+#ifndef _WIN32
+/// @brief While it lives, no file may grow past @a bytes, so a write fails as
+///        on a full disk. Small writes fail only when their stream is flushed.
+///        Print nothing meanwhile: a redirected stdout is a file too.
+class ScopedFileSizeLimit
+{
+public:
+    explicit ScopedFileSizeLimit(rlim_t bytes)
+        : m_previousHandler(std::signal(SIGXFSZ, SIG_IGN))  // else the process ends
+    {
+        getrlimit(RLIMIT_FSIZE, &m_previous);
+        rlimit limited = m_previous;
+        limited.rlim_cur = bytes;
+        setrlimit(RLIMIT_FSIZE, &limited);
+    }
+
+    ~ScopedFileSizeLimit()
+    {
+        setrlimit(RLIMIT_FSIZE, &m_previous);
+        std::signal(SIGXFSZ, m_previousHandler);
+    }
+
+    ScopedFileSizeLimit(const ScopedFileSizeLimit&) = delete;
+    ScopedFileSizeLimit& operator=(const ScopedFileSizeLimit&) = delete;
+
+private:
+    rlimit m_previous{};
+    void (*m_previousHandler)(int);
+};
+#endif
 
 /// @brief Counts ring-buffer entries at @c LogLevel::Warning whose
 ///        message contains @a needle.

@@ -230,6 +230,7 @@ bool FormulaPresetLibrary::saveToFile(const std::string& path) const
         return false;
     }
     file << toJson().dump(2);
+    file.close();  // a full disk can show only here
     return file.good();
 }
 

@@ -8,8 +8,11 @@
 #include "formula/expression_eval.h"
 #include "formula/formula.h"
 #include "formula/formula_library.h"
+#include "formula/formula_preset.h"
+#include "formula/lut_generator.h"
 #include "formula/physics_templates.h"
 #include "formula/codegen_glsl.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 #include <cmath>
@@ -1886,3 +1889,34 @@ TEST(PhysicsTemplates, ThermalErosionEvaluates)
         *def.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
     EXPECT_NEAR(approxAbove, 0.5f * 0.423f * 0.016f, 0.001f);
 }
+
+#ifndef _WIN32
+// 3D_E-1550: a file smaller than its stream's buffer reaches the disk only as
+// the stream closes, so a full disk was reported as saved.
+TEST(FormulaFiles, FullDiskIsNotReportedAsSaved_1550)
+{
+    const Testing::ScopedTempDir folder("formula_full_disk");
+    const std::string path = (folder.path() / "file").string();
+    FormulaLibrary library;
+    library.registerFormula(PhysicsTemplates::createThermalErosion());
+    LutGenerateResult lut;
+    lut.success = true;
+    lut.data = {0.0f, 1.0f};
+    lut.axes.resize(1);
+    lut.axes[0].resolution = 2;
+
+    bool libraryFits = false;
+    bool presetsFit = false;
+    bool lutFits = false;
+    {
+        const Testing::ScopedFileSizeLimit fullDisk(1);
+        libraryFits = library.saveToFile(path);
+        presetsFit = FormulaPresetLibrary().saveToFile(path);
+        lutFits = LutGenerator::writeToFile(lut, path);
+    }
+    EXPECT_FALSE(libraryFits);
+    EXPECT_FALSE(presetsFit);  // an empty list is two bytes, "[]"
+    EXPECT_FALSE(lutFits);
+    EXPECT_TRUE(library.saveToFile(path));
+}
+#endif

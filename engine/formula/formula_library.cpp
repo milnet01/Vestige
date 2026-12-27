@@ -170,6 +170,7 @@ bool FormulaLibrary::saveToFile(const std::string& path) const
     }
 
     file << toJson().dump(4);
+    file.close();  // a full disk can show only here
     return file.good();
 }
 

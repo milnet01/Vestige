@@ -199,6 +199,7 @@ bool LutGenerator::writeToFile(const LutGenerateResult& result, const std::strin
     file.write(reinterpret_cast<const char*>(result.data.data()),
                static_cast<std::streamsize>(result.data.size() * sizeof(float)));
 
+    file.close();  // a full disk can show only here
     return file.good();
 }
 

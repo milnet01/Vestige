@@ -151,6 +151,27 @@ TEST_F(UpdateInstallerTest, WindowsZipWithoutTheExeIsRejectedAndCleanedUp)
     EXPECT_FALSE(fs::exists(m_root / "vestige.update-0.1.76"));
 }
 
+#ifndef _WIN32
+// 3D_E-1550: a small file reaches the disk only as its stream closes, so a full
+// disk showed nowhere and the cut-off files were installed.
+TEST_F(UpdateInstallerTest, WindowsZipOnAFullDiskIsRejectedAndCleanedUp_1550)
+{
+    const fs::path install = m_root / "vestige";
+    fs::create_directories(install);
+    InstallContext ctx;
+    ctx.installDir = install;
+    auto installer = installerFor(InstallKind::WindowsZip, ctx);
+    const auto zip = makeZip({{"vestige-0.1.76/vestige.exe", std::string(100, 'x')}});
+    std::string error;
+    {
+        const ::Vestige::Testing::ScopedFileSizeLimit fullDisk(16);
+        error = installer->apply(zip, "0.1.76");
+    }
+    EXPECT_NE(error, "");
+    EXPECT_FALSE(fs::exists(m_root / "vestige.update-0.1.76"));
+}
+#endif
+
 TEST_F(UpdateInstallerTest, ZipEntriesCannotEscapeTheirFolder)
 {
     const fs::path dest = m_root / "dest";
