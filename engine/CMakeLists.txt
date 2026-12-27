@@ -338,6 +338,7 @@ set(ENGINE_SOURCES
     audio/audio_engine.cpp
     audio/audio_clip.cpp
     audio/audio_source_component.cpp
+    audio/pcm_resample.cpp
     audio/audio_attenuation.cpp
     audio/audio_doppler.cpp
     audio/audio_hrtf.cpp

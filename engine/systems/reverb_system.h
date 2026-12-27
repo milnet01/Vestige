@@ -21,6 +21,7 @@ namespace Vestige
 
 class Engine;
 class AudioEngine;
+struct ReverbParams;
 class Scene;
 struct AcousticBakeResult;  // engine/audio/acoustic_baker.h (B5 bake driver).
 
@@ -141,11 +142,17 @@ public:
 private:
     /// @brief Slews the wet gain towards `targetWetGain` (held to the
     ///        accessibility ceiling) and sends it to the slot. When `irPath`
-    ///        names an IR that is not attached, attaches it first and drops the
-    ///        wet gain to 0, for the slew to bring back over the next frames: a
-    ///        click-free swap without a second slot (§5.2 step 3). Empty keeps
-    ///        the attached IR.
-    void driveSlot(float targetWetGain, const std::string& irPath, float deltaTime);
+    ///        names an IR that is not attached, attaches it first. When there is
+    ///        no IR to play (empty, or its file does not load), plays `preset`
+    ///        instead; null keeps what the slot has. A change from or to an IR
+    ///        drops the wet gain to 0, for the slew to bring back over the next
+    ///        frames: a click-free swap without a second slot (§5.2 step 3).
+    void driveSlot(float targetWetGain, const std::string& irPath,
+                   const ReverbParams* preset, float deltaTime);
+
+    /// @brief Makes the slot play the IR at `irPath`. False when it does not
+    ///        load.
+    bool playIr(const std::string& irPath);
 
     /// @brief Lists the IRs to pool ahead of the listener: the baked probes',
     ///        or with no bake the authored zones'.

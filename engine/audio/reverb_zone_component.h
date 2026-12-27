@@ -26,7 +26,8 @@ namespace Vestige
 ///
 /// `irPath` unifies the two backends: when it is non-empty *and* the engine
 /// selected the convolution backend, the zone convolves that impulse-response
-/// file; otherwise the zone falls back to the parametric `preset`.
+/// file; otherwise, or when the file does not load, the zone plays the
+/// parametric `preset`.
 class ReverbZoneComponent : public Component
 {
 public:
@@ -40,7 +41,7 @@ public:
     float falloffBand = 2.0f;
 
     /// @brief Parametric character used on the parametric backend (or as the
-    ///        convolution fallback when `irPath` is empty).
+    ///        convolution fallback when `irPath` is empty or does not load).
     ReverbPreset preset = ReverbPreset::Generic;
 
     /// @brief Optional impulse-response path (relative, sandbox-validated on

@@ -332,34 +332,39 @@ Mirror the AX6 EFX block (`audio_engine.cpp:139–170`) exactly:
    `alAuxiliaryEffectSloti`, `alAuxiliaryEffectSlotf`, `alGenEffects`,
    `alDeleteEffects`, `alEffecti`, `alEffectf`. Any null → no reverb (dry), same
    as the AX6 gain-only fallback.
-2. `alGenAuxiliaryEffectSlots(1, &m_reverbSlot)` + `alGenEffects(1, &m_reverbEffect)`.
+2. `alGenAuxiliaryEffectSlots(1, &m_reverbSlot)` + `alGenEffects(1, &m_reverbEffect)`,
+   which is always the parametric `AL_EFFECT_REVERB`.
 3. **Backend selection (once, at init):**
    - If `alIsExtensionPresent("AL_SOFTX_convolution_effect")`:
      `m_reverbBackend = Convolution`; locally define
      `constexpr ALenum AL_EFFECT_CONVOLUTION_SOFT = 0xA000;` (value confirmed in
      the fetched `alc/inprogext.h`; comment citing the experimental extension +
      `examples/alconvolve.c`) and
-     `alEffecti(m_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_CONVOLUTION_SOFT)`.
+     `alEffecti(m_convolutionEffect, AL_EFFECT_TYPE, AL_EFFECT_CONVOLUTION_SOFT)`,
+     a second effect beside the parametric one, which rooms without an IR use.
      **Spelling trap — both forms are real and deliberate:** the runtime probe
      string is `"AL_SOFTX_convolution_effect"` (**with X**, per
      `alconvolve.c:433`); the header feature macro in `alc/inprogext.h` is
      `AL_SOFT_convolution_effect` (**no X**). Don't "unify" them — the X-form is
      only ever the `alIsExtensionPresent` argument.
-   - Else: `m_reverbBackend = Parametric`;
-     `alEffecti(m_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_REVERB)`.
-   - If either `alEffecti` errors (driver refusal), drop to the *other* backend;
-     if both fail, `m_reverbSlot = 0` → dry (matches AX6's graceful zeroing).
-4. Attach the effect to the slot: `alAuxiliaryEffectSloti(m_reverbSlot,
-   AL_EFFECTSLOT_EFFECT, m_reverbEffect)`.
+   - Else, or when the driver refuses that effect: `m_reverbBackend = Parametric`.
+   - If the parametric effect itself is refused, `m_reverbSlot = 0` → dry
+     (matches AX6's graceful zeroing).
+4. The slot plays the one effect attached to it: `alAuxiliaryEffectSloti(
+   m_reverbSlot, AL_EFFECTSLOT_EFFECT, effect)`. Until that call the slot is
+   silent, whatever its `AL_BUFFER` and gain.
 5. **Loud-guard.** The convolution effect is documented as very loud; the slot
    gain starts scaled (`alAuxiliaryEffectSlotf(m_reverbSlot, AL_EFFECTSLOT_GAIN,
    g)` with `g` from the wet-level setting, capped by `reverbWetCap` (default
    `0.5f`, §5.3) — §8).
 
 Convolution backend applies an IR by attaching the IR buffer to the slot:
-`alAuxiliaryEffectSloti(m_reverbSlot, AL_BUFFER, irBuffer)`. Parametric backend
-applies a `ReverbParams` by setting the `AL_REVERB_*` properties on the effect
-then re-attaching the effect to the slot.
+`alAuxiliaryEffectSloti(m_reverbSlot, AL_BUFFER, irBuffer)`, then attaching
+`m_convolutionEffect`. The attach prepares the IR on the calling (main) thread:
+about 1 ms per second of IR per channel at the device's sample rate, and some 18
+times that at another rate, so `loadReverbIr` converts every IR to the device's
+rate first. Either backend applies a `ReverbParams` by setting the `AL_REVERB_*`
+properties on `m_reverbEffect`, then attaching it to the slot.
 
 **Cleanup** deletes effect + slot in `shutdown()` alongside the existing filter
 deletion, IR buffers after the slot is detached.
@@ -416,7 +421,7 @@ struct ReverbZoneComponent
 
 Zone position comes from the entity transform (no duplicate position field).
 `irPath` unifies both backends: non-empty + convolution available → convolution
-with that IR; otherwise → parametric `preset`.
+with that IR; otherwise, or when the IR does not load → parametric `preset`.
 
 ### 5.2 Zone selection + blend + glitch-free swap
 
@@ -444,7 +449,9 @@ spatial `AudioSourceComponent`s inside its update via `Scene::forEachEntity`, as
    change, performs a **short wet-gain dip** (ramp slot gain → 0, swap
    `AL_BUFFER`, ramp back over a few frames) so there is no click. A dual-slot
    crossfade is a documented refinement, not v1. The dip is honest, cheap, and
-   inaudible at walking speed; documented per Rule 5.
+   inaudible at walking speed; documented per Rule 5. A winning zone with no IR
+   plays its blended `preset` as in step 2, with the same dip on a change from or
+   to an IR. With no winning zone the slot keeps what it has and fades out.
 4. Set the winning `wetGain` on the slot; set `reverbSend` on sources within any
    zone (via the compose path). Sources outside every zone → `reverbSend = 0`.
 5. **Slew** the slot gain (reuse the AX1 per-frame slew idiom) so entering /

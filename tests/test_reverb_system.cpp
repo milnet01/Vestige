@@ -3,9 +3,10 @@
 
 /// @file test_reverb_system.cpp
 /// @brief ReverbSystem pools a scene's authored zone IRs before the listener
-///        reaches a zone, in a bare engine on OpenAL's null device. POSIX only,
-///        as the device helper is.
+///        reaches a zone, and makes every kind of zone heard, in a bare engine
+///        on OpenAL's null device. POSIX only, as the device helper is.
 #include "audio/audio_engine.h"
+#include "audio/pcm_resample.h"
 #include "audio/reverb_zone_component.h"
 #include "audio_device_helpers.h"
 #include "core/engine.h"
@@ -20,6 +21,53 @@
 #include <gtest/gtest.h>
 
 #include <string>
+
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+// --- Sample-rate conversion of an IR (3D_E-1464) -----------------------------
+
+namespace
+{
+/// `frames` of a tone at `hz`, sampled at `rate`, the same in each channel.
+std::vector<std::int16_t> tone(double hz, std::uint32_t rate, std::size_t frames,
+                               std::uint32_t channels)
+{
+    std::vector<std::int16_t> out;
+    for (std::size_t i = 0; i < frames; ++i)
+    {
+        const double phase = 6.283185307179586 * hz * static_cast<double>(i) / rate;
+        out.insert(out.end(), channels, static_cast<std::int16_t>(10000.0 * std::sin(phase)));
+    }
+    return out;
+}
+}  // namespace
+
+TEST(PcmResample, AToneKeepsItsPitchLevelAndLength)
+{
+    for (const std::uint32_t to : {48000u, 22050u, 44101u})
+    {
+        const auto out = Vestige::resamplePcm16(tone(440.0, 44100, 44100, 2), 2, 44100, to);
+        ASSERT_EQ(out.size(), 2u * to) << to;
+        const auto expected = tone(440.0, to, to, 2);
+        // The ends, where the filter runs off the sound, are left out.
+        for (std::size_t i = 200; i < out.size() - 200; ++i)
+        {
+            ASSERT_NEAR(out[i], expected[i], 120) << to << " Hz, sample " << i;
+        }
+    }
+}
+
+TEST(PcmResample, GoingDownDropsWhatTheNewRateCannotHold)
+{
+    const auto out = Vestige::resamplePcm16(tone(15000.0, 48000, 4800, 1), 1, 48000, 16000);
+    ASSERT_EQ(out.size(), 1600u);
+    for (std::size_t i = 50; i < out.size() - 50; ++i)
+    {
+        ASSERT_LT(std::abs(out[i]), 100) << "15 kHz came back as another tone at sample " << i;
+    }
+}
 
 #ifndef _WIN32
 
@@ -129,6 +177,89 @@ TEST(ReverbSystemPreload, EnteringAZoneFadesItsReverbIn)
     EXPECT_FLOAT_EQ(reverb.currentWetGain(), 0.0f) << "the swap frame must be dry";
     for (int i = 0; i < 120; ++i) reverb.update(kFrame);
     EXPECT_GT(reverb.currentWetGain(), 0.1f);
+    reverb.shutdown();
+}
+
+// --- What the slot plays in each kind of zone (3D_E-1464) --------------------
+
+using SlotEffect = AudioEngine::ReverbSlotEffect;
+
+TEST(ReverbSystemZones, AZoneWithoutAnIrPlaysItsPreset)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    addZone(rig, "", 0.0f);
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    ASSERT_EQ(rig.device().reverbSlotEffect(), SlotEffect::None);
+    for (int i = 0; i < 120; ++i) reverb.update(kFrame);
+    EXPECT_GT(reverb.currentWetGain(), 0.1f);
+    EXPECT_EQ(rig.device().reverbSlotEffect(), SlotEffect::Preset)
+        << "the zone's reverb is turned up but nothing plays it";
+    reverb.shutdown();
+}
+
+TEST(ReverbSystemZones, AZoneWithAnIrPlaysIt)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    const auto a = TestAudio::writeTestWav("played_hall.wav", 0.2f);
+    Testing::ScopedTempFiles files({a.string()});
+    addZone(rig, a.string(), 0.0f);
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    for (int i = 0; i < 10; ++i) reverb.update(kFrame);
+    EXPECT_EQ(rig.device().reverbSlotEffect(), SlotEffect::ImpulseResponse)
+        << "the IR is loaded but nothing plays it";
+    reverb.shutdown();
+}
+
+TEST(ReverbSystemZones, AnIrThatDoesNotLoadLeavesThePreset)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    addZone(rig, "/nonexistent/hall.wav", 0.0f);
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    for (int i = 0; i < 120; ++i) reverb.update(kFrame);
+    EXPECT_EQ(rig.device().reverbSlotEffect(), SlotEffect::Preset);
+    EXPECT_GT(reverb.currentWetGain(), 0.1f);
+    reverb.shutdown();
+}
+
+TEST(ReverbSystemZones, WalkingBetweenRoomsSwapsTheEffectWhileDry)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    const auto a = TestAudio::writeTestWav("swap_hall.wav", 0.2f);
+    Testing::ScopedTempFiles files({a.string()});
+    addZone(rig, a.string(), 0.0f);
+    addZone(rig, "", 100.0f);
+    const glm::vec3 hall = rig.engine.getCamera().getPosition();
+    const glm::vec3 chamber = hall + glm::vec3(100.0f, 0.0f, 0.0f);
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+
+    const auto walkInto = [&](const glm::vec3& room, SlotEffect expected)
+    {
+        rig.engine.getCamera().setPosition(room);
+        reverb.update(kFrame);
+        EXPECT_EQ(rig.device().reverbSlotEffect(), expected);
+        EXPECT_FLOAT_EQ(reverb.currentWetGain(), 0.0f) << "the swap frame must be dry";
+        for (int i = 0; i < 120; ++i) reverb.update(kFrame);
+        EXPECT_GT(reverb.currentWetGain(), 0.1f);
+        EXPECT_EQ(rig.device().reverbSlotEffect(), expected);
+    };
+    walkInto(hall, SlotEffect::ImpulseResponse);
+    walkInto(chamber, SlotEffect::Preset);
+    walkInto(hall, SlotEffect::ImpulseResponse);
+    walkInto(chamber, SlotEffect::Preset);
+
+    // Out of both rooms the last one fades away as it was.
+    rig.engine.getCamera().setPosition(hall + glm::vec3(0.0f, 0.0f, 500.0f));
+    for (int i = 0; i < 240; ++i) reverb.update(kFrame);
+    EXPECT_LT(reverb.currentWetGain(), 0.001f);
+    EXPECT_EQ(rig.device().reverbSlotEffect(), SlotEffect::Preset);
     reverb.shutdown();
 }
 

@@ -672,17 +672,27 @@ public:
     /// @brief AX2 R2 — which OpenAL backend drives the reverb aux slot.
     ///        `Convolution` when the driver advertises the experimental
     ///        `AL_SOFTX_convolution_effect` (IRs loaded via `loadReverbIr` +
-    ///        `attachReverbIr`); else `Parametric` (R1's `AL_EFFECT_REVERB`
-    ///        driven by `setReverbParams`). Selected once at `initialize()`.
+    ///        `attachReverbIr`, and `setReverbParams` where there is no IR);
+    ///        else `Parametric` (R1's `AL_EFFECT_REVERB` driven by
+    ///        `setReverbParams`). Selected once at `initialize()`.
     enum class ReverbBackend { Parametric, Convolution };
+
+    /// @brief What the reverb slot plays now. See reverbSlotEffect().
+    enum class ReverbSlotEffect
+    {
+        None,            ///< Nothing: no reverb is heard, whatever the wet gain.
+        Preset,          ///< The parametric reverb, from `setReverbParams`.
+        ImpulseResponse  ///< The recorded or baked room, from `attachReverbIr`.
+    };
 
     /// @name AX2 reverb (R1 aux-slot + parametric; R2 IR convolution)
     /// @{
     /// @brief Push a `ReverbParams` set onto the parametric `AL_EFFECT_REVERB`
-    ///        object and re-attach it to the aux slot. Silent no-op when the
-    ///        reverb slot/effect are unavailable (EFX absent or driver-refused).
-    ///        R1 drives one engine-wide reverb; the zone-selection layer (R3)
-    ///        calls this with the blended per-frame params.
+    ///        object and attach it to the aux slot, in place of an attached IR.
+    ///        Works on both backends. Silent no-op when the reverb slot/effect
+    ///        are unavailable (EFX absent or driver-refused). There is one
+    ///        engine-wide reverb; the zone-selection layer (R3) calls this with
+    ///        the blended per-frame params.
     void setReverbParams(const ReverbParams& params);
     /// @brief Set the reverb aux-slot wet gain in [0, 1] (clamped). 0 (the
     ///        default) is fully dry — the pre-AX2 behaviour. Stored even when
@@ -696,9 +706,13 @@ public:
     ///        device advertises ≥ 1 auxiliary send. False ⟹ reverb degrades to
     ///        dry and `applySourceState` never sets an aux send.
     bool  isReverbAvailable() const { return m_reverbSlot != 0 && m_maxAuxSends > 0; }
-    /// @brief AX2 R2 — the backend chosen at init. Convolution ⟹ IRs;
-    ///        Parametric ⟹ `ReverbParams`. Defaults Parametric before init.
+    /// @brief AX2 R2 — the backend chosen at init. Convolution ⟹ IRs, and
+    ///        `ReverbParams` where a room has none; Parametric ⟹
+    ///        `ReverbParams` only. Defaults Parametric before init.
     ReverbBackend reverbBackend() const { return m_reverbBackend; }
+    /// @brief Asks the driver what the reverb slot plays. For tests and
+    ///        debugging, not for every frame.
+    ReverbSlotEffect reverbSlotEffect() const;
 
     /// @brief AX2 R4 — reverb master toggle (default on). When off, the
     ///        `ReverbSystem` gathers no zones, so the slot fades to dry and no
@@ -745,7 +759,8 @@ public:
     ///        Returns how many IRs this call found or put in the pool.
     size_t preloadReverbIrs(const std::vector<std::string>& paths);
     /// @brief AX2 R2 — attach an IR buffer (from `loadReverbIr`) to the aux
-    ///        slot as the active convolution response. No-op unless the
+    ///        slot as the active convolution response, in place of the
+    ///        parametric reverb. No-op unless the
     ///        convolution backend is active and the slot is live. The attached
     ///        IR is pinned — exempt from LRU eviction (the extension forbids
     ///        deleting an attached buffer). Pass 0 to detach.
@@ -973,7 +988,9 @@ private:
     // A null proc / 0 slot / 0 aux-sends means reverb is unavailable — the
     // AL_AUXILIARY_SEND_FILTER path in applySourceState is a silent no-op and
     // every source stays dry (pre-AX2 behaviour). R2 swaps the effect type to
-    // the native convolution effect when the experimental extension is present.
+    // the native convolution effect when the experimental extension is present;
+    // a room without an IR keeps the AL_EFFECT_REVERB one. The slot plays one
+    // of the two at a time.
     void*        m_alGenAuxiliaryEffectSlots    = nullptr;
     void*        m_alDeleteAuxiliaryEffectSlots = nullptr;
     void*        m_alAuxiliaryEffectSloti       = nullptr;
@@ -983,7 +1000,8 @@ private:
     void*        m_alEffecti                    = nullptr;
     void*        m_alEffectf                    = nullptr;
     unsigned int m_reverbSlot   = 0;
-    unsigned int m_reverbEffect = 0;
+    unsigned int m_reverbEffect = 0;       ///< AL_EFFECT_REVERB.
+    unsigned int m_convolutionEffect = 0;  ///< Convolution backend only.
     std::optional<ReverbParams> m_lastReverbParams;  ///< Last set pushed to m_reverbEffect.
     std::uint64_t m_reverbParamPushes = 0;
     float        m_reverbWetGain = 0.0f;  ///< Slot gain [0,1]; 0 = dry (default).
@@ -1273,3 +1291,8 @@ private:
 };
 
 } // namespace Vestige
+    /// @brief Deletes a reverb effect object and zeroes @a effect; 0 is none.
+    void deleteReverbEffect(unsigned int& effect);
+    /// @brief Makes the reverb slot play @a effect, in place of its last one.
+    void attachReverbEffect(unsigned int effect);
+

@@ -210,21 +210,39 @@ void ReverbSystem::preloadNextIr()
     }
 }
 
-void ReverbSystem::driveSlot(float targetWetGain, const std::string& irPath, float deltaTime)
+bool ReverbSystem::playIr(const std::string& irPath)
+{
+    if (irPath == m_attachedIrPath)
+    {
+        return true;
+    }
+    const unsigned int buffer = m_audioEngine->loadReverbIr(irPath);
+    if (buffer == 0)
+    {
+        return false;
+    }
+    m_audioEngine->attachReverbIr(buffer);
+    m_attachedIrPath = irPath;
+    m_slotWetGain    = 0.0f;
+    return true;
+}
+
+void ReverbSystem::driveSlot(float targetWetGain, const std::string& irPath,
+                             const ReverbParams* preset, float deltaTime)
 {
     const float target = std::min(targetWetGain, m_audioEngine->reverbWetCap());
     const float slew   = std::clamp(deltaTime * kReverbGainSlewPerSec, 0.0f, 1.0f);
     m_slotWetGain      = slewReverbWetGain(m_slotWetGain, target, slew);
 
-    if (!irPath.empty() && irPath != m_attachedIrPath)
+    const bool playsIr = !irPath.empty() && playIr(irPath);
+    if (!playsIr && preset != nullptr)
     {
-        const unsigned int buffer = m_audioEngine->loadReverbIr(irPath);
-        if (buffer != 0)
+        if (!m_attachedIrPath.empty())
         {
-            m_audioEngine->attachReverbIr(buffer);
-            m_attachedIrPath = irPath;
-            m_slotWetGain    = 0.0f;
+            m_attachedIrPath.clear();
+            m_slotWetGain = 0.0f;
         }
+        m_audioEngine->setReverbParams(*preset);
     }
     m_audioEngine->setReverbWetGain(m_slotWetGain);
 }
@@ -349,22 +367,21 @@ void ReverbSystem::update(float deltaTime)
     }
 
     // --- Drive the slot: character (params or IR swap) + slewed wet gain.
+    // Outside every zone the slot keeps its room, so the tail fades out as it
+    // was. The blended preset costs nothing when unchanged, and setReverbParams
+    // itself no-ops when there is no slot.
     static const std::string NO_IR;
     const std::string* winnerIr = &NO_IR;
-    if (m_audioEngine->reverbBackend() == AudioEngine::ReverbBackend::Convolution)
+    const ReverbParams* preset  = nullptr;
+    if (sel.winner >= 0)
     {
-        if (sel.winner >= 0)
+        preset = &sel.blendedParams;
+        if (m_audioEngine->reverbBackend() == AudioEngine::ReverbBackend::Convolution)
         {
             winnerIr = zones[static_cast<std::size_t>(sel.winner)].irPath;
         }
     }
-    else
-    {
-        // Parametric: push the blended room character each frame. Harmless when
-        // unchanged; setReverbParams itself no-ops when there is no slot.
-        m_audioEngine->setReverbParams(sel.blendedParams);
-    }
-    driveSlot(sel.targetWetGain, *winnerIr, deltaTime);
+    driveSlot(sel.targetWetGain, *winnerIr, preset, deltaTime);
 
     // --- Per-source send: unity for any spatial source inside any zone, else 0
     //     (v1 policy — audio_source_state.h). ReverbSystem writes reverbSend;
@@ -418,7 +435,7 @@ bool ReverbSystem::driveFromBakedProbes(const glm::vec3& listenerPos, float delt
         glm::length(probe.position - listenerPos) <= probe.influenceRadius;
 
     // Inside the nearest probe's reach the slot is fully wet, beyond it dry.
-    driveSlot(inside ? 1.0f : 0.0f, probe.irPath, deltaTime);
+    driveSlot(inside ? 1.0f : 0.0f, probe.irPath, nullptr, deltaTime);
 
     m_winningZoneName = inside ? ("probe #" + std::to_string(probe.id)) : std::string();
 

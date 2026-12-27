@@ -4,6 +4,7 @@
 /// @file audio_engine.cpp
 /// @brief AudioEngine implementation — OpenAL device, source pool, buffer cache.
 #include "audio/audio_engine.h"
+#include "audio/pcm_resample.h"
 #include "audio/audio_source_state.h"
 #include "audio/procedural/audio_curves.h"
 #include "core/logger.h"
@@ -231,11 +232,13 @@ bool AudioEngine::initialize()
             auto effecti    = reinterpret_cast<LPALEFFECTI>(m_alEffecti);
             genSlots(1, &m_reverbSlot);
             genEffects(1, &m_reverbEffect);
+            effecti(m_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_REVERB);
+            const bool parametricOk = (alGetError() == AL_NO_ERROR);
 
             // AX2 R2 — backend selection (once, at init). Prefer the
             // experimental convolution effect when the driver advertises it;
-            // else fall back to R1's parametric AL_EFFECT_REVERB. Spelling trap
-            // (design §4.2): the runtime probe string carries the X
+            // the parametric effect stays for rooms with no impulse response.
+            // Spelling trap (design §4.2): the runtime probe string carries the X
             // ("AL_SOFTX_convolution_effect", per alconvolve.c), while the
             // header feature macro (AL_SOFT_convolution_effect) does not — the
             // X-form is only ever the alIsExtensionPresent argument.
@@ -243,39 +246,29 @@ bool AudioEngine::initialize()
             // `reverbConvolutionEnabled` setting, pushed by forceLiveApply()
             // before this runs) lets a user force the parametric backend even
             // when the driver advertises convolution.
-            bool convolutionOk = false;
+            m_reverbBackend = ReverbBackend::Parametric;
             if (m_reverbConvolutionAllowed &&
                 alIsExtensionPresent("AL_SOFTX_convolution_effect"))
             {
                 // Value from the fetched alc/inprogext.h experimental extension.
                 constexpr ALenum AL_EFFECT_CONVOLUTION_SOFT = 0xA000;
-                alGetError();
-                effecti(m_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_CONVOLUTION_SOFT);
-                convolutionOk = (alGetError() == AL_NO_ERROR);
-            }
-            if (convolutionOk)
-            {
-                m_reverbBackend = ReverbBackend::Convolution;
-            }
-            else
-            {
-                // Extension absent, or the driver refused the convolution
-                // effect — use the parametric backend (R1 behaviour).
-                alGetError();
-                effecti(m_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_REVERB);
-                m_reverbBackend = ReverbBackend::Parametric;
-            }
-            if (alGetError() != AL_NO_ERROR ||
-                m_reverbSlot == 0 || m_reverbEffect == 0)
-            {
-                // Both backends refused — drop the objects and degrade to dry
-                // (applySourceState skips the aux-send path).
-                if (m_reverbEffect != 0)
+                genEffects(1, &m_convolutionEffect);
+                effecti(m_convolutionEffect, AL_EFFECT_TYPE, AL_EFFECT_CONVOLUTION_SOFT);
+                if (alGetError() == AL_NO_ERROR)
                 {
-                    auto delEffects =
-                        reinterpret_cast<LPALDELETEEFFECTS>(m_alDeleteEffects);
-                    delEffects(1, &m_reverbEffect);
+                    m_reverbBackend = ReverbBackend::Convolution;
                 }
+                else
+                {
+                    deleteReverbEffect(m_convolutionEffect);
+                }
+            }
+            if (!parametricOk || m_reverbSlot == 0 || m_reverbEffect == 0)
+            {
+                // Even plain reverb refused — drop the objects and degrade to
+                // dry (applySourceState skips the aux-send path).
+                deleteReverbEffect(m_reverbEffect);
+                deleteReverbEffect(m_convolutionEffect);
                 if (m_reverbSlot != 0)
                 {
                     auto delSlots =
@@ -284,16 +277,15 @@ bool AudioEngine::initialize()
                     delSlots(1, &m_reverbSlot);
                 }
                 m_reverbSlot    = 0;
-                m_reverbEffect  = 0;
                 m_reverbBackend = ReverbBackend::Parametric;
             }
             else
             {
                 // Parametric backend: seed a sane default preset. The
-                // convolution backend waits for an IR (attachReverbIr, driven
-                // by R3) — pushing AL_REVERB_* onto a convolution effect would
-                // error. Wet gain starts at 0 for both backends, so the engine
-                // is dry until a zone/setting raises it (R3/R4).
+                // convolution backend waits for ReverbSystem to choose an IR
+                // (attachReverbIr) or a preset (setReverbParams). Wet gain
+                // starts at 0 for both backends, so the engine is dry until a
+                // zone/setting raises it (R3/R4).
                 if (m_reverbBackend == ReverbBackend::Parametric)
                 {
                     setReverbParams(reverbPresetParams(ReverbPreset::Generic));
@@ -420,12 +412,8 @@ void AudioEngine::shutdown()
             m_alDeleteAuxiliaryEffectSlots)(1, &m_reverbSlot);
         m_reverbSlot = 0;
     }
-    if (m_reverbEffect != 0 && m_alDeleteEffects)
-    {
-        reinterpret_cast<LPALDELETEEFFECTS>(m_alDeleteEffects)(
-            1, &m_reverbEffect);
-        m_reverbEffect = 0;
-    }
+    deleteReverbEffect(m_reverbEffect);
+    deleteReverbEffect(m_convolutionEffect);
     m_lastReverbParams.reset();
 
     // AX2 R2 — delete the convolution IR buffers. The slot is already gone
@@ -1859,6 +1847,39 @@ void AudioEngine::applySourceState(unsigned int source,
         {
             alSource3i(source, AL_AUXILIARY_SEND_FILTER,
                        static_cast<ALint>(m_reverbSlot), 0, AL_FILTER_NULL);
+void AudioEngine::deleteReverbEffect(unsigned int& effect)
+{
+    if (effect != 0 && m_alDeleteEffects)
+    {
+        reinterpret_cast<LPALDELETEEFFECTS>(m_alDeleteEffects)(1, &effect);
+    }
+    effect = 0;
+}
+
+void AudioEngine::attachReverbEffect(unsigned int effect)
+{
+    reinterpret_cast<LPALAUXILIARYEFFECTSLOTI>(m_alAuxiliaryEffectSloti)(
+        m_reverbSlot, AL_EFFECTSLOT_EFFECT, static_cast<ALint>(effect));
+}
+
+AudioEngine::ReverbSlotEffect AudioEngine::reverbSlotEffect() const
+{
+    auto getSloti = reinterpret_cast<LPALGETAUXILIARYEFFECTSLOTI>(
+        m_reverbSlot != 0 ? alGetProcAddress("alGetAuxiliaryEffectSloti") : nullptr);
+    if (getSloti == nullptr)
+    {
+        return ReverbSlotEffect::None;
+    }
+    ALint effect = 0;
+    getSloti(m_reverbSlot, AL_EFFECTSLOT_EFFECT, &effect);
+    if (effect == 0)
+    {
+        return ReverbSlotEffect::None;
+    }
+    return static_cast<unsigned int>(effect) == m_convolutionEffect
+        ? ReverbSlotEffect::ImpulseResponse : ReverbSlotEffect::Preset;
+}
+
         }
         else
         {
@@ -1872,11 +1893,8 @@ void AudioEngine::setReverbParams(const ReverbParams& params)
 {
     // Push the standard (non-EAX) AL_REVERB_* properties onto the effect,
     // then re-attach the effect to the slot so the change takes hold. No-op
-    // until the slot + effect exist (EFX absent or driver-refused), and on the
-    // convolution backend (R2) — an AL_REVERB_* push onto a convolution effect
-    // would error; that backend takes IRs via attachReverbIr instead.
-    if (m_reverbEffect == 0 || m_reverbSlot == 0 ||
-        m_reverbBackend != ReverbBackend::Parametric)
+    // until the slot + effect exist (EFX absent or driver-refused).
+    if (m_reverbEffect == 0 || m_reverbSlot == 0)
     {
         return;
     }
@@ -1886,8 +1904,6 @@ void AudioEngine::setReverbParams(const ReverbParams& params)
         return;
     }
     auto effectf = reinterpret_cast<LPALEFFECTF>(m_alEffectf);
-    auto sloti   =
-        reinterpret_cast<LPALAUXILIARYEFFECTSLOTI>(m_alAuxiliaryEffectSloti);
     effectf(m_reverbEffect, AL_REVERB_DECAY_TIME,        params.decayTime);
     effectf(m_reverbEffect, AL_REVERB_DENSITY,           params.density);
     effectf(m_reverbEffect, AL_REVERB_DIFFUSION,         params.diffusion);
@@ -1895,8 +1911,7 @@ void AudioEngine::setReverbParams(const ReverbParams& params)
     effectf(m_reverbEffect, AL_REVERB_GAINHF,            params.gainHf);
     effectf(m_reverbEffect, AL_REVERB_REFLECTIONS_DELAY, params.reflectionsDelay);
     effectf(m_reverbEffect, AL_REVERB_LATE_REVERB_DELAY, params.lateReverbDelay);
-    sloti(m_reverbSlot, AL_EFFECTSLOT_EFFECT,
-          static_cast<ALint>(m_reverbEffect));
+    attachReverbEffect(m_reverbEffect);
     m_lastReverbParams = params;
     ++m_reverbParamPushes;
 }
@@ -1953,7 +1968,17 @@ unsigned int AudioEngine::loadReverbIrWithin(const std::string& path, size_t bud
         m_failedIrLoads.insert(path);
         return 0;
     }
-    if (m_reverbIrPool.bytes() + clip->getDataSizeBytes() > budgetBytes)
+    // Stored at the device's rate: attaching an IR of another rate makes the
+    // driver convert it there and then, which stops the main thread for tens
+    // of milliseconds as the listener walks into the room.
+    ALCint deviceRate = 0;
+    alcGetIntegerv(m_device, ALC_FREQUENCY, 1, &deviceRate);
+    const std::uint32_t rate = deviceRate > 0
+        ? static_cast<std::uint32_t>(deviceRate) : clip->getSampleRate();
+    const std::vector<std::int16_t> samples = resamplePcm16(
+        clip->getSamples(), clip->getChannels(), clip->getSampleRate(), rate);
+    const size_t bytes = samples.size() * sizeof(std::int16_t);
+    if (m_reverbIrPool.bytes() + bytes > budgetBytes)
     {
         return 0;  // would push the pool past the caller's budget
     }
@@ -1961,8 +1986,7 @@ unsigned int AudioEngine::loadReverbIrWithin(const std::string& path, size_t bud
     ALuint buffer = 0;
     alGetError();  // clear an earlier, unrelated error so the check below is this upload's
     alGenBuffers(1, &buffer);
-    uploadPcm16(buffer, clip->getChannels(), clip->getSamples().data(),
-                clip->getDataSizeBytes(), clip->getSampleRate());
+    uploadPcm16(buffer, clip->getChannels(), samples.data(), bytes, rate);
     if (alGetError() != AL_NO_ERROR)
     {
         // Not remembered, as in loadBuffer.
@@ -1972,7 +1996,7 @@ unsigned int AudioEngine::loadReverbIrWithin(const std::string& path, size_t bud
     }
 
     reapEvictedReverbIrs(
-        m_reverbIrPool.insert(path, buffer, clip->getDataSizeBytes()));
+        m_reverbIrPool.insert(path, buffer, bytes));
     return buffer;
 }
 
@@ -2000,6 +2024,11 @@ size_t AudioEngine::preloadReverbIrs(const std::vector<std::string>& paths)
 void AudioEngine::attachReverbIr(unsigned int irBuffer)
 {
     // Only the convolution backend consumes IRs; on the parametric backend (or
+    // The slot plays whichever effect it holds, so an IR is heard only once the
+    // convolution effect replaces a preset's (or nothing). Attached after the
+    // buffer: the driver then prepares the IR once.
+    attachReverbEffect(m_convolutionEffect);
+    m_lastReverbParams.reset();  // the preset must be attached again to be heard
     // no slot) this is a silent no-op. Attaching pins the buffer against LRU
     // eviction (the extension forbids deleting an attached buffer). Passing 0
     // detaches, unpinning the previously-attached IR.
