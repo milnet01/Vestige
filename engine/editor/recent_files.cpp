@@ -7,6 +7,7 @@
 #include "core/logger.h"
 #include "utils/atomic_write.h"
 #include "utils/config_path.h"
+#include "utils/json_dump.h"
 #include "utils/json_size_cap.h"
 
 #include <nlohmann/json.hpp>
@@ -97,7 +98,7 @@ void RecentFiles::save() const
     // truncate+stream pattern could leave an empty or half-written JSON
     // that the next load() would reject.
     const AtomicWrite::Status s =
-        AtomicWrite::writeFile(storagePath, data.dump(2));
+        AtomicWrite::writeFile(storagePath, JsonDump::toText(data, 2));
     if (s != AtomicWrite::Status::Ok)
     {
         Logger::warning(std::string("RecentFiles: ")

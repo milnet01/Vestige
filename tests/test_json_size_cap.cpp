@@ -190,4 +190,18 @@ TEST_F(JsonSizeCapTest, LoadJsonRejectsDeepNesting)
     EXPECT_TRUE(JsonSizeCap::loadJsonWithSizeCap(shallow.string(), "test").has_value());
 }
 
+// 3D_E-1535: a number no double can hold is not a parse error to the JSON
+// library, so it left the strict load as an exception.
+TEST_F(JsonSizeCapTest, LoadJsonRejectsANumberTooLargeForADouble_1535)
+{
+    const fs::path p = writeFile("huge.json", R"({"a": 1e999})");
+    for (const bool strict : {false, true})
+    {
+        std::optional<nlohmann::json> loaded;
+        EXPECT_NO_THROW(loaded = JsonSizeCap::loadJsonWithSizeCap(
+            p.string(), "test", JsonSizeCap::DEFAULT_MAX_BYTES, strict)) << strict;
+        EXPECT_FALSE(loaded.has_value()) << strict;
+    }
+}
+
 }  // namespace Vestige::Test

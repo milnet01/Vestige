@@ -8,6 +8,7 @@
 #include "utils/atomic_write.h"
 #include "utils/entity_references.h"
 #include "utils/entity_serializer.h"
+#include "utils/json_dump.h"
 #include "environment/foliage_manager.h"
 #include "environment/terrain.h"
 #include "scene/entity.h"
@@ -122,14 +123,6 @@ static bool boolOr(const json& obj, const char* key, bool fallback)
 {
     const auto it = obj.find(key);
     return (it != obj.end() && it->is_boolean()) ? it->get<bool>() : fallback;
-}
-
-/// @brief The scene file's text. Invalid UTF-8 in a name (a Windows file name
-///        in the ANSI code page, say) is replaced rather than thrown on
-///        (3D_E-1078).
-static std::string dumpSceneJson(const json& sceneJson)
-{
-    return sceneJson.dump(4, ' ', false, json::error_handler_t::replace);
 }
 
 /// @brief Returns the current time as an ISO 8601 UTC string.
@@ -504,7 +497,7 @@ SceneSerializerResult SceneSerializer::saveScene(
     json sceneJson = buildSceneJson(scene, resources);
     keepCreatedTime(sceneJson, path);
 
-    std::string content = dumpSceneJson(sceneJson);
+    std::string content = JsonDump::toText(sceneJson, 4);
 
     // Durable write via the canonical helper (F7: single implementation
     // with fsync(file) + rename + fsync(dir)).
@@ -660,7 +653,7 @@ std::string SceneSerializer::serializeToString(
     try
     {
         json sceneJson = buildSceneJson(scene, resources);
-        return dumpSceneJson(sceneJson);
+        return JsonDump::toText(sceneJson, 4);
     }
     catch (const std::exception& e)
     {
@@ -820,7 +813,7 @@ static SceneSerializerResult writeSceneFiles(json& sceneJson, const fs::path& pa
 
     // The commit. After this returns Ok, the new epoch is durable and
     // referenced; before it returns Ok, the old epoch is still authoritative.
-    const std::string content = dumpSceneJson(sceneJson);
+    const std::string content = JsonDump::toText(sceneJson, 4);
     AtomicWrite::Status status = AtomicWrite::writeFile(path, content);
     if (status != AtomicWrite::Status::Ok)
     {

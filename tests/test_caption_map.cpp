@@ -372,3 +372,12 @@ TEST(AudioEngineCaptionAnnouncer, UnmappedClipEnqueuesNothing_P4)
     engine.playSound("audio/fx/unmapped.wav", glm::vec3(0.0f));
     EXPECT_EQ(queue.size(), 0u);
 }
+
+// 3D_E-1535: a number no double can hold is refused, not thrown.
+TEST(CaptionMap, NumberTooLargeIsRefused_1535)
+{
+    CaptionMap map;
+    bool loaded = true;
+    EXPECT_NO_THROW(loaded = map.loadFromString(R"({"a.wav": {"duration": 1e999}})"));
+    EXPECT_FALSE(loaded);
+}

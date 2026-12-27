@@ -71,8 +71,9 @@ namespace Vestige::JsonSizeCap
                 {
                     return nlohmann::json::parse(file, refuseDeepNesting);
                 }
-                catch (const nlohmann::json::parse_error& e)
+                catch (const nlohmann::json::exception& e)
                 {
+                    // Not only parse_error: a number too large for a double is out_of_range.
                     Logger::error(std::string(context) + ": JSON parse error in "
                         + Logger::fileNameForLog(path) + ": " + e.what());
                     return std::nullopt;

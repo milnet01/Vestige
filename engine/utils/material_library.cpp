@@ -7,6 +7,7 @@
 #include "renderer/material.h"
 #include "core/logger.h"
 #include "utils/atomic_write.h"
+#include "utils/json_dump.h"
 #include "utils/json_size_cap.h"
 #include "utils/material_json.h"
 
@@ -56,7 +57,7 @@ bool saveMaterial(const std::string& name, const Material& material,
     j["name"] = material.name;
 
     // writeFile creates materials/ and never leaves a half-written preset.
-    const AtomicWrite::Status status = AtomicWrite::writeFile(filepath, j.dump(2));
+    const AtomicWrite::Status status = AtomicWrite::writeFile(filepath, JsonDump::toText(j, 2));
     if (status != AtomicWrite::Status::Ok)
     {
         Logger::error("MaterialLibrary: Failed to write " + filepath + ": "

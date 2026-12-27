@@ -10,6 +10,7 @@
 #include "core/logger.h"
 #include "environment/foliage_manager.h"
 #include "utils/atomic_write.h"
+#include "utils/json_dump.h"
 
 #include <imgui.h>
 
@@ -84,8 +85,7 @@ std::string EnvironmentPanel::saveBrushAsBiome(const BrushTool& brushTool, const
         return "Not saved: type a name that no built-in biome uses.";
     }
 
-    const std::string text = m_biomeLibrary.serializeUserPresets().dump(
-        4, ' ', false, nlohmann::json::error_handler_t::replace);
+    const std::string text = JsonDump::toText(m_biomeLibrary.serializeUserPresets(), 4);
     const AtomicWrite::Status status = AtomicWrite::writeFile(m_userPresetFile, text);
     if (status != AtomicWrite::Status::Ok)
     {

@@ -516,6 +516,78 @@ TEST(DamagedFile, PrefabWithAWrongTypeLeavesTheSceneAlone_1457)
     EXPECT_EQ(scene.findEntity("Top"), nullptr);
 }
 
+TEST(DamagedFile, PrefabWithANumberTooLargeIsRefused_1535)
+{
+    const ScopedConfig config;
+    const fs::path file = config.root / "huge.json";
+    writeText(file, R"({"name":"Huge","root":{"name":"Top","position":[1e999,0,0]}})");
+    Scene scene("Working");
+    ResourceManager resources;
+    PrefabSystem prefabs;
+
+    Entity* loaded = nullptr;
+    EXPECT_NO_THROW(loaded = prefabs.loadPrefab(file.string(), scene, resources));
+
+    EXPECT_EQ(loaded, nullptr);
+    EXPECT_TRUE(scene.getRoot()->getChildren().empty());
+}
+
+// A name can come from a file whose name is in an old 8-bit code page. JSON
+// holds only UTF-8, so the bad bytes are replaced and the save goes on.
+constexpr const char* NOT_UTF8 = "caf\xE9";
+
+TEST(DamagedName, PrefabSaves_1535)
+{
+    const ScopedConfig config;
+    Scene scene("Working");
+    Entity* entity = scene.createEntity(NOT_UTF8);
+    ResourceManager resources;
+    PrefabSystem prefabs;
+
+    bool saved = false;
+    EXPECT_NO_THROW(saved = prefabs.savePrefab(*entity, "Cafe", resources,
+                                               config.root.string()));
+
+    EXPECT_TRUE(saved);
+    EXPECT_NE(prefabs.loadPrefab((config.root / "prefabs" / "Cafe.json").string(), scene,
+                                 resources), nullptr);
+}
+
+TEST(DamagedName, MaterialPresetSaves_1535)
+{
+    const ScopedConfig config;
+    ResourceManager resources;
+    Material material;
+    material.name = NOT_UTF8;
+
+    bool saved = false;
+    EXPECT_NO_THROW(saved = MaterialLibrary::saveMaterial("cafe", material, resources,
+                                                          config.root.string()));
+
+    EXPECT_TRUE(saved);
+    EXPECT_TRUE(MaterialLibrary::loadMaterial("cafe", material, resources,
+                                              config.root.string()));
+}
+
+#ifndef _WIN32  // Windows has no file name that is not text
+TEST(DamagedName, RecentFilesKeepTheOtherScenes_1535)
+{
+    const ScopedConfig config;
+    const fs::path plain = config.root / "plain.scene";
+    writeText(plain, "x");
+    writeText(config.root / NOT_UTF8, "x");
+
+    RecentFiles recent;
+    recent.addPath(plain);
+    EXPECT_NO_THROW(recent.addPath(config.root / NOT_UTF8));
+
+    RecentFiles reloaded;
+    reloaded.load();
+    ASSERT_EQ(reloaded.getPaths().size(), 1u);
+    EXPECT_EQ(reloaded.getPaths()[0], plain);
+}
+#endif
+
 TEST(DamagedFile, PresetWithAWrongTypeLeavesTheMaterialAlone_1457)
 {
     const ScopedConfig config;

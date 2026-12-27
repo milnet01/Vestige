@@ -133,8 +133,9 @@ bool CaptionMap::loadFromString(const std::string& jsonText)
     {
         j = nlohmann::json::parse(jsonText);
     }
-    catch (const nlohmann::json::parse_error& e)
+    catch (const nlohmann::json::exception& e)
     {
+        // Not only parse_error: a number too large for a double is out_of_range.
         Logger::warning(std::string("[CaptionMap] Parse error: ") +
                         e.what());
         return false;

@@ -6,6 +6,7 @@
 #include "editor/prefab_system.h"
 #include "utils/atomic_write.h"
 #include "utils/entity_serializer.h"
+#include "utils/json_dump.h"
 #include "utils/json_size_cap.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
@@ -138,7 +139,7 @@ bool PrefabSystem::savePrefab(const Entity& entity, const std::string& name,
             return false;
         }
     }
-    const std::string payload = prefab.dump(4);
+    const std::string payload = JsonDump::toText(prefab, 4);
     AtomicWrite::Status s = AtomicWrite::writeFile(filePath, payload);
     if (s != AtomicWrite::Status::Ok)
     {
