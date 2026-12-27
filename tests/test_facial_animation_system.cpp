@@ -564,9 +564,11 @@ TEST_F(FacialAnimationSystemTest, LoudnessMovesTheMouthWithoutATrack)
     sound->autoPlay = true;
     sound->loop = true;
 
-    // The clip is decoded on a worker: wait for it in real time.
+    // The clip is decoded on a worker: wait for it in real time, long enough
+    // for a busy machine.
     float widest = 0.0f;
-    for (int i = 0; i < 500 && widest < 0.01f; ++i)
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (widest < 0.01f && std::chrono::steady_clock::now() < deadline)
     {
         run(kFrame);
         widest = drawnWeight(scene(), "jawOpen");
