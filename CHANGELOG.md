@@ -25,14 +25,23 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-27 Fixed — the update button works on Windows
+
+- **On Windows with 0.1.76, update by hand this once**: download the Windows
+  zip from the release page and unzip it into a new folder. Then copy any files
+  you added under `assets` in the old folder to the same place in the new one.
+- **Fixed**: updating from inside Vestige works on Windows (3D_E-1755). In
+  0.1.76 the update closed Vestige and started the same version again. No files
+  were changed. Checked on a real Windows 10 computer.
+- **README**: F10 turns automatic exposure on or off and F12 opens the
+  performance panel. The key table named other actions.
+
 ### 2026-12-25 Fixed — Windows updates keep your files
 
 - **Fixed, lost work**: files you added to the Vestige folder on Windows, such
   as prefabs, textures and models, are copied into the new version. The old
   folder is deleted only when every one has been copied (3D_E-1537). A file the
   new version also ships goes to `your-files-from-1` in the Vestige folder.
-  When updating from 0.1.76 or earlier, a shipped file you changed outside the
-  prefabs, materials and scenes folders is still replaced.
 - **Fixed**: a new Windows version that fails in its first 20 seconds is
   replaced by the old one again, which used to be deleted too soon
   (3D_E-1538, 3D_E-1088).

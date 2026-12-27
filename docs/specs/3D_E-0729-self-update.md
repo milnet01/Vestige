@@ -237,7 +237,9 @@ any rename fails, the process cannot be created, or it exits within those 20 s
 with a non-zero code; then the helper puts `.old` back, deletes the staging
 folder and starts the old `vestige.exe`. The
 editor exits once the helper has started. The helper never deletes a `.old` it
-finds: it renames it to a free `<install>.old-kept-<n>`.
+finds: it renames it to a free `<install>.old-kept-<n>`. The helper in 0.1.76
+cannot swap, because Windows PowerShell refuses its `Split-Path` calls: it
+starts the old version again, so 0.1.76 is updated by hand (3D_E-1755).
 
 **The user's files (Windows zip).** The editor saves inside the install folder,
 so the new build copies the user's files out of `.old` and every

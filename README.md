@@ -245,9 +245,9 @@ asset.
 | **F3**           | HDR false-color luminance overlay                  |
 | **F4**           | Toggle Parallax Occlusion Mapping                  |
 | **[** / **]**    | Decrease / increase manual exposure                |
-| **F10**          | Toggle performance profiler overlay                |
+| **F10**          | Toggle automatic exposure                          |
 | **F11**          | Capture screenshot + frame diagnostics             |
-| **F12**          | Toggle fullscreen                                  |
+| **F12**          | Toggle performance panel                           |
 
 Gamepad input (Xbox / PlayStation) is supported via GLFW.
 

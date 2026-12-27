@@ -44,7 +44,15 @@ function Invoke-Case([string]$name, [string]$swap, [string]$newBehaviour, [bool]
 
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root $swap) -Install $install -Staged $staged -StagingRoot $stagingRoot
     $fails = $newBehaviour.Split(' ')[2] -ne '0'
-    if ($fails) {
+    # The helper in 0.1.76 cannot swap at all (3D_E-1755): it must
+    # leave the old version in place and start it again.
+    $cannotSwap = (Get-Text (Join-Path $root $swap)).Contains('Split-Path -LiteralPath $Install -Leaf')
+    if ($cannotSwap) {
+        Start-Sleep -Seconds 3
+        Check 'the old version is still in place' ((Get-Text "$install\stand-in.txt").StartsWith('old '))
+        Check 'only the old version was started' ((Get-Text "$base\started.txt").Trim() -eq 'old')
+        Check 'nothing is left as .old' (-not (Test-Path -LiteralPath "$install.old"))
+    } elseif ($fails) {
         Start-Sleep -Seconds 3
         Check 'the old version is back' ((Get-Text "$install\stand-in.txt").StartsWith('old '))
         Check 'the old version was started again' ((Get-Text "$base\started.txt").Trim() -match "new\s+old$")

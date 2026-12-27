@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1754 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1755 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -597,7 +597,7 @@ Foundations shipped via commit `fa0b100` — "Phase 9C: New domain systems — A
   Kind: implement.
 
 - ✅ [3D_E-S0016] **Ambient soundscapes (biome-based, time-of-day-based) — deferred to Phase 10.**
-  Layman: Places in a scene get background sound, such as wind, water or night insects, that fades in as you approach and changes with the time of day.
+  **Layman:** Places in a scene get background sound, such as wind, water or night insects, that fades in as you approach and changes with the time of day.
   Progress (2026-10-02): spec docs/specs/3D_E-S0016-ambient-soundscapes.md
   accepted at the review cap (2 loops, 11 findings fixed). Scope agreed
   with the user: no biome input; the time-of-day clock lives in
@@ -618,7 +618,7 @@ Foundations shipped via commit `fa0b100` — "Phase 9C: New domain systems — A
   Kind: implement.
 
 - ✅ [3D_E-S0018] **Music system (layered tracks, transitions, adaptive intensity) — deferred to Phase 10.**
-  Layman: Background music that blends between calm and intense layers, which a game's scripts can now steer.
+  **Layman:** Background music that blends between calm and intense layers, which a game's scripts can now steer.
   Resolved 2026-10-02: the layered player, transitions and intensity
   mix already ran (AudioMusicPlayer, MusicSystem, scene music settings),
   but nothing set the intensity or fired a stinger. Added
@@ -637,7 +637,7 @@ Foundations shipped via commit `fa0b100` — "Phase 9C: New domain systems — A
   Kind: implement.
 
 - ✅ [3D_E-S0021] **Voice/dialogue playback (integrates with existing lip sync system) — deferred to Phase 10.**
-  Layman: Scripts can play a spoken line that is captioned and lowers the music while it plays.
+  **Layman:** Scripts can play a spoken line that is captioned and lowers the music while it plays.
   Resolved 2026-10-02 for voice playback: PlayDialogue script node
   (Voice bus, Critical priority, non-positional; caption from the caption
   map; music ducked since 3D_E-0742). The lip-sync half is split out as
@@ -648,7 +648,7 @@ Foundations shipped via commit `fa0b100` — "Phase 9C: New domain systems — A
   Kind: implement.
 
 - ✅ [3D_E-S0022] **Editor: sound emitter placement, reverb zone painting, audio preview — deferred to Phase 10.**
-  Layman: The editor can add sound sources to a scene and play their sounds to check them.
+  **Layman:** The editor can add sound sources to a scene and play their sounds to check them.
   Resolved 2026-10-02: emitter placement (AudioPanel::createSoundEmitter,
   Sources tab button) and audio preview (startPreview / stopPreview /
   isPreviewing, held by playback ticket). Tests: AudioPanel emitter and
@@ -968,7 +968,7 @@ Full spatial audio pipeline with dynamic mixing, occlusion, and adaptive music. 
   Kind: implement.
 
 - ✅ [3D_E-S0099] **AX7. Ambisonics (B-format) source playback + render — first-order ambisonics (4 channels) for 360° captured sound (drone-recorded forests, cathedral recordings, weather beds). Decodes to the user's listener orientation via existing HRTF path. Standard ambisonic decoder is ~100 LOC of public-domain math. Pairs with HRTF for "you turn your head and the soundscape rotates correctly" output on headphones, and with surround (AX8) on speakers.**
-  Layman: Recordings made in every direction at once play so that turning your head turns the sound around you.
+  **Layman:** Recordings made in every direction at once play so that turning your head turns the sound around you.
   Resolved 2026-10-02: OpenAL decodes first-order B-format through the existing HRTF path; a non-positional ambisonic playback is world-locked (not listener-relative, rolloff 0) in playSound2D and applySourceState. Test AudioChannelFormat.AmbisonicPlaybackIsWorldLocked, red with the ambisonic check disabled.
   Kind: implement.
 
@@ -3180,7 +3180,7 @@ Resolves CPU↔GPU cloth divergences that make CLAUDE.md Rule 7 parity-test impo
   enum routes through SOR) and a Workbench fit of omega. The missing GPU
   velocity recovery noted above now belongs to Cl10's rest-pose and sleep
   ports, which need it.
-  Layman: The graphics-card cloth now hangs like the reference cloth on the processor, within 5 %.
+  **Layman:** The graphics-card cloth now hangs like the reference cloth on the processor, within 5 %.
   Correction (2026-10-08, Cl10): the drape gap SOR closed was mostly the
   GPU's missing velocity recovery. With recovery, SOR x 16 settles ~8 %
   TOO STIFF (lambda resets each iteration, so iterations and omega both
@@ -3201,7 +3201,7 @@ Resolves CPU↔GPU cloth divergences that make CLAUDE.md Rule 7 parity-test impo
   against the 5 % Hausdorff gate. Finding and the reverted 11.5 % port:
   docs/phases/phase_10_9_cloth_gpu_parity_design.md, "Implementation
   finding: GPU velocity-recovery model".
-  Layman: Make the graphics-card cloth work out its speed the same way the processor cloth does, then add its two missing settle-down features.
+  **Layman:** Make the graphics-card cloth work out its speed the same way the processor cloth does, then add its two missing settle-down features.
   Progress (2026-10-08): GPU velocity recovery BUILT. New
   cloth_velocity.comp.glsl runs last each substep: v = (pos - prevPos)
   / dtSub * (1 - damping), zero for pins; damping left the integrate
@@ -20766,6 +20766,8 @@ until every batch is done.
   Shipped 2026-12-25. Tests: test_update_carry.cpp,
   test_release_manifest.py. Not yet run on real Windows:
   scripts/wintest_update_swap.sh, when the wintest box is on.
+  Ran on real Windows 10 on 2026-12-27: all checks pass, after
+  3D_E-1755.
   **Layman:** Updating on Windows deletes prefabs, textures and models you saved in the program's folder.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20779,6 +20781,8 @@ until every batch is done.
   Done when: a test fails the new build at 10 s and the old one is restored.
   2026-12-24: goes in the early repair release (user decision).
   Shipped 2026-12-25 with 3D_E-1537; the same Windows run is owed.
+  Ran on real Windows 10 on 2026-12-27: all checks pass, after
+  3D_E-1755.
   **Layman:** If a new version crashes just after an update, there may be no working program left.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24400,6 +24404,21 @@ until every batch is done.
   Priority: 4.
   Lanes: update, editor.
 
+- ✅ [3D_E-1755] **The update button works on Windows.**
+  Where: engine/update/update_installer.cpp, the swap helper.
+  What: Windows PowerShell refuses Split-Path -LiteralPath together with
+  -Leaf or -Parent, so the helper never renamed the install folder. It
+  started the old version again. 0.1.76 is the only release with it.
+  Fix: the folder name comes from [IO.Path]::GetFileName.
+  Shipped 2026-12-27. scripts/wintest_update_swap.sh on real Windows 10:
+  10 checks failed before the fix, all pass after. 0.1.76 cannot be fixed
+  from here, so its Windows users update by hand once (CHANGELOG).
+  **Layman:** On Windows, pressing Update closed Vestige and started the same old version again.
+  Kind: fix.
+  Source: in-session-2026-12-27 wintest update check before release 0.1.77.
+  Priority: 1 — no Windows user could update from inside Vestige.
+  Lanes: update, platform.
+
 ## 0.3.0 — An editor a builder can use
 
 Breaks: the scene format. Editor work changes what a scene stores.
@@ -25947,7 +25966,7 @@ Cinematic and atmospheric post-processing for horror, drama, and stylized render
   Kind: implement.
 
 - ✅ [3D_E-S0507] **Sharpen filter (contrast-adaptive sharpening for post-upscale clarity)**
-  Layman: A sharpening filter that wins back detail after the picture is stretched.
+  **Layman:** A sharpening filter that wins back detail after the picture is stretched.
   Checked 2026-09-26: appears BUILT by 3D_E-0032 (assets/shaders/cas.frag.glsl).
   Limit: CAS runs only in the FXAA anti-alias mode, not with TAA. Offered to
   the user to flip to shipped; awaiting their OK.
@@ -26173,7 +26192,7 @@ Every Phase 11B gameplay hook that depends on rendering (hit decals, bullet-hole
 ##### Upscaling
 
 - ✅ [3D_E-S0560] **Render scale slider (render at 50%–100% internal resolution, upscale to display resolution)**
-  Layman: A slider that draws the 3D world smaller and stretches it to the screen, for speed.
+  **Layman:** A slider that draws the 3D world smaller and stretches it to the screen, for speed.
   Checked 2026-09-26: appears BUILT by 3D_E-0032 (settings_editor_panel.cpp
   has a "Render scale" SliderFloat, 0.25-2.0). Offered to the user to flip to
   shipped; not flipped yet, awaiting their OK.
@@ -26182,7 +26201,7 @@ Every Phase 11B gameplay hook that depends on rendering (hit decals, bullet-hole
   Kind: implement.
 
 - 🚫 [3D_E-S0561] **AMD FSR 1.0 spatial upscaler (open-source, GPU-agnostic, single post-process pass)**
-  Layman: AMD's older, simple one-frame upscaler for sharper stretched pictures.
+  **Layman:** AMD's older, simple one-frame upscaler for sharper stretched pictures.
   Checked 2026-09-26: NOT built. Largely superseded by 3D_E-0659 (temporal
   upscaler, SGSR 2 first). Offered to the user to fold it into 3D_E-0659;
   awaiting their OK.
@@ -26208,7 +26227,7 @@ Every Phase 11B gameplay hook that depends on rendering (hit decals, bullet-hole
   Kind: implement.
 
 - ✅ [3D_E-S0567] **FXAA (fast approximate anti-aliasing — single-pass luminance-edge post-process; the cheapest AA option, added as a fifth `AntiAliasMode` alongside None / MSAA 4x / TAA / SMAA for low-end GPUs and performance mode where MSAA's cost or TAA's motion smear are unwanted)**
-  Layman: The cheapest way to smooth jagged edges, for weaker graphics cards.
+  **Layman:** The cheapest way to smooth jagged edges, for weaker graphics cards.
   Checked 2026-09-26: appears BUILT by 3D_E-0032 (assets/shaders/fxaa.frag.glsl,
   AntiAliasMode FXAA). Offered to the user to flip to shipped; awaiting
   their OK.
@@ -26390,7 +26409,7 @@ Sourced from a 2026-05-26 sweep following Epic's Unreal Engine 6 reveal at RLCS 
   Kind: implement.
 
 - 📋 [3D_E-S0594] **★★★★ Motion matching for animation. Current animation system blends authored clips on a state machine. Motion matching searches a tagged motion database every frame for the best-fit pose given (current state, desired velocity, terrain) and snaps to it — the open algorithm underlying Naughty Dog's Uncharted 4 + Ubisoft's For Honor + UE5's "Motion Matching Sample". Removes the per-state-transition authoring burden. Reference: "Motion Matching for Responsive Animation" GDC 2016 / 2018 talks (public slides) + the algorithmic core (no proprietary code). Pairs with existing Phase 7 animation foundation.**
-  Layman: Characters pick their next movement from a library of recorded motion, so walking, turning and stopping flow into each other without hand-built transitions.
+  **Layman:** Characters pick their next movement from a library of recorded motion, so walking, turning and stopping flow into each other without hand-built transitions.
   2026-11-20, from 3D_E-0874 (readability review lane-08; read, not run). The
   experimental matcher (engine/experimental/animation/motion_matcher.cpp) has
   no caller outside its tests and is unfinished in four ways this item must
@@ -27102,7 +27121,7 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   Phase 13 per the body above. Recommend moving it out of 0.2.0 to the
   release that carries Phase 13 volumetric lighting, so 0.2.0 does not
   wait on it.
-  Layman: Realistic fog with light shafts; the part still open, smoother fog over time, is planned for a later release.
+  **Layman:** Realistic fog with light shafts; the part still open, smoother fog over time, is planned for a later release.
   User decision 2026-10-07: moved out of 0.2.0 to 0.4.0, beside the
   Phase 13 volumetric lighting item (3D_E-S0575) that carries temporal
   reprojection.
@@ -28400,7 +28419,7 @@ The engine targets Linux and Windows from the start (CLAUDE.md). The codebase is
 ###### CI / CD Pipeline
 
 - 📋 [3D_E-S0779] **GitHub Actions workflow: Linux build (GCC + Clang)**
-  Layman: Check every change with a second compiler on Linux (Clang), so mistakes one compiler misses are caught.
+  **Layman:** Check every change with a second compiler on Linux (Clang), so mistakes one compiler misses are caught.
   2026-11-05: GCC half shipped long ago (ci.yml linux-build-test). Clang half PARKED (user decision 2026-11-05). Ubuntu 24.04's newest package, clang-20, cannot compile OpenAL Soft 1.25.2 against GCC 13's libstdc++; host Clang 23 can. Groundwork committed in a6c75b1 (engine warnings fixed, tinyexr and OpenAL warning flags for Clang). The drafted ci.yml job and local-ci.sh stage 8 are in Vestige_private/drafts/clang-ci-2026-11-05/clang-job.patch. Reopen when a GitHub Ubuntu runner ships Clang 21+ (Ubuntu 26.04), or OpenAL builds under clang-20.
   Kind: implement.
 
@@ -30580,7 +30599,7 @@ record, and a real clearance before commercial release needs counsel.
   Lanes: animation, audio.
 
 - 📋 [3D_E-S0102] **AX10. Generative / parametric music layer — extend the existing `MusicLayer` system with a tier of *generative* layers: e.g. a "rainfall" bed whose density is a function of weather intensity, or a "tension" layer whose harmonic colour is parametrised by the AI Director's encounter score (Phase 16). Algorithmic generation (Markov chord progression, granular sample re-trigger) keeps a long sequence from sounding looped without ballooning asset count. No copyright-encumbered ML models; classical algorithmic-composition techniques only.**
-  Layman: Music that writes and varies itself as the game plays, so long sessions do not sound looped.
+  **Layman:** Music that writes and varies itself as the game plays, so long sessions do not sound looped.
   DECISION FOR THE USER (checked 2026-10-02). Two halves: a "tension"
   layer steered by the AI Director's score, which is blocked (no AI
   Director exists, Phase 16), and a weather-driven generative bed
@@ -30595,7 +30614,7 @@ record, and a real clearance before commercial release needs counsel.
   Kind: implement.
 
 - 📋 [3D_E-S0106] **AX14. AI-Director-aware music transitions — when Phase 16's AI Director changes encounter score (calm → tension → combat), music transitions hit on musical sync points (bar / beat / phrase) rather than crossfading mid-bar. Requires per-clip BPM / beat-grid metadata and the `MusicStingerQueue` already shipped. Cheap, huge perceptual upgrade vs. naïve crossfade.**
-  Layman: Music changes on the beat when the game's mood shifts, instead of crossfading mid-bar.
+  **Layman:** Music changes on the beat when the game's mood shifts, instead of crossfading mid-bar.
   Blocked (checked 2026-10-02): it reacts to the AI Director's encounter
   score, and no AI Director exists in engine/ (Phase 16). Recommendation
   for the user: move it to the release that builds the AI Director; the

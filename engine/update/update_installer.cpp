@@ -352,8 +352,8 @@ param([string]$Install, [string]$Staged, [string]$StagingRoot)
 # -Path would read as a wildcard pattern.
 $exe = Join-Path $Install 'vestige.exe'
 $old = "$Install.old"
-$parent = Split-Path -LiteralPath $Install -Parent
-$leaf = Split-Path -LiteralPath $Install -Leaf
+# Not Split-Path: Windows PowerShell refuses -LiteralPath together with -Leaf.
+$leaf = [IO.Path]::GetFileName($Install)
 function Drop-Staging { Remove-Item -LiteralPath $StagingRoot -Recurse -Force -ErrorAction SilentlyContinue }
 function Start-Vestige { $p = Start-Process -FilePath $exe -WorkingDirectory $Install -PassThru; $null = $p.Handle; $p }
 
@@ -376,7 +376,7 @@ try {
 
 $renamed = $false
 try {
-    Rename-Item -LiteralPath $Install -NewName (Split-Path -LiteralPath $old -Leaf) -ErrorAction Stop
+    Rename-Item -LiteralPath $Install -NewName "$leaf.old" -ErrorAction Stop
     $renamed = $true
     Move-Item -LiteralPath $Staged -Destination $Install -ErrorAction Stop
     Drop-Staging
