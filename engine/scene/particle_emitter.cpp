@@ -370,27 +370,23 @@ std::optional<PointLight> ParticleEmitterComponent::getCoupledLight(
         return std::nullopt;
     }
 
-    // Phase 10.7 slice C2 — photosensitive safe-mode clamp.
-    //
-    // `flickerSpeed` is the angular coefficient of the primary `sin(t)`
-    // term, so the dominant flicker frequency in Hz is
-    //    f_hz = flickerSpeed / (2π).
-    // Convert, clamp through `clampStrobeHz` (which takes Hz), and
-    // convert back before using `flickerSpeed`. The secondary 3.1×
-    // harmonic is a ±10 % amplitude modulation and stays within the
-    // WCAG 10 % luminance-delta band at any reasonable authored base;
-    // clamping the base is sufficient for safe-mode correctness
-    // without chasing each harmonic separately.
+    // Three sines multiplied together look like fire. A product of sines also
+    // swings at the sums of their rates, so its fastest part runs at
+    // 1 + 1.7 + 3.1 times the authored rate. Safe mode slows the whole
+    // flicker until that part is under the ceiling.
     static constexpr float TWO_PI = 6.28318530717958647692f;
-    const float authoredHz = m_config.flickerSpeed / TWO_PI;
-    const float safeHz     = clampStrobeHz(
-        authoredHz, photosensitiveEnabled, limits);
-    const float effectiveFlickerSpeed = safeHz * TWO_PI;
+    static constexpr float SECOND_RATE = 1.7f;
+    static constexpr float THIRD_RATE = 3.1f;
+    static constexpr float FASTEST_RATE = 1.0f + SECOND_RATE + THIRD_RATE;
+    const float authoredHz = clampStrobeHz(m_config.flickerSpeed / TWO_PI, false);
+    const float fastestHz = authoredHz * FASTEST_RATE;
+    const float slowdown = fastestHz > 0.0f
+        ? clampStrobeHz(fastestHz, photosensitiveEnabled, limits) / fastestHz
+        : 0.0f;
 
-    // Multi-frequency flicker for organic fire light
-    float t = m_elapsedTime * effectiveFlickerSpeed;
-    float flicker = 0.8f + 0.2f * std::sin(t) * std::sin(t * 1.7f + 0.3f);
-    flicker *= (0.9f + 0.1f * std::sin(t * 3.1f + 1.7f));
+    const float t = m_elapsedTime * authoredHz * TWO_PI * slowdown;
+    float flicker = 0.8f + 0.2f * std::sin(t) * std::sin(t * SECOND_RATE + 0.3f);
+    flicker *= (0.9f + 0.1f * std::sin(t * THIRD_RATE + 1.7f));
 
     PointLight light;
     light.position = worldPos + glm::vec3(0.0f, 0.2f, 0.0f); // Slightly above emitter

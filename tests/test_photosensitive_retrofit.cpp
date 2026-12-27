@@ -17,8 +17,15 @@
 
 #include "accessibility/photosensitive_safety.h"
 #include "scene/particle_emitter.h"
+#include "scene/particle_presets.h"
 
 #include <glm/glm.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace Vestige;
 
@@ -51,6 +58,63 @@ ParticleEmitterComponent makeLivingFireEmitter(float flickerSpeed,
     return emitter;
 }
 
+constexpr float SAMPLE_RATE = 60.0f;
+
+/// The red channel of the coupled light, once per frame for 30 seconds.
+std::vector<float> lightSignal(const ParticleEmitterConfig& config, bool safeMode,
+                               const PhotosensitiveLimits& limits)
+{
+    ParticleEmitterComponent emitter;
+    emitter.getConfig() = config;
+    std::vector<float> signal;
+    for (int i = 0; i < 1800; ++i)
+    {
+        emitter.update(1.0f / SAMPLE_RATE);
+        if (const auto light = emitter.getCoupledLight(glm::vec3(0.0f), safeMode, limits))
+        {
+            signal.push_back(light->diffuse.r);
+        }
+    }
+    return signal;
+}
+
+/// How strongly @a signal swings at @a hz, as a part of its average level.
+/// A Hann window keeps a strong slow swing from leaking into other rates.
+double swingAt(const std::vector<float>& signal, double hz)
+{
+    constexpr double TWO_PI = 6.283185307179586;
+    const double count = static_cast<double>(signal.size());
+    double mean = 0.0;
+    for (const float value : signal)
+    {
+        mean += static_cast<double>(value) / count;
+    }
+    double re = 0.0;
+    double im = 0.0;
+    double weights = 0.0;
+    for (std::size_t i = 0; i < signal.size(); ++i)
+    {
+        const double n = static_cast<double>(i);
+        const double weight = 0.5 - 0.5 * std::cos(TWO_PI * n / count);
+        const double angle = TWO_PI * hz * n / static_cast<double>(SAMPLE_RATE);
+        re += weight * (static_cast<double>(signal[i]) - mean) * std::cos(angle);
+        im += weight * (static_cast<double>(signal[i]) - mean) * std::sin(angle);
+        weights += weight;
+    }
+    return 2.0 * std::sqrt(re * re + im * im) / weights / mean;
+}
+
+/// The strongest swing above @a hz, up to 14 Hz.
+double strongestSwingAbove(const std::vector<float>& signal, double hz)
+{
+    double strongest = 0.0;
+    for (double f = hz + 0.2; f < 14.0; f += 0.05)
+    {
+        strongest = std::max(strongest, swingAt(signal, f));
+    }
+    return strongest;
+}
+
 } // namespace
 
 // -- C2: particle-emitter flicker clamp --
@@ -62,7 +126,7 @@ TEST(PhotosensitiveFlicker, DisabledModeReturnsCoupledLightUnchanged)
     // way to verify this is to compare two calls: safe-mode-off vs.
     // safe-mode-on with limits so wide they are inert. Both should
     // produce identical diffuse colour.
-    const float flickerSpeed = 12.0f; // ~1.91 Hz dominant
+    const float flickerSpeed = 3.0f; // fastest part ~2.8 Hz, under the fixed 3 Hz
     auto emitter = makeLivingFireEmitter(flickerSpeed);
 
     auto lightOff = emitter.getCoupledLight(glm::vec3(0.0f), false);
@@ -78,10 +142,8 @@ TEST(PhotosensitiveFlicker, DisabledModeReturnsCoupledLightUnchanged)
 
 TEST(PhotosensitiveFlicker, SafeModeClampsAboveCeilingEmitter)
 {
-    // Authored flicker well above the 2 Hz default ceiling. The
-    // authored dominant frequency at flickerSpeed=20 is
-    //   20 / (2π) ≈ 3.18 Hz — above 2.0 Hz cap.
-    // Safe mode should therefore clamp the effective base frequency.
+    // Authored flicker well above the 2 Hz default ceiling: 20 / (2π) ≈
+    // 3.18 Hz at its slowest rate. Safe mode should therefore slow it.
     // We verify behaviourally: at a pinned phase the clamped flicker
     // must differ from the unclamped one.
     auto emitterA = makeLivingFireEmitter(20.0f, 2.0f);
@@ -92,17 +154,16 @@ TEST(PhotosensitiveFlicker, SafeModeClampsAboveCeilingEmitter)
 
     // Pin the comparison at a guaranteed-difference phase rather than the
     // incidental m_elapsedTime the setup ticks happen to leave behind (where
-    // the two signals could coincidentally match). Half the clamped period
-    // (0.5 / maxStrobeHz) drives the clamped fundamental sin(t) to π — a zero
-    // crossing — while the faster unclamped term sits mid-swing, so the two
-    // flicker values cannot coincide. restart() clears the setup time so the
+    // the two signals could coincidentally match). At 0.25 s the slowed
+    // flicker is above its middle level and the authored one below, so the two
+    // values cannot coincide. restart() clears the setup time so the
     // single update lands the phase exactly; it also re-spawns particles,
     // keeping count > 0 for getCoupledLight.
-    const float halfClampedPeriod = 0.5f / limits.maxStrobeHz;  // 0.25 s
+    const float quarterSecond = 0.25f;
     emitterA.restart();
     emitterB.restart();
-    emitterA.update(halfClampedPeriod);
-    emitterB.update(halfClampedPeriod);
+    emitterA.update(quarterSecond);
+    emitterB.update(quarterSecond);
 
     auto lightOff = emitterA.getCoupledLight(glm::vec3(0.0f), false);
     auto lightOn  = emitterB.getCoupledLight(glm::vec3(0.0f), true, limits);
@@ -114,10 +175,10 @@ TEST(PhotosensitiveFlicker, SafeModeClampsAboveCeilingEmitter)
 
 TEST(PhotosensitiveFlicker, SafeModeBelowCeilingIsIdentityPass)
 {
-    // Default flickerSpeed of 10 has dominant ≈ 1.59 Hz — below the
-    // 2 Hz default cap. Safe mode on should produce the *same* light
-    // as safe mode off.
-    const float flickerSpeed = 10.0f;
+    // At flickerSpeed 2 even the fastest part of the flicker is ≈ 1.85 Hz,
+    // below the 2 Hz default cap. Safe mode on should produce the *same*
+    // light as safe mode off.
+    const float flickerSpeed = 2.0f;
     auto emitterA = makeLivingFireEmitter(flickerSpeed);
     auto emitterB = makeLivingFireEmitter(flickerSpeed);
 
@@ -141,6 +202,28 @@ TEST(PhotosensitiveFlicker, CoupledLightStillEmittedWhenClamped)
     auto light = emitter.getCoupledLight(glm::vec3(0.0f), true, limits);
     ASSERT_TRUE(light.has_value());
     EXPECT_GT(light->diffuse.r, 0.0f);
+}
+
+// 3D_E-1504: the light is a product of three sines, so it also swings at up to
+// 5.8 times the base rate. Safe mode must hold every one of them.
+TEST(PhotosensitiveFlicker, SafeModeHoldsEveryPartOfTheFlickerUnderTheCeiling_1504)
+{
+    const PhotosensitiveLimits limits;
+    const double ceiling = static_cast<double>(limits.maxStrobeHz);
+    const std::pair<const char*, ParticleEmitterConfig> presets[] = {
+        {"torch", ParticlePresets::torchFire()},
+        {"candle", ParticlePresets::candleFlame()},
+        {"campfire", ParticlePresets::campfire()},
+    };
+    for (const auto& [name, config] : presets)
+    {
+        const auto normal = lightSignal(config, false, limits);
+        const auto safe = lightSignal(config, true, limits);
+        ASSERT_GT(safe.size(), 1700u) << name;  // none before the first particle
+        // The measure does see the fast parts when nothing holds them.
+        EXPECT_GT(strongestSwingAbove(normal, ceiling), 0.01) << name;
+        EXPECT_LT(strongestSwingAbove(safe, ceiling), 0.001) << name;
+    }
 }
 
 // -- Sanity for the Hz conversion used in the retrofit --

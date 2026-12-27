@@ -155,13 +155,11 @@ public:
     /// @brief Returns a coupled point light if emitsLight is enabled, or nullopt.
     /// The light flickers based on elapsed time.
     /// @param worldPos World-space position of the emitter.
-    /// @param photosensitiveEnabled When true, the flicker's dominant
-    ///        frequency is clamped through `clampStrobeHz` so a fire
-    ///        emitter cannot strobe faster than the safe-mode ceiling.
-    ///        The authored `flickerSpeed` in `ParticleEmitterConfig`
-    ///        is preserved — only the effective frequency at draw
-    ///        time is clamped, so disabling safe mode returns the
-    ///        emitter to its authored character.
+    /// @param photosensitiveEnabled When true, the whole flicker is slowed
+    ///        until its fastest part is under the safe-mode ceiling
+    ///        (`clampStrobeHz`). The authored `flickerSpeed` in
+    ///        `ParticleEmitterConfig` is not changed, so disabling
+    ///        safe mode returns the emitter to its authored character.
     /// @param limits Photosensitive caps to apply when
     ///        `photosensitiveEnabled` is true.
     std::optional<PointLight> getCoupledLight(
