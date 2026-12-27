@@ -382,6 +382,62 @@ TEST(AcousticBaker, BakeSceneCreatesBodiesTheSceneHasNotBuiltYet)
     fs::remove_all(dir);
 }
 
+TEST(AcousticBaker, BakeBeforeTheFirstFrameMatchesTheEditorsBake)
+{
+    // A room away from the origin, with the probe under a moved parent: both
+    // are wrong while the world positions have not been worked out.
+    const auto fill = [](Scene& scene)
+    {
+        Entity* room = scene.createEntity("room");
+        room->transform.position = glm::vec3(20.0f, 3.0f, -15.0f);
+        auto* rb = room->addComponent<RigidBody>();
+        rb->motionType = BodyMotionType::STATIC;
+        rb->shapeSize = glm::vec3(4.0f, 2.5f, 5.0f);
+        rb->surfaceMaterial = SurfaceMaterial::Stone;
+        auto probe = std::make_unique<Entity>("probe");
+        probe->transform.position = glm::vec3(1.0f, -0.5f, 2.0f);
+        probe->addComponent<AcousticProbeComponent>();
+        room->addChild(std::move(probe));
+    };
+    JobSystem jobs(JobSystemConfig{ 2 });
+    const fs::path cliDir = freshDir("cli_first_frame");
+    const fs::path editorDir = freshDir("editor_first_frame");
+
+    PhysicsWorld cliWorld;
+    ASSERT_TRUE(cliWorld.initialize());
+    Scene cliScene("room");
+    fill(cliScene);
+    const AcousticBakeResult cli = bakeScene(cliScene, cliWorld, jobs, cliDir.string(), BakeParams{});
+    ASSERT_TRUE(cli.ok);
+
+    // The editor's button works on a scene that has been through a frame.
+    PhysicsWorld editorWorld;
+    ASSERT_TRUE(editorWorld.initialize());
+    Scene editorScene("room");
+    fill(editorScene);
+    editorScene.update(0.0f);
+    editorScene.forEachEntity([&](Entity& entity)
+    {
+        if (auto* rb = entity.getComponent<RigidBody>()) rb->createBody(editorWorld);
+    });
+    AcousticBakeJob job;
+    ASSERT_TRUE(job.start(editorScene, editorWorld, jobs, editorDir.string(), BakeParams{}, false));
+    const std::shared_ptr<const AcousticBakeResult> editor = waitForResult(job, jobs);
+    ASSERT_NE(editor, nullptr);
+    ASSERT_TRUE(editor->ok);
+
+    ASSERT_EQ(cli.probes.size(), 1u);
+    ASSERT_EQ(editor->probes.size(), 1u);
+    const glm::vec3 expected(21.0f, 2.5f, -13.0f);
+    EXPECT_LT(glm::length(cli.probes[0].position - expected), 1e-3f) << "probe misplaced";
+    EXPECT_LT(glm::length(editor->probes[0].position - expected), 1e-3f);
+    EXPECT_EQ(readBytes(cliDir / cli.probes[0].irFile),
+              readBytes(editorDir / editor->probes[0].irFile))
+        << "the two bakes of one room sound different";
+    fs::remove_all(cliDir);
+    fs::remove_all(editorDir);
+}
+
 TEST(AcousticBakeJob, UpToDateCheckFlagsChangedSceneAndWritesNothing)
 {
     PhysicsWorld world;

@@ -197,9 +197,9 @@ AcousticBakeResult bakeInputsAndWrite(const AcousticBakeInputs& inputs,
                                       AcousticBakeProgress* progress,
                                       bool checkOnly);
 
-/// @brief Full driver: create the Jolt bodies of any `RigidBody` that has none
-///        yet (`PhysicsSceneSync::step` — before the first frame, as in the
-///        CLI, none has), walk `scene` for static `RigidBody`s and
+/// @brief Full driver: work out every entity's world position and create the
+///        Jolt bodies of any `RigidBody` that has none yet (before the first
+///        frame, as in the CLI, neither is done), walk `scene` for static `RigidBody`s and
 ///        `AcousticProbeComponent`s, extract facets (main thread), then
 ///        `bakeAndWrite` into `outputDir` (`<scene>_acoustics/`), all before
 ///        returning. The headless CLI (B5) calls this; the editor button runs

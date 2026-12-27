@@ -803,8 +803,10 @@ AcousticBakeResult bakeScene(Scene& scene,
                              const std::string& outputDir,
                              const BakeParams& params)
 {
-    // Before the first frame (the CLI) no RigidBody has its Jolt body yet;
-    // the frame loop's physics sync is what normally creates them.
+    // Before the first frame (the CLI) no entity has its world position and no
+    // RigidBody its Jolt body; the frame loop normally gives them both. As in
+    // the editor's edit mode, so the bake starts no animation.
+    scene.update(0.0f, /*isEditing=*/true);
     PhysicsSceneSync::step(scene, world);
     const AcousticBakeInputs inputs = gatherBakeInputs(scene, world);
     return bakeGathered(inputs, params, &jobs, outputDir, nullptr, false);
