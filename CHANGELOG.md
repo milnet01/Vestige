@@ -26,6 +26,31 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-27 Fixed — safe mode flicker, damaged files, names in any alphabet, updates
+
+- **Photosensitive safe mode now slows torch, candle and campfire light
+  fully.** Parts of it could still flicker faster than the safe limit
+  (3D_E-1504).
+- **Fixed, lost work**: on Windows, scenes with accented or Hebrew names save
+  properly and keep their terrain. This needs Windows 10 version 1903 or later
+  (3D_E-1473).
+- **Fixed**: a prefab with an absurdly large number is refused instead of
+  closing the editor. Prefabs, material presets and the recent files list
+  still save when a name holds damaged characters (3D_E-1535).
+- **Fixed**: a damaged terrain file no longer puts invalid numbers into the
+  landscape. Bad spots become flat ground or grass, with a warning
+  (3D_E-1443).
+- **Fixed**: a model with a damaged picture loads with a plain texture in its
+  place. A model's pictures can take at most 4 GB of memory once unpacked;
+  any past that get the plain texture (3D_E-1600).
+- **Fixed**: if the disk fills up during an update, Vestige says so and keeps
+  the old version. Formula, preset and lookup table saves report a full disk
+  too (3D_E-1550).
+- **Fixed**: if a Windows update fails while another program, such as a virus
+  scanner, holds a file open, the old version still comes back and starts.
+  This protects updates started from the next version onward; an update
+  started from 0.1.77 still uses the older method (3D_E-1752).
+
 ## [0.1.77] - 2026-12-27
 
 **Theme:** Your work is safe, and characters come alive

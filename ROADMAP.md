@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1756 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1757 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -19537,12 +19537,13 @@ until every batch is done.
   Priority: 4 — needs several long notifications, or a setting changed while one shows.
   Lanes: ui.
 
-- 📋 [3D_E-1443] **A terrain side file holding broken numbers is reported and does not reach the terrain.**
+- ✅ [3D_E-1443] **A terrain side file holding broken numbers is reported and does not reach the terrain.**
   Found in batch 13 (3D_E-1097, 3D_E-1098).
   Where: engine/environment/terrain.cpp, loadHeightmap and loadSplatmap.
   What: NaN and infinite values in the .r32 and .splat files are loaded as they are.
   Fix: check on load, replace a bad value (flat or grass) and count it in the load report.
   Done when: a test with a NaN and an infinity in each file fails before and passes after.
+  Done (2026-12-27): fixed in 6cd46c01.
   **Layman:** A damaged terrain height file can put invalid numbers into the landscape without any message.
   Kind: fix.
   Source: batch-13-2026-12-23.
@@ -19906,11 +19907,12 @@ until every batch is done.
   Priority: 3 — the log names them, but the new dialog stays silent.
   Lanes: editor, resource.
 
-- 📋 [3D_E-1473] **Scenes with accented or Hebrew file names keep their terrain on Windows.**
+- ✅ [3D_E-1473] **Scenes with accented or Hebrew file names keep their terrain on Windows.**
   Where: engine/editor/scene_serializer.cpp writeSceneFiles; path.string() into JSON.
   What: the side-file name is in the ANSI code page, so it is damaged in the JSON; the next load is flat, and the next save deletes the real file. Not yet run on Windows.
   Fix: UTF-8 (u8string) for names in JSON and u8path when reading.
   Done when: a test saves and reloads a terrain as Café and as a Hebrew name on Windows.
+  Done (2026-12-27): fixed in 5b627206.
   **Layman:** On Windows, a scene with an accented name can lose its terrain.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20301,12 +20303,13 @@ until every batch is done.
   Priority: 4 — latent: no production caller.
   Lanes: physics, cloth.
 
-- 📋 [3D_E-1504] **Photosensitive safe mode keeps every part of the light flicker under the ceiling.**
+- ✅ [3D_E-1504] **Photosensitive safe mode keeps every part of the light flicker under the ceiling.**
   Where: engine/scene/particle_emitter.cpp getCoupledLight
   What: harmonics exceed the cap; torchFire is unaffected by safe mode.
   Fix: divide the cap by the highest multiplier or drop harmonics in safe mode; fix the comment.
   Done when: a test of the signal shows no component above the ceiling.
   Review ref: 08-1.
+  Done (2026-12-27): fixed in da068fab.
   **Layman:** With safe mode on, torch light can still flicker about five or six times a second.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20730,7 +20733,7 @@ until every batch is done.
   Priority: 3 — corrupt or edited files.
   Lanes: resource.
 
-- 📋 [3D_E-1535] **Strict JSON loading reports every bad file without ending the program. Prefab and material saves cope with names that are not valid UTF-8.**
+- ✅ [3D_E-1535] **Strict JSON loading reports every bad file without ending the program. Prefab and material saves cope with names that are not valid UTF-8.**
   Part 1. Strict JSON loading reports every bad file without ending the program.
   Where: engine/utils/json_size_cap.cpp
   What: out_of_range escapes; 3D_E-1457 (batch 13) misses it.
@@ -20742,6 +20745,7 @@ until every batch is done.
   Fix: one dump helper with the replace handler.
   Done when: such a prefab saves.
   Review ref: 14-4, 14-5.
+  Done (2026-12-27): fixed in 431e06bd.
   **Layman:** A prefab with an absurd number closes the editor. A texture file with an odd name can close the editor on Save as Prefab.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20952,12 +20956,13 @@ until every batch is done.
   Priority: 3 — only when the helper cannot start.
   Lanes: update.
 
-- 📋 [3D_E-1550] **Every extracted update file is checked after it is closed.**
+- ✅ [3D_E-1550] **Every extracted update file is checked after it is closed.**
   Where: engine/update/update_installer.cpp extractZip.
   What: a late write error is lost in the destructor and the folder is swapped in.
   Fix: close, then check the stream (or use AtomicWrite).
   Done when: an injected flush failure makes apply() return an error.
   Review ref: 32-3.
+  Done (2026-12-27): fixed in 61e0a560.
   **Layman:** On a full disk an update can install cut-off files and report success.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21712,7 +21717,7 @@ until every batch is done.
   Priority: 3 — real; only names that need escaping.
   Lanes: resource, loaders.
 
-- 📋 [3D_E-1600] **Embedded images are range-checked before they are decoded. Loading a model has a total limit on decoded image memory. A model with one unreadable image still loads, with a default texture for it.**
+- ✅ [3D_E-1600] **Embedded images are range-checked before they are decoded. Loading a model has a total limit on decoded image memory. A model with one unreadable image still loads, with a default texture for it.**
   Part 1. Embedded images are range-checked before they are decoded.
   Where: engine/utils/gltf_loader.cpp image loading
   What: the details are in the private review notes, docs/private/reviews/2026-12-23/security.md.
@@ -21729,6 +21734,7 @@ until every batch is done.
   Fix: let the callback succeed and fall back per image in loadTextures.
   Done when: a model with one corrupt image loads and logs one warning.
   Review ref: 31-5, 31-7, 31-8.
+  Done (2026-12-27): fixed in 08990ca7.
   **Layman:** A damaged or crafted model file can crash the program. A small model file with many large images can use up all the memory. One broken picture stops the whole model from loading.
   Kind: security.
   Source: review-code-2026-12-23.
@@ -24364,7 +24370,7 @@ until every batch is done.
   Priority: 3 — the bake must be run again; no hand work is lost.
   Lanes: editor, audio.
 
-- 📋 [3D_E-1752] **A failed Windows update goes back even when the new folder cannot be deleted.**
+- ✅ [3D_E-1752] **A failed Windows update goes back even when the new folder cannot be deleted.**
   Where: engine/update/update_installer.cpp, the swap script's catch block.
   What: going back deletes the new folder with errors ignored, then renames
   .old to the install's name. If a file in the new folder is held open, the
@@ -24373,6 +24379,7 @@ until every batch is done.
   Fix: rename the new folder aside first; delete it afterwards.
   Done when: scripts/wintest_update_swap.sh holds a file open in the new
   folder and the old version still comes back.
+  Done (2026-12-27): fixed in 1ef0d9e6.
   **Layman:** If a Windows update fails while a virus scanner holds a file open, the old version may not come back by itself.
   Kind: fix.
   Source: update-carry-2026-12-25.
@@ -24438,6 +24445,17 @@ until every batch is done.
   Source: in-session-2026-12-27 release checks for 0.1.77.
   Priority: 3 — within budget on the dev machine; the downloads use the older compiler.
   Lanes: animation, build.
+
+- 📋 [3D_E-1757] **A picture written as text inside a .gltf file never stops the whole model from loading.**
+  Where: engine/utils/gltf_loader.cpp; tinygltf reads data URI images itself.
+  What: an empty data URI, or one of a type tinygltf does not know (WebP),
+  fails the whole file. 3D_E-1600 covers only images tinygltf hands over.
+  Done when: such a model loads with the default texture and one warning.
+  **Layman:** A model with an empty or unusual built-in picture does not open at all.
+  Kind: fix.
+  Source: fix-3D_E-1600-2026-12-27.
+  Priority: 4 — rare files; the model is refused with a message, nothing is lost.
+  Lanes: resource, loaders.
 
 ## 0.3.0 — An editor a builder can use
 
