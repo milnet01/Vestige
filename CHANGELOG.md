@@ -26,6 +26,26 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-27 Fixed — colliders follow their objects
+
+- **Fixed**: deleting a physics object in the editor no longer leaves an
+  invisible wall. Its joints go with it, and undo brings both back
+  (3D_E-1454).
+- **Fixed**: when you move a wall or another fixed object, the thing you bump
+  into moves with it (3D_E-1423).
+- **Fixed**: changes to an object's shape, weight, motion type, grip, bounce or
+  joint in the Inspector take effect at once. A shape that cannot work is
+  reported once, not every frame (3D_E-1424).
+- **Changed**: fixed objects now use the grip and bounce set in the Inspector.
+  Vestige ignored them before, so things may slide less or bounce more in
+  scenes you already have (3D_E-1424).
+- **Changed**: an object that is switched off no longer blocks anything
+  (3D_E-1454).
+- **Fixed**: things resting on something that disappears fall instead of
+  hanging in the air (3D_E-1453).
+- **Fixed**: the hull and mesh collision shapes work. They take their shape
+  from the object's own model, and saving keeps them (3D_E-1455).
+
 ### 2026-12-27 Fixed — echo, footsteps, captions, switching headphones
 
 - **Captions now appear when the computer has no working sound device**, also

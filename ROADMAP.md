@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1760 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1764 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -19325,16 +19325,17 @@ until every batch is done.
   Kind: fix.
   Source: batch-11-2026-12-23.
 
-- 📋 [3D_E-1423] **A fixed RigidBody follows its object when it is moved.**
+- ✅ [3D_E-1423] **A fixed RigidBody follows its object when it is moved.**
   Found in batch 11, 2026-12-23.
   Where: RigidBody::syncTransform (engine/physics/rigid_body.cpp).
   What: a STATIC body is placed once at creation; moving the object in the editor or by script leaves its collider behind.
   Done when: a test moves a static object and a ray hits it at the new place.
+  Done (2026-12-27): fixed in 42eb8921.
   **Layman:** If you move a wall, the invisible thing you bump into stays where it was.
   Kind: fix.
   Source: batch-11-2026-12-23.
 
-- 📋 [3D_E-1424] **Inspector edits to a RigidBody reach the body that already exists.**
+- ✅ [3D_E-1424] **Inspector edits to a RigidBody reach the body that already exists.**
   Found in batch 11, 2026-12-23.
   Where: inspector_panel.cpp, PhysicsSceneSync::step.
   What: changing shape, motion type or mass does not rebuild the body. A body that cannot be made is also retried, with a warning, every frame.
@@ -19343,6 +19344,7 @@ until every batch is done.
   edits, and joint edits after creation, do not reach an existing body
   or joint. Recreating a body must also reset the joints at both ends,
   since JointComponent::isCreated() stays true on a dead handle.
+  Done (2026-12-27): fixed in 42eb8921 and e9a94b76.
   **Layman:** Changing how heavy or what shape an object is does nothing until the scene is reloaded.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -19660,18 +19662,19 @@ until every batch is done.
   Priority: 3 — unconnected feature.
   Lanes: animation, editor.
 
-- 📋 [3D_E-1453] **Objects resting on something that disappears fall.**
+- ✅ [3D_E-1453] **Objects resting on something that disappears fall.**
   Where: engine/physics/physics_world.cpp destroyBody and removeConstraint.
   What: Jolt does not wake neighbours when a body is removed (its Architecture.md says so), and we never do.
   Fix: before removing, wake the jointed partners and the bodies in slightly grown bounds (ActivateBodiesInAABox); the same for a removed joint.
   Done when: a sleeping box falls within a second of its support being destroyed, and a jointed sleeper moves when its joint goes.
+  Done (2026-12-27): fixed in 5da63fbc.
   **Layman:** When rubble or a support vanishes, things resting on it can hang in the air.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — seen after rubble expires or a support is removed.
   Lanes: physics.
 
-- 📋 [3D_E-1454] **An object deleted in the editor takes its collider with it.**
+- ✅ [3D_E-1454] **An object deleted in the editor takes its collider with it.**
   Where: engine/editor/commands/delete_entity_command.h, create_entity_command.h, group commands; engine/physics/rigid_body.cpp.
   What: undo keeps the entity alive, and with it the Jolt body. 3D_E-1085 is the 2D half.
   Fix: when a subtree leaves the scene, destroy its bodies, ragdoll bodies and joints, and the joints of others that point at it; PhysicsSceneSync makes them again on undo. JointComponent::isCreated() stays true on a dead handle, so reset it.
@@ -19679,13 +19682,14 @@ until every batch is done.
   Also (review 06-4): a joint keeps a stale handle when its body is
   remade, as when a ragdolled character gets up; isCreated() must ask
   the world.
+  Done (2026-12-27): fixed in aa434b8a.
   **Layman:** Deleting an object in the editor leaves an invisible wall where it stood.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — an invisible wall for anyone who deletes a physics object.
   Lanes: physics, editor, scene.
 
-- 📋 [3D_E-1455] **Convex-hull and mesh colliders take their shape from the object's own mesh.**
+- ✅ [3D_E-1455] **Convex-hull and mesh colliders take their shape from the object's own mesh.**
   Where: engine/physics/rigid_body.cpp setCollisionMesh, createBody; the Inspector.
   What: no editor or load path fills the vertices, so no body is made and an error is logged every frame.
   Fix: with no data set, fill it from the entity's mesh, scaled, when the body is made. Deriving it each time means nothing needs saving.
@@ -19693,6 +19697,7 @@ until every batch is done.
   Also (review 06-1): the load must keep a hull or mesh shape type;
   physics_animation_serializers.cpp clamps both to capsule, and the next
   save makes it permanent.
+  Done (2026-12-27): fixed in d8ac856a.
   **Layman:** Choosing the hull or mesh collision shape in the editor does nothing but log errors.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24505,6 +24510,50 @@ until every batch is done.
   Source: fix-3D_E-1463-2026-12-27.
   Priority: 3 — a baked echo ignores ordinary solid walls.
   Lanes: audio, physics.
+
+- 📋 [3D_E-1761] **Moving objects carry on after the pause menu closes.**
+  Where: engine/physics/rigid_body.cpp syncTransform.
+  What: a game pause (PhysicsWorld::isPaused) takes the Edit-mode branch, and
+  holdBodyAt clears the speed. A probe on 2026-12-27 read (4.88, -4.84) before a
+  pause and (0, 0) after.
+  Fix: only isPausedForEditing() lets the author's transform win.
+  Done when: a test pauses and resumes a moving body and its speed is unchanged,
+  and an Edit-mode move still sticks.
+  **Layman:** Pausing the game stops falling or rolling objects dead.
+  Kind: fix.
+  Source: physics-lane-2026-12-27.
+  Priority: 2 — seen by any player who pauses while something moves.
+  Lanes: physics.
+
+- 📋 [3D_E-1762] **A fixed object with its own collider does not also keep a plain box.**
+  Where: engine/scene/scene.cpp collectCollidersRecursive.
+  What: only moving bodies are left out, so an object with a static RigidBody
+  also gives its bounding box. Found by reading; not run.
+  Done when: a test walks and casts a ray through an arch with a mesh collider.
+  **Layman:** You may be unable to walk through an arch even when it has an exact collision shape.
+  Kind: fix.
+  Source: physics-lane-2026-12-27.
+  Priority: 3 — defeats the mesh collider on arches and doorways.
+  Lanes: physics, scene.
+
+- 📋 [3D_E-1763] **Inspector edits to a 2D body reach the body that already exists.**
+  What: 3D_E-1424 fixed this for 3D bodies only. Moves are 3D_E-1576.
+  Done when: a test edits a 2D body's settings and sees each take effect.
+  **Layman:** In 2D scenes, changing an object's physics settings does nothing until the scene is reloaded.
+  Kind: fix.
+  Source: physics-lane-2026-12-27.
+  Priority: 4 — 2D scenes only; a reload applies the edit.
+  Lanes: physics.
+
+- 📋 [3D_E-1764] **The Windows test script copies the models its tests load.**
+  Where: scripts/wintest.sh, SOURCE_DATA.
+  What: assets/models (about 80 MB) is not copied, so the ragdoll tests fail.
+  Done when: the ragdoll tests pass on the Windows box with the tracked script.
+  **Layman:** Some tests fail on the Windows computer only because files are missing there.
+  Kind: test.
+  Source: physics-lane-2026-12-27.
+  Priority: 4 — test tooling; the ragdoll tests fail there until it is done.
+  Lanes: tests.
 
 ## 0.3.0 — An editor a builder can use
 
