@@ -136,8 +136,14 @@ public:
     /// @return The body ID, or invalid if creation failed.
     JPH::BodyID createBody(const JPH::BodyCreationSettings& settings);
 
-    /// @brief Removes a body from the world and destroys it.
+    /// @brief Removes a body from the world and destroys it, with every
+    ///        constraint on it. Sleeping bodies that it held up wake.
     void destroyBody(JPH::BodyID bodyId);
+
+    /// @brief Wakes the bodies that touch this one or nearly do. Jolt wakes
+    ///        nobody when a body is removed or moved by hand, so a sleeper
+    ///        that rested on it would hang in the air.
+    void wakeBodiesNear(JPH::BodyID bodyId);
 
     /// @brief Tags a body with its owning entity id + surface material,
     ///        stored in the Jolt body user-data word (AX4 S2). Call once
@@ -250,7 +256,7 @@ public:
     PhysicsConstraint* getConstraint(ConstraintHandle handle);
     const PhysicsConstraint* getConstraint(ConstraintHandle handle) const;
 
-    /// @brief Removes a constraint by handle.
+    /// @brief Removes a constraint by handle, and wakes the bodies it joined.
     void removeConstraint(ConstraintHandle handle);
 
     /// @brief Removes all constraints that reference the given body.
@@ -382,6 +388,9 @@ private:
     /// Targets not yet applied, by body index and sequence number (a map, so
     /// they apply in a fixed order).
     std::map<uint32_t, KinematicTarget> m_kinematicTargets;
+
+    /// @brief Wakes both bodies of a constraint that no longer holds them.
+    void wakeJointedBodies(const PhysicsConstraint& constraint);
 
     /// @brief Moves each pending kinematic body to its target over
     ///        @p duration of steps, then forgets the targets.

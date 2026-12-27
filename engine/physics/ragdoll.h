@@ -190,6 +190,10 @@ private:
     /// @brief Puts the parts' world matrices in m_pose.
     void fillPose(const std::vector<glm::mat4>& boneWorldMatrices);
 
+    /// @brief Takes the bodies and joints out of the world, and wakes what
+    ///        rested on them. Only while they are in it.
+    void removeBodies();
+
     /// @brief Notes where each joint lies on the body that carries it.
     void attachJoints(const std::vector<glm::mat4>& boneWorldMatrices);
 

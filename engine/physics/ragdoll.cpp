@@ -222,7 +222,7 @@ void Ragdoll::destroy()
     {
         if (m_state != RagdollState::INACTIVE)
         {
-            m_joltRagdoll->RemoveFromPhysicsSystem();
+            removeBodies();
         }
         m_joltRagdoll = nullptr;  // Release ref — Jolt ref-counting handles deletion
     }
@@ -239,6 +239,17 @@ void Ragdoll::destroy()
     m_world = nullptr;
     m_skeleton = nullptr;
     m_state = RagdollState::INACTIVE;
+}
+
+void Ragdoll::removeBodies()
+{
+    // Jolt wakes nobody, so what lies on the ragdoll would hang in the air.
+    const auto bodyCount = static_cast<int>(m_joltRagdoll->GetBodyCount());
+    for (int i = 0; i < bodyCount; ++i)
+    {
+        m_world->wakeBodiesNear(m_joltRagdoll->GetBodyID(i));
+    }
+    m_joltRagdoll->RemoveFromPhysicsSystem();
 }
 
 void Ragdoll::activate()
@@ -275,7 +286,7 @@ void Ragdoll::deactivate()
         bi.SetMotionType(m_joltRagdoll->GetBodyID(i), JPH::EMotionType::Dynamic,
                          JPH::EActivation::DontActivate);
     }
-    m_joltRagdoll->RemoveFromPhysicsSystem();
+    removeBodies();
     m_state = RagdollState::INACTIVE;
 }
 

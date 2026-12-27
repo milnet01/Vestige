@@ -428,10 +428,43 @@ void PhysicsWorld::destroyBody(JPH::BodyID bodyId)
     // Remove any constraints referencing this body before destroying it
     removeConstraintsForBody(bodyId);
     m_kinematicTargets.erase(bodyId.GetIndexAndSequenceNumber());
+    wakeBodiesNear(bodyId);
 
     JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
     bodyInterface.RemoveBody(bodyId);
     bodyInterface.DestroyBody(bodyId);
+}
+
+void PhysicsWorld::wakeBodiesNear(JPH::BodyID bodyId)
+{
+    if (!m_initialized || bodyId.IsInvalid())
+    {
+        return;
+    }
+    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
+    if (!bodyInterface.IsAdded(bodyId))
+    {
+        return;
+    }
+    // Resting bodies sink into each other or stand a little apart, by
+    // Jolt's penetration slop and speculative contact distance (0.02 m each).
+    constexpr float kTouchDistance = 0.05f;
+    JPH::AABox bounds = bodyInterface.GetTransformedShape(bodyId).GetWorldSpaceBounds();
+    bounds.ExpandBy(JPH::Vec3::sReplicate(kTouchDistance));
+    bodyInterface.ActivateBodiesInAABox(bounds, JPH::BroadPhaseLayerFilter(),
+                                        JPH::ObjectLayerFilter());
+}
+
+void PhysicsWorld::wakeJointedBodies(const PhysicsConstraint& constraint)
+{
+    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
+    for (const JPH::BodyID bodyId : {constraint.getBodyA(), constraint.getBodyB()})
+    {
+        if (!bodyId.IsInvalid() && bodyInterface.IsAdded(bodyId))
+        {
+            bodyInterface.ActivateBody(bodyId);
+        }
+    }
 }
 
 void PhysicsWorld::setBodyTags(JPH::BodyID bodyId, EntityId entityId, SurfaceMaterial material)
@@ -788,6 +821,7 @@ void PhysicsWorld::removeConstraint(ConstraintHandle handle)
         return;
     }
 
+    wakeJointedBodies(*constraint);
     JPH::TwoBodyConstraint* joltConstraint = constraint->getJoltConstraint();
     if (joltConstraint)
     {
@@ -898,6 +932,7 @@ void PhysicsWorld::checkBreakableConstraints(float deltaTime)
         if (force > constraint.getBreakForce())
         {
             constraint.setEnabled(false);
+            wakeJointedBodies(constraint);
             Logger::info("Constraint " + std::to_string(constraint.getHandle().index) +
                          " broke (force: " + std::to_string(force) +
                          " > threshold: " + std::to_string(constraint.getBreakForce()) + ")");
