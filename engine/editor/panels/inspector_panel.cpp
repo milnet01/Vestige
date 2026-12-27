@@ -2760,11 +2760,17 @@ void InspectorPanel::drawRigidBody(Entity& entity)
         tr.track(ImGui::DragFloat("Half Height", &rb->shapeSize.y, 0.01f, 0.01f, 50.0f, "%.2f"));
         break;
     case CollisionShapeType::CONVEX_HULL:
-        ImGui::Text("Vertices: %zu", rb->collisionVertices.size());
-        break;
     case CollisionShapeType::MESH:
+        if (rb->usesOwnMesh())
+        {
+            ImGui::TextDisabled("Taken from the object's own mesh");
+            break;
+        }
         ImGui::Text("Vertices: %zu", rb->collisionVertices.size());
-        ImGui::Text("Triangles: %zu", rb->collisionIndices.size() / 3);
+        if (rb->shapeType == CollisionShapeType::MESH)
+        {
+            ImGui::Text("Triangles: %zu", rb->collisionIndices.size() / 3);
+        }
         break;
     }
 

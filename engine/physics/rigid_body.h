@@ -38,8 +38,8 @@ enum class CollisionShapeType : uint8_t
     BOX,
     SPHERE,
     CAPSULE,
-    CONVEX_HULL,  ///< Built from collisionVertices (Jolt builds hull automatically).
-    MESH          ///< Static-only triangle mesh from collisionVertices + collisionIndices.
+    CONVEX_HULL,  ///< Around collisionVertices, or else the entity's own mesh.
+    MESH          ///< Static-only triangles: collisionVertices + collisionIndices, or else the entity's own mesh.
 };
 
 /// @brief Component that represents a physics body in the Jolt simulation.
@@ -73,9 +73,11 @@ public:
     ///        code only: scenes do not save it.
     bool sweeps = true;
 
-    /// @brief Vertex positions for CONVEX_HULL or MESH shapes.
-    /// For CONVEX_HULL, only positions are needed (Jolt builds the hull).
-    /// For MESH, both vertices and indices are required.
+    /// @brief Vertex positions for CONVEX_HULL or MESH shapes, in the entity's
+    /// space but at world size. For CONVEX_HULL, only positions are needed
+    /// (Jolt builds the hull); for MESH, both vertices and indices are. Left
+    /// empty, the shape is that of the entity's own mesh, at its scale. Set by
+    /// code only: scenes do not save it.
     std::vector<glm::vec3> collisionVertices;
 
     /// @brief Triangle indices for MESH shapes (3 indices per triangle, CCW winding).
@@ -85,6 +87,9 @@ public:
     /// Extracts position components from full vertex structs.
     void setCollisionMesh(const glm::vec3* positions, size_t vertexCount,
                           const uint32_t* indices = nullptr, size_t indexCount = 0);
+
+    /// @brief True for a hull or mesh shape that takes the entity's own mesh.
+    bool usesOwnMesh() const;
 
     /// @brief Creates the Jolt body in the physics world, in place of the one
     ///        it has. Must be called after the entity has a valid transform.
@@ -143,14 +148,21 @@ private:
         uint32_t collisionMeshRevision = 0;
         size_t collisionVertexCount = 0;
         size_t collisionIndexCount = 0;
+        uint64_t ownMeshContent = 0;  ///< Mesh::getContentId(); 0 when it does not count.
+        glm::vec3 ownMeshScale = glm::vec3(1.0f);
 
+        /// Scales that differ by round-off only are equal: a tumbling
+        /// body's is worked out from its matrix each frame.
         bool operator==(const BodySource& other) const;
     };
     BodySource currentSource() const;
 
     /// The collision shape for the current settings; null, with the reason in
     /// the log, when they give none.
-    JPH::RefConst<JPH::Shape> makeShape() const;
+    JPH::RefConst<JPH::Shape> makeShape();
+
+    /// The hull or triangles of the entity's own mesh, at its scale.
+    JPH::RefConst<JPH::Shape> makeOwnMeshShape();
 
     /// Gives the body friction, restitution and surfaceMaterial.
     void applySurface();
@@ -166,6 +178,12 @@ private:
     glm::mat4 m_placedAt = glm::mat4(1.0f);  ///< Entity's world matrix a static body has.
     uint32_t m_collisionMeshRevision = 0;    ///< Counts setCollisionMesh() calls.
     uint32_t m_editMoveCount = 0;
+
+    /// The entity's own mesh as a shape, before scaling. Kept, because reading
+    /// a mesh back from the GPU is too slow for every step of a scale drag.
+    JPH::RefConst<JPH::Shape> m_ownMeshShape;
+    uint64_t m_ownMeshShapeContent = 0;
+    CollisionShapeType m_ownMeshShapeType = CollisionShapeType::BOX;
 };
 
 } // namespace Vestige

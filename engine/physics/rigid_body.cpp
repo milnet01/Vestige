@@ -5,7 +5,10 @@
 /// @brief RigidBody component implementation.
 #define GLM_ENABLE_EXPERIMENTAL
 #include "physics/rigid_body.h"
+#include "physics/jolt_helpers.h"
+#include "renderer/mesh.h"
 #include "scene/entity.h"
+#include "scene/mesh_renderer.h"
 #include "core/logger.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -13,6 +16,8 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaleHelpers.h>
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 
 #include <cmath>
 
@@ -64,6 +69,85 @@ glm::vec3 scaleOnBodyAxes(const glm::vec3& lengths, bool mirrored)
     return {lengths.x, lengths.y, mirrored ? -lengths.z : lengths.z};
 }
 
+/// As above, for the size an entity has in the world.
+glm::vec3 sizeOnBodyAxes(const glm::mat4& world)
+{
+    return scaleOnBodyAxes(glm::vec3(glm::length(glm::vec3(world[0])),
+                                     glm::length(glm::vec3(world[1])),
+                                     glm::length(glm::vec3(world[2]))),
+                           glm::determinant(glm::mat3(world)) < 0.0f);
+}
+
+/// The mesh an entity is drawn with; null when it has none.
+const Mesh* ownMeshOf(const Entity* entity)
+{
+    const auto* renderer = entity ? entity->getComponent<MeshRenderer>() : nullptr;
+    return renderer ? renderer->getMesh().get() : nullptr;
+}
+
+/// The convex hull of the vertices; null, with the reason in the log, when
+/// they have none.
+JPH::RefConst<JPH::Shape> makeHull(const std::vector<glm::vec3>& vertices)
+{
+    if (vertices.size() < 4)
+    {
+        Logger::error("Convex hull requires at least 4 vertices, got "
+                      + std::to_string(vertices.size()));
+        return nullptr;
+    }
+
+    JPH::Array<JPH::Vec3> joltVerts;
+    joltVerts.reserve(vertices.size());
+    for (const auto& v : vertices)
+    {
+        joltVerts.push_back(JPH::Vec3(v.x, v.y, v.z));
+    }
+
+    JPH::ConvexHullShapeSettings settings(joltVerts, JPH::cDefaultConvexRadius);
+    JPH::ShapeSettings::ShapeResult result = settings.Create();
+    if (result.HasError())
+    {
+        Logger::error("Convex hull creation failed: " + std::string(result.GetError().c_str()));
+        return nullptr;
+    }
+    return result.Get();
+}
+
+/// The triangles as a shape for a static body; null, with the reason in the
+/// log, when they give none.
+JPH::RefConst<JPH::Shape> makeTriangles(const std::vector<glm::vec3>& vertices,
+                                        const std::vector<uint32_t>& indices)
+{
+    if (vertices.size() < 3 || indices.size() < 3)
+    {
+        Logger::error("Mesh shape requires at least 1 triangle");
+        return nullptr;
+    }
+
+    JPH::VertexList joltVerts;
+    joltVerts.reserve(vertices.size());
+    for (const auto& v : vertices)
+    {
+        joltVerts.push_back(JPH::Float3(v.x, v.y, v.z));
+    }
+
+    JPH::IndexedTriangleList joltTris;
+    joltTris.reserve(indices.size() / 3);
+    for (size_t i = 0; i + 2 < indices.size(); i += 3)
+    {
+        joltTris.push_back(JPH::IndexedTriangle(indices[i], indices[i + 1], indices[i + 2]));
+    }
+
+    JPH::MeshShapeSettings settings(std::move(joltVerts), std::move(joltTris));
+    JPH::ShapeSettings::ShapeResult result = settings.Create();
+    if (result.HasError())
+    {
+        Logger::error("Mesh shape creation failed: " + std::string(result.GetError().c_str()));
+        return nullptr;
+    }
+    return result.Get();
+}
+
 /// The rotation part of a Transform with this @p scale, from worldRotationOf
 /// its matrix: undoes the turn that a negative X or Y scale gave there.
 glm::mat4 rotationBeforeScale(const glm::quat& bodyRotation, const glm::vec3& scale)
@@ -89,13 +173,19 @@ RigidBody::~RigidBody()
     destroyBody();
 }
 
+/// Far above what a matrix loses in a frame, and too little to see.
+constexpr float SCALE_ROUND_OFF = 1e-3f;
+
 bool RigidBody::BodySource::operator==(const BodySource& other) const
 {
     return motionType == other.motionType && shapeType == other.shapeType
         && shapeSize == other.shapeSize && mass == other.mass && sweeps == other.sweeps
         && collisionMeshRevision == other.collisionMeshRevision
         && collisionVertexCount == other.collisionVertexCount
-        && collisionIndexCount == other.collisionIndexCount;
+        && collisionIndexCount == other.collisionIndexCount
+        && ownMeshContent == other.ownMeshContent
+        && glm::distance(ownMeshScale, other.ownMeshScale)
+            <= SCALE_ROUND_OFF * glm::length(other.ownMeshScale);
 }
 
 RigidBody::BodySource RigidBody::currentSource() const
@@ -109,6 +199,12 @@ RigidBody::BodySource RigidBody::currentSource() const
     source.collisionMeshRevision = m_collisionMeshRevision;
     source.collisionVertexCount = collisionVertices.size();
     source.collisionIndexCount = collisionIndices.size();
+    const Mesh* mesh = usesOwnMesh() ? ownMeshOf(getOwner()) : nullptr;
+    if (mesh)
+    {
+        source.ownMeshContent = mesh->getContentId();
+        source.ownMeshScale = sizeOnBodyAxes(getOwner()->getWorldMatrix());
+    }
     return source;
 }
 
@@ -150,7 +246,59 @@ bool RigidBody::refreshBody(PhysicsWorld& world)
     return hasBody();
 }
 
-JPH::RefConst<JPH::Shape> RigidBody::makeShape() const
+bool RigidBody::usesOwnMesh() const
+{
+    return (shapeType == CollisionShapeType::CONVEX_HULL && collisionVertices.empty())
+        || (shapeType == CollisionShapeType::MESH
+            && (collisionVertices.empty() || collisionIndices.empty()));
+}
+
+JPH::RefConst<JPH::Shape> RigidBody::makeOwnMeshShape()
+{
+    const Mesh* mesh = ownMeshOf(getOwner());
+    if (!mesh || mesh->getContentId() == 0)
+    {
+        Logger::warning("RigidBody"
+                        + (getOwner() ? " of '" + getOwner()->getName() + "'" : std::string())
+                        + ": no body created; a hull or mesh shape needs a mesh on the object");
+        return nullptr;
+    }
+    if (!m_ownMeshShape || m_ownMeshShapeContent != mesh->getContentId()
+        || m_ownMeshShapeType != shapeType)
+    {
+        std::vector<Vertex> vertices;
+        std::vector<uint32_t> indices;
+        mesh->readGeometry(vertices, indices);
+        std::vector<glm::vec3> positions;
+        positions.reserve(vertices.size());
+        for (const Vertex& vertex : vertices)
+        {
+            positions.push_back(vertex.position);
+        }
+        m_ownMeshShape = shapeType == CollisionShapeType::MESH ? makeTriangles(positions, indices)
+                                                               : makeHull(positions);
+        m_ownMeshShapeContent = mesh->getContentId();
+        m_ownMeshShapeType = shapeType;
+    }
+    if (!m_ownMeshShape)
+    {
+        return nullptr;
+    }
+    const JPH::Vec3 scale = toJolt(sizeOnBodyAxes(getOwner()->getWorldMatrix()));
+    if (!m_ownMeshShape->IsValidScale(scale))
+    {
+        Logger::warning("RigidBody of '" + getOwner()->getName()
+                        + "': no body created; the object is scaled to nothing");
+        return nullptr;
+    }
+    if (JPH::ScaleHelpers::IsNotScaled(scale))
+    {
+        return m_ownMeshShape;
+    }
+    return new JPH::ScaledShape(m_ownMeshShape, scale);
+}
+
+JPH::RefConst<JPH::Shape> RigidBody::makeShape()
 {
     // Dimensions are checked per shape type: Jolt asserts on the rest.
     switch (shapeType)
@@ -178,64 +326,10 @@ JPH::RefConst<JPH::Shape> RigidBody::makeShape() const
         }
         return new JPH::CapsuleShape(shapeSize.y, shapeSize.x);
     case CollisionShapeType::CONVEX_HULL:
-    {
-        if (collisionVertices.size() < 4)
-        {
-            Logger::error("Convex hull requires at least 4 vertices, got "
-                          + std::to_string(collisionVertices.size()));
-            return nullptr;
-        }
-
-        // Convert glm::vec3 to Jolt Vec3
-        JPH::Array<JPH::Vec3> joltVerts;
-        joltVerts.reserve(collisionVertices.size());
-        for (const auto& v : collisionVertices)
-        {
-            joltVerts.push_back(JPH::Vec3(v.x, v.y, v.z));
-        }
-
-        JPH::ConvexHullShapeSettings settings(joltVerts, JPH::cDefaultConvexRadius);
-        JPH::ShapeSettings::ShapeResult result = settings.Create();
-        if (result.HasError())
-        {
-            Logger::error("Convex hull creation failed: " + std::string(result.GetError().c_str()));
-            return nullptr;
-        }
-        return result.Get();
-    }
+        return usesOwnMesh() ? makeOwnMeshShape() : makeHull(collisionVertices);
     case CollisionShapeType::MESH:
-    {
-        if (collisionVertices.size() < 3 || collisionIndices.size() < 3)
-        {
-            Logger::error("Mesh shape requires at least 1 triangle");
-            return nullptr;
-        }
-
-        // Build indexed triangle mesh
-        JPH::VertexList joltVerts;
-        joltVerts.reserve(collisionVertices.size());
-        for (const auto& v : collisionVertices)
-        {
-            joltVerts.push_back(JPH::Float3(v.x, v.y, v.z));
-        }
-
-        JPH::IndexedTriangleList joltTris;
-        joltTris.reserve(collisionIndices.size() / 3);
-        for (size_t i = 0; i + 2 < collisionIndices.size(); i += 3)
-        {
-            joltTris.push_back(JPH::IndexedTriangle(
-                collisionIndices[i], collisionIndices[i + 1], collisionIndices[i + 2]));
-        }
-
-        JPH::MeshShapeSettings settings(std::move(joltVerts), std::move(joltTris));
-        JPH::ShapeSettings::ShapeResult result = settings.Create();
-        if (result.HasError())
-        {
-            Logger::error("Mesh shape creation failed: " + std::string(result.GetError().c_str()));
-            return nullptr;
-        }
-        return result.Get();
-    }
+        return usesOwnMesh() ? makeOwnMeshShape()
+                             : makeTriangles(collisionVertices, collisionIndices);
     default:
         return nullptr;
     }
@@ -381,11 +475,7 @@ void RigidBody::syncTransform(float deltaTime)
             const glm::mat4 parentWorld = parent->getWorldMatrix();
             if (std::abs(glm::determinant(glm::mat3(parentWorld))) > 1e-12f)
             {
-                const glm::mat4 world = owner->getWorldMatrix();
-                const glm::vec3 worldScale = scaleOnBodyAxes(
-                    glm::vec3(glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])),
-                              glm::length(glm::vec3(world[2]))),
-                    glm::determinant(glm::mat3(world)) < 0.0f);
+                const glm::vec3 worldScale = sizeOnBodyAxes(owner->getWorldMatrix());
                 local = glm::inverse(parentWorld) * glm::translate(glm::mat4(1.0f), pos)
                         * glm::mat4_cast(rot) * glm::scale(glm::mat4(1.0f), worldScale);
                 localRot = worldRotationOf(local);
@@ -472,6 +562,9 @@ std::unique_ptr<Component> RigidBody::clone() const
     copy->sweeps = sweeps;
     copy->collisionVertices = collisionVertices;
     copy->collisionIndices = collisionIndices;
+    copy->m_ownMeshShape = m_ownMeshShape;
+    copy->m_ownMeshShapeContent = m_ownMeshShapeContent;
+    copy->m_ownMeshShapeType = m_ownMeshShapeType;
     copy->setEnabled(isEnabled());
     // Note: body is NOT cloned — must call createBody() on the clone
     return copy;

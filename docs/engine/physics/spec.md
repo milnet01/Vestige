@@ -66,7 +66,7 @@ If a reader can't tell which side of the line a feature falls on after reading t
       ▼  one frame's bodies (after solve)
 
 ┌────────────┐  attached via component on each Entity
-│ RigidBody  │ ──→ syncs Transform ↔ Body (DYNAMIC: physics→transform; KINEMATIC: transform→physics)
+│ RigidBody  │ ──→ syncs Transform ↔ Body (DYNAMIC: physics→transform; KINEMATIC, STATIC: transform→physics)
 └────────────┘
 ┌─────────────────────────────┐
 │ PhysicsCharacterController  │ ──→ wraps Jolt CharacterVirtual; FPC drives desiredVelocity in
@@ -225,13 +225,14 @@ class RigidBody : public Component {
     CollisionShapeType  shapeType    = BOX;
     vec3                shapeSize    = {0.5, 0.5, 0.5};   // half-extents / radius
     float               mass         = 1, friction = 0.5, restitution = 0.3;
-    std::vector<vec3>     collisionVertices;              // CONVEX_HULL or MESH
+    std::vector<vec3>     collisionVertices;              // CONVEX_HULL or MESH; empty = the entity's own mesh
     std::vector<uint32_t> collisionIndices;               // MESH only
 
     void setCollisionMesh(const vec3* p, size_t n, const uint32_t* idx=nullptr, size_t nIdx=0);
     void createBody(PhysicsWorld&);                       // call after Transform is valid
+    bool refreshBody(PhysicsWorld&);                      // make, or bring in step with edited settings
     void destroyBody();                                   // safe at any time
-    void syncTransform();                                 // dynamic: phys→ent; kinematic: ent→phys
+    void syncTransform();                                 // dynamic: phys→ent; kinematic, static: ent→phys
     void addForce  (const vec3&);                         // Newtons
     void addImpulse(const vec3&);                         // N·s
     bool       hasBody() const;
@@ -380,7 +381,7 @@ class PhysicsDebugDraw {
    1. accumulator += dt; clamp to `4 × fixedTimestep`.
    2. while accumulator ≥ fixedTimestep: `m_physicsSystem->Update(fixedTimestep, collisionSteps, tempAlloc, jobSystem)`; accumulator -= fixedTimestep.
 5. `PhysicsWorld::checkBreakableConstraints(dt)` — walk `m_constraints` in sorted index order, sample per-constraint solver lambda, disable any whose force exceeds threshold. (Phase 10.9 Ph1 will move this *inside* the fixed-step loop and divide by `fixedTimestep`, not frame `dt`. Currently runs at variable rate — Open Q1.)
-6. For every entity with a `RigidBody` component: `syncTransform()` — `DYNAMIC` writes `Transform` from Jolt; `KINEMATIC` writes Jolt from `Transform`; `STATIC` is no-op after creation.
+6. For every entity with a `RigidBody` component: `syncTransform()` — `DYNAMIC` writes `Transform` from Jolt; `KINEMATIC` writes Jolt from `Transform`; `STATIC` moves the body when the entity's world matrix changed.
 7. `SystemRegistry::updateAll(dt)` walks domain systems in `UpdatePhase` order. Cloth components run inside their owning system's update.
 8. For every `ClothComponent::update(dt)`:
    1. `m_timeAccumulator += dt`; clamp to `MAX_STEPS_PER_FRAME = 4` × `FIXED_DT`.
@@ -523,7 +524,7 @@ Stress harnesses: `tests/test_advanced_physics.cpp` exercises constraint chains;
 | Per-frame transient | None. Both backends keep all working buffers across frames. CPU cloth `m_selfCollisionNeighbors` and `ClothWindModel::m_particleWind` retain capacity so per-substep work doesn't heap-alloc. GPU cloth retains all SSBOs / UBOs. |
 | Peak working set | Jolt: ~10 MB temp pool + body table (~256 bytes / body × 4096 max ≈ 1 MB) + broadphase index ≈ **12 MB** for `maxBodies = 4096`. Cloth: 32 × 32 grid ≈ 1024 particles × (3 vec3 + 2 floats + indices) ≈ **80 KB** CPU; SSBOs ≈ 200 KB GPU. BVH: 4 tris/leaf, ~50 bytes/node ≈ **0.5 MB** for a 5k-tri mesh. **Subsystem total: < 20 MB** under the demo scene. |
 | Ownership | `Engine` owns the single `PhysicsWorld` by value (`engine.h:142`). `PhysicsWorld` owns Jolt resources via `unique_ptr`. `RigidBody` (component) holds a non-owning `PhysicsWorld*` + a Jolt `BodyID`. `ClothComponent` owns its `IClothSolverBackend` via `unique_ptr`. `ClothMeshCollider` is referenced by non-owning pointer from `ClothSimulator::m_meshColliders` — caller manages lifetime (CODING_STANDARDS §22 — explicit, documented). |
-| Lifetimes | `PhysicsWorld` is engine-lifetime. Bodies + constraints + character controllers are scene-lifetime (created on scene load, destroyed on scene unload via `RigidBody::destroyBody` and `removeConstraintsForBody`). Cloth components are scene-lifetime. Jolt globals (`Factory::sInstance`, registered types) are engine-lifetime (created in `PhysicsWorld::initialize`, torn down in `shutdown`). |
+| Lifetimes | `PhysicsWorld` is engine-lifetime. Bodies + constraints + character controllers are scene-lifetime (made by `PhysicsSceneSync::step`; an entity that leaves its scene, or is switched off, gives them back: `Component::onLeaveScene`, `RigidBody::destroyBody`, `removeConstraintsForBody`). Cloth components are scene-lifetime. Jolt globals (`Factory::sInstance`, registered types) are engine-lifetime (created in `PhysicsWorld::initialize`, torn down in `shutdown`). |
 
 No `new`/`delete` in feature code (CODING_STANDARDS §12). Jolt's `RegisterDefaultAllocator()` routes Jolt-internal allocations through standard malloc/free. The 10 MB `TempAllocator` size is a Jolt convention (fits the largest expected per-step working set for 4k bodies); revisit if `maxBodies` ever grows beyond ~16k.
 
@@ -535,7 +536,7 @@ Per CODING_STANDARDS §11 — no exceptions on the steady-state path.
 |--------------|-------------|-------------------|
 | `PhysicsWorld::initialize` failed (e.g. Jolt allocator OOM) | `std::bad_alloc` propagates | App aborts; matches §11 — OOM is fatal during init. |
 | `PhysicsWorld::initialize` called twice | `Logger::warning("PhysicsWorld already initialized")` + return `true` | Idempotent — caller sees success, no state change. |
-| `RigidBody::createBody` with `MESH` shape but no indices | `Logger::error` + body not created (`m_bodyId.IsInvalid() == true`) | Caller checks `hasBody()`. |
+| `RigidBody::createBody` with `MESH` shape, but neither indices nor a mesh on the entity | `Logger::error` + body not created (`m_bodyId.IsInvalid() == true`) | Caller checks `hasBody()`. |
 | `RigidBody::createBody` with `CONVEX_HULL` and < 4 vertices | Jolt rejects via assert (debug) / produces an empty hull (release) | Fix the caller — degenerate input. |
 | `RigidBody::syncTransform` called before `createBody` | No-op (defensive `hasBody()` guard) | None — silent fast path. |
 | `PhysicsCharacterController::initialize` with uninitialised world | Returns `false` + `Logger::error` | Caller defers character creation until `world.isInitialized()`. |
@@ -564,6 +565,7 @@ Per CODING_STANDARDS §11 — no exceptions on the steady-state path.
 | Constraints — every type + breakable + handle generation + deterministic order | `tests/test_physics_constraint.cpp` | Public API + Ph6 / Ph7 determinism |
 | Character controller — capsule motion, slope limits, fly mode | `tests/test_physics_character_controller.cpp` | Public API contract |
 | Rigid body component — sync direction, motion-type semantics, Ph9 quaternion-exact | `tests/test_rigid_body.cpp` | Component contract |
+| Lifecycle — bodies and joints follow deletes, moves and edits of their object; sleepers wake | `tests/test_physics_lifecycle.cpp`, `tests/test_physics_edits.cpp`, `tests/test_physics_waking.cpp`, `tests/test_mesh_colliders.cpp` | Component contract |
 | Ragdolls fitted to real rigs — hinge directions, duplicate bones, no per-frame allocation | `tests/test_ragdoll_rigs.cpp` | Regression |
 | Cutting a skinned mesh, limb damage | `tests/test_dismemberment.cpp` | Public API + regression |
 | Cloth simulator core — XPBD step, pins, LRA, sleep, wind, collisions, NaN guard | `tests/test_cloth_simulator.cpp` | Public API + Cl2 / Cl7 / Cl8 |

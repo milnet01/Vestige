@@ -109,7 +109,7 @@ void readRigidBody(const json& j, Entity& e, ResourceManager&)
 {
     auto* rb = e.addComponent<RigidBody>();
     rb->motionType = readEnum(j, "motionType", BodyMotionType::STATIC, 2);
-    rb->shapeType = readEnum(j, "shapeType", CollisionShapeType::BOX, 2);  // hull/mesh need mesh data
+    rb->shapeType = readEnum(j, "shapeType", CollisionShapeType::BOX, 4);
     rb->shapeSize = clampShapeSize(readVec3(j, "shapeSize", rb->shapeSize));
     rb->mass = std::clamp(JsonNumber::valueOr(j, "mass", 1.0f), 0.01f, 1.0e6f);
     rb->friction = std::clamp(JsonNumber::valueOr(j, "friction", 0.5f), 0.0f, 10.0f);
