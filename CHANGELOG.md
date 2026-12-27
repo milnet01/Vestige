@@ -11,6 +11,7 @@ may change any interface without notice.
 <summary><strong>Table of Contents</strong> (versions)</summary>
 
 - [[Unreleased]](#unreleased)
+- [[0.1.77] - 2026-12-27](#0177---2026-12-27)
 - [[0.1.76] - 2026-10-12](#0176---2026-10-12)
 - [[0.1.75] - 2026-09-29](#0175---2026-09-29)
 - [[0.1.70] - 2026-08-19](#0170---2026-08-19)
@@ -24,6 +25,10 @@ may change any interface without notice.
 </details>
 
 ## [Unreleased]
+
+## [0.1.77] - 2026-12-27
+
+**Theme:** Your work is safe, and characters come alive
 
 ### 2026-12-27 Fixed — the update button works on Windows
 
@@ -632,7 +637,7 @@ may change any interface without notice.
 - **2D sprites and tilemaps draw, and the 2D player moves** with the
   Move left, Move right and jump bindings (A, D and Space by default) and
   the 2D camera following, in play mode.
-  2D objects are not yet saved with a scene (3D_E-1361).
+  2D objects are saved with a scene since 2026-12-25 (3D_E-1574).
 - **Ultra renders at 1.25× resolution**; every other setting matches
   High. It is meant for cards faster than the RX 6600. The render-scale
   slider now reaches 1.5.
@@ -1771,7 +1776,7 @@ input.
 Each frame, the engine cleared the mouse movement it had just collected,
 before the first-person camera read it, so in play mode moving the mouse
 did not turn the view. The movement is now cleared after the camera has
-used it. Not yet tried by hand in a window.
+used it. Checked in a window on 2026-12-27.
 
 ### 2026-11-05 Fixed — Additive GPU particles (sparks, fire) are drawn
 
