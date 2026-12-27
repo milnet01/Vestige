@@ -26,6 +26,24 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-28 Fixed — painting and placing in the editor
+
+- **Fixed**: painted plants, scattered objects and trees land under the cursor
+  and stand on the ground on hills. Walls, rooms, roofs, stairs and paths are
+  placed on the terrain too (3D_E-1555).
+- **Fixed**: dragging a slider or clicking a panel no longer paints or builds in
+  the scene behind it. A brush stroke pauses while the mouse is outside the
+  viewport (3D_E-1567).
+- **Fixed**: painting or placing no longer changes what is selected
+  (3D_E-1567).
+- **Fixed**: the door and window tool picks the wall you click, on the first
+  click (3D_E-1666).
+- **Fixed**: the ruler measures between the points you click on objects
+  (3D_E-1666).
+- **Fixed**: turning on one tool or brush turns the others off (3D_E-1666).
+- **Changed**: a wall between two points on a slope stands at the lower one, so
+  no gap shows beneath it (3D_E-1555).
+
 ### 2026-12-28 Fixed — undo in the editor, pausing, arches
 
 - **Fixed**: moving objects keep their speed through the pause menu. They

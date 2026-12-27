@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1767 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1771 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -21035,12 +21035,13 @@ until every batch is done.
   Priority: 3 — a visible editor mode does nothing.
   Lanes: environment, renderer.
 
-- 📋 [3D_E-1555] **Painted plants and objects sit on the terrain under the cursor.**
+- ✅ [3D_E-1555] **Painted plants and objects sit on the terrain under the cursor.**
   Where: engine/editor/tools/brush_tool.cpp; engine/environment/foliage_manager.cpp.
   What: the brush never looks at terrain height. Architectural tools use the same plane (engine.cpp:1972).
   Fix: raycast the terrain and take each instance height from it.
   Done when: a stamp on a hill places instances at ground height.
   Review ref: 21-2.
+  Shipped 2026-12-28 in eb073497. Tests: test_ground_under_cursor.cpp.
   **Layman:** On the meadow, painted plants are buried underground and land away from the cursor.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21214,7 +21215,7 @@ until every batch is done.
   Priority: 2 — ordinary use on any object turned on two axes; undo restores.
   Lanes: editor.
 
-- 📋 [3D_E-1567] **Brushes and tools act only when the mouse is in the viewport. Painting or placing does not change the selection.**
+- ✅ [3D_E-1567] **Brushes and tools act only when the mouse is in the viewport. Painting or placing does not change the selection.**
   Part 1. Brushes and tools act only when the mouse is in the viewport.
   Where: engine/core/engine.cpp brush and tool input; editor.h m_viewportHovered.
   What: clicks on panels reach the tools.
@@ -21226,6 +21227,7 @@ until every batch is done.
   Fix: skip picking while one is active.
   Done when: a stroke leaves the selection unchanged.
   Review ref: 17-2, 17-5.
+  Shipped 2026-12-28 in c4c113eb. Tests: test_editor_viewport_tools.cpp.
   **Layman:** Dragging a slider with the brush on paints the ground off screen. Painting a stroke also draws a selection box and changes what is selected.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22674,7 +22676,7 @@ until every batch is done.
   Priority: 3 — contributors with pre-commit installed.
   Lanes: tools, build.
 
-- 📋 [3D_E-1666] **The door and window tool selects the wall under the click. The ruler measures between the points clicked on objects. Only one placement tool or brush is active at a time.**
+- ✅ [3D_E-1666] **The door and window tool selects the wall under the click. The ruler measures between the points clicked on objects. Only one placement tool or brush is active at a time.**
   Part 1. The door and window tool selects the wall under the click.
   Where: engine/core/engine.cpp, cutout tool click.
   What: The ID buffer read is from an earlier pick.
@@ -22691,6 +22693,7 @@ until every batch is done.
   Fix: Cancel other tools on activation.
   Done when: Activating Path turns Wall off.
   Review ref: 20-2, 20-5, 20-6.
+  Shipped 2026-12-28 in c4c113eb. Tests: test_editor_viewport_tools.cpp.
   **Layman:** The first click with the door tool does nothing or picks a different wall. Clicking the top of a wall measures the ground behind it, so the distance is wrong. With two tools on, one click does two things.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24602,6 +24605,53 @@ until every batch is done.
   Source: undo-lane-2026-12-28.
   Priority: 3 — an authored setting is lost on reload.
   Lanes: editor, renderer.
+
+- 📋 [3D_E-1768] **The stump of a severed limb sits on the body.**
+  Where: the material demo, "Figure (loses an arm)" (engine/core/demo_characters.cpp),
+  DismemberableComponent.
+  What: in 0.1.77 the piece left at the shoulder hangs beside the body with a
+  gap. The sample model's arms also start a little off the body, so check first
+  whether the cut or the model is at fault.
+  Done when: a still of the demo shows no floating piece.
+  **Layman:** When a figure loses an arm, a small piece floats beside its shoulder.
+  Kind: fix.
+  Source: demo-filming-2026-12-28.
+  Priority: 4 — a demo flaw; easy to see.
+  Lanes: animation.
+
+- 📋 [3D_E-1769] **The material demo does not ask for a model that is not shipped.**
+  Where: engine/core/engine.cpp setupMaterialDemoScene, models/test_model.glb.
+  What: the file is in neither the repository nor the release, so each run logs
+  "Failed to load model".
+  Done when: a demo run logs no error.
+  **Layman:** Starting the material demo writes an error about a missing file to the log.
+  Kind: fix.
+  Source: demo-filming-2026-12-28.
+  Priority: 4 — an error line in every demo run; nothing visible is missing.
+  Lanes: core.
+
+- 📋 [3D_E-1770] **The README key table lists walking, flying up and down, and the physics walker.**
+  What: G (walk or fly), Space and left Shift (up and down) and P (physics
+  walking mode) are missing from the README's key table.
+  Done when: each is listed and was checked in the running program.
+  **Layman:** Some keys that move the player are not in the README.
+  Kind: doc-fix.
+  Source: demo-filming-2026-12-28.
+  Priority: 4 — the keys work; only the list is short.
+  Lanes: docs.
+
+- 📋 [3D_E-1771] **A path placed on bumpy ground follows the ground between its points.**
+  Where: engine/editor/tools/path_tool.cpp; engine/environment/spline_path.cpp.
+  What: since 3D_E-1555 the clicked points lie on the terrain, but the path
+  between them follows its own curve, so it can dip under a bump. At the points
+  it is level with the ground and may flicker there. Read from the code, not
+  seen on screen.
+  Done when: a path over a bump stays visible along its whole length.
+  **Layman:** A path can sink under a bump between two points you clicked.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 4 — shows only on bumpy ground.
+  Lanes: editor, environment.
 
 ## 0.3.0 — An editor a builder can use
 
