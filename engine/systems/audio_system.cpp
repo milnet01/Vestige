@@ -7,6 +7,7 @@
 #include "profiler/run_inputs.h"
 #include "core/engine.h"
 #include "core/logger.h"
+#include "core/system_events.h"
 #include "audio/audio_source_component.h"
 #include "audio/audio_source_state.h"
 #include "environment/environment_forces.h"
@@ -32,6 +33,14 @@ bool AudioSystem::initialize(Engine& engine)
             if (!playing)
             {
                 stopSceneSounds();
+            }
+        });
+    m_playRequestSubscription = engine.getEventBus().subscribe<AudioPlayEvent>(
+        [this](const AudioPlayEvent& request)
+        {
+            if (!request.clipPath.empty())
+            {
+                m_audioEngine.playSound(request.clipPath, request.position, request.volume);
             }
         });
 
@@ -71,6 +80,10 @@ bool AudioSystem::initialize(Engine& engine)
 void AudioSystem::shutdown()
 {
     m_playbackGate.detach();
+    if (m_engine)
+    {
+        m_engine->getEventBus().unsubscribe(m_playRequestSubscription);
+    }
     m_audioEngine.shutdown();
     m_engine = nullptr;
     Logger::info("[AudioSystem] Shut down");

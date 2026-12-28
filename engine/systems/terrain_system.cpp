@@ -6,6 +6,7 @@
 #include "systems/terrain_system.h"
 #include "core/engine.h"
 #include "core/logger.h"
+#include "core/system_events.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,7 @@ namespace Vestige
 
 bool TerrainSystem::initialize(Engine& engine)
 {
+    m_engine = &engine;
     const std::string& assetPath = engine.getAssetPath();
 
     if (!m_terrainRenderer.init(assetPath))
@@ -100,12 +102,24 @@ void TerrainSystem::shutdown()
 {
     m_terrain.shutdown();
     m_terrainRenderer.shutdown();
+    m_engine = nullptr;
     Logger::info("[TerrainSystem] Shut down");
 }
 
 void TerrainSystem::update(float /*deltaTime*/)
 {
-    // Terrain rendering is driven by the render loop in engine.cpp
+    // Terrain rendering is driven by the render loop in engine.cpp.
+    // Announced here, once a frame, rather than at each edit: one brush stroke
+    // or undo changes the heights in several steps.
+    if (!m_engine)
+    {
+        return;
+    }
+    if (const auto area = m_terrain.takeChangedHeightArea())
+    {
+        m_engine->getEventBus().publish(
+            TerrainModifiedEvent(area->minX, area->minZ, area->maxX, area->maxZ));
+    }
 }
 
 } // namespace Vestige

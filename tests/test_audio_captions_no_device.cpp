@@ -120,3 +120,9 @@ TEST_F(NoDeviceCaptions, ThePlaySoundNodeShowsItsCaption)
     context.executeNode(id);
     EXPECT_EQ(m_captions, Captions{"bell.wav"});
 }
+
+TEST_F(NoDeviceCaptions, AnAudioPlayEventPlaysItsSound_1362)
+{
+    m_engine.getEventBus().publish(AudioPlayEvent("gong.wav", glm::vec3(0.0f)));
+    EXPECT_EQ(m_captions, Captions{"gong.wav"});
+}

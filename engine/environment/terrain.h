@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -158,6 +159,19 @@ public:
     ///        updateHeightmapRegion). The physics collider rebuilds on it
     ///        (ColliderSync, 3D_E-0780).
     std::uint64_t getHeightRevision() const { return m_heightRevision; }
+
+    /// @brief A rectangle of the world, in metres.
+    struct WorldArea
+    {
+        float minX = 0.0f;
+        float minZ = 0.0f;
+        float maxX = 0.0f;
+        float maxZ = 0.0f;
+    };
+
+    /// @brief The rectangle around every height change since the last call, or
+    ///        nothing. TerrainSystem takes it once a frame and announces it.
+    std::optional<WorldArea> takeChangedHeightArea();
 
     /// @brief Changes whenever the splatmap's CPU weights change (painting,
     ///        undo, auto-texture, bank blend, a loaded splatmap).
@@ -374,6 +388,7 @@ private:
     // CPU data
     std::vector<float> m_heightData;          ///< Normalized heights (0..1).
     std::uint64_t m_heightRevision = 0;       ///< See getHeightRevision().
+    glm::ivec4 m_changedHeights{0, 0, -1, -1}; ///< First and last changed texel (x, z, x, z); empty when last < first.
     std::uint64_t m_splatRevision = 0;        ///< See getSplatRevision().
     std::vector<glm::vec3> m_normalData;      ///< Pre-computed normals.
     std::vector<glm::vec4> m_splatData;       ///< Splatmap weights (RGBA).

@@ -12,6 +12,7 @@
 #include "audio/audio_lod.h"
 #include "audio/audio_source_mute_solo.h"
 #include "audio/audio_source_tracker.h"
+#include "core/event_bus.h"
 #include "core/scene_playback_gate.h"
 
 #include <array>
@@ -30,8 +31,9 @@ class AudioSourceComponent;
 /// @brief Manages audio playback, spatial sound, and listener positioning.
 ///
 /// Owns the AudioEngine subsystem that wraps OpenAL for 3D audio. Syncs
-/// the listener to the camera each frame. Fails gracefully if no audio
-/// hardware is available — the engine continues without sound.
+/// the listener to the camera each frame. Plays the sound an AudioPlayEvent
+/// asks for. Fails gracefully if no audio hardware is available — the engine
+/// continues without sound.
 class AudioSystem : public ISystem
 {
 public:
@@ -134,6 +136,7 @@ private:
     ScenePlaybackGate m_playbackGate;
     AudioEngine m_audioEngine;
     Engine* m_engine = nullptr;
+    SubscriptionId m_playRequestSubscription = 0;  ///< For AudioPlayEvent.
 
     /// @brief Phase 10.9 P2 — entity ID → OpenAL source for every
     ///        auto-played `AudioSourceComponent`, and when to start one

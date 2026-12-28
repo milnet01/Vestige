@@ -61,9 +61,9 @@ struct LanguageChangedEvent : public Event
     explicit LanguageChangedEvent(const std::string& code) : languageCode(code) {}
 };
 
-/// @brief Meant to fire when weather parameters change (e.g. wind direction,
-/// precipitation). Nothing publishes it yet (3D_E-1362), so its listeners,
-/// the On Weather Changed script node among them, never hear it.
+/// @brief Fired by AtmosphereSystem in a frame that finds one of these values
+/// changed since the last event. The wind is the base strength in m/s; gusts
+/// and a change of direction alone fire nothing.
 struct WeatherChangedEvent : public Event
 {
     float temperature;
@@ -89,8 +89,9 @@ struct EntityDestroyedEvent : public Event
     explicit EntityDestroyedEvent(uint32_t id) : entityId(id) {}
 };
 
-/// @brief Meant to fire when terrain heightfield data is modified (sculpt,
-/// flatten, etc.). Nothing publishes it yet (3D_E-1362).
+/// @brief Fired by TerrainSystem in a frame that finds terrain heights changed
+/// (sculpt, undo, a new or loaded terrain). Holds one world rectangle, in
+/// metres, around all the changes since the last event. Painting fires nothing.
 struct TerrainModifiedEvent : public Event
 {
     float minX;
@@ -117,8 +118,8 @@ struct AnimationClipEvent : public Event
     float speed = 0.0f;  ///< How fast the entity moves, or its clip would carry it (m/s).
 };
 
-/// @brief A request for a one-shot sound effect at a position. Nothing
-/// subscribes to it yet (3D_E-1362), so publishing it plays nothing.
+/// @brief A request for a one-shot sound effect at a position. AudioSystem
+/// plays it at once.
 struct AudioPlayEvent : public Event
 {
     std::string clipPath;

@@ -48,6 +48,7 @@ bool Terrain::initialize(const TerrainConfig& config)
 
     m_config = config;
     ++m_heightRevision;  // A new (or resized) heightmap.
+    m_changedHeights = {0, 0, config.width - 1, config.depth - 1};
 
     // Grid resolution must be odd so boundary vertices (index 0 and index res-1)
     // are both even-indexed "anchor" vertices in the CDLOD morph scheme.
@@ -427,7 +428,35 @@ void Terrain::createGpuTextures()
 void Terrain::updateHeightmapRegion(int x, int z, int w, int h)
 {
     ++m_heightRevision;  // The CPU heights changed, whether or not a texture exists.
+
+    const glm::ivec4 region(std::max(x, 0), std::max(z, 0),
+                            std::min(x + w, m_config.width) - 1,
+                            std::min(z + h, m_config.depth) - 1);
+    if (region.z >= region.x && region.w >= region.y)
+    {
+        const bool isFirst = m_changedHeights.z < m_changedHeights.x;
+        m_changedHeights = isFirst ? region
+            : glm::ivec4(std::min(m_changedHeights.x, region.x),
+                         std::min(m_changedHeights.y, region.y),
+                         std::max(m_changedHeights.z, region.z),
+                         std::max(m_changedHeights.w, region.w));
+    }
+
     uploadHeightRegion(x, z, w, h);
+}
+
+std::optional<Terrain::WorldArea> Terrain::takeChangedHeightArea()
+{
+    const glm::ivec4 changed = std::exchange(m_changedHeights, glm::ivec4(0, 0, -1, -1));
+    if (changed.z < changed.x)
+    {
+        return std::nullopt;
+    }
+    const auto worldX = [this](int x)
+    { return m_config.origin.x + static_cast<float>(x) * m_config.spacingX; };
+    const auto worldZ = [this](int z)
+    { return m_config.origin.z + static_cast<float>(z) * m_config.spacingZ; };
+    return WorldArea{worldX(changed.x), worldZ(changed.y), worldX(changed.z), worldZ(changed.w)};
 }
 
 void Terrain::uploadHeightRegion(int x, int z, int w, int h)

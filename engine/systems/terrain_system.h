@@ -18,6 +18,7 @@ namespace Vestige
 ///
 /// Owns the Terrain data and TerrainRenderer. Terrain is global (not an
 /// entity component), so this system does not declare owned component types.
+/// A frame that finds heights changed publishes TerrainModifiedEvent.
 class TerrainSystem : public ISystem
 {
 public:
@@ -51,6 +52,7 @@ private:
     static inline const std::string m_name = "Terrain";
     Terrain m_terrain;
     TerrainRenderer m_terrainRenderer;
+    Engine* m_engine = nullptr;
     bool m_keepLoadedField = false;
 };
 

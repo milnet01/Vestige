@@ -149,7 +149,7 @@ One block per header, headline functions only, for the systems other code calls.
 // engine/systems/atmosphere_system.h — global wind / weather.
 class AtmosphereSystem : public ISystem {
     bool initialize(Engine&) override;        // EnvironmentForces ctor-init.
-    void update(float dt) override;            // EnvironmentForces::update(dt).
+    void update(float dt) override;            // EnvironmentForces::update(dt), then WeatherChangedEvent on a change.
     EnvironmentForces& getEnvironmentForces();
 };
 ```
@@ -304,7 +304,7 @@ class SpriteSystem : public ISystem {
 // engine/systems/terrain_system.h — heightfield + LOD owner.
 class TerrainSystem : public ISystem {
     bool initialize(Engine&) override;         // builds 257×257 demo heightfield.
-    void update(float) override;               // no-op; renderer pumped by render loop.
+    void update(float) override;               // TerrainModifiedEvent when heights changed; renderer pumped by render loop.
     Terrain& getTerrain();
     TerrainRenderer& getTerrainRenderer();
 };
@@ -392,7 +392,7 @@ class WaterSystem : public ISystem {
 
 1. `SystemRegistry` walks `m_systems` in stable phase order (`PreUpdate` → `Update` → `PostCamera` → `PostPhysics` → `Render`).
 2. For each *active* system: start `steady_clock` → call `update(dt)` → stop clock → record `m_lastUpdateTimeMs` → log warning if `> m_frameBudgetMs`.
-3. **`Update`** phase pumps (registration order, all default phase): `AtmosphereSystem` advances `EnvironmentForces`; `Physics2DSystem` destroys the bodies of entities that left the scene, then writes back per-body velocities to components and each moving body's position and Z rotation to its entity's transform (`syncTransforms`); `SpriteSystem`/`ParticleVfxSystem`/`ClothSystem`/`WaterSystem`/`VegetationSystem`/`TerrainSystem`/`LightingSystem`/`CharacterSystem` are no-ops at this layer (their primitives tick via scene-traversal or render-loop callbacks); `NavigationSystem` installs a finished navmesh bake.
+3. **`Update`** phase pumps (registration order, all default phase): `AtmosphereSystem` advances `EnvironmentForces` and announces changed weather; `TerrainSystem` announces changed heights; `Physics2DSystem` destroys the bodies of entities that left the scene, then writes back per-body velocities to components and each moving body's position and Z rotation to its entity's transform (`syncTransforms`); `SpriteSystem`/`ParticleVfxSystem`/`ClothSystem`/`WaterSystem`/`VegetationSystem`/`LightingSystem`/`CharacterSystem` are no-ops at this layer (their primitives tick via scene-traversal or render-loop callbacks); `NavigationSystem` installs a finished navmesh bake.
 4. **`PostCamera`** phase: `AudioOcclusionSystem`, `ReverbSystem` and `AmbientSystem` run first; then `AudioSystem` syncs the listener to the freshly-stepped camera, advances `DuckingState`, pushes mixer snapshot, walks `AudioSourceComponent`s in the active scene (auto-acquires sources for `autoPlay=true` clips, pushes per-frame `AudioSourceAlState` for tracked sources, reaps stopped sources / vanished entities); then `FacialAnimationSystem` writes each face's morph weights, reading the camera for gaze and each sound's position for lip sync.
 5. **`Render`** phase: `UISystem` advances `NotificationQueue` by `dt × m_theme.transitionDuration`; modal capture state is sticky.
 6. After the registry walk, `SystemRegistry::submitRenderDataAll(renderData)` lets opt-in systems push drawables. The actual GPU draws for sprites / UI / terrain / water / vegetation / particles are issued from the renderer's pass list, not from `update()`.
@@ -472,7 +472,7 @@ Per CODING_STANDARDS §13. A system's methods are **main-thread-only** by contra
 | `ParticleVfxSystem::update` | < 0.01 ms (wrapper no-op; cost is per-emitter) | TBD — measure by Phase 11 audit |
 | `Physics2DSystem::update` (≤ 256 bodies) | < 0.3 ms | TBD — measure by Phase 11 audit |
 | `SpriteSystem::render` (≤ 1024 sprites) | < 1.0 ms | TBD — measure by Phase 11 audit |
-| `TerrainSystem::update` | < 0.01 ms (wrapper no-op; LOD pump in render loop) | TBD — measure by Phase 11 audit |
+| `TerrainSystem::update` | < 0.01 ms (checks for changed heights; LOD pump in render loop) | TBD — measure by Phase 11 audit |
 | `UISystem::update` (steady HUD, no modals) | < 0.1 ms | TBD — measure by Phase 11 audit |
 | `UISystem::renderUI` | < 0.5 ms | TBD — measure by Phase 11 audit |
 | `VegetationSystem::update` | < 0.01 ms (wrapper no-op) | TBD — measure by Phase 11 audit |
@@ -541,7 +541,7 @@ Per CODING_STANDARDS §11. Wrapper-layer policy is **uniform across every system
 | `ClothSystem` (via cloth simulator suite) | `tests/test_cloth_simulator.cpp`, `test_cloth_collision.cpp`, `test_cloth_constraint_graph.cpp`, `test_cloth_presets.cpp`, `test_cloth_solver_backend.cpp`, `test_cloth_solver_improvements.cpp`, `test_cloth_backend_factory.cpp`, `test_gpu_cloth_simulator.cpp` | Component simulation + solver parity |
 | `ParticleVfxSystem` (via particle-data + GPU-particle suites) | `tests/test_particle_data.cpp`, `test_gpu_particle_system.cpp` | Emitter component + GPU pipeline |
 | `TerrainSystem` size caps | `tests/test_terrain_size_caps.cpp` | Heightfield bounds |
-| `AtmosphereSystem` / `LightingSystem` / `VegetationSystem` | `tests/test_domain_systems.cpp` | Name / owned primitives only — no per-frame body to test |
+| `AtmosphereSystem` / `LightingSystem` / `VegetationSystem` | `tests/test_domain_systems.cpp` | Name / owned primitives only; the weather and terrain events are in `tests/test_world_change_events.cpp` |
 | `FacialAnimationSystem` | `tests/test_facial_animation_system.cpp` | Expressions, eyes and lip sync up to the drawn picture; Play and Stop; saving; no per-frame allocation |
 | `DestructionSystem` | `tests/test_destruction_system.cpp` | Breaking by a physics hit, code and script node; pieces, lifetime and count; Play and Stop; saving |
 | `MotionMatchingSystem`, `AnimationEventSystem`, a character's footsteps | `tests/test_motion_matching_system.cpp` | Routes, speeds and turns; the ground; ragdoll, IK, pause and state machine; Play and Stop; saving; events; no per-frame allocation; the demo |
