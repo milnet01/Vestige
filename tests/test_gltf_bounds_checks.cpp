@@ -956,7 +956,7 @@ TEST_F(GltfIndexRangeTest, ImagesPastTheBudgetGetTheDefaultTexture_1600)
 TEST_F(GltfBoundsChecksTest, BufferFilesPastTheSizeLimitsRefuseTheModel_1601)
 {
     std::ofstream{m_root / "a.bin", std::ios::binary} << std::string(64, 'x');
-    const auto load = [this](int buffers, std::size_t perFile, std::size_t total)
+    const auto load = [this](int buffers, std::size_t perPicture, std::size_t total)
     {
         std::string list;
         for (int i = 0; i < buffers; ++i)
@@ -966,7 +966,7 @@ TEST_F(GltfBoundsChecksTest, BufferFilesPastTheSizeLimitsRefuseTheModel_1601)
         writeGltf(R"({"asset": {"version": "2.0"}, "buffers": [)" + list + "]}");
         ResourceManager rm;
         GltfLoadLimits limits;
-        limits.maxExternalFileBytes = perFile;
+        limits.maxImageFileBytes = perPicture;
         limits.maxTotalExternalBytes = total;
         return GltfLoader::load(m_gltfPath.string(), rm, limits) != nullptr;
     };
@@ -974,9 +974,9 @@ TEST_F(GltfBoundsChecksTest, BufferFilesPastTheSizeLimitsRefuseTheModel_1601)
     const auto before = Testing::countWarningsContaining(refused);
     EXPECT_TRUE(load(3, 64, 192));
     EXPECT_EQ(Testing::countWarningsContaining(refused), before);
-    EXPECT_FALSE(load(1, 63, 1000)) << "one file too large";
+    EXPECT_TRUE(load(1, 63, 64)) << "the limit for one file is for pictures";
     EXPECT_FALSE(load(3, 64, 191)) << "one file read three times";
-    EXPECT_EQ(Testing::countWarningsContaining(refused), before + 2);
+    EXPECT_EQ(Testing::countWarningsContaining(refused), before + 1);
 }
 
 TEST_F(GltfBoundsChecksTest, DeeplyNestedJsonIsRefused_1601)
@@ -1047,11 +1047,18 @@ TEST_F(GltfIndexRangeTest, ImageFilesPastTheSizeLimitsGetTheDefaultTexture_1601)
     std::ofstream{m_path} << gltfWithImages(kEmbedded + (", " + image + ", " + image), kWholePng);
 
     const std::size_t bytes = fs::file_size(png);
-    for (const bool fits : {true, false})
+    GltfLoadLimits room;
+    room.maxTotalExternalBytes = bytes;
+    room.maxImageFileBytes = bytes;
+    GltfLoadLimits noRoomTogether = room;
+    noRoomTogether.maxTotalExternalBytes = bytes - 1;
+    GltfLoadLimits noRoomForOne = room;
+    noRoomForOne.maxImageFileBytes = bytes - 1;
+    for (const GltfLoadLimits& limits : {room, noRoomTogether, noRoomForOne})
     {
+        const bool fits = limits.maxTotalExternalBytes == bytes
+            && limits.maxImageFileBytes == bytes;
         ResourceManager rm;
-        GltfLoadLimits limits;
-        limits.maxTotalExternalBytes = fits ? bytes : bytes - 1;
         const auto model = GltfLoader::load(m_path.string(), rm, limits);
         ASSERT_NE(model, nullptr);
         ASSERT_EQ(model->m_textures.size(), 3u);

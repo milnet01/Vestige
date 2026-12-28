@@ -333,21 +333,17 @@ private:
     size_t m_left;
 };
 
-/// @brief Adds up the sizes of the files beside a model, against the limits for
-///        one file and for all together. The model file itself may be tiny.
+/// @brief Adds up the sizes of the files beside a model, against
+///        GltfLoadLimits::maxTotalExternalBytes. The model file itself may be tiny.
 class ExternalFileBudget
 {
 public:
-    explicit ExternalFileBudget(const GltfLoadLimits& limits)
-        : m_perFile(limits.maxExternalFileBytes)
-        , m_left(limits.maxTotalExternalBytes)
-    {
-    }
+    explicit ExternalFileBudget(size_t bytes) : m_left(bytes) {}
 
     /// @brief Takes a file out of the budget. False, with a warning, when it does
-    ///        not fit; nothing is taken. A file whose size cannot be read is
-    ///        left for its reader to report.
-    bool take(const std::string& path)
+    ///        not fit or has more than @a mostBytes; nothing is taken. A file
+    ///        whose size cannot be read is left for its reader to report.
+    bool take(const std::string& path, size_t mostBytes = SIZE_MAX)
     {
         std::error_code ec;
         const std::uintmax_t bytes = std::filesystem::file_size(path, ec);
@@ -355,7 +351,7 @@ public:
         {
             return true;
         }
-        if (bytes > m_perFile || bytes > m_left)
+        if (bytes > mostBytes || bytes > m_left)
         {
             Logger::warning("glTF: a file beside the model is too large, or its files are "
                 "together; left out " + Logger::fileNameForLog(path) + " ("
@@ -367,7 +363,6 @@ public:
     }
 
 private:
-    size_t m_perFile;
     size_t m_left;
 };
 
@@ -409,6 +404,7 @@ struct ImageFiles
     ResourceManager& resourceManager;
     ImageBudget& pixels;
     ExternalFileBudget& files;
+    size_t mostFileBytes;
     /// By path and colour space; null for one that was refused.
     std::map<std::string, std::shared_ptr<Texture>> loaded = {};
 };
@@ -439,7 +435,7 @@ static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image, bool
     {
         return result;
     }
-    if (!context.files.take(fullPath))
+    if (!context.files.take(fullPath, context.mostFileBytes))
     {
         return nullptr;
     }
@@ -542,7 +538,7 @@ static void loadTextures(const tinygltf::Model& gltfModel,
                           ExternalFileBudget& files)
 {
     ImageBudget budget(limits.maxTotalImageBytes);
-    ImageFiles imageFiles{gltfDir, resourceManager, budget, files};
+    ImageFiles imageFiles{gltfDir, resourceManager, budget, files, limits.maxImageFileBytes};
     for (size_t imgIdx = 0; imgIdx < gltfModel.images.size(); imgIdx++)
     {
         const auto& image = gltfModel.images[imgIdx];
@@ -2491,7 +2487,7 @@ static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
     }
 
     const std::vector<std::filesystem::path> kFsRoots { gltfDirPath };
-    ExternalFileBudget externalFiles(limits);
+    ExternalFileBudget externalFiles(limits.maxTotalExternalBytes);
     bool readingModelFile = true;  // measured above, so not counted as external
     tinygltf::FsCallbacks fsCallbacks {
         // FileExists — tinygltf calls this first when probing where an
