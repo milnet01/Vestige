@@ -701,7 +701,13 @@ int FoliageManager::deserialize(const nlohmann::json& j)
                         + ": gridX or gridZ is missing or not a usable number");
             continue;
         }
-        getOrCreateChunk(gx, gz).deserialize(chunkJson, skipped);
+        if (m_chunks.count(packChunkKey(gx, gz)) != 0)
+        {
+            Logger::warning("Scene load: foliage chunk (" + std::to_string(gx) + ", "
+                            + std::to_string(gz)
+                            + ") is listed more than once; the plants of each entry are kept");
+        }
+        getOrCreateChunk(gx, gz).addFrom(chunkJson, skipped);
     }
 
     Logger::info("Loaded environment: " + std::to_string(m_chunks.size()) + " chunks, "

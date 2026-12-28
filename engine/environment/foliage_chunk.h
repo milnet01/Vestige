@@ -138,8 +138,9 @@ public:
     /// @return Number of entries skipped.
     int deserialize(const nlohmann::json& j);
 
-    /// @brief As above, adding to a count the caller shares between chunks.
-    void deserialize(const nlohmann::json& j, SkippedEntries& skipped);
+    /// @brief Adds what @a j holds to what the chunk has, reading as
+    ///        deserialize() does. The caller shares the count between chunks.
+    void addFrom(const nlohmann::json& j, SkippedEntries& skipped);
 
 private:
     /// Widens the cached Y range to include y.

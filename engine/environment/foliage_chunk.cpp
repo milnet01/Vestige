@@ -515,18 +515,17 @@ nlohmann::json FoliageChunk::serialize() const
 
 int FoliageChunk::deserialize(const nlohmann::json& j)
 {
-    SkippedEntries skipped;
-    deserialize(j, skipped);
-    return skipped.count();
-}
-
-void FoliageChunk::deserialize(const nlohmann::json& j, SkippedEntries& skipped)
-{
-    // Clear existing data
     m_foliage.clear();
     m_scatter.clear();
     m_trees.clear();
 
+    SkippedEntries skipped;
+    addFrom(j, skipped);
+    return skipped.count();
+}
+
+void FoliageChunk::addFrom(const nlohmann::json& j, SkippedEntries& skipped)
+{
     const std::string where = "foliage chunk (" + std::to_string(m_gridX) + ", "
                             + std::to_string(m_gridZ) + ")";
 

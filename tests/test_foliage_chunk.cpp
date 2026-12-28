@@ -834,3 +834,33 @@ TEST(FoliageManagerTest, ClearAlongPathWithNoReachRemovesNothing)
     EXPECT_EQ(manager.clearAlongPath(path, -2.0f), 0);
     EXPECT_EQ(manager.getTotalFoliageCount(), 1);
 }
+
+// 3D_E-1444: a merged scene file can list one chunk twice. The second entry
+// used to replace the first without a word.
+TEST(FoliageManagerTest, AChunkListedTwiceKeepsThePlantsOfBoth_1444)
+{
+    FoliageManager first;
+    FoliageManager second;
+    for (FoliageManager* manager : {&first, &second})
+    {
+        const float x = manager == &first ? 1.0f : 5.0f;
+        addGrass(*manager, 4, glm::vec3(x, 0.0f, 1.0f));
+        TreeInstance tree;
+        tree.position = glm::vec3(x, 0.0f, 3.0f);
+        manager->addTreeDirect(0, 0, tree);
+    }
+    nlohmann::json j = first.serialize();
+    j["chunks"].push_back(second.serialize()["chunks"][0]);
+
+    Logger::clearEntries();
+    FoliageManager loaded;
+    EXPECT_EQ(loaded.deserialize(j), 0) << "nothing was left out";
+
+    const FoliageChunk* chunk = loaded.getChunk(0, 0);
+    ASSERT_NE(chunk, nullptr);
+    ASSERT_EQ(chunk->getFoliage(4).size(), 2u);
+    EXPECT_FLOAT_EQ(chunk->getFoliage(4)[0].position.x, 1.0f);
+    EXPECT_FLOAT_EQ(chunk->getFoliage(4)[1].position.x, 5.0f);
+    EXPECT_EQ(chunk->getTrees().size(), 2u);
+    EXPECT_EQ(Testing::countWarningsContaining("foliage chunk (0, 0) is listed more than once"), 1u);
+}
