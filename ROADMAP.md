@@ -19856,13 +19856,21 @@ until every batch is done.
   Kind: enhancement.
   Source: peer-request-frameledger-2026-12-23.
 
-- 📋 [3D_E-1438] **Ragdolls, broken pieces and the material demo hold 60 FPS in every frame, read on a quiet machine.**
+- ✅ [3D_E-1438] **Ragdolls, broken pieces and the material demo hold 60 FPS in every frame, read on a quiet machine.**
   Owed from 3D_E-1251, 3D_E-1254 and 3D_E-1255 (batch 11).
   Measured 2026-12-23, Release, 1080p, other work running (load 3 to 10): 24 walking characters 2.6 ms median, no frame over 16.667 ms in two runs. 24 ragdolls falling, losing limbs and 6 blocks breaking: 2.8 ms median, none over in one run, 24 over in the other (longest 34 ms). Material demo: 44 and 19 frames over (longest 38 ms), mostly in the shadow and RenderScene passes. Every one-second window held 60 FPS in all six runs.
   Unsettled: the demo was over in both runs, so it may be a real fault; the machine was not quiet, so it may not.
   Fix: time them again on a quiet machine; if frames are still over, find the cause (the stress run also warned that the sound source pool was used up) and fix it.
   Done when: the floor check passes for stress and demo on a quiet machine, and docs/engine/systems/spec.md's TBD row for RagdollSystem and DismembermentSystem holds the figures.
   Priority: 2 — 60 FPS per frame is a hard requirement.
+  Read 2026-12-28 on the 0.1.78 code (c0eabaa0), Release, 1080p, with
+  this project's own builds paused. Stress (24 characters falling,
+  losing limbs, blocks breaking): 25 of 25 windows hold, none of 9,543
+  frames over 16.667 ms, longest 9.3 ms. Material demo: four runs, none
+  of 18,492 frames over; 0.1.77 beside it, four runs, none over, the
+  same speed. Meadow: none of 3,530 over. The earlier frames over came
+  with other work on the machine. Release note (0.1.78): no CHANGELOG
+  entry.
   **Layman:** The new falling characters and the demo scene mostly run very fast, but some single frames were too slow; we need a reading on a quiet PC to know whether that is our fault.
   Kind: perf.
   Source: batch-11-2026-12-23.

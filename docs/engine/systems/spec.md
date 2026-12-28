@@ -465,7 +465,7 @@ Per CODING_STANDARDS §13. A system's methods are **main-thread-only** by contra
 | `ClothSystem::update` | < 0.01 ms (wrapper no-op; cost is per-`ClothComponent`) | TBD — measure by Phase 11 audit |
 | `DestructionSystem::update` | nothing with no breakable in the scene; else one matrix comparison per breakable, and a mesh readback or upload for one object | A cut, on a worker, Ryzen 5 5600: 0.1 ms for a cube in 8 pieces, about 12 ms for a 960-triangle sphere in 8, about 100 ms at the 4096-triangle limit. A break's physics hulls, on the main thread: at most about 1.5 ms for 32 pieces, the most made in one frame |
 | `MotionMatchingSystem::update`, `AnimationEventSystem::update` | nothing with no such component or event; else no allocation once a character walks | TBD — not yet measured |
-| `RagdollSystem::update`, `DismembermentSystem::update` | nothing with no such component in the scene; else no allocation once the bodies are made | TBD — not yet measured |
+| `RagdollSystem::update`, `DismembermentSystem::update` | nothing with no such component in the scene; else no allocation once the bodies are made | 24 falling characters losing limbs, Release, 1080p, RX 6600, 2026-12-28: median 0.04 ms and 0.01 ms, longest 0.39 ms and 0.87 ms |
 | `LightingSystem::update` | < 0.01 ms (no-op) | TBD — measure by Phase 11 audit |
 | `NavigationSystem::update` | < 0.05 ms | TBD — measure by Phase 11 audit |
 | `NavigationSystem::bakeNavMesh` (one-shot, editor-driven) | < 2000 ms (full Tabernacle scene) | TBD — measure by Phase 11 audit |
