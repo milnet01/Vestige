@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1808 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1809 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9206,6 +9206,20 @@ shipped that have no invocation path at all.
   Source: user-check-by-pictures-and-play-2026-12-28.
   Priority: 3.
   Lanes: physics.
+
+- 📋 [3D_E-1809] **Vestige is checked on AMD, NVIDIA and Intel graphics cards, and says which it was tested on.**
+  User, 2026-12-28: the engine and editor must run on other graphics cards as well.
+  Today: tested on an AMD RX 6600 (Linux) and an NVIDIA GTX 1050 (Windows, scripts/wintest.sh); no Intel card is available here. The README asks only for an OpenGL 4.5 driver.
+  Wanted:
+  - Each release: the engine starts, draws the demo scene and opens the editor on both cards, with no driver errors in the log.
+  - Search the shaders and GL calls for things only one maker accepts (extensions used without asking for them, reliance on one compiler's leniency), and fix them.
+  - Intel: ask for a tester or find a machine; until then the README names it as untested.
+  - The README lists the cards tested, with the version.
+  Done when: the README's list is true for the newest release and has at least one card of each maker, or names the missing one.
+  **Layman:** We test on two graphics cards today. This checks the engine and editor on every maker's cards and tells people honestly which ones were tried.
+  Kind: test.
+  Source: user-request-2026-12-28.
+  Lanes: renderer, editor.
 
 ### Full-codebase review, 2026-12-03
 
