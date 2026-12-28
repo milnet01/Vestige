@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1827 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1836 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9252,6 +9252,8 @@ shipped that have no invocation path at all.
 - 📋 [3D_E-1812] **The chosen play resolution is remembered.**
   Render menu, Play Mode Resolution (editor.cpp, m_playModeWidth): offers up to 3840x2160, starts at 1920x1080 every time and is not in the settings file. A first step of 3D_E-1807, which will replace the menu.
   Done when: the choice is in the settings file, survives a restart, and an old settings file still loads.
+  2026-12-29: slice 2 of
+  docs/specs/3D_E-1807-resolution-and-upscaling.md.
   **Layman:** You can pick a sharper picture for play mode in the Render menu, but Vestige forgets it when you close it.
   Kind: fix.
   Source: readme-review-2026-12-28.
@@ -9267,12 +9269,13 @@ shipped that have no invocation path at all.
   Priority: 4.
   Lanes: docs.
 
-- 📋 [3D_E-1814] **The UI scale setting also makes the editor's own text larger.**
+- ✅ [3D_E-1814] **The UI scale setting also makes the editor's own text larger.**
   Found 2026-12-28 while reviewing 3D_E-1795, by reading: the editor loads one font at 18 px (editor.cpp), and nothing in engine/ or app/ sets ImGui's FontScaleMain, FontScaleDpi, FontGlobalScale or ScaleAllSizes. The setting (accessibility.uiScalePreset, up to 2.0x) only reaches UISystem. The screen's own scale is not read either (no GetWindowContentScale).
   Wanted: the chosen scale sets the editor's font scale and its spacing at once, without a restart. With no choice made, start from the screen's own scale. Panels, dialogs, gizmo handles and the node editors stay usable at 2x; 3D_E-1795 already made the dialogs' buttons fit.
   A first part of 3D_E-0886.
   CPU / GPU placement: CPU; ImGui makes glyphs of the needed size by itself.
   Done when: changing the setting makes the editor's text larger at once, the choice survives a restart, and pictures of each panel at 1x, 1.5x and 2x show no cut-off text.
+  Fixed 2026-12-29: cc8a1e9d, 0f702c82, daa5346e.
   **Layman:** The "UI scale" setting makes the game menus larger but leaves the editor's own text small. This makes it work for the editor too.
   Kind: accessibility.
   Source: review-3D_E-1795-2026-12-28.
@@ -9317,10 +9320,11 @@ shipped that have no invocation path at all.
   Source: review-lanes-2026-12-28.
   Priority: 3.
 
-- 📋 [3D_E-1819] **A number being typed is kept when the window is minimised on Windows.**
+- ✅ [3D_E-1819] **A number being typed is kept when the window is minimised on Windows.**
   The panels are not drawn while the window has no height, so the field never stores its text (after Dear ImGui 1.93, 3D_E-1242).
   Done when: typing, minimising and restoring on Windows keeps the typed number.
   Reported 2026-12-28 by the review lanes; not checked again.
+  Fixed 2026-12-29: cd206b69, e60e9505.
   **Layman:** On Windows a number you were still typing is lost when you minimise the window.
   Kind: fix.
   Source: review-lanes-2026-12-28.
@@ -9339,6 +9343,10 @@ shipped that have no invocation path at all.
   engine/editor/file_menu.cpp: Open and Save As ignore Escape; the Scene Problem text wraps at a fixed width; the discarded copy is written on the main thread; "Work Not Kept" does not mention an update that is waiting. panels/import_dialog.cpp: no offer to copy an outside model into the assets folder. panels/inspector_panel.cpp: a preset that fails to load is reported only in the Console.
   Done when: each is fixed or refused with a reason.
   Reported 2026-12-28 by the review lanes; not checked again.
+  2026-12-29: Escape and the narrow message fixed (fb9ec7ac, 6501d784).
+  Left: the offer to copy an outside model into the assets folder,
+  writing the discarded copy off the main thread, "Work Not Kept" naming
+  a waiting update, and a message for a preset that fails to load.
   **Layman:** A few small things in the editor windows: Escape does not close the Open window, a long message is cut in a very narrow window, and importing does not offer to copy the model into the project.
   Kind: fix.
   Source: review-lanes-2026-12-28.
@@ -9391,14 +9399,82 @@ shipped that have no invocation path at all.
   Source: review-lanes-2026-12-28.
   Priority: 3.
 
-- 📋 [3D_E-1827] **A crate set not to bounce does not hop on a moving lift.**
+- ✅ [3D_E-1827] **A crate set not to bounce does not hop on a moving lift.**
   A kinematic RigidBody keeps a bounce of 0.3 while fixed ones have none since 3D_E-1806.
   Done when: a test drops a body without bounce on a moving lift and it stays down.
   Reported 2026-12-28 by the review lanes; not checked again.
+  Fixed 2026-12-29: 4c404272, 7bc5d388.
   **Layman:** A box that should not bounce can still hop on a moving lift.
   Kind: fix.
   Source: review-lanes-2026-12-28.
   Priority: 4.
+
+- 📋 [3D_E-1828] **Every picture is loaded inside the guard that refuses a broken file.**
+  Where: engine/renderer/skybox.cpp, engine/renderer/foliage_renderer.cpp, engine/environment/terrain_material_set.cpp and Texture::generateNormalFromHeight call stb_image directly, outside loadOrRefuse and the size limits of 3D_E-1601.
+  Done when: each goes through the same guard, with a test.
+  **Layman:** Sky, grass and ground pictures do not yet have the same protection against broken files as other pictures.
+  Kind: security.
+  Source: review-lanes-2026-12-29.
+  Priority: 3.
+
+- 📋 [3D_E-1829] **A 3D object can be a sensor.**
+  Only 2D colliders have isSensor; a RigidBody has none, so On Trigger Enter and Exit cannot fire in a 3D scene.
+  Done when: a RigidBody can be a sensor in the Inspector, is saved, and fires both nodes.
+  **Layman:** A 3D game cannot yet have a zone that notices when somebody walks in. Only 2D games can.
+  Kind: feature.
+  Source: review-lanes-2026-12-29.
+  Priority: 3.
+
+- 📋 [3D_E-1830] **2D collision categories and masks can be set in the editor, and the 3D walker follows them.**
+  The masks work since 3D_E-1583, but no panel shows them, and the 3D walking character ignores them.
+  **Layman:** You can say which 2D objects bump into each other, but not yet in the editor.
+  Kind: enhancement.
+  Source: review-lanes-2026-12-29.
+  Priority: 4.
+
+- 📋 [3D_E-1831] **A game can change the weather.**
+  EnvironmentForces::setWeather has no caller in the engine: no script node, panel or setting changes the weather, so On Weather Changed fires only for wind and for a game's own code.
+  Done when: a script node sets it, and the editor can show it.
+  **Layman:** Weather exists in the engine, but nothing in the editor or in scripts can change it yet.
+  Kind: feature.
+  Source: review-lanes-2026-12-29.
+  Priority: 4.
+
+- 📋 [3D_E-1832] **The Audio panel says which echo probes are baked.**
+  Where: engine/editor/panels/audio_panel.cpp. It reads bakedIrPath, which only the scene loader sets, so a probe says "(not baked)" after a bake until the scene is opened again.
+  **Layman:** After you bake a room's echo, the panel still says "not baked" until you reopen the scene.
+  Kind: fix.
+  Source: review-lanes-2026-12-29.
+  Priority: 4.
+
+- 📋 [3D_E-1833] **Two sprites sorted by height keep one order when only one asks for it.**
+  Where: engine/systems/sprite_system.cpp, the draw order. sortByY counts only when both sprites have it, so three sprites of one layer can compare in a circle.
+  Done when: the order is a strict one for every mix, with a test.
+  **Layman:** Some 2D pictures could swap places in front of each other when only some of them sort by height.
+  Kind: fix.
+  Source: review-lanes-2026-12-29.
+  Priority: 5.
+
+- 📋 [3D_E-1834] **The audit page's History tab lists every report.**
+  Where: tools/audit/web. It lists only reports with the default names.
+  **Layman:** The list of old check reports leaves out those with a name of their own.
+  Kind: fix.
+  Source: review-lanes-2026-12-29.
+  Priority: 5.
+
+- 📋 [3D_E-1835] **Cloth and light fields take any number the engine accepts.**
+  Where: engine/editor/panels/inspector_panel.cpp. Cloth stretch, shear, bend, wind strength and drag have no upper limit in the engine, yet typed numbers stop at the slider's end; light range and falloff are not checked. The "Spatial" checkbox and group of a sound share one ImGui id.
+  **Layman:** Some fields in the editor refuse numbers that Vestige could use.
+  Kind: fix.
+  Source: review-lanes-2026-12-29.
+  Priority: 5.
+
+- 📋 [3D_E-1836] **Vertices a hair apart share an edge in a collision floor.**
+  Where: engine/physics/triangle_weld.cpp. Only vertices at exactly the same place are joined (3D_E-1604), so near-equal ones leave an inner edge things can catch on.
+  **Layman:** Things may still catch on a seam in some floors.
+  Kind: fix.
+  Source: review-lanes-2026-12-29.
+  Priority: 5.
 
 ### Full-codebase review, 2026-12-03
 
@@ -16427,6 +16503,7 @@ until every batch is done.
     entry.
   Checked 2026-12-28 against the code: left is C-633, which needs a
   profile.
+  2026-12-29: the finding C-633 is left; it needs a profile first.
   **Layman:** Small code problems found in the UI, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -17403,7 +17480,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scripting.
 
-- 📋 [3D_E-1319] **Review 2026-12-03: 5 small test findings in the UI.**
+- ✅ [3D_E-1319] **Review 2026-12-03: 5 small test findings in the UI.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-94 tests/test_game_screen.cpp:224 — Repeats
@@ -17420,6 +17497,7 @@ until every batch is done.
     without GL. Fix: SetUpTestSuite; plain TEST for the two.
   Checked 2026-12-28 against the code: T-141, T-203 and T-205 are done;
   left are T-94 and T-125.
+  Fixed 2026-12-29: a943cb41.
   **Layman:** Small test problems found in the UI, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
@@ -19158,12 +19236,14 @@ until every batch is done.
   The missing serializers, with Play and Stop, are 3D_E-1574 (priority
   1); the standing test is 3D_E-1577. The click-to-paint part stays
   here.
+  2026-12-29: confirmed: paintCell in the Tilemap panel has no caller,
+  so painting does nothing. Near the front of the next round.
   **Layman:** 2D sprites and tilemaps now show in the game, but a saved scene loses them and the tile painter does nothing when clicked.
   Kind: fix.
   Source: batch2-2026-12-06.
   Lanes: engine.
 
-- 📋 [3D_E-1362] **Weather, terrain-edit and play-sound events are published, so the script nodes and listeners waiting on them work.**
+- ✅ [3D_E-1362] **Weather, terrain-edit and play-sound events are published, so the script nodes and listeners waiting on them work.**
   WeatherChangedEvent and TerrainModifiedEvent have no publisher; the
   On Weather Changed script node (scripting_system.cpp) subscribes to the
   first, so it never fires. AudioPlayEvent has no subscriber, so a
@@ -19174,6 +19254,7 @@ until every batch is done.
   event comments and filed this rather than widen the batch into the
   scripting and audio subsystems.
   Done when: a test fails before each publish/subscribe and passes after.
+  Fixed 2026-12-29: 2eab6aae.
   **Layman:** Some script nodes wait for weather or terrain changes that the engine never announces, so they never fire.
   Kind: fix.
   Source: full-review-2026-12-03 (R-07-8, R-07-9).
@@ -19233,7 +19314,7 @@ until every batch is done.
   Source: user-2026-12-07.
   Lanes: engine.
 
-- 🚧 [3D_E-1367] **Physics is paused in Edit mode, and leaving Play puts every object back where it was.**
+- ✅ [3D_E-1367] **Physics is paused in Edit mode, and leaving Play puts every object back where it was.**
   User decision 2026-12-07 (asked with options; chose pause + restore,
   as Unity and Unreal do). Today Jolt and PhysicsSceneSync step in EDIT
   (engine.cpp physics update has no mode check). Needs: no physics step in
@@ -19244,18 +19325,22 @@ until every batch is done.
   in-memory only, no review-contract gate).
   2026-12-28: restoring the automatic copy (INV-9) was tried by hand in
   the running editor and works.
+  Checked 2026-12-28: fixed already, in 9fac932b; the pause and restore
+  tests pass.
   **Layman:** While you edit, nothing falls or rolls; a test run in Play no longer moves things in your level for good.
   Kind: feature.
   Source: user-2026-12-07.
   Lanes: engine.
 
-- 📋 [3D_E-1368] **A joint to another object may come apart after saving and reopening a scene.**
+- ✅ [3D_E-1368] **A joint to another object may come apart after saving and reopening a scene.**
   Suspected, not yet reproduced. JointComponent::connectedEntityId is
   saved as a runtime entity id (physics_animation_serializers.cpp), but
   scene files carry no entity ids and EntitySerializer::deserializeEntity
   hands out new ones, so the saved id may name nothing or the wrong
   entity after a reload. Reproduce with a save/load test first.
   Found while writing the 3D_E-1367 spec (its section 9).
+  Checked 2026-12-28: fixed already, with 3D_E-1425 (8d3e07d6); a test
+  saves and reopens a joint.
   **Layman:** Two objects linked by a joint may no longer be linked after you save and reopen the scene.
   Kind: fix.
   Source: session-2026-12-08.
@@ -19268,17 +19353,21 @@ until every batch is done.
   includes it. Also loadAnimations skips channels targeting non-joint
   nodes with no log line. Found checking BONEDRY-0005's model (2026-12-08);
   that model is unaffected (its parent node is identity).
+  2026-12-29: the log now says when an animation moves something that is
+  not a joint (68f2bea6). Applying the parents' transforms is left; it
+  needs a design first.
   **Layman:** A rigged model whose skeleton sits under a moved or scaled node could appear in the wrong place or size.
   Kind: fix.
   Source: session-2026-12-08.
   Lanes: engine.
 
-- 📋 [3D_E-1370] **Saving a scene forgets which objects are switched off.**
+- ✅ [3D_E-1370] **Saving a scene forgets which objects are switched off.**
   EntitySerializer::serializeEntity writes visible and locked but not
   Entity::isActive, so an entity unchecked as Active comes back active
   after save and reopen. Found by the 3D_E-1367 code review; the Play
   snapshot form already carries it. Needs a scene-format decision
   (new optional key; older engines would drop it on their next save).
+  Fixed 2026-12-29: cd17eacf.
   **Layman:** An object you switched off in the editor is switched back on after you save and reopen the scene.
   Kind: fix.
   Source: session-2026-12-08.
@@ -19330,7 +19419,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1375] **A failed BRDF table build leaves IBL on with no table bound.**
+- ✅ [3D_E-1375] **A failed BRDF table build leaves IBL on with no table bound.**
   EnvironmentMap::generate drops a BRDF LUT whose build raised a GL
   error (m_brdfLut = 0, 3D_E-1285) but does not clear ok, so m_ready
   stays true and the scene samples texture 0 for the LUT: the split-sum
@@ -19340,12 +19429,13 @@ until every batch is done.
   not caught; a regeneration then swaps in an empty prefilter map and
   deletes the working one (review lane on 3D_E-1287). Needs a different
   failure than the shared capture FBO, which fails irradiance first.
+  Fixed 2026-12-29: 9f77cc28, d3587ade.
   **Layman:** If one small lighting table fails to build, shiny reflections from the sky go dark instead of the engine retrying or switching sky lighting off.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1376] **The shadow seam blend can sample a skipped cascade outside its matrix.**
+- ✅ [3D_E-1376] **The shadow seam blend can sample a skipped cascade outside its matrix.**
   After 3D_E-1287 (C-498) the cascade pick stays inside each kept
   matrix's range, but calcShadow in scene.frag.glsl still blends in
   cascade + 1 over [blendStart, split]. When cascade i rebuilds and i + 1
@@ -19353,6 +19443,7 @@ until every batch is done.
   then samples outside i + 1's map, reads the border (lit), and fades
   the shadow in that band until i + 1 rebuilds (at most 4 frames).
   Unmeasured on screen. Found by the 3D_E-1287 review lane.
+  Fixed 2026-12-29: b53eb5f9.
   **Layman:** For up to four frames after the view depth changes sharply, shadows may fade in a thin band where two shadow distance bands meet.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -19368,16 +19459,17 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1378] **applySceneLights drops lights over the cap without a warning.**
+- ✅ [3D_E-1378] **applySceneLights drops lights over the cap without a warning.**
   Renderer::applySceneLights silently skips point and spot lights past
   the cap. Log one warning per frame (or on change) naming how many were
   dropped. Found while fixing C-513 (3D_E-1288).
+  Fixed 2026-12-29: f7c10107, 0ca32637.
   **Layman:** When a scene has more lamps than the engine can light, the extra lamps vanish with no message saying so.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1379] **Grass jitter can carry a blade past its chunk rectangle.**
+- ✅ [3D_E-1379] **Grass jitter can carry a blade past its chunk rectangle.**
   GrassRenderer::buildField jitters each lattice candidate up to half
   a cell, but the clearing filter and the chunk AABB use the unpadded
   chunk rectangle, so a blade near a seam can miss a clearing that only
@@ -19385,6 +19477,7 @@ until every batch is done.
   below cellSpacing / 2. Blades jittered past the field edge are clamped
   onto it, crowding the margin line. Pad both by 0.5 x cellSpacing;
   decide the edge clamp. Review lane on 3D_E-1288; likely older.
+  Fixed 2026-12-29: 4bc1e8c3.
   **Layman:** A few grass blades at patch edges may grow inside a clearing or pop out early at the screen edge.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -19404,11 +19497,12 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1381] **A mesh with indices but no vertices draws from an empty buffer.**
+- ✅ [3D_E-1381] **A mesh with indices but no vertices draws from an empty buffer.**
   Mesh::upload and DynamicMesh::create keep m_indexCount when vertices
   is empty, so a draw reads a VBO with no storage (undefined without
   robust access). Zero the index count, or refuse the upload. Review
   lane on 3D_E-1288; behaviour predates it.
+  Fixed 2026-12-29: 8bacf2c1.
   **Layman:** A broken model with no points but with triangles could make the graphics card read garbage.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -19531,11 +19625,13 @@ until every batch is done.
   Kind: refactor.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1392] **The user is told when the audio device is lost, and can bring sound back.**
+- ✅ [3D_E-1392] **The user is told when the audio device is lost, and can bring sound back.**
   AudioEngine fires its device-change listener on a lost device under
   Notify (3D_E-1257 C-201), but nothing in the engine or editor
   connects a listener, so no message is shown. Spec §10 promises a
   notice. Connect one (editor toast, game notice) with a Reopen action.
+  Checked 2026-12-28: fixed already, the editor shows a dialog and play
+  a message (AudioDeviceQuestion in engine.cpp).
   **Layman:** If the speakers or headset are unplugged, show a message and a way to restore sound.
   Kind: feature.
   Source: batch-8-2026-12-12.
@@ -19811,7 +19907,7 @@ until every batch is done.
   Kind: fix.
   Source: full-review-2026-12-03.
 
-- 📋 [3D_E-1422] **A scene file with a wrong-typed value loads instead of ending the program.**
+- ✅ [3D_E-1422] **A scene file with a wrong-typed value loads instead of ending the program.**
   Found in batch 11, 2026-12-23.
   Where: the component loop in engine/utils/entity_serializer.cpp; material_json.cpp.
   What: json.value() throws when a number or true/false field holds another
@@ -19820,6 +19916,8 @@ until every batch is done.
   Done when: a test loads a scene with a wrong-typed field in each reader and keeps the rest.
   2026-12-23: insideMaterial of Breakable and Dismemberable has the same
   fault.
+  Checked 2026-12-28: fixed already, with 3D_E-1089 (7ad441e8); a test
+  tries a wrong type in over 100 fields.
   **Layman:** A damaged scene file can close the program; this makes it skip the bad value.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -19890,11 +19988,12 @@ until every batch is done.
   Kind: enhancement.
   Source: batch-11-2026-12-23.
 
-- 📋 [3D_E-1429] **An Inspector edit ends safely when another object is clicked.**
+- ✅ [3D_E-1429] **An Inspector edit ends safely when another object is clicked.**
   Found in the batch 11 reviews, 2026-12-23.
   Where: engine/editor/panels/inspector_panel.cpp, edit_tracker.h.
   What: fields share one ImGui id for every entity and the Hierarchy selects before the Inspector draws. A value left without Enter can land on the clicked entity (entity name, material save name, clip and track paths, state names, IK and face joint names, typed numbers), or stay but lose its undo step (EditTracker drops the start value when the owner changes). The Joint, IK and state machine sections have no undo at all.
   Done when: a two-entity test covers text and number fields, the edit stays with its entity and undoes, and the three sections undo. Collapsed sections stay collapsed across entities.
+  Fixed 2026-12-29: adb785d4, 02cd735d.
   **Layman:** Typing a value and then clicking another object can change the wrong object or make the change impossible to undo.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -19908,10 +20007,11 @@ until every batch is done.
   Kind: fix.
   Source: batch-11-2026-12-23.
 
-- 📋 [3D_E-1431] **Duplicated groups link to each other, not to the originals.**
+- ✅ [3D_E-1431] **Duplicated groups link to each other, not to the originals.**
   Found in batch 11, 2026-12-23.
   What: duplicating several entities leaves the copies' joint and IK targets on the originals. utils/entity_references.h already does this for files.
   Done when: a duplicated pair joined to each other is joined copy to copy, and a link to something outside the group stays.
+  Fixed 2026-12-29: c0b4e7c6.
   **Layman:** Copying a door and its frame together leaves the new door hinged to the old frame.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -19922,6 +20022,9 @@ until every batch is done.
   Done when: each has a round-trip test, or is recorded as intended with a message to the user.
   Review 31-6 (2026-12-23) found part (2) again: a dropped model is lost
   on save. It destroys saved work, so do it with the first save fixes.
+  2026-12-29: parts 1 and 2 fixed (f3df9477, a2349c27). Parts 3 and 4
+  are left: a model from outside the asset folder, and an invalid
+  procedural recipe. Decide for each: keep it, or tell the user.
   **Layman:** A few things can still be lost when a scene is saved: switched-off parts turn back on, and models can vanish in very large scenes.
   Kind: fix.
   Source: batch-11-2026-12-23.
@@ -20022,24 +20125,26 @@ until every batch is done.
   Priority: 3 — visible in every pointed Hebrew text.
   Lanes: ui, renderer.
 
-- 📋 [3D_E-1441] **Three long captions at the largest size stay on the screen.**
+- ✅ [3D_E-1441] **Three long captions at the largest size stay on the screen.**
   Found in batch 13 (3D_E-1125).
   Where: engine/ui/subtitle_renderer.cpp, computeSubtitleLayout.
   What: three XL captions of four rows each are taller than a 1280x1024 window.
   Fix: show the newest that fit and keep the others queued until there is room; do not shrink the text.
   Done when: a test at 1280x1024 and 800x600 keeps every row inside the window and loses no caption.
+  Fixed 2026-12-29: df332781, 3e776a4d.
   **Layman:** Three long captions at once, at the largest text size, can run off the top of a small window.
   Kind: fix.
   Source: batch-13-2026-12-23.
   Priority: 3 — only at the largest size in a small window, but those players need it most.
   Lanes: ui.
 
-- 📋 [3D_E-1442] **Notifications fit the screen, fade as one piece and follow a high-contrast change at once.**
+- ✅ [3D_E-1442] **Notifications fit the screen, fade as one piece and follow a high-contrast change at once.**
   Found in batch 13 (3D_E-1087).
   Where: engine/ui/ui_notification_toast.cpp, engine/ui/ui_label.h, engine/systems/ui_system.cpp.
   What: three full toasts at 2x need about 840 px of a 720-line screen; UILabel has no alpha, so text does not fade with its box; toasts on screen keep the old colours when high contrast is toggled.
   Fix: hold back toasts with no room, give the label an alpha, and restyle live toasts on a theme change.
   Done when: a test for each of the three fails before and passes after.
+  Fixed 2026-12-29: 75dd85b3.
   **Layman:** Several long notifications at double size can run off a small screen, and their text does not fade or recolour with the box.
   Kind: fix.
   Source: batch-13-2026-12-23.
@@ -20059,12 +20164,13 @@ until every batch is done.
   Priority: 2 — damaged data goes into heights, physics and rendering unseen.
   Lanes: environment.
 
-- 📋 [3D_E-1444] **Two saved entries for the same plant chunk are merged, not overwritten.**
+- ✅ [3D_E-1444] **Two saved entries for the same plant chunk are merged, not overwritten.**
   Found in batch 13 (3D_E-1097).
   Where: engine/environment/foliage_manager.cpp, deserialize.
   What: a second entry for a chunk key replaces the first without a word.
   Fix: add its plants to the chunk and warn.
   Done when: a test with a duplicate key keeps the plants of both.
+  Fixed 2026-12-29: cec9f75f, 04aada07.
   **Layman:** If a scene file lists the same patch of plants twice, the first patch is lost.
   Kind: fix.
   Source: batch-13-2026-12-23.
@@ -20391,22 +20497,25 @@ until every batch is done.
   Priority: 2 — any sound put on an ordinary mesh.
   Lanes: audio, physics.
 
-- 📋 [3D_E-1470] **Preloading sounds keeps to its memory limit.**
+- ✅ [3D_E-1470] **Preloading sounds keeps to its memory limit.**
   Where: engine/audio/audio_engine.cpp prefetch budget.
   What: clips are counted at their compressed file size and never again after decoding.
   Fix: count the decoded size from the file header, and drop a finished decode that does not fit.
   Done when: a test with small files that decode large stays inside the budget.
+  Fixed 2026-12-29: 335fbcb2, 93529e91, e5759354.
   **Layman:** A scene with many compressed sounds can use far more memory than the limit allows.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — needs a very large sound set or a crafted file.
   Lanes: audio.
 
-- 📋 [3D_E-1471] **Baked room echo survives a reload and works from any folder.**
+- ✅ [3D_E-1471] **Baked room echo survives a reload and works from any folder.**
   Where: engine/audio/acoustic_baker.cpp (probe id match); engine/systems/reverb_system.cpp loadIndex, driveFromBakedProbes.
   What: entity ids change on reload, so the match fails. A sidecar outside the asset root is refused by the sandbox, while authored zones stay switched off.
   Fix: match on position and radius; allow the loaded scene's own sidecar folder; fall back to zones when a file fails.
   Done when: tests cover a reload and a scene outside the assets.
+  Fixed 2026-12-29: 282abee7, 6a939bca, 89e7c06c, ba58e9c3, ec208ecb,
+  4c4dff7b.
   **Layman:** Baked room echo is wrongly called out of date after a reload, and is silent for scenes outside the assets folder.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20668,12 +20777,13 @@ until every batch is done.
   Priority: 3 — every cut, one frame.
   Lanes: physics, systems.
 
-- 📋 [3D_E-1491] **A huge script impulse cannot give a ragdoll invalid velocities.**
+- ✅ [3D_E-1491] **A huge script impulse cannot give a ragdoll invalid velocities.**
   Where: engine/physics/ragdoll.cpp applyBlow
   What: finite but huge impulse becomes NaN velocity on every limb.
   Fix: clamp the impulse magnitude.
   Done when: a test with 1e20 leaves all body velocities finite.
   Review ref: 04-2.
+  Fixed 2026-12-29: 018f59d8.
   **Layman:** An absurdly large push from a script can make a character disappear.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20728,67 +20838,74 @@ until every batch is done.
   Priority: 4 — only with dozens of objects.
   Lanes: physics, systems.
 
-- 📋 [3D_E-1496] **A body that cannot be made is reported once, and the editor and loader share its minimum size.**
+- ✅ [3D_E-1496] **A body that cannot be made is reported once, and the editor and loader share its minimum size.**
   Where: engine/physics/rigid_body.cpp createBody; physics_scene_sync.cpp step
   What: endless retry and warning; mismatched minimums.
   Fix: remember the failure until settings change; one shared minimum.
   Done when: a test steps twice and logs once. (3D_E-1455 covers only the hull case.)
   Review ref: 06-2.
+  Fixed 2026-12-29: 4c404272, 7bc5d388.
   **Layman:** A thin box set to 4 cm never becomes solid and fills the log every frame.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — log grows without limit; inspector offers the value.
   Lanes: physics, editor.
 
-- 📋 [3D_E-1497] **Static and kinematic bodies use their friction and restitution settings.**
+- ✅ [3D_E-1497] **Static and kinematic bodies use their friction and restitution settings.**
   Where: engine/physics/physics_world.cpp; rigid_body.cpp createBody
   What: values are dropped for two of three motion types.
   Fix: pass both for all types.
   Done when: a test reads them back from all three body types.
   Review ref: 06-3.
+  Checked 2026-12-28: fixed already, all three body types read both
+  settings; tested.
   **Layman:** An ice floor set to zero friction behaves like any other floor.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — inspector offers sliders that do nothing.
   Lanes: physics.
 
-- 📋 [3D_E-1498] **Jolt capacity errors are logged and the limits fit the body count.**
+- ✅ [3D_E-1498] **Jolt capacity errors are logged and the limits fit the body count.**
   Where: engine/physics/physics_world.cpp update
   What: EPhysicsUpdateError is ignored.
   Fix: log each error kind once and size the limits.
   Done when: a test with tiny limits logs the error.
   Review ref: 06-6.
+  Fixed 2026-12-29: a70a5761.
   **Layman:** In a crowded scene objects can start sinking through each other with no message.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — silent failure in large scenes.
   Lanes: physics.
 
-- 📋 [3D_E-1499] **A force applied every frame pushes the same at any frame rate.**
+- ✅ [3D_E-1499] **A force applied every frame pushes the same at any frame rate.**
   Where: engine/physics/physics_world.cpp applyForce
   What: forces from several frames stack into one step; a frame with two steps applies it once.
   Fix: hold the frame force and apply it in every fixed step, without summing across stepless frames.
   Done when: speed after 1 s matches at 30, 60 and 144 FPS.
   Review ref: 06-7.
+  Fixed 2026-12-29: a70a5761, f6411f9c, 7e5cc118.
   **Layman:** A script that pushes an object pushes much harder at high frame rates than at low ones.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — any scripted continuous force.
   Lanes: physics, scripting.
 
-- 📋 [3D_E-1500] **An inactive object has no physics body.**
+- ✅ [3D_E-1500] **An inactive object has no physics body.**
   Where: engine/physics/physics_scene_sync.cpp step
   What: bodies of inactive branches stay or are recreated.
   Fix: skip inactive branches and destroy their bodies.
   Done when: untick Active; no body exists.
   Review ref: 06-8.
+  Checked 2026-12-28: fixed already, an object that is switched off has
+  no body; tested.
   **Layman:** An object switched off in the editor still blocks the player.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — any use of the Active tick.
   Lanes: physics, scene.
 
-- 📋 [3D_E-1501] **Cloth sleeps only when it has nearly stopped, whatever its weight.**
+- ✅ [3D_E-1501] **Cloth sleeps only when it has nearly stopped, whatever its weight.**
   Where: engine/physics/cloth_simulator.cpp; gpu_cloth_simulator.cpp judgeSleep
   What: energy not divided by mass makes light cloth look settled.
   Fix: compare mean squared speed in both backends; update the interface comment.
@@ -20800,30 +20917,33 @@ until every batch is done.
   0.047 m apart. Likely the same cause: the light test cloth is judged
   at rest while still moving, on the frame the GPU answer happens to
   arrive. Check with 300 repeats there once the threshold fix is in.
+  Fixed 2026-12-29: f62d32d5, d14b4c5e, 64349962.
   **Layman:** Light cloth such as chiffon can freeze in mid-air while still moving.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — light fabrics in calm wind.
   Lanes: physics, cloth.
 
-- 📋 [3D_E-1502] **Applying a cloth preset keeps the wind direction.**
+- ✅ [3D_E-1502] **Applying a cloth preset keeps the wind direction.**
   Where: engine/physics/cloth_component.cpp applyPreset
   What: direction is lost at zero strength.
   Fix: use getWindDirection(), +Z only if zero.
   Done when: test: zero strength, apply preset, direction unchanged.
   Review ref: 07-2.
+  Fixed 2026-12-29: 4a6bf7eb.
   **Layman:** Choosing a preset after setting wind to zero resets which way the cloth blows.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — narrow editor case.
   Lanes: physics, cloth, editor.
 
-- 📋 [3D_E-1503] **Cloth mesh colliders refuse invalid model data.**
+- ✅ [3D_E-1503] **Cloth mesh colliders refuse invalid model data.**
   Where: engine/physics/bvh.cpp; cloth_mesh_collider.cpp
   What: vertex positions are not validated before use.
   Fix: validate positions on build and update; bound values both ways.
   Done when: a test with invalid positions is refused.
   Review ref: 07-3.
+  Fixed 2026-12-29: a34d0efd.
   **Layman:** Nothing today; a damaged model could crash the program once mesh colliders are used.
   Kind: security.
   Source: review-code-2026-12-23.
@@ -20891,48 +21011,52 @@ until every batch is done.
   Priority: 4 — standard breach, harm unverified.
   Lanes: renderer, particles.
 
-- 📋 [3D_E-1508] **Loading a clip never evicts the clip being loaded.**
+- ✅ [3D_E-1508] **Loading a clip never evicts the clip being loaded.**
   Where: engine/audio/audio_engine.cpp loadBuffer, enforceBufferCacheLimit
   What: a deleted buffer id can be returned and the loop retried each frame.
   Fix: skip the just-inserted entry, or return 0 so backoff applies.
   Done when: a test with a tiny budget and an attached buffer gets a live id.
   Review ref: 09-1.
+  Fixed 2026-12-29: cb0c75bf.
   **Layman:** With very long looping sounds, the game can freeze, re-reading a file every frame.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — needs over 512 MB of clips in use.
   Lanes: audio.
 
-- 📋 [3D_E-1509] **A wrong value in mix_graph.json drops that route with a warning.**
+- ✅ [3D_E-1509] **A wrong value in mix_graph.json drops that route with a warning.**
   Where: engine/audio/audio_ducking.cpp parseDuckingRoutes
   What: type_error reaches main.
   Fix: type-check fields or catch per route.
   Done when: a test with a numeric source keeps the other routes.
   Review ref: 09-2.
+  Fixed 2026-12-29: 2ad26798.
   **Layman:** A typo in the audio mix file stops the engine from starting.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — hand-edited project file.
   Lanes: audio.
 
-- 📋 [3D_E-1510] **Only sounds that can be heard duck the music.**
+- ✅ [3D_E-1510] **Only sounds that can be heard duck the music.**
   Where: engine/audio/audio_engine.cpp busesWithLivePlayback
   What: activity ignores mute, fade and distance.
   Fix: for component voices test the pre-duck audible gain including distance.
   Done when: a silent looping voice source leaves music at full.
   Review ref: 09-3.
+  Fixed 2026-12-29: df012733.
   **Layman:** A muted or far-away voice can keep the music quiet, and a voice faded in may not lower it.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — shipped mix file enables it.
   Lanes: audio.
 
-- 📋 [3D_E-1511] **A stereo clip on a positioned source is heard from its position.**
+- ✅ [3D_E-1511] **A stereo clip on a positioned source is heard from its position.**
   Where: engine/audio/audio_engine.cpp playSoundSpatial
   What: OpenAL does not spatialise multichannel buffers.
   Fix: downmix to mono or enable AL_SOURCE_SPATIALIZE_SOFT, and warn.
   Done when: a stereo clip attenuates with distance.
   Review ref: 09-4.
+  Fixed 2026-12-29: b9ad0d0e.
   **Layman:** A stereo sound placed in the world plays at full volume everywhere nearby, then drops suddenly.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20969,7 +21093,7 @@ until every batch is done.
   Priority: 4 — 3D_E-0677 covers only the profile picker.
   Lanes: audio, settings.
 
-- 📋 [3D_E-1514] **Under Auto, audio comes back after a failed reopen. Music loaded while the device was lost plays once it returns.**
+- ✅ [3D_E-1514] **Under Auto, audio comes back after a failed reopen. Music loaded while the device was lost plays once it returns.**
   Part 1. Under Auto, audio comes back after a failed reopen.
   Where: engine/audio/audio_engine.cpp onDeviceDisconnected
   What: no retry without a default-device event.
@@ -20981,6 +21105,7 @@ until every batch is done.
   Fix: generate missing buffers in startOnNewSource and check.
   Done when: load unavailable, restore, buffers are queued.
   Review ref: 09-7, 11-2.
+  Fixed 2026-12-29: 466e5bcc, 49b83145, 09266f41.
   **Layman:** Unplugging and replugging your only headset can leave the game silent until restart. Music stays silent after your headset comes back, until the scene is reloaded.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21031,7 +21156,7 @@ until every batch is done.
   Priority: 3 — demo scenes have no such geometry (3D_E-1396).
   Lanes: audio, physics.
 
-- 📋 [3D_E-1518] **Where no probe covers the listener, authored zones apply, and a covering probe beats a nearer small one. A room whose impulse file fails to load does not sound like the previous room.**
+- ✅ [3D_E-1518] **Where no probe covers the listener, authored zones apply, and a covering probe beats a nearer small one. A room whose impulse file fails to load does not sound like the previous room.**
   Part 1. Where no probe covers the listener, authored zones apply, and a covering probe beats a nearer small one.
   Where: engine/systems/reverb_system.cpp driveFromBakedProbes
   What: 3D_E-1471 falls back only when a file fails.
@@ -21046,6 +21171,7 @@ until every batch is done.
   Also (batch 12, 2026-12-24): an impulse file that decodes but fails to
   upload to OpenAL is tried again every frame; it was not reproduced on
   the null device.
+  Fixed 2026-12-29: 71c12a7c, ce310619.
   **Layman:** Adding one baked probe silences echo zones elsewhere in the scene. A room with a missing echo file takes on the last room's echo.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21064,19 +21190,20 @@ until every batch is done.
   Priority: 4 — needs surround music.
   Lanes: audio.
 
-- 📋 [3D_E-1520] **A play-once track can be played again.**
+- ✅ [3D_E-1520] **A play-once track can be played again.**
   Where: engine/audio/audio_music_player.cpp playLayer; music_system.cpp resumeLayers
   What: a finished layer stays finished.
   Fix: rewind and reset on start; restart finished layers on Play.
   Done when: play, end, play again is audible.
   Review ref: 11-3.
+  Fixed 2026-12-29: 8bf8e79d.
   **Layman:** After music ends once, pressing Play again gives silence.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — any non-looping scene music.
   Lanes: audio.
 
-- 📋 [3D_E-1521] **Music intensity and silence reset with the scene and Play session. Queued stingers are dropped on scene change and Stop.**
+- ✅ [3D_E-1521] **Music intensity and silence reset with the scene and Play session. Queued stingers are dropped on scene change and Stop.**
   Part 1. Music intensity and silence reset with the scene and Play session.
   Where: engine/systems/music_system.cpp
   What: values outlive their scene.
@@ -21088,6 +21215,7 @@ until every batch is done.
   Fix: clear it there and on leaving Play.
   Done when: queue, stop, play: nothing fires.
   Review ref: 11-4, 11-9.
+  Fixed 2026-12-29: 93f6d6df.
   **Layman:** A script that silences the music leaves later scenes silent. A sound queued in one scene plays later in another.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21218,48 +21346,52 @@ until every batch is done.
   Priority: 2 — loses work.
   Lanes: editor.
 
-- 📋 [3D_E-1531] **Navmesh baking refuses bad settings and oversized grids.**
+- ✅ [3D_E-1531] **Navmesh baking refuses bad settings and oversized grids.**
   Where: engine/navigation/nav_mesh_builder.cpp recastConfig
   What: no check of config or grid size.
   Fix: clamp config; refuse non-finite bounds and oversized grids.
   Done when: cell size 0 and huge bounds return an error.
   Review ref: 13-5.
+  Fixed 2026-12-29: e89ac9ab, 15cd666a.
   **Layman:** Typing 0 into cell size, or a stray far-off object, can crash or exhaust memory on bake.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — crash with unsaved work.
   Lanes: navigation.
 
-- 📋 [3D_E-1532] **Changing scene clears the old navmesh.**
+- ✅ [3D_E-1532] **Changing scene clears the old navmesh.**
   Where: engine/systems/navigation_system.cpp
   What: installed mesh survives unload.
   Fix: clear on a non-restoring unload.
   Done when: New after bake: no navmesh.
   Review ref: 13-6.
+  Fixed 2026-12-29: f8b5a5b1.
   **Layman:** After New or Open, the old walkable area is still shown and used.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — any scene change after a bake.
   Lanes: navigation.
 
-- 📋 [3D_E-1533] **Saving a scene keeps terrain files another scene file still names.**
+- ✅ [3D_E-1533] **Saving a scene keeps terrain files another scene file still names.**
   Where: engine/editor/scene_serializer.cpp garbageCollectEpochFiles
   What: copies share side files named after the original.
   Fix: skip files named by another .scene in the folder.
   Done when: copy, save original, copy still loads terrain.
   Review ref: 14-1.
+  Fixed 2026-12-29: edb33674.
   **Layman:** Saving a scene can strip the landscape from a copy you made in a file manager.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — needs a manual file copy.
   Lanes: editor, resource.
 
-- 📋 [3D_E-1534] **Scene numbers are read and written as finite values.**
+- ✅ [3D_E-1534] **Scene numbers are read and written as finite values.**
   Where: engine/utils/entity_serializer.cpp readVec3, readVec4
   What: infinity saves as null and the next load throws.
   Fix: use JsonNumber; replace non-finite on save.
   Done when: 1e39 loads finite and round-trips.
   Review ref: 14-3.
+  Fixed 2026-12-29: 5b2b8bb5.
   **Layman:** One out-of-range number can, after a save, make an object lose its parts on the next load.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21285,12 +21417,13 @@ until every batch is done.
   Priority: 2 — closes the editor with unsaved work.
   Lanes: resource, editor.
 
-- 📋 [3D_E-1536] **A file that was written is reported as saved.**
+- ✅ [3D_E-1536] **A file that was written is reported as saved.**
   Where: engine/editor, engine/environment/terrain.cpp
   What: DirFsyncFailed counted as failure.
   Fix: one wasWritten(status) helper used everywhere.
   Done when: a simulated folder-sync failure reports saved with a warning.
   Review ref: 14-6.
+  Fixed 2026-12-29: 4b18cd2f, d8ba0a26.
   **Layman:** On some drives every save is reported as failed although it worked.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21356,53 +21489,57 @@ until every batch is done.
   Priority: 2 — scripts are not wired to a panel yet, but every graph that searches meets it.
   Lanes: scripting.
 
-- 📋 [3D_E-1541] **Set Light Color keeps the light's brightness.**
+- ✅ [3D_E-1541] **Set Light Color keeps the light's brightness.**
   Where: engine/scripting/action_nodes.cpp SetLightColor, all three light kinds.
   What: the new colour is multiplied by the old length without being normalised; white grows by 1.73 per call.
   Fix: scale by the old length over the new colour's length; black gives black without losing the brightness for later.
   Done when: setting white a hundred times leaves the brightness as it was.
+  Fixed 2026-12-29: 33755fad, 2a2e8851, 4221fb6f.
   **Layman:** A script that sets a light's colour makes it brighter every time.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — wrong on every use, but only from scripts.
   Lanes: scripting, renderer.
 
-- 📋 [3D_E-1542] **The On Destroy and On Weather Changed script events fire.**
+- ✅ [3D_E-1542] **The On Destroy and On Weather Changed script events fire.**
   Where: engine/scripting/core_nodes.cpp OnDestroy, event_nodes.cpp OnWeatherChanged; Scene::removeEntity; the weather code.
   What: nothing publishes EntityDestroyedEvent or WeatherChangedEvent.
   Fix: publish both where the change happens.
   Done when: a test graph hears each once.
+  Fixed 2026-12-29: 2eab6aae.
   **Layman:** Two script events can be chosen but never happen.
   Kind: feature.
   Source: review-code-2026-12-23.
   Priority: 3 — promised nodes that do nothing.
   Lanes: scripting, scene, environment.
 
-- 📋 [3D_E-1543] **Numbers in a script file are range-checked before they are used.**
+- ✅ [3D_E-1543] **Numbers in a script file are range-checked before they are used.**
   Where: engine/scripting/script_graph.cpp fromJson; script_value.cpp entity case.
   What: posX, ids and entity ids are converted without range checks; 2^32 becomes entity 0, the owner.
   Fix: use JsonNumber::valueOr / toInt for every number read.
   Done when: posX 1e39 and an id over 2^32 are refused or defaulted, and the saved graph reloads.
   Review ref: 23-3.
+  Fixed 2026-12-29: 70da59a1, 705e60e9, c5d97b63.
   **Layman:** A damaged script file can load with wrong ids or positions, save, and then refuse to open.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — needs a damaged or hand-edited file.
   Lanes: scripting.
 
-- 📋 [3D_E-1544] **Nested script events share one node budget.**
+- ✅ [3D_E-1544] **Nested script events share one node budget.**
   Where: engine/scripting/scripting_system.cpp subscribe lambdas.
   What: each nested dispatch starts a fresh budget, so loop and depth caps multiply.
   Fix: carry one budget across nested dispatches.
   Done when: the looping custom-event graph stops after one budget.
   Review ref: 23-4.
+  Fixed 2026-12-29: 4f2b266f, 2a2e8851.
   **Layman:** A script that re-sends its own event inside a loop freezes the engine.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — latent: nothing registers script instances yet.
   Lanes: scripting.
 
-- 📋 [3D_E-1545] **A script list changed during a script tick is applied after the tick. Re-initialising a registered script unregisters it first. Destroying a scripted object unregisters its scripts.**
+- ✅ [3D_E-1545] **A script list changed during a script tick is applied after the tick. Re-initialising a registered script unregisters it first. Destroying a scripted object unregisters its scripts.**
   Part 1. A script list changed during a script tick is applied after the tick.
   Where: engine/scripting/scripting_system.cpp tickUpdateNodes, tickLatentActions.
   What: the loops iterate the live vector that unload or unregister modifies.
@@ -21419,13 +21556,14 @@ until every batch is done.
   Fix: unregister in a destructor and correct the comment and ARCHITECTURE.
   Done when: destroying a component with a registered instance then updating passes under ASan.
   Review ref: 23-7, 23-8, 23-9.
+  Fixed 2026-12-29: 4f2b266f, 2a2e8851.
   **Layman:** If a script event ever changes the scene, the engine can crash. A restarted script stays dead and leaves handlers behind. Deleting an object with a running script could crash the engine.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — latent: no in-tree listener changes the list.
   Lanes: scripting.
 
-- 📋 [3D_E-1546] **Sensor contacts fire On Trigger Enter and Exit, not On Collision. The collision normal always points the same way relative to the owning object.**
+- ✅ [3D_E-1546] **Sensor contacts fire On Trigger Enter and Exit, not On Collision. The collision normal always points the same way relative to the owning object.**
   Part 1. Sensor contacts fire On Trigger Enter and Exit, not On Collision.
   Where: engine/scripting/scripting_system.cpp subscribeEventNodes.
   What: collision nodes ignore isTrigger, and OnTriggerEnter/Exit have no subscription (the review missed this half).
@@ -21437,25 +21575,27 @@ until every batch is done.
   Fix: negate it when the owner is entityB.
   Done when: both body orders give the same normal at the node.
   Review ref: 23-11, 23-12.
+  Fixed 2026-12-29: d166dba3, f6411f9c, 7e5cc118.
   **Layman:** Walking into a trigger area fires a collision script, and trigger scripts never run. The same hit can report opposite directions to a script.
   Kind: feature.
   Source: review-code-2026-12-23.
   Priority: 3 — all five script templates start with On Trigger Enter.
   Lanes: scripting.
 
-- 📋 [3D_E-1547] **Set Light Intensity keeps the light colour through zero.**
+- ✅ [3D_E-1547] **Set Light Intensity keeps the light colour through zero.**
   Where: engine/scripting/action_nodes.cpp SetLightIntensity. 3D_E-1541 covers Set Light Color only.
   What: colour is derived from the current value, so zero destroys it; the fallback is not unit length.
   Fix: keep colour and intensity apart, or do not overwrite direction at zero.
   Done when: amber at 0 then 1 is amber at intensity 1.
   Review ref: 23-13.
+  Fixed 2026-12-29: 33755fad.
   **Layman:** A coloured lamp switched off and on by script comes back white and brighter.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — wrong on every off/on cycle, only from scripts.
   Lanes: scripting, renderer.
 
-- 📋 [3D_E-1548] **The pickup and checkpoint templates keep what they record. Template sounds play at the door or pickup.**
+- ✅ [3D_E-1548] **The pickup and checkpoint templates keep what they record. Template sounds play at the door or pickup.**
   Part 1. The pickup and checkpoint templates keep what they record.
   Where: engine/scripting/script_templates.cpp.
   What: the variable is private to the object the script destroys.
@@ -21467,6 +21607,7 @@ until every batch is done.
   Fix: wire the owner position into PlaySound.
   Done when: each template sound uses the owner position.
   Review ref: 23-14, 23-15.
+  Fixed 2026-12-29: fb7f33f3.
   **Layman:** The collect-item template says it awards score but the score is lost. Template sounds play from the middle of the world.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21817,7 +21958,7 @@ until every batch is done.
   Priority: 4 — harmless but surprising.
   Lanes: editor.
 
-- 📋 [3D_E-1572] **Menu dialogs open in fullscreen viewport mode.**
+- ✅ [3D_E-1572] **Menu dialogs open in fullscreen viewport mode.**
   Where: engine/editor/editor.cpp drawPanels.
   What: both dialogs are drawn inside the side-panel block.
   Fix: move them outside it.
@@ -21825,6 +21966,7 @@ until every batch is done.
   Review ref: 17-11.
   Checked 2026-12-28 against the code: the Import dialog is done; left:
   the Template dialog is still drawn inside the side-panel block.
+  Fixed 2026-12-29: c00224a8.
   **Layman:** New from Template does nothing in fullscreen until you leave it.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21944,7 +22086,7 @@ until every batch is done.
   Priority: 2 — shipped template does not work.
   Lanes: scene, 2d.
 
-- 📋 [3D_E-1581] **Releasing jump cuts upward speed once. The editor shows a 2D camera where its entity is.**
+- ✅ [3D_E-1581] **Releasing jump cuts upward speed once. The editor shows a 2D camera where its entity is.**
   Part 1. Releasing jump cuts upward speed once.
   Where: engine/scene/character_controller_2d_component.cpp.
   What: the cut compounds each frame.
@@ -21958,13 +22100,14 @@ until every batch is done.
   Review ref: 22-12, 22-14.
   Checked 2026-12-28 against the code: part 1 is done (1fabf580); part 2
   is open.
+  Fixed 2026-12-29: 12fccd53.
   **Layman:** Jump height depends on frame rate and the setting barely matters. Moving a 2D camera in the editor does not change what you see.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — every released jump.
   Lanes: scene, 2d.
 
-- 📋 [3D_E-1582] **Hiding a parent hides its sprites and tiles. Tilemaps draw in their chosen layer order.**
+- ✅ [3D_E-1582] **Hiding a parent hides its sprites and tiles. Tilemaps draw in their chosen layer order.**
   Part 1. Hiding a parent hides its sprites and tiles.
   Where: engine/systems/sprite_system.cpp; scene_2d_runtime.cpp.
   What: hidden or inactive parents are not pruned.
@@ -21980,18 +22123,20 @@ until every batch is done.
   sprite_system.cpp (two) and scene_2d_runtime.cpp (three) walk with
   forEachEntity, which visits children of a hidden object (from
   3D_E-1739).
+  Fixed 2026-12-29: 5de22cd1.
   **Layman:** Hiding a group leaves its sprites on screen. A tilemap can never be drawn in front of sprites.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — templates nest everything under one parent.
   Lanes: scene, 2d.
 
-- 📋 [3D_E-1583] **2D collision masks filter collisions.**
+- ✅ [3D_E-1583] **2D collision masks filter collisions.**
   Where: engine/systems/physics2d_system.cpp ensureBody.
   What: documented filtering is not applied.
   Fix: map them to a Jolt group filter.
   Done when: maskBits 0 collides with nothing.
   Review ref: 22-16.
+  Fixed 2026-12-29: e4dbbba6, 144ffc88, fa5a8412.
   **Layman:** Changing what a 2D object collides with has no effect.
   Kind: feature.
   Source: review-code-2026-12-23.
@@ -22269,7 +22414,7 @@ until every batch is done.
   Priority: 4 — needs an absurd file.
   Lanes: editor, environment.
 
-- 📋 [3D_E-1599] **A glTF texture whose file name has spaces or other escaped characters loads. Textures embedded as data URIs load the right way up.**
+- ✅ [3D_E-1599] **A glTF texture whose file name has spaces or other escaped characters loads. Textures embedded as data URIs load the right way up.**
   Part 1. A glTF texture whose file name has spaces or other escaped characters loads.
   Where: engine/utils/gltf_loader.cpp loadTextures and resolveUri
   What: image.uri is still percent-encoded when joined to the model folder.
@@ -22281,6 +22426,7 @@ until every batch is done.
   Fix: set the thread flip flag to false inside the callback.
   Done when: a data-URI image loads in the same orientation after any earlier texture load.
   Review ref: 31-3, 31-4.
+  Fixed 2026-12-29: ede4c7de, 2276e877.
   **Layman:** A model whose texture file name contains a space appears white. Some models show their textures upside down, depending on what loaded before them.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22311,7 +22457,7 @@ until every batch is done.
   Priority: 2 — memory safety on an untrusted file.
   Lanes: resource, loaders.
 
-- 📋 [3D_E-1601] **External glTF buffers and images are held to a per-file and total size limit. glTF JSON is held to the same nesting limit as other JSON. A node is instantiated once however often the scene lists it.**
+- ✅ [3D_E-1601] **External glTF buffers and images are held to a per-file and total size limit. glTF JSON is held to the same nesting limit as other JSON. A node is instantiated once however often the scene lists it.**
   Part 1. External glTF buffers and images are held to a per-file and total size limit.
   Where: engine/utils/gltf_loader.cpp load and FsCallbacks
   What: the 256 MB cap does not cover external files.
@@ -22328,13 +22474,15 @@ until every batch is done.
   Fix: skip a root already listed or already claimed as a child.
   Done when: a file listing node 0 many times instantiates it once.
   Review ref: 31-9, 31-10, 31-11.
+  Fixed 2026-12-29: 0727ed97, 158f226f, 16452b6f, 1f48850d, ebb4ced2,
+  0f99f749, 8c2585e7, 6a35073f, e1e2b215, b45cbdf0, c7a8e70c, 409da2cb.
   **Layman:** A tiny model file can make the program read gigabytes. A crafted model file can crash the program. A crafted model file can freeze the program while placing it.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — needs a crafted or extreme file.
   Lanes: resource, loaders.
 
-- 📋 [3D_E-1602] **Normalized byte and short UVs and animation keys are read correctly.**
+- ✅ [3D_E-1602] **Normalized byte and short UVs and animation keys are read correctly.**
   Where: engine/utils/gltf_loader.cpp TEXCOORD_0 and readFloatAccessor
   What: componentType is assumed to be float.
   Fix: convert by componentType, as COLOR_0 does.
@@ -22342,13 +22490,14 @@ until every batch is done.
   Review ref: 31-12.
   Checked 2026-12-28 against the code: done but for TEXCOORD_0, still
   read as floats.
+  Fixed 2026-12-29: ca01f351.
   **Layman:** Some valid models show scrambled textures or broken animation.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — valid files, less common encoding.
   Lanes: resource, loaders.
 
-- 📋 [3D_E-1603] **A file with several skins deforms correctly or says it cannot. Vertices keep weights that sum to one after an influence is dropped.**
+- ✅ [3D_E-1603] **A file with several skins deforms correctly or says it cannot. Vertices keep weights that sum to one after an influence is dropped.**
   Part 1. A file with several skins deforms correctly or says it cannot.
   Where: engine/utils/gltf_loader.cpp loadSkin
   What: other skins' joint numbers are applied to the first skeleton.
@@ -22360,18 +22509,20 @@ until every batch is done.
   Fix: renormalise, with a fallback joint when none remain.
   Done when: a test with a dropped influence sums to 1.
   Review ref: 31-13, 31-15.
+  Fixed 2026-12-29: bc54b284, 83e10c39.
   **Layman:** A character made of several rigs deforms wrongly with no message. On rigs with too many bones, parts of the mesh are pulled towards the model origin.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — narrow; multi-skin files.
   Lanes: resource, animation.
 
-- 📋 [3D_E-1604] **Meshes without normals are shaded flat, as glTF requires.**
+- ✅ [3D_E-1604] **Meshes without normals are shaded flat, as glTF requires.**
   Where: engine/utils/gltf_loader.cpp generateFlatNormals
   What: shared vertices make the result smooth and file tangents are kept.
   Fix: split vertices per face and ignore file tangents.
   Done when: an indexed cube without normals has three distinct normals at each corner.
   Review ref: 31-16.
+  Fixed 2026-12-29: 31f7010f, 482cadfe, a8e158a3, 5233341b.
   **Layman:** A box without stored normals looks rounded.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22391,7 +22542,7 @@ until every batch is done.
   Priority: 3 — real; node-transformed models.
   Lanes: resource, editor.
 
-- 📋 [3D_E-1606] **OBJ lines continued with a backslash are joined. OBJ loading has the same vertex and index limits as glTF.**
+- ✅ [3D_E-1606] **OBJ lines continued with a backslash are joined. OBJ loading has the same vertex and index limits as glTF.**
   Part 1. OBJ lines continued with a backslash are joined.
   Where: engine/utils/obj_loader.cpp line reader
   What: the continuation backslash becomes a vertex and the next line is dropped.
@@ -22403,6 +22554,7 @@ until every batch is done.
   Fix: apply the GltfLoadLimits totals.
   Done when: a file over the limit is refused with a log line.
   Review ref: 31-18, 31-19.
+  Fixed 2026-12-29: 93da6ccf.
   **Layman:** Some OBJ files import with spikes to the middle of the model. A very large OBJ file can use up all the memory.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22523,12 +22675,13 @@ until every batch is done.
   Priority: 3 — Hebrew players only.
   Lanes: localization, text.
 
-- 📋 [3D_E-1615] **The caption plate covers the whole of its text.**
+- ✅ [3D_E-1615] **The caption plate covers the whole of its text.**
   Where: engine/ui/subtitle_renderer.cpp computeSubtitleLayout
   What: row height assumes text is as tall as the type size.
   Fix: size rows from the font's ascender minus descender.
   Done when: the last row's descender is inside the plate at every preset.
   Review ref: 25-2.
+  Fixed 2026-12-29: 84cb1107.
   **Layman:** The tails of letters like g and y hang below the dark caption background.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22570,43 +22723,46 @@ until every batch is done.
   Priority: 4 — unwired feature.
   Lanes: renderer, text.
 
-- 📋 [3D_E-1618] **Caption text is length-limited when loaded.**
+- ✅ [3D_E-1618] **Caption text is length-limited when loaded.**
   Where: engine/ui/caption_map.cpp; engine/ui/text_wrap.cpp
   What: wrapping cost grows with the square of a long word, every frame.
   Fix: cap caption length on load and stop wrapping past the line limit.
   Done when: an oversize entry is cut with a warning.
   Review ref: 25-8.
+  Fixed 2026-12-29: db099b88, 5cf55185.
   **Layman:** A wrongly huge caption entry would freeze the game while it shows.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — needs a broken project file; only slows.
   Lanes: ui, subtitles.
 
-- 📋 [3D_E-1619] **A missing translation key logs one warning in debug builds.**
+- ✅ [3D_E-1619] **A missing translation key logs one warning in debug builds.**
   Where: engine/localization/localization_service.cpp tr
   What: the promised warning is unreachable.
   Fix: warn once in tr when both tables miss.
   Done when: a test sees one warning for two lookups of a missing key.
   Review ref: 25-9.
+  Fixed 2026-12-29: 92310d2a, 00f28c81.
   **Layman:** A missing text shows as its internal name with nothing in the log.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — developer diagnostic.
   Lanes: localization.
 
-- 📋 [3D_E-1620] **Only grayscale glyph bitmaps are copied, row by row.**
+- ✅ [3D_E-1620] **Only grayscale glyph bitmaps are copied, row by row.**
   Where: engine/renderer/font.cpp glyph load
   What: a one-bit bitmap is smaller than assumed.
   Fix: load with FT_LOAD_NO_BITMAP or check pixel_mode and pitch.
   Done when: a font with a bitmap strike loads clean under ASan.
   Review ref: 25-10.
+  Fixed 2026-12-29: 782c51a1, d5a59d3b.
   **Layman:** Nothing with the shipped fonts.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — needs a replaced font file.
   Lanes: renderer, text.
 
-- 📋 [3D_E-1621] **Keyboard focus and scroll position survive a settings screen rebuild. Tab and arrows skip disabled controls. Moving focus closes an open dropdown list.**
+- ✅ [3D_E-1621] **Keyboard focus and scroll position survive a settings screen rebuild. Tab and arrows skip disabled controls. Moving focus closes an open dropdown list.**
   Part 1. Keyboard focus and scroll position survive a settings screen rebuild.
   Where: engine/systems/ui_system.cpp rebuildOpenScreens
   What: the rebuild clears focus and page position.
@@ -22625,13 +22781,14 @@ until every batch is done.
   Review ref: 24-2, 24-3, 24-11.
   Checked 2026-12-28 against the code: parts 2 and 3 are done
   (a9107491); left: a rebuild restores neither focus nor scroll.
+  Fixed 2026-12-29: 568dcdbc, d99478cc, 93376c7d, ed6ddade.
   **Layman:** Changing size or language by keyboard loses your place after one step. Keyboard focus disappears on greyed-out buttons such as Save. A list stays open over other controls after you move away by keyboard.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — keyboard users lose their place, Enter can drop edits.
   Lanes: ui, accessibility.
 
-- 📋 [3D_E-1622] **Open screens take the high-contrast palette at once. A language or size change keeps widgets a game added itself.**
+- ✅ [3D_E-1622] **Open screens take the high-contrast palette at once. A language or size change keeps widgets a game added itself.**
   Part 1. Open screens take the high-contrast palette at once.
   Where: engine/systems/ui_system.cpp
   What: screens are not marked stale on a contrast change.
@@ -22643,6 +22800,7 @@ until every batch is done.
   Fix: clear only when a builder exists and signal the rebuild.
   Done when: a hand-added element survives with root screen None.
   Review ref: 24-4, 24-12.
+  Fixed 2026-12-29: efcf018f.
   **Layman:** Turning on High contrast changes only part of the open menu. A game's own on-screen items would vanish after a language change.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22701,6 +22859,9 @@ until every batch is done.
   Fix: call updateMouseHit on mouse move and consult wantsCaptureInput.
   Done when: a click on a HUD button does not also act in the world.
   Review ref: 24-9.
+  2026-12-29: left for a design. In play the cursor is always captured
+  and clicks reach the UI only on menu screens, so first decide how a
+  game frees the cursor.
   **Layman:** Nothing visible with the shipped menus.
   Kind: feature.
   Source: review-code-2026-12-23.
@@ -22983,6 +23144,8 @@ until every batch is done.
   Fix: use safeNormalize at the fragment normal, or repair zero normals at load.
   Done when: a mesh with a zero normal draws finite pixels.
   Review ref: 30-8.
+  2026-12-29: the loader replaces zero and invalid normals (75533e4a).
+  The shader part is on the render lane, ready for the next upload.
   **Layman:** A badly made model can show broken black or flickering pixels.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23067,12 +23230,13 @@ until every batch is done.
   Priority: 3 — needs a bake or the Tabernacle demo first.
   Lanes: renderer, gi.
 
-- 📋 [3D_E-1653] **Greyscale images used as colour textures look grey.**
+- ✅ [3D_E-1653] **Greyscale images used as colour textures look grey.**
   Where: engine/renderer/texture.cpp loadFromFile and selectInternalFormat
   What: one-channel images are stored red-only and without sRGB decoding. Data-URI glTF images are already forced to RGBA.
   Fix: decode one-channel images as RGB when sRGB; swizzle R,R,R,1 when linear.
   Done when: a grey PNG samples equal R, G and B.
   Review ref: 28-3.
+  Fixed 2026-12-29: 05da4f12.
   **Layman:** A black-and-white picture used as a surface colour shows up red.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23156,7 +23320,7 @@ until every batch is done.
   Priority: 3 — only tarball users without a system OpenAL Soft.
   Lanes: build, ci.
 
-- 📋 [3D_E-1660] **The nightly full audit fails on anything that is not a known findings result. The CI exit code is the same whatever output format is chosen.**
+- ✅ [3D_E-1660] **The nightly full audit fails on anything that is not a known findings result. The CI exit code is the same whatever output format is chosen.**
   Part 1. The nightly full audit fails on anything that is not a known findings result.
   Where: .github/workflows/audit-full.yml; tools/audit/audit.py exit codes.
   What: Exit 1 means both HIGH findings and an infrastructure error.
@@ -23168,6 +23332,7 @@ until every batch is done.
   Fix: Compute the CI exit code regardless; honour or reject the other combinations.
   Done when: --ci --json with HIGH findings exits 1.
   Review ref: 37-6, 34-13.
+  Fixed 2026-12-29: 8d587e0a, ba1e61d0, 2dab4ada.
   **Layman:** A nightly audit that broke can show as passed with a warning. Asking for JSON in CI mode passes even with serious findings.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23451,7 +23616,7 @@ until every batch is done.
   Priority: 2 — loses a curated config in ordinary use.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1678] **Rules that look inside quoted text can match.**
+- ✅ [3D_E-1678] **Rules that look inside quoted text can match.**
   Where: tools/audit/lib/auto_config.py; tier2_patterns.py.
   What: Comment skipping also removes string contents.
   Fix: Add a comments-only option for rules needing literals.
@@ -23460,6 +23625,7 @@ until every batch is done.
   The two project rules that search inside strings (predictable_temp,
   command_injection in audit_config.yaml) must also use the new
   comments-only option. (2026-12-23 code review, checked 2026-12-24)
+  Fixed 2026-12-29: de45d73e.
   **Layman:** The hard-coded password check can never find anything.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23484,7 +23650,7 @@ until every batch is done.
   Priority: 3 — documented -t option.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1680] **Build errors and failing tests are named in the report. Every counted finding appears or is counted as omitted in the report.**
+- ✅ [3D_E-1680] **Build errors and failing tests are named in the report. Every counted finding appears or is counted as omitted in the report.**
   Part 1. Build errors and failing tests are named in the report.
   Where: tools/audit/lib/report.py _build_tier1_section.
   What: build and tests findings are not rendered.
@@ -23496,13 +23662,14 @@ until every batch is done.
   Fix: Add a compact table of the remaining findings.
   Done when: Each category appears.
   Review ref: 34-4, 34-5.
+  Fixed 2026-12-29: 7595360d.
   **Layman:** The report says a test failed but not which one. Some findings raise the totals but never appear in the report.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — HIGH findings are unreadable in the report.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1681] **The audit web API accepts only requests from the page it served. The report routes serve only report files inside the allowed folders.**
+- ✅ [3D_E-1681] **The audit web API accepts only requests from the page it served. The report routes serve only report files inside the allowed folders.**
   Part 1. The audit web API accepts only requests from the page it served.
   Where: tools/audit/web/app.py.
   What: the details are in the private review notes, docs/private/reviews/2026-12-23/security.md.
@@ -23512,25 +23679,27 @@ until every batch is done.
   What: the details are in the private review notes, docs/private/reviews/2026-12-23/security.md.
   Done when: Both routes refuse the same paths.
   Review ref: 34-6, 34-7.
+  Fixed 2026-12-29: 2c97cd02, 15dbd6ee, 6f4fbdd7.
   **Layman:** Other programs on the same computer can drive the audit web page. The report download route is less strict than its sibling.
   Kind: security.
   Source: review-code-2026-12-23.
   Priority: 3 — local developer tool while open.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1682] **Regenerating a config keeps the version it replaces.**
+- ✅ [3D_E-1682] **Regenerating a config keeps the version it replaces.**
   Where: tools/audit/lib/utils.py.
   What: Only the first backup is ever kept.
   Fix: Use a timestamped backup when content differs from the existing .bak.
   Done when: Both earlier versions exist after two runs.
   Review ref: 34-8.
+  Fixed 2026-12-29: 2ea92cb4.
   **Layman:** A second regeneration loses the hand-tuned settings file.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — needs two regenerations.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1683] **A generated config points at the project wherever it is saved. A missing source folder is reported and the run is marked incomplete. An empty section in the config keeps the defaults or gives a clear error.**
+- ✅ [3D_E-1683] **A generated config points at the project wherever it is saved. A missing source folder is reported and the run is marked incomplete. An empty section in the config keeps the defaults or gives a clear error.**
   Part 1. A generated config points at the project wherever it is saved.
   Where: tools/audit/lib/auto_config.py.
   What: Root ignores the output path.
@@ -23547,18 +23716,20 @@ until every batch is done.
   Fix: Keep the default for None and raise ConfigError for wrong types.
   Done when: static_analysis: alone loads.
   Review ref: 34-9, 34-10, 34-14.
+  Fixed 2026-12-29: eded3eb9.
   **Layman:** A settings file saved in another folder makes the audit scan that folder. A wrong folder name scans nothing and still looks clean. Commenting out every line of a section crashes the audit.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — happens after a web save under tools/audit.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1684] **Adding a suppression never merges with the previous line.**
+- ✅ [3D_E-1684] **Adding a suppression never merges with the previous line.**
   Where: tools/audit/lib/suppress.py and verified.py.
   What: No final-newline check.
   Fix: Write a newline first when missing.
   Done when: Append to an unterminated file keeps both keys.
   Review ref: 34-11.
+  Fixed 2026-12-29: dceed511.
   **Layman:** Adding a suppression can silently break two of them.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23599,18 +23770,19 @@ until every batch is done.
   Priority: 3 — one tier missing from every web run.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1687] **Reports never contain the value of a matched secret.**
+- ✅ [3D_E-1687] **Reports never contain the value of a matched secret.**
   Where: tools/audit/lib report, JSON, SARIF and web outputs.
   What: the details are in the private review notes, docs/private/reviews/2026-12-23/security.md.
   Done when: No output contains the matched value.
   Review ref: 34-20.
+  Fixed 2026-12-29: cfc42aa5, bf98a371, 5909b393, 9738aca0.
   **Layman:** A found password or key is copied into the report files.
   Kind: security.
   Source: review-code-2026-12-23.
   Priority: 3 — generated or preset configs only.
   Lanes: tools, audit.
 
-- 📋 [3D_E-1688] **A clang-tidy run that dies is reported as a gap, never as a clean result. Excluded folders are matched relative to the project root. Aborted and missing tests are named beside ordinary failures.**
+- ✅ [3D_E-1688] **A clang-tidy run that dies is reported as a gap, never as a clean result. Excluded folders are matched relative to the project root. Aborted and missing tests are named beside ordinary failures.**
   Part 1. A clang-tidy run that dies is reported as a gap, never as a clean result.
   Where: tools/audit/lib/tier1_clangtidy.py, _analyze loop.
   What: Exit codes other than -1 are not checked. A missing binary (rc -1) is already handled.
@@ -23627,6 +23799,7 @@ until every batch is done.
   Fix: Allow text before ***, add Not Run, compare with ctest’s failed count.
   Done when: A fixture with all three shapes yields three findings.
   Review ref: 35-1, 35-2, 35-27.
+  Fixed 2026-12-29: 60f00879.
   **Layman:** If the code analyser is killed or cannot start, the audit can report no problems. In a copy of the project under a build or .claude folder, the audit drops every compiler and analyser finding. A crashed or missing test is left out when another test failed normally.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24735,7 +24908,7 @@ until every batch is done.
   Priority: 4 — guards per-frame churn only.
   Lanes: tests, ui, notifications, editor.
 
-- 📋 [3D_E-1736] **Tests of 2D drawing order, turned cameras and late jumps use cases that can fail.**
+- ✅ [3D_E-1736] **Tests of 2D drawing order, turned cameras and late jumps use cases that can fail.**
   Part 1. The y-sort opt-out test uses an order that differs from y order.
   Where: tests/test_sprite_renderer.cpp SortByYIgnoredWhenFlagOff
   What: both orderings put id 10 first.
@@ -24757,6 +24930,7 @@ until every batch is done.
   Fix: leave ground, step past coyoteTimeSec, press jump, expect false.
   Done when: the test fails with that rule and passes without it.
   Review ref: F447, F448, F449, F450 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Fixed 2026-12-29: 7b2ee772.
   **Layman:** 2D objects could be drawn in the wrong order, or jumps misjudged, unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24938,25 +25112,27 @@ until every batch is done.
   Priority: 3 — Wording only; the texts work.
   Lanes: localization.
 
-- 📋 [3D_E-1748] **Saving a biome under a name that exists asks first.**
+- ✅ [3D_E-1748] **Saving a biome under a name that exists asks first.**
   Where: engine/editor/panels/environment_panel.cpp, the preset save;
   biome_preset.cpp mergeUserPresets.
   What: a preset of the same name is replaced without a question. Two
   entries of one name in the file are not reported.
   Fix: ask as Save As does; report a double name.
   Done when: saving over a preset asks, and cancel keeps the old one.
+  Fixed 2026-12-29: 97c21799.
   **Layman:** Saving a plant mix under a name you already used replaces the old one without asking.
   Kind: fix.
   Source: review-code-2026-12-24.
   Priority: 3 — loses a saved preset, but only one the user named again.
   Lanes: editor, environment.
 
-- 📋 [3D_E-1749] **A landscape whose height file is missing says so when the scene opens.**
+- ✅ [3D_E-1749] **A landscape whose height file is missing says so when the scene opens.**
   Where: engine/editor/scene_serializer.cpp, the terrain load.
   What: a heightmap key of the wrong type, or a missing file named the old
   way, opens flat ground without a warning.
   Fix: report both in the load dialog.
   Done when: a test for each finds the problem named.
+  Fixed 2026-12-29: 8d84d4be.
   **Layman:** If a scene's landscape file is gone, the ground opens flat and nothing tells you why.
   Kind: fix.
   Source: review-code-2026-12-24.
@@ -24975,12 +25151,15 @@ until every batch is done.
   Priority: 4 — a wording fault; undo brings everything back.
   Lanes: editor.
 
-- 📋 [3D_E-1751] **Baking acoustics marks the scene as unsaved.**
+- ✅ [3D_E-1751] **Baking acoustics marks the scene as unsaved.**
   Where: engine/systems/reverb_system.cpp, the bake result; audio_panel.cpp.
   What: the bake writes each probe's bakedIrPath, but nothing marks the
   scene as changed. Left out of 3D_E-1458, which covers hand edits.
   Fix: call CommandHistory::markUnsavedChange when a bake changes a path.
   Done when: a test bakes and finds the scene dirty.
+  Checked 2026-12-28: not a fault. A bake writes its result to the
+  scene's acoustics folder and changes nothing in the scene, so closing
+  the editor loses nothing.
   **Layman:** After baking room echo, closing the editor can lose the result without a warning.
   Kind: fix.
   Source: review-code-2026-12-24.
@@ -25063,11 +25242,12 @@ until every batch is done.
   Priority: 3 — within budget on the dev machine; the downloads use the older compiler.
   Lanes: animation, build.
 
-- 📋 [3D_E-1757] **A picture written as text inside a .gltf file never stops the whole model from loading.**
+- ✅ [3D_E-1757] **A picture written as text inside a .gltf file never stops the whole model from loading.**
   Where: engine/utils/gltf_loader.cpp; tinygltf reads data URI images itself.
   What: an empty data URI, or one of a type tinygltf does not know (WebP),
   fails the whole file. 3D_E-1600 covers only images tinygltf hands over.
   Done when: such a model loads with the default texture and one warning.
+  Fixed 2026-12-29: dd7e470f, 0347a507.
   **Layman:** A model with an empty or unusual built-in picture does not open at all.
   Kind: fix.
   Source: fix-3D_E-1600-2026-12-27.
@@ -25180,22 +25360,24 @@ until every batch is done.
   Priority: 3 — arches and doorways are the main use; press P works around it.
   Lanes: physics, scene.
 
-- 📋 [3D_E-1766] **The Sprite and Tilemap panels and the last Inspector sections record their edits.**
+- ✅ [3D_E-1766] **The Sprite and Tilemap panels and the last Inspector sections record their edits.**
   What: no undo step and no unsaved mark, found by reading on 2026-12-28:
   Sprite panel "Assign atlas" and "Use selected frame"; the whole Tilemap panel;
   the Inspector's IK and Animation State Machine sections and "Active Camera".
   Done when: a test makes each edit, sees the scene unsaved and undoes it.
+  Fixed 2026-12-29: ee66ee45.
   **Layman:** Some edits still cannot be undone and are lost on quit with no warning.
   Kind: fix.
   Source: undo-lane-2026-12-28.
   Priority: 3 — loses work silently, 2D scenes and a few sections only.
   Lanes: editor.
 
-- 📋 [3D_E-1767] **The fog sun glow is saved with the scene.**
+- ✅ [3D_E-1767] **The fog sun glow is saved with the scene.**
   Where: engine/editor/scene_fog_settings.cpp, FogSceneSettings.
   What: the sun inscatter switch and its colour, exponent and start distance are
   not in the scene file.
   Done when: a test saves and loads them, and an old scene keeps today's look.
+  Fixed 2026-12-29: 40272d06.
   **Layman:** The sun glow set in the Fog panel is gone when the scene is opened again.
   Kind: fix.
   Source: undo-lane-2026-12-28.
@@ -25226,12 +25408,13 @@ until every batch is done.
   Priority: 4 — an error line in every demo run; nothing visible is missing.
   Lanes: core.
 
-- 📋 [3D_E-1770] **The README key table lists walking, flying up and down, and the physics walker.**
+- ✅ [3D_E-1770] **The README key table lists walking, flying up and down, and the physics walker.**
   What: G (walk or fly), Space and left Shift (up and down) and P (physics
   walking mode) are missing from the README's key table.
   Done when: each is listed and was checked in the running program.
   Checked 2026-12-28 against the code: left: the P key is missing from
   the README.
+  Fixed 2026-12-29: 24233b1e.
   **Layman:** Some keys that move the player are not in the README.
   Kind: doc-fix.
   Source: demo-filming-2026-12-28.
@@ -25263,11 +25446,12 @@ until every batch is done.
   Priority: 3 — some languages cannot be picked with a mouse.
   Lanes: ui, accessibility.
 
-- 📋 [3D_E-1773] **Typed values stay inside their limits in every editor panel.**
+- ✅ [3D_E-1773] **Typed values stay inside their limits in every editor panel.**
   Where: navigation bake, most fog fields, slope and noise settings, and the
   inspector sections that 3D_E-1585 did not cover.
   Fix: ImGuiSliderFlags_AlwaysClamp, or a reason at the field.
   Done when: typing a value past each limit gives the limit.
+  Fixed 2026-12-29: fdc6adc5, 582cfc3a.
   **Layman:** Some boxes still accept a number outside their range.
   Kind: fix.
   Source: fixer-2026-12-28.
@@ -25337,25 +25521,27 @@ until every batch is done.
   Priority: 4 — no visible fault seen.
   Lanes: renderer.
 
-- 📋 [3D_E-1779] **A 2D game can have pits.**
+- ✅ [3D_E-1779] **A 2D game can have pits.**
   Where: the wide ground body the engine makes in every scene; see
   createSideScrollerTemplate.
   What: 2D bodies collide with it, so a gap in the drawn floor still holds the
   player up.
   Done when: a 2D body falls through a gap in the floor, and 3D scenes keep their
   ground.
+  Fixed 2026-12-29: e4dbbba6, c655f708.
   **Layman:** Nothing in a 2D game can fall below height 0, because an invisible floor is always there.
   Kind: fix.
   Source: fixer-2026-12-28.
   Priority: 3 — 2D games only; pits are basic to a platformer.
   Lanes: physics, 2d.
 
-- 📋 [3D_E-1780] **The move handles sit on the 2D object they move.**
+- ✅ [3D_E-1780] **The move handles sit on the 2D object they move.**
   Where: the editor viewport with a 2D camera in the scene.
   What: sprites are drawn with the 2D camera and the handles with the editor's 3D
   camera.
   Done when: with the player of the side-scroller template selected, the handles
   are drawn on it and dragging them moves it under the mouse.
+  Fixed 2026-12-29: ce278a46, 2654aa14, 227f6bdb.
   **Layman:** In the editor the move arrows appear away from the 2D object you picked.
   Kind: fix.
   Source: fixer-2026-12-28.
@@ -25374,11 +25560,12 @@ until every batch is done.
   Priority: 3 — 2D settings can be changed only by editing the scene file.
   Lanes: editor, 2d.
 
-- 📋 [3D_E-1782] **2D bodies follow the disabled state, collision masks and scale.**
+- ✅ [3D_E-1782] **2D bodies follow the disabled state, collision masks and scale.**
   Where: engine/systems/physics2d_system.cpp ensureBody, syncBodies.
   What: a body stays when its entity is inactive or its component disabled, the
   collision masks are not read, and the shape ignores the entity's scale.
   Done when: a test shows each one changing what the body touches.
+  Fixed 2026-12-29: e4dbbba6, 144ffc88, fa5a8412, 36f04e56.
   **Layman:** Turning a 2D object off, or resizing it, does not change what it bumps into.
   Kind: fix.
   Source: fixer-2026-12-28.
@@ -25395,12 +25582,13 @@ until every batch is done.
   Priority: 4 — new feature.
   Lanes: scene, 2d.
 
-- 📋 [3D_E-1784] **The 2D pass allocates nothing per frame, and the pivot comment is right.**
+- ✅ [3D_E-1784] **The 2D pass allocates nothing per frame, and the pivot comment is right.**
   Where: engine/systems/sprite_system.cpp render; engine/scene/sprite_component.h
   pivot.
   What: the draw lists are built anew each frame. The comment says the pivot
   counts from the top left; the code counts from the bottom left.
   Done when: the lists are reused and the comment matches the code.
+  Fixed 2026-12-29: 5de22cd1.
   **Layman:** Small tidying in the 2D drawing code.
   Kind: fix.
   Source: fixer-2026-12-28.
@@ -25461,7 +25649,7 @@ until every batch is done.
   Priority: 3 — the compiler warns; no script runs in the shipped engine yet.
   Lanes: scripting.
 
-- 📋 [3D_E-1788] **A script stops with its entity, and the script templates do what their comments say.**
+- ✅ [3D_E-1788] **A script stops with its entity, and the script templates do what their comments say.**
   Part 1. A script stops when its entity is destroyed.
   What: its waits go on; the design says they are cancelled.
   Part 2. Entity scope without an entity store says so.
@@ -25470,6 +25658,7 @@ until every batch is done.
   Where: engine/scripting/script_templates.cpp.
   What: Checkpoint promises a saved variable; Collectible promises score += 1 and
   sets the score to 1.
+  Fixed 2026-12-29: 4f2b266f, fb7f33f3, 2a2e8851, 4221fb6f.
   **Layman:** A script may go on running after its object is gone, and two example scripts do not match their description.
   Kind: fix.
   Source: fixer-2026-12-28.
@@ -28576,6 +28765,10 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   screen the picture is already 1920x1080 stretched, and render scale
   50% draws 960x540. The chosen resolution must drive this size, in the
   editor's play mode and in a started game alike.
+  2026-12-29: the spec is accepted:
+  docs/specs/3D_E-1807-resolution-and-upscaling.md. Slice 1 is better
+  enlarging (FSR 1). One question is with the user: on a screen above
+  1080p, should the default be fast (recommended) or sharpest?
   **Layman:** In the settings you pick the resolution you want on your screen, and whether Vestige may draw smaller and enlarge the picture, with which method and at which quality.
   Kind: feature.
   Source: user-request-2026-12-28.
