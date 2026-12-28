@@ -86,6 +86,8 @@ void GrassRenderer::buildField(const Terrain& terrain, const GrassConfig& cfg)
 
     // Candidate grid spacing from the target near-density (each candidate jittered in-cell).
     const float cellSpacing = 1.0f / std::sqrt(std::max(1.0f, cfg.bladesPerSqM));
+    // The jitter can put a chunk's blade this far outside the chunk's rectangle.
+    const float jitterReach = 0.5f * cellSpacing;
 
     // Clump-max reach for the AABB pad (§5.2a): height *= mix(1, GRASS_CLUMP_HEIGHT_MAX, strength),
     // and lean is raised by clumpBend·strength — so the drawn geometry exceeds the roots.
@@ -127,7 +129,9 @@ void GrassRenderer::buildField(const Terrain& terrain, const GrassConfig& cfg)
             std::vector<const GrassClearing*> nearbyClearings;
             for (const GrassClearing& clearing : cfg.clearings)
             {
-                if (grassClearingTouchesRect(clearing, {cxMin, czMin}, {cxMax, czMax}))
+                if (grassClearingTouchesRect(clearing,
+                                             {cxMin - jitterReach, czMin - jitterReach},
+                                             {cxMax + jitterReach, czMax + jitterReach}))
                 {
                     nearbyClearings.push_back(&clearing);
                 }
@@ -150,10 +154,14 @@ void GrassRenderer::buildField(const Terrain& terrain, const GrassConfig& cfg)
                     // Jitter the candidate within its cell (deterministic).
                     const float jx = grassU32ToUnit(grassHashU32(key ^ 0x00000011u));
                     const float jz = grassU32ToUnit(grassHashU32(key ^ 0x00000022u));
-                    float wx = gx + (jx - 0.5f) * cellSpacing;
-                    float wz = gz + (jz - 0.5f) * cellSpacing;
-                    wx = glm::clamp(wx, x0, x1);   // stay in the interior (OOB reads grass=1)
-                    wz = glm::clamp(wz, z0, z1);
+                    const float wx = gx + (jx - 0.5f) * cellSpacing;
+                    const float wz = gz + (jz - 0.5f) * cellSpacing;
+                    if (wx < x0 || wx > x1 || wz < z0 || wz > z1)
+                    {
+                        // Outside the field (OOB reads grass=1). Moving it onto
+                        // the edge instead would crowd that line.
+                        continue;
+                    }
 
                     if (grassInExclusionDisc(wx, wz, cfg.exclusionCenter, cfg.exclusionRadius))
                     {
@@ -215,9 +223,10 @@ void GrassRenderer::buildField(const Terrain& terrain, const GrassConfig& cfg)
             desc.count = static_cast<std::uint32_t>(chunkBlades.size());
             // Pad the AABB by the clump-max height + lean/bend reach (§5.2a): the drawn
             // tussocks are taller and lean past their roots, so an un-padded AABB would
-            // false-cull them at the frustum edge in G3.
-            desc.aabbMin = glm::vec3(cxMin - maxLeanReach, minY, czMin - maxLeanReach);
-            desc.aabbMax = glm::vec3(cxMax + maxLeanReach, maxY + maxBladeH, czMax + maxLeanReach);
+            // false-cull them at the frustum edge in G3. The roots' own jitter adds to it.
+            const float reach = maxLeanReach + jitterReach;
+            desc.aabbMin = glm::vec3(cxMin - reach, minY, czMin - reach);
+            desc.aabbMax = glm::vec3(cxMax + reach, maxY + maxBladeH, czMax + reach);
             m_chunks.push_back(desc);
 
             allBlades.insert(allBlades.end(), chunkBlades.begin(), chunkBlades.end());

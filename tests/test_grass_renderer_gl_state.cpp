@@ -7,7 +7,9 @@
 ///
 /// The blades draw opaque and two-sided, so the pass turns blending and
 /// back-face culling off. The passes after it must find the state they left.
+#include "environment/grass_blade.h"
 #include "environment/grass_config.h"
+#include "environment/grass_placement.h"
 #include "environment/terrain.h"
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
@@ -19,7 +21,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 using Vestige::Test::GLTestFixture;
@@ -140,7 +144,9 @@ TEST_F(GrassRendererGlState, RenderLeavesTheCallersDepthState)
 
 // 3D_E-1288 C-508: each chunk restarted its candidate grid at its own min edge
 // with an inclusive max edge, so every seam row was placed twice. On flat,
-// all-grass ground every candidate is kept, so the blade count is the lattice size.
+// all-grass ground every candidate is kept but those jittered off the field's
+// rim, so the count lies between the lattice without its rim and the whole of it.
+// Doubled seam rows would exceed that.
 TEST_F(GrassRendererGlState, ChunkSeamsPlaceEachLatticeRowOnce)
 {
     TerrainConfig terrainConfig;
@@ -165,8 +171,10 @@ TEST_F(GrassRendererGlState, ChunkSeamsPlaceEachLatticeRowOnce)
     ASSERT_GT(spanX, 2.0f * cfg.chunkSize) << "the field needs at least two seams per axis";
     const long long rowsX = static_cast<long long>(spanX / 0.25f) + 1;
     const long long rowsZ = static_cast<long long>(spanZ / 0.25f) + 1;
-    EXPECT_EQ(static_cast<long long>(grass.bladeCount()), rowsX * rowsZ)
+    EXPECT_LE(static_cast<long long>(grass.bladeCount()), rowsX * rowsZ)
         << "seam rows were placed more than once";
+    EXPECT_GE(static_cast<long long>(grass.bladeCount()), (rowsX - 2) * (rowsZ - 2))
+        << "blades inside the field are missing";
 
     grass.shutdown();
     terrain.shutdown();
@@ -216,4 +224,102 @@ TEST_F(GrassRendererGlState, GrassTowardTheSunFromTheCascadeStillCasts)
 
     grass.shutdown();
     terrain.shutdown();
+}
+
+// 3D_E-1379: a blade is jittered up to half a cell from its lattice point, so it
+// can stand outside its chunk's rectangle and past the field's rim.
+class GrassJitterReach : public GrassRendererGlState
+{
+protected:
+    static constexpr float SEAM_X = 21.0f;  // the first chunk ends here: 5 m margin + 16 m
+    Terrain m_terrain;
+    GrassRenderer m_grass;
+    GrassConfig m_config;
+
+    void SetUp() override
+    {
+        GrassRendererGlState::SetUp();
+        if (IsSkipped())
+        {
+            return;
+        }
+        TerrainConfig terrainConfig;
+        terrainConfig.width = 65;
+        terrainConfig.depth = 65;
+        terrainConfig.maxLodLevels = 3;
+        ASSERT_TRUE(m_terrain.initialize(terrainConfig));
+        ASSERT_TRUE(m_grass.init(assetDir()));
+        m_config.bladesPerSqM = 1.0f;   // a 1 m lattice: half a metre of jitter
+        m_config.chunkSize = 16.0f;
+        m_config.edgeMargin = 5.0f;
+        m_config.maxLean = 0.0f;        // the lean's own margin would hide the jitter's
+        m_config.minLean = 0.0f;
+    }
+
+    /// Draws what a box from x0 to x1 sees, over the first row of chunks only.
+    void renderSlab(float x0, float x1)
+    {
+        Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+        const glm::vec3 eye(0.5f * (x0 + x1), 20.0f, 12.0f);
+        const float half = 0.5f * (x1 - x0);
+        const glm::mat4 view = glm::lookAt(eye, eye - glm::vec3(0.0f, 1.0f, 0.0f),
+                                           glm::vec3(0.0f, 0.0f, 1.0f));
+        const glm::mat4 projection = glm::ortho(-half, half, -4.0f, 4.0f, 0.1f, 40.0f);
+        m_grass.render(projection * view, view, eye, 0.0f, nullptr, nullptr);
+    }
+
+    std::vector<GrassBlade> readBlades()
+    {
+        renderSlab(5.0f, 50.0f);
+        GLint buffer = 0;
+        glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, 0, &buffer);
+        std::vector<GrassBlade> blades(static_cast<size_t>(m_grass.bladeCount()));
+        glGetNamedBufferSubData(static_cast<GLuint>(buffer), 0,
+                                static_cast<GLsizeiptr>(blades.size() * sizeof(GrassBlade)),
+                                blades.data());
+        return blades;
+    }
+};
+
+TEST_F(GrassJitterReach, AClearingBesideASeamIsEmpty_1379)
+{
+    // Its edge stops just short of the second chunk, whose first row of blades
+    // is jittered up to half a metre back over the seam.
+    GrassClearing clearing;
+    clearing.radius = 1.0f;
+    clearing.a = {SEAM_X - 1.01f, 0.0f};
+    clearing.b = {SEAM_X - 1.01f, 64.0f};
+    m_config.clearings = {clearing};
+    m_grass.buildField(m_terrain, m_config);
+
+    int inside = 0;
+    for (const GrassBlade& blade : readBlades())
+    {
+        inside += grassClearingKeepChance(blade.rootPos.x, blade.rootPos.z, clearing) <= 0.0f;
+    }
+    EXPECT_EQ(inside, 0) << "blades stand in the clearing";
+}
+
+TEST_F(GrassJitterReach, AChunkIsDrawnWhereItsJitteredBladesStand_1379)
+{
+    m_grass.buildField(m_terrain, m_config);
+    renderSlab(SEAM_X - 0.4f, SEAM_X - 0.1f);
+    EXPECT_EQ(m_grass.drawnChunkCount(), 2u)
+        << "the second chunk's blades reach half a metre back over the seam";
+    renderSlab(SEAM_X - 3.0f, SEAM_X - 2.0f);
+    EXPECT_EQ(m_grass.drawnChunkCount(), 1u) << "the margin is wider than the jitter";
+}
+
+TEST_F(GrassJitterReach, NoBladesAreCrowdedOntoTheFieldEdge_1379)
+{
+    m_grass.buildField(m_terrain, m_config);
+    int onTheEdge = 0;
+    for (const GrassBlade& blade : readBlades())
+    {
+        const glm::vec3& p = blade.rootPos;
+        EXPECT_GE(std::min(p.x, p.z), 5.0f);
+        EXPECT_LE(std::max(p.x, p.z), 59.0f);
+        onTheEdge += p.x == 5.0f || p.x == 59.0f || p.z == 5.0f || p.z == 59.0f;
+    }
+    EXPECT_EQ(onTheEdge, 0);
 }
