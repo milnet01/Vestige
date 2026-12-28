@@ -839,6 +839,10 @@ TEST_F(SceneSerializerTest, FogSettingsRoundTripThroughTheSceneFile)
     fog.height.groundDensity = 0.07f;
     fog.height.heightFalloff = 0.9f;
     fog.height.maxOpacity = 0.8f;
+    fog.sunEnabled = true;
+    fog.sun.colour = glm::vec3(0.9f, 0.6f, 0.2f);
+    fog.sun.exponent = 9.0f;
+    fog.sun.startDistance = 21.0f;
     fog.volumetric.extinction = 0.02f;
     fog.volumetric.anisotropy = 0.45f;
     fog.volumetric.noise.enabled = true;
@@ -873,6 +877,10 @@ TEST_F(SceneSerializerTest, FogSettingsRoundTripThroughTheSceneFile)
     EXPECT_TRUE(back.heightEnabled);
     EXPECT_FLOAT_EQ(back.height.fogHeight, 7.5f);
     EXPECT_FLOAT_EQ(back.height.maxOpacity, 0.8f);
+    EXPECT_TRUE(back.sunEnabled);
+    EXPECT_EQ(back.sun.colour, glm::vec3(0.9f, 0.6f, 0.2f));
+    EXPECT_FLOAT_EQ(back.sun.exponent, 9.0f);
+    EXPECT_FLOAT_EQ(back.sun.startDistance, 21.0f);
     EXPECT_FLOAT_EQ(back.volumetric.extinction, 0.02f);
     EXPECT_FLOAT_EQ(back.volumetric.anisotropy, 0.45f);
     EXPECT_TRUE(back.volumetric.noise.enabled);
@@ -1169,4 +1177,17 @@ TEST_F(SceneSerializerResetGlTest, TerrainWithoutItsHeightsIsReported_1749)
         EXPECT_GE(Testing::countWarningsContaining(named), 1u) << named;
         EXPECT_TRUE(terrain.isInitialized());
     }
+}
+
+// 3D_E-1767: a scene from before the sun glow was saved opens without it, as
+// it did, also after a scene that has it.
+TEST_F(SceneSerializerTest, AFogBlockWithoutTheSunGlowLeavesItOff_1767)
+{
+    nlohmann::json saved = {{"fog", fogSettingsToJson(FogSceneSettings{})}};
+    ASSERT_EQ(saved["fog"].erase("sun"), 1u);
+    FogSceneSettings back;
+    back.sunEnabled = true;
+    EXPECT_EQ(fogSettingsFromJson(saved, back), 0);
+    EXPECT_FALSE(back.sunEnabled);
+    EXPECT_FLOAT_EQ(back.sun.exponent, SunInscatterParams{}.exponent);
 }

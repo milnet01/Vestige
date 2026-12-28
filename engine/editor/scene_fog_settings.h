@@ -3,7 +3,7 @@
 
 /// @file scene_fog_settings.h
 /// @brief 3D_E-1063 — the fog a scene file carries: distance and height fog,
-///        the volumetric medium, god rays and the placed mist volumes.
+///        the sun glow, the volumetric medium, god rays and the placed mist volumes.
 ///
 /// The renderer holds the live fog. A scene save captures it into a
 /// `FogSceneSettings`, writes it as the scene's `fog` block, and a load reads
@@ -30,6 +30,8 @@ struct FogSceneSettings
     FogParams           distance;
     bool                heightEnabled = false;
     HeightFogParams     height;
+    bool                sunEnabled = false;
+    SunInscatterParams  sun;
     VolumetricFogParams volumetric;
     GodRayParams        godRays;
     std::vector<FogVolume> volumes;

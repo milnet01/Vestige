@@ -152,6 +152,8 @@ void captureFogSettings(const Renderer& renderer, FogSceneSettings& out)
     out.distance      = renderer.getFogParams();
     out.heightEnabled = renderer.isHeightFogEnabled();
     out.height        = renderer.getHeightFogParams();
+    out.sunEnabled    = renderer.isSunInscatterEnabled();
+    out.sun           = renderer.getSunInscatterParams();
     out.volumetric    = renderer.getVolumetricFogParams();
     out.godRays       = renderer.getGodRayParams();
     out.volumes       = renderer.fogVolumes();
@@ -163,6 +165,8 @@ void applyFogSettings(const FogSceneSettings& settings, Renderer& renderer)
     renderer.setFogParams(settings.distance);
     renderer.setHeightFogEnabled(settings.heightEnabled);
     renderer.setHeightFogParams(settings.height);
+    renderer.setSunInscatterEnabled(settings.sunEnabled);
+    renderer.setSunInscatterParams(settings.sun);
     renderer.setVolumetricFogParams(settings.volumetric);
     renderer.setGodRayParams(settings.godRays);
     renderer.setFogVolumes(settings.volumes);
@@ -190,6 +194,12 @@ json fogSettingsToJson(const FogSceneSettings& s)
             {"ground_density", s.height.groundDensity},
             {"height_falloff", s.height.heightFalloff},
             {"max_opacity", s.height.maxOpacity},
+        }},
+        {"sun", {
+            {"enabled", s.sunEnabled},
+            {"colour", vec3ToJson(s.sun.colour)},
+            {"exponent", s.sun.exponent},
+            {"start_distance", s.sun.startDistance},
         }},
         {"volumetric", {
             {"scattering", vec3ToJson(s.volumetric.scattering)},
@@ -245,6 +255,16 @@ int fogSettingsFromJson(const json& sceneJson, FogSceneSettings& out)
         out.height.groundDensity  = std::max(0.0f, readFloat(h, "ground_density", out.height.groundDensity, dropped));
         out.height.heightFalloff  = std::max(0.0f, readFloat(h, "height_falloff", out.height.heightFalloff, dropped));
         out.height.maxOpacity     = std::clamp(readFloat(h, "max_opacity", out.height.maxOpacity, dropped), 0.0f, 1.0f);
+    }
+
+    // A scene saved before the sun glow was kept has no block: the glow is off.
+    if (f.contains("sun") && f["sun"].is_object())
+    {
+        const json& s = f["sun"];
+        out.sunEnabled        = readBool(s, "enabled", out.sunEnabled, dropped);
+        out.sun.colour        = readVec3(s, "colour", out.sun.colour, dropped);
+        out.sun.exponent      = std::max(0.0f, readFloat(s, "exponent", out.sun.exponent, dropped));
+        out.sun.startDistance = std::max(0.0f, readFloat(s, "start_distance", out.sun.startDistance, dropped));
     }
 
     if (f.contains("volumetric") && f["volumetric"].is_object())
