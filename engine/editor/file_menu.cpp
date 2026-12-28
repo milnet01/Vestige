@@ -128,39 +128,88 @@ void FileMenu::drawMenuItems(Scene* scene, Selection& selection)
 // Global keyboard shortcuts
 // ---------------------------------------------------------------------------
 
+namespace
+{
+/// The window's X asks for the same thing as Ctrl+Q.
+constexpr ImGuiKeyChord QUIT_SHORTCUT = ImGuiMod_Ctrl | ImGuiKey_Q;
+
+bool isTextBeingTyped()
+{
+    return ImGui::GetCurrentContext()
+        && ImGui::GetInputTextState(ImGui::GetActiveID()) != nullptr;
+}
+
+}  // namespace
+
+ImGuiKeyChord FileMenu::pressedShortcut()
+{
+    // Global routes: a focused panel that claims the same keys (the script
+    // editor's Ctrl+N/O/S) takes them instead, so they act on its document.
+    // Every route is claimed every frame, or its key does nothing in the next.
+    ImGuiKeyChord pressed = 0;
+    for (const ImGuiKeyChord chord : {ImGuiMod_Ctrl | ImGuiKey_N,
+                                      ImGuiMod_Ctrl | ImGuiKey_O,
+                                      ImGuiMod_Ctrl | ImGuiKey_S,
+                                      ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S,
+                                      QUIT_SHORTCUT})
+    {
+        if (ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal))
+        {
+            pressed = chord;
+        }
+    }
+    return pressed;
+}
+
+void FileMenu::runShortcut(ImGuiKeyChord chord, Scene* scene, Selection& selection)
+{
+    switch (chord)
+    {
+        case ImGuiMod_Ctrl | ImGuiKey_N:
+            handleUnsavedChanges(PendingAction::NEW_SCENE, scene, selection);
+            break;
+        case ImGuiMod_Ctrl | ImGuiKey_O:
+            handleUnsavedChanges(PendingAction::OPEN_SCENE, scene, selection);
+            break;
+        case ImGuiMod_Ctrl | ImGuiKey_S:
+            saveScene(scene);
+            break;
+        case ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S:
+            saveSceneAs(scene);
+            break;
+        case QUIT_SHORTCUT:
+            requestQuit();
+            break;
+        default:
+            break;
+    }
+}
+
 void FileMenu::processShortcuts(Scene* scene, Selection& selection)
 {
     // File shortcuts work globally in editor mode (even during text input).
     // Not while a modal is deciding, nor before the recovery offer is answered:
-    // New, Open and Save would pull the scene out from under it.
-    if (m_recoveryUnanswered || ImGui::GetTopMostPopupModal())
+    // New, Open and Save would pull the scene out from under it. One already
+    // waiting still runs: it was allowed when it was asked for.
+    if (!m_recoveryUnanswered && !ImGui::GetTopMostPopupModal())
+    {
+        const ImGuiKeyChord pressed = pressedShortcut();
+        if (m_waitingShortcut == 0)
+        {
+            m_waitingShortcut = pressed;
+        }
+    }
+    if (m_waitingShortcut == 0)
     {
         return;
     }
 
-    // Global routes: a focused panel that claims the same keys (the script
-    // editor's Ctrl+N/O/S) takes them instead, so they act on its document.
-    const ImGuiInputFlags global = ImGuiInputFlags_RouteGlobal;
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_N, global))
+    if (isTextBeingTyped())
     {
-        handleUnsavedChanges(PendingAction::NEW_SCENE, scene, selection);
+        ImGui::ClearActiveID();  // the field stores its value when drawn below
+        return;
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, global))
-    {
-        handleUnsavedChanges(PendingAction::OPEN_SCENE, scene, selection);
-    }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, global))
-    {
-        saveScene(scene);
-    }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, global))
-    {
-        saveSceneAs(scene);
-    }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Q, global))
-    {
-        handleUnsavedChanges(PendingAction::QUIT, scene, selection);
-    }
+    runShortcut(std::exchange(m_waitingShortcut, 0), scene, selection);
 }
 
 // ---------------------------------------------------------------------------
@@ -289,6 +338,13 @@ void FileMenu::requestQuit()
     // Avoid re-triggering if already handling a pending action
     if (m_pendingAction != PendingAction::NONE)
     {
+        return;
+    }
+
+    if (isTextBeingTyped())
+    {
+        // What is being typed may be the only unsaved change.
+        m_waitingShortcut = QUIT_SHORTCUT;
         return;
     }
 

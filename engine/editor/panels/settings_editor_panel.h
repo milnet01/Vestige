@@ -23,7 +23,6 @@
 
 #include <array>
 #include <filesystem>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -57,16 +56,6 @@ const char* saveStatusMessage(SaveStatus status);
 /// @brief Labels of the quality-preset combo, one per QualityPreset in enum
 ///        order, so a new preset appears without a second list to edit.
 std::vector<const char*> qualityPresetComboLabels();
-
-/// @brief An integer field whose typed value applies when the field is left
-///        (Enter, Tab or a click elsewhere), not per keystroke: typing 1920
-///        would otherwise set the window to 1, 19 and 192 first (3D_E-1111).
-///        The step buttons apply at once.
-/// @param current The saved value, shown while nothing is being typed.
-/// @param typed   Holds the value being typed between frames.
-/// @return The value to apply this frame, if any.
-std::optional<int> deferredInputInt(const char* label, int current,
-                                    std::optional<int>& typed, int step, int stepFast);
 
 class SettingsEditorPanel
 {
@@ -167,8 +156,6 @@ private:
     SlotIndex               m_captureSlot  = SlotIndex::Primary;
     /// Gamepad buttons seen last frame while capturing a gamepad slot.
     GamepadButtons          m_gamepadButtonsBefore{};
-    std::optional<int>      m_typedWidth;   ///< Width being typed (3D_E-1111).
-    std::optional<int>      m_typedHeight;
     bool                    m_gamepadSeen  = false;  ///< first frame not yet polled
     bool                    m_keyboardSeen = false;  ///< first capture frame not yet passed
     /// Why the last Apply failed to save; empty when it did not fail.

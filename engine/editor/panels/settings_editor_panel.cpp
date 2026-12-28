@@ -244,13 +244,17 @@ void SettingsEditorPanel::drawDisplayTab()
     ImGui::Separator();
 
     // Resolution — width and height as free integers.
-    if (const auto w = deferredInputInt("Width", p.display.windowWidth, m_typedWidth, 16, 64))
+    // A typed number arrives when the field is left (ImGui's default), or typing
+    // 1920 would set the window to 1, 19 and 192 first (3D_E-1111).
+    int width = p.display.windowWidth;
+    if (ImGui::InputInt("Width", &width, 16, 64))
     {
-        m_editor->mutate([w = *w](Settings& s) { s.display.windowWidth = w; });
+        m_editor->mutate([width](Settings& s) { s.display.windowWidth = width; });
     }
-    if (const auto h = deferredInputInt("Height", p.display.windowHeight, m_typedHeight, 16, 64))
+    int height = p.display.windowHeight;
+    if (ImGui::InputInt("Height", &height, 16, 64))
     {
-        m_editor->mutate([h = *h](Settings& s) { s.display.windowHeight = h; });
+        m_editor->mutate([height](Settings& s) { s.display.windowHeight = height; });
     }
 
     bool fullscreen = p.display.fullscreen;
@@ -1174,33 +1178,6 @@ std::vector<const char*> qualityPresetComboLabels()
         labels.push_back(qualityPresetLabel(static_cast<QualityPreset>(i)));
     }
     return labels;
-}
-
-std::optional<int> deferredInputInt(const char* label, int current,
-                                    std::optional<int>& typed, int step, int stepFast)
-{
-    int value = typed.value_or(current);
-    const bool changed = ImGui::InputInt(label, &value, step, stepFast);
-    // InputInt is a group; it is active while its text field or a button is
-    // held, and only the text field takes text input.
-    const bool typing = ImGui::IsItemActive() && ImGui::GetIO().WantTextInput;
-    if (changed && typing)
-    {
-        typed = value;
-        return std::nullopt;
-    }
-    if (changed)
-    {
-        typed.reset();
-        return value;
-    }
-    if (typed && !ImGui::IsItemActive())
-    {
-        const int finished = *typed;
-        typed.reset();
-        return finished;
-    }
-    return std::nullopt;
 }
 
 int firstNewlyPressedGamepadButton(const GamepadButtons& before,

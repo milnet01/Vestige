@@ -12,6 +12,7 @@
 #include "core/world_clock.h"
 #include "editor/file_menu.h"
 #include "editor/imgui_key_filter.h"
+#include "editor/panels/inspector_panel.h"
 #include "editor/panels/template_dialog.h"
 #include "editor/panels/update_dialog.h"
 #include "editor/prefab_system.h"
@@ -37,6 +38,7 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
 #include "dialog_driver.h"
+#include "imgui_panel_helpers.h"
 #include "posix_env_shim.h"  // portable setenv/unsetenv (MSVC)
 #include "test_helpers.h"
 
@@ -287,6 +289,115 @@ TEST(RecoveryOffer, AnotherDialogWaitsInsteadOfReplacingIt_1456)
         EXPECT_TRUE(offerOpen) << "frame " << i;
     }
     EXPECT_TRUE(editing.menu.hasLoadProblemToShow()) << "it is still waiting its turn";
+}
+
+// ---------------------------------------------------------------------------
+// 3D_E-1242: a number still being typed is part of the scene
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// A saved scene whose one entity is on show in the inspector, with 7 typed
+/// over its X position (3) and the field not left.
+struct TypingAPosition
+{
+    TypingAPosition()
+        : driver([this]()
+          {
+              // The editor's order: shortcuts, then panels, then dialogs.
+              editing.menu.processShortcuts(&editing.scene, editing.selection);
+              ImGui::SetNextWindowSize(ImVec2(500.0f, 900.0f));
+              ImGui::Begin("inspector");
+              inspector.draw(&editing.scene, editing.selection);
+              ImGui::End();
+              editing.menu.drawDialogs(&editing.scene, editing.selection);
+              const ImGuiWindow* modal = ImGui::GetTopMostPopupModal();
+              openDialog = modal ? modal->Name : "";
+          })
+    {
+        inspector.setCommandHistory(&editing.history);
+        entity = editing.scene.createEntity("Pillar");
+        entity->transform.position.x = 3.0f;
+        editing.selection.select(entity->getId());
+        editing.menu.saveSceneTo(&editing.scene, editing.selection, file);
+        typeOverX();
+    }
+
+    void typeOverX()
+    {
+        driver.frames(2);
+        const ImGuiID row = Vestige::Test::PanelDriver::idIn("inspector", "Position");
+        ASSERT_TRUE(driver.find(ImHashStr("##X", 0, row)).has_value());
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddKeyEvent(ImGuiMod_Ctrl, true);  // Ctrl+click turns the field into a text box
+        io.AddMouseButtonEvent(0, true);
+        driver.frames();
+        io.AddMouseButtonEvent(0, false);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        driver.frames(30);
+        io.AddInputCharactersUTF8("7");
+        driver.frames(2);
+        ASSERT_TRUE(io.WantTextInput);
+        ASSERT_FALSE(editing.menu.isDirty()) << "the number is not stored yet";
+    }
+
+    void pressCtrlAnd(ImGuiKey key)
+    {
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+        driver.press(key);
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+        driver.frames(3);
+    }
+
+    const ScopedConfig config;
+    const fs::path file = config.root / "garden.scene";
+    Editing editing;
+    InspectorPanel inspector;
+    Entity* entity = nullptr;
+    std::string openDialog;
+    Vestige::Test::PanelDriver driver;
+};
+
+}  // namespace
+
+TEST(TypedNumber, CtrlSSavesIt_1242)
+{
+    TypingAPosition typing;
+    typing.pressCtrlAnd(ImGuiKey_S);
+
+    EXPECT_FLOAT_EQ(typing.entity->transform.position.x, 7.0f);
+    EXPECT_FALSE(typing.editing.menu.isDirty());
+    Scene saved("Saved");
+    ResourceManager resources;
+    ASSERT_TRUE(SceneSerializer::loadScene(saved, typing.file, resources).success);
+    ASSERT_NE(saved.findEntity("Pillar"), nullptr);
+    EXPECT_FLOAT_EQ(saved.findEntity("Pillar")->transform.position.x, 7.0f)
+        << "the file lacks the typed number";
+}
+
+TEST(TypedNumber, ClosingTheWindowAsksToSaveIt_1242)
+{
+    TypingAPosition typing;
+    typing.editing.menu.requestQuit();  // between frames, as Engine::run() does
+    typing.driver.frames(4);
+
+    EXPECT_FALSE(typing.editing.menu.shouldQuit()) << "it quit without asking";
+    EXPECT_EQ(typing.openDialog, "Unsaved Changes");
+    EXPECT_FLOAT_EQ(typing.entity->transform.position.x, 7.0f);
+}
+
+TEST(TypedNumber, NewOpenAndQuitAskToSaveIt_1242)
+{
+    for (const ImGuiKey key : {ImGuiKey_N, ImGuiKey_O, ImGuiKey_Q})
+    {
+        SCOPED_TRACE(ImGui::GetKeyName(key));
+        TypingAPosition typing;
+        typing.pressCtrlAnd(key);
+        EXPECT_EQ(typing.openDialog, "Unsaved Changes");
+        EXPECT_NE(typing.editing.scene.findEntity("Pillar"), nullptr);
+        EXPECT_FALSE(typing.editing.menu.shouldQuit());
+    }
 }
 
 // ---------------------------------------------------------------------------

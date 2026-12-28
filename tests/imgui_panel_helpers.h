@@ -35,7 +35,8 @@ public:
         io.ConfigInputTrickleEventQueue = false;
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;  // as in the editor
         io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-        io.Fonts->AddFontDefault();
+        // By name: AddFontDefault() picks by the text size, which tests change.
+        io.Fonts->AddFontDefaultBitmap();
     }
     ~PanelDriver() { ImGui::DestroyContext(); }
     PanelDriver(const PanelDriver&) = delete;

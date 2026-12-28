@@ -121,6 +121,9 @@ public:
 
     /// @brief Processes global keyboard shortcuts (Ctrl+N/O/S/Shift+S/Q).
     /// Call once per frame in EDIT mode, before panel-specific shortcuts.
+    /// Pressed while text is being typed, a shortcut ends the typing and runs
+    /// in the next frame: a field stores its value when it is next drawn, and
+    /// the scene must hold it by then.
     /// @param scene Active scene.
     /// @param selection Selection to clear on new/open.
     void processShortcuts(Scene* scene, Selection& selection);
@@ -133,6 +136,7 @@ public:
 
     /// @brief Requests a quit (from window close button or Ctrl+Q).
     /// Shows the unsaved changes modal if dirty; otherwise sets shouldQuit.
+    /// While text is being typed, processShortcuts() asks once it is stored.
     void requestQuit();
 
     /// @brief Returns true if the application should quit.
@@ -278,6 +282,9 @@ private:
         RUN_CALLBACK  // not CALLBACK: windows.h defines that as a macro
     };
 
+    /// The file shortcut pressed this frame, or 0.
+    static ImGuiKeyChord pressedShortcut();
+    void runShortcut(ImGuiKeyChord chord, Scene* scene, Selection& selection);
     void openScene();
     void openRecentScene(Scene* scene, Selection& selection);
     void saveSceneAs(Scene* scene);
@@ -332,6 +339,7 @@ private:
     std::filesystem::path m_currentScenePath;
     std::filesystem::path m_pendingRecentPath;
     bool m_shouldQuit = false;
+    ImGuiKeyChord m_waitingShortcut = 0;  ///< Runs once no text is being typed; 0 = none.
 
     // File browser dialogs
     ImGui::FileBrowser m_openBrowser;

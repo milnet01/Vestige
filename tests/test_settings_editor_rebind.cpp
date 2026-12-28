@@ -56,6 +56,34 @@ TEST(SettingsEditorTypedLimits, OcclusionRays_1585)
     EXPECT_EQ(editor.pending().audio.occlusionRayCount, kMaxOcclusionRayCount);
 }
 
+// Typing 1920 must not set the window to 1, 19 and 192 on the way.
+TEST(SettingsEditorPanel, TypedWidthAppliesOnlyWhenTheFieldIsLeft_1111)
+{
+    Settings settings;
+    settings.display.windowWidth = 1280;
+    SettingsEditor editor{settings, {}};
+    SettingsEditorPanel panel;
+    panel.initialize(&editor, nullptr, std::filesystem::path("unused-settings.json"));
+    panel.open();
+    Vestige::Test::PanelDriver driver([&]() { panel.draw(); }, ImVec2(800.0f, 700.0f));
+    driver.frames(2);
+    ASSERT_TRUE(driver.click(childWindow("##settings_content")->GetID("Width")));
+
+    ImGuiIO& io = ImGui::GetIO();
+    ASSERT_TRUE(io.WantTextInput) << "the width field did not take the keyboard";
+    io.AddKeyEvent(ImGuiMod_Ctrl, true);
+    driver.press(ImGuiKey_A);
+    io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    for (const char digit : std::string("1920"))
+    {
+        io.AddInputCharacter(static_cast<unsigned int>(digit));
+        driver.frames();
+        EXPECT_EQ(editor.pending().display.windowWidth, 1280) << "applied while typing";
+    }
+    driver.press(ImGuiKey_Enter);
+    EXPECT_EQ(editor.pending().display.windowWidth, 1920);
+}
+
 TEST(SettingsEditorRebind, ClickingABindingCapturesTheNextButton_1591)
 {
     InputActionMap map;
