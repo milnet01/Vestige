@@ -39,7 +39,8 @@ std::string ResourceManager::validatePath(const std::string& filePath) const
         std::filesystem::path(filePath), m_sandboxRoots);
     if (canon.empty())
     {
-        Logger::warning("ResourceManager: path rejected (escapes sandbox): " + filePath);
+        Logger::warning("ResourceManager: path rejected (" + PathSandbox::refusalReason(filePath)
+                        + "): " + filePath);
     }
     return canon;
 }

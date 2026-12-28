@@ -39,11 +39,22 @@
 namespace Vestige::PathSandbox
 {
 
-/// @brief Returns false if @a path is absolute, rooted, drive-prefixed, holds
-///        a `..` part or a part Windows takes for a device ("NUL", "com1.wav",
-///        "aux/a.png"): opening one can wait for ever. Backslashes count as separators on every platform.
+/// @brief Returns false if @a path is absolute, rooted, drive-prefixed or holds
+///        a `..` part. Backslashes count as separators on every platform.
 ///        An empty path returns true: it means "no asset".
+///        For a path read from a file, which is saved again: a name only
+///        Windows refuses passes, so that a scene keeps it.
 bool isSafeRelativeAsset(const std::string& path);
+
+/// @brief Whether a part of @a path is a name Windows takes for a device
+///        ("NUL", "com1.wav", "aux/a.png"). Opening one there can wait for
+///        ever, so on Windows, and only there, the functions below refuse it.
+bool namesWindowsDevice(const std::string& path);
+
+/// @brief Why a function below refused @a path, for a log line: that Windows
+///        reserves the name, where that is it, or else @a otherwise.
+std::string refusalReason(const std::string& path,
+                          const std::string& otherwise = "escapes sandbox");
 
 /// @brief Resolves @a uri against @a base and ensures the result stays
 ///        inside @a base after canonicalisation.

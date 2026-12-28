@@ -55,7 +55,8 @@ CubeData CubeLoader::load(const std::string& filePath)
             std::filesystem::path(filePath), roots);
         if (canon.empty())
         {
-            Logger::warning("CubeLoader: path rejected (escapes sandbox): " + filePath);
+            Logger::warning("CubeLoader: path rejected (" + PathSandbox::refusalReason(filePath)
+                            + "): " + filePath);
             return result;
         }
     }

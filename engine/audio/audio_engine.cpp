@@ -507,7 +507,8 @@ std::string AudioEngine::validatePath(const std::string& filePath) const
     auto canon = PathSandbox::validateInsideRoots(resolved, m_sandboxRoots);
     if (canon.empty())
     {
-        Logger::warning("[AudioEngine] path rejected (escapes sandbox): " + filePath);
+        Logger::warning("[AudioEngine] path rejected (" + PathSandbox::refusalReason(filePath)
+                        + "): " + filePath);
     }
     return canon;
 }

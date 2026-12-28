@@ -56,12 +56,13 @@ TEST(PathSandboxAsset, RefusesRootedAndTraversingPathsOnEveryPlatform)
     }
 }
 
-TEST(PathSandboxAsset, RefusesWindowsDeviceNamesOnEveryPlatform)
+TEST(PathSandboxAsset, NamesWindowsTakesForDevicesAreKnownAndKept)
 {
     for (const char* path : {"NUL", "con", "COM1.wav", "lpt9.tar.gz", "textures/Aux.png",
                              "prn/a.png", "a\\nul .txt", "conin$", "nul:x"})
     {
-        EXPECT_FALSE(isSafeRelativeAsset(path)) << path;
+        EXPECT_TRUE(namesWindowsDevice(path)) << path;
+        EXPECT_TRUE(isSafeRelativeAsset(path)) << path << " would be lost from a scene";
     }
 }
 
@@ -72,7 +73,26 @@ TEST(PathSandboxAsset, AcceptsPlainAssetPaths)
                              "auxiliary/nulls.wav", "lpt.png"})
     {
         EXPECT_TRUE(isSafeRelativeAsset(path)) << path;
+        EXPECT_FALSE(namesWindowsDevice(path)) << path;
     }
+}
+
+// Windows alone would open a device; elsewhere it is a file like any other.
+TEST_F(PathSandboxTest, ADeviceNameIsRefusedOnlyWhereItOpensADevice)
+{
+    const fs::path folder = m_root / "assets";
+    const std::string file = (folder / "aux.wav").string();
+#ifdef _WIN32
+    EXPECT_EQ(validateInsideRoots(file, {folder}), "");
+    EXPECT_EQ(resolveUriIntoBase(folder, "aux.wav"), "");
+    EXPECT_EQ(validateDirectlyInFolder(file, folder), "");
+    EXPECT_NE(refusalReason(file).find("Windows reserves the name"), std::string::npos);
+#else
+    EXPECT_NE(validateInsideRoots(file, {folder}), "");
+    EXPECT_NE(resolveUriIntoBase(folder, "aux.wav"), "");
+    EXPECT_NE(validateDirectlyInFolder(file, folder), "");
+    EXPECT_EQ(refusalReason(file), "escapes sandbox");
+#endif
 }
 
 TEST_F(PathSandboxTest, ResolveUriIntoBaseAcceptsFileInsideBase_D1)

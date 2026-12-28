@@ -755,6 +755,29 @@ TEST_F(SceneSerializerTest, EveryReplacedValueIsNamedAndCounted_1089)
     }
 }
 
+// Windows cannot open these names, but a scene from Linux may hold them.
+TEST_F(SceneSerializerTest, NamesWindowsReservesAreKeptThroughLoadAndSave)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+    nlohmann::json entity = {{"name", "Named"}};
+    entity["components"]["AudioSource"]["clipPath"] = "sounds/aux.wav";
+    entity["components"]["LipSync"]["trackPath"] = "con/words.json";
+    j["entities"] = nlohmann::json::array({entity});
+    const fs::path path = writeJson(m_testDir / "names.scene", j);
+    Scene scene;
+    ResourceManager resources;
+    const SceneSerializerResult loaded = SceneSerializer::loadScene(scene, path, resources);
+    ASSERT_TRUE(loaded.success) << loaded.errorMessage;
+    EXPECT_EQ(loaded.warningCount, 0);
+
+    const fs::path again = m_testDir / "again.scene";
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, again, resources).success);
+    const std::string saved = nlohmann::json::parse(std::ifstream(again)).dump();
+    EXPECT_NE(saved.find("sounds/aux.wav"), std::string::npos) << saved;
+    EXPECT_NE(saved.find("con/words.json"), std::string::npos) << saved;
+}
+
 TEST_F(SceneSerializerTest, ReadMetadataWithWrongTypesFallsBack_1096)
 {
     nlohmann::json j;

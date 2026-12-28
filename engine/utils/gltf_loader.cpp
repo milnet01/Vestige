@@ -45,7 +45,9 @@ static std::string resolveUri(const std::string& gltfDir, const std::string& uri
         std::filesystem::path(gltfDir), uri);
     if (resolved.empty())
     {
-        Logger::warning("glTF: URI escapes asset directory or cannot be resolved: " + uri);
+        Logger::warning("glTF: URI "
+            + PathSandbox::refusalReason(uri, "escapes asset directory or cannot be resolved")
+            + ": " + uri);
     }
     return resolved;
 }

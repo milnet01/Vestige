@@ -165,7 +165,7 @@ bool LipSyncPlayer::loadTrack(const std::string& trackPath)
         std::filesystem::path(trackPath), roots);
     if (safePath.empty())
     {
-        Logger::error("LipSyncPlayer: path rejected (escapes sandbox): "
+        Logger::error("LipSyncPlayer: path rejected (" + PathSandbox::refusalReason(trackPath) + "): "
             + Logger::fileNameForLog(trackPath));
         return false;
     }

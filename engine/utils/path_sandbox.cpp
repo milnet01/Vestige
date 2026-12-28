@@ -97,7 +97,7 @@ bool isTooBroadLinkTarget(const fs::path& target, const fs::path& canonRoot)
 
 /// @brief Whether Windows takes the path part @a part for a device. It does so
 ///        in any folder, in any case, and whatever follows a dot or a colon.
-bool isWindowsDeviceName(const std::string& part)
+bool isDevicePart(const std::string& part)
 {
     std::string stem = part.substr(0, part.find_first_of(".:"));
     while (!stem.empty() && stem.back() == ' ')
@@ -117,6 +117,16 @@ bool isWindowsDeviceName(const std::string& part)
         || port == "\xC2\xB9" || port == "\xC2\xB2" || port == "\xC2\xB3";
 }
 
+/// @brief Whether opening @a path on this system would open a device.
+bool opensDeviceHere([[maybe_unused]] const std::string& path)
+{
+#ifdef _WIN32
+    return namesWindowsDevice(path);
+#else
+    return false;
+#endif
+}
+
 }  // namespace
 
 bool isSafeRelativeAsset(const std::string& path)
@@ -128,10 +138,29 @@ bool isSafeRelativeAsset(const std::string& path)
     std::replace(normalised.begin(), normalised.end(), '\\', '/');
     for (const auto& part : fs::path(normalised))
     {
-        if (part == ".." || isWindowsDeviceName(part.string()))
+        if (part == "..")
             return false;
     }
     return true;
+}
+
+bool namesWindowsDevice(const std::string& path)
+{
+    std::string normalised = path;
+    std::replace(normalised.begin(), normalised.end(), '\\', '/');
+    for (const auto& part : fs::path(normalised))
+    {
+        if (isDevicePart(part.string()))
+            return true;
+    }
+    return false;
+}
+
+std::string refusalReason(const std::string& path, const std::string& otherwise)
+{
+    return opensDeviceHere(path)
+        ? "Windows reserves the name for a device; rename the file or folder"
+        : otherwise;
 }
 
 std::string resolveUriIntoBase(const fs::path& base, const std::string& uri)
@@ -142,7 +171,7 @@ std::string resolveUriIntoBase(const fs::path& base, const std::string& uri)
     // Reject absolute / rooted URIs cross-platform before joining (see
     // isAbsoluteOrRooted) — otherwise "/etc/passwd" escapes the sandbox on
     // Windows, where it is treated as a relative sub-path rather than absolute.
-    if (isAbsoluteOrRooted(uri))
+    if (isAbsoluteOrRooted(uri) || opensDeviceHere(uri))
         return {};
 
     fs::path resolved = base / uri;
@@ -163,6 +192,8 @@ std::string resolveUriIntoBase(const fs::path& base, const std::string& uri)
 std::string validateInsideRoots(const fs::path& absPath,
                                 const std::vector<fs::path>& roots)
 {
+    if (opensDeviceHere(absPath.string()))
+        return {};
     std::error_code ec;
     auto canon = fs::weakly_canonical(absPath, ec);
     if (ec)
@@ -186,7 +217,7 @@ std::string validateInsideRoots(const fs::path& absPath,
 
 std::string validateDirectlyInFolder(const fs::path& file, const fs::path& folder)
 {
-    if (folder.empty())
+    if (folder.empty() || opensDeviceHere(file.string()))
         return {};
     std::error_code ec;
     const fs::path named = fs::absolute(folder, ec);
