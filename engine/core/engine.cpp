@@ -2731,10 +2731,12 @@ bool Engine::run()
             if (!m_renderData.particleEmitters.empty())
             {
                 const glm::mat4& viewProj = m_renderer->getSceneViewProjection();
-                GLuint depthTex = m_renderer->getResolvedDepthTexture();
                 int particleW = m_renderer->getRenderWidth();
                 int particleH = m_renderer->getRenderHeight();
                 m_profiler.getGpuTimer().beginPass("Particles");
+                // This frame's depth: last frame's would fade smoke along the
+                // outlines the camera saw then.
+                const GLuint depthTex = m_renderer->resolveSceneDepth();
                 m_particleRenderer->render(m_renderData.particleEmitters, *m_camera, viewProj,
                                           depthTex, particleW, particleH,
                                           depthTerms(m_renderer->getSceneProjection()));

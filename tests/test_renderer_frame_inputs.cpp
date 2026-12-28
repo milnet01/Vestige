@@ -77,6 +77,15 @@ int intUniform(const char* name)
     return value;
 }
 
+/// The depth in the middle of a kRes x kRes depth texture; 0 is the far plane.
+float centreDepth(GLuint texture)
+{
+    std::vector<float> depth(static_cast<size_t>(kRes) * kRes, -1.0f);
+    glGetTextureImage(texture, 0, GL_DEPTH_COMPONENT, GL_FLOAT,
+                      static_cast<GLsizei>(depth.size() * sizeof(float)), depth.data());
+    return depth[static_cast<size_t>(kRes / 2) * kRes + kRes / 2];
+}
+
 /// While alive, counts sky draws (the only 36-vertex array draw of a scene)
 /// and how many of them ran with the clip distance enabled.
 class ScopedSkyDrawWatch
@@ -241,4 +250,28 @@ TEST_F(RendererFrameInputsTest, ASceneWithoutASunGetsNoSunlitHaze_1640)
     EXPECT_EQ(vec3Uniform("u_sunRadiance"), glm::vec3(0.0f));
     EXPECT_EQ(vec3Uniform("u_ambient"), glm::vec3(0.0f));
     EXPECT_EQ(intUniform("u_sunInscatterEnabled"), 0);
+}
+
+TEST_F(RendererFrameInputsTest, SoftParticlesReadThisFramesDepthAfterACameraJump_1613)
+{
+    for (const AntiAliasMode mode : {AntiAliasMode::TAA, AntiAliasMode::MSAA_4X})
+    {
+        SCOPED_TRACE(static_cast<int>(mode));
+        m_renderer->setAntiAliasMode(mode);
+        const Camera facingAway(m_camera.getPosition(), 90.0f, 0.0f);
+        drawFrame(facingAway);
+        ASSERT_EQ(centreDepth(m_renderer->getResolvedDepthTexture()), 0.0f)
+            << "the first view must see only sky";
+
+        drawMainPass(m_camera);
+        GLint sceneTarget = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &sceneTarget);
+        EXPECT_GT(centreDepth(m_renderer->resolveSceneDepth()), 0.0f)
+            << "the cube in view is missing: this is the last view's depth";
+
+        GLint after = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &after);
+        EXPECT_EQ(after, sceneTarget) << "particles draw into the scene target";
+        m_renderer->endFrame(1.0f / 60.0f);
+    }
 }

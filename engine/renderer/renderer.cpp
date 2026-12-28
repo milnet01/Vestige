@@ -925,17 +925,7 @@ void Renderer::endFrame(float deltaTime)
     }
 
     // 2. Resolve depth → sampleable depth texture for SSAO and TAA motion vectors
-    GLuint depthSourceFbo = usesNonMsaaFbo ? m_taaSceneFbo->getId()
-                                            : (m_msaaFbo ? m_msaaFbo->getId() : 0);
-    if (m_resolveDepthFbo && depthSourceFbo != 0)
-    {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, depthSourceFbo);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_resolveDepthFbo->getId());
-        glBlitFramebuffer(0, 0, m_windowWidth, m_windowHeight,
-                          0, 0, m_windowWidth, m_windowHeight,
-                          GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    }
+    copySceneDepth();
 
     // Invalidate the source FBO after BOTH resolves — tells the driver the
     // multisampled data is no longer needed, avoiding writeback to VRAM.
@@ -2917,6 +2907,32 @@ GLuint Renderer::getResolvedColorTexture() const
     return m_resolveFbo ? m_resolveFbo->getColorAttachmentId() : 0;
 }
 
+void Renderer::copySceneDepth()
+{
+    const bool usesNonMsaaFbo = m_taaSceneFbo
+        && ((m_antiAliasMode == AntiAliasMode::TAA && m_taa)
+            || (m_antiAliasMode == AntiAliasMode::SMAA && m_smaa));
+    const GLuint source = usesNonMsaaFbo ? m_taaSceneFbo->getId()
+                                         : (m_msaaFbo ? m_msaaFbo->getId() : 0);
+    if (!m_resolveDepthFbo || source == 0)
+    {
+        return;
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_resolveDepthFbo->getId());
+    glBlitFramebuffer(0, 0, m_windowWidth, m_windowHeight,
+                      0, 0, m_windowWidth, m_windowHeight,
+                      GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+GLuint Renderer::resolveSceneDepth()
+{
+    copySceneDepth();
+    rebindSceneFbo();
+    return getResolvedDepthTexture();
+}
+
 void Renderer::resolveSceneForWater()
 {
     bool isTAA = (m_antiAliasMode == AntiAliasMode::TAA && m_taa && m_taaSceneFbo);
@@ -2938,18 +2954,7 @@ void Renderer::resolveSceneForWater()
         m_msaaFbo->resolve(*m_resolveFbo);
     }
 
-    // Resolve depth: scene FBO → resolve depth FBO
-    GLuint depthSourceFbo = usesNonMsaaFbo ? m_taaSceneFbo->getId()
-                                            : (m_msaaFbo ? m_msaaFbo->getId() : 0);
-    if (m_resolveDepthFbo && depthSourceFbo != 0)
-    {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, depthSourceFbo);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_resolveDepthFbo->getId());
-        glBlitFramebuffer(0, 0, m_windowWidth, m_windowHeight,
-                          0, 0, m_windowWidth, m_windowHeight,
-                          GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    }
+    copySceneDepth();
 
     // Rebind the scene FBO so rendering can continue (water surface, particles)
     rebindSceneFbo();

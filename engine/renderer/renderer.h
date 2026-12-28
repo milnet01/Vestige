@@ -650,6 +650,12 @@ public:
     /// The resolve FBOs are overwritten again in endFrame() — safe to use mid-frame.
     void resolveSceneForWater();
 
+    /// @brief Copies the depth drawn so far this frame to a sampleable texture,
+    ///        for a pass that draws into the scene target and reads its depth.
+    ///        The scene target is bound again after.
+    /// @return The texture getResolvedDepthTexture() names, or 0.
+    GLuint resolveSceneDepth();
+
     /// @brief Gets the resolved scene color texture ID (from last resolveSceneForWater call).
     /// @return OpenGL texture ID, or 0 if not available.
     GLuint getResolvedColorTexture() const;
@@ -707,6 +713,9 @@ private:
     SubscriptionId m_sceneUnloadedSub = 0;
 
     void uploadLightUniforms(const Camera& camera);
+    /// @brief Copies the scene target's depth to m_resolveDepthFbo. Leaves
+    ///        framebuffer 0 bound.
+    void copySceneDepth();
     /// @brief Binds what screen_quad.frag.glsl's scene-effects stage reads:
     ///        SSAO, contact shadows, fog and the underwater tint.
     void uploadSceneEffects(bool volumetricActive);
