@@ -642,6 +642,25 @@ TEST(AudioMusicPlayerDevice, LayerWithNoSourceWaitsThenStartsWhenOneFrees)
     }
 }
 
+// A track loaded and started while there is no device plays once there is one.
+TEST(AudioMusicPlayerDevice, MusicLoadedWithNoDevicePlaysOnceItReturns)
+{
+    AudioEngine engine;
+    AudioMusicPlayer player{engine};
+    ASSERT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
+    player.playLayer(MusicLayer::Ambient);
+    player.update(0.05f);
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+
+    player.update(0.05f);
+    EXPECT_EQ(player.getActiveLayerCount(), 1u);
+    EXPECT_LT(player.getLayerFreeBufferCount(MusicLayer::Ambient), kBuffersPerLayer)
+        << "nothing was queued on the returned device";
+}
+
 // Stopping a layer and starting it again without a reload plays audio: the
 // stop hands every buffer back and counts the dropped audio as played.
 TEST(AudioMusicPlayerDevice, StopThenPlayAgainQueuesAudio)

@@ -940,7 +940,9 @@ public:
     ///        unavailable. Under `Notify` it then fires the device-change
     ///        listener with `AudioDeviceChange::Lost`. The device
     ///        stays open, so `reopenToDefaultDevice`, or a later default-device
-    ///        change under `Auto`, brings audio back. Main thread only.
+    ///        change under `Auto`, brings audio back. Under `Auto` the poll
+    ///        also tries again by itself, at growing intervals, since a
+    ///        replugged device need not raise a change. Main thread only.
     /// @return true iff the device was reopened.
     bool onDeviceDisconnected();
 
@@ -951,6 +953,14 @@ public:
     void setDeviceConnectedQuery(DeviceConnectedQuery query)
     {
         m_deviceConnectedQuery = std::move(query);
+    }
+
+    /// @brief Sets the wait before `Auto` first tries again to reopen a lost
+    ///        device; each failure doubles it. Applies from the next loss.
+    ///        Tests shorten it.
+    void setFirstReopenRetryDelay(std::chrono::milliseconds delay)
+    {
+        m_firstReopenRetryDelay = delay;
     }
 
     /// @brief Queries the driver's current HRTF state.
@@ -1151,6 +1161,18 @@ private:
     DeviceConnectedQuery m_deviceConnectedQuery;  ///< Test override of the ALC_CONNECTED read.
     DeviceReopenCall     m_deviceReopenCall;      ///< Test override of the reopen call.
     std::atomic<bool>    m_deviceChangePending{false};  ///< set by event thread, cleared by poll.
+
+    bool  m_deviceLost = false;  ///< The open device was lost and is not back.
+    std::chrono::milliseconds m_firstReopenRetryDelay{2000};
+    std::chrono::milliseconds m_reopenRetryDelay{0};  ///< The wait now running.
+    std::chrono::steady_clock::time_point m_nextReopenRetry{};
+
+    /// @brief Whether `Auto` should try a lost device again now.
+    bool reopenRetryIsDue() const;
+
+    /// @brief Tries to reopen a lost device; on failure schedules the next try.
+    /// @return true iff the device was reopened.
+    bool retryLostDevice();
 
     bool  m_noDeviceFound = false;  ///< See noDeviceFound().
     void* m_alcGetInteger64vSOFT = nullptr;  ///< ALC_SOFT_device_clock; may be null.

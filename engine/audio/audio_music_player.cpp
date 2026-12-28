@@ -151,22 +151,38 @@ bool AudioMusicPlayer::loadLayer(MusicLayer layer, const std::string& clipPath)
 
     slot.gain = MusicLayerState{};
 
-    // Allocate the AL buffer ring (only with a live device; headless
-    // tests run without one and never queue to AL). freeBuffers is
-    // seeded with every owned buffer so the refill loop has somewhere
-    // to decode into.
+    // With no device now, startOnNewSource makes the AL buffers once one is
+    // there. freeBuffers is seeded all the same, so the refill loop decodes.
     slot.buffers.fill(0);
-    slot.freeBuffers.clear();
+    slot.freeBuffers.assign(slot.buffers.begin(), slot.buffers.end());
     if (m_engine.isAvailable())
     {
-        alGenBuffers(static_cast<ALsizei>(kBuffersPerLayer),
-                     slot.buffers.data());
-    }
-    for (unsigned int buffer : slot.buffers)
-    {
-        slot.freeBuffers.push_back(buffer);
+        makeBuffers(slot);
     }
 
+    return true;
+}
+
+bool AudioMusicPlayer::makeBuffers(StreamingLayer& slot)
+{
+    if (slot.buffers[0] != 0)
+    {
+        return true;
+    }
+    alGetError();  // clear an earlier, unrelated error so the check below is this call's
+    alGenBuffers(static_cast<ALsizei>(kBuffersPerLayer), slot.buffers.data());
+    if (alGetError() != AL_NO_ERROR)
+    {
+        slot.buffers.fill(0);
+        if (!m_warnedNoBuffers)
+        {
+            Logger::warning("[AudioMusicPlayer] OpenAL gave no buffers for music clip "
+                            + slot.clipPath + "; trying again");
+            m_warnedNoBuffers = true;
+        }
+        return false;
+    }
+    slot.freeBuffers.assign(slot.buffers.begin(), slot.buffers.end());
     return true;
 }
 
@@ -200,7 +216,17 @@ bool AudioMusicPlayer::startOnNewSource(StreamingLayer& slot)
         slot.sourceRetrySeconds = kSourceRetrySeconds;
         return false;
     }
+    if (!makeBuffers(slot))
+    {
+        m_engine.releaseSource(slot.source);
+        slot.source = 0;
+        slot.sourceRetrySeconds = kSourceRetrySeconds;
+        return false;
+    }
     resetMusicSourceState(slot.source, slot.channels);
+    // Nothing is queued on a new source, so audio decoded while there was no
+    // device counts as played; else the planner sees a full keep-ahead.
+    slot.stream.totalFramesConsumed = slot.stream.totalFramesDecoded;
 
     // Prime the ring to the planner's keep-ahead target before play so
     // the source never starts underran.

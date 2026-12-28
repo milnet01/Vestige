@@ -20,6 +20,7 @@
 #include <AL/al.h>
 #include <AL/alc.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -363,6 +364,26 @@ TEST(AudioEngineFailures, LostDeviceUnderAutoReopensOntoTheDefault)
         GTEST_SKIP() << "no OpenAL device could be opened";
     }
     EXPECT_TRUE(engine.onDeviceDisconnected());
+    EXPECT_TRUE(engine.isAvailable());
+}
+
+TEST(AudioEngineFailures, AutoTriesALostDeviceAgainWithNoDeviceEvent)
+{
+    AudioEngine engine;
+    engine.setDeviceHotSwapMode(DeviceHotSwapMode::Auto);
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    bool plugged = false;
+    engine.setFirstReopenRetryDelay(std::chrono::milliseconds(0));
+    engine.setDeviceConnectedQuery([&plugged] { return plugged; });
+    engine.setDeviceReopenCall([&plugged](const char*) { return plugged; });
+    EXPECT_FALSE(engine.pollAndHandleDeviceChange());
+    ASSERT_FALSE(engine.isAvailable());
+
+    plugged = true;
+    EXPECT_TRUE(engine.pollAndHandleDeviceChange()) << "the replugged device was never tried";
     EXPECT_TRUE(engine.isAvailable());
 }
 

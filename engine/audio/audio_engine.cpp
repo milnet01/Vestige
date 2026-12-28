@@ -367,6 +367,8 @@ void AudioEngine::shutdown()
         return;
     }
 
+    m_deviceLost = false;
+
     // Stop and delete all sources
     for (size_t i = 0; i < m_sourcePool.size(); ++i)
     {
@@ -1773,6 +1775,10 @@ bool AudioEngine::pollAndHandleDeviceChange()
         }
         sampleDeviceClock();
     }
+    else if (reopenRetryIsDue())
+    {
+        return retryLostDevice();
+    }
 
     // Idle fast path: a single relaxed-acquire exchange per frame. The
     // exchange also clears the flag so a change is handled exactly once.
@@ -1810,12 +1816,36 @@ bool AudioEngine::onDeviceDisconnected()
     }
     Logger::error("[AudioEngine] Audio device disconnected — audio unavailable");
     m_available = false;
+    m_deviceLost = true;
+    m_reopenRetryDelay = m_firstReopenRetryDelay;
+    m_nextReopenRetry = std::chrono::steady_clock::now() + m_reopenRetryDelay;
     // The device stays open, so the UI can offer to reopen onto the default,
     // as for a default-device change.
     if (action == DeviceSwapAction::Notify && m_deviceChangeListener)
     {
         m_deviceChangeListener(AudioDeviceChange::Lost);
     }
+    return false;
+}
+
+bool AudioEngine::reopenRetryIsDue() const
+{
+    return m_deviceLost && !m_available
+        && decideDeviceSwapAction(m_deviceHotSwapMode) == DeviceSwapAction::Swap
+        && std::chrono::steady_clock::now() >= m_nextReopenRetry;
+}
+
+bool AudioEngine::retryLostDevice()
+{
+    if (reopenToDefaultDevice())
+    {
+        return true;
+    }
+    // Trying to open a device costs time on this thread, so a machine left
+    // with none is asked less and less often.
+    constexpr std::chrono::milliseconds LONGEST_RETRY_DELAY(30000);
+    m_reopenRetryDelay = std::min(m_reopenRetryDelay * 2, LONGEST_RETRY_DELAY);
+    m_nextReopenRetry = std::chrono::steady_clock::now() + m_reopenRetryDelay;
     return false;
 }
 
@@ -1855,7 +1885,6 @@ bool AudioEngine::reopenToDefaultDevice()
         if (reopen(m_device, DRIVER_DEFAULT, nullptr) == ALC_TRUE)
         {
             swapped = true;
-            m_available = true;  // a lost device is back
             Logger::info("[AudioEngine] Reopened audio on the default device");
         }
         else
@@ -1863,6 +1892,12 @@ bool AudioEngine::reopenToDefaultDevice()
             Logger::warning(
                 "[AudioEngine] alcReopenDeviceSOFT failed — device unchanged");
         }
+    }
+
+    if (swapped && m_device != nullptr)
+    {
+        m_available = true;  // a lost device is back
+        m_deviceLost = false;
     }
 
     // Re-evaluate HRTF after the change so `Auto` re-detects headphones and

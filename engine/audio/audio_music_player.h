@@ -84,9 +84,9 @@ struct StreamingLayer
     /// on stopLayer / clearAllLayers.
     unsigned int     source = 0;
 
-    /// Full set of AL buffers owned by this layer. Allocated at
-    /// loadLayer() time, deleted at unloadLayer(). Population is
-    /// stable for the layer's lifetime; `freeBuffers` tracks which
+    /// Full set of AL buffers owned by this layer, all 0 until made: at
+    /// loadLayer() time, or with no device then, when it first gets a
+    /// source. Deleted at unloadLayer(); `freeBuffers` tracks which
     /// of these are currently NOT queued on the source.
     std::array<unsigned int, kBuffersPerLayer> buffers{};
 
@@ -262,8 +262,14 @@ private:
 
     /// Takes a pool source for an active layer, clears the state its last
     /// owner left, primes the ring and starts playback. Returns false, and
-    /// schedules a retry, when the pool has no source to give.
+    /// schedules a retry, when the pool has no source or OpenAL no buffers
+    /// to give.
     bool startOnNewSource(StreamingLayer& slot);
+
+    /// Makes the layer's AL buffers if it has none (its track was loaded
+    /// while there was no device). Needs a live device; false when OpenAL
+    /// refuses.
+    bool makeBuffers(StreamingLayer& slot);
 
     AudioEngine& m_engine;
     std::array<StreamingLayer, MusicLayerCount> m_layers;
@@ -271,6 +277,7 @@ private:
     bool m_warnedUnderrun = false;        ///< One-shot underrun warning latch.
     bool m_warnedCorruptDecode = false;   ///< One-shot corrupt-input latch.
     bool m_warnedQueueError = false;      ///< One-shot upload/queue-error latch.
+    bool m_warnedNoBuffers = false;       ///< One-shot no-AL-buffers latch.
 };
 
 } // namespace Vestige
