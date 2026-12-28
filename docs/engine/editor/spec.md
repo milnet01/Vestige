@@ -337,9 +337,11 @@ Panel and tool surfaces follow a uniform template — most expose `initialize / 
 
 **Discarded work:**
 
-1. "Don't Save", and Create in New from Template over unsaved work, first write the scene to `autosave-discarded.scene` beside the autosave, over the last such copy. It has its own file for each running editor, as the autosave has.
-2. File > Open Last Discarded Work loads it as an unsaved scene without a file, named "(discarded copy)", so Save asks for a name and the user's own file is never written.
-3. The next successful save removes the copy.
+1. Every way to throw the scene's work away goes through `FileMenu::giveUpWork()`: New, a loaded file, a template, the first-run wizard, quitting, and the restart into an update. It first writes unsaved work to `<slot>-discarded.scene` beside the autosave, or `-discarded-2` and so on while that name is taken.
+2. If the scene is then really replaced, the older copies of this slot are removed. If it is not (the file does not load, say), the new copy is removed and the older one stays. A cancelled Open writes none.
+3. If the copy cannot be written, "Work Not Kept" gives the reason and asks before anything is lost, with Cancel marked.
+4. File > Open Last Discarded Work loads the newest copy among this editor's slot and the slots no running editor holds. It opens as an unsaved scene without a file, named "(discarded copy)", so Save asks for a name and the user's own file is never written.
+5. Saving that opened copy removes its file. Saving any other scene does not.
 
 ## 6. CPU / GPU placement
 

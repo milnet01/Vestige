@@ -157,7 +157,7 @@ void UpdateDialog::beginUpdate()
     m_installer = Update::installerFor(m_kind, Update::currentInstallContext());
     if (!m_installer)
     {
-        onInstallDone("this copy of Vestige cannot update itself in place");
+        onInstallDone("this copy of Vestige cannot update itself in place", nullptr);
         return;
     }
     m_stage = Stage::Downloading;
@@ -192,10 +192,10 @@ void UpdateDialog::beginUpdate()
         }
         if (post)
         {
-            post([this, alive, error]() {
+            post([this, alive, error, installer]() {
                 if (alive->load())
                 {
-                    onInstallDone(error);
+                    onInstallDone(error, installer);
                 }
             });
         }
@@ -219,7 +219,7 @@ void UpdateDialog::unindentNotesLine(int indent)
     }
 }
 
-void UpdateDialog::onInstallDone(const std::string& error)
+void UpdateDialog::onInstallDone(const std::string& error, Update::IInstaller* installer)
 {
     m_installedBeforeFailure = false;
     if (!error.empty())
@@ -229,9 +229,24 @@ void UpdateDialog::onInstallDone(const std::string& error)
         m_openPopup = true;
         return;
     }
+    // Edits made since Don't Save go with this program, so they are copied first.
+    m_stage = Stage::Confirming;
+    const auto restart = [this, installer]() { return restartInto(*installer); };
+    if (m_hooks.giveUpWork)
+    {
+        m_hooks.giveUpWork(restart);
+    }
+    else
+    {
+        restart();
+    }
+}
+
+bool UpdateDialog::restartInto(Update::IInstaller& installer)
+{
     // In place: start the new version. AppImage: execv does not return on
     // success. Windows: the helper waits for us to exit.
-    const std::string relaunchError = m_installer->relaunch();
+    const std::string relaunchError = installer.relaunch();
     if (!relaunchError.empty())
     {
         // apply() already put the new version in place; only the restart failed.
@@ -239,12 +254,13 @@ void UpdateDialog::onInstallDone(const std::string& error)
         m_message = relaunchError;
         m_stage = Stage::Failed;
         m_openPopup = true;
-        return;
+        return false;
     }
     if (m_hooks.requestExit)
     {
         m_hooks.requestExit();
     }
+    return true;
 }
 
 // ---------------------------------------------------------------- drawing
@@ -275,7 +291,14 @@ void UpdateDialog::draw()
             }
             break;
         case Stage::Downloading: drawProgress(); break;
-        case Stage::Confirming:  break;
+        case Stage::Confirming:
+            // The progress box would keep the File menu's question waiting.
+            if (ImGui::BeginPopupModal(kProgressTitle))
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            break;
         case Stage::Failed:      drawFailed(); break;
         case Stage::Idle:        break;
     }

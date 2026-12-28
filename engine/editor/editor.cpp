@@ -1383,15 +1383,19 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
             // menu over edited work, it asks to save first, as File > New
             // does (3D_E-1108). Afterwards the old undo entries no longer
             // apply; the sticky "unsaved change" makes quitting prompt.
-            const auto replaceScene = [this](std::function<void()> build)
+            const auto replaceScene = [this, scene](std::function<void()> build)
             {
-                m_fileMenu.runAfterUnsavedCheck([this, build = std::move(build)]()
+                m_fileMenu.runAfterUnsavedCheck([this, scene, build = std::move(build)]()
                 {
-                    m_fileMenu.clearSceneIdentity();
-                    build();
-                    m_commandHistory.clear();
-                    m_commandHistory.markUnsavedChange();
-                    m_selection.clearSelection();
+                    m_fileMenu.giveUpWork(scene, [this, build]()
+                    {
+                        m_fileMenu.clearSceneIdentity();
+                        build();
+                        m_commandHistory.clear();
+                        m_commandHistory.markUnsavedChange();
+                        m_selection.clearSelection();
+                        return true;
+                    });
                 });
             };
             ResourceManager* resources = m_resourceManager;

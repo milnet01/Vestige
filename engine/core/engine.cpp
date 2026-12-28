@@ -900,6 +900,14 @@ bool Engine::initialize(const EngineConfig& config)
             hooks.afterUnsavedCheck = [this](std::function<void()> action) {
                 m_editor->getFileMenu().runAfterUnsavedCheck(std::move(action));
             };
+            hooks.giveUpWork = [this](std::function<bool()> restart) {
+                if (m_editor->getMode() == EditorMode::PLAY)
+                {
+                    toggleEditorMode();  // Play draws no question
+                }
+                m_editor->getFileMenu().giveUpWork(m_sceneManager->getActiveScene(),
+                                                   std::move(restart));
+            };
             hooks.requestExit = [this]() { m_editor->getFileMenu().quitForUpdate(); };
             hooks.openUrl = [](const std::string& url) { Update::openInBrowser(url); };
             m_editor->getUpdateDialog().initialize(

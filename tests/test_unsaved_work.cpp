@@ -49,10 +49,12 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <stdexcept>
@@ -1463,6 +1465,41 @@ TEST_P(FileDialogs, TemplateWarningLeavesCancelOnTheWindow_1795)
 namespace
 {
 
+/// What each kept copy holds.
+std::vector<std::string> keptCopies(const ScopedConfig& config)
+{
+    std::vector<std::string> copies;
+    for (const auto& entry : fs::directory_iterator(config.autoSave().parent_path()))
+    {
+        const std::string name = entry.path().filename().string();
+        if (name.find("-discarded") != std::string::npos && entry.path().extension() == ".scene")
+        {
+            copies.push_back(readText(entry.path()));
+        }
+    }
+    return copies;
+}
+
+bool isKept(const ScopedConfig& config, const std::string& entity)
+{
+    const std::vector<std::string> copies = keptCopies(config);
+    return std::any_of(copies.begin(), copies.end(), [&entity](const std::string& copy)
+                       { return copy.find('"' + entity + '"') != std::string::npos; });
+}
+
+/// Draws the File menu, open, and its boxes.
+Vestige::Test::DialogDriver fileMenuDriver(Editing& editing)
+{
+    return Vestige::Test::DialogDriver(1.0f, [&editing]()
+    {
+        ImGui::SetNextWindowSize(ImVec2(400.0f, 400.0f));
+        ImGui::Begin("File menu");
+        editing.menu.drawMenuItems(&editing.scene, editing.selection);
+        ImGui::End();
+        editing.menu.drawDialogs(&editing.scene, editing.selection);
+    });
+}
+
 /// The user's garden.scene, opened, changed, and given up on the way out.
 fs::path discardGarden(const ScopedConfig& config, const char* added)
 {
@@ -1508,7 +1545,7 @@ TEST(DiscardedWork, OpensAgainWithoutTouchingTheUsersFile)
     EXPECT_EQ(readText(garden), saved);
 }
 
-TEST(DiscardedWork, OnlyASaveRemovesIt)
+TEST(DiscardedWork, OnlySavingTheOpenedCopyRemovesIt)
 {
     const ScopedConfig config;
     const fs::path garden = discardGarden(config, "Pond");
@@ -1516,12 +1553,175 @@ TEST(DiscardedWork, OnlyASaveRemovesIt)
     editing.menu.newScene(&editing.scene, editing.selection);
     EXPECT_TRUE(editing.menu.hasDiscardedWork()) << "after New";
     editing.menu.openSceneFile(&editing.scene, editing.selection, garden);
-    EXPECT_TRUE(editing.menu.hasDiscardedWork()) << "after Open";
     editing.menu.performAutoSave(editing.scene);
-    editing.menu.requestQuit();
-    EXPECT_TRUE(editing.menu.hasDiscardedWork()) << "after a quit with nothing unsaved";
     editing.menu.saveScene(&editing.scene);
-    EXPECT_FALSE(editing.menu.hasDiscardedWork()) << "after Save";
+    EXPECT_TRUE(isKept(config, "Pond")) << "after saving another scene";
+    editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "other");
+    EXPECT_TRUE(isKept(config, "Pond")) << "after saving another scene under a new name";
+
+    editing.menu.openDiscardedWork(&editing.scene, editing.selection);
+    editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "pond");
+    EXPECT_FALSE(isKept(config, "Pond")) << "it is saved now";
+    editing.menu.requestQuit();
+    EXPECT_TRUE(editing.menu.shouldQuit());
+}
+
+// A copy that was opened, changed and given up again is replaced by the newer.
+TEST(DiscardedWork, NewerDiscardedWorkReplacesIt)
+{
+    const ScopedConfig config;
+    discardGarden(config, "Pond");
+    Editing editing;
+    editing.menu.openDiscardedWork(&editing.scene, editing.selection);
+    editing.scene.createEntity("Bench");
+    editing.menu.markDirty();
+    editing.menu.requestQuit();
+    editing.menu.discardUnsavedChanges(&editing.scene, editing.selection);
+    ASSERT_TRUE(editing.menu.shouldQuit());
+    EXPECT_EQ(keptCopies(config).size(), 1u);
+    EXPECT_TRUE(isKept(config, "Pond"));
+    EXPECT_TRUE(isKept(config, "Bench"));
+}
+
+// Don't Save only allows the scene to be replaced. When it is not, nothing was
+// given up, and the older copy must still be there.
+TEST(DiscardedWork, StaysWhenTheSceneIsNotReplacedAfterAll)
+{
+    const ScopedConfig config;
+    discardGarden(config, "Pond");
+    const std::vector<std::string> before = keptCopies(config);
+    ASSERT_EQ(before.size(), 1u);
+    const fs::path damaged = config.root / "damaged.scene";
+    writeText(damaged, "no scene");
+    const fs::path gone = config.root / "gone.scene";
+    writeScene(gone, "Gone");
+
+    Editing editing;
+    editing.menu.openSceneFile(&editing.scene, editing.selection, gone);  // now a recent one
+    fs::remove(gone);
+    editing.scene.createEntity("Bench");
+    editing.menu.markDirty();
+    auto driver = fileMenuDriver(editing);
+
+    driver.click("File menu", "Open Scene...");
+    driver.click("Unsaved Changes", "Don't Save");
+    driver.frames(2);
+    const ImGuiWindow* browser = ImGui::GetTopMostPopupModal();
+    ASSERT_NE(browser, nullptr);
+    driver.click(browser->Name, "cancel");
+    EXPECT_EQ(keptCopies(config), before) << "after a cancelled Open";
+
+    editing.menu.openSceneFile(&editing.scene, editing.selection, damaged);
+    EXPECT_EQ(keptCopies(config), before) << "after a file that does not load";
+    driver.click("Scene Problem", "OK");
+
+    driver.click("File menu", "Recent Scenes");
+    driver.click("###Menu_00", "gone.scene");
+    driver.click("Unsaved Changes", "Don't Save");
+    EXPECT_EQ(keptCopies(config), before) << "after a recent file that is gone";
+    EXPECT_NE(editing.scene.findEntity("Bench"), nullptr);
+    EXPECT_TRUE(editing.menu.isDirty());
+}
+
+// A full disk, or no autosave slot: the user hears of it before the work goes.
+TEST(DiscardedWork, WorkThatCannotBeKeptIsAskedAboutAgain)
+{
+    const ScopedConfig config;
+    discardGarden(config, "Pond");
+    const fs::path folder = config.autoSave().parent_path();
+    std::vector<FileMenu::AutoSaveSlot> otherEditors;
+    for (int i = 0; i < FileMenu::AutoSaveSlot::MAX_SLOTS; ++i)
+    {
+        otherEditors.push_back(FileMenu::AutoSaveSlot::claim(folder));
+    }
+    Editing editing;
+    editing.scene.createEntity("Bench");
+    editing.menu.markDirty();
+    auto driver = fileMenuDriver(editing);
+
+    driver.click("File menu", "New Scene");
+    driver.click("Unsaved Changes", "Don't Save");
+    EXPECT_NE(editing.scene.findEntity("Bench"), nullptr) << "the work is gone, and no copy is kept";
+    driver.frames(4);
+    ImGuiWindow* box = ImGui::GetTopMostPopupModal();
+    ASSERT_NE(box, nullptr) << "nothing was said";
+    EXPECT_EQ(ImGui::GetCurrentContext()->NavId, box->GetID("Cancel"));
+    EXPECT_TRUE(ImGui::GetCurrentContext()->NavCursorVisible);
+    driver.expectButtonsShown("Work Not Kept", {"Discard Anyway", "Cancel"});
+    driver.click("Work Not Kept", "Cancel");
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr);
+    EXPECT_NE(editing.scene.findEntity("Bench"), nullptr);
+    EXPECT_TRUE(editing.menu.isDirty());
+
+    editing.menu.requestQuit();
+    driver.click("Unsaved Changes", "Don't Save");
+    EXPECT_FALSE(editing.menu.shouldQuit()) << "it quit without a word";
+    driver.click("Work Not Kept", "Discard Anyway");
+    EXPECT_TRUE(editing.menu.shouldQuit());
+    EXPECT_TRUE(isKept(config, "Pond")) << "the older copy is not touched";
+}
+
+// The same when the older copy is what the user asked to open.
+TEST(DiscardedWork, OpeningTheCopyAsksWhenTheOpenWorkCannotBeKept)
+{
+    const ScopedConfig config;
+    discardGarden(config, "Pond");
+    const fs::path folder = config.autoSave().parent_path();
+    Editing editing;
+    editing.scene.createEntity("Bench");
+    editing.menu.markDirty();
+    auto driver = fileMenuDriver(editing);
+
+    fs::permissions(folder, fs::perms::owner_read | fs::perms::owner_exec);
+    const bool isLocked = !std::ofstream(folder / "probe").is_open();
+    if (isLocked)
+    {
+        driver.click("File menu", "Open Last Discarded Work");
+        driver.click("Unsaved Changes", "Don't Save");
+        EXPECT_NE(editing.scene.findEntity("Bench"), nullptr) << "the work is gone";
+        driver.click("Work Not Kept", "Discard Anyway");
+        EXPECT_EQ(editing.scene.findEntity("Bench"), nullptr);
+        EXPECT_NE(editing.scene.findEntity("Pond"), nullptr);
+    }
+    fs::permissions(folder, fs::perms::owner_all);
+    if (!isLocked)
+    {
+        GTEST_SKIP() << "directory permissions not enforced here (running as root?)";
+    }
+}
+
+// Work given up in a second editor is in that editor's slot, which a later
+// start, alone, does not take.
+TEST(DiscardedWork, ASecondEditorsWorkIsOfferedOnceItHasClosed)
+{
+    const ScopedConfig config;
+    const fs::path folder = config.autoSave().parent_path();
+    discardGarden(config, "Shed");
+    for (const auto& entry : fs::directory_iterator(folder))
+    {
+        if (entry.path().extension() == ".scene")
+        {
+            fs::last_write_time(entry.path(),
+                                fs::file_time_type::clock::now() - std::chrono::hours(1));
+        }
+    }
+    {
+        const auto firstEditor = FileMenu::AutoSaveSlot::claim(folder);
+        discardGarden(config, "Pond");
+    }
+
+    {
+        const auto firstEditor = FileMenu::AutoSaveSlot::claim(folder);
+        const auto secondEditor = FileMenu::AutoSaveSlot::claim(folder);
+        Editing third;
+        EXPECT_FALSE(third.menu.hasDiscardedWork()) << "both are still running";
+    }
+    Editing editing;
+    editing.menu.openDiscardedWork(&editing.scene, editing.selection);
+    EXPECT_NE(editing.scene.findEntity("Pond"), nullptr) << "the newest is in the other slot";
+    editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "pond");
+    EXPECT_FALSE(isKept(config, "Pond"));
+    EXPECT_TRUE(isKept(config, "Shed"));
 }
 
 // The menu asks about the open work first, and neither answer may cost the
@@ -1538,14 +1738,7 @@ TEST(DiscardedWork, TheMenuOpensTheOlderWorkWhateverIsAnswered)
         editing.scene.createEntity("Bench");
         editing.menu.markDirty();
 
-        Vestige::Test::DialogDriver driver(1.0f, [&editing]()
-        {
-            ImGui::SetNextWindowSize(ImVec2(400.0f, 400.0f));
-            ImGui::Begin("File menu");
-            editing.menu.drawMenuItems(&editing.scene, editing.selection);
-            ImGui::End();
-            editing.menu.drawDialogs(&editing.scene, editing.selection);
-        });
+        auto driver = fileMenuDriver(editing);
         driver.click("File menu", "Open Last Discarded Work");
         ASSERT_EQ(editing.scene.findEntity("Pond"), nullptr) << "it must ask first";
         driver.click("Unsaved Changes", answer);
@@ -1555,14 +1748,10 @@ TEST(DiscardedWork, TheMenuOpensTheOlderWorkWhateverIsAnswered)
         const bool isSaved = std::string(answer) == "Save";
         EXPECT_EQ(readText(garden).find("Bench") != std::string::npos, isSaved);
 
-        // The work given up just now took the copy's place, and the opened work
-        // is on disk as the autosave.
-        const fs::path copy = config.root / "vestige" / "autosave-discarded.scene";
-        EXPECT_EQ(readText(copy).find("Bench") != std::string::npos, !isSaved);
-        if (!isSaved)
-        {
-            EXPECT_NE(readText(config.autoSave()).find("Pond"), std::string::npos);
-        }
+        // The work given up just now is kept, and so is the opened copy until
+        // it is saved.
+        EXPECT_EQ(isKept(config, "Bench"), !isSaved);
+        EXPECT_TRUE(isKept(config, "Pond"));
     }
 }
 
@@ -1585,6 +1774,67 @@ TEST(DiscardedWork, APartlyReadCopyIsSetAsideWhole)
     EXPECT_EQ(readText(kept), whole);
     EXPECT_NE(editing.menu.getLoadProblem().find(kept.string()), std::string::npos)
         << editing.menu.getLoadProblem();
+}
+
+// Restarting into an update ends this program, edits made since Don't Save
+// included. They are kept first, and only when the restart happens.
+TEST(UpdateRestart, WorkSinceDontSaveIsKeptBeforeIt)
+{
+    struct FakeInstaller : Update::IInstaller
+    {
+        std::string apply(const std::vector<std::uint8_t>&, const std::string&) override { return {}; }
+        std::string relaunch() override
+        {
+            ++relaunches;
+            wasKept = isKept(*config, "Bench");
+            return error;
+        }
+        const ScopedConfig* config = nullptr;
+        std::string error;
+        int relaunches = 0;
+        bool wasKept = false;
+    };
+    const ScopedConfig config;
+    Editing editing;
+    editing.scene.createEntity("Bench");
+    editing.menu.markDirty();
+    UpdateDialog::Hooks hooks;
+    hooks.giveUpWork = [&editing](std::function<bool()> restart)
+    { editing.menu.giveUpWork(&editing.scene, std::move(restart)); };
+    hooks.requestExit = [&editing]() { editing.menu.quitForUpdate(); };
+    UpdateDialog dialog;
+    dialog.initialize(std::move(hooks), Update::Version{}, Update::InstallKind::None);
+    FakeInstaller installer;
+    installer.config = &config;
+
+    installer.error = "it did not start";
+    dialog.onInstallDone("", &installer);
+    EXPECT_TRUE(installer.wasKept) << "the restart would have lost the work";
+    EXPECT_FALSE(isKept(config, "Bench")) << "the work is still open";
+    EXPECT_FALSE(editing.menu.shouldQuit());
+
+    installer.error.clear();
+    dialog.onInstallDone("", &installer);
+    EXPECT_EQ(installer.relaunches, 2);
+    EXPECT_TRUE(installer.wasKept);
+    EXPECT_TRUE(isKept(config, "Bench"));
+    EXPECT_TRUE(editing.menu.shouldQuit());
+}
+
+// A copy that cannot be read at all is set aside once, and not offered again.
+TEST(DiscardedWork, AnUnreadableCopyIsSetAsideOnce)
+{
+    const ScopedConfig config;
+    discardGarden(config, "Pond");
+    const fs::path folder = config.autoSave().parent_path();
+    writeText(folder / "autosave-discarded.scene", "no scene");
+    Editing editing;
+    editing.scene.createEntity("Bench");
+    editing.menu.openDiscardedWork(&editing.scene, editing.selection);
+    EXPECT_NE(editing.scene.findEntity("Bench"), nullptr);
+    EXPECT_EQ(readText(folder / "autosave-discarded.failed" / "autosave-discarded.scene"),
+              "no scene");
+    EXPECT_FALSE(editing.menu.hasDiscardedWork());
 }
 
 // Create over unsaved work gives it up too, after its own warning.

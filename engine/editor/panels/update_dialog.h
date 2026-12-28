@@ -37,6 +37,9 @@ public:
         std::function<void(const UpdateSettings&)> savePreferences;
         /// Run an action once unsaved scene changes are dealt with.
         std::function<void(std::function<void()>)> afterUnsavedCheck;
+        /// Copy unsaved work, then run the restart into the new version; see
+        /// FileMenu::giveUpWork().
+        std::function<void(std::function<bool()>)> giveUpWork;
         /// Quit the editor (after the Windows swap helper has started).
         std::function<void()> requestExit;
         /// Open a web page in the user's browser.
@@ -65,6 +68,11 @@ public:
     ///        test can show the offer without asking GitHub.
     void onCheckDone(const Update::CheckResult& result);
 
+    /// @brief Restarts into the version @a installer has just put in place, or
+    ///        shows @a error if it could not. A download ends here; public so
+    ///        that a test can end one without GitHub.
+    void onInstallDone(const std::string& error, Update::IInstaller* installer);
+
     /// @brief Draw whichever window is showing. Call once per frame.
     void draw();
 
@@ -88,13 +96,13 @@ private:
         Checking,     ///< Background check running.
         Result,       ///< Manual check: "up to date" / "could not check".
         Offer,        ///< A newer release, with notes.
-        Confirming,   ///< Waiting on the Unsaved Changes modal before updating.
+        Confirming,   ///< The File menu asks about unsaved work, before the download or the restart.
         Downloading,  ///< Download + verify + apply running.
         Failed,       ///< Download or install failed.
     };
 
     void beginUpdate();
-    void onInstallDone(const std::string& error);
+    bool restartInto(Update::IInstaller& installer);
     void drawAsk();
     void drawResult();
     void drawOffer();

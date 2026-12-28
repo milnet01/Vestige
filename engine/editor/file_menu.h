@@ -17,7 +17,9 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 struct GLFWwindow;
 
@@ -69,6 +71,13 @@ public:
         const std::filesystem::path& scenePath() const { return m_scenePath; }
 
         static constexpr int MAX_SLOTS = 16;
+
+        /// @brief Claims the slot of the autosave file @a scenePath; nothing
+        ///        while another editor holds it.
+        static std::optional<AutoSaveSlot> tryClaim(const std::filesystem::path& scenePath);
+
+        /// @brief False when no slot is held, or its lock file cannot be made.
+        bool isLocked() const { return m_lockHandle != -1; }
 
     private:
         void release();
@@ -154,6 +163,17 @@ public:
 
     // What the menu, shortcuts and dialogs do.
 
+    /// @brief Runs @a replace, which throws the work in @a scene away: it loads
+    ///        another scene over it, empties it or ends the program. Every way
+    ///        to do so goes through here.
+    ///
+    /// Unsaved work is copied first, for File > Open Last Discarded Work. The
+    /// copy takes the place of the older one if @a replace returns true, and
+    /// is removed if it returns false because the scene is still there. When
+    /// the work cannot be copied, the user is asked first, and @a replace runs
+    /// later or not at all.
+    void giveUpWork(const Scene* scene, std::function<bool()> replace);
+
     /// @brief Replaces @a scene with an empty, untitled one.
     void newScene(Scene* scene, Selection& selection);
 
@@ -185,20 +205,15 @@ public:
     /// @brief The "Cancel" button of the same dialog.
     void cancelReplace();
 
-    /// @brief The "Don't Save" button: keeps a copy of the work (see
-    ///        keepDiscardedWork()), then runs the action that was waiting.
+    /// @brief The "Don't Save" button: runs the action that was waiting.
     void discardUnsavedChanges(Scene* scene, Selection& selection);
-
-    /// @brief Writes a copy of @a scene, which is about to be thrown away, over
-    ///        the last such copy. The next successful save removes it. Every
-    ///        way to replace unsaved work calls this.
-    void keepDiscardedWork(const Scene& scene);
 
     /// @brief True when File > Open Last Discarded Work has something to open.
     bool hasDiscardedWork() const;
 
-    /// @brief Opens that copy as an unsaved scene with no file of its own, so
-    ///        Save asks for a name and the user's own file stays as it was.
+    /// @brief Opens the newest copy as an unsaved scene with no file of its
+    ///        own, so Save asks for a name and the user's own file stays as it
+    ///        was. Saving the scene removes the copy.
     void openDiscardedWork(Scene* scene, Selection& selection);
 
     /// @brief True while an autosave found at start awaits Recover / Discard.
@@ -317,10 +332,30 @@ private:
     void handleSaveResult(Scene* scene, Selection& selection);
     void drawRecentFilesMenu(Scene* scene, Selection& selection);
     void deleteAutoSave();
+    void startNewScene(Scene& scene, Selection& selection);
+    bool loadSceneFile(Scene& scene, Selection& selection, const std::filesystem::path& path);
     std::shared_ptr<SceneSerializer::Snapshot> takeSnapshot(const Scene& scene) const;
-    void writeDiscardedWork(SceneSerializer::Snapshot& snapshot);
-    void removeDiscardedWork();
-    std::filesystem::path getDiscardedPath() const;  ///< Empty without an autosave slot.
+
+    /// A kept copy of work the user did not save, as it was when found.
+    struct DiscardedCopy
+    {
+        std::filesystem::path path;
+        std::filesystem::file_time_type time;
+    };
+    /// The copies in the config folder, the newest first.
+    static std::vector<DiscardedCopy> listDiscardedCopies();
+    /// The autosave file of the slot whose editor wrote @a copy.
+    static std::filesystem::path slotOf(const DiscardedCopy& copy);
+    /// The newest copy in this editor's slot or in one no running editor holds.
+    std::optional<DiscardedCopy> findDiscardedCopy() const;
+    /// True when no other running editor holds the slot @a copy is in.
+    bool isSlotFree(const DiscardedCopy& copy) const;
+    /// @return The new copy, or empty with the reason in @a problem.
+    std::filesystem::path writeDiscardedCopy(const Scene& scene, std::string& problem) const;
+    bool loadDiscardedCopy(Scene& scene, Selection& selection, const DiscardedCopy& copy);
+    /// Removes the copy, unless another editor holds or has changed it.
+    void removeDiscardedCopy(const DiscardedCopy& copy);
+    void drawUnkeptWorkModal();
     void waitForAutoSave();
 
     /// Writes a snapshot over the autosave at @a autoSavePath, removing terrain
@@ -388,12 +423,15 @@ private:
     /// waits for the write before giving the slot to another editor.
     std::future<void> m_autoSaveJob;
 
-    /// The work given up by Don't Save on the way to opening the older copy. It
-    /// replaces that copy only once the copy is open.
-    std::shared_ptr<SceneSerializer::Snapshot> m_newlyDiscarded;
-    /// The discarded copy was not read in full and could not be set aside, so
-    /// nothing may replace or delete it.
-    bool m_discardedHeld = false;
+    // Discarded work
+    DiscardedCopy m_openedCopy;  ///< What the open scene was loaded from, if from a copy.
+    /// A copy that was not read in full and could not be set aside: nothing may
+    /// delete it.
+    std::filesystem::path m_heldCopy;
+    bool m_canOpenDiscarded = false;  ///< Looked up as the File menu opens.
+    std::function<bool()> m_replaceWithoutCopy;  ///< Awaits Discard Anyway / Cancel.
+    std::string m_unkeptReason;
+    bool m_showUnkeptModal = false;  ///< Open the dialog on the next frame.
 
     // Window title last set, so an unchanged title is not sent every frame.
     std::string m_lastWindowTitle;

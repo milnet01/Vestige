@@ -312,22 +312,22 @@ void TemplateDialog::draw(Scene* scene, ResourceManager* resources,
                 }
                 else
                 {
-                    const auto& tmpl = templates[static_cast<size_t>(m_selectedTemplate)];
-                    // The next Save must not write this template over the file
-                    // that was open (3D_E-1067, C-029).
-                    if (fileMenu.isDirty())
-                    {
-                        fileMenu.keepDiscardedWork(*scene);
-                    }
-                    fileMenu.clearSceneIdentity();
-                    applyTemplate(tmpl, scene, resources, renderer);
-                    selection.clearSelection();
-                    fileMenu.markDirty();
                     m_open = false;
                     m_showUnsavedWarning = false;
                     ImGui::CloseCurrentPopup();
-                    Logger::info("[TemplateDialog] Created scene from template: " +
-                                 tmpl.displayName);
+                    fileMenu.giveUpWork(scene, [&fileMenu, &selection, scene, resources, renderer,
+                        tmpl = templates[static_cast<size_t>(m_selectedTemplate)]]()
+                    {
+                        // The next Save must not write this template over the
+                        // file that was open (3D_E-1067, C-029).
+                        fileMenu.clearSceneIdentity();
+                        applyTemplate(tmpl, scene, resources, renderer);
+                        selection.clearSelection();
+                        fileMenu.markDirty();
+                        Logger::info("[TemplateDialog] Created scene from template: " +
+                                     tmpl.displayName);
+                        return true;
+                    });
                 }
             }
         }
