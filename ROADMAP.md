@@ -9161,6 +9161,12 @@ shipped that have no invocation path at all.
   Under headless cage the output is 1280x720 and the compositor resizes the window; the log header keeps the asked size (frameLedgerHeaderJson in frame_ledger_log.cpp). Setting the output with wlr-randr --custom-mode 1920x1080 first gives the true size.
   Fix: write the size at the first timed frame, and mark the run when it changes later, in the way the frameledger format allows; warn when --window-size was not honoured.
   Done when: a run whose window is resized cannot pass as 1920x1080.
+  Corrected 2026-12-28: the timed runs did draw at 1920x1080; play mode
+  uses the editor's play resolution, not the window's size. The fault
+  left is that the log's "resolution" is the window size at the start,
+  which is neither the size drawn nor the window's later size. Write the
+  size drawn (render target), and the window size beside it if the
+  format has a place for it.
   **Layman:** Speed measurements could claim full HD while the picture was really smaller, so they looked better than they were.
   Kind: fix.
   Source: user-check-by-pictures-and-play-2026-12-28.
@@ -28241,6 +28247,13 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   - What is offered is decided by asking the driver for the features a method needs, not by the maker's name.
   - Settings copied to another computer, or a changed card, fall back to the default method with a message.
   - Done when also: the default method is seen working on an AMD, an NVIDIA and an Intel card; a card not available for testing is named as untested.
+  Found 2026-12-28 (engine.cpp, the play-mode resize): play mode draws
+  at the editor's play resolution, 1920x1080 by default, times the
+  render scale, whatever the window or screen size is. Timed:
+  PostProcess costs 2.10 ms at every --window-size tried. So on a 4K
+  screen the picture is already 1920x1080 stretched, and render scale
+  50% draws 960x540. The chosen resolution must drive this size, in the
+  editor's play mode and in a started game alike.
   **Layman:** In the settings you pick the resolution you want on your screen, and whether Vestige may draw smaller and enlarge the picture, with which method and at which quality.
   Kind: feature.
   Source: user-request-2026-12-28.
