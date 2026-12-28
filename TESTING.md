@@ -79,10 +79,11 @@ time you launch it, and neither means the file is unsafe:
 
 ## What to try — 10-minute smoke test
 
-Extract the release archive and launch the editor:
+Launch the editor:
 
-- **Linux:** `./vestige-editor` (or double-click `vestige-editor.sh`)
-- **Windows:** double-click `vestige-editor.exe`
+- **Linux AppImage:** `chmod +x` the file, then run it (nothing to extract)
+- **Linux archive:** extract it, then run `./vestige-editor`
+- **Windows:** unzip, then double-click `vestige.exe` (or `vestige-editor.cmd`)
 
 Then exercise each of the following. Note anything surprising — crashes,
 flickers, low frame rate, misaligned text, controls that don't work:
@@ -90,8 +91,8 @@ flickers, low frame rate, misaligned text, controls that don't work:
 1. **Launch** — does the editor window open? Does the demo scene render?
 2. **Move around** (press **Esc** to enter play mode) — WASD + mouse
    look, left Ctrl to sprint, Esc again to return to editor.
-3. **Fullscreen toggle** — press **F12**. Then press it again to go back.
-4. **Frame counter** — press **F10**. Does the overlay show ≥60 FPS?
+3. **Full-window view** — press **Ctrl+Shift+F**. Then press it again to go back.
+4. **Frame counter** — press **F12**. Does the Performance panel show ≥60 FPS?
 5. **Screenshot** — press **F11**. Does `~/Pictures/Screenshots/` (Linux)
    or your Pictures folder (Windows) get a PNG + a diagnostics JSON?
 6. **Tonemapper cycle** — press **F2** a few times. Image should change.
@@ -113,8 +114,8 @@ Once the smoke test passes, the next layer of bugs hides in these:
 
 - **Editor gizmos** — click an object, drag the translate / rotate /
   scale gizmos. Does the handle track the mouse? Any Z-fighting?
-- **Load a different scene** — `File → Open Scene…` and pick any scene
-  under the `scenes/` folder in the release.
+- **Save and reopen** — save the scene from the `File` menu, then open it
+  again. Does it look the same?
 - **Wireframe toggle** (**F1**) — does the frame rate stay above 60 FPS
   in wireframe? (It should.)
 - **POM toggle** (**F4**) — parallax occlusion. Look at surfaces with
@@ -140,7 +141,10 @@ Vestige uses **two templates** — pick the one that fits:
 
 The templates prompt you for the information the maintainer needs —
 **OS, GPU vendor and driver version, CPU, Vestige version** — please fill
-those in. A bug report without hardware info is often un-actionable;
+those in. The Vestige version is in the window's title bar. For the driver
+version: on Windows, open Device Manager → *Display adapters*, double-click
+your card and look at the *Driver* tab; on Linux, start Vestige from a
+terminal and copy the line starting `OpenGL loaded:`. A bug report without hardware info is often un-actionable;
 with it, the maintainer can usually localise the fault in minutes.
 
 **Screenshots and short screen recordings are extremely welcome**, even

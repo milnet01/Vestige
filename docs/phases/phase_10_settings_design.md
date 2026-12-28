@@ -1,6 +1,6 @@
 # Phase 10 — Settings System (Design Doc)
 
-**Status:** Approved 2026-04-22 — all eight §12 questions signed off; implementation proceeds through slices 13.1 – 13.5.
+**Status:** Implemented (3D_E-S0083). Approved 2026-04-22.
 **Roadmap item:** Phase 10 Features → "Settings system (resolution, quality presets, keybindings)".
 **Scope:** A persistent, user-editable settings store covering Display / Audio / Controls / Gameplay / Accessibility, wired into the Settings-menu chrome shipped in Phase 10 slice 12.2, with robust load / validate / migrate / atomic-save lifecycle. Ships as slices 13.1 – 13.5.
 

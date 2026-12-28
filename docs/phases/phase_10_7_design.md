@@ -1,6 +1,6 @@
 # Phase 10.7 — Accessibility + Audio Integration (Design Doc)
 
-**Status:** Approved 2026-04-23 — all six §6 questions signed off (A1 / B3 / P1+P2 split / one-per-game / 2-of-4 scope reduction / slice order B → C → A). Implementation proceeds.
+**Status:** Implemented (Phase 10.7, complete 2026-04-23). Approved 2026-04-23.
 **Roadmap item:** `ROADMAP.md` Phase 10.7 (added in commit `acf94aa`).
 **Scope:** Retrofit downstream consumers of the three engine-owned Settings stores that slice 13.5e wired up but left unconsumed — `AudioMixer`, `SubtitleQueue`, and `PhotosensitiveLimits`/`photosensitiveEnabled`. Settings already drive the stores live; this phase closes the store → runtime gap.
 

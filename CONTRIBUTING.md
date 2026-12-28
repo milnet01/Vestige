@@ -24,13 +24,14 @@ and this document explains how to participate effectively.
    and the tests pass on your machine.
 3. **Make your change** following the [Coding Standards](CODING_STANDARDS.md)
    and the [project rules in CLAUDE.md](CLAUDE.md).
-4. **Add tests** for new features and bug fixes ([feedback policy](CLAUDE.md#key-rules)
-   — every feature update should ship with tests).
+4. **Add tests** for new features and bug fixes ([Tests](#tests)).
 5. **Run the audit tool** locally and confirm it reports nothing new from
-   your change (`python3 tools/audit/audit.py -t 1 2 3`).
+   your change ([how](#run-the-audit-tool-before-opening-a-pr)).
 6. **Sign off** every commit (`git commit -s`) — this is the DCO (Developer
    Certificate of Origin) attestation. See [DCO Sign-Off](#dco-sign-off) below.
-7. **Open a PR** with a clear description of *what* changed and *why*.
+7. **Open a PR**: fork the repository, work on a branch in your fork, and
+   open the pull request against `main`. Describe *what* changed and *why*.
+   No commit-subject format is required.
 
 ---
 
@@ -40,11 +41,10 @@ and this document explains how to participate effectively.
 
 - **C++17** compiler with selectively-adopted C++20 features (see CODING_STANDARDS §0):
   **GCC 13+**, **Clang 18+**, or **MSVC 19.36+** (Visual Studio 2022 17.6+).
-  Older compilers (e.g. GCC 9 / Clang 10) will not build the codebase.
 - **CMake** 3.21 or newer
 - **OpenGL 4.5** capable GPU and driver
-- **Linux**: `libgl1-mesa-dev`, `xorg-dev`, ALSA dev headers (for OpenAL Soft)
-- **Windows**: Visual Studio 2022 17.6+ with C++ workload
+- **Linux packages** and **Windows build commands**: see
+  [README § Requirements](README.md#requirements)
 
 ### Quick build
 
@@ -96,7 +96,9 @@ contributors (not just AI-assisted work):
 - **60 FPS minimum** — rendering and per-frame logic must sustain ≥60 FPS
   on the reference hardware (AMD RX 6600 / Ryzen 5 5600).
 - **Use the Formula Workbench** for numerical formulas instead of
-  hand-coded magic constants. See `tools/formula_workbench/`.
+  hand-coded magic constants. A normal build makes it: run
+  `./build/bin/formula_workbench` (it opens a window). See
+  [its README](tools/formula_workbench/README.md).
 - **Security first** — see [SECURITY.md](SECURITY.md). Memory safety,
   input validation at boundaries, no shell injection.
 
@@ -128,20 +130,28 @@ correctness, not visual correctness.
 ## Run the audit tool before opening a PR
 
 The repository ships with a custom audit tool at `tools/audit/`. Run it
-against your change to catch issues before review:
+against your change to catch issues before review. It needs Python 3 with
+PyYAML (the `python3-yaml` package). Its
+[README](tools/audit/README.md#audit-tiers) lists the tiers; `-t 6` runs one
+tier alone.
 
 ```bash
-# Quick local check (build + static analysis + pattern scan)
+# Quick local check (tier 1 build + static analysis, 2 pattern scan, 3 git diff)
 python3 tools/audit/audit.py -t 1 2 3
 
 # Full audit (adds statistics + research + feature coverage)
 python3 tools/audit/audit.py
 ```
 
-Reports go to `docs/AUTOMATED_AUDIT_REPORT.md`. PRs that add or modify
+Reports go to `docs/AUTOMATED_AUDIT_REPORT.md`. To see what is new, run the
+tool before your change and again after it with `--diff`. PRs that add or modify
 audit-tool code must also bump the tool's `VERSION` and `CHANGELOG.md`.
 
 ### One command for the whole CI gate
+
+You do not need this to open a PR: CI runs on every pull request. It needs
+`podman` (the Linux stages run in a container), `gitleaks` at the version
+`secret-scan.yml` pins, and, for the Windows stage, Wine with msvc-wine.
 
 To run everything CI runs — both build configs, the full test suite, the
 Tier-1 audit, the gitleaks secret scan, the actionlint workflow lint and the
@@ -214,6 +224,9 @@ flags something that is intentional but worth tracking, mark it
 verified via `--verified-add <key>` instead.
 
 ### Windows GL coverage on real hardware
+
+*Maintainer only: `wintest` is the maintainer's own test machine. Skip this
+section.*
 
 `local-ci.sh --windows` runs the Windows suite under Wine, where there is no
 GL 4.5 context, so **every GL test self-skips** — same as the GitHub

@@ -14,7 +14,8 @@ buildings (the Tabernacle and Solomon's Temple were the first targets),
 and it has grown into a general-purpose toolkit for building 3D scenes.
 
 It comes in one piece: an **editor** for arranging a scene, and a
-**walkthrough mode** for stepping inside it. You do not need to write any
+**walkthrough mode** (also called play mode) for stepping inside it in first
+person. You do not need to write any
 code to look around — see [Just want to look around?](#just-want-to-look-around)
 below.
 
@@ -76,10 +77,10 @@ minimum** on mid-range hardware (reference: AMD RX 6600 / Ryzen 5 5600).
 **Short version:** the engine works and you can walk around in it today.
 The parts that make a scene look and sound right — lighting, shadows,
 audio, weather, vegetation — are built. What is still missing is most of
-the *game*-making layer: networking, multiplayer, and a shipping-game
-settings menu.
+the *game*-making layer, such as networking and multiplayer.
 
-In roadmap terms, core subsystems are complete through **Phase 9**
+The roadmap groups the work into numbered *phases*, and each task in it has
+an id that starts `3D_E-`. In those terms, core subsystems are complete through **Phase 9**
 (domain-driven systems + visual scripting, including the Phase 9E-3
 node-graph editor). **Phase 10** is in active, multi-track development:
 localization, accessibility, settings, UI/HUD and audio have shipped, and
@@ -102,7 +103,7 @@ numbering.
 | Audio                    | Complete      | OpenAL Soft 3D audio + streaming music, geometry-driven occlusion (sound is muffled by real walls) and convolution reverb with baked per-room acoustics on placed audio sources, procedural footsteps/impacts, loudness normalisation |
 | UI / HUD                 | Complete      | Menus, HUD, notifications, theme tokens, in-game screen state machine |
 | Navigation / pathfinding | Foundation    | Recast navmesh + Detour A*; AI state / editor tooling in follow-ons   |
-| Localization             | Complete      | UTF-8 text, multi-language string table, Hebrew / Greek / Latin with RTL, in-settings language picker |
+| Localization             | Complete      | UTF-8 text, multi-language string table, English, German, Greek, Spanish, French, Hebrew (right to left), Italian, Latin and Portuguese (Brazil); language picker in the editor's Settings |
 | Accessibility            | Complete      | Colour-blind modes, subtitles, remappable input bindings, photosensitive safety for bloom and particle flicker, reduce-motion |
 | Visual scripting         | Editor shell  | Node-graph editor (imgui-node-editor); authoring and runtime planned (3D_E-S0042) |
 | Formula Pipeline         | Complete      | Expression trees, workbench, C++/GLSL codegen, quality tiers          |
@@ -158,20 +159,21 @@ macOS is **not** supported: Apple caps OpenGL at 4.1 and Vestige needs 4.5.
 
 ### Requirements
 
-- **Compiler:** GCC 9+, Clang 10+, or MSVC 2019+ (C++17)
+- **Compiler:** GCC 13+, Clang 18+, or MSVC 19.36+ (Visual Studio 2022 17.6+)
 - **CMake:** 3.21 or newer
 - **GPU:** OpenGL 4.5-capable driver
-- **Linux system packages:** `libgl1-mesa-dev`, `xorg-dev`, ALSA dev
-  headers (for OpenAL Soft). On Debian/Ubuntu:
+- **Linux system packages:** OpenGL, X11, Wayland and ALSA development
+  files. On Debian/Ubuntu (on other distributions, install the equivalents;
+  `ninja-build` is optional):
 
   ```bash
   sudo apt install build-essential cmake ninja-build pkg-config \
       libgl1-mesa-dev libglu1-mesa-dev \
       libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-      libxxf86vm-dev libwayland-dev libxkbcommon-dev
+      libxxf86vm-dev libwayland-dev libxkbcommon-dev libasound2-dev
   ```
 
-- **Windows:** Visual Studio 2019+ with the C++ workload.
+- **Windows:** Visual Studio 2022 17.6+ with the C++ workload.
 
 ### Build
 
@@ -181,6 +183,10 @@ cd Vestige
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
+
+On Windows, run these in a *Developer PowerShell for VS 2022* and use
+`cmake --build build --config Release -j` for the build step. The programs
+then land in `build\bin\Release\`.
 
 The first configure pulls third-party dependencies via CMake
 `FetchContent` (GLFW, GLM, ImGui, Jolt, OpenAL Soft, FreeType, and
@@ -211,8 +217,8 @@ tree:
 
 ```bash
 ./build/bin/vestige-editor          # editor, meadow demo scene (default)
-./build/bin/vestige-editor --play   # first-person walkthrough
-./build/bin/vestige-editor --player # walkthrough as a game: Esc opens the pause menu
+./build/bin/vestige-editor --play   # start in walkthrough (play) mode; Esc returns to the editor
+./build/bin/vestige-editor --player # play mode as a game: Esc opens the pause menu
 ./build/bin/vestige-editor --scene path/to/my.scene
 ./build/bin/vestige-editor --material-demo     # the older material-test scene
 ./build/bin/vestige-editor --profile-log=run.csv  # log per-pass timings once a second
@@ -235,8 +241,10 @@ asset.
 
 | Key              | Action                                             |
 |------------------|----------------------------------------------------|
-| **Esc**          | Toggle between editor and first-person play mode   |
+| **Esc**          | Toggle between editor and play (walkthrough) mode  |
 | **WASD** + mouse | Move (play mode); left Ctrl to sprint              |
+| **Space** / left **Shift** | Move up or jump / down or crouch (play mode) |
+| **Ctrl+Shift+F** | Fill the window with the 3D view (editor)          |
 | **R**            | Grab the object looked at; drop it (play mode)     |
 | **T**            | Throw the held object (play mode)                  |
 | **X**            | Freeze or unfreeze the object looked at (play mode)|
@@ -259,7 +267,7 @@ Gamepad input (Xbox / PlayStation) is supported via GLFW.
 ```
 engine/            Engine source (subsystems, each under its own dir)
 tests/             Google Test suites, one per subsystem
-tools/             audit/, formula_workbench/ (standalone tooling)
+tools/             Developer tools, such as audit/ and formula_workbench/
 assets/            Shipped shaders, default font, sample models, demo textures
 external/          Third-party sources (vendored) + FetchContent glue
 docs/              Design notes, research documents, automated audit reports
@@ -290,7 +298,8 @@ docs/              Design notes, research documents, automated audit reports
 ## Tooling
 
 - **Audit tool** (`tools/audit/`) — static analysis, pattern scans, CVE
-  lookups, subsystem coverage. Runs in CI at Tier 1. Use locally before
+  lookups, subsystem coverage, grouped into numbered
+  [tiers](tools/audit/README.md#audit-tiers). Runs in CI at Tier 1. Use locally before
   opening a PR:
   ```bash
   python3 tools/audit/audit.py -t 1 2 3     # quick pass

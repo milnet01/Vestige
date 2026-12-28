@@ -1,6 +1,6 @@
 # Phase 10.5 — First-Run Wizard (Design Doc)
 
-**Status:** Approved 2026-04-22 — all eight §10 questions signed off; implementation proceeds through slices 14.1 – 14.4.
+**Status:** Implemented. Approved 2026-04-22.
 **Roadmap item:** Phase 10.5 Editor Usability Pass → Onboarding → "First-run welcome dialog — project template picker (…) with live preview thumbnails. Already partially covered by Phase 9D template system; this adds the first-run wrapper."
 **Scope:** A single, skippable, resumable modal flow on first editor launch that (a) greets the user, (b) lets them pick a starting scene from the existing Phase 9D template library, (c) applies the pick, and (d) records completion so it does not reappear. Replaces the current informational `WelcomePanel`.
 
