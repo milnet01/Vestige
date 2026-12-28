@@ -30,6 +30,7 @@
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
 #include "skeleton_test_helpers.h"
+#include "test_helpers.h"
 #include "utils/entity_serializer.h"
 
 #include <glad/gl.h>
@@ -123,8 +124,7 @@ protected:
             return;
         }
         m_dir = std::filesystem::temp_directory_path()
-              / ("vestige_animated_save_"
-                 + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+              / ("vestige_animated_save_" + Testing::vestigeTestStamp());
         std::filesystem::remove_all(m_dir);  // a run that was killed leaves its files
         std::filesystem::create_directories(m_dir);
         m_resources = newSession();

@@ -1428,7 +1428,8 @@ protected:
         };
         put(8, out.size());
         put(12, text.size());
-        const auto path = std::filesystem::path(::testing::TempDir()) / "vestige_clip_events.glb";
+        const auto path = std::filesystem::temp_directory_path()
+            / ("vestige_clip_events_" + Testing::vestigeTestStamp() + ".glb");
         std::ofstream(path, std::ios::binary).write(out.data(), static_cast<long>(out.size()));
         const auto model = GltfLoader::load(path.string(), m_resources);
         std::filesystem::remove(path);

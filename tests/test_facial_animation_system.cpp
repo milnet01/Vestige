@@ -159,7 +159,8 @@ protected:
 
     std::string writeTrack(const std::string& name, const std::string& json)
     {
-        const auto path = std::filesystem::temp_directory_path() / name;
+        const auto path = std::filesystem::temp_directory_path()
+            / (Testing::vestigeTestStamp() + "_" + name);
         std::ofstream(path) << json;
         m_files.push_back(path);
         return path.string();
@@ -725,7 +726,8 @@ TEST_F(FacialAnimationSystemTest, OnlyAModelPathWithAnIndexIsAModelMeshKey)
 
     for (const char* name : {"vestige_pillar#2.obj", "vestige_pillar.obj#2"})
     {
-        const auto path = std::filesystem::temp_directory_path() / name;
+        const auto path = std::filesystem::temp_directory_path()
+            / (Testing::vestigeTestStamp() + "_" + name);
         std::ofstream(path) << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//1 3//1\n";
         m_files.push_back(path);
         EXPECT_NE(m_resources->getMeshByKey(path.string()), nullptr) << name;

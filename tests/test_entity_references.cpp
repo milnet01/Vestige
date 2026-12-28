@@ -14,6 +14,7 @@
 #include "resource/resource_manager.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
+#include "test_helpers.h"
 #include "utils/entity_references.h"
 #include "utils/entity_serializer.h"
 
@@ -66,9 +67,7 @@ protected:
     void throughAFile(const Scene& from, Scene& to)
     {
         const auto file = std::filesystem::temp_directory_path()
-            / ("vestige_references_"
-               + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name())
-               + ".scene");
+            / ("vestige_references_" + Testing::vestigeTestStamp() + ".scene");
         ASSERT_TRUE(SceneSerializer::saveScene(from, file, m_resources).success);
         ASSERT_TRUE(SceneSerializer::loadScene(to, file, m_resources).success);
         std::filesystem::remove(file);

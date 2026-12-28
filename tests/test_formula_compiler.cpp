@@ -15,6 +15,7 @@
 #include "formula/node_graph.h"
 #include "formula/physics_templates.h"
 #include "formula/safe_math.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 #include <cmath>
@@ -864,15 +865,10 @@ protected:
 
     void SetUp() override
     {
-        // Embed the per-test name so parallel ctest invocations (each
-        // running a different filter as its own process against the same
-        // build) do not clobber each other's /tmp/test_lut.vlut. CI's
-        // faster runners expose the race that single-threaded local runs
-        // happen to order benignly.
-        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        const std::string name = std::string(info->test_suite_name()) + "_" + info->name();
+        // Named after the process and the test, so runs side by side do not
+        // write each other's file.
         tmpPath = (std::filesystem::temp_directory_path()
-                   / ("vestige_lut_" + name + ".vlut")).string();
+                   / ("vestige_lut_" + Testing::vestigeTestStamp() + ".vlut")).string();
     }
 
     void TearDown() override

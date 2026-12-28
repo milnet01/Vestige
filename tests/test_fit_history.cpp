@@ -552,7 +552,7 @@ TEST(FitHistoryBestSeed, CustomThresholdOverride)
 TEST(FitHistory, HugeNumbersInFileAreRejected)
 {
     const auto path = std::filesystem::temp_directory_path()
-        / "vestige_fit_history_huge_numbers.json";
+        / ("vestige_fit_history_huge_" + Testing::vestigeTestStamp() + ".json");
     {
         std::ofstream out(path);
         out << R"({"schema_version":1,"entries":[{"formula_name":"f",

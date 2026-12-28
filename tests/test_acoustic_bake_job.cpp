@@ -16,6 +16,7 @@
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "systems/reverb_system.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 
@@ -152,7 +153,8 @@ struct ProbeGate
 
 fs::path freshDir(const char* leaf)
 {
-    const fs::path d = fs::temp_directory_path() / "vestige_ax3_bake_job" / leaf;
+    const fs::path d = fs::temp_directory_path()
+        / ("vestige_ax3_bake_job_" + Testing::vestigeTestStamp() + "_" + leaf);
     fs::remove_all(d);
     return d;
 }

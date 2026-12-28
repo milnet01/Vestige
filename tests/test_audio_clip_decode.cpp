@@ -153,7 +153,8 @@ TEST(AudioClipDecode, FlacReserveIsBoundedByTheFileSize)
 TEST(AudioClipDecode, WavPastTheSampleBudgetIsRefusedBeforeDecoding)
 {
     namespace fs = std::filesystem;
-    const fs::path path = fs::temp_directory_path() / "vestige_wav_budget_test.wav";
+    const fs::path path = fs::temp_directory_path()
+        / (Testing::vestigeTestStamp() + "_vestige_wav_budget.wav");
     constexpr std::uint16_t channels = 8;
     constexpr std::uint32_t frames = 48000u * 60u * 30u * 2u / channels + 1u;
     constexpr std::uint32_t claimedBytes = frames * channels * 2u;
@@ -201,7 +202,7 @@ std::filesystem::path writeWave64(const std::string& name, std::uint32_t claimed
                                   std::uint32_t actualFrames)
 {
     namespace fs = std::filesystem;
-    const fs::path path = fs::temp_directory_path() / name;
+    const fs::path path = fs::temp_directory_path() / (Testing::vestigeTestStamp() + "_" + name);
     std::ofstream out(path, std::ios::binary);
     const auto put = [&out](std::uint64_t v, int bytes)
     {
@@ -269,7 +270,8 @@ TEST(AudioClipDecode, WavWithNoReadableFramesIsRefused)
 TEST(AudioClipDecode, FlacWithNoFramesIsRefused)
 {
     namespace fs = std::filesystem;
-    const fs::path path = fs::temp_directory_path() / "vestige_flac_empty.flac";
+    const fs::path path = fs::temp_directory_path()
+        / (Testing::vestigeTestStamp() + "_vestige_flac_empty.flac");
     {
         std::ofstream out(path, std::ios::binary);
         out.write("fLaC", 4);

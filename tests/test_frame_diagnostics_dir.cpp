@@ -4,6 +4,7 @@
 /// @file test_frame_diagnostics_dir.cpp
 /// @brief Screenshot output folder: default choice and creation.
 #include "renderer/frame_diagnostics.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 
@@ -22,10 +23,8 @@ TEST(FrameDiagnosticsDirTest, DefaultDirWithoutHomeIsNotHardcodedTmp_C092)
 
 TEST(FrameDiagnosticsDirTest, EnsureOutputDirCreatesMissingFolders_C092)
 {
-    const fs::path root = fs::temp_directory_path() / "vestige_c092_test";
-    fs::remove_all(root);
-    const fs::path nested = root / "a" / "b";
+    const Testing::ScopedTempDir root("c092");
+    const fs::path nested = root.path() / "a" / "b";
     EXPECT_TRUE(FrameDiagnostics::ensureOutputDir(nested.string()));
     EXPECT_TRUE(fs::is_directory(nested));
-    fs::remove_all(root);
 }
