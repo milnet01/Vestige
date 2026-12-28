@@ -91,8 +91,8 @@ whole machinery without a GPU.
 
 - **CSV schema** — `engine/profiler/profile_log.cpp:96` writes the header
   `time_s,category,name,depth,ms,fps`. Rows are ~1 Hz **interval averages**
-  (`WRITE_INTERVAL_SEC = 1.0`, `profile_log.h:105`). Columns:
-  - `time_s` — cumulative seconds since `open()` (2 dp).
+  (`WRITE_INTERVAL_SEC = 1.0`). Columns:
+  - `time_s` — seconds since the first sampled frame (2 dp).
   - `category` — one of `frame` / `gpu` / `cpu` / `mem` (`profile_log.cpp:19-29`).
   - `name` — pass/scope name, or `total` / `gpu_mb`.
   - `depth` — CPU-scope nesting; `0` for frame/gpu/mem/totals.

@@ -36,7 +36,7 @@ Run + capture output. Catches mechanical issues for free.
 
 **cppcheck.** `cppcheck --enable=all --std=c++17 --suppress=missingIncludeSystem --suppress=unusedFunction -I engine/ -I external/ engine/ app/ tests/`.
 
-**clang-tidy** (optional — per-developer config by deliberate choice; no shared `.clang-tidy` is checked in and none is planned, see CODING_STANDARDS §15). Run with check selectors `bugprone-*,performance-*,modernize-*,readability-*,cppcoreguidelines-*`.
+**clang-tidy.** The check set is the repo-root `.clang-tidy` (see CODING_STANDARDS §15). A command-line `--checks` overrides it.
 
 **Sanitizers.** Debug build with `-fsanitize=address,undefined -fno-omit-frame-pointer`; run test suite. ASan catches leaks/overflow/UAF; UBSan catches UB/integer overflow/null deref.
 
@@ -128,14 +128,14 @@ One subagent per category. Each uses grep/glob to find relevant files, then read
 ## 6a. Tier 6 — Feature Coverage Sweep
 
 The audit tool's Tier 6 sweep (`python3 tools/audit/audit.py -t 6`, implemented
-in `tools/audit/lib/report.py`) walks every top-level engine subsystem
+in `tools/audit/lib/tier6_coverage.py`) walks every top-level engine subsystem
 (`engine/<name>/`) and flags any subsystem that does not have a corresponding
 test file in `tests/`. Output is a coverage table — subsystems without tests
 become a finding in the report. Useful as a backstop for "this subsystem
 shipped but no test ever exercised it" cases that Tier 4 might miss when the
 sweep brief is feature-focused rather than file-listing.
 
-CI runs Tier 1–3 on every push; Tiers 4–6 run on phase-close per §1.
+CI runs Tier 1 on every push (`ci.yml`). `audit-full.yml` runs the full audit tool nightly. Tiers 4–6 also run on phase-close per §1.
 
 ---
 

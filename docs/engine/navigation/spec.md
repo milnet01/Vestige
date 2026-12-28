@@ -176,7 +176,7 @@ class NavigationSystem : public ISystem
 - `NavMeshQuery::findPath` is the **legacy** overload — it discards the partial-result flag for back-compat with pre-Slice-3-S8 call sites. New code calls `findPathWithStatus` and branches on `PathResult::partial`.
 - `findNearestPoint` returns the **input point unchanged** when the point is not within the search extents (`{2.0, 4.0, 2.0}` m half-extents). Callers that need to distinguish "snapped" from "off-mesh" must call `isPointOnNavMesh` first.
 - `extractPolygonEdges` skips off-mesh connections (`DT_POLYTYPE_OFFMESH_CONNECTION`) — those are 2-vertex links between disjoint patches and would draw misleading line segments in a polygon-outline overlay.
-- Vertex ingestion assumes the engine's standard vertex layout: position vec3, normal vec3, texCoords vec2, tangent vec3, bitangent vec3 = 14 floats / 56 bytes / position at offset 0. The constant `VERTEX_STRIDE = 56` is hard-coded in `nav_mesh_builder.cpp:102` — any vertex-layout change in `engine/scene/mesh.h` breaks the bake silently. (TODO flagged Open Q7.)
+- Vertex ingestion assumes the engine's standard vertex layout: position vec3, normal vec3, texCoords vec2, tangent vec3, bitangent vec3 = 14 floats / 56 bytes / position at offset 0. The bake takes the stride and position offset from `sizeof(Vertex)` and `offsetof` (`nav_mesh_builder.cpp`).
 - `NavAgentComponent::currentPath` is **mutable shared state**: external callers set it and nothing reads it — nothing. Until a path-follower lands, no thread-safety claim is made beyond "main thread only."
 
 **Stability:** the four public headers above are semver-frozen for `v0.x`. The legacy `findPath` overload (no status) will be retained — callers that need to migrate add the new overload alongside.
@@ -344,7 +344,7 @@ Internal cross-references:
 | 3 | A path-follower that advances `NavAgentComponent::currentPath`: pop reached waypoints, feed velocity into the entity's transform or character controller. | milnet01 | Phase 11 entry |
 | 4 | Off-mesh connections (`dtOffMeshConnection`) — author-tagged jumps / ladders / portal links. Pipeline supports them (the edge extractor already skips `DT_POLYTYPE_OFFMESH_CONNECTION`); needs a scene-side authoring representation. | milnet01 | Phase 11 entry |
 | 5 | Persist baked navmesh to disk so editor sessions don't re-bake on every load (Detour's `dtNavMesh` serialises to a binary blob; needs versioning + a `.navmesh` sidecar). | milnet01 | Phase 11 entry |
-| 7 | Hard-coded `VERTEX_STRIDE = 56` in `nav_mesh_builder.cpp:102` couples this subsystem to the engine's standard vertex layout. Pull stride from `engine/scene/mesh.h` (single source of truth) so a layout change cannot break the bake silently. | milnet01 | Phase 11 entry |
+| 7 | **Resolved.** The vertex stride comes from `sizeof(Vertex)`. Kept at this number because other sections cite §15 by number. | milnet01 | done |
 | 8 | Migrate `NavMeshBuilder::buildFromScene` and `NavMeshQuery::initialize` from `bool` returns to `Result<T, NavError>` once the codebase-wide `Result` / `std::expected` policy lands. | milnet01 | post-MIT release (Phase 12) |
 
 ## 16. Spec change log

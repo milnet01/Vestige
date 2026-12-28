@@ -175,7 +175,9 @@ public:
     glm::mat4 getViewMatrix() const;
     glm::mat4 getProjectionMatrix      (float aspect) const;   ///< reverse-Z, infinite far
     glm::mat4 getCullingProjectionMatrix(float aspect) const;  ///< standard, finite far
-    void      processKeyboard(...); void processMouse(...); void processScroll(...);
+    void      move(float forward, float right, float up, float dt);
+    void      rotate(float xOffset, float yOffset);
+    void      adjustFov(float offset);
     glm::vec3 getPosition() const; glm::vec3 getFront() const; glm::vec3 getUp() const;
     void      setFov(float); float getFov() const;
 };
@@ -203,7 +205,7 @@ public:
 struct Vertex { glm::vec3 position, normal, color; glm::vec2 texCoord;
                 glm::vec3 tangent, bitangent; glm::ivec4 boneIds; glm::vec4 boneWeights; };
 void calculateTangents(std::vector<Vertex>&, const std::vector<uint32_t>& indices);
-class Mesh         { /* static  GL_STATIC_DRAW VBO/IBO + VAO */ };
+class Mesh         { /* static VBO/IBO (immutable storage) + VAO */ };
 class DynamicMesh  { /* GL_DYNAMIC_STORAGE_BIT VBO; updateVertices() per frame */ };
 // see renderer/mesh.h:39, renderer/dynamic_mesh.h:22 for full surface.
 ```
@@ -227,7 +229,8 @@ struct SpotLight        { /* direction + inner/outer cone */ };
 // renderer/framebuffer.h, renderer/fullscreen_quad.h — render-target + post-process primitives.
 struct FramebufferConfig { int width, height, samples; bool hasColor, hasDepth, isFloat, isDepthTex; };
 class  Framebuffer  { void bind(); static void unbind(); void resolve(Framebuffer& dst);
-                      void resize(int w, int h); GLuint getColorTexture() const; ... };
+                      void resize(int w, int h); void bindColorTexture(int unit = 0, int attachment = 0);
+                      GLuint getColorAttachmentId() const; ... };
 class  FullscreenQuad { void draw() const; };
 // see renderer/framebuffer.h:26 for full surface.
 ```
@@ -281,7 +284,7 @@ void        runIblCaptureSequence(std::initializer_list<std::function<void()>> s
 enum class AntiAliasMode { NONE, MSAA_4X, TAA, SMAA };
 class Taa  { glm::vec2 getJitterOffset() const; void nextFrame();
              glm::mat4 jitterProjection(const glm::mat4&, int w, int h) const;
-             void resolve(GLuint scene, GLuint motion, GLuint history, GLuint output); };
+             Framebuffer& getCurrentFbo(); Framebuffer& getHistoryFbo(); void swapBuffers(); };
 class Smaa { /* edge → blend-weight (area + search LUT) → neighborhood blend; HIGH preset */ };
 class Skybox { bool loadCubemap(const std::vector<std::string>&); bool loadEquirectangular(const std::string&);
                void draw() const; GLuint getTextureId() const; };
@@ -326,7 +329,7 @@ template<typename Io = CullFaceGlIo>      class ScopedCullFaceImpl   { ... };
 template<typename Io = ShadowDepthGlIo>   class ScopedShadowDepthStateImpl { ... };
 
 template<typename Creator = GlTextureCreator> struct SamplerFallbackImpl
-{ GLuint sampler2D(); GLuint samplerCube(); GLuint sampler2DArray(); GLuint sampler3D();
+{ GLuint getSampler2D(); GLuint getSamplerCube(); GLuint getSampler2DArray(); GLuint getSampler3D();
   void shutdown(); };
 
 inline glm::mat3 computeNormalMatrix(const glm::mat4& model);          // uniform-scale fast path
@@ -349,8 +352,9 @@ void updatePrevWorldCache(Cache& cache,   // PrevWorldCache
 // sprite_atlas.h, tilemap_renderer.h, text_renderer.h, font.h, debug_draw.h,
 // frame_diagnostics.h — satellite renderers.
 class TerrainRenderer    { bool init(const std::string& assetPath);
-                           void render(const Scene&, const Camera&, float aspect, ...,
-                                       CascadedShadowMap*); };
+                           void render(const Terrain&, const Camera&, float aspect,
+                                       const SceneRenderData&, CascadedShadowMap* = nullptr,
+                                       const glm::vec4& clipPlane = glm::vec4(0.0f)); };
 class FoliageRenderer    { void render(const std::vector<const FoliageChunk*>&,
                                        const Camera&, const glm::mat4& viewProj,
                                        float time, float maxDist,
@@ -652,7 +656,7 @@ Cited research / authoritative external sources:
 - Bruno Opsenica, *Image Based Lighting with Multiple Scattering* (2025) — energy-conservation extension to the split-sum approximation; informs the `m_iblMultiplierOverride` diagnostic. <https://bruop.github.io/ibl/>
 - Technik90, *IBL Optimization Study* (2025-12) — 64-sample-budget GGX prefilter benchmark; relevant when deciding the engine's BRDF-LUT resolution + sample count. <http://technik90.blogspot.com/2025/12/ibl-optimization-study.html>
 - Microsoft Win32, *Cascaded Shadow Maps* — canonical CSM algorithm reference. <https://learn.microsoft.com/en-us/windows/win32/dxtecharts/cascaded-shadow-maps>
-- The Code Corsair, *Temporal AA and the Quest for the Holy Trail* — TAA neighborhood clamp / clip / variance-clip taxonomy used by `Taa::resolve`. <https://www.elopezr.com/temporal-aa-and-the-quest-for-the-holy-trail/>
+- The Code Corsair, *Temporal AA and the Quest for the Holy Trail* — TAA neighborhood clamp / clip / variance-clip taxonomy behind the TAA resolve shader. <https://www.elopezr.com/temporal-aa-and-the-quest-for-the-holy-trail/>
 - Alex Tardif, *Temporal Antialiasing Starter Pack* — per-pixel motion-vector + history-confidence reference. <https://alextardif.com/TAA.html>
 - LearnOpenGL, *Specular IBL* — split-sum walkthrough used as the working reference during initial implementation. <https://learnopengl.com/PBR/IBL/Specular-IBL>
 - Vulkan Tutorial, *Forward, Forward+, and Deferred — choosing the right path* (2025) — current trade-off framing supporting the engine's "forward + clustered light list when scaling needed" stance vs. early-deferred. <https://docs.vulkan.org/tutorial/latest/Building_a_Simple_Engine/Advanced_Topics/Forward_ForwardPlus_Deferred.html>

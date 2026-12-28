@@ -356,7 +356,7 @@ class PhysicsDebugDraw {
 
 **Non-obvious contract details:**
 
-- **Single-instance, single-thread.** `PhysicsWorld` owns Jolt globals (`Factory::sInstance`, registered types, default allocator). Constructing two `PhysicsWorld` instances simultaneously is **undefined behaviour** — Jolt's globals don't support it. The engine creates exactly one inside `Engine`. (Tests work around this by sharing a fixture or accepting that two worlds in sequence are fine.)
+- **One thread; Jolt globals are shared.** Jolt's allocator, factory and type registry are process-wide. Each `PhysicsWorld` holds one use of them: the first sets them up and the last tears them down, so two worlds can exist at once. The engine creates one, inside `Engine`.
 - **Fixed-step accumulator.** `PhysicsWorld::update(dt)` accumulates real time and steps Jolt at exactly `fixedTimestep` (default 1/60 s). The accumulator is clamped to `4 × fixedTimestep` to defeat the "spiral of death" — pause / breakpoint / hitch survives, longer freeze drops time. **Never** call `JPH::PhysicsSystem::Update` from feature code (CODING_STANDARDS §30).
 - **Body IDs use `IsInvalid()`, not `== 0`.** `BodyID(0)` is a valid live body; the sentinel is the default-constructed `JPH::BodyID()`. `RigidBody::hasBody()` and `ConstraintHandle::isValid()` honour this.
 - **Constraint storage is `std::map<uint32_t, PhysicsConstraint>`** (not `unordered_map`). Phase 10.9 Ph6 made this deterministic on purpose: hash-dependent iteration order would break replay (Phase 11A) and break-order tests. Per-slot `generation` lives on the handle, not a global counter; indices are not reused.
@@ -368,7 +368,7 @@ class PhysicsDebugDraw {
 - **GPU cloth context-affinity.** `GpuClothSimulator::initialize()` and the destructor require a current OpenGL 4.5 context. `GpuClothSimulator::isSupported()` is the no-context-safe probe — the factory uses it before instantiating.
 - **Float determinism:** physics + cloth translation units must not compile with `-ffast-math` / `/fp:fast` (CODING_STANDARDS §30). Phase 11A replay parity depends on bit-identical IEEE-754 behaviour.
 
-**Stability:** the facade above is semver-frozen for `v0.x`. Two known evolution points: (a) Phase 10.9 Ph3 will add `PhysicsWorld::sphereCast` for Phase 10.8 third-person camera wall-probing — additive; (b) `RigidBody::syncTransform` may move from the matrix-override path back to a quaternion-native `Transform` once the engine-wide Euler→quaternion migration lands (Phase 10.9 Ph9 shipped the matrix-override stepping stone — see Open Q4).
+**Stability:** the facade above is semver-frozen for `v0.x`. One known evolution point: `RigidBody::syncTransform` may move from the matrix-override path back to a quaternion-native `Transform` once the engine-wide Euler→quaternion migration lands (Phase 10.9 Ph9 shipped the matrix-override stepping stone — see Open Q4).
 
 ## 5. Data Flow
 
@@ -377,10 +377,10 @@ class PhysicsDebugDraw {
 1. `Engine::run()` → `Timer::update()` → `dt`.
 2. `Window::pollEvents()` and `InputManager::update()` (engine/core).
 3. `FirstPersonController::update(dt, …)` reads input → computes desired XZ velocity. If physics character controller is enabled (`m_usePhysicsController`), the FPC runs `processLookOnly(dt)` (camera/yaw/pitch only) and the desired velocity is fed to `PhysicsCharacterController::update(dt, desiredVel)` instead.
-4. `PhysicsWorld::update(dt)` →
+4. `PhysicsWorld::update(dt, onFixedStep)` →
    1. accumulator += dt; clamp to `4 × fixedTimestep`.
-   2. while accumulator ≥ fixedTimestep: `m_physicsSystem->Update(fixedTimestep, collisionSteps, tempAlloc, jobSystem)`; accumulator -= fixedTimestep.
-5. `PhysicsWorld::checkBreakableConstraints(dt)` — walk `m_constraints` in sorted index order, sample per-constraint solver lambda, disable any whose force exceeds threshold. (Phase 10.9 Ph1 will move this *inside* the fixed-step loop and divide by `fixedTimestep`, not frame `dt`. Currently runs at variable rate — Open Q1.)
+   2. while accumulator ≥ fixedTimestep: `m_physicsSystem->Update(fixedTimestep, collisionSteps, tempAlloc, jobSystem)`; `onFixedStep(fixedTimestep)`; accumulator -= fixedTimestep.
+5. The engine's `onFixedStep` updates the character controller and calls `PhysicsWorld::checkBreakableConstraints(fixedTimestep)`, which walks `m_constraints` in sorted index order and disables any constraint whose force exceeds its threshold.
 6. For every entity with a `RigidBody` component: `syncTransform()` — `DYNAMIC` writes `Transform` from Jolt; `KINEMATIC` writes Jolt from `Transform`; `STATIC` moves the body when the entity's world matrix changed.
 7. `SystemRegistry::updateAll(dt)` walks domain systems in `UpdatePhase` order. Cloth components run inside their owning system's update.
 8. For every `ClothComponent::update(dt)`:
@@ -418,7 +418,7 @@ Identical XPBD math, dispatched as a chain of compute shaders per substep:
 
 Once per frame: before the substeps, the wind clock advances and a sleeping cloth either wakes (gust above 0.1) or skips every dispatch; with adaptive damping on, `cloth_velocity_stats.comp` sums the frame-start speeds for step 7. After the substeps: `cloth_normals.comp` (recompute per-vertex normals), then the sleep check — `cloth_velocity_stats.comp` sums the kinetic energy on the GPU and the CPU reads back one `vec4` to decide, as in CPU step 4.
 
-`getPositions()` / `getNormals()` lazily refresh CPU mirror via `glGetNamedBufferSubData` when called between simulate steps; the renderer reads the SSBOs directly once Phase 9B Step 8 lands (see Open Q3).
+`getPositions()` / `getNormals()` lazily refresh CPU mirror via `glGetNamedBufferSubData` when called between simulate steps; the renderer reads the SSBOs directly once Phase 9B Step 8 lands.
 
 **Cold start (`Engine::initialize` — physics slice):**
 
@@ -512,7 +512,7 @@ Per CODING_STANDARDS §13. Two layers of threading apply to this subsystem: the 
 | `PhysicsWorld::initialize` (one-shot) | < 50 ms | TBD — Phase 11 audit |
 | `createClothSolverBackend` (`cloth_backend_factory.h`) (no GL touch path) | < 1 ms | TBD — Phase 11 audit |
 
-Profiler markers / capture points: `PhysicsDebugDraw::draw` emits a `glPushDebugGroup("PhysicsDebugDraw")`. `GpuClothSimulator::simulate` wraps each compute dispatch in `glPushDebugGroup("ClothCompute::<phase>")` so RenderDoc captures show the wind / integrate / constraints / dihedral / LRA / collision / normals chain explicitly. Logger emits a single `Info` line per `PhysicsWorld::initialize` containing thread count and timestep.
+Profiler markers / capture points: `GpuClothSimulator::simulate` wraps each compute dispatch in `glPushDebugGroup("ClothCompute::<phase>")` so RenderDoc captures show the wind / integrate / constraints / dihedral / LRA / collision / normals chain explicitly. Logger emits a single `Info` line per `PhysicsWorld::initialize` containing thread count and timestep.
 
 Stress harnesses: `tests/test_advanced_physics.cpp` exercises constraint chains; `tests/test_cloth_solver_improvements.cpp` exercises 64 × 64 cloth at full substep count. Neither runs in the 60 FPS budget — they're correctness regressions, not performance gates.
 
@@ -537,19 +537,19 @@ Per CODING_STANDARDS §11 — no exceptions on the steady-state path.
 | `PhysicsWorld::initialize` failed (e.g. Jolt allocator OOM) | `std::bad_alloc` propagates | App aborts; matches §11 — OOM is fatal during init. |
 | `PhysicsWorld::initialize` called twice | `Logger::warning("PhysicsWorld already initialized")` + return `true` | Idempotent — caller sees success, no state change. |
 | `RigidBody::createBody` with `MESH` shape, but neither indices nor a mesh on the entity | `Logger::error` + body not created (`m_bodyId.IsInvalid() == true`) | Caller checks `hasBody()`. |
-| `RigidBody::createBody` with `CONVEX_HULL` and < 4 vertices | Jolt rejects via assert (debug) / produces an empty hull (release) | Fix the caller — degenerate input. |
+| `RigidBody::createBody` with `CONVEX_HULL` and < 4 vertices, or a hull Jolt cannot build | `Logger::error` + body not created | Caller checks `hasBody()`. |
 | `RigidBody::syncTransform` called before `createBody` | No-op (defensive `hasBody()` guard) | None — silent fast path. |
 | `PhysicsCharacterController::initialize` with uninitialised world | Returns `false` + `Logger::error` | Caller defers character creation until `world.isInitialized()`. |
 | `ConstraintHandle` is stale (slot freed + bumped generation) | `getConstraint(handle) == nullptr`; `removeConstraint` is no-op | Caller treats stale handle as invalid; no crash. |
 | Constraint creation with two `Body::sFixedToWorld` bodies | Logger warning + `ConstraintHandle{}` (invalid) returned | Caller fixes the call. |
-| Breakable constraint exceeded threshold | Constraint disabled in-place; `isEnabled() == false`; reported via `getConstraint(...)->isEnabled()` | Game code subscribes to a per-constraint "broke" signal (currently polled, not event-bus — Open Q2). |
+| Breakable constraint exceeded threshold | Constraint disabled in-place; `isEnabled() == false`; reported via `getConstraint(...)->isEnabled()` | Game code subscribes to a per-constraint "broke" signal (currently polled, not event-bus). |
 | `rayCast` with zero-length direction or `maxDistance ≤ 0` | Returns `false`; `outBodyId.IsInvalid() == true` | Caller treats as "no hit" — Phase 10.9 Ph2 pinned the contract in `Ph2_ZeroOrNegativeRangeMisses`. |
 | `BVH::build` with mismatched vertex / index counts | `Logger::error`; `isBuilt() == false` | Caller checks `isBuilt()`. |
 | Cloth `initialize` with non-finite `particleMass` / `spacing` / `damping` / `gravity` (Phase 10.9 Cl8) | `Logger::error` + early return; component stays `isReady() == false` | Caller fixes the config. |
 | Cloth `simulate` with `substeps > MAX_SUBSTEPS` (silently) | Internally clamped; `setSubsteps` on either backend also clamps | None — defensive cap (Phase 10.9 Cl7). |
 | GPU cloth `initialize` with no GL context | `Logger::error`; falls back via factory to CPU backend | None — factory handles it. |
 | GPU cloth shader compile / link failed | `Logger::error`; `hasShaders() == false`; `simulate()` is a no-op (skeleton path) | Asset path mis-set; check `setShaderPath()` matches install layout. |
-| Cylinder / box / mesh collider added to GPU backend | One-time `Logger::warning`; collider dropped | Use the CPU backend if these colliders are required (or wait on Phase 9B Step ≥ 11 — Open Q3). |
+| Cylinder / box / mesh collider added to GPU backend | One-time `Logger::warning`; collider dropped | Use the CPU backend if these colliders are required (or wait on Phase 9B Step ≥ 11). |
 | Save / replay determinism break (Phase 11A only) | Detected at replay time via per-tick state hash mismatch | Bisect physics translation units for `-ffast-math` regression; re-run with `JPH_FLOATING_POINT_EXCEPTIONS_ENABLED`. |
 | Programmer error (null shape ptr, OOB body ID) | `JPH_ASSERT` (debug) / UB (release), routed through `joltAssertFailed` → `Logger::error` | Fix the caller. |
 | Out of memory (`std::bad_alloc` from any allocator) | Propagates | App aborts (matches CODING_STANDARDS §11). |
@@ -645,11 +645,11 @@ Internal cross-references:
 
 | # | Question | Owner | Target |
 |---|----------|-------|--------|
-| 1 | **Ph1.** Move `checkBreakableConstraints` (and the character-controller update) inside the fixed-step loop. The breakable lambda should divide by `m_fixedTimestep`, not the variable frame `dt` — currently breaks feel inconsistent at variable frame rates. Tracked in ROADMAP §10.9 Slice 7. | milnet01 | Phase 10.9 Slice 7 close |
-| 2 | **Ph3.** Add `PhysicsWorld::sphereCast(origin, direction, radius, maxDistance, ...)`. Originally Phase 10.8 CM3 (third-person camera wall-probe); pulled into Phase 10.9 so 10.8 consumes it instead of authoring it. | milnet01 | Phase 10.9 Slice 7 close |
-| 3 | **Ph4.** Breakable-constraint force sums currently include linear lambdas only — extend to rotation lambdas (hinge limit) and slider position-limit lambdas; without them, hinge / slider limit breaks under-trigger. | milnet01 | Phase 10.9 Slice 7 close |
+| 1 | **Ph1 — resolved.** The character controller and the breakable check run once per fixed step, dividing by the fixed timestep. Kept at this number because other sections cite §15 by number. | milnet01 | done |
+| 2 | **Ph3 — resolved.** `PhysicsWorld::sphereCast` exists. Kept at this number because other sections cite §15 by number. | milnet01 | done |
+| 3 | **Ph4 — resolved.** The breakable force sums include rotation, limit and motor lambdas. Kept at this number because other sections cite §15 by number. | milnet01 | done |
 | 4 | **Ph5 — resolved.** The split landed: `PLAYER_CHARACTER` and `NPC_CHARACTER` are separate object layers, so a player and an NPC collide while two of the same kind do not (`ObjectLayerPairFilter`, `physics_layers.h`). Kept at this number because other sections cite §15 by number. | milnet01 | done |
-| 5 | **Ph8.** Constraint creation must take `BodyLockMultiWrite` on `{bodyA, bodyB}`. Today a raw `JPH::Body*` escapes a single-body `BodyLockWrite` scope (`physics_world.cpp:322-344`) and is used at multiple call sites outside the lock. UB under concurrent broadphase update. | milnet01 | Phase 10.9 Slice 7 close |
+| 5 | **Ph8 — resolved.** Constraint creation locks both bodies with `BodyLockMultiWrite`. Kept at this number because other sections cite §15 by number. | milnet01 | done |
 | 6 | **Cl1.** CPU↔GPU cloth parity harness: headless test that drives identical `ClothConfig` on both backends for 2 s and asserts per-particle position delta < ε. Depends on shader infrastructure (`Sh1–Sh4`). The §6 dual-implementation rule names this test as the parity gate. | milnet01 | Phase 10.9 Slice 17 close |
 | 7 | **Cl4 — resolved.** Both backends start at `kDefaultDihedralBendCompliance` (`cloth_dihedral.h`), and `GpuClothSimulator::setDihedralBendCompliance` re-uploads the dihedral buffer. Kept at this number because other sections cite §15 by number. | milnet01 | done |
 | 8 | **Cl5.** GPU `reset()` semantics: capture proper rest snapshot (mirror CPU `m_initialPositions`) OR document divergent semantics in the header. Pinned particles currently snap to last-pinned-position, not initial grid. | milnet01 | Phase 10.9 Slice 17 close |

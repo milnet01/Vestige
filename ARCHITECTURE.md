@@ -348,7 +348,7 @@ ImGui WYSIWYG, dockable panels.
 
 ## 16. Profiler
 
-`CpuProfiler` — scoped per-frame CPU markers. `GpuTimer` — GL timer queries per pass. `MemoryTracker` — allocation counts. `PerformanceProfiler` — aggregates metrics for the editor panel.
+`CpuProfiler` — scoped per-frame CPU markers. `GpuTimer` — GL timer queries per pass. `MemoryTracker` — GPU video memory; its CPU heap counters have no caller. `PerformanceProfiler` — aggregates metrics for the editor panel.
 
 ---
 

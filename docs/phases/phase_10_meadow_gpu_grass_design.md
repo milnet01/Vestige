@@ -408,12 +408,9 @@ lawn / bristle-brush".
   turbulence. (Offsetting the control points slightly lengthens the Bézier arc — a
   faint stretch — negligible at the clamped gentle amplitude of §11; if it ever shows,
   apply the bend as a small rotation about the root instead of a control-point offset.)
-- **Shadow casting:** grass casting into the CSM is **expensive** (research §3 notes
-  it is often skipped/limited). **Decided for v1: grass does NOT cast shadows** (it
-  still *receives* them; a High/Ultra-only cast is a later candidate). This is a
-  deliberate scope cap — logged per project Rule 5 in the **G4 commit + CHANGELOG**
-  when the shading slice ships. The §13 open-questions entry is **confirm-only** (the
-  decision stands unless the reviewer objects), not a re-open.
+- **Shadow casting:** grass casts into cascade 0 only, through
+  `Renderer::setGrassShadowCaster` and `GrassRenderer::renderShadow`
+  (3D_E-0042).
 
 ### 5.5 Data model (SSBO from day one)
 
@@ -646,7 +643,7 @@ Each slice commits locally; the phase pushes when G5 lands green.
   billboard path stays intact for flowers, and a stall in any slice leaves the prior
   committed slice working, so it never breaks the meadow build.
 - **Shadow-cast omission looks wrong** (grass not self/tree-shadowing) → grass still
-  *receives* shadows; casting is a tracked High/Ultra follow-up, Rule-5 logged.
+  *receives* shadows; casting has since landed (3D_E-0042).
 
 ## 13. Open questions for review
 

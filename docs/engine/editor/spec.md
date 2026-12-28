@@ -61,7 +61,7 @@
       │                ▼                     │                     │
       │       ┌──────────────────┐           │                     │
       │       │ EditorCommand    │           │                     │
-      │       │ base + 13 conc.  │           │                     │
+      │       │ base + concrete  │           │                     │
       │       └────────┬─────────┘           │                     │
       ▼                ▼                     ▼                     ▼
                  mutate Scene + ResourceManager + Terrain + FoliageManager
@@ -101,7 +101,7 @@ Key abstractions:
 | Panel classes (~25) | class | Each panel owns its own state; drawn from `Editor::drawPanels`. `engine/editor/panels/*.h` |
 | Tool classes (~10) | class | Editor-mode-only manipulators driving gizmo / brush / drag interactions. `engine/editor/tools/*.h` |
 | Widget classes (5) | class | Reusable ImGui composite controls (curve, gradient, node graph). `engine/editor/widgets/*.h` |
-| Concrete commands (13) | class | `transform_command.h`, `create_entity_command.h`, `delete_entity_command.h`, `reparent_command.h`, `align_distribute_command.h`, `composite_command.h`, `entity_property_command.h`, `particle_property_command.h`, `paint_foliage_command.h`, `paint_scatter_command.h`, `place_tree_command.h`, `terrain_sculpt_command.h`, `editor_command.h` (base). |
+| Concrete commands | class | One `*_command.h` per edit in `engine/editor/commands/`, including `group_entities`, `cutout_opening`, `density_paint`, `clear_matrix_override` and `component_property`. `editor_command.h` is the base. |
 
 ## 4. Public API
 
@@ -290,8 +290,8 @@ Panel and tool surfaces follow a uniform template — most expose `initialize / 
 4. `Editor::drawPanels(renderer, scene, camera, timer, window)`:
    1. Begin DockSpaceOverViewport (ImGui docking branch).
    2. Draw main menu bar → calls `FileMenu::drawMenuItems` + Edit / View / Create / Help menus.
-   3. Process global shortcuts: Ctrl+Z/Y (undo/redo via `CommandHistory`), Ctrl+S/N/O/Q (`FileMenu::processShortcuts`), F (focus selected via `EditorCamera::focusOn`), Numpad 1/3/7 (view presets), Ctrl+D (duplicate), Ctrl+G (group), Delete (`EntityActions::deleteSelectedEntities`).
-   4. Draw 3D viewport — `ImGui::Image(rendererFboTexture)` sized to the dock cell. Capture viewport bounds → `m_viewportMin/Max` for next-frame click detection.
+   3. Process global shortcuts: Ctrl+Z/Y (undo/redo via `CommandHistory`), Ctrl+N/O/S/Q (`FileMenu::processShortcuts`). F (`Editor::focusSelection`) and Numpad 1/3/7 (view presets) are handled in `engine/core/engine.cpp`.
+   4. Draw 3D viewport — `ImGui::Image(rendererFboTexture)` sized to the dock cell. Capture viewport bounds → `m_viewportMin/Max` for next-frame click detection. While the viewport has focus, `processEntityShortcuts` handles Delete (`EntityActions::buildDeleteCommand`), Ctrl+D (duplicate) and Ctrl+G (group).
    5. Draw panels (Hierarchy → Inspector → Asset Browser → Environment → Terrain → … → Settings). Each panel's `draw(...)` reads + mutates its bound subsystem.
    6. Draw `ImGuizmo::Manipulate` over the viewport when an entity is selected. Gizmo deltas → on release, push a `TransformCommand` into `CommandHistory` (the slider-drag merge swallows interim mutations into one undo entry).
    7. Draw FileMenu dialogs (open/save browser, unsaved-changes modal, recovery modal).

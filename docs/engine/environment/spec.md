@@ -382,7 +382,7 @@ public:
 - `Terrain::raycast` uses uniform stepping then bilinear-height refinement — `maxDist` is metres, not heightmap texels.
 - `FoliageChunk::CHUNK_SIZE = 16.0` m is **load-bearing** for the packed-key format (`packChunkKey(x, z)` assumes int32 grid coords); changing it without a versioned save migration breaks scene files.
 - `FoliageChunk::getFoliage(typeId)` returns `EMPTY_FOLIAGE` (a static empty vector) when the type id is not present — never returns a dangling reference. Mutable equivalent (`getFoliageMutable`) returns `nullptr`.
-- `FoliageManager::paintScatter` / `placeTree` enforce **minimum spacing** (`TreeSpeciesConfig::minSpacing`) — too-close placement returns an empty undo record, not an error.
+- `FoliageManager::placeTree` enforces **minimum spacing** (`TreeSpeciesConfig::minSpacing`) — too-close placement returns an empty undo record, not an error. `paintScatter` checks no spacing, so scatter instances can overlap.
 - `FoliageManager::getVisibleChunks` (out-param overload) preserves caller-owned vector capacity across frames; the by-value overload allocates each call (audit-flagged H9). Render callers must use the out-param form.
 - `DensityMap::sample` returns **`1.0` for out-of-bounds** queries (forgiving; foliage paint then proceeds at full requested density). This is intentional — an uninitialised density map is "all on" so callers don't need a null-check around every sample.
 - `FoliageManager::deserialize`, `FoliageChunk::deserialize` and `DensityMap::deserialize` skip an entry they cannot read, log a warning naming it, keep the rest and return how many they skipped (3D_E-1097). After 20 names the log only counts. `SceneSerializer::loadScene` adds the number to `warningCount`.
