@@ -19,6 +19,8 @@ All notable changes to the Formula Workbench are documented in this file.
   skipped with that reason, where it said "perfect fit".
 - **A template can be dragged onto the node canvas (3D_E-1133).** Only
   clicking it worked; a drop did nothing.
+- **The data table stays quick with a large data set (3D_E-1215).** It draws
+  only the rows in view.
 - **The windows open side by side (3D_E-1064).** With no saved layout,
   the Workbench docks its panels into left, right, centre and bottom
   areas instead of piling them on one spot. A saved layout is kept.

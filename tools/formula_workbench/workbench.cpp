@@ -423,43 +423,49 @@ void Workbench::renderDataEditor()
         ImGui::TableSetupColumn("Observed");
         ImGui::TableHeadersRow();
 
-        // Data rows
+        // Data rows, only those in view: a data set can have 100,000.
         int toRemove = -1;
-        for (size_t i = 0; i < m_dataPoints.size(); ++i)
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(m_dataPoints.size()));
+        while (clipper.Step())
         {
-            ImGui::TableNextRow();
-            ImGui::PushID(static_cast<int>(i));
-
-            // Row number with remove button
-            ImGui::TableNextColumn();
-            if (ImGui::SmallButton("X"))
-                toRemove = static_cast<int>(i);
-            ImGui::SameLine();
-            ImGui::Text("%zu", i + 1);
-
-            // Variable columns
-            for (const auto& name : scalarInputs)
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
             {
+                const size_t i = static_cast<size_t>(row);
+                ImGui::TableNextRow();
+                ImGui::PushID(row);
+
+                // Row number with remove button
                 ImGui::TableNextColumn();
-                // "nan" shows a value the imported file did not give; reading
-                // it with [] would store a 0 that is then fitted as data.
-                const auto cell = m_dataPoints[i].variables.find(name);
-                float val = cell != m_dataPoints[i].variables.end()
-                    ? cell->second : std::numeric_limits<float>::quiet_NaN();
+                if (ImGui::SmallButton("X"))
+                    toRemove = row;
+                ImGui::SameLine();
+                ImGui::Text("%zu", i + 1);
+
+                // Variable columns
+                for (const auto& name : scalarInputs)
+                {
+                    ImGui::TableNextColumn();
+                    // "nan" shows a value the imported file did not give; reading
+                    // it with [] would store a 0 that is then fitted as data.
+                    const auto cell = m_dataPoints[i].variables.find(name);
+                    float val = cell != m_dataPoints[i].variables.end()
+                        ? cell->second : std::numeric_limits<float>::quiet_NaN();
+                    ImGui::SetNextItemWidth(-1);
+                    ImGui::PushID(name.c_str());
+                    if (ImGui::InputFloat("##value", &val, 0.0f, 0.0f, "%.4f"))
+                        m_dataPoints[i].variables[name] = val;
+                    ImGui::PopID();
+                }
+
+                // Observed column
+                ImGui::TableNextColumn();
                 ImGui::SetNextItemWidth(-1);
-                std::string label = "##" + name + std::to_string(i);
-                if (ImGui::InputFloat(label.c_str(), &val, 0.0f, 0.0f, "%.4f"))
-                    m_dataPoints[i].variables[name] = val;
+                ImGui::InputFloat("##observed", &m_dataPoints[i].observed,
+                                  0.0f, 0.0f, "%.4f");
+
+                ImGui::PopID();
             }
-
-            // Observed column
-            ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-1);
-            std::string obsLabel = "##obs" + std::to_string(i);
-            ImGui::InputFloat(obsLabel.c_str(), &m_dataPoints[i].observed,
-                              0.0f, 0.0f, "%.4f");
-
-            ImGui::PopID();
         }
 
         ImGui::EndTable();

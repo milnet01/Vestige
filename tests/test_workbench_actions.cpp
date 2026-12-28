@@ -331,3 +331,43 @@ TEST_F(WorkbenchActions, ShowingTheDataTableDoesNotFillInMissingColumns_1119)
     m_bench.fit();
     EXPECT_FALSE(m_bench.hasFit()) << m_bench.status();
 }
+
+TEST_F(WorkbenchActions, TheDataTableDrawsOnlyTheRowsInView_1215)
+{
+    m_bench.select("beer_lambert");
+    DataPoint point;
+    point.variables = {{"I0", 1.0f}, {"depth", 2.0f}};
+    m_bench.data().assign(5000, point);
+
+    Vestige::Test::PanelDriver panel([this] { m_bench.drawDataTable(); });
+    panel.frames(3);
+
+    int drawnRows = 0;
+    for (const ImGuiListClipperData& used : ImGui::GetCurrentContext()->ClipperTempData)
+        for (const ImGuiListClipperRange& range : used.Ranges)
+            drawnRows += range.Max - range.Min;
+    EXPECT_GT(drawnRows, 0) << "the table draws every row it has";
+    EXPECT_LT(drawnRows, 100);
+}
+
+TEST_F(WorkbenchActions, ACellOfTheDataTableCanBeEdited_1215)
+{
+    m_bench.select("beer_lambert");
+    DataPoint point;
+    point.variables = {{"I0", 1.0f}, {"depth", 2.0f}};
+    m_bench.data().assign(3, point);
+
+    Vestige::Test::PanelDriver panel([this] { m_bench.drawDataTable(); });
+    panel.frames(3);
+    ImGuiTable* table = nullptr;
+    for (int i = 0; i < ImGui::GetCurrentContext()->Tables.GetMapSize(); ++i)
+        if (ImGuiTable* candidate = ImGui::GetCurrentContext()->Tables.TryGetMapData(i))
+            table = candidate;
+    ASSERT_NE(table, nullptr);
+    const int secondRow = 1;
+    const ImGuiID row = ImHashData(&secondRow, sizeof(secondRow), table->ID);
+    ASSERT_TRUE(panel.type(ImHashStr("##observed", 0, row), "7.5"));
+
+    EXPECT_FLOAT_EQ(m_bench.data()[1].observed, 7.5f);
+    EXPECT_FLOAT_EQ(m_bench.data()[0].observed, 0.0f);
+}
