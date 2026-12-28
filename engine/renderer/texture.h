@@ -124,6 +124,13 @@ public:
     static bool decodeExr(const std::string& filePath, int& width, int& height,
                           std::vector<float>& rgba);
 
+    /// @brief Reads an image file's width and height from its header, without
+    ///        decoding the image.
+    /// @param isFloat Receives whether it is an EXR file, whose pixels are floats.
+    /// @return False when they cannot be read, or for an EXR file that
+    ///         decodeExr() refuses by its header; the log then says why.
+    static bool readFileSize(const std::string& filePath, int& width, int& height, bool& isFloat);
+
 private:
     /// @brief loadFromFile() and loadFromMemory(), but they may throw.
     bool readFile(const std::string& filePath, bool linear);

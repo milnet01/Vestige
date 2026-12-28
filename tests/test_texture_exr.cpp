@@ -12,10 +12,17 @@
 /// exact. Needs no GL context.
 
 #include "renderer/texture.h"
+#include "core/logger.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -77,4 +84,32 @@ TEST(TextureExr, RejectsNonExrFile)
                                         + "/../../test_texture_exr.cpp",
                                     width, height, rgba));
     EXPECT_TRUE(rgba.empty());
+}
+
+// 3D_E-1601: tinyexr takes the memory for as many chunks as a "chunkCount"
+// attribute names, up to 16 GB, before it looks for any of them.
+TEST(TextureExr, AFileThatNamesMoreChunksThanItHoldsIsRefusedByItsHeader_1601)
+{
+    std::string bytes;
+    {
+        std::ifstream in(kFixture, std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    ASSERT_GT(bytes.size(), 8u);
+    const std::array<std::int32_t, 2> sizeAndCount = {4, 1'000'000};
+    std::string attribute("chunkCount\0int\0", 15);
+    attribute.append(reinterpret_cast<const char*>(sizeAndCount.data()), sizeof(sizeAndCount));
+    bytes.insert(8, attribute);  // after the magic number and the version
+
+    const std::string path = (std::filesystem::temp_directory_path()
+        / ("vestige_chunks_" + Vestige::Testing::vestigeTestStamp() + ".exr")).string();
+    const Vestige::Testing::ScopedTempFiles cleanup({path});
+    std::ofstream(path, std::ios::binary) << bytes;
+
+    int width = 0;
+    int height = 0;
+    std::vector<float> rgba;
+    EXPECT_FALSE(Texture::decodeExr(path, width, height, rgba));
+    const std::string last = Vestige::Logger::getEntries().back().message;
+    EXPECT_NE(last.find("more chunks than it can hold"), std::string::npos) << last;
 }

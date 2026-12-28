@@ -16,8 +16,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <memory>
+#include <system_error>
 #include <vector>
 
 namespace Vestige
@@ -413,6 +415,77 @@ bool Texture::loadFromMemory(const unsigned char* rawData, int width, int height
     return true;
 }
 
+/// Reads the size of an EXR image. False, with the reason in the log, for a
+/// file whose header asks for more memory than the image can need: tinyexr
+/// takes all of it before it reads any pixels.
+static bool readExrSize(const std::string& filePath, int& width, int& height)
+{
+    EXRVersion version;
+    EXRHeader header;
+    InitEXRHeader(&header);
+    const char* headerErr = nullptr;
+    // Multi-part and deep files are refused before any header parse, as
+    // LoadEXR refuses them: tinyexr's multi-part header parser carries
+    // an unfixed advisory (CVE-2026-110597, SECURITY.md).
+    if (ParseEXRVersionFromFile(&version, filePath.c_str()) != TINYEXR_SUCCESS
+        || version.multipart != 0 || version.non_image != 0
+        || ParseEXRHeaderFromFile(&header, &version, filePath.c_str(), &headerErr)
+               != TINYEXR_SUCCESS)
+    {
+        Logger::error("Failed to read EXR header: " + filePath
+            + (headerErr ? std::string(" — ") + headerErr : std::string()));
+        FreeEXRErrorMessage(headerErr);
+        FreeEXRHeader(&header);
+        return false;
+    }
+    const long long w = static_cast<long long>(header.data_window.max_x)
+                      - header.data_window.min_x + 1;
+    const long long h = static_cast<long long>(header.data_window.max_y)
+                      - header.data_window.min_y + 1;
+    const long long channels = header.num_channels;
+    const bool tiled = header.tiled != 0;
+    const long long tileW = std::max(header.tile_size_x, 1);
+    const long long tileH = std::max(header.tile_size_y, 1);
+    long long chunks = header.chunk_count;
+    FreeEXRHeader(&header);
+    // An RGBA image of the largest size is the most that may be decoded; one
+    // with more channels must be smaller.
+    static constexpr long long MOST_NUMBERS = 4LL * kMaxTextureSize * kMaxTextureSize;
+    if (w < 1 || h < 1 || w > kMaxTextureSize || h > kMaxTextureSize
+        || channels > MOST_NUMBERS / (w * h))
+    {
+        Logger::error("EXR texture dimensions invalid or too large: " + filePath);
+        return false;
+    }
+    if (tiled)
+    {
+        chunks = std::max(chunks, ((w + tileW - 1) / tileW) * ((h + tileH - 1) / tileH));
+    }
+    // Each chunk has an entry of eight bytes in the file.
+    std::error_code ec;
+    const std::uintmax_t bytes = std::filesystem::file_size(filePath, ec);
+    if (ec || (chunks > 0 && static_cast<std::uintmax_t>(chunks) > bytes / 8))
+    {
+        Logger::error("EXR file lists more chunks than it can hold: " + filePath);
+        return false;
+    }
+    width = static_cast<int>(w);
+    height = static_cast<int>(h);
+    return true;
+}
+
+bool Texture::readFileSize(const std::string& filePath, int& width, int& height, bool& isFloat)
+{
+    isFloat = hasExtension(filePath, ".exr");
+    if (isFloat)
+    {
+        return loadOrRefuse("Texture", filePath,
+                            [&] { return readExrSize(filePath, width, height); });
+    }
+    int channels = 0;
+    return stbi_info(filePath.c_str(), &width, &height, &channels) != 0;
+}
+
 /// Frees what tinyexr hands out.
 struct ExrPixelsDeleter
 {
@@ -425,37 +498,11 @@ static bool readExrPixels(const std::string& filePath, int& width, int& height,
 {
     noteRunInput(filePath);
 
-    // Read the header first: LoadEXR allocates the whole image before the
-    // size check below could refuse it (3D_E-1035).
+    // LoadEXR allocates the whole image before the size check below could
+    // refuse it (3D_E-1035).
+    if (!readExrSize(filePath, width, height))
     {
-        EXRVersion version;
-        EXRHeader header;
-        InitEXRHeader(&header);
-        const char* headerErr = nullptr;
-        // Multi-part and deep files are refused before any header parse, as
-        // LoadEXR refuses them: tinyexr's multi-part header parser carries
-        // an unfixed advisory (CVE-2026-110597, SECURITY.md).
-        if (ParseEXRVersionFromFile(&version, filePath.c_str()) != TINYEXR_SUCCESS
-            || version.multipart != 0 || version.non_image != 0
-            || ParseEXRHeaderFromFile(&header, &version, filePath.c_str(), &headerErr)
-                   != TINYEXR_SUCCESS)
-        {
-            Logger::error("Failed to read EXR header: " + filePath
-                + (headerErr ? std::string(" — ") + headerErr : std::string()));
-            FreeEXRErrorMessage(headerErr);
-            FreeEXRHeader(&header);
-            return false;
-        }
-        const long long w = static_cast<long long>(header.data_window.max_x)
-                          - header.data_window.min_x + 1;
-        const long long h = static_cast<long long>(header.data_window.max_y)
-                          - header.data_window.min_y + 1;
-        FreeEXRHeader(&header);
-        if (w < 1 || h < 1 || w > kMaxTextureSize || h > kMaxTextureSize)
-        {
-            Logger::error("EXR texture dimensions invalid or too large: " + filePath);
-            return false;
-        }
+        return false;
     }
 
     float* data = nullptr;

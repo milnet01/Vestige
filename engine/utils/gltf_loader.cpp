@@ -445,9 +445,14 @@ static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image, bool
     }
     int width = 0;
     int height = 0;
-    int channels = 0;
-    const bool measured = stbi_info(fullPath.c_str(), &width, &height, &channels) != 0;
-    if (measured && !context.pixels.take(width, height, RGBA8_BYTES, uri))
+    bool isFloat = false;
+    const bool measured = Texture::readFileSize(fullPath, width, height, isFloat);
+    if (!measured && isFloat)
+    {
+        return nullptr;  // the log has the reason
+    }
+    if (measured
+        && !context.pixels.take(width, height, isFloat ? RGBA16F_BYTES : RGBA8_BYTES, uri))
     {
         return nullptr;
     }
@@ -458,14 +463,7 @@ static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image, bool
     // saved scene keeps them (3D_E-0874).
     const std::string lexicalPath =
         (std::filesystem::path(context.gltfDir) / uri).lexically_normal().string();
-    auto texture = context.resourceManager.loadTexture(lexicalPath, linear);
-    // stb cannot measure an EXR file, so that one is counted once it is loaded.
-    if (!measured && texture
-        && !context.pixels.take(texture->getWidth(), texture->getHeight(), RGBA16F_BYTES, uri))
-    {
-        return nullptr;
-    }
-    result = texture;
+    result = context.resourceManager.loadTexture(lexicalPath, linear);
     return result;
 }
 

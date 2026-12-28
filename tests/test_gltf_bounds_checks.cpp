@@ -27,6 +27,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -1401,6 +1402,39 @@ TEST_F(GltfClipValuesTest, AnimationsPastTheLimitDoNotPlay_1601)
         EXPECT_EQ(model->m_animationClips.size(), fits ? 1u : 0u);
     }
     EXPECT_EQ(Testing::countWarningsContaining(warning), before + 1);
+}
+
+TEST_F(GltfIndexRangeTest, AnExrFileIsMeasuredBeforeItIsDecoded_1601)
+{
+    // A real 2 x 3 image whose header is changed to say 4000 x 4000.
+    std::string bytes;
+    {
+        std::ifstream in(std::string(VESTIGE_TEXTURE_FIXTURES_DIR) + "/hdr_2x3.exr",
+                         std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const std::string name("dataWindow\0box2i\0", 17);
+    const std::size_t at = bytes.find(name);
+    ASSERT_NE(at, std::string::npos);
+    const std::array<std::int32_t, 4> window = {0, 0, 3999, 3999};
+    std::memcpy(&bytes[at + name.size() + 4], window.data(), sizeof(window));
+
+    const fs::path exr = fs::path(m_path).replace_extension(".exr");
+    const Testing::ScopedTempFiles cleanup({exr.string()});
+    std::ofstream(exr, std::ios::binary) << bytes;
+    std::ofstream{m_path} << gltfWithImages(
+        R"({"uri": ")" + exr.filename().string() + R"("})", kWholePng);
+
+    const std::string leftOut = exr.filename().string() + " (4000x4000)";
+    const auto before = Testing::countWarningsContaining(leftOut);
+    ResourceManager rm;
+    GltfLoadLimits limits;
+    limits.maxTotalImageBytes = std::size_t{4000} * 4000 * 8 - 1;
+    const auto model = GltfLoader::load(m_path.string(), rm, limits);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_textures.size(), 1u);
+    EXPECT_EQ(model->m_textures[0], rm.getDefaultTexture());
+    EXPECT_EQ(Testing::countWarningsContaining(leftOut), before + 1);
 }
 
 }  // namespace Vestige::GltfBoundsChecks::Test
