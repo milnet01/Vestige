@@ -48,8 +48,9 @@ public:
 
     /// @brief How many bytes of PCM a file decodes to, as its header tells
     ///        (an OGG tells it on its last page), without decoding it. At most
-    ///        what `loadFromFile` accepts. std::nullopt when the file does not
-    ///        open or does not say: many MP3s do not. The file may be wrong.
+    ///        what `loadFromFile` accepts. An MP3 that does not say is
+    ///        guessed from its size, on the high side. std::nullopt when the
+    ///        file does not open or a FLAC does not say. The file may be wrong.
     static std::optional<size_t> decodedBytesFromHeader(const std::string& filePath);
 
     /// @brief Gets the raw PCM sample data (signed 16-bit interleaved).

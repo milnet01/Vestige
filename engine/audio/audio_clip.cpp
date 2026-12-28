@@ -194,8 +194,18 @@ std::optional<size_t> AudioClip::decodedBytesFromHeader(const std::string& fileP
         if (drmp3_init_file(&mp3, filePath.c_str(), nullptr))
         {
             constexpr uint64_t LENGTH_UNKNOWN = ~uint64_t{0};
-            frames = mp3.totalPCMFrameCount == LENGTH_UNKNOWN ? 0 : mp3.totalPCMFrameCount;
             channels = mp3.channels;
+            frames = mp3.totalPCMFrameCount;
+            if (frames == LENGTH_UNKNOWN)
+            {
+                // Few MP3s are squeezed harder than this, so few turn out longer.
+                constexpr uint64_t LOW_KBPS_PER_CHANNEL = 32;
+                const uint64_t kbps = LOW_KBPS_PER_CHANNEL * channels;
+                std::error_code sizeError;
+                const uint64_t fileBytes = std::filesystem::file_size(filePath, sizeError);
+                frames = sizeError || kbps == 0 ? 0
+                    : fileBytes * 8 * mp3.sampleRate / (kbps * 1000);
+            }
             drmp3_uninit(&mp3);
         }
     }

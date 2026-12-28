@@ -32,6 +32,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -351,6 +352,42 @@ TEST(AudioClipPrefetch, ASmallFileThatDecodesLargeIsHeldToTheBudget)
     engine.setPrefetchByteBudget(decoded / 2);
     engine.updateGains();
     EXPECT_EQ(engine.getPrefetchedClipCount(), 0u) << "kept a decode that does not fit";
+}
+
+// An MP3 need not state its length; its file's size is a small part of what it
+// decodes to.
+TEST(AudioClipPrefetch, AnMp3IsCountedAtItsDecodedSizeOrMore)
+{
+    const std::string stated = std::string(VESTIGE_AUDIO_FIXTURES_DIR) + "/clip_test.mp3";
+    std::ifstream in(stated, std::ios::binary);
+    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::size_t tag = bytes.find("Info");  // the frame that states the length
+    ASSERT_NE(tag, std::string::npos);
+    bytes.replace(tag, 4, "none");
+    const fs::path unstated =
+        fs::temp_directory_path() / ("vestige_prefetch_unstated_" + vestigeTestStamp() + ".mp3");
+    Cleanup cleanup{{unstated}};
+    std::ofstream(unstated, std::ios::binary) << bytes;
+
+    for (const std::string& path : {stated, unstated.string()})
+    {
+        const auto clip = AudioClip::loadFromFile(path);
+        ASSERT_TRUE(clip.has_value()) << path;
+        const auto expected = AudioClip::decodedBytesFromHeader(path);
+        ASSERT_TRUE(expected.has_value()) << path;
+        EXPECT_GE(*expected, clip->getDataSizeBytes()) << path;
+        EXPECT_LE(*expected, clip->getDataSizeBytes() * 3) << path;
+    }
+
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    JobSystem jobs(JobSystemConfig{0});
+    engine.setPrefetchByteBudget(fs::file_size(unstated) * 2);
+    engine.prefetchClip(unstated.string(), jobs);
+    EXPECT_EQ(engine.getPrefetchedClipCount(), 0u) << "counted at its compressed size";
 }
 
 TEST(AudioClipPrefetch, HeadersGiveTheDecodedSize)

@@ -142,8 +142,8 @@ public:
 
     /// @brief Most bytes the buffer cache and the prefetched clips hold
     ///        together before `prefetchClip` queues no more. A clip still
-    ///        decoding counts the size its header gives, or its file's when
-    ///        that gives none; one that turns out too large is dropped once
+    ///        decoding counts what `AudioClip::decodedBytesFromHeader` says,
+    ///        or its file's size when that says nothing; one that turns out too large is dropped once
     ///        decoded, by the next `prefetchClip` or `updateGains`. Default
     ///        `kBufferCacheByteBudget`.
     void setPrefetchByteBudget(size_t bytes) { m_prefetchByteBudget = bytes; }
