@@ -293,7 +293,7 @@ Panel and tool surfaces follow a uniform template — most expose `initialize / 
    3. Process global shortcuts: Ctrl+Z/Y (undo/redo via `CommandHistory`), Ctrl+N/O/S/Q (`FileMenu::processShortcuts`). F (`Editor::focusSelection`) and Numpad 1/3/7 (view presets) are handled in `engine/core/engine.cpp`.
    4. Draw 3D viewport — `ImGui::Image(rendererFboTexture)` sized to the dock cell. Capture viewport bounds → `m_viewportMin/Max` for next-frame click detection. While the viewport has focus, `processEntityShortcuts` handles Delete (`EntityActions::buildDeleteCommand`), Ctrl+D (duplicate) and Ctrl+G (group).
    5. Draw panels (Hierarchy → Inspector → Asset Browser → Environment → Terrain → … → Settings). Each panel's `draw(...)` reads + mutates its bound subsystem.
-   6. Draw `ImGuizmo::Manipulate` over the viewport when an entity is selected. Gizmo deltas → on release, push a `TransformCommand` into `CommandHistory` (the slider-drag merge swallows interim mutations into one undo entry).
+   6. Draw the gizmo over the viewport when an entity is selected: `GizmoDrag::update` applies each frame's movement, the release frame's included, and records one undo step on release, or none when the mouse did not move.
    7. Draw FileMenu dialogs (open/save browser, unsaved-changes modal, recovery modal).
    8. Draw notification overlay (auto-fades `m_notifyTimer`).
 5. `Editor::processViewportClick(fboW, fboH)` — translates mouse position to FBO-space pick coords if the viewport was clicked this frame (suppressed when gizmo was active).

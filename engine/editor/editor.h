@@ -6,11 +6,11 @@
 #pragma once
 
 #include "editor/command_history.h"
-#include "editor/commands/gizmo_drag_command.h"
 #include "editor/editor_camera.h"
 #include "editor/entity_actions.h"
 #include "editor/entity_factory.h"
 #include "editor/file_menu.h"
+#include "editor/gizmo_drag.h"
 #include "editor/panels/asset_browser_panel.h"
 #include "editor/panels/environment_panel.h"
 #include "editor/panels/terrain_panel.h"
@@ -542,8 +542,7 @@ private:
     ImGuizmo::OPERATION m_gizmoOperation = ImGuizmo::TRANSLATE;
     ImGuizmo::MODE m_gizmoMode = ImGuizmo::WORLD;
     bool m_gizmoActive = false;  ///< Was gizmo hovered/used last frame (for pick suppression).
-    bool m_wasGizmoUsing = false; ///< Was gizmo being manipulated last frame (for dirty tracking).
-    GizmoDragStart m_gizmoStart; ///< What the dragged entity held when the drag began.
+    GizmoDrag m_gizmoDrag;
     float m_snapTranslation = 0.5f;  ///< Snap grid in world units.
     float m_snapRotation = 15.0f;    ///< Snap in degrees.
     float m_snapScale = 0.1f;        ///< Snap in scale units.

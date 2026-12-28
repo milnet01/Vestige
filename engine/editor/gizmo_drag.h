@@ -1,0 +1,43 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file gizmo_drag.h
+/// @brief Lets the mouse move, turn or scale an entity by its gizmo handles.
+#pragma once
+
+#include "editor/commands/gizmo_drag_command.h"
+
+#include <glm/glm.hpp>
+#include <imgui.h>
+#include <ImGuizmo.h>
+
+namespace Vestige
+{
+
+class CommandHistory;
+class Entity;
+class Scene;
+
+/// @brief One gizmo and the drag that is under way on it. A drag is one undo
+///        step, and a click that moves nothing is none.
+class GizmoDrag
+{
+public:
+    /// @brief Draws the gizmo on @a entity and applies what the mouse does to
+    ///        it. Call once per frame, after ImGuizmo's rectangle is set.
+    /// @param snap Three step sizes, or null for a free drag.
+    void update(Scene& scene, Entity& entity, const glm::mat4& view, const glm::mat4& projection,
+                ImGuizmo::OPERATION operation, ImGuizmo::MODE mode, const float* snap,
+                CommandHistory& history);
+
+    /// @brief True while a handle is held, as of the last update().
+    bool isDragging() const { return m_isDragging; }
+
+private:
+    bool m_isDragging = false;
+    bool m_hasMouseMoved = false;  ///< Since the handle was pressed.
+    ImVec2 m_pressedAt;
+    GizmoDragStart m_start;        ///< What the entity held at the press.
+};
+
+} // namespace Vestige

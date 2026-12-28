@@ -2083,7 +2083,7 @@ void Editor::processViewportClick(int fboWidth, int fboHeight, const Terrain* sh
     input.isInViewport = isMouseInViewport();
     input.isAltHeld = io.KeyAlt;
     input.isOverGizmo = m_gizmoActive;
-    input.isGizmoDragged = m_gizmoActive && m_wasGizmoUsing;
+    input.isGizmoDragged = m_gizmoActive && m_gizmoDrag.isDragging();
     input.isToolWaiting = isToolWaitingForClick(shownTerrain);
     m_viewportMouse.update(input);
 
@@ -2222,9 +2222,6 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
     float vpAspect = vpWidth / vpHeight;
     glm::mat4 proj = camera->getCullingProjectionMatrix(vpAspect);
 
-    // Get the entity's world transform as the manipulated matrix
-    glm::mat4 model = entity->getWorldMatrix();
-
     // Set up snap values (active when Ctrl is held)
     float snap[3] = {0.0f, 0.0f, 0.0f};
     bool useSnap = ImGui::GetIO().KeyCtrl;
@@ -2242,60 +2239,11 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
         snap[0] = snap[1] = snap[2] = snapVal;
     }
 
-    // Draw and manipulate the gizmo
-    ImGuizmo::Manipulate(
-        glm::value_ptr(view),
-        glm::value_ptr(proj),
-        m_gizmoOperation,
-        m_gizmoMode,
-        glm::value_ptr(model),
-        nullptr,
-        useSnap ? snap : nullptr
-    );
-
-    // Drag begins — snapshot the transform BEFORE the first frame's result is
-    // applied below, so the undo step returns to the true starting state.
-    if (!m_wasGizmoUsing && ImGuizmo::IsUsing())
-    {
-        m_gizmoStart = GizmoDragStart::capture(*entity);
-    }
-
-    // Apply the manipulated transform back to the entity
-    if (ImGuizmo::IsUsing())
-    {
-        // Convert world-space result to local space (account for parent transform)
-        glm::mat4 localMatrix = model;
-        const Entity* parent = entity->getParent();
-        if (parent)
-        {
-            localMatrix = glm::inverse(parent->getWorldMatrix()) * model;
-        }
-
-        const auto edit = m_gizmoOperation == ImGuizmo::ROTATE ? EntityActions::GizmoEdit::ROTATE
-                        : m_gizmoOperation == ImGuizmo::SCALE  ? EntityActions::GizmoEdit::SCALE
-                                                               : EntityActions::GizmoEdit::MOVE;
-        EntityActions::applyGizmoMatrix(entity->transform, localMatrix, edit);
-    }
+    m_gizmoDrag.update(*scene, *entity, view, proj, m_gizmoOperation, m_gizmoMode,
+                       useSnap ? snap : nullptr, m_commandHistory);
 
     // Track gizmo hover/use for next frame's pick suppression
-    bool isUsing = ImGuizmo::IsUsing();
-    m_gizmoActive = ImGuizmo::IsOver() || isUsing;
-
-    // Gizmo begin/end bracketing for undo — capture old transform on drag start,
-    // record TransformCommand on drag end. One drag = one undo step.
-    if (m_wasGizmoUsing && !isUsing)
-    {
-        // Drag ends — record a TransformCommand if the transform actually changed
-        if (scene && m_gizmoStart.entityId != 0)
-        {
-            if (auto cmd = makeGizmoDragCommand(*scene, m_gizmoStart))
-            {
-                m_commandHistory.execute(std::move(cmd));
-            }
-        }
-        m_gizmoStart = {};
-    }
-    m_wasGizmoUsing = isUsing;
+    m_gizmoActive = ImGuizmo::IsOver() || m_gizmoDrag.isDragging();
 }
 
 void Editor::drawGizmoOverlay()

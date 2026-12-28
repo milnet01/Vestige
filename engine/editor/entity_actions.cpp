@@ -322,7 +322,11 @@ void localTransformUnderGroup(const glm::mat4& world, const glm::vec3& parentPos
     rotationDegrees = glm::degrees(glm::vec3(a, b, c));
 }
 
-void applyGizmoMatrix(Transform& transform, const glm::mat4& local, GizmoEdit edit)
+namespace
+{
+
+// Turns a matrix override into position, rotation and scale.
+void replaceMatrixOverride(Transform& transform)
 {
     if (transform.hasMatrixOverride())
     {
@@ -331,6 +335,49 @@ void applyGizmoMatrix(Transform& transform, const glm::mat4& local, GizmoEdit ed
                                  transform.rotation, transform.scale);
         transform.clearMatrixOverride();
     }
+}
+
+} // namespace
+
+glm::mat3 nearestRotation(const glm::mat3& basis)
+{
+    // Polar decomposition by Higham's iteration: averaging a matrix with its
+    // inverse transpose leaves the rotation and pulls every stretch to 1.
+    glm::dmat3 rotation(basis);
+    const double size = std::cbrt(std::abs(glm::determinant(rotation)));
+    if (!(size > 0.0) || !std::isfinite(size))
+    {
+        return glm::mat3(1.0f);  // flattened to a plane: no rotation to read
+    }
+    rotation /= size;
+    double change = 1.0;
+    for (int step = 0; step < 100 && change > 1e-9; ++step)
+    {
+        const glm::dmat3 next = 0.5 * (rotation + glm::transpose(glm::inverse(rotation)));
+        change = 0.0;
+        for (int column = 0; column < 3; ++column)
+        {
+            change = std::max(change, glm::length(next[column] - rotation[column]));
+        }
+        rotation = next;
+    }
+    return glm::mat3(rotation);
+}
+
+glm::mat4 rotationGizmoMatrix(const Transform& transform, const glm::mat4& toWorld,
+                              const glm::vec3& worldPosition)
+{
+    Transform pose = transform;
+    replaceMatrixOverride(pose);
+    pose.position = glm::vec3(0.0f);
+    glm::mat4 matrix = toWorld * pose.getLocalMatrix();
+    matrix[3] = glm::vec4(worldPosition, 1.0f);
+    return matrix;
+}
+
+void applyGizmoMatrix(Transform& transform, const glm::mat4& local, GizmoEdit edit)
+{
+    replaceMatrixOverride(transform);
 
     const glm::vec3 mirror(transform.scale.x < 0.0f ? -1.0f : 1.0f,
                            transform.scale.y < 0.0f ? -1.0f : 1.0f,

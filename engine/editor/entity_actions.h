@@ -147,6 +147,18 @@ enum class GizmoEdit
 /// @param edit What the gizmo edits.
 void applyGizmoMatrix(Transform& transform, const glm::mat4& local, GizmoEdit edit);
 
+/// @brief The rotation closest to @a basis: what is left of a parent's world
+///        matrix without its stretching. It mirrors when @a basis does.
+glm::mat3 nearestRotation(const glm::mat3& basis);
+
+/// @brief What the rotate gizmo turns: @a transform's own rotation and scale,
+///        under a parent that only turns and mirrors. It holds no skew, so the
+///        turn reads back exactly (3D_E-1799).
+/// @param toWorld nearestRotation() of the parent's world matrix.
+/// @param worldPosition Where the entity is.
+glm::mat4 rotationGizmoMatrix(const Transform& transform, const glm::mat4& toWorld,
+                              const glm::vec3& worldPosition);
+
 /// @brief Axis for align/distribute operations.
 enum class AlignAxis
 {

@@ -1,0 +1,232 @@
+// Copyright (c) 2026 Anthony Schemel
+// SPDX-License-Identifier: MIT
+
+/// @file test_gizmo_drag.cpp
+/// @brief 3D_E-1796 and 3D_E-1799: drags the real gizmo with a headless mouse.
+#include "editor/command_history.h"
+#include "editor/gizmo_drag.h"
+#include "scene/entity.h"
+#include "scene/scene.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <gtest/gtest.h>
+#include <imgui.h>
+#include <ImGuizmo.h>
+
+#include <cmath>
+
+using namespace Vestige;
+
+namespace
+{
+
+constexpr float SIZE = 900.0f;  ///< The square view's side, in pixels.
+constexpr float PANEL = 300.0f; ///< The width of the panel right of the view.
+
+/// An entity in the middle of a view, and a mouse to drag its gizmo with.
+class GizmoDragTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.DisplaySize = ImVec2(SIZE + PANEL, SIZE);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.Fonts->AddFontDefault();
+        ImGui::GetStyle().WindowBorderSize = 0.0f;
+    }
+    void TearDown() override { ImGui::DestroyContext(); }
+
+    void frame()
+    {
+        scene.update(0.0f);
+        ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+        ImGui::SetNextWindowSize(ImVec2(SIZE, SIZE));
+        ImGui::Begin("View", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+        ImGuizmo::SetOrthographic(false);
+        ImGuizmo::SetDrawlist();
+        ImGuizmo::SetRect(0.0f, 0.0f, SIZE, SIZE);
+        gizmo.update(scene, *target, view, projection, operation, ImGuizmo::WORLD, nullptr, history);
+        ImGui::End();
+        ImGui::SetNextWindowPos(ImVec2(SIZE, 0.0f));
+        ImGui::SetNextWindowSize(ImVec2(PANEL, SIZE));
+        ImGui::Begin("Panel", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+        ImGui::End();
+        ImGui::Render();
+    }
+
+    /// Where a world point shows on the screen.
+    ImVec2 pixel(const glm::vec3& point) const
+    {
+        const glm::vec4 clip = projection * view * glm::vec4(point, 1.0f);
+        return ImVec2((clip.x / clip.w * 0.5f + 0.5f) * SIZE,
+                      (0.5f - clip.y / clip.w * 0.5f) * SIZE);
+    }
+
+    /// The length in the world of a gizmo arrow at the entity: a tenth of the
+    /// clip space's width (ImGuizmo's default size).
+    float arrowLength() const
+    {
+        const float distance = glm::length(eye - glm::vec3(target->getWorldMatrix()[3]));
+        return 0.1f * distance / projection[0][0];
+    }
+
+    void press(const ImVec2& at)
+    {
+        ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+        frame();
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frame();
+        ASSERT_TRUE(gizmo.isDragging()) << "no handle under the mouse";
+    }
+
+    /// The mouse arrives at @a to and lets go within one frame.
+    void flickTo(const ImVec2& to)
+    {
+        ImGui::GetIO().AddMousePosEvent(to.x, to.y);
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frame();
+        frame();
+        ASSERT_FALSE(gizmo.isDragging());
+    }
+
+    void dragSlowly(const ImVec2& from, const ImVec2& to, int steps)
+    {
+        for (int i = 1; i <= steps; ++i)
+        {
+            const float t = static_cast<float>(i) / static_cast<float>(steps);
+            ImGui::GetIO().AddMousePosEvent(from.x + (to.x - from.x) * t,
+                                            from.y + (to.y - from.y) * t);
+            frame();
+        }
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frame();
+        frame();
+    }
+
+    const glm::vec3 eye{5.0f, 5.0f, 5.0f};
+    const glm::mat4 view = glm::lookAt(eye, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1.0f, 0.1f, 100.0f);
+    ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
+    Scene scene{"Gizmo"};
+    Entity* target = scene.createEntity("Box");
+    CommandHistory history;
+    GizmoDrag gizmo;
+};
+
+}  // namespace
+
+TEST_F(GizmoDragTest, AFlickLandsWhereTheMouseLetGo_1796)
+{
+    scene.update(0.0f);
+    const float arrow = arrowLength();
+    const ImVec2 from = pixel(glm::vec3(arrow * 0.8f, 0.0f, 0.0f));
+    const ImVec2 to = pixel(glm::vec3(arrow * 0.8f + 0.5f, 0.0f, 0.0f));
+
+    press(from);
+    flickTo(to);
+    EXPECT_NEAR(target->transform.position.x, 0.5f, 0.02f) << "the last movement was dropped";
+    EXPECT_NEAR(target->transform.position.y, 0.0f, 1e-3f);
+    ASSERT_TRUE(history.canUndo());
+    history.undo();
+    EXPECT_EQ(target->transform.position, glm::vec3(0.0f));
+    EXPECT_FALSE(history.canUndo()) << "one drag is one undo step";
+}
+
+TEST_F(GizmoDragTest, AClickWithoutMovementRecordsNothing_1796)
+{
+    Entity* parent = scene.createEntity("Parent");
+    parent->transform.position = glm::vec3(-0.3f, 0.1f, 0.2f);
+    parent->transform.rotation = glm::vec3(11.0f, 23.0f, 37.0f);
+    target = parent->addChild(std::make_unique<Entity>("Child"));
+    target->transform.position = glm::vec3(0.123f, 0.077f, -0.21f);
+    target->transform.rotation = glm::vec3(10.0f, 20.0f, 30.0f);
+    scene.rebuildEntityIndex();
+    scene.update(0.0f);
+    const glm::vec3 origin(target->getWorldMatrix()[3]);
+    const glm::vec3 position = target->transform.position;
+
+    for (int click = 0; click < 5; ++click)
+    {
+        const ImVec2 handle = pixel(origin + glm::vec3(arrowLength() * 0.8f, 0.0f, 0.0f));
+        press(handle);
+        frame();
+        frame();
+        flickTo(handle);
+    }
+    EXPECT_FALSE(history.canUndo()) << "a click recorded an undo step";
+    EXPECT_EQ(target->transform.position, position);
+}
+
+TEST_F(GizmoDragTest, ATurnUnderAStretchedParentKeepsTheScale_1799)
+{
+    Entity* parent = scene.createEntity("Parent");
+    parent->transform.scale = glm::vec3(2.0f, 1.0f, 1.0f);
+    target = parent->addChild(std::make_unique<Entity>("Child"));
+    target->transform.rotation = glm::vec3(10.0f, 40.0f, 25.0f);
+    target->transform.scale = glm::vec3(1.0f, 1.5f, 1.0f);
+    scene.rebuildEntityIndex();
+    scene.update(0.0f);
+    Transform before = target->transform;
+    before.scale = glm::vec3(1.0f);
+
+    // A point on the ring round the world's Y axis, across the stretch, and one
+    // 28 degrees on.
+    operation = ImGuizmo::ROTATE;
+    const float radius = 1.2f * arrowLength();
+    const auto onRing = [&](float degrees)
+    {
+        const float angle = glm::radians(degrees);
+        return pixel(radius * glm::vec3(std::sin(angle), 0.0f, std::cos(angle)));
+    };
+    press(onRing(30.0f));
+    dragSlowly(onRing(30.0f), onRing(58.0f), 40);
+
+    EXPECT_EQ(target->transform.scale, glm::vec3(1.0f, 1.5f, 1.0f));
+    Transform after = target->transform;
+    after.scale = glm::vec3(1.0f);
+    const glm::mat4 turn = after.getLocalMatrix() * glm::inverse(before.getLocalMatrix());
+    const glm::mat4 asked =
+        glm::rotate(glm::mat4(1.0f), glm::radians(28.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    for (int column = 0; column < 3; ++column)
+    {
+        EXPECT_NEAR(glm::length(glm::vec3(turn[column] - asked[column])), 0.0f, 0.01f)
+            << "column " << column;
+    }
+}
+
+// Let go over another panel, a turn or a scale used to go on until the mouse
+// came back, and then took one more step to where it came back.
+TEST_F(GizmoDragTest, ADragLetGoOutsideTheViewEndsThere_1796)
+{
+    for (const ImGuizmo::OPERATION op : {ImGuizmo::TRANSLATE, ImGuizmo::ROTATE, ImGuizmo::SCALE})
+    {
+        SCOPED_TRACE(op);
+        operation = op;
+        target->transform = Transform{};
+        scene.update(0.0f);
+        const float arrow = arrowLength();
+        const float half = std::sqrt(0.5f) * 1.2f * arrow;
+        press(pixel(op == ImGuizmo::ROTATE ? glm::vec3(0.0f, half, half)
+                                           : glm::vec3(arrow * 0.8f, 0.0f, 0.0f)));
+        frame();
+        const Transform pressed = target->transform;
+        flickTo(ImVec2(SIZE + PANEL * 0.5f, SIZE * 0.6f));  // fails while the drag goes on
+        const Transform letGo = target->transform;
+        EXPECT_NE(letGo.getLocalMatrix(), pressed.getLocalMatrix()) << "the movement was dropped";
+
+        ImGui::GetIO().AddMousePosEvent(SIZE * 0.2f, SIZE * 0.2f);
+        frame();
+        frame();
+        EXPECT_EQ(target->transform.getLocalMatrix(), letGo.getLocalMatrix()) << "it moved after";
+        ASSERT_TRUE(history.canUndo());
+        history.undo();
+        EXPECT_FALSE(history.canUndo());
+    }
+}

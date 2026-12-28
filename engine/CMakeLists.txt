@@ -154,6 +154,7 @@ set(ENGINE_SOURCES
     editor/editor_viewport_tools.cpp
     editor/editor_camera.cpp
     editor/entity_actions.cpp
+    editor/gizmo_drag.cpp
     editor/entity_factory.cpp
     editor/light_color.cpp
     editor/selection.cpp
