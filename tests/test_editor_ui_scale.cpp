@@ -304,7 +304,18 @@ public:
 
     void setScale(float textScale) { m_scale.apply(textScale); m_driver.frames(2); }
 
-    void open() { m_isOpen = true; m_driver.frames(2); }
+    void open(ImGuiWindowFlags flags = 0)
+    {
+        m_isOpen = true;
+        m_flags = flags;
+        m_driver.frames(2);
+    }
+
+    void resize(float width, float height)
+    {
+        ImGui::SetWindowSize("Floating", ImVec2(width, height));
+        m_driver.frames(2);
+    }
 
     /// Left, top, width and height of the window.
     ImVec4 place() const
@@ -321,12 +332,13 @@ private:
     {
         if (m_isOpen)
         {
-            ImGui::Begin("Floating");
+            ImGui::Begin("Floating", nullptr, m_flags);
             ImGui::End();
         }
     }
 
     bool m_isOpen = false;
+    ImGuiWindowFlags m_flags = 0;
     DialogDriver m_driver;
     EditorUiScale m_scale;
 };
@@ -361,6 +373,31 @@ TEST(EditorUiScaleLayout, AWindowNotYetOpenedChangesWithTheScale_1814)
     EXPECT_FLOAT_EQ(session.place().z, 901.0f);
     session.setScale(1.0f);
     expectPlace(session.place(), 700.0f, 50.0f, 601.0f, 401.0f);
+}
+
+// The Room, Roof, Stair, Path and Cutout tools size themselves.
+TEST(EditorUiScaleLayout, ASelfSizingToolComesBackToItsPlace_1814)
+{
+    LayoutSession session(NORMAL_LAYOUT, 1.0f);
+    session.setScale(3.0f);  // moved before it was opened
+    session.open(ImGuiWindowFlags_AlwaysAutoResize);
+    EXPECT_FLOAT_EQ(session.place().x, 80.0f);
+    EXPECT_FLOAT_EQ(session.place().y, 84.0f);
+    const float ownWidth = session.place().z;
+    EXPECT_LT(ownWidth, 1000.0f);
+    session.setScale(1.0f);
+    EXPECT_FLOAT_EQ(session.place().x, 700.0f);
+    EXPECT_FLOAT_EQ(session.place().y, 50.0f);
+}
+
+TEST(EditorUiScaleLayout, AWindowResizedWhileEnlargedComesBackToItsPlace_1814)
+{
+    LayoutSession session(NORMAL_LAYOUT, 3.0f);
+    session.open();
+    expectPlace(session.place(), 80.0f, 84.0f, 1520.0f, 870.0f);
+    session.resize(900.0f, 600.0f);
+    session.setScale(1.0f);
+    expectPlace(session.place(), 700.0f, 50.0f, 300.0f, 200.0f);
 }
 
 TEST(EditorUiScaleLayout, AWindowKeepsItsNormalPlaceThroughARestart_1814)

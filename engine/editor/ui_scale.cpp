@@ -209,7 +209,7 @@ const EditorUiScale::WindowPlace& EditorUiScale::scaledPlace(ImGuiID id, ImVec2 
     {
         place.unscaledSize = ImVec2(size.x / oldScale, size.y / oldScale);
     }
-    const bool isPosOurs = isSizeOurs && pos.x == place.posSet.x && pos.y == place.posSet.y;
+    const bool isPosOurs = pos.x == place.posSet.x && pos.y == place.posSet.y;
     if (!isPosOurs)
     {
         place.originalPos = pos;
@@ -238,24 +238,29 @@ void EditorUiScale::scaleWindows(float oldScale, float newScale)
     {
         return;
     }
-    constexpr ImGuiWindowFlags SIZED_BY_OTHERS =
-        ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip
-        | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
+    constexpr ImGuiWindowFlags PLACED_BY_OTHERS =
+        ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoSavedSettings;
 
     ImGuiContext& context = *ImGui::GetCurrentContext();
     for (ImGuiWindow* window : context.Windows)
     {
+        const bool isSelfSizing = (window->Flags & ImGuiWindowFlags_AlwaysAutoResize) != 0;
         const bool isDocked = window->DockId != 0 || window->DockNodeAsHost != nullptr;
-        // A modal box, such as a file browser, keeps its size; a menu does not.
-        const bool isMenu = (window->Flags & ImGuiWindowFlags_Popup) != 0
-                            && (window->Flags & ImGuiWindowFlags_Modal) == 0;
-        if ((window->Flags & SIZED_BY_OTHERS) != 0 || isMenu || isDocked || window->IsFallbackWindow)
+        // A modal box, such as a file browser, keeps its size; a menu does not,
+        // nor does a box that sizes itself, and both choose their place.
+        const bool isPlacedOnOpening = (window->Flags & ImGuiWindowFlags_Popup) != 0
+                                       && (isSelfSizing || (window->Flags & ImGuiWindowFlags_Modal) == 0);
+        if ((window->Flags & PLACED_BY_OTHERS) != 0 || isPlacedOnOpening || isDocked
+            || window->IsFallbackWindow)
         {
             continue;
         }
         const WindowPlace& place =
             scaledPlace(window->ID, window->SizeFull, window->Pos, oldScale, newScale);
-        ImGui::SetWindowSize(window, place.sizeSet, ImGuiCond_Always);
+        if (!isSelfSizing)
+        {
+            ImGui::SetWindowSize(window, place.sizeSet, ImGuiCond_Always);
+        }
         ImGui::SetWindowPos(window, place.posSet, ImGuiCond_Always);
     }
 
