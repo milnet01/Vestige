@@ -3939,6 +3939,23 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     if (!geometryOnly && m_gpuTimer) m_gpuTimer->endPass();
 }
 
+void Renderer::warnIfLightsDropped(size_t pointLights, size_t spotLights)
+{
+    if (pointLights == m_droppedPointLights && spotLights == m_droppedSpotLights)
+    {
+        return;
+    }
+    m_droppedPointLights = pointLights;
+    m_droppedSpotLights = spotLights;
+    if (pointLights + spotLights > 0)
+    {
+        Logger::warning("Too many lights in the scene: "
+            + std::to_string(pointLights) + " point (limit " + std::to_string(MAX_POINT_LIGHTS)
+            + ") and " + std::to_string(spotLights) + " spot (limit "
+            + std::to_string(MAX_SPOT_LIGHTS) + ") lights over the limit are not lit");
+    }
+}
+
 void Renderer::applySceneLights(const SceneRenderData& renderData)
 {
     m_hasDirectionalLight = renderData.hasDirectionalLight;
@@ -3964,6 +3981,8 @@ void Renderer::applySceneLights(const SceneRenderData& renderData)
             m_spotLights.push_back(sl);
         }
     }
+    warnIfLightsDropped(renderData.pointLights.size() - m_pointLights.size(),
+                        renderData.spotLights.size() - m_spotLights.size());
 
     // Compute shadow-casting point lights (needed for uniform upload even in geometry-only mode)
     selectShadowCastingPointLights();

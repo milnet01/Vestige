@@ -720,6 +720,10 @@ private:
     /// @brief Copies the scene's lights into the renderer and picks the
     ///        shadow-casting point lights.
     void applySceneLights(const SceneRenderData& renderData);
+
+    /// @brief Warns how many lights the limits left out, once each time either
+    ///        number changes.
+    void warnIfLightsDropped(size_t pointLights, size_t spotLights);
     /// @brief Draws the shadow maps a probe bake samples (3D_E-0731): the sun's,
     ///        fitted to everything that casts, and the point lights'.
     void renderBakeShadows(const SceneRenderData& renderData, const Camera& camera);
@@ -836,6 +840,8 @@ private:
     DirectionalLight m_directionalLight;
     std::vector<PointLight> m_pointLights;
     std::vector<SpotLight> m_spotLights;
+    size_t m_droppedPointLights = 0;  ///< Over MAX_POINT_LIGHTS in the last scene drawn.
+    size_t m_droppedSpotLights = 0;   ///< Over MAX_SPOT_LIGHTS in the last scene drawn.
     bool m_hasDirectionalLight;
     bool m_isWireframe;
 
