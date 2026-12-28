@@ -11,17 +11,25 @@
 /// start-up and again for each scene HDRI.
 
 #include "gl_test_fixture.h"
+#include "lsan_guard.h"
+#include "test_helpers.h"
 
+#include "core/event_bus.h"
+#include "renderer/camera.h"
 #include "renderer/environment_map.h"
 #include "renderer/fullscreen_quad.h"
+#include "renderer/renderer.h"
 #include "renderer/shader.h"
+#include "scene/scene.h"
 
 #include <gtest/gtest.h>
 
 #include <glad/gl.h>
 
+#include <stb_image_write.h>
+
 #include <string>
-#include <utility>
+#include <vector>
 
 namespace Vestige::Test
 {
@@ -54,6 +62,30 @@ GLuint boundIrradiance(const EnvironmentMap& envMap)
 }
 
 }  // namespace
+
+/// While it lives, the BRDF table gets no storage, so building it fails: only
+/// the table is a 512 x 512 GL_RG16F texture here.
+class ScopedBrdfTableFailure
+{
+public:
+    ScopedBrdfTableFailure()
+    {
+        s_real = glad_glTextureStorage2D;
+        glad_glTextureStorage2D = &storageExceptTheTable;
+    }
+    ~ScopedBrdfTableFailure() { glad_glTextureStorage2D = s_real; }
+    ScopedBrdfTableFailure(const ScopedBrdfTableFailure&) = delete;
+    ScopedBrdfTableFailure& operator=(const ScopedBrdfTableFailure&) = delete;
+
+private:
+    static void GLAD_API_PTR storageExceptTheTable(GLuint texture, GLsizei levels, GLenum format,
+                                                   GLsizei width, GLsizei height)
+    {
+        const bool isTable = format == GL_RG16F && width == 512 && height == 512;
+        s_real(texture, levels, isTable ? GL_NONE : format, width, height);
+    }
+    static inline PFNGLTEXTURESTORAGE2DPROC s_real = nullptr;
+};
 
 class EnvironmentMapBrdfLutTest : public GLTestFixture {};
 
@@ -125,12 +157,12 @@ TEST_F(EnvironmentMapBrdfLutTest, MapsWithoutTheBrdfTableAreNotReady)
     ASSERT_TRUE(envMap.initialize(std::string(VESTIGE_SHADER_DIR) + "/.."));
     while (glGetError() != GL_NO_ERROR) {}
 
-    // Only the table's pass draws the quad. A quad that gave its vertex array
-    // away draws from none, which is a GL error.
-    FullscreenQuad emptyQuad;
-    const FullscreenQuad quad(std::move(emptyQuad));
+    const FullscreenQuad quad;
     Shader unusedSkyboxShader;
-    envMap.generate(0, false, emptyQuad, unusedSkyboxShader);
+    {
+        const ScopedBrdfTableFailure noTable;
+        envMap.generate(0, false, quad, unusedSkyboxShader);
+    }
     ASSERT_NE(boundIrradiance(envMap), 0u) << "the other maps should have been built";
     ASSERT_EQ(boundBrdfLut(envMap), 0u);
     EXPECT_FALSE(envMap.isReady());
@@ -138,6 +170,37 @@ TEST_F(EnvironmentMapBrdfLutTest, MapsWithoutTheBrdfTableAreNotReady)
     envMap.generate(0, false, quad, unusedSkyboxShader);
     EXPECT_NE(boundBrdfLut(envMap), 0u);
     EXPECT_TRUE(envMap.isReady());
+}
+
+// 3D_E-1375: the renderer generated for a new sky only while the maps were
+// ready, so one early failure kept sky lighting off for the whole session.
+TEST_F(EnvironmentMapBrdfLutTest, TheNextSkyTurnsSkyLightingOnAfterAFailedStart)
+{
+    ScopedLeakCheckDisable noLeakTracking;
+    const Testing::ScopedTempDir dir("sky_after_failure");
+    const std::string sky = (dir.path() / "sky.hdr").string();
+    const std::vector<float> pixels(32 * 16 * 3, 1.0f);
+    ASSERT_NE(stbi_write_hdr(sky.c_str(), 32, 16, 3, pixels.data()), 0);
+
+    EventBus bus;
+    Renderer renderer(bus);
+    ASSERT_TRUE(renderer.loadShaders(std::string(VESTIGE_SHADER_DIR) + "/.."));
+    {
+        const ScopedBrdfTableFailure noTable;
+        renderer.initFramebuffers(64, 64, 1);
+    }
+    const SceneRenderData noObjects;
+    const auto isSkyLightingOn = [&]()
+    {
+        renderer.renderScene(noObjects, Camera{}, 1.0f);
+        const GLuint program = renderer.getSceneShader().getId();
+        GLint on = -1;
+        glGetUniformiv(program, glGetUniformLocation(program, "u_hasIBL"), &on);
+        return on;
+    };
+    ASSERT_EQ(isSkyLightingOn(), 0) << "the first generation should have failed";
+    ASSERT_TRUE(renderer.loadSkyboxHDRI(sky));
+    EXPECT_EQ(isSkyLightingOn(), 1);
 }
 
 }  // namespace Vestige::Test
