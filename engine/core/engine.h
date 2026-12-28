@@ -211,6 +211,13 @@ public:
     ///        and not in a game without the editor.
     bool isEditorEditing() const;
 
+    /// @brief Whether the physics walker (developer key P) moves the camera.
+    ///        Not in Edit mode, where the editor's camera does.
+    bool isPhysicsWalkerDriving() const;
+
+    /// @brief Stands the physics walker where the camera is.
+    void movePhysicsWalkerToCamera();
+
     /// @brief Registers every action the engine binds by default (movement,
     ///        interaction, hotkeys). GLFW must be initialised (keys are
     ///        scancodes).

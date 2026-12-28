@@ -1383,10 +1383,7 @@ bool Engine::initialize(const EngineConfig& config)
                         m_usePhysicsController ? nullptr : m_controller.get());
                     if (m_usePhysicsController)
                     {
-                        // Sync camera position to physics controller
-                        glm::vec3 feet = m_camera->getPosition();
-                        feet.y -= m_physicsCharController->getConfig().eyeHeight;
-                        m_physicsCharController->setPosition(feet);
+                        movePhysicsWalkerToCamera();
                     }
                     std::string mode = m_usePhysicsController ? "Physics (Jolt)" : "Legacy (AABB)";
                     Logger::info("Controller: " + mode);
@@ -2177,8 +2174,7 @@ bool Engine::run()
             // physics-controller path. Done before the Jolt step so
             // input is settled when the callback fires.
             glm::vec3 desiredVelocity(0.0f);
-            const bool useJoltCharacter =
-                m_usePhysicsController && m_physicsCharController->isInitialized();
+            const bool useJoltCharacter = isPhysicsWalkerDriving();
             if (useJoltCharacter)
             {
                 m_controller->processLookOnly(deltaTime);
@@ -2251,9 +2247,7 @@ bool Engine::run()
         // 5. Controller — legacy AABB path (the Jolt-character path runs
         //    inside the fixed-step physics callback above; see Ph1).
         Scene* activeScene = m_sceneManager->getActiveScene();
-        const bool joltControllerActive =
-            m_usePhysicsController && m_physicsCharController->isInitialized();
-        if (!joltControllerActive)
+        if (!isPhysicsWalkerDriving())
         {
             // Legacy AABB controller path: integrates at frame rate
             // because it doesn't talk to Jolt. A disabled controller reads
@@ -3025,6 +3019,12 @@ void Engine::toggleEditorMode()
     m_window->setCursorEnabled(!isPlayMode);
     m_controller->setEnabled(isPlayMode);
 
+    // The editor's camera moved while the physics walker stood still.
+    if (isPhysicsWalkerDriving())
+    {
+        movePhysicsWalkerToCamera();
+    }
+
     // When returning to edit mode, sync the editor camera to
     // where the FPS camera is so it doesn't snap back
     if (!isPlayMode && m_editor->getEditorCamera() && m_camera)
@@ -3033,6 +3033,19 @@ void Engine::toggleEditorMode()
     }
 
     Logger::info(isPlayMode ? "Switched to PLAY mode" : "Switched to EDIT mode");
+}
+
+bool Engine::isPhysicsWalkerDriving() const
+{
+    return m_usePhysicsController && m_physicsCharController->isInitialized()
+        && !isEditorEditing();
+}
+
+void Engine::movePhysicsWalkerToCamera()
+{
+    glm::vec3 feet = m_camera->getPosition();
+    feet.y -= m_physicsCharController->getConfig().eyeHeight;
+    m_physicsCharController->setPosition(feet);
 }
 
 void Engine::requestEditorQuit()
