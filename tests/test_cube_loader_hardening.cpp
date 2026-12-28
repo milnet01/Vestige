@@ -127,6 +127,26 @@ TEST_F(CubeLoaderHardeningTest, BareSizeLineDoesNotThrow)
     EXPECT_EQ(data.size, 0);
 }
 
+TEST_F(CubeLoaderHardeningTest, InputRangeOtherThanZeroToOneWarns)
+{
+    const auto warningsFor = [this](const std::string& domain)
+    {
+        const fs::path path = m_root / "assets" / "domain.cube";
+        std::ofstream{path} << domain << kMinimalCube;
+        Logger::clearEntries();
+        EXPECT_EQ(CubeLoader::load(path.string()).size, 2);
+        size_t count = 0;
+        for (const LogEntry& entry : Logger::getEntries())
+        {
+            count += entry.message.find("input range") != std::string::npos;
+        }
+        return count;
+    };
+    EXPECT_EQ(warningsFor("DOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n"), 0u);
+    EXPECT_EQ(warningsFor("DOMAIN_MIN 0 0 0\nDOMAIN_MAX 4 4 4\n"), 1u);
+    EXPECT_EQ(warningsFor("DOMAIN_MIN 0 -0.5 0\nDOMAIN_MAX 1 1 1\n"), 1u);
+}
+
 TEST_F(CubeLoaderHardeningTest, UnquotedTitleKeepsNoLineEnding)
 {
     const fs::path path = m_root / "assets" / "crlf.cube";

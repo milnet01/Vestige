@@ -1036,7 +1036,7 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
     }
     if (!components.empty())
     {
-        j["components"] = components;
+        j["components"] = std::move(components);
     }
 
     // Left out on purpose: the face system adds one to a face that has none.
@@ -1072,7 +1072,7 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
             }
             childArray.push_back(serializeEntityTree(*child, resources, numbers));
         }
-        j["children"] = childArray;
+        j["children"] = std::move(childArray);
     }
 
     return j;

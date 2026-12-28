@@ -14,6 +14,7 @@
 #include <utility>
 #include <list>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -243,6 +244,23 @@ private:
     /// @return nullptr when the model does not load or has no such mesh.
     std::shared_ptr<Mesh> getModelMesh(const std::string& key, size_t separator);
 
+    /// @brief The key each cached mesh and texture is saved under, model parts
+    ///        included, by its address.
+    struct SavedKeys
+    {
+        std::unordered_map<const Mesh*, std::string> meshes;
+        std::unordered_map<const Texture*, std::string> textures;
+    };
+
+    /// @brief m_savedKeys, built first when a cache changed since the last call.
+    const SavedKeys& savedKeys() const;
+
+    // Every change of a cache goes through these, clearAll or a limit setter:
+    // each empties m_savedKeys, whose addresses would otherwise go stale.
+    void cacheTexture(const std::string& key, const std::shared_ptr<Texture>& texture);
+    void cacheMesh(const std::string& key, const std::shared_ptr<Mesh>& mesh);
+    void cacheModel(const std::string& key, const std::shared_ptr<Model>& model);
+
     // LRU helpers live in `resource/lru_cache.h` so they can be unit-
     // tested against a non-GL value type.
     Cache<Texture>  m_textures;
@@ -257,6 +275,7 @@ private:
 
     std::unordered_map<std::string, std::shared_ptr<Material>> m_materials;
     std::shared_ptr<Texture> m_defaultTexture;
+    mutable std::optional<SavedKeys> m_savedKeys;
     std::vector<std::filesystem::path> m_sandboxRoots;
     std::filesystem::path m_assetRoot;
 };

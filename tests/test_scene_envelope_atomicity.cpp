@@ -335,9 +335,7 @@ TEST_F(AtomicWriteRollbackTest, TempWriteFailureLeavesExistingTargetUntouched_Ed
         out << "OLD-EPOCH-CONTENT";
     }
     ASSERT_EQ(readAll(m_target), "OLD-EPOCH-CONTENT");
-    fs::path tmp = m_target;
-    tmp += ".tmp";
-    ASSERT_TRUE(fs::create_directory(tmp));
+    ASSERT_TRUE(fs::create_directory(AtomicWrite::TestHooks::nextTempPath(m_target)));
 
     EXPECT_EQ(AtomicWrite::writeFile(m_target, "NEW-EPOCH-CONTENT"),
               AtomicWrite::Status::TempWriteFailed);
@@ -363,12 +361,10 @@ TEST_F(AtomicWriteRollbackTest, RenameFailureLeavesTargetAndNoTmpArtifact_Ed11)
               AtomicWrite::Status::RenameFailed);
 
     EXPECT_EQ(readAll(m_target / "kept.txt"), "KEPT");
-#ifndef _WIN32
-    // Windows keeps the temp file for a post-mortem (atomic_write.cpp).
-    fs::path tmp = m_target;
-    tmp += ".tmp";
-    EXPECT_FALSE(fs::exists(tmp)) << "a failed rename must not leave a .tmp sidecar";
-#endif
+    for (const auto& entry : fs::directory_iterator(m_dir))
+    {
+        EXPECT_EQ(entry.path(), m_target) << "a failed rename must not leave a .tmp sidecar";
+    }
 }
 
 TEST_F(AtomicWriteRollbackTest, FailureIsSingleShotAndAutoClears_Ed11)

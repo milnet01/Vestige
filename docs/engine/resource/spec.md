@@ -166,7 +166,7 @@ AABB                       Model::getBounds() const;
 **Reverse lookup — serialize a scene:**
 
 1. `SceneSerializer` walks every `Entity`, finds its `MeshComponent::mesh` (a `shared_ptr<Mesh>`).
-2. → `ResourceManager::findMeshKey(mesh)` walks `m_meshes`, returns the cache key (e.g. `"__builtin_cube"` or `"models/door.obj"`).
+2. → `ResourceManager::findMeshKey(mesh)` looks the mesh up by address, returns its cache key (e.g. `"__builtin_cube"` or `"models/door.obj"`). The address table is built on the first lookup after a cache changed, so a save builds it once.
 3. Serializer writes the key string. On deserialize: `getMeshByKey(key)` reconstructs (built-in mesh procedurally, file-loaded mesh via `loadMesh`).
 
 **Shutdown:** `Engine::shutdown` calls `m_resourceManager.reset()` (destruction). The `~ResourceManager` runs every map's destructor, dropping shared_ptrs; `~Texture`, `~Mesh`, etc. release GL handles only if the GL context is still live (CODING_STANDARDS §24 — that's why `SystemRegistry::shutdownAll` runs *before* `Window` is destroyed).

@@ -423,7 +423,12 @@ TEST(ReviewB5NodeEditor, AFailedSaveLeavesTheOldLayoutFile_C448)
 
         EXPECT_TRUE(nodeEditorWidget_saveSettings(payload.data(), payload.size(), reason, &widget));
         EXPECT_EQ(readAll(), payload);
-        EXPECT_FALSE(fs::exists(fs::path(file.string() + ".tmp")));
+        for (const auto& entry : fs::directory_iterator(file.parent_path()))
+        {
+            const std::string name = entry.path().filename().string();
+            EXPECT_TRUE(name.rfind(file.filename().string(), 0) != 0 || entry.path() == file)
+                << "a temp file was left behind: " << name;
+        }
 
         widget.shutdown();
     }

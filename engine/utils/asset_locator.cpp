@@ -201,6 +201,14 @@ std::optional<std::string> readRememberedAssetPath()
 
 bool writeRememberedAssetPath(const std::string& path)
 {
+    // parseAssetPathConfig reads line by line, so such a path would come back cut.
+    if (path.find_first_of("\r\n") != std::string::npos)
+    {
+        Logger::warning("writeRememberedAssetPath: the asset folder's name holds a line break, "
+                        "so it cannot be remembered");
+        return false;
+    }
+
     // AtomicWrite::writeFile creates parent dirs + does the durable
     // tmp→fsync→rename. DirFsyncFailed means the file IS written (only crash
     // durability is unguaranteed) — treat it as success.

@@ -13,11 +13,12 @@
 /// (https://calvin.loncaric.us/articles/CreateFile.html).
 ///
 /// Steps:
-///   1. Write payload to `<target>.tmp` in the same directory.
+///   1. Write payload to `<target>.<process id>-<number>.tmp`, a name no
+///      other write has, in the same directory.
 ///      (Same-directory is required so `rename(2)` stays atomic —
 ///      cross-filesystem rename falls back to copy+unlink.)
 ///   2. `fsync(tmp_fd)` — flush file contents to disk.
-///   3. `rename(<target>.tmp, <target>)` — atomic on POSIX for
+///   3. `rename(<temp file>, <target>)` — atomic on POSIX for
 ///      same-filesystem renames.
 ///   4. `fsync(dir_fd)` — persist the directory entry itself, so the
 ///      rename survives a power loss after the call returns.
@@ -50,7 +51,7 @@ enum class Status
     Ok,                 ///< Wrote, fsync'd, renamed, fsync'd directory.
     TempWriteFailed,    ///< Could not open / write the .tmp file.
     FsyncFailed,        ///< fsync on the .tmp file returned an error.
-    RenameFailed,       ///< rename(.tmp, target) failed. .tmp is left for inspection.
+    RenameFailed,       ///< rename(.tmp, target) failed. The .tmp file is deleted.
     DirFsyncFailed,     ///< rename succeeded but directory fsync failed — target exists but durability is not guaranteed.
 };
 
@@ -62,7 +63,8 @@ enum class Status
 /// Overwrites an existing file. If the function returns anything
 /// other than `Ok`, the target is either unchanged (old contents
 /// still there) or the write was durable but the directory entry
-/// may not have been flushed.
+/// may not have been flushed. Writes of one target may overlap, in this
+/// process or another: the last rename wins, with its whole contents.
 ///
 /// @param targetPath Absolute or relative path to the final file.
 /// @param contents   Bytes to write — may contain NULs.
@@ -90,6 +92,10 @@ void forceNextWriteFailure(Status status);
 /// @brief Resets any pending forced failure. Call from test TearDown
 ///        to avoid leaking state between tests.
 void clearForcedFailure();
+
+/// @brief The temp file the next write of @a targetPath will use, so a test
+///        can put something in its way.
+std::filesystem::path nextTempPath(const std::filesystem::path& targetPath);
 
 } // namespace TestHooks
 #endif

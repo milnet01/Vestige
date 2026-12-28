@@ -205,11 +205,12 @@ TEST(AtomicWrite, LeavesNoTempOnSuccess)
 {
     TmpDir tmp;
     fs::path target  = tmp.path() / "payload.txt";
-    fs::path tempSib = target;
-    tempSib += ".tmp";
 
     ASSERT_EQ(AtomicWrite::writeFile(target, "done"), AtomicWrite::Status::Ok);
-    EXPECT_FALSE(fs::exists(tempSib));
+    for (const auto& entry : fs::directory_iterator(tmp.path()))
+    {
+        EXPECT_EQ(entry.path(), target);
+    }
 }
 
 TEST(AtomicWrite, EmptyPayloadWritesEmptyFile)

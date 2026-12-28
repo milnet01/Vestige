@@ -26,8 +26,8 @@
 /// This test plants a stale `.tmp` sidecar alongside the target, calls
 /// `savePrefab`, and asserts:
 ///   (a) the target file was written with the new contents, and
-///   (b) the stale `.tmp` sidecar has been replaced (atomic-write's
-///       write-to-tmp + rename cycle overwrites any prior .tmp).
+///   (b) the stale `.tmp` sidecar is gone (each atomic write clears what
+///       earlier ones left behind).
 ///
 /// (b) fails against a direct-`ofstream` save path that never opens the
 /// `.tmp` at all. It passes once `savePrefab` is routed through
@@ -43,11 +43,15 @@
 #include "scene/entity.h"
 #include "scene/scene.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "posix_env_shim.h"  // portable setenv/unsetenv (MSVC)
 
@@ -226,6 +230,77 @@ TEST_F(RecentFilesAtomicWriteTest,
 // assertion (a save that failed to clear a planted stale would also
 // fail the no-fresh-.tmp invariant).
 
+// Two savers of one file at once, in one process or two, each publish a whole
+// file: they used to share one temp file.
+TEST(AtomicWriteTempFile, OverlappingWritesOfOneTargetAllSucceedWhole)
+{
+    const fs::path dir = fs::temp_directory_path()
+                       / ("vestige_atomic_overlap_" + Testing::vestigeTestStamp());
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const fs::path target = dir / "settings.json";
+
+    constexpr int WRITERS = 4;
+    constexpr int WRITES_EACH = 50;
+    std::atomic<int> failures{0};
+    std::vector<std::thread> writers;
+    for (int w = 0; w < WRITERS; ++w)
+    {
+        writers.emplace_back([&target, &failures, w]()
+        {
+            const std::string contents(20000, static_cast<char>('a' + w));
+            for (int i = 0; i < WRITES_EACH; ++i)
+            {
+                if (AtomicWrite::writeFile(target, contents) != AtomicWrite::Status::Ok)
+                {
+                    ++failures;
+                }
+            }
+        });
+    }
+    for (std::thread& writer : writers)
+    {
+        writer.join();
+    }
+
+    EXPECT_EQ(failures.load(), 0);
+    std::ifstream in(target, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    ASSERT_EQ(text.size(), 20000u);
+    EXPECT_EQ(text.find_first_not_of(text[0]), std::string::npos) << "two writes were mixed";
+    in.close();
+    EXPECT_EQ(std::distance(fs::directory_iterator(dir), fs::directory_iterator()), 1)
+        << "a temp file was left behind";
+    fs::remove_all(dir, ec);
+}
+
+TEST(AtomicWriteTempFile, OnlyOldTempFilesOfTheTargetAreCleared)
+{
+    const fs::path dir = fs::temp_directory_path()
+                       / ("vestige_atomic_leftover_" + Testing::vestigeTestStamp());
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const auto plant = [&dir](const char* name, std::chrono::hours age)
+    {
+        std::ofstream(dir / name) << "left by a crash";
+        fs::last_write_time(dir / name, fs::file_time_type::clock::now() - age);
+    };
+    plant("settings.json.12-3.tmp", std::chrono::hours(2));
+    plant("settings.json.12-4.tmp", std::chrono::hours(0));      // may still be written
+    plant("settings.json.notes.tmp", std::chrono::hours(2));     // the user's own
+    plant("other.json.12-3.tmp", std::chrono::hours(2));
+
+    EXPECT_EQ(AtomicWrite::writeFile(dir / "settings.json", "x"), AtomicWrite::Status::Ok);
+
+    EXPECT_FALSE(fs::exists(dir / "settings.json.12-3.tmp"));
+    EXPECT_TRUE(fs::exists(dir / "settings.json.12-4.tmp"));
+    EXPECT_TRUE(fs::exists(dir / "settings.json.notes.tmp"));
+    EXPECT_TRUE(fs::exists(dir / "other.json.12-3.tmp"));
+    fs::remove_all(dir, ec);
+}
+
 #ifndef _WIN32
 // C-695: the temp file is created exclusively and never follows a link planted
 // at its name.
@@ -239,7 +314,8 @@ TEST(AtomicWriteTempFile, PlantedLinkAtTheTempNameIsNotFollowed)
     const fs::path victim = dir / "victim.txt";
     std::ofstream(victim) << "precious";
     const fs::path target = dir / "settings.json";
-    fs::create_symlink(victim, dir / "settings.json.tmp");
+    const fs::path planted = AtomicWrite::TestHooks::nextTempPath(target);
+    fs::create_symlink(victim, planted);
 
     EXPECT_EQ(AtomicWrite::writeFile(target, "new contents"), AtomicWrite::Status::Ok);
 

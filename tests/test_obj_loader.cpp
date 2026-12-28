@@ -557,3 +557,65 @@ TEST(ObjLoaderTest, UnreadableFileSizeIsRefused)
     }
     EXPECT_TRUE(sawError) << expected;
 }
+
+// =============================================================================
+// ObjLoaderTest — damaged files (3D_E-1291)
+// =============================================================================
+
+static size_t warningsWith(const std::string& text)
+{
+    size_t count = 0;
+    for (const LogEntry& entry : Logger::getEntries())
+    {
+        count += entry.level == LogLevel::Warning && entry.message.find(text) != std::string::npos;
+    }
+    return count;
+}
+
+TEST(ObjLoaderTest, FacesNamingAMissingVertexAreLeftOutWithOneWarning)
+{
+    // Vertex 9, vertex -9 and a word: each used to become a corner at the origin.
+    TempObjFile file("v 5 0 0\nv 6 0 0\nv 5 1 0\n"
+                     "f 1 2 3\nf 1 2 9\nf 1 2 -9\nf 1 2 x\nf 1 2 3 9\n");
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    Logger::clearEntries();
+
+    ASSERT_TRUE(ObjLoader::load(file.path(), vertices, indices));
+
+    EXPECT_EQ(vertices.size(), 3u);
+    EXPECT_EQ(indices.size(), 3u);
+    EXPECT_EQ(warningsWith("4 faces that name a vertex"), 1u);
+}
+
+TEST(ObjLoaderTest, MissingTextureAndNormalIndicesKeepTheFace)
+{
+    TempObjFile file("v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0.5 0.25\nvn 1 0 0\n"
+                     "f +1/1/1 2/7/1 3/1/7\n");
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+
+    ASSERT_TRUE(ObjLoader::load(file.path(), vertices, indices));
+
+    ASSERT_EQ(vertices.size(), 3u);
+    EXPECT_EQ(vertices[0].texCoord, glm::vec2(0.5f, 0.25f));
+    EXPECT_EQ(vertices[1].texCoord, glm::vec2(0.0f));
+    EXPECT_EQ(vertices[1].normal, glm::vec3(1.0f, 0.0f, 0.0f));
+    EXPECT_EQ(vertices[2].normal, glm::vec3(0.0f, 0.0f, 1.0f)) << "worked out from the face";
+}
+
+TEST(ObjLoaderTest, ShortVertexLinesReadTheRestAsZeroWithOneWarning)
+{
+    TempObjFile file("v 7 8 9\nv 1\nv 2 3\nvn 0 0 1\nvn 1\nf 1//1 2//2 3//1\n");
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    Logger::clearEntries();
+
+    ASSERT_TRUE(ObjLoader::load(file.path(), vertices, indices));
+
+    ASSERT_EQ(vertices.size(), 3u);
+    EXPECT_EQ(vertices[1].position, glm::vec3(1.0f, 0.0f, 0.0f));
+    EXPECT_EQ(vertices[1].normal, glm::vec3(1.0f, 0.0f, 0.0f));
+    EXPECT_EQ(vertices[2].position, glm::vec3(2.0f, 3.0f, 0.0f));
+    EXPECT_EQ(warningsWith("3 v or vn lines"), 1u);
+}

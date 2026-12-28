@@ -7,10 +7,14 @@
 #include "profiler/run_inputs.h"
 #include "core/logger.h"
 
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <string_view>
+#include <system_error>
 #include <unordered_map>
 
 namespace Vestige
@@ -86,60 +90,43 @@ static LineStatus readBoundedLine(std::istream& in, std::string& line, size_t ma
     return LineStatus::Ok;  // final line without trailing newline
 }
 
-/// @brief Resolves an OBJ index string to a 0-based array index.
+/// @brief Resolves one index of a face corner to a 0-based array index, or -1
+/// when it is missing, malformed or names nothing in the list.
 /// Per Wavefront OBJ spec Appendix B: positive values are 1-based; negative
 /// values are relative to the current end of the list at face-parse time
-/// (e.g. -1 is the most recent vertex). Zero and malformed input → -1 (invalid).
-static int resolveObjIndex(const std::string& s, size_t listSize)
+/// (e.g. -1 is the most recent vertex).
+static int resolveObjIndex(std::string_view text, size_t listSize)
 {
-    if (s.empty())
+    if (!text.empty() && text.front() == '+')
     {
-        return -1;
+        text.remove_prefix(1);  // from_chars takes no plus sign
     }
     int raw = 0;
-    try
-    {
-        raw = std::stoi(s);
-    }
-    catch (const std::exception&)
+    if (std::from_chars(text.data(), text.data() + text.size(), raw).ec != std::errc())
     {
         return -1;
     }
-    if (raw > 0)
-    {
-        return raw - 1;
-    }
-    if (raw < 0)
-    {
-        return static_cast<int>(listSize) + raw;
-    }
-    return -1;
+    const auto size = static_cast<long long>(listSize);
+    const long long index = raw < 0 ? size + raw : static_cast<long long>(raw) - 1;
+    return index >= 0 && index < size ? static_cast<int>(index) : -1;
 }
 
 /// @brief Parses a face vertex token like "1/2/3", "1//3", "1", or "-3/-2/-1".
-static VertexKey parseFaceVertex(const std::string& token,
+static VertexKey parseFaceVertex(std::string_view token,
                                  size_t numPositions,
                                  size_t numTexCoords,
                                  size_t numNormals)
 {
-    VertexKey key = {-1, -1, -1};
-
-    std::istringstream stream(token);
-    std::string part;
-
-    if (std::getline(stream, part, '/'))
+    const auto takePart = [&token]()
     {
-        key.posIndex = resolveObjIndex(part, numPositions);
-    }
-    if (std::getline(stream, part, '/'))
-    {
-        key.texIndex = resolveObjIndex(part, numTexCoords);
-    }
-    if (std::getline(stream, part, '/'))
-    {
-        key.normIndex = resolveObjIndex(part, numNormals);
-    }
-
+        const std::string_view part = token.substr(0, token.find('/'));
+        token.remove_prefix(std::min(part.size() + 1, token.size()));
+        return part;
+    };
+    VertexKey key;
+    key.posIndex = resolveObjIndex(takePart(), numPositions);
+    key.texIndex = resolveObjIndex(takePart(), numTexCoords);
+    key.normIndex = resolveObjIndex(takePart(), numNormals);
     return key;
 }
 
@@ -229,6 +216,11 @@ bool ObjLoader::load(const std::string& filePath,
     bool sawUsemtl = false;
     bool sawMtllib = false;
 
+    // Counted for one warning each at the end, not one per line.
+    size_t shortLines = 0;    // a v or vn with fewer than three numbers
+    size_t unusableFaces = 0; // a corner that names no position in the file
+
+    std::vector<VertexKey> corners;  // of the face being read
     std::string line;
     int lineNumber = 0;
 
@@ -263,51 +255,58 @@ bool ObjLoader::load(const std::string& filePath,
         if (prefix == "v")
         {
             // Vertex position
-            glm::vec3 pos;
-            stream >> pos.x >> pos.y >> pos.z;
+            glm::vec3 pos(0.0f);
+            if (!(stream >> pos.x >> pos.y >> pos.z))
+            {
+                ++shortLines;
+            }
             positions.push_back(pos);
         }
         else if (prefix == "vt")
         {
             // Texture coordinate
-            glm::vec2 tex;
+            glm::vec2 tex(0.0f);  // v may be left out
             stream >> tex.x >> tex.y;
             texCoords.push_back(tex);
         }
         else if (prefix == "vn")
         {
             // Vertex normal
-            glm::vec3 norm;
-            stream >> norm.x >> norm.y >> norm.z;
+            glm::vec3 norm(0.0f);
+            if (!(stream >> norm.x >> norm.y >> norm.z))
+            {
+                ++shortLines;
+            }
             normals.push_back(norm);
         }
         else if (prefix == "f")
         {
-            // Face — collect all vertex tokens (supports triangles and quads)
-            std::vector<std::string> tokens;
+            // Face — collect all corners (supports triangles and polygons)
+            corners.clear();
             std::string token;
             while (stream >> token)
             {
-                tokens.push_back(token);
+                corners.push_back(parseFaceVertex(token, positions.size(), texCoords.size(),
+                                                  normals.size()));
             }
 
-            if (tokens.size() < 3)
+            if (corners.size() < 3)
             {
                 Logger::warning("OBJ line " + std::to_string(lineNumber)
                     + ": face with fewer than 3 vertices, skipping");
                 continue;
             }
+            if (std::any_of(corners.begin(), corners.end(),
+                            [](const VertexKey& corner) { return corner.posIndex < 0; }))
+            {
+                ++unusableFaces;
+                continue;
+            }
 
             // Triangulate: fan from first vertex (works for convex polygons)
-            for (size_t i = 1; i + 1 < tokens.size(); i++)
+            for (size_t i = 1; i + 1 < corners.size(); i++)
             {
-                VertexKey keys[3] = {
-                    parseFaceVertex(tokens[0],     positions.size(), texCoords.size(), normals.size()),
-                    parseFaceVertex(tokens[i],     positions.size(), texCoords.size(), normals.size()),
-                    parseFaceVertex(tokens[i + 1], positions.size(), texCoords.size(), normals.size())
-                };
-
-                for (const auto& key : keys)
+                for (const VertexKey& key : {corners[0], corners[i], corners[i + 1]})
                 {
                     auto it = vertexMap.find(key);
                     if (it != vertexMap.end())
@@ -318,19 +317,14 @@ bool ObjLoader::load(const std::string& filePath,
                     {
                         Vertex vertex = {};
                         vertex.color = glm::vec3(0.8f);  // Default grey
+                        vertex.position = positions.at(static_cast<size_t>(key.posIndex));
 
-                        if (key.posIndex >= 0 && key.posIndex < static_cast<int>(positions.size()))
-                        {
-                            vertex.position = positions.at(static_cast<size_t>(key.posIndex));
-                        }
-
-                        if (key.texIndex >= 0 && key.texIndex < static_cast<int>(texCoords.size()))
+                        if (key.texIndex >= 0)
                         {
                             vertex.texCoord = texCoords.at(static_cast<size_t>(key.texIndex));
                         }
 
-                        const bool hasNormal = key.normIndex >= 0
-                            && key.normIndex < static_cast<int>(normals.size());
+                        const bool hasNormal = key.normIndex >= 0;
                         if (hasNormal)
                         {
                             vertex.normal = normals.at(static_cast<size_t>(key.normIndex));
@@ -354,6 +348,17 @@ bool ObjLoader::load(const std::string& filePath,
             sawMtllib = true;
         }
         // Ignore: o, g, s (object/group/smoothing-group — purely informational)
+    }
+
+    if (shortLines > 0)
+    {
+        Logger::warning("OBJ file has " + std::to_string(shortLines)
+            + " v or vn lines without three numbers; the missing ones are read as 0: " + filePath);
+    }
+    if (unusableFaces > 0)
+    {
+        Logger::warning("OBJ file has " + std::to_string(unusableFaces)
+            + " faces that name a vertex the file does not have; they are left out: " + filePath);
     }
 
     if (outVertices.empty())

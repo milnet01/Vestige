@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <stdexcept>
@@ -55,6 +56,24 @@ std::string ResourceManager::openPathFor(const std::string& key) const
     return (m_assetRoot / given).lexically_normal().string();
 }
 
+void ResourceManager::cacheTexture(const std::string& key, const std::shared_ptr<Texture>& texture)
+{
+    insertAndEnforceCache(m_textures, m_textureOrder, key, texture, m_textureLimit);
+    m_savedKeys.reset();
+}
+
+void ResourceManager::cacheMesh(const std::string& key, const std::shared_ptr<Mesh>& mesh)
+{
+    insertAndEnforceCache(m_meshes, m_meshOrder, key, mesh, m_meshLimit);
+    m_savedKeys.reset();
+}
+
+void ResourceManager::cacheModel(const std::string& key, const std::shared_ptr<Model>& model)
+{
+    insertAndEnforceCache(m_models, m_modelOrder, key, model, m_modelLimit);
+    m_savedKeys.reset();
+}
+
 std::shared_ptr<Texture> ResourceManager::loadTexture(const std::string& filePath, bool linear)
 {
     // Include linear flag in cache key so the same file can be loaded with different formats.
@@ -88,7 +107,7 @@ std::shared_ptr<Texture> ResourceManager::loadTexture(const std::string& filePat
         return getDefaultTexture();
     }
 
-    insertAndEnforceCache(m_textures, m_textureOrder, cacheKey, texture, m_textureLimit);
+    cacheTexture(cacheKey, texture);
     return texture;
 }
 
@@ -213,7 +232,7 @@ std::shared_ptr<Mesh> ResourceManager::loadMesh(const std::string& filePath)
         return nullptr;
     }
 
-    insertAndEnforceCache(m_meshes, m_meshOrder, key, mesh, m_meshLimit);
+    cacheMesh(key, mesh);
     return mesh;
 }
 
@@ -228,7 +247,7 @@ std::shared_ptr<Mesh> ResourceManager::getCubeMesh()
     }
 
     auto mesh = std::make_shared<Mesh>(Mesh::createCube());
-    insertAndEnforceCache(m_meshes, m_meshOrder, key, mesh, m_meshLimit);
+    cacheMesh(key, mesh);
     return mesh;
 }
 
@@ -248,7 +267,7 @@ std::shared_ptr<Mesh> ResourceManager::getPlaneMesh(float size)
     }
 
     auto mesh = std::make_shared<Mesh>(Mesh::createPlane(size));
-    insertAndEnforceCache(m_meshes, m_meshOrder, key, mesh, m_meshLimit);
+    cacheMesh(key, mesh);
     return mesh;
 }
 
@@ -263,7 +282,7 @@ std::shared_ptr<Mesh> ResourceManager::getSphereMesh(uint32_t sectors, uint32_t 
     }
 
     auto mesh = std::make_shared<Mesh>(Mesh::createSphere(sectors, stacks));
-    insertAndEnforceCache(m_meshes, m_meshOrder, key, mesh, m_meshLimit);
+    cacheMesh(key, mesh);
     return mesh;
 }
 
@@ -278,7 +297,7 @@ std::shared_ptr<Mesh> ResourceManager::getCylinderMesh(uint32_t sectors)
     }
 
     auto mesh = std::make_shared<Mesh>(Mesh::createCylinder(sectors));
-    insertAndEnforceCache(m_meshes, m_meshOrder, key, mesh, m_meshLimit);
+    cacheMesh(key, mesh);
     return mesh;
 }
 
@@ -293,7 +312,7 @@ std::shared_ptr<Mesh> ResourceManager::getConeMesh(uint32_t sectors, uint32_t st
     }
 
     auto mesh = std::make_shared<Mesh>(Mesh::createCone(sectors, stacks));
-    insertAndEnforceCache(m_meshes, m_meshOrder, key, mesh, m_meshLimit);
+    cacheMesh(key, mesh);
     return mesh;
 }
 
@@ -308,7 +327,7 @@ std::shared_ptr<Mesh> ResourceManager::getWedgeMesh()
     }
 
     auto mesh = std::make_shared<Mesh>(Mesh::createWedge());
-    insertAndEnforceCache(m_meshes, m_meshOrder, key, mesh, m_meshLimit);
+    cacheMesh(key, mesh);
     return mesh;
 }
 
@@ -366,32 +385,55 @@ std::shared_ptr<Model> ResourceManager::loadModel(const std::string& filePath)
 
     auto shared = std::shared_ptr<Model>(std::move(model));
     shared->m_assetPath = key;
-    insertAndEnforceCache(m_models, m_modelOrder, key, shared, m_modelLimit);
+    cacheModel(key, shared);
     return shared;
 }
 
-std::string ResourceManager::findMeshKey(const std::shared_ptr<Mesh>& mesh) const
+const ResourceManager::SavedKeys& ResourceManager::savedKeys() const
 {
+    if (m_savedKeys)
+    {
+        return *m_savedKeys;
+    }
+    SavedKeys& keys = m_savedKeys.emplace();
     for (const auto& [key, cached] : m_meshes)
     {
-        if (cached.value == mesh)
-        {
-            return key;
-        }
+        keys.meshes.emplace(cached.value.get(), key);
     }
-    // A model's meshes are cached inside the model: name one by its place in it.
+    for (const auto& [key, cached] : m_textures)
+    {
+        // Without the ":linear" or ":srgb" that ends a cache key.
+        keys.textures.emplace(cached.value.get(), key.substr(0, key.rfind(':')));
+    }
+    // A model's meshes and images are cached inside the model: name one by its
+    // place in it. emplace keeps the first key, so a file of its own wins.
     for (const auto& [key, cached] : m_models)
     {
         const auto& primitives = cached.value->m_primitives;
         for (size_t i = 0; i < primitives.size(); ++i)
         {
-            if (primitives[i].mesh == mesh)
-            {
-                return key + MODEL_PART_SEPARATOR + std::to_string(i);
-            }
+            keys.meshes.emplace(primitives[i].mesh.get(),
+                                key + MODEL_PART_SEPARATOR + std::to_string(i));
+        }
+        const auto& textures = cached.value->m_textures;
+        for (size_t i = 0; i < textures.size(); ++i)
+        {
+            keys.textures.emplace(textures[i].get(),
+                                  key + MODEL_PART_SEPARATOR + std::to_string(i));
         }
     }
-    return "";
+    return keys;
+}
+
+std::string ResourceManager::findMeshKey(const std::shared_ptr<Mesh>& mesh) const
+{
+    if (!mesh)
+    {
+        return "";
+    }
+    const auto& keys = savedKeys().meshes;
+    const auto found = keys.find(mesh.get());
+    return found != keys.end() ? found->second : "";
 }
 
 size_t ResourceManager::modelPartSeparator(const std::string& key)
@@ -469,7 +511,12 @@ std::shared_ptr<Mesh> ResourceManager::getMeshByKey(const std::string& key)
     {
         try
         {
-            float size = std::stof(key.substr(16));
+            const float size = std::stof(key.substr(16));
+            if (!std::isfinite(size) || size <= 0.0f)
+            {
+                Logger::warning("Plane mesh key has no usable size: " + key + " — using the default");
+                return getPlaneMesh();
+            }
             return getPlaneMesh(size);
         }
         catch (const std::invalid_argument&)
@@ -550,35 +597,15 @@ std::shared_ptr<Mesh> ResourceManager::getMeshByKey(const std::string& key)
 
 std::string ResourceManager::findTexturePath(const std::shared_ptr<Texture>& texture) const
 {
-    for (const auto& [key, cached] : m_textures)
-    {
-        if (cached.value == texture)
-        {
-            // Strip ":linear" or ":srgb" cache key suffix
-            auto colonPos = key.rfind(':');
-            if (colonPos != std::string::npos)
-            {
-                return key.substr(0, colonPos);
-            }
-            return key;
-        }
-    }
-    // An image inside a model is cached with the model. One that failed to
-    // load stands there as the default texture, which belongs to no model.
+    // A model's image that failed to load stands there as the default texture,
+    // which belongs to no model.
     if (!texture || isDefaultTexture(texture))
     {
         return "";
     }
-    for (const auto& [key, cached] : m_models)
-    {
-        const auto& textures = cached.value->m_textures;
-        const auto found = std::find(textures.begin(), textures.end(), texture);
-        if (found != textures.end())
-        {
-            return key + MODEL_PART_SEPARATOR + std::to_string(found - textures.begin());
-        }
-    }
-    return "";
+    const auto& keys = savedKeys().textures;
+    const auto found = keys.find(texture.get());
+    return found != keys.end() ? found->second : "";
 }
 
 void ResourceManager::clearAll()
@@ -591,6 +618,7 @@ void ResourceManager::clearAll()
     m_models.clear();
     m_modelOrder.clear();
     m_defaultTexture.reset();
+    m_savedKeys.reset();
     Logger::info("All resources cleared");
 }
 
@@ -608,18 +636,21 @@ void ResourceManager::setTextureCacheLimit(size_t maxEntries)
 {
     m_textureLimit = maxEntries;
     enforceCacheLimit(m_textures, m_textureOrder, m_textureLimit);
+    m_savedKeys.reset();
 }
 
 void ResourceManager::setMeshCacheLimit(size_t maxEntries)
 {
     m_meshLimit = maxEntries;
     enforceCacheLimit(m_meshes, m_meshOrder, m_meshLimit);
+    m_savedKeys.reset();
 }
 
 void ResourceManager::setModelCacheLimit(size_t maxEntries)
 {
     m_modelLimit = maxEntries;
     enforceCacheLimit(m_models, m_modelOrder, m_modelLimit);
+    m_savedKeys.reset();
 }
 
 } // namespace Vestige

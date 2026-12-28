@@ -19,7 +19,7 @@ struct AABB
     glm::vec3 min = glm::vec3(0.0f);
     glm::vec3 max = glm::vec3(0.0f);
 
-    /// @brief Creates an AABB centered at origin with the given half-extents.
+    /// @brief Creates an AABB centered at @a center with the given full size.
     static AABB fromCenterSize(const glm::vec3& center, const glm::vec3& size)
     {
         glm::vec3 halfSize = size * 0.5f;

@@ -311,7 +311,7 @@ Panel and tool surfaces follow a uniform template — most expose `initialize / 
 
 1. `FileMenu::saveScene(scene)` — if `m_currentScenePath` empty, falls through to `saveSceneAs`.
 2. `SceneSerializer::saveScene(scene, path, resources, foliage, terrain)`.
-3. `atomic_write` writes `<path>.tmp`, fsyncs, renames, fsyncs the parent directory.
+3. `atomic_write` writes a temp file of its own beside `<path>`, fsyncs, renames, fsyncs the parent directory.
 4. On success: `RecentFiles::addPath` + `RecentFiles::save`, `CommandHistory::markSaved`, `FileMenu::markClean`, `updateWindowTitle`. On failure: `Logger::error` + notification overlay; `m_isDirty` remains true.
 
 **Scene load (Ctrl+O / recent):**

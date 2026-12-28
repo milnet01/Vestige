@@ -10,10 +10,13 @@
 
 #include <gtest/gtest.h>
 
+#include "posix_env_shim.h"  // portable setenv/unsetenv (MSVC)
 #include "test_helpers.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <string>
 
 namespace Vestige::Test
 {
@@ -174,6 +177,29 @@ TEST(AssetRootConfig, EmptyOrMissingKeyOrEmptyValueIsNullopt)
     EXPECT_FALSE(parseAssetPathConfig("").has_value());
     EXPECT_FALSE(parseAssetPathConfig("other=1\nfoo\n").has_value());
     EXPECT_FALSE(parseAssetPathConfig("assets.path=\n").has_value());
+}
+
+TEST(AssetRootConfig, AFolderNameWithALineBreakIsNotRemembered)
+{
+    const Testing::ScopedTempDir config("asset_root");
+    const char* previous = std::getenv("VESTIGE_CONFIG_DIR");
+    const std::string before = previous ? previous : "";
+    setenv("VESTIGE_CONFIG_DIR", config.path().string().c_str(), 1);
+
+    EXPECT_TRUE(writeRememberedAssetPath("/games/assets"));
+    EXPECT_FALSE(writeRememberedAssetPath("/games/new\nassets"));
+    const auto kept = readRememberedAssetPath();
+
+    if (previous)
+    {
+        setenv("VESTIGE_CONFIG_DIR", before.c_str(), 1);
+    }
+    else
+    {
+        unsetenv("VESTIGE_CONFIG_DIR");
+    }
+    ASSERT_TRUE(kept.has_value());
+    EXPECT_EQ(*kept, "/games/assets") << "a path cut at the line break was saved";
 }
 
 } // namespace Vestige::Test

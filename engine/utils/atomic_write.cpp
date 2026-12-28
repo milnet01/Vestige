@@ -7,7 +7,10 @@
 
 #include "core/logger.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <string>
 #include <system_error>
 
 #ifdef _WIN32
@@ -27,6 +30,73 @@ namespace AtomicWrite
 
 namespace
 {
+
+/// Numbers this process's writes, so that no two share a temp file.
+std::atomic<unsigned> g_writeCount{0};
+
+unsigned long processId()
+{
+#ifdef _WIN32
+    return ::GetCurrentProcessId();
+#else
+    return static_cast<unsigned long>(::getpid());
+#endif
+}
+
+/// The temp file of write @a number: "<target>.<process id>-<number>.tmp".
+/// Two running copies, or two threads, that save one target at once each have
+/// their own, so the rename can only publish a whole file.
+fs::path tempPathFor(const fs::path& targetPath, unsigned number)
+{
+    fs::path tmpPath = targetPath;
+    tmpPath += "." + std::to_string(processId()) + "-" + std::to_string(number) + ".tmp";
+    return tmpPath;
+}
+
+/// Whether @a name is one tempPathFor() makes for a target called @a targetName.
+bool isTempNameOf(const std::string& name, const std::string& targetName)
+{
+    const std::string prefix = targetName + ".";
+    const std::string suffix = ".tmp";
+    return name.size() > prefix.size() + suffix.size()
+        && name.compare(0, prefix.size(), prefix) == 0
+        && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0
+        && name.find_first_not_of("0123456789-", prefix.size()) == name.size() - suffix.size();
+}
+
+/// Deletes the temp files that a crash part way through a write of
+/// @a targetPath left behind: "<target>.tmp", the one name earlier versions
+/// used, and numbered ones too old to belong to a write still running.
+void removeLeftoverTempFiles(const fs::path& targetPath)
+{
+    constexpr auto LEFTOVER_AGE = std::chrono::hours(1);
+
+    std::error_code ec;
+    fs::path oldStyle = targetPath;
+    oldStyle += ".tmp";
+    if (!fs::is_directory(fs::symlink_status(oldStyle, ec)))
+    {
+        fs::remove(oldStyle, ec);
+    }
+
+    const fs::path folder = targetPath.has_parent_path() ? targetPath.parent_path() : fs::path(".");
+    const std::string targetName = targetPath.filename().u8string();
+    const fs::directory_iterator end;
+    ec.clear();
+    for (fs::directory_iterator it(folder, ec); !ec && it != end; it.increment(ec))
+    {
+        if (!isTempNameOf(it->path().filename().u8string(), targetName))
+        {
+            continue;
+        }
+        std::error_code entryError;
+        const auto written = fs::last_write_time(it->path(), entryError);
+        if (!entryError && fs::file_time_type::clock::now() - written > LEFTOVER_AGE)
+        {
+            fs::remove(it->path(), entryError);
+        }
+    }
+}
 
 #ifdef _WIN32
 
@@ -97,8 +167,8 @@ bool writeTempFileAndFlush(const fs::path& tmpPath,
                            Status& outFailure)
 {
     outFailure = Status::TempWriteFailed;
-    // A stale .tmp (or a link at that name) is unlinked first; unlink never
-    // follows a link. The open is then exclusive and refuses a link, so the
+    // Whatever has that name already (a link, say) is unlinked first; unlink
+    // never follows a link. The open is then exclusive and refuses a link, so the
     // write can only land in a file created right here.
     // 0644 — user-readable/writable, group/other read-only.
     ::unlink(tmpPath.c_str());
@@ -198,6 +268,11 @@ void clearForcedFailure()
     g_forceFailureArmed  = false;
 }
 
+std::filesystem::path nextTempPath(const std::filesystem::path& targetPath)
+{
+    return tempPathFor(targetPath, g_writeCount.load());
+}
+
 } // namespace TestHooks
 #endif
 
@@ -231,8 +306,7 @@ Status writeFile(const fs::path& targetPath, std::string_view contents)
 
     // Tmp file sits in the same directory as the target so the
     // rename stays within one filesystem (required for atomicity).
-    fs::path tmpPath = targetPath;
-    tmpPath += ".tmp";
+    const fs::path tmpPath = tempPathFor(targetPath, g_writeCount.fetch_add(1));
 
 #ifdef _WIN32
     if (!writeTempFileAndFlush(tmpPath, contents))
@@ -242,9 +316,10 @@ Status writeFile(const fs::path& targetPath, std::string_view contents)
     Status renameStatus = renameAtomic(tmpPath, targetPath);
     if (renameStatus != Status::Ok)
     {
-        // Leave the .tmp in place for post-mortem.
+        ::DeleteFileW(tmpPath.wstring().c_str());
         return renameStatus;
     }
+    removeLeftoverTempFiles(targetPath);
     // On Windows, MOVEFILE_WRITE_THROUGH covers the dir-fsync step.
     return Status::Ok;
 #else
@@ -260,6 +335,7 @@ Status writeFile(const fs::path& targetPath, std::string_view contents)
         ::unlink(tmpPath.c_str());
         return Status::RenameFailed;
     }
+    removeLeftoverTempFiles(targetPath);
 
     // fsync the directory entry — without this, a crash can lose
     // the rename even though rename(2) returned success.

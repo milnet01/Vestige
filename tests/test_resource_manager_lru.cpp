@@ -208,4 +208,27 @@ TEST_F(ResourceManagerPlaneMeshTest, PlanesOfDifferentSizeAreDifferentMeshes_087
     EXPECT_EQ(rm.findMeshKey(rm.getPlaneMesh(30.0f)), "__builtin_plane_30");
 }
 
+TEST_F(ResourceManagerPlaneMeshTest, PlaneKeyWithAnUnusableSizeGivesTheDefaultPlane)
+{
+    ResourceManager rm;
+    const auto usual = rm.getPlaneMesh();
+    for (const char* size : {"nan", "inf", "-5", "0"})
+    {
+        EXPECT_EQ(rm.getMeshByKey(std::string("__builtin_plane_") + size), usual) << size;
+    }
+}
+
+// findMeshKey answers from a table built on its first call after a change.
+TEST_F(ResourceManagerPlaneMeshTest, MeshKeysFollowEveryChangeOfTheCache)
+{
+    ResourceManager rm;
+    const auto cube = rm.getCubeMesh();
+    EXPECT_EQ(rm.findMeshKey(cube), "__builtin_cube");
+    const auto wedge = rm.getWedgeMesh();
+    EXPECT_EQ(rm.findMeshKey(wedge), "__builtin_wedge") << "added after the first lookup";
+    rm.clearAll();
+    EXPECT_EQ(rm.findMeshKey(cube), "") << "no longer in the cache";
+    EXPECT_EQ(rm.findMeshKey(nullptr), "");
+}
+
 }  // namespace Vestige::ResourceManagerLru::Test

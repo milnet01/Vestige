@@ -127,9 +127,23 @@ CubeData CubeLoader::load(const std::string& filePath)
             continue;
         }
 
-        // Skip other metadata lines
-        if (line.rfind("DOMAIN_MIN", 0) == 0 || line.rfind("DOMAIN_MAX", 0) == 0
-            || line.rfind("LUT_1D_SIZE", 0) == 0)
+        const bool isDomainMax = line.rfind("DOMAIN_MAX", 0) == 0;
+        if (isDomainMax || line.rfind("DOMAIN_MIN", 0) == 0)
+        {
+            // The shader looks colours up in 0 to 1, whatever the file asks for.
+            std::istringstream iss(line.substr(10));
+            const float expected = isDomainMax ? 1.0f : 0.0f;
+            glm::vec3 limit(expected);
+            iss >> limit.r >> limit.g >> limit.b;
+            if (limit != glm::vec3(expected))
+            {
+                Logger::warning("CubeLoader: " + filePath + " has an input range other than 0 to 1 ("
+                    + line + "), which is not supported; its colours will be off");
+            }
+            continue;
+        }
+
+        if (line.rfind("LUT_1D_SIZE", 0) == 0)
         {
             continue;
         }
