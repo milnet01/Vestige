@@ -77,8 +77,14 @@ void AudioDeviceQuestion::update(float deltaSeconds)
     {
         return;
     }
+    if (m_audio->isDeviceProbeRunning())
+    {
+        m_waitedForProbe = true;
+        return;
+    }
+    const bool isBack = std::exchange(m_waitedForProbe, false) && m_audio->isAvailable();
     m_secondsToSwitch.reset();
-    if (m_audio->reopenToDefaultDevice())
+    if (isBack || m_audio->reopenToDefaultDevice())
     {
         show(AudioDeviceNotice::Switched);
         return;

@@ -932,6 +932,14 @@ public:
     ///        so call it for a request of the user's, not every frame.
     bool playsOnDefaultDevice() const;
 
+    /// @brief Whether a worker is now trying to open the default device for
+    ///        `Auto`. A reopen would stop this thread until it is done.
+    bool isDeviceProbeRunning() const
+    {
+        return m_deviceProbe
+            && m_deviceProbe->state.load(std::memory_order_acquire) == DeviceProbe::State::Running;
+    }
+
     /// @brief Whether `initialize` found a device. Without one nothing can be
     ///        reopened: the program must start again.
     bool isDeviceOpen() const { return m_device != nullptr; }
@@ -1194,12 +1202,20 @@ private:
     DeviceProbeCall m_deviceProbeCall;  ///< Test override of defaultDeviceOpens.
 
     /// @brief A worker's answer to whether the default device opens.
+    ///
+    /// While one runs, OpenAL Soft holds a lock that closing the engine needs
+    /// too: quitting then waits for the driver, for ever if that never answers.
+    /// OpenAL has no way to break off an open.
     struct DeviceProbe
     {
-        bool opens = false;             ///< Read only once `done`.
-        std::atomic<bool> done{false};
+        enum class State { Queued, Running, Done, Dropped };
+        std::atomic<State> state{State::Queued};
+        bool opens = false;  ///< Read only once `Done`.
     };
     std::shared_ptr<DeviceProbe> m_deviceProbe;  ///< The one asked for; null for none.
+
+    /// @brief Takes back a probe no worker has begun; leaves a running one.
+    void dropQueuedProbe();
 
     /// @brief Sets when a lost device is next tried, `delay` from now.
     void scheduleReopenRetry(std::chrono::milliseconds delay);

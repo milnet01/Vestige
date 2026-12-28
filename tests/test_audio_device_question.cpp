@@ -9,6 +9,7 @@
 #include "audio/audio_engine.h"
 #include "audio_device_helpers.h"
 #include "core/engine.h"
+#include "core/job_system.h"
 #include "editor/panels/audio_device_dialog.h"
 #include "input/input_bindings.h"
 
@@ -16,6 +17,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <atomic>
 #include <chrono>
 #include <thread>
 #include <vector>
@@ -108,6 +110,57 @@ TEST(AudioDeviceQuestion, AYesThatFailsAsksAgain)
     rig.wait();
     EXPECT_EQ(rig.reopens, 2);
     EXPECT_FALSE(rig.question.isAsking());
+}
+
+// A second open would stop the picture until the engine's own try is over.
+TEST(AudioDeviceQuestion, AMoveWaitsForTheEnginesOwnTryAndTakesItsAnswer)
+{
+    std::atomic<bool> release{false};
+    JobSystem jobs(JobSystemConfig{1});
+    Rig rig;
+    rig.reopenWorks = false;
+    rig.engine.setDeviceHotSwapMode(DeviceHotSwapMode::Auto);
+    if (!TestAudio::openNullAudioDevice(rig.engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    std::chrono::steady_clock::time_point now{};
+    rig.engine.setRetryClock([&now] { return now; });
+    rig.engine.setDeviceConnectedQuery([&rig] { return rig.reopenWorks; });
+    rig.engine.setDeviceProbeCall([&release]
+    {
+        for (int ms = 0; ms < 5000 && !release.load(); ++ms)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return true;
+    });
+    const auto waitUntilRunningIs = [&rig](bool running)
+    {
+        for (int ms = 0; ms < 5000 && rig.engine.isDeviceProbeRunning() != running; ++ms)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+    rig.engine.pollAndHandleDeviceChange(&jobs);
+    now += std::chrono::seconds(2);
+    rig.engine.pollAndHandleDeviceChange(&jobs);
+    waitUntilRunningIs(true);
+    ASSERT_TRUE(rig.engine.isDeviceProbeRunning());
+    ASSERT_EQ(rig.reopens, 1);  // the try at the loss itself
+
+    rig.question.switchToDefault();
+    rig.wait();
+    EXPECT_EQ(rig.reopens, 1) << "opened a device while a worker was opening one";
+    EXPECT_TRUE(rig.question.isSwitching());
+
+    rig.reopenWorks = true;
+    release.store(true);
+    waitUntilRunningIs(false);
+    EXPECT_TRUE(rig.engine.pollAndHandleDeviceChange(&jobs));
+    rig.wait();
+    EXPECT_EQ(rig.shown.back(), AudioDeviceNotice::Switched);
+    EXPECT_EQ(rig.reopens, 2) << "opened again though sound was back";
 }
 
 // 3D_E-1793: when the sound server restarts nothing may ask, and the key was

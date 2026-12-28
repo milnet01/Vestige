@@ -73,7 +73,9 @@ public:
     /// @brief Makes the move once its notice has been up for a moment, and
     ///        shows how it went; asks again when it failed. That call blocks for
     ///        as long as the driver takes to open the device, which can be
-    ///        seconds. Call once per frame.
+    ///        seconds. While the engine is trying the device on a worker the move
+    ///        waits for that, and is done if it brought sound back. Call once per
+    ///        frame.
     void update(float deltaSeconds);
 
 private:
@@ -85,6 +87,7 @@ private:
     std::optional<float> m_secondsToSwitch;
     bool m_asking = false;
     bool m_lastTryFailed = false;
+    bool m_waitedForProbe = false;  ///< The move was held up by the engine's own try.
 };
 
 } // namespace Vestige

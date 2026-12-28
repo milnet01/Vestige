@@ -359,7 +359,8 @@ void AudioEngine::shutdown()
 {
     dropPrefetchedClips();
     m_irReads.clear();
-    m_deviceProbe.reset();
+    dropQueuedProbe();
+    m_deviceProbe.reset();  // a running one keeps its own hold on the answer
 
     // Keyed on the device, not m_available: a lost device leaves the engine
     // unavailable with its context and sources still to release.
@@ -1815,9 +1816,14 @@ bool AudioEngine::pollAndHandleDeviceChange(JobSystem* workers)
     {
         return true;
     }
+    if (m_deviceChangePending.load(std::memory_order_acquire))
+    {
+        // The queue may be held up by a long job, and the change is news now.
+        dropQueuedProbe();
+    }
     if (m_deviceProbe)
     {
-        return false;  // a change that came meanwhile waits for the answer
+        return false;  // a change waits for the answer of a probe that runs
     }
 
     // Idle fast path: a single relaxed-acquire exchange per frame. The
@@ -1874,13 +1880,23 @@ void AudioEngine::scheduleReopenRetry(std::chrono::milliseconds delay)
     m_nextReopenRetry = m_retryClock() + delay;
 }
 
+void AudioEngine::dropQueuedProbe()
+{
+    DeviceProbe::State expected = DeviceProbe::State::Queued;
+    if (m_deviceProbe
+        && m_deviceProbe->state.compare_exchange_strong(expected, DeviceProbe::State::Dropped))
+    {
+        m_deviceProbe.reset();
+    }
+}
+
 bool AudioEngine::advanceReopenRetry(JobSystem* workers)
 {
     const bool wanted = m_deviceLost && !m_available
         && decideDeviceSwapAction(m_deviceHotSwapMode) == DeviceSwapAction::Swap;
     if (m_deviceProbe)
     {
-        if (!m_deviceProbe->done.load(std::memory_order_acquire))
+        if (m_deviceProbe->state.load(std::memory_order_acquire) != DeviceProbe::State::Done)
         {
             return false;
         }
@@ -1910,8 +1926,13 @@ bool AudioEngine::advanceReopenRetry(JobSystem* workers)
         DeviceProbeCall opens = m_deviceProbeCall ? m_deviceProbeCall : &defaultDeviceOpens;
         workers->submitBackground([probe = m_deviceProbe, opens = std::move(opens)]
         {
+            DeviceProbe::State expected = DeviceProbe::State::Queued;
+            if (!probe->state.compare_exchange_strong(expected, DeviceProbe::State::Running))
+            {
+                return;  // dropped while it waited
+            }
             probe->opens = opens();
-            probe->done.store(true, std::memory_order_release);
+            probe->state.store(DeviceProbe::State::Done, std::memory_order_release);
         });
     }
     return false;
@@ -1934,6 +1955,7 @@ bool AudioEngine::reopenToDefaultDevice()
     // Keyed on the open device, not m_available, so a lost device can come back.
     bool swapped = false;
     m_noDeviceFound = false;
+    dropQueuedProbe();  // this call finds out for itself
     if (m_deviceReopenCall)
     {
         swapped = m_deviceReopenCall(DRIVER_DEFAULT);

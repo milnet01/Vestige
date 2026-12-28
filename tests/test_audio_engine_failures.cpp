@@ -477,8 +477,8 @@ TEST(AudioEngineFailures, NotifyAndOffNeverTryALostDevice)
 }
 
 // A probe can take seconds: the poll must not wait for it, and the engine may
-// be gone before it ends.
-TEST(AudioEngineFailures, ASlowProbeHoldsUpNeitherThePollNorTheEnginesEnd)
+// be gone before it ends. The fake cannot show OpenAL's own lock (DeviceProbe).
+TEST(AudioEngineFailures, ThePollDoesNotWaitForASlowProbeAndTheEngineMayGoFirst)
 {
     const auto release = std::make_shared<std::atomic<bool>>(false);
     const auto finished = std::make_shared<std::atomic<bool>>(false);
@@ -507,10 +507,63 @@ TEST(AudioEngineFailures, ASlowProbeHoldsUpNeitherThePollNorTheEnginesEnd)
         now += std::chrono::seconds(2);
         engine->pollAndHandleDeviceChange(&jobs);
         EXPECT_FALSE(finished->load()) << "the poll waited for the probe";
+        for (int ms = 0; ms < 1000 && !engine->isDeviceProbeRunning(); ++ms)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ASSERT_TRUE(engine->isDeviceProbeRunning());
         engine.reset();
+        EXPECT_FALSE(finished->load()) << "the engine waited for the probe";
         release->store(true);
     }
     EXPECT_TRUE(finished->load());
+}
+
+// The one background worker may be busy with a bake for minutes.
+TEST(AudioEngineFailures, ADeviceChangeIsActedOnWhileTheProbeIsStillQueued)
+{
+    std::atomic<bool> release{false};
+    std::atomic<int> probes{0};
+    std::atomic<bool> last{false};
+    JobSystem jobs(JobSystemConfig{1});
+    AudioEngine engine;
+    engine.setDeviceHotSwapMode(DeviceHotSwapMode::Auto);
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    jobs.submitBackground([&release]
+    {
+        for (int ms = 0; ms < 5000 && !release.load(); ++ms)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
+    std::chrono::steady_clock::time_point now{};
+    bool plugged = false;
+    engine.setRetryClock([&now] { return now; });
+    engine.setDeviceConnectedQuery([&plugged] { return plugged; });
+    engine.setDeviceReopenCall([&plugged](const char*) { return plugged; });
+    engine.setDeviceProbeCall([&probes] { ++probes; return true; });
+    engine.pollAndHandleDeviceChange(&jobs);
+    now += std::chrono::seconds(2);
+    engine.pollAndHandleDeviceChange(&jobs);  // queues a probe behind the long job
+    ASSERT_FALSE(engine.isAvailable());
+
+    plugged = true;
+    engine.onDeviceChanged();
+    EXPECT_TRUE(engine.pollAndHandleDeviceChange(&jobs)) << "the change waited for the queue";
+    EXPECT_TRUE(engine.isAvailable());
+
+    release.store(true);
+    jobs.submitBackground([&last] { last.store(true); });
+    for (int ms = 0; ms < 5000 && !last.load(); ++ms)
+    {
+        jobs.drainMainThreadQueue();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_TRUE(last.load());
+    EXPECT_EQ(probes.load(), 0) << "a probe nobody needs opened a device";
 }
 
 TEST(AudioEngineFailures, PollNoticesAnUnpluggedDevice)
