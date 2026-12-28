@@ -19,6 +19,7 @@ Subprocess policy:
 
 from __future__ import annotations
 
+import glob
 import logging
 import os
 import shlex
@@ -322,6 +323,29 @@ def backup_once(path: Path) -> None:
     backup = path.with_name(path.name + ".bak")
     if path.is_file() and not backup.exists():
         backup.write_bytes(path.read_bytes())
+
+
+def backup_replaced(path: Path) -> None:
+    """Keep the version of ``path`` that a newly generated one will replace.
+
+    The first goes to ``<name>.bak`` and each later, different one to
+    ``<name>.<date and time>.bak``, so none is ever overwritten.
+    """
+    if not path.is_file():
+        return
+    content = path.read_bytes()
+    first = path.with_name(path.name + ".bak")
+    kept = [first, *path.parent.glob(f"{glob.escape(path.name)}.*.bak")]
+    if any(k.is_file() and k.read_bytes() == content for k in kept):
+        return
+    backup, number = first, 1
+    while backup.exists():
+        stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+        again = f"_{number}" if number > 1 else ""
+        backup = path.with_name(f"{path.name}.{stamp}{again}.bak")
+        number += 1
+    backup.write_bytes(content)
+    log.info("Kept the replaced %s as %s", path.name, backup.name)
 
 
 def append_line(path: Path, line: str) -> None:

@@ -449,14 +449,14 @@ def main() -> int:
     # --init: auto-generate config and exit
     if args.init:
         from lib.auto_config import generate_config
-        from lib.utils import backup_once
+        from lib.utils import backup_replaced
         project_root = Path(args.project_root).resolve() if args.project_root else Path.cwd()
         output = Path(args.config) if args.config else project_root / "audit_config.yaml"
         if output.exists() and not args.force:
             print(f"{output} already exists; --init would replace it. "
                   "Use --force to overwrite.", file=sys.stderr)
             return 1
-        backup_once(output)
+        backup_replaced(output)
         generate_config(project_root, output)
         print(f"Config generated: {output}")
         print(f"Review it, then run: python3 {sys.argv[0]}")

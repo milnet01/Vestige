@@ -319,6 +319,16 @@ def test_api_init_keeps_the_config_it_replaces(web_app, tmp_path, monkeypatch):
     )
     assert backup.read_text() == "# my hand edits\ntiers: [1]\n"
 
+    # A second round of hand edits is kept beside the first (3D_E-1682).
+    config.write_text("# more edits\n")
+    client.post(
+        "/api/init",
+        json={"project_root": str(tmp_path), "output_path": str(config), "replace": True},
+    )
+    assert backup.read_text() == "# my hand edits\ntiers: [1]\n"
+    assert [p.read_text() for p in tmp_path.glob("audit_config.yaml.*.bak")] == [
+        "# more edits\n"]
+
 
 def test_audit_session_finishes_with_no_event_reader(web_app, monkeypatch):
     """A run that logs more than the event queue holds, with no browser

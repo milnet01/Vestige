@@ -206,7 +206,8 @@ Options:
   --json                  Output raw JSON instead of markdown report
   --list-patterns         Print all configured grep patterns and exit
   --init                  Auto-detect project and generate audit_config.yaml
-  --force                 With --init, overwrite an existing config (kept as .bak)
+  --force                 With --init, overwrite an existing config (kept as .bak,
+                          a later one as .<date and time>.bak)
   --diff                  Compare findings against previous audit run
   --ci                    CI mode: emit GitHub Actions annotations
   --patterns PRESET       Use a pattern preset: strict, relaxed, security, performance

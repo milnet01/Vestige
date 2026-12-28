@@ -37,7 +37,7 @@ _GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/~^-]{1,128}$")
 AUDIT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(AUDIT_ROOT))
 
-from lib.utils import atomic_write_text, backup_once
+from lib.utils import atomic_write_text, backup_once, backup_replaced
 from web.audit_bridge import AuditSession
 
 VERSION = "2.8.1"
@@ -376,7 +376,7 @@ def api_init():
         try:
             generate_config(root_p, draft)
             if out_p.is_file() and out_p.read_bytes() != draft.read_bytes():
-                backup_once(out_p)
+                backup_replaced(out_p)
             os.replace(draft, out_p)
         except Exception:
             backup_once(out_p)

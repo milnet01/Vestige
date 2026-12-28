@@ -176,6 +176,21 @@ class TestNvdTestCli:
         assert "fails the shape check" in result.stderr
 
 
+def test_each_regenerated_config_keeps_the_version_it_replaces(tmp_path):
+    """3D_E-1682: only the first one was ever kept."""
+    config = tmp_path / "audit_config.yaml"
+    versions = ["tiers: [1]\n", "tiers: [2]\n", "tiers: [3]\n"]
+    for text in [*versions, versions[0]]:
+        config.write_text(text)
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "audit.py"), "--init", "--force",
+             "-r", str(tmp_path)], capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, done.stderr
+    assert (tmp_path / "audit_config.yaml.bak").read_text() == versions[0]
+    kept = [p.read_text() for p in tmp_path.glob("audit_config.yaml*.bak")]
+    assert sorted(kept) == versions
+
+
 class TestCiModeStillWritesRequestedReports:
     """3D_E-0874: ``--ci`` returned before the ``--html`` and ``--sarif``
     blocks, so neither file was written and nothing said so."""
