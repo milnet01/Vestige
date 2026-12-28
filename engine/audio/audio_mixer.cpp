@@ -186,21 +186,27 @@ std::size_t chooseVoiceToEvict(const std::vector<VoiceCandidate>& voices)
 
 std::size_t chooseVoiceToEvictForIncoming(
     const std::vector<VoiceCandidate>& voices,
-    SoundPriority incomingPriority)
+    SoundPriority incomingPriority,
+    float incomingGain)
 {
     const std::size_t victim = chooseVoiceToEvict(voices);
-    if (victim == static_cast<std::size_t>(-1))
+    if (victim == static_cast<std::size_t>(-1)
+        || soundPriorityRank(voices[victim].priority) < soundPriorityRank(incomingPriority))
     {
         return victim;
     }
-    // Admission rule: strict-greater. Ties go to the incumbent so
-    // rapid same-priority bursts don't churn the pool.
-    if (soundPriorityRank(voices[victim].priority) <
-        soundPriorityRank(incomingPriority))
+    std::size_t quietest = static_cast<std::size_t>(-1);
+    float quietestGain = incomingGain / SAME_TIER_EVICTION_MARGIN;
+    for (std::size_t i = 0; i < voices.size(); ++i)
     {
-        return victim;
+        const VoiceCandidate& v = voices[i];
+        if (v.priority == incomingPriority && v.replaceable && v.effectiveGain < quietestGain)
+        {
+            quietest = i;
+            quietestGain = v.effectiveGain;
+        }
     }
-    return static_cast<std::size_t>(-1);
+    return quietest;
 }
 
 } // namespace Vestige

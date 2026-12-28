@@ -208,6 +208,9 @@ struct VoiceCandidate
     SoundPriority priority      = SoundPriority::Normal;
     float         effectiveGain = 1.0f;
     float         ageSeconds    = 0.0f;
+    /// Whether a louder sound of its own tier may take its place: a one-shot,
+    /// not a loop or a voice some component drives.
+    bool          replaceable   = false;
 };
 
 /// @brief Age beyond this adds nothing to a voice's eviction score.
@@ -237,25 +240,28 @@ float voiceKeepScore(const VoiceCandidate& v);
 ///        new voice in its slot.
 std::size_t chooseVoiceToEvict(const std::vector<VoiceCandidate>& voices);
 
-/// @brief Phase 10.9 P7 — admission-controlled eviction: picks the
-///        lowest keep-score voice iff its priority tier is strictly
-///        lower than `incomingPriority`. Returns `std::size_t{-1}`
-///        when no voice qualifies (incoming sound has equal or lower
-///        priority than every existing voice and therefore drops).
-///
-/// Rationale: a Normal incoming sound should not be able to evict a
-/// Normal-tier voice — equal-priority ties go to the incumbent, so a
-/// rapid burst of same-priority sounds doesn't churn the pool. Only a
-/// strictly higher incoming priority earns the right to kick someone
-/// out. Within that rule the victim is still chosen by keep-score so
-/// the quietest / oldest low-priority voice goes first.
+/// @brief How many times louder a sound must be to take the place of another
+///        of its tier: 3 dB. Sounds about as loud as each other then leave
+///        the pool alone instead of cutting each other off in turn.
+inline constexpr float SAME_TIER_EVICTION_MARGIN = 1.41f;
+
+/// @brief Phase 10.9 P7 — admission-controlled eviction. The lowest
+///        keep-score voice of a tier below `incomingPriority` goes first.
+///        With none, the quietest `replaceable` voice of the same tier goes
+///        if the incoming sound is louder by `SAME_TIER_EVICTION_MARGIN`.
+///        Returns `std::size_t{-1}` when no voice qualifies: the incoming
+///        sound drops.
 ///
 /// The engine's pool-exhaustion retry in `AudioEngine::acquireSource`
-/// calls this with the `SoundPriority` passed to the `playSound*`
-/// overload; on a non-sentinel result it releases that source and
+/// calls this; on a non-sentinel result it releases that source and
 /// retries acquisition (guaranteed to succeed once a slot is freed).
+///
+/// @param incomingGain What the listener would hear of the incoming sound,
+///        as `VoiceCandidate::effectiveGain`. 0 never takes a voice of the
+///        same tier.
 std::size_t chooseVoiceToEvictForIncoming(
     const std::vector<VoiceCandidate>& voices,
-    SoundPriority incomingPriority);
+    SoundPriority incomingPriority,
+    float incomingGain);
 
 } // namespace Vestige

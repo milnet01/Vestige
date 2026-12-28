@@ -835,7 +835,7 @@ unsigned int AudioEngine::claimFreeSource()
     return 0;
 }
 
-unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority)
+unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority, float incomingGain)
 {
     if (!m_available)
     {
@@ -854,9 +854,9 @@ unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority)
         return source;
     }
 
-    // Phase 10.9 P7 — still no slot. Take over a voice whose priority tier is
-    // strictly lower than the incoming's; with none, the incoming drops.
-    if (const unsigned int victimSource = findSourceToEvict(incomingPriority);
+    // Phase 10.9 P7 — still no slot. Take over a voice that matters less; with
+    // none, the incoming drops.
+    if (const unsigned int victimSource = findSourceToEvict(incomingPriority, incomingGain);
         victimSource != 0)
     {
         releaseSource(victimSource);  // stops the voice, frees pool slot
@@ -870,7 +870,7 @@ unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority)
         return 0;
     }
 
-    Logger::warning("[AudioEngine] Source pool exhausted — incoming priority too low to evict");
+    Logger::warning("[AudioEngine] Source pool exhausted — no voice gives way to the incoming sound");
     return 0;
 }
 
@@ -879,7 +879,7 @@ bool AudioEngine::hasFreeSource() const
     return std::find(m_sourceInUse.begin(), m_sourceInUse.end(), std::uint8_t{0}) != m_sourceInUse.end();
 }
 
-bool AudioEngine::canAcquireSource(SoundPriority incomingPriority)
+bool AudioEngine::canAcquireSource(SoundPriority incomingPriority, float incomingGain)
 {
     if (!m_available)
     {
@@ -890,10 +890,11 @@ bool AudioEngine::canAcquireSource(SoundPriority incomingPriority)
         return true;
     }
     reclaimFinishedSources();
-    return hasFreeSource() || findSourceToEvict(incomingPriority) != 0;
+    return hasFreeSource() || findSourceToEvict(incomingPriority, incomingGain) != 0;
 }
 
-unsigned int AudioEngine::findSourceToEvict(SoundPriority incomingPriority) const
+unsigned int AudioEngine::findSourceToEvict(SoundPriority incomingPriority,
+                                            float incomingGain) const
 {
     const auto now = std::chrono::steady_clock::now();
     std::vector<VoiceCandidate> candidates;
@@ -904,8 +905,8 @@ unsigned int AudioEngine::findSourceToEvict(SoundPriority incomingPriority) cons
     {
         // 3D_E-1257 — what the listener hears: the mix gain (a component's
         // composed gain, with occlusion, volume, LOD tier and mute) times the
-        // distance attenuation OpenAL applies, so a faint voice goes before
-        // a loud one of the same tier.
+        // distance attenuation OpenAL applies and the level of the samples,
+        // so a faint voice goes before a loud one of the same tier.
         const float distanceGain = mix.positioned
             ? computeAttenuation(mix.model, mix.attenuation,
                                  glm::length(mix.position - m_listenerPosition))
@@ -916,14 +917,15 @@ unsigned int AudioEngine::findSourceToEvict(SoundPriority incomingPriority) cons
                                 effectiveDuck(mix.bus));
         VoiceCandidate c;
         c.priority      = mix.priority;
-        c.effectiveGain = mixGain * distanceGain;
+        c.effectiveGain = mixGain * distanceGain * mix.contentGain;
+        c.replaceable   = !mix.looping && !mix.componentDriven;
         c.ageSeconds = std::chrono::duration<float>(now - mix.startTime).count();
         candidates.push_back(c);
         candidateSources.push_back(source);
     }
 
     const std::size_t victimIdx =
-        chooseVoiceToEvictForIncoming(candidates, incomingPriority);
+        chooseVoiceToEvictForIncoming(candidates, incomingPriority, incomingGain);
     return victimIdx != static_cast<std::size_t>(-1) ? candidateSources[victimIdx] : 0;
 }
 
@@ -1146,6 +1148,7 @@ float AudioEngine::beginPlayback(unsigned int source, unsigned int buffer, Audio
     const float mixedVolume = volume * makeup;
     m_livePlaybacks[source] = SourceMix{
         bus, mixedVolume, priority, std::chrono::steady_clock::now(), makeup};
+    m_livePlaybacks[source].looping = loop;
     const float initialGain =
         resolveSourceGain(currentMixer(), bus, mixedVolume, effectiveDuck(bus));
 
@@ -1161,7 +1164,7 @@ float AudioEngine::beginPlayback(unsigned int source, unsigned int buffer, Audio
 unsigned int AudioEngine::prepareFilePlayback(const std::string& filePath, float volume,
                                               bool loop, AudioBus bus,
                                               SoundPriority priority,
-                                              CaptionCue caption)
+                                              CaptionCue caption, float distanceGain)
 {
     // Phase 10.9 P4: fire the caption announcer BEFORE the availability
     // check — a user with broken audio hardware / deafness still needs
@@ -1181,15 +1184,16 @@ unsigned int AudioEngine::prepareFilePlayback(const std::string& filePath, float
         return 0;
     }
 
-    const ALuint source = acquireSource(priority);
+    // Returns 1.0 (no-op) when loudness is disabled or the clip has no
+    // cached measurement.
+    const float makeup = loudnessMakeupForPath(filePath);
+    const ALuint source = acquireSource(priority, distanceGain * resolveSourceGain(
+        currentMixer(), bus, volume * makeup, effectiveDuck(bus)));
     if (source == 0)
     {
         return 0;
     }
-
-    // Returns 1.0 (no-op) when loudness is disabled or the clip has no
-    // cached measurement.
-    beginPlayback(source, buffer, bus, volume, loudnessMakeupForPath(filePath), priority, loop);
+    beginPlayback(source, buffer, bus, volume, makeup, priority, loop);
     return source;
 }
 
@@ -1198,7 +1202,8 @@ unsigned int AudioEngine::playSound(const std::string& filePath, const glm::vec3
                                      SoundPriority priority)
 {
     const ALuint source =
-        prepareFilePlayback(filePath, volume, loop, bus, priority, CaptionCue::Show);
+        prepareFilePlayback(filePath, volume, loop, bus, priority, CaptionCue::Show,
+                            distanceGainAt(position, defaultPointAttenuation()));
     if (source == 0)
     {
         return 0;
@@ -1231,7 +1236,8 @@ unsigned int AudioEngine::playSoundSpatial(const std::string& filePath,
                                            SoundPriority priority,
                                            CaptionCue caption)
 {
-    const ALuint source = prepareFilePlayback(filePath, volume, loop, bus, priority, caption);
+    const ALuint source = prepareFilePlayback(filePath, volume, loop, bus, priority, caption,
+                                              distanceGainAt(position, params));
     if (source == 0)
     {
         return 0;
@@ -1248,7 +1254,8 @@ unsigned int AudioEngine::playSound2D(const std::string& filePath, float volume,
                                        bool loop,
                                        CaptionCue caption)
 {
-    const ALuint source = prepareFilePlayback(filePath, volume, loop, bus, priority, caption);
+    const ALuint source =
+        prepareFilePlayback(filePath, volume, loop, bus, priority, caption, 1.0f);
     if (source == 0)
     {
         return 0;
@@ -1275,7 +1282,9 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
     // make sure it can be heard. Its number seeds its variation (§5c), so
     // whether an earlier strike found a voice does not change this one.
     ++m_synthStrikes;
-    if (!canAcquireSource(priority))
+    const float audibleGain = synthLoudnessAt(approachSpeed, position)
+        * resolveSourceGain(currentMixer(), bus, 1.0f, effectiveDuck(bus));
+    if (!canAcquireSource(priority, audibleGain))
     {
         return 0;
     }
@@ -1293,7 +1302,7 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
         return 0;  // silent strike (no modes / zero rate) — nothing to play.
     }
 
-    ALuint source = acquireSource(priority);
+    ALuint source = acquireSource(priority, audibleGain);
     if (source == 0)
     {
         return 0;
@@ -1336,6 +1345,7 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
     // per-source volume is unity (no AX9 LUFS makeup — synth has no path key).
     const float initialGain =
         beginPlayback(source, buffer, bus, 1.0f, 1.0f, priority, false);
+    m_livePlaybacks[source].contentGain = Procedural::impactLoudnessGain(approachSpeed);
 
     // AX12 — feed the editor spectrum viewer this freshly-synthesised block
     // (content gain = initialGain, no solo). Only while the Debug tab is active
@@ -1361,8 +1371,12 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
 float AudioEngine::synthLoudnessAt(float approachSpeed, const glm::vec3& position) const
 {
     return Procedural::impactLoudnessGain(approachSpeed)
-         * computeAttenuation(m_distanceModel, defaultPointAttenuation(),
-                              glm::length(position - m_listenerPosition));
+         * distanceGainAt(position, defaultPointAttenuation());
+}
+
+float AudioEngine::distanceGainAt(const glm::vec3& position, const AttenuationParams& params) const
+{
+    return computeAttenuation(m_distanceModel, params, glm::length(position - m_listenerPosition));
 }
 
 void AudioEngine::setDistanceModel(AttenuationModel model)

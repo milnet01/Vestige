@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -67,6 +68,19 @@ TEST(AudioCurvesParity, LoudnessGainMatchesWorkbench)
         EXPECT_NEAR(Procedural::impactLoudnessGain(s), evalFw(def, s), 1e-5f)
             << "runtime audio_curves.h drifted from the FW fit at speed=" << s;
     }
+}
+
+// 3D_E-1790: a step and a hard landing were 3 dB apart, too little to tell.
+TEST(AudioCurvesParity, AStepALandingAndACrashDifferClearly)
+{
+    const auto decibels = [](float from, float to)
+    {
+        return 20.0f * std::log10(Procedural::impactLoudnessGain(to)
+                                / Procedural::impactLoudnessGain(from));
+    };
+    EXPECT_GE(decibels(3.0f, 8.0f), 6.0f) << "a step and a hard landing";
+    EXPECT_GE(decibels(8.0f, 20.0f), 2.5f) << "a hard landing and a crash";
+    EXPECT_LE(Procedural::impactLoudnessGain(100.0f), 1.0f);
 }
 
 TEST(AudioCurvesParity, PitchScaleMatchesWorkbench)

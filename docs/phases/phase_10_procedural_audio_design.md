@@ -546,7 +546,8 @@ physics-core change**:
 4. **Landing edge:** `isOnGround()` false→true with downward speed → a single
    louder strike (energy from landing vertical speed) instead of a normal step.
 5. Play via `AudioEngine::playSynth(material, footSpeed, footPosition, /*envelopeScale*/1.0f)`
-   (§5/§8); loudness from `impactLoudnessGain(footSpeed)`. A landing strike (step 4)
+   (§5/§8), at `High` priority so that a pile of falling objects leaves the player's
+   own steps their voices; loudness from `impactLoudnessGain(footSpeed)`. A landing strike (step 4)
    passes the landing vertical speed and a slightly larger `envelopeScale`.
 
 Gated by a settings toggle (§9). NPC footsteps respect the per-source LOD ladder
@@ -762,7 +763,7 @@ reference-harness regression lock, exportable to C++/GLSL like every other domai
 
 | Template | Shape | Drives |
 |----------|-------|--------|
-| `impactLoudnessGain` | `approachSpeed (m/s) → linear gain [0,1]` | strike amplitude (§5/§8) |
+| `impactLoudnessGain` | `approachSpeed (m/s) → linear gain [0,1]`, `1 − e^(−0.053·v^1.5)`: a step (3 m/s) 9 dB below a hard landing (8 m/s), that 3 dB below a crash (20 m/s) | strike amplitude (§5/§8) |
 | `impactPitchScale` | `approachSpeed → pitch multiplier (≈0.85–1.25)` | strike pitch (§5/§8) |
 | `aggregateEventRate` | `energy → Poisson grain rate (Hz)` | PhISEM density (§5b) |
 

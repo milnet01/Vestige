@@ -141,7 +141,7 @@ bool   audioBusFromString(const std::string&, AudioBus& out);  // AX13 parser he
 // for assets/audio/mix_graph.json. The router's per-bus duck multiplies on top of
 // the preserved global manual duck; absent config ⟹ manual-duck-only (pre-AX13).
 std::size_t chooseVoiceToEvict(const std::vector<VoiceCandidate>&);
-std::size_t chooseVoiceToEvictForIncoming(voices, SoundPriority incoming);
+std::size_t chooseVoiceToEvictForIncoming(voices, SoundPriority incoming, float incomingGain);
 const char* soundPriorityLabel(SoundPriority);
 const char* audioBusLabel(AudioBus);
 ```
@@ -245,7 +245,7 @@ class AudioSourceComponent : public Component {
 - `setMixerSnapshot(const AudioMixer*)` takes a pointer with a lifetime-equal-to-AudioEngine contract — typically `&Engine::m_audioMixer`. Phase 10.9 W7 replaced the previous per-frame value-copy because the read happens on the same thread as the publish (single-threaded today; the prior comment that justified the copy was inaccurate).
 - `setSandboxRoots(empty)` means **no sandbox** — any path the caller supplies is forwarded to the decoder. Production wires install + project + asset-library roots once at startup; tests leave it empty so fixtures resolve.
 - `AudioMixer::setBusGain` is the only sanctioned way to mutate gain — direct `busGain[i]` writes bypass the [0, 1] clamp. The Settings apply path uses the setter so a hand-edited `settings.json` can't sneak out-of-range values past validation.
-- `chooseVoiceToEvictForIncoming` returns `std::size_t{-1}` when no voice has *strictly lower* priority than the incoming sound — equal-priority ties go to the incumbent so a rapid burst of Normal-tier sounds doesn't churn the pool.
+- `chooseVoiceToEvictForIncoming` picks a voice of *strictly lower* priority than the incoming sound first. With none, a sound louder at the listener by `SAME_TIER_EVICTION_MARGIN` (3 dB) takes the place of the quietest one-shot of its own tier; loops and component-driven voices keep theirs. Otherwise it returns `std::size_t{-1}`, so a burst of sounds about as loud as each other doesn't churn the pool.
 - `composeAudioSourceAlState` folds occlusion *gain* into the `volume` input of `resolveSourceGain` (rather than as a separate clamp site) so the mixer / bus / duck / clamp pipeline applies uniformly. AX6 additionally composes a separate `lowPassGainHf` (occlusion material HF × ISO 9613-1 air absorption) that `applySourceState` pushes into a per-source EFX `AL_LOWPASS_GAINHF` filter — distinct from gain, and only for spatial sources / when `ALC_EXT_EFX` is present (silent gain-only fallback otherwise).
 - `loadBuffer` is **case-sensitive** and **path-keyed** — the cache stores by exact path string. Two different relative paths to the same file will decode twice and cache twice. Acceptable trade-off; canonicalisation deferred (§15).
 

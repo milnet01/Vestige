@@ -208,7 +208,10 @@ void FootstepSystem::emitStep(const glm::vec3& feet, float speedMps, float envel
 {
     if (const auto surface = surfaceUnder(feet))
     {
-        m_audio->playSynth(*surface, speedMps, feet, envelopeScale);
+        // Above the knocks of the world, so a pile of falling boxes does not
+        // leave the player walking in silence.
+        m_audio->playSynth(*surface, speedMps, feet, envelopeScale, AudioBus::Sfx,
+                           SoundPriority::High);
     }
 }
 

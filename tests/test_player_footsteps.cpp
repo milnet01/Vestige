@@ -324,4 +324,19 @@ TEST_F(PlayerFootstepSounds, ABoxDroppedOnSuchAFloorSoundsAsWithoutThePlane)
     impacts.shutdown();
 }
 
+// 3D_E-1790: a pile of falling objects took every voice, and the player walked
+// in silence.
+TEST_F(PlayerFootstepSounds, ThePlayersStepsAreHeardThroughACollapse)
+{
+    giveTerrain();
+    m_player->setWalkMode(true);
+    AudioEngine& device = m_audio->getAudioEngine();
+    for (int i = 0; i < AudioEngine::MAX_SOURCES; ++i)
+    {
+        ASSERT_NE(device.playSynth(SurfaceMaterial::Stone, 15.0f, m_camera.getPosition()), 0u);
+    }
+    holdForward(true);
+    EXPECT_GE(walk(60), 1);
+}
+
 #endif  // _WIN32

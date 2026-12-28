@@ -465,9 +465,9 @@ TEST(AudioEvictionAdmission, EmptyListReturnsSentinelForAnyIncomingPriority)
     // stays empty and the new voice either fits directly (caller
     // concern) or drops silently.
     const std::vector<VoiceCandidate> none;
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(none, SoundPriority::Low),
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(none, SoundPriority::Low, 1.0f),
               static_cast<std::size_t>(-1));
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(none, SoundPriority::Critical),
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(none, SoundPriority::Critical, 1.0f),
               static_cast<std::size_t>(-1));
 }
 
@@ -476,8 +476,24 @@ TEST(AudioEvictionAdmission, LowerIncomingPriorityLosesToExisting)
     std::vector<VoiceCandidate> voices;
     voices.push_back({SoundPriority::Normal, 1.0f, 0.0f});
     // Incoming Low < existing Normal → incoming drops, no eviction.
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Low),
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Low, 1.0f),
               static_cast<std::size_t>(-1));
+}
+
+// 3D_E-1790: inside a tier the louder sound plays, by a margin.
+TEST(AudioEvictionAdmission, AClearlyLouderSoundTakesTheQuietestOneShotOfItsTier)
+{
+    std::vector<VoiceCandidate> voices;
+    voices.push_back({SoundPriority::Normal, 0.20f, 0.0f, true});
+    voices.push_back({SoundPriority::Normal, 0.02f, 0.0f, false});  // a loop: not cut off
+    voices.push_back({SoundPriority::Normal, 0.10f, 0.0f, true});
+    voices.push_back({SoundPriority::High,   0.01f, 0.0f, true});
+    constexpr auto NONE = static_cast<std::size_t>(-1);
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal, 0.7f), 2u);
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal, 0.13f), NONE)
+        << "about as loud: the pool would flicker";
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal, 0.0f), NONE);
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Low, 1.0f), NONE);
 }
 
 TEST(AudioEvictionAdmission, EqualIncomingPriorityLosesToIncumbent)
@@ -486,7 +502,7 @@ TEST(AudioEvictionAdmission, EqualIncomingPriorityLosesToIncumbent)
     voices.push_back({SoundPriority::Normal, 1.0f, 0.0f});
     // Equal tier — incumbent wins. Prevents rapid same-priority bursts
     // from churning the pool (e.g. a Normal footstep cluster).
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal),
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal, 1.0f),
               static_cast<std::size_t>(-1));
 }
 
@@ -499,7 +515,7 @@ TEST(AudioEvictionAdmission, AnOldVoiceDoesNotOutrankALowerTier)
     std::vector<VoiceCandidate> voices;
     voices.push_back({SoundPriority::Low, 1.0f, 1.0f});
     voices.push_back({SoundPriority::Normal, 1.0f, 5000.0f});
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal), 0u);
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal, 1.0f), 0u);
 }
 
 TEST(AudioEvictionAdmission, StrictlyHigherIncomingWinsSingleVictim)
@@ -507,7 +523,7 @@ TEST(AudioEvictionAdmission, StrictlyHigherIncomingWinsSingleVictim)
     std::vector<VoiceCandidate> voices;
     voices.push_back({SoundPriority::Normal, 1.0f, 0.0f});
     // High > Normal → evict index 0.
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High),
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High, 1.0f),
               static_cast<std::size_t>(0));
 }
 
@@ -521,7 +537,7 @@ TEST(AudioEvictionAdmission, IncomingPicksLowestKeepScoreAmongEligible)
     voices.push_back({SoundPriority::Normal, 1.0f, 0.0f});
     voices.push_back({SoundPriority::Low,    0.1f, 5.0f});  // victim
     voices.push_back({SoundPriority::Normal, 0.5f, 1.0f});
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High),
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High, 1.0f),
               static_cast<std::size_t>(1));
 }
 
@@ -533,7 +549,7 @@ TEST(AudioEvictionAdmission, CriticalIncomingDoesNotEvictWhenAllElseCritical_Tie
     std::vector<VoiceCandidate> voices;
     voices.push_back({SoundPriority::Critical, 1.0f, 0.0f});
     voices.push_back({SoundPriority::Critical, 0.5f, 2.0f});
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Critical),
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Critical, 1.0f),
               static_cast<std::size_t>(-1));
 }
 
@@ -545,7 +561,7 @@ TEST(AudioEvictionAdmission, LowestScoreVictimIneligibleFallsThrough)
     std::vector<VoiceCandidate> voices;
     voices.push_back({SoundPriority::Critical, 1.0f,  0.0f});
     voices.push_back({SoundPriority::High,     0.1f, 10.0f});  // lowest score, still High
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High),
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High, 1.0f),
               static_cast<std::size_t>(-1));
 }
 
@@ -557,7 +573,7 @@ TEST(AudioEvictionAdmission, MixedTiersHighIncomingEvictsLowestTier)
     voices.push_back({SoundPriority::Critical, 1.0f, 0.0f});
     voices.push_back({SoundPriority::Low,      1.0f, 0.0f});  // victim
     voices.push_back({SoundPriority::High,     1.0f, 0.0f});
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High),
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High, 1.0f),
               static_cast<std::size_t>(1));
 }
 

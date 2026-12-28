@@ -260,25 +260,28 @@ public:
     /// Lookup order:
     ///  1. First unused slot.
     ///  2. Reclaim finished sources, then re-scan.
-    ///  3. Phase 10.9 P7 — priority-gated eviction: build the live
-    ///     playbacks into `VoiceCandidate`s and ask
-    ///     `chooseVoiceToEvictForIncoming` for a victim. If one
-    ///     qualifies (strictly lower priority than `incomingPriority`),
-    ///     release it and return that slot. If not, the incoming
-    ///     drops — return 0.
+    ///  3. Phase 10.9 P7 — eviction: build the live playbacks into
+    ///     `VoiceCandidate`s and ask `chooseVoiceToEvictForIncoming` for
+    ///     a victim: a voice of lower priority, or a one-shot of the same
+    ///     one that is clearly quieter. Release it and return that slot.
+    ///     With none, the incoming drops — return 0.
     ///
     /// @param incomingPriority Priority of the sound about to start —
     ///        drives the eviction admission gate. Defaults to Normal
     ///        so fire-and-forget `playSound` calls from the editor /
     ///        script graph pick the same tier as generic gameplay SFX.
+    /// @param incomingGain What the listener would hear of it, from 0 to 1:
+    ///        its own loudness, bus and distance. 0 (the default) takes no
+    ///        voice of the same priority.
     /// @return OpenAL source ID, or 0 when the pool is full and no
-    ///         existing voice is low-enough-priority to evict.
+    ///         existing voice gives way.
     unsigned int acquireSource(
-        SoundPriority incomingPriority = SoundPriority::Normal);
+        SoundPriority incomingPriority = SoundPriority::Normal, float incomingGain = 0.0f);
 
     /// @brief True when `acquireSource` would get a source now. Stops no
     ///        voice; the caller can skip costly work for a sound that has none.
-    bool canAcquireSource(SoundPriority incomingPriority = SoundPriority::Normal);
+    bool canAcquireSource(SoundPriority incomingPriority = SoundPriority::Normal,
+                          float incomingGain = 0.0f);
 
     /// @brief Whether a `playSound*` call shows the clip's caption. A caller
     ///        trying a failed start again passes `AlreadyShown`.
@@ -958,11 +961,16 @@ private:
     /// @brief The shared front of the file-backed `playSound*` calls:
     ///        announces the caption, loads the clip, claims a source and
     ///        calls `beginPlayback` with the clip's loudness makeup.
+    /// @param distanceGain How much of it reaches the listener, from 0 to 1.
     /// @return The source, not yet positioned or playing; 0 when the sound
     ///         cannot start.
     unsigned int prepareFilePlayback(const std::string& filePath, float volume,
                                      bool loop, AudioBus bus, SoundPriority priority,
-                                     CaptionCue caption);
+                                     CaptionCue caption, float distanceGain);
+
+    /// @brief How much of a sound at @a position reaches the listener, from 0
+    ///        to 1, under the engine-wide distance model.
+    float distanceGainAt(const glm::vec3& position, const AttenuationParams& params) const;
 
     /// @brief Records a voice placed in the world (position and attenuation,
     ///        under the engine-wide model) for the eviction score.
@@ -1126,6 +1134,10 @@ private:
         /// bus/volume mix.
         bool             componentDriven = false;
         float            audibleGain     = 1.0f;
+        /// How loud the samples themselves are: below 1 for a synthesised
+        /// strike, whose level is baked into them.
+        float            contentGain     = 1.0f;
+        bool             looping         = false;
         /// Whether `applyReverbSends` last fed it to a reverb slot.
         bool             inReverb        = false;
         /// Held by `setWorldPaused`, or started while the world was paused.
@@ -1301,7 +1313,7 @@ private:
 
     /// @brief The playing source a sound of `incomingPriority` may take over,
     ///        or 0 when none has a low enough priority.
-    unsigned int findSourceToEvict(SoundPriority incomingPriority) const;
+    unsigned int findSourceToEvict(SoundPriority incomingPriority, float incomingGain) const;
 
     /// @brief Pops LRU-tail entries from `m_bufferCache` (with
     ///        `alDeleteBuffers`) while its size exceeds `m_bufferCacheLimit`

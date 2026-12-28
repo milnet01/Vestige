@@ -52,10 +52,13 @@ std::vector<FormulaDefinition> AudioTemplates::createAll()
 
 FormulaDefinition AudioTemplates::createImpactLoudnessGain()
 {
-    // gain = saturate(1 - exp(-approachSpeed * decayPerMps))
-    // Saturating loudness from impact speed: ~0 at a graze, -> 1 for a hard
-    // strike. The speed->[0,1] mapping is the fitted `decayPerMps` coefficient,
-    // so there is no loose runtime reference-speed constant (design §8/§9).
+    // gain = saturate(1 - exp(-speedScale * max(approachSpeed, 0)^speedPower))
+    // Saturating loudness from impact speed: ~0 at a graze, -> 1 for a crash.
+    // The speed->[0,1] mapping is in the two coefficients, so there is no loose
+    // runtime reference-speed constant (design §8/§9). They are set for a step
+    // (3 m/s) at 0.24, 9 dB below a hard landing (8 m/s), itself 3 dB below a
+    // crash (20 m/s).
+    // TODO: revisit via Formula Workbench — fit to recordings of such strikes.
     FormulaDefinition def;
     def.name = "impact_loudness_gain";
     def.category = "audio";
@@ -65,16 +68,16 @@ FormulaDefinition AudioTemplates::createImpactLoudnessGain()
         {"approachSpeed", VT::FLOAT, "m/s", 2.0f}
     };
     def.output = {VT::FLOAT, "gain"};
-    // TODO: revisit via Formula Workbench — hand-set, no listening reference yet.
-    def.coefficients = {{"decayPerMps", 0.4f}};
+    def.coefficients = {{"speedScale", 0.053f}, {"speedPower", 1.5f}};
 
-    // saturate(1 - exp(negate(approachSpeed * decayPerMps)))
     def.expressions[QT::FULL] =
         fn("saturate",
             binOp("-", lit(1.0f),
                 fn("exp",
                     fn("negate",
-                        binOp("*", var("approachSpeed"), var("decayPerMps"))))));
+                        binOp("*", var("speedScale"),
+                            binOp("pow", binOp("max", var("approachSpeed"), lit(0.0f)),
+                                  var("speedPower")))))));
 
     def.source = "Procedural-audio bundle (design §9); perceptual loudness rises "
                  "with impact velocity (Lloyd et al. I3D 2011). Seed coefficient; "

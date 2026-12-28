@@ -147,6 +147,23 @@ TEST(SynthStrikeVoices, NothingIsSynthesisedWhenNoVoiceIsToBeHad)
     device.shutdown();
 }
 
+// 3D_E-1790: with the pool full of faint knocks, a crash beside the listener
+// was not heard.
+TEST(SynthStrikeVoices, TheLoudestHitPlaysWhenThePoolIsFull)
+{
+    AudioEngine device;
+    if (!TestAudio::openNullAudioDevice(device)) GTEST_SKIP() << "no OpenAL device could be opened";
+    const glm::vec3 distant(0.0f, 0.0f, -20.0f);
+    for (int i = 0; i < AudioEngine::MAX_SOURCES; ++i)
+    {
+        ASSERT_NE(device.playSynth(SurfaceMaterial::Stone, 3.0f, distant), 0u);
+    }
+    EXPECT_EQ(device.playSynth(SurfaceMaterial::Stone, 3.0f, distant), 0u) << "one more knock like them";
+    EXPECT_NE(device.playSynth(SurfaceMaterial::Stone, 12.0f, glm::vec3(0.0f, 0.0f, -1.0f)), 0u)
+        << "the loudest hit of all is lost";
+    device.shutdown();
+}
+
 TEST(SynthStrikeVoices, StrikeCanStillTakeTheVoiceOfALessImportantSound)
 {
     AudioEngine device;

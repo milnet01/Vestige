@@ -117,9 +117,9 @@ public:
     ///
     /// When `AudioEngine::acquireSource` cannot find a free slot, the engine
     /// builds a `VoiceCandidate` list from its live playbacks and calls
-    /// `chooseVoiceToEvictForIncoming(voices, priority)`. A source can only
-    /// push out an existing voice whose priority tier is *strictly lower*
-    /// than its own — equal or lower incoming priority drops silently.
+    /// `chooseVoiceToEvictForIncoming`. A source pushes out a voice of a lower
+    /// priority tier, or a clearly quieter one-shot of its own tier; with
+    /// neither it drops silently.
     ///
     /// Defaults to `Normal`, matching generic gameplay SFX. Raise to `High`
     /// for attack cues / pickup confirms and to `Critical` for dialogue,
