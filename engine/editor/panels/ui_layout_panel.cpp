@@ -154,7 +154,7 @@ std::pair<UICanvas*, UITheme*> UILayoutPanel::runtimeTargets(UISystem* ui)
     {
         return {nullptr, nullptr};
     }
-    return {&ui->getCanvas(), &ui->getTheme()};
+    return {&ui->getCanvas(), &ui->getRootTheme()};
 }
 
 void UILayoutPanel::draw(UISystem* ui)

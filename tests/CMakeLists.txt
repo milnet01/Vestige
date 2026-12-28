@@ -414,6 +414,7 @@ add_executable(vestige_tests
     test_scoped_blend_state.cpp
     test_scoped_cull_face.cpp
     test_menu_prefabs.cpp
+    test_menu_window_fit.cpp
     test_ui_layout_panel.cpp
     test_ui_hit_test.cpp
     test_node_graph.cpp

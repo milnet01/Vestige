@@ -327,5 +327,6 @@ TEST_F(UITextScaleTest, SettingsRowLabelTooWideForItsColumnIsDrawnSmaller)
     ASSERT_NE(fits, nullptr);
     ASSERT_NE(wide, nullptr);
     EXPECT_LT(wide->scale, fits->scale) << "only the label that does not fit shrinks";
-    EXPECT_LE(wide->position.x + s_text->measureTextWidth(wide->text) * wide->scale, kControlX);
+    EXPECT_LE(wide->position.x + s_text->measureTextWidth(wide->text) * wide->scale,
+              frameFor(theme).controlX);
 }

@@ -36,7 +36,7 @@ constexpr int H = 64;
 
 /// Draws @a layers into a fresh W x H image and returns how many pixels
 /// came out bright (red channel above half).
-int brightPixels(std::initializer_list<Vestige::UICanvas*> layers,
+int brightPixels(std::initializer_list<Vestige::UICanvasLayer> layers,
                  Vestige::SpriteBatchRenderer& batch, Vestige::TextRenderer& text)
 {
     GLuint tex = 0;

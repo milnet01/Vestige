@@ -298,6 +298,13 @@ void TextRenderer::drawRuns(const std::vector<GlyphRun>& runs)
 
 void TextRenderer::beginBatch2D(int screenWidth, int screenHeight)
 {
+    beginBatch2D(screenWidth, screenHeight,
+                 glm::ortho(0.0f, static_cast<float>(screenWidth),
+                            static_cast<float>(screenHeight), 0.0f));
+}
+
+void TextRenderer::beginBatch2D(int screenWidth, int screenHeight, const glm::mat4& projection)
+{
     if (!m_initialized) return;
 
     if (m_batchActive)
@@ -316,6 +323,7 @@ void TextRenderer::beginBatch2D(int screenWidth, int screenHeight)
     m_batchActive       = true;
     m_batchScreenWidth  = screenWidth;
     m_batchScreenHeight = screenHeight;
+    m_batchProjection   = projection;
     resetBatchRuns();  // retire last frame's runs, keep their buffers
 }
 
@@ -334,11 +342,8 @@ void TextRenderer::endBatch2D()
         return;
     }
 
-    glm::mat4 ortho = glm::ortho(0.0f, static_cast<float>(m_batchScreenWidth),
-                                   static_cast<float>(m_batchScreenHeight), 0.0f);
-
     m_textShader.use();
-    m_textShader.setMat4("u_projection", ortho);
+    m_textShader.setMat4("u_projection", m_batchProjection);
     m_textShader.setMat4("u_model", glm::mat4(1.0f));
 
     // Save GL state. The blend guard puts back the caller's enable bit and all

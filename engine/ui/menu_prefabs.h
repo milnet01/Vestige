@@ -76,8 +76,10 @@ void buildPauseMenu(UICanvas& canvas,
 
 /// @brief Builds the settings-menu chrome (modal full-bleed panel).
 ///
-/// Layout: 28-px-padded header with "Settings" title + ESC close button,
-/// 300-px-wide category sidebar (Display / Audio / Controls / Gameplay /
+/// Every part's place comes from `SettingsPageLayout::frameFor`.
+///
+/// Layout: header with "Settings" title + ESC close button,
+/// category sidebar (Display / Audio / Controls / Gameplay /
 /// Accessibility) and content area on the right, footer with
 /// Restore Defaults / Revert / Apply buttons + dirty indicator.
 ///

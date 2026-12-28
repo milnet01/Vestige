@@ -28,13 +28,15 @@ float UISlider::ratio() const
 
 namespace
 {
-constexpr float kValueColumnWidth = 72.0f;
-constexpr float kTrackGap         = 24.0f;
+constexpr float kValueColumnWidth = 72.0f;  ///< Room for the value text, at 1x.
+constexpr float kTrackGap         = 24.0f;  ///< Track to value text, at 1x.
 }
 
 float UISlider::trackWidth() const
 {
-    return std::max(size.x - kValueColumnWidth - kTrackGap, 1.0f);
+    // The value text grows with the interface scale, so its column does too.
+    const float ui = theme != nullptr ? theme->defaultTextScale : 1.0f;
+    return std::max(size.x - (kValueColumnWidth + kTrackGap) * ui, 1.0f);
 }
 
 bool UISlider::adjust(int direction)

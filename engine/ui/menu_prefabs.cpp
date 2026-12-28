@@ -4,15 +4,19 @@
 #include "ui/menu_prefabs.h"
 #include "localization/localization_service.h"
 #include "systems/ui_system.h"
+#include "ui/settings_page_layout.h"
 #include "ui/ui_button.h"
 #include "ui/ui_crosshair.h"
+#include "ui/ui_design_canvas.h"
 #include "ui/ui_frame_hook.h"
 #include "ui/ui_fps_counter.h"
 #include "ui/ui_label.h"
 #include "ui/ui_notification_toast.h"
 #include "ui/ui_panel.h"
+#include "ui/ui_scroll_rows.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -80,6 +84,68 @@ std::unique_ptr<UIButton> makeButton(const std::string& label,
     return b;
 }
 
+// The size of a text line at scale 1, from its top to under its descenders.
+constexpr float kLineHeight = 58.0f;
+
+// How wide @a text is drawn at @a scale, or @a guessWidth without a text
+// renderer to measure it.
+float textWidth(const std::string& text, float scale, float guessWidth,
+                const TextRenderer* textRenderer)
+{
+    return textRenderer != nullptr ? textRenderer->measureTextWidth(text) * scale : guessWidth;
+}
+
+// A panel over the whole window. The menus are laid out on the design canvas,
+// which leaves bars beside it in a window of another shape; this reaches over
+// any such bar. It is eight canvases wide and high, centred on the canvas.
+std::unique_ptr<UIPanel> makeBackdrop(const glm::vec4& bg)
+{
+    const glm::vec2 canvas(kDesignCanvasWidth, kDesignCanvasHeight);
+    return makePanel(-3.5f * canvas, 8.0f * canvas, bg);
+}
+
+// Adds a column of menu buttons, @a step apart from the top of one to the top
+// of the next, starting at the first one's position. They go straight on the
+// canvas when all of them end above @a bottom; else into a list that shows the
+// rows that fit, scrolls with the wheel, and follows the keyboard focus.
+void addButtonColumn(UICanvas& canvas, const UITheme& theme,
+                     std::vector<std::unique_ptr<UIButton>> buttons, float step, float bottom)
+{
+    if (buttons.empty())
+    {
+        return;
+    }
+    const glm::vec2 topLeft = buttons.front()->position;
+    const float buttonHeight = buttons.front()->drawnHeight();
+    const float right = topLeft.x + buttons.front()->size.x;
+    const float end = topLeft.y + step * static_cast<float>(buttons.size() - 1) + buttonHeight;
+    if (end <= bottom + 0.5f)  // half a pixel: the sums are rounded
+    {
+        for (auto& button : buttons)
+        {
+            canvas.addElement(std::move(button));
+        }
+        return;
+    }
+
+    auto list = std::make_unique<UIScrollRows>();
+    list->size       = {kDesignCanvasWidth, kDesignCanvasHeight};
+    list->viewTop    = topLeft.y;
+    // Whole rows only, so the scroll bar ends by the last button on show. The
+    // last row needs no gap below its button.
+    const float rowsThatFit = std::floor((bottom - topLeft.y + step - buttonHeight) / step);
+    list->viewHeight = step * std::max(rowsThatFit, 1.0f);
+    list->rowStep    = step;
+    list->rowCount   = static_cast<int>(buttons.size());
+    list->scrollBarX = right + 8.0f * theme.defaultTextScale;
+    list->theme      = &theme;
+    for (auto& button : buttons)
+    {
+        list->addChild(std::move(button));
+    }
+    canvas.addElement(std::move(list));
+}
+
 // Wiring helper — connects a button's onClick to `uiSystem->applyIntent(...)`
 // iff the caller passed a UISystem. Keeps the 3-arg path free of any UISystem
 // coupling and avoids touching `b->interactive` when no system is available.
@@ -97,27 +163,44 @@ void wireIntent(UIButton* b, UISystem* uiSystem, GameScreenIntent intent)
 void buildMainMenuImpl(UICanvas& canvas, const UITheme& theme,
                         TextRenderer* textRenderer, UISystem* uiSystem)
 {
-    // Background fill — full 1920×1080 base panel.
-    canvas.addElement(makePanel({0, 0}, {1920, 1080}, theme.bgBase));
+    // Every size below is the design's at 1x times the interface scale. What
+    // room that leaves goes to the buttons first: the tagline and wordmark
+    // shrink, then go, and past that the buttons scroll.
+    const float ui = theme.defaultTextScale;
+    constexpr float kLeft  = 96.0f;
+    constexpr float kRight = kDesignCanvasWidth - 96.0f;
+    constexpr float kGap   = 24.0f;  // least space between two groups
+
+    canvas.addElement(makeBackdrop(theme.bgBase));
 
     // Top chrome — caption + version + hairline rule.
+    const float captionScale = 0.22f * ui;
+    const float captionY = 56.0f / ui;
+    const float ruleY    = captionY + 30.0f * ui;
     canvas.addElement(makeLabel("VESTIGE  3D ENGINE",  // i18n-exempt: product name
-                                  {96, 56}, 0.22f, theme.textSecondary, textRenderer));
+                                  {kLeft, captionY}, captionScale, theme.textSecondary, textRenderer));
     canvas.addElement(makeLabel(std::string("v ") + VESTIGE_ENGINE_VERSION + "  OPENGL 4.5  MIT",
-                                  {1920 - 96 - 280, 56}, 0.22f, theme.textSecondary, textRenderer));
-    canvas.addElement(makePanel({96, 86}, {1920 - 192, 1}, theme.rule));
+                                  {kRight - 280.0f * ui, captionY}, captionScale,
+                                  theme.textSecondary, textRenderer));
+    canvas.addElement(makePanel({kLeft, ruleY}, {kRight - kLeft, 1}, theme.rule));
 
-    // Left column — tagline + wordmark.
-    canvas.addElement(makeLabel(std::string(Vestige::tr("ui.menu.tagline")),
-                                  {96, 220}, 0.22f, theme.textSecondary, textRenderer));
-    auto wordmark = makeLabel("Vestige",  // i18n-exempt: product name
-                                {96, 244}, 1.4f, theme.textPrimary, textRenderer);
-    wordmark->size = {720, 168};
-    canvas.addElement(std::move(wordmark));
-    // No chapter caption: the public build has no chapter content to name
-    // (3D_E-1066); a caption returns when the loaded scene supplies one.
+    // Footer — copyright, and keyboard hints on the right, or on their own
+    // line under it where the two would meet.
+    const float footerScale = 0.20f * ui;
+    const std::string copyright = "(c) 2026 ANTHONY SCHEMEL  MIT";  // i18n-exempt: copyright
+    const std::string hints(Vestige::tr("ui.menu.hints"));
+    const float copyrightEnd = kLeft + textWidth(copyright, footerScale, 200.0f * ui, textRenderer);
+    const float hintsWidth   = textWidth(hints, footerScale, 330.0f * ui, textRenderer);
+    const float hintsY       = kDesignCanvasHeight - 44.0f - 12.0f * ui;
+    const float beside       = std::max(kRight - 600.0f * ui, copyrightEnd + 2.0f * kGap);
+    const bool  oneLine      = beside + hintsWidth <= kRight;
+    const float footerTop    = oneLine ? hintsY : hintsY - footerScale * kLineHeight;
+    canvas.addElement(makeLabel(copyright, {kLeft, footerTop}, footerScale,
+                                  theme.textSecondary, textRenderer));
+    canvas.addElement(makeLabel(hints, {oneLine ? beside : kLeft, hintsY}, footerScale,
+                                  theme.textSecondary, textRenderer));
 
-    // Menu buttons — vertical stack at left:96, top:520. Each item carries an
+    // Menu buttons — a vertical stack on the left. Each item carries an
     // optional intent; Templates is intentionally null (per-game concern).
     // Labels resolve through tr() (Phase 10 Localization L4) — the first
     // call-site migration proving the string-table path end-to-end. tr() falls
@@ -138,55 +221,104 @@ void buildMainMenuImpl(UICanvas& canvas, const UITheme& theme,
         {"ui.menu.settings",        UIButtonStyle::DEFAULT, GameScreenIntent::OpenSettings,   true},
         {"ui.menu.quit",            UIButtonStyle::DANGER,  GameScreenIntent::QuitToDesktop,  true},
     };
-    constexpr float btnHeight = 68.0f;
-    constexpr float btnGap    = 0.0f;          // Adjacent borders share an edge.
-    constexpr float btnWidth  = 520.0f;
-    constexpr float btnLeftX  = 96.0f;
-    float y = 520.0f;
+    const float buttonHeight = theme.buttonHeight;
+    const float buttonStep   = buttonHeight + 12.0f * ui;
+    const float columnHeight = buttonStep * static_cast<float>(std::size(items) - 1) + buttonHeight;
+    const float columnBottom = footerTop - kGap;
+    const float columnTop    = std::max(std::min(520.0f, columnBottom - columnHeight), ruleY + kGap);
+
+    // Tagline + wordmark, at their design place while that is above the
+    // buttons, else just under the rule.
+    const float taglineLine   = 24.0f * ui;
+    const float wordmarkRoom  = columnTop - kGap - (ruleY + kGap) - taglineLine;
+    const float wordmarkScale = std::min(1.4f * ui, wordmarkRoom / kLineHeight);
+    if (wordmarkScale >= 1.4f)
+    {
+        const float brandHeight = taglineLine + wordmarkScale * kLineHeight;
+        const float brandY = std::min(220.0f, columnTop - kGap - brandHeight);
+        canvas.addElement(makeLabel(std::string(Vestige::tr("ui.menu.tagline")),
+                                      {kLeft, brandY}, captionScale, theme.textSecondary, textRenderer));
+        auto wordmark = makeLabel("Vestige",  // i18n-exempt: product name
+                                    {kLeft, brandY + taglineLine}, wordmarkScale,
+                                    theme.textPrimary, textRenderer);
+        wordmark->size = {720, 168};
+        canvas.addElement(std::move(wordmark));
+    }
+    // No chapter caption: the public build has no chapter content to name
+    // (3D_E-1066); a caption returns when the loaded scene supplies one.
+
+    std::vector<std::unique_ptr<UIButton>> buttons;
+    float y = columnTop;
     for (const auto& it : items)
     {
-        auto b = makeButton(std::string(Vestige::tr(it.key)), {btnLeftX, y},
-                             {btnWidth, btnHeight},
+        auto b = makeButton(std::string(Vestige::tr(it.key)), {kLeft, y},
+                             {std::min(520.0f * ui, kRight - kLeft), buttonHeight},
                              it.style, theme, textRenderer);
         if (it.hasIntent)
         {
             wireIntent(b.get(), uiSystem, it.intent);
         }
-        canvas.addElement(std::move(b));
-        y += btnHeight + btnGap;
+        buttons.push_back(std::move(b));
+        y += buttonStep;
     }
+    addButtonColumn(canvas, theme, std::move(buttons), buttonStep, columnBottom);
 
     // 3D_E-0744: the design's "last session" card showed made-up data
     // (scene, pillar). It returns when a save system records a real session.
-
-    // Footer keyboard hints.
-    canvas.addElement(makeLabel("(c) 2026 ANTHONY SCHEMEL  MIT",  // i18n-exempt: copyright
-                                  {96, 1080 - 56}, 0.20f, theme.textSecondary, textRenderer));
-    canvas.addElement(makeLabel(std::string(Vestige::tr("ui.menu.hints")),
-                                  {1920 - 96 - 600, 1080 - 56}, 0.20f, theme.textSecondary, textRenderer));
 }
 
 void buildPauseMenuImpl(UICanvas& canvas, const UITheme& theme,
                          TextRenderer* textRenderer, UISystem* uiSystem)
 {
-    constexpr float panelW = 720.0f;
-    constexpr float panelH = 760.0f;
-    const float panelX = (1920.0f - panelW) * 0.5f;
-    constexpr float panelY = 260.0f;
+    // Every text and button grows with the interface scale; the empty space
+    // between them is what is left, shared out in the design's proportions.
+    // Too little space left: the headline goes, and past that the buttons scroll.
+    const float ui = theme.defaultTextScale;
+    constexpr float kButtonCount    = 7.0f;
+    constexpr float kTitleHeight    = 16.0f;
+    constexpr float kSubtitleHeight = 13.0f;
+    constexpr float kHeadlineHeight = 58.0f;
+    const float buttonHeight = theme.buttonHeightSmall;
+    const float buttonStep   = buttonHeight + 16.0f * ui;
+    const float columnHeight = buttonStep * (kButtonCount - 1.0f) + buttonHeight;
+    const float textAndButtons = (kTitleHeight + kSubtitleHeight) * ui + columnHeight;
+    // The design's spaces, top to bottom: above the title, under it, above the
+    // panel, panel to headline, headline to buttons, buttons to panel edge, and
+    // under the panel. Without a headline the fifth goes.
+    constexpr float kSpaces           = 160.0f + 24.0f + 47.0f + 80.0f + 82.0f + 164.0f + 60.0f;
+    constexpr float kHeadlineSpace    = 82.0f;
+    constexpr float kLeastWithHeadline = 0.2f;
+    constexpr float kLeast             = 0.1f;
+    float space = (kDesignCanvasHeight - textAndButtons - kHeadlineHeight * ui) / kSpaces;
+    const bool showHeadline = space >= kLeastWithHeadline;
+    if (!showHeadline)
+    {
+        space = std::max((kDesignCanvasHeight - textAndButtons) / (kSpaces - kHeadlineSpace), kLeast);
+    }
+    const float titleY    = 160.0f * space;
+    const float subtitleY = titleY + kTitleHeight * ui + 24.0f * space;
+    const float panelY    = subtitleY + kSubtitleHeight * ui + 47.0f * space;
+    const float headlineY = panelY + 80.0f * space;
+    const float columnTop = showHeadline
+        ? headlineY + kHeadlineHeight * ui + kHeadlineSpace * space
+        : headlineY;
+    const float panelH    = kDesignCanvasHeight - 60.0f * space - panelY;
+    const float columnBottom = panelY + panelH - 80.0f * space;
+    const float panelW = std::min(720.0f * ui, kDesignCanvasWidth - 48.0f);
+    const float panelX = (kDesignCanvasWidth - panelW) * 0.5f;
 
     // Scrim (tinted dark overlay).
-    canvas.addElement(makePanel({0, 0}, {1920, 1080},
-                                  {0.039f, 0.031f, 0.024f, 0.72f}));
+    canvas.addElement(makeBackdrop({0.039f, 0.031f, 0.024f, 0.72f}));
 
     // "PAUSED" caption above the panel, centred on the screen (3D_E-0760).
     const std::string title(Vestige::tr("ui.pause.title"));
     canvas.addElement(makeLabel(title,
-                                  {centredX(title, 0.28f, 960.0f, 200.0f, textRenderer), 160.0f},
-                                  0.28f, glm::vec3(theme.accent), textRenderer));
+                                  {centredX(title, 0.28f * ui, 960.0f, 200.0f * ui, textRenderer), titleY},
+                                  0.28f * ui, glm::vec3(theme.accent), textRenderer));
     const std::string subtitle(Vestige::tr("ui.pause.subtitle"));
     canvas.addElement(makeLabel(subtitle,
-                                  {centredX(subtitle, 0.22f, 960.0f, 480.0f, textRenderer), 200.0f},
-                                  0.22f, theme.textSecondary, textRenderer));
+                                  {centredX(subtitle, 0.22f * ui, 960.0f, 480.0f * ui, textRenderer), subtitleY},
+                                  0.22f * ui, theme.textSecondary, textRenderer));
 
     // Modal panel.
     canvas.addElement(makePanel({panelX, panelY}, {panelW, panelH}, theme.panelBg));
@@ -213,12 +345,19 @@ void buildPauseMenuImpl(UICanvas& canvas, const UITheme& theme,
     cornerStripeH(panelX + panelW - bracketLen, panelY + panelH - bracketThick);
     cornerStripeV(panelX + panelW - bracketThick, panelY + panelH - bracketLen);
 
-    // Headline + caption inside panel.
-    const std::string headline(Vestige::tr("ui.pause.headline"));
-    canvas.addElement(makeLabel(headline,
-                                  {centredX(headline, 1.0f, panelX + panelW * 0.5f, 440.0f, textRenderer),
-                                   panelY + 80.0f},
-                                  1.0f, theme.textPrimary, textRenderer));
+    // Headline inside the panel.
+    if (showHeadline)
+    {
+        const std::string headline(Vestige::tr("ui.pause.headline"));
+        const float headlineScale = textRenderer != nullptr
+            ? textRenderer->scaleToFit(headline, ui, panelW - 48.0f)
+            : ui;
+        canvas.addElement(makeLabel(headline,
+                                      {centredX(headline, headlineScale, panelX + panelW * 0.5f,
+                                                440.0f * ui, textRenderer),
+                                       headlineY},
+                                      headlineScale, theme.textPrimary, textRenderer));
+    }
 
     // Buttons.
     struct PauseItem
@@ -238,15 +377,16 @@ void buildPauseMenuImpl(UICanvas& canvas, const UITheme& theme,
         {"ui.pause.quit_to_main",   UIButtonStyle::DEFAULT, nullptr, GameScreenIntent::QuitToMain,   true},
         {"ui.pause.quit_to_desktop", UIButtonStyle::DANGER,  nullptr, GameScreenIntent::QuitToDesktop, true},
     };
-    constexpr float btnH = 52.0f;
-    constexpr float btnGap = 4.0f;
-    const float btnW = panelW - 112.0f;        // 56 px panel padding each side.
-    float by = panelY + 220.0f;
+    static_assert(std::size(items) == static_cast<std::size_t>(kButtonCount));
+    const float padX = std::min(56.0f * ui, 96.0f);
+    std::vector<std::unique_ptr<UIButton>> buttons;
+    float by = columnTop;
     for (const auto& it : items)
     {
-        auto b = makeButton(std::string(Vestige::tr(it.key)), {panelX + 56.0f, by}, {btnW, btnH},
+        auto b = makeButton(std::string(Vestige::tr(it.key)), {panelX + padX, by},
+                             {panelW - 2.0f * padX, buttonHeight},
                              it.style, theme, textRenderer);
-        b->small = true;  // 40 px-class button-text size; fits 52 px height with padding.
+        b->small = true;
         if (it.shortcut)
         {
             b->shortcut.text    = it.shortcut;
@@ -260,9 +400,10 @@ void buildPauseMenuImpl(UICanvas& canvas, const UITheme& theme,
         {
             b->disabled = true;
         }
-        canvas.addElement(std::move(b));
-        by += btnH + btnGap;
+        buttons.push_back(std::move(b));
+        by += buttonStep;
     }
+    addButtonColumn(canvas, theme, std::move(buttons), buttonStep, columnBottom);
 
     // 3D_E-0744: the design's location line and autosave / slot footer showed
     // made-up data; they return when a save system supplies the real values.
@@ -274,34 +415,51 @@ std::string numberedCategory(std::size_t index, const char* key)
     return "0" + std::to_string(index + 1) + "  " + std::string(Vestige::tr(key));
 }
 
-constexpr float kCategoryStep = 56.0f;
-
 // The footer's status line. A failed save must be noticed, so it is larger.
 constexpr float kFooterStatusScale  = 0.22f;
 constexpr float kFooterFailureScale = 0.34f;
 
+// A category's name, centred in its sidebar row; drawn smaller when it is too
+// wide for the sidebar.
+std::unique_ptr<UILabel> makeCategoryLabel(const std::string& text, float rowTop, float rowHeight,
+                                           const glm::vec3& color,
+                                           const SettingsPageLayout::Frame& frame,
+                                           TextRenderer* textRenderer)
+{
+    constexpr float kTextHeight = 20.0f;
+    float scale = 0.34f * frame.ui;
+    if (textRenderer != nullptr)
+    {
+        scale = textRenderer->scaleToFit(text, scale,
+                                         frame.sidebarWidth - frame.sidebarIndent - 12.0f);
+    }
+    return makeLabel(text,
+                     {frame.modalPos.x + frame.sidebarIndent,
+                      rowTop + (rowHeight - kTextHeight * frame.ui) * 0.5f},
+                     scale, color, textRenderer);
+}
+
 // The legacy sidebar: five labels with Display highlighted; nothing reacts.
 void addStaticSettingsCategories(UICanvas& canvas, const UITheme& theme,
-                                 TextRenderer* textRenderer, const glm::vec2& sidebar,
-                                 float sidebarW)
+                                 TextRenderer* textRenderer, const SettingsPageLayout::Frame& frame)
 {
+    const float step = SettingsPageLayout::sidebarStep(frame, kSettingsCategories.size());
+    const float left = frame.modalPos.x;
     for (std::size_t i = 0; i < kSettingsCategories.size(); ++i)
     {
-        const float catY = sidebar.y + 16.0f + static_cast<float>(i) * kCategoryStep;
+        const float catY = frame.sidebarFirstRow + static_cast<float>(i) * step;
         // Active-highlight strip on the first item (Display) — accent vertical bar.
         if (i == 0)
         {
-            canvas.addElement(makePanel({sidebar.x, catY},
-                                          {2.0f, kCategoryStep}, theme.accent));
-            canvas.addElement(makePanel({sidebar.x + 2.0f, catY},
-                                          {sidebarW - 2.0f, kCategoryStep}, theme.panelBgHover));
+            canvas.addElement(makePanel({left, catY}, {2.0f, step}, theme.accent));
+            canvas.addElement(makePanel({left + 2.0f, catY},
+                                          {frame.sidebarWidth - 2.0f, step}, theme.panelBgHover));
         }
         const glm::vec3 col = (i == 0)
             ? glm::vec3(theme.accent)
             : theme.textPrimary;
-        canvas.addElement(makeLabel(numberedCategory(i, kSettingsCategories[i].key),
-                                      {sidebar.x + 48.0f, catY + 18.0f},
-                                      0.34f, col, textRenderer));
+        canvas.addElement(makeCategoryLabel(numberedCategory(i, kSettingsCategories[i].key),
+                                            catY, step, col, frame, textRenderer));
     }
 }
 
@@ -310,8 +468,11 @@ void addStaticSettingsCategories(UICanvas& canvas, const UITheme& theme,
 void addSettingsCategoryButtons(UICanvas& canvas, const UITheme& theme,
                                 TextRenderer* textRenderer,
                                 const SettingsMenuActions& actions,
-                                const glm::vec2& sidebar, float sidebarW)
+                                const SettingsPageLayout::Frame& frame)
 {
+    const float step  = SettingsPageLayout::sidebarStep(frame, actions.categories.size());
+    const float left  = frame.modalPos.x;
+    const float width = frame.sidebarWidth;
     struct CategoryRow
     {
         UIPanel* strip = nullptr;
@@ -334,19 +495,18 @@ void addSettingsCategoryButtons(UICanvas& canvas, const UITheme& theme,
     for (std::size_t i = 0; i < actions.categories.size(); ++i)
     {
         const char* key = actions.categories[i].c_str();
-        const float catY = sidebar.y + 16.0f + static_cast<float>(i) * kCategoryStep;
+        const float catY = frame.sidebarFirstRow + static_cast<float>(i) * step;
 
-        auto strip = makePanel({sidebar.x, catY}, {2.0f, kCategoryStep}, theme.accent);
-        auto fill  = makePanel({sidebar.x + 2.0f, catY},
-                               {sidebarW - 2.0f, kCategoryStep}, theme.panelBgHover);
+        auto strip = makePanel({left, catY}, {2.0f, step}, theme.accent);
+        auto fill  = makePanel({left + 2.0f, catY}, {width - 2.0f, step}, theme.panelBgHover);
         // No caption of its own: the label drawn over it carries the text,
         // so the hover fill sits behind the words.
-        auto button = makeButton("", {sidebar.x, catY}, {sidebarW, kCategoryStep},  // i18n-exempt: no caption
+        auto button = makeButton("", {left, catY}, {width, step},  // i18n-exempt: no caption
                                  UIButtonStyle::GHOST, theme, textRenderer);
-        button->keepHeight = true;  // The rows stay kCategoryStep apart at any scale.
+        button->keepHeight = true;  // It fills its row, whatever the row's height.
         button->accessible().label = std::string(Vestige::tr(key));
-        auto label = makeLabel(numberedCategory(i, key), {sidebar.x + 48.0f, catY + 18.0f},
-                               0.34f, theme.textPrimary, textRenderer);
+        auto label = makeCategoryLabel(numberedCategory(i, key), catY, step, theme.textPrimary,
+                                       frame, textRenderer);
 
         rows->push_back({strip.get(), fill.get(), label.get()});
         button->onClick.connect([highlight, i, select = actions.selectCategory]()
@@ -370,84 +530,79 @@ void buildSettingsMenuImpl(UICanvas& canvas, const UITheme& theme,
                             TextRenderer* textRenderer, UISystem* uiSystem,
                             const SettingsMenuActions* actions = nullptr)
 {
-    // Darkened backdrop.
-    canvas.addElement(makePanel({0, 0}, {1920, 1080},
-                                  {0.039f, 0.031f, 0.024f, 0.55f}));
+    const SettingsPageLayout::Frame frame = SettingsPageLayout::frameFor(theme);
+    const float ui = frame.ui;
+    const float innerX = frame.modalPos.x + frame.insetX;
+    const float innerWidth = frame.modalSize.x - 2.0f * frame.insetX;
 
-    // Modal panel — inset 120 left/right, 80 top/bottom.
-    constexpr float modalX = 120.0f;
-    constexpr float modalY = 80.0f;
-    constexpr float modalW = 1920.0f - 240.0f;
-    constexpr float modalH = 1080.0f - 160.0f;
+    // Darkened backdrop.
+    canvas.addElement(makeBackdrop({0.039f, 0.031f, 0.024f, 0.55f}));
+
+    // Modal panel.
     // Opaque, unlike the theme's panel colour: Settings opens over the pause
     // menu, which showed through a see-through panel (3D_E-0760).
     glm::vec4 modalBg = theme.panelBg;
     modalBg.a = 1.0f;
-    canvas.addElement(makePanel({modalX, modalY}, {modalW, modalH}, modalBg));
+    canvas.addElement(makePanel(frame.modalPos, frame.modalSize, modalBg));
 
     // Header — "Settings" title + ESC close button.
-    canvas.addElement(makeLabel(std::string(Vestige::tr("ui.settings.caption")),
-                                  {modalX + 48.0f, modalY + 28.0f},
-                                  0.22f, theme.textSecondary, textRenderer));
+    if (frame.showCaption)
+    {
+        canvas.addElement(makeLabel(std::string(Vestige::tr("ui.settings.caption")),
+                                      {innerX, frame.captionY},
+                                      0.22f * ui, theme.textSecondary, textRenderer));
+    }
     canvas.addElement(makeLabel(std::string(Vestige::tr("ui.settings.title")),
-                                  {modalX + 48.0f, modalY + 60.0f},
-                                  0.95f, theme.textPrimary, textRenderer));
+                                  {innerX, frame.titleY},
+                                  frame.titleScale, theme.textPrimary, textRenderer));
     auto closeBtn = makeButton(std::string(Vestige::tr("ui.settings.close")),
-                                {modalX + modalW - 200.0f, modalY + 32.0f},
-                                {160.0f, 40.0f},
+                                frame.closePos, frame.closeSize,
                                 UIButtonStyle::GHOST, theme, textRenderer);
     closeBtn->small = true;
     wireIntent(closeBtn.get(), uiSystem, GameScreenIntent::CloseSettings);
     canvas.addElement(std::move(closeBtn));
 
     // Header bottom rule.
-    canvas.addElement(makePanel({modalX + 48.0f, modalY + 120.0f},
-                                  {modalW - 96.0f, 1}, theme.ruleStrong));
+    canvas.addElement(makePanel({innerX, frame.headerRuleY}, {innerWidth, 1}, theme.ruleStrong));
 
-    // Sidebar — one 56-px row per category.
-    constexpr float sidebarX = modalX;
-    constexpr float sidebarW = 300.0f;
-    const float sidebarY = modalY + 130.0f;
-    canvas.addElement(makePanel({sidebarX + sidebarW, sidebarY},
-                                  {1, modalH - 160.0f}, theme.ruleStrong));
+    // Sidebar — one row per category, and a rule between it and the pages.
+    const float sidebarRuleY = frame.headerRuleY + 10.0f;
+    canvas.addElement(makePanel({frame.modalPos.x + frame.sidebarWidth, sidebarRuleY},
+                                  {1, frame.footerRuleY - sidebarRuleY}, theme.ruleStrong));
 
     if (actions != nullptr && !actions->categories.empty())
     {
-        addSettingsCategoryButtons(canvas, theme, textRenderer, *actions,
-                                   {sidebarX, sidebarY}, sidebarW);
+        addSettingsCategoryButtons(canvas, theme, textRenderer, *actions, frame);
     }
     else
     {
-        addStaticSettingsCategories(canvas, theme, textRenderer, {sidebarX, sidebarY}, sidebarW);
+        addStaticSettingsCategories(canvas, theme, textRenderer, frame);
     }
 
     // Footer — Restore Defaults / Revert / Apply buttons + dirty indicator.
-    const float footerY = modalY + modalH - 70.0f;
-    canvas.addElement(makePanel({modalX + 48.0f, footerY - 16.0f},
-                                  {modalW - 96.0f, 1}, theme.ruleStrong));
+    canvas.addElement(makePanel({innerX, frame.footerRuleY}, {innerWidth, 1}, theme.ruleStrong));
     auto status = makeLabel(std::string(Vestige::tr(SettingsFooterKey::kSaved)),
-                            {modalX + 48.0f, footerY + 18.0f},
-                            kFooterStatusScale, theme.textSecondary, textRenderer);
+                            {innerX, frame.statusY},
+                            kFooterStatusScale * ui, theme.textSecondary, textRenderer);
 
-    auto defaultsBtn = makeButton(std::string(Vestige::tr(SettingsFooterKey::kRestoreDefaults)),
-                                    {modalX + modalW - 600.0f, footerY},
-                                    {200.0f, 40.0f},
-                                    UIButtonStyle::GHOST, theme, textRenderer);
-    defaultsBtn->small = true;
-
-    auto revertBtn = makeButton(std::string(Vestige::tr(SettingsFooterKey::kRevert)),
-                                  {modalX + modalW - 380.0f, footerY},
-                                  {120.0f, 40.0f},
-                                  UIButtonStyle::DEFAULT, theme, textRenderer);
-    revertBtn->small = true;
-    revertBtn->disabled = true;
-
-    auto applyBtn = makeButton(std::string(Vestige::tr(SettingsFooterKey::kApply)),
-                                 {modalX + modalW - 240.0f, footerY},
-                                 {120.0f, 40.0f},
-                                 UIButtonStyle::PRIMARY, theme, textRenderer);
-    applyBtn->small = true;
+    // Right to left: Apply, Revert, Restore Defaults.
+    float footerX = frame.footerButtonsRight;
+    auto footerButton = [&](const char* key, float widthAt1x, UIButtonStyle style)
+    {
+        const float width = widthAt1x * ui;
+        auto button = makeButton(std::string(Vestige::tr(key)),
+                                 {footerX - width, frame.footerButtonsY},
+                                 {width, theme.buttonHeightSmall}, style, theme, textRenderer);
+        button->small = true;
+        footerX -= width + 20.0f * ui;
+        return button;
+    };
+    auto applyBtn = footerButton(SettingsFooterKey::kApply, 120.0f, UIButtonStyle::PRIMARY);
     applyBtn->disabled = true;
+    auto revertBtn = footerButton(SettingsFooterKey::kRevert, 120.0f, UIButtonStyle::DEFAULT);
+    revertBtn->disabled = true;
+    auto defaultsBtn = footerButton(SettingsFooterKey::kRestoreDefaults, 200.0f,
+                                    UIButtonStyle::GHOST);
 
     // 3D_E-0035: with actions, the footer buttons work, and Apply / Revert
     // and the status line follow isDirty() each frame.
@@ -460,8 +615,8 @@ void buildSettingsMenuImpl(UICanvas& canvas, const UITheme& theme,
         UIButton* apply  = applyBtn.get();
         UILabel*  label  = status.get();
         canvas.addElement(std::make_unique<UIFrameHook>(
-            [revert, apply, label, th = &theme, isDirty = actions->isDirty,
-             saveFailed = actions->saveFailed]()
+            [revert, apply, label, th = &theme, ui, room = frame.statusWidth, textRenderer,
+             isDirty = actions->isDirty, saveFailed = actions->saveFailed]()
             {
                 const bool dirty  = isDirty && isDirty();
                 const bool failed = dirty && saveFailed && saveFailed();
@@ -470,7 +625,11 @@ void buildSettingsMenuImpl(UICanvas& canvas, const UITheme& theme,
                 label->text = std::string(Vestige::tr(
                     failed ? SettingsFooterKey::kSaveFailed
                            : dirty ? SettingsFooterKey::kUnsaved : SettingsFooterKey::kSaved));
-                label->scale = failed ? kFooterFailureScale : kFooterStatusScale;
+                label->scale = (failed ? kFooterFailureScale : kFooterStatusScale) * ui;
+                if (textRenderer != nullptr)
+                {
+                    label->scale = textRenderer->scaleToFit(label->text, label->scale, room);
+                }
                 label->color = failed ? th->textPrimary : th->textSecondary;
             }));
     }

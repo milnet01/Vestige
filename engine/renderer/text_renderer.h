@@ -167,6 +167,11 @@ public:
     /// @param screenHeight Viewport height (must match every queued call).
     void beginBatch2D(int screenWidth, int screenHeight);
 
+    /// @brief The same, but drawn through @a projection instead of one canvas
+    ///        pixel per viewport pixel. Queued calls still pass the canvas's
+    ///        @a screenWidth and @a screenHeight.
+    void beginBatch2D(int screenWidth, int screenHeight, const glm::mat4& projection);
+
     /// @brief Phase 10.9 Pe1 — close the batch and flush every glyph
     ///        queued since `beginBatch2D` in a single upload + draw.
     ///        No-op when no batch is open or the batch is empty.
@@ -283,6 +288,7 @@ private:
     bool                m_batchActive       = false;
     int                 m_batchScreenWidth  = 0;
     int                 m_batchScreenHeight = 0;
+    glm::mat4           m_batchProjection   = glm::mat4(1.0f);
     std::vector<GlyphRun> m_batchRuns;
     int                 m_batchGlyphCount   = 0;
 };

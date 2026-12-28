@@ -117,6 +117,33 @@ bool hasToastSlots(UICanvas& canvas)
     return false;
 }
 
+// Draws one layer: its sprites, then its text. `draw` gets the size the layer
+// is laid out in: the design canvas's, or the window's.
+template <typename Draw>
+void drawLayer(SpriteBatchRenderer& batch, TextRenderer* text, int windowWidth, int windowHeight,
+               bool onDesignCanvas, Draw&& draw)
+{
+    const int width  = onDesignCanvas ? kDesignCanvasWidth : windowWidth;
+    const int height = onDesignCanvas ? kDesignCanvasHeight : windowHeight;
+    const UIDesignMapping mapping = onDesignCanvas
+        ? UIDesignMapping::forWindow(windowWidth, windowHeight)
+        : UIDesignMapping{};
+    const glm::mat4 projection = mapping.projection(windowWidth, windowHeight);
+
+    const bool batchText = text != nullptr && text->isInitialized();
+    if (batchText)
+    {
+        text->beginBatch2D(width, height, projection);
+    }
+    batch.begin(projection, 1.0f / mapping.scale);
+    draw(width, height);
+    batch.end();
+    if (batchText && text->isBatching())
+    {
+        text->endBatch2D();
+    }
+}
+
 } // namespace
 
 bool UISystem::initialize(Engine& engine)
@@ -229,20 +256,51 @@ void UISystem::rebuildOpenScreens()
 {
     dropInputTargets();  // the elements they may point at are rebuilt
     m_canvas.clear();
-    if (m_rootScreen != GameScreen::None)
-    {
-        if (auto builder = resolveBuilder(m_rootScreen))
-        {
-            builder(m_canvas, m_theme, m_textRenderer, *this);
-        }
-    }
+    buildScreen(m_rootScreen, m_canvas);
     if (!m_modalStack.empty())
     {
         m_modalCanvas.clear();
-        if (auto builder = resolveBuilder(m_modalStack.back()))
-        {
-            builder(m_modalCanvas, m_theme, m_textRenderer, *this);
-        }
+        buildScreen(m_modalStack.back(), m_modalCanvas);
+    }
+}
+
+void UISystem::buildScreen(GameScreen screen, UICanvas& canvas)
+{
+    if (auto builder = resolveBuilder(screen))
+    {
+        builder(canvas, themeFor(screen), m_textRenderer, *this);
+    }
+}
+
+UITheme& UISystem::themeFor(GameScreen screen)
+{
+    return usesDesignCanvas(screen) && m_menuEnlargement != 1.0f ? m_menuTheme : m_theme;
+}
+
+void UISystem::fitMenusToWindow(int windowWidth, int windowHeight)
+{
+    m_menuMapping = UIDesignMapping::forWindow(windowWidth, windowHeight);
+    if (m_menuMapping.textEnlargement(scaleFactorOf(m_scalePreset)) == m_menuEnlargement)
+    {
+        return;
+    }
+    rebuildMenuTheme();
+    const bool rootIsMenu  = usesDesignCanvas(m_rootScreen);
+    const bool modalIsMenu = usesDesignCanvas(getTopModalScreen());
+    if (!rootIsMenu && !modalIsMenu)
+    {
+        return;
+    }
+    dropInputTargets();  // the elements they may point at are rebuilt
+    if (rootIsMenu)
+    {
+        m_canvas.clear();
+        buildScreen(m_rootScreen, m_canvas);
+    }
+    if (modalIsMenu)
+    {
+        m_modalCanvas.clear();
+        buildScreen(m_modalStack.back(), m_modalCanvas);
     }
 }
 
@@ -302,10 +360,19 @@ void UISystem::rebuildTheme()
         t = t.withReducedMotion();
     }
     m_theme = t;
+    rebuildMenuTheme();
+}
+
+void UISystem::rebuildMenuTheme()
+{
+    m_menuEnlargement = m_menuMapping.textEnlargement(scaleFactorOf(m_scalePreset));
+    m_menuTheme = m_theme.withScale(m_menuEnlargement);
 }
 
 void UISystem::renderUI(int screenWidth, int screenHeight)
 {
+    fitMenusToWindow(screenWidth, screenHeight);
+
     // Phase 10.7 slice B2 — subtitles share the overlay pass. They
     // always run when the engine has captions active, even if the
     // canvas is empty (accessibility baseline must not depend on
@@ -326,16 +393,22 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
 
     // Phase 10.9 Pe1 — text is batched: each widget's `renderText2D` call
     // accumulates and is drawn in one upload + draw at `endBatch2D`.
-    TextRenderer* textPtrForBatch = (m_engine != nullptr)
-        ? m_engine->getRenderer().getTextRenderer()
-        : nullptr;
+    // The engine injects its own text renderer as `m_textRenderer`, which is
+    // what the widgets draw with.
+    TextRenderer* textPtrForBatch = m_textRenderer;
+    if (textPtrForBatch == nullptr && m_engine != nullptr)
+    {
+        textPtrForBatch = m_engine->getRenderer().getTextRenderer();
+    }
 
     // World labels, the root canvas, then the modal over it — each a layer
     // of its own, so the modal covers the root's text and not only its
     // panels (3D_E-0749).
     renderUICanvasLayers({worldHasVisible ? &m_worldCanvas : nullptr,
-                          rootHasElements ? &m_canvas : nullptr,
-                          modalHasElements ? &m_modalCanvas : nullptr},
+                          {rootHasElements ? &m_canvas : nullptr,
+                           usesDesignCanvas(m_rootScreen)},
+                          {modalHasElements ? &m_modalCanvas : nullptr,
+                           usesDesignCanvas(getTopModalScreen())}},
                          m_spriteBatch, textPtrForBatch, screenWidth, screenHeight);
 
     // 3D_E-0035: an open dropdown list is its own layer over both canvases,
@@ -346,18 +419,11 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
     }
     if (m_openDropdown != nullptr)
     {
-        const bool batchText = textPtrForBatch != nullptr && textPtrForBatch->isInitialized();
-        if (batchText)
-        {
-            textPtrForBatch->beginBatch2D(screenWidth, screenHeight);
-        }
-        m_spriteBatch.begin(screenWidth, screenHeight);
-        m_openDropdown->renderOpenList(m_spriteBatch, screenWidth, screenHeight);
-        m_spriteBatch.end();
-        if (batchText && textPtrForBatch->isBatching())
-        {
-            textPtrForBatch->endBatch2D();
-        }
+        // It opened from the active canvas; a screen change would have closed it.
+        drawLayer(m_spriteBatch, textPtrForBatch, screenWidth, screenHeight,
+                  activeOnDesignCanvas(),
+                  [this](int width, int height)
+                  { m_openDropdown->renderOpenList(m_spriteBatch, width, height); });
     }
 
     // Subtitles last so they sit on top of modal UI. Layout is computed
@@ -383,28 +449,19 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
     }
 }
 
-void renderUICanvasLayers(std::initializer_list<UICanvas*> layers,
+void renderUICanvasLayers(std::initializer_list<UICanvasLayer> layers,
                           SpriteBatchRenderer& batch, TextRenderer* text,
                           int screenWidth, int screenHeight)
 {
-    const bool batchText = (text != nullptr && text->isInitialized());
-    for (UICanvas* canvas : layers)
+    for (const UICanvasLayer& layer : layers)
     {
-        if (canvas == nullptr)
+        if (layer.canvas == nullptr)
         {
             continue;
         }
-        if (batchText)
-        {
-            text->beginBatch2D(screenWidth, screenHeight);
-        }
-        batch.begin(screenWidth, screenHeight);
-        canvas->render(batch, screenWidth, screenHeight);
-        batch.end();
-        if (batchText && text->isBatching())
-        {
-            text->endBatch2D();
-        }
+        drawLayer(batch, text, screenWidth, screenHeight, layer.onDesignCanvas,
+                  [&batch, &layer](int width, int height)
+                  { layer.canvas->render(batch, width, height); });
     }
 }
 
@@ -412,15 +469,18 @@ void renderUICanvasLayers(std::initializer_list<UICanvas*> layers,
 
 void UISystem::updateMouseHit(const glm::vec2& cursor, int screenWidth, int screenHeight)
 {
+    fitMenusToWindow(screenWidth, screenHeight);
+    const auto hits = [&](const UICanvas& canvas, GameScreen screen)
+    {
+        return usesDesignCanvas(screen)
+            ? canvas.hitTest(m_menuMapping.toCanvas(cursor), kDesignCanvasWidth,
+                             kDesignCanvasHeight)
+            : canvas.hitTest(cursor, screenWidth, screenHeight);
+    };
     // Modal canvas takes priority when present — a click that hits the
     // modal must not also register on the root canvas underneath.
-    if (m_modalCanvas.getElementCount() > 0
-        && m_modalCanvas.hitTest(cursor, screenWidth, screenHeight))
-    {
-        m_cursorOverInteractive = true;
-        return;
-    }
-    m_cursorOverInteractive = m_canvas.hitTest(cursor, screenWidth, screenHeight);
+    m_cursorOverInteractive = hits(m_modalCanvas, getTopModalScreen())
+                           || hits(m_canvas, m_rootScreen);
 }
 
 void UISystem::setScreenBuilder(GameScreen screen, ScreenBuilder builder)
@@ -503,13 +563,7 @@ void UISystem::setRootScreen(GameScreen screen)
     m_modalCapture = false;
 
     m_rootScreen = screen;
-    if (screen != GameScreen::None)
-    {
-        if (auto builder = resolveBuilder(screen))
-        {
-            builder(m_canvas, m_theme, m_textRenderer, *this);
-        }
-    }
+    buildScreen(screen, m_canvas);
     onRootScreenChanged.emit(screen);
 }
 
@@ -521,10 +575,7 @@ void UISystem::pushModalScreen(GameScreen screen)
     dropInputTargets();  // 3D_E-0745: may point into the old modal
     m_modalCanvas.clear();
     m_modalStack.push_back(screen);
-    if (auto builder = resolveBuilder(screen))
-    {
-        builder(m_modalCanvas, m_theme, m_textRenderer, *this);
-    }
+    buildScreen(screen, m_modalCanvas);
     m_modalCapture = true;
     onModalPushed.emit(screen);
 }
@@ -544,9 +595,9 @@ void UISystem::popModalScreen()
     {
         m_modalCapture = false;
     }
-    else if (auto builder = resolveBuilder(m_modalStack.back()))
+    else
     {
-        builder(m_modalCanvas, m_theme, m_textRenderer, *this);
+        buildScreen(m_modalStack.back(), m_modalCanvas);
     }
 
     onModalPopped.emit(popped);
@@ -710,19 +761,24 @@ void UISystem::dropInputTargets()
 
 bool UISystem::handleMousePress(const glm::vec2& cursor, int screenWidth, int screenHeight)
 {
+    fitMenusToWindow(screenWidth, screenHeight);
     m_pressedElement = nullptr;
+    const bool onDesignCanvas = activeOnDesignCanvas();
+    m_pressedMapping = onDesignCanvas ? m_menuMapping : UIDesignMapping{};
+    const glm::vec2 point = m_pressedMapping.toCanvas(cursor);
 
     if (m_openDropdown != nullptr && m_openDropdown->open)
     {
         UIDropdown* dropdown = m_openDropdown;
         m_openDropdown = nullptr;
-        dropdown->pointerPress(cursor - m_openDropdownAbsPos);  // pick a row, or close
+        dropdown->pointerPress(point - m_openDropdownAbsPos);  // pick a row, or close
         return true;
     }
 
-    UICanvas& target = (m_modalCanvas.getElementCount() > 0) ? m_modalCanvas : m_canvas;
     glm::vec2 absPos(0.0f);
-    UIElement* hit = target.findInteractiveAt(cursor, screenWidth, screenHeight, absPos);
+    UIElement* hit = activeCanvas().findInteractiveAt(
+        point, onDesignCanvas ? kDesignCanvasWidth : screenWidth,
+        onDesignCanvas ? kDesignCanvasHeight : screenHeight, absPos);
     if (hit == nullptr)
     {
         return false;
@@ -737,7 +793,7 @@ bool UISystem::handleMousePress(const glm::vec2& cursor, int screenWidth, int sc
     // Read before the press: the press may change screens and destroy `hit`.
     auto* dropdown = dynamic_cast<UIDropdown*>(hit);
     const std::uint32_t generation = m_inputGeneration;
-    hit->pointerPress(cursor - absPos);
+    hit->pointerPress(point - absPos);
     if (generation != m_inputGeneration)
     {
         return true;
@@ -764,8 +820,7 @@ void UISystem::closeOpenDropdown()
 
 void UISystem::revealFocusedElement()
 {
-    UICanvas& active = (m_modalCanvas.getElementCount() > 0) ? m_modalCanvas : m_canvas;
-    for (UIScrollRows* rows : collectScrollRows(active))
+    for (UIScrollRows* rows : collectScrollRows(activeCanvas()))
     {
         if (rows->reveal(m_focusedElement))
         {
@@ -776,8 +831,7 @@ void UISystem::revealFocusedElement()
 
 bool UISystem::handleMouseScroll(double yOffset)
 {
-    UICanvas& active = (m_modalCanvas.getElementCount() > 0) ? m_modalCanvas : m_canvas;
-    const std::vector<UIScrollRows*> scrollers = collectScrollRows(active);
+    const std::vector<UIScrollRows*> scrollers = collectScrollRows(activeCanvas());
     const int rows = -static_cast<int>(std::lround(yOffset));
     for (UIScrollRows* scroller : scrollers)
     {
@@ -793,7 +847,7 @@ void UISystem::handleMouseMove(const glm::vec2& cursor)
 {
     if (m_pressedElement != nullptr)
     {
-        m_pressedElement->pointerDrag(cursor - m_pressedAbsPos);
+        m_pressedElement->pointerDrag(m_pressedMapping.toCanvas(cursor) - m_pressedAbsPos);
     }
 }
 

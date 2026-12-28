@@ -57,6 +57,12 @@ public:
     /// @param screenHeight Viewport height in pixels.
     void begin(int screenWidth, int screenHeight);
 
+    /// @brief Begins a new batch frame drawn through @a projection.
+    /// @param thinnestLine Least width and height a solid quad is drawn at, in
+    ///        the projection's units. One window pixel keeps a 1-unit rule from
+    ///        falling between two pixels when the projection shrinks it.
+    void begin(const glm::mat4& projection, float thinnestLine = 0.0f);
+
     /// @brief Queues a solid-color quad.
     /// @param position Top-left corner (screen pixels).
     /// @param size Width and height (pixels).
@@ -93,6 +99,7 @@ private:
     GLuint m_currentTexture = 0;
     int m_quadCount = 0;
     glm::mat4 m_projection = glm::mat4(1.0f);
+    float m_thinnestLine = 0.0f;
 };
 
 } // namespace Vestige

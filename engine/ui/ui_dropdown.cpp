@@ -40,9 +40,25 @@ float UIDropdown::visibleMenuHeight() const
     return theme != nullptr ? std::min(theme->dropdownMenuMaxHeight, full) : full;
 }
 
+float UIDropdown::listTop() const
+{
+    const float below = size.y + kMenuGap;
+    const float menuH = visibleMenuHeight();
+    if (m_lastScreenHeight <= 0.0f || m_lastAbsPos.y + below + menuH <= m_lastScreenHeight)
+    {
+        return below;
+    }
+    const float above = -(kMenuGap + menuH);
+    if (m_lastAbsPos.y + above >= 0.0f)
+    {
+        return above;
+    }
+    return std::max(m_lastScreenHeight - menuH, 0.0f) - m_lastAbsPos.y;
+}
+
 int UIDropdown::optionAt(const glm::vec2& local) const
 {
-    const float top = size.y + kMenuGap;
+    const float top = listTop();
     if (local.x < 0.0f || local.x > size.x || local.y < top)
     {
         return -1;
@@ -125,6 +141,7 @@ void UIDropdown::render(SpriteBatchRenderer& batch,
 
     const glm::vec2 absPos = computeAbsolutePosition(parentOffset, screenWidth, screenHeight);
     m_lastAbsPos = absPos;
+    m_lastScreenHeight = static_cast<float>(screenHeight);
 
     // Background — hover brightens.
     if (hovered || open)
@@ -181,7 +198,7 @@ void UIDropdown::renderOpenList(SpriteBatchRenderer& batch, int screenWidth, int
         const float itemH       = kItemHeight * ui;
         const float pad         = kPadX * ui;
         const float menuH       = visibleMenuHeight();
-        const glm::vec2 menuPos{absPos.x, absPos.y + size.y + kMenuGap};
+        const glm::vec2 menuPos{absPos.x, absPos.y + listTop()};
         const glm::vec2 menuSize{size.x, menuH};
 
         batch.drawQuad(menuPos, menuSize, theme->bgRaised);

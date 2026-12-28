@@ -9,6 +9,7 @@
 #include "ui/game_screen.h"
 #include "ui/sprite_batch_renderer.h"
 #include "ui/ui_canvas.h"
+#include "ui/ui_design_canvas.h"
 #include "ui/ui_notification_toast.h"
 #include "ui/ui_signal.h"
 #include "ui/ui_theme.h"
@@ -108,6 +109,11 @@ public:
     /// theme via `setBaseTheme`.
     UITheme& getTheme() { return m_theme; }
     const UITheme& getTheme() const { return m_theme; }
+
+    /// @brief The theme the root screen was built with: `getTheme()`, or its
+    ///        enlarged copy while a menu is shown in a window smaller than the
+    ///        design canvas (`UIDesignMapping::textEnlargement`).
+    UITheme& getRootTheme() { return themeFor(m_rootScreen); }
 
     /// @brief Returns the stored base theme — the unscaled, non-high-contrast
     ///        palette that every accessibility transform composes on top of.
@@ -334,6 +340,30 @@ private:
     ///        function if the screen has no default (e.g. `None`, `Exiting`).
     ScreenBuilder resolveBuilder(GameScreen screen) const;
 
+    /// @brief Fills @a canvas with @a screen's elements, if it has a builder.
+    void buildScreen(GameScreen screen, UICanvas& canvas);
+
+    /// @brief The theme @a screen is built with and drawn from.
+    UITheme& themeFor(GameScreen screen);
+
+    /// @brief The canvas that takes input: the modal's, or the root's when no
+    ///        modal has elements.
+    UICanvas& activeCanvas()
+    {
+        return m_modalCanvas.getElementCount() > 0 ? m_modalCanvas : m_canvas;
+    }
+
+    /// @brief True when `activeCanvas()` is laid out on the design canvas.
+    bool activeOnDesignCanvas() const
+    {
+        return usesDesignCanvas(m_modalCanvas.getElementCount() > 0 ? getTopModalScreen()
+                                                                    : m_rootScreen);
+    }
+
+    /// @brief Rebuilds the open menus when the window's size calls for another
+    ///        text enlargement than they were built with.
+    void fitMenusToWindow(int windowWidth, int windowHeight);
+
     /// @brief Dispatches to the built-in `menu_prefabs` default for the
     ///        given screen. Centralised so `setScreenBuilder(…, empty)`
     ///        falls back cleanly.
@@ -357,8 +387,11 @@ private:
 private:
     /// @brief Recomputes `m_theme` from `m_baseTheme` with the current
     ///        scale preset, high-contrast, and reduced-motion flags
-    ///        applied. Idempotent.
+    ///        applied, and `m_menuTheme` from it. Idempotent.
     void rebuildTheme();
+
+    /// @brief Recomputes `m_menuTheme` from `m_theme` and `m_menuMapping`.
+    void rebuildMenuTheme();
 
     static inline const std::string m_name = "UI";
     SpriteBatchRenderer m_spriteBatch;
@@ -367,6 +400,9 @@ private:
     Engine* m_engine = nullptr;
     UITheme m_baseTheme = UITheme::defaultTheme();
     UITheme m_theme     = UITheme::defaultTheme();
+    UIDesignMapping m_menuMapping;       ///< The design canvas in the window last seen.
+    float   m_menuEnlargement = 1.0f;    ///< What `m_menuTheme` is enlarged by.
+    UITheme m_menuTheme = UITheme::defaultTheme();  ///< The menus' theme unless that is 1.
     UIScalePreset m_scalePreset = UIScalePreset::X1_0;
     bool m_highContrast          = false;
     bool m_reducedMotion         = false;
@@ -394,6 +430,7 @@ private:
     // m_focusedElement, and dropped with it whenever a canvas is cleared.
     UIElement*  m_pressedElement = nullptr;
     glm::vec2   m_pressedAbsPos{0.0f};
+    UIDesignMapping m_pressedMapping;  ///< Maps the drag's cursor onto the pressed canvas.
     UIDropdown* m_openDropdown   = nullptr;
     glm::vec2   m_openDropdownAbsPos{0.0f};
     // Bumped by dropInputTargets(): a click whose handler changed screens
@@ -422,11 +459,23 @@ private:
     std::uint32_t m_languageSub = 0;  ///< LanguageChangedEvent subscription (0 = none).
 };
 
+/// @brief One canvas for `renderUICanvasLayers`.
+struct UICanvasLayer
+{
+    UICanvasLayer(UICanvas* layerCanvas, bool designCanvas = false)
+        : canvas(layerCanvas), onDesignCanvas(designCanvas)
+    {
+    }
+
+    UICanvas* canvas;
+    bool      onDesignCanvas;  ///< Laid out on the 1920x1080 design canvas, not in window pixels.
+};
+
 /// @brief Draws each canvas as one layer — its sprites, then its text — in
 ///        the order given, so a later canvas covers an earlier one's text as
 ///        well as its panels (3D_E-0749). Null entries are skipped. Text is
 ///        batched per layer when @a text is initialised.
-void renderUICanvasLayers(std::initializer_list<UICanvas*> layers,
+void renderUICanvasLayers(std::initializer_list<UICanvasLayer> layers,
                           SpriteBatchRenderer& batch, TextRenderer* text,
                           int screenWidth, int screenHeight);
 

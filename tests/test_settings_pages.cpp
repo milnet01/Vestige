@@ -14,6 +14,7 @@
 #include "ui/audio_settings_page.h"
 #include "ui/controls_settings_page.h"
 #include "ui/graphics_settings_page.h"
+#include "ui/settings_page_layout.h"
 #include "ui/ui_button.h"
 #include "ui/ui_canvas.h"
 #include "ui/ui_checkbox.h"
@@ -295,15 +296,14 @@ TEST(AccessibilitySettingsPage, FrameHookShowsPending)
 TEST(AccessibilitySettingsPage, LastRowStaysAboveTheFooterRule)
 {
     AccessibilityFixture f;
-    // menu_prefabs.cpp: footer rule at modalY + modalH - 70 - 16.
-    constexpr float kFooterRuleY = 80.0f + 920.0f - 70.0f - 16.0f;
+    const float footerRuleY = SettingsPageLayout::frameFor(f.theme).footerRuleY;
     // The page has more rows than fit, so scroll the last one into view.
     auto* rows = dynamic_cast<UIScrollRows*>(f.page.root);
     ASSERT_NE(rows, nullptr);
     const UIElement* last = f.page.safePreset;
     rows->reveal(last);
     const float scrolled = static_cast<float>(rows->firstRow()) * rows->rowStep;
-    EXPECT_LT(last->position.y + last->size.y - scrolled, kFooterRuleY);
+    EXPECT_LT(last->position.y + last->size.y - scrolled, footerRuleY);
 }
 
 // 3D_E-1059: saving Settings pushes a toast.
@@ -491,8 +491,7 @@ TEST(SettingsScreen, EveryAccessibilityRowIsReachableAtDoubleScale)
     f.ui.update(0.0f);  // a scale change rebuilds the open screens
     f.select("ui.settings.category.accessibility");
 
-    // menu_prefabs.cpp: footer rule at modalY + modalH - 70 - 16.
-    constexpr float kFooterRuleY = 80.0f + 920.0f - 70.0f - 16.0f;
+    const float footerRuleY = SettingsPageLayout::frameFor(f.ui.getTheme()).footerRuleY;
     const float controlHeight = f.ui.getTheme().dropdownHeight;
 
     std::vector<UIElement*> controls;
@@ -515,7 +514,7 @@ TEST(SettingsScreen, EveryAccessibilityRowIsReachableAtDoubleScale)
         ASSERT_EQ(f.ui.getFocusedElement(), controls[i]);
         const float top = pressableTop(f.ui, controls[i]);
         EXPECT_GE(top, 0.0f) << "control " << i << " cannot be pressed";
-        EXPECT_LE(top + controlHeight, kFooterRuleY) << "control " << i;
+        EXPECT_LE(top + controlHeight, footerRuleY) << "control " << i;
         f.ui.handleKey(GLFW_KEY_TAB, 0);
     }
 }

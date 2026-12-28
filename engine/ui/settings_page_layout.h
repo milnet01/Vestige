@@ -12,6 +12,8 @@
 
 #include <cstddef>
 #include <functional>
+#include <glm/glm.hpp>
+
 #include <memory>
 #include <string>
 
@@ -29,23 +31,62 @@ struct UITheme;
 namespace SettingsPageLayout
 {
 
-// Content area of the Settings chrome (menu_prefabs.cpp): right of the
-// sidebar, above the footer rule.
-constexpr float kLabelX   = 468.0f;
-constexpr float kControlX = 1000.0f;
-constexpr float kFirstRow = 236.0f;
-// The footer rule (menu_prefabs.cpp: modalY + modalH - 70 - 16). Rows end above it.
-constexpr float kRowsBottom = 914.0f;
-// Right of the widest control (a slider and its value text), inside the modal.
-constexpr float kScrollBarX = 1720.0f;
+/// @brief Where the parts of the Settings screen sit on the 1920x1080 design
+///        canvas at one theme's text scale. The chrome (menu_prefabs.cpp) and
+///        the pages both place themselves from it.
+///
+/// Text, buttons and rows grow with the scale. The margins round them shrink
+/// first; past about double scale the header's caption goes, the save status
+/// moves above the footer buttons, and a control sits under its label instead
+/// of beside it. Rows that still do not fit scroll.
+struct Frame
+{
+    float ui = 1.0f;         ///< The text scale this frame is for.
 
-/// @brief Top of one row to the top of the next. It grows with the theme's
-///        dropdown height, the tallest control a row holds, so rows never
-///        overlap at a larger interface scale.
-float rowStep(const UITheme& theme);
+    glm::vec2 modalPos{0.0f};
+    glm::vec2 modalSize{0.0f};
+    float insetX = 0.0f;     ///< Modal edge to its header, footer and rules.
+
+    bool  showCaption = true;
+    float captionY = 0.0f;
+    float titleY = 0.0f;
+    float titleScale = 0.0f;
+    glm::vec2 closePos{0.0f};
+    glm::vec2 closeSize{0.0f};
+    float headerRuleY = 0.0f;
+
+    float sidebarWidth = 0.0f;
+    float sidebarIndent = 0.0f;    ///< Sidebar edge to its text.
+    float sidebarFirstRow = 0.0f;
+
+    float labelX = 0.0f;
+    float labelWidth = 0.0f;
+    float controlX = 0.0f;
+    float controlWidth = 0.0f;     ///< The most a control may take.
+    float labelOffsetY = 0.0f;     ///< Row top to its label.
+    float controlOffsetY = 0.0f;   ///< Row top to its control.
+    float firstRow = 0.0f;
+    float rowStep = 0.0f;          ///< Top of one row to the top of the next.
+    float scrollBarX = 0.0f;
+
+    float footerRuleY = 0.0f;      ///< Rows and the sidebar end above it.
+    float statusY = 0.0f;
+    float statusWidth = 0.0f;
+    float footerButtonsY = 0.0f;
+    float footerButtonsRight = 0.0f;
+};
+
+/// @brief The frame at @a theme's text scale. At 1x it is the design's own.
+Frame frameFor(const UITheme& theme);
+
+/// @brief The height of one of @a count sidebar categories.
+float sidebarStep(const Frame& frame, std::size_t count);
 
 /// @brief The top of row @a row with every row showing.
-float rowY(int row, const UITheme& theme);
+float rowY(int row, const Frame& frame);
+
+/// @brief The top-left of row @a row's control.
+glm::vec2 controlPosition(int row, const UITheme& theme);
 
 /// @brief The page's container, at the canvas origin, so a child's position
 ///        is the same as on the canvas itself. Not interactive. It shows the

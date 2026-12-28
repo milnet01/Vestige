@@ -118,6 +118,13 @@ bool suppressesWorldInput(GameScreen screen)
     return screen != GameScreen::Playing;
 }
 
+bool usesDesignCanvas(GameScreen screen)
+{
+    return screen == GameScreen::MainMenu
+        || screen == GameScreen::Paused
+        || screen == GameScreen::Settings;
+}
+
 bool gameScreenEndsRun(GameScreen screen)
 {
     return screen == GameScreen::Exiting;

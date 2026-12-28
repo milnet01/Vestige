@@ -8,6 +8,8 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
+
 namespace Vestige
 {
 
@@ -102,14 +104,19 @@ void SpriteBatchRenderer::shutdown()
 
 void SpriteBatchRenderer::begin(int screenWidth, int screenHeight)
 {
+    // Orthographic projection: (0,0) top-left, (w,h) bottom-right
+    begin(glm::ortho(0.0f, static_cast<float>(screenWidth),
+                     static_cast<float>(screenHeight), 0.0f,
+                     -1.0f, 1.0f));
+}
+
+void SpriteBatchRenderer::begin(const glm::mat4& projection, float thinnestLine)
+{
+    m_thinnestLine = thinnestLine;
     m_vertices.clear();
     m_quadCount = 0;
     m_currentTexture = 0;
-
-    // Orthographic projection: (0,0) top-left, (w,h) bottom-right
-    m_projection = glm::ortho(0.0f, static_cast<float>(screenWidth),
-                               static_cast<float>(screenHeight), 0.0f,
-                               -1.0f, 1.0f);
+    m_projection = projection;
 }
 
 void SpriteBatchRenderer::drawQuad(const glm::vec2& position, const glm::vec2& size,
@@ -124,8 +131,8 @@ void SpriteBatchRenderer::drawQuad(const glm::vec2& position, const glm::vec2& s
 
     float x = position.x;
     float y = position.y;
-    float w = size.x;
-    float h = size.y;
+    float w = size.x > 0.0f ? std::max(size.x, m_thinnestLine) : size.x;
+    float h = size.y > 0.0f ? std::max(size.y, m_thinnestLine) : size.y;
 
     // Four vertices: top-left, top-right, bottom-right, bottom-left
     m_vertices.push_back({{x,     y},     {0.0f, 0.0f}, color});

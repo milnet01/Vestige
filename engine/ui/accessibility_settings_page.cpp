@@ -139,8 +139,9 @@ AccessibilitySettingsPage buildAccessibilitySettingsPage(UICanvas& canvas, const
     // left, the button on the right.
     auto safePreset = std::make_unique<UIButton>();
     safePreset->label        = std::string(tr(kSafePresetButtonKey));
-    safePreset->position     = {kControlX, rowY(14, theme)};
-    safePreset->size         = {320.0f, 40.0f};
+    safePreset->position     = controlPosition(14, theme);
+    safePreset->size         = glm::vec2(320.0f, 40.0f) * theme.defaultTextScale;
+    safePreset->small        = true;  // a row holds a 40 px control
     safePreset->style        = UIButtonStyle::DEFAULT;
     safePreset->theme        = &theme;
     safePreset->textRenderer = text;

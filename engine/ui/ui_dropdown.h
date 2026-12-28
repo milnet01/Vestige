@@ -26,7 +26,7 @@ struct UIDropdownOption
 /// @brief Settings dropdown matching the design's `.dropdown` component.
 ///
 /// A box with a caret; hover brightens its border. `render` draws the box
-/// only, and `renderOpenList` draws the list below it while `open` is true.
+/// only, and `renderOpenList` draws the list beside it while `open` is true.
 /// The selected row has an accent bar on its left edge and accent text.
 /// The widget handles its own keys and presses (`activate`, `adjust`,
 /// `pointerPress`): they change `selectedIndex` and fire
@@ -50,6 +50,11 @@ public:
 
     /// @brief Returns the currently selected option's label, or "" if out of range.
     const std::string& currentLabel() const;
+
+    /// @brief Top of the open list, relative to the box's top-left: below the
+    ///        box, or above it where the screen's bottom edge is too near, or
+    ///        over it where neither side has room.
+    float listTop() const;
 
     /// @brief The option row under @a local (relative to the box's top-left)
     ///        in the open list, or -1. Rows the list is too short to show
@@ -75,7 +80,7 @@ public:
     /// @brief Fired with the chosen index when the user picks an option.
     Signal<int> onSelectionChanged;
 
-    /// @brief Draws the open list below the box. `render` does not, so that
+    /// @brief Draws the open list at `listTop()`. `render` does not, so that
     ///        UISystem can draw it after every canvas and no later widget
     ///        covers it (3D_E-0035).
     void renderOpenList(SpriteBatchRenderer& batch, int screenWidth, int screenHeight);
@@ -86,6 +91,7 @@ public:
 private:
     float visibleMenuHeight() const;
     glm::vec2 m_lastAbsPos{0.0f};  ///< Where render() last drew the box.
+    float m_lastScreenHeight = 0.0f;  ///< Screen height at the last render(); 0 before it.
 };
 
 } // namespace Vestige

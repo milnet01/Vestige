@@ -130,6 +130,13 @@ bool isWorldSimulationSuspended(GameScreen screen);
 /// rather than the widget under the cursor.
 bool suppressesWorldInput(GameScreen screen);
 
+/// @brief True when the screen is a menu, laid out on the fixed 1920x1080
+///        design canvas and fitted to the window (`UIDesignMapping`).
+///
+/// Every other screen, the HUD above all, is laid out in window pixels, so
+/// its anchors reach the window's own edges.
+bool usesDesignCanvas(GameScreen screen);
+
 /// @brief True when the engine must stop its main loop on reaching the
 ///        screen: only `Exiting`, the terminal sink (3D_E-1046).
 bool gameScreenEndsRun(GameScreen screen);
