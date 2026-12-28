@@ -601,13 +601,55 @@ TEST(SafeMathParity, CodegenGlslEmitsSafeDivAndHelpers)
               std::string::npos);
 }
 
-TEST(SafeMathParity, GlslPreludeDefinesAllFourHelpers)
+TEST(SafeMathParity, GlslPreludeDefinesEveryHelper)
 {
     std::string prelude = CodegenGlsl::safeMathPrelude();
     EXPECT_NE(prelude.find("float safeDiv"), std::string::npos);
     EXPECT_NE(prelude.find("float safeSqrt"), std::string::npos);
     EXPECT_NE(prelude.find("float safeLog"), std::string::npos);
     EXPECT_NE(prelude.find("float safePow"), std::string::npos);
+    EXPECT_NE(prelude.find("float safeMod"), std::string::npos);
+}
+
+// 3D_E-1117: the evaluator cut the quotient towards zero and GLSL's mod()
+// rounds it down, so the two differed whenever one operand was negative.
+TEST(SafeMathParity, ModTakesTheSignOfItsDivisorAndNeverReachesIt_1117)
+{
+    ExpressionEvaluator eval;
+    const auto mod = ExprNode::binaryOp("mod", ExprNode::variable("a"), ExprNode::variable("b"));
+    const auto run = [&](float a, float b) { return eval.evaluate(*mod, {{"a", a}, {"b", b}}); };
+
+    EXPECT_FLOAT_EQ(run(7.0f, 3.0f), 1.0f);
+    EXPECT_FLOAT_EQ(run(-1.0f, 3.0f), 2.0f);
+    EXPECT_FLOAT_EQ(run(1.0f, -3.0f), -2.0f);
+    EXPECT_FLOAT_EQ(run(-7.0f, -3.0f), -1.0f);
+    EXPECT_FLOAT_EQ(run(-6.0f, 3.0f), 0.0f);
+    EXPECT_FLOAT_EQ(run(5.0f, 0.0f), 0.0f);
+    // -1e-10 + 3 rounds to 3, which is outside the range [0, 3).
+    EXPECT_FLOAT_EQ(run(-1e-10f, 3.0f), 0.0f);
+}
+
+TEST(SafeMathParity, BothGeneratorsWriteModAsTheSharedHelper_1117)
+{
+    const auto mod = ExprNode::binaryOp("mod", ExprNode::variable("a"), ExprNode::variable("b"));
+    EXPECT_EQ(CodegenCpp::emitExpression(*mod, {}), "Vestige::SafeMath::safeMod(a, b)");
+    EXPECT_EQ(CodegenGlsl::emitExpression(*mod, {}), "safeMod(a, b)");
+    EXPECT_EQ(CodegenGlsl::emitExpression(*mod, {}, "xr_"), "xr_safeMod(a, b)");
+}
+
+// 3D_E-1118: "(--0.5)" is a decrement of a constant, which no compiler takes.
+TEST(CodegenBoth, NegatingANegativeConstantWritesNoDecrement_1118)
+{
+    const auto literal = ExprNode::unaryOp("negate", ExprNode::literal(-0.5f));
+    const auto coefficient = ExprNode::unaryOp("negate", ExprNode::variable("k"));
+    const std::map<std::string, float> fitted = {{"k", -0.25f}};
+    for (const ExprNode* node : {literal.get(), coefficient.get()})
+    {
+        EXPECT_EQ(CodegenCpp::emitExpression(*node, fitted).find("--"), std::string::npos)
+            << CodegenCpp::emitExpression(*node, fitted);
+        EXPECT_EQ(CodegenGlsl::emitExpression(*node, fitted).find("--"), std::string::npos)
+            << CodegenGlsl::emitExpression(*node, fitted);
+    }
 }
 
 TEST(SafeMathParity, EvaluatorAndHelpersAgreeOnDegenerateInputs)

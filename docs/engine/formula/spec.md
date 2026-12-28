@@ -34,7 +34,7 @@
 | `PhysicsTemplates` — 28 built-in formula factory functions (drag, Fresnel, Beer-Lambert, GGX, ACES, …) | Per-formula physical justification / derivation — that's `docs/research/formula_pipeline_design.md` |
 | `FormulaBenchmark` — chrono-driven per-tier timing + Full-vs-Approximate comparison | Continuous-integration regression harness — `tests/test_reference_harness.cpp` (lives in `tests/`) |
 | `FormulaDocGenerator` — markdown export of formula metadata | API documentation generation (Doxygen owns the C++ surface) |
-| `SafeMath` — single-source-of-truth guards (`safeDiv`, `safeSqrt`, `safeLog`, `safePow`) shared between the evaluator and both codegens, plus the GLSL prelude string | Shader-side math intrinsics outside Formula Pipeline use (those compile as-is) |
+| `SafeMath` — single-source-of-truth guards (`safeDiv`, `safeSqrt`, `safeLog`, `safePow`, `safeMod`) shared between the evaluator and both codegens, plus the GLSL prelude string | Shader-side math intrinsics outside Formula Pipeline use (those compile as-is) |
 
 ## 3. Architecture
 
@@ -96,7 +96,7 @@ Key abstractions:
 | `ExpressionEvaluator` | class | Tree-walking scalar evaluator + `validate()` helper. `engine/formula/expression_eval.h:32` |
 | `CodegenCpp` | class (static) | AST → C++ inline function header. `engine/formula/codegen_cpp.h:25` |
 | `CodegenGlsl` | class (static) | AST → GLSL function snippet + `safeMathPrelude()`. `engine/formula/codegen_glsl.h:25` |
-| `SafeMath` | namespace (header-only) | `safeDiv` / `safeSqrt` / `safeLog` / `safePow` + GLSL prelude string. `engine/formula/safe_math.h:27` |
+| `SafeMath` | namespace (header-only) | `safeDiv` / `safeSqrt` / `safeLog` / `safePow` / `safeMod` + GLSL prelude string. `engine/formula/safe_math.h:27` |
 | `LutAxisDef`, `LutGenerateResult`, `LutGenerator` | struct + class (static) | Sample expression over axes; write VLUT binary. `engine/formula/lut_generator.h:35,44,61` |
 | `LutLoader` | class | Load VLUT; 1D/2D/3D linear sampling; Fowler-Noll-Vo 1a (FNV-1a) axis-name hash lookup. `engine/formula/lut_loader.h:38` |
 | `FormulaQualityManager` | class | Global + per-category tier intent; JSON persistence. `engine/formula/quality_manager.h:33` |
@@ -328,6 +328,7 @@ namespace Vestige::SafeMath {
     inline float safeSqrt(float x);            // sqrt(|x|)
     inline float safeLog (float x);            // x≤0 → 0
     inline float safePow (float b, float e);   // negative-base + non-integer exp → 0
+    inline float safeMod (float l, float r);   // sign of r, as GLSL mod(); r==0 → 0
     inline const char* glslPrelude();           // emitted by CodegenGlsl
 }
 ```
@@ -393,9 +394,9 @@ Per CLAUDE.md Rule 7 — this subsystem has both CPU and GPU code paths.
 | `CodegenGlsl` output | CPU (build-time) → **GPU (runtime, fragment / vertex / compute shader)** | Generated `.glsl` is concatenated into shader source; runs per-pixel / per-vertex / per-fragment on the Graphics Processing Unit (GPU). Per-pixel + per-vertex is exactly the CODING_STANDARDS §17 GPU heuristic. |
 | `LutGenerator::generate` — sample formula across axes | CPU (tool-time / build-time) | One-shot, may take seconds for 256³ tables; never on the critical path. |
 | `LutLoader::sample*` — runtime LUT lookup | **CPU (runtime)** today, GPU eligible | Currently sampled into `std::vector<float>`. Renderer is free to upload the same data to a `GL_TEXTURE_3D` and let hardware trilinear handle it; that's the §15 Open Q. The CPU path stays as the spec / parity reference. |
-| `SafeMath` guards | Both | C++ helpers run on CPU; the GLSL prelude (`Vestige::SafeMath::glslPrelude`) emits the same four guards into the shader so evaluator / C++ codegen / GLSL codegen are bit-equivalent on degenerate input. |
+| `SafeMath` guards | Both | C++ helpers run on CPU; the GLSL prelude (`Vestige::SafeMath::glslPrelude`) emits the same guards into the shader so evaluator / C++ codegen / GLSL codegen are bit-equivalent on degenerate input. |
 
-**Dual-implementation parity.** The three evaluation paths (tree-walking evaluator, generated C++, generated GLSL) must agree on degenerate inputs to keep the LM fitter's R² meaningful at runtime. The single source of truth is `engine/formula/safe_math.h` — the C++ helpers live in that namespace, the GLSL prelude is emitted verbatim by `CodegenGlsl::safeMathPrelude()`. The pin is `tests/test_formula_compiler.cpp` (codegen vs. evaluator round-trip) — bit-equivalence is enforced for the four guarded operations. AUDIT.md §H12 / FIXPLAN E4 / AUDIT M11 record the regression that motivated this single-source design.
+**Dual-implementation parity.** The three evaluation paths (tree-walking evaluator, generated C++, generated GLSL) must agree on degenerate inputs to keep the LM fitter's R² meaningful at runtime. The single source of truth is `engine/formula/safe_math.h` — the C++ helpers live in that namespace, the GLSL prelude is emitted verbatim by `CodegenGlsl::safeMathPrelude()`. The pin is `tests/test_formula_compiler.cpp` (codegen vs. evaluator round-trip) — bit-equivalence is enforced for the guarded operations. AUDIT.md §H12 / FIXPLAN E4 / AUDIT M11 record the regression that motivated this single-source design.
 
 ## 7. Threading model
 

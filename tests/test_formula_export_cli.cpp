@@ -113,7 +113,7 @@ std::vector<std::string> builtinFunctionNames()
     return names;
 }
 
-const char* const kPreludeNames[] = {"safeDiv", "safeSqrt", "safeLog", "safePow"};
+const char* const kPreludeNames[] = {"safeDiv", "safeSqrt", "safeLog", "safePow", "safeMod"};
 
 // ---------------------------------------------------------------------------
 // 3D_E-0995 — a dumped library exports

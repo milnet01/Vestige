@@ -107,7 +107,7 @@ std::string CodegenGlsl::emitExpression(const ExprNode& node,
         }
         if (node.op == "mod")
         {
-            return "mod(" + l + ", " + r + ")";
+            return namePrefix + "safeMod(" + l + ", " + r + ")";
         }
         if (node.op == "dot")
         {
@@ -125,8 +125,9 @@ std::string CodegenGlsl::emitExpression(const ExprNode& node,
         node.requireChildren(1, "UNARY_OP");
         std::string arg = emitExpression(*node.children[0], coefficients, namePrefix);
 
+        // The inner brackets keep a negative constant from giving "--".
         if (node.op == "negate")
-            return "(-" + arg + ")";
+            return "(-(" + arg + "))";
         if (node.op == "saturate")
             return "clamp(" + arg + ", 0.0, 1.0)";
         if (node.op == "sign")
@@ -229,8 +230,7 @@ std::string CodegenGlsl::generateFile(const std::vector<const FormulaDefinition*
         out << fileBanner;
     out << "\n";
 
-    // AUDIT H12 / M11: prelude defines safeDiv/safeSqrt/safeLog/safePow
-    // matching engine/formula/safe_math.h so the emitted shader produces
+    // AUDIT H12 / M11: prelude defines the safe-math helpers matching engine/formula/safe_math.h so the emitted shader produces
     // identical output to the tree-walking evaluator the LM fitter uses.
     //
     // The prelude and every function sit in their own #ifndef guard, so a
@@ -273,7 +273,7 @@ std::string CodegenGlsl::generateSnippet(const FormulaDefinition& formula,
         out << " " << name << "=" << value;
     out << "\n";
 
-    // '/', sqrt, log and pow are emitted as the safe-math helpers, so the
+    // '/', sqrt, log, pow and mod are emitted as the safe-math helpers, so the
     // snippet carries their definitions, under the guard generateFile uses.
     out << "#ifndef VESTIGE_FORMULA_PRELUDE\n#define VESTIGE_FORMULA_PRELUDE\n"
         << SafeMath::glslPrelude() << "#endif\n";
@@ -304,7 +304,8 @@ std::string CodegenGlsl::safeMathPrelude(const std::string& namePrefix)
         return text;
     // Each name is followed by '(' at its definition and at every call, and
     // no name is a prefix of another, so this touches exactly those sites.
-    for (const char* name : {"safeDiv(", "safeSqrt(", "safeLog(", "safePow("})
+    for (const char* name : {"safeDiv(", "safeSqrt(", "safeLog(", "safePow(",
+                             "safeMod("})
     {
         const std::string needle = name;
         for (size_t at = text.find(needle); at != std::string::npos;

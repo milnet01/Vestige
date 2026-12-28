@@ -85,7 +85,7 @@ public:
     /// @brief Format a float value as a GLSL literal (no 'f' suffix).
     static std::string floatLiteral(float val);
 
-    /// @brief GLSL prelude declaring safeDiv/safeSqrt/safeLog.
+    /// @brief GLSL prelude defining the helpers of safe_math.h.
     ///
     /// Prepended automatically by generateFile(). Exposed publicly so
     /// ad-hoc callers (tests, tools) that splice an individual emitted

@@ -12,6 +12,7 @@
 #include "gl_test_fixture.h"
 #include "formula/codegen_glsl.h"
 #include "formula/expression.h"
+#include "formula/expression_eval.h"
 #include "formula/formula.h"
 #include "formula/safe_math.h"
 #include "shader_parity_helpers.h"
@@ -21,7 +22,9 @@
 
 #include <cmath>
 #include <map>
+#include <memory>
 #include <string>
+#include <utility>
 
 namespace Vestige::FormulaGlslSnippet::Test
 {
@@ -102,6 +105,62 @@ TEST_F(FormulaGlslSnippetTest, PowerOfANegativeNumberMatchesTheEvaluator_1447)
                 << "base " << base << ", exponent " << exponent;
         }
     }
+}
+
+/// A formula of the inputs a and b, called "sampled_value".
+FormulaDefinition sampleFormula(std::unique_ptr<ExprNode> expression)
+{
+    FormulaDefinition formula;
+    formula.name = "sampled_value";
+    formula.inputs.push_back({"a", FormulaValueType::FLOAT, "", 0.0f});
+    formula.inputs.push_back({"b", FormulaValueType::FLOAT, "", 0.0f});
+    formula.expressions[QualityTier::FULL] = std::move(expression);
+    return formula;
+}
+
+/// Exports sampleFormula() and draws its result into one pixel.
+std::string samplePixel(const FormulaDefinition& formula,
+                        const std::map<std::string, float>& coefficients)
+{
+    return "#version 450 core\n" + CodegenGlsl::generateSnippet(formula, coefficients)
+        + "uniform float u_a;\nuniform float u_b;\nout vec4 outColor;\n"
+          "void main() { outColor = vec4(sampledValue(u_a, u_b)); }\n";
+}
+
+TEST_F(FormulaGlslSnippetTest, ModMatchesTheEvaluator_1117)
+{
+    const FormulaDefinition formula = sampleFormula(
+        ExprNode::binaryOp("mod", ExprNode::variable("a"), ExprNode::variable("b")));
+    ::Vestige::Test::ShaderProgram program(samplePixel(formula, {}));
+    ASSERT_TRUE(program.valid());
+
+    // Whole multiples only of numbers a float holds exactly: at 0.6 mod 0.2,
+    // say, a rounding either way lands on 0 or just under 0.2.
+    const ExpressionEvaluator evaluator;
+    for (const float b : {-3.0f, -0.7f, 0.0f, 0.7f, 2.0f, 3.0f, 360.0f})
+    {
+        for (const float a : {-725.5f, -7.3f, -6.0f, -1.0f, -0.25f, 0.0f, 0.25f, 1.0f, 6.0f, 725.5f})
+        {
+            const float expected =
+                evaluator.evaluate(*formula.getExpression(), {{"a", a}, {"b", b}});
+            const float actual = program.run({{"u_a", a}, {"u_b", b}}).x;
+            EXPECT_NEAR(actual, expected, 2e-4f) << a << " mod " << b;
+        }
+    }
+}
+
+TEST_F(FormulaGlslSnippetTest, NegatedNegativeConstantCompiles_1118)
+{
+    // -(-0.5) * a + -(k) * b, with k fitted to -0.25
+    const FormulaDefinition formula = sampleFormula(ExprNode::binaryOp(
+        "+",
+        ExprNode::binaryOp("*", ExprNode::unaryOp("negate", ExprNode::literal(-0.5f)),
+                           ExprNode::variable("a")),
+        ExprNode::binaryOp("*", ExprNode::unaryOp("negate", ExprNode::variable("k")),
+                           ExprNode::variable("b"))));
+    ::Vestige::Test::ShaderProgram program(samplePixel(formula, {{"k", -0.25f}}));
+    ASSERT_TRUE(program.valid());
+    EXPECT_NEAR(program.run({{"u_a", 2.0f}, {"u_b", 8.0f}}).x, 3.0f, 1e-5f);
 }
 
 TEST_F(FormulaGlslSnippetTest, TwoPastedSnippetsCompileTogether_0874)

@@ -19,6 +19,10 @@
 /// namespace; the GLSL helpers are emitted verbatim by
 /// CodegenGlsl::safeMathPrelude() as a prelude to every generated shader
 /// source so a single behaviour change lands in all three paths.
+///
+/// Two differences remain. What min and max give for a NaN is not fixed in
+/// GLSL. And where an input and a coefficient share a name, the evaluator
+/// reads the input while both generators write the coefficient.
 
 #pragma once
 
@@ -82,11 +86,29 @@ inline float safePow(float base, float exp)
     return std::pow(base, exp);
 }
 
-/// @brief GLSL-source prelude that defines the same four helpers.
+/// @brief Remainder of left / right, wrapped into the range from 0 up to, but
+/// not including, `right`: the sign of the result is the divisor's.
+///
+/// Rounds the quotient down, as GLSL's mod() does; std::fmod cuts it towards
+/// zero and gives another answer when one operand is negative. A zero divisor
+/// gives 0, as in safeDiv. The last two steps bring back a result that
+/// rounding pushed out of the range.
+inline float safeMod(float left, float right)
+{
+    if (right == 0.0f) return 0.0f;
+    float wrapped = left - right * std::floor(left / right);
+    if (wrapped != 0.0f && (wrapped < 0.0f) != (right < 0.0f))
+    {
+        wrapped += right;
+    }
+    return (std::fabs(wrapped) >= std::fabs(right)) ? 0.0f : wrapped;
+}
+
+/// @brief GLSL-source prelude that defines the same helpers.
 ///
 /// CodegenGlsl prepends this to every generated file so the emitted
-/// shader behaves identically to the evaluator for all four guarded
-/// operations. Kept as a function returning a constant string (rather
+/// shader behaves identically to the evaluator for every guarded
+/// operation. Kept as a function returning a constant string (rather
 /// than a string_view constant) so the definition lives alongside the
 /// C++ implementation.
 inline const char* glslPrelude()
@@ -107,6 +129,12 @@ inline const char* glslPrelude()
         "        return (mod(r, 2.0) == 1.0) ? -p : p;\n"
         "    }\n"
         "    return pow(b, e);\n"
+        "}\n"
+        "float safeMod(float l, float r) {\n"
+        "    if (r == 0.0) { return 0.0; }\n"
+        "    float m = l - r * floor(l / r);\n"
+        "    if (m != 0.0 && (m < 0.0) != (r < 0.0)) { m += r; }\n"
+        "    return (abs(m) >= abs(r)) ? 0.0 : m;\n"
         "}\n";
 }
 

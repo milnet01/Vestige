@@ -97,7 +97,7 @@ std::string CodegenCpp::emitExpression(const ExprNode& node,
         }
         if (node.op == "mod")
         {
-            return "std::fmod(" + l + ", " + r + ")";
+            return "Vestige::SafeMath::safeMod(" + l + ", " + r + ")";
         }
         if (node.op == "dot")
         {
@@ -115,8 +115,9 @@ std::string CodegenCpp::emitExpression(const ExprNode& node,
         node.requireChildren(1, "UNARY_OP");
         std::string arg = emitExpression(*node.children[0], coefficients);
 
+        // The inner brackets keep a negative constant from giving "--".
         if (node.op == "negate")
-            return "(-" + arg + ")";
+            return "(-(" + arg + "))";
         if (node.op == "saturate")
             return "std::clamp(" + arg + ", 0.0f, 1.0f)";
         // glm::sign gives 1, -1 or 0 as the evaluator does, and names the
