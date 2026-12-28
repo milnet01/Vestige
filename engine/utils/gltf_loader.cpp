@@ -803,15 +803,28 @@ static void unshareVertices(std::vector<Vertex>& vertices, std::vector<uint32_t>
     std::iota(indices.begin(), indices.end(), 0u);
 }
 
-/// @brief Works out every vertex's normal from the triangles that use it: flat
-///        for a vertex of one triangle, smooth for a shared one.
-static void generateNormals(std::vector<Vertex>& vertices,
+/// @brief Gives each vertex whose normal has no direction (it is zero, or not a
+///        number) one from the triangles that use it: flat for a vertex of one
+///        triangle, smooth for a shared one. The shaders divide by its length.
+static void fillMissingNormals(std::vector<Vertex>& vertices,
                                  const std::vector<uint32_t>& indices)
 {
-    // Zero out existing normals
-    for (auto& v : vertices)
+    std::vector<bool> missing(vertices.size(), false);
+    bool anyMissing = false;
+    for (size_t i = 0; i < vertices.size(); ++i)
     {
-        v.normal = glm::vec3(0.0f);
+        const float lengthSquared = glm::dot(vertices[i].normal, vertices[i].normal);
+        // Written so that NaN counts as missing.
+        if (!(lengthSquared >= 1e-12f && lengthSquared <= std::numeric_limits<float>::max()))
+        {
+            vertices[i].normal = glm::vec3(0.0f);
+            missing[i] = true;
+            anyMissing = true;
+        }
+    }
+    if (!anyMissing)
+    {
+        return;
     }
 
     // Accumulate face normals
@@ -840,14 +853,23 @@ static void generateNormals(std::vector<Vertex>& vertices,
             faceNormal /= len;
         }
 
-        vertices[indices[i]].normal += faceNormal;
-        vertices[indices[i + 1]].normal += faceNormal;
-        vertices[indices[i + 2]].normal += faceNormal;
+        for (size_t corner = i; corner < i + 3; ++corner)
+        {
+            if (missing[indices[corner]])
+            {
+                vertices[indices[corner]].normal += faceNormal;
+            }
+        }
     }
 
     // Normalize
-    for (auto& v : vertices)
+    for (size_t i = 0; i < vertices.size(); ++i)
     {
+        if (!missing[i])
+        {
+            continue;
+        }
+        Vertex& v = vertices[i];
         float len = glm::length(v.normal);
         if (len > 1e-8f)
         {
@@ -1457,8 +1479,8 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                     Logger::warning("glTF: mesh '" + gltfMesh.name + "' has no normals and too "
                         "many triangles to shade flat; it is shaded smooth");
                 }
-                generateNormals(vertices, indices);
             }
+            fillMissingNormals(vertices, indices);
 
             // Bitangents of file-supplied tangents: cross(N, T.xyz) * T.w,
             // now that every vertex has its normal.

@@ -27,6 +27,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -1202,6 +1203,32 @@ TEST_F(GltfFlatNormalsTest, AMeshWithNoRoomForFlatNormalsIsShadedSmooth_1604)
         EXPECT_EQ(uploadedVertices(*model->m_primitives[0].mesh).size(), 8u);
     }
     EXPECT_EQ(Testing::countWarningsContaining(smooth), before + 2);
+}
+
+
+// 3D_E-1646: the shaders divide by a normal's length.
+TEST_F(GltfFlatNormalsTest, AFileNormalWithNoDirectionIsReplaced_1646)
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const std::vector<float> data = {
+        0, 0, 0,  1, 0, 0,  0, 1, 0,  0, 0, 0,  1, 0, 0,  0, 1, 0,   // positions
+        0, 0, 0,  nan, 0, 1,  0, 0.6f, 0.8f,  0, 0, 0,  inf, 0, 0,   // one normal short
+    };
+    const auto model = loadMesh(data, R"("attributes": {"POSITION": 0, "NORMAL": 1})",
+        R"({"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 6},
+           {"bufferView": 0, "byteOffset": 72, "componentType": 5126, "type": "VEC3",
+            "count": 5})", GltfLoadLimits{});
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_primitives.size(), 1u);
+    const std::vector<Vertex> vertices = uploadedVertices(*model->m_primitives[0].mesh);
+    ASSERT_EQ(vertices.size(), 6u);
+    for (std::size_t i = 0; i < vertices.size(); ++i)
+    {
+        const glm::vec3 want = i == 2 ? glm::vec3(0.0f, 0.6f, 0.8f) : glm::vec3(0.0f, 0.0f, 1.0f);
+        EXPECT_EQ(vertices[i].normal, want) << i;
+        EXPECT_NEAR(glm::length(vertices[i].tangent), 1.0f, 1e-5f) << i;
+    }
 }
 
 }  // namespace Vestige::GltfBoundsChecks::Test
