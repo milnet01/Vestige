@@ -459,6 +459,8 @@ Model: a **stochastic sequence of grains** over the strike duration —
   material's centre frequency) — reusing the modal one-mode kernel from 5a;
 - **variation** is intrinsic (the RNG drives the Poisson process); same injected
   uniform for determinism.
+- the sum of the grains, all pushing one way, passes a 40 Hz high-pass; and this
+  model and §5a both fade the last quarter of a strike to silence.
 
 `water` uses PhISEM with a higher centre frequency + a short pitch-glide per grain
 (droplet "plink"); `cloth` is a very short, low-energy PhISEM burst (soft).

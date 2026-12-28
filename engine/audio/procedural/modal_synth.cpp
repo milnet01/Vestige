@@ -43,6 +43,17 @@ std::size_t normalizeToInt16(const std::vector<float>& buf, float energyGain,
     return out.size();
 }
 
+void fadeOutEnd(std::vector<float>& buf)
+{
+    const std::size_t fade = buf.size() / 4;
+    const std::size_t start = buf.size() - fade;
+    for (std::size_t i = 0; i < fade; ++i)
+    {
+        const float done = static_cast<float>(i + 1) / static_cast<float>(fade);
+        buf[start + i] *= 0.5f * (1.0f + std::cos(kPi * done));
+    }
+}
+
 std::size_t synthesizeModal(const ModalStrike& strike, std::vector<std::int16_t>& out)
 {
     out.clear();
@@ -91,6 +102,7 @@ std::size_t synthesizeModal(const ModalStrike& strike, std::vector<std::int16_t>
         }
     }
 
+    fadeOutEnd(buf);
     return normalizeToInt16(buf, strike.energyGain, out);
 }
 

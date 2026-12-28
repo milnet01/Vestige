@@ -181,3 +181,52 @@ TEST(Phisem, OnsetCountIsBoundedBySampleCount)
     const auto onsets = phisemGrainOnsets(1.0e7f, dur, kSynthSampleRate, [] { return 0.5f; });
     EXPECT_LE(onsets.size(), static_cast<std::size_t>(dur * kSynthSampleRate) + 1);
 }
+
+// A burst on soft ground stopped while it still sounded, a click, and up to a
+// fifth of its energy was too low to hear.
+TEST(Phisem, ABurstEndsInSilenceAndHoldsNothingBelowHearing)
+{
+    PhisemStrike s;  // as the material bank's cloth
+    s.centreHz = 900.0f;
+    s.qual = 1.0f;
+    s.eventRateHz = 500.0f;
+    s.durSec = 0.08f;
+    s.energyDecay = 30.0f;
+    for (unsigned seed = 1; seed <= 10; ++seed)
+    {
+        std::mt19937 rng(seed);
+        std::uniform_real_distribution<float> dist(1e-6f, 1.0f);
+        std::vector<std::int16_t> pcm;
+        synthesizePhisem(s, pcm, [&] { return dist(rng); });
+        const int peak = peakAbs(pcm, 0, pcm.size());
+        ASSERT_GT(peak, 0);
+        EXPECT_LT(peakAbs(pcm, pcm.size() - 48, pcm.size()), peak / 100) << "cut off, seed " << seed;
+
+        double energy = 0.0;
+        for (const std::int16_t v : pcm) energy += static_cast<double>(v) * v;
+        double low = 0.0;  // of the burst with silence up to a second, so 1 Hz a bin
+        for (int hz = 0; hz < 20; ++hz)
+        {
+            double re = 0.0;
+            double im = 0.0;
+            for (std::size_t i = 0; i < pcm.size(); ++i)
+            {
+                const double angle = 6.283185307179586 * hz * static_cast<double>(i) / kSynthSampleRate;
+                re += pcm[i] * std::cos(angle);
+                im += pcm[i] * std::sin(angle);
+            }
+            low += (hz == 0 ? 1.0 : 2.0) * (re * re + im * im) / kSynthSampleRate;
+        }
+        EXPECT_LT(low, 0.02 * energy) << "rumble below 20 Hz, seed " << seed;
+    }
+}
+
+TEST(ModalSynth, AStrikeStillRingingAtItsEndFades)
+{
+    ModalStrike s;
+    s.modes = {{800.0f, 5.0f, 1.0f}};
+    s.durSec = 0.2f;
+    std::vector<std::int16_t> pcm;
+    ASSERT_GT(synthesizeModal(s, pcm), 0u);
+    EXPECT_LT(peakAbs(pcm, pcm.size() - 48, pcm.size()), peakAbs(pcm, 0, pcm.size()) / 100);
+}

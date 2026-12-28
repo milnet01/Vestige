@@ -14,6 +14,7 @@ namespace Vestige::Procedural
 namespace
 {
 constexpr float kPi = 3.14159265358979323846f;
+constexpr float kLowestHz = 40.0f;  ///< Nothing a burst holds below this is heard as part of it.
 }
 
 std::vector<int> phisemGrainOnsets(float eventRateHz, float durSec, int sampleRate,
@@ -97,6 +98,21 @@ std::size_t synthesizePhisem(const PhisemStrike& strike, std::vector<std::int16_
         y1 = y;
     }
 
+    // Every grain pushes the same way, so together they press the speaker cone
+    // to one side: a slow thump below hearing that only uses up its travel.
+    // One-pole high-pass.
+    const float keep = std::exp(-2.0f * kPi * kLowestHz / sr);
+    float in1 = 0.0f;
+    float out1 = 0.0f;
+    for (float& v : buf)
+    {
+        const float y = v - in1 + keep * out1;
+        in1 = v;
+        out1 = y;
+        v = y;
+    }
+
+    fadeOutEnd(buf);
     normalizeToInt16(buf, strike.energyGain, out);
     return onsets.size();
 }

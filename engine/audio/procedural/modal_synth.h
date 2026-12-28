@@ -56,6 +56,10 @@ struct ModalStrike
 std::size_t normalizeToInt16(const std::vector<float>& buf, float energyGain,
                              std::vector<std::int16_t>& out);
 
+/// @brief Fades the last quarter of a strike to silence. A strike still ringing
+///        at the end of its time would otherwise stop with a click.
+void fadeOutEnd(std::vector<float>& buf);
+
 /// @brief Synthesises a struck-solid impulse response into 16-bit mono PCM at
 ///        kSynthSampleRate. Clears and fills @a out.
 /// @return The number of samples written (0 if no modes / zero duration).
