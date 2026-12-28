@@ -838,6 +838,7 @@ unsigned int AudioEngine::claimFreeSource(bool forStrike)
     // filter and reverb send on the source; only it sets them again.
     alSourcef(source, AL_PITCH, 1.0f);
     alSourcei(source, AL_DISTANCE_MODEL, static_cast<ALint>(alDistanceModelFor(m_distanceModel)));
+    alSourcei(source, AL_SOURCE_SPATIALIZE_SOFT, AL_AUTO_SOFT);  // see spatializeBuffer
     if (m_lowPassFilter != 0)
     {
         alSourcei(source, AL_DIRECT_FILTER, AL_FILTER_NULL);
@@ -1090,11 +1091,22 @@ bool holdsAmbisonicBuffer(ALuint source)
     return channels == 4;
 }
 
+/// Makes a positioned source's buffer play from its position. Left to itself
+/// OpenAL places only mono buffers: a stereo or surround one plays at full
+/// volume wherever its source is. An ambisonic soundfield surrounds the
+/// listener by nature and stays as it is.
+void spatializeBuffer(ALuint source)
+{
+    alSourcei(source, AL_SOURCE_SPATIALIZE_SOFT,
+              holdsAmbisonicBuffer(source) ? AL_AUTO_SOFT : AL_TRUE);
+}
+
 /// 3D_E-S0099 — a non-positional playback. An ambisonic soundfield is
 /// world-locked (not listener-relative, no distance falloff) so it turns
 /// as the listener turns; anything else is pinned to the listener.
 void applyNonSpatialMode(ALuint source)
 {
+    alSourcei(source, AL_SOURCE_SPATIALIZE_SOFT, AL_AUTO_SOFT);  // stereo keeps its two sides
     if (holdsAmbisonicBuffer(source))
     {
         alSourcei(source, AL_SOURCE_RELATIVE, AL_FALSE);
@@ -1143,6 +1155,7 @@ void placeInWorld(ALuint source, const glm::vec3& position, const glm::vec3& vel
     alSourcef(source, AL_MAX_DISTANCE,       params.maxDistance);
     alSourcef(source, AL_ROLLOFF_FACTOR,     params.rolloffFactor);
     alSourcei(source, AL_SOURCE_RELATIVE, AL_FALSE);
+    spatializeBuffer(source);
 }
 
 /// Added to a strike's number to seed its random variation; any fixed value
@@ -1952,6 +1965,7 @@ void AudioEngine::applySourceState(unsigned int source,
     if (state.spatial)
     {
         alSourcei(source, AL_SOURCE_RELATIVE, AL_FALSE);
+        spatializeBuffer(source);
     }
     else
     {

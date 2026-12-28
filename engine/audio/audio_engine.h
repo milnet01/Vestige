@@ -1407,7 +1407,7 @@ private:
 
     /// @brief Marks the first free pooled source in use and clears what
     ///        `applySourceState` may have left on it: pitch, the low-pass
-    ///        filter and the reverb send.
+    ///        filter, the reverb send and whether its buffer is spatialised.
     /// @return The source, or 0 when every source is in use.
     unsigned int claimFreeSource(bool forStrike);
 

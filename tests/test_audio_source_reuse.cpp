@@ -17,6 +17,7 @@
 
 #include <gtest/gtest.h>
 #include <AL/al.h>
+#include <AL/alext.h>
 
 #include <filesystem>
 
@@ -54,6 +55,44 @@ TEST(AudioSourceReuse, ReusedSourceStartsAtNormalPitch_0874)
     EXPECT_FLOAT_EQ(pitch, 1.0f) << "the new sound kept the old sound's pitch";
 
     engine.stopSound(second);
+    std::filesystem::remove(wav);
+}
+
+// OpenAL places a stereo buffer in the world only when the source asks for it;
+// otherwise it plays at full volume wherever the source is.
+TEST(AudioSourceReuse, AStereoClipIsSpatializedOnlyWhilePositioned)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const auto wav = TestAudio::writeTestWav("vestige_stereo_place.wav", 0.5f, 2);
+    const auto mode = [](unsigned int source)
+    {
+        ALint value = -1;
+        alGetSourcei(source, AL_SOURCE_SPATIALIZE_SOFT, &value);
+        return value;
+    };
+
+    const unsigned int placed =
+        engine.playSound(wav.string(), glm::vec3(20.0f, 0.0f, 0.0f), 1.0f, /*loop=*/true);
+    ASSERT_NE(placed, 0u);
+    EXPECT_EQ(mode(placed), AL_TRUE) << "the stereo clip ignores its position";
+
+    AudioSourceAlState state;
+    state.spatial = false;
+    engine.applySourceState(placed, state);
+    EXPECT_EQ(mode(placed), AL_AUTO_SOFT) << "a component made 2D is still placed";
+    state.spatial = true;
+    engine.applySourceState(placed, state);
+    EXPECT_EQ(mode(placed), AL_TRUE) << "a component's stereo clip ignores its position";
+    engine.stopSound(placed);
+
+    const unsigned int reused = engine.acquireSource(SoundPriority::Normal);
+    ASSERT_EQ(reused, placed);
+    EXPECT_EQ(mode(reused), AL_AUTO_SOFT) << "music would inherit the old sound's placing";
+    engine.releaseSource(reused);
     std::filesystem::remove(wav);
 }
 #endif
