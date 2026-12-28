@@ -343,3 +343,51 @@ TEST(FramebufferStatusTextTest, WritesTheStatusInHexadecimal)
     EXPECT_EQ(framebufferStatusText(GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT), "0x8CD6");
     EXPECT_EQ(framebufferStatusText(GL_FRAMEBUFFER_UNSUPPORTED), "0x8CDD");
 }
+
+// 3D_E-1642: OpenGL only allows a depth copy between equal formats. The scene
+// is drawn into a renderbuffer, multisampled or not, and copied to a texture.
+class FramebufferDepthCopyTest : public GLTestFixture
+{
+};
+
+TEST_F(FramebufferDepthCopyTest, SceneDepthCopiesToATextureOfTheSameFormat)
+{
+    FramebufferConfig config;
+    config.width = 16;
+    config.height = 16;
+    config.isDepthTexture = true;
+    config.hasColorAttachment = false;
+    Framebuffer sampled(config);
+    ASSERT_TRUE(sampled.isComplete());
+    GLint textureFormat = 0;
+    glGetTextureLevelParameteriv(sampled.getDepthTextureId(), 0, GL_TEXTURE_INTERNAL_FORMAT,
+                                 &textureFormat);
+
+    config.isDepthTexture = false;
+    config.hasColorAttachment = true;
+    for (const int samples : {1, 4})
+    {
+        config.samples = samples;
+        Framebuffer scene(config);
+        ASSERT_TRUE(scene.isComplete());
+        GLint renderbuffer = 0;
+        glGetNamedFramebufferAttachmentParameteriv(scene.getId(), GL_DEPTH_ATTACHMENT,
+                                                   GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+                                                   &renderbuffer);
+        GLint sceneFormat = 0;
+        glGetNamedRenderbufferParameteriv(static_cast<GLuint>(renderbuffer),
+                                          GL_RENDERBUFFER_INTERNAL_FORMAT, &sceneFormat);
+        EXPECT_EQ(sceneFormat, textureFormat) << samples << " sample(s)";
+
+        const float depth = 0.25f;
+        glClearNamedFramebufferfv(scene.getId(), GL_DEPTH, 0, &depth);
+        while (glGetError() != GL_NO_ERROR) {}
+        glBlitNamedFramebuffer(scene.getId(), sampled.getId(), 0, 0, 16, 16, 0, 0, 16, 16,
+                               GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        EXPECT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR)) << samples << " sample(s)";
+        float copied = 0.0f;
+        glGetTextureSubImage(sampled.getDepthTextureId(), 0, 8, 8, 0, 1, 1, 1,
+                             GL_DEPTH_COMPONENT, GL_FLOAT, sizeof(copied), &copied);
+        EXPECT_NEAR(copied, depth, 1e-6f) << samples << " sample(s)";
+    }
+}

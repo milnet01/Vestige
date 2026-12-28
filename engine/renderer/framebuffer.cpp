@@ -19,6 +19,11 @@ namespace
 const GLenum kDrawBuffers[Framebuffer::MAX_COLOR_ATTACHMENTS] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1,
                                 GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3};
 
+/// The format of every depth attachment, texture or renderbuffer: OpenGL only
+/// copies depth between equal formats. No stencil, as nothing drawn into a
+/// Framebuffer's own depth uses one.
+constexpr GLenum kDepthFormat = GL_DEPTH_COMPONENT24;
+
 /// The FramebufferConfig flag for each MRT slot, for error messages.
 const char* const kSlotFlagNames[Framebuffer::MAX_COLOR_ATTACHMENTS] = {"", "secondColorAttachment", "thirdColorAttachment",
                                        "fourthColorAttachment"};
@@ -329,7 +334,7 @@ void Framebuffer::create()
         {
             // Sampleable depth texture (for shadow maps, SSAO)
             glCreateTextures(GL_TEXTURE_2D, 1, &m_depthAttachment);
-            glTextureStorage2D(m_depthAttachment, 1, GL_DEPTH_COMPONENT24,
+            glTextureStorage2D(m_depthAttachment, 1, kDepthFormat,
                                m_config.width, m_config.height);
             glTextureParameteri(m_depthAttachment, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             glTextureParameteri(m_depthAttachment, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -345,9 +350,9 @@ void Framebuffer::create()
             // Multisampled depth renderbuffer
             glCreateRenderbuffers(1, &m_depthAttachment);
             glNamedRenderbufferStorageMultisample(m_depthAttachment, m_config.samples,
-                                                  GL_DEPTH24_STENCIL8,
+                                                  kDepthFormat,
                                                   m_config.width, m_config.height);
-            glNamedFramebufferRenderbuffer(m_fboId, GL_DEPTH_STENCIL_ATTACHMENT,
+            glNamedFramebufferRenderbuffer(m_fboId, GL_DEPTH_ATTACHMENT,
                                            GL_RENDERBUFFER, m_depthAttachment);
             m_isDepthRenderbuffer = true;
         }
@@ -355,9 +360,9 @@ void Framebuffer::create()
         {
             // Regular depth renderbuffer
             glCreateRenderbuffers(1, &m_depthAttachment);
-            glNamedRenderbufferStorage(m_depthAttachment, GL_DEPTH24_STENCIL8,
+            glNamedRenderbufferStorage(m_depthAttachment, kDepthFormat,
                                        m_config.width, m_config.height);
-            glNamedFramebufferRenderbuffer(m_fboId, GL_DEPTH_STENCIL_ATTACHMENT,
+            glNamedFramebufferRenderbuffer(m_fboId, GL_DEPTH_ATTACHMENT,
                                            GL_RENDERBUFFER, m_depthAttachment);
             m_isDepthRenderbuffer = true;
         }
