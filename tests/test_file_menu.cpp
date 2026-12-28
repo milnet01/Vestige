@@ -14,6 +14,7 @@
 #include "environment/terrain.h"
 #include "gl_test_fixture.h"
 #include "resource/resource_manager.h"
+#include "utils/atomic_write.h"
 
 #include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
@@ -24,6 +25,7 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "test_helpers.h"
@@ -358,6 +360,79 @@ TEST_F(AutoSaveGlTest, DroppingTheTerrainRemovesItsOldSideFiles_0851)
 
     EXPECT_EQ(countFilesWithPrefix(m_dir, "autosave.heightmap."), 0);
     EXPECT_EQ(countFilesWithPrefix(m_dir, "autosave.splatmap."), 0);
+}
+
+// 3D_E-1536: until the folder is flushed a power cut can bring the old scene
+// file back, so the terrain files it names stay until a save that is durable.
+TEST_F(AutoSaveGlTest, ASaveThatIsNotDurableKeepsTheOldTerrain_1536)
+{
+    Scene scene("World");
+    ResourceManager resources;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(TerrainConfig{}));
+    const fs::path path = m_dir / "world.scene";
+    const auto save = [&](const Terrain* ground)
+    {
+        const SceneSerializerResult result =
+            FileMenu::writeAutoSave(scene, path, resources, nullptr, ground, nullptr);
+        EXPECT_TRUE(result.success) << result.errorMessage;
+        return result.isDurable;
+    };
+    const auto failFolderFlush = [](int writesBefore)
+    {
+        AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::DirFsyncFailed,
+                                                      writesBefore);
+    };
+    ASSERT_TRUE(save(&terrain));
+
+    failFolderFlush(2);  // the heights and the splatmap are written first
+    EXPECT_FALSE(save(&terrain));
+    EXPECT_EQ(countFilesWithPrefix(m_dir, "world.heightmap."), 2);
+    EXPECT_EQ(countFilesWithPrefix(m_dir, "world.splatmap."), 2);
+    failFolderFlush(0);
+    EXPECT_FALSE(save(nullptr));
+    EXPECT_EQ(countFilesWithPrefix(m_dir, "world.heightmap."), 2) << "a scene without terrain";
+
+    EXPECT_TRUE(save(&terrain));
+    EXPECT_EQ(countFilesWithPrefix(m_dir, "world.heightmap."), 1);
+    EXPECT_EQ(countFilesWithPrefix(m_dir, "world.splatmap."), 1);
+}
+
+// 3D_E-1536: a drive that never confirms a flush must not fill up. The files of
+// the scene file just replaced stay, which a power cut could bring back.
+TEST_F(AutoSaveGlTest, SavesThatAreNeverDurableDoNotPileUp_1536)
+{
+    Scene scene("World");
+    ResourceManager resources;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(TerrainConfig{}));
+    const fs::path path = m_dir / "world.scene";
+    const auto filesNamed = [&]()
+    {
+        nlohmann::json j;
+        std::ifstream(path) >> j;
+        return std::pair{m_dir / j["terrain"]["heightmap_file"].get<std::string>(),
+                         m_dir / j["terrain"]["splatmap_file"].get<std::string>()};
+    };
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources, nullptr, &terrain).success);
+    for (int i = 0; i < 5; ++i)
+    {
+        const auto before = filesNamed();
+        AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::DirFsyncFailed, 2);
+        const SceneSerializerResult result =
+            SceneSerializer::saveScene(scene, path, resources, nullptr, &terrain);
+        ASSERT_TRUE(result.success);
+        ASSERT_FALSE(result.isDurable);
+
+        const auto now = filesNamed();
+        ASSERT_NE(now.first, before.first);
+        for (const fs::path& file : {before.first, before.second, now.first, now.second})
+        {
+            EXPECT_TRUE(fs::exists(file)) << file << " after save " << i;
+        }
+        EXPECT_EQ(countFilesWithPrefix(m_dir, "world.heightmap."), 2) << "after save " << i;
+        EXPECT_EQ(countFilesWithPrefix(m_dir, "world.splatmap."), 2) << "after save " << i;
+    }
 }
 
 TEST_F(AutoSaveGlTest, RemoveAutoSaveFilesTakesTheSideFilesToo_0851)

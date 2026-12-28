@@ -351,6 +351,7 @@ bool fsyncDirOf(const fs::path& anyFile)
 // test suite runs sequentially per ctest_discover_tests' default mode.
 static bool g_forceFailureArmed = false;
 static Status g_forceFailureStatus = Status::TempWriteFailed;
+static int g_writesBeforeForcedFailure = 0;
 #endif
 
 } // namespace
@@ -359,10 +360,11 @@ static Status g_forceFailureStatus = Status::TempWriteFailed;
 namespace TestHooks
 {
 
-void forceNextWriteFailure(Status status)
+void forceNextWriteFailure(Status status, int writesBefore)
 {
     g_forceFailureArmed  = true;
     g_forceFailureStatus = status;
+    g_writesBeforeForcedFailure = writesBefore;
 }
 
 void clearForcedFailure()
@@ -383,7 +385,11 @@ Status writeFile(const fs::path& givenPath, std::string_view contents)
     const fs::path targetPath = openable(givenPath);
     bool folderSynced = true;
 #ifdef VESTIGE_TEST_HOOKS
-    if (g_forceFailureArmed && g_forceFailureStatus == Status::DirFsyncFailed)
+    if (g_forceFailureArmed && g_writesBeforeForcedFailure > 0)
+    {
+        --g_writesBeforeForcedFailure;
+    }
+    else if (g_forceFailureArmed && g_forceFailureStatus == Status::DirFsyncFailed)
     {
         g_forceFailureArmed = false;
         folderSynced = false;

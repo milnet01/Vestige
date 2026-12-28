@@ -23,11 +23,13 @@
 #include <cctype>
 #include <chrono>
 #include <ctime>
+#include <exception>
 #include <fstream>
+#include <functional>
 #include <iomanip>
-#include <iterator>
 #include <optional>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -143,19 +145,46 @@ static std::string currentTimestamp()
     return ss.str();
 }
 
-/// @brief Gives a scene about to replace the file at @a path that file's
-///        creation time, when it has one.
-static void keepCreatedTime(json& sceneJson, const fs::path& path)
+/// @brief Reads the scene file that a save is about to replace.
+/// @param oldJson Receives it; stays null when there is none.
+/// @return False when there is a file and it cannot be read.
+static bool readOldScene(const fs::path& path, json& oldJson)
 {
-    if (!fs::exists(path))
+    return !fs::exists(path) || openAndParseSceneJson(path, oldJson).empty();
+}
+
+/// @brief Gives a scene about to replace @a oldJson that one's creation time,
+///        when it has one.
+static void keepCreatedTime(json& sceneJson, const json& oldJson)
+{
+    const auto meta = oldJson.find("vestige_scene");
+    if (meta == oldJson.end() || !meta->is_object())
     {
         return;
     }
-    const SceneMetadata existing = SceneSerializer::readMetadata(path);
-    if (!existing.created.empty())
+    const std::string created = stringOr(*meta, "created", "");
+    if (!created.empty())
     {
-        sceneJson["vestige_scene"]["created"] = existing.created;
+        sceneJson["vestige_scene"]["created"] = created;
     }
+}
+
+/// @brief The heightmap and splatmap of the scene @a sceneJson at @a path, as a
+///        load would look for them; none without terrain.
+static std::vector<fs::path> terrainFilesOf(const json& sceneJson, const fs::path& path)
+{
+    const auto terrain = sceneJson.find("terrain");
+    if (terrain == sceneJson.end() || !terrain->is_object())
+    {
+        return {};
+    }
+    const std::string stem = path.stem().string();
+    return {SceneSerializer::terrainSideFile(path.parent_path(),
+                                             stringOr(*terrain, "heightmap_file", ""),
+                                             stem + ".heightmap.r32"),
+            SceneSerializer::terrainSideFile(path.parent_path(),
+                                             stringOr(*terrain, "splatmap_file", ""),
+                                             stem + ".splatmap.splat")};
 }
 
 /// @brief Counts entities in a subtree (including the root).
@@ -286,6 +315,69 @@ static bool isEpochToken(const std::string& s)
     return allDigits(s.substr(0, dash)) && allDigits(s.substr(dash + 1));
 }
 
+static bool isAscii(const std::string& text)
+{
+    return std::all_of(text.begin(), text.end(),
+                       [](char c) { return static_cast<unsigned char>(c) < 0x80; });
+}
+
+/// @brief Takes out of @a files each one whose name is in the scene file @a scene.
+/// @return False when the file could not be read to its end and a name may be
+///         in the part that was not.
+static bool keepFilesNamedIn(const fs::path& scene, std::vector<fs::path>& files)
+{
+    // The quoted names, as a scene file holds them. Looking for those is much
+    // quicker than parsing every scene of the folder at each save.
+    // Another tool may write a letter outside ASCII as an escape. A scene with
+    // any escape may then name such a file, which counts as named.
+    constexpr std::string_view ESCAPE = "\\u";
+    std::vector<std::string> names;
+    std::size_t longest = 0;
+    for (const fs::path& file : files)
+    {
+        names.push_back(JsonDump::toText(json(file.filename().string()), -1));
+        longest = std::max(longest, names.back().size());
+    }
+
+    std::error_code ec;
+    const std::uintmax_t size = fs::file_size(scene, ec);
+    std::ifstream in(scene, std::ios::binary);
+    if (ec || size > MAX_SCENE_FILE_BYTES || !in.is_open())
+    {
+        return false;
+    }
+    constexpr std::size_t BLOCK_BYTES = 1024 * 1024;
+    // Each block follows the end of the one before, for a name cut in two.
+    std::vector<char> text(longest + BLOCK_BYTES);
+    std::size_t carried = 0;
+    std::uintmax_t total = 0;
+    while (!files.empty())
+    {
+        in.read(text.data() + carried, static_cast<std::streamsize>(BLOCK_BYTES));
+        const auto got = static_cast<std::size_t>(in.gcount());
+        total += got;
+        const auto end = text.begin() + static_cast<std::ptrdiff_t>(carried + got);
+        const bool hasEscape = !std::all_of(names.begin(), names.end(), isAscii)
+            && std::string_view(text.data(), carried + got).find(ESCAPE) != std::string_view::npos;
+        for (std::size_t i = files.size(); i-- > 0;)
+        {
+            const std::boyer_moore_horspool_searcher name(names[i].begin(), names[i].end());
+            if ((hasEscape && !isAscii(names[i])) || std::search(text.begin(), end, name) != end)
+            {
+                files.erase(files.begin() + static_cast<std::ptrdiff_t>(i));
+                names.erase(names.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+        if (got < BLOCK_BYTES)
+        {
+            return files.empty() || (in.eof() && !in.bad() && total == size);
+        }
+        carried = std::min(longest, carried + got);
+        std::copy(end - static_cast<std::ptrdiff_t>(carried), end, text.begin());
+    }
+    return true;
+}
+
 /// @brief Takes out of @a files, all inside @a dir, each one that a .scene
 ///        there other than `<stem>.scene` names. When one of those scenes
 ///        cannot be read, takes out all: any may still be needed.
@@ -303,24 +395,12 @@ static void keepFilesOfOtherScenes(const fs::path& dir, const std::string& stem,
         {
             continue;
         }
-        const std::uintmax_t size = fs::file_size(scene, entryError);
-        std::ifstream in(scene, std::ios::binary);
-        if (entryError || size > MAX_SCENE_FILE_BYTES || !in.is_open())
+        if (!keepFilesNamedIn(scene, files))
         {
             Logger::warning("Scene GC: could not read " + scene.string()
                             + ", which may name older terrain files; they stay");
             files.clear();
-            return;
         }
-        // The quoted name, as a scene file holds it. Looking for that is much
-        // quicker than parsing every scene of the folder at each save.
-        const std::string content{std::istreambuf_iterator<char>(in),
-                                  std::istreambuf_iterator<char>()};
-        files.erase(std::remove_if(files.begin(), files.end(), [&content](const fs::path& file)
-        {
-            const std::string quoted = JsonDump::toText(json(file.filename().string()), -1);
-            return content.find(quoted) != std::string::npos;
-        }), files.end());
     }
     if (ec)
     {
@@ -328,11 +408,10 @@ static void keepFilesOfOtherScenes(const fs::path& dir, const std::string& stem,
     }
 }
 
-/// @copydoc SceneSerializer::garbageCollectEpochFiles
-void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
-                                                const std::string& stem,
-                                                const fs::path& keepHeightmap,
-                                                const fs::path& keepSplatmap)
+/// @brief collectTerrainFiles(), which catches what this throws. Nothing is
+///        removed before every scene that may name a file has been read.
+static void removeStaleTerrainFiles(const fs::path& dir, const std::string& stem,
+                                    const std::vector<fs::path>& keep)
 {
     if (dir.empty() || !fs::exists(dir))
     {
@@ -352,7 +431,7 @@ void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
         if (!entry.is_regular_file()) continue;
 
         const fs::path& p = entry.path();
-        if (p == keepHeightmap || p == keepSplatmap) continue;
+        if (std::find(keep.begin(), keep.end(), p) != keep.end()) continue;
 
         const std::string name = p.filename().string();
 
@@ -400,6 +479,31 @@ void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
                             + p.string() + ": " + remEc.message());
         }
     }
+}
+
+/// @brief SceneSerializer::garbageCollectEpochFiles() for any number of files
+///        to @a keep.
+static void collectTerrainFiles(const fs::path& dir, const std::string& stem,
+                                const std::vector<fs::path>& keep)
+{
+    try
+    {
+        removeStaleTerrainFiles(dir, stem, keep);
+    }
+    catch (const std::exception& e)
+    {
+        // The scene is saved already: this must not make the save look failed.
+        Logger::warning(std::string("Scene GC: older terrain files stay: ") + e.what());
+    }
+}
+
+/// @copydoc SceneSerializer::garbageCollectEpochFiles
+void SceneSerializer::garbageCollectEpochFiles(const fs::path& dir,
+                                                const std::string& stem,
+                                                const fs::path& keepHeightmap,
+                                                const fs::path& keepSplatmap)
+{
+    collectTerrainFiles(dir, stem, {keepHeightmap, keepSplatmap});
 }
 
 // ---------------------------------------------------------------------------
@@ -539,7 +643,9 @@ SceneSerializerResult SceneSerializer::saveScene(
 
     // Build JSON
     json sceneJson = buildSceneJson(scene, resources);
-    keepCreatedTime(sceneJson, path);
+    json oldJson;
+    readOldScene(path, oldJson);
+    keepCreatedTime(sceneJson, oldJson);
 
     std::string content = JsonDump::toText(sceneJson, 4);
 
@@ -563,6 +669,7 @@ SceneSerializerResult SceneSerializer::saveScene(
     }
 
     result.success = true;
+    result.isDurable = status == AtomicWrite::Status::Ok;
     Logger::info("Saved scene '" + scene.getName() + "' to " + path.string()
                  + " (" + std::to_string(result.entityCount) + " entities)");
 
@@ -818,7 +925,11 @@ static SceneSerializerResult writeSceneFiles(json& sceneJson, const fs::path& pa
                                              SaveSplatmap&& saveSplatmap)
 {
     SceneSerializerResult result;
-    keepCreatedTime(sceneJson, path);
+    json oldJson;
+    const bool isOldKnown = readOldScene(path, oldJson);
+    keepCreatedTime(sceneJson, oldJson);
+    const std::vector<fs::path> oldTerrainFiles = terrainFilesOf(oldJson, path);
+    oldJson = nullptr;  // it can be large
 
     // Mint an epoch token for the terrain side files and name them in the
     // terrain block, which is their manifest.
@@ -870,15 +981,22 @@ static SceneSerializerResult writeSceneFiles(json& sceneJson, const fs::path& pa
         return result;
     }
 
-    // Post-commit cleanup. The scene.json is now durable and points at the
-    // new epoch; any other epoch-suffixed (or legacy unsuffixed) heightmap
-    // / splatmap files in the directory are stale and can go. Failures
-    // here are logged but never propagated — a leftover stale file is
-    // harmless.
-    if (hasTerrain)
+    // Post-commit cleanup. Once the folder is flushed too, which covers the
+    // side files beside the scene file, any other epoch-suffixed (or legacy
+    // unsuffixed) heightmap / splatmap files in the directory are stale and can
+    // go. Until then a power cut can bring the replaced scene file back, so the
+    // files that one names stay too. Older ones go even so: some drives never
+    // confirm a flush, and their files would pile up. Failures here are logged
+    // but never propagated — a leftover stale file is harmless.
+    result.isDurable = status == AtomicWrite::Status::Ok;
+    if (hasTerrain && (result.isDurable || isOldKnown))
     {
-        SceneSerializer::garbageCollectEpochFiles(path.parent_path(), path.stem().string(),
-                                                  heightmapPath, splatmapPath);
+        std::vector<fs::path> keep{heightmapPath, splatmapPath};
+        if (!result.isDurable)
+        {
+            keep.insert(keep.end(), oldTerrainFiles.begin(), oldTerrainFiles.end());
+        }
+        collectTerrainFiles(path.parent_path(), path.stem().string(), keep);
     }
 
     // Count entities for the result.
@@ -977,25 +1095,25 @@ static bool loadTerrainBlock(const json& terrainJson, const fs::path& path, Terr
                                   bool isOptional, auto load)
     {
         const auto saved = terrainJson.find(key);
-        if (saved != terrainJson.end() && !saved->is_string())
+        const bool isDamaged = saved != terrainJson.end() && !saved->is_string();
+        if (isDamaged)
         {
             ++warningCount;
             Logger::warning("Scene load: the terrain's " + std::string(key)
-                            + " is not a file name; that part of the terrain is lost");
-            return;
+                            + " is not a file name; trying " + fallbackName);
         }
         const std::string named = stringOr(terrainJson, key, "");
         const fs::path file = SceneSerializer::terrainSideFile(path.parent_path(), named,
                                                                fallbackName);
         std::error_code ec;
-        if (named.empty() && isOptional && !fs::exists(file, ec))
+        if (named.empty() && !isDamaged && isOptional && !fs::exists(file, ec))
         {
             return;
         }
         std::size_t replacedValues = 0;
         if (file.empty() || !load(file, replacedValues))
         {
-            ++warningCount;
+            warningCount += isDamaged ? 0 : 1;  // the damaged name is counted already
             Logger::warning("Scene load: the terrain's " + std::string(key) + " could not be read ("
                             + (named.empty() ? fallbackName : named) + ")");
         }

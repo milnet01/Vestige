@@ -31,6 +31,7 @@
 #include "systems/audio_system.h"
 #include "systems/terrain_system.h"
 #include "systems/ui_system.h"
+#include "utils/atomic_write.h"
 #include "utils/component_serializer_registry.h"
 #include "utils/entity_serializer.h"
 #include "utils/material_library.h"
@@ -61,6 +62,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -206,6 +208,114 @@ TEST(RecoveryOffer, NewOpenSaveAndQuitKeepTheFile_1456)
 
     // A later start still offers it.
     first.reset();
+    EXPECT_TRUE(Editing().menu.hasRecoveryOffer());
+}
+
+namespace
+{
+
+/// Writes when the scene in @a path says it was saved; an empty time takes it out.
+void setSavedTime(const fs::path& path, const std::string& time)
+{
+    json scene = json::parse(readText(path));
+    scene["vestige_scene"].erase("modified");
+    if (!time.empty())
+    {
+        scene["vestige_scene"]["modified"] = time;
+    }
+    writeText(path, scene.dump());
+}
+
+}  // namespace
+
+// 3D_E-1536: an autosave can outlive a save of the same scene. It is offered
+// unless that scene file holds the later work, and the dialog says which is older.
+TEST(RecoveryOffer, OnlyAnAutosaveOlderThanItsSceneIsNotOffered_1536)
+{
+    const std::string early = "2026-12-28T10:00:00Z";
+    const std::string late = "2026-12-28T10:00:01Z";
+    struct Case
+    {
+        std::string autoSave;
+        std::string saved;
+        bool isSceneNamed;
+        int autoSaveFileAge;  ///< Hours its file is older than the scene's.
+        bool isOffered;
+        std::string says;
+    };
+    const Case cases[] = {
+        {early, late, true, -1, false, ""},
+        {late, early, true, 1, true, "The auto-save is the newer one."},
+        {early, late, false, 0, true, "The auto-save is OLDER."},
+        {early, early, true, 1, true, "The auto-save is probably OLDER"},
+        {early, early, true, -1, true, "The saved scene is probably older"},
+        {early, early, true, 0, true, "Which is older cannot be told."},
+        {"", late, true, 1, true, "The auto-save is probably OLDER"},
+        {"yesterday", late, true, 1, true, "The auto-save is probably OLDER"},
+    };
+    for (const Case& c : cases)
+    {
+        SCOPED_TRACE("auto-saved '" + c.autoSave + "', saved '" + c.saved + "', named "
+                     + std::to_string(c.isSceneNamed) + ", age "
+                     + std::to_string(c.autoSaveFileAge));
+        const ScopedConfig config;
+        const fs::path garden = config.root / "garden.scene";
+        {
+            Editing before;
+            before.menu.saveSceneTo(&before.scene, before.selection, garden);  // now a recent one
+        }
+        fs::copy_file(garden, config.autoSave());
+        setSavedTime(garden, c.saved);
+        setSavedTime(config.autoSave(), c.autoSave);
+        const auto now = fs::file_time_type::clock::now();
+        fs::last_write_time(garden, now);
+        fs::last_write_time(config.autoSave(), now - std::chrono::hours(c.autoSaveFileAge));
+        if (c.isSceneNamed)
+        {
+            writeText(config.root / "vestige" / "autosave.path", garden.string());
+        }
+
+        Editing editing;
+        EXPECT_EQ(editing.menu.hasRecoveryOffer(), c.isOffered);
+        EXPECT_TRUE(fs::exists(config.autoSave())) << "looking at it does not delete it";
+        if (c.isOffered)
+        {
+            EXPECT_NE(editing.menu.getRecoveryText().find(c.says), std::string::npos)
+                << editing.menu.getRecoveryText();
+            EXPECT_NE(editing.menu.getRecoveryText().find("garden.scene"), std::string::npos);
+        }
+    }
+
+    const ScopedConfig config;
+    writeScene(config.autoSave(), "Pond");
+    writeText(config.root / "vestige" / "autosave.path", (config.root / "gone.scene").string());
+    EXPECT_TRUE(Editing().menu.hasRecoveryOffer()) << "the scene file is gone";
+}
+
+// 3D_E-1536: on a drive that never confirms a flush the autosave outlives the
+// session. Its work was saved, under a name it did not have then, so the next
+// start does not offer it as if the editor had crashed.
+TEST(RecoveryOffer, WorkSavedAfterTheAutosaveIsNotOffered_1536)
+{
+    const ScopedConfig config;
+    {
+        Editing editing;
+        editing.menu.performAutoSave(editing.scene);
+        while (editing.menu.isAutoSaving())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        setSavedTime(config.autoSave(), "2026-12-28T10:00:00Z");
+        AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::DirFsyncFailed);
+        editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "pond");
+        editing.menu.requestQuit();
+        ASSERT_TRUE(editing.menu.shouldQuit());
+    }
+    ASSERT_TRUE(fs::exists(config.autoSave()));
+    EXPECT_FALSE(Editing().menu.hasRecoveryOffer());
+
+    // A power cut brings back what was there before: no pond.scene.
+    fs::rename(config.root / "pond.scene", config.root / "lost");
     EXPECT_TRUE(Editing().menu.hasRecoveryOffer());
 }
 
@@ -1338,6 +1448,20 @@ TEST_P(FileDialogs, ReplaceAndRecoverShowInANarrowWindow_1795)
     }
 }
 
+TEST_P(FileDialogs, RecoverHasRoomToSayWhichIsOlder_1536)
+{
+    const fs::path other = config.root / "other.scene";
+    writeScene(other, "Other");
+    fs::copy_file(other, config.autoSave());
+    fs::last_write_time(config.autoSave(), fs::last_write_time(other) - std::chrono::hours(1));
+    writeText(config.root / "vestige" / "autosave.path", other.string());
+    Editing editing;
+    ASSERT_NE(editing.menu.getRecoveryText().find("OLDER"), std::string::npos);
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+    driver.expectButtonsShown("Recover Auto-Save", {"Recover", "Discard"});
+}
+
 TEST_P(FileDialogs, ButtonsOfAnUntitledScene_1795)
 {
     Editing editing;
@@ -1840,6 +1964,105 @@ TEST(DiscardedWork, AnUnreadableCopyIsSetAsideOnce)
     EXPECT_EQ(readText(folder / "autosave-discarded.failed" / "autosave-discarded.scene"),
               "no scene");
     EXPECT_FALSE(editing.menu.hasDiscardedWork());
+}
+
+// 3D_E-1536: a power cut can undo a save whose folder was not flushed. The
+// autosave and the copy the work came from stay until a save that is durable.
+TEST(DiscardedWork, StaysWithTheAutosaveUntilASaveIsDurable_1536)
+{
+    const ScopedConfig config;
+    discardGarden(config, "Pond");
+    Editing editing;
+    editing.menu.openDiscardedWork(&editing.scene, editing.selection);
+    const auto autoSave = [&]()
+    {
+        editing.menu.performAutoSave(editing.scene);
+        while (editing.menu.isAutoSaving())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ASSERT_TRUE(fs::exists(config.autoSave()));
+    };
+    const auto failFolderFlush = []()
+    {
+        AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::DirFsyncFailed);
+    };
+    autoSave();
+
+    failFolderFlush();
+    editing.menu.saveSceneTo(&editing.scene, editing.selection, config.root / "pond");
+    EXPECT_FALSE(editing.menu.isDirty()) << "it is saved";
+    EXPECT_TRUE(fs::exists(config.autoSave()));
+    EXPECT_TRUE(isKept(config, "Pond"));
+    editing.menu.requestQuit();
+    EXPECT_TRUE(editing.menu.shouldQuit());
+    EXPECT_TRUE(fs::exists(config.autoSave())) << "Quit removed it";
+
+    editing.menu.saveScene(&editing.scene);
+    EXPECT_FALSE(fs::exists(config.autoSave()));
+    EXPECT_FALSE(isKept(config, "Pond"));
+
+    // A discarded copy that is not durable replaces nothing either.
+    for (const char* added : {"Bench", "Gate"})
+    {
+        editing.scene.createEntity(added);
+        editing.menu.markDirty();
+        autoSave();
+        if (added == std::string("Gate"))
+        {
+            failFolderFlush();
+        }
+        editing.menu.newScene(&editing.scene, editing.selection);
+        ASSERT_EQ(editing.scene.findEntity(added), nullptr);
+    }
+    EXPECT_TRUE(isKept(config, "Bench"));
+    EXPECT_TRUE(isKept(config, "Gate"));
+    EXPECT_TRUE(fs::exists(config.autoSave()));
+}
+
+// 3D_E-1536: on a drive that never confirms a flush, the new copy and the one
+// before it stay, and no more.
+TEST(DiscardedWork, CopiesThatAreNeverDurableDoNotPileUp_1536)
+{
+    const ScopedConfig config;
+    Editing editing;
+    for (int i = 0; i < 5; ++i)
+    {
+        editing.scene.createEntity("Work" + std::to_string(i));
+        editing.menu.markDirty();
+        AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::DirFsyncFailed);
+        editing.menu.newScene(&editing.scene, editing.selection);
+        ASSERT_EQ(editing.scene.findEntity("Work" + std::to_string(i)), nullptr);
+        EXPECT_TRUE(isKept(config, "Work" + std::to_string(i)));
+        if (i > 0)
+        {
+            EXPECT_TRUE(isKept(config, "Work" + std::to_string(i - 1)));
+            EXPECT_EQ(keptCopies(config).size(), 2u) << "after " << i;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));  // two file times apart
+    }
+}
+
+// 3D_E-1536: a discarded copy that is not durable keeps the autosave, but not
+// when the scene to open fails to open: the copy goes, and the work is still here.
+TEST(DiscardedWork, AFailedOpenLeavesNoAutosaveAfterQuit_1536)
+{
+    const ScopedConfig config;
+    writeText(config.root / "broken.scene", "no scene");
+    Editing editing;
+    editing.scene.createEntity("Pond");
+    editing.menu.markDirty();
+    AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::DirFsyncFailed);
+    editing.menu.openSceneFile(&editing.scene, editing.selection, config.root / "broken.scene");
+    ASSERT_NE(editing.scene.findEntity("Pond"), nullptr);
+    ASSERT_TRUE(keptCopies(config).empty());
+
+    writeText(config.autoSave(), OFFERED);  // the next autosave
+    editing.menu.requestQuit();
+    editing.menu.discardUnsavedChanges(&editing.scene, editing.selection);
+    ASSERT_TRUE(editing.menu.shouldQuit());
+    EXPECT_TRUE(isKept(config, "Pond"));
+    EXPECT_FALSE(fs::exists(config.autoSave()));
 }
 
 // Create over unsaved work gives it up too, after its own warning.

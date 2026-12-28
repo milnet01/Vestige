@@ -101,7 +101,8 @@ namespace TestHooks
 ///        without touching the filesystem, or, for `DirFsyncFailed`, after
 ///        writing the file as that status says. The flag self-clears after
 ///        firing once. Subsequent writes behave normally.
-void forceNextWriteFailure(Status status);
+/// @param writesBefore How many writes still behave normally before that one.
+void forceNextWriteFailure(Status status, int writesBefore = 0);
 
 /// @brief Resets any pending forced failure. Call from test TearDown
 ///        to avoid leaking state between tests.

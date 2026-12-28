@@ -25,6 +25,7 @@
 #include <exception>
 #include <fstream>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -51,6 +52,16 @@ namespace
 /// "autosave-1-discarded-2.scene".
 constexpr const char* DISCARDED_MARK = "-discarded";
 
+/// True for a time as scene files hold it, such as 2026-12-28T19:27:48Z. Two of
+/// them compare as text.
+bool isTimestamp(const std::string& text)
+{
+    constexpr std::string_view FORM = "0000-00-00T00:00:00Z";
+    return text.size() == FORM.size()
+        && std::equal(text.begin(), text.end(), FORM.begin(), [](char c, char form)
+                      { return form == '0' ? c >= '0' && c <= '9' : c == form; });
+}
+
 }  // namespace
 
 FileMenu::FileMenu()
@@ -73,7 +84,7 @@ FileMenu::FileMenu()
     std::error_code ec;
     if (!getAutoSavePath().empty() && fs::exists(getAutoSavePath(), ec))
     {
-        m_recoveryUnanswered = true;
+        m_recoveryUnanswered = isAutoSaveToOffer();
     }
 }
 
@@ -693,8 +704,7 @@ void FileMenu::saveScene(Scene* scene)
     {
         scene->setSourcePath(m_currentScenePath.string());
         markClean();
-        deleteAutoSave();
-        removeDiscardedCopy(std::exchange(m_openedCopy, {}));  // its work is saved now
+        dropCopiesOfSavedWork(result);
         m_recentFiles.addPath(m_currentScenePath);
         updateWindowTitle(scene->getName());
     }
@@ -876,8 +886,7 @@ void FileMenu::saveSceneTo(Scene* scene, Selection& selection, fs::path selected
     {
         scene->setSourcePath(m_currentScenePath.string());
         markClean();
-        deleteAutoSave();
-        removeDiscardedCopy(std::exchange(m_openedCopy, {}));  // its work is saved now
+        dropCopiesOfSavedWork(result);
         m_recentFiles.addPath(selectedPath);
         updateWindowTitle(scene->getName());
 
@@ -1006,7 +1015,7 @@ SceneSerializerResult FileMenu::writeAutoSaveSnapshot(SceneSerializer::Snapshot&
 
     // Without terrain that sweeps nothing; clear any side files left by an
     // earlier autosave that had terrain.
-    if (result.success && !SceneSerializer::hasTerrain(snapshot))
+    if (result.success && result.isDurable && !SceneSerializer::hasTerrain(snapshot))
     {
         SceneSerializer::garbageCollectEpochFiles(
             autoSavePath.parent_path(), autoSavePath.stem().string(), {}, {});
@@ -1154,8 +1163,11 @@ void FileMenu::writeAutoSaveFiles(SceneSerializer::Snapshot& snapshot,
 
     Logger::info("Auto-saved to " + autoSavePath.string());
 
-    // Save the original scene path alongside the autosave so recovery
-    // can restore it.
+    writeScenePathOf(autoSavePath, scenePath);
+}
+
+void FileMenu::writeScenePathOf(const fs::path& autoSavePath, const fs::path& scenePath)
+{
     fs::path pathFile = autoSavePath;
     pathFile.replace_extension(".path");
     const AtomicWrite::Status ps = AtomicWrite::writeFile(pathFile, scenePath.string());
@@ -1180,13 +1192,38 @@ void FileMenu::waitForAutoSave()
     }
 }
 
+void FileMenu::dropCopiesOfSavedWork(const SceneSerializerResult& saved)
+{
+    const bool wasAtRisk = std::exchange(m_savedWorkAtRisk, !saved.isDurable);
+    if (!saved.isDurable && !wasAtRisk)
+    {
+        nameSceneOfAutoSave();
+    }
+    if (saved.isDurable)
+    {
+        deleteAutoSave();
+        removeDiscardedCopy(std::exchange(m_openedCopy, {}));
+    }
+}
+
+void FileMenu::nameSceneOfAutoSave()
+{
+    waitForAutoSave();
+    std::error_code ec;
+    if (!getAutoSavePath().empty() && !m_recoveryUnanswered && !m_autoSaveHeld
+        && fs::exists(getAutoSavePath(), ec))
+    {
+        writeScenePathOf(getAutoSavePath(), m_currentScenePath);
+    }
+}
+
 void FileMenu::deleteAutoSave()
 {
     waitForAutoSave();  // or it would write the file again after the delete
     const fs::path autoSavePath = getAutoSavePath();
     // Every delete goes through here: a file still on offer is kept, and so is
-    // one that could not be copied.
-    if (autoSavePath.empty() || m_recoveryUnanswered || m_autoSaveHeld)
+    // one that could not be copied, or that a power cut could make the only one.
+    if (autoSavePath.empty() || m_recoveryUnanswered || m_autoSaveHeld || m_savedWorkAtRisk)
     {
         return;
     }
@@ -1256,7 +1293,8 @@ bool FileMenu::hasDiscardedWork() const
     return findDiscardedCopy().has_value();
 }
 
-fs::path FileMenu::writeDiscardedCopy(const Scene& scene, std::string& problem) const
+fs::path FileMenu::writeDiscardedCopy(const Scene& scene, std::string& problem,
+                                      bool& isDurable) const
 {
     const fs::path& autoSavePath = getAutoSavePath();
     if (autoSavePath.empty())
@@ -1288,6 +1326,7 @@ fs::path FileMenu::writeDiscardedCopy(const Scene& scene, std::string& problem) 
         const SceneSerializerResult saved = writeAutoSaveSnapshot(*snapshot, path);
         if (saved.success)
         {
+            isDurable = saved.isDurable;
             return path;
         }
         problem = saved.errorMessage;
@@ -1304,9 +1343,10 @@ fs::path FileMenu::writeDiscardedCopy(const Scene& scene, std::string& problem) 
 void FileMenu::giveUpWork(const Scene* scene, std::function<bool()> replace)
 {
     fs::path kept;
+    bool isKeptDurable = false;
     if (scene && isDirty())
     {
-        kept = writeDiscardedCopy(*scene, m_unkeptReason);
+        kept = writeDiscardedCopy(*scene, m_unkeptReason, isKeptDurable);
         if (kept.empty())
         {
             Logger::warning("The unsaved work could not be kept as a copy: " + m_unkeptReason);
@@ -1316,11 +1356,18 @@ void FileMenu::giveUpWork(const Scene* scene, std::function<bool()> replace)
         }
     }
 
+    const bool wasAtRisk = m_savedWorkAtRisk;
+    if (!kept.empty() && !isKeptDurable)
+    {
+        m_savedWorkAtRisk = true;  // before replace(), which deletes the autosave
+    }
+
     const DiscardedCopy givenUp = std::exchange(m_openedCopy, {});
     const bool isReplaced = replace();
     if (!isReplaced)
     {
         m_openedCopy = givenUp;
+        m_savedWorkAtRisk = wasAtRisk;
     }
     if (kept.empty())
     {
@@ -1331,21 +1378,28 @@ void FileMenu::giveUpWork(const Scene* scene, std::function<bool()> replace)
         removeAutoSaveFiles(kept);
         return;
     }
+    Logger::info("Kept the discarded work as " + kept.string());
     // The new copy takes the place of the older ones: this editor's own, and
-    // the one that the work given up began as.
-    if (givenUp.path != m_openedCopy.path)
+    // the one that the work given up began as. While a power cut could still
+    // undo the new copy, that one and the newest of this editor's own stay.
+    if (isKeptDurable && givenUp.path != m_openedCopy.path)
     {
         removeDiscardedCopy(givenUp);
     }
-    for (const DiscardedCopy& older : listDiscardedCopies())
+    bool isFallbackKept = isKeptDurable;
+    for (const DiscardedCopy& older : listDiscardedCopies())  // newest first
     {
-        if (slotOf(older) == getAutoSavePath() && older.path != kept
-            && older.path != m_openedCopy.path)
+        if (slotOf(older) != getAutoSavePath() || older.path == kept
+            || older.path == m_openedCopy.path)
+        {
+            continue;
+        }
+        if (isFallbackKept)
         {
             removeDiscardedCopy(older);
         }
+        isFallbackKept = true;
     }
-    Logger::info("Kept the discarded work as " + kept.string());
 }
 
 void FileMenu::removeDiscardedCopy(const DiscardedCopy& copy)
@@ -1662,6 +1716,101 @@ void FileMenu::drawLoadProblemModal()
     }
 }
 
+fs::path FileMenu::readScenePathOf(const fs::path& autoSavePath)
+{
+    fs::path pathFile = autoSavePath;
+    pathFile.replace_extension(".path");
+    std::ifstream pathIn(pathFile);
+    std::string scenePath;
+    std::getline(pathIn, scenePath);
+    try
+    {
+        return scenePath;
+    }
+    catch (const std::exception& e)
+    {
+        // Windows refuses a path that is not UTF-8. Version 0.1.77 and
+        // earlier wrote an accented one in the computer's code page.
+        Logger::warning(std::string("Recovery: the scene's own path could not be read: ")
+                        + e.what());
+        return {};
+    }
+}
+
+fs::path FileMenu::findRecentScene(const std::string& name) const
+{
+    std::error_code ec;
+    for (const fs::path& recentPath : m_recentFiles.getPaths())
+    {
+        if (recentPath.stem().string() == name && fs::exists(recentPath, ec))
+        {
+            return recentPath;
+        }
+    }
+    return {};
+}
+
+bool FileMenu::isAutoSaveToOffer()
+{
+    // The times are those written inside the two files, by one clock. A file's
+    // own time can be coarse, and copying or checking a file out changes it.
+    const SceneMetadata autoSave = SceneSerializer::readMetadata(getAutoSavePath());
+    const auto shown = [](const SceneMetadata& meta)
+    { return meta.modified.empty() ? std::string("unknown time") : meta.modified; };
+    m_recoveryText = "Auto-saved: " + shown(autoSave);
+
+    fs::path scenePath = readScenePathOf(getAutoSavePath());
+    const bool isSceneKnown = !scenePath.empty();
+    if (!isSceneKnown)
+    {
+        scenePath = findRecentScene(autoSave.name);  // where Recover would save to
+    }
+    std::error_code ec;
+    if (scenePath.empty() || !fs::is_regular_file(scenePath, ec))
+    {
+        return true;
+    }
+
+    const SceneMetadata saved = SceneSerializer::readMetadata(scenePath);
+    const std::string file = scenePath.filename().string();
+    m_recoveryText += "\nSaved scene: " + file + ", " + shown(saved);
+    if (isTimestamp(autoSave.modified) && isTimestamp(saved.modified)
+        && autoSave.modified != saved.modified)
+    {
+        if (autoSave.modified > saved.modified)
+        {
+            m_recoveryText += "\nThe auto-save is the newer one.";
+            return true;
+        }
+        if (isSceneKnown)
+        {
+            Logger::info("The auto-save is not offered: " + scenePath.string()
+                         + " was saved after it");
+            return false;
+        }
+        m_recoveryText += "\nThe auto-save is OLDER.";
+    }
+    else
+    {
+        std::error_code autoSaveError;
+        std::error_code savedError;
+        const auto autoSaveTime = fs::last_write_time(getAutoSavePath(), autoSaveError);
+        const auto savedTime = fs::last_write_time(scenePath, savedError);
+        if (autoSaveError || savedError || autoSaveTime == savedTime)
+        {
+            m_recoveryText += "\nWhich is older cannot be told.";
+        }
+        else
+        {
+            m_recoveryText += autoSaveTime < savedTime ? "\nThe auto-save is probably OLDER"
+                                                       : "\nThe saved scene is probably older";
+            m_recoveryText += ", by the files' own times.";
+        }
+    }
+    m_recoveryText += " Saving after Recover replaces " + file + ".";
+    return true;
+}
+
 void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
 {
     // Opened whenever it is unanswered and no other popup is up, so another
@@ -1669,10 +1818,6 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
     if (m_recoveryUnanswered && scene && m_resources
         && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
     {
-        // Read the autosave's timestamp once, as the dialog opens, not on
-        // every frame it stays up (3D_E-0856).
-        SceneMetadata meta = SceneSerializer::readMetadata(getAutoSavePath());
-        m_recoveryTimeText = meta.modified.empty() ? "unknown time" : meta.modified;
         ImGui::OpenPopup("Recover Auto-Save");
     }
 
@@ -1684,7 +1829,7 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
                                 | ImGuiWindowFlags_NoMove))
     {
         ImGui::Text("An auto-save recovery file was found.");
-        ImGui::Text("Last modified: %s", m_recoveryTimeText.c_str());
+        ImGui::TextWrapped("%s", m_recoveryText.c_str());
         ImGui::Spacing();
         ImGui::TextWrapped("This may indicate that the application crashed or was "
                            "terminated unexpectedly. Would you like to recover?");
@@ -1713,6 +1858,7 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
 void FileMenu::discardAutoSave()
 {
     m_recoveryUnanswered = false;
+    m_savedWorkAtRisk = false;  // the file is not from this session
     deleteAutoSave();
     Logger::info("Discarded auto-save recovery file");
 }
@@ -1724,6 +1870,7 @@ void FileMenu::recoverAutoSave(Scene* scene, Selection& selection)
         return;
     }
     m_recoveryUnanswered = false;
+    m_savedWorkAtRisk = false;  // the file is not from this session
     const fs::path autoSavePath = getAutoSavePath();
     waitForAutoSave();  // nothing may write the file while it is read or moved
 
@@ -1760,42 +1907,10 @@ void FileMenu::recoverAutoSave(Scene* scene, Selection& selection)
     {
         applyMusicSceneSettings(*m_musicPlayer, music);
     }
-    // Restore the original scene path from sidecar file
-    m_currentScenePath.clear();
-    fs::path pathFile = autoSavePath;
-    pathFile.replace_extension(".path");
-    if (fs::exists(pathFile))
-    {
-        std::ifstream pathIn(pathFile);
-        std::string originalPath;
-        if (std::getline(pathIn, originalPath) && !originalPath.empty())
-        {
-            try
-            {
-                m_currentScenePath = originalPath;
-            }
-            catch (const std::exception& e)
-            {
-                // Windows refuses a path that is not UTF-8. Version 0.1.77 and
-                // earlier wrote an accented one in the computer's code page.
-                Logger::warning(std::string("Recovery: the scene's own path could not be read: ")
-                                + e.what());
-            }
-        }
-    }
-
-    // Fallback: match scene name against recent files
+    m_currentScenePath = readScenePathOf(autoSavePath);
     if (m_currentScenePath.empty())
     {
-        std::string sceneName = scene->getName();
-        for (const auto& recentPath : m_recentFiles.getPaths())
-        {
-            if (recentPath.stem().string() == sceneName && fs::exists(recentPath))
-            {
-                m_currentScenePath = recentPath;
-                break;
-            }
-        }
+        m_currentScenePath = findRecentScene(scene->getName());
     }
     // Not the autosave's path, which the load recorded (3D_E-1461).
     scene->setSourcePath(m_currentScenePath.string());

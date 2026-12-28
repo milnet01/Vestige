@@ -445,6 +445,81 @@ TEST_F(SceneEnvelopeAtomicityTest, GcKeepsWhatACopiedSceneNames_1533)
     EXPECT_TRUE(exists("world.heightmap.3-0.r32"));
 }
 
+// 3D_E-1533: the name counts wherever it is in the file, also across two of the
+// blocks the file is read in.
+TEST_F(SceneEnvelopeAtomicityTest, GcFindsANameAnywhereInALargeScene_1533)
+{
+    const std::string quoted = "\"world.heightmap.1-0.r32\"";
+    constexpr std::size_t MIB = 1024 * 1024;
+    for (const std::size_t at : {std::size_t{0}, MIB - 1, MIB - 10, MIB - quoted.size(), MIB,
+                                 3 * MIB - quoted.size() + 1, 3 * MIB + 7})
+    {
+        touch("world.heightmap.1-0.r32");
+        touch("world.splatmap.1-0.splat");
+        touch("world copy.scene", std::string(at, ' ') + quoted + "      ");
+
+        SceneSerializer::garbageCollectEpochFiles(m_dir, "world", {}, {});
+
+        EXPECT_TRUE(exists("world.heightmap.1-0.r32")) << "named at byte " << at;
+        EXPECT_FALSE(exists("world.splatmap.1-0.splat"));
+    }
+}
+
+// 3D_E-1533: another tool may write a letter outside ASCII as an escape. The
+// name is then not found as the engine writes it, so its files stay.
+TEST_F(SceneEnvelopeAtomicityTest, GcKeepsANameWrittenWithAnEscape_1533)
+{
+    const std::string stem = "w\xc3\xb6rld";
+    const fs::path heights = m_dir / fs::u8path(stem + ".heightmap.1-0.r32");
+    std::ofstream(heights) << "x";
+    touch("world.heightmap.1-0.r32");
+    nlohmann::json j;
+    j["terrain"]["heightmap_file"] = stem + ".heightmap.1-0.r32";
+    const std::string escaped = j.dump(-1, ' ', /*ensure_ascii=*/true);
+    ASSERT_EQ(escaped.find(stem), std::string::npos);
+    touch("copy.scene", escaped);
+
+    SceneSerializer::garbageCollectEpochFiles(m_dir, stem, {}, {});
+    EXPECT_TRUE(fs::exists(heights));
+    SceneSerializer::garbageCollectEpochFiles(m_dir, "world", {}, {});
+    EXPECT_FALSE(exists("world.heightmap.1-0.r32")) << "a plain name is spelled one way";
+
+    touch("copy.scene", "{}");
+    SceneSerializer::garbageCollectEpochFiles(m_dir, stem, {}, {});
+    EXPECT_FALSE(fs::exists(heights)) << "nothing names it any more";
+}
+
+// 3D_E-1533: a scene that cannot be read may name any older file, so all stay.
+TEST_F(SceneEnvelopeAtomicityTest, GcKeepsAllWhenASceneCannotBeRead_1533)
+{
+    const auto expectAllKept = [this](const char* why)
+    {
+        touch("world.heightmap.1-0.r32");
+        touch("world.splatmap.1-0.splat");
+        Logger::clearEntries();
+        EXPECT_NO_THROW(SceneSerializer::garbageCollectEpochFiles(m_dir, "world", {}, {})) << why;
+        EXPECT_TRUE(exists("world.heightmap.1-0.r32")) << why;
+        EXPECT_TRUE(exists("world.splatmap.1-0.splat")) << why;
+        EXPECT_EQ(Testing::countWarningsContaining("could not read"), 1u) << why;
+    };
+
+    const fs::path copy = m_dir / "world copy.scene";
+    touch("world copy.scene");
+    fs::resize_file(copy, 257ull * 1024 * 1024);
+    expectAllKept("larger than any scene that can be opened");
+    fs::remove(copy);
+
+#ifdef __linux__
+    // It opens, and then the first read fails, as on a bad sector.
+    fs::create_symlink("/proc/self/mem", copy);
+    expectAllKept("a read error");
+    fs::remove(copy);
+#endif
+
+    SceneSerializer::garbageCollectEpochFiles(m_dir, "world", {}, {});
+    EXPECT_FALSE(exists("world.heightmap.1-0.r32")) << "nothing names it any more";
+}
+
 // 3D_E-1536: some drives cannot flush a folder. The file is there with its new
 // contents, so each save says it worked and the log warns.
 TEST_F(AtomicWriteRollbackTest, AFolderThatCannotBeFlushedIsStillASave_1536)

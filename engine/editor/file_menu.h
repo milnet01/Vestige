@@ -220,6 +220,10 @@ public:
     ///        Until then nothing writes, moves or deletes it.
     bool hasRecoveryOffer() const { return m_recoveryUnanswered; }
 
+    /// @brief What the recovery dialog says of the autosave: when it and the
+    ///        scene it belongs to were saved, and which is older.
+    const std::string& getRecoveryText() const { return m_recoveryText; }
+
     /// @brief The "Recover" button.
     void recoverAutoSave(Scene* scene, Selection& selection);
 
@@ -332,6 +336,9 @@ private:
     void handleSaveResult(Scene* scene, Selection& selection);
     void drawRecentFilesMenu(Scene* scene, Selection& selection);
     void deleteAutoSave();
+    /// After a save: removes the autosave and the discarded copy the scene was
+    /// opened from. Keeps both when the save is not durable.
+    void dropCopiesOfSavedWork(const SceneSerializerResult& saved);
     void startNewScene(Scene& scene, Selection& selection);
     bool loadSceneFile(Scene& scene, Selection& selection, const std::filesystem::path& path);
     std::shared_ptr<SceneSerializer::Snapshot> takeSnapshot(const Scene& scene) const;
@@ -350,8 +357,10 @@ private:
     std::optional<DiscardedCopy> findDiscardedCopy() const;
     /// True when no other running editor holds the slot @a copy is in.
     bool isSlotFree(const DiscardedCopy& copy) const;
+    /// @param isDurable Set as SceneSerializerResult::isDurable when a copy is written.
     /// @return The new copy, or empty with the reason in @a problem.
-    std::filesystem::path writeDiscardedCopy(const Scene& scene, std::string& problem) const;
+    std::filesystem::path writeDiscardedCopy(const Scene& scene, std::string& problem,
+                                             bool& isDurable) const;
     bool loadDiscardedCopy(Scene& scene, Selection& selection, const DiscardedCopy& copy);
     /// Removes the copy, unless another editor holds or has changed it.
     void removeDiscardedCopy(const DiscardedCopy& copy);
@@ -368,6 +377,19 @@ private:
     static void writeAutoSaveFiles(SceneSerializer::Snapshot& snapshot,
                                    const std::filesystem::path& autoSavePath,
                                    const std::filesystem::path& scenePath);
+    /// Names the scene file that the autosave belongs to, beside the autosave.
+    static void writeScenePathOf(const std::filesystem::path& autoSavePath,
+                                 const std::filesystem::path& scenePath);
+    /// The scene file writeScenePathOf() named; empty when none was.
+    static std::filesystem::path readScenePathOf(const std::filesystem::path& autoSavePath);
+    /// The recent scene file with this name that is still there, or empty.
+    std::filesystem::path findRecentScene(const std::string& name) const;
+    /// Fills m_recoveryText for the autosave found at start.
+    /// @return False when the scene file it belongs to was saved after it.
+    bool isAutoSaveToOffer();
+    /// After a save that keeps the autosave: the work in it is now that scene
+    /// file's, also when it had no file or another before.
+    void nameSceneOfAutoSave();
     void drawRecoveryModal(Scene* scene, Selection& selection);
     void drawReplaceModal(Scene* scene, Selection& selection);
     void drawLoadProblemModal();
@@ -445,9 +467,12 @@ private:
     bool m_showReplaceModal = false;      ///< Open the dialog on the next frame.
 
     // Crash recovery
+    /// The last save or discarded copy was not durable: until a save is, the
+    /// autosave stays, also after New, Open and Quit.
+    bool m_savedWorkAtRisk = false;
     bool m_autoSaveHeld = false;  ///< The autosave holds work no copy has: leave it this session.
     bool m_recoveryUnanswered = false;  ///< An autosave found at start awaits Recover / Discard.
-    std::string m_recoveryTimeText;  ///< Autosave timestamp, read once when the dialog opens.
+    std::string m_recoveryText;  ///< When the autosave and its scene were saved; read at start.
 };
 
 } // namespace Vestige

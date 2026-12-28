@@ -44,6 +44,10 @@ struct SceneSerializerResult
 {
     bool success = false;
     std::string errorMessage;
+    /// A save only: the new file outlasts a power cut. False after a save on a
+    /// drive that cannot flush a folder; then what holds the work from before it
+    /// must stay until a save that is durable.
+    bool isDurable = false;
     int entityCount = 0;       ///< Number of entities saved/loaded.
     int warningCount = 0;      ///< Values replaced and parts left out; the Console names each.
     int missingAssetCount = 0; ///< Models and textures named but not found; kept on save.
@@ -220,8 +224,10 @@ public:
     ///
     /// Files with a different stem are left untouched — two scenes can
     /// share a directory. So is a file that another .scene in the directory
-    /// names: a copy made in a file manager still names the original's. Failures during removal are logged but never
-    /// throw; a stale file is harmless and the next save's GC will retry.
+    /// names: a copy made in a file manager still names the original's. When
+    /// such a scene cannot be read to its end, no file is removed. Failures are
+    /// logged but never throw; a stale file is harmless and the next save's GC
+    /// will retry.
     static void garbageCollectEpochFiles(
         const std::filesystem::path& dir,
         const std::string& stem,

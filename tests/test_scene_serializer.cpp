@@ -16,6 +16,7 @@
 #include "scene/mesh_renderer.h"
 #include "scene/light_component.h"
 #include "renderer/material.h"
+#include "renderer/renderer.h"
 #include "utils/component_serializer_registry.h"
 #include "utils/entity_serializer.h"
 
@@ -1177,6 +1178,79 @@ TEST_F(SceneSerializerResetGlTest, TerrainWithoutItsHeightsIsReported_1749)
         EXPECT_GE(Testing::countWarningsContaining(named), 1u) << named;
         EXPECT_TRUE(terrain.isInitialized());
     }
+}
+
+// 3D_E-1749: a damaged name is reported, and the heights a scene from before
+// they were named has beside it are still used.
+TEST_F(SceneSerializerResetGlTest, ADamagedHeightmapNameStillFindsTheOlderFile_1749)
+{
+    Scene scene("Old");
+    ResourceManager resources;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(TerrainConfig{}));
+    terrain.setRawHeight(4, 4, 0.75f);
+    const fs::path path = m_dir / "old.scene";
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources, nullptr, &terrain).success);
+    ASSERT_TRUE(terrain.saveHeightmap(m_dir / "old.heightmap.r32"));
+    nlohmann::json j;
+    std::ifstream(path) >> j;
+    j["terrain"]["heightmap_file"] = nullptr;
+    std::ofstream(path) << j.dump();
+
+    Terrain loaded;
+    const SceneSerializerResult result =
+        SceneSerializer::loadScene(scene, path, resources, nullptr, &loaded);
+
+    EXPECT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 1);
+    EXPECT_FLOAT_EQ(loaded.getRawHeight(4, 4), 0.75f);
+}
+
+// 3D_E-1432: a mesh the author hid stays hidden.
+TEST_F(SceneSerializerResetGlTest, AHiddenMeshStaysHidden_1432)
+{
+    Scene scene("House");
+    ResourceManager resources;
+    for (const char* name : {"Hidden", "Shown"})
+    {
+        scene.createEntity(name)->addComponent<MeshRenderer>(resources.getCubeMesh(), nullptr);
+    }
+    scene.findEntity("Hidden")->getComponent<MeshRenderer>()->setEnabled(false);
+    const fs::path path = m_dir / "house.scene";
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources).success);
+
+    Scene loaded;
+    ASSERT_TRUE(SceneSerializer::loadScene(loaded, path, resources).success);
+
+    const auto* hidden = loaded.findEntity("Hidden")->getComponent<MeshRenderer>();
+    const auto* shown = loaded.findEntity("Shown")->getComponent<MeshRenderer>();
+    ASSERT_NE(hidden, nullptr);
+    ASSERT_NE(shown, nullptr);
+    EXPECT_NE(hidden->getMesh(), nullptr);
+    EXPECT_FALSE(hidden->isEnabled());
+    EXPECT_TRUE(shown->isEnabled());
+}
+
+// 3D_E-1767: Save reads the glow from the renderer, and Open gives it back.
+TEST_F(SceneSerializerResetGlTest, TheSunGlowGoesFromTheRendererAndBack_1767)
+{
+    EventBus bus;
+    Renderer source(bus);
+    SunInscatterParams glow;
+    glow.colour = glm::vec3(0.25f, 0.5f, 0.75f);
+    glow.exponent = 9.0f;
+    glow.startDistance = 42.0f;
+    source.setSunInscatterEnabled(true);
+    source.setSunInscatterParams(glow);
+
+    Renderer target(bus);
+    ASSERT_FALSE(target.isSunInscatterEnabled());
+    applyFogSettings(captureFogSettings(source), target);
+
+    EXPECT_TRUE(target.isSunInscatterEnabled());
+    EXPECT_EQ(target.getSunInscatterParams().colour, glow.colour);
+    EXPECT_FLOAT_EQ(target.getSunInscatterParams().exponent, 9.0f);
+    EXPECT_FLOAT_EQ(target.getSunInscatterParams().startDistance, 42.0f);
 }
 
 // 3D_E-1767: a scene from before the sun glow was saved opens without it, as
