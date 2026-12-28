@@ -173,6 +173,20 @@ TEST(Rtl, HebrewInsideALatinLine)
     EXPECT_EQ(drawn("Say (עולם) now"), onScreen({"Say (", "עולם", ") now"}));
 }
 
+// A bracket pair in a Latin line, where the text beside a bracket alone would
+// give another order (N0).
+TEST(Rtl, BracketPairsGetOneDirection)
+{
+    // Holding a Latin letter, the pair is Latin, also after Hebrew text (N0 b).
+    EXPECT_EQ(drawn("Say שלום (x עולם) now"),
+              onScreen({"Say ", "שלום", " (x ", "עולם", ") now"}));
+    // The closing bracket stands between two Hebrew words and stays Latin.
+    EXPECT_EQ(drawn("Say שלום (x עולם) הסיור now"),
+              onScreen({"Say ", "שלום", " (x ", "עולם", ") ", "הסיור", " now"}));
+    // Holding Hebrew only, it goes with the Latin text before it (N0 c).
+    EXPECT_EQ(drawn("Say (עולם) שלום"), onScreen({"Say (", "עולם", ") ", "שלום"}));
+}
+
 // Nested and unmatched brackets, and a bracket pair with only spaces inside.
 TEST(Rtl, OddBrackets)
 {
@@ -182,10 +196,23 @@ TEST(Rtl, OddBrackets)
     EXPECT_EQ(drawn("אב a) גד"), onScreen({"גד", " (", "a", " ", "אב"}));
     EXPECT_EQ(drawn("אב ( ) גד"), onScreen({"גד", " ( ) ", "אב"}));
 
-    // Deeper than the 63 pairs UAX #9 keeps track of.
-    const std::string open(80, '(');
-    const std::string close(80, ')');
-    EXPECT_EQ(drawn(open + "א" + close), open + "א" + close);
+}
+
+// UAX #9 keeps track of 63 open brackets and pairs none once there are more
+// (BD16). A paired closing bracket is Hebrew like the text inside and before
+// it; an unpaired one, between Hebrew and Latin, goes with the Latin line.
+TEST(Rtl, BracketsPairUpTo63Deep)
+{
+    const auto nested = [](std::size_t depth)
+    {
+        return "Say שלום " + std::string(depth, '(') + "עולם" + std::string(depth, ')') + " now";
+    };
+    EXPECT_EQ(drawn(nested(63)),
+              onScreen({"Say ", std::string(63, '('), "עולם", std::string(63, ')'), " ", "שלום",
+                        " now"}));
+    EXPECT_EQ(drawn(nested(64)),
+              onScreen({"Say ", "עולם", std::string(64, ')'), " ", "שלום", std::string(64, ')'),
+                        " now"}));
 }
 
 // The Hebrew face draws a point from the left edge of its letter, so each
@@ -207,6 +234,14 @@ TEST(Rtl, SpacesAtTheEndGoToTheEndingSide)
 {
     EXPECT_EQ(drawn("שלום  "), onScreen({"  ", "שלום"}));
     EXPECT_EQ(drawn("Hi שלום  "), onScreen({"Hi ", "שלום", "  "}));
+}
+
+// A tab, and the spaces before it, keep the line's direction even between two
+// Hebrew words, so the words do not change places across it (L1).
+TEST(Rtl, TabKeepsTheColumnsInOrder)
+{
+    EXPECT_EQ(drawn("Hi שלום\tעולם"), onScreen({"Hi ", "שלום", "\t", "עולם"}));
+    EXPECT_EQ(drawn("Hi שלום  \tעולם"), onScreen({"Hi ", "שלום", "  \t", "עולם"}));
 }
 
 TEST(Rtl, DirectionMarksSetTheLinesDirection)
@@ -284,6 +319,25 @@ TEST(Rtl, EveryShippedHebrewTextKeepsItsWords)
         if (utf8::isHebrew(logical.front()))
         {
             EXPECT_EQ(visual.back(), logical.front()) << "the first letter is not at the right";
+        }
+    }
+    EXPECT_GT(checked, 0u);
+}
+
+// A shipped text with Hebrew in it is a Hebrew line. One that starts with a
+// Latin word, such as a key's name, needs U+200F in front.
+TEST(Rtl, EveryShippedHebrewTextReadsRightToLeft)
+{
+    std::ifstream in(std::filesystem::path(VESTIGE_LOCALIZATION_DIR) / "he.json");
+    ASSERT_TRUE(in.good());
+    const nlohmann::json table = nlohmann::json::parse(in);
+    std::size_t checked = 0;
+    for (const auto& [key, value] : table.items())
+    {
+        if (value.is_string() && rtl::textContainsRTL(value.get<std::string>()))
+        {
+            ++checked;
+            EXPECT_TRUE(rtl::isRightToLeft(value.get<std::string>())) << key;
         }
     }
     EXPECT_GT(checked, 0u);
