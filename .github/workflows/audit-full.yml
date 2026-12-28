@@ -131,7 +131,8 @@ jobs:
         # skips. Report-only for findings: a severity exit code is a warning,
         # so pre-existing Tier 2-6 findings don't fail the run; the step
         # summary and uploaded report carry the signal. Exit 3 (the audit is
-        # incomplete) fails it.
+        # incomplete) fails it, and so does any code the audit does not give
+        # for findings, such as a killed process.
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: |
@@ -140,6 +141,9 @@ jobs:
             --ci --no-color --no-tests || rc=$?
           if [ "$rc" -eq 3 ]; then
             echo "::error::Full audit is incomplete: some checks did not run. See the step summary."
+            exit 1
+          elif [ "$rc" -gt 2 ]; then
+            echo "::error::Full audit stopped with exit code $rc."
             exit 1
           elif [ "$rc" -ne 0 ]; then
             echo "::warning::Full audit reported findings (report-only) — see the step summary and the full-audit-report artifact."
