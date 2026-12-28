@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1786 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1788 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9998,7 +9998,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1083] **Script variables meant to be shared across entities, scenes or saves are shared.**
+- ✅ [3D_E-1083] **Script variables meant to be shared across entities, scenes or saves are shared.**
   Review type: Codebase. Finding C-035 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/scripting/script_context.cpp:227.
@@ -10013,12 +10013,14 @@ until every batch is done.
   ScriptingSystem) and add a scope pin to Get/SetVariable, or cut the
   spec down to Flow and Graph.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-28 in f7821c8e, all scopes but Saved, which has its
+  own item. Tests: test_script_variable_scopes.cpp.
   **Layman:** Variables meant to be shared between objects or saves stay private to each script.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: scripting.
 
-- 📋 [3D_E-1084] **The On Destroy script node fires when its entity is destroyed.**
+- ✅ [3D_E-1084] **The On Destroy script node fires when its entity is destroyed.**
   Review type: Codebase. Finding C-036 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/scripting/scripting_system.cpp:443.
@@ -10030,6 +10032,8 @@ until every batch is done.
   removal (and give the OnDestroy lambda the same re-entry guard the
   other subscribe helpers have).
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-28 in 0a3c4425. Tests:
+  test_scripting_system_bridge.cpp.
   **Layman:** Script logic wired to On Destroy never runs.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10709,7 +10713,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1117] **Formulas using mod give the same result in the shader as in the Workbench fit.**
+- ✅ [3D_E-1117] **Formulas using mod give the same result in the shader as in the Workbench fit.**
   Review type: Codebase. Finding C-069 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/formula/codegen_glsl.cpp:110.
@@ -10723,12 +10727,14 @@ until every batch is done.
   GLSL prelude function, and emit it from both generators.
   Also covers: R-15-11.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-28 in 4e38e79f. Tests: test_formula_compiler.cpp,
+  test_formula_glsl_snippet.cpp.
   **Layman:** A formula using mod gives different results in the shader than in the fit for negative numbers.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: formula.
 
-- 📋 [3D_E-1118] **Exporting a formula that negates a negative constant produces valid code.**
+- ✅ [3D_E-1118] **Exporting a formula that negates a negative constant produces valid code.**
   Review type: Codebase. Finding C-070 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/formula/codegen_glsl.cpp:129.
@@ -10740,6 +10746,8 @@ until every batch is done.
   coefficient produces a shader (or header) that fails to compile.
   Fix: Emit "(-(" + arg + "))" in both generators.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-28 in 4e38e79f. Tests: test_formula_compiler.cpp,
+  test_formula_glsl_snippet.cpp.
   **Layman:** Exporting a formula with a negated negative constant gives code that does not compile or is wrong.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10857,7 +10865,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scene.
 
-- 📋 [3D_E-1124] **A failed script-file save leaves the previous file intact.**
+- ✅ [3D_E-1124] **A failed script-file save leaves the previous file intact.**
   Review type: Codebase. Finding C-076 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/scripting/script_graph.cpp:470.
@@ -10870,6 +10878,8 @@ until every batch is done.
   Fix: Write to a temp file, flush, check good(), then rename it over
   the original.
   Done when: a test fails before the fix and passes after.
+  Already fixed by 21990ab5, checked 2026-12-28. Test:
+  ScriptGraphSave.AFailedSaveKeepsTheOldFileAndIsReported.
   **Layman:** If saving fails, for example on a full disk, your script file is left empty or cut short.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11067,7 +11077,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1135] **A script that waits forever on a condition cannot grow memory without limit.**
+- ✅ [3D_E-1135] **A script that waits forever on a condition cannot grow memory without limit.**
   Review type: Codebase. Finding C-087 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/scripting/script_instance.cpp:94.
@@ -11081,6 +11091,7 @@ until every batch is done.
   Fix: Cap pending actions per instance (or one per node) and clamp
   latent durations with the same 3600 s limit scheduleDelay uses.
   Done when: a test fails before the fix and passes after.
+  Shipped 2026-12-28 in c7b4d027. Tests: test_node_library.cpp.
   **Layman:** A badly built script slowly leaks memory and slows every frame.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -24874,6 +24885,36 @@ until every batch is done.
   Source: fixer-2026-12-28.
   Priority: 4 — a command-line tool for developers; read from the code only.
   Lanes: tools, formula, tests.
+
+- 📋 [3D_E-1787] **Script variables with the scope "saved" are kept between runs.**
+  Where: engine/scripting ScriptInstance::blackboard; Open Question 1 in
+  docs/engine/scripting/spec.md.
+  What: Saved behaves as Graph.
+  Fix: keep them in a file of their own in the user data folder, written with
+  AtomicWrite, not in the settings file: this is game progress, not a preference.
+  Settle the open question in the spec with it.
+  Done when: a saved variable has its value after a restart, and a damaged file
+  gives defaults and is kept.
+  **Layman:** A script cannot yet remember something, such as a score, after you close the game.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 3 — the compiler warns; no script runs in the shipped engine yet.
+  Lanes: scripting.
+
+- 📋 [3D_E-1788] **A script stops with its entity, and the script templates do what their comments say.**
+  Part 1. A script stops when its entity is destroyed.
+  What: its waits go on; the design says they are cancelled.
+  Part 2. Entity scope without an entity store says so.
+  What: it silently uses the script's own store.
+  Part 3. The Checkpoint and Collectible templates match their comments.
+  Where: engine/scripting/script_templates.cpp.
+  What: Checkpoint promises a saved variable; Collectible promises score += 1 and
+  sets the score to 1.
+  **Layman:** A script may go on running after its object is gone, and two example scripts do not match their description.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 4 — narrow cases; no script runs in the shipped engine yet.
+  Lanes: scripting.
 
 ## 0.3.0 — An editor a builder can use
 

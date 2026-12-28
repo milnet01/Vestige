@@ -26,6 +26,25 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-28 Fixed — scripts and formulas
+
+- **Added**: Set, Get and Has Variable and Wait For Condition have a Scope
+  input, so scripts can share a variable across an entity, a scene or the whole
+  application. Existing graphs work as before. Variables with the scope "saved"
+  are not kept between runs yet, and the compiler warns about them
+  (3D_E-1083).
+- **Fixed**: the On Destroy script node fires when its entity, or a parent of
+  it, is destroyed, and when the scene is unloaded (3D_E-1084).
+- **Fixed**: a script that keeps starting waits that never end can no longer
+  use ever more memory. Timeline and Move To last an hour at most, as Delay
+  already did (3D_E-1135).
+- **Changed**: `mod` in a formula gives the same answer in the Workbench, in
+  exported C++ and in exported shaders, also for negative numbers and a zero
+  divisor. The first two gave another answer for negative numbers before
+  (3D_E-1117).
+- **Fixed**: a formula that negates a negative constant exports code that
+  compiles (3D_E-1118).
+
 ### 2026-12-28 Fixed — tests that miss faults, and two tool leftovers
 
 - **Fixed**: importing a CSV without the columns a formula needs names the
