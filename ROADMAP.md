@@ -20794,6 +20794,12 @@ until every batch is done.
   Fix: compare mean squared speed in both backends; update the interface comment.
   Done when: a dropped chiffon sheet keeps falling until at rest.
   Review ref: 07-1.
+  2026-12-28, Windows box (GTX 1050):
+  WindDragParityTest.Sh4b_TierGating_SimpleIgnoresWind_FullAppliesIt
+  fails about 1 run in 10 on 97efc1fa; two equal windless cloths end
+  0.047 m apart. Likely the same cause: the light test cloth is judged
+  at rest while still moving, on the frame the GPU answer happens to
+  arrive. Check with 300 repeats there once the threshold fix is in.
   **Layman:** Light cloth such as chiffon can freeze in mid-air while still moving.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -25148,10 +25154,12 @@ until every batch is done.
   Priority: 4 — 2D scenes only; a reload applies the edit.
   Lanes: physics.
 
-- 📋 [3D_E-1764] **The Windows test script copies the models its tests load.**
+- ✅ [3D_E-1764] **The Windows test script copies the models its tests load.**
   Where: scripts/wintest.sh, SOURCE_DATA.
   What: assets/models (about 80 MB) is not copied, so the ragdoll tests fail.
   Done when: the ragdoll tests pass on the Windows box with the tracked script.
+  Ragdoll tests pass on the Windows box with the tracked script,
+  2026-12-28.
   **Layman:** Some tests fail on the Windows computer only because files are missing there.
   Kind: test.
   Source: physics-lane-2026-12-27.
@@ -25289,12 +25297,14 @@ until every batch is done.
   Priority: 4 — not checked yet.
   Lanes: renderer, animation.
 
-- 📋 [3D_E-1776] **The oversized font test passes on the Windows box.**
+- ✅ [3D_E-1776] **The oversized font test passes on the Windows box.**
   Where: tests/test_text_rendering.cpp,
   FontGLTest.AtlasTallerThanTextureLimitFailsTheLoad, on the GTX 1050.
   What: the test expects the load to fail, and it fails there. Cause not looked
   into.
   Done when: it passes there, or the loader's fault behind it is fixed.
+  FontGLTest.AtlasTallerThanTextureLimitFailsTheLoad passes on the GTX
+  1050, 2026-12-28.
   **Layman:** One font test fails on the Windows PC.
   Kind: fix.
   Source: fixer-2026-12-28.
