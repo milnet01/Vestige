@@ -380,7 +380,7 @@ class PhysicsDebugDraw {
 3. `FirstPersonController::update(dt, …)` reads input → computes desired XZ velocity. If physics character controller is enabled (`m_usePhysicsController`), the FPC runs `processLookOnly(dt)` (camera/yaw/pitch only) and the desired velocity is fed to `PhysicsCharacterController::update(dt, desiredVel)` instead.
 4. `PhysicsWorld::update(dt, onFixedStep)` →
    1. accumulator += dt; clamp to `4 × fixedTimestep`.
-   2. while accumulator ≥ fixedTimestep: `m_physicsSystem->Update(fixedTimestep, collisionSteps, tempAlloc, jobSystem)`; `onFixedStep(fixedTimestep)`; accumulator -= fixedTimestep.
+   2. while accumulator ≥ fixedTimestep: apply the frame's `applyForce` forces; `m_physicsSystem->Update(fixedTimestep, collisionSteps, tempAlloc, jobSystem)`; `onFixedStep(fixedTimestep)`; accumulator -= fixedTimestep.
 5. The engine's `onFixedStep` updates the character controller and calls `PhysicsWorld::checkBreakableConstraints(fixedTimestep)`, which walks `m_constraints` in sorted index order and disables any constraint whose force exceeds its threshold.
 6. For every entity with a `RigidBody` component: `syncTransform()` — `DYNAMIC` writes `Transform` from Jolt; `KINEMATIC` writes Jolt from `Transform`; `STATIC` moves the body when the entity's world matrix changed.
 7. `SystemRegistry::updateAll(dt)` walks domain systems in `UpdatePhase` order. Cloth components run inside their owning system's update.
@@ -426,8 +426,8 @@ Once per frame: before the substeps, the wind clock advances and a sleeping clot
 1. `PhysicsWorld::initialize(config)` →
    1. `JPH::RegisterDefaultAllocator()`; install `Trace` + `AssertFailed` handlers (route to `Logger`).
    2. `JPH::Factory::sInstance = new JPH::Factory();` `JPH::RegisterTypes();`.
-   3. `TempAllocatorImpl(10 MB)`, `JobSystemThreadPool(cMaxPhysicsJobs, cMaxPhysicsBarriers, threadCount)`.
-   4. `PhysicsSystem::Init(maxBodies=4096, numBodyMutexes=auto, maxBodyPairs=4096, maxContactConstraints=2048, layerMapping, objVsBpFilter, objPairFilter)`.
+   3. `TempAllocatorImpl` (10 MB, and room for every contact constraint), `JobSystemThreadPool(cMaxPhysicsJobs, cMaxPhysicsBarriers, threadCount)`.
+   4. `PhysicsSystem::Init(maxBodies=4096, numBodyMutexes=auto, maxBodyPairs=16384, maxContactConstraints=12288, layerMapping, objVsBpFilter, objPairFilter)`.
    5. Set fixed-step parameters; mark initialised.
 2. Engine creates static collider for the ground + every static block in the demo scene.
 3. `PhysicsCharacterController::initialize(world, feetPos, config)` allocates the `CharacterVirtual` Ref.

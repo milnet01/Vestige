@@ -20,6 +20,7 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Constraints/ContactConstraintManager.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
@@ -30,6 +31,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -97,6 +99,12 @@ static bool isZeroDirection(const glm::vec3& direction)
 static bool joltAssertFailed(const char* expression, const char* message,
                               const char* file, unsigned int line)
 {
+    // A full contact buffer is no fault in the code: PhysicsWorld::update()
+    // logs it, and the step went on without those contacts.
+    if (message && std::strstr(message, "see EPhysicsUpdateError") != nullptr)
+    {
+        return false;
+    }
     std::string msg = "Jolt assertion failed: ";
     msg += expression;
     msg += " — ";
@@ -146,8 +154,14 @@ bool PhysicsWorld::initialize(const PhysicsWorldConfig& config)
     // Default allocator, factory (shape serialisation) and built-in types.
     acquireJoltGlobals();
 
-    // Create temp allocator (10 MB — used for per-frame temporaries)
-    m_tempAllocator = std::make_unique<JPH::TempAllocatorImpl>(10 * 1024 * 1024);
+    // Create temp allocator, for per-step temporaries: every step sets aside
+    // all contact constraints it may need, and Jolt aborts when it runs out.
+    // Besides the constraint each takes a few indices (islands, splitting).
+    constexpr JPH::uint BYTES_PER_CONTACT =
+        JPH::ContactConstraintManager::cMaxConstraintSize + 64;
+    constexpr JPH::uint BYTES_FOR_THE_REST = 10 * 1024 * 1024;
+    m_tempAllocator = std::make_unique<JPH::TempAllocatorImpl>(
+        BYTES_FOR_THE_REST + config.maxContactConstraints * BYTES_PER_CONTACT);
 
     // Create job system
     int threads = config.threadCount;
@@ -179,6 +193,7 @@ bool PhysicsWorld::initialize(const PhysicsWorldConfig& config)
     m_fixedTimestep = config.fixedTimestep;
     m_collisionSteps = config.collisionSteps;
     m_accumulator = 0.0f;
+    m_loggedUpdateErrors = 0;
     m_initialized = true;
 
     Logger::info("PhysicsWorld initialized (max bodies: " +
@@ -228,6 +243,7 @@ void PhysicsWorld::shutdown()
     }
     m_constraints.clear();
     m_kinematicTargets.clear();
+    m_frameForces.clear();
 
     // Remove and destroy all bodies
     JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
@@ -269,6 +285,7 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
     // time banked for later.
     if (!m_initialized || isPaused())
     {
+        m_frameForces.clear();
         return;
     }
     // A NaN would poison the banked time for good, and a negative frame time
@@ -299,13 +316,25 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
     {
         applyKinematicTargets(static_cast<float>(steps) * m_fixedTimestep);
     }
+    // Taken out first, so a force that onFixedStep asks for waits its turn.
+    if (steps > 0)
+    {
+        m_stepForces.swap(m_frameForces);
+    }
+    ++m_frame;
 
     for (int step = 0; step < steps; ++step)
     {
         m_contactListener->setGravityStep(m_physicsSystem->GetGravity() * m_fixedTimestep
                                           / static_cast<float>(m_collisionSteps));
-        m_physicsSystem->Update(m_fixedTimestep, m_collisionSteps,
-                                 m_tempAllocator.get(), m_jobSystem.get());
+        // Jolt forgets a force after each step.
+        for (const auto& [key, force] : m_stepForces)
+        {
+            m_physicsSystem->GetBodyInterface().AddForce(force.body, toJolt(force.force));
+        }
+        logUpdateErrors(static_cast<uint32_t>(
+            m_physicsSystem->Update(m_fixedTimestep, m_collisionSteps,
+                                    m_tempAllocator.get(), m_jobSystem.get())));
         // Phase 10.9 Slice 7 Ph1: per-substep callback hook so callers
         // (character controller, breakable-constraint check) integrate
         // at fixed-step cadence, not frame cadence. The dt passed is
@@ -316,9 +345,40 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
         }
         m_accumulator -= m_fixedTimestep;
     }
+    m_stepForces.clear();
 
     // Publish all contacts accumulated across this frame's substeps.
     drainContactEvents();
+}
+
+void PhysicsWorld::logUpdateErrors(uint32_t errors)
+{
+    const uint32_t unlogged = errors & ~m_loggedUpdateErrors;
+    if (unlogged == 0)
+    {
+        return;
+    }
+    m_loggedUpdateErrors |= unlogged;
+
+    struct Kind
+    {
+        JPH::EPhysicsUpdateError bit;
+        const char* limit;
+    };
+    static constexpr Kind KINDS[] = {
+        {JPH::EPhysicsUpdateError::ManifoldCacheFull, "contacts kept (maxContactConstraints)"},
+        {JPH::EPhysicsUpdateError::BodyPairCacheFull, "touching pairs (maxBodyPairs)"},
+        {JPH::EPhysicsUpdateError::ContactConstraintsFull,
+         "contacts solved (maxContactConstraints)"},
+    };
+    for (const Kind& kind : KINDS)
+    {
+        if ((unlogged & static_cast<uint32_t>(kind.bit)) != 0)
+        {
+            Logger::error(std::string("PhysicsWorld: too many objects touch at once, so some "
+                                      "sink into each other; over the limit of ") + kind.limit);
+        }
+    }
 }
 
 void PhysicsWorld::drainContactEvents()
@@ -442,6 +502,7 @@ void PhysicsWorld::destroyBody(JPH::BodyID bodyId)
     // Remove any constraints referencing this body before destroying it
     removeConstraintsForBody(bodyId);
     m_kinematicTargets.erase(bodyId.GetIndexAndSequenceNumber());
+    m_frameForces.erase(bodyId.GetIndexAndSequenceNumber());
     wakeBodiesNear(bodyId);
 
     JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
@@ -634,8 +695,20 @@ void PhysicsWorld::setBodySurface(JPH::BodyID bodyId, float friction, float rest
 
 void PhysicsWorld::applyForce(JPH::BodyID bodyId, const glm::vec3& force)
 {
-    JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
-    bodyInterface.AddForce(bodyId, toJolt(force));
+    if (!m_initialized || bodyId.IsInvalid())
+    {
+        return;
+    }
+    const auto [entry, isNew] = m_frameForces.try_emplace(
+        bodyId.GetIndexAndSequenceNumber(), FrameForce{bodyId, force, m_frame});
+    if (isNew)
+    {
+        return;
+    }
+    FrameForce& held = entry->second;
+    // One left over from a frame that ran no step makes way for this frame's.
+    held.force = held.frame == m_frame ? held.force + force : force;
+    held.frame = m_frame;
 }
 
 void PhysicsWorld::applyImpulse(JPH::BodyID bodyId, const glm::vec3& impulse)

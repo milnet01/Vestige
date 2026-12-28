@@ -631,3 +631,112 @@ TEST(PhysicsWorldRayCast, ZeroLengthDirectionMisses)
     EXPECT_FALSE(fw.world.sphereCast(insideFloor, zero, 0.5f, 10.0f, out, distance));
     EXPECT_TRUE(out.IsInvalid()) << "sphereCast";
 }
+
+// 3D_E-1498: the errors of a step that has more contacts than the world's
+// limits were dropped, so objects sank into each other without a word.
+TEST(PhysicsWorld, TooManyContactsAreLoggedOncePerKind_1498)
+{
+    // Boxes in a row on the floor, each touching its neighbours.
+    const auto logsOf = [](const PhysicsWorldConfig& config)
+    {
+        PhysicsWorld world;
+        EXPECT_TRUE(world.initialize(config));
+        JPH::Ref<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(200.0f, 0.5f, 10.0f));
+        world.createStaticBody(floor, glm::vec3(0.0f, -0.5f, 0.0f));
+        JPH::Ref<JPH::Shape> box = new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f));
+        for (int i = 0; i < 200; ++i)
+        {
+            world.createDynamicBody(box, glm::vec3(static_cast<float>(i) - 100.0f, 0.5f, 0.0f));
+        }
+        Logger::clearEntries();
+        for (int i = 0; i < 20; ++i)
+        {
+            world.update(world.getFixedTimestep());
+        }
+        world.shutdown();
+    };
+
+    PhysicsWorldConfig tiny;
+    tiny.maxBodyPairs = 4;
+    tiny.maxContactConstraints = 4;
+    logsOf(tiny);
+    EXPECT_EQ(countLogged(LogLevel::Error, "(maxBodyPairs)"), 1u);
+    EXPECT_LE(countLogged(LogLevel::Error, "contacts solved (maxContactConstraints)"), 1u);
+    EXPECT_LE(countLogged(LogLevel::Error, "contacts kept (maxContactConstraints)"), 1u);
+
+    PhysicsWorldConfig fewContacts;
+    fewContacts.maxContactConstraints = 4;
+    logsOf(fewContacts);
+    EXPECT_EQ(countLogged(LogLevel::Error, "contacts solved (maxContactConstraints)"), 1u);
+
+    logsOf(PhysicsWorldConfig{});
+    EXPECT_EQ(countLogged(LogLevel::Error, "touch at once"), 0u) << "at the default limits";
+}
+
+// 3D_E-1498: what a heap as large as the body limit needs.
+TEST(PhysicsWorld, TheContactLimitsFitTheBodyLimit_1498)
+{
+    const PhysicsWorldConfig config;
+    EXPECT_GE(config.maxBodyPairs, 4u * config.maxBodies);
+    EXPECT_GE(config.maxContactConstraints, 3u * config.maxBodies);
+}
+
+namespace
+{
+
+/// A 1 kg ball in a world without gravity.
+struct PushedBall
+{
+    PhysicsWorld world;
+    JPH::BodyID ball;
+
+    PushedBall()
+    {
+        EXPECT_TRUE(world.initialize());
+        world.getSystem()->SetGravity(JPH::Vec3::sZero());
+        ball = world.createDynamicBody(new JPH::SphereShape(0.5f), glm::vec3(0.0f));
+    }
+    ~PushedBall() { world.shutdown(); }
+
+    float speed() { return world.getBodyInterface().GetLinearVelocity(ball).GetX(); }
+};
+
+} // namespace
+
+// 3D_E-1499: a frame without a step left its force to pile up on the next one's,
+// and only the first of a frame's steps had any.
+TEST(PhysicsWorld, APushEveryFrameIsAsStrongAtAnyFrameRate_1499)
+{
+    for (const int framesPerSecond : {30, 60, 144})
+    {
+        PushedBall pushed;
+        for (int i = 0; i < framesPerSecond; ++i)
+        {
+            pushed.world.applyForce(pushed.ball, glm::vec3(10.0f, 0.0f, 0.0f));
+            pushed.world.update(1.0f / static_cast<float>(framesPerSecond));
+        }
+        // 10 N on 1 kg for a second, less the ball's damping; one step is 0.17.
+        EXPECT_NEAR(pushed.speed(), 9.75f, 0.4f) << framesPerSecond << " FPS";
+    }
+}
+
+TEST(PhysicsWorld, ForcesOfOneFrameAddUpAndEndWithIt_1499)
+{
+    PushedBall pushed;
+    const float step = pushed.world.getFixedTimestep();
+    pushed.world.applyForce(pushed.ball, glm::vec3(60.0f, 0.0f, 0.0f));
+    pushed.world.applyForce(pushed.ball, glm::vec3(60.0f, 0.0f, 0.0f));
+    pushed.world.update(0.25f * step);  // No step: the push waits.
+    EXPECT_EQ(pushed.speed(), 0.0f);
+    pushed.world.update(step);
+    EXPECT_NEAR(pushed.speed(), 2.0f, 0.01f);
+    pushed.world.update(step);
+    EXPECT_NEAR(pushed.speed(), 2.0f, 0.01f) << "nobody pushes any more";
+
+    pushed.world.applyForce(pushed.ball, glm::vec3(60.0f, 0.0f, 0.0f));
+    pushed.world.setPaused(true);
+    pushed.world.update(step);
+    pushed.world.setPaused(false);
+    pushed.world.update(step);
+    EXPECT_NEAR(pushed.speed(), 2.0f, 0.01f) << "a push from before a pause";
+}

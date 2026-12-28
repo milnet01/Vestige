@@ -41,8 +41,11 @@ struct PhysicsWorldConfig
     int collisionSteps = 1;
     unsigned int maxBodies = 4096;
     unsigned int numBodyMutexes = 0;       ///< 0 = auto
-    unsigned int maxBodyPairs = 4096;
-    unsigned int maxContactConstraints = 2048;
+    /// Limits on what touches at once. Past them objects sink into each other,
+    /// so they go with maxBodies: a heap has about three contacts per body, and
+    /// more pairs whose bounds overlap.
+    unsigned int maxBodyPairs = 4 * 4096;
+    unsigned int maxContactConstraints = 3 * 4096;
     int threadCount = -1;                  ///< -1 = auto (hardware_concurrency - 1)
 };
 
@@ -51,6 +54,7 @@ struct PhysicsWorldConfig
 inline constexpr float DEFAULT_BODY_FRICTION = 0.5f;
 /// @brief The bounce, 0 to 1, of a body that sets none of its own. When two
 ///        bodies touch the larger one counts, so a fixed body adds none.
+///        So does a kinematic one: a lift must not make a crate hop.
 inline constexpr float FIXED_BODY_RESTITUTION  = 0.0f;
 inline constexpr float MOVING_BODY_RESTITUTION = 0.3f;
 
@@ -220,7 +224,12 @@ public:
     /// @brief Gives a body its grip and bounce. Wakes nobody.
     void setBodySurface(JPH::BodyID bodyId, float friction, float restitution);
 
-    /// @brief Applies a force to a dynamic body.
+    /// @brief Pushes a dynamic body with @p force (newtons) for one frame: call
+    ///        it every frame for a steady push, which is then as strong at any
+    ///        frame rate. Every step of the next update() that runs one applies
+    ///        it. Forces of one frame add up; a frame that ran no step leaves
+    ///        its force only to a body that gets no new one. A paused world
+    ///        and destroyBody() drop it.
     void applyForce(JPH::BodyID bodyId, const glm::vec3& force);
 
     /// @brief Applies an impulse to a dynamic body.
@@ -431,6 +440,26 @@ private:
 
     /// @brief True when a body stands at this pose, but for float round-off.
     bool isBodyAt(JPH::BodyID bodyId, const glm::vec3& position, const glm::quat& rotation) const;
+
+    /// What applyForce() asked for in one frame.
+    struct FrameForce
+    {
+        JPH::BodyID body;
+        glm::vec3 force;
+        uint64_t frame;  ///< The m_frame it was asked for in.
+    };
+    /// Forces no step has applied yet, by body index and sequence number (a
+    /// map, so they apply in a fixed order).
+    std::map<uint32_t, FrameForce> m_frameForces;
+    std::map<uint32_t, FrameForce> m_stepForces;  ///< Those this update() applies; empty between.
+    uint64_t m_frame = 0;  ///< Counts update() calls that were not paused.
+
+    /// JPH::EPhysicsUpdateError kinds already logged, as its bits.
+    uint32_t m_loggedUpdateErrors = 0;
+
+    /// @brief Logs each kind of JPH::EPhysicsUpdateError in @p errors, once per
+    ///        world: a crowded scene has them every step.
+    void logUpdateErrors(uint32_t errors);
 
     /// @brief Moves each pending kinematic body to its target over
     ///        @p duration of steps, then forgets the targets.
