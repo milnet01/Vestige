@@ -5,6 +5,7 @@
 /// @brief Domain system for visual scripting — manages script lifecycle and execution.
 #pragma once
 
+#include "core/event_bus.h"
 #include "core/i_system.h"
 #include "scripting/blackboard.h"
 #include "scripting/node_type_registry.h"
@@ -15,6 +16,8 @@
 
 namespace Vestige
 {
+
+struct ExecutionBudget;
 
 /// @brief Registers every built-in node family into @a registry. The one list
 ///        of families: ScriptingSystem and the editor's node palette both
@@ -34,6 +37,12 @@ void registerAllNodeTypes(NodeTypeRegistry& registry);
 class ScriptingSystem : public ISystem
 {
 public:
+    ScriptingSystem() = default;
+
+    /// @brief Forgets the registered scripts. Call shutdown() first: it takes
+    ///        their handlers off the EventBus.
+    ~ScriptingSystem() override;
+
     // -- ISystem interface --
     const std::string& getSystemName() const override;
 
@@ -74,11 +83,19 @@ public:
     /// @brief Manually execute an event on a specific instance (for testing).
     void fireEvent(ScriptInstance& instance, uint32_t nodeId);
 
+    /// @brief Runs what is connected to an output pin of @a node. For the
+    ///        EventBus handlers of event nodes. A chain started while another
+    ///        runs counts towards that one's limits.
+    void triggerOutput(ScriptInstance& instance, const ScriptNodeInstance& node,
+                       const std::string& pinName);
+
     /// @brief Register a script instance for active execution. Subscribes its
     /// event nodes to the EventBus and adds it to the active list.
     ///
     /// Call this after the instance's graph has been assigned to make the
-    /// script live. Call unregisterInstance() before destroying the instance.
+    /// script live. It stops at unregisterInstance(), at the instance's next
+    /// initialize(), when the instance is destroyed, or once the instance's
+    /// entity is destroyed: its On Destroy nodes fire first, and its waits end.
     ///
     /// @param entityBlackboard Where its Entity variables live: the owning
     ///        ScriptComponent's entityBlackboard(), which must outlive the
@@ -105,6 +122,8 @@ public:
                           uint32_t expectedGeneration) const;
 
 private:
+    class ChainScope;
+
     /// @brief Register all built-in node types.
     void registerCoreNodes();
 
@@ -123,10 +142,24 @@ private:
 
     /// @brief Fires the OnDestroy nodes of every script whose entity is still
     ///        in @a scene, which is about to be emptied.
-    void fireOnDestroyNodes(Scene& scene);
+    void fireOnDestroyForScene(Scene& scene);
+
+    /// @brief Fires the OnDestroy nodes of one script.
+    void fireOnDestroyNodes(ScriptInstance& instance);
+
+    /// @brief Fires the OnDestroy nodes of the entity's scripts, then stops the
+    ///        scripts: at once, or when the chain that is running ends.
+    void onEntityDestroyed(uint32_t entityId);
+
+    /// @brief Unregisters the scripts onEntityDestroyed() left to stop.
+    void stopScriptsOfDestroyedEntities();
 
     /// @brief Tick all pending latent actions (timers, conditions).
     void tickLatentActions(float deltaTime);
+
+    /// @brief Ticks one script's latent actions and runs what the finished
+    ///        ones are connected to.
+    void tickLatentActionsOf(ScriptInstance& instance, float deltaTime);
 
     /// @brief Tick OnUpdate nodes on all active instances.
     void tickUpdateNodes(float deltaTime);
@@ -137,7 +170,10 @@ private:
     NodeTypeRegistry m_nodeRegistry;
 
     std::vector<ScriptInstance*> m_activeInstances;
-    bool m_unloadingScene = false;  ///< True inside fireOnDestroyNodes().
+    std::vector<ScriptInstance*> m_stoppingInstances;  ///< Active ones whose entity is destroyed.
+    bool m_unloadingScene = false;  ///< True inside fireOnDestroyForScene().
+    SubscriptionId m_entityDestroyedSubscription = 0;
+    ExecutionBudget* m_chainBudget = nullptr;  ///< Of the running chain; null when none runs.
 
     Blackboard m_sceneBlackboard;
     Blackboard m_appBlackboard;

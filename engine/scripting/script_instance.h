@@ -19,6 +19,7 @@ namespace Vestige
 {
 
 class Engine;
+class ScriptingSystem;
 
 /// @brief Runtime state for a single node in an active script.
 struct ScriptNodeInstance
@@ -74,7 +75,15 @@ class ScriptInstance
 public:
     ScriptInstance() = default;
 
-    /// @brief Initialize from a graph definition.
+    /// @brief Unregisters the script first when it is still registered.
+    ~ScriptInstance();
+
+    // ScriptingSystem and waiting actions keep this object's address.
+    ScriptInstance(const ScriptInstance&) = delete;
+    ScriptInstance& operator=(const ScriptInstance&) = delete;
+
+    /// @brief Initialize from a graph definition. A registered instance is
+    /// unregistered first: register it again to run it.
     /// @param graph The graph asset (shared, not owned). See the lifetime
     ///   contract below — the caller must ensure the graph outlives every
     ///   ScriptInstance referencing it.
@@ -100,6 +109,10 @@ public:
     bool isActive() const { return m_active; }
     void setActive(bool active) { m_active = active; }
 
+    /// @brief The system this instance is registered with, or null. Only
+    /// ScriptingSystem calls it.
+    void setRegisteredWith(ScriptingSystem* system) { m_registeredWith = system; }
+
     // -- Node instances --
 
     ScriptNodeInstance* getNodeInstance(uint32_t nodeId);
@@ -122,7 +135,8 @@ public:
     void setSharedBlackboards(const SharedBlackboards& shared) { m_shared = shared; }
 
     /// @brief The store that holds the variables of @a scope. The script's own
-    /// one stands in where there is no other: for a shared store that is null,
+    /// one stands in where there is no other: for a shared store that is null
+    /// (for Entity the first use logs a warning, since a script may expect it),
     /// for Saved, which nothing keeps on disk yet, and for Flow, whose
     /// variables live in the ScriptContext.
     Blackboard& blackboard(VariableScope scope);
@@ -253,12 +267,14 @@ private:
     uint32_t m_entityId = 0;
     uint32_t m_generation = 0;  ///< Bumped on every initialize(); see AUDIT.md §H9.
     bool m_active = false;
+    ScriptingSystem* m_registeredWith = nullptr;
 
     std::unordered_map<uint32_t, ScriptNodeInstance> m_nodeInstances;
     Blackboard m_graphBlackboard;
     SharedBlackboards m_shared;
     std::vector<PendingLatentAction> m_pendingActions;
     bool m_pendingLimitReported = false;  ///< One log line per initialize().
+    bool m_noEntityStoreReported = false; ///< One log line per initialize().
     std::vector<uint32_t> m_subscriptions; ///< EventBus subscription IDs
     int m_eventDispatchDepth = 0;
 

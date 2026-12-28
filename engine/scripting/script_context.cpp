@@ -14,10 +14,12 @@ namespace Vestige
 
 ScriptContext::ScriptContext(ScriptInstance& instance,
                             const NodeTypeRegistry& registry,
-                            Engine* engine)
+                            Engine* engine,
+                            ExecutionBudget* sharedBudget)
     : m_instance(instance)
     , m_registry(registry)
     , m_engine(engine)
+    , m_budget(sharedBudget ? *sharedBudget : m_ownBudget)
 {
 }
 
@@ -165,12 +167,12 @@ void ScriptContext::triggerOutput(const ScriptNodeInstance& node,
 bool ScriptContext::mayRunAnotherNode()
 {
     std::string limit;
-    if (m_callDepth >= MAX_CALL_DEPTH)
+    if (m_budget.callDepth >= MAX_CALL_DEPTH)
     {
         limit = "Max call depth (" + std::to_string(MAX_CALL_DEPTH) +
                 ") exceeded — possible infinite recursion";
     }
-    else if (m_nodesExecuted >= MAX_NODES_PER_CHAIN)
+    else if (m_budget.nodesExecuted >= MAX_NODES_PER_CHAIN)
     {
         limit = "Max nodes per chain (" + std::to_string(MAX_NODES_PER_CHAIN) +
                 ") exceeded — possible infinite loop";
@@ -180,9 +182,9 @@ bool ScriptContext::mayRunAnotherNode()
         return true;
     }
 
-    if (!m_aborted)
+    if (!m_budget.aborted)
     {
-        m_aborted = true;
+        m_budget.aborted = true;
         Logger::error("[ScriptContext] " + limit + " in graph '" +
                       m_instance.graph().name + "' — chain aborted");
     }
@@ -191,7 +193,7 @@ bool ScriptContext::mayRunAnotherNode()
 
 void ScriptContext::executeNode(uint32_t nodeId)
 {
-    if (m_aborted || !mayRunAnotherNode())
+    if (m_budget.aborted || !mayRunAnotherNode())
     {
         return;
     }
@@ -221,10 +223,10 @@ void ScriptContext::executeNode(uint32_t nodeId)
         m_pureCache.clear();
     }
 
-    ++m_callDepth;
-    ++m_nodesExecuted;
+    ++m_budget.callDepth;
+    ++m_budget.nodesExecuted;
     desc->execute(*this, *nodeInst);
-    --m_callDepth;
+    --m_budget.callDepth;
 }
 
 // ---------------------------------------------------------------------------
@@ -425,10 +427,10 @@ ScriptValue ScriptContext::evaluatePureNode(uint32_t nodeId, PinId outputPinId)
     }
     const int refusedBefore = m_refusedEvaluations;
 
-    ++m_callDepth;
-    ++m_nodesExecuted;
+    ++m_budget.callDepth;
+    ++m_budget.nodesExecuted;
     desc->execute(*this, *nodeInst);
-    --m_callDepth;
+    --m_budget.callDepth;
 
     // Return the cached output value
     auto it = nodeInst->outputValues.find(outputPinId);

@@ -21,7 +21,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <unordered_set>
+#include <utility>
 
 namespace Vestige
 {
@@ -34,9 +36,8 @@ namespace
 /// then the trigger pin is fired to continue execution.
 ///
 /// Lifetime model: the lambda captures *pointers* and performs a liveness
-/// check via ScriptingSystem::isInstanceActive before dereferencing. This
-/// prevents use-after-free if an instance is destroyed without a prior
-/// unregisterInstance() call.
+/// check via ScriptingSystem::isInstanceActive before dereferencing. The check
+/// is safe for a destroyed instance because its destructor unregisters it.
 ///
 /// A populate lambda that returns `false` (via the overload taking a
 /// predicate-shaped callable) signals "filter mismatch" — the trigger pin is
@@ -63,10 +64,9 @@ SubscriptionId subscribeOneEventNode(
             {
                 return;
             }
-            // Re-entrancy guard: ScriptContext::MAX_CALL_DEPTH resets on
-            // every fresh EventBus dispatch, so a PublishEvent node that
-            // re-publishes the event type its OnCustomEvent is listening for
-            // would infinitely recurse without this check.
+            // Re-entrancy guard: stops a PublishEvent node that re-publishes
+            // the event type its OnCustomEvent is listening for after a few
+            // rounds, well before the chain's limits would.
             if (instance->eventDispatchDepth() >=
                 ScriptInstance::MAX_EVENT_REENTRY_DEPTH)
             {
@@ -82,10 +82,7 @@ SubscriptionId subscribeOneEventNode(
             }
             populate(event, *nodeInst);
             instance->incrementEventDispatchDepth();
-            {
-                ScriptContext ctx(*instance, sys->nodeRegistry(), sys->engine());
-                ctx.triggerOutput(*nodeInst, triggerPin);
-            }
+            sys->triggerOutput(*instance, *nodeInst, triggerPin);
             instance->decrementEventDispatchDepth();
         });
 }
@@ -132,10 +129,7 @@ SubscriptionId subscribeFilteredEventNode(
                 return;
             }
             instance->incrementEventDispatchDepth();
-            {
-                ScriptContext ctx(*instance, sys->nodeRegistry(), sys->engine());
-                ctx.triggerOutput(*nodeInst, triggerPin);
-            }
+            sys->triggerOutput(*instance, *nodeInst, triggerPin);
             instance->decrementEventDispatchDepth();
         });
 }
@@ -143,6 +137,50 @@ SubscriptionId subscribeFilteredEventNode(
 } // namespace
 
 const std::string ScriptingSystem::SYSTEM_NAME = "Scripting";
+
+/// @brief Marks one chain as running. The outermost one holds the budget that
+/// the chains it sets off share, and stops the scripts whose entity went
+/// meanwhile when it ends.
+class ScriptingSystem::ChainScope
+{
+public:
+    explicit ChainScope(ScriptingSystem& system)
+        : m_system(system)
+        , m_isOutermost(system.m_chainBudget == nullptr)
+    {
+        if (m_isOutermost)
+        {
+            m_system.m_chainBudget = &m_budget;
+        }
+    }
+
+    ~ChainScope()
+    {
+        if (m_isOutermost)
+        {
+            m_system.m_chainBudget = nullptr;
+            m_system.stopScriptsOfDestroyedEntities();
+        }
+    }
+
+    ChainScope(const ChainScope&) = delete;
+    ChainScope& operator=(const ChainScope&) = delete;
+
+private:
+    ScriptingSystem& m_system;
+    ExecutionBudget m_budget;
+    bool m_isOutermost;
+};
+
+ScriptingSystem::~ScriptingSystem()
+{
+    // shutdown() is the way to take handlers off the bus; the engine may be
+    // gone by now. The scripts must not call back into this object.
+    for (auto* instance : m_activeInstances)
+    {
+        instance->setRegisteredWith(nullptr);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // ISystem interface
@@ -160,6 +198,12 @@ bool ScriptingSystem::initialize(Engine& engine)
     // Register all built-in node types
     registerCoreNodes();
 
+    if (m_entityDestroyedSubscription == 0)
+    {
+        m_entityDestroyedSubscription = engine.getEventBus().subscribe<EntityDestroyedEvent>(
+            [this](const EntityDestroyedEvent& e) { onEntityDestroyed(e.entityId); });
+    }
+
     Logger::info("[ScriptingSystem] Initialized with " +
                  std::to_string(m_nodeRegistry.nodeCount()) + " node types");
     return true;
@@ -171,6 +215,11 @@ void ScriptingSystem::shutdown()
     m_sceneBlackboard.clear();
     // Note: appBlackboard persists across scenes but is cleared on shutdown
     m_appBlackboard.clear();
+    if (m_engine)
+    {
+        m_engine->getEventBus().unsubscribe(m_entityDestroyedSubscription);
+    }
+    m_entityDestroyedSubscription = 0;
     m_engine = nullptr;
 
     Logger::info("[ScriptingSystem] Shut down");
@@ -178,23 +227,12 @@ void ScriptingSystem::shutdown()
 
 void ScriptingSystem::deactivateAllInstances()
 {
-    // Take each instance's handlers off the EventBus: every handler holds a
-    // pointer to this system, and the bus outlives it.
-    if (m_engine)
+    // Takes each instance's handlers off the EventBus too: every handler holds
+    // a pointer to this system, and the bus outlives it.
+    while (!m_activeInstances.empty())
     {
-        for (auto* instance : m_activeInstances)
-        {
-            for (uint32_t subId : instance->subscriptions())
-            {
-                m_engine->getEventBus().unsubscribe(subId);
-            }
-            instance->clearSubscriptions();
-            instance->pendingActions().clear();
-            instance->setSharedBlackboards({});
-            instance->setActive(false);
-        }
+        unregisterInstance(*m_activeInstances.back());
     }
-    m_activeInstances.clear();
 }
 
 void ScriptingSystem::update(float deltaTime)
@@ -221,32 +259,88 @@ void ScriptingSystem::onSceneLoad(Scene& /*scene*/)
                  std::to_string(m_activeInstances.size()) + " active scripts");
 }
 
-void ScriptingSystem::fireOnDestroyNodes(Scene& scene)
+void ScriptingSystem::fireOnDestroyNodes(ScriptInstance& instance)
+{
+    const uint32_t generation = instance.generation();
+    for (uint32_t nodeId : instance.nodesByType("OnDestroy"))
+    {
+        fireEvent(instance, nodeId);
+        if (!isInstanceActive(&instance, generation))
+        {
+            return;  // The script ended itself; the list may be gone.
+        }
+    }
+}
+
+void ScriptingSystem::fireOnDestroyForScene(Scene& scene)
 {
     m_unloadingScene = true;
     {
         // An entity one script destroys stays until every script has run.
         Scene::ScopedUpdate update(scene);
-        for (auto* instance : m_activeInstances)
+        const std::vector<ScriptInstance*> instances = m_activeInstances;
+        for (auto* instance : instances)
         {
+            if (!isInstanceActive(instance))
+            {
+                continue;  // An earlier script ended it.
+            }
             // A script whose entity went earlier has fired already.
             const uint32_t owner = instance->entityId();
             if (owner != 0 && !scene.findEntityById(owner))
             {
                 continue;
             }
-            for (uint32_t nodeId : instance->nodesByType("OnDestroy"))
-            {
-                fireEvent(*instance, nodeId);
-            }
+            fireOnDestroyNodes(*instance);
         }
     }
     m_unloadingScene = false;
 }
 
+void ScriptingSystem::onEntityDestroyed(uint32_t entityId)
+{
+    // fireOnDestroyForScene fires the nodes itself, once, and every script
+    // stops after it.
+    if (m_unloadingScene || entityId == 0)
+    {
+        return;
+    }
+    std::vector<ScriptInstance*> owned;
+    std::copy_if(m_activeInstances.begin(), m_activeInstances.end(), std::back_inserter(owned),
+                 [entityId](const ScriptInstance* i) { return i->entityId() == entityId; });
+    for (auto* instance : owned)
+    {
+        if (isInstanceActive(instance))
+        {
+            fireOnDestroyNodes(*instance);
+        }
+    }
+    for (auto* instance : owned)
+    {
+        if (isInstanceActive(instance))
+        {
+            m_stoppingInstances.push_back(instance);
+        }
+    }
+    // A script that destroys its own entity still runs the rest of its chain,
+    // with its variables.
+    if (!m_chainBudget)
+    {
+        stopScriptsOfDestroyedEntities();
+    }
+}
+
+void ScriptingSystem::stopScriptsOfDestroyedEntities()
+{
+    while (!m_stoppingInstances.empty())
+    {
+        unregisterInstance(*m_stoppingInstances.back());
+    }
+}
+
 void ScriptingSystem::onSceneUnload(Scene& scene)
 {
-    fireOnDestroyNodes(scene);
+    fireOnDestroyForScene(scene);
     deactivateAllInstances();
     m_sceneBlackboard.clear();
 
@@ -329,6 +423,7 @@ void ScriptingSystem::registerInstance(ScriptInstance& instance, Blackboard* ent
     shareBlackboards(instance, entityBlackboard);
     subscribeEventNodes(instance);
     instance.setActive(true);
+    instance.setRegisteredWith(this);
     m_activeInstances.push_back(&instance);
 }
 
@@ -345,11 +440,12 @@ void ScriptingSystem::unregisterInstance(ScriptInstance& instance)
     instance.pendingActions().clear();
     instance.setSharedBlackboards({});
     instance.setActive(false);
+    instance.setRegisteredWith(nullptr);
 
-    m_activeInstances.erase(
-        std::remove(m_activeInstances.begin(), m_activeInstances.end(),
-                    &instance),
-        m_activeInstances.end());
+    for (auto* list : {&m_activeInstances, &m_stoppingInstances})
+    {
+        list->erase(std::remove(list->begin(), list->end(), &instance), list->end());
+    }
 }
 
 bool ScriptingSystem::isInstanceActive(const ScriptInstance* instance) const
@@ -358,9 +454,8 @@ bool ScriptingSystem::isInstanceActive(const ScriptInstance* instance) const
     {
         return false;
     }
-    // Liveness check: pointer must still be in the active list. A destroyed
-    // instance was either unregistered first (removing it from the list) or
-    // the registration invariant was violated (caller bug).
+    // Liveness check: pointer must still be in the active list. An instance
+    // leaves it when it is unregistered, which its destructor does too.
     return std::find(m_activeInstances.begin(), m_activeInstances.end(),
                      instance) != m_activeInstances.end();
 }
@@ -485,17 +580,17 @@ void ScriptingSystem::subscribeEventNodes(ScriptInstance& instance)
         }
         else if (eventTypeName == "EntityDestroyedEvent")
         {
-            // OnDestroy: fires for the owning entity only (a graph attached to
-            // entity 0 hears every one). onSceneUnload fires these nodes
-            // itself, so what they destroy then must not fire them again.
-            const uint32_t ownerEntity = instance.entityId();
+            // OnDestroy: onEntityDestroyed fires the nodes of the scripts on the
+            // entity. A graph attached to entity 0 hears every destruction, but
+            // not those during an unload, where fireOnDestroyForScene fires it.
+            if (instance.entityId() != 0)
+            {
+                continue;
+            }
             subId = subscribeFilteredEventNode<EntityDestroyedEvent>(
                 this, &instance, nodeDef.id, "Destroying",
-                [this, ownerEntity](const EntityDestroyedEvent& e, ScriptNodeInstance&) -> bool
-                {
-                    return !m_unloadingScene
-                        && (ownerEntity == 0 || e.entityId == ownerEntity);
-                });
+                [this](const EntityDestroyedEvent&, ScriptNodeInstance&) -> bool
+                { return !m_unloadingScene; });
         }
         else if (eventTypeName == "CollisionEnterEvent")
         {
@@ -590,8 +685,17 @@ void ScriptingSystem::fireEvent(ScriptInstance& instance, uint32_t nodeId)
         return;
     }
 
-    ScriptContext ctx(instance, m_nodeRegistry, m_engine);
+    const ChainScope chain(*this);
+    ScriptContext ctx(instance, m_nodeRegistry, m_engine, m_chainBudget);
     ctx.executeNode(nodeId);
+}
+
+void ScriptingSystem::triggerOutput(ScriptInstance& instance, const ScriptNodeInstance& node,
+                                    const std::string& pinName)
+{
+    const ChainScope chain(*this);
+    ScriptContext ctx(instance, m_nodeRegistry, m_engine, m_chainBudget);
+    ctx.triggerOutput(node, pinName);
 }
 
 // ---------------------------------------------------------------------------
@@ -605,15 +709,18 @@ void ScriptingSystem::tickUpdateNodes(float deltaTime)
         return;
     }
 
-    for (auto* instance : m_activeInstances)
+    // A copy: a script may register, unregister or destroy scripts.
+    const std::vector<ScriptInstance*> instances = m_activeInstances;
+    for (auto* instance : instances)
     {
-        if (!instance->isActive())
+        if (!isInstanceActive(instance) || !instance->isActive())
         {
             continue;
         }
 
         // Use the cached OnUpdate node list built at initialize() time. This
         // collapses a per-frame O(nodes) scan into O(OnUpdates) (audit H3).
+        const uint32_t generation = instance->generation();
         for (uint32_t nodeId : instance->updateNodes())
         {
             ScriptNodeInstance* nodeInst = instance->getNodeInstance(nodeId);
@@ -626,9 +733,11 @@ void ScriptingSystem::tickUpdateNodes(float deltaTime)
             static const PinId pinDeltaTime = internPin("deltaTime");
             nodeInst->outputValues[pinDeltaTime] = ScriptValue(deltaTime);
 
-            static const PinId pinTick = internPin("Tick");
-            ScriptContext ctx(*instance, m_nodeRegistry, m_engine);
-            ctx.triggerOutput(*nodeInst, pinTick);
+            triggerOutput(*instance, *nodeInst, "Tick");
+            if (!isInstanceActive(instance, generation))
+            {
+                break;  // The script ended itself; the node list may be gone.
+            }
         }
     }
 }
@@ -640,88 +749,80 @@ void ScriptingSystem::tickLatentActions(float deltaTime)
         return;
     }
 
-    for (auto* instance : m_activeInstances)
+    // A copy: a script may register, unregister or destroy scripts.
+    const std::vector<ScriptInstance*> instances = m_activeInstances;
+    for (auto* instance : instances)
     {
-        if (!instance->isActive())
+        if (isInstanceActive(instance) && instance->isActive()
+            && !instance->pendingActions().empty())
         {
-            continue;
+            tickLatentActionsOf(*instance, deltaTime);
+        }
+    }
+}
+
+void ScriptingSystem::tickLatentActionsOf(ScriptInstance& instance, float deltaTime)
+{
+    // Taken out of the instance while they run: a callback may schedule more
+    // actions, or unregister or destroy the script.
+    const uint32_t generation = instance.generation();
+    std::vector<PendingLatentAction> waiting = std::move(instance.pendingActions());
+    instance.pendingActions().clear();
+
+    std::vector<PendingLatentAction> completed;
+    std::vector<PendingLatentAction> pending;
+    pending.reserve(waiting.size());
+
+    for (auto& action : waiting)
+    {
+        bool done = false;
+        if (action.condition)
+        {
+            // Condition-based: check each frame
+            done = action.condition();
+        }
+        else if (action.remainingTime >= 0.0f)
+        {
+            // Time-based: count down
+            action.remainingTime -= deltaTime;
+            done = action.remainingTime <= 0.0f;
         }
 
-        auto& actions = instance->pendingActions();
-        const size_t countAtStart = actions.size();
-
-        // Single pass: update each action's state, classify as done/not-done,
-        // and partition in place. O(N) vs. the prior O(N^2) that used
-        // find_if+erase per completed action (audit H5).
-        std::vector<PendingLatentAction> completed;
-        std::vector<PendingLatentAction> pending;
-        pending.reserve(countAtStart);
-
-        for (size_t i = 0; i < countAtStart; ++i)
+        // Per-frame tick callback (Timeline, MoveTo) — fires with progress
+        // [0,1] while the action is still pending. Guard against non-finite
+        // inputs that would produce NaN progress.
+        if (action.onTick && std::isfinite(action.totalDuration) &&
+            action.totalDuration > 0.0f)
         {
-            // `action` must not be used after onTick: a callback that
-            // schedules a new action reallocates `actions`.
-            bool done = false;
-            auto& action = actions[i];
-
-            if (action.condition)
-            {
-                // Condition-based: check each frame
-                done = action.condition();
-            }
-            else if (action.remainingTime >= 0.0f)
-            {
-                // Time-based: count down
-                action.remainingTime -= deltaTime;
-                done = action.remainingTime <= 0.0f;
-            }
-
-            // Per-frame tick callback (Timeline, MoveTo) — fires with progress
-            // [0,1] while the action is still pending. Guard against non-finite
-            // inputs that would produce NaN progress.
-            if (action.onTick && std::isfinite(action.totalDuration) &&
-                action.totalDuration > 0.0f)
-            {
-                float progress = 1.0f - (action.remainingTime / action.totalDuration);
-                if (!std::isfinite(progress)) progress = 0.0f;
-                if (progress < 0.0f) progress = 0.0f;
-                if (progress > 1.0f) progress = 1.0f;
-                // Call a copy: the callback may reallocate `actions`, which
-                // would destroy the std::function that is running.
-                const auto tick = action.onTick;
-                tick(progress);
-            }
-
-            auto& current = actions[i];
-            if (done)
-            {
-                completed.push_back(std::move(current));
-            }
-            else
-            {
-                pending.push_back(std::move(current));
-            }
+            float progress = 1.0f - (action.remainingTime / action.totalDuration);
+            if (!std::isfinite(progress)) progress = 0.0f;
+            if (progress < 0.0f) progress = 0.0f;
+            if (progress > 1.0f) progress = 1.0f;
+            action.onTick(progress);
         }
 
-        // Preserve any actions that were scheduled during an onTick callback
-        // (rare — none of the built-in nodes currently do this, but keep the
-        // semantics correct).
-        for (size_t i = countAtStart; i < actions.size(); ++i)
+        if (!isInstanceActive(&instance, generation))
         {
-            pending.push_back(std::move(actions[i]));
+            return;  // A callback ended the script, and its waits with it.
         }
-        actions = std::move(pending);
+        (done ? completed : pending).push_back(std::move(action));
+    }
 
-        // Fire continuations. triggerOutput may itself schedule new latent
-        // actions via scheduleDelay — those are appended to `actions` for
-        // the next frame.
-        for (const auto& action : completed)
+    // What the callbacks scheduled waits behind the rest.
+    std::vector<PendingLatentAction>& scheduled = instance.pendingActions();
+    std::move(scheduled.begin(), scheduled.end(), std::back_inserter(pending));
+    scheduled = std::move(pending);
+
+    // Fire continuations. They may schedule new latent actions, which wait for
+    // the next frame.
+    for (const auto& action : completed)
+    {
+        if (const ScriptNodeInstance* nodeInst = instance.getNodeInstance(action.nodeId))
         {
-            ScriptNodeInstance* nodeInst = instance->getNodeInstance(action.nodeId);
-            if (nodeInst)
+            triggerOutput(instance, *nodeInst, action.outputPin);
+            if (!isInstanceActive(&instance, generation))
             {
-                ScriptContext ctx(*instance, m_nodeRegistry, m_engine);
-                ctx.triggerOutput(*nodeInst, action.outputPin);
+                return;
             }
         }
     }

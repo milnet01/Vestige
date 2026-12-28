@@ -379,7 +379,7 @@ Visual graph-based gameplay logic. Domain `ISystem`. See `docs/phases/phase_09e_
 - `ScriptInstance` — per-entity runtime state bound to one graph. Holds per-node `ScriptNodeInstance`, graph-scope blackboard, pending latents, event-subscription IDs. Hot-path caches (`updateNodes`, `outputByNode`, `inputByNode`) built once at init — per-frame lookups O(pins/node).
 - `ScriptContext` — short-lived per-impulse record. Pin-pull / pin-trigger API + call-depth + node-count guards against runaway scripts.
 
-**EventBus bridge.** `ScriptingSystem::subscribeEventNodes` walks a graph's event nodes and subscribes each via a templated helper. Captures `ScriptingSystem* + ScriptInstance*`; every callback guarded with `isInstanceActive()` (liveness lookup against `m_activeInstances`) — cannot UAF even if instance destroyed without matching `unregisterInstance()`.
+**EventBus bridge.** `ScriptingSystem::subscribeEventNodes` walks a graph's event nodes and subscribes each via a templated helper. Captures `ScriptingSystem* + ScriptInstance*`; every callback guarded with `isInstanceActive()` (liveness lookup against `m_activeInstances`). `~ScriptInstance` unregisters a registered instance, so a destroyed one is never in that list.
 
 **Per-frame.** `update()` runs two passes: `tickUpdateNodes` (cached `OnUpdate` IDs per active instance) and `tickLatentActions` (single-pass partition into completed + pending, fires completed continuations which may schedule more; O(N)).
 

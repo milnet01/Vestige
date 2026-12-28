@@ -19,6 +19,15 @@ namespace Vestige
 
 class Engine;
 
+/// @brief How much a chain has run so far. The scripts that a chain sets off
+/// by publishing an event count towards the same one.
+struct ExecutionBudget
+{
+    int callDepth = 0;
+    int nodesExecuted = 0;
+    bool aborted = false;  ///< A limit was hit; no execution node runs any more.
+};
+
 /// @brief Execution context for one impulse through a script graph.
 ///
 /// Created when an event fires or execution is resumed from a latent action.
@@ -40,9 +49,16 @@ public:
     ///   ``reinterpret_cast<Engine*>(&nullptr)`` hack to get around the
     ///   reference-must-be-valid rule — that was UB optimizable to false
     ///   under -O2, fixed by making the pointer nullable here (AUDIT.md §H5).
+    /// @param sharedBudget The budget of the chain this one is part of; it
+    ///   must outlive the context. Null gives the context its own.
     ScriptContext(ScriptInstance& instance,
                   const NodeTypeRegistry& registry,
-                  Engine* engine);
+                  Engine* engine,
+                  ExecutionBudget* sharedBudget = nullptr);
+
+    // m_budget may refer to the context's own m_ownBudget.
+    ScriptContext(const ScriptContext&) = delete;
+    ScriptContext& operator=(const ScriptContext&) = delete;
 
     // -- Data evaluation (pull from connected outputs or use default) --
 
@@ -160,23 +176,22 @@ public:
 
     // -- Diagnostics --
 
-    int callDepth() const { return m_callDepth; }
-    int nodesExecuted() const { return m_nodesExecuted; }
+    int callDepth() const { return m_budget.callDepth; }
+    int nodesExecuted() const { return m_budget.nodesExecuted; }
 
     /// @brief True once the chain has hit MAX_CALL_DEPTH or
     /// MAX_NODES_PER_CHAIN. No further execution node runs in this context; a
     /// node that loops over its outputs should stop looping. The input that
     /// hit the limit was read as if the refused pure node gave 0; the running
     /// node's other inputs still evaluate, within the same limits.
-    bool isAborted() const { return m_aborted; }
+    bool isAborted() const { return m_budget.aborted; }
 
-    /// @brief Maximum nested nodes within a single context, pure nodes
+    /// @brief Maximum nested nodes within a single chain, pure nodes
     /// included. Reaching it aborts the whole chain. Prevents infinite recursion via a cycle of execution-pin connections.
     /// 256 leaves plenty of room for legitimate branch/sequence/switch
-    /// nesting while catching pathological graphs. Counter is local to one
-    /// ScriptContext and resets when the context is destroyed, so latent
-    /// re-triggers and new event dispatches start fresh (see
-    /// ScriptInstance::MAX_EVENT_REENTRY_DEPTH for cross-dispatch bounds).
+    /// nesting while catching pathological graphs. Latent re-triggers and
+    /// events from outside a script start at 0; a script that hears an event
+    /// a script published counts on from the publisher (3D_E-1544).
     static constexpr int MAX_CALL_DEPTH = 256;
 
     /// @brief Maximum total nodes executed within a single chain, pure nodes
@@ -204,9 +219,8 @@ private:
     const NodeTypeRegistry& m_registry;
     Engine* m_engine;  ///< Nullable; see constructor docstring.
 
-    int m_callDepth = 0;
-    int m_nodesExecuted = 0;
-    bool m_aborted = false;
+    ExecutionBudget m_ownBudget;  ///< Unused when the budget is shared.
+    ExecutionBudget& m_budget;
     int m_refusedEvaluations = 0; ///< Pure nodes a limit kept from running.
     PinId m_entryPin = INVALID_PIN_ID; ///< Set by triggerOutput before executeNode.
 

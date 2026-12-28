@@ -14,6 +14,7 @@
 #include "scripting/event_nodes.h"
 #include "scripting/action_nodes.h"
 #include "scripting/latent_nodes.h"
+#include "scripting/script_component.h"
 #include "core/engine.h"
 #include "core/event.h"
 #include "core/system_events.h"
@@ -23,11 +24,15 @@
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -330,8 +335,11 @@ TEST(ScriptingSystemBridge, IsInstanceActiveGenerationGate_Sc6)
     EXPECT_TRUE(sys.isInstanceActive(&instance, gen0));
 
     // Re-initialize bumps the generation. The captured gen0 must now
-    // fail the gate while the up-to-date generation passes.
+    // fail the gate while the up-to-date generation passes, once the
+    // instance is registered again (3D_E-1545).
     instance.initialize(graph, 1);
+    EXPECT_FALSE(sys.isInstanceActive(&instance));
+    sys.registerInstance(instance);
     EXPECT_NE(gen0, instance.generation());
     EXPECT_FALSE(sys.isInstanceActive(&instance, gen0))
         << "stale-generation subscription must be gated out (ABA hazard)";
@@ -775,6 +783,249 @@ TEST(ScriptingSystemBridge, OnDestroyDoesNotFireAgainAtUnloadForAnEntityAlreadyG
     rig.scene->removeEntity(rig.owner);
     rig.sys.onSceneUnload(*rig.scene);
     EXPECT_EQ(rig.gone, 1);
+}
+
+// --- A script stops with its entity (3D_E-1788) -----------------------------
+
+TEST(ScriptingSystemBridge, AWaitingScriptStopsWhenItsEntityIsDestroyed_1788)
+{
+    OnDestroyRig rig;
+    const uint32_t delay = rig.graph.addNode("Delay");
+    rig.graph.addConnection(delay, "Completed", rig.publishNode, "Exec");
+    rig.start(rig.owner);
+    rig.sys.fireEvent(rig.instance, delay);
+    ASSERT_EQ(rig.instance.pendingActions().size(), 1u);
+
+    rig.scene->removeEntity(rig.owner);
+    EXPECT_EQ(rig.gone, 1) << "On Destroy still fires";
+    EXPECT_TRUE(rig.instance.pendingActions().empty());
+    EXPECT_FALSE(rig.sys.isInstanceActive(&rig.instance));
+    rig.sys.update(100.0f);
+    EXPECT_EQ(rig.gone, 1) << "the wait went on after the entity was gone";
+}
+
+TEST(ScriptingSystemBridge, AScriptThatDestroysItsEntityRunsItsChainToTheEnd_1788)
+{
+    OnDestroyRig rig;
+    const uint32_t destroy = rig.graph.addNode("DestroyEntity");
+    const uint32_t setScore = rig.graph.addNode("SetVariable");
+    rig.graph.findNode(setScore)->properties = {
+        {"Name", ScriptValue(std::string("score"))},
+        {"Scope", ScriptValue(std::string("scene"))},
+        {"Value", ScriptValue(5.0f)}};
+    rig.graph.addConnection(destroy, "Then", setScore, "Exec");
+    rig.start(rig.owner);
+
+    rig.sys.fireEvent(rig.instance, destroy);
+    EXPECT_FLOAT_EQ(rig.sys.sceneBlackboard().get("score").asFloat(), 5.0f);
+    EXPECT_FALSE(rig.sys.isInstanceActive(&rig.instance));
+}
+
+TEST(ScriptingSystemBridge, AnEntityVariableWithoutAnEntityStoreIsReportedOnce_1788)
+{
+    Engine engine;
+    ScriptingSystem sys;
+    ASSERT_TRUE(sys.initialize(engine));
+    ScriptGraph graph;
+    const uint32_t set = graph.addNode("SetVariable");
+    graph.findNode(set)->properties = {{"Name", ScriptValue(std::string("health"))},
+                                       {"Scope", ScriptValue(std::string("entity"))}};
+    ScriptInstance instance;
+    instance.initialize(graph, 1);
+    Blackboard store;
+    sys.registerInstance(instance, &store);
+    Logger::clearEntries();
+    sys.fireEvent(instance, set);
+    EXPECT_EQ(Testing::countWarningsContaining("no entity store"), 0u);
+
+    sys.unregisterInstance(instance);
+    sys.registerInstance(instance);
+    sys.fireEvent(instance, set);
+    sys.fireEvent(instance, set);
+    EXPECT_EQ(Testing::countWarningsContaining("no entity store"), 1u);
+    sys.shutdown();
+}
+
+// --- Scripts that come and go while scripts run (3D_E-1545) -----------------
+
+namespace
+{
+
+/// Three scripts, each publishing its own name ("a", "b", "c") every frame.
+/// `heard` counts them, and `onEvent` runs for each.
+struct TickRig
+{
+    Engine engine;
+    ScriptingSystem sys;
+    ScriptGraph graphs[3];
+    std::unique_ptr<ScriptInstance> scripts[3];
+    std::map<std::string, int> heard;
+    std::function<void(const std::string&)> onEvent;
+
+    TickRig()
+    {
+        EXPECT_TRUE(sys.initialize(engine));
+        engine.getEventBus().subscribe<ScriptCustomEvent>(
+            [this](const ScriptCustomEvent& e)
+            {
+                ++heard[e.name];
+                if (onEvent) onEvent(e.name);
+            });
+        for (int i = 0; i < 3; ++i)
+        {
+            const uint32_t tick = graphs[i].addNode("OnUpdate");
+            const uint32_t publish = graphs[i].addNode("PublishEvent");
+            graphs[i].findNode(publish)->properties["name"] =
+                ScriptValue(std::string(1, static_cast<char>('a' + i)));
+            graphs[i].addConnection(tick, "Tick", publish, "Exec");
+            scripts[i] = std::make_unique<ScriptInstance>();
+            scripts[i]->initialize(graphs[i], 0);
+            sys.registerInstance(*scripts[i]);
+        }
+    }
+
+    ~TickRig() { sys.shutdown(); }
+};
+
+}  // namespace
+
+TEST(ScriptingSystemBridge, UnregisteringAScriptDuringATickSkipsNoOther_1545)
+{
+    TickRig rig;
+    rig.onEvent = [&rig](const std::string& name)
+    {
+        if (name == "a") rig.sys.unregisterInstance(*rig.scripts[0]);
+    };
+    rig.sys.update(0.1f);
+    EXPECT_EQ(rig.heard, (std::map<std::string, int>{{"a", 1}, {"b", 1}, {"c", 1}}));
+}
+
+TEST(ScriptingSystemBridge, UnloadingTheSceneDuringATickStopsTheOthers_1545)
+{
+    TickRig rig;
+    Scene scene;
+    rig.onEvent = [&](const std::string&) { rig.sys.onSceneUnload(scene); };
+    rig.sys.update(0.1f);
+    EXPECT_EQ(rig.heard, (std::map<std::string, int>{{"a", 1}}));
+    EXPECT_TRUE(rig.sys.activeInstances().empty());
+}
+
+TEST(ScriptingSystemBridge, DestroyingAnotherScriptDuringATickIsSafe_1545)
+{
+    TickRig rig;
+    rig.onEvent = [&rig](const std::string& name)
+    {
+        if (name == "a") rig.scripts[1].reset();
+    };
+    rig.sys.update(0.1f);
+    EXPECT_EQ(rig.heard, (std::map<std::string, int>{{"a", 1}, {"c", 1}}));
+}
+
+TEST(ScriptingSystemBridge, AWaitThatEndsItsOwnScriptIsSafe_1545)
+{
+    TickRig rig;
+    ScriptInstance& script = *rig.scripts[0];
+    for (int i = 0; i < 3; ++i)
+    {
+        PendingLatentAction wait;
+        wait.nodeId = rig.graphs[0].nodes[0].id;  // finishing it would publish "a"
+        wait.outputPin = "Tick";
+        wait.condition = [&rig, &script] { rig.sys.unregisterInstance(script); return true; };
+        script.addLatentAction(std::move(wait));
+    }
+    rig.sys.update(0.1f);
+    EXPECT_EQ(rig.heard["a"], 1) << "only the frame's own tick";
+    EXPECT_TRUE(script.pendingActions().empty());
+}
+
+TEST(ScriptingSystemBridge, AScriptStartedAgainFiresItsEventsOnce_1545)
+{
+    Engine engine;
+    ScriptingSystem sys;
+    ASSERT_TRUE(sys.initialize(engine));
+    int heard = 0;
+    engine.getEventBus().subscribe<ScriptCustomEvent>([&](const ScriptCustomEvent&) { ++heard; });
+    ScriptGraph graph;
+    const uint32_t key = graph.addNode("OnKeyPressed");
+    graph.addConnection(key, "Pressed", graph.addNode("PublishEvent"), "Exec");
+    ScriptInstance instance;
+    instance.initialize(graph, 1);
+    sys.registerInstance(instance);
+    const size_t listeners = engine.getEventBus().getListenerCount();
+
+    instance.initialize(graph, 1);
+    sys.registerInstance(instance);
+    EXPECT_EQ(engine.getEventBus().getListenerCount(), listeners) << "old handlers were left";
+    engine.getEventBus().publish(KeyPressedEvent(42, false));
+    EXPECT_EQ(heard, 1);
+    sys.shutdown();
+}
+
+TEST(ScriptingSystemBridge, DestroyingAScriptComponentUnregistersItsScripts_1545)
+{
+    Engine engine;
+    ScriptingSystem sys;
+    ASSERT_TRUE(sys.initialize(engine));
+    ScriptGraph graph;
+    graph.addNode("OnUpdate");
+    {
+        ScriptComponent component;
+        component.instances().push_back(std::make_unique<ScriptInstance>());
+        component.instances()[0]->initialize(graph, 1);
+        sys.registerInstance(*component.instances()[0], &component.entityBlackboard());
+        ASSERT_EQ(sys.activeInstances().size(), 1u);
+    }
+    EXPECT_TRUE(sys.activeInstances().empty());
+    sys.update(0.1f);
+    sys.shutdown();
+}
+
+// --- One budget for a chain and the scripts it sets off (3D_E-1544) ---------
+
+// "a" loops 50 times over "b", which loops 50 times over "c", which runs 50
+// counting nodes: 125,000 of them, more than one chain may run.
+TEST(ScriptingSystemBridge, NestedEventsShareOneNodeBudget_1544)
+{
+    Engine engine;
+    ScriptingSystem sys;
+    ASSERT_TRUE(sys.initialize(engine));
+    int counted = 0;
+    sys.nodeRegistry().registerNode({
+        "TestCount", "Test Count", "Test", "",
+        {{PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}}}, {}, "", false, false,
+        [&counted](ScriptContext&, const ScriptNodeInstance&) { ++counted; }});
+
+    ScriptGraph graph;
+    const auto loopOnEvent = [&graph](const std::string& heard, uint32_t body)
+    {
+        const uint32_t onEvent = graph.addNode("OnCustomEvent");
+        graph.findNode(onEvent)->properties["Name"] = ScriptValue(heard);
+        const uint32_t loop = graph.addNode("ForLoop");
+        graph.findNode(loop)->properties["Last"] = ScriptValue(49);
+        graph.addConnection(onEvent, "Fired", loop, "Exec");
+        graph.addConnection(loop, "Body", body, "Exec");
+    };
+    const auto publish = [&graph](const std::string& name)
+    {
+        const uint32_t node = graph.addNode("PublishEvent");
+        graph.findNode(node)->properties["name"] = ScriptValue(name);
+        return node;
+    };
+    loopOnEvent("a", publish("b"));
+    loopOnEvent("b", publish("c"));
+    loopOnEvent("c", graph.addNode("TestCount"));
+    ScriptInstance instance;
+    instance.initialize(graph, 1);
+    sys.registerInstance(instance);
+
+    engine.getEventBus().publish(ScriptCustomEvent("a", ScriptValue(0.0f)));
+    EXPECT_GT(counted, 0);
+    EXPECT_LE(counted, ScriptContext::MAX_NODES_PER_CHAIN);
+
+    counted = 0;
+    engine.getEventBus().publish(ScriptCustomEvent("c", ScriptValue(0.0f)));
+    EXPECT_EQ(counted, 50) << "the next event starts with a full budget";
+    sys.shutdown();
 }
 
 // --- Light nodes (3D_E-1541, 3D_E-1547) -------------------------------------

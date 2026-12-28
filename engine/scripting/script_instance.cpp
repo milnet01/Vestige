@@ -6,6 +6,7 @@
 #include "scripting/script_instance.h"
 
 #include "core/logger.h"
+#include "scripting/scripting_system.h"
 
 #include <algorithm>
 #include <string>
@@ -13,8 +14,20 @@
 namespace Vestige
 {
 
+ScriptInstance::~ScriptInstance()
+{
+    if (m_registeredWith)
+    {
+        m_registeredWith->unregisterInstance(*this);
+    }
+}
+
 void ScriptInstance::initialize(const ScriptGraph& graph, uint32_t entityId)
 {
+    if (m_registeredWith)
+    {
+        m_registeredWith->unregisterInstance(*this);
+    }
     m_graph = &graph;
     m_entityId = entityId;
     m_active = false;
@@ -22,6 +35,7 @@ void ScriptInstance::initialize(const ScriptGraph& graph, uint32_t entityId)
     m_graphBlackboard.clear();
     m_pendingActions.clear();
     m_pendingLimitReported = false;
+    m_noEntityStoreReported = false;
     m_subscriptions.clear();
 
     // Bump generation — latent-action callbacks captured under a previous
@@ -106,6 +120,13 @@ Blackboard& ScriptInstance::blackboard(VariableScope scope)
     case VariableScope::FLOW:
     case VariableScope::GRAPH:
     case VariableScope::SAVED:       break;
+    }
+    if (scope == VariableScope::ENTITY && !shared && !m_noEntityStoreReported)
+    {
+        m_noEntityStoreReported = true;
+        Logger::warning("[ScriptInstance] Graph '" + (m_graph ? m_graph->name : std::string())
+                        + "' has no entity store: its entity variables are not shared "
+                          "with the entity's other scripts");
     }
     return shared ? *shared : m_graphBlackboard;
 }

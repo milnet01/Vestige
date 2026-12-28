@@ -29,19 +29,6 @@ protected:
     }
 
     NodeTypeRegistry m_registry;
-
-    // Build a graph, instance, and context for testing
-    struct TestSetup
-    {
-        ScriptGraph graph;
-        ScriptInstance instance;
-    };
-
-    TestSetup makeSetup()
-    {
-        TestSetup ts;
-        return ts;
-    }
 };
 
 TEST_F(ScriptContextTest, BranchFollowsItsCondition)

@@ -153,6 +153,7 @@ class ScriptingSystem : public ISystem
     bool isInstanceActive(const ScriptInstance*) const;
     bool isInstanceActive(const ScriptInstance*, uint32_t expectedGeneration) const;  // ABA guard, audit H9
     void fireEvent(ScriptInstance&, uint32_t nodeId);
+    void triggerOutput(ScriptInstance&, const ScriptNodeInstance&, const std::string& pinName);
 
     NodeTypeRegistry& nodeRegistry();
     Blackboard& sceneBlackboard();
@@ -205,7 +206,7 @@ class ScriptInstance
 /// script_context.h — per-impulse interpreter.
 class ScriptContext
 {
-    ScriptContext(ScriptInstance&, const NodeTypeRegistry&, Engine* /*nullable*/);
+    ScriptContext(ScriptInstance&, const NodeTypeRegistry&, Engine* /*nullable*/, ExecutionBudget* shared = nullptr);
     ScriptValue readInput(const ScriptNodeInstance&, PinId);
     template <typename T> T readInputAs(const ScriptNodeInstance&, PinId);
     void setOutput(const ScriptNodeInstance&, PinId, const ScriptValue&);
@@ -254,7 +255,7 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 - An entity input pin reads 0, the script's own entity, only while nothing is connected to it. A connected pin that brings 0 (nothing found, a hit on something that is no entity) reads `NO_ENTITY_ID`, which resolves to nothing (`ScriptContext::readEntityId`, 3D_E-1540).
 - Pure-node outputs are memoised inside one `ScriptContext` lifetime (audit M11) — the same `(nodeId, pinId)` runs once until the next impure node runs, which empties the cache because it may change what pure nodes read (3D_E-0861). **Opt-out** via `NodeTypeDescriptor::memoizable = false` for nodes that read mutable state mid-chain (`GetVariable`, `FindEntityByName`); leaving the default `true` for those caused `WhileLoop.Condition` to freeze (audit H7/H8).
 - `ScriptContext::triggerOutput` follows **all** matching connections (Phase 10.9 Sc1 — `forEachOutputConnection` semantics) — execution-pin fan-out is a deliberate template pattern (`DoOnce.Then → PlayAnimation + PlaySound`). Compiler pass 6 forbids duplicate **input** connections, not output fan-out.
-- `EventBus` re-entry into the same instance is capped at `ScriptInstance::MAX_EVENT_REENTRY_DEPTH = 4`; per-chain depth is capped at `ScriptContext::MAX_CALL_DEPTH = 256` and total nodes, pure ones included, at `MAX_NODES_PER_CHAIN = 100000`: ten times the 10,000-iteration caps of `ForLoop` and `WhileLoop`, so a loop running up to about nine nodes an iteration reaches its own cap first and still runs `Completed` (3D_E-0862). Latent / new-dispatch chains start a fresh `ScriptContext` so the per-context counters reset.
+- `EventBus` re-entry into the same instance is capped at `ScriptInstance::MAX_EVENT_REENTRY_DEPTH = 4`; per-chain depth is capped at `ScriptContext::MAX_CALL_DEPTH = 256` and total nodes, pure ones included, at `MAX_NODES_PER_CHAIN = 100000`: ten times the 10,000-iteration caps of `ForLoop` and `WhileLoop`, so a loop running up to about nine nodes an iteration reaches its own cap first and still runs `Completed` (3D_E-0862). A script that hears an event a script published shares the publisher's `ExecutionBudget`, so the caps hold for the whole chain (3D_E-1544). Latent chains and events from outside a script start a new one.
 - `FlipFlop` switches before it fires, so a chain that loops back into it takes the other branch. `IsA` reflects the latest firing: after such a loop, the outer branch reads what the inner firing took.
 - Waiting actions are capped at `ScriptInstance::MAX_PENDING_ACTIONS_PER_NODE = 1024` for one node and `MAX_PENDING_ACTIONS = 4096` for the script; past a cap a new one is dropped, and the first drop is logged. No wait lasts longer than `ScriptContext::MAX_LATENT_SECONDS = 3600` (3D_E-1135).
 - `ScriptValue` single-arg constructors are **explicit** (audit M12) — no implicit float-to-pin coercion at call sites; the variant only enters via deliberate `ScriptValue(x)` calls.
@@ -278,7 +279,7 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 2. `EventBus` invokes the lambda that `subscribeOneEventNode` registered at `onSceneLoad`. The lambda captures `(ScriptingSystem*, ScriptInstance*, generation, nodeId)` by value.
 3. Lambda calls `sys->isInstanceActive(inst, gen)`; mismatch → no-op (ABA guard, audit H9).
 4. Lambda populates the event node's output data pins with event fields (`KeyPressedEvent::glfwKey` → `Key` pin, etc.), increments `eventDispatchDepth`, checks `< MAX_EVENT_REENTRY_DEPTH`.
-5. Lambda creates a `ScriptContext(instance, registry, engine)` and calls `ctx.triggerOutput(node, "Then")`. Execution flows through connected nodes, building the per-context pure-node memo cache as it goes.
+5. Lambda calls `ScriptingSystem::triggerOutput` with the event node's own output pin, which creates a `ScriptContext` on the running chain's budget, or on a new one. Execution flows through connected nodes, building the per-context pure-node memo cache as it goes.
 6. `decrementEventDispatchDepth`. Context destructed; per-chain caches die.
 
 **Cold start / scene load:**
@@ -289,7 +290,7 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 
 **Scene unload:**
 
-1. `ScriptingSystem::onSceneUnload` first fires the `OnDestroy` nodes of every script whose entity is still in the scene. An entity removed earlier fires them through `EntityDestroyedEvent`, which `Scene::removeEntity` publishes while the entity is still there.
+1. `ScriptingSystem::onSceneUnload` first fires the `OnDestroy` nodes of every script whose entity is still in the scene. An entity removed earlier fires them through `EntityDestroyedEvent`, which `Scene::removeEntity` publishes while the entity is still there; its scripts are then unregistered, which cancels their waits. When a script destroyed the entity, that happens as the running chain ends (3D_E-1788).
 2. It then deactivates every entry in `m_activeInstances`, which cancels EventBus subscriptions, drops `pendingActions`, and removes the entry. Scene-scope blackboard cleared.
 
 **Shutdown:**
@@ -365,7 +366,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state. Scripting is a runt
 | Runtime nodes-per-chain exceeded (`MAX_NODES_PER_CHAIN = 100000`) | `Logger::error`, chain aborts as above; every pure node read after that gives 0. | Same. |
 | EventBus re-entry exceeded (`MAX_EVENT_REENTRY_DEPTH = 4`) | `Logger::warning`, dispatch dropped. | Designer breaks the publish-loop. |
 | Blackboard cap exceeded (`MAX_KEYS = 1024`) | `Logger::warning` naming the key; insertion rejected, updates still succeed. | Designer audits variable usage. |
-| Use-after-free of `ScriptInstance` from latent / event callback | Guarded by `ScriptingSystem::isInstanceActive(ptr, generation)`. Mismatch → callback no-op. | None — guard is invisible. (Audit H9.) |
+| Use-after-free of `ScriptInstance` from latent / event callback | `~ScriptInstance` and `initialize` unregister a registered instance (3D_E-1545), and `ScriptingSystem::isInstanceActive(ptr, generation)` guards the callbacks. Mismatch → callback no-op. | None — guard is invisible. (Audit H9.) |
 | Subscriber callback throws inside `EventBus::publish` | Propagates to publisher — policy is "callbacks must not throw" (per `engine/core` spec §10). | Fix the callback. |
 | Programmer error (null pointer, invalid pin id) | `assert` (debug) / UB (release). | Fix the caller. |
 | Out of memory | `std::bad_alloc` propagates. | App aborts (CODING_STANDARDS §11 — OOM fatal). |
