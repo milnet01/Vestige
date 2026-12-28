@@ -303,6 +303,35 @@ TEST_F(AudioMusicPlayerTest, NonLoopingTrackFinishesAndStops_Edge)
     EXPECT_TRUE(player.getLayerStreamState(MusicLayer::Ambient).finished);
 }
 
+// A play-once track starts over when it is played again, whether it ran to its
+// end or was stopped while its last buffers played.
+TEST_F(AudioMusicPlayerTest, APlayedOutTrackPlaysAgainFromTheStart)
+{
+    ASSERT_TRUE(player.loadLayer(MusicLayer::Ambient, kFixture));
+    player.setLayerLooping(MusicLayer::Ambient, false);
+    player.playLayer(MusicLayer::Ambient);
+    for (int i = 0; i < 40 && player.isLayerPlaying(MusicLayer::Ambient); ++i)
+    {
+        player.update(0.05f);
+    }
+    ASSERT_TRUE(player.isLayerFinished(MusicLayer::Ambient));
+
+    player.playLayer(MusicLayer::Ambient);
+    EXPECT_TRUE(player.isLayerPlaying(MusicLayer::Ambient));
+    EXPECT_GT(player.getLayerBufferedSeconds(MusicLayer::Ambient), 0.0f)
+        << "the finished track decoded nothing";
+
+    for (int i = 0; i < 40 && !player.getLayerDecoderAtEof(MusicLayer::Ambient); ++i)
+    {
+        player.update(0.05f);
+    }
+    ASSERT_TRUE(player.isLayerPlaying(MusicLayer::Ambient));  // its tail still plays
+    player.stopLayer(MusicLayer::Ambient);
+    player.playLayer(MusicLayer::Ambient);
+    EXPECT_GT(player.getLayerBufferedSeconds(MusicLayer::Ambient), 0.0f)
+        << "a track stopped in its tail decoded nothing";
+}
+
 // Edge — applyIntensity drives loaded layers' target gains from one signal.
 TEST_F(AudioMusicPlayerTest, ApplyIntensitySetsLayerTargets_Edge)
 {

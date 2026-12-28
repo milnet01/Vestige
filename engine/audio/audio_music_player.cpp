@@ -61,6 +61,29 @@ void resetMusicSourceState(ALuint source, int channels)
     alSource3f(source, AL_VELOCITY, 0.0f, 0.0f, 0.0f);
     alSourcef(source, AL_ROLLOFF_FACTOR, 0.0f);
 }
+
+/// Whether a track that does not loop for ever has nothing left to decode:
+/// it finished, or was stopped while its last buffers played.
+bool hasPlayedOut(const StreamingLayer& layer)
+{
+    const MusicStreamState& stream = layer.stream;
+    return stream.finished
+        || (layer.decoderJustHitEof && stream.maxLoops >= 0
+            && stream.loopCount > static_cast<std::uint32_t>(stream.maxLoops));
+}
+
+/// Puts a stopped layer back to the start of its track, as if just loaded;
+/// its loop policy and gain stay.
+void rewindToStart(StreamingLayer& layer)
+{
+    stb_vorbis_seek_start(layer.decoder);
+    layer.decoderJustHitEof = false;
+    layer.stream.totalFramesDecoded = 0;
+    layer.stream.totalFramesConsumed = 0;
+    layer.stream.loopCount = 0;
+    layer.stream.trackFullyDecodedOnce = false;
+    layer.stream.finished = false;
+}
 }
 
 AudioMusicPlayer::AudioMusicPlayer(AudioEngine& engine)
@@ -194,6 +217,10 @@ void AudioMusicPlayer::playLayer(MusicLayer layer)
         return;  // No track loaded, or already playing.
     }
 
+    if (hasPlayedOut(slot))
+    {
+        rewindToStart(slot);
+    }
     slot.active = true;
     slot.gain.targetGain = 1.0f;
 
@@ -645,6 +672,11 @@ bool AudioMusicPlayer::isLayerLoaded(MusicLayer layer) const
 bool AudioMusicPlayer::isLayerPlaying(MusicLayer layer) const
 {
     return layerFor(layer).active;
+}
+
+bool AudioMusicPlayer::isLayerFinished(MusicLayer layer) const
+{
+    return layerFor(layer).stream.finished;
 }
 
 float AudioMusicPlayer::getLayerGain(MusicLayer layer) const

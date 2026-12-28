@@ -66,7 +66,8 @@ public:
 
 private:
     /// @brief While the scene is not playing: stops every playing layer and
-    ///        remembers it, so the next PLAY plays it again.
+    ///        remembers it, and any that played to its end, so the next PLAY
+    ///        plays them again.
     void silenceLayers();
     void resumeLayers();
 

@@ -147,8 +147,9 @@ public:
     /// Replaces any existing track on this layer (unloads it first).
     bool loadLayer(MusicLayer layer, const std::string& clipPath);
 
-    /// Starts streaming the loaded layer. No-op if already playing or
-    /// no track loaded. Acquires an AL source at `SoundPriority::Normal`,
+    /// Starts streaming the loaded layer: from where it was stopped, or
+    /// from the start when a play-once track has played out. No-op if
+    /// already playing or no track loaded. Acquires an AL source at `SoundPriority::Normal`,
     /// primes the buffer ring to the keep-ahead target, and starts
     /// playback. With no source free, the layer stays playing and
     /// update() asks the pool again until one is. Sets `targetGain` to 1.0; gameplay drives
@@ -217,6 +218,9 @@ public:
     /// Number of free (un-queued) buffers for a layer — test-only
     /// introspection for the ring-management assertions (rows 1, 12).
     std::size_t getLayerFreeBufferCount(MusicLayer layer) const;
+
+    /// True when the layer's play-once track has played to its end.
+    bool isLayerFinished(MusicLayer layer) const;
 
     /// Pending (not-yet-fired) stingers on the shared queue. Lets the
     /// stinger test (row 7) observe that `update` drained the queue

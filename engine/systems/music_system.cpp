@@ -51,6 +51,10 @@ void MusicSystem::silenceLayers()
             m_silenced[i] = true;
             m_player.stopLayer(layer);
         }
+        else if (m_player.isLayerFinished(layer))
+        {
+            m_silenced[i] = true;  // a play-once track plays again on the next PLAY
+        }
     }
 }
 

@@ -237,6 +237,23 @@ TEST(ScenePlayback, EditStopsMusicAndPlayResumesTheSameLayers_EditSilence)
         << "PLAY started a layer that was not playing before";
 }
 
+TEST(ScenePlayback, PlayRestartsMusicThatHadPlayedToItsEnd)
+{
+    MusicRig rig;
+    ASSERT_TRUE(rig.ready);
+    rig.player.setLayerLooping(MusicLayer::Ambient, false);
+    rig.player.playLayer(MusicLayer::Ambient);
+    for (int i = 0; i < 40 && rig.player.isLayerPlaying(MusicLayer::Ambient); ++i)
+    {
+        rig.music.update(0.05f);
+    }
+    ASSERT_TRUE(rig.player.isLayerFinished(MusicLayer::Ambient));
+
+    announce(rig.engine, false);
+    announce(rig.engine, true);
+    EXPECT_TRUE(rig.player.isLayerPlaying(MusicLayer::Ambient));
+}
+
 TEST(ScenePlayback, MusicStartedWhileEditingWaitsForPlay_EditSilence)
 {
     MusicRig rig;
