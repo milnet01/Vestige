@@ -15,6 +15,7 @@
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 #include "scene/scene.h"
+#include "utils/path_sandbox.h"
 
 #include <imgui.h>
 
@@ -43,6 +44,8 @@ void ImportDialog::chooseFile(const std::filesystem::path& filePath)
     m_detectedFormat = detectFormat(m_selectedPath);
     m_importScale = 1.0f;
     m_showImportSettings = true;
+    m_problem.clear();
+    m_checkLocation = true;
     analyzeFile();
 }
 
@@ -56,6 +59,13 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
     {
         chooseFile(m_fileBrowser.GetSelected());
         m_fileBrowser.ClearSelected();
+    }
+
+    // Said as soon as the file is picked, not after the user has set it up.
+    if (m_checkLocation && resources)
+    {
+        m_problem = outsideAssetsProblem(m_selectedPath, *resources);
+        m_checkLocation = false;
     }
 
     // Open the import settings popup (must call OpenPopup before BeginPopupModal)
@@ -138,6 +148,15 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
             ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", m_scaleWarning.c_str());
         }
 
+        if (!m_problem.empty())
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.4f, 1.0f));
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 600.0f * dialogScale());
+            ImGui::TextUnformatted(m_problem.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
+        }
+
         ImGui::Separator();
 
         // Centered Import / Cancel buttons
@@ -147,7 +166,7 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
         const float freeWidth = ImGui::GetContentRegionAvail().x - totalWidth;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, freeWidth * 0.5f));
 
-        bool canImport = scene && resources;
+        const bool canImport = scene && resources && m_problem.empty();
         if (!canImport)
         {
             ImGui::BeginDisabled();
@@ -156,8 +175,15 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
         {
             glm::vec3 spawnPos = editorCamera
                 ? editorCamera->getFocusPoint() : glm::vec3(0.0f);
-            performImport(*scene, *resources, selection, spawnPos);
-            ImGui::CloseCurrentPopup();
+            if (performImport(*scene, *resources, selection, spawnPos))
+            {
+                ImGui::CloseCurrentPopup();
+            }
+            else
+            {
+                m_problem = "This model could not be read, so nothing was imported. "
+                            "The Console panel says why.";
+            }
         }
         if (!canImport)
         {
@@ -197,7 +223,20 @@ std::string ImportDialog::detectFormat(const std::filesystem::path& filePath)
     return "Unknown";
 }
 
-void ImportDialog::performImport(Scene& scene, ResourceManager& resources,
+std::string ImportDialog::outsideAssetsProblem(const std::filesystem::path& filePath,
+                                               const ResourceManager& resources)
+{
+    const auto& roots = resources.getSandboxRoots();
+    if (roots.empty() || !PathSandbox::validateInsideRoots(filePath, roots).empty())
+    {
+        return {};
+    }
+    return "This model is outside the assets folder, so Vestige cannot use it. Copy it, with "
+           "the textures and other files it came with, into this folder, then import the "
+           "copy:\n" + roots.front().string();
+}
+
+bool ImportDialog::performImport(Scene& scene, ResourceManager& resources,
                                  Selection& selection, const glm::vec3& spawnPos)
 {
     std::string filePath = m_selectedPath.string();
@@ -217,7 +256,7 @@ void ImportDialog::performImport(Scene& scene, ResourceManager& resources,
         if (!model)
         {
             Logger::error("Import failed: could not load " + filePath);
-            return;
+            return false;
         }
 
         Entity* root = model->instantiate(scene, nullptr, modelName);
@@ -239,7 +278,7 @@ void ImportDialog::performImport(Scene& scene, ResourceManager& resources,
         if (!mesh)
         {
             Logger::error("Import failed: could not load " + filePath);
-            return;
+            return false;
         }
 
         Entity* entity = scene.createEntity(modelName);
@@ -269,6 +308,7 @@ void ImportDialog::performImport(Scene& scene, ResourceManager& resources,
     {
         m_history->execute(std::make_unique<CreateEntityCommand>(scene, created->getId()));
     }
+    return created != nullptr;
 }
 
 void ImportDialog::importFile(Scene& scene, ResourceManager& resources, Selection& selection,

@@ -20,14 +20,17 @@
 #include "editor/tools/room_tool.h"
 #include "editor/tools/stair_tool.h"
 #include "resource/resource_manager.h"
+#include "scene/entity.h"
 #include "scene/scene.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 #include <imgui.h>
 
 #include <filesystem>
+#include <fstream>
 #include <string>
-#include <vector>
+#include <system_error>
 
 using namespace Vestige;
 using Vestige::Test::DialogDriver;
@@ -51,6 +54,43 @@ TEST_P(DialogLayout, Import_1795)
     Selection selection;
     DialogDriver driver(GetParam(), [&]() { dialog.draw(nullptr, nullptr, selection, nullptr); });
     driver.expectButtonsShown("Import Settings", {"Import", "Cancel"});
+}
+
+// 3D_E-1800: a model outside the assets folder, or one that does not load, is
+// answered in the box; before, only the log told.
+TEST(ImportDialogProblems, TheBoxSaysWhyNothingWasImported_1800)
+{
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path()
+        / ("vestige_import_" + Testing::vestigeTestStamp());
+    fs::create_directories(root / "assets");
+    std::ofstream(root / "outside.obj") << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    std::ofstream(root / "assets" / "broken.glb") << "not a model";
+
+    Scene scene("Import");
+    ResourceManager resources;
+    resources.setSandboxRoots({fs::weakly_canonical(root / "assets")});
+    Selection selection;
+    ImportDialog dialog;
+    DialogDriver driver(1.0f, [&]() { dialog.draw(&scene, &resources, selection, nullptr); });
+
+    dialog.chooseFile(root / "outside.obj");
+    driver.frames(4);
+    EXPECT_NE(dialog.getProblem().find(fs::weakly_canonical(root / "assets").string()),
+              std::string::npos) << "says: " << dialog.getProblem();
+    driver.expectButtonsShown("Import Settings", {"Import", "Cancel"});
+    driver.click("Import Settings", "Cancel");
+
+    dialog.chooseFile(root / "assets" / "broken.glb");
+    driver.frames(4);
+    EXPECT_EQ(dialog.getProblem(), "") << "an inside file is not refused beforehand";
+    driver.click("Import Settings", "Import");
+    EXPECT_NE(dialog.getProblem(), "");
+    EXPECT_NE(ImGui::GetTopMostPopupModal(), nullptr) << "the box closed and took the message";
+    EXPECT_TRUE(scene.getRoot()->getChildren().empty());
+
+    std::error_code ec;
+    fs::remove_all(root, ec);
 }
 
 TEST_P(DialogLayout, Settings_1795)
