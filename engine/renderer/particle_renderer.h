@@ -5,6 +5,7 @@
 /// @brief Instanced billboard renderer for particle systems.
 #pragma once
 
+#include "renderer/depth_sort.h"
 #include "renderer/shader.h"
 #include "renderer/texture.h"
 #include "renderer/camera.h"
@@ -15,7 +16,6 @@
 
 #include <string>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
 namespace Vestige { class GPUParticleEmitter; }  // Forward declaration
@@ -82,6 +82,10 @@ public:
     ///        emitter's particles went (3D_E-1208).
     GLuint getInstancePositionBuffer() const;
 
+    /// @brief The per-instance size buffer, in the position buffer's order;
+    ///        tests check the two still describe the same particles.
+    GLuint getInstanceSizeBuffer() const;
+
 private:
     void createQuadVao();
     void ensureInstanceBufferCapacity(int count);
@@ -119,7 +123,8 @@ private:
 
     // One alpha-blended emitter's particles in draw order, kept between frames
     // for their memory.
-    std::vector<std::pair<float, size_t>> m_sortOrder;  ///< View-space z and particle index.
+    std::vector<DepthSortEntry> m_sortOrder;
+    std::vector<DepthSortEntry> m_sortScratch;
     std::vector<glm::vec3> m_sortedPositions;
     std::vector<glm::vec4> m_sortedColors;
     std::vector<float> m_sortedSizes;

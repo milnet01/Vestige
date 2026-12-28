@@ -83,6 +83,8 @@ TEST_F(ParticleInstanceRangeTest, AlphaBlendedParticlesDrawFarthestFirst)
     ParticleEmitterComponent smoke;
     smoke.getConfig().emissionRate = 60.0f;
     smoke.getConfig().blendMode = ParticleEmitterConfig::BlendMode::ALPHA_BLEND;
+    smoke.getConfig().startSizeMin = 0.1f;
+    smoke.getConfig().startSizeMax = 2.0f;
     smoke.update(0.5f);
     const ParticleData& data = smoke.getData();
     ASSERT_GT(data.count, 4);
@@ -110,6 +112,24 @@ TEST_F(ParticleInstanceRangeTest, AlphaBlendedParticlesDrawFarthestFirst)
     {
         EXPECT_LE(viewZ(drawn[i - 1]), viewZ(drawn[i]) + 1e-4f)
             << "particle " << i << " is farther than the one drawn before it";
+    }
+
+    // Each particle must take its own size with it, not its neighbour's.
+    std::vector<float> drawnSizes(drawn.size());
+    glGetNamedBufferSubData(renderer.getInstanceSizeBuffer(), 0,
+                            static_cast<GLsizeiptr>(drawnSizes.size() * sizeof(float)),
+                            drawnSizes.data());
+    const auto sizesEnd = data.sizes.begin() + data.count;
+    ASSERT_LT(*std::min_element(data.sizes.begin(), sizesEnd),
+              *std::max_element(data.sizes.begin(), sizesEnd))
+        << "every particle has one size, so nothing was tested";
+    for (size_t slot = 0; slot < drawn.size(); ++slot)
+    {
+        const auto source = std::find(data.positions.begin(),
+                                      data.positions.begin() + data.count, drawn[slot]);
+        ASSERT_NE(source, data.positions.begin() + data.count) << "slot " << slot;
+        EXPECT_EQ(drawnSizes[slot], data.sizes[static_cast<size_t>(source - data.positions.begin())])
+            << "slot " << slot << " drew another particle's size";
     }
 }
 

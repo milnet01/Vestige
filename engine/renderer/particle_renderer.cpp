@@ -10,9 +10,7 @@
 #include "scene/gpu_particle_emitter.h"
 #include "core/logger.h"
 
-#include <algorithm>
-#include <cmath>
-#include <limits>
+#include <cstdint>
 
 namespace Vestige
 {
@@ -386,12 +384,10 @@ void ParticleRenderer::sortBackToFront(const ParticleData& data, const glm::mat4
     for (size_t i = 0; i < count; ++i)
     {
         const glm::vec3& p = data.positions[i];
-        // View space looks down -z, so the smallest z is the farthest.
         const float z = view[0][2] * p.x + view[1][2] * p.y + view[2][2] * p.z + view[3][2];
-        // A position that is not a number has no order; std::sort needs one.
-        m_sortOrder[i] = {std::isnan(z) ? std::numeric_limits<float>::lowest() : z, i};
+        m_sortOrder[i] = {depthSortKey(z), static_cast<uint32_t>(i)};
     }
-    std::sort(m_sortOrder.begin(), m_sortOrder.end());
+    sortByDepthKey(m_sortOrder, m_sortScratch);
 
     m_sortedPositions.resize(count);
     m_sortedColors.resize(count);
@@ -399,7 +395,7 @@ void ParticleRenderer::sortBackToFront(const ParticleData& data, const glm::mat4
     m_sortedAges.resize(count);
     for (size_t slot = 0; slot < count; ++slot)
     {
-        const size_t i = m_sortOrder[slot].second;
+        const size_t i = m_sortOrder[slot].index;
         m_sortedPositions[slot] = data.positions[i];
         m_sortedColors[slot] = data.colors[i];
         m_sortedSizes[slot] = data.sizes[i];
@@ -417,6 +413,11 @@ bool ParticleRenderer::bindParticleTexture(const std::string& path)
 GLuint ParticleRenderer::getInstancePositionBuffer() const
 {
     return m_instancePositionVbo;
+}
+
+GLuint ParticleRenderer::getInstanceSizeBuffer() const
+{
+    return m_instanceSizeVbo;
 }
 
 void ParticleRenderer::renderGPU(
