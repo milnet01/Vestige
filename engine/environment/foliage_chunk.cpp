@@ -11,8 +11,10 @@
 #include <charconv>
 #include <functional>
 #include <limits>
+#include <set>
 #include <string>
 #include <system_error>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -146,8 +148,48 @@ bool readInstance(const nlohmann::json& item, TreeInstance& inst)
         && readOptional(item, "species", inst.speciesIndex);
 }
 
-/// Appends every readable instance of `list` to `out`; each other one is
-/// recorded in `skipped` under `where` and its place in the list.
+auto valuesOf(const FoliageInstance& inst)
+{
+    return std::make_tuple(inst.position.x, inst.position.y, inst.position.z, inst.rotation,
+                           inst.scale, inst.colorTint.x, inst.colorTint.y, inst.colorTint.z);
+}
+
+auto valuesOf(const ScatterInstance& inst)
+{
+    return std::make_tuple(inst.position.x, inst.position.y, inst.position.z, inst.rotation.w,
+                           inst.rotation.x, inst.rotation.y, inst.rotation.z, inst.scale,
+                           inst.meshIndex);
+}
+
+auto valuesOf(const TreeInstance& inst)
+{
+    return std::make_tuple(inst.position.x, inst.position.y, inst.position.z, inst.rotation,
+                           inst.scale, inst.speciesIndex);
+}
+
+/// Removes each instance from `firstNew` on that equals one before it.
+template <typename Instance>
+void dropRepeats(std::vector<Instance>& instances, size_t firstNew)
+{
+    if (firstNew == 0 || firstNew == instances.size())
+    {
+        return;
+    }
+    const auto added = instances.begin() + static_cast<std::ptrdiff_t>(firstNew);
+    std::set<decltype(valuesOf(instances.front()))> held;
+    for (auto it = instances.begin(); it != added; ++it)
+    {
+        held.insert(valuesOf(*it));
+    }
+    instances.erase(std::remove_if(added, instances.end(), [&held](const Instance& inst)
+    {
+        return held.count(valuesOf(inst)) != 0;
+    }), instances.end());
+}
+
+/// Appends every readable instance of `list` to `out`, but for one that equals
+/// an instance `out` held before; each unreadable one is recorded in `skipped`
+/// under `where` and its place in the list.
 template <typename Instance>
 void readInstances(const nlohmann::json& list, const std::string& where,
                    std::vector<Instance>& out, SkippedEntries& skipped)
@@ -157,7 +199,8 @@ void readInstances(const nlohmann::json& list, const std::string& where,
         skipped.add(where + ": not a list");
         return;
     }
-    out.reserve(out.size() + list.size());
+    const size_t held = out.size();
+    out.reserve(held + list.size());
     for (size_t i = 0; i < list.size(); ++i)
     {
         Instance inst;
@@ -171,6 +214,7 @@ void readInstances(const nlohmann::json& list, const std::string& where,
                         + ": a value is missing or not a usable number");
         }
     }
+    dropRepeats(out, held);
 }
 
 /// The foliage type a scene-file key names; false unless the whole key is a

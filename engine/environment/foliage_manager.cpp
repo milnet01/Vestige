@@ -703,9 +703,9 @@ int FoliageManager::deserialize(const nlohmann::json& j)
         }
         if (m_chunks.count(packChunkKey(gx, gz)) != 0)
         {
-            Logger::warning("Scene load: foliage chunk (" + std::to_string(gx) + ", "
-                            + std::to_string(gz)
-                            + ") is listed more than once; the plants of each entry are kept");
+            skipped.add("the repeats in foliage chunk (" + std::to_string(gx) + ", "
+                        + std::to_string(gz)
+                        + "), which is listed more than once; each different plant is kept");
         }
         getOrCreateChunk(gx, gz).addFrom(chunkJson, skipped);
     }

@@ -854,7 +854,7 @@ TEST(FoliageManagerTest, AChunkListedTwiceKeepsThePlantsOfBoth_1444)
 
     Logger::clearEntries();
     FoliageManager loaded;
-    EXPECT_EQ(loaded.deserialize(j), 0) << "nothing was left out";
+    EXPECT_EQ(loaded.deserialize(j), 1) << "the user is told once";
 
     const FoliageChunk* chunk = loaded.getChunk(0, 0);
     ASSERT_NE(chunk, nullptr);
@@ -862,5 +862,36 @@ TEST(FoliageManagerTest, AChunkListedTwiceKeepsThePlantsOfBoth_1444)
     EXPECT_FLOAT_EQ(chunk->getFoliage(4)[0].position.x, 1.0f);
     EXPECT_FLOAT_EQ(chunk->getFoliage(4)[1].position.x, 5.0f);
     EXPECT_EQ(chunk->getTrees().size(), 2u);
-    EXPECT_EQ(Testing::countWarningsContaining("foliage chunk (0, 0) is listed more than once"), 1u);
+    EXPECT_EQ(Testing::countWarningsContaining("foliage chunk (0, 0), which is listed more"), 1u);
+}
+
+// 3D_E-1444: a merge that keeps both sides gives two nearly equal entries. A
+// plant both hold is there once; one that a single entry holds twice stays twice.
+TEST(FoliageManagerTest, AChunkListedTwiceHoldsAPlantOnce_1444)
+{
+    FoliageManager original;
+    addGrass(original, 4, glm::vec3(1.0f, 0.0f, 1.0f));
+    addGrass(original, 4, glm::vec3(2.0f, 0.0f, 1.0f));
+    addGrass(original, 4, glm::vec3(2.0f, 0.0f, 1.0f));
+    TreeInstance tree;
+    tree.position = glm::vec3(3.0f, 0.0f, 3.0f);
+    original.addTreeDirect(0, 0, tree);
+    nlohmann::json j = original.serialize();
+    nlohmann::json& chunk = j["chunks"][0];
+    chunk["scatter"].push_back({{"pos", {4.0f, 0.0f, 4.0f}}});
+    nlohmann::json again = chunk;
+    again["foliage"]["4"][0]["scale"] = 1.5f;
+    again["scatter"][0]["meshIdx"] = 1;
+    again["trees"].push_back(again["trees"][0]);
+    again["trees"][1]["species"] = 1;
+    j["chunks"].push_back(again);
+
+    FoliageManager loaded;
+    EXPECT_EQ(loaded.deserialize(j), 1);
+
+    const FoliageChunk* merged = loaded.getChunk(0, 0);
+    ASSERT_NE(merged, nullptr);
+    EXPECT_EQ(merged->getFoliage(4).size(), 4u) << "three, and the one with another size";
+    EXPECT_EQ(merged->getScatter().size(), 2u);
+    EXPECT_EQ(merged->getTrees().size(), 2u);
 }
