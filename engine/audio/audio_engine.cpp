@@ -599,7 +599,7 @@ unsigned int AudioEngine::loadBuffer(const std::string& filePath)
     m_bufferBytes[filePath] = clip->getDataSizeBytes();
     m_bufferCacheBytes += clip->getDataSizeBytes();
     m_bufferOrder.push_front(filePath);
-    enforceBufferCacheLimit();
+    enforceBufferCacheLimit(/*keepNewest=*/true);  // the caller is about to use this one
     return buffer;
 }
 
@@ -735,15 +735,20 @@ bool AudioEngine::isBufferAttached(unsigned int buffer) const
     return false;
 }
 
-void AudioEngine::enforceBufferCacheLimit()
+void AudioEngine::enforceBufferCacheLimit(bool keepNewest)
 {
     // Evict least-recently-used first. A buffer a source still holds stays
     // cached (see tryEvictCached), so the cache can sit over its limit until
     // that source lets go; a later eviction pass then frees it.
     auto it = m_bufferOrder.end();
+    const auto anyLeft = [this, keepNewest, &it]
+    {
+        return it != m_bufferOrder.begin()
+            && !(keepNewest && std::prev(it) == m_bufferOrder.begin());
+    };
     while ((m_bufferCache.size() > m_bufferCacheLimit
             || m_bufferCacheBytes > kBufferCacheByteBudget)
-           && it != m_bufferOrder.begin())
+           && anyLeft())
     {
         --it;
         tryEvictCached(it);

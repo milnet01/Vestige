@@ -115,6 +115,29 @@ TEST(AudioBufferCacheEviction, ShrinkingTheLimitKeepsTheMostRecentlyUsed)
     engine.shutdown();
 }
 
+// With every older buffer held by a source, the clip just loaded is the only
+// one that could be evicted; its caller must still get a buffer that exists.
+TEST(AudioBufferCacheEviction, TheClipBeingLoadedIsNeverEvicted)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    const auto a = TestAudio::writeTestWav("vestige_keep_a.wav", 2.0f, 1);
+    const auto b = TestAudio::writeTestWav("vestige_keep_b.wav", 0.2f, 1);
+    const Testing::ScopedTempFiles cleanup{{a.string(), b.string()}};
+    engine.setBufferCacheLimit(1);
+    ASSERT_NE(engine.playSound2D(a.string(), 1.0f, AudioBus::Sfx, SoundPriority::Normal,
+                                 /*loop=*/true), 0u);
+
+    const ALuint loaded = engine.loadBuffer(b.string());
+    ASSERT_NE(loaded, 0u);
+    EXPECT_EQ(alIsBuffer(loaded), AL_TRUE) << "loadBuffer returned a deleted buffer";
+
+    engine.shutdown();
+}
+
 // 3D_E-0874 lane 10 — eviction must skip a buffer a playing source holds.
 // OpenAL refuses to delete it, so deleting leaked it and left an
 // AL_INVALID_OPERATION that the next upload read as its own failure.

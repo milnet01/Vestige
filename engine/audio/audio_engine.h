@@ -1428,7 +1428,8 @@ private:
     ///        or its bytes exceed `kBufferCacheByteBudget`, skipping a buffer a pooled source
     ///        still holds. Called automatically after every
     ///        `loadBuffer` insert and from `setBufferCacheLimit`.
-    void enforceBufferCacheLimit();
+    /// @param keepNewest Keep the most recently used entry even over the limit.
+    void enforceBufferCacheLimit(bool keepNewest = false);
 
     /// @brief Frees the buffer cached for `*orderIt` and drops its cache,
     ///        byte and loudness entries, moving @p orderIt to the next entry.
