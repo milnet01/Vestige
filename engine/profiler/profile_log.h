@@ -72,7 +72,8 @@ public:
     /// @brief Flushes any pending interval and closes the file.
     void close();
 
-    /// @brief Whether the log file is open.
+    /// @brief Whether the log file is open. A failed write closes it, with a
+    ///        warning.
     bool isOpen() const { return m_file != nullptr; }
 
     /// @brief Accumulate this frame; write an averaged row-group once ~1 s has

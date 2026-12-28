@@ -14,12 +14,10 @@
 #include <dxgi1_4.h>
 #endif
 
-#include <cstdio>
-#include <filesystem>
-#include <fstream>
-#include <set>
-#include <sstream>
-#include <utility>
+#include <algorithm>
+#include <cstdlib>
+#include <map>
+#include <tuple>
 
 namespace Vestige
 {
@@ -91,90 +89,38 @@ void MemoryTracker::recordFree(size_t bytes)
     }
 }
 
-std::optional<MemoryTracker::DrmClientVram> MemoryTracker::parseDrmFdinfo(const std::string& text)
+std::optional<MemoryTracker::CardVram> MemoryTracker::renderingCardVram(
+    const std::vector<DrmClient>& clients)
 {
-    DrmClientVram out;
-    bool hasClient = false;
-    bool hasVram = false;
-    bool hasResident = false;
-    std::istringstream in(text);
-    for (std::string line; std::getline(in, line);)
+    // Mesa may open every card to probe it, so the card that did the work is
+    // the one with the most engine time. Before any work, the most memory decides.
+    struct CardUse
     {
-        const auto colon = line.find(':');
-        if (colon == std::string::npos)
+        unsigned long long engineNs = 0;
+        uint64_t vramBytes = 0;
+    };
+    std::map<std::string, CardUse> byCard;
+    for (const DrmClient& client : clients)
+    {
+        if (client.vramBytes)
         {
-            continue;
-        }
-        const std::string key = line.substr(0, colon);
-        std::istringstream value(line.substr(colon + 1));
-        if (key == "drm-pdev")
-        {
-            value >> out.device;
-        }
-        else if (key == "drm-client-id")
-        {
-            value >> out.clientId;
-            hasClient = !out.clientId.empty();
-        }
-        else if (key == "drm-resident-vram" || (key == "drm-memory-vram" && !hasResident))
-        {
-            uint64_t amount = 0;
-            std::string unit;
-            if (!(value >> amount))
-            {
-                continue;
-            }
-            value >> unit;
-            uint64_t scale = 1;
-            if (unit == "KiB")
-            {
-                scale = 1024ULL;
-            }
-            else if (unit == "MiB")
-            {
-                scale = 1024ULL * 1024ULL;
-            }
-            else if (!unit.empty())
-            {
-                continue;  // A unit this parser does not know: ignore the key.
-            }
-            out.vramBytes = amount * scale;
-            hasVram = true;
-            hasResident = hasResident || key == "drm-resident-vram";
+            CardUse& use = byCard[client.pdev];
+            use.engineNs += client.engineNs.value_or(0);
+            use.vramBytes += *client.vramBytes;
         }
     }
-    if (!hasClient || !hasVram)
+    const auto busiest = std::max_element(
+        byCard.begin(), byCard.end(),
+        [](const auto& a, const auto& b)
+        {
+            return std::tie(a.second.engineNs, a.second.vramBytes)
+                   < std::tie(b.second.engineNs, b.second.vramBytes);
+        });
+    if (busiest == byCard.end())
     {
         return std::nullopt;
     }
-    return out;
-}
-
-std::optional<uint64_t> MemoryTracker::processVramBytes(const std::vector<std::string>& fdinfoTexts)
-{
-    // Several fds can share one DRM client (dup, or a reopened render node);
-    // the kernel says to count each client id once per device.
-    std::set<std::pair<std::string, std::string>> seen;
-    uint64_t sum = 0;
-    bool any = false;
-    for (const std::string& text : fdinfoTexts)
-    {
-        const auto client = parseDrmFdinfo(text);
-        if (!client)
-        {
-            continue;
-        }
-        any = true;
-        if (seen.insert({client->device, client->clientId}).second)
-        {
-            sum += client->vramBytes;
-        }
-    }
-    if (!any)
-    {
-        return std::nullopt;
-    }
-    return sum;
+    return CardVram{busiest->first, busiest->second.vramBytes};
 }
 
 void MemoryTracker::readGpuVram()
@@ -183,38 +129,19 @@ void MemoryTracker::readGpuVram()
     // Used: this process's own VRAM, from its DRM clients' fdinfo records.
     // amdgpu's mem_info_vram_used is card-wide, so a browser tab counted as
     // engine memory (3D_E-0820).
-    std::vector<std::string> records;
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator("/proc/self/fdinfo", ec))
-    {
-        std::ifstream in(entry.path());
-        std::ostringstream text;
-        text << in.rdbuf();
-        if (text.str().find("drm-client-id") != std::string::npos)
-        {
-            records.push_back(text.str());
-        }
-    }
-    const auto usedBytes = processVramBytes(records);
-    m_gpuUsedKnown = usedBytes.has_value();
-    m_gpuUsedMB = usedBytes ? static_cast<size_t>(*usedBytes / (1024ULL * 1024ULL)) : 0;
+    const std::optional<CardVram> vram = renderingCardVram(readOwnDrmClients());
+    m_gpuUsedKnown = vram.has_value();
+    m_gpuUsedMB = vram ? static_cast<size_t>(vram->usedBytes / (1024ULL * 1024ULL)) : 0;
 
-    // Total: the card's capacity, the panel's denominator. Look for the first
-    // AMD GPU's sysfs node (works on RDNA2 / amdgpu driver).
-    FILE* totalFile = fopen("/sys/class/drm/card1/device/mem_info_vram_total", "r");
-    if (!totalFile)
+    // Total: the same card's capacity, the panel's denominator, from amdgpu's
+    // sysfs file. It never changes, so it is read once per card.
+    if (vram && vram->pdev != m_totalPdev)
     {
-        totalFile = fopen("/sys/class/drm/card0/device/mem_info_vram_total", "r");
-    }
-
-    if (totalFile)
-    {
-        unsigned long long total = 0;
-        if (fscanf(totalFile, "%llu", &total) == 1)
-        {
-            m_gpuTotalMB = static_cast<size_t>(total / (1024ULL * 1024ULL));
-        }
-        fclose(totalFile);
+        m_totalPdev = vram->pdev;
+        const std::string total =
+            readKernelTextFile("/sys/bus/pci/devices/" + vram->pdev + "/mem_info_vram_total");
+        m_gpuTotalMB = static_cast<size_t>(std::strtoull(total.c_str(), nullptr, 10)
+                                           / (1024ULL * 1024ULL));
     }
 #elif defined(VESTIGE_PLATFORM_WINDOWS)
     // Used: this process's own video memory. Windows' video memory manager

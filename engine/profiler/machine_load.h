@@ -16,8 +16,11 @@
 /// CPU / GPU placement: CPU file reads on a sampler thread; nothing on the GPU.
 #pragma once
 
+#include "profiler/drm_fdinfo.h"
+
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -45,11 +48,13 @@ struct MachineLoad
     double gpuClockEndMhz = -1.0;
 };
 
-/// @brief Machine-wide CPU time from the first line of `/proc/stat`, in ticks.
+/// @brief Machine-wide CPU time. On Linux, `/proc/stat`'s first line in clock
+///        ticks; on Windows, GetSystemTimes in 100 ns ticks. Only the ratio of
+///        two differences means anything, never a raw figure.
 struct CpuTicks
 {
     unsigned long long total = 0;
-    unsigned long long busy = 0;  ///< total less idle and iowait.
+    unsigned long long busy = 0;  ///< Total less idle, and less iowait on Linux (Windows has none).
 };
 
 // --- Parsers of the kernel's text files. Pure, so tests need no machine. ---
@@ -71,11 +76,14 @@ double parseGpuClockMhz(const std::string& ppDpmSclk);
 /// @brief amdgpu's `gpu_busy_percent`. Negative unless it is 0 to 100.
 double parseGpuBusyPercent(const std::string& text);
 
-/// @brief One DRM `fdinfo` text: its `drm-client-id` and the sum of its
-///        `drm-engine-<name>: N ns` lines. False for a file that is not a DRM
-///        client's or that reports no engine time.
-bool parseDrmEngineNs(const std::string& fdinfo, unsigned long long& clientId,
-                      unsigned long long& engineNs);
+/// @brief The graphics-engine time @p clients spent on the card @p pdev, in
+///        nanoseconds. Graphics alone, because that is the engine amdgpu's
+///        `gpu_busy_percent` measures: adding copy or video time would hide
+///        other programs' work. Empty when no client there reports engine
+///        time: then our own work cannot be left out, and the format says to
+///        give no peak.
+std::optional<unsigned long long> ownGfxNs(const std::vector<DrmClient>& clients,
+                                           const std::string& pdev);
 
 /// @brief One graphics card that reports a busy percent (amdgpu's sysfs files).
 struct DrmCard
@@ -89,11 +97,11 @@ struct DrmCard
 std::vector<DrmCard> listGpuBusyCards(const std::string& drmRoot);
 
 /// @brief The `devicePath` of the card in @p cards that this process renders
-///        on, from its DRM `fdinfo` texts: the card (`drm-pdev`) its clients
-///        spent the most engine time on. Empty when no client names a card in
+///        on, from its DRM clients: the card they spent the most engine time
+///        on. Empty when no client names a card in
 ///        @p cards, or two cards tie for the most.
 std::string renderingCardPath(const std::vector<DrmCard>& cards,
-                              const std::vector<std::string>& ownFdinfos);
+                              const std::vector<DrmClient>& ownClients);
 
 /// @brief The share of the machine's CPU time that programs other than this
 ///        one used between two readings, clamped to 0..1. Negative when no
@@ -106,6 +114,30 @@ double otherCpuShare(const CpuTicks& before, const CpuTicks& after,
 ///        whole-GPU figure is unknown.
 double otherGpuBusyPercent(double wholeBusyPercent, unsigned long long ownEngineNs,
                            unsigned long long windowNs);
+
+/// @brief One sample window of the GPU peak: averages the whole-GPU readings and
+///        leaves out this process's own graphics time over the same span.
+class OtherGpuWindow
+{
+public:
+    /// @brief Opens a window at @p nowNs, when own graphics time read @p ownNs.
+    void start(unsigned long long ownNs, unsigned long long nowNs);
+
+    /// @brief Adds a whole-GPU busy percent; a negative (failed) one is left out.
+    void addBusyReading(double percent);
+
+    /// @brief What OTHER programs used since the window opened, in percent, and
+    ///        opens the next window. Negative when own time could not be read or
+    ///        there is no busy reading: the window then stays open, so the next
+    ///        close still compares one span of time with itself.
+    double close(std::optional<unsigned long long> ownNs, unsigned long long nowNs);
+
+private:
+    unsigned long long m_ownNs = 0;
+    unsigned long long m_startNs = 0;
+    double m_busySum = 0.0;
+    int m_busyReadings = 0;
+};
 
 /// @brief One row of Windows' "GPU Engine" performance counter: how busy one
 ///        process kept one engine of one graphics card.

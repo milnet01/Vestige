@@ -6,10 +6,13 @@
 ///        the kernel's text files, and the two "other programs" sums.
 #include "profiler/machine_load.h"
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -74,16 +77,53 @@ TEST(MachineLoadParse, DrmFdinfoSumsEngineTimesAndSkipsCapacity)
         "drm-driver:\tamdgpu\ndrm-client-id:\t91\ndrm-pdev:\t0000:0a:00.0\n"
         "drm-engine-gfx:\t5000000 ns\ndrm-engine-compute:\t250 ns\n"
         "drm-engine-capacity-gfx:\t1\ndrm-memory-vram:\t1024 KiB\n";
-    unsigned long long clientId = 0;
-    unsigned long long engineNs = 0;
-    ASSERT_TRUE(parseDrmEngineNs(fdinfo, clientId, engineNs));
-    EXPECT_EQ(clientId, 91u);
-    EXPECT_EQ(engineNs, 5000250u);
+    const auto client = parseDrmFdinfo(fdinfo);
+    ASSERT_TRUE(client.has_value());
+    EXPECT_EQ(client->clientId, 91u);
+    EXPECT_EQ(client->pdev, "0000:0a:00.0");
+    EXPECT_EQ(client->engineNs, 5000250u);
+    EXPECT_EQ(client->gfxNs, 5000000u);
 
-    // An ordinary file, and a DRM client that reports no engine time.
-    EXPECT_FALSE(parseDrmEngineNs("pos:\t0\nflags:\t02\nmnt_id:\t27\n", clientId, engineNs));
-    EXPECT_FALSE(parseDrmEngineNs("drm-driver:\tamdgpu\ndrm-client-id:\t91\n", clientId,
-                                  engineNs));
+    // A DRM client that reports no engine time.
+    const auto idle = parseDrmFdinfo("drm-driver:\tamdgpu\ndrm-client-id:\t91\n");
+    ASSERT_TRUE(idle.has_value());
+    EXPECT_FALSE(idle->engineNs.has_value());
+}
+
+// gpu_busy_percent measures the graphics engine only, so counting our copy or
+// video time against it would hide other programs' work.
+TEST(MachineLoadShare, OwnTimeIsTheGraphicsEngineOfOneCard)
+{
+    const std::vector<DrmClient> clients = uniqueDrmClients({
+        "drm-client-id:\t1\ndrm-pdev:\t0000:30:00.0\n"
+        "drm-engine-gfx:\t500 ns\ndrm-engine-dma:\t300 ns\n",
+        "drm-client-id:\t2\ndrm-pdev:\t0000:30:00.0\ndrm-engine-dma:\t40 ns\n",
+        "drm-client-id:\t1\ndrm-pdev:\t0000:0a:00.0\ndrm-engine-gfx:\t7 ns\n",
+        "drm-client-id:\t5\ndrm-pdev:\t0000:40:00.0\n",
+    });
+    EXPECT_EQ(ownGfxNs(clients, "0000:30:00.0"), 500u);
+    EXPECT_EQ(ownGfxNs(clients, "0000:0a:00.0"), 7u);
+    EXPECT_FALSE(ownGfxNs(clients, "0000:40:00.0").has_value()) << "no engine time: unknown";
+    EXPECT_FALSE(ownGfxNs(clients, "0000:50:00.0").has_value());
+}
+
+// A failed reading must not make the next window compare two windows of our
+// time with one window of the clock.
+TEST(MachineLoadShare, AFailedReadingLeavesTheGpuWindowOpen)
+{
+    constexpr unsigned long long SECOND = 1000000000ull;
+    OtherGpuWindow window;
+    window.start(0, 0);
+    window.addBusyReading(80.0);
+    window.addBusyReading(-1.0);  // a failed busy reading does not count
+    EXPECT_DOUBLE_EQ(window.close(SECOND / 2, SECOND), 30.0);  // 80 less our 50
+
+    window.addBusyReading(80.0);
+    EXPECT_LT(window.close(std::nullopt, 2 * SECOND), 0.0);
+    window.addBusyReading(80.0);
+    EXPECT_DOUBLE_EQ(window.close(SECOND / 2 + SECOND, 3 * SECOND), 30.0);
+
+    EXPECT_LT(window.close(2 * SECOND, 4 * SECOND), 0.0) << "no busy reading";
 }
 
 // The peak is what OTHER programs used: the run's own time is left out.
@@ -153,10 +193,6 @@ public:
     FakeSysfs()
     {
         namespace fs = std::filesystem;
-        m_root = fs::temp_directory_path()
-                 / ("vestige_drm_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed())
-                    + "_" + ::testing::UnitTest::GetInstance()->current_test_info()->name());
-        fs::remove_all(m_root);
         for (const char* pdev : {"0000:0a:00.0", "0000:30:00.0", "0000:40:00.0"})
         {
             fs::create_directories(m_root / "devices" / pdev);
@@ -176,14 +212,12 @@ public:
                                          m_root / "drm" / card / "device");
         }
     }
-    ~FakeSysfs() { std::filesystem::remove_all(m_root); }
-    FakeSysfs(const FakeSysfs&) = delete;
-    FakeSysfs& operator=(const FakeSysfs&) = delete;
 
     std::string drm() const { return (m_root / "drm").string(); }
 
 private:
-    std::filesystem::path m_root;
+    ::Vestige::Testing::ScopedTempDir m_dir{"drm"};
+    std::filesystem::path m_root = m_dir.path();
 };
 
 std::string fdinfo(unsigned clientId, const char* pdev, unsigned long long gfxNs)
@@ -212,12 +246,12 @@ TEST(MachineLoadCard, PicksTheCardThisProcessRendersOn)
     const std::vector<DrmCard> cards = listGpuBusyCards(sysfs.drm());
     // A small client on card0 (a probe), the real one on card1 open twice.
     // Client ids are only unique per card, so the two share one.
-    const std::vector<std::string> own = {
+    const std::vector<DrmClient> own = uniqueDrmClients({
         "pos:\t0\nflags:\t02\n",
         fdinfo(9, "0000:0a:00.0", 1000),
         fdinfo(9, "0000:30:00.0", 5000000),
         fdinfo(9, "0000:30:00.0", 5000000),
-    };
+    });
     EXPECT_EQ(renderingCardPath(cards, own), sysfs.drm() + "/card1/device");
 }
 
@@ -227,9 +261,9 @@ TEST(MachineLoadCard, NoMatchOrATieGivesNoCard)
     const std::vector<DrmCard> cards = listGpuBusyCards(sysfs.drm());
     EXPECT_EQ(renderingCardPath(cards, {}), "");
     // Rendering on the card with no busy percent (another vendor's).
-    EXPECT_EQ(renderingCardPath(cards, {fdinfo(3, "0000:40:00.0", 9000)}), "");
-    EXPECT_EQ(renderingCardPath(cards, {fdinfo(3, "0000:0a:00.0", 500),
-                                        fdinfo(4, "0000:30:00.0", 500)}),
+    EXPECT_EQ(renderingCardPath(cards, uniqueDrmClients({fdinfo(3, "0000:40:00.0", 9000)})), "");
+    EXPECT_EQ(renderingCardPath(cards, uniqueDrmClients({fdinfo(3, "0000:0a:00.0", 500),
+                                                         fdinfo(4, "0000:30:00.0", 500)})),
               "");
 }
 #endif

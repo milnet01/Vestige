@@ -18,7 +18,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <sstream>
 #include <system_error>
@@ -49,33 +48,11 @@ bool readUnsigned(const std::string& text, std::size_t& pos, unsigned long long&
     return true;
 }
 
-/// The `drm-pdev` value of one fdinfo text: the PCI address of the client's
-/// card. Empty when the text has none.
-std::string drmPdev(const std::string& fdinfo)
-{
-    static const std::string PDEV_KEY = "drm-pdev:";
-    std::istringstream lines(fdinfo);
-    std::string line;
-    while (std::getline(lines, line))
-    {
-        if (line.compare(0, PDEV_KEY.size(), PDEV_KEY) == 0)
-        {
-            const std::size_t start = line.find_first_not_of(" \t", PDEV_KEY.size());
-            if (start == std::string::npos)
-            {
-                return {};
-            }
-            const std::size_t end = line.find_last_not_of(" \t\r");
-            return line.substr(start, end - start + 1);
-        }
-    }
-    return {};
-}
-
 #ifdef __linux__
 /// The peaks are the highest of samples this long (FLED-0001 § 4.2: "about
 /// one second"). The whole-GPU figure is averaged from this many readings
-/// inside each sample, because one reading jumps.
+/// inside each sample, because one reading jumps. Their product is the sample
+/// length, so change them together and keep it at about one second.
 constexpr int GPU_READINGS_PER_SAMPLE = 5;
 constexpr auto GPU_READING_GAP = std::chrono::milliseconds(200);
 
@@ -83,53 +60,13 @@ constexpr auto GPU_READING_GAP = std::chrono::milliseconds(200);
 constexpr int START_GPU_READINGS = 5;
 constexpr auto START_GPU_READING_GAP = std::chrono::milliseconds(100);
 
-std::string readTextFile(const std::string& path)
+/// Nanoseconds on a clock that never jumps; only differences mean anything.
+unsigned long long steadyNowNs()
 {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-/// The text of every file in `/proc/self/fdinfo`.
-std::vector<std::string> readOwnFdinfos()
-{
-    std::vector<std::string> texts;
-    std::error_code error;
-    std::filesystem::directory_iterator files("/proc/self/fdinfo", error);
-    if (error)
-    {
-        return texts;
-    }
-    for (const auto& entry : files)
-    {
-        texts.push_back(readTextFile(entry.path().string()));
-    }
-    return texts;
-}
-
-/// GPU engine time this process's DRM clients on the card @p pdev spent, in
-/// nanoseconds. False when no client there reports any: then our own work
-/// cannot be left out, and the format says to give no peak.
-bool readOwnGpuEngineNs(const std::string& pdev, unsigned long long& totalNs)
-{
-    // Two descriptors of one client report the same figures: count it once.
-    std::map<unsigned long long, unsigned long long> byClient;
-    for (const std::string& text : readOwnFdinfos())
-    {
-        unsigned long long clientId = 0;
-        unsigned long long engineNs = 0;
-        if (drmPdev(text) == pdev && parseDrmEngineNs(text, clientId, engineNs))
-        {
-            byClient[clientId] = std::max(byClient[clientId], engineNs);
-        }
-    }
-    totalNs = 0;
-    for (const auto& client : byClient)
-    {
-        totalNs += client.second;
-    }
-    return !byClient.empty();
+    return static_cast<unsigned long long>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
 }
 #elif defined(_WIN32)
 /// The peaks are the highest of samples this long (FLED-0001 § 4.2: "about
@@ -376,43 +313,21 @@ double parseGpuBusyPercent(const std::string& text)
     return static_cast<double>(percent);
 }
 
-bool parseDrmEngineNs(const std::string& fdinfo, unsigned long long& clientId,
-                      unsigned long long& engineNs)
+std::optional<unsigned long long> ownGfxNs(const std::vector<DrmClient>& clients,
+                                           const std::string& pdev)
 {
-    static const std::string CLIENT_KEY = "drm-client-id:";
-    static const std::string ENGINE_KEY = "drm-engine-";
-    bool haveClient = false;
-    bool haveEngine = false;
+    bool reportsTime = false;
     unsigned long long total = 0;
-    std::istringstream lines(fdinfo);
-    std::string line;
-    while (std::getline(lines, line))
+    for (const DrmClient& client : clients)
     {
-        if (line.compare(0, CLIENT_KEY.size(), CLIENT_KEY) == 0)
+        if (client.pdev == pdev && client.engineNs)
         {
-            std::size_t pos = CLIENT_KEY.size();
-            haveClient = readUnsigned(line, pos, clientId);
-        }
-        else if (line.compare(0, ENGINE_KEY.size(), ENGINE_KEY) == 0)
-        {
-            // "drm-engine-gfx:\t123 ns". "drm-engine-capacity-gfx: 1" has no
-            // unit and is not a time.
-            std::size_t pos = line.find(':');
-            unsigned long long ns = 0;
-            if (pos != std::string::npos && readUnsigned(line, ++pos, ns)
-                && line.compare(pos, 3, " ns") == 0)
-            {
-                total += ns;
-                haveEngine = true;
-            }
+            // amdgpu leaves out an engine never used: no gfx line is no gfx time.
+            reportsTime = true;
+            total += client.gfxNs.value_or(0);
         }
     }
-    if (!haveClient || !haveEngine)
-    {
-        return false;
-    }
-    engineNs = total;
-    return true;
+    return reportsTime ? std::optional<unsigned long long>(total) : std::nullopt;
 }
 
 std::vector<DrmCard> listGpuBusyCards(const std::string& drmRoot)
@@ -457,27 +372,17 @@ std::vector<DrmCard> listGpuBusyCards(const std::string& drmRoot)
 }
 
 std::string renderingCardPath(const std::vector<DrmCard>& cards,
-                              const std::vector<std::string>& ownFdinfos)
+                              const std::vector<DrmClient>& ownClients)
 {
     // Mesa may open every card to probe it, so the card that did the work
-    // is the one with the most engine time. One client open twice counts
-    // once; a client id is only unique on its own card.
-    std::map<std::pair<std::string, unsigned long long>, unsigned long long> byClient;
-    for (const std::string& text : ownFdinfos)
-    {
-        unsigned long long clientId = 0;
-        unsigned long long engineNs = 0;
-        const std::string pdev = drmPdev(text);
-        if (!pdev.empty() && parseDrmEngineNs(text, clientId, engineNs))
-        {
-            unsigned long long& most = byClient[{pdev, clientId}];
-            most = std::max(most, engineNs);
-        }
-    }
+    // is the one with the most engine time.
     std::map<std::string, unsigned long long> byPdev;
-    for (const auto& [client, engineNs] : byClient)
+    for (const DrmClient& client : ownClients)
     {
-        byPdev[client.first] += engineNs;
+        if (!client.pdev.empty() && client.engineNs)
+        {
+            byPdev[client.pdev] += *client.engineNs;
+        }
     }
 
     std::string best;
@@ -531,6 +436,36 @@ double otherGpuBusyPercent(double wholeBusyPercent, unsigned long long ownEngine
     return std::clamp(wholeBusyPercent - ownPercent, 0.0, 100.0);
 }
 
+void OtherGpuWindow::start(unsigned long long ownNs, unsigned long long nowNs)
+{
+    m_ownNs = ownNs;
+    m_startNs = nowNs;
+    m_busySum = 0.0;
+    m_busyReadings = 0;
+}
+
+void OtherGpuWindow::addBusyReading(double percent)
+{
+    if (percent >= 0.0)
+    {
+        m_busySum += percent;
+        ++m_busyReadings;
+    }
+}
+
+double OtherGpuWindow::close(std::optional<unsigned long long> ownNs, unsigned long long nowNs)
+{
+    if (!ownNs || m_busyReadings == 0)
+    {
+        return -1.0;
+    }
+    const double other = otherGpuBusyPercent(m_busySum / m_busyReadings,
+                                             *ownNs > m_ownNs ? *ownNs - m_ownNs : 0,
+                                             nowNs - m_startNs);
+    start(*ownNs, nowNs);
+    return other;
+}
+
 bool parseGpuEngineInstance(const std::string& instance, unsigned long& pid,
                             std::string& engine)
 {
@@ -582,13 +517,13 @@ MachineLoadSampler::~MachineLoadSampler()
 void MachineLoadSampler::start()
 {
 #ifdef __linux__
-    m_load.loadStart = parseLoadAverageShare(readTextFile("/proc/loadavg"),
+    m_load.loadStart = parseLoadAverageShare(readKernelTextFile("/proc/loadavg"),
                                              std::thread::hardware_concurrency());
     for (const DrmCard& card : listGpuBusyCards("/sys/class/drm"))
     {
         CardStart start;
         start.card = card;
-        start.clockMhz = parseGpuClockMhz(readTextFile(card.devicePath + "/pp_dpm_sclk"));
+        start.clockMhz = parseGpuClockMhz(readKernelTextFile(card.devicePath + "/pp_dpm_sclk"));
         m_cardStarts.push_back(start);
     }
     if (m_cardStarts.empty())
@@ -603,7 +538,7 @@ void MachineLoadSampler::start()
         }
         for (CardStart& start : m_cardStarts)
         {
-            start.busy = std::max(start.busy, parseGpuBusyPercent(readTextFile(
+            start.busy = std::max(start.busy, parseGpuBusyPercent(readKernelTextFile(
                                                   start.card.devicePath + "/gpu_busy_percent")));
         }
     }
@@ -625,7 +560,7 @@ void MachineLoadSampler::beginRun()
     {
         cards.push_back(start.card);
     }
-    m_gpuDevicePath = renderingCardPath(cards, readOwnFdinfos());
+    m_gpuDevicePath = renderingCardPath(cards, readOwnDrmClients());
     for (const CardStart& start : m_cardStarts)
     {
         if (start.card.devicePath == m_gpuDevicePath)
@@ -658,14 +593,14 @@ MachineLoad MachineLoadSampler::finish()
         m_thread.join();
     }
 #ifdef __linux__
-    m_load.loadEnd = parseLoadAverageShare(readTextFile("/proc/loadavg"),
+    m_load.loadEnd = parseLoadAverageShare(readKernelTextFile("/proc/loadavg"),
                                            std::thread::hardware_concurrency());
     if (!m_gpuDevicePath.empty())
     {
         m_load.gpuBusyEnd =
-            parseGpuBusyPercent(readTextFile(m_gpuDevicePath + "/gpu_busy_percent"));
+            parseGpuBusyPercent(readKernelTextFile(m_gpuDevicePath + "/gpu_busy_percent"));
         m_load.gpuClockEndMhz =
-            parseGpuClockMhz(readTextFile(m_gpuDevicePath + "/pp_dpm_sclk"));
+            parseGpuClockMhz(readKernelTextFile(m_gpuDevicePath + "/pp_dpm_sclk"));
     }
 #elif defined(_WIN32)
     readEdge(m_load.loadEnd, m_load.gpuBusyEnd);
@@ -676,18 +611,15 @@ MachineLoad MachineLoadSampler::finish()
 void MachineLoadSampler::samplePeaks()
 {
 #ifdef __linux__
-    using Clock = std::chrono::steady_clock;
-
     CpuTicks cpuBefore;
     unsigned long long ownTicksBefore = 0;
-    bool haveCpu = parseProcStatCpu(readTextFile("/proc/stat"), cpuBefore)
-                   && parseSelfStatTicks(readTextFile("/proc/self/stat"), ownTicksBefore);
-    unsigned long long gpuNsBefore = 0;
-    bool haveGpu = !m_gpuDevicePath.empty() && readOwnGpuEngineNs(m_gpuPdev, gpuNsBefore);
-    Clock::time_point windowStart = Clock::now();
+    bool haveCpu = parseProcStatCpu(readKernelTextFile("/proc/stat"), cpuBefore)
+                   && parseSelfStatTicks(readKernelTextFile("/proc/self/stat"), ownTicksBefore);
+    const std::optional<unsigned long long> gfxNsAtStart =
+        m_gpuDevicePath.empty() ? std::nullopt : ownGfxNs(readOwnDrmClients(), m_gpuPdev);
+    OtherGpuWindow gpuWindow;
+    gpuWindow.start(gfxNsAtStart.value_or(0), steadyNowNs());
 
-    double busySum = 0.0;
-    int busyReadings = 0;
     int readingsThisSample = 0;
 
     std::unique_lock<std::mutex> lock(m_mutex);
@@ -695,23 +627,18 @@ void MachineLoadSampler::samplePeaks()
     {
         lock.unlock();
 
-        if (haveGpu)
+        if (gfxNsAtStart)
         {
-            const double busy =
-                parseGpuBusyPercent(readTextFile(m_gpuDevicePath + "/gpu_busy_percent"));
-            if (busy >= 0.0)
-            {
-                busySum += busy;
-                ++busyReadings;
-            }
+            gpuWindow.addBusyReading(
+                parseGpuBusyPercent(readKernelTextFile(m_gpuDevicePath + "/gpu_busy_percent")));
         }
 
         if (++readingsThisSample >= GPU_READINGS_PER_SAMPLE)
         {
             CpuTicks cpuNow;
             unsigned long long ownTicksNow = 0;
-            if (haveCpu && parseProcStatCpu(readTextFile("/proc/stat"), cpuNow)
-                && parseSelfStatTicks(readTextFile("/proc/self/stat"), ownTicksNow))
+            if (haveCpu && parseProcStatCpu(readKernelTextFile("/proc/stat"), cpuNow)
+                && parseSelfStatTicks(readKernelTextFile("/proc/self/stat"), ownTicksNow))
             {
                 m_load.loadPeak =
                     std::max(m_load.loadPeak,
@@ -720,23 +647,13 @@ void MachineLoadSampler::samplePeaks()
                 ownTicksBefore = ownTicksNow;
             }
 
-            const Clock::time_point now = Clock::now();
-            unsigned long long gpuNsNow = 0;
-            if (haveGpu && busyReadings > 0 && readOwnGpuEngineNs(m_gpuPdev, gpuNsNow))
+            if (gfxNsAtStart)
             {
-                const auto windowNs = static_cast<unsigned long long>(
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(now - windowStart)
-                        .count());
-                const unsigned long long ownNs =
-                    gpuNsNow > gpuNsBefore ? gpuNsNow - gpuNsBefore : 0;
+                const unsigned long long now = steadyNowNs();
                 m_load.gpuBusyPeak =
                     std::max(m_load.gpuBusyPeak,
-                             otherGpuBusyPercent(busySum / busyReadings, ownNs, windowNs));
-                gpuNsBefore = gpuNsNow;
+                             gpuWindow.close(ownGfxNs(readOwnDrmClients(), m_gpuPdev), now));
             }
-            windowStart = now;
-            busySum = 0.0;
-            busyReadings = 0;
             readingsThisSample = 0;
         }
 

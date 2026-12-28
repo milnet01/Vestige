@@ -167,7 +167,7 @@ void GpuTimer::endFrame()
 
     ++m_frameCount;
 
-    // Read results from the oldest buffer (2 frames ago)
+    // Read results from the oldest buffer (RESULT_LATENCY_FRAMES ago)
     m_readBuffer = (m_writeBuffer + 1) % BUFFER_COUNT;
 
     // Store the pass count for the buffer we just wrote

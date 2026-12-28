@@ -159,6 +159,7 @@ private:
     std::vector<Row> m_rows;  ///< Reused each frame, so a frame does not allocate.
     fled_writer m_writer{};
     long long m_frame = 0;
+    std::size_t m_headerOffset = 0;  ///< File position of the header JSON.
     std::size_t m_headerRoom = 0;  ///< Bytes of header JSON plus its padding.
     double m_lastFrameStartSec = 0.0;
     bool m_warnedBadRow = false;

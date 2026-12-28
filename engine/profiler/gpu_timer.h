@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /// @file gpu_timer.h
-/// @brief Double-buffered GL_TIMESTAMP query pool for per-pass GPU timing.
+/// @brief Triple-buffered GL_TIMESTAMP query pool for per-pass GPU timing.
 #pragma once
 
 #include <glad/gl.h>
@@ -22,8 +22,8 @@ struct GpuPassTiming
 
 /// @brief Manages OpenGL timestamp queries to measure per-pass GPU time.
 ///
-/// Uses triple-buffered queries so we read results from 2 frames ago,
-/// avoiding pipeline stalls. Insert beginPass/endPass around each render pass.
+/// Uses BUFFER_COUNT sets of queries and reads the oldest, from
+/// RESULT_LATENCY_FRAMES frames ago, which avoids pipeline stalls. Insert beginPass/endPass around each render pass.
 class GpuTimer
 {
 public:
@@ -63,7 +63,7 @@ public:
     /// @brief Total GPU frame time in ms (sum of all passes).
     float getTotalGpuTimeMs() const;
 
-    /// @brief Whether the timer has valid results (needs 3 frames to warm up).
+    /// @brief Whether the timer has valid results (needs BUFFER_COUNT frames to warm up).
     bool hasResults() const { return m_frameCount >= BUFFER_COUNT; }
 
     /// @brief Whether the latest endFrame() read a new sample: the results are

@@ -5,6 +5,8 @@
 /// @brief CPU heap and GPU VRAM usage tracking.
 #pragma once
 
+#include "profiler/drm_fdinfo.h"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -21,10 +23,12 @@ namespace Vestige
 /// No global new/delete override in the engine calls them, so outside tests
 /// the CPU figures stay at zero. The Performance panel therefore shows only
 /// GPU VRAM (3D_E-0787).
-/// GPU VRAM used is this process's own, summed from its DRM clients'
-/// /proc/self/fdinfo records (Linux); the card's total comes from AMD sysfs.
-/// Both are read every 60 frames. Elsewhere, or on a kernel without DRM
-/// fdinfo memory keys, the used figure is unknown (3D_E-0820).
+/// GPU VRAM used is this process's own, read every GPU_UPDATE_INTERVAL frames.
+/// On Linux it comes from the process's DRM clients on the card it renders on,
+/// and that card's total from AMD sysfs. On Windows both come from DXGI: used
+/// is summed over the adapters, and the total is that of the one used most.
+/// Elsewhere, or on a kernel without DRM fdinfo memory keys, the used figure
+/// is unknown (3D_E-0820).
 class MemoryTracker
 {
 public:
@@ -60,22 +64,17 @@ public:
     /// @brief GPU VRAM total capacity (MB).
     size_t getGpuTotalMB() const { return m_gpuTotalMB; }
 
-    /// @brief One DRM client's VRAM, from a /proc/<pid>/fdinfo/<fd> record.
-    struct DrmClientVram
+    /// @brief How much VRAM this process uses on one card.
+    struct CardVram
     {
-        std::string device;      ///< drm-pdev (PCI address)
-        std::string clientId;    ///< drm-client-id: fds sharing it are one client
-        uint64_t vramBytes = 0;  ///< drm-resident-vram, else drm-memory-vram (older kernels)
+        std::string pdev;  ///< The card's PCI address; may be empty.
+        uint64_t usedBytes = 0;
     };
 
-    /// @brief Parses one fdinfo record. Empty when the fd is not a DRM client
-    ///        or has no VRAM key. Units follow the kernel's drm-usage-stats:
-    ///        no suffix is bytes, else KiB or MiB.
-    static std::optional<DrmClientVram> parseDrmFdinfo(const std::string& text);
-
-    /// @brief Sums VRAM over fdinfo records, counting each (device, client)
-    ///        once. Empty when no record was a DRM client with a VRAM key.
-    static std::optional<uint64_t> processVramBytes(const std::vector<std::string>& fdinfoTexts);
+    /// @brief This process's VRAM on the card it renders on: the one its
+    ///        clients spent the most engine time on. Empty when no client
+    ///        reports VRAM, which means unknown, not zero.
+    static std::optional<CardVram> renderingCardVram(const std::vector<DrmClient>& clients);
 
 private:
     void readGpuVram();
@@ -83,6 +82,7 @@ private:
     size_t m_gpuUsedMB = 0;
     bool m_gpuUsedKnown = false;
     size_t m_gpuTotalMB = 0;
+    std::string m_totalPdev;  ///< The card m_gpuTotalMB was read from (Linux).
     int m_updateCounter = 0;
     static constexpr int GPU_UPDATE_INTERVAL = 60;
 

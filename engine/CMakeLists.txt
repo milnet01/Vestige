@@ -293,6 +293,7 @@ set(ENGINE_SOURCES
     renderer/dynamic_mesh.cpp
     profiler/gpu_timer.cpp
     profiler/cpu_profiler.cpp
+    profiler/drm_fdinfo.cpp
     profiler/memory_tracker.cpp
     profiler/performance_profiler.cpp
     profiler/profile_log.cpp

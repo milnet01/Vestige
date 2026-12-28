@@ -31,7 +31,7 @@ void PerformanceProfiler::beginFrame()
 
     // Always run CPU profiler so VESTIGE_PROFILE_SCOPE data is captured
     // regardless of whether the performance panel is currently open.
-    getCpuProfiler_().beginFrame();
+    getCpuProfiler().beginFrame();
 }
 
 void PerformanceProfiler::endFrame(float deltaTime)
@@ -39,7 +39,7 @@ void PerformanceProfiler::endFrame(float deltaTime)
     m_currentFrameTimeMs = deltaTime * 1000.0f;
 
     m_gpuTimer.endFrame();
-    getCpuProfiler_().endFrame();
+    getCpuProfiler().endFrame();
 
     if (isEnabled())
     {
@@ -66,7 +66,7 @@ void PerformanceProfiler::endFrame(float deltaTime)
     }
 
     m_avgFrameTime = (validCount > 0) ? (sum / static_cast<float>(validCount)) : 0.0f;
-    m_minFrameTime = (validCount > 0) ? minVal : 0.0f;  // no 999 ms sentinel
+    m_minFrameTime = (validCount > 0) ? minVal : 0.0f;
     m_maxFrameTime = maxVal;
 }
 

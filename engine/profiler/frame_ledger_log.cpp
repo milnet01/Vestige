@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <string_view>
 #include <system_error>
 
 namespace Vestige
@@ -26,9 +27,6 @@ namespace
 /// Room for several seconds of frames. A frame is far below the half this
 /// keeps free, so writing the file when half full never drops a row.
 constexpr std::size_t BUFFER_BYTES = 1024 * 1024;
-
-/// What frameledger.h's fled_open writes before the header's JSON.
-constexpr char HEADER_PREFIX[] = "# frameledger ";
 
 /// Adds `{"start": s, "end": e}` and, if known, `"peak"`. The format wants a
 /// start and an end together, so one without the other adds nothing. Three
@@ -129,6 +127,10 @@ bool FrameLedgerLog::open(const std::string& path, const std::string& runId,
         Logger::warning("Frame log: the run header was refused");
         return false;
     }
+    // Where the JSON starts in the file; the text before it is frameledger.h's.
+    const char* opening = nullptr;
+    const std::size_t openingBytes = fled_pending(&m_writer, &opening);
+    m_headerOffset = std::string_view(opening, openingBytes).find(padded);
     m_file = std::fopen(path.c_str(), "wb");
     if (!m_file)
     {
@@ -173,7 +175,7 @@ void FrameLedgerLog::rewriteHeader(const std::string& headerJson)
         return;
     }
     const std::string line = headerJson + std::string(m_headerRoom - headerJson.size(), ' ');
-    if (std::fseek(m_file, static_cast<long>(sizeof(HEADER_PREFIX) - 1), SEEK_SET) != 0
+    if (std::fseek(m_file, static_cast<long>(m_headerOffset), SEEK_SET) != 0
         || std::fwrite(line.data(), 1, line.size(), m_file) != line.size()
         || std::fflush(m_file) != 0)
     {
@@ -234,6 +236,7 @@ void FrameLedgerLog::writeFrame(const FrameLedgerFrame& frame)
     for (std::size_t i = 0; i < frame.cpuEntryCount; ++i)
     {
         const ProfileEntry& e = frame.cpuEntries[i];
+        // ProfileLog writes "?" here, which this format does not allow in a name.
         addToRows(e.name ? e.name : "unnamed", e.depth,
                   static_cast<double>(e.endMs - e.startMs));
     }
@@ -264,6 +267,8 @@ void FrameLedgerLog::writeFrame(const FrameLedgerFrame& frame)
 
 void FrameLedgerLog::addToRows(const char* name, int depth, double ms)
 {
+    // Sums a name used twice, where ProfileLog::addSample averages it: here a row
+    // is that name's whole share of one frame.
     // A frame holds a few dozen names, so a scan beats a map and allocates nothing.
     for (Row& row : m_rows)
     {

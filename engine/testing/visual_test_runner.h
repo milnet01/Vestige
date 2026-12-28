@@ -41,7 +41,7 @@ struct TestViewpoint
 ///   4. When update() returns true, all captures are complete
 ///
 /// Output is organised in a timestamped run directory:
-///   Testing/visual_tests/run_YYYYMMDD_HHMMSS/
+///   Testing/visual_tests/run_YYYYMMDD_HHMMSS/   (_2, _3... for more in one second)
 ///     01_viewpoint_name_rot000.png   (screenshot)
 ///     01_viewpoint_name_rot000.txt   (diagnostic report)
 ///     ...
@@ -53,6 +53,9 @@ public:
     void addViewpoint(const TestViewpoint& viewpoint);
 
     /// @brief Starts the visual test sequence.
+    ///
+    /// Without viewpoints, or when the run directory cannot be created, the
+    /// runner is complete at once and captures nothing.
     /// @param outputBaseDir Base directory for test output.
     void start(const std::string& outputBaseDir = "Testing/visual_tests");
 
@@ -71,6 +74,10 @@ public:
 
     /// @brief Returns true if all viewpoints have been captured.
     bool isComplete() const;
+
+    /// @brief This run's directory; empty before start() and when it could not
+    ///        be created.
+    const std::string& outputDir() const { return m_outputDir; }
 
     /// @brief Returns the number of viewpoints registered.
     size_t viewpointCount() const { return m_viewpoints.size(); }
@@ -104,6 +111,8 @@ private:
                            int windowWidth, int windowHeight,
                            int fps, float deltaTime);
     void writeSummary();
+    /// @brief Creates a directory no other run uses. Logs and returns empty on
+    ///        failure.
     std::string createRunDirectory(const std::string& baseDir);
 
     std::vector<TestViewpoint> m_viewpoints;

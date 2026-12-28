@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 
 #include <functional>
+#include <vector>
 
 namespace Vestige
 {
@@ -57,7 +58,7 @@ public:
     void setGroundClearance(const HeightFn& height, float clearance);
 
     /// @brief Number of keyframes added.
-    int keyCount() const { return m_eyePath.getWaypointCount(); }
+    int keyCount() const { return m_eyePath.waypointCount(); }
 
     /// @brief Seconds of movement, excluding the holds.
     float travelSeconds() const;
@@ -73,8 +74,26 @@ public:
     bool update(Camera& camera, float deltaTime);
 
 private:
-    SplinePath m_eyePath;
-    SplinePath m_lookPath;
+    /// @brief A spline and the distance along it at even steps, measured as
+    ///        waypoints are added, so a frame looks its place up instead of
+    ///        walking the whole curve.
+    class MeasuredPath
+    {
+    public:
+        void addWaypoint(const glm::vec3& position);
+        int waypointCount() const { return m_path.getWaypointCount(); }
+        float length() const { return m_distance.empty() ? 0.0f : m_distance.back(); }
+        /// @brief The point @p metres along the path, kept to its two ends.
+        glm::vec3 pointAt(float metres) const;
+
+    private:
+        static constexpr int STEPS = 512;
+        SplinePath m_path;
+        std::vector<float> m_distance;  ///< STEPS + 1 entries, from 0 to the length.
+    };
+
+    MeasuredPath m_eyePath;
+    MeasuredPath m_lookPath;
     HeightFn m_height;
     float m_clearance = 0.0f;
     float m_startHold = 2.0f;

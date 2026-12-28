@@ -179,6 +179,27 @@ TEST(ProfileLog, FrameMsIsTheIntervalsOwnFramesSoAHitchShows)
     EXPECT_EQ(ms[0], "19.608");
 }
 
+#ifdef __linux__
+// A full disk used to end the CSV early with no word; every write to /dev/full
+// fails that way.
+TEST(ProfileLog, AFailedWriteStopsTheLogWithAWarning)
+{
+    PerformanceProfiler profiler;
+    ProfileLog log;
+    ASSERT_TRUE(log.open("/dev/full"));
+    const std::size_t before = Testing::countWarningsContaining("Profile log: writing failed");
+
+    profiler.endFrame(0.016f);
+    log.sample(profiler, 0.0);
+    ASSERT_TRUE(log.isOpen()) << "nothing is written before the first interval ends";
+    log.sample(profiler, 1.0);
+
+    EXPECT_FALSE(log.isOpen());
+    EXPECT_EQ(Testing::countWarningsContaining("Profile log: writing failed"), before + 1);
+    log.sample(profiler, 2.0);  // ignored, not a crash
+}
+#endif
+
 // 3D_E-0822: time_s counts from the first frame, not from open(). The first
 // frame's elapsed time holds all of start-up (measured 2026-11-05: the Debug
 // build's first row read time_s 108.58), and tools/fps_floor.py skips the

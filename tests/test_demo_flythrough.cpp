@@ -80,3 +80,28 @@ TEST(DemoFlythroughTest, GroundClearanceLiftsTheEye)
     f.setGroundClearance([](float, float) { return 10.0f; }, 1.5f);
     EXPECT_NEAR(f.poseAt(5.0f).eye.y, 11.5f, 1e-3f);
 }
+
+// The distance table must put the eye where the spline's own walk does.
+TEST(DemoFlythroughTest, CurvedPathFollowsTheSplineByDistance)
+{
+    const glm::vec3 keys[] = {
+        {0.0f, 2.0f, 0.0f}, {4.0f, 3.0f, 9.0f}, {30.0f, 6.0f, 12.0f}, {33.0f, 2.0f, -20.0f}};
+    DemoFlythrough f;
+    SplinePath spline;
+    for (const glm::vec3& key : keys)
+    {
+        f.addKey(key, key + glm::vec3(1.0f, 0.0f, 0.0f));
+        spline.addWaypoint(key);
+    }
+    f.setSpeed(1.0f);
+    f.setStartHold(0.0f);
+    f.setEndHold(0.0f);
+    const float length = spline.getLength(512);
+    EXPECT_NEAR(f.travelSeconds(), length, 1e-3f);
+    for (float x = 0.0f; x <= 1.0f; x += 0.05f)
+    {
+        const float eased = x * x * x * ((x * ((x * 6.0f) - 15.0f)) + 10.0f);
+        const glm::vec3 expected = spline.evaluateByArcLength(eased * length);
+        EXPECT_LT(glm::distance(f.poseAt(x * length).eye, expected), 0.05f) << "at " << x;
+    }
+}

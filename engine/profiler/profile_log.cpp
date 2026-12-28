@@ -6,6 +6,7 @@
 
 #include "profiler/profile_log.h"
 
+#include "core/logger.h"
 #include "profiler/performance_profiler.h"
 
 #include <cstdio>
@@ -117,14 +118,25 @@ void ProfileLog::close()
     {
         flush(m_lastSampleSec);
     }
-    std::fclose(m_file);
-    m_file = nullptr;
+    // flush() closes the file itself when a write fails.
+    if (m_file)
+    {
+        if (std::fclose(m_file) != 0)
+        {
+            Logger::warning("Profile log: closing the file failed; its last rows may be missing");
+        }
+        m_file = nullptr;
+    }
 }
 
 void ProfileLog::addSample(ProfileCategory category, const std::string& name,
                            int depth, double value)
 {
-    // Pass sets are tiny (≤16 GPU passes + a handful of CPU scopes), so a linear
+    // Averages a name over its occurrences, where FrameLedgerLog::addToRows sums
+    // them per frame: this log shows a typical timing, that one where each
+    // frame's time went.
+    //
+    // Pass sets are tiny (GpuTimer's few passes + a handful of CPU scopes), so a linear
     // scan is cheaper than a map and preserves first-seen order → deterministic,
     // readable CSV rows.
     for (auto& a : m_accum)
@@ -157,7 +169,7 @@ void ProfileLog::sample(PerformanceProfiler& profiler, double elapsedSec)
 
     // Frame total and fps count the frames that END inside the interval; the
     // first sample only anchors its start (3D_E-0800). The ms is this frame's
-    // own time, not getAvgFrameTimeMs(), a 300-frame rolling average that
+    // own time, not getAvgFrameTimeMs(), a rolling HISTORY_SIZE average that
     // smoothed a hitch away (3D_E-0786). (Profiler getters are float; widen
     // explicitly for the double accumulators.)
     if (elapsedSec > m_lastWriteSec)
@@ -199,6 +211,7 @@ void ProfileLog::sample(PerformanceProfiler& profiler, double elapsedSec)
               static_cast<double>(cpu.getTotalCpuTimeMs()));
     for (const auto& e : cpu.getLastFrame())
     {
+        // FrameLedgerLog writes "unnamed" here: its format allows no '?' in a name.
         addSample(ProfileCategory::Cpu, e.name ? e.name : "?", e.depth,
                   static_cast<double>(e.endMs - e.startMs));
     }
@@ -239,12 +252,19 @@ void ProfileLog::flush(double elapsedSec)
             {a.category, a.name, a.depth, a.sum / static_cast<double>(a.count)});
     }
 
+    bool written = true;
     for (const auto& row : formatSampleRows(s))
     {
-        std::fputs(row.c_str(), m_file);
-        std::fputc('\n', m_file);
+        written = std::fputs(row.c_str(), m_file) >= 0 && written;
+        written = std::fputc('\n', m_file) != EOF && written;
     }
-    std::fflush(m_file);
+    if (std::fflush(m_file) != 0 || !written)
+    {
+        Logger::warning("Profile log: writing failed; logging stopped");
+        std::fclose(m_file);
+        m_file = nullptr;
+        return;
+    }
 
     m_accum.clear();
     m_frameCount = 0;

@@ -23,6 +23,36 @@ float easeInOut(float x)
 }
 } // namespace
 
+void DemoFlythrough::MeasuredPath::addWaypoint(const glm::vec3& position)
+{
+    m_path.addWaypoint(position);
+    m_distance.assign(1, 0.0f);
+    glm::vec3 previous = m_path.evaluate(0.0f);
+    for (int i = 1; i <= STEPS; ++i)
+    {
+        const glm::vec3 point = m_path.evaluate(static_cast<float>(i) / static_cast<float>(STEPS));
+        m_distance.push_back(m_distance.back() + glm::distance(previous, point));
+        previous = point;
+    }
+}
+
+glm::vec3 DemoFlythrough::MeasuredPath::pointAt(float metres) const
+{
+    const auto after = std::lower_bound(m_distance.begin(), m_distance.end(), metres);
+    if (after == m_distance.begin())
+    {
+        return m_path.evaluate(0.0f);
+    }
+    if (after == m_distance.end())
+    {
+        return m_path.evaluate(1.0f);
+    }
+    const float before = *(after - 1);
+    const float step = static_cast<float>(after - 1 - m_distance.begin())
+                       + ((metres - before) / (*after - before));
+    return m_path.evaluate(step / static_cast<float>(STEPS));
+}
+
 void DemoFlythrough::addKey(const glm::vec3& eye, const glm::vec3& lookAt)
 {
     m_eyePath.addWaypoint(eye);
@@ -43,7 +73,7 @@ float DemoFlythrough::travelSeconds() const
     }
     // Smootherstep's mean speed equals the linear one, so length / speed is
     // the true travel time; only the peak speed is higher (1.875x).
-    return m_eyePath.getLength(512) / m_speed;
+    return m_eyePath.length() / m_speed;
 }
 
 FlythroughPose DemoFlythrough::poseAt(float seconds) const
@@ -59,9 +89,8 @@ FlythroughPose DemoFlythrough::poseAt(float seconds) const
     const float moving = seconds - m_startHold;
     const float fraction = travel > 0.0f ? easeInOut(moving / travel) : 1.0f;
 
-    pose.eye = m_eyePath.evaluateByArcLength(fraction * m_eyePath.getLength(512));
-    const glm::vec3 look =
-        m_lookPath.evaluateByArcLength(fraction * m_lookPath.getLength(512));
+    pose.eye = m_eyePath.pointAt(fraction * m_eyePath.length());
+    const glm::vec3 look = m_lookPath.pointAt(fraction * m_lookPath.length());
 
     if (m_height)
     {

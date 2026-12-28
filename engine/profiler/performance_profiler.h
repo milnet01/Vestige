@@ -38,7 +38,7 @@ public:
     GpuTimer& getGpuTimer() { return m_gpuTimer; }
 
     /// @brief Gets the CPU profiler.
-    CpuProfiler& getCpuProfiler() { return getCpuProfiler_(); }
+    CpuProfiler& getCpuProfiler() { return Vestige::getCpuProfiler(); }
 
     /// @brief Gets the memory tracker.
     MemoryTracker& getMemoryTracker() { return m_memoryTracker; }
@@ -81,14 +81,11 @@ public:
     void setEnabled(bool enabled) { m_enabled = enabled; }
 
     /// @brief Keeps profiling on whatever setEnabled() says, for a log that
-    ///        needs live readings. The closed panel's setEnabled(false) used to
-    ///        stop the VRAM reads under --profile-log / --frame-log, so gpu_mb
-    ///        went stale in the editor (lane-23 lead).
+    ///        needs live readings: the closed panel calls setEnabled(false)
+    ///        every frame, which alone would stop the VRAM reads behind gpu_mb.
     void setKeptOn(bool keptOn) { m_keptOn = keptOn; }
 
 private:
-    CpuProfiler& getCpuProfiler_() { return Vestige::getCpuProfiler(); }
-
     GpuTimer m_gpuTimer;
     MemoryTracker m_memoryTracker;
 

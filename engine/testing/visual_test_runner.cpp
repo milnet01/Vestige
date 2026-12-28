@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <system_error>
 
 namespace fs = std::filesystem;
 
@@ -40,6 +41,11 @@ void VisualTestRunner::start(const std::string& outputBaseDir)
     }
 
     m_outputDir = createRunDirectory(outputBaseDir);
+    if (m_outputDir.empty())
+    {
+        m_state = State::DONE;
+        return;
+    }
     m_currentViewpoint = 0;
     m_currentRotation = 0;
     m_captureIndex = 0;
@@ -225,9 +231,23 @@ std::string VisualTestRunner::createRunDirectory(const std::string& baseDir)
 
     std::ostringstream oss;
     oss << baseDir << "/run_" << std::put_time(&tm, "%Y%m%d_%H%M%S");
-    std::string dir = oss.str();
+    const std::string stamped = oss.str();
 
-    fs::create_directories(dir);
+    std::error_code ec;
+    fs::create_directories(baseDir, ec);
+    // create_directory says false without an error for a folder that is already
+    // there: a run started in the same second, whose captures must stay.
+    std::string dir = stamped;
+    for (int run = 2; !ec && !fs::create_directory(dir, ec) && !ec; ++run)
+    {
+        dir = stamped + "_" + std::to_string(run);
+    }
+    if (ec)
+    {
+        Logger::error("Visual test: cannot create the output folder " + dir + " ("
+                      + ec.message() + "); nothing will be captured");
+        return {};
+    }
     return dir;
 }
 
