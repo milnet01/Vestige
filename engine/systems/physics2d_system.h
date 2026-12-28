@@ -73,6 +73,18 @@ public:
     /// Returns {0, 0} if the body doesn't exist.
     glm::vec2 getLinearVelocity(const Entity& entity) const;
 
+    /// @brief What an entity's body touches.
+    struct SurfaceContacts
+    {
+        bool ground = false;    ///< It stands on something, level or sloping.
+        int wallDirection = 0;  ///< -1 = wall on its left, +1 = on its right, 0 = none.
+    };
+
+    /// @brief Looks at where the entity's body is now for solid bodies that
+    /// touch it. Sensors count for nothing, and a body it is moving away from,
+    /// as at the start of a jump, is no ground.
+    SurfaceContacts findSurfaceContacts(const Entity& entity) const;
+
     /// @brief Teleports a body to the given position (XY) and Z-rotation.
     /// For kinematic bodies this is the intended way to move them.
     void setTransform(Entity& entity, const glm::vec2& position,

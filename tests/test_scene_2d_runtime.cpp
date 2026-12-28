@@ -107,9 +107,32 @@ protected:
 
     void TearDown() override
     {
-        system.removeBody(*hero);
+        system.syncBodies(scene);
+        system.onSceneUnload(scene);
         world.shutdown();
     }
+
+    /// A box that stays where it is.
+    Entity* addSolid(const glm::vec2& centre, const glm::vec2& halfExtents)
+    {
+        Entity* solid = scene.createEntity("Solid");
+        solid->transform.position = glm::vec3(centre, 0.0f);
+        solid->addComponent<RigidBody2DComponent>()->type = BodyType2D::Static;
+        solid->addComponent<Collider2DComponent>()->halfExtents = halfExtents;
+        system.ensureBody(*solid);
+        return solid;
+    }
+
+    /// One frame as the engine runs it: physics, then the 2D step.
+    void frame(const CharacterControl2DInput& in)
+    {
+        world.update(1.0f / 60.0f);
+        system.syncTransforms(scene);
+        stepScene2D(scene, &system, in, 1.0f / 60.0f);
+    }
+
+    /// Under the hero's feet, which are 0.9 below its middle.
+    inline static const glm::vec2 FLOOR = {0.0f, -1.4f};
 };
 
 TEST_F(Scene2DRuntimePhysicsTest, HeldRightDrivesThePlayerRight)
@@ -125,12 +148,92 @@ TEST_F(Scene2DRuntimePhysicsTest, HeldRightDrivesThePlayerRight)
 
 TEST_F(Scene2DRuntimePhysicsTest, JumpPressLaunchesAGroundedPlayer)
 {
-    // A body at rest has no vertical speed, which the step reads as grounded.
+    addSolid(FLOOR, {5.0f, 0.5f});
     CharacterControl2DInput in;
     in.wantsJump = true;
     in.jumpHeld = true;
     stepScene2D(scene, &system, in, 1.0f / 60.0f);
     EXPECT_GT(system.getLinearVelocity(*hero).y, 1.0f);
+}
+
+// 3D_E-1577: at the top of a jump the vertical speed is near zero too.
+TEST_F(Scene2DRuntimePhysicsTest, NoSecondJumpInMidAir)
+{
+    addSolid(FLOOR, {5.0f, 0.5f});
+    CharacterControl2DInput jump;
+    jump.wantsJump = true;
+    jump.jumpHeld = true;
+    auto* controller = hero->getComponent<CharacterController2DComponent>();
+    // A frame takes 0.16 m/s off the speed, so one of these is slower than
+    // 0.05 m/s at the top.
+    for (const float jumpVelocity : {9.0f, 9.04f, 9.08f, 9.12f})
+    {
+        SCOPED_TRACE(jumpVelocity);
+        controller->jumpVelocity = jumpVelocity;
+        system.setTransform(*hero, {0.0f, 0.0f}, 0.0f);
+        system.setLinearVelocity(*hero, {0.0f, 0.0f});
+        frame(jump);
+        ASSERT_FLOAT_EQ(system.getLinearVelocity(*hero).y, jumpVelocity) << "no first jump";
+
+        int fallingFrames = 0;
+        for (int i = 0; i < 120 && fallingFrames < 10; ++i)
+        {
+            const float before = system.getLinearVelocity(*hero).y;
+            frame(jump);  // pressed again and again on the way up and over the top
+            ASSERT_LE(system.getLinearVelocity(*hero).y, before) << "jumped again in frame " << i;
+            EXPECT_FALSE(controller->onGround) << "frame " << i;
+            fallingFrames += before < 0.0f ? 1 : 0;
+        }
+        EXPECT_EQ(fallingFrames, 10) << "never came over the top";
+    }
+}
+
+TEST_F(Scene2DRuntimePhysicsTest, ALandedPlayerIsOnTheGroundAgain)
+{
+    addSolid({0.0f, -3.0f}, {5.0f, 0.5f});
+    frame({});
+    const auto* controller = hero->getComponent<CharacterController2DComponent>();
+    EXPECT_FALSE(controller->onGround);
+    for (int i = 0; i < 120; ++i)
+    {
+        frame({});
+    }
+    EXPECT_TRUE(controller->onGround);
+    EXPECT_FALSE(controller->onWall) << "a floor is no wall";
+}
+
+TEST_F(Scene2DRuntimePhysicsTest, FallingAgainstAWallSlides)
+{
+    auto* controller = hero->getComponent<CharacterController2DComponent>();
+    // Stacked boxes, as a level is built: their seams are no ground.
+    for (int i = 0; i < 10; ++i)
+    {
+        addSolid({0.9f, 4.0f - 2.0f * static_cast<float>(i)}, {0.5f, 1.0f});
+    }
+    CharacterControl2DInput right;
+    right.inputX = 1.0f;
+    for (int i = 0; i < 90; ++i)
+    {
+        frame(right);
+        EXPECT_FALSE(controller->onGround) << "frame " << i;
+        EXPECT_EQ(controller->wallDirection, 1) << "frame " << i;
+        EXPECT_GE(system.getLinearVelocity(*hero).y, -controller->wallSlideMaxSpeed - 1e-3f);
+    }
+    EXPECT_LT(system.getLinearVelocity(*hero).y, -1.0f) << "it stuck to the wall";
+}
+
+TEST_F(Scene2DRuntimePhysicsTest, ASensorIsNeitherGroundNorWall)
+{
+    for (const glm::vec2& centre : {FLOOR, glm::vec2(0.9f, 0.0f)})
+    {
+        Entity* sensor = addSolid(centre, {0.5f, 0.5f});
+        sensor->getComponent<Collider2DComponent>()->isSensor = true;
+    }
+    system.syncBodies(scene);
+    stepScene2D(scene, &system, {}, 1.0f / 60.0f);
+    const auto* controller = hero->getComponent<CharacterController2DComponent>();
+    EXPECT_FALSE(controller->onGround);
+    EXPECT_FALSE(controller->onWall);
 }
 
 TEST(Scene2DRuntime, TilemapsBecomeDrawBatches)

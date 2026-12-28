@@ -108,6 +108,10 @@ bool stepCharacterController2D(CharacterController2DComponent& c,
     }
 
     // --- Wall slide: cap falling speed when hugging a wall ---
+    if (c.onWall && !c.onGround && velocity.x * static_cast<float>(c.wallDirection) > 0.0f)
+    {
+        velocity.x = 0.0f;  // pressed against it, friction would hold the body up
+    }
     if (c.onWall && !c.onGround && velocity.y < -c.wallSlideMaxSpeed)
     {
         velocity.y = -c.wallSlideMaxSpeed;

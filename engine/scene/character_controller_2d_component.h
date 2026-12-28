@@ -55,7 +55,7 @@ public:
                                      ///  remembers a press.
     float wallSlideMaxSpeed = 2.0f;  ///< Max downward speed while wall-sliding.
 
-    // --- Runtime state (controller writes) ---
+    // --- Runtime state: contact flags from the caller, timers from the controller ---
 
     bool  onGround              = false;
     bool  onWall                = false;
@@ -71,10 +71,8 @@ public:
 /// and writes a new linear velocity to the Physics2D body. Requires:
 ///   - a `Physics2DSystem` to drive
 ///   - a `RigidBody2DComponent` on @p entity (no-op if missing)
-///   - ground/wall contact flags pre-populated on the controller
-///     (callers feed these from the physics contact listener — Phase
-///     9F-4 ships a minimal pipeline where they can be set manually
-///     from a raycast or from external gameplay logic).
+///   - ground/wall contact flags already set on the controller, as
+///     stepScene2D does from Physics2DSystem::findSurfaceContacts.
 ///
 /// The helper returns `true` if a jump actually fired this frame so
 /// gameplay code can play a sound / spawn particles.

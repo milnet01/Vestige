@@ -29,9 +29,9 @@ bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
 
 /// @brief Advances the 2D runtime by @p deltaTime seconds.
 ///
-/// For every CharacterController2DComponent: derives `onGround` from the
-/// body's vertical speed (no contact listener exists yet), then calls
-/// `stepCharacterController2D` with @p input. Then moves every
+/// For every CharacterController2DComponent: sets its ground and wall flags
+/// from what the body touches, then calls `stepCharacterController2D` with
+/// @p input. Then moves every
 /// Camera2DComponent with `updateCamera2DFollow` toward the first
 /// controller entity (or stays on its own entity when there is none).
 ///

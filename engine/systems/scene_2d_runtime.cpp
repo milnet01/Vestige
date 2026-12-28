@@ -12,16 +12,8 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
-#include <cmath>
-
 namespace Vestige
 {
-
-namespace
-{
-/// Vertical speed (m/s) under which a body counts as standing on something.
-constexpr float kGroundedMaxVerticalSpeed = 0.05f;
-} // namespace
 
 bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
                              glm::mat4& outViewProj)
@@ -68,8 +60,10 @@ void stepScene2D(Scene& scene, Physics2DSystem* physics,
         }
         if (physics)
         {
-            cc->onGround = std::abs(physics->getLinearVelocity(e).y)
-                           < kGroundedMaxVerticalSpeed;
+            const Physics2DSystem::SurfaceContacts contacts = physics->findSurfaceContacts(e);
+            cc->onGround = contacts.ground;
+            cc->wallDirection = contacts.wallDirection;
+            cc->onWall = contacts.wallDirection != 0;
             stepCharacterController2D(*cc, e, *physics, input, deltaTime);
         }
         if (!hasTarget)

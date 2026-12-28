@@ -272,6 +272,7 @@ class Physics2DSystem : public ISystem {
 
     JPH::BodyID ensureBody(Entity&);           // idempotent.
     void removeBody(Entity&);
+    SurfaceContacts findSurfaceContacts(const Entity&) const;  // ground under and wall beside the body.
     void applyImpulse(Entity&, const glm::vec2&);
     void setLinearVelocity(Entity&, const glm::vec2&);
     glm::vec2 getLinearVelocity(const Entity&) const;

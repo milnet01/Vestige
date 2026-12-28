@@ -18,6 +18,10 @@
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Body/AllowedDOFs.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Body/Body.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -76,6 +80,67 @@ struct BodyPose
 
     glm::vec3 position;
     glm::quat rotation;
+};
+
+/// Bodies at most this far apart (m) touch: Jolt lets resting ones sink into
+/// each other or stand apart by 0.02 m.
+constexpr float TOUCH_DISTANCE = 0.05f;
+/// How much of a contact's direction must point up for it to be ground, or
+/// sideways for it to be a wall: 45 degrees.
+constexpr float FACING = 0.7f;
+/// Faster than this (m/s) to or from a surface, a body is not standing on it.
+/// It keeps the seams of a wall made of stacked boxes from being ground.
+constexpr float MAX_STANDING_SPEED = 0.5f;
+
+/// @brief Every body but one, and no sensor.
+class OtherSolidBodies final : public JPH::BodyFilter
+{
+public:
+    explicit OtherSolidBodies(JPH::BodyID self) : m_self(self) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override { return id != m_self; }
+    bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
+
+private:
+    JPH::BodyID m_self;
+};
+
+/// @brief Sorts what a body touches into ground and walls.
+class SurfaceCollector final : public JPH::CollideShapeCollector
+{
+public:
+    explicit SurfaceCollector(JPH::Vec3 velocity) : m_velocity(velocity) {}
+
+    void OnBody(const JPH::Body& other) override
+    {
+        m_otherCentre = other.GetCenterOfMassPosition();
+        m_otherVelocity = other.GetLinearVelocity();
+        m_otherSpin = other.GetAngularVelocity();
+    }
+
+    void AddHit(const JPH::CollideShapeResult& hit) override
+    {
+        // Points from the other body to ours.
+        const JPH::Vec3 normal = -hit.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero());
+        if (std::abs(normal.GetX()) > FACING)
+        {
+            contacts.wallDirection = normal.GetX() > 0.0f ? -1 : 1;
+        }
+        if (normal.GetY() > FACING)
+        {
+            const JPH::Vec3 surface = m_otherVelocity
+                + m_otherSpin.Cross(hit.mContactPointOn2 - m_otherCentre);
+            const float speed = (m_velocity - surface).Dot(normal);
+            contacts.ground = contacts.ground || std::abs(speed) < MAX_STANDING_SPEED;
+        }
+    }
+
+    Physics2DSystem::SurfaceContacts contacts;
+
+private:
+    JPH::Vec3 m_velocity;
+    JPH::Vec3 m_otherCentre = JPH::Vec3::sZero();
+    JPH::Vec3 m_otherVelocity = JPH::Vec3::sZero();
+    JPH::Vec3 m_otherSpin = JPH::Vec3::sZero();
 };
 
 /// @brief Builds a refcounted Jolt shape matching a 2D collider.
@@ -686,6 +751,33 @@ glm::vec2 Physics2DSystem::getLinearVelocity(const Entity& entity) const
     }
     auto v = m_physicsWorld->getBodyInterface().GetLinearVelocity(rb->bodyId);
     return glm::vec2(v.GetX(), v.GetY());
+}
+
+Physics2DSystem::SurfaceContacts Physics2DSystem::findSurfaceContacts(
+    const Entity& entity) const
+{
+    const auto* rb = entity.getComponent<RigidBody2DComponent>();
+    if (!m_physicsWorld || !m_physicsWorld->isInitialized() || !rb || rb->bodyId.IsInvalid())
+    {
+        return {};
+    }
+    const JPH::PhysicsSystem& physics = *m_physicsWorld->getSystem();
+    const JPH::BodyInterface& bodies = m_physicsWorld->getBodyInterface();
+    const JPH::RefConst<JPH::Shape> shape = bodies.GetShape(rb->bodyId);
+    if (!shape)
+    {
+        return {};
+    }
+    JPH::CollideShapeSettings settings;
+    settings.mMaxSeparationDistance = TOUCH_DISTANCE;
+    settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;  // an edge chain is thin
+    SurfaceCollector collector(bodies.GetLinearVelocity(rb->bodyId));
+    const JPH::ObjectLayer layer = bodies.GetObjectLayer(rb->bodyId);
+    physics.GetNarrowPhaseQuery().CollideShape(
+        shape, JPH::Vec3::sReplicate(1.0f), bodies.GetCenterOfMassTransform(rb->bodyId), settings,
+        JPH::RVec3::sZero(), collector, physics.GetDefaultBroadPhaseLayerFilter(layer),
+        physics.GetDefaultLayerFilter(layer), OtherSolidBodies(rb->bodyId));
+    return collector.contacts;
 }
 
 void Physics2DSystem::setTransform(Entity& entity, const glm::vec2& position,
