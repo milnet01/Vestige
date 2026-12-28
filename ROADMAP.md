@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1807 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1808 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -28205,6 +28205,8 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   4. optionally frame generation (3D_E-S0564), which may come from another maker than stage 1.
   Two temporal upscalers in a row are not offered: the second gets a picture whose jitter and history the first has already used up, so it adds blur and ghosts. Test this claim once when two methods exist, and record the pictures.
   Ready-made sets (Quality, Balanced, Performance) stay the normal choice; the chain is under Custom.
+  User, 2026-12-28 (third message): scope settled as "all upscalers we are allowed to ship". This replaces "ideally every technique" above. An upscaler whose licence does not let us ship it is out of scope for this item, the optional user-added plug-in included.
+  Vestige's own upscaler is wanted too, probably after 1.0.0: separate item.
   **Layman:** In the settings you pick the resolution you want on your screen, and whether Vestige may draw smaller and enlarge the picture, with which method and at which quality.
   Kind: feature.
   Source: user-request-2026-12-28.
@@ -30187,6 +30189,18 @@ Biblical rendition of the Tabernacle as described in Exodus 25-40.
   **Layman:** Draw a path and the ground flattens and changes texture along it.
   Kind: feature.
   Source: research-engine-survey-2026-11-05.
+
+- 📋 [3D_E-1808] **Vestige's own upscaler, offered beside the others.**
+  User, 2026-12-28: "Hopefully we can come up with our own one too but that probably is post v1.0.0." The user set "after 1.0.0"; Claude chose 1.2.0 as its place.
+  Start from what then exists: the upscaler interface of 3D_E-1807, the temporal upscaler of 3D_E-0659 and the simple spatial one of 3D_E-S0563.
+  First a study, then a build: compare a hand-written temporal method with a small neural network trained on Vestige's own scenes (full-size picture as the target), on picture quality and on milliseconds. Training data, network and weights must be ours or free to ship under MIT.
+  CPU / GPU placement: GPU; training is done offline.
+  Needs a spec.
+  Done when: it is a choice in the settings, runs on every card Vestige supports, and at 50% scale scores better against the full-size picture than the best shipped method of the same cost. If it does not, record the numbers and keep it out.
+  **Layman:** An upscaler we make ourselves, so Vestige has a good one that is fully ours and runs on any graphics card.
+  Kind: feature.
+  Source: user-request-2026-12-28.
+  Lanes: renderer.
 
 ## 1.3.0 — AI assistant
 
