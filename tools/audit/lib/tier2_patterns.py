@@ -367,8 +367,20 @@ def _scan_file_multiline(
     search_strings: bool = False,
 ) -> list[tuple[int, str]]:
     """Scan a file with multiline regex (re.DOTALL)."""
+    return [(first, text) for first, _last, text in multiline_matches(
+        path, regex, exclude_re, skip_comments, search_strings)]
+
+
+def multiline_matches(
+    path: Path,
+    regex: re.Pattern,
+    exclude_re: re.Pattern | None,
+    skip_comments: bool,
+    search_strings: bool = False,
+) -> list[tuple[int, int, str]]:
+    """The first line, last line and text of each match over the whole file."""
     MAX_FILE_SIZE = 1_048_576  # 1MB cap for multiline
-    hits: list[tuple[int, str]] = []
+    hits: list[tuple[int, int, str]] = []
     try:
         if path.stat().st_size > MAX_FILE_SIZE:
             return hits
@@ -380,7 +392,8 @@ def _scan_file_multiline(
             matched_text = match.group(0).replace("\n", " ")[:200]
             if exclude_re and exclude_re.search(matched_text):
                 continue
-            hits.append((line_num, matched_text))
+            last_line = line_num + match.group(0).rstrip("\n").count("\n")
+            hits.append((line_num, last_line, matched_text))
     except OSError:
         pass
     return hits

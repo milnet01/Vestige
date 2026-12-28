@@ -15,8 +15,9 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .auto_config import secret_patterns
 from .findings import HIDDEN_TEXT, SECRETS_CATEGORY, AuditData, Finding, Gap
-from .tier2_patterns import _scan_file
+from .tier2_patterns import _scan_file, multiline_matches
 from .utils import tool_path
 
 if TYPE_CHECKING:
@@ -24,7 +25,8 @@ if TYPE_CHECKING:
 
 
 class SecretLines:
-    """Which lines of the project hold a secret, by the ``secrets`` rules.
+    """Which lines of the project hold a secret, by the built-in rules and the
+    config's own ``secrets`` rules, those a preset replaced included.
 
     Reads the files again instead of using Tier 2's findings: Tier 2 may not
     have run, stops at a cap, and reads the source folders only.
@@ -34,14 +36,14 @@ class SecretLines:
         self._config = config
         self._rules: list[tuple[dict, re.Pattern, re.Pattern | None]] = []
         self._lines_by_file: dict[Path, set[int]] = {}
-        rules = config.patterns.get(SECRETS_CATEGORY)
-        for rule in rules if isinstance(rules, list) else []:
-            try:
-                pattern = re.compile(rule.get("pattern", ""))
-                exclude = rule.get("exclude_pattern")
-                self._rules.append((rule, pattern, re.compile(exclude) if exclude else None))
-            except re.error:
-                continue  # Tier 2 reports a rule it cannot use.
+        rules: list[dict] = secret_patterns()
+        for own in (config.patterns.get(SECRETS_CATEGORY),
+                    config.get("runtime", "config_secret_rules")):
+            rules += [r for r in own if r not in rules] if isinstance(own, list) else []
+        for rule in rules:
+            pattern = _compiled(rule.get("pattern"))
+            if pattern is not None:  # Tier 2 reports a rule it cannot use.
+                self._rules.append((rule, pattern, _compiled(rule.get("exclude_pattern"))))
 
     def holds(self, file: str, line: int | None) -> bool:
         """Whether this line, as any tool names it, holds a secret."""
@@ -61,11 +63,28 @@ class SecretLines:
         lines: set[int] = set()
         for rule, pattern, exclude in self._rules:
             globs = (g.strip() for g in rule.get("file_glob", "*").split(","))
-            if path.is_file() and any(fnmatch.fnmatch(path.name, g) for g in globs):
-                hits = _scan_file(path, pattern, exclude, rule.get("skip_comments", False),
-                                  rule.get("multiline", False), rule.get("search_strings", False))
+            if not path.is_file() or not any(fnmatch.fnmatch(path.name, g) for g in globs):
+                continue
+            skip_comments = rule.get("skip_comments", False)
+            search_strings = rule.get("search_strings", False)
+            if rule.get("multiline", False):
+                for first, last, _text in multiline_matches(
+                        path, pattern, exclude, skip_comments, search_strings):
+                    lines.update(range(first, last + 1))
+            else:
+                hits = _scan_file(path, pattern, exclude, skip_comments,
+                                  search_strings=search_strings)
                 lines.update(number for number, _text in hits)
         return lines
+
+
+def _compiled(regex: str | None) -> re.Pattern | None:
+    """None for no expression or a faulty one. Without its exclusion a rule
+    hides more, never less."""
+    try:
+        return re.compile(regex) if regex else None
+    except re.error:
+        return None
 
 
 def hide_secrets(config: Config, findings: list[Finding], audit_data: AuditData | None,

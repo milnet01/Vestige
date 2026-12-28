@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from lib.config import Config
+from lib.config import Config, apply_pattern_preset
 from lib.diff_report import compute_diff
 from lib.findings import HIDDEN_TEXT, Finding, Gap, Severity
 from lib.secret_lines import hide_secrets
@@ -156,6 +156,56 @@ def test_an_old_results_file_is_not_quoted(project):
     diff = compute_diff(previous, [])
     assert len(diff.resolved_findings) == 2
     assert _shown(json.dumps(diff.to_dict())) == []
+
+
+def _hide(project: Path, line: int, patterns: dict, file: str = "src/s.cpp",
+          detail: str = "beside it", preset: str = "") -> str:
+    """The detail left of a finding on this line of the file."""
+    raw = {"patterns": patterns}
+    if preset:
+        apply_pattern_preset(raw, preset, "cpp")
+    finding = Finding(file=file, line=line, severity=Severity.LOW, category="x",
+                      source_tier=4, title="Long line", detail=detail)
+    hide_secrets(Config(raw=raw, root=project), [finding], None, [])
+    return finding.detail
+
+
+OWN_RULE = {"name": "own", "pattern": "OWN-[0-9]{6}"}
+
+
+def test_a_key_is_hidden_without_secrets_rules_in_the_config(project):
+    """Such as this project's own config, which leaves the search to gitleaks."""
+    own = yaml.safe_load((AUDIT.parent / "audit_config.yaml").read_text(encoding="utf-8"))
+    assert "secrets" not in own["patterns"]
+    for patterns in (own["patterns"], {}):
+        assert _hide(project, 2, patterns, "src/a.cpp") == HIDDEN_TEXT
+        assert _hide(project, 1, patterns, "src/a.cpp") == "beside it"
+
+
+@pytest.mark.parametrize("preset", ["", "strict", "relaxed", "security", "performance"])
+def test_no_preset_takes_away_what_the_configs_own_rules_hide(project, preset):
+    (project / "src" / "s.cpp").write_text('id("OWN-123456");\nid(1);\n')
+    patterns = {"secrets": [OWN_RULE]}
+    assert _hide(project, 1, patterns, preset=preset) == HIDDEN_TEXT
+    assert _hide(project, 2, patterns, preset=preset) == "beside it"
+
+
+def test_a_faulty_exclusion_leaves_the_rule(project):
+    (project / "src" / "s.cpp").write_text('id("OWN-123456");\nid(1);\n')
+    faulty = {"secrets": [{**OWN_RULE, "exclude_pattern": "test("}]}
+    assert _hide(project, 1, faulty) == HIDDEN_TEXT
+    # A faulty rule hides nothing, and the others still work.
+    faulty["secrets"].insert(0, {"name": "bad", "pattern": "("})
+    assert _hide(project, 1, faulty) == HIDDEN_TEXT
+    assert _hide(project, 2, faulty) == "beside it"
+
+
+def test_every_line_of_a_match_over_several_lines_is_hidden(project):
+    (project / "src" / "s.cpp").write_text(
+        'int a;\nown =\n\n    "OWN-123456"; // TODO\nint b;\n')
+    patterns = {"secrets": [{"name": "own", "pattern": 'own =\\s+"OWN-[0-9]+"', "multiline": True}]}
+    assert [_hide(project, line, patterns) for line in range(1, 6)] == [
+        "beside it", HIDDEN_TEXT, HIDDEN_TEXT, HIDDEN_TEXT, "beside it"]
 
 
 def test_a_secret_is_hidden_when_tier_2_did_not_run(project):

@@ -478,6 +478,9 @@ def apply_pattern_preset(raw: dict, preset: str, language: str) -> None:
 
     lang_defaults = _get_language_defaults(language)
     all_patterns = lang_defaults.get("patterns", {})
+    # No preset takes away what the config's own rules hide (see secret_lines.py).
+    raw.setdefault("runtime", {})["config_secret_rules"] = (
+        raw.get("patterns") or {}).get(SECRETS_CATEGORY)
 
     if preset == "strict":
         raw["patterns"] = all_patterns

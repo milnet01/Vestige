@@ -15,6 +15,7 @@ from pathlib import Path
 import yaml
 
 from .config import DEFAULTS
+from .findings import SECRETS_CATEGORY
 from .utils import is_build_artifact
 
 log = logging.getLogger("audit")
@@ -213,7 +214,9 @@ def _get_language_defaults(lang: str) -> dict:
             "patterns": _go_patterns(),
         },
     }
-    return all_defaults.get(lang, all_defaults.get("cpp", {}))
+    defaults = all_defaults.get(lang, all_defaults["cpp"])
+    defaults["patterns"][SECRETS_CATEGORY] = secret_patterns()
+    return defaults
 
 
 # ---------------------------------------------------------------------------
@@ -470,32 +473,39 @@ def _cpp_patterns() -> dict:
              "exclude_pattern": "clamp|isfinite",
              "skip_comments": True},
         ],
-        "secrets": [
-            {"name": "hardcoded_password",
-             "pattern": "(?i)(password|passwd|pwd|secret|api_key|apikey|auth_token)\\s*=\\s*\"[^\"]{4,}\"",
-             "file_glob": "*.cpp,*.h,*.py,*.js,*.ts,*.java,*.go,*.rs",
-             "severity": "critical",
-             "description": "Hardcoded credential — use environment variable or config (CWE-798)",
-             "exclude_pattern": "example|placeholder|xxx|test|TODO|dummy",
-             "skip_comments": True, "search_strings": True},
-            {"name": "private_key_header",
-             "pattern": "-----BEGIN\\s+(RSA\\s+|EC\\s+|DSA\\s+)?PRIVATE\\s+KEY-----",
-             "file_glob": "*", "severity": "critical",
-             "description": "Private key in source — must not be committed (CWE-321)"},
-            {"name": "aws_access_key", "pattern": "AKIA[0-9A-Z]{16}",
-             "file_glob": "*", "severity": "critical",
-             "description": "AWS access key — rotate immediately (CWE-798)"},
-            {"name": "github_token", "pattern": "ghp_[a-zA-Z0-9]{36}",
-             "file_glob": "*", "severity": "critical",
-             "description": "GitHub personal access token — rotate immediately (CWE-798)"},
-            {"name": "generic_api_key",
-             "pattern": "(?i)(api[_-]?key|access[_-]?token)\\s*[=:]\\s*[\"'][a-zA-Z0-9]{20,}[\"']",
-             "file_glob": "*", "severity": "high",
-             "description": "Possible API key/token in source (CWE-798)",
-             "exclude_pattern": "example|placeholder|test|dummy|xxx",
-             "skip_comments": True, "search_strings": True},
-        ],
     }
+
+
+def secret_patterns() -> list[dict]:
+    """The rules that find passwords and keys, the same for every language.
+
+    ``secret_lines.py`` uses them too, whatever the config holds.
+    """
+    return [
+        {"name": "hardcoded_password",
+         "pattern": "(?i)(password|passwd|pwd|secret|api_key|apikey|auth_token)\\s*:?=\\s*(\"[^\"]{4,}\"|'[^']{4,}')",
+         "file_glob": "*",
+         "severity": "critical",
+         "description": "Hardcoded credential — use environment variable or config (CWE-798)",
+         "exclude_pattern": "example|placeholder|xxx|test|TODO|dummy",
+         "skip_comments": True, "search_strings": True},
+        {"name": "private_key_header",
+         "pattern": "-----BEGIN\\s+(RSA\\s+|EC\\s+|DSA\\s+)?PRIVATE\\s+KEY-----",
+         "file_glob": "*", "severity": "critical",
+         "description": "Private key in source — must not be committed (CWE-321)"},
+        {"name": "aws_access_key", "pattern": "AKIA[0-9A-Z]{16}",
+         "file_glob": "*", "severity": "critical",
+         "description": "AWS access key — rotate immediately (CWE-798)"},
+        {"name": "github_token", "pattern": "ghp_[a-zA-Z0-9]{36}",
+         "file_glob": "*", "severity": "critical",
+         "description": "GitHub personal access token — rotate immediately (CWE-798)"},
+        {"name": "generic_api_key",
+         "pattern": "(?i)(api[_-]?key|access[_-]?token)\\s*[=:]\\s*[\"'][a-zA-Z0-9]{20,}[\"']",
+         "file_glob": "*", "severity": "high",
+         "description": "Possible API key/token in source (CWE-798)",
+         "exclude_pattern": "example|placeholder|test|dummy|xxx",
+         "skip_comments": True, "search_strings": True},
+    ]
 
 
 def _c_patterns() -> dict:

@@ -9,8 +9,8 @@ A major version: a script that calls the web UI's `/api` routes must now send a 
 ### Security
 
 - **The web UI answers only the browser tab that opened the address it printed.** The address holds a token, new at each start. The page sends it in a request header and never as a cookie, which a browser would also send to another program's port. A script sends it as `X-Audit-Token`. (3D_E-1681)
-- **No output quotes a line that holds a password or key.** The report, JSON, SARIF, HTML, web page and console say where the secret is, and hide its text, a compiler's or cppcheck's message about that line included. A resolved finding from an older results file is listed without the code it quoted. The config's `secrets` rules decide what counts. (3D_E-1687)
-- **`--patterns security` looks for passwords and keys too.** (3D_E-1687)
+- **No output quotes a line that holds a password or key.** The report, JSON, SARIF, HTML, web page and console say where the secret is, and hide its text, a compiler's or cppcheck's message about that line included. A resolved finding from an older results file is listed without the code it quoted. A built-in list of rules decides what counts, together with the config's own `secrets` rules, whichever preset is chosen; a config without such rules hides keys too. (3D_E-1687)
+- **`--patterns security` and a config made by `--init` look for passwords and keys in every language**, not in C++ only, and in single quotes too. (3D_E-1687)
 
 ### Fixed
 

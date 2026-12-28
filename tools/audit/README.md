@@ -180,7 +180,7 @@ tiers: [1, 2, 3, 4, 5]
 | `search_strings` | With `skip_comments`, skip the comments only. Needed by a pattern that looks for quoted text |
 | `multiline` | Enable cross-line matching with `re.DOTALL` (1MB file cap) |
 
-The rules in a category named `secrets` find passwords and keys. Such a finding gives the file and line and never quotes the line. No other finding, and no message a tool printed about that line, shows its text either. This works in every tier, but only for what the config's `secrets` rules match.
+The rules in a category named `secrets` find passwords and keys. Such a finding gives the file and line and never quotes the line. No other finding, and no message a tool printed about that line, shows its text either. This works in every tier. The built-in rules, which `--init` also writes into a new config for any language, always hide, and so do the config's own `secrets` rules, whatever `--patterns` preset is chosen. A config with no `secrets` rules hides keys but does not report them.
 
 ## CLI Reference
 

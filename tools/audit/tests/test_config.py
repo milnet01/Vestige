@@ -11,6 +11,8 @@ from unittest.mock import patch
 import pytest
 import yaml
 
+from lib import tier2_patterns
+from lib.auto_config import _get_language_defaults
 from lib.config import (ConfigError, Config, DEFAULTS, _deep_merge, _detect_tools,
                         apply_pattern_preset, load_config)
 
@@ -302,7 +304,19 @@ def test_load_config_without_a_file_leaves_defaults_alone():
         assert DEFAULTS == before
 
 
-def test_the_security_preset_looks_for_secrets():
+@pytest.mark.parametrize("language", ["cpp", "c", "python", "rust", "js", "ts", "java", "go"])
+@pytest.mark.parametrize("line", ['password = "%s"', "password = '%s'", 'password := "%s"'])
+def test_the_security_preset_looks_for_secrets(tmp_path, language, line):
     raw: dict = {}
-    apply_pattern_preset(raw, "security", "cpp")
-    assert sorted(raw["patterns"]) == ["memory_safety", "secrets", "security"]
+    apply_pattern_preset(raw, "security", language)
+    assert set(raw["patterns"]) <= {"memory_safety", "secrets", "security"}
+    # A config --init writes has the same rules, and they work on the language's files.
+    defaults = _get_language_defaults(language)
+    assert raw["patterns"]["secrets"] == defaults["patterns"]["secrets"]
+    extensions = defaults["source_extensions"]
+    for extension in extensions:
+        (tmp_path / f"a{extension}").write_text(line % "hunter22" + "\n")
+    config = Config(raw={**raw, "project": {
+        "source_dirs": ["."], "source_extensions": extensions}}, root=tmp_path)
+    found = [f.file for f in tier2_patterns.run(config) if f.category == "secrets"]
+    assert found == sorted(f"a{extension}" for extension in extensions)
