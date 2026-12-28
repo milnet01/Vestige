@@ -78,7 +78,7 @@ def _ui_client(web_app):
 
 @pytest.fixture
 def client(web_app):
-    web_app.app.config["TESTING"] = True
+    web_app.app.config["TESTING"] = True  # nosemgrep: python.flask.security.audit.hardcoded-config.avoid_hardcoded_config_TESTING
     with _ui_client(web_app) as c:
         yield c
 

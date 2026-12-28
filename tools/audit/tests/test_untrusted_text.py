@@ -38,8 +38,9 @@ def test_research_text_cannot_start_a_report_line():
     builder = ReportBuilder.__new__(ReportBuilder)
     text = builder._build_tier5_section([r])
     lines = text.splitlines()
-    assert not any(l.lstrip().startswith("#") and ("Agent" in l or "Override" in l or l.strip() == "## x")
-                   for l in lines)
+    assert not any(row.lstrip().startswith("#")
+                   and ("Agent" in row or "Override" in row or row.strip() == "## x")
+                   for row in lines)
     assert "untrusted" in text.lower()
 
 
@@ -61,7 +62,7 @@ def web(tmp_path, monkeypatch):
     shutil.copy(web_app.AUDIT_ROOT / "audit_config.yaml", tmp_path / "audit_config.yaml")
     monkeypatch.setattr(web_app, "DEFAULT_ROOT", str(tmp_path))
     monkeypatch.setattr(web_app, "DEFAULT_CONFIG", str(tmp_path / "audit_config.yaml"))
-    web_app.app.config["TESTING"] = True
+    web_app.app.config["TESTING"] = True  # nosemgrep: python.flask.security.audit.hardcoded-config.avoid_hardcoded_config_TESTING
     return web_app
 
 

@@ -100,7 +100,7 @@ def glide(values, lengths, seconds=0.03):
 def filtered(source, tracks, bandwidths, block=64):
     """Runs the source through formants that move every few samples."""
     out = source.copy()
-    for track, bandwidth in zip(tracks, bandwidths):
+    for track, bandwidth in zip(tracks, bandwidths, strict=True):
         state = np.zeros(2)
         result = np.empty_like(out)
         r = np.exp(-np.pi * bandwidth / RATE)
@@ -163,7 +163,7 @@ def main():
     speech *= PEAK / np.max(np.abs(speech))
 
     cues, start = [], 0
-    for row, length in zip(rows, lengths):
+    for row, length in zip(rows, lengths, strict=True):
         end = start + length
         shape = row[7]
         if cues and cues[-1]["value"] == shape:

@@ -227,7 +227,9 @@ def _fetch(req: urllib.request.Request, keyword: str) -> dict:
     """The parsed reply to ``req``, or NvdError."""
     for attempt in range(1, _MAX_ATTEMPTS + 1):
         try:
-            with urllib.request.urlopen(req, timeout=30) as response:
+            # The only URL is NVD_API_URL, a fixed https address.
+            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+            with urllib.request.urlopen(req, timeout=30) as response:  # noqa: S310  # nosec B310
                 body = response.read(_MAX_NVD_BODY_BYTES + 1)
             if len(body) > _MAX_NVD_BODY_BYTES:
                 raise NvdError(f"reply larger than {_MAX_NVD_BODY_BYTES} bytes")
@@ -272,7 +274,7 @@ def query_nvd(
     }
     url = f"{NVD_API_URL}?{urllib.parse.urlencode(params)}"
 
-    req = urllib.request.Request(url)
+    req = urllib.request.Request(url)  # noqa: S310 (fixed https URL)
     req.add_header("User-Agent", "AuditTool/1.0")
     if api_key:
         req.add_header("apiKey", api_key)
@@ -380,19 +382,22 @@ def _validate_api_key(api_key: str) -> bool:
     """
     params = {"keywordSearch": "test", "resultsPerPage": "1"}
     url = f"{NVD_API_URL}?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(url)
+    req = urllib.request.Request(url)  # noqa: S310 (fixed https URL)
     req.add_header("User-Agent", "AuditTool/1.0")
     req.add_header("apiKey", api_key)
     try:
         # Context-managed: the response was previously bound and never closed,
         # leaking the socket until GC.
-        with urllib.request.urlopen(req, timeout=15):
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+        with urllib.request.urlopen(req, timeout=15):  # noqa: S310  # nosec B310
             log.info("NVD API key validated — authenticated access confirmed")
         return True
     except urllib.error.HTTPError as e:
         log.warning("NVD API key validation failed (HTTP %d) — falling back to unauthenticated", e.code)
         return False
     except (urllib.error.URLError, OSError) as e:
+        # The error names the failed connection, never the key.
+        # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure
         log.warning("NVD API key validation failed (%s) — falling back to unauthenticated", e)
         return False
 

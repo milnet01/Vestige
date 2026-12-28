@@ -76,7 +76,7 @@ def _get(url: str, token: str | None = None) -> bytes:
     headers = {"User-Agent": _UA}
     if token:
         headers["Authorization"] = f"Token {token}"
-    req = urllib.request.Request(url, headers=headers)
+    req = urllib.request.Request(url, headers=headers)  # noqa: S310 (https only, checked above)
     opener = urllib.request.build_opener(_DropAuthCrossHost)
     with opener.open(req, timeout=120) as r:
         return r.read()

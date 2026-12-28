@@ -29,6 +29,7 @@ textures however many variants it scatters. Models sit base-at-origin in metres,
 glTF Y up, for the meadow to seat on its water plane.
 """
 import argparse
+import itertools
 import math
 import pathlib
 import random
@@ -248,7 +249,7 @@ class MeshBuilder:
 
     def grid(self, rows):
         """Join rows of vertex indices into quads; rows run along the radius."""
-        for a, b in zip(rows, rows[1:]):
+        for a, b in itertools.pairwise(rows):
             for j in range(len(a) - 1):
                 self.faces.append((a[j], b[j], b[j + 1], a[j + 1]))
 

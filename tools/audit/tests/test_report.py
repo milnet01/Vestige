@@ -352,7 +352,7 @@ class TestBaselineSection:
             previous_captured_baseline=True,
         )
         report = _build_report(tmp_path, baseline_comparison=comp)
-        line = next(l for l in report.splitlines() if "top movers:" in l)
+        line = next(row for row in report.splitlines() if "top movers:" in row)
         # The five biggest movers, and no more.
         assert line.split("top movers:")[1].strip() == ", ".join(
             f"cat_{i} +{i + 1}" for i in (19, 18, 17, 16, 15))

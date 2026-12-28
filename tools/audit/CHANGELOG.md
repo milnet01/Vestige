@@ -4,6 +4,10 @@ All notable changes to the Audit Tool are documented in this file.
 
 ## [Unreleased]
 
+### 2026-12-28 Changed — the project's own linters read this folder cleanly
+
+- **ruff, bandit and semgrep report nothing new here.** Each false positive is marked on its line or in `ruff.toml`, with its reason. No behaviour changes. (3D_E-1350, 3D_E-1351, 3D_E-1359)
+
 ### 2026-12-23 Fixed — A run that did not check something no longer reads as clean
 
 - **A check that fails, crashes, times out or has no tool is listed as NOT CHECKED in the report, HTML, SARIF, JSON and CI annotations, and the run exits 3.** Deliberate caps and skips are listed without changing the exit code. (3D_E-1128, 3D_E-1260)

@@ -38,7 +38,7 @@ class ReleaseWorkflow(unittest.TestCase):
             self.assertIn("-DVESTIGE_BUILD_TESTS=OFF", b)
 
     def test_every_pip_install_requires_hashes(self):
-        installs = [l for l in RELEASE.splitlines() if "pip install" in l]
+        installs = [line for line in RELEASE.splitlines() if "pip install" in line]
         self.assertEqual(len(installs), 2, "expected the Linux and the Windows signing installs")
         for line in installs:
             self.assertIn("--require-hashes", line)

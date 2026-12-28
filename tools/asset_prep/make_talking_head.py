@@ -174,7 +174,7 @@ class Surface:
     def place(self, x, z, lift):
         """Points at (x, z) of the face, lift in front of the skin."""
         out = np.empty((len(x), 3))
-        for i, (px, pz, pl) in enumerate(zip(x, z, np.broadcast_to(lift, len(x)))):
+        for i, (px, pz, pl) in enumerate(zip(x, z, np.broadcast_to(lift, len(x)), strict=True)):
             hit = self.tree.ray_cast(Vector((px, -1.0, pz)), Vector((0.0, 1.0, 0.0)))[0]
             out[i] = (px, (hit.y if hit else 0.0) - pl, pz)
         return out

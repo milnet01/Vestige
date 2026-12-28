@@ -58,8 +58,9 @@ def _safe_dest(out_dir: pathlib.Path, rel: str) -> pathlib.Path:
 
 def _get(url: str) -> bytes:
     _require_https(url)
-    req = urllib.request.Request(url, headers={"User-Agent": _UA})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    req = urllib.request.Request(url, headers={"User-Agent": _UA})  # noqa: S310 (https only, checked above)
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+    with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310  # nosec B310
         return r.read()
 
 

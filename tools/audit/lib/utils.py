@@ -67,7 +67,9 @@ def _run_captured(cmd, shell: bool, cwd, timeout: int, cmd_desc) -> tuple[int, s
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         # Its own process group, so a timeout stops the compilers and test
         # programs the command started, not only the command itself.
-        with subprocess.Popen(cmd, cwd=cwd, shell=shell, stdout=out, stderr=err,
+        # shell is True only for run_shell_cmd: the build and test commands
+        # the project's own audit config writes as shell lines.
+        with subprocess.Popen(cmd, cwd=cwd, shell=shell, stdout=out, stderr=err,  # nosec B602
                               start_new_session=True) as process:
             try:
                 returncode = process.wait(timeout=timeout)

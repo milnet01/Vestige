@@ -35,7 +35,7 @@ def test_changing_one_setting_changes_only_its_line():
     changed = apply_settings(PROJECT_CONFIG, {"build_cmd": 'make "all" # fast'})
     before, after = PROJECT_CONFIG.splitlines(), changed.splitlines()
     assert len(before) == len(after)
-    different = [(b, a) for b, a in zip(before, after) if a != b]
+    different = [(b, a) for b, a in zip(before, after, strict=True) if a != b]
     assert different == [(BUILD_CMD_LINE, r'  build_cmd: "make \"all\" # fast"')]
 
 

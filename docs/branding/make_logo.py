@@ -4,8 +4,11 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 
 def text_paths(font, text, x, baseline, size, tracking):
-    gs = font.getGlyphSet(); cmap = font.getBestCmap(); upm = font['head'].unitsPerEm
-    s = size / upm; out = []
+    gs = font.getGlyphSet()
+    cmap = font.getBestCmap()
+    upm = font['head'].unitsPerEm
+    s = size / upm
+    out = []
     for ch in text:
         g = cmap[ord(ch)]
         pen = SVGPathPen(gs)

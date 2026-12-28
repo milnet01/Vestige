@@ -22,7 +22,7 @@ def client(tmp_path, monkeypatch):
     # (its red run once emptied tools/audit/audit_config.yaml).
     monkeypatch.setattr(web_app, "DEFAULT_ROOT", str(tmp_path))
     monkeypatch.setattr(web_app, "DEFAULT_CONFIG", str(tmp_path / "audit_config.yaml"))
-    web_app.app.config["TESTING"] = True
+    web_app.app.config["TESTING"] = True  # nosemgrep: python.flask.security.audit.hardcoded-config.avoid_hardcoded_config_TESTING
     return web_app.app.test_client()
 
 

@@ -1,0 +1,18 @@
+# ruff settings (3D_E-1350). Each entry below is a class that is a style choice
+# or a false positive here, with its reason.
+
+[lint]
+select = ["E", "F", "B", "S"]
+ignore = [
+    "E501",  # line length: the Python here is wrapped by hand, past ruff's 88
+    "S603",  # subprocess with an argument list and no shell: nothing to inject
+    "S607",  # ffmpeg, git and gh are found on PATH on purpose
+]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["S101"]                  # assert is what a test is made of
+"tools/audit/audit.py" = ["E402"]         # sys.path is set before the imports
+"tools/audit/web/*.py" = ["E402"]         # the same
+"tools/audit/lib/tier5_nvd.py" = ["B023"]  # record() is called in its own loop pass
+"tools/asset_prep/make_talking_head.py" = ["B023"]  # brow() is called in its own loop pass
+"tools/asset_prep/make_water_lilies.py" = ["S311"]  # seeded random shapes, not secrets
