@@ -688,6 +688,22 @@ TEST(SkeletonAnimatorEditMode, IkBendsTheHeldPoseTowardsAMovedTarget)
     EXPECT_EQ(arm.animator->getPoseGeneration(), poses);
 }
 
+// 3D_E-1430: the clip says nothing of the shoulder, so each frame must bend it
+// from its bind pose and not from where IK left it.
+TEST(SkeletonAnimatorPlay, PartWeightIkHoldsOneAngle_1430)
+{
+    ReachingArm arm;
+    arm.scene.update(kFrame);
+    const std::vector<glm::mat4> bent = arm.animator->getBoneMatrices();
+    const Vestige::Test::AllocationCounter counter;
+    for (int i = 0; i < 60; ++i)
+    {
+        arm.scene.update(kFrame);
+    }
+    EXPECT_EQ(counter.count(), 0u);
+    EXPECT_LT(poseDifference(arm.animator->getBoneMatrices(), bent), 1e-4f);
+}
+
 // A light bake updates the scene once, by itself, to place everything. In Edit
 // mode that must not start a state machine, which would change the clip.
 TEST(SkeletonAnimatorEditMode, AnUpdateToPlaceThingsDoesNotStartTheScene)
