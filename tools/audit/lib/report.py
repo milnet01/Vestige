@@ -27,6 +27,16 @@ from .utils import estimate_tokens
 
 log = logging.getLogger("audit")
 
+# Tier 4 checks whose findings the statistics sections already list.
+_LISTED_IN_STATISTICS = frozenset({
+    "missing_security_flag", "missing_warning_flag", "cmake_best_practice",
+    "lizard", "high_cognitive_complexity",
+    "unused_function_decl", "unused_function_def", "unused_include", "unused_import",
+    "code_clone",
+    "long_param_list", "god_file", "large_switch", "deep_nesting", "similar_signature",
+})
+MAX_DETAIL_PER_TIER4_CHECK = 5
+
 # Max findings shown in detail per tool/category (keeps report compact)
 MAX_DETAIL_PER_TOOL = 20
 MAX_DETAIL_PER_PATTERN_CAT = 15
@@ -165,7 +175,7 @@ class ReportBuilder:
         # Tier 4: Statistics
         if 4 in tiers_run:
             section(4, "Statistics",
-                    self._build_tier4_section(audit_data) if audit_data else "")
+                    self._build_tier4_section(audit_data, deduped) if audit_data else "")
 
         # Tier 5: Research
         if 5 in tiers_run:
@@ -438,6 +448,13 @@ class ReportBuilder:
                          f"{tests.get('skipped', 0)} skipped")
             lines.append("")
 
+        # Compiler errors and failed tests by name, not only the counts above
+        for category in ("build", "tests"):
+            named = [f for f in findings if f.source_tier == 1 and f.category == category]
+            if named:
+                lines.append(self._compact_findings_section(
+                    category, named, MAX_DETAIL_PER_TOOL))
+
         # cppcheck — show severity breakdown + only HIGH+ in detail
         cppcheck_findings = [f for f in findings if f.category == "cppcheck"]
         if cppcheck_findings:
@@ -577,7 +594,36 @@ class ReportBuilder:
 
         return "\n".join(lines)
 
-    def _build_tier4_section(self, data: AuditData) -> str:
+    def _build_tier4_findings(self, findings: list[Finding]) -> list[str]:
+        """Count every Tier 4 finding by check, and list the first few of the
+        checks that have no section of their own."""
+        by_check: dict[str, list[Finding]] = defaultdict(list)
+        for f in findings:
+            if f.source_tier == 4:
+                by_check[f.pattern_name or f.category].append(f)
+        if not by_check:
+            return []
+
+        total = sum(len(found) for found in by_check.values())
+        counts = ", ".join(f"{name}: {len(found)}" for name, found in sorted(by_check.items()))
+        lines = [f"### Findings by Check ({total} findings)", "", f"**By check:** {counts}", ""]
+        unlisted = {name: found for name, found in sorted(by_check.items())
+                    if name not in _LISTED_IN_STATISTICS}
+        if unlisted:
+            lines.append("| Severity | Check | File | Line | Issue |")
+            lines.append("|----------|-------|------|------|-------|")
+            for name, found in unlisted.items():
+                for f in found[:MAX_DETAIL_PER_TIER4_CHECK]:
+                    title = _corr_prefix(f) + _one_line(f.title).replace("|", "/")[:100]
+                    lines.append(f"| {f.severity.name} | {name} | `{f.file}` | "
+                                 f"{f.line or '-'} | {title} |")
+                more = len(found) - MAX_DETAIL_PER_TIER4_CHECK
+                if more > 0:
+                    lines.append(f"| ... | {name} | | | *({more} more)* |")
+            lines.append("")
+        return lines
+
+    def _build_tier4_section(self, data: AuditData, findings: list[Finding]) -> str:
         """Build Tier 4 statistics section — compact."""
         lines = [f"## Tier 4: Codebase Statistics ({data.total_loc:,} LOC, "
                  f"{data.file_count} files)", ""]
@@ -892,6 +938,7 @@ class ReportBuilder:
                                  f"`#include \"{v['include']}\"` out of order")
                 lines.append("")
 
+        lines += self._build_tier4_findings(findings)
         return "\n".join(lines)
 
     def _build_trend_section(self, trend_report: Any) -> str:

@@ -425,3 +425,39 @@ class TestVerifiedPrefix:
         payload = json.loads(match.group(1))
         assert payload["findings"]["verified"] == 2
         assert payload["findings"]["total"] == 3
+
+
+class TestEveryCountedFindingIsShown:
+    """3D_E-1680: some findings raised the totals and appeared nowhere."""
+
+    def _tier1(self, category: str, title: str, severity=Severity.HIGH, line: int = 3):
+        return Finding(file="engine/a.cpp", line=line, severity=severity, category=category,
+                       source_tier=1, title=title, pattern_name=category)
+
+    def test_build_errors_and_failed_tests_are_named(self, tmp_path: Path):
+        report = _build_report(tmp_path, findings=[
+            self._tier1("build", "'x' was not declared"),
+            self._tier1("build", "unused variable", Severity.MEDIUM, line=9),
+            self._tier1("tests", "Test failed: Suite.Broken")])
+        tier1 = report[report.index("## Tier 1"):report.index("## Tier 2")]
+        assert "'x' was not declared" in tier1 and "Suite.Broken" in tier1
+        assert "### build (2 findings: 1 high, 1 medium)" in tier1
+        assert "*1 additional MEDIUM/LOW/INFO findings omitted" in tier1
+
+    def test_every_tier_4_check_is_counted_and_an_unlisted_one_is_shown(self, tmp_path: Path):
+        import re
+        lib = Path(__file__).resolve().parent.parent / "lib"
+        checks = {name for source in lib.glob("tier4_*.py")
+                  for name in re.findall(r'pattern_name="(\w+)"', source.read_text())}
+        assert {"dead_shader", "code_clone"} <= checks
+        findings = [Finding(file=f"{check}.h", line=n + 1, severity=Severity.LOW,
+                            category="x", source_tier=4, title=f"{check} a|b",
+                            pattern_name=check) for check in sorted(checks) for n in range(7)]
+        report = _build_report(tmp_path, findings=findings)
+        tier4 = report[report.index("## Tier 4"):]
+        assert f"### Findings by Check ({len(findings)} findings)" in tier4
+        assert [c for c in checks if f"{c}: 7" not in tier4] == []
+        for check in ("missing_copyright_header", "dead_shader", "file_read_no_gcount",
+                      "per_frame_heap_alloc", "dead_public_api", "token_shingle_similarity"):
+            assert tier4.count(f"| LOW | {check} | `{check}.h` |") == 5
+            assert f"| ... | {check} | | | *(2 more)* |" in tier4
