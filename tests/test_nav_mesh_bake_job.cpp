@@ -6,6 +6,7 @@
 ///        progress, one bake at a time, and cancel, scene change and shutdown
 ///        while it runs.
 #include "gl_test_fixture.h"
+#include "imgui_panel_helpers.h"
 
 #include "core/engine.h"
 #include "core/job_system.h"
@@ -351,6 +352,22 @@ TEST_F(NavigationBakeTest, ThePanelStartsShowsAndCancelsABake)
     ImGui::DestroyContext();
     finishJobs();
     EXPECT_FALSE(m_system->hasNavMesh());
+}
+
+TEST_F(NavigationBakeTest, ATypedPanelValueStaysInsideItsLimits_1773)
+{
+    NavigationPanel panel;
+    panel.setOpen(true);
+    Vestige::Test::PanelDriver ui([&]() { panel.draw(m_system, m_scene); });
+    ui.frames(2);
+    const auto item = [](const char* label)
+    { return Vestige::Test::PanelDriver::idIn("Navigation", label); };
+    if (!panel.isVisualizationEnabled())
+    {
+        ASSERT_TRUE(ui.click(item("Show polygon overlay")));
+    }
+    ASSERT_TRUE(ui.type(item("Overlay lift (m)"), "40"));
+    EXPECT_FLOAT_EQ(panel.getOverlayLift(), 1.0f);
 }
 
 } // namespace Vestige::Test

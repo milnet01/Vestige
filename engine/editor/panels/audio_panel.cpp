@@ -385,7 +385,7 @@ void AudioPanel::drawMixerTab()
         // but the pass-through is stylistically consistent with the
         // Settings apply layer.
         float g = activeMixer.getBusGain(bus);
-        if (ImGui::SliderFloat(label, &g, 0.0f, 1.0f, "%.2f"))
+        if (ImGui::SliderFloat(label, &g, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
         {
             if (m_settingsEditor != nullptr && m_engineMixer != nullptr)
             {
@@ -405,9 +405,12 @@ void AudioPanel::drawMixerTab()
     ImGui::Separator();
     ImGui::TextUnformatted("Dialogue ducking");
     ImGui::Checkbox("Ducked (trigger)", &duckingState().triggered);
-    ImGui::SliderFloat("Attack (s)",    &duckingParams().attackSeconds,  0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("Release (s)",   &duckingParams().releaseSeconds, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("Duck floor",    &duckingParams().duckFactor,     0.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat("Attack (s)",    &duckingParams().attackSeconds,  0.0f, 1.0f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Release (s)",   &duckingParams().releaseSeconds, 0.0f, 1.0f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Duck floor",    &duckingParams().duckFactor,     0.0f, 1.0f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
     ImGui::Text("Current gain: %.2f", static_cast<double>(duckingState().currentGain));
 }
 
@@ -480,10 +483,15 @@ void AudioPanel::drawSourcesTab(Scene* scene, AudioSystem* audioSystem)
         ImGui::Indent();
         editEntity(*scene, entity, *src, "Change sound emitter", [src]()
         {
-            ImGui::SliderFloat("Volume", &src->volume, 0.0f, 1.0f, "%.2f");
-            ImGui::SliderFloat("Pitch",  &src->pitch,  0.1f, 4.0f, "%.2f");
-            ImGui::InputFloat("Min distance", &src->minDistance);
-            ImGui::InputFloat("Max distance", &src->maxDistance);
+            ImGui::SliderFloat("Volume", &src->volume, 0.0f, 1.0f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Pitch",  &src->pitch,  0.1f, 4.0f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp);
+            // As in the Inspector, where the same values are edited.
+            ImGui::DragFloat("Min distance", &src->minDistance, 0.1f, 0.0f, 1000.0f, "%.2f m",
+                             ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat("Max distance", &src->maxDistance, 0.1f, 0.0f, 5000.0f, "%.2f m",
+                             ImGuiSliderFlags_AlwaysClamp);
         });
         ImGui::Text("Attenuation: %s",
                     attenuationModelLabel(src->attenuationModel));
@@ -582,8 +590,10 @@ void AudioPanel::drawZonesTab(Scene* scene)
                 }
                 // Position is the entity transform — set it via the scene
                 // hierarchy / gizmo like any entity, not here.
-                ImGui::SliderFloat("Core radius",  &z->coreRadius,  0.1f, 100.0f, "%.1f");
-                ImGui::SliderFloat("Falloff band", &z->falloffBand, 0.0f, 100.0f, "%.1f");
+                ImGui::SliderFloat("Core radius",  &z->coreRadius,  0.1f, 100.0f, "%.1f",
+                                   ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("Falloff band", &z->falloffBand, 0.0f, 100.0f, "%.1f",
+                                   ImGuiSliderFlags_AlwaysClamp);
                 const char* presets[] = {"Generic", "SmallRoom", "LargeHall",
                                           "Cave", "Outdoor", "Underwater"};
                 static_assert(static_cast<int>(ReverbPreset::Underwater) + 1 == IM_ARRAYSIZE(presets),
@@ -599,7 +609,8 @@ void AudioPanel::drawZonesTab(Scene* scene)
                 {
                     z->irPath = irBuf;
                 }
-                ImGui::SliderFloat("Wet gain", &z->wetGain, 0.0f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Wet gain", &z->wetGain, 0.0f, 1.0f, "%.2f",
+                                   ImGuiSliderFlags_AlwaysClamp);
             });
             if (ImGui::Button("Remove reverb zone"))
             {
@@ -653,7 +664,7 @@ void AudioPanel::drawZonesTab(Scene* scene)
                 }
                 // Position is the entity transform (gizmo), like a reverb zone.
                 ImGui::SliderFloat("Influence radius", &probe->influenceRadius,
-                                   0.1f, 100.0f, "%.1f");
+                                   0.1f, 100.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
             });
             // Baked IR path is written by the bake, not hand-edited — show it.
             ImGui::Text("Baked IR: %s",
@@ -735,12 +746,14 @@ void AudioPanel::drawZonesTab(Scene* scene)
     if (m_ambientSystem != nullptr)
     {
         float hour = m_ambientSystem->hourOfDay();
-        if (ImGui::SliderFloat("Hour of day", &hour, 0.0f, 24.0f, "%.2f"))
+        if (ImGui::SliderFloat("Hour of day", &hour, 0.0f, 24.0f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp))
         {
             m_ambientSystem->setHourOfDay(hour);
         }
         float rate = m_ambientSystem->hoursPerMinute();
-        if (ImGui::SliderFloat("Hours per minute", &rate, 0.0f, 60.0f, "%.2f"))
+        if (ImGui::SliderFloat("Hours per minute", &rate, 0.0f, 60.0f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp))
         {
             m_ambientSystem->setHoursPerMinute(rate);
         }
@@ -791,9 +804,12 @@ void AudioPanel::drawZonesTab(Scene* scene)
         {
             z->zone.clipPath = clipBuf;
         }
-        ImGui::SliderFloat("Core radius",  &z->zone.coreRadius,  0.1f, 100.0f, "%.1f");
-        ImGui::SliderFloat("Falloff band", &z->zone.falloffBand, 0.0f, 100.0f, "%.1f");
-        ImGui::SliderFloat("Max volume",   &z->zone.maxVolume,   0.0f, 1.0f,   "%.2f");
+        ImGui::SliderFloat("Core radius",  &z->zone.coreRadius,  0.1f, 100.0f, "%.1f",
+                           ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Falloff band", &z->zone.falloffBand, 0.0f, 100.0f, "%.1f",
+                           ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Max volume",   &z->zone.maxVolume,   0.0f, 1.0f,   "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp);
         ImGui::InputInt("Priority", &z->zone.priority);
 
         ImGui::TextUnformatted("Plays at");
@@ -833,9 +849,12 @@ void AudioPanel::drawZonesTab(Scene* scene)
         {
             z->oneShotClips.emplace_back();
         }
-        ImGui::SliderFloat("One-shot volume", &z->oneShotVolume, 0.0f, 1.0f, "%.2f");
-        ImGui::SliderFloat("Min interval (s)", &z->minIntervalSeconds, 0.5f, 300.0f, "%.1f");
-        ImGui::SliderFloat("Max interval (s)", &z->maxIntervalSeconds, 0.5f, 300.0f, "%.1f");
+        ImGui::SliderFloat("One-shot volume", &z->oneShotVolume, 0.0f, 1.0f, "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Min interval (s)", &z->minIntervalSeconds, 0.5f, 300.0f, "%.1f",
+                           ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Max interval (s)", &z->maxIntervalSeconds, 0.5f, 300.0f, "%.1f",
+                           ImGuiSliderFlags_AlwaysClamp);
     });
 
     if (ImGui::Button("Remove ambient zone"))

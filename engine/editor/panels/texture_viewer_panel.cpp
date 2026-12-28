@@ -287,7 +287,7 @@ void TextureViewerPanel::drawToolbar()
     ImGui::SameLine();
     ImGui::SetNextItemWidth(scaledPx(60.0f));
     int tile = m_tileCount;
-    if (ImGui::SliderInt("##tile", &tile, 1, 3))
+    if (ImGui::SliderInt("##tile", &tile, 1, 3, "%d", ImGuiSliderFlags_AlwaysClamp))
     {
         setTileCount(tile);
     }
@@ -299,7 +299,7 @@ void TextureViewerPanel::drawToolbar()
     ImGui::SetNextItemWidth(scaledPx(80.0f));
     int mip = m_mipLevel;
     if (ImGui::SliderInt("##mip", &mip, -1, m_maxMipLevel,
-                          mip < 0 ? "Auto" : "%d"))
+                          mip < 0 ? "Auto" : "%d", ImGuiSliderFlags_AlwaysClamp))
     {
         setMipLevel(mip);
     }

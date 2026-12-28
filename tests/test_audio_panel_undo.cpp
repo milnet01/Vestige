@@ -232,4 +232,15 @@ TEST_F(AudioPanelUndoTest, AnEmitterValueIsAStepForThatEmitterOnly)
     EXPECT_FLOAT_EQ(component<AudioSourceComponent>(second).pitch, 1.0f);
 }
 
+TEST_F(AudioPanelUndoTest, TypedEmitterValuesStayInsideTheirLimits_1773)
+{
+    const std::uint32_t id = added(&AudioPanel::createSoundEmitter);
+    openTab("Sources");
+    if (HasFatalFailure()) return;
+    type(inSourceRow(id, "Volume"), "5");
+    EXPECT_FLOAT_EQ(component<AudioSourceComponent>(id).volume, 1.0f);
+    type(inSourceRow(id, "Min distance"), "-3");
+    EXPECT_FLOAT_EQ(component<AudioSourceComponent>(id).minDistance, 0.0f);
+}
+
 } // namespace Vestige::Test

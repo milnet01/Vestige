@@ -736,7 +736,7 @@ void ModelViewerPanel::drawAnimationControls(float /*deltaTime*/)
     ImGui::SameLine();
     ImGui::SetNextItemWidth(scaledPx(100.0f));
     float speed = m_playbackSpeed;
-    if (ImGui::SliderFloat("##speed", &speed, 0.0f, 5.0f, "%.1fx"))
+    if (ImGui::SliderFloat("##speed", &speed, 0.0f, 5.0f, "%.1fx", ImGuiSliderFlags_AlwaysClamp))
     {
         setPlaybackSpeed(speed);
     }

@@ -53,7 +53,7 @@ void NavigationPanel::draw(NavigationSystem* navSystem, Scene* scene)
         ImGui::ColorEdit3("Overlay color", &m_overlayColor.x,
                           ImGuiColorEditFlags_NoInputs);
         ImGui::DragFloat("Overlay lift (m)", &m_overlayLift,
-                         0.005f, 0.0f, 1.0f, "%.3f");
+                         0.005f, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
     }
     ImGui::Separator();
 
@@ -61,31 +61,31 @@ void NavigationPanel::draw(NavigationSystem* navSystem, Scene* scene)
     if (ImGui::CollapsingHeader("Bake config", ImGuiTreeNodeFlags_DefaultOpen))
     {
         ImGui::DragFloat("Cell size (m)",       &m_config.cellSize,
-                         0.01f, 0.05f, 2.0f, "%.2f");
+                         0.01f, 0.05f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Cell height (m)",     &m_config.cellHeight,
-                         0.01f, 0.05f, 2.0f, "%.2f");
+                         0.01f, 0.05f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Agent height (m)",    &m_config.agentHeight,
-                         0.05f, 0.5f, 4.0f, "%.2f");
+                         0.05f, 0.5f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Agent radius (m)",    &m_config.agentRadius,
-                         0.01f, 0.05f, 2.0f, "%.2f");
+                         0.01f, 0.05f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Agent max climb (m)", &m_config.agentMaxClimb,
-                         0.01f, 0.0f, 2.0f, "%.2f");
+                         0.01f, 0.0f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Agent max slope (deg)", &m_config.agentMaxSlope,
-                         1.0f, 0.0f, 90.0f, "%.0f");
+                         1.0f, 0.0f, 90.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Region min size",     &m_config.regionMinSize,
-                         1.0f, 0.0f, 1024.0f, "%.0f");
+                         1.0f, 0.0f, 1024.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Region merge size",   &m_config.regionMergeSize,
-                         1.0f, 0.0f, 1024.0f, "%.0f");
+                         1.0f, 0.0f, 1024.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Edge max length (m)", &m_config.edgeMaxLen,
-                         0.5f, 0.0f, 64.0f, "%.1f");
+                         0.5f, 0.0f, 64.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Edge max error",      &m_config.edgeMaxError,
-                         0.05f, 0.1f, 4.0f, "%.2f");
+                         0.05f, 0.1f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragInt("Verts per polygon",     &m_config.vertsPerPoly,
-                       1, 3, 6);
+                       1, 3, 6, "%d", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Detail sample dist",  &m_config.detailSampleDist,
-                         0.5f, 0.0f, 32.0f, "%.1f");
+                         0.5f, 0.0f, 32.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::DragFloat("Detail sample max err", &m_config.detailSampleMaxError,
-                         0.05f, 0.0f, 4.0f, "%.2f");
+                         0.05f, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     }
     ImGui::Separator();
 

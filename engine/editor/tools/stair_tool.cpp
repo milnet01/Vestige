@@ -147,19 +147,26 @@ void StairTool::drawConfigPanel()
             stairType = static_cast<StairType>(currentType);
         }
 
-        ImGui::DragFloat("Total Height (m)", &totalHeight, 0.1f, kMinTotalHeight, kMaxTotalHeight, "%.1f");
-        ImGui::DragFloat("Step Height (m)", &stepHeight, 0.01f, kMinStepHeight, kMaxStepHeight, "%.2f");
+        ImGui::DragFloat("Total Height (m)", &totalHeight, 0.1f, kMinTotalHeight, kMaxTotalHeight, "%.1f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Step Height (m)", &stepHeight, 0.01f, kMinStepHeight, kMaxStepHeight, "%.2f",
+                         ImGuiSliderFlags_AlwaysClamp);
 
         if (stairType == StairType::STRAIGHT)
         {
-            ImGui::DragFloat("Step Depth (m)", &stepDepth, 0.01f, 0.1f, 1.0f, "%.2f");
-            ImGui::DragFloat("Width (m)", &width, 0.05f, 0.3f, 10.0f, "%.2f");
+            ImGui::DragFloat("Step Depth (m)", &stepDepth, 0.01f, 0.1f, 1.0f, "%.2f",
+                             ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat("Width (m)", &width, 0.05f, 0.3f, 10.0f, "%.2f",
+                             ImGuiSliderFlags_AlwaysClamp);
         }
         else // SPIRAL
         {
-            ImGui::DragFloat("Inner Radius (m)", &innerRadius, 0.05f, 0.1f, 5.0f, "%.2f");
-            ImGui::DragFloat("Outer Radius (m)", &outerRadius, 0.05f, 0.3f, 10.0f, "%.2f");
-            ImGui::DragFloat("Total Angle (deg)", &totalAngle, 5.0f, 90.0f, 1440.0f, "%.0f");
+            ImGui::DragFloat("Inner Radius (m)", &innerRadius, 0.05f, 0.1f, 5.0f, "%.2f",
+                             ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat("Outer Radius (m)", &outerRadius, 0.05f, 0.3f, 10.0f, "%.2f",
+                             ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloat("Total Angle (deg)", &totalAngle, 5.0f, 90.0f, 1440.0f, "%.0f",
+                             ImGuiSliderFlags_AlwaysClamp);
         }
         clampParameters();
 

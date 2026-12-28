@@ -161,17 +161,21 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
     // Brush settings
     ImGui::Text("Brush Settings");
 
-    ImGui::SliderFloat("Radius", &brushTool.radius, 0.5f, 30.0f, "%.1f m");
+    ImGui::SliderFloat("Radius", &brushTool.radius, 0.5f, 30.0f, "%.1f m",
+                       ImGuiSliderFlags_AlwaysClamp);
     ImGui::InputFloat("##RadiusInput", &brushTool.radius, 0.5f, 1.0f, "%.1f");
     if (brushTool.radius < 0.5f) brushTool.radius = 0.5f;
     if (brushTool.radius > 50.0f) brushTool.radius = 50.0f;
 
-    ImGui::SliderFloat("Density", &brushTool.density, 0.1f, 20.0f, "%.1f /m\xC2\xB2");
+    ImGui::SliderFloat("Density", &brushTool.density, 0.1f, 20.0f, "%.1f /m\xC2\xB2",
+                       ImGuiSliderFlags_AlwaysClamp);
     ImGui::InputFloat("##DensityInput", &brushTool.density, 0.5f, 1.0f, "%.1f");
     brushTool.density = clampBrushDensity(brushTool.density);
 
-    ImGui::SliderFloat("Falloff", &brushTool.falloff, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("Stamp Spacing", &brushTool.stampSpacing, 0.1f, 1.0f, "%.2f");
+    ImGui::SliderFloat("Falloff", &brushTool.falloff, 0.0f, 1.0f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Stamp Spacing", &brushTool.stampSpacing, 0.1f, 1.0f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
 
     ImGui::Separator();
 
@@ -188,17 +192,19 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
             brushTool.selectedTypeId = static_cast<uint32_t>(typeId);
         }
 
-        ImGui::SliderFloat("Min Scale", &brushTool.foliageConfig.minScale, 0.1f, 3.0f, "%.2f");
-        ImGui::SliderFloat("Max Scale", &brushTool.foliageConfig.maxScale, 0.1f, 3.0f, "%.2f");
+        ImGui::SliderFloat("Min Scale", &brushTool.foliageConfig.minScale, 0.1f, 3.0f, "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Max Scale", &brushTool.foliageConfig.maxScale, 0.1f, 3.0f, "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp);
         if (brushTool.foliageConfig.minScale > brushTool.foliageConfig.maxScale)
         {
             brushTool.foliageConfig.maxScale = brushTool.foliageConfig.minScale;
         }
 
         ImGui::SliderFloat("Wind Amplitude", &brushTool.foliageConfig.windAmplitude,
-                           0.0f, 0.5f, "%.3f");
+                           0.0f, 0.5f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SliderFloat("Wind Frequency", &brushTool.foliageConfig.windFrequency,
-                           0.0f, 10.0f, "%.1f");
+                           0.0f, 10.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
 
         ImGui::ColorEdit3("Tint Variation", &brushTool.foliageConfig.tintVariation.x);
     }
@@ -216,16 +222,16 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
         }
 
         ImGui::SliderFloat("Min Scale##scatter", &brushTool.scatterConfig.minScale,
-                           0.1f, 5.0f, "%.2f");
+                           0.1f, 5.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SliderFloat("Max Scale##scatter", &brushTool.scatterConfig.maxScale,
-                           0.1f, 5.0f, "%.2f");
+                           0.1f, 5.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         if (brushTool.scatterConfig.minScale > brushTool.scatterConfig.maxScale)
         {
             brushTool.scatterConfig.maxScale = brushTool.scatterConfig.minScale;
         }
 
         ImGui::SliderFloat("Surface Alignment", &brushTool.scatterConfig.surfaceAlignment,
-                           0.0f, 1.0f, "%.2f");
+                           0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::TextDisabled("0 = upright, 1 = fully aligned to surface");
     }
 
@@ -242,16 +248,16 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
         }
 
         ImGui::SliderFloat("Min Scale##tree", &brushTool.treeConfig.minScale,
-                           0.3f, 3.0f, "%.2f");
+                           0.3f, 3.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SliderFloat("Max Scale##tree", &brushTool.treeConfig.maxScale,
-                           0.3f, 3.0f, "%.2f");
+                           0.3f, 3.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         if (brushTool.treeConfig.minScale > brushTool.treeConfig.maxScale)
         {
             brushTool.treeConfig.maxScale = brushTool.treeConfig.minScale;
         }
 
         ImGui::SliderFloat("Min Spacing", &brushTool.treeConfig.minSpacing,
-                           1.0f, 15.0f, "%.1f m");
+                           1.0f, 15.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
         ImGui::TextDisabled("Trees closer than this will be rejected");
     }
 
@@ -287,10 +293,12 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
                         static_cast<double>(densityMap.getWorldExtent().x),
                         static_cast<double>(densityMap.getWorldExtent().y));
 
-            ImGui::SliderFloat("Paint Value", &brushTool.densityPaintValue, 0.0f, 1.0f, "%.2f");
+            ImGui::SliderFloat("Paint Value", &brushTool.densityPaintValue, 0.0f, 1.0f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextDisabled("0 = block foliage, 1 = allow foliage");
 
-            ImGui::SliderFloat("Strength", &brushTool.densityPaintStrength, 0.01f, 1.0f, "%.2f");
+            ImGui::SliderFloat("Strength", &brushTool.densityPaintStrength, 0.01f, 1.0f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp);
 
             // Undoable, like a painted stroke (3D_E-1112).
             const auto fillUndoable = [&densityMap, &history](float value)
@@ -334,7 +342,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
         if (ImGui::CollapsingHeader("Bank Blending"))
         {
             ImGui::SliderFloat("Blend Width", &m_bankBlendConfig.blendWidth,
-                               0.5f, 15.0f, "%.1f m");
+                               0.5f, 15.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
             ImGui::TextDisabled("Distance from water edge to blend bank material");
 
             const char* channelNames[] = {"R (Grass)", "G (Rock)", "B (Dirt)", "A (Sand)"};
@@ -342,10 +350,11 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
                          IM_ARRAYSIZE(channelNames));
 
             ImGui::SliderFloat("Bank Strength", &m_bankBlendConfig.bankStrength,
-                               0.0f, 1.0f, "%.2f");
+                               0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 
             ImGui::DragFloat2("Water Center", &m_bankWaterCenter.x, 0.5f);
-            ImGui::DragFloat2("Water Half-Extent", &m_bankWaterHalfExtent.x, 0.5f, 1.0f, 500.0f);
+            ImGui::DragFloat2("Water Half-Extent", &m_bankWaterHalfExtent.x, 0.5f, 1.0f, 500.0f,
+                              "%.3f", ImGuiSliderFlags_AlwaysClamp);
 
             if (ImGui::Button("Apply Bank Blend"))
             {

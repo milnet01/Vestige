@@ -1506,7 +1506,8 @@ void InspectorPanel::drawMaterialBlinnPhong(Material& material)
         }
 
         float shininess = material.getShininess();
-        if (ImGui::DragFloat("Shininess", &shininess, 1.0f, 1.0f, 512.0f))
+        if (ImGui::DragFloat("Shininess", &shininess, 1.0f, 1.0f, 512.0f,
+                             "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             material.setShininess(shininess);
         }
@@ -1534,13 +1535,15 @@ void InspectorPanel::drawMaterialPbr(Material& material)
     if (ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen))
     {
         float metallic = material.getMetallic();
-        if (ImGui::SliderFloat("Metallic", &metallic, 0.0f, 1.0f))
+        if (ImGui::SliderFloat("Metallic", &metallic, 0.0f, 1.0f,
+                               "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             material.setMetallic(metallic);
         }
 
         float roughness = material.getRoughness();
-        if (ImGui::SliderFloat("Roughness", &roughness, 0.04f, 1.0f))
+        if (ImGui::SliderFloat("Roughness", &roughness, 0.04f, 1.0f,
+                               "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             material.setRoughness(roughness);
         }
@@ -1548,7 +1551,7 @@ void InspectorPanel::drawMaterialPbr(Material& material)
         drawTextureSlot("Metallic-Roughness", material.getMetallicRoughnessTexture(), m_commandHistory);
 
         float ao = material.getAo();
-        if (ImGui::SliderFloat("AO", &ao, 0.0f, 1.0f))
+        if (ImGui::SliderFloat("AO", &ao, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             material.setAo(ao);
         }
@@ -1558,7 +1561,8 @@ void InspectorPanel::drawMaterialPbr(Material& material)
         // Subsurface scattering (R3): wax, leaves, skin, cloth. Strength 0
         // keeps it off, so the controls cost nothing until used.
         float subsurface = material.getSubsurfaceStrength();
-        if (ImGui::SliderFloat("Subsurface Strength", &subsurface, 0.0f, 1.0f))
+        if (ImGui::SliderFloat("Subsurface Strength", &subsurface, 0.0f, 1.0f,
+                               "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             material.setSubsurfaceStrength(subsurface);
         }
@@ -1571,7 +1575,8 @@ void InspectorPanel::drawMaterialPbr(Material& material)
                 material.setSubsurfaceColor(sssColor);
             }
             float sssThickness = material.getSubsurfaceThickness();
-            if (ImGui::SliderFloat("Subsurface Thickness", &sssThickness, 0.0f, 1.0f))
+            if (ImGui::SliderFloat("Subsurface Thickness", &sssThickness, 0.0f, 1.0f,
+                                   "%.3f", ImGuiSliderFlags_AlwaysClamp))
             {
                 material.setSubsurfaceThickness(sssThickness);
             }
@@ -1586,7 +1591,8 @@ void InspectorPanel::drawMaterialPbr(Material& material)
         {
             // Auto-open if clearcoat is active — section drawn inline
         }
-        if (ImGui::SliderFloat("Clearcoat", &clearcoat, 0.0f, 1.0f))
+        if (ImGui::SliderFloat("Clearcoat", &clearcoat, 0.0f, 1.0f,
+                               "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             material.setClearcoat(clearcoat);
         }
@@ -1594,7 +1600,8 @@ void InspectorPanel::drawMaterialPbr(Material& material)
         if (clearcoat > 0.0f)
         {
             float ccRoughness = material.getClearcoatRoughness();
-            if (ImGui::SliderFloat("CC Roughness", &ccRoughness, 0.0f, 1.0f))
+            if (ImGui::SliderFloat("CC Roughness", &ccRoughness, 0.0f, 1.0f,
+                                   "%.3f", ImGuiSliderFlags_AlwaysClamp))
             {
                 material.setClearcoatRoughness(ccRoughness);
             }
@@ -1613,7 +1620,8 @@ void InspectorPanel::drawMaterialPbr(Material& material)
         }
 
         float emissiveStrength = material.getEmissiveStrength();
-        if (ImGui::DragFloat("Strength", &emissiveStrength, 0.1f, 0.0f, 100.0f))
+        if (ImGui::DragFloat("Strength", &emissiveStrength, 0.1f, 0.0f, 100.0f,
+                             "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             material.setEmissiveStrength(emissiveStrength);
         }
@@ -1625,7 +1633,8 @@ void InspectorPanel::drawMaterialPbr(Material& material)
     if (ImGui::CollapsingHeader("UV & Tiling"))
     {
         float uvScale = material.getUvScale();
-        if (ImGui::DragFloat("UV Scale", &uvScale, 0.05f, 0.01f, 50.0f))
+        if (ImGui::DragFloat("UV Scale", &uvScale, 0.05f, 0.01f, 50.0f,
+                             "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             material.setUvScale(uvScale);
         }
@@ -1660,7 +1669,8 @@ void InspectorPanel::drawMaterialTextures(Material& material)
             if (pomEnabled)
             {
                 float heightScale = material.getHeightScale();
-                if (ImGui::SliderFloat("Height Scale", &heightScale, 0.0f, 0.2f))
+                if (ImGui::SliderFloat("Height Scale", &heightScale, 0.0f, 0.2f,
+                                       "%.3f", ImGuiSliderFlags_AlwaysClamp))
                 {
                     material.setHeightScale(heightScale);
                 }
@@ -1695,7 +1705,8 @@ void InspectorPanel::drawMaterialTransparency(Material& material)
         if (material.getAlphaMode() == AlphaMode::MASK)
         {
             float cutoff = material.getAlphaCutoff();
-            if (ImGui::SliderFloat("Alpha Cutoff", &cutoff, 0.0f, 1.0f))
+            if (ImGui::SliderFloat("Alpha Cutoff", &cutoff, 0.0f, 1.0f,
+                                   "%.3f", ImGuiSliderFlags_AlwaysClamp))
             {
                 material.setAlphaCutoff(cutoff);
             }
@@ -1704,7 +1715,8 @@ void InspectorPanel::drawMaterialTransparency(Material& material)
         if (material.getAlphaMode() == AlphaMode::BLEND)
         {
             float alpha = material.getBaseColorAlpha();
-            if (ImGui::SliderFloat("Opacity", &alpha, 0.0f, 1.0f))
+            if (ImGui::SliderFloat("Opacity", &alpha, 0.0f, 1.0f,
+                                   "%.3f", ImGuiSliderFlags_AlwaysClamp))
             {
                 material.setBaseColorAlpha(alpha);
             }
@@ -1734,7 +1746,8 @@ static void drawLightColorControls(LightColor& shown, glm::vec3& diffuse,
     shown = reconcileLightColor(shown, diffuse);
     bool changed = ImGui::ColorEdit3("Color", &shown.color.x,
                                      colourFieldFlags(3));
-    changed |= ImGui::DragFloat("Brightness", &shown.brightness, 0.05f, 0.0f, 50.0f, "%.2f");
+    changed |= ImGui::DragFloat("Brightness", &shown.brightness, 0.05f, 0.0f, 50.0f, "%.2f",
+                                ImGuiSliderFlags_AlwaysClamp);
     if (changed)
     {
         diffuse = combineLightColor(shown);
@@ -1785,7 +1798,8 @@ static bool drawAttenuationControls(float& constant, float& linear, float& quadr
     }
 
     // Range slider (auto-calculates attenuation)
-    if (ImGui::DragFloat("Range", &range, 0.1f, 0.1f, 200.0f, "%.1f m"))
+    if (ImGui::DragFloat("Range", &range, 0.1f, 0.1f, 200.0f, "%.1f m",
+                         ImGuiSliderFlags_AlwaysClamp))
     {
         setAttenuationFromRange(range, constant, linear, quadratic);
         changed = true;
@@ -1802,17 +1816,20 @@ static bool drawAttenuationControls(float& constant, float& linear, float& quadr
     // Advanced section: raw attenuation coefficients
     if (ImGui::TreeNode("Advanced Attenuation"))
     {
-        if (ImGui::DragFloat("Constant",  &constant,  0.01f, 0.0f, 10.0f))
+        if (ImGui::DragFloat("Constant",  &constant,  0.01f, 0.0f, 10.0f,
+                             "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             range = calculateLightRange(constant, linear, quadratic);
             changed = true;
         }
-        if (ImGui::DragFloat("Linear",    &linear,    0.001f, 0.0f, 2.0f))
+        if (ImGui::DragFloat("Linear",    &linear,    0.001f, 0.0f, 2.0f,
+                             "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             range = calculateLightRange(constant, linear, quadratic);
             changed = true;
         }
-        if (ImGui::DragFloat("Quadratic", &quadratic, 0.001f, 0.0f, 2.0f))
+        if (ImGui::DragFloat("Quadratic", &quadratic, 0.001f, 0.0f, 2.0f,
+                             "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             range = calculateLightRange(constant, linear, quadratic);
             changed = true;
@@ -2037,11 +2054,13 @@ void InspectorPanel::drawSpotLight(Entity& entity)
     // Cone angles
     float innerDeg = glm::degrees(std::acos(std::clamp(light.innerCutoff, -1.0f, 1.0f)));
     float outerDeg = glm::degrees(std::acos(std::clamp(light.outerCutoff, -1.0f, 1.0f)));
-    if (ImGui::DragFloat("Inner Angle", &innerDeg, 0.5f, 0.0f, 89.0f, "%.1f deg"))
+    if (ImGui::DragFloat("Inner Angle", &innerDeg, 0.5f, 0.0f, 89.0f, "%.1f deg",
+                         ImGuiSliderFlags_AlwaysClamp))
     {
         light.innerCutoff = std::cos(glm::radians(innerDeg));
     }
-    if (ImGui::DragFloat("Outer Angle", &outerDeg, 0.5f, 0.0f, 89.0f, "%.1f deg"))
+    if (ImGui::DragFloat("Outer Angle", &outerDeg, 0.5f, 0.0f, 89.0f, "%.1f deg",
+                         ImGuiSliderFlags_AlwaysClamp))
     {
         light.outerCutoff = std::cos(glm::radians(outerDeg));
     }
@@ -2132,9 +2151,10 @@ void InspectorPanel::drawEmissiveLight(Entity& entity)
     EmissiveLightSnapshot before = EmissiveLightSnapshot::capture(*comp);
     EditTracker tr;
 
-    tr.track(ImGui::DragFloat("Radius", &comp->lightRadius, 0.1f, 0.1f, 100.0f));
+    tr.track(ImGui::DragFloat("Radius", &comp->lightRadius, 0.1f, 0.1f, 100.0f,
+                              "%.3f", ImGuiSliderFlags_AlwaysClamp));
     tr.track(ImGui::DragFloat("Intensity", &comp->lightIntensity, 0.05f, 0.0f, 50.0f,
-                              "%.3f", ImGuiSliderFlags_Logarithmic));
+                              "%.3f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp));
 
     tr.track(ImGui::ColorEdit3("Override Color", &comp->overrideColor.x,
                                colourFieldFlags(3)));
@@ -2577,8 +2597,10 @@ void InspectorPanel::drawAudioSource(Entity& entity)
         {
             comp->bus = static_cast<AudioBus>(busIdx);
         }
-        tr.track(ImGui::SliderFloat("Volume", &comp->volume, 0.0f, 1.0f, "%.2f"));
-        tr.track(ImGui::SliderFloat("Pitch", &comp->pitch, 0.5f, 2.0f, "%.2f"));
+        tr.track(ImGui::SliderFloat("Volume", &comp->volume, 0.0f, 1.0f, "%.2f",
+                                    ImGuiSliderFlags_AlwaysClamp));
+        tr.track(ImGui::SliderFloat("Pitch", &comp->pitch, 0.5f, 2.0f, "%.2f",
+                                    ImGuiSliderFlags_AlwaysClamp));
     }
 
     ImGui::Spacing();
@@ -2587,9 +2609,12 @@ void InspectorPanel::drawAudioSource(Entity& entity)
     if (comp->spatial && ImGui::TreeNodeEx("Spatial",
                                             ImGuiTreeNodeFlags_DefaultOpen))
     {
-        tr.track(ImGui::DragFloat("Min Distance", &comp->minDistance, 0.1f, 0.0f, 1000.0f, "%.2f m"));
-        tr.track(ImGui::DragFloat("Max Distance", &comp->maxDistance, 0.1f, 0.0f, 5000.0f, "%.2f m"));
-        tr.track(ImGui::DragFloat("Rolloff Factor", &comp->rolloffFactor, 0.05f, 0.0f, 10.0f, "%.2f"));
+        tr.track(ImGui::DragFloat("Min Distance", &comp->minDistance, 0.1f, 0.0f, 1000.0f, "%.2f m",
+                                  ImGuiSliderFlags_AlwaysClamp));
+        tr.track(ImGui::DragFloat("Max Distance", &comp->maxDistance, 0.1f, 0.0f, 5000.0f, "%.2f m",
+                                  ImGuiSliderFlags_AlwaysClamp));
+        tr.track(ImGui::DragFloat("Rolloff Factor", &comp->rolloffFactor, 0.05f, 0.0f, 10.0f, "%.2f",
+                                  ImGuiSliderFlags_AlwaysClamp));
 
         static const auto attenuationLabels = attenuationModelLabels();
         int attIdx = static_cast<int>(comp->attenuationModel);
@@ -2605,7 +2630,8 @@ void InspectorPanel::drawAudioSource(Entity& entity)
             comp->attenuationModel = static_cast<AttenuationModel>(attIdx);
         }
 
-        tr.track(ImGui::DragFloat3("Velocity (Doppler)", &comp->velocity.x, 0.05f, -100.0f, 100.0f));
+        tr.track(ImGui::DragFloat3("Velocity (Doppler)", &comp->velocity.x, 0.05f, -100.0f, 100.0f,
+                                   "%.3f", ImGuiSliderFlags_AlwaysClamp));
         ImGui::TreePop();
     }
 
@@ -2623,7 +2649,8 @@ void InspectorPanel::drawAudioSource(Entity& entity)
         {
             comp->occlusionMaterial = static_cast<AudioOcclusionMaterialPreset>(occIdx);
         }
-        tr.track(ImGui::SliderFloat("Fraction", &comp->occlusionFraction, 0.0f, 1.0f, "%.2f"));
+        tr.track(ImGui::SliderFloat("Fraction", &comp->occlusionFraction, 0.0f, 1.0f, "%.2f",
+                                    ImGuiSliderFlags_AlwaysClamp));
         ImGui::TreePop();
     }
 
@@ -3321,7 +3348,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
 
         // Editable parameters
         float mass = config.particleMass;
-        bool massChanged = ImGui::DragFloat("Mass", &mass, 0.001f, 0.001f, 1.0f, "%.3f kg");
+        bool massChanged = ImGui::DragFloat("Mass", &mass, 0.001f, 0.001f, 1.0f, "%.3f kg",
+                                            ImGuiSliderFlags_AlwaysClamp);
         tr.track(massChanged);
         if (massChanged)
         {
@@ -3330,7 +3358,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         int substeps = config.substeps;
-        bool subChanged = ImGui::SliderInt("Substeps", &substeps, 1, 20);
+        bool subChanged = ImGui::SliderInt("Substeps", &substeps, 1, 20,
+                                           "%d", ImGuiSliderFlags_AlwaysClamp);
         tr.track(subChanged);
         if (subChanged)
         {
@@ -3339,7 +3368,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         float damping = config.damping;
-        bool dampChanged = ImGui::DragFloat("Damping", &damping, 0.001f, 0.0f, 0.5f, "%.3f");
+        bool dampChanged = ImGui::DragFloat("Damping", &damping, 0.001f, 0.0f, 0.5f, "%.3f",
+                                            ImGuiSliderFlags_AlwaysClamp);
         tr.track(dampChanged);
         if (dampChanged)
         {
@@ -3354,7 +3384,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
     if (ImGui::TreeNodeEx("Compliance", ImGuiTreeNodeFlags_DefaultOpen))
     {
         float stretch = config.stretchCompliance;
-        bool stretchChanged = ImGui::DragFloat("Stretch", &stretch, 0.00001f, 0.0f, 0.01f, "%.5f");
+        bool stretchChanged = ImGui::DragFloat("Stretch", &stretch, 0.00001f, 0.0f, 0.01f, "%.5f",
+                                               ImGuiSliderFlags_AlwaysClamp);
         tr.track(stretchChanged);
         if (stretchChanged)
         {
@@ -3363,7 +3394,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         float shear = config.shearCompliance;
-        bool shearChanged = ImGui::DragFloat("Shear", &shear, 0.0001f, 0.0f, 0.1f, "%.4f");
+        bool shearChanged = ImGui::DragFloat("Shear", &shear, 0.0001f, 0.0f, 0.1f, "%.4f",
+                                             ImGuiSliderFlags_AlwaysClamp);
         tr.track(shearChanged);
         if (shearChanged)
         {
@@ -3372,7 +3404,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         float bend = config.bendCompliance;
-        bool bendChanged = ImGui::DragFloat("Bend", &bend, 0.01f, 0.0f, 2.0f, "%.3f");
+        bool bendChanged = ImGui::DragFloat("Bend", &bend, 0.01f, 0.0f, 2.0f, "%.3f",
+                                            ImGuiSliderFlags_AlwaysClamp);
         tr.track(bendChanged);
         if (bendChanged)
         {
@@ -3389,7 +3422,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         glm::vec3 windDir = sim.getWindDirection();
         float windStrength = sim.getWindStrength();
 
-        bool dirChanged = ImGui::DragFloat3("Direction", &windDir.x, 0.01f, -1.0f, 1.0f, "%.2f");
+        bool dirChanged = ImGui::DragFloat3("Direction", &windDir.x, 0.01f, -1.0f, 1.0f, "%.2f",
+                                            ImGuiSliderFlags_AlwaysClamp);
         tr.track(dirChanged);
         if (dirChanged)
         {
@@ -3402,7 +3436,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
             paramChanged = true;
         }
 
-        bool strengthChanged = ImGui::DragFloat("Strength", &windStrength, 0.1f, 0.0f, 30.0f, "%.1f");
+        bool strengthChanged = ImGui::DragFloat("Strength", &windStrength, 0.1f, 0.0f, 30.0f, "%.1f",
+                                                ImGuiSliderFlags_AlwaysClamp);
         tr.track(strengthChanged);
         if (strengthChanged)
         {
@@ -3411,7 +3446,8 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         float drag = sim.getDragCoefficient();
-        bool dragChanged = ImGui::DragFloat("Drag", &drag, 0.1f, 0.0f, 10.0f, "%.1f");
+        bool dragChanged = ImGui::DragFloat("Drag", &drag, 0.1f, 0.0f, 10.0f, "%.1f",
+                                            ImGuiSliderFlags_AlwaysClamp);
         tr.track(dragChanged);
         if (dragChanged)
         {
@@ -3735,7 +3771,8 @@ static void drawInsideMaterial(EditTracker& tr, std::shared_ptr<Material>& mater
         }
         float roughness = material->getRoughness();
         const bool roughnessChanged =
-            ImGui::SliderFloat("Inside roughness", &roughness, 0.04f, 1.0f);
+            ImGui::SliderFloat("Inside roughness", &roughness, 0.04f, 1.0f,
+                               "%.3f", ImGuiSliderFlags_AlwaysClamp);
         tr.track(roughnessChanged);
         if (roughnessChanged)
         {

@@ -55,8 +55,10 @@ void drawElementInspector(UIElement* e)
     ImGui::Separator();
     ImGui::Text("Element properties");
 
-    ImGui::DragFloat2("Position (px)", &e->position.x, 1.0f, -4096.0f, 4096.0f, "%.0f");
-    ImGui::DragFloat2("Size (px)",     &e->size.x,     1.0f,     0.0f, 4096.0f, "%.0f");
+    ImGui::DragFloat2("Position (px)", &e->position.x, 1.0f, -4096.0f, 4096.0f, "%.0f",
+                      ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragFloat2("Size (px)",     &e->size.x,     1.0f,     0.0f, 4096.0f, "%.0f",
+                      ImGuiSliderFlags_AlwaysClamp);
 
     // Labels come from anchorName(), so the switch is the one list of names.
     constexpr int kAnchorCount = static_cast<int>(Anchor::BOTTOM_RIGHT) + 1;
@@ -135,14 +137,22 @@ void drawThemeEditor(UITheme* theme)
     }
     if (ImGui::TreeNode("Sizes"))
     {
-        ImGui::DragFloat("Button height",        &theme->buttonHeight,        1.0f, 24.0f, 128.0f, "%.0f");
-        ImGui::DragFloat("Button height (sm)",   &theme->buttonHeightSmall,   1.0f, 20.0f, 80.0f,  "%.0f");
-        ImGui::DragFloat("Slider height",        &theme->sliderHeight,        1.0f, 20.0f, 80.0f,  "%.0f");
-        ImGui::DragFloat("Checkbox size",        &theme->checkboxSize,        1.0f,  8.0f, 48.0f,  "%.0f");
-        ImGui::DragFloat("Dropdown height",      &theme->dropdownHeight,      1.0f, 20.0f, 80.0f,  "%.0f");
-        ImGui::DragFloat("Keybind key height",   &theme->keybindKeyHeight,    1.0f, 20.0f, 80.0f,  "%.0f");
-        ImGui::DragFloat("Crosshair arm length", &theme->crosshairLength,     1.0f,  4.0f, 64.0f,  "%.0f");
-        ImGui::DragFloat("Transition (sec)",     &theme->transitionDuration, 0.005f, 0.0f, 1.0f,  "%.3f");
+        ImGui::DragFloat("Button height",        &theme->buttonHeight,        1.0f, 24.0f, 128.0f, "%.0f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Button height (sm)",   &theme->buttonHeightSmall,   1.0f, 20.0f, 80.0f,  "%.0f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Slider height",        &theme->sliderHeight,        1.0f, 20.0f, 80.0f,  "%.0f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Checkbox size",        &theme->checkboxSize,        1.0f,  8.0f, 48.0f,  "%.0f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Dropdown height",      &theme->dropdownHeight,      1.0f, 20.0f, 80.0f,  "%.0f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Keybind key height",   &theme->keybindKeyHeight,    1.0f, 20.0f, 80.0f,  "%.0f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Crosshair arm length", &theme->crosshairLength,     1.0f,  4.0f, 64.0f,  "%.0f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("Transition (sec)",     &theme->transitionDuration, 0.005f, 0.0f, 1.0f,  "%.3f",
+                         ImGuiSliderFlags_AlwaysClamp);
         ImGui::TreePop();
     }
 }

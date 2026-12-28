@@ -217,9 +217,12 @@ bool FogPanel::drawDistanceTab(Renderer& renderer)
     FogParams params = renderer.getFogParams();
     bool changed = false;
     changed |= ImGui::ColorEdit3("Colour", &params.colour.x);
-    changed |= ImGui::DragFloat("Start (m)", &params.start, 0.5f, 0.0f, 10000.0f, "%.1f");
-    changed |= ImGui::DragFloat("End (m)",   &params.end,   0.5f, 0.0f, 10000.0f, "%.1f");
-    changed |= ImGui::DragFloat("Density",   &params.density, 0.001f, 0.0f, 1.0f, "%.4f");
+    changed |= ImGui::DragFloat("Start (m)", &params.start, 0.5f, 0.0f, 10000.0f, "%.1f",
+                                ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::DragFloat("End (m)",   &params.end,   0.5f, 0.0f, 10000.0f, "%.1f",
+                                ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::DragFloat("Density",   &params.density, 0.001f, 0.0f, 1.0f, "%.4f",
+                                ImGuiSliderFlags_AlwaysClamp);
     if (changed)
     {
         renderer.setFogParams(params);
@@ -241,10 +244,14 @@ bool FogPanel::drawHeightTab(Renderer& renderer)
         HeightFogParams h = renderer.getHeightFogParams();
         bool changed = false;
         changed |= ImGui::ColorEdit3("Height colour", &h.colour.x);
-        changed |= ImGui::DragFloat("Fog height (m)",   &h.fogHeight,     0.1f, -1000.0f, 1000.0f, "%.2f");
-        changed |= ImGui::DragFloat("Ground density",   &h.groundDensity, 0.001f, 0.0f, 1.0f, "%.4f");
-        changed |= ImGui::DragFloat("Height falloff",   &h.heightFalloff, 0.01f, 0.0f, 10.0f, "%.3f");
-        changed |= ImGui::DragFloat("Max opacity",      &h.maxOpacity,    0.01f, 0.0f, 1.0f, "%.2f");
+        changed |= ImGui::DragFloat("Fog height (m)",   &h.fogHeight,     0.1f, -1000.0f, 1000.0f, "%.2f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat("Ground density",   &h.groundDensity, 0.001f, 0.0f, 1.0f, "%.4f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat("Height falloff",   &h.heightFalloff, 0.01f, 0.0f, 10.0f, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat("Max opacity",      &h.maxOpacity,    0.01f, 0.0f, 1.0f, "%.2f",
+                                    ImGuiSliderFlags_AlwaysClamp);
         if (changed)
         {
             renderer.setHeightFogParams(h);
@@ -265,8 +272,10 @@ bool FogPanel::drawHeightTab(Renderer& renderer)
         SunInscatterParams s = renderer.getSunInscatterParams();
         bool changed = false;
         changed |= ImGui::ColorEdit3("Sun colour", &s.colour.x);
-        changed |= ImGui::DragFloat("Lobe exponent",  &s.exponent,      0.1f, 1.0f, 64.0f, "%.1f");
-        changed |= ImGui::DragFloat("Start dist (m)", &s.startDistance, 0.1f, 0.0f, 1000.0f, "%.1f");
+        changed |= ImGui::DragFloat("Lobe exponent",  &s.exponent,      0.1f, 1.0f, 64.0f, "%.1f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat("Start dist (m)", &s.startDistance, 0.1f, 0.0f, 1000.0f, "%.1f",
+                                    ImGuiSliderFlags_AlwaysClamp);
         if (changed)
         {
             renderer.setSunInscatterParams(s);
@@ -293,20 +302,26 @@ bool FogPanel::drawVolumetricTab(Renderer& renderer)
     VolumetricFogParams v = renderer.getVolumetricFogParams();
     bool vChanged = false;
     ImGui::TextUnformatted("Medium");
-    vChanged |= ImGui::DragFloat3("Scattering (1/m)", &v.scattering.x, 0.001f, 0.0f, 1.0f, "%.4f");
-    vChanged |= ImGui::DragFloat("Extinction (1/m)",  &v.extinction,   0.001f, 0.0f, 1.0f, "%.4f");
-    vChanged |= ImGui::DragFloat("Anisotropy (g)",    &v.anisotropy,   0.01f, -0.95f, 0.95f, "%.2f");
+    vChanged |= ImGui::DragFloat3("Scattering (1/m)", &v.scattering.x, 0.001f, 0.0f, 1.0f, "%.4f",
+                                  ImGuiSliderFlags_AlwaysClamp);
+    vChanged |= ImGui::DragFloat("Extinction (1/m)",  &v.extinction,   0.001f, 0.0f, 1.0f, "%.4f",
+                                 ImGuiSliderFlags_AlwaysClamp);
+    vChanged |= ImGui::DragFloat("Anisotropy (g)",    &v.anisotropy,   0.01f, -0.95f, 0.95f, "%.2f",
+                                 ImGuiSliderFlags_AlwaysClamp);
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Density noise");
     vChanged |= ImGui::Checkbox("Noise enabled", &v.noise.enabled);
     if (v.noise.enabled)
     {
-        vChanged |= ImGui::DragFloat("Frequency (cyc/m)", &v.noise.frequency, 0.001f, 0.0f, 1.0f, "%.3f");
-        vChanged |= ImGui::DragFloat("Strength",          &v.noise.strength,  0.01f, 0.0f, 1.0f, "%.2f");
+        vChanged |= ImGui::DragFloat("Frequency (cyc/m)", &v.noise.frequency, 0.001f, 0.0f, 1.0f, "%.3f",
+                                     ImGuiSliderFlags_AlwaysClamp);
+        vChanged |= ImGui::DragFloat("Strength",          &v.noise.strength,  0.01f, 0.0f, 1.0f, "%.2f",
+                                     ImGuiSliderFlags_AlwaysClamp);
         vChanged |= ImGui::SliderInt("Octaves",           &v.noise.octaves,   1, 5, "%d",
                                      ImGuiSliderFlags_AlwaysClamp);
-        vChanged |= ImGui::DragFloat3("Wind (m/s)",       &v.noise.windVelocity.x, 0.05f, -10.0f, 10.0f, "%.2f");
+        vChanged |= ImGui::DragFloat3("Wind (m/s)",       &v.noise.windVelocity.x, 0.05f, -10.0f, 10.0f, "%.2f",
+                                      ImGuiSliderFlags_AlwaysClamp);
     }
     if (vChanged)
     {
@@ -319,8 +334,10 @@ bool FogPanel::drawVolumetricTab(Renderer& renderer)
     ImGui::TextUnformatted("God rays (screen-space fallback)");
     GodRayParams g = renderer.getGodRayParams();
     bool gChanged = false;
-    gChanged |= ImGui::DragFloat("Intensity",   &g.intensity,  0.01f, 0.0f, 4.0f, "%.2f");
-    gChanged |= ImGui::DragFloat("Edge margin", &g.edgeMargin, 0.01f, 0.0f, 1.0f, "%.2f");
+    gChanged |= ImGui::DragFloat("Intensity",   &g.intensity,  0.01f, 0.0f, 4.0f, "%.2f",
+                                 ImGuiSliderFlags_AlwaysClamp);
+    gChanged |= ImGui::DragFloat("Edge margin", &g.edgeMargin, 0.01f, 0.0f, 1.0f, "%.2f",
+                                 ImGuiSliderFlags_AlwaysClamp);
     if (gChanged)
     {
         renderer.setGodRayParams(g);
@@ -387,13 +404,18 @@ bool FogPanel::drawVolumetricTab(Renderer& renderer)
             vol.shape = (shapeIdx == 1) ? FogVolumeShape::Sphere : FogVolumeShape::Box;
             volumesChanged = true;
         }
-        volumesChanged |= ImGui::DragFloat3("Center", &vol.center.x, 0.1f, -10000.0f, 10000.0f, "%.2f");
+        volumesChanged |= ImGui::DragFloat3("Center", &vol.center.x, 0.1f, -10000.0f, 10000.0f, "%.2f",
+                                            ImGuiSliderFlags_AlwaysClamp);
         const char* extentLabel = (vol.shape == FogVolumeShape::Sphere) ? "Radius (.x)" : "Half extents";
-        volumesChanged |= ImGui::DragFloat3(extentLabel, &vol.halfExtents.x, 0.05f, 0.0f, 1000.0f, "%.2f");
+        volumesChanged |= ImGui::DragFloat3(extentLabel, &vol.halfExtents.x, 0.05f, 0.0f, 1000.0f, "%.2f",
+                                            ImGuiSliderFlags_AlwaysClamp);
         volumesChanged |= ImGui::ColorEdit3("Tint", &vol.colour.x);
-        volumesChanged |= ImGui::DragFloat("Density (1/m)", &vol.density, 0.01f, 0.0f, 10.0f, "%.3f");
-        volumesChanged |= ImGui::DragFloat("Edge softness", &vol.edgeSoftness, 0.01f, 0.0f, 1.0f, "%.2f");
-        volumesChanged |= ImGui::DragFloat("Anim speed",    &vol.animSpeed, 0.01f, 0.0f, 10.0f, "%.2f");
+        volumesChanged |= ImGui::DragFloat("Density (1/m)", &vol.density, 0.01f, 0.0f, 10.0f, "%.3f",
+                                           ImGuiSliderFlags_AlwaysClamp);
+        volumesChanged |= ImGui::DragFloat("Edge softness", &vol.edgeSoftness, 0.01f, 0.0f, 1.0f, "%.2f",
+                                           ImGuiSliderFlags_AlwaysClamp);
+        volumesChanged |= ImGui::DragFloat("Anim speed",    &vol.animSpeed, 0.01f, 0.0f, 10.0f, "%.2f",
+                                           ImGuiSliderFlags_AlwaysClamp);
     }
 
     // Push only when something actually changed (the seed-on-open already left

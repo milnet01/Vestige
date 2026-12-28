@@ -244,7 +244,8 @@ void HdriViewerPanel::drawControls(Renderer* renderer)
     ImGui::SameLine();
     ImGui::SetNextItemWidth(scaledPx(200.0f));
     float ev = m_exposure;
-    if (ImGui::SliderFloat("##exposure", &ev, MIN_EXPOSURE, MAX_EXPOSURE, "%.1f EV"))
+    if (ImGui::SliderFloat("##exposure", &ev, MIN_EXPOSURE, MAX_EXPOSURE, "%.1f EV",
+                           ImGuiSliderFlags_AlwaysClamp))
     {
         setExposure(ev);
     }

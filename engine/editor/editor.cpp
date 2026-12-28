@@ -623,11 +623,14 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 ImGui::Separator();
                 ImGui::Text("Snap Settings");
                 ImGui::SetNextItemWidth(scaledPx(100.0f));
-                ImGui::DragFloat("Translation", &m_snapTranslation, 0.05f, 0.1f, 10.0f, "%.2f");
+                ImGui::DragFloat("Translation", &m_snapTranslation, 0.05f, 0.1f, 10.0f, "%.2f",
+                                 ImGuiSliderFlags_AlwaysClamp);
                 ImGui::SetNextItemWidth(scaledPx(100.0f));
-                ImGui::DragFloat("Rotation", &m_snapRotation, 1.0f, 1.0f, 90.0f, "%.0f deg");
+                ImGui::DragFloat("Rotation", &m_snapRotation, 1.0f, 1.0f, 90.0f, "%.0f deg",
+                                 ImGuiSliderFlags_AlwaysClamp);
                 ImGui::SetNextItemWidth(scaledPx(100.0f));
-                ImGui::DragFloat("Scale##snap", &m_snapScale, 0.01f, 0.01f, 1.0f, "%.2f");
+                ImGui::DragFloat("Scale##snap", &m_snapScale, 0.01f, 0.01f, 1.0f, "%.2f",
+                                 ImGuiSliderFlags_AlwaysClamp);
                 ImGui::Separator();
                 if (ImGui::MenuItem("Ruler / Measure", nullptr, m_rulerTool.isActive()))
                 {
@@ -655,8 +658,10 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 }
                 if (m_wallTool.isActive())
                 {
-                    ImGui::DragFloat("  Wall Height", &m_wallTool.height, 0.1f, 0.5f, 20.0f, "%.1f m");
-                    ImGui::DragFloat("  Wall Thickness", &m_wallTool.thickness, 0.01f, 0.05f, 1.0f, "%.2f m");
+                    ImGui::DragFloat("  Wall Height", &m_wallTool.height, 0.1f, 0.5f, 20.0f, "%.1f m",
+                                     ImGuiSliderFlags_AlwaysClamp);
+                    ImGui::DragFloat("  Wall Thickness", &m_wallTool.thickness, 0.01f, 0.05f, 1.0f, "%.2f m",
+                                     ImGuiSliderFlags_AlwaysClamp);
                 }
                 if (ImGui::MenuItem("Room Tool (Dimensions)"))
                 {

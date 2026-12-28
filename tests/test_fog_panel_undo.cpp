@@ -119,6 +119,14 @@ TEST_F(FogPanelUndoTest, ATypedOctaveCountStaysInsideItsLimits_1585)
     EXPECT_EQ(m_renderer->getVolumetricFogParams().noise.octaves, 5);
 }
 
+TEST_F(FogPanelUndoTest, ATypedDensityStaysInsideItsLimits_1773)
+{
+    ASSERT_TRUE(m_ui->type(item("Distance", "Density"), "50"));
+    EXPECT_FLOAT_EQ(m_renderer->getFogParams().density, 1.0f);
+    ASSERT_TRUE(m_ui->type(item("Distance", "Density"), "-3"));
+    EXPECT_FLOAT_EQ(m_renderer->getFogParams().density, 0.0f);
+}
+
 // Closed by the Window menu while a widget is held.
 TEST_F(FogPanelUndoTest, ClosingThePanelInTheMiddleOfAnEditKeepsIt_1671)
 {

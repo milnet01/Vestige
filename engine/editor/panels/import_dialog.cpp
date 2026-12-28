@@ -125,7 +125,7 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
 
         // Scale slider (logarithmic for wide range)
         ImGui::SliderFloat("Import Scale", &m_importScale, 0.001f, 100.0f, "%.3f",
-                           ImGuiSliderFlags_Logarithmic);
+                           ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
         if (ImGui::IsItemHovered())
         {
             ImGui::SetTooltip("Scale factor for models not in metric units");

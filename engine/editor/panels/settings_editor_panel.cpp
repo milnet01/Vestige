@@ -292,7 +292,8 @@ void SettingsEditorPanel::drawDisplayTab()
     }
 
     float scale = p.display.renderScale;
-    if (ImGui::SliderFloat("Render scale", &scale, 0.25f, 2.0f, "%.2f"))
+    if (ImGui::SliderFloat("Render scale", &scale, 0.25f, 2.0f, "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp))
     {
         // Hand-editing render scale drops the tier to Custom, so the next load
         // keeps the manual value instead of re-deriving the named preset's
@@ -323,7 +324,7 @@ void SettingsEditorPanel::drawAudioTab()
     for (std::size_t i = 0; i < AudioBusCount; ++i)
     {
         float v = p.audio.busGains[i];
-        if (ImGui::SliderFloat(busLabels[i], &v, 0.0f, 1.0f, "%.2f"))
+        if (ImGui::SliderFloat(busLabels[i], &v, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
         {
             const std::size_t idx = i;
             const float       nv  = v;
@@ -457,7 +458,8 @@ void SettingsEditorPanel::drawAudioTab()
         m_editor->mutate([rays](Settings& s) { s.audio.occlusionRayCount = rays; });
     }
     float occlDist = p.audio.occlusionMaxDistance;
-    if (ImGui::SliderFloat("Occlusion range (m)", &occlDist, 1.0f, 100.0f, "%.0f"))
+    if (ImGui::SliderFloat("Occlusion range (m)", &occlDist, 1.0f, 100.0f, "%.0f",
+                           ImGuiSliderFlags_AlwaysClamp))
     {
         m_editor->mutate([occlDist](Settings& s)
                          { s.audio.occlusionMaxDistance = occlDist; });
@@ -478,7 +480,8 @@ void SettingsEditorPanel::drawAudioTab()
 
     ImGui::BeginDisabled(!p.audio.reverbEnabled);
     float wetCap = p.audio.reverbWetCap;
-    if (ImGui::SliderFloat("Reverb strength cap", &wetCap, 0.0f, 1.0f, "%.2f"))
+    if (ImGui::SliderFloat("Reverb strength cap", &wetCap, 0.0f, 1.0f, "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp))
     {
         m_editor->mutate([wetCap](Settings& s) { s.audio.reverbWetCap = wetCap; });
     }
@@ -515,7 +518,7 @@ void SettingsEditorPanel::drawControlsTab()
 
     float sens = p.controls.mouseSensitivity;
     if (ImGui::SliderFloat("Mouse sensitivity", &sens, kMinMouseSensitivity,
-                           kMaxMouseSensitivity, "%.2f"))
+                           kMaxMouseSensitivity, "%.2f", ImGuiSliderFlags_AlwaysClamp))
     {
         m_editor->mutate([sens](Settings& s) { s.controls.mouseSensitivity = sens; });
     }
@@ -528,14 +531,14 @@ void SettingsEditorPanel::drawControlsTab()
 
     float dzL = p.controls.gamepadDeadzoneLeft;
     if (ImGui::SliderFloat("Gamepad left stick deadzone", &dzL, 0.0f,
-                           kMaxGamepadDeadzone, "%.2f"))
+                           kMaxGamepadDeadzone, "%.2f", ImGuiSliderFlags_AlwaysClamp))
     {
         m_editor->mutate([dzL](Settings& s) { s.controls.gamepadDeadzoneLeft = dzL; });
     }
 
     float dzR = p.controls.gamepadDeadzoneRight;
     if (ImGui::SliderFloat("Gamepad right stick deadzone", &dzR, 0.0f,
-                           kMaxGamepadDeadzone, "%.2f"))
+                           kMaxGamepadDeadzone, "%.2f", ImGuiSliderFlags_AlwaysClamp))
     {
         m_editor->mutate([dzR](Settings& s) { s.controls.gamepadDeadzoneRight = dzR; });
     }
@@ -742,7 +745,8 @@ void SettingsEditorPanel::drawAccessibilityTab()
         m_editor->mutate([fog](Settings& s) { s.accessibility.postProcess.fogEnabled = fog; });
     }
     float fogScale = p.accessibility.postProcess.fogIntensityScale;
-    if (ImGui::SliderFloat("Fog intensity", &fogScale, 0.0f, 1.0f, "%.2f"))
+    if (ImGui::SliderFloat("Fog intensity", &fogScale, 0.0f, 1.0f, "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp))
     {
         m_editor->mutate([fogScale](Settings& s) { s.accessibility.postProcess.fogIntensityScale = fogScale; });
     }
@@ -796,18 +800,21 @@ void SettingsEditorPanel::drawAccessibilityTab()
         // the panel says so rather than offer a slider that does nothing.
         ImGui::TextDisabled("Flash and shake caps: no effect uses them yet.");
         float flash = p.accessibility.photosensitiveSafety.maxFlashAlpha;
-        if (ImGui::SliderFloat("Max flash alpha", &flash, 0.0f, 1.0f, "%.2f"))
+        if (ImGui::SliderFloat("Max flash alpha", &flash, 0.0f, 1.0f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp))
         {
             m_editor->mutate([flash](Settings& s) { s.accessibility.photosensitiveSafety.maxFlashAlpha = flash; });
         }
         float shake = p.accessibility.photosensitiveSafety.shakeAmplitudeScale;
-        if (ImGui::SliderFloat("Shake amplitude scale", &shake, 0.0f, 1.0f, "%.2f"))
+        if (ImGui::SliderFloat("Shake amplitude scale", &shake, 0.0f, 1.0f, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp))
         {
             m_editor->mutate([shake](Settings& s) { s.accessibility.photosensitiveSafety.shakeAmplitudeScale = shake; });
         }
         float strobe = p.accessibility.photosensitiveSafety.maxStrobeHz;
         if (ImGui::SliderFloat("Max strobe Hz", &strobe, 0.0f,
-                               SAFE_MODE_STROBE_HZ_SLIDER_MAX, "%.2f"))
+                               SAFE_MODE_STROBE_HZ_SLIDER_MAX, "%.2f",
+                               ImGuiSliderFlags_AlwaysClamp))
         {
             m_editor->mutate([strobe](Settings& s) { s.accessibility.photosensitiveSafety.maxStrobeHz = strobe; });
         }

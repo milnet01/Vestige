@@ -341,7 +341,8 @@ void AssetBrowserPanel::drawSearchBar()
 
     // Thumbnail size slider
     ImGui::SetNextItemWidth(scaledPx(80.0f));
-    ImGui::SliderFloat("##Size", &m_thumbnailSize, 32.0f, 128.0f, "%.0f");
+    ImGui::SliderFloat("##Size", &m_thumbnailSize, 32.0f, 128.0f, "%.0f",
+                       ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::IsItemHovered())
     {
         ImGui::SetTooltip("Thumbnail size");

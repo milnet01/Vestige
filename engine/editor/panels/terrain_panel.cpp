@@ -197,10 +197,14 @@ void TerrainPanel::drawPaintSection(TerrainBrush& brush, Terrain& terrain, Comma
     ImGui::Text("Auto-Texture (Slope/Altitude)");
     ImGui::Spacing();
 
-    ImGui::SliderFloat("Slope Grass End", &m_slopeGrassEnd, 0.05f, 0.8f, "%.2f");
-    ImGui::SliderFloat("Slope Rock Start", &m_slopeRockStart, 0.1f, 0.95f, "%.2f");
-    ImGui::SliderFloat("Noise Scale", &m_noiseScale, 0.005f, 0.2f, "%.3f");
-    ImGui::SliderFloat("Noise Amount", &m_noiseAmplitude, 0.0f, 0.3f, "%.2f");
+    ImGui::SliderFloat("Slope Grass End", &m_slopeGrassEnd, 0.05f, 0.8f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Slope Rock Start", &m_slopeRockStart, 0.1f, 0.95f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Noise Scale", &m_noiseScale, 0.005f, 0.2f, "%.3f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Noise Amount", &m_noiseAmplitude, 0.0f, 0.3f, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
 
     ImGui::Spacing();
     if (ImGui::Button("Generate Auto-Texture"))

@@ -22,6 +22,7 @@
 #include "resource/resource_manager.h"
 #include "scene/camera_component.h"
 #include "scene/entity.h"
+#include "scene/light_component.h"
 #include "scene/particle_emitter.h"
 #include "scene/scene.h"
 #include "scene/water_surface.h"
@@ -104,6 +105,14 @@ TEST_F(InspectorTypedLimits, ParticleCountAndRate_1585)
     EXPECT_EQ(config.maxParticles, 1);
     type(ImHashStr("Rate", 0, emission), "-20");
     EXPECT_FLOAT_EQ(config.emissionRate, 0.0f);
+}
+
+TEST_F(InspectorTypedLimits, LightRange_1773)
+{
+    const PointLight& light = m_entity->addComponent<PointLightComponent>()->light;
+    m_driver.frames(2);
+    type(item("Range"), "5000");
+    EXPECT_FLOAT_EQ(light.range, 200.0f);
 }
 
 /// One component the user edits: a field is the labels that lead to it, and
