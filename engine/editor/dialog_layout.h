@@ -68,6 +68,16 @@ inline bool fittedButton(const char* label, float minWidth = 0.0f)
 ///        used with enlarged text. A SetNextWindowSize() before the call goes first.
 bool beginPanel(const char* title, bool* isOpen = nullptr, ImVec2 firstSize = ImVec2(440.0f, 360.0f));
 
+/// @brief How far into a box that sizes itself its text goes before it wraps:
+///        @a width pixels for normal text, grown with the text, or to the box's
+///        edge when the screen is narrower than that.
+inline float boxTextWrap(float width)
+{
+    // 0.95 as in dialogSize(), which is the widest a box gets.
+    const float widestBox = ImGui::GetMainViewport()->WorkSize.x * 0.95f;
+    return std::min(scaledPx(width), widestBox - ImGui::GetStyle().WindowPadding.x);
+}
+
 /// @brief Gives a file browser its usual size, grown with the text, for the first
 ///        time it opens. The browser keeps a size in pixels, so call this before
 ///        each Display(). Once open, it is resized as every floating window is.
@@ -96,6 +106,19 @@ inline bool isBoxEscaped()
 {
     return ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)
         && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantTextInput;
+}
+
+/// @brief Closes a file browser when Escape is pressed in it, as its Cancel
+///        button does. While a name is being typed, Escape only ends the typing.
+///        Call before its Display().
+template <typename FileBrowser>
+void closeFileBrowserOnEscape(FileBrowser& browser)
+{
+    if (browser.IsOpened() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)
+        && !ImGui::GetIO().WantTextInput)
+    {
+        browser.Close();
+    }
 }
 
 /// @brief A box's button that changes nothing: Cancel, or its like. It is

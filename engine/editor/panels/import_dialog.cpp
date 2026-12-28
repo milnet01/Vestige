@@ -154,7 +154,7 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
         if (!m_problem.empty())
         {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.4f, 1.0f));
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 600.0f * dialogScale());
+            ImGui::PushTextWrapPos(boxTextWrap(600.0f));
             ImGui::TextUnformatted(m_problem.c_str());
             ImGui::PopTextWrapPos();
             ImGui::PopStyleColor();

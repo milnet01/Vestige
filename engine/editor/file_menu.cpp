@@ -262,6 +262,7 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
     // already be up for a window close and need the pending action.
     const bool isAskingUnsaved = ImGui::IsPopupOpen("Unsaved Changes");
     fitFileBrowser(m_openBrowser);
+    closeFileBrowserOnEscape(m_openBrowser);
     m_openBrowser.Display();
     if (m_openBrowser.HasSelected())
     {
@@ -275,6 +276,7 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
     // --- File browser: Save As ---
     bool saveBrowserWasOpen = m_saveBrowser.IsOpened();
     fitFileBrowser(m_saveBrowser);
+    closeFileBrowserOnEscape(m_saveBrowser);
     m_saveBrowser.Display();
     if (m_saveBrowser.HasSelected())
     {
@@ -1493,7 +1495,7 @@ void FileMenu::drawUnkeptWorkModal()
     if (ImGui::BeginPopupModal("Work Not Kept", nullptr,
                                 ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+        ImGui::PushTextWrapPos(boxTextWrap(540.0f));
         ImGui::TextUnformatted("The unsaved work could not be kept as a copy, so going on loses "
                                "it for good.");
         ImGui::Spacing();
@@ -1704,7 +1706,7 @@ void FileMenu::drawLoadProblemModal()
                                         ImVec2(dialogSize(640.0f, 0.0f).x, FLT_MAX));
     if (ImGui::BeginPopupModal("Scene Problem", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
-        ImGui::PushTextWrapPos(dialogSize(600.0f, 0.0f).x);
+        ImGui::PushTextWrapPos(boxTextWrap(600.0f));
         ImGui::TextUnformatted(m_loadProblem.c_str());
         ImGui::PopTextWrapPos();
         ImGui::Spacing();

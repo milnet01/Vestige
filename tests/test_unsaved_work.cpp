@@ -1409,6 +1409,79 @@ TEST_P(FileDialogs, KeysNeverLoseWorkOrAFile_1795)
     }
 }
 
+// Escape closes Open and Save As as their cancel button does; while a name is
+// being typed it only ends the typing.
+TEST_P(FileDialogs, EscapeClosesOpenAndSaveAs_1821)
+{
+    Editing editing;
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    {
+        ImGui::SetNextWindowSize(ImVec2(700.0f, 700.0f));
+        ImGui::Begin("File menu");
+        editing.menu.drawMenuItems(&editing.scene, editing.selection);
+        ImGui::End();
+        editing.menu.drawDialogs(&editing.scene, editing.selection);
+    });
+    const auto pressEscape = [&driver]()
+    {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+        driver.frames(2);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+        driver.frames(3);
+    };
+
+    driver.click("File menu", "Open Scene...");
+    driver.frames(3);
+    ASSERT_NE(ImGui::GetTopMostPopupModal(), nullptr);
+    pressEscape();
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "Open stayed";
+
+    editing.menu.markDirty();
+    editing.menu.requestQuit();
+    driver.click("Unsaved Changes", "Save As...");
+    driver.frames(3);
+    ImGuiWindow* browser = ImGui::GetTopMostPopupModal();
+    ASSERT_NE(browser, nullptr);
+    ASSERT_STRNE(browser->Name, "Unsaved Changes");
+    for (int i = 0; i < 20 && !ImGui::GetIO().WantTextInput; ++i)  // Tab to the name field
+    {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Tab, true);
+        driver.frames(2);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Tab, false);
+        driver.frames(2);
+    }
+    ASSERT_TRUE(ImGui::GetIO().WantTextInput) << "no name field to type in";
+    pressEscape();
+    EXPECT_NE(ImGui::GetTopMostPopupModal(), nullptr) << "the box closed with the typing";
+    pressEscape();
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "Save As stayed";
+    EXPECT_FALSE(editing.menu.shouldQuit());
+
+    // The quit was given up with Save As, so the next one asks again.
+    editing.menu.requestQuit();
+    driver.click("Unsaved Changes", "Don't Save");
+    EXPECT_TRUE(editing.menu.shouldQuit());
+}
+
+TEST_P(FileDialogs, SceneProblemWrapsInAVeryNarrowWindow_1821)
+{
+    Editing editing;
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+    ImGui::GetIO().DisplaySize = ImVec2(300.0f, 900.0f);
+    SceneSerializerResult failed;
+    for (int i = 0; i < 100; ++i)
+    {
+        failed.errorMessage += "to ";
+    }
+    editing.menu.reportLoad("broken.scene", failed);
+    driver.frames(5);
+    const ImGuiWindow* box = ImGui::FindWindowByName("Scene Problem");
+    ASSERT_NE(box, nullptr);
+    EXPECT_LE(box->ContentSize.x, box->SizeFull.x - box->WindowPadding.x * 2.0f)
+        << "the text runs past the edge of the box";
+}
+
 // Save and Save As come last, so a narrow window would hide them first.
 TEST_P(FileDialogs, ButtonsShowInANarrowWindow_1795)
 {
