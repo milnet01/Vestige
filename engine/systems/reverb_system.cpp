@@ -572,16 +572,22 @@ bool ReverbSystem::driveFromBakedProbes(const glm::vec3& listenerPos, float delt
         return false;
     }
 
+    // A probe whose file is missing or damaged has no room to play.
+    const auto isUsable = [this](std::size_t i)
+    {
+        return !m_audioEngine->isReverbIrKnownToFail(m_bakedProbes[i].irPath);
+    };
     // The index is of the probe nearest in proportion to its reach, so when
     // that one does not reach the listener, none does.
-    const int nearest = acousticProbeIndexAt(m_bakedProbePositions, m_bakedProbeRadii, listenerPos);
+    const int nearest =
+        acousticProbeIndexAt(m_bakedProbePositions, m_bakedProbeRadii, listenerPos, isUsable);
     const LoadedAcousticProbe* room = nullptr;  // the probe whose room the listener is in
     for (std::size_t i = 0; i < m_bakedProbes.size(); ++i)
     {
         const LoadedAcousticProbe& probe = m_bakedProbes[i];
-        if (m_audioEngine->isReverbIrKnownToFail(probe.irPath))
+        if (!isUsable(i))
         {
-            continue;  // Its file is missing or damaged, so it has no room to play.
+            continue;
         }
         const float toEdge = glm::distance(probe.position, listenerPos) - probe.influenceRadius;
         const bool holdsListener = static_cast<int>(i) == nearest && toEdge <= 0.0f;

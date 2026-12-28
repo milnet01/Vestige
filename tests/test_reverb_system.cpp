@@ -22,6 +22,7 @@
 #include "test_helpers.h"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -331,6 +332,30 @@ TEST(ReverbSystemProbes, AProbeWhoseFileIsMissingLeavesTheZone)
     for (int i = 0; i < 120; ++i) frame(rig, reverb);
     EXPECT_GT(reverb.currentWetGain(), 0.1f) << "no echo at all";
     EXPECT_EQ(reverb.currentSlot(), kPresetReverbSlot);
+    reverb.shutdown();
+}
+
+TEST(ReverbSystemProbes, WhereProbesOverlapOneThatLoadsPlaysForANearerOneThatDoesNot)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    const Testing::ScopedTempDir dir("reverb_overlap");
+    addBake(rig, dir.path(), 2.0f, true);
+    const std::filesystem::path indexPath =
+        std::filesystem::path(acousticsSidecarDir(rig.scene->getSourcePath()))
+        / "acoustics_index.json";
+    nlohmann::json index = nlohmann::json::parse(std::ifstream(indexPath));
+    nlohmann::json nearer = index["probes"][0];
+    const glm::vec3 listener = rig.engine.getCamera().getPosition();
+    nearer["position"] = {listener.x, listener.y, listener.z};
+    nearer["ir"] = "missing.wav";
+    index["probes"].push_back(nearer);
+    std::ofstream(indexPath) << index;
+
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    for (int i = 0; i < 120; ++i) frame(rig, reverb);
+    EXPECT_GT(reverb.currentWetGain(), 0.1f) << "the probe that loads was passed over";
     reverb.shutdown();
 }
 

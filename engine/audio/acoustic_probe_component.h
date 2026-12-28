@@ -59,14 +59,21 @@ public:
 ///        may still be out of its reach. Ties resolve to the lower index,
 ///        keeping probe selection deterministic across a bake.
 /// @param influenceRadii The reach of each probe, one per position.
-inline int acousticProbeIndexAt(const std::vector<glm::vec3>& probePositions,
-                                const std::vector<float>& influenceRadii,
-                                const glm::vec3& listener)
+/// @param isUsable       Called with an index; a probe it returns false for is
+///                       passed over.
+template <typename IsUsable>
+int acousticProbeIndexAt(const std::vector<glm::vec3>& probePositions,
+                         const std::vector<float>& influenceRadii,
+                         const glm::vec3& listener, IsUsable isUsable)
 {
     int best = -1;
     float bestDepth = 0.0f;
     for (std::size_t i = 0; i < probePositions.size() && i < influenceRadii.size(); ++i)
     {
+        if (!isUsable(i))
+        {
+            continue;
+        }
         constexpr float SMALLEST_REACH = 1e-3f;
         const float depth = glm::distance(probePositions[i], listener)
                           / std::max(influenceRadii[i], SMALLEST_REACH);
@@ -77,6 +84,15 @@ inline int acousticProbeIndexAt(const std::vector<glm::vec3>& probePositions,
         }
     }
     return best;
+}
+
+/// @brief The same with every probe usable.
+inline int acousticProbeIndexAt(const std::vector<glm::vec3>& probePositions,
+                                const std::vector<float>& influenceRadii,
+                                const glm::vec3& listener)
+{
+    return acousticProbeIndexAt(probePositions, influenceRadii, listener,
+                                [](std::size_t) { return true; });
 }
 
 } // namespace Vestige
