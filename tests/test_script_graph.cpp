@@ -528,6 +528,60 @@ TEST(ScriptGraphLoad, RefusesAFileItCannotLoadWhole)
     }
 }
 
+// 3D_E-1543: numbers were converted without a check. A position too large was
+// saved as null, and the file then failed to open.
+TEST(ScriptGraphLoad, APositionOutOfRangeBecomesZeroAndSavesAgain)
+{
+    ScriptGraph graph;
+    graph.addNode("PrintToScreen", 3.0f, 4.0f);
+    nlohmann::json j = graph.toJson();
+    j["nodes"][0]["posX"] = 1e39;
+
+    const ScriptGraph loaded = ScriptGraph::fromJson(j);
+    EXPECT_EQ(loaded.nodes[0].posX, 0.0f);
+    EXPECT_EQ(loaded.nodes[0].posY, 4.0f);
+    const std::string saved = loaded.toJson().dump();
+    EXPECT_NO_THROW(ScriptGraph::fromJson(nlohmann::json::parse(saved)));
+}
+
+TEST(ScriptGraphLoad, RefusesAnIdOutOfRange)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_graph_ids_" + Testing::vestigeTestStamp() + ".vscript");
+    const Testing::ScopedTempFiles cleanup{{path.string()}};
+    const auto loads = [&path](const nlohmann::json& j)
+    {
+        std::ofstream(path) << j.dump();
+        return ScriptGraph::loadFromChosenFile(path.string()).has_value();
+    };
+    ScriptGraph graph;
+    const uint32_t first = graph.addNode("OnKeyPressed");
+    graph.addConnection(first, "Pressed", graph.addNode("PrintToScreen"), "Exec");
+    const nlohmann::json good = graph.toJson();
+    ASSERT_TRUE(loads(good));
+
+    // Each wraps round to an id in use, so the file loaded as another graph.
+    nlohmann::json bad = good;
+    bad["nodes"][0]["id"] = 4294967296ull + first;
+    EXPECT_FALSE(loads(bad));
+    for (const char* key : {"id", "srcNode", "tgtNode"})
+    {
+        bad = good;
+        bad["connections"][0][key] = 4294967296ull + bad["connections"][0][key].get<uint32_t>();
+        EXPECT_FALSE(loads(bad)) << key;
+    }
+    bad = good;
+    bad["version"] = 4294967296ull + 1u;
+    EXPECT_FALSE(loads(bad)) << "version";
+}
+
+TEST(ScriptGraphLoad, AnEntityIdOutOfRangeIsNotTheOwner)
+{
+    const nlohmann::json tooLarge = {{"type", "entity"}, {"value", 4294967296ull}};
+    EXPECT_EQ(ScriptValue::fromJson(tooLarge).asEntityId(), NO_ENTITY_ID);
+    EXPECT_EQ(ScriptValue::fromJson({{"type", "entity"}, {"value", 7}}).asEntityId(), 7u);
+}
+
 // 3D_E-1294: a text over the limit was cut without saying where, or not at all.
 TEST(ScriptGraphLoad, WarnsWhichTextIsCut)
 {

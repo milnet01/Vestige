@@ -397,9 +397,12 @@ ScriptValue ScriptValue::fromJson(const nlohmann::json& j)
         return readFloats(4, f) ? ScriptValue(glm::quat(f[0], f[1], f[2], f[3]))
                                  : ScriptValue(glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
     case ScriptDataType::ENTITY:
-        return val.is_number_unsigned()
-                   ? ScriptValue::entityId(val.get<uint32_t>())
-                   : ScriptValue::entityId(0);
+    {
+        // A number that is no id names no entity: 0 would mean the script's own.
+        uint32_t id = 0;
+        const bool isBadNumber = val.is_number() && !JsonNumber::toInt(val, id);
+        return ScriptValue::entityId(isBadNumber ? NO_ENTITY_ID : id);
+    }
     case ScriptDataType::ANY:
         if (val.is_boolean()) return ScriptValue(val.get<bool>());
         if (val.is_number_integer())

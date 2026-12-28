@@ -5,6 +5,7 @@
 /// @brief ScriptGraph implementation — node/connection management and JSON I/O.
 #include "scripting/script_graph.h"
 #include "core/logger.h"
+#include "utils/json_number.h"
 #include "utils/json_size_cap.h"
 #include "utils/path_sandbox.h"
 #include "utils/atomic_write.h"
@@ -13,6 +14,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
+#include <limits>
 #include <unordered_set>
 #include <utility>
 
@@ -49,14 +52,43 @@ bool holdsTooLongText(const nlohmann::json& value)
            it->get_ref<const std::string&>().size() > ScriptGraph::MAX_STRING_BYTES;
 }
 
+/// @brief Whether each entry of the list @a listKey holds usable ids under
+/// @a idKeys. A missing id is left to validate(). The largest number is no id:
+/// the next new one would wrap round to 0.
+bool idsAreInRange(const nlohmann::json& graph, const char* listKey,
+                   std::initializer_list<const char*> idKeys)
+{
+    const auto list = graph.find(listKey);
+    if (list == graph.end())
+    {
+        return true;
+    }
+    for (const auto& entry : *list)
+    {
+        for (const char* key : idKeys)
+        {
+            uint32_t id = 0;
+            const auto it = entry.find(key);
+            if (it != entry.end() && it->is_number() &&
+                (!JsonNumber::toInt(*it, id) || id == std::numeric_limits<uint32_t>::max()))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 /// @brief Why a parsed .vscript must not be loaded, or an empty string. Checks
-/// the format version, and that nodes, connections and variables are lists
-/// within their caps: loading only some of the entries would lose the rest at
-/// the next save. Texts that are too long do not refuse the file; fromJson cuts
+/// the format version, that nodes, connections and variables are lists within
+/// their caps, and that ids are in range: loading only some of the entries, or
+/// a node under another id, would lose work at the next save. Texts that are too long do not refuse the file; fromJson cuts
 /// them with a warning.
 std::string refusalReason(const nlohmann::json& j)
 {
-    const int version = j.value("version", 1);
+    // Of the wrong size counts as newer; of the wrong type throws.
+    const int64_t version = JsonNumber::valueOr(
+        j, "version", j.contains("version") ? std::numeric_limits<int64_t>::max() : int64_t{1});
     if (version > ScriptGraph::CURRENT_VERSION)
     {
         return "format version " + std::to_string(version) +
@@ -85,6 +117,11 @@ std::string refusalReason(const nlohmann::json& j)
             return std::to_string(it->size()) + " " + key + ", more than the " +
                    std::to_string(cap) + " allowed";
         }
+    }
+    if (!idsAreInRange(j, "nodes", {"id"}) ||
+        !idsAreInRange(j, "connections", {"id", "srcNode", "tgtNode"}))
+    {
+        return "a node or connection id is out of range";
     }
     return {};
 }
@@ -338,10 +375,10 @@ nlohmann::json ScriptGraph::toJson() const
 ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
 {
     ScriptGraph graph;
-    graph.version = j.value("version", 1);
+    graph.version = JsonNumber::valueOr(j, "version", 1);
     graph.name = clampString(j.value("name", std::string{}), "The graph name");
-    graph.nextNodeId = j.value("nextNodeId", static_cast<uint32_t>(1));
-    graph.nextConnectionId = j.value("nextConnectionId", static_cast<uint32_t>(1));
+    graph.nextNodeId = JsonNumber::valueOr(j, "nextNodeId", uint32_t{1});
+    graph.nextConnectionId = JsonNumber::valueOr(j, "nextConnectionId", uint32_t{1});
 
     // Nodes — cap count to reject crafted graphs that would exhaust memory.
     if (j.contains("nodes") && j["nodes"].is_array())
@@ -360,11 +397,11 @@ ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
         {
             const auto& nj = nodesArr[i];
             ScriptNodeDef node;
-            node.id = nj.value("id", static_cast<uint32_t>(0));
+            node.id = JsonNumber::valueOr(nj, "id", uint32_t{0});
             node.typeName = clampString(nj.value("type", std::string{}),
                                         "Type name of node", node.id);
-            node.posX = nj.value("posX", 0.0f);
-            node.posY = nj.value("posY", 0.0f);
+            node.posX = JsonNumber::valueOr(nj, "posX", 0.0f);
+            node.posY = JsonNumber::valueOr(nj, "posY", 0.0f);
 
             if (nj.contains("properties") && nj["properties"].is_object())
             {
@@ -404,11 +441,11 @@ ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
         {
             const auto& cj = connsArr[i];
             ScriptConnection c;
-            c.id = cj.value("id", static_cast<uint32_t>(0));
-            c.sourceNode = cj.value("srcNode", static_cast<uint32_t>(0));
+            c.id = JsonNumber::valueOr(cj, "id", uint32_t{0});
+            c.sourceNode = JsonNumber::valueOr(cj, "srcNode", uint32_t{0});
             c.sourcePin = clampString(cj.value("srcPin", std::string{}),
                                       "Output pin name on node", c.sourceNode);
-            c.targetNode = cj.value("tgtNode", static_cast<uint32_t>(0));
+            c.targetNode = JsonNumber::valueOr(cj, "tgtNode", uint32_t{0});
             c.targetPin = clampString(cj.value("tgtPin", std::string{}),
                                       "Input pin name on node", c.targetNode);
             graph.connections.push_back(c);
