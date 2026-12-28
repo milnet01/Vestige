@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1806 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1807 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -28182,6 +28182,25 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   Kind: fix.
   Source: review-readability 2026-10-31 at 7b2a81d (3D_E-0874 lane-06, lane-09).
   Lanes: renderer.
+
+- 📋 [3D_E-1807] **Players choose their target resolution, and whether and how the picture is upscaled.**
+  User, 2026-12-28: "Let the user decide what resolution they [are] targetting, let the user decide if they [are] going to use upscaling", with machine-learning upscaling named as the direction research takes.
+  Today: a Render scale slider and Window mode only; no list of resolutions (DisplaySettings has windowWidth and windowHeight, set by hand), no choice of upscaler; the enlarging is one fixed filter plus sharpening.
+  Wanted, in the editor's Settings and the player's graphics page, by keyboard and at 2x text:
+  - Output resolution: the screen's own list, native as the first choice.
+  - Upscaling: Off, or a method out of those this graphics card can run. A method that cannot run is not offered, or says why.
+  - Upscaling quality: Quality, Balanced, Performance, Ultra performance, Custom (today's slider), and sharpness.
+  - The page shows the size really drawn, for example "draws 1920x1080, shows 3840x2160".
+  Design: one upscaler interface with several methods behind it, so a new one is added without touching the settings or the frame loop; the choice is saved by name, and an unknown name falls back with a message. Upscaling Off means the picture is drawn at the output size.
+  First method behind it: 3D_E-0659 (temporal). Needs 3D_E-1801 first (the per-frame shift reaches every pass). The older items 3D_E-S0562 and 3D_E-S0563 are further methods.
+  CPU / GPU placement: GPU (compute or full-screen passes); the choice itself on the CPU.
+  Needs a spec (settings format, several subsystems).
+  Done when: each choice survives a restart, changes the picture at once, falls back safely on a card that cannot run it, and the size shown is the size drawn.
+  **Layman:** In the settings you pick the resolution you want on your screen, and whether Vestige may draw smaller and enlarge the picture, with which method and at which quality.
+  Kind: feature.
+  Source: user-request-2026-12-28.
+  Priority: 2 — user request; nearly every current game offers it.
+  Lanes: renderer, ui, core.
 
 ## 0.5.0 — Interactivity
 
