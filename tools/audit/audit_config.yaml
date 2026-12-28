@@ -400,7 +400,7 @@ research:
     # 2026-04-14. Bump these in the same PR that bumps GIT_TAG.
     dependencies:
       - { name: "GLFW",           version: "3.4" }
-      - { name: "FreeType",       version: "2.14.3" }    # GIT_TAG VER-2-14-3
+      - { name: "FreeType",       version: "2.15.0" }    # GIT_TAG VER-2-15-0
       - { name: "OpenAL",         version: "1.25.2" }    # openal-soft
       - { name: "libebur128",     version: "1.2.6" }     # jiixyj/libebur128, AX9 loudness
       - { name: "nlohmann json",  version: "3.12.0" }

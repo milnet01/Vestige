@@ -102,7 +102,7 @@ Malformed shaders can crash drivers or hang the GPU.
 
 | Library | Version strategy | Source |
 |---------|------------------|--------|
-| GLFW, GLM, Google Test, Jolt, Recast, FreeType, ImGuizmo, imgui-node-editor, tinyexr, tinygltf | Tagged release (FetchContent) | GitHub |
+| GLFW, GLM, Google Test, Jolt, Recast, FreeType, ImGuizmo, imgui-node-editor, tinyexr, tinygltf, Dear ImGui, ImPlot | Tagged release (FetchContent) | GitHub |
 | nlohmann/json | Versioned release tarball (FetchContent URL) | GitHub |
 | OpenAL-Soft | Tagged release, built from source (FetchContent) | kcat/openal-soft |
 | imgui-filebrowser | Branch commit pin (FetchContent) — see THIRD_PARTY_NOTICES "Branch-commit pins" | GitHub |
