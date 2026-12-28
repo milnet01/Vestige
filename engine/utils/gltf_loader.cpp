@@ -2242,12 +2242,18 @@ struct GltfFile
     }
 };
 
-/// @brief Whether the arrays and objects of a JSON text nest deeper than the
-///        engine reads elsewhere. tinygltf walks them recursively, so a deep
-///        file would overflow the stack.
-static bool isNestedTooDeep(const GltfFile& file)
+/// @brief The arrays and objects of a JSON text: how deep they nest, which
+///        tinygltf walks recursively, and how many there are.
+struct JsonShape
 {
-    int depth = 0;
+    size_t depth = 0;
+    size_t lists = 0;
+};
+
+static JsonShape measureJson(const GltfFile& file)
+{
+    JsonShape shape;
+    size_t depth = 0;
     bool inString = false;
     for (size_t i = file.jsonOffset; i < file.jsonOffset + file.jsonSize; ++i)
     {
@@ -2269,14 +2275,41 @@ static bool isNestedTooDeep(const GltfFile& file)
         }
         else if (c == '{' || c == '[')
         {
-            if (++depth > JsonSizeCap::MAX_NESTING_DEPTH)
-            {
-                return true;
-            }
+            ++shape.lists;
+            shape.depth = std::max(shape.depth, ++depth);
         }
-        else if (c == '}' || c == ']')
+        else if ((c == '}' || c == ']') && depth > 0)
         {
             --depth;
+        }
+    }
+    return shape;
+}
+
+/// @brief Whether a model's nodes place more parts than GltfLoadLimits allows,
+///        or its meshes have more.
+static bool hasTooManyParts(const tinygltf::Model& gltfModel, const GltfLoadLimits& limits)
+{
+    size_t parts = 0;
+    for (const tinygltf::Mesh& mesh : gltfModel.meshes)
+    {
+        parts += mesh.primitives.size();
+    }
+    if (parts > limits.maxPlacedParts)
+    {
+        return true;
+    }
+    size_t placed = 0;
+    for (const tinygltf::Node& node : gltfModel.nodes)
+    {
+        ++placed;
+        if (node.mesh >= 0 && static_cast<size_t>(node.mesh) < gltfModel.meshes.size())
+        {
+            placed += gltfModel.meshes[static_cast<size_t>(node.mesh)].primitives.size();
+        }
+        if (placed > limits.maxPlacedParts)
+        {
+            return true;
         }
     }
     return false;
@@ -2503,7 +2536,15 @@ static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
     if (success)
     {
         file.findJson(binary);
-        if (isNestedTooDeep(file))
+        const JsonShape shape = measureJson(file);
+        if (shape.lists > limits.maxJsonLists)
+        {
+            Logger::error("glTF: more than " + std::to_string(limits.maxJsonLists)
+                + " lists and objects in the file, refusing it: "
+                + Logger::fileNameForLog(filePath));
+            return nullptr;
+        }
+        if (shape.depth > static_cast<size_t>(JsonSizeCap::MAX_NESTING_DEPTH))
         {
             Logger::error("glTF: JSON nested deeper than "
                 + std::to_string(JsonSizeCap::MAX_NESTING_DEPTH) + " levels: "
@@ -2570,6 +2611,14 @@ static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
                 + " — refusing to load (per glTF 2.0 §3.12)");
             return nullptr;
         }
+    }
+
+    if (hasTooManyParts(gltfModel, limits))
+    {
+        Logger::error("glTF: the model has or places more than "
+            + std::to_string(limits.maxPlacedParts) + " parts, refusing it: "
+            + Logger::fileNameForLog(filePath));
+        return nullptr;
     }
 
     auto model = std::make_unique<Model>();

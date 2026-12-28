@@ -26,6 +26,13 @@ struct GltfLoadLimits
     /// Vertices times morph targets, across all primitives. A mesh that would
     /// pass it loads without its morph targets.
     std::size_t maxTotalMorphDeltas = std::size_t{8} * 1024 * 1024;
+    /// Nodes, plus the primitives of each node's mesh: each becomes an object
+    /// in the scene. Many nodes may show one mesh, so the file's size does not
+    /// bound this. The largest of 292 models tried makes 8,139.
+    std::size_t maxPlacedParts = std::size_t{256} * 1024;
+    /// Lists and objects in the JSON text. Two bytes of text can stand for
+    /// hundreds in memory. The largest model tried has 73,436.
+    std::size_t maxJsonLists = std::size_t{2} * 1024 * 1024;
     /// Decoded image bytes, across all images. An image that would pass it
     /// gets the default texture.
     std::size_t maxTotalImageBytes = std::size_t{4} * 1024 * 1024 * 1024;

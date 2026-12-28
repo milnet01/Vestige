@@ -1320,4 +1320,52 @@ TEST_F(GltfBoundsChecksTest, OnlyOneBufferMayBeTheBinaryPart_1601)
     EXPECT_FALSE(load(binary + R"(, {"byteLength": 4, "uri": ""})"));
 }
 
+/// A model of @a nodes nodes that all show one mesh of @a parts empty primitives.
+static std::string gltfWithRepeatedMesh(std::size_t nodes, std::size_t parts)
+{
+    const auto repeat = [](const std::string& item, std::size_t count)
+    {
+        std::string list = item;
+        for (std::size_t i = 1; i < count; ++i)
+        {
+            list += "," + item;
+        }
+        return list;
+    };
+    return R"({"asset": {"version": "2.0"}, "meshes": [{"primitives": [)"
+        + repeat(R"({"attributes": {}})", parts) + R"(]}], "nodes": [)"
+        + repeat(R"({"mesh": 0})", nodes) + "]}";
+}
+
+TEST_F(GltfBoundsChecksTest, AModelThatPlacesTooManyPartsIsRefused_1601)
+{
+    const auto load = [this](std::size_t nodes, std::size_t parts, const GltfLoadLimits& limits)
+    {
+        writeGltf(gltfWithRepeatedMesh(nodes, parts));
+        ResourceManager rm;
+        return GltfLoader::load(m_gltfPath.string(), rm, limits) != nullptr;
+    };
+    GltfLoadLimits limits;
+    limits.maxPlacedParts = 12;
+    EXPECT_TRUE(load(3, 3, limits)) << "3 nodes, and 3 parts on each";
+    limits.maxPlacedParts = 11;
+    EXPECT_FALSE(load(3, 3, limits));
+    EXPECT_FALSE(load(1, 12, limits)) << "more parts than may be placed";
+    // A file of 30 kB that would place 1,000,000.
+    EXPECT_FALSE(load(1000, 1000, GltfLoadLimits{}));
+}
+
+TEST_F(GltfBoundsChecksTest, AFileOfTooManyListsIsRefusedBeforeItIsParsed_1601)
+{
+    writeGltf(gltfWithRepeatedMesh(3, 3));
+    ResourceManager rm;
+    GltfLoadLimits limits;
+    // The file, its asset, four lists or objects round the parts and the nodes,
+    // two for each part and one for each node.
+    limits.maxJsonLists = 15;
+    EXPECT_NE(GltfLoader::load(m_gltfPath.string(), rm, limits), nullptr);
+    limits.maxJsonLists = 14;
+    EXPECT_EQ(GltfLoader::load(m_gltfPath.string(), rm, limits), nullptr);
+}
+
 }  // namespace Vestige::GltfBoundsChecks::Test
