@@ -221,6 +221,9 @@ TEST(DrmFdinfo, ReadsTheCardMemoryOfEveryDriverThatRecordsIt)
     EXPECT_EQ(parseDrmFdinfo(xe)->engineCycles, 28258000u) << "busy cycles, not the clock";
 }
 
+// readCard is fed on Linux only, and Windows allows no ':' in a file name, so
+// a folder cannot be named after a card there (Wine allows it).
+#ifndef _WIN32
 namespace
 {
 
@@ -329,6 +332,7 @@ TEST(MemoryTrackerCard, AProbedCardNeverStandsInForTheOneThatDraws)
         EXPECT_FALSE(other.hasGpuUsed()) << silent;
     }
 }
+#endif
 
 #ifdef _WIN32
 // 3D_E-0820: on Windows the tracker had no reading at all. With a GL context
