@@ -132,10 +132,10 @@ repeat N-1 times:
     coord -= delta
     accum += L(coord) * illum * weight
     illum *= decay                       // exponential shaft falloff
-result = accum * exposure
+result = accum / (sum of the weights) * exposure
 ```
 
-`density` (shaft length, ≈0.9), `decay` (≈0.95), `weight` (per-tap, ≈0.5), `exposure` (≈0.3) and `N` (64) are **provisional look constants** inlined in the shader with a `TODO 11.10 / Formula Workbench` marker — purely aesthetic, no reference data to fit (CLAUDE.md Rule 6), exposed per-scene by the editor panel (11.10). The *GPU Gems 3* originals are the starting point.
+`density` (shaft length, ≈0.9), `decay` (≈0.95), `weight` (per-tap, ≈0.5), `exposure` (≈0.3, the share of the sky's colour a ray of open sky adds) and `N` (64) are **provisional look constants** inlined in the shader with a `TODO 11.10 / Formula Workbench` marker — purely aesthetic, no reference data to fit (CLAUDE.md Rule 6), exposed per-scene by the editor panel (11.10). The *GPU Gems 3* originals are the starting point.
 
 ### 5.2 Light buffer (folded into the gather — no pre-pass)
 

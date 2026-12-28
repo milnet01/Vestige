@@ -612,4 +612,37 @@ TEST_F(VolumetricFogGpuTest, GodRaysShadersCompileAndLink)
         << "god_rays_combine.frag.glsl failed to compile/link";
 }
 
+TEST_F(VolumetricFogGpuTest, ARayOfOpenSkyAddsOnlyAShareOfTheSkysColour_1641)
+{
+    std::string source = readShaderFile("god_rays.frag.glsl");
+    const std::string input = "in  vec2 v_texCoord;";
+    const size_t at = source.find(input);
+    ASSERT_NE(at, std::string::npos);
+    source.replace(at, input.size(), "uniform vec2 v_texCoord;");
+    ShaderProgram gather(source);
+    ASSERT_TRUE(gather.valid());
+
+    // One texel each: a sky of this colour, and depth 0, which is no geometry.
+    const float sky[4] = {2.0f, 4.0f, 8.0f, 1.0f};
+    const float farDepth = 0.0f;
+    GLuint textures[2] = {0, 0};
+    glCreateTextures(GL_TEXTURE_2D, 2, textures);
+    glTextureStorage2D(textures[0], 1, GL_RGBA32F, 1, 1);
+    glTextureSubImage2D(textures[0], 0, 0, 0, 1, 1, GL_RGBA, GL_FLOAT, sky);
+    glTextureStorage2D(textures[1], 1, GL_R32F, 1, 1);
+    glTextureSubImage2D(textures[1], 0, 0, 0, 1, 1, GL_RED, GL_FLOAT, &farDepth);
+    glBindTextureUnit(0, textures[0]);
+    glBindTextureUnit(1, textures[1]);
+
+    const glm::vec4 added = gather.run({{"u_sceneTexture", 0}, {"u_depthTexture", 1},
+                                        {"v_texCoord", glm::vec2(0.2f)},
+                                        {"u_sunUV", glm::vec2(0.7f)}, {"u_intensity", 1.0f}});
+    glDeleteTextures(2, textures);
+
+    // EXPOSURE in the shader.
+    EXPECT_NEAR(added.r, 0.3f * sky[0], 1.0e-3f);
+    EXPECT_NEAR(added.g, 0.3f * sky[1], 1.0e-3f);
+    EXPECT_NEAR(added.b, 0.3f * sky[2], 1.0e-3f);
+}
+
 } // namespace Vestige::Test

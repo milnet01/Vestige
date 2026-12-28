@@ -31,7 +31,9 @@ const int   NUM_SAMPLES = 64;
 const float DENSITY  = 0.9;   // shaft length (fraction of the pixel→sun span)
 const float DECAY    = 0.95;  // per-tap exponential falloff
 const float WEIGHT   = 0.5;   // per-tap contribution
-const float EXPOSURE = 0.3;   // overall shaft brightness
+const float EXPOSURE = 0.3;   // share of the sky's colour a ray of open sky adds
+// What main()'s taps add up to where every one is sky.
+const float WEIGHT_SUM = 1.0 + WEIGHT * (1.0 - pow(DECAY, float(NUM_SAMPLES - 1))) / (1.0 - DECAY);
 
 // Light buffer: scene radiance where the pixel is sky (reverse-Z depth ≈ 0,
 // matching contact_shadows.frag.glsl), else 0. Depth is point-sampled
@@ -70,5 +72,5 @@ void main()
         illum *= DECAY;
     }
 
-    FragColor = vec4(accum * (EXPOSURE * u_intensity), 1.0);
+    FragColor = vec4(accum * (EXPOSURE * u_intensity / WEIGHT_SUM), 1.0);
 }
