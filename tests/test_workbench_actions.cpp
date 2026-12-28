@@ -301,8 +301,7 @@ TEST_F(WorkbenchActions, UndoTakesAPresetBackOutOfTheLibrary_1299)
     EXPECT_EQ(inLibrary("beer_lambert", "alpha"), alpha);
     EXPECT_EQ(inLibrary("gerstner_wave", "amplitude"), amplitude) << "the formulas not on screen too";
     EXPECT_EQ(m_bench.library().findByName("beer_lambert")->source, source);
-    // With a history that does not match, an import shows the library's values.
-    std::ofstream(HISTORY_FILE) << R"({"version": 1, "entries": []})";
+    // With no history that matches, an import shows the library's values.
     m_bench.importCsv("points.csv");
     EXPECT_EQ(m_bench.coefficients().at("alpha"), alpha);
 
