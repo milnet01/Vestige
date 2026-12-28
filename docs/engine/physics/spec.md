@@ -165,7 +165,7 @@ class PhysicsWorld {
     vec3        getBodyPosition(JPH::BodyID) const;
     quat        getBodyRotation(JPH::BodyID) const;
     void        setBodyTransform(JPH::BodyID, const vec3&, const quat&);
-    void        applyForce       (JPH::BodyID, const vec3&);
+    void        applyForce       (JPH::BodyID, const vec3&);       // newtons, for one frame only
     void        applyImpulse     (JPH::BodyID, const vec3&);
     void        applyImpulseAtPoint(JPH::BodyID, const vec3& impulse, const vec3& worldPoint);
     JPH::EMotionType getBodyMotionType(JPH::BodyID) const;
@@ -234,7 +234,7 @@ class RigidBody : public Component {
     bool refreshBody(PhysicsWorld&);                      // make, or bring in step with edited settings
     void destroyBody();                                   // safe at any time
     void syncTransform();                                 // dynamic: phys→ent; kinematic, static: ent→phys
-    void addForce  (const vec3&);                         // Newtons
+    void addForce  (const vec3&);                         // Newtons, for one frame only; a kick is addImpulse
     void addImpulse(const vec3&);                         // N·s
     bool       hasBody() const;
     JPH::BodyID getBodyId() const;
@@ -358,6 +358,7 @@ class PhysicsDebugDraw {
 **Non-obvious contract details:**
 
 - **One thread; Jolt globals are shared.** Jolt's allocator, factory and type registry are process-wide. Each `PhysicsWorld` holds one use of them: the first sets them up and the last tears them down, so two worlds can exist at once. The engine creates one, inside `Engine`.
+- **A force lasts one frame.** `applyForce` pushes for the length of the frame the next `update` is for, so one asked for every frame is as strong at any frame rate, and a single one is weaker at a high rate: a kick is `applyImpulse`. A frame that runs no step keeps its push for the next that does, and so does a suspended world (`setSuspended`). Edit mode (`setPaused`) drops it. A force asked for while either holds does nothing.
 - **Fixed-step accumulator.** `PhysicsWorld::update(dt)` accumulates real time and steps Jolt at exactly `fixedTimestep` (default 1/60 s). The accumulator is clamped to `4 × fixedTimestep` to defeat the "spiral of death" — pause / breakpoint / hitch survives, longer freeze drops time. **Never** call `JPH::PhysicsSystem::Update` from feature code (CODING_STANDARDS §30).
 - **Body IDs use `IsInvalid()`, not `== 0`.** `BodyID(0)` is a valid live body; the sentinel is the default-constructed `JPH::BodyID()`. `RigidBody::hasBody()` and `ConstraintHandle::isValid()` honour this.
 - **Constraint storage is `std::map<uint32_t, PhysicsConstraint>`** (not `unordered_map`). Phase 10.9 Ph6 made this deterministic on purpose: hash-dependent iteration order would break replay (Phase 11A) and break-order tests. Per-slot `generation` lives on the handle, not a global counter; indices are not reused.
@@ -380,7 +381,7 @@ class PhysicsDebugDraw {
 3. `FirstPersonController::update(dt, …)` reads input → computes desired XZ velocity. If physics character controller is enabled (`m_usePhysicsController`), the FPC runs `processLookOnly(dt)` (camera/yaw/pitch only) and the desired velocity is fed to `PhysicsCharacterController::update(dt, desiredVel)` instead.
 4. `PhysicsWorld::update(dt, onFixedStep)` →
    1. accumulator += dt; clamp to `4 × fixedTimestep`.
-   2. while accumulator ≥ fixedTimestep: apply the frame's `applyForce` forces; `m_physicsSystem->Update(fixedTimestep, collisionSteps, tempAlloc, jobSystem)`; `onFixedStep(fixedTimestep)`; accumulator -= fixedTimestep.
+   2. while accumulator ≥ fixedTimestep: push with what `applyForce` asked for; `m_physicsSystem->Update(fixedTimestep, collisionSteps, tempAlloc, jobSystem)`; `onFixedStep(fixedTimestep)`; accumulator -= fixedTimestep.
 5. The engine's `onFixedStep` updates the character controller and calls `PhysicsWorld::checkBreakableConstraints(fixedTimestep)`, which walks `m_constraints` in sorted index order and disables any constraint whose force exceeds its threshold.
 6. For every entity with a `RigidBody` component: `syncTransform()` — `DYNAMIC` writes `Transform` from Jolt; `KINEMATIC` writes Jolt from `Transform`; `STATIC` moves the body when the entity's world matrix changed.
 7. `SystemRegistry::updateAll(dt)` walks domain systems in `UpdatePhase` order. Cloth components run inside their owning system's update.

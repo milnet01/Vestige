@@ -17,7 +17,10 @@
 #include "core/system_events.h"
 #include "core/logger.h"
 #include "physics/collision_event.h"  // CollisionEvent (S8 wires OnCollisionEnter/Exit) — Jolt-free
+#include "scene/collider_2d_component.h"
+#include "scene/entity.h"
 #include "scene/scene.h"
+#include "scene/scene_manager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -453,6 +456,29 @@ void ScriptingSystem::registerInstance(ScriptInstance& instance, Blackboard* ent
     instance.setActive(true);
     instance.setRegisteredWith(this);
     m_activeInstances.push_back(&instance);
+    warnIfOnlyListensForHitsOnASensor(instance);
+}
+
+void ScriptingSystem::warnIfOnlyListensForHitsOnASensor(const ScriptInstance& instance)
+{
+    const auto has = [&instance](const char* typeName)
+    { return !instance.nodesByType(typeName).empty(); };
+    if ((!has("OnCollisionEnter") && !has("OnCollisionExit"))
+        || has("OnTriggerEnter") || has("OnTriggerExit"))
+    {
+        return;
+    }
+    Scene* scene = m_engine->getSceneManager().getActiveScene();
+    const Entity* owner = scene ? scene->findEntityById(instance.entityId()) : nullptr;
+    const auto* collider = owner ? owner->getComponent<Collider2DComponent>() : nullptr;
+    if (!collider || !collider->isSensor
+        || !m_graphsWarnedOnSensors.insert(instance.graph().name).second)
+    {
+        return;
+    }
+    Logger::warning("[ScriptingSystem] graph '" + instance.graph().name + "' on '"
+                    + owner->getName() + "': its collider is a sensor, which nothing hits, so "
+                    "its On Collision nodes never fire. Use On Trigger Enter and On Trigger Exit");
 }
 
 void ScriptingSystem::unregisterInstance(ScriptInstance& instance)

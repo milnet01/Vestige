@@ -16,9 +16,11 @@
 #include "scripting/latent_nodes.h"
 #include "scripting/script_component.h"
 #include "core/engine.h"
+#include "core/logger.h"
 #include "core/event.h"
 #include "core/system_events.h"
 #include "physics/collision_event.h"
+#include "scene/collider_2d_component.h"
 #include "scene/entity.h"
 #include "scene/light_component.h"
 #include "scene/scene.h"
@@ -661,6 +663,49 @@ void pressKey(Engine& engine, uint32_t /*owner*/)
 }
 
 }  // namespace
+
+// 3D_E-1546: a graph that heard a sensor through its collision nodes hears
+// nothing now, so say so, once.
+TEST(ScriptingSystemBridge, AGraphWithOnlyCollisionNodesOnASensorIsWarnedOfOnce_1546)
+{
+    const auto warnings = [](bool isSensor, bool hasTriggerNode)
+    {
+        Engine engine;
+        engine.getSceneManager().createScene("s");
+        engine.getSceneManager().setActiveScene("s");
+        ScriptingSystem sys;
+        EXPECT_TRUE(sys.initialize(engine));
+        ScriptGraph graph;
+        graph.name = "Doorbell";
+        graph.addNode("OnCollisionEnter");
+        graph.addNode("OnCollisionExit");
+        if (hasTriggerNode)
+        {
+            graph.addNode("OnTriggerExit");
+        }
+        Logger::clearEntries();
+        ScriptInstance instances[2];
+        for (ScriptInstance& instance : instances)
+        {
+            Entity* owner = engine.getSceneManager().getActiveScene()->createEntity("Door");
+            owner->addComponent<Collider2DComponent>()->isSensor = isSensor;
+            instance.initialize(graph, owner->getId());
+            sys.registerInstance(instance);
+        }
+        int count = 0;
+        for (const LogEntry& entry : Logger::getEntries())
+        {
+            count += entry.level == LogLevel::Warning
+                && entry.message.find("'Doorbell'") != std::string::npos
+                && entry.message.find("On Trigger Enter") != std::string::npos;
+        }
+        sys.shutdown();
+        return count;
+    };
+    EXPECT_EQ(warnings(/*isSensor*/ true, /*hasTriggerNode*/ false), 1);
+    EXPECT_EQ(warnings(true, true), 0);
+    EXPECT_EQ(warnings(false, false), 0);
+}
 
 TEST(ScriptingSystemBridge, DestroyingAnEntityThatWasNotFoundLeavesTheOwner)
 {

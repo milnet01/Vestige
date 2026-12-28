@@ -224,12 +224,14 @@ public:
     /// @brief Gives a body its grip and bounce. Wakes nobody.
     void setBodySurface(JPH::BodyID bodyId, float friction, float restitution);
 
-    /// @brief Pushes a dynamic body with @p force (newtons) for one frame: call
-    ///        it every frame for a steady push, which is then as strong at any
-    ///        frame rate. Every step of the next update() that runs one applies
-    ///        it. Forces of one frame add up; a frame that ran no step leaves
-    ///        its force only to a body that gets no new one. A paused world
-    ///        and destroyBody() drop it.
+    /// @brief Pushes a dynamic body with @p force (newtons) for one frame, the
+    ///        one the next update() is for: call it every frame for a steady
+    ///        push, which is then as strong at any frame rate. For a single
+    ///        kick use applyImpulse(), which does not depend on the length of
+    ///        a frame. Forces add up, and those of frames that run no step wait
+    ///        for the next that does, also while the world is suspended. Edit
+    ///        mode and destroyBody() drop them. A force asked for in a paused
+    ///        world does nothing, as no time passes there.
     void applyForce(JPH::BodyID bodyId, const glm::vec3& force);
 
     /// @brief Applies an impulse to a dynamic body.
@@ -419,6 +421,10 @@ private:
     EventBus* m_eventBus = nullptr;
     JPH::BodyID m_standInGround;  ///< See setStandInGround().
 
+    /// @brief True when two bodies overlap now, asleep or not. False when
+    ///        either is gone.
+    bool areTouching(JPH::BodyID bodyId1, JPH::BodyID bodyId2) const;
+
     /// @brief Drains the contact listener's queue and publishes one
     ///        CollisionEvent per pending contact on m_eventBus. Always drains
     ///        (even with no bus) to bound the queue.
@@ -441,18 +447,20 @@ private:
     /// @brief True when a body stands at this pose, but for float round-off.
     bool isBodyAt(JPH::BodyID bodyId, const glm::vec3& position, const glm::quat& rotation) const;
 
-    /// What applyForce() asked for in one frame.
-    struct FrameForce
+    /// A push on one body, by a force or over a time.
+    struct BodyPush
     {
         JPH::BodyID body;
-        glm::vec3 force;
-        uint64_t frame;  ///< The m_frame it was asked for in.
+        glm::vec3 amount = glm::vec3(0.0f);
     };
-    /// Forces no step has applied yet, by body index and sequence number (a
-    /// map, so they apply in a fixed order).
-    std::map<uint32_t, FrameForce> m_frameForces;
-    std::map<uint32_t, FrameForce> m_stepForces;  ///< Those this update() applies; empty between.
-    uint64_t m_frame = 0;  ///< Counts update() calls that were not paused.
+    /// Pushes by body index and sequence number (a map, so they apply in a
+    /// fixed order).
+    using BodyPushes = std::map<uint32_t, BodyPush>;
+    BodyPushes m_frameForces;  ///< applyForce() since the last update(), newtons.
+    BodyPushes m_heldPushes;   ///< Force times frame time no step applied yet, newton seconds.
+
+    /// @brief Turns this frame's forces into pushes over @p frameTime seconds.
+    void holdFrameForces(float frameTime);
 
     /// JPH::EPhysicsUpdateError kinds already logged, as its bits.
     uint32_t m_loggedUpdateErrors = 0;

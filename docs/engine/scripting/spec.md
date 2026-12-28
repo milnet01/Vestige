@@ -265,7 +265,7 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 - `Blackboard` insertions are **capped at 1024 keys per scope** — once full, new keys are rejected; updates to existing keys still succeed.
 - `ScriptCustomEvent` carries one `ScriptValue` payload — multi-payload events compose by passing a struct via the variant's `std::string` slot encoded as JSON, or by extending `ScriptCustomEvent` (the Phase 9E design accepted the single-payload limitation).
 
-**Stability:** the facade above is semver-frozen for `v0.9.x`. One known evolution point: `Saved`-scope blackboard persistence is not yet wired through `engine/core/settings.h` (Open Q1), which is additive when it lands. `OnCollisionEnter` / `OnCollisionExit` hear the `CollisionEvent`s of solid contacts and `OnTriggerEnter` / `OnTriggerExit` those of a sensor. `OnCollisionEnter`'s `normal` points from the owning entity to the other.
+**Stability:** the facade above is semver-frozen for `v0.9.x`. One known evolution point: `Saved`-scope blackboard persistence is not yet wired through `engine/core/settings.h` (Open Q1), which is additive when it lands. `OnCollisionEnter` / `OnCollisionExit` hear the `CollisionEvent`s of solid contacts and `OnTriggerEnter` / `OnTriggerExit` those of a sensor. `OnCollisionEnter`'s `normal` points from the owning entity to the other. A graph with collision nodes and no trigger nodes on a sensor hears nothing; `registerInstance` warns of it, once per graph name. `ApplyForce` pushes for one frame only, so use it every frame for a steady push; a single kick is `ApplyImpulse`.
 
 ## 5. Data Flow
 

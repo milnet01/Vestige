@@ -850,6 +850,114 @@ TEST(Physics2DEvents, SensorReportsEnterAndExitAsATriggerWithNoForce)
     EXPECT_TRUE(events[1].isTrigger);
 }
 
+namespace
+{
+
+/// A sensor zone with a solid floor inside it, and what the zone was told.
+struct ZoneFixture : PhysicsFixture
+{
+    EventBus bus;
+    int enters = 0;
+    int exits = 0;
+    std::unique_ptr<Entity> floor = makeStaticFloor({0.0f, 0.0f}, {10.0f, 0.5f});
+    std::unique_ptr<Entity> zone = makeStaticFloor({0.0f, 1.0f}, {10.0f, 1.0f});
+    std::unique_ptr<Entity> box = makeDynamic({0.0f, 1.2f});
+
+    ZoneFixture()
+    {
+        world.setEventBus(bus);
+        bus.subscribe<CollisionEvent>([this](const CollisionEvent& e)
+        {
+            if (e.isTrigger)
+            {
+                ++(e.isEnter ? enters : exits);
+            }
+        });
+        zone->getComponent<Collider2DComponent>()->isSensor = true;
+        system.ensureBody(*floor);
+        system.ensureBody(*zone);
+        system.ensureBody(*box);
+    }
+
+    /// Lets the box fall asleep on the floor, inside the zone.
+    void letItSleep()
+    {
+        step(1.0f / 60.0f, 240);
+        EXPECT_FALSE(world.getBodyInterface().IsActive(system.ensureBody(*box)));
+    }
+};
+
+} // namespace
+
+// 3D_E-1546: Jolt drops a sensor's contact with a body that falls asleep, which
+// was told as an Exit, and a second Enter when it woke.
+TEST(Physics2DEvents, ABoxAsleepInAZoneHasNotLeftIt_1546)
+{
+    ZoneFixture fx;
+    fx.letItSleep();
+    EXPECT_EQ(fx.enters, 1);
+    EXPECT_EQ(fx.exits, 0) << "asleep";
+
+    fx.system.applyImpulse(*fx.box, {0.5f, 0.0f});
+    fx.step(1.0f / 60.0f, 10);
+    EXPECT_EQ(fx.enters, 1) << "awake again";
+    EXPECT_EQ(fx.exits, 0);
+
+    fx.letItSleep();
+    fx.system.applyImpulse(*fx.box, {0.0f, 12.0f});
+    fx.step(1.0f / 60.0f, 40);
+    EXPECT_EQ(fx.enters, 1);
+    EXPECT_EQ(fx.exits, 1) << "thrown out";
+}
+
+TEST(Physics2DEvents, WhatEndsAVisitWhileTheBoxSleepsGivesOneExit_1546)
+{
+    for (const char* const end : {"box destroyed", "zone destroyed", "zone moved away"})
+    {
+        SCOPED_TRACE(end);
+        ZoneFixture fx;
+        fx.letItSleep();
+        const std::string how = end;
+        if (how == "zone moved away")
+        {
+            fx.system.setTransform(*fx.zone, {0.0f, 20.0f}, 0.0f);
+        }
+        else
+        {
+            fx.system.removeBody(how == "box destroyed" ? *fx.box : *fx.zone);
+        }
+        fx.step(1.0f / 60.0f, 60);
+        EXPECT_EQ(fx.enters, 1);
+        EXPECT_EQ(fx.exits, 1);
+    }
+}
+
+// 3D_E-1546: each segment of the chain that a box touched told its own Enter and
+// Exit.
+TEST(Physics2DEvents, AnEdgeChainIsOneZone_1546)
+{
+    PhysicsFixture fx;
+    EventBus bus;
+    fx.world.setEventBus(bus);
+    std::vector<CollisionEvent> events;
+    bus.subscribe<CollisionEvent>([&](const CollisionEvent& e) { events.push_back(e); });
+
+    auto chain = makeStaticFloor({0.0f, 0.0f}, {1.0f, 1.0f});
+    auto* cc = chain->getComponent<Collider2DComponent>();
+    cc->shape = ColliderShape2D::EdgeChain;
+    cc->vertices = {{2.0f, 0.4f}, {0.3f, 0.0f}, {-0.3f, 0.0f}, {-2.0f, 0.4f}};
+    cc->isSensor = true;
+    auto box = makeDynamic({0.0f, 2.0f});
+    ASSERT_FALSE(fx.system.ensureBody(*chain).IsInvalid());
+    fx.system.ensureBody(*box);
+    fx.step(1.0f / 60.0f, 180);  // falls through the chain
+
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_TRUE(events[0].isEnter);
+    EXPECT_FALSE(events[1].isEnter);
+    EXPECT_TRUE(events[1].isTrigger);
+}
+
 TEST(PhysicsWorldCreateBody, KeepsTheAllowedDegreesOfFreedom)
 {
     PhysicsFixture fx;

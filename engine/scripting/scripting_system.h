@@ -11,6 +11,7 @@
 #include "scripting/node_type_registry.h"
 #include "scripting/script_instance.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -138,6 +139,11 @@ private:
     /// EventBus. Handled by eventTypeName string dispatch.
     void subscribeEventNodes(ScriptInstance& instance);
 
+    /// @brief Warns, once per graph, when the script has collision nodes and no
+    ///        trigger nodes on an entity whose collider is a sensor: a sensor
+    ///        hits nothing, so none of them ever fires.
+    void warnIfOnlyListensForHitsOnASensor(const ScriptInstance& instance);
+
     /// @brief Unsubscribes and deactivates every registered instance, then
     ///        forgets them. Shared by shutdown() and onSceneUnload().
     void deactivateAllInstances();
@@ -176,6 +182,7 @@ private:
     bool m_unloadingScene = false;  ///< True inside fireOnDestroyForScene().
     SubscriptionId m_entityDestroyedSubscription = 0;
     ExecutionBudget* m_chainBudget = nullptr;  ///< Of the running chain; null when none runs.
+    std::set<std::string> m_graphsWarnedOnSensors;  ///< By graph name.
 
     Blackboard m_sceneBlackboard;
     Blackboard m_appBlackboard;

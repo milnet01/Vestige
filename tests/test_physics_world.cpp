@@ -664,6 +664,13 @@ TEST(PhysicsWorld, TooManyContactsAreLoggedOncePerKind_1498)
     EXPECT_LE(countLogged(LogLevel::Error, "contacts solved (maxContactConstraints)"), 1u);
     EXPECT_LE(countLogged(LogLevel::Error, "contacts kept (maxContactConstraints)"), 1u);
 
+    // Room for the pairs, but not for where they touch.
+    PhysicsWorldConfig fewKept;
+    fewKept.maxBodyPairs = 8;
+    fewKept.maxContactConstraints = 4;
+    logsOf(fewKept);
+    EXPECT_EQ(countLogged(LogLevel::Error, "contacts kept (maxContactConstraints)"), 1u);
+
     PhysicsWorldConfig fewContacts;
     fewContacts.maxContactConstraints = 4;
     logsOf(fewContacts);
@@ -726,17 +733,67 @@ TEST(PhysicsWorld, ForcesOfOneFrameAddUpAndEndWithIt_1499)
     const float step = pushed.world.getFixedTimestep();
     pushed.world.applyForce(pushed.ball, glm::vec3(60.0f, 0.0f, 0.0f));
     pushed.world.applyForce(pushed.ball, glm::vec3(60.0f, 0.0f, 0.0f));
-    pushed.world.update(0.25f * step);  // No step: the push waits.
+    pushed.world.update(0.5f * step);  // No step: the push waits.
     EXPECT_EQ(pushed.speed(), 0.0f);
     pushed.world.update(step);
-    EXPECT_NEAR(pushed.speed(), 2.0f, 0.01f);
+    EXPECT_NEAR(pushed.speed(), 1.0f, 0.01f) << "120 N for half a step";
     pushed.world.update(step);
-    EXPECT_NEAR(pushed.speed(), 2.0f, 0.01f) << "nobody pushes any more";
+    EXPECT_NEAR(pushed.speed(), 1.0f, 0.01f) << "nobody pushes any more";
 
     pushed.world.applyForce(pushed.ball, glm::vec3(60.0f, 0.0f, 0.0f));
     pushed.world.setPaused(true);
     pushed.world.update(step);
     pushed.world.setPaused(false);
     pushed.world.update(step);
-    EXPECT_NEAR(pushed.speed(), 2.0f, 0.01f) << "a push from before a pause";
+    EXPECT_NEAR(pushed.speed(), 1.0f, 0.01f) << "a push from before Edit mode";
+}
+
+// 3D_E-1499: a frame that ran two steps gave a push of one frame twice over.
+TEST(PhysicsWorld, APushOfOneFrameLastsThatFrame_1499)
+{
+    for (const float frameTime : {1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 120.0f, 1.0f / 240.0f})
+    {
+        PushedBall pushed;
+        pushed.world.applyForce(pushed.ball, glm::vec3(600.0f, 0.0f, 0.0f));
+        for (int i = 0; i < 5; ++i)
+        {
+            pushed.world.update(frameTime);
+        }
+        EXPECT_NEAR(pushed.speed(), 600.0f * frameTime, 0.02f * 600.0f * frameTime)
+            << 1.0f / frameTime << " FPS";
+    }
+}
+
+// 3D_E-1499: above 60 FPS a force that waited for a step was replaced by the
+// next frame's, however weak that was.
+TEST(PhysicsWorld, AWeakPushDoesNotReplaceAStrongOne_1499)
+{
+    PushedBall pushed;
+    const float frameTime = 0.25f * pushed.world.getFixedTimestep();
+    pushed.world.applyForce(pushed.ball, glm::vec3(600.0f, 0.0f, 0.0f));
+    for (int i = 0; i < 5; ++i)
+    {
+        pushed.world.update(frameTime);
+        pushed.world.applyForce(pushed.ball, glm::vec3(0.1f, 0.0f, 0.0f));
+    }
+    EXPECT_NEAR(pushed.speed(), 600.0f * frameTime, 0.05f);
+}
+
+TEST(PhysicsWorld, APushWaitsWhileTheGameIsPaused_1499)
+{
+    PushedBall pushed;
+    const float step = pushed.world.getFixedTimestep();
+    pushed.world.applyForce(pushed.ball, glm::vec3(60.0f, 0.0f, 0.0f));
+    pushed.world.update(0.5f * step);  // Half of it waits for a step,
+    pushed.world.applyForce(pushed.ball, glm::vec3(60.0f, 0.0f, 0.0f));  // all of this one.
+    pushed.world.setSuspended(true);
+    for (int i = 0; i < 10; ++i)
+    {
+        pushed.world.update(step);
+        pushed.world.applyForce(pushed.ball, glm::vec3(60.0f, 0.0f, 0.0f));  // No time passes.
+    }
+    pushed.world.setSuspended(false);
+    EXPECT_EQ(pushed.speed(), 0.0f);
+    pushed.world.update(step);
+    EXPECT_NEAR(pushed.speed(), 1.5f, 0.02f);
 }

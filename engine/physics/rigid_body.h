@@ -128,7 +128,8 @@ public:
     void syncTransform(float deltaTime = 0.0f);
 
     /// @brief Pushes the body's center with this force (in newtons) for one
-    ///        frame (see PhysicsWorld::applyForce).
+    ///        frame (see PhysicsWorld::applyForce). addImpulse() is for a
+    ///        single kick.
     void addForce(const glm::vec3& force);
 
     /// @brief Applies an impulse (instantaneous velocity change).

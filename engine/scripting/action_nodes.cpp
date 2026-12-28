@@ -450,7 +450,8 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
         "ApplyForce",
         "Apply Force",
         "Physics",
-        "Applies a continuous force (Newtons) to an entity's rigid body",
+        "Pushes an entity's rigid body with a force (newtons) for one frame only, so "
+        "use it every frame for a steady push. For a single kick use Apply Impulse",
         {
             {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
             {PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},

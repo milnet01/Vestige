@@ -17,6 +17,8 @@
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionDispatch.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -244,6 +246,7 @@ void PhysicsWorld::shutdown()
     m_constraints.clear();
     m_kinematicTargets.clear();
     m_frameForces.clear();
+    m_heldPushes.clear();
 
     // Remove and destroy all bodies
     JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
@@ -282,10 +285,15 @@ void PhysicsWorld::update(float deltaTime)
 void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onFixedStep)
 {
     // Paused (Edit mode, 3D_E-1367): no step, no substep callback, and no
-    // time banked for later.
+    // time banked for later. A game's own stop keeps the pushes for when play
+    // goes on.
     if (!m_initialized || isPaused())
     {
-        m_frameForces.clear();
+        if (m_paused)
+        {
+            m_frameForces.clear();
+            m_heldPushes.clear();
+        }
         return;
     }
     // A NaN would poison the banked time for good, and a negative frame time
@@ -295,6 +303,7 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
         return;
     }
 
+    const float bankedBefore = m_accumulator;
     m_accumulator += deltaTime;
 
     // Clamp accumulator to prevent spiral of death (max 4 steps per frame)
@@ -303,6 +312,8 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
     {
         m_accumulator = maxAccum;
     }
+    // Only for time the world lives through, so not for what was clamped off.
+    holdFrameForces(m_accumulator - bankedBefore);
 
     // Count this frame's steps first, so a kinematic body is moved to its
     // target over all of them and arrives as they end. A frame with no step
@@ -312,25 +323,20 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
     {
         ++steps;
     }
+    const float stepsTime = static_cast<float>(steps) * m_fixedTimestep;
     if (steps > 0)
     {
-        applyKinematicTargets(static_cast<float>(steps) * m_fixedTimestep);
+        applyKinematicTargets(stepsTime);
     }
-    // Taken out first, so a force that onFixedStep asks for waits its turn.
-    if (steps > 0)
-    {
-        m_stepForces.swap(m_frameForces);
-    }
-    ++m_frame;
 
     for (int step = 0; step < steps; ++step)
     {
         m_contactListener->setGravityStep(m_physicsSystem->GetGravity() * m_fixedTimestep
                                           / static_cast<float>(m_collisionSteps));
         // Jolt forgets a force after each step.
-        for (const auto& [key, force] : m_stepForces)
+        for (const auto& [key, push] : m_heldPushes)
         {
-            m_physicsSystem->GetBodyInterface().AddForce(force.body, toJolt(force.force));
+            m_physicsSystem->GetBodyInterface().AddForce(push.body, toJolt(push.amount / stepsTime));
         }
         logUpdateErrors(static_cast<uint32_t>(
             m_physicsSystem->Update(m_fixedTimestep, m_collisionSteps,
@@ -345,7 +351,10 @@ void PhysicsWorld::update(float deltaTime, const std::function<void(float)>& onF
         }
         m_accumulator -= m_fixedTimestep;
     }
-    m_stepForces.clear();
+    if (steps > 0)
+    {
+        m_heldPushes.clear();
+    }
 
     // Publish all contacts accumulated across this frame's substeps.
     drainContactEvents();
@@ -381,6 +390,28 @@ void PhysicsWorld::logUpdateErrors(uint32_t errors)
     }
 }
 
+bool PhysicsWorld::areTouching(JPH::BodyID bodyId1, JPH::BodyID bodyId2) const
+{
+    const JPH::BodyID ids[] = {bodyId1, bodyId2};
+    const JPH::BodyLockMultiRead lock(m_physicsSystem->GetBodyLockInterface(), ids, 2);
+    const JPH::Body* body1 = lock.GetBody(0);
+    const JPH::Body* body2 = lock.GetBody(1);
+    if (!body1 || !body2)
+    {
+        return false;
+    }
+    // Relative to body 1, as Jolt's own step does it.
+    const JPH::RVec3 origin = body1->GetCenterOfMassPosition();
+    const JPH::Vec3 unscaled = JPH::Vec3::sReplicate(1.0f);
+    JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> touch;
+    JPH::CollisionDispatch::sCollideShapeVsShape(
+        body1->GetShape(), body2->GetShape(), unscaled, unscaled,
+        JPH::Mat44::sRotation(body1->GetRotation()),
+        body2->GetCenterOfMassTransform().PostTranslated(-origin).ToMat44(),
+        JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(), JPH::CollideShapeSettings(), touch);
+    return touch.HadHit();
+}
+
 void PhysicsWorld::drainContactEvents()
 {
     if (!m_contactListener)
@@ -398,7 +429,9 @@ void PhysicsWorld::drainContactEvents()
             }
             const JPH::uint64 owner = getBodyInterface().GetUserData(hit->body);
             return ContactEventListener::Ground{hit->body, unpackEntity(owner), unpackMaterial(owner)};
-        });
+        },
+        [this](JPH::BodyID body) { return getBodyInterface().IsAdded(body); },
+        [this](JPH::BodyID body1, JPH::BodyID body2) { return areTouching(body1, body2); });
     if (!m_eventBus)
     {
         return;
@@ -503,6 +536,7 @@ void PhysicsWorld::destroyBody(JPH::BodyID bodyId)
     removeConstraintsForBody(bodyId);
     m_kinematicTargets.erase(bodyId.GetIndexAndSequenceNumber());
     m_frameForces.erase(bodyId.GetIndexAndSequenceNumber());
+    m_heldPushes.erase(bodyId.GetIndexAndSequenceNumber());
     wakeBodiesNear(bodyId);
 
     JPH::BodyInterface& bodyInterface = m_physicsSystem->GetBodyInterface();
@@ -695,20 +729,24 @@ void PhysicsWorld::setBodySurface(JPH::BodyID bodyId, float friction, float rest
 
 void PhysicsWorld::applyForce(JPH::BodyID bodyId, const glm::vec3& force)
 {
-    if (!m_initialized || bodyId.IsInvalid())
+    if (!m_initialized || isPaused() || bodyId.IsInvalid())
     {
         return;
     }
-    const auto [entry, isNew] = m_frameForces.try_emplace(
-        bodyId.GetIndexAndSequenceNumber(), FrameForce{bodyId, force, m_frame});
-    if (isNew)
+    BodyPush& asked = m_frameForces[bodyId.GetIndexAndSequenceNumber()];
+    asked.body = bodyId;
+    asked.amount += force;
+}
+
+void PhysicsWorld::holdFrameForces(float frameTime)
+{
+    for (const auto& [key, force] : m_frameForces)
     {
-        return;
+        BodyPush& held = m_heldPushes[key];
+        held.body = force.body;
+        held.amount += force.amount * frameTime;
     }
-    FrameForce& held = entry->second;
-    // One left over from a frame that ran no step makes way for this frame's.
-    held.force = held.frame == m_frame ? held.force + force : force;
-    held.frame = m_frame;
+    m_frameForces.clear();
 }
 
 void PhysicsWorld::applyImpulse(JPH::BodyID bodyId, const glm::vec3& impulse)

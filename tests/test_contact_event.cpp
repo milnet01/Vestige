@@ -272,6 +272,36 @@ TEST(ContactEvent, NoEventBusDoesNotCrash)
     world.shutdown();
 }
 
+// 3D_E-1546: a ragdoll is one entity with a body per limb.
+TEST(ContactEvent, AnObjectOfManyBodiesVisitsASensorOnce_1546)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    EventBus bus;
+    world.setEventBus(bus);
+    std::vector<CollisionEvent> events;
+    bus.subscribe<CollisionEvent>([&events](const CollisionEvent& e) { events.push_back(e); });
+
+    const JPH::Ref<JPH::BoxShape> shape = new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f));
+    JPH::BodyCreationSettings zone(shape, JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+                                   JPH::EMotionType::Static, ObjectLayers::STATIC);
+    zone.mIsSensor = true;
+    world.setBodyTags(world.createBody(zone), 1, SurfaceMaterial::Default);
+    // One above the other, a little apart, so they enter and leave in turn.
+    for (const float height : {2.0f, 3.2f})
+    {
+        world.setBodyTags(world.createDynamicBody(shape, glm::vec3(0.0f, height, 0.0f)), 2,
+                          SurfaceMaterial::Default);
+    }
+    step(world, 120);
+
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_TRUE(events[0].isEnter);
+    EXPECT_FALSE(events[1].isEnter);
+    EXPECT_EQ(std::max(events[1].entityA, events[1].entityB), 2u);
+    world.shutdown();
+}
+
 // --- 3D_E-1791: the stand-in ground gives way to a floor at its height -------
 
 namespace

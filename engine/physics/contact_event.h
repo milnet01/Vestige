@@ -27,6 +27,8 @@
 /// cares about the moment of contact, not its continuation, and a resting pair
 /// must stay silent. Jolt guarantees a matching OnContactRemoved for every
 /// OnContactAdded, so Enter/Exit stay balanced for the scripting nodes (S8).
+/// A sensor is told as one Enter and one Exit per pair of objects, however many
+/// parts of them touch, and an object asleep inside it has not left it.
 /// The Enter event carries `approachSpeed`; the *audio* subscriber (S7) applies
 /// the min-speed threshold + Default-material suppression, so a feather-touch
 /// still raises a scripting enter but plays no sound. Keeping the threshold out
@@ -46,9 +48,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Vestige
@@ -92,17 +96,36 @@ public:
     ///        or bounce off: only the first of the two has the speed of the
     ///        hit. So what meets both gives one Enter, with the greater speed,
     ///        and one Exit.
-    template <typename RealGroundAt>
-    const std::vector<QueuedContact>& takeDrained(RealGroundAt&& realGroundAt)
+    /// @param exists Whether a JPH::BodyID is still in the world.
+    /// @param areTouching Whether two JPH::BodyIDs overlap now; false when one
+    ///        is gone.
+    template <typename RealGroundAt, typename Exists, typename AreTouching>
+    const std::vector<QueuedContact>& takeDrained(RealGroundAt&& realGroundAt, Exists&& exists,
+                                                  AreTouching&& areTouching)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_drained.clear();
         m_drained.swap(m_pending);
         m_told.clear();
         ++m_drains;
+        // First, so an object made anew under its old id leaves before it enters.
+        endOverlaps([&](const Overlap& overlap)
+                    { return exists(overlap.body1) && exists(overlap.body2); });
         for (QueuedContact& contact : m_drained)
         {
             const bool isEnter = contact.phase == PendingContact::Phase::Enter;
+            if (contact.isTrigger)
+            {
+                if (!isEnter)
+                {
+                    leaveTrigger(contact);  // The Exit is told below.
+                }
+                else if (enterTrigger(contact))
+                {
+                    m_told.push_back(contact);
+                }
+                continue;
+            }
             const std::optional<Ground> real = isEnter && contact.onStandIn
                 ? realGroundAt(contact.standInPoint) : std::nullopt;
             if (real ? enterThroughStandIn(contact, *real)
@@ -111,6 +134,10 @@ public:
                 m_told.push_back(contact);
             }
         }
+        // Jolt drops the contacts of a body that falls asleep, so what has none
+        // may still be inside.
+        endOverlaps([&](const Overlap& overlap)
+                    { return overlap.contacts > 0 || areTouching(overlap.body1, overlap.body2); });
         return m_told;
     }
 
@@ -213,6 +240,106 @@ public:
     }
 
 private:
+    /// @brief Two bodies that overlap, one of them a sensor.
+    struct Overlap
+    {
+        JPH::BodyID body1;
+        JPH::BodyID body2;
+        int contacts = 0;  ///< Between parts of them. 0 while they sleep.
+    };
+
+    /// @brief Two objects that overlap, told by one Enter; an Exit is owed.
+    struct Trigger
+    {
+        EntityId entityA = 0;
+        EntityId entityB = 0;
+        std::vector<Overlap> overlaps;  ///< Never empty. A ragdoll has many bodies.
+    };
+    using TriggerKey = std::pair<std::uint64_t, std::uint64_t>;
+
+    /// @brief Names the object pair of a contact, in either order. A body of no
+    ///        entity is an object of its own.
+    static TriggerKey triggerKeyOf(const QueuedContact& c)
+    {
+        const auto objectOf = [](EntityId entity, JPH::BodyID body)
+        {
+            return entity != 0 ? std::uint64_t{entity}
+                : (std::uint64_t{1} << 32) | body.GetIndexAndSequenceNumber();
+        };
+        const std::uint64_t a = objectOf(c.entityA, c.pair.GetBody1ID());
+        const std::uint64_t b = objectOf(c.entityB, c.pair.GetBody2ID());
+        return {std::min(a, b), std::max(a, b)};
+    }
+
+    /// @brief Finds the overlap of @a contact's two bodies in @a trigger.
+    static std::vector<Overlap>::iterator findOverlap(Trigger& trigger, const QueuedContact& contact)
+    {
+        return std::find_if(trigger.overlaps.begin(), trigger.overlaps.end(),
+            [&contact](const Overlap& overlap)
+            {
+                return overlap.body1 == contact.pair.GetBody1ID()
+                    && overlap.body2 == contact.pair.GetBody2ID();
+            });
+    }
+
+    /// @brief Counts an Enter with a sensor.
+    /// @return Whether to tell it: only the first of the two objects.
+    bool enterTrigger(const QueuedContact& contact)
+    {
+        const auto [entry, isNew] = m_triggers.try_emplace(
+            triggerKeyOf(contact), Trigger{contact.entityA, contact.entityB, {}});
+        std::vector<Overlap>& overlaps = entry->second.overlaps;
+        auto overlap = findOverlap(entry->second, contact);
+        if (overlap == overlaps.end())
+        {
+            overlap = overlaps.insert(
+                overlap, Overlap{contact.pair.GetBody1ID(), contact.pair.GetBody2ID(), 0});
+        }
+        ++overlap->contacts;
+        return isNew;
+    }
+
+    /// @brief Counts an Exit from a sensor; endOverlaps() tells it.
+    void leaveTrigger(const QueuedContact& contact)
+    {
+        const auto entry = m_triggers.find(triggerKeyOf(contact));
+        if (entry == m_triggers.end())
+        {
+            return;  // One of the bodies is gone, and the Exit was told for that.
+        }
+        const auto overlap = findOverlap(entry->second, contact);
+        if (overlap != entry->second.overlaps.end())
+        {
+            --overlap->contacts;
+        }
+    }
+
+    /// @brief Forgets each overlap unless @a lasts says it goes on, and tells an
+    ///        Exit for two objects that have none left.
+    template <typename Lasts>
+    void endOverlaps(Lasts&& lasts)
+    {
+        for (auto entry = m_triggers.begin(); entry != m_triggers.end();)
+        {
+            std::vector<Overlap>& overlaps = entry->second.overlaps;
+            overlaps.erase(std::remove_if(overlaps.begin(), overlaps.end(),
+                                          [&lasts](const Overlap& o) { return !lasts(o); }),
+                           overlaps.end());
+            if (!overlaps.empty())
+            {
+                ++entry;
+                continue;
+            }
+            QueuedContact exit;
+            exit.entityA = entry->second.entityA;
+            exit.entityB = entry->second.entityB;
+            exit.isTrigger = true;
+            exit.phase = PendingContact::Phase::Exit;
+            m_told.push_back(exit);
+            entry = m_triggers.erase(entry);
+        }
+    }
+
     /// @brief A part of a body on a static body.
     struct Footing
     {
@@ -394,6 +521,7 @@ private:
     /// Live contacts with static bodies, kept while there is a stand-in ground.
     std::unordered_map<Footing, Contacts, FootingHash> m_contacts;
     std::unordered_map<JPH::SubShapeIDPair, Redirected> m_redirected;
+    std::map<TriggerKey, Trigger> m_triggers;  ///< A map, so Exits come in a fixed order.
     std::unordered_map<JPH::SubShapeIDPair, PairInfo> m_pairCache;  ///< Live contacts.
 };
 
