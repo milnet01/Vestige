@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1816 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1817 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9297,6 +9297,16 @@ shipped that have no invocation path at all.
   Source: review-play-lane-2026-12-28.
   Priority: 3.
   Lanes: ui.
+
+- 📋 [3D_E-1817] **The model loader uses the current tinygltf interface.**
+  Found 2026-12-28 while updating the libraries (3D_E-1240): tinygltf 3.0.1 removed tiny_gltf.h and left only its new C interface. Vestige is held at 3.0.0 by the update waiting on lane-1228-deps, because engine/utils/gltf_loader.cpp uses the old interface.
+  Wanted: gltf_loader.cpp on the new interface, at the latest release, with today's size, path and count limits on untrusted files kept.
+  Done when: every model test and every limit test passes on the new version, and the hold row in DEPENDENCY_STANDARDS.md is gone.
+  **Layman:** The library that opens 3D models has a new form, and only that form still gets safety fixes. This moves Vestige to it.
+  Kind: security.
+  Source: 3D_E-1240-2026-12-28.
+  Priority: 2 — the maintained version is the one that gets safety fixes, and it reads files from strangers.
+  Lanes: resource.
 
 ### Full-codebase review, 2026-12-03
 
