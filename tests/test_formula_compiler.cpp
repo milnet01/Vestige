@@ -339,6 +339,18 @@ TEST(CodegenCpp, FunctionUsingAnUndefinedVariableThrows)
     EXPECT_THROW(CodegenCpp::generateFunction(formula), std::runtime_error);
 }
 
+// 3D_E-1280: the GLSL generator wrote the unknown name bare, where a shader
+// can bind it to an unrelated uniform or global.
+TEST(CodegenGlsl, FunctionUsingAnUndefinedVariableThrows_1280)
+{
+    auto formula = PhysicsTemplates::createFresnelSchlick();
+    ASSERT_NO_THROW(CodegenGlsl::generateFunction(formula));
+
+    formula.expressions[QualityTier::FULL] =
+        ExprNode::binaryOp("*", ExprNode::variable("cosTheta"), ExprNode::variable("typo"));
+    EXPECT_THROW(CodegenGlsl::generateFunction(formula), std::runtime_error);
+}
+
 // 3D_E-0813: roughness and F0 are inputs, so the exports take them as
 // parameters, and the metallic Fresnel takes and returns a vec3.
 TEST(CodegenGlsl, SpecularLobeExportsTakeRoughnessAndF0)
@@ -504,6 +516,41 @@ size_t countOccurrences(const std::string& haystack, const std::string& needle)
     return n;
 }
 } // namespace
+
+namespace
+{
+/// A formula of this name that returns its one input.
+FormulaDefinition identityFormula(const std::string& name)
+{
+    FormulaDefinition formula;
+    formula.name = name;
+    formula.inputs = {{"x", FormulaValueType::FLOAT, "", 0.0f}};
+    formula.expressions[QualityTier::FULL] = ExprNode::variable("x");
+    return formula;
+}
+} // namespace
+
+// 3D_E-1280: both names become fooBar, so the second function sat behind the
+// first one's guard and was missing from the shader without an error.
+TEST(CodegenGlsl, TwoFormulasWithOneFunctionNameThrow_1280)
+{
+    const FormulaDefinition snake = identityFormula("foo_bar");
+    const FormulaDefinition camel = identityFormula("fooBar");
+    EXPECT_NO_THROW(CodegenGlsl::generateFile({&snake}));
+    EXPECT_THROW(CodegenGlsl::generateFile({&snake, &camel}), std::runtime_error);
+}
+
+TEST(CodegenGlsl, ALeadingUnderscoreMakesNoReservedGuard_1280)
+{
+    const FormulaDefinition plain = identityFormula("foo");
+    const FormulaDefinition leading = identityFormula("_foo");
+    const std::string file = CodegenGlsl::generateFile({&plain, &leading});
+    EXPECT_EQ(file.find("__"), std::string::npos) << file;
+
+    const std::string seen = preprocessGuards(file);
+    EXPECT_NE(seen.find("float foo("), std::string::npos) << seen;
+    EXPECT_NE(seen.find("float _foo("), std::string::npos) << seen;
+}
 
 TEST(CodegenGlsl, GeneratedFilesCanBeIncludedTogether)
 {

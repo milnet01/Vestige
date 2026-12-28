@@ -688,6 +688,69 @@ TEST(FormulaDefinition, FromJsonAcceptsValidSnakeCaseName)
     });
 }
 
+// 3D_E-1280: a tier name nobody knows was read as "full", so a misspelt
+// "approximate" could replace the formula's main expression.
+TEST(FormulaDefinition, FromJsonRejectsAnUnknownTier_1280)
+{
+    nlohmann::json j = {
+        {"name", "tiered"},
+        {"inputs", {{{"name", "x"}, {"type", "float"}}}},
+        {"expressions", {{"full", {{"var", "x"}}}, {"approximate", 1.0}}}
+    };
+    ASSERT_NO_THROW(FormulaDefinition::fromJson(j));
+
+    j["expressions"]["aproximate"] = 2.0;
+    EXPECT_THROW(FormulaDefinition::fromJson(j), std::runtime_error);
+}
+
+// 3D_E-1280: the evaluator reads the input and the generated code the
+// coefficient, so an export ignored the input and differed from the fit.
+TEST(FormulaDefinition, FromJsonRejectsACoefficientNamedLikeAnInput_1280)
+{
+    nlohmann::json j = {
+        {"name", "clash"},
+        {"inputs", {{{"name", "x"}, {"type", "float"}}}},
+        {"expression", {{"var", "x"}}},
+        {"coefficients", {{"k", 1.0}}}
+    };
+    ASSERT_NO_THROW(FormulaDefinition::fromJson(j));
+
+    j["coefficients"]["x"] = 2.0;
+    EXPECT_THROW(FormulaDefinition::fromJson(j), std::runtime_error);
+}
+
+TEST(FormulaPreset, SkipsAFormulaWhoseInputItWouldHide_1280)
+{
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    FormulaPreset preset;
+    preset.name = "clash";
+    preset.overrides = {
+        {"wet_darkening", {{"darkFactor", 0.9f}, {"wetness", 1.0f}}, ""},
+        {"exponential_fog", {{"density", 0.5f}}, ""}
+    };
+
+    EXPECT_EQ(FormulaPresetLibrary::applyPreset(preset, library), 1u);
+    const auto& wet = library.findByName("wet_darkening")->coefficients;
+    EXPECT_EQ(wet.count("wetness"), 0u);
+    EXPECT_FLOAT_EQ(wet.at("darkFactor"), 0.5f);
+    EXPECT_FLOAT_EQ(library.findByName("exponential_fog")->coefficients.at("density"), 0.5f);
+}
+
+TEST(FormulaPreset, EveryBuiltInPresetAppliesInFull_1280)
+{
+    FormulaPresetLibrary presets;
+    presets.registerBuiltinPresets();
+    ASSERT_GT(presets.count(), 0u);
+    for (const FormulaPreset* preset : presets.getAll())
+    {
+        FormulaLibrary library;
+        library.registerBuiltinTemplates();
+        EXPECT_EQ(FormulaPresetLibrary::applyPreset(*preset, library), preset->overrides.size())
+            << preset->name;
+    }
+}
+
 // ===========================================================================
 // 3D_E-0006..0010 — path-tracer templates registered + codegen-able
 // ===========================================================================

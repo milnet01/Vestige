@@ -65,6 +65,7 @@ FormulaDefinition AudioTemplates::createImpactLoudnessGain()
         {"approachSpeed", VT::FLOAT, "m/s", 2.0f}
     };
     def.output = {VT::FLOAT, "gain"};
+    // TODO: revisit via Formula Workbench — hand-set, no listening reference yet.
     def.coefficients = {{"decayPerMps", 0.4f}};
 
     // saturate(1 - exp(negate(approachSpeed * decayPerMps)))
@@ -95,6 +96,7 @@ FormulaDefinition AudioTemplates::createImpactPitchScale()
         {"approachSpeed", VT::FLOAT, "m/s", 2.0f}
     };
     def.output = {VT::FLOAT, "multiplier"};
+    // TODO: revisit via Formula Workbench — hand-set, no listening reference yet.
     def.coefficients = {
         {"basePitch",        0.85f},
         {"pitchRange",       0.40f},
@@ -129,6 +131,7 @@ FormulaDefinition AudioTemplates::createAggregateEventRate()
         {"approachSpeed", VT::FLOAT, "m/s", 1.5f}
     };
     def.output = {VT::FLOAT, "Hz"};
+    // TODO: revisit via Formula Workbench — hand-set, no listening reference yet.
     def.coefficients = {
         {"baseRateHz",     400.0f},
         {"slopeHzPerMps",  300.0f},

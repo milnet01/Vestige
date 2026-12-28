@@ -14,6 +14,7 @@
 #include "formula/expression.h"
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -104,15 +105,32 @@ struct FormulaDefinition
     /// @brief Returns the expression for a tier, falling back to FULL.
     const ExprNode* getExpression(QualityTier tier = QualityTier::FULL) const;
 
+    /// @brief Returns true if one of the inputs has this name.
+    bool hasInput(const std::string& inputName) const;
+
+    /// @brief Throws std::runtime_error if @a expr uses a name that is neither
+    ///        an input of this formula nor a key of @a coefficientValues. The
+    ///        code generators would write such a name bare, and it would fail
+    ///        to compile, or bind to something unrelated, far from here.
+    void requireDeclaredVariables(const ExprNode& expr,
+                                  const std::map<std::string, float>& coefficientValues) const;
+
     // -- JSON serialization -------------------------------------------------
 
     nlohmann::json toJson() const;
+
+    /// @throws std::runtime_error for a name that is not an identifier, an
+    ///         unknown quality tier, a malformed expression, or a coefficient
+    ///         that is not a number or shares its name with an input.
     static FormulaDefinition fromJson(const nlohmann::json& j);
 };
 
 // -- Enum string conversion helpers -----------------------------------------
 
 const char* qualityTierToString(QualityTier tier);
+/// @brief The named tier, or nothing for a name no tier has.
+std::optional<QualityTier> parseQualityTier(const std::string& str);
+/// @brief The named tier, or FULL for a name no tier has.
 QualityTier qualityTierFromString(const std::string& str);
 
 const char* formulaValueTypeToString(FormulaValueType type);

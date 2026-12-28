@@ -646,9 +646,7 @@ std::unique_ptr<ExprNode> NodeGraph::nodeToExpr(NodeId nodeId,
 std::unique_ptr<ExprNode> NodeGraph::toExpressionTree(NodeId outputNodeId) const
 {
     std::string err;
-    // Validate first (using a copy to avoid const issues)
-    NodeGraph temp = *this;
-    if (!temp.validate(err))
+    if (!validate(err))
     {
         return nullptr;
     }

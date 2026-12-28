@@ -22,7 +22,8 @@
 ///
 /// Two differences remain. What min and max give for a NaN is not fixed in
 /// GLSL. And where an input and a coefficient share a name, the evaluator
-/// reads the input while both generators write the coefficient.
+/// reads the input while both generators write the coefficient; loading a
+/// formula and applying a preset both refuse such a pair.
 
 #pragma once
 

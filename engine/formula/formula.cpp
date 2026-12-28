@@ -6,6 +6,7 @@
 #include "formula/formula.h"
 #include "utils/json_number.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace Vestige
@@ -26,11 +27,17 @@ const char* qualityTierToString(QualityTier tier)
     return "full";
 }
 
-QualityTier qualityTierFromString(const std::string& str)
+std::optional<QualityTier> parseQualityTier(const std::string& str)
 {
+    if (str == "full")        return QualityTier::FULL;
     if (str == "approximate") return QualityTier::APPROXIMATE;
     if (str == "lut")         return QualityTier::LUT;
-    return QualityTier::FULL;
+    return std::nullopt;
+}
+
+QualityTier qualityTierFromString(const std::string& str)
+{
+    return parseQualityTier(str).value_or(QualityTier::FULL);
 }
 
 const char* formulaValueTypeToString(FormulaValueType type)
@@ -104,6 +111,27 @@ const ExprNode* FormulaDefinition::getExpression(QualityTier tier) const
     }
 
     return nullptr;
+}
+
+bool FormulaDefinition::hasInput(const std::string& inputName) const
+{
+    return std::any_of(inputs.begin(), inputs.end(),
+        [&inputName](const FormulaInput& input) { return input.name == inputName; });
+}
+
+void FormulaDefinition::requireDeclaredVariables(
+    const ExprNode& expr, const std::map<std::string, float>& coefficientValues) const
+{
+    std::vector<std::string> used;
+    expr.collectVariables(used);
+    for (const std::string& variable : used)
+    {
+        if (!hasInput(variable) && coefficientValues.count(variable) == 0)
+        {
+            throw std::runtime_error("undefined variable '" + variable
+                                     + "' in formula '" + name + "'");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -227,7 +255,16 @@ FormulaDefinition FormulaDefinition::fromJson(const nlohmann::json& j)
     {
         for (const auto& [key, val] : j["expressions"].items())
         {
-            def.expressions[qualityTierFromString(key)] = ExprNode::fromJson(val);
+            // A misspelt tier must not stand in for FULL: it would replace
+            // the formula's main expression.
+            const std::optional<QualityTier> tier = parseQualityTier(key);
+            if (!tier)
+            {
+                throw std::runtime_error(
+                    "FormulaDefinition::fromJson: unknown quality tier '" + key
+                    + "' in formula '" + def.name + "' (expected full, approximate or lut)");
+            }
+            def.expressions[*tier] = ExprNode::fromJson(val);
         }
     }
     else if (j.contains("expression"))
@@ -246,6 +283,14 @@ FormulaDefinition FormulaDefinition::fromJson(const nlohmann::json& j)
             {
                 throw std::runtime_error("FormulaDefinition::fromJson: coefficient '" + key
                                          + "' is not a usable number");
+            }
+            // The evaluator would read the input and the generated code the
+            // coefficient, so the export would not be what was fitted.
+            if (def.hasInput(key))
+            {
+                throw std::runtime_error("FormulaDefinition::fromJson: coefficient '" + key
+                                         + "' has the name of an input in formula '"
+                                         + def.name + "'");
             }
             def.coefficients[key] = coefficient;
         }

@@ -31,6 +31,8 @@ public:
     /// @param namePrefix Written before the function's name and every
     ///        safe-math call (see generateFile).
     /// @return GLSL function source code as a string.
+    /// @throws std::runtime_error if the expression is malformed or uses a
+    ///         variable that is neither an input nor a coefficient.
     static std::string generateFunction(const FormulaDefinition& formula,
                                          QualityTier tier = QualityTier::FULL,
                                          const std::string& namePrefix = "");
@@ -49,6 +51,8 @@ public:
     ///        exports with different prefixes compile in one shader. Empty
     ///        gives the unprefixed text. The caller validates it.
     /// @return Complete GLSL file content.
+    /// @throws std::runtime_error as generateFunction does, and if two
+    ///         formulas make the same function name ("foo_bar" and "fooBar").
     static std::string generateFile(const std::vector<const FormulaDefinition*>& formulas,
                                      QualityTier tier = QualityTier::FULL,
                                      const std::string& fileBanner = "",

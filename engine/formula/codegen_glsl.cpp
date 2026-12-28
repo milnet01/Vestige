@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_set>
@@ -178,6 +179,8 @@ std::string CodegenGlsl::generateFunction(const FormulaDefinition& formula,
     if (!expr)
         return "// No expression for formula: " + formula.name + "\n";
 
+    formula.requireDeclaredVariables(*expr, formula.coefficients);
+
     std::ostringstream out;
 
     // Provenance comment (3D_E-0012): name — description, then source + R².
@@ -237,19 +240,33 @@ std::string CodegenGlsl::generateFile(const std::vector<const FormulaDefinition*
     // shader may include the combined file and single-formula files together
     // (or one file twice) without redefining anything. Per-function rather
     // than per-file guards, because the single-formula files repeat both.
-    // Function names carry no '_', so a guard can never form a reserved '__'.
+    // A function name has no '_' but a possible leading one. That one joins
+    // onto its own marker, so a guard never forms a reserved '__' and "_foo"
+    // never shares the guard of "foo".
     // The prefix goes in front of both guard kinds, so another export's
     // guards (another prefix, or none) never hide this one's code.
     const std::string preludeGuard = namePrefix + "VESTIGE_FORMULA_PRELUDE";
     out << "#ifndef " << preludeGuard << "\n#define " << preludeGuard << "\n";
     out << safeMathPrelude(namePrefix) << "#endif\n\n";
 
+    // Function name -> the formula that made it.
+    std::map<std::string, std::string> madeBy;
     for (const auto* formula : formulas)
     {
         if (!formula)
             continue;
-        const std::string guard =
-            namePrefix + "VESTIGE_FORMULA_FN_" + toGlslFunctionName(formula->name);
+        const std::string function = toGlslFunctionName(formula->name);
+        const auto [earlier, isNew] = madeBy.emplace(function, formula->name);
+        if (!isNew)
+        {
+            // Both would have the same guard, which would hide this one.
+            throw std::runtime_error("CodegenGlsl: formulas '" + earlier->second
+                                     + "' and '" + formula->name
+                                     + "' both make the function name '" + function + "'");
+        }
+        const bool leadingUnderscore = !function.empty() && function[0] == '_';
+        const std::string guard = namePrefix + "VESTIGE_FORMULA_FN"
+            + (leadingUnderscore ? "_LEADING" : "_") + function;
         out << "#ifndef " << guard << "\n#define " << guard << "\n";
         out << generateFunction(*formula, tier, namePrefix);
         out << "#endif\n\n";

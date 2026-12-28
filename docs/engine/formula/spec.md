@@ -376,7 +376,7 @@ namespace Vestige::SafeMath {
 **`FormulaPreset` apply path (settings-apply / scene-load):**
 
 1. `FormulaPresetLibrary::applyPreset(preset, library)` walks `preset.overrides`.
-2. For each `FormulaOverride`, look up the named formula in the library; copy each `coefficients[name] = value` into `def.coefficients`.
+2. For each `FormulaOverride`, look up the named formula in the library; copy each `coefficients[name] = value` into `def.coefficients`. An override naming a coefficient like an input is skipped whole.
 3. Any subsequent `getExpression()` returns the same AST; only the inlined coefficient values change. Re-codegen is **not** automatic — runtime users either rebuild or sample LUTs that already incorporate the new coefficients.
 
 **Exception path:** `ExprNode::fromJson` and the factories throw `std::runtime_error` for hostile JSON (codegen-injection hardening). `ExpressionEvaluator::evaluate` throws `std::runtime_error` when an undeclared variable appears at evaluate time. `LutLoader::loadFromFile` returns `false` on bad magic / version / size mismatch (no throw). `LutGenerator::generate` returns a result with `success=false` + `errorMessage` rather than throwing. `CurveFitter::fit` returns a `FitResult` with `converged=false` rather than throwing.
@@ -453,6 +453,8 @@ Per CODING_STANDARDS §11 — no exceptions on the steady-state runtime path. To
 |--------------|-------------|-------------------|
 | Malformed JSON / unknown node type / unrecognised operator | `ExprNode::fromJson` throws `std::runtime_error` (the load-time codegen-injection hardening, AUDIT.md §H11 / FIXPLAN E3) | Library load: `FormulaLibrary::loadFromJson` catches per-formula and reports a count; bad formulas are skipped |
 | Identifier > 128 chars or non-`[A-Za-z_][A-Za-z0-9_]*` | Same as above — `isValidVariableName` returns false, factory / `fromJson` throws | Same as above |
+| Unknown quality tier key, or a coefficient named like an input | `FormulaDefinition::fromJson` throws `std::runtime_error` | Same as above. `FormulaPresetLibrary::applyPreset` skips such an override and logs a warning |
+| Codegen — a variable that is neither an input nor a coefficient, or two formulas whose names make the same GLSL function name | `generateFunction` (both languages) and `CodegenGlsl::generateFile` throw `std::runtime_error` | Correct the formula, or rename one |
 | `ExpressionEvaluator::evaluate` undeclared variable | throws `std::runtime_error("unknown variable: …")` (tool-time only) | Caller validates against `validate(node, inputs, coeffNames, errorOut)` before invoking |
 | Type error (`vec3` evaluation requested) | Component-wise evaluation by caller — the evaluator is **scalar-only by design**; vec3 formulas are evaluated three times | This is documented in `expression_eval.h:9` |
 | LUT bounds (input outside axis range) | `LutLoader::sample*` clamps to boundary (no error) | Caller's responsibility to keep inputs in range; clamping is the documented contract |
@@ -461,7 +463,7 @@ Per CODING_STANDARDS §11 — no exceptions on the steady-state runtime path. To
 | `CurveFitter::fit` non-convergence (max iterations / singular Jacobian) | `FitResult::converged = false` + `statusMessage` describes the cause | Workbench shows status; user can adjust `FitConfig` or initial coefficients |
 | `NodeGraph::connect` cycle / type mismatch / duplicate / self-loop | Returns `ConnectionId = 0` | Caller checks `result != 0` |
 | `NodeGraph::toExpressionTree` malformed graph (missing connection, output node not reachable) | Returns `nullptr` | Caller validates with `NodeGraph::validate(errorOut)` first |
-| Codegen — disallowed operator from a hand-built `ExprNode` | Both `CodegenCpp::emitExpression` and `CodegenGlsl::emitExpression` emit a comment-prefixed `/* invalid op */` rather than the raw string (defence in depth on top of factory-time validation) | Tests assert no invalid ops escape; if they do, the build catches the resulting C++/GLSL syntax error |
+| Codegen — disallowed operator from a hand-built `ExprNode` | Both `CodegenCpp::emitExpression` and `CodegenGlsl::emitExpression` throw `std::runtime_error` (defence in depth on top of factory-time validation) | Correct the expression |
 | `safePow(negative, fractional)` etc. | Returns 0.0 (degenerate-math projection) | This is the single-source-of-truth contract — see `safe_math.h` and AUDIT M11 |
 | Out of memory | `std::bad_alloc` propagates | App aborts (CODING_STANDARDS §11) |
 

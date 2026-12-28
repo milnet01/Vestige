@@ -6,7 +6,6 @@
 #include "formula/codegen_cpp.h"
 #include "formula/codegen_glsl.h"
 
-#include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
@@ -169,21 +168,7 @@ std::string CodegenCpp::generateFunction(const FormulaDefinition& formula,
     if (!expr)
         return "// No expression for formula: " + formula.name + "\n";
 
-    // A variable that is neither an input nor a coefficient would be written
-    // as a bare name and fail to compile in the generated header, far from
-    // the formula at fault. The evaluator throws for it; so does this.
-    std::vector<std::string> used;
-    expr->collectVariables(used);
-    for (const std::string& name : used)
-    {
-        const bool isInput = std::any_of(formula.inputs.begin(), formula.inputs.end(),
-            [&name](const FormulaInput& input) { return input.name == name; });
-        if (!isInput && formula.coefficients.count(name) == 0)
-        {
-            throw std::runtime_error("CodegenCpp: undefined variable '" + name
-                                     + "' in formula '" + formula.name + "'");
-        }
-    }
+    formula.requireDeclaredVariables(*expr, formula.coefficients);
 
     std::ostringstream out;
 

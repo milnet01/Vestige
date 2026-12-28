@@ -9,6 +9,7 @@
 #include "core/logger.h"
 #include "utils/json_size_cap.h"
 
+#include <algorithm>
 #include <fstream>
 #include <set>
 
@@ -168,6 +169,18 @@ size_t FormulaPresetLibrary::applyPreset(const FormulaPreset& preset,
         const FormulaDefinition* def = library.findByName(ov.formulaName);
         if (!def)
             continue;
+
+        // As in FormulaDefinition::fromJson: a coefficient named like an input
+        // would make generated code ignore that input.
+        const auto clash = std::find_if(ov.coefficients.begin(), ov.coefficients.end(),
+            [def](const auto& coefficient) { return def->hasInput(coefficient.first); });
+        if (clash != ov.coefficients.end())
+        {
+            Logger::warning("FormulaPresetLibrary: preset '" + preset.name + "' leaves '"
+                            + ov.formulaName + "' unchanged: its coefficient '" + clash->first
+                            + "' has the name of an input");
+            continue;
+        }
 
         // Clone the formula, update coefficients, re-register
         FormulaDefinition updated = def->clone();

@@ -961,6 +961,7 @@ FormulaDefinition PhysicsTemplates::createEaseInSine()
     // Max error ~0.09 at t≈0.7. Use the workbench curve fitter to find
     // better coefficients: a*t^2 + b*t^3 with a≈1.23, b≈-0.23 reduces
     // max error to ~0.004.
+    // TODO: revisit via Formula Workbench — hand-set coefficients.
     def.expressions[QT::APPROXIMATE] =
         binOp("+",
             binOp("*", lit(1.233f),

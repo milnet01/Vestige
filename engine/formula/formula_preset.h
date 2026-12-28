@@ -76,6 +76,9 @@ public:
     size_t count() const;
 
     /// @brief Applies a preset's coefficient overrides to a FormulaLibrary.
+    ///
+    /// Skips a formula the library does not have, and one for which the preset
+    /// names a coefficient like an input.
     /// @return Number of formulas successfully updated.
     static size_t applyPreset(const FormulaPreset& preset, FormulaLibrary& library);
 
