@@ -1064,3 +1064,29 @@ TEST_F(SceneSerializerTest, SnapshotIsUntouchedByLaterEdits_1187)
     EXPECT_EQ(loaded.findEntity("Late"), nullptr);
     EXPECT_EQ(treeCount(loadedFoliage), 1u);
 }
+
+// 3D_E-1370: an object switched off in the editor is still off in the file. A
+// file from before the key was kept has none, and everything in it is on.
+TEST_F(SceneSerializerTest, AnEntitySwitchedOffStaysOff_1370)
+{
+    Scene scene("Switches");
+    Entity* off = scene.createEntity("Off");
+    off->setActive(false);
+    off->addChild(std::make_unique<Entity>("OffChild"))->setActive(false);
+    scene.createEntity("On");
+    ResourceManager resources;
+    const fs::path path = m_testDir / "switches.scene";
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources).success);
+
+    Scene loaded;
+    const SceneSerializerResult result = SceneSerializer::loadScene(loaded, path, resources);
+    ASSERT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 0);
+    ASSERT_NE(loaded.findEntity("Off"), nullptr);
+    EXPECT_FALSE(loaded.findEntity("Off")->isActive());
+    EXPECT_FALSE(loaded.findEntity("OffChild")->isActive());
+    EXPECT_TRUE(loaded.findEntity("On")->isActive());
+
+    const auto saved = nlohmann::json::parse(SceneSerializer::serializeToString(scene, resources));
+    EXPECT_FALSE(saved["entities"][1].contains("active")) << "only a switched-off one says so";
+}

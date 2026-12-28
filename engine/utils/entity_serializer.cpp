@@ -959,9 +959,8 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
 
     if (!numbers)
     {
-        // Snapshot-only: a scene file keeps neither (3D_E-1367).
+        // Snapshot-only: a scene file keeps no ids (3D_E-1367).
         j["id"] = entity.getId();
-        j["active"] = entity.isActive();
     }
     else if (const auto number = numbers->find(entity.getId()); number != numbers->end())
     {
@@ -985,6 +984,10 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
     // Entity state
     j["visible"] = entity.isVisible();
     j["locked"] = entity.isLocked();
+    if (!entity.isActive())
+    {
+        j["active"] = false;  // absent means on, as in a file saved before it was kept
+    }
 
     // Components — registry-driven dispatch. We also count the hits
     // so we can detect the Phase 10.9 F12 "entity owns a component
@@ -1155,13 +1158,9 @@ static Entity* deserializeEntityRecursive(
         entity = scene.createEntity(name);
     }
 
-    if (!references)
+    if (!references && j.contains("id") && j["id"].is_number_unsigned())
     {
-        if (j.contains("id") && j["id"].is_number_unsigned())
-        {
-            entity->restoreId(j["id"].get<uint32_t>());
-        }
-        entity->setActive(JsonField::readOr(j, "active", true));
+        entity->restoreId(j["id"].get<uint32_t>());
     }
 
     // Transform
@@ -1192,6 +1191,7 @@ static Entity* deserializeEntityRecursive(
     // Entity state
     entity->setVisible(JsonField::readOr(j, "visible", true));
     entity->setLocked(JsonField::readOr(j, "locked", false));
+    entity->setActive(JsonField::readOr(j, "active", true));
 
     // Components — registry-driven dispatch.
     if (j.contains("components") && !j["components"].is_object())

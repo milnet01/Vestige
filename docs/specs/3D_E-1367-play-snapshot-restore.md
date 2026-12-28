@@ -105,9 +105,7 @@ public:
   change. `Entity::restoreId`, documented as restore-only, gives an entity
   its recorded id (an id of 0 is ignored). `s_nextId` is never lowered, so an
   id handed out during Play is not reused. The scene root keeps its id too,
-  since commands that recorded a top-level parent hold it. The snapshot form
-  also carries each entity's active flag, which a scene file does not. The
-  active camera is recorded by entity id and set again after the restore.
+  since commands that recorded a top-level parent hold it. The active camera is recorded by entity id and set again after the restore.
 - **Restore** empties and refills the scene inside one `Scene::Replacement`,
   the same route File > Open takes (3D_E-0730), so systems hear one
   `SceneUnloadedEvent` and one `SceneLoadedEvent`. It opens the replacement
