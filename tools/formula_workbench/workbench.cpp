@@ -1134,19 +1134,7 @@ void Workbench::renderPresetBrowser()
 
         ImGui::Separator();
         if (ImGui::Button("Apply Preset to Library"))
-        {
-            pushUndo("Apply preset: " + selectedPreset->displayName);
-
-            size_t applied = FormulaPresetLibrary::applyPreset(
-                *selectedPreset, m_library);
-            m_statusMessage = "Applied preset '" + selectedPreset->displayName +
-                              "' (" + std::to_string(applied) + " formulas updated)";
-            m_statusTimer = 3.0f;
-
-            // Re-select current formula to refresh coefficients
-            if (m_selectedFormula)
-                selectFormula(m_selectedFormulaName);
-        }
+            applyPresetToLibrary(*selectedPreset);
     }
 
     ImGui::End();
@@ -1253,6 +1241,36 @@ void Workbench::selectFormula(const std::string& name)
                 break;
             }
         }
+    }
+}
+
+void Workbench::applyPresetToLibrary(const FormulaPreset& preset)
+{
+    pushUndo("Apply preset: " + preset.displayName);
+
+    const size_t applied = FormulaPresetLibrary::applyPreset(preset, m_library);
+    m_statusMessage = "Applied preset '" + preset.displayName +
+                      "' (" + std::to_string(applied) + " formulas updated)";
+    m_statusTimer = 3.0f;
+
+    if (!m_selectedFormula)
+        return;
+
+    // Only the coefficients the preset names change on screen. Selecting the
+    // formula again would show them too, but it clears the loaded data.
+    for (const auto& change : preset.overrides)
+    {
+        if (change.formulaName != m_selectedFormulaName)
+            continue;
+        for (const auto& [name, value] : change.coefficients)
+        {
+            const auto updated = m_selectedFormula->coefficients.find(name);
+            if (updated != m_selectedFormula->coefficients.end())
+                m_coefficients[name] = updated->second;
+        }
+        m_seededFromHistory = false;
+        m_seededFromTimestamp.clear();
+        m_seededSimilarity = 0.0f;
     }
 }
 

@@ -36,6 +36,7 @@ struct WorkbenchTestAccess
     void redo() { workbench.redo(); }
     void exportTo(const std::string& path) { workbench.exportFormula(path); }
     void importCsv(const std::string& path) { workbench.importCsv(path); }
+    void applyPreset(const FormulaPreset& preset) { workbench.applyPresetToLibrary(preset); }
     void drawDataTable() { workbench.renderDataEditor(); }
 
     std::vector<DataPoint>& data() { return workbench.m_dataPoints; }
@@ -152,10 +153,36 @@ TEST_F(WorkbenchActions, UndoStillWorksWhenTheSameFormulaIsSelectedAgain)
     m_bench.generateData();
     m_bench.coefficients()["alpha"] = 0.75f;
     m_bench.fit();
-    m_bench.select("beer_lambert");  // what applying a preset does
+    m_bench.select("beer_lambert");
     ASSERT_NE(m_bench.coefficients()["alpha"], 0.75f);
     m_bench.undo();
     EXPECT_EQ(m_bench.coefficients()["alpha"], 0.75f);
+}
+
+TEST_F(WorkbenchActions, ApplyingAPresetKeepsTheLoadedDataAndTheFit_1134)
+{
+    m_bench.select("gerstner_wave");
+    m_bench.generateData();
+    m_bench.fit();
+    const size_t points = m_bench.data().size();
+    ASSERT_GT(points, 0u);
+    ASSERT_TRUE(m_bench.hasFit());
+    m_bench.coefficients()["k"] = 42.0f;  // edited, and not in the preset
+
+    FormulaPreset preset;
+    preset.name = "test_waves";
+    preset.displayName = "Test waves";
+    preset.overrides.push_back({"gerstner_wave", {{"amplitude", 3.25f}}, ""});
+    m_bench.applyPreset(preset);
+
+    EXPECT_EQ(m_bench.data().size(), points);
+    EXPECT_TRUE(m_bench.hasFit());
+    EXPECT_EQ(m_bench.coefficients().at("amplitude"), 3.25f);
+    EXPECT_EQ(m_bench.coefficients().at("k"), 42.0f);
+
+    m_bench.undo();
+    EXPECT_NE(m_bench.coefficients().at("amplitude"), 3.25f);
+    EXPECT_EQ(m_bench.data().size(), points);
 }
 
 TEST_F(WorkbenchActions, ExportWithoutAFitWritesTheEditedCoefficients)

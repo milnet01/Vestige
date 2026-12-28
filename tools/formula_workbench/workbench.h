@@ -93,6 +93,9 @@ private:
     void exportFormula(const std::string& path);
     void openFileDialog();          ///< Native file dialog for CSV import
     void batchFitCategory();        ///< Fit all formulas in the current category
+    /// Writes a preset's values into the library and into the shown coefficients.
+    /// The loaded data and the fit stay.
+    void applyPresetToLibrary(const FormulaPreset& preset);
 
     // -- Formula library & presets --------------------------------------------
     FormulaLibrary m_library;
