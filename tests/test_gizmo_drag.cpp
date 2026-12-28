@@ -5,8 +5,11 @@
 /// @brief 3D_E-1796 and 3D_E-1799: drags the real gizmo with a headless mouse.
 #include "editor/command_history.h"
 #include "editor/gizmo_drag.h"
+#include "renderer/camera.h"
+#include "scene/camera_2d_component.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
+#include "scene/sprite_component.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
@@ -50,7 +53,7 @@ protected:
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
         ImGui::SetNextWindowSize(ImVec2(SIZE, SIZE));
         ImGui::Begin("View", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
-        ImGuizmo::SetOrthographic(false);
+        ImGuizmo::SetOrthographic(isOrthographic);
         ImGuizmo::SetDrawlist();
         ImGuizmo::SetRect(0.0f, 0.0f, SIZE, SIZE);
         gizmo.update(scene, *target, view, projection, operation, ImGuizmo::WORLD, nullptr, history);
@@ -128,8 +131,9 @@ protected:
     }
 
     const glm::vec3 eye{5.0f, 5.0f, 5.0f};
-    const glm::mat4 view = glm::lookAt(eye, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    const glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1.0f, 0.1f, 100.0f);
+    glm::mat4 view = glm::lookAt(eye, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1.0f, 0.1f, 100.0f);
+    bool isOrthographic = false;
     ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
     Scene scene{"Gizmo"};
     Entity* target = scene.createEntity("Box");
@@ -154,6 +158,63 @@ TEST_F(GizmoDragTest, AFlickLandsWhereTheMouseLetGo_1796)
     history.undo();
     EXPECT_EQ(target->transform.position, glm::vec3(0.0f));
     EXPECT_FALSE(history.canUndo()) << "one drag is one undo step";
+}
+
+// 3D_E-1780: the handles of a 2D object were drawn with the 3D camera.
+TEST_F(GizmoDragTest, TheHandlesSitOnA2DObjectAndMoveItUnderTheMouse_1780)
+{
+    Entity* cameraObject = scene.createEntity("Camera2D");
+    cameraObject->addComponent<Camera2DComponent>()->orthoHalfHeight = 5.0f;
+    cameraObject->transform.position = glm::vec3(10.0f, 2.0f, -10.0f);
+    target->addComponent<SpriteComponent>();
+    const Camera camera3D;
+
+    for (const float depth : {0.0f, 3.0f})
+    {
+        SCOPED_TRACE(depth);
+        target->transform.position = glm::vec3(12.0f, 3.0f, depth);
+        scene.update(0.0f);
+        const GizmoView seenIn = gizmoViewOf(scene, *target, camera3D, 1.0f);
+        view = seenIn.view;
+        projection = seenIn.projection;
+        isOrthographic = seenIn.isOrthographic;
+
+        // The picture is 10 units high, with (10, 2) in its middle.
+        const ImVec2 middle = pixel(target->transform.position);
+        EXPECT_NEAR(middle.x, SIZE * 0.7f, 0.5f);
+        EXPECT_NEAR(middle.y, SIZE * 0.4f, 0.5f);
+
+        const float onArrow = 0.8f * 0.1f / projection[0][0];
+        press(pixel(glm::vec3(12.0f + onArrow, 3.0f, depth)));
+        flickTo(pixel(glm::vec3(13.5f + onArrow, 3.0f, depth)));
+        EXPECT_NEAR(target->transform.position.x, 13.5f, 0.02f);
+        press(pixel(glm::vec3(13.5f, 3.0f + onArrow, depth)));
+        flickTo(pixel(glm::vec3(13.5f, 1.0f + onArrow, depth)));
+        EXPECT_NEAR(target->transform.position.x, 13.5f, 0.02f);
+        EXPECT_NEAR(target->transform.position.y, 1.0f, 0.02f);
+        EXPECT_NEAR(target->transform.position.z, depth, 1e-3f);
+    }
+}
+
+TEST_F(GizmoDragTest, Only2DObjectsUseThe2DCamera_1780)
+{
+    const Camera camera3D;
+    target->addComponent<SpriteComponent>();
+    scene.update(0.0f);
+    EXPECT_FALSE(gizmoViewOf(scene, *target, camera3D, 1.0f).isOrthographic) << "no 2D camera";
+
+    Entity* group = scene.createEntity("2D world");
+    auto cameraObject = std::make_unique<Entity>("Camera2D");
+    cameraObject->addComponent<Camera2DComponent>();
+    group->addChild(std::move(cameraObject));
+    scene.update(0.0f);
+    EXPECT_TRUE(gizmoViewOf(scene, *target, camera3D, 1.0f).isOrthographic);
+    EXPECT_TRUE(gizmoViewOf(scene, *group, camera3D, 1.0f).isOrthographic);
+
+    const Entity* lamp = scene.createEntity("Lamp");
+    const GizmoView seenIn = gizmoViewOf(scene, *lamp, camera3D, 1.0f);
+    EXPECT_FALSE(seenIn.isOrthographic);
+    EXPECT_EQ(seenIn.view, camera3D.getViewMatrix());
 }
 
 TEST_F(GizmoDragTest, AClickWithoutMovementRecordsNothing_1796)

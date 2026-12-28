@@ -6,9 +6,12 @@
 #include "editor/gizmo_drag.h"
 #include "editor/command_history.h"
 #include "editor/entity_actions.h"
+#include "renderer/camera.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
+#include "systems/scene_2d_runtime.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui_internal.h>  // HoveredWindow, GetCurrentWindow
 
@@ -31,6 +34,25 @@ EntityActions::GizmoEdit editOf(ImGuizmo::OPERATION operation)
 }
 
 }  // namespace
+
+GizmoView gizmoViewOf(const Scene& scene, const Entity& entity, const Camera& camera,
+                      float aspectRatio)
+{
+    if (isIn2DPart(entity))
+    {
+        if (const auto view2D = findCamera2DView(scene, aspectRatio))
+        {
+            // The same picture from far in front: ImGuizmo works from where the
+            // eye is, and a 2D camera's is in the plane of what it looks at.
+            constexpr float EYE_DISTANCE = 1000.0f;
+            const glm::mat4 back = glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -EYE_DISTANCE});
+            const glm::mat4 depth = glm::scale(glm::mat4(1.0f), {1.0f, 1.0f, 1.0f / EYE_DISTANCE});
+            return {back * view2D->view, view2D->projection * depth * glm::inverse(back), true};
+        }
+    }
+    // The standard projection: ImGuizmo does not know reverse-Z.
+    return {camera.getViewMatrix(), camera.getCullingProjectionMatrix(aspectRatio), false};
+}
 
 void GizmoDrag::update(Scene& scene, Entity& entity, const glm::mat4& view,
                        const glm::mat4& projection, ImGuizmo::OPERATION operation,

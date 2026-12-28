@@ -2279,15 +2279,10 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
         return;
     }
 
-    // Configure ImGuizmo for perspective rendering in this viewport
-    ImGuizmo::SetOrthographic(false);
+    const GizmoView seenIn = gizmoViewOf(*scene, *entity, *camera, vpWidth / vpHeight);
+    ImGuizmo::SetOrthographic(seenIn.isOrthographic);
     ImGuizmo::SetDrawlist();
     ImGuizmo::SetRect(m_viewportMin.x, m_viewportMin.y, vpWidth, vpHeight);
-
-    // Get camera matrices — use standard projection (not reverse-Z) for ImGuizmo
-    glm::mat4 view = camera->getViewMatrix();
-    float vpAspect = vpWidth / vpHeight;
-    glm::mat4 proj = camera->getCullingProjectionMatrix(vpAspect);
 
     // Set up snap values (active when Ctrl is held)
     float snap[3] = {0.0f, 0.0f, 0.0f};
@@ -2306,8 +2301,8 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
         snap[0] = snap[1] = snap[2] = snapVal;
     }
 
-    m_gizmoDrag.update(*scene, *entity, view, proj, m_gizmoOperation, m_gizmoMode,
-                       useSnap ? snap : nullptr, m_commandHistory);
+    m_gizmoDrag.update(*scene, *entity, seenIn.view, seenIn.projection, m_gizmoOperation,
+                       m_gizmoMode, useSnap ? snap : nullptr, m_commandHistory);
 
     // Track gizmo hover/use for next frame's pick suppression
     m_gizmoActive = ImGuizmo::IsOver() || m_gizmoDrag.isDragging();

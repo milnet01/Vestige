@@ -14,9 +14,12 @@
 
 #include <glm/glm.hpp>
 
+#include <optional>
+
 namespace Vestige
 {
 
+class Entity;
 class Physics2DSystem;
 class Scene;
 
@@ -27,6 +30,18 @@ class Scene;
 /// sprite pass.
 bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
                              glm::mat4& outViewProj);
+
+/// @brief The two halves of what computeCamera2DViewProj() gives.
+struct Camera2DView
+{
+    glm::mat4 view;
+    glm::mat4 projection;  ///< Orthographic.
+};
+std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRatio);
+
+/// @brief True for an entity that belongs to the 2D part of a scene: it or one
+/// below it has a sprite, a tilemap, a 2D camera or a 2D body or collider.
+bool isIn2DPart(const Entity& entity);
 
 /// @brief Advances the 2D runtime by @p deltaTime seconds.
 ///

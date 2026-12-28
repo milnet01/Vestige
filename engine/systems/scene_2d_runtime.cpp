@@ -6,19 +6,47 @@
 #include "systems/scene_2d_runtime.h"
 
 #include "scene/camera_2d_component.h"
+#include "scene/collider_2d_component.h"
 #include "scene/entity.h"
+#include "scene/rigid_body_2d_component.h"
 #include "scene/scene.h"
 #include "scene/shmup_controller_2d_component.h"
+#include "scene/sprite_component.h"
 #include "scene/tilemap_component.h"
 #include "systems/physics2d_system.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
 
 namespace Vestige
 {
 
 bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
                              glm::mat4& outViewProj)
+{
+    const std::optional<Camera2DView> found = findCamera2DView(scene, aspectRatio);
+    if (found)
+    {
+        outViewProj = found->projection * found->view;
+    }
+    return found.has_value();
+}
+
+bool isIn2DPart(const Entity& entity)
+{
+    if (entity.hasComponent<SpriteComponent>() || entity.hasComponent<TilemapComponent>()
+        || entity.hasComponent<Camera2DComponent>() || entity.hasComponent<RigidBody2DComponent>()
+        || entity.hasComponent<Collider2DComponent>())
+    {
+        return true;
+    }
+    const auto& children = entity.getChildren();
+    return std::any_of(children.begin(), children.end(),
+                       [](const auto& child) { return isIn2DPart(*child); });
+}
+
+std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRatio)
 {
     const Camera2DComponent* camera = nullptr;
     scene.forEachEntity([&camera](const Entity& e)
@@ -31,7 +59,7 @@ bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
     });
     if (!camera)
     {
-        return false;
+        return std::nullopt;
     }
 
     const float halfH = camera->orthoHalfHeight;
@@ -42,8 +70,7 @@ bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
         ? camera->position
         : clampToWorldBounds(*camera, glm::vec2(camera->getOwner()->getWorldPosition()));
     const glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(-position, 0.0f));
-    outViewProj = proj * view;
-    return true;
+    return Camera2DView{view, proj};
 }
 
 void stepScene2D(Scene& scene, Physics2DSystem* physics,

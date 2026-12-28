@@ -14,9 +14,23 @@
 namespace Vestige
 {
 
+class Camera;
 class CommandHistory;
 class Entity;
 class Scene;
+
+/// @brief The picture a gizmo is drawn into.
+struct GizmoView
+{
+    glm::mat4 view;
+    glm::mat4 projection;
+    bool isOrthographic = false;  ///< For ImGuizmo::SetOrthographic().
+};
+
+/// @brief The view @a entity is seen in: the 2D camera's when it belongs to the
+///        2D part of the scene and there is such a camera, else @a camera's.
+GizmoView gizmoViewOf(const Scene& scene, const Entity& entity, const Camera& camera,
+                      float aspectRatio);
 
 /// @brief One gizmo and the drag that is under way on it. A drag is one undo
 ///        step, and a click that moves nothing is none.
