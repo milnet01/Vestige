@@ -12,7 +12,6 @@
 
 #include <monocypher-ed25519.h>
 
-#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -35,7 +34,7 @@ public:
     /// A size to claim for a URL in place of its body's, for a download too
     /// large to hold in a test.
     std::map<std::string, std::size_t> claimedSizes;
-    std::uintptr_t lastBody = 0;  ///< The address of the last body handed out, only to compare.
+    const void* lastBody = nullptr;  ///< Where the last body handed out lives; only compared.
 
     HttpResult get(const std::string& url, std::size_t maxBytes, const ProgressFn&) override
     {
@@ -51,7 +50,8 @@ public:
         {
             return HttpResult{r.status, {}, "the download is larger than allowed"};
         }
-        lastBody = reinterpret_cast<std::uintptr_t>(r.body.data());
+        // cppcheck-suppress danglingLifetime  ; the body moves out with r and the pointer is only compared
+        lastBody = r.body.data();
         return r;
     }
 };
@@ -208,7 +208,7 @@ TEST(UpdateService, DownloadIsHeldInMemoryOnce)
     UpdateService service(t, installed(), InstallKind::AppImage, key.pub);
     const DownloadResult d = service.download(service.check("", false), {});
     ASSERT_EQ(d.bytes.size(), 4096u) << d.error;
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(d.bytes.data()), t.lastBody);
+    EXPECT_EQ(static_cast<const void*>(d.bytes.data()), t.lastBody);
 }
 
 // INV-4: an http:// asset is refused before any request for it.
