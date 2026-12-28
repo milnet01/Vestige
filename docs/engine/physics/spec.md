@@ -225,7 +225,7 @@ class RigidBody : public Component {
     CollisionShapeType  shapeType    = BOX;
     vec3                shapeSize    = {0.5, 0.5, 0.5};   // half-extents / radius
     float               mass         = 1, friction = 0.5;
-    std::optional<float> restitution;                     // unset: 0 when static, 0.3 when it moves; saved as null
+    std::optional<float> restitution;                     // unset: 0.3 when dynamic, else 0; saved as null
     std::vector<vec3>     collisionVertices;              // CONVEX_HULL or MESH; empty = the entity's own mesh
     std::vector<uint32_t> collisionIndices;               // MESH only
 

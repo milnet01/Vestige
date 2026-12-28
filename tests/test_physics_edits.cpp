@@ -10,6 +10,7 @@
 #include "physics/physics_constraint.h"
 #include "physics/static_collider_bodies.h"
 #include "physics_scene_fixture.h"
+#include "scene/component_limits.h"
 #include "scene/mesh_renderer.h"
 
 #include <Jolt/Physics/Body/BodyLock.h>
@@ -261,19 +262,56 @@ TEST_F(PhysicsEditTest, SurfaceEditsReachTheBodyThatExists)
 TEST_F(PhysicsEditTest, ABodyThatCannotBeMadeWarnsOnceUntilItIsEdited)
 {
     Entity* box = addBox("Thin", glm::vec3(0.0f, 0.5f, 0.0f), BodyMotionType::STATIC,
-                         glm::vec3(0.5f, 0.5f, 0.01f));
+                         glm::vec3(0.5f, 0.5f, 0.0f));
     Logger::clearEntries();
     frames(10);
     EXPECT_FALSE(bodyOf(*box).hasBody());
     EXPECT_EQ(loggedProblems("no body created"), 1);
 
-    bodyOf(*box).shapeSize.z = 0.02f;  // still too thin
+    bodyOf(*box).shapeSize.z = 0.0005f;  // still too thin
     frames(10);
     EXPECT_EQ(loggedProblems("no body created"), 2);
     bodyOf(*box).shapeSize.z = 0.5f;
     frames(10);
     EXPECT_TRUE(bodyOf(*box).hasBody());
     EXPECT_EQ(loggedProblems("no body created"), 2);
+}
+
+// 3D_E-1496: the inspector and the loader allow any size from MIN_SHAPE_SIZE up,
+// but no body was made for a box thinner than 10 cm.
+TEST_F(PhysicsEditTest, AThinBoxIsSolid_1496)
+{
+    for (const float half : {0.02f, ComponentLimits::MIN_SHAPE_SIZE})
+    {
+        Entity* sheet = addBox("Sheet", glm::vec3(0.0f, 2.0f, 0.0f), BodyMotionType::STATIC,
+                               glm::vec3(1.0f, half, 1.0f));
+        frame();
+        EXPECT_NEAR(heightAt(0.0f), 2.0f + half, 1e-4f) << "half-thickness " << half;
+        scene.removeEntity(sheet->getId());
+    }
+}
+
+// 3D_E-1827: the larger bounce of the two counts, so a lift with one of its own
+// made every crate hop.
+TEST_F(PhysicsEditTest, ACrateWithoutBounceStaysDownOnAMovingLift_1827)
+{
+    Entity* lift = addBox("Lift", glm::vec3(0.0f, 1.0f, 0.0f), BodyMotionType::KINEMATIC,
+                          glm::vec3(2.0f, 0.1f, 2.0f));
+    Entity* crate = addBox("Crate", glm::vec3(0.0f, 4.0f, 0.0f), BodyMotionType::DYNAMIC);
+    bodyOf(*crate).restitution = 0.0f;
+    bool hasLanded = false;
+    float highestGap = 0.0f;
+    for (int i = 0; i < 180; ++i)
+    {
+        lift->transform.position.y += 0.5f * DT;
+        frame();
+        const float gap = world.getBodyPosition(bodyOf(*crate).getBodyId()).y - 0.5f
+            - (world.getBodyPosition(bodyOf(*lift).getBodyId()).y + 0.1f);
+        hasLanded = hasLanded || gap < 0.01f;
+        highestGap = hasLanded ? std::max(highestGap, gap) : 0.0f;
+    }
+    ASSERT_TRUE(hasLanded);
+    EXPECT_LT(highestGap, 0.03f) << "it hopped";
 }
 
 TEST(PhysicsEditFullWorldTest, ABodyRefusedByAFullWorldIsMadeOnceThereIsRoom)

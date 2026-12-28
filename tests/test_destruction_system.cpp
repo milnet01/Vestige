@@ -452,7 +452,7 @@ TEST_F(DestructionTest, ARestingObjectHitFromAboveKeepsItsOwnMotion)
 }
 
 // A body stands for its object's mesh, so the mesh has no static box as well. One
-// whose body could not be made (Jolt takes no box this thin) keeps its box.
+// whose body could not be made (a box under 1 mm) keeps its box.
 TEST_F(DestructionTest, ABodysMeshIsNotAlsoAStaticBox)
 {
     Entity* moving = addSolid("Moving", glm::vec3(0.0f, 5.0f, 0.0f), glm::vec3(1.0f),
@@ -463,7 +463,7 @@ TEST_F(DestructionTest, ABodysMeshIsNotAlsoAStaticBox)
     addSolid("Fixed", glm::vec3(9.0f, 5.0f, 0.0f), glm::vec3(1.0f), BodyMotionType::STATIC);
     Entity* plain = m_scene->createEntity("Plain");
     plain->addComponent<MeshRenderer>(m_resources.getCubeMesh(), nullptr);
-    addSolid("Thin", glm::vec3(18.0f, 5.0f, 0.0f), glm::vec3(1.0f, 0.02f, 1.0f),
+    addSolid("Thin", glm::vec3(18.0f, 5.0f, 0.0f), glm::vec3(1.0f, 0.0005f, 1.0f),
              BodyMotionType::DYNAMIC);
     frame(0.0f);
 

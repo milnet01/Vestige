@@ -67,12 +67,12 @@ public:
     std::optional<float> restitution;
 
     /// @brief The bounce the body gets: `restitution`, or where that is unset
-    ///        FIXED_BODY_RESTITUTION for a static body and
-    ///        MOVING_BODY_RESTITUTION for any other.
+    ///        MOVING_BODY_RESTITUTION for a dynamic body and
+    ///        FIXED_BODY_RESTITUTION for any other.
     float effectiveRestitution() const
     {
-        return restitution.value_or(motionType == BodyMotionType::STATIC ? FIXED_BODY_RESTITUTION
-                                                                          : MOVING_BODY_RESTITUTION);
+        return restitution.value_or(motionType == BodyMotionType::DYNAMIC
+                                        ? MOVING_BODY_RESTITUTION : FIXED_BODY_RESTITUTION);
     }
 
     /// @brief Surface material used to pick the procedural footstep / impact
@@ -127,7 +127,8 @@ public:
     /// has the velocity of the move), else the body is placed at once.
     void syncTransform(float deltaTime = 0.0f);
 
-    /// @brief Applies a force (in Newtons) to the body center.
+    /// @brief Pushes the body's center with this force (in newtons) for one
+    ///        frame (see PhysicsWorld::applyForce).
     void addForce(const glm::vec3& force);
 
     /// @brief Applies an impulse (instantaneous velocity change).

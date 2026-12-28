@@ -7,6 +7,7 @@
 #include "physics/rigid_body.h"
 #include "physics/jolt_helpers.h"
 #include "renderer/mesh.h"
+#include "scene/component_limits.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 #include "core/logger.h"
@@ -301,28 +302,35 @@ JPH::RefConst<JPH::Shape> RigidBody::makeOwnMeshShape()
 
 JPH::RefConst<JPH::Shape> RigidBody::makeShape()
 {
-    // Dimensions are checked per shape type: Jolt asserts on the rest.
+    // Dimensions are checked per shape type, against the smallest that the
+    // inspector and the scene loader let through. NaN is too small as well.
+    static_assert(ComponentLimits::MIN_SHAPE_SIZE == 0.001f);
+    static constexpr const char* TOO_SMALL_END = " must be at least 1 mm";
+    const auto isTooSmall = [](float size) { return !(size >= ComponentLimits::MIN_SHAPE_SIZE); };
     switch (shapeType)
     {
     case CollisionShapeType::BOX:
-        if (shapeSize.x < 0.05f || shapeSize.y < 0.05f || shapeSize.z < 0.05f)
+        if (isTooSmall(shapeSize.x) || isTooSmall(shapeSize.y) || isTooSmall(shapeSize.z))
         {
-            Logger::warning("RigidBody: no body created; each box half-extent must be at least 0.05 m");
+            Logger::warning(std::string("RigidBody: no body created; each box half-extent")
+                            + TOO_SMALL_END);
             return nullptr;
         }
+        // BoxShape rounds a thin box's edges less, so it keeps its size.
         return new JPH::BoxShape(JPH::Vec3(shapeSize.x, shapeSize.y, shapeSize.z));
     case CollisionShapeType::SPHERE:
-        if (shapeSize.x <= 0.0f)
+        if (isTooSmall(shapeSize.x))
         {
-            Logger::warning("RigidBody: no body created; the sphere radius must be positive");
+            Logger::warning(std::string("RigidBody: no body created; the sphere radius")
+                            + TOO_SMALL_END);
             return nullptr;
         }
         return new JPH::SphereShape(shapeSize.x);
     case CollisionShapeType::CAPSULE:
-        if (shapeSize.x <= 0.0f || shapeSize.y <= 0.0f)  // radius, halfHeight
+        if (isTooSmall(shapeSize.x) || isTooSmall(shapeSize.y))  // radius, halfHeight
         {
-            Logger::warning("RigidBody: no body created; the capsule radius and half-height "
-                            "must be positive");
+            Logger::warning(std::string("RigidBody: no body created; the capsule radius and "
+                                        "half-height") + TOO_SMALL_END);
             return nullptr;
         }
         return new JPH::CapsuleShape(shapeSize.y, shapeSize.x);

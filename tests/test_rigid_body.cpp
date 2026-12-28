@@ -803,7 +803,7 @@ TEST(RigidBody, TooSmallShapeIsReported)
         glm::vec3 size;
     };
     const Case cases[] = {
-        {CollisionShapeType::BOX, glm::vec3(0.01f, 1.0f, 1.0f)},
+        {CollisionShapeType::BOX, glm::vec3(0.0005f, 1.0f, 1.0f)},
         {CollisionShapeType::SPHERE, glm::vec3(0.0f)},
         {CollisionShapeType::CAPSULE, glm::vec3(0.5f, 0.0f, 0.0f)},
     };
