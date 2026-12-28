@@ -111,21 +111,60 @@ TEST(ScriptGraph, JsonRoundTrip)
 {
     ScriptGraph original;
     original.name = "TestGraph";
-    uint32_t id1 = original.addNode("OnStart", 0.0f, 0.0f);
-    uint32_t id2 = original.addNode("PrintToScreen", 200.0f, 0.0f);
-    original.addConnection(id1, "Started", id2, "Exec");
+    uint32_t id1 = original.addNode("OnStart", -12.5f, 30.25f);
+    uint32_t id2 = original.addNode("PrintToScreen", 200.0f, -7.0f);
+    original.findNode(id2)->properties = {
+        {"message", ScriptValue("Hello")}, {"duration", ScriptValue(2.5f)},
+        {"repeat", ScriptValue(3)}, {"shadow", ScriptValue(true)},
+        {"colour", ScriptValue(glm::vec3(0.25f, 0.5f, 0.75f))}};
+    uint32_t link1 = original.addConnection(id1, "Started", id2, "Exec");
+    uint32_t link2 = original.addConnection(id2, "Text", id1, "Name");
+    ASSERT_NE(link1, 0u);
+    ASSERT_NE(link2, 0u);
 
     original.variables.push_back({"health", ScriptDataType::FLOAT,
-                                  ScriptValue(100.0f), VariableScope::GRAPH});
+                                  ScriptValue(87.5f), VariableScope::SAVED});
 
-    auto json = original.toJson();
-    auto restored = ScriptGraph::fromJson(json);
+    // Through text, as a file holds it.
+    auto restored = ScriptGraph::fromJson(nlohmann::json::parse(original.toJson().dump()));
 
     EXPECT_EQ(restored.name, "TestGraph");
-    EXPECT_EQ(restored.nodes.size(), 2u);
-    EXPECT_EQ(restored.connections.size(), 1u);
-    EXPECT_EQ(restored.variables.size(), 1u);
+    ASSERT_EQ(restored.nodes.size(), original.nodes.size());
+    for (size_t i = 0; i < original.nodes.size(); ++i)
+    {
+        SCOPED_TRACE(original.nodes[i].typeName);
+        EXPECT_EQ(restored.nodes[i].id, original.nodes[i].id);
+        EXPECT_EQ(restored.nodes[i].typeName, original.nodes[i].typeName);
+        EXPECT_EQ(restored.nodes[i].posX, original.nodes[i].posX);
+        EXPECT_EQ(restored.nodes[i].posY, original.nodes[i].posY);
+        EXPECT_EQ(restored.nodes[i].properties.size(), original.nodes[i].properties.size());
+        for (const auto& [name, value] : original.nodes[i].properties)
+        {
+            const auto it = restored.nodes[i].properties.find(name);
+            ASSERT_NE(it, restored.nodes[i].properties.end()) << name;
+            EXPECT_EQ(it->second.getType(), value.getType()) << name;
+            EXPECT_TRUE(it->second == value) << name;
+        }
+    }
+    ASSERT_EQ(restored.connections.size(), original.connections.size());
+    for (size_t i = 0; i < original.connections.size(); ++i)
+    {
+        SCOPED_TRACE(original.connections[i].sourcePin);
+        EXPECT_EQ(restored.connections[i].id, original.connections[i].id);
+        EXPECT_EQ(restored.connections[i].sourceNode, original.connections[i].sourceNode);
+        EXPECT_EQ(restored.connections[i].sourcePin, original.connections[i].sourcePin);
+        EXPECT_EQ(restored.connections[i].targetNode, original.connections[i].targetNode);
+        EXPECT_EQ(restored.connections[i].targetPin, original.connections[i].targetPin);
+    }
+    ASSERT_EQ(restored.variables.size(), 1u);
     EXPECT_EQ(restored.variables[0].name, "health");
+    EXPECT_EQ(restored.variables[0].dataType, ScriptDataType::FLOAT);
+    EXPECT_TRUE(restored.variables[0].defaultValue == original.variables[0].defaultValue);
+    EXPECT_EQ(restored.variables[0].scope, VariableScope::SAVED);
+
+    // A node or link added after loading must not take an id already in use.
+    EXPECT_EQ(restored.nextNodeId, original.nextNodeId);
+    EXPECT_EQ(restored.nextConnectionId, original.nextConnectionId);
 }
 
 TEST(ScriptInstance, InitializeFromGraph)
