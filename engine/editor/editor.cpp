@@ -25,6 +25,7 @@
 #include "utils/config_path.h"
 
 #include <functional>
+#include <utility>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -236,6 +237,11 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
     if (!m_isInitialized)
     {
         return;
+    }
+
+    if (m_mode == EditorMode::PLAY && FileMenu::isQuitShortcutPressed())
+    {
+        m_quitRequested = true;  // the engine leaves Play first, then asks
     }
 
     if (m_mode == EditorMode::EDIT)
@@ -1883,6 +1889,11 @@ void Editor::cancelSceneTools()
     m_roofTool.cancel();
     m_stairTool.cancel();
     m_pathTool.cancel();
+}
+
+bool Editor::takeQuitRequest()
+{
+    return std::exchange(m_quitRequested, false);
 }
 
 EditorMode Editor::getMode() const

@@ -128,6 +128,9 @@ public:
     /// @param selection Selection to clear on new/open.
     void processShortcuts(Scene* scene, Selection& selection);
 
+    /// @brief True in the frame Ctrl+Q is pressed. Call inside an ImGui frame.
+    static bool isQuitShortcutPressed();
+
     /// @brief Draws file browser dialogs and the unsaved changes modal.
     /// Call once per frame, after all panels.
     /// @param scene Active scene.

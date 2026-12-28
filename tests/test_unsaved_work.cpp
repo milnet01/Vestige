@@ -263,6 +263,32 @@ TEST(RecoveryOffer, FileShortcutsWaitForTheAnswer_1456)
     EXPECT_EQ(editing.scene.findEntity("Keep"), nullptr);
 }
 
+// 3D_E-1797: Play mode asks for the shortcut by itself, with no panel drawn.
+TEST(QuitShortcut, IsSeenOnceWithNoPanelOnScreen_1797)
+{
+    const ScopedImGui imgui;
+    int seen = 0;
+    const auto frame = [&]()
+    {
+        ImGui::NewFrame();
+        seen += FileMenu::isQuitShortcutPressed() ? 1 : 0;
+        ImGui::Render();
+    };
+    frame();
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Q, true);
+    frame();
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Q, false);
+    frame();
+    EXPECT_EQ(seen, 0) << "Q alone is the player's";
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Q, true);
+    for (int i = 0; i < 5; ++i)
+    {
+        frame();
+    }
+    EXPECT_EQ(seen, 1);
+}
+
 TEST(RecoveryOffer, AnotherDialogWaitsInsteadOfReplacingIt_1456)
 {
     const ScopedConfig config;

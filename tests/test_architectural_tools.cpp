@@ -359,6 +359,17 @@ TEST(StairToolTest, StepCountMatchesTheBuiltStairs)
     EXPECT_EQ(tool.getStepCount(), 17);
 }
 
+// 3D_E-1797: Escape turns off the tool in hand; only then would it start Play.
+TEST(EditorModeTools, EscapeTurnsOffTheToolInHandFirst_1797)
+{
+    Editor editor;
+    EXPECT_FALSE(editor.cancelPlacementTool()) << "with no tool on, Escape plays";
+    editor.getWallTool().activate();
+    EXPECT_TRUE(editor.cancelPlacementTool());
+    EXPECT_FALSE(editor.getWallTool().isActive());
+    EXPECT_FALSE(editor.cancelPlacementTool());
+}
+
 // 3D_E-1137: leaving edit mode closes the tool dialogs, which edit a scene
 // that play mode does not hand the editor.
 TEST(EditorModeTools, EnteringPlayModeClosesTheToolDialogs_1137)

@@ -1154,7 +1154,12 @@ bool Engine::initialize(const EngineConfig& config)
                 }
                 else if (m_editor)
                 {
-                    toggleEditorMode();
+                    // Escape first turns off the tool in hand; the next one plays.
+                    if (m_editor->getMode() == EditorMode::PLAY
+                        || !m_editor->cancelPlacementTool())
+                    {
+                        toggleEditorMode();
+                    }
                 }
                 else
                 {
@@ -1917,10 +1922,12 @@ bool Engine::run()
     {
         // Handle window close (X button) — route through FileMenu for unsaved
         // changes check instead of quitting immediately. A stop signal
-        // (Ctrl-C, SIGTERM, Ctrl-Break) asks the same thing, once.
+        // (Ctrl-C, SIGTERM, Ctrl-Break) asks the same thing, once, and so does
+        // Ctrl+Q in Play mode.
         const bool stopSignal = !m_stopSignalSeen && stopSignalReceived();
         m_stopSignalSeen = m_stopSignalSeen || stopSignal;
-        if (m_window->shouldClose() || stopSignal)
+        const bool quitKey = m_editor && m_editor->takeQuitRequest();
+        if (m_window->shouldClose() || stopSignal || quitKey)
         {
             // The WindowCloseEvent listener (initialize) asks the File menu, or
             // stops the loop when there is no editor; other systems may listen

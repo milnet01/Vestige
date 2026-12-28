@@ -161,6 +161,15 @@ public:
     /// @brief Toggles between EDIT and PLAY mode.
     void toggleMode();
 
+    /// @brief True once after Ctrl+Q was pressed in PLAY mode. The caller then
+    ///        does what closing the window does, which leaves Play first.
+    bool takeQuitRequest();
+
+    /// @brief Turns off the ruler or placement tool that is on, as Escape does
+    ///        before it would start Play. The brushes stay as they are.
+    /// @return False when none is on.
+    bool cancelPlacementTool();
+
     /// @brief Sets the bus that announces mode changes, and announces the
     ///        current mode on it. Engine calls this once every system has
     ///        subscribed, so the editor starts silent.
@@ -526,6 +535,7 @@ private:
     glm::vec2 m_viewportMin = glm::vec2(0.0f);
     glm::vec2 m_viewportMax = glm::vec2(0.0f);
 
+    bool m_quitRequested = false;  ///< See takeQuitRequest().
     ViewportMouse m_viewportMouse;
     EditorTool m_activeTool = EditorTool::NONE;
     ToolPick m_toolPick;

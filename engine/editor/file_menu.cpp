@@ -141,6 +141,11 @@ bool isTextBeingTyped()
 
 }  // namespace
 
+bool FileMenu::isQuitShortcutPressed()
+{
+    return ImGui::Shortcut(QUIT_SHORTCUT, ImGuiInputFlags_RouteGlobal);
+}
+
 ImGuiKeyChord FileMenu::pressedShortcut()
 {
     // Global routes: a focused panel that claims the same keys (the script

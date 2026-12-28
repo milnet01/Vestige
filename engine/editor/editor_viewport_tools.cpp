@@ -84,6 +84,19 @@ void Editor::keepOneToolOn()
     }
 }
 
+bool Editor::cancelPlacementTool()
+{
+    keepOneToolOn();  // a menu may have turned one on since the last frame
+    if (m_activeTool == EditorTool::NONE || m_activeTool == EditorTool::PLANT_BRUSH
+        || m_activeTool == EditorTool::TERRAIN_BRUSH)
+    {
+        return false;
+    }
+    cancelTool(m_activeTool);
+    m_activeTool = EditorTool::NONE;
+    return true;
+}
+
 bool Editor::isToolWaitingForClick(const Terrain* shownTerrain) const
 {
     switch (m_activeTool)
