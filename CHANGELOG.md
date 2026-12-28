@@ -30,6 +30,146 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-28 Changed — check your 2D scenes and your sensors
+
+- **Changed**: check 2D scenes you made with 0.1.78 or earlier. The Console
+  names the objects to look at when you open one (3D_E-1583, 3D_E-1782,
+  3D_E-1779, 3D_E-1784):
+  - A collider grows and shrinks with its object. One you sized by hand to fit
+    a scaled object is now too big.
+  - Collision categories and masks work.
+  - A 2D game can have pits: nothing lies under your floors any more. A level
+    without end walls lets the player fall out.
+  - A tilemap draws in its own layer and order, so a sprite in a lower layer is
+    behind it.
+  - An edge chain is solid from both sides, so nobody can jump up through one.
+- **Changed**: a sensor sets off On Trigger Enter and On Trigger Exit, no longer
+  the On Collision nodes. Saved scripts that start with On Trigger Enter begin
+  to act; the log warns about one that only has On Collision nodes. Each object
+  gives one Enter and one Exit, however many of its parts touch (3D_E-1546).
+- **Changed**: Apply Force pushes for exactly one frame, and a push repeated
+  every frame is equally strong at any frame rate. Use Apply Impulse for a
+  single kick (3D_E-1499).
+- **Fixed**: hiding or switching off a 2D group hides its sprites and tiles, and
+  stops the cameras, players and scrolling maps in it. What is switched off can
+  no longer be bumped into (3D_E-1582, 3D_E-1779).
+- **Fixed**: the editor shows a 2D camera's view from where the camera is, and
+  the move handles sit on the 2D object you picked (3D_E-1780, 3D_E-1581).
+- **Fixed**: after you open another scene, the old landscape no longer stays
+  there solid and unseen (3D_E-1779).
+
+### 2026-12-28 Fixed — physics, cloth and scripts
+
+- **Fixed**: thin boxes, down to 2 mm, are solid; under 10 cm thick they had no
+  collider. A crate that may not bounce no longer hops on a moving lift, and an
+  enormous push no longer makes a character disappear (3D_E-1491, 3D_E-1496,
+  3D_E-1827).
+- **Fixed**: crowded scenes have room for more contacts, and the log says when a
+  limit is passed (3D_E-1498).
+- **Fixed**: light cloth no longer freezes in mid-air while it falls, and equal
+  cloths come to rest at the same frame. A cloth preset keeps the direction of
+  the wind (3D_E-1501, 3D_E-1502, 3D_E-1503).
+- **Added**: a script node that gives an object's place in the world, Get World
+  Position (3D_E-1548).
+- **Fixed**: a script stops when its object is destroyed, and a script that
+  keeps setting off its own events is stopped and named in the log (3D_E-1788,
+  3D_E-1544, 3D_E-1545).
+- **Fixed**: setting a light's colour in a script no longer makes it brighter,
+  and a coloured light keeps its colour when it is switched off and on. A light
+  that was black from the start reaches full white (3D_E-1541, 3D_E-1547).
+- **Fixed**: On Weather Changed fires. In the script templates each pickup adds
+  1 to the score, other scripts can read the checkpoint, and sounds play where
+  they happen (3D_E-1362, 3D_E-1542, 3D_E-1548).
+- **Fixed**: a script file with damaged numbers is refused or repaired with a
+  message, instead of loading wrongly or never opening again (3D_E-1543).
+
+### 2026-12-28 Fixed — opening models
+
+- **Security**: a damaged or hostile model or picture file no longer closes
+  Vestige or fills the memory. It is refused, and the log says why. Files beside
+  a model may be up to 2 GB together (3D_E-1601).
+- **Changed**: a model that stores no normals is shaded flat, as its format
+  asks. Its boxes no longer look rounded, so it can look different from before
+  (3D_E-1604).
+- **Fixed**: textures and data files with spaces or other special characters in
+  their names load, and a model with an empty or unknown built-in picture opens
+  with a plain texture in its place (3D_E-1599, 3D_E-1757).
+- **Fixed**: models with compactly stored texture coordinates no longer show
+  scrambled textures, black-and-white pictures show grey instead of red, and
+  zero normals no longer spoil the picture (3D_E-1602, 3D_E-1646, 3D_E-1653).
+- **Fixed**: parts of a character with too many bones are no longer pulled to
+  its middle. The log says when a second skeleton or an animation of something
+  that is not a joint is not used (3D_E-1369, 3D_E-1603).
+- **Fixed**: things no longer catch on the seams of a flat floor whose model has
+  no normals (3D_E-1604).
+- **Fixed**: OBJ files with lines continued by a backslash load correctly
+  (3D_E-1606).
+
+### 2026-12-28 Fixed — saving, and the editor's text size
+
+- **Fixed, lost work**: an object or component you switched off stays off after
+  you save and reopen. Scenes with very many models keep them all, and the fog's
+  sun glow is saved (3D_E-1370, 3D_E-1432, 3D_E-1767).
+- **Fixed, lost work**: saving a scene no longer removes the landscape files of
+  a copy or a neighbouring scene. When a drive cannot confirm a save, the work
+  from just before it is kept (3D_E-1533, 3D_E-1536).
+- **Fixed**: the editor no longer offers to recover an auto-save that is older
+  than the scene, and the box says which of the two is older (3D_E-1536).
+- **Fixed**: a copied group, such as a door hinged to its frame, has its links
+  between the copies. A missing landscape height file, a wrong fog number and a
+  patch of plants listed twice are reported when a scene opens (3D_E-1431,
+  3D_E-1444, 3D_E-1534, 3D_E-1749).
+- **Added**: the UI scale setting also enlarges the editor: text, spacing,
+  scrollbars, gizmo handles and scripts, at once. Until you choose one, the
+  editor uses your screen's own scale. The setting is called *Automatic*
+  (3D_E-1814).
+- **Fixed**: changes to character limb targets, animation states, the active
+  camera, a sprite's image and tilemap layers can be undone, and count as
+  unsaved work (3D_E-1766).
+- **Fixed**: a value you are typing for one object stays with it when you click
+  another. A number you type stays inside its field's limits, and saving a biome
+  under a name in use asks first (3D_E-1429, 3D_E-1748, 3D_E-1773).
+- **Fixed**: Escape closes an open list first, then the box around it. New from
+  Template and the first-run wizard appear in fullscreen too, and a minimised
+  window loses neither your typing nor a message on screen (3D_E-1572,
+  3D_E-1819, 3D_E-1821).
+
+### 2026-12-28 Fixed — sound and the world
+
+- **Fixed**: a stereo sound placed in the world fades with distance. Voices you
+  cannot hear no longer keep the music quiet, and music that plays once can be
+  played again (3D_E-1510, 3D_E-1511, 3D_E-1520).
+- **Fixed**: music mood, silence and waiting music accents no longer carry over
+  into the next scene or Play session (3D_E-1521).
+- **Fixed**: with automatic device switching, sound comes back when you plug
+  your only headset in again, and looking for it does not hold up the picture
+  (3D_E-1514).
+- **Fixed**: baked room echoes work for scenes in any folder. Where one is
+  missing the echo zones play, and one baked echo no longer silences the others
+  (3D_E-1471, 3D_E-1518).
+- **Fixed**: preloading compressed sounds keeps to its memory limit, and a
+  mistake in the audio mix file drops that one rule (3D_E-1470, 3D_E-1508,
+  3D_E-1509).
+- **Fixed**: baking a walkable area with an unusable setting, or with an object
+  very far away, says why it cannot, instead of crashing or filling the memory.
+  A small site inside a 2 km backdrop bakes. The old scene's area is gone after
+  New or Open (3D_E-1531, 3D_E-1532).
+- **Fixed**: grass keeps out of clearings and no longer vanishes early at the
+  edge of the picture; shadows no longer fade for a few frames between two
+  distance bands (3D_E-1376, 3D_E-1379).
+- **Fixed**: the log says when a scene has more lamps than Vestige can light,
+  and how many were left out. When the table for sky lighting cannot be made,
+  the next sky you load tries again (3D_E-1375, 3D_E-1378).
+
+### 2026-12-28 Changed — audit tool 3.0.0
+
+- **Changed**: the audit web page prints an address with a one-time key at each
+  start, and answers only the browser tab that opened it (3D_E-1681).
+- **Fixed**: audit reports never quote a line that holds a password or key. An
+  audit that crashes, cannot start or skips a check always says so and exits
+  with 3. Its own changelog, `tools/audit/CHANGELOG.md`, lists the rest
+  (3D_E-1687, 3D_E-1688, 3D_E-1660).
+
 ### 2026-12-28 Fixed — a calmer picture
 
 - **Fixed**: with temporal anti-aliasing, the default, trees, grass, land, water
