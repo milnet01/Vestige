@@ -10,6 +10,8 @@
 
 #include "renderer/light.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -32,19 +34,36 @@ struct PointShadowConfig
 ///        also needs a new branch in its calcPointShadow.
 constexpr int MAX_POINT_SHADOW_LIGHTS = 2;
 
-/// @brief Selects up to maxCasters shadow-casting lights from a list, returning
-///        their indices. Pure function — no GL state, testable headlessly.
+/// @brief Selects the maxCasters shadow-casting lights nearest to @p eye,
+///        returning their indices in list order. Of two equally near, the first
+///        in the list wins. Pure function — no GL state, testable headlessly.
 inline std::vector<int> selectShadowCastersFromLights(
-    const std::vector<PointLight>& lights, int maxCasters)
+    const std::vector<PointLight>& lights, int maxCasters, const glm::vec3& eye)
 {
     std::vector<int> result;
     for (int i = 0; i < static_cast<int>(lights.size()); ++i)
     {
-        if (lights[static_cast<size_t>(i)].castsShadow
-            && static_cast<int>(result.size()) < maxCasters)
+        if (lights[static_cast<size_t>(i)].castsShadow)
         {
             result.push_back(i);
         }
+    }
+    const size_t most = static_cast<size_t>(std::max(maxCasters, 0));
+    if (result.size() > most)
+    {
+        const auto squaredDistance = [&](int index)
+        {
+            const glm::vec3 toLight = lights[static_cast<size_t>(index)].position - eye;
+            return glm::dot(toLight, toLight);
+        };
+        std::stable_sort(result.begin(), result.end(), [&](int a, int b)
+        {
+            return squaredDistance(a) < squaredDistance(b);
+        });
+        result.resize(most);
+        // List order, not distance: a light must keep its shadow map while the
+        // camera walks between two lights, or both maps are drawn again.
+        std::sort(result.begin(), result.end());
     }
     return result;
 }

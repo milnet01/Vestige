@@ -741,7 +741,7 @@ private:
     /// two-sided, matrices and bone poses (3D_E-1209). Keep it in step with what that draw reads.
     static uint64_t pointShadowBatchSignature(const InstanceBatch& batch);
     /// @brief Copies the scene's lights into the renderer and picks the
-    ///        shadow-casting point lights.
+    ///        shadow-casting point lights, those nearest m_shadowCasterEye.
     void applySceneLights(const SceneRenderData& renderData);
 
     /// @brief Warns how many lights the limits left out, once for each new
@@ -1038,6 +1038,8 @@ private:
     std::vector<SceneRenderData::RenderItem> m_culledItems;
     std::vector<SceneRenderData::RenderItem> m_sortedTransparentItems;
     std::vector<int> m_shadowCasters;
+    /// Where the camera was when the point shadow maps were last drawn.
+    glm::vec3 m_shadowCasterEye = glm::vec3(0.0f);
     std::vector<SceneRenderData::RenderItem> m_shadowCasterItems;
     std::vector<SceneRenderData::RenderItem> m_cascadeCulledCasters;
 

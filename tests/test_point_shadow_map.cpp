@@ -42,6 +42,8 @@ TEST(PointLightCastsShadowTest, DefaultFalse)
 
 namespace
 {
+const glm::vec3 kEye(0.0f);
+
 PointLight makeLight(bool castsShadow)
 {
     PointLight light;
@@ -53,7 +55,7 @@ PointLight makeLight(bool castsShadow)
 TEST(SelectShadowCastersTest, EmptyListSelectsNothing)
 {
     std::vector<PointLight> lights;
-    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS);
+    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS, kEye);
     EXPECT_TRUE(casters.empty());
 }
 
@@ -62,7 +64,7 @@ TEST(SelectShadowCastersTest, NonCastersAreSkipped)
     std::vector<PointLight> lights = {
         makeLight(false), makeLight(false), makeLight(false)
     };
-    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS);
+    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS, kEye);
     EXPECT_TRUE(casters.empty());
 }
 
@@ -70,7 +72,7 @@ TEST(SelectShadowCastersTest, FewerThanMaxSelectsAll)
 {
     // One caster, cap of 2 — selects the single caster.
     std::vector<PointLight> lights = { makeLight(true) };
-    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS);
+    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS, kEye);
     ASSERT_EQ(casters.size(), 1u);
     EXPECT_EQ(casters[0], 0);
 }
@@ -78,7 +80,7 @@ TEST(SelectShadowCastersTest, FewerThanMaxSelectsAll)
 TEST(SelectShadowCastersTest, ExactlyMaxSelectsAll)
 {
     std::vector<PointLight> lights = { makeLight(true), makeLight(true) };
-    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS);
+    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS, kEye);
     ASSERT_EQ(casters.size(), static_cast<size_t>(MAX_POINT_SHADOW_LIGHTS));
     EXPECT_EQ(casters[0], 0);
     EXPECT_EQ(casters[1], 1);
@@ -86,15 +88,15 @@ TEST(SelectShadowCastersTest, ExactlyMaxSelectsAll)
 
 TEST(SelectShadowCastersTest, OverLimitRejectsExtras_CV14)
 {
-    // The headline CV14 case: MAX+1 shadow-casting lights. Only the first
-    // MAX_POINT_SHADOW_LIGHTS (by index) are selected; the surplus is dropped.
+    // The headline CV14 case: MAX+1 shadow-casting lights, all equally near.
+    // Only the first MAX_POINT_SHADOW_LIGHTS (by index) are selected.
     std::vector<PointLight> lights;
     for (int i = 0; i < MAX_POINT_SHADOW_LIGHTS + 1; ++i)
     {
         lights.push_back(makeLight(true));
     }
 
-    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS);
+    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS, kEye);
 
     ASSERT_EQ(casters.size(), static_cast<size_t>(MAX_POINT_SHADOW_LIGHTS));
     // Lowest indices win; the (MAX+1)-th light is not present.
@@ -112,17 +114,31 @@ TEST(SelectShadowCastersTest, SelectsLowestIndicesAmongInterleavedCasters)
         makeLight(false), makeLight(true), makeLight(true), makeLight(true)
     };
 
-    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS);
+    auto casters = selectShadowCastersFromLights(lights, MAX_POINT_SHADOW_LIGHTS, kEye);
 
     ASSERT_EQ(casters.size(), 2u);
     EXPECT_EQ(casters[0], 1);
     EXPECT_EQ(casters[1], 2);
 }
 
+TEST(SelectShadowCastersTest, TheNearestLightsWinWhereverTheyAreListed_1631)
+{
+    std::vector<PointLight> lights = { makeLight(true), makeLight(true), makeLight(true) };
+    lights[0].position = glm::vec3(0.0f, 0.0f, -40.0f);
+    lights[1].position = glm::vec3(0.0f, 0.0f, -20.0f);
+    lights[2].position = glm::vec3(0.0f, 0.0f, -1.0f);
+
+    EXPECT_EQ(selectShadowCastersFromLights(lights, 2, kEye), (std::vector<int>{1, 2}));
+    EXPECT_EQ(selectShadowCastersFromLights(lights, 1, kEye), std::vector<int>{2});
+    // From the far end the first two are nearer.
+    EXPECT_EQ(selectShadowCastersFromLights(lights, 2, glm::vec3(0.0f, 0.0f, -45.0f)),
+              (std::vector<int>{0, 1}));
+}
+
 TEST(SelectShadowCastersTest, ZeroCapRejectsEverything)
 {
     // Defensive: a cap of 0 selects nothing even when lights cast shadows.
     std::vector<PointLight> lights = { makeLight(true), makeLight(true) };
-    auto casters = selectShadowCastersFromLights(lights, 0);
+    auto casters = selectShadowCastersFromLights(lights, 0, kEye);
     EXPECT_TRUE(casters.empty());
 }

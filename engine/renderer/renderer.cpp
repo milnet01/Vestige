@@ -3326,6 +3326,9 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
         // Reset per-frame stats
         m_cullingStats.drawCalls = 0;
         m_cullingStats.instanceBatches = 0;
+        // A geometry-only pass keeps the last eye. It reads the shadow maps this
+        // one draws, so from a mirrored camera it must still pick the same lights.
+        m_shadowCasterEye = camera.getPosition();
     }
 
     applySceneLights(renderData);
@@ -4041,7 +4044,8 @@ void Renderer::renderBakeShadows(const SceneRenderData& renderData, const Camera
     // lit every surface in every capture, tent interior included. Later, the
     // maps are the main camera's, which is the wrong shadow from a probe.
     // So a bake draws its own: one sun volume over everything that casts, and
-    // the point-light cubes, which do not depend on a camera at all.
+    // the point-light cubes, of the lights nearest the camera.
+    m_shadowCasterEye = camera.getPosition();
     applySceneLights(renderData);
 
     m_shadowCasterItems.clear();
@@ -4273,7 +4277,8 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
 
 void Renderer::selectShadowCastingPointLights()
 {
-    m_shadowCasters = selectShadowCastersFromLights(m_pointLights, MAX_POINT_SHADOW_LIGHTS);
+    m_shadowCasters = selectShadowCastersFromLights(m_pointLights, MAX_POINT_SHADOW_LIGHTS,
+                                                    m_shadowCasterEye);
 }
 
 namespace

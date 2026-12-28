@@ -275,3 +275,24 @@ TEST_F(RendererFrameInputsTest, SoftParticlesReadThisFramesDepthAfterACameraJump
         m_renderer->endFrame(1.0f / 60.0f);
     }
 }
+
+TEST_F(RendererFrameInputsTest, EveryPassUsesTheLampsNearestTheMainCameraAsCasters_1631)
+{
+    for (const glm::vec3& position : {glm::vec3(0.0f, 0.0f, -50.0f), glm::vec3(0.0f, 2.0f, 0.0f),
+                                      glm::vec3(0.0f, 2.0f, 6.0f)})
+    {
+        PointLight lamp;
+        lamp.position = position;
+        lamp.castsShadow = true;
+        m_data.pointLights.push_back(lamp);
+    }
+
+    drawMainPass(m_camera);
+    EXPECT_EQ(intUniform("u_pointShadowIndices[0]"), 1);
+    EXPECT_EQ(intUniform("u_pointShadowIndices[1]"), 2);
+
+    // Its shadow maps are the main pass's, whatever it is drawn from.
+    drawGeometryOnly(Camera(glm::vec3(0.0f, 0.0f, -48.0f), -90.0f, 0.0f));
+    EXPECT_EQ(intUniform("u_pointShadowIndices[0]"), 1);
+    EXPECT_EQ(intUniform("u_pointShadowIndices[1]"), 2);
+}
