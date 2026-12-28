@@ -42,6 +42,9 @@ All notable changes to the Formula Workbench are documented in this file.
   that is neither input nor coefficient, or two formulas with one function
   name, exits non-zero with the reason and writes no file. When the library
   file holds formulas that were refused, it says how many.
+- **Copy as C++ and Copy as GLSL do the same (3D_E-1332).** They show the
+  reason instead of copying code that would not compile. The C++ text comes
+  from the code generator, as in a compiled library.
 - **Smaller faults (3D_E-1300).** `--self-benchmark` exits non-zero when
   the report could not be written. An argument no command takes is refused; it
   used to open the window. `--help` lists every command. The PySR and

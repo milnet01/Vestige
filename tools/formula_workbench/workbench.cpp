@@ -989,75 +989,43 @@ void Workbench::renderValidation()
         ImGui::Text("Copy Formula as Code:");
 
         if (ImGui::Button("Copy as C++"))
-        {
-            // Build a temporary formula definition with current coefficients
-            // (fitted if available, otherwise initial values)
-            std::map<std::string, float> coeffsToUse = m_hasFitResult
-                ? m_fitResult.coefficients
-                : m_coefficients;
-
-            const ExprNode* expr = m_selectedFormula->getExpression(QualityTier::FULL);
-            if (expr)
-            {
-                // Build inline expression with coefficients baked in
-                std::string cppExpr = CodegenCpp::emitExpression(*expr, coeffsToUse);
-
-                // Build a complete function snippet
-                std::ostringstream out;
-                out << "// " << m_selectedFormula->description << "\n";
-                out << "// Coefficients:";
-                for (const auto& [cname, cval] : coeffsToUse)
-                    out << " " << cname << "=" << cval;
-                out << "\n";
-
-                std::string funcName = CodegenCpp::toCppFunctionName(m_selectedFormula->name);
-                std::string retType = CodegenCpp::toCppType(m_selectedFormula->output.type);
-                out << "inline " << retType << " " << funcName << "(";
-                bool first = true;
-                for (const auto& input : m_selectedFormula->inputs)
-                {
-                    if (!first) out << ", ";
-                    out << CodegenCpp::toCppParamType(input.type) << " " << input.name;
-                    first = false;
-                }
-                out << ")\n{\n    return " << cppExpr << ";\n}\n";
-
-                ImGui::SetClipboardText(out.str().c_str());
-                m_statusMessage = "C++ code copied to clipboard.";
-                m_statusTimer = 2.0f;
-            }
-            else
-            {
-                m_statusMessage = "No expression available for C++ export.";
-                m_statusTimer = 2.0f;
-            }
-        }
-
+            copyFormulaAs(CodeLanguage::CPP);
         ImGui::SameLine();
-
         if (ImGui::Button("Copy as GLSL"))
-        {
-            std::map<std::string, float> coeffsToUse = m_hasFitResult
-                ? m_fitResult.coefficients
-                : m_coefficients;
-
-            const std::string snippet =
-                CodegenGlsl::generateSnippet(*m_selectedFormula, coeffsToUse);
-            if (!snippet.empty())
-            {
-                ImGui::SetClipboardText(snippet.c_str());
-                m_statusMessage = "GLSL code copied to clipboard.";
-                m_statusTimer = 2.0f;
-            }
-            else
-            {
-                m_statusMessage = "No expression available for GLSL export.";
-                m_statusTimer = 2.0f;
-            }
-        }
+            copyFormulaAs(CodeLanguage::GLSL);
     }
 
     ImGui::End();
+}
+
+void Workbench::copyFormulaAs(CodeLanguage language)
+{
+    if (!m_selectedFormula)
+        return;
+    m_statusTimer = 2.0f;
+    if (!m_selectedFormula->getExpression(QualityTier::FULL))
+    {
+        m_statusMessage = "This formula has no expression to copy.";
+        return;
+    }
+
+    // The fitted coefficients or, before a fit, the ones on screen.
+    FormulaDefinition formula = m_selectedFormula->clone();
+    formula.coefficients = m_hasFitResult ? m_fitResult.coefficients : m_coefficients;
+    try
+    {
+        const std::string code = language == CodeLanguage::CPP
+            ? CodegenCpp::generateFunction(formula)
+            : CodegenGlsl::generateSnippet(formula, formula.coefficients);
+        ImGui::SetClipboardText(code.c_str());
+        m_statusMessage = language == CodeLanguage::CPP ? "C++ code copied to clipboard."
+                                                        : "GLSL code copied to clipboard.";
+    }
+    catch (const std::exception& e)
+    {
+        m_statusMessage = std::string("Not copied: ") + e.what();
+        m_statusTimer = 5.0f;
+    }
 }
 
 // ---------------------------------------------------------------------------

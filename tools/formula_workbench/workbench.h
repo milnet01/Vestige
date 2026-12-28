@@ -95,6 +95,16 @@ private:
     void showFitNotRun(const std::string& reason);
     void generateSyntheticData();
     void exportFormula(const std::string& path);
+
+    enum class CodeLanguage
+    {
+        CPP,
+        GLSL
+    };
+    /// @brief Puts the selected formula on the clipboard as a function, or
+    ///        shows in the status bar why it cannot be one.
+    void copyFormulaAs(CodeLanguage language);
+
     void openFileDialog();          ///< Opens the native file dialog for CSV import and returns at once
     void pollFileDialog();          ///< Imports the file picked, once the dialog has closed
     void batchFitCategory();        ///< Fit all formulas in the current category

@@ -10,6 +10,7 @@
 #include "test_helpers.h"
 #include "workbench.h"
 
+#include "formula/codegen_cpp.h"
 #include "utils/atomic_write.h"
 
 #include <gtest/gtest.h>
@@ -51,6 +52,9 @@ struct WorkbenchTestAccess
     void drawMenuBar() { workbench.renderMenuBar(); }
     bool quitRequested() const { return workbench.quitRequested(); }
     std::uint64_t dataRevision() const { return workbench.m_dataPoints.revision(); }
+    void copyAsCpp() { workbench.copyFormulaAs(Workbench::CodeLanguage::CPP); }
+    void copyAsGlsl() { workbench.copyFormulaAs(Workbench::CodeLanguage::GLSL); }
+    FormulaLibrary& library() { return workbench.m_library; }
     void drawDataTable() { workbench.renderDataEditor(); }
 
     std::vector<DataPoint>& data() { return workbench.m_dataPoints.edit(); }
@@ -537,4 +541,37 @@ TEST_F(WorkbenchActions, TheBenchmarkCanIgnoreTheFitHistoryOfThisFolder_1300)
 
     m_bench.exportTo("out.json");
     EXPECT_EQ(iterations(false), withoutFile);
+}
+
+TEST_F(WorkbenchActions, CopyAsCodeCopiesWhatTheGeneratorWritesOrSaysWhyNot_1332)
+{
+    Vestige::Test::PanelDriver panel([] {});  // owns the clipboard
+    FormulaDefinition formula;
+    formula.name = "two_lines";
+    formula.description = "First line\nsecond line";
+    formula.inputs = {{"x", FormulaValueType::FLOAT, "", 0.0f}};
+    formula.coefficients = {{"a", 1.0f}};
+    formula.expressions[QualityTier::FULL] =
+        ExprNode::binaryOp("*", ExprNode::variable("a"), ExprNode::variable("x"));
+    FormulaDefinition undeclared = formula.clone();
+    undeclared.name = "undeclared";
+    undeclared.expressions[QualityTier::FULL] = ExprNode::variable("ghost");
+    m_bench.library().registerFormula(formula.clone());
+    m_bench.library().registerFormula(std::move(undeclared));
+
+    m_bench.select("two_lines");
+    m_bench.coefficients()["a"] = 2.5f;
+    formula.coefficients["a"] = 2.5f;
+    m_bench.copyAsCpp();
+    const std::string copied = ImGui::GetClipboardText();
+    EXPECT_EQ(copied, CodegenCpp::generateFunction(formula));
+    EXPECT_EQ(copied.find("\nsecond line"), std::string::npos) << "the comment runs into the code";
+
+    m_bench.select("undeclared");
+    for (void (WorkbenchTestAccess::*copy)() : {&WorkbenchTestAccess::copyAsCpp, &WorkbenchTestAccess::copyAsGlsl})
+    {
+        EXPECT_NO_THROW((m_bench.*copy)());
+        EXPECT_NE(m_bench.status().find("ghost"), std::string::npos) << m_bench.status();
+        EXPECT_EQ(ImGui::GetClipboardText(), copied) << "text that does not compile was copied";
+    }
 }
