@@ -90,6 +90,10 @@ public:
     /// Use when certain input regions matter more than others (forward
     /// scatter in phase functions, highlight region in tonemap curves,
     /// grazing angles in BRDFs). Negative weights are clamped to 0.
+    ///
+    /// A formula that cannot be evaluated on the data (a variable no data
+    /// point gives, a vector operation) is not fitted: the result, here and
+    /// from `fit`, has no coefficients and `statusMessage` says why.
     static FitResult fitWeighted(const FormulaDefinition& formula,
                                  const std::vector<DataPoint>& data,
                                  const std::vector<float>& weights,
@@ -113,6 +117,14 @@ public:
                         QualityTier tier = QualityTier::FULL);
 
 private:
+    /// @brief The fit itself. Lets the evaluator's std::runtime_error through.
+    static FitResult runLevenbergMarquardt(const FormulaDefinition& formula,
+                                           const std::vector<DataPoint>& data,
+                                           const std::vector<float>& weights,
+                                           const std::map<std::string, float>& initialCoeffs,
+                                           QualityTier tier,
+                                           const FitConfig& config);
+
     /// @brief Fills `result.rmse`, `maxError` and `rSquared` from the
     /// unweighted residuals of the given coefficients.
     /// @return The unweighted sum of squared residuals.

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_workbench_actions.cpp
-/// @brief 3D_E-1705, 3D_E-1707: the Workbench's Fit, Validate, Undo and Export
+/// @brief 3D_E-1119, 3D_E-1705, 3D_E-1707: the Workbench's Fit, Validate, Undo and Export
 ///        keep the program running and the user's values and history whole.
 #include "fit_history.h"
+#include "imgui_panel_helpers.h"
 #include "test_helpers.h"
 #include "workbench.h"
 
@@ -34,6 +35,8 @@ struct WorkbenchTestAccess
     void undo() { workbench.undo(); }
     void redo() { workbench.redo(); }
     void exportTo(const std::string& path) { workbench.exportFormula(path); }
+    void importCsv(const std::string& path) { workbench.importCsv(path); }
+    void drawDataTable() { workbench.renderDataEditor(); }
 
     std::vector<DataPoint>& data() { return workbench.m_dataPoints; }
     std::map<std::string, float>& coefficients() { return workbench.m_coefficients; }
@@ -202,4 +205,72 @@ TEST_F(WorkbenchActions, ExportLeavesAHistoryItCannotReadAsItIs)
         EXPECT_EQ(readFile(HISTORY_FILE), damaged);
         EXPECT_NE(m_bench.status().find("history"), std::string::npos) << m_bench.status();
     }
+}
+
+namespace
+{
+
+/// Eight rows whose columns are named by @a header; the last is the observed one.
+void writeCsv(const std::string& path, const std::string& header)
+{
+    std::ofstream out(path);
+    out << header << '\n';
+    const auto columns = std::count(header.begin(), header.end(), ',') + 1;
+    for (int row = 1; row <= 8; ++row)
+    {
+        for (long c = 0; c < columns; ++c)
+            out << (c > 0 ? "," : "") << static_cast<float>(row) * 0.25f + static_cast<float>(c);
+        out << '\n';
+    }
+}
+
+} // namespace
+
+TEST_F(WorkbenchActions, ACsvWithoutTheFormulasColumnsShowsAnErrorInsteadOfFitting_1119)
+{
+    writeCsv("wrong.csv", "I0,distance,seen");
+    m_bench.select("beer_lambert");
+    m_bench.importCsv("wrong.csv");
+    ASSERT_EQ(m_bench.data().size(), 8u);
+    EXPECT_NE(m_bench.status().find("'depth'"), std::string::npos) << m_bench.status();
+    EXPECT_EQ(m_bench.status().find("'I0'"), std::string::npos) << m_bench.status();
+
+    EXPECT_NO_THROW(m_bench.fit());
+    EXPECT_FALSE(m_bench.hasFit());
+    EXPECT_NE(m_bench.status().find("Fit could not run"), std::string::npos) << m_bench.status();
+    EXPECT_NE(m_bench.status().find("'depth'"), std::string::npos) << m_bench.status();
+
+    EXPECT_NO_THROW(m_bench.validate());
+    EXPECT_FALSE(m_bench.hasValidation());
+    EXPECT_NE(m_bench.status().find("Validation could not run"), std::string::npos)
+        << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, AddingACsvWithoutTheFormulasColumnsAfterAFitKeepsRunning_1119)
+{
+    m_bench.select("beer_lambert");
+    m_bench.generateData();
+    m_bench.fit();
+    ASSERT_TRUE(m_bench.hasFit());
+
+    // It has the column the plot sweeps, so the fitted curve would be evaluated on it.
+    writeCsv("half.csv", "I0,seen");
+    EXPECT_NO_THROW(m_bench.importCsv("half.csv"));
+    EXPECT_FALSE(m_bench.hasFit());
+    EXPECT_NO_THROW(m_bench.validate());
+    EXPECT_FALSE(m_bench.hasValidation());
+}
+
+TEST_F(WorkbenchActions, ShowingTheDataTableDoesNotFillInMissingColumns_1119)
+{
+    writeCsv("wrong.csv", "I0,distance,seen");
+    m_bench.select("beer_lambert");
+    m_bench.importCsv("wrong.csv");
+    {
+        Vestige::Test::PanelDriver panel([this] { m_bench.drawDataTable(); });
+        panel.frames(3);
+    }
+    EXPECT_EQ(m_bench.data()[0].variables.count("depth"), 0u);
+    m_bench.fit();
+    EXPECT_FALSE(m_bench.hasFit()) << m_bench.status();
 }

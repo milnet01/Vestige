@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <optional>
 #include <random>
 #include <set>
@@ -440,7 +441,11 @@ void Workbench::renderDataEditor()
             for (const auto& name : scalarInputs)
             {
                 ImGui::TableNextColumn();
-                float val = m_dataPoints[i].variables[name];
+                // "nan" shows a value the imported file did not give; reading
+                // it with [] would store a 0 that is then fitted as data.
+                const auto cell = m_dataPoints[i].variables.find(name);
+                float val = cell != m_dataPoints[i].variables.end()
+                    ? cell->second : std::numeric_limits<float>::quiet_NaN();
                 ImGui::SetNextItemWidth(-1);
                 std::string label = "##" + name + std::to_string(i);
                 if (ImGui::InputFloat(label.c_str(), &val, 0.0f, 0.0f, "%.4f"))
@@ -1306,6 +1311,36 @@ void Workbench::reseedFromHistoryForCurrentData()
     }
 }
 
+std::string Workbench::listMissingInputs() const
+{
+    const ExprNode* expr = m_selectedFormula
+        ? m_selectedFormula->getExpression(QualityTier::FULL) : nullptr;
+    if (!expr)
+        return {};
+
+    std::vector<std::string> names;
+    expr->collectVariables(names);
+    std::string missing;
+    for (const std::string& name : names)
+    {
+        const bool everyPointHasIt = m_coefficients.count(name) > 0
+            || std::all_of(m_dataPoints.begin(), m_dataPoints.end(),
+                           [&name](const DataPoint& dp) { return dp.variables.count(name) > 0; });
+        if (!everyPointHasIt)
+            missing += (missing.empty() ? "'" : ", '") + name + "'";
+    }
+    return missing;
+}
+
+void Workbench::showFitNotRun(const std::string& reason)
+{
+    m_hasFitResult = false;
+    m_convergenceHistory.clear();
+    m_stabilityWarnings.clear();
+    m_statusMessage = "Fit could not run: " + reason;
+    m_statusTimer = 5.0f;
+}
+
 // ---------------------------------------------------------------------------
 // runFit  (Improvements #4, #5, #10)
 // ---------------------------------------------------------------------------
@@ -1314,6 +1349,12 @@ void Workbench::runFit()
 {
     if (!m_selectedFormula || m_dataPoints.empty() || m_coefficients.empty())
         return;
+
+    if (const std::string missing = listMissingInputs(); !missing.empty())
+    {
+        showFitNotRun("the data has no value for " + missing + " in one or more rows.");
+        return;
+    }
 
     // Convergence history: run fitter with exponentially increasing max iters
     // to observe how R-squared improves (Improvement #5)
@@ -1350,11 +1391,7 @@ void Workbench::runFit()
     // with fewer points than coefficients. There is then no curve to evaluate.
     if (m_fitResult.coefficients.empty())
     {
-        m_hasFitResult = false;
-        m_convergenceHistory.clear();
-        m_stabilityWarnings.clear();
-        m_statusMessage = "Fit could not run: " + m_fitResult.statusMessage;
-        m_statusTimer = 5.0f;
+        showFitNotRun(m_fitResult.statusMessage);
         return;
     }
     pushUndo("Before curve fit");
@@ -1388,6 +1425,15 @@ void Workbench::runValidation()
 {
     if (!m_selectedFormula || m_dataPoints.size() < 4)
         return;
+
+    if (const std::string missing = listMissingInputs(); !missing.empty())
+    {
+        m_hasValidation = false;
+        m_statusMessage = "Validation could not run: the data has no value for " + missing
+                        + " in one or more rows.";
+        m_statusTimer = 5.0f;
+        return;
+    }
 
     // Shuffle and split
     std::vector<DataPoint> shuffled = m_dataPoints;
@@ -1491,6 +1537,16 @@ void Workbench::importCsv(const std::string& path)
                         + " rows with a cell that is not a number or too few cells. "
                         + m_statusMessage;
     m_statusTimer = 3.0f;
+    if (const std::string missing = listMissingInputs(); !missing.empty())
+    {
+        // The rows stay: the panels that look for a formula take any columns.
+        // An earlier fit cannot be drawn against rows it has no value for.
+        m_hasFitResult = false;
+        m_hasValidation = false;
+        m_statusMessage += " One or more rows have no value for " + missing + ", which '"
+                         + m_selectedFormulaName + "' needs to be fitted.";
+        m_statusTimer = 8.0f;
+    }
 
     // W6 — now that data is loaded, re-evaluate the history seed
     // using the current dataset's meta-features. This may replace

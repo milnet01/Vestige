@@ -85,6 +85,10 @@ private:
     void runFit();
     void runValidation();
     void importCsv(const std::string& path);
+    /// @return The names the selected formula reads that some data point has no
+    ///         value for, quoted and separated by commas; empty when none.
+    std::string listMissingInputs() const;
+    void showFitNotRun(const std::string& reason);
     void generateSyntheticData();
     void exportFormula(const std::string& path);
     void openFileDialog();          ///< Native file dialog for CSV import

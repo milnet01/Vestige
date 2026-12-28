@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace Vestige
 {
@@ -267,6 +268,25 @@ FitResult CurveFitter::fitWeighted(const FormulaDefinition& formula,
                                    const std::map<std::string, float>& initialCoeffs,
                                    QualityTier tier,
                                    const FitConfig& config)
+{
+    try
+    {
+        return runLevenbergMarquardt(formula, data, weights, initialCoeffs, tier, config);
+    }
+    catch (const std::runtime_error& e)
+    {
+        FitResult notFitted;
+        notFitted.statusMessage = e.what();
+        return notFitted;
+    }
+}
+
+FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
+                                             const std::vector<DataPoint>& data,
+                                             const std::vector<float>& weights,
+                                             const std::map<std::string, float>& initialCoeffs,
+                                             QualityTier tier,
+                                             const FitConfig& config)
 {
     FitResult result;
 

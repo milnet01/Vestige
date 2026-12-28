@@ -654,3 +654,30 @@ TEST(CurveFitter, WeightedFitNegativeWeightsClampToZero)
     EXPECT_NEAR(negative.coefficients["a"],
                 zero.coefficients["a"], 1e-4f);
 }
+
+/// 3D_E-1119: the evaluator throws for these; a fit reports the reason instead.
+TEST(CurveFitter, AFormulaTheDataCannotEvaluateIsReportedNotThrown_1119)
+{
+    const std::vector<DataPoint> data = {{{{"y", 1.0f}}, 2.0f}, {{{"y", 2.0f}}, 4.0f}};
+    const auto linear = makeLinear();
+    const auto vector = makeFormula("vector", {{"y", FormulaValueType::FLOAT, "", 1.0f}},
+                                    {{"a", 1.0f}}, binOp("dot", var("a"), var("y")));
+    const std::vector<std::pair<const FormulaDefinition*, std::string>> cases = {
+        {&linear, "Undefined variable: x"}, {&vector, "vector op"}};
+    for (const auto& [formula, reason] : cases)
+    {
+        SCOPED_TRACE(formula->name);
+        FitResult plain;
+        FitResult weighted;
+        ASSERT_NO_THROW(plain = CurveFitter::fit(*formula, data, {{"a", 1.0f}}));
+        ASSERT_NO_THROW(weighted = CurveFitter::fitWeighted(*formula, data, {1.0f, 2.0f},
+                                                            {{"a", 1.0f}}));
+        for (const FitResult& result : {plain, weighted})
+        {
+            EXPECT_FALSE(result.converged);
+            EXPECT_TRUE(result.coefficients.empty());
+            EXPECT_NE(result.statusMessage.find(reason), std::string::npos)
+                << result.statusMessage;
+        }
+    }
+}
