@@ -610,6 +610,13 @@ public:
     /// @return OpenGL texture ID, or 0 if not available.
     GLuint getResolvedDepthTexture() const;
 
+    /// @brief The last frame's per-pixel motion, as temporal anti-aliasing read it:
+    ///        .rg = this frame's UV minus last frame's. 0 outside TAA.
+    GLuint getMotionVectorTexture() const
+    {
+        return m_taa ? m_taa->getMotionVectorFbo().getColorAttachmentId() : 0;
+    }
+
     /// @brief Resolves the MSAA scene color + depth to sampleable textures mid-frame.
     /// Call after opaques/terrain/foliage, before water rendering.
     /// The resolve FBOs are overwritten again in endFrame() — safe to use mid-frame.

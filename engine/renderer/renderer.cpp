@@ -788,6 +788,9 @@ void Renderer::beginFrame()
     if (isTAA || isSMAA)
     {
         m_taaSceneFbo->bind();
+        // renderScene() closed attachments 1-3 last frame; the clears below and
+        // the opaque pass need them open.
+        m_taaSceneFbo->setDrawFirstAttachmentOnly(false);
     }
     else if (m_msaaFbo)
     {
@@ -3529,7 +3532,8 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     // and the attachment-1 colour mask is enabled ONLY around the opaque renderItems
     // draws so cloth/skybox/transparent (which don't write valid motion) leave the
     // motion attachment at its cleared value. The mask is disabled again right after
-    // the opaque block and fully restored at the end of renderScene().
+    // the opaque block; at the end of renderScene() the masks are restored and the
+    // scene target's attachments 1-3 are closed until the next frame.
     m_sceneShader.use();
     m_sceneShader.setMat4("u_prevViewProjection", m_prevViewProjection);
     m_sceneShader.setBool("u_writeMotion", m_objectMotionOverlayEnabled);
@@ -3879,6 +3883,15 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glColorMaski(2, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glColorMaski(3, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+    // Terrain, foliage, grass, water and particles draw into this target next,
+    // with shaders that have one output; GL leaves what the other attachments
+    // would receive undefined. beginFrame() opens them again. This is state of
+    // the target, not of the context, so the water passes between do not undo it.
+    if (!geometryOnly && m_taaSceneFbo)
+    {
+        m_taaSceneFbo->setDrawFirstAttachmentOnly(true);
+    }
 
     // Closes the "Scene" scope opened before the frustum cull (3D_E-0044).
     if (!geometryOnly && m_gpuTimer) m_gpuTimer->endPass();

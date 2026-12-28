@@ -141,24 +141,34 @@ inline float computeDisocclusionVMask(float alpha,
     return glm::clamp(alpha * (1.0f - ndot), 0.0f, 1.0f);
 }
 
+/// @brief How much nearer than the object that wrote motion the visible surface may be
+///        and still count as that object, as a share of its distance. Only has to exceed
+///        the motion attachment's half-float rounding of the depth.
+///        Mirrors the constant in motion_vectors.frag.glsl.
+inline constexpr float MOTION_DEPTH_TOLERANCE = 0.005f;
+
 /// @brief The motion-combine selector (mirrors phase_10_rendering_design.md §4.4
 ///        and motion_vectors.frag.glsl).
 ///
 /// Chooses the final motion value per pixel: opaque renderItems that wrote object
-/// motion (coverage flag set) win; sky (reverse-Z far) is zero; everything else
-/// (cloth / terrain / water / particles, and behind depth-write-off transparent
-/// geometry) falls back to the camera-reprojection motion.
+/// motion (coverage flag set) win while they are still the visible surface; sky
+/// (reverse-Z far) is zero; everything else (cloth / terrain / foliage / water /
+/// particles, and behind depth-write-off transparent geometry) falls back to the
+/// camera-reprojection motion.
 ///
 /// @param coverageFlag  The motion attachment's `.b` — 1.0 where the opaque pass wrote.
 /// @param sceneMotion   The motion attachment's `.rg` (object motion).
+/// @param writtenDepth  The motion attachment's `.a`: the depth of the object that wrote it.
 /// @param depth         Resolved scene depth (reverse-Z: sky == far == 0).
 /// @param cameraMotion  Camera-reprojection motion for this pixel (from depth).
 inline glm::vec2 combineMotion(float coverageFlag,
                                const glm::vec2& sceneMotion,
+                               float writtenDepth,
                                float depth,
                                const glm::vec2& cameraMotion)
 {
-    if (coverageFlag > 0.5f)
+    // Reversed depth: a surface drawn in front has the larger value.
+    if (coverageFlag > 0.5f && depth <= writtenDepth * (1.0f + MOTION_DEPTH_TOLERANCE))
     {
         return sceneMotion;          // opaque renderItem wrote object motion
     }

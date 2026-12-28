@@ -133,18 +133,30 @@ TEST(MotionVectorMath, CoverageFlagSelectsBranch)
     const glm::vec2 cameraMotion(-0.05f, 0.05f);
 
     // b = 1 → object motion wins (even with non-far depth).
-    EXPECT_EQ(combineMotion(1.0f, sceneMotion, 0.9f, cameraMotion), sceneMotion);
+    EXPECT_EQ(combineMotion(1.0f, sceneMotion, 0.9f, 0.9f, cameraMotion), sceneMotion);
 
     // b = 0, depth at far plane (reverse-Z sky) → zero.
-    EXPECT_EQ(combineMotion(0.0f, sceneMotion, 0.0f, cameraMotion), glm::vec2(0.0f));
+    EXPECT_EQ(combineMotion(0.0f, sceneMotion, 0.0f, 0.0f, cameraMotion), glm::vec2(0.0f));
 
     // b = 0, depth in front of far → camera fallback.
-    EXPECT_EQ(combineMotion(0.0f, sceneMotion, 0.5f, cameraMotion), cameraMotion);
+    EXPECT_EQ(combineMotion(0.0f, sceneMotion, 0.0f, 0.5f, cameraMotion), cameraMotion);
 
     // A large legitimate object motion (fast rotation near the near plane) is still
     // selected by the flag — a magnitude sentinel like "> -1.5" would have misfired.
     const glm::vec2 bigMotion(1.7f, -1.9f);
-    EXPECT_EQ(combineMotion(1.0f, bigMotion, 0.8f, cameraMotion), bigMotion);
+    EXPECT_EQ(combineMotion(1.0f, bigMotion, 0.8f, 0.8f, cameraMotion), bigMotion);
+}
+
+// 3D_E-1636 — terrain, grass or foliage drawn in front of the object that wrote
+// motion is what the pixel shows, so the camera motion wins there. The written
+// depth went through a half float, so rounding alone must not count as "in front".
+TEST(MotionVectorMath, SurfaceInFrontOfTheObjectTakesCameraMotion)
+{
+    const glm::vec2 sceneMotion(0.3f, -0.2f);
+    const glm::vec2 cameraMotion(-0.05f, 0.05f);
+    // Reversed depth: 0.01 is 10 m at a 0.1 m near plane, 0.0102 is 9.8 m.
+    EXPECT_EQ(combineMotion(1.0f, sceneMotion, 0.01f, 0.0102f, cameraMotion), cameraMotion);
+    EXPECT_EQ(combineMotion(1.0f, sceneMotion, 0.01f, 0.010005f, cameraMotion), sceneMotion);
 }
 
 // Test 5 — cloth / transparent passes leave coverage at 0, so those pixels resolve
@@ -155,7 +167,7 @@ TEST(MotionVectorMath, UncoveredPixelsFallBackToCameraMotion)
     const glm::vec2 staleSceneMotion(0.42f, 0.42f);  // garbage from a non-opaque pass
     const glm::vec2 cameraMotion(0.01f, -0.02f);
 
-    const glm::vec2 result = combineMotion(0.0f, staleSceneMotion, 0.5f, cameraMotion);
+    const glm::vec2 result = combineMotion(0.0f, staleSceneMotion, 0.0f, 0.5f, cameraMotion);
     EXPECT_EQ(result, cameraMotion);
     EXPECT_NE(result, staleSceneMotion);
 }

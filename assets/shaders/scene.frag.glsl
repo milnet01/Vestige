@@ -28,7 +28,8 @@ in vec4 v_prevClip_motion;
 
 layout(location = 0) out vec4 fragColor;
 // Motion-vector MRT attachment (Slice R1): .rg = currUV - prevUV, .b = coverage flag
-// (1.0 = opaque renderItem wrote object motion), .a unused. Written only when this
+// (1.0 = opaque renderItem wrote object motion), .a = this surface's depth, so the
+// combine pass can tell when something nearer was drawn over it. Written only when this
 // pass is the opaque scene pass AND the attachment-1 colour mask is enabled by the
 // renderer (cloth/transparent/skybox passes are masked out).
 layout(location = 1) out vec4 motionOut;
@@ -1106,11 +1107,11 @@ void main()
     // --- Motion vectors (Slice R1) ---
     // Written FIRST, before any early return (e.g. wireframe), so attachment 1 is
     // never left undefined for an opaque pixel. .rg = currUV - prevUV; .b = coverage
-    // flag (1.0 when this is the gated opaque pass). The renderer's attachment-1
+    // flag (1.0 when this is the gated opaque pass); .a = depth. The renderer's attachment-1
     // colour mask discards this for cloth/transparent/skybox passes.
     vec2 currUV = safeClipDivide(v_currentClip_motion) * 0.5 + 0.5;
     vec2 prevUV = safeClipDivide(v_prevClip_motion) * 0.5 + 0.5;
-    motionOut = vec4(currUV - prevUV, u_writeMotion ? 1.0 : 0.0, 0.0);
+    motionOut = vec4(currUV - prevUV, u_writeMotion ? 1.0 : 0.0, gl_FragCoord.z);
 
     // --- Geometric world normal (Slice R2) ---
     // Written FIRST (like motionOut), before any early return, so attachment 2 is never
