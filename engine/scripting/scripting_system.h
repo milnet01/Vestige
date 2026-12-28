@@ -95,7 +95,9 @@ public:
     /// Call this after the instance's graph has been assigned to make the
     /// script live. It stops at unregisterInstance(), at the instance's next
     /// initialize(), when the instance is destroyed, or once the instance's
-    /// entity is destroyed: its On Destroy nodes fire first, and its waits end.
+    /// entity is destroyed: its On Destroy nodes fire first, and its waits are
+    /// cancelled with a warning. While a chain of the instance runs, neither
+    /// initialize nor destroy it: unregister it, and do the rest later.
     ///
     /// @param entityBlackboard Where its Entity variables live: the owning
     ///        ScriptComponent's entityBlackboard(), which must outlive the
@@ -115,8 +117,8 @@ public:
     /// @brief Generation-aware liveness check (Phase 10.9 Sc6 / AUDIT §H9).
     /// Returns true only when the pointer is registered AND the instance's
     /// current generation matches the one captured at subscribe time. Closes
-    /// the ABA hazard where a re-initialised instance (which bumps its
-    /// generation in `ScriptInstance::initialize`) would otherwise dispatch
+    /// the ABA hazard where a re-initialised instance, or a new one at the
+    /// address of a destroyed one (each gets a new generation in `ScriptInstance::initialize`) would otherwise dispatch
     /// events captured under the previous graph state.
     bool isInstanceActive(const ScriptInstance* instance,
                           uint32_t expectedGeneration) const;

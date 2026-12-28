@@ -185,8 +185,10 @@ bool ScriptContext::mayRunAnotherNode()
     if (!m_budget.aborted)
     {
         m_budget.aborted = true;
-        Logger::error("[ScriptContext] " + limit + " in graph '" +
-                      m_instance.graph().name + "' — chain aborted");
+        Logger::error("[ScriptContext] " + limit + ". Hit by script '" +
+                      m_instance.graph().name + "' on entity " +
+                      std::to_string(m_instance.entityId()) +
+                      ". The rest of the chain was stopped, in other scripts too");
     }
     return false;
 }

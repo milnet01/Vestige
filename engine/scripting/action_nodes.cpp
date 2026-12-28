@@ -158,7 +158,7 @@ void changeLightColor(Entity& entity, const Change& change)
             memory.brightness = length;
         }
         change(memory);
-        component.light.diffuse = memory.direction * memory.brightness;
+        component.light.diffuse = memory.direction * memory.brightness.value_or(0.0f);
         component.light.specular = component.light.diffuse;
     };
     if (auto* point = entity.getComponent<PointLightComponent>())
@@ -722,7 +722,8 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
         "SetLightColor",
         "Set Light Color",
         "Lighting",
-        "Sets the color of an entity's point/spot/directional light component",
+        "Sets the color of an entity's point/spot/directional light and keeps its brightness, "
+        "which Set Light Intensity changes. Black turns the light off until another color is set",
         {
             {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
             {PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},
@@ -738,11 +739,20 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
 
             if (Entity* e = readEntityInput(ctx, node, "entity"))
             {
-                // The new colour keeps the light's brightness, whatever its own length.
+                // The new colour keeps the light's brightness, whatever its own
+                // length. A light that never had one takes the colour whole.
                 changeLightColor(*e, [&col](LightColorMemory& memory)
                 {
                     const float length = glm::length(col);
-                    memory.direction = length > MIN_LIGHT_LENGTH ? col / length : glm::vec3(0.0f);
+                    if (length > MIN_LIGHT_LENGTH)
+                    {
+                        memory.direction = col / length;
+                        memory.brightness = memory.brightness.value_or(length);
+                    }
+                    else
+                    {
+                        memory.direction = glm::vec3(0.0f);
+                    }
                 });
             }
             ctx.triggerOutput(node, "Then");
@@ -753,7 +763,8 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
         "SetLightIntensity",
         "Set Light Intensity",
         "Lighting",
-        "Sets the intensity of an entity's point/spot/directional light component",
+        "Sets the brightness of an entity's point/spot/directional light and keeps its color, "
+        "which Set Light Color changes. A light set to black stays off",
         {
             {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
             {PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},

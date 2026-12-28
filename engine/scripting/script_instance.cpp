@@ -9,13 +9,34 @@
 #include "scripting/scripting_system.h"
 
 #include <algorithm>
+#include <cassert>
 #include <string>
 
 namespace Vestige
 {
 
+namespace
+{
+
+/// @brief A number no other call has returned. Never 0, which means "not
+/// initialized yet". Main thread only, like everything in this class.
+uint32_t nextGeneration()
+{
+    static uint32_t s_last = 0;
+    return ++s_last;
+}
+
+} // namespace
+
 ScriptInstance::~ScriptInstance()
 {
+    if (m_runningChains > 0)
+    {
+        // Too late to prevent: the chain goes on with this object's memory.
+        Logger::error("[ScriptInstance] Script '" + m_graph->name +
+                      "' was destroyed by its own running chain; what follows may crash");
+        assert(!"a script must not be destroyed while its chain runs");
+    }
     if (m_registeredWith)
     {
         m_registeredWith->unregisterInstance(*this);
@@ -24,6 +45,14 @@ ScriptInstance::~ScriptInstance()
 
 void ScriptInstance::initialize(const ScriptGraph& graph, uint32_t entityId)
 {
+    if (m_runningChains > 0)
+    {
+        // The chain is walking the lists that this would clear.
+        Logger::error("[ScriptInstance] Script '" + m_graph->name +
+                      "' was initialized by its own running chain; it stays as it was");
+        assert(!"a script must not be initialized while its chain runs");
+        return;
+    }
     if (m_registeredWith)
     {
         m_registeredWith->unregisterInstance(*this);
@@ -38,10 +67,10 @@ void ScriptInstance::initialize(const ScriptGraph& graph, uint32_t entityId)
     m_noEntityStoreReported = false;
     m_subscriptions.clear();
 
-    // Bump generation — latent-action callbacks captured under a previous
-    // generation will see the mismatch and drop rather than dereference
-    // nodeId into the rebuilt instance (AUDIT.md §H9, FIXPLAN D4).
-    ++m_generation;
+    // Callbacks captured under a previous generation see the mismatch and
+    // drop rather than dereference nodeId into the rebuilt instance
+    // (AUDIT.md §H9, FIXPLAN D4).
+    m_generation = nextGeneration();
 
     // Create runtime node instances from the graph definition
     for (const auto& nodeDef : graph.nodes)

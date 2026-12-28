@@ -31,6 +31,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -796,7 +797,9 @@ TEST(ScriptingSystemBridge, AWaitingScriptStopsWhenItsEntityIsDestroyed_1788)
     rig.sys.fireEvent(rig.instance, delay);
     ASSERT_EQ(rig.instance.pendingActions().size(), 1u);
 
+    Logger::clearEntries();
     rig.scene->removeEntity(rig.owner);
+    EXPECT_EQ(Testing::countWarningsContaining("1 wait(s) were cancelled"), 1u);
     EXPECT_EQ(rig.gone, 1) << "On Destroy still fires";
     EXPECT_TRUE(rig.instance.pendingActions().empty());
     EXPECT_FALSE(rig.sys.isInstanceActive(&rig.instance));
@@ -816,7 +819,9 @@ TEST(ScriptingSystemBridge, AScriptThatDestroysItsEntityRunsItsChainToTheEnd_178
     rig.graph.addConnection(destroy, "Then", setScore, "Exec");
     rig.start(rig.owner);
 
+    Logger::clearEntries();
     rig.sys.fireEvent(rig.instance, destroy);
+    EXPECT_EQ(Testing::countWarningsContaining("were cancelled"), 0u) << "nothing waited";
     EXPECT_FLOAT_EQ(rig.sys.sceneBlackboard().get("score").asFloat(), 5.0f);
     EXPECT_FALSE(rig.sys.isInstanceActive(&rig.instance));
 }
@@ -904,7 +909,13 @@ TEST(ScriptingSystemBridge, UnloadingTheSceneDuringATickStopsTheOthers_1545)
 {
     TickRig rig;
     Scene scene;
-    rig.onEvent = [&](const std::string&) { rig.sys.onSceneUnload(scene); };
+    rig.onEvent = [&](const std::string&)
+    {
+        rig.sys.onSceneUnload(scene);
+        // Their owners go with the scene. A list read after this is stale.
+        rig.scripts[1].reset();
+        rig.scripts[2].reset();
+    };
     rig.sys.update(0.1f);
     EXPECT_EQ(rig.heard, (std::map<std::string, int>{{"a", 1}}));
     EXPECT_TRUE(rig.sys.activeInstances().empty());
@@ -919,6 +930,83 @@ TEST(ScriptingSystemBridge, DestroyingAnotherScriptDuringATickIsSafe_1545)
     };
     rig.sys.update(0.1f);
     EXPECT_EQ(rig.heard, (std::map<std::string, int>{{"a", 1}, {"c", 1}}));
+}
+
+// Allocators reuse addresses; the slot makes sure of it.
+TEST(ScriptingSystemBridge, AReplacementAtTheSameAddressIsAnotherScript_1545)
+{
+    Engine engine;
+    ScriptingSystem sys;
+    ASSERT_TRUE(sys.initialize(engine));
+    ScriptGraph graph;
+    graph.addNode("OnUpdate");
+    std::optional<ScriptInstance> slot;
+    slot.emplace();
+    slot->initialize(graph, 1);
+    sys.registerInstance(*slot);
+    const ScriptInstance* address = &*slot;
+    const uint32_t generation = slot->generation();
+    ASSERT_TRUE(sys.isInstanceActive(address, generation));
+
+    slot.emplace();
+    slot->initialize(graph, 1);
+    sys.registerInstance(*slot);
+    ASSERT_EQ(&*slot, address);
+    EXPECT_FALSE(sys.isInstanceActive(address, generation));
+    EXPECT_TRUE(sys.isInstanceActive(address, slot->generation()));
+    sys.shutdown();
+}
+
+#ifndef NDEBUG
+TEST(ScriptingSystemBridgeDeathTest, DestroyingAScriptInItsOwnChainStopsOnAnAssert_1545)
+{
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    TickRig rig;
+    rig.onEvent = [&rig](const std::string&) { rig.scripts[0].reset(); };
+    EXPECT_DEATH(rig.sys.update(0.1f), "must not be destroyed while its chain runs");
+    rig.onEvent = [&rig](const std::string&)
+    {
+        rig.sys.unregisterInstance(*rig.scripts[0]);
+        rig.scripts[0].reset();
+    };
+    EXPECT_DEATH(rig.sys.update(0.1f), "must not be destroyed while its chain runs");
+}
+
+TEST(ScriptingSystemBridgeDeathTest, InitializingAScriptInItsOwnChainStopsOnAnAssert_1545)
+{
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    TickRig rig;
+    rig.onEvent = [&rig](const std::string&) { rig.scripts[0]->initialize(rig.graphs[0], 0); };
+    EXPECT_DEATH(rig.sys.update(0.1f), "must not be initialized while its chain runs");
+}
+#else
+TEST(ScriptingSystemBridge, InitializingAScriptInItsOwnChainLeavesItRunning_1545)
+{
+    TickRig rig;
+    rig.onEvent = [&rig](const std::string& name)
+    {
+        if (name == "a") rig.scripts[0]->initialize(rig.graphs[0], 0);
+    };
+    rig.sys.update(0.1f);
+    rig.sys.update(0.1f);
+    EXPECT_EQ(rig.heard, (std::map<std::string, int>{{"a", 2}, {"b", 2}, {"c", 2}}));
+}
+#endif
+
+TEST(ScriptingSystemBridge, AScriptMayBeDestroyedAfterItsChain_1545)
+{
+    TickRig rig;
+    bool wasRunning = false;
+    rig.onEvent = [&](const std::string& name)
+    {
+        wasRunning = wasRunning || (name == "a" && rig.scripts[0]->isRunningChain());
+    };
+    rig.sys.update(0.1f);
+    EXPECT_TRUE(wasRunning);
+    EXPECT_FALSE(rig.scripts[0]->isRunningChain());
+    rig.scripts[0].reset();
+    rig.sys.update(0.1f);
+    EXPECT_EQ(rig.heard, (std::map<std::string, int>{{"a", 1}, {"b", 2}, {"c", 2}}));
 }
 
 TEST(ScriptingSystemBridge, AWaitThatEndsItsOwnScriptIsSafe_1545)
@@ -1014,13 +1102,23 @@ TEST(ScriptingSystemBridge, NestedEventsShareOneNodeBudget_1544)
     loopOnEvent("a", publish("b"));
     loopOnEvent("b", publish("c"));
     loopOnEvent("c", graph.addNode("TestCount"));
+    graph.name = "Alarm";
     ScriptInstance instance;
-    instance.initialize(graph, 1);
+    instance.initialize(graph, 7);
     sys.registerInstance(instance);
 
+    Logger::clearEntries();
     engine.getEventBus().publish(ScriptCustomEvent("a", ScriptValue(0.0f)));
     EXPECT_GT(counted, 0);
     EXPECT_LE(counted, ScriptContext::MAX_NODES_PER_CHAIN);
+    std::vector<std::string> errors;
+    for (const LogEntry& entry : Logger::getEntries())
+    {
+        if (entry.level == LogLevel::Error) errors.push_back(entry.message);
+    }
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_NE(errors[0].find("Hit by script 'Alarm' on entity 7. The rest of the chain was "
+                             "stopped, in other scripts too"), std::string::npos) << errors[0];
 
     counted = 0;
     engine.getEventBus().publish(ScriptCustomEvent("c", ScriptValue(0.0f)));
@@ -1104,6 +1202,17 @@ void colorKeepsBrightness()
 }
 
 template <typename LightT>
+void aDarkLightTakesTheWholeColor()
+{
+    LightRig<LightT> rig;
+    rig.component->light.diffuse = glm::vec3(0.0f);
+    rig.setColor(glm::vec3(0.0f));
+    EXPECT_EQ(rig.component->light.diffuse, glm::vec3(0.0f));
+    rig.setColor(WHITE_LIGHT);
+    rig.expectLight(WHITE_LIGHT, glm::length(WHITE_LIGHT));
+}
+
+template <typename LightT>
 void intensityKeepsColor()
 {
     LightRig<LightT> rig;
@@ -1121,6 +1230,13 @@ TEST(ScriptingSystemBridge, SettingALightsColorKeepsItsBrightness_1541)
     colorKeepsBrightness<PointLightComponent>();
     colorKeepsBrightness<SpotLightComponent>();
     colorKeepsBrightness<DirectionalLightComponent>();
+}
+
+TEST(ScriptingSystemBridge, ALightMadeBlackAndSetToWhiteIsFullyWhite_1541)
+{
+    aDarkLightTakesTheWholeColor<PointLightComponent>();
+    aDarkLightTakesTheWholeColor<SpotLightComponent>();
+    aDarkLightTakesTheWholeColor<DirectionalLightComponent>();
 }
 
 TEST(ScriptingSystemBridge, ALightSwitchedOffAndOnKeepsItsColor_1547)

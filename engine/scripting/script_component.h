@@ -31,7 +31,8 @@ public:
     void addScript(const std::string& graphAssetPath);
 
     /// @brief Remove a script by index. A registered instance is unregistered
-    ///        from @a scripting before it is destroyed.
+    ///        from @a scripting before it is destroyed. Not while a chain of
+    ///        that script runs (see ScriptInstance).
     void removeScript(size_t index, ScriptingSystem& scripting);
 
     /// @brief Get the list of graph asset paths.

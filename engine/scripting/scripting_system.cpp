@@ -138,16 +138,18 @@ SubscriptionId subscribeFilteredEventNode(
 
 const std::string ScriptingSystem::SYSTEM_NAME = "Scripting";
 
-/// @brief Marks one chain as running. The outermost one holds the budget that
+/// @brief Marks one chain of a script as running. The outermost one holds the budget that
 /// the chains it sets off share, and stops the scripts whose entity went
 /// meanwhile when it ends.
 class ScriptingSystem::ChainScope
 {
 public:
-    explicit ChainScope(ScriptingSystem& system)
+    ChainScope(ScriptingSystem& system, ScriptInstance& instance)
         : m_system(system)
+        , m_instance(instance)
         , m_isOutermost(system.m_chainBudget == nullptr)
     {
+        m_instance.beginChain();
         if (m_isOutermost)
         {
             m_system.m_chainBudget = &m_budget;
@@ -156,6 +158,7 @@ public:
 
     ~ChainScope()
     {
+        m_instance.endChain();
         if (m_isOutermost)
         {
             m_system.m_chainBudget = nullptr;
@@ -168,6 +171,7 @@ public:
 
 private:
     ScriptingSystem& m_system;
+    ScriptInstance& m_instance;
     ExecutionBudget m_budget;
     bool m_isOutermost;
 };
@@ -334,7 +338,14 @@ void ScriptingSystem::stopScriptsOfDestroyedEntities()
 {
     while (!m_stoppingInstances.empty())
     {
-        unregisterInstance(*m_stoppingInstances.back());
+        ScriptInstance& instance = *m_stoppingInstances.back();
+        if (const size_t waits = instance.pendingActions().size(); waits > 0)
+        {
+            Logger::warning("[ScriptingSystem] Script '" + instance.graph().name + "': its entity " +
+                            std::to_string(instance.entityId()) + " is gone, so " +
+                            std::to_string(waits) + " wait(s) were cancelled");
+        }
+        unregisterInstance(instance);
     }
 }
 
@@ -685,7 +696,7 @@ void ScriptingSystem::fireEvent(ScriptInstance& instance, uint32_t nodeId)
         return;
     }
 
-    const ChainScope chain(*this);
+    const ChainScope chain(*this, instance);
     ScriptContext ctx(instance, m_nodeRegistry, m_engine, m_chainBudget);
     ctx.executeNode(nodeId);
 }
@@ -693,7 +704,7 @@ void ScriptingSystem::fireEvent(ScriptInstance& instance, uint32_t nodeId)
 void ScriptingSystem::triggerOutput(ScriptInstance& instance, const ScriptNodeInstance& node,
                                     const std::string& pinName)
 {
-    const ChainScope chain(*this);
+    const ChainScope chain(*this, instance);
     ScriptContext ctx(instance, m_nodeRegistry, m_engine, m_chainBudget);
     ctx.triggerOutput(node, pinName);
 }

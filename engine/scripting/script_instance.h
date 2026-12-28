@@ -76,6 +76,11 @@ public:
     ScriptInstance() = default;
 
     /// @brief Unregisters the script first when it is still registered.
+    ///
+    /// **Never destroy a script while its own chain runs** (isRunningChain()),
+    /// for example from a listener of an event it publishes: the chain goes on
+    /// with this object. Unregister it there and destroy it later. A debug
+    /// build stops on an assert; a release build logs an error and may crash.
     ~ScriptInstance();
 
     // ScriptingSystem and waiting actions keep this object's address.
@@ -83,7 +88,9 @@ public:
     ScriptInstance& operator=(const ScriptInstance&) = delete;
 
     /// @brief Initialize from a graph definition. A registered instance is
-    /// unregistered first: register it again to run it.
+    /// unregistered first: register it again to run it. Not while its own
+    /// chain runs: a debug build stops on an assert, a release build logs an
+    /// error and leaves the script as it was.
     /// @param graph The graph asset (shared, not owned). See the lifetime
     ///   contract below — the caller must ensure the graph outlives every
     ///   ScriptInstance referencing it.
@@ -112,6 +119,14 @@ public:
     /// @brief The system this instance is registered with, or null. Only
     /// ScriptingSystem calls it.
     void setRegisteredWith(ScriptingSystem* system) { m_registeredWith = system; }
+
+    /// @brief Whether a chain of this script is running, also while it waits
+    /// for one it set off in another script.
+    bool isRunningChain() const { return m_runningChains > 0; }
+
+    /// @brief Called by ScriptingSystem around each chain.
+    void beginChain() { ++m_runningChains; }
+    void endChain() { --m_runningChains; }
 
     // -- Node instances --
 
@@ -163,10 +178,11 @@ public:
 
     // -- Generation token (AUDIT.md §H9, FIXPLAN D4) -----------------------
     //
-    // Incremented on every initialize() call so latent-action callbacks
-    // that capture this instance by raw pointer can validate the instance
-    // hasn't been re-initialised (e.g. editor test-play cycle) since the
-    // callback was enqueued. A mismatch means the captured nodeId may now
+    // Every initialize() call of any instance takes a new number, so latent-
+    // action callbacks that capture this instance by raw pointer can validate
+    // that it hasn't been re-initialised (e.g. editor test-play cycle), or
+    // replaced by another one at the same address, since the callback was
+    // enqueued. A mismatch means the captured nodeId may now
     // refer to a different node in a rebuilt graph — the callback should
     // drop rather than dereference.
 
@@ -181,11 +197,10 @@ public:
     // -- Event re-entrancy guard --
 
     /// @brief Cap on synchronous EventBus re-entries into this instance.
-    /// Each EventBus dispatch creates a fresh ScriptContext, so
-    /// ScriptContext::MAX_CALL_DEPTH does not bound event-loop recursion on
-    /// its own. This limit prevents infinite recursion when, e.g., a
-    /// PublishEvent node re-publishes the event type its OnCustomEvent is
-    /// listening for. Small values allow legitimate one-or-two-hop chains
+    /// Drops the event when, e.g., a PublishEvent node re-publishes the event
+    /// type its OnCustomEvent is listening for. Nested dispatches count
+    /// towards one ScriptContext::MAX_CALL_DEPTH too, but reaching that stops
+    /// the whole chain; this ends the loop after a few rounds. Small values allow legitimate one-or-two-hop chains
     /// (A publishes B, B's handler publishes C) without harm.
     static constexpr int MAX_EVENT_REENTRY_DEPTH = 4;
 
@@ -265,7 +280,7 @@ private:
 
     const ScriptGraph* m_graph = nullptr;
     uint32_t m_entityId = 0;
-    uint32_t m_generation = 0;  ///< Bumped on every initialize(); see AUDIT.md §H9.
+    uint32_t m_generation = 0;  ///< New on every initialize(); see AUDIT.md §H9.
     bool m_active = false;
     ScriptingSystem* m_registeredWith = nullptr;
 
@@ -277,6 +292,7 @@ private:
     bool m_noEntityStoreReported = false; ///< One log line per initialize().
     std::vector<uint32_t> m_subscriptions; ///< EventBus subscription IDs
     int m_eventDispatchDepth = 0;
+    int m_runningChains = 0;
 
     // Hot-path caches (see audit H3/H4/M9).
     std::unordered_map<std::string, std::vector<uint32_t>> m_typeIndex;
