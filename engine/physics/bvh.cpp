@@ -6,6 +6,7 @@
 #include "physics/bvh.h"
 
 #include "core/logger.h"
+#include "scene/component_limits.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -17,6 +18,19 @@ namespace Vestige
 // ---------------------------------------------------------------------------
 // Build
 // ---------------------------------------------------------------------------
+
+bool BVH::arePositionsUsable(const glm::vec3* vertices, const uint32_t* indices,
+                             size_t indexCount)
+{
+    return std::all_of(indices, indices + indexCount, [vertices](uint32_t index)
+    {
+        const glm::vec3 distance = glm::abs(vertices[index]);
+        // A NaN compares false, so it is refused too.
+        return distance.x <= ComponentLimits::MAX_EXTENT
+            && distance.y <= ComponentLimits::MAX_EXTENT
+            && distance.z <= ComponentLimits::MAX_EXTENT;
+    });
+}
 
 void BVH::build(const glm::vec3* vertices, size_t vertexCount,
                 const uint32_t* indices, size_t indexCount)
@@ -43,6 +57,13 @@ void BVH::build(const glm::vec3* vertices, size_t vertexCount,
             m_triCount = 0;
             return;
         }
+    }
+
+    if (!arePositionsUsable(vertices, indices, m_triCount * 3))
+    {
+        Logger::error("BVH: a vertex position is not a number or too far away; mesh refused");
+        m_triCount = 0;
+        return;
     }
 
     // Compute per-triangle centroid and AABB
@@ -168,9 +189,10 @@ int BVH::buildRecursive(int start, int end, int depth, std::vector<TriInfo>& tri
         Bin bins[NUM_BINS];
         for (int i = start; i < end; ++i)
         {
-            int b = std::min(
+            // Rounding can put a centroid just outside the bounds, either side.
+            int b = std::clamp(
                 static_cast<int>((tris[static_cast<size_t>(i)].centroid[axis] - axisMin) * scale),
-                NUM_BINS - 1);
+                0, NUM_BINS - 1);
             bins[b].count++;
             bins[b].bMin = glm::min(bins[b].bMin, tris[static_cast<size_t>(i)].boundsMin);
             bins[b].bMax = glm::max(bins[b].bMax, tris[static_cast<size_t>(i)].boundsMax);

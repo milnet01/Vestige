@@ -33,7 +33,9 @@ struct BVHQueryResult
 class BVH
 {
 public:
-    /// @brief Builds the BVH from triangle mesh data.
+    /// @brief Builds the BVH from triangle mesh data. Refuses it, with an error
+    ///        in the log, when an index is outside the vertices or a position
+    ///        is not usable (arePositionsUsable).
     /// @param vertices Vertex position array.
     /// @param vertexCount Number of vertices.
     /// @param indices Triangle index array (3 indices per triangle, CCW).
@@ -41,8 +43,16 @@ public:
     void build(const glm::vec3* vertices, size_t vertexCount,
                const uint32_t* indices, size_t indexCount);
 
+    /// @brief True when every vertex the triangles use is a place this can
+    ///        search: finite, and within ComponentLimits::MAX_EXTENT of the
+    ///        origin, so that no product of distances overflows. Every index
+    ///        must be inside the vertices.
+    static bool arePositionsUsable(const glm::vec3* vertices, const uint32_t* indices,
+                                   size_t indexCount);
+
     /// @brief Refits all AABBs using updated vertex positions (same topology).
-    /// @param vertices Updated vertex positions (same count as build).
+    /// @param vertices Updated vertex positions (same count as build), usable
+    ///        ones only: the caller checks.
     /// @param indices Triangle index array (same as build).
     void refit(const glm::vec3* vertices, const uint32_t* indices);
 

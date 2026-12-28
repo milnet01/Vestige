@@ -6,8 +6,12 @@
 #include "physics/cloth_mesh_collider.h"
 #include "physics/collider_generator.h"
 #include "cloth_test_helpers.h"
+#include "core/logger.h"
 
 #include <gtest/gtest.h>
+
+#include <limits>
+#include <vector>
 
 using namespace Vestige;
 
@@ -166,4 +170,38 @@ TEST(ClothMeshColliderTest, OutOfRangeIndexLeavesColliderUnbuilt)
 
     EXPECT_FALSE(collider.isBuilt());
     EXPECT_EQ(collider.getTriangleCount(), 0u);
+}
+
+// 3D_E-1503: a position that is not a number, or so far away that products of
+// distances overflow, picked a bin outside the build's arrays.
+TEST(ClothMeshColliderTest, UnusablePositionsAreRefused_1503)
+{
+    const float bad[] = {std::numeric_limits<float>::quiet_NaN(),
+                         std::numeric_limits<float>::infinity(),
+                         -std::numeric_limits<float>::infinity(), 1.0e30f, -1.0e30f};
+    for (const float value : bad)
+    {
+        SCOPED_TRACE(value);
+        std::vector<glm::vec3> verts;
+        std::vector<uint32_t> indices;
+        makeQuad(verts, indices);
+        std::vector<glm::vec3> broken = verts;
+        broken[2].y = value;
+
+        ClothMeshCollider refused;
+        refused.build(broken.data(), broken.size(), indices.data(), indices.size());
+        EXPECT_FALSE(refused.isBuilt());
+
+        ClothMeshCollider collider;
+        collider.build(verts.data(), verts.size(), indices.data(), indices.size());
+        ASSERT_TRUE(collider.isBuilt());
+        Logger::clearEntries();
+        collider.updateVertices(broken.data(), broken.size());
+        collider.updateVertices(broken.data(), broken.size());
+        for (std::size_t i = 0; i < verts.size(); ++i)
+        {
+            EXPECT_EQ(collider.getVertices()[i], verts[i]);
+        }
+        EXPECT_EQ(Logger::getEntries().size(), 1u) << "said once";
+    }
 }

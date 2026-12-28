@@ -5,6 +5,8 @@
 /// @brief Triangle mesh collider implementation.
 #include "physics/cloth_mesh_collider.h"
 
+#include "core/logger.h"
+
 #include <algorithm>
 
 namespace Vestige
@@ -24,7 +26,7 @@ void ClothMeshCollider::build(const glm::vec3* vertices, size_t vertexCount,
                 m_indices.data(), m_indices.size());
     if (!m_bvh.isBuilt())
     {
-        // The BVH refused the mesh (an index outside the vertices).
+        // The BVH refused the mesh, and logged why.
         m_vertices.clear();
         m_indices.clear();
     }
@@ -33,6 +35,19 @@ void ClothMeshCollider::build(const glm::vec3* vertices, size_t vertexCount,
 void ClothMeshCollider::updateVertices(const glm::vec3* newPositions, size_t count)
 {
     if (newPositions == nullptr || count != m_vertices.size())
+    {
+        return;
+    }
+
+    const bool isRefused =
+        !BVH::arePositionsUsable(newPositions, m_indices.data(), getTriangleCount() * 3);
+    if (isRefused && !m_isLastUpdateRefused)
+    {
+        Logger::error("ClothMeshCollider: a new vertex position is not a number or too far away; "
+                      "the collider stays as it was");
+    }
+    m_isLastUpdateRefused = isRefused;
+    if (isRefused)
     {
         return;
     }

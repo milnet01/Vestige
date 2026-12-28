@@ -31,6 +31,8 @@ public:
                const uint32_t* indices, size_t indexCount);
 
     /// @brief Updates vertex positions and refits the BVH (O(N)).
+    ///        Positions that BVH::arePositionsUsable refuses leave the collider
+    ///        as it was; the log says so once, until good ones come.
     /// @param newPositions Updated vertex positions (same count as build).
     /// @param count Must match original vertexCount.
     void updateVertices(const glm::vec3* newPositions, size_t count);
@@ -65,6 +67,7 @@ private:
     std::vector<glm::vec3> m_vertices;
     std::vector<uint32_t> m_indices;
     BVH m_bvh;
+    bool m_isLastUpdateRefused = false;
 };
 
 } // namespace Vestige
