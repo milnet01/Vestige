@@ -1139,8 +1139,7 @@ TEST_F(LutFileTest, RejectsAValueTypeOrFlagItCannotRead)
     EXPECT_FALSE(loadsWith(table, FLAGS_AT, 0x80u)) << "an unknown flag loaded";
 }
 
-// Each table is whole but for the one field, so only that field's check can
-// refuse it.
+// Each table is whole but for the one field.
 TEST_F(LutFileTest, RejectsAWrongMagicVersionOrDimensionCount)
 {
     const std::string table = validTable(1);
@@ -1148,7 +1147,12 @@ TEST_F(LutFileTest, RejectsAWrongMagicVersionOrDimensionCount)
     EXPECT_FALSE(loadsWith(table, MAGIC_AT, 0xDEADBEEFu));
     EXPECT_FALSE(loadsWith(table, VERSION_AT, VLUT_VERSION + 1u));
     EXPECT_FALSE(loadsWith(table, DIMENSIONS_AT, 0u));
+    // An unused axis size of 0 would refuse a fourth dimension as well, so the
+    // log tells whether the count itself was checked.
+    const std::string refusal = "LutLoader: invalid dimensions 4";
+    const std::size_t before = Testing::countWarningsContaining(refusal);
     EXPECT_FALSE(loadsWith(table, DIMENSIONS_AT, 4u));
+    EXPECT_EQ(Testing::countWarningsContaining(refusal), before + 1);
 }
 
 TEST_F(LutFileTest, RejectsAxisSizesWhoseProductOverflows)
@@ -1163,8 +1167,9 @@ TEST_F(LutFileTest, RejectsAxisSizesWhoseProductOverflows)
 TEST_F(LutFileTest, RejectsATableOverTheSampleCap)
 {
     // One sample over the loader's cap of 64 Mi. The file really is that
-    // long, so running out of data cannot be what refuses it. Growing it
-    // writes nothing: the added part is a hole that reads as zeros.
+    // long, so running out of data cannot be what refuses it. On most
+    // file systems growing it writes nothing: the added part is a hole that
+    // reads as zeros. NTFS reserves the space.
     const uint32_t samples = 64u * 1024u * 1024u + 1u;
     std::string table = validTable(1);
     patch(table, AXIS_SIZES_AT, samples);
