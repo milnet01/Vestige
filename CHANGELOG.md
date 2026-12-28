@@ -7,6 +7,9 @@ live alongside each tool (`tools/audit/CHANGELOG.md`,
 The engine version tracks phase milestones, not SEMVER. Pre-1.0 commits
 may change any interface without notice.
 
+A version with a tag but no section here is described in the next higher
+version that has one.
+
 <details>
 <summary><strong>Table of Contents</strong> (versions)</summary>
 
@@ -25,6 +28,80 @@ may change any interface without notice.
 </details>
 
 ## [Unreleased]
+
+### 2026-12-28 Fixed — lost work in the editor
+
+- **Fixed, lost work**: in the Unsaved Changes box, a click on Cancel could
+  close the editor and throw away everything since the last save, the automatic
+  copy included. The buttons no longer lie over each other, and Enter now means
+  Cancel there and in the box that asks before a file is replaced. Version
+  0.1.77 has this fault (3D_E-1795).
+- **Fixed**: buttons in the editor's other dialogs are as wide as their text,
+  and move to the next line when the window is narrow (3D_E-1795).
+
+### 2026-12-28 Fixed — models, animations and stairs
+
+- **Fixed**: animations that blend several face or body shapes play on models
+  with a skeleton, and so do animations stored as whole numbers to save space.
+  They were left out before (3D_E-1126).
+- **Fixed**: spiral stairs can be seen from outside, above and below, and their
+  sides are lit correctly (3D_E-1090, 3D_E-1127).
+- **Fixed**: a path made with zero points per segment no longer reads memory it
+  does not own (3D_E-1145).
+- **Added**: a model that uses texture settings Vestige ignores loads with one
+  warning that names them (part of 3D_E-1291).
+- **Changed**: models with blend shapes use less memory (part of 3D_E-1292).
+
+### 2026-12-28 Fixed — menu texts and Hebrew
+
+- **Fixed**: Hebrew lines with punctuation, brackets, numbers or Latin words
+  read in the right order (3D_E-1614).
+- **Fixed**: about sixty menu texts in eight languages had a wrong or unclear
+  meaning. The corrections come from an AI reading; native speakers still have
+  to check them (part of 3D_E-1747).
+- **Fixed**: the key shown in a key-binding row is centred and stays inside its
+  box in every language (part of 3D_E-1747).
+
+### 2026-12-28 Fixed — script files and the script engine
+
+Visual scripts can be made in the editor, but they do not run in play mode yet
+(3D_E-S0042).
+
+- **Fixed**: a script file from a newer Vestige, over the size limits or
+  damaged in its structure is refused with a message. A text that is cut to its
+  limit is reported (3D_E-1294).
+- **Fixed**: adding a node to an older script no longer makes the file fail to
+  open again (3D_E-1294).
+- **Fixed**: in the script engine, a script that runs away stops at once with
+  one message, and Flip Flop takes its other branch when its own chain comes
+  back to it (3D_E-1294, 3D_E-1318).
+
+### 2026-12-28 Fixed — formula files
+
+- **Fixed**: a formula file with a misspelt quality level, or a coefficient
+  named like one of its inputs, is refused with a warning. It was misread
+  before (3D_E-1280).
+- **Fixed**: exporting a shader stops with an error when a formula uses a name
+  it does not declare, or when two formulas make the same function name
+  (3D_E-1280).
+- **Fixed**: presets also change the faster, approximate versions of wet
+  surfaces, light falloff and exposure (3D_E-1332).
+
+### 2026-12-28 Fixed — guides, releases and developer tools
+
+- **Changed**: the README says what each release brings, which graphics cards
+  Vestige was tried on, and all of the editor's keys. The Linux package list
+  names libcurl, which the build needs.
+- **Fixed**: the contributor, testing and design documents match version 0.1.77
+  (3D_E-1268, 3D_E-1348, 3D_E-1349).
+- **Fixed**: building an older release again no longer marks it as the latest
+  one, and two runs for the same release wait for each other (3D_E-1099,
+  3D_E-1263).
+- **Fixed**: the cursor bridge finds files on Windows however their path is
+  written, passes its port on when its window closes, and says when it does not
+  know whether something worked (3D_E-1131, 3D_E-1267).
+- **Fixed**: the developer checks no longer pass files they did not read
+  (3D_E-1296).
 
 ### 2026-12-28 Fixed — scripts and formulas
 

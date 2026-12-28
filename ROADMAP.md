@@ -9086,10 +9086,11 @@ shipped that have no invocation path at all.
   Priority: 2 — frames of 45 and 57 ms break the 60 FPS rule.
   Lanes: audio.
 
-- 📋 [3D_E-1795] **Cancel in the Unsaved Changes box never throws the work away.**
+- ✅ [3D_E-1795] **Cancel in the Unsaved Changes box never throws the work away.**
   Seen twice on 2026-12-28 with real mouse clicks. FileMenu::drawDialogs (engine/editor/file_menu.cpp) places four 120 px buttons in a box that can be 420 px wide once the scene has a file: Cancel is drawn over Don't Save, which takes the click; quitNow then deletes the autosave too.
   Fix: a box that fits its buttons at every text size.
   Done when: a test shows no two buttons of any file dialog overlap at 1x and 2x text, and a click on Cancel keeps the program, the scene and the autosave.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** When you close the editor with unsaved work and click Cancel, it can quit and lose everything since your last save.
   Kind: fix.
   Source: user-check-by-driving-the-editor-2026-12-28.
@@ -10451,7 +10452,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1090] **Spiral stairs placed in the editor are visible from outside and above.**
+- ✅ [3D_E-1090] **Spiral stairs placed in the editor are visible from outside and above.**
   Review type: Codebase. Finding C-042 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/utils/procedural_mesh.cpp:790.
@@ -10465,6 +10466,7 @@ until every batch is done.
   Fix: Reverse the vertex order of the spiral quads (or mirror the angle
   direction) so each is CCW seen from its normal side.
   Done when: a test fails before the fix and passes after.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Spiral stairs appear to vanish from above because their faces point the wrong way.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10646,7 +10648,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1099] **Rebuilding an older release does not become the latest release.**
+- ✅ [3D_E-1099] **Rebuilding an older release does not become the latest release.**
   Review type: Codebase. Finding C-051 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: .github/workflows/release.yml:487.
@@ -10659,6 +10661,7 @@ until every batch is done.
   Fix: Pass --latest only when TAG is the highest v* tag, otherwise
   --latest=false.
   Done when: a test fails before the fix and passes after.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Rebuilding an old version makes it the one shown on the latest-download page and update channel.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11209,7 +11212,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: ui.
 
-- 📋 [3D_E-1126] **Morph-target animations with two or more targets play on skinned models.**
+- ✅ [3D_E-1126] **Morph-target animations with two or more targets play on skinned models.**
   Review type: Codebase. Finding C-078 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/utils/gltf_loader.cpp:1469.
@@ -11223,12 +11226,13 @@ until every batch is done.
   Fix: Read the weights output with componentsPerElement = 1 and check
   values.size() == T*M.
   Done when: a test fails before the fix and passes after.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Blend-shape animations with two or more targets are silently dropped.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1127] **Spiral stairs show their undersides and end faces correctly.**
+- ✅ [3D_E-1127] **Spiral stairs show their undersides and end faces correctly.**
   Review type: Codebase. Finding C-079 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/utils/procedural_mesh.cpp:807.
@@ -11240,6 +11244,7 @@ until every batch is done.
   Fix: Add a real underside quad at stepY with a -Y normal, and give the
   angle1 end face a tangential normal with matching winding.
   Done when: a test fails before the fix and passes after.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Seen from below, spiral stairs show holes, and end faces are lit wrongly.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11304,7 +11309,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1131] **The cursor bridge's close-others command keeps the files you named on Windows.**
+- ✅ [3D_E-1131] **The cursor bridge's close-others command keeps the files you named on Windows.**
   Review type: Codebase. Finding C-083 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/cursor_bridge/extension/src/extension.ts:98.
@@ -11319,6 +11324,7 @@ until every batch is done.
   Fix: Normalise both sides through vscode.Uri.file(p).fsPath (and fold
   case on Windows) before comparing.
   Done when: a test fails before the fix and passes after.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** On Windows, asking the AI to close everything except some files can close the very files you wanted kept.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11578,7 +11584,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1145] **Placing a path with zero samples per segment is safe.**
+- ✅ [3D_E-1145] **Placing a path with zero samples per segment is safe.**
   Review type: Codebase. Finding U-B23-8 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/utils/procedural_mesh.cpp:957.
@@ -11590,6 +11596,7 @@ until every batch is done.
   Fix: Clamp samplesPerSegment to at least 1 at the top of generatePath
   (and path_tool.cpp:128).
   Done when: a test fails before the fix and passes after.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** If a zero ever reaches it, placing a path could crash the editor.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11867,7 +11874,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1159] **Loading a textured model decodes each image once.**
+- ✅ [3D_E-1159] **Loading a textured model decodes each image once.**
   Review type: Codebase. Finding C-109 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/utils/gltf_loader.cpp:1527.
@@ -11881,6 +11888,7 @@ until every batch is done.
   decodes itself, while still decoding data-URI images that use the
   raw-pixel branch.
   Done when: a test fails before the fix and passes after.
+  Already fixed by 08990ca7; checked 2026-12-28.
   **Layman:** Loading or importing a textured model takes extra time and temporary memory.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -13586,7 +13594,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1246] **The cursor bridge's Node types, TypeScript and VS Code types are updated, or their caps get written reasons.**
+- ✅ [3D_E-1246] **The cursor bridge's Node types, TypeScript and VS Code types are updated, or their caps get written reasons.**
   Review type: Debt. Finding DEP-11 in
   docs/private/reviews/2026-12-03/00-check-dependencies.md.
   Where: tools/cursor_bridge/extension/package.json.
@@ -13594,12 +13602,13 @@ until every batch is done.
   Fix: Bump, rebuild, run the full suite; record any hold reason at the
   pin site.
   Done when: built and the full suite passes on the new version.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** None; a library update.
   Kind: chore.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1247] **The SMAA notice and the cmake-setup action label state the real versions and reasons.**
+- ✅ [3D_E-1247] **The SMAA notice and the cmake-setup action label state the real versions and reasons.**
   Review type: Debt. Finding DEP-12 in
   docs/private/reviews/2026-12-03/00-check-dependencies.md.
   Where: THIRD_PARTY_NOTICES.md.
@@ -13609,6 +13618,7 @@ until every batch is done.
   Fix: Bump, rebuild, run the full suite; record any hold reason at the
   pin site.
   Done when: built and the full suite passes on the new version.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** None; wording in two notices is out of date.
   Kind: chore.
   Source: full-review-2026-12-03.
@@ -14206,7 +14216,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1263] **Review 2026-12-03: 6 small code findings in the build, CI and packaging.**
+- ✅ [3D_E-1263] **Review 2026-12-03: 6 small code findings in the build, CI and packaging.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-324 — security hardening; fixed 2026-12-06 (git log --grep=C-324).
@@ -14225,6 +14235,7 @@ until every batch is done.
     ./.github/actions/apt-install with a step timeout-minutes.
   - C-672 — security hardening; fixed 2026-12-06 (git log --grep=C-672).
   - C-673 — security hardening; fixed 2026-12-06 (git log --grep=C-673).
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small code problems found in the build, CI and packaging, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -14400,7 +14411,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1267] **Review 2026-12-03: 6 small code findings in the cursor bridge.**
+- ✅ [3D_E-1267] **Review 2026-12-03: 6 small code findings in the cursor bridge.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-282 tools/cursor_bridge/extension/src/extension.ts:198 — With
@@ -14428,12 +14439,13 @@ until every batch is done.
     Word the timeout as 'outcome unknown', or give ide_open_file a
     longer timeout. (Needs a run to settle: The fixed 5 s timer is real
     (index.ts:27, 41-47).)
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small code problems found in the cursor bridge, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
   Lanes: cursor-bridge.
 
-- 📋 [3D_E-1268] **Review 2026-12-03: 12 small code findings in the documents.**
+- ✅ [3D_E-1268] **Review 2026-12-03: 12 small code findings in the documents.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-166 ARCHITECTURE.md:347 — The architecture doc promises
@@ -14487,6 +14499,7 @@ until every batch is done.
     design doc says time_s counts from open(); Fix: Update phase_10 §4
     to 'seconds since the first sample' and drop the line-number
     citation.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small code problems found in the documents, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -15206,7 +15219,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1280] **Review 2026-12-03: 9 small code findings in the formula library.**
+- ✅ [3D_E-1280] **Review 2026-12-03: 9 small code findings in the formula library.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-184 engine/formula/lut_loader.cpp:23 — The LUT quality tier
@@ -15254,6 +15267,7 @@ until every batch is done.
   For C-184: wire the lookup-table loader and generator in; do not mark
   them unimplemented (experimental features get wired in). (2026-12-23
   code review, checked 2026-12-24)
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small code problems found in the formula library, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -16075,7 +16089,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scene.
 
-- 📋 [3D_E-1294] **Review 2026-12-03: 18 small code findings in the scripting.**
+- ✅ [3D_E-1294] **Review 2026-12-03: 18 small code findings in the scripting.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-260 engine/scripting/script_context.cpp:171 — Hitting the node or
@@ -16126,6 +16140,7 @@ until every batch is done.
   - X-03 engine/scripting/script_graph.cpp:422 — The comment says the
     check rejects '..' components; Fix: Make the comment list every
     rejected form.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small code problems found in the scripting, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -16193,7 +16208,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: systems.
 
-- 📋 [3D_E-1296] **Review 2026-12-03: 14 small code findings in the small tools.**
+- ✅ [3D_E-1296] **Review 2026-12-03: 14 small code findings in the small tools.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-285 tools/localization_audit.py:93 — A source file that cannot be
@@ -16238,6 +16253,7 @@ until every batch is done.
   - C-712 — security hardening; fixed 2026-12-06 (git log --grep=C-712).
   - C-713 — security hardening; fixed 2026-12-06 (git log --grep=C-713).
   - U-B38-5 — security hardening; fixed 2026-12-06 (git log --grep=U-B38-5).
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small code problems found in the small tools, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -16876,7 +16892,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1310] **Review 2026-12-03: 15 small test findings in the formula library.**
+- ✅ [3D_E-1310] **Review 2026-12-03: 15 small test findings in the formula library.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-78 tests/test_formula_compiler.cpp:1089 — 4-byte file; loader
@@ -16917,6 +16933,7 @@ until every batch is done.
     version check, dimensions 1..3 check, totalSamples overflow guard
     and AUDIT M24 MAX_LUT_SAMPLES (64M, protects against 8 GB
     allocation) untested. Fix: Patch header of a valid file per case.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small test problems found in the formula library, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
@@ -17215,7 +17232,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scene.
 
-- 📋 [3D_E-1318] **Review 2026-12-03: 14 small test findings in the scripting.**
+- ✅ [3D_E-1318] **Review 2026-12-03: 14 small test findings in the scripting.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-132 tests/test_node_library.cpp:909 — SwitchString has no
@@ -17255,6 +17272,7 @@ until every batch is done.
     nodes blew the old stack is unverified (may fit in 8 MB, so the test
     may never have gone red). Fix: Small-stack thread. (Needs a run to
     settle: Test passes.)
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small test problems found in the scripting, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
@@ -17461,11 +17479,12 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1325] **Review 2026-12-03: 1 small readability findings in the build, CI and packaging.**
+- ✅ [3D_E-1325] **Review 2026-12-03: 1 small readability findings in the build, CI and packaging.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-31-15 scripts/wintest.sh:8 — Lines 8-9 say Wine exposes no GL 4.5
     context; Fix: Say tests skip because local-ci sets the env var.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small readability problems found in the build, CI and packaging, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -17766,7 +17785,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: experimental.
 
-- 📋 [3D_E-1332] **Review 2026-12-03: 11 small readability findings in the formula library.**
+- ✅ [3D_E-1332] **Review 2026-12-03: 11 small readability findings in the formula library.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-15-1 engine/formula/codegen_cpp.cpp:78` (30 sites in
@@ -17809,6 +17828,7 @@ until every batch is done.
     takes the coefficient map.
   For R-15-8: read the three literals through var(); documenting them is
   not enough. (2026-12-23 code review, checked 2026-12-24)
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small readability problems found in the formula library, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -18313,7 +18333,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scene.
 
-- 📋 [3D_E-1342] **Review 2026-12-03: 9 small readability findings in the scripting.**
+- ✅ [3D_E-1342] **Review 2026-12-03: 9 small readability findings in the scripting.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-24-5 event_nodes.cpp:149-152 — The EventBus path never calls this
@@ -18344,6 +18364,7 @@ until every batch is done.
     missing. Fix: Renumber.
   - R-24-22 script_instance.h:24 — No reference anywhere in the tree
     (earlier audit JSON also flagged it). Fix: Delete.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small readability problems found in the scripting, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -18390,12 +18411,13 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: systems.
 
-- 📋 [3D_E-1344] **Review 2026-12-03: 1 small readability findings in the small tools.**
+- ✅ [3D_E-1344] **Review 2026-12-03: 1 small readability findings in the small tools.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-32-10 tools/asset_prep/fetch_sketchfab_trees.py:74 — out_root` and
     its docstring promise reuse by a water-plants fetcher; Fix: Remove
     the parameter or restore its caller.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small readability problems found in the small tools, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -18478,7 +18500,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1348] **Review 2026-12-03: 22 small document findings in the documents (part 1 of 2).**
+- ✅ [3D_E-1348] **Review 2026-12-03: 22 small document findings in the documents (part 1 of 2).**
   Review type: Document. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - D-07  — README Controls table disagrees with the app for three keys
@@ -18544,12 +18566,13 @@ until every batch is done.
     change".
   - M-13 R4 (lane B) CONTRIBUTING.md:98-99 — R4 (lane B)
     CONTRIBUTING.md:98-99 "**Use the Formula Workbench** ...
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small document problems found in the documents, listed one by one.
   Kind: doc-fix.
   Source: full-review-2026-12-03.
   Lanes: docs.
 
-- 📋 [3D_E-1349] **Review 2026-12-03: 18 small document findings in the documents (part 2 of 2).**
+- ✅ [3D_E-1349] **Review 2026-12-03: 18 small document findings in the documents (part 2 of 2).**
   Review type: Document. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - M-14 R4 (lane B) TESTING.md:142 — R4 (lane B) TESTING.md:142 "**OS,
@@ -18619,12 +18642,13 @@ until every batch is done.
   - DOC-01 CONTRIBUTING.md:65-68 — CONTRIBUTING.md:65-68 says the demo
     uses placeholder materials for Gold and Wood; Fix: Rewrite the
     passage to match ASSET_LICENSES.md.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Small document problems found in the documents, listed one by one.
   Kind: doc-fix.
   Source: full-review-2026-12-03.
   Lanes: docs.
 
-- 📋 [3D_E-1350] **Static analysis: ruff's 317 findings are fixed or recorded as false positives.**
+- ✅ [3D_E-1350] **Static analysis: ruff's 317 findings are fixed or recorded as false positives.**
   Review type: Debt. check-code ran ruff over the tree on 2026-12-03:
   317 findings, by rule below; every one is listed in
   docs/private/reviews/2026-12-03/00-check-code.md. Triage per rule: fix
@@ -18638,12 +18662,13 @@ until every batch is done.
   - S607: 3
   - B905: 1
   - S311: 1
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** An automatic code checker (ruff) flagged 317 spots; each needs fixing or a recorded reason to leave it.
   Kind: chore.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1351] **Static analysis: bandit's 6 findings are fixed or recorded as false positives.**
+- ✅ [3D_E-1351] **Static analysis: bandit's 6 findings are fixed or recorded as false positives.**
   Review type: Debt. check-code ran bandit over the tree on 2026-12-03
   (docs/private/reviews/2026-12-03/00-check-code.md). Fix each, or
   record it as a false positive in tools/audit/suppressions.md with the
@@ -18664,24 +18689,26 @@ until every batch is done.
     insecure usage of temp file/directory.
   - bandit B108: tools/audit/tests/test_web_app.py:131 - MEDIUM:
     Probable insecure usage of temp file/directory.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** An automatic code checker (bandit) flagged 6 spots; each needs fixing or a recorded reason to leave it.
   Kind: chore.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1352] **Static analysis: shellcheck's 1 findings are fixed or recorded as false positives.**
+- ✅ [3D_E-1352] **Static analysis: shellcheck's 1 findings are fixed or recorded as false positives.**
   Review type: Debt. check-code ran shellcheck over the tree on
   2026-12-03 (docs/private/reviews/2026-12-03/00-check-code.md). Fix
   each, or record it as a false positive in tools/audit/suppressions.md
   with the reason.
   - shellcheck SC2001: scripts/check_changelog_pair.sh:74 - See if you
     can use ${variable//search/replace} instead.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** An automatic code checker (shellcheck) flagged 1 spots; each needs fixing or a recorded reason to leave it.
   Kind: chore.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1353] **Static analysis: yamllint's 122 findings are fixed or recorded as false positives.**
+- ✅ [3D_E-1353] **Static analysis: yamllint's 122 findings are fixed or recorded as false positives.**
   Review type: Debt. check-code ran yamllint over the tree on
   2026-12-03: 122 findings, by rule below; every one is listed in
   docs/private/reviews/2026-12-03/00-check-code.md. Triage per rule: fix
@@ -18689,12 +18716,13 @@ until every batch is done.
   tools/audit/suppressions.md for each rule that is style, not a defect.
   - line-length: 109
   - commas: 13
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** An automatic code checker (yamllint) flagged 122 spots; each needs fixing or a recorded reason to leave it.
   Kind: chore.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1354] **Static analysis: zizmor's 7 findings are fixed or recorded as false positives.**
+- ✅ [3D_E-1354] **Static analysis: zizmor's 7 findings are fixed or recorded as false positives.**
   Review type: Debt. check-code ran zizmor over the tree on 2026-12-03
   (docs/private/reviews/2026-12-03/00-check-code.md). Fix each, or
   record it as a false positive in tools/audit/suppressions.md with the
@@ -18705,6 +18733,7 @@ until every batch is done.
   - zizmor superfluous-actions: .github/workflows/release.yml:434 -
     Informational/High: action functionality is already included by the
     runner
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** An automatic code checker (zizmor) flagged 7 spots; each needs fixing or a recorded reason to leave it.
   Kind: chore.
   Source: full-review-2026-12-03.
@@ -18858,7 +18887,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1358] **Static analysis: typos's 435 findings are fixed or recorded as false positives.**
+- ✅ [3D_E-1358] **Static analysis: typos's 435 findings are fixed or recorded as false positives.**
   Review type: Debt. check-code ran typos over the tree on 2026-12-03:
   435 findings, by rule below; every one is listed in
   docs/private/reviews/2026-12-03/00-check-code.md. Triage per rule: fix
@@ -18928,12 +18957,13 @@ until every batch is done.
   - typo:vertx: 1
   - typo:villegas: 1
   - typo:visuale: 1
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** An automatic code checker (typos) flagged 435 spots; each needs fixing or a recorded reason to leave it.
   Kind: chore.
   Source: full-review-2026-12-03.
   Lanes: build-ci.
 
-- 📋 [3D_E-1359] **Static analysis: semgrep's 6 findings are fixed or recorded as false positives.**
+- ✅ [3D_E-1359] **Static analysis: semgrep's 6 findings are fixed or recorded as false positives.**
   Review type: Debt. check-code ran semgrep over the tree on 2026-12-03
   (docs/private/reviews/2026-12-03/00-check-code.md). Fix each, or
   record it as a false positive in tools/audit/suppressions.md with the
@@ -18961,6 +18991,7 @@ until every batch is done.
     tools/audit/lib/tier5_nvd.py:393 - Detected a python logger call
     with a potential hardcoded secret "NVD API key validation failed
     (%s) — falling back to unauthenticated" being
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** An automatic code checker (semgrep) flagged 6 spots; each needs fixing or a recorded reason to leave it.
   Kind: chore.
   Source: full-review-2026-12-03.
@@ -19082,6 +19113,8 @@ until every batch is done.
   Check spec-format.md section 1 first: the snapshot may need a spec.
   Spec: docs/specs/3D_E-1367-play-snapshot-restore.md (2026-12-08;
   in-memory only, no review-contract gate).
+  2026-12-28: restoring the automatic copy (INV-9) was tried by hand in
+  the running editor and works.
   **Layman:** While you edit, nothing falls or rolls; a test run in Play no longer moves things in your level for good.
   Kind: feature.
   Source: user-2026-12-07.
@@ -22308,12 +22341,13 @@ until every batch is done.
   Priority: 3 — visible only with particles in motion.
   Lanes: renderer, particles.
 
-- 📋 [3D_E-1614] **Hebrew lines with brackets, keys, hyphens or numbers read in the right order.**
+- ✅ [3D_E-1614] **Hebrew lines with brackets, keys, hyphens or numbers read in the right order.**
   Where: engine/utils/rtl.cpp toVisualOrderInPlace
   What: any other character splits the line into pieces left in left-to-right order.
   Fix: for a Hebrew-first line reverse the whole line, re-reverse Latin and digit runs, mirror brackets.
   Done when: the he.json prompt and caption strings produce the expected visual order.
   Review ref: 25-1.
+  Done 2026-12-28, ships in 0.1.78.
   **Layman:** Hebrew prompts and captions read in the wrong order.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23893,6 +23927,8 @@ until every batch is done.
   Fix: EXPECT_EQ(nodesExecuted, MAX_NODES_PER_CHAIN).
   Done when: the test fails with the pure-node count removed and passes with it.
   Review ref: F573, F574, F576, F578, F579 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  2026-12-28: parts 1 and 2 are done (9ec57397). The other parts stay
+  open.
   **Layman:** Script loops and runaway-script limits could break unnoticed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24709,6 +24745,10 @@ until every batch is done.
   Decision: user, 2026-12-24 (keep the texts, check them later).
   Where: assets/localization/*.json (de, el, es, fr, he, it, la, pt-BR). None of the newer texts has been read by a native speaker, among them the four batch 13 adds (save_failed and the narrator_style texts).
   Done when: each language has been read by a speaker, and their corrections are in.
+  2026-12-28: an AI reader checked every menu text in eight languages
+  and about 60 were corrected; docs/localization/review.md lists what a
+  native speaker should still see. Hebrew order and the key box are
+  fixed too. Still open: the reading by native speakers.
   **Layman:** Someone who speaks each language reads the menus and corrects odd wording.
   Kind: chore.
   Source: review-code-2026-12-23.
