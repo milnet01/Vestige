@@ -104,7 +104,7 @@ bool AsyncDriverJob::launch(DriverProcess proc, std::string stdinContents)
         if (orphanStdoutFd >= 0) ::close(orphanStdoutFd);
         if (orphanPid > 0)
         {
-            ::kill(static_cast<pid_t>(orphanPid), SIGKILL);
+            ::kill(-static_cast<pid_t>(orphanPid), SIGKILL);
             int status = 0;
             ::waitpid(static_cast<pid_t>(orphanPid), &status, 0);
         }
@@ -125,15 +125,7 @@ void AsyncDriverJob::workerMain(DriverProcess proc, std::string stdinContents)
     // stream either way.
     if (proc.stdin_fd >= 0)
     {
-        ssize_t total = 0;
-        const char* buf = stdinContents.data();
-        const ssize_t need = static_cast<ssize_t>(stdinContents.size());
-        while (total < need)
-        {
-            ssize_t n = ::write(proc.stdin_fd, buf + total, need - total);
-            if (n <= 0) break;
-            total += n;
-        }
+        writeToPipe(proc.stdin_fd, stdinContents);
         ::close(proc.stdin_fd);
     }
 
@@ -305,7 +297,7 @@ float AsyncDriverJob::elapsedSeconds() const noexcept
 bool AsyncDriverJob::signalChild(int signalNumber)
 {
     const std::lock_guard<std::mutex> lock(m_childMutex);
-    return m_childPid > 0 && ::kill(static_cast<pid_t>(m_childPid), signalNumber) == 0;
+    return m_childPid > 0 && ::kill(-static_cast<pid_t>(m_childPid), signalNumber) == 0;
 }
 
 void AsyncDriverJob::setChildPid(int pid)

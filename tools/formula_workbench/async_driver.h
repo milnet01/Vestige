@@ -106,7 +106,8 @@ public:
     /// concatenate the two, or the output is doubled.
     std::string drainStdoutChunk();
 
-    /// @brief Send SIGTERM to the child process. Non-blocking.
+    /// @brief Send SIGTERM to the child process and what it started.
+    ///        Non-blocking.
     ///
     /// Returns ``false`` if the job isn't Running or the PID is no
     /// longer valid; ``true`` if the signal was delivered. ``poll()``
@@ -212,7 +213,9 @@ private:
     // Sets the state for a new run and starts the worker on @a proc.
     bool launch(DriverProcess proc, std::string stdinContents);
 
-    // Sends a signal to the child. False when there is no child to signal.
+    // Sends a signal to the child and everything it started: one of those can
+    // hold the child's stdout open, which the worker reads to its end. False
+    // when there is no child to signal.
     bool signalChild(int signalNumber);
 
     void setChildPid(int pid);

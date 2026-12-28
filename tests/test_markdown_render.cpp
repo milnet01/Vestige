@@ -3,11 +3,13 @@
 
 /// @file test_markdown_render.cpp
 /// @brief Unit tests for ``markdown::parseMarkdown`` — the parser side of
-///        the Suggestions-panel markdown renderer. ImGui rendering is not
-///        exercised here (no GL context in the test fixture); the renderer
-///        is validated by hand through the Workbench.
+///        the Suggestions-panel markdown renderer. Of the ImGui
+///        renderer only the table's column limit is tested; the rest is
+///        checked by hand in the Workbench.
 
 #include "markdown_render.h"
+
+#include "imgui_panel_helpers.h"
 
 #include <gtest/gtest.h>
 
@@ -248,4 +250,26 @@ TEST(MarkdownInline, BoldMarkersAreKeptInsideCodeSpans)
     // Outside a code span the markers still go, before and after one.
     EXPECT_EQ(stripBoldMarkers("**a** `b**c` **d**"), "a `b**c` d");
     EXPECT_EQ(stripBoldMarkers("no markers"), "no markers");
+}
+
+TEST(MarkdownTable, MoreColumnsThanImGuiTakesStillDraws_1301)
+{
+    std::string text = "|";
+    for (int i = 0; i < 600; ++i)
+        text += "h|";
+    text += "\n|";
+    for (int i = 0; i < 600; ++i)
+        text += "-|";
+    text += "\n| a | b |\n";
+    const auto blocks = parseMarkdown(text);
+    ASSERT_EQ(blocks.size(), 1u);
+    ASSERT_EQ(blocks[0].headers.size(), 600u);
+
+    Vestige::Test::PanelDriver panel([&blocks]
+    {
+        ImGui::Begin("Markdown");
+        Vestige::markdown::renderMarkdownBlocks(blocks);
+        ImGui::End();
+    });
+    panel.frames(2);  // ImGui ends the program at 512 columns
 }

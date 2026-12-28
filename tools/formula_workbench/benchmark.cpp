@@ -16,6 +16,7 @@
 #include <cctype>
 #include <cerrno>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -26,6 +27,7 @@
 #include <set>
 #include <sstream>
 #include <fcntl.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -816,20 +818,14 @@ int runDriver(const std::string& script,
     if (pipefd[0] >= 0)
     {
         close(pipefd[0]);
-        ssize_t total = 0;
-        const char* buf = stdinContents.data();
-        const ssize_t need = static_cast<ssize_t>(stdinContents.size());
-        while (total < need)
-        {
-            ssize_t n = write(pipefd[1], buf + total, need - total);
-            if (n <= 0) break;
-            total += n;
-        }
+        writeToPipe(pipefd[1], stdinContents);
         close(pipefd[1]);
     }
 
     int status = 0;
-    waitpid(pid, &status, 0);
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+    {
+    }
     if (WIFEXITED(status))
         return WEXITSTATUS(status);
     return -1;
@@ -1405,6 +1401,48 @@ std::string libraryToJsonString(const FormulaLibrary& library)
     return root.dump(2);
 }
 
+bool writeToPipe(int fd, const std::string& contents)
+{
+    // Writing to a pipe whose reader has gone raises SIGPIPE, which ends the
+    // whole program. Hold it back in this thread, and take it off the queue
+    // when a write raised it, so it is not delivered afterwards.
+    sigset_t pipeSignal;
+    sigset_t before;
+    sigset_t pending;
+    sigemptyset(&pipeSignal);
+    sigaddset(&pipeSignal, SIGPIPE);
+    sigpending(&pending);
+    const bool wasPending = sigismember(&pending, SIGPIPE) == 1;
+    pthread_sigmask(SIG_BLOCK, &pipeSignal, &before);
+
+    const char* data = contents.data();
+    size_t left = contents.size();
+    bool readerGone = false;
+    while (left > 0)
+    {
+        const ssize_t written = ::write(fd, data, left);
+        if (written < 0 && errno == EINTR)
+            continue;
+        if (written <= 0)
+        {
+            readerGone = written < 0 && errno == EPIPE;
+            break;
+        }
+        data += written;
+        left -= static_cast<size_t>(written);
+    }
+
+    if (readerGone && !wasPending)
+    {
+        const timespec noWait{};
+        while (sigtimedwait(&pipeSignal, nullptr, &noWait) < 0 && errno == EINTR)
+        {
+        }
+    }
+    pthread_sigmask(SIG_SETMASK, &before, nullptr);
+    return left == 0;
+}
+
 DriverProcess spawnDriverProcess(
     const std::string& script,
     const std::vector<std::string>& argv,
@@ -1442,6 +1480,7 @@ DriverProcess spawnCommandProcess(const std::vector<std::string>& command,
 
     const std::vector<char*> c_argv = execArguments(command);
 
+    const pid_t parent = getpid();
     pid_t pid = fork();
     if (pid < 0)
     {
@@ -1453,14 +1492,23 @@ DriverProcess spawnCommandProcess(const std::vector<std::string>& command,
 
     if (pid == 0)
     {
-        if (wantStdin)
-        {
-            dup2(in_pipe[0], STDIN_FILENO);
-        }
+        // A process group of its own, so a signal to the group also reaches
+        // what the program started. Ctrl+C in the terminal then no longer
+        // reaches it, so it asks to be ended when the Workbench ends.
+        setpgid(0, 0);
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        if (getppid() != parent)
+            _exit(127);
+        // Nor may it read the terminal: that would stop it for good.
+        const int input = wantStdin ? in_pipe[0] : open("/dev/null", O_RDONLY | O_CLOEXEC);
+        dup2(input, STDIN_FILENO);
         dup2(out_pipe[1], STDOUT_FILENO);
         execvp(c_argv[0], c_argv.data());
         _exit(127);
     }
+
+    // Set here too: a signal may be sent before the child has run at all.
+    setpgid(pid, pid);
 
     // Parent: close the child's ends of each pipe, hand the caller
     // theirs. Caller drives stdin write-and-close + stdout read-to-EOF.

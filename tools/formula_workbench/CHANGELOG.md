@@ -31,6 +31,11 @@ All notable changes to the Formula Workbench are documented in this file.
 - **Large data sets and the node editor cost less per frame (3D_E-1299).** The
   plot no longer compares every data point, and the node preview no longer
   recomputes, on frames where nothing changed.
+- **Cancel reaches everything a PySR or suggestion run started, and a driver
+  that ends early no longer ends the Workbench (3D_E-1301).** A driver that
+  stopped before reading its input, for example with no API key set, could
+  close the whole program. A suggestion holding a table of 512 or more columns
+  could too.
 - **Smaller faults (3D_E-1300).** `--self-benchmark` exits non-zero when
   the report could not be written. An argument no command takes is refused; it
   used to open the window. `--help` lists every command. The PySR and

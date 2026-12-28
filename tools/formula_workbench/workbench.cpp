@@ -2430,13 +2430,11 @@ void Workbench::rebuildVisualizationCache()
 // ---------------------------------------------------------------------------
 // §3.6 GUI — LLM-ranked formula shortlist panel.
 //
-// Two pieces: `runLlmSuggestions()` is the headless worker (writes the
-// dataset to a temp CSV, dumps the library as JSON, forks the Python
-// driver, reads its stdout into m_suggestionsOutput). `renderSuggestionsPanel()`
-// is the ImGui face (Run button + status line + scrollable markdown).
-// The panel blocks the UI while the driver runs — acceptable because
-// Haiku responses are a second or two. If latency becomes an issue, move
-// this to a worker thread.
+// Two pieces: `runLlmSuggestions()` writes the dataset to a temp CSV, dumps
+// the library as JSON and starts the Python driver on m_suggestionsJob, which
+// runs it on a worker thread. `renderSuggestionsPanel()` is the ImGui face
+// (Run button + status line + scrollable markdown) and takes the job's output
+// into m_suggestionsOutput once it is done.
 // ---------------------------------------------------------------------------
 
 void Workbench::runLlmSuggestions()

@@ -292,8 +292,8 @@ private:
     //
     // Once the run finishes, the JSON tail emitted by the driver is
     // parsed into m_pysrEquations and rendered as a sortable
-    // leaderboard. "Import as library formula" is NOT wired yet — the
-    // PySR expression-string parser is tracked as W2c.
+    // leaderboard. A row's Import button adds it to the library
+    // (importPySREquationAsLibrary).
     std::string               m_pysrStreamingOutput;  ///< Raw stdout accumulated so far.
     std::string               m_pysrError;
     std::vector<PySREquation> m_pysrEquations;        ///< Populated on Done from the JSON tail.

@@ -243,7 +243,9 @@ std::string pysrFailureMessage(const CapturedDriverOutput& result);
 ///
 /// Caller owns the lifecycle: write ``stdin_fd`` then close it,
 /// read ``stdout_fd`` until EOF then close it, and waitpid on
-/// ``pid`` to reap. ``AsyncDriverJob::m_worker`` does exactly
+/// ``pid`` to reap. The child leads a process group of its own: signal the
+/// group (``kill(-pid)``) to reach what it started as well. It gets SIGTERM
+/// when the thread that spawned it ends. ``AsyncDriverJob::m_worker`` does exactly
 /// this on a background thread; ``runDriverCaptured`` does it
 /// synchronously on the caller's thread.
 struct DriverProcess
@@ -272,7 +274,12 @@ DriverProcess spawnDriverProcess(
 DriverProcess spawnCommandProcess(const std::vector<std::string>& command,
                                   bool wantStdin);
 
-/// @brief Locate a Python driver script (install / source / cwd).
+/// @brief Writes all of @a contents to @a fd, a driver's stdin.
+/// @return False when it could not: the driver may have ended without reading
+///         it, which its exit code then explains. Does not raise SIGPIPE.
+bool writeToPipe(int fd, const std::string& contents);
+
+/// @brief Locate a Python driver script (install / source).
 /// Returns an empty string when not found. Exposed so GUI paths
 /// can emit a precise "install the driver" error before spawning.
 std::string findDriverScriptPath(const char* name);

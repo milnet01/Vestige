@@ -7,6 +7,9 @@
 #include "markdown_render.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"  // IMGUI_TABLE_MAX_COLUMNS
+
+#include <algorithm>
 
 namespace Vestige
 {
@@ -430,7 +433,10 @@ void renderMarkdownBlocks(const std::vector<Block>& blocks)
         }
         case BlockType::Table:
         {
-            const int nCols = static_cast<int>(b.headers.size());
+            // ImGui asserts at IMGUI_TABLE_MAX_COLUMNS, and the text comes from
+            // a language model.
+            const int allCols = static_cast<int>(b.headers.size());
+            const int nCols = std::min(allCols, IMGUI_TABLE_MAX_COLUMNS - 1);
             if (nCols > 0 && ImGui::BeginTable("##md_table",
                                                 nCols,
                                                 ImGuiTableFlags_Borders
@@ -438,8 +444,8 @@ void renderMarkdownBlocks(const std::vector<Block>& blocks)
                                                     | ImGuiTableFlags_Resizable
                                                     | ImGuiTableFlags_SizingStretchProp))
             {
-                for (const auto& h : b.headers)
-                    ImGui::TableSetupColumn(h.c_str());
+                for (int c = 0; c < nCols; ++c)
+                    ImGui::TableSetupColumn(b.headers[static_cast<size_t>(c)].c_str());
                 ImGui::TableHeadersRow();
                 for (const auto& row : b.rows)
                 {
@@ -453,6 +459,8 @@ void renderMarkdownBlocks(const std::vector<Block>& blocks)
                 }
                 ImGui::EndTable();
             }
+            if (allCols > nCols)
+                ImGui::TextDisabled("(%d more columns: see the raw markdown)", allCols - nCols);
             ImGui::Spacing();
             break;
         }

@@ -189,8 +189,8 @@ public:
     ///   - 20 % ``n_points`` similarity via log2-ratio falloff
     ///     (equal = 1.0, 2× different ≈ 0.5, 4× ≈ 0.33).
     ///   - 20 % variance similarity via the same log2-ratio
-    ///     falloff, with a small additive offset so that zero
-    ///     variance doesn't blow up.
+    ///     falloff; two zero variances score 1, one zero and one
+    ///     not score 0.
     ///
     /// Domain dominates because it is the strongest predictor of
     /// "would the old coefficients even make sense on this data?".

@@ -257,12 +257,8 @@ namespace
 
 // Symmetric log-ratio similarity for strictly-positive scalar
 // features (n_points, variance). Equal values → 1.0. A factor-of-two
-// mismatch → 0.5. Monotonically decreasing; floors at 0.
-//
-// The "+1" offset in the variance path is to prevent log2(0/anything)
-// from going to -infinity. For n_points this isn't needed because the
-// value is always ≥ 1 on any non-empty dataset, but we reuse the
-// function for symmetry.
+// mismatch → 0.5. Monotonically decreasing; floors at 0. Zero against
+// zero is 1, zero against anything else is 0.
 float logRatioSim(float a, float b)
 {
     if (a <= 0.0f && b <= 0.0f)

@@ -16,6 +16,7 @@
 #include "async_driver.h"
 
 #include <chrono>
+#include <csignal>
 #include <cstddef>
 #include <fcntl.h>
 #include <filesystem>
@@ -528,4 +529,32 @@ TEST(DriverProcess, OtherChildrenDoNotInheritThePipes_1300)
     ::close(child.stdout_fd);
     int status = 0;
     ::waitpid(child.pid, &status, 0);
+}
+
+TEST(AsyncDriverJob, CancelReachesWhatTheDriverStarted_1301)
+{
+    // The driver ends at once; the program it started keeps stdout open.
+    const auto script = writeTempScript("grandchild",
+        "import subprocess, sys\n"
+        "subprocess.Popen(['sleep', '20'])\n"
+        "sys.stdout.write('ready\\n')\nsys.stdout.flush()\n");
+    AsyncDriverJob job;
+    ASSERT_TRUE(job.start(script.string(), {}, {}));
+    ASSERT_TRUE(pollUntilStdoutContains(job, "ready", kHangGuard));
+    EXPECT_TRUE(job.cancel());
+    EXPECT_EQ(pollUntilDone(job, std::chrono::seconds(5)), AsyncDriverJob::State::Done)
+        << "the job waits for a program the cancel did not reach";
+}
+
+TEST(AsyncDriverJob, ADriverThatEndsBeforeReadingItsInputIsAnExitCode_1301)
+{
+    // Whoever started the tests may ignore SIGPIPE, which would hide the fault.
+    const auto before = std::signal(SIGPIPE, SIG_DFL);
+    const auto script = writeTempScript("no_read", "import sys\nsys.exit(2)\n");
+    AsyncDriverJob job;
+    // More than a pipe holds, so the write is still going when the driver ends.
+    ASSERT_TRUE(job.start(script.string(), {}, std::string(4u << 20, 'x')));
+    ASSERT_EQ(pollUntilDone(job, kHangGuard), AsyncDriverJob::State::Done);
+    EXPECT_EQ(job.takeResult().exit_code, 2);
+    std::signal(SIGPIPE, before);
 }
