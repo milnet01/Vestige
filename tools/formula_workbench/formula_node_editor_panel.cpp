@@ -240,9 +240,15 @@ void FormulaNodeEditorPanel::drawCanvas()
 
     ImGui::BeginChild("##canvas", ImVec2(0, canvasHeight), true);
 
-    // Drop target wraps the canvas child so dragging from the catalog
-    // drops here (imgui-node-editor swallows its own internal drags; the
-    // ImGui drag-drop machinery is orthogonal).
+    if (m_widget.beginCanvas("FormulaNodeEditorCanvas"))
+    {
+        renderGraph();
+        m_widget.endCanvas();
+    }
+
+    ImGui::EndChild();
+
+    // A drop target is the item submitted last, which here is the canvas child.
     if (ImGui::BeginDragDropTarget())
     {
         if (const ImGuiPayload* payload =
@@ -256,14 +262,6 @@ void FormulaNodeEditorPanel::drawCanvas()
         }
         ImGui::EndDragDropTarget();
     }
-
-    if (m_widget.beginCanvas("FormulaNodeEditorCanvas"))
-    {
-        renderGraph();
-        m_widget.endCanvas();
-    }
-
-    ImGui::EndChild();
 
     // Preview plot lives outside the node-editor canvas so ImPlot doesn't
     // need to interleave with imgui-node-editor's transform stack.

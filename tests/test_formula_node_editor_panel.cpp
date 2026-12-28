@@ -4,9 +4,8 @@
 /// @file test_formula_node_editor_panel.cpp
 /// @brief Headless tests for the Phase 9E FormulaNodeEditorPanel — covers
 /// the sampler pipeline (graph → ExprNode → evaluated curve) and the
-/// template-loading round-trip. UI rendering is not exercised (no ImGui
-/// context), which is why the sampler + `findOutputNodeId` live in their
-/// own translation unit (see `formula_curve_sampler.cpp`).
+/// template-loading round-trip, and the drawn panel driven by a mouse in an
+/// ImGui context with no window.
 ///
 /// These tests guard three roadmap behaviours in Phase 9E (Formula Node
 /// Editor section):
@@ -20,8 +19,13 @@
 
 #include "formula/node_graph.h"
 #include "formula/physics_templates.h"
+#include "imgui_panel_helpers.h"
 
 #include <gtest/gtest.h>
+#include <implot.h>
+
+#include <cstring>
+#include <string>
 
 using namespace Vestige;
 
@@ -272,4 +276,75 @@ TEST(FormulaNodeEditorPanelState, SweepRangeUpdatePropagatesToPreview)
     ASSERT_FALSE(sample.xs.empty());
     EXPECT_FLOAT_EQ(sample.xs.front(), -2.0f);
     EXPECT_FLOAT_EQ(sample.xs.back(),   3.0f);
+}
+
+// ---------------------------------------------------------------------------
+// The drawn panel
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+/// The drawn panel, open, in an ImGui context with no window.
+class DrawnNodeEditor : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        ImPlot::CreateContext();
+        m_panel.initialize();
+        m_panel.open();
+        m_driver.frames(3);
+    }
+    void TearDown() override
+    {
+        m_panel.shutdown();
+        ImPlot::DestroyContext();
+    }
+
+    /// The child window whose name has @a part in its last segment.
+    static ImGuiWindow* findChild(const std::string& part)
+    {
+        for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+        {
+            const char* lastSegment = std::strrchr(window->Name, '/');
+            if (lastSegment && std::string(lastSegment).find(part) != std::string::npos)
+                return window;
+        }
+        return nullptr;
+    }
+
+    FormulaNodeEditorPanel m_panel;
+    Vestige::Test::PanelDriver m_driver{[this] { m_panel.draw(); }, ImVec2(1100.0f, 700.0f)};
+};
+
+} // namespace
+
+TEST_F(DrawnNodeEditor, DraggingATemplateOntoTheCanvasLoadsIt_1133)
+{
+    const std::string name = PhysicsTemplates::createAll().front().name;
+    ImGuiWindow* catalog = findChild("##catalog");
+    ImGuiWindow* canvas = findChild("##canvas_");
+    ASSERT_NE(catalog, nullptr);
+    ASSERT_NE(canvas, nullptr);
+    const auto item = m_driver.find(catalog->GetID(name.c_str()));
+    ASSERT_TRUE(item.has_value()) << name << " is not on show in the catalog";
+    ASSERT_TRUE(m_panel.loadedTemplate().empty());
+
+    ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 centre(canvas->Pos.x + canvas->Size.x * 0.5f, canvas->Pos.y + canvas->Size.y * 0.5f);
+    io.AddMouseButtonEvent(0, true);
+    m_driver.frames();
+    for (int step = 1; step <= 10; ++step)
+    {
+        const float t = static_cast<float>(step) / 10.0f;
+        io.AddMousePosEvent(item->x + (centre.x - item->x) * t, item->y + (centre.y - item->y) * t);
+        m_driver.frames();
+    }
+    m_driver.frames(2);
+    io.AddMouseButtonEvent(0, false);
+    m_driver.frames(2);
+
+    EXPECT_EQ(m_panel.loadedTemplate(), name);
+    EXPECT_GT(m_panel.graph().nodeCount(), 1u);
 }

@@ -17,6 +17,8 @@ All notable changes to the Formula Workbench are documented in this file.
   and counted, in the window and in benchmark mode. A very small number such as
   `1e-46` is kept. A formula with no finite value on the data is listed as
   skipped with that reason, where it said "perfect fit".
+- **A template can be dragged onto the node canvas (3D_E-1133).** Only
+  clicking it worked; a drop did nothing.
 - **The windows open side by side (3D_E-1064).** With no saved layout,
   the Workbench docks its panels into left, right, centre and bottom
   areas instead of piling them on one spot. A saved layout is kept.
