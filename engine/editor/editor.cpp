@@ -2354,28 +2354,32 @@ void Editor::processGizmoShortcuts()
         return;
     }
 
-    if (ImGui::IsKeyPressed(ImGuiKey_W))
-    {
-        m_gizmoOperation = ImGuizmo::TRANSLATE;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_E))
-    {
-        m_gizmoOperation = ImGuizmo::ROTATE;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_R))
-    {
-        m_gizmoOperation = ImGuizmo::SCALE;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_L))
-    {
-        m_gizmoMode = (m_gizmoMode == ImGuizmo::WORLD)
-            ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_G))
-    {
-        m_showGrid = !m_showGrid;
-    }
     const ImGuiIO& gizmoIo = ImGui::GetIO();
+    // A letter pressed with Ctrl, Shift or Alt is another shortcut: Ctrl+G groups.
+    if (gizmoIo.KeyMods == ImGuiMod_None)
+    {
+        if (ImGui::IsKeyPressed(ImGuiKey_W))
+        {
+            m_gizmoOperation = ImGuizmo::TRANSLATE;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_E))
+        {
+            m_gizmoOperation = ImGuizmo::ROTATE;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_R))
+        {
+            m_gizmoOperation = ImGuizmo::SCALE;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_L))
+        {
+            m_gizmoMode = (m_gizmoMode == ImGuizmo::WORLD)
+                ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_G))
+        {
+            m_showGrid = !m_showGrid;
+        }
+    }
     if (gizmoIo.KeyCtrl && gizmoIo.KeyShift && ImGui::IsKeyPressed(ImGuiKey_F))
     {
         m_fullscreenViewport = !m_fullscreenViewport;
@@ -2435,7 +2439,7 @@ void Editor::processEntityShortcuts(Scene* scene)
     }
 
     // H — toggle visibility of primary selected entity
-    if (!io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_H)
+    if (io.KeyMods == ImGuiMod_None && ImGui::IsKeyPressed(ImGuiKey_H)
         && m_selection.hasSelection())
     {
         const Entity* entity = scene->findEntityById(m_selection.getPrimaryId());

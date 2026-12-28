@@ -87,6 +87,43 @@ TEST_F(EditorFrameGlTest, FullscreenStillShowsTheTemplateBoxAndTheWizard_1572)
     EXPECT_NE(ImGui::GetTopMostPopupModal(), nullptr) << "no template box";
 }
 
+// Ctrl+G groups what is selected; the grid has plain G.
+TEST_F(EditorFrameGlTest, AModifiedLetterIsNotThePlainShortcut_1571)
+{
+    Scene scene("Hall");
+    const auto frames = [&](int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            m_editor.prepareFrame();
+            m_editor.drawPanels(nullptr, &scene, nullptr, nullptr, nullptr);
+            m_editor.endFrame();
+        }
+    };
+    frames(3);
+    ImGui::SetWindowFocus("Viewport");
+    frames(2);
+    const auto pressG = [&]()
+    {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_G, true);
+        frames(2);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_G, false);
+        frames(2);
+    };
+    const bool isShown = m_editor.isGridVisible();
+    for (const ImGuiKey modifier : {ImGuiMod_Ctrl, ImGuiMod_Shift, ImGuiMod_Alt})
+    {
+        ImGui::GetIO().AddKeyEvent(modifier, true);
+        frames(2);
+        pressG();
+        ImGui::GetIO().AddKeyEvent(modifier, false);
+        frames(2);
+        EXPECT_EQ(m_editor.isGridVisible(), isShown) << ImGui::GetKeyName(modifier);
+    }
+    pressG();
+    EXPECT_NE(m_editor.isGridVisible(), isShown) << "plain G no longer works";
+}
+
 // A minimised window draws nothing, for as long as it stays so.
 TEST_F(EditorFrameGlTest, APauseKeepsTheFieldInUse_1819)
 {

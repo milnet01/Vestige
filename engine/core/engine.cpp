@@ -1336,7 +1336,9 @@ bool Engine::initialize(const EngineConfig& config)
                 break;
 
             case GLFW_KEY_F:
-                if (m_editor && m_editor->getMode() == EditorMode::EDIT)
+                // Ctrl+Shift+F is the editor's fullscreen viewport.
+                if ((event.mods & (GLFW_MOD_CONTROL | GLFW_MOD_SHIFT | GLFW_MOD_ALT)) == 0
+                    && m_editor && m_editor->getMode() == EditorMode::EDIT)
                 {
                     const Entity* selected =
                         m_editor->focusSelection(m_sceneManager->getActiveScene());
