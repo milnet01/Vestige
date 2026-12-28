@@ -43,9 +43,29 @@ inline bool fittedButton(const char* label, float minWidth = 0.0f)
     return ImGui::Button(label, ImVec2(fittedButtonWidth(label, minWidth), 0.0f));
 }
 
+/// @brief For a box that sizes itself to its contents: puts the next item,
+///        @a width wide, beside the last one while the box can still grow on
+///        the screen, else on the next line.
+/// @param gap The space between the two; negative for the normal spacing.
+inline void sameLineInBox(float width, float gap = -1.0f)
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float space = gap < 0.0f ? style.ItemSpacing.x : gap;
+    const float boxWidth = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + space + width
+                           + style.WindowPadding.x;
+    // ImGui grows such a box no further than this.
+    const float widest = ImGui::GetMainViewport()->WorkSize.x
+                         - style.DisplaySafeAreaPadding.x * 2.0f;
+    if (boxWidth <= widest)
+    {
+        ImGui::SameLine(0.0f, gap);
+    }
+}
+
 /// @brief Puts the next item, @a width wide, beside the last one when the
 ///        window has room for it, else on the next line. Not for a window that
-///        sizes itself to its contents: that one has to grow, so use SameLine.
+///        sizes itself to its contents: that one has to grow, so use
+///        sameLineInBox().
 /// @return True when it goes beside the last item.
 inline bool sameLineIfFits(float width)
 {

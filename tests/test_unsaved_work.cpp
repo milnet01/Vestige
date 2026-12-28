@@ -1020,6 +1020,53 @@ TEST_P(FileDialogs, CancelKeepsTheProgramTheSceneAndTheAutosave_1795)
     EXPECT_TRUE(editing.menu.shouldQuit());
 }
 
+// A box opened by keyboard has a button selected, and Enter presses it.
+TEST_P(FileDialogs, EnterNeverLosesWorkOrAFile_1795)
+{
+    const fs::path garden = config.root / "garden.scene";
+    writeScene(garden, "Old");
+    Editing editing;
+    writeText(config.autoSave(), OFFERED);  // now, or it would be offered for recovery
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+    const auto pressEnter = [&driver]()
+    {
+        ImGui::SetNavCursorVisible(true);  // as after moving with the keys
+        driver.frames(4);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+        driver.frames(2);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+        driver.frames(2);
+    };
+
+    editing.scene.createEntity("Unsaved");
+    editing.menu.markDirty();
+    editing.menu.requestQuit();
+    pressEnter();
+    EXPECT_FALSE(editing.menu.shouldQuit()) << "Enter quit the editor";
+    EXPECT_TRUE(editing.menu.isDirty());
+    EXPECT_EQ(readText(config.autoSave()), OFFERED) << "Enter removed the autosave";
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "Enter pressed no button";
+
+    editing.menu.chooseSavePath(&editing.scene, editing.selection, garden);
+    pressEnter();
+    EXPECT_EQ(readText(garden).find("Unsaved"), std::string::npos) << "Enter replaced the file";
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "Enter pressed no button";
+}
+
+// Save and Save As come last, so a narrow window would hide them first.
+TEST_P(FileDialogs, ButtonsShowInANarrowWindow_1795)
+{
+    Editing editing;
+    editing.menu.setCurrentScenePath(config.root / "garden.scene");
+    editing.menu.markDirty();
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+    ImGui::GetIO().DisplaySize = ImVec2(480.0f, 700.0f);
+    editing.menu.requestQuit();
+    driver.expectButtonsShown("Unsaved Changes", {"Don't Save", "Cancel", "Save", "Save As..."});
+}
+
 TEST_P(FileDialogs, ButtonsOfAnUntitledScene_1795)
 {
     Editing editing;

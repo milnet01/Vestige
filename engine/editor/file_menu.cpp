@@ -236,19 +236,20 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
         }
 
         // A wide gap keeps the one button that loses work apart from the rest.
-        ImGui::SameLine(0.0f, ImGui::GetFontSize() * 2.0f);
+        sameLineInBox(fittedButtonWidth("Cancel", buttonW), ImGui::GetFontSize() * 2.0f);
 
         if (fittedButton("Cancel", buttonW))
         {
             ImGui::CloseCurrentPopup();
             m_pendingAction = PendingAction::NONE;
         }
-
-        ImGui::SameLine();
+        // Enter presses the selected button, which would be the first one.
+        ImGui::SetItemDefaultFocus();
 
         // "Save" only shown when a file path exists (overwrites without prompting)
         if (hasExistingPath)
         {
+            sameLineInBox(fittedButtonWidth("Save", buttonW));
             if (fittedButton("Save", buttonW))
             {
                 ImGui::CloseCurrentPopup();
@@ -264,9 +265,9 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
                     m_pendingAction = PendingAction::NONE;
                 }
             }
-            ImGui::SameLine();
         }
 
+        sameLineInBox(fittedButtonWidth("Save As...", buttonW));
         if (fittedButton("Save As...", buttonW))
         {
             ImGui::CloseCurrentPopup();
@@ -737,6 +738,7 @@ void FileMenu::drawReplaceModal(Scene* scene, Selection& selection)
             ImGui::CloseCurrentPopup();
             cancelReplace();
         }
+        ImGui::SetItemDefaultFocus();  // so Enter does not replace the file
         ImGui::EndPopup();
     }
 }
