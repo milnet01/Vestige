@@ -260,7 +260,7 @@ Prefer structured fields when sensible: `logger.info("draw_call", {{"mesh", id},
 ## 15. Static Analysis & Warnings
 
 - `.clang-format` at repo root enforces formatting (section 3).
-- clang-tidy is **per-developer config by deliberate choice** — no shared `.clang-tidy` is checked in at repo root, and none is planned. This doc is the policy and the table below is the canonical disabled-checks list; each developer applies it with their own check selectors (see AUDIT_STANDARDS §3). CI does not fail on clang-tidy findings (only on compiler warnings, which *are* `-Werror`). Revisit only if the team later wants enforced lint parity.
+- The clang-tidy check set is the repo-root `.clang-tidy`; the table below gives the reason for the exclusions that are a style choice. CI does not fail on clang-tidy findings (only on compiler warnings, which *are* `-Werror`).
 
 | Disabled check | Rationale | Defined in |
 |----------------|-----------|------------|
