@@ -236,6 +236,9 @@ def index():
     if _is_ui_token(request.args.get("token")):
         # Redirect, so the token does not stay in the address or the history.
         response = redirect("/")
+        # Not "secure": the page is plain http on this computer, and a browser
+        # may drop a secure cookie there.
+        # nosemgrep: python.flask.security.audit.secure-set-cookie.secure-set-cookie
         response.set_cookie(_TOKEN_COOKIE, _UI_TOKEN, httponly=True, samesite="Strict")
         return response
     if not _is_ui_token(request.cookies.get(_TOKEN_COOKIE)):
