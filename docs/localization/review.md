@@ -21,6 +21,24 @@ one table per language in `engine/localization/supported_languages.h`.
 When a speaker checks a language, put their name or handle and the date in
 the last column.
 
+## Second reading by an AI, 2026-12-28
+
+An independent AI reader, not a native speaker, translated every text back,
+compared it with the English, and corrected what was wrong. It does not
+replace the check in the last column above. These texts most need a native
+speaker, named by key without the leading `ui.`:
+
+| Language | Look at first |
+|---|---|
+| Greek | every `settings.graphics.*` label; `pause.subtitle`, `pause.headline`; `settings.accessibility.safe_preset` |
+| Hebrew | `menu.tagline`, `settings.category.controls`, `settings.graphics.render_scale`; on screen, every text that mixes Hebrew with punctuation, a key name or Latin letters |
+| Latin | the modern terms: `settings.audio.*` (*Volumen* for loudness), `settings.category.controls` (*Imperia*), `settings.category.display` (*Species*) |
+| French | `notification.sound_output_switch`, `settings.accessibility.photosensitive` |
+| German | the `notification.sound_output_*` texts, `pause.headline` |
+| Spanish | the whole table: it is Spain's Spanish, so ask whether Latin America needs its own |
+| Italian | `settings.accessibility.safe_preset`, `settings.accessibility.freeze_gi` |
+| Portuguese (Brazil) | `settings.graphics.bloom`, `pause.subtitle` |
+
 ## Rules for a translator
 
 - **Keep every `{slot}`.** A pattern such as `Press [{key}] to {action}` is
