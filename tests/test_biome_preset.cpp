@@ -12,9 +12,13 @@
 #include <set>
 #include <string>
 
+#include "core/logger.h"
+#include "editor/command_history.h"
 #include "editor/panels/environment_panel.h"
 #include "editor/tools/brush_tool.h"
 #include "environment/biome_preset.h"
+#include "environment/foliage_manager.h"
+#include "imgui_panel_helpers.h"
 #include "test_helpers.h"
 
 using namespace Vestige;
@@ -202,4 +206,66 @@ TEST(BiomeUserPresetFile, DamagedFileIsNotOverwritten)
     std::ifstream in(file);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     EXPECT_EQ(text, damaged);
+}
+
+// 3D_E-1748: a saved biome is replaced only once the user has said so.
+TEST(BiomeUserPresetFile, SavingUnderANameInUseAsksFirst_1748)
+{
+    using Vestige::Test::PanelDriver;
+    const Testing::ScopedTempDir dir("biome_presets");
+    const std::filesystem::path file = dir.path() / "biome_presets.json";
+    const auto savedDensity = [&file]()
+    {
+        std::ifstream in(file);
+        return nlohmann::json::parse(in).at(0).at("foliageLayers").at(0).at("density").get<float>();
+    };
+    EnvironmentPanel panel;
+    EnvironmentPanel otherEditor;
+    panel.setUserPresetFile(file);
+    panel.setOpen(true);
+    otherEditor.setUserPresetFile(file);
+    BrushTool brush;
+    brush.mode = BrushTool::Mode::FOLIAGE;
+    brush.density = 2.0f;
+    ASSERT_EQ(otherEditor.saveBrushAsBiome(brush, "Meadow"), "");
+    brush.density = 5.0f;
+
+    FoliageManager foliage;
+    CommandHistory history;
+    brush.setEnabled(true, foliage, history);
+    PanelDriver ui([&]() { panel.draw(brush, foliage, history); });
+    ui.frames(2);
+    ImGui::SetWindowPos("Environment", ImVec2(0.0f, 0.0f));
+    ImGui::SetWindowSize("Environment", ImVec2(500.0f, 900.0f));
+    ui.frames(2);
+    const auto inPanel = [](const char* label) { return PanelDriver::idIn("Environment", label); };
+    const auto inBox = [](const char* label) { return PanelDriver::idIn("Replace Biome", label); };
+    ASSERT_TRUE(ui.type(inPanel("New Biome Name"), "Meadow"));
+    ASSERT_TRUE(ui.click(inPanel("Save Brush as Biome")));
+    EXPECT_FLOAT_EQ(savedDensity(), 2.0f) << "replaced without asking";
+    ASSERT_TRUE(ui.click(inBox("Cancel")));
+    EXPECT_FLOAT_EQ(savedDensity(), 2.0f) << "Cancel replaced it";
+    ASSERT_EQ(ImGui::GetTopMostPopupModal(), nullptr);
+
+    ASSERT_TRUE(ui.click(inPanel("Save Brush as Biome")));
+    ASSERT_TRUE(ui.click(inBox("Replace")));
+    EXPECT_FLOAT_EQ(savedDensity(), 5.0f);
+
+    ASSERT_TRUE(ui.type(inPanel("New Biome Name"), "Marsh"));
+    ASSERT_TRUE(ui.click(inPanel("Save Brush as Biome")));
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "a new name needs no question";
+    EXPECT_TRUE(panel.getBiomeLibrary().hasUserPreset("Marsh"));
+}
+
+TEST(BiomeUserPresetFile, TwoEntriesOfOneNameAreReported_1748)
+{
+    BiomePreset preset;
+    preset.name = "Twice";
+    nlohmann::json list = nlohmann::json::array({preset.serialize(), preset.serialize()});
+    BiomeLibrary library;
+    Logger::clearEntries();
+    EXPECT_EQ(library.deserializeUserPresets(list), 0) << "older files keep loading";
+    const auto entries = Logger::getEntries();
+    EXPECT_TRUE(std::any_of(entries.begin(), entries.end(), [](const LogEntry& entry)
+    { return entry.message.find("two entries are called \"Twice\"") != std::string::npos; }));
 }

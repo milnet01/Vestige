@@ -98,6 +98,50 @@ std::string EnvironmentPanel::saveBrushAsBiome(const BrushTool& brushTool, const
     return {};
 }
 
+bool EnvironmentPanel::wouldReplaceBiome(const std::string& name) const
+{
+    if (m_userPresetFile.empty())
+    {
+        return false;  // nothing can be saved
+    }
+    BiomeLibrary onDisk;
+    return m_biomeLibrary.hasUserPreset(name)
+        || (readUserPresetFile(m_userPresetFile, onDisk) && onDisk.hasUserPreset(name));
+}
+
+void EnvironmentPanel::saveNamedBiome(const BrushTool& brushTool)
+{
+    const std::string problem = saveBrushAsBiome(brushTool, m_newBiomeName);
+    m_biomeMessage = problem.empty() ? "Biome saved." : problem;
+}
+
+void EnvironmentPanel::drawReplaceBiomeModal(const BrushTool& brushTool)
+{
+    const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("Replace Biome", nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
+    {
+        return;
+    }
+    ImGui::Text("A biome called \"%s\" already exists.", m_newBiomeName);
+    ImGui::TextUnformatted("Replacing it removes the plants that are in it now.");
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (fittedButton("Replace", 120.0f))
+    {
+        ImGui::CloseCurrentPopup();
+        saveNamedBiome(brushTool);
+    }
+    sameLineInBox(fittedButtonWidth("Cancel", 120.0f));
+    if (cancelButton("Cancel", 120.0f))
+    {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
                              CommandHistory& history, Terrain* terrain)
 {
@@ -444,10 +488,18 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
         ImGui::BeginDisabled(brushTool.mode != BrushTool::Mode::FOLIAGE);
         if (ImGui::Button("Save Brush as Biome"))
         {
-            const std::string problem = saveBrushAsBiome(brushTool, m_newBiomeName);
-            m_biomeMessage = problem.empty() ? "Biome saved." : problem;
+            if (wouldReplaceBiome(m_newBiomeName))
+            {
+                m_biomeMessage.clear();
+                ImGui::OpenPopup("Replace Biome");
+            }
+            else
+            {
+                saveNamedBiome(brushTool);
+            }
         }
         ImGui::EndDisabled();
+        drawReplaceBiomeModal(brushTool);
         if (!m_biomeMessage.empty())
         {
             ImGui::TextWrapped("%s", m_biomeMessage.c_str());

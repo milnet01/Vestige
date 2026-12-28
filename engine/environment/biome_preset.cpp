@@ -143,7 +143,13 @@ int BiomeLibrary::deserializeUserPresets(const nlohmann::json& j)
         std::string problem;
         try
         {
-            if (!saveUserPreset(BiomePreset::deserialize(j[i])))
+            const BiomePreset preset = BiomePreset::deserialize(j[i]);
+            if (hasUserPreset(preset.name))
+            {
+                Logger::warning("Biome presets: two entries are called \"" + preset.name
+                                + "\"; the later one is used, and the next save keeps only it");
+            }
+            if (!saveUserPreset(preset))
             {
                 problem = "its name is empty or belongs to a built-in biome";
             }
@@ -159,6 +165,12 @@ int BiomeLibrary::deserializeUserPresets(const nlohmann::json& j)
         }
     }
     return skipped;
+}
+
+bool BiomeLibrary::hasUserPreset(const std::string& name) const
+{
+    return std::any_of(m_presets.begin() + m_builtInCount, m_presets.end(),
+                       [&name](const BiomePreset& preset) { return preset.name == name; });
 }
 
 void BiomeLibrary::mergeUserPresets(const BiomeLibrary& other)

@@ -76,6 +76,9 @@ public:
     ///         built-in preset.
     bool saveUserPreset(const BiomePreset& preset);
 
+    /// @brief Whether a user preset, not a built-in one, is called @a name.
+    bool hasUserPreset(const std::string& name) const;
+
     /// @brief Adds every user preset of @a other, which wins where a name is in
     ///        both. Presets already here keep their index.
     void mergeUserPresets(const BiomeLibrary& other);
@@ -84,7 +87,8 @@ public:
     nlohmann::json serializeUserPresets() const;
 
     /// @brief Replaces the user presets with those in a JSON list. An entry that
-    ///        cannot be read is skipped with a warning naming it.
+    ///        cannot be read is skipped with a warning naming it. Of two entries
+    ///        with one name the later is used, with a warning.
     /// @return Number of entries skipped (1 when `j` is not a list).
     int deserializeUserPresets(const nlohmann::json& j);
 

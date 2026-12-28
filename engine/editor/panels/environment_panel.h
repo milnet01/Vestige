@@ -57,6 +57,10 @@ public:
     /// @return What went wrong, for the user; empty when it was saved.
     std::string saveBrushAsBiome(const BrushTool& brushTool, const std::string& name);
 
+    /// @brief Whether saving as @a name would replace a biome the user saved,
+    ///        here or, meanwhile, in another editor.
+    bool wouldReplaceBiome(const std::string& name) const;
+
     /// @brief Whether the panel is currently open/visible.
     bool isOpen() const override { return m_open; }
 
@@ -69,6 +73,12 @@ private:
     bool m_open = false;
     BiomeLibrary m_biomeLibrary;
     int m_selectedBiome = 0;
+    /// @brief The box that asks before a biome of the same name is replaced.
+    void drawReplaceBiomeModal(const BrushTool& brushTool);
+
+    /// @brief Saves the brush under the typed name and says how it went.
+    void saveNamedBiome(const BrushTool& brushTool);
+
     std::filesystem::path m_userPresetFile;  ///< Empty when presets cannot be saved.
     char m_newBiomeName[64] = {};
     std::string m_biomeMessage;  ///< The last save's outcome, shown under the button.
