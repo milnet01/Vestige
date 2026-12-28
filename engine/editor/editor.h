@@ -115,7 +115,11 @@ public:
 
     /// @brief Starts a new ImGui frame. Call early in the frame for input state.
     /// Must be called before processInput/drawPanels.
-    void prepareFrame();
+    /// @param isMinimised Nothing will be drawn: starts no frame, so leave out
+    ///        drawPanels() and endFrame(). ImGui drops a field in use, with what
+    ///        was typed in it, after a frame that does not draw it. No key or
+    ///        mouse button counts as held meanwhile.
+    void prepareFrame(bool isMinimised = false);
 
     /// @brief Draws the editor UI panels (dockspace, viewport, hierarchy, etc.).
     /// Must call prepareFrame() first.
@@ -127,12 +131,6 @@ public:
 
     /// @brief Finalizes and renders the ImGui frame. Call before Window::swapBuffers().
     void endFrame();
-
-    /// @brief Takes the place of the whole frame while nothing is drawn (a
-    ///        minimised window). ImGui drops a field in use, with what was typed
-    ///        in it, after a frame that does not draw it; so no frame is started.
-    ///        No key or mouse button counts as held meanwhile.
-    void pauseFrame();
 
     /// @brief Updates the editor camera from input and applies smooth transitions.
     /// @param deltaTime Time since last frame.

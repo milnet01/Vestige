@@ -224,10 +224,31 @@ void Editor::wireSettingsEditorPanel(SettingsEditor* editor,
     m_settingsEditorPanel.initialize(editor, inputMap, std::move(settingsPath));
 }
 
-void Editor::prepareFrame()
+/// What the last drawn frame left in the input: the viewport's tools read it in
+/// a frame that is not drawn too, and a click would repeat for all that time.
+static void clearInput()
+{
+    ImGuiIO& io = ImGui::GetIO();
+    io.ClearInputKeys();
+    io.ClearInputMouse();
+    for (int button = 0; button < ImGuiMouseButton_COUNT; ++button)
+    {
+        io.MouseClicked[button] = false;
+        io.MouseDoubleClicked[button] = false;
+        io.MouseClickedCount[button] = 0;
+        io.MouseReleased[button] = false;
+    }
+}
+
+void Editor::prepareFrame(bool isMinimised)
 {
     if (!m_isInitialized)
     {
+        return;
+    }
+    if (isMinimised)
+    {
+        clearInput();
         return;
     }
 
@@ -235,6 +256,9 @@ void Editor::prepareFrame()
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
+    // It measures from the last frame drawn, which may be a minimised window ago.
+    ImGuiIO& io = ImGui::GetIO();
+    io.DeltaTime = std::min(io.DeltaTime, Timer::MAX_FRAME_SECONDS);
     ImGui::NewFrame();
     ImGuizmo::BeginFrame();
 }
@@ -1842,27 +1866,6 @@ void Editor::endFrame()
 
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-}
-
-void Editor::pauseFrame()
-{
-    if (!m_isInitialized)
-    {
-        return;
-    }
-
-    // The viewport's tools still read the input, which the last drawn frame
-    // left as it was: a click would repeat for as long as the pause lasts.
-    ImGuiIO& io = ImGui::GetIO();
-    io.ClearInputKeys();
-    io.ClearInputMouse();
-    for (int button = 0; button < ImGuiMouseButton_COUNT; ++button)
-    {
-        io.MouseClicked[button] = false;
-        io.MouseDoubleClicked[button] = false;
-        io.MouseClickedCount[button] = 0;
-        io.MouseReleased[button] = false;
-    }
 }
 
 void Editor::updateEditorCamera(float deltaTime)

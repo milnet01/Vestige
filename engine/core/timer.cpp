@@ -60,12 +60,7 @@ float Timer::update()
     }
     else
     {
-        // Clamp delta time to prevent huge jumps (e.g., after a breakpoint)
-        m_deltaTime = static_cast<float>(rawDelta);
-        if (m_deltaTime > 0.25f)
-        {
-            m_deltaTime = 0.25f;
-        }
+        m_deltaTime = std::min(static_cast<float>(rawDelta), MAX_FRAME_SECONDS);
     }
 
     // FPS counter — use raw (unclamped) elapsed time for accurate measurement

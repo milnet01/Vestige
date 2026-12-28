@@ -116,7 +116,7 @@ TEST_F(EditorFrameGlTest, APauseKeepsTheFieldInUse_1819)
     frames(2);
     for (int i = 0; i < 20; ++i)
     {
-        m_editor.pauseFrame();
+        m_editor.prepareFrame(true);
     }
     io.AddFocusEvent(true);
     frames(2);
@@ -140,7 +140,38 @@ TEST_F(EditorFrameGlTest, AClickDoesNotRepeatDuringAPause_1819)
     ImGui::GetIO().AddMouseButtonEvent(0, true);
     frame();
     ASSERT_TRUE(ImGui::IsMouseClicked(0));
-    m_editor.pauseFrame();
+    m_editor.prepareFrame(true);
     EXPECT_FALSE(ImGui::IsMouseClicked(0));
     EXPECT_FALSE(ImGui::IsMouseDown(0));
+}
+
+TEST_F(EditorFrameGlTest, ANoticeStaysForItsTimeAfterAPause_1819)
+{
+    const auto frame = [this]()
+    {
+        m_editor.prepareFrame();
+        m_editor.drawPanels(nullptr, nullptr, nullptr, nullptr, nullptr);
+        m_editor.endFrame();
+    };
+    const auto isNoticeShown = []()
+    {
+        const ImGuiWindow* notice = ImGui::FindWindowByName("##Notification");
+        return notice != nullptr && notice->Active;
+    };
+    frame();
+    m_editor.showNotification("The prefab lacks a model", 8.0f);
+    frame();
+    ASSERT_TRUE(isNoticeShown());
+    m_editor.prepareFrame(true);
+    glfwSetTime(glfwGetTime() + 60.0);  // a minute, minimised
+    m_editor.prepareFrame(true);
+    frame();
+    frame();
+    EXPECT_TRUE(isNoticeShown()) << "the minute counted";
+    for (int i = 0; i < 40; ++i)
+    {
+        glfwSetTime(glfwGetTime() + 0.25);
+        frame();
+    }
+    EXPECT_FALSE(isNoticeShown()) << "it never goes away";
 }

@@ -2034,14 +2034,7 @@ bool Engine::run()
         const bool isMinimised = m_window->getHeight() <= 0;
         if (m_editor)
         {
-            if (isMinimised)
-            {
-                m_editor->pauseFrame();
-            }
-            else
-            {
-                m_editor->prepareFrame();
-            }
+            m_editor->prepareFrame(isMinimised);
         }
 
         // 3. Resize render FBOs to match the target dimensions:

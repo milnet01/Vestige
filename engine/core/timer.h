@@ -18,6 +18,10 @@ namespace Vestige
 class Timer
 {
 public:
+    /// @brief The longest a frame counts for, in seconds, however long it took:
+    ///        after a breakpoint, or a minimised window, nothing jumps.
+    static constexpr float MAX_FRAME_SECONDS = 0.25f;
+
     Timer();
 
     /// @brief Updates the timer. Call once per frame at the start of the loop.
