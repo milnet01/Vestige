@@ -356,7 +356,7 @@ TEST(AudioClipPrefetch, ASmallFileThatDecodesLargeIsHeldToTheBudget)
 
 // An MP3 need not state its length; its file's size is a small part of what it
 // decodes to.
-TEST(AudioClipPrefetch, AnMp3IsCountedAtItsDecodedSizeOrMore)
+TEST(AudioClipPrefetch, AnMp3IsCountedALittleOverItsDecodedSize)
 {
     const std::string stated = std::string(VESTIGE_AUDIO_FIXTURES_DIR) + "/clip_test.mp3";
     std::ifstream in(stated, std::ios::binary);
@@ -366,17 +366,26 @@ TEST(AudioClipPrefetch, AnMp3IsCountedAtItsDecodedSizeOrMore)
     bytes.replace(tag, 4, "none");
     const fs::path unstated =
         fs::temp_directory_path() / ("vestige_prefetch_unstated_" + vestigeTestStamp() + ".mp3");
-    Cleanup cleanup{{unstated}};
+    const fs::path highRate =
+        fs::temp_directory_path() / ("vestige_prefetch_320kbps_" + vestigeTestStamp() + ".mp3");
+    Cleanup cleanup{{unstated, highRate}};
     std::ofstream(unstated, std::ios::binary) << bytes;
+    {
+        // Silent frames at the highest rate: 320 kbit/s, 44.1 kHz, stereo.
+        std::string silence(1044, '\0');
+        silence.replace(0, 3, "\xFF\xFB\xE0");
+        std::ofstream out(highRate, std::ios::binary);
+        for (int i = 0; i < 40; ++i) out << silence;
+    }
 
-    for (const std::string& path : {stated, unstated.string()})
+    for (const std::string& path : {stated, unstated.string(), highRate.string()})
     {
         const auto clip = AudioClip::loadFromFile(path);
         ASSERT_TRUE(clip.has_value()) << path;
         const auto expected = AudioClip::decodedBytesFromHeader(path);
         ASSERT_TRUE(expected.has_value()) << path;
         EXPECT_GE(*expected, clip->getDataSizeBytes()) << path;
-        EXPECT_LE(*expected, clip->getDataSizeBytes() * 3) << path;
+        EXPECT_LE(*expected, clip->getDataSizeBytes() * 3 / 2) << path;
     }
 
     AudioEngine engine;

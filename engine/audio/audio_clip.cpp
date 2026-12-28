@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 
 namespace Vestige
@@ -173,6 +174,22 @@ std::string lowerCaseExtension(const std::string& filePath)
 
 }  // namespace
 
+/// @brief The bit rate of the first MP3 frame at or after @a start, in kbit/s;
+///        0 when there is none or it does not say.
+static uint64_t firstMp3FrameKbps(const std::string& filePath, uint64_t start)
+{
+    // More than the few frames in a row by which the decoder knows an MP3.
+    std::vector<uint8_t> bytes(16384);
+    std::ifstream file(filePath, std::ios::binary);
+    file.seekg(static_cast<std::streamoff>(start));
+    file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    drmp3dec decoder;
+    drmp3dec_init(&decoder);
+    drmp3dec_frame_info frame{};
+    drmp3dec_decode_frame(&decoder, bytes.data(), static_cast<int>(file.gcount()), nullptr, &frame);
+    return static_cast<uint64_t>(std::max(frame.bitrate_kbps, 0));
+}
+
 std::optional<size_t> AudioClip::decodedBytesFromHeader(const std::string& filePath)
 {
     uint64_t frames = 0;
@@ -198,13 +215,13 @@ std::optional<size_t> AudioClip::decodedBytesFromHeader(const std::string& fileP
             frames = mp3.totalPCMFrameCount;
             if (frames == LENGTH_UNKNOWN)
             {
-                // Few MP3s are squeezed harder than this, so few turn out longer.
-                constexpr uint64_t LOW_KBPS_PER_CHANNEL = 32;
-                const uint64_t kbps = LOW_KBPS_PER_CHANNEL * channels;
+                // A file that does not state its length mostly keeps one bit
+                // rate. A quarter more covers one that varies a little.
+                const uint64_t kbps = firstMp3FrameKbps(filePath, mp3.streamStartOffset);
                 std::error_code sizeError;
                 const uint64_t fileBytes = std::filesystem::file_size(filePath, sizeError);
                 frames = sizeError || kbps == 0 ? 0
-                    : fileBytes * 8 * mp3.sampleRate / (kbps * 1000);
+                    : fileBytes * 8 * mp3.sampleRate / (kbps * 1000) * 5 / 4;
             }
             drmp3_uninit(&mp3);
         }
