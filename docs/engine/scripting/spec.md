@@ -265,7 +265,7 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 - `Blackboard` insertions are **capped at 1024 keys per scope** — once full, new keys are rejected; updates to existing keys still succeed.
 - `ScriptCustomEvent` carries one `ScriptValue` payload — multi-payload events compose by passing a struct via the variant's `std::string` slot encoded as JSON, or by extending `ScriptCustomEvent` (the Phase 9E design accepted the single-payload limitation).
 
-**Stability:** the facade above is semver-frozen for `v0.9.x`. Two known evolution points: (a) `Saved`-scope blackboard persistence is not yet wired through `engine/core/settings.h` (Open Q1); (b) `OnTriggerEnter` / `OnCollisionEnter` are registered as palette stubs pending `engine/physics/` event-bus emission (Open Q3). Both are additive when they land.
+**Stability:** the facade above is semver-frozen for `v0.9.x`. One known evolution point: `Saved`-scope blackboard persistence is not yet wired through `engine/core/settings.h` (Open Q1), which is additive when it lands. `OnCollisionEnter` / `OnCollisionExit` hear the `CollisionEvent`s of solid contacts and `OnTriggerEnter` / `OnTriggerExit` those of a sensor. `OnCollisionEnter`'s `normal` points from the owning entity to the other.
 
 ## 5. Data Flow
 
@@ -447,7 +447,7 @@ Internal cross-references:
 |---|----------|-------|--------|
 | 1 | `Saved`-scope blackboard variables not yet persisted across application restarts — wire through `engine/core/settings.h` or a dedicated `<asset>/saved_scripts.json` slot? | milnet01 | Phase 10.10 entry |
 | 2 | `ScriptInstance::m_graph` is a raw pointer with a "caller must outlive" contract (audit H2). Migrate to `shared_ptr<const ScriptGraph>` if the contract becomes a recurring footgun? | milnet01 | triage |
-| 3 | `OnTriggerEnter` / `OnCollisionEnter` are registered as palette stubs pending `engine/physics/` event-bus emission. All five gameplay templates start from `OnTriggerEnter`. | milnet01 | Phase 10.10 entry |
+| 3 | All five gameplay templates start from `OnTriggerEnter`, which needs a sensor collider. Only `Collider2DComponent` can be one; `RigidBody` has no such setting yet. | milnet01 | triage |
 | 4 | Pin intern table is single-threaded by contract. If a future phase moves graph compilation off-thread (e.g. background re-compile in the editor), add a mutex or partition the table. | milnet01 | triage |
 | 5 | Performance budgets in §8 are placeholders. One-shot Tracy / RenderDoc capture pending. | milnet01 | Phase 11 audit |
 | 6 | Bytecode back-end deferred — `CompiledScriptGraph` is the staging IR, but the runtime still walks `ScriptInstance` directly. Worth re-evaluating once 200+ active scripts per scene becomes a real workload. | milnet01 | post-MIT release (Phase 12+) |

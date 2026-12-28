@@ -154,19 +154,20 @@ void registerEventNodeTypes(NodeTypeRegistry& registry)
     });
 
     // -----------------------------------------------------------------------
-    // OnTriggerEnter / OnTriggerExit (stubs — awaiting trigger event in engine)
+    // OnTriggerEnter / OnTriggerExit (sensor contacts on the CollisionEvent bus)
     // -----------------------------------------------------------------------
     registry.registerNode({
         "OnTriggerEnter",
         "On Trigger Enter",
         "Events",
-        "(Stub) Fires when an entity enters a trigger zone — trigger events pending",
+        "Fires when something enters this entity's sensor collider, or this "
+        "entity enters a sensor",
         {},
         {
             {PinKind::EXECUTION, "Entered", ScriptDataType::BOOL, {}},
             {PinKind::DATA, "otherEntity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},
         },
-        "", // Not yet wired
+        "TriggerEnterEvent",
         false, false,
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
@@ -178,13 +179,14 @@ void registerEventNodeTypes(NodeTypeRegistry& registry)
         "OnTriggerExit",
         "On Trigger Exit",
         "Events",
-        "(Stub) Fires when an entity exits a trigger zone — trigger events pending",
+        "Fires when something leaves this entity's sensor collider, or this "
+        "entity leaves a sensor",
         {},
         {
             {PinKind::EXECUTION, "Exited", ScriptDataType::BOOL, {}},
             {PinKind::DATA, "otherEntity", ScriptDataType::ENTITY, ScriptValue::entityId(0)},
         },
-        "",
+        "TriggerExitEvent",
         false, false,
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
@@ -199,7 +201,8 @@ void registerEventNodeTypes(NodeTypeRegistry& registry)
         "OnCollisionEnter",
         "On Collision Enter",
         "Events",
-        "Fires when a physics collision begins",
+        "Fires when a physics collision begins; the normal points from this "
+        "entity to the other",
         {},
         {
             {PinKind::EXECUTION, "Hit", ScriptDataType::BOOL, {}},

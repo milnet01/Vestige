@@ -136,9 +136,8 @@ void passResolveNodes(const ScriptGraph& graph,
             // An event node has no execution inputs and at least one
             // execution output — the canonical shape of a graph root. We
             // also accept `category == "Events"` so stubs with an empty
-            // eventTypeName (OnTriggerEnter, OnCollisionEnter pending
-            // EventBus wiring) still count as entry points — the gameplay
-            // templates depend on that. PublishEvent shares the category
+            // eventTypeName (OnAudioFinished, OnVariableChanged) still
+            // count as entry points. PublishEvent shares the category
             // but is an action: its execution input rules it out.
             const bool isEvent = !node.descriptor->eventTypeName.empty();
             const auto& inputDefs = node.descriptor->inputDefs;

@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <unordered_set>
 #include <utility>
 
@@ -30,6 +31,21 @@ namespace Vestige
 
 namespace
 {
+
+/// @brief The entity that @p owner touches or lets go of in a contact, or
+///        nothing when the contact is not for its node: another phase, a sensor
+///        contact for a collision node (or the reverse), or other entities'.
+///        A graph on entity 0 hears every contact, and gets the far side's id.
+std::optional<uint32_t> otherSideOf(const CollisionEvent& e, uint32_t owner, bool isEnter,
+                                    bool isTrigger)
+{
+    if (e.isEnter != isEnter || e.isTrigger != isTrigger
+        || (owner != 0 && e.entityA != owner && e.entityB != owner))
+    {
+        return std::nullopt;
+    }
+    return e.entityA == owner ? e.entityB : e.entityA;
+}
 
 /// @brief Helper that subscribes one event node to an EventBus event type.
 /// The populate lambda copies event fields into the node's output data pins,
@@ -610,26 +626,24 @@ void ScriptingSystem::subscribeEventNodes(ScriptInstance& instance)
             // OnCollisionEnter: fires on a CollisionEvent onset. Filtered to the
             // owning entity's own collisions (a graph attached to entity 0 is a
             // global listener). Enter carries the full geometry; `otherEntity`
-            // is the far side of the pair. AX4 S8.
+            // is the far side of the pair, and `normal` points to it from the
+            // owner. AX4 S8.
             const uint32_t ownerEntity = instance.entityId();
             subId = subscribeFilteredEventNode<CollisionEvent>(
                 this, &instance, nodeDef.id, "Hit",
                 [ownerEntity](const CollisionEvent& e, ScriptNodeInstance& n) -> bool
                 {
-                    if (!e.isEnter) return false;   // Exit → the sibling node
-                    if (ownerEntity != 0 && e.entityA != ownerEntity
-                                         && e.entityB != ownerEntity)
-                    {
-                        return false;   // not this entity's collision
-                    }
-                    const uint32_t other =
-                        (e.entityA == ownerEntity) ? e.entityB : e.entityA;
+                    const auto other = otherSideOf(e, ownerEntity, /*isEnter*/ true,
+                                                   /*isTrigger*/ false);
+                    if (!other) return false;
                     static const PinId pinOther  = internPin("otherEntity");
                     static const PinId pinPoint  = internPin("contactPoint");
                     static const PinId pinNormal = internPin("normal");
-                    n.outputValues[pinOther]  = ScriptValue::entityId(other);
+                    n.outputValues[pinOther]  = ScriptValue::entityId(*other);
                     n.outputValues[pinPoint]  = ScriptValue(e.point);
-                    n.outputValues[pinNormal] = ScriptValue(e.normal);
+                    // The event's normal points from A to B.
+                    const bool isOwnerB = ownerEntity != 0 && e.entityB == ownerEntity;
+                    n.outputValues[pinNormal] = ScriptValue(isOwnerB ? -e.normal : e.normal);
                     return true;
                 });
         }
@@ -643,21 +657,32 @@ void ScriptingSystem::subscribeEventNodes(ScriptInstance& instance)
                 this, &instance, nodeDef.id, "Separated",
                 [ownerEntity](const CollisionEvent& e, ScriptNodeInstance& n) -> bool
                 {
-                    if (e.isEnter) return false;    // Enter → the sibling node
-                    if (ownerEntity != 0 && e.entityA != ownerEntity
-                                         && e.entityB != ownerEntity)
-                    {
-                        return false;
-                    }
-                    const uint32_t other =
-                        (e.entityA == ownerEntity) ? e.entityB : e.entityA;
+                    const auto other = otherSideOf(e, ownerEntity, /*isEnter*/ false,
+                                                   /*isTrigger*/ false);
+                    if (!other) return false;
                     static const PinId pinOther = internPin("otherEntity");
-                    n.outputValues[pinOther] = ScriptValue::entityId(other);
+                    n.outputValues[pinOther] = ScriptValue::entityId(*other);
                     return true;
                 });
         }
-        // Other event types (OnTriggerEnter/Exit, OnAudioFinished,
-        // OnVariableChanged) are registered as descriptors so they appear in
+        else if (eventTypeName == "TriggerEnterEvent" || eventTypeName == "TriggerExitEvent")
+        {
+            // OnTriggerEnter / OnTriggerExit: a contact with a sensor, which
+            // only overlaps. Both the sensor's graph and its visitor's hear it.
+            const uint32_t ownerEntity = instance.entityId();
+            const bool isEnter = eventTypeName == "TriggerEnterEvent";
+            subId = subscribeFilteredEventNode<CollisionEvent>(
+                this, &instance, nodeDef.id, isEnter ? "Entered" : "Exited",
+                [ownerEntity, isEnter](const CollisionEvent& e, ScriptNodeInstance& n) -> bool
+                {
+                    const auto other = otherSideOf(e, ownerEntity, isEnter, /*isTrigger*/ true);
+                    if (!other) return false;
+                    static const PinId pinOther = internPin("otherEntity");
+                    n.outputValues[pinOther] = ScriptValue::entityId(*other);
+                    return true;
+                });
+        }
+        // Other event types (OnAudioFinished, OnVariableChanged) are registered as descriptors so they appear in
         // the palette but are not wired yet — they require new engine events
         // that do not exist yet.
         else
@@ -666,7 +691,6 @@ void ScriptingSystem::subscribeEventNodes(ScriptInstance& instance)
             // typos don't silently produce non-firing nodes. The known-not-
             // yet-wired set is explicitly ignored to avoid noise.
             static const std::unordered_set<std::string> kKnownUnwired = {
-                "TriggerEnterEvent", "TriggerExitEvent",
                 "AudioFinishedEvent", "VariableChangedEvent"
             };
             if (kKnownUnwired.count(eventTypeName) == 0)

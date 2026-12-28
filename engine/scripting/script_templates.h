@@ -11,9 +11,8 @@
 ///
 /// The templates reference only node types that are currently registered
 /// (see ``event_nodes.cpp`` / ``action_nodes.cpp`` / ``core_nodes.cpp``).
-/// Event nodes that are still engine-side stubs (``OnTriggerEnter`` /
-/// ``OnCollisionEnter``) are used deliberately so the templates are ready
-/// the moment trigger / collision events are wired through the EventBus.
+/// They start with ``OnTriggerEnter``, so the entity needs a collider that is
+/// a sensor.
 #pragma once
 
 #include "scripting/script_graph.h"

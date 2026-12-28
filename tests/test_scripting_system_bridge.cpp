@@ -383,6 +383,77 @@ TEST(ScriptingSystemBridge, CollisionEnterPopulatesOtherEntityPointAndNormal)
     sys.shutdown();
 }
 
+// 3D_E-1546: Jolt picks which body is A, so the node's normal flipped by chance.
+TEST(ScriptingSystemBridge, TheNormalPointsFromTheOwnerInEitherOrder_1546)
+{
+    for (const bool isOwnerA : {true, false})
+    {
+        Engine engine;
+        ScriptingSystem sys;
+        ASSERT_TRUE(sys.initialize(engine));
+        ScriptGraph graph;
+        const uint32_t onHit = graph.addNode("OnCollisionEnter");
+        ScriptInstance instance;
+        instance.initialize(graph, /*entityId*/ 1);
+        sys.registerInstance(instance);
+
+        // The owner lies on entity 2: from the owner to 2 is down.
+        const glm::vec3 down(0.0f, -1.0f, 0.0f);
+        CollisionEvent e = isOwnerA ? collisionEvent(1, 2, true) : collisionEvent(2, 1, true);
+        e.normal = isOwnerA ? down : -down;  // From A to B.
+        engine.getEventBus().publish(e);
+
+        auto* node = instance.getNodeInstance(onHit);
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(node->outputValues[internPin("normal")].asVec3(), down)
+            << (isOwnerA ? "owner is A" : "owner is B");
+        sys.unregisterInstance(instance);
+        sys.shutdown();
+    }
+}
+
+// 3D_E-1546: a sensor contact fired the collision nodes, and nothing ever fired
+// the trigger nodes.
+TEST(ScriptingSystemBridge, SensorContactsFireTheTriggerNodesOnly_1546)
+{
+    const char* const nodes[] = {"OnCollisionEnter", "OnCollisionExit",
+                                 "OnTriggerEnter", "OnTriggerExit"};
+    for (int fired = 0; fired < 4; ++fired)
+    {
+        SCOPED_TRACE(nodes[fired]);
+        Engine engine;
+        ScriptingSystem sys;
+        ASSERT_TRUE(sys.initialize(engine));
+        ScriptGraph graph;
+        uint32_t ids[4];
+        for (int i = 0; i < 4; ++i)
+        {
+            ids[i] = graph.addNode(nodes[i]);
+        }
+        ScriptInstance instance;
+        instance.initialize(graph, /*entityId*/ 1);
+        sys.registerInstance(instance);
+
+        CollisionEvent e = collisionEvent(1, 2, /*isEnter*/ fired % 2 == 0);
+        e.isTrigger = fired >= 2;
+        engine.getEventBus().publish(e);
+
+        for (int i = 0; i < 4; ++i)
+        {
+            auto* node = instance.getNodeInstance(ids[i]);
+            ASSERT_NE(node, nullptr);
+            const auto other = node->outputValues.find(internPin("otherEntity"));
+            ASSERT_EQ(other != node->outputValues.end(), i == fired) << nodes[i];
+            if (i == fired)
+            {
+                EXPECT_EQ(other->second.asEntityId(), 2u);
+            }
+        }
+        sys.unregisterInstance(instance);
+        sys.shutdown();
+    }
+}
+
 TEST(ScriptingSystemBridge, CollisionExitPopulatesOtherEntityWhenOwnerIsBodyB)
 {
     Engine engine;
@@ -1281,4 +1352,22 @@ TEST(ScriptingSystemBridge, ALightSwitchedOffAndOnKeepsItsColor_1547)
     intensityKeepsColor<PointLightComponent>();
     intensityKeepsColor<SpotLightComponent>();
     intensityKeepsColor<DirectionalLightComponent>();
+}
+
+// The five gameplay templates start with On Trigger Enter: its flow must run.
+TEST(ScriptingSystemBridge, OnTriggerEnterRunsWhatIsWiredToIt_1546)
+{
+    EXPECT_FALSE(ownerSurvives(
+        [](ScriptGraph& graph)
+        {
+            const uint32_t entered = graph.addNode("OnTriggerEnter");
+            const uint32_t destroy = graph.addNode("DestroyEntity");
+            graph.addConnection(entered, "Entered", destroy, "Exec");
+        },
+        [](Engine& engine, uint32_t owner)
+        {
+            CollisionEvent e = collisionEvent(owner, 0, /*isEnter*/ true);
+            e.isTrigger = true;
+            engine.getEventBus().publish(e);
+        }));
 }
