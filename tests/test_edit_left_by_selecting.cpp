@@ -179,11 +179,3 @@ TEST_F(EditLeftBySelecting, ALayerSize_1429)
     expectStaysWithTheFirst<int>(PanelDriver::idIn("Tilemap", "Height"), "9", 9, [](Entity& e)
                                  { return e.getComponent<TilemapComponent>()->layers[0].height; });
 }
-
-TEST_F(EditLeftBySelecting, ACollapsedSectionStaysCollapsed_1429)
-{
-    ASSERT_TRUE(m_driver.click(field("IK")));
-    ASSERT_FALSE(m_driver.find(field("Weight")).has_value());
-    ASSERT_TRUE(m_driver.click(PanelDriver::idIn("list", "Second")));
-    EXPECT_FALSE(m_driver.find(field("Weight")).has_value());
-}

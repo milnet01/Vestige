@@ -65,7 +65,7 @@ public:
 private:
     /// @brief Draws the active layer's size fields and applies what they give.
     /// @return True while one of them is in use.
-    bool drawLayerSize(TilemapComponent& tilemap, std::uint32_t entityId);
+    bool drawLayerSize(const Scene& scene, TilemapComponent& tilemap, std::uint32_t entityId);
 
     /// @brief Ends the edit of a layer's size, as one undo step.
     void recordResize(Scene& scene, CommandHistory* history);
@@ -73,6 +73,7 @@ private:
     /// A layer as it was before the size edit in progress.
     struct ResizeStart
     {
+        const Scene* scene = nullptr;  ///< Only compared, never used.
         std::uint32_t entityId = 0;
         std::size_t layerIndex = 0;
         TilemapLayer layer;

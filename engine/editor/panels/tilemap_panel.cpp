@@ -87,7 +87,8 @@ bool TilemapPanel::eraseCell(TilemapComponent& tilemap, int col, int row)
     return true;
 }
 
-bool TilemapPanel::drawLayerSize(TilemapComponent& tilemap, std::uint32_t entityId)
+bool TilemapPanel::drawLayerSize(const Scene& scene, TilemapComponent& tilemap,
+                                 std::uint32_t entityId)
 {
     TilemapLayer& layer = tilemap.layers[m_activeLayer];
     int width = layer.width;
@@ -101,7 +102,7 @@ bool TilemapPanel::drawLayerSize(TilemapComponent& tilemap, std::uint32_t entity
     {
         if (!m_resizeStart)
         {
-            m_resizeStart = ResizeStart{entityId, m_activeLayer, layer};
+            m_resizeStart = ResizeStart{&scene, entityId, m_activeLayer, layer};
         }
         // Always from the layer as it was: a button held too long shrinks it,
         // and growing it again must bring the tiles back.
@@ -153,6 +154,10 @@ void TilemapPanel::draw(Scene* scene, Selection* selection, CommandHistory* hist
     const std::uint32_t selectedId = selection ? selection->getPrimaryId() : 0;
     const std::uint32_t entityId = scene ? m_heldField.entityToDraw(*scene, selectedId) : 0;
     TilemapComponent* tilemap = scene ? findTilemap(*scene, entityId) : nullptr;
+    if (m_resizeStart && (m_resizeStart->scene != scene || m_resizeStart->entityId != entityId))
+    {
+        m_resizeStart.reset();  // the panel was not drawn when that edit ended
+    }
 
     if (!tilemap)
     {
@@ -186,7 +191,7 @@ void TilemapPanel::draw(Scene* scene, Selection* selection, CommandHistory* hist
 
     // --- Active layer resize ---
     const bool isSizeHeld = m_activeLayer < tilemap->layers.size()
-                            && drawLayerSize(*tilemap, entityId);
+                            && drawLayerSize(*scene, *tilemap, entityId);
     if (m_resizeStart && !isSizeHeld)
     {
         recordResize(*scene, history);
