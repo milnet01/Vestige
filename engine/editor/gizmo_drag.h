@@ -24,7 +24,8 @@ class GizmoDrag
 {
 public:
     /// @brief Draws the gizmo on @a entity and applies what the mouse does to
-    ///        it. Call once per frame, after ImGuizmo's rectangle is set.
+    ///        it. Call once per frame, in the window ImGuizmo draws in, after its
+    ///        rectangle is set.
     /// @param snap Three step sizes, or null for a free drag.
     void update(Scene& scene, Entity& entity, const glm::mat4& view, const glm::mat4& projection,
                 ImGuizmo::OPERATION operation, ImGuizmo::MODE mode, const float* snap,
@@ -37,6 +38,7 @@ private:
     bool m_isDragging = false;
     bool m_hasMouseMoved = false;  ///< Since the handle was pressed.
     ImVec2 m_pressedAt;
+    ImVec2 m_lastMouse;            ///< The last place ImGui gave for the mouse.
     GizmoDragStart m_start;        ///< What the entity held at the press.
 };
 

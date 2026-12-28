@@ -13,7 +13,9 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 
+#include <cfloat>
 #include <cmath>
+#include <utility>
 
 using namespace Vestige;
 
@@ -94,6 +96,21 @@ protected:
         frame();
         frame();
         ASSERT_FALSE(gizmo.isDragging());
+    }
+
+    /// Puts the entity back in the middle and presses the @a op handle.
+    /// @return What the entity holds then.
+    Transform pressHandleOf(ImGuizmo::OPERATION op)
+    {
+        operation = op;
+        target->transform = Transform{};
+        scene.update(0.0f);
+        const float arrow = arrowLength();
+        const float half = std::sqrt(0.5f) * 1.2f * arrow;
+        press(pixel(op == ImGuizmo::ROTATE ? glm::vec3(0.0f, half, half)
+                                           : glm::vec3(arrow * 0.8f, 0.0f, 0.0f)));
+        frame();
+        return target->transform;
     }
 
     void dragSlowly(const ImVec2& from, const ImVec2& to, int steps)
@@ -202,22 +219,24 @@ TEST_F(GizmoDragTest, ATurnUnderAStretchedParentKeepsTheScale_1799)
 }
 
 // Let go over another panel, a turn or a scale used to go on until the mouse
-// came back, and then took one more step to where it came back.
+// came back, and then took one more step to where it came back. Outside the
+// program's window, whose edge the mouse may cross while a button is held,
+// they did not follow it at all.
 TEST_F(GizmoDragTest, ADragLetGoOutsideTheViewEndsThere_1796)
 {
-    for (const ImGuizmo::OPERATION op : {ImGuizmo::TRANSLATE, ImGuizmo::ROTATE, ImGuizmo::SCALE})
+    const ImVec2 overThePanel(SIZE + PANEL * 0.5f, SIZE * 0.6f);
+    const ImVec2 outsideTheProgram(-60.0f, SIZE * 0.4f);
+    for (const auto& [op, to] : {std::pair{ImGuizmo::TRANSLATE, overThePanel},
+                                 std::pair{ImGuizmo::ROTATE, overThePanel},
+                                 std::pair{ImGuizmo::SCALE, overThePanel},
+                                 std::pair{ImGuizmo::TRANSLATE, outsideTheProgram},
+                                 std::pair{ImGuizmo::ROTATE, outsideTheProgram},
+                                 std::pair{ImGuizmo::SCALE, outsideTheProgram}})
     {
         SCOPED_TRACE(op);
-        operation = op;
-        target->transform = Transform{};
-        scene.update(0.0f);
-        const float arrow = arrowLength();
-        const float half = std::sqrt(0.5f) * 1.2f * arrow;
-        press(pixel(op == ImGuizmo::ROTATE ? glm::vec3(0.0f, half, half)
-                                           : glm::vec3(arrow * 0.8f, 0.0f, 0.0f)));
-        frame();
-        const Transform pressed = target->transform;
-        flickTo(ImVec2(SIZE + PANEL * 0.5f, SIZE * 0.6f));  // fails while the drag goes on
+        SCOPED_TRACE(to.x);
+        const Transform pressed = pressHandleOf(op);
+        flickTo(to);  // fails while the drag goes on
         const Transform letGo = target->transform;
         EXPECT_NE(letGo.getLocalMatrix(), pressed.getLocalMatrix()) << "the movement was dropped";
 
@@ -225,6 +244,52 @@ TEST_F(GizmoDragTest, ADragLetGoOutsideTheViewEndsThere_1796)
         frame();
         frame();
         EXPECT_EQ(target->transform.getLocalMatrix(), letGo.getLocalMatrix()) << "it moved after";
+        ASSERT_TRUE(history.canUndo());
+        history.undo();
+        EXPECT_FALSE(history.canUndo());
+    }
+}
+
+// ImGui puts the mouse at -FLT_MAX when it leaves the program's window or the
+// window loses the focus, and lets the button go in the second case. That is no
+// place to move an entity to.
+TEST_F(GizmoDragTest, LosingTheWindowLeavesTheEntityWhereItWas_1796)
+{
+    for (const ImGuizmo::OPERATION op : {ImGuizmo::TRANSLATE, ImGuizmo::ROTATE, ImGuizmo::SCALE})
+    {
+        SCOPED_TRACE(op);
+        const Transform pressed = pressHandleOf(op);
+        ImGui::GetIO().AddMousePosEvent(SIZE * 0.6f, SIZE * 0.6f);
+        frame();
+        frame();
+        const glm::mat4 held = target->transform.getLocalMatrix();
+        ASSERT_NE(held, pressed.getLocalMatrix());
+        const auto expectHeld = [&](const char* when)
+        {
+            const glm::mat4 now = target->transform.getLocalMatrix();
+            for (int column = 0; column < 4; ++column)
+            {
+                // Written so that a NaN fails too.
+                EXPECT_TRUE(glm::length(now[column] - held[column]) < 1e-3f)
+                    << when << ", column " << column << ": " << now[column].x << ", "
+                    << now[column].y << ", " << now[column].z;
+            }
+        };
+
+        ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        frame();
+        EXPECT_TRUE(gizmo.isDragging()) << "the button is still down";
+        expectHeld("the mouse left");
+        ImGui::GetIO().AddFocusEvent(false);
+        frame();
+        frame();
+        EXPECT_FALSE(gizmo.isDragging());
+        expectHeld("the focus went");
+        ImGui::GetIO().AddFocusEvent(true);
+        ImGui::GetIO().AddMousePosEvent(SIZE * 0.2f, SIZE * 0.2f);
+        frame();
+        expectHeld("the mouse came back");
+
         ASSERT_TRUE(history.canUndo());
         history.undo();
         EXPECT_FALSE(history.canUndo());

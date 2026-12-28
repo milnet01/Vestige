@@ -10,7 +10,7 @@
 #include "scene/scene.h"
 
 #include <glm/gtc/type_ptr.hpp>
-#include <imgui_internal.h>  // HoveredWindow
+#include <imgui_internal.h>  // HoveredWindow, GetCurrentWindow
 
 #include <utility>
 
@@ -49,22 +49,30 @@ void GizmoDrag::update(Scene& scene, Entity& entity, const glm::mat4& view,
         model = EntityActions::rotationGizmoMatrix(entity.transform, toWorld, glm::vec3(model[3]));
     }
 
-    // ImGuizmo passes over a turn or a scale while the mouse is over another
-    // window, its release included. A drag begun here may go anywhere.
-    ImGuizmo::SetAlternativeWindow(m_isDragging ? ImGui::GetCurrentContext()->HoveredWindow
-                                                : nullptr);
+    // ImGuizmo passes over a turn or a scale, its release included, while the
+    // mouse is not over this window; a drag begun here may go anywhere. And
+    // ImGui puts the mouse at -FLT_MAX when the program's window loses it or
+    // the focus; a drag then stays where the mouse was last seen.
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    ImGuiWindow* const hovered = context.HoveredWindow;
+    const ImVec2 reported = context.IO.MousePos;
+    if (ImGui::IsMousePosValid())
+    {
+        m_lastMouse = reported;
+    }
+    if (m_isDragging)
+    {
+        context.HoveredWindow = ImGui::GetCurrentWindow();
+        context.IO.MousePos = m_lastMouse;
+    }
     ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), operation, mode,
                          glm::value_ptr(model), nullptr, snap);
-    if (m_isDragging && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && ImGuizmo::IsUsing())
-    {
-        // Let go outside the program's window, where no window is hovered.
-        ImGuizmo::Enable(false);  // ends the drag
-        ImGuizmo::Enable(true);
-    }
+    context.HoveredWindow = hovered;
+    context.IO.MousePos = reported;
 
     const bool wasDragging = m_isDragging;
     m_isDragging = ImGuizmo::IsUsing();
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const ImVec2 mouse = m_lastMouse;
     if (m_isDragging && !wasDragging)
     {
         m_start = GizmoDragStart::capture(entity);  // before the first change below
