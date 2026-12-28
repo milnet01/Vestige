@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1800 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1806 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9145,6 +9145,67 @@ shipped that have no invocation path at all.
   Source: user-check-by-driving-the-editor-2026-12-28.
   Priority: 3.
   Lanes: editor.
+
+- 📋 [3D_E-1801] **Trees, grass, terrain and water get the same edge smoothing as everything else.**
+  Measured 2026-12-28 against a 25-sample reference (tree view, 1080p): edge error 11.5 with smoothing off, 10.9 with TAA (default), 6.5 with MSAA 4x. TAA needs a sub-pixel shift each frame; only Renderer::renderScene applies it. The foliage, tree and water draws called from engine.cpp, and terrain_renderer.cpp and water_renderer.cpp, use the unshifted projection. Probably the same cause: with the camera still, ground edges in the material demo flicker (6.7% of edge pixels change by more than 10 of 255; 0% with TAA off).
+  Fix: give every pass that draws into the scene the shifted projection, and keep the unshifted one for motion vectors (3D_E-1637).
+  CPU / GPU placement: GPU, unchanged.
+  Done when: the tree view's edge error is near MSAA 4x, a still camera gives a still picture, and the 60 FPS floor passes.
+  **Layman:** Leaves, grass and the ground have jagged, flickering edges, because the smoothing never reaches them.
+  Kind: fix.
+  Source: user-check-by-pictures-and-play-2026-12-28.
+  Priority: 2 — the default setting leaves the meadow almost unsmoothed.
+  Lanes: renderer.
+
+- 📋 [3D_E-1802] **The frame log states the size the frames were really drawn at.**
+  Under headless cage the output is 1280x720 and the compositor resizes the window; the log header keeps the asked size (frameLedgerHeaderJson in frame_ledger_log.cpp). Setting the output with wlr-randr --custom-mode 1920x1080 first gives the true size.
+  Fix: write the size at the first timed frame, and mark the run when it changes later, in the way the frameledger format allows; warn when --window-size was not honoured.
+  Done when: a run whose window is resized cannot pass as 1920x1080.
+  **Layman:** Speed measurements could claim full HD while the picture was really smaller, so they looked better than they were.
+  Kind: fix.
+  Source: user-check-by-pictures-and-play-2026-12-28.
+  Priority: 2 — speed readings at the wrong size look valid.
+  Lanes: core, renderer.
+
+- 📋 [3D_E-1803] **A caption never covers an open menu.**
+  UISystem draws captions last and engine.cpp advances them with game time, which stands still in a pause, so the caption stays.
+  Fix: hide captions while a menu is open and bring them back after it.
+  Done when: a test opens the pause menu during a caption and no caption is drawn until it closes.
+  **Layman:** Subtitles are drawn over the pause menu and hide buttons such as Settings and Quit.
+  Kind: fix.
+  Source: user-check-by-pictures-and-play-2026-12-28.
+  Priority: 3.
+  Lanes: ui.
+
+- 📋 [3D_E-1804] **Every menu works by keyboard alone, and the focus is always visible.**
+  collectTabOrderRecursive (ui_system.cpp) lets Tab stop on disabled buttons, which show no focus ring. With a dropdown open, UISystem::handleKey moves the focus to other rows on Up and Down and leaves the list open. The slider's focus ring crosses its value text. INPUT SUSPENDED measures 3.8:1 over the game picture, below the 4.5:1 minimum.
+  Fix: skip disabled controls; send Up, Down, Enter and Escape to an open list and close it when the focus leaves; keep the ring clear of the value; put a dark backing behind text that stands on the game picture.
+  Done when: a test walks each menu by keyboard, also at 2x text, and text contrast is at least 4.5:1 on a white and on a black picture.
+  **Layman:** With only the keyboard, the highlight disappears on greyed-out buttons and an open drop-down list cannot be used.
+  Kind: accessibility.
+  Source: user-check-by-pictures-and-play-2026-12-28.
+  Priority: 2 — accessibility; the open list cannot be used without a mouse.
+  Lanes: ui.
+
+- 📋 [3D_E-1805] **In the side-scroller a jump is as high at every frame rate, and the player stays in the level.**
+  stepCharacterController2D halves the upward speed on every frame after the button is released, not once. The invisible floor (engine.cpp) goes on past the level while the camera stops. A full jump lasts about 2.4 s (calculated), which feels floaty.
+  Fix: cut the speed once, on release; end walls in the template.
+  Done when: tests at 30, 60 and 240 steps a second reach the same height for the same button time, and the player cannot pass either end.
+  **Layman:** A quick tap barely jumps, how high you jump depends on the speed of your computer, and you can walk out of the picture on the left.
+  Kind: fix.
+  Source: user-check-by-pictures-and-play-2026-12-28.
+  Priority: 3.
+  Lanes: 2d.
+
+- 📋 [3D_E-1806] **An object set not to bounce does not bounce off a fixed floor.**
+  The larger bounce of the two wins and fixed bodies default to 0.3, so an object with 0 rebounds 0.19 m from a 2 m drop. Plain meshes, terrain and the ground plane still get 0.2 grip and 0 bounce from createStaticBody, so one crate behaves differently on them.
+  Fix: a default bounce of 0 for fixed bodies, and one shared default for grip and bounce on every fixed surface; keep values saved in scenes.
+  Done when: tests drop and slide one crate on a fixed body, a plain mesh, terrain and the ground plane and get the same result.
+  **Layman:** Things you set to not bounce still hop a little on a normal floor.
+  Kind: fix.
+  Source: user-check-by-pictures-and-play-2026-12-28.
+  Priority: 3.
+  Lanes: physics.
 
 ### Full-codebase review, 2026-12-03
 
