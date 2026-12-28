@@ -224,6 +224,22 @@ def enumerate_files(
     return sorted(set(files))
 
 
+def in_excluded_dir(path: str, root: Path, exclude_dirs: list[str]) -> bool:
+    """Whether a tool's diagnostic about ``path`` is about an excluded folder.
+
+    ``exclude_dirs`` are folders under ``root``, as in ``enumerate_files``: a
+    folder of the same name above ``root``, or deeper inside the project, does
+    not count. A relative ``path`` is taken from ``root``.
+    """
+    # Both as written and with links followed: the tool may print either.
+    written = Path(os.path.normpath(root / path))
+    resolved_root = root.resolve()
+    return any(
+        written.is_relative_to(os.path.normpath(root / d))
+        or written.resolve().is_relative_to((resolved_root / d).resolve())
+        for d in exclude_dirs)
+
+
 def _git_ls_files(root: Path) -> list[str] | None:
     """Return ``git ls-files`` output for ``root``, or ``None`` if not a git repo.
 

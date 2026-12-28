@@ -10,9 +10,18 @@ import re
 
 from .config import Config
 from .findings import Finding, Severity
-from .utils import run_shell_cmd
+from .utils import in_excluded_dir, run_shell_cmd
 
 log = logging.getLogger("audit")
+
+# One test's result line in ctest's output when the test did not pass:
+#   3/9 Test #3: Name .......***Failed  0.10 sec
+#   4/9 Test #4: Name .......Subprocess aborted***Exception:  0.10 sec
+#   5/9 Test #5: Name .......***Not Run  0.00 sec
+# A test disabled in CMake also reads "Not Run"; ctest does not count it failed.
+_CTEST_FAILURE_RE = re.compile(
+    r"\s*\d+/\d+ Test\s+#\d+:\s+(\S+)\s+\.+.*?"
+    r"\*\*\*(?:Failed|Exception|Timeout|Not Run(?! \(Disabled\)))")
 
 
 def run_build(config: Config) -> tuple[list[Finding], dict]:
@@ -43,8 +52,7 @@ def run_build(config: Config) -> tuple[list[Finding], dict]:
         if re.search(warning_regex, line, re.IGNORECASE):
             # Skip diagnostics from excluded directories
             where = re.match(r"(.+?):\d+:", line)
-            path = where.group(1) if where else line
-            if any(ex in path for ex in config.exclude_dirs):
+            if where and in_excluded_dir(where.group(1), config.root, config.exclude_dirs):
                 continue
             is_error = "error:" in line.lower()
             if is_error:
@@ -128,9 +136,11 @@ def run_tests(config: Config) -> tuple[list[Finding], dict]:
     summary["tests_ok"] = (rc == 0)
 
     # Find individual test failures
+    named: set[str] = set()
     for line in output.splitlines():
-        fail_match = re.match(r"\s*\d+/\d+ Test\s+#\d+:\s+(\S+)\s+\.+\s*\*\*\*(?:Failed|Exception|Timeout)", line)
+        fail_match = _CTEST_FAILURE_RE.match(line)
         if fail_match:
+            named.add(fail_match.group(1))
             findings.append(Finding(
                 file="tests/",
                 line=None,
@@ -141,6 +151,18 @@ def run_tests(config: Config) -> tuple[list[Finding], dict]:
                 detail=line.strip(),
                 pattern_name="test_failure",
             ))
+
+    unnamed = summary["failed"] - len(named)
+    if named and unnamed > 0:
+        findings.append(Finding(
+            file="tests/",
+            line=None,
+            severity=Severity.HIGH,
+            category="tests",
+            source_tier=1,
+            title=f"{unnamed} more failed test(s) that the test output does not name",
+            pattern_name="test_failure_unnamed",
+        ))
 
     timed_out = rc == -1 and stderr.startswith("TIMEOUT")
     if timed_out or (rc != 0 and not m):

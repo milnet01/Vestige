@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import lib.tier1_cppcheck as cppcheck
@@ -21,7 +22,7 @@ _XML_ALL_FILTERED = (
 def _config() -> SimpleNamespace:
     settings = {"enabled": True, "targets": ["engine"]}
     return SimpleNamespace(
-        root=".", exclude_dirs=[], add_gap=lambda *a, **k: None,
+        root=Path("."), exclude_dirs=[], add_gap=lambda *a, **k: None,
         get=lambda *keys, default=None: settings)
 
 
@@ -60,3 +61,17 @@ def test_timeout_is_a_finding(monkeypatch):
                         lambda cmd, cwd, timeout: (-1, "", "TIMEOUT after 5s"))
     titles = [f.title for f in cppcheck.run(_config())]
     assert len(titles) == 1 and titles[0].startswith("cppcheck timed out")
+
+
+def test_a_finding_in_a_checkout_below_dot_claude_is_kept(tmp_path):
+    """3D_E-1688: an excluded folder is one under the project root."""
+    config = _config()
+    config.root = tmp_path / ".claude" / "repo"
+    config.exclude_dirs = ["external/", ".claude/"]
+    paths = [f"{config.root}/src/a.cpp", f"{config.root}/external/b.cpp", "external/c.cpp"]
+    xml = "".join(f'<error id="e{n}" severity="error" msg="m"><location file="{p}" line="7"/></error>'
+                  for n, p in enumerate(paths))
+    assert [f.file for f in cppcheck._parse_xml(
+        f'<?xml version="1.0"?><results version="2"><errors>{xml}</errors></results>', config)] == paths[:1]
+    text = "".join(f"[{p}:7]: (error) m\n" for p in paths)
+    assert [f.file for f in cppcheck._parse_text(text, config)] == paths[:1]

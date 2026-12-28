@@ -15,7 +15,14 @@ from pathlib import Path
 
 from .config import Config
 from .findings import Finding, Severity
-from .utils import atomic_write_text, split_args, run_cmd, enumerate_files, relative_path
+from .utils import (
+    atomic_write_text,
+    enumerate_files,
+    in_excluded_dir,
+    relative_path,
+    run_cmd,
+    split_args,
+)
 
 log = logging.getLogger("audit")
 
@@ -90,6 +97,11 @@ def _write_pch_free_compile_db(cc_dir: Path, out_dir: Path) -> Path | None:
 _ABANDONED_FILE_RE = re.compile(r"^Error while processing (.+?)\.?$", re.MULTILINE)
 _BARE_ERROR_RE = re.compile(r"^error: (.+)$", re.MULTILINE)
 
+# file:line:col: warning: message [check-name]
+_DIAGNOSTIC_RE = re.compile(
+    r"(.+?):(\d+):\d+:\s*(warning|error|note):\s*(.*?)(?:\s*\[([^\]]+)\])?\s*$",
+    re.MULTILINE)
+
 
 def _detect_analysis_failures(output: str) -> list[Finding]:
     """Turn "the analyser gave up" into a finding.
@@ -127,6 +139,18 @@ def _detect_analysis_failures(output: str) -> list[Finding]:
                f"less than it appears to have. First cause: {detail}"),
         pattern_name="clangtidy_analysis_failed",
     )]
+
+
+def _died(returncode: int, output: str) -> bool:
+    """Whether clang-tidy stopped before it finished a file.
+
+    It exits 0, or 1 when it has an error to show. Any other code is a crash
+    or a kill, and so is a 1 that shows nothing.
+    """
+    if returncode not in (0, 1):
+        return True
+    return returncode == 1 and not (_DIAGNOSTIC_RE.search(output)
+                                    or _detect_analysis_failures(output))
 
 
 def _clangtidy_workers(ct_config: dict) -> int:
@@ -318,6 +342,7 @@ def run(config: Config) -> list[Finding]:
     outputs: list[str] = []
     timed_out: list[str] = []
     not_run: list[tuple[str, str]] = []
+    died: list[tuple[str, int]] = []
     with ThreadPoolExecutor(max_workers=workers,
                             thread_name_prefix="clang-tidy") as executor:
         for src, rc, stdout, stderr in executor.map(_analyze, source_files):
@@ -327,7 +352,24 @@ def run(config: Config) -> list[Finding]:
             if rc == -1:
                 not_run.append((src, " ".join(stderr.split())[:200]))
                 continue
-            outputs.append(stdout + "\n" + stderr)
+            output = stdout + "\n" + stderr
+            outputs.append(output)
+            if _died(rc, output):
+                died.append((src, rc))
+
+    if died:
+        reason = (f"stopped before it finished on {len(died)} of "
+                  f"{len(source_files)} file(s): {died[0][0]} (exit code {died[0][1]})")
+        config.add_gap(1, "clang-tidy", reason)
+        findings.append(Finding(
+            file=died[0][0],
+            line=None,
+            severity=Severity.HIGH,
+            category="clang_tidy",
+            source_tier=1,
+            title=f"clang-tidy {reason}",
+            pattern_name="clangtidy_died",
+        ))
 
     if not_run:
         reason = (f"did not run on {len(not_run)} of {len(source_files)} file(s): "
@@ -404,17 +446,10 @@ def _get_target_files(config: Config, max_files: int | None) -> list[str]:
 def _parse_output(output: str, config: Config) -> list[Finding]:
     """Parse clang-tidy text output."""
     findings: list[Finding] = []
-    exclude_dirs = config.exclude_dirs
-
-    # Pattern: file:line:col: warning: message [check-name]
-    pattern = re.compile(
-        r"(.+?):(\d+):\d+:\s*(warning|error|note):\s*(.*?)(?:\s*\[([^\]]+)\])?\s*$"
-    )
-
     seen_keys: set[str] = set()
 
     for line in output.splitlines():
-        m = pattern.match(line)
+        m = _DIAGNOSTIC_RE.match(line)
         if not m:
             continue
 
@@ -425,9 +460,7 @@ def _parse_output(output: str, config: Config) -> list[Finding]:
         check_name = m.group(5) or ""
 
         # Skip external files and notes
-        if any(ex in file_path for ex in exclude_dirs):
-            continue
-        if level == "note":
+        if level == "note" or in_excluded_dir(file_path, config.root, config.exclude_dirs):
             continue
 
         # Dedup by file:line:check

@@ -9,7 +9,7 @@ import logging
 
 from .config import Config
 from .findings import Finding, Severity
-from .utils import run_cmd, split_args
+from .utils import in_excluded_dir, run_cmd, split_args
 
 log = logging.getLogger("audit")
 
@@ -113,8 +113,6 @@ def _parse_xml(xml_text: str, config: Config) -> list[Finding]:
     if isinstance(errors, dict):
         errors = [errors]
 
-    exclude_dirs = config.exclude_dirs
-
     for err in errors:
         err_id = err.get("@id", "")
         severity_str = err.get("@severity", "information")
@@ -129,7 +127,7 @@ def _parse_xml(xml_text: str, config: Config) -> list[Finding]:
         line_num = location.get("@line")
 
         # Skip external files
-        if any(ex in file_path for ex in exclude_dirs):
+        if in_excluded_dir(file_path, config.root, config.exclude_dirs):
             continue
 
         # Skip certain noisy IDs
@@ -157,7 +155,6 @@ def _parse_text(text: str, config: Config) -> list[Finding]:
     """Fallback: parse cppcheck plain text output."""
     import re
     findings: list[Finding] = []
-    exclude_dirs = config.exclude_dirs
 
     for line in text.splitlines():
         # Format: [file:line]: (severity) message
@@ -166,7 +163,7 @@ def _parse_text(text: str, config: Config) -> list[Finding]:
             continue
 
         file_path = m.group(1)
-        if any(ex in file_path for ex in exclude_dirs):
+        if in_excluded_dir(file_path, config.root, config.exclude_dirs):
             continue
 
         findings.append(Finding(

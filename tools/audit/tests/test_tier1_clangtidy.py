@@ -14,6 +14,11 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
+import lib.tier1_clangtidy as clangtidy
+from lib.config import DEFAULTS, Config, _deep_merge
+from lib.findings import Severity
 from lib.tier1_clangtidy import (
     FALLBACK_CHECKS,
     _clangtidy_workers,
@@ -183,8 +188,6 @@ def test_target_files_are_ordered_by_their_path_under_the_root(
     and tests/engine/x.cpp is a test, listed once."""
     from types import SimpleNamespace
 
-    import lib.tier1_clangtidy as clangtidy
-
     root = tmp_path / "engine" / "proj"
     files = [root / "tests" / "engine" / "x.cpp",
              root / "app" / "main.cpp",
@@ -197,3 +200,50 @@ def test_target_files_are_ordered_by_their_path_under_the_root(
 
     assert clangtidy._get_target_files(config, max_files=10) == [
         "engine/a.cpp", "app/main.cpp", "tests/engine/x.cpp"]
+
+
+# --- A run that died (3D_E-1688) ---------------------------------------------
+
+
+def _run(root, monkeypatch, returncode: int, output: str):
+    (root / "src").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "a.cpp").write_text("int a;\n")
+    (root / "compile_commands.json").write_text("[]")
+    config = Config(raw=_deep_merge(DEFAULTS, {
+        "project": {"source_dirs": ["src/"]},
+        "static_analysis": {"clang_tidy": {
+            "enabled": True, "binary": "clang-tidy", "checks": "x",
+            "compile_commands": "compile_commands.json"}},
+    }), root=root)
+    monkeypatch.setattr(clangtidy, "run_cmd", lambda *_a, **_k: (returncode, output, ""))
+    return clangtidy.run(config), config.gaps
+
+
+@pytest.mark.parametrize("returncode", [-9, 127, 1])
+def test_a_clang_tidy_that_died_is_a_gap(tmp_path, monkeypatch, returncode):
+    findings, gaps = _run(tmp_path, monkeypatch, returncode, "")
+    assert [(f.severity, f.pattern_name) for f in findings] == [
+        (Severity.HIGH, "clangtidy_died")]
+    assert f"exit code {returncode}" in findings[0].title
+    assert [g.check for g in gaps if g.failed] == ["clang-tidy"]
+
+
+def test_what_a_clang_tidy_reported_before_it_died_is_kept(tmp_path, monkeypatch):
+    findings, _ = _run(tmp_path, monkeypatch, -11,
+                       f"{tmp_path}/src/a.cpp:1:5: warning: w [bugprone-x]\n")
+    assert {f.pattern_name for f in findings} == {"clangtidy_died", "clang-tidy:bugprone-x"}
+
+
+@pytest.mark.parametrize("returncode, output", [
+    (0, ""), (1, "/r/src/a.cpp:1:5: error: e [bugprone-x,-warnings-as-errors]\n")])
+def test_a_finished_clang_tidy_leaves_no_gap(tmp_path, monkeypatch, returncode, output):
+    _, gaps = _run(tmp_path, monkeypatch, returncode, output)
+    assert not any(g.failed for g in gaps)
+
+
+def test_a_diagnostic_in_a_checkout_below_dot_claude_is_kept(tmp_path, monkeypatch):
+    root = tmp_path / ".claude" / "repo"
+    findings, _ = _run(root, monkeypatch, 0, "".join(
+        f"{root}/{path}:1:5: warning: w [bugprone-x]\n"
+        for path in ("engine/kept.cpp", "external/x.h", ".claude/y.cpp")))
+    assert [f.file for f in findings] == [f"{root}/engine/kept.cpp"]
