@@ -26,6 +26,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -111,6 +112,64 @@ TEST_F(GltfTexcoordOriginTest, TexcoordVIsMeasuredFromTheBottom_0803)
     EXPECT_FLOAT_EQ(vertices[1].texCoord.x, 1.0f);
     EXPECT_FLOAT_EQ(vertices[1].texCoord.y, 0.75f);
     EXPECT_FLOAT_EQ(vertices[2].texCoord.y, 0.0f);
+}
+
+// 3D_E-1602: glTF stores texture coordinates as floats or as normalised integers.
+TEST_F(GltfTexcoordOriginTest, NormalisedIntegerTexcoordsAreFractions_1602)
+{
+    const std::array<float, 9> positions = {
+        0.0f, 0.0f, 0.0f,   1.0f, 0.0f, 0.0f,   0.0f, 1.0f, 0.0f,
+    };
+    // The same three, (0, 0.2), (1, 0.2) and (0, 1), four bytes apart.
+    const std::array<std::uint16_t, 6> shorts = {0, 13107, 65535, 13107, 0, 65535};
+    const std::array<std::uint8_t, 12> bytes = {0, 51, 0, 0, 255, 51, 0, 0, 0, 255, 0, 0};
+    {
+        std::ofstream bin(m_root / "tri.bin", std::ios::binary);
+        bin.write(reinterpret_cast<const char*>(positions.data()), 36);
+        bin.write(reinterpret_cast<const char*>(shorts.data()), 12);
+        bin.write(reinterpret_cast<const char*>(bytes.data()), 12);
+    }
+    const struct
+    {
+        const char* view;
+        const char* accessor;
+    } kinds[] = {
+        {R"("byteOffset": 36, "byteLength": 12)", R"("componentType": 5123)"},
+        {R"("byteOffset": 48, "byteLength": 12, "byteStride": 4)", R"("componentType": 5121)"},
+    };
+    for (const auto& kind : kinds)
+    {
+        std::ofstream{m_root / "tri.gltf"} << R"({
+            "asset": {"version": "2.0"},
+            "scene": 0,
+            "scenes": [{"nodes": [0]}],
+            "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}}]}],
+            "buffers": [{"uri": "tri.bin", "byteLength": 60}],
+            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                            {"buffer": 0, )" << kind.view << R"(}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 1, "normalized": true, "count": 3, "type": "VEC2", )"
+            << kind.accessor << "}]}";
+
+        ResourceManager rm;
+        const auto model = GltfLoader::load((m_root / "tri.gltf").string(), rm);
+        ASSERT_NE(model, nullptr) << kind.accessor;
+        ASSERT_EQ(model->m_primitives.size(), 1u) << kind.accessor;
+        GLint vbo = 0;
+        glGetVertexArrayIndexediv(model->m_primitives[0].mesh->getVao(), 0,
+                                  GL_VERTEX_BINDING_BUFFER, &vbo);
+        std::vector<Vertex> vertices(3);
+        glGetNamedBufferSubData(static_cast<GLuint>(vbo), 0,
+                                static_cast<GLsizeiptr>(sizeof(Vertex) * vertices.size()),
+                                vertices.data());
+        EXPECT_FLOAT_EQ(vertices[0].texCoord.x, 0.0f) << kind.accessor;
+        EXPECT_FLOAT_EQ(vertices[0].texCoord.y, 0.8f) << kind.accessor;
+        EXPECT_FLOAT_EQ(vertices[1].texCoord.x, 1.0f) << kind.accessor;
+        EXPECT_FLOAT_EQ(vertices[1].texCoord.y, 0.8f) << kind.accessor;
+        EXPECT_FLOAT_EQ(vertices[2].texCoord.y, 0.0f) << kind.accessor;
+    }
 }
 
 }  // namespace Vestige::GltfTexcoordOrigin::Test

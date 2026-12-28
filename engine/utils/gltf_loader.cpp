@@ -64,14 +64,6 @@ static glm::vec3 readVec3(const unsigned char* ptr)
     return glm::vec3(v[0], v[1], v[2]);
 }
 
-/// @brief Reads a vec2 from a byte buffer using memcpy.
-static glm::vec2 readVec2(const unsigned char* ptr)
-{
-    float v[2];
-    std::memcpy(v, ptr, sizeof(v));
-    return glm::vec2(v[0], v[1]);
-}
-
 /// @brief Reads a vec4 from a byte buffer using memcpy.
 static glm::vec4 readVec4(const unsigned char* ptr)
 {
@@ -180,6 +172,102 @@ static AccessorData validateAccessorData(
     }
 
     return {buffer.data.data() + totalOffset, stride, accessor.count};
+}
+
+/// @brief One number of an accessor. A normalised integer stands for a fraction
+///        from -1 to 1, or from 0 to 1 when unsigned (glTF 2.0, "Animations").
+static float readComponent(const unsigned char* ptr, int componentType)
+{
+    switch (componentType)
+    {
+        case TINYGLTF_COMPONENT_TYPE_BYTE:
+            return std::max(static_cast<float>(readValue<int8_t>(ptr)) / 127.0f, -1.0f);
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
+            return static_cast<float>(readValue<uint8_t>(ptr)) / 255.0f;
+        case TINYGLTF_COMPONENT_TYPE_SHORT:
+            return std::max(static_cast<float>(readValue<int16_t>(ptr)) / 32767.0f, -1.0f);
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT:
+            return static_cast<float>(readValue<uint16_t>(ptr)) / 65535.0f;
+        default:
+            return readValue<float>(ptr);
+    }
+}
+
+/// @brief The bytes of one number that readComponent() can read, or 0 when the
+///        accessor's numbers are neither floats nor normalised integers.
+static size_t readableComponentSize(const tinygltf::Accessor& accessor)
+{
+    switch (accessor.componentType)
+    {
+        case TINYGLTF_COMPONENT_TYPE_FLOAT:
+            return sizeof(float);
+        case TINYGLTF_COMPONENT_TYPE_BYTE:
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
+            return accessor.normalized ? 1 : 0;
+        case TINYGLTF_COMPONENT_TYPE_SHORT:
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT:
+            return accessor.normalized ? 2 : 0;
+        default:
+            return 0;
+    }
+}
+
+/// @brief Reads an accessor of floats or normalised integers into a flat vector
+///        of floats, at most @a maxElements elements of it. Empty, with a
+///        warning, when it holds anything else.
+static std::vector<float> readFloatAccessor(const tinygltf::Model& gltfModel,
+                                             int accessorIndex,
+                                             int componentsPerElement,
+                                             const char* label,
+                                             size_t maxElements = SIZE_MAX)
+{
+    std::vector<float> result;
+
+    int componentType = TINYGLTF_COMPONENT_TYPE_FLOAT;
+    size_t componentSize = sizeof(float);
+    // An index out of range is reported by validateAccessorData.
+    if (accessorIndex >= 0 && static_cast<size_t>(accessorIndex) < gltfModel.accessors.size())
+    {
+        const auto& accessor = gltfModel.accessors[static_cast<size_t>(accessorIndex)];
+        componentType = accessor.componentType;
+        componentSize = readableComponentSize(accessor);
+        if (componentSize == 0)
+        {
+            Logger::warning("glTF: numbers are neither floats nor normalised integers for "
+                + std::string(label));
+            return result;
+        }
+    }
+
+    const size_t cpe = static_cast<size_t>(componentsPerElement);
+    const AccessorData data = validateAccessorData(
+        gltfModel, accessorIndex, componentSize * cpe, label);
+    if (!data)
+    {
+        return result;
+    }
+    const size_t count = std::min(data.count, maxElements);
+
+    // Guard against attacker-controlled accessor.count * componentsPerElement
+    // overflowing size_t — silent overflow would size result to a tiny vector
+    // and the loop below would walk off the end. (AUDIT H2.)
+    if (componentsPerElement <= 0 || count > SIZE_MAX / cpe)
+    {
+        Logger::warning("glTF: accessor.count * componentsPerElement overflows size_t for "
+            + std::string(label));
+        return result;
+    }
+    result.resize(count * cpe);
+
+    for (size_t i = 0; i < count; i++)
+    {
+        for (size_t c = 0; c < cpe; c++)
+        {
+            result[i * cpe + c] = readComponent(data.at(i) + c * componentSize, componentType);
+        }
+    }
+
+    return result;
 }
 
 /// @brief Pre-scans materials to determine which image indices are used as sRGB (color) textures.
@@ -1029,16 +1117,15 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                 auto it = primitive.attributes.find("TEXCOORD_0");
                 if (it != primitive.attributes.end())
                 {
-                    const AccessorData data = validateAccessorData(
-                        gltfModel, it->second, sizeof(float) * 2, "TEXCOORD_0");
+                    const std::vector<float> uvs = readFloatAccessor(
+                        gltfModel, it->second, 2, "TEXCOORD_0", vertices.size());
                     // glTF's UV origin is the image's top-left; Texture
                     // flips images on load, so the engine's is the
                     // bottom-left. Without 1 - v every glTF texture is
                     // sampled upside down (3D_E-0803).
-                    for (size_t i = 0; i < std::min(data.count, vertices.size()); i++)
+                    for (size_t i = 0; i * 2 < uvs.size(); i++)
                     {
-                        const glm::vec2 uv = readVec2(data.at(i));
-                        vertices[i].texCoord = glm::vec2(uv.x, 1.0f - uv.y);
+                        vertices[i].texCoord = glm::vec2(uvs[i * 2], 1.0f - uvs[i * 2 + 1]);
                     }
                 }
             }
@@ -1673,99 +1760,6 @@ static void loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
     outModel.m_skeleton = skeleton;
 
     Logger::info("glTF skin loaded: " + std::to_string(jointCount) + " joints");
-}
-
-/// @brief One number of an accessor. A normalised integer stands for a fraction
-///        from -1 to 1, or from 0 to 1 when unsigned (glTF 2.0, "Animations").
-static float readComponent(const unsigned char* ptr, int componentType)
-{
-    switch (componentType)
-    {
-        case TINYGLTF_COMPONENT_TYPE_BYTE:
-            return std::max(static_cast<float>(readValue<int8_t>(ptr)) / 127.0f, -1.0f);
-        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
-            return static_cast<float>(readValue<uint8_t>(ptr)) / 255.0f;
-        case TINYGLTF_COMPONENT_TYPE_SHORT:
-            return std::max(static_cast<float>(readValue<int16_t>(ptr)) / 32767.0f, -1.0f);
-        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT:
-            return static_cast<float>(readValue<uint16_t>(ptr)) / 65535.0f;
-        default:
-            return readValue<float>(ptr);
-    }
-}
-
-/// @brief The bytes of one number that readComponent() can read, or 0 when the
-///        accessor's numbers are neither floats nor normalised integers.
-static size_t readableComponentSize(const tinygltf::Accessor& accessor)
-{
-    switch (accessor.componentType)
-    {
-        case TINYGLTF_COMPONENT_TYPE_FLOAT:
-            return sizeof(float);
-        case TINYGLTF_COMPONENT_TYPE_BYTE:
-        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
-            return accessor.normalized ? 1 : 0;
-        case TINYGLTF_COMPONENT_TYPE_SHORT:
-        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT:
-            return accessor.normalized ? 2 : 0;
-        default:
-            return 0;
-    }
-}
-
-/// @brief Reads an accessor of floats or normalised integers into a flat vector
-///        of floats. Empty, with a warning, when it holds anything else.
-static std::vector<float> readFloatAccessor(const tinygltf::Model& gltfModel,
-                                             int accessorIndex,
-                                             int componentsPerElement,
-                                             const char* label)
-{
-    std::vector<float> result;
-
-    int componentType = TINYGLTF_COMPONENT_TYPE_FLOAT;
-    size_t componentSize = sizeof(float);
-    // An index out of range is reported by validateAccessorData.
-    if (accessorIndex >= 0 && static_cast<size_t>(accessorIndex) < gltfModel.accessors.size())
-    {
-        const auto& accessor = gltfModel.accessors[static_cast<size_t>(accessorIndex)];
-        componentType = accessor.componentType;
-        componentSize = readableComponentSize(accessor);
-        if (componentSize == 0)
-        {
-            Logger::warning("glTF: numbers are neither floats nor normalised integers for "
-                + std::string(label));
-            return result;
-        }
-    }
-
-    const size_t cpe = static_cast<size_t>(componentsPerElement);
-    const AccessorData data = validateAccessorData(
-        gltfModel, accessorIndex, componentSize * cpe, label);
-    if (!data)
-    {
-        return result;
-    }
-
-    // Guard against attacker-controlled accessor.count * componentsPerElement
-    // overflowing size_t — silent overflow would size result to a tiny vector
-    // and the loop below would walk off the end. (AUDIT H2.)
-    if (componentsPerElement <= 0 || data.count > SIZE_MAX / cpe)
-    {
-        Logger::warning("glTF: accessor.count * componentsPerElement overflows size_t for "
-            + std::string(label));
-        return result;
-    }
-    result.resize(data.count * cpe);
-
-    for (size_t i = 0; i < data.count; i++)
-    {
-        for (size_t c = 0; c < cpe; c++)
-        {
-            result[i * cpe + c] = readComponent(data.at(i) + c * componentSize, componentType);
-        }
-    }
-
-    return result;
 }
 
 /// @brief Reads the moments a clip marks, from `extras.bonedry.events`: a list
