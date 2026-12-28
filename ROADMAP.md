@@ -9353,10 +9353,11 @@ shipped that have no invocation path at all.
   Source: review-lanes-2026-12-28.
   Priority: 4.
 
-- 📋 [3D_E-1823] **Pause menu edges and small texts in the Settings screen.**
+- 🚫 [3D_E-1823] **Pause menu edges and small texts in the Settings screen.**
   engine/ui/menu_prefabs.cpp: a dark strip at the top at 2x and two gold corners at 1x show past Settings. At 1x in 1920x1080 "INPUT SUSPENDED" and "ALL CHANGES SAVED" are about 10 pixels high.
   Done when: pictures at 1x and 2x show neither, and no menu text is under 14 pixels at 1080p.
   Reported 2026-12-28 by the review lanes; not checked again.
+  Same as 3D_E-1816.
   **Layman:** The pause menu peeks out behind the Settings screen, and two small labels are hard to read.
   Kind: accessibility.
   Source: review-lanes-2026-12-28.
@@ -10081,7 +10082,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: engine.
 
-- 📋 [3D_E-1068] **Sliders, dropdowns and key-binding rows show a focus ring when tabbed to.**
+- ✅ [3D_E-1068] **Sliders, dropdowns and key-binding rows show a focus ring when tabbed to.**
   Review type: Codebase. Finding C-017 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/ui/ui_dropdown.cpp:146.
@@ -10093,6 +10094,7 @@ until every batch is done.
   Fix: Draw the focusRingOffset/focusRingThickness accent border when
   `focused` in all three render functions.
   Done when: a test fails before the fix and passes after.
+  Checked 2026-12-28 against the code: fixed by b0b6a5ad.
   **Layman:** Keyboard-only players cannot see which slider, dropdown or key binding is selected in Settings.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -10469,7 +10471,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: systems.
 
-- 📋 [3D_E-1086] **Captions stay readable over bright scenery and follow high-contrast mode.**
+- ✅ [3D_E-1086] **Captions stay readable over bright scenery and follow high-contrast mode.**
   Review type: Codebase. Finding C-038 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/ui/subtitle_renderer.cpp:21.
@@ -10485,12 +10487,13 @@ until every batch is done.
   high-contrast mode override the plate and text colours.
   Part of delivery failure D-17.
   Done when: a test fails before the fix and passes after.
+  Checked 2026-12-28 against the code: fixed by b0b6a5ad.
   **Layman:** Captions can be hard to read over a white scene, and high-contrast mode does not help.
   Kind: fix.
   Source: full-review-2026-12-03.
   Lanes: ui.
 
-- 📋 [3D_E-1087] **Notifications the game pushes appear as on-screen toasts.**
+- ✅ [3D_E-1087] **Notifications the game pushes appear as on-screen toasts.**
   Review type: Codebase. Finding C-039 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/ui/ui_notification_toast.cpp:157.
@@ -10504,6 +10507,7 @@ until every batch is done.
   alpha of unused slots.
   Part of delivery failure D-16.
   Done when: a test fails before the fix and passes after.
+  Checked 2026-12-28 against the code: fixed by af65d06c.
   **Layman:** A game that sends notifications never shows them on screen.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11295,7 +11299,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scripting.
 
-- 📋 [3D_E-1125] **Greek and Hebrew captions wrap and cut at the right width.**
+- ✅ [3D_E-1125] **Greek and Hebrew captions wrap and cut at the right width.**
   Review type: Codebase. Finding C-077 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/ui/subtitle.cpp:139.
@@ -11308,6 +11312,7 @@ until every batch is done.
   Fix: Count UTF-8 code points (skip continuation bytes) in
   wrapSubtitleText and truncateWithEllipsis.
   Done when: a test fails before the fix and passes after.
+  Checked 2026-12-28 against the code: fixed by b0b6a5ad.
   **Layman:** Greek and Hebrew captions wrap at half width and are cut off early.
   Kind: fix.
   Source: full-review-2026-12-03.
@@ -11771,7 +11776,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1149] **The Tabernacle light-probe bake avoids one pause per probe per bounce.**
+- ✅ [3D_E-1149] **The Tabernacle light-probe bake avoids one pause per probe per bounce.**
   Review type: Codebase. Finding C-099 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/core/engine.cpp:5312.
@@ -11786,12 +11791,14 @@ until every batch is done.
   Done when: a test fails before the fix and passes after.
   Batch 3 (2026-12-07): left open; needs a bake profile on a quiet
   machine before any change.
+  Checked 2026-12-28 against the code: fixed by 6bbb0a84 (3D_E-1156);
+  four read-backs in flight. The time saved was not measured.
   **Layman:** The opt-in Tabernacle scene takes longer to load than needed.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: core.
 
-- 📋 [3D_E-1150] **Autosave in the editor no longer freezes the frame while it re-reads and writes.**
+- ✅ [3D_E-1150] **Autosave in the editor no longer freezes the frame while it re-reads and writes.**
   Review type: Codebase. Finding C-100 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/file_menu.cpp:738.
@@ -11806,6 +11813,8 @@ until every batch is done.
   Done when: a test fails before the fix and passes after.
   Batch 4 (2026-12-07): left open; needs a profile before any change (no
   measurement yet).
+  Checked 2026-12-28 against the code: fixed by b0b6a5ad. Copying a very
+  large scene is 3D_E-1446.
   **Layman:** The editor can freeze briefly every two minutes while there are unsaved changes.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12275,12 +12284,14 @@ until every batch is done.
   Done when: a test fails before the fix and passes after.
   Batch 4 (2026-12-07): left open; needs a profile before any change (no
   measurement yet).
+  Checked 2026-12-28 against the code: done when a frame log shows no
+  long frame on open (from 3D_E-1573).
   **Layman:** The editor freezes while a large model or texture loads from the asset browser.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1174] **Autosave writes the scene without pausing the editor frame.**
+- ✅ [3D_E-1174] **Autosave writes the scene without pausing the editor frame.**
   Review type: Codebase. Finding C-124 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/editor.cpp:1683.
@@ -12294,12 +12305,14 @@ until every batch is done.
   Done when: a test fails before the fix and passes after.
   Batch 4 (2026-12-07): left open; same autosave-on-a-worker change as
   3D_E-1150. Needs a save-time profile first.
+  Checked 2026-12-28 against the code: fixed by b0b6a5ad; same as
+  3D_E-1150.
   **Layman:** The editor can hitch periodically while you work.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1175] **Autosave serialises and writes the scene in the background.**
+- ✅ [3D_E-1175] **Autosave serialises and writes the scene in the background.**
   Review type: Codebase. Finding C-125 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/file_menu.cpp:792.
@@ -12312,12 +12325,14 @@ until every batch is done.
   Done when: a test fails before the fix and passes after.
   Batch 4 (2026-12-07): left open; same autosave-on-a-worker change as
   3D_E-1150. Needs a save-time profile first.
+  Checked 2026-12-28 against the code: fixed by b0b6a5ad; same as
+  3D_E-1150.
   **Layman:** The editor may hitch every two minutes while there are unsaved changes.
   Kind: perf.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1176] **The acoustic bake runs in the background with the editor responsive.**
+- ✅ [3D_E-1176] **The acoustic bake runs in the background with the editor responsive.**
   Review type: Codebase. Finding C-126 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/audio_panel.cpp:501.
@@ -12330,6 +12345,7 @@ until every batch is done.
   Done when: a test fails before the fix and passes after.
   Batch 4 (2026-12-07): left open; needs a profile before any change (no
   measurement yet).
+  Checked 2026-12-28 against the code: fixed by cb3e2109.
   **Layman:** The editor waits for the whole acoustic bake after you click.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12391,7 +12407,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: editor.
 
-- 📋 [3D_E-1180] **The navmesh bake runs in the background.**
+- ✅ [3D_E-1180] **The navmesh bake runs in the background.**
   Review type: Codebase. Finding C-130 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/editor/panels/navigation_panel.cpp:97.
@@ -12402,6 +12418,7 @@ until every batch is done.
   Done when: a test fails before the fix and passes after.
   Batch 4 (2026-12-07): left open; needs a profile before any change (no
   measurement yet).
+  Checked 2026-12-28 against the code: fixed by be36d84e.
   **Layman:** The editor stops responding from the click until the navmesh bake finishes.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12538,7 +12555,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1188] **Undoing a large paint stroke or redoing a large erase is fast.**
+- ✅ [3D_E-1188] **Undoing a large paint stroke or redoing a large erase is fast.**
   Review type: Codebase. Finding C-138 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/environment/foliage_manager.cpp:231.
@@ -12550,6 +12567,7 @@ until every batch is done.
   Fix: Group references by chunk and type and remove them in one pass
   with a position lookup, keeping one removal per reference.
   Done when: a test fails before the fix and passes after.
+  Checked 2026-12-28 against the code: fixed by b0b6a5ad.
   **Layman:** Undoing a large paint stroke may freeze the editor briefly.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -12730,7 +12748,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: update.
 
-- 📋 [3D_E-1198] **Pressing Fit in the Formula Workbench runs the fit once, not once per iteration cap.**
+- ✅ [3D_E-1198] **Pressing Fit in the Formula Workbench runs the fit once, not once per iteration cap.**
   Review type: Codebase. Finding C-148 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/formula_workbench/workbench.cpp:1195.
@@ -12745,6 +12763,8 @@ until every batch is done.
   Fix: Have CurveFitter record R-squared per iteration and run a single
   fit, or at least reuse the last history step as the final result.
   Done when: a test fails before the fix and passes after.
+  Checked 2026-12-28 against the code: fixed by b77a9929. What is left
+  of its chart is 3D_E-1826.
   **Layman:** Pressing Fit does several times the necessary work on the UI thread.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -16405,6 +16425,8 @@ until every batch is done.
     stencil, against CODING_STANDARDS §31. Fix: Save and restore the
     blend function in UIOverlayGlState, and set viewport and scissor on
     entry.
+  Checked 2026-12-28 against the code: left is C-633, which needs a
+  profile.
   **Layman:** Small code problems found in the UI, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -16514,6 +16536,8 @@ until every batch is done.
   For C-192: give executeReferenceCase a way to be run from the tool;
   rewording the README is not enough. (2026-12-23 code review, checked
   2026-12-24)
+  Checked 2026-12-28 against the code: left are C-306, C-307 and C-636,
+  which need Release timings.
   **Layman:** Small code problems found in the Formula Workbench, listed one by one.
   Kind: review-fix.
   Source: full-review-2026-12-03.
@@ -17394,6 +17418,8 @@ until every batch is done.
   - T-205 tests/test_ui_text_scale.cpp:74-84 — Two tests use no GL
     (DropdownList...:253, SettingsRowLabels...:290) yet pay it and skip
     without GL. Fix: SetUpTestSuite; plain TEST for the two.
+  Checked 2026-12-28 against the code: T-141, T-203 and T-205 are done;
+  left are T-94 and T-125.
   **Layman:** Small test problems found in the UI, listed one by one.
   Kind: test.
   Source: full-review-2026-12-03.
@@ -18524,7 +18550,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: tools-misc.
 
-- 📋 [3D_E-1345] **Review 2026-12-03: 15 small readability findings in the UI.**
+- ✅ [3D_E-1345] **Review 2026-12-03: 15 small readability findings in the UI.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-26-5 engine/ui/menu_prefabs.cpp:285 — Two hand-kept category lists
@@ -18566,6 +18592,7 @@ until every batch is done.
     key.
   - R-26-27 engine/ui/ui_accessible.h:13 — Stale test count. Fix: Name
     the test file.
+  Checked 2026-12-28 against the code: fixed by b0b6a5ad.
   **Layman:** Small readability problems found in the UI, listed one by one.
   Kind: refactor.
   Source: full-review-2026-12-03.
@@ -19170,7 +19197,7 @@ until every batch is done.
   Source: full-review-2026-12-03 (R-06-10, R-06-7, R-06-21).
   Lanes: core.
 
-- 📋 [3D_E-1364] **Taking a screenshot does not stall the frame: encoding and file writes run on a worker.**
+- 🚫 [3D_E-1364] **Taking a screenshot does not stall the frame: encoding and file writes run on a worker.**
   FrameDiagnostics::capture reads back the framebuffer, computes pixel
   statistics, encodes PNGs and writes files on the main thread (review
   lane claim U-P01-6, not measured). First measure the F11 frame with
@@ -19179,6 +19206,7 @@ until every batch is done.
   encoding and writing to a JobSystem task, posting the toast back with
   runOnMainThread.
   Done when: a frame log of an F11 press shows no frame over budget.
+  Same as 3D_E-1382, which has the measurement.
   **Layman:** Pressing the screenshot key may freeze the picture for a moment while the files are written; this measures that and moves the slow part off the main thread.
   Kind: perf.
   Source: full-review-2026-12-03 (U-P01-6).
@@ -19394,6 +19422,8 @@ until every batch is done.
   currently returns a finished file and the visual-test harness may
   read it at once, so the contract needs a wait or completion signal,
   and shutdown must join the worker. From C-630 (3D_E-1289).
+  Checked 2026-12-28 against the code: done when a frame log of an F11
+  press shows no frame over budget (from 3D_E-1364).
   **Layman:** Taking a screenshot freezes the picture for about a sixth of a second; doing the slow part in the background would remove the hitch.
   Kind: perf.
   Source: full-review-2026-12-03.
@@ -19561,15 +19591,17 @@ until every batch is done.
   Source: batch-9-2026-12-14.
   Lanes: scene.
 
-- 📋 [3D_E-1398] **A scene with thousands of blocking props warns instead of crashing the physics.**
+- ✅ [3D_E-1398] **A scene with thousands of blocking props warns instead of crashing the physics.**
   Batch 9 part 1 benchmark: 5000 static boxes aborted in Jolt QuadTree::AllocateNode during the step (the world allows 4096 bodies); 4100 ran. StaticColliderBodies builds one body per box with no check against the body/broadphase budget.
+  Checked 2026-12-28 against the code: fixed by 30dcf7df.
   **Layman:** A scene with more than about 4,000 blocking props crashes when the physics runs, with no warning.
   Kind: fix.
   Source: batch-9-2026-12-14.
   Lanes: physics.
 
-- 📋 [3D_E-1399] **Footsteps use surface materials with the default walker too.**
+- ✅ [3D_E-1399] **Footsteps use surface materials with the default walker too.**
   FootstepSystem reads only PhysicsCharacterController (footstep_system.cpp), which drives the camera only when m_usePhysicsController is on (default off). Since batch 9 part 1 the static bodies and terrain carry real materials; the default walker should read them too (e.g. a ray down into the physics world).
+  Checked 2026-12-28 against the code: fixed by 83be3458 (3D_E-1468).
   **Layman:** Footstep sounds change with the ground only in the physics walking mode (P key), not in the normal walk.
   Kind: feature.
   Source: batch-9-2026-12-14.
@@ -20550,6 +20582,8 @@ until every batch is done.
   Fix: call onLoop after the write and check m_stoppedInUpdate before each later callback.
   Done when: a test cancels from onLoop and the replacement value survives.
   Review ref: 01-6, 01-7.
+  Checked 2026-12-28 against the code: left: after onLoop cancels, the
+  event callbacks still run, and no test covers that.
   **Layman:** A looping animation can occasionally fire a timed event early or twice. Cancelling a looping tween from its own callback can still overwrite the value just set.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20983,6 +21017,8 @@ until every batch is done.
   Fix: update a static body when its entity transform changes.
   Done when: move a static wall; raycast and bake use the new place.
   Review ref: 10-3, 10-4.
+  Checked 2026-12-28 against the code: part 2 is done (42eb8921); part 1
+  is open: an empty bake only warns.
   **Layman:** Baking a level without solid walls reports success and removes all echo. Moving a wall in the editor leaves its collision and its echo at the old place.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21084,6 +21120,8 @@ until every batch is done.
   Review ref: 12-2.
   Also (review 32-7): visual_test_runner.cpp skips a failed capture and
   still ends as done; count those as failures.
+  Checked 2026-12-28 against the code: missing pictures now exit 1
+  (eb4ae7b8); left: a missing --scene only logs an error.
   **Layman:** Automated test runs report success after failing.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21102,12 +21140,14 @@ until every batch is done.
   Priority: 4 — needs the P developer key.
   Lanes: core, editor.
 
-- 📋 [3D_E-1526] **The frame log records the real render size and the loaded scene.**
+- ✅ [3D_E-1526] **The frame log records the real render size and the loaded scene.**
   Where: engine/core/engine.cpp
   What: --window-size does not set play resolution.
   Fix: log render size, set play size from --window-size, name after load.
   Done when: a 1440p request logs what was rendered.
   Review ref: 12-4.
+  Checked 2026-12-28 against the code: fixed by 3b1e963c and db2aa5e0
+  (3D_E-1802).
   **Layman:** Performance logs can claim the wrong resolution or scene.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21777,18 +21817,21 @@ until every batch is done.
   Fix: move them outside it.
   Done when: the dialog appears in fullscreen.
   Review ref: 17-11.
+  Checked 2026-12-28 against the code: the Import dialog is done; left:
+  the Template dialog is still drawn inside the side-panel block.
   **Layman:** New from Template does nothing in fullscreen until you leave it.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — fullscreen mode only.
   Lanes: editor.
 
-- 📋 [3D_E-1573] **Opening a model or texture does not freeze the editor.**
+- 🚫 [3D_E-1573] **Opening a model or texture does not freeze the editor.**
   Where: engine/editor/editor.cpp asset double-click.
   What: loading is synchronous on the main thread.
   Fix: load on a worker, open the viewer when ready.
   Done when: a frame log shows no long frame on open.
   Review ref: 17-13.
+  Same as 3D_E-1173.
   **Layman:** Double-clicking a big model freezes the editor while it loads.
   Kind: perf.
   Source: review-code-2026-12-23.
@@ -21907,6 +21950,8 @@ until every batch is done.
   Fix: use the entity world position until initialised.
   Done when: a camera at (10,0) views (10,0) in Edit.
   Review ref: 22-12, 22-14.
+  Checked 2026-12-28 against the code: part 1 is done (1fabf580); part 2
+  is open.
   **Layman:** Jump height depends on frame rate and the setting barely matters. Moving a 2D camera in the editor does not change what you see.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21925,6 +21970,10 @@ until every batch is done.
   Fix: merge tilemap layers into the sprite sort.
   Done when: a foreground tilemap covers a sprite.
   Review ref: 22-13, 22-15.
+  Checked 2026-12-28 against the code: part 1 is five places:
+  sprite_system.cpp (two) and scene_2d_runtime.cpp (three) walk with
+  forEachEntity, which visits children of a hidden object (from
+  3D_E-1739).
   **Layman:** Hiding a group leaves its sprites on screen. A tilemap can never be drawn in front of sprites.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22157,6 +22206,8 @@ until every batch is done.
   Fix: count from the file or remove.
   Done when: the figure matches the model.
   Review ref: 18-10, 18-13, 18-18.
+  Checked 2026-12-28 against the code: part 2 is done (f990c858); parts
+  1 and 3 are open.
   **Layman:** The scale warning never appears. A failed import closes as if it worked. The triangle count shown is a guess.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22283,6 +22334,8 @@ until every batch is done.
   Fix: convert by componentType, as COLOR_0 does.
   Done when: normalized UVs and rotation keys load with the right values.
   Review ref: 31-12.
+  Checked 2026-12-28 against the code: done but for TEXCOORD_0, still
+  read as floats.
   **Layman:** Some valid models show scrambled textures or broken animation.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22319,12 +22372,13 @@ until every batch is done.
   Priority: 3 — only files without normals.
   Lanes: resource, loaders.
 
-- 📋 [3D_E-1605] **Model bounds include the node transforms.**
+- ✅ [3D_E-1605] **Model bounds include the node transforms.**
   Where: engine/resource/model.cpp Model::getBounds
   What: node transforms are ignored.
   Fix: walk the node tree and transform each primitive's bounds (shared with 3D_E-1592 part 1).
   Done when: a model scaled 0.01 by its node reports the scaled bounds.
   Review ref: 31-17.
+  Checked 2026-12-28 against the code: fixed by 13276c79.
   **Layman:** Scaled or offset models get wrong sizes, so grass clearings are wrong.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22563,6 +22617,8 @@ until every batch is done.
   Fix: call closeOpenDropdown on focus change and before replacing it.
   Done when: Down after opening a list closes it.
   Review ref: 24-2, 24-3, 24-11.
+  Checked 2026-12-28 against the code: parts 2 and 3 are done
+  (a9107491); left: a rebuild restores neither focus nor scroll.
   **Layman:** Changing size or language by keyboard loses your place after one step. Keyboard focus disappears on greyed-out buttons such as Save. A list stays open over other controls after you move away by keyboard.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22619,12 +22675,14 @@ until every batch is done.
   Priority: 2 — whole buttons unreachable on small screens.
   Lanes: ui.
 
-- 📋 [3D_E-1625] **Every dropdown option can be seen and picked with the mouse.**
+- ✅ [3D_E-1625] **Every dropdown option can be seen and picked with the mouse.**
   Where: engine/ui/ui_dropdown.cpp
   What: the list is capped, does not scroll and always opens downwards.
   Fix: scroll the list and open upwards when there is no room.
   Done when: a mouse pick of the ninth language works at 1080p.
   Review ref: 24-8.
+  Checked 2026-12-28 against the code: fixed by a9107491: a long list
+  scrolls.
   **Layman:** The last languages in the list cannot be picked with the mouse.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23140,12 +23198,13 @@ until every batch is done.
   Priority: 3 — false pass with --no-stage or a task that does not start.
   Lanes: tools.
 
-- 📋 [3D_E-1663] **The workflow hardening test runs in CI and in the local gate.**
+- ✅ [3D_E-1663] **The workflow hardening test runs in CI and in the local gate.**
   Where: scripts/test_workflow_hardening.py; ci.yml workflow-lint; scripts/local-ci.sh.
   What: Nothing calls the test.
   Fix: Run it in workflow-lint and in the local lint stage.
   Done when: Dropping a hardening flag fails both.
   Review ref: 37-10.
+  Checked 2026-12-28 against the code: fixed by e7fbe0a1.
   **Layman:** A test meant to protect the build settings is never run.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23644,6 +23703,8 @@ until every batch is done.
   Fix: Add them, or report dependencies absent from the list.
   Done when: A CMake dependency missing from the list fails a test or is reported.
   Review ref: 35-9, 35-10.
+  Checked 2026-12-28 against the code: the version matches (6d8c9320);
+  left: a test comparing it with the pin, and part 2.
   **Layman:** The audit checks an old FreeType version and can report a fixed vulnerability as live. Several libraries the engine uses are never checked for vulnerabilities.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23969,6 +24030,8 @@ until every batch is done.
   Fix: Strip it from the first header.
   Done when: A BOM file matches input x.
   Review ref: 36-15, 36-16, 36-17, 36-19.
+  Checked 2026-12-28 against the code: part 3 is done (77eeb6f0);
+  nothing found for parts 1, 2 and 4.
   **Layman:** Sampling can cover only part of the range without saying so. The results table can stay empty with no message. The benchmark calls a failed fit a perfect one. Files saved by Excel as UTF-8 are not recognised.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24125,6 +24188,8 @@ until every batch is done.
   Fix: One fixture per rule, or require both messages.
   Done when: removing either check in tools/shader_lint.py turns a test red.
   Review ref: F672, F673, F674, F675 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Checked 2026-12-28 against the code: the asset_prep tests run in ctest
+  (e7fbe0a1); left: tools/audio/tests and parts 2 to 4.
   **Layman:** Some tests never run, and some pass even when the thing they check is gone.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24342,6 +24407,8 @@ until every batch is done.
   Fix: use 90 degrees and expect column 4
   Done when: the test fails with the yaw block removed from equirect_preview.frag.glsl
   Review ref: F67, F68, F69, F194, F224 (review-tests 2026-12-24, confirmed by reading; no break was run).
+  Checked 2026-12-28 against the code: part 2 is done in part
+  (3abefca3); nothing found for the others.
   **Layman:** Objects could be drawn wrongly while the tests still pass.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24751,12 +24818,13 @@ until every batch is done.
   Priority: 3 — no test asserts the command groups.
   Lanes: tests, editor, geometry, procedural mesh.
 
-- 📋 [3D_E-1739] **Hiding an object also hides its 2D children.**
+- 🚫 [3D_E-1739] **Hiding an object also hides its 2D children.**
   Where: engine/systems/sprite_system.cpp:141 and :169; engine/scene/scene_2d_runtime.cpp:32, :65, :85.
   What: the 2D walks use forEachEntity, which still visits the children of a hidden or inactive object; the 3D walk skips them.
   Fix: one scene walk that prunes hidden and inactive branches, used in all five places.
   Done when: a test with a hidden parent draws no sprite or tile of its children.
   Review ref: review-readability 2026-12-24, checked against the code.
+  Same as part 1 of 3D_E-1582, which now names the five places.
   **Layman:** If you hide a group in a 2D scene, its pictures and tiles stay on screen.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -25154,6 +25222,8 @@ until every batch is done.
   What: G (walk or fly), Space and left Shift (up and down) and P (physics
   walking mode) are missing from the README's key table.
   Done when: each is listed and was checked in the running program.
+  Checked 2026-12-28 against the code: left: the P key is missing from
+  the README.
   **Layman:** Some keys that move the player are not in the README.
   Kind: doc-fix.
   Source: demo-filming-2026-12-28.
@@ -25173,10 +25243,12 @@ until every batch is done.
   Priority: 4 — shows only on bumpy ground.
   Lanes: editor, environment.
 
-- 📋 [3D_E-1772] **Every choice in a long list can be reached with the mouse.**
+- ✅ [3D_E-1772] **Every choice in a long list can be reached with the mouse.**
   Where: engine/ui/ui_dropdown.cpp visibleMenuHeight, optionAt, renderOpenList.
   What: the open list is cut at the theme's largest height and does not scroll.
   Done when: each language can be picked with the wheel and a click.
+  Checked 2026-12-28 against the code: fixed by a9107491; same as
+  3D_E-1625.
   **Layman:** The language list shows six of its nine languages to the mouse; the rest need the keyboard.
   Kind: fix.
   Source: fixer-2026-12-28.
@@ -25229,13 +25301,14 @@ until every batch is done.
   Priority: 4 — one test on one machine.
   Lanes: tests, renderer.
 
-- 📋 [3D_E-1777] **Terrain, grass, trees and particles are smoothed by the anti-aliasing like scene objects.**
+- ✅ [3D_E-1777] **Terrain, grass, trees and particles are smoothed by the anti-aliasing like scene objects.**
   Where: the terrain, grass, foliage, tree and particle draws after renderScene.
   What: scene objects are drawn with the TAA jitter and these are not, so TAA
   collects no extra samples for them. Read from the code; the visible size is
   not measured.
   Done when: they use the frame's jittered projection, a moving view shows no new
   shimmer, and the 60 FPS floor holds.
+  Checked 2026-12-28 against the code: fixed by 8c85a6bc (3D_E-1801).
   **Layman:** Edges of grass and hills may stay rougher than the edges of buildings.
   Kind: fix.
   Source: fixer-2026-12-28.
@@ -25347,6 +25420,8 @@ until every batch is done.
   Part 2. String-table tests leave no files in the temporary folder.
   What: vestige_strtab_find_* files stay after a run.
   Done when: a run leaves none.
+  Checked 2026-12-28 against the code: part 1 is done (f207c4ae); part 2
+  is open: test_string_table.cpp leaves files behind.
   **Layman:** A faulty check file could stop a developer tool, and some tests leave files behind.
   Kind: fix.
   Source: fixer-2026-12-28.
