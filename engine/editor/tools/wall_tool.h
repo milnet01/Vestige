@@ -13,6 +13,7 @@ namespace Vestige
 class Scene;
 class ResourceManager;
 class CommandHistory;
+class Terrain;
 
 /// @brief Place walls by clicking two grid points. Configurable height and thickness.
 ///
@@ -41,9 +42,12 @@ public:
     /// @param scene Scene to create the wall entity in.
     /// @param resources Resource manager for material creation.
     /// @param history Command history for undo support.
+    /// @param terrain The ground the wall stands on; its foot goes down to the
+    ///        lowest point under it. Null for level ground.
     /// @return True if the tool consumed the click.
     bool processClick(const glm::vec3& hitPoint, Scene& scene,
-                      ResourceManager& resources, CommandHistory& history);
+                      ResourceManager& resources, CommandHistory& history,
+                      const Terrain* terrain = nullptr);
 
     /// @brief Draws a preview line from the start point to the cursor.
     /// @param currentHit Current cursor world-space hit position.

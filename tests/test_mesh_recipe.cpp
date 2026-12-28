@@ -337,6 +337,37 @@ TEST(MeshRecipe, MissingOrMistypedFieldIsRefused)
     }
 }
 
+// 3D_E-1798: how a wall follows the ground. Level walls save neither field.
+TEST(MeshRecipe, WallRiseAndFootingAreOptionalAndLimited)
+{
+    const auto level = MeshRecipe::fromJson(wallJson());
+    ASSERT_TRUE(level.has_value());
+    EXPECT_EQ(level->rise, 0.0f);
+    EXPECT_EQ(level->footing, 0.0f);
+    EXPECT_FALSE(level->toJson().contains("rise"));
+    EXPECT_FALSE(level->toJson().contains("footing"));
+
+    json j = wallJson();
+    j["rise"] = -1000.0;
+    j["footing"] = 1000.0;
+    const auto steep = MeshRecipe::fromJson(j);
+    ASSERT_TRUE(steep.has_value());
+    EXPECT_EQ(steep->toJson().at("rise"), -1000.0);
+    EXPECT_EQ(steep->toJson().at("footing"), 1000.0);
+
+    j["rise"] = -1000.5;
+    EXPECT_FALSE(MeshRecipe::fromJson(j).has_value());
+    j["rise"] = 1000.5;
+    EXPECT_FALSE(MeshRecipe::fromJson(j).has_value());
+    j["rise"] = "up";
+    EXPECT_FALSE(MeshRecipe::fromJson(j).has_value());
+    j["rise"] = 0.5;
+    j["footing"] = -0.5;
+    EXPECT_FALSE(MeshRecipe::fromJson(j).has_value());
+    j["footing"] = 1000.5;
+    EXPECT_FALSE(MeshRecipe::fromJson(j).has_value());
+}
+
 TEST(MeshRecipe, MissingOpeningsMeansNone)
 {
     json j = wallJson();

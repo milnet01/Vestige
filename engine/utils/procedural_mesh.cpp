@@ -5,6 +5,7 @@
 /// @brief ProceduralMeshBuilder implementation — generates architectural geometry.
 #include "utils/procedural_mesh.h"
 #include "utils/catmull_rom_spline.h"
+#include "utils/wall_mesh.h"
 
 #include <glm/gtc/constants.hpp>
 
@@ -1061,9 +1062,7 @@ Mesh ProceduralMeshBuilder::build(const MeshRecipe& r)
     switch (r.generator)
     {
         case G::WALL:
-            return r.openings.empty()
-                ? createWall(r.width, r.height, r.thickness)
-                : createWallWithOpenings(r.width, r.height, r.thickness, r.openings);
+            return buildWallMesh(r);
         case G::FLOOR:
             return createFloor(r.width, r.depth, r.thickness);
         case G::ROOF:

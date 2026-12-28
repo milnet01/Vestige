@@ -119,8 +119,9 @@ calls `createPath`. Every `create*` function stamps the recipe of its own
 arguments onto the mesh it returns. So every call site in § 2 gets a recipe
 with no change of its own, and a recipe cannot disagree with its geometry.
 `createWall` stamps a `WALL` recipe with no openings, and
-`createWallWithOpenings` one with its openings; `build` calls
-`createWallWithOpenings` when `openings` is not empty, else `createWall`.
+`createWallWithOpenings` one with its openings. `build` hands a `WALL` recipe to
+`buildWallMesh` (`engine/utils/wall_mesh.h`), as `WallTool` and `CutoutTool` do:
+it adds the `rise` and `footing` that a wall on uneven ground has.
 
 ### 4.4 The saved form
 
@@ -141,7 +142,7 @@ Generator names: `"wall"`, `"floor"`, `"roof"`, `"stairs_straight"`,
 
 | Generator | Fields |
 |---|---|
-| `wall` | `width`, `height`, `thickness`, `openings` (array, may be absent or empty) |
+| `wall` | `width`, `height`, `thickness`, `openings` (array, may be absent or empty), and on uneven ground `rise` and `footing` (absent means 0): how much higher the ground line is at the `+X` end, and how far the wall goes down below that line |
 | `floor` | `width`, `depth`, `thickness` |
 | `roof` | `type` (`"flat"`, `"gable"`, `"shed"`), `width`, `depth`, `peakHeight`, `overhang` |
 | `stairs_straight` | `totalHeight`, `riseHeight`, `treadDepth`, `width` |
@@ -163,6 +164,7 @@ check holds, so a hostile file cannot make the builder allocate without bound:
 - every length, radius and height is greater than 0 and at most 1000 m,
   except `overhang`, `peakHeight` and the opening offsets, which are at least 0
   and at most 1000 m;
+- a wall's `rise` is from -1000 to 1000 m and its `footing` from 0 to 1000 m;
 - `innerRadius` is less than `outerRadius`;
 - `totalAngle` is greater than 0 and at most 3600 degrees;
 - `totalHeight / riseHeight` is at most 1024 (the step count);
@@ -176,9 +178,8 @@ tests these two refusals.
 
 ### 4.6 Cutting an opening
 
-`CutoutTool` reads the wall's `width`, `height` and `thickness` from the
-mesh's `WALL` recipe, and builds the new mesh from the recipe's `openings` plus
-the new one. `selectWall` accepts only an entity whose mesh has a `WALL`
+`CutoutTool` copies the mesh's `WALL` recipe, adds the new opening to its
+`openings` and builds the new mesh from the copy. `selectWall` accepts only an entity whose mesh has a `WALL`
 recipe, so nothing else can be cut (amended 2026-11-10, folding in the
 3D_E-0874 lane-16 lead `cutout selectWall`; this replaced a bounds-sized
 fallback for meshes without a recipe, which no wall reaches any more).

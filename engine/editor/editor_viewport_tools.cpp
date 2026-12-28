@@ -209,7 +209,8 @@ void Editor::processPlacementTool(const Ray& ray, Scene& scene, ResourceManager&
             }
             if (isPlaced)
             {
-                m_wallTool.processClick(ground.point, scene, resources, m_commandHistory);
+                m_wallTool.processClick(ground.point, scene, resources, m_commandHistory,
+                                        shownTerrain);
             }
             break;
         case EditorTool::ROOM:

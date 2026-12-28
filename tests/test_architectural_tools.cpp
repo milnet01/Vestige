@@ -21,11 +21,17 @@
 #include "editor/command_history.h"
 #include "editor/entity_factory.h"
 #include "gl_test_fixture.h"
+#include "environment/terrain.h"
 #include "resource/resource_manager.h"
 #include "scene/entity.h"
+#include "scene/mesh_renderer.h"
 #include "scene/scene.h"
+#include "utils/wall_mesh.h"
 
 #include <glm/glm.hpp>
+
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -192,6 +198,127 @@ TEST_F(WallToolPlacementTest, WallSpansTheTwoClicksAndStandsOnTheGround)
         EXPECT_NEAR(glm::length(lowEnd - starts[i]), 0.0f, 1e-3f);
         EXPECT_NEAR(glm::length(highEnd - ends[i]), 0.0f, 1e-3f);
     }
+}
+
+// 3D_E-1798: on uneven ground a wall leaves no gap under it, and at both ends
+// it is as high above the ground as asked.
+class WallOnTerrainTest : public Vestige::Test::GLTestFixture
+{
+protected:
+    /// A 32 m square of ground, one height sample per metre, centred on 0, 0.
+    void shapeGround(float (*heightAt)(float x, float z))
+    {
+        TerrainConfig config;
+        config.width = 33;
+        config.depth = 33;
+        config.spacingX = 1.0f;
+        config.spacingZ = 1.0f;
+        config.origin = glm::vec3(-16.0f, 0.0f, -16.0f);
+        ASSERT_TRUE(terrain.initialize(config));
+        for (int z = 0; z < 33; ++z)
+        {
+            for (int x = 0; x < 33; ++x)
+            {
+                const float height = heightAt(static_cast<float>(x - 16), static_cast<float>(z - 16));
+                terrain.setRawHeight(x, z, height / config.heightScale);
+            }
+        }
+    }
+
+    glm::vec3 ground(float x, float z) const { return {x, terrain.getHeight(x, z), z}; }
+
+    void checkWall(const glm::vec3& start, const glm::vec3& end)
+    {
+        WallTool tool;
+        tool.activate();
+        ASSERT_TRUE(tool.processClick(start, scene, resources, history, &terrain));
+        ASSERT_TRUE(tool.processClick(end, scene, resources, history, &terrain));
+        scene.update(0.0f);
+        Entity* wall = scene.findEntity("Wall");
+        ASSERT_NE(wall, nullptr);
+        const MeshRecipe* recipe = wall->getComponent<MeshRenderer>()->getMesh()->getRecipe();
+        ASSERT_NE(recipe, nullptr);
+        const ProceduralMeshData mesh = generateWallMesh(*recipe);
+        const glm::mat4 world = wall->getWorldMatrix();
+
+        // The four corners of the foot, and the top at each end.
+        float footAt[2] = {1e9f, 1e9f};
+        float topAt[2] = {-1e9f, -1e9f};
+        glm::vec3 endOf[2] = {start, end};
+        for (const Vertex& vertex : mesh.vertices)
+        {
+            const glm::vec3 point(world * glm::vec4(vertex.position, 1.0f));
+            const int side = vertex.position.x < 0.0f ? 0 : 1;
+            footAt[side] = std::min(footAt[side], point.y);
+            topAt[side] = std::max(topAt[side], point.y);
+        }
+        for (int side = 0; side < 2; ++side)
+        {
+            EXPECT_NEAR(topAt[side] - endOf[side].y, tool.height, 1e-3f) << "end " << side;
+        }
+
+        // The foot runs straight between the two ends; the ground is above it.
+        const glm::vec3 along = end - start;
+        const glm::vec3 across =
+            glm::normalize(glm::vec3(-along.z, 0.0f, along.x)) * (tool.thickness * 0.5f);
+        for (int i = 0; i <= 200; ++i)
+        {
+            const float t = static_cast<float>(i) / 200.0f;
+            const float foot = footAt[0] + (footAt[1] - footAt[0]) * t;
+            for (const float side : {-1.0f, 0.0f, 1.0f})
+            {
+                const glm::vec3 at = start + along * t + across * side;
+                ASSERT_LE(foot, terrain.getHeight(at.x, at.z) + 1e-3f)
+                    << "a gap at " << t << " of the wall, face " << side;
+            }
+        }
+    }
+
+    Terrain terrain;
+    Scene scene{"Walls"};
+    ResourceManager resources;
+    CommandHistory history;
+};
+
+TEST_F(WallOnTerrainTest, UphillAndAcrossASlope_1798)
+{
+    shapeGround([](float x, float) { return x + 32.0f; });
+    checkWall(ground(-4.0f, 0.0f), ground(5.0f, 5.0f));
+    ASSERT_TRUE(scene.removeEntity(scene.findEntity("Wall")->getId()));
+    checkWall(ground(3.0f, -4.0f), ground(3.0f, 5.0f));
+}
+
+TEST_F(WallOnTerrainTest, AcrossAValley_1798)
+{
+    shapeGround([](float x, float) { return std::abs(x) * 0.6f + 0.5f; });
+    checkWall(ground(-3.0f, 0.0f), ground(3.0f, 1.0f));
+}
+
+// A door cut in such a wall starts at the ground line and keeps the rest.
+TEST(WallMesh, ADoorLeavesTheRiseAndTheFooting_1798)
+{
+    MeshRecipe wall;
+    wall.width = 4.0f;
+    wall.height = 3.0f;
+    wall.thickness = 0.2f;
+    wall.rise = 1.0f;
+    wall.footing = 0.5f;
+    wall.openings.push_back({1.5f, 0.0f, 1.0f, 2.0f});
+    const ProceduralMeshData mesh = generateWallMesh(wall);
+    bool hasThreshold = false;
+    float lowest = 0.0f;
+    float highest = 0.0f;
+    for (const Vertex& vertex : mesh.vertices)
+    {
+        const float aboveLine = vertex.position.y - vertex.position.x * 0.25f;
+        lowest = std::min(lowest, aboveLine);
+        highest = std::max(highest, aboveLine);
+        hasThreshold = hasThreshold || std::abs(aboveLine) < 1e-4f;
+        EXPECT_NEAR(glm::length(vertex.normal), 1.0f, 1e-4f);
+    }
+    EXPECT_NEAR(lowest, -0.5f, 1e-4f);
+    EXPECT_NEAR(highest, 3.0f, 1e-4f);
+    EXPECT_TRUE(hasThreshold);
 }
 
 // =============================================================================

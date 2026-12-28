@@ -11,7 +11,7 @@
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 #include "resource/resource_manager.h"
-#include "utils/procedural_mesh.h"
+#include "utils/wall_mesh.h"
 #include "core/logger.h"
 
 #include <algorithm>
@@ -159,10 +159,9 @@ void CutoutTool::applyOpening(Scene& scene, CommandHistory& history)
 
     // 3D_E-0967: rebuild from every opening the wall already has, plus this
     // one, so a second cut keeps the first.
-    std::vector<WallOpening> openings = wall->openings;
-    openings.push_back(opening);
-    auto newMesh = std::make_shared<Mesh>(ProceduralMeshBuilder::createWallWithOpenings(
-        wall->width, wall->height, wall->thickness, openings));
+    MeshRecipe cutWall = *wall;
+    cutWall.openings.push_back(opening);
+    auto newMesh = std::make_shared<Mesh>(buildWallMesh(cutWall));
 
     std::string typeName = (openingType == OpeningType::DOOR) ? "Door" : "Window";
 

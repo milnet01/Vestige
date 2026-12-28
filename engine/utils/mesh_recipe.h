@@ -46,6 +46,8 @@ struct MeshRecipe
     float thickness = 0;                                          // wall, floor
     float depth = 0;                                              // floor, roof
     std::vector<WallOpening> openings;                            // wall
+    float rise = 0;     // wall: how much higher the ground line is at its +X end than at its -X end
+    float footing = 0;  // wall: how far it goes down below the ground line
     RoofType roofType = RoofType::FLAT;                           // roof
     float peakHeight = 0, overhang = 0;                           // roof
     float totalHeight = 0, riseHeight = 0, treadDepth = 0;        // stairs

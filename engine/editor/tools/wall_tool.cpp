@@ -6,13 +6,14 @@
 #include "editor/tools/wall_tool.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/command_history.h"
+#include "environment/ground_query.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 #include "resource/resource_manager.h"
 #include "renderer/material.h"
 #include "renderer/debug_draw.h"
-#include "utils/procedural_mesh.h"
+#include "utils/wall_mesh.h"
 #include "core/logger.h"
 
 #include <algorithm>
@@ -22,6 +23,38 @@
 
 namespace Vestige
 {
+
+namespace
+{
+
+/// How far below the line from @a start to @a end the ground reaches anywhere
+/// under a wall of that thickness; 0 when the line lies on or in the ground.
+float footingUnderWall(const Terrain& terrain, const glm::vec3& start, const glm::vec3& end,
+                       float thickness)
+{
+    constexpr float SAMPLE_SPACING = 0.1f;  // metres
+    constexpr float LEVEL_TOLERANCE = 0.001f;
+    constexpr float MARGIN = 0.02f;  // for the ground between two samples
+
+    const glm::vec3 along = end - start;
+    const float length = std::hypot(along.x, along.z);
+    const glm::vec3 side = glm::vec3(-along.z, 0.0f, along.x) * (thickness * 0.5f / length);
+    const int steps = std::max(1, static_cast<int>(std::ceil(length / SAMPLE_SPACING)));
+    float deepest = 0.0f;
+    for (int i = 0; i <= steps; ++i)
+    {
+        const glm::vec3 line =
+            start + along * (static_cast<float>(i) / static_cast<float>(steps));
+        for (const float across : {-1.0f, 0.0f, 1.0f})
+        {
+            const glm::vec3 foot = line + side * across;
+            deepest = std::max(deepest, foot.y - groundHeightAt(&terrain, foot.x, foot.z));
+        }
+    }
+    return deepest > LEVEL_TOLERANCE ? deepest + MARGIN : 0.0f;
+}
+
+}  // namespace
 
 void WallTool::activate()
 {
@@ -37,7 +70,8 @@ void WallTool::cancel()
 }
 
 bool WallTool::processClick(const glm::vec3& hitPoint, Scene& scene,
-                            ResourceManager& resources, CommandHistory& history)
+                            ResourceManager& resources, CommandHistory& history,
+                            const Terrain* terrain)
 {
     if (m_state == State::WAITING_START)
     {
@@ -67,19 +101,25 @@ bool WallTool::processClick(const glm::vec3& hitPoint, Scene& scene,
         // start click to the end click.
         float angle = glm::degrees(std::atan2(-dz, dx));
 
-        // The mesh's base is at y = 0, so this puts the wall's foot on the
-        // clicked ground: on a slope, at the lower end, so no gap shows.
-        glm::vec3 midpoint = (m_startPoint + endPoint) * 0.5f;
-        midpoint.y = std::min(m_startPoint.y, endPoint.y);
+        // The mesh's ground line is at y = 0 in the middle of the wall.
+        const glm::vec3 midpoint = (m_startPoint + endPoint) * 0.5f;
 
         // Create the wall entity
         Entity* entity = scene.createEntity("Wall");
         entity->transform.position = midpoint;
         entity->transform.rotation.y = angle;
 
-        // Generate wall mesh and material
-        auto mesh = std::make_shared<Mesh>(
-            ProceduralMeshBuilder::createWall(wallWidth, height, thickness));
+        // The ground line runs from click to click, so the wall has its height
+        // at both ends; the footing closes the gap where the ground is lower.
+        MeshRecipe wall;
+        wall.generator = MeshRecipe::Generator::WALL;
+        wall.width = wallWidth;
+        wall.height = height;
+        wall.thickness = thickness;
+        wall.rise = endPoint.y - m_startPoint.y;
+        wall.footing = terrain
+            ? footingUnderWall(*terrain, m_startPoint, endPoint, thickness) : 0.0f;
+        auto mesh = std::make_shared<Mesh>(buildWallMesh(wall));
         auto material = resources.createMaterial(
             "__editor_mat_" + std::to_string(entity->getId()));
         material->setType(MaterialType::PBR);
@@ -113,11 +153,8 @@ void WallTool::queueDebugDraw(const glm::vec3& currentHit) const
 
     glm::vec3 color(0.0f, 1.0f, 1.0f); // Cyan preview line
 
-    // The wall stands level at the lower end's height, as processClick builds it.
-    const float footHeight = std::min(m_startPoint.y, currentHit.y);
-    const glm::vec3 footStart(m_startPoint.x, footHeight, m_startPoint.z);
-    const glm::vec3 footEnd(currentHit.x, footHeight, currentHit.z);
-    DebugDraw::line(footStart, footEnd, color);
+    // The wall's ground line runs from click to click, as processClick builds it.
+    DebugDraw::line(m_startPoint, currentHit, color);
 
     // Draw markers at the start point
     float markerSize = 0.15f;
@@ -129,11 +166,11 @@ void WallTool::queueDebugDraw(const glm::vec3& currentHit) const
                     m_startPoint + glm::vec3(0.0f, 0.0f, markerSize), color);
 
     // Draw a rectangle preview showing wall height at the current position
-    glm::vec3 topStart = footStart + glm::vec3(0.0f, height, 0.0f);
-    glm::vec3 topEnd = footEnd + glm::vec3(0.0f, height, 0.0f);
+    glm::vec3 topStart = m_startPoint + glm::vec3(0.0f, height, 0.0f);
+    glm::vec3 topEnd = currentHit + glm::vec3(0.0f, height, 0.0f);
     DebugDraw::line(topStart, topEnd, color);
-    DebugDraw::line(footStart, topStart, color);
-    DebugDraw::line(footEnd, topEnd, color);
+    DebugDraw::line(m_startPoint, topStart, color);
+    DebugDraw::line(currentHit, topEnd, color);
 }
 
 } // namespace Vestige

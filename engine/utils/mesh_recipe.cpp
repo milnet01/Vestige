@@ -102,6 +102,14 @@ bool readOffset(const json& j, const char* key, float& out)
     return readFloat(j, key, out) && out >= 0.0f && out <= kMaxLength;
 }
 
+// How a wall follows the ground. Absent, as in walls saved before 3D_E-1798
+// and on level ground, means 0.
+bool readWallGround(const json& j, float& rise, float& footing)
+{
+    return (!j.contains("rise") || (readFloat(j, "rise", rise) && std::abs(rise) <= kMaxLength))
+        && (!j.contains("footing") || readOffset(j, "footing", footing));
+}
+
 bool stepCountOk(float totalHeight, float riseHeight)
 {
     return static_cast<double>(totalHeight) / static_cast<double>(riseHeight) <= kMaxStepCount;
@@ -180,6 +188,14 @@ nlohmann::json MeshRecipe::toJson() const
                                 {"width", o.width}, {"height", o.height}});
             }
             j["openings"] = list;
+            if (rise != 0.0f)
+            {
+                j["rise"] = rise;
+            }
+            if (footing != 0.0f)
+            {
+                j["footing"] = footing;
+            }
             break;
         }
         case Generator::FLOOR:
@@ -255,7 +271,8 @@ std::optional<MeshRecipe> MeshRecipe::fromJson(const nlohmann::json& j)
     {
         case Generator::WALL:
             ok = readLength(j, "width", r.width) && readLength(j, "height", r.height)
-              && readLength(j, "thickness", r.thickness) && readOpenings(j, r.openings);
+              && readLength(j, "thickness", r.thickness) && readOpenings(j, r.openings)
+              && readWallGround(j, r.rise, r.footing);
             break;
         case Generator::FLOOR:
             ok = readLength(j, "width", r.width) && readLength(j, "depth", r.depth)
