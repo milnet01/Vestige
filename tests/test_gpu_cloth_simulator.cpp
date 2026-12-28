@@ -1352,7 +1352,9 @@ TEST_F(GpuClothSleepReadbackTest, SimulateDoesNotWaitForTheFrameBefore_1229)
 }
 
 // 3D_E-1501: the sleep check judged the speed sums as soon as the GPU had them,
-// so equal cloths, still moving a little, stopped at different places.
+// so equal cloths, still moving a little, stopped at different places. Only a
+// real graphics card shows that fault: software GL has finished each frame's
+// work when simulate() returns, so there the test passes either way.
 TEST_F(GpuClothSleepReadbackTest, ItFallsAsleepAtTheSameFrameHoweverFarBehindTheGpuIs_1501)
 {
     struct Sleep
