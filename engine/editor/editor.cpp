@@ -1366,7 +1366,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         // Both classes shipped + tested in Phase 9F-6 but were never reachable
         // from the editor; W14 closes that gap.
         m_spritePanel.draw(scene, &m_selection, &m_commandHistory, m_resourceManager);
-        m_tilemapPanel.draw(scene, &m_selection);
+        m_tilemapPanel.draw(scene, &m_selection, &m_commandHistory);
 
         // --- UI Layout panel ---
         // Inspects the running game's root UI canvas and live-edits its theme

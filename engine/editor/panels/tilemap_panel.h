@@ -13,15 +13,18 @@
 /// Auto-tiling and multi-tile brushes are Phase 18 polish.
 #pragma once
 
+#include "scene/tilemap_component.h"
+
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace Vestige
 {
 
+class CommandHistory;
 class Scene;
 class Selection;
-class TilemapComponent;
 
 class TilemapPanel
 {
@@ -32,8 +35,10 @@ public:
     bool isVisible() const { return m_visible; }
     void setVisible(bool v) { m_visible = v; }
 
-    /// @brief Draws the panel. Both arguments may be null.
-    void draw(Scene* scene, Selection* selection);
+    /// @brief Draws the panel. Every argument may be null.
+    /// @param history Each edit of the layers is an undo step in it; null
+    ///        records nothing.
+    void draw(Scene* scene, Selection* selection, CommandHistory* history = nullptr);
 
     // Test accessors — let tests drive the panel state without ImGui.
     std::size_t getActiveLayer() const { return m_activeLayer; }
@@ -57,6 +62,22 @@ public:
     static int clampLayerDimension(int cells);
 
 private:
+    /// @brief Draws the active layer's size fields and applies what they give.
+    /// @return True while one of them is in use.
+    bool drawLayerSize(TilemapComponent& tilemap, std::uint32_t entityId);
+
+    /// @brief Ends the edit of a layer's size, as one undo step.
+    void recordResize(Scene& scene, CommandHistory* history);
+
+    /// A layer as it was before the size edit in progress.
+    struct ResizeStart
+    {
+        std::uint32_t entityId = 0;
+        std::size_t layerIndex = 0;
+        TilemapLayer layer;
+    };
+
+    std::optional<ResizeStart> m_resizeStart;
     bool m_visible = false;
     std::size_t m_activeLayer = 0;
     std::uint16_t m_activeTileId = 1;

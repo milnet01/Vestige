@@ -544,6 +544,73 @@ struct LipSyncFields
     }
 };
 
+struct IKFields
+{
+    IKComponent::Mode mode = IKComponent::Mode::TWO_BONE;
+    std::string startJoint;
+    std::string midJoint;
+    std::string endJoint;
+    uint32_t targetEntityId = 0;
+    glm::vec3 targetPosition{0.0f};
+    glm::vec3 poleVector{0.0f};
+    float maxAngleDeg = 0.0f;
+    float weight = 0.0f;
+
+    static IKFields capture(const IKComponent& c)
+    {
+        return {c.mode, c.startJoint, c.midJoint, c.endJoint, c.targetEntityId,
+                c.targetPosition, c.poleVector, c.maxAngleDeg, c.weight};
+    }
+    void apply(IKComponent& c) const
+    {
+        c.mode = mode;
+        c.startJoint = startJoint;
+        c.midJoint = midJoint;
+        c.endJoint = endJoint;
+        c.targetEntityId = targetEntityId;
+        c.targetPosition = targetPosition;
+        c.poleVector = poleVector;
+        c.maxAngleDeg = maxAngleDeg;
+        c.weight = weight;
+    }
+    bool operator==(const IKFields& o) const
+    {
+        return mode == o.mode && startJoint == o.startJoint && midJoint == o.midJoint
+            && endJoint == o.endJoint && targetEntityId == o.targetEntityId
+            && targetPosition == o.targetPosition && poleVector == o.poleVector
+            && maxAngleDeg == o.maxAngleDeg && weight == o.weight;
+    }
+};
+
+struct StateMachineFields
+{
+    std::vector<AnimState> states;
+    std::vector<AnimTransition> transitions;
+
+    static StateMachineFields capture(const AnimationStateMachineComponent& c)
+    {
+        return {c.states, c.transitions};
+    }
+    void apply(AnimationStateMachineComponent& c) const
+    {
+        c.states = states;
+        c.transitions = transitions;
+        c.rebuild();
+    }
+    bool operator==(const StateMachineFields& o) const
+    {
+        const auto isSameState = [](const AnimState& a, const AnimState& b)
+        {
+            return a.name == b.name && a.clipIndex == b.clipIndex
+                && a.playbackSpeed == b.playbackSpeed && a.loop == b.loop;
+        };
+        // The section adds transitions and edits none, so their number tells.
+        return transitions.size() == o.transitions.size()
+            && std::equal(states.begin(), states.end(), o.states.begin(), o.states.end(),
+                          isSameState);
+    }
+};
+
 /// @brief Records a section's edit as one History step; nothing when the
 ///        edit changed nothing.
 template <typename Comp, typename Fields>
@@ -1778,7 +1845,24 @@ void InspectorPanel::drawCameraComponent(Entity& entity)
         bool isActive = (scene->getActiveCamera() == comp);
         if (ImGui::Checkbox("Active Camera", &isActive))
         {
-            scene->setActiveCamera(isActive ? comp : nullptr);
+            // The id of the entity whose camera is active; 0 for none.
+            const CameraComponent* active = scene->getActiveCamera();
+            const uint32_t before = active ? active->getOwner()->getId() : 0;
+            const uint32_t after = isActive ? entity.getId() : 0;
+            const auto apply = [scene](const uint32_t& id)
+            {
+                Entity* owner = scene->findEntityById(id);
+                scene->setActiveCamera(owner ? owner->getComponent<CameraComponent>() : nullptr);
+            };
+            if (m_commandHistory)
+            {
+                m_commandHistory->execute(std::make_unique<ComponentPropertyCommand<uint32_t>>(
+                    before, after, "Change active camera", apply));
+            }
+            else
+            {
+                apply(after);
+            }
         }
     }
 
@@ -3539,7 +3623,7 @@ namespace Vestige
 {
 
 // ---------------------------------------------------------------------------
-// Joint, IK and animation state machine (3D_E-1054). Edits are direct, without undo.
+// Joint, IK and animation state machine (3D_E-1054). The joint's edits are direct, without undo.
 // ---------------------------------------------------------------------------
 
 void InspectorPanel::drawJoint(Entity& entity)
@@ -3850,20 +3934,23 @@ void InspectorPanel::drawIK(Entity& entity)
     {
         return;
     }
+    static SectionUndo<IKComponent, IKFields> s_undo;
+    s_undo.begin(*ik);
+    EditTracker tr;
     int mode = static_cast<int>(ik->mode);
     static const char* kModes[] = {"Two-bone", "Look-at"};
     static_assert(static_cast<int>(IKComponent::Mode::LOOK_AT) + 1 == IM_ARRAYSIZE(kModes),
                   "kModes must list every IKComponent::Mode");
-    if (ImGui::Combo("Mode", &mode, kModes, IM_ARRAYSIZE(kModes)))
-    {
-        ik->mode = static_cast<IKComponent::Mode>(mode);
-    }
-    auto text = [](const char* label, std::string& value)
+    tr.track(ImGui::Combo("Mode", &mode, kModes, IM_ARRAYSIZE(kModes)));
+    ik->mode = static_cast<IKComponent::Mode>(mode);
+    const auto text = [&tr](const char* label, std::string& value)
     {
         char buf[128];
         std::strncpy(buf, value.c_str(), sizeof(buf) - 1);
         buf[sizeof(buf) - 1] = '\0';
-        if (ImGui::InputText(label, buf, sizeof(buf)))
+        const bool changed = ImGui::InputText(label, buf, sizeof(buf));
+        tr.track(changed);
+        if (changed)
         {
             value = buf;
         }
@@ -3873,23 +3960,29 @@ void InspectorPanel::drawIK(Entity& entity)
     {
         text("Mid joint", ik->midJoint);
         text("End joint", ik->endJoint);
-        ImGui::DragFloat3("Pole vector", &ik->poleVector.x, 0.01f);
+        tr.track(ImGui::DragFloat3("Pole vector", &ik->poleVector.x, 0.01f));
     }
     else
     {
-        ImGui::DragFloat("Max angle", &ik->maxAngleDeg, 1.0f, 1.0f, ComponentLimits::MAX_IK_ANGLE,
-                         "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        tr.track(ImGui::DragFloat("Max angle", &ik->maxAngleDeg, 1.0f, 1.0f,
+                                  ComponentLimits::MAX_IK_ANGLE, "%.3f",
+                                  ImGuiSliderFlags_AlwaysClamp));
     }
     int target = static_cast<int>(ik->targetEntityId);
-    if (ImGui::InputInt("Target entity ID (0 = fixed point, -1 = missing)", &target))
+    const bool targetChanged =
+        ImGui::InputInt("Target entity ID (0 = fixed point, -1 = missing)", &target);
+    tr.track(targetChanged);
+    if (targetChanged)
     {
         ik->targetEntityId = static_cast<uint32_t>(std::max(target, 0));
     }
     if (ik->targetEntityId == 0)
     {
-        ImGui::DragFloat3("Target position", &ik->targetPosition.x, 0.05f);
+        tr.track(ImGui::DragFloat3("Target position", &ik->targetPosition.x, 0.05f));
     }
-    ImGui::SliderFloat("Weight", &ik->weight, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    tr.track(ImGui::SliderFloat("Weight", &ik->weight, 0.0f, 1.0f, "%.3f",
+                                ImGuiSliderFlags_AlwaysClamp));
+    s_undo.end(tr, *ik, entity.getId(), m_commandHistory, m_currentScene, "Change IK property");
     ImGui::TextDisabled("Needs a SkeletonAnimator on this entity");
     ImGui::Spacing();
 }
@@ -4261,7 +4354,9 @@ void InspectorPanel::drawAnimationStateMachine(Entity& entity)
     {
         return;
     }
-    bool changed = false;
+    static SectionUndo<AnimationStateMachineComponent, StateMachineFields> s_undo;
+    s_undo.begin(*sm);
+    EditTracker tr;
     for (size_t i = 0; i < sm->states.size(); ++i)
     {
         ImGui::PushID(static_cast<int>(i));
@@ -4269,19 +4364,21 @@ void InspectorPanel::drawAnimationStateMachine(Entity& entity)
         char buf[64];
         std::strncpy(buf, s.name.c_str(), sizeof(buf) - 1);
         buf[sizeof(buf) - 1] = '\0';
-        if (ImGui::InputText("State", buf, sizeof(buf)))
+        const bool nameChanged = ImGui::InputText("State", buf, sizeof(buf));
+        tr.track(nameChanged);
+        if (nameChanged)
         {
             s.name = buf;
-            changed = true;
         }
-        changed |= ImGui::InputInt("Clip index", &s.clipIndex);
-        changed |= limited(ImGui::DragFloat("Speed", &s.playbackSpeed, 0.01f, 0.0f, 10.0f),
-                           s.playbackSpeed, 0.0f, ComponentLimits::MAX_STATE_SPEED);
-        changed |= ImGui::Checkbox("Loop", &s.loop);
+        tr.track(ImGui::InputInt("Clip index", &s.clipIndex));
+        tr.track(limited(ImGui::DragFloat("Speed", &s.playbackSpeed, 0.01f, 0.0f, 10.0f),
+                         s.playbackSpeed, 0.0f, ComponentLimits::MAX_STATE_SPEED));
+        tr.track(ImGui::Checkbox("Loop", &s.loop));
         ImGui::PopID();
     }
     ImGui::BeginDisabled(sm->states.size() >= ComponentLimits::MAX_ANIM_STATES);
     const bool addState = ImGui::Button("Add state");
+    tr.track(addState);
     ImGui::EndDisabled();
     if (addState)
     {
@@ -4297,12 +4394,13 @@ void InspectorPanel::drawAnimationStateMachine(Entity& entity)
             t.exitTime = 1.0f;  // plays each clip through, then moves on
             sm->transitions.push_back(t);
         }
-        changed = true;
     }
-    if (changed)
+    if (tr.changed)
     {
         sm->rebuild();
     }
+    s_undo.end(tr, *sm, entity.getId(), m_commandHistory, m_currentScene,
+               "Change Animation State Machine");
     ImGui::TextDisabled("%s", sm->machine().isRunning()
         ? ("Playing: " + sm->machine().getCurrentStateName()).c_str()
         : "Needs a SkeletonAnimator on this entity");

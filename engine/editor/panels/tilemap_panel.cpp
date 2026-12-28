@@ -5,7 +5,10 @@
 /// @brief TilemapPanel implementation.
 #include "editor/panels/tilemap_panel.h"
 
+#include "editor/command_history.h"
+#include "editor/commands/component_property_command.h"
 #include "editor/dialog_layout.h"
+#include "editor/panels/edit_tracker.h"
 #include "editor/selection.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
@@ -14,10 +17,50 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <memory>
 #include <string>
+#include <utility>
 
 namespace Vestige
 {
+
+namespace
+{
+
+TilemapComponent* findTilemap(Scene& scene, std::uint32_t entityId)
+{
+    Entity* entity = scene.findEntityById(entityId);
+    return entity ? entity->getComponent<TilemapComponent>() : nullptr;
+}
+
+/// Adds an empty 16 x 16 layer above the others, as one undo step.
+void addLayer(Scene& scene, std::uint32_t entityId, std::size_t layerCount,
+              CommandHistory* history)
+{
+    const auto apply = [&scene, entityId, layerCount](const bool& isAdded)
+    {
+        TilemapComponent* tilemap = findTilemap(scene, entityId);
+        if (tilemap && isAdded)
+        {
+            tilemap->addLayer("Layer", 16, 16);
+        }
+        else if (tilemap && tilemap->layers.size() > layerCount)
+        {
+            tilemap->layers.pop_back();
+        }
+    };
+    if (history)
+    {
+        history->execute(std::make_unique<ComponentPropertyCommand<bool>>(
+            false, true, "Add tilemap layer", apply));
+    }
+    else
+    {
+        apply(true);
+    }
+}
+
+} // namespace
 
 int TilemapPanel::clampLayerDimension(int cells)
 {
@@ -44,7 +87,58 @@ bool TilemapPanel::eraseCell(TilemapComponent& tilemap, int col, int row)
     return true;
 }
 
-void TilemapPanel::draw(Scene* scene, Selection* selection)
+bool TilemapPanel::drawLayerSize(TilemapComponent& tilemap, std::uint32_t entityId)
+{
+    TilemapLayer& layer = tilemap.layers[m_activeLayer];
+    int width = layer.width;
+    int height = layer.height;
+    ImGui::Separator();
+    ImGui::Text("Active: %s  (%d × %d)", layer.name.c_str(), width, height);
+    EditTracker tracker;
+    tracker.track(ImGui::InputInt("Width", &width));
+    tracker.track(ImGui::InputInt("Height", &height));
+    if (tracker.changed)
+    {
+        if (!m_resizeStart)
+        {
+            m_resizeStart = ResizeStart{entityId, m_activeLayer, layer};
+        }
+        // Always from the layer as it was: a button held too long shrinks it,
+        // and growing it again must bring the tiles back.
+        TilemapLayer resized = m_resizeStart->layer;
+        resized.resize(clampLayerDimension(width), clampLayerDimension(height));
+        layer = std::move(resized);
+    }
+    return tracker.anyActive;
+}
+
+void TilemapPanel::recordResize(Scene& scene, CommandHistory* history)
+{
+    const ResizeStart start = std::move(*m_resizeStart);
+    m_resizeStart.reset();
+    const TilemapComponent* tilemap = findTilemap(scene, start.entityId);
+    if (!history || !tilemap || start.layerIndex >= tilemap->layers.size())
+    {
+        return;
+    }
+    const TilemapLayer& now = tilemap->layers[start.layerIndex];
+    if (now.width == start.layer.width && now.height == start.layer.height)
+    {
+        return;
+    }
+    history->execute(std::make_unique<ComponentPropertyCommand<TilemapLayer>>(
+        start.layer, now, "Resize tilemap layer",
+        [&scene, entityId = start.entityId, index = start.layerIndex](const TilemapLayer& layer)
+        {
+            TilemapComponent* target = findTilemap(scene, entityId);
+            if (target && index < target->layers.size())
+            {
+                target->layers[index] = layer;
+            }
+        }));
+}
+
+void TilemapPanel::draw(Scene* scene, Selection* selection, CommandHistory* history)
 {
     if (!m_visible)
     {
@@ -56,14 +150,8 @@ void TilemapPanel::draw(Scene* scene, Selection* selection)
         return;
     }
 
-    TilemapComponent* tilemap = nullptr;
-    if (scene && selection)
-    {
-        if (auto* e = selection->getPrimaryEntity(*scene))
-        {
-            tilemap = e->getComponent<TilemapComponent>();
-        }
-    }
+    const std::uint32_t entityId = selection ? selection->getPrimaryId() : 0;
+    TilemapComponent* tilemap = scene ? findTilemap(*scene, entityId) : nullptr;
 
     if (!tilemap)
     {
@@ -87,7 +175,7 @@ void TilemapPanel::draw(Scene* scene, Selection* selection)
     }
     if (ImGui::Button("Add Layer"))
     {
-        tilemap->addLayer("Layer", 16, 16);
+        addLayer(*scene, entityId, tilemap->layers.size(), history);
     }
     if (ImGui::IsItemHovered())
     {
@@ -96,20 +184,11 @@ void TilemapPanel::draw(Scene* scene, Selection* selection)
     }
 
     // --- Active layer resize ---
-    if (m_activeLayer < tilemap->layers.size())
+    const bool isSizeHeld = m_activeLayer < tilemap->layers.size()
+                            && drawLayerSize(*tilemap, entityId);
+    if (m_resizeStart && !isSizeHeld)
     {
-        auto& layer = tilemap->layers[m_activeLayer];
-        int w = layer.width;
-        int h = layer.height;
-        ImGui::Separator();
-        ImGui::Text("Active: %s  (%d × %d)", layer.name.c_str(), w, h);
-        bool resized = false;
-        if (ImGui::InputInt("Width", &w))  { resized = true; }
-        if (ImGui::InputInt("Height", &h)) { resized = true; }
-        if (resized)
-        {
-            layer.resize(clampLayerDimension(w), clampLayerDimension(h));
-        }
+        recordResize(*scene, history);
     }
 
     // --- Tile palette ---

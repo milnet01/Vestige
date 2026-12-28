@@ -37,7 +37,7 @@ public:
     /// @brief Draws the panel. Call inside the ImGui frame.
     /// Null @p scene / @p selection are safe — the panel renders as
     /// "no scene" / "no selection" messaging.
-    /// @param history Adding a SpriteComponent is an undo step in it; null
+    /// @param history Each edit of a sprite is an undo step in it; null
     ///        records nothing.
     /// @param resources Loads the atlases and their images; null reads the
     ///        frames only.
