@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1788 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1794 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9025,6 +9025,66 @@ shipped that have no invocation path at all.
   Kind: doc-fix.
   Source: tech-survey-2026-09-02.
   Lanes: audio, docs.
+
+- 📋 [3D_E-1789] **Rooms with a baked echo are not far louder than the rest of the walk, and never clip.**
+  Measured 2026-12-28: -22 to -8 LUFS at the doorway, peak 1.18. The baked files carry about 19 dB of gain and a baked room always plays fully wet (bakeProbeIr in acoustic_bake.cpp, driveFromBakedProbes in reverb_system.cpp). A 4x3x5 m room and a 20x8x30 m hall both decay in about 13.4 s, because each room is given the whole scene's volume (trianglesAabbVolume in acoustic_baker.cpp; the design chose this).
+  Fix: normalise the energy of each file, set the wet level from the room, and estimate the volume per probe.
+  Done when: the loudness at a doorway changes by less than 2 LU, nothing clips, and the two rooms decay in the times their own size and materials give.
+  **Layman:** Walking into a room with a computed echo makes everything suddenly much louder and distorted, and a small room rings like a cathedral.
+  Kind: fix.
+  Source: user-check-by-recording-2026-12-28.
+  Priority: 2 — a baked room jumps 14 LU at the doorway and clips.
+  Lanes: audio.
+
+- 📋 [3D_E-1790] **When all sound voices are in use, a loud hit replaces a quiet one.**
+  All 32 voices fill with impacts of equal priority and a newcomer can only replace a lower one; since be36d84e the sound is dropped without a warning (findSourceToEvict and playSynth in audio_engine.cpp). By reading, player steps can be lost the same way.
+  Fix: within one priority, a clearly louder sound replaces the quietest. Also a fall lands only about 3 dB over a step: impactLoudnessGain gives a 3 m/s step 0.70 of full level, so 100 boxes landing sound about 1 LU louder than one.
+  Done when: a test fills the pool and the loudest hit plays, and a hard landing measures clearly louder than a step.
+  **Layman:** In a big collapse the loudest crash can go missing because small knocks have used up all the sound slots.
+  Kind: fix.
+  Source: user-check-by-recording-2026-12-28.
+  Priority: 2 — the hardest hit of a collapse can be silent.
+  Lanes: audio.
+
+- 📋 [3D_E-1791] **Floors at height zero sound like what they are made of, once.**
+  Engine::createPhysicsStaticBodies adds a hidden, untagged ground plane whose top is y = 0. A floor at the same height shares its contacts: steps take the default sound and boxes make two sounds in one frame.
+  Fix: leave the plane out when the scene has a floor, or ignore it where another body is at the same height.
+  Done when: a test steps and drops a box on a tagged floor at y = 0 and gets one sound of its surface.
+  **Layman:** Steps on a metal or grass floor at ground level sound like a dull thud, and falling boxes sound twice.
+  Kind: fix.
+  Source: user-check-by-recording-2026-12-28.
+  Priority: 3.
+  Lanes: audio, physics.
+
+- 📋 [3D_E-1792] **Footsteps and impacts echo in a room that has an echo.**
+  AudioEngine::playSynth never connects its voice to the reverb; ReverbSystem does so only for audio source components. The procedural audio design says these sounds go through the reverb.
+  Done when: a recorded step inside a hall zone has a tail, and one outside has none.
+  **Layman:** Your own steps make no echo, even in a big hall.
+  Kind: fix.
+  Source: user-check-by-recording-2026-12-28.
+  Priority: 3.
+  Lanes: audio.
+
+- 📋 [3D_E-1793] **Sound can be brought back with one key press after the sound server stops.**
+  On PipeWire the loss is not reported to the engine, and O works only while the engine is asking a question (AudioDeviceQuestion::answer). Also: with --play the "Sound output changed, press O" notice never shows (it does with --player).
+  Fix: O always reopens the default device; show the notice in both modes.
+  Done when: a private PipeWire server is stopped and started again and O brings the sound back.
+  **Layman:** If the sound system of the computer crashes, Vestige stays silent until it is restarted.
+  Kind: fix.
+  Source: user-check-by-recording-2026-12-28.
+  Priority: 3.
+  Lanes: audio.
+
+- 📋 [3D_E-1794] **Walking into a second room with a baked echo does not stall the picture.**
+  attachReverbIr in audio_engine.cpp took 33 to 43 ms, giving frames of 45 and 57 ms on 2026-12-28.
+  Fix: keep two reverb slots and prepare the next one before it is needed.
+  CPU / GPU placement: CPU (OpenAL Soft convolution), unchanged.
+  Done when: no frame over 16.667 ms while walking between two baked rooms on a quiet machine.
+  **Layman:** The picture hitches for a moment when you enter another room with a computed echo.
+  Kind: perf.
+  Source: user-check-by-recording-2026-12-28.
+  Priority: 2 — frames of 45 and 57 ms break the 60 FPS rule.
+  Lanes: audio.
 
 ### Full-codebase review, 2026-12-03
 
