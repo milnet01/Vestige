@@ -15,20 +15,18 @@
 ///      envelopes. This covers the *fittable* formulas — those that
 ///      carry at least one coefficient for the fitter to recover.
 ///
-///   2. **Evaluation-regression** (``evaluation_points`` present). Five
-///      builtins (``wind_deformation``, ``caustic_depth_fade``,
-///      ``water_absorption``, ``ease_in_sine``, ``fast_neg_exp``) have
-///      *zero* coefficients, so ``CurveFitter::fit`` early-returns "No
-///      coefficients to fit" and the fit path can't cover them. For
-///      these, the spec instead commits a handful of input → expected
-///      output golden points; the harness evaluates the formula's
-///      FULL-tier expression at each point and asserts the result is
-///      within tolerance of the committed value. The committed values
-///      are derived from each formula's mathematical definition, so a
-///      future edit that breaks the expression (wrong exponent, dropped
-///      term, swapped literal) is caught — it is *not* a tautological
-///      self-comparison. When ``evaluation_points`` is present it wins;
-///      the fit path (input_sweep / canonical_coefficients) is skipped.
+///   2. **Evaluation-regression** (``evaluation_points`` present). The
+///      spec commits a handful of input → expected output points; the
+///      harness evaluates the formula's FULL-tier expression at each and
+///      asserts the result is within tolerance. Any formula can use it.
+///      Coefficients take the library's defaults, and a name given in a
+///      point's ``inputs`` wins over them. A formula with no
+///      coefficients has nothing to fit, so this is its only mode. The
+///      committed values are derived from each formula's mathematical
+///      definition, not copied from the code's output, so an edit that
+///      breaks the expression is caught. When ``evaluation_points`` is
+///      present, the fit path (input_sweep / canonical_coefficients) is
+///      skipped.
 ///
 /// A fit-regression case may also name ``reference_formula`` (FW W9).
 /// The dataset is then synthesized from that formula's curve, so the
@@ -100,9 +98,9 @@ struct InputSweep
 
 /// @brief One evaluation-regression golden point.
 ///
-/// Used by zero-coefficient formulas (see mode 2 in the file header).
-/// The formula's FULL-tier expression is evaluated with ``inputs``
-/// substituted and the result asserted within ``tolerance`` (absolute)
+/// See mode 2 in the file header. The formula's FULL-tier expression is
+/// evaluated with its default coefficients and then ``inputs`` (which win)
+/// substituted, and the result asserted within ``tolerance`` (absolute)
 /// of ``expected_output``. ``expected_output`` is the formula's
 /// mathematically-correct value at ``inputs`` — committed as ground
 /// truth, not copied from the current code output.

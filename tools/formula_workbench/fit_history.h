@@ -10,8 +10,9 @@
 /// project root. Downstream mechanisms read from this file:
 ///   - §3.2 learned initial guesses — seed LM from the most recent
 ///     fit for the selected formula.
-///   - §3.3 ``--self-benchmark`` — rank library formulas by historical
-///     AIC/BIC on data with similar meta-features.
+///   - §3.3 ``--self-benchmark`` — initial guesses too, unless
+///     ``--no-history`` is given. The ranking itself uses only the
+///     fits it runs on the CSV it was given.
 ///
 /// Entries are per-formula-capped (see ``MAX_ENTRIES_PER_FORMULA``)
 /// so the file stays a fixed size rather than growing with every

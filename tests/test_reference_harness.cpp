@@ -216,6 +216,20 @@ TEST(ReferenceCaseLoad, ACaseWithoutAnExpectedBlockSetsNoErrorLimit_1300)
     EXPECT_TRUE(std::isinf(c->max_abs_error_max));
 }
 
+TEST(ReferenceCaseEval, CoefficientsTakeTheirDefaultsUnlessThePointGivesThem_1347)
+{
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    const float density = library.findByName("exponential_fog")->coefficients.at("density");
+    const auto fog = [](float d) { return std::exp(-d * 10.0f); };
+    ReferenceCase c;
+    c.formula_name = "exponential_fog";
+    c.evaluation_points.push_back({{{"distance", 10.0f}}, fog(density), 1e-4f});
+    c.evaluation_points.push_back({{{"distance", 10.0f}, {"density", 0.1f}}, fog(0.1f), 1e-4f});
+    const ReferenceResult result = executeReferenceCase(c, library);
+    EXPECT_TRUE(result.passed) << (result.failures.empty() ? "" : result.failures.front());
+}
+
 TEST(ReferenceCaseExec, UnknownFormulaFailsCleanly)
 {
     ReferenceCase c;
