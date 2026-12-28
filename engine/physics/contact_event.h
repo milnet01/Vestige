@@ -42,6 +42,7 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
+#include <Jolt/Physics/Collision/Shape/Shape.h>
 #include <Jolt/Physics/Collision/Shape/SubShapeIDPair.h>
 
 #include <algorithm>
@@ -83,12 +84,27 @@ public:
         SurfaceMaterial material = SurfaceMaterial::Default;
     };
 
+    /// @brief All that decides what a body overlaps, for takeDrained().
+    struct BodyPose
+    {
+        JPH::RVec3 position = JPH::RVec3::sZero();
+        JPH::Quat rotation = JPH::Quat::sIdentity();
+        JPH::ShapeRefC shape;  ///< Null when the body is gone.
+        bool isAwake = false;
+
+        bool isAt(const BodyPose& o) const
+        {
+            return position == o.position && rotation == o.rotation && shape == o.shape;
+        }
+    };
+
     ContactEventListener() = default;
 
     /// @brief Swaps the accumulated pending contacts out for main-thread
     ///        draining. Reuses the internal buffer across frames (no per-frame
-    ///        allocation in steady state). Must be called every frame even
-    ///        when there is no EventBus, or the queue would grow unbounded.
+    ///        allocation in steady state). Must be called after every update
+    ///        that ran a physics step, even when there is no EventBus, or the
+    ///        queue would grow unbounded.
     /// @param realGroundAt The scene's own ground at a point, as an
     ///        std::optional<Ground>. A hit on the stand-in ground there is a
     ///        hit on that ground, and is told as one. A body may meet the
@@ -97,11 +113,13 @@ public:
     ///        hit. So what meets both gives one Enter, with the greater speed,
     ///        and one Exit.
     /// @param exists Whether a JPH::BodyID is still in the world.
+    /// @param poseOf The BodyPose of a JPH::BodyID.
     /// @param areTouching Whether two JPH::BodyIDs overlap now; false when one
-    ///        is gone.
-    template <typename RealGroundAt, typename Exists, typename AreTouching>
+    ///        is gone. Costs a shape test, so it is not asked again about two
+    ///        bodies that sleep on where they were.
+    template <typename RealGroundAt, typename Exists, typename PoseOf, typename AreTouching>
     const std::vector<QueuedContact>& takeDrained(RealGroundAt&& realGroundAt, Exists&& exists,
-                                                  AreTouching&& areTouching)
+                                                  PoseOf&& poseOf, AreTouching&& areTouching)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_drained.clear();
@@ -109,7 +127,7 @@ public:
         m_told.clear();
         ++m_drains;
         // First, so an object made anew under its old id leaves before it enters.
-        endOverlaps([&](const Overlap& overlap)
+        endOverlaps([&](Overlap& overlap)
                     { return exists(overlap.body1) && exists(overlap.body2); });
         for (QueuedContact& contact : m_drained)
         {
@@ -136,8 +154,23 @@ public:
         }
         // Jolt drops the contacts of a body that falls asleep, so what has none
         // may still be inside.
-        endOverlaps([&](const Overlap& overlap)
-                    { return overlap.contacts > 0 || areTouching(overlap.body1, overlap.body2); });
+        endOverlaps([&](Overlap& overlap)
+        {
+            if (overlap.contacts > 0)
+            {
+                return true;
+            }
+            BodyPose pose1 = poseOf(overlap.body1);
+            BodyPose pose2 = poseOf(overlap.body2);
+            if (!pose1.isAwake && !pose2.isAwake
+                && pose1.isAt(overlap.tested1) && pose2.isAt(overlap.tested2))
+            {
+                return true;
+            }
+            overlap.tested1 = std::move(pose1);
+            overlap.tested2 = std::move(pose2);
+            return areTouching(overlap.body1, overlap.body2);
+        });
         return m_told;
     }
 
@@ -246,6 +279,8 @@ private:
         JPH::BodyID body1;
         JPH::BodyID body2;
         int contacts = 0;  ///< Between parts of them. 0 while they sleep.
+        BodyPose tested1;  ///< Where they were when last found to touch without
+        BodyPose tested2;  ///< a contact.
     };
 
     /// @brief Two objects that overlap, told by one Enter; an Exit is owed.
@@ -293,7 +328,7 @@ private:
         if (overlap == overlaps.end())
         {
             overlap = overlaps.insert(
-                overlap, Overlap{contact.pair.GetBody1ID(), contact.pair.GetBody2ID(), 0});
+                overlap, Overlap{contact.pair.GetBody1ID(), contact.pair.GetBody2ID(), 0, {}, {}});
         }
         ++overlap->contacts;
         return isNew;
@@ -321,10 +356,12 @@ private:
     {
         for (auto entry = m_triggers.begin(); entry != m_triggers.end();)
         {
+            // By hand: @a lasts writes to the overlap, which std::remove_if forbids.
             std::vector<Overlap>& overlaps = entry->second.overlaps;
-            overlaps.erase(std::remove_if(overlaps.begin(), overlaps.end(),
-                                          [&lasts](const Overlap& o) { return !lasts(o); }),
-                           overlaps.end());
+            for (auto overlap = overlaps.begin(); overlap != overlaps.end();)
+            {
+                overlap = lasts(*overlap) ? overlap + 1 : overlaps.erase(overlap);
+            }
             if (!overlaps.empty())
             {
                 ++entry;

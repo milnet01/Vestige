@@ -8,13 +8,16 @@
 #include "core/logger.h"
 
 #include <Jolt/Core/Factory.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <limits>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -664,8 +667,10 @@ TEST(PhysicsWorld, TooManyContactsAreLoggedOncePerKind_1498)
     EXPECT_LE(countLogged(LogLevel::Error, "contacts solved (maxContactConstraints)"), 1u);
     EXPECT_LE(countLogged(LogLevel::Error, "contacts kept (maxContactConstraints)"), 1u);
 
-    // Room for the pairs, but not for where they touch.
+    // Room for the pairs, but not for where they touch. Both come out of one
+    // store, which threads would empty in any order, so one thread.
     PhysicsWorldConfig fewKept;
+    fewKept.threadCount = 0;
     fewKept.maxBodyPairs = 8;
     fewKept.maxContactConstraints = 4;
     logsOf(fewKept);
@@ -795,5 +800,67 @@ TEST(PhysicsWorld, APushWaitsWhileTheGameIsPaused_1499)
     pushed.world.setSuspended(false);
     EXPECT_EQ(pushed.speed(), 0.0f);
     pushed.world.update(step);
+    pushed.world.update(step);
     EXPECT_NEAR(pushed.speed(), 1.5f, 0.02f);
+}
+
+// 3D_E-1499: a step got the push of every frame since the step before, so a
+// steady one came in bursts, and a joint that holds it broke.
+TEST(PhysicsWorld, ASteadyPushIsAsStrongOnEveryStep_1499)
+{
+    constexpr float PUSH = 600.0f;
+    for (const int framesPerSecond : {30, 60, 70, 144})
+    {
+        SCOPED_TRACE(framesPerSecond);
+        PushedBall pushed;
+        constexpr float MASS = 100.0f;
+        const JPH::BodyID crate = pushed.world.createDynamicBody(
+            new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f)), glm::vec3(0.0f, 10.0f, 0.0f),
+            glm::quat(1.0f, 0.0f, 0.0f, 0.0f), MASS);
+        const JPH::BodyID held = pushed.world.createDynamicBody(
+            new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f)), glm::vec3(0.0f, 20.0f, 0.0f),
+            glm::quat(1.0f, 0.0f, 0.0f, 0.0f), MASS);
+        const ConstraintHandle joint = pushed.world.addFixedConstraint(JPH::BodyID(), held);
+        pushed.world.getConstraint(joint)->setBreakForce(1000.0f);
+        {
+            const JPH::BodyLockWrite lock(pushed.world.getSystem()->GetBodyLockInterface(), crate);
+            ASSERT_TRUE(lock.Succeeded());
+            lock.GetBody().GetMotionProperties()->SetLinearDamping(0.0f);
+        }
+
+        // The push starts late in a step, which gets that much of it.
+        pushed.world.update(0.9f * pushed.world.getFixedTimestep());
+        std::vector<float> newtons;
+        float speed = 0.0f;
+        for (int i = 0; i < framesPerSecond; ++i)
+        {
+            pushed.world.applyForce(crate, glm::vec3(PUSH, 0.0f, 0.0f));
+            pushed.world.applyForce(held, glm::vec3(PUSH, 0.0f, 0.0f));
+            pushed.world.update(1.0f / static_cast<float>(framesPerSecond), [&](float step)
+            {
+                const float now = pushed.world.getBodyInterface().GetLinearVelocity(crate).GetX();
+                newtons.push_back((now - speed) * MASS / step);
+                speed = now;
+                pushed.world.checkBreakableConstraints(step);
+            });
+        }
+        ASSERT_GT(newtons.size(), 50u);
+        EXPECT_NEAR(newtons.front(), 0.1f * PUSH, 1.0f);
+        EXPECT_NEAR(*std::min_element(newtons.begin() + 1, newtons.end()), PUSH, 1.0f);
+        EXPECT_NEAR(*std::max_element(newtons.begin() + 1, newtons.end()), PUSH, 1.0f);
+        EXPECT_TRUE(pushed.world.getConstraint(joint)->isEnabled()) << "the joint broke";
+    }
+}
+
+// 3D_E-1499: the world lives through four steps of a very long frame, and so
+// does a push.
+TEST(PhysicsWorld, APushOfAVeryLongFrameLastsAsLongAsTheWorldRuns_1499)
+{
+    PushedBall pushed;
+    const float step = pushed.world.getFixedTimestep();
+    pushed.world.applyForce(pushed.ball, glm::vec3(600.0f, 0.0f, 0.0f));
+    pushed.world.update(1.0f);
+    pushed.world.update(step);
+    pushed.world.update(step);
+    EXPECT_NEAR(pushed.speed(), 600.0f * 4.0f * step, 0.4f);
 }

@@ -19,6 +19,7 @@
 #include <Jolt/Physics/Body/BodyLockMulti.h>
 #include <Jolt/Physics/Body/Body.h>
 
+#include <array>
 #include <functional>
 
 #include <glm/glm.hpp>
@@ -226,12 +227,13 @@ public:
 
     /// @brief Pushes a dynamic body with @p force (newtons) for one frame, the
     ///        one the next update() is for: call it every frame for a steady
-    ///        push, which is then as strong at any frame rate. For a single
-    ///        kick use applyImpulse(), which does not depend on the length of
-    ///        a frame. Forces add up, and those of frames that run no step wait
-    ///        for the next that does, also while the world is suspended. Edit
-    ///        mode and destroyBody() drop them. A force asked for in a paused
-    ///        world does nothing, as no time passes there.
+    ///        push, which is then as strong on every step at any frame rate.
+    ///        For a single kick use applyImpulse(), which does not depend on
+    ///        the length of a frame. Forces add up, and the part of a frame
+    ///        that no step covers yet waits for the step that does, also while
+    ///        the world is suspended. Edit mode and destroyBody() drop them. A
+    ///        force asked for in a paused world does nothing, as no time passes
+    ///        there.
     void applyForce(JPH::BodyID bodyId, const glm::vec3& force);
 
     /// @brief Applies an impulse to a dynamic body.
@@ -447,20 +449,34 @@ private:
     /// @brief True when a body stands at this pose, but for float round-off.
     bool isBodyAt(JPH::BodyID bodyId, const glm::vec3& position, const glm::quat& rotation) const;
 
-    /// A push on one body, by a force or over a time.
-    struct BodyPush
+    /// The most steps one update() runs; a longer frame loses the rest.
+    static constexpr int MAX_STEPS = 4;
+
+    /// The force applyForce() asked for since the last update().
+    struct FrameForce
     {
         JPH::BodyID body;
-        glm::vec3 amount = glm::vec3(0.0f);
+        glm::vec3 newtons = glm::vec3(0.0f);
     };
-    /// Pushes by body index and sequence number (a map, so they apply in a
-    /// fixed order).
-    using BodyPushes = std::map<uint32_t, BodyPush>;
-    BodyPushes m_frameForces;  ///< applyForce() since the last update(), newtons.
-    BodyPushes m_heldPushes;   ///< Force times frame time no step applied yet, newton seconds.
+    /// What each of the next steps pushes a body with, in newton seconds. The
+    /// last holds the part of a frame after its last step.
+    struct StepPushes
+    {
+        JPH::BodyID body;
+        std::array<glm::vec3, MAX_STEPS + 1> steps{};
+    };
+    /// Both by body index and sequence number (maps, so they apply in a fixed
+    /// order).
+    std::map<uint32_t, FrameForce> m_frameForces;
+    std::map<uint32_t, StepPushes> m_stepPushes;
 
-    /// @brief Turns this frame's forces into pushes over @p frameTime seconds.
-    void holdFrameForces(float frameTime);
+    /// @brief Shares this frame's forces out to the steps it reaches over.
+    /// @param from,to The frame's start and end in seconds, from the start of
+    ///        the next step to run.
+    void shareOutFrameForces(float from, float to);
+
+    /// @brief Moves the pushes up by @p steps that have run.
+    void forgetAppliedPushes(int steps);
 
     /// JPH::EPhysicsUpdateError kinds already logged, as its bits.
     uint32_t m_loggedUpdateErrors = 0;

@@ -15,9 +15,11 @@
 
 #include <gtest/gtest.h>
 
+#include <Jolt/Physics/Body/BodyLockMulti.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -299,6 +301,107 @@ TEST(ContactEvent, AnObjectOfManyBodiesVisitsASensorOnce_1546)
     EXPECT_TRUE(events[0].isEnter);
     EXPECT_FALSE(events[1].isEnter);
     EXPECT_EQ(std::max(events[1].entityA, events[1].entityB), 2u);
+    world.shutdown();
+}
+
+// 3D_E-1546: a shape test per sleeper per frame made a full zone expensive.
+TEST(ContactEvent, ASleeperInASensorIsTestedAgainOnlyWhenSomethingChanged_1546)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    const JPH::Ref<JPH::BoxShape> shape = new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f));
+    JPH::BodyCreationSettings zone(shape, JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+                                   JPH::EMotionType::Static, ObjectLayers::STATIC);
+    zone.mIsSensor = true;
+    const JPH::BodyID zoneId = world.createBody(zone);
+    const JPH::BodyID boxId = world.createDynamicBody(shape, glm::vec3(0.0f));
+
+    // What Jolt tells of a box that enters and then falls asleep.
+    ContactEventListener listener;
+    {
+        const JPH::BodyID ids[] = {zoneId, boxId};
+        const JPH::BodyLockMultiRead lock(world.getSystem()->GetBodyLockInterface(), ids, 2);
+        JPH::ContactManifold manifold;
+        manifold.mBaseOffset = JPH::RVec3::sZero();
+        manifold.mWorldSpaceNormal = JPH::Vec3::sAxisY();
+        manifold.mRelativeContactPointsOn1.push_back(JPH::Vec3::sZero());
+        manifold.mRelativeContactPointsOn2.push_back(JPH::Vec3::sZero());
+        JPH::ContactSettings settings;
+        listener.OnContactAdded(*lock.GetBody(0), *lock.GetBody(1), manifold, settings);
+        listener.OnContactRemoved(JPH::SubShapeIDPair(zoneId, manifold.mSubShapeID1,
+                                                      boxId, manifold.mSubShapeID2));
+    }
+
+    ContactEventListener::BodyPose box;
+    box.shape = shape;
+    bool isTouching = true;
+    int tests = 0;
+    // Returns the shape tests of a drain.
+    const auto drain = [&]
+    {
+        tests = 0;
+        return listener.takeDrained(
+            [](const glm::vec3&) { return std::optional<ContactEventListener::Ground>(); },
+            [](JPH::BodyID) { return true; },
+            [&](JPH::BodyID id)
+            {
+                ContactEventListener::BodyPose still;
+                still.shape = shape;
+                return id == boxId ? box : still;
+            },
+            [&](JPH::BodyID, JPH::BodyID) { ++tests; return isTouching; }).size();
+    };
+    EXPECT_EQ(drain(), 1u) << "the Enter";
+    EXPECT_EQ(tests, 1) << "just asleep";
+    EXPECT_EQ(drain(), 0u);
+    EXPECT_EQ(tests, 0) << "asleep where it was";
+
+    box.position = JPH::RVec3(0.1f, 0.0f, 0.0f);
+    drain();
+    EXPECT_EQ(tests, 1) << "moved";
+    box.rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisY(), 0.5f);
+    drain();
+    EXPECT_EQ(tests, 1) << "turned";
+    box.shape = new JPH::BoxShape(JPH::Vec3(0.2f, 0.2f, 0.2f));
+    drain();
+    EXPECT_EQ(tests, 1) << "another shape";
+    box.isAwake = true;
+    drain();
+    EXPECT_EQ(tests, 1) << "awake";
+    box.isAwake = false;
+    EXPECT_EQ(drain(), 0u);
+    EXPECT_EQ(tests, 0) << "asleep again";
+
+    box.position = JPH::RVec3(5.0f, 0.0f, 0.0f);
+    isTouching = false;
+    EXPECT_EQ(drain(), 1u) << "the Exit";
+    world.shutdown();
+}
+
+// 3D_E-1546: nothing moves in a frame without a step, so it asks about no
+// overlaps, and what ended one is told with the next step.
+TEST(ContactEvent, AFrameWithoutAStepLooksAtNoSensors_1546)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    EventBus bus;
+    world.setEventBus(bus);
+    int events = 0;
+    bus.subscribe<CollisionEvent>([&events](const CollisionEvent&) { ++events; });
+    const JPH::Ref<JPH::BoxShape> shape = new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f));
+    JPH::BodyCreationSettings zone(shape, JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+                                   JPH::EMotionType::Static, ObjectLayers::STATIC);
+    zone.mIsSensor = true;
+    world.createBody(zone);
+    const JPH::BodyID box = world.createDynamicBody(shape, glm::vec3(0.0f));
+    step(world, 2);
+    ASSERT_EQ(events, 1);
+
+    world.destroyBody(box);
+    world.update(0.25f / 60.0f);
+    EXPECT_EQ(events, 1);
+    step(world, 1);
+    EXPECT_EQ(events, 2);
     world.shutdown();
 }
 
