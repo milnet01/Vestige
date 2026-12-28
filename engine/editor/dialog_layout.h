@@ -54,15 +54,21 @@ inline void selectFromStart()
     }
 }
 
+/// @brief True in the frame Escape asks to close the box being drawn. While a
+///        field takes text, Escape only ends the typing.
+inline bool isBoxEscaped()
+{
+    return ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)
+        && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantTextInput;
+}
+
 /// @brief A box's button that changes nothing: Cancel, or its like. It is
 ///        selected from the start, and Escape presses it too.
 inline bool cancelButton(const char* label, float minWidth = 0.0f)
 {
     const bool isPressed = fittedButton(label, minWidth);
     selectFromStart();
-    return isPressed
-        || (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)
-            && ImGui::IsKeyPressed(ImGuiKey_Escape, false));
+    return isPressed || isBoxEscaped();
 }
 
 /// @brief For a box that sizes itself to its contents: puts the next item,

@@ -288,7 +288,8 @@ Settings schema 5 → 6: `migrate_v5_to_v6` inserts `"updates": {"mode": "ask",
 
 - `Ask`: on the first editor launch after the first-run wizard closes, a small
   modal asks *Check for updates automatically when the editor starts?* with
-  *Yes* / *No*; the answer is saved as `On` / `Off`.
+  *Yes* / *No*; the answer is saved as `On` / `Off`. Escape closes it without
+  an answer, so the next launch asks again.
 - `On`: one check per editor launch, on a worker, a few seconds after the first
   frame. An offer opens the update dialog once no other modal is open.
 - `Off`: no automatic check.

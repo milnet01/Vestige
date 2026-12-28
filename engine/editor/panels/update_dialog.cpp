@@ -301,9 +301,15 @@ void UpdateDialog::drawAsk()
             answer(UpdateCheckMode::On);
         }
         sameLineInBox(fittedButtonWidth("No"));
-        if (cancelButton("No"))
+        if (fittedButton("No"))
         {
             answer(UpdateCheckMode::Off);
+        }
+        selectFromStart();
+        if (isBoxEscaped())
+        {
+            m_stage = Stage::Idle;  // no answer, so the next start asks again
+            ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
     }

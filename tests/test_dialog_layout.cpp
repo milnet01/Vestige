@@ -31,6 +31,7 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <utility>
 
 using namespace Vestige;
 using Vestige::Test::DialogDriver;
@@ -91,6 +92,79 @@ TEST(ImportDialogProblems, TheBoxSaysWhyNothingWasImported_1800)
 
     std::error_code ec;
     fs::remove_all(root, ec);
+}
+
+namespace
+{
+
+void pressKey(DialogDriver& driver, ImGuiKey key)
+{
+    ImGui::GetIO().AddKeyEvent(key, true);
+    driver.frames(2);
+    ImGui::GetIO().AddKeyEvent(key, false);
+    driver.frames(2);
+}
+
+}  // namespace
+
+// The first Escape gives up the typed number, as in any field; only the next
+// one closes the box.
+TEST(DialogKeys, EscapeWhileTypingKeepsTheBoxOpen_1795)
+{
+    ImportDialog dialog;
+    dialog.chooseFile("crate.glb");
+    Selection selection;
+    DialogDriver driver(1.0f, [&]() { dialog.draw(nullptr, nullptr, selection, nullptr); });
+    driver.frames(4);
+    const ImGuiWindow* box = ImGui::GetTopMostPopupModal();
+    ASSERT_NE(box, nullptr);
+
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    context.NavNextActivateId = ImGui::FindWindowByName(box->Name)->GetID("Import Scale");
+    context.NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+    driver.frames(3);
+    ASSERT_TRUE(ImGui::GetIO().WantTextInput) << "the field takes no text";
+    ImGui::GetIO().AddInputCharactersUTF8("5");
+    driver.frames(2);
+
+    pressKey(driver, ImGuiKey_Escape);
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), box) << "the box closed with the field";
+    EXPECT_FALSE(ImGui::GetIO().WantTextInput);
+    pressKey(driver, ImGuiKey_Escape);
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr);
+}
+
+// Escape is no answer: the next start asks again. Enter gives the marked one.
+TEST(DialogKeys, EscapeLeavesTheUpdateQuestionUnanswered_1795)
+{
+    UpdateSettings saved;
+    int saves = 0;
+    UpdateDialog::Hooks hooks;
+    hooks.loadPreferences = [&]() { return saved; };
+    hooks.savePreferences = [&](const UpdateSettings& updates)
+    {
+        saved = updates;
+        ++saves;
+    };
+    UpdateDialog dialog;
+    dialog.initialize(std::move(hooks), Update::Version{}, Update::InstallKind::None);
+    DialogDriver driver(1.0f, [&]() { dialog.draw(); });
+
+    dialog.askAboutAutomaticChecks();
+    driver.frames(4);
+    ASSERT_NE(ImGui::GetTopMostPopupModal(), nullptr);
+    pressKey(driver, ImGuiKey_Escape);
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr);
+    EXPECT_FALSE(dialog.isBusy());
+    EXPECT_EQ(saves, 0) << "Escape recorded an answer";
+    EXPECT_EQ(saved.mode, UpdateCheckMode::Ask);
+
+    dialog.askAboutAutomaticChecks();
+    driver.frames(4);
+    pressKey(driver, ImGuiKey_Enter);
+    EXPECT_FALSE(dialog.isBusy());
+    EXPECT_EQ(saves, 1);
+    EXPECT_EQ(saved.mode, UpdateCheckMode::Off);
 }
 
 TEST_P(DialogLayout, Settings_1795)
