@@ -30,6 +30,108 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-28 Changed — steps, room echo and headphones
+
+- **Fixed**: rooms with a baked echo are no longer much too loud, and each rings
+  for as long as its own size and materials make it. Bake them again to get the
+  right length; an old bake plays at a normal level (3D_E-1789).
+- **Fixed**: walking into another room with a baked echo no longer makes the
+  picture hitch. A room whose echo takes long to load plays a standard one until
+  it is ready (3D_E-1789, 3D_E-1794).
+- **Fixed**: footsteps and knocks echo in rooms that have an echo, and no longer
+  end with a click or carry a rumble (3D_E-1790, 3D_E-1792).
+- **Fixed**: in a collapse the loudest hit is heard, your own footsteps are
+  never lost, and a hard landing is clearly louder than a step. Strikes no
+  longer cut off speech, music or loops (3D_E-1790).
+- **Fixed**: a step or a dropped box on a floor near height 0 makes one sound,
+  that of the floor, and hits it with its full force (3D_E-1791).
+- **Fixed**: O brings the sound back after the computer's sound system
+  restarted, and says what it did. Its notice also shows in the menus
+  (3D_E-1793).
+- **Fixed**: every download includes the licence of the OpenAL Soft sound
+  library (3D_E-1794).
+- Workaround: OpenAL Soft is built with one changed file, so that it prepares a
+  room's echo four to five times faster. `external/openal_fast_ir.cmake` makes
+  the change and stops the build when a new version no longer fits it
+  (3D_E-1794).
+
+### 2026-12-28 Changed — menus, captions and 2D games
+
+- **Added**: the menus work by keyboard alone. Tab skips buttons that cannot be
+  used, and an open list takes the arrow keys, Enter and Escape. Long lists
+  scroll; the last three languages could not be reached before (3D_E-1804).
+- **Fixed**: "PAUSED", the frame rate, and prompts and labels in the world stand
+  on a dark plate, so they can be read over a bright picture (3D_E-1804).
+- **Fixed**: captions wait while a menu is open instead of covering its buttons
+  (3D_E-1803).
+- **Fixed**: in 2D games a short jump is as high on a slow computer as on a fast
+  one. New side-scroller scenes have a wall at each end; scenes you saved from
+  that template have none (3D_E-1805).
+- **Changed**: the ground, terrain, plain meshes and fixed objects all grip the
+  same, so things slide less. Fixed objects no longer make things bounce unless
+  you set it. Saved scenes keep their own values (3D_E-1806).
+
+### 2026-12-28 Fixed — the editor's gizmo, walls, keys and discarded work
+
+- **Added**: work you gave up with Don't Save can be opened again with *File →
+  Open Last Discarded Work*, until you save it there or discard other work. If
+  it cannot be kept, for example on a full disk, the editor asks before it goes
+  on (3D_E-1795).
+- **Fixed**: moving, turning or scaling with the gizmo ends exactly where you
+  let go, also outside the viewport or when the window loses the focus
+  (3D_E-1796, 3D_E-1799).
+- **Changed**: walls on slopes and in dips have their full height at both ends
+  and no gap underneath (3D_E-1798).
+- **Fixed**: Ctrl+Q quits from Play mode too, and still asks about unsaved work.
+  Escape first turns off the tool in your hand, and ends typing before it closes
+  a box (3D_E-1797, 3D_E-1795).
+- **Fixed**: the Import box says why a model cannot be imported, and stays open
+  (3D_E-1800).
+- **Changed**: a number you type in the editor is applied when you press Enter
+  or leave the field, not at every key (3D_E-1242).
+
+### 2026-12-28 Fixed — opening and saving files
+
+- **Fixed, lost work**: a scene or prefab with a wrong value keeps the rest of
+  its object. The value gets a default, a warning names it, and the editor says
+  how many were replaced (3D_E-1089).
+- **Fixed**: two copies of Vestige that save the same file no longer spoil each
+  other's save, saving never deletes your own `.tmp` files, and files with very
+  long names can be saved. On Windows a save waits briefly for a file that
+  another program holds (3D_E-1291).
+- **Fixed**: an OBJ model with faces that name a missing point loads without
+  those faces, instead of stretching them to the middle (3D_E-1291).
+- **Fixed**: a material preset folder that cannot be read no longer ends the
+  program (3D_E-1141).
+- **Fixed**: slider joint limits above 180 survive saving, and numbers in the
+  inspector stop at what a scene file can hold (3D_E-1089).
+
+### 2026-12-28 Fixed — profiler, pictures and updates
+
+- **Fixed**: `--visual-test`, `--stills` and `--demo-capture` end with exit code
+  1 when a picture could not be saved, and a screenshot the disk had no room for
+  is not reported as saved (3D_E-1284, 3D_E-1335).
+- **Fixed**: graphics memory figures describe the card Vestige draws on, also
+  with two cards or an Intel card on Linux (3D_E-1154, 3D_E-1284).
+- **Fixed**: `--profile-log` goes on after a failed write and says at the end how
+  many rows are missing (3D_E-1284).
+- **Fixed**: a power cut during an AppImage update cannot leave a broken file,
+  and an update uses less memory while it downloads (3D_E-1298, 3D_E-1346).
+
+### 2026-12-28 Changed — Formula Workbench 1.20.0 and libraries
+
+- **Fixed, lost work**: the Workbench asks before Quit, or closing its window,
+  loses work. A preset keeps the data you loaded (3D_E-1134, 3D_E-1299).
+- **Fixed**: the window stays live while a file dialog is open, and Fit does far
+  less work (3D_E-1198, 3D_E-1299).
+- **Added**: `--run-reference-cases` checks that no formula has drifted. Its own
+  changelog, `tools/formula_workbench/CHANGELOG.md`, lists the rest
+  (3D_E-1132, 3D_E-1133, 3D_E-1215, 3D_E-1300, 3D_E-1301).
+- **Changed**: Jolt Physics is 5.7.0, Dear ImGui 1.93.1, ImPlot 1.1, tinygltf
+  3.0.0, dr_wav 0.14.6 and dr_flac 0.13.4. The editor's arrows are slimmer, and
+  damaged sound files are checked more strictly (3D_E-1240, 3D_E-1241,
+  3D_E-1242, 3D_E-1243, 3D_E-1244).
+
 ## [0.1.78] - 2026-12-28
 
 **Theme:** Fewer ways to lose work, menus that fit any window, and rooms with their echo
