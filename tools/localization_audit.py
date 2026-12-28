@@ -61,6 +61,8 @@ _EXEMPT = "// i18n-exempt"
 # --- Check 2: tr("...") literal keys -----------------------------------------
 _TR_KEY = re.compile(r"""\btr\s*\(\s*"([^"]*)"\s*\)""")
 _TR_CALL = re.compile(r"\btr\s*\(")
+# A string literal or a parenthesis, for finding where a tr( call ends.
+_LITERAL_OR_PAREN = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|[()]')
 
 # 3D_E-0024 — any literal shaped like a string-table key, wherever it sits (a
 # menu table, a trf call), must exist in the reference too. tr("...") alone
@@ -76,21 +78,44 @@ def load_keys(path: Path) -> set[str]:
     return set(data.keys())
 
 
-def scan_sources(roots: list[Path]) -> tuple[list[str], list[tuple[str, str]]]:
-    """Return (hardcoded_violations, tr_key_uses).
+def blank_tr_calls(line: str) -> str:
+    """The line with each tr(...) call replaced by a placeholder, so check 1
+    sees only what stands outside them. A call left open runs to the line's end."""
+    pieces = []
+    done = 0
+    for call in _TR_CALL.finditer(line):
+        if call.start() < done:
+            continue
+        depth = 1
+        end = len(line)
+        for token in _LITERAL_OR_PAREN.finditer(line, call.end()):
+            depth += {"(": 1, ")": -1}.get(token.group(), 0)
+            if depth == 0:
+                end = token.end()
+                break
+        pieces.append(line[done:call.start()] + "_")
+        done = end
+    return "".join(pieces) + line[done:]
+
+
+def scan_sources(roots: list[Path]) -> tuple[list[str], list[tuple[str, str]], list[str]]:
+    """Return (hardcoded_violations, tr_key_uses, unreadable).
 
     hardcoded_violations: human-readable "file:line: text" strings.
     tr_key_uses: (key, "file:line") pairs for every literal tr() key.
+    unreadable: files that could not be read, so neither check ran on them.
     """
     hardcoded: list[str] = []
     tr_uses: list[tuple[str, str]] = []
+    unreadable: list[str] = []
     for root in roots:
         for path in sorted(root.rglob("*")):
             if path.suffix not in (".cpp", ".h", ".hpp", ".cc", ".cxx"):
                 continue
             try:
                 lines = path.read_text(encoding="utf-8").splitlines()
-            except (UnicodeDecodeError, OSError):
+            except (UnicodeDecodeError, OSError) as e:
+                unreadable.append(f"{path}: {e}")
                 continue
             for n, line in enumerate(lines, start=1):
                 loc = f"{path}:{n}"
@@ -103,15 +128,14 @@ def scan_sources(roots: list[Path]) -> tuple[list[str], list[tuple[str, str]]]:
                 for m in _KEY_LITERAL.finditer(line):
                     if not any(a <= m.start() < b for a, b in tr_spans):
                         tr_uses.append((m.group(1), loc))
-                # Only a whole-word tr( excuses a line: c_str( and str( end
+                if _EXEMPT in line or _EMPTY_LITERAL.search(line):
+                    continue
+                # Only a whole-word tr( call is excused: c_str( and str( end
                 # in the same four characters.
-                if _EXEMPT in line or _TR_CALL.search(line):
-                    continue
-                if _EMPTY_LITERAL.search(line):
-                    continue
-                if any(p.search(line) for p in _SINK_PATTERNS):
+                outside = blank_tr_calls(line)
+                if any(p.search(outside) for p in _SINK_PATTERNS):
                     hardcoded.append(f"{loc}: {line.strip()}")
-    return hardcoded, tr_uses
+    return hardcoded, tr_uses, unreadable
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -149,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     ref_keys = load_keys(reference)
 
-    hardcoded, tr_uses = scan_sources(roots)
+    hardcoded, tr_uses, unreadable = scan_sources(roots)
     missing_tr = sorted({k for k, _ in tr_uses if k not in ref_keys})
     missing_locs: dict[str, str] = {}
     for k, loc in tr_uses:
@@ -157,6 +181,13 @@ def main(argv: list[str] | None = None) -> int:
             missing_locs.setdefault(k, loc)  # keep the first use, not the last
 
     failed = False
+
+    if unreadable:
+        failed = True
+        label = "ERROR" if args.strict else "warning"
+        print(f"[{label}] {len(unreadable)} unreadable source file(s), not checked:")
+        for v in unreadable:
+            print(f"  {v}")
 
     # Check 1.
     if hardcoded:
@@ -186,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[report] {sec.name}: {len(miss)} untranslated key(s) "
                   f"(English fallback applies): {', '.join(miss)}")
 
-    if not hardcoded and not missing_tr:
+    if not failed:
         print(f"localization_audit: clean — {len(ref_keys)} reference keys, "
               f"{len(tr_uses)} tr() call site(s).")
 

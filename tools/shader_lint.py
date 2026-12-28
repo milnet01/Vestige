@@ -10,7 +10,8 @@ on CI's software renderer (Mesa llvmpipe, GLSL 4.50 max). That gap is invisible
 locally, so this static line-scan catches it before it ships. (It is exactly
 the regression that broke run 28092225316: scene.vert.glsl at `#version 460`.)
 
-STRICT by default. Fails the build (exit 1) on:
+STRICT by default. Fails the build (exit 1) on a shader that cannot be read,
+one with no `#version` line, and:
 
   1. A `#version` directive that is not `450 core`. The engine's single GL 4.5
      target means every shader is `#version 450 core`. A shader that genuinely
@@ -41,6 +42,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -73,8 +75,13 @@ def scan_shaders(roots: list[Path]) -> tuple[list[str], int]:
                 continue
             try:
                 lines = path.read_text(encoding="utf-8").splitlines()
-            except (UnicodeDecodeError, OSError):
+            except (UnicodeDecodeError, OSError) as e:
+                violations.append(f"{path}: cannot be read, so not checked: {e}")
                 continue
+            if not any(_VERSION.match(line) for line in lines):
+                violations.append(
+                    f"{path}: no #version line; expected `#version "
+                    f"{_ALLOWED_VERSION}`.")
             for n, line in enumerate(lines, start=1):
                 if _EXEMPT in line:
                     continue
@@ -177,6 +184,10 @@ def main(argv: list[str] | None = None) -> int:
         if not root.is_dir():
             print(f"shader_lint: root not found: {root}", file=sys.stderr)
             return 2
+
+    if args.glslang and shutil.which(args.glslang) is None:
+        print(f"shader_lint: glslangValidator not found: {args.glslang}", file=sys.stderr)
+        return 2
 
     violations, count = scan_shaders(roots)
     compiled = 0

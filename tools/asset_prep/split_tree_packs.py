@@ -15,9 +15,8 @@ recentred so the trunk base sits at the origin, into Models/Nature/Trees/gamerea
 into the engine's git-ignored assets/models/nature_local/gameready/.
 
 VRAM discipline (design §6.2/§9 — the engine uploads textures UNCOMPRESSED with mips, so pixel
-resolution sets VRAM, and there is no BC/KTX2 path): before exporting, the per-species image datablocks
-are downscaled ONCE in-Blender — mesh maps to <=1024 on the longest edge, billboard maps to <=512 — and
-all of a species' tiers are exported into the SAME directory so the shared bark/foliage maps are written
+resolution sets VRAM, and there is no BC/KTX2 path): the exported textures are downscaled after export, with ImageMagick (downscale_written) — mesh maps to <=1024 on the longest edge,
+billboard maps to <=512. All of a species' tiers are exported into the SAME directory so the shared bark/foliage maps are written
 once (billboard maps are legitimately per-variant). `export_keep_originals` is deliberately NOT used: it
 would reference the un-downscaled 4K source maps and blow the budget (e.g. birch 4x4096 ~= 340 MiB).
 See docs/phases/phase_10_meadow_realism_c_trees_plants_design.md §6.2/§9.
@@ -98,16 +97,16 @@ def downscale_written(species_dirs):
 
     Done as a post-export pass with ImageMagick rather than in-Blender: `bpy.types.Image.scale()` on the
     freshly-imported *packed* glTF images silently does not carry through the glTF-separate export, so the
-    written PNGs come out full-res. `mogrify -resize 'WxH>'` only shrinks (never upscales) and preserves
+    written images come out full-res. `mogrify -resize 'WxH>'` only shrinks (never upscales) and preserves
     aspect (longest edge <= cap). Required for the §9 VRAM budget (~145 MiB); without it a birch bark map
     alone is 4096^2 = ~85 MiB uncompressed."""
     mogrify = shutil.which("mogrify") or "/usr/bin/mogrify"
     for species_dir in species_dirs:
         if not species_dir.is_dir():
             continue
-        pngs = list(species_dir.glob("*.png"))
-        mesh = [str(p) for p in pngs if "billboard" not in p.name.lower()]
-        bb = [str(p) for p in pngs if "billboard" in p.name.lower()]
+        images = [p for p in species_dir.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg")]
+        mesh = [str(p) for p in images if "billboard" not in p.name.lower()]
+        bb = [str(p) for p in images if "billboard" in p.name.lower()]
         if mesh:
             subprocess.run([mogrify, "-resize", f"{MESH_CAP}x{MESH_CAP}>"] + mesh, check=True)
         if bb:
@@ -144,8 +143,9 @@ def export_tier(species, tree, tier, objs):
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
-    # GLTF_SEPARATE, keep_originals=False -> Blender writes the DOWNSCALED datablocks as external files
-    # into out_dir; same-named shared mesh maps overwrite to one file (shared), billboards are per-variant.
+    # GLTF_SEPARATE, keep_originals=False -> Blender writes full-size external images into out_dir, which
+    # downscale_written shrinks afterwards; same-named shared mesh maps overwrite to one file, billboards are
+    # per-variant.
     bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLTF_SEPARATE",
                               use_selection=True, export_apply=True, export_yup=True,
                               export_keep_originals=False)

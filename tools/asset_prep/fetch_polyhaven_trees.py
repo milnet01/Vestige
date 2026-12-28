@@ -4,9 +4,8 @@
 Poly Haven serves the same 4K library assets as glTF at a chosen texture resolution via its public
 API (https://api.polyhaven.com/files/<asset>), skipping the local .blend.zip extraction step. NOTE:
 these are FULL photoscan meshes (fir_tree_01.bin is ~478 MB, ~millions of triangles) — unusable as a
-close-up LOD0 as-is. They MUST be decimated to the design's hero budget (~20-40k tris) before use:
-run `blender-5.2 --background --python tools/asset_prep/decimate_trees.py` (Blender is installed).
-This fetcher only pulls the canonical source; decimation is the next asset-prep step.
+close-up LOD0 as-is. They MUST be decimated to the design's hero budget (~20-40k tris) before use.
+This fetcher only pulls the canonical source; no decimation script is in the repository.
 See docs/phases/phase_10_meadow_realism_c_trees_plants_design.md §6.
 
 Canonical downloads live in the categorised asset library (Models/Nature/Trees/<name>_<res>_gltf/);
