@@ -24,8 +24,11 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1080,6 +1083,125 @@ TEST_F(GltfIndexRangeTest, AnEscapedImageFileNameIsDecodedBeforeTheSandboxCheck_
     EXPECT_NE(loaded->m_textures[0], rm.getDefaultTexture());
     EXPECT_EQ(loaded->m_textures[1], rm.getDefaultTexture());
     EXPECT_EQ(Testing::countWarningsContaining("URI escapes asset directory"), escapes + 1);
+}
+
+
+// -- 3D_E-1604: glTF shades a mesh without normals flat. A cube of eight shared
+// vertices, whose one morph target moves each vertex by its own position.
+
+static std::vector<Vertex> uploadedVertices(const Mesh& mesh)
+{
+    GLint vbo = 0;
+    GLint bytes = 0;
+    glGetVertexArrayIndexediv(mesh.getVao(), 0, GL_VERTEX_BINDING_BUFFER, &vbo);
+    glGetNamedBufferParameteriv(static_cast<GLuint>(vbo), GL_BUFFER_SIZE, &bytes);
+    std::vector<Vertex> vertices(static_cast<std::size_t>(bytes) / sizeof(Vertex));
+    glGetNamedBufferSubData(static_cast<GLuint>(vbo), 0, bytes, vertices.data());
+    return vertices;
+}
+
+class GltfFlatNormalsTest : public GltfSkinIndexTest
+{
+protected:
+    /// Loads @a data as a mesh. The attributes and accessors are JSON; buffer
+    /// view 0 is the whole of @a data.
+    template <typename T>
+    std::unique_ptr<Model> loadMesh(const std::vector<T>& data, const std::string& primitive,
+                                    const std::string& accessors, const GltfLoadLimits& limits)
+    {
+        const fs::path bin = fs::path(m_path).replace_extension(".bin");
+        const std::size_t bytes = data.size() * sizeof(T);
+        {
+            std::ofstream out{bin, std::ios::binary};
+            out.write(reinterpret_cast<const char*>(data.data()),
+                      static_cast<std::streamsize>(bytes));
+        }
+        const Testing::ScopedTempFiles cleanup({bin.string()});
+        std::ofstream{m_path} << R"({
+            "asset": {"version": "2.0"},
+            "buffers": [{"byteLength": )" << bytes << R"(, "uri": ")"
+                << bin.filename().string() << R"("}],
+            "bufferViews": [{"buffer": 0, "byteLength": )" << bytes << R"(}],
+            "accessors": [)" << accessors << R"(],
+            "meshes": [{"primitives": [{)" << primitive << R"(}]}],
+            "nodes": [{"mesh": 0}],
+            "scenes": [{"nodes": [0]}],
+            "scene": 0
+        })";
+        ResourceManager rm;
+        return GltfLoader::load(m_path.string(), rm, limits);
+    }
+
+    std::unique_ptr<Model> loadCube(const GltfLoadLimits& limits)
+    {
+        // Floats throughout, so the indices are the bits of a float.
+        std::vector<float> data;
+        for (int corner = 0; corner < 8; ++corner)
+        {
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                data.push_back((corner >> axis & 1) != 0 ? 1.0f : -1.0f);
+            }
+        }
+        const std::array<std::uint32_t, 36> indices = {
+            0, 2, 1, 1, 2, 3,  4, 5, 6, 5, 7, 6,  0, 1, 4, 1, 5, 4,
+            2, 6, 3, 3, 6, 7,  0, 4, 2, 2, 4, 6,  1, 3, 5, 3, 7, 5};
+        for (const std::uint32_t index : indices)
+        {
+            float bits = 0.0f;
+            std::memcpy(&bits, &index, sizeof(bits));
+            data.push_back(bits);
+        }
+        return loadMesh(data,
+            R"("attributes": {"POSITION": 0}, "indices": 1, "targets": [{"POSITION": 0}])",
+            R"({"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 8},
+               {"bufferView": 0, "byteOffset": 96, "componentType": 5125, "type": "SCALAR",
+                "count": 36})", limits);
+    }
+};
+
+TEST_F(GltfFlatNormalsTest, ACubeWithoutNormalsHasThreeAtEachCorner_1604)
+{
+    const auto model = loadCube(GltfLoadLimits{});
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_primitives.size(), 1u);
+    const Mesh& mesh = *model->m_primitives[0].mesh;
+    const std::vector<Vertex> vertices = uploadedVertices(mesh);
+    ASSERT_EQ(vertices.size(), 36u);
+    ASSERT_EQ(mesh.getMorphVertexCount(), 36);
+
+    std::map<std::array<float, 3>, std::set<std::array<float, 3>>> normalsAtCorner;
+    for (std::size_t i = 0; i < vertices.size(); ++i)
+    {
+        const glm::vec3& p = vertices[i].position;
+        const glm::vec3& n = vertices[i].normal;
+        EXPECT_FLOAT_EQ(glm::dot(n, p), 1.0f) << "faces outwards, square to its face";
+        normalsAtCorner[{p.x, p.y, p.z}].insert({n.x + 0.0f, n.y + 0.0f, n.z + 0.0f});
+        EXPECT_EQ(uploadedMove(mesh, 0, static_cast<int>(i)), p) << "the move of another vertex";
+    }
+    ASSERT_EQ(normalsAtCorner.size(), 8u);
+    for (const auto& corner : normalsAtCorner)
+    {
+        EXPECT_EQ(corner.second.size(), 3u);
+    }
+}
+
+TEST_F(GltfFlatNormalsTest, AMeshWithNoRoomForFlatNormalsIsShadedSmooth_1604)
+{
+    const std::string smooth = "too many triangles to shade flat";
+    const auto before = Testing::countWarningsContaining(smooth);
+    GltfLoadLimits vertexLimit;
+    vertexLimit.maxTotalVertices = 35;
+    GltfLoadLimits morphLimit;
+    morphLimit.maxTotalMorphDeltas = 35;
+    for (const GltfLoadLimits& limits : {vertexLimit, morphLimit})
+    {
+        const auto model = loadCube(limits);
+        ASSERT_NE(model, nullptr);
+        ASSERT_EQ(model->m_primitives.size(), 1u);
+        EXPECT_EQ(uploadedVertices(*model->m_primitives[0].mesh).size(), 8u);
+    }
+    EXPECT_EQ(Testing::countWarningsContaining(smooth), before + 2);
 }
 
 }  // namespace Vestige::GltfBoundsChecks::Test

@@ -27,9 +27,11 @@
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <unordered_map>
 
 namespace Vestige
@@ -768,8 +770,42 @@ static void loadMaterials(const tinygltf::Model& gltfModel, Model& outModel)
     }
 }
 
-/// @brief Generates flat normals from triangle faces.
-static void generateFlatNormals(std::vector<Vertex>& vertices,
+/// @brief Gives each corner of each triangle a vertex of its own, with the morph
+///        target moves that go with it, so a face's normal can be its alone.
+static void unshareVertices(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices,
+                            MorphTargetData& morphData)
+{
+    const auto unshare = [&indices](auto& values)
+    {
+        std::remove_reference_t<decltype(values)> unshared;
+        unshared.reserve(indices.size());
+        for (const uint32_t index : indices)
+        {
+            unshared.push_back(values[index]);
+        }
+        values = std::move(unshared);
+    };
+    unshare(vertices);
+    for (MorphTarget& target : morphData.targets)
+    {
+        for (auto* deltas : {&target.positionDeltas, &target.normalDeltas, &target.tangentDeltas})
+        {
+            if (!deltas->empty())  // the target does not move this
+            {
+                unshare(*deltas);
+            }
+        }
+    }
+    if (!morphData.empty())
+    {
+        morphData.vertexCount = vertices.size();
+    }
+    std::iota(indices.begin(), indices.end(), 0u);
+}
+
+/// @brief Works out every vertex's normal from the triangles that use it: flat
+///        for a vertex of one triangle, smooth for a shared one.
+static void generateNormals(std::vector<Vertex>& vertices,
                                  const std::vector<uint32_t>& indices)
 {
     // Zero out existing normals
@@ -797,8 +833,9 @@ static void generateFlatNormals(std::vector<Vertex>& vertices,
         glm::vec3 edge2 = p2 - p0;
         glm::vec3 faceNormal = glm::cross(edge1, edge2);
 
+        // Any length at all: a detailed model's triangles are tiny.
         float len = glm::length(faceNormal);
-        if (len > 1e-8f)
+        if (len > 0.0f)
         {
             faceNormal /= len;
         }
@@ -1131,13 +1168,14 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
             }
 
             // --- Read TANGENT ---
-            // The bitangent needs the normal, which may not exist until flat
-            // normals are generated below, so only the handedness is kept here.
+            // glTF: without normals, a file's tangents are not used either.
+            // The bitangent is worked out below, once every normal is settled,
+            // so only the handedness is kept here.
             bool hasTangents = false;
             std::vector<float> tangentHandedness;
             {
                 auto it = primitive.attributes.find("TANGENT");
-                if (it != primitive.attributes.end())
+                if (hasNormals && it != primitive.attributes.end())
                 {
                     // glTF tangent is vec4 (w = handedness)
                     const AccessorData data = validateAccessorData(
@@ -1399,10 +1437,27 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
             }
             totalIndices += indices.size();
 
-            // Generate flat normals if missing
+            // glTF shades a mesh without normals flat. That takes a vertex for
+            // each corner, which must fit the limits like any other vertex.
             if (!hasNormals)
             {
-                generateFlatNormals(vertices, indices);
+                const size_t targets = morphData.targets.size();
+                const size_t otherVertices = totalVertices - vertices.size();
+                const size_t otherDeltas = totalMorphDeltas - vertices.size() * targets;
+                if (indices.size() <= limits.maxTotalVertices - otherVertices
+                    && (targets == 0
+                        || indices.size() <= (limits.maxTotalMorphDeltas - otherDeltas) / targets))
+                {
+                    unshareVertices(vertices, indices, morphData);
+                    totalVertices = otherVertices + vertices.size();
+                    totalMorphDeltas = otherDeltas + vertices.size() * targets;
+                }
+                else
+                {
+                    Logger::warning("glTF: mesh '" + gltfMesh.name + "' has no normals and too "
+                        "many triangles to shade flat; it is shaded smooth");
+                }
+                generateNormals(vertices, indices);
             }
 
             // Bitangents of file-supplied tangents: cross(N, T.xyz) * T.w,

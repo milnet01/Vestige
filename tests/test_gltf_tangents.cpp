@@ -2,12 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_gltf_tangents.cpp
-/// @brief 3D_E-0874 — a glTF mesh with tangents but no normals gets real
-///        bitangents.
+/// @brief A glTF mesh with tangents but no normals gets tangents and
+///        bitangents that fit the flat normals it is given.
 ///
-/// The bitangent is cross(normal, tangent) * handedness. The loader worked
-/// it out while reading TANGENT, before the missing normals were generated,
-/// so every bitangent came out zero and normal mapping broke.
+/// glTF 2.0 says the file's tangents must then be ignored (3D_E-1604).
 ///
 /// Needs a GL context: the loader uploads the mesh, and the test reads
 /// the uploaded vertices back from the VBO.
@@ -56,10 +54,10 @@ protected:
     }
 };
 
-TEST_F(GltfTangentTest, TangentsWithoutNormalsGetBitangents_0874)
+TEST_F(GltfTangentTest, TangentsWithoutNormalsAreIgnored_1604)
 {
     // One triangle in the XY plane: three positions, then three tangents
-    // along +X with handedness -1. No NORMAL attribute.
+    // along +X with handedness -1. No NORMAL or TEXCOORD_0 attribute.
     const std::array<float, 9> positions = {
         0.0f, 0.0f, 0.0f,   1.0f, 0.0f, 0.0f,   0.0f, 1.0f, 0.0f,
     };
@@ -112,10 +110,10 @@ TEST_F(GltfTangentTest, TangentsWithoutNormalsGetBitangents_0874)
     {
         // The generated flat normal of a triangle in the XY plane is +-Z.
         ASSERT_NEAR(glm::length(v.normal), 1.0f, 1e-5f);
-        EXPECT_FLOAT_EQ(v.tangent.x, 1.0f);
-        const glm::vec3 want = glm::cross(v.normal, v.tangent) * -1.0f;
-        EXPECT_NEAR(glm::length(v.bitangent), 1.0f, 1e-5f)
-            << "bitangent was worked out before the normal existed";
+        EXPECT_NEAR(v.tangent.x, 0.0f, 1e-5f) << "the file's tangent was kept";
+        EXPECT_NEAR(glm::length(v.tangent), 1.0f, 1e-5f);
+        const glm::vec3 want = glm::cross(v.normal, v.tangent);
+        EXPECT_NEAR(glm::length(v.bitangent), 1.0f, 1e-5f);
         EXPECT_NEAR(v.bitangent.x, want.x, 1e-5f);
         EXPECT_NEAR(v.bitangent.y, want.y, 1e-5f);
         EXPECT_NEAR(v.bitangent.z, want.z, 1e-5f);
