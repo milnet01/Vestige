@@ -252,7 +252,7 @@ TEST(AtomicWriteTempFile, OverlappingWritesOfOneTargetAllSucceedWhole)
     const fs::path target = dir / "settings.json";
 
     constexpr int WRITERS = 4;
-    constexpr int WRITES_EACH = 50;
+    static constexpr int WRITES_EACH = 50;
     std::atomic<int> failures{0};
     std::vector<std::thread> writers;
     for (int w = 0; w < WRITERS; ++w)
