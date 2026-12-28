@@ -13,16 +13,19 @@
 #include "editor/command_history.h"
 #include "editor/panels/inspector_panel.h"
 #include "editor/selection.h"
+#include "audio/audio_source_component.h"
 #include "animation/animation_state_machine_component.h"
 #include "animation/facial_animation_component.h"
 #include "animation/ik_component.h"
 #include "animation/motion_matching_component.h"
 #include "physics/joint_component.h"
 #include "physics/rigid_body.h"
+#include "renderer/material.h"
 #include "resource/resource_manager.h"
 #include "scene/camera_component.h"
 #include "scene/entity.h"
 #include "scene/light_component.h"
+#include "scene/mesh_renderer.h"
 #include "scene/particle_emitter.h"
 #include "scene/scene.h"
 #include "scene/water_surface.h"
@@ -113,6 +116,26 @@ TEST_F(InspectorTypedLimits, LightRange_1773)
     m_driver.frames(2);
     type(item("Range"), "5000");
     EXPECT_FLOAT_EQ(light.range, 200.0f);
+}
+
+TEST_F(InspectorTypedLimits, UvScaleReachesTheMaterialsLimit_1773)
+{
+    const auto material = std::make_shared<Material>();
+    material->setType(MaterialType::PBR);
+    m_entity->addComponent<MeshRenderer>()->setMaterial(material);
+    m_driver.frames(2);
+    const ImGuiID section = item("Material");
+    ASSERT_TRUE(m_driver.click(ImHashStr("UV & Tiling", 0, section)));
+    type(ImHashStr("UV Scale", 0, section), "80");
+    EXPECT_FLOAT_EQ(material->getUvScale(), 80.0f);
+}
+
+TEST_F(InspectorTypedLimits, ALongHearingDistanceIsNotCut_1773)
+{
+    const auto* sound = m_entity->addComponent<AudioSourceComponent>();
+    m_driver.frames(2);
+    type(ImHashStr("Max Distance", 0, item("Spatial")), "8000");
+    EXPECT_FLOAT_EQ(sound->maxDistance, 8000.0f);
 }
 
 /// One component the user edits: a field is the labels that lead to it, and

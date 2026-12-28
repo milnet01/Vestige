@@ -1633,7 +1633,7 @@ void InspectorPanel::drawMaterialPbr(Material& material)
     if (ImGui::CollapsingHeader("UV & Tiling"))
     {
         float uvScale = material.getUvScale();
-        if (ImGui::DragFloat("UV Scale", &uvScale, 0.05f, 0.01f, 50.0f,
+        if (ImGui::DragFloat("UV Scale", &uvScale, 0.05f, 0.01f, 100.0f,
                              "%.3f", ImGuiSliderFlags_AlwaysClamp))
         {
             material.setUvScale(uvScale);
@@ -2609,9 +2609,12 @@ void InspectorPanel::drawAudioSource(Entity& entity)
     if (comp->spatial && ImGui::TreeNodeEx("Spatial",
                                             ImGuiTreeNodeFlags_DefaultOpen))
     {
-        tr.track(ImGui::DragFloat("Min Distance", &comp->minDistance, 0.1f, 0.0f, 1000.0f, "%.2f m",
+        // A larger value that the scene already holds stays.
+        tr.track(ImGui::DragFloat("Min Distance", &comp->minDistance, 0.1f, 0.0f,
+                                  std::max(ComponentLimits::MAX_EXTENT, comp->minDistance), "%.2f m",
                                   ImGuiSliderFlags_AlwaysClamp));
-        tr.track(ImGui::DragFloat("Max Distance", &comp->maxDistance, 0.1f, 0.0f, 5000.0f, "%.2f m",
+        tr.track(ImGui::DragFloat("Max Distance", &comp->maxDistance, 0.1f, 0.0f,
+                                  std::max(ComponentLimits::MAX_EXTENT, comp->maxDistance), "%.2f m",
                                   ImGuiSliderFlags_AlwaysClamp));
         tr.track(ImGui::DragFloat("Rolloff Factor", &comp->rolloffFactor, 0.05f, 0.0f, 10.0f, "%.2f",
                                   ImGuiSliderFlags_AlwaysClamp));
@@ -3358,7 +3361,7 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         int substeps = config.substeps;
-        bool subChanged = ImGui::SliderInt("Substeps", &substeps, 1, 20,
+        bool subChanged = ImGui::SliderInt("Substeps", &substeps, 1, MAX_SUBSTEPS,
                                            "%d", ImGuiSliderFlags_AlwaysClamp);
         tr.track(subChanged);
         if (subChanged)
@@ -3368,7 +3371,7 @@ void InspectorPanel::drawClothComponent(Entity& entity)
         }
 
         float damping = config.damping;
-        bool dampChanged = ImGui::DragFloat("Damping", &damping, 0.001f, 0.0f, 0.5f, "%.3f",
+        bool dampChanged = ImGui::DragFloat("Damping", &damping, 0.001f, 0.0f, 1.0f, "%.3f",
                                             ImGuiSliderFlags_AlwaysClamp);
         tr.track(dampChanged);
         if (dampChanged)

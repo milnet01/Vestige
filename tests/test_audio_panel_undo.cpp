@@ -243,4 +243,20 @@ TEST_F(AudioPanelUndoTest, TypedEmitterValuesStayInsideTheirLimits_1773)
     EXPECT_FLOAT_EQ(component<AudioSourceComponent>(id).minDistance, 0.0f);
 }
 
+TEST_F(AudioPanelUndoTest, ALongHearingDistanceIsNotCut_1773)
+{
+    const std::uint32_t id = added(&AudioPanel::createSoundEmitter);
+    openTab("Sources");
+    if (HasFatalFailure()) return;
+    type(inSourceRow(id, "Max distance"), "8000");
+    EXPECT_FLOAT_EQ(component<AudioSourceComponent>(id).maxDistance, 8000.0f);
+    type(inSourceRow(id, "Max distance"), "9000000");
+    EXPECT_FLOAT_EQ(component<AudioSourceComponent>(id).maxDistance, 1.0e6f);
+
+    // From a scene file, which has no limit: opened and confirmed as it is.
+    m_scene.findEntityById(id)->getComponent<AudioSourceComponent>()->maxDistance = 3.0e6f;
+    type(inSourceRow(id, "Max distance"), "3000000");
+    EXPECT_FLOAT_EQ(component<AudioSourceComponent>(id).maxDistance, 3.0e6f);
+}
+
 } // namespace Vestige::Test

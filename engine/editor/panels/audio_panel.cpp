@@ -23,6 +23,7 @@
 #include "editor/commands/component_property_command.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/commands/delete_entity_command.h"
+#include "scene/component_limits.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "systems/ambient_system.h"
@@ -487,10 +488,13 @@ void AudioPanel::drawSourcesTab(Scene* scene, AudioSystem* audioSystem)
                                ImGuiSliderFlags_AlwaysClamp);
             ImGui::SliderFloat("Pitch",  &src->pitch,  0.1f, 4.0f, "%.2f",
                                ImGuiSliderFlags_AlwaysClamp);
-            // As in the Inspector, where the same values are edited.
-            ImGui::DragFloat("Min distance", &src->minDistance, 0.1f, 0.0f, 1000.0f, "%.2f m",
+            // As in the Inspector, where the same values are edited. A larger
+            // value that the scene already holds stays.
+            ImGui::DragFloat("Min distance", &src->minDistance, 0.1f, 0.0f,
+                             std::max(ComponentLimits::MAX_EXTENT, src->minDistance), "%.2f m",
                              ImGuiSliderFlags_AlwaysClamp);
-            ImGui::DragFloat("Max distance", &src->maxDistance, 0.1f, 0.0f, 5000.0f, "%.2f m",
+            ImGui::DragFloat("Max distance", &src->maxDistance, 0.1f, 0.0f,
+                             std::max(ComponentLimits::MAX_EXTENT, src->maxDistance), "%.2f m",
                              ImGuiSliderFlags_AlwaysClamp);
         });
         ImGui::Text("Attenuation: %s",

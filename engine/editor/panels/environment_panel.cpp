@@ -205,7 +205,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
     // Brush settings
     ImGui::Text("Brush Settings");
 
-    ImGui::SliderFloat("Radius", &brushTool.radius, 0.5f, 30.0f, "%.1f m",
+    ImGui::SliderFloat("Radius", &brushTool.radius, 0.5f, 50.0f, "%.1f m",
                        ImGuiSliderFlags_AlwaysClamp);
     ImGui::InputFloat("##RadiusInput", &brushTool.radius, 0.5f, 1.0f, "%.1f");
     if (brushTool.radius < 0.5f) brushTool.radius = 0.5f;

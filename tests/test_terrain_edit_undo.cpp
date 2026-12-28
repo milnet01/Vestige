@@ -108,6 +108,22 @@ TEST_F(TerrainEditUndoTest, ATypedBrushSizeStaysInsideItsLimits_1585)
     }
 }
 
+// The box below the slider accepts up to 50 too.
+TEST_F(TerrainEditUndoTest, ATypedFoliageBrushRadiusReachesTheSameLimit_1773)
+{
+    FoliageManager foliage;
+    BrushTool brush;
+    brush.setEnabled(true, foliage, m_history);
+    EnvironmentPanel panel;
+    panel.setOpen(true);
+    PanelDriver ui([&]() { panel.draw(brush, foliage, m_history, &m_terrain); });
+    ui.frames(2);
+    ASSERT_TRUE(ui.type(PanelDriver::idIn("Environment", "Radius"), "45"));
+    EXPECT_FLOAT_EQ(brush.radius, 45.0f);
+    ASSERT_TRUE(ui.type(PanelDriver::idIn("Environment", "Radius"), "90"));
+    EXPECT_FLOAT_EQ(brush.radius, 50.0f);
+}
+
 TEST_F(TerrainEditUndoTest, GenerateAndLoadAreUndoSteps_1596)
 {
     TerrainBrush brush;
