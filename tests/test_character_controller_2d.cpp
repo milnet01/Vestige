@@ -118,6 +118,25 @@ TEST_F(CharacterController2DTest, CoyoteTimeAllowsLateJump)
     EXPECT_TRUE(jumped);
 }
 
+TEST_F(CharacterController2DTest, AJumpAfterTheCoyoteWindowIsRefused)
+{
+    auto& ctrl = controller();
+    ctrl.onGround = true;
+    stepCharacterController2D(ctrl, *character, system, {}, 0.016f);
+    ctrl.onGround = false;
+    const int steps = static_cast<int>(ctrl.coyoteTimeSec / 0.016f) + 1;
+    for (int i = 0; i < steps; ++i)
+    {
+        stepCharacterController2D(ctrl, *character, system, {}, 0.016f);
+    }
+
+    CharacterControl2DInput input;
+    input.wantsJump = true;
+    input.jumpHeld = true;
+    EXPECT_FALSE(stepCharacterController2D(ctrl, *character, system, input, 0.016f));
+    EXPECT_LE(system.getLinearVelocity(*character).y, 0.0f);
+}
+
 TEST_F(CharacterController2DTest, JumpBufferPersistsUntilLanding)
 {
     auto& ctrl = controller();

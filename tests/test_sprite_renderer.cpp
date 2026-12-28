@@ -169,15 +169,16 @@ TEST(SpriteSystem, SortByLayerThenOrder)
     SpriteComponent c2; c2.atlas = atlas; c2.frameName = "main";
 
     std::vector<SpriteDrawEntry> entries = {
-        makeEntry(c2, 3, /*layer*/ 5, /*order*/ 1),
-        makeEntry(c0, 1, /*layer*/ 0, /*order*/ 2),
+        makeEntry(c2, 1, /*layer*/ 5, /*order*/ 1),
+        makeEntry(c0, 3, /*layer*/ 0, /*order*/ 2),
         makeEntry(c1, 2, /*layer*/ 5, /*order*/ 0),
     };
 
     SpriteSystem::sortDrawList(entries);
-    EXPECT_EQ(entries[0].entityId, 1u);  // layer 0
+    // Against the order of the ids, which break ties.
+    EXPECT_EQ(entries[0].entityId, 3u);  // layer 0
     EXPECT_EQ(entries[1].entityId, 2u);  // layer 5, order 0
-    EXPECT_EQ(entries[2].entityId, 3u);  // layer 5, order 1
+    EXPECT_EQ(entries[2].entityId, 1u);  // layer 5, order 1
 }
 
 TEST(SpriteSystem, SortByYWhenOptedIn)
@@ -208,11 +209,11 @@ TEST(SpriteSystem, SortByYIgnoredWhenFlagOff)
     SpriteComponent b;  b.atlas = atlas;  b.frameName = "main";
 
     std::vector<SpriteDrawEntry> entries = {
-        makeEntry(a, 10, 0, 0, /*y*/ 3.0f),
-        makeEntry(b, 11, 0, 0, /*y*/ -2.0f),
+        makeEntry(a, 10, 0, 0, /*y*/ -2.0f),
+        makeEntry(b, 11, 0, 0, /*y*/ 3.0f),
     };
     SpriteSystem::sortDrawList(entries);
-    // Fallback to entityId: 10 < 11.
+    // Fallback to entityId, 10 < 11; by y, 11 would be first.
     EXPECT_EQ(entries[0].entityId, 10u);
     EXPECT_EQ(entries[1].entityId, 11u);
 }

@@ -154,10 +154,17 @@ TEST(CameraComponent, ViewMatrixFromEntityTransform)
 {
     Entity entity("CamEntity");
     entity.transform.position = glm::vec3(10.0f, 0.0f, 0.0f);
+    entity.transform.rotation = glm::vec3(0.0f, 90.0f, 0.0f);  // a quarter turn to the left
     entity.update(0.0f);
 
     auto* cam = entity.addComponent<CameraComponent>();
     glm::mat4 view = cam->getViewMatrix();
+
+    // It looks along -X, with -Z on its right.
+    expectSameDirection(glm::vec3(view * glm::vec4(7.0f, 0.0f, 0.0f, 1.0f)),
+                        glm::vec3(0.0f, 0.0f, -3.0f));
+    expectSameDirection(glm::vec3(view * glm::vec4(10.0f, 0.0f, -2.0f, 1.0f)),
+                        glm::vec3(2.0f, 0.0f, 0.0f));
 
     // The view matrix should translate world (10,0,0) to camera origin (0,0,0).
     // Applying view to the camera's own position should give near-zero.
