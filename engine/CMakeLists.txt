@@ -334,6 +334,7 @@ set(ENGINE_SOURCES
     utils/component_serializer_registry.cpp
     utils/material_library.cpp
     utils/material_json.cpp
+    utils/json_field.cpp
     testing/demo_flythrough.cpp
     testing/stills_file.cpp
     testing/visual_test_runner.cpp

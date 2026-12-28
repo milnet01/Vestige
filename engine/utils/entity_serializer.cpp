@@ -30,6 +30,7 @@
 #include "utils/component_serializer_registry.h"
 #include "utils/entity_references.h"
 #include "utils/material_json.h"
+#include "utils/json_field.h"
 #include "utils/json_number.h"
 #include "utils/mesh_recipe.h"
 #include "utils/path_sandbox.h"
@@ -81,31 +82,30 @@ static json vec4ToJson(const glm::vec4& v)
     return {v.x, v.y, v.z, v.w};
 }
 
-static glm::vec4 readVec4(const json& j, const std::string& key, const glm::vec4& defaultVal)
+/// @brief The curve or gradient at @a key; @a fallback when it is missing or an
+///        entry of it has a value of the wrong type.
+template <typename T>
+static T readOverLifetime(const json& j, const char* key, const T& fallback)
 {
-    if (j.contains(key) && j[key].is_array() && j[key].size() >= 4)
+    const auto it = j.find(key);
+    if (it == j.end())
     {
-        return glm::vec4(
-            j[key][0].get<float>(),
-            j[key][1].get<float>(),
-            j[key][2].get<float>(),
-            j[key][3].get<float>()
-        );
+        return fallback;
     }
-    return defaultVal;
-}
-
-static glm::vec3 readVec3(const json& j, const std::string& key, const glm::vec3& defaultVal)
-{
-    if (j.contains(key) && j[key].is_array() && j[key].size() >= 3)
+    if (!it->is_array())
     {
-        return glm::vec3(
-            j[key][0].get<float>(),
-            j[key][1].get<float>(),
-            j[key][2].get<float>()
-        );
+        JsonField::warnUnusable(key);
+        return fallback;
     }
-    return defaultVal;
+    try
+    {
+        return T::fromJson(*it);
+    }
+    catch (const json::exception&)
+    {
+        JsonField::warnUnusable(key);
+        return fallback;
+    }
 }
 
 /// @brief A matrix as 16 numbers, column by column, as glTF writes one.
@@ -199,7 +199,8 @@ static void deserializeMeshRenderer(const json& j, Entity& entity, ResourceManag
     std::string missing;  // the key of a mesh whose file is not there today
     if (j.contains("mesh"))
     {
-        const std::string key = sanitizeAssetPath(j["mesh"].get<std::string>(), "mesh");
+        const std::string key = sanitizeAssetPath(
+            JsonField::readOr(j, "mesh", std::string()), "mesh");
         if (!key.empty())
         {
             mesh = resources.getMeshByKey(key);
@@ -226,17 +227,24 @@ static void deserializeMeshRenderer(const json& j, Entity& entity, ResourceManag
     }
 
     std::shared_ptr<Material> material;
-    if (j.contains("material") && j["material"].is_object())
+    if (const auto saved = j.find("material"); saved != j.end())
     {
-        material = deserializeMaterial(j["material"], resources, entity.getId());
+        if (saved->is_object())
+        {
+            material = deserializeMaterial(*saved, resources, entity.getId());
+        }
+        else
+        {
+            JsonField::warnUnusable("material");
+        }
     }
 
     if (mesh || !missing.empty())
     {
         auto* mr = entity.addComponent<MeshRenderer>(mesh, material);
         mr->setMissingMesh(missing);
-        mr->setCastsShadow(j.value("castsShadow", true));
-        const int surface = JsonNumber::valueOr(j, "surfaceMaterial", 0);
+        mr->setCastsShadow(JsonField::readOr(j, "castsShadow", true));
+        const int surface = JsonField::readOr(j, "surfaceMaterial", 0);
         mr->setSurfaceMaterial(surface >= 0 && surface < kSurfaceMaterialCount
                                    ? static_cast<SurfaceMaterial>(surface)
                                    : SurfaceMaterial::Default);
@@ -260,10 +268,10 @@ static json serializeDirectionalLight(const DirectionalLightComponent& comp)
 static void deserializeDirectionalLight(const json& j, Entity& entity, ResourceManager&)
 {
     auto* comp = entity.addComponent<DirectionalLightComponent>();
-    comp->light.direction = readVec3(j, "direction", glm::vec3(-0.2f, -1.0f, -0.3f));
-    comp->light.ambient = readVec3(j, "ambient", glm::vec3(0.1f));
-    comp->light.diffuse = readVec3(j, "diffuse", glm::vec3(0.8f));
-    comp->light.specular = readVec3(j, "specular", glm::vec3(1.0f));
+    comp->light.direction = JsonField::readVecOr(j, "direction", glm::vec3(-0.2f, -1.0f, -0.3f));
+    comp->light.ambient = JsonField::readVecOr(j, "ambient", glm::vec3(0.1f));
+    comp->light.diffuse = JsonField::readVecOr(j, "diffuse", glm::vec3(0.8f));
+    comp->light.specular = JsonField::readVecOr(j, "specular", glm::vec3(1.0f));
 }
 
 static json serializePointLight(const PointLightComponent& comp)
@@ -282,13 +290,13 @@ static json serializePointLight(const PointLightComponent& comp)
 static void deserializePointLight(const json& j, Entity& entity, ResourceManager&)
 {
     auto* comp = entity.addComponent<PointLightComponent>();
-    comp->light.ambient = readVec3(j, "ambient", glm::vec3(0.05f));
-    comp->light.diffuse = readVec3(j, "diffuse", glm::vec3(0.8f));
-    comp->light.specular = readVec3(j, "specular", glm::vec3(1.0f));
-    comp->light.constant = j.value("constant", 1.0f);
-    comp->light.linear = j.value("linear", 0.09f);
-    comp->light.quadratic = j.value("quadratic", 0.032f);
-    comp->light.castsShadow = j.value("castsShadow", false);
+    comp->light.ambient = JsonField::readVecOr(j, "ambient", glm::vec3(0.05f));
+    comp->light.diffuse = JsonField::readVecOr(j, "diffuse", glm::vec3(0.8f));
+    comp->light.specular = JsonField::readVecOr(j, "specular", glm::vec3(1.0f));
+    comp->light.constant = JsonField::readOr(j, "constant", 1.0f);
+    comp->light.linear = JsonField::readOr(j, "linear", 0.09f);
+    comp->light.quadratic = JsonField::readOr(j, "quadratic", 0.032f);
+    comp->light.castsShadow = JsonField::readOr(j, "castsShadow", false);
 }
 
 static json serializeSpotLight(const SpotLightComponent& comp)
@@ -309,15 +317,15 @@ static json serializeSpotLight(const SpotLightComponent& comp)
 static void deserializeSpotLight(const json& j, Entity& entity, ResourceManager&)
 {
     auto* comp = entity.addComponent<SpotLightComponent>();
-    comp->light.direction = readVec3(j, "direction", glm::vec3(0.0f, -1.0f, 0.0f));
-    comp->light.ambient = readVec3(j, "ambient", glm::vec3(0.0f));
-    comp->light.diffuse = readVec3(j, "diffuse", glm::vec3(1.0f));
-    comp->light.specular = readVec3(j, "specular", glm::vec3(1.0f));
-    comp->light.innerCutoff = j.value("innerCutoff", 0.9763f);
-    comp->light.outerCutoff = j.value("outerCutoff", 0.9659f);
-    comp->light.constant = j.value("constant", 1.0f);
-    comp->light.linear = j.value("linear", 0.09f);
-    comp->light.quadratic = j.value("quadratic", 0.032f);
+    comp->light.direction = JsonField::readVecOr(j, "direction", glm::vec3(0.0f, -1.0f, 0.0f));
+    comp->light.ambient = JsonField::readVecOr(j, "ambient", glm::vec3(0.0f));
+    comp->light.diffuse = JsonField::readVecOr(j, "diffuse", glm::vec3(1.0f));
+    comp->light.specular = JsonField::readVecOr(j, "specular", glm::vec3(1.0f));
+    comp->light.innerCutoff = JsonField::readOr(j, "innerCutoff", 0.9763f);
+    comp->light.outerCutoff = JsonField::readOr(j, "outerCutoff", 0.9659f);
+    comp->light.constant = JsonField::readOr(j, "constant", 1.0f);
+    comp->light.linear = JsonField::readOr(j, "linear", 0.09f);
+    comp->light.quadratic = JsonField::readOr(j, "quadratic", 0.032f);
 }
 
 static json serializeEmissiveLight(const EmissiveLightComponent& comp)
@@ -332,9 +340,9 @@ static json serializeEmissiveLight(const EmissiveLightComponent& comp)
 static void deserializeEmissiveLight(const json& j, Entity& entity, ResourceManager&)
 {
     auto* comp = entity.addComponent<EmissiveLightComponent>();
-    comp->lightRadius = j.value("lightRadius", 5.0f);
-    comp->lightIntensity = j.value("lightIntensity", 1.0f);
-    comp->overrideColor = readVec3(j, "overrideColor", glm::vec3(0.0f));
+    comp->lightRadius = JsonField::readOr(j, "lightRadius", 5.0f);
+    comp->lightIntensity = JsonField::readOr(j, "lightIntensity", 1.0f);
+    comp->overrideColor = JsonField::readVecOr(j, "overrideColor", glm::vec3(0.0f));
 }
 
 // ---------------------------------------------------------------------------
@@ -430,69 +438,57 @@ static void applyParticleEmitter(const json& j, ParticleEmitterComponent& comp)
 {
     auto& cfg = comp.getConfig();
 
-    cfg.emissionRate = std::clamp(JsonNumber::valueOr(j, "emissionRate", cfg.emissionRate),
+    cfg.emissionRate = std::clamp(JsonField::readOr(j, "emissionRate", cfg.emissionRate),
                                   0.0f, ParticleEmitterConfig::MAX_EMISSION_RATE);
-    cfg.maxParticles = std::clamp(JsonNumber::valueOr(j, "maxParticles", cfg.maxParticles),
+    cfg.maxParticles = std::clamp(JsonField::readOr(j, "maxParticles", cfg.maxParticles),
                                   1, ParticleEmitterConfig::MAX_PARTICLES);
-    cfg.looping = JsonNumber::valueOr(j, "looping", cfg.looping);
-    cfg.duration = JsonNumber::valueOr(j, "duration", cfg.duration);
+    cfg.looping = JsonField::readOr(j, "looping", cfg.looping);
+    cfg.duration = JsonField::readOr(j, "duration", cfg.duration);
 
-    cfg.startLifetimeMin = JsonNumber::valueOr(j, "startLifetimeMin", cfg.startLifetimeMin);
-    cfg.startLifetimeMax = JsonNumber::valueOr(j, "startLifetimeMax", cfg.startLifetimeMax);
-    cfg.startSpeedMin = JsonNumber::valueOr(j, "startSpeedMin", cfg.startSpeedMin);
-    cfg.startSpeedMax = JsonNumber::valueOr(j, "startSpeedMax", cfg.startSpeedMax);
-    cfg.startSizeMin = JsonNumber::valueOr(j, "startSizeMin", cfg.startSizeMin);
-    cfg.startSizeMax = JsonNumber::valueOr(j, "startSizeMax", cfg.startSizeMax);
+    cfg.startLifetimeMin = JsonField::readOr(j, "startLifetimeMin", cfg.startLifetimeMin);
+    cfg.startLifetimeMax = JsonField::readOr(j, "startLifetimeMax", cfg.startLifetimeMax);
+    cfg.startSpeedMin = JsonField::readOr(j, "startSpeedMin", cfg.startSpeedMin);
+    cfg.startSpeedMax = JsonField::readOr(j, "startSpeedMax", cfg.startSpeedMax);
+    cfg.startSizeMin = JsonField::readOr(j, "startSizeMin", cfg.startSizeMin);
+    cfg.startSizeMax = JsonField::readOr(j, "startSizeMax", cfg.startSizeMax);
     // The spawn code draws between each pair, which needs min <= max.
     if (cfg.startLifetimeMin > cfg.startLifetimeMax) std::swap(cfg.startLifetimeMin, cfg.startLifetimeMax);
     if (cfg.startSpeedMin > cfg.startSpeedMax) std::swap(cfg.startSpeedMin, cfg.startSpeedMax);
     if (cfg.startSizeMin > cfg.startSizeMax) std::swap(cfg.startSizeMin, cfg.startSizeMax);
-    cfg.startColor = readVec4(j, "startColor", cfg.startColor);
+    cfg.startColor = JsonField::readVecOr(j, "startColor", cfg.startColor);
 
-    cfg.gravity = readVec3(j, "gravity", cfg.gravity);
+    cfg.gravity = JsonField::readVecOr(j, "gravity", cfg.gravity);
 
-    if (j.contains("shape"))
-    {
-        cfg.shape = stringToShape(j["shape"].get<std::string>());
-    }
-    cfg.shapeRadius = JsonNumber::valueOr(j, "shapeRadius", cfg.shapeRadius);
-    cfg.shapeConeAngle = JsonNumber::valueOr(j, "shapeConeAngle", cfg.shapeConeAngle);
-    cfg.shapeBoxSize = readVec3(j, "shapeBoxSize", cfg.shapeBoxSize);
+    cfg.shape = stringToShape(JsonField::readOr(j, "shape", shapeToString(cfg.shape)));
+    cfg.shapeRadius = JsonField::readOr(j, "shapeRadius", cfg.shapeRadius);
+    cfg.shapeConeAngle = JsonField::readOr(j, "shapeConeAngle", cfg.shapeConeAngle);
+    cfg.shapeBoxSize = JsonField::readVecOr(j, "shapeBoxSize", cfg.shapeBoxSize);
     cfg.clampShape();
 
     // Over-lifetime
-    cfg.useColorOverLifetime = JsonNumber::valueOr(j, "useColorOverLifetime", false);
-    if (j.contains("colorOverLifetime"))
-    {
-        cfg.colorOverLifetime = ColorGradient::fromJson(j["colorOverLifetime"]);
-    }
+    cfg.useColorOverLifetime = JsonField::readOr(j, "useColorOverLifetime", false);
+    cfg.colorOverLifetime = readOverLifetime(j, "colorOverLifetime", cfg.colorOverLifetime);
 
-    cfg.useSizeOverLifetime = JsonNumber::valueOr(j, "useSizeOverLifetime", false);
-    if (j.contains("sizeOverLifetime"))
-    {
-        cfg.sizeOverLifetime = AnimationCurve::fromJson(j["sizeOverLifetime"]);
-    }
+    cfg.useSizeOverLifetime = JsonField::readOr(j, "useSizeOverLifetime", false);
+    cfg.sizeOverLifetime = readOverLifetime(j, "sizeOverLifetime", cfg.sizeOverLifetime);
 
-    cfg.useSpeedOverLifetime = JsonNumber::valueOr(j, "useSpeedOverLifetime", false);
-    if (j.contains("speedOverLifetime"))
-    {
-        cfg.speedOverLifetime = AnimationCurve::fromJson(j["speedOverLifetime"]);
-    }
+    cfg.useSpeedOverLifetime = JsonField::readOr(j, "useSpeedOverLifetime", false);
+    cfg.speedOverLifetime = readOverLifetime(j, "speedOverLifetime", cfg.speedOverLifetime);
 
-    std::string blend = JsonNumber::valueOr(j, "blendMode", std::string("additive"));
+    std::string blend = JsonField::readOr(j, "blendMode", std::string("additive"));
     cfg.blendMode = (blend == "alphaBlend")
                         ? ParticleEmitterConfig::BlendMode::ALPHA_BLEND
                         : ParticleEmitterConfig::BlendMode::ADDITIVE;
 
-    cfg.texturePath = sanitizeAssetPath(JsonNumber::valueOr(j, "texturePath", std::string("")), "texturePath");
+    cfg.texturePath = sanitizeAssetPath(JsonField::readOr(j, "texturePath", std::string("")), "texturePath");
 
     // Light coupling
-    cfg.emitsLight = JsonNumber::valueOr(j, "emitsLight", false);
-    cfg.lightColor = readVec3(j, "lightColor", cfg.lightColor);
-    cfg.lightRange = std::max(JsonNumber::valueOr(j, "lightRange", cfg.lightRange),
+    cfg.emitsLight = JsonField::readOr(j, "emitsLight", false);
+    cfg.lightColor = JsonField::readVecOr(j, "lightColor", cfg.lightColor);
+    cfg.lightRange = std::max(JsonField::readOr(j, "lightRange", cfg.lightRange),
                               ParticleEmitterConfig::MIN_LIGHT_RANGE);
-    cfg.lightIntensity = JsonNumber::valueOr(j, "lightIntensity", cfg.lightIntensity);
-    cfg.flickerSpeed = JsonNumber::valueOr(j, "flickerSpeed", cfg.flickerSpeed);
+    cfg.lightIntensity = JsonField::readOr(j, "lightIntensity", cfg.lightIntensity);
+    cfg.flickerSpeed = JsonField::readOr(j, "flickerSpeed", cfg.flickerSpeed);
 }
 
 static void deserializeParticleEmitter(const json& j, Entity& entity, ResourceManager&)
@@ -578,48 +574,50 @@ static void applyWaterSurface(const json& j, WaterSurfaceComponent& comp)
 {
     auto& cfg = comp.getConfig();
 
-    cfg.width = j.value("width", cfg.width);
-    cfg.depth = j.value("depth", cfg.depth);
+    cfg.width = JsonField::readOr(j, "width", cfg.width);
+    cfg.depth = JsonField::readOr(j, "depth", cfg.depth);
     cfg.gridResolution = WaterSurfaceConfig::clampGridResolution(
-        j.value("gridResolution", cfg.gridResolution));
-    cfg.numWaves = std::clamp(j.value("numWaves", cfg.numWaves),
+        JsonField::readOr(j, "gridResolution", cfg.gridResolution));
+    cfg.numWaves = std::clamp(JsonField::readOr(j, "numWaves", cfg.numWaves),
                               0, WaterSurfaceConfig::MAX_WAVES);
 
-    if (j.contains("waves") && j["waves"].is_array())
+    const json& waves = JsonField::arrayAt(j, "waves");
+    const int waveCount = std::min(static_cast<int>(waves.size()), WaterSurfaceConfig::MAX_WAVES);
+    for (int i = 0; i < waveCount; ++i)
     {
-        int count = std::min(static_cast<int>(j["waves"].size()),
-                             WaterSurfaceConfig::MAX_WAVES);
-        for (int i = 0; i < count; ++i)
+        const auto& w = waves[static_cast<size_t>(i)];
+        if (!w.is_object())
         {
-            const auto& w = j["waves"][static_cast<size_t>(i)];
-            cfg.waves[i].amplitude = w.value("amplitude", cfg.waves[i].amplitude);
-            cfg.waves[i].wavelength = WaterSurfaceConfig::clampWavelength(
-                w.value("wavelength", cfg.waves[i].wavelength));
-            cfg.waves[i].speed = w.value("speed", cfg.waves[i].speed);
-            cfg.waves[i].direction = w.value("direction", cfg.waves[i].direction);
+            JsonField::warnUnusable("waves");
+            continue;
         }
+        cfg.waves[i].amplitude = JsonField::readOr(w, "amplitude", cfg.waves[i].amplitude);
+        cfg.waves[i].wavelength = WaterSurfaceConfig::clampWavelength(
+            JsonField::readOr(w, "wavelength", cfg.waves[i].wavelength));
+        cfg.waves[i].speed = JsonField::readOr(w, "speed", cfg.waves[i].speed);
+        cfg.waves[i].direction = JsonField::readOr(w, "direction", cfg.waves[i].direction);
     }
 
-    cfg.shallowColor = readVec4(j, "shallowColor", cfg.shallowColor);
-    cfg.deepColor = readVec4(j, "deepColor", cfg.deepColor);
-    cfg.depthDistance = j.value("depthDistance", cfg.depthDistance);
-    cfg.refractionStrength = j.value("refractionStrength", cfg.refractionStrength);
-    cfg.normalStrength = j.value("normalStrength", cfg.normalStrength);
-    cfg.dudvStrength = j.value("dudvStrength", cfg.dudvStrength);
-    cfg.flowSpeed = j.value("flowSpeed", cfg.flowSpeed);
-    cfg.specularPower = j.value("specularPower", cfg.specularPower);
+    cfg.shallowColor = JsonField::readVecOr(j, "shallowColor", cfg.shallowColor);
+    cfg.deepColor = JsonField::readVecOr(j, "deepColor", cfg.deepColor);
+    cfg.depthDistance = JsonField::readOr(j, "depthDistance", cfg.depthDistance);
+    cfg.refractionStrength = JsonField::readOr(j, "refractionStrength", cfg.refractionStrength);
+    cfg.normalStrength = JsonField::readOr(j, "normalStrength", cfg.normalStrength);
+    cfg.dudvStrength = JsonField::readOr(j, "dudvStrength", cfg.dudvStrength);
+    cfg.flowSpeed = JsonField::readOr(j, "flowSpeed", cfg.flowSpeed);
+    cfg.specularPower = JsonField::readOr(j, "specularPower", cfg.specularPower);
     // A scene saved before these two were kept has neither, and keeps the defaults.
-    cfg.reflectionMode = waterReflectionFromString(j.value("reflectionMode", std::string()),
+    cfg.reflectionMode = waterReflectionFromString(JsonField::readOr(j, "reflectionMode", std::string()),
                                                    cfg.reflectionMode);
-    cfg.reflectionResolutionScale = j.value("reflectionResolutionScale",
+    cfg.reflectionResolutionScale = JsonField::readOr(j, "reflectionResolutionScale",
                                              cfg.reflectionResolutionScale);
-    cfg.refractionEnabled = j.value("refractionEnabled", cfg.refractionEnabled);
-    cfg.causticsEnabled = j.value("causticsEnabled", cfg.causticsEnabled);
-    cfg.causticsIntensity = j.value("causticsIntensity", cfg.causticsIntensity);
-    cfg.causticsScale = j.value("causticsScale", cfg.causticsScale);
-    cfg.qualityTier = j.value("qualityTier", cfg.qualityTier);
-    cfg.windDrivenAmplitude = j.value("windDrivenAmplitude", cfg.windDrivenAmplitude);
-    cfg.turbidity = j.value("turbidity", cfg.turbidity);
+    cfg.refractionEnabled = JsonField::readOr(j, "refractionEnabled", cfg.refractionEnabled);
+    cfg.causticsEnabled = JsonField::readOr(j, "causticsEnabled", cfg.causticsEnabled);
+    cfg.causticsIntensity = JsonField::readOr(j, "causticsIntensity", cfg.causticsIntensity);
+    cfg.causticsScale = JsonField::readOr(j, "causticsScale", cfg.causticsScale);
+    cfg.qualityTier = JsonField::readOr(j, "qualityTier", cfg.qualityTier);
+    cfg.windDrivenAmplitude = JsonField::readOr(j, "windDrivenAmplitude", cfg.windDrivenAmplitude);
+    cfg.turbidity = JsonField::readOr(j, "turbidity", cfg.turbidity);
 }
 
 static void deserializeWaterSurface(const json& j, Entity& entity, ResourceManager&)
@@ -669,7 +667,8 @@ static AttenuationModel readAttenuationModel(const json& j, AttenuationModel fal
     {
         return fallback;
     }
-    const std::string label = j.value("attenuationModel", std::string());
+    const std::string label = JsonField::readOr(j, "attenuationModel",
+                                                std::string(attenuationModelLabel(fallback)));
     AttenuationModel model = fallback;
     if (!attenuationModelFromLabel(label, model))
     {
@@ -751,23 +750,23 @@ static json serializeAudioSource(const AudioSourceComponent& comp)
 static void deserializeAudioSource(const json& j, Entity& entity, ResourceManager&)
 {
     auto* comp = entity.addComponent<AudioSourceComponent>();
-    comp->clipPath      = sanitizeAssetPath(j.value("clipPath", std::string("")), "clipPath");
-    comp->volume        = j.value("volume", 1.0f);
-    comp->bus           = audioBusFromString(j.value("bus", std::string("Sfx")));
-    comp->pitch         = j.value("pitch", 1.0f);
-    comp->minDistance   = j.value("minDistance", 1.0f);
-    comp->maxDistance   = j.value("maxDistance", 50.0f);
-    comp->rolloffFactor = j.value("rolloffFactor", 1.0f);
+    comp->clipPath      = sanitizeAssetPath(JsonField::readOr(j, "clipPath", std::string("")), "clipPath");
+    comp->volume        = JsonField::readOr(j, "volume", 1.0f);
+    comp->bus           = audioBusFromString(JsonField::readOr(j, "bus", std::string("Sfx")));
+    comp->pitch         = JsonField::readOr(j, "pitch", 1.0f);
+    comp->minDistance   = JsonField::readOr(j, "minDistance", 1.0f);
+    comp->maxDistance   = JsonField::readOr(j, "maxDistance", 50.0f);
+    comp->rolloffFactor = JsonField::readOr(j, "rolloffFactor", 1.0f);
     comp->attenuationModel = readAttenuationModel(j, comp->attenuationModel);
-    comp->velocity          = readVec3(j, "velocity", glm::vec3(0.0f));
+    comp->velocity          = JsonField::readVecOr(j, "velocity", glm::vec3(0.0f));
     comp->occlusionMaterial = occlusionMaterialFromString(
-        j.value("occlusionMaterial", std::string("Air")));
-    comp->occlusionFraction = j.value("occlusionFraction", 0.0f);
-    comp->loop     = j.value("loop", false);
-    comp->autoPlay = j.value("autoPlay", false);
-    comp->spatial  = j.value("spatial", true);
+        JsonField::readOr(j, "occlusionMaterial", std::string("Air")));
+    comp->occlusionFraction = JsonField::readOr(j, "occlusionFraction", 0.0f);
+    comp->loop     = JsonField::readOr(j, "loop", false);
+    comp->autoPlay = JsonField::readOr(j, "autoPlay", false);
+    comp->spatial  = JsonField::readOr(j, "spatial", true);
     comp->priority = soundPriorityFromString(
-        j.value("priority", std::string("Normal")));
+        JsonField::readOr(j, "priority", std::string("Normal")));
 }
 
 static json serializeReverbZone(const ReverbZoneComponent& comp)
@@ -784,11 +783,11 @@ static json serializeReverbZone(const ReverbZoneComponent& comp)
 static void deserializeReverbZone(const json& j, Entity& entity, ResourceManager&)
 {
     auto* comp = entity.addComponent<ReverbZoneComponent>();
-    comp->coreRadius  = j.value("coreRadius", 5.0f);
-    comp->falloffBand = j.value("falloffBand", 2.0f);
-    comp->preset      = reverbPresetFromLabel(j.value("preset", std::string("Generic")));
-    comp->irPath      = sanitizeAssetPath(j.value("irPath", std::string("")), "irPath");
-    comp->wetGain     = j.value("wetGain", 0.30f);
+    comp->coreRadius  = JsonField::readOr(j, "coreRadius", 5.0f);
+    comp->falloffBand = JsonField::readOr(j, "falloffBand", 2.0f);
+    comp->preset      = reverbPresetFromLabel(JsonField::readOr(j, "preset", std::string("Generic")));
+    comp->irPath      = sanitizeAssetPath(JsonField::readOr(j, "irPath", std::string("")), "irPath");
+    comp->wetGain     = JsonField::readOr(j, "wetGain", 0.30f);
 }
 
 static json serializeAmbientZone(const AmbientZoneComponent& comp)
@@ -811,25 +810,30 @@ static void deserializeAmbientZone(const json& j, Entity& entity, ResourceManage
 {
     auto* comp = entity.addComponent<AmbientZoneComponent>();
     const AmbientZoneComponent defaults;
-    comp->zone.clipPath    = sanitizeAssetPath(j.value("clipPath", defaults.zone.clipPath),
+    comp->zone.clipPath    = sanitizeAssetPath(JsonField::readOr(j, "clipPath", defaults.zone.clipPath),
                                                "clipPath");
-    comp->zone.coreRadius  = j.value("coreRadius", defaults.zone.coreRadius);
-    comp->zone.falloffBand = j.value("falloffBand", defaults.zone.falloffBand);
-    comp->zone.maxVolume   = j.value("maxVolume", defaults.zone.maxVolume);
-    comp->zone.priority    = j.value("priority", defaults.zone.priority);
-    comp->windows          = j.value("windows", defaults.windows);
+    comp->zone.coreRadius  = JsonField::readOr(j, "coreRadius", defaults.zone.coreRadius);
+    comp->zone.falloffBand = JsonField::readOr(j, "falloffBand", defaults.zone.falloffBand);
+    comp->zone.maxVolume   = JsonField::readOr(j, "maxVolume", defaults.zone.maxVolume);
+    comp->zone.priority    = JsonField::readOr(j, "priority", defaults.zone.priority);
+    comp->windows          = JsonField::readOr(j, "windows", defaults.windows);
     comp->oneShotClips.clear();
-    for (const std::string& clip : j.value("oneShotClips", defaults.oneShotClips))
+    for (const json& clip : JsonField::arrayAt(j, "oneShotClips"))
     {
-        const std::string safe = sanitizeAssetPath(clip, "oneShotClips");
+        if (!clip.is_string())
+        {
+            JsonField::warnUnusable("oneShotClips");
+            continue;
+        }
+        const std::string safe = sanitizeAssetPath(clip.get<std::string>(), "oneShotClips");
         if (!safe.empty())
         {
             comp->oneShotClips.push_back(safe);
         }
     }
-    comp->oneShotVolume    = j.value("oneShotVolume", defaults.oneShotVolume);
-    comp->minIntervalSeconds = j.value("minIntervalSeconds", defaults.minIntervalSeconds);
-    comp->maxIntervalSeconds = j.value("maxIntervalSeconds", defaults.maxIntervalSeconds);
+    comp->oneShotVolume    = JsonField::readOr(j, "oneShotVolume", defaults.oneShotVolume);
+    comp->minIntervalSeconds = JsonField::readOr(j, "minIntervalSeconds", defaults.minIntervalSeconds);
+    comp->maxIntervalSeconds = JsonField::readOr(j, "maxIntervalSeconds", defaults.maxIntervalSeconds);
 }
 
 static json serializeAcousticProbe(const AcousticProbeComponent& comp)
@@ -843,8 +847,8 @@ static json serializeAcousticProbe(const AcousticProbeComponent& comp)
 static void deserializeAcousticProbe(const json& j, Entity& entity, ResourceManager&)
 {
     auto* comp = entity.addComponent<AcousticProbeComponent>();
-    comp->influenceRadius = j.value("influenceRadius", 10.0f);
-    comp->bakedIrPath     = sanitizeAssetPath(j.value("bakedIrPath", std::string("")),
+    comp->influenceRadius = JsonField::readOr(j, "influenceRadius", 10.0f);
+    comp->bakedIrPath     = sanitizeAssetPath(JsonField::readOr(j, "bakedIrPath", std::string("")),
                                               "bakedIrPath");
 }
 
@@ -1126,6 +1130,22 @@ static int countMissingAssets(const Entity& entity)
     return missing;
 }
 
+/// @brief Reads one saved component into @a entity.
+static void deserializeComponent(const ComponentSerializerRegistry::Entry& entry, const json& j,
+                                 Entity& entity, ResourceManager& resources)
+{
+    const JsonField::Scope scope("entity '" + entity.getName() + "', " + entry.typeName);
+    try
+    {
+        entry.deserialize(j, entity, resources);
+    }
+    catch (const json::exception& e)
+    {
+        // A component registered elsewhere may read its fields without JsonField.
+        JsonField::warn(std::string("only partly read: ") + e.what());
+    }
+}
+
 /// @param references Collects links between entities for a file, whose ids are
 ///        new. Null for the Play copy, which gives each entity its own id back.
 static Entity* deserializeEntityRecursive(
@@ -1145,7 +1165,9 @@ static Entity* deserializeEntityRecursive(
         return nullptr;
     }
 
-    std::string name = j.value("name", std::string("Entity"));
+    JsonField::Scope scope("an entity");
+    const std::string name = JsonField::readOr(j, "name", std::string("Entity"));
+    scope.rename("entity '" + name + "'");
 
     // Create entity — as child of parent, or as root-level scene entity
     Entity* entity = nullptr;
@@ -1165,16 +1187,20 @@ static Entity* deserializeEntityRecursive(
         {
             entity->restoreId(j["id"].get<uint32_t>());
         }
-        entity->setActive(j.value("active", true));
+        entity->setActive(JsonField::readOr(j, "active", true));
     }
 
     // Transform
-    if (j.contains("transform") && j["transform"].is_object())
+    if (j.contains("transform") && !j["transform"].is_object())
+    {
+        JsonField::warnUnusable("transform");
+    }
+    else if (j.contains("transform"))
     {
         const auto& t = j["transform"];
-        entity->transform.position = readVec3(t, "position", glm::vec3(0.0f));
-        entity->transform.rotation = readVec3(t, "rotation", glm::vec3(0.0f));
-        entity->transform.scale = readVec3(t, "scale", glm::vec3(1.0f));
+        entity->transform.position = JsonField::readVecOr(t, "position", glm::vec3(0.0f));
+        entity->transform.rotation = JsonField::readVecOr(t, "rotation", glm::vec3(0.0f));
+        entity->transform.scale = JsonField::readVecOr(t, "scale", glm::vec3(1.0f));
         if (t.contains("matrix"))
         {
             glm::mat4 matrix(1.0f);
@@ -1191,11 +1217,15 @@ static Entity* deserializeEntityRecursive(
     }
 
     // Entity state
-    entity->setVisible(j.value("visible", true));
-    entity->setLocked(j.value("locked", false));
+    entity->setVisible(JsonField::readOr(j, "visible", true));
+    entity->setLocked(JsonField::readOr(j, "locked", false));
 
     // Components — registry-driven dispatch.
-    if (j.contains("components") && j["components"].is_object())
+    if (j.contains("components") && !j["components"].is_object())
+    {
+        JsonField::warnUnusable("components");
+    }
+    else if (j.contains("components"))
     {
         const auto& comps = j["components"];
         const auto& registry = ComponentSerializerRegistry::instance();
@@ -1203,12 +1233,13 @@ static Entity* deserializeEntityRecursive(
         {
             if (!it.value().is_object())
             {
+                JsonField::warnUnusable(it.key().c_str());
                 continue;
             }
             const auto* entry = registry.findByName(it.key());
             if (entry)
             {
-                entry->deserialize(it.value(), *entity, resources);
+                deserializeComponent(*entry, it.value(), *entity, resources);
             }
             else
             {
@@ -1226,12 +1257,9 @@ static Entity* deserializeEntityRecursive(
     }
 
     // Children (recursive)
-    if (j.contains("children") && j["children"].is_array())
+    for (const auto& childJson : JsonField::arrayAt(j, "children"))
     {
-        for (const auto& childJson : j["children"])
-        {
-            deserializeEntityRecursive(childJson, scene, resources, entity, depth + 1, references);
-        }
+        deserializeEntityRecursive(childJson, scene, resources, entity, depth + 1, references);
     }
 
     return entity;
@@ -1249,7 +1277,10 @@ Entity* deserializeEntity(const json& j, Scene& scene, ResourceManager& resource
                           EntityReferences::Loader& references)
 {
     ensureBuiltinsRegistered();
-    return deserializeEntityRecursive(j, scene, resources, nullptr, /*depth=*/0, &references);
+    const JsonField::Scope scope("the file");
+    Entity* entity = deserializeEntityRecursive(j, scene, resources, nullptr, /*depth=*/0, &references);
+    references.addWarnings(scope.warnings());
+    return entity;
 }
 
 Entity* deserializeEntityKeepingIds(const json& j, Scene& scene, ResourceManager& resources)

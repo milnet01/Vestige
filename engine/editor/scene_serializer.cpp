@@ -619,6 +619,7 @@ static SceneSerializerResult loadSceneEntities(
     loadScenePart("links between entities", path, result.warningCount,
                   [&]() { references.resolve(); });
     result.missingAssetCount = references.missingAssets();
+    result.warningCount += references.warnings();
 
     // Rebuild entity ID lookup index after bulk deserialization
     scene.rebuildEntityIndex();

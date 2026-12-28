@@ -7,6 +7,7 @@
 ///        layout of the dialogs that decide about it (3D_E-1795).
 #include "editor/command_history.h"
 #include "core/i_system.h"
+#include "core/logger.h"
 #include "core/system_registry.h"
 #include "core/world_clock.h"
 #include "editor/file_menu.h"
@@ -28,6 +29,7 @@
 #include "systems/audio_system.h"
 #include "systems/terrain_system.h"
 #include "systems/ui_system.h"
+#include "utils/component_serializer_registry.h"
 #include "utils/entity_serializer.h"
 #include "utils/material_library.h"
 
@@ -43,12 +45,14 @@
 #include <imgui_internal.h>  // ClearActiveID
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -502,11 +506,48 @@ TEST(PlayFromStart, SceneIsCopiedAfterTheMeadowIsFinished_1462)
 // 3D_E-1457: a damaged prefab or material preset is refused
 // ---------------------------------------------------------------------------
 
-TEST(DamagedFile, PrefabWithAWrongTypeLeavesTheSceneAlone_1457)
+// 3D_E-1089: one wrongly typed field does not cost the user the prefab.
+TEST(DamagedFile, PrefabWithAWrongTypeLoadsWithoutThatField_1089)
 {
     const ScopedConfig config;
+    const fs::path file = config.root / "typo.json";
+    writeText(file, R"({"name":"Typo","root":{"name":"Top","visible":"no",
+                        "children":[{"name":5},{"name":"Second"}]}})");
+    Scene scene("Working");
+    ResourceManager resources;
+    PrefabSystem prefabs;
+    Logger::clearEntries();
+
+    Entity* loaded = nullptr;
+    EXPECT_NO_THROW(loaded = prefabs.loadPrefab(file.string(), scene, resources));
+
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_TRUE(loaded->isVisible());
+    ASSERT_EQ(loaded->getChildren().size(), 2u);
+    EXPECT_EQ(loaded->getChildren()[0]->getName(), "Entity");
+    EXPECT_EQ(loaded->getChildren()[1]->getName(), "Second");
+    const auto entries = Logger::getEntries();
+    for (const char* field : {"\"visible\"", "\"name\""})
+    {
+        EXPECT_TRUE(std::any_of(entries.begin(), entries.end(), [field](const LogEntry& entry)
+        {
+            return entry.level == LogLevel::Warning
+                && entry.message.find(field) != std::string::npos;
+        })) << "no warning names " << field;
+    }
+}
+
+TEST(DamagedFile, PrefabThatCannotBeReadLeavesTheSceneAlone_1457)
+{
+    EntitySerializer::ensureBuiltinsRegistered();
+    ComponentSerializerRegistry::instance().registerEntry({
+        "Test1457Throws",
+        [](const Entity&, const ResourceManager&) { return json(); },
+        [](const json&, Entity&, ResourceManager&) { throw std::runtime_error("unreadable"); }});
+    const ScopedConfig config;
     const fs::path file = config.root / "bad.json";
-    writeText(file, R"({"name":"Bad","root":{"name":"Top","children":[{"name":5}]}})");
+    writeText(file, R"({"name":"Bad","root":{"name":"Top",
+                        "children":[{"name":"Child","components":{"Test1457Throws":{}}}]}})");
     Scene scene("Working");
     scene.createEntity("Keep");
     ResourceManager resources;

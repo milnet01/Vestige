@@ -7,6 +7,7 @@
 #include "renderer/material.h"
 #include "resource/resource_manager.h"
 #include "core/logger.h"
+#include "utils/json_field.h"
 #include "utils/path_sandbox.h"
 
 #include <iterator>
@@ -25,15 +26,6 @@ namespace
 json vec3ToJson(const glm::vec3& v)
 {
     return {v.x, v.y, v.z};
-}
-
-glm::vec3 readVec3(const json& j, const std::string& key, const glm::vec3& def)
-{
-    if (!j.contains(key) || !j[key].is_array() || j[key].size() < 3)
-    {
-        return def;
-    }
-    return glm::vec3(j[key][0].get<float>(), j[key][1].get<float>(), j[key][2].get<float>());
 }
 
 using TexturePtr = std::shared_ptr<Texture>;
@@ -179,28 +171,28 @@ json toJson(const Material& mat, const ResourceManager& resources)
 
 void apply(const json& j, Material& mat, ResourceManager& resources, TexturePaths paths)
 {
-    if (j.value("type", std::string("PBR")) == "BLINN_PHONG")
+    if (JsonField::readOr(j, "type", std::string("PBR")) == "BLINN_PHONG")
     {
         mat.setType(MaterialType::BLINN_PHONG);
-        mat.setDiffuseColor(readVec3(j, "diffuseColor", glm::vec3(0.8f)));
-        mat.setSpecularColor(readVec3(j, "specularColor", glm::vec3(1.0f)));
-        mat.setShininess(j.value("shininess", 32.0f));
+        mat.setDiffuseColor(JsonField::readVecOr(j, "diffuseColor", glm::vec3(0.8f)));
+        mat.setSpecularColor(JsonField::readVecOr(j, "specularColor", glm::vec3(1.0f)));
+        mat.setShininess(JsonField::readOr(j, "shininess", 32.0f));
     }
     else
     {
         mat.setType(MaterialType::PBR);
-        mat.setAlbedo(readVec3(j, "albedo", glm::vec3(0.8f)));
-        mat.setMetallic(j.value("metallic", 0.0f));
-        mat.setRoughness(j.value("roughness", 0.5f));
-        mat.setAo(j.value("ao", 1.0f));
-        mat.setEmissive(readVec3(j, "emissive", glm::vec3(0.0f)));
-        mat.setEmissiveStrength(j.value("emissiveStrength", 1.0f));
-        mat.setClearcoat(j.value("clearcoat", 0.0f));
-        mat.setClearcoatRoughness(j.value("clearcoatRoughness", 0.04f));
-        mat.setUvScale(j.value("uvScale", 1.0f));
-        mat.setSubsurfaceStrength(j.value("subsurfaceStrength", 0.0f));
-        mat.setSubsurfaceColor(readVec3(j, "subsurfaceColor", glm::vec3(1.0f)));
-        mat.setSubsurfaceThickness(j.value("subsurfaceThickness", 0.5f));
+        mat.setAlbedo(JsonField::readVecOr(j, "albedo", glm::vec3(0.8f)));
+        mat.setMetallic(JsonField::readOr(j, "metallic", 0.0f));
+        mat.setRoughness(JsonField::readOr(j, "roughness", 0.5f));
+        mat.setAo(JsonField::readOr(j, "ao", 1.0f));
+        mat.setEmissive(JsonField::readVecOr(j, "emissive", glm::vec3(0.0f)));
+        mat.setEmissiveStrength(JsonField::readOr(j, "emissiveStrength", 1.0f));
+        mat.setClearcoat(JsonField::readOr(j, "clearcoat", 0.0f));
+        mat.setClearcoatRoughness(JsonField::readOr(j, "clearcoatRoughness", 0.04f));
+        mat.setUvScale(JsonField::readOr(j, "uvScale", 1.0f));
+        mat.setSubsurfaceStrength(JsonField::readOr(j, "subsurfaceStrength", 0.0f));
+        mat.setSubsurfaceColor(JsonField::readVecOr(j, "subsurfaceColor", glm::vec3(1.0f)));
+        mat.setSubsurfaceThickness(JsonField::readOr(j, "subsurfaceThickness", 0.5f));
     }
 
     const json filters = j.value("textureFilters", json::object());
@@ -215,8 +207,8 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
         {
             continue;
         }
-        const std::string path = j[slot.key].get<std::string>();
-        if (!pathAllowed(path, slot.key, paths))
+        const std::string path = JsonField::readOr(j, slot.key, std::string());
+        if (path.empty() || !pathAllowed(path, slot.key, paths))
         {
             continue;
         }
@@ -235,18 +227,18 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
         }
     }
 
-    mat.setHeightScale(j.value("heightScale", 0.05f));
-    mat.setPomEnabled(j.value("pomEnabled", false));
-    mat.setStochasticTiling(j.value("stochasticTiling", false));
+    mat.setHeightScale(JsonField::readOr(j, "heightScale", 0.05f));
+    mat.setPomEnabled(JsonField::readOr(j, "pomEnabled", false));
+    mat.setStochasticTiling(JsonField::readOr(j, "stochasticTiling", false));
 
-    const std::string alphaStr = j.value("alphaMode", std::string("OPAQUE"));
+    const std::string alphaStr = JsonField::readOr(j, "alphaMode", std::string("OPAQUE"));
     if (alphaStr == "MASK")       mat.setAlphaMode(AlphaMode::MASK);
     else if (alphaStr == "BLEND") mat.setAlphaMode(AlphaMode::BLEND);
     else                          mat.setAlphaMode(AlphaMode::OPAQUE);
 
-    mat.setAlphaCutoff(j.value("alphaCutoff", 0.5f));
-    mat.setDoubleSided(j.value("doubleSided", false));
-    mat.setBaseColorAlpha(j.value("baseColorAlpha", 1.0f));
+    mat.setAlphaCutoff(JsonField::readOr(j, "alphaCutoff", 0.5f));
+    mat.setDoubleSided(JsonField::readOr(j, "doubleSided", false));
+    mat.setBaseColorAlpha(JsonField::readOr(j, "baseColorAlpha", 1.0f));
 }
 
 } // namespace MaterialJson

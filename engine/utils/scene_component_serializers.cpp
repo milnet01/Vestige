@@ -20,8 +20,8 @@
 #include "scene/sprite_component.h"
 #include "scene/tilemap_component.h"
 #include "utils/component_serializer_registry.h"
+#include "utils/json_field.h"
 #include "utils/json_number.h"
-#include "utils/json_string.h"
 #include "utils/path_sandbox.h"
 
 #include <nlohmann/json.hpp>
@@ -55,54 +55,56 @@ json vecJson(const Vec& v)
     return out;
 }
 
-/// @brief A vector of finite numbers, each in [-kMaxExtent, kMaxExtent];
-///        anything else keeps @a fallback.
+/// @brief Reads finite numbers, each kept in [-kMaxExtent, kMaxExtent]. False,
+///        with @a out unchanged, when @a v is anything else.
 template <typename Vec>
-Vec vecOr(const json& v, const Vec& fallback)
+bool readNumbers(const json& v, Vec& out)
 {
     if (!v.is_array() || v.size() != static_cast<size_t>(Vec::length()))
     {
-        return fallback;
+        return false;
     }
-    Vec out;
+    Vec numbers;
     for (int i = 0; i < Vec::length(); ++i)
     {
         float number = 0.0f;
         if (!JsonNumber::toFloat(v[static_cast<size_t>(i)], number))
         {
-            return fallback;
+            return false;
         }
-        out[i] = std::clamp(number, -kMaxExtent, kMaxExtent);
+        numbers[i] = std::clamp(number, -kMaxExtent, kMaxExtent);
     }
-    return out;
+    out = numbers;
+    return true;
 }
 
 template <typename Vec>
 Vec readVec(const json& j, const char* key, const Vec& fallback)
 {
     const auto it = j.find(key);
-    return it == j.end() ? fallback : vecOr(*it, fallback);
+    if (it == j.end())
+    {
+        return fallback;
+    }
+    Vec out = fallback;
+    if (!readNumbers(*it, out))
+    {
+        JsonField::warnUnusable(key);
+    }
+    return out;
 }
 
 float readClamped(const json& j, const char* key, float fallback, float low, float high)
 {
-    return std::clamp(JsonNumber::valueOr(j, key, fallback), low, high);
+    return std::clamp(JsonField::readOr(j, key, fallback), low, high);
 }
 
 /// @brief An enum stored as its number; @a fallback when it names no value.
 template <typename E>
 E readEnum(const json& j, const char* key, E fallback, E last)
 {
-    const int value = JsonNumber::valueOr(j, key, static_cast<int>(fallback));
+    const int value = JsonField::readOr(j, key, static_cast<int>(fallback));
     return (value >= 0 && value <= static_cast<int>(last)) ? static_cast<E>(value) : fallback;
-}
-
-/// @brief The array at @a key, or an empty one.
-const json& arrayAt(const json& j, const char* key)
-{
-    static const json kEmpty = json::array();
-    const auto it = j.find(key);
-    return (it != j.end() && it->is_array()) ? *it : kEmpty;
 }
 
 // --- Sprite atlas ---
@@ -125,7 +127,7 @@ json writeAtlas(const std::shared_ptr<SpriteAtlas>& atlas, const Entity& owner)
 std::shared_ptr<SpriteAtlas> readAtlas(const json& j, const Entity& owner,
                                        ResourceManager& resources)
 {
-    const std::string path = JsonString::valueOr(j, "atlas", "");
+    const std::string path = JsonField::readOr(j, "atlas", std::string());
     if (path.empty())
     {
         return nullptr;
@@ -188,7 +190,7 @@ void readPressurePlate(const json& j, Entity& e)
     c->detectionRadius = readClamped(j, "detectionRadius", c->detectionRadius, kMinSize, kMaxExtent);
     c->detectionHeight = readClamped(j, "detectionHeight", c->detectionHeight, -kMaxExtent, kMaxExtent);
     c->queryInterval = readClamped(j, "queryInterval", c->queryInterval, 0.0f, kMaxSeconds);
-    c->inverted = JsonNumber::valueOr(j, "inverted", c->inverted);
+    c->inverted = JsonField::readOr(j, "inverted", c->inverted);
 }
 
 // --- Sprite ---
@@ -224,23 +226,23 @@ json writeSpriteAnimation(const SpriteAnimation& animation)
 std::shared_ptr<SpriteAnimation> readSpriteAnimation(const json& j)
 {
     auto animation = std::make_shared<SpriteAnimation>();
-    for (const json& entry : arrayAt(j, "clips"))
+    for (const json& entry : JsonField::arrayAt(j, "clips"))
     {
         if (!entry.is_object())
         {
             continue;
         }
         SpriteAnimationClip clip;
-        clip.name = JsonString::valueOr(entry, "name", "");
+        clip.name = JsonField::readOr(entry, "name", std::string());
         clip.direction = readEnum(entry, "direction", clip.direction,
                                   SpriteAnimationDirection::PingPong);
-        clip.loop = JsonNumber::valueOr(entry, "loop", clip.loop);
-        for (const json& frameJson : arrayAt(entry, "frames"))
+        clip.loop = JsonField::readOr(entry, "loop", clip.loop);
+        for (const json& frameJson : JsonField::arrayAt(entry, "frames"))
         {
             SpriteAnimationFrame frame;
             if (frameJson.is_object())
             {
-                frame.name = JsonString::valueOr(frameJson, "name", "");
+                frame.name = JsonField::readOr(frameJson, "name", std::string());
                 frame.durationMs = readClamped(frameJson, "ms", frame.durationMs,
                                                1.0f, kMaxSeconds * 1000.0f);
             }
@@ -248,11 +250,11 @@ std::shared_ptr<SpriteAnimation> readSpriteAnimation(const json& j)
         }
         animation->addClip(std::move(clip));
     }
-    const std::string current = JsonString::valueOr(j, "current", "");
+    const std::string current = JsonField::readOr(j, "current", std::string());
     if (animation->findClip(current) != nullptr)
     {
         animation->play(current);
-        if (!JsonNumber::valueOr(j, "playing", true))
+        if (!JsonField::readOr(j, "playing", true))
         {
             animation->stop();
         }
@@ -286,20 +288,24 @@ void readSprite(const json& j, Entity& e, ResourceManager& resources)
 {
     auto* c = e.addComponent<SpriteComponent>();
     c->atlas = readAtlas(j, e, resources);
-    c->frameName = JsonString::valueOr(j, "frame", c->frameName);
+    c->frameName = JsonField::readOr(j, "frame", c->frameName);
     c->tint = readVec(j, "tint", c->tint);
     c->pivot = readVec(j, "pivot", c->pivot);
-    c->flipX = JsonNumber::valueOr(j, "flipX", c->flipX);
-    c->flipY = JsonNumber::valueOr(j, "flipY", c->flipY);
+    c->flipX = JsonField::readOr(j, "flipX", c->flipX);
+    c->flipY = JsonField::readOr(j, "flipY", c->flipY);
     c->pixelsPerUnit = readClamped(j, "pixelsPerUnit", c->pixelsPerUnit, kMinSize, kMaxExtent);
-    c->sortingLayer = JsonNumber::valueOr(j, "sortingLayer", c->sortingLayer);
-    c->orderInLayer = JsonNumber::valueOr(j, "orderInLayer", c->orderInLayer);
-    c->sortByY = JsonNumber::valueOr(j, "sortByY", c->sortByY);
-    c->isTransparent = JsonNumber::valueOr(j, "transparent", c->isTransparent);
+    c->sortingLayer = JsonField::readOr(j, "sortingLayer", c->sortingLayer);
+    c->orderInLayer = JsonField::readOr(j, "orderInLayer", c->orderInLayer);
+    c->sortByY = JsonField::readOr(j, "sortByY", c->sortByY);
+    c->isTransparent = JsonField::readOr(j, "transparent", c->isTransparent);
     const auto animation = j.find("animation");
     if (animation != j.end() && animation->is_object())
     {
         c->animation = readSpriteAnimation(*animation);
+    }
+    else if (animation != j.end())
+    {
+        JsonField::warnUnusable("animation");
     }
 }
 
@@ -352,14 +358,14 @@ json writeTilemap(const TilemapComponent& c)
 TilemapLayer readTilemapLayer(const json& j, const Entity& owner)
 {
     TilemapLayer layer;
-    layer.name = JsonString::valueOr(j, "name", layer.name);
-    layer.zOrder = JsonNumber::valueOr(j, "zOrder", layer.zOrder);
+    layer.name = JsonField::readOr(j, "name", layer.name);
+    layer.zOrder = JsonField::readOr(j, "zOrder", layer.zOrder);
 
     // The grid is never larger than the cells the file really holds, so a
     // false width or height cannot ask for the memory.
-    const json& cells = arrayAt(j, "cells");
-    const int width = std::clamp(JsonNumber::valueOr(j, "width", 0), 0, 0x7FFF);
-    const int height = std::clamp(JsonNumber::valueOr(j, "height", 0), 0, 0x7FFF);
+    const json& cells = JsonField::arrayAt(j, "cells");
+    const int width = std::clamp(JsonField::readOr(j, "width", 0), 0, 0x7FFF);
+    const int height = std::clamp(JsonField::readOr(j, "height", 0), 0, 0x7FFF);
     const size_t rowsHeld = width > 0 ? cells.size() / static_cast<size_t>(width) : 0;
     const int rows = static_cast<int>(std::min(rowsHeld, static_cast<size_t>(height)));
     if (static_cast<size_t>(width) * static_cast<size_t>(height) != cells.size())
@@ -386,45 +392,45 @@ void readTilemap(const json& j, Entity& e, ResourceManager& resources)
     c->atlas = readAtlas(j, e, resources);
     // Tiles are numbered by their place, so an entry of the wrong type still
     // takes one.
-    for (const json& tile : arrayAt(j, "tiles"))
+    for (const json& tile : JsonField::arrayAt(j, "tiles"))
     {
         TilemapTileDefinition def;
         if (tile.is_object())
         {
-            def.atlasFrameName = JsonString::valueOr(tile, "frame", "");
-            def.isAnimated = JsonNumber::valueOr(tile, "animated", def.isAnimated);
-            def.animationIndex = JsonNumber::valueOr(tile, "animation", def.animationIndex);
+            def.atlasFrameName = JsonField::readOr(tile, "frame", std::string());
+            def.isAnimated = JsonField::readOr(tile, "animated", def.isAnimated);
+            def.animationIndex = JsonField::readOr(tile, "animation", def.animationIndex);
         }
         c->tileDefs.push_back(std::move(def));
     }
-    for (const json& entry : arrayAt(j, "animations"))
+    for (const json& entry : JsonField::arrayAt(j, "animations"))
     {
         TilemapAnimatedTile animation;
         if (entry.is_object())
         {
-            animation.firstTileId = JsonNumber::valueOr(entry, "firstTile", animation.firstTileId);
-            for (const json& frame : arrayAt(entry, "frames"))
+            animation.firstTileId = JsonField::readOr(entry, "firstTile", animation.firstTileId);
+            for (const json& frame : JsonField::arrayAt(entry, "frames"))
             {
                 animation.frames.push_back(frame.is_string() ? frame.get<std::string>()
                                                              : std::string());
             }
             animation.framePeriodSec = readClamped(entry, "framePeriod",
                                                    animation.framePeriodSec, kMinSize, kMaxSeconds);
-            animation.pingPong = JsonNumber::valueOr(entry, "pingPong", animation.pingPong);
+            animation.pingPong = JsonField::readOr(entry, "pingPong", animation.pingPong);
         }
         c->animations.push_back(std::move(animation));
     }
     c->tileWorldSize = readClamped(j, "tileWorldSize", c->tileWorldSize, kMinSize, kMaxExtent);
     c->pixelsPerUnit = readClamped(j, "pixelsPerUnit", c->pixelsPerUnit, kMinSize, kMaxExtent);
-    for (const json& layer : arrayAt(j, "layers"))
+    for (const json& layer : JsonField::arrayAt(j, "layers"))
     {
         if (layer.is_object())
         {
             c->layers.push_back(readTilemapLayer(layer, e));
         }
     }
-    c->sortingLayer = JsonNumber::valueOr(j, "sortingLayer", c->sortingLayer);
-    c->orderInLayer = JsonNumber::valueOr(j, "orderInLayer", c->orderInLayer);
+    c->sortingLayer = JsonField::readOr(j, "sortingLayer", c->sortingLayer);
+    c->orderInLayer = JsonField::readOr(j, "orderInLayer", c->orderInLayer);
     c->scrollSpeed = glm::clamp(readVec(j, "scrollSpeed", c->scrollSpeed),
                                 glm::vec2(-kMaxExtent), glm::vec2(kMaxExtent));
 }
@@ -456,9 +462,9 @@ void readRigidBody2D(const json& j, Entity& e)
     c->linearDamping = readClamped(j, "linearDamping", c->linearDamping, 0.0f, 1000.0f);
     c->angularDamping = readClamped(j, "angularDamping", c->angularDamping, 0.0f, 1000.0f);
     c->gravityScale = readClamped(j, "gravityScale", c->gravityScale, -1000.0f, 1000.0f);
-    c->fixedRotation = JsonNumber::valueOr(j, "fixedRotation", c->fixedRotation);
-    c->categoryBits = JsonNumber::valueOr(j, "categoryBits", c->categoryBits);
-    c->maskBits = JsonNumber::valueOr(j, "maskBits", c->maskBits);
+    c->fixedRotation = JsonField::readOr(j, "fixedRotation", c->fixedRotation);
+    c->categoryBits = JsonField::readOr(j, "categoryBits", c->categoryBits);
+    c->maskBits = JsonField::readOr(j, "maskBits", c->maskBits);
 }
 
 // --- Collider2D ---
@@ -488,11 +494,16 @@ void readCollider2D(const json& j, Entity& e)
     c->halfExtents = glm::max(readVec(j, "halfExtents", c->halfExtents), glm::vec2(kMinSize));
     c->radius = readClamped(j, "radius", c->radius, kMinSize, kMaxExtent);
     c->height = readClamped(j, "height", c->height, kMinSize, kMaxExtent);
-    for (const json& vertex : arrayAt(j, "vertices"))
+    for (const json& vertex : JsonField::arrayAt(j, "vertices"))
     {
-        c->vertices.push_back(vecOr(vertex, glm::vec2(0.0f)));
+        glm::vec2 point(0.0f);
+        if (!readNumbers(vertex, point))
+        {
+            JsonField::warnUnusable("vertices");
+        }
+        c->vertices.push_back(point);
     }
-    c->isSensor = JsonNumber::valueOr(j, "sensor", c->isSensor);
+    c->isSensor = JsonField::readOr(j, "sensor", c->isSensor);
     c->zThickness = readClamped(j, "zThickness", c->zThickness, kMinSize, kMaxExtent);
     c->zOffset = readClamped(j, "zOffset", c->zOffset, -kMaxExtent, kMaxExtent);
 }
@@ -522,7 +533,7 @@ void readCamera2D(const json& j, Entity& e)
                                    glm::vec2(0.0f));
     c->smoothTimeSec = readClamped(j, "smoothTime", c->smoothTimeSec, 0.0f, kMaxSeconds);
     c->maxSpeed = readClamped(j, "maxSpeed", c->maxSpeed, 0.0f, kMaxExtent);
-    c->clampToBounds = JsonNumber::valueOr(j, "clampToBounds", c->clampToBounds);
+    c->clampToBounds = JsonField::readOr(j, "clampToBounds", c->clampToBounds);
     const glm::vec4 bounds = readVec(j, "worldBounds", c->worldBounds);
     // Clamping to a box whose minimum is over its maximum is undefined.
     if (bounds.x <= bounds.z && bounds.y <= bounds.w)

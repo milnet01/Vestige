@@ -590,6 +590,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths.
 | Scene-load size cap exceeded (> 256 MiB) | `SceneSerializerResult{success=false, errorMessage="Scene file exceeds 256 MiB cap..."}` | Reject the file. Cap defends against an OOM-kill from a malicious / corrupt scene (audit H4). |
 | Scene-load JSON depth bomb (≥ 128 nested children) | `entity_serializer.cpp` rejects the document; `countJsonEntities` under-counts (Phase 10.9 Slice 5 D7) | Editor surfaces the deserialise failure. |
 | Missing component type on load (forward-compat) | `Logger::warning` + skip; rest of the entity loads | Designer-time decision — install a build with the missing system, or drop the component on save. |
+| Field with a value of the wrong type, or a number out of range | `JsonField` warns with the entity, component and field; the field keeps its default and the rest loads. Counted in `SceneSerializerResult::warningCount` | Correct the field in the file, or save the scene again. |
 | Missing `format_version` in envelope | `SceneSerializerResult{success=false}` (`format_version == 0` is the sentinel) | Treat as malformed; prompt user. |
 | `format_version` newer than `CURRENT_FORMAT_VERSION` | `migrateScene` returns false → `SceneSerializerResult{success=false}` | Reject; user must upgrade engine. |
 | Save failure (disk full / permission) | `SceneSerializerResult{success=false, errorMessage="atomic-write: ..."}`. Atomic-write didn't commit; the previous file is intact. | Surface to user; in-memory scene stays dirty. |

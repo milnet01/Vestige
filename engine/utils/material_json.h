@@ -29,9 +29,10 @@ enum class TexturePaths
 nlohmann::json toJson(const Material& material, const ResourceManager& resources);
 
 /// @brief Sets @a material from @a j. A missing field takes its default and a
-///        missing texture slot is emptied; a field of the wrong type throws. A
-///        texture path @a paths rejects is skipped. One that fails to load
-///        shows as white, and its path is noted in Material::missingTextures.
+///        missing texture slot is emptied; so does a field whose value cannot be
+///        used, with a JsonField warning that names it. A texture path
+///        @a paths rejects is skipped. One that fails to load shows as white,
+///        and its path is noted in Material::missingTextures.
 void apply(const nlohmann::json& j, Material& material, ResourceManager& resources,
            TexturePaths paths);
 

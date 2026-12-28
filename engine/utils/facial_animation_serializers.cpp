@@ -10,8 +10,7 @@
 #include "core/logger.h"
 #include "scene/entity.h"
 #include "utils/component_serializer_registry.h"
-#include "utils/json_number.h"
-#include "utils/json_string.h"
+#include "utils/json_field.h"
 #include "utils/path_sandbox.h"
 
 #include <nlohmann/json.hpp>
@@ -30,14 +29,14 @@ using json = nlohmann::json;
 template <typename E>
 E readEnum(const json& j, const char* key, E fallback, int count)
 {
-    const int value = JsonNumber::valueOr(j, key, static_cast<int>(fallback));
+    const int value = JsonField::readOr(j, key, static_cast<int>(fallback));
     return (value >= 0 && value < count) ? static_cast<E>(value) : fallback;
 }
 
 /// @brief A finite number in [low, high]; a missing one keeps @a fallback.
 float readClamped(const json& j, const char* key, float fallback, float low, float high)
 {
-    return std::clamp(JsonNumber::valueOr(j, key, fallback), low, high);
+    return std::clamp(JsonField::readOr(j, key, fallback), low, high);
 }
 
 json writeFace(const FacialAnimationComponent& c)
@@ -66,28 +65,18 @@ void readFace(const json& j, Entity& e, ResourceManager&)
     c->expression = readEnum(j, "expression", c->expression, static_cast<int>(Emotion::COUNT));
     c->intensity = readClamped(j, "intensity", c->intensity, 0.0f, 1.0f);
     c->transitionSeconds = readClamped(j, "transitionSeconds", c->transitionSeconds, 0.0f, kMaxSeconds);
-    c->blink = j.value("blink", c->blink);
+    c->blink = JsonField::readOr(j, "blink", c->blink);
     c->blinkMinSeconds = readClamped(j, "blinkMinSeconds", c->blinkMinSeconds,
                                      FacialAnimationComponent::MIN_BLINK_WAIT, kMaxSeconds);
     c->blinkMaxSeconds = readClamped(j, "blinkMaxSeconds", c->blinkMaxSeconds,
                                      c->blinkMinSeconds, kMaxSeconds);
-    c->eyeJitter = j.value("eyeJitter", c->eyeJitter);
+    c->eyeJitter = JsonField::readOr(j, "eyeJitter", c->eyeJitter);
     c->gaze = readEnum(j, "gaze", c->gaze,
                        static_cast<int>(FacialAnimationComponent::GazeMode::ENTITY) + 1);
-    c->gazeTarget = JsonString::valueOr(j, "gazeTarget", c->gazeTarget);
-    c->headJoint = JsonString::valueOr(j, "headJoint", c->headJoint);
-    const auto eyes = j.find("eyePosition");
-    if (eyes != j.end() && eyes->is_array() && eyes->size() == 3)
-    {
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            float value = 0.0f;
-            if (JsonNumber::toFloat((*eyes)[static_cast<size_t>(axis)], value))
-            {
-                c->eyePosition[axis] = std::clamp(value, -kMaxDistance, kMaxDistance);
-            }
-        }
-    }
+    c->gazeTarget = JsonField::readOr(j, "gazeTarget", c->gazeTarget);
+    c->headJoint = JsonField::readOr(j, "headJoint", c->headJoint);
+    c->eyePosition = glm::clamp(JsonField::readVecOr(j, "eyePosition", c->eyePosition),
+                                glm::vec3(-kMaxDistance), glm::vec3(kMaxDistance));
 }
 
 json writeLips(const LipSyncComponent& c)
@@ -106,13 +95,13 @@ void readLips(const json& j, Entity& e, ResourceManager&)
     auto* c = e.addComponent<LipSyncComponent>();
     c->source = readEnum(j, "source", c->source,
                          static_cast<int>(LipSyncComponent::Source::LOUDNESS) + 1);
-    c->trackPath = JsonString::valueOr(j, "trackPath", c->trackPath);
+    c->trackPath = JsonField::readOr(j, "trackPath", c->trackPath);
     if (!PathSandbox::isSafeRelativeAsset(c->trackPath))
     {
         Logger::warning("scene: unsafe path rejected for trackPath: " + c->trackPath);
         c->trackPath.clear();
     }
-    c->loop = j.value("loop", c->loop);
+    c->loop = JsonField::readOr(j, "loop", c->loop);
     c->strength = readClamped(j, "strength", c->strength, 0.0f, 1.0f);
     c->smoothing = readClamped(j, "smoothing", c->smoothing,
                                LipSyncComponent::MIN_SMOOTHING, 1.0f);

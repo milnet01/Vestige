@@ -15,8 +15,11 @@
 #include "formula/expression.h"
 #include "formula/formula.h"
 #include "formula/formula_preset.h"
+#include "renderer/material.h"
+#include "resource/resource_manager.h"
 #include "scripting/script_value.h"
 #include "ui/caption_map.h"
+#include "utils/material_json.h"
 #include "utils/mesh_recipe.h"
 
 #include <gtest/gtest.h>
@@ -168,6 +171,16 @@ TEST(JsonNumberHardening, CaptionDurationIsBounded)
 
 // Already behaves (the finite check after the cast catches it); the fix only
 // removes the out-of-range cast itself. This keeps the behaviour pinned.
+TEST(JsonNumberHardening, MaterialHugeNumbersFallBackToDefaults)
+{
+    const json j = {{"metallic", 1e300}, {"albedo", {1e300, 0.5, 0.5}}};
+    Material material;
+    ResourceManager resources;
+    MaterialJson::apply(j, material, resources, MaterialJson::TexturePaths::SandboxedRelative);
+    EXPECT_FLOAT_EQ(material.getMetallic(), 0.0f);
+    EXPECT_EQ(material.getAlbedo(), glm::vec3(0.8f));
+}
+
 TEST(JsonNumberHardening, MeshRecipeStillRejectsHugeNumbers)
 {
     const json wall = json::parse(R"({"generator":"wall","width":1e300,"height":2.0,"thickness":0.2})");

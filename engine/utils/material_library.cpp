@@ -8,13 +8,13 @@
 #include "core/logger.h"
 #include "utils/atomic_write.h"
 #include "utils/json_dump.h"
+#include "utils/json_field.h"
 #include "utils/json_size_cap.h"
 #include "utils/material_json.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <exception>
 #include <filesystem>
 
 using json = nlohmann::json;
@@ -84,19 +84,23 @@ bool loadMaterial(const std::string& name, Material& target,
         return false;
     }
 
-    // Into a copy: a field of the wrong type throws part way through, and the
-    // material must stay as it was (3D_E-1457).
-    try
+    if (!j->is_object())
     {
-        Material staged = target;
-        MaterialJson::apply(*j, staged, resources, MaterialJson::TexturePaths::Any);
-        target = staged;
-    }
-    catch (const std::exception& e)
-    {
-        Logger::error("MaterialLibrary: Preset '" + name + "' is damaged: " + e.what());
+        Logger::error("MaterialLibrary: Preset '" + name + "' holds no material");
         return false;
     }
+
+    // Into a copy: a damaged preset must leave the material as it was (3D_E-1457).
+    const JsonField::Scope scope("material preset '" + name + "'");
+    Material staged = target;
+    MaterialJson::apply(*j, staged, resources, MaterialJson::TexturePaths::Any);
+    if (scope.warnings() > 0)
+    {
+        Logger::error("MaterialLibrary: Preset '" + name
+                      + "' is damaged and was not loaded; the warnings above name the fields");
+        return false;
+    }
+    target = staged;
     Logger::info("MaterialLibrary: Loaded preset '" + name + "'");
     return true;
 }

@@ -66,8 +66,13 @@ public:
     void addMissingAssets(int count) { m_missingAssets += count; }
     int missingAssets() const { return m_missingAssets; }
 
+    /// @brief Adds fields of this load whose value could not be used.
+    void addWarnings(int count) { m_warnings += count; }
+    int warnings() const { return m_warnings; }
+
 private:
     int m_missingAssets = 0;
+    int m_warnings = 0;
     std::unordered_map<uint32_t, uint32_t> m_idByNumber;
     std::vector<Entity*> m_withReferences;
 };

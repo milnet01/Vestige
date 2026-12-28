@@ -5,6 +5,7 @@
 /// @brief Unit tests for scene save/load round-trip serialization.
 #include "editor/scene_serializer.h"
 #include "core/event_bus.h"
+#include "core/logger.h"
 #include "core/system_events.h"
 #include "environment/foliage_manager.h"
 #include "environment/terrain.h"
@@ -15,11 +16,13 @@
 #include "scene/mesh_renderer.h"
 #include "scene/light_component.h"
 #include "renderer/material.h"
+#include "utils/component_serializer_registry.h"
 #include "utils/entity_serializer.h"
 
 #include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -579,6 +582,94 @@ TEST_F(SceneSerializerTest, WrongTypedNameAndMusicFallBack_1096)
     EXPECT_EQ(scene.getName(), "typed");
     EXPECT_TRUE(music.loopAll);
     EXPECT_TRUE(music.layers.empty());
+}
+
+/// Whether a warning in the log holds every one of @a parts.
+static bool warningNames(const std::vector<std::string>& parts)
+{
+    const auto entries = Logger::getEntries();
+    return std::any_of(entries.begin(), entries.end(), [&parts](const LogEntry& entry)
+    {
+        return entry.level == LogLevel::Warning
+            && std::all_of(parts.begin(), parts.end(), [&entry](const std::string& part)
+               { return entry.message.find(part) != std::string::npos; });
+    });
+}
+
+// 3D_E-1089: one wrongly typed field costs that field alone.
+TEST_F(SceneSerializerTest, WrongTypedFieldKeepsTheRestAndIsNamed_1089)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+    j["entities"] = nlohmann::json::parse(R"([
+        {"name": "Lamp",
+         "transform": {"position": [1, 2, 3], "scale": ["big", 1, 1]},
+         "components": {"PointLight": {"constant": "x", "linear": 0.5, "diffuse": [0.1, 0.2, 0.3]}},
+         "children": [{"name": "Shade"}]},
+        {"name": "Bench"}])");
+    const fs::path path = writeJson(m_testDir / "lamp.scene", j);
+    Logger::clearEntries();
+
+    Scene scene;
+    ResourceManager resources;
+    SceneSerializerResult result;
+    ASSERT_NO_THROW(result = SceneSerializer::loadScene(scene, path, resources));
+
+    EXPECT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.entityCount, 3);
+    EXPECT_EQ(result.warningCount, 2);
+    EXPECT_NE(scene.findEntity("Bench"), nullptr);
+    EXPECT_NE(scene.findEntity("Shade"), nullptr) << "a bad field cost the entity its children";
+    const Entity* lamp = scene.findEntity("Lamp");
+    ASSERT_NE(lamp, nullptr);
+    EXPECT_EQ(lamp->transform.position, glm::vec3(1.0f, 2.0f, 3.0f));
+    EXPECT_EQ(lamp->transform.scale, glm::vec3(1.0f));
+    const auto* light = lamp->getComponent<PointLightComponent>();
+    ASSERT_NE(light, nullptr);
+    EXPECT_FLOAT_EQ(light->light.constant, 1.0f);
+    EXPECT_FLOAT_EQ(light->light.linear, 0.5f);
+    EXPECT_EQ(light->light.diffuse, glm::vec3(0.1f, 0.2f, 0.3f));
+    EXPECT_TRUE(warningNames({"Lamp", "PointLight", "\"constant\""}));
+    EXPECT_TRUE(warningNames({"Lamp", "\"scale\""}));
+}
+
+// Every field a component saves, given a value no field takes.
+TEST_F(SceneSerializerTest, EveryComponentFieldOfTheWrongTypeIsNamed_1089)
+{
+    EntitySerializer::ensureBuiltinsRegistered();
+    ResourceManager resources;
+    int fieldsTried = 0;
+    for (const auto& entry : ComponentSerializerRegistry::instance().entries())
+    {
+        if (entry.typeName.rfind("Test", 0) == 0)
+        {
+            continue;  // registered by another test
+        }
+        Scene defaults;
+        Entity* made = defaults.createEntity("Made");
+        entry.deserialize(nlohmann::json::object(), *made, resources);
+        const nlohmann::json saved = entry.trySerialize(*made, resources);
+        if (saved.is_null())
+        {
+            continue;  // MeshRenderer: none is made without a mesh
+        }
+        for (const auto& field : saved.items())
+        {
+            nlohmann::json entity = {{"name", "Edited"}};
+            entity["components"][entry.typeName] = saved;
+            entity["components"][entry.typeName][field.key()] = {{"wrong", true}};
+            Logger::clearEntries();
+            Scene scene;
+            const Entity* loaded = nullptr;
+            ASSERT_NO_THROW(loaded = EntitySerializer::deserializeEntity(entity, scene, resources))
+                << entry.typeName << "." << field.key();
+            ASSERT_NE(loaded, nullptr);
+            EXPECT_TRUE(warningNames({"Edited", entry.typeName, "\"" + field.key() + "\""}))
+                << entry.typeName << "." << field.key();
+            ++fieldsTried;
+        }
+    }
+    EXPECT_GT(fieldsTried, 100);
 }
 
 TEST_F(SceneSerializerTest, ReadMetadataWithWrongTypesFallsBack_1096)
