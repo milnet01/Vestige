@@ -68,10 +68,10 @@ void UIKeybindRow::render(SpriteBatchRenderer& batch,
         const glm::vec3 keyColor = (listening || hovered)
             ? glm::vec3(theme->accent)
             : theme->textPrimary;
-        // Approximate centring — TextRenderer doesn't expose measure-text yet.
-        const float scale = 0.26f * ui;
-        const float approx = static_cast<float>(keyLabel.size()) * 8.0f * scale * 2.5f;
-        const float tx = keyX + (keyW - approx) * 0.5f;
+        // Centred in the box; text too wide for it is drawn smaller.
+        const float pad = 8.0f * ui;
+        const float scale = textRenderer->scaleToFit(keyLabel, 0.26f * ui, keyW - 2.0f * pad);
+        const float tx = keyX + (keyW - textRenderer->measureTextWidth(keyLabel) * scale) * 0.5f;
         const float ty = textRenderer->topForCenteredCaps(keyY + keyH * 0.5f, scale);
         textRenderer->renderText2D(keyLabel, tx, ty, scale, keyColor,
                                     screenWidth, screenHeight);

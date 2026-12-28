@@ -236,6 +236,39 @@ TEST_F(UITextScaleTest, KeybindRowTextGrowsWithTheInterfaceScale)
     expectDoubled(draw(row(x1)), draw(row(x2)), "key-binding row");
 }
 
+// The key's text is centred in its box and never wider than it, in every
+// script: a Greek or Hebrew letter is two bytes. The longest text ends in an
+// upright stroke: drawn that small, a full stop is too faint for the extent.
+TEST_F(UITextScaleTest, KeybindKeyTextIsCentredInsideItsBox)
+{
+    for (const float ui : {1.0f, 2.0f})
+    {
+        const Vestige::UITheme theme = greenTextTheme(ui);
+        for (const char* key : {"W", "Space", "נקה", "ΠΑΝΩ", "הקש על מקש...",
+                                "ΠΑΤΗΣΤΕ ΠΛΗΚΤΡΟ...", "HEMI HEMI HEMI HEMI HEMI"})
+        {
+            SCOPED_TRACE(std::string(key) + " at scale " + std::to_string(ui));
+            auto row = std::make_unique<Vestige::UIKeybindRow>();
+            row->position = {kLeft, kTop};
+            row->size = {600.0f, 2.0f * theme.keybindKeyHeight};
+            row->keyText = key;
+            row->theme = &theme;
+            row->textRenderer = s_text.get();
+            const GreenExtent text = draw(std::move(row));
+            ASSERT_GT(text.height(), 0) << "no key text drawn";
+
+            // The box ends left of the 60-pixel clear button and its gap of 16.
+            const float boxRight = kLeft + 600.0f - (60.0f + 16.0f) * ui;
+            const float boxLeft = boxRight - theme.keybindKeyMinWidth;
+            const float roomLeft = static_cast<float>(text.left) - boxLeft;
+            const float roomRight = boxRight - static_cast<float>(text.right + 1);
+            EXPECT_GT(roomLeft, 4.0f * ui);
+            EXPECT_GT(roomRight, 4.0f * ui);
+            EXPECT_NEAR(roomLeft, roomRight, 3.0f * ui);
+        }
+    }
+}
+
 TEST_F(UITextScaleTest, SliderValueGrowsWithTheInterfaceScale)
 {
     const auto slider = [](const Vestige::UITheme& theme)
