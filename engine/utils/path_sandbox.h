@@ -39,8 +39,9 @@
 namespace Vestige::PathSandbox
 {
 
-/// @brief Returns false if @a path is absolute, rooted, drive-prefixed or holds
-///        a `..` part. Backslashes count as separators on every platform.
+/// @brief Returns false if @a path is absolute, rooted, drive-prefixed, holds
+///        a `..` part or a part Windows takes for a device ("NUL", "com1.wav",
+///        "aux/a.png"): opening one can wait for ever. Backslashes count as separators on every platform.
 ///        An empty path returns true: it means "no asset".
 bool isSafeRelativeAsset(const std::string& path);
 

@@ -95,6 +95,28 @@ bool isTooBroadLinkTarget(const fs::path& target, const fs::path& canonRoot)
     return false;
 }
 
+/// @brief Whether Windows takes the path part @a part for a device. It does so
+///        in any folder, in any case, and whatever follows a dot or a colon.
+bool isWindowsDeviceName(const std::string& part)
+{
+    std::string stem = part.substr(0, part.find_first_of(".:"));
+    while (!stem.empty() && stem.back() == ' ')
+        stem.pop_back();
+    std::transform(stem.begin(), stem.end(), stem.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    for (const char* device : {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"})
+    {
+        if (stem == device)
+            return true;
+    }
+    if (stem.compare(0, 3, "COM") != 0 && stem.compare(0, 3, "LPT") != 0)
+        return false;
+    const std::string port = stem.substr(3);
+    // The superscript digits one to three, in UTF-8, count as well.
+    return (port.size() == 1 && port[0] >= '1' && port[0] <= '9')
+        || port == "\xC2\xB9" || port == "\xC2\xB2" || port == "\xC2\xB3";
+}
+
 }  // namespace
 
 bool isSafeRelativeAsset(const std::string& path)
@@ -106,7 +128,7 @@ bool isSafeRelativeAsset(const std::string& path)
     std::replace(normalised.begin(), normalised.end(), '\\', '/');
     for (const auto& part : fs::path(normalised))
     {
-        if (part == "..")
+        if (part == ".." || isWindowsDeviceName(part.string()))
             return false;
     }
     return true;

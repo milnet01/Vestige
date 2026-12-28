@@ -56,9 +56,20 @@ TEST(PathSandboxAsset, RefusesRootedAndTraversingPathsOnEveryPlatform)
     }
 }
 
+TEST(PathSandboxAsset, RefusesWindowsDeviceNamesOnEveryPlatform)
+{
+    for (const char* path : {"NUL", "con", "COM1.wav", "lpt9.tar.gz", "textures/Aux.png",
+                             "prn/a.png", "a\\nul .txt", "conin$", "nul:x"})
+    {
+        EXPECT_FALSE(isSafeRelativeAsset(path)) << path;
+    }
+}
+
 TEST(PathSandboxAsset, AcceptsPlainAssetPaths)
 {
-    for (const char* path : {"", "a.png", "textures/a.png", "textures\\a.png", "a..b/c.png"})
+    for (const char* path : {"", "a.png", "textures/a.png", "textures\\a.png", "a..b/c.png",
+                             "console.png", "common/a.png", "com10.wav", "com0.wav", "a.con",
+                             "auxiliary/nulls.wav", "lpt.png"})
     {
         EXPECT_TRUE(isSafeRelativeAsset(path)) << path;
     }
