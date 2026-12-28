@@ -523,6 +523,30 @@ TEST_F(FontGLTest, AccentsNoFontHasTakeNoRoomAndDrawNothing)
     EXPECT_EQ(pixelsOf(accented), expected);
 }
 
+// A direction mark at the start of a line is invisible and takes no room, but
+// the line is drawn in its direction.
+TEST_F(FontGLTest, DirectionMarkTurnsTheLineAndDrawsNothing)
+{
+    TextRenderer tr;
+    ASSERT_TRUE(tr.initialize(std::string(VESTIGE_FONT_DIR) + "/inter_tight.ttf", assetRoot(), 48));
+    const auto pixelsOf = [&tr](const std::string& text)
+    {
+        Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+        const std::shared_ptr<Texture> map = tr.generateTextHeightMap(text, 256, 64);
+        std::vector<unsigned char> px(256u * 64u, 0);
+        if (map != nullptr)
+        {
+            glGetTextureImage(map->getId(), 0, GL_RED, GL_UNSIGNED_BYTE,
+                              static_cast<GLsizei>(px.size()), px.data());
+        }
+        return px;
+    };
+    const std::string marked = "\xE2\x80\x8F" "FXAA.";
+    EXPECT_FLOAT_EQ(tr.measureTextWidth(marked), tr.measureTextWidth("FXAA."));
+    ASSERT_NE(pixelsOf(".FXAA"), pixelsOf("FXAA."));
+    EXPECT_EQ(pixelsOf(marked), pixelsOf(".FXAA"));
+}
+
 // A Hebrew vowel point the font does have is drawn, over its letter: it takes
 // no room of its own.
 TEST_F(FontGLTest, HebrewVowelPointsTakeNoRoom)

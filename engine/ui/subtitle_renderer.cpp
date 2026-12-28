@@ -184,6 +184,7 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
         SubtitleLineLayout line;
         line.fullText      = composeSubtitleText(sub);
         line.wrappedLines  = wrapCaption(line.fullText, fitsWidth);
+        keepParagraphDirection(line.wrappedLines, line.fullText);
         line.category      = sub.category;
         line.textColor     = style.textColor;
         line.plateColor    = style.plateColor;

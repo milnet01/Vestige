@@ -12,6 +12,7 @@
 #include <glad/gl.h>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <vector>
 
 namespace Vestige
@@ -258,17 +259,26 @@ const std::vector<uint32_t>& TextRenderer::toVisualCodepoints(const std::string&
     m_cpScratch.clear();
     // Cap in LOGICAL order so an over-long RTL string clips its tail, then
     // reorders the kept prefix — not the post-reversal visual head.
-    for (size_t i = 0; i < text.size() && m_cpScratch.size() < maxGlyphs;)
+    std::size_t missingMarks = 0;
+    for (size_t i = 0; i < text.size() && m_cpScratch.size() - missingMarks < maxGlyphs;)
     {
         const auto [cp, n] = utf8::decodeAt(text, i);
         i += static_cast<size_t>(n);
-        if (!isMissingMark(cp))
+        m_cpScratch.push_back(cp);
+        if (isMissingMark(cp))
         {
-            m_cpScratch.push_back(cp);
+            ++missingMarks;
         }
     }
-    // No-op for pure-LTR text; reverses each Hebrew run for RTL display.
+    // Leaves text without Hebrew as it is.
     rtl::toVisualOrderInPlace(m_cpScratch);
+    // Only now: the invisible direction marks steer the reordering.
+    if (missingMarks > 0)
+    {
+        m_cpScratch.erase(std::remove_if(m_cpScratch.begin(), m_cpScratch.end(),
+                                         [this](uint32_t cp) { return isMissingMark(cp); }),
+                          m_cpScratch.end());
+    }
     return m_cpScratch;
 }
 

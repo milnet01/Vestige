@@ -35,4 +35,13 @@ std::vector<std::string> wrapText(const std::string& text,
                                   const std::function<bool(const std::string&)>& fits,
                                   std::size_t maxLines);
 
+/// @brief Makes every line of a wrapped paragraph read in the paragraph's
+///        direction. Call it last, on the lines wrapText made of @a paragraph.
+///
+/// The renderer takes a line's direction from its first letter. A line of a
+/// Hebrew paragraph that happens to start with a Latin word or hold only a
+/// number, or the reverse, gets an invisible direction mark in front instead.
+/// Lines of a paragraph without Hebrew are left as they are.
+void keepParagraphDirection(std::vector<std::string>& lines, const std::string& paragraph);
+
 } // namespace Vestige

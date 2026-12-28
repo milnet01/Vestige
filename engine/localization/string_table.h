@@ -5,10 +5,11 @@
 /// @brief Key→value translation table for one language (Phase 10 Localization
 ///        L4). See docs/phases/phase_10_localization_design.md § 5.5.
 ///
-/// Out-of-scope items deferred to Phase 11+ (design § 6): full Unicode BiDi
-/// (UAX#9), Arabic/Persian/Devanagari/CJK shaping (needs HarfBuzz), CJK
-/// rendering, plural forms (ngettext), date/number formatting, editor (ImGui)
-/// i18n, and RTL layout for menu chrome.
+/// Out-of-scope items deferred to Phase 11+ (design § 6): the explicit
+/// embedding and isolate characters of Unicode BiDi (UAX #9),
+/// Arabic/Persian/Devanagari/CJK shaping (needs HarfBuzz), CJK rendering,
+/// plural forms (ngettext), date/number formatting, editor (ImGui) i18n, and
+/// RTL layout for menu chrome.
 #pragma once
 
 #include <functional>

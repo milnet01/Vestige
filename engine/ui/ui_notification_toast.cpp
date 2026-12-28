@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace Vestige
 {
@@ -227,7 +228,9 @@ void UINotificationToast::updateFromNotification(const ActiveNotification& notif
         {
             return !canMeasure || textRenderer->measureTextWidth(line) * scale <= textRoom;
         };
-        for (std::string& line : wrapText(text, fits, maxLines))
+        std::vector<std::string> lines = wrapText(text, fits, maxLines);
+        keepParagraphDirection(lines, text);
+        for (std::string& line : lines)
         {
             auto label = std::make_unique<UILabel>();
             label->text = std::move(line);

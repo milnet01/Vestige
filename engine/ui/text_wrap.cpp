@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 /// @file text_wrap.cpp
-/// @brief `wrapText` implementation.
+/// @brief `wrapText` and `keepParagraphDirection` implementation.
 #include "ui/text_wrap.h"
+#include "utils/rtl.h"
 #include "utils/utf8.h"
 
 #include <utility>
@@ -16,6 +17,10 @@ namespace
 
 /// @brief UTF-8 ellipsis ("…", U+2026).
 constexpr const char* kEllipsis = "\xE2\x80\xA6";
+
+/// @brief UTF-8 for the invisible marks U+200E and U+200F.
+constexpr const char* kLeftToRightMark = "\xE2\x80\x8E";
+constexpr const char* kRightToLeftMark = "\xE2\x80\x8F";
 
 /// @brief Splits `text` on ASCII spaces, emitting each run of non-space
 ///        chars as one word. Empty inputs and runs are dropped.
@@ -135,6 +140,22 @@ std::vector<std::string> wrapText(const std::string& text,
         endWithEllipsis(lines.back(), fits);
     }
     return lines;
+}
+
+void keepParagraphDirection(std::vector<std::string>& lines, const std::string& paragraph)
+{
+    if (!rtl::textContainsRTL(paragraph))
+    {
+        return;
+    }
+    const bool rightToLeft = rtl::isRightToLeft(paragraph);
+    for (std::string& line : lines)
+    {
+        if (rtl::isRightToLeft(line) != rightToLeft)
+        {
+            line.insert(0, rightToLeft ? kRightToLeftMark : kLeftToRightMark);
+        }
+    }
 }
 
 } // namespace Vestige

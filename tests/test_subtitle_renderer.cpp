@@ -538,3 +538,18 @@ TEST(SubtitleRendererLayout, TallNewestCaptionDoesNotOverlapTheOneAbove)
     EXPECT_NEAR(lines[0].textBaseline.y,
                 lines[0].platePos.y + params.platePaddingY, 1e-3f);
 }
+
+// The second row starts with a Latin word, but its caption is Hebrew.
+TEST(SubtitleRendererLayout, WrappedHebrewCaptionReadsRightToLeftOnEveryRow)
+{
+    SubtitleQueue queue;
+    queue.enqueue(makeLine("שלום עולם שלום עולם שלום עולם שלום עולם FXAA שלום",
+                           3.0f, SubtitleCategory::Narrator));
+
+    SubtitleLayoutParams params;
+    const auto lines = computeSubtitleLayout(queue, params, nullptr);
+    ASSERT_EQ(lines.size(), 1u);
+    ASSERT_EQ(lines[0].wrappedLines.size(), 2u);
+    EXPECT_EQ(lines[0].wrappedLines[0], "שלום עולם שלום עולם שלום עולם שלום עולם");
+    EXPECT_EQ(lines[0].wrappedLines[1], "\xE2\x80\x8F" "FXAA שלום");
+}

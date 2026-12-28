@@ -14,6 +14,7 @@
 #include "ui/ui_notification_toast.h"
 #include "ui/ui_panel.h"
 #include "ui/ui_theme.h"
+#include "utils/rtl.h"
 
 #include <gtest/gtest.h>
 
@@ -138,6 +139,26 @@ TEST_F(UINotificationToastFitTest, LongTextWrapsAtFullSizeInsideAGrowingBox)
         EXPECT_GT(toast.growth(), 0.0f);
         expectLinesInsideTheBox(toast);
     }
+}
+
+// Some of these lines start with a Latin word; each still reads the Hebrew way.
+TEST_F(UINotificationToastFitTest, EveryLineOfAHebrewToastReadsRightToLeft)
+{
+    Notification n;
+    n.title = "שלום";
+    n.body  = "שלום FXAA SMAA MSAA FXAA SMAA MSAA FXAA SMAA MSAA FXAA SMAA MSAA FXAA SMAA";
+    n.durationSeconds = 4.0f;
+    UISystem ui;
+    const auto toasts = show(ui, UIScalePreset::X1_0, {n});
+    ASSERT_FALSE(toasts.empty());
+    ASSERT_GT(toasts[0]->getChildCount(), 2u) << "the body did not wrap";
+    for (std::size_t i = 0; i < toasts[0]->getChildCount(); ++i)
+    {
+        const auto* label = dynamic_cast<const UILabel*>(toasts[0]->getChildAt(i));
+        ASSERT_NE(label, nullptr);
+        EXPECT_TRUE(rtl::isRightToLeft(label->text)) << label->text;
+    }
+    expectLinesInsideTheBox(*toasts[0]);
 }
 
 TEST_F(UINotificationToastFitTest, TextPastTheMostLinesEndsInAnEllipsis)

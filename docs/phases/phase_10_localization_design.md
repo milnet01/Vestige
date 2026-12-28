@@ -99,9 +99,9 @@ separately.
 - Author all user-facing strings as keys (`"plaque.tabernacle.title"`),
   with values living in `assets/localization/<lang>.json` — never
   hardcoded.
-- Hebrew renders right-to-left, with each Hebrew run reversed into
-  visual order before glyph emission (full Unicode BiDi UAX#9 is
-  **out of scope**; see § 6).
+- Hebrew renders right-to-left: each line is put into visual order by
+  the Unicode Bidirectional Algorithm (UAX #9) before glyph emission
+  (§ 5.4).
 - HUD-pass budget: today's pass is estimated at ~0.14 ms / frame
   (~144 µs — see the § 9 table)
   for a typical workload (no benchmark exists today — see § 9 for
@@ -140,7 +140,7 @@ The cold-eyes loop runs per-slice on each diff.
 |-------|-------|------------|-------|
 | **L1** | UTF-8 decoder + codepoint Font API | M | `engine/utils/utf8.{h,cpp}` (pure-function decoder), Font glyph map keyed by `uint32_t`, the new `Font::hasGlyph(uint32_t)` presence query (§ 5.2) + `GlyphInfo::operator==` (so § 8 test 5 can field-compare), `text_renderer.cpp` glyph loops at lines 249 / 354 / 478 / 549 switched to UTF-8 walk. Plus a lightweight ad-hoc timing probe so the work has a baseline (the formal HUD-pass benchmark, § 8 test 23, lands in L6). Backwards compatible for ASCII inputs: identical output, see § 10 for precise scope. |
 | **L2** | Font fallback chain + glyph-range expansion | M | `FontStack` class — ordered list of Font instances. `getGlyph(codepoint)` walks the list until a font claims the codepoint. Default stack contains **two fonts**: Arimo loaded with Latin + Greek ranges, and **Frank Ruhl Libre** loaded with the Hebrew range (§ 7, reviewer decision 3 — a dedicated biblical-Hebrew serif). **Prerequisite:** `frank_ruhl_libre.ttf` must be committed to `assets/fonts/` + the two licence ledgers updated (§ 7 "Bundling precondition") before this slice lands. The MRU cache (§ 5.3) keeps the per-glyph cost at baseline for pure-script strings (the common case: an all-Hebrew plaque, an all-Latin label). The stack abstraction also lets future per-script swaps land without re-plumbing call sites. |
-| **L3** | Right-to-left logical→visual reorder | S | `engine/utils/rtl.{h,cpp}` — per-run reversal for pure-Hebrew strings (no BiDi algorithm). `TextRenderer` calls the reorder before glyph emission. |
+| **L3** | Right-to-left logical→visual reorder | S | `engine/utils/rtl.{h,cpp}` — one-line UAX #9 reorder for strings with Hebrew (§ 5.4). `TextRenderer` calls the reorder before glyph emission. |
 | **L4** | String table + Localization service | M | `engine/localization/string_table.{h,cpp}` (JSON loader, key→value, miss reporting), `LocalizationService` ISystem wrapper, `assets/localization/{en,he,el,la}.json` initial files, plus the SystemRegistry registration + `LanguageChangedEvent` on the existing event bus. |
 | **L5** | Settings integration + language dropdown | S | Bump `kCurrentSchemaVersion` 2 → 3 in `settings.h`; add `Settings::Localization { language: "en" }`; add `migrate_v2_to_v3(json&)` in `settings_migration.{h,cpp}` — **it must set `j["schemaVersion"] = 3`** (mirroring `migrate_v1_to_v2`'s `= 2` at `settings_migration.cpp:83`); if it forgets, the migrate loop's non-advancement guard (`settings_migration.cpp:54` — `if (next <= version) return false`) logs "version did not advance" and `migrate()` aborts with `false`, so the v2→v3 bump silently fails to apply rather than looping forever; add the language-picker UI under its **own `Language` section** of the Settings menu (reviewer decision 2 — the field is its own top-level `Settings::Localization` group, surfaced as a dedicated Language section, *not* folded into Accessibility). **Owns the v2 → v3 schema bump (locked 2026-06-01, CE4):** the v1 → v2 bump (onboarding) already shipped via Phase 10.5; this slice is the next bump in sequence and fills the commented `// case 2:` placeholder in `settings_migration.cpp`. |
 | **L6** | Editor / debug tooling + HUD-pass benchmark | M | Editor "missing keys" overlay; CMake-driven `tools/localization_audit.py` — **strict by default** (reviewer decision 4): fails CI on any hardcoded user-visible string and on any `tr()` key absent from the reference `en.json`; secondary-language coverage stays report-only (§ 5.7). **`tests/test_text_renderer_perf.cpp`** — a 20-label / 800-glyph HUD-pass benchmark that pins the § 1 budget as a ctest target. The benchmark is the gate every prior slice's perf claim is measured against. |
@@ -165,8 +165,8 @@ Every piece of this subsystem runs on the **CPU**:
   Memory layout and miss rate match the existing `char`-keyed map;
   same constant-factor performance class. Measured cost from the
   L6 benchmark replaces the estimate.
-- **RTL run reversal** — `std::reverse` over a `std::vector<uint32_t>`,
-  one pass per string. Bounded by string length (plaque titles are
+- **RTL reorder** — a few passes over a `std::vector<uint32_t>` per
+  string with Hebrew, one scan for any other. Bounded by string length (plaque titles are
   ≤ 32 codepoints; plaque body text is ≤ 256 codepoints per
   paragraph). Trivially CPU.
 - **String-table lookup** — `std::map<std::string, std::string, std::less<>>`,
@@ -443,13 +443,16 @@ within budget, no further optimisation needed.
 
 ### 5.4 `engine/utils/rtl.h` (slice L3)
 
-Lightweight scope: per-string check, per-run reverse. **Not** the
-full Unicode UAX#9 BiDi algorithm; that's a multi-thousand-line
-state machine that pulls in ICU. For the project's audience
-(biblical-Hebrew plaques + UI strings that are pure-Hebrew or
-pure-Latin, never mixed-Hebrew-with-numerals), the lightweight
-approach is sufficient. Mixed-script strings with embedded numerals
-have a documented wrong-rendering case (§ 6 deferral 1).
+The Unicode Bidirectional Algorithm (UAX #9) for one line of text,
+without a library: base direction from the first letter, numbers,
+brackets and other neutrals, reordering and mirrored brackets. A string
+without Hebrew costs one scan and comes back unchanged. What is left
+out is in § 6 item 1.
+
+The caller wraps text into lines first, in logical order.
+`keepParagraphDirection` (`engine/ui/text_wrap.h`) then marks any line
+whose own first letter would give it another direction than its
+paragraph's.
 
 ```cpp
 namespace Vestige::rtl
@@ -461,13 +464,11 @@ namespace Vestige::rtl
 ///
 /// For a pure-LTR string, visual == logical.
 /// For a pure-RTL string, visual is `reverse(logical)`.
-/// For mixed-script strings, each RTL run is reversed in place while
-/// LTR runs are left alone — correct for pure-script content, wrong
-/// for mixed-script strings that need full UAX#9 BiDi (out of scope).
+/// For mixed-script strings, the order UAX #9 gives.
 std::vector<uint32_t> toVisualOrder(const std::vector<uint32_t>& logical);
 
-/// True iff the string contains any RTL codepoint (Hebrew today;
-/// Arabic etc. can be folded in later by extending the range set).
+/// True iff the string contains a Hebrew codepoint or the invisible
+/// right-to-left mark U+200F.
 bool containsRTL(const std::vector<uint32_t>& cps);
 
 } // namespace Vestige::rtl
@@ -478,9 +479,9 @@ Tests (`tests/test_rtl.cpp`):
 - **RTL-INV-1** — pure-Latin input passes through unchanged.
 - **RTL-INV-2** — pure-Hebrew input is reversed.
 - **RTL-INV-3** — mixed `"Hello שלום"` reverses only the Hebrew
-  run, leaves "Hello " intact. Documents the limitation: this is
-  *not* full BiDi; bidirectional numeric and punctuation rules
-  are not implemented.
+  run, leaves "Hello " intact. In a Hebrew-first line the first word is
+  on the right, closing punctuation on the left, numbers and Latin
+  words read left to right, and brackets still enclose their text.
 - **RTL-INV-4** — empty input → empty output (no crash).
 
 ### 5.5 `engine/localization/string_table.h` (slice L4)
@@ -693,12 +694,9 @@ exempted line that is correctly ignored, so the regex envelope is pinned.
 These are deliberately deferred to keep the design small enough to
 review:
 
-1. **Full Unicode BiDi UAX#9.** The lightweight reorder in § 5.4 is
-   wrong for mixed-script strings with embedded numerals (e.g.
-   "He read שלום 7 times" — the "7" sits in an RTL run but should
-   visually appear LTR within its directional context). Shipped
-   strings in this project are pure-script; mixed-script strings
-   come back in their own roadmap item when they're needed.
+1. **The parts of UAX #9 a line of interface text does not need.** The
+   reorder in § 5.4 ignores the explicit embedding, override and isolate
+   characters. The direction marks U+200E and U+200F work.
 2. **Arabic, Persian, Devanagari, CJK shaping.** These need
    HarfBuzz for ligatures / contextual forms. Adding HarfBuzz is
    a separate dependency-pin decision and a separate ~3 ms shaping
@@ -811,7 +809,7 @@ as Phase 11+ targets so the gap is documented in code.
   visual quality gap is acceptable for v1. Documented upgrade
   path in `engine/localization/string_table.h`.
 - **ICU.** Full Unicode toolkit. ~25 MB. Rejected: too heavy for
-  the four-language scope. Same UAX#9 limitation noted in § 6.
+  the four-language scope.
 - **gettext / .po files.** Battle-tested translator workflow.
   Rejected: requires `msgfmt` toolchain dependency for editors, and
   the project's translator audience is small enough that JSON is
@@ -839,7 +837,7 @@ target.
 | 9 | L2 | `TextRenderer.MruCacheSkipsStackWalk` | The MRU cache lives in the **TextRenderer** (`m_lastHitFont`, § 5.3), wrapping `FontStack::lookup`. 1000-glyph pure-Latin render through the renderer: the MRU short-circuits the stack walk, so `FontStack::lookup` (and its `hasGlyph` probes on the non-cached fonts) is invoked only on a script-boundary transition. Verified by counting `FontStack::lookup` calls — must equal 1 (the first glyph, before the MRU is warm) plus one per script-boundary transition; i.e. exactly 1 for a Latin-only string (0 additional after the first). The cached font's own per-glyph `getGlyph` is the baseline cost, not counted here. |
 | 10 | L3 | `Rtl.HebrewReverse` | `toVisualOrder([1513,1500,1493,1501])` → `[1501,1493,1500,1513]`. |
 | 11 | L3 | `Rtl.LatinPassthrough` | `toVisualOrder([72,105])` → `[72,105]` (unchanged). |
-| 12 | L3 | `Rtl.MixedScriptRunReversal` | "Hi שלום" → "Hi <hebrew-reversed>". Documents the lightweight semantics. |
+| 12 | L3 | `Rtl.MixedScriptRunReversal` | "Hi שלום" → "Hi <hebrew-reversed>". |
 | 13 | L4 | `StringTable.LookupHit` | After loading `en.json`, `t.get("ui.menu.start_game")` returns "Start Game". |
 | 14 | L4 | `StringTable.LookupMissReturnsKey` | `t.get("missing.key")` returns "missing.key". |
 | 15 | L4 | `StringTable.LoadMissingFileReturnsFalse` | `t.loadFromFile("/does/not/exist.json")` returns false, leaves any prior load intact. Pins boot-without-translations behaviour. |
@@ -1071,7 +1069,7 @@ recommended sequence is:
    change but still no consumer-side migration — the existing
    single-font path is routed through the 2-font stack, and the MRU
    cache keeps pure-script strings at baseline cost (§ 5.3).
-3. **L3** — RTL reverse, plumbed into the text renderer.
+3. **L3** — RTL reorder, plumbed into the text renderer.
    Latin-only callers see no behaviour change.
 4. **L4** — String table + `LocalizationService`. The first
    `tr()` call site migrations land in this slice as a proof of

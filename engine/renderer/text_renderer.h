@@ -217,10 +217,10 @@ private:
     ///        belongs to.
     bool isMissingMark(uint32_t codepoint) const;
 
-    /// @brief Decode @p text into codepoints, leave out the marks no font has
-    ///        (`isMissingMark`), and reorder them into visual
+    /// @brief Decode @p text into codepoints, reorder them into visual
     ///        (left-to-right screen) order for RTL scripts (Phase 10
-    ///        Localization L3). Returns a reference to a REUSED scratch buffer
+    ///        Localization L3), and leave out the marks no font has
+    ///        (`isMissingMark`). Returns a reference to a REUSED scratch buffer
     ///        — valid only until the next call. Reuse keeps the hot path free
     ///        of per-frame allocation; the RTL pass is a no-op for pure-LTR
     ///        text. Pure-Latin HUD strings pay one extra O(n) scan, no alloc.
