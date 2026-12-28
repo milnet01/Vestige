@@ -83,10 +83,24 @@ static T readValue(const unsigned char* ptr)
     return value;
 }
 
-/// @brief Validates accessor bounds and returns the base data pointer if safe, nullptr otherwise.
+/// @brief Where one accessor's elements lie in its buffer. Null, with no
+///        elements, when the file's numbers do not fit the buffer.
+struct AccessorData
+{
+    const unsigned char* base = nullptr;
+    size_t stride = 0;  ///< Bytes from one element to the next.
+    size_t count = 0;
+
+    explicit operator bool() const { return base != nullptr; }
+
+    /// @brief The first byte of element @a index, which must be below count.
+    const unsigned char* at(size_t index) const { return base + stride * index; }
+};
+
+/// @brief Finds an accessor's elements; null, with a warning, unless it is safe to read them.
 /// Checks that accessor, bufferView, and buffer indices are in range, and that the data
 /// region (offset + stride * count) fits within the buffer.
-static const unsigned char* validateAccessorData(
+static AccessorData validateAccessorData(
     const tinygltf::Model& model,
     int accessorIndex,
     size_t elementSize,
@@ -97,7 +111,7 @@ static const unsigned char* validateAccessorData(
     {
         Logger::warning("glTF: accessor index out of range for "
             + std::string(attributeName));
-        return nullptr;
+        return {};
     }
 
     const auto& accessor = model.accessors[static_cast<size_t>(accessorIndex)];
@@ -107,7 +121,7 @@ static const unsigned char* validateAccessorData(
     {
         Logger::warning("glTF: bufferView index out of range for "
             + std::string(attributeName));
-        return nullptr;
+        return {};
     }
 
     const auto& bufferView = model.bufferViews[static_cast<size_t>(accessor.bufferView)];
@@ -117,7 +131,7 @@ static const unsigned char* validateAccessorData(
     {
         Logger::warning("glTF: buffer index out of range for "
             + std::string(attributeName));
-        return nullptr;
+        return {};
     }
 
     const auto& buffer = model.buffers[static_cast<size_t>(bufferView.buffer)];
@@ -131,7 +145,7 @@ static const unsigned char* validateAccessorData(
     {
         Logger::warning("glTF: data offset exceeds buffer for "
             + std::string(attributeName));
-        return nullptr;
+        return {};
     }
 
     // Validate stride
@@ -141,7 +155,7 @@ static const unsigned char* validateAccessorData(
     {
         Logger::warning("glTF: stride smaller than element for "
             + std::string(attributeName));
-        return nullptr;
+        return {};
     }
 
     const size_t totalOffset = bufferView.byteOffset + accessor.byteOffset;
@@ -155,11 +169,11 @@ static const unsigned char* validateAccessorData(
         {
             Logger::warning("glTF: accessor data extends beyond buffer for "
                 + std::string(attributeName));
-            return nullptr;
+            return {};
         }
     }
 
-    return buffer.data.data() + totalOffset;
+    return {buffer.data.data() + totalOffset, stride, accessor.count};
 }
 
 /// @brief Pre-scans materials to determine which image indices are used as sRGB (color) textures.
@@ -565,7 +579,7 @@ static void generateFlatNormals(std::vector<Vertex>& vertices,
     // Accumulate face normals
     for (size_t i = 0; i + 2 < indices.size(); i += 3)
     {
-        // H8: Bounds check — skip triangles with out-of-range indices
+        // Bounds check — skip triangles with out-of-range indices
         if (indices[i] >= vertices.size()
             || indices[i + 1] >= vertices.size()
             || indices[i + 2] >= vertices.size())
@@ -699,18 +713,16 @@ static std::vector<glm::vec3> readMorphDeltas(const tinygltf::Model& model,
     std::vector<glm::vec3> deltas(vertexCount, glm::vec3(0.0f));
     if (accessor.bufferView >= 0 || !accessor.sparse.isSparse)
     {
-        const unsigned char* data = validateAccessorData(model, it->second,
-                                                         sizeof(float) * 3, label.c_str());
+        const AccessorData data = validateAccessorData(model, it->second, sizeof(float) * 3,
+                                                       label.c_str());
         if (!data)
         {
             return {};
         }
-        const auto& view = model.bufferViews[static_cast<size_t>(accessor.bufferView)];
-        const size_t stride = view.byteStride > 0 ? view.byteStride : sizeof(float) * 3;
         for (size_t i = 0; i < vertexCount; ++i)
         {
             // memcpy: a glTF stride need not keep the floats 4-byte aligned.
-            std::memcpy(&deltas[i], data + stride * i, sizeof(float) * 3);
+            std::memcpy(&deltas[i], data.at(i), sizeof(float) * 3);
         }
     }
     if (accessor.sparse.isSparse && !applySparseVec3(model, accessor, deltas))
@@ -849,33 +861,28 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                     continue;
                 }
 
-                const unsigned char* base = validateAccessorData(
+                const AccessorData data = validateAccessorData(
                     gltfModel, it->second, sizeof(float) * 3, "POSITION");
-                if (!base)
+                if (!data)
                 {
                     continue;
                 }
 
-                const auto& accessor = gltfModel.accessors[static_cast<size_t>(it->second)];
-                const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
-                size_t stride = bufferView.byteStride > 0
-                    ? bufferView.byteStride : sizeof(float) * 3;
-
-                if (accessor.count > limits.maxTotalVertices - totalVertices)
+                if (data.count > limits.maxTotalVertices - totalVertices)
                 {
                     Logger::error("glTF: model has more than "
                         + std::to_string(limits.maxTotalVertices) + " vertices, refusing it");
                     overBudget = true;
                     return ranges;
                 }
-                totalVertices += accessor.count;
-                vertices.resize(accessor.count);
+                totalVertices += data.count;
+                vertices.resize(data.count);
                 glm::vec3 minPos(std::numeric_limits<float>::max());
                 glm::vec3 maxPos(std::numeric_limits<float>::lowest());
 
-                for (size_t i = 0; i < accessor.count; i++)
+                for (size_t i = 0; i < data.count; i++)
                 {
-                    vertices[i].position = readVec3(base + stride * i);
+                    vertices[i].position = readVec3(data.at(i));
                     vertices[i].color = glm::vec3(1.0f);  // Default white
                     minPos = glm::min(minPos, vertices[i].position);
                     maxPos = glm::max(maxPos, vertices[i].position);
@@ -890,18 +897,13 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                 auto it = primitive.attributes.find("NORMAL");
                 if (it != primitive.attributes.end())
                 {
-                    const unsigned char* base = validateAccessorData(
+                    const AccessorData data = validateAccessorData(
                         gltfModel, it->second, sizeof(float) * 3, "NORMAL");
-                    if (base)
+                    if (data)
                     {
-                        const auto& accessor = gltfModel.accessors[static_cast<size_t>(it->second)];
-                        const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
-                        size_t stride = bufferView.byteStride > 0
-                            ? bufferView.byteStride : sizeof(float) * 3;
-
-                        for (size_t i = 0; i < std::min(accessor.count, vertices.size()); i++)
+                        for (size_t i = 0; i < std::min(data.count, vertices.size()); i++)
                         {
-                            vertices[i].normal = readVec3(base + stride * i);
+                            vertices[i].normal = readVec3(data.at(i));
                         }
                         hasNormals = true;
                     }
@@ -913,24 +915,16 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                 auto it = primitive.attributes.find("TEXCOORD_0");
                 if (it != primitive.attributes.end())
                 {
-                    const unsigned char* base = validateAccessorData(
+                    const AccessorData data = validateAccessorData(
                         gltfModel, it->second, sizeof(float) * 2, "TEXCOORD_0");
-                    if (base)
+                    // glTF's UV origin is the image's top-left; Texture
+                    // flips images on load, so the engine's is the
+                    // bottom-left. Without 1 - v every glTF texture is
+                    // sampled upside down (3D_E-0803).
+                    for (size_t i = 0; i < std::min(data.count, vertices.size()); i++)
                     {
-                        const auto& accessor = gltfModel.accessors[static_cast<size_t>(it->second)];
-                        const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
-                        size_t stride = bufferView.byteStride > 0
-                            ? bufferView.byteStride : sizeof(float) * 2;
-
-                        // glTF's UV origin is the image's top-left; Texture
-                        // flips images on load, so the engine's is the
-                        // bottom-left. Without 1 - v every glTF texture is
-                        // sampled upside down (3D_E-0803).
-                        for (size_t i = 0; i < std::min(accessor.count, vertices.size()); i++)
-                        {
-                            const glm::vec2 uv = readVec2(base + stride * i);
-                            vertices[i].texCoord = glm::vec2(uv.x, 1.0f - uv.y);
-                        }
+                        const glm::vec2 uv = readVec2(data.at(i));
+                        vertices[i].texCoord = glm::vec2(uv.x, 1.0f - uv.y);
                     }
                 }
             }
@@ -945,19 +939,14 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                 if (it != primitive.attributes.end())
                 {
                     // glTF tangent is vec4 (w = handedness)
-                    const unsigned char* base = validateAccessorData(
+                    const AccessorData data = validateAccessorData(
                         gltfModel, it->second, sizeof(float) * 4, "TANGENT");
-                    if (base)
+                    if (data)
                     {
-                        const auto& accessor = gltfModel.accessors[static_cast<size_t>(it->second)];
-                        const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
-                        size_t stride = bufferView.byteStride > 0
-                            ? bufferView.byteStride : sizeof(float) * 4;
-
-                        tangentHandedness.resize(std::min(accessor.count, vertices.size()));
+                        tangentHandedness.resize(std::min(data.count, vertices.size()));
                         for (size_t i = 0; i < tangentHandedness.size(); i++)
                         {
-                            glm::vec4 t = readVec4(base + stride * i);
+                            glm::vec4 t = readVec4(data.at(i));
                             vertices[i].tangent = glm::vec3(t.x, t.y, t.z);
                             tangentHandedness[i] = t.w;
                         }
@@ -990,45 +979,36 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                         }
                     }
 
-                    const unsigned char* base = validateAccessorData(
+                    const AccessorData data = validateAccessorData(
                         gltfModel, it->second, elemSize, "COLOR_0");
-                    if (base)
+                    if (data)
                     {
                         const auto& accessor = gltfModel.accessors[static_cast<size_t>(it->second)];
-                        const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
+                        const size_t colorCount = std::min(data.count, vertices.size());
 
                         if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT)
                         {
-                            size_t stride = bufferView.byteStride > 0
-                                ? bufferView.byteStride : elemSize;
-
-                            for (size_t i = 0; i < std::min(accessor.count, vertices.size()); i++)
+                            for (size_t i = 0; i < colorCount; i++)
                             {
-                                vertices[i].color = readVec3(base + stride * i);
+                                vertices[i].color = readVec3(data.at(i));
                             }
                         }
                         else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
                         {
-                            size_t stride = bufferView.byteStride > 0
-                                ? bufferView.byteStride : elemSize;
-
-                            for (size_t i = 0; i < std::min(accessor.count, vertices.size()); i++)
+                            for (size_t i = 0; i < colorCount; i++)
                             {
-                                const unsigned char* c = base + stride * i;
+                                const unsigned char* c = data.at(i);
                                 vertices[i].color = glm::vec3(
                                     c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f);
                             }
                         }
                         else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT)
                         {
-                            size_t stride = bufferView.byteStride > 0
-                                ? bufferView.byteStride : elemSize;
-
-                            for (size_t i = 0; i < std::min(accessor.count, vertices.size()); i++)
+                            for (size_t i = 0; i < colorCount; i++)
                             {
                                 // memcpy: the buffer need not be 2-byte aligned.
                                 uint16_t c[3];
-                                std::memcpy(c, base + stride * i, sizeof(c));
+                                std::memcpy(c, data.at(i), sizeof(c));
                                 vertices[i].color = glm::vec3(
                                     c[0] / 65535.0f, c[1] / 65535.0f, c[2] / 65535.0f);
                             }
@@ -1053,17 +1033,13 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                         elemSize = sizeof(uint16_t) * 4;
                     }
 
-                    const unsigned char* base = validateAccessorData(
+                    const AccessorData data = validateAccessorData(
                         gltfModel, it->second, elemSize, "JOINTS_0");
-                    if (base)
+                    if (data)
                     {
-                        const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
-                        size_t stride = bufferView.byteStride > 0
-                            ? bufferView.byteStride : elemSize;
-
-                        for (size_t i = 0; i < std::min(accessor.count, vertices.size()); i++)
+                        for (size_t i = 0; i < std::min(data.count, vertices.size()); i++)
                         {
-                            const unsigned char* ptr = base + stride * i;
+                            const unsigned char* ptr = data.at(i);
                             if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
                             {
                                 vertices[i].boneIds = glm::ivec4(
@@ -1100,17 +1076,13 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                         elemSize = sizeof(uint16_t) * 4;
                     }
 
-                    const unsigned char* base = validateAccessorData(
+                    const AccessorData data = validateAccessorData(
                         gltfModel, it->second, elemSize, "WEIGHTS_0");
-                    if (base)
+                    if (data)
                     {
-                        const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
-                        size_t stride = bufferView.byteStride > 0
-                            ? bufferView.byteStride : elemSize;
-
-                        for (size_t i = 0; i < std::min(accessor.count, vertices.size()); i++)
+                        for (size_t i = 0; i < std::min(data.count, vertices.size()); i++)
                         {
-                            const unsigned char* ptr = base + stride * i;
+                            const unsigned char* ptr = data.at(i);
                             glm::vec4 w(0.0f);
                             if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT)
                             {
@@ -1164,41 +1136,33 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
                         indexElemSize = 1;
                 }
 
-                const unsigned char* base = validateAccessorData(
+                const AccessorData data = validateAccessorData(
                     gltfModel, primitive.indices, indexElemSize, "INDICES");
-                if (base)
+                if (data)
                 {
                     const auto& accessor = gltfModel.accessors[static_cast<size_t>(primitive.indices)];
-                    const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
 
-                    indices.resize(accessor.count);
+                    indices.resize(data.count);
 
                     if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT)
                     {
-                        size_t stride = bufferView.byteStride > 0
-                            ? bufferView.byteStride : sizeof(uint32_t);
-                        for (size_t i = 0; i < accessor.count; i++)
+                        for (size_t i = 0; i < data.count; i++)
                         {
-                            indices[i] = readValue<uint32_t>(base + stride * i);
+                            indices[i] = readValue<uint32_t>(data.at(i));
                         }
                     }
                     else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT)
                     {
-                        size_t stride = bufferView.byteStride > 0
-                            ? bufferView.byteStride : sizeof(uint16_t);
-                        for (size_t i = 0; i < accessor.count; i++)
+                        for (size_t i = 0; i < data.count; i++)
                         {
-                            indices[i] = static_cast<uint32_t>(
-                                readValue<uint16_t>(base + stride * i));
+                            indices[i] = static_cast<uint32_t>(readValue<uint16_t>(data.at(i)));
                         }
                     }
                     else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
                     {
-                        size_t stride = bufferView.byteStride > 0
-                            ? bufferView.byteStride : 1;
-                        for (size_t i = 0; i < accessor.count; i++)
+                        for (size_t i = 0; i < data.count; i++)
                         {
-                            indices[i] = static_cast<uint32_t>(*(base + stride * i));
+                            indices[i] = static_cast<uint32_t>(*data.at(i));
                         }
                     }
                 }
@@ -1512,19 +1476,11 @@ static void loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
     std::vector<glm::mat4> inverseBindMatrices(static_cast<size_t>(jointCount), glm::mat4(1.0f));
     if (skin.inverseBindMatrices >= 0)
     {
-        const unsigned char* base = validateAccessorData(
+        const AccessorData data = validateAccessorData(
             gltfModel, skin.inverseBindMatrices, sizeof(float) * 16, "inverseBindMatrices");
-        if (base)
+        for (size_t i = 0; i < std::min(data.count, static_cast<size_t>(jointCount)); i++)
         {
-            const auto& accessor = gltfModel.accessors[static_cast<size_t>(skin.inverseBindMatrices)];
-            const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
-            size_t stride = bufferView.byteStride > 0
-                ? bufferView.byteStride : sizeof(float) * 16;
-
-            for (size_t i = 0; i < std::min(accessor.count, static_cast<size_t>(jointCount)); i++)
-            {
-                std::memcpy(&inverseBindMatrices[i], base + stride * i, sizeof(glm::mat4));
-            }
+            std::memcpy(&inverseBindMatrices[i], data.at(i), sizeof(glm::mat4));
         }
     }
 
@@ -1598,36 +1554,29 @@ static std::vector<float> readFloatAccessor(const tinygltf::Model& gltfModel,
 {
     std::vector<float> result;
 
-    const unsigned char* base = validateAccessorData(
+    const AccessorData data = validateAccessorData(
         gltfModel, accessorIndex,
         sizeof(float) * static_cast<size_t>(componentsPerElement), label);
-    if (!base)
+    if (!data)
     {
         return result;
     }
-
-    const auto& accessor = gltfModel.accessors[static_cast<size_t>(accessorIndex)];
-    const auto& bufferView = gltfModel.bufferViews[static_cast<size_t>(accessor.bufferView)];
-    size_t stride = bufferView.byteStride > 0
-        ? bufferView.byteStride : sizeof(float) * static_cast<size_t>(componentsPerElement);
 
     // Guard against attacker-controlled accessor.count * componentsPerElement
     // overflowing size_t — silent overflow would size result to a tiny vector
     // and the memcpy below would walk off the end. (AUDIT H2.)
     const size_t cpe = static_cast<size_t>(componentsPerElement);
-    if (componentsPerElement <= 0 || accessor.count > SIZE_MAX / cpe)
+    if (componentsPerElement <= 0 || data.count > SIZE_MAX / cpe)
     {
         Logger::warning("glTF: accessor.count * componentsPerElement overflows size_t for "
             + std::string(label));
         return result;
     }
-    result.resize(accessor.count * cpe);
+    result.resize(data.count * cpe);
 
-    for (size_t i = 0; i < accessor.count; i++)
+    for (size_t i = 0; i < data.count; i++)
     {
-        std::memcpy(&result[i * static_cast<size_t>(componentsPerElement)],
-                    base + stride * i,
-                    sizeof(float) * static_cast<size_t>(componentsPerElement));
+        std::memcpy(&result[i * cpe], data.at(i), sizeof(float) * cpe);
     }
 
     return result;
@@ -1776,7 +1725,7 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
                 continue;  // Not a skeleton joint and not WEIGHTS — skip
             }
 
-            // H9: Bounds check on animation sampler index
+            // Bounds check on animation sampler index
             if (channel.sampler < 0
                 || static_cast<size_t>(channel.sampler) >= gltfAnim.samplers.size())
             {
@@ -1910,7 +1859,7 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
                                          ResourceManager& resourceManager,
                                          const GltfLoadLimits& limits)
 {
-    // H7: File size limit (256 MB) — reject before handing to tinygltf
+    // File size limit (256 MB) — reject before handing to tinygltf
     constexpr std::uintmax_t MAX_GLTF_SIZE = 256ULL * 1024ULL * 1024ULL;
     {
         std::error_code ec;
@@ -2101,8 +2050,7 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
 
     auto model = std::make_unique<Model>();
 
-    // Extract filename for model name (gltfFilePath is already canonicalised
-    // for the FsCallbacks sandbox; reuse it here).
+    // Extract filename for model name
     model->m_name = gltfFilePath.stem().string();
 
     // Use the same directory the FsCallbacks sandbox was rooted at — this

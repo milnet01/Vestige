@@ -128,7 +128,7 @@ ProceduralMeshData ProceduralMeshBuilder::generateWall(float width, float height
 }
 
 // =============================================================================
-// createWallWithOpenings — wall with rectangular cutouts and reveal faces
+// generateWallWithOpenings — wall with rectangular cutouts and reveal faces
 // =============================================================================
 
 ProceduralMeshData ProceduralMeshBuilder::generateWallWithOpenings(
@@ -324,7 +324,7 @@ ProceduralMeshData ProceduralMeshBuilder::generateWallWithOpenings(
 }
 
 // =============================================================================
-// createFloor — flat slab
+// generateFloor — flat slab
 // =============================================================================
 
 ProceduralMeshData ProceduralMeshBuilder::generateFloor(float width, float depth, float thickness)
@@ -380,7 +380,7 @@ ProceduralMeshData ProceduralMeshBuilder::generateFloor(float width, float depth
 }
 
 // =============================================================================
-// createRoof
+// generateRoof
 // =============================================================================
 
 ProceduralMeshData ProceduralMeshBuilder::generateRoof(RoofType type, float width, float depth,
@@ -623,7 +623,7 @@ ProceduralMeshData ProceduralMeshBuilder::generateRoof(RoofType type, float widt
 }
 
 // =============================================================================
-// createStraightStairs
+// generateStraightStairs
 // =============================================================================
 
 int ProceduralMeshBuilder::stairStepCount(float totalHeight, float riseHeight)
@@ -753,7 +753,7 @@ ProceduralMeshData ProceduralMeshBuilder::generateStraightStairs(
 }
 
 // =============================================================================
-// createSpiralStairs
+// generateSpiralStairs
 // =============================================================================
 
 ProceduralMeshData ProceduralMeshBuilder::generateSpiralStairs(
