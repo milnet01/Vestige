@@ -8991,6 +8991,41 @@ shipped that have no invocation path at all.
   Kind: enhancement.
   Source: peer-frameledger-2026-12-17.
 
+- 📋 [3D_E-0675] **Correct the record on why Steam Audio was rejected — licensing was not a valid reason.**
+  The 2026-07 AX2/AX3 decision is recorded as rejecting Steam Audio on
+  "licensing/scope". The licensing half is FALSE and should be struck from
+  the record: Steam Audio is Apache-2.0, fully open source, and ships a
+  first-class standalone C API whose own documentation names a custom game
+  engine as a target. Unity/Unreal/FMOD/Wwise are integrations on top of it,
+  not prerequisites.
+
+  The SCOPE half holds, and holds strongly. Vestige has already shipped its
+  own volumetric ray occlusion, its own convolution reverb on OpenAL, and
+  its own image-source plus Sabine-tail pre-bake. Adopting Steam Audio now
+  would replace three shipped subsystems rather than fill a gap, and would
+  mean either routing its output through OpenAL as a raw buffer feed --
+  giving up OpenAL's own HRTF and effect chain -- or running two
+  spatialisers.
+
+  The ONE capability it has that Vestige does not is PATHING: propagation
+  and diffraction of sound around corners along multiple paths. That is
+  genuinely hard to clean-room and is the only credible trigger to reopen.
+  If pathing ever becomes required, budget 2-4 weeks to integrate the C API
+  for pathing alone, and note the hybrid is awkward because pathing wants
+  its own scene representation and probe bake.
+
+  Maintenance risk to weigh: no release since v4.8.1 (2026-02-11) and no
+  commit since 2026-03-25.
+
+  Filed as considered because the action is a record correction plus a
+  stated reopen trigger, not an adoption.
+  Considered review 2026-12-08: the record correction needs nothing else
+  first, so it can be done now.
+  **Layman:** We turned down a spatial-audio library partly for a licensing reason that turns out not to exist.
+  Kind: doc-fix.
+  Source: tech-survey-2026-09-02.
+  Lanes: audio, docs.
+
 ### Full-codebase review, 2026-12-03
 
 Every finding from the 2026-12-03 review (code, tests, delivery, readability,
@@ -26362,6 +26397,58 @@ Retrofit completed across 8 commits — every Phase-10 Settings-store consumer n
   Source: user-request-2026-11-24 (free assets, humans, animation).
   Lanes: assets, editor.
 
+- 📋 [3D_E-0677] **Offer a user-selectable HRTF, since head-related transfer functions are individual.**
+  OpenAL-soft's default HRTF is derived from the SADIE II data set, subject
+  D1 (University of York). HRTF fit is highly individual, so a per-user
+  choice measurably improves localisation -- which is an accessibility win
+  as much as a fidelity one.
+
+  The mechanism already exists and costs nothing at runtime. OpenAL's native
+  format is MHR, and its utils/ directory ships makemhr plus SOFA support
+  (sofa-info, sofa-support) with dataset definitions for CIAIR, IRC_1005
+  (IRCAM LISTEN), MIT_KEMAR and SCUT_KEMAR. So the work is an offline SOFA
+  to MHR conversion plus a file picker in the audio settings.
+
+  LICENCE CAUTION, and it is the real cost: HRTF datasets each carry their
+  own terms and several academic sets are CC-BY-NC or research-only. Check
+  every dataset before shipping it. The SADIE II default is already
+  distributed by OpenAL-soft, so that one is settled.
+
+  Budget a day or two, most of it licence checking.
+  Considered review 2026-12-08: OpenAL-soft already loads MHR files;
+  nothing blocks the picker and licence check.
+  **Layman:** Let players pick the 3D-audio profile that suits their ears — one size genuinely does not fit all.
+  Kind: accessibility.
+  Source: tech-survey-2026-09-02.
+  Lanes: audio.
+
+- 📋 [3D_E-0961] **Browse and download free CC0 textures, skies and models from Poly Haven inside the editor.**
+  In-editor tab with tags and sizes; downloads with dependencies and
+  a provenance record; needs a unique User-Agent and a visible credit.
+  Scheduled 2026-12-28 at the user's request; 0.3.0 was chosen by Claude. Still to decide before
+  building: online access, since 3D_E-S0912 forbids the AI assistant to
+  download.
+  Seen in: Poly Haven API https://polyhaven.com/our-api .
+  Done when: a downloaded texture arrives with its licence record.
+  Code today: nothing found.
+  Priority: medium.
+  **Layman:** Fill the library with free, legally clean materials and skies without leaving Vestige.
+  Kind: feature.
+  Source: research-engine-survey-2026-11-05.
+
+- 📋 [3D_E-0962] **Import building models (IFC) through an offline converter first.**
+  Start with a documented IFC-to-glTF conversion; IfcOpenShell is
+  LGPL-3.0, so no static linking.
+  Seen in: Datasmith format list
+  https://dev.epicgames.com/documentation/unreal-engine/datasmith-plugins-for-unreal-engine ;
+  https://github.com/IfcOpenShell/IfcOpenShell .
+  Done when: a sample IFC converts and imports with element names.
+  Code today: nothing found.
+  Priority: low.
+  **Layman:** Architects' IFC files could become Vestige scenes that keep each wall's and door's name.
+  Kind: research.
+  Source: research-engine-survey-2026-11-05.
+
 ## 0.4.0 — Rendering and geometry at scale
 
 Breaks: the scene format's material and lighting blocks.
@@ -27824,6 +27911,95 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   Source: exray-0005-part2-review-2026-11-21.
   Lanes: renderer.
 
+- 📋 [3D_E-0667] **Analytic fog primitives for localised unlit fog the froxel grid resolves poorly.**
+  Closed-form integrals of radial density functions bounded by spheres,
+  boxes and planes, with shader code published (Matej Lou, 2025-02-11).
+  Never aliases, costs a handful of ALU.
+
+  The author states plainly that it solves neither scattering nor shadowing
+  analytically, so this is a COMPLEMENT to the froxel volume rather than a
+  replacement: use it for localised unlit set dressing -- incense, a dust
+  shaft, courtyard mist -- that a 64-slice grid resolves badly.
+
+  Low priority. Filed so the option is on record.
+  Moved to planned (2026-12-27 considered review): nothing blocks it.
+  The method and its shader code are published and it adds to the fog
+  grid without replacing it. Low priority.
+  **Layman:** A cheap exact way to draw a shaft of dust or a pocket of mist, where the current grid is too coarse.
+  Kind: enhancement.
+  Source: tech-survey-2026-09-02.
+  Priority: 5 — optional set dressing; no scene needs it yet.
+  Lanes: renderer.
+
+- 📋 [3D_E-0963] **A scanned point cloud as a view-only reference for tracing real sites.**
+  Reference layer, never shipped. Seen in: Unreal LiDAR plugin
+  https://dev.epicgames.com/documentation/unreal-engine/lidar-point-cloud-plugin-for-unreal-engine ;
+  https://github.com/zeux/meshoptimizer/tree/master/gltf ;
+  https://github.com/PDAL/PDAL (unverified).
+  CPU / GPU placement: GPU point sprites with LOD; CPU loads in a job.
+  Done when: a 10-million-point scan displays at 60 FPS in the editor.
+  Code today: nothing found.
+  Priority: low.
+  **Layman:** Load a 3D scan of a real site and model on top of it.
+  Kind: feature.
+  Source: research-engine-survey-2026-11-05.
+
+- 📋 [3D_E-0964] **Draw a river or basin with a line and get a ready water surface.**
+  Spline-built water bodies with flow, shore blend and underwater tint.
+  Seen in: Unreal Water
+  https://dev.epicgames.com/documentation/en-us/unreal-engine/water-system-in-unreal-engine .
+  CPU / GPU placement: CPU builds the mesh; GPU shades.
+  Done when: a drawn basin renders through the existing water renderer.
+  Code today: water renderer and surfaces exist (water_renderer.h,
+  water_surface.h; 3D_E-S0007); no spline authoring.
+  Priority: low.
+  **Layman:** Draw where the water goes; the engine builds the surface and shore.
+  Kind: feature.
+  Source: research-engine-survey-2026-11-05.
+
+- 📋 [3D_E-1003] **Export the Tabernacle scene to ExperiRays for a reference lighting image.**
+  ExperiRays' heavy-tail case: the menorah lights the Holy Place while
+  the brighter sun is blocked by the roof. Vestige has no export to
+  ExperiRays today; the format is ExperiRays' scene input. User chose
+  2026-11-23: planned, after frameledger 0.9.0 and the 3D_E-0874 lanes.
+  User chose 2026-11-23 (second ask): build after 3D_E-0998. Even one
+  view needs the whole exporter (Vestige writes no glTF), and until
+  3D_E-0998 our point lights fade as 1/(1+0.45d+0.5d^2), so a reference
+  could not check our lighting. ExperiRays times its own few-light scene
+  instead. Reader facts (ExperiRays src/scene/gltf.cpp,
+  camera_path.cpp): .glb with one bin chunk; asset.extras.xr {version 1,
+  engine "vestige", scene_key} required; triangles, POSITION required;
+  baseColorFactor and emissive read, textures not; KHR_lights_punctual
+  intensity = largest diffuse channel, color = diffuse / it; no shear or
+  zero scale; .xrpath.json lists scene_keys, camera yfov/xfov + znear,
+  frames[0] is the view. Route: a hidden CLI flag that walks the live
+  Scene after setupTabernacleScene; cloth as static baked meshes.
+  **Layman:** Send a copy of the Tabernacle to the ray-tracing lab, so it can draw a reference picture of the lamp-lit tent interior to check Vestige's lighting against.
+  Kind: feature.
+  Source: user-request-2026-11-23 (asked by ExperiRays, EXRAY-0048).
+  Lanes: renderer.
+  Blocked-by: 3D_E-0998.
+
+- 📋 [3D_E-1004] **Fix GPU particle depth collision before anything turns it on.**
+  Nothing calls GPUParticleEmitter::enableDepthCollision, so the path
+  never runs. Two known faults wait in it, in
+  assets/shaders/particle_simulate.comp.glsl's depth-buffer collision
+  block: the particle's depth is remapped by *0.5+0.5 though the depth
+  buffer is reverse-Z in [0,1], and the bounce reflects about world up
+  instead of the surface it hit. Left unfixed on 2026-11-24 because no
+  caller exists to prove a fix against, and the surface normal's source
+  (reconstructed from depth, or a G-buffer normal) is the caller's
+  design choice. Fix both in the change that adds the first caller,
+  with a GPU test that sees a particle stop at a wall.
+  CPU / GPU placement: GPU (compute pass), unchanged.
+  2026-12-11: the depth remap fault is fixed (3D_E-1285 C-167;
+  GpuParticleDepthCollisionTest). The world-up bounce and the missing
+  caller remain.
+  **Layman:** Particles that should bounce off walls would bounce wrongly, but nothing in the engine switches that feature on yet.
+  Kind: fix.
+  Source: review-readability 2026-10-31 at 7b2a81d (3D_E-0874 lane-06, lane-09).
+  Lanes: renderer.
+
 ## 0.5.0 — Interactivity
 
 Breaks: visual scripting graphs. 3D_E-S0042 switches scripting on, so the
@@ -28866,6 +29042,51 @@ The rendering research update (Phase 13 "2026-04 Research Update") makes pixels 
   Source: user-request-2026-11-24 (free assets, humans, animation).
   Lanes: assets.
 
+- 📋 [3D_E-S0102] **AX10. Generative / parametric music layer — extend the existing `MusicLayer` system with a tier of *generative* layers: e.g. a "rainfall" bed whose density is a function of weather intensity, or a "tension" layer whose harmonic colour is parametrised by the AI Director's encounter score (Phase 16). Algorithmic generation (Markov chord progression, granular sample re-trigger) keeps a long sequence from sounding looped without ballooning asset count. No copyright-encumbered ML models; classical algorithmic-composition techniques only.**
+  **Layman:** Music that writes and varies itself as the game plays, so long sessions do not sound looped.
+  DECISION FOR THE USER (checked 2026-10-02). Two halves: a "tension"
+  layer steered by the AI Director's score, which is blocked (no AI
+  Director exists, Phase 16), and a weather-driven generative bed
+  (e.g. rain density from WeatherState::precipitation), which is
+  buildable but needs a design (Markov chords vs granular re-trigger)
+  and source samples the tree does not have, so nothing could be heard
+  or checked yet. Recommendation: move both halves out of 0.2.0 — the
+  first to the AI Director's release, the second to whenever a project
+  needs music beyond the shipped layered player.
+  User decision 2026-10-07: moved out of 0.2.0 to Unscheduled, as
+  recommended. Scheduled 2026-12-28 at the user's request; 0.5.0 was
+  chosen by Claude because the AI Director (Phase 16) is in it.
+  Kind: implement.
+
+- 📋 [3D_E-S0106] **AX14. AI-Director-aware music transitions — when Phase 16's AI Director changes encounter score (calm → tension → combat), music transitions hit on musical sync points (bar / beat / phrase) rather than crossfading mid-bar. Requires per-clip BPM / beat-grid metadata and the `MusicStingerQueue` already shipped. Cheap, huge perceptual upgrade vs. naïve crossfade.**
+  **Layman:** Music changes on the beat when the game's mood shifts, instead of crossfading mid-bar.
+  Blocked (checked 2026-10-02): it reacts to the AI Director's encounter
+  score, and no AI Director exists in engine/ (Phase 16). Recommendation
+  for the user: move it to the release that builds the AI Director; the
+  beat-grid part could ship sooner as "stingers and intensity changes
+  wait for the next bar", driven by the SetMusicIntensity node
+  (3D_E-S0018), if that is wanted for 0.2.0.
+  User decision 2026-10-07: moved out of 0.2.0 to Unscheduled, as
+  recommended. Scheduled 2026-12-28 at the user's request; 0.5.0 was
+  chosen by Claude because the AI Director (Phase 16) is in it.
+  Kind: implement.
+
+- 📋 [3D_E-1005] **Bend the leg in foot IK before anything uses it.**
+  solveFootIK (engine/animation/ik_solver.cpp) has no caller outside
+  tests. It lowers the pelvis by the one foot's whole drop, so the leg
+  reaches the ground without bending; real foot placement lowers the
+  pelvis by the lower foot of two and bends each leg for the rest. An
+  upside-down ground normal also skips ankle alignment, with no
+  fallback axis (solveLookAtIK has one). Left unfixed on 2026-11-24:
+  the fix changes the request to take both feet, and that shape
+  belongs to the first caller. Fix both in that change, with tests in
+  tests/test_ik_solver.cpp for uneven ground and the flipped normal.
+  CPU / GPU placement: CPU, unchanged.
+  **Layman:** Characters' feet would not bend their knees on uneven ground, but nothing in the engine uses foot placement yet.
+  Kind: fix.
+  Source: review-readability 2026-10-31 at 7b2a81d (3D_E-0874 lane-06, lane-09).
+  Lanes: animation.
+
 ## 0.6.0 — Shipping a walkthrough
 
 Breaks: the command-line flags and the packaging layout.
@@ -29376,6 +29597,61 @@ Vestige is public on GitHub under the MIT License, builds cleanly from a fresh c
   **Layman:** Others could add their own structures or languages as a pack, and a safe mode starts without them.
   Kind: feature.
   Source: research-engine-survey-2026-11-05.
+
+- 📋 [3D_E-0794] **Move the Formula Workbench and its formula library into their own repository, pulled in by Vestige at a pinned version.**
+  User decision 2026-10-24: do it after the shared frameledger
+  repository, reusing its own-repo + pinned-version pattern. Scope:
+  engine/formula/ (used at runtime by lut_loader, quality_manager and
+  scripting/pure_nodes) and tools/formula_workbench/ (links all of
+  vestige_engine; needs only the formula library, the node-editor widget
+  and core/logger). Spans several subsystems and CLAUDE.md rule 6 names
+  the tools/ path, so spec-format.md section 1 likely says spec it; run
+  write-spec first. Pin per .claude/rules/dependency-pins.md.
+  **Layman:** Make the formula tool a separate project that Vestige and the other games can all use.
+  Kind: refactor.
+  Source: user-request-2026-10-24.
+  Lanes: formula, tools.
+
+- 📋 [3D_E-1014] **Free 3D model sources to draw on, through the 3d-assets MCP.**
+  Licences from the 3d-asset-server README; check each asset's own.
+  CC0 with direct download: Kenney (low-poly packs), 3DAssets.dev
+  (web GLB), Grab3D, BlenderKit free tier, Quaternius environment
+  packs (links only). Per asset: OpenGameArt (mostly CC0/CC-BY),
+  Gazebo Fuel (CC0 to NC), Wikimedia Commons STL scans (useful for
+  historical reconstructions). Credit needed: Scenario 3D Collection
+  (CC-BY-4.0). No redistribution: Polyfork. Login needed: Sketchfab
+  CC0 subset, CGTrader.
+  https://github.com/arielshad/3d-asset-server
+  Done when: each source is tried against one real need (a meadow or
+  temple prop) and kept or dropped.
+  **Layman:** A list of free model sites we have not used yet, with what each allows, so the next prop we need starts from the right one.
+  Kind: research.
+  Source: user-request-2026-11-24 (free assets, humans, animation).
+  Lanes: assets.
+
+- 📋 [3D_E-1015] **Free PBR material and texture sources beyond Poly Haven.**
+  All CC0 per the 3d-asset-server README. Direct download:
+  ambientCG, LazyTextures, TextureCan. Links only: CGBookcase,
+  3DTextures.me, FreeStylized (custom CC0). Account needed: 3DTexel.
+  ShareTextures forbids automated downloads: fetch by hand.
+  https://github.com/arielshad/3d-asset-server
+  Done when: each is tried on one material the meadow or temple needs
+  (e.g. the rock material, 3D_E-0803) and kept or dropped.
+  **Layman:** Free surface textures (stone, wood, cloth, metal) from other sites, to widen what scenes can look like.
+  Kind: research.
+  Source: user-request-2026-11-24 (free assets, humans, animation).
+  Lanes: assets, renderer.
+
+- 📋 [3D_E-1016] **Free HDRI sky sources beyond Poly Haven.**
+  ambientCG (CC0), HDRMaps free tier (royalty free, EXR),
+  LazyTextures (CC0), 3DTexel (CC0, account). Per the
+  3d-asset-server README.
+  Done when: at least one sky from another source lights the meadow
+  and is kept or dropped against Poly Haven's.
+  **Layman:** More free sky images for lighting outdoor scenes at different times of day.
+  Kind: research.
+  Source: user-request-2026-11-24 (free assets, humans, animation).
+  Lanes: assets, renderer.
 
 ## 1.0.0 — Tabernacle walkthrough ships
 
@@ -30646,26 +30922,6 @@ record, and a real clearance before commercial release needs counsel.
   Source: tech-survey-2026-09-02.
   Lanes: renderer.
 
-- 📋 [3D_E-0667] **Analytic fog primitives for localised unlit fog the froxel grid resolves poorly.**
-  Closed-form integrals of radial density functions bounded by spheres,
-  boxes and planes, with shader code published (Matej Lou, 2025-02-11).
-  Never aliases, costs a handful of ALU.
-
-  The author states plainly that it solves neither scattering nor shadowing
-  analytically, so this is a COMPLEMENT to the froxel volume rather than a
-  replacement: use it for localised unlit set dressing -- incense, a dust
-  shaft, courtyard mist -- that a 64-slice grid resolves badly.
-
-  Low priority. Filed so the option is on record.
-  Moved to planned (2026-12-27 considered review): nothing blocks it.
-  The method and its shader code are published and it adds to the fog
-  grid without replacing it. Low priority.
-  **Layman:** A cheap exact way to draw a shaft of dust or a pocket of mist, where the current grid is too coarse.
-  Kind: enhancement.
-  Source: tech-survey-2026-09-02.
-  Priority: 5 — optional set dressing; no scene needs it yet.
-  Lanes: renderer.
-
 - 💭 [3D_E-0668] **Concurrent binary trees for terrain — watch; CDLOD is not currently a bottleneck.**
   Benyoub and Dupuy (Intel), HPG 2024, arXiv 2407.02215: bisection
   tessellation extended from square domains to arbitrary polygon meshes,
@@ -30726,66 +30982,6 @@ record, and a real clearance before commercial release needs counsel.
   undetermined and they are filed as 3D_E-0686: DecodePixelData's
   internals changed materially and were not audited, and no test loads
   an .exr at all, so a decode difference has no coverage.
-
-- 📋 [3D_E-0675] **Correct the record on why Steam Audio was rejected — licensing was not a valid reason.**
-  The 2026-07 AX2/AX3 decision is recorded as rejecting Steam Audio on
-  "licensing/scope". The licensing half is FALSE and should be struck from
-  the record: Steam Audio is Apache-2.0, fully open source, and ships a
-  first-class standalone C API whose own documentation names a custom game
-  engine as a target. Unity/Unreal/FMOD/Wwise are integrations on top of it,
-  not prerequisites.
-
-  The SCOPE half holds, and holds strongly. Vestige has already shipped its
-  own volumetric ray occlusion, its own convolution reverb on OpenAL, and
-  its own image-source plus Sabine-tail pre-bake. Adopting Steam Audio now
-  would replace three shipped subsystems rather than fill a gap, and would
-  mean either routing its output through OpenAL as a raw buffer feed --
-  giving up OpenAL's own HRTF and effect chain -- or running two
-  spatialisers.
-
-  The ONE capability it has that Vestige does not is PATHING: propagation
-  and diffraction of sound around corners along multiple paths. That is
-  genuinely hard to clean-room and is the only credible trigger to reopen.
-  If pathing ever becomes required, budget 2-4 weeks to integrate the C API
-  for pathing alone, and note the hybrid is awkward because pathing wants
-  its own scene representation and probe bake.
-
-  Maintenance risk to weigh: no release since v4.8.1 (2026-02-11) and no
-  commit since 2026-03-25.
-
-  Filed as considered because the action is a record correction plus a
-  stated reopen trigger, not an adoption.
-  Considered review 2026-12-08: the record correction needs nothing else
-  first, so it can be done now.
-  **Layman:** We turned down a spatial-audio library partly for a licensing reason that turns out not to exist.
-  Kind: doc-fix.
-  Source: tech-survey-2026-09-02.
-  Lanes: audio, docs.
-
-- 📋 [3D_E-0677] **Offer a user-selectable HRTF, since head-related transfer functions are individual.**
-  OpenAL-soft's default HRTF is derived from the SADIE II data set, subject
-  D1 (University of York). HRTF fit is highly individual, so a per-user
-  choice measurably improves localisation -- which is an accessibility win
-  as much as a fidelity one.
-
-  The mechanism already exists and costs nothing at runtime. OpenAL's native
-  format is MHR, and its utils/ directory ships makemhr plus SOFA support
-  (sofa-info, sofa-support) with dataset definitions for CIAIR, IRC_1005
-  (IRCAM LISTEN), MIT_KEMAR and SCUT_KEMAR. So the work is an offline SOFA
-  to MHR conversion plus a file picker in the audio settings.
-
-  LICENCE CAUTION, and it is the real cost: HRTF datasets each carry their
-  own terms and several academic sets are CC-BY-NC or research-only. Check
-  every dataset before shipping it. The SADIE II default is already
-  distributed by OpenAL-soft, so that one is settled.
-
-  Budget a day or two, most of it licence checking.
-  Considered review 2026-12-08: OpenAL-soft already loads MHR files;
-  nothing blocks the picker and licence check.
-  **Layman:** Let players pick the 3D-audio profile that suits their ears — one size genuinely does not fit all.
-  Kind: accessibility.
-  Source: tech-survey-2026-09-02.
-  Lanes: audio.
 
 - 💭 [3D_E-0678] **Virtualised geometry is clear of Epic, but NVIDIA has live filings — and the licence you pick decides your exposure.**
   NOT LEGAL ADVICE. This is a documentary survey; a real freedom-to-operate
@@ -31105,33 +31301,6 @@ record, and a real clearance before commercial release needs counsel.
   Source: in-session-2026-10-02 (split from 3D_E-S0021).
   Lanes: animation, audio.
 
-- 📋 [3D_E-S0102] **AX10. Generative / parametric music layer — extend the existing `MusicLayer` system with a tier of *generative* layers: e.g. a "rainfall" bed whose density is a function of weather intensity, or a "tension" layer whose harmonic colour is parametrised by the AI Director's encounter score (Phase 16). Algorithmic generation (Markov chord progression, granular sample re-trigger) keeps a long sequence from sounding looped without ballooning asset count. No copyright-encumbered ML models; classical algorithmic-composition techniques only.**
-  **Layman:** Music that writes and varies itself as the game plays, so long sessions do not sound looped.
-  DECISION FOR THE USER (checked 2026-10-02). Two halves: a "tension"
-  layer steered by the AI Director's score, which is blocked (no AI
-  Director exists, Phase 16), and a weather-driven generative bed
-  (e.g. rain density from WeatherState::precipitation), which is
-  buildable but needs a design (Markov chords vs granular re-trigger)
-  and source samples the tree does not have, so nothing could be heard
-  or checked yet. Recommendation: move both halves out of 0.2.0 — the
-  first to the AI Director's release, the second to whenever a project
-  needs music beyond the shipped layered player.
-  User decision 2026-10-07: moved out of 0.2.0 to Unscheduled, as
-  recommended. No release yet carries the AI Director.
-  Kind: implement.
-
-- 📋 [3D_E-S0106] **AX14. AI-Director-aware music transitions — when Phase 16's AI Director changes encounter score (calm → tension → combat), music transitions hit on musical sync points (bar / beat / phrase) rather than crossfading mid-bar. Requires per-clip BPM / beat-grid metadata and the `MusicStingerQueue` already shipped. Cheap, huge perceptual upgrade vs. naïve crossfade.**
-  **Layman:** Music changes on the beat when the game's mood shifts, instead of crossfading mid-bar.
-  Blocked (checked 2026-10-02): it reacts to the AI Director's encounter
-  score, and no AI Director exists in engine/ (Phase 16). Recommendation
-  for the user: move it to the release that builds the AI Director; the
-  beat-grid part could ship sooner as "stingers and intensity changes
-  wait for the next bar", driven by the SetMusicIntensity node
-  (3D_E-S0018), if that is wanted for 0.2.0.
-  User decision 2026-10-07: moved out of 0.2.0 to Unscheduled, as
-  recommended. Schedule it with the release that builds the AI Director.
-  Kind: implement.
-
 - ✅ [3D_E-0770] **Tidy the command-line parser: shared value-fetch helper and computed prefix lengths.**
   Found by the review-readability draft trial, 2026-10-19.
   - app/cli_args.cpp copies the "option needs a value" check four times;
@@ -31150,20 +31319,6 @@ record, and a real clearance before commercial release needs counsel.
   Kind: refactor.
   Source: review-readability-trial-2026-10-19.
   Lanes: app.
-
-- 📋 [3D_E-0794] **Move the Formula Workbench and its formula library into their own repository, pulled in by Vestige at a pinned version.**
-  User decision 2026-10-24: do it after the shared frameledger
-  repository, reusing its own-repo + pinned-version pattern. Scope:
-  engine/formula/ (used at runtime by lut_loader, quality_manager and
-  scripting/pure_nodes) and tools/formula_workbench/ (links all of
-  vestige_engine; needs only the formula library, the node-editor widget
-  and core/logger). Spans several subsystems and CLAUDE.md rule 6 names
-  the tools/ path, so spec-format.md section 1 likely says spec it; run
-  write-spec first. Pin per .claude/rules/dependency-pins.md.
-  **Layman:** Make the formula tool a separate project that Vestige and the other games can all use.
-  Kind: refactor.
-  Source: user-request-2026-10-24.
-  Lanes: formula, tools.
 
 - ✅ [3D_E-0813] **Formula Workbench: parameterised GGX distribution, Smith GGX visibility and Fresnel-Schlick exports for DOOM Ants.**
   Asked by DOOM Ants for spec DOOM-0103 (B1), not urgent: they build
@@ -31184,116 +31339,6 @@ record, and a real clearance before commercial release needs counsel.
   Source: doom-ants-31 request 2026-10-26 (DOOM-0103 § 4.1).
   Lanes: formula_workbench.
 
-- 📋 [3D_E-0961] **Browse and download free CC0 textures, skies and models from Poly Haven inside the editor.**
-  In-editor tab with tags and sizes; downloads with dependencies and
-  a provenance record; needs a unique User-Agent and a visible credit.
-  Unscheduled until online access is decided against 3D_E-S0912.
-  Seen in: Poly Haven API https://polyhaven.com/our-api .
-  Done when: a downloaded texture arrives with its licence record.
-  Code today: nothing found.
-  Priority: medium.
-  **Layman:** Fill the library with free, legally clean materials and skies without leaving Vestige.
-  Kind: feature.
-  Source: research-engine-survey-2026-11-05.
-
-- 📋 [3D_E-0962] **Import building models (IFC) through an offline converter first.**
-  Start with a documented IFC-to-glTF conversion; IfcOpenShell is
-  LGPL-3.0, so no static linking.
-  Seen in: Datasmith format list
-  https://dev.epicgames.com/documentation/unreal-engine/datasmith-plugins-for-unreal-engine ;
-  https://github.com/IfcOpenShell/IfcOpenShell .
-  Done when: a sample IFC converts and imports with element names.
-  Code today: nothing found.
-  Priority: low.
-  **Layman:** Architects' IFC files could become Vestige scenes that keep each wall's and door's name.
-  Kind: research.
-  Source: research-engine-survey-2026-11-05.
-
-- 📋 [3D_E-0963] **A scanned point cloud as a view-only reference for tracing real sites.**
-  Reference layer, never shipped. Seen in: Unreal LiDAR plugin
-  https://dev.epicgames.com/documentation/unreal-engine/lidar-point-cloud-plugin-for-unreal-engine ;
-  https://github.com/zeux/meshoptimizer/tree/master/gltf ;
-  https://github.com/PDAL/PDAL (unverified).
-  CPU / GPU placement: GPU point sprites with LOD; CPU loads in a job.
-  Done when: a 10-million-point scan displays at 60 FPS in the editor.
-  Code today: nothing found.
-  Priority: low.
-  **Layman:** Load a 3D scan of a real site and model on top of it.
-  Kind: feature.
-  Source: research-engine-survey-2026-11-05.
-
-- 📋 [3D_E-0964] **Draw a river or basin with a line and get a ready water surface.**
-  Spline-built water bodies with flow, shore blend and underwater tint.
-  Seen in: Unreal Water
-  https://dev.epicgames.com/documentation/en-us/unreal-engine/water-system-in-unreal-engine .
-  CPU / GPU placement: CPU builds the mesh; GPU shades.
-  Done when: a drawn basin renders through the existing water renderer.
-  Code today: water renderer and surfaces exist (water_renderer.h,
-  water_surface.h; 3D_E-S0007); no spline authoring.
-  Priority: low.
-  **Layman:** Draw where the water goes; the engine builds the surface and shore.
-  Kind: feature.
-  Source: research-engine-survey-2026-11-05.
-
-- 📋 [3D_E-1003] **Export the Tabernacle scene to ExperiRays for a reference lighting image.**
-  ExperiRays' heavy-tail case: the menorah lights the Holy Place while
-  the brighter sun is blocked by the roof. Vestige has no export to
-  ExperiRays today; the format is ExperiRays' scene input. User chose
-  2026-11-23: planned, after frameledger 0.9.0 and the 3D_E-0874 lanes.
-  User chose 2026-11-23 (second ask): build after 3D_E-0998. Even one
-  view needs the whole exporter (Vestige writes no glTF), and until
-  3D_E-0998 our point lights fade as 1/(1+0.45d+0.5d^2), so a reference
-  could not check our lighting. ExperiRays times its own few-light scene
-  instead. Reader facts (ExperiRays src/scene/gltf.cpp,
-  camera_path.cpp): .glb with one bin chunk; asset.extras.xr {version 1,
-  engine "vestige", scene_key} required; triangles, POSITION required;
-  baseColorFactor and emissive read, textures not; KHR_lights_punctual
-  intensity = largest diffuse channel, color = diffuse / it; no shear or
-  zero scale; .xrpath.json lists scene_keys, camera yfov/xfov + znear,
-  frames[0] is the view. Route: a hidden CLI flag that walks the live
-  Scene after setupTabernacleScene; cloth as static baked meshes.
-  **Layman:** Send a copy of the Tabernacle to the ray-tracing lab, so it can draw a reference picture of the lamp-lit tent interior to check Vestige's lighting against.
-  Kind: feature.
-  Source: user-request-2026-11-23 (asked by ExperiRays, EXRAY-0048).
-  Lanes: renderer.
-  Blocked-by: 3D_E-0998.
-
-- 📋 [3D_E-1004] **Fix GPU particle depth collision before anything turns it on.**
-  Nothing calls GPUParticleEmitter::enableDepthCollision, so the path
-  never runs. Two known faults wait in it, in
-  assets/shaders/particle_simulate.comp.glsl's depth-buffer collision
-  block: the particle's depth is remapped by *0.5+0.5 though the depth
-  buffer is reverse-Z in [0,1], and the bounce reflects about world up
-  instead of the surface it hit. Left unfixed on 2026-11-24 because no
-  caller exists to prove a fix against, and the surface normal's source
-  (reconstructed from depth, or a G-buffer normal) is the caller's
-  design choice. Fix both in the change that adds the first caller,
-  with a GPU test that sees a particle stop at a wall.
-  CPU / GPU placement: GPU (compute pass), unchanged.
-  2026-12-11: the depth remap fault is fixed (3D_E-1285 C-167;
-  GpuParticleDepthCollisionTest). The world-up bounce and the missing
-  caller remain.
-  **Layman:** Particles that should bounce off walls would bounce wrongly, but nothing in the engine switches that feature on yet.
-  Kind: fix.
-  Source: review-readability 2026-10-31 at 7b2a81d (3D_E-0874 lane-06, lane-09).
-  Lanes: renderer.
-
-- 📋 [3D_E-1005] **Bend the leg in foot IK before anything uses it.**
-  solveFootIK (engine/animation/ik_solver.cpp) has no caller outside
-  tests. It lowers the pelvis by the one foot's whole drop, so the leg
-  reaches the ground without bending; real foot placement lowers the
-  pelvis by the lower foot of two and bends each leg for the rest. An
-  upside-down ground normal also skips ankle alignment, with no
-  fallback axis (solveLookAtIK has one). Left unfixed on 2026-11-24:
-  the fix changes the request to take both feet, and that shape
-  belongs to the first caller. Fix both in that change, with tests in
-  tests/test_ik_solver.cpp for uneven ground and the flipped normal.
-  CPU / GPU placement: CPU, unchanged.
-  **Layman:** Characters' feet would not bend their knees on uneven ground, but nothing in the engine uses foot placement yet.
-  Kind: fix.
-  Source: review-readability 2026-10-31 at 7b2a81d (3D_E-0874 lane-06, lane-09).
-  Lanes: animation.
-
 - 🚫 [3D_E-1013] **Not to use: Bandai Namco's motion dataset, and Ready Player Me.**
   Recorded so nobody proposes them again.
   Bandai Namco Research motion dataset: CC BY-NC 4.0, non-commercial.
@@ -31305,44 +31350,3 @@ record, and a real clearance before commercial release needs counsel.
   Kind: research.
   Source: user-request-2026-11-24 (free assets, humans, animation).
   Lanes: assets.
-
-- 📋 [3D_E-1014] **Free 3D model sources to draw on, through the 3d-assets MCP.**
-  Licences from the 3d-asset-server README; check each asset's own.
-  CC0 with direct download: Kenney (low-poly packs), 3DAssets.dev
-  (web GLB), Grab3D, BlenderKit free tier, Quaternius environment
-  packs (links only). Per asset: OpenGameArt (mostly CC0/CC-BY),
-  Gazebo Fuel (CC0 to NC), Wikimedia Commons STL scans (useful for
-  historical reconstructions). Credit needed: Scenario 3D Collection
-  (CC-BY-4.0). No redistribution: Polyfork. Login needed: Sketchfab
-  CC0 subset, CGTrader.
-  https://github.com/arielshad/3d-asset-server
-  Done when: each source is tried against one real need (a meadow or
-  temple prop) and kept or dropped.
-  **Layman:** A list of free model sites we have not used yet, with what each allows, so the next prop we need starts from the right one.
-  Kind: research.
-  Source: user-request-2026-11-24 (free assets, humans, animation).
-  Lanes: assets.
-
-- 📋 [3D_E-1015] **Free PBR material and texture sources beyond Poly Haven.**
-  All CC0 per the 3d-asset-server README. Direct download:
-  ambientCG, LazyTextures, TextureCan. Links only: CGBookcase,
-  3DTextures.me, FreeStylized (custom CC0). Account needed: 3DTexel.
-  ShareTextures forbids automated downloads: fetch by hand.
-  https://github.com/arielshad/3d-asset-server
-  Done when: each is tried on one material the meadow or temple needs
-  (e.g. the rock material, 3D_E-0803) and kept or dropped.
-  **Layman:** Free surface textures (stone, wood, cloth, metal) from other sites, to widen what scenes can look like.
-  Kind: research.
-  Source: user-request-2026-11-24 (free assets, humans, animation).
-  Lanes: assets, renderer.
-
-- 📋 [3D_E-1016] **Free HDRI sky sources beyond Poly Haven.**
-  ambientCG (CC0), HDRMaps free tier (royalty free, EXR),
-  LazyTextures (CC0), 3DTexel (CC0, account). Per the
-  3d-asset-server README.
-  Done when: at least one sky from another source lights the meadow
-  and is kept or dropped against Poly Haven's.
-  **Layman:** More free sky images for lighting outdoor scenes at different times of day.
-  Kind: research.
-  Source: user-request-2026-11-24 (free assets, humans, animation).
-  Lanes: assets, renderer.
