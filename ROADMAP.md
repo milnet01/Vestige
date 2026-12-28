@@ -29351,6 +29351,11 @@ The rendering research update (Phase 13 "2026-04 Research Update") makes pixels 
 ---
 
 - 📋 [3D_E-S0042] **ScriptComponent (entity attachment) + ScriptingSystem (ISystem with update loop, latent tick, event bridge) — un-ticked 2026-09-21 (3D_E-0627). The classes exist and are unit-tested, but nothing constructs a `ScriptingSystem` at runtime, `ScriptComponent` has zero callers, and `ScriptingSystem::onSceneLoad` is a stub whose own comment lists the four steps nobody wrote. No script can execute in the shipped engine. Switching it on is tracked as its own item.**
+  Before scripts belong to entities: a script that destroys its own
+  entity outside a scene update would be freed while its chain still
+  runs (debug asserts, release uses freed memory). Whatever connects
+  them must keep such a script until its chain has ended. Found in the
+  review of 3D_E-1545, 2026-12-28.
   **Layman:** Turn on the node-based scripting system so scripts built in the editor actually run in a scene.
   Kind: implement.
 
