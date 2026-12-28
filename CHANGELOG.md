@@ -134,6 +134,11 @@ version that has one.
   window loses neither your typing nor a message on screen (3D_E-1572,
   3D_E-1819, 3D_E-1821).
 
+### 2026-12-29 Fixed — editor handles
+
+- **Fixed**: after an object is deleted during a drag, or the tool is changed
+  during one, the next object's handles work (3D_E-1780).
+
 ### 2026-12-29 Fixed — trees, smoke and shadows
 
 - **Fixed**: planted trees stay in their place when the same tree is also placed

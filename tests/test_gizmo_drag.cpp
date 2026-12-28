@@ -238,7 +238,7 @@ TEST_F(GizmoDragTest, TheDragged2DCameraStaysUnderTheMouse_1780)
     // The selection is dropped in the middle of a drag.
     scene.update(0.0f);
     press(pixel(target->getWorldPosition() + glm::vec3(0.8f * arrowLength(), 0.0f, 0.0f)));
-    gizmo.releaseView();
+    gizmo.selectionLost();
     glm::mat4 before;
     ASSERT_TRUE(computeCamera2DViewProj(scene, 1.0f, before));
     level->transform.position.x += 1.0f;
@@ -265,7 +265,7 @@ TEST_F(GizmoDragTest, A2DCameraDeletedDuringItsDragIsFollowedAgainAfterUndo_1780
     const uint32_t id = cameraObject->getId();
     history.execute(std::make_unique<DeleteEntityCommand>(scene, id));
     ASSERT_EQ(scene.findEntityById(id), nullptr);
-    gizmo.releaseView();  // the editor does this when nothing is selected
+    gizmo.selectionLost();  // the editor does this when nothing is selected
     history.undo();
     target = scene.findEntityById(id);
     ASSERT_NE(target, nullptr);
@@ -274,6 +274,41 @@ TEST_F(GizmoDragTest, A2DCameraDeletedDuringItsDragIsFollowedAgainAfterUndo_1780
     scene.update(0.0f);
     EXPECT_EQ(camera2DCentre(*target->getComponent<Camera2DComponent>()), glm::vec2(7.0f, 3.0f))
         << "the picture stays where the drag held it";
+}
+
+// ImGuizmo goes on calling a handle held when the drag's own operation is not
+// drawn at the release, and then no other handle can be taken.
+TEST_F(GizmoDragTest, ADragCutShortLeavesTheNextHandleFree_1780)
+{
+    Entity* other = target;
+    for (const bool isDeleted : {true, false})
+    {
+        SCOPED_TRACE(isDeleted ? "deleted" : "another operation");
+        target = scene.createEntity("Cut short");
+        operation = ImGuizmo::TRANSLATE;
+        scene.update(0.0f);
+        const glm::vec3 onArrow(0.8f * arrowLength(), 0.0f, 0.0f);
+        press(pixel(onArrow));
+        const ImVec2 to = pixel(onArrow + glm::vec3(1.0f, 0.0f, 0.0f));
+        ImGui::GetIO().AddMousePosEvent(to.x, to.y);
+        frame();
+        if (isDeleted)
+        {
+            history.execute(std::make_unique<DeleteEntityCommand>(scene, target->getId()));
+            gizmo.selectionLost();
+            target = other;
+        }
+        operation = ImGuizmo::ROTATE;
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frame();
+        frame();
+        EXPECT_FALSE(gizmo.isDragging()) << "a handle is held though the mouse is up";
+
+        target = other;
+        const Transform before = pressHandleOf(ImGuizmo::ROTATE);
+        dragSlowly(ImGui::GetIO().MousePos, ImVec2(SIZE * 0.7f, SIZE * 0.7f), 10);
+        EXPECT_NE(target->transform.rotation, before.rotation) << "the turn handle is dead";
+    }
 }
 
 TEST_F(GizmoDragTest, Only2DObjectsUseThe2DCamera_1780)

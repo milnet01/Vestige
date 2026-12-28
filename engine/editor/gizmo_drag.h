@@ -50,9 +50,9 @@ public:
               const ImVec2& max, ImGuizmo::OPERATION operation, ImGuizmo::MODE mode,
               const float* snap, CommandHistory& history);
 
-    /// @brief Lets the picture follow the 2D camera's object again. draw() does
-    ///        it when a drag ends; call this when nothing is selected any more.
-    void releaseView();
+    /// @brief Ends a drag whose entity is no longer selected. Call when nothing
+    ///        is selected; the next draw() records what the drag did.
+    void selectionLost();
 
     /// @brief True while a handle is held, as of the last update().
     bool isDragging() const { return m_isDragging; }
@@ -62,6 +62,7 @@ private:
                 ImGuizmo::OPERATION operation, ImGuizmo::MODE mode, const float* snap,
                 CommandHistory& history);
     void holdView(Scene& scene);
+    void releaseView();  ///< Lets the picture follow the 2D camera's object again.
 
     bool m_isDragging = false;
     /// Where each 2D camera looks from during the drag. The cameras only watch

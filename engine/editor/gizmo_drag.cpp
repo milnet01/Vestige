@@ -34,6 +34,14 @@ EntityActions::GizmoEdit editOf(ImGuizmo::OPERATION operation)
     }
 }
 
+/// Makes ImGuizmo call no handle held. It lets go by itself only when the
+/// operation the drag began with is drawn at the release.
+void forgetHandle()
+{
+    ImGuizmo::Enable(false);
+    ImGuizmo::Enable(true);
+}
+
 }  // namespace
 
 GizmoView gizmoViewOf(const Scene& scene, const Entity& entity, const Camera& camera,
@@ -85,6 +93,12 @@ void GizmoDrag::releaseView()
     m_heldCentres.clear();
 }
 
+void GizmoDrag::selectionLost()
+{
+    releaseView();
+    forgetHandle();
+}
+
 void GizmoDrag::update(Scene& scene, Entity& entity, const GizmoView& seenIn,
                        ImGuizmo::OPERATION operation, ImGuizmo::MODE mode, const float* snap,
                        CommandHistory& history)
@@ -122,6 +136,11 @@ void GizmoDrag::update(Scene& scene, Entity& entity, const GizmoView& seenIn,
                          operation, mode, glm::value_ptr(model), nullptr, snap);
     context.HoveredWindow = hovered;
     context.IO.MousePos = reported;
+
+    if (ImGuizmo::IsUsing() && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+    {
+        forgetHandle();  // the operation was changed during the drag
+    }
 
     const bool wasDragging = m_isDragging;
     m_isDragging = ImGuizmo::IsUsing();
