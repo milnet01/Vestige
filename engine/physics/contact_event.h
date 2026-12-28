@@ -37,6 +37,7 @@
 #pragma once
 
 #include "physics/collision_event.h"   // CollisionEvent, PendingContact, kMinImpactSpeed
+#include "physics/collision_groups.h"
 #include "physics/surface_material.h"  // unpackEntity / unpackMaterial
 
 #include <Jolt/Jolt.h>
@@ -182,6 +183,27 @@ public:
     ///        approachSpeed leaves out. Call before each physics step, never
     ///        during one: the callbacks read it without a lock.
     void setGravityStep(const JPH::Vec3& speed) { m_gravityStep = speed; }
+
+    /// @brief Refuses a pair that the masks of a 2D body in it do not allow.
+    ///        Jolt asks only the first body's group filter, and a ragdoll part's
+    ///        own lets it touch every body that is not in its ragdoll.
+    JPH::ValidateResult OnContactValidate(const JPH::Body& b1, const JPH::Body& b2,
+                                          JPH::RVec3Arg,
+                                          const JPH::CollideShapeResult&) override
+    {
+        for (const JPH::Body* body : {&b1, &b2})
+        {
+            const JPH::CollisionGroup& group = body->GetCollisionGroup();
+            if (group.GetGroupID() == CollisionGroups::BODY_2D)
+            {
+                return group.GetGroupFilter()->CanCollide(b1.GetCollisionGroup(),
+                                                          b2.GetCollisionGroup())
+                    ? JPH::ValidateResult::AcceptAllContactsForThisBodyPair
+                    : JPH::ValidateResult::RejectAllContactsForThisBodyPair;
+            }
+        }
+        return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+    }
 
     void OnContactAdded(const JPH::Body& b1, const JPH::Body& b2,
                         const JPH::ContactManifold& manifold,

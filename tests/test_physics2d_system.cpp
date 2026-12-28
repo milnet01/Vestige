@@ -29,6 +29,7 @@
 #include <Jolt/Physics/Body/AllowedDOFs.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
@@ -1009,6 +1010,146 @@ TEST(Physics2DContacts, ATurningStretchedBodyIsNotMadeAnew)
     frames(rig, 120);
     EXPECT_EQ(rb->bodyId, id);
     EXPECT_GT(std::abs(rb->angularVelocity), 1.0f) << "it never turned";
+}
+
+// A wheel that rolls below a stretched parent lost its body, and so its
+// contacts, on nearly every frame.
+TEST(Physics2DContacts, AWheelTurningBelowAStretchedParentKeepsItsBody)
+{
+    EngineRig rig;
+    Entity* parent = rig.scene->createEntity("Parent");
+    parent->transform.scale = glm::vec3(2.0f, 1.0f, 1.0f);
+    Entity* wheel = parent->addChild(std::make_unique<Entity>("Wheel"));
+    rig.scene->rebuildEntityIndex();
+    addBox2D(*wheel);
+    wheel->getComponent<Collider2DComponent>()->shape = ColliderShape2D::Circle;
+    auto* rb = wheel->getComponent<RigidBody2DComponent>();
+    rb->gravityScale = 0.0f;
+    const JPH::BodyID id = rig.system.ensureBody(*wheel);
+    auto& bodies = rig.engine.getPhysicsWorld().getBodyInterface();
+    const auto shape = bodies.GetShape(id);
+    bodies.SetAngularVelocity(id, JPH::Vec3(0.0f, 0.0f, 5.0f));
+    for (int i = 0; i < 120; ++i)
+    {
+        frames(rig, 1);
+        ASSERT_EQ(rb->bodyId, id) << "frame " << i;
+        ASSERT_EQ(bodies.GetShape(id), shape) << "frame " << i;
+    }
+    EXPECT_GT(std::abs(rb->angularVelocity), 1.0f) << "it never turned";
+}
+
+TEST(Physics2DContacts, TurningRoundOrGrowingEndsNoContact)
+{
+    EngineRig rig;
+    EventBus bus;
+    rig.engine.getPhysicsWorld().setEventBus(bus);
+    std::vector<CollisionEvent> events;
+    bus.subscribe<CollisionEvent>([&](const CollisionEvent& e) { events.push_back(e); });
+    Entity* zone = addFloor(rig, {0.0f, 1.5f});
+    zone->getComponent<Collider2DComponent>()->isSensor = true;
+    rig.system.update(0.016f);
+    addFloor(rig, {0.0f, 0.0f});
+    Entity* player = rig.scene->createEntity("Player");
+    player->transform.position = glm::vec3(0.0f, 1.0f, 0.0f);
+    addBox2D(*player);
+    auto* rb = player->getComponent<RigidBody2DComponent>();
+    rb->mass = 2.0f;
+    const JPH::BodyID id = rig.system.ensureBody(*player);
+    // All within the half second after which a still body sleeps: a sleeping one
+    // leaves a sensor.
+    frames(rig, 5);
+    ASSERT_GE(events.size(), 2u) << "it touches neither the floor nor the zone";
+    events.clear();
+
+    for (int i = 0; i < 6; ++i)
+    {
+        player->transform.scale.x *= -1.0f;
+        frames(rig, 1);
+        EXPECT_EQ(rb->bodyId, id);
+    }
+    EXPECT_TRUE(events.empty()) << "turning round started " << events.size() << " contacts";
+
+    for (int i = 0; i < 15; ++i)
+    {
+        player->transform.scale += glm::vec3(0.02f, 0.02f, 0.0f);
+        frames(rig, 1);
+        EXPECT_EQ(rb->bodyId, id);
+    }
+    const bool hasZoneEvent = std::any_of(events.begin(), events.end(),
+                                          [](const CollisionEvent& e) { return e.isTrigger; });
+    EXPECT_FALSE(hasZoneEvent) << "growing in the zone entered it again";
+    EXPECT_NEAR(bodyHalfSize(rig, *player).x, 0.65f, 0.01f);
+    frames(rig, 60);
+    EXPECT_NEAR(player->transform.position.y, 0.5f + 0.65f, 0.05f);
+
+    rig.system.setLinearVelocity(*player, {0.0f, 0.0f});
+    rig.system.applyImpulse(*player, {2.0f, 0.0f});
+    EXPECT_NEAR(rig.system.getLinearVelocity(*player).x, 1.0f, 1e-3f) << "its mass changed";
+}
+
+// Jolt's triangles stop a body on one side only, so a chain drawn from left to
+// right, or a mirrored one, let what fell on it through.
+TEST(Physics2DContacts, AFloorDrawnAsAChainHoldsABoxWhicheverWayItIsDrawn)
+{
+    for (const float firstX : {5.0f, -5.0f})
+    {
+        for (const glm::vec2 scale : {glm::vec2(1.0f), glm::vec2(-1.0f, 1.0f), glm::vec2(1.0f, -1.0f)})
+        {
+            SCOPED_TRACE(::testing::Message() << "from " << firstX << ", scale " << scale.x << ", "
+                                              << scale.y);
+            BoxOnFloor rig;
+            auto* cc = rig.floor->getComponent<Collider2DComponent>();
+            cc->shape = ColliderShape2D::EdgeChain;
+            const float top = 0.5f * scale.y;  // in the world the floor is at 0.5
+            cc->vertices = {{firstX, top}, {0.0f, top}, {-firstX, top}};
+            rig.floor->transform.scale = glm::vec3(scale, 1.0f);
+            EXPECT_NEAR(rig.restingHeight(), 1.0f, 0.05f);
+        }
+    }
+}
+
+TEST(Physics2DContacts, ABoxSlidesOverTheVerticesOfAFlatChain)
+{
+    BoxOnFloor rig;
+    auto* cc = rig.floor->getComponent<Collider2DComponent>();
+    cc->shape = ColliderShape2D::EdgeChain;
+    cc->vertices.clear();
+    for (float x = -6.0f; x <= 6.0f; x += 0.75f)
+    {
+        cc->vertices.emplace_back(x, 0.5f);
+    }
+    rig.floorBody->friction = 0.0f;
+    rig.boxBody->friction = 0.0f;
+    rig.system.setTransform(*rig.box, {-4.0f, 1.0f}, 0.0f);
+    frames(rig, 10);
+    rig.system.setLinearVelocity(*rig.box, {4.0f, 0.0f});
+    for (int i = 0; i < 100; ++i)
+    {
+        frames(rig, 1);
+        ASSERT_NEAR(rig.box->transform.position.y, 1.0f, 0.03f) << "frame " << i;
+    }
+    EXPECT_GT(rig.box->transform.position.x, 2.3f) << "it tripped over a vertex";
+}
+
+// Jolt asks only the first body's filter, and a ragdoll part brings its own.
+TEST(Physics2DContacts, ABodyWithAFilterOfItsOwnFollowsTheMasksToo)
+{
+    for (const uint32_t mask : {0xFFFFFFFFu, 0u})
+    {
+        SCOPED_TRACE(mask);
+        BoxOnFloor rig;
+        rig.floorBody->maskBits = mask;
+        rig.system.update(0.016f);
+        JPH::BodyCreationSettings settings(new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f)),
+                                           JPH::RVec3(3.0f, 1.2f, 0.0f), JPH::Quat::sIdentity(),
+                                           JPH::EMotionType::Dynamic, ObjectLayers::DYNAMIC);
+        settings.mCollisionGroup = JPH::CollisionGroup(new JPH::GroupFilterTable(1), 7, 0);
+        PhysicsWorld& world = rig.engine.getPhysicsWorld();
+        const JPH::BodyID limb = world.createBody(settings);
+        frames(rig, 120);
+        EXPECT_EQ(world.getBodyPosition(limb).y > 0.9f, mask != 0)
+            << world.getBodyPosition(limb).y;
+    }
 }
 
 // 3D_E-1779: the ground every scene is given held a 2D player up over a gap.

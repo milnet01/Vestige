@@ -101,9 +101,9 @@ public:
     /// entity that has left it, lost its 2D components or been switched off, and
     /// makes one again when that entity is back (the editor's undo) or on
     /// again, or when another entity has taken its id. An edited surface goes to
-    /// the body that exists; other edited settings, and a new scale of the
-    /// entity, make a new body, which keeps a moving one's place and
-    /// speed. A static body is moved when its entity is. In the editor's Edit
+    /// the body that exists, and so do a new shape and a new scale of the
+    /// entity, without ending its contacts; other edited settings make a new
+    /// body, which keeps a moving one's place and speed. A static body is moved when its entity is. In the editor's Edit
     /// mode every body is held where its entity is, and an entity that has just
     /// got its 2D components gets a body. update() calls it for the active
     /// scene.
@@ -128,16 +128,12 @@ public:
     std::size_t liveBodyCount() const;
 
 private:
-    /// @brief The settings a body was made from, and its entity's scale.
+    /// @brief The settings that only a new body can take on.
     struct BodySource
     {
         BodySource() = default;
-        BodySource(const RigidBody2DComponent& rb, const Collider2DComponent& cc,
-                   const glm::vec2& entityScale);
-
-        /// @brief False when a setting that only a new body can take on differs.
-        bool isStillFor(const RigidBody2DComponent& rb, const Collider2DComponent& cc,
-                        const glm::vec2& entityScale) const;
+        BodySource(const RigidBody2DComponent& rb, const Collider2DComponent& cc);
+        bool isStillFor(const RigidBody2DComponent& rb, const Collider2DComponent& cc) const;
 
         BodyType2D type = BodyType2D::Dynamic;
         float mass = 0.0f;
@@ -147,15 +143,25 @@ private:
         bool fixedRotation = false;
         uint32_t categoryBits = 0;
         uint32_t maskBits = 0;
+        bool isSensor = false;
+        float zOffset = 0.0f;
+    };
+
+    /// @brief What a body's shape was made from.
+    struct ShapeSource
+    {
+        ShapeSource() = default;
+        ShapeSource(const Collider2DComponent& cc, const glm::vec2& shapeScale);
+        /// @brief Whether the collider is as it was; leaves out the scale.
+        bool hasSettingsOf(const Collider2DComponent& cc) const;
+
         ColliderShape2D shape = ColliderShape2D::Box;
         glm::vec2 halfExtents = glm::vec2(0.0f);
         float radius = 0.0f;
         float height = 0.0f;
         std::vector<glm::vec2> vertices;
-        bool isSensor = false;
         float zThickness = 0.0f;
-        float zOffset = 0.0f;
-        glm::vec2 scale = glm::vec2(0.0f);  ///< In the scene; negative = mirrored.
+        glm::vec2 scale = glm::vec2(0.0f);  ///< Negative where the shape is mirrored.
     };
 
     /// @brief The body made for one entity.
@@ -164,10 +170,12 @@ private:
         JPH::BodyID id;  ///< Invalid while there is no body; see isRefused.
         std::weak_ptr<const void> owner;  ///< RigidBody2DComponent::lifeToken.
         BodySource madeFrom;
+        ShapeSource shapeFrom;
+        glm::vec2 scaleFactors = glm::vec2(0.0f);  ///< All scales down to the entity, multiplied.
         float friction = 0.0f;     ///< What the body has now.
         float restitution = 0.0f;  ///< What the body has now.
         glm::mat4 placedAt = glm::mat4(1.0f);  ///< Entity's world matrix a static body has.
-        bool isRefused = false;    ///< madeFrom gives no body; wait for an edit.
+        bool isRefused = false;    ///< The settings give no body; wait for an edit.
     };
 
     /// @brief Where a body is and how it moves, to give to the one that
@@ -181,12 +189,23 @@ private:
     };
     Motion motionOf(JPH::BodyID id) const;
 
-    /// @brief Gives a body whose settings are unchanged its entity's edited
-    ///        surface, and its entity's place where the entity decides it.
+    /// @brief Gives a body its entity's edited shape, size and surface, and its
+    ///        entity's place where the entity decides it.
+    /// @return False when it takes a new body, or a new try to make one.
+    bool updateBody(TrackedBody& tracked, const Entity& entity, const RigidBody2DComponent& rb,
+                    const Collider2DComponent& cc);
+
+    /// @brief Gives a body another shape; its contacts go on.
+    /// @param scale As ShapeSource::scale.
+    /// @return False when the collider cannot be this body's shape.
+    bool changeShape(TrackedBody& tracked, const RigidBody2DComponent& rb,
+                     const Collider2DComponent& cc, const glm::vec2& scale);
+
+    void followSurface(TrackedBody& tracked, const RigidBody2DComponent& rb);
+
     /// @param world The entity's world matrix now.
-    void followEntity(TrackedBody& tracked, const Entity& entity,
-                      const RigidBody2DComponent& rb, const Collider2DComponent& cc,
-                      const glm::mat4& world);
+    void followPlace(TrackedBody& tracked, const Entity& entity, const RigidBody2DComponent& rb,
+                     const Collider2DComponent& cc, const glm::mat4& world);
 
     /// @brief Makes bodies for the entities of @a scene that have none yet.
     void makeMissingBodies(Scene& scene);

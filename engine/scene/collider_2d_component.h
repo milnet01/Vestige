@@ -28,7 +28,8 @@ enum class ColliderShape2D
     Circle,     ///< radius.
     Capsule,    ///< radius + height (vertical capsule along local Y).
     Polygon,    ///< Convex polygon, vertices CCW.
-    EdgeChain   ///< Open polyline (N chained segments). Static-only.
+    EdgeChain   ///< Open polyline (N chained segments). Not for dynamic bodies.
+                ///< Solid from both sides, whichever way it is drawn.
 };
 
 class Collider2DComponent : public Component

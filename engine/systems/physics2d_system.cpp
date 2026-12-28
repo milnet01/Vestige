@@ -21,6 +21,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/GroupFilter.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
@@ -39,6 +40,7 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace Vestige
@@ -81,7 +83,38 @@ glm::vec2 scaleOf(const glm::mat4& matrix, float scaleX)
     return {signX * glm::length(x), signX * signXY * glm::length(y)};
 }
 
-/// @brief True when two scales differ by no more than the rounding of a turning
+/// @brief The scales of an entity and all above it, multiplied. Unlike scaleOf()
+/// it stays the same when one of them turns below a stretched parent.
+glm::vec2 scaleFactorsOf(const Entity& entity)
+{
+    glm::vec2 factors(1.0f);
+    for (const Entity* e = &entity; e != nullptr; e = e->getParent())
+    {
+        factors *= glm::vec2(e->transform.scale);
+    }
+    return factors;
+}
+
+/// @brief The part of an entity's scale that its collider's shape shows: a
+/// mirrored box, circle or capsule is the same shape.
+glm::vec2 shapeScaleOf(const Collider2DComponent& collider, const glm::vec2& scale)
+{
+    const glm::vec2 size = glm::abs(scale);
+    switch (collider.shape)
+    {
+        case ColliderShape2D::Box:
+        case ColliderShape2D::Capsule:
+            return size;
+        case ColliderShape2D::Circle:
+            return glm::vec2(std::max(size.x, size.y));
+        case ColliderShape2D::Polygon:
+        case ColliderShape2D::EdgeChain:
+            break;
+    }
+    return scale;
+}
+
+/// @brief True when two scales differ by no more than the rounding of a turned
 /// body's matrix.
 bool isSameScale(const glm::vec2& a, const glm::vec2& b)
 {
@@ -208,13 +241,12 @@ private:
     JPH::Vec3 m_otherSpin = JPH::Vec3::sZero();
 };
 
-/// @brief Builds a refcounted Jolt shape matching a 2D collider whose entity
-/// has @a scale in the scene. The Z slab is not scaled.
+/// @brief Builds a refcounted Jolt shape matching a 2D collider in
+/// @a scale, which is shapeScaleOf() its entity's. The Z slab is not scaled.
 /// Returns an empty Ref on malformed input. Z-extrusion makes the shape
 /// thin but finite so it interacts with the shared 3D broadphase.
 JPH::ShapeRefC makeShape(const Collider2DComponent& collider, const glm::vec2& scale)
 {
-    const glm::vec2 size = glm::abs(scale);
     // Jolt's default convex radius is 0.05 m. Box / cylinder shapes
     // require every half-extent to be ≥ that radius or Create() rejects
     // the settings, so clamp the extruded Z slab thickness above it.
@@ -226,8 +258,8 @@ JPH::ShapeRefC makeShape(const Collider2DComponent& collider, const glm::vec2& s
     {
         case ColliderShape2D::Box:
         {
-            JPH::Vec3 extents(std::max(0.01f, collider.halfExtents.x * size.x),
-                              std::max(0.01f, collider.halfExtents.y * size.y),
+            JPH::Vec3 extents(std::max(0.01f, collider.halfExtents.x * scale.x),
+                              std::max(0.01f, collider.halfExtents.y * scale.y),
                               halfZ);
             JPH::BoxShapeSettings settings(extents);
             auto result = settings.Create();
@@ -241,8 +273,7 @@ JPH::ShapeRefC makeShape(const Collider2DComponent& collider, const glm::vec2& s
             // is closer to the actual 2D semantics (hard edges on the
             // Z faces instead of a rounded sphere surface).
             JPH::CylinderShapeSettings settings(halfZ,
-                                                std::max(0.01f, collider.radius
-                                                                    * std::max(size.x, size.y)));
+                                                std::max(0.01f, collider.radius * scale.x));
             auto cylinder = settings.Create();
             if (cylinder.HasError()) { return {}; }
             // Rotate the cylinder so its axis lies along Z (default Jolt
@@ -257,8 +288,8 @@ JPH::ShapeRefC makeShape(const Collider2DComponent& collider, const glm::vec2& s
         }
         case ColliderShape2D::Capsule:
         {
-            const float radius = collider.radius * size.x;
-            const float halfH = std::max(radius, collider.height * size.y * 0.5f);
+            const float radius = collider.radius * scale.x;
+            const float halfH = std::max(radius, collider.height * scale.y * 0.5f);
             JPH::CapsuleShapeSettings settings(
                 std::max(0.01f, halfH - radius),
                 std::max(0.01f, radius));
@@ -287,27 +318,39 @@ JPH::ShapeRefC makeShape(const Collider2DComponent& collider, const glm::vec2& s
         }
         case ColliderShape2D::EdgeChain:
         {
-            // Static-only. Encoded as a mesh of triangles: each segment
-            // becomes two triangles (front + back of the extruded slab)
-            // so contacts resolve on either side.
+            // Never dynamic. Jolt stops a body only on the side a triangle
+            // faces, so each segment is two triangles facing one way and two
+            // facing the other, on points of their own: where the triangles of
+            // both sides share an edge, Jolt lets bodies trip over it.
             if (collider.vertices.size() < 2)
             {
                 return {};
             }
-            JPH::TriangleList triangles;
-            triangles.reserve((collider.vertices.size() - 1) * 2);
-            for (std::size_t i = 0; i + 1 < collider.vertices.size(); ++i)
+            JPH::VertexList points;
+            points.reserve(collider.vertices.size() * 4);
+            for (int side = 0; side < 2; ++side)
             {
-                const glm::vec2 a = collider.vertices[i] * scale;
-                const glm::vec2 b = collider.vertices[i + 1] * scale;
-                JPH::Float3 fa(a.x, a.y, -halfZ);
-                JPH::Float3 fb(b.x, b.y, -halfZ);
-                JPH::Float3 fc(b.x, b.y,  halfZ);
-                JPH::Float3 fd(a.x, a.y,  halfZ);
-                triangles.emplace_back(fa, fb, fc);
-                triangles.emplace_back(fa, fc, fd);
+                for (const glm::vec2& vertex : collider.vertices)
+                {
+                    const glm::vec2 v = vertex * scale;
+                    points.emplace_back(v.x, v.y, -halfZ);
+                    points.emplace_back(v.x, v.y,  halfZ);
+                }
             }
-            JPH::MeshShapeSettings settings(triangles);
+            JPH::IndexedTriangleList triangles;
+            triangles.reserve((collider.vertices.size() - 1) * 4);
+            const auto pointsOfOneSide = static_cast<JPH::uint32>(collider.vertices.size() * 2);
+            for (JPH::uint32 a = 0; a + 2 < pointsOfOneSide; a += 2)
+            {
+                const JPH::uint32 b = a + 2;  // the next vertex; + 1 is its other end in Z
+                triangles.emplace_back(a, b, b + 1);
+                triangles.emplace_back(a, b + 1, a + 1);
+                const JPH::uint32 backA = pointsOfOneSide + a;
+                const JPH::uint32 backB = pointsOfOneSide + b;
+                triangles.emplace_back(backA, backB + 1, backB);
+                triangles.emplace_back(backA, backA + 1, backB + 1);
+            }
+            JPH::MeshShapeSettings settings(std::move(points), std::move(triangles));
             auto result = settings.Create();
             if (result.HasError()) { return {}; }
             return result.Get();
@@ -328,11 +371,15 @@ JPH::EAllowedDOFs resolveDofs(const RigidBody2DComponent& rb)
     return dofs;
 }
 
+float massOf(const RigidBody2DComponent& rb)
+{
+    return std::max(0.001f, rb.mass);
+}
+
 } // namespace
 
 Physics2DSystem::BodySource::BodySource(const RigidBody2DComponent& rb,
-                                        const Collider2DComponent& cc,
-                                        const glm::vec2& entityScale)
+                                        const Collider2DComponent& cc)
     : type(rb.type)
     , mass(rb.mass)
     , linearDamping(rb.linearDamping)
@@ -341,30 +388,36 @@ Physics2DSystem::BodySource::BodySource(const RigidBody2DComponent& rb,
     , fixedRotation(rb.fixedRotation)
     , categoryBits(rb.categoryBits)
     , maskBits(rb.maskBits)
-    , shape(cc.shape)
-    , halfExtents(cc.halfExtents)
-    , radius(cc.radius)
-    , height(cc.height)
-    , vertices(cc.vertices)
     , isSensor(cc.isSensor)
-    , zThickness(cc.zThickness)
     , zOffset(cc.zOffset)
-    , scale(entityScale)
 {
 }
 
 bool Physics2DSystem::BodySource::isStillFor(const RigidBody2DComponent& rb,
-                                             const Collider2DComponent& cc,
-                                             const glm::vec2& entityScale) const
+                                             const Collider2DComponent& cc) const
 {
     return type == rb.type && mass == rb.mass && linearDamping == rb.linearDamping
         && angularDamping == rb.angularDamping && gravityScale == rb.gravityScale
         && fixedRotation == rb.fixedRotation && categoryBits == rb.categoryBits
-        && maskBits == rb.maskBits && shape == cc.shape
-        && halfExtents == cc.halfExtents && radius == cc.radius && height == cc.height
-        && vertices == cc.vertices && isSensor == cc.isSensor
-        && zThickness == cc.zThickness && zOffset == cc.zOffset
-        && isSameScale(scale, entityScale);
+        && maskBits == rb.maskBits && isSensor == cc.isSensor && zOffset == cc.zOffset;
+}
+
+Physics2DSystem::ShapeSource::ShapeSource(const Collider2DComponent& cc,
+                                          const glm::vec2& shapeScale)
+    : shape(cc.shape)
+    , halfExtents(cc.halfExtents)
+    , radius(cc.radius)
+    , height(cc.height)
+    , vertices(cc.vertices)
+    , zThickness(cc.zThickness)
+    , scale(shapeScale)
+{
+}
+
+bool Physics2DSystem::ShapeSource::hasSettingsOf(const Collider2DComponent& cc) const
+{
+    return shape == cc.shape && halfExtents == cc.halfExtents && radius == cc.radius
+        && height == cc.height && vertices == cc.vertices && zThickness == cc.zThickness;
 }
 
 bool Physics2DSystem::initialize(Engine& engine)
@@ -474,9 +527,74 @@ Physics2DSystem::Motion Physics2DSystem::motionOf(JPH::BodyID id) const
     return motion;
 }
 
-void Physics2DSystem::followEntity(TrackedBody& tracked, const Entity& entity,
-                                   const RigidBody2DComponent& rb,
-                                   const Collider2DComponent& cc, const glm::mat4& world)
+bool Physics2DSystem::updateBody(TrackedBody& tracked, const Entity& entity,
+                                 const RigidBody2DComponent& rb, const Collider2DComponent& cc)
+{
+    const bool isMovedByPhysics = !tracked.isRefused && rb.type != BodyType2D::Static
+        && !m_physicsWorld->isPausedForEditing();
+    const glm::vec2 factors = scaleFactorsOf(entity);
+    const bool hasSameSettings = tracked.shapeFrom.hasSettingsOf(cc);
+    if (isMovedByPhysics && hasSameSettings && factors == tracked.scaleFactors)
+    {
+        // Below a stretched parent its scale changes as it turns, but nobody
+        // gave it another size: a rolling ball keeps its shape.
+        followSurface(tracked, rb);
+        return true;
+    }
+
+    const glm::mat4 world = currentWorldMatrix(entity);
+    const glm::vec2 scale = shapeScaleOf(cc, scaleOf(world, entity.transform.scale.x));
+    const bool hasSameShape = hasSameSettings && isSameScale(tracked.shapeFrom.scale, scale);
+    if (!hasSameShape && (tracked.isRefused || !changeShape(tracked, rb, cc, scale)))
+    {
+        return false;
+    }
+    tracked.scaleFactors = factors;
+    if (tracked.isRefused)
+    {
+        return true;
+    }
+    followSurface(tracked, rb);
+    if (!isMovedByPhysics)
+    {
+        followPlace(tracked, entity, rb, cc, world);
+    }
+    return true;
+}
+
+bool Physics2DSystem::changeShape(TrackedBody& tracked, const RigidBody2DComponent& rb,
+                                  const Collider2DComponent& cc, const glm::vec2& scale)
+{
+    if (cc.shape == ColliderShape2D::EdgeChain && rb.type == BodyType2D::Dynamic)
+    {
+        return false;  // ensureBody refuses it, and says so
+    }
+    const JPH::ShapeRefC shape = makeShape(cc, scale);
+    if (shape == nullptr)
+    {
+        return false;
+    }
+    m_physicsWorld->wakeBodiesNear(tracked.id);  // what rested on the old shape
+    m_physicsWorld->getBodyInterface().SetShape(tracked.id, shape, false,
+                                                JPH::EActivation::Activate);
+    if (rb.type == BodyType2D::Dynamic)
+    {
+        // The same mass, spread over the new shape.
+        JPH::MassProperties mass = shape->GetMassProperties();
+        mass.ScaleToMass(massOf(rb));
+        const JPH::BodyLockWrite lock(m_physicsWorld->getSystem()->GetBodyLockInterface(),
+                                      tracked.id);
+        if (lock.Succeeded())
+        {
+            lock.GetBody().GetMotionProperties()->SetMassProperties(resolveDofs(rb), mass);
+        }
+    }
+    m_physicsWorld->wakeBodiesNear(tracked.id);
+    tracked.shapeFrom = ShapeSource(cc, scale);
+    return true;
+}
+
+void Physics2DSystem::followSurface(TrackedBody& tracked, const RigidBody2DComponent& rb)
 {
     if (rb.friction != tracked.friction || rb.restitution != tracked.restitution)
     {
@@ -485,14 +603,14 @@ void Physics2DSystem::followEntity(TrackedBody& tracked, const Entity& entity,
         m_physicsWorld->setBodySurface(tracked.id, rb.friction, rb.restitution);
         m_physicsWorld->wakeBodiesNear(tracked.id);  // what rests on it may slide now
     }
+}
 
-    const bool isStatic = rb.type == BodyType2D::Static;
-    if (!isStatic && !m_physicsWorld->isPausedForEditing())
-    {
-        return;  // physics moves it
-    }
+void Physics2DSystem::followPlace(TrackedBody& tracked, const Entity& entity,
+                                  const RigidBody2DComponent& rb,
+                                  const Collider2DComponent& cc, const glm::mat4& world)
+{
     const BodyPose pose(world, entity.transform.scale.x, cc.zOffset);
-    if (!isStatic)
+    if (rb.type != BodyType2D::Static)
     {
         m_physicsWorld->holdBodyAt(tracked.id, pose.position, pose.rotation);
     }
@@ -537,14 +655,9 @@ void Physics2DSystem::syncBodies(Scene& scene)
         const auto* cc = entity ? entity->getComponent<Collider2DComponent>() : nullptr;
         const bool wantsBody = rb && cc && isSwitchedOn(*entity, *rb, *cc);
         const bool hasOwnBody = wantsBody && !tracked.id.IsInvalid() && rb->bodyId == tracked.id;
-        const glm::mat4 world = wantsBody ? currentWorldMatrix(*entity) : glm::mat4(1.0f);
         if (wantsBody && (hasOwnBody || tracked.isRefused)
-            && tracked.madeFrom.isStillFor(*rb, *cc, scaleOf(world, entity->transform.scale.x)))
+            && tracked.madeFrom.isStillFor(*rb, *cc) && updateBody(tracked, *entity, *rb, *cc))
         {
-            if (hasOwnBody)
-            {
-                followEntity(tracked, *entity, *rb, *cc, world);
-            }
             ++it;
             continue;
         }
@@ -690,9 +803,11 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
     // Until a body is made, the settings of an entity that is switched on count
     // as refused: syncBodies then tries again only when they change.
     const glm::mat4 world = currentWorldMatrix(entity);
-    const glm::vec2 scale = scaleOf(world, entity.transform.scale.x);
+    const glm::vec2 scale = shapeScaleOf(*cc, scaleOf(world, entity.transform.scale.x));
     TrackedBody tracked;
-    tracked.madeFrom = BodySource(*rb, *cc, scale);
+    tracked.madeFrom = BodySource(*rb, *cc);
+    tracked.shapeFrom = ShapeSource(*cc, scale);
+    tracked.scaleFactors = scaleFactorsOf(entity);
     tracked.isRefused = isSwitchedOn(entity, *rb, *cc);
     rb->bodyId = {};
     rb->lifeToken = std::make_shared<char>();
@@ -753,7 +868,7 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
     {
         settings.mOverrideMassProperties =
             JPH::EOverrideMassProperties::CalculateInertia;
-        settings.mMassPropertiesOverride.mMass = std::max(0.001f, rb->mass);
+        settings.mMassPropertiesOverride.mMass = massOf(*rb);
     }
 
     const JPH::BodyID id = m_physicsWorld->createBody(settings);
