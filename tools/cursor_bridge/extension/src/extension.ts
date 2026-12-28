@@ -44,15 +44,28 @@ function tabPath(tab: vscode.Tab): string | undefined {
 }
 
 /**
- * The editor group that already shows `path`, preferring the active
+ * The form two spellings of one file compare equal in. Windows paths ignore
+ * case and accept either slash, and Uri.fsPath lowercases the drive letter,
+ * so a caller's C:\ spelling must match it.
+ */
+function pathKey(p: string): string {
+  return process.platform === 'win32' ? path.win32.normalize(p).toLowerCase() : p;
+}
+
+/**
+ * The editor group that already shows `file`, preferring the active
  * group, or undefined if no group does. showTextDocument with no
  * viewColumn opens in the active group, so a file open only in another
  * group would get a second tab there instead of being focused.
  */
-function groupShowing(path: string): vscode.ViewColumn | undefined {
+function groupShowing(file: string): vscode.ViewColumn | undefined {
   const active = vscode.window.tabGroups.activeTabGroup;
   const groups = [active, ...vscode.window.tabGroups.all.filter((g) => g !== active)];
-  const holder = groups.find((g) => g.tabs.some((t) => tabPath(t) === path));
+  const wanted = pathKey(file);
+  const holder = groups.find((g) => g.tabs.some((t) => {
+    const p = tabPath(t);
+    return p !== undefined && pathKey(p) === wanted;
+  }));
   return holder?.viewColumn;
 }
 
@@ -62,7 +75,7 @@ async function showFile(path: string): Promise<void> {
   await vscode.window.showTextDocument(doc, { preview: false, viewColumn: groupShowing(path) });
 }
 
-const commands: Record<string, CommandHandler> = {
+export const commands: Record<string, CommandHandler> = {
   /** Open or focus a file in a new/existing tab. */
   async ide_open_file(args: { path: string }) {
     if (!args?.path || typeof args.path !== 'string') {
@@ -94,7 +107,7 @@ const commands: Record<string, CommandHandler> = {
     if (!Array.isArray(args?.keep) || !args.keep.every((p) => typeof p === 'string')) {
       throw new Error('keep required: an array of absolute paths');
     }
-    const keep = new Set(args.keep);
+    const keep = new Set(args.keep.map(pathKey));
     const toClose: vscode.Tab[] = [];
     for (const group of vscode.window.tabGroups.all) {
       for (const tab of group.tabs) {
@@ -102,7 +115,7 @@ const commands: Record<string, CommandHandler> = {
         if (!p) {
           continue;  // leave non-file tabs alone
         }
-        if (!keep.has(p)) {
+        if (!keep.has(pathKey(p))) {
           toClose.push(tab);
         }
       }

@@ -22,7 +22,7 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -p ./ --watch",
-    "test": "tsc -p ./ && node --test dist/protocol.test.js"
+    "test": "tsc -p ./ && node --test dist/*.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
