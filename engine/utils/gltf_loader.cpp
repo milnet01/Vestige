@@ -2282,6 +2282,34 @@ static bool isNestedTooDeep(const GltfFile& file)
     return false;
 }
 
+/// @brief How many buffers of a .glb name no file. Each takes a copy of the
+///        whole binary part, so a list of them would multiply it.
+static size_t buffersWithoutUri(const GltfFile& file)
+{
+    const char* const json = reinterpret_cast<const char*>(file.bytes.data() + file.jsonOffset);
+    // Keep only the "buffers" of the outermost object. A text that is no JSON
+    // gives a value with no buffers, and tinygltf reports it.
+    const nlohmann::json model = nlohmann::json::parse(json, json + file.jsonSize,
+        [](int depth, nlohmann::json::parse_event_t event, const nlohmann::json& parsed)
+        {
+            return event != nlohmann::json::parse_event_t::key || depth != 1
+                || parsed == "buffers";
+        },
+        false);
+    const auto buffers = model.find("buffers");
+    if (buffers == model.end() || !buffers->is_array())
+    {
+        return 0;
+    }
+    return static_cast<size_t>(std::count_if(buffers->begin(), buffers->end(),
+        [](const nlohmann::json& buffer)
+        {
+            const auto uri = buffer.find("uri");
+            return uri == buffer.end() || !uri->is_string()
+                || uri->get_ref<const std::string&>().empty();
+        }));
+}
+
 /// @brief Rewrites "data:" as "Data:" for each data URI that holds no bytes.
 ///
 /// tinygltf refuses the whole file for such an image. It takes "Data:" for the
@@ -2480,6 +2508,12 @@ static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
             Logger::error("glTF: JSON nested deeper than "
                 + std::to_string(JsonSizeCap::MAX_NESTING_DEPTH) + " levels: "
                 + Logger::fileNameForLog(filePath));
+            return nullptr;
+        }
+        if (binary && buffersWithoutUri(file) > 1)
+        {
+            Logger::error("glTF: more than one buffer names no file; only the first may stand "
+                "for the file's own data: " + Logger::fileNameForLog(filePath));
             return nullptr;
         }
         hideEmptyDataUris(file);

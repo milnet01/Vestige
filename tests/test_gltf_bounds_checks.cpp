@@ -1303,4 +1303,21 @@ TEST_F(GltfBoundsChecksTest, AFileThatMakesTheLibraryThrowIsRefused_1601)
     EXPECT_EQ(model, nullptr);
 }
 
+TEST_F(GltfBoundsChecksTest, OnlyOneBufferMayBeTheBinaryPart_1601)
+{
+    const auto load = [this](const std::string& buffers)
+    {
+        const fs::path path = m_root / "test.glb";
+        writeGlb(path, R"({"asset": {"version": "2.0"}, "buffers": [)" + buffers + "]}", "four");
+        ResourceManager rm;
+        return GltfLoader::load(path.string(), rm) != nullptr;
+    };
+    const std::string binary = R"({"byteLength": 4})";
+    const std::string text =
+        R"({"byteLength": 4, "uri": "data:application/octet-stream;base64,AAAAAA=="})";
+    EXPECT_TRUE(load(binary + ", " + text));
+    EXPECT_FALSE(load(binary + ", " + binary));
+    EXPECT_FALSE(load(binary + R"(, {"byteLength": 4, "uri": ""})"));
+}
+
 }  // namespace Vestige::GltfBoundsChecks::Test
