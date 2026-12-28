@@ -7,11 +7,11 @@
 
 #include "core/logger.h"
 #include "renderer/renderer.h"
+#include "utils/json_number.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <string>
 
 namespace Vestige
@@ -34,12 +34,12 @@ float readFloat(const json& j, const char* key, float fallback, int& dropped)
     {
         return fallback;
     }
-    if (!it->is_number() || !std::isfinite(it->get<double>()))
+    float value = fallback;
+    if (!JsonNumber::toFloat(*it, value))
     {
         ++dropped;
-        return fallback;
     }
-    return it->get<float>();
+    return value;
 }
 
 bool readBool(const json& j, const char* key, bool fallback, int& dropped)
@@ -72,13 +72,11 @@ glm::vec3 readVec3(const json& j, const char* key, const glm::vec3& fallback, in
     glm::vec3 out = fallback;
     for (std::size_t i = 0; i < 3; ++i)
     {
-        const json& c = (*it)[i];
-        if (!c.is_number() || !std::isfinite(c.get<double>()))
+        if (!JsonNumber::toFloat((*it)[i], out[static_cast<glm::length_t>(i)]))
         {
             ++dropped;
             return fallback;
         }
-        out[static_cast<glm::length_t>(i)] = c.get<float>();
     }
     return out;
 }
@@ -263,7 +261,7 @@ int fogSettingsFromJson(const json& sceneJson, FogSceneSettings& out)
             np.frequency    = readFloat(n, "frequency", np.frequency, dropped);
             np.strength     = std::clamp(readFloat(n, "strength", np.strength, dropped), 0.0f, 1.0f);
             const float oct = readFloat(n, "octaves", static_cast<float>(np.octaves), dropped);
-            np.octaves      = std::clamp(static_cast<int>(oct), 1, 5);
+            np.octaves      = static_cast<int>(std::clamp(oct, 1.0f, 5.0f));
             np.windVelocity = readVec3(n, "wind_velocity", np.windVelocity, dropped);
         }
     }

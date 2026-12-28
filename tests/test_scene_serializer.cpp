@@ -1090,3 +1090,47 @@ TEST_F(SceneSerializerTest, AnEntitySwitchedOffStaysOff_1370)
     const auto saved = nlohmann::json::parse(SceneSerializer::serializeToString(scene, resources));
     EXPECT_FALSE(saved["entities"][1].contains("active")) << "only a switched-off one says so";
 }
+
+// 3D_E-1534: 1e39 is a good JSON number and infinite as a float. Infinity is
+// saved as null, so the next load had nothing to read.
+TEST_F(SceneSerializerTest, ANumberTooLargeForAFloatStaysFinite_1534)
+{
+    Scene scene("Huge");
+    scene.createEntity("Bench")->transform.position = glm::vec3(1.0f, 2.0f, 3.0f);
+    ResourceManager resources;
+    FogSceneSettings fog;
+    fog.distance.start = 12.0f;
+    const fs::path path = m_testDir / "huge_numbers.scene";
+    ASSERT_TRUE(SceneSerializer::saveScene(scene, path, resources, nullptr, nullptr,
+                                           nullptr, &fog).success);
+    nlohmann::json j;
+    {
+        std::ifstream in(path);
+        j = nlohmann::json::parse(in);
+    }
+    j["entities"][0]["transform"]["position"] = {1.0, 1e39, 3.0};
+    j["entities"][0]["components"]["PointLight"]["linear"] = 1e39;
+    j["fog"]["distance"]["end"] = 1e39;
+    j["fog"]["distance"]["colour"] = {0.5, 1e39, 0.5};
+    j["fog"]["volumetric"]["noise"]["octaves"] = 1e30;
+    std::ofstream(path) << j.dump();
+
+    Scene loaded;
+    FogSceneSettings back;
+    SceneSerializerResult result = SceneSerializer::loadScene(
+        loaded, path, resources, nullptr, nullptr, nullptr, &back);
+    ASSERT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 4) << "the position, the light and two fog values";
+    EXPECT_FLOAT_EQ(back.distance.start, 12.0f);
+    EXPECT_FLOAT_EQ(back.distance.end, FogParams{}.end);
+    EXPECT_EQ(back.distance.colour, FogParams{}.colour);
+    EXPECT_EQ(back.volumetric.noise.octaves, 5);
+
+    // Saved again, there is nothing left to complain about.
+    ASSERT_TRUE(SceneSerializer::saveScene(loaded, path, resources, nullptr, nullptr,
+                                           nullptr, &back).success);
+    result = SceneSerializer::loadScene(loaded, path, resources, nullptr, nullptr, nullptr, &back);
+    ASSERT_TRUE(result.success) << result.errorMessage;
+    EXPECT_EQ(result.warningCount, 0);
+    EXPECT_NE(loaded.findEntity("Bench")->getComponent<PointLightComponent>(), nullptr);
+}
