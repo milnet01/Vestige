@@ -369,7 +369,7 @@ TEST(ProceduralMeshTest, StraightStairsStepCount)
     auto data = ProceduralMeshBuilder::generateStraightStairs(3.0f, 0.178f, 0.279f, 1.0f);
     auto bounds = computeBounds(data);
     float expectedDepth = 17.0f * 0.279f;
-    EXPECT_NEAR(bounds.max.z, expectedDepth, 0.5f);
+    EXPECT_NEAR(bounds.max.z, expectedDepth, 0.01f);
 }
 
 TEST(ProceduralMeshTest, StraightStairsStartsAtOrigin)
