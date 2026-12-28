@@ -557,7 +557,8 @@ void SettingsEditorPanel::drawControlsTab()
         // action. Click-to-rebind: each cell renders a button whose
         // label is the current binding; clicking enters capture mode.
         bool openCapture = false;
-        if (ImGui::BeginTable("##keybinds", 4,
+        std::string resetId;  // The row whose Reset was clicked, if any.
+        if (ImGui::BeginTable("##keybinds", 5,
                                ImGuiTableFlags_BordersInnerV |
                                ImGuiTableFlags_RowBg))
         {
@@ -565,6 +566,7 @@ void SettingsEditorPanel::drawControlsTab()
             ImGui::TableSetupColumn("Primary");
             ImGui::TableSetupColumn("Secondary");
             ImGui::TableSetupColumn("Gamepad");
+            ImGui::TableSetupColumn("##reset", ImGuiTableColumnFlags_WidthFixed);
             ImGui::TableHeadersRow();
 
             // The table has its own ID scope, and the modal is drawn outside
@@ -604,8 +606,19 @@ void SettingsEditorPanel::drawControlsTab()
                 slotButton(a, a.secondary, SlotIndex::Secondary, "s");
                 ImGui::TableSetColumnIndex(3);
                 slotButton(a, a.gamepad,   SlotIndex::Gamepad,   "g");
+                ImGui::TableSetColumnIndex(4);
+                if (ImGui::Button(("Reset##reset_" + a.id).c_str()))
+                {
+                    resetId = a.id;
+                }
             }
             ImGui::EndTable();
+        }
+        if (!resetId.empty())
+        {
+            m_inputMap->resetActionToDefaults(resetId);
+            m_rebindNote.clear();
+            persistBindings();
         }
         if (openCapture)
         {
@@ -613,6 +626,7 @@ void SettingsEditorPanel::drawControlsTab()
         }
         ImGui::TextDisabled(
             "Click a binding cell to rebind it. Esc cancels; Delete clears. "
+            "Reset puts one row back to its default. "
             "Keyboard and mouse slots take a key or button; the Gamepad "
             "slot takes a gamepad button.");
         if (!m_rebindNote.empty())

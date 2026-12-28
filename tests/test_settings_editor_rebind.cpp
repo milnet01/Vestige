@@ -125,3 +125,34 @@ TEST(SettingsEditorRebind, ClickingABindingCapturesTheNextButton_1591)
     EXPECT_FALSE(isDialogOpen) << "the dialog stayed open";
     EXPECT_TRUE(editor.isDirty()) << "the new binding would not be saved";
 }
+
+TEST(SettingsEditorRebind, ResetPutsBackOneRowOnly_1561)
+{
+    InputActionMap map;
+    for (const char* id : {"jump", "fire"})
+    {
+        InputAction action;
+        action.id = id;
+        action.label = id;
+        action.primary = InputBinding::mouse(GLFW_MOUSE_BUTTON_LEFT);
+        map.addAction(action);
+    }
+    const InputBinding changed = InputBinding::mouse(GLFW_MOUSE_BUTTON_RIGHT);
+    map.setPrimary("jump", changed);
+    map.setPrimary("fire", changed);
+    SettingsEditor::ApplyTargets targets{};
+    targets.inputMap = &map;
+    SettingsEditor editor{Settings{}, targets};
+    SettingsEditorPanel panel;
+    panel.initialize(&editor, &map, std::filesystem::path("unused-settings.json"));
+    panel.open();
+    Vestige::Test::PanelDriver driver([&]() { panel.draw(); }, ImVec2(800.0f, 700.0f));
+    driver.frames(2);
+    ASSERT_TRUE(driver.click(childWindow("##settings_sidebar")->GetID("Controls")));
+
+    const ImGuiID table = childWindow("##settings_content")->GetID("##keybinds");
+    ASSERT_TRUE(driver.click(ImHashStr("Reset##reset_jump", 0, table))) << "no Reset on the row";
+    EXPECT_EQ(map.findAction("jump")->primary, InputBinding::mouse(GLFW_MOUSE_BUTTON_LEFT));
+    EXPECT_EQ(map.findAction("fire")->primary, changed) << "another row was reset too";
+    EXPECT_TRUE(editor.isDirty()) << "the reset would not be saved";
+}
