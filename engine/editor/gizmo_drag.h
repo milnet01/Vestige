@@ -37,19 +37,31 @@ GizmoView gizmoViewOf(const Scene& scene, const Entity& entity, const Camera& ca
 class GizmoDrag
 {
 public:
-    /// @brief Draws the gizmo on @a entity and applies what the mouse does to
-    ///        it. Call once per frame, in the window ImGuizmo draws in, after its
-    ///        rectangle is set.
+    /// @brief Draws the gizmo on @a entity, in the view gizmoViewOf() gives, and
+    ///        applies what the mouse does to it. Call once per frame, in the
+    ///        window it is drawn in. A 2D camera's picture stays still during a
+    ///        drag, also when the camera's object is what is dragged.
+    /// @param min,max The corners of the picture on the screen; it has a size.
     /// @param snap Three step sizes, or null for a free drag.
-    void update(Scene& scene, Entity& entity, const glm::mat4& view, const glm::mat4& projection,
-                ImGuizmo::OPERATION operation, ImGuizmo::MODE mode, const float* snap,
-                CommandHistory& history);
+    void draw(Scene& scene, Entity& entity, const Camera& camera, const ImVec2& min,
+              const ImVec2& max, ImGuizmo::OPERATION operation, ImGuizmo::MODE mode,
+              const float* snap, CommandHistory& history);
+
+    /// @brief Lets the picture follow the 2D camera's object again. draw() does
+    ///        it when a drag ends; call this when nothing is selected any more.
+    void releaseView(Scene& scene);
 
     /// @brief True while a handle is held, as of the last update().
     bool isDragging() const { return m_isDragging; }
 
 private:
+    void update(Scene& scene, Entity& entity, const GizmoView& seenIn,
+                ImGuizmo::OPERATION operation, ImGuizmo::MODE mode, const float* snap,
+                CommandHistory& history);
+    void holdView(Scene& scene);
+
     bool m_isDragging = false;
+    bool m_isHoldingView = false;
     bool m_hasMouseMoved = false;  ///< Since the handle was pressed.
     ImVec2 m_pressedAt;
     ImVec2 m_lastMouse;            ///< The last place ImGui gave for the mouse.

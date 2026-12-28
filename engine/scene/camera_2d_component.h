@@ -20,6 +20,7 @@
 #include <glm/glm.hpp>
 
 #include <memory>
+#include <optional>
 
 namespace Vestige
 {
@@ -87,6 +88,11 @@ public:
     /// Freshly-created cameras snap instantly to avoid a visible
     /// sweep-in from the origin on scene load.
     bool hasInitialized = false;
+
+    /// @brief While set, and until hasInitialized, the camera looks from here
+    /// and not from its object. The editor holds the picture still with it
+    /// while a move handle is dragged.
+    std::optional<glm::vec2> heldAt;
 };
 
 /// @brief @p position moved into the camera's worldBounds; the same place when

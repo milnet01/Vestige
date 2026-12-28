@@ -7,6 +7,7 @@
 #include "editor/command_history.h"
 #include "editor/entity_actions.h"
 #include "renderer/camera.h"
+#include "scene/camera_2d_component.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "systems/scene_2d_runtime.h"
@@ -54,9 +55,49 @@ GizmoView gizmoViewOf(const Scene& scene, const Entity& entity, const Camera& ca
     return {camera.getViewMatrix(), camera.getCullingProjectionMatrix(aspectRatio), false};
 }
 
-void GizmoDrag::update(Scene& scene, Entity& entity, const glm::mat4& view,
-                       const glm::mat4& projection, ImGuizmo::OPERATION operation,
-                       ImGuizmo::MODE mode, const float* snap, CommandHistory& history)
+void GizmoDrag::draw(Scene& scene, Entity& entity, const Camera& camera, const ImVec2& min,
+                     const ImVec2& max, ImGuizmo::OPERATION operation, ImGuizmo::MODE mode,
+                     const float* snap, CommandHistory& history)
+{
+    const ImVec2 size(max.x - min.x, max.y - min.y);
+    const GizmoView seenIn = gizmoViewOf(scene, entity, camera, size.x / size.y);
+    ImGuizmo::SetOrthographic(seenIn.isOrthographic);
+    ImGuizmo::SetDrawlist();
+    ImGuizmo::SetRect(min.x, min.y, size.x, size.y);
+    update(scene, entity, seenIn, operation, mode, snap, history);
+}
+
+void GizmoDrag::holdView(Scene& scene)
+{
+    m_isHoldingView = true;
+    scene.forEachEntity([](Entity& e)
+    {
+        if (auto* camera = e.getComponent<Camera2DComponent>())
+        {
+            camera->heldAt = camera2DCentre(*camera);
+        }
+    });
+}
+
+void GizmoDrag::releaseView(Scene& scene)
+{
+    if (!m_isHoldingView)
+    {
+        return;
+    }
+    m_isHoldingView = false;
+    scene.forEachEntity([](Entity& e)
+    {
+        if (auto* camera = e.getComponent<Camera2DComponent>())
+        {
+            camera->heldAt.reset();
+        }
+    });
+}
+
+void GizmoDrag::update(Scene& scene, Entity& entity, const GizmoView& seenIn,
+                       ImGuizmo::OPERATION operation, ImGuizmo::MODE mode, const float* snap,
+                       CommandHistory& history)
 {
     const EntityActions::GizmoEdit edit = editOf(operation);
     const Entity* parent = entity.getParent();
@@ -87,8 +128,8 @@ void GizmoDrag::update(Scene& scene, Entity& entity, const glm::mat4& view,
         context.HoveredWindow = ImGui::GetCurrentWindow();
         context.IO.MousePos = m_lastMouse;
     }
-    ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), operation, mode,
-                         glm::value_ptr(model), nullptr, snap);
+    ImGuizmo::Manipulate(glm::value_ptr(seenIn.view), glm::value_ptr(seenIn.projection),
+                         operation, mode, glm::value_ptr(model), nullptr, snap);
     context.HoveredWindow = hovered;
     context.IO.MousePos = reported;
 
@@ -100,6 +141,12 @@ void GizmoDrag::update(Scene& scene, Entity& entity, const glm::mat4& view,
         m_start = GizmoDragStart::capture(entity);  // before the first change below
         m_pressedAt = mouse;
         m_hasMouseMoved = false;
+        if (seenIn.isOrthographic)
+        {
+            // The object may be the camera, or hold it. If the view went along,
+            // the mouse would point further on every frame, and it would run away.
+            holdView(scene);
+        }
     }
 
     // ImGuizmo moves the matrix in the frame of the release too, though it no
@@ -118,6 +165,7 @@ void GizmoDrag::update(Scene& scene, Entity& entity, const glm::mat4& view,
             history.execute(std::move(step));
         }
         m_start = {};
+        releaseView(scene);
     }
 }
 

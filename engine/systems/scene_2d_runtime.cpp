@@ -46,6 +46,16 @@ bool isIn2DPart(const Entity& entity)
                        [](const auto& child) { return isIn2DPart(*child); });
 }
 
+glm::vec2 camera2DCentre(const Camera2DComponent& camera)
+{
+    if (camera.hasInitialized)
+    {
+        return camera.position;
+    }
+    return camera.heldAt.value_or(
+        clampToWorldBounds(camera, glm::vec2(camera.getOwner()->getWorldPosition())));
+}
+
 std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRatio)
 {
     const Camera2DComponent* camera = nullptr;
@@ -65,11 +75,8 @@ std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRat
     const float halfH = camera->orthoHalfHeight;
     const float halfW = halfH * aspectRatio;
     const glm::mat4 proj = glm::ortho(-halfW, halfW, -halfH, halfH, -1.0f, 1.0f);
-    // Until Play moves it, a camera looks from its own object.
-    const glm::vec2 position = camera->hasInitialized
-        ? camera->position
-        : clampToWorldBounds(*camera, glm::vec2(camera->getOwner()->getWorldPosition()));
-    const glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(-position, 0.0f));
+    const glm::mat4 view =
+        glm::translate(glm::mat4(1.0f), glm::vec3(-camera2DCentre(*camera), 0.0f));
     return Camera2DView{view, proj};
 }
 
@@ -81,20 +88,23 @@ void stepScene2D(Scene& scene, Physics2DSystem* physics,
 
     scene.forEachEntity([&](Entity& e)
     {
-        if (!e.isActiveInScene())
+        auto* map = e.getComponent<TilemapComponent>();
+        const auto* ship = e.getComponent<ShmupController2DComponent>();
+        auto* cc = e.getComponent<CharacterController2DComponent>();
+        // Asked in this order: isActiveInScene() climbs to the top of the scene,
+        // and most objects of a 3D scene have none of the three.
+        if ((!map && !ship && !cc) || !e.isActiveInScene())
         {
             return;
         }
-        if (auto* map = e.getComponent<TilemapComponent>(); map && map->isEnabled())
+        if (map && map->isEnabled())
         {
             map->scrollOffset += map->scrollSpeed * deltaTime;
         }
-        const auto* ship = e.getComponent<ShmupController2DComponent>();
         if (physics && ship && ship->isEnabled())
         {
             stepShmupController2D(*ship, e, *physics, input, deltaTime);
         }
-        auto* cc = e.getComponent<CharacterController2DComponent>();
         if (!cc || !cc->isEnabled())
         {
             return;

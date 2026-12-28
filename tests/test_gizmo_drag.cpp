@@ -10,6 +10,7 @@
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "scene/sprite_component.h"
+#include "systems/scene_2d_runtime.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
@@ -53,10 +54,8 @@ protected:
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
         ImGui::SetNextWindowSize(ImVec2(SIZE, SIZE));
         ImGui::Begin("View", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
-        ImGuizmo::SetOrthographic(isOrthographic);
-        ImGuizmo::SetDrawlist();
-        ImGuizmo::SetRect(0.0f, 0.0f, SIZE, SIZE);
-        gizmo.update(scene, *target, view, projection, operation, ImGuizmo::WORLD, nullptr, history);
+        gizmo.draw(scene, *target, camera, ImVec2(0.0f, 0.0f), ImVec2(SIZE, SIZE), operation,
+                   ImGuizmo::WORLD, nullptr, history);
         ImGui::End();
         ImGui::SetNextWindowPos(ImVec2(SIZE, 0.0f));
         ImGui::SetNextWindowSize(ImVec2(PANEL, SIZE));
@@ -65,10 +64,13 @@ protected:
         ImGui::Render();
     }
 
+    GizmoView view() const { return gizmoViewOf(scene, *target, camera, 1.0f); }
+
     /// Where a world point shows on the screen.
     ImVec2 pixel(const glm::vec3& point) const
     {
-        const glm::vec4 clip = projection * view * glm::vec4(point, 1.0f);
+        const GizmoView seenIn = view();
+        const glm::vec4 clip = seenIn.projection * seenIn.view * glm::vec4(point, 1.0f);
         return ImVec2((clip.x / clip.w * 0.5f + 0.5f) * SIZE,
                       (0.5f - clip.y / clip.w * 0.5f) * SIZE);
     }
@@ -77,8 +79,10 @@ protected:
     /// clip space's width (ImGuizmo's default size).
     float arrowLength() const
     {
-        const float distance = glm::length(eye - glm::vec3(target->getWorldMatrix()[3]));
-        return 0.1f * distance / projection[0][0];
+        const GizmoView seenIn = view();
+        const float distance = seenIn.isOrthographic ? 1.0f : glm::length(
+            camera.getPosition() - glm::vec3(target->getWorldMatrix()[3]));
+        return 0.1f * distance / seenIn.projection[0][0];
     }
 
     void press(const ImVec2& at)
@@ -130,10 +134,7 @@ protected:
         frame();
     }
 
-    const glm::vec3 eye{5.0f, 5.0f, 5.0f};
-    glm::mat4 view = glm::lookAt(eye, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1.0f, 0.1f, 100.0f);
-    bool isOrthographic = false;
+    const Camera camera{glm::vec3(5.0f), -135.0f, -35.2644f};  ///< Looks at the origin.
     ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
     Scene scene{"Gizmo"};
     Entity* target = scene.createEntity("Box");
@@ -167,24 +168,19 @@ TEST_F(GizmoDragTest, TheHandlesSitOnA2DObjectAndMoveItUnderTheMouse_1780)
     cameraObject->addComponent<Camera2DComponent>()->orthoHalfHeight = 5.0f;
     cameraObject->transform.position = glm::vec3(10.0f, 2.0f, -10.0f);
     target->addComponent<SpriteComponent>();
-    const Camera camera3D;
 
     for (const float depth : {0.0f, 3.0f})
     {
         SCOPED_TRACE(depth);
         target->transform.position = glm::vec3(12.0f, 3.0f, depth);
         scene.update(0.0f);
-        const GizmoView seenIn = gizmoViewOf(scene, *target, camera3D, 1.0f);
-        view = seenIn.view;
-        projection = seenIn.projection;
-        isOrthographic = seenIn.isOrthographic;
 
         // The picture is 10 units high, with (10, 2) in its middle.
         const ImVec2 middle = pixel(target->transform.position);
         EXPECT_NEAR(middle.x, SIZE * 0.7f, 0.5f);
         EXPECT_NEAR(middle.y, SIZE * 0.4f, 0.5f);
 
-        const float onArrow = 0.8f * 0.1f / projection[0][0];
+        const float onArrow = 0.8f * arrowLength();
         press(pixel(glm::vec3(12.0f + onArrow, 3.0f, depth)));
         flickTo(pixel(glm::vec3(13.5f + onArrow, 3.0f, depth)));
         EXPECT_NEAR(target->transform.position.x, 13.5f, 0.02f);
@@ -196,25 +192,78 @@ TEST_F(GizmoDragTest, TheHandlesSitOnA2DObjectAndMoveItUnderTheMouse_1780)
     }
 }
 
+// The view follows the 2D camera's object. When it did so during a drag of that
+// object, the object ran away from the mouse, a step further on every frame.
+TEST_F(GizmoDragTest, TheDragged2DCameraStaysUnderTheMouse_1780)
+{
+    Entity* level = scene.createEntity("Level");
+    level->transform.position = glm::vec3(9.0f, 1.0f, 0.0f);
+    Entity* cameraObject = level->addChild(std::make_unique<Entity>("Camera2D"));
+    cameraObject->addComponent<Camera2DComponent>()->orthoHalfHeight = 5.0f;
+    cameraObject->transform.position = glm::vec3(1.0f, 1.0f, -10.0f);
+    scene.rebuildEntityIndex();
+
+    for (Entity* dragged : {cameraObject, level})
+    {
+        SCOPED_TRACE(dragged->getName());
+        target = dragged;
+        scene.update(0.0f);
+        const glm::vec3 start = target->getWorldPosition();
+        const glm::vec3 onArrow = start + glm::vec3(0.8f * arrowLength(), 0.0f, 0.0f);
+        const ImVec2 from = pixel(onArrow);
+        const ImVec2 to = pixel(onArrow + glm::vec3(1.0f, 0.0f, 0.0f));
+        glm::mat4 before;
+        ASSERT_TRUE(computeCamera2DViewProj(scene, 1.0f, before));
+
+        press(from);
+        for (int i = 0; i < 10; ++i)
+        {
+            ImGui::GetIO().AddMousePosEvent(to.x, to.y);
+            frame();
+        }
+        glm::mat4 during;
+        ASSERT_TRUE(computeCamera2DViewProj(scene, 1.0f, during));
+        EXPECT_EQ(during, before) << "the picture moved below the mouse";
+        flickTo(to);
+        EXPECT_NEAR(target->getWorldPosition().x, start.x + 1.0f, 0.02f);
+        EXPECT_NEAR(target->getWorldPosition().y, start.y, 1e-3f);
+
+        glm::mat4 after;
+        ASSERT_TRUE(computeCamera2DViewProj(scene, 1.0f, after));
+        EXPECT_NEAR(after[3][0], before[3][0] - 0.2f, 0.005f) << "the camera is not where it was put";
+    }
+
+    // The selection is dropped in the middle of a drag.
+    scene.update(0.0f);
+    press(pixel(target->getWorldPosition() + glm::vec3(0.8f * arrowLength(), 0.0f, 0.0f)));
+    gizmo.releaseView(scene);
+    glm::mat4 before;
+    ASSERT_TRUE(computeCamera2DViewProj(scene, 1.0f, before));
+    level->transform.position.x += 1.0f;
+    scene.update(0.0f);
+    glm::mat4 after;
+    ASSERT_TRUE(computeCamera2DViewProj(scene, 1.0f, after));
+    EXPECT_NE(after, before) << "the picture stays held";
+}
+
 TEST_F(GizmoDragTest, Only2DObjectsUseThe2DCamera_1780)
 {
-    const Camera camera3D;
     target->addComponent<SpriteComponent>();
     scene.update(0.0f);
-    EXPECT_FALSE(gizmoViewOf(scene, *target, camera3D, 1.0f).isOrthographic) << "no 2D camera";
+    EXPECT_FALSE(view().isOrthographic) << "no 2D camera";
 
     Entity* group = scene.createEntity("2D world");
     auto cameraObject = std::make_unique<Entity>("Camera2D");
     cameraObject->addComponent<Camera2DComponent>();
     group->addChild(std::move(cameraObject));
     scene.update(0.0f);
-    EXPECT_TRUE(gizmoViewOf(scene, *target, camera3D, 1.0f).isOrthographic);
-    EXPECT_TRUE(gizmoViewOf(scene, *group, camera3D, 1.0f).isOrthographic);
+    EXPECT_TRUE(view().isOrthographic);
+    EXPECT_TRUE(gizmoViewOf(scene, *group, camera, 1.0f).isOrthographic);
 
     const Entity* lamp = scene.createEntity("Lamp");
-    const GizmoView seenIn = gizmoViewOf(scene, *lamp, camera3D, 1.0f);
+    const GizmoView seenIn = gizmoViewOf(scene, *lamp, camera, 1.0f);
     EXPECT_FALSE(seenIn.isOrthographic);
-    EXPECT_EQ(seenIn.view, camera3D.getViewMatrix());
+    EXPECT_EQ(seenIn.view, camera.getViewMatrix());
 }
 
 TEST_F(GizmoDragTest, AClickWithoutMovementRecordsNothing_1796)

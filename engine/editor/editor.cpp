@@ -2261,7 +2261,7 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
     // Reset gizmo active state (updated below if gizmo is drawn)
     m_gizmoActive = false;
 
-    if (!camera || !scene || !m_selection.hasSelection())
+    if (!camera || !scene)
     {
         return;
     }
@@ -2276,13 +2276,9 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
     Entity* entity = m_selection.getPrimaryEntity(*scene);
     if (!entity)
     {
+        m_gizmoDrag.releaseView(*scene);
         return;
     }
-
-    const GizmoView seenIn = gizmoViewOf(*scene, *entity, *camera, vpWidth / vpHeight);
-    ImGuizmo::SetOrthographic(seenIn.isOrthographic);
-    ImGuizmo::SetDrawlist();
-    ImGuizmo::SetRect(m_viewportMin.x, m_viewportMin.y, vpWidth, vpHeight);
 
     // Set up snap values (active when Ctrl is held)
     float snap[3] = {0.0f, 0.0f, 0.0f};
@@ -2301,8 +2297,9 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
         snap[0] = snap[1] = snap[2] = snapVal;
     }
 
-    m_gizmoDrag.update(*scene, *entity, seenIn.view, seenIn.projection, m_gizmoOperation,
-                       m_gizmoMode, useSnap ? snap : nullptr, m_commandHistory);
+    m_gizmoDrag.draw(*scene, *entity, *camera, ImVec2(m_viewportMin.x, m_viewportMin.y),
+                     ImVec2(m_viewportMax.x, m_viewportMax.y), m_gizmoOperation, m_gizmoMode,
+                     useSnap ? snap : nullptr, m_commandHistory);
 
     // Track gizmo hover/use for next frame's pick suppression
     m_gizmoActive = ImGuizmo::IsOver() || m_gizmoDrag.isDragging();

@@ -19,6 +19,7 @@
 namespace Vestige
 {
 
+class Camera2DComponent;
 class Entity;
 class Physics2DSystem;
 class Scene;
@@ -37,6 +38,11 @@ struct Camera2DView
     glm::mat4 view;
     glm::mat4 projection;  ///< Orthographic.
 };
+
+/// @brief Where a camera of a scene looks: from its own object until stepScene2D
+/// has moved it.
+glm::vec2 camera2DCentre(const Camera2DComponent& camera);
+
 std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRatio);
 
 /// @brief True for an entity that belongs to the 2D part of a scene: it or one
