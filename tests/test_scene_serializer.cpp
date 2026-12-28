@@ -29,6 +29,7 @@
 #include <limits>
 #include <regex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "test_helpers.h"
@@ -1133,4 +1134,39 @@ TEST_F(SceneSerializerTest, ANumberTooLargeForAFloatStaysFinite_1534)
     ASSERT_TRUE(result.success) << result.errorMessage;
     EXPECT_EQ(result.warningCount, 0);
     EXPECT_NE(loaded.findEntity("Bench")->getComponent<PointLightComponent>(), nullptr);
+}
+
+// 3D_E-1749: ground that opens flat because its heights are gone says so, also
+// when the file's name is damaged or the scene is from before it was named.
+TEST_F(SceneSerializerResetGlTest, TerrainWithoutItsHeightsIsReported_1749)
+{
+    nlohmann::json j;
+    j["vestige_scene"]["format_version"] = SceneSerializer::CURRENT_FORMAT_VERSION;
+    j["entities"] = nlohmann::json::array();
+    j["terrain"]["width"] = 33;
+    j["terrain"]["depth"] = 33;
+    nlohmann::json wrongType = j;
+    wrongType["terrain"]["heightmap_file"] = 7;
+
+    const std::pair<nlohmann::json, const char*> cases[] = {
+        {wrongType, "heightmap_file is not a file name"},
+        {j, "old.heightmap.r32"},
+    };
+    for (const auto& [content, named] : cases)
+    {
+        const fs::path path = m_dir / "old.scene";
+        std::ofstream(path) << content.dump();
+        Logger::clearEntries();
+        Scene scene;
+        ResourceManager resources;
+        Terrain terrain;
+
+        const SceneSerializerResult result = SceneSerializer::loadScene(
+            scene, path, resources, nullptr, &terrain, nullptr);
+
+        EXPECT_TRUE(result.success) << result.errorMessage;
+        EXPECT_EQ(result.warningCount, 1) << named;
+        EXPECT_GE(Testing::countWarningsContaining(named), 1u) << named;
+        EXPECT_TRUE(terrain.isInitialized());
+    }
 }

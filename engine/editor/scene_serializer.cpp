@@ -970,16 +970,27 @@ static bool loadTerrainBlock(const json& terrainJson, const fs::path& path, Terr
 
     // Ed11: prefer manifest-named side-files (heightmap_file /
     // splatmap_file keys), fall back to the pre-Ed11 unsuffixed
-    // names so existing scenes on disk still load.
-    const auto loadSideFile = [&](const char* key, const std::string& fallbackName, auto load)
+    // names so existing scenes on disk still load. An unnamed splatmap that is
+    // missing is no fault: unpainted ground is grass anyway. Every save writes
+    // the heights, so without them the ground would be flat for no reason given.
+    const auto loadSideFile = [&](const char* key, const std::string& fallbackName,
+                                  bool isOptional, auto load)
     {
+        const auto saved = terrainJson.find(key);
+        if (saved != terrainJson.end() && !saved->is_string())
+        {
+            ++warningCount;
+            Logger::warning("Scene load: the terrain's " + std::string(key)
+                            + " is not a file name; that part of the terrain is lost");
+            return;
+        }
         const std::string named = stringOr(terrainJson, key, "");
         const fs::path file = SceneSerializer::terrainSideFile(path.parent_path(), named,
                                                                fallbackName);
         std::error_code ec;
-        if (named.empty() && !fs::exists(file, ec))
+        if (named.empty() && isOptional && !fs::exists(file, ec))
         {
-            return;  // a scene saved without side files has flat terrain
+            return;
         }
         std::size_t replacedValues = 0;
         if (file.empty() || !load(file, replacedValues))
@@ -994,10 +1005,10 @@ static bool loadTerrainBlock(const json& terrainJson, const fs::path& path, Terr
         }
     };
     const std::string stem = path.stem().string();
-    loadSideFile("heightmap_file", stem + ".heightmap.r32",
+    loadSideFile("heightmap_file", stem + ".heightmap.r32", /*isOptional=*/false,
                  [&](const fs::path& file, std::size_t& replacedValues)
                  { return terrain.loadHeightmap(file, &replacedValues); });
-    loadSideFile("splatmap_file", stem + ".splatmap.splat",
+    loadSideFile("splatmap_file", stem + ".splatmap.splat", /*isOptional=*/true,
                  [&](const fs::path& file, std::size_t& replacedValues)
                  { return terrain.loadSplatmap(file, &replacedValues); });
     return true;
