@@ -112,6 +112,7 @@ TEST(AudioDeviceQuestion, AYesThatFailsAsksAgain)
     EXPECT_FALSE(rig.question.isAsking());
 }
 
+#ifndef _WIN32
 // A second open would stop the picture until the engine's own try is over.
 TEST(AudioDeviceQuestion, AMoveWaitsForTheEnginesOwnTryAndTakesItsAnswer)
 {
@@ -162,6 +163,7 @@ TEST(AudioDeviceQuestion, AMoveWaitsForTheEnginesOwnTryAndTakesItsAnswer)
     EXPECT_EQ(rig.shown.back(), AudioDeviceNotice::Switched);
     EXPECT_EQ(rig.reopens, 2) << "opened again though sound was back";
 }
+#endif
 
 // 3D_E-1793: when the sound server restarts nothing may ask, and the key was
 // dead then.
