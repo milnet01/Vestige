@@ -8,9 +8,24 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <thread>
 
 using namespace Vestige;
+
+namespace
+{
+/// The time a test's profiler reads; a test moves it on by hand.
+CpuProfiler::TimePoint g_now{};
+
+CpuProfiler::TimePoint testNow()
+{
+    return g_now;
+}
+
+void passMs(int ms)
+{
+    g_now += std::chrono::milliseconds(ms);
+}
+} // namespace
 
 // =============================================================================
 // CpuProfilerTest — Frame lifecycle and scope recording
@@ -23,21 +38,14 @@ TEST(CpuProfilerTest, LastFrameIsEmptyBeforeFirstEndFrame)
     EXPECT_FLOAT_EQ(profiler.getTotalCpuTimeMs(), 0.0f);
 }
 
-TEST(CpuProfilerTest, BeginEndFrameRecordsPositiveTime)
+TEST(CpuProfilerTest, BeginEndFrameRecordsTheTimeBetween)
 {
-    CpuProfiler profiler;
+    CpuProfiler profiler(&testNow);
     profiler.beginFrame();
-
-    // Burn a small amount of time so the duration is measurably > 0.
-    // 5 ms keeps us comfortably above the steady_clock resolution floor
-    // (1 ms is within POSIX minimum-sleep-resolution territory under
-    // ASAN/LSAN and can return early enough that the profiler reads
-    // sub-millisecond values).
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-
+    passMs(5);
     profiler.endFrame();
 
-    EXPECT_GT(profiler.getTotalCpuTimeMs(), 0.5f);
+    EXPECT_FLOAT_EQ(profiler.getTotalCpuTimeMs(), 5.0f);
 }
 
 TEST(CpuProfilerTest, PushPopScopeRecordsOneEntry)
@@ -210,23 +218,22 @@ TEST(CpuProfilerTest, DeeplyNestedScopes)
 // the frame cap) does not count toward CPU-bound.
 TEST(CpuProfilerTest, WorkTimeExcludesTheWaitAfterMarkWorkEnd)
 {
-    CpuProfiler profiler;
+    CpuProfiler profiler(&testNow);
     profiler.beginFrame();
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    passMs(5);
     profiler.markWorkEnd();
-    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    passMs(40);
     profiler.endFrame();
 
-    EXPECT_GT(profiler.getTotalCpuTimeMs(), 40.0f);
-    EXPECT_LT(profiler.getWorkTimeMs(), 30.0f);
-    EXPECT_GT(profiler.getWorkTimeMs(), 0.5f);
+    EXPECT_FLOAT_EQ(profiler.getTotalCpuTimeMs(), 45.0f);
+    EXPECT_FLOAT_EQ(profiler.getWorkTimeMs(), 5.0f);
 }
 
 TEST(CpuProfilerTest, WorkTimeEqualsTotalWithoutMarkWorkEnd)
 {
-    CpuProfiler profiler;
+    CpuProfiler profiler(&testNow);
     profiler.beginFrame();
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    passMs(5);
     profiler.endFrame();
-    EXPECT_FLOAT_EQ(profiler.getWorkTimeMs(), profiler.getTotalCpuTimeMs());
+    EXPECT_FLOAT_EQ(profiler.getWorkTimeMs(), 5.0f);
 }

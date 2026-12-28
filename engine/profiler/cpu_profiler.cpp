@@ -20,19 +20,19 @@ void CpuProfiler::beginFrame()
 {
     m_currentFrame.clear();
     m_scopeStack.clear();
-    m_frameStart = Clock::now();
+    m_frameStart = m_now();
     m_workEndMarked = false;
 }
 
 void CpuProfiler::markWorkEnd()
 {
-    m_workEnd = Clock::now();
+    m_workEnd = m_now();
     m_workEndMarked = true;
 }
 
 void CpuProfiler::endFrame()
 {
-    auto now = Clock::now();
+    auto now = m_now();
     m_lastFrameTimeMs = std::chrono::duration<float, std::milli>(now - m_frameStart).count();
     m_lastWorkTimeMs = m_workEndMarked
         ? std::chrono::duration<float, std::milli>(m_workEnd - m_frameStart).count()
@@ -46,7 +46,7 @@ void CpuProfiler::endFrame()
 
 void CpuProfiler::pushScope(const char* name)
 {
-    auto now = Clock::now();
+    auto now = m_now();
     float elapsed = std::chrono::duration<float, std::milli>(now - m_frameStart).count();
 
     ProfileEntry entry;
@@ -64,7 +64,7 @@ void CpuProfiler::popScope()
 {
     if (m_scopeStack.empty()) return;
 
-    auto now = Clock::now();
+    auto now = m_now();
     float elapsed = std::chrono::duration<float, std::milli>(now - m_frameStart).count();
 
     int index = m_scopeStack.back();

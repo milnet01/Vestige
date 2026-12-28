@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "benchmark.h"
+#include "formula/codegen_glsl.h"
 #include "formula/formula_library.h"
 
 #include "test_helpers.h"
@@ -21,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -446,6 +448,24 @@ std::string slurp(const std::filesystem::path& p)
     return ss.str();
 }
 
+/// How many functions called @p name the GLSL text defines: lines of the shape
+/// "<type> <name>(", which no call or comment has.
+int countGlslDefinitions(const std::string& glsl, const std::string& name)
+{
+    int count = 0;
+    std::istringstream lines(glsl);
+    for (std::string line; std::getline(lines, line);)
+    {
+        const std::size_t space = line.find(' ');
+        if (space != std::string::npos && space > 0 && line.compare(0, 2, "//") != 0
+            && line.compare(space + 1, name.size() + 1, name + "(") == 0)
+        {
+            ++count;
+        }
+    }
+    return count;
+}
+
 } // namespace
 
 TEST(ExportGlsl, RequiresOutDir)
@@ -480,14 +500,17 @@ TEST(ExportGlsl, WritesPerFormulaAndCombinedDeterministically)
 
     const std::string combined = slurp(outDir / "formulas.glsl");
     // Every function appears exactly once in the combined include.
-    EXPECT_NE(combined.find("cosineHemispherePdf"), std::string::npos);
-    EXPECT_NE(combined.find("ggxVndfPdf"), std::string::npos);
-    EXPECT_NE(combined.find("srgbToLinear"), std::string::npos);
+    for (const FormulaDefinition* formula : library.getAll())
+    {
+        const std::string name = CodegenGlsl::toGlslFunctionName(formula->name);
+        EXPECT_EQ(countGlslDefinitions(combined, name), 1) << name;
+    }
+    EXPECT_EQ(countGlslDefinitions(combined, "cosineHemispherePdf"), 1);
     // Provenance banner present (tool version + library hash).
     EXPECT_NE(combined.find("Vestige Formula Workbench v"), std::string::npos);
     EXPECT_NE(combined.find("library hash:"), std::string::npos);
     // Safe-math prelude emitted once.
-    EXPECT_NE(combined.find("float safeDiv("), std::string::npos);
+    EXPECT_EQ(countGlslDefinitions(combined, "safeDiv"), 1);
 
     // Determinism: a second run is byte-identical.
     const std::string firstRun = combined;

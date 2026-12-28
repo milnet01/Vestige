@@ -29,6 +29,13 @@ struct ProfileEntry
 class CpuProfiler
 {
 public:
+    using Clock = std::chrono::high_resolution_clock;
+    using TimePoint = Clock::time_point;
+    using NowFn = TimePoint (*)();
+
+    /// @param now Where the time comes from; tests pass a clock they step.
+    explicit CpuProfiler(NowFn now = &Clock::now) : m_now(now) {}
+
     /// @brief Marks the start of a new frame. Resets current-frame data.
     void beginFrame();
 
@@ -63,9 +70,7 @@ public:
     float getWorkTimeMs() const { return m_lastWorkTimeMs; }
 
 private:
-    using Clock = std::chrono::high_resolution_clock;
-    using TimePoint = Clock::time_point;
-
+    NowFn m_now;
     TimePoint m_frameStart;
     std::vector<ProfileEntry> m_currentFrame;
     std::vector<ProfileEntry> m_lastFrame;
