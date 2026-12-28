@@ -9,6 +9,7 @@
 #include "core/logger.h"
 #include "utils/path_sandbox.h"
 
+#include <iterator>
 #include <memory>
 #include <string>
 
@@ -65,6 +66,36 @@ const TextureSlot TEXTURE_SLOTS[] = {
      &Material::hasAoTexture, &Material::getAoTexture, &Material::setAoTexture},
 };
 
+/// A texture's filter choice as the file names it, in TextureFilterMode order.
+const char* const FILTER_NAMES[] = {
+    "NEAREST", "LINEAR", "TRILINEAR", "ANISOTROPIC_4X", "ANISOTROPIC_8X", "ANISOTROPIC_16X",
+};
+static_assert(std::size(FILTER_NAMES) == static_cast<size_t>(TextureFilterMode::ANISOTROPIC_16X) + 1,
+              "FILTER_NAMES must list every TextureFilterMode");
+
+/// The filter name @a filters gives the slot @a key; empty when it gives none.
+std::string savedFilter(const json& filters, const char* key)
+{
+    if (!filters.is_object() || !filters.contains(key) || !filters[key].is_string())
+    {
+        return {};
+    }
+    return filters[key].get<std::string>();
+}
+
+/// Gives @a texture the filter called @a name. Textures are shared, so an empty
+/// name (a file saved before filters were kept) or an unknown one leaves it be.
+void applyFilter(const std::string& name, Texture& texture)
+{
+    for (size_t i = 0; i < std::size(FILTER_NAMES); ++i)
+    {
+        if (name == FILTER_NAMES[i])
+        {
+            texture.setFilterMode(static_cast<TextureFilterMode>(i));
+        }
+    }
+}
+
 bool pathAllowed(const std::string& path, const char* key, TexturePaths paths)
 {
     if (paths == TexturePaths::Any || PathSandbox::isSafeRelativeAsset(path))
@@ -118,10 +149,15 @@ json toJson(const Material& mat, const ResourceManager& resources)
         if (!path.empty())
         {
             j[slot.key] = path;
+            j["textureFilters"][slot.key] = FILTER_NAMES[static_cast<size_t>(texture->getFilterMode())];
         }
         else if (missing != mat.missingTextures.end() && resources.isDefaultTexture(texture))
         {
-            j[slot.key] = missing->second;
+            j[slot.key] = missing->second.key;
+            if (!missing->second.filter.empty())
+            {
+                j["textureFilters"][slot.key] = missing->second.filter;
+            }
         }
     }
 
@@ -167,6 +203,8 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
         mat.setSubsurfaceThickness(j.value("subsurfaceThickness", 0.5f));
     }
 
+    const json filters = j.value("textureFilters", json::object());
+
     // Loads read every slot, PBR-only ones included, as both old copies did.
     for (const auto& slot : TEXTURE_SLOTS)
     {
@@ -185,9 +223,14 @@ void apply(const json& j, Material& mat, ResourceManager& resources, TexturePath
         if (auto tex = resources.getTextureByKey(path, slot.linear))
         {
             (mat.*slot.set)(tex);
+            const std::string filter = savedFilter(filters, slot.key);
             if (resources.isDefaultTexture(tex))
             {
-                mat.missingTextures[slot.key] = path;
+                mat.missingTextures[slot.key] = {path, filter};
+            }
+            else
+            {
+                applyFilter(filter, *tex);
             }
         }
     }

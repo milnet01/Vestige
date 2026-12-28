@@ -31,6 +31,14 @@ enum class AlphaMode
     BLEND
 };
 
+/// @brief What a scene or material file says about a texture that could not be
+///        loaded: its key, and its filter choice when the file names one.
+struct MissingTexture
+{
+    std::string key;
+    std::string filter;
+};
+
 /// @brief Describes the visual surface properties of a mesh.
 class Material
 {
@@ -257,10 +265,10 @@ public:
     /// @brief Name of this material (for debugging/identification).
     std::string name;
 
-    /// @brief Saved keys of textures that could not be loaded, by the name of
-    ///        their slot in the file. MaterialJson fills and writes them, so
+    /// @brief What was saved for textures that could not be loaded, by the name
+    ///        of their slot in the file. MaterialJson fills and writes them, so
     ///        saving a scene does not lose a file that is missing today.
-    std::map<std::string, std::string> missingTextures;
+    std::map<std::string, MissingTexture> missingTextures;
 
 private:
     MaterialType m_type;

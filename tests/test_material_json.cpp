@@ -219,3 +219,66 @@ TEST_F(MaterialJsonTest, EditorPickedTextureSurvivesSceneRoundTrip)
     EXPECT_TRUE(loaded->hasDiffuseTexture());
     std::filesystem::remove_all(root);
 }
+
+// 3D_E-1586: the filter chosen for a texture in the Inspector was not saved,
+// so it was back at the default when the scene was opened again.
+TEST_F(MaterialJsonTest, TextureFilterSurvivesSceneAndPresetRoundTrip_1586)
+{
+    const std::filesystem::path root = std::filesystem::temp_directory_path()
+        / ("vestige_material_filter_" + Testing::vestigeTestStamp());
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "textures");
+    const std::filesystem::path png = root / "textures" / "a.png";
+    const std::array<std::uint8_t, 4> pixel = {255, 0, 0, 255};
+    ASSERT_NE(stbi_write_png(png.string().c_str(), 1, 1, 4, pixel.data(), 4), 0);
+
+    json scene;
+    json preset;
+    {
+        ResourceManager resources;
+        resources.setSandboxRoots({root});
+        resources.setAssetRoot(root);
+        auto material = resources.createMaterial("filtered");
+        material->setDiffuseTexture(resources.loadTexture(png.string(), false));
+        material->getDiffuseTexture()->setFilterMode(TextureFilterMode::NEAREST);
+        Scene sceneOut("Out");
+        Entity* src = sceneOut.createEntity("Host");
+        src->addComponent<MeshRenderer>(resources.getMeshByKey("__builtin_cube"), material);
+        scene = EntitySerializer::serializeEntity(*src, resources);
+        ASSERT_TRUE(MaterialLibrary::saveMaterial("filtered", *material, resources, root.string()));
+    }
+    {
+        ResourceManager resources;  // a new run: nothing is loaded yet
+        resources.setSandboxRoots({root});
+        resources.setAssetRoot(root);
+        auto loaded = sceneRoundTrip(scene, resources);
+        ASSERT_NE(loaded, nullptr);
+        ASSERT_TRUE(loaded->hasDiffuseTexture());
+        EXPECT_EQ(loaded->getDiffuseTexture()->getFilterMode(), TextureFilterMode::NEAREST);
+    }
+    {
+        ResourceManager resources;
+        resources.setSandboxRoots({root});
+        resources.setAssetRoot(root);
+        Material loaded;
+        ASSERT_TRUE(MaterialLibrary::loadMaterial("filtered", loaded, resources, root.string()));
+        ASSERT_TRUE(loaded.hasDiffuseTexture());
+        EXPECT_EQ(loaded.getDiffuseTexture()->getFilterMode(), TextureFilterMode::NEAREST);
+    }
+    {
+        // A file from before filters were saved, or with a name this build
+        // does not know, leaves the texture as it is.
+        ResourceManager resources;
+        resources.setSandboxRoots({root});
+        resources.setAssetRoot(root);
+        resources.loadTexture(png.string(), false)->setFilterMode(TextureFilterMode::LINEAR);
+        json& material = scene["components"]["MeshRenderer"]["material"];
+        material["textureFilters"]["diffuseTexture"] = "SHARPEST";
+        EXPECT_EQ(sceneRoundTrip(scene, resources)->getDiffuseTexture()->getFilterMode(),
+                  TextureFilterMode::LINEAR);
+        material.erase("textureFilters");
+        EXPECT_EQ(sceneRoundTrip(scene, resources)->getDiffuseTexture()->getFilterMode(),
+                  TextureFilterMode::LINEAR);
+    }
+    std::filesystem::remove_all(root);
+}

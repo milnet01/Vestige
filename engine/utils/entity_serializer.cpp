@@ -505,6 +505,32 @@ static void deserializeParticleEmitter(const json& j, Entity& entity, ResourceMa
 // Water surface (de)serialisation
 // ---------------------------------------------------------------------------
 
+static const char* waterReflectionToString(WaterReflectionMode mode)
+{
+    switch (mode)
+    {
+        case WaterReflectionMode::NONE:    return "None";
+        case WaterReflectionMode::PLANAR:  return "Planar";
+        case WaterReflectionMode::CUBEMAP: return "Cubemap";
+    }
+    return "Planar";
+}
+
+/// @a fallback for a name this build does not know.
+static WaterReflectionMode waterReflectionFromString(const std::string& name,
+                                                     WaterReflectionMode fallback)
+{
+    for (const WaterReflectionMode mode : {WaterReflectionMode::NONE, WaterReflectionMode::PLANAR,
+                                           WaterReflectionMode::CUBEMAP})
+    {
+        if (name == waterReflectionToString(mode))
+        {
+            return mode;
+        }
+    }
+    return fallback;
+}
+
 static json serializeWaterSurface(const WaterSurfaceComponent& comp)
 {
     json j;
@@ -535,7 +561,9 @@ static json serializeWaterSurface(const WaterSurfaceComponent& comp)
     j["dudvStrength"] = cfg.dudvStrength;
     j["flowSpeed"] = cfg.flowSpeed;
     j["specularPower"] = cfg.specularPower;
+    j["reflectionMode"] = waterReflectionToString(cfg.reflectionMode);
     j["reflectionResolutionScale"] = cfg.reflectionResolutionScale;
+    j["refractionEnabled"] = cfg.refractionEnabled;
     j["causticsEnabled"] = cfg.causticsEnabled;
     j["causticsIntensity"] = cfg.causticsIntensity;
     j["causticsScale"] = cfg.causticsScale;
@@ -580,8 +608,12 @@ static void applyWaterSurface(const json& j, WaterSurfaceComponent& comp)
     cfg.dudvStrength = j.value("dudvStrength", cfg.dudvStrength);
     cfg.flowSpeed = j.value("flowSpeed", cfg.flowSpeed);
     cfg.specularPower = j.value("specularPower", cfg.specularPower);
+    // A scene saved before these two were kept has neither, and keeps the defaults.
+    cfg.reflectionMode = waterReflectionFromString(j.value("reflectionMode", std::string()),
+                                                   cfg.reflectionMode);
     cfg.reflectionResolutionScale = j.value("reflectionResolutionScale",
                                              cfg.reflectionResolutionScale);
+    cfg.refractionEnabled = j.value("refractionEnabled", cfg.refractionEnabled);
     cfg.causticsEnabled = j.value("causticsEnabled", cfg.causticsEnabled);
     cfg.causticsIntensity = j.value("causticsIntensity", cfg.causticsIntensity);
     cfg.causticsScale = j.value("causticsScale", cfg.causticsScale);

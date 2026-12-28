@@ -644,6 +644,56 @@ TEST(EntitySerializerRegistry, WaveCountFromTheFileIsClamped)
     }
 }
 
+// 3D_E-1586: both choices were left out of the scene file, so a saved lake was
+// back to planar reflections with refraction when it was opened again.
+TEST(EntitySerializerRegistry, WaterReflectionAndRefractionAreSaved_1586)
+{
+    ResourceManager resources;
+    for (const WaterReflectionMode mode :
+         {WaterReflectionMode::NONE, WaterReflectionMode::PLANAR, WaterReflectionMode::CUBEMAP})
+    {
+        for (const bool refraction : {false, true})
+        {
+            Scene sceneOut("Out");
+            Entity* src = sceneOut.createEntity("Water");
+            WaterSurfaceConfig& saved = src->addComponent<WaterSurfaceComponent>()->getConfig();
+            saved.reflectionMode = mode;
+            saved.refractionEnabled = refraction;
+            const json j = EntitySerializer::serializeEntity(*src, resources);
+
+            Scene sceneIn("In");
+            Entity* dst = EntitySerializer::deserializeEntity(j, sceneIn, resources);
+            ASSERT_NE(dst, nullptr);
+            const WaterSurfaceConfig& loaded = dst->getComponent<WaterSurfaceComponent>()->getConfig();
+            EXPECT_EQ(loaded.reflectionMode, mode);
+            EXPECT_EQ(loaded.refractionEnabled, refraction);
+        }
+    }
+
+    // A scene from before they were saved, and one with an unknown name, keep the defaults.
+    Scene sceneOut("Out");
+    Entity* src = sceneOut.createEntity("Water");
+    src->addComponent<WaterSurfaceComponent>();
+    json j = EntitySerializer::serializeEntity(*src, resources);
+    json* water = componentWithField(j, "numWaves");
+    ASSERT_NE(water, nullptr);
+    const WaterSurfaceConfig defaults;
+    const auto expectDefaults = [&]()
+    {
+        Scene sceneIn("In");
+        Entity* dst = EntitySerializer::deserializeEntity(j, sceneIn, resources);
+        ASSERT_NE(dst, nullptr);
+        const WaterSurfaceConfig& loaded = dst->getComponent<WaterSurfaceComponent>()->getConfig();
+        EXPECT_EQ(loaded.reflectionMode, defaults.reflectionMode);
+        EXPECT_EQ(loaded.refractionEnabled, defaults.refractionEnabled);
+    };
+    (*water)["reflectionMode"] = "Mirror";
+    expectDefaults();
+    water->erase("reflectionMode");
+    water->erase("refractionEnabled");
+    expectDefaults();
+}
+
 // ---------------------------------------------------------------------------
 // Audio file fields and the mesh key come from the scene file, so each is
 // checked when it is read (C-350, C-195).
