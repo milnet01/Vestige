@@ -28,10 +28,14 @@
 #include "scene/scene.h"
 #include "utils/wall_mesh.h"
 
+#include <glad/gl.h>
+#include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
+#include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -495,6 +499,35 @@ TEST(EditorModeTools, EscapeTurnsOffTheToolInHandFirst_1797)
     EXPECT_TRUE(editor.cancelPlacementTool());
     EXPECT_FALSE(editor.getWallTool().isActive());
     EXPECT_FALSE(editor.cancelPlacementTool());
+}
+
+// 3D_E-1797: the real editor, drawing a frame in Play mode, passes Ctrl+Q on.
+class EditorShortcutsGlTest : public Vestige::Test::GLTestFixture
+{
+};
+
+TEST_F(EditorShortcutsGlTest, CtrlQInPlayModeAsksTheEngineToQuit_1797)
+{
+    Editor editor;
+    const std::string assets = std::filesystem::path(VESTIGE_FONT_DIR).parent_path().string();
+    ASSERT_TRUE(editor.initialize(glfwGetCurrentContext(), assets));
+    editor.setMode(EditorMode::PLAY);
+    const auto frames = [&editor](int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            editor.prepareFrame();
+            editor.drawPanels(nullptr, nullptr, nullptr, nullptr, nullptr);
+            editor.endFrame();
+        }
+    };
+    frames(3);
+    EXPECT_FALSE(editor.takeQuitRequest());
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Q, true);
+    frames(5);
+    EXPECT_TRUE(editor.takeQuitRequest()) << "nobody passed Ctrl+Q on";
+    EXPECT_FALSE(editor.takeQuitRequest()) << "once is enough";
 }
 
 // 3D_E-1137: leaving edit mode closes the tool dialogs, which edit a scene
