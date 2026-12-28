@@ -1259,4 +1259,22 @@ TEST_F(GltfFlatNormalsTest, AFileNormalWithNoDirectionIsReplaced_1646)
     }
 }
 
+
+// 3D_E-1369.
+TEST_F(GltfClipValuesTest, AnimationOfANodeThatIsNoJointIsNamed_1369)
+{
+    const std::string warning = "1 animation channel(s) move a node that is no joint";
+    const auto before = Testing::countWarningsContaining(warning);
+    const std::string accessor = R"("componentType": 5126, "type": "VEC3", "count": 3)";
+    const std::vector<float> moves(9, 1.0f);
+    auto model = loadChannel(moves, accessor, R"("node": 1, "path": "translation")", "LINEAR");
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(model->m_animationClips.size(), 1u);
+    EXPECT_EQ(Testing::countWarningsContaining(warning), before);
+    model = loadChannel(moves, accessor, R"("node": 0, "path": "translation")", "LINEAR");
+    ASSERT_NE(model, nullptr);
+    EXPECT_TRUE(model->m_animationClips.empty());
+    EXPECT_EQ(Testing::countWarningsContaining(warning), before + 1);
+}
+
 }  // namespace Vestige::GltfBoundsChecks::Test

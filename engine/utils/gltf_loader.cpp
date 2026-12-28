@@ -2030,8 +2030,13 @@ static bool dropLeftoverWeights(AnimationChannel& channel, size_t targetCount,
 /// @brief Loads animation clips from glTF.
 static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
 {
-    if (gltfModel.animations.empty() || !outModel.m_skeleton)
+    if (gltfModel.animations.empty())
     {
+        return;
+    }
+    if (!outModel.m_skeleton)
+    {
+        Logger::warning("glTF: the model has animations and no skeleton; they do not play");
         return;
     }
 
@@ -2046,6 +2051,7 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
         }
     }
 
+    size_t notJoints = 0;
     for (size_t animIdx = 0; animIdx < gltfModel.animations.size(); animIdx++)
     {
         const auto& gltfAnim = gltfModel.animations[animIdx];
@@ -2062,7 +2068,8 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
             bool isWeightsChannel = (channel.target_path == "weights");
             if (it == nodeToJoint.end() && !isWeightsChannel)
             {
-                continue;  // Not a skeleton joint and not WEIGHTS — skip
+                ++notJoints;  // not a skeleton joint and not WEIGHTS
+                continue;
             }
 
             // Bounds check on animation sampler index
@@ -2168,6 +2175,12 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
                 + "' (" + std::to_string(clip->m_channels.size()) + " channels, "
                 + std::to_string(clip->getDuration()) + "s)");
         }
+    }
+    if (notJoints > 0)
+    {
+        Logger::warning("glTF: " + std::to_string(notJoints)
+            + " animation channel(s) move a node that is no joint of the skeleton; "
+              "they do not play");
     }
 }
 
