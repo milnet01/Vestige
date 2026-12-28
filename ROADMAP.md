@@ -9026,7 +9026,7 @@ shipped that have no invocation path at all.
   Source: tech-survey-2026-09-02.
   Lanes: audio, docs.
 
-- 📋 [3D_E-1789] **Rooms with a baked echo are not far louder than the rest of the walk, and never clip.**
+- ✅ [3D_E-1789] **Rooms with a baked echo are not far louder than the rest of the walk, and never clip.**
   Measured 2026-12-28: -22 to -8 LUFS at the doorway, peak 1.18. The baked files carry about 19 dB of gain and a baked room always plays fully wet (bakeProbeIr in acoustic_bake.cpp, driveFromBakedProbes in reverb_system.cpp). A 4x3x5 m room and a 20x8x30 m hall both decay in about 13.4 s, because each room is given the whole scene's volume (trianglesAabbVolume in acoustic_baker.cpp; the design chose this).
   Fix: normalise the energy of each file, set the wet level from the room, and estimate the volume per probe.
   Done when: the loudness at a doorway changes by less than 2 LU, nothing clips, and the two rooms decay in the times their own size and materials give.
@@ -9036,7 +9036,7 @@ shipped that have no invocation path at all.
   Priority: 2 — a baked room jumps 14 LU at the doorway and clips.
   Lanes: audio.
 
-- 📋 [3D_E-1790] **When all sound voices are in use, a loud hit replaces a quiet one.**
+- ✅ [3D_E-1790] **When all sound voices are in use, a loud hit replaces a quiet one.**
   All 32 voices fill with impacts of equal priority and a newcomer can only replace a lower one; since be36d84e the sound is dropped without a warning (findSourceToEvict and playSynth in audio_engine.cpp). By reading, player steps can be lost the same way.
   Fix: within one priority, a clearly louder sound replaces the quietest. Also a fall lands only about 3 dB over a step: impactLoudnessGain gives a 3 m/s step 0.70 of full level, so 100 boxes landing sound about 1 LU louder than one.
   Done when: a test fills the pool and the loudest hit plays, and a hard landing measures clearly louder than a step.
@@ -9046,7 +9046,7 @@ shipped that have no invocation path at all.
   Priority: 2 — the hardest hit of a collapse can be silent.
   Lanes: audio.
 
-- 📋 [3D_E-1791] **Floors at height zero sound like what they are made of, once.**
+- ✅ [3D_E-1791] **Floors at height zero sound like what they are made of, once.**
   Engine::createPhysicsStaticBodies adds a hidden, untagged ground plane whose top is y = 0. A floor at the same height shares its contacts: steps take the default sound and boxes make two sounds in one frame.
   Fix: leave the plane out when the scene has a floor, or ignore it where another body is at the same height.
   Done when: a test steps and drops a box on a tagged floor at y = 0 and gets one sound of its surface.
@@ -9056,7 +9056,7 @@ shipped that have no invocation path at all.
   Priority: 3.
   Lanes: audio, physics.
 
-- 📋 [3D_E-1792] **Footsteps and impacts echo in a room that has an echo.**
+- ✅ [3D_E-1792] **Footsteps and impacts echo in a room that has an echo.**
   AudioEngine::playSynth never connects its voice to the reverb; ReverbSystem does so only for audio source components. The procedural audio design says these sounds go through the reverb.
   Done when: a recorded step inside a hall zone has a tail, and one outside has none.
   **Layman:** Your own steps make no echo, even in a big hall.
@@ -9065,7 +9065,7 @@ shipped that have no invocation path at all.
   Priority: 3.
   Lanes: audio.
 
-- 📋 [3D_E-1793] **Sound can be brought back with one key press after the sound server stops.**
+- ✅ [3D_E-1793] **Sound can be brought back with one key press after the sound server stops.**
   On PipeWire the loss is not reported to the engine, and O works only while the engine is asking a question (AudioDeviceQuestion::answer). Also: with --play the "Sound output changed, press O" notice never shows (it does with --player).
   Fix: O always reopens the default device; show the notice in both modes.
   Done when: a private PipeWire server is stopped and started again and O brings the sound back.
@@ -9097,7 +9097,7 @@ shipped that have no invocation path at all.
   Priority: 1 — one click loses unsaved work, in released versions.
   Lanes: editor.
 
-- 📋 [3D_E-1796] **The gizmo keeps the last movement when the mouse button is released at once.**
+- ✅ [3D_E-1796] **The gizmo keeps the last movement when the mouse button is released at once.**
   Editor::drawGizmo (engine/editor/editor.cpp) applies the result only while ImGuizmo::IsUsing() is true, and ImGuizmo has cleared that in the release frame although it computed the final position. A flick did nothing 9 of 9 times; when the editor stalled, whole drags were lost.
   Also: clicking a handle without moving records an undo step and marks the scene unsaved, by a rounding of about 1e-7 (makeGizmoDragCommand compares exactly).
   Done when: a drag that ends in its release frame lands where the mouse was, and a click without movement records nothing.
@@ -9107,7 +9107,7 @@ shipped that have no invocation path at all.
   Priority: 2 — a quick drag does nothing.
   Lanes: editor.
 
-- 📋 [3D_E-1797] **Ctrl+Q works while the scene plays.**
+- ✅ [3D_E-1797] **Ctrl+Q works while the scene plays.**
   The shortcut is read only in Edit mode (Editor::drawPanels calls processShortcuts). Engine::requestEditorQuit, which leaves Play and restores the scene first, is reached only by closing the window. 3D_E-1367 INV-9 fails as written because of this; its restore works (crate back in place, 11 to 22 ms on the meadow).
   Also: Escape with the wall tool active starts Play instead of only cancelling the tool.
   Done when: Ctrl+Q in Play asks to save and restores the scene as closing the window does.
@@ -9117,7 +9117,7 @@ shipped that have no invocation path at all.
   Priority: 3.
   Lanes: editor.
 
-- 📋 [3D_E-1798] **A wall stands on the ground along its whole length.**
+- ✅ [3D_E-1798] **A wall stands on the ground along its whole length.**
   WallTool::processClick (engine/editor/tools/wall_tool.cpp) uses only the lower of the two clicked heights. On a 45 degree slope the gap was up to 7.5 cm on the downhill face and a 10.3 m uphill wall ended with its top 3.8 m underground; across a valley the gap was 1.06 m.
   Fix: take the lowest ground under the whole footprint and extend the wall down to it, and keep the height above ground along the wall (stepped or sloped base).
   Done when: tests on a slope and across a valley find no gap and the asked height above ground at both ends.
@@ -9127,7 +9127,7 @@ shipped that have no invocation path at all.
   Priority: 3.
   Lanes: editor.
 
-- 📋 [3D_E-1799] **Turning a part under an unevenly scaled parent does not distort it.**
+- ✅ [3D_E-1799] **Turning a part under an unevenly scaled parent does not distort it.**
   applyGizmoMatrix (engine/editor/entity_actions.cpp) keeps only position, rotation and scale, so it cannot store skew, and the loss repeats every frame of the drag: 27 to 28 degrees became 21 to 32 and the skew grew from 0.43 to 0.56. Undo is exact.
   Fix: compute from the pose at the start of the drag.
   Done when: a drag under a 2:1:1 parent turns the local rotation by the asked angle and leaves the local scale alone.
@@ -9137,7 +9137,7 @@ shipped that have no invocation path at all.
   Priority: 4.
   Lanes: editor.
 
-- 📋 [3D_E-1800] **Importing a model from outside the assets folder says what went wrong, or copies it in.**
+- ✅ [3D_E-1800] **Importing a model from outside the assets folder says what went wrong, or copies it in.**
   The Import dialog lets the user pick any file; the loader then refuses it with a log line "path rejected (escapes sandbox)".
   Fix: offer to copy the file and what it refers to into the assets folder, or show the reason.
   Done when: picking an outside model ends in an imported model or a message on screen.
@@ -9174,7 +9174,7 @@ shipped that have no invocation path at all.
   Priority: 2 — speed readings at the wrong size look valid.
   Lanes: core, renderer.
 
-- 📋 [3D_E-1803] **A caption never covers an open menu.**
+- ✅ [3D_E-1803] **A caption never covers an open menu.**
   UISystem draws captions last and engine.cpp advances them with game time, which stands still in a pause, so the caption stays.
   Fix: hide captions while a menu is open and bring them back after it.
   Done when: a test opens the pause menu during a caption and no caption is drawn until it closes.
@@ -9184,7 +9184,7 @@ shipped that have no invocation path at all.
   Priority: 3.
   Lanes: ui.
 
-- 📋 [3D_E-1804] **Every menu works by keyboard alone, and the focus is always visible.**
+- ✅ [3D_E-1804] **Every menu works by keyboard alone, and the focus is always visible.**
   collectTabOrderRecursive (ui_system.cpp) lets Tab stop on disabled buttons, which show no focus ring. With a dropdown open, UISystem::handleKey moves the focus to other rows on Up and Down and leaves the list open. The slider's focus ring crosses its value text. INPUT SUSPENDED measures 3.8:1 over the game picture, below the 4.5:1 minimum.
   Fix: skip disabled controls; send Up, Down, Enter and Escape to an open list and close it when the focus leaves; keep the ring clear of the value; put a dark backing behind text that stands on the game picture.
   Done when: a test walks each menu by keyboard, also at 2x text, and text contrast is at least 4.5:1 on a white and on a black picture.
@@ -9194,7 +9194,7 @@ shipped that have no invocation path at all.
   Priority: 2 — accessibility; the open list cannot be used without a mouse.
   Lanes: ui.
 
-- 📋 [3D_E-1805] **In the side-scroller a jump is as high at every frame rate, and the player stays in the level.**
+- ✅ [3D_E-1805] **In the side-scroller a jump is as high at every frame rate, and the player stays in the level.**
   stepCharacterController2D halves the upward speed on every frame after the button is released, not once. The invisible floor (engine.cpp) goes on past the level while the camera stops. A full jump lasts about 2.4 s (calculated), which feels floaty.
   Fix: cut the speed once, on release; end walls in the template.
   Done when: tests at 30, 60 and 240 steps a second reach the same height for the same button time, and the player cannot pass either end.
@@ -9204,7 +9204,7 @@ shipped that have no invocation path at all.
   Priority: 3.
   Lanes: 2d.
 
-- 📋 [3D_E-1806] **An object set not to bounce does not bounce off a fixed floor.**
+- ✅ [3D_E-1806] **An object set not to bounce does not bounce off a fixed floor.**
   The larger bounce of the two wins and fixed bodies default to 0.3, so an object with 0 rebounds 0.19 m from a 2 m drop. Plain meshes, terrain and the ground plane still get 0.2 grip and 0 bounce from createStaticBody, so one crate behaves differently on them.
   Fix: a default bounce of 0 for fixed bodies, and one shared default for grip and bounce on every fixed surface; keep values saved in scenes.
   Done when: tests drop and slide one crate on a fixed body, a plain mesh, terrain and the ground plane and get the same result.
@@ -10440,7 +10440,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: update.
 
-- 📋 [3D_E-1089] **A scene or prefab with one wrongly typed field loads with a warning, not a shutdown.**
+- ✅ [3D_E-1089] **A scene or prefab with one wrongly typed field loads with a warning, not a shutdown.**
   Review type: Codebase. Finding C-041 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/utils/entity_serializer.cpp:225.
@@ -11340,7 +11340,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: cursor-bridge.
 
-- 📋 [3D_E-1132] **Benchmark data rows with nan, inf or trailing text are rejected.**
+- ✅ [3D_E-1132] **Benchmark data rows with nan, inf or trailing text are rejected.**
   Review type: Codebase. Finding C-084 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/formula_workbench/benchmark.cpp:168.
@@ -11364,7 +11364,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1133] **Dragging a formula template onto the Workbench node canvas adds it.**
+- ✅ [3D_E-1133] **Dragging a formula template onto the Workbench node canvas adds it.**
   Review type: Codebase. Finding C-085 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/formula_workbench/formula_node_editor_panel.cpp:246.
@@ -11382,7 +11382,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1134] **Applying a preset to the library keeps the data points you loaded.**
+- ✅ [3D_E-1134] **Applying a preset to the library keeps the data points you loaded.**
   Review type: Codebase. Finding C-086 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/formula_workbench/workbench.cpp:1019.
@@ -11519,7 +11519,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1141] **A malformed material preset shows an error and leaves the material unchanged.**
+- ✅ [3D_E-1141] **A malformed material preset shows an error and leaves the material unchanged.**
   Review type: Codebase. Finding C-093 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/utils/material_library.cpp:85.
@@ -11778,7 +11778,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: environment.
 
-- 📋 [3D_E-1154] **GPU memory reading for the performance panel does not cause a frame spike.**
+- ✅ [3D_E-1154] **GPU memory reading for the performance panel does not cause a frame spike.**
   Review type: Codebase. Finding C-104 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: engine/profiler/memory_tracker.cpp:188.
@@ -12983,7 +12983,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: scene.
 
-- 📋 [3D_E-1215] **The Workbench data table draws only the rows in view.**
+- ✅ [3D_E-1215] **The Workbench data table draws only the rows in view.**
   Review type: Codebase. Finding C-165 in
   docs/private/reviews/2026-12-03/02-review-code.md.
   Where: tools/formula_workbench/workbench.cpp:353.
@@ -13521,7 +13521,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: ui.
 
-- 📋 [3D_E-1240] **tinygltf is updated to v3.1.0.**
+- ✅ [3D_E-1240] **tinygltf is updated to v3.1.0.**
   Review type: Debt. Finding DEP-05 in
   docs/private/reviews/2026-12-03/00-check-dependencies.md.
   Where: external/CMakeLists.txt.
@@ -13535,7 +13535,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1241] **Jolt Physics is updated to v5.7.0.**
+- ✅ [3D_E-1241] **Jolt Physics is updated to v5.7.0.**
   Review type: Debt. Finding DEP-06 in
   docs/private/reviews/2026-12-03/00-check-dependencies.md.
   Where: external/CMakeLists.txt.
@@ -13548,7 +13548,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1242] **Dear ImGui docking is updated to v1.93.1-docking.**
+- ✅ [3D_E-1242] **Dear ImGui docking is updated to v1.93.1-docking.**
   Review type: Debt. Finding DEP-07 in
   docs/private/reviews/2026-12-03/00-check-dependencies.md.
   Where: external/CMakeLists.txt.
@@ -13562,7 +13562,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1243] **ImPlot is updated to v1.1.**
+- ✅ [3D_E-1243] **ImPlot is updated to v1.1.**
   Review type: Debt. Finding DEP-08 in
   docs/private/reviews/2026-12-03/00-check-dependencies.md.
   Where: external/CMakeLists.txt.
@@ -13576,7 +13576,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1244] **dr_wav is updated to 0.14.6 and dr_flac to 0.13.4.**
+- ✅ [3D_E-1244] **dr_wav is updated to 0.14.6 and dr_flac to 0.13.4.**
   Review type: Debt. Finding DEP-09 in
   docs/private/reviews/2026-12-03/00-check-dependencies.md.
   Where: external/dr_libs.
@@ -15478,7 +15478,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1284] **Review 2026-12-03: 10 small code findings in the profiler and test harness.**
+- ✅ [3D_E-1284] **Review 2026-12-03: 10 small code findings in the profiler and test harness.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-252 engine/profiler/machine_load.cpp:405 — parseDrmEngineNs sums
@@ -15947,7 +15947,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1291] **Review 2026-12-03: 18 small code findings in the resources, loaders and utils (part 1 of 2).**
+- ✅ [3D_E-1291] **Review 2026-12-03: 18 small code findings in the resources, loaders and utils (part 1 of 2).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-195 — security hardening; fixed 2026-12-06 (git log --grep=C-195).
@@ -16015,7 +16015,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: resources.
 
-- 📋 [3D_E-1292] **Review 2026-12-03: 7 small code findings in the resources, loaders and utils (part 2 of 2).**
+- ✅ [3D_E-1292] **Review 2026-12-03: 7 small code findings in the resources, loaders and utils (part 2 of 2).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-635 engine/utils/obj_loader.cpp:300 — For faces with four or more
@@ -16319,7 +16319,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: ui.
 
-- 📋 [3D_E-1298] **Review 2026-12-03: 9 small code findings in the updater.**
+- ✅ [3D_E-1298] **Review 2026-12-03: 9 small code findings in the updater.**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-266 engine/update/update_installer.cpp:255 — The temp AppImage is
@@ -16428,7 +16428,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1300] **Review 2026-12-03: 16 small code findings in the Formula Workbench (part 2 of 3).**
+- ✅ [3D_E-1300] **Review 2026-12-03: 16 small code findings in the Formula Workbench (part 2 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-587 tools/formula_workbench/benchmark.cpp:1164 — The pipes are
@@ -16497,7 +16497,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: workbench.
 
-- 📋 [3D_E-1301] **Review 2026-12-03: 9 small code findings in the Formula Workbench (part 3 of 3).**
+- ✅ [3D_E-1301] **Review 2026-12-03: 9 small code findings in the Formula Workbench (part 3 of 3).**
   Review type: Codebase. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - C-603 tools/formula_workbench/workbench.h:256 — Stale comments:
@@ -16759,7 +16759,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: audit-tool.
 
-- 📋 [3D_E-1306] **Review 2026-12-03: 3 small test findings in the build, CI and packaging.**
+- ✅ [3D_E-1306] **Review 2026-12-03: 3 small test findings in the build, CI and packaging.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-198 tests/CMakeLists.txt:807
@@ -17058,7 +17058,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1313] **Review 2026-12-03: 6 small test findings in the profiler and test harness.**
+- ✅ [3D_E-1313] **Review 2026-12-03: 6 small test findings in the profiler and test harness.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-23 tests/test_benchmark.cpp:416 — Presence only; "exactly
@@ -17185,7 +17185,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1316] **Review 2026-12-03: 8 small test findings in the resources, loaders and utils.**
+- ✅ [3D_E-1316] **Review 2026-12-03: 8 small test findings in the resources, loaders and utils.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-43 tests/test_bvh.cpp:80 — Clamp to vertex B or C satisfies x+z=1;
@@ -17308,7 +17308,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: ui.
 
-- 📋 [3D_E-1320] **Review 2026-12-03: 1 small test findings in the updater.**
+- ✅ [3D_E-1320] **Review 2026-12-03: 1 small test findings in the updater.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-199 tests/test_update_service.cpp:214 — 200 MiB string built,
@@ -17321,7 +17321,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: update.
 
-- 📋 [3D_E-1321] **Review 2026-12-03: 2 small test findings in the Formula Workbench.**
+- ✅ [3D_E-1321] **Review 2026-12-03: 2 small test findings in the Formula Workbench.**
   Review type: Test. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - T-61 tests/test_curve_fitter.cpp:484 — Cannot tell the
@@ -17950,7 +17950,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: physics.
 
-- 📋 [3D_E-1335] **Review 2026-12-03: 9 small readability findings in the profiler and test harness.**
+- ✅ [3D_E-1335] **Review 2026-12-03: 9 small readability findings in the profiler and test harness.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-18-4 engine/profiler/memory_tracker.cpp:94 (also :110-118,
@@ -18269,7 +18269,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: renderer.
 
-- 📋 [3D_E-1340] **Review 2026-12-03: 17 small readability findings in the resources, loaders and utils.**
+- ✅ [3D_E-1340] **Review 2026-12-03: 17 small readability findings in the resources, loaders and utils.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-27-1 engine/utils/entity_serializer.cpp:54 — Only `texturePath`
@@ -18480,7 +18480,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: ui.
 
-- 📋 [3D_E-1346] **Review 2026-12-03: 1 small readability findings in the updater.**
+- ✅ [3D_E-1346] **Review 2026-12-03: 1 small readability findings in the updater.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-32-15 engine/update/notes_markup.cpp:34 (also
@@ -18493,7 +18493,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: update.
 
-- 📋 [3D_E-1347] **Review 2026-12-03: 3 small readability findings in the Formula Workbench.**
+- ✅ [3D_E-1347] **Review 2026-12-03: 3 small readability findings in the Formula Workbench.**
   Review type: Debt. Each finding is written out in full in
   docs/private/reviews/2026-12-03/ under its id.
   - R-30-13 tools/formula_workbench/fit_history.h:14 — --self-benchmark`
