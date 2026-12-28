@@ -103,9 +103,9 @@ std::string_view LocalizationService::tr(std::string_view key) const
     {
         return *value;
     }
-    // Every key has a dot; a game's plain word (a prompt's "open") has none
-    // and is not a mistake.
-    if (key.find('.') == std::string_view::npos)
+    // Every key has a dot and no space. A game's own words (a prompt's "open"
+    // or "talk to St. Peter") are not a mistake.
+    if (key.find('.') == std::string_view::npos || key.find(' ') != std::string_view::npos)
     {
         return key;
     }

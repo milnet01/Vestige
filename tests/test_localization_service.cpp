@@ -124,9 +124,11 @@ TEST(LocalizationService, AMissingKeyIsLoggedOnce_1619)
     EXPECT_EQ(warningsAbout("ui.menu.absent"), 1);
 
     svc.tr("ui.menu.quit");  // English has it
-    svc.tr("open");          // a plain word, shown as written
+    svc.tr("open");          // plain words, shown as written
+    svc.tr("talk to St. Peter");
     EXPECT_EQ(warningsAbout("ui.menu.quit"), 0);
     EXPECT_EQ(warningsAbout("open"), 0);
+    EXPECT_EQ(warningsAbout("St. Peter"), 0);
 }
 #endif
 
