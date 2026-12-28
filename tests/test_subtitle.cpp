@@ -66,6 +66,36 @@ TEST(SubtitleQueue, HeldBackCaptionsRunOutWhileCaptionsAreOff_1441)
     EXPECT_TRUE(q.empty());
 }
 
+// Back for half a second, it would be a flash nobody can read.
+TEST(SubtitleQueue, AHeldBackCaptionWithTooLittleTimeLeftIsDropped_1441)
+{
+    SubtitleQueue q;
+    q.enqueue(makeLine("older", 3.0f));
+    q.tick(2.5f);
+    ASSERT_EQ(q.size(), 1u);
+    q.enqueue(makeLine("newer", 3.0f));
+    q.showOnlyNewest(1);
+    q.tick(0.1f);
+    ASSERT_EQ(q.size(), 1u);
+    EXPECT_EQ(q.activeSubtitles()[0].subtitle.text, "newer");
+}
+
+// One drawing said there was no room and none came after, as when the editor
+// goes to Edit mode: the caption does not wait for ever either.
+TEST(SubtitleQueue, ACaptionHeldBackTooLongIsDropped_1441)
+{
+    SubtitleQueue q;
+    q.enqueue(makeLine("older", 60.0f));
+    q.enqueue(makeLine("newer", 60.0f));
+    q.showOnlyNewest(1);
+    q.tick(SubtitleQueue::MAX_WAIT_SECONDS - 0.5f);
+    ASSERT_EQ(q.size(), 2u);
+    EXPECT_FLOAT_EQ(q.activeSubtitles()[0].remainingSeconds, 60.0f);
+    q.tick(1.0f);
+    ASSERT_EQ(q.size(), 1u);
+    EXPECT_EQ(q.activeSubtitles()[0].subtitle.text, "newer");
+}
+
 TEST(SubtitleQueue, DefaultsAreEmptyAndMedium)
 {
     SubtitleQueue q;

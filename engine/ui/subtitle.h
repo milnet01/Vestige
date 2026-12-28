@@ -160,6 +160,7 @@ struct ActiveSubtitle
     Subtitle subtitle;
     float remainingSeconds = 0.0f;
     bool  heldBack = false;  ///< Not on screen for want of room; see `showOnlyNewest`.
+    float waitedSeconds = 0.0f;  ///< How long it has been held back, all told.
 };
 
 /// @brief FIFO queue of active captions with per-tick expiry.
@@ -176,6 +177,14 @@ public:
     /// converges on 2–3 lines max on screen at once for comfortable
     /// comprehension; 3 is the middle of that range.
     static constexpr int DEFAULT_MAX_CONCURRENT = 3;
+
+    /// The least time a held-back caption may have left. With less it would
+    /// come back as a flash that nobody can read, so it is dropped.
+    static constexpr float MIN_RETURN_SECONDS = 1.0f;
+
+    /// The longest a caption may be held back. After this what it says is
+    /// past: the lines that answer it have been read. So it is dropped.
+    static constexpr float MAX_WAIT_SECONDS = 5.0f;
 
     SubtitleQueue() = default;
 
@@ -227,9 +236,11 @@ public:
     int maxConcurrent() const { return m_maxConcurrent; }
 
     /// @brief Tells the queue that only the @a count newest captions have room
-    ///        on screen. The older ones are held back: their time stands still,
-    ///        so each is shown for the rest of it once there is room. Replaces
-    ///        the last such call. A disabled queue holds none back.
+    ///        on screen. The older ones are held back: their time stands still
+    ///        until there is room. `tick` drops one that has under
+    ///        `MIN_RETURN_SECONDS` left or has waited `MAX_WAIT_SECONDS`, and
+    ///        `enqueue` may push it out as the oldest. Replaces the last such
+    ///        call. A disabled queue holds none back.
     void showOnlyNewest(std::size_t count);
 
     /// @brief Changes the concurrent cap. If the new cap is smaller

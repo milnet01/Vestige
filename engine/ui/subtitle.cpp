@@ -81,14 +81,23 @@ void SubtitleQueue::tick(float deltaTime)
 {
     for (auto& entry : m_active)
     {
-        if (!(entry.heldBack && m_enabled))
+        if (entry.heldBack && m_enabled)
+        {
+            entry.waitedSeconds += deltaTime;
+        }
+        else
         {
             entry.remainingSeconds -= deltaTime;
         }
     }
+    const auto isOver = [this](const ActiveSubtitle& e)
+    {
+        const bool notWorthShowing = e.heldBack && m_enabled
+            && (e.remainingSeconds < MIN_RETURN_SECONDS || e.waitedSeconds >= MAX_WAIT_SECONDS);
+        return e.remainingSeconds <= 0.0f || notWorthShowing;
+    };
     m_active.erase(
-        std::remove_if(m_active.begin(), m_active.end(),
-            [](const ActiveSubtitle& e) { return e.remainingSeconds <= 0.0f; }),
+        std::remove_if(m_active.begin(), m_active.end(), isOver),
         m_active.end());
 }
 

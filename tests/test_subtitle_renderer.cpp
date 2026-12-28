@@ -188,7 +188,7 @@ TEST(SubtitleRendererLayout, XlCaptionsKeepEveryWordOnScreenInANarrowWindow)
 }
 
 // Three XL captions are taller than a small window. The newest that fit show,
-// and the others get their whole time once there is room.
+// and the others get their whole time if room comes soon enough.
 TEST(SubtitleRendererLayout, CaptionsWithNoRoomWaitForIt_1441)
 {
     const auto measure = [](const std::string& s)
@@ -208,7 +208,7 @@ TEST(SubtitleRendererLayout, CaptionsWithNoRoomWaitForIt_1441)
         queue.setSizePreset(SubtitleSizePreset::XL);
         for (const std::string& text : texts)
         {
-            queue.enqueue(makeLine(text, 3.0f, SubtitleCategory::Narrator));
+            queue.enqueue(makeLine(text, 2.0f, SubtitleCategory::Narrator));
         }
         SubtitleLayoutParams params;
         params.screenWidth  = window.width;
@@ -238,7 +238,7 @@ TEST(SubtitleRendererLayout, CaptionsWithNoRoomWaitForIt_1441)
         EXPECT_TRUE(queue.empty());
         for (const std::string& text : texts)
         {
-            EXPECT_FLOAT_EQ(secondsShown[text], 3.0f) << text;
+            EXPECT_FLOAT_EQ(secondsShown[text], 2.0f) << text;
         }
     }
 }
