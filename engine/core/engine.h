@@ -227,6 +227,10 @@ public:
     /// @brief Opens the --frame-log run file, once settings are applied.
     void openFrameLog();
 
+    /// @brief Puts this frame's drawn and window size in the run file, and warns
+    ///        once when --window-size was not honoured.
+    void checkFrameSize();
+
 private:
     /// @brief True while a game menu takes the keyboard and mouse: the root
     ///        screen is a menu (MainMenu / Paused / Settings) or a modal is open.
@@ -332,6 +336,10 @@ private:
     std::string m_frameLogScene;         ///< The scene name the run file records.
     FrameLedgerRunInfo m_frameLogInfo;   ///< Kept so shutdown can finish the header.
     MachineLoadSampler m_machineLoad;    ///< Idle unless --frame-log is given.
+    FrameLedgerSize m_frameSize;         ///< This frame's, set where the render target is sized.
+    int m_askedWindowWidth = 0;          ///< --window-size, until it has been checked; or 0.
+    int m_askedWindowHeight = 0;
+    double m_firstFrameSec = -1.0;       ///< When the first frame started; negative before it.
     double m_profileElapsedSec = 0.0;    ///< Cumulative time_s passed to sample().
     PhysicsWorld m_physicsWorld;
     WorldClock m_worldClock;  ///< Stops the world behind a pause menu.

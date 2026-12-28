@@ -28,6 +28,18 @@ struct DisplaySettings;
 struct GpuPassTiming;
 struct ProfileEntry;
 
+/// @brief How large one frame was, in pixels.
+struct FrameLedgerSize
+{
+    int width = 0;  ///< The size aimed for: what is drawn when the render scale is 1.
+    int height = 0;
+    double renderScale = 1.0;
+    int drawnWidth = 0;  ///< The render target's size.
+    int drawnHeight = 0;
+    int windowWidth = 0;  ///< The picture is stretched to this for display.
+    int windowHeight = 0;
+};
+
 /// @brief What the run file's header line records about a run.
 struct FrameLedgerRunInfo
 {
@@ -40,9 +52,9 @@ struct FrameLedgerRunInfo
     std::string renderer;  ///< GL_RENDERER as reported.
     std::string driver;
     std::string api;
-    int width = 0;
-    int height = 0;
-    double renderScale = 1.0;
+    FrameLedgerSize size;             ///< As at the run's start; the window's is the latest.
+    bool resolutionChanged = false;   ///< The run has no one size: listed in `unknown`.
+    bool renderScaleChanged = false;  ///< The same for the scale.
     bool vsync = false;
     std::string display;
     std::string scene;
@@ -58,6 +70,15 @@ struct FrameLedgerRunInfo
 ///        `load`, `gpu_busy_pct` and `gpu_clock_mhz` each appear only once both
 ///        their start and their end are known.
 std::string frameLedgerHeaderJson(const FrameLedgerRunInfo& info);
+
+/// @brief Notes this frame's size in @p info.
+/// @param opening True while the window and the editor's panels may still be
+///        getting their size: a change then restates the run's size. A later one
+///        leaves the run without one size, and the header says so (FLED-0001
+///        § 4.18.1). A new window size alone never does: it only stretches the
+///        finished picture.
+/// @return Whether the header must be written again.
+bool recordFrameSize(FrameLedgerRunInfo& info, const FrameLedgerSize& size, bool opening);
 
 /// @brief The header's `tier`: the quality preset's name, which frameledger
 ///        compare refuses to match across. A named preset fixes every graphics
@@ -122,6 +143,11 @@ public:
     ///        fit the room `open` kept is dropped with a warning.
     void close(const std::string& finalHeaderJson = {});
 
+    /// @brief Writes @p headerJson over the header now, so a run that is killed
+    ///        later still states its size. One that does not fit the room `open`
+    ///        kept is dropped with a warning.
+    void rewriteHeader(const std::string& headerJson);
+
     bool isOpen() const { return m_file != nullptr; }
 
     /// @brief Reads this frame from the profiler and writes it. Call once per
@@ -150,7 +176,6 @@ private:
     void writeRow(long long frame, const char* category, const char* name, int depth,
                   double value);
     void writePending();
-    void rewriteHeader(const std::string& headerJson);
 
     std::FILE* m_file = nullptr;
     std::string m_path;

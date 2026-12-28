@@ -50,6 +50,7 @@ void addStartEnd(nlohmann::json& header, const char* field, double start, double
 
 std::string frameLedgerHeaderJson(const FrameLedgerRunInfo& info)
 {
+    const FrameLedgerSize& size = info.size;
     nlohmann::json header = {
         {"schema", FLED_SCHEMA},
         {"run_id", info.runId},
@@ -62,8 +63,8 @@ std::string frameLedgerHeaderJson(const FrameLedgerRunInfo& info)
         {"renderer", info.renderer},
         {"driver", info.driver},
         {"api", info.api},
-        {"resolution", {info.width, info.height}},
-        {"render_scale", info.renderScale},
+        {"resolution", {size.width, size.height}},
+        {"render_scale", size.renderScale},
         {"vsync", info.vsync},
         // The frame loop never waits for the GPU (no glFinish, no fence wait),
         // so the driver runs frame N on the GPU while the CPU builds N+1.
@@ -74,6 +75,20 @@ std::string frameLedgerHeaderJson(const FrameLedgerRunInfo& info)
         {"started_utc", info.startedUtc},
         {"os", info.os},
     };
+    if (info.resolutionChanged || info.renderScaleChanged)
+    {
+        header["unknown"] = nlohmann::json::array();
+        if (info.resolutionChanged) header["unknown"].push_back("resolution");
+        if (info.renderScaleChanged) header["unknown"].push_back("render_scale");
+    }
+    if (size.drawnWidth > 0)
+    {
+        header["extra"] = {{"window_size", {size.windowWidth, size.windowHeight}}};
+        if (!info.resolutionChanged && !info.renderScaleChanged)
+        {
+            header["extra"]["drawn_size"] = {size.drawnWidth, size.drawnHeight};
+        }
+    }
     for (const RunInput& input : info.inputs)
     {
         header["inputs"].push_back(
@@ -89,6 +104,27 @@ std::string frameLedgerHeaderJson(const FrameLedgerRunInfo& info)
     addStartEnd(header, "gpu_clock_mhz", load.gpuClockStartMhz, load.gpuClockEndMhz, -1.0);
     // A driver string is outside our control: replace bad UTF-8, never throw.
     return header.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+bool recordFrameSize(FrameLedgerRunInfo& info, const FrameLedgerSize& size, bool opening)
+{
+    FrameLedgerSize& run = info.size;
+    const bool sameWindow =
+        size.windowWidth == run.windowWidth && size.windowHeight == run.windowHeight;
+    const bool sameSize = size.width == run.width && size.height == run.height;
+    const bool sameScale = size.renderScale == run.renderScale;
+    if (opening)
+    {
+        run = size;
+        return !sameWindow || !sameSize || !sameScale;
+    }
+    run.windowWidth = size.windowWidth;
+    run.windowHeight = size.windowHeight;
+    const bool newlyChanged = (!sameSize && !info.resolutionChanged)
+                              || (!sameScale && !info.renderScaleChanged);
+    info.resolutionChanged = info.resolutionChanged || !sameSize;
+    info.renderScaleChanged = info.renderScaleChanged || !sameScale;
+    return !sameWindow || newlyChanged;
 }
 
 std::string frameLedgerTier(const DisplaySettings& display)
@@ -166,18 +202,22 @@ void FrameLedgerLog::close(const std::string& finalHeaderJson)
 
 void FrameLedgerLog::rewriteHeader(const std::string& headerJson)
 {
+    if (!m_file)
+    {
+        return;
+    }
     // Same length as the line open() wrote, so nothing after it moves.
     if (headerJson.size() > m_headerRoom
         || headerJson.find_first_of("\r\n") != std::string::npos)
     {
-        Logger::warning("Frame log: the finished header does not fit; the load fields are "
-                        "left out");
+        Logger::warning("Frame log: the finished header does not fit; the load fields and "
+                        "any size change are left out");
         return;
     }
     const std::string line = headerJson + std::string(m_headerRoom - headerJson.size(), ' ');
     if (std::fseek(m_file, static_cast<long>(m_headerOffset), SEEK_SET) != 0
         || std::fwrite(line.data(), 1, line.size(), m_file) != line.size()
-        || std::fflush(m_file) != 0)
+        || std::fflush(m_file) != 0 || std::fseek(m_file, 0, SEEK_END) != 0)
     {
         Logger::warning("Frame log: rewriting the header failed");
     }

@@ -444,6 +444,11 @@ docs/              Design notes, specs, standards, research and review records
   one, when a texture, model or shader the run read has changed since the
   baseline was recorded. Each run file lists what it read, hashed by asset
   folder, and compare refuses two runs whose lists differ.
+  Each file records the size the scene was drawn at, and the window's size
+  apart from it: play mode and the fly-through draw at the play resolution and
+  stretch the finished picture to the window. A run that starts drawing at
+  another size after its first second is marked as having no known size, and
+  compare refuses it.
   Use `--demo-flythrough --no-vsync`, not `--visual-test`: the visual-test
   harness reads pixels and writes PNGs and a report inside its frames, so its
   timings are not the engine's.

@@ -76,6 +76,25 @@ bool contains(const std::string& text, const std::string& line)
     return text.find("\n" + line + "\n") != std::string::npos;
 }
 
+/// A frame aimed at `width` x `height` and drawn at `scale` times that.
+FrameLedgerSize frameOf(int width, int height, double scale, int windowWidth, int windowHeight)
+{
+    FrameLedgerSize size;
+    size.width = width;
+    size.height = height;
+    size.renderScale = scale;
+    size.drawnWidth = static_cast<int>(width * scale);
+    size.drawnHeight = static_cast<int>(height * scale);
+    size.windowWidth = windowWidth;
+    size.windowHeight = windowHeight;
+    return size;
+}
+
+nlohmann::json headerOf(const FrameLedgerRunInfo& info)
+{
+    return nlohmann::json::parse(frameLedgerHeaderJson(info));
+}
+
 } // namespace
 
 TEST_F(FrameLedgerLogTest, FileHasTheFormatsHeaderColumnsAndCloseLine)
@@ -207,8 +226,8 @@ TEST(FrameLedgerHeader, IsOneLineOfJsonWithEveryRequiredField)
     FrameLedgerRunInfo info;
     info.runId = "r";
     info.renderer = "GPU \"X\"\nnext line";
-    info.width = 1280;
-    info.height = 720;
+    info.size.width = 1280;
+    info.size.height = 720;
     const std::string text = frameLedgerHeaderJson(info);
     EXPECT_EQ(text.find('\n'), std::string::npos);
 
@@ -311,6 +330,8 @@ TEST(FrameLedgerHeader, LoadFieldsFitTheReservedRoom)
     info.load.gpuBusyPeak = 99.999;
     info.load.gpuClockStartMhz = 12345.0;
     info.load.gpuClockEndMhz = 12345.0;
+    recordFrameSize(info, frameOf(1920, 1080, 0.77, 1920, 1080), true);
+    recordFrameSize(info, frameOf(1280, 720, 1.0, 1280, 720), false);
     // And the inputs: more groups than the asset tree has top-level folders.
     for (int i = 0; i < 12; ++i)
     {
@@ -318,6 +339,70 @@ TEST(FrameLedgerHeader, LoadFieldsFitTheReservedRoom)
                                123456789012ULL});
     }
     EXPECT_LE(frameLedgerHeaderJson(info).size() - without, FRAME_LEDGER_HEADER_RESERVE);
+}
+
+// 3D_E-1802: the header gave the window's size as the resolution. The window only
+// stretches the finished picture, so the size drawn is the one that costs time.
+TEST(FrameLedgerSizes, TheHeaderGivesTheDrawnSizeAndTheWindowsApart)
+{
+    FrameLedgerRunInfo info;
+    info.size.width = 1280;  // the stand-in from before the first frame
+    info.size.height = 720;
+    EXPECT_TRUE(recordFrameSize(info, frameOf(1920, 1080, 0.5, 1280, 720), /*opening=*/true));
+    EXPECT_FALSE(recordFrameSize(info, frameOf(1920, 1080, 0.5, 1280, 720), true)) << "no change";
+    const nlohmann::json header = headerOf(info);
+    // The format's rule: resolution times render_scale is the size drawn.
+    EXPECT_EQ(header["resolution"], (nlohmann::json{1920, 1080}));
+    EXPECT_EQ(header["render_scale"], 0.5);
+    EXPECT_EQ(header["extra"]["drawn_size"], (nlohmann::json{960, 540}));
+    EXPECT_EQ(header["extra"]["window_size"], (nlohmann::json{1280, 720}));
+    EXPECT_FALSE(header.contains("unknown"));
+}
+
+TEST(FrameLedgerSizes, ANewWindowSizeAloneKeepsTheResolution)
+{
+    FrameLedgerRunInfo info;
+    recordFrameSize(info, frameOf(1920, 1080, 1.0, 1920, 1080), true);
+    EXPECT_TRUE(recordFrameSize(info, frameOf(1920, 1080, 1.0, 1280, 720), /*opening=*/false));
+    const nlohmann::json header = headerOf(info);
+    EXPECT_EQ(header["resolution"], (nlohmann::json{1920, 1080}));
+    EXPECT_EQ(header["extra"]["window_size"], (nlohmann::json{1280, 720}));
+    EXPECT_FALSE(header.contains("unknown"));
+}
+
+TEST(FrameLedgerSizes, ADrawnSizeThatChangesLeavesTheRunWithoutOneSize)
+{
+    FrameLedgerRunInfo info;
+    recordFrameSize(info, frameOf(1280, 720, 1.0, 1920, 1080), true);
+    // While the window opens, a change restates the size.
+    EXPECT_TRUE(recordFrameSize(info, frameOf(1920, 1080, 1.0, 1920, 1080), true));
+    EXPECT_EQ(headerOf(info)["resolution"], (nlohmann::json{1920, 1080}));
+    EXPECT_FALSE(headerOf(info).contains("unknown"));
+
+    EXPECT_TRUE(recordFrameSize(info, frameOf(1920, 1080, 0.5, 1920, 1080), /*opening=*/false));
+    EXPECT_EQ(headerOf(info)["unknown"], nlohmann::json::array({"render_scale"}));
+    EXPECT_FALSE(headerOf(info)["extra"].contains("drawn_size"));
+    EXPECT_TRUE(recordFrameSize(info, frameOf(1280, 720, 0.5, 1920, 1080), false));
+    // Going back does not make the run one size again.
+    recordFrameSize(info, frameOf(1920, 1080, 1.0, 1920, 1080), false);
+    EXPECT_EQ(headerOf(info)["unknown"], nlohmann::json::array({"resolution", "render_scale"}));
+}
+
+// A run that is killed never reaches close(), so a change goes into the file at once.
+TEST_F(FrameLedgerLogTest, TheHeaderCanBeRewrittenWhileFramesAreWritten)
+{
+    m_log.close();
+    ASSERT_TRUE(m_log.open(m_path, "run", "{\"schema\":1}", 40));
+    m_log.writeFrame(frameAt(1.0));
+    m_log.rewriteHeader("{\"schema\":1,\"a\":2}");
+    std::string first;
+    std::getline(std::ifstream(m_path, std::ios::binary), first);
+    EXPECT_EQ(first.rfind("# frameledger {\"schema\":1,\"a\":2} ", 0), 0u) << first;
+
+    m_log.writeFrame(frameAt(1.01));
+    const std::string text = finish();
+    EXPECT_TRUE(contains(text, "run,,0,frame,cpu_span,0,4.000")) << text;
+    EXPECT_TRUE(contains(text, "run,,1,frame,cpu_span,0,4.000")) << text;
 }
 
 // 3D_E-0968: close() writes the finished header over the padded one, and

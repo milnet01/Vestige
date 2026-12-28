@@ -879,6 +879,8 @@ bool Engine::initialize(const EngineConfig& config)
         {
             m_window->setVideoMode(config.window.width, config.window.height,
                                    /*fullscreen=*/false, m_window->isVsyncEnabled());
+            m_askedWindowWidth = config.window.width;
+            m_askedWindowHeight = config.window.height;
         }
 
         // Self-update UI (3D_E-0729). A developer build parses as 0.0.0 only if
@@ -1833,9 +1835,9 @@ void Engine::openFrameLog()
     info.device = frameLedgerDeviceName(info.renderer);
     info.driver = glText(GL_VENDOR) + " " + glText(GL_VERSION);
     info.api = "opengl-" + std::to_string(glMajor) + "." + std::to_string(glMinor);
-    info.width = m_window->getWidth();
-    info.height = m_window->getHeight();
-    info.renderScale = static_cast<double>(m_settings.display.renderScale);
+    // A stand-in until the first frame has been drawn: see checkFrameSize().
+    info.size.width = m_window->getWidth();
+    info.size.height = m_window->getHeight();
     info.vsync = m_window->isVsyncEnabled();
     const char* backends = std::getenv("WLR_BACKENDS");
     info.display = (backends && std::strcmp(backends, "headless") == 0) ? "headless" : "onscreen";
@@ -1860,6 +1862,46 @@ void Engine::openFrameLog()
     else
     {
         Logger::warning("Failed to open frame log: " + m_frameLogPath);
+    }
+}
+
+void Engine::checkFrameSize()
+{
+    // A window manager gives a new window its size some frames after it is asked,
+    // and may give another one than was asked for. The editor lays its panels out
+    // in its first frames.
+    constexpr double WINDOW_OPENING_SECONDS = 1.0;
+    const double nowSec = m_timer->getFrameStartSeconds();
+    if (m_firstFrameSec < 0.0)
+    {
+        m_firstFrameSec = nowSec;
+    }
+    const bool opening = nowSec - m_firstFrameSec < WINDOW_OPENING_SECONDS;
+
+    const int width = m_window->getWidth();
+    const int height = m_window->getHeight();
+    if (!opening && m_askedWindowWidth > 0)
+    {
+        if (width != m_askedWindowWidth || height != m_askedWindowHeight)
+        {
+            Logger::warning("--window-size asked for " + std::to_string(m_askedWindowWidth) + "x"
+                            + std::to_string(m_askedWindowHeight) + ", but the window is "
+                            + std::to_string(width) + "x" + std::to_string(height));
+        }
+        m_askedWindowWidth = 0;
+    }
+
+    if (!m_frameLedgerLog.isOpen())
+    {
+        return;
+    }
+    m_frameSize.drawnWidth = m_renderer->getRenderWidth();
+    m_frameSize.drawnHeight = m_renderer->getRenderHeight();
+    m_frameSize.windowWidth = width;
+    m_frameSize.windowHeight = height;
+    if (recordFrameSize(m_frameLogInfo, m_frameSize, opening))
+    {
+        m_frameLedgerLog.rewriteHeader(frameLedgerHeaderJson(m_frameLogInfo));
     }
 }
 
@@ -2005,6 +2047,9 @@ bool Engine::run()
             {
                 m_renderer->resizeRenderTarget(vpW, vpH);
             }
+            m_frameSize.width = m_renderer->getRenderWidth();
+            m_frameSize.height = m_renderer->getRenderHeight();
+            m_frameSize.renderScale = 1.0;
         }
         else
         {
@@ -2025,6 +2070,9 @@ bool Engine::run()
                 m_settingsEditor ? m_settingsEditor->pending().display.renderScale
                                  : m_settings.display.renderScale,
                 0.25f, 2.0f);
+            m_frameSize.width = rw;
+            m_frameSize.height = rh;
+            m_frameSize.renderScale = static_cast<double>(renderScale);
             rw = std::max(1, static_cast<int>(std::lround(static_cast<float>(rw) * renderScale)));
             rh = std::max(1, static_cast<int>(std::lround(static_cast<float>(rh) * renderScale)));
             m_renderer->resizeRenderTarget(rw, rh);
@@ -2913,6 +2961,7 @@ bool Engine::run()
         }
 
         // 13. Per-frame run file (no-op unless --frame-log opened it).
+        checkFrameSize();
         if (logFrame)
         {
             const double frameStartSec = m_timer->getFrameStartSeconds();
