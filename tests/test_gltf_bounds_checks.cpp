@@ -1277,4 +1277,30 @@ TEST_F(GltfClipValuesTest, AnimationOfANodeThatIsNoJointIsNamed_1369)
     EXPECT_EQ(Testing::countWarningsContaining(warning), before + 1);
 }
 
+/// Writes a .glb of this JSON and binary part, both at a multiple of four bytes.
+static void writeGlb(const fs::path& path, std::string json, const std::string& binary)
+{
+    json.resize((json.size() + 3) / 4 * 4, ' ');
+    const auto jsonSize = static_cast<std::uint32_t>(json.size());
+    const auto binarySize = static_cast<std::uint32_t>(binary.size());
+    const std::array<std::uint32_t, 5> header = {
+        0x46546C67u, 2u, 28u + jsonSize + binarySize, jsonSize, 0x4E4F534Au};
+    const std::array<std::uint32_t, 2> binaryHeader = {binarySize, 0x004E4942u};
+    std::ofstream out{path, std::ios::binary};
+    out.write(reinterpret_cast<const char*>(header.data()), sizeof(header));
+    out << json;
+    out.write(reinterpret_cast<const char*>(binaryHeader.data()), sizeof(binaryHeader));
+    out << binary;
+}
+
+TEST_F(GltfBoundsChecksTest, AFileThatMakesTheLibraryThrowIsRefused_1601)
+{
+    const fs::path path = m_root / "test.glb";
+    writeGlb(path, R"({"asset": {"version": "2.0"}, "buffers": [{"byteLength": 0}]})", "four");
+    ResourceManager rm;
+    std::unique_ptr<Model> model;
+    EXPECT_NO_THROW(model = GltfLoader::load(path.string(), rm));
+    EXPECT_EQ(model, nullptr);
+}
+
 }  // namespace Vestige::GltfBoundsChecks::Test

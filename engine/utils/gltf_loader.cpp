@@ -11,6 +11,7 @@
 #include "animation/morph_target.h"
 #include "core/logger.h"
 #include "utils/json_size_cap.h"
+#include "utils/load_guard.h"
 #include "utils/path_sandbox.h"
 
 // Must match defines in gltf_loader_impl.cpp to avoid stb_image conflicts
@@ -2315,15 +2316,11 @@ static void hideEmptyDataUris(GltfFile& file)
     }
 }
 
-std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
-                                         ResourceManager& resourceManager)
-{
-    return load(filePath, resourceManager, GltfLoadLimits{});
-}
-
-std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
-                                         ResourceManager& resourceManager,
-                                         const GltfLoadLimits& limits)
+/// @brief Reads a model file; null when it is refused. May throw: tinygltf does
+///        on some damaged files.
+static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
+                                            ResourceManager& resourceManager,
+                                            const GltfLoadLimits& limits)
 {
     // File size limit (256 MB) — reject before handing to tinygltf
     constexpr std::uintmax_t MAX_GLTF_SIZE = 256ULL * 1024ULL * 1024ULL;
@@ -2577,6 +2574,20 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
         + ", " + std::to_string(model->m_animationClips.size()) + " animations)");
 
     return model;
+}
+
+std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
+                                         ResourceManager& resourceManager)
+{
+    return load(filePath, resourceManager, GltfLoadLimits{});
+}
+
+std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
+                                         ResourceManager& resourceManager,
+                                         const GltfLoadLimits& limits)
+{
+    return loadOrRefuse("Model", filePath,
+                        [&] { return loadModelFile(filePath, resourceManager, limits); });
 }
 
 } // namespace Vestige

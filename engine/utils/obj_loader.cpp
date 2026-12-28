@@ -6,6 +6,7 @@
 #include "utils/obj_loader.h"
 #include "profiler/run_inputs.h"
 #include "core/logger.h"
+#include "utils/load_guard.h"
 
 #include <algorithm>
 #include <array>
@@ -196,10 +197,10 @@ static void fillMissingNormals(std::vector<Vertex>& vertices,
     }
 }
 
-bool ObjLoader::load(const std::string& filePath,
-                     std::vector<Vertex>& outVertices,
-                     std::vector<uint32_t>& outIndices,
-                     const ObjLoadLimits& limits)
+static bool readObjFile(const std::string& filePath,
+                        std::vector<Vertex>& outVertices,
+                        std::vector<uint32_t>& outIndices,
+                        const ObjLoadLimits& limits)
 {
     // Validate file size (reject files > 256 MB to prevent OOM)
     {
@@ -442,6 +443,21 @@ bool ObjLoader::load(const std::string& filePath,
     return true;
 }
 
+bool ObjLoader::load(const std::string& filePath,
+                     std::vector<Vertex>& outVertices,
+                     std::vector<uint32_t>& outIndices,
+                     const ObjLoadLimits& limits)
+{
+    const bool loaded = loadOrRefuse("Model", filePath,
+        [&] { return readObjFile(filePath, outVertices, outIndices, limits); });
+    if (!loaded)
+    {
+        outVertices.clear();
+        outIndices.clear();
+    }
+    return loaded;
+}
+
 bool ObjLoader::loadMesh(const std::string& filePath, Mesh& outMesh)
 {
     std::vector<Vertex> vertices;
@@ -452,8 +468,11 @@ bool ObjLoader::loadMesh(const std::string& filePath, Mesh& outMesh)
         return false;
     }
 
-    outMesh.upload(vertices, indices);
-    return true;
+    return loadOrRefuse("Model", filePath, [&]
+    {
+        outMesh.upload(vertices, indices);
+        return true;
+    });
 }
 
 } // namespace Vestige

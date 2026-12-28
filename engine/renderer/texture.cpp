@@ -6,6 +6,7 @@
 #include "renderer/texture.h"
 #include "profiler/run_inputs.h"
 #include "core/logger.h"
+#include "utils/load_guard.h"
 
 #include <stb_image.h>
 #include <tinyexr.h>
@@ -13,8 +14,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace Vestige
@@ -293,6 +296,11 @@ bool Texture::uploadDecoded(unsigned char* data, int channels, bool linear,
 
 bool Texture::loadFromFile(const std::string& filePath, bool linear)
 {
+    return loadOrRefuse("Texture", filePath, [&] { return readFile(filePath, linear); });
+}
+
+bool Texture::readFile(const std::string& filePath, bool linear)
+{
     releaseGpuTexture();
 
     // EXR files use tinyexr (float HDR data — always linear)
@@ -320,6 +328,12 @@ bool Texture::loadFromFile(const std::string& filePath, bool linear)
 
 bool Texture::loadFromMemory(const unsigned char* compressedData, size_t dataSize,
                               bool linear)
+{
+    return loadOrRefuse("Texture", "a picture in memory",
+                        [&] { return readMemory(compressedData, dataSize, linear); });
+}
+
+bool Texture::readMemory(const unsigned char* compressedData, size_t dataSize, bool linear)
 {
     releaseGpuTexture();
 
@@ -399,8 +413,15 @@ bool Texture::loadFromMemory(const unsigned char* rawData, int width, int height
     return true;
 }
 
-bool Texture::decodeExr(const std::string& filePath, int& width, int& height,
-                        std::vector<float>& rgba)
+/// Frees what tinyexr hands out.
+struct ExrPixelsDeleter
+{
+    void operator()(float* pixels) const { free(pixels); }
+};
+
+/// Texture::decodeExr(), but it may throw.
+static bool readExrPixels(const std::string& filePath, int& width, int& height,
+                          std::vector<float>& rgba)
 {
     noteRunInput(filePath);
 
@@ -448,12 +469,12 @@ bool Texture::decodeExr(const std::string& filePath, int& width, int& height,
         FreeEXRErrorMessage(err);
         return false;
     }
+    const std::unique_ptr<float, ExrPixelsDeleter> owner(data);
 
     // Validate dimensions
     if (!validTextureSize(width, height))
     {
         Logger::error("EXR texture dimensions invalid or too large: " + filePath);
-        free(data);
         return false;
     }
 
@@ -466,8 +487,14 @@ bool Texture::decodeExr(const std::string& filePath, int& width, int& height,
         std::memcpy(rgba.data() + static_cast<size_t>(height - 1 - y) * rowSize,
                     data + static_cast<size_t>(y) * rowSize, rowSize * sizeof(float));
     }
-    free(data);
     return true;
+}
+
+bool Texture::decodeExr(const std::string& filePath, int& width, int& height,
+                        std::vector<float>& rgba)
+{
+    return loadOrRefuse("Texture", filePath,
+                        [&] { return readExrPixels(filePath, width, height, rgba); });
 }
 
 bool Texture::loadFromExr(const std::string& filePath)

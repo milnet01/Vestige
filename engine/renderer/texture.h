@@ -125,6 +125,9 @@ public:
                           std::vector<float>& rgba);
 
 private:
+    /// @brief loadFromFile() and loadFromMemory(), but they may throw.
+    bool readFile(const std::string& filePath, bool linear);
+    bool readMemory(const unsigned char* compressedData, size_t dataSize, bool linear);
     bool loadFromExr(const std::string& filePath);
 
     /// @brief Deletes any existing GPU texture before re-creation.

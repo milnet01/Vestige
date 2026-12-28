@@ -128,6 +128,7 @@ add_executable(vestige_tests
     test_machine_load.cpp
     test_run_inputs.cpp
     test_obj_loader.cpp
+    test_load_guard.cpp
     test_skeleton.cpp
     test_animation_sampler.cpp
     test_skeleton_animator.cpp
