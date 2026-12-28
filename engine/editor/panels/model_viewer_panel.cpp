@@ -4,6 +4,7 @@
 /// @file model_viewer_panel.cpp
 /// @brief Model viewer panel implementation.
 #include "editor/panels/model_viewer_panel.h"
+#include "editor/dialog_layout.h"
 #include "core/logger.h"
 #include "renderer/debug_draw.h"
 #include "renderer/material.h"
@@ -11,6 +12,7 @@
 
 #include <imgui.h>
 
+#include <cstdio>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -252,7 +254,7 @@ void ModelViewerPanel::draw(Scene* /*scene*/, ResourceManager* /*resources*/, fl
         return;
     }
 
-    if (!ImGui::Begin("Model Viewer", &m_open))
+    if (!beginPanel("Model Viewer", &m_open))
     {
         // Collapsed or on a hidden tab: no render, and the animation does
         // not advance, so it resumes where it was when shown again.
@@ -293,39 +295,41 @@ void ModelViewerPanel::drawModelInfo()
     }
 
     ImGui::Text("%s", filename.c_str());
-    ImGui::SameLine();
 
     glm::vec3 extent = m_modelBounds.max - m_modelBounds.min;
-    ImGui::TextDisabled("| Tris: %d | Mats: %d | Bounds: %.1f x %.1f x %.1f",
-                         m_totalTriangles,
-                         static_cast<int>(m_model->getMaterialCount()),
-                         static_cast<double>(extent.x),
-                         static_cast<double>(extent.y),
-                         static_cast<double>(extent.z));
+    char facts[128];
+    std::snprintf(facts, sizeof(facts), "| Tris: %d | Mats: %d | Bounds: %.1f x %.1f x %.1f",
+                  m_totalTriangles,
+                  static_cast<int>(m_model->getMaterialCount()),
+                  static_cast<double>(extent.x),
+                  static_cast<double>(extent.y),
+                  static_cast<double>(extent.z));
+    textBesideIfFits(facts, true);
 
     if (m_animator)
     {
-        ImGui::SameLine();
-        ImGui::TextDisabled("| Clips: %d | Joints: %d",
-                             m_animator->getClipCount(),
-                             m_model->m_skeleton ? m_model->m_skeleton->getJointCount() : 0);
+        std::snprintf(facts, sizeof(facts), "| Clips: %d | Joints: %d",
+                      m_animator->getClipCount(),
+                      m_model->m_skeleton ? m_model->m_skeleton->getJointCount() : 0);
+        textBesideIfFits(facts, true);
     }
 
     // Toolbar
     ImGui::Checkbox("Bounds", &m_showBounds);
-    ImGui::SameLine();
     if (m_animator)
     {
+        sameLineIfFits(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x
+                       + ImGui::CalcTextSize("Skeleton").x);
         ImGui::Checkbox("Skeleton", &m_showSkeleton);
-        ImGui::SameLine();
     }
+    sameLineIfFits(fittedButtonWidth("Reset View"));
     if (ImGui::SmallButton("Reset View"))
     {
         autoFitCamera();
     }
 
     // Drag-drop source for placing model into scene
-    ImGui::SameLine();
+    sameLineIfFits(fittedButtonWidth("Drag to Place"));
     ImGui::Button("Drag to Place");
     if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
     {
@@ -673,7 +677,7 @@ void ModelViewerPanel::drawAnimationControls(float /*deltaTime*/)
     int clipCount = m_animator->getClipCount();
     if (clipCount > 0)
     {
-        ImGui::SetNextItemWidth(200.0f);
+        ImGui::SetNextItemWidth(scaledPx(200.0f));
         if (ImGui::BeginCombo("##clip", m_selectedClip >= 0 ?
                                m_animator->getClip(m_selectedClip)->getName().c_str() :
                                "Select clip..."))
@@ -730,7 +734,7 @@ void ModelViewerPanel::drawAnimationControls(float /*deltaTime*/)
     // Speed slider
     ImGui::Text("Speed:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(100.0f);
+    ImGui::SetNextItemWidth(scaledPx(100.0f));
     float speed = m_playbackSpeed;
     if (ImGui::SliderFloat("##speed", &speed, 0.0f, 5.0f, "%.1fx"))
     {

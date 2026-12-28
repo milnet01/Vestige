@@ -186,7 +186,7 @@ void PathTool::drawConfigPanel()
         return;
     }
 
-    ImGui::SetNextWindowSize(ImVec2(300, 260), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(dialogSize(300.0f, 260.0f), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Path Tool", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::Text("Path Configuration");

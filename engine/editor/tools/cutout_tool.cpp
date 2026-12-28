@@ -203,7 +203,7 @@ void CutoutTool::drawConfigDialog(Scene& scene, ResourceManager& /*resources*/,
         return;
     }
 
-    ImGui::SetNextWindowSize(ImVec2(320, 280), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(dialogSize(320.0f, 280.0f), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Cutout Tool", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::Text("Wall: %s", entity->getName().c_str());

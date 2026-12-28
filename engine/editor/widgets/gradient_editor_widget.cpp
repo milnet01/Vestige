@@ -4,6 +4,7 @@
 /// @file gradient_editor_widget.cpp
 /// @brief ImGui gradient editor widget implementation.
 #include "editor/widgets/gradient_editor_widget.h"
+#include "editor/dialog_layout.h"
 #include "editor/widgets/color_gradient.h"
 
 #include <imgui.h>
@@ -13,7 +14,7 @@
 namespace Vestige
 {
 
-/// @brief Size of stop marker triangles in pixels.
+/// @brief Size of stop marker triangles in pixels, at normal text.
 static constexpr float MARKER_SIZE = 8.0f;
 
 /// @brief One channel to a byte; clamps to [0, 1], NaN gives 0.
@@ -36,10 +37,13 @@ bool drawGradientEditor(const char* label, ColorGradient& gradient, float width,
     ImGui::PushID(label);
 
     float barWidth = width > 0.0f ? width : ImGui::GetContentRegionAvail().x;
-    float totalHeight = height + MARKER_SIZE * 2.0f + 4.0f;  // bar + markers + padding
+    height = scaledPx(height);
+    const float markerSize = scaledPx(MARKER_SIZE);
+    const float gap = scaledPx(2.0f);  // between the bar and the markers
+    float totalHeight = height + (markerSize + gap) * 2.0f;  // bar + markers + padding
 
     ImVec2 barPos = ImGui::GetCursorScreenPos();
-    barPos.y += MARKER_SIZE + 2.0f;  // Offset for top markers
+    barPos.y += markerSize + gap;  // Offset for top markers
 
     // Reserve space
     ImGui::InvisibleButton("##GradientBar",
@@ -52,7 +56,7 @@ bool drawGradientEditor(const char* label, ColorGradient& gradient, float width,
     // Draw checkerboard background (for alpha visibility)
     ImU32 checkA = IM_COL32(100, 100, 100, 255);
     ImU32 checkB = IM_COL32(60, 60, 60, 255);
-    float checkSize = 8.0f;
+    float checkSize = scaledPx(8.0f);
     for (float cx = barPos.x; cx < barPos.x + barWidth; cx += checkSize)
     {
         for (float cy = barPos.y; cy < barPos.y + height; cy += checkSize)
@@ -124,7 +128,7 @@ bool drawGradientEditor(const char* label, ColorGradient& gradient, float width,
 
     // Draw stop markers and handle interaction
     ImVec2 mousePos = ImGui::GetMousePos();
-    float markerY = barPos.y + height + 2.0f;
+    float markerY = barPos.y + height + gap;
 
     for (int i = 0; i < static_cast<int>(gradient.stops.size()); ++i)
     {
@@ -134,8 +138,8 @@ bool drawGradientEditor(const char* label, ColorGradient& gradient, float width,
         // Marker triangle (pointing up at the bar)
         ImVec2 tri[3] = {
             ImVec2(markerX, markerY),
-            ImVec2(markerX - MARKER_SIZE, markerY + MARKER_SIZE * 1.5f),
-            ImVec2(markerX + MARKER_SIZE, markerY + MARKER_SIZE * 1.5f),
+            ImVec2(markerX - markerSize, markerY + markerSize * 1.5f),
+            ImVec2(markerX + markerSize, markerY + markerSize * 1.5f),
         };
 
         // Color fill for the marker
@@ -145,12 +149,12 @@ bool drawGradientEditor(const char* label, ColorGradient& gradient, float width,
         // Border (highlight if selected)
         bool isSelected = (selectedStop == i);
         ImU32 borderCol = isSelected ? IM_COL32(255, 200, 50, 255) : IM_COL32(200, 200, 200, 255);
-        drawList->AddTriangle(tri[0], tri[1], tri[2], borderCol, 2.0f);
+        drawList->AddTriangle(tri[0], tri[1], tri[2], borderCol, scaledPx(2.0f));
 
         // Hit test on the marker area
         float dx = mousePos.x - markerX;
-        float dy = mousePos.y - (markerY + MARKER_SIZE * 0.75f);
-        bool overMarker = (std::abs(dx) < MARKER_SIZE && std::abs(dy) < MARKER_SIZE);
+        float dy = mousePos.y - (markerY + markerSize * 0.75f);
+        bool overMarker = (std::abs(dx) < markerSize && std::abs(dy) < markerSize);
 
         // Click to select
         if (isHovered && overMarker && ImGui::IsMouseClicked(ImGuiMouseButton_Left))

@@ -5,6 +5,7 @@
 /// @brief `UIRuntimePanel` — editor panel for the in-game UI runtime.
 
 #include "editor/panels/ui_runtime_panel.h"
+#include "editor/dialog_layout.h"
 #include "core/accessibility_wire_strings.h"
 
 #include "systems/ui_system.h"
@@ -175,7 +176,7 @@ void UIRuntimePanel::draw(UISystem* uiSystem)
         return;
     }
 
-    if (!ImGui::Begin("UI Runtime", &m_open))
+    if (!beginPanel("UI Runtime", &m_open, ImVec2(440.0f, 520.0f)))
     {
         ImGui::End();
         return;
@@ -251,7 +252,7 @@ void UIRuntimePanel::drawStateTab(UISystem* uiSystem)
     {
         clearScreenLog();
     }
-    ImGui::BeginChild("screen_log_scroll", ImVec2(0, 160), true);
+    ImGui::BeginChild("screen_log_scroll", ImVec2(0, scaledPx(160.0f)), true);
     for (const ScreenLogEntry& entry : m_screenLog)
     {
         ImGui::Text("%s --[%s]-> %s",

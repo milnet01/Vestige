@@ -90,6 +90,9 @@ public:
     /// @brief Opens the panel. Invoked by the Help menu entry.
     void open() { m_open = true; }
 
+    /// @brief The scale "Automatic" stands for on the window's screen.
+    void setScreenUiScale(float scale) { m_screenUiScale = scale; }
+
     /// @brief Renders the panel. Call each editor frame.
     void draw();
 
@@ -148,6 +151,7 @@ private:
     SettingsEditor*         m_editor       = nullptr;
     InputActionMap*         m_inputMap     = nullptr;
     std::filesystem::path   m_settingsPath;
+    float m_screenUiScale = 1.0f;  ///< What "Automatic" stands for.
     bool                    m_open         = false;
     int                     m_activeTab    = 0;
 

@@ -103,4 +103,9 @@ void migrate_v5_to_v6(nlohmann::json& j);
 ///        its row; Custom gets High's row and keeps its own `renderScale`.
 void migrate_v6_to_v7(nlohmann::json& j);
 
+/// @brief v7 → v8 (3D_E-1814): `accessibility.uiScalePreset` gains "auto", no
+///        choice made. Before v8 every file held "1.0x" until the user chose
+///        another scale, so "1.0x" becomes "auto"; a larger scale is kept.
+void migrate_v7_to_v8(nlohmann::json& j);
+
 } // namespace Vestige

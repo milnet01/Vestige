@@ -838,7 +838,8 @@ bool validate(Settings& s)
 
     // --- Accessibility ---
 
-    if (wireStringIndex(kUiScaleWireStrings, s.accessibility.uiScalePreset) < 0)
+    if (s.accessibility.uiScalePreset != UI_SCALE_AUTO
+        && wireStringIndex(kUiScaleWireStrings, s.accessibility.uiScalePreset) < 0)
     {
         Logger::warning("Settings: unknown uiScalePreset '" + s.accessibility.uiScalePreset
                         + "' — falling back to " + accessDefaults.uiScalePreset + ".");

@@ -4,6 +4,7 @@
 /// @file validation_panel.cpp
 /// @brief Validation panel implementation — scene issue detection.
 #include "editor/panels/validation_panel.h"
+#include "editor/dialog_layout.h"
 #include "editor/selection.h"
 #include "scene/scene.h"
 #include "scene/entity.h"
@@ -23,7 +24,7 @@ void ValidationPanel::draw(Scene* scene, Selection& selection)
         return;
     }
 
-    if (!ImGui::Begin("Scene Validation", &m_open))
+    if (!beginPanel("Scene Validation", &m_open, ImVec2(420.0f, 320.0f)))
     {
         ImGui::End();
         return;

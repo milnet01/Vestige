@@ -5,6 +5,7 @@
 /// @brief NavigationPanel implementation.
 
 #include "editor/panels/navigation_panel.h"
+#include "editor/dialog_layout.h"
 #include "systems/navigation_system.h"
 
 #include <imgui.h>
@@ -18,7 +19,7 @@ void NavigationPanel::draw(NavigationSystem* navSystem, Scene* scene)
 {
     if (!m_open) return;
 
-    if (!ImGui::Begin("Navigation", &m_open))
+    if (!beginPanel("Navigation", &m_open, ImVec2(520.0f, 520.0f)))
     {
         ImGui::End();
         return;

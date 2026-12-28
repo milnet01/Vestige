@@ -5,6 +5,7 @@
 /// @brief AudioPanel — editor UI over the Phase 10 audio pipeline.
 #include "editor/panels/audio_panel.h"
 
+#include "editor/dialog_layout.h"
 #include "audio/acoustic_baker.h"
 #include "audio/acoustic_probe_component.h"
 #include "audio/ambient_zone_component.h"
@@ -319,7 +320,7 @@ void AudioPanel::draw(AudioSystem* audioSystem, Scene* scene)
 
     if (!m_open) return;
 
-    if (!ImGui::Begin("Audio", &m_open))
+    if (!beginPanel("Audio", &m_open, ImVec2(440.0f, 520.0f)))
     {
         ImGui::End();
         return;
@@ -862,7 +863,7 @@ void AudioPanel::drawSpectrumViewer(AudioSystem* audioSystem)
     ImGui::TextUnformatted("Solo / view:");
     for (const BusBtn& b : kBuses)
     {
-        ImGui::SameLine();
+        sameLineIfFits(fittedButtonWidth(b.label));
         const bool graphed = isMixMonitorGraphedBus(b.bus);
         const bool soloed  = mx.soloBus == static_cast<int>(b.bus);
         if (!graphed) ImGui::BeginDisabled();
@@ -878,7 +879,8 @@ void AudioPanel::drawSpectrumViewer(AudioSystem* audioSystem)
                 ImGui::SetTooltip("file-decoded — not graphed");
         }
     }
-    ImGui::SameLine();
+    sameLineIfFits(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x
+                   + ImGui::CalcTextSize("Freeze waveform").x);
     ImGui::Checkbox("Freeze waveform", &m_freezeWaveform);
 
     // Displayed bus = the soloed bus when it's graphed, else Music.
@@ -927,7 +929,7 @@ void AudioPanel::drawSpectrumViewer(AudioSystem* audioSystem)
         db[i] = m_specDb[i];
         if (i > 0 && db[i] > db[peak]) peak = i;
     }
-    if (ImPlot::BeginPlot("##ax12_spectrum", ImVec2(-1, 140),
+    if (ImPlot::BeginPlot("##ax12_spectrum", ImVec2(-1, scaledPx(140.0f)),
                           ImPlotFlags_NoLegend | ImPlotFlags_NoMouseText))
     {
         ImPlot::SetupAxes("Hz", "dB", ImPlotAxisFlags_NoGridLines, 0);
@@ -982,7 +984,7 @@ void AudioPanel::drawSpectrumViewer(AudioSystem* audioSystem)
             }
         }
     }
-    if (ImPlot::BeginPlot("##ax12_wave", ImVec2(-1, 90), ImPlotFlags_CanvasOnly))
+    if (ImPlot::BeginPlot("##ax12_wave", ImVec2(-1, scaledPx(90.0f)), ImPlotFlags_CanvasOnly))
     {
         ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations,
                           ImPlotAxisFlags_NoDecorations);

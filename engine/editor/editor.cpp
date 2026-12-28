@@ -4,6 +4,9 @@
 /// @file editor.cpp
 /// @brief Editor implementation — ImGui lifecycle, docking workspace, editor camera, theme.
 #include "editor/editor.h"
+#include "editor/dialog_layout.h"
+#include "core/accessibility_wire_strings.h"
+#include "core/settings_editor.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/commands/entity_property_command.h"
 #include "editor/load_notice.h"
@@ -91,6 +94,7 @@ bool Editor::initialize(GLFWwindow* window, const std::string& assetPath)
 
     // Apply dark theme with accessibility adjustments
     setupTheme();
+    m_uiScale.captureStyle();
 
     // Initialize GLFW backend (true = install callbacks, chains with existing ones)
     ImGui_ImplGlfw_InitForOpenGL(window, true);
@@ -215,6 +219,7 @@ void Editor::wireSettingsEditorPanel(SettingsEditor* editor,
                                       InputActionMap* inputMap,
                                       std::filesystem::path settingsPath)
 {
+    m_settings = editor;
     m_settingsEditorPanel.initialize(editor, inputMap, std::move(settingsPath));
 }
 
@@ -225,10 +230,24 @@ void Editor::prepareFrame()
         return;
     }
 
+    updateUiScale();
+
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     ImGuizmo::BeginFrame();
+}
+
+void Editor::updateUiScale()
+{
+    // Read every frame, so that a changed setting shows at once and the text
+    // follows the window to a screen with another scale. ImGui's helper gives 1
+    // on Wayland and macOS, where the system itself enlarges the picture.
+    const float screenScale = ImGui_ImplGlfw_GetContentScaleForWindow(m_window);
+    m_settingsEditorPanel.setScreenUiScale(editorUiScale(UI_SCALE_AUTO, screenScale));
+    m_uiScale.apply(editorUiScale(
+        m_settings ? m_settings->pending().accessibility.uiScalePreset : UI_SCALE_AUTO,
+        screenScale));
 }
 
 void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
@@ -261,9 +280,14 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
             ImGuiID right = 0;
             ImGuiID bottom = 0;
 
-            ImGui::DockBuilderSplitNode(main, ImGuiDir_Left, 0.18f, &left, &main);
-            ImGui::DockBuilderSplitNode(main, ImGuiDir_Right, 0.28f, &right, &main);
-            ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, 0.25f, &bottom, &main);
+            // Larger text gets wider panels, up to where little scene is left.
+            const float scale = dialogScale();
+            ImGui::DockBuilderSplitNode(main, ImGuiDir_Left, std::min(0.18f * scale, 0.26f),
+                                        &left, &main);
+            ImGui::DockBuilderSplitNode(main, ImGuiDir_Right, std::min(0.28f * scale, 0.5f),
+                                        &right, &main);
+            ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, std::min(0.25f * scale, 0.45f),
+                                        &bottom, &main);
 
             ImGui::DockBuilderDockWindow("Hierarchy", left);
             ImGui::DockBuilderDockWindow("Inspector", right);
@@ -596,11 +620,11 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 }
                 ImGui::Separator();
                 ImGui::Text("Snap Settings");
-                ImGui::SetNextItemWidth(100.0f);
+                ImGui::SetNextItemWidth(scaledPx(100.0f));
                 ImGui::DragFloat("Translation", &m_snapTranslation, 0.05f, 0.1f, 10.0f, "%.2f");
-                ImGui::SetNextItemWidth(100.0f);
+                ImGui::SetNextItemWidth(scaledPx(100.0f));
                 ImGui::DragFloat("Rotation", &m_snapRotation, 1.0f, 1.0f, 90.0f, "%.0f deg");
-                ImGui::SetNextItemWidth(100.0f);
+                ImGui::SetNextItemWidth(scaledPx(100.0f));
                 ImGui::DragFloat("Scale##snap", &m_snapScale, 0.01f, 0.01f, 1.0f, "%.2f");
                 ImGui::Separator();
                 if (ImGui::MenuItem("Ruler / Measure", nullptr, m_rulerTool.isActive()))
@@ -1115,7 +1139,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 ImVec2 p1(std::max(m_boxSelectStart.x, m_boxSelectEnd.x),
                           std::max(m_boxSelectStart.y, m_boxSelectEnd.y));
                 dl->AddRectFilled(p0, p1, IM_COL32(60, 120, 220, 40));
-                dl->AddRect(p0, p1, IM_COL32(60, 120, 220, 180), 0.0f, 0, 1.5f);
+                dl->AddRect(p0, p1, IM_COL32(60, 120, 220, 180), 0.0f, 0, scaledPx(1.5f));
             }
 
             m_viewportFocused = ImGui::IsWindowFocused();
@@ -1128,7 +1152,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         {
 
         // --- Hierarchy panel ---
-        ImGui::Begin("Hierarchy");
+        beginPanel("Hierarchy");
         m_hierarchyPanel.draw(scene, m_selection);
         ImGui::End();
 
@@ -1157,8 +1181,8 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         }
 
         // --- Inspector panel ---
-        ImGui::SetNextWindowSizeConstraints(ImVec2(280, 200), ImVec2(FLT_MAX, FLT_MAX));
-        ImGui::Begin("Inspector");
+        ImGui::SetNextWindowSizeConstraints(dialogSize(280.0f, 200.0f), ImVec2(FLT_MAX, FLT_MAX));
+        beginPanel("Inspector");
         m_inspectorPanel.draw(scene, m_selection);
         if (const std::string notice = m_inspectorPanel.takeNotice(); !notice.empty())
         {
@@ -1179,17 +1203,24 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
             static bool showWarn = true;
             static bool showError = true;
 
-            ImGui::Checkbox("Trace", &showTrace); ImGui::SameLine();
-            ImGui::Checkbox("Debug", &showDebug); ImGui::SameLine();
-            ImGui::Checkbox("Info",  &showInfo);  ImGui::SameLine();
-            ImGui::Checkbox("Warn",  &showWarn);  ImGui::SameLine();
-            ImGui::Checkbox("Error", &showError); ImGui::SameLine();
+            ImGui::Checkbox("Trace", &showTrace);
+            const auto nextFilter = [](const char* label, bool* isShown)
+            {
+                sameLineIfFits(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x
+                               + ImGui::CalcTextSize(label).x);
+                ImGui::Checkbox(label, isShown);
+            };
+            nextFilter("Debug", &showDebug);
+            nextFilter("Info", &showInfo);
+            nextFilter("Warn", &showWarn);
+            nextFilter("Error", &showError);
 
+            sameLineIfFits(fittedButtonWidth("Clear"));
             if (ImGui::Button("Clear"))
             {
                 Logger::clearEntries();
             }
-            ImGui::SameLine();
+            sameLineIfFits(fittedButtonWidth("Copy"));
             if (ImGui::Button("Copy"))
             {
                 // Build filtered log text and copy to clipboard
@@ -1296,7 +1327,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         ImGui::End();
 
         // --- History panel ---
-        ImGui::Begin("History");
+        beginPanel("History");
         m_historyPanel.draw(m_commandHistory);
         ImGui::End();
 
@@ -1489,7 +1520,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         // --- Scene statistics panel ---
         if (m_showStatistics && scene)
         {
-            ImGui::Begin("Statistics", &m_showStatistics);
+            beginPanel("Statistics", &m_showStatistics);
 
             // Count entities by traversal
             int entityCount = 0;
@@ -1565,8 +1596,8 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         // --- Controls reference window ---
         if (m_showControlsWindow)
         {
-            ImGui::SetNextWindowSize(ImVec2(520, 600), ImGuiCond_FirstUseEver);
-            if (ImGui::Begin("Controls Reference", &m_showControlsWindow))
+            ImGui::SetNextWindowSize(dialogSize(520.0f, 600.0f), ImGuiCond_FirstUseEver);
+            if (beginPanel("Controls Reference", &m_showControlsWindow))
             {
                 auto shortcutRow = [](const char* key, const char* desc)
                 {
@@ -1582,7 +1613,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 {
                     if (ImGui::BeginTable("##file", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
                     {
-                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, 160.0f);
+                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, scaledPx(160.0f));
                         ImGui::TableSetupColumn("Action");
                         ImGui::TableHeadersRow();
                         shortcutRow("Ctrl+N", "New scene");
@@ -1600,7 +1631,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 {
                     if (ImGui::BeginTable("##edit", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
                     {
-                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, 160.0f);
+                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, scaledPx(160.0f));
                         ImGui::TableSetupColumn("Action");
                         ImGui::TableHeadersRow();
                         shortcutRow("Ctrl+Z", "Undo");
@@ -1621,7 +1652,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 {
                     if (ImGui::BeginTable("##tools", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
                     {
-                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, 160.0f);
+                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, scaledPx(160.0f));
                         ImGui::TableSetupColumn("Action");
                         ImGui::TableHeadersRow();
                         shortcutRow("W", "Translate gizmo");
@@ -1638,7 +1669,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 {
                     if (ImGui::BeginTable("##camera", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
                     {
-                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, 160.0f);
+                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, scaledPx(160.0f));
                         ImGui::TableSetupColumn("Action");
                         ImGui::TableHeadersRow();
                         shortcutRow("Alt + LMB drag", "Orbit around focus point");
@@ -1657,7 +1688,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 {
                     if (ImGui::BeginTable("##render", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
                     {
-                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, 160.0f);
+                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, scaledPx(160.0f));
                         ImGui::TableSetupColumn("Action");
                         ImGui::TableHeadersRow();
                         shortcutRow("F1", "Toggle wireframe");
@@ -1685,7 +1716,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
                 {
                     if (ImGui::BeginTable("##play", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
                     {
-                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, 160.0f);
+                        ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, scaledPx(160.0f));
                         ImGui::TableSetupColumn("Action");
                         ImGui::TableHeadersRow();
                         shortcutRow("Escape", "Return to Edit mode");
@@ -1715,10 +1746,10 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
     {
         float alpha = std::min(m_notifyTimer, 1.0f);
         ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f,
-                                        40.0f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+                                        scaledPx(40.0f)), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
         ImGui::SetNextWindowBgAlpha(0.7f * alpha);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f, 8.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, scaledPx(8.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(scaledPx(16.0f), scaledPx(8.0f)));
         if (ImGui::Begin("##Notification", nullptr,
                           ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize
                           | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
@@ -1735,8 +1766,8 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
     // Draw ruler measurement overlay
     if (m_rulerTool.hasMeasurement())
     {
-        ImGui::SetNextWindowPos(ImVec2(m_viewportMin.x + 10.0f,
-                                        m_viewportMax.y - 40.0f));
+        ImGui::SetNextWindowPos(ImVec2(m_viewportMin.x + scaledPx(10.0f),
+                                        m_viewportMax.y - scaledPx(40.0f)));
         ImGui::SetNextWindowBgAlpha(0.7f);
         if (ImGui::Begin("##RulerOverlay", nullptr,
                           ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize
@@ -1751,8 +1782,8 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
     }
     else if (m_rulerTool.isActive())
     {
-        ImGui::SetNextWindowPos(ImVec2(m_viewportMin.x + 10.0f,
-                                        m_viewportMax.y - 40.0f));
+        ImGui::SetNextWindowPos(ImVec2(m_viewportMin.x + scaledPx(10.0f),
+                                        m_viewportMax.y - scaledPx(40.0f)));
         ImGui::SetNextWindowBgAlpha(0.7f);
         if (ImGui::Begin("##RulerOverlay", nullptr,
                           ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize
@@ -2279,17 +2310,23 @@ void Editor::drawGizmoOverlay()
     char overlayText[128];
     std::snprintf(overlayText, sizeof(overlayText),
         "%s | %s (L) | Ctrl=Snap", opName, modeName);
+    if (ImGui::CalcTextSize(overlayText).x > m_viewportMax.x - m_viewportMin.x - scaledPx(20.0f))
+    {
+        std::snprintf(overlayText, sizeof(overlayText),
+            "%s\n%s (L)\nCtrl=Snap", opName, modeName);
+    }
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    ImVec2 textPos(m_viewportMin.x + 10.0f, m_viewportMin.y + 8.0f);
+    ImVec2 textPos(m_viewportMin.x + scaledPx(10.0f), m_viewportMin.y + scaledPx(8.0f));
     ImVec2 textSize = ImGui::CalcTextSize(overlayText);
 
     // Semi-transparent background pill
+    const ImVec2 margin(scaledPx(6.0f), scaledPx(4.0f));
     drawList->AddRectFilled(
-        ImVec2(textPos.x - 6.0f, textPos.y - 4.0f),
-        ImVec2(textPos.x + textSize.x + 6.0f, textPos.y + textSize.y + 4.0f),
+        ImVec2(textPos.x - margin.x, textPos.y - margin.y),
+        ImVec2(textPos.x + textSize.x + margin.x, textPos.y + textSize.y + margin.y),
         IM_COL32(25, 25, 30, 192),
-        4.0f
+        scaledPx(4.0f)
     );
 
     // Warm yellow text for visibility

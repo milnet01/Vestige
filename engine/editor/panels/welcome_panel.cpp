@@ -43,7 +43,7 @@ void WelcomePanel::draw()
     }
 
     ImGui::SetNextWindowSize(dialogSize(600.0f, 500.0f), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Welcome to Vestige", &m_open))
+    if (!beginPanel("Welcome to Vestige", &m_open))
     {
         ImGui::End();
         return;
@@ -105,7 +105,7 @@ void WelcomePanel::drawShortcutsSection()
     if (ImGui::CollapsingHeader("Keyboard Shortcuts", ImGuiTreeNodeFlags_DefaultOpen))
     {
         ImGui::Columns(2, "shortcuts", false);
-        ImGui::SetColumnWidth(0, 200.0f);
+        ImGui::SetColumnWidth(0, scaledPx(200.0f));
 
         ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "Navigation");
         ImGui::Text("Alt + Drag");      ImGui::NextColumn(); ImGui::Text("Orbit camera"); ImGui::NextColumn();

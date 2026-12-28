@@ -22,7 +22,11 @@
 namespace Vestige
 {
 
-/// @brief UI scale presets, in `UIScalePreset` order. Default "1.0x".
+/// @brief The UI scale setting while the user has chosen none, the default. The
+///        editor then takes the screen's own scale and the game's menus 1.0x.
+inline constexpr const char* UI_SCALE_AUTO = "auto";
+
+/// @brief The UI scales a user can choose, in `UIScalePreset` order.
 inline constexpr std::array<const char*, 4> kUiScaleWireStrings = {
     "1.0x", "1.25x", "1.5x", "2.0x",
 };

@@ -30,6 +30,10 @@ enum class SaveReasonFlags : uint32_t;  // forward-declared to avoid pulling
 namespace Vestige
 {
 
+/// @brief A saved layout with its node places and view multiplied by
+///        @a factor. Text that is not a layout comes back as it is.
+std::string scaleNodeLayout(const std::string& layoutJson, float factor);
+
 /// @brief Owns and renders one node-editor canvas.
 ///
 /// Usage pattern from a panel:
@@ -66,6 +70,8 @@ public:
     /// @brief Open the canvas for rendering. Always pair with endCanvas().
     /// @param idName ImGui ID for this canvas — must be stable across frames.
     /// @return True if rendering should proceed (always true after init).
+    /// At a new editor text scale the canvas is made anew first: its nodes keep
+    /// their places relative to each other as their text grows.
     bool beginCanvas(const char* idName);
 
     /// @brief Close the canvas. Must be called if beginCanvas() returned true.
@@ -86,7 +92,8 @@ public:
     /// @brief Draw a connection between two pins.
     void link(uintptr_t linkId, uintptr_t fromPin, uintptr_t toPin);
 
-    /// @brief Set a node's canvas position unconditionally.
+    /// @brief Set a node's canvas position unconditionally, in pixels at text
+    ///        scale 1.
     ///
     /// Used by callers that load a graph with explicit layout (e.g.
     /// gameplay templates store per-node posX/posY) — applied once after
@@ -115,6 +122,9 @@ public:
     bool hasPersistedPosition(uintptr_t nodeId) const;
 
 private:
+    /// @brief Makes the ed::EditorContext for the current text scale.
+    void createCanvas();
+
     // AUDIT.md §H16 / FIXPLAN H1: the SaveSettings / LoadSettings callbacks
     // that override the library's default file-based persistence live in
     // the .cpp so we don't need to leak the imgui_node_editor.h types
@@ -124,7 +134,9 @@ private:
 
     ax::NodeEditor::EditorContext* m_context = nullptr;
     std::string m_settingsFile;
-    std::string m_loadCache;  ///< The settings file as the size call read it.
+    std::string m_layout;     ///< The saved layout, at text scale 1.
+    std::string m_loadCache;  ///< The layout at m_scale, as the size call left it.
+    float m_scale = 1.0f;     ///< The text scale the canvas was made for.
     bool m_isShuttingDown = false;  ///< Set for the duration of shutdown().
 
     /// @brief Node ids that currently have a persisted location in the

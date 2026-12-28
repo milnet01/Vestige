@@ -4,6 +4,7 @@
 /// @file hierarchy_panel.cpp
 /// @brief Scene hierarchy panel implementation.
 #include "editor/panels/hierarchy_panel.h"
+#include "editor/dialog_layout.h"
 #include "editor/command_history.h"
 #include "editor/commands/create_entity_command.h"
 #include "editor/commands/delete_entity_command.h"
@@ -23,6 +24,7 @@
 #include <string>
 
 #include <algorithm>
+#include <utility>
 #include <cctype>
 #include <cstring>
 
@@ -36,6 +38,8 @@ void HierarchyPanel::setCommandHistory(CommandHistory* history)
 
 void HierarchyPanel::draw(Scene* scene, Selection& selection)
 {
+    m_buttonsMinX = std::exchange(m_widestNameEnd, 0.0f);
+
     if (!scene)
     {
         ImGui::TextDisabled("No active scene");
@@ -196,7 +200,7 @@ void HierarchyPanel::draw(Scene* scene, Selection& selection)
     if (ImGui::BeginPopup("RenameEntity"))
     {
         ImGui::Text("Rename:");
-        ImGui::SetNextItemWidth(200.0f);
+        ImGui::SetNextItemWidth(scaledPx(200.0f));
         bool confirmed = ImGui::InputText("##RenameInput", m_renameBuffer, sizeof(m_renameBuffer),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
 
@@ -255,7 +259,7 @@ void HierarchyPanel::draw(Scene* scene, Selection& selection)
     if (ImGui::BeginPopup("SavePrefab"))
     {
         ImGui::Text("Prefab Name:");
-        ImGui::SetNextItemWidth(200.0f);
+        ImGui::SetNextItemWidth(scaledPx(200.0f));
         bool confirmed = ImGui::InputText("##PrefabNameInput",
             m_prefabNameBuffer, sizeof(m_prefabNameBuffer),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
@@ -506,6 +510,11 @@ void HierarchyPanel::drawEntityNode(Entity& entity, Scene& scene, Selection& sel
     const char* stateTag = entityStateTag(isActive, isEntityVisible, isLight,
                                           isEmissive, hasMesh);
 
+    const float nameEnd = ImGui::GetCursorPosX() + ImGui::GetTreeNodeToLabelSpacing()
+                          + ImGui::CalcTextSize(stateTag).x
+                          + ImGui::CalcTextSize(entity.getName().c_str()).x;
+    m_widestNameEnd = std::max(m_widestNameEnd, nameEnd);
+
     ImGui::PushStyleColor(ImGuiCol_Text, textColor);
     ImGui::SetNextItemAllowOverlap();
     bool isOpen = ImGui::TreeNodeEx(
@@ -568,6 +577,11 @@ void HierarchyPanel::drawEntityNode(Entity& entity, Scene& scene, Selection& sel
         float spacing = style.ItemInnerSpacing.x;
         float rightEdge = ImGui::GetWindowContentRegionMax().x;
         float buttonsX = rightEdge - (buttonWidth * 2 + spacing);
+        if (isTextEnlarged())
+        {
+            // Never over a name: past the widest one, where the panel scrolls to.
+            buttonsX = std::max(buttonsX + ImGui::GetScrollX(), m_buttonsMinX + spacing);
+        }
 
         ImGui::SameLine(buttonsX);
         ImGui::PushID(static_cast<int>(id));

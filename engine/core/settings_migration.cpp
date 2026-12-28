@@ -5,6 +5,7 @@
 /// @brief Schema migration chain for Phase 10 settings.
 #include "core/settings_migration.h"
 
+#include "core/accessibility_wire_strings.h"
 #include "core/logger.h"
 #include "core/settings.h"
 
@@ -45,6 +46,7 @@ bool migrate(nlohmann::json& j)
             case 4: migrate_v4_to_v5(j); break;
             case 5: migrate_v5_to_v6(j); break;
             case 6: migrate_v6_to_v7(j); break;
+            case 7: migrate_v7_to_v8(j); break;
             default:
                 Logger::warning(
                     "Settings migration: no migration function registered for "
@@ -199,6 +201,19 @@ void migrate_v6_to_v7(nlohmann::json& j)
         j["display"]["graphics"] = graphics;
     }
     j["schemaVersion"] = 7;
+}
+
+void migrate_v7_to_v8(nlohmann::json& j)
+{
+    if (j.contains("accessibility") && j["accessibility"].is_object())
+    {
+        nlohmann::json& access = j["accessibility"];
+        if (!access.contains("uiScalePreset") || access["uiScalePreset"] == "1.0x")
+        {
+            access["uiScalePreset"] = UI_SCALE_AUTO;
+        }
+    }
+    j["schemaVersion"] = 8;
 }
 
 } // namespace Vestige

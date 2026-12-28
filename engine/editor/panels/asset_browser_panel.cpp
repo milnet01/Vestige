@@ -4,6 +4,7 @@
 /// @file asset_browser_panel.cpp
 /// @brief Asset browser panel implementation.
 #include "editor/panels/asset_browser_panel.h"
+#include "editor/dialog_layout.h"
 #include "resource/resource_manager.h"
 #include "core/logger.h"
 
@@ -313,7 +314,9 @@ void AssetBrowserPanel::draw()
     ImGui::Separator();
 
     // Two-column layout: folder tree on left, grid on right
-    float treeWidth = 150.0f;
+    // Enlarged, the tree leaves most of a narrow panel to the files.
+    const float treeWidth = std::min(scaledPx(150.0f),
+                                     std::max(150.0f, ImGui::GetContentRegionAvail().x * 0.35f));
 
     ImGui::BeginChild("##FolderTree", ImVec2(treeWidth, 0), true);
     drawFolderTree(m_rootPath, "assets");
@@ -328,7 +331,7 @@ void AssetBrowserPanel::draw()
 
 void AssetBrowserPanel::drawSearchBar()
 {
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 100.0f);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - scaledPx(100.0f));
     if (ImGui::InputTextWithHint("##Search", "Search assets...",
                                   m_searchBuffer, sizeof(m_searchBuffer)))
     {
@@ -337,7 +340,7 @@ void AssetBrowserPanel::drawSearchBar()
     ImGui::SameLine();
 
     // Thumbnail size slider
-    ImGui::SetNextItemWidth(80.0f);
+    ImGui::SetNextItemWidth(scaledPx(80.0f));
     ImGui::SliderFloat("##Size", &m_thumbnailSize, 32.0f, 128.0f, "%.0f");
     if (ImGui::IsItemHovered())
     {
@@ -480,13 +483,14 @@ void AssetBrowserPanel::rebuildFilter()
 void AssetBrowserPanel::drawGrid()
 {
     float panelWidth = ImGui::GetContentRegionAvail().x;
-    float cellSize = m_thumbnailSize + 16.0f;
+    const float thumbnailSize = scaledPx(m_thumbnailSize);
+    float cellSize = thumbnailSize + scaledPx(16.0f);
     int columns = std::max(1, static_cast<int>(panelWidth / cellSize));
 
     // Back button if not at root
     if (m_currentPath != m_rootPath)
     {
-        if (ImGui::Button("<- Back", ImVec2(cellSize, 24.0f)))
+        if (ImGui::Button("<- Back", ImVec2(fittedButtonWidth("<- Back", cellSize), 0.0f)))
         {
             namespace fs = std::filesystem;
             m_currentPath = fs::path(m_currentPath).parent_path().string();
@@ -512,7 +516,7 @@ void AssetBrowserPanel::drawGrid()
         ImGui::BeginGroup();
 
         // Draw thumbnail or type label
-        ImVec2 thumbSize(m_thumbnailSize, m_thumbnailSize);
+        ImVec2 thumbSize(thumbnailSize, thumbnailSize);
 
         if (entry.isDirectory)
         {
@@ -582,7 +586,7 @@ void AssetBrowserPanel::drawGrid()
         }
 
         // Filename label (truncated to thumbnail width)
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + m_thumbnailSize);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + thumbnailSize);
         ImGui::TextWrapped("%s", entry.name.c_str());
         ImGui::PopTextWrapPos();
 

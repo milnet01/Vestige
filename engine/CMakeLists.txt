@@ -152,7 +152,9 @@ set(ENGINE_SOURCES
     core/settings_migration.cpp
     core/settings_apply.cpp
     editor/editor.cpp
+    editor/dialog_layout.cpp
     editor/editor_viewport_tools.cpp
+    editor/ui_scale.cpp
     editor/editor_camera.cpp
     editor/entity_actions.cpp
     editor/gizmo_drag.cpp

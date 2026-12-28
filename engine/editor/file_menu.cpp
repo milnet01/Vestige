@@ -250,6 +250,7 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
     // The browser tells of its closing a frame late, when Unsaved Changes may
     // already be up for a window close and need the pending action.
     const bool isAskingUnsaved = ImGui::IsPopupOpen("Unsaved Changes");
+    fitFileBrowser(m_openBrowser);
     m_openBrowser.Display();
     if (m_openBrowser.HasSelected())
     {
@@ -262,6 +263,7 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
 
     // --- File browser: Save As ---
     bool saveBrowserWasOpen = m_saveBrowser.IsOpened();
+    fitFileBrowser(m_saveBrowser);
     m_saveBrowser.Display();
     if (m_saveBrowser.HasSelected())
     {
@@ -279,7 +281,7 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 
-    ImGui::SetNextWindowSizeConstraints(ImVec2(420, 0), ImVec2(FLT_MAX, FLT_MAX));
+    ImGui::SetNextWindowSizeConstraints(dialogSize(420.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
 
     if (ImGui::BeginPopupModal("Unsaved Changes", nullptr,
                                 ImGuiWindowFlags_AlwaysAutoResize
@@ -1644,10 +1646,11 @@ void FileMenu::drawLoadProblemModal()
 
     const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(420, 0), ImVec2(640, FLT_MAX));
+    ImGui::SetNextWindowSizeConstraints(dialogSize(420.0f, 0.0f),
+                                        ImVec2(dialogSize(640.0f, 0.0f).x, FLT_MAX));
     if (ImGui::BeginPopupModal("Scene Problem", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
-        ImGui::PushTextWrapPos(600.0f);
+        ImGui::PushTextWrapPos(dialogSize(600.0f, 0.0f).x);
         ImGui::TextUnformatted(m_loadProblem.c_str());
         ImGui::PopTextWrapPos();
         ImGui::Spacing();

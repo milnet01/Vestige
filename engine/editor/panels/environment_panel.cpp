@@ -4,6 +4,7 @@
 /// @file environment_panel.cpp
 /// @brief EnvironmentPanel implementation — brush tool ImGui controls.
 #include "editor/panels/environment_panel.h"
+#include "editor/dialog_layout.h"
 #include "editor/command_history.h"
 #include "editor/commands/clear_foliage_command.h"
 #include "editor/commands/component_property_command.h"
@@ -103,7 +104,7 @@ void EnvironmentPanel::draw(BrushTool& brushTool, FoliageManager& manager,
 
     if (!m_open) return;
 
-    if (!ImGui::Begin("Environment", &m_open))
+    if (!beginPanel("Environment", &m_open))
     {
         ImGui::End();
         return;

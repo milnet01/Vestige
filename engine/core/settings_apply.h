@@ -244,7 +244,8 @@ private:
 /// @brief Pushes the UI accessibility fields of a `Settings` onto
 ///        a sink. Translates the wire-format scale-preset string
 ///        (`kUiScaleWireStrings`, core/accessibility_wire_strings.h)
-///        to the `UIScalePreset` enum. Unknown strings fall back to 1.0×.
+///        to the `UIScalePreset` enum. "auto", no choice made, and unknown
+///        strings give 1.0×.
 ///
 /// @note Subtitle size, colour-vision filter, post-process
 ///       accessibility, and photosensitive safety fields are wired

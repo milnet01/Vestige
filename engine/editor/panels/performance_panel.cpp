@@ -40,7 +40,7 @@ void PerformancePanel::draw(PerformanceProfiler& profiler, const Renderer* rende
 
     if (!m_open) return;
 
-    if (!ImGui::Begin("Performance", &m_open))
+    if (!beginPanel("Performance", &m_open, ImVec2(480.0f, 520.0f)))
     {
         ImGui::End();
         return;
@@ -172,7 +172,7 @@ void PerformancePanel::drawOverviewTab(PerformanceProfiler& profiler,
 
     // PlotLines with ring buffer
     ImGui::PlotLines("##FrameTime", history, PerformanceProfiler::HISTORY_SIZE,
-                     offset, overlay, 0.0f, 33.3f, ImVec2(0, 120));
+                     offset, overlay, 0.0f, 33.3f, ImVec2(0, scaledPx(120.0f)));
 
     // Budget line label
     ImGui::TextDisabled("--- 16.67ms (60 FPS) budget ---");
@@ -193,7 +193,7 @@ void PerformancePanel::drawOverviewTab(PerformanceProfiler& profiler,
     snprintf(fpsOverlay, sizeof(fpsOverlay), "%.0f FPS", static_cast<double>(fps));
 
     ImGui::PlotLines("##FPSHistory", fpsHistory, PerformanceProfiler::HISTORY_SIZE,
-                     offset, fpsOverlay, 0.0f, 120.0f, ImVec2(0, 120));
+                     offset, fpsOverlay, 0.0f, 120.0f, ImVec2(0, scaledPx(120.0f)));
 
     ImGui::TextDisabled("--- 60 FPS target ---");
 }
@@ -219,7 +219,7 @@ void PerformancePanel::drawGpuTab(PerformanceProfiler& profiler)
     // Stacked bar visualization
     float barWidth = ImGui::GetContentRegionAvail().x;
     ImVec2 barPos = ImGui::GetCursorScreenPos();
-    float barHeight = 24.0f;
+    float barHeight = scaledPx(24.0f);
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
 
@@ -260,14 +260,14 @@ void PerformancePanel::drawGpuTab(PerformanceProfiler& profiler)
     drawList->AddRect(barPos, ImVec2(barPos.x + barWidth, barPos.y + barHeight),
                       IM_COL32(200, 200, 200, 150));
 
-    ImGui::Dummy(ImVec2(0, barHeight + 4));
+    ImGui::Dummy(ImVec2(0, barHeight + scaledPx(4.0f)));
 
     // Per-pass table
     if (ImGui::BeginTable("GpuPasses", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg))
     {
         ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Time (ms)", ImGuiTableColumnFlags_WidthFixed, 80);
-        ImGui::TableSetupColumn("%", ImGuiTableColumnFlags_WidthFixed, 50);
+        ImGui::TableSetupColumn("Time (ms)", ImGuiTableColumnFlags_WidthFixed, scaledPx(80.0f));
+        ImGui::TableSetupColumn("%", ImGuiTableColumnFlags_WidthFixed, scaledPx(50.0f));
         ImGui::TableHeadersRow();
 
         for (size_t i = 0; i < results.size(); ++i)
@@ -279,7 +279,7 @@ void PerformancePanel::drawGpuTab(PerformanceProfiler& profiler)
             ImVec4 color = ImGui::ColorConvertU32ToFloat4(colors[i % 8]);
             ImGui::ColorButton(("##c" + std::to_string(i)).c_str(), color,
                                ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop,
-                               ImVec2(12, 12));
+                               ImVec2(scaledPx(12.0f), scaledPx(12.0f)));
             ImGui::SameLine();
             ImGui::Text("%s", results[i].name.c_str());
 
@@ -322,8 +322,8 @@ void PerformancePanel::drawCpuTab(PerformanceProfiler& profiler)
     if (ImGui::BeginTable("CpuScopes", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg))
     {
         ImGui::TableSetupColumn("Scope", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Time (ms)", ImGuiTableColumnFlags_WidthFixed, 80);
-        ImGui::TableSetupColumn("%", ImGuiTableColumnFlags_WidthFixed, 50);
+        ImGui::TableSetupColumn("Time (ms)", ImGuiTableColumnFlags_WidthFixed, scaledPx(80.0f));
+        ImGui::TableSetupColumn("%", ImGuiTableColumnFlags_WidthFixed, scaledPx(50.0f));
         ImGui::TableHeadersRow();
 
         for (const auto& entry : entries)
@@ -334,12 +334,12 @@ void PerformancePanel::drawCpuTab(PerformanceProfiler& profiler)
             // Indent based on depth
             for (int d = 0; d < entry.depth; ++d)
             {
-                ImGui::Indent(12.0f);
+                ImGui::Indent(scaledPx(12.0f));
             }
             ImGui::Text("%s", entry.name);
             for (int d = 0; d < entry.depth; ++d)
             {
-                ImGui::Unindent(12.0f);
+                ImGui::Unindent(scaledPx(12.0f));
             }
 
             ImGui::TableSetColumnIndex(1);
@@ -411,7 +411,7 @@ void PerformancePanel::drawDrawCallsTab(const Renderer* renderer)
     if (ImGui::BeginTable("DrawStats", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg))
     {
         ImGui::TableSetupColumn("Metric", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 100);
+        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, scaledPx(100.0f));
         ImGui::TableHeadersRow();
 
         auto row = [](const char* label, int value)

@@ -21,6 +21,19 @@ inline float dialogScale()
     return std::max(1.0f, ImGui::GetFontSize() / NORMAL_FONT_SIZE);
 }
 
+/// @brief True while the text is larger than normal, so that a panel holds
+///        less of it and may need another layout.
+inline bool isTextEnlarged()
+{
+    return dialogScale() > 1.0f;
+}
+
+/// @brief A length in pixels chosen for normal text, grown with the text.
+inline float scaledPx(float pixels)
+{
+    return pixels * dialogScale();
+}
+
 /// @brief A window size chosen for normal text, grown with the text and kept
 ///        within the screen.
 inline ImVec2 dialogSize(float width, float height)
@@ -31,6 +44,8 @@ inline ImVec2 dialogSize(float width, float height)
 }
 
 /// @brief The width of a button that shows all of @a label.
+/// @param minWidth The least width, the same at every text size: larger text
+///        widens the button itself, and room in a narrow window is scarce.
 inline float fittedButtonWidth(const char* label, float minWidth = 0.0f)
 {
     const float text = ImGui::CalcTextSize(label, nullptr, true).x;
@@ -41,6 +56,23 @@ inline float fittedButtonWidth(const char* label, float minWidth = 0.0f)
 inline bool fittedButton(const char* label, float minWidth = 0.0f)
 {
     return ImGui::Button(label, ImVec2(fittedButtonWidth(label, minWidth), 0.0f));
+}
+
+/// @brief ImGui::Begin() for a panel. With enlarged text, plain text wraps at
+///        the panel's edge, controls leave room for their labels, and what is
+///        still too wide can be scrolled to sideways. At normal text it is
+///        ImGui::Begin(). End it with ImGui::End(), whatever it returns.
+/// @param firstSize The size it opens with the first time, for normal text and
+///        used with enlarged text. A SetNextWindowSize() before the call goes first.
+bool beginPanel(const char* title, bool* isOpen = nullptr, ImVec2 firstSize = ImVec2(440.0f, 360.0f));
+
+/// @brief Gives a file browser its usual size, grown with the text. The browser
+///        keeps a size in pixels, so call this before each Display().
+template <typename FileBrowser>
+void fitFileBrowser(FileBrowser& browser)
+{
+    const ImVec2 size = dialogSize(700.0f, 450.0f);
+    browser.SetWindowSize(static_cast<int>(size.x), static_cast<int>(size.y));
 }
 
 /// @brief Selects the last button drawn when its box opens, and marks it, so
@@ -105,6 +137,34 @@ inline bool sameLineIfFits(float width)
     }
     ImGui::SameLine();
     return true;
+}
+
+/// @brief Puts text beside the last item when there is room for it, else on
+///        the next line.
+inline void textBesideIfFits(const char* text, bool isDimmed = false)
+{
+    sameLineIfFits(ImGui::CalcTextSize(text).x);
+    if (isDimmed)
+    {
+        ImGui::TextDisabled("%s", text);
+    }
+    else
+    {
+        ImGui::TextUnformatted(text);
+    }
+}
+
+/// @brief Flags for a colour field: where its @a numberCount numbers would be
+///        too narrow to read, it shows only the colour, and a click opens the
+///        picker that has the numbers.
+/// @param widestNumber The longest number the field may show.
+inline ImGuiColorEditFlags colourFieldFlags(int numberCount, const char* widestNumber = "255")
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float numberWidth = ImGui::CalcTextSize(widestNumber).x + style.ItemInnerSpacing.x;
+    const float needed = numberWidth * static_cast<float>(numberCount) + ImGui::GetFrameHeight();
+    return isTextEnlarged() && ImGui::CalcItemWidth() < needed ? ImGuiColorEditFlags_NoInputs
+                                                               : ImGuiColorEditFlags_None;
 }
 
 /// @brief As sameLineIfFits(), against the window's right edge.

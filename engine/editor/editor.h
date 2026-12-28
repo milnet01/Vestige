@@ -28,6 +28,7 @@
 #include "editor/panels/update_dialog.h"
 #include "editor/panels/settings_editor_panel.h"
 #include "editor/panels/welcome_panel.h"
+#include "editor/ui_scale.h"
 #include "editor/panels/texture_viewer_panel.h"
 #include "editor/panels/hdri_viewer_panel.h"
 #include "editor/panels/model_viewer_panel.h"
@@ -427,6 +428,10 @@ private:
     void drawGizmo(Camera* camera, Scene* scene);
     void drawGizmoOverlay();
 
+    /// @brief Draws ImGui at the UI scale setting or, with none chosen, at the
+    ///        scale of the screen the window is on.
+    void updateUiScale();
+
     /// @brief Makes the viewport image accept a model dragged from the Model
     ///        Viewer. Call right after drawing the image.
     void acceptModelDrop(Scene* scene);
@@ -437,6 +442,9 @@ private:
     EventBus* m_eventBus = nullptr;
     bool m_isInitialized = false;
     bool m_showDemoWindow = false;
+    EditorUiScale m_uiScale;
+    const SettingsEditor* m_settings = nullptr;  ///< Set by wireSettingsEditorPanel().
+
     bool m_showControlsWindow = false;
     bool m_showGrid = true;       ///< Ground-plane grid overlay (1m thin, 10m bold).
     bool m_showConsole = true;    ///< Console/log panel visibility.

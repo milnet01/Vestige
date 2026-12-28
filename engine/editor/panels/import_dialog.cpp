@@ -53,6 +53,7 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
                         EditorCamera* editorCamera)
 {
     // Always display the file browser (no-op when closed)
+    fitFileBrowser(m_fileBrowser);
     m_fileBrowser.Display();
 
     if (m_fileBrowser.HasSelected())
@@ -85,7 +86,9 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
         ImGui::TextColored(ImVec4(0.9f, 0.7f, 0.3f, 1.0f), "%s", filename.c_str());
 
         // Full path (dimmed)
+        ImGui::PushTextWrapPos(isTextEnlarged() ? dialogSize(600.0f, 0.0f).x : -1.0f);
         ImGui::TextDisabled("%s", m_selectedPath.string().c_str());
+        ImGui::PopTextWrapPos();
 
         ImGui::Separator();
 

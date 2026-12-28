@@ -4,6 +4,7 @@
 /// @file hdri_viewer_panel.cpp
 /// @brief HDRI viewer panel implementation.
 #include "editor/panels/hdri_viewer_panel.h"
+#include "editor/dialog_layout.h"
 #include "core/logger.h"
 #include "renderer/renderer.h"
 #include "resource/resource_manager.h"
@@ -187,7 +188,7 @@ void HdriViewerPanel::draw(Renderer* renderer)
         return;
     }
 
-    if (!ImGui::Begin("HDRI Viewer", &m_open))
+    if (!beginPanel("HDRI Viewer", &m_open))
     {
         ImGui::End();   // collapsed or on a hidden tab: draw nothing
         return;
@@ -205,9 +206,9 @@ void HdriViewerPanel::draw(Renderer* renderer)
 
     // Two-column layout: equirect left, skybox preview right
     float totalWidth = ImGui::GetContentRegionAvail().x;
-    float skyboxSize = static_cast<float>(m_previewSize);
-    float equirectWidth = totalWidth - skyboxSize - 16.0f;
-    if (equirectWidth < 200.0f)
+    float skyboxSize = scaledPx(static_cast<float>(m_previewSize));
+    float equirectWidth = totalWidth - skyboxSize - scaledPx(16.0f);
+    if (equirectWidth < scaledPx(200.0f))
     {
         equirectWidth = totalWidth;
         skyboxSize = 0.0f;
@@ -223,7 +224,7 @@ void HdriViewerPanel::draw(Renderer* renderer)
     if (skyboxSize > 0.0f)
     {
         ImGui::SameLine();
-        ImGui::BeginChild("##skybox_view", ImVec2(skyboxSize, skyboxSize + 20.0f), false);
+        ImGui::BeginChild("##skybox_view", ImVec2(skyboxSize, skyboxSize + scaledPx(20.0f)), false);
         ImGui::Text("Skybox Preview");
         drawSkyboxPreview();
         ImGui::EndChild();
@@ -241,25 +242,26 @@ void HdriViewerPanel::drawControls(Renderer* renderer)
     // Exposure slider
     ImGui::Text("Exposure:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(200.0f);
+    ImGui::SetNextItemWidth(scaledPx(200.0f));
     float ev = m_exposure;
     if (ImGui::SliderFloat("##exposure", &ev, MIN_EXPOSURE, MAX_EXPOSURE, "%.1f EV"))
     {
         setExposure(ev);
     }
-    ImGui::SameLine();
+    sameLineIfFits(fittedButtonWidth("Reset"));
     if (ImGui::SmallButton("Reset##exp"))
     {
         setExposure(0.0f);
     }
 
-    ImGui::SameLine();
-    ImGui::Spacing();
-    ImGui::SameLine();
-
     // Set as Environment button
     if (renderer)
     {
+        if (sameLineIfFits(ImGui::GetStyle().ItemSpacing.x + fittedButtonWidth("Set as Scene Environment")))
+        {
+            ImGui::Spacing();
+            ImGui::SameLine();
+        }
         if (ImGui::Button("Set as Scene Environment"))
         {
             setAsSceneEnvironment(*renderer);
@@ -274,10 +276,10 @@ void HdriViewerPanel::drawControls(Renderer* renderer)
     if (!m_hdriPath.empty())
     {
         std::string filename = std::filesystem::path(m_hdriPath).filename().string();
-        ImGui::SameLine();
-        ImGui::TextDisabled("| %s (%dx%d)", filename.c_str(),
-                             m_equirectTexture->getWidth(),
-                             m_equirectTexture->getHeight());
+        const std::string facts = "| " + filename + " ("
+                                  + std::to_string(m_equirectTexture->getWidth()) + "x"
+                                  + std::to_string(m_equirectTexture->getHeight()) + ")";
+        textBesideIfFits(facts.c_str(), true);
     }
 
     if (!m_environmentStatus.empty())
@@ -428,7 +430,7 @@ void HdriViewerPanel::drawSkyboxPreview()
 
     // Display the skybox preview
     GLuint texId = m_skyboxFbo->getColorAttachmentId();
-    float size = static_cast<float>(m_previewSize);
+    float size = scaledPx(static_cast<float>(m_previewSize));
     ImGui::Image(static_cast<ImTextureID>(static_cast<uintptr_t>(texId)),
                   ImVec2(size, size));
 

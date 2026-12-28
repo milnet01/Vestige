@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "editor/panels/ui_layout_panel.h"
+#include "editor/dialog_layout.h"
 #include "ui/ui_canvas.h"
 #include "systems/ui_system.h"
 #include "ui/ui_element.h"
@@ -167,7 +168,7 @@ void UILayoutPanel::draw(UICanvas* canvas, UITheme* theme)
 {
     if (!m_open) return;
 
-    if (!ImGui::Begin("UI Layout", &m_open))
+    if (!beginPanel("UI Layout", &m_open, ImVec2(440.0f, 520.0f)))
     {
         ImGui::End();
         return;
@@ -189,7 +190,7 @@ void UILayoutPanel::draw(UICanvas* canvas, UITheme* theme)
         ImGui::Text("Elements: %zu", count);
 
         ImGui::BeginChild("##ui-layout-elements",
-                          ImVec2(0, 180),
+                          ImVec2(0, scaledPx(180.0f)),
                           true,
                           ImGuiWindowFlags_HorizontalScrollbar);
         for (size_t i = 0; i < count; ++i)

@@ -76,7 +76,7 @@ namespace Vestige
 ///  - v5 (AX2 R4) — adds the audio reverb settings.
 ///  - v6 (3D_E-0729) — adds `updates`: whether the editor checks for a new
 ///    release on startup, and a version the user chose to skip.
-inline constexpr int kCurrentSchemaVersion = 7;
+inline constexpr int kCurrentSchemaVersion = 8;
 
 // --------------------------------------------------------------
 // Display section — resolution, vsync, fullscreen, quality.
@@ -372,9 +372,10 @@ struct PhotosensitiveSafetyWire
 
 struct AccessibilitySettings
 {
-    /// UIScalePreset on disk; the allowed strings are kUiScaleWireStrings
-    /// (core/accessibility_wire_strings.h), as for the three below.
-    std::string uiScalePreset   = "1.0x";
+    /// UIScalePreset on disk: UI_SCALE_AUTO, no choice made, or one of
+    /// kUiScaleWireStrings (core/accessibility_wire_strings.h, which has the
+    /// allowed strings of the three below too).
+    std::string uiScalePreset   = "auto";
     bool        highContrast    = false;
     bool        reducedMotion   = false;
     bool        subtitlesEnabled = true;

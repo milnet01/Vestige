@@ -5,6 +5,7 @@
 /// @brief Phase 10 Localization L6 — dev-only "missing keys" overlay.
 #include "editor/panels/localization_debug_panel.h"
 
+#include "editor/dialog_layout.h"
 #include "localization/localization_service.h"
 
 #include <imgui.h>
@@ -23,7 +24,7 @@ void LocalizationDebugPanel::draw(const LocalizationService* service)
         return;
     }
 
-    if (!ImGui::Begin("Localization Keys", &m_open))
+    if (!beginPanel("Localization Keys", &m_open))
     {
         ImGui::End();
         return;

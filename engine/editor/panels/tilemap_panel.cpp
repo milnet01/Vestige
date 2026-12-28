@@ -5,6 +5,7 @@
 /// @brief TilemapPanel implementation.
 #include "editor/panels/tilemap_panel.h"
 
+#include "editor/dialog_layout.h"
 #include "editor/selection.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
@@ -49,7 +50,7 @@ void TilemapPanel::draw(Scene* scene, Selection* selection)
     {
         return;
     }
-    if (!ImGui::Begin("Tilemap", &m_visible))
+    if (!beginPanel("Tilemap", &m_visible))
     {
         ImGui::End();
         return;

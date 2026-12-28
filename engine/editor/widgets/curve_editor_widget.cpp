@@ -4,6 +4,7 @@
 /// @file curve_editor_widget.cpp
 /// @brief ImGui curve editor widget implementation.
 #include "editor/widgets/curve_editor_widget.h"
+#include "editor/dialog_layout.h"
 #include "editor/widgets/animation_curve.h"
 
 #include <imgui.h>
@@ -13,7 +14,7 @@
 namespace Vestige
 {
 
-/// @brief Size of keyframe grab handles in pixels.
+/// @brief Size of keyframe grab handles in pixels, at normal text.
 static constexpr float HANDLE_RADIUS = 5.0f;
 
 /// @brief Converts curve-space (0-1, 0-1) to pixel-space within the widget.
@@ -40,7 +41,7 @@ bool drawCurveEditor(const char* label, AnimationCurve& curve, float width, floa
     ImGui::PushID(label);
 
     // Calculate widget region
-    ImVec2 canvasSize(width > 0.0f ? width : ImGui::GetContentRegionAvail().x, height);
+    ImVec2 canvasSize(width > 0.0f ? width : ImGui::GetContentRegionAvail().x, scaledPx(height));
     ImVec2 canvasPos = ImGui::GetCursorScreenPos();
 
     // Reserve space in the layout
@@ -85,7 +86,7 @@ bool drawCurveEditor(const char* label, AnimationCurve& curve, float width, floa
 
         ImVec2 p0 = curveToPixel(t0, v0, canvasPos, canvasSize);
         ImVec2 p1 = curveToPixel(t1, v1, canvasPos, canvasSize);
-        drawList->AddLine(p0, p1, lineColor, 2.0f);
+        drawList->AddLine(p0, p1, lineColor, scaledPx(2.0f));
     }
 
     // Phase 10.9 Slice 12 Ed9 — drag state moved out of file-static
@@ -102,6 +103,8 @@ bool drawCurveEditor(const char* label, AnimationCurve& curve, float width, floa
 
     // Draw handles and handle interaction
     ImVec2 mousePos = ImGui::GetMousePos();
+    const float handleRadius = scaledPx(HANDLE_RADIUS);
+    const float grabRadius = scaledPx(HANDLE_RADIUS + 3.0f);
     for (int i = 0; i < static_cast<int>(curve.keyframes.size()); ++i)
     {
         auto& kf = curve.keyframes[static_cast<size_t>(i)];
@@ -109,7 +112,7 @@ bool drawCurveEditor(const char* label, AnimationCurve& curve, float width, floa
 
         float dx = mousePos.x - handlePos.x;
         float dy = mousePos.y - handlePos.y;
-        bool overHandle = (dx * dx + dy * dy) <= (HANDLE_RADIUS + 3.0f) * (HANDLE_RADIUS + 3.0f);
+        bool overHandle = (dx * dx + dy * dy) <= grabRadius * grabRadius;
 
         bool isDragging = (dragIndex == i);
 
@@ -168,8 +171,8 @@ bool drawCurveEditor(const char* label, AnimationCurve& curve, float width, floa
 
         // Draw handle
         ImU32 color = isDragging ? handleSelectedColor : handleColor;
-        drawList->AddCircleFilled(handlePos, HANDLE_RADIUS, color);
-        drawList->AddCircle(handlePos, HANDLE_RADIUS, borderColor);
+        drawList->AddCircleFilled(handlePos, handleRadius, color);
+        drawList->AddCircle(handlePos, handleRadius, borderColor);
     }
 
     // Double-click to add new keyframe

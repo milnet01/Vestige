@@ -102,7 +102,7 @@ void RoofTool::drawConfigPanel()
         return;
     }
 
-    ImGui::SetNextWindowSize(ImVec2(300, 240), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(dialogSize(300.0f, 240.0f), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Roof Tool", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::Text("Roof Configuration");

@@ -207,7 +207,7 @@ void UpdateDialog::indentNotesLine(int indent)
     // Indent(0) means "style.IndentSpacing", not "none", so level 0 skips it.
     if (indent > 0)
     {
-        ImGui::Indent(static_cast<float>(indent) * kNotesIndentPx);
+        ImGui::Indent(static_cast<float>(indent) * scaledPx(kNotesIndentPx));
     }
 }
 
@@ -215,7 +215,7 @@ void UpdateDialog::unindentNotesLine(int indent)
 {
     if (indent > 0)
     {
-        ImGui::Unindent(static_cast<float>(indent) * kNotesIndentPx);
+        ImGui::Unindent(static_cast<float>(indent) * scaledPx(kNotesIndentPx));
     }
 }
 
@@ -468,7 +468,7 @@ void UpdateDialog::drawProgress()
     if (ImGui::BeginPopupModal(kProgressTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::TextUnformatted("Downloading and checking the update...");
-        ImGui::ProgressBar(m_progress->load(), ImVec2(380.0f, 0.0f));
+        ImGui::ProgressBar(m_progress->load(), ImVec2(scaledPx(380.0f), 0.0f));
         if (cancelButton("Cancel"))
         {
             m_cancel->store(true);

@@ -5,6 +5,7 @@
 /// @brief SpritePanel implementation.
 #include "editor/panels/sprite_panel.h"
 
+#include "editor/dialog_layout.h"
 #include "editor/command_history.h"
 #include "editor/commands/add_component_command.h"
 #include "editor/selection.h"
@@ -51,7 +52,7 @@ void SpritePanel::draw(Scene* scene, Selection* selection, CommandHistory* histo
         return;
     }
 
-    if (!ImGui::Begin("Sprite Atlas", &m_visible))
+    if (!beginPanel("Sprite Atlas", &m_visible))
     {
         ImGui::End();
         return;
@@ -90,7 +91,7 @@ void SpritePanel::draw(Scene* scene, Selection* selection, CommandHistory* histo
 
     if (ImGui::CollapsingHeader("Frames", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        if (ImGui::BeginChild("##framelist", ImVec2(0, 200), true))
+        if (ImGui::BeginChild("##framelist", ImVec2(0, scaledPx(200.0f)), true))
         {
             // Names cached at load; only the visible rows are submitted.
             ImGuiListClipper clipper;

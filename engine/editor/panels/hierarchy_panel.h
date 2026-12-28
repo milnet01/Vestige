@@ -109,6 +109,9 @@ private:
     char m_prefabNameBuffer[256] = {};
     bool m_wantOpenPrefabSave = false;
     bool m_prefabNameFocusSet = false;
+
+    float m_widestNameEnd = 0.0f;  ///< Where the longest name drawn this frame ends.
+    float m_buttonsMinX = 0.0f;    ///< The same of the last frame; the buttons start after it.
 };
 
 } // namespace Vestige

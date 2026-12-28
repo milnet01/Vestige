@@ -26,7 +26,9 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -218,6 +220,11 @@ void SettingsEditorPanel::draw()
 
     // Right content area.
     ImGui::BeginChild("##settings_content", ImVec2(0.0f, -footer), true);
+    ImGui::PushTextWrapPos(isTextEnlarged() ? 0.0f : -1.0f);
+    // Enlarged, the fields leave room for their labels; 0 is ImGui's own width.
+    ImGui::PushItemWidth(isTextEnlarged() ? std::max(scaledPx(90.0f), ImGui::GetContentRegionAvail().x
+                                                                          - scaledPx(210.0f))
+                                          : 0.0f);
     switch (m_activeTab)
     {
         case 0: drawDisplayTab();       break;
@@ -229,6 +236,8 @@ void SettingsEditorPanel::draw()
         case 6: drawUpdatesTab();       break;
         default: break;
     }
+    ImGui::PopItemWidth();
+    ImGui::PopTextWrapPos();
     ImGui::EndChild();
 
     drawFooter();
@@ -646,15 +655,22 @@ void SettingsEditorPanel::drawAccessibilityTab()
     ImGui::TextDisabled("Accessibility");
     ImGui::Separator();
 
-    // UI scale preset — combo over the wire strings
+    // UI scale: "no choice made", then the wire strings
     // (core/accessibility_wire_strings.h, as are the three combos below).
-    int scaleIdx = std::max(0, wireStringIndex(kUiScaleWireStrings, p.accessibility.uiScalePreset));
-    if (ImGui::Combo("UI scale", &scaleIdx, kUiScaleWireStrings.data(),
-                     static_cast<int>(kUiScaleWireStrings.size())))
+    char automatic[48];
+    std::snprintf(automatic, sizeof(automatic), "Automatic (%.4gx)",
+                  static_cast<double>(m_screenUiScale));
+    std::array<const char*, kUiScaleWireStrings.size() + 1> scales{automatic};
+    std::copy(kUiScaleWireStrings.begin(), kUiScaleWireStrings.end(), scales.begin() + 1);
+    int scaleIdx = wireStringIndex(kUiScaleWireStrings, p.accessibility.uiScalePreset) + 1;
+    if (ImGui::Combo("UI scale", &scaleIdx, scales.data(), static_cast<int>(scales.size())))
     {
-        const std::string s = kUiScaleWireStrings[static_cast<std::size_t>(scaleIdx)];
+        const std::string s = scaleIdx == 0
+            ? UI_SCALE_AUTO : kUiScaleWireStrings[static_cast<std::size_t>(scaleIdx - 1)];
         m_editor->mutate([s](Settings& set) { set.accessibility.uiScalePreset = s; });
     }
+    ImGui::SetItemTooltip("The size of the editor's text and buttons, and of the game's menus.\n"
+                          "Automatic takes the editor's size from the screen; menus stay at 1.0x.");
 
     bool hc = p.accessibility.highContrast;
     if (ImGui::Checkbox("High contrast", &hc))

@@ -75,7 +75,75 @@ std::unordered_set<uintptr_t> parsePersistedNodeIds(const std::string& data)
     return ids;
 }
 
+/// @brief The canvas is drawn in screen pixels, so it grows with the text.
+///        FontScaleMain, not the font size: the Formula Workbench has other text.
+float canvasScale()
+{
+    return ImGui::GetStyle().FontScaleMain;
+}
+
+/// @brief The library's own look, grown by @a scale.
+ed::Style scaledCanvasStyle(float scale)
+{
+    ed::Style style;
+    ImVec4& padding = style.NodePadding;
+    padding = ImVec4(padding.x * scale, padding.y * scale, padding.z * scale, padding.w * scale);
+    for (float* size : {&style.NodeRounding, &style.NodeBorderWidth, &style.HoveredNodeBorderWidth,
+                        &style.SelectedNodeBorderWidth, &style.PinRounding, &style.LinkStrength,
+                        &style.FlowMarkerDistance, &style.FlowSpeed, &style.GroupRounding,
+                        &style.GroupBorderWidth})
+    {
+        *size *= scale;
+    }
+    return style;
+}
+
 } // namespace
+
+std::string scaleNodeLayout(const std::string& layoutJson, float factor)
+{
+    if (factor == 1.0f)
+    {
+        return layoutJson;
+    }
+    nlohmann::json layout = nlohmann::json::parse(layoutJson, nullptr, /*allow_exceptions=*/false);
+    if (!layout.is_object())
+    {
+        return layoutJson;  // the library reports it
+    }
+    const auto scalePoint = [factor](nlohmann::json& holder, const char* key)
+    {
+        if (!holder.is_object() || !holder.contains(key) || !holder[key].is_object())
+        {
+            return;
+        }
+        for (const char* axis : {"x", "y"})
+        {
+            if (holder[key].contains(axis) && holder[key][axis].is_number())
+            {
+                holder[key][axis] = holder[key][axis].get<float>() * factor;
+            }
+        }
+    };
+    if (layout.contains("nodes") && layout["nodes"].is_object())
+    {
+        for (auto& node : layout["nodes"])
+        {
+            scalePoint(node, "location");
+            scalePoint(node, "group_size");
+        }
+    }
+    if (layout.contains("view") && layout["view"].is_object())
+    {
+        scalePoint(layout["view"], "scroll");
+        if (layout["view"].contains("visible_rect"))
+        {
+            scalePoint(layout["view"]["visible_rect"], "min");
+            scalePoint(layout["view"]["visible_rect"], "max");
+        }
+    }
+    return layout.dump();
+}
 
 NodeEditorWidget::~NodeEditorWidget()
 {
@@ -112,6 +180,8 @@ bool nodeEditorWidget_saveSettings(const char* data, size_t size,
         // with ImGui context teardown.
         return true;
     }
+    // Kept at scale 1, so that the file means the same at every scale.
+    self->m_layout = scaleNodeLayout(std::string(data, size), 1.0f / self->m_scale);
     if (self->m_settingsFile.empty())
     {
         return true;  // caller disabled persistence
@@ -119,7 +189,7 @@ bool nodeEditorWidget_saveSettings(const char* data, size_t size,
     // Temp file, fsync, rename: a crash mid-save keeps the old layout
     // instead of leaving a truncated file (3D_E-1272).
     const AtomicWrite::Status status = AtomicWrite::writeFile(
-        self->m_settingsFile, std::string_view(data, size));
+        self->m_settingsFile, self->m_layout);
     if (status != AtomicWrite::Status::Ok
         && status != AtomicWrite::Status::DirFsyncFailed)
     {
@@ -148,7 +218,7 @@ bool nodeEditorWidget_saveSettings(const char* data, size_t size,
 size_t nodeEditorWidget_loadSettings(char* data, void* userPointer)
 {
     auto* self = static_cast<NodeEditorWidget*>(userPointer);
-    if (!self || self->m_settingsFile.empty()) return 0;
+    if (!self) return 0;
 
     // The library calls twice: first with data==nullptr for the size, then
     // with a buffer of that size. The file is read on the first call only and
@@ -160,16 +230,15 @@ size_t nodeEditorWidget_loadSettings(char* data, void* userPointer)
         return self->m_loadCache.size();
     }
 
-    std::ifstream f(self->m_settingsFile, std::ios::binary);
-    if (!f)
+    // A canvas made anew for another scale goes on from the layout it had.
+    if (self->m_layout.empty() && !self->m_settingsFile.empty())
     {
-        self->m_loadCache.clear();
-        return 0;  // no saved settings yet
+        std::ifstream f(self->m_settingsFile, std::ios::binary);
+        std::ostringstream buf;
+        buf << f.rdbuf();
+        self->m_layout = buf.str();  // empty when nothing is saved yet
     }
-
-    std::ostringstream buf;
-    buf << f.rdbuf();
-    self->m_loadCache = buf.str();
+    self->m_loadCache = scaleNodeLayout(self->m_layout, self->m_scale);
     return self->m_loadCache.size();
 }
 
@@ -180,6 +249,7 @@ void NodeEditorWidget::initialize(const std::string& settingsFile)
         return;
     }
     m_settingsFile = settingsFile;
+    m_layout.clear();
 
     // Pre-populate the persisted-ids set from the settings file if it
     // exists. Used by hasPersistedPosition() so callers that seed fresh
@@ -199,6 +269,12 @@ void NodeEditorWidget::initialize(const std::string& settingsFile)
         }
     }
 
+    createCanvas();
+}
+
+void NodeEditorWidget::createCanvas()
+{
+    m_scale = canvasScale();
     ed::Config cfg;
     // Route all persistence through our callbacks so we can suppress
     // the shutdown save (see nodeEditorWidget_saveSettings above).
@@ -207,6 +283,9 @@ void NodeEditorWidget::initialize(const std::string& settingsFile)
     cfg.SaveSettings = &nodeEditorWidget_saveSettings;
     cfg.LoadSettings = &nodeEditorWidget_loadSettings;
     m_context = ed::CreateEditor(&cfg);
+    ed::SetCurrentEditor(m_context);
+    ed::GetStyle() = scaledCanvasStyle(m_scale);
+    ed::SetCurrentEditor(nullptr);
 }
 
 void NodeEditorWidget::shutdown()
@@ -228,6 +307,11 @@ bool NodeEditorWidget::beginCanvas(const char* idName)
     if (!m_context)
     {
         return false;
+    }
+    if (canvasScale() != m_scale)
+    {
+        shutdown();
+        createCanvas();
     }
     ed::SetCurrentEditor(m_context);
     ed::Begin(idName);
@@ -278,7 +362,7 @@ void NodeEditorWidget::link(uintptr_t linkId, uintptr_t fromPin, uintptr_t toPin
 
 void NodeEditorWidget::setNodePosition(uintptr_t nodeId, float x, float y)
 {
-    ed::SetNodePosition(static_cast<ed::NodeId>(nodeId), ImVec2(x, y));
+    ed::SetNodePosition(static_cast<ed::NodeId>(nodeId), ImVec2(x * m_scale, y * m_scale));
 }
 
 void NodeEditorWidget::navigateToContent(float duration)

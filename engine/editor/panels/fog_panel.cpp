@@ -6,6 +6,7 @@
 
 #include "editor/panels/fog_panel.h"
 
+#include "editor/dialog_layout.h"
 #include "editor/command_history.h"
 #include "editor/commands/component_property_command.h"
 #include "renderer/fog.h"
@@ -110,7 +111,7 @@ void FogPanel::draw(Renderer* renderer, CommandHistory* history)
         return;
     }
 
-    if (!ImGui::Begin("Fog", &m_open))
+    if (!beginPanel("Fog", &m_open, ImVec2(440.0f, 520.0f)))
     {
         if (m_editPending && renderer)
         {

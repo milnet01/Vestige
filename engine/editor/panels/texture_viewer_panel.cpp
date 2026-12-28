@@ -4,6 +4,7 @@
 /// @file texture_viewer_panel.cpp
 /// @brief Texture viewer panel implementation.
 #include "editor/panels/texture_viewer_panel.h"
+#include "editor/dialog_layout.h"
 #include "core/logger.h"
 
 #include <imgui.h>
@@ -212,7 +213,7 @@ void TextureViewerPanel::draw()
         return;
     }
 
-    ImGui::Begin("Texture Viewer", &m_open);
+    beginPanel("Texture Viewer", &m_open);
 
     if (!m_texture || !m_texture->isLoaded())
     {
@@ -244,11 +245,11 @@ void TextureViewerPanel::drawToolbar()
 {
     // Channel mode buttons
     ImGui::Text("Channel:");
-    ImGui::SameLine();
 
     auto channelButton = [this](const char* label, ChannelMode mode)
     {
         bool selected = (m_channelMode == mode);
+        sameLineIfFits(fittedButtonWidth(label));
         if (selected)
         {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.3f, 0.5f, 0.8f, 1.0f));
@@ -261,7 +262,6 @@ void TextureViewerPanel::drawToolbar()
         {
             ImGui::PopStyleColor();
         }
-        ImGui::SameLine();
     };
 
     channelButton("RGB", ChannelMode::RGB);
@@ -270,28 +270,33 @@ void TextureViewerPanel::drawToolbar()
     channelButton("B", ChannelMode::B);
     channelButton("A", ChannelMode::A);
 
-    ImGui::SameLine();
-    ImGui::Spacing();
-    ImGui::SameLine();
+    // Each group goes to the next line where the panel is too narrow for it.
+    const auto nextGroup = [](const char* label, float fieldWidth)
+    {
+        const float width = ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(label).x + fieldWidth;
+        if (sameLineIfFits(width))
+        {
+            ImGui::Spacing();
+            ImGui::SameLine();
+        }
+    };
 
     // Tiling
+    nextGroup("Tile:", scaledPx(70.0f));
     ImGui::Text("Tile:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(60.0f);
+    ImGui::SetNextItemWidth(scaledPx(60.0f));
     int tile = m_tileCount;
     if (ImGui::SliderInt("##tile", &tile, 1, 3))
     {
         setTileCount(tile);
     }
 
-    ImGui::SameLine();
-    ImGui::Spacing();
-    ImGui::SameLine();
-
     // Mip level
+    nextGroup("Mip:", scaledPx(90.0f));
     ImGui::Text("Mip:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(80.0f);
+    ImGui::SetNextItemWidth(scaledPx(80.0f));
     int mip = m_mipLevel;
     if (ImGui::SliderInt("##mip", &mip, -1, m_maxMipLevel,
                           mip < 0 ? "Auto" : "%d"))
@@ -299,19 +304,16 @@ void TextureViewerPanel::drawToolbar()
         setMipLevel(mip);
     }
 
-    ImGui::SameLine();
-    ImGui::Spacing();
-    ImGui::SameLine();
-
     // Zoom display
+    nextGroup("Zoom: 00.0x", 0.0f);
     ImGui::Text("Zoom: %.1fx", static_cast<double>(m_zoom));
-    ImGui::SameLine();
+    sameLineIfFits(fittedButtonWidth("1:1"));
     if (ImGui::SmallButton("1:1"))
     {
         m_zoom = 1.0f;
         m_panOffset = glm::vec2(0.0f);
     }
-    ImGui::SameLine();
+    sameLineIfFits(fittedButtonWidth("Fit"));
     if (ImGui::SmallButton("Fit"))
     {
         // Zoom will be computed in drawImageView
@@ -328,8 +330,8 @@ void TextureViewerPanel::drawImageView()
 {
     ImVec2 availSize = ImGui::GetContentRegionAvail();
     // Reserve space for metadata below
-    float imageAreaHeight = availSize.y - 120.0f;
-    if (imageAreaHeight < 100.0f)
+    float imageAreaHeight = availSize.y - scaledPx(120.0f);
+    if (imageAreaHeight < scaledPx(100.0f))
     {
         imageAreaHeight = availSize.y * 0.6f;
     }

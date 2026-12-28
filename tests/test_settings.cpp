@@ -13,6 +13,7 @@
 
 #include "audio/audio_engine.h"
 #include "audio/audio_occlusion.h"
+#include "core/accessibility_wire_strings.h"
 #include "core/settings.h"
 #include "core/settings_apply.h"
 #include "core/settings_editor.h"
@@ -249,7 +250,7 @@ TEST(Settings, DefaultsAreSane)
     EXPECT_FLOAT_EQ(s.controls.mouseSensitivity, 1.0f);
     EXPECT_FALSE(s.controls.invertY);
 
-    EXPECT_EQ(s.accessibility.uiScalePreset, "1.0x");
+    EXPECT_EQ(s.accessibility.uiScalePreset, UI_SCALE_AUTO);
     EXPECT_FALSE(s.accessibility.highContrast);
     EXPECT_EQ(s.accessibility.colorVisionFilter, "none");
 }
@@ -314,7 +315,7 @@ TEST(Settings, FromJsonWithMissingSectionsKeepsDefaults)
     ASSERT_TRUE(s.fromJson(j));
     // All default values should survive a partial JSON.
     EXPECT_EQ(s.display.windowWidth, 1920);
-    EXPECT_EQ(s.accessibility.uiScalePreset, "1.0x");
+    EXPECT_EQ(s.accessibility.uiScalePreset, UI_SCALE_AUTO);
     EXPECT_TRUE(s.audio.hrtfEnabled);
     EXPECT_EQ(s.audio.outputLayout, AudioOutputLayout::Auto);  // AX8 default
     EXPECT_TRUE(s.audio.airAbsorptionEnabled);                 // AX6 default
@@ -506,7 +507,7 @@ TEST(Settings, ValidationFallsBackUnknownScalePreset)
 
     Settings restored;
     ASSERT_TRUE(restored.fromJson(j));
-    EXPECT_EQ(restored.accessibility.uiScalePreset, "1.0x");
+    EXPECT_EQ(restored.accessibility.uiScalePreset, UI_SCALE_AUTO);
 }
 
 TEST(Settings, ValidationFallsBackUnknownSubtitleSize)
@@ -1754,7 +1755,7 @@ TEST(SettingsMigration, V6ToV7CustomGetsHighOptionsAndKeepsItsScale)
 
     Settings back;
     ASSERT_TRUE(back.fromJson(j));
-    EXPECT_EQ(back.schemaVersion, 7);
+    EXPECT_EQ(back.schemaVersion, kCurrentSchemaVersion);
     EXPECT_EQ(back.display.qualityPreset, QualityPreset::Custom);
     EXPECT_FLOAT_EQ(back.display.renderScale, 0.55f);
     EXPECT_EQ(back.display.graphics, qualityRowFor(QualityPreset::High).graphics);

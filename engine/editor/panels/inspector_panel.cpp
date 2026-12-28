@@ -85,7 +85,7 @@ static bool limited(bool changed, float& value, float low, float high)
 /// @brief Draws a labelled separator for component sections.
 static bool drawComponentHeader(const char* label, bool canRemove = false)
 {
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(scaledPx(4.0f), scaledPx(4.0f)));
     bool open = ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen);
     ImGui::PopStyleVar();
     (void)canRemove; // reserved for future "Remove Component" button
@@ -610,19 +610,35 @@ static void drawVec3Control(const char* label, glm::vec3& values,
 
     // Label on left — use narrow column so XYZ fields have room
     ImGui::Columns(2, nullptr, false);
-    ImGui::SetColumnWidth(0, 60.0f);
+    ImGui::SetColumnWidth(0, isTextEnlarged() ? scaledPx(72.0f) : 60.0f);
     ImGui::Text("%s", label);
     ImGui::NextColumn();
 
     float lineHeight = ImGui::GetFrameHeight();
     ImVec2 buttonSize = { lineHeight, lineHeight };
-    float spacing = 4.0f;
+    float spacing = scaledPx(4.0f);
 
     // Compute drag field widths dynamically: subtract button and gap space from available width
     float totalWidth = ImGui::GetContentRegionAvail().x;
     float buttonsSpace = 3.0f * lineHeight;
     float gapsSpace = 5.0f * spacing;  // 3 button-drag gaps + 2 between-group gaps
     float perDragWidth = std::max(20.0f, (totalWidth - buttonsSpace - gapsSpace) / 3.0f);
+
+    // Enlarged numbers may not fit beside each other: then one axis to a line.
+    const float numberWidth = ImGui::CalcTextSize("-00.000").x
+                              + ImGui::GetStyle().FramePadding.x * 2.0f;
+    const bool isStacked = isTextEnlarged() && perDragWidth < numberWidth;
+    if (isStacked)
+    {
+        perDragWidth = std::max(numberWidth, totalWidth - lineHeight - spacing);
+    }
+    const auto nextAxis = [isStacked]()
+    {
+        if (!isStacked)
+        {
+            ImGui::SameLine();
+        }
+    };
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, spacing));
 
@@ -640,7 +656,7 @@ static void drawVec3Control(const char* label, glm::vec3& values,
     ImGui::SameLine();
     ImGui::SetNextItemWidth(perDragWidth);
     track(ImGui::DragFloat("##X", &values.x, speed));
-    ImGui::SameLine();
+    nextAxis();
 
     // --- Y (green) ---
     ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.15f, 0.6f, 0.15f, 1.0f));
@@ -656,7 +672,7 @@ static void drawVec3Control(const char* label, glm::vec3& values,
     ImGui::SameLine();
     ImGui::SetNextItemWidth(perDragWidth);
     track(ImGui::DragFloat("##Y", &values.y, speed));
-    ImGui::SameLine();
+    nextAxis();
 
     // --- Z (blue) ---
     ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.15f, 0.15f, 0.7f, 1.0f));
@@ -670,7 +686,8 @@ static void drawVec3Control(const char* label, glm::vec3& values,
     track(resetZ);
     ImGui::PopStyleColor(3);
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(std::max(20.0f, ImGui::GetContentRegionAvail().x));
+    ImGui::SetNextItemWidth(isStacked ? perDragWidth
+                                      : std::max(20.0f, ImGui::GetContentRegionAvail().x));
     track(ImGui::DragFloat("##Z", &values.z, speed));
 
     ImGui::PopStyleVar();
@@ -884,6 +901,10 @@ void InspectorPanel::draw(Scene* scene, Selection& selection)
     {
         ImGui::Spacing();
         ImGui::Separator();
+        if (isTextEnlarged())
+        {
+            ImGui::SetNextItemWidth(fittedButtonWidth("Add Component...") + ImGui::GetFrameHeight());
+        }
         if (ImGui::BeginCombo("##AddComponent", "Add Component..."))
         {
             for (const std::string& name : AddComponent::addableNames(*entity, *m_resourceManager))
@@ -1135,14 +1156,14 @@ static void drawTextureSlot(const char* label,
 {
     ImGui::PushID(label);
 
-    constexpr float THUMB_SIZE = 48.0f;
+    const float thumbSize = scaledPx(48.0f);
 
     if (texture && texture->isLoaded())
     {
         ImTextureID texId = static_cast<ImTextureID>(
             static_cast<uintptr_t>(texture->getId()));
         // UV flipped: OpenGL textures are bottom-up
-        ImGui::Image(texId, ImVec2(THUMB_SIZE, THUMB_SIZE),
+        ImGui::Image(texId, ImVec2(thumbSize, thumbSize),
                      ImVec2(0, 1), ImVec2(1, 0));
         if (ImGui::IsItemHovered())
         {
@@ -1156,20 +1177,20 @@ static void drawTextureSlot(const char* label,
         ImVec2 pos = ImGui::GetCursorScreenPos();
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         drawList->AddRectFilled(pos,
-            ImVec2(pos.x + THUMB_SIZE, pos.y + THUMB_SIZE),
+            ImVec2(pos.x + thumbSize, pos.y + thumbSize),
             IM_COL32(40, 40, 40, 255));
         drawList->AddRect(pos,
-            ImVec2(pos.x + THUMB_SIZE, pos.y + THUMB_SIZE),
+            ImVec2(pos.x + thumbSize, pos.y + thumbSize),
             IM_COL32(80, 80, 80, 255));
 
         const char* noneText = "None";
         ImVec2 textSize = ImGui::CalcTextSize(noneText);
         drawList->AddText(
-            ImVec2(pos.x + (THUMB_SIZE - textSize.x) * 0.5f,
-                   pos.y + (THUMB_SIZE - textSize.y) * 0.5f),
+            ImVec2(pos.x + (thumbSize - textSize.x) * 0.5f,
+                   pos.y + (thumbSize - textSize.y) * 0.5f),
             IM_COL32(128, 128, 128, 255), noneText);
 
-        ImGui::Dummy(ImVec2(THUMB_SIZE, THUMB_SIZE));
+        ImGui::Dummy(ImVec2(thumbSize, thumbSize));
     }
 
     ImGui::SameLine();
@@ -1185,7 +1206,7 @@ static void drawTextureSlot(const char* label,
         static_assert(static_cast<int>(TextureFilterMode::ANISOTROPIC_16X) + 1 == IM_ARRAYSIZE(filterNames),
                       "filterNames must list every TextureFilterMode");
         int filterIndex = static_cast<int>(texture->getFilterMode());
-        ImGui::SetNextItemWidth(140.0f);
+        ImGui::SetNextItemWidth(scaledPx(140.0f));
         char comboId[64];
         std::snprintf(comboId, sizeof(comboId), "Filter##%s", label);
         if (ImGui::Combo(comboId, &filterIndex, filterNames, IM_ARRAYSIZE(filterNames)))
@@ -1338,7 +1359,7 @@ void InspectorPanel::drawMaterial(Material& material)
         GLuint previewTex = m_materialPreview.getTextureId();
         if (previewTex != 0)
         {
-            float previewSize = std::min(128.0f, ImGui::GetContentRegionAvail().x);
+            float previewSize = std::min(scaledPx(128.0f), ImGui::GetContentRegionAvail().x);
             // Center the preview
             float avail = ImGui::GetContentRegionAvail().x;
             if (avail > previewSize)
@@ -1364,13 +1385,15 @@ void InspectorPanel::drawMaterialBlinnPhong(Material& material)
         drawTextureSlot("Diffuse", material.getDiffuseTexture(), m_commandHistory);
 
         glm::vec3 diffuse = material.getDiffuseColor();
-        if (ImGui::ColorEdit3("Diffuse Color", &diffuse.x))
+        if (ImGui::ColorEdit3("Diffuse Color", &diffuse.x,
+                              colourFieldFlags(3)))
         {
             material.setDiffuseColor(diffuse);
         }
 
         glm::vec3 specular = material.getSpecularColor();
-        if (ImGui::ColorEdit3("Specular Color", &specular.x))
+        if (ImGui::ColorEdit3("Specular Color", &specular.x,
+                              colourFieldFlags(3)))
         {
             material.setSpecularColor(specular);
         }
@@ -1393,7 +1416,8 @@ void InspectorPanel::drawMaterialPbr(Material& material)
         drawTextureSlot("Albedo", material.getDiffuseTexture(), m_commandHistory);
 
         glm::vec3 albedo = material.getAlbedo();
-        if (ImGui::ColorEdit3("Albedo Color", &albedo.x))
+        if (ImGui::ColorEdit3("Albedo Color", &albedo.x,
+                              colourFieldFlags(3)))
         {
             material.setAlbedo(albedo);
         }
@@ -1434,7 +1458,8 @@ void InspectorPanel::drawMaterialPbr(Material& material)
         if (subsurface > 0.0f)
         {
             glm::vec3 sssColor = material.getSubsurfaceColor();
-            if (ImGui::ColorEdit3("Subsurface Color", &sssColor.x))
+            if (ImGui::ColorEdit3("Subsurface Color", &sssColor.x,
+                                  colourFieldFlags(3)))
             {
                 material.setSubsurfaceColor(sssColor);
             }
@@ -1474,7 +1499,8 @@ void InspectorPanel::drawMaterialPbr(Material& material)
     {
         glm::vec3 emissive = material.getEmissive();
         if (ImGui::ColorEdit3("Emissive Color", &emissive.x,
-                              ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float))
+                              ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float
+                              | colourFieldFlags(3, "0.000")))
         {
             material.setEmissive(emissive);
         }
@@ -1599,7 +1625,8 @@ static void drawLightColorControls(LightColor& shown, glm::vec3& diffuse,
                                    float ambientRatio)
 {
     shown = reconcileLightColor(shown, diffuse);
-    bool changed = ImGui::ColorEdit3("Color", &shown.color.x);
+    bool changed = ImGui::ColorEdit3("Color", &shown.color.x,
+                                     colourFieldFlags(3));
     changed |= ImGui::DragFloat("Brightness", &shown.brightness, 0.05f, 0.0f, 50.0f, "%.2f");
     if (changed)
     {
@@ -1610,8 +1637,10 @@ static void drawLightColorControls(LightColor& shown, glm::vec3& diffuse,
 
     if (ImGui::TreeNode("Advanced Colors"))
     {
-        ImGui::ColorEdit3("Ambient",  &ambient.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
-        ImGui::ColorEdit3("Specular", &specular.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
+        ImGui::ColorEdit3("Ambient",  &ambient.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float
+                          | colourFieldFlags(3, "0.000"));
+        ImGui::ColorEdit3("Specular", &specular.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float
+                          | colourFieldFlags(3, "0.000"));
         ImGui::TreePop();
     }
 }
@@ -1632,7 +1661,7 @@ static void drawAttenuationCurve(float constant, float linear, float quadratic,
     char overlay[64];
     std::snprintf(overlay, sizeof(overlay), "Range: %.1f m", static_cast<double>(range));
     ImGui::PlotLines("##Falloff", values, SAMPLES, 0, overlay,
-                     0.0f, 1.0f, ImVec2(0, 50));
+                     0.0f, 1.0f, ImVec2(0, scaledPx(50.0f)));
 }
 
 /// @brief Draws the shared attenuation/range controls for point and spot lights.
@@ -1983,7 +2012,8 @@ void InspectorPanel::drawEmissiveLight(Entity& entity)
     tr.track(ImGui::DragFloat("Intensity", &comp->lightIntensity, 0.05f, 0.0f, 50.0f,
                               "%.3f", ImGuiSliderFlags_Logarithmic));
 
-    tr.track(ImGui::ColorEdit3("Override Color", &comp->overrideColor.x));
+    tr.track(ImGui::ColorEdit3("Override Color", &comp->overrideColor.x,
+                               colourFieldFlags(3)));
     ImGui::SameLine();
     ImGui::TextDisabled("(0,0,0 = derive from material)");
 
@@ -2176,7 +2206,8 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
         tr.track(ImGui::DragFloatRange2("Size", &cfg.startSizeMin, &cfg.startSizeMax,
                                          0.01f, 0.001f, 10.0f, "%.3f", "%.3f",
                                          ImGuiSliderFlags_AlwaysClamp));
-        tr.track(ImGui::ColorEdit4("Start Color", &cfg.startColor.x));
+        tr.track(ImGui::ColorEdit4("Start Color", &cfg.startColor.x,
+                                   colourFieldFlags(4)));
 
         if (auto dragBefore = s_drag.commitBefore(tr, before, entity.getId()))
         {
@@ -2348,7 +2379,8 @@ void InspectorPanel::drawParticleEmitter(Entity& entity)
 
         if (cfg.emitsLight)
         {
-            tr.track(ImGui::ColorEdit3("Light Color", &cfg.lightColor.x));
+            tr.track(ImGui::ColorEdit3("Light Color", &cfg.lightColor.x,
+                                       colourFieldFlags(3)));
             tr.track(ImGui::DragFloat("Light Range", &cfg.lightRange, 0.1f, 0.5f, 50.0f, "%.1f m",
                                       ImGuiSliderFlags_AlwaysClamp));
             tr.track(ImGui::DragFloat("Light Intensity", &cfg.lightIntensity, 0.05f, 0.0f, 10.0f, "%.2f",
@@ -2570,7 +2602,7 @@ void InspectorPanel::drawWaterSurface(Entity& entity)
     auto* water = entity.getComponent<WaterSurfaceComponent>();
     if (!water) return;
 
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 3));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(scaledPx(4.0f), scaledPx(3.0f)));
     if (ImGui::CollapsingHeader("Water Surface", ImGuiTreeNodeFlags_DefaultOpen))
     {
         auto& config = water->getConfig();
@@ -2636,8 +2668,10 @@ void InspectorPanel::drawWaterSurface(Entity& entity)
         ImGui::Separator();
 
         // --- Colors ---
-        tr.track(ImGui::ColorEdit4("Shallow Color", &config.shallowColor.x));
-        tr.track(ImGui::ColorEdit4("Deep Color", &config.deepColor.x));
+        tr.track(ImGui::ColorEdit4("Shallow Color", &config.shallowColor.x,
+                                   colourFieldFlags(4)));
+        tr.track(ImGui::ColorEdit4("Deep Color", &config.deepColor.x,
+                                   colourFieldFlags(4)));
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -3559,7 +3593,8 @@ static void drawInsideMaterial(EditTracker& tr, std::shared_ptr<Material>& mater
     if (material)
     {
         glm::vec3 colour = material->getAlbedo();
-        const bool colourChanged = ImGui::ColorEdit3("Inside colour", &colour.x);
+        const bool colourChanged = ImGui::ColorEdit3("Inside colour", &colour.x,
+                                                     colourFieldFlags(3));
         tr.track(colourChanged);
         if (colourChanged)
         {

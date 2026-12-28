@@ -5,6 +5,7 @@
 /// @brief ScriptEditorPanel implementation.
 #include "editor/panels/script_editor_panel.h"
 
+#include "editor/dialog_layout.h"
 #include "core/logger.h"
 #include "scripting/node_type_registry.h"
 #include "scripting/script_templates.h"
@@ -106,7 +107,7 @@ void ScriptEditorPanel::draw()
         std::string(m_dirty ? "* " : "") +
         "Script Editor — " + graphLabel + "###ScriptEditorPanel";
 
-    ImGui::SetNextWindowSize(ImVec2(900, 600), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(dialogSize(900.0f, 600.0f), ImGuiCond_FirstUseEver);
     if (ImGui::Begin(title.c_str(), &m_open, ImGuiWindowFlags_MenuBar))
     {
         drawShortcuts();
@@ -117,6 +118,7 @@ void ScriptEditorPanel::draw()
 
     // File dialogs are modal — display them outside the panel window so
     // they remain interactive even when the panel is small or undocked.
+    fitFileBrowser(m_openBrowser);
     m_openBrowser.Display();
     if (m_openBrowser.HasSelected())
     {
@@ -124,6 +126,7 @@ void ScriptEditorPanel::draw()
         m_openBrowser.ClearSelected();
     }
 
+    fitFileBrowser(m_saveBrowser);
     m_saveBrowser.Display();
     if (m_saveBrowser.HasSelected())
     {

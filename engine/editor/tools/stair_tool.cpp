@@ -133,7 +133,7 @@ void StairTool::drawConfigPanel()
         return;
     }
 
-    ImGui::SetNextWindowSize(ImVec2(300, 300), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(dialogSize(300.0f, 300.0f), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Stair Tool", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::Text("Stair Configuration");

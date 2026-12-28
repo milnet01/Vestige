@@ -24,7 +24,7 @@ void TerrainPanel::draw(TerrainBrush& brush, Terrain& terrain, CommandHistory& h
 {
     if (!m_open) return;
 
-    if (!ImGui::Begin("Terrain", &m_open))
+    if (!beginPanel("Terrain", &m_open, ImVec2(420.0f, 520.0f)))
     {
         ImGui::End();
         return;
