@@ -1806,7 +1806,7 @@ static bool drawAttenuationControls(float& constant, float& linear, float& quadr
     }
     if (ImGui::IsItemHovered())
     {
-        ImGui::SetTooltip("Distance where light intensity reaches ~0%%.\n"
+        ImGui::SetTooltip("Distance where the light has faded to about 1%%.\n"
                           "Auto-calculates attenuation coefficients.");
     }
 

@@ -8,6 +8,7 @@
 
 #include "editor/entity_factory.h"
 #include "editor/light_color.h"
+#include "renderer/light_utils.h"
 #include "scene/entity.h"
 #include "scene/light_component.h"
 #include "scene/scene.h"
@@ -79,4 +80,18 @@ TEST(LightColor, NewEditorPointLightOutshinesTheMeadowSunAtTwoMetres)
     const float attenuation = 1.0f / (pl.constant + pl.linear * d + pl.quadratic * d * d);
     const float brightest = std::max({pl.diffuse.r, pl.diffuse.g, pl.diffuse.b});
     EXPECT_GE(brightest * attenuation, 3.61f);
+}
+
+TEST(LightRange, TheRangeSetIsTheRangeReadBack_1649)
+{
+    for (const float range : {0.1f, 1.0f, 7.5f, 50.0f, 200.0f})
+    {
+        float constant = 0.0f;
+        float linear = 0.0f;
+        float quadratic = 0.0f;
+        setAttenuationFromRange(range, constant, linear, quadratic);
+        EXPECT_NEAR(calculateLightRange(constant, linear, quadratic), range, 1.0e-3f * range);
+    }
+    // No quadratic term: the same definition of range.
+    EXPECT_NEAR(calculateLightRange(1.0f, LIGHT_RANGE_DIVISOR - 1.0f, 0.0f), 1.0f, 1.0e-4f);
 }

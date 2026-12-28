@@ -13,26 +13,32 @@
 namespace Vestige
 {
 
-/// @brief Calculates the effective light range from attenuation coefficients.
-/// Returns the distance where intensity drops to ~0.4% (1/256).
+/// The falloff of a light of range 1: 1 / (1 + LINEAR * d + QUADRATIC * d^2).
+constexpr float LIGHT_RANGE_LINEAR = 4.5f;
+constexpr float LIGHT_RANGE_QUADRATIC = 75.0f;
+/// A light's range is the distance at which its brightness is divided by this,
+/// which leaves a little over 1%.
+constexpr float LIGHT_RANGE_DIVISOR = 1.0f + LIGHT_RANGE_LINEAR + LIGHT_RANGE_QUADRATIC;
+
+/// @brief Calculates the light range (LIGHT_RANGE_DIVISOR) from attenuation
+///        coefficients. Undoes setAttenuationFromRange().
 inline float calculateLightRange(float constant, float linear, float quadratic)
 {
-    // Solve: 1/(c + l*d + q*d^2) = 1/256
-    // => q*d^2 + l*d + (c - 256) = 0
+    // Solve: c + l*d + q*d^2 = LIGHT_RANGE_DIVISOR
     // Quadratic formula: d = (-l + sqrt(l^2 - 4*q*(c-256))) / (2*q)
     if (quadratic <= 0.0f)
     {
         // No quadratic term — linear falloff or constant
         if (linear > 0.0f)
         {
-            return (256.0f - constant) / linear;
+            return (LIGHT_RANGE_DIVISOR - constant) / linear;
         }
         return 50.0f; // fallback for constant-only
     }
 
     float a = quadratic;
     float b = linear;
-    float c = constant - 256.0f;
+    float c = constant - LIGHT_RANGE_DIVISOR;
     float discriminant = b * b - 4.0f * a * c;
     if (discriminant < 0.0f)
     {
@@ -50,8 +56,8 @@ inline void setAttenuationFromRange(float range,
 {
     range = std::max(range, 0.1f);
     outConstant  = 1.0f;
-    outLinear    = 4.5f / range;
-    outQuadratic = 75.0f / (range * range);
+    outLinear    = LIGHT_RANGE_LINEAR / range;
+    outQuadratic = LIGHT_RANGE_QUADRATIC / (range * range);
 }
 
 /// @brief Converts color temperature in Kelvin to an RGB color.
