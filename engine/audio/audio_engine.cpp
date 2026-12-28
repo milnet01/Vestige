@@ -359,6 +359,7 @@ void AudioEngine::shutdown()
 {
     dropPrefetchedClips();
     m_irReads.clear();
+    m_deviceProbe.reset();
 
     // Keyed on the device, not m_available: a lost device leaves the engine
     // unavailable with its context and sources still to release.
@@ -1798,7 +1799,7 @@ bool AudioEngine::playsOnDefaultDevice() const
         && std::string_view(defaultName) == openName;
 }
 
-bool AudioEngine::pollAndHandleDeviceChange()
+bool AudioEngine::pollAndHandleDeviceChange(JobSystem* workers)
 {
     // An unplugged device reads ALC_CONNECTED false (ALC_EXT_disconnect).
     if (m_available && m_device != nullptr)
@@ -1809,9 +1810,13 @@ bool AudioEngine::pollAndHandleDeviceChange()
         }
         sampleDeviceClock();
     }
-    else if (reopenRetryIsDue())
+    if (advanceReopenRetry(workers))
     {
-        return retryLostDevice();
+        return true;
+    }
+    if (m_deviceProbe)
+    {
+        return false;  // a change that came meanwhile waits for the answer
     }
 
     // Idle fast path: a single relaxed-acquire exchange per frame. The
@@ -1851,8 +1856,8 @@ bool AudioEngine::onDeviceDisconnected()
     Logger::error("[AudioEngine] Audio device disconnected — audio unavailable");
     m_available = false;
     m_deviceLost = true;
-    m_reopenRetryDelay = m_firstReopenRetryDelay;
-    m_nextReopenRetry = std::chrono::steady_clock::now() + m_reopenRetryDelay;
+    constexpr std::chrono::milliseconds FIRST_RETRY_DELAY(2000);
+    scheduleReopenRetry(FIRST_RETRY_DELAY);
     // The device stays open, so the UI can offer to reopen onto the default,
     // as for a default-device change.
     if (action == DeviceSwapAction::Notify && m_deviceChangeListener)
@@ -1862,24 +1867,52 @@ bool AudioEngine::onDeviceDisconnected()
     return false;
 }
 
-bool AudioEngine::reopenRetryIsDue() const
+void AudioEngine::scheduleReopenRetry(std::chrono::milliseconds delay)
 {
-    return m_deviceLost && !m_available
-        && decideDeviceSwapAction(m_deviceHotSwapMode) == DeviceSwapAction::Swap
-        && std::chrono::steady_clock::now() >= m_nextReopenRetry;
+    m_reopenRetryDelay = delay;
+    m_nextReopenRetry = m_retryClock() + delay;
 }
 
-bool AudioEngine::retryLostDevice()
+bool AudioEngine::advanceReopenRetry(JobSystem* workers)
 {
-    if (reopenToDefaultDevice())
+    const bool wanted = m_deviceLost && !m_available
+        && decideDeviceSwapAction(m_deviceHotSwapMode) == DeviceSwapAction::Swap;
+    if (m_deviceProbe)
     {
-        return true;
+        if (!m_deviceProbe->done.load(std::memory_order_acquire))
+        {
+            return false;
+        }
+        const bool opens = m_deviceProbe->opens;
+        m_deviceProbe.reset();
+        if (!wanted)
+        {
+            return false;  // back by another way, or the policy changed
+        }
+        // The reopen tests the device once more, on this thread: the sound
+        // server may have gone since, and then a reopen would never return.
+        if (opens && reopenToDefaultDevice())
+        {
+            // The change that brought the device is handled with it.
+            m_deviceChangePending.store(false, std::memory_order_release);
+            return true;
+        }
+        constexpr std::chrono::milliseconds LONGEST_RETRY_DELAY(30000);
+        scheduleReopenRetry(std::min(m_reopenRetryDelay * 2, LONGEST_RETRY_DELAY));
+        return false;
     }
-    // Trying to open a device costs time on this thread, so a machine left
-    // with none is asked less and less often.
-    constexpr std::chrono::milliseconds LONGEST_RETRY_DELAY(30000);
-    m_reopenRetryDelay = std::min(m_reopenRetryDelay * 2, LONGEST_RETRY_DELAY);
-    m_nextReopenRetry = std::chrono::steady_clock::now() + m_reopenRetryDelay;
+    if (wanted && workers != nullptr && m_retryClock() >= m_nextReopenRetry)
+    {
+        // The worker holds only the shared answer and a copy of the call, so
+        // this engine going away leaves it nothing dangling.
+        m_deviceProbe = std::make_shared<DeviceProbe>();
+        DeviceProbeCall opens = m_deviceProbeCall ? m_deviceProbeCall : &defaultDeviceOpens;
+        workers->submitBackground([probe = m_deviceProbe, opens = std::move(opens)]
+        {
+            probe->opens = opens();
+            probe->done.store(true, std::memory_order_release);
+        });
+    }
     return false;
 }
 

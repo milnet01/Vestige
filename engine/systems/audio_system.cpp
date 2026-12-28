@@ -182,7 +182,7 @@ void AudioSystem::update(float deltaTime)
     // hot-swap policy (Off / Notify / Auto). Polled before the availability
     // check, so a lost device can be reopened. When nothing is pending: one
     // ALC_CONNECTED query and one atomic exchange.
-    m_audioEngine.pollAndHandleDeviceChange();
+    m_audioEngine.pollAndHandleDeviceChange(m_engine ? &m_engine->getJobSystem() : nullptr);
 
     // With no device everything below still runs: a sound that cannot play
     // shows its caption all the same (3D_E-1467), and the engine calls that

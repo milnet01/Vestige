@@ -898,7 +898,12 @@ public:
     /// When idle: that one query and one atomic exchange.
     ///
     /// @return true iff a device swap actually occurred this call.
-    bool pollAndHandleDeviceChange();
+    ///
+    /// Under `Auto` it also tries a lost device again, at growing intervals.
+    /// Opening one can take seconds, so a background job of @a workers first
+    /// tries whether the default device opens; only then does this call reopen
+    /// it. With no @a workers it does not try again.
+    bool pollAndHandleDeviceChange(JobSystem* workers = nullptr);
 
     /// @brief AX11 — true while a device change detected by the event
     ///        thread is still awaiting a poll. Lets the UI badge a pending
@@ -960,8 +965,8 @@ public:
     ///        listener with `AudioDeviceChange::Lost`. The device
     ///        stays open, so `reopenToDefaultDevice`, or a later default-device
     ///        change under `Auto`, brings audio back. Under `Auto` the poll
-    ///        also tries again by itself, at growing intervals, since a
-    ///        replugged device need not raise a change. Main thread only.
+    ///        also tries again by itself, since a replugged device need not
+    ///        raise a change. Main thread only.
     /// @return true iff the device was reopened.
     bool onDeviceDisconnected();
 
@@ -974,13 +979,14 @@ public:
         m_deviceConnectedQuery = std::move(query);
     }
 
-    /// @brief Sets the wait before `Auto` first tries again to reopen a lost
-    ///        device; each failure doubles it. Applies from the next loss.
-    ///        Tests shorten it.
-    void setFirstReopenRetryDelay(std::chrono::milliseconds delay)
-    {
-        m_firstReopenRetryDelay = delay;
-    }
+    /// @brief Replaces the worker's test of whether the default device opens.
+    ///        For tests; empty restores the driver's. @a probe runs on a worker.
+    using DeviceProbeCall = std::function<bool()>;
+    void setDeviceProbeCall(DeviceProbeCall probe) { m_deviceProbeCall = std::move(probe); }
+
+    /// @brief Replaces the clock that times the tries at a lost device. For tests.
+    using RetryClock = std::function<std::chrono::steady_clock::time_point()>;
+    void setRetryClock(RetryClock clock) { m_retryClock = std::move(clock); }
 
     /// @brief Queries the driver's current HRTF state.
     ///
@@ -1182,16 +1188,26 @@ private:
     std::atomic<bool>    m_deviceChangePending{false};  ///< set by event thread, cleared by poll.
 
     bool  m_deviceLost = false;  ///< The open device was lost and is not back.
-    std::chrono::milliseconds m_firstReopenRetryDelay{2000};
-    std::chrono::milliseconds m_reopenRetryDelay{0};  ///< The wait now running.
+    std::chrono::milliseconds m_reopenRetryDelay{0};  ///< The wait before the next try.
     std::chrono::steady_clock::time_point m_nextReopenRetry{};
+    RetryClock      m_retryClock = [] { return std::chrono::steady_clock::now(); };
+    DeviceProbeCall m_deviceProbeCall;  ///< Test override of defaultDeviceOpens.
 
-    /// @brief Whether `Auto` should try a lost device again now.
-    bool reopenRetryIsDue() const;
+    /// @brief A worker's answer to whether the default device opens.
+    struct DeviceProbe
+    {
+        bool opens = false;             ///< Read only once `done`.
+        std::atomic<bool> done{false};
+    };
+    std::shared_ptr<DeviceProbe> m_deviceProbe;  ///< The one asked for; null for none.
 
-    /// @brief Tries to reopen a lost device; on failure schedules the next try.
+    /// @brief Sets when a lost device is next tried, `delay` from now.
+    void scheduleReopenRetry(std::chrono::milliseconds delay);
+
+    /// @brief One step of the tries at a lost device: starts a probe when one
+    ///        is due, or acts on the answer of the last.
     /// @return true iff the device was reopened.
-    bool retryLostDevice();
+    bool advanceReopenRetry(JobSystem* workers);
 
     bool  m_noDeviceFound = false;  ///< See noDeviceFound().
     void* m_alcGetInteger64vSOFT = nullptr;  ///< ALC_SOFT_device_clock; may be null.
@@ -1226,7 +1242,9 @@ private:
     /// @brief Tells the HRTF status listener, if any, what is in force.
     void notifyHrtfStatus();
 
-    /// @brief Whether the system's default device can be opened now.
+    /// @brief Whether the system's default device can be opened now. Any thread.
+    ///        While it opens one, OpenAL Soft makes other ALC calls wait, so
+    ///        the main thread makes none while the device is lost.
     ///        `alcReopenDeviceSOFT` must not be tried without: when it fails it
     ///        restarts the old stream, and with a sound server that has gone
     ///        that waits for ever.

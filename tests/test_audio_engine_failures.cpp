@@ -20,11 +20,14 @@
 #include <AL/al.h>
 #include <AL/alc.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef _WIN32
@@ -367,24 +370,147 @@ TEST(AudioEngineFailures, LostDeviceUnderAutoReopensOntoTheDefault)
     EXPECT_TRUE(engine.isAvailable());
 }
 
-TEST(AudioEngineFailures, AutoTriesALostDeviceAgainWithNoDeviceEvent)
+namespace
 {
-    AudioEngine engine;
-    engine.setDeviceHotSwapMode(DeviceHotSwapMode::Auto);
-    if (!TestAudio::openNullAudioDevice(engine))
-    {
-        GTEST_SKIP() << "no OpenAL device could be opened";
-    }
-    bool plugged = false;
-    engine.setFirstReopenRetryDelay(std::chrono::milliseconds(0));
-    engine.setDeviceConnectedQuery([&plugged] { return plugged; });
-    engine.setDeviceReopenCall([&plugged](const char*) { return plugged; });
-    EXPECT_FALSE(engine.pollAndHandleDeviceChange());
-    ASSERT_FALSE(engine.isAvailable());
+/// An engine on the null device that loses it, with a clock the test moves and
+/// counted, faked driver calls. Jobs run inside the poll that starts them.
+struct LostDeviceRig
+{
+    using Clock = std::chrono::steady_clock;
 
-    plugged = true;
-    EXPECT_TRUE(engine.pollAndHandleDeviceChange()) << "the replugged device was never tried";
-    EXPECT_TRUE(engine.isAvailable());
+    AudioEngine engine;
+    JobSystem jobs{JobSystemConfig{0}};
+    Clock::time_point now{};
+    bool plugged = true;
+    int reopens = 0;
+    std::vector<std::chrono::milliseconds> probedAt;  ///< Since the loss.
+    bool ready = false;
+
+    explicit LostDeviceRig(DeviceHotSwapMode mode)
+    {
+        engine.setDeviceHotSwapMode(mode);
+        ready = TestAudio::openNullAudioDevice(engine);
+        engine.setRetryClock([this] { return now; });
+        engine.setDeviceConnectedQuery([this] { return plugged; });
+        engine.setDeviceReopenCall([this](const char*) { ++reopens; return plugged; });
+        engine.setDeviceProbeCall([this]
+        {
+            probedAt.push_back(std::chrono::duration_cast<std::chrono::milliseconds>(
+                now - Clock::time_point{}));
+            return plugged;
+        });
+    }
+
+    bool poll() { return engine.pollAndHandleDeviceChange(&jobs); }
+
+    void lose()
+    {
+        plugged = false;
+        poll();
+    }
+
+    /// Polls every 100 ms for @a time.
+    void pollFor(std::chrono::milliseconds time)
+    {
+        constexpr std::chrono::milliseconds STEP(100);
+        for (std::chrono::milliseconds t(0); t < time; t += STEP)
+        {
+            now += STEP;
+            poll();
+        }
+    }
+};
+}  // namespace
+
+TEST(AudioEngineFailures, AutoTriesALostDeviceLessAndLessOften)
+{
+    LostDeviceRig rig(DeviceHotSwapMode::Auto);
+    if (!rig.ready) GTEST_SKIP() << "no OpenAL device could be opened";
+    rig.lose();
+    ASSERT_FALSE(rig.engine.isAvailable());
+    EXPECT_EQ(rig.reopens, 1);
+
+    rig.pollFor(std::chrono::seconds(95));
+    // Each wait starts one poll after the probe, when its answer is read.
+    std::vector<long long> waits;
+    std::chrono::milliseconds last(0);
+    for (const auto at : rig.probedAt)
+    {
+        waits.push_back((at - last).count());
+        last = at;
+    }
+    EXPECT_EQ(waits, (std::vector<long long>{2000, 4100, 8100, 16100, 30100, 30100}));
+    EXPECT_EQ(rig.reopens, 1) << "reopened though no device opens";
+}
+
+TEST(AudioEngineFailures, AutoBringsAReplugedDeviceBackOnce)
+{
+    LostDeviceRig rig(DeviceHotSwapMode::Auto);
+    if (!rig.ready) GTEST_SKIP() << "no OpenAL device could be opened";
+    rig.lose();
+    rig.now += std::chrono::seconds(2);
+    rig.plugged = true;
+    EXPECT_FALSE(rig.poll()) << "the poll that starts a probe does not reopen";
+    rig.engine.onDeviceChanged();  // the driver tells of the same device, late
+
+    EXPECT_TRUE(rig.poll()) << "the replugged device was never tried";
+    EXPECT_TRUE(rig.engine.isAvailable());
+    rig.pollFor(std::chrono::seconds(60));
+    EXPECT_EQ(rig.reopens, 2) << "the device was opened again for its own event";
+    EXPECT_EQ(rig.probedAt.size(), 1u);
+}
+
+TEST(AudioEngineFailures, NotifyAndOffNeverTryALostDevice)
+{
+    for (const auto mode : {DeviceHotSwapMode::Notify, DeviceHotSwapMode::Off})
+    {
+        LostDeviceRig rig(mode);
+        if (!rig.ready) GTEST_SKIP() << "no OpenAL device could be opened";
+        rig.lose();
+        ASSERT_FALSE(rig.engine.isAvailable());
+        rig.plugged = true;
+        rig.pollFor(std::chrono::seconds(60));
+        EXPECT_TRUE(rig.probedAt.empty()) << deviceHotSwapModeLabel(mode);
+        EXPECT_EQ(rig.reopens, 0) << deviceHotSwapModeLabel(mode);
+        EXPECT_FALSE(rig.engine.isAvailable()) << deviceHotSwapModeLabel(mode);
+    }
+}
+
+// A probe can take seconds: the poll must not wait for it, and the engine may
+// be gone before it ends.
+TEST(AudioEngineFailures, ASlowProbeHoldsUpNeitherThePollNorTheEnginesEnd)
+{
+    const auto release = std::make_shared<std::atomic<bool>>(false);
+    const auto finished = std::make_shared<std::atomic<bool>>(false);
+    {
+        JobSystem jobs(JobSystemConfig{1});
+        auto engine = std::make_unique<AudioEngine>();
+        engine->setDeviceHotSwapMode(DeviceHotSwapMode::Auto);
+        if (!TestAudio::openNullAudioDevice(*engine))
+        {
+            GTEST_SKIP() << "no OpenAL device could be opened";
+        }
+        std::chrono::steady_clock::time_point now{};
+        engine->setRetryClock([&now] { return now; });
+        engine->setDeviceConnectedQuery([] { return false; });
+        engine->setDeviceReopenCall([](const char*) { return false; });
+        engine->setDeviceProbeCall([release, finished]
+        {
+            for (int ms = 0; ms < 2000 && !release->load(); ++ms)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            finished->store(true);
+            return true;
+        });
+        engine->pollAndHandleDeviceChange(&jobs);
+        now += std::chrono::seconds(2);
+        engine->pollAndHandleDeviceChange(&jobs);
+        EXPECT_FALSE(finished->load()) << "the poll waited for the probe";
+        engine.reset();
+        release->store(true);
+    }
+    EXPECT_TRUE(finished->load());
 }
 
 TEST(AudioEngineFailures, PollNoticesAnUnpluggedDevice)
