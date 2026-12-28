@@ -74,7 +74,7 @@ inline constexpr int MAX_SOLVER_ITERS = 16;
 /// least one accelerated iteration runs.
 inline constexpr int CLOTH_CHEBYSHEV_DELAY = 2;
 
-/// @brief Consecutive calm, low-energy frames before a cloth falls asleep
+/// @brief Consecutive calm, slow frames before a cloth falls asleep
 /// (Phase 10.9 Cl10). Shared so both backends sleep on the same frame.
 inline constexpr int CLOTH_SLEEP_FRAME_COUNT = 3;
 
@@ -228,8 +228,8 @@ public:
     virtual void setAdaptiveDamping(float factor) = 0;
     virtual float getAdaptiveDamping() const = 0;
 
-    /// @brief True while the cloth sleeps: its average kinetic energy per free
-    /// particle stayed below `ClothConfig::sleepThreshold` for
+    /// @brief True while the cloth sleeps: the mean squared speed of its free
+    /// particles stayed below `ClothConfig::sleepThreshold` for
     /// `CLOTH_SLEEP_FRAME_COUNT` frames in calm wind, so `simulate()` skips the
     /// solve until a gust returns. `reset()`, `initialize()` and any pin edit
     /// (`pinParticle`, `unpinParticle`, `setPinPosition`) wake it.

@@ -1026,8 +1026,8 @@ void GpuClothSimulator::simulate(float deltaTime)
     m_normalsDirty   = true;
 
     // Phase 10.9 Cl10 — sleep detection, as at the end of the CPU's
-    // simulate(): the GPU sums kinetic energy, the CPU decides. A threshold of
-    // 0 can never be undercut (KE >= 0), so skip the sums there; the state is
+    // simulate(): the GPU sums squared speeds, the CPU decides. A threshold of
+    // 0 can never be undercut (speed² >= 0), so skip the sums there; the state is
     // the same either way.
     if (m_config.sleepThreshold > 0.0f)
     {
@@ -1103,8 +1103,8 @@ void GpuClothSimulator::judgeSleep(const glm::vec4& stats, float gust)
 {
     if (!(stats.z > 0.0f)) return;  // An all-pinned cloth never sleeps, as on the CPU.
 
-    const float avgKE = stats.y / stats.z;
-    if (!(avgKE < m_config.sleepThreshold && gust < 0.05f))
+    const float meanSpeed2 = stats.x / stats.z;
+    if (!(meanSpeed2 < m_config.sleepThreshold && gust < 0.05f))
     {
         m_sleepFrames = 0;
         return;
@@ -1401,7 +1401,7 @@ void GpuClothSimulator::createBuffers()
                          GL_DYNAMIC_STORAGE_BIT);
 
     // Phase 10.9 Cl10 — rest pose for the calm-wind blend (refreshed by
-    // captureRestPositions), and the one-vec4 speed / KE sums.
+    // captureRestPositions), and the one-vec4 speed sums.
     m_restPositionsSSBO.create();
     glNamedBufferStorage(m_restPositionsSSBO, vec4Bytes, nullptr, GL_DYNAMIC_STORAGE_BIT);
     uploadRestPositions();

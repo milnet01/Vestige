@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 /// @file cloth_velocity_stats.comp.glsl
-/// @brief Phase 10.9 Cl10 — free-particle speed and kinetic-energy sums.
+/// @brief Phase 10.9 Cl10 — free-particle speed sums.
 ///
 /// Dispatched as ONE workgroup. Each thread strides over the particles,
 /// summing for every free particle (positions[i].w > 0, the inverse mass):
-/// speed², kinetic energy 0.5·m·|v|² and a count of 1. A shared-memory tree
-/// then reduces the per-thread partial sums into `stats`:
-///   x = sum of speed²   (adaptive damping: avgSpeed = sqrt(x / z))
-///   y = sum of KE       (sleep: avgKE = y / z, read back by the CPU)
+/// speed² and a count of 1. A shared-memory tree then reduces
+/// the per-thread partial sums into `stats`:
+///   x = sum of speed²   (adaptive damping: avgSpeed = sqrt(x / z);
+///                        sleep: x / z, read back by the CPU)
 ///   z = free-particle count
 /// These are the sums `ClothSimulator::simulate` computes on the CPU for its
 /// adaptive damping and sleep detection. Pinned particles are skipped, as
@@ -29,19 +29,17 @@ layout(std430, binding = 13) writeonly buffer VelocityStats { vec4 stats; };
 
 uniform uint u_particleCount;
 
-shared vec3 s_sum[gl_WorkGroupSize.x];
+shared vec2 s_sum[gl_WorkGroupSize.x];
 
 void main()
 {
     uint lid = gl_LocalInvocationID.x;
 
-    vec3 acc = vec3(0.0);
+    vec2 acc = vec2(0.0);
     for (uint i = lid; i < u_particleCount; i += gl_WorkGroupSize.x)
     {
-        float invMass = positions[i].w;
-        if (invMass <= 0.0) continue;  // Pinned.
-        float speed2 = dot(velocities[i].xyz, velocities[i].xyz);
-        acc += vec3(speed2, 0.5 * speed2 / invMass, 1.0);
+        if (positions[i].w <= 0.0) continue;  // Pinned.
+        acc += vec2(dot(velocities[i].xyz, velocities[i].xyz), 1.0);
     }
     s_sum[lid] = acc;
     barrier();
@@ -57,6 +55,6 @@ void main()
 
     if (lid == 0u)
     {
-        stats = vec4(s_sum[0], 0.0);
+        stats = vec4(s_sum[0].x, 0.0, s_sum[0].y, 0.0);
     }
 }

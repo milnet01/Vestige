@@ -49,7 +49,10 @@ struct ClothConfig
     float shearCompliance = 0.0001f;   ///< Diagonal stretch resistance
     float bendCompliance = 0.01f;      ///< Bending resistance (higher = softer)
     float damping = 0.01f;             ///< Velocity damping per substep (0.01-0.05 typical)
-    float sleepThreshold = 0.001f;     ///< Kinetic energy per particle below which cloth sleeps
+    /// Mean squared speed of the free particles, (m/s)^2, below which the cloth
+    /// sleeps: about 4.5 cm/s. 0 = never.
+    /// TODO: revisit via Formula Workbench (hand-picked; no reference data).
+    float sleepThreshold = 0.002f;
     glm::vec3 gravity = {0, -9.81f, 0};
 };
 
@@ -475,7 +478,7 @@ private:
     uint32_t m_gridH = 0;
     std::vector<uint32_t> m_indices;
 
-    // Sleep state: particles freeze when kinetic energy drops below threshold
+    // Sleep state: particles freeze when their mean squared speed drops below threshold
     bool m_sleeping = false;
     int m_sleepFrames = 0;           ///< Consecutive frames below threshold (sleeps at CLOTH_SLEEP_FRAME_COUNT)
 

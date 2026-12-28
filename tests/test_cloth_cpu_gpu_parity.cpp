@@ -74,7 +74,7 @@ ClothConfig parityConfig()
     ClothConfig cfg = Testing::clothSmallConfig(W, H);
     cfg.spacing        = SPACING;
     cfg.substeps       = 10;
-    cfg.sleepThreshold = 0.0f;  // avgKE < 0 is never true → CPU never sleeps.
+    cfg.sleepThreshold = 0.0f;  // Mean speed² < 0 is never true → never sleeps.
     return cfg;
 }
 
@@ -420,8 +420,8 @@ TEST_F(ClothCpuGpuParityTest, Cl10_RestPoseBlendParity)
            "no longer blends toward the rest pose as the CPU does.";
 }
 
-// A settled cloth sleeps: its kinetic energy per free particle stays below
-// `sleepThreshold` in calm wind for CLOTH_SLEEP_FRAME_COUNT frames, and from
+// A settled cloth sleeps: the mean squared speed of its free particles stays
+// below `sleepThreshold` in calm wind for CLOTH_SLEEP_FRAME_COUNT frames, and from
 // the next frame `simulate()` skips the solve. Sleep is on here at the default
 // threshold. Both backends must fall asleep, at about the same frame, in the
 // same place, and a sleeping GPU cloth must not move.
@@ -452,7 +452,7 @@ TEST_F(ClothCpuGpuParityTest, Cl10_SettledDrapeSleepsOnBothBackends)
     ASSERT_GE(cpuSleptAt, 0) << "fixture: the CPU drape never slept in 2 s";
     ASSERT_GE(gpuSleptAt, 0) << "the GPU drape never slept in 2 s (the CPU slept at frame "
                              << cpuSleptAt << ")";
-    // The two kinetic-energy curves match closely but are summed in a
+    // The two speed curves match closely but are summed in a
     // different order, so allow the threshold crossing a few frames of slack.
     // The GPU also judges its sums once the GPU has finished them, up to
     // SLEEP_STATS_SLOTS frames late (3D_E-1229), so it may fall asleep that
@@ -479,6 +479,27 @@ TEST_F(ClothCpuGpuParityTest, Cl10_SettledDrapeSleepsOnBothBackends)
     {
         ASSERT_EQ(before[i], after[i]) << "sleeping GPU particle " << i << " moved";
     }
+}
+
+// 3D_E-1501: a falling light sheet has little energy, but it is not at rest.
+TEST_F(ClothCpuGpuParityTest, ALightSheetDoesNotSleepWhileItFalls_1501)
+{
+    ClothConfig cfg = parityConfig();
+    cfg.sleepThreshold = ClothConfig{}.sleepThreshold;
+    cfg.particleMass = 0.005f;
+    ClothSimulator cpu;
+    GpuClothSimulator gpu;
+    bool gpuReady = false;
+    buildPair(cfg, cpu, gpu, gpuReady);
+    if (!gpuReady)
+        GTEST_SKIP() << "GPU cloth compute pipeline not available in this environment";
+
+    const float top = gpu.getPositions()[0].y;
+    run(cpu, 60);
+    run(gpu, 60);
+    EXPECT_FALSE(gpu.isSleeping());
+    EXPECT_LT(gpu.getPositions()[0].y, top - 1.0f) << "it hangs in the air";
+    EXPECT_NEAR(gpu.getPositions()[0].y, cpu.getPositions()[0].y, 0.05f);
 }
 
 // 3D_E-0753: any pin edit wakes a sleeping cloth. Settle a drape until both

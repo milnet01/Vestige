@@ -444,17 +444,16 @@ void ClothSimulator::simulate(float deltaTime)
     }
 
     // --- Sleep detection ---
-    // Track average kinetic energy per particle. When it drops below the
-    // threshold for several consecutive frames, freeze the cloth.
-    float totalKE = 0.0f;
+    // When the mean squared speed of the free particles stays below the
+    // threshold for several consecutive frames, freeze the cloth. Speed, not
+    // energy: a light cloth has little energy while it still falls.
+    float totalSpeed2 = 0.0f;
     uint32_t freeCount = 0;
     uint32_t count = static_cast<uint32_t>(m_positions.size());
     for (uint32_t i = 0; i < count; ++i)
     {
         if (m_inverseMasses[i] <= 0.0f) continue;
-        float speed2 = glm::dot(m_velocities[i], m_velocities[i]);
-        float mass = 1.0f / m_inverseMasses[i];
-        totalKE += 0.5f * mass * speed2;
+        totalSpeed2 += glm::dot(m_velocities[i], m_velocities[i]);
         ++freeCount;
     }
 
@@ -465,8 +464,8 @@ void ClothSimulator::simulate(float deltaTime)
         return;
     }
 
-    float avgKE = totalKE / static_cast<float>(freeCount);
-    if (avgKE < m_config.sleepThreshold && m_windModel.gustCurrent() < 0.05f)
+    float meanSpeed2 = totalSpeed2 / static_cast<float>(freeCount);
+    if (meanSpeed2 < m_config.sleepThreshold && m_windModel.gustCurrent() < 0.05f)
     {
         ++m_sleepFrames;
         if (m_sleepFrames >= CLOTH_SLEEP_FRAME_COUNT)

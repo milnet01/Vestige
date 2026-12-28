@@ -88,7 +88,7 @@ public:
     void setAdaptiveDamping(float factor) override;
     float getAdaptiveDamping() const override { return m_adaptiveDampingFactor; }
     bool isSleeping() const override { return m_sleeping; }
-    /// The sleep check judges each frame's kinetic-energy sums once the GPU
+    /// The sleep check judges each frame's speed sums once the GPU
     /// has finished them, so up to this many frames after the CPU backend would
     /// (3D_E-1229); a GPU further behind makes `simulate()` wait.
     static constexpr int SLEEP_STATS_SLOTS = 4;
@@ -164,7 +164,7 @@ public:
         BIND_PARTICLE_WIND_FBM = 10, ///< Phase 10.9 Sh4b — per-particle FBM perturbation (FULL).
         BIND_TRIANGLE_TURB     = 11, ///< Phase 10.9 Sh4b — per-triangle turbulence factor (FULL).
         BIND_REST_POSITIONS    = 12, ///< Phase 10.9 Cl10 — rest pose for the calm-wind blend.
-        BIND_VELOCITY_STATS    = 13, ///< Phase 10.9 Cl10 — free-particle speed² / KE / count sums.
+        BIND_VELOCITY_STATS    = 13, ///< Phase 10.9 Cl10 — free-particle speed² / count sums.
     };
 
     // -- Pin mutators (Step 9) --
@@ -292,8 +292,8 @@ private:
     /// Phase 10.9 Cl2 — dispatch only the cloth_normals compute shader.
     /// Shared by `simulate()` and `syncBuffersOnly()`.
     void dispatchNormalsShader(GLuint particleGroups);
-    /// Phase 10.9 Cl10 — sum speed², kinetic energy and the free-particle
-    /// count into `m_velocityStatsSSBO` (one workgroup, no readback).
+    /// Phase 10.9 Cl10 — sum speed² and the free-particle count
+    /// into `m_velocityStatsSSBO` (one workgroup, no readback).
     void dispatchVelocityStats();
     /// Judges every earlier frame's sums the GPU has finished, then queues this
     /// frame's, so `simulate()` waits for no GPU work (3D_E-1229).
@@ -301,7 +301,7 @@ private:
     /// Judges finished copies oldest first. With @p waitForOldest it waits for
     /// the oldest copy: only when the ring is full.
     void judgeFinishedSleepStatistics(bool waitForOldest);
-    /// The sleep state machine, given one frame's speed / KE / count sums
+    /// The sleep state machine, given one frame's speed / count sums
     /// and that frame's gust strength.
     void judgeSleep(const glm::vec4& stats, float gust);
     /// Drops a queued, unjudged copy of the sums: a pin edit, a reset, a
@@ -392,7 +392,7 @@ private:
     Shader m_normalsShader;
     Shader m_lraShader;
     Shader m_velocityShader;  ///< Phase 10.9 Cl10 — substep-end velocity recovery.
-    Shader m_velocityStatsShader;  ///< Phase 10.9 Cl10 — speed / KE reduction.
+    Shader m_velocityStatsShader;  ///< Phase 10.9 Cl10 — speed reduction.
     bool m_shadersLoaded = false;
     std::string m_shaderPath;
 
@@ -428,7 +428,7 @@ private:
     // Reductions run on the GPU; the sleep decision is a CPU branch on one
     // read-back vec4 (docs/phases/phase_10_9_cloth_gpu_parity_design.md).
     GlBuffer m_restPositionsSSBO;
-    GlBuffer m_velocityStatsSSBO;  ///< One vec4: x = sum speed², y = sum KE, z = free count.
+    GlBuffer m_velocityStatsSSBO;  ///< One vec4: x = sum speed², z = free count.
     /// The sleep check reads each frame's sums once the GPU has finished them
     /// (3D_E-1229): a frame copies them into a ring slot behind a fence, and
     /// later frames judge the finished slots in order. Only a GPU a whole ring

@@ -4,6 +4,7 @@
 /// @file test_cloth_simulator.cpp
 /// @brief Unit tests for the ClothSimulator XPBD system.
 #include "physics/cloth_constraint_graph.h"
+#include "physics/cloth_presets.h"
 #include "physics/cloth_simulator.h"
 #include "physics/gpu_cloth_simulator.h"
 #include "cloth_test_helpers.h"
@@ -118,6 +119,52 @@ TEST(ClothSimulator, GravityPullsUnpinnedClothDown)
     for (uint32_t i = 0; i < sim.getParticleCount(); ++i)
     {
         EXPECT_LT(after[i].y, y0) << "Particle " << i << " didn't fall";
+    }
+}
+
+// 3D_E-1501: the sleep check compared energy, of which a light cloth has little,
+// so a falling sheet stopped in mid-air.
+TEST(ClothSimulator, ALightSheetFallsUntilItRests_1501)
+{
+    ClothConfig cfg = clothSmallConfig(8, 8);
+    cfg.spacing = 0.1f;
+    cfg.particleMass = 0.005f;  // The lightest fabric.
+    ClothSimulator sim;
+    sim.initialize(cfg);
+    const float top = sim.getPositions()[0].y;
+    sim.setGroundPlane(top - 2.0f);
+
+    float previous = top;
+    int frame = 0;
+    for (; frame < 1200 && !sim.isSleeping(); ++frame)
+    {
+        sim.simulate(1.0f / 60.0f);
+        previous = sim.getPositions()[0].y;
+    }
+    EXPECT_NEAR(previous, top - 2.0f, 0.1f) << "asleep after " << frame << " frames";
+    EXPECT_TRUE(sim.isSleeping()) << "it never came to rest";
+}
+
+// The threshold is no use if a hanging cloth never gets under it.
+TEST(ClothSimulator, EveryPresetHangsStillInCalmAir_1501)
+{
+    for (int type = 1; type < static_cast<int>(ClothPresetType::COUNT); ++type)
+    {
+        ClothConfig cfg = ClothPresets::getPresetConfig(static_cast<ClothPresetType>(type)).solver;
+        cfg.width = 8;
+        cfg.height = 8;
+        cfg.spacing = 0.1f;
+        ClothSimulator sim;
+        sim.initialize(cfg);
+        for (const uint32_t corner : {0u, 7u})
+        {
+            sim.pinParticle(corner, sim.getPositions()[corner]);
+        }
+        for (int frame = 0; frame < 600 && !sim.isSleeping(); ++frame)
+        {
+            sim.simulate(1.0f / 60.0f);
+        }
+        EXPECT_TRUE(sim.isSleeping()) << ClothPresets::getPresetName(static_cast<ClothPresetType>(type));
     }
 }
 
