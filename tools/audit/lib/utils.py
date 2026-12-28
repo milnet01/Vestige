@@ -324,6 +324,17 @@ def backup_once(path: Path) -> None:
         backup.write_bytes(path.read_bytes())
 
 
+def append_line(path: Path, line: str) -> None:
+    """Add ``line`` at the end of ``path``, on a line of its own even when an
+    editor left the last one without a line break."""
+    with path.open("a+b") as f:
+        if f.tell() > 0:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+        f.write(line.encode("utf-8") + b"\n")
+
+
 _BUILD_ARTIFACT_PARTS = {
     "build", "out", "_deps", "__pycache__", ".git", ".cache", "node_modules",
 }

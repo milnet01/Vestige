@@ -162,6 +162,12 @@ class TestSaveVerified:
         assert "existing_key" in content
         assert "new_key" in content
 
+    def test_a_file_without_a_final_line_break_keeps_both_keys(self, tmp_path: Path):
+        """3D_E-1684: the new key was joined to the last line and both were lost."""
+        (tmp_path / ".audit_verified").write_text("old_key")
+        save_verified(tmp_path, "new_key", annotation="new")
+        assert load_verified(tmp_path) == {"old_key", "new_key"}
+
     def test_annotation_included(self, tmp_path: Path):
         save_verified(tmp_path, "abc123", annotation="confirmed real")
         content = (tmp_path / ".audit_verified").read_text()

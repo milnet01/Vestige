@@ -156,6 +156,13 @@ class TestSaveSuppression:
         assert "existing_key" in content
         assert "new_key" in content
 
+    def test_a_file_without_a_final_line_break_keeps_both_keys(self, tmp_path: Path):
+        """3D_E-1684: the new key was joined to the last line and both were lost."""
+        (tmp_path / ".audit_suppress").write_text("first_key\nold_key")
+        save_suppression(tmp_path, "new_key", annotation="new")
+        assert load_suppressions(tmp_path) == {"first_key", "old_key", "new_key"}
+        assert "\n\n" not in (tmp_path / ".audit_suppress").read_text()
+
     def test_annotation_included(self, tmp_path: Path):
         save_suppression(tmp_path, "abc123", annotation="false positive in test")
         content = (tmp_path / ".audit_suppress").read_text()

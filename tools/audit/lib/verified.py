@@ -28,6 +28,7 @@ import logging
 from pathlib import Path
 
 from .findings import Finding
+from .utils import append_line
 
 log = logging.getLogger("audit")
 
@@ -105,8 +106,7 @@ def save_verified(
             "# can distinguish reviewed vs unreviewed issues at a glance.\n"
             "\n"
         )
-    with path.open("a") as fh:
-        fh.write(f"{key}  # {annotation}\n")
+    append_line(path, f"{key}  # {annotation}")
     log.info("Saved verified key %s to %s", key, path)
 
 
