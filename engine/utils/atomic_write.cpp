@@ -7,11 +7,16 @@
 
 #include "core/logger.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <string>
 #include <system_error>
+#include <thread>
 
 #ifdef _WIN32
   #include <windows.h>
@@ -43,58 +48,88 @@ unsigned long processId()
 #endif
 }
 
-/// The temp file of write @a number: "<target>.<process id>-<number>.tmp".
+/// How the temp files of @a targetPath begin: ".vestige-<8 hex digits>-". The
+/// digits stand for the target's file name, whose own length would otherwise
+/// push the temp name past what a folder can hold.
+std::string tempNameStart(const fs::path& targetPath)
+{
+    const fs::path name = targetPath.filename();
+    std::uint32_t hash = 2166136261u;  // FNV-1a: the same in every run
+    for (const fs::path::value_type unit : name.native())
+    {
+        hash = (hash ^ static_cast<std::uint32_t>(unit)) * 16777619u;
+    }
+    char text[32];
+    std::snprintf(text, sizeof(text), ".vestige-%08x-", static_cast<unsigned>(hash));
+    return text;
+}
+
+/// The temp file of write @a number: tempNameStart, "<process id>-<number>.tmp".
 /// Two running copies, or two threads, that save one target at once each have
 /// their own, so the rename can only publish a whole file.
 fs::path tempPathFor(const fs::path& targetPath, unsigned number)
 {
     fs::path tmpPath = targetPath;
-    tmpPath += "." + std::to_string(processId()) + "-" + std::to_string(number) + ".tmp";
+    tmpPath.replace_filename(tempNameStart(targetPath) + std::to_string(processId()) + "-"
+                             + std::to_string(number) + ".tmp");
     return tmpPath;
 }
 
-/// Whether @a name is one tempPathFor() makes for a target called @a targetName.
-bool isTempNameOf(const std::string& name, const std::string& targetName)
+/// Whether @a name is exactly what tempPathFor() makes after @a start. Native
+/// strings, because a name in the folder need not convert to any other.
+bool isTempName(const fs::path::string_type& name, const fs::path::string_type& start)
 {
-    const std::string prefix = targetName + ".";
-    const std::string suffix = ".tmp";
-    return name.size() > prefix.size() + suffix.size()
-        && name.compare(0, prefix.size(), prefix) == 0
-        && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0
-        && name.find_first_not_of("0123456789-", prefix.size()) == name.size() - suffix.size();
+    if (name.compare(0, start.size(), start) != 0)
+    {
+        return false;
+    }
+    using Char = fs::path::value_type;
+    const auto isDigit = [](Char c) { return c >= Char('0') && c <= Char('9'); };
+    const auto idBegin = name.begin() + static_cast<std::ptrdiff_t>(start.size());
+    const auto idEnd = std::find_if_not(idBegin, name.end(), isDigit);
+    if (idEnd == idBegin || idEnd == name.end() || *idEnd != Char('-'))
+    {
+        return false;
+    }
+    const auto numberEnd = std::find_if_not(idEnd + 1, name.end(), isDigit);
+    return numberEnd != idEnd + 1
+        && fs::path::string_type(numberEnd, name.end()) == fs::path(".tmp").native();
 }
 
 /// Deletes the temp files that a crash part way through a write of
-/// @a targetPath left behind: "<target>.tmp", the one name earlier versions
-/// used, and numbered ones too old to belong to a write still running.
-void removeLeftoverTempFiles(const fs::path& targetPath)
+/// @a targetPath left behind, once too old to belong to a write still running.
+/// The write itself is done by then, so nothing here may fail it.
+void removeLeftoverTempFiles(const fs::path& targetPath) noexcept
 {
     constexpr auto LEFTOVER_AGE = std::chrono::hours(1);
-
-    std::error_code ec;
-    fs::path oldStyle = targetPath;
-    oldStyle += ".tmp";
-    if (!fs::is_directory(fs::symlink_status(oldStyle, ec)))
+    try
     {
-        fs::remove(oldStyle, ec);
+        const fs::path folder =
+            targetPath.has_parent_path() ? targetPath.parent_path() : fs::path(".");
+        const fs::path::string_type start = fs::path(tempNameStart(targetPath)).native();
+        const std::string targetName = targetPath.filename().u8string();
+        std::error_code ec;
+        const fs::directory_iterator end;
+        for (fs::directory_iterator it(folder, ec); !ec && it != end; it.increment(ec))
+        {
+            const fs::path name = it->path().filename();
+            std::error_code entryError;
+            if (!isTempName(name.native(), start) || !it->is_regular_file(entryError))
+            {
+                continue;
+            }
+            const auto written = fs::last_write_time(it->path(), entryError);
+            if (!entryError && fs::file_time_type::clock::now() - written > LEFTOVER_AGE
+                && fs::remove(it->path(), entryError))
+            {
+                Logger::info("Removed " + name.string() + ", left by an interrupted save of "
+                             + targetName);
+            }
+        }
     }
-
-    const fs::path folder = targetPath.has_parent_path() ? targetPath.parent_path() : fs::path(".");
-    const std::string targetName = targetPath.filename().u8string();
-    const fs::directory_iterator end;
-    ec.clear();
-    for (fs::directory_iterator it(folder, ec); !ec && it != end; it.increment(ec))
+    catch (...)
     {
-        if (!isTempNameOf(it->path().filename().u8string(), targetName))
-        {
-            continue;
-        }
-        std::error_code entryError;
-        const auto written = fs::last_write_time(it->path(), entryError);
-        if (!entryError && fs::file_time_type::clock::now() - written > LEFTOVER_AGE)
-        {
-            fs::remove(it->path(), entryError);
-        }
+        // A leftover that stays costs only its space.
     }
 }
 
@@ -150,11 +185,24 @@ Status renameAtomic(const fs::path& tmpPath, const fs::path& targetPath)
 {
     // MOVEFILE_REPLACE_EXISTING — overwrite the target.
     // MOVEFILE_WRITE_THROUGH    — return only after the new name is on disk.
-    BOOL ok = ::MoveFileExW(
-        tmpPath.wstring().c_str(),
-        targetPath.wstring().c_str(),
-        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-    return ok ? Status::Ok : Status::RenameFailed;
+    // Windows refuses the move while another replace, or a virus scanner, has
+    // the target open. That lasts milliseconds, so wait for it a few times.
+    constexpr int WAITS_MS[] = {5, 10, 20, 50, 100};
+    for (std::size_t attempt = 0;; ++attempt)
+    {
+        if (::MoveFileExW(tmpPath.wstring().c_str(), targetPath.wstring().c_str(),
+                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        {
+            return Status::Ok;
+        }
+        const DWORD error = ::GetLastError();
+        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION)
+            || attempt == std::size(WAITS_MS))
+        {
+            return Status::RenameFailed;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(WAITS_MS[attempt]));
+    }
 }
 
 #else

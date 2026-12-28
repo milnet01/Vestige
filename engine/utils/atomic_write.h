@@ -13,8 +13,10 @@
 /// (https://calvin.loncaric.us/articles/CreateFile.html).
 ///
 /// Steps:
-///   1. Write payload to `<target>.<process id>-<number>.tmp`, a name no
-///      other write has, in the same directory.
+///   1. Write payload to `.vestige-<hash>-<process id>-<number>.tmp`, a
+///      name no other write has, in the same directory. The hash stands for
+///      the target's file name. A later write of the same target deletes one
+///      that a crash left behind, and nothing else.
 ///      (Same-directory is required so `rename(2)` stays atomic —
 ///      cross-filesystem rename falls back to copy+unlink.)
 ///   2. `fsync(tmp_fd)` — flush file contents to disk.
@@ -64,7 +66,10 @@ enum class Status
 /// other than `Ok`, the target is either unchanged (old contents
 /// still there) or the write was durable but the directory entry
 /// may not have been flushed. Writes of one target may overlap, in this
-/// process or another: the last rename wins, with its whole contents.
+/// process or another: the last rename wins, with its whole contents. On
+/// Windows a target that something else holds open refuses the rename; it is
+/// tried again for up to 0.2 s, then `RenameFailed` is returned and the old
+/// contents stay.
 ///
 /// @param targetPath Absolute or relative path to the final file.
 /// @param contents   Bytes to write — may contain NULs.

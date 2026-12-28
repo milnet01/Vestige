@@ -416,6 +416,10 @@ TEST(ReviewB5NodeEditor, AFailedSaveLeavesTheOldLayoutFile_C448)
         const std::string payload = "{\"nodes\":{\"node:7\":{}}}";
         const auto reason = static_cast<ax::NodeEditor::SaveReasonFlags>(0u);
 
+        // Up to the process id: the same for every write of this file.
+        const std::string temp = AtomicWrite::TestHooks::nextTempPath(file).filename().string();
+        const std::string tempStart = temp.substr(0, temp.rfind('-'));
+
         AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::TempWriteFailed);
         EXPECT_FALSE(nodeEditorWidget_saveSettings(payload.data(), payload.size(), reason, &widget));
         EXPECT_EQ(readAll(), "{\"nodes\":{}}") << "a failed save clobbered the old file";
@@ -426,8 +430,7 @@ TEST(ReviewB5NodeEditor, AFailedSaveLeavesTheOldLayoutFile_C448)
         for (const auto& entry : fs::directory_iterator(file.parent_path()))
         {
             const std::string name = entry.path().filename().string();
-            EXPECT_TRUE(name.rfind(file.filename().string(), 0) != 0 || entry.path() == file)
-                << "a temp file was left behind: " << name;
+            EXPECT_TRUE(name.rfind(tempStart, 0) != 0) << "a temp file was left behind: " << name;
         }
 
         widget.shutdown();

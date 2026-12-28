@@ -17,24 +17,20 @@
 ///   durability guarantees ship consistently and duplicated
 ///   implementations can't silently drop a step.
 ///
-/// Before F7, `PrefabSystem::savePrefab` wrote directly via
-/// `std::ofstream`, never touching any `.tmp` sidecar. A crash-leftover
-/// `<target>.tmp` from a prior aborted save therefore survived the
-/// subsequent successful save — durability-blind and in direct
-/// violation of CLAUDE.md Rule 3 ("Reuse before rewriting").
+/// A save that writes with `std::ofstream` never clears what a crashed
+/// atomic write of the same target left behind.
 ///
-/// This test plants a stale `.tmp` sidecar alongside the target, calls
+/// This test plants such a leftover beside the target, calls
 /// `savePrefab`, and asserts:
 ///   (a) the target file was written with the new contents, and
 ///   (b) the stale `.tmp` sidecar is gone (each atomic write clears what
 ///       earlier ones left behind).
 ///
-/// (b) fails against a direct-`ofstream` save path that never opens the
-/// `.tmp` at all. It passes once `savePrefab` is routed through
-/// `AtomicWrite::writeFile`.
+/// (b) fails against a direct-`ofstream` save path.
 
 #include <gtest/gtest.h>
 
+#include "core/logger.h"
 #include "editor/prefab_system.h"
 #include "editor/recent_files.h"
 #include "resource/resource_manager.h"
@@ -43,6 +39,7 @@
 #include "scene/entity.h"
 #include "scene/scene.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -59,6 +56,34 @@
 
 using namespace Vestige;
 namespace fs = std::filesystem;
+
+namespace
+{
+
+/// Leaves a file at @a path, last written @a age ago.
+void plantFile(const fs::path& path, std::chrono::hours age)
+{
+    std::ofstream(path) << "planted";
+    fs::last_write_time(path, fs::file_time_type::clock::now() - age);
+}
+
+/// A temp file of @a target that no write to come will use.
+fs::path leftoverPath(const fs::path& target, const std::string& number)
+{
+    const fs::path next = AtomicWrite::TestHooks::nextTempPath(target);
+    const std::string name = next.filename().string();
+    return next.parent_path() / (name.substr(0, name.rfind('-') + 1) + number + ".tmp");
+}
+
+/// What a crash part way through an atomic write of @a target leaves behind.
+fs::path plantLeftover(const fs::path& target)
+{
+    const fs::path leftover = leftoverPath(target, "999999999");
+    plantFile(leftover, std::chrono::hours(2));
+    return leftover;
+}
+
+} // namespace
 
 namespace
 {
@@ -97,16 +122,8 @@ protected:
 TEST_F(AtomicWriteRoutingTest,
        POSIXRename_PrefabSaveClearsStaleTmpSidecar_Rule3)
 {
-    // Plant a stale `.tmp` sidecar — simulates a crash mid-save from a
-    // prior process that wrote `TestPrefab.json.tmp` but never completed
-    // the rename step.
     const fs::path targetPath = m_assetsDir / "prefabs" / "TestPrefab.json";
-    fs::path stalePath = targetPath;
-    stalePath += ".tmp";
-    {
-        std::ofstream stale(stalePath);
-        stale << "stale garbage from crashed save";
-    }
+    const fs::path stalePath = plantLeftover(targetPath);
     ASSERT_TRUE(fs::exists(stalePath))
         << "precondition: stale .tmp sidecar must exist before save";
 
@@ -125,10 +142,7 @@ TEST_F(AtomicWriteRoutingTest,
     EXPECT_TRUE(fs::exists(targetPath))
         << "savePrefab did not produce " << targetPath;
 
-    // (b) Stale .tmp sidecar cleared. A direct-`ofstream` write path
-    //     (pre-F7) never opens the .tmp at all, so the stale file
-    //     survives and this assertion fails — exactly the durability-
-    //     blind savePrefab the F7 refactor is pinning.
+    // (b) Leftover cleared, which only the atomic writer does.
     EXPECT_FALSE(fs::exists(stalePath))
         << "stale .tmp sidecar survived savePrefab — atomic-write "
            "helper was not invoked (CLAUDE.md Rule 3: reuse before "
@@ -206,12 +220,7 @@ TEST_F(RecentFilesAtomicWriteTest,
     // Plant the stale .tmp before the save runs.
     const fs::path target = storagePath();
     fs::create_directories(target.parent_path());
-    fs::path stale = target;
-    stale += ".tmp";
-    {
-        std::ofstream out(stale);
-        out << "stale garbage from a crashed save";
-    }
+    const fs::path stale = plantLeftover(target);
     ASSERT_TRUE(fs::exists(stale));
 
     RecentFiles rf;
@@ -264,7 +273,13 @@ TEST(AtomicWriteTempFile, OverlappingWritesOfOneTargetAllSucceedWhole)
         writer.join();
     }
 
+#ifdef _WIN32
+    // A replace may still be refused while others hold the file: an error, and
+    // the contents checked below are whole all the same.
+    EXPECT_LT(failures.load(), WRITERS * WRITES_EACH);
+#else
     EXPECT_EQ(failures.load(), 0);
+#endif
     std::ifstream in(target, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     ASSERT_EQ(text.size(), 20000u);
@@ -282,24 +297,49 @@ TEST(AtomicWriteTempFile, OnlyOldTempFilesOfTheTargetAreCleared)
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir);
-    const auto plant = [&dir](const char* name, std::chrono::hours age)
+    const fs::path target = dir / "temple.json";
+    const fs::path leftover = plantLeftover(target);
+    const fs::path inUse = leftoverPath(target, "999999998");
+    plantFile(inUse, std::chrono::hours(0));
+    const fs::path ofAnother = plantLeftover(dir / "other.json");
+    const std::string start = leftover.filename().string().substr(0, 18);  // ".vestige-<hash>-"
+    const std::vector<std::string> users = {
+        "temple.json.tmp", "temple.json.1.tmp", "temple.json.2026-12-27.tmp",
+        "temple.json.12-3.tmp", start + "12.tmp", start + "12-.tmp", start + "12-3.tmp.bak",
+        start + "12-3-4.tmp", start + "my-3.tmp"};
+    for (const std::string& name : users)
     {
-        std::ofstream(dir / name) << "left by a crash";
-        fs::last_write_time(dir / name, fs::file_time_type::clock::now() - age);
-    };
-    plant("settings.json.12-3.tmp", std::chrono::hours(2));
-    plant("settings.json.12-4.tmp", std::chrono::hours(0));      // may still be written
-    plant("settings.json.notes.tmp", std::chrono::hours(2));     // the user's own
-    plant("other.json.12-3.tmp", std::chrono::hours(2));
+        plantFile(dir / name, std::chrono::hours(48));
+    }
+    Logger::clearEntries();
 
-    EXPECT_EQ(AtomicWrite::writeFile(dir / "settings.json", "x"), AtomicWrite::Status::Ok);
+    EXPECT_EQ(AtomicWrite::writeFile(target, "x"), AtomicWrite::Status::Ok);
 
-    EXPECT_FALSE(fs::exists(dir / "settings.json.12-3.tmp"));
-    EXPECT_TRUE(fs::exists(dir / "settings.json.12-4.tmp"));
-    EXPECT_TRUE(fs::exists(dir / "settings.json.notes.tmp"));
-    EXPECT_TRUE(fs::exists(dir / "other.json.12-3.tmp"));
+    EXPECT_FALSE(fs::exists(leftover));
+    EXPECT_TRUE(fs::exists(inUse)) << "it may still be written";
+    EXPECT_TRUE(fs::exists(ofAnother));
+    for (const std::string& name : users)
+    {
+        EXPECT_TRUE(fs::exists(dir / name)) << name << " was deleted";
+    }
+    const auto entries = Logger::getEntries();
+    EXPECT_EQ(std::count_if(entries.begin(), entries.end(), [&leftover](const LogEntry& entry)
+              { return entry.message.find(leftover.filename().string()) != std::string::npos; }), 1)
+        << "a deleted file is named in the log";
     fs::remove_all(dir, ec);
 }
+
+#ifndef _WIN32  // Windows limits the whole path, and the temp folder's length varies
+TEST(AtomicWriteTempFile, TheLongestFileNameCanBeSaved)
+{
+    const Testing::ScopedTempDir dir("atomic_long_name");
+    const fs::path target = dir.path() / (std::string(250, 'a') + ".json");
+
+    EXPECT_EQ(AtomicWrite::writeFile(target, "x"), AtomicWrite::Status::Ok);
+
+    EXPECT_TRUE(fs::exists(target));
+}
+#endif
 
 #ifndef _WIN32
 // C-695: the temp file is created exclusively and never follows a link planted
