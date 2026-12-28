@@ -197,7 +197,7 @@ void          SettingsEditor::revert();
 
 1. `Window::shouldClose()` or a stop signal → publish `WindowCloseEvent`; its subscriber routes through the editor's unsaved-changes guard before clearing `m_isRunning`.
 2. `Timer::update()` → `dt` (clamped to 0.25 s); then run main-thread work the job system marshalled back.
-3. `Window::pollEvents()` → drains the GLFW queue; GLFW callbacks fire on the main thread, calling into `InputManager`'s static handlers, which `EventBus::publish` typed events synchronously to every subscriber. While minimised the loop waits for events, abandons the editor frame and skips the rest.
+3. `Window::pollEvents()` → drains the GLFW queue; GLFW callbacks fire on the main thread, calling into `InputManager`'s static handlers, which `EventBus::publish` typed events synchronously to every subscriber. While minimised the loop waits for events, starts no editor frame and skips the rest.
 4. Resize render FBOs, then editor viewport interaction and the editor's brush, terrain and architectural tools.
 5. `Scene::update(dt)`, then step the Jolt physics world.
 6. `SystemRegistry::updateAll(dt)` → walks systems in `UpdatePhase` order, measures each one with `steady_clock`, logs an over-budget warning when `m_lastUpdateTimeMs > m_frameBudgetMs`; then tick the subtitle queue and push the photosensitive caps into the renderer.

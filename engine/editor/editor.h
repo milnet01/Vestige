@@ -128,9 +128,11 @@ public:
     /// @brief Finalizes and renders the ImGui frame. Call before Window::swapBuffers().
     void endFrame();
 
-    /// @brief Ends the frame prepareFrame() opened without drawing it (a
-    ///        minimised window). ImGui asserts that every frame ends.
-    void abandonFrame();
+    /// @brief Takes the place of the whole frame while nothing is drawn (a
+    ///        minimised window). ImGui drops a field in use, with what was typed
+    ///        in it, after a frame that does not draw it; so no frame is started.
+    ///        No key or mouse button counts as held meanwhile.
+    void pauseFrame();
 
     /// @brief Updates the editor camera from input and applies smooth transitions.
     /// @param deltaTime Time since last frame.

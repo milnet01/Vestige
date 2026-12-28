@@ -1844,14 +1844,25 @@ void Editor::endFrame()
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }
 
-void Editor::abandonFrame()
+void Editor::pauseFrame()
 {
     if (!m_isInitialized)
     {
         return;
     }
 
-    ImGui::EndFrame();
+    // The viewport's tools still read the input, which the last drawn frame
+    // left as it was: a click would repeat for as long as the pause lasts.
+    ImGuiIO& io = ImGui::GetIO();
+    io.ClearInputKeys();
+    io.ClearInputMouse();
+    for (int button = 0; button < ImGuiMouseButton_COUNT; ++button)
+    {
+        io.MouseClicked[button] = false;
+        io.MouseDoubleClicked[button] = false;
+        io.MouseClickedCount[button] = 0;
+        io.MouseReleased[button] = false;
+    }
 }
 
 void Editor::updateEditorCamera(float deltaTime)

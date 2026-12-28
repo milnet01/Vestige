@@ -2029,10 +2029,19 @@ bool Engine::run()
             audio->getAudioEngine().setWorldPaused(m_worldClock.isSuspended());
         }
 
-        // Start ImGui frame early (so editor camera can read ImGui IO state)
+        // Start ImGui frame early (so editor camera can read ImGui IO state).
+        // A minimised window draws nothing further down, so it gets no frame.
+        const bool isMinimised = m_window->getHeight() <= 0;
         if (m_editor)
         {
-            m_editor->prepareFrame();
+            if (isMinimised)
+            {
+                m_editor->pauseFrame();
+            }
+            else
+            {
+                m_editor->prepareFrame();
+            }
         }
 
         // 3. Resize render FBOs to match the target dimensions:
@@ -2262,19 +2271,12 @@ bool Engine::run()
         m_inputManager->update();
 
         // 6. Renderer — draw the frame
-        int winHeight = m_window->getHeight();
-        if (winHeight <= 0)
+        if (isMinimised)
         {
             // Minimised: nothing to draw, no swap and no frame cap, so a bare
             // poll spun a CPU core at 100% (lane-02 lead). Sleep until an
             // event arrives, at most 0.1 s, so the loop still ticks.
             m_window->waitEvents(0.1);
-            // End the ImGui frame prepareFrame() opened: the next NewFrame
-            // asserts that the previous frame ended (3D_E-1144).
-            if (m_editor)
-            {
-                m_editor->abandonFrame();
-            }
             continue;  // Skip rendering when minimized
         }
 

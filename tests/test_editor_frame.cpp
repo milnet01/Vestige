@@ -86,3 +86,61 @@ TEST_F(EditorFrameGlTest, FullscreenStillShowsTheTemplateBoxAndTheWizard_1572)
     frames(3);
     EXPECT_NE(ImGui::GetTopMostPopupModal(), nullptr) << "no template box";
 }
+
+// A minimised window draws nothing, for as long as it stays so.
+TEST_F(EditorFrameGlTest, APauseKeepsTheFieldInUse_1819)
+{
+    float height = 1.0f;
+    const auto frames = [&](int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            m_editor.prepareFrame();
+            ImGui::Begin("Wall");
+            if (i == 0 && height == 1.0f && ImGui::GetActiveID() == 0)
+            {
+                ImGui::SetKeyboardFocusHere();
+            }
+            ImGui::InputFloat("Height", &height);
+            ImGui::End();
+            m_editor.endFrame();
+        }
+    };
+    frames(3);
+    ImGuiIO& io = ImGui::GetIO();
+    ASSERT_TRUE(io.WantTextInput);
+    const ImGuiID field = ImGui::GetActiveID();
+    io.AddInputCharactersUTF8("12");
+    frames(4);
+    io.AddFocusEvent(false);
+    frames(2);
+    for (int i = 0; i < 20; ++i)
+    {
+        m_editor.pauseFrame();
+    }
+    io.AddFocusEvent(true);
+    frames(2);
+    EXPECT_EQ(ImGui::GetActiveID(), field) << "the field is no longer in use";
+    io.AddInputCharactersUTF8(".5");
+    frames(4);
+    io.AddKeyEvent(ImGuiKey_Enter, true);
+    frames(2);
+    EXPECT_FLOAT_EQ(height, 12.5f);
+}
+
+// The viewport's tools read the mouse in a paused frame too.
+TEST_F(EditorFrameGlTest, AClickDoesNotRepeatDuringAPause_1819)
+{
+    const auto frame = [this]()
+    {
+        m_editor.prepareFrame();
+        m_editor.endFrame();
+    };
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    frame();
+    ASSERT_TRUE(ImGui::IsMouseClicked(0));
+    m_editor.pauseFrame();
+    EXPECT_FALSE(ImGui::IsMouseClicked(0));
+    EXPECT_FALSE(ImGui::IsMouseDown(0));
+}
