@@ -1049,8 +1049,11 @@ void Renderer::endFrame(float deltaTime)
             glm::mat3(m_lastView) * (-m_directionalLight.direction));
         // A surface facing the sun reads diffuse / PI (3D_E-0808); haze scatters on
         // that same scale.
-        fp.sunRadiance     = m_directionalLight.diffuse / glm::pi<float>();
-        fp.ambient         = m_directionalLight.ambient;
+        // Without a sun m_directionalLight is a default or an earlier scene's.
+        fp.sunRadiance     = m_hasDirectionalLight
+            ? m_directionalLight.diffuse / glm::pi<float>() : glm::vec3(0.0f);
+        fp.ambient         = m_hasDirectionalLight
+            ? m_directionalLight.ambient : glm::vec3(0.0f);
 
         // Authored froxel medium + density-noise look (slice 11.10 — the Fog
         // editor panel drives m_volumetricFogParams). The struct defaults
@@ -1720,7 +1723,8 @@ void Renderer::uploadSceneEffects(bool volumetricActive)
         m_screenShader.setFloat("u_heightFogFalloff",  effective.heightFogParams.heightFalloff);
         m_screenShader.setFloat("u_heightFogMaxOpacity", effective.heightFogParams.maxOpacity);
 
-        m_screenShader.setBool("u_sunInscatterEnabled", effective.sunInscatterEnabled);
+        m_screenShader.setBool("u_sunInscatterEnabled",
+                               effective.sunInscatterEnabled && m_hasDirectionalLight);
         m_screenShader.setVec3("u_sunInscatterColour",  effective.sunInscatterParams.colour);
         m_screenShader.setFloat("u_sunInscatterExponent", effective.sunInscatterParams.exponent);
         m_screenShader.setFloat("u_sunInscatterStart",    effective.sunInscatterParams.startDistance);

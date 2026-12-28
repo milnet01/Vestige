@@ -225,3 +225,20 @@ TEST_F(RendererFrameInputsTest, TheSkyIsDrawnWithTheClipDistanceOff_1608)
     EXPECT_EQ(glIsEnabled(GL_CLIP_DISTANCE0), GL_TRUE)
         << "what the water pass draws after the scene is still clipped";
 }
+
+TEST_F(RendererFrameInputsTest, ASceneWithoutASunGetsNoSunlitHaze_1640)
+{
+    m_data.directionalLight.diffuse = glm::vec3(3.0f);
+    m_data.directionalLight.ambient = glm::vec3(0.5f);
+    m_renderer->setSunInscatterEnabled(true);
+    drawFrame(m_camera);
+    ASSERT_GT(vec3Uniform("u_sunRadiance").r, 0.0f) << "a sun must light the haze";
+    ASSERT_EQ(vec3Uniform("u_ambient"), glm::vec3(0.5f));
+    ASSERT_EQ(intUniform("u_sunInscatterEnabled"), 1);
+
+    m_data.hasDirectionalLight = false;
+    drawFrame(m_camera);
+    EXPECT_EQ(vec3Uniform("u_sunRadiance"), glm::vec3(0.0f));
+    EXPECT_EQ(vec3Uniform("u_ambient"), glm::vec3(0.0f));
+    EXPECT_EQ(intUniform("u_sunInscatterEnabled"), 0);
+}
