@@ -234,8 +234,8 @@ void AudioSystem::update(float deltaTime)
     m_audioEngine.setMixerSnapshot(&m_engine->getAudioMixer());
     m_audioEngine.updateGains();
 
-    // A bus with any live sound above this volume, before ducking, is active
-    // for the router next frame.
+    // A bus with any sound the listener hears above this gain, before ducking,
+    // is active for the router next frame.
     constexpr float kBusActiveVolume = 0.01f;
 
     // EDIT mode: the scene is silent. Sounds started elsewhere (the Audio

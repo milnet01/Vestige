@@ -58,6 +58,8 @@ AudioSourceAlState composeAudioSourceAlState(
 
     state.audibleGain = resolveSourceGain(
         mixer, comp.bus, volumeAfterOcclusion, duckingGain);
+    state.unduckedGain = resolveSourceGain(
+        mixer, comp.bus, volumeAfterOcclusion, 1.0f);
     // AX12: fold the editor solo gate into the spatial output gain (uploaded by
     // applySourceState). Binary {0,1}; `audibleGain` leaves it out so the
     // eviction score stays solo-agnostic.
@@ -118,14 +120,16 @@ AudioSourceAlState composeAudioSourceAlState(
             const float curve = computeAttenuation(
                 comp.attenuationModel, params,
                 glm::length(entityPosition - listenerPosition));
-            state.gain        *= curve;
-            state.audibleGain *= curve;
+            state.gain         *= curve;
+            state.audibleGain  *= curve;
+            state.unduckedGain *= curve;
             break;
         }
         case AudioLodTier::Mute:
-            state.gain        = 0.0f;
-            state.audibleGain = 0.0f;
-            state.reverbSend  = 0.0f;
+            state.gain         = 0.0f;
+            state.audibleGain  = 0.0f;
+            state.unduckedGain = 0.0f;
+            state.reverbSend   = 0.0f;
             break;
     }
 

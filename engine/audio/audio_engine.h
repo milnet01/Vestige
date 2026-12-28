@@ -479,10 +479,13 @@ public:
     ///        ignored.
     void setSourceVolume(unsigned int source, float volume);
 
-    /// @brief 3D_E-0742 — per bus, whether any playing playback on it has a
-    ///        stored volume above `minVolume`. Every `playSound*` path
-    ///        records a playback, so this covers sounds from any caller.
-    std::array<bool, AudioBusCount> busesWithLivePlayback(float minVolume) const;
+    /// @brief 3D_E-0742 — per bus, whether the listener hears a playing
+    ///        playback on it louder than `minGain`: its volume, the mixer's
+    ///        sliders, a component's mute and occlusion, and distance count.
+    ///        Ducking does not, or a ducked bus could switch its own route
+    ///        off. Every `playSound*` path records a playback, so this covers
+    ///        sounds from any caller.
+    std::array<bool, AudioBusCount> busesWithLivePlayback(float minGain) const;
 
     /// @brief Caption-routing callback (Phase 10.9 P4).
     ///
@@ -1257,6 +1260,8 @@ private:
         /// bus/volume mix.
         bool             componentDriven = false;
         float            audibleGain     = 1.0f;
+        /// `audibleGain` before ducking, for `busesWithLivePlayback`.
+        float            unduckedGain    = 1.0f;
         /// How loud the samples themselves are: below 1 for a synthesised
         /// strike, whose level is baked into them.
         float            contentGain     = 1.0f;
@@ -1269,6 +1274,10 @@ private:
         bool             heldByPause     = false;
     };
     std::unordered_map<unsigned int, SourceMix> m_livePlaybacks;
+
+    /// @brief The gain OpenAL's distance curve gives a playback; 1 for one
+    ///        not placed in the world.
+    float distanceGainOf(const SourceMix& mix) const;
     bool m_worldPaused = false;
 
     /// @brief Starts a source `beginPlayback` prepared, or holds it when the

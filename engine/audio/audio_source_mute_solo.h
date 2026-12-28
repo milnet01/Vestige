@@ -56,7 +56,8 @@ public:
     }
 
     /// @brief Folds this source's switches into its composed state: mute and
-    ///        solo into the uploaded `gain`, mute alone into `audibleGain`.
+    ///        solo into the uploaded `gain`, mute alone into `audibleGain`
+    ///        and `unduckedGain`.
     ///        Solo is a listening aid, so a source silenced only by another's
     ///        solo still scores for eviction at what it would play at.
     void foldInto(std::uint32_t entityId, AudioSourceAlState& state) const
@@ -65,6 +66,7 @@ public:
         if (isMuted(entityId))
         {
             state.audibleGain = 0.0f;
+            state.unduckedGain = 0.0f;
         }
     }
 

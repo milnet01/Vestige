@@ -959,10 +959,7 @@ unsigned int AudioEngine::findSourceToEvict(SoundPriority incomingPriority,
         // composed gain, with occlusion, volume, LOD tier and mute) times the
         // distance attenuation OpenAL applies and the level of the samples,
         // so a faint voice goes before a loud one of the same tier.
-        const float distanceGain = mix.positioned
-            ? computeAttenuation(mix.model, mix.attenuation,
-                                 glm::length(mix.position - m_listenerPosition))
-            : 1.0f;
+        const float distanceGain = distanceGainOf(mix);
         const float mixGain = mix.componentDriven
             ? mix.audibleGain
             : resolveSourceGain(currentMixer(), mix.bus, mix.sourceVolume,
@@ -1131,12 +1128,23 @@ void AudioEngine::setSourceVolume(unsigned int source, float volume)
     }
 }
 
-std::array<bool, AudioBusCount> AudioEngine::busesWithLivePlayback(float minVolume) const
+float AudioEngine::distanceGainOf(const SourceMix& mix) const
+{
+    return mix.positioned
+        ? computeAttenuation(mix.model, mix.attenuation,
+                             glm::length(mix.position - m_listenerPosition))
+        : 1.0f;
+}
+
+std::array<bool, AudioBusCount> AudioEngine::busesWithLivePlayback(float minGain) const
 {
     std::array<bool, AudioBusCount> active{};
     for (const auto& [source, mix] : m_livePlaybacks)
     {
-        if (mix.sourceVolume > minVolume && isSourcePlaying(source))
+        const float mixGain = mix.componentDriven
+            ? mix.unduckedGain
+            : resolveSourceGain(currentMixer(), mix.bus, mix.sourceVolume, 1.0f);
+        if (mixGain * distanceGainOf(mix) * mix.contentGain > minGain && isSourcePlaying(source))
         {
             active[static_cast<std::size_t>(mix.bus)] = true;
         }
@@ -1981,6 +1989,7 @@ void AudioEngine::applySourceState(unsigned int source,
         SourceMix& mix = it->second;
         mix.componentDriven = true;
         mix.audibleGain     = state.audibleGain;
+        mix.unduckedGain    = state.unduckedGain;
         mix.positioned      = state.spatial;
         mix.position        = state.position;
         mix.model           = state.attenuationModel;

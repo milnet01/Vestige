@@ -43,6 +43,9 @@ struct AudioSourceAlState
     /// eviction score reads it; soloing a bus must not change which voices
     /// are evicted (AX12 INV-4). Not uploaded.
     float     audibleGain   = 1.0f;
+    /// `audibleGain` before ducking: whether the source is heard enough to
+    /// make its bus duck another. Not uploaded.
+    float     unduckedGain  = 1.0f;
 
     /// @name Attenuation
     /// @{
