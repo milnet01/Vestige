@@ -791,6 +791,61 @@ TEST_F(MenuWindowFitGl, CaptionsWaitWhileAMenuIsOpen_1803)
     m_ui->shutdown();
 }
 
+// Drawn with the interface font: the tails of the letters stay on the plate.
+TEST_F(MenuWindowFitGl, NothingOfACaptionHangsBelowItsPlate_1615)
+{
+    Engine engine;
+    ASSERT_TRUE(m_ui->initialize(engine));
+    ASSERT_TRUE(m_ui->getSpriteBatchRenderer().initialize(std::string(VESTIGE_FONT_DIR) + "/.."));
+    m_ui->setHighContrastMode(true);  // an opaque black plate
+    show(GameScreen::None, UIScalePreset::X1_0);
+    Subtitle caption;
+    caption.text = "gypqj";
+    caption.category = SubtitleCategory::Narrator;
+    caption.durationSeconds = 60.0f;
+    engine.getSubtitleQueue().enqueue(caption);
+
+    const WindowSize window{1280, 720};
+    for (const SubtitleSizePreset preset : {SubtitleSizePreset::Small, SubtitleSizePreset::XL})
+    {
+        SCOPED_TRACE(subtitleScaleFactorOf(preset));
+        engine.getSubtitleQueue().setSizePreset(preset);
+        const std::vector<unsigned char> pixels = render(window, 0.5f);
+        const auto red = [&](int x, int rowFromBottom)
+        {
+            return static_cast<int>(pixels[static_cast<std::size_t>(rowFromBottom * window.width
+                                                                    + x) * 4]);
+        };
+        // The plate's bottom left corner: the first black pixel from below.
+        const auto lowestBlack = [&]
+        {
+            for (int y = 0; y < window.height; ++y)
+            {
+                for (int x = 0; x < window.width; ++x)
+                {
+                    if (red(x, y) == 0)
+                    {
+                        return y;
+                    }
+                }
+            }
+            return -1;
+        };
+        const int plateBottom = lowestBlack();
+        ASSERT_GT(plateBottom, 0) << "no caption plate";
+        int below = 0;
+        for (int y = 0; y < plateBottom; ++y)
+        {
+            for (int x = 0; x < window.width; ++x)
+            {
+                below += std::abs(red(x, y) - 128) > 2 ? 1 : 0;
+            }
+        }
+        EXPECT_EQ(below, 0) << "pixels of the text under the plate";
+    }
+    m_ui->shutdown();
+}
+
 // The frame loop's own two steps: what the clock gives while a menu is open must
 // not use up the caption's time. The main menu is the end of that game.
 TEST_F(MenuWindowFitGl, ACaptionKeepsItsTimeBehindAMenuAndEndsWithTheGame_1803)

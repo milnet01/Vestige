@@ -139,6 +139,11 @@ public:
     ///        which counts FontStack::lookup invocations.
     const FontStack& getFontStack() const { return m_fontStack; }
 
+    /// @brief How tall a line of text is at scale 1: from the `y` given to
+    ///        renderText2D to under the lowest descender of any font in the
+    ///        stack. More than the pixel size. 0 when not initialized.
+    float getTextHeight() const;
+
     /// @brief Checks if the text renderer is initialized.
     bool isInitialized() const;
 

@@ -525,6 +525,7 @@ void UISystem::renderUI(int screenWidth, int screenHeight)
         params.screenWidth   = screenWidth;
         params.screenHeight  = screenHeight;
         params.fontPixelSize = text.getFont().getPixelSize();
+        params.fontTextHeightPx = text.getTextHeight();
         params.highContrast  = m_highContrast;
         auto lines = computeSubtitleLayout(
             m_engine->getSubtitleQueue(),

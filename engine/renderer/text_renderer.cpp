@@ -675,6 +675,18 @@ Font& TextRenderer::getFont()
     return *m_fontStack.fontAt(0);
 }
 
+float TextRenderer::getTextHeight() const
+{
+    // Every font is drawn on the first one's baseline.
+    float height = 0.0f;
+    for (std::size_t i = 0; i < m_fontStack.fontCount(); ++i)
+    {
+        height = std::max(height, m_fontStack.fontAt(0)->getAscender()
+                                      - m_fontStack.fontAt(i)->getDescender());
+    }
+    return height;
+}
+
 bool TextRenderer::isInitialized() const
 {
     return m_initialized;

@@ -70,6 +70,7 @@ struct SubtitleLayoutParams
     int   screenWidth  = 1920;   ///< Viewport width in pixels.
     int   screenHeight = 1080;   ///< Viewport height in pixels.
     int   fontPixelSize= 48;     ///< Pixel size the font atlas was loaded at.
+    float fontTextHeightPx = 48.0f; ///< How tall a row of text is at that size, descenders included (`TextRenderer::getTextHeight`).
     float baseReferencePx = 46.0f; ///< GAG 1080p minimum. Scaled with resolution.
     float referenceHeight = 1080.0f; ///< Reference viewport height for basePx scaling.
     float bottomMarginFrac = 0.12f;  ///< Distance from bottom of viewport, as fraction of height.

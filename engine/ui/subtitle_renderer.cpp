@@ -149,10 +149,10 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
     const float fontPixelSize = static_cast<float>(std::max(1, params.fontPixelSize));
     const float textScale = basePx / fontPixelSize;
 
-    // Estimate rendered line height. The font's own ascender+descender
-    // is atlas-size-dependent; use basePx as a proxy (safe overestimate
-    // that keeps plates non-overlapping for every loaded font).
-    const float lineHeightPx = basePx + 2.0f * params.platePaddingY;
+    // From the top of a row to under its descenders: taller than the type
+    // size, so a plate sized from basePx would leave the tails of g and y out.
+    const float rowHeightPx = params.fontTextHeightPx * textScale;
+    const float lineHeightPx = rowHeightPx + 2.0f * params.platePaddingY;
 
     // The widest a row may be, at the font's own size as the measurer sees it.
     const float maxRowWidthPx =
@@ -209,10 +209,10 @@ std::vector<SubtitleLineLayout> computeSubtitleLayout(
 
         // Plate height grows with wrapped-row count: one lineHeight
         // per row plus the top / bottom padding (already folded into
-        // lineHeightPx). Per-row step for text draws is basePx.
+        // lineHeightPx).
         const std::size_t rowCount = std::max<std::size_t>(
             1u, line.wrappedLines.size());
-        const float perRowAdvance = basePx + params.lineSpacingPx;
+        const float perRowAdvance = rowHeightPx + params.lineSpacingPx;
         line.lineStepPx = perRowAdvance;
         line.plateSize.y = lineHeightPx
             + static_cast<float>(rowCount - 1) * perRowAdvance;

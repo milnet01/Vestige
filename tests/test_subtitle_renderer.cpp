@@ -539,6 +539,32 @@ TEST(SubtitleRendererLayout, TallNewestCaptionDoesNotOverlapTheOneAbove)
                 lines[0].platePos.y + params.platePaddingY, 1e-3f);
 }
 
+// The interface font's letters, tails included, are about 1.21 times the type
+// size tall. Rows as tall as the type size left the tails out of the plate.
+TEST(SubtitleRendererLayout, ThePlateCoversTheTailsOfItsLastRow_1615)
+{
+    for (const SubtitleSizePreset preset : {SubtitleSizePreset::Small, SubtitleSizePreset::Medium,
+                                            SubtitleSizePreset::Large, SubtitleSizePreset::XL})
+    {
+        SCOPED_TRACE(subtitleScaleFactorOf(preset));
+        SubtitleQueue queue;
+        queue.setSizePreset(preset);
+        queue.enqueue(makeLine("Moses climbed Sinai under thunder clouds now", 3.0f,
+                               SubtitleCategory::Narrator));
+        SubtitleLayoutParams params;
+        params.fontTextHeightPx = 58.0f;
+        const auto lines = computeSubtitleLayout(queue, params, fixedWidth);
+        ASSERT_EQ(lines.size(), 1u);
+        const SubtitleLineLayout& line = lines[0];
+        ASSERT_EQ(line.wrappedLines.size(), 2u);
+
+        const float rowHeight = params.fontTextHeightPx * line.textScale;
+        EXPECT_GE(line.lineStepPx, rowHeight) << "the rows overlap";
+        EXPECT_NEAR(line.textBaseline.y + line.lineStepPx + rowHeight + params.platePaddingY,
+                    line.platePos.y + line.plateSize.y, 0.01f);
+    }
+}
+
 // The second row starts with a Latin word, but its caption is Hebrew.
 TEST(SubtitleRendererLayout, WrappedHebrewCaptionReadsRightToLeftOnEveryRow)
 {
