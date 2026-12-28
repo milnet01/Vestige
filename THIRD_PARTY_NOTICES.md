@@ -55,6 +55,9 @@ rule 8 (`CLAUDE.md`), each non-tag pin carries a written reason:
 OpenAL Soft is LGPL v2.1, which is **compatible with MIT distribution
 when linked dynamically**. The Vestige build links OpenAL dynamically
 (default CMake target) so the engine's MIT licensing is preserved.
+The build changes one of its files, `alc/effects/convolution.cpp`, to
+prepare impulse responses faster; `external/openal_fast_ir.cmake` holds
+the change and stays under OpenAL Soft's LGPL.
 Static linking would propagate LGPL constraints to consumers; do not
 change the link mode without a license review.
 

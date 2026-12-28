@@ -30,16 +30,17 @@ namespace Vestige::Procedural
 {
 
 /// @brief Impact approach speed (m/s) → linear loudness gain in [0, 1].
-///        Saturating: ~0 at a graze, a step at 3 m/s 0.24, a hard landing at
-///        8 m/s 0.70 (9 dB more), →1 for a crash. Drives the synthesised
-///        strike amplitude (`*Strike::energyGain`).
-///        FW: `impact_loudness_gain`, coeffs `speedScale = 0.053`,
-///        `speedPower = 1.5`.
+///        A slow step at 1 m/s gives 0.17, a quick one at 3 m/s 0.37, a hard
+///        landing at 8 m/s 0.75 and a crash, from 12 m/s, 1. Each doubling of
+///        the speed adds 4.3 dB. Drives the synthesised strike amplitude
+///        (`*Strike::energyGain`).
+///        FW: `impact_loudness_gain`, coeffs `fullSpeed = 12`,
+///        `speedPower = 0.72`.
 inline float impactLoudnessGain(float approachSpeed)
 {
-    constexpr float kSpeedScale = 0.053f;
-    constexpr float kSpeedPower = 1.5f;
-    const float g = 1.0f - std::exp(-kSpeedScale * std::pow(std::max(approachSpeed, 0.0f), kSpeedPower));
+    constexpr float kFullSpeed  = 12.0f;
+    constexpr float kSpeedPower = 0.72f;
+    const float g = std::pow(std::max(approachSpeed, 0.0f) / kFullSpeed, kSpeedPower);
     return std::clamp(g, 0.0f, 1.0f);  // FW `saturate`
 }
 

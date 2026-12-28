@@ -357,6 +357,7 @@ set(ENGINE_SOURCES
     audio/audio_ducking.cpp
     audio/audio_occlusion.cpp
     audio/audio_reverb.cpp
+    audio/reverb_ir_file.cpp
     audio/reverb_ir_pool.cpp
     audio/acoustic_bake.cpp
     audio/acoustic_baker.cpp

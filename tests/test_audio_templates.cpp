@@ -93,7 +93,7 @@ TEST(AudioTemplates, LoudnessGainIsZeroAtRestAndSaturatesTowardUnity)
     const auto& g = byName(all, "impact_loudness_gain");
 
     EXPECT_NEAR(evalAt(g, "approachSpeed", 0.0f), 0.0f, 1e-4f);   // a graze is silent
-    EXPECT_LT(evalAt(g, "approachSpeed", 20.0f), 1.0f);          // never exceeds unity
+    EXPECT_LE(evalAt(g, "approachSpeed", 20.0f), 1.0f);          // never exceeds unity
     EXPECT_GT(evalAt(g, "approachSpeed", 20.0f), 0.99f);         // hard strike ~ full scale
 }
 

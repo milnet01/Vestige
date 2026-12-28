@@ -15,13 +15,18 @@ namespace Vestige
 
 void AudioDeviceDialog::draw()
 {
-    if (m_question == nullptr || !m_question->isAsking())
+    if (m_question == nullptr)
     {
         return;
     }
+    const bool wanted = m_question->isAsking() || m_question->isSwitching();
     // Also reopens a dialog that ImGui closed while the question was not drawn
     // (in Play mode, say).
     bool closed = !ImGui::IsPopupOpen(TITLE);
+    if (!wanted && closed)
+    {
+        return;
+    }
     openRootPopupWhenFree(TITLE, closed);
 
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
@@ -29,6 +34,18 @@ void AudioDeviceDialog::draw()
     ImGui::SetNextWindowSize(ImVec2(420.0f, 0.0f), ImGuiCond_Appearing);
     if (!ImGui::BeginPopupModal(TITLE, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
+        return;
+    }
+    if (!wanted)
+    {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    if (m_question->isSwitching())
+    {
+        ImGui::TextWrapped("Switching the sound output. Please wait.");
+        ImGui::EndPopup();
         return;
     }
     ImGui::TextWrapped("%s", m_question->change() == AudioDeviceChange::Lost
@@ -46,7 +63,7 @@ void AudioDeviceDialog::draw()
     if (yes || no)
     {
         m_question->answer(yes);
-        if (!m_question->isAsking())
+        if (!m_question->isSwitching())
         {
             ImGui::CloseCurrentPopup();
         }

@@ -336,9 +336,9 @@ Mirror the AX6 EFX block (`audio_engine.cpp:139–170`) exactly:
 2. `alGenAuxiliaryEffectSlots(1, …)` for the presets' slot
    (`kPresetReverbSlot`) + `alGenEffects(1, &m_reverbEffect)`, which is always
    the parametric `AL_EFFECT_REVERB`. The convolution backend adds slots for
-   IRs, `kReverbSlots` in all. Attaching an IR costs the main thread about 5 ms
-   per second of IR on the dev CPU, several times that when it is busy, so the
-   rooms ahead are prepared in slots of their own (§5.2 step 3).
+   IRs, `kReverbSlots` in all. Attaching an IR costs the main thread about
+   1 ms per second of IR on the dev CPU, twice that when it is busy, so the
+   rooms ahead are prepared in slots of their own, one a frame (§5.2 step 3).
 3. **Backend selection (once, at init):**
    - If `alIsExtensionPresent("AL_SOFTX_convolution_effect")`:
      `m_reverbBackend = Convolution`; locally define
@@ -366,9 +366,13 @@ Mirror the AX6 EFX block (`audio_engine.cpp:139–170`) exactly:
 Convolution backend applies an IR by attaching the IR buffer to the slot:
 `alAuxiliaryEffectSloti(m_reverbSlot, AL_BUFFER, irBuffer)`, then attaching
 `m_convolutionEffect`. The attach prepares the IR on the calling (main) thread:
-about 1 ms per second of IR per channel at the device's sample rate, and some 18
-times that at another rate, so `loadReverbIr` converts every IR to the device's
-rate first. Either backend applies a `ReverbParams` by setting the `AL_REVERB_*`
+about 0.4 ms per second of IR per channel at the device's sample rate, and many
+times that at another rate, so `readReverbIr` converts every IR to the device's
+rate first. The driver does it inside one call under a lock that every other
+sound call waits for, so it cannot be split over frames or given to a thread;
+`external/openal_fast_ir.cmake` makes it four to five times faster than upstream.
+Reading the file, converting and levelling it happen on a worker
+(`requestReverbIr`); the room is silent until then. Either backend applies a `ReverbParams` by setting the `AL_REVERB_*`
 properties on `m_reverbEffect`, then attaching it to the slot.
 
 **Cleanup** deletes effect + slot in `shutdown()` alongside the existing filter

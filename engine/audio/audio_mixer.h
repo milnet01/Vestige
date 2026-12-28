@@ -208,8 +208,10 @@ struct VoiceCandidate
     SoundPriority priority      = SoundPriority::Normal;
     float         effectiveGain = 1.0f;
     float         ageSeconds    = 0.0f;
-    /// Whether a louder sound of its own tier may take its place: a one-shot,
-    /// not a loop or a voice some component drives.
+    /// Whether a louder sound of its own tier may take its place: a
+    /// synthesised strike (a footstep or a knock), of which one more or less is
+    /// not missed. Never a sound from a file, which may be a line of speech or
+    /// a warning, a loop or a voice some component drives.
     bool          replaceable   = false;
 };
 
@@ -250,7 +252,8 @@ inline constexpr float SAME_TIER_EVICTION_MARGIN = 1.41f;
 ///        With none, the quietest `replaceable` voice of the same tier goes
 ///        if the incoming sound is louder by `SAME_TIER_EVICTION_MARGIN`.
 ///        Returns `std::size_t{-1}` when no voice qualifies: the incoming
-///        sound drops.
+///        sound drops. An incoming strike takes only `replaceable` voices, in
+///        a lower tier too: a step does not cut off speech or music.
 ///
 /// The engine's pool-exhaustion retry in `AudioEngine::acquireSource`
 /// calls this; on a non-sentinel result it releases that source and
@@ -259,9 +262,11 @@ inline constexpr float SAME_TIER_EVICTION_MARGIN = 1.41f;
 /// @param incomingGain What the listener would hear of the incoming sound,
 ///        as `VoiceCandidate::effectiveGain`. 0 never takes a voice of the
 ///        same tier.
+/// @param incomingIsStrike Whether it is a synthesised strike itself.
 std::size_t chooseVoiceToEvictForIncoming(
     const std::vector<VoiceCandidate>& voices,
     SoundPriority incomingPriority,
-    float incomingGain);
+    float incomingGain,
+    bool incomingIsStrike = false);
 
 } // namespace Vestige

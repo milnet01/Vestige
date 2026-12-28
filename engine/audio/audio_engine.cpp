@@ -4,8 +4,6 @@
 /// @file audio_engine.cpp
 /// @brief AudioEngine implementation — OpenAL device, source pool, buffer cache.
 #include "audio/audio_engine.h"
-#include "audio/ir_level.h"
-#include "audio/pcm_resample.h"
 #include "audio/audio_source_state.h"
 #include "audio/procedural/audio_curves.h"
 #include "core/logger.h"
@@ -21,8 +19,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <memory>
+#include <string_view>
 
 namespace Vestige
 {
@@ -322,6 +322,13 @@ bool AudioEngine::initialize()
     }
     m_disconnectExtPresent =
         alcIsExtensionPresent(m_device, "ALC_EXT_disconnect") == ALC_TRUE;
+    m_alcGetInteger64vSOFT = nullptr;
+    if (alcIsExtensionPresent(m_device, "ALC_SOFT_device_clock") == ALC_TRUE)
+    {
+        m_alcGetInteger64vSOFT = reinterpret_cast<void*>(
+            alcGetProcAddress(m_device, "alcGetInteger64vSOFT"));
+    }
+    m_clockSample = ClockSample{};
 
     if (m_alcReopenDeviceSOFT == nullptr || !m_deviceEventsActive)
     {
@@ -350,6 +357,7 @@ bool AudioEngine::initialize()
 void AudioEngine::shutdown()
 {
     dropPrefetchedClips();
+    m_irReads.clear();
 
     // Keyed on the device, not m_available: a lost device leaves the engine
     // unavailable with its context and sources still to release.
@@ -835,7 +843,8 @@ unsigned int AudioEngine::claimFreeSource()
     return 0;
 }
 
-unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority, float incomingGain)
+unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority, float incomingGain,
+                                        bool incomingIsStrike)
 {
     if (!m_available)
     {
@@ -856,7 +865,8 @@ unsigned int AudioEngine::acquireSource(SoundPriority incomingPriority, float in
 
     // Phase 10.9 P7 — still no slot. Take over a voice that matters less; with
     // none, the incoming drops.
-    if (const unsigned int victimSource = findSourceToEvict(incomingPriority, incomingGain);
+    if (const unsigned int victimSource =
+            findSourceToEvict(incomingPriority, incomingGain, incomingIsStrike);
         victimSource != 0)
     {
         releaseSource(victimSource);  // stops the voice, frees pool slot
@@ -879,7 +889,8 @@ bool AudioEngine::hasFreeSource() const
     return std::find(m_sourceInUse.begin(), m_sourceInUse.end(), std::uint8_t{0}) != m_sourceInUse.end();
 }
 
-bool AudioEngine::canAcquireSource(SoundPriority incomingPriority, float incomingGain)
+bool AudioEngine::canAcquireSource(SoundPriority incomingPriority, float incomingGain,
+                                   bool incomingIsStrike)
 {
     if (!m_available)
     {
@@ -890,11 +901,12 @@ bool AudioEngine::canAcquireSource(SoundPriority incomingPriority, float incomin
         return true;
     }
     reclaimFinishedSources();
-    return hasFreeSource() || findSourceToEvict(incomingPriority, incomingGain) != 0;
+    return hasFreeSource()
+        || findSourceToEvict(incomingPriority, incomingGain, incomingIsStrike) != 0;
 }
 
 unsigned int AudioEngine::findSourceToEvict(SoundPriority incomingPriority,
-                                            float incomingGain) const
+                                            float incomingGain, bool incomingIsStrike) const
 {
     const auto now = std::chrono::steady_clock::now();
     std::vector<VoiceCandidate> candidates;
@@ -918,14 +930,14 @@ unsigned int AudioEngine::findSourceToEvict(SoundPriority incomingPriority,
         VoiceCandidate c;
         c.priority      = mix.priority;
         c.effectiveGain = mixGain * distanceGain * mix.contentGain;
-        c.replaceable   = !mix.looping && !mix.componentDriven;
+        c.replaceable   = mix.strike;
         c.ageSeconds = std::chrono::duration<float>(now - mix.startTime).count();
         candidates.push_back(c);
         candidateSources.push_back(source);
     }
 
     const std::size_t victimIdx =
-        chooseVoiceToEvictForIncoming(candidates, incomingPriority, incomingGain);
+        chooseVoiceToEvictForIncoming(candidates, incomingPriority, incomingGain, incomingIsStrike);
     return victimIdx != static_cast<std::size_t>(-1) ? candidateSources[victimIdx] : 0;
 }
 
@@ -1284,7 +1296,7 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
     ++m_synthStrikes;
     const float audibleGain = synthLoudnessAt(approachSpeed, position)
         * resolveSourceGain(currentMixer(), bus, 1.0f, effectiveDuck(bus));
-    if (!canAcquireSource(priority, audibleGain))
+    if (!canAcquireSource(priority, audibleGain, true))
     {
         return 0;
     }
@@ -1302,7 +1314,7 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
         return 0;  // silent strike (no modes / zero rate) — nothing to play.
     }
 
-    ALuint source = acquireSource(priority, audibleGain);
+    ALuint source = acquireSource(priority, audibleGain, true);
     if (source == 0)
     {
         return 0;
@@ -1345,7 +1357,9 @@ unsigned int AudioEngine::playSynth(SurfaceMaterial material, float approachSpee
     // per-source volume is unity (no AX9 LUFS makeup — synth has no path key).
     const float initialGain =
         beginPlayback(source, buffer, bus, 1.0f, 1.0f, priority, false);
-    m_livePlaybacks[source].contentGain = Procedural::impactLoudnessGain(approachSpeed);
+    SourceMix& mix = m_livePlaybacks[source];
+    mix.contentGain = Procedural::impactLoudnessGain(approachSpeed);
+    mix.strike = true;
 
     // AX12 — feed the editor spectrum viewer this freshly-synthesised block
     // (content gain = initialGain, no solo). Only while the Debug tab is active
@@ -1629,27 +1643,79 @@ void AudioEngine::onDeviceChanged()
     m_deviceChangePending.store(true, std::memory_order_release);
 }
 
+bool AudioEngine::isDeviceConnected() const
+{
+    if (m_deviceConnectedQuery)
+    {
+        return m_deviceConnectedQuery();
+    }
+    ALCint value = ALC_TRUE;
+    if (m_disconnectExtPresent)
+    {
+        alcGetIntegerv(m_device, ALC_CONNECTED, 1, &value);
+    }
+    return value != ALC_FALSE;
+}
+
+std::optional<std::int64_t> AudioEngine::deviceClock() const
+{
+    if (m_alcGetInteger64vSOFT == nullptr || m_device == nullptr)
+    {
+        return std::nullopt;
+    }
+    ALCint64SOFT nanoseconds = 0;
+    reinterpret_cast<LPALCGETINTEGER64VSOFT>(m_alcGetInteger64vSOFT)(
+        m_device, ALC_DEVICE_CLOCK_SOFT, 1, &nanoseconds);
+    return nanoseconds;
+}
+
+void AudioEngine::sampleDeviceClock()
+{
+    // Longer than the driver goes between two blocks of sound.
+    constexpr std::chrono::milliseconds SAMPLE_INTERVAL(250);
+    const auto now = std::chrono::steady_clock::now();
+    if (now - m_clockSample.takenAt < SAMPLE_INTERVAL)
+    {
+        return;
+    }
+    if (const auto clock = deviceClock())
+    {
+        m_clockSample = {*clock, now, *clock != m_clockSample.deviceNanoseconds};
+    }
+}
+
+bool AudioEngine::deviceClockRuns() const
+{
+    // Unchanged since a sample taken only just now says nothing; what that
+    // sample found does.
+    const auto clock = deviceClock();
+    return !clock || *clock != m_clockSample.deviceNanoseconds || m_clockSample.moved;
+}
+
+bool AudioEngine::playsOnDefaultDevice() const
+{
+    if (!m_available || m_device == nullptr || !isDeviceConnected() || !deviceClockRuns())
+    {
+        return false;
+    }
+    // Reading the list of devices is what refreshes the default one's name.
+    alcGetString(nullptr, ALC_ALL_DEVICES_SPECIFIER);
+    const ALCchar* const defaultName = alcGetString(nullptr, ALC_DEFAULT_ALL_DEVICES_SPECIFIER);
+    const ALCchar* const openName = alcGetString(m_device, ALC_ALL_DEVICES_SPECIFIER);
+    return defaultName != nullptr && openName != nullptr && *openName != '\0'
+        && std::string_view(defaultName) == openName;
+}
+
 bool AudioEngine::pollAndHandleDeviceChange()
 {
     // An unplugged device reads ALC_CONNECTED false (ALC_EXT_disconnect).
-    if (m_available && m_device != nullptr
-        && (m_deviceConnectedQuery || m_disconnectExtPresent))
+    if (m_available && m_device != nullptr)
     {
-        bool connected = true;
-        if (m_deviceConnectedQuery)
-        {
-            connected = m_deviceConnectedQuery();
-        }
-        else
-        {
-            ALCint value = ALC_TRUE;
-            alcGetIntegerv(m_device, ALC_CONNECTED, 1, &value);
-            connected = (value != ALC_FALSE);
-        }
-        if (!connected)
+        if (!isDeviceConnected())
         {
             return onDeviceDisconnected();
         }
+        sampleDeviceClock();
     }
 
     // Idle fast path: a single relaxed-acquire exchange per frame. The
@@ -1713,15 +1779,21 @@ bool AudioEngine::reopenToDefaultDevice()
     constexpr const ALCchar* DRIVER_DEFAULT = nullptr;
     // Keyed on the open device, not m_available, so a lost device can come back.
     bool swapped = false;
+    m_noDeviceFound = false;
     if (m_deviceReopenCall)
     {
         swapped = m_deviceReopenCall(DRIVER_DEFAULT);
     }
-    else if (m_alcReopenDeviceSOFT != nullptr && m_device != nullptr && !defaultDeviceOpens())
+    else if (m_device == nullptr)
     {
+        m_noDeviceFound = true;
+    }
+    else if (m_alcReopenDeviceSOFT != nullptr && !defaultDeviceOpens())
+    {
+        m_noDeviceFound = true;
         Logger::warning("[AudioEngine] The system offers no sound device — device unchanged");
     }
-    else if (m_alcReopenDeviceSOFT != nullptr && m_device != nullptr)
+    else if (m_alcReopenDeviceSOFT != nullptr)
     {
         auto reopen = reinterpret_cast<LPALCREOPENDEVICESOFT>(m_alcReopenDeviceSOFT);
         if (reopen(m_device, DRIVER_DEFAULT, nullptr) == ALC_TRUE)
@@ -2015,57 +2087,112 @@ unsigned int AudioEngine::attachedReverbIr(int slot) const
 
 unsigned int AudioEngine::loadReverbIr(const std::string& path)
 {
-    return loadReverbIrWithin(path, std::numeric_limits<size_t>::max());
+    const std::string safePath = reverbIrPathToRead(path);
+    if (safePath.empty())
+    {
+        return pooledReverbIr(path);
+    }
+    return poolReverbIr(path, readReverbIr(safePath, deviceSampleRate()),
+                        std::numeric_limits<size_t>::max());
 }
 
-unsigned int AudioEngine::loadReverbIrWithin(const std::string& path, size_t budgetBytes)
+unsigned int AudioEngine::requestReverbIr(const std::string& path, JobSystem& jobs)
+{
+    return requestReverbIrWithin(path, jobs, std::numeric_limits<size_t>::max()).buffer;
+}
+
+bool AudioEngine::preloadReverbIr(const std::string& path, JobSystem& jobs)
+{
+    // Fitting under the limit, it evicts none that is pooled already.
+    return requestReverbIrWithin(path, jobs, m_reverbIrPool.limitBytes()).settled;
+}
+
+AudioEngine::IrRequest AudioEngine::requestReverbIrWithin(const std::string& path, JobSystem& jobs,
+                                                          size_t budgetBytes)
+{
+    auto it = m_irReads.find(path);
+    if (it == m_irReads.end())
+    {
+        const std::string safePath = reverbIrPathToRead(path);
+        if (safePath.empty())
+        {
+            return {pooledReverbIr(path), true};
+        }
+        // What was read for a room that nobody asks for any more goes.
+        for (auto old = m_irReads.begin(); old != m_irReads.end();)
+        {
+            old = old->second->done.load(std::memory_order_acquire) ? m_irReads.erase(old) : std::next(old);
+        }
+        // The worker holds only the shared result and copies, so a dropped
+        // entry, or this engine going away, leaves it nothing dangling.
+        auto read = std::make_shared<IrRead>();
+        jobs.submitBackground([read, safePath, rate = deviceSampleRate()]()
+        {
+            read->ir = readReverbIr(safePath, rate);
+            read->done.store(true, std::memory_order_release);
+        });
+        it = m_irReads.emplace(path, std::move(read)).first;
+    }
+    if (!it->second->done.load(std::memory_order_acquire))
+    {
+        return {0, false};
+    }
+    const std::shared_ptr<IrRead> read = it->second;
+    m_irReads.erase(it);
+    return {m_available ? poolReverbIr(path, read->ir, budgetBytes) : 0, true};
+}
+
+bool AudioEngine::isReadingReverbIr(const std::string& path) const
+{
+    return m_irReads.count(path) != 0;
+}
+
+bool AudioEngine::reverbIrReadsDone() const
+{
+    return std::all_of(m_irReads.begin(), m_irReads.end(), [](const auto& read)
+                       { return read.second->done.load(std::memory_order_acquire); });
+}
+
+unsigned int AudioEngine::pooledReverbIr(const std::string& path)
+{
+    return m_available && m_failedIrLoads.count(path) == 0 ? m_reverbIrPool.find(path) : 0;
+}
+
+std::uint32_t AudioEngine::deviceSampleRate() const
+{
+    ALCint rate = 0;
+    alcGetIntegerv(m_device, ALC_FREQUENCY, 1, &rate);
+    return rate > 0 ? static_cast<std::uint32_t>(rate) : 0;
+}
+
+std::string AudioEngine::reverbIrPathToRead(const std::string& path)
 {
     // Path sandbox (design §4.1) — same gate as loadBuffer, run before the
     // availability check so paths can't be probed via the audio API. A
     // remembered failure answers first, as in loadBuffer.
     if (m_failedIrLoads.count(path) != 0)
     {
-        return 0;
+        return {};
     }
-    const std::string safePath = validatePath(path);
+    std::string safePath = validatePath(path);
     if (safePath.empty())
     {
         m_failedIrLoads.insert(path);
-        return 0;
+        return {};
     }
-    if (!m_available)
-    {
-        return 0;
-    }
+    // Pooled by the caller's path (mirrors loadBuffer), read from safePath.
+    return m_available && m_reverbIrPool.find(path) == 0 ? safePath : std::string();
+}
 
-    // Cache hit — the pool promotes the path to MRU and returns its buffer.
-    // Keyed by the caller's path (mirrors loadBuffer); decoded from safePath.
-    if (unsigned int cached = m_reverbIrPool.find(path))
-    {
-        return cached;
-    }
-
-    // Decode WAV → s16 PCM via the shared AudioClip decoder. No LRU clip cache,
-    // no AX9 loudness measurement — an IR is convolution data, not a played clip.
-    auto clip = AudioClip::loadFromFile(safePath);
-    if (!clip)
+unsigned int AudioEngine::poolReverbIr(const std::string& path,
+                                       const std::optional<ReverbIrSamples>& ir, size_t budgetBytes)
+{
+    if (!ir)
     {
         m_failedIrLoads.insert(path);
         return 0;
     }
-    // Stored at the device's rate: attaching an IR of another rate makes the
-    // driver convert it there and then, which takes it several times longer.
-    ALCint deviceRate = 0;
-    alcGetIntegerv(m_device, ALC_FREQUENCY, 1, &deviceRate);
-    const std::uint32_t rate = deviceRate > 0
-        ? static_cast<std::uint32_t>(deviceRate) : clip->getSampleRate();
-    const std::vector<std::int16_t> samples = resamplePcm16(
-        clip->getSamples(), clip->getChannels(), clip->getSampleRate(), rate);
-    // Mono and stereo, all that a room is recorded or baked in, as floats; more
-    // channels as 16-bit, for which the loader has the format and layout.
-    const std::vector<float> levelled = irAtUnitEnergy(samples, clip->getChannels());
-    const bool asFloat = clip->getChannels() <= 2;
-    const size_t bytes = samples.size() * (asFloat ? sizeof(float) : sizeof(std::int16_t));
+    const size_t bytes = ir->bytes();
     if (m_reverbIrPool.bytes() + bytes > budgetBytes)
     {
         return 0;  // would push the pool past the caller's budget
@@ -2074,21 +2201,14 @@ unsigned int AudioEngine::loadReverbIrWithin(const std::string& path, size_t bud
     ALuint buffer = 0;
     alGetError();  // clear an earlier, unrelated error so the check below is this upload's
     alGenBuffers(1, &buffer);
-    if (asFloat)
+    if (ir->pcm.empty())
     {
-        alBufferData(buffer,
-                     clip->getChannels() == 1 ? AL_FORMAT_MONO_FLOAT32 : AL_FORMAT_STEREO_FLOAT32,
-                     levelled.data(), static_cast<ALsizei>(bytes), static_cast<ALsizei>(rate));
+        alBufferData(buffer, ir->channels == 1 ? AL_FORMAT_MONO_FLOAT32 : AL_FORMAT_STEREO_FLOAT32,
+                     ir->floats.data(), static_cast<ALsizei>(bytes), static_cast<ALsizei>(ir->rate));
     }
     else
     {
-        std::vector<std::int16_t> pcm;
-        pcm.reserve(levelled.size());
-        for (const float s : levelled)
-        {
-            pcm.push_back(static_cast<std::int16_t>(std::lround(s * 32767.0f)));
-        }
-        uploadPcm16(buffer, clip->getChannels(), pcm.data(), bytes, rate);
+        uploadPcm16(buffer, ir->channels, ir->pcm.data(), bytes, ir->rate);
     }
     if (alGetError() != AL_NO_ERROR)
     {
@@ -2101,27 +2221,6 @@ unsigned int AudioEngine::loadReverbIrWithin(const std::string& path, size_t bud
     reapEvictedReverbIrs(
         m_reverbIrPool.insert(path, buffer, bytes));
     return buffer;
-}
-
-size_t AudioEngine::preloadReverbIrs(const std::vector<std::string>& paths)
-{
-    // Each load must fit under the limit, so no insert evicts an IR this
-    // call already pooled. An IR that does not fit is skipped; a smaller one
-    // later in the list may still fit.
-    const size_t limit = m_reverbIrPool.limitBytes();
-    size_t pooled = 0;
-    for (const std::string& path : paths)
-    {
-        if (m_reverbIrPool.bytes() >= limit)
-        {
-            break;
-        }
-        if (loadReverbIrWithin(path, limit) != 0)
-        {
-            ++pooled;
-        }
-    }
-    return pooled;
 }
 
 void AudioEngine::attachReverbIr(int slot, unsigned int irBuffer)

@@ -501,7 +501,9 @@ explicitly documented as running on an internal thread).
 (`AudioDeviceQuestion`: a dialog in the editor, a toast that names the
 `SwitchAudioDevice` key in play); `Off` ignores. In play the key moves sound to the
 default device whether or not anything asked: a sound server that stops may say
-nothing. After a swap,
+nothing. A switch first shows that it is coming, for half a second, because it
+blocks the main thread while the driver opens the device; it is not made at all
+when the open device is the default one and its clock runs. After a swap,
 re-run `applyHrtfSettings()` so HRTF Auto re-detects headphones (the Phase 10 HRTF
 Auto path already exists — audio_engine.h:374/445).
 

@@ -133,9 +133,11 @@ void notifyScreenshotSaved(UISystem* ui, const std::string& path)
     ui->getNotifications().push(toast);
 }
 
-/// Shows a toast that the sound output changed or is gone, naming the key that
-/// switches to the current one (3D_E-1465). Longer than most: it asks something.
-void notifyAudioDeviceChange(UISystem* ui, const InputActionMap& bindings, AudioDeviceChange change)
+/// Shows a toast about the sound output: what happened to it, or how a switch
+/// went. One that asks something names the key that switches to the current
+/// output, and stays longer than most.
+void notifyAudioDevice(UISystem* ui, const InputActionMap& bindings, AudioDeviceNotice notice,
+                       bool canTryAgain)
 {
     const InputAction* action = bindings.findAction(kSwitchAudioDeviceAction);
     if (ui == nullptr || action == nullptr)
@@ -143,12 +145,39 @@ void notifyAudioDeviceChange(UISystem* ui, const InputActionMap& bindings, Audio
         return;
     }
     const std::string key = bindingDisplayLabel(action->primary);
+    constexpr float QUESTION_SECONDS = 10.0f;
     Notification toast;
-    toast.title = std::string(tr(change == AudioDeviceChange::Lost
-        ? "ui.notification.sound_output_lost" : "ui.notification.sound_output_changed"));
-    toast.body = trf("ui.notification.sound_output_switch", {{"key", key}});
-    toast.severity = NotificationSeverity::Warning;
-    toast.durationSeconds = 10.0f;
+    switch (notice)
+    {
+        case AudioDeviceNotice::AskNewDefault:
+        case AudioDeviceNotice::AskLost:
+            toast.title = std::string(tr(notice == AudioDeviceNotice::AskLost
+                ? "ui.notification.sound_output_lost" : "ui.notification.sound_output_changed"));
+            toast.body = trf("ui.notification.sound_output_switch", {{"key", key}});
+            toast.severity = NotificationSeverity::Warning;
+            toast.durationSeconds = QUESTION_SECONDS;
+            break;
+        case AudioDeviceNotice::NoDevice:
+            toast.title = std::string(tr("ui.notification.sound_output_none"));
+            toast.body = canTryAgain
+                ? trf("ui.notification.sound_output_none_retry", {{"key", key}})
+                : std::string(tr("ui.notification.sound_output_none_restart"));
+            toast.severity = NotificationSeverity::Warning;
+            toast.durationSeconds = QUESTION_SECONDS;
+            break;
+        case AudioDeviceNotice::Switching:
+            toast.title = std::string(tr("ui.notification.sound_output_switching"));
+            toast.body = std::string(tr("ui.notification.please_wait"));
+            break;
+        case AudioDeviceNotice::Switched:
+            toast.title = std::string(tr("ui.notification.sound_output_switched"));
+            toast.severity = NotificationSeverity::Success;
+            break;
+        case AudioDeviceNotice::AlreadyCurrent:
+            toast.title = std::string(tr("ui.notification.sound_output_current"));
+            toast.body = std::string(tr("ui.notification.sound_output_current_body"));
+            break;
+    }
     ui->getNotifications().push(toast);
 }
 
@@ -949,11 +978,12 @@ bool Engine::initialize(const EngineConfig& config)
         // Another sound output: the editor's dialog asks while editing, a
         // toast with a key to press asks otherwise.
         m_audioDeviceQuestion.attach(audio->getAudioEngine(),
-            [this](AudioDeviceChange change)
+            [this, audio](AudioDeviceNotice notice)
             {
                 if (!isEditorEditing())
                 {
-                    notifyAudioDeviceChange(m_uiSystem, m_inputActionMap, change);
+                    notifyAudioDevice(m_uiSystem, m_inputActionMap, notice,
+                                      audio->getAudioEngine().isDeviceOpen());
                 }
             });
         if (m_editor)
@@ -2077,6 +2107,7 @@ bool Engine::run()
             VESTIGE_PROFILE_SCOPE("DomainSystems");
             m_systemRegistry.updateAll(worldDelta, deltaTime);
         }
+        m_audioDeviceQuestion.update(deltaTime);
 
         // 4c'. 2D runtime (3D_E-1053): platformer controller + 2D camera
         //      follow. Play mode only; the editor viewport shows the pose

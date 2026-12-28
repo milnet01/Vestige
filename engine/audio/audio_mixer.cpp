@@ -187,13 +187,25 @@ std::size_t chooseVoiceToEvict(const std::vector<VoiceCandidate>& voices)
 std::size_t chooseVoiceToEvictForIncoming(
     const std::vector<VoiceCandidate>& voices,
     SoundPriority incomingPriority,
-    float incomingGain)
+    float incomingGain,
+    bool incomingIsStrike)
 {
-    const std::size_t victim = chooseVoiceToEvict(voices);
-    if (victim == static_cast<std::size_t>(-1)
-        || soundPriorityRank(voices[victim].priority) < soundPriorityRank(incomingPriority))
+    std::size_t lowest = static_cast<std::size_t>(-1);
+    float lowestScore = std::numeric_limits<float>::infinity();
+    for (std::size_t i = 0; i < voices.size(); ++i)
     {
-        return victim;
+        const VoiceCandidate& v = voices[i];
+        const float score = voiceKeepScore(v);
+        if (soundPriorityRank(v.priority) < soundPriorityRank(incomingPriority)
+            && (v.replaceable || !incomingIsStrike) && score < lowestScore)
+        {
+            lowest = i;
+            lowestScore = score;
+        }
+    }
+    if (lowest != static_cast<std::size_t>(-1))
+    {
+        return lowest;
     }
     std::size_t quietest = static_cast<std::size_t>(-1);
     float quietestGain = incomingGain / SAME_TIER_EVICTION_MARGIN;

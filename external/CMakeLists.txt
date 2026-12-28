@@ -419,6 +419,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
         endif()
     endforeach()
 endif()
+include(${CMAKE_CURRENT_SOURCE_DIR}/openal_fast_ir.cmake)
 
 # libebur128 — EBU R128 / ITU-R BS.1770 loudness measurement (MIT, Phase 10 AX9).
 # Used at clip-decode time (engine/audio/audio_loudness.cpp) to measure each

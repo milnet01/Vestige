@@ -15,6 +15,7 @@
 #include "audio/audio_mix_monitor.h"
 #include "audio/audio_output_mode.h"
 #include "audio/audio_reverb.h"                     // AX2 ReverbParams
+#include "audio/reverb_ir_file.h"
 #include "audio/reverb_ir_pool.h"                   // AX2 R2 convolution IR pool
 #include "audio/procedural/material_sound_bank.h"  // AX4 S5 synth bank
 #include "physics/surface_material.h"              // AX4 S5 SurfaceMaterial
@@ -273,15 +274,18 @@ public:
     /// @param incomingGain What the listener would hear of it, from 0 to 1:
     ///        its own loudness, bus and distance. 0 (the default) takes no
     ///        voice of the same priority.
+    /// @param incomingIsStrike Whether it is a synthesised strike, which takes
+    ///        the place of other strikes only.
     /// @return OpenAL source ID, or 0 when the pool is full and no
     ///         existing voice gives way.
     unsigned int acquireSource(
-        SoundPriority incomingPriority = SoundPriority::Normal, float incomingGain = 0.0f);
+        SoundPriority incomingPriority = SoundPriority::Normal, float incomingGain = 0.0f,
+        bool incomingIsStrike = false);
 
     /// @brief True when `acquireSource` would get a source now. Stops no
     ///        voice; the caller can skip costly work for a sound that has none.
     bool canAcquireSource(SoundPriority incomingPriority = SoundPriority::Normal,
-                          float incomingGain = 0.0f);
+                          float incomingGain = 0.0f, bool incomingIsStrike = false);
 
     /// @brief Whether a `playSound*` call shows the clip's caption. A caller
     ///        trying a failed start again passes `AlreadyShown`.
@@ -302,9 +306,10 @@ public:
     ///            via `setMixerSnapshot` (defaults to the neutral all-1
     ///            mixer otherwise).
     /// @param priority Phase 10.9 P7 — tier used by the pool-exhaustion
-    ///            eviction gate. When the 32-source pool is full, a
-    ///            strictly-higher-priority incoming sound can kick out
-    ///            an existing lower-tier voice; equal or lower drops.
+    ///            eviction gate. When the 32-source pool is full, the sound
+    ///            takes the place of a voice of a lower tier or, with none,
+    ///            of a clearly quieter synthesised strike of its own tier;
+    ///            otherwise it drops.
     /// @returns The acquired OpenAL source ID, or 0 on failure (no
     ///          audio hardware, buffer load failure, pool exhausted
     ///          with no evictable voice).
@@ -772,17 +777,30 @@ public:
     unsigned int loadReverbIr(const std::string& path);
     /// @brief Forgets the IR paths that failed to load, so they are tried
     ///        again (a re-bake may have written them).
-    void forgetFailedReverbIrLoads() { m_failedIrLoads.clear(); }
-    /// @brief Loads each IR in @a paths into the pool ahead of use, so the
-    ///        frame that first attaches one does not read and decode it.
-    ///        An IR is pooled only if it fits under the pool's byte limit, so
-    ///        the preload never evicts an IR; one that does not fit is skipped.
-    ///        Returns how many IRs this call found or put in the pool.
-    size_t preloadReverbIrs(const std::vector<std::string>& paths);
+    void forgetFailedReverbIrLoads()
+    {
+        m_failedIrLoads.clear();
+        m_irReads.clear();
+    }
+    /// @brief `loadReverbIr` for a frame that must not wait: the file is read
+    ///        and brought to rate and level on @a jobs, and only the upload,
+    ///        well under a millisecond, is done here. Call it each frame until
+    ///        it answers.
+    /// @return The buffer; 0 while the file is being read (see
+    ///         `isReadingReverbIr`), and where `loadReverbIr` returns 0.
+    unsigned int requestReverbIr(const std::string& path, JobSystem& jobs);
+    /// @brief Whether a request for the IR at @a path is still to be answered.
+    bool isReadingReverbIr(const std::string& path) const;
+    /// @brief Whether the workers have read every file asked for. Tests.
+    bool reverbIrReadsDone() const;
+    /// @brief Pools the IR at @a path ahead of use, in the same way, but only
+    ///        if it fits under the pool's byte limit: a preload evicts none.
+    /// @return False while it is being read: ask again next frame.
+    bool preloadReverbIr(const std::string& path, JobSystem& jobs);
     /// @brief AX2 R2 — make reverb slot @a slot (any but `kPresetReverbSlot`)
     ///        play an IR buffer (from `loadReverbIr`). The driver prepares it
-    ///        here and now, for about 5 ms per second of IR, so do it before
-    ///        the room is needed. No-op unless the convolution backend is
+    ///        here and now, for about 1 ms per second of IR, so do it before
+    ///        the room is needed and for one room a frame. No-op unless the convolution backend is
     ///        active and the slot is live. An attached IR is pinned — exempt
     ///        from LRU eviction (the extension forbids deleting an attached
     ///        buffer). Pass 0 to empty the slot, which then costs nothing.
@@ -874,6 +892,21 @@ public:
     ///        HRTF status listener fires either way, so the Settings UI
     ///        reflects the change.
     bool reopenToDefaultDevice();
+
+    /// @brief Whether sound already goes to the system's default device: that
+    ///        is the open one, it is connected and it takes sound. The last is
+    ///        seen from its clock, since a sound server that stopped may leave
+    ///        the device "connected". Asks the driver for the list of devices,
+    ///        so call it for a request of the user's, not every frame.
+    bool playsOnDefaultDevice() const;
+
+    /// @brief Whether `initialize` found a device. Without one nothing can be
+    ///        reopened: the program must start again.
+    bool isDeviceOpen() const { return m_device != nullptr; }
+
+    /// @brief Whether the last `reopenToDefaultDevice` failed because the
+    ///        system had no device to open.
+    bool noDeviceFound() const { return m_noDeviceFound; }
 
     /// @brief Replaces the `alcReopenDeviceSOFT` call with @a reopen, which
     ///        gets the device name the driver would get (null = its default)
@@ -985,10 +1018,41 @@ private:
     float beginPlayback(unsigned int source, unsigned int buffer, AudioBus bus,
                         float volume, float makeup, SoundPriority priority, bool loop);
 
-    /// @brief `loadReverbIr`, except that a new IR whose bytes would take the
-    ///        pool past @a budgetBytes is not uploaded (returns 0, and is not
-    ///        remembered as failed).
-    unsigned int loadReverbIrWithin(const std::string& path, size_t budgetBytes);
+    /// @brief An IR file that a worker reads. `ir` is written before `done`
+    ///        is set and read after.
+    struct IrRead
+    {
+        std::optional<ReverbIrSamples> ir;
+        std::atomic<bool> done{false};
+    };
+    /// By the caller's path, from the request until its answer is taken.
+    std::unordered_map<std::string, std::shared_ptr<IrRead>> m_irReads;
+
+    struct IrRequest
+    {
+        unsigned int buffer = 0;
+        bool settled = false;  ///< Pooled, failed or too big: nothing more comes.
+    };
+    /// @brief `requestReverbIr`, except that a new IR which would take the
+    ///        pool past @a budgetBytes is not uploaded.
+    IrRequest requestReverbIrWithin(const std::string& path, JobSystem& jobs, size_t budgetBytes);
+
+    /// @brief The checked path to read the IR at @a path from; empty when it is
+    ///        pooled, rejected, known to fail or there is no sound.
+    std::string reverbIrPathToRead(const std::string& path);
+
+    /// @brief The buffer of a pooled IR, or 0. Marks it as used just now.
+    unsigned int pooledReverbIr(const std::string& path);
+
+    /// @brief Uploads what was read of @a path into the pool; an empty @a ir is
+    ///        remembered as failed. One that would take the pool past
+    ///        @a budgetBytes is not uploaded, and not remembered.
+    /// @return The buffer, or 0.
+    unsigned int poolReverbIr(const std::string& path, const std::optional<ReverbIrSamples>& ir,
+                              size_t budgetBytes);
+
+    /// @brief The open device's sample rate in Hz; 0 when it does not say.
+    std::uint32_t deviceSampleRate() const;
 
     ALCdevice* m_device = nullptr;
     ALCcontext* m_context = nullptr;
@@ -1086,6 +1150,31 @@ private:
     DeviceReopenCall     m_deviceReopenCall;      ///< Test override of the reopen call.
     std::atomic<bool>    m_deviceChangePending{false};  ///< set by event thread, cleared by poll.
 
+    bool  m_noDeviceFound = false;  ///< See noDeviceFound().
+    void* m_alcGetInteger64vSOFT = nullptr;  ///< ALC_SOFT_device_clock; may be null.
+
+    /// @brief The device clock at one moment, for deviceClockRuns().
+    struct ClockSample
+    {
+        std::int64_t deviceNanoseconds = 0;
+        std::chrono::steady_clock::time_point takenAt{};
+        bool moved = true;  ///< Since the sample before it.
+    };
+    ClockSample m_clockSample;
+
+    /// @brief Whether the open device reads connected.
+    bool isDeviceConnected() const;
+
+    /// @brief The open device's clock in nanoseconds, which counts the sound it
+    ///        took; empty when the driver has none.
+    std::optional<std::int64_t> deviceClock() const;
+
+    /// @brief Takes a clock sample when the last one is old enough.
+    void sampleDeviceClock();
+
+    /// @brief Whether the device has taken sound in the last moments.
+    bool deviceClockRuns() const;
+
     /// @brief Applies `m_hrtf` to the device via `alcResetDeviceSOFT`.
     ///        Called from `initialize()` and whenever the settings
     ///        change. Silent no-op if the extension is unavailable.
@@ -1146,6 +1235,8 @@ private:
         /// How loud the samples themselves are: below 1 for a synthesised
         /// strike, whose level is baked into them.
         float            contentGain     = 1.0f;
+        /// Whether it is a synthesised strike (see `VoiceCandidate::replaceable`).
+        bool             strike          = false;
         bool             looping         = false;
         /// Whether `applyReverbSends` last fed it to a reverb slot.
         bool             inReverb        = false;
@@ -1322,7 +1413,8 @@ private:
 
     /// @brief The playing source a sound of `incomingPriority` may take over,
     ///        or 0 when none has a low enough priority.
-    unsigned int findSourceToEvict(SoundPriority incomingPriority, float incomingGain) const;
+    unsigned int findSourceToEvict(SoundPriority incomingPriority, float incomingGain,
+                                   bool incomingIsStrike) const;
 
     /// @brief Pops LRU-tail entries from `m_bufferCache` (with
     ///        `alDeleteBuffers`) while its size exceeds `m_bufferCacheLimit`

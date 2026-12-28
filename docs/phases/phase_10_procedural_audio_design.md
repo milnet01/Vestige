@@ -763,7 +763,7 @@ reference-harness regression lock, exportable to C++/GLSL like every other domai
 
 | Template | Shape | Drives |
 |----------|-------|--------|
-| `impactLoudnessGain` | `approachSpeed (m/s) → linear gain [0,1]`, `1 − e^(−0.053·v^1.5)`: a step (3 m/s) 9 dB below a hard landing (8 m/s), that 3 dB below a crash (20 m/s) | strike amplitude (§5/§8) |
+| `impactLoudnessGain` | `approachSpeed (m/s) → linear gain [0,1]`, `(v/12)^0.72`, at most 1: a slow step (1 m/s) 7 dB below a quick one (3 m/s), that 6 dB below a hard landing (8 m/s), that 2.5 dB below a crash (20 m/s) | strike amplitude (§5/§8) |
 | `impactPitchScale` | `approachSpeed → pitch multiplier (≈0.85–1.25)` | strike pitch (§5/§8) |
 | `aggregateEventRate` | `energy → Poisson grain rate (Hz)` | PhISEM density (§5b) |
 

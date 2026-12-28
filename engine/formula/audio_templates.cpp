@@ -52,12 +52,13 @@ std::vector<FormulaDefinition> AudioTemplates::createAll()
 
 FormulaDefinition AudioTemplates::createImpactLoudnessGain()
 {
-    // gain = saturate(1 - exp(-speedScale * max(approachSpeed, 0)^speedPower))
-    // Saturating loudness from impact speed: ~0 at a graze, -> 1 for a crash.
+    // gain = saturate((max(approachSpeed, 0) / fullSpeed)^speedPower)
+    // Loudness from impact speed: 0 at a graze, 1 for a crash.
     // The speed->[0,1] mapping is in the two coefficients, so there is no loose
-    // runtime reference-speed constant (design §8/§9). They are set for a step
-    // (3 m/s) at 0.24, 9 dB below a hard landing (8 m/s), itself 3 dB below a
-    // crash (20 m/s).
+    // runtime reference-speed constant (design §8/§9). A power law, so that
+    // slow steps (0.5 to 1.2 m/s) do not vanish: 1 m/s is 7 dB below a quick
+    // step (3 m/s), itself 6 dB below a hard landing (8 m/s), and that 2.5 dB
+    // below a crash (20 m/s).
     // TODO: revisit via Formula Workbench — fit to recordings of such strikes.
     FormulaDefinition def;
     def.name = "impact_loudness_gain";
@@ -68,16 +69,13 @@ FormulaDefinition AudioTemplates::createImpactLoudnessGain()
         {"approachSpeed", VT::FLOAT, "m/s", 2.0f}
     };
     def.output = {VT::FLOAT, "gain"};
-    def.coefficients = {{"speedScale", 0.053f}, {"speedPower", 1.5f}};
+    def.coefficients = {{"fullSpeed", 12.0f}, {"speedPower", 0.72f}};
 
     def.expressions[QT::FULL] =
         fn("saturate",
-            binOp("-", lit(1.0f),
-                fn("exp",
-                    fn("negate",
-                        binOp("*", var("speedScale"),
-                            binOp("pow", binOp("max", var("approachSpeed"), lit(0.0f)),
-                                  var("speedPower")))))));
+            binOp("pow",
+                  binOp("/", binOp("max", var("approachSpeed"), lit(0.0f)), var("fullSpeed")),
+                  var("speedPower")));
 
     def.source = "Procedural-audio bundle (design §9); perceptual loudness rises "
                  "with impact velocity (Lloyd et al. I3D 2011). Seed coefficient; "

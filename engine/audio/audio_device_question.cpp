@@ -25,38 +25,83 @@ void AudioDeviceQuestion::ask(AudioDeviceChange change)
     {
         m_change = change;
     }
+    if (isSwitching())
+    {
+        return;  // on its way to the default device already
+    }
     m_asking        = true;
     m_lastTryFailed = false;
-    if (m_show)
-    {
-        m_show(m_change);
-    }
+    show(m_change == AudioDeviceChange::Lost ? AudioDeviceNotice::AskLost
+                                             : AudioDeviceNotice::AskNewDefault);
 }
 
-bool AudioDeviceQuestion::answer(bool yes)
+void AudioDeviceQuestion::answer(bool yes)
 {
     if (!m_asking)
     {
-        return false;
+        return;
     }
     m_asking = false;
-    return yes && switchToDefault();
+    if (yes)
+    {
+        switchToDefault();
+    }
 }
 
-bool AudioDeviceQuestion::switchToDefault()
+void AudioDeviceQuestion::switchToDefault()
 {
-    if (m_audio == nullptr)
+    if (m_audio == nullptr || isSwitching())
     {
-        return false;
+        return;
     }
     m_asking = false;
+    if (m_audio->playsOnDefaultDevice())
+    {
+        show(AudioDeviceNotice::AlreadyCurrent);
+        return;
+    }
+    // Time for the notice to fade in and reach the screen.
+    constexpr float NOTICE_SECONDS = 0.5f;
+    m_secondsToSwitch = NOTICE_SECONDS;
+    show(AudioDeviceNotice::Switching);
+}
+
+void AudioDeviceQuestion::update(float deltaSeconds)
+{
+    if (!isSwitching())
+    {
+        return;
+    }
+    *m_secondsToSwitch -= deltaSeconds;
+    if (*m_secondsToSwitch > 0.0f)
+    {
+        return;
+    }
+    m_secondsToSwitch.reset();
     if (m_audio->reopenToDefaultDevice())
     {
-        return true;
+        show(AudioDeviceNotice::Switched);
+        return;
     }
-    ask(m_change);
+    if (m_audio->noDeviceFound())
+    {
+        // With a device open the editor's dialog can try again.
+        m_asking = m_audio->isDeviceOpen();
+        show(AudioDeviceNotice::NoDevice);
+    }
+    else
+    {
+        ask(m_change);
+    }
     m_lastTryFailed = true;
-    return false;
+}
+
+void AudioDeviceQuestion::show(AudioDeviceNotice notice) const
+{
+    if (m_show)
+    {
+        m_show(notice);
+    }
 }
 
 } // namespace Vestige

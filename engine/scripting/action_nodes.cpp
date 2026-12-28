@@ -180,8 +180,9 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
 
     // -----------------------------------------------------------------------
     // PlayDialogue — a spoken line (3D_E-S0021): non-positional, on the
-    // Voice bus at Critical priority so the pool never evicts it. Its
-    // caption comes from the caption map like any played clip, and the
+    // Voice bus at Critical priority, so that no other sound takes its
+    // place in a full pool: none ranks higher, and among equals only
+    // synthesised strikes give way. Its caption comes from the caption map like any played clip, and the
     // Voice bus ducks the music while it plays.
     // -----------------------------------------------------------------------
     registry.registerNode({

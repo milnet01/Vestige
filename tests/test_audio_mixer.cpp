@@ -481,11 +481,11 @@ TEST(AudioEvictionAdmission, LowerIncomingPriorityLosesToExisting)
 }
 
 // 3D_E-1790: inside a tier the louder sound plays, by a margin.
-TEST(AudioEvictionAdmission, AClearlyLouderSoundTakesTheQuietestOneShotOfItsTier)
+TEST(AudioEvictionAdmission, AClearlyLouderSoundTakesTheQuietestStrikeOfItsTier)
 {
     std::vector<VoiceCandidate> voices;
     voices.push_back({SoundPriority::Normal, 0.20f, 0.0f, true});
-    voices.push_back({SoundPriority::Normal, 0.02f, 0.0f, false});  // a loop: not cut off
+    voices.push_back({SoundPriority::Normal, 0.02f, 0.0f, false});  // speech, say: not cut off
     voices.push_back({SoundPriority::Normal, 0.10f, 0.0f, true});
     voices.push_back({SoundPriority::High,   0.01f, 0.0f, true});
     constexpr auto NONE = static_cast<std::size_t>(-1);
@@ -499,11 +499,28 @@ TEST(AudioEvictionAdmission, AClearlyLouderSoundTakesTheQuietestOneShotOfItsTier
 TEST(AudioEvictionAdmission, EqualIncomingPriorityLosesToIncumbent)
 {
     std::vector<VoiceCandidate> voices;
-    voices.push_back({SoundPriority::Normal, 1.0f, 0.0f});
-    // Equal tier — incumbent wins. Prevents rapid same-priority bursts
-    // from churning the pool (e.g. a Normal footstep cluster).
-    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal, 1.0f),
+    voices.push_back({SoundPriority::Normal, 1.0f, 0.0f, true});
+    // Equal tier, about as loud — incumbent wins. Prevents rapid same-priority
+    // bursts from churning the pool (e.g. a Normal footstep cluster).
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal, 1.0f, true),
               static_cast<std::size_t>(-1));
+    // Clearly quieter, it gives way.
+    voices[0].effectiveGain = 0.5f;
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Normal, 1.0f, true), 0u);
+}
+
+TEST(AudioEvictionAdmission, AStrikeTakesOnlyOtherStrikes)
+{
+    constexpr auto NONE = static_cast<std::size_t>(-1);
+    // Speech or music, and a loop, both of a lower tier than the player's step.
+    std::vector<VoiceCandidate> voices;
+    voices.push_back({SoundPriority::Normal, 0.1f, 9.0f, false});
+    voices.push_back({SoundPriority::Low,    0.1f, 9.0f, false});
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High, 1.0f, true), NONE);
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High, 1.0f, false), 1u);
+    // A knock below it goes, though quieter voices are there.
+    voices.push_back({SoundPriority::Normal, 0.9f, 0.0f, true});
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High, 0.05f, true), 2u);
 }
 
 // lane-10 lead audio_mixer.cpp:187: age was unbounded, so a Normal looping
@@ -547,8 +564,9 @@ TEST(AudioEvictionAdmission, CriticalIncomingDoesNotEvictWhenAllElseCritical_Tie
     // Incoming Critical against all-Critical voices still loses (tie-to-incumbent
     // rule), so the new Critical drops rather than thrashing an equal-tier slot.
     std::vector<VoiceCandidate> voices;
-    voices.push_back({SoundPriority::Critical, 1.0f, 0.0f});
-    voices.push_back({SoundPriority::Critical, 0.5f, 2.0f});
+    // Neither is a strike, so being quieter does not matter.
+    voices.push_back({SoundPriority::Critical, 1.0f, 0.0f, false});
+    voices.push_back({SoundPriority::Critical, 0.5f, 2.0f, false});
     EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::Critical, 1.0f),
               static_cast<std::size_t>(-1));
 }
@@ -557,12 +575,16 @@ TEST(AudioEvictionAdmission, LowestScoreVictimIneligibleFallsThrough)
 {
     // Lowest-score voice is High (rank 2). Incoming is also High.
     // Admission gate fails (equal, not strictly greater) even though
-    // the lowest-score voice is "worst" — tie goes to incumbent.
+    // the lowest-score voice is "worst" — a sound from a file keeps its place
+    // against an equal, however quiet it is.
     std::vector<VoiceCandidate> voices;
-    voices.push_back({SoundPriority::Critical, 1.0f,  0.0f});
-    voices.push_back({SoundPriority::High,     0.1f, 10.0f});  // lowest score, still High
+    voices.push_back({SoundPriority::Critical, 1.0f,  0.0f, false});
+    voices.push_back({SoundPriority::High,     0.1f, 10.0f, false});  // lowest score, still High
     EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High, 1.0f),
               static_cast<std::size_t>(-1));
+    // A strike there gives way.
+    voices[1].replaceable = true;
+    EXPECT_EQ(chooseVoiceToEvictForIncoming(voices, SoundPriority::High, 1.0f), 1u);
 }
 
 TEST(AudioEvictionAdmission, MixedTiersHighIncomingEvictsLowestTier)

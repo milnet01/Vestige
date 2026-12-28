@@ -7,6 +7,7 @@
 ///        default device. No device is opened: the reopen call is replaced.
 #include "audio/audio_device_question.h"
 #include "audio/audio_engine.h"
+#include "audio_device_helpers.h"
 #include "core/engine.h"
 #include "editor/panels/audio_device_dialog.h"
 #include "input/input_bindings.h"
@@ -15,6 +16,8 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <chrono>
+#include <thread>
 #include <vector>
 
 using namespace Vestige;
@@ -27,7 +30,7 @@ struct Rig
 {
     AudioEngine engine;
     AudioDeviceQuestion question;
-    std::vector<AudioDeviceChange> shown;
+    std::vector<AudioDeviceNotice> shown;
     int reopens = 0;
     bool named = false;
     bool reopenWorks = true;
@@ -40,7 +43,13 @@ struct Rig
             named = named || name != nullptr;
             return reopenWorks;
         });
-        question.attach(engine, [this](AudioDeviceChange change) { shown.push_back(change); });
+        question.attach(engine, [this](AudioDeviceNotice notice) { shown.push_back(notice); });
+    }
+
+    /// Longer than the notice of a switch is up before the switch.
+    void wait()
+    {
+        for (int i = 0; i < 60; ++i) question.update(1.0f / 60.0f);
     }
 
     void changeDevice()
@@ -57,14 +66,20 @@ TEST(AudioDeviceQuestion, AChangeAsksAndYesMovesSoundToTheDefaultDevice)
     Rig rig;
     rig.changeDevice();
     ASSERT_TRUE(rig.question.isAsking());
-    EXPECT_EQ(rig.shown, std::vector<AudioDeviceChange>{AudioDeviceChange::NewDefault});
+    EXPECT_EQ(rig.shown, std::vector<AudioDeviceNotice>{AudioDeviceNotice::AskNewDefault});
     EXPECT_EQ(rig.reopens, 0) << "nothing may happen before the answer";
 
-    EXPECT_TRUE(rig.question.answer(true));
+    rig.question.answer(true);
+    EXPECT_EQ(rig.shown.back(), AudioDeviceNotice::Switching);
+    rig.question.update(1.0f / 60.0f);
+    EXPECT_EQ(rig.reopens, 0) << "the picture may stop before the notice is seen";
+    rig.wait();
     EXPECT_EQ(rig.reopens, 1);
+    EXPECT_EQ(rig.shown.back(), AudioDeviceNotice::Switched);
     EXPECT_FALSE(rig.named) << "the event's message is not a device name";
     EXPECT_FALSE(rig.question.isAsking());
-    EXPECT_FALSE(rig.question.answer(true)) << "answered already";
+    rig.question.answer(true);  // answered already
+    rig.wait();
     EXPECT_EQ(rig.reopens, 1);
 }
 
@@ -72,7 +87,8 @@ TEST(AudioDeviceQuestion, NoLeavesTheDeviceAlone)
 {
     Rig rig;
     rig.changeDevice();
-    EXPECT_FALSE(rig.question.answer(false));
+    rig.question.answer(false);
+    rig.wait();
     EXPECT_EQ(rig.reopens, 0);
     EXPECT_FALSE(rig.question.isAsking());
 }
@@ -82,12 +98,16 @@ TEST(AudioDeviceQuestion, AYesThatFailsAsksAgain)
     Rig rig;
     rig.reopenWorks = false;
     rig.changeDevice();
-    EXPECT_FALSE(rig.question.answer(true));
+    rig.question.answer(true);
+    rig.wait();
     EXPECT_TRUE(rig.question.isAsking());
     EXPECT_TRUE(rig.question.lastTryFailed());
-    EXPECT_EQ(rig.shown.size(), 2u);
+    EXPECT_EQ(rig.shown.back(), AudioDeviceNotice::AskNewDefault);
     rig.reopenWorks = true;
-    EXPECT_TRUE(rig.question.answer(true));
+    rig.question.answer(true);
+    rig.wait();
+    EXPECT_EQ(rig.reopens, 2);
+    EXPECT_FALSE(rig.question.isAsking());
 }
 
 // 3D_E-1793: when the sound server restarts nothing may ask, and the key was
@@ -96,19 +116,64 @@ TEST(AudioDeviceQuestion, SoundCanBeMovedWithoutBeingAsked)
 {
     Rig rig;
     ASSERT_FALSE(rig.question.isAsking());
-    EXPECT_TRUE(rig.question.switchToDefault());
+    rig.question.switchToDefault();
+    rig.question.switchToDefault();  // pressed twice
+    rig.wait();
     EXPECT_EQ(rig.reopens, 1);
     EXPECT_FALSE(rig.question.isAsking());
 
     rig.reopenWorks = false;
-    EXPECT_FALSE(rig.question.switchToDefault());
+    rig.question.switchToDefault();
+    rig.wait();
     EXPECT_TRUE(rig.question.isAsking()) << "the user is told that it did not work";
     EXPECT_TRUE(rig.question.lastTryFailed());
 
     rig.reopenWorks = true;
-    EXPECT_TRUE(rig.question.switchToDefault());
+    rig.question.switchToDefault();
+    rig.wait();
     EXPECT_FALSE(rig.question.isAsking()) << "it settles the question";
 }
+
+TEST(AudioDeviceQuestion, WithNoDeviceItSaysSo)
+{
+    AudioEngine silent;  // found no device at start-up
+    AudioDeviceQuestion question;
+    std::vector<AudioDeviceNotice> shown;
+    question.attach(silent, [&shown](AudioDeviceNotice notice) { shown.push_back(notice); });
+    question.switchToDefault();
+    for (int i = 0; i < 60; ++i) question.update(1.0f / 60.0f);
+    ASSERT_FALSE(shown.empty());
+    EXPECT_EQ(shown.back(), AudioDeviceNotice::NoDevice);
+    EXPECT_FALSE(question.isAsking()) << "there is nothing to answer";
+}
+
+#ifndef _WIN32
+TEST(AudioDeviceQuestion, NothingIsDoneWhileSoundPlaysOnTheDefaultDevice)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine)) GTEST_SKIP() << "no OpenAL device could be opened";
+    int reopens = 0;
+    engine.setDeviceReopenCall([&reopens](const char*) { ++reopens; return true; });
+    AudioDeviceQuestion question;
+    std::vector<AudioDeviceNotice> shown;
+    question.attach(engine, [&shown](AudioDeviceNotice notice) { shown.push_back(notice); });
+    engine.pollAndHandleDeviceChange();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    engine.pollAndHandleDeviceChange();
+
+    question.switchToDefault();
+    for (int i = 0; i < 60; ++i) question.update(1.0f / 60.0f);
+    EXPECT_EQ(reopens, 0) << "the picture stops for nothing";
+    EXPECT_EQ(shown, std::vector<AudioDeviceNotice>{AudioDeviceNotice::AlreadyCurrent});
+
+    // A device that is gone is not good enough, whatever its name.
+    engine.setDeviceConnectedQuery([] { return false; });
+    question.switchToDefault();
+    for (int i = 0; i < 60; ++i) question.update(1.0f / 60.0f);
+    EXPECT_EQ(reopens, 1);
+    engine.shutdown();
+}
+#endif
 
 TEST(AudioDeviceQuestion, ALostDeviceStaysTheSubject)
 {
@@ -157,6 +222,7 @@ protected:
         {
             ImGui::NewFrame();
             m_dialog.draw();
+            m_rig.question.update(1.0f / 60.0f);
             m_open = ImGui::IsPopupOpen(AudioDeviceDialog::TITLE);
             ImGui::Render();
         }
@@ -200,6 +266,8 @@ TEST_F(AudioDeviceDialogTest, ItOpensOnAChangeAndYesSwitches)
     frames(3);
     ASSERT_TRUE(m_open) << "nothing on the screen asks";
     click(AudioDeviceDialog::YES);
+    EXPECT_TRUE(m_open) << "it says to wait";
+    frames(60);
     EXPECT_EQ(m_rig.reopens, 1);
     EXPECT_FALSE(m_open);
 }
@@ -210,6 +278,7 @@ TEST_F(AudioDeviceDialogTest, NoClosesItAndAYesThatFailedKeepsItUp)
     m_rig.changeDevice();
     frames(3);
     click(AudioDeviceDialog::YES);
+    frames(60);
     EXPECT_TRUE(m_open);
     click(AudioDeviceDialog::NO);
     EXPECT_FALSE(m_open);

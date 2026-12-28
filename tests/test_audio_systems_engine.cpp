@@ -164,17 +164,35 @@ TEST(SynthStrikeVoices, TheLoudestHitPlaysWhenThePoolIsFull)
     device.shutdown();
 }
 
-TEST(SynthStrikeVoices, StrikeCanStillTakeTheVoiceOfALessImportantSound)
+TEST(SynthStrikeVoices, AStrikeCutsOffNothingButStrikes)
 {
     AudioEngine device;
     if (!TestAudio::openNullAudioDevice(device)) GTEST_SKIP() << "no OpenAL device could be opened";
-    const auto wav = TestAudio::writeTestWav("low_pool.wav", 1.0f);
+    const auto wav = TestAudio::writeTestWav("low_pool.wav", 5.0f);
     Testing::ScopedTempFiles files({wav.string()});
-    for (int i = 0; i < AudioEngine::MAX_SOURCES; ++i)
+    const glm::vec3 distant(0.0f, 0.0f, -20.0f);
+    const unsigned int knock = device.playSynth(SurfaceMaterial::Stone, 3.0f, distant);
+    ASSERT_NE(knock, 0u);
+    // A line of speech, a bell a script rings, a loop.
+    std::vector<unsigned int> kept = {
+        device.playSound2D(wav.string(), 0.1f, AudioBus::Voice, SoundPriority::Normal),
+        device.playSound2D(wav.string(), 0.1f, AudioBus::Sfx, SoundPriority::Normal)};
+    while (static_cast<int>(kept.size()) + 1 < AudioEngine::MAX_SOURCES)
     {
-        ASSERT_NE(device.playSound2D(wav.string(), 1.0f, AudioBus::Sfx, SoundPriority::Low, true), 0u);
+        kept.push_back(device.playSound2D(wav.string(), 0.1f, AudioBus::Sfx, SoundPriority::Low, true));
     }
-    EXPECT_NE(device.playSynth(SurfaceMaterial::Stone, 5.0f, glm::vec3(0.0f), 1.0f), 0u);
+    const auto step = [&device]
+    {
+        return device.playSynth(SurfaceMaterial::Stone, 12.0f, glm::vec3(0.0f), 1.0f, AudioBus::Sfx,
+                                SoundPriority::High);
+    };
+    EXPECT_EQ(step(), knock) << "the player's step takes the knock's place";
+    EXPECT_EQ(step(), 0u) << "and nothing else";
+    EXPECT_EQ(device.playSynth(SurfaceMaterial::Stone, 12.0f, glm::vec3(0.0f)), 0u);
+    for (const unsigned int source : kept)
+    {
+        EXPECT_TRUE(source != 0 && device.isSourcePlaying(source)) << "cut off";
+    }
     device.shutdown();
 }
 

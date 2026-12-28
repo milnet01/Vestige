@@ -213,7 +213,10 @@ void ReverbSystem::preloadNextIr()
     {
         return;
     }
-    m_audioEngine->preloadReverbIrs({m_irsToPreload[m_irPreloadNext]});
+    if (!m_audioEngine->preloadReverbIr(m_irsToPreload[m_irPreloadNext], m_engine->getJobSystem()))
+    {
+        return;
+    }
     ++m_irPreloadNext;
     if (m_audioEngine->reverbIrPoolBytes() >= m_audioEngine->reverbIrPoolLimitBytes())
     {
@@ -240,9 +243,8 @@ int ReverbSystem::slotHolding(const std::string& irPath) const
 
 void ReverbSystem::prepareIrs()
 {
-    // One a frame: to read and prepare an IR takes milliseconds, so to do them
-    // all at once, or on the frame the listener first reaches one, would miss
-    // the frame budget.
+    // One a frame, and before the listener reaches it: the driver takes up to a
+    // few milliseconds to prepare an IR. Workers read the files.
     if (!prepareNearestRooms())
     {
         preloadNextIr();
@@ -266,8 +268,9 @@ bool ReverbSystem::prepareNearestRooms()
         return std::tie(b.winner, a.distance, *a.irPath) < std::tie(a.winner, b.distance, *b.irPath);
     });
     // Several rooms may share one IR; the nearest of them stands for all.
+    constexpr std::size_t IR_SLOTS = kReverbSlots - kPresetReverbSlot - 1;
     std::size_t rooms = 0;
-    for (std::size_t i = 0; i < m_irRooms.size(); ++i)
+    for (std::size_t i = 0; i < m_irRooms.size() && rooms < IR_SLOTS; ++i)
     {
         const auto kept = m_irRooms.begin() + static_cast<std::ptrdiff_t>(rooms);
         if (std::none_of(m_irRooms.begin(), kept, [&](const IrRoom& room)
@@ -276,8 +279,7 @@ bool ReverbSystem::prepareNearestRooms()
             m_irRooms[rooms++] = m_irRooms[i];
         }
     }
-    constexpr std::size_t IR_SLOTS = kReverbSlots - kPresetReverbSlot - 1;
-    m_irRooms.resize(std::min(rooms, IR_SLOTS));
+    m_irRooms.resize(rooms);
 
     int freeSlot = -1;
     for (int slot = kPresetReverbSlot + 1; slot < kReverbSlots; ++slot)
@@ -302,7 +304,8 @@ bool ReverbSystem::prepareNearestRooms()
             return false;
         }
         const unsigned int buffer =
-            slotHolding(*room.irPath) < 0 ? m_audioEngine->loadReverbIr(*room.irPath) : 0;
+            slotHolding(*room.irPath) < 0
+            ? m_audioEngine->requestReverbIr(*room.irPath, m_engine->getJobSystem()) : 0;
         if (buffer != 0)
         {
             m_audioEngine->attachReverbIr(freeSlot, buffer);
@@ -317,7 +320,9 @@ void ReverbSystem::playRoom(float targetWetGain, const std::string& irPath,
                             const ReverbParams* preset, float deltaTime)
 {
     int slot = slotHolding(irPath);
-    if (slot < 0 && preset != nullptr)
+    // While a room's IR is being read it stays silent, rather than start with
+    // the preset and change its sound a moment later.
+    if (slot < 0 && preset != nullptr && !m_audioEngine->isReadingReverbIr(irPath))
     {
         m_audioEngine->setReverbParams(*preset);
         slot = kPresetReverbSlot;

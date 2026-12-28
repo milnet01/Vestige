@@ -54,7 +54,7 @@ const FormulaDefinition& byName(const std::vector<FormulaDefinition>& all,
 }
 
 // A grid spanning a graze (0) through a hard strike well past the curves' knees.
-const std::vector<float> kSpeeds = {0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 4.0f,
+const std::vector<float> kSpeeds = {0.0f, 0.5f, 1.0f, 1.2f, 2.0f, 3.0f,
                                     8.0f, 12.0f, 20.0f, 50.0f};
 
 }  // namespace
@@ -81,6 +81,22 @@ TEST(AudioCurvesParity, AStepALandingAndACrashDifferClearly)
     EXPECT_GE(decibels(3.0f, 8.0f), 6.0f) << "a step and a hard landing";
     EXPECT_GE(decibels(8.0f, 20.0f), 2.5f) << "a hard landing and a crash";
     EXPECT_LE(Procedural::impactLoudnessGain(100.0f), 1.0f);
+}
+
+// Someone who goes by sound must hear a slow walk too.
+TEST(AudioCurvesParity, ASlowStepIsClearlyHeard)
+{
+    const auto belowFull = [](float speed)
+    {
+        return -20.0f * std::log10(Procedural::impactLoudnessGain(speed));
+    };
+    EXPECT_LE(belowFull(0.5f), 20.5f);
+    EXPECT_LE(belowFull(1.0f), 16.0f);
+    EXPECT_LE(belowFull(1.2f), 15.0f);
+    EXPECT_LE(belowFull(3.0f), 9.0f);
+    EXPECT_LE(belowFull(8.0f), 3.0f);
+    EXPECT_NEAR(belowFull(20.0f), 0.0f, 0.01f);
+    EXPECT_GE(belowFull(1.2f) - belowFull(8.0f), 9.0f) << "a landing stands out from a walk";
 }
 
 TEST(AudioCurvesParity, PitchScaleMatchesWorkbench)

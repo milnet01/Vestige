@@ -11,6 +11,7 @@
 /// device helper.
 
 #include "audio/audio_engine.h"
+#include "core/job_system.h"
 #include "audio_device_helpers.h"
 #include "systems/audio_system.h"
 #include "test_helpers.h"
@@ -385,6 +386,13 @@ TEST(AudioEngineFailures, PollNoticesAnUnpluggedDevice)
 
 TEST(AudioEngineFailures, PreloadPoolsWhatFitsAndEvictsNothing)
 {
+    JobSystemConfig inlineJobs;
+    inlineJobs.numWorkers = 0;  // the file is read before the call returns
+    JobSystem jobs(inlineJobs);
+    const auto preload = [&jobs](AudioEngine& device, const std::vector<std::string>& irs)
+    {
+        for (const std::string& ir : irs) EXPECT_TRUE(device.preloadReverbIr(ir, jobs));
+    };
     AudioEngine engine;
     if (!TestAudio::openNullAudioDevice(engine))
     {
@@ -398,7 +406,7 @@ TEST(AudioEngineFailures, PreloadPoolsWhatFitsAndEvictsNothing)
             uniqueName("ir_" + std::to_string(i) + ".wav"), 0.2f, 2).string());
         cleanup.add(paths.back());
     }
-    EXPECT_EQ(engine.preloadReverbIrs(paths), 3u);
+    preload(engine, paths);
     EXPECT_EQ(engine.reverbIrCount(), 3u);
     const size_t oneIr = engine.reverbIrPoolBytes() / 3;
 
@@ -406,7 +414,7 @@ TEST(AudioEngineFailures, PreloadPoolsWhatFitsAndEvictsNothing)
     AudioEngine tight;
     ASSERT_TRUE(TestAudio::openNullAudioDevice(tight));
     tight.setReverbIrPoolLimitBytes(oneIr * 5 / 2);
-    EXPECT_EQ(tight.preloadReverbIrs(paths), 2u);
+    preload(tight, paths);
     EXPECT_EQ(tight.reverbIrCount(), 2u);
     EXPECT_LE(tight.reverbIrPoolBytes(), tight.reverbIrPoolLimitBytes());
 
@@ -414,7 +422,7 @@ TEST(AudioEngineFailures, PreloadPoolsWhatFitsAndEvictsNothing)
     AudioEngine full;
     ASSERT_TRUE(TestAudio::openNullAudioDevice(full));
     full.setReverbIrPoolLimitBytes(oneIr / 2);
-    EXPECT_EQ(full.preloadReverbIrs(paths), 0u);
+    preload(full, paths);
     EXPECT_EQ(full.reverbIrCount(), 0u);
 }
 #endif
