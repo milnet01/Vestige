@@ -228,6 +228,62 @@ TEST(BenchmarkCsv, SkipsNonNumericRowsButKeepsOthers)
 // runBenchmark
 // ---------------------------------------------------------------------------
 
+TEST(BenchmarkCsv, RowsWithNanInfOrTrailingTextAreSkipped_1132)
+{
+    const auto path = writeTempCsv("bench_bad_cells.csv",
+        "x,y\n1,2\nnan,3\n4,inf\n5,-nan\n1.5abc,6\n1e50,7\n8,\n9,10\n");
+    std::string err;
+    size_t skipped = 0;
+    const auto data = loadCsvDataset(path, err, &skipped);
+    std::filesystem::remove(path);
+    ASSERT_TRUE(data.has_value()) << err;
+    ASSERT_EQ(data->size(), 2u);
+    EXPECT_EQ(skipped, 6u);
+    EXPECT_FLOAT_EQ(data->back().observed, 10.0f);
+}
+
+TEST(BenchmarkCsv, VerySmallAndSignedNumbersAreKept_1132)
+{
+    const auto path = writeTempCsv("bench_small.csv", "x,y\n1e-46,+2.5\n1e-400,-3\n");
+    std::string err;
+    const auto data = loadCsvDataset(path, err);
+    std::filesystem::remove(path);
+    ASSERT_TRUE(data.has_value()) << err;
+    ASSERT_EQ(data->size(), 2u);
+    EXPECT_NEAR((*data)[0].variables.at("x"), 0.0f, 1e-40f);
+    EXPECT_FLOAT_EQ((*data)[0].observed, 2.5f);
+    EXPECT_FLOAT_EQ((*data)[1].observed, -3.0f);
+}
+
+TEST(BenchmarkAicBic, AnErrorThatIsNotANumberIsDegenerate_1132)
+{
+    EXPECT_TRUE(computeAicBic(std::nanf(""), 10, 2).degenerate);
+    EXPECT_TRUE(computeAicBic(INFINITY, 10, 2).degenerate);
+}
+
+TEST(BenchmarkRun, AFormulaWithNoFiniteValueIsSkippedWithTheReason_1132)
+{
+    // a * 1e38 * x overflows a float at x = 1e6, so no fit can start.
+    FormulaDefinition overflowing;
+    overflowing.name = "overflowing";
+    overflowing.inputs = {{"x", FormulaValueType::FLOAT, "", 1.0f}};
+    overflowing.output = {FormulaValueType::FLOAT, ""};
+    overflowing.coefficients = {{"a", 1.0f}};
+    overflowing.expressions[QualityTier::FULL] = ExprNode::binaryOp("*",
+        ExprNode::binaryOp("*", ExprNode::variable("a"), ExprNode::literal(1e38f)),
+        ExprNode::variable("x"));
+    FormulaLibrary library;
+    library.registerFormula(std::move(overflowing));
+
+    std::vector<DataPoint> data;
+    for (int i = 1; i <= 6; ++i)
+        data.push_back({{{"x", 1e6f * static_cast<float>(i)}}, static_cast<float>(i)});
+    const auto entries = runBenchmark(library, data);
+    ASSERT_EQ(entries.size(), 1u);
+    EXPECT_FALSE(entries[0].perfect_fit);
+    EXPECT_NE(entries[0].status.find("non-finite"), std::string::npos) << entries[0].status;
+}
+
 TEST(BenchmarkRun, EmptyLibraryProducesEmptyResult)
 {
     FormulaLibrary empty_library;

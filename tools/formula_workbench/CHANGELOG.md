@@ -12,6 +12,11 @@ All notable changes to the Formula Workbench are documented in this file.
 - **Pressing Fit does less work (3D_E-1198).** The convergence chart
   repeated the whole fit for every iteration cap up to the maximum. It now
   stops at the iteration the fit ended on and reuses the fit's own result.
+- **A bad cell no longer spoils a data set (3D_E-1132).** A CSV row holding
+  `nan`, `inf`, a number too large, or a number with text after it is skipped
+  and counted, in the window and in benchmark mode. A very small number such as
+  `1e-46` is kept. A formula with no finite value on the data is listed as
+  skipped with that reason, where it said "perfect fit".
 - **The windows open side by side (3D_E-1064).** With no saved layout,
   the Workbench docks its panels into left, right, centre and bottom
   areas instead of piling them on one spot. A saved layout is kept.

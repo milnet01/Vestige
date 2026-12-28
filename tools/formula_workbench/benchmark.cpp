@@ -4,6 +4,7 @@
 #include "benchmark.h"
 
 #include "fit_history.h"
+#include "parse_number.h"
 #include "workbench.h"
 #include "formula/codegen_glsl.h"
 #include "formula/formula.h"
@@ -41,7 +42,7 @@ InformationCriteria computeAicBic(float rmse, int nPoints, int paramCount)
         return ic;
     }
     const double sse = static_cast<double>(rmse) * rmse * nPoints;
-    if (sse <= 0.0)
+    if (!(sse > 0.0 && std::isfinite(sse)))
     {
         ic.degenerate = true;
         return ic;
@@ -193,15 +194,13 @@ loadCsvDataset(const std::string& path, std::string& errorOut, size_t* skippedRo
         for (auto& cell : cells)
         {
             trim(cell);
-            try
-            {
-                values.push_back(std::stof(cell));
-            }
-            catch (const std::exception&)
+            float value = 0.0f;
+            if (!parseFiniteFloat(cell, value))
             {
                 row_ok = false;
                 break;
             }
+            values.push_back(value);
         }
         if (!row_ok || values.size() < headers.size())
         {
@@ -323,9 +322,10 @@ runBenchmark(const FormulaLibrary& library,
 
         FitResult fr = CurveFitter::fit(
             *formula, data, initial, QualityTier::FULL, {});
-        if (fr.coefficients.empty())
+        if (fr.coefficients.empty() || !std::isfinite(fr.finalError))
         {
-            // The fitter could not start, for example with too few points.
+            // The fitter could not start: too few points, for example, or a
+            // formula that gives no finite value at the starting guess.
             out.push_back(skipEntry(formula->name, fr.statusMessage));
             continue;
         }

@@ -61,7 +61,8 @@ struct BenchmarkEntry
 
 /// @brief Compute AIC and BIC from a fit result.
 ///
-/// Returns ``{0, 0}`` when the model is degenerate (n ≤ k+1 or SSE ≤ 0)
+/// Returns ``{0, 0}`` when the model is degenerate (n ≤ k+1, or an SSE that
+/// is 0 or not finite)
 /// rather than producing NaN/Inf. Pure function; exposed separately so
 /// tests can assert the formula independently of the full benchmark path.
 struct InformationCriteria
@@ -76,8 +77,8 @@ InformationCriteria computeAicBic(float rmse, int nPoints, int paramCount);
 ///
 /// First row is a header. The header's last column is the observed
 /// value; the columns before it are input variables. A row with a cell
-/// that is not a number, or with fewer cells than the header, is
-/// skipped and counted in *skippedRows* when given. Cells past the
+/// that is not a finite number (parseFiniteFloat), or with fewer cells
+/// than the header, is skipped and counted in *skippedRows* when given. Cells past the
 /// header's columns are ignored. Returns ``std::nullopt`` on read
 /// errors or when no row is usable, with a message in *errorOut*.
 /// The Workbench's ``importCsv`` reads files through this too.
