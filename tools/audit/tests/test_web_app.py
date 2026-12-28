@@ -63,7 +63,8 @@ def test_allowed_roots_covers_both_trees(web_app):
 
 
 def _ui_client(web_app):
-    """A test client addressed as the UI's own page is (3D_E-1023)."""
+    """A test client that opened the printed address, as the UI's own page has
+    (3D_E-1023, 3D_E-1681)."""
     from flask.testing import FlaskClient
 
     class UiClient(FlaskClient):
@@ -73,7 +74,9 @@ def _ui_client(web_app):
             headers.setdefault("Origin", "http://127.0.0.1:5800")
             return super().open(*args, headers=headers, **kwargs)
 
-    return UiClient(web_app.app, web_app.app.response_class, use_cookies=True)
+    ui = UiClient(web_app.app, web_app.app.response_class, use_cookies=True)
+    assert ui.get("/", query_string={"token": web_app._UI_TOKEN}).status_code == 302
+    return ui
 
 
 @pytest.fixture
@@ -248,6 +251,46 @@ def test_api_report_rejects_a_non_report_file(web_app, tmp_path, monkeypatch):
     served = client.get(f"/api/report?path={tmp_path / 'old_report.md'}")
     assert served.status_code == 200
     assert served.get_data(as_text=True) == "an older report"
+
+
+@pytest.mark.parametrize("name, status", [
+    ("notes.txt", 400), ("link.md", 403), ("real.md", 200)])
+def test_both_report_routes_refuse_the_same_files(
+        web_app, tmp_path, monkeypatch, name, status):
+    """3D_E-1681: the History route serves what /api/report?path= serves."""
+    root = tmp_path / "project"
+    reports = root / "docs" / "archive" / "audits"
+    reports.mkdir(parents=True)
+    monkeypatch.setattr(web_app, "DEFAULT_ROOT", str(root))
+    (tmp_path / "outside.md").write_text("private")
+    (reports / "notes.txt").write_text("private")
+    (reports / "real.md").write_text("a report")
+    (reports / "link.md").symlink_to(tmp_path / "outside.md")
+
+    client = _ui_client(web_app)
+    by_path = client.get("/api/report", query_string={"path": str(reports / name)})
+    by_name = client.get(f"/api/reports/{name}")
+
+    assert (by_path.status_code, by_name.status_code) == (status, status)
+    assert "private" not in by_path.get_data(as_text=True) + by_name.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("outside", ["../elsewhere/R.md", "docs/R.yaml"])
+def test_a_config_cannot_point_the_report_routes_elsewhere(
+        web_app, tmp_path, monkeypatch, outside):
+    """3D_E-1681: report.output_path is a setting the UI can save."""
+    root = tmp_path / "project"
+    (root / "docs").mkdir(parents=True)
+    (tmp_path / "elsewhere").mkdir()
+    (root / outside).write_text("private")
+    monkeypatch.setattr(web_app, "DEFAULT_ROOT", str(root))
+    monkeypatch.setattr(web_app.session, "report_path", root / outside)
+
+    client = _ui_client(web_app)
+    for url in ("/api/report", "/api/reports", "/api/reports/R.md"):
+        response = client.get(url)
+        assert response.status_code in (400, 403), url
+        assert "private" not in response.get_data(as_text=True)
 
 
 def test_api_init_keeps_the_config_it_replaces(web_app, tmp_path, monkeypatch):

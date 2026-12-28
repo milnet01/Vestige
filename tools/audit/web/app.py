@@ -6,15 +6,25 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import os
 import queue
 import re
+import secrets
 import sys
 from pathlib import Path
 
-from flask import Flask, Response, abort, jsonify, render_template, request
+from flask import (
+    Flask,
+    Response,
+    abort,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+)
 
 
 # Accept typical git refs: `HEAD`, `HEAD~5`, `v1.2.3`, `origin/main`, hashes.
@@ -43,6 +53,20 @@ _UI_PORT = 5800
 _ALLOWED_HOSTS = {f"127.0.0.1:{_UI_PORT}", f"localhost:{_UI_PORT}"}
 _ALLOWED_ORIGINS = {f"http://{host}" for host in _ALLOWED_HOSTS}
 
+# Host and Origin are only text a caller sends: any program on this computer
+# can write them. The token, new at each start, is printed to whoever started
+# the UI. Opening the printed address once turns it into a cookie.
+_UI_TOKEN = secrets.token_urlsafe(32)
+_TOKEN_COOKIE = f"audit_ui_token_{_UI_PORT}"
+# The routes that answer without the cookie: the page takes the token itself.
+_OPEN_ENDPOINTS = ("index", "static")
+_REFUSED_MESSAGE = ("Not authorised. Open the address the audit tool printed "
+                    "when it started; it is new at each start.")
+
+
+def _is_ui_token(value: str | None) -> bool:
+    return hmac.compare_digest((value or "").encode(), _UI_TOKEN.encode())
+
 
 @app.before_request
 def refuse_foreign_requests():
@@ -51,6 +75,10 @@ def refuse_foreign_requests():
     if request.method not in ("GET", "HEAD", "OPTIONS") \
             and request.headers.get("Origin") not in _ALLOWED_ORIGINS:
         abort(403)
+    if request.endpoint not in _OPEN_ENDPOINTS \
+            and not _is_ui_token(request.cookies.get(_TOKEN_COOKIE)):
+        return jsonify({"error": _REFUSED_MESSAGE}), 403
+    return None
 
 
 @app.after_request
@@ -81,16 +109,16 @@ def file_error(error: OSError):
     return jsonify({"error": str(error)}), 500
 
 
-class ConfigPathRefused(ValueError):
-    """The config path is not one the UI may read or write."""
+class PathRefused(ValueError):
+    """The path is not one the UI may read or write."""
 
     def __init__(self, message: str, status: int):
         super().__init__(message)
         self.status = status
 
 
-@app.errorhandler(ConfigPathRefused)
-def config_path_refused(error: ConfigPathRefused):
+@app.errorhandler(PathRefused)
+def path_refused(error: PathRefused):
     return jsonify({"error": str(error)}), error.status
 
 
@@ -139,13 +167,29 @@ def _config_file(raw_path: str | None) -> Path:
     """
     path = Path(raw_path or DEFAULT_CONFIG)
     if not _is_safe_path(path):
-        raise ConfigPathRefused("Config path outside allowed roots", 403)
+        raise PathRefused("Config path outside allowed roots", 403)
     # Check the suffix of, and use, what a link points at.
     path = path.resolve()
     # YAML only: the caller controls the path, and source files under the
     # root must be neither served nor overwritten.
     if path.suffix not in (".yaml", ".yml"):
-        raise ConfigPathRefused("Only YAML files can be read or saved", 400)
+        raise PathRefused("Only YAML files can be read or saved", 400)
+    return path
+
+
+def _report_file(path: Path) -> Path:
+    """The markdown report ``path`` names.
+
+    Every route that reads a report goes through these checks.
+    """
+    if not _is_safe_path(path):
+        raise PathRefused("Report path outside allowed roots", 403)
+    # Check the suffix of, and use, what a link points at.
+    path = path.resolve()
+    # Reports are markdown; without this any file under the allowed roots
+    # could be read through the report viewer.
+    if path.suffix != ".md":
+        raise PathRefused("Only .md reports can be read", 400)
     return path
 
 
@@ -163,9 +207,9 @@ def _project_dir(raw_path: str | None) -> Path:
     root = Path(raw_path or DEFAULT_ROOT)
     # Without this a local (or forged) caller could list directories anywhere.
     if not _is_safe_path(root):
-        raise ConfigPathRefused("Path outside allowed roots", 403)
+        raise PathRefused("Path outside allowed roots", 403)
     if not root.is_dir():
-        raise ConfigPathRefused(f"Not a directory: {root}", 400)
+        raise PathRefused(f"Not a directory: {root}", 400)
     return root
 
 
@@ -186,7 +230,14 @@ def _available_tools() -> dict[str, bool]:
 
 @app.route("/")
 def index():
-    """Serve the single-page app."""
+    """Serve the single-page app to a browser that has the start-up token."""
+    if _is_ui_token(request.args.get("token")):
+        # Redirect, so the token does not stay in the address or the history.
+        response = redirect("/")
+        response.set_cookie(_TOKEN_COOKIE, _UI_TOKEN, httponly=True, samesite="Strict")
+        return response
+    if not _is_ui_token(request.cookies.get(_TOKEN_COOKIE)):
+        return Response(_REFUSED_MESSAGE, status=403, mimetype="text/plain")
     return render_template(
         "index.html",
         default_root=DEFAULT_ROOT,
@@ -368,30 +419,24 @@ def api_detect():
 
 
 def _configured_report_path() -> Path:
-    """The latest-report path of the last run, else the default config's."""
-    if session.report_path is not None:
-        return session.report_path
-    from lib.config import load_config
-    return load_config(DEFAULT_CONFIG, DEFAULT_ROOT).report_path
+    """The latest-report path of the last run, else the default config's.
+
+    The config is a file the UI can save, so its path is checked too.
+    """
+    path = session.report_path
+    if path is None:
+        from lib.config import load_config
+        path = load_config(DEFAULT_CONFIG, DEFAULT_ROOT).report_path
+    _report_file(path)
+    return path
 
 
 @app.route("/api/report")
 def api_report():
     """Return the generated markdown report."""
-    report_path = _configured_report_path()
-
-    # Allow override via query param, but only inside allowed roots
-    # (without the check this reads any file).
+    # The caller may name another report.
     custom = request.args.get("path")
-    if custom:
-        report_path = Path(custom)
-        if not _is_safe_path(report_path):
-            return jsonify({"error": "path outside allowed roots"}), 403
-        report_path = report_path.resolve()
-        # Reports are markdown; without this any file under the allowed
-        # roots could be read through the report viewer.
-        if report_path.suffix != ".md":
-            return jsonify({"error": "Only .md reports can be read"}), 400
+    report_path = _report_file(Path(custom) if custom else _configured_report_path())
 
     if not report_path.exists():
         return jsonify({"error": "Report not generated yet"}), 404
@@ -506,6 +551,7 @@ def api_report_file(filename: str):
         path.relative_to(report_dir.resolve())
     except ValueError:
         return jsonify({"error": "Access denied"}), 403
+    path = _report_file(path)
     if not path.exists():
         return jsonify({"error": "Not found"}), 404
     return Response(_read(path), mimetype="text/plain")
@@ -532,5 +578,6 @@ if __name__ == "__main__":
         stream=sys.stderr,
     )
 
-    print("Audit Tool Web UI: http://127.0.0.1:5800")
-    app.run(host="127.0.0.1", port=5800, debug=False, threaded=True)
+    # Flushed: with output going to a file the address must still show at once.
+    print(f"Audit Tool Web UI: http://127.0.0.1:{_UI_PORT}/?token={_UI_TOKEN}", flush=True)
+    app.run(host="127.0.0.1", port=_UI_PORT, debug=False, threaded=True)

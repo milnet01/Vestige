@@ -749,6 +749,7 @@ $('#config-form').addEventListener('submit', () => {
 async function loadHistory(){
   const resp = await fetch('/api/reports');
   const data = await resp.json();
+  if(data.error){ $('#tab-history').innerHTML=`<p style="color:var(--text2)">${esc(data.error)}</p>`; return; }
   const reports = data.reports||[];
   if(!reports.length){ $('#tab-history').innerHTML='<p style="color:var(--text2)">No previous reports found.</p>'; return; }
   const rows = reports.map(r=>{
@@ -772,7 +773,7 @@ $('#btn-copy-prompt').addEventListener('click', async () => {
     const resp = await fetch('/api/reports');
     const data = await resp.json();
     // The server knows the directory the config writes reports to.
-    reportPath = data.reports?.length
+    if(resp.ok) reportPath = data.reports?.length
       ? data.directory + '/' + data.reports[0].filename
       : data.report_path;
   } catch(e) {}

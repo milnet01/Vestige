@@ -54,7 +54,7 @@ python3 tools/audit/audit.py --no-color
 
 ```bash
 python3 tools/audit/web/app.py
-# Open http://127.0.0.1:5800
+# Open the address it prints: http://127.0.0.1:5800/?token=...
 ```
 
 ### New Project Setup
@@ -349,7 +349,7 @@ Requires at least two previous audit runs (JSON sidecars are saved alongside rep
 
 ## Web UI
 
-Start with `python3 tools/audit/web/app.py` (runs at http://127.0.0.1:5800).
+Start with `python3 tools/audit/web/app.py` and open the address it prints. The token in it is new at each start; the page keeps it as a cookie, and every `/api` route refuses a request without it, so another program on the computer cannot drive the audit.
 
 ### Features
 
@@ -390,7 +390,7 @@ Start with `python3 tools/audit/web/app.py` (runs at http://127.0.0.1:5800).
 | GET | `/api/config/settings` | The Config builder's settings for a config file |
 | PUT | `/api/config/settings` | Save changed builder settings into the file, keeping the rest and its comments |
 | GET | `/api/reports` | List all timestamped reports (filename, date, size) |
-| GET | `/api/reports/<file>` | Fetch a specific timestamped report |
+| GET | `/api/reports/<file>` | Fetch a specific timestamped report (`.md` only, inside the project, as `/api/report`) |
 | GET | `/api/version` | Version string and full changelog |
 
 ## Tier 4 Analysis Details

@@ -613,7 +613,7 @@ Before any release or significant update:
 
 - [ ] All tests pass: `python3 -m pytest tests/ -v`
 - [ ] CLI works: `python3 audit.py --dry-run`
-- [ ] Web UI starts: `python3 web/app.py` → loads at http://127.0.0.1:5800
+- [ ] Web UI starts: `python3 web/app.py` → the printed address loads
 - [ ] Full audit completes without errors on at least one real project
 - [ ] Report is under 5,000 tokens for a 100K LOC codebase
 - [ ] `--init` generates valid, loadable config for a C++ project
