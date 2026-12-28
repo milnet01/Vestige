@@ -148,18 +148,25 @@ std::vector<UINotificationToast*> toastSlotsOf(UIElement* element)
 // Copies the @a active notifications into the toast slots of @a canvas, the
 // i-th into slot i, and makes the other slots invisible (3D_E-1059). A toast
 // that grew pushes the slots after it down, so a stack must run from top to
-// bottom.
-void fillToastSlots(UICanvas& canvas, const std::vector<ActiveNotification>& active,
-                    const UITheme& theme, TextRenderer* text)
+// bottom. From the first that would end below the canvas on, they stay
+// invisible; the top one always shows. Returns how many have room: all of them
+// when the canvas has no slots, or no known size (a height of 0).
+std::size_t fillToastSlots(UICanvas& canvas, const std::vector<ActiveNotification>& active,
+                           const UITheme& theme, TextRenderer* text, int canvasWidth,
+                           int canvasHeight)
 {
+    std::size_t withRoom = active.size();
     for (std::size_t i = 0; i < canvas.getElementCount(); ++i)
     {
-        const std::vector<UINotificationToast*> slots = toastSlotsOf(canvas.getElementAt(i));
+        UIElement* stack = canvas.getElementAt(i);
+        const std::vector<UINotificationToast*> slots = toastSlotsOf(stack);
+        const glm::vec2 stackPos =
+            stack->computeAbsolutePosition(glm::vec2(0.0f), canvasWidth, canvasHeight);
         float grown = 0.0f;  // how much taller the toasts above have become
         for (std::size_t slot = 0; slot < slots.size(); ++slot)
         {
             UINotificationToast* toast = slots[slot];
-            if (slot >= active.size())
+            if (slot >= std::min(active.size(), withRoom))
             {
                 toast->alpha = 0.0f;
                 continue;
@@ -167,8 +174,18 @@ void fillToastSlots(UICanvas& canvas, const std::vector<ActiveNotification>& act
             toast->updateFromNotification(active[slot], theme, text);
             toast->shiftDownBy(grown);
             grown += toast->growth();
+
+            const float bottom =
+                toast->computeAbsolutePosition(stackPos, canvasWidth, canvasHeight).y
+                + toast->size.y;
+            if (slot > 0 && canvasHeight > 0 && bottom > static_cast<float>(canvasHeight))
+            {
+                withRoom = slot;
+                toast->alpha = 0.0f;
+            }
         }
     }
+    return withRoom;
 }
 
 bool hasToastSlots(UICanvas& canvas)
@@ -263,18 +280,23 @@ void UISystem::update(float deltaTime)
     {
         m_notifications.advance(deltaTime, m_theme.transitionDuration);
     }
-    static const std::vector<ActiveNotification> NONE;
-    const std::vector<ActiveNotification>& active = m_notifications.active();
-    fillToastSlots(m_canvas, menuShowsToasts() ? NONE : active, m_theme, m_textRenderer);
-    fillToastSlots(m_menuToasts, menuShowsToasts() ? active : NONE,
-                   themeFor(getCurrentScreen()), m_textRenderer);
-    tickFpsCounters(deltaTime);
-
+    // Before the toasts are filled in, so new slots are not empty for a frame.
     if (m_textStale)
     {
         m_textStale = false;
         rebuildScreens(true, !m_modalStack.empty());
     }
+
+    static const std::vector<ActiveNotification> NONE;
+    const std::vector<ActiveNotification>& active = m_notifications.active();
+    const bool onMenu = menuShowsToasts();
+    const std::size_t roomOnHud = fillToastSlots(m_canvas, onMenu ? NONE : active, m_theme,
+                                                 m_textRenderer, m_windowWidth, m_windowHeight);
+    const std::size_t roomOnMenu = fillToastSlots(m_menuToasts, onMenu ? active : NONE,
+                                                  themeFor(getCurrentScreen()), m_textRenderer,
+                                                  kDesignCanvasWidth, kDesignCanvasHeight);
+    m_notifications.showOnlyOldest(onMenu ? roomOnMenu : roomOnHud);
+    tickFpsCounters(deltaTime);
 }
 
 bool UISystem::menuShowsToasts() const
@@ -359,6 +381,8 @@ UITheme& UISystem::themeFor(GameScreen screen)
 
 void UISystem::fitMenusToWindow(int windowWidth, int windowHeight)
 {
+    m_windowWidth  = windowWidth;
+    m_windowHeight = windowHeight;
     m_menuMapping = UIDesignMapping::forWindow(windowWidth, windowHeight);
     if (m_menuMapping.textEnlargement(scaleFactorOf(m_scalePreset)) == m_menuEnlargement)
     {

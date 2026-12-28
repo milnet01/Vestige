@@ -21,7 +21,7 @@ void UILabel::render(SpriteBatchRenderer& batch, const glm::vec2& parentOffset,
 
     // Delegate to the engine's TextRenderer for actual glyph rendering
     textRenderer->renderText2D(text, absPos.x, absPos.y, scale, color,
-                                screenWidth, screenHeight);
+                                screenWidth, screenHeight, alpha);
 
     // Render children
     for (auto& child : m_children)

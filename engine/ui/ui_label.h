@@ -30,6 +30,10 @@ public:
     /// @brief Text color (RGB, 0-1).
     glm::vec3 color = {1.0f, 1.0f, 1.0f};
 
+    /// @brief Opacity: 1 is solid, 0 is invisible. For a label that fades with
+    ///        the box it stands in.
+    float alpha = 1.0f;
+
     /// @brief Text scale factor (1.0 = font pixel size).
     float scale = 1.0f;
 

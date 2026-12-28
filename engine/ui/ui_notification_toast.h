@@ -71,6 +71,7 @@ struct ActiveNotification
     Notification data;
     float elapsedSeconds = 0.0f;  ///< 0 at spawn, grows until duration.
     float alpha          = 0.0f;  ///< 0..1 envelope — set by `advance()`.
+    bool  heldBack       = false; ///< Not on screen for want of room; see `showOnlyOldest`.
 };
 
 /// @brief FIFO queue of transient notifications with per-tick countdown
@@ -114,6 +115,12 @@ public:
     /// envelope to a rectangle (alpha jumps to 1 immediately, stays
     /// until expiry). Negative `deltaSeconds` is treated as 0.
     void advance(float deltaSeconds, float fadeSeconds = DEFAULT_FADE_SECONDS);
+
+    /// @brief Tells the queue that only the @a count oldest notifications have
+    ///        room on screen. The newer ones are held back: invisible, and
+    ///        their time stands still until there is room. Replaces the last
+    ///        such call.
+    void showOnlyOldest(std::size_t count);
 
     /// @brief Returns the current set of active notifications, oldest
     ///        first. The UI renderer iterates this list.
@@ -174,6 +181,7 @@ class UINotificationToast : public UIElement
 {
 public:
     /// Three toasts at these limits stay on a 1080-line screen at double scale.
+    /// In a smaller window the last ones wait; see `showOnlyOldest`.
     static constexpr std::size_t MAX_TITLE_LINES = 2;
     static constexpr std::size_t MAX_BODY_LINES  = 4;
 
@@ -183,9 +191,10 @@ public:
                 int screenWidth, int screenHeight) override;
 
     /// @brief Updates the widget from an `ActiveNotification`. Rebuilds
-    ///        cached label text if the notification's text changed, but
-    ///        leaves existing children in place when only `alpha` moved
-    ///        (per-frame path). Safe to call every frame.
+    ///        the labels if the notification's text or the theme's text
+    ///        colours or sizes changed, but leaves existing children in place
+    ///        when only `alpha` moved (per-frame path). Safe to call every
+    ///        frame.
     void updateFromNotification(const ActiveNotification& notification,
                                 const UITheme& theme,
                                 TextRenderer* textRenderer);
@@ -213,8 +222,16 @@ public:
     float alpha = 1.0f;
 
 private:
+    /// @brief Makes the labels of `m_title` and `m_body` and sizes the box.
+    void rebuildLabels(const UITheme& theme, TextRenderer* textRenderer);
+
     std::string m_title;
     std::string m_body;
+    // The theme's text colours and sizes the labels were made with.
+    glm::vec3 m_titleColor{0.0f};
+    glm::vec3 m_bodyColor{0.0f};
+    float m_titlePx = 0.0f;
+    float m_bodyPx  = 0.0f;
     float m_baseHeight = -1.0f;  ///< The caller's height; negative until the first text.
     float m_shift      = 0.0f;   ///< What `shiftDownBy` has added to `position.y`.
 };

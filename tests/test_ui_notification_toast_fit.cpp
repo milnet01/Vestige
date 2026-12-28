@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -175,6 +176,50 @@ TEST_F(UINotificationToastFitTest, TextPastTheMostLinesEndsInAnEllipsis)
     ASSERT_GT(body.size(), ellipsis.size());
     EXPECT_EQ(body.substr(body.size() - ellipsis.size()), ellipsis);
     expectLinesInsideTheBox(*toasts[0]);
+}
+
+// Three long toasts at double size are taller than a 720-line window. The last
+// waits, and shows for its whole time once there is room.
+TEST_F(UINotificationToastFitTest, ToastsWithNoRoomWaitForIt_1442)
+{
+    UISystem ui;
+    ui.renderUI(1280, 720);  // tells it the window's size; there is nothing to draw
+    std::vector<Notification> three(3, longNotification());
+    for (std::size_t i = 0; i < three.size(); ++i)
+    {
+        three[i].title = std::to_string(i) + " " + three[i].title;
+    }
+    show(ui, UIScalePreset::X2_0, three);
+
+    const auto* stack = dynamic_cast<UIPanel*>(ui.getCanvas().getElementAt(3));
+    ASSERT_NE(stack, nullptr);
+    std::map<std::string, float> secondsShown;
+    constexpr float kFrame = 0.1f;
+    for (int frame = 0; frame < 200 && !ui.getNotifications().empty(); ++frame)
+    {
+        std::size_t visible = 0;
+        for (const UINotificationToast* toast : toastsOf(ui))
+        {
+            if (toast->alpha > 0.0f)
+            {
+                ++visible;
+                EXPECT_LE(stack->position.y + toast->position.y + toast->size.y, 720.0f);
+                secondsShown[toast->accessible().label] += kFrame;
+            }
+        }
+        if (frame == 0)
+        {
+            EXPECT_GT(visible, 0u);
+            EXPECT_LT(visible, 3u) << "this window has room for all three";
+        }
+        ui.update(kFrame);
+    }
+    EXPECT_TRUE(ui.getNotifications().empty());
+    for (const Notification& n : three)
+    {
+        // Less than its 4 s: show() uses up half a second of the first frame.
+        EXPECT_GT(secondsShown[n.title], 3.0f) << n.title;
+    }
 }
 
 TEST_F(UINotificationToastFitTest, AGrownToastPushesTheNextOnesDown)

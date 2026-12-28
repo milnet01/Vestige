@@ -124,6 +124,10 @@ void NotificationQueue::advance(float deltaSeconds, float fadeSeconds)
 
     for (auto& entry : m_active)
     {
+        if (entry.heldBack)
+        {
+            continue;
+        }
         entry.elapsedSeconds += dt;
         entry.alpha = notificationAlphaAt(entry.elapsedSeconds,
                                           entry.data.durationSeconds,
@@ -137,6 +141,18 @@ void NotificationQueue::advance(float deltaSeconds, float fadeSeconds)
                 return e.elapsedSeconds >= e.data.durationSeconds;
             }),
         m_active.end());
+}
+
+void NotificationQueue::showOnlyOldest(std::size_t count)
+{
+    for (std::size_t i = 0; i < m_active.size(); ++i)
+    {
+        m_active[i].heldBack = i >= count;
+        if (m_active[i].heldBack)
+        {
+            m_active[i].alpha = 0.0f;
+        }
+    }
 }
 
 void NotificationQueue::setCapacity(std::size_t capacity)
@@ -193,13 +209,32 @@ void UINotificationToast::updateFromNotification(const ActiveNotification& notif
 
     const bool textChanged = (m_title != notification.data.title)
                           || (m_body  != notification.data.body);
-    if (!textChanged && getChildCount() > 0)
+    const bool styleChanged = m_titleColor != theme.textPrimary
+                           || m_bodyColor  != theme.textSecondary
+                           || m_titlePx    != theme.typeBody
+                           || m_bodyPx     != theme.typeCaption;
+    if (textChanged || styleChanged || getChildCount() == 0)
     {
-        return;
+        m_title = notification.data.title;
+        m_body  = notification.data.body;
+        rebuildLabels(theme, textRenderer);
     }
 
-    m_title = notification.data.title;
-    m_body  = notification.data.body;
+    for (auto& child : m_children)
+    {
+        if (auto* label = dynamic_cast<UILabel*>(child.get()))
+        {
+            label->alpha = alpha;
+        }
+    }
+}
+
+void UINotificationToast::rebuildLabels(const UITheme& theme, TextRenderer* textRenderer)
+{
+    m_titleColor = theme.textPrimary;
+    m_bodyColor  = theme.textSecondary;
+    m_titlePx    = theme.typeBody;
+    m_bodyPx     = theme.typeCaption;
 
     clearChildren();
 

@@ -429,6 +429,8 @@ private:
     Engine* m_engine = nullptr;
     UITheme m_baseTheme = UITheme::defaultTheme();
     UITheme m_theme     = UITheme::defaultTheme();
+    int m_windowWidth  = 0;              ///< The window last seen; 0 before the first.
+    int m_windowHeight = 0;
     UIDesignMapping m_menuMapping;       ///< The design canvas in the window last seen.
     float   m_menuEnlargement = 1.0f;    ///< What `m_menuTheme` is enlarged by.
     UITheme m_menuTheme = UITheme::defaultTheme();  ///< The menus' theme unless that is 1.

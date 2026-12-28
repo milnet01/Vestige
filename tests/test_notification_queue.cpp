@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include "ui/ui_label.h"
 #include "ui/ui_notification_toast.h"
 #include "ui/ui_theme.h"
 
@@ -343,6 +344,33 @@ TEST(UINotificationToast, UpdateClampsAlphaToUnitInterval)
     entry.alpha = -0.5f;
     toast.updateFromNotification(entry, theme, nullptr);
     EXPECT_FLOAT_EQ(toast.alpha, 0.0f);
+}
+
+TEST(UINotificationToast, TextFadesWithItsBoxAndFollowsTheTheme_1442)
+{
+    UINotificationToast toast;
+    const UITheme theme = UITheme::defaultTheme();
+    ActiveNotification entry;
+    entry.data.title = "Hello";
+    entry.data.body  = "World";
+    entry.data.durationSeconds = 4.0f;
+    entry.alpha = 0.25f;
+    toast.updateFromNotification(entry, theme, nullptr);
+    const auto label = [&toast](std::size_t i)
+    { return dynamic_cast<const UILabel*>(toast.getChildAt(i)); };
+    ASSERT_EQ(toast.getChildCount(), 2u);
+    EXPECT_FLOAT_EQ(label(0)->alpha, 0.25f);
+    entry.alpha = 0.75f;
+    toast.updateFromNotification(entry, theme, nullptr);
+    EXPECT_FLOAT_EQ(label(1)->alpha, 0.75f);
+
+    // High contrast switched on while the toast shows.
+    const UITheme contrast = theme.withHighContrast();
+    ASSERT_NE(contrast.textSecondary, theme.textSecondary);
+    toast.updateFromNotification(entry, contrast, nullptr);
+    ASSERT_EQ(toast.getChildCount(), 2u);
+    EXPECT_EQ(label(0)->color, contrast.textPrimary);
+    EXPECT_EQ(label(1)->color, contrast.textSecondary);
 }
 
 TEST(UINotificationToast, AlphaOnlyChangeDoesNotRebuildChildren)
