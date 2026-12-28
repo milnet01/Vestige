@@ -46,6 +46,12 @@ struct PhysicsWorldConfig
     int threadCount = -1;                  ///< -1 = auto (hardware_concurrency - 1)
 };
 
+/// @brief The grip and bounce of every fixed surface that sets none of its own:
+///        a RigidBody, a plain mesh, the terrain and the ground plane. When two
+///        bodies touch the larger bounce counts, so a fixed one adds none.
+inline constexpr float FIXED_BODY_FRICTION    = 0.5f;
+inline constexpr float FIXED_BODY_RESTITUTION = 0.0f;
+
 /// @brief Wraps the Jolt PhysicsSystem and manages the physics simulation.
 class PhysicsWorld
 {
@@ -110,7 +116,8 @@ public:
     /// @brief Returns the configured fixed timestep (seconds).
     float getFixedTimestep() const { return m_fixedTimestep; }
 
-    /// @brief Creates a static body and adds it to the world.
+    /// @brief Creates a static body and adds it to the world, with the grip and
+    ///        bounce of FIXED_BODY_FRICTION and FIXED_BODY_RESTITUTION.
     /// @return The body ID, or invalid if creation failed.
     JPH::BodyID createStaticBody(const JPH::Shape* shape,
                                   const glm::vec3& position,

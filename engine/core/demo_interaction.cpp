@@ -48,6 +48,7 @@ void addBody(Entity& entity, CollisionShapeType shape, float mass, SurfaceMateri
     body->shapeType = shape;
     body->shapeSize = entity.transform.scale * 0.5f;
     body->mass = mass;
+    body->restitution = 0.3f;
     body->surfaceMaterial = surface;
 }
 

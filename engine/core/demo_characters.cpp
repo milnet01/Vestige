@@ -46,6 +46,7 @@ void addBall(Scene& scene, const std::string& name, const std::shared_ptr<Mesh>&
     body->shapeType = CollisionShapeType::SPHERE;
     body->shapeSize = glm::vec3(diameter * 0.5f);
     body->mass = mass;
+    body->restitution = 0.3f;
     body->surfaceMaterial = SurfaceMaterial::Metal;
 }
 

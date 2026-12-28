@@ -113,6 +113,7 @@ void readRigidBody(const json& j, Entity& e, ResourceManager&)
     rb->shapeSize = clampShapeSize(readVec3(j, "shapeSize", rb->shapeSize));
     rb->mass = std::clamp(JsonNumber::valueOr(j, "mass", 1.0f), 0.01f, 1.0e6f);
     rb->friction = std::clamp(JsonNumber::valueOr(j, "friction", 0.5f), 0.0f, 10.0f);
+    // Not the class's default: a file without the key keeps the bounce it always had.
     rb->restitution = std::clamp(JsonNumber::valueOr(j, "restitution", 0.3f), 0.0f, 1.0f);
     rb->surfaceMaterial = readEnum(j, "surfaceMaterial", SurfaceMaterial::Default,
                                    kSurfaceMaterialCount - 1);
