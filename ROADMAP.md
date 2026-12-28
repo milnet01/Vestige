@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1817 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1827 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9307,6 +9307,97 @@ shipped that have no invocation path at all.
   Source: 3D_E-1240-2026-12-28.
   Priority: 2 — the maintained version is the one that gets safety fixes, and it reads files from strangers.
   Lanes: resource.
+
+- 📋 [3D_E-1818] **A screenshot that could not be saved says so on the screen.**
+  notifyScreenshotSaved in engine/core/engine.cpp shows nothing on failure.
+  Done when: a failed save shows a notice in play and in the editor.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** When a screenshot fails, for example on a full disk, only the log says so. The player should see it.
+  Kind: fix.
+  Source: review-lanes-2026-12-28.
+  Priority: 3.
+
+- 📋 [3D_E-1819] **A number being typed is kept when the window is minimised on Windows.**
+  The panels are not drawn while the window has no height, so the field never stores its text (after Dear ImGui 1.93, 3D_E-1242).
+  Done when: typing, minimising and restoring on Windows keeps the typed number.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** On Windows a number you were still typing is lost when you minimise the window.
+  Kind: fix.
+  Source: review-lanes-2026-12-28.
+  Priority: 4.
+
+- 📋 [3D_E-1820] **The wall tool copes with hills between its two clicks.**
+  engine/editor/tools/wall_tool.cpp: the foot runs straight between the clicks, so ground above that line buries the wall. engine/utils/wall_mesh.cpp: a door is sheared with the wall.
+  Done when: a wall over a hill can be seen along its whole length, or the tool says why not, and doors stand upright.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** A wall over a hill disappears into the ground in the middle, and doors lean on steep slopes.
+  Kind: enhancement.
+  Source: review-lanes-2026-12-28.
+  Priority: 4.
+
+- 📋 [3D_E-1821] **Small editor leftovers: file browser and Escape, narrow message, import into assets, failed presets.**
+  engine/editor/file_menu.cpp: Open and Save As ignore Escape; the Scene Problem text wraps at a fixed width; the discarded copy is written on the main thread; "Work Not Kept" does not mention an update that is waiting. panels/import_dialog.cpp: no offer to copy an outside model into the assets folder. panels/inspector_panel.cpp: a preset that fails to load is reported only in the Console.
+  Done when: each is fixed or refused with a reason.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** A few small things in the editor windows: Escape does not close the Open window, a long message is cut in a very narrow window, and importing does not offer to copy the model into the project.
+  Kind: fix.
+  Source: review-lanes-2026-12-28.
+  Priority: 4.
+
+- 📋 [3D_E-1822] **A long background job does not hold up short ones.**
+  engine/core/job_system.cpp runs background jobs strictly in order, so an acoustic bake delays the reading of baked room echoes. With PipeWire, the sound library also never reports a dead sound server.
+  Done when: a baked echo loads during a bake within a second.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** While the editor works out room echoes, walking into another room has to wait for its echo.
+  Kind: enhancement.
+  Source: review-lanes-2026-12-28.
+  Priority: 4.
+
+- 📋 [3D_E-1823] **Pause menu edges and small texts in the Settings screen.**
+  engine/ui/menu_prefabs.cpp: a dark strip at the top at 2x and two gold corners at 1x show past Settings. At 1x in 1920x1080 "INPUT SUSPENDED" and "ALL CHANGES SAVED" are about 10 pixels high.
+  Done when: pictures at 1x and 2x show neither, and no menu text is under 14 pixels at 1080p.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** The pause menu peeks out behind the Settings screen, and two small labels are hard to read.
+  Kind: accessibility.
+  Source: review-lanes-2026-12-28.
+  Priority: 3.
+
+- 📋 [3D_E-1824] **Trees and grass tell the anti-aliasing how they move.**
+  Neither writes motion vectors, so temporal anti-aliasing relies on its colour limits alone. Part of the still-camera flicker on tree edges that 3D_E-1801 left may come from here: about 4 in 100 edge points.
+  CPU / GPU placement: GPU, in the vertex shaders, from the wind of the last frame.
+  Done when: a strong-wind clip shows no trails, and the 60 FPS floor still holds.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** Leaves and grass in strong wind can leave faint trails, because the edge smoothing does not know that they move.
+  Kind: enhancement.
+  Source: review-lanes-2026-12-28.
+  Priority: 3.
+
+- 📋 [3D_E-1825] **The caustics test restores the graphics state it found.**
+  tests/test_caustics_uniforms.cpp can select a deleted program when it restores state; GpuParticleSortTest then fails when it runs after the terrain test without shadows.
+  Done when: both run together in either order.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** One of our tests leaves the graphics driver in a wrong state, which can make another test fail.
+  Kind: test.
+  Source: review-lanes-2026-12-28.
+  Priority: 4.
+
+- 📋 [3D_E-1826] **Formula Workbench leftovers: progress per fit step, cancel, and data kept on reselect.**
+  workbench.cpp: choosing the selected formula again clears the loaded data (lost work). curve_fitter.cpp: no R-squared per iteration and no way to cancel (rest of 3D_E-1198; needed by C-307 of 3D_E-1299). benchmark.cpp: datasetToCsv writes 0 for a missing value.
+  Done when: the data stays, a fit can be cancelled, and a missing value stays missing.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** Clicking the formula you already have open clears your data, and a long fit cannot be stopped.
+  Kind: fix.
+  Source: review-lanes-2026-12-28.
+  Priority: 3.
+
+- 📋 [3D_E-1827] **A crate set not to bounce does not hop on a moving lift.**
+  A kinematic RigidBody keeps a bounce of 0.3 while fixed ones have none since 3D_E-1806.
+  Done when: a test drops a body without bounce on a moving lift and it stays down.
+  Reported 2026-12-28 by the review lanes; not checked again.
+  **Layman:** A box that should not bounce can still hop on a moving lift.
+  Kind: fix.
+  Source: review-lanes-2026-12-28.
+  Priority: 4.
 
 ### Full-codebase review, 2026-12-03
 
