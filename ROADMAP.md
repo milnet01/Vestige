@@ -25447,6 +25447,14 @@ until every batch is done.
   Settle the open question in the spec with it.
   Done when: a saved variable has its value after a restart, and a damaged file
   gives defaults and is kept.
+  2026-12-28 proposal: one progress file per game in the user config
+  folder (saves/<game>.json), neither in settings.json nor in the assets
+  folder; read before the first scene, written at scene unload, at
+  shutdown and by a Save Progress node, never by Play in the editor;
+  damaged and newer files are kept under a numbered name. Wait for
+  3D_E-S0042: no script runs outside the tests yet. To settle first:
+  what names a game (proposed: an id in a small file in the assets
+  folder).
   **Layman:** A script cannot yet remember something, such as a score, after you close the game.
   Kind: fix.
   Source: fixer-2026-12-28.
