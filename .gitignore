@@ -240,3 +240,6 @@ DOOM_Ants_Feedback.md
 
 # local-ci.sh clang-tidy self-heal shim (scripts/local-ci.sh)
 .ci-tools/
+
+# Copies the audit tool keeps of a config it replaces
+*.bak
