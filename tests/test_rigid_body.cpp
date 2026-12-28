@@ -10,6 +10,9 @@
 #include "core/logger.h"
 
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/CollisionDispatch.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
@@ -832,5 +835,37 @@ TEST(RigidBody, TooSmallShapeIsReported)
         }
         EXPECT_EQ(warnings, 1u) << "shape type " << static_cast<int>(c.type);
     }
+    world.shutdown();
+}
+
+// 3D_E-1604: a mesh shaded flat shares no vertex between its triangles. Jolt then
+// took every inner edge of a floor for an outer one, and pushed sideways there.
+TEST(RigidBody, AFlatFloorOfSeparateTrianglesHasNoInnerEdges_1604)
+{
+    PhysicsWorld world;
+    ASSERT_TRUE(world.initialize());
+    Entity floor("Floor");
+    auto* rb = floor.addComponent<RigidBody>();
+    rb->shapeType = CollisionShapeType::MESH;
+    rb->collisionVertices = {{-2, 0, -2}, {-2, 0, 2}, {2, 0, 2}, {-2, 0, -2}, {2, 0, 2}, {2, 0, -2}};
+    rb->collisionIndices = {0, 1, 2, 3, 4, 5};
+    floor.update(0.0f);
+    rb->createBody(world);
+    ASSERT_TRUE(rb->hasBody());
+
+    // A ball that reaches a little into the floor beside the edge x = z.
+    const JPH::RefConst<JPH::Shape> ball = new JPH::SphereShape(0.5f);
+    const JPH::RefConst<JPH::Shape> mesh = world.getBodyInterface().GetShape(rb->getBodyId());
+    JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
+    JPH::CollisionDispatch::sCollideShapeVsShape(ball.GetPtr(), mesh.GetPtr(),
+        JPH::Vec3::sOne(), JPH::Vec3::sOne(),
+        JPH::Mat44::sTranslation(JPH::Vec3(0.1f, 0.45f, -0.1f)), JPH::Mat44::sIdentity(),
+        JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(), JPH::CollideShapeSettings(), hits);
+    EXPECT_EQ(hits.mHits.size(), 2u) << "it touches both triangles";
+    for (const JPH::CollideShapeResult& hit : hits.mHits)
+    {
+        EXPECT_NEAR(hit.mPenetrationAxis.Normalized().GetY(), -1.0f, 1e-3f);
+    }
+    rb->destroyBody();
     world.shutdown();
 }
