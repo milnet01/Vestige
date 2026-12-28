@@ -339,7 +339,7 @@ WorldToScreenResult projectWorldToScreen(const glm::vec3& worldPos,
 
 **Steady-state per-frame (`UISystem::update` then `UISystem::renderUI`, both main-thread):**
 
-1. `EventBus::publish<KeyPressedEvent>` (from `engine/core/InputManager`) → `UISystem::handleKey(key, mods)` → consumes Tab / Shift-Tab / arrows / Enter / Space against the active canvas tab order, stepping over disabled elements; sets `UIElement::focused`; fires the focused element's `onClick` on activation. While a dropdown's list is open, the arrows move its highlight, Enter / Space picks, and Escape closes the list and nothing else.
+1. `EventBus::publish<KeyPressedEvent>` (from `engine/core/InputManager`) → `UISystem::handleKey(key, mods)` → consumes Tab / Shift-Tab / arrows / Enter / Space against the active canvas tab order, stepping over disabled elements; sets `UIElement::focused`; fires the focused element's `onClick` on activation. While a dropdown's list is open, the arrows move its highlight, Enter / Space picks, and Escape closes the list and nothing else. A held Enter / Space activates once.
 2. `EventBus::publish<MouseMoveEvent>` → `UISystem::updateMouseHit(cursor, w, h)` → `UICanvas::hitTest` against root + topmost modal canvas → toggles `m_cursorOverInteractive`.
 3. `UISystem::wantsCaptureInput()` reads `m_modalCapture || m_cursorOverInteractive` — game-input handlers consult and skip movement / look bindings while it is true.
 4. `UISystem::update(dt)` → `m_notifications.advance(dt, theme.transitionDuration)` (per-frame fade math), skipped while a pause screen or modal covers a HUD with toast slots, so no toast expires unseen → tick each `UIFpsCounter` on the root canvas (`tick(dt)`).
@@ -358,7 +358,7 @@ WorldToScreenResult projectWorldToScreen(const glm::vec3& worldPos,
 1. Game / audio code resolves a clip path string (e.g. `"audio/dialogue/moses_01.wav"`).
 2. `engine/audio/AudioSystem` (or the playback site) calls `Engine::getCaptionMap().enqueueFor(clipPath, Engine::getSubtitleQueue())` — no-op if the clip has no mapped caption.
 3. Per-frame: `Engine::update` calls `Engine::getSubtitleQueue().tick(dt)` (driven from the engine loop, not `UISystem`, because the queue is engine-owned per the Phase 10.7 design — `UISystem::renderUI` only reads the queue).
-4. `UISystem::renderUI` runs the layout → render path described above. Hidden when `setEnabled(false)`, and while a menu is open; the engine ticks the queue with world time, which stands still then, so the caption is back when the menu closes.
+4. `UISystem::renderUI` runs the layout → render path described above. Hidden when `setEnabled(false)`, and while a menu is open; the engine ticks the queue with world time, which stands still then, so the caption is back when the menu closes. Reaching the main menu clears the queue.
 
 **Screen-stack flow (intent → canvas rebuild):**
 
@@ -527,7 +527,7 @@ This is high-stakes for `engine/ui` — UI is the **producer side** of every pla
 - **Never colour-only encoding.** State (selected, disabled, error, severity) is always backed by text, prefix, geometry, or position. The notification severity strip is colour AND positioned as a left-edge accent strip; the dropdown's selected option is colour AND an accent bar on the row's left edge.
 - **Contrast targets.** Body text must clear WCAG 1.4.3 (≥ 4.5:1) against its background. Text that stands on the game picture goes through `renderTextOnBacking` (`ui_text_backing.h`) or on a panel, and must clear it over a white and over a black picture; UI components and graphical objects must clear 1.4.11 (≥ 3:1). Verify via `ui_contrast::contrastRatio` in any palette-touching test.
 - **Keyboard parity.** Every interaction available with the mouse must be available via keyboard. A widget that responds only to `onHover` is broken.
-- **Gamepad parity.** Same as keyboard — see `engine/core`'s `InputManager` gamepad path; UI consumes the same Tab / arrow / activate semantics from gamepad bindings (handled by `UISystem` from `EventBus` — UI subsystem itself is input-source-agnostic).
+- **Gamepad.** The menus take keyboard and mouse only: no gamepad input reaches `UISystem`. Whatever adds it must go through `UISystem::handleKey`, so that both work alike.
 - **Reduced-motion respect.** Any new transition / animation must read `theme.transitionDuration` and collapse cleanly when zero (no fixed-duration animations, no hard-coded easing). The toast envelope is the reference pattern.
 - **Photosensitive caps.** No element is allowed to flash > 3 times / second; the `Photosensitive` clamp helpers (`engine/accessibility/photosensitive_safety.h`) clamp upstream effects. UI itself produces no flashes by design.
 - **Caption defaults.** Subtitles default ON (`SubtitleQueue::isEnabled() == true`) — accessible by default, opt-out rather than opt-in.

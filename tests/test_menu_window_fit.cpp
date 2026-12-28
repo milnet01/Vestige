@@ -13,6 +13,7 @@
 #include "core/engine.h"
 #include "core/settings.h"
 #include "core/settings_editor.h"
+#include "core/world_clock.h"
 #include "localization/localization_service.h"
 #include "renderer/camera.h"
 #include "renderer/text_renderer.h"
@@ -22,12 +23,15 @@
 #include "ui/subtitle.h"
 #include "ui/ui_button.h"
 #include "ui/ui_canvas.h"
+#include "ui/ui_checkbox.h"
 #include "ui/ui_design_canvas.h"
 #include "ui/ui_dropdown.h"
 #include "ui/ui_fps_counter.h"
 #include "ui/ui_interaction_prompt.h"
 #include "ui/ui_label.h"
 #include "ui/ui_panel.h"
+#include "ui/ui_slider.h"
+#include "ui/ui_text_backing.h"
 #include "ui/ui_theme.h"
 #include "ui/ui_world_label.h"
 
@@ -60,6 +64,10 @@ constexpr WindowSize kWindows[] = {{800, 600},   {1024, 768},  {1280, 720},  {12
                                    {1366, 768},  {1920, 1080}, {2560, 1080}, {3840, 2160}};
 constexpr UIScalePreset kScales[] = {UIScalePreset::X1_0, UIScalePreset::X1_25,
                                      UIScalePreset::X1_5, UIScalePreset::X2_0};
+
+constexpr const char* kSettingsPages[] = {
+    "ui.settings.category.display", "ui.settings.category.audio", "ui.settings.category.controls",
+    "ui.settings.category.accessibility"};
 
 struct NamedButton
 {
@@ -231,6 +239,21 @@ protected:
             }
         }
         return nullptr;
+    }
+
+    /// Opens the Settings page whose sidebar button says @a key, by keyboard.
+    void openSettingsPage(const char* key)
+    {
+        for (const NamedButton& b : buttonsOf(activeCanvas()))
+        {
+            if (b.button->accessible().label == tr(key))
+            {
+                m_ui->setFocusedElement(b.button);
+                m_ui->handleKey(GLFW_KEY_ENTER, 0);
+                return;
+            }
+        }
+        FAIL() << "no page " << key;
     }
 
     /// The window rows (top, bottom) on which a press in the middle of
@@ -514,12 +537,22 @@ TEST_F(MenuWindowFitGl, AnOpenListStaysOnTheScreen_1624)
 TEST_F(MenuWindowFitGl, EveryTabStopWorksAndShowsTheFocus_1804)
 {
     const WindowSize window{1280, 720};
-    for (const GameScreen screen :
-         {GameScreen::MainMenu, GameScreen::Paused, GameScreen::Settings})
+    std::vector<std::pair<GameScreen, const char*>> places = {{GameScreen::MainMenu, nullptr},
+                                                              {GameScreen::Paused, nullptr}};
+    for (const char* page : kSettingsPages)
+    {
+        places.emplace_back(GameScreen::Settings, page);
+    }
+    for (const auto& [screen, page] : places)
     {
         for (const UIScalePreset scale : {UIScalePreset::X1_0, UIScalePreset::X2_0})
         {
             show(screen, scale);
+            if (page != nullptr)
+            {
+                openSettingsPage(page);
+                ASSERT_FALSE(HasFatalFailure());
+            }
             m_ui->setFocusedElement(nullptr);
             render(window);
             m_ui->handleKey(GLFW_KEY_TAB, 0);
@@ -528,7 +561,8 @@ TEST_F(MenuWindowFitGl, EveryTabStopWorksAndShowsTheFocus_1804)
             int stop = 0;
             do
             {
-                SCOPED_TRACE(testing::Message() << gameScreenLabel(screen) << " at "
+                SCOPED_TRACE(testing::Message() << gameScreenLabel(screen) << " "
+                                                << (page != nullptr ? page : "") << " at "
                                                 << scaleFactorOf(scale) << "x, stop " << stop);
                 UIElement* const focused = m_ui->getFocusedElement();
                 EXPECT_TRUE(focused->isEnabled());
@@ -550,6 +584,59 @@ TEST_F(MenuWindowFitGl, EveryTabStopWorksAndShowsTheFocus_1804)
             EXPECT_LT(stop, 100);
         }
     }
+}
+
+// And each kind of control on those pages does its work by keyboard.
+TEST_F(MenuWindowFitGl, EveryKindOfControlWorksByKeyboard_1804)
+{
+    show(GameScreen::Settings, UIScalePreset::X1_0);
+    int checkboxes = 0;
+    int sliders = 0;
+    int dropdowns = 0;
+    for (const char* page : kSettingsPages)
+    {
+        SCOPED_TRACE(page);
+        openSettingsPage(page);  // the buttons' turn: Enter on one opens its page
+        ASSERT_FALSE(HasFatalFailure());
+        render({1280, 720});
+        m_ui->setFocusedElement(nullptr);
+        m_ui->handleKey(GLFW_KEY_TAB, 0);
+        UIElement* const first = m_ui->getFocusedElement();
+        ASSERT_NE(first, nullptr);
+        int stop = 0;
+        do
+        {
+            UIElement* const focused = m_ui->getFocusedElement();
+            if (auto* checkbox = dynamic_cast<UICheckbox*>(focused))
+            {
+                const bool before = checkbox->checked;
+                m_ui->handleKey(GLFW_KEY_SPACE, 0);
+                EXPECT_NE(checkbox->checked, before);
+                ++checkboxes;
+            }
+            else if (auto* slider = dynamic_cast<UISlider*>(focused))
+            {
+                const float before = slider->value;
+                m_ui->handleKey(before > slider->minValue ? GLFW_KEY_LEFT : GLFW_KEY_RIGHT, 0);
+                EXPECT_NE(slider->value, before);
+                ++sliders;
+            }
+            else if (auto* dropdown = dynamic_cast<UIDropdown*>(focused))
+            {
+                const int before = dropdown->selectedIndex;
+                m_ui->handleKey(GLFW_KEY_ENTER, 0);
+                m_ui->handleKey(before > 0 ? GLFW_KEY_UP : GLFW_KEY_DOWN, 0);
+                m_ui->handleKey(GLFW_KEY_ENTER, 0);
+                EXPECT_EQ(dropdown->selectedIndex, before > 0 ? before - 1 : before + 1);
+                ++dropdowns;
+            }
+            m_ui->handleKey(GLFW_KEY_TAB, 0);
+        } while (m_ui->getFocusedElement() != first && ++stop < 100);
+        EXPECT_LT(stop, 100);
+    }
+    EXPECT_GT(checkboxes, 0);
+    EXPECT_GT(sliders, 0);
+    EXPECT_GT(dropdowns, 0);
 }
 
 // 3D_E-1804: "PAUSED" and the line under it stood on the dimmed game alone, near
@@ -612,12 +699,20 @@ TEST_F(MenuWindowFitGl, TextOnTheGamePictureIsReadableOverWhite_1804)
         m_ui->getCanvas().addElement(std::move(element));
         const std::vector<unsigned char> pixels = render({1280, 720}, 1.0f);
         int plate = 0;
+        int words = 0;  // white, with the dark plate just beside them
         for (std::size_t i = 0; i < pixels.size(); i += 4)
         {
             const glm::vec3 color = glm::vec3(pixels[i], pixels[i + 1], pixels[i + 2]) / 255.0f;
-            plate += ui_contrast::contrastRatio(glm::vec3(1.0f), color) >= 4.5f ? 1 : 0;
+            const bool isPlate = ui_contrast::contrastRatio(glm::vec3(1.0f), color) >= 4.5f;
+            plate += isPlate ? 1 : 0;
+            const std::size_t reach = 4 * 12;  // twelve pixels to either side
+            if (color.r > 0.9f && i >= reach && i + reach < pixels.size())
+            {
+                words += pixels[i - reach] < 60 && pixels[i + reach] < 60 ? 1 : 0;
+            }
         }
         EXPECT_GT(plate, 300) << what << " is white on white";
+        EXPECT_GT(words, 10) << what << " has a plate and no words";
         m_ui->getCanvas().clear();
     };
 
@@ -636,6 +731,31 @@ TEST_F(MenuWindowFitGl, TextOnTheGamePictureIsReadableOverWhite_1804)
     prompt->camera = &camera;
     prompt->textRenderer = s_text.get();
     expectReadable(std::move(prompt), "a prompt");
+}
+
+TEST(MenuWindowFit, ThePlateMakesEveryTextColourReadableOverAnyPicture_1804)
+{
+    const std::pair<const char*, UITheme> looks[] = {
+        {"default", UITheme::defaultTheme()},
+        {"plumbline", UITheme::plumbline()},
+        {"high contrast", UITheme::defaultTheme().withHighContrast()}};
+    for (const auto& [name, look] : looks)
+    {
+        const std::pair<const char*, glm::vec3> colours[] = {
+            {"textPrimary", look.textPrimary},   {"textSecondary", look.textSecondary},
+            {"textDisabled", look.textDisabled}, {"textWarning", look.textWarning},
+            {"textError", look.textError},       {"accent", glm::vec3(look.accent)}};
+        for (const auto& [colourName, colour] : colours)
+        {
+            for (const float picture : {0.0f, 1.0f})
+            {
+                const glm::vec3 plate = ui_contrast::compositeOver(
+                    glm::vec4(0.0f, 0.0f, 0.0f, TEXT_PLATE_OPACITY), glm::vec3(picture));
+                EXPECT_GE(ui_contrast::contrastRatio(colour, plate), 4.5f)
+                    << name << " " << colourName << " over a picture of " << picture;
+            }
+        }
+    }
 }
 
 // 3D_E-1803: captions were drawn over the menus and hid their buttons.
@@ -668,5 +788,38 @@ TEST_F(MenuWindowFitGl, CaptionsWaitWhileAMenuIsOpen_1803)
         }
         EXPECT_EQ(engine.getSubtitleQueue().size(), 1u) << "the caption must be there afterwards";
     }
+    m_ui->shutdown();
+}
+
+// The frame loop's own two steps: what the clock gives while a menu is open must
+// not use up the caption's time. The main menu is the end of that game.
+TEST_F(MenuWindowFitGl, ACaptionKeepsItsTimeBehindAMenuAndEndsWithTheGame_1803)
+{
+    Engine engine;
+    ASSERT_TRUE(m_ui->initialize(engine));
+    WorldClock clock;
+    SubtitleQueue& queue = engine.getSubtitleQueue();
+    const auto pass = [&](float seconds)
+    { queue.tick(clock.tick(seconds, m_ui->getCurrentScreen(), engine.getPhysicsWorld())); };
+    Subtitle caption;
+    caption.text = "The gate of the court";
+    caption.durationSeconds = 3.0f;
+
+    m_ui->setRootScreen(GameScreen::Playing);
+    queue.enqueue(caption);
+    pass(1.0f);
+    m_ui->applyIntent(GameScreenIntent::Pause);
+    ASSERT_EQ(m_ui->getCurrentScreen(), GameScreen::Paused);
+    pass(60.0f);
+    m_ui->applyIntent(GameScreenIntent::OpenSettings);
+    pass(60.0f);
+    ASSERT_EQ(queue.size(), 1u) << "it ran out behind the menu";
+    EXPECT_NEAR(queue.activeSubtitles().front().remainingSeconds, 2.0f, 1e-4f);
+
+    m_ui->applyIntent(GameScreenIntent::CloseSettings);
+    EXPECT_EQ(queue.size(), 1u);
+    m_ui->applyIntent(GameScreenIntent::QuitToMain);
+    ASSERT_EQ(m_ui->getCurrentScreen(), GameScreen::MainMenu);
+    EXPECT_TRUE(queue.empty()) << "it would go on in the next game";
     m_ui->shutdown();
 }

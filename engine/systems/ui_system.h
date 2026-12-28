@@ -227,7 +227,8 @@ public:
     }
 
     /// @brief True while a menu covers the game: the main or pause menu, or
-    ///        any modal. No caption is drawn then.
+    ///        any modal. No caption is drawn then. Reaching the main menu drops
+    ///        them.
     bool isMenuOpen() const;
 
     /// @brief Applies an intent via the pure state machine, then reconciles
@@ -303,7 +304,10 @@ public:
     /// Returns true iff the key was consumed by the UI (so the game
     /// input handler skips its own binding for that key). Keys the
     /// UI doesn't care about (letters, F-keys, etc.) return false.
-    bool handleKey(int key, int mods);
+    ///
+    /// @param isRepeat The key is held down: the arrows and Tab go on, and
+    ///        Enter / Space is consumed and does nothing more.
+    bool handleKey(int key, int mods, bool isRepeat = false);
 
     /// @brief 3D_E-0746 — a left mouse press at @a cursor (screen pixels).
     ///

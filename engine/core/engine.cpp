@@ -1040,7 +1040,7 @@ bool Engine::initialize(const EngineConfig& config)
         // consumed the key; unhandled keys (letters, F-keys, etc.)
         // continue to the switch below as before. Repeats are allowed
         // here so a held arrow auto-scrolls the focused row.
-        if (isMenuScreenActive() && m_uiSystem->handleKey(event.keyCode, event.mods))
+        if (isMenuScreenActive() && m_uiSystem->handleKey(event.keyCode, event.mods, event.isRepeat))
         {
             return;
         }

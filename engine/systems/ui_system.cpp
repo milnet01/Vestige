@@ -564,6 +564,12 @@ void UISystem::setRootScreen(GameScreen screen)
     m_canvas.clear();
     m_modalCapture = false;
 
+    if (screen == GameScreen::MainMenu && m_engine != nullptr)
+    {
+        // The game is over: what was being said must not go on in the next one.
+        m_engine->getSubtitleQueue().clear();
+    }
+
     m_rootScreen = screen;
     buildScreen(screen, m_canvas);
     onRootScreenChanged.emit(screen);
@@ -668,7 +674,7 @@ void UISystem::setFocusedElement(UIElement* el)
     }
 }
 
-bool UISystem::handleKey(int key, int mods)
+bool UISystem::handleKey(int key, int mods, bool isRepeat)
 {
     // Tab order: modal takes precedence iff it has at least one
     // interactive element (an empty modal canvas — rare, programmatic
@@ -746,7 +752,8 @@ bool UISystem::handleKey(int key, int mods)
             if (m_focusedElement != nullptr)
             {
                 // 3D_E-0746: a disabled element swallows the key and does nothing.
-                if (m_focusedElement->isEnabled())
+                // Held down, the key activates once, not over and over.
+                if (m_focusedElement->isEnabled() && !isRepeat)
                 {
                     // Read before activating: activation may change screens.
                     auto* dropdown = dynamic_cast<UIDropdown*>(m_focusedElement);

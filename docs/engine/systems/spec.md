@@ -339,7 +339,7 @@ class UISystem : public ISystem {
     // Focus / tab nav (Phase 10.9 Slice 3 S4).
     UIElement* getFocusedElement() const;
     void       setFocusedElement(UIElement*);
-    bool       handleKey(int glfwKey, int mods);
+    bool       handleKey(int glfwKey, int mods, bool isRepeat = false);
 
     NotificationQueue& getNotifications();
     Signal<GameScreen> onRootScreenChanged, onModalPushed, onModalPopped;

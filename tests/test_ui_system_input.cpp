@@ -427,6 +427,24 @@ TEST(UISystemKeys, AnOpenListTakesTheArrowsAndEnter)
     EXPECT_EQ(list.sys.getFocusedElement(), list.button) << "closed, Down moves the focus again";
 }
 
+// Held down, Enter opened the list and picked from it over and over.
+TEST(UISystemKeys, AHeldKeyActivatesOnce)
+{
+    for (const int key : {GLFW_KEY_ENTER, GLFW_KEY_KP_ENTER, GLFW_KEY_SPACE})
+    {
+        OpenListKeys list(4);
+        list.press(key);
+        for (int i = 0; i < 5; ++i)
+        {
+            EXPECT_TRUE(list.sys.handleKey(key, 0, true)) << "it is still the menu's key";
+        }
+        EXPECT_TRUE(list.dropdown->open);
+        EXPECT_EQ(list.picked, -1);
+        EXPECT_TRUE(list.sys.handleKey(GLFW_KEY_DOWN, 0, true));
+        EXPECT_EQ(list.dropdown->highlightedIndex(), 2) << "a held arrow goes on";
+    }
+}
+
 TEST(UISystemKeys, EscapeClosesAnOpenListAndNothingElse)
 {
     OpenListKeys list(4);
