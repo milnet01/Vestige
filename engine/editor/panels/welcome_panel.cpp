@@ -164,7 +164,7 @@ void WelcomePanel::markAsShown()
     // suppress the welcome panel for a user who never actually saw
     // it). AtomicWrite creates parent directories itself.
     const AtomicWrite::Status s = AtomicWrite::writeFile(m_flagPath, "1");
-    if (s != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(s))
     {
         Logger::warning(std::string("WelcomePanel: ")
                         + AtomicWrite::describe(s)

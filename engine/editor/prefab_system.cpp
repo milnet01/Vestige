@@ -142,7 +142,7 @@ bool PrefabSystem::savePrefab(const Entity& entity, const std::string& name,
     }
     const std::string payload = JsonDump::toText(prefab, 4);
     AtomicWrite::Status s = AtomicWrite::writeFile(filePath, payload);
-    if (s != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(s))
     {
         Logger::error(std::string("Prefab save: ") + AtomicWrite::describe(s)
             + " for " + filePath.string());

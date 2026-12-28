@@ -210,12 +210,11 @@ bool writeRememberedAssetPath(const std::string& path)
     }
 
     // AtomicWrite::writeFile creates parent dirs + does the durable
-    // tmp→fsync→rename. DirFsyncFailed means the file IS written (only crash
-    // durability is unguaranteed) — treat it as success.
+    // tmp→fsync→rename.
     std::string contents = std::string(kAssetPathKey) + "=" + path + "\n";
     AtomicWrite::Status st =
         AtomicWrite::writeFile(ConfigPath::getConfigFile(kConfigFile), contents);
-    if (st == AtomicWrite::Status::Ok || st == AtomicWrite::Status::DirFsyncFailed)
+    if (AtomicWrite::wasWritten(st))
     {
         return true;
     }

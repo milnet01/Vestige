@@ -917,7 +917,7 @@ static bool writeSideFile(const std::filesystem::path& path, const char* what,
                           std::string_view payload)
 {
     const AtomicWrite::Status s = AtomicWrite::writeFile(path, payload);
-    if (s != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(s))
     {
         Logger::error(std::string("Terrain: ") + what + " save "
                       + AtomicWrite::describe(s) + " for " + path.string());

@@ -1159,7 +1159,7 @@ void FileMenu::writeAutoSaveFiles(SceneSerializer::Snapshot& snapshot,
     fs::path pathFile = autoSavePath;
     pathFile.replace_extension(".path");
     const AtomicWrite::Status ps = AtomicWrite::writeFile(pathFile, scenePath.string());
-    if (ps != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(ps))
     {
         Logger::warning(std::string("Auto-save: .path sidecar ")
                         + AtomicWrite::describe(ps) + " for " + pathFile.string());

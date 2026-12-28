@@ -680,7 +680,7 @@ bool ScriptGraph::saveToFile(const std::string& filePath) const
         return false;
     }
     const AtomicWrite::Status status = AtomicWrite::writeFile(filePath, text);
-    if (status != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(status))
     {
         Logger::error("[ScriptGraph] Not saved: " + Logger::fileNameForLog(filePath) + ": "
                       + AtomicWrite::describe(status));

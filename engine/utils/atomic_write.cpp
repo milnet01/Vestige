@@ -381,8 +381,14 @@ std::filesystem::path nextTempPath(const std::filesystem::path& targetPath)
 Status writeFile(const fs::path& givenPath, std::string_view contents)
 {
     const fs::path targetPath = openable(givenPath);
+    bool folderSynced = true;
 #ifdef VESTIGE_TEST_HOOKS
-    if (g_forceFailureArmed)
+    if (g_forceFailureArmed && g_forceFailureStatus == Status::DirFsyncFailed)
+    {
+        g_forceFailureArmed = false;
+        folderSynced = false;
+    }
+    else if (g_forceFailureArmed)
     {
         g_forceFailureArmed = false;
         Logger::warning("AtomicWrite: forced failure hook returning "
@@ -422,9 +428,7 @@ Status writeFile(const fs::path& givenPath, std::string_view contents)
         ::DeleteFileW(tmpPath.wstring().c_str());
         return renameStatus;
     }
-    removeLeftoverTempFiles(targetPath);
-    // On Windows, MOVEFILE_WRITE_THROUGH covers the dir-fsync step.
-    return Status::Ok;
+    // MOVEFILE_WRITE_THROUGH covers the dir-fsync step.
 #else
     Status writeFailure = Status::TempWriteFailed;
     if (!writeTempFileAndFlush(tmpPath, contents, writeFailure))
@@ -438,17 +442,20 @@ Status writeFile(const fs::path& givenPath, std::string_view contents)
         ::unlink(tmpPath.c_str());
         return Status::RenameFailed;
     }
-    removeLeftoverTempFiles(targetPath);
 
     // fsync the directory entry — without this, a crash can lose
     // the rename even though rename(2) returned success.
-    if (!fsyncDirOf(targetPath))
+    folderSynced = fsyncDirOf(targetPath) && folderSynced;
+#endif
+    removeLeftoverTempFiles(targetPath);
+    if (!folderSynced)
     {
+        Logger::warning("AtomicWrite: " + targetPath.string() + " is written, but its folder "
+                        "could not be flushed to the drive; a power cut in the next moments "
+                        "could bring the old file back");
         return Status::DirFsyncFailed;
     }
-
     return Status::Ok;
-#endif
 }
 
 const char* describe(Status s)

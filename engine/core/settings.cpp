@@ -1193,7 +1193,7 @@ SaveStatus Settings::saveAtomic(const fs::path& path) const
     }
 
     AtomicWrite::Status s = AtomicWrite::writeFile(path, serialised);
-    if (s != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(s))
     {
         Logger::warning(std::string("Settings: atomic write to ") + path.string()
                         + " failed: " + AtomicWrite::describe(s));

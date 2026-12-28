@@ -19,7 +19,12 @@
 /// manifest-aware JSON shape — the two pieces a unit-test process can
 /// exercise without a GL context.
 
+#include "core/logger.h"
+#include "core/settings.h"
 #include "editor/scene_serializer.h"
+#include "environment/terrain.h"
+#include "resource/resource_manager.h"
+#include "scene/scene.h"
 #include "utils/atomic_write.h"
 #include "test_helpers.h"
 
@@ -30,6 +35,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 namespace fs = std::filesystem;
@@ -437,4 +443,43 @@ TEST_F(SceneEnvelopeAtomicityTest, GcKeepsWhatACopiedSceneNames_1533)
     EXPECT_FALSE(exists("world.heightmap.2-0.r32"));
     EXPECT_FALSE(exists("world.splatmap.2-0.splat"));
     EXPECT_TRUE(exists("world.heightmap.3-0.r32"));
+}
+
+// 3D_E-1536: some drives cannot flush a folder. The file is there with its new
+// contents, so each save says it worked and the log warns.
+TEST_F(AtomicWriteRollbackTest, AFolderThatCannotBeFlushedIsStillASave_1536)
+{
+    const auto failFolderFlush = []
+    {
+        AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::DirFsyncFailed);
+    };
+    Logger::clearEntries();
+    failFolderFlush();
+    EXPECT_EQ(AtomicWrite::writeFile(m_target, "new"), AtomicWrite::Status::DirFsyncFailed);
+    EXPECT_EQ(readAll(m_target), "new");
+    EXPECT_EQ(Testing::countWarningsContaining("could not be flushed"), 1u);
+
+    Scene scene("Kept");
+    scene.createEntity("Bench");
+    ResourceManager resources;
+    const fs::path file = m_dir / "kept.scene";
+    failFolderFlush();
+    const SceneSerializerResult saved = SceneSerializer::saveScene(scene, file, resources);
+    EXPECT_TRUE(saved.success) << saved.errorMessage;
+    failFolderFlush();
+    const SceneSerializerResult full =
+        SceneSerializer::saveScene(scene, file, resources, nullptr, nullptr);
+    EXPECT_TRUE(full.success) << full.errorMessage;
+    Scene loaded;
+    EXPECT_TRUE(SceneSerializer::loadScene(loaded, file, resources).success);
+    EXPECT_NE(loaded.findEntity("Bench"), nullptr);
+
+    failFolderFlush();
+    EXPECT_TRUE(Terrain::writeHeightmapFile(m_dir / "flat.r32", std::vector<float>(9, 0.0f)));
+    failFolderFlush();
+    EXPECT_EQ(Settings{}.saveAtomic(m_dir / "settings.json"), SaveStatus::Ok);
+
+    EXPECT_FALSE(AtomicWrite::wasWritten(AtomicWrite::Status::TempWriteFailed));
+    EXPECT_FALSE(AtomicWrite::wasWritten(AtomicWrite::Status::FsyncFailed));
+    EXPECT_FALSE(AtomicWrite::wasWritten(AtomicWrite::Status::RenameFailed));
 }

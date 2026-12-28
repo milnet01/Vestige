@@ -546,7 +546,7 @@ SceneSerializerResult SceneSerializer::saveScene(
     // Durable write via the canonical helper (F7: single implementation
     // with fsync(file) + rename + fsync(dir)).
     AtomicWrite::Status status = AtomicWrite::writeFile(path, content);
-    if (status != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(status))
     {
         result.success = false;
         result.errorMessage = std::string("atomic-write: ")
@@ -856,11 +856,11 @@ static SceneSerializerResult writeSceneFiles(json& sceneJson, const fs::path& pa
         }
     }
 
-    // The commit. After this returns Ok, the new epoch is durable and
-    // referenced; before it returns Ok, the old epoch is still authoritative.
+    // The commit. Once this has written the file, the new epoch is
+    // referenced; before that, the old epoch is still authoritative.
     const std::string content = JsonDump::toText(sceneJson, 4);
     AtomicWrite::Status status = AtomicWrite::writeFile(path, content);
-    if (status != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(status))
     {
         result.success = false;
         result.errorMessage = std::string("atomic-write: ")

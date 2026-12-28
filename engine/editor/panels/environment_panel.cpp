@@ -90,7 +90,7 @@ std::string EnvironmentPanel::saveBrushAsBiome(const BrushTool& brushTool, const
 
     const std::string text = JsonDump::toText(m_biomeLibrary.serializeUserPresets(), 4);
     const AtomicWrite::Status status = AtomicWrite::writeFile(m_userPresetFile, text);
-    if (status != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(status))
     {
         return std::string("Kept for this session only: writing the file failed (")
              + AtomicWrite::describe(status) + ").";

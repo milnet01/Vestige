@@ -216,7 +216,7 @@ void Window::saveWindowState() const
     // convenience — log at warning but don't propagate (no return path).
     const std::string payload = state.dump(2);
     AtomicWrite::Status s = AtomicWrite::writeFile(statePath, payload);
-    if (s != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(s))
     {
         Logger::warning(std::string("Window: save state ")
                         + AtomicWrite::describe(s) + " for " + Logger::fileNameForLog(statePath.string()));

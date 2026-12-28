@@ -197,7 +197,7 @@ bool FitHistory::save() const
     // complete before the file is touched, and the old file stays until the
     // new one is whole.
     const AtomicWrite::Status status = AtomicWrite::writeFile(m_path, JsonDump::toText(j, 2));
-    return status == AtomicWrite::Status::Ok || status == AtomicWrite::Status::DirFsyncFailed;
+    return AtomicWrite::wasWritten(status);
 }
 
 void FitHistory::record(const FitHistoryEntry& entry)

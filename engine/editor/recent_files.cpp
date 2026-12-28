@@ -99,7 +99,7 @@ void RecentFiles::save() const
     // that the next load() would reject.
     const AtomicWrite::Status s =
         AtomicWrite::writeFile(storagePath, JsonDump::toText(data, 2));
-    if (s != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(s))
     {
         Logger::warning(std::string("RecentFiles: ")
                         + AtomicWrite::describe(s)

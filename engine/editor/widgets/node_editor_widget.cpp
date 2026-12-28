@@ -289,8 +289,7 @@ bool nodeEditorWidget_saveSettings(const char* data, size_t size,
     // instead of leaving a truncated file (3D_E-1272).
     const AtomicWrite::Status status = AtomicWrite::writeFile(
         self->m_settingsFile, self->m_layout);
-    if (status != AtomicWrite::Status::Ok
-        && status != AtomicWrite::Status::DirFsyncFailed)
+    if (!AtomicWrite::wasWritten(status))
     {
         Logger::warning(std::string("[NodeEditor] Failed to write settings: ")
                         + self->m_settingsFile + " ("

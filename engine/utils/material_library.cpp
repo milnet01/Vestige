@@ -60,7 +60,7 @@ bool saveMaterial(const std::string& name, const Material& material,
 
     // writeFile creates materials/ and never leaves a half-written preset.
     const AtomicWrite::Status status = AtomicWrite::writeFile(filepath, JsonDump::toText(j, 2));
-    if (status != AtomicWrite::Status::Ok)
+    if (!AtomicWrite::wasWritten(status))
     {
         Logger::error("MaterialLibrary: Failed to write " + filepath + ": "
                       + AtomicWrite::describe(status));

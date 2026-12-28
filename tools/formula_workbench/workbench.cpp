@@ -1972,7 +1972,7 @@ void Workbench::exportFormula(const std::string& path)
     j.push_back(exported.toJson());
 
     const AtomicWrite::Status written = AtomicWrite::writeFile(path, JsonDump::toText(j, 2));
-    if (written != AtomicWrite::Status::Ok && written != AtomicWrite::Status::DirFsyncFailed)
+    if (!AtomicWrite::wasWritten(written))
     {
         m_statusMessage = "Cannot write to: " + path;
         m_statusTimer = 3.0f;

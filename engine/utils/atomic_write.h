@@ -73,9 +73,17 @@ enum class Status
 ///
 /// @param targetPath Absolute or relative path to the final file.
 /// @param contents   Bytes to write — may contain NULs.
-/// @returns Status code; `Ok` on success.
+/// @returns Status code; wasWritten() tells success from failure.
 Status writeFile(const std::filesystem::path& targetPath,
                  std::string_view contents);
+
+/// @brief True when the target holds the new contents: `Ok`, and
+///        `DirFsyncFailed`, which some drives return for every write and which
+///        writeFile() has logged. Anything else left the old contents.
+constexpr bool wasWritten(Status s)
+{
+    return s == Status::Ok || s == Status::DirFsyncFailed;
+}
 
 /// @brief Human-readable label for a Status, for logging.
 const char* describe(Status s);
@@ -90,7 +98,8 @@ namespace TestHooks
 {
 
 /// @brief Causes the next call to `writeFile` to return @a status
-///        without touching the filesystem. The flag self-clears after
+///        without touching the filesystem, or, for `DirFsyncFailed`, after
+///        writing the file as that status says. The flag self-clears after
 ///        firing once. Subsequent writes behave normally.
 void forceNextWriteFailure(Status status);
 
