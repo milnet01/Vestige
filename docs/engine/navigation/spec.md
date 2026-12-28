@@ -193,7 +193,7 @@ class NavigationSystem : public ISystem
 6. **Detour build:** flag every poly walkable (flags=1), `dtCreateNavMeshData` packs the binary blob, `dtAllocNavMesh` + `dtNavMesh::init(... DT_TILE_FREE_DATA)` takes ownership of the blob.
 7. The Recast intermediates are freed. A cancelled build stops after its running step and gives nothing.
 8. `NavigationSystem::update` collects the result on the main thread, installs it in the builder in place of the navmesh in use, and points `NavMeshQuery` at it (2048 is the most search nodes for A\*). The navmesh in use stays when the bake fails.
-   Leaving the scene cancels the bake, but leaving Play does not: it puts the same scene back. Shutdown cancels it without waiting.
+   Leaving the scene cancels the bake and clears the navmesh baked from it. Leaving Play does neither: it puts the same scene back. Shutdown cancels the bake without waiting.
 9. `EventBus::publish(NavMeshBakedEvent{polyCount, buildTimeMs})` — editor UI / debug overlay observes.
 
 **Query (steady-state, can be per-frame — `NavMeshQuery::findPathWithStatus`):**

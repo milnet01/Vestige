@@ -87,14 +87,15 @@ private:
     NavMeshBuilder m_builder;
     NavMeshQuery m_query;
     NavMeshBakeJob m_bakeJob;
-    const Scene* m_bakeScene = nullptr;  ///< Only compared; it may be gone.
+    const Scene* m_bakeScene = nullptr;     ///< Only compared; it may be gone.
+    const Scene* m_navMeshScene = nullptr;  ///< What the navmesh was baked from; only compared.
     bool m_bakeFailed = false;
     SubscriptionId m_sceneUnloadedSub = 0;
     Engine* m_engine = nullptr;
 
-    /// @brief Installs a finished build, points the query at it and tells the
-    ///        engine.
-    bool install(NavMeshBuildResult result);
+    /// @brief Installs a finished build of @a scene, points the query at it and
+    ///        tells the engine.
+    bool install(NavMeshBuildResult result, const Scene* scene);
 };
 
 } // namespace Vestige

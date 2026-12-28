@@ -272,6 +272,25 @@ TEST_F(NavigationBakeTest, LeavingPlayKeepsTheBake)
     EXPECT_TRUE(m_system->hasNavMesh());
 }
 
+TEST_F(NavigationBakeTest, LeavingTheSceneClearsItsNavMesh_1532)
+{
+    ASSERT_TRUE(m_system->bakeNavMesh(*m_scene));
+    Scene other;
+    m_engine.getEventBus().publish(SceneUnloadedEvent(&other));
+    EXPECT_TRUE(m_system->hasNavMesh()) << "another scene's end is nothing to it";
+    {
+        Scene::Replacement sameAgain(*m_scene, Scene::Replacement::Kind::Restore);
+    }
+    EXPECT_TRUE(m_system->hasNavMesh()) << "leaving Play puts the same scene back";
+    ASSERT_TRUE(hasPath());
+
+    {
+        Scene::Replacement another(*m_scene);
+    }
+    EXPECT_FALSE(m_system->hasNavMesh()) << "it belongs to the scene that is gone";
+    EXPECT_FALSE(hasPath());
+}
+
 TEST_F(NavigationBakeTest, ShuttingDownMidBakeIsSafe)
 {
     holdWorkers();

@@ -22,9 +22,17 @@ bool NavigationSystem::initialize(Engine& engine)
     m_sceneUnloadedSub = engine.getEventBus().subscribe<SceneUnloadedEvent>(
         [this](const SceneUnloadedEvent& event)
         {
-            if (!event.restoring && event.scene == m_bakeScene)
+            if (event.restoring)
+            {
+                return;
+            }
+            if (event.scene == m_bakeScene)
             {
                 m_bakeJob.cancel();
+            }
+            if (event.scene == m_navMeshScene)
+            {
+                clearNavMesh();
             }
         });
     Logger::info("[NavigationSystem] Initialized");
@@ -48,7 +56,7 @@ void NavigationSystem::update(float /*deltaTime*/)
 {
     if (std::optional<NavMeshBuildResult> result = m_bakeJob.takeResult())
     {
-        m_bakeFailed = !install(std::move(*result));
+        m_bakeFailed = !install(std::move(*result), m_bakeScene);
     }
 }
 
@@ -77,15 +85,16 @@ bool NavigationSystem::startBakeNavMesh(Scene& scene, const NavMeshBuildConfig& 
 bool NavigationSystem::bakeNavMesh(Scene& scene, const NavMeshBuildConfig& config)
 {
     m_bakeJob.cancel();
-    return install(buildNavMesh(collectNavMeshGeometry(scene), config));
+    return install(buildNavMesh(collectNavMeshGeometry(scene), config), &scene);
 }
 
-bool NavigationSystem::install(NavMeshBuildResult result)
+bool NavigationSystem::install(NavMeshBuildResult result, const Scene* scene)
 {
     if (!m_builder.install(std::move(result)))
     {
         return false;
     }
+    m_navMeshScene = scene;
 
     // Initialize query with the new navmesh
     if (!m_query.initialize(m_builder.getNavMesh()))
@@ -109,6 +118,7 @@ void NavigationSystem::clearNavMesh()
 {
     m_query.shutdown();
     m_builder.clear();
+    m_navMeshScene = nullptr;
 }
 
 std::vector<glm::vec3> NavigationSystem::findPath(const glm::vec3& start,
