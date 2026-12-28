@@ -11839,6 +11839,16 @@ until every batch is done.
   Fix: Decode on worker threads and upload in image-index order on the
   GL thread, after removing the double decode.
   Done when: a test fails before the fix and passes after.
+  Looked at 2026-12-28 and left, because it changes public interfaces in
+  four subsystems. Design found: ResourceManager::loadTexture has no
+  JobSystem. Split Texture into a decode step (CPU, JobSystem workers)
+  and an upload step (main GL thread); give ResourceManager the job
+  system, set by Engine; add a call that takes a decoded image and keeps
+  the same cache key and sandbox check; in loadTextures do the path and
+  budget checks in image order, decode in small batches with
+  parallelFor, upload in image order. Watch: a model may hold up to 4
+  GiB of decoded images; EXR images count against the budget only after
+  decoding; check that noteRunInput is safe from workers.
   **Layman:** Texture-heavy loads take longer than they need to.
   Kind: perf.
   Source: full-review-2026-12-03.
