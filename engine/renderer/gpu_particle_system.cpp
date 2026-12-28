@@ -286,7 +286,8 @@ void GPUParticleSystem::emit(uint32_t count, const EmissionParams& params)
 
     uint32_t groups = (count + 63) / 64;
     glDispatchCompute(groups, 1, 1);
-    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+    // BUFFER_UPDATE too: compact() resets the counters with a buffer upload.
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 }
 
 void GPUParticleSystem::simulate(float deltaTime, const BehaviorBlock& behaviors, float elapsed)
@@ -331,7 +332,8 @@ void GPUParticleSystem::simulate(float deltaTime, const BehaviorBlock& behaviors
 
     uint32_t groups = (m_maxParticles + 255) / 256;
     glDispatchCompute(groups, 1, 1);
-    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+    // BUFFER_UPDATE too: compact() resets the counters with a buffer upload.
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 }
 
 void GPUParticleSystem::compact()
@@ -352,7 +354,9 @@ void GPUParticleSystem::compact()
 
     uint32_t groups = (m_maxParticles + 255) / 256;
     glDispatchCompute(groups, 1, 1);
-    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+    // BUFFER_UPDATE too: the next emit() uploads its count into the counters,
+    // and readAliveCount()/readDeadCount() read them back.
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 }
 
 void GPUParticleSystem::sort(const glm::mat4& viewMatrix) const

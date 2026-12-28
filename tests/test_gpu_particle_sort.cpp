@@ -183,3 +183,88 @@ TEST_F(GpuParticleSortTest, CompactListsTheLiveSlotsForTheUnsortedDraw)
     }
     sys.shutdown();
 }
+
+namespace
+{
+
+/// While alive, counts buffer uploads and read-backs that follow a compute
+/// dispatch with no GL_BUFFER_UPDATE_BARRIER_BIT in between.
+class ScopedBufferUpdateBarrierWatch
+{
+public:
+    ScopedBufferUpdateBarrierWatch()
+    {
+        s_dispatch = glad_glDispatchCompute;
+        s_barrier = glad_glMemoryBarrier;
+        s_upload = glad_glNamedBufferSubData;
+        s_readBack = glad_glGetNamedBufferSubData;
+        s_pending = false;
+        s_unguarded = 0;
+        glad_glDispatchCompute = &dispatch;
+        glad_glMemoryBarrier = &barrier;
+        glad_glNamedBufferSubData = &upload;
+        glad_glGetNamedBufferSubData = &readBack;
+    }
+    ~ScopedBufferUpdateBarrierWatch()
+    {
+        glad_glDispatchCompute = s_dispatch;
+        glad_glMemoryBarrier = s_barrier;
+        glad_glNamedBufferSubData = s_upload;
+        glad_glGetNamedBufferSubData = s_readBack;
+    }
+    ScopedBufferUpdateBarrierWatch(const ScopedBufferUpdateBarrierWatch&) = delete;
+    ScopedBufferUpdateBarrierWatch& operator=(const ScopedBufferUpdateBarrierWatch&) = delete;
+
+    static int unguarded() { return s_unguarded; }
+
+private:
+    static void GLAD_API_PTR dispatch(GLuint x, GLuint y, GLuint z)
+    {
+        s_dispatch(x, y, z);
+        s_pending = true;
+    }
+    static void GLAD_API_PTR barrier(GLbitfield bits)
+    {
+        s_barrier(bits);
+        s_pending = s_pending && (bits & GL_BUFFER_UPDATE_BARRIER_BIT) == 0;
+    }
+    static void GLAD_API_PTR upload(GLuint buffer, GLintptr offset, GLsizeiptr size,
+                                    const void* data)
+    {
+        s_unguarded += s_pending ? 1 : 0;
+        s_upload(buffer, offset, size, data);
+    }
+    static void GLAD_API_PTR readBack(GLuint buffer, GLintptr offset, GLsizeiptr size, void* data)
+    {
+        s_unguarded += s_pending ? 1 : 0;
+        s_readBack(buffer, offset, size, data);
+    }
+
+    static inline PFNGLDISPATCHCOMPUTEPROC s_dispatch = nullptr;
+    static inline PFNGLMEMORYBARRIERPROC s_barrier = nullptr;
+    static inline PFNGLNAMEDBUFFERSUBDATAPROC s_upload = nullptr;
+    static inline PFNGLGETNAMEDBUFFERSUBDATAPROC s_readBack = nullptr;
+    static inline bool s_pending = false;
+    static inline int s_unguarded = 0;
+};
+
+} // namespace
+
+// 3D_E-1505: a strict driver may give an upload or read-back stale data unless
+// the barrier after the dispatch names buffer updates. The indirect-command
+// step is left out: it writes only a buffer no upload touches.
+TEST_F(GpuParticleSortTest, EveryBufferUpdateAfterADispatchFollowsItsBarrier)
+{
+    GPUParticleSystem sys;
+    ASSERT_TRUE(sys.init(VESTIGE_SHADER_DIR, MAX_PARTICLES));
+
+    const ScopedBufferUpdateBarrierWatch watch;
+    sys.emit(4, EmissionParams{});
+    EXPECT_EQ(watch.unguarded(), 0) << "in emit";
+    sys.simulate(0.016f, BehaviorBlock{}, 0.0f);
+    EXPECT_EQ(watch.unguarded(), 0) << "uploading the behaviours after emit";
+    sys.compact();
+    EXPECT_EQ(watch.unguarded(), 0) << "resetting the counters after simulate";
+    EXPECT_EQ(sys.readAliveCount(), 4u);
+    EXPECT_EQ(watch.unguarded(), 0) << "reading the live count after compact";
+}
