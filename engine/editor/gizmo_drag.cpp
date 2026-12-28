@@ -69,30 +69,20 @@ void GizmoDrag::draw(Scene& scene, Entity& entity, const Camera& camera, const I
 
 void GizmoDrag::holdView(Scene& scene)
 {
-    m_isHoldingView = true;
-    scene.forEachEntity([](Entity& e)
+    releaseView();
+    scene.forEachEntity([this](Entity& e)
     {
         if (auto* camera = e.getComponent<Camera2DComponent>())
         {
-            camera->heldAt = camera2DCentre(*camera);
+            m_heldCentres.push_back(std::make_shared<const glm::vec2>(camera2DCentre(*camera)));
+            camera->heldAt = m_heldCentres.back();
         }
     });
 }
 
-void GizmoDrag::releaseView(Scene& scene)
+void GizmoDrag::releaseView()
 {
-    if (!m_isHoldingView)
-    {
-        return;
-    }
-    m_isHoldingView = false;
-    scene.forEachEntity([](Entity& e)
-    {
-        if (auto* camera = e.getComponent<Camera2DComponent>())
-        {
-            camera->heldAt.reset();
-        }
-    });
+    m_heldCentres.clear();
 }
 
 void GizmoDrag::update(Scene& scene, Entity& entity, const GizmoView& seenIn,
@@ -165,7 +155,7 @@ void GizmoDrag::update(Scene& scene, Entity& entity, const GizmoView& seenIn,
             history.execute(std::move(step));
         }
         m_start = {};
-        releaseView(scene);
+        releaseView();
     }
 }
 

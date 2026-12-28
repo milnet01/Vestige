@@ -11,6 +11,9 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 
+#include <memory>
+#include <vector>
+
 namespace Vestige
 {
 
@@ -49,7 +52,7 @@ public:
 
     /// @brief Lets the picture follow the 2D camera's object again. draw() does
     ///        it when a drag ends; call this when nothing is selected any more.
-    void releaseView(Scene& scene);
+    void releaseView();
 
     /// @brief True while a handle is held, as of the last update().
     bool isDragging() const { return m_isDragging; }
@@ -61,7 +64,10 @@ private:
     void holdView(Scene& scene);
 
     bool m_isDragging = false;
-    bool m_isHoldingView = false;
+    /// Where each 2D camera looks from during the drag. The cameras only watch
+    /// these, so one that left the scene, and may come back by an undo, is let
+    /// go with the others.
+    std::vector<std::shared_ptr<const glm::vec2>> m_heldCentres;
     bool m_hasMouseMoved = false;  ///< Since the handle was pressed.
     ImVec2 m_pressedAt;
     ImVec2 m_lastMouse;            ///< The last place ImGui gave for the mouse.

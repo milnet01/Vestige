@@ -20,7 +20,6 @@
 #include <glm/glm.hpp>
 
 #include <memory>
-#include <optional>
 
 namespace Vestige
 {
@@ -89,10 +88,10 @@ public:
     /// sweep-in from the origin on scene load.
     bool hasInitialized = false;
 
-    /// @brief While set, and until hasInitialized, the camera looks from here
-    /// and not from its object. The editor holds the picture still with it
-    /// while a move handle is dragged.
-    std::optional<glm::vec2> heldAt;
+    /// @brief While its owner keeps it, and until hasInitialized, the camera
+    /// looks from here and not from its object. The editor's GizmoDrag owns it
+    /// and holds the picture still with it during a drag.
+    std::weak_ptr<const glm::vec2> heldAt;
 };
 
 /// @brief @p position moved into the camera's worldBounds; the same place when

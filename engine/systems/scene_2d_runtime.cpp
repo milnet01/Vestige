@@ -52,8 +52,11 @@ glm::vec2 camera2DCentre(const Camera2DComponent& camera)
     {
         return camera.position;
     }
-    return camera.heldAt.value_or(
-        clampToWorldBounds(camera, glm::vec2(camera.getOwner()->getWorldPosition())));
+    if (const auto held = camera.heldAt.lock())
+    {
+        return *held;
+    }
+    return clampToWorldBounds(camera, glm::vec2(camera.getOwner()->getWorldPosition()));
 }
 
 std::optional<Camera2DView> findCamera2DView(const Scene& scene, float aspectRatio)

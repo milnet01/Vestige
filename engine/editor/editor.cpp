@@ -2276,7 +2276,7 @@ void Editor::drawGizmo(Camera* camera, Scene* scene)
     Entity* entity = m_selection.getPrimaryEntity(*scene);
     if (!entity)
     {
-        m_gizmoDrag.releaseView(*scene);
+        m_gizmoDrag.releaseView();
         return;
     }
 

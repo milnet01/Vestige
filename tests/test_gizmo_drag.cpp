@@ -4,6 +4,7 @@
 /// @file test_gizmo_drag.cpp
 /// @brief 3D_E-1796 and 3D_E-1799: drags the real gizmo with a headless mouse.
 #include "editor/command_history.h"
+#include "editor/commands/delete_entity_command.h"
 #include "editor/gizmo_drag.h"
 #include "renderer/camera.h"
 #include "scene/camera_2d_component.h"
@@ -19,6 +20,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 using namespace Vestige;
@@ -236,7 +238,7 @@ TEST_F(GizmoDragTest, TheDragged2DCameraStaysUnderTheMouse_1780)
     // The selection is dropped in the middle of a drag.
     scene.update(0.0f);
     press(pixel(target->getWorldPosition() + glm::vec3(0.8f * arrowLength(), 0.0f, 0.0f)));
-    gizmo.releaseView(scene);
+    gizmo.releaseView();
     glm::mat4 before;
     ASSERT_TRUE(computeCamera2DViewProj(scene, 1.0f, before));
     level->transform.position.x += 1.0f;
@@ -244,6 +246,34 @@ TEST_F(GizmoDragTest, TheDragged2DCameraStaysUnderTheMouse_1780)
     glm::mat4 after;
     ASSERT_TRUE(computeCamera2DViewProj(scene, 1.0f, after));
     EXPECT_NE(after, before) << "the picture stays held";
+}
+
+// The command keeps a deleted object for the undo, so what the drag did to the
+// camera came back with it.
+TEST_F(GizmoDragTest, A2DCameraDeletedDuringItsDragIsFollowedAgainAfterUndo_1780)
+{
+    Entity* cameraObject = scene.createEntity("Camera2D");
+    cameraObject->addComponent<Camera2DComponent>()->orthoHalfHeight = 5.0f;
+    target = cameraObject;
+    scene.update(0.0f);
+    const glm::vec3 onArrow(0.8f * arrowLength(), 0.0f, 0.0f);
+    const ImVec2 to = pixel(onArrow + glm::vec3(1.0f, 0.0f, 0.0f));
+    press(pixel(onArrow));
+    ImGui::GetIO().AddMousePosEvent(to.x, to.y);
+    frame();
+
+    const uint32_t id = cameraObject->getId();
+    history.execute(std::make_unique<DeleteEntityCommand>(scene, id));
+    ASSERT_EQ(scene.findEntityById(id), nullptr);
+    gizmo.releaseView();  // the editor does this when nothing is selected
+    history.undo();
+    target = scene.findEntityById(id);
+    ASSERT_NE(target, nullptr);
+
+    target->transform.position = glm::vec3(7.0f, 3.0f, 0.0f);
+    scene.update(0.0f);
+    EXPECT_EQ(camera2DCentre(*target->getComponent<Camera2DComponent>()), glm::vec2(7.0f, 3.0f))
+        << "the picture stays where the drag held it";
 }
 
 TEST_F(GizmoDragTest, Only2DObjectsUseThe2DCamera_1780)
