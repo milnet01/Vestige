@@ -131,22 +131,49 @@ std::string refusalReason(const nlohmann::json& j)
 /// they would start at 0 again, on ids in use.
 constexpr uint32_t MAX_KEPT_ID = std::numeric_limits<uint32_t>::max() / 2;
 
-/// @brief Numbers ids again, from 1. The same id always gets the same number,
-/// so what refers to an id still does. 0, no id, stays 0.
-class IdRenumbering
+/// @brief Gives each id above MAX_KEPT_ID a free number, always the same one,
+/// so what refers to the id still does. Lower ids stay: the script editor
+/// remembers under a node's id where it was dragged to.
+class HighIdMover
 {
 public:
+    /// @param inUse Every id in the graph, those that links refer to included.
+    /// @param nextId The graph's counter. Numbers from there on were never
+    ///   given out, so nothing is remembered under them.
+    HighIdMover(std::unordered_set<uint32_t> inUse, uint32_t nextId)
+        : m_inUse(std::move(inUse))
+        , m_next(nextId)
+    {
+    }
+
     uint32_t operator()(uint32_t id)
     {
-        if (id == 0)
+        if (id <= MAX_KEPT_ID)
         {
-            return 0;
+            return id;
         }
-        return m_numbers.emplace(id, static_cast<uint32_t>(m_numbers.size() + 1)).first->second;
+        const auto [entry, isNew] = m_moved.emplace(id, 0);
+        if (isNew)
+        {
+            entry->second = takeFreeNumber();
+        }
+        return entry->second;
     }
 
 private:
-    std::unordered_map<uint32_t, uint32_t> m_numbers;
+    uint32_t takeFreeNumber()
+    {
+        // Ends: a graph holds far fewer ids than there are numbers.
+        while (m_next == 0 || m_next > MAX_KEPT_ID || m_inUse.count(m_next) > 0)
+        {
+            m_next = m_next >= MAX_KEPT_ID ? 1 : m_next + 1;
+        }
+        return m_next++;
+    }
+
+    std::unordered_set<uint32_t> m_inUse;
+    std::unordered_map<uint32_t, uint32_t> m_moved;
+    uint32_t m_next;
 };
 
 /// @brief The highest id in a list of nodes or connections, or 0.
@@ -181,26 +208,40 @@ void makeRoomForNewIds(ScriptGraph& graph)
     if (highestId(graph.nodes) > MAX_KEPT_ID)
     {
         Logger::warning("[ScriptGraph] The node ids of '" + graph.name +
-                        "' left no room for new ones; the nodes were numbered again");
-        IdRenumbering renumbered;
+                        "' left no room for new ones; the highest were given lower ids");
+        std::unordered_set<uint32_t> inUse;
+        for (const ScriptNodeDef& node : graph.nodes)
+        {
+            inUse.insert(node.id);
+        }
+        for (const ScriptConnection& c : graph.connections)
+        {
+            inUse.insert({c.sourceNode, c.targetNode});
+        }
+        HighIdMover moved(std::move(inUse), graph.nextNodeId);
         for (ScriptNodeDef& node : graph.nodes)
         {
-            node.id = renumbered(node.id);
+            node.id = moved(node.id);
         }
         for (ScriptConnection& c : graph.connections)
         {
-            c.sourceNode = renumbered(c.sourceNode);
-            c.targetNode = renumbered(c.targetNode);
+            c.sourceNode = moved(c.sourceNode);
+            c.targetNode = moved(c.targetNode);
         }
     }
     if (highestId(graph.connections) > MAX_KEPT_ID)
     {
         Logger::warning("[ScriptGraph] The connection ids of '" + graph.name +
-                        "' left no room for new ones; the connections were numbered again");
-        IdRenumbering renumbered;
+                        "' left no room for new ones; the highest were given lower ids");
+        std::unordered_set<uint32_t> inUse;
+        for (const ScriptConnection& c : graph.connections)
+        {
+            inUse.insert(c.id);
+        }
+        HighIdMover moved(std::move(inUse), graph.nextConnectionId);
         for (ScriptConnection& c : graph.connections)
         {
-            c.id = renumbered(c.id);
+            c.id = moved(c.id);
         }
     }
     graph.nextNodeId = repairedCounter(graph.nextNodeId, highestId(graph.nodes), "node");

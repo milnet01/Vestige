@@ -643,6 +643,44 @@ TEST(ScriptGraphLoad, AFileWithNoRoomForNewIdsStaysOpenable)
     EXPECT_EQ(Testing::countWarningsContaining("[ScriptGraph]"), 0u);
 }
 
+// The script editor remembers where a node was dragged to under the node's id.
+TEST(ScriptGraphLoad, OnlyIdsWithNoRoomAboveThemAreMoved)
+{
+    constexpr uint32_t last = std::numeric_limits<uint32_t>::max();
+    const auto node = [](uint32_t id, const char* type)
+    { return nlohmann::json{{"id", id}, {"type", type}}; };
+    const auto link = [](uint32_t id, uint32_t from, uint32_t to)
+    {
+        return nlohmann::json{{"id", id}, {"srcNode", from}, {"srcPin", "Pressed"},
+                              {"tgtNode", to}, {"tgtPin", "Exec"}};
+    };
+    nlohmann::json j;
+    j["nodes"] = {node(last, "OnKeyPressed"), node(2, "PrintToScreen"), node(1, "Delay")};
+    j["connections"] = {link(last, last, 2), link(1, last, 1)};
+    j["nextNodeId"] = 9;
+
+    const ScriptGraph graph = ScriptGraph::fromJson(j);
+    ASSERT_EQ(graph.nodes.size(), 3u);
+    EXPECT_EQ(graph.nodes[1].id, 2u);
+    EXPECT_EQ(graph.nodes[2].id, 1u);
+    const uint32_t moved = graph.nodes[0].id;
+    EXPECT_GE(moved, 9u) << "a lower one may have been a deleted node's";
+    EXPECT_LT(moved, last / 2);
+    EXPECT_GT(graph.nextNodeId, moved);
+    ASSERT_EQ(graph.connections.size(), 2u);
+    EXPECT_EQ(graph.connections[0].sourceNode, moved);
+    EXPECT_EQ(graph.connections[0].targetNode, 2u);
+    EXPECT_EQ(graph.connections[1].targetNode, 1u);
+    EXPECT_EQ(graph.connections[1].id, 1u);
+    EXPECT_EQ(graph.connections[0].id, 2u);
+
+    // A link to no node must not end up on the moved one.
+    j.erase("nextNodeId");
+    j["connections"] = nlohmann::json::array({link(1, 2, 3)});
+    std::string error;
+    EXPECT_FALSE(ScriptGraph::fromJson(j).validate(error));
+}
+
 TEST(ScriptGraphLoad, AnEntityIdOutOfRangeIsNotTheOwner)
 {
     const nlohmann::json tooLarge = {{"type", "entity"}, {"value", 4294967296ull}};
