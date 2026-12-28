@@ -9,7 +9,9 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
+from lib.auto_config import _get_language_defaults
 from lib.config import Config, DEFAULTS, _deep_merge
 from lib.tier2_patterns import _filter_files, _scan_file, run
 
@@ -285,3 +287,81 @@ class TestTier2MultilineOption:
         findings = run(cfg)
         assert [f.pattern_name for f in findings] == ["if_then_empty_block"]
         assert findings[0].line == 3
+
+
+# ---------------------------------------------------------------------------
+# search_strings (3D_E-1678): rules that look for quoted text
+# ---------------------------------------------------------------------------
+
+PROJECT_PATTERNS = yaml.safe_load(
+    (Path(__file__).resolve().parent.parent / "audit_config.yaml").read_text())["patterns"]
+# In parts, so no secret scanner takes this file for one that holds them.
+FAKE_WORD = "hunt" + "er2" * 2
+FAKE_KEY = "abcd" * 6
+
+
+def _rule(patterns: dict, name: str) -> dict:
+    return next(p for rules in patterns.values() for p in rules if p["name"] == name)
+
+
+def _hit_lines(path: Path, rule: dict, multiline: bool = False) -> list[int]:
+    return [line for line, _ in _scan_file(
+        path, re.compile(rule["pattern"]), None, rule["skip_comments"], multiline,
+        rule.get("search_strings", False))]
+
+
+@pytest.mark.parametrize("language, name, suffix, code", [
+    ("cpp", "hardcoded_password", ".cpp", f'auto password = "{FAKE_WORD}";'),
+    ("cpp", "hardcoded_password", ".py", f'password = "{FAKE_WORD}"'),
+    ("cpp", "generic_api_key", ".cpp", f'auto api_key = "{FAKE_KEY}";'),
+    ("cpp", "command_injection", ".cpp", 'run("rm -r " + folder);'),
+    ("cpp", "predictable_temp", ".cpp", 'auto p = "/tmp/audit-" + name;'),
+    ("cpp", "uniform_long_literal", ".cpp", 'shader.setInt("u_shadowCascadeCount", 1);'),
+    ("cpp", "string_concat_to_string_in_loop", ".cpp", 'auto n = "bone" + std::to_string(i);'),
+    ("python", "sql_injection", ".py", 'cursor.execute(f"SELECT {column}")'),
+    ("java", "sql_concat", ".java", 'run(table + "" + " SELECT x");'),
+    ("project", "command_injection", ".cpp", 'run("rm -r " + folder);'),
+    ("project", "predictable_temp", ".cpp", 'auto p = "/tmp/audit-" + name;'),
+])
+def test_a_rule_for_quoted_text_finds_it_outside_comments(
+        tmp_path: Path, language, name, suffix, code):
+    patterns = (PROJECT_PATTERNS if language == "project"
+                else _get_language_defaults(language)["patterns"])
+    comment = "#" if suffix == ".py" else "//"
+    path = tmp_path / f"a{suffix}"
+    path.write_text(f"{comment} {code}\n{code}\n")
+    assert _hit_lines(path, _rule(patterns, name)) == [2]
+
+
+def test_a_run_reports_a_password_and_not_a_commented_one(sample_config):
+    (sample_config.root / "src" / "main.cpp").write_text(
+        f'// password = "{FAKE_WORD}"\nauto password = "{FAKE_WORD}";\n')
+    sample_config.raw["patterns"] = _get_language_defaults("cpp")["patterns"]
+    assert [(f.pattern_name, f.line) for f in run(sample_config)] == [
+        ("hardcoded_password", 2)]
+
+
+@pytest.mark.parametrize("patterns", [PROJECT_PATTERNS] + [
+    _get_language_defaults(lang)["patterns"]
+    for lang in ("cpp", "c", "python", "rust", "js", "ts", "java", "go")])
+def test_every_rule_with_a_quote_in_it_searches_strings(patterns):
+    blind = [p["name"] for rules in patterns.values() for p in rules
+             if p.get("skip_comments") and re.search("[\"']|/tmp/", p["pattern"])
+             and not p.get("search_strings")]
+    assert blind == []
+
+
+@pytest.mark.parametrize("multiline", [False, True])
+def test_comment_marks_inside_a_string_do_not_start_a_comment(tmp_path: Path, multiline):
+    path = tmp_path / "a.cpp"
+    path.write_text('f("http://x \\" /* y", "KEY");\n/* "KEY" */ int a; // "KEY"\n')
+    rule = {"pattern": '"KEY"', "skip_comments": True, "search_strings": True}
+    assert _hit_lines(path, rule, multiline) == [1]
+    assert _hit_lines(path, {**rule, "search_strings": False}, multiline) == []
+
+
+def test_a_python_multi_line_string_is_searched(tmp_path: Path):
+    path = tmp_path / "a.py"
+    path.write_text('x = """a\n# KEY\nKEY""" # KEY\ny = 1 # KEY\n')
+    rule = {"pattern": "KEY", "skip_comments": True, "search_strings": True}
+    assert _hit_lines(path, rule) == [2, 3]

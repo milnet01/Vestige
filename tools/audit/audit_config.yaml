@@ -183,6 +183,7 @@ patterns:
       severity: "high"
       description: "Shell command constructed from string concatenation — command injection risk"
       skip_comments: true
+      search_strings: true      # the pattern looks inside quoted text
     - name: "missing_fd_cloexec"
       pattern: "\\b(?:forkpty|fork)\\s*\\("
       file_glob: "*.cpp"
@@ -221,6 +222,7 @@ patterns:
       severity: "medium"
       description: "Predictable temporary file path — use mkstemp/QTemporaryFile (CWE-377)"
       skip_comments: true
+      search_strings: true      # the pattern looks inside quoted text
     - name: "missing_null_check"
       pattern: "->\\w+.*=.*(?:dynamic_cast|find|lookup|get).*(?:nullptr|NULL|null)"
       file_glob: "*.cpp"

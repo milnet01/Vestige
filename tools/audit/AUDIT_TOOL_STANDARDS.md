@@ -208,7 +208,8 @@ Optional fields:
 | Field | Purpose |
 |-------|---------|
 | `exclude_pattern` | Regex to filter out known-good matches |
-| `skip_comments` | Set `true` to skip `//` and `/* */` lines |
+| `skip_comments` | Set `true` to skip comments and string literals |
+| `search_strings` | Set `true` beside `skip_comments` to skip the comments only |
 
 ### 3.2 Severity Assignment
 
@@ -244,6 +245,7 @@ When adding a new pattern:
 3. Review first 10 matches manually for false positives
 4. Add `exclude_pattern` for any systematic false positives found
 5. Add `skip_comments: true` if the pattern matches natural language
+6. Add `search_strings: true` as well if the pattern has a quote or text found only inside quotes; without it the pattern can never match
 
 ---
 

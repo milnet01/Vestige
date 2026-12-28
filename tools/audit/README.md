@@ -176,7 +176,8 @@ tiers: [1, 2, 3, 4, 5]
 | `severity` | `critical`, `high`, `medium`, `low`, or `info` |
 | `description` | Human-readable description shown in report |
 | `exclude_pattern` | Regex to exclude from matches (e.g., `placement new`) |
-| `skip_comments` | Skip comments (`//`, `/* */`) AND string literals (`"..."`) |
+| `skip_comments` | Skip comments (`//`, `/* */`, and `#` in Python-like files) AND string literals (`"..."`) |
+| `search_strings` | With `skip_comments`, skip the comments only. Needed by a pattern that looks for quoted text |
 | `multiline` | Enable cross-line matching with `re.DOTALL` (1MB file cap) |
 
 A finding from a category named `secrets` gives the file and line and never quotes the line, and neither does any other pattern finding on that line.

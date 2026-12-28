@@ -302,7 +302,7 @@ def _cpp_patterns() -> dict:
                         "\"(?:cd|rm|mv|cp|sh|bash)\\s.*\\+",
              "file_glob": "*.cpp", "severity": "high",
              "description": "Shell command from string concatenation — command injection risk",
-             "skip_comments": True},
+             "skip_comments": True, "search_strings": True},
             {"name": "missing_fd_cloexec",
              "pattern": "\\b(?:forkpty|fork)\\s*\\(",
              "file_glob": "*.cpp", "severity": "medium",
@@ -355,7 +355,7 @@ def _cpp_patterns() -> dict:
              "pattern": "(?:/tmp/|/var/tmp/).*\\+|tmpnam\\(|tempnam\\(|mktemp\\(",
              "file_glob": "*.cpp", "severity": "medium",
              "description": "Predictable temp path — use mkstemp/QTemporaryFile (CWE-377)",
-             "skip_comments": True},
+             "skip_comments": True, "search_strings": True},
         ],
         "best_practices": [
             {"name": "deprecated_auto_ptr", "pattern": "\\bstd::auto_ptr\\b",
@@ -410,7 +410,7 @@ def _cpp_patterns() -> dict:
              "file_glob": "*.cpp", "severity": "low",
              "description": "Long uniform name literal defeats SSO — use "
                             "string_view overload or pre-cache as const char*",
-             "skip_comments": True},
+             "skip_comments": True, "search_strings": True},
             # `"..." + std::to_string(i)` or
             # `std::to_string(i) + "..."` inside a function-body `for` loop
             # allocates a new temporary std::string each iteration. Ofttimes
@@ -420,7 +420,7 @@ def _cpp_patterns() -> dict:
              "file_glob": "*.cpp", "severity": "low",
              "description": "String + std::to_string — check caller for hot-path "
                             "loop; pre-cache names array if so",
-             "skip_comments": True},
+             "skip_comments": True, "search_strings": True},
             {"name": "shared_ptr", "pattern": "std::shared_ptr", "file_glob": "*.cpp,*.h",
              "severity": "low", "description": "shared_ptr — verify unique_ptr not sufficient"},
             {"name": "pass_string_by_value",
@@ -476,7 +476,7 @@ def _cpp_patterns() -> dict:
              "severity": "critical",
              "description": "Hardcoded credential — use environment variable or config (CWE-798)",
              "exclude_pattern": "example|placeholder|xxx|test|TODO|dummy",
-             "skip_comments": True},
+             "skip_comments": True, "search_strings": True},
             {"name": "private_key_header",
              "pattern": "-----BEGIN\\s+(RSA\\s+|EC\\s+|DSA\\s+)?PRIVATE\\s+KEY-----",
              "file_glob": "*", "severity": "critical",
@@ -492,7 +492,7 @@ def _cpp_patterns() -> dict:
              "file_glob": "*", "severity": "high",
              "description": "Possible API key/token in source (CWE-798)",
              "exclude_pattern": "example|placeholder|test|dummy|xxx",
-             "skip_comments": True},
+             "skip_comments": True, "search_strings": True},
         ],
     }
 
@@ -537,7 +537,7 @@ def _python_patterns() -> dict:
             {"name": "sql_injection", "pattern": "(?:execute|cursor).*(?:format|%s.*%|f\")",
              "file_glob": "*.py", "severity": "high",
              "description": "SQL with string formatting — use parameterized queries",
-             "skip_comments": True},
+             "skip_comments": True, "search_strings": True},
             {"name": "temp_file", "pattern": "tempfile\\.mktemp\\(",
              "file_glob": "*.py", "severity": "medium",
              "description": "mktemp is insecure — use mkstemp or NamedTemporaryFile (CWE-377)",
@@ -662,7 +662,7 @@ def _java_patterns() -> dict:
             {"name": "sql_concat", "pattern": "\"\\s*\\+.*(?:SELECT|INSERT|UPDATE|DELETE)",
              "file_glob": "*.java", "severity": "high",
              "description": "SQL string concatenation — use prepared statements",
-             "skip_comments": True},
+             "skip_comments": True, "search_strings": True},
         ],
         "code_quality": [
             {"name": "system_out", "pattern": "System\\.out\\.print",

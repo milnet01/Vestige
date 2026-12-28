@@ -110,6 +110,7 @@ def run(config: Config) -> list[Finding]:
         severity_str = pat_def.get("severity", "low")
         description = pat_def.get("description", "")
         skip_comments = pat_def.get("skip_comments", False)
+        search_strings = pat_def.get("search_strings", False)
         multiline = pat_def.get("multiline", False)
 
         matching_files = _filter_files(all_files, globs)
@@ -117,7 +118,8 @@ def run(config: Config) -> list[Finding]:
         for fpath in matching_files:
             if cat_count >= max_per_cat:
                 break
-            hits = _scan_file(fpath, regex, exclude_re, skip_comments, multiline)
+            hits = _scan_file(fpath, regex, exclude_re, skip_comments, multiline,
+                              search_strings)
             for line_num, line_text in hits:
                 if cat_count >= max_per_cat:
                     break
@@ -153,11 +155,14 @@ def _filter_files(files: list[Path], globs: list[str]) -> list[Path]:
     return matched
 
 
-def _classify_line(line: str, in_block_comment: bool) -> tuple[str, bool]:
+def _classify_line(
+    line: str, in_block_comment: bool, keep_strings: bool = False
+) -> tuple[str, bool]:
     """Strip C/C++ comments and string literals from a line.
 
     Returns (effective_line, still_in_block_comment). Comments and strings
     are replaced with spaces so regex column positions stay approximately correct.
+    ``keep_strings`` strips the comments only.
 
     Python / shell-style ``#`` comments and triple-quoted strings are
     handled by ``_classify_line_python`` — dispatch by file extension
@@ -180,12 +185,12 @@ def _classify_line(line: str, in_block_comment: bool) -> tuple[str, bool]:
         c = line[i]
         if in_string:
             if c == "\\" and i + 1 < len(line):
-                result.append("  ")
+                result.append(line[i:i + 2] if keep_strings else "  ")
                 i += 2
                 continue
             if c == in_string:
                 in_string = None
-            result.append(" ")
+            result.append(c if keep_strings else " ")
             i += 1
         elif c == "/" and i + 1 < len(line):
             if line[i + 1] == "/":
@@ -204,7 +209,7 @@ def _classify_line(line: str, in_block_comment: bool) -> tuple[str, bool]:
                 i += 1
         elif c in ('"', "'"):
             in_string = c
-            result.append(" ")
+            result.append(c if keep_strings else " ")
             i += 1
         else:
             result.append(c)
@@ -229,7 +234,7 @@ def _is_python_like(path: Path) -> bool:
 
 
 def _classify_line_python(
-    line: str, in_triple: tuple[bool, str]
+    line: str, in_triple: tuple[bool, str], keep_strings: bool = False
 ) -> tuple[str, tuple[bool, str]]:
     """Strip Python-style ``#`` comments and triple-quoted strings.
 
@@ -240,7 +245,13 @@ def _classify_line_python(
     mid-line the rest of the line is replaced with spaces and the
     caller stays in the triple state until the closing triple
     appears on a subsequent line.
+
+    ``keep_strings`` strips the ``#`` comments only: every kind of string
+    keeps its text.
     """
+    def shown(text: str) -> str:
+        return text if keep_strings else " " * len(text)
+
     result: list[str] = []
     i = 0
     inside_triple, triple_char = in_triple
@@ -252,8 +263,8 @@ def _classify_line_python(
         idx = line.find(end_marker)
         if idx == -1:
             # Entire line is inside the string; mask and keep the state.
-            return (" " * n, (True, triple_char))
-        result.append(" " * (idx + 3))
+            return (shown(line), (True, triple_char))
+        result.append(shown(line[:idx + 3]))
         i = idx + 3
         inside_triple = False
 
@@ -264,20 +275,20 @@ def _classify_line_python(
             end_marker = triple_char * 3
             idx = line.find(end_marker, i)
             if idx == -1:
-                result.append(" " * (n - i))
+                result.append(shown(line[i:]))
                 return ("".join(result), (True, triple_char))
-            result.append(" " * (idx + 3 - i))
+            result.append(shown(line[i:idx + 3]))
             i = idx + 3
             inside_triple = False
             continue
         if in_string is not None:
             if c == "\\" and i + 1 < n:
-                result.append("  ")
+                result.append(shown(line[i:i + 2]))
                 i += 2
                 continue
             if c == in_string:
                 in_string = None
-            result.append(" ")
+            result.append(shown(c))
             i += 1
             continue
         if c == "#":
@@ -291,13 +302,13 @@ def _classify_line_python(
                 if close == -1:
                     # Opens on this line, doesn't close — rest of
                     # line is string, carry state into next line.
-                    result.append(" " * (n - i))
+                    result.append(shown(line[i:]))
                     return ("".join(result), (True, c))
-                result.append(" " * (close + 3 - i))
+                result.append(shown(line[i:close + 3]))
                 i = close + 3
                 continue
             in_string = c
-            result.append(" ")
+            result.append(shown(c))
             i += 1
             continue
         result.append(c)
@@ -311,10 +322,15 @@ def _scan_file(
     exclude_re: re.Pattern | None,
     skip_comments: bool = False,
     multiline: bool = False,
+    search_strings: bool = False,
 ) -> list[tuple[int, str]]:
-    """Scan a single file, return list of (line_number, line_text) for matches."""
+    """Scan a single file, return list of (line_number, line_text) for matches.
+
+    ``skip_comments`` leaves out string literals as well as comments;
+    ``search_strings`` with it leaves out the comments only.
+    """
     if multiline:
-        return _scan_file_multiline(path, regex, exclude_re, skip_comments)
+        return _scan_file_multiline(path, regex, exclude_re, skip_comments, search_strings)
 
     hits: list[tuple[int, str]] = []
     in_block = False
@@ -325,9 +341,10 @@ def _scan_file(
             for i, line in enumerate(f, start=1):
                 if skip_comments:
                     if python_like:
-                        effective, in_triple = _classify_line_python(line, in_triple)
+                        effective, in_triple = _classify_line_python(
+                            line, in_triple, search_strings)
                     else:
-                        effective, in_block = _classify_line(line, in_block)
+                        effective, in_block = _classify_line(line, in_block, search_strings)
                     if regex.search(effective):
                         if exclude_re and exclude_re.search(effective):
                             continue
@@ -347,6 +364,7 @@ def _scan_file_multiline(
     regex: re.Pattern,
     exclude_re: re.Pattern | None,
     skip_comments: bool,
+    search_strings: bool = False,
 ) -> list[tuple[int, str]]:
     """Scan a file with multiline regex (re.DOTALL)."""
     MAX_FILE_SIZE = 1_048_576  # 1MB cap for multiline
@@ -356,7 +374,7 @@ def _scan_file_multiline(
             return hits
         content = path.read_text(errors="replace")
         if skip_comments:
-            content = _strip_comments_multiline(content)
+            content = _strip_comments_multiline(content, search_strings)
         for match in regex.finditer(content):
             line_num = content[:match.start()].count("\n") + 1
             matched_text = match.group(0).replace("\n", " ")[:200]
@@ -368,8 +386,9 @@ def _scan_file_multiline(
     return hits
 
 
-def _strip_comments_multiline(content: str) -> str:
-    """Remove C/C++ comments from content while preserving line structure."""
+def _strip_comments_multiline(content: str, keep_strings: bool = False) -> str:
+    """Remove C/C++ comments, and strings unless ``keep_strings``, from content
+    while preserving line structure."""
     result: list[str] = []
     i = 0
     in_string: str | None = None
@@ -377,12 +396,12 @@ def _strip_comments_multiline(content: str) -> str:
         c = content[i]
         if in_string:
             if c == "\\" and i + 1 < len(content):
-                result.append("  ")
+                result.append(content[i:i + 2] if keep_strings else "  ")
                 i += 2
                 continue
             if c == in_string:
                 in_string = None
-            result.append(" " if c != "\n" else "\n")
+            result.append(c if keep_strings or c == "\n" else " ")
             i += 1
         elif c == "/" and i + 1 < len(content):
             if content[i + 1] == "/":
@@ -405,7 +424,7 @@ def _strip_comments_multiline(content: str) -> str:
                 i += 1
         elif c in ('"', "'"):
             in_string = c
-            result.append(" ")
+            result.append(c if keep_strings else " ")
             i += 1
         else:
             result.append(c)
