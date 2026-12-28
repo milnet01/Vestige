@@ -787,7 +787,7 @@ ProceduralMeshData ProceduralMeshBuilder::generateSpiralStairs(
 
         // Tread (top face)
         addQuad(vertices, indices,
-                innerStart, outerStart, outerEnd, innerEnd,
+                innerStart, innerEnd, outerEnd, outerStart,
                 glm::vec3(0.0f, 1.0f, 0.0f));
 
         // Riser (front face at angle0)
@@ -797,7 +797,7 @@ ProceduralMeshData ProceduralMeshBuilder::generateSpiralStairs(
         glm::vec3 riserNormal = glm::normalize(
             glm::cross(outerStart - innerStart, innerStartBottom - innerStart));
         addQuad(vertices, indices,
-                innerStartBottom, outerStartBottom, outerStart, innerStart,
+                innerStartBottom, innerStart, outerStart, outerStartBottom,
                 riserNormal);
 
         // Bottom of tread
@@ -811,14 +811,14 @@ ProceduralMeshData ProceduralMeshBuilder::generateSpiralStairs(
         glm::vec3 innerNormal = glm::normalize(
             glm::vec3(-cos0 - cos1, 0.0f, -sin0 - sin1));
         addQuad(vertices, indices,
-                innerStartBottom, innerStart, innerEnd, innerEndBottom,
+                innerStartBottom, innerEndBottom, innerEnd, innerStart,
                 innerNormal);
 
         // Outer edge (facing outward)
         glm::vec3 outerNormal = glm::normalize(
             glm::vec3(cos0 + cos1, 0.0f, sin0 + sin1));
         addQuad(vertices, indices,
-                outerStart, outerStartBottom, outerEndBottom, outerEnd,
+                outerStartBottom, outerStart, outerEnd, outerEndBottom,
                 outerNormal);
     }
 

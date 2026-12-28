@@ -400,6 +400,13 @@ TEST(ProceduralMeshTest, SpiralStairsPartialTurn)
     EXPECT_NEAR(bounds.max.y, 1.5f, 0.1f);
 }
 
+TEST(ProceduralMeshTest, SpiralStairFacesPointOutward)
+{
+    auto data = ProceduralMeshBuilder::generateSpiralStairs(1.0f, 0.25f, 0.2f, 1.2f, 90.0f);
+    // Four steps; each tread is the only upward face of its step.
+    EXPECT_EQ(expectNormalsMatchWinding(data), 4 * 2);
+}
+
 // Slice 18 Ts1 cleanup: renamed from `AllVerticesHaveNormals` —
 // the body actually verifies the unit-length invariant, not the
 // "has a normal" invariant.
