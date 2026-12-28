@@ -251,7 +251,7 @@ def test_api_report_rejects_a_non_report_file(web_app, tmp_path, monkeypatch):
 
 
 def test_api_init_keeps_the_config_it_replaces(web_app, tmp_path, monkeypatch):
-    """The builder's "Save Config" posts /api/init over an edited config: keep a .bak."""
+    """Init Config, once told to replace an edited config, keeps a .bak of it."""
     monkeypatch.setattr(web_app, "DEFAULT_ROOT", str(tmp_path))
     config = tmp_path / "audit_config.yaml"
     config.write_text("# my hand edits\ntiers: [1]\n")
@@ -259,7 +259,7 @@ def test_api_init_keeps_the_config_it_replaces(web_app, tmp_path, monkeypatch):
     client = _ui_client(web_app)
     response = client.post(
         "/api/init",
-        json={"project_root": str(tmp_path), "output_path": str(config)},
+        json={"project_root": str(tmp_path), "output_path": str(config), "replace": True},
     )
 
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -272,7 +272,7 @@ def test_api_init_keeps_the_config_it_replaces(web_app, tmp_path, monkeypatch):
     # the generated text: the hand edits stay recoverable.
     client.post(
         "/api/init",
-        json={"project_root": str(tmp_path), "output_path": str(config)},
+        json={"project_root": str(tmp_path), "output_path": str(config), "replace": True},
     )
     assert backup.read_text() == "# my hand edits\ntiers: [1]\n"
 

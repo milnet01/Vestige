@@ -81,6 +81,19 @@ def file_error(error: OSError):
     return jsonify({"error": str(error)}), 500
 
 
+class ConfigPathRefused(ValueError):
+    """The config path is not one the UI may read or write."""
+
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.status = status
+
+
+@app.errorhandler(ConfigPathRefused)
+def config_path_refused(error: ConfigPathRefused):
+    return jsonify({"error": str(error)}), error.status
+
+
 def _json_body(*string_fields: str) -> dict:
     """The request's JSON object; each of ``string_fields`` in it is a string."""
     data = request.get_json(silent=True)
@@ -117,6 +130,58 @@ def _is_safe_path(path: Path) -> bool:
         )
     except (TypeError, ValueError, OSError):
         return False
+
+
+def _config_file(raw_path: str | None) -> Path:
+    """The YAML file ``raw_path`` names (the default config when empty).
+
+    Every route that reads or writes a config goes through these checks.
+    """
+    path = Path(raw_path or DEFAULT_CONFIG)
+    if not _is_safe_path(path):
+        raise ConfigPathRefused("Config path outside allowed roots", 403)
+    # Check the suffix of, and use, what a link points at.
+    path = path.resolve()
+    # YAML only: the caller controls the path, and source files under the
+    # root must be neither served nor overwritten.
+    if path.suffix not in (".yaml", ".yml"):
+        raise ConfigPathRefused("Only YAML files can be read or saved", 400)
+    return path
+
+
+def _config_text(path: Path) -> str:
+    """The config's exact text. A file that is not UTF-8 is refused, because
+    a save would write replacement characters over its own bytes."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise BadRequestBody(f"{path} is not UTF-8 text: {error}") from error
+
+
+def _project_dir(raw_path: str | None) -> Path:
+    """The project folder ``raw_path`` names (the default root when empty)."""
+    root = Path(raw_path or DEFAULT_ROOT)
+    # Without this a local (or forged) caller could list directories anywhere.
+    if not _is_safe_path(root):
+        raise ConfigPathRefused("Path outside allowed roots", 403)
+    if not root.is_dir():
+        raise ConfigPathRefused(f"Not a directory: {root}", 400)
+    return root
+
+
+def _available_tools() -> dict[str, bool]:
+    """Which of the programs the audit can use are installed."""
+    import importlib.util
+    import shutil
+    return {
+        "cppcheck": shutil.which("cppcheck") is not None,
+        "clang_tidy": shutil.which("clang-tidy") is not None,
+        "git": shutil.which("git") is not None,
+        "cmake": shutil.which("cmake") is not None,
+        # lizard is a Python module rather than a binary, so it is probed
+        # by import spec instead of PATH -- same one-line shape as above.
+        "lizard": importlib.util.find_spec("lizard") is not None,
+    }
 
 
 @app.route("/")
@@ -248,9 +313,13 @@ def api_init():
     if not _is_safe_path(root_p):
         return jsonify({"error": "project_root outside allowed roots"}), 403
 
+    # As `audit.py --init` without --force: the page asks before it replaces.
+    if out_p.exists() and data.get("replace") is not True:
+        return jsonify({"error": f"{output_path} already exists",
+                        "exists": True}), 409
+
     try:
         from lib.auto_config import generate_config
-        # The builder's "Save Config" lands here and regenerates the file.
         # Generate beside it, keep what it replaces, then swap it in.
         draft = out_p.with_name(f".{out_p.stem}.new{out_p.suffix}")
         try:
@@ -275,34 +344,14 @@ def api_detect():
     Returns structured data for the visual config builder.
     """
     data = _json_body("project_root")
-    project_root = data.get("project_root") or DEFAULT_ROOT
-    root = Path(project_root)
-
-    # Without this a local (or forged) caller could list directories anywhere.
-    if not _is_safe_path(root):
-        return jsonify({"error": "Path outside allowed roots"}), 403
-
-    if not root.is_dir():
-        return jsonify({"error": f"Not a directory: {project_root}"}), 400
+    root = _project_dir(data.get("project_root"))
 
     try:
         from lib.auto_config import detect_project
+        from lib.config_builder import builder_view
         detected = detect_project(root)
-
-        # Also check what tools are available
-        import importlib.util
-        import shutil
-        tools = {
-            "cppcheck": shutil.which("cppcheck") is not None,
-            "clang_tidy": shutil.which("clang-tidy") is not None,
-            "git": shutil.which("git") is not None,
-            "cmake": shutil.which("cmake") is not None,
-            # lizard is a Python module rather than a binary, so it is probed
-            # by import spec instead of PATH -- same one-line shape as above.
-            "lizard": importlib.util.find_spec("lizard") is not None,
-        }
-
-        detected["available_tools"] = tools
+        detected["builder"] = builder_view(detected)
+        detected["available_tools"] = _available_tools()
 
         # Check if a config file already exists
         config_path = root / "audit_config.yaml"
@@ -353,21 +402,9 @@ def api_report():
 @app.route("/api/config")
 def api_config():
     """Return the current YAML config."""
-    config_path = request.args.get("path", DEFAULT_CONFIG)
-    path = Path(config_path)
-
-    # Security: the same allowed-roots check as PUT.
-    if not _is_safe_path(path):
-        return jsonify({"error": "path outside allowed roots"}), 403
-    path = path.resolve()
-
-    # YAML only, as PUT: the caller controls `path`, and source files under
-    # the root must not be served.
-    if path.suffix not in (".yaml", ".yml"):
-        return jsonify({"error": "Only YAML files can be read"}), 400
-
+    path = _config_file(request.args.get("path"))
     if not path.exists():
-        return jsonify({"error": f"Config not found: {config_path}"}), 404
+        return jsonify({"error": f"Config not found: {path}"}), 404
 
     return Response(_read(path), mimetype="text/plain")
 
@@ -375,31 +412,69 @@ def api_config():
 @app.route("/api/config", methods=["PUT"])
 def api_config_save():
     """Save updated YAML config."""
-    import yaml
+    from lib.config_builder import ConfigEditError, parse_config
 
     data = _json_body("path", "content")
-    config_path = Path(data.get("path") or DEFAULT_CONFIG)
-    content = data.get("content") or ""
+    config_path = _config_file(data.get("path"))
+    content = data.get("content")
+    if content is None:
+        return jsonify({"error": "content is missing"}), 400
 
-    # Security: restrict writes to project root or audit tool directory.
-    # Shared helper across all file-path endpoints.
-    if not _is_safe_path(config_path):
-        return jsonify({"error": "Path outside project directory"}), 403
-    config_path = config_path.resolve()
-
-    # Only allow .yaml/.yml files
-    if config_path.suffix not in (".yaml", ".yml"):
-        return jsonify({"error": "Only YAML files can be saved"}), 400
-
-    # Validate YAML
     try:
-        yaml.safe_load(content)
-    except yaml.YAMLError as e:
-        return jsonify({"error": f"Invalid YAML: {e}"}), 400
+        parse_config(content)
+    except ConfigEditError as e:
+        return jsonify({"error": str(e)}), 400
 
     backup_once(config_path)
     atomic_write_text(config_path, content)
     return jsonify({"status": "saved"})
+
+
+@app.route("/api/config/settings")
+def api_config_settings():
+    """What the Config builder shows for a config file."""
+    from lib.config_builder import ConfigEditError, builder_view, parse_config
+
+    path = _config_file(request.args.get("path"))
+    if not path.exists():
+        return jsonify({"exists": False})
+    try:
+        view = builder_view(parse_config(_config_text(path)))
+    except ConfigEditError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"exists": True, "builder": view,
+                    "available_tools": _available_tools()})
+
+
+@app.route("/api/config/settings", methods=["PUT"])
+def api_config_settings_save():
+    """Save the Config builder's settings into the config file.
+
+    A file that exists keeps everything the builder does not show. A new one
+    starts from what detection finds in the project.
+    """
+    from lib.auto_config import config_text, detect_project
+    from lib.config_builder import ConfigEditError, apply_settings
+
+    data = _json_body("path", "project_root")
+    path = _config_file(data.get("path"))
+    settings = data.get("settings")
+    if not isinstance(settings, dict):
+        return jsonify({"error": "settings must be a JSON object"}), 400
+
+    if path.exists():
+        text = _config_text(path)
+    else:
+        text = config_text(detect_project(_project_dir(data.get("project_root"))))
+    try:
+        changed = apply_settings(text, settings)
+    except ConfigEditError as e:
+        return jsonify({"error": str(e)}), 400
+
+    if changed != text or not path.exists():
+        backup_once(path)
+        atomic_write_text(path, changed)
+    return jsonify({"status": "saved", "config_path": str(path)})
 
 
 @app.route("/api/reports")

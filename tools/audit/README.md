@@ -356,7 +356,7 @@ Start with `python3 tools/audit/web/app.py` (runs at http://127.0.0.1:5800).
 - **Version badge** in header — click to view full changelog in a modal
 - **Config panel** with project root dropdown (remembers recent projects via localStorage), config file path, base ref, tier checkboxes
 - **Run/Stop** buttons with cooperative cancellation between tiers
-- **Init Config** button to auto-generate config for any project
+- **Init Config** button to auto-generate config for any project (asks before it replaces an existing one)
 - **Real-time progress** bars with percentage indicators per tier (Tier 1 shows sub-step progress: build/cppcheck/clang-tidy)
 - **Overall progress** shown in the status badge ("Running 40%")
 - **Tabbed results:**
@@ -366,7 +366,7 @@ Start with `python3 tools/audit/web/app.py` (runs at http://127.0.0.1:5800).
   - **Stats** — LOC bar chart, Rule-of-Five audit, event lifecycle, uniform-shader sync, include analysis, complexity hotspots
   - **Research** — web search results and NVD CVE results as cards
   - **History** — browse all timestamped audit reports with View buttons
-  - **Config** — inline YAML editor with Save (validates YAML, keeps the first `.bak` backup) and Reload
+  - **Config** — a builder that shows the config file's main settings and saves the ones you change, leaving every other setting and comment in the file as it is; and a raw YAML editor that refuses to save what is not a config. Both keep the first `.bak` backup
 - **Live log viewer** with auto-scroll (pauses when scrolled up) and level color-coding
 - **View Report** button to open the generated markdown in a new tab
 - **Dark theme** (#0d1117 background) optimized for developer use
@@ -382,10 +382,13 @@ Start with `python3 tools/audit/web/app.py` (runs at http://127.0.0.1:5800).
 | POST | `/api/stop` | Cancel running audit (cooperative, between tiers) |
 | GET | `/api/events` | SSE stream (real-time progress, log, completion events) |
 | GET | `/api/status` | Current session state (for page reload recovery) |
-| POST | `/api/init` | Auto-generate config for a project |
+| POST | `/api/init` | Auto-generate config for a project (409 if it exists, unless `replace` is true) |
+| POST | `/api/detect` | Detected project settings, without writing a file |
 | GET | `/api/report` | Latest generated markdown report |
 | GET | `/api/config` | Current YAML config content |
 | PUT | `/api/config` | Save edited YAML config (validates, keeps the first .bak) |
+| GET | `/api/config/settings` | The Config builder's settings for a config file |
+| PUT | `/api/config/settings` | Save changed builder settings into the file, keeping the rest and its comments |
 | GET | `/api/reports` | List all timestamped reports (filename, date, size) |
 | GET | `/api/reports/<file>` | Fetch a specific timestamped report |
 | GET | `/api/version` | Version string and full changelog |

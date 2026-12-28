@@ -346,13 +346,20 @@ $('#btn-stop').addEventListener('click', async () => {
 // --- Init ---
 $('#btn-init').addEventListener('click', async () => {
   const root = $('#project-root').value;
-  const resp = await fetch('/api/init', {
+  const init = async replace => (await fetch('/api/init', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({project_root: root})
-  });
-  const data = await resp.json();
-  if(data.error) alert('Init failed: '+data.error);
-  else { alert('Config generated: '+data.config_path); $('#config-path').value = data.config_path; }
+    body: JSON.stringify({project_root: root, replace})
+  })).json();
+  let data = await init(false);
+  if(data.exists){
+    if(!confirm(data.error+'. Replace it with newly detected settings? Your changes to it will be lost.')) return;
+    data = await init(true);
+  }
+  if(data.error) return alert('Init failed: '+data.error);
+  alert('Config generated: '+data.config_path);
+  $('#config-path').value = data.config_path;
+  configPathTyped = false;
+  reloadConfigViewIfOpen();
 });
 
 // --- View Report ---
@@ -798,71 +805,126 @@ Instructions:
 
 // --- Auto-detect on project change ---
 let detectTimeout = null;
+let configPathTyped = false;   // the user chose the path, so detection leaves it alone
 $('#project-root').addEventListener('change', () => { autoDetectProject(); });
-$('#project-root').addEventListener('blur', () => { autoDetectProject(); });
+$('#config-path').addEventListener('input', () => { configPathTyped = $('#config-path').value.trim() !== ''; });
+$('#config-path').addEventListener('change', () => reloadConfigViewIfOpen());
 
-async function autoDetectProject(){
+// Reads the project's settings from its files. Returns an error message, or '' when it worked.
+async function detectProject(root){
+  try {
+    const resp = await fetch('/api/detect', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({project_root: root})
+    });
+    const data = await resp.json();
+    if(data.error) return data.error;
+    data.root = root;
+    state.detected = data;
+    return '';
+  } catch(e) { return 'The audit server did not answer'; }
+}
+
+function autoDetectProject(){
   const root = $('#project-root').value.trim();
   if(!root) return;
   // Debounce
   if(detectTimeout) clearTimeout(detectTimeout);
   detectTimeout = setTimeout(async () => {
-    try {
-      const resp = await fetch('/api/detect', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({project_root: root})
-      });
-      const data = await resp.json();
-      if(data.error) return;
-
-      state.detected = data;
-
-      // Auto-set config path
-      if(data.existing_config) {
-        $('#config-path').value = data.existing_config;
-      } else {
-        $('#config-path').value = root + '/audit_config.yaml';
-      }
-
-      // If Config tab is visible, refresh it
-      if($('#tab-config').classList.contains('active')) renderConfigBuilder();
-    } catch(e) { /* silent */ }
+    if(await detectProject(root)) return;
+    if(!configPathTyped) $('#config-path').value = state.detected.existing_config || root + '/audit_config.yaml';
+    reloadConfigViewIfOpen();
   }, 500);
 }
 
-// --- Config Builder (visual) ---
-async function loadConfig(){
-  // First try to detect project settings
-  const root = $('#project-root').value.trim();
-  if(!state.detected && root) {
-    try {
-      const resp = await fetch('/api/detect', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({project_root: root})
-      });
-      const data = await resp.json();
-      if(!data.error) state.detected = data;
-    } catch(e) {}
-  }
-  renderConfigBuilder();
+// --- Config tab ---
+// What the tab shows: {path, kind: 'builder' or 'raw', isNew: the file does not exist yet,
+// saved: the contents as last loaded or saved}.
+let configView = null;
+
+function builderSettings(){
+  const settings = {};
+  $$('#tab-config [data-setting]').forEach(c => {
+    settings[c.dataset.setting] = c.type === 'checkbox' ? c.checked
+      : c.type === 'number' ? (c.value.trim() === '' ? null : Number(c.value)) : c.value;
+  });
+  return settings;
+}
+function configContents(){
+  return configView.kind === 'raw' ? $('#config-editor').value : builderSettings();
+}
+function configEdited(){
+  return configView !== null && JSON.stringify(configContents()) !== JSON.stringify(configView.saved);
+}
+function mayDiscardConfigEdits(){
+  return !configEdited() || confirm('Discard your unsaved changes to '+configView.path+'?');
+}
+function setConfigStatus(message, ok){
+  const status = $('#config-status');
+  if(!status) return;
+  status.textContent = message;
+  status.style.color = ok ? 'var(--ok)' : 'var(--critical)';
+  if(ok) setTimeout(() => { if(status.textContent === message) status.textContent = ''; }, 3000);
+}
+function showConfigError(message){
+  configView = null;
+  $('#tab-config').innerHTML = `
+    <p style="color:var(--critical);margin-bottom:8px">${esc(message)}</p>
+    <button class="btn-secondary" style="font-size:12px;padding:4px 12px" data-action="builder">Open Builder</button>
+    <button class="btn-secondary" style="font-size:12px;padding:4px 12px" data-action="raw-yaml">Edit Raw YAML</button>`;
 }
 
-function renderConfigBuilder(){
-  const d = state.detected || {};
-  const proj = d.project || {};
-  const build = d.build || {};
-  const sa = d.static_analysis || {};
-  const tools = d.available_tools || {};
-  const t4 = d.tier4 || {};
-  const research = d.research || {};
-  const patterns = d.patterns || {};
-  const patCats = Object.keys(patterns);
-  const lang = proj.language || 'cpp';
+// Shows the file the Config File box names. Unsaved edits to that same file stay as they are.
+function reloadConfigView(){
+  if(configEdited() && configView.path === $('#config-path').value.trim()) return;
+  return configView?.kind === 'raw' ? showRawYaml() : openConfigBuilder();
+}
+function reloadConfigViewIfOpen(){
+  if(configView || $('#tab-config').classList.contains('active')) reloadConfigView();
+}
 
-  const srcDirs = (proj.source_dirs||[]).map(s=>`<span class="tag">${esc(s)}</span>`).join('');
-  const shaderDirs = (proj.shader_dirs||[]).map(s=>`<span class="tag">${esc(s)}</span>`).join('');
-  const exDirs = (proj.exclude_dirs||[]).map(s=>`<span class="tag">${esc(s)}</span>`).join('');
-  const deps = (research.topics||[]).map(t=>t.query||'').filter(Boolean);
+async function openConfigBuilder(){
+  const path = $('#config-path').value.trim();
+  const root = $('#project-root').value.trim();
+  const resp = await fetch('/api/config/settings?path='+encodeURIComponent(path));
+  let data = await resp.json();
+  let error = resp.ok ? '' : data.error;
+  if(resp.ok && !data.exists){
+    // A new file starts from what detection finds in the project.
+    error = state.detected?.root === root ? '' : await detectProject(root);
+    data = state.detected;
+  }
+  // The box may name another file by now, and the user may have typed in the open view.
+  if($('#config-path').value.trim() !== path || !mayDiscardConfigEdits()) return;
+  if(error) return showConfigError('Cannot open '+path+': '+error);
+  renderConfigBuilder(path, data);
+  configView = {path, kind: 'builder', isNew: !data.exists, saved: builderSettings()};
+}
+
+// Puts what detection finds into the controls. Nothing is written until Save Config.
+async function redetectSettings(){
+  const error = await detectProject($('#project-root').value.trim());
+  if(error) return setConfigStatus('Error: '+error, false);
+  if(!mayDiscardConfigEdits()) return;
+  const found = state.detected.builder.settings;
+  $$('#tab-config [data-setting]').forEach(c => {
+    if(c.type === 'checkbox') c.checked = found[c.dataset.setting];
+    else c.value = found[c.dataset.setting];
+  });
+  setConfigStatus('Showing detected settings. Save Config writes them to the file.', true);
+}
+
+function renderConfigBuilder(path, data){
+  const {settings, ...shown} = data.builder;
+  const tools = data.available_tools || {};
+  const lang = settings.language;
+  const languages = ['cpp','c','python','rust','go','java','js','ts'];
+  if(!languages.includes(lang)) languages.unshift(lang);   // keep a value the list does not know
+
+  const tags = names => names.map(s=>`<span class="tag">${esc(s)}</span>`).join('');
+  const queries = shown.research_queries;
+  const patCats = Object.entries(shown.pattern_counts);
+  const checked = (name, disabled) => `data-setting="${name}"${settings[name]?' checked':''}${disabled?' disabled':''}`;
 
   $('#tab-config').innerHTML = `
     <div class="config-builder">
@@ -872,114 +934,128 @@ function renderConfigBuilder(){
         <button class="btn-secondary" style="font-size:12px;padding:4px 12px" data-action="raw-yaml">Edit Raw YAML</button>
         <span id="config-status" style="font-size:12px;color:var(--text2);line-height:28px"></span>
       </div>
+      <p style="font-size:12px;color:var(--text2)">${data.exists
+        ? 'Settings in '+esc(path)+'. Saving changes only the settings you change here; everything else in the file stays, comments included.'
+        : esc(path)+' does not exist yet. These settings were detected; Save Config creates the file.'}</p>
 
       <div class="config-section">
-        <h4>Project <span class="detected-badge">auto-detected</span></h4>
-        <div class="config-row"><label>Name</label><input type="text" id="cb-name" value="${esc(proj.name||'')}" style="width:200px"></div>
+        <h4>Project${data.exists?'':' <span class="detected-badge">auto-detected</span>'}</h4>
+        <div class="config-row"><label>Name</label><input type="text" data-setting="name" value="${esc(settings.name)}" style="width:200px"></div>
         <div class="config-row"><label>Language</label>
-          <select id="cb-lang"><option ${lang==='cpp'?'selected':''}>cpp</option><option ${lang==='c'?'selected':''}>c</option><option ${lang==='python'?'selected':''}>python</option><option ${lang==='rust'?'selected':''}>rust</option><option ${lang==='go'?'selected':''}>go</option><option ${lang==='java'?'selected':''}>java</option><option ${lang==='js'?'selected':''}>js</option><option ${lang==='ts'?'selected':''}>ts</option></select>
+          <select data-setting="language">${languages.map(l=>`<option${l===lang?' selected':''}>${esc(l)}</option>`).join('')}</select>
         </div>
-        <div class="config-row"><label>Source Dirs</label><div class="tag-list">${srcDirs||'<span class="tag">src/</span>'}</div></div>
-        ${shaderDirs?`<div class="config-row"><label>Shader Dirs</label><div class="tag-list">${shaderDirs}</div></div>`:''}
-        <div class="config-row"><label>Exclude Dirs</label><div class="tag-list">${exDirs}</div></div>
+        <div class="config-row"><label>Source Dirs</label><div class="tag-list">${tags(shown.source_dirs)}</div></div>
+        ${shown.shader_dirs.length?`<div class="config-row"><label>Shader Dirs</label><div class="tag-list">${tags(shown.shader_dirs)}</div></div>`:''}
+        <div class="config-row"><label>Exclude Dirs</label><div class="tag-list">${tags(shown.exclude_dirs)}</div></div>
       </div>
 
       <div class="config-section">
         <h4>Build & Tests</h4>
-        <div class="config-row"><label>Build System</label><span style="color:var(--text)">${esc(build.system||'none')}</span></div>
-        <div class="config-row"><label>Build Command</label><input type="text" id="cb-build-cmd" value="${esc(build.build_cmd||'')}" style="flex:1"></div>
-        <div class="config-row"><label>Test Command</label><input type="text" id="cb-test-cmd" value="${esc(build.test_cmd||'')}" style="flex:1"></div>
+        <div class="config-row"><label>Build System</label><span style="color:var(--text)">${esc(shown.build_system)}</span></div>
+        <div class="config-row"><label>Build Command</label><input type="text" data-setting="build_cmd" value="${esc(settings.build_cmd)}" style="flex:1"></div>
+        <div class="config-row"><label>Test Command</label><input type="text" data-setting="test_cmd" value="${esc(settings.test_cmd)}" style="flex:1"></div>
       </div>
 
       <div class="config-section">
         <h4>Static Analysis</h4>
-        <div class="config-row"><label><input type="checkbox" id="cb-cppcheck" ${sa.cppcheck?.enabled?'checked':''}${!tools.cppcheck?' disabled':''}> cppcheck</label><span class="desc">${tools.cppcheck?'installed':'not found'}</span></div>
-        <div class="config-row"><label><input type="checkbox" id="cb-clangtidy" ${sa.clang_tidy?.enabled?'checked':''}${!tools.clang_tidy?' disabled':''}> clang-tidy</label><span class="desc">${tools.clang_tidy?'installed':'not found'}</span></div>
+        <div class="config-row"><label><input type="checkbox" ${checked('cppcheck', !tools.cppcheck)}> cppcheck</label><span class="desc">${tools.cppcheck?'installed':'not found'}</span></div>
+        <div class="config-row"><label><input type="checkbox" ${checked('clang_tidy', !tools.clang_tidy)}> clang-tidy</label><span class="desc">${tools.clang_tidy?'installed':'not found'}</span></div>
       </div>
 
       <div class="config-section">
         <h4>Tier 4 Analysis</h4>
-        <div class="config-row"><label><input type="checkbox" id="cb-uniform" checked> Uniform-Shader Sync</label><span class="desc">Cross-reference GLSL uniforms with C++ setters</span></div>
-        <div class="config-row"><label><input type="checkbox" id="cb-includes" checked> Include Analysis</label><span class="desc">Heavy headers, forward-decl candidates</span></div>
-        <div class="config-row"><label><input type="checkbox" id="cb-complexity" checked${!tools.lizard?' disabled':''}> Complexity (lizard)</label><span class="desc">${tools.lizard?'installed':'not installed'}</span></div>
-        <div class="config-row"><label>Complexity Threshold</label><input type="number" id="cb-cc-threshold" value="15" min="5" max="50"></div>
-        <div class="config-row"><label>Large File Threshold</label><input type="number" id="cb-loc-threshold" value="500" min="100" max="5000"> <span class="desc">lines</span></div>
+        <div class="config-row"><label><input type="checkbox" ${checked('uniform_analysis')}> Uniform-Shader Sync</label><span class="desc">Cross-reference GLSL uniforms with C++ setters</span></div>
+        <div class="config-row"><label><input type="checkbox" ${checked('include_analysis')}> Include Analysis</label><span class="desc">Heavy headers, forward-decl candidates</span></div>
+        <div class="config-row"><label><input type="checkbox" ${checked('complexity', !tools.lizard)}> Complexity (lizard)</label><span class="desc">${tools.lizard?'installed':'not installed'}</span></div>
+        <div class="config-row"><label>Complexity Threshold</label><input type="number" data-setting="function_complexity" value="${esc(settings.function_complexity)}" min="5" max="50"></div>
+        <div class="config-row"><label>Large File Threshold</label><input type="number" data-setting="large_file_lines" value="${esc(settings.large_file_lines)}" min="100" max="5000"> <span class="desc">lines</span></div>
       </div>
 
       <div class="config-section">
-        <h4>Pattern Categories (${patCats.length} detected)</h4>
-        ${patCats.map(c=>{
-          const cnt = (patterns[c]||[]).length;
-          return `<div class="config-row"><label><input type="checkbox" class="cb-pat-cat" data-cat="${esc(c)}" checked> ${esc(c.replace(/_/g,' '))}</label><span class="desc">${cnt} patterns</span></div>`;
-        }).join('')}
+        <h4>Pattern Categories (${patCats.length})</h4>
+        ${patCats.map(([category, count])=>`<div class="config-row"><span>${esc(category.replace(/_/g,' '))}</span><span class="desc">${count} patterns</span></div>`).join('')}
+        <div class="config-row"><span class="desc">Change patterns with Edit Raw YAML.</span></div>
       </div>
 
       <div class="config-section">
         <h4>Research</h4>
-        <div class="config-row"><label><input type="checkbox" id="cb-research" ${research.enabled!==false?'checked':''}> DuckDuckGo Search</label></div>
-        <div class="config-row"><label><input type="checkbox" id="cb-nvd" checked> NVD CVE Database</label></div>
-        ${deps.length?`<div class="config-row"><label>CVE Queries (${deps.length})</label></div><div class="tag-list" style="padding:0 0 0 8px">${deps.slice(0,8).map(q=>`<span class="tag">${esc(q.replace('CVE ','').replace(' vulnerability',''))}</span>`).join('')}${deps.length>8?`<span class="tag">+${deps.length-8} more</span>`:''}</div>`:''}
+        <div class="config-row"><label><input type="checkbox" ${checked('research')}> DuckDuckGo Search</label></div>
+        <div class="config-row"><label><input type="checkbox" ${checked('nvd')}> NVD CVE Database</label></div>
+        ${queries.length?`<div class="config-row"><label>CVE Queries (${queries.length})</label></div><div class="tag-list" style="padding:0 0 0 8px">${queries.slice(0,8).map(q=>`<span class="tag">${esc(q.replace('CVE ','').replace(' vulnerability',''))}</span>`).join('')}${queries.length>8?`<span class="tag">+${queries.length-8} more</span>`:''}</div>`:''}
       </div>
     </div>`;
 }
 
 async function saveConfigFromBuilder(){
-  // Build config from UI state and call /api/init to generate it,
-  // or build YAML string and save via PUT /api/config
-  const root = $('#project-root').value.trim();
-  const configPath = $('#config-path').value.trim();
-
-  const resp = await fetch('/api/init', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({project_root: root, output_path: configPath})
+  if(configView?.kind !== 'builder') return;
+  const shown = builderSettings();
+  // Only what was changed here: a text box cannot show every value exactly
+  // (a command of several lines), and the file may have changed since.
+  const settings = configView.isNew ? shown : Object.fromEntries(
+    Object.entries(shown).filter(([name, value]) => value !== configView.saved[name]));
+  const resp = await fetch('/api/config/settings', {
+    method:'PUT', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({path: configView.path, project_root: $('#project-root').value.trim(), settings})
   });
   const data = await resp.json();
-  const status = $('#config-status');
-  if(data.error){ if(status){status.textContent='Error: '+data.error; status.style.color='var(--critical)';} }
-  else { if(status){status.textContent='Config saved!'; status.style.color='var(--ok)'; setTimeout(()=>{status.textContent='';},3000);} }
+  if(!resp.ok) return setConfigStatus('Error: '+data.error, false);
+  configView.saved = shown;
+  configView.isNew = false;
+  setConfigStatus('Config saved!', true);
 }
 
 async function showRawYaml(){
-  const resp = await fetch('/api/config?path='+encodeURIComponent($('#config-path').value));
+  const path = $('#config-path').value.trim();
+  const resp = await fetch('/api/config?path='+encodeURIComponent(path));
   const text = await resp.text();
+  if(!resp.ok){
+    let reason = text;
+    try { reason = JSON.parse(text).error; } catch(e) {}
+    const message = 'Cannot open '+path+': '+reason;
+    // The builder and what was typed in it stay; an editor of another file must not.
+    return configView?.kind === 'builder' ? setConfigStatus(message, false) : showConfigError(message);
+  }
+  if($('#config-path').value.trim() !== path || !mayDiscardConfigEdits()) return;
   $('#tab-config').innerHTML = `
     <div style="margin-bottom:8px;display:flex;gap:8px">
       <button class="btn-primary" style="font-size:12px;padding:4px 12px" data-action="save-raw">Save</button>
       <button class="btn-secondary" style="font-size:12px;padding:4px 12px" data-action="builder">Back to Builder</button>
       <span id="config-status" style="font-size:12px;color:var(--text2);line-height:28px"></span>
     </div>
-    <textarea id="config-editor" style="width:100%;height:400px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px;font-family:var(--mono);font-size:12px;resize:vertical;tab-size:2">${esc(text)}</textarea>`;
+    <p style="font-size:12px;color:var(--text2);margin-bottom:8px">Editing ${esc(path)}</p>
+    <textarea id="config-editor" style="width:100%;height:400px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px;font-family:var(--mono);font-size:12px;resize:vertical;tab-size:2">\n${esc(text)}</textarea>`;
+  configView = {path, kind: 'raw', saved: $('#config-editor').value};
 }
 async function saveRawYaml(){
-  const editor = $('#config-editor');
-  if(!editor) return;
+  if(configView?.kind !== 'raw') return;
+  const content = $('#config-editor').value;
   const resp = await fetch('/api/config',{
     method:'PUT', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({path:$('#config-path').value, content:editor.value})
+    body:JSON.stringify({path: configView.path, content})
   });
   const data = await resp.json();
-  const status = $('#config-status');
-  if(data.error){ if(status){status.textContent='Error: '+data.error; status.style.color='var(--critical)';} }
-  else { if(status){status.textContent='Saved!'; status.style.color='var(--ok)'; setTimeout(()=>{status.textContent='';},3000);} }
+  if(!resp.ok) return setConfigStatus('Error: '+data.error, false);
+  configView.saved = content;
+  setConfigStatus('Saved!', true);
 }
 
 // Buttons drawn by script carry data-action instead of an inline handler.
 const ACTIONS = {
   'save-builder': () => saveConfigFromBuilder(),
-  'redetect': () => autoDetectProject().then(renderConfigBuilder),
+  'redetect': () => redetectSettings(),
   'raw-yaml': () => showRawYaml(),
   'save-raw': () => saveRawYaml(),
-  'builder': () => renderConfigBuilder(),
+  'builder': () => openConfigBuilder(),
 };
 document.addEventListener('click', e => {
   const action = e.target.closest?.('[data-action]')?.dataset.action;
-  if(action) ACTIONS[action]?.();
+  if(action) ACTIONS[action]?.().catch(error => setConfigStatus('Error: '+error.message, false));
 });
 
 // Tab activation hooks — load data lazily
 document.addEventListener('click', e=>{
   if(e.target.dataset?.tab==='history') loadHistory();
-  if(e.target.dataset?.tab==='config') loadConfig();
+  if(e.target.dataset?.tab==='config') reloadConfigView();
 });
 
 // --- Recover state on page load ---

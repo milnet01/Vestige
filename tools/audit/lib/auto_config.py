@@ -924,9 +924,12 @@ def detect_project(root: Path) -> dict:
 
 def generate_config(root: Path, output_path: Path) -> None:
     """Auto-detect project and write audit_config.yaml."""
-    config = detect_project(root)
+    output_path.write_text(config_text(detect_project(root)), encoding="utf-8")
+    log.info("Config written to %s", output_path)
 
-    # Write with a helpful header comment
+
+def config_text(config: dict) -> str:
+    """The file text for a detected ``config``, under a header that explains it."""
     header = (
         "# =============================================================================\n"
         f"# {config['project']['name']} — Audit Configuration (auto-generated)\n"
@@ -937,9 +940,7 @@ def generate_config(root: Path, output_path: Path) -> None:
         "# =============================================================================\n\n"
     )
 
-    yaml_str = yaml.dump(config, default_flow_style=False, sort_keys=False, width=100)
-    output_path.write_text(header + yaml_str)
-    log.info("Config written to %s", output_path)
+    return header + yaml.dump(config, default_flow_style=False, sort_keys=False, width=100)
 
 
 # ---------------------------------------------------------------------------

@@ -139,7 +139,7 @@ def test_init_that_cannot_write_leaves_the_old_config(client, root, monkeypatch)
 
     monkeypatch.setattr("lib.auto_config.generate_config", half_write)
     response = client.post("/api/init", json={"project_root": str(root),
-                                              "output_path": str(config)})
+                                              "output_path": str(config), "replace": True})
     assert response.status_code == 500
     assert config.read_text() == "mine: 1\n"
     assert sorted(p.name for p in root.iterdir()) == ["audit_config.yaml", "audit_config.yaml.bak"]
