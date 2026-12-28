@@ -207,7 +207,9 @@ public:
     void pushModalScreen(GameScreen screen);
 
     /// @brief Pops the top modal. If the stack is empty, this is a no-op.
-    ///        When the last modal is popped, modal capture clears.
+    ///        When the last modal is popped, modal capture clears. The
+    ///        keyboard focus goes back to the control that had it when the
+    ///        modal opened.
     void popModalScreen();
 
     /// @brief Returns the current root screen. Defaults to `GameScreen::None`.
@@ -446,6 +448,9 @@ private:
     GameScreen                                m_rootScreen   = GameScreen::None;
     UICanvas                                  m_modalCanvas;
     std::vector<GameScreen>                   m_modalStack;
+    // For each modal, which control had the focus when it opened: its number in
+    // the tab order of the screen below, which may be rebuilt meanwhile; -1: none.
+    std::vector<int>                          m_focusUnderModals;
     std::unordered_map<GameScreen, ScreenBuilder> m_screenBuilders;
 
     // Phase 10 slice 12.4 — transient notification queue (toast stack).

@@ -106,6 +106,14 @@ ScreenPlace placeOn(UICanvas& canvas, const UIElement* focused)
     return place;
 }
 
+// The element at place @a index of @a order, or null outside it.
+UIElement* elementAt(const std::vector<UIElement*>& order, int index)
+{
+    return index >= 0 && index < static_cast<int>(order.size())
+        ? order[static_cast<std::size_t>(index)]
+        : nullptr;
+}
+
 // Scrolls @a canvas back to @a place and returns the element that had the
 // focus there, or null.
 UIElement* returnToPlace(UICanvas& canvas, const ScreenPlace& place)
@@ -115,10 +123,7 @@ UIElement* returnToPlace(UICanvas& canvas, const ScreenPlace& place)
     {
         scrollers[i]->scrollRows(place.firstRows[i] - scrollers[i]->firstRow());
     }
-    const std::vector<UIElement*> order = collectTabOrderFromCanvas(canvas);
-    return place.focusIndex >= 0 && place.focusIndex < static_cast<int>(order.size())
-        ? order[static_cast<std::size_t>(place.focusIndex)]
-        : nullptr;
+    return elementAt(collectTabOrderFromCanvas(canvas), place.focusIndex);
 }
 
 bool hasVisibleElement(const UICanvas& canvas)
@@ -669,6 +674,7 @@ void UISystem::setRootScreen(GameScreen screen)
     // is dropped — the caller can re-raise a modal by pushing one.
     dropInputTargets();  // 3D_E-0745: the canvases they point into go
     m_modalStack.clear();
+    m_focusUnderModals.clear();
     m_modalCanvas.clear();
     m_canvas.clear();
     m_modalCapture = false;
@@ -689,6 +695,7 @@ void UISystem::pushModalScreen(GameScreen screen)
     // The modal-stack model is single-slot in slice 12.2 — the existing
     // canvas gets rebuilt for each push/pop. Deeper stacks arrive in a
     // later slice if a design calls for nested dialogs.
+    m_focusUnderModals.push_back(placeOn(activeCanvas(), m_focusedElement).focusIndex);
     dropInputTargets();  // 3D_E-0745: may point into the old modal
     m_modalCanvas.clear();
     m_modalStack.push_back(screen);
@@ -705,6 +712,8 @@ void UISystem::popModalScreen()
     }
     const GameScreen popped = m_modalStack.back();
     m_modalStack.pop_back();
+    const int focusIndex = m_focusUnderModals.back();
+    m_focusUnderModals.pop_back();
     dropInputTargets();  // 3D_E-0745: may point into the popped modal
     m_modalCanvas.clear();
 
@@ -717,6 +726,8 @@ void UISystem::popModalScreen()
         buildScreen(m_modalStack.back(), m_modalCanvas);
     }
 
+    setFocusedElement(elementAt(collectTabOrderFromCanvas(activeCanvas()), focusIndex));
+    revealFocusedElement();
     onModalPopped.emit(popped);
 }
 

@@ -21,6 +21,8 @@
 #include "ui/ui_label.h"
 #include "ui/ui_theme.h"
 
+#include <GLFW/glfw3.h>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -331,6 +333,36 @@ TEST_F(MenuPrefabsTest, MainMenuSettingsButtonOpensModal)
     settingsBtn->onClick.emit();
     EXPECT_EQ(sys.getRootScreen(), GameScreen::MainMenu);
     EXPECT_EQ(sys.getTopModalScreen(), GameScreen::Settings);
+}
+
+TEST_F(MenuPrefabsTest, ClosingSettingsGivesTheFocusBackToItsButton)
+{
+    for (const GameScreen root : {GameScreen::MainMenu, GameScreen::Paused})
+    {
+        for (const bool rebuiltMeanwhile : {false, true})
+        {
+            SCOPED_TRACE(std::string(gameScreenLabel(root))
+                         + (rebuiltMeanwhile ? ", rebuilt meanwhile" : ""));
+            sys.setRootScreen(root);
+            UIButton* settings = findButtonByLabel(sys.getCanvas(), "Settings");
+            ASSERT_NE(settings, nullptr);
+            sys.setFocusedElement(settings);
+            sys.handleKey(GLFW_KEY_ENTER, 0);
+            ASSERT_EQ(sys.getTopModalScreen(), GameScreen::Settings);
+            EXPECT_EQ(sys.getFocusedElement(), nullptr);
+            if (rebuiltMeanwhile)
+            {
+                sys.markTextStale();  // a new language, chosen there
+                sys.update(0.016f);
+            }
+
+            sys.applyIntent(GameScreenIntent::CloseSettings);
+            settings = findButtonByLabel(sys.getCanvas(), "Settings");
+            ASSERT_NE(sys.getFocusedElement(), nullptr);
+            EXPECT_EQ(sys.getFocusedElement(), settings);
+            EXPECT_TRUE(settings->focused);
+        }
+    }
 }
 
 TEST_F(MenuPrefabsTest, PauseMenuResumeButtonFiresResume)
