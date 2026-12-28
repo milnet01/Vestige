@@ -3,7 +3,7 @@
 
 /// @file dialog_layout.h
 /// @brief Sizes and places dialog buttons by their text, so that none is cut
-///        off, drawn over another or outside its window at any text size.
+///        off, drawn over another or outside its window when the text is larger.
 #pragma once
 
 #include <imgui.h>
@@ -41,6 +41,28 @@ inline float fittedButtonWidth(const char* label, float minWidth = 0.0f)
 inline bool fittedButton(const char* label, float minWidth = 0.0f)
 {
     return ImGui::Button(label, ImVec2(fittedButtonWidth(label, minWidth), 0.0f));
+}
+
+/// @brief Selects the last button drawn when its box opens, and marks it, so
+///        that Enter presses the button the user sees marked.
+inline void selectFromStart()
+{
+    ImGui::SetItemDefaultFocus();
+    if (ImGui::IsWindowAppearing())
+    {
+        ImGui::SetNavCursorVisible(true);  // else only after a Tab or arrow key
+    }
+}
+
+/// @brief A box's button that changes nothing: Cancel, or its like. It is
+///        selected from the start, and Escape presses it too.
+inline bool cancelButton(const char* label, float minWidth = 0.0f)
+{
+    const bool isPressed = fittedButton(label, minWidth);
+    selectFromStart();
+    return isPressed
+        || (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)
+            && ImGui::IsKeyPressed(ImGuiKey_Escape, false));
 }
 
 /// @brief For a box that sizes itself to its contents: puts the next item,

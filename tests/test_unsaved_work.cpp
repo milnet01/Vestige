@@ -1222,38 +1222,77 @@ TEST_P(FileDialogs, CancelKeepsTheProgramTheSceneAndTheAutosave_1795)
     EXPECT_TRUE(editing.menu.shouldQuit());
 }
 
-// A box opened by keyboard has a button selected, and Enter presses it.
-TEST_P(FileDialogs, EnterNeverLosesWorkOrAFile_1795)
+// The window's X while Save As is open asks about the unsaved work once Save As
+// is closed, and that question must still lead to the quit.
+TEST_P(FileDialogs, ClosingTheWindowDuringSaveAsStillAsks_1795)
+{
+    Editing editing;
+    editing.menu.markDirty();
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+    editing.menu.saveScene(&editing.scene);  // it has no file, so Save As opens
+    driver.frames(3);
+    const ImGuiWindow* browser = ImGui::GetTopMostPopupModal();
+    ASSERT_NE(browser, nullptr);
+    editing.menu.requestQuit();
+    driver.click(browser->Name, "cancel");
+    driver.click("Unsaved Changes", "Don't Save");
+    EXPECT_TRUE(editing.menu.shouldQuit()) << "Don't Save did nothing";
+}
+
+// Cancel is marked as the selected button from the start, also in a box that
+// the mouse opened. Enter presses it, and so does Escape.
+TEST_P(FileDialogs, KeysNeverLoseWorkOrAFile_1795)
 {
     const fs::path garden = config.root / "garden.scene";
     writeScene(garden, "Old");
     Editing editing;
     writeText(config.autoSave(), OFFERED);  // now, or it would be offered for recovery
     Vestige::Test::DialogDriver driver(GetParam(), [&]()
-    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
-    const auto pressEnter = [&driver]()
     {
-        ImGui::SetNavCursorVisible(true);  // as after moving with the keys
+        ImGui::SetNextWindowSize(ImVec2(700.0f, 700.0f));
+        ImGui::Begin("File menu");
+        editing.menu.drawMenuItems(&editing.scene, editing.selection);
+        ImGui::End();
+        editing.menu.drawDialogs(&editing.scene, editing.selection);
+    });
+    const auto expectCancelMarked = [&driver](const char* box)
+    {
         driver.frames(4);
-        ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
-        driver.frames(2);
-        ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
-        driver.frames(2);
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        ImGuiWindow* window = ImGui::FindWindowByName(box);
+        ASSERT_NE(window, nullptr);
+        EXPECT_EQ(g.NavId, window->GetID("Cancel")) << box;
+        EXPECT_TRUE(g.NavCursorVisible) << box << ": no button is marked";
     };
 
     editing.scene.createEntity("Unsaved");
     editing.menu.markDirty();
-    editing.menu.requestQuit();
-    pressEnter();
-    EXPECT_FALSE(editing.menu.shouldQuit()) << "Enter quit the editor";
-    EXPECT_TRUE(editing.menu.isDirty());
-    EXPECT_EQ(readText(config.autoSave()), OFFERED) << "Enter removed the autosave";
-    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "Enter pressed no button";
+    for (const ImGuiKey key : {ImGuiKey_Enter, ImGuiKey_Escape})
+    {
+        SCOPED_TRACE(ImGui::GetKeyName(key));
+        const auto press = [&]()
+        {
+            ImGui::GetIO().AddKeyEvent(key, true);
+            driver.frames(2);
+            ImGui::GetIO().AddKeyEvent(key, false);
+            driver.frames(2);
+        };
 
-    editing.menu.chooseSavePath(&editing.scene, editing.selection, garden);
-    pressEnter();
-    EXPECT_EQ(readText(garden).find("Unsaved"), std::string::npos) << "Enter replaced the file";
-    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "Enter pressed no button";
+        driver.click("File menu", "New Scene");
+        expectCancelMarked("Unsaved Changes");
+        press();
+        EXPECT_NE(editing.scene.findEntity("Unsaved"), nullptr) << "the scene is gone";
+        EXPECT_TRUE(editing.menu.isDirty());
+        EXPECT_EQ(readText(config.autoSave()), OFFERED) << "the autosave is gone";
+        ASSERT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "the key pressed no button";
+
+        editing.menu.chooseSavePath(&editing.scene, editing.selection, garden);
+        expectCancelMarked("Replace Scene");
+        press();
+        EXPECT_EQ(readText(garden).find("Unsaved"), std::string::npos) << "the file was replaced";
+        ASSERT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "the key pressed no button";
+    }
 }
 
 // Save and Save As come last, so a narrow window would hide them first.
@@ -1267,6 +1306,32 @@ TEST_P(FileDialogs, ButtonsShowInANarrowWindow_1795)
     ImGui::GetIO().DisplaySize = ImVec2(480.0f, 700.0f);
     editing.menu.requestQuit();
     driver.expectButtonsShown("Unsaved Changes", {"Don't Save", "Cancel", "Save", "Save As..."});
+}
+
+TEST_P(FileDialogs, ReplaceAndRecoverShowInANarrowWindow_1795)
+{
+    writeScene(config.root / "other.scene", "Other");
+    for (const bool isRecovery : {false, true})
+    {
+        if (isRecovery)
+        {
+            writeText(config.autoSave(), OFFERED);
+        }
+        Editing editing;
+        Vestige::Test::DialogDriver driver(GetParam(), [&]()
+        { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+        ImGui::GetIO().DisplaySize = ImVec2(250.0f, 900.0f);
+        if (isRecovery)
+        {
+            driver.expectButtonsShown("Recover Auto-Save", {"Recover", "Discard"});
+        }
+        else
+        {
+            editing.menu.chooseSavePath(&editing.scene, editing.selection,
+                                        config.root / "other.scene");
+            driver.expectButtonsShown("Replace Scene", {"Replace", "Cancel"});
+        }
+    }
 }
 
 TEST_P(FileDialogs, ButtonsOfAnUntitledScene_1795)
@@ -1292,6 +1357,13 @@ TEST_P(FileDialogs, ButtonsOfReplaceRecoverAndSceneProblem_1795)
         SceneSerializerResult failed;
         failed.errorMessage = "broken";
         editing.menu.reportLoad("broken.scene", failed);
+        driver.expectButtonsShown("Scene Problem", {"OK"});
+        driver.click("Scene Problem", "OK");
+        SceneSerializerResult damaged;
+        damaged.success = true;
+        damaged.warningCount = 12;
+        damaged.missingAssetCount = 12;
+        editing.menu.reportLoad("damaged.scene", damaged);
         driver.expectButtonsShown("Scene Problem", {"OK"});
     }
     writeText(config.autoSave(), OFFERED);

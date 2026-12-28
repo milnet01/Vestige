@@ -244,7 +244,7 @@ void CutoutTool::drawConfigDialog(Scene& scene, ResourceManager& /*resources*/,
         {
             applyOpening(scene, history);
         }
-        ImGui::SameLine();
+        sameLineInBox(fittedButtonWidth("Cancel", 80.0f));
         if (fittedButton("Cancel", 80.0f))
         {
             cancel();

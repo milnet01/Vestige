@@ -126,7 +126,7 @@ void RoofTool::drawConfigPanel()
         {
             beginPlacing();
         }
-        ImGui::SameLine();
+        sameLineInBox(fittedButtonWidth("Cancel", 80.0f));
         if (fittedButton("Cancel", 80.0f))
         {
             cancel();

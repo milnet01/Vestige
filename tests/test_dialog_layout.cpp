@@ -2,20 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_dialog_layout.cpp
-/// @brief 3D_E-1795: in every dialog and tool window each button shows its
-///        whole label, inside the window and over no other button, at normal
-///        text and at twice that size.
+/// @brief 3D_E-1795: in each window tested here, every button shows its whole
+///        label, inside the window and over no other button, at normal text
+///        and at twice that size. test_unsaved_work.cpp has the File menu's.
 #include "dialog_driver.h"
 
 #include "core/settings_editor.h"
 #include "editor/command_history.h"
-#include "editor/dialog_layout.h"
 #include "editor/panels/first_run_wizard.h"
 #include "editor/panels/import_dialog.h"
 #include "editor/panels/settings_editor_panel.h"
 #include "editor/panels/update_dialog.h"
 #include "editor/panels/welcome_panel.h"
 #include "editor/selection.h"
+#include "editor/tools/path_tool.h"
 #include "editor/tools/roof_tool.h"
 #include "editor/tools/room_tool.h"
 #include "editor/tools/stair_tool.h"
@@ -112,10 +112,37 @@ TEST_P(DialogLayout, NarrowSettings_1795)
     const float width = 300.0f * GetParam();
     DialogDriver driver(GetParam(), [&]()
     {
-        ImGui::SetNextWindowSize(ImVec2(width, 700.0f));
+        ImGui::SetWindowSize("Settings", ImVec2(width, 700.0f));
         panel.draw();
     });
     driver.expectButtonsShown("Settings", {"Restore All Defaults", "Revert", "Apply"});
+}
+
+// A save that failed adds lines above the buttons; Apply is how to try again.
+TEST_P(DialogLayout, SettingsAfterAFailedSave_1795)
+{
+    // A file where the settings folder should be, so the save cannot work.
+    const std::filesystem::path folder = std::filesystem::temp_directory_path()
+        / ("vestige_settings_blocked_" + Testing::vestigeTestStamp());
+    std::filesystem::create_directories(folder);
+    const std::filesystem::path blocked = folder / "file";
+    std::ofstream(blocked) << "a file";
+    SettingsEditor editor{Settings{}, {}};
+    editor.mutate([](Settings& settings) { settings.display.windowWidth = 1600; });
+    SettingsEditorPanel panel;
+    panel.initialize(&editor, nullptr, blocked / "settings.json");
+    panel.open();
+    const float width = 300.0f * GetParam();
+    DialogDriver driver(GetParam(), [&]()
+    {
+        ImGui::SetWindowSize("Settings", ImVec2(width, 700.0f));
+        panel.draw();
+    });
+    driver.click("Settings", "Apply");
+    ASSERT_TRUE(editor.isDirty()) << "the save worked, so there is no error to show";
+    driver.expectButtonsShown("Settings", {"Restore All Defaults", "Revert", "Apply"});
+    std::error_code ec;
+    std::filesystem::remove_all(folder, ec);
 }
 
 TEST_P(DialogLayout, WelcomeCloseIsBesideOrBelowTheCheckbox_1795)
@@ -124,15 +151,11 @@ TEST_P(DialogLayout, WelcomeCloseIsBesideOrBelowTheCheckbox_1795)
     panel.open();
     DialogDriver driver(GetParam(), [&]()
     {
-        ImGui::SetNextWindowSize(ImVec2(320.0f * GetParam(), 940.0f));
+        // Tall enough to need no scrolling.
+        ImGui::SetWindowSize("Welcome to Vestige", ImVec2(260.0f * GetParam(), 4000.0f));
         panel.draw();
     });
-    driver.frames(4);
-    const auto checkbox = driver.buttonRect("Welcome to Vestige", "Don't show on startup");
-    const auto close = driver.buttonRect("Welcome to Vestige", "Close");
-    ASSERT_TRUE(checkbox.has_value());
-    ASSERT_TRUE(close.has_value());
-    EXPECT_FALSE(checkbox->Overlaps(*close));
+    driver.expectButtonsShown("Welcome to Vestige", {"Don't show on startup", "Close"});
 }
 
 TEST_P(DialogLayout, FirstRunWizard_1795)
@@ -179,24 +202,55 @@ TEST_P(DialogLayout, BuildingTools_1795)
     driver.expectButtonsShown("Room Tool", {"Create", "Place by Click", "Cancel"});
 }
 
-// The update offer's row, whose window needs a release to show: a button
-// that has no room goes to the next line.
-TEST_P(DialogLayout, ARowBreaksWhereTheWindowEnds_1795)
+// Boxes that size themselves stop growing at the edge of the screen.
+TEST_P(DialogLayout, SelfSizedBoxesInANarrowWindow_1795)
 {
-    const std::vector<std::string> labels = {"Later", "Skip this version", "Open download page"};
+    RoofTool roof;
+    RoomTool room;
+    PathTool path;
+    roof.activate();
+    room.activateDimensionMode();
+    path.activate();
+    path.processClick(glm::vec3(0.0f));
+    path.processClick(glm::vec3(3.0f, 0.0f, 0.0f));
+    ImportDialog import;
+    import.chooseFile("crate.glb");
+    Selection selection;
+    Scene scene("Tools");
+    ResourceManager resources;
+    CommandHistory history;
+    bool isImport = false;
     DialogDriver driver(GetParam(), [&]()
     {
-        ImGui::SetNextWindowSize(ImVec2(400.0f, 500.0f));
-        ImGui::Begin("Row");
-        for (size_t i = 0; i < labels.size(); ++i)
+        if (isImport)
         {
-            if (i > 0)
-            {
-                sameLineIfFits(fittedButtonWidth(labels[i].c_str()));
-            }
-            fittedButton(labels[i].c_str());
+            import.draw(nullptr, nullptr, selection, nullptr);
+            return;
         }
-        ImGui::End();
+        roof.drawConfigPanel();
+        room.drawDimensionDialog(scene, resources, history);
+        path.drawConfigPanel();
     });
-    driver.expectButtonsShown("Row", labels);
+    ImGui::GetIO().DisplaySize = ImVec2(250.0f, 900.0f);
+    driver.expectButtonsShown("Roof Tool", {"Place", "Cancel"});
+    driver.expectButtonsShown("Room Tool", {"Create", "Place by Click", "Cancel"});
+    driver.expectButtonsShown("Path Tool", {"Finish Path", "Undo Last Point", "Cancel"});
+    isImport = true;
+    driver.expectButtonsShown("Import Settings", {"Import", "Cancel"});
+}
+
+TEST_P(DialogLayout, UpdateOffer_1795)
+{
+    Update::CheckResult found;
+    found.status = Update::CheckResult::Status::Available;
+    UpdateDialog dialog;
+    dialog.onCheckDone(found);
+    DialogDriver driver(GetParam(), [&]()
+    {
+        // Narrower than it opens; the user can drag its edge.
+        ImGui::SetWindowSize("Update Available", ImVec2(300.0f * GetParam(), 700.0f));
+        dialog.draw();
+    });
+    driver.expectButtonsShown("Update Available",
+                              {"Later", "Skip this version", "Open download page"});
 }

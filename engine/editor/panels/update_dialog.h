@@ -61,6 +61,10 @@ public:
     /// @brief True while a check or download is running or a window is open.
     bool isBusy() const;
 
+    /// @brief Shows what a check found. startCheck() ends here; public so that a
+    ///        test can show the offer without asking GitHub.
+    void onCheckDone(const Update::CheckResult& result);
+
     /// @brief Draw whichever window is showing. Call once per frame.
     void draw();
 
@@ -89,7 +93,6 @@ private:
         Failed,       ///< Download or install failed.
     };
 
-    void onCheckDone(const Update::CheckResult& result);
     void beginUpdate();
     void onInstallDone(const std::string& error);
     void drawAsk();

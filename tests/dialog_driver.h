@@ -19,8 +19,8 @@
 namespace Vestige::Test
 {
 
-/// @brief Draws dialogs on a 1600 x 1000 screen with the editor's font and
-///        spacing, and finds their buttons.
+/// @brief Draws dialogs on a 1600 x 1000 screen with the editor's font and the
+///        spacing that places buttons, and finds them.
 class DialogDriver
 {
 public:
@@ -32,7 +32,8 @@ public:
         ImGuiIO& io = ImGui::GetIO();
         const std::string font = std::string(VESTIGE_FONT_DIR) + "/inter_tight.ttf";
         io.FontDefault = io.Fonts->AddFontFromFileTTF(font.c_str(), 18.0f);
-        ImGuiStyle& style = ImGui::GetStyle();  // as Editor::setupTheme()
+        // Of Editor::setupTheme() only what decides a button's size and place.
+        ImGuiStyle& style = ImGui::GetStyle();
         style.FontSizeBase = 18.0f;
         style.FontScaleMain = textScale;
         style.WindowPadding = ImVec2(10.0f, 10.0f);
@@ -65,13 +66,14 @@ public:
         return ImGui::WindowRectRelToAbs(found, place);
     }
 
-    /// Fails unless each button shows its whole label inside the window and no
+    /// Fails unless each button shows its whole label, with the frame's
+    /// padding, inside the window and no
     /// two of them overlap.
     void expectButtonsShown(const char* window, const std::vector<std::string>& labels)
     {
         for (const std::string& label : labels)
         {
-            m_labelWidth[label] = 0.0f;  // draw() fills these in
+            m_neededWidth[label] = 0.0f;  // draw() fills these in
         }
         frames(4);  // a box that fits its contents settles
 
@@ -81,7 +83,7 @@ public:
             const auto rect = buttonRect(window, label.c_str());
             ASSERT_TRUE(rect.has_value()) << window << ": no button " << label;
             const ImRect inner = ImGui::FindWindowByName(window)->InnerRect;
-            EXPECT_GE(rect->GetWidth(), m_labelWidth[label]) << window << ": cut off: " << label;
+            EXPECT_GE(rect->GetWidth(), m_neededWidth[label]) << window << ": cut off: " << label;
             EXPECT_GE(rect->Min.x, inner.Min.x) << window << ": left of the window: " << label;
             EXPECT_LE(rect->Max.x, inner.Max.x) << window << ": right of the window: " << label;
             EXPECT_LE(rect->Max.y, inner.Max.y) << window << ": below the window: " << label;
@@ -114,16 +116,17 @@ private:
     {
         // Takes the size and place PanelDriver sets for the next window.
         ImGui::Begin("##host", nullptr, ImGuiWindowFlags_NoBringToFrontOnFocus);
-        for (auto& [label, width] : m_labelWidth)
+        for (auto& [label, width] : m_neededWidth)
         {
-            width = ImGui::CalcTextSize(label.c_str()).x;
+            width = ImGui::CalcTextSize(label.c_str()).x
+                + ImGui::GetStyle().FramePadding.x * 2.0f;
         }
         ImGui::End();
         m_drawDialogs();
     }
 
     std::function<void()> m_drawDialogs;
-    std::map<std::string, float> m_labelWidth;
+    std::map<std::string, float> m_neededWidth;
     PanelDriver m_panel;
 };
 

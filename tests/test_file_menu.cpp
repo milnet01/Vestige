@@ -581,7 +581,14 @@ TEST(FileMenuLoadProblem, SaysWhatHappened_1097_1143)
     result.warningCount = 3;
     const std::string damaged = FileMenu::describeLoadProblem("/scenes/garden.scene", result);
     EXPECT_NE(damaged.find("garden.scene"), std::string::npos);
-    EXPECT_NE(damaged.find("3 parts"), std::string::npos);
+    EXPECT_NE(damaged.find("3 values or parts of it could not be used. They were set to a "
+                           "default or left out."), std::string::npos) << damaged;
+    EXPECT_NE(damaged.find("Saving over the file makes that permanent."), std::string::npos);
+
+    result.warningCount = 1;
+    const std::string one = FileMenu::describeLoadProblem("/scenes/garden.scene", result);
+    EXPECT_NE(one.find("1 value or part of it could not be used. It was set to a default or "
+                       "left out."), std::string::npos) << one;
 
     result.success = false;
     result.errorMessage = "JSON parse error";

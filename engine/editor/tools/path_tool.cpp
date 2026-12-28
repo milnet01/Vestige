@@ -226,7 +226,7 @@ void PathTool::drawConfigPanel()
             {
                 m_state = State::FINISHED;
             }
-            ImGui::SameLine();
+            sameLineInBox(fittedButtonWidth("Undo Last Point", 140.0f));
         }
 
         // Undo last point button
@@ -247,7 +247,7 @@ void PathTool::drawConfigPanel()
                 }
                 Logger::info("PathTool: removed last waypoint");
             }
-            ImGui::SameLine();
+            sameLineInBox(fittedButtonWidth("Cancel", 80.0f));
         }
 
         if (fittedButton("Cancel", 80.0f))

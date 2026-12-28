@@ -190,8 +190,8 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
             ImGui::EndDisabled();
         }
 
-        ImGui::SameLine();
-        if (fittedButton("Cancel", buttonWidth))
+        sameLineInBox(fittedButtonWidth("Cancel", buttonWidth));
+        if (cancelButton("Cancel", buttonWidth))
         {
             ImGui::CloseCurrentPopup();
         }

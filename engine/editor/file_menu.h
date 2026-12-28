@@ -293,6 +293,11 @@ private:
     void saveSceneAs(Scene* scene);
     void handleUnsavedChanges(PendingAction action, Scene* scene, Selection& selection);
     void proceedWithPendingAction(Scene* scene, Selection& selection);
+
+    /// Forgets the action a cancelled or failed dialog was opened for, unless
+    /// Unsaved Changes is still to ask about it.
+    void dropPendingAction();
+
     void handleOpenResult(Scene* scene, Selection& selection);
     void handleSaveResult(Scene* scene, Selection& selection);
     void drawRecentFilesMenu(Scene* scene, Selection& selection);

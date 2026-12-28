@@ -6,6 +6,7 @@
 #include "editor/panels/audio_device_dialog.h"
 
 #include "audio/audio_device_question.h"
+#include "editor/dialog_layout.h"
 #include "editor/root_popup.h"
 
 #include <imgui.h>
@@ -58,8 +59,8 @@ void AudioDeviceDialog::draw()
     }
     ImGui::Spacing();
     const bool yes = ImGui::Button(YES);
-    ImGui::SameLine();
-    const bool no = ImGui::Button(NO);
+    sameLineInBox(fittedButtonWidth(NO));
+    const bool no = cancelButton(NO);
     if (yes || no)
     {
         m_question->answer(yes);

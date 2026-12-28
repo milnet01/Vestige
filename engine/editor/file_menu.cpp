@@ -229,15 +229,17 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
 
     // --- File browser: Open ---
     bool openBrowserWasOpen = m_openBrowser.IsOpened();
+    // The browser tells of its closing a frame late, when Unsaved Changes may
+    // already be up for a window close and need the pending action.
+    const bool isAskingUnsaved = ImGui::IsPopupOpen("Unsaved Changes");
     m_openBrowser.Display();
     if (m_openBrowser.HasSelected())
     {
         handleOpenResult(scene, selection);
     }
-    else if (openBrowserWasOpen && !m_openBrowser.IsOpened())
+    else if (openBrowserWasOpen && !m_openBrowser.IsOpened() && !isAskingUnsaved)
     {
-        // User cancelled the Open dialog — clear pending action
-        m_pendingAction = PendingAction::NONE;
+        dropPendingAction();  // the user cancelled Open
     }
 
     // --- File browser: Save As ---
@@ -247,11 +249,9 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
     {
         handleSaveResult(scene, selection);
     }
-    else if (saveBrowserWasOpen && !m_saveBrowser.IsOpened())
+    else if (saveBrowserWasOpen && !m_saveBrowser.IsOpened() && !isAskingUnsaved)
     {
-        // User cancelled the Save As dialog — clear pending action so the
-        // app can respond to subsequent close/quit requests.
-        m_pendingAction = PendingAction::NONE;
+        dropPendingAction();  // the user cancelled Save As
     }
     drawReplaceModal(scene, selection);
 
@@ -292,13 +292,11 @@ void FileMenu::drawDialogs(Scene* scene, Selection& selection)
         // A wide gap keeps the one button that loses work apart from the rest.
         sameLineInBox(fittedButtonWidth("Cancel", buttonW), ImGui::GetFontSize() * 2.0f);
 
-        if (fittedButton("Cancel", buttonW))
+        if (cancelButton("Cancel", buttonW))
         {
             ImGui::CloseCurrentPopup();
             m_pendingAction = PendingAction::NONE;
         }
-        // Enter presses the selected button, which would be the first one.
-        ImGui::SetItemDefaultFocus();
 
         // "Save" only shown when a file path exists (overwrites without prompting)
         if (hasExistingPath)
@@ -493,10 +491,21 @@ void FileMenu::handleUnsavedChanges(PendingAction action,
     }
 }
 
+void FileMenu::dropPendingAction()
+{
+    // The window's X, pressed while the cancelled dialog was open, still waits
+    // to ask about the unsaved work; its answer needs the action.
+    if (!m_showUnsavedModal)
+    {
+        m_pendingAction = PendingAction::NONE;
+    }
+}
+
 void FileMenu::proceedWithPendingAction(Scene* scene, Selection& selection)
 {
     PendingAction action = m_pendingAction;
     m_pendingAction = PendingAction::NONE;
+    m_showUnsavedModal = false;  // answered, or saved before it could be asked
 
     switch (action)
     {
@@ -771,7 +780,7 @@ void FileMenu::confirmReplace(Scene* scene, Selection& selection)
 void FileMenu::cancelReplace()
 {
     m_replacePath.clear();
-    m_pendingAction = PendingAction::NONE;  // as when the Save As browser is cancelled
+    dropPendingAction();  // as when the Save As browser is cancelled
 }
 
 void FileMenu::drawReplaceModal(Scene* scene, Selection& selection)
@@ -793,13 +802,12 @@ void FileMenu::drawReplaceModal(Scene* scene, Selection& selection)
             ImGui::CloseCurrentPopup();
             confirmReplace(scene, selection);
         }
-        ImGui::SameLine();
-        if (fittedButton("Cancel", 120.0f))
+        sameLineInBox(fittedButtonWidth("Cancel", 120.0f));
+        if (cancelButton("Cancel", 120.0f))
         {
             ImGui::CloseCurrentPopup();
             cancelReplace();
         }
-        ImGui::SetItemDefaultFocus();  // so Enter does not replace the file
         ImGui::EndPopup();
     }
 }
@@ -845,7 +853,7 @@ void FileMenu::saveSceneTo(Scene* scene, Selection& selection, fs::path selected
         // quit request is not ignored.
         m_currentScenePath = previousPath;
         scene->setName(previousName);
-        m_pendingAction = PendingAction::NONE;
+        dropPendingAction();
     }
 }
 
@@ -1280,9 +1288,12 @@ std::string FileMenu::describeLoadProblem(const fs::path& path,
     if (result.warningCount > 0)
     {
         problem = "\"" + name + "\" opened, but " + std::to_string(result.warningCount)
-                + (result.warningCount == 1 ? " part" : " parts")
-                + " of it could not be read and were left out.\n\nThe Console names them. "
-                + (whereKept.empty() ? "Saving over the file removes them for good." : whereKept);
+                + (result.warningCount == 1
+                    ? " value or part of it could not be used. It was set to a default or left "
+                      "out.\n\nThe Console names it. "
+                    : " values or parts of it could not be used. They were set to a default or "
+                      "left out.\n\nThe Console names them. ")
+                + (whereKept.empty() ? "Saving over the file makes that permanent." : whereKept);
     }
     if (result.missingAssetCount > 0)
     {
@@ -1315,7 +1326,7 @@ void FileMenu::drawLoadProblemModal()
         ImGui::TextUnformatted(m_loadProblem.c_str());
         ImGui::PopTextWrapPos();
         ImGui::Spacing();
-        if (fittedButton("OK", 120.0f))
+        if (cancelButton("OK", 120.0f))
         {
             ImGui::CloseCurrentPopup();
         }
@@ -1358,9 +1369,9 @@ void FileMenu::drawRecoveryModal(Scene* scene, Selection& selection)
             ImGui::CloseCurrentPopup();
             recoverAutoSave(scene, selection);
         }
+        selectFromStart();  // no Escape: neither answer changes nothing
 
-        ImGui::SameLine();
-
+        sameLineInBox(fittedButtonWidth("Discard", 120.0f));
         if (fittedButton("Discard", 120.0f))
         {
             ImGui::CloseCurrentPopup();

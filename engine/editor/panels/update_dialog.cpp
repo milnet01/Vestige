@@ -300,8 +300,8 @@ void UpdateDialog::drawAsk()
         {
             answer(UpdateCheckMode::On);
         }
-        ImGui::SameLine();
-        if (ImGui::Button("No"))
+        sameLineInBox(fittedButtonWidth("No"));
+        if (cancelButton("No"))
         {
             answer(UpdateCheckMode::Off);
         }
@@ -317,7 +317,7 @@ void UpdateDialog::drawResult()
     {
         ImGui::TextWrapped("%s", m_message.c_str());
         ImGui::Spacing();
-        if (ImGui::Button("OK"))
+        if (cancelButton("OK"))
         {
             m_stage = Stage::Idle;
             ImGui::CloseCurrentPopup();
@@ -386,7 +386,7 @@ void UpdateDialog::drawOffer()
         ImGui::TextWrapped("This copy of Vestige cannot update itself in place. Download the "
                            "new version from the release page.");
     }
-    if (ImGui::Button("Later"))
+    if (cancelButton("Later"))
     {
         m_stage = Stage::Idle;
         ImGui::CloseCurrentPopup();
@@ -440,7 +440,7 @@ void UpdateDialog::drawProgress()
     {
         ImGui::TextUnformatted("Downloading and checking the update...");
         ImGui::ProgressBar(m_progress->load(), ImVec2(380.0f, 0.0f));
-        if (ImGui::Button("Cancel"))
+        if (cancelButton("Cancel"))
         {
             m_cancel->store(true);
         }
@@ -468,8 +468,8 @@ void UpdateDialog::drawFailed()
         {
             m_hooks.openUrl(Update::kReleasesPageUrl);
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Close"))
+        sameLineInBox(fittedButtonWidth("Close"));
+        if (cancelButton("Close"))
         {
             m_stage = Stage::Idle;
             ImGui::CloseCurrentPopup();

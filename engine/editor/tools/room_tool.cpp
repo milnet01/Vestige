@@ -111,13 +111,13 @@ void RoomTool::drawDimensionDialog(Scene& scene, ResourceManager& resources,
         {
             createRoom(m_clickPosition, scene, resources, history);
         }
-        ImGui::SameLine();
+        sameLineInBox(fittedButtonWidth("Place by Click", 120.0f));
         if (fittedButton("Place by Click", 120.0f))
         {
             m_state = State::WAITING_CORNER;
             Logger::info("RoomTool: switched to click-to-place mode");
         }
-        ImGui::SameLine();
+        sameLineInBox(fittedButtonWidth("Cancel", 80.0f));
         if (fittedButton("Cancel", 80.0f))
         {
             cancel();

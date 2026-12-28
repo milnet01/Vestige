@@ -329,7 +329,7 @@ void TemplateDialog::draw(Scene* scene, ResourceManager* resources,
         }
 
         ImGui::SameLine();
-        if (fittedButton("Cancel", 120.0f))
+        if (cancelButton("Cancel", 120.0f))
         {
             m_open = false;
             m_showUnsavedWarning = false;
