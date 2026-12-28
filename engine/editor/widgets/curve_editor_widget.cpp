@@ -70,10 +70,8 @@ bool drawCurveEditor(const char* label, AnimationCurve& curve, float width, floa
     {
         float fx = canvasPos.x + canvasSize.x * (static_cast<float>(i) / 4.0f);
         float fy = canvasPos.y + canvasSize.y * (static_cast<float>(i) / 4.0f);
-        drawList->AddLine(ImVec2(fx, canvasPos.y),
-                          ImVec2(fx, canvasPos.y + canvasSize.y), gridColor);
-        drawList->AddLine(ImVec2(canvasPos.x, fy),
-                          ImVec2(canvasPos.x + canvasSize.x, fy), gridColor);
+        drawList->AddLineV(fx, canvasPos.y, canvasPos.y + canvasSize.y, gridColor);
+        drawList->AddLineH(canvasPos.x, canvasPos.x + canvasSize.x, fy, gridColor);
     }
 
     // Draw the curve line (sample at many points for smooth rendering)

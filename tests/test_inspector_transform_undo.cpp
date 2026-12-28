@@ -15,6 +15,7 @@
 #include "animation/motion_matching_component.h"
 #include "animation/skeleton_animator.h"
 #include "editor/command_history.h"
+#include "editor/panels/hierarchy_panel.h"
 #include "editor/panels/inspector_panel.h"
 #include "editor/selection.h"
 #include "physics/breakable_component.h"
@@ -28,6 +29,7 @@
 #include "scene/interactable_component.h"
 #include "scene/freezable_component.h"
 #include "scene/scene.h"
+#include "imgui_panel_helpers.h"
 #include "skeleton_test_helpers.h"
 
 #include <imgui.h>
@@ -273,6 +275,72 @@ TEST_F(InspectorTransformUndoTest, ClearMatrixOverrideIsUndoable)
 
     m_history.redo();
     EXPECT_FALSE(m_entity->transform.hasMatrixOverride());
+}
+
+// 3D_E-1242: Dear ImGui stores a typed number when its field loses the
+// keyboard. A click on another entity in the hierarchy ends the typing and
+// changes the selection, and the number must reach the entity it was typed for.
+TEST(InspectorTypedNumber, StaysWithItsEntityWhenAnotherIsClicked_1242)
+{
+    Scene scene{"Typing"};
+    Entity* typedFor = scene.createEntity("Typed for");
+    Entity* clicked = scene.createEntity("Clicked");
+    typedFor->transform.position.x = 3.0f;
+    clicked->transform.position.x = 5.0f;
+    Selection selection;
+    selection.select(typedFor->getId());
+    CommandHistory history;
+    HierarchyPanel hierarchy;
+    InspectorPanel inspector;
+    inspector.setCommandHistory(&history);
+
+    PanelDriver driver([&]()
+    {
+        // The editor's order: the hierarchy first, then the inspector.
+        ImGui::SetNextWindowSize(ImVec2(500.0f, 200.0f));
+        ImGui::Begin("hierarchy");
+        hierarchy.draw(&scene, selection);
+        ImGui::End();
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 200.0f));
+        ImGui::SetNextWindowSize(ImVec2(500.0f, 600.0f));
+        ImGui::Begin("inspector");
+        inspector.draw(&scene, selection);
+        ImGui::End();
+    });
+    driver.frames(2);
+
+    const void* rowKey = reinterpret_cast<const void*>(static_cast<uintptr_t>(clicked->getId()));
+    const auto row = driver.find(ImGui::FindWindowByName("hierarchy")->GetID(rowKey));
+    ASSERT_TRUE(row.has_value()) << "the other entity's row was not found";
+    const ImGuiID positionRow = PanelDriver::idIn("inspector", "Position");
+    const auto field = driver.find(ImHashStr("##X", 0, positionRow));
+    ASSERT_TRUE(field.has_value()) << "the Position X field was not found";
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiMod_Ctrl, true);  // Ctrl+click turns the field into a text box
+    io.AddMouseButtonEvent(0, true);
+    driver.frames();
+    io.AddMouseButtonEvent(0, false);
+    io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    driver.frames(30);
+    ASSERT_TRUE(io.WantTextInput) << "the field did not become a text box";
+    io.AddInputCharactersUTF8("7");
+    driver.frames(2);
+
+    io.AddMousePosEvent(row->x, row->y);
+    driver.frames();
+    io.AddMouseButtonEvent(0, true);
+    driver.frames();
+    io.AddMouseButtonEvent(0, false);
+    driver.frames(3);
+
+    ASSERT_EQ(selection.getPrimaryId(), clicked->getId()) << "the click selected nothing";
+    EXPECT_FLOAT_EQ(clicked->transform.position.x, 5.0f)
+        << "the number went to the entity that was clicked";
+    EXPECT_FLOAT_EQ(typedFor->transform.position.x, 7.0f) << "the typed number was lost";
+    ASSERT_TRUE(history.canUndo()) << "the typed number was not recorded";
+    history.undo();
+    EXPECT_FLOAT_EQ(typedFor->transform.position.x, 3.0f);
 }
 
 // 3D_E-1076: sections that wrote straight to their component record undo

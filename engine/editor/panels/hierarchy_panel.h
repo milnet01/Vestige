@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -59,6 +60,15 @@ public:
     }
 
 private:
+    /// @brief A click in the tree, kept until the next frame.
+    struct TreeClick
+    {
+        uint32_t entityId = 0;  ///< 0 is a click on the empty area.
+        bool shift = false;
+        bool ctrl = false;
+    };
+
+    void applyTreeClick(Scene& scene, Selection& selection);
     void drawEntityNode(Entity& entity, Scene& scene, Selection& selection);
     bool matchesFilter(const Entity& entity) const;
     void collectDescendantIds(const Entity& entity, std::vector<uint32_t>& ids) const;
@@ -69,6 +79,12 @@ private:
     /// each entity is matched once (a subtree is not re-walked at every level).
     std::string m_filterLower;
     mutable std::unordered_map<uint32_t, bool> m_filterMemo;
+
+    /// Changes the selection at the start of the next frame. The click also
+    /// ends any number being typed in another panel, and that panel, drawn
+    /// after this one, stores the number this frame in whatever is selected:
+    /// selecting at once would store it in the entity just clicked.
+    std::optional<TreeClick> m_treeClick;
 
     // Rename state
     uint32_t m_renamingEntityId = 0;

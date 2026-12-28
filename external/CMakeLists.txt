@@ -198,15 +198,14 @@ FetchContent_MakeAvailable(freetype)
 _vestige_restore_dep_warnings()
 
 # Dear ImGui — immediate-mode GUI.
-# Pinned to 4cb21e4 (docking branch tip, 2026-05-28) for reproducible builds.
-# We need the docking branch (panel docking is not in any tagged release), so
-# the pin is a docking-branch commit rather than a version tag. Bump deliberately
-# — re-pin to a newer docking commit when a feature/fix is needed, not implicitly.
-# No GIT_SHALLOW: shallow fetch of a non-tip SHA is unreliable once upstream moves.
+# Pinned to the commit of release v1.93.1-docking. The editor needs panel
+# docking, which only the -docking releases carry. ImPlot, ImGuizmo,
+# imgui-filebrowser and imgui-node-editor build against this version, so check
+# them together. No GIT_SHALLOW: shallow fetch of a non-tip SHA is unreliable.
 FetchContent_Declare(
     imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG        4cb21e4a1e6a1fe19617c5c64ffba051ddd274e7
+    GIT_TAG        144727fad6ded3055d388dadc4072c9c25ee1891  # v1.93.1-docking
     # Engine defines `imgui_lib` STATIC target below from the
     # populated tree — SOURCE_SUBDIR skip pattern (CMake 3.18+).
     SOURCE_SUBDIR  __engine_defines_target__
@@ -221,7 +220,8 @@ add_library(imgui_lib STATIC
     ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
 )
-target_include_directories(imgui_lib PUBLIC
+# SYSTEM: imgui.h trips the engine's -Wsign-conversion -Werror.
+target_include_directories(imgui_lib SYSTEM PUBLIC
     ${imgui_SOURCE_DIR}
     ${imgui_SOURCE_DIR}/backends
 )
@@ -268,7 +268,7 @@ target_link_libraries(imgui_filebrowser INTERFACE imgui_lib)
 # imgui-node-editor — node graph editor widget for visual scripting (MIT, Phase 9E-3)
 # See docs/phases/phase_09e3_research.md for the library survey + fallback strategy.
 #
-# v0.9.4 builds against ImGui 1.92.x as released, so the configure-time
+# v0.9.4 builds against ImGui 1.92 and 1.93 as released, so the configure-time
 # string patches v0.9.3 needed are gone. It also fixes 3D_E-0761: v0.9.3's
 # canvas left its first draw command's clip rect in canvas space, so the
 # Script Editor grid drew only in a top-left strip (upstream #260).

@@ -14,16 +14,16 @@ For asset attributions (textures, models, fonts), see [ASSET_LICENSES.md](ASSET_
 These are pulled in via CMake `FetchContent` and built from source. Each
 `GIT_TAG` / version is pinned in `external/CMakeLists.txt`. Update both
 this file and the audit tool's NVD dependency list when bumping a pin.
-Most rows below pin a release tag; Dear ImGui, imgui-filebrowser and
-ImPlot pin an exact commit on a branch because upstream
-publishes no suitable release tag — see "Branch-commit pins" below.
+Most rows below pin a release; imgui-filebrowser and ImPlot pin an exact
+commit on a branch because upstream publishes no suitable release tag — see
+"Branch-commit pins" below.
 `nlohmann/json` is fetched via URL tarball, not git tag.
 
 | Dependency       | Version                                         | License                                           | Source |
 |------------------|-------------------------------------------------|---------------------------------------------------|--------|
 | GLFW             | 3.4 (held; see DEPENDENCY_STANDARDS §4)         | zlib                                              | <https://github.com/glfw/glfw> |
 | GLM              | 1.0.3                                           | MIT (modified)                                    | <https://github.com/g-truc/glm> |
-| Dear ImGui       | commit `4cb21e4a` (docking branch, see below)   | MIT                                               | <https://github.com/ocornut/imgui> |
+| Dear ImGui       | v1.93.1-docking (commit `144727fa`)             | MIT                                               | <https://github.com/ocornut/imgui> |
 | ImGuizmo         | `1.10`                                          | MIT                                               | <https://github.com/CedricGuillemet/ImGuizmo> |
 | imgui-filebrowser| commit `47a18845` (master branch, see below)    | MIT                                               | <https://github.com/AirGuanZ/imgui-filebrowser> |
 | imgui-node-editor| v0.9.4                                          | MIT                                               | <https://github.com/thedmd/imgui-node-editor> |
@@ -47,11 +47,6 @@ because upstream publishes no suitable tag. These are reproducible pins
 SECURITY.md §5 ("Pin versions — no latest") cares about. Per project
 rule 8 (`CLAUDE.md`), each non-tag pin carries a written reason:
 
-- **Dear ImGui — `4cb21e4a` (docking branch, 2026-05-28):** the docking
-  branch is the only place multi-viewport docking lives; `master` does not
-  have it yet, and the docking branch carries no release tags. Re-pin to a
-  newer docking commit deliberately; move to a tag once docking lands on
-  `master`.
 - **imgui-filebrowser — `47a18845` (master, 2025-09-24):** upstream publishes
   no tags. Bump deliberately at audit-cycle entry.
 - **ImPlot — `1351ab2c` (master, 2026-05-10):** four commits past the latest

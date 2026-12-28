@@ -42,6 +42,8 @@ void HierarchyPanel::draw(Scene* scene, Selection& selection)
         return;
     }
 
+    applyTreeClick(*scene, selection);
+
     // --- Search/filter bar ---
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##HierarchySearch", "Search entities...",
@@ -87,7 +89,7 @@ void HierarchyPanel::draw(Scene* scene, Selection& selection)
     // Click empty space to deselect
     if (ImGui::IsItemClicked(0))
     {
-        selection.clearSelection();
+        m_treeClick = TreeClick{};
     }
 
     // Drop target: reparent to root
@@ -406,6 +408,37 @@ void HierarchyPanel::draw(Scene* scene, Selection& selection)
     }
 }
 
+void HierarchyPanel::applyTreeClick(Scene& scene, Selection& selection)
+{
+    if (!m_treeClick)
+    {
+        return;
+    }
+    const TreeClick click = *m_treeClick;
+    m_treeClick.reset();
+
+    if (click.entityId == 0)
+    {
+        selection.clearSelection();
+    }
+    else if (!scene.findEntityById(click.entityId))
+    {
+        return;  // deleted since the click
+    }
+    else if (click.shift)
+    {
+        selection.addToSelection(click.entityId);
+    }
+    else if (click.ctrl)
+    {
+        selection.toggleSelection(click.entityId);
+    }
+    else
+    {
+        selection.select(click.entityId);
+    }
+}
+
 void HierarchyPanel::drawEntityNode(Entity& entity, Scene& scene, Selection& selection)
 {
     uint32_t id = entity.getId();
@@ -613,19 +646,8 @@ void HierarchyPanel::drawEntityNode(Entity& entity, Scene& scene, Selection& sel
     // --- Click to select (suppress if button was clicked) ---
     if (treeNodeClicked && !visClicked && !lockClicked)
     {
-        ImGuiIO& io = ImGui::GetIO();
-        if (io.KeyShift)
-        {
-            selection.addToSelection(id);
-        }
-        else if (io.KeyCtrl)
-        {
-            selection.toggleSelection(id);
-        }
-        else
-        {
-            selection.select(id);
-        }
+        const ImGuiIO& io = ImGui::GetIO();
+        m_treeClick = TreeClick{id, io.KeyShift, io.KeyCtrl};
     }
 
     // --- Right-click context menu ---
