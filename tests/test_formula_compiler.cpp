@@ -790,70 +790,21 @@ TEST(SafeMathParity, HelpersMatchEvaluatorPrecisely)
     EXPECT_FALSE(std::isnan(SafeMath::safePow(-1.0f, 0.3333f)));     // invariant: never NaN
 }
 
-// ===========================================================================
-// Codegen vs Evaluator — Generated expressions must match interpreted results
-// ===========================================================================
-
-class CodegenAccuracy : public ::testing::Test
+// The results of generated code are compared with the evaluator's in
+// test_formula_glsl_snippet.cpp, which has a GL context to run it in.
+TEST(CodegenBoth, CoefficientsAreInlinedAndInputsNamed)
 {
-protected:
-    ExpressionEvaluator evaluator;
-};
-
-TEST_F(CodegenAccuracy, AerodynamicDragExpressionMatches)
-{
-    auto formula = PhysicsTemplates::createAerodynamicDrag();
+    const auto formula = PhysicsTemplates::createAerodynamicDrag();
     const auto* expr = formula.getExpression();
     ASSERT_NE(expr, nullptr);
 
-    // The generated C++ code should produce the same expression tree structure
-    // that, when evaluated with the same inputs, gives the same result.
-    // We verify indirectly: the emitted expression should contain the coefficient
-    // value (inlined) and the variable names.
-    std::string cppCode = CodegenCpp::emitExpression(*expr, formula.coefficients);
-    std::string glslCode = CodegenGlsl::emitExpression(*expr, formula.coefficients);
-
-    // Both should inline Cd=0.47
-    EXPECT_NE(cppCode.find("0.47"), std::string::npos);
-    EXPECT_NE(glslCode.find("0.47"), std::string::npos);
-
-    // Both should reference input variables
-    EXPECT_NE(cppCode.find("vDotN"), std::string::npos);
-    EXPECT_NE(glslCode.find("vDotN"), std::string::npos);
-
-    // Evaluate with known inputs
-    std::unordered_map<std::string, float> vars = {
-        {"vDotN", 5.0f},
-        {"surfaceArea", 2.0f},
-        {"airDensity", 1.225f}
-    };
-    float evaluated = evaluator.evaluate(*expr, vars, {{"Cd", 0.47f}});
-    // 0.5 * 0.47 * 1.225 * 2.0 * 5.0 = 2.87875
-    EXPECT_NEAR(evaluated, 2.87875f, 0.001f);
-}
-
-TEST_F(CodegenAccuracy, FresnelSchlickExpressionMatches)
-{
-    auto formula = PhysicsTemplates::createFresnelSchlick();
-    const auto* expr = formula.getExpression();
-    ASSERT_NE(expr, nullptr);
-
-    std::unordered_map<std::string, float> vars = {{"cosTheta", 0.5f}};
-    float evaluated = evaluator.evaluate(*expr, vars, {{"F0", 0.02f}});
-    // F0 + (1 - F0) * (1 - 0.5)^5 = 0.02 + 0.98 * 0.03125 = 0.050625
-    EXPECT_NEAR(evaluated, 0.050625f, 0.001f);
-}
-
-TEST_F(CodegenAccuracy, BeerLambertExpressionMatches)
-{
-    auto formula = PhysicsTemplates::createBeerLambert();
-    const auto* expr = formula.getExpression();
-    ASSERT_NE(expr, nullptr);
-
-    std::unordered_map<std::string, float> vars = {{"I0", 1.0f}, {"depth", 2.0f}};
-    float evaluated = evaluator.evaluate(*expr, vars, {{"alpha", 0.4f}});
-    // exp(-0.4 * 2.0) = exp(-0.8) ~ 0.4493
-    EXPECT_NEAR(evaluated, std::exp(-0.8f), 0.001f);
+    for (const std::string& code : {CodegenCpp::emitExpression(*expr, formula.coefficients),
+                                    CodegenGlsl::emitExpression(*expr, formula.coefficients)})
+    {
+        EXPECT_NE(code.find("0.47"), std::string::npos) << code;  // Cd
+        EXPECT_EQ(code.find("Cd"), std::string::npos) << code;
+        EXPECT_NE(code.find("vDotN"), std::string::npos) << code;
+    }
 }
 
 // ===========================================================================
@@ -963,6 +914,52 @@ protected:
     void TearDown() override
     {
         std::remove(tmpPath.c_str());
+    }
+
+    // The file's header: magic, version, dimensions, three axis sizes, value
+    // type, flags. A 16-byte entry per axis follows, then the samples.
+    static constexpr std::size_t MAGIC_AT = 0;
+    static constexpr std::size_t VERSION_AT = 4;
+    static constexpr std::size_t DIMENSIONS_AT = 8;
+    static constexpr std::size_t AXIS_SIZES_AT = 12;
+    static constexpr std::size_t VALUE_TYPE_AT = 24;
+    static constexpr std::size_t FLAGS_AT = 28;
+    static constexpr std::size_t HEADER_BYTES = 32;
+    static constexpr std::size_t AXIS_BYTES = 16;
+
+    /// The bytes of a table the loader accepts, with this many axes.
+    std::string validTable(std::size_t axisCount) const
+    {
+        std::vector<LutAxisDef> axes = {{"distance", 0.0f, 100.0f, 16}, {"b", 0.0f, 1.0f, 2},
+                                        {"c", 0.0f, 1.0f, 2}};
+        axes.resize(axisCount);
+        const auto result = LutGenerator::generate(PhysicsTemplates::createExponentialFog(), axes);
+        EXPECT_TRUE(LutGenerator::writeToFile(result, tmpPath));
+        std::ifstream in(tmpPath, std::ios::binary);
+        std::ostringstream buffer;
+        buffer << in.rdbuf();
+        return buffer.str();
+    }
+
+    void writeTable(const std::string& bytes) const
+    {
+        std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+
+    static void patch(std::string& bytes, std::size_t at, uint32_t value)
+    {
+        ASSERT_LE(at + sizeof(value), bytes.size());
+        std::memcpy(&bytes[at], &value, sizeof(value));
+    }
+
+    /// Whether the table still loads with one header field changed.
+    bool loadsWith(std::string bytes, std::size_t at, uint32_t value) const
+    {
+        patch(bytes, at, value);
+        writeTable(bytes);
+        LutLoader loader;
+        return loader.loadFromFile(tmpPath);
     }
 };
 
@@ -1136,49 +1133,44 @@ TEST(LutLoader, RejectInvalidFile)
 // stored in some other number format would load as garbage floats.
 TEST_F(LutFileTest, RejectsAValueTypeOrFlagItCannotRead)
 {
-    auto formula = PhysicsTemplates::createExponentialFog();
-    LutAxisDef axis{"distance", 0.0f, 100.0f, 16};
-    auto result = LutGenerator::generate(formula, {axis});
-    ASSERT_TRUE(result.success);
-    ASSERT_TRUE(LutGenerator::writeToFile(result, tmpPath));
-
-    std::string bytes;
-    {
-        std::ifstream in(tmpPath, std::ios::binary);
-        std::ostringstream buffer;
-        buffer << in.rdbuf();
-        bytes = buffer.str();
-    }
-    // Header: magic, version, dimensions, three axis sizes, value type, flags.
-    const std::size_t valueTypeAt = 24;
-    const std::size_t flagsAt = 28;
-    ASSERT_GT(bytes.size(), flagsAt + 4);
-
-    const auto loadsWith = [&](std::size_t at, uint32_t value)
-    {
-        std::string patched = bytes;
-        std::memcpy(&patched[at], &value, sizeof(value));
-        {
-            std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
-            out.write(patched.data(), static_cast<std::streamsize>(patched.size()));
-        }
-        LutLoader loader;
-        return loader.loadFromFile(tmpPath);
-    };
-
-    EXPECT_TRUE(loadsWith(valueTypeAt, 0u)) << "the unpatched value type must load";
-    EXPECT_FALSE(loadsWith(valueTypeAt, 1u)) << "a value type other than float32 loaded";
-    EXPECT_FALSE(loadsWith(flagsAt, 0x80u)) << "an unknown flag loaded";
+    const std::string table = validTable(1);
+    EXPECT_TRUE(loadsWith(table, VALUE_TYPE_AT, 0u)) << "the unpatched value type must load";
+    EXPECT_FALSE(loadsWith(table, VALUE_TYPE_AT, 1u)) << "a value type other than float32 loaded";
+    EXPECT_FALSE(loadsWith(table, FLAGS_AT, 0x80u)) << "an unknown flag loaded";
 }
 
-TEST_F(LutFileTest, RejectCorruptedMagic)
+// Each table is whole but for the one field, so only that field's check can
+// refuse it.
+TEST_F(LutFileTest, RejectsAWrongMagicVersionOrDimensionCount)
 {
-    // Write a file with invalid magic
-    std::ofstream f(tmpPath, std::ios::binary);
-    uint32_t badMagic = 0xDEADBEEF;
-    f.write(reinterpret_cast<const char*>(&badMagic), sizeof(badMagic));
-    f.close();
+    const std::string table = validTable(1);
+    EXPECT_TRUE(loadsWith(table, MAGIC_AT, VLUT_MAGIC)) << "the unpatched table must load";
+    EXPECT_FALSE(loadsWith(table, MAGIC_AT, 0xDEADBEEFu));
+    EXPECT_FALSE(loadsWith(table, VERSION_AT, VLUT_VERSION + 1u));
+    EXPECT_FALSE(loadsWith(table, DIMENSIONS_AT, 0u));
+    EXPECT_FALSE(loadsWith(table, DIMENSIONS_AT, 4u));
+}
 
+TEST_F(LutFileTest, RejectsAxisSizesWhoseProductOverflows)
+{
+    // 2^31 * 2^31 * 4 is 2^64, which wraps round to no samples at all.
+    std::string table = validTable(3);
+    patch(table, AXIS_SIZES_AT, 0x80000000u);
+    patch(table, AXIS_SIZES_AT + 4, 0x80000000u);
+    EXPECT_FALSE(loadsWith(table, AXIS_SIZES_AT + 8, 4u));
+}
+
+TEST_F(LutFileTest, RejectsATableOverTheSampleCap)
+{
+    // One sample over the loader's cap of 64 Mi. The file really is that
+    // long, so running out of data cannot be what refuses it. Growing it
+    // writes nothing: the added part is a hole that reads as zeros.
+    const uint32_t samples = 64u * 1024u * 1024u + 1u;
+    std::string table = validTable(1);
+    patch(table, AXIS_SIZES_AT, samples);
+    writeTable(table);
+    std::filesystem::resize_file(
+        tmpPath, HEADER_BYTES + AXIS_BYTES + std::uintmax_t{samples} * sizeof(float));
     LutLoader loader;
     EXPECT_FALSE(loader.loadFromFile(tmpPath));
 }

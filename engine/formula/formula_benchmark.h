@@ -68,6 +68,7 @@ public:
     /// @param sweepMin Minimum value for sweep variable.
     /// @param sweepMax Maximum value for sweep variable.
     /// @param sweepSamples Number of samples across the sweep range.
+    /// @param timedIterations Number of timed iterations for each tier.
     /// @return Comparison with speedup ratio and error metrics.
     BenchmarkComparison compare(
         const FormulaDefinition& formula,
@@ -75,11 +76,13 @@ public:
         const std::string& sweepVariable,
         float sweepMin,
         float sweepMax,
-        int sweepSamples = 100) const;
+        int sweepSamples = 100,
+        int timedIterations = 10000) const;
 
     /// @brief Benchmark all formulas from PhysicsTemplates::createAll().
+    /// @param timedIterations Number of timed iterations for each tier.
     /// @return Comparisons for templates that have APPROXIMATE tiers.
-    std::vector<BenchmarkComparison> benchmarkAll() const;
+    std::vector<BenchmarkComparison> benchmarkAll(int timedIterations = 10000) const;
 };
 
 } // namespace Vestige

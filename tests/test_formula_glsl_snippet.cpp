@@ -14,6 +14,7 @@
 #include "formula/expression.h"
 #include "formula/expression_eval.h"
 #include "formula/formula.h"
+#include "formula/physics_templates.h"
 #include "formula/safe_math.h"
 #include "shader_parity_helpers.h"
 
@@ -24,7 +25,9 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace Vestige::FormulaGlslSnippet::Test
 {
@@ -147,6 +150,51 @@ TEST_F(FormulaGlslSnippetTest, ModMatchesTheEvaluator_1117)
             EXPECT_NEAR(actual, expected, 2e-4f) << a << " mod " << b;
         }
     }
+}
+
+/// Draws the formula's exported function at each point and compares the pixel
+/// with the evaluator's answer.
+void expectShaderMatchesEvaluator(const FormulaDefinition& formula,
+                                  const std::vector<ExpressionEvaluator::VariableMap>& points)
+{
+    std::string source = "#version 450 core\n"
+        + CodegenGlsl::generateSnippet(formula, formula.coefficients) + "out vec4 outColor;\n";
+    std::string arguments;
+    for (const auto& input : formula.inputs)
+    {
+        source += "uniform float u_" + input.name + ";\n";
+        arguments += (arguments.empty() ? "u_" : ", u_") + input.name;
+    }
+    source += "void main() { outColor = vec4(" + CodegenGlsl::toGlslFunctionName(formula.name)
+        + "(" + arguments + ")); }\n";
+    ::Vestige::Test::ShaderProgram program(source);
+    ASSERT_TRUE(program.valid()) << source;
+
+    const std::unordered_map<std::string, float> coefficients(
+        formula.coefficients.begin(), formula.coefficients.end());
+    const ExpressionEvaluator evaluator;
+    for (const auto& point : points)
+    {
+        ::Vestige::Test::UniformTable uniforms;
+        for (const auto& [name, value] : point)
+        {
+            uniforms["u_" + name] = value;
+        }
+        const float expected = evaluator.evaluate(*formula.getExpression(), point, coefficients);
+        EXPECT_NEAR(program.run(uniforms).x, expected, 1e-4f * (1.0f + std::fabs(expected)))
+            << formula.name;
+    }
+}
+
+TEST_F(FormulaGlslSnippetTest, BuiltInFormulasMatchTheEvaluator)
+{
+    expectShaderMatchesEvaluator(PhysicsTemplates::createAerodynamicDrag(),
+        {{{"vDotN", 5.0f}, {"surfaceArea", 2.0f}, {"airDensity", 1.225f}},
+         {{"vDotN", -3.0f}, {"surfaceArea", 0.5f}, {"airDensity", 1.0f}}});
+    expectShaderMatchesEvaluator(PhysicsTemplates::createFresnelSchlick(),
+        {{{"cosTheta", 0.0f}}, {{"cosTheta", 0.5f}}, {{"cosTheta", 1.0f}}});
+    expectShaderMatchesEvaluator(PhysicsTemplates::createBeerLambert(),
+        {{{"I0", 1.0f}, {"depth", 0.0f}}, {{"I0", 2.0f}, {"depth", 2.0f}}});
 }
 
 TEST_F(FormulaGlslSnippetTest, NegatedNegativeConstantCompiles_1118)

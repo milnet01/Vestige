@@ -639,7 +639,10 @@ TEST(FormulaDefinition, CloneIsIndependent)
 
     // Modify original
     def.name = "modified";
+    def.expressions.at(QualityTier::FULL)->value = 7.0f;
     EXPECT_EQ(copy.name, "original");
+    ASSERT_NE(copy.getExpression(), nullptr);
+    EXPECT_FLOAT_EQ(copy.getExpression()->value, 42.0f);
 }
 
 // ===========================================================================
@@ -1066,7 +1069,11 @@ TEST(PhysicsTemplates, CategoriesAreCorrect)
     // Plus 4 path-tracer categories (3D_E-0006..0010): sampling, denoise,
     //              pathtrace, color.
     // Plus 1 audio category (AX4 S1, 3D_E-0022): audio.
-    EXPECT_EQ(cats.size(), 15u);
+    const std::vector<std::string> expected = {
+        "animation", "audio", "camera", "color", "denoise", "lighting", "material",
+        "pathtrace", "physics", "post_processing", "rendering", "sampling", "terrain",
+        "water", "wind"};
+    EXPECT_EQ(cats, expected);
 }
 
 TEST(PhysicsTemplates, AerodynamicDragEvaluates)
@@ -1196,6 +1203,12 @@ TEST(PhysicsTemplates, GerstnerWaveEvaluates)
     ExpressionEvaluator::VariableMap vars = {{"x", 0.0f}, {"t", 0.0f}};
     float y0 = eval.evaluate(*def.getExpression(), vars, coeffs);
     EXPECT_NEAR(y0, 0.0f, 1e-5f);
+
+    // Away from zero every coefficient counts: 0.5 * sin(2*1 - 3*0.5 + 0.25)
+    vars = {{"x", 1.0f}, {"t", 0.5f}};
+    coeffs = {{"amplitude", 0.5f}, {"k", 2.0f}, {"omega", 3.0f}, {"phase", 0.25f}};
+    const float y1 = eval.evaluate(*def.getExpression(), vars, coeffs);
+    EXPECT_NEAR(y1, 0.5f * std::sin(0.75f), 1e-5f);
 }
 
 TEST(PhysicsTemplates, TemplateJsonRoundTrip)
@@ -1423,14 +1436,13 @@ TEST(PhysicsTemplates, PolynomialDistanceFalloffApproximate)
     EXPECT_NEAR(full0, 1.0f, 0.01f);
     EXPECT_NEAR(approx0, 1.0f, 0.01f);
 
-    // At distance=5: both should be < 1 and approximately similar
+    // At distance=5: FULL = 1/(1 + 0.09*5 + 0.032*25) = 1/2.25,
+    // APPROX = 1/(1 + 0.032*25) = 1/1.8
     vars["distance"] = 5.0f;
     float full5 = eval.evaluate(*def.getExpression(QualityTier::FULL), vars, coeffs);
     float approx5 = eval.evaluate(*def.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
-    EXPECT_GT(full5, 0.0f);
-    EXPECT_GT(approx5, 0.0f);
-    EXPECT_LT(full5, 1.0f);
-    EXPECT_LT(approx5, 1.0f);
+    EXPECT_NEAR(full5, 1.0f / 2.25f, 1e-5f);
+    EXPECT_NEAR(approx5, 1.0f / 1.8f, 1e-5f);
 }
 
 TEST(PhysicsTemplates, ExponentialFogApproximate)

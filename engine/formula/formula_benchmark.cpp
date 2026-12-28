@@ -91,14 +91,18 @@ BenchmarkComparison FormulaBenchmark::compare(
     const std::string& sweepVariable,
     float sweepMin,
     float sweepMax,
-    int sweepSamples) const
+    int sweepSamples,
+    int timedIterations) const
 {
     BenchmarkComparison comp;
     comp.formulaName = formula.name;
 
     // Benchmark both tiers using base inputs
-    comp.fullResult = benchmark(formula, baseInputs, QualityTier::FULL);
-    comp.approxResult = benchmark(formula, baseInputs, QualityTier::APPROXIMATE);
+    constexpr int WARMUP_ITERATIONS = 100;
+    comp.fullResult = benchmark(formula, baseInputs, QualityTier::FULL,
+                                WARMUP_ITERATIONS, timedIterations);
+    comp.approxResult = benchmark(formula, baseInputs, QualityTier::APPROXIMATE,
+                                  WARMUP_ITERATIONS, timedIterations);
 
     // Speedup ratio
     if (comp.approxResult.avgNanoseconds > 0.0)
@@ -162,7 +166,7 @@ BenchmarkComparison FormulaBenchmark::compare(
 // FormulaBenchmark::benchmarkAll
 // ---------------------------------------------------------------------------
 
-std::vector<BenchmarkComparison> FormulaBenchmark::benchmarkAll() const
+std::vector<BenchmarkComparison> FormulaBenchmark::benchmarkAll(int timedIterations) const
 {
     auto templates = PhysicsTemplates::createAll();
     std::vector<BenchmarkComparison> results;
@@ -200,7 +204,8 @@ std::vector<BenchmarkComparison> FormulaBenchmark::benchmarkAll() const
         }
 
         results.push_back(compare(formula, inputs, sweepInput.name,
-                                  sweepMin, sweepMax));
+                                  sweepMin, sweepMax,
+                                  /*sweepSamples=*/100, timedIterations));
     }
 
     return results;

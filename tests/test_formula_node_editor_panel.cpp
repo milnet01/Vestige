@@ -142,9 +142,8 @@ TEST(FormulaNodeEditorSampler, EaseInSineProducesMonotonicCurve)
 
 TEST(FormulaNodeEditorSampler, AutoPicksFirstVariableWhenNoneRequested)
 {
-    // aerodynamic_drag has three inputs; first-occurrence order in the
-    // expression tree should pick Cd (coefficient used as leftmost
-    // variable in the multiplicative chain in physics_templates.cpp).
+    // aerodynamic_drag is 0.5 * Cd * airDensity * surfaceArea * vDotN, so
+    // Cd is the first variable in the tree.
     NodeGraph g = graphForTemplate("aerodynamic_drag");
     ASSERT_GT(g.nodeCount(), 0u);
 
@@ -152,7 +151,7 @@ TEST(FormulaNodeEditorSampler, AutoPicksFirstVariableWhenNoneRequested)
     auto sample = sampleFormulaCurve(g, "", 0.0f, 2.0f, 8, binds);
 
     ASSERT_TRUE(sample.error.empty()) << sample.error;
-    EXPECT_FALSE(sample.sweepVariable.empty());
+    EXPECT_EQ(sample.sweepVariable, "Cd");
 }
 
 TEST(FormulaNodeEditorSampler, HonoursExplicitSweepVariable)
@@ -172,6 +171,7 @@ TEST(FormulaNodeEditorSampler, HonoursExplicitSweepVariable)
     ASSERT_EQ(sample.ys.size(), 8u);
     const float slope = (sample.ys.back() - sample.ys.front()) /
                         (sample.xs.back() - sample.xs.front());
+    EXPECT_GT(slope, 0.0f) << "a constant is linear too";
     for (std::size_t i = 0; i < sample.ys.size(); ++i)
     {
         const float expected = sample.ys.front() +
@@ -219,14 +219,16 @@ TEST(FormulaNodeEditorSampler, UnboundVariableFallsBackToZero)
     // Skip the `bindings` map entirely — variables the evaluator needs
     // but aren't provided must default to 0 instead of throwing. Without
     // this guarantee the panel would flash errors on every template that
-    // has coefficients the user hasn't populated yet.
-    NodeGraph g = graphForTemplate("ease_in_sine");
+    // has coefficients the user hasn't populated yet. aerodynamic_drag has
+    // three more variables besides the swept one, all factors of a product.
+    NodeGraph g = graphForTemplate("aerodynamic_drag");
     ASSERT_GT(g.nodeCount(), 0u);
 
-    auto sample = sampleFormulaCurve(g, "", 0.0f, 1.0f, 8, {});
+    auto sample = sampleFormulaCurve(g, "vDotN", 0.0f, 1.0f, 8, {});
 
     EXPECT_TRUE(sample.error.empty()) << sample.error;
-    EXPECT_EQ(sample.xs.size(), 8u);
+    ASSERT_EQ(sample.ys.size(), 8u);
+    EXPECT_FLOAT_EQ(sample.ys.back(), 0.0f);
 }
 
 // ---------------------------------------------------------------------------

@@ -396,7 +396,7 @@ Per CLAUDE.md Rule 7 — this subsystem has both CPU and GPU code paths.
 | `LutLoader::sample*` — runtime LUT lookup | **CPU (runtime)** today, GPU eligible | Currently sampled into `std::vector<float>`. Renderer is free to upload the same data to a `GL_TEXTURE_3D` and let hardware trilinear handle it; that's the §15 Open Q. The CPU path stays as the spec / parity reference. |
 | `SafeMath` guards | Both | C++ helpers run on CPU; the GLSL prelude (`Vestige::SafeMath::glslPrelude`) emits the same guards into the shader so evaluator / C++ codegen / GLSL codegen are bit-equivalent on degenerate input. |
 
-**Dual-implementation parity.** The three evaluation paths (tree-walking evaluator, generated C++, generated GLSL) must agree on degenerate inputs to keep the LM fitter's R² meaningful at runtime. The single source of truth is `engine/formula/safe_math.h` — the C++ helpers live in that namespace, the GLSL prelude is emitted verbatim by `CodegenGlsl::safeMathPrelude()`. The pin is `tests/test_formula_compiler.cpp` (codegen vs. evaluator round-trip) — bit-equivalence is enforced for the guarded operations. AUDIT.md §H12 / FIXPLAN E4 / AUDIT M11 record the regression that motivated this single-source design.
+**Dual-implementation parity.** The three evaluation paths (tree-walking evaluator, generated C++, generated GLSL) must agree on degenerate inputs to keep the LM fitter's R² meaningful at runtime. The single source of truth is `engine/formula/safe_math.h` — the C++ helpers live in that namespace, the GLSL prelude is emitted verbatim by `CodegenGlsl::safeMathPrelude()`. The pins are `tests/test_formula_compiler.cpp` (the emitted text) and `tests/test_formula_glsl_snippet.cpp` (the generated GLSL's results against the evaluator's) — bit-equivalence is enforced for the guarded operations. AUDIT.md §H12 / FIXPLAN E4 / AUDIT M11 record the regression that motivated this single-source design.
 
 ## 7. Threading model
 
@@ -474,7 +474,7 @@ Per CODING_STANDARDS §11 — no exceptions on the steady-state runtime path. To
 | Concern | Test file | Coverage |
 |---------|-----------|----------|
 | `FormulaLibrary` registration / lookup / category index / JSON round-trip | `tests/test_formula_library.cpp` | Public API contract |
-| Codegen (C++ + GLSL) — emission, identifier allowlist, coefficient inlining, evaluator parity | `tests/test_formula_compiler.cpp` | Round-trip + parity |
+| Codegen (C++ + GLSL) — emission, identifier allowlist, coefficient inlining, evaluator parity | `tests/test_formula_compiler.cpp`, `tests/test_formula_glsl_snippet.cpp` (runs the generated GLSL) | Round-trip + parity |
 | `CurveFitter` LM convergence on synthetic data (linear, polynomial, exponential, weighted) | `tests/test_curve_fitter.cpp` | Algorithm correctness + R²/RMSE |
 | `NodeGraph` ↔ `ExprNode` round-trip, cycle detection, validation, JSON | `tests/test_node_graph.cpp` | DAG invariants |
 | `FormulaPreset` apply, JSON round-trip, built-in presets registration | `tests/test_formula_tools.cpp` | Public API |

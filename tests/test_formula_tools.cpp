@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include <cmath>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -172,12 +173,14 @@ TEST(FormulaBenchmark, BenchmarkReturnsPositiveTimes)
     };
 
     FormulaBenchmark bench;
-    auto result = bench.benchmark(drag, inputs, QualityTier::FULL, 10, 100);
+    auto result = bench.benchmark(drag, inputs, QualityTier::FULL, 10, 10000);
 
+    // One evaluation can take less than a tick of a coarse clock, so the
+    // minimum may be 0; the average of this many cannot.
     EXPECT_GT(result.avgNanoseconds, 0.0);
-    EXPECT_GT(result.minNanoseconds, 0.0);
-    EXPECT_GT(result.maxNanoseconds, 0.0);
-    EXPECT_GE(result.maxNanoseconds, result.minNanoseconds);
+    EXPECT_GE(result.minNanoseconds, 0.0);
+    EXPECT_GE(result.avgNanoseconds, result.minNanoseconds);
+    EXPECT_GE(result.maxNanoseconds, result.avgNanoseconds);
 }
 
 TEST(FormulaBenchmark, IterationCountMatchesRequested)
@@ -230,19 +233,30 @@ TEST(FormulaBenchmark, CompareMaxErrorNonNegative)
 
 TEST(FormulaBenchmark, BenchmarkAllReturnsResultsForApproxTiers)
 {
+    const int iterations = 100;
     FormulaBenchmark bench;
-    auto results = bench.benchmarkAll();
+    const auto results = bench.benchmarkAll(iterations);
 
-    // There are multiple formulas with APPROXIMATE tiers
-    EXPECT_GT(results.size(), 0u);
+    std::vector<std::string> expected;
+    for (const auto& formula : PhysicsTemplates::createAll())
+    {
+        if (formula.hasTier(QualityTier::APPROXIMATE) && !formula.inputs.empty())
+        {
+            expected.push_back(formula.name);
+        }
+    }
+    ASSERT_FALSE(expected.empty());
 
+    std::vector<std::string> compared;
     for (const auto& comp : results)
     {
-        EXPECT_FALSE(comp.formulaName.empty());
-        EXPECT_GT(comp.speedupRatio, 0.0);
-        EXPECT_GE(comp.maxError, 0.0f);
-        EXPECT_GE(comp.avgError, 0.0f);
+        compared.push_back(comp.formulaName);
+        EXPECT_EQ(comp.fullResult.iterations, iterations);
+        EXPECT_EQ(comp.approxResult.iterations, iterations);
+        EXPECT_GE(comp.maxError, 0.0f) << comp.formulaName;
+        EXPECT_GE(comp.avgError, 0.0f) << comp.formulaName;
     }
+    EXPECT_EQ(compared, expected);
 }
 
 TEST(FormulaBenchmark, BenchmarkSampleOutputIsReasonable)
@@ -324,38 +338,12 @@ TEST(FormulaDocGenerator, AllTemplateNamesAppearInFullDoc)
     FormulaDocGenerator gen;
     std::string md = gen.generateMarkdown(formulas);
 
-    // All 21 template names should appear
-    std::vector<std::string> expectedNames = {
-        "aerodynamic_drag",
-        "stokes_drag",
-        "wind_deformation",
-        "fresnel_schlick",
-        "beer_lambert",
-        "gerstner_wave",
-        "buoyancy",
-        "caustic_depth_fade",
-        "water_absorption",
-        "polynomial_distance_falloff",
-        "exponential_fog",
-        "hooke_spring",
-        "coulomb_friction",
-        "terminal_velocity",
-        "wet_darkening",
-        "ggx_distribution",
-        "schlick_geometry",
-        "aces_tonemap",
-        "spot_cone_falloff",
-        "ease_in_sine",
-        "fast_neg_exp"
-    };
-
-    for (const auto& name : expectedNames)
+    ASSERT_FALSE(formulas.empty());
+    for (const auto& formula : formulas)
     {
-        EXPECT_NE(md.find(name), std::string::npos)
-            << "Expected template '" << name << "' not found in generated markdown";
+        EXPECT_NE(md.find("### " + formula.name + "\n"), std::string::npos)
+            << "'" << formula.name << "' has no section in the generated markdown";
     }
-
-    EXPECT_GE(expectedNames.size(), 21u);
 }
 
 TEST(FormulaDocGenerator, SingleFormulaDocHasOutputSection)
@@ -374,11 +362,9 @@ TEST(FormulaDocGenerator, SummaryTableShowsApproxAvailability)
     FormulaDocGenerator gen;
     std::string table = gen.generateSummaryTable(formulas);
 
-    // fresnel_schlick has APPROXIMATE — its row should contain "Y" for APPROX column
-    // aerodynamic_drag does NOT have APPROXIMATE — its row should contain "-"
-    // We verify both names appear in the table
-    EXPECT_NE(table.find("fresnel_schlick"), std::string::npos);
-    EXPECT_NE(table.find("aerodynamic_drag"), std::string::npos);
+    // Columns: Name, Category, FULL, APPROX, LUT, Description.
+    EXPECT_NE(table.find("| fresnel_schlick | water | Y | Y | - |"), std::string::npos) << table;
+    EXPECT_NE(table.find("| aerodynamic_drag | wind | Y | - | - |"), std::string::npos) << table;
 }
 
 TEST(FormulaDocGenerator, StatisticsMatchFormulaCount)
