@@ -20,6 +20,8 @@
 #include "audio/audio_source_component.h"
 #include "audio/reverb_zone_component.h"
 #include "audio/ambient_zone_component.h"
+#include "physics/breakable_component.h"
+#include "physics/rigid_body.h"
 #include "scene/entity.h"
 #include "scene/mesh_renderer.h"
 #include "scene/light_component.h"
@@ -847,7 +849,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<MeshRenderer>();
                 return c ? serializeMeshRenderer(*c, r) : json();
             },
-            deserializeMeshRenderer
+            deserializeMeshRenderer,
+            {},
+            ComponentTypeId::get<MeshRenderer>()
         });
 
         reg.registerEntry({
@@ -856,7 +860,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<DirectionalLightComponent>();
                 return c ? serializeDirectionalLight(*c) : json();
             },
-            deserializeDirectionalLight
+            deserializeDirectionalLight,
+            {},
+            ComponentTypeId::get<DirectionalLightComponent>()
         });
 
         reg.registerEntry({
@@ -865,7 +871,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<PointLightComponent>();
                 return c ? serializePointLight(*c) : json();
             },
-            deserializePointLight
+            deserializePointLight,
+            {},
+            ComponentTypeId::get<PointLightComponent>()
         });
 
         reg.registerEntry({
@@ -874,7 +882,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<SpotLightComponent>();
                 return c ? serializeSpotLight(*c) : json();
             },
-            deserializeSpotLight
+            deserializeSpotLight,
+            {},
+            ComponentTypeId::get<SpotLightComponent>()
         });
 
         reg.registerEntry({
@@ -883,7 +893,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<EmissiveLightComponent>();
                 return c ? serializeEmissiveLight(*c) : json();
             },
-            deserializeEmissiveLight
+            deserializeEmissiveLight,
+            {},
+            ComponentTypeId::get<EmissiveLightComponent>()
         });
 
         reg.registerEntry({
@@ -892,7 +904,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<ParticleEmitterComponent>();
                 return c ? serializeParticleEmitter(*c) : json();
             },
-            deserializeParticleEmitter
+            deserializeParticleEmitter,
+            {},
+            ComponentTypeId::get<ParticleEmitterComponent>()
         });
 
         reg.registerEntry({
@@ -901,7 +915,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<WaterSurfaceComponent>();
                 return c ? serializeWaterSurface(*c) : json();
             },
-            deserializeWaterSurface
+            deserializeWaterSurface,
+            {},
+            ComponentTypeId::get<WaterSurfaceComponent>()
         });
 
         reg.registerEntry({
@@ -910,7 +926,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<AudioSourceComponent>();
                 return c ? serializeAudioSource(*c) : json();
             },
-            deserializeAudioSource
+            deserializeAudioSource,
+            {},
+            ComponentTypeId::get<AudioSourceComponent>()
         });
 
         reg.registerEntry({
@@ -919,7 +937,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<ReverbZoneComponent>();
                 return c ? serializeReverbZone(*c) : json();
             },
-            deserializeReverbZone
+            deserializeReverbZone,
+            {},
+            ComponentTypeId::get<ReverbZoneComponent>()
         });
 
         reg.registerEntry({
@@ -928,7 +948,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<AmbientZoneComponent>();
                 return c ? serializeAmbientZone(*c) : json();
             },
-            deserializeAmbientZone
+            deserializeAmbientZone,
+            {},
+            ComponentTypeId::get<AmbientZoneComponent>()
         });
 
         reg.registerEntry({
@@ -937,7 +959,9 @@ void ensureBuiltinsRegistered()
                 auto* c = e.getComponent<AcousticProbeComponent>();
                 return c ? serializeAcousticProbe(*c) : json();
             },
-            deserializeAcousticProbe
+            deserializeAcousticProbe,
+            {},
+            ComponentTypeId::get<AcousticProbeComponent>()
         });
 
         registerPhysicsAnimationSerializers(reg);
@@ -949,6 +973,23 @@ void ensureBuiltinsRegistered()
 // ---------------------------------------------------------------------------
 // Main serialize
 // ---------------------------------------------------------------------------
+
+/// @brief True when the author switched @a entry's component of @a entity off.
+static bool isSwitchedOff(const Entity& entity, const ComponentSerializerRegistry::Entry& entry)
+{
+    const Component* component =
+        entry.componentType ? entity.findComponent(*entry.componentType) : nullptr;
+    if (!component || component->isEnabled())
+    {
+        return false;
+    }
+    // Breaking in Play switches the whole object's mesh and body off until Play
+    // ends. A scene saved in between holds the object unbroken.
+    const auto* breakable = entity.getComponent<BreakableComponent>();
+    const bool isOffWhileBroken = entry.componentType == ComponentTypeId::get<MeshRenderer>()
+                                  || entry.componentType == ComponentTypeId::get<RigidBody>();
+    return !(breakable && breakable->isFractured() && isOffWhileBroken);
+}
 
 /// @param numbers What a file writes for each entity another one names. Null
 ///        for the Play copy, which keeps every entity's own id instead.
@@ -1003,6 +1044,10 @@ static json serializeEntityTree(const Entity& entity, const ResourceManager& res
         json compJson = entry.trySerialize(entity, resources);
         if (!compJson.is_null())
         {
+            if (isSwitchedOff(entity, entry))
+            {
+                compJson["enabled"] = false;  // absent means on, as in an older file
+            }
             components[entry.typeName] = std::move(compJson);
             ++registeredHits;
         }
@@ -1115,6 +1160,12 @@ static void deserializeComponent(const ComponentSerializerRegistry::Entry& entry
     try
     {
         entry.deserialize(j, entity, resources);
+        Component* component =
+            entry.componentType ? entity.findComponent(*entry.componentType) : nullptr;
+        if (component)
+        {
+            component->setEnabled(JsonField::readOr(j, "enabled", true));
+        }
     }
     catch (const json::exception& e)
     {

@@ -543,7 +543,8 @@ void add(ComponentSerializerRegistry& reg, const char* name, W write,
             return c ? write(*c) : json();
         },
         std::move(read),
-        std::move(addBlank)
+        std::move(addBlank),
+        ComponentTypeId::get<T>()
     });
 }
 
@@ -561,7 +562,9 @@ void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry)
             const auto* c = e.getComponent<BreakableComponent>();
             return c ? writeBreakable(*c, resources) : json();
         },
-        readBreakable
+        readBreakable,
+        {},
+        ComponentTypeId::get<BreakableComponent>()
     });
     add<RagdollComponent>(registry, "Ragdoll", writeRagdoll, readRagdoll);
     registry.registerEntry({
@@ -571,7 +574,9 @@ void registerPhysicsAnimationSerializers(ComponentSerializerRegistry& registry)
             const auto* c = e.getComponent<DismemberableComponent>();
             return c ? writeDismemberable(*c, resources) : json();
         },
-        readDismemberable
+        readDismemberable,
+        {},
+        ComponentTypeId::get<DismemberableComponent>()
     });
     add<IKComponent>(registry, "IK", writeIK, readIK);
     add<SkeletonAnimator>(registry, "SkeletonAnimator", writeAnimator, readAnimator);

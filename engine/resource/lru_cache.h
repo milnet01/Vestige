@@ -30,6 +30,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace Vestige
 {
@@ -57,27 +58,30 @@ inline void touchCache(Cache<T>& /*cache*/, std::list<std::string>& order,
 }
 
 /// @brief Puts a freshly-loaded entry at MRU-front of @a order, replacing any
-///        value @a key already has, then evicts from the LRU tail until `cache.size() <= limit`,
-///        skipping entries with `use_count > 1`. The cache size can
-///        exceed @a limit when every entry is in use; that's a deliberate
-///        soft-cap to preserve the shared-instance invariant.
+///        value @a key already has. The caller enforces the limit after it.
 template <typename T>
-inline void insertAndEnforceCache(Cache<T>& cache, std::list<std::string>& order,
-                                  const std::string& key,
-                                  std::shared_ptr<T> value, size_t limit)
+inline void insertIntoCache(Cache<T>& cache, std::list<std::string>& order,
+                            const std::string& key, std::shared_ptr<T> value)
 {
     const auto existing = cache.find(key);
     if (existing != cache.end())
     {
         existing->second.value = std::move(value);
         touchCache(cache, order, existing);
+        return;
     }
-    else
-    {
-        order.push_front(key);
-        cache[key] = { std::move(value), order.begin() };
-    }
+    order.push_front(key);
+    cache[key] = { std::move(value), order.begin() };
+}
 
+/// @brief Evicts from the LRU tail until `cache.size() <= limit`, skipping
+///        entries @a inUse is true for. The cache size can exceed @a limit
+///        when every entry is in use; that's a deliberate soft-cap to preserve
+///        the shared-instance invariant.
+template <typename T, typename InUse>
+inline void enforceCacheLimit(Cache<T>& cache, std::list<std::string>& order,
+                              size_t limit, const InUse& inUse)
+{
     while (cache.size() > limit)
     {
         auto walk = order.end();
@@ -86,7 +90,7 @@ inline void insertAndEnforceCache(Cache<T>& cache, std::list<std::string>& order
         {
             --walk;
             auto mapIt = cache.find(*walk);
-            if (mapIt != cache.end() && mapIt->second.value.use_count() == 1)
+            if (mapIt != cache.end() && !inUse(mapIt->second.value))
             {
                 cache.erase(mapIt);
                 order.erase(walk);
@@ -98,30 +102,23 @@ inline void insertAndEnforceCache(Cache<T>& cache, std::list<std::string>& order
     }
 }
 
-/// @brief Re-enforces @a limit on a cache that may already be over-cap
-///        (e.g. after a setter call tightens the budget).
+/// @brief As above; an entry is in use while anything else holds it.
 template <typename T>
 inline void enforceCacheLimit(Cache<T>& cache, std::list<std::string>& order,
                               size_t limit)
 {
-    while (cache.size() > limit)
-    {
-        auto walk = order.end();
-        bool evicted = false;
-        while (walk != order.begin())
-        {
-            --walk;
-            auto mapIt = cache.find(*walk);
-            if (mapIt != cache.end() && mapIt->second.value.use_count() == 1)
-            {
-                cache.erase(mapIt);
-                order.erase(walk);
-                evicted = true;
-                break;
-            }
-        }
-        if (!evicted) break;
-    }
+    enforceCacheLimit(cache, order, limit,
+                      [](const std::shared_ptr<T>& value) { return value.use_count() > 1; });
+}
+
+/// @brief insertIntoCache(), then enforceCacheLimit().
+template <typename T>
+inline void insertAndEnforceCache(Cache<T>& cache, std::list<std::string>& order,
+                                  const std::string& key,
+                                  std::shared_ptr<T> value, size_t limit)
+{
+    insertIntoCache(cache, order, key, std::move(value));
+    enforceCacheLimit(cache, order, limit);
 }
 
 }  // namespace Vestige

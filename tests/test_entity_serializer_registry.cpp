@@ -43,6 +43,7 @@
 #include "scene/particle_emitter.h"
 #include "scene/scene.h"
 #include "scene/water_surface.h"
+#include "utils/component_serializer_registry.h"
 #include "utils/entity_serializer.h"
 
 #include <nlohmann/json.hpp>
@@ -969,4 +970,43 @@ TEST(EntitySerializerTransform, UnusableMatrixIsIgnoredWithAWarning)
         EXPECT_EQ(loaded->transform.position, glm::vec3(1.0f, 2.0f, 3.0f));
         EXPECT_FALSE(firstWarningContaining("BadMatrix").empty()) << bad.dump();
     }
+}
+
+// 3D_E-1432: a component that is switched off is still off after a save and a
+// load, whatever its type. An older file has no such key: everything is on.
+TEST(EntitySerializerRegistry, ASwitchedOffComponentStaysOff_1432)
+{
+    EntitySerializer::ensureBuiltinsRegistered();
+    ResourceManager resources;
+    int checked = 0;
+    for (const auto& entry : ComponentSerializerRegistry::instance().entries())
+    {
+        if (entry.typeName.rfind("Test", 0) == 0)
+        {
+            continue;  // another test's
+        }
+        ASSERT_TRUE(entry.componentType.has_value()) << entry.typeName;
+        Scene scene("Switches");
+        Entity* made = scene.createEntity("Made");
+        entry.deserialize(json::object(), *made, resources);
+        Component* component = made->findComponent(*entry.componentType);
+        if (!component)
+        {
+            EXPECT_EQ(entry.typeName, "MeshRenderer") << "only this one needs more than defaults";
+            continue;
+        }
+        const json on = EntitySerializer::serializeEntity(*made, resources);
+        EXPECT_FALSE(on["components"][entry.typeName].contains("enabled")) << entry.typeName;
+        component->setEnabled(false);
+        const json off = EntitySerializer::serializeEntity(*made, resources);
+
+        const Entity* backOff = EntitySerializer::deserializeEntity(off, scene, resources);
+        const Entity* backOn = EntitySerializer::deserializeEntity(on, scene, resources);
+
+        ASSERT_NE(backOff->findComponent(*entry.componentType), nullptr) << entry.typeName;
+        EXPECT_FALSE(backOff->findComponent(*entry.componentType)->isEnabled()) << entry.typeName;
+        EXPECT_TRUE(backOn->findComponent(*entry.componentType)->isEnabled()) << entry.typeName;
+        ++checked;
+    }
+    EXPECT_GT(checked, 20);
 }

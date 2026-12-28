@@ -339,13 +339,35 @@ TEST_F(ResourceManagerPlaneMeshTest, MeshKeysFollowASmallerModelLimit)
     auto model = rm.loadModel((dir.path() / "tri.gltf").string());
     ASSERT_NE(model, nullptr);
     ASSERT_EQ(model->m_primitives.size(), 1u);
-    const auto part = model->m_primitives[0].mesh;
+    const auto part = addressOf(model->m_primitives[0].mesh);
     model.reset();
     ASSERT_NE(rm.findMeshKey(part), "");
 
     rm.setModelCacheLimit(0);
 
     EXPECT_EQ(rm.findMeshKey(part), "");
+}
+
+// 3D_E-1432: a scene holds a model's mesh, not the model. Dropping the model
+// left the mesh without a key, and the next save lost it.
+TEST_F(ResourceManagerPlaneMeshTest, AModelWhoseMeshIsInUseKeepsItsKey_1432)
+{
+    const Testing::ScopedTempDir dir("lru_model_in_use");
+    writeTriangleModel(dir.path() / "used.gltf");
+    writeTriangleModel(dir.path() / "next.gltf");
+    ResourceManager rm;
+    rm.setModelCacheLimit(1);
+    auto part = rm.loadModel((dir.path() / "used.gltf").string())->m_primitives[0].mesh;
+
+    const auto next = rm.loadModel((dir.path() / "next.gltf").string());
+
+    ASSERT_NE(next, nullptr);
+    EXPECT_NE(rm.findMeshKey(part).find("used.gltf"), std::string::npos);
+
+    const auto address = addressOf(part);
+    part.reset();
+    rm.setModelCacheLimit(1);
+    EXPECT_EQ(rm.findMeshKey(address), "") << "unused, it makes room as before";
 }
 
 }  // namespace Vestige::ResourceManagerLru::Test

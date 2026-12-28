@@ -654,7 +654,9 @@ void addWithResources(ComponentSerializerRegistry& registry, const char* name,
             const T* c = e.getComponent<T>();
             return c ? write(*c) : json();
         },
-        std::move(read)
+        std::move(read),
+        {},
+        ComponentTypeId::get<T>()
     });
 }
 

@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <stdexcept>
+#include <unordered_set>
 
 namespace Vestige
 {
@@ -71,8 +72,71 @@ void ResourceManager::cacheMesh(const std::string& key, const std::shared_ptr<Me
 
 void ResourceManager::cacheModel(const std::string& key, const std::shared_ptr<Model>& model)
 {
-    insertAndEnforceCache(m_models, m_modelOrder, key, model, m_modelLimit);
+    insertIntoCache(m_models, m_modelOrder, key, model);
+    enforceModelLimit();
     m_savedKeys.reset();
+}
+
+void ResourceManager::enforceModelLimit()
+{
+    if (m_models.size() <= m_modelLimit)
+    {
+        return;
+    }
+    // An image with a file of its own is saved by that file's name and needs
+    // no model.
+    std::unordered_set<const Texture*> ownFile;
+    for (const auto& [key, cached] : m_textures)
+    {
+        ownFile.insert(cached.value.get());
+    }
+
+    const auto hasPartInUse = [this, &ownFile](const Model& model)
+    {
+        // How often the model itself holds each part.
+        std::unordered_map<const void*, long> own;
+        for (const auto& primitive : model.m_primitives)
+        {
+            ++own[primitive.mesh.get()];
+        }
+        for (const auto& texture : model.m_textures)
+        {
+            ++own[texture.get()];
+        }
+        for (const auto& material : model.m_materials)
+        {
+            if (!material)
+            {
+                continue;
+            }
+            if (material.use_count() > 1)
+            {
+                return true;
+            }
+            for (const Texture* texture :
+                 {material->getDiffuseTexture().get(), material->getNormalMap().get(),
+                  material->getHeightMap().get(), material->getMetallicRoughnessTexture().get(),
+                  material->getEmissiveTexture().get(), material->getAoTexture().get()})
+            {
+                ++own[texture];
+            }
+        }
+        const auto isHeldOutside = [&own](const auto& part)
+        {
+            return part && part.use_count() > own[part.get()];
+        };
+        return std::any_of(model.m_primitives.begin(), model.m_primitives.end(),
+                           [&](const auto& primitive) { return isHeldOutside(primitive.mesh); })
+            || std::any_of(model.m_textures.begin(), model.m_textures.end(),
+                           [&](const auto& texture)
+                           {
+                               return ownFile.count(texture.get()) == 0
+                                   && !isDefaultTexture(texture) && isHeldOutside(texture);
+                           });
+    };
+    enforceCacheLimit(m_models, m_modelOrder, m_modelLimit,
+                      [&hasPartInUse](const std::shared_ptr<Model>& model)
+                      { return model.use_count() > 1 || hasPartInUse(*model); });
 }
 
 std::shared_ptr<Texture> ResourceManager::loadTexture(const std::string& filePath, bool linear)
@@ -650,7 +714,7 @@ void ResourceManager::setMeshCacheLimit(size_t maxEntries)
 void ResourceManager::setModelCacheLimit(size_t maxEntries)
 {
     m_modelLimit = maxEntries;
-    enforceCacheLimit(m_models, m_modelOrder, m_modelLimit);
+    enforceModelLimit();
     m_savedKeys.reset();
 }
 

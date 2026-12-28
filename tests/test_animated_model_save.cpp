@@ -223,6 +223,20 @@ TEST_F(AnimatedModelSaveTest, SaveAndLoadKeepsTheClipPlayingAndTheImage)
     EXPECT_EQ(pixelsOf(*imageAgain), imageBefore);
 }
 
+// 3D_E-1432: an image out of a .glb may be all a scene uses of it. The model
+// stays, over its cache's limit, for as long as the image needs its name.
+TEST_F(AnimatedModelSaveTest, AnImageInUseKeepsItsModel_1432)
+{
+    auto image = m_resources->loadModel(kMan)->m_textures.at(0);
+    m_resources->setModelCacheLimit(0);
+    EXPECT_EQ(m_resources->findTexturePath(image), std::string(kMan) + "#0");
+
+    const std::shared_ptr<Texture> address(std::shared_ptr<void>(), image.get());
+    image.reset();
+    m_resources->setModelCacheLimit(0);
+    EXPECT_EQ(m_resources->findTexturePath(address), "") << "unused, it makes room";
+}
+
 // Opening a scene and saving it untouched writes the same entities.
 TEST_F(AnimatedModelSaveTest, SavingALoadedSceneWritesTheSameEntities)
 {

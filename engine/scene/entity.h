@@ -183,6 +183,14 @@ public:
         return ids;
     }
 
+    /// @brief The component of type @a typeId, as in getComponentTypeIds();
+    ///        nullptr when there is none.
+    Component* findComponent(uint32_t typeId) const
+    {
+        const auto it = m_components.find(typeId);
+        return it != m_components.end() ? it->second.get() : nullptr;
+    }
+
     // --- Hierarchy ---
 
     /// @brief Adds a child entity at the end. This entity takes ownership.

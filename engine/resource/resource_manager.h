@@ -186,7 +186,8 @@ public:
     // skipping entries with `use_count() > 1` (still held by callers) so
     // the shared-instance invariant — "for a given path, at most one
     // Texture/Mesh/Model lives in the engine" — is preserved across an
-    // eviction-and-reload cycle.
+    // eviction-and-reload cycle. A model also counts as held while anything
+    // outside it holds one of its meshes, materials or images.
     //
     // Defaults are generous (large enough that typical scenes never
     // evict). Level-streaming projects should call the setters explicitly
@@ -260,6 +261,11 @@ private:
     void cacheTexture(const std::string& key, const std::shared_ptr<Texture>& texture);
     void cacheMesh(const std::string& key, const std::shared_ptr<Mesh>& mesh);
     void cacheModel(const std::string& key, const std::shared_ptr<Model>& model);
+
+    /// @brief Drops models over m_modelLimit, the least recently used first,
+    ///        except one a scene still uses a part of: the part's saved key
+    ///        names its model, so without it a save would lose the part.
+    void enforceModelLimit();
 
     // LRU helpers live in `resource/lru_cache.h` so they can be unit-
     // tested against a non-GL value type.

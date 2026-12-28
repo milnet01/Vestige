@@ -10,7 +10,9 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -61,6 +63,11 @@ public:
         ///        as something else, for old files; empty, the editor
         ///        deserialises an empty object.
         AddBlankFn addBlank = {};
+
+        /// @brief ComponentTypeId of the component, by which EntitySerializer
+        ///        finds it to keep whether it is switched on. Without it, a
+        ///        switched-off one is saved as on.
+        std::optional<uint32_t> componentType = {};
     };
 
     /// @brief Returns the process-wide registry.
