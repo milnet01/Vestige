@@ -67,9 +67,10 @@ static constexpr size_t kMaxLineBytes = 1024u * 1024u;  // 1 MiB
 
 enum class LineStatus { Ok, Eof, TooLong };
 
-static LineStatus readBoundedLine(std::istream& in, std::string& line, size_t maxBytes)
+/// @brief Adds the next line of @a in to the end of @a line, which may grow to
+///        @a maxBytes.
+static LineStatus appendBoundedLine(std::istream& in, std::string& line, size_t maxBytes)
 {
-    line.clear();
     int ch = in.get();
     if (ch == std::char_traits<char>::eof())
     {
@@ -88,6 +89,36 @@ static LineStatus readBoundedLine(std::istream& in, std::string& line, size_t ma
         line.push_back(static_cast<char>(ch));
     } while ((ch = in.get()) != std::char_traits<char>::eof());
     return LineStatus::Ok;  // final line without trailing newline
+}
+
+/// @brief Reads one line into @a line, joined with the lines it continues on: a
+///        backslash at the end of a line does that. A comment has no next line,
+///        so a path in one that ends in a backslash cannot swallow a vertex.
+/// @param lineNumber Lines read so far; updated.
+static LineStatus readLogicalLine(std::istream& in, std::string& line, size_t maxBytes,
+                                  int& lineNumber)
+{
+    line.clear();
+    LineStatus status = appendBoundedLine(in, line, maxBytes);
+    lineNumber += status != LineStatus::Eof ? 1 : 0;
+    while (status == LineStatus::Ok && !line.empty() && line.front() != '#')
+    {
+        // A Windows line still has its carriage return here.
+        const size_t last = line.back() == '\r' ? line.size() - 1 : line.size();
+        if (last == 0 || line[last - 1] != '\\')
+        {
+            break;
+        }
+        line.resize(last);
+        line.back() = ' ';
+        status = appendBoundedLine(in, line, maxBytes);
+        if (status == LineStatus::Eof)
+        {
+            return LineStatus::Ok;  // the backslash ends the file's last line
+        }
+        ++lineNumber;
+    }
+    return status;
 }
 
 /// @brief Resolves one index of a face corner to a 0-based array index, or -1
@@ -167,7 +198,8 @@ static void fillMissingNormals(std::vector<Vertex>& vertices,
 
 bool ObjLoader::load(const std::string& filePath,
                      std::vector<Vertex>& outVertices,
-                     std::vector<uint32_t>& outIndices)
+                     std::vector<uint32_t>& outIndices,
+                     const ObjLoadLimits& limits)
 {
     // Validate file size (reject files > 256 MB to prevent OOM)
     {
@@ -223,15 +255,15 @@ bool ObjLoader::load(const std::string& filePath,
     std::vector<VertexKey> corners;  // of the face being read
     std::string line;
     int lineNumber = 0;
+    bool overLimit = false;
 
     for (;;)
     {
-        LineStatus status = readBoundedLine(file, line, kMaxLineBytes);
+        LineStatus status = readLogicalLine(file, line, kMaxLineBytes, lineNumber);
         if (status == LineStatus::Eof)
         {
             break;
         }
-        lineNumber++;
         if (status == LineStatus::TooLong)
         {
             Logger::error("OBJ line " + std::to_string(lineNumber)
@@ -240,6 +272,13 @@ bool ObjLoader::load(const std::string& filePath,
             outVertices.clear();
             outIndices.clear();
             return false;
+        }
+
+        if (outVertices.size() > limits.maxVertices || outIndices.size() > limits.maxIndices
+            || std::max({positions.size(), texCoords.size(), normals.size()}) > limits.maxIndices)
+        {
+            overLimit = true;
+            break;
         }
 
         // Skip empty lines and comments
@@ -348,6 +387,19 @@ bool ObjLoader::load(const std::string& filePath,
             sawMtllib = true;
         }
         // Ignore: o, g, s (object/group/smoothing-group — purely informational)
+    }
+
+    // Checked again for the file's last line. One line is at most kMaxLineBytes
+    // long, so it cannot go far past a limit.
+    if (overLimit || outVertices.size() > limits.maxVertices
+        || outIndices.size() > limits.maxIndices)
+    {
+        Logger::error("OBJ file has more than " + std::to_string(limits.maxVertices)
+            + " vertices or " + std::to_string(limits.maxIndices) + " indices, refusing it: "
+            + Logger::fileNameForLog(filePath));
+        outVertices.clear();
+        outIndices.clear();
+        return false;
     }
 
     if (shortLines > 0)

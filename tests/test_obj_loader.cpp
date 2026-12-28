@@ -605,6 +605,50 @@ TEST(ObjLoaderTest, MissingTextureAndNormalIndicesKeepTheFace)
     EXPECT_EQ(vertices[2].normal, glm::vec3(0.0f, 0.0f, 1.0f)) << "worked out from the face";
 }
 
+// 3D_E-1606.
+TEST(ObjLoaderTest, ALineEndingInABackslashGoesOnToTheNext)
+{
+    // Unix and Windows line ends, a continued vertex, and a comment that only
+    // looks continued.
+    TempObjFile file("# C:\\models\\\nv 0 0 0\nv 1 \\\n0 0\nv 1 1 0\nv 0 1 0\n"
+                     "f 1 2 \\\r\n3 \\\n4\n");
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    Logger::clearEntries();
+
+    ASSERT_TRUE(ObjLoader::load(file.path(), vertices, indices));
+
+    ASSERT_EQ(vertices.size(), 4u);
+    EXPECT_EQ(indices.size(), 6u);
+    EXPECT_EQ(vertices[1].position, glm::vec3(1.0f, 0.0f, 0.0f));
+    EXPECT_EQ(vertices[3].position, glm::vec3(0.0f, 1.0f, 0.0f));
+    EXPECT_EQ(warningsWith("OBJ"), 0u);
+
+    // A backslash that ends the file, and a continued line past the cap.
+    TempObjFile last("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3 \\");
+    EXPECT_TRUE(ObjLoader::load(last.path(), vertices, indices));
+    const std::string half(600u * 1024u, ' ');
+    TempObjFile tooLong("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3" + half + "\\\n" + half + "\n");
+    EXPECT_FALSE(ObjLoader::load(tooLong.path(), vertices, indices));
+}
+
+TEST(ObjLoaderTest, AFilePastTheVertexOrIndexLimitIsRefused)
+{
+    // Four vertices and six indices, from the last line of the file.
+    TempObjFile file("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n");
+    // Five texture coordinates and no faces before the last line.
+    TempObjFile list("v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0\nvt 0\nvt 0\nvt 0\nvt 0\nf 1 2 3\n");
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+
+    EXPECT_TRUE(ObjLoader::load(file.path(), vertices, indices, ObjLoadLimits{4, 6}));
+    EXPECT_FALSE(ObjLoader::load(file.path(), vertices, indices, ObjLoadLimits{3, 6}));
+    EXPECT_TRUE(vertices.empty());
+    EXPECT_FALSE(ObjLoader::load(file.path(), vertices, indices, ObjLoadLimits{4, 5}));
+    EXPECT_TRUE(ObjLoader::load(list.path(), vertices, indices, ObjLoadLimits{4, 5}));
+    EXPECT_FALSE(ObjLoader::load(list.path(), vertices, indices, ObjLoadLimits{4, 4}));
+}
+
 TEST(ObjLoaderTest, ShortVertexLinesReadTheRestAsZeroWithOneWarning)
 {
     TempObjFile file("v 7 8 9\nv 1\nv 2 3\nvn 0 0 1\nvn 1\nf 1//1 2//2 3//1\n");
