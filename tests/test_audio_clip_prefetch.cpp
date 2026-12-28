@@ -11,6 +11,7 @@
 /// skips where none opens. POSIX only, like the device helper.
 
 #include "audio/ambient_zone_component.h"
+#include "audio/audio_clip.h"
 #include "audio/audio_engine.h"
 #include "audio/audio_source_component.h"
 #include "audio_device_helpers.h"
@@ -321,6 +322,50 @@ TEST(AudioClipPrefetch, EntryAndByteLimitsStopPrefetching)
     engine.prefetchClip(a.string(), jobs);
     engine.prefetchClip(b.string(), jobs);
     EXPECT_EQ(engine.getPrefetchedClipCount(), 1u) << "passed the byte budget";
+}
+
+// A compressed clip counts at its decoded size, not at its file's.
+TEST(AudioClipPrefetch, ASmallFileThatDecodesLargeIsHeldToTheBudget)
+{
+    AudioEngine engine;
+    if (!TestAudio::openNullAudioDevice(engine))
+    {
+        GTEST_SKIP() << "no OpenAL device could be opened";
+    }
+    JobSystem jobs(JobSystemConfig{0});  // decodes inside prefetchClip
+    const std::string fixtures = VESTIGE_AUDIO_FIXTURES_DIR;
+    const std::string ogg = fixtures + "/music_loop_test.ogg";
+    const auto clip = AudioClip::loadFromFile(ogg);
+    ASSERT_TRUE(clip.has_value());
+    const size_t decoded = clip->getDataSizeBytes();
+    ASSERT_GT(decoded, 4 * fs::file_size(ogg));
+
+    engine.setPrefetchByteBudget(decoded / 2);
+    engine.prefetchClip(ogg, jobs);
+    EXPECT_EQ(engine.getPrefetchedClipCount(), 0u) << "counted at its compressed size";
+
+    // One that no longer fits when its decode is counted is dropped.
+    engine.setPrefetchByteBudget(decoded * 2);
+    engine.prefetchClip(ogg, jobs);
+    ASSERT_EQ(engine.getPrefetchedClipCount(), 1u);
+    engine.setPrefetchByteBudget(decoded / 2);
+    engine.updateGains();
+    EXPECT_EQ(engine.getPrefetchedClipCount(), 0u) << "kept a decode that does not fit";
+}
+
+TEST(AudioClipPrefetch, HeadersGiveTheDecodedSize)
+{
+    const std::string fixtures = VESTIGE_AUDIO_FIXTURES_DIR;
+    const auto wav = uniqueWav("header", 0.5f, 2);
+    Cleanup cleanup{{wav}};
+    for (const std::string& path : {wav.string(), fixtures + "/clip_test.flac",
+                                    fixtures + "/music_loop_test.ogg"})
+    {
+        const auto clip = AudioClip::loadFromFile(path);
+        ASSERT_TRUE(clip.has_value()) << path;
+        EXPECT_EQ(AudioClip::decodedBytesFromHeader(path), clip->getDataSizeBytes()) << path;
+    }
+    EXPECT_FALSE(AudioClip::decodedBytesFromHeader("/nonexistent/a.wav").has_value());
 }
 
 namespace

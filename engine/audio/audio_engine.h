@@ -142,7 +142,9 @@ public:
 
     /// @brief Most bytes the buffer cache and the prefetched clips hold
     ///        together before `prefetchClip` queues no more. A clip still
-    ///        decoding counts its file's size. Default
+    ///        decoding counts the size its header gives, or its file's when
+    ///        that gives none; one that turns out too large is dropped once
+    ///        decoded, by the next `prefetchClip` or `updateGains`. Default
     ///        `kBufferCacheByteBudget`.
     void setPrefetchByteBudget(size_t bytes) { m_prefetchByteBudget = bytes; }
     size_t getPrefetchByteBudget() const { return m_prefetchByteBudget; }
@@ -1375,6 +1377,8 @@ private:
         std::shared_ptr<PrefetchJob> job;
         std::filesystem::file_time_type writeTime{};
         std::uintmax_t fileBytes = 0;
+        size_t decodedBytes = 0;    ///< Expected, until `sizeIsActual`.
+        bool sizeIsActual = false;  ///< The decode was seen to have finished.
     };
 
     /// @brief A prefetched clip ready to upload, with its integrated loudness.
@@ -1393,9 +1397,12 @@ private:
     std::optional<PrefetchedDecode> takePrefetchedClip(const std::string& filePath,
                                                        const std::string& safePath);
 
-    /// @brief Bytes the prefetched clips hold: decoded bytes, or the file's
-    ///        size while a decode has not finished.
+    /// @brief Bytes the prefetched clips hold, or are expected to once decoded.
     size_t prefetchedBytes() const;
+
+    /// @brief Counts the real size of each decode that has finished since the
+    ///        last call, and drops those that take the total past the budget.
+    void settlePrefetchedClips();
 
     /// @brief Cancels every queued prefetch and forgets them all.
     void dropPrefetchedClips();

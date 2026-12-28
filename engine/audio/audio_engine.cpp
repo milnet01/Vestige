@@ -624,7 +624,14 @@ void AudioEngine::prefetchClip(const std::string& filePath, JobSystem& jobs)
     std::error_code ec;
     const auto writeTime = std::filesystem::last_write_time(safePath, ec);
     const std::uintmax_t fileBytes = ec ? 0 : std::filesystem::file_size(safePath, ec);
-    if (ec || m_bufferCacheBytes + prefetchedBytes() + fileBytes > m_prefetchByteBudget)
+    if (ec)
+    {
+        return;
+    }
+    settlePrefetchedClips();
+    const size_t decodedBytes = AudioClip::decodedBytesFromHeader(safePath)
+        .value_or(static_cast<size_t>(fileBytes));
+    if (m_bufferCacheBytes + prefetchedBytes() + decodedBytes > m_prefetchByteBudget)
     {
         return;
     }
@@ -649,7 +656,29 @@ void AudioEngine::prefetchClip(const std::string& filePath, JobSystem& jobs)
         job->lufs = lufs;
         job->done = true;
     });
-    m_prefetchedClips[filePath] = PrefetchedClip{job, writeTime, fileBytes};
+    m_prefetchedClips[filePath] = PrefetchedClip{job, writeTime, fileBytes, decodedBytes};
+}
+
+void AudioEngine::settlePrefetchedClips()
+{
+    for (auto it = m_prefetchedClips.begin(); it != m_prefetchedClips.end(); )
+    {
+        PrefetchedClip& entry = it->second;
+        bool justFinished = false;
+        if (!entry.sizeIsActual)
+        {
+            std::lock_guard<std::mutex> lock(entry.job->mutex);
+            if (entry.job->done)
+            {
+                entry.sizeIsActual = true;
+                entry.decodedBytes = entry.job->clip ? entry.job->clip->getDataSizeBytes() : 0;
+                justFinished = true;
+            }
+        }
+        const bool overBudget =
+            justFinished && m_bufferCacheBytes + prefetchedBytes() > m_prefetchByteBudget;
+        it = overBudget ? m_prefetchedClips.erase(it) : std::next(it);
+    }
 }
 
 std::optional<AudioEngine::PrefetchedDecode> AudioEngine::takePrefetchedClip(
@@ -705,10 +734,7 @@ size_t AudioEngine::prefetchedBytes() const
     size_t bytes = 0;
     for (const auto& [path, entry] : m_prefetchedClips)
     {
-        std::lock_guard<std::mutex> lock(entry.job->mutex);
-        bytes += (entry.job->done && entry.job->clip)
-            ? entry.job->clip->getDataSizeBytes()
-            : static_cast<size_t>(entry.fileBytes);
+        bytes += entry.decodedBytes;
     }
     return bytes;
 }
@@ -2381,6 +2407,8 @@ void AudioEngine::reapEvictedReverbIrs(const std::vector<unsigned int>& evicted)
 void AudioEngine::updateGains()
 {
     if (!m_available) return;
+
+    settlePrefetchedClips();
 
     // Reap stopped sources first so we don't burn an AL_GAIN upload
     // on a source that is about to drop out of m_livePlaybacks.

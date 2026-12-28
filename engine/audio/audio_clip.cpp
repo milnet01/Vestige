@@ -154,9 +154,12 @@ int AudioClip::getALFormat() const
     return alFormatForChannels(m_channels);
 }
 
-std::optional<AudioClip> AudioClip::loadFromFile(const std::string& filePath)
+namespace
 {
-    // Auto-detect format by extension
+
+/// The file's extension with its dot, in lower case; empty when it has none.
+std::string lowerCaseExtension(const std::string& filePath)
+{
     std::string ext;
     auto dotPos = filePath.rfind('.');
     if (dotPos != std::string::npos)
@@ -165,6 +168,68 @@ std::optional<AudioClip> AudioClip::loadFromFile(const std::string& filePath)
         std::transform(ext.begin(), ext.end(), ext.begin(),
                        [](unsigned char c) { return std::tolower(c); });
     }
+    return ext;
+}
+
+}  // namespace
+
+std::optional<size_t> AudioClip::decodedBytesFromHeader(const std::string& filePath)
+{
+    uint64_t frames = 0;
+    uint32_t channels = 0;
+    const std::string ext = lowerCaseExtension(filePath);
+    if (ext == ".wav")
+    {
+        drwav wav;
+        if (drwav_init_file(&wav, filePath.c_str(), nullptr))
+        {
+            frames = wav.totalPCMFrameCount;
+            channels = wav.channels;
+            drwav_uninit(&wav);
+        }
+    }
+    else if (ext == ".mp3")
+    {
+        drmp3 mp3;
+        if (drmp3_init_file(&mp3, filePath.c_str(), nullptr))
+        {
+            constexpr uint64_t LENGTH_UNKNOWN = ~uint64_t{0};
+            frames = mp3.totalPCMFrameCount == LENGTH_UNKNOWN ? 0 : mp3.totalPCMFrameCount;
+            channels = mp3.channels;
+            drmp3_uninit(&mp3);
+        }
+    }
+    else if (ext == ".flac")
+    {
+        if (drflac* flac = drflac_open_file(filePath.c_str(), nullptr))
+        {
+            frames = flac->totalPCMFrameCount;  // 0 when unknown
+            channels = flac->channels;
+            drflac_close(flac);
+        }
+    }
+    else if (ext == ".ogg")
+    {
+        int error = 0;
+        if (stb_vorbis* vorbis = stb_vorbis_open_filename(filePath.c_str(), &error, nullptr))
+        {
+            frames = stb_vorbis_stream_length_in_samples(vorbis);
+            channels = static_cast<uint32_t>(std::max(stb_vorbis_get_info(vorbis).channels, 0));
+            stb_vorbis_close(vorbis);
+        }
+    }
+    if (frames == 0 || channels == 0)
+    {
+        return std::nullopt;
+    }
+    const uint64_t samples = std::min(frames, MAX_AUDIO_FRAMES) * channels;
+    return static_cast<size_t>(std::min(samples, MAX_AUDIO_SAMPLES) * sizeof(int16_t));
+}
+
+std::optional<AudioClip> AudioClip::loadFromFile(const std::string& filePath)
+{
+    // Auto-detect format by extension
+    const std::string ext = lowerCaseExtension(filePath);
 
     std::optional<AudioClip> clip;
     if (ext == ".wav")

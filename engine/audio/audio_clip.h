@@ -46,6 +46,12 @@ public:
     /// @return The decoded clip, or std::nullopt on failure.
     static std::optional<AudioClip> loadFromFile(const std::string& filePath);
 
+    /// @brief How many bytes of PCM a file decodes to, as its header tells
+    ///        (an OGG tells it on its last page), without decoding it. At most
+    ///        what `loadFromFile` accepts. std::nullopt when the file does not
+    ///        open or does not say: many MP3s do not. The file may be wrong.
+    static std::optional<size_t> decodedBytesFromHeader(const std::string& filePath);
+
     /// @brief Gets the raw PCM sample data (signed 16-bit interleaved).
     const std::vector<int16_t>& getSamples() const { return m_samples; }
 
