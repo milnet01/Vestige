@@ -2550,6 +2550,16 @@ static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
         },
         nullptr);
 
+    // tinygltf's own decoder turns a + in a buffer's file name into a space,
+    // which is a rule of web forms and not of file names.
+    loader.SetURICallbacks(tinygltf::URICallbacks{nullptr,
+        [](const std::string& uri, std::string* decoded, void* /*userData*/) -> bool
+        {
+            *decoded = decodeUri(uri);
+            return true;
+        },
+        nullptr});
+
     // Phase 10.9 Slice 5 D2: install sandboxed FsCallbacks so tinygltf
     // cannot read external buffers / images from outside the .gltf
     // file's parent directory. Closes the confused-deputy / TOCTOU

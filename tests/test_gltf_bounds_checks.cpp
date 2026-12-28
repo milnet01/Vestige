@@ -1475,4 +1475,13 @@ TEST_F(GltfIndexRangeTest, AnEmptyDataUriIsFoundHoweverItIsWritten_1757)
     EXPECT_EQ(model->m_textures[2], rm.getDefaultTexture());
 }
 
+TEST_F(GltfBoundsChecksTest, ABufferFileNameKeepsItsPlus_1599)
+{
+    std::ofstream{m_root / "base +mesh.bin", std::ios::binary} << "four";
+    writeGltf(R"({"asset": {"version": "2.0"},
+        "buffers": [{"uri": "base%20+mesh.bin", "byteLength": 4}]})");
+    ResourceManager rm;
+    EXPECT_NE(GltfLoader::load(m_gltfPath.string(), rm), nullptr);
+}
+
 }  // namespace Vestige::GltfBoundsChecks::Test
