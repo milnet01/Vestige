@@ -539,16 +539,22 @@ TEST_F(GltfIndexRangeTest, MorphTargetsPastWhatAMeshKeepsAreNotRead)
 
 TEST_F(GltfIndexRangeTest, LoadedModelKeepsNoCopyOfTheUploadedMorphMoves)
 {
-    std::ofstream{m_path} << gltfTriangleWithSparseMorph(2, kGoodSparse);
+    std::string gltf = gltfTriangleWithSparseMorph(1, kGoodSparse);
+    const std::string onlyPosition = R"({"POSITION": 2})";
+    ASSERT_NE(gltf.find(onlyPosition), std::string::npos);
+    gltf.replace(gltf.find(onlyPosition), onlyPosition.size(),
+                 R"({"POSITION": 2, "NORMAL": 2, "TANGENT": 2})");
+    std::ofstream{m_path} << gltf;
     ResourceManager rm;
     const auto model = GltfLoader::load(m_path.string(), rm);
     ASSERT_NE(model, nullptr);
     ASSERT_EQ(model->m_primitives.size(), 1u);
     const auto& targets = model->m_primitives[0].morphTargets.targets;
-    ASSERT_EQ(targets.size(), 2u);
-    EXPECT_EQ(targets[1].name, "target_1");
+    ASSERT_EQ(targets.size(), 1u);
+    EXPECT_EQ(targets[0].name, "target_0");
     EXPECT_EQ(targets[0].positionDeltas.capacity(), 0u);
-    EXPECT_EQ(targets[1].positionDeltas.capacity(), 0u);
+    EXPECT_EQ(targets[0].normalDeltas.capacity(), 0u);
+    EXPECT_EQ(targets[0].tangentDeltas.capacity(), 0u);
 }
 
 // Each target costs the file a few bytes, whatever its vertex count.
@@ -604,37 +610,53 @@ TEST_F(GltfIndexRangeTest, MalformedSparseMorphDataIsIgnored)
 
 // -- 3D_E-1126: blend shape weights are single numbers, one per key and target.
 // A model with one joint whose clip has three keys. The file beside it holds the
-// key times and then the weights.
+// key times and then the channel's values.
 
-class GltfBlendShapeClipTest : public GltfSkinIndexTest
+class GltfClipValuesTest : public GltfSkinIndexTest
 {
 protected:
-    /// Loads a clip with these weights. Null when the model does not load.
-    std::unique_ptr<Model> loadClip(const std::vector<float>& weights,
-                                    const std::string& interpolation)
+    /// Loads a clip of one channel. Null when the model does not load.
+    /// @param accessor The values' accessor: its type, component type and count.
+    /// @param meshTargets Blend shapes of the mesh on node 0, which has none at 0.
+    template <typename T>
+    std::unique_ptr<Model> loadChannel(const std::vector<T>& values, const std::string& accessor,
+                                       const std::string& target,
+                                       const std::string& interpolation, int meshTargets = 0)
     {
-        std::vector<float> data = {0.0f, 1.0f, 2.0f};
-        data.insert(data.end(), weights.begin(), weights.end());
         const fs::path bin = fs::path(m_path).replace_extension(".bin");
-        const auto byteCount = static_cast<std::streamsize>(data.size() * sizeof(float));
-        std::ofstream{bin, std::ios::binary}
-            .write(reinterpret_cast<const char*>(data.data()), byteCount);
+        const std::array<float, 3> times = {0.0f, 1.0f, 2.0f};
+        const size_t valueBytes = values.size() * sizeof(T);
+        {
+            std::ofstream out{bin, std::ios::binary};
+            out.write(reinterpret_cast<const char*>(times.data()), 12);
+            out.write(reinterpret_cast<const char*>(values.data()),
+                      static_cast<std::streamsize>(valueBytes));
+        }
         const Testing::ScopedTempFiles cleanup({bin.string()});
 
+        std::string targets;
+        for (int i = 0; i < meshTargets; ++i)
+        {
+            targets += i == 0 ? "{}" : ",{}";
+        }
+        // The mesh has no positions, so only its number of targets is used.
+        const std::string mesh = meshTargets == 0 ? std::string()
+            : R"("meshes": [{"primitives": [{"attributes": {}, "targets": [)" + targets + "]}]}],";
         std::ofstream{m_path} << R"({
             "asset": {"version": "2.0"},
-            "buffers": [{"byteLength": )" << byteCount << R"(, "uri": ")"
+            "buffers": [{"byteLength": )" << 12 + valueBytes << R"(, "uri": ")"
                 << bin.filename().string() << R"("}],
             "bufferViews": [{"buffer": 0, "byteLength": 12},
                             {"buffer": 0, "byteOffset": 12, "byteLength": )"
-                << byteCount - 12 << R"(}],
+                << valueBytes << R"(}],
             "accessors": [{"bufferView": 0, "componentType": 5126, "type": "SCALAR", "count": 3},
-                          {"bufferView": 1, "componentType": 5126, "type": "SCALAR", "count": )"
-                << weights.size() << R"(}],
-            "nodes": [{"name": "face"}, {"name": "joint"}],
+                          {"bufferView": 1, )" << accessor << R"(}],
+            )" << mesh << R"(
+            "nodes": [{"name": "face")" << (meshTargets == 0 ? "" : R"(, "mesh": 0)")
+                << R"(}, {"name": "joint"}],
             "skins": [{"joints": [1]}],
             "animations": [{"name": "talk",
-                "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}],
+                "channels": [{"sampler": 0, "target": {)" << target << R"(}}],
                 "samplers": [{"input": 0, "output": 1, "interpolation": ")"
                 << interpolation << R"("}]}],
             "scenes": [{"nodes": [0, 1]}],
@@ -643,37 +665,70 @@ protected:
         ResourceManager rm;
         return GltfLoader::load(m_path.string(), rm);
     }
+
+    std::unique_ptr<Model> loadWeights(const std::vector<float>& weights,
+                                       const std::string& interpolation, int meshTargets = 0)
+    {
+        return loadChannel(weights, R"("componentType": 5126, "type": "SCALAR", "count": )"
+            + std::to_string(weights.size()), kWeights, interpolation, meshTargets);
+    }
+
+    /// The values of the model's one channel, or none when its clip was dropped.
+    static std::vector<float> channelValues(const std::unique_ptr<Model>& model)
+    {
+        if (!model || model->m_animationClips.empty())
+        {
+            return {};
+        }
+        return model->m_animationClips[0]->m_channels.at(0).values;
+    }
+
+    static constexpr const char* kWeights = R"("node": 0, "path": "weights")";
 };
 
-TEST_F(GltfBlendShapeClipTest, WeightsOfSeveralTargetsAreReadWhole)
+TEST_F(GltfClipValuesTest, WeightsOfSeveralTargetsAreReadWhole)
 {
     const std::vector<float> twoTargets = {0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f};
-    auto model = loadClip(twoTargets, "LINEAR");
-    ASSERT_NE(model, nullptr);
-    ASSERT_EQ(model->m_animationClips.size(), 1u);
-    ASSERT_EQ(model->m_animationClips[0]->m_channels.size(), 1u);
-    EXPECT_EQ(model->m_animationClips[0]->m_channels[0].values, twoTargets);
+    EXPECT_EQ(channelValues(loadWeights(twoTargets, "LINEAR")), twoTargets);
 
     // A cubic key holds three numbers for each target.
     const std::vector<float> cubic(3 * 3 * 2, 0.25f);
-    model = loadClip(cubic, "CUBICSPLINE");
-    ASSERT_NE(model, nullptr);
-    ASSERT_EQ(model->m_animationClips.size(), 1u);
-    EXPECT_EQ(model->m_animationClips[0]->m_channels[0].values, cubic);
+    EXPECT_EQ(channelValues(loadWeights(cubic, "CUBICSPLINE")), cubic);
 }
 
-TEST_F(GltfBlendShapeClipTest, WeightsThatDoNotShareOutOverTheKeysAreLeftOut)
+TEST_F(GltfClipValuesTest, WeightsThatDoNotShareOutOverTheKeysAreLeftOut)
 {
-    const auto before = Testing::countWarningsContaining("do not share out");
-    auto model = loadClip(std::vector<float>(5, 0.25f), "LINEAR");
+    const std::string dropped = "does not move the blend shapes: ";
+    const auto before = Testing::countWarningsContaining(dropped);
+    const auto cubicBefore = Testing::countWarningsContaining("a cubic key needs three numbers");
+    auto model = loadWeights(std::vector<float>(5, 0.25f), "LINEAR");
     ASSERT_NE(model, nullptr);
     EXPECT_TRUE(model->m_animationClips.empty());
+    // Too few for the two targets of the mesh.
+    model = loadWeights(std::vector<float>(5, 0.25f), "LINEAR", 2);
+    ASSERT_NE(model, nullptr);
+    EXPECT_TRUE(model->m_animationClips.empty());
+    EXPECT_EQ(Testing::countWarningsContaining("a cubic key needs three numbers"), cubicBefore);
 
     // Enough for a linear clip of two targets, too few for a cubic one.
-    model = loadClip(std::vector<float>(6, 0.25f), "CUBICSPLINE");
+    model = loadWeights(std::vector<float>(6, 0.25f), "CUBICSPLINE");
     ASSERT_NE(model, nullptr);
     EXPECT_TRUE(model->m_animationClips.empty());
-    EXPECT_EQ(Testing::countWarningsContaining("do not share out"), before + 2);
+    EXPECT_EQ(Testing::countWarningsContaining(dropped), before + 3);
+    EXPECT_EQ(Testing::countWarningsContaining("a cubic key needs three numbers"),
+              cubicBefore + 1);
+}
+
+TEST_F(GltfClipValuesTest, LeftoverWeightsAreIgnoredWhenTheMeshHasEnough)
+{
+    const auto before = Testing::countWarningsContaining("has leftover weights");
+    EXPECT_EQ(channelValues(loadWeights({0.1f, 0.2f, 0.3f, 0.4f, 0.5f}, "LINEAR", 1)),
+              (std::vector<float>{0.1f, 0.2f, 0.3f}));
+    EXPECT_EQ(channelValues(loadWeights({0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f}, "STEP", 2)),
+              (std::vector<float>{0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f}));
+    EXPECT_EQ(channelValues(loadWeights(std::vector<float>(10, 0.25f), "CUBICSPLINE", 1)),
+              std::vector<float>(9, 0.25f));
+    EXPECT_EQ(Testing::countWarningsContaining("has leftover weights"), before + 3);
 }
 
 // -- What a material's textures ask for and the engine does not have is named.
@@ -703,6 +758,9 @@ TEST_F(GltfBoundsChecksTest, TextureSettingsTheEngineIgnoresAreNamed)
         {plainSampler, R"({"normalTexture": {"index": 0, "scale": 0.5}})", "a normal map scale"},
         {plainSampler, R"({"occlusionTexture": {"index": 0, "strength": 0.5}})",
          "an occlusion strength"},
+        {plainSampler, R"({"normalTexture": {"index": 0, "extensions": {
+                              "KHR_texture_transform": {"scale": [4, 4]}}}})",
+         "a texture transform"},
     };
     for (const auto& c : cases)
     {

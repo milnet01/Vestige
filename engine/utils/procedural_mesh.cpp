@@ -6,6 +6,8 @@
 #include "utils/procedural_mesh.h"
 #include "utils/catmull_rom_spline.h"
 
+#include <glm/gtc/constants.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -768,65 +770,82 @@ ProceduralMeshData ProceduralMeshBuilder::generateSpiralStairs(
     float actualRise = totalHeight / static_cast<float>(stepCount);
     float anglePerStep = glm::radians(totalAngle) / static_cast<float>(stepCount);
 
-    // Each step is a closed wedge from angle0 to angle1; every face is wound
+    // Each step is a closed solid: its two ends, and between them wedges whose
+    // faces are flat. A wedge turns at most a quarter circle: at half a circle
+    // or more a flat one has no width left, or is inside out. A step that turns
+    // further than once round stops at a full ring. Every face is wound
     // counter-clockwise seen from outside, matching its normal.
+    const float fullTurn = glm::two_pi<float>();
+    const float maxWedgeAngle = fullTurn / 4.0f;
+    const float turnedPart = std::min(1.0f, fullTurn / std::abs(anglePerStep));
+    // The small slack keeps rounding from adding a wedge to an exact quarter turn.
+    const int wedgeCount = std::max(1, static_cast<int>(
+        std::ceil(turnedPart * std::abs(anglePerStep) / maxWedgeAngle - 1e-3f)));
+
     for (int i = 0; i < stepCount; ++i)
     {
-        float fi = static_cast<float>(i);
-        float angle0 = fi * anglePerStep;
-        float angle1 = (fi + 1.0f) * anglePerStep;
-        float stepY = fi * actualRise;
-        float topY = stepY + actualRise;
+        const float stepY = static_cast<float>(i) * actualRise;
+        const float topY = stepY + actualRise;
 
-        float cos0 = std::cos(angle0), sin0 = std::sin(angle0);
-        float cos1 = std::cos(angle1), sin1 = std::sin(angle1);
+        for (int wedge = 0; wedge < wedgeCount; ++wedge)
+        {
+            const auto boundaryAngle = [&](int boundary)
+            {
+                const float part = static_cast<float>(boundary) / static_cast<float>(wedgeCount);
+                return (static_cast<float>(i) + turnedPart * part) * anglePerStep;
+            };
+            const float angle0 = boundaryAngle(wedge);
+            const float angle1 = boundaryAngle(wedge + 1);
+            const float cos0 = std::cos(angle0), sin0 = std::sin(angle0);
+            const float cos1 = std::cos(angle1), sin1 = std::sin(angle1);
 
-        // Four corners of the tread wedge at topY
-        glm::vec3 innerStart(innerRadius * cos0, topY, innerRadius * sin0);
-        glm::vec3 outerStart(outerRadius * cos0, topY, outerRadius * sin0);
-        glm::vec3 innerEnd(innerRadius * cos1, topY, innerRadius * sin1);
-        glm::vec3 outerEnd(outerRadius * cos1, topY, outerRadius * sin1);
+            const glm::vec3 innerStart(innerRadius * cos0, topY, innerRadius * sin0);
+            const glm::vec3 outerStart(outerRadius * cos0, topY, outerRadius * sin0);
+            const glm::vec3 innerEnd(innerRadius * cos1, topY, innerRadius * sin1);
+            const glm::vec3 outerEnd(outerRadius * cos1, topY, outerRadius * sin1);
+            const glm::vec3 innerStartBottom(innerStart.x, stepY, innerStart.z);
+            const glm::vec3 outerStartBottom(outerStart.x, stepY, outerStart.z);
+            const glm::vec3 innerEndBottom(innerEnd.x, stepY, innerEnd.z);
+            const glm::vec3 outerEndBottom(outerEnd.x, stepY, outerEnd.z);
 
-        // Tread (top face)
-        addQuad(vertices, indices,
-                innerStart, innerEnd, outerEnd, outerStart,
-                glm::vec3(0.0f, 1.0f, 0.0f));
+            // Tread (top face)
+            addQuad(vertices, indices,
+                    innerStart, innerEnd, outerEnd, outerStart,
+                    glm::vec3(0.0f, 1.0f, 0.0f));
 
-        // Riser (front face at angle0)
-        glm::vec3 innerStartBottom(innerRadius * cos0, stepY, innerRadius * sin0);
-        glm::vec3 outerStartBottom(outerRadius * cos0, stepY, outerRadius * sin0);
+            // Riser (front face), facing back down the spiral
+            if (wedge == 0)
+            {
+                addQuad(vertices, indices,
+                        innerStartBottom, innerStart, outerStart, outerStartBottom,
+                        glm::vec3(sin0, 0.0f, -cos0));
+            }
 
-        glm::vec3 riserNormal = glm::normalize(
-            glm::cross(outerStart - innerStart, innerStartBottom - innerStart));
-        addQuad(vertices, indices,
-                innerStartBottom, innerStart, outerStart, outerStartBottom,
-                riserNormal);
+            // End face, facing on round the spiral
+            if (wedge == wedgeCount - 1)
+            {
+                addQuad(vertices, indices,
+                        innerEndBottom, outerEndBottom, outerEnd, innerEnd,
+                        glm::vec3(-sin1, 0.0f, cos1));
+            }
 
-        // End face (at angle1), facing on round the spiral
-        glm::vec3 innerEndBottom(innerRadius * cos1, stepY, innerRadius * sin1);
-        glm::vec3 outerEndBottom(outerRadius * cos1, stepY, outerRadius * sin1);
-        addQuad(vertices, indices,
-                innerEndBottom, outerEndBottom, outerEnd, innerEnd,
-                glm::vec3(-sin1, 0.0f, cos1));
+            // Underside
+            addQuad(vertices, indices,
+                    innerStartBottom, outerStartBottom, outerEndBottom, innerEndBottom,
+                    glm::vec3(0.0f, -1.0f, 0.0f));
 
-        // Underside
-        addQuad(vertices, indices,
-                innerStartBottom, outerStartBottom, outerEndBottom, innerEndBottom,
-                glm::vec3(0.0f, -1.0f, 0.0f));
+            // Inner edge (facing center)
+            const glm::vec3 outward = glm::normalize(
+                glm::vec3(cos0 + cos1, 0.0f, sin0 + sin1));
+            addQuad(vertices, indices,
+                    innerStartBottom, innerEndBottom, innerEnd, innerStart,
+                    -outward);
 
-        // Inner edge (facing center)
-        glm::vec3 innerNormal = glm::normalize(
-            glm::vec3(-cos0 - cos1, 0.0f, -sin0 - sin1));
-        addQuad(vertices, indices,
-                innerStartBottom, innerEndBottom, innerEnd, innerStart,
-                innerNormal);
-
-        // Outer edge (facing outward)
-        glm::vec3 outerNormal = glm::normalize(
-            glm::vec3(cos0 + cos1, 0.0f, sin0 + sin1));
-        addQuad(vertices, indices,
-                outerStartBottom, outerStart, outerEnd, outerEndBottom,
-                outerNormal);
+            // Outer edge (facing outward)
+            addQuad(vertices, indices,
+                    outerStartBottom, outerStart, outerEnd, outerEndBottom,
+                    outward);
+        }
     }
 
     calculateTangents(vertices, indices);

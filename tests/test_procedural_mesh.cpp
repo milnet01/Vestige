@@ -12,9 +12,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <string>
+#include <utility>
 
 using namespace Vestige;
 
@@ -407,33 +411,85 @@ TEST(ProceduralMeshTest, SpiralStairFacesPointOutward)
     EXPECT_EQ(expectNormalsMatchWinding(data), 4 * 2);
 }
 
+/// Checks that each step is a closed solid seen from outside: every edge joins
+/// two triangles that run along it in opposite directions, and the volume the
+/// faces enclose is above zero. Returns the volume of all steps together.
+static double expectStepsAreClosedSolids(const ProceduralMeshData& data, size_t steps)
+{
+    using Point = std::array<float, 3>;
+    const size_t perStep = data.indices.size() / steps;
+    EXPECT_EQ(perStep * steps, data.indices.size());
+    EXPECT_EQ(perStep % 3, 0u);
+    const glm::dvec3 from(5.0, -3.0, 2.0);  // off the axis, so that no face points at it
+    double total = 0.0;
+    for (size_t step = 0; step < steps; ++step)
+    {
+        std::map<std::pair<Point, Point>, int> edges;
+        double volume = 0.0;
+        for (size_t t = step * perStep; t + 2 < (step + 1) * perStep; t += 3)
+        {
+            std::array<glm::vec3, 3> corners;
+            for (size_t k = 0; k < 3; ++k)
+            {
+                corners[k] = data.vertices[data.indices[t + k]].position;
+            }
+            for (size_t k = 0; k < 3; ++k)
+            {
+                const glm::vec3& a = corners[k];
+                const glm::vec3& b = corners[(k + 1) % 3];
+                ++edges[{{a.x, a.y, a.z}, {b.x, b.y, b.z}}];
+            }
+            volume += glm::dot(glm::dvec3(corners[0]) - from,
+                               glm::cross(glm::dvec3(corners[1]) - from,
+                                          glm::dvec3(corners[2]) - from)) / 6.0;
+        }
+        int openEdges = 0;
+        for (const auto& [edge, count] : edges)
+        {
+            const auto back = edges.find({edge.second, edge.first});
+            if (count != 1 || back == edges.end() || back->second != 1)
+            {
+                ++openEdges;
+            }
+        }
+        EXPECT_EQ(openEdges, 0) << "in step " << step;
+        EXPECT_GT(volume, 0.0) << "step " << step << " is inside out";
+        total += volume;
+    }
+    return total;
+}
+
 TEST(ProceduralMeshTest, SpiralStairStepsAreClosedSolids)
 {
     const float inner = 0.2f;
     const float outer = 1.2f;
     auto data = ProceduralMeshBuilder::generateSpiralStairs(1.0f, 0.25f, inner, outer, 90.0f);
-
-    // The tetrahedra from the origin to every triangle add up to the volume of
-    // a solid only when no face is missing and each is wound from outside.
-    float volume = 0.0f;
-    int downward = 0;
-    for (size_t t = 0; t + 2 < data.indices.size(); t += 3)
-    {
-        const Vertex& a = data.vertices[data.indices[t]];
-        const Vertex& b = data.vertices[data.indices[t + 1]];
-        const Vertex& c = data.vertices[data.indices[t + 2]];
-        volume += glm::dot(a.position, glm::cross(b.position, c.position)) / 6.0f;
-        if (a.normal.y < -0.9f)
-        {
-            ++downward;
-            EXPECT_FLOAT_EQ(a.position.y, c.position.y) << "an underside is level";
-        }
-    }
-    EXPECT_EQ(downward, 4 * 2);
     const float height = 1.0f;
     const float stepArea = 0.5f * (outer * outer - inner * inner)
                          * std::sin(glm::radians(90.0f / 4.0f));
-    EXPECT_NEAR(volume, stepArea * height, 1e-4f);
+    EXPECT_NEAR(expectStepsAreClosedSolids(data, 4), stepArea * height, 1e-4);
+}
+
+TEST(ProceduralMeshTest, SpiralStairStepsThatTurnHalfACircleOrMoreKeepTheirShape)
+{
+    const double ringArea = glm::radians(180.0) * (1.2 * 1.2 - 0.2 * 0.2);
+    // Two steps, which turn by a half, three quarters, one and five times round.
+    for (const float totalAngle : {360.0f, 540.0f, 720.0f, 3600.0f})
+    {
+        SCOPED_TRACE(totalAngle);
+        auto data = ProceduralMeshBuilder::generateSpiralStairs(1.0f, 0.5f, 0.2f, 1.2f, totalAngle);
+        expectNormalsMatchWinding(data);
+        for (const Vertex& v : data.vertices)
+        {
+            ASSERT_NEAR(glm::length(v.normal), 1.0f, 1e-3f);
+        }
+        // Flat wedges cover a little less than the ring, and never more: a step
+        // that turns further than once round must not lie over itself.
+        const double turned = std::min(1.0, static_cast<double>(totalAngle) / 720.0);
+        const double volume = expectStepsAreClosedSolids(data, 2);
+        EXPECT_LT(volume, ringArea * turned);
+        EXPECT_GT(volume, ringArea * turned * 0.6);
+    }
 }
 
 TEST(ProceduralMeshTest, PathWithTooFewSamplesIsMadeWithOnePerSegment)

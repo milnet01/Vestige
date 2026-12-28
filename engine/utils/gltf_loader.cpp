@@ -402,8 +402,10 @@ static std::shared_ptr<Texture> getTextureByIndex(const tinygltf::Model& gltfMod
     return outModel.m_textures[static_cast<size_t>(imageIndex)];
 }
 
-/// @brief Warns, once per load, when a model's materials ask for something the
-///        engine's materials cannot do, so a wrong look has an explanation.
+/// @brief Warns, once per load, when a model's materials use a second UV set,
+///        clamped or mirrored edges, nearest magnification, a normal map scale,
+///        an occlusion strength or KHR_texture_transform. The engine's
+///        materials have none of these, so the model may look wrong.
 static void warnAboutIgnoredTextureSettings(const tinygltf::Model& gltfModel,
                                             const std::string& filePath)
 {
@@ -412,15 +414,18 @@ static void warnAboutIgnoredTextureSettings(const tinygltf::Model& gltfModel,
     bool nearestFilter = false;
     bool normalScale = false;
     bool occlusionStrength = false;
+    bool textureTransform = false;
 
     // Notes one texture's settings. Returns whether the model has that texture.
-    const auto note = [&](int textureIndex, int uvSet)
+    const auto note = [&](const auto& info)
     {
+        const int textureIndex = info.index;
         if (textureIndex < 0 || static_cast<size_t>(textureIndex) >= gltfModel.textures.size())
         {
             return false;
         }
-        secondUvSet = secondUvSet || uvSet != 0;
+        secondUvSet = secondUvSet || info.texCoord != 0;
+        textureTransform = textureTransform || info.extensions.count("KHR_texture_transform") > 0;
         const int samplerIndex = gltfModel.textures[static_cast<size_t>(textureIndex)].sampler;
         if (samplerIndex >= 0 && static_cast<size_t>(samplerIndex) < gltfModel.samplers.size())
         {
@@ -439,14 +444,14 @@ static void warnAboutIgnoredTextureSettings(const tinygltf::Model& gltfModel,
     for (const auto& material : gltfModel.materials)
     {
         const auto& pbr = material.pbrMetallicRoughness;
-        note(pbr.baseColorTexture.index, pbr.baseColorTexture.texCoord);
-        note(pbr.metallicRoughnessTexture.index, pbr.metallicRoughnessTexture.texCoord);
-        note(material.emissiveTexture.index, material.emissiveTexture.texCoord);
-        if (note(material.normalTexture.index, material.normalTexture.texCoord))
+        note(pbr.baseColorTexture);
+        note(pbr.metallicRoughnessTexture);
+        note(material.emissiveTexture);
+        if (note(material.normalTexture))
         {
             normalScale = normalScale || isNotOne(material.normalTexture.scale);
         }
-        if (note(material.occlusionTexture.index, material.occlusionTexture.texCoord))
+        if (note(material.occlusionTexture))
         {
             occlusionStrength = occlusionStrength || isNotOne(material.occlusionTexture.strength);
         }
@@ -465,6 +470,7 @@ static void warnAboutIgnoredTextureSettings(const tinygltf::Model& gltfModel,
     add(nearestFilter, "nearest texture filtering");
     add(normalScale, "a normal map scale");
     add(occlusionStrength, "an occlusion strength");
+    add(textureTransform, "a texture transform (KHR_texture_transform)");
     if (!ignored.empty())
     {
         Logger::warning("glTF: " + filePath + " may look different, because the engine ignores "
@@ -1665,26 +1671,79 @@ static std::vector<ClipEvent> readClipEvents(const tinygltf::Value& extras, floa
     return events;
 }
 
-/// @brief The blend shape weights a node's mesh has while nothing animates it.
-static std::vector<float> meshRestWeights(const tinygltf::Model& gltfModel, int node)
+/// @brief The mesh a node shows, or null.
+static const tinygltf::Mesh* meshOfNode(const tinygltf::Model& gltfModel, int node)
 {
     if (node < 0 || static_cast<size_t>(node) >= gltfModel.nodes.size())
     {
-        return {};
+        return nullptr;
     }
     const int mesh = gltfModel.nodes[static_cast<size_t>(node)].mesh;
     if (mesh < 0 || static_cast<size_t>(mesh) >= gltfModel.meshes.size())
     {
-        return {};
+        return nullptr;
     }
-    const auto& weights = gltfModel.meshes[static_cast<size_t>(mesh)].weights;
+    return &gltfModel.meshes[static_cast<size_t>(mesh)];
+}
+
+/// @brief The blend shape weights a node's mesh has while nothing animates it.
+static std::vector<float> meshRestWeights(const tinygltf::Model& gltfModel, int node)
+{
     std::vector<float> rest;
-    rest.reserve(weights.size());
-    for (const double weight : weights)
+    if (const tinygltf::Mesh* mesh = meshOfNode(gltfModel, node))
     {
-        rest.push_back(static_cast<float>(weight));
+        rest.reserve(mesh->weights.size());
+        for (const double weight : mesh->weights)
+        {
+            rest.push_back(static_cast<float>(weight));
+        }
     }
     return rest;
+}
+
+/// @brief How many blend shapes a node's mesh has, or 0. glTF gives every
+///        primitive of a mesh the same number.
+static size_t morphTargetCount(const tinygltf::Model& gltfModel, int node)
+{
+    const tinygltf::Mesh* mesh = meshOfNode(gltfModel, node);
+    return mesh && !mesh->primitives.empty() ? mesh->primitives[0].targets.size() : 0;
+}
+
+/// @brief Makes a channel's blend shape weights share out evenly over its keys.
+///
+/// Playback works out the number of targets by dividing, so a leftover weight
+/// would shift every later key. Leftovers are dropped, with a warning, when the
+/// rest is enough for @a targetCount targets (0: not known).
+/// @return False, with a warning, when the weights cannot be used.
+static bool dropLeftoverWeights(AnimationChannel& channel, size_t targetCount,
+                                const std::string& clipName)
+{
+    const bool cubic = channel.interpolation == AnimInterpolation::CUBICSPLINE;
+    const size_t weightsPerTarget = channel.timestamps.size() * (cubic ? 3 : 1);
+    if (weightsPerTarget == 0 || channel.values.size() % weightsPerTarget == 0)
+    {
+        return true;
+    }
+    std::string found = std::to_string(channel.values.size()) + " blend shape weights for "
+        + std::to_string(channel.timestamps.size()) + " keys";
+    if (targetCount > 0)
+    {
+        found += " and " + std::to_string(targetCount) + " target(s)";
+    }
+    if (cubic)
+    {
+        found += "; a cubic key needs three numbers per target";
+    }
+    if (targetCount > 0 && channel.values.size() / targetCount >= weightsPerTarget)
+    {
+        Logger::warning("glTF: animation \"" + clipName + "\" has leftover weights, ignored: "
+            + found);
+        channel.values.resize(weightsPerTarget * targetCount);
+        return true;
+    }
+    Logger::warning("glTF: animation \"" + clipName + "\" does not move the blend shapes: "
+        + found);
+    return false;
 }
 
 /// @brief Loads animation clips from glTF.
@@ -1793,17 +1852,11 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
             animChannel.values = readFloatAccessor(
                 gltfModel, sampler.output, components, "animation values");
 
-            // Playback works out the number of targets by dividing, so a
-            // leftover weight would shift every later key.
-            const size_t weightsPerTarget = animChannel.timestamps.size()
-                * (animChannel.interpolation == AnimInterpolation::CUBICSPLINE ? 3 : 1);
-            if (isWeightsChannel && weightsPerTarget > 0
-                && animChannel.values.size() % weightsPerTarget != 0)
+            if (isWeightsChannel
+                && !dropLeftoverWeights(animChannel,
+                                        morphTargetCount(gltfModel, channel.target_node),
+                                        clip->m_name))
             {
-                Logger::warning("glTF: animation \"" + clip->m_name
-                    + "\" does not move the blend shapes: its "
-                    + std::to_string(animChannel.values.size()) + " weights do not share out over "
-                    + std::to_string(animChannel.timestamps.size()) + " keys");
                 continue;
             }
 
