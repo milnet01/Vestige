@@ -233,6 +233,20 @@ TEST(TextureExr, WholeTilesOfEveryCopyCountAsMemory_1601)
     expectRefused(tiledExr(exr), "EXR tiles invalid or too large");
 }
 
+TEST(TextureExr, AnImageOfTooManyChannelsIsRefused_1601)
+{
+    TiledExr exr;
+    exr.channels.assign(1025, "R");
+    expectRefused(tiledExr(exr), "too many channels");
+
+    exr.width = exr.height = 16384;
+    exr.channels.assign(5, "R");
+    expectRefused(tiledExr(exr), "too many channels");
+    // Four fit, so the file is refused for the tiles it does not hold.
+    exr.channels.assign(4, "R");
+    expectRefused(tiledExr(exr), "more chunks than it can hold");
+}
+
 TEST(TextureExr, AHeaderOfMoreThan16MegabytesIsRefused_1601)
 {
     std::string bytes = tiledExr({});
