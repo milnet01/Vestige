@@ -8,9 +8,8 @@
 ///
 /// One hidden GLFW window + OpenGL 4.5 core context is created at process
 /// start via `::testing::Environment` and destroyed at process end. Tests
-/// derive from `GLTestFixture` and call `requireGLContext()` in SetUp;
-/// the base implementation issues `GTEST_SKIP()` when the environment
-/// failed to acquire a context (Mesa/Wayland combinations without a
+/// derive from `GLTestFixture`, whose SetUp issues `GTEST_SKIP()` when the
+/// environment failed to acquire a context (Mesa/Wayland combinations without a
 /// usable display, headless CI runners without `xvfb-run`, etc.).
 ///
 /// Deliberately simple: no input handling, no resize callbacks, no

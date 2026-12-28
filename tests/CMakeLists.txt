@@ -556,14 +556,14 @@ target_precompile_headers(vestige_tests PRIVATE
     <glm/glm.hpp>
 )
 
-# The whole gtest suite runs as ONE ctest entry (a single process), NOT via
-# gtest_discover_tests' per-case registration. Rationale (CI speed, robust): with
-# per-case discovery, each of the ~3.5k gtest cases becomes its own ctest process
-# and every GPU test re-creates an OpenGL context on launch. That process-spawn +
+# The gtest suite runs as a few ctest entries, one process each (the shards
+# below), NOT via gtest_discover_tests' per-case registration.
+# Rationale (CI speed, robust): with per-case discovery, each of the ~3.5k gtest
+# cases becomes its own ctest process and every GPU test re-creates an OpenGL context on launch. That process-spawn +
 # per-process GL-context-init dominated CI's "Run tests" step — ~12.5 min in Debug
 # under xvfb (CI run 28116388509), vs ~20 s for the same cases in one process
-# locally. In-process, the suite's single GLTestEnvironment context is created
-# once and every case still runs — identical tests, identical assertions, no
+# locally. A shard creates its GLTestEnvironment context once, and across the
+# shards every case still runs — identical tests, identical assertions, no
 # coverage change and nothing cached, so a future test can never be silently
 # skipped. `ctest --output-on-failure` still surfaces the failing case via gtest's
 # own output. To run a single case locally:
