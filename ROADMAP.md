@@ -9147,7 +9147,7 @@ shipped that have no invocation path at all.
   Priority: 3.
   Lanes: editor.
 
-- 📋 [3D_E-1801] **Trees, grass, terrain and water get the same edge smoothing as everything else.**
+- ✅ [3D_E-1801] **Trees, grass, terrain and water get the same edge smoothing as everything else.**
   Measured 2026-12-28 against a 25-sample reference (tree view, 1080p): edge error 11.5 with smoothing off, 10.9 with TAA (default), 6.5 with MSAA 4x. TAA needs a sub-pixel shift each frame; only Renderer::renderScene applies it. The foliage, tree and water draws called from engine.cpp, and terrain_renderer.cpp and water_renderer.cpp, use the unshifted projection. Probably the same cause: with the camera still, ground edges in the material demo flicker (6.7% of edge pixels change by more than 10 of 255; 0% with TAA off).
   Fix: give every pass that draws into the scene the shifted projection, and keep the unshifted one for motion vectors (3D_E-1637).
   CPU / GPU placement: GPU, unchanged.
@@ -9158,7 +9158,7 @@ shipped that have no invocation path at all.
   Priority: 2 — the default setting leaves the meadow almost unsmoothed.
   Lanes: renderer.
 
-- 📋 [3D_E-1802] **The frame log states the size the frames were really drawn at.**
+- ✅ [3D_E-1802] **The frame log states the size the frames were really drawn at.**
   Under headless cage the output is 1280x720 and the compositor resizes the window; the log header keeps the asked size (frameLedgerHeaderJson in frame_ledger_log.cpp). Setting the output with wlr-randr --custom-mode 1920x1080 first gives the true size.
   Fix: write the size at the first timed frame, and mark the run when it changes later, in the way the frameledger format allows; warn when --window-size was not honoured.
   Done when: a run whose window is resized cannot pass as 1920x1080.
