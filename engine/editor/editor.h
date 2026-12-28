@@ -184,6 +184,9 @@ public:
     /// @brief Returns true if ImGui wants to capture mouse input.
     bool wantCaptureMouse() const;
 
+    /// @brief Whether the mouse is over the 3D view (the Viewport panel).
+    bool isViewportHovered() const { return m_viewportHovered; }
+
     /// @brief Returns true if ImGui wants to capture keyboard input.
     bool wantCaptureKeyboard() const;
 

@@ -15,7 +15,7 @@
 
 ## 1. Purpose
 
-`engine/input` owns the engine's *rebindable-controls data model* — the action map, the per-action three-slot binding table (primary keyboard / mouse, secondary keyboard / mouse, gamepad), the JSON wire format that persists user rebinds across launches, and the human-readable display labels the rebind UI shows in its "bound to" column. It is deliberately a **pure data + free-function** subsystem — no GLFW polling, no per-frame state, no GL context — so every primitive is unit-testable headlessly. The polling shim (`InputManager`) lives in `engine/core` and consumes these types; `engine/input` is the half a Game Engine for biblical architectural walkthroughs needs to load, edit, persist, and route user rebinds without dragging a GLFW (Graphics Library Framework) handle through every test. Splitting it out lets `engine/core` depend on `engine/input` without `engine/input` depending on the GLFW + window stack — a one-way include direction and a strict accessibility contract (every binding rebindable, gamepad + keyboard parity) made the boundary worth its own subsystem.
+`engine/input` owns the engine's *rebindable-controls data model* — the action map, the per-action three-slot binding table (primary keyboard / mouse, secondary keyboard / mouse, gamepad), the JSON wire format that persists user rebinds across launches, and the human-readable display labels the rebind UI shows in its "bound to" column. It is deliberately a **pure data + free-function** subsystem — no GLFW polling, no per-frame state beyond the `ButtonPressWatcher` its caller keeps, no GL context — so every primitive is unit-testable headlessly. The polling shim (`InputManager`) lives in `engine/core` and consumes these types; `engine/input` is the half a Game Engine for biblical architectural walkthroughs needs to load, edit, persist, and route user rebinds without dragging a GLFW (Graphics Library Framework) handle through every test. Splitting it out lets `engine/core` depend on `engine/input` without `engine/input` depending on the GLFW + window stack — a one-way include direction and a strict accessibility contract (every binding rebindable, gamepad + keyboard parity) made the boundary worth its own subsystem.
 
 ## 2. Scope
 
@@ -77,6 +77,7 @@ Key abstractions:
 | `InputActionMap` | class | Live + defaults registry; rebind, reverse lookup, conflict detection, reset. `engine/input/input_bindings.h:136` |
 | `bindingDisplayLabel()` | free function | Binding → "W" / "Space" / "Left Mouse" / "LB" / "—". Keyboard takes a **scancode** and resolves it layout-aware via `glfwGetKeyName`, falling back to a curated scancode table for non-printables; mouse / gamepad take GLFW button constants. `engine/input/input_bindings.h:203` |
 | `isActionDown()` | free function | Pure query — caller injects the polling predicate. `engine/input/input_bindings.h:211` |
+| `ButtonPressWatcher` | class | Which actions' mouse or gamepad slots were pressed since the last poll; the engine hotkeys use it. `engine/input/input_bindings.h` |
 | `InputBindingWire` | struct | JSON-shape `(device:string, scancode:int)`. `engine/input/input_bindings_wire.h:35` |
 | `ActionBindingWire` | struct | JSON-shape `(id, primary, secondary, gamepad)`. `engine/input/input_bindings_wire.h:50` |
 | `bindingToJson` / `bindingFromJson` | free functions | Symmetric round-trip; missing fields take wire defaults. `engine/input/input_bindings_wire.h:69` |
@@ -176,7 +177,7 @@ code and corrupt every persisted keyboard binding.
 
 ## 5. Data Flow
 
-This subsystem has no per-frame state — flow is "data shapes plus the routes through them."
+Apart from `ButtonPressWatcher`, which remembers its last poll, this subsystem has no per-frame state — flow is "data shapes plus the routes through them."
 
 **Game-code query path — live since 3D_E-0628 (2026-09-21).** The first-person
 controller walks it for every movement verb: `MoveForward`, `MoveBackward`,
@@ -325,6 +326,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state hot paths. `engine/i
 | `resetToDefaults` / `resetActionToDefaults` | `tests/test_input_bindings.cpp` | Public API contract |
 | `bindingDisplayLabel` table coverage incl. numpad / Pause / extended-F / WORLD_1/2 | `tests/test_input_bindings.cpp` | Audit I6 fallback regression |
 | `isActionDown` pure-function query (incl. null-checker, unknown action) | `tests/test_input_bindings.cpp` | Public API contract |
+| `ButtonPressWatcher` fires once per press, never for the press that bound it | `tests/test_input_bindings.cpp` | 3D_E-1562 regression |
 | `bindingToJson` / `bindingFromJson` round-trip + "none" scancode collapse | `tests/test_input_bindings.cpp` | Audit I2 wire round-trip in new home |
 | `actionBindingToJson` / `actionBindingFromJson` round-trip + missing-slot defaults | `tests/test_input_bindings.cpp` | Audit I2 forward-compat |
 | Editor → InputManager → EventBus integration | `tests/test_ui_system_input.cpp` | Smoke (covers the consumer side, not this subsystem directly) |

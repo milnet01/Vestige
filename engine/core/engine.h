@@ -255,6 +255,10 @@ private:
     ///        nothing.
     void runEngineHotkey(const std::string& actionId);
 
+    /// @brief Runs the engine hotkeys whose mouse or gamepad button was pressed
+    ///        this frame. Those bound to a key come through key events.
+    void runHotkeysFromButtons();
+
     /// @brief 3D_E-0746 — under game screens, shows the cursor and stops the
     ///        movement controller while a menu screen is up, and captures the
     ///        cursor again on Playing. Leaves the cursor alone at `None`,
@@ -468,6 +472,7 @@ private:
     ///        shortcuts — useful for exercising the rebind UI
     ///        without a game project.
     InputActionMap m_inputActionMap;
+    ButtonPressWatcher m_hotkeyButtons;  ///< Engine hotkeys on a mouse or gamepad button.
 
     // Cached pointers to domain system-owned subsystems (set during registration)
     EnvironmentForces* m_environmentForces = nullptr;

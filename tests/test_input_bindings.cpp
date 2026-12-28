@@ -215,6 +215,48 @@ TEST(InputActionMap, FindActionAmongIgnoresEarlierActionsOnTheSameKey)
     EXPECT_EQ(a->id, "Fire");
 }
 
+TEST(ButtonPressWatcher, AGamepadOrMouseButtonFiresOncePerPress_1562)
+{
+    InputActionMap m = sampleMap();
+    const std::vector<std::string> ids = {"Fire"};
+    InputBinding held = InputBinding::none();
+    const auto isDown = [&held](const InputBinding& b) { return b == held; };
+    ButtonPressWatcher watcher;
+    EXPECT_TRUE(watcher.poll(m, ids, isDown).empty());
+
+    held = InputBinding::gamepad(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
+    const auto presses = watcher.poll(m, ids, isDown);
+    ASSERT_EQ(presses.size(), 1u) << "the gamepad button fired nothing";
+    EXPECT_EQ(presses[0].actionId, "Fire");
+    EXPECT_EQ(presses[0].device, InputDevice::Gamepad);
+    EXPECT_TRUE(watcher.poll(m, ids, isDown).empty()) << "a held button repeats";
+
+    held = InputBinding::mouse(GLFW_MOUSE_BUTTON_LEFT);
+    ASSERT_EQ(watcher.poll(m, ids, isDown).size(), 1u);
+
+    held = InputBinding::gamepad(GLFW_GAMEPAD_BUTTON_A);
+    EXPECT_TRUE(watcher.poll(m, ids, isDown).empty()) << "Jump is not in the list";
+    held = InputBinding::scancode(GLFW_KEY_ENTER);
+    EXPECT_TRUE(watcher.poll(m, ids, isDown).empty()) << "keys come through key events";
+}
+
+TEST(ButtonPressWatcher, ThePressThatBoundTheButtonDoesNotFireIt_1562)
+{
+    InputActionMap m = sampleMap();
+    const std::vector<std::string> ids = {"Fire"};
+    const InputBinding button = InputBinding::gamepad(GLFW_GAMEPAD_BUTTON_X);
+    bool isHeld = true;
+    const auto isDown = [&](const InputBinding& b) { return isHeld && b == button; };
+    ButtonPressWatcher watcher;
+    watcher.poll(m, ids, isDown);
+    ASSERT_TRUE(m.setGamepad("Fire", button));
+    EXPECT_TRUE(watcher.poll(m, ids, isDown).empty());
+    isHeld = false;
+    watcher.poll(m, ids, isDown);
+    isHeld = true;
+    EXPECT_EQ(watcher.poll(m, ids, isDown).size(), 1u);
+}
+
 TEST(InputActionMap, ConflictDetectionReportsColliders)
 {
     InputActionMap m = sampleMap();

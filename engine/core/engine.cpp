@@ -198,6 +198,20 @@ constexpr std::array<EngineHotkey, 5> kEngineHotkeys = {{
     {kSwitchAudioDeviceAction, "Switch sound output",      GLFW_KEY_O},
 }};
 
+const std::vector<std::string>& engineHotkeyIds()
+{
+    static const std::vector<std::string> kIds = []
+    {
+        std::vector<std::string> ids;
+        for (const EngineHotkey& hotkey : kEngineHotkeys)
+        {
+            ids.emplace_back(hotkey.id);
+        }
+        return ids;
+    }();
+    return kIds;
+}
+
 /// Tree trunk collider at unit scale: trees are foliage, not scene entities,
 /// so both walkers get these boxes from FoliageManager::appendTreeTrunkColliders.
 /// TODO: revisit via Formula Workbench — art-directed trunk size.
@@ -1116,17 +1130,8 @@ bool Engine::initialize(const EngineConfig& config)
 
         // The rebindable engine hotkeys go by action, not by key code, so a
         // rebind in Settings takes effect (3D_E-0874).
-        static const std::vector<std::string> kHotkeys = []
-        {
-            std::vector<std::string> ids;
-            for (const EngineHotkey& hotkey : kEngineHotkeys)
-            {
-                ids.emplace_back(hotkey.id);
-            }
-            return ids;
-        }();
         if (const InputAction* hotkey = m_inputActionMap.findActionAmong(
-                kHotkeys, InputBinding::scancode(glfwGetKeyScancode(event.keyCode))))
+                engineHotkeyIds(), InputBinding::scancode(glfwGetKeyScancode(event.keyCode))))
         {
             runEngineHotkey(hotkey->id);
             return;
@@ -1692,6 +1697,28 @@ void Engine::addDefaultInputActions(InputActionMap& map)
     }
 }
 
+void Engine::runHotkeysFromButtons()
+{
+    const std::vector<ButtonPressWatcher::Press> presses = m_hotkeyButtons.poll(
+        m_inputActionMap, engineHotkeyIds(),
+        [this](const InputBinding& b) { return m_inputManager->isBindingDown(b); });
+    // An open popup may be the one asking for a button to bind.
+    if (presses.empty() || (m_editor && imguiHasTextFieldOrPopup()))
+    {
+        return;
+    }
+    // A click on a menu or an editor panel belongs to that menu or panel.
+    const bool isMouseTaken = isMenuScreenActive()
+        || (m_editor && m_editor->wantCaptureMouse() && !m_editor->isViewportHovered());
+    for (const ButtonPressWatcher::Press& press : presses)
+    {
+        if (press.device != InputDevice::Mouse || !isMouseTaken)
+        {
+            runEngineHotkey(press.actionId);
+        }
+    }
+}
+
 void Engine::runEngineHotkey(const std::string& actionId)
 {
     if (actionId == "ToggleWireframe")
@@ -2019,6 +2046,7 @@ bool Engine::run()
 
         // 2. Window — poll OS events
         m_window->pollEvents();
+        runHotkeysFromButtons();
 
         // A screen asked the game to end, or to move on (Loading → Playing).
         tickGameScreens();

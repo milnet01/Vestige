@@ -197,6 +197,39 @@ private:
     std::vector<InputAction> m_defaults;  ///< Parallel — snapshot at addAction().
 };
 
+/// @brief Finds the actions a mouse or gamepad button has just fired.
+///
+/// Keyboard slots are left out: key events report those presses. Mouse and
+/// gamepad slots are polled, so a press is a slot that is down now and was up
+/// at the last poll. A slot bound since the last poll counts as held, so the
+/// press that bound it does not fire it too.
+class ButtonPressWatcher
+{
+public:
+    struct Press
+    {
+        std::string actionId;
+        InputDevice device = InputDevice::None;
+    };
+
+    /// @brief Call once per frame, also while presses are to be ignored, or
+    ///        one held until then would fire late.
+    /// @param ids Actions to look at.
+    /// @param isBindingDown Typically `InputManager::isBindingDown`.
+    /// @returns The slots pressed since the last call, in the order of @a ids.
+    std::vector<Press> poll(const InputActionMap& map, const std::vector<std::string>& ids,
+                            const std::function<bool(const InputBinding&)>& isBindingDown);
+
+private:
+    struct Slot
+    {
+        std::string actionId;
+        InputBinding binding;
+        bool isDown = false;
+    };
+    std::vector<Slot> m_slots;  ///< The mouse and gamepad slots of the last poll.
+};
+
 /// @brief Returns a stable, human-readable display name for a binding.
 ///
 /// Keyboard: "W", "Space", "Left Shift", "Escape". Mouse: "Left

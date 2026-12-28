@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <utility>
 
 namespace Vestige
 {
@@ -535,6 +536,36 @@ float axisValue(const InputActionMap& map,
         if (v > best) best = v;
     }
     return std::clamp(best, 0.0f, 1.0f);
+}
+
+// -- ButtonPressWatcher --------------------------------------------
+
+std::vector<ButtonPressWatcher::Press> ButtonPressWatcher::poll(
+    const InputActionMap& map, const std::vector<std::string>& ids,
+    const std::function<bool(const InputBinding&)>& isBindingDown)
+{
+    std::vector<Press> presses;
+    std::vector<Slot> slots;
+    for (const std::string& id : ids)
+    {
+        const InputAction* action = map.findAction(id);
+        if (!action) continue;
+        for (const InputBinding& binding : {action->primary, action->secondary, action->gamepad})
+        {
+            if (!binding.isBound() || binding.device == InputDevice::Keyboard) continue;
+            const bool isDown = isBindingDown(binding);
+            const auto last = std::find_if(m_slots.begin(), m_slots.end(),
+                [&](const Slot& s) { return s.actionId == id && s.binding == binding; });
+            const bool wasUp = last != m_slots.end() && !last->isDown;
+            if (isDown && wasUp)
+            {
+                presses.push_back({id, binding.device});
+            }
+            slots.push_back({id, binding, isDown});
+        }
+    }
+    m_slots = std::move(slots);
+    return presses;
 }
 
 } // namespace Vestige

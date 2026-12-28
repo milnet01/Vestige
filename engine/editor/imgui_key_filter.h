@@ -14,18 +14,21 @@
 namespace Vestige
 {
 
+/// @brief True while a text field is typed in or any popup is open.
+inline bool imguiHasTextFieldOrPopup()
+{
+    return ImGui::GetCurrentContext()
+        && (ImGui::GetIO().WantTextInput
+            || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+}
+
 /// @brief True when @a key moves the view or switches Edit and Play, and a
 ///        text field or popup has it instead (3D_E-1477).
 inline bool imguiTakesViewKey(int key)
 {
     const bool viewKey = key == GLFW_KEY_ESCAPE || key == GLFW_KEY_F || key == GLFW_KEY_KP_1
         || key == GLFW_KEY_KP_3 || key == GLFW_KEY_KP_7;
-    if (!viewKey || !ImGui::GetCurrentContext())
-    {
-        return false;
-    }
-    return ImGui::GetIO().WantTextInput
-        || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    return viewKey && imguiHasTextFieldOrPopup();
 }
 
 } // namespace Vestige
