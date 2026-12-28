@@ -77,8 +77,11 @@ struct WeatherChangedEvent : public Event
     }
 };
 
-/// @brief Meant to fire when an entity is about to be destroyed. Nothing
-/// publishes it yet (3D_E-1084), so the On Destroy script node never fires.
+/// @brief Fired when the active scene is about to remove an entity: once for it
+/// and once for each descendant, while all of them are still in the scene.
+/// Entities a listener adds or removes are dealt with when the scene's next
+/// update ends. An editor delete that undo can take back is not announced, nor
+/// is each entity of a scene being emptied: see SceneUnloadedEvent.
 struct EntityDestroyedEvent : public Event
 {
     uint32_t entityId;

@@ -115,6 +115,10 @@ private:
     ///        forgets them. Shared by shutdown() and onSceneUnload().
     void deactivateAllInstances();
 
+    /// @brief Fires the OnDestroy nodes of every script whose entity is still
+    ///        in @a scene, which is about to be emptied.
+    void fireOnDestroyNodes(Scene& scene);
+
     /// @brief Tick all pending latent actions (timers, conditions).
     void tickLatentActions(float deltaTime);
 
@@ -127,6 +131,7 @@ private:
     NodeTypeRegistry m_nodeRegistry;
 
     std::vector<ScriptInstance*> m_activeInstances;
+    bool m_unloadingScene = false;  ///< True inside fireOnDestroyNodes().
 
     Blackboard m_sceneBlackboard;
     Blackboard m_appBlackboard;

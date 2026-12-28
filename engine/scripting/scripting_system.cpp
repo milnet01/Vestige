@@ -11,6 +11,7 @@
 #include "core/system_events.h"
 #include "core/logger.h"
 #include "physics/collision_event.h"  // CollisionEvent (S8 wires OnCollisionEnter/Exit) — Jolt-free
+#include "scene/scene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -213,8 +214,32 @@ void ScriptingSystem::onSceneLoad(Scene& /*scene*/)
                  std::to_string(m_activeInstances.size()) + " active scripts");
 }
 
-void ScriptingSystem::onSceneUnload(Scene& /*scene*/)
+void ScriptingSystem::fireOnDestroyNodes(Scene& scene)
 {
+    m_unloadingScene = true;
+    {
+        // An entity one script destroys stays until every script has run.
+        Scene::ScopedUpdate update(scene);
+        for (auto* instance : m_activeInstances)
+        {
+            // A script whose entity went earlier has fired already.
+            const uint32_t owner = instance->entityId();
+            if (owner != 0 && !scene.findEntityById(owner))
+            {
+                continue;
+            }
+            for (uint32_t nodeId : instance->nodesByType("OnDestroy"))
+            {
+                fireEvent(*instance, nodeId);
+            }
+        }
+    }
+    m_unloadingScene = false;
+}
+
+void ScriptingSystem::onSceneUnload(Scene& scene)
+{
+    fireOnDestroyNodes(scene);
     deactivateAllInstances();
     m_sceneBlackboard.clear();
 
@@ -433,26 +458,16 @@ void ScriptingSystem::subscribeEventNodes(ScriptInstance& instance)
         }
         else if (eventTypeName == "EntityDestroyedEvent")
         {
-            // OnDestroy listens to EntityDestroyedEvent but filters by entity id.
-            // Capture a ScriptingSystem* + ScriptInstance* pair and perform a
-            // liveness lookup before dereferencing — see subscribeOneEventNode.
-            uint32_t ownerEntity = instance.entityId();
-            ScriptInstance* instancePtr = &instance;
-            ScriptingSystem* sys = this;
-            const uint32_t subscribeGen = instance.generation();
-            subId = m_engine->getEventBus().subscribe<EntityDestroyedEvent>(
-                [sys, instancePtr, subscribeGen, nodeId = nodeDef.id,
-                 ownerEntity]
-                (const EntityDestroyedEvent& e)
+            // OnDestroy: fires for the owning entity only (a graph attached to
+            // entity 0 hears every one). onSceneUnload fires these nodes
+            // itself, so what they destroy then must not fire them again.
+            const uint32_t ownerEntity = instance.entityId();
+            subId = subscribeFilteredEventNode<EntityDestroyedEvent>(
+                this, &instance, nodeDef.id, "Destroying",
+                [this, ownerEntity](const EntityDestroyedEvent& e, ScriptNodeInstance&) -> bool
                 {
-                    if (!sys || !sys->isInstanceActive(instancePtr, subscribeGen))
-                        return;
-                    if (ownerEntity != 0 && e.entityId != ownerEntity) return;
-                    ScriptNodeInstance* ni = instancePtr->getNodeInstance(nodeId);
-                    if (!ni) return;
-                    ScriptContext ctx(*instancePtr, sys->nodeRegistry(),
-                                      sys->engine());
-                    ctx.triggerOutput(*ni, "Destroying");
+                    return !m_unloadingScene
+                        && (ownerEntity == 0 || e.entityId == ownerEntity);
                 });
         }
         else if (eventTypeName == "CollisionEnterEvent")

@@ -80,7 +80,7 @@ void Scene::drainPendingMutations()
 {
     // Adds first: a spawned-then-removed entity in the same frame must
     // be materialised into the tree so the subsequent removal pass can
-    // use the normal `unregisterEntityRecursive` + `removeChild` path
+    // use the normal `removeEntityNow` path
     // (which also handles the S1 active-camera null-out and recurses
     // into descendants).
     //
@@ -111,18 +111,43 @@ void Scene::drainPendingMutations()
         {
             continue;
         }
-        Entity* entity = findEntityById(id);
-        if (!entity || entity == m_root.get())
+        removeEntityNow(id);
+    }
+}
+
+bool Scene::removeEntityNow(uint32_t id)
+{
+    Entity* entity = findEntityById(id);
+    if (!entity || !entity->getParent())
+    {
+        return false;
+    }
+    if (m_eventBus)
+    {
+        // A listener may destroy this entity again, or another one that the
+        // caller still holds. Counting as an update puts such changes in the
+        // queue; not draining it here leaves them for the next update to end.
+        ++m_updateDepth;
+        announceDestroyed(*entity);
+        --m_updateDepth;
+        entity = findEntityById(id);  // a listener may have replaced the scene
+        if (!entity)
         {
-            continue;
+            return true;
         }
-        Entity* parent = entity->getParent();
-        if (!parent)
-        {
-            continue;
-        }
-        unregisterEntityRecursive(entity);
-        parent->removeChild(entity);
+    }
+    Entity* parent = entity->getParent();
+    unregisterEntityRecursive(entity);
+    parent->removeChild(entity);
+    return true;
+}
+
+void Scene::announceDestroyed(const Entity& entity)
+{
+    m_eventBus->publish(EntityDestroyedEvent(entity.getId()));
+    for (const auto& child : entity.getChildren())
+    {
+        announceDestroyed(*child);
     }
 }
 
@@ -289,15 +314,7 @@ bool Scene::removeEntity(uint32_t id)
         return true;
     }
 
-    Entity* parent = entity->getParent();
-    if (!parent)
-    {
-        return false;
-    }
-
-    unregisterEntityRecursive(entity);
-    parent->removeChild(entity);
-    return true;
+    return removeEntityNow(id);
 }
 
 Entity* Scene::duplicateEntity(uint32_t entityId)

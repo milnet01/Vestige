@@ -235,7 +235,8 @@ public:
     ///        SceneManager sets it for the active scene; null for any other.
     void attachEventBus(EventBus* bus) { m_eventBus = bus; }
 
-    /// @brief Removes an entity by ID (and all its descendants).
+    /// @brief Removes an entity by ID (and all its descendants). An
+    ///        EntityDestroyedEvent for each goes out first.
     /// @return True if the entity was found and is removed: at once, or when
     ///         the running update ends. False for an unknown id or the root.
     bool removeEntity(uint32_t id);
@@ -348,6 +349,13 @@ private:
     /// @brief Applies every queued add / remove in FIFO order. Called
     ///        from `endUpdate` when the depth counter hits zero.
     void drainPendingMutations();
+
+    /// @brief Announces the entity's end and takes it out of the tree at once.
+    /// @return False for an unknown id, the root, or an entity with no parent.
+    bool removeEntityNow(uint32_t id);
+
+    /// @brief Publishes EntityDestroyedEvent for the entity, then its descendants.
+    void announceDestroyed(const Entity& entity);
     void collectRenderDataRecursive(
         const Entity& entity,
         SceneRenderData& data,

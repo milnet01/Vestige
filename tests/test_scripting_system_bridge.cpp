@@ -16,6 +16,7 @@
 #include "scripting/latent_nodes.h"
 #include "core/engine.h"
 #include "core/event.h"
+#include "core/system_events.h"
 #include "physics/collision_event.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
@@ -24,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include <functional>
+#include <memory>
 #include <string>
 
 using namespace Vestige;
@@ -634,4 +636,142 @@ TEST(ScriptingSystemBridge, AnUnconnectedEntityPinStillMeansTheOwner)
             graph.addConnection(key, "Pressed", destroy, "Exec");
         },
         pressKey));
+}
+
+// --- On Destroy (3D_E-1084) -------------------------------------------------
+
+namespace
+{
+
+/// A scene with an entity "Owner", whose script publishes the custom event
+/// "gone" from On Destroy; `gone` counts them.
+struct OnDestroyRig
+{
+    Engine engine;
+    Scene* scene = nullptr;
+    uint32_t owner = 0;
+    ScriptingSystem sys;
+    ScriptGraph graph;
+    uint32_t publishNode = 0;
+    ScriptInstance instance;
+    int gone = 0;
+
+    OnDestroyRig()
+    {
+        engine.getSceneManager().attachEventBus(engine.getEventBus());
+        engine.getSceneManager().createScene("s");
+        engine.getSceneManager().setActiveScene("s");
+        scene = engine.getSceneManager().getActiveScene();
+        owner = scene->createEntity("Owner")->getId();
+        engine.getEventBus().subscribe<ScriptCustomEvent>(
+            [this](const ScriptCustomEvent& e) { gone += e.name == "gone" ? 1 : 0; });
+
+        EXPECT_TRUE(sys.initialize(engine));
+        const uint32_t onDestroy = graph.addNode("OnDestroy");
+        publishNode = graph.addNode("PublishEvent");
+        graph.findNode(publishNode)->properties["name"] = ScriptValue(std::string("gone"));
+        graph.addConnection(onDestroy, "Destroying", publishNode, "Exec");
+    }
+
+    void start(uint32_t entityId)
+    {
+        instance.initialize(graph, entityId);
+        sys.registerInstance(instance);
+    }
+
+    ~OnDestroyRig()
+    {
+        sys.unregisterInstance(instance);
+        sys.shutdown();
+    }
+};
+
+}  // namespace
+
+TEST(ScriptingSystemBridge, OnDestroyFiresWhileItsEntityIsStillThere_1084)
+{
+    OnDestroyRig rig;
+    rig.start(rig.owner);
+    bool ownerFound = false;
+    rig.engine.getEventBus().subscribe<EntityDestroyedEvent>(
+        [&](const EntityDestroyedEvent& e)
+        { ownerFound = rig.scene->findEntityById(e.entityId) != nullptr; });
+
+    const uint32_t other = rig.scene->createEntity("Other")->getId();
+    rig.scene->removeEntity(other);
+    EXPECT_EQ(rig.gone, 0) << "fired for another entity";
+
+    rig.scene->removeEntity(rig.owner);
+    EXPECT_EQ(rig.gone, 1);
+    EXPECT_TRUE(ownerFound);
+    EXPECT_EQ(rig.scene->findEntityById(rig.owner), nullptr);
+}
+
+TEST(ScriptingSystemBridge, OnDestroyFiresOnceForARemovalAskedForDuringAnUpdate_1084)
+{
+    OnDestroyRig rig;
+    rig.start(rig.owner);
+    {
+        Scene::ScopedUpdate update(*rig.scene);
+        rig.scene->removeEntity(rig.owner);
+        rig.scene->removeEntity(rig.owner);
+        EXPECT_EQ(rig.gone, 0);
+    }
+    EXPECT_EQ(rig.gone, 1);
+}
+
+TEST(ScriptingSystemBridge, OnDestroyFiresForAChildOfTheRemovedEntity_1084)
+{
+    OnDestroyRig rig;
+    Entity* child = rig.scene->findEntityById(rig.owner)->addChild(
+        std::make_unique<Entity>("Child"));
+    rig.scene->registerEntityRecursive(child);
+    rig.start(child->getId());
+
+    rig.scene->removeEntity(rig.owner);
+    EXPECT_EQ(rig.gone, 1);
+}
+
+// An On Destroy that destroys its own entity must not start over, and one that
+// destroys another must not free it under the code doing the first removal.
+TEST(ScriptingSystemBridge, OnDestroyMayDestroyEntitiesItself_1084)
+{
+    OnDestroyRig rig;
+    const uint32_t other = rig.scene->createEntity("Other")->getId();
+    const uint32_t destroySelf = rig.graph.addNode("DestroyEntity");
+    const uint32_t destroyOther = rig.graph.addNode("DestroyEntity");
+    rig.graph.findNode(destroyOther)->properties["entity"] = ScriptValue::entityId(other);
+    rig.graph.addConnection(rig.publishNode, "Then", destroySelf, "Exec");
+    rig.graph.addConnection(destroySelf, "Then", destroyOther, "Exec");
+    rig.start(rig.owner);
+
+    rig.scene->removeEntity(rig.owner);
+    EXPECT_EQ(rig.gone, 1);
+    EXPECT_EQ(rig.scene->findEntityById(rig.owner), nullptr);
+    EXPECT_NE(rig.scene->findEntityById(other), nullptr);
+
+    rig.scene->update(0.0f);
+    EXPECT_EQ(rig.scene->findEntityById(other), nullptr);
+    EXPECT_EQ(rig.gone, 1);
+}
+
+TEST(ScriptingSystemBridge, OnDestroyFiresOnceWhenTheSceneIsUnloaded_1084)
+{
+    OnDestroyRig rig;
+    const uint32_t destroySelf = rig.graph.addNode("DestroyEntity");
+    rig.graph.addConnection(rig.publishNode, "Then", destroySelf, "Exec");
+    rig.start(rig.owner);
+
+    rig.sys.onSceneUnload(*rig.scene);
+    EXPECT_EQ(rig.gone, 1);
+    EXPECT_FALSE(rig.instance.isActive());
+}
+
+TEST(ScriptingSystemBridge, OnDestroyDoesNotFireAgainAtUnloadForAnEntityAlreadyGone_1084)
+{
+    OnDestroyRig rig;
+    rig.start(rig.owner);
+    rig.scene->removeEntity(rig.owner);
+    rig.sys.onSceneUnload(*rig.scene);
+    EXPECT_EQ(rig.gone, 1);
 }

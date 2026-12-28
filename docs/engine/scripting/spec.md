@@ -286,7 +286,8 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 
 **Scene unload:**
 
-1. `ScriptingSystem::onSceneUnload` calls `unregisterInstance` for every entry in `m_activeInstances`, which cancels EventBus subscriptions, drops `pendingActions`, and removes the entry. Scene-scope blackboard cleared.
+1. `ScriptingSystem::onSceneUnload` first fires the `OnDestroy` nodes of every script whose entity is still in the scene. An entity removed earlier fires them through `EntityDestroyedEvent`, which `Scene::removeEntity` publishes while the entity is still there.
+2. It then deactivates every entry in `m_activeInstances`, which cancels EventBus subscriptions, drops `pendingActions`, and removes the entry. Scene-scope blackboard cleared.
 
 **Shutdown:**
 
