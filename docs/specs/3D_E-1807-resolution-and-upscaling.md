@@ -70,8 +70,8 @@ graphics card.
 | AMD FSR 1, `fsr1` | spatial | MIT, *read* [L1] | compiles unchanged once its two headers are pasted in |
 | NVIDIA Image Scaling, `nis` | spatial | MIT, *read* [L2] | its GLSL uses Vulkan-style separate samplers; needs a small port, not tried |
 | Snapdragon GSR 1, `sgsr1` | spatial | BSD-3-Clause, *read* [L3] | compiles after small edits for desktop GLSL |
-| Snapdragon GSR 2, `sgsr2` | temporal | BSD-3-Clause, *read* [L3] | two-pass fragment form compiles after removing `set = 0` |
-| AMD FSR 2.2, `fsr2` | temporal | MIT, *read* [L4] | through the community OpenGL port [L5]; 3D_E-0659 found it needs `GL_KHR_shader_subgroup`, so it is offered only where the driver has that |
+| Snapdragon GSR 2, `sgsr2` | temporal | BSD-3-Clause, *read* [L3] | two-pass fragment form compiles after removing `set = 0`; it expects depth 0 at the near plane and its own motion encoding, so our depth and motion are converted first |
+| AMD FSR 2.2, `fsr2` | temporal | MIT, *read* [L4] | through the community OpenGL port [L5]; 3D_E-0659 found it needs `GL_KHR_shader_subgroup` and OpenGL 4.6 (it loads SPIR-V; our window asks for 4.5), so it is offered only where the context is 4.6 and the port's own check passes |
 
 All six may ship: MIT and BSD-3 ask for the notice, which goes in
 `THIRD_PARTY_NOTICES.md`. FSR 3.1 can replace FSR 2.2 under the same id
@@ -115,7 +115,7 @@ struct UpscaleInputs
     // Temporal only:
     GLuint     depth;          // reverse-Z, infinite far plane, size `from`
     GLuint     motion;         // UV space, current minus previous, without jitter
-    glm::vec2  jitter;         // pixels of `from`, each in [-0.5, 0.5]
+    glm::vec2  jitter;         // Taa::getJitterOffset(): the picture moves by minus this, in pixels of `from`, y up
     float      exposure;       // the value tone mapping will use
     float      deltaSeconds;
     float      nearPlane;
@@ -131,8 +131,11 @@ public:
     /// Asks the driver for the features needed, then compiles the shaders.
     /// False leaves a plain-English reason for the log.
     virtual bool initialize(const std::string& assetPath, std::string& reason) = 0;
-    /// Draws into `target` at `offset`. Touches nothing outside that rectangle.
-    virtual void render(const UpscaleInputs& in, GLuint target, glm::ivec2 offset) = 0;
+    /// Draws `to` pixels at `offset` of a framebuffer (0 is the window).
+    /// Touches nothing outside that rectangle.
+    /// False when it could not draw, such as a texture it could not allocate.
+    virtual bool render(const UpscaleInputs& in, GLuint targetFramebuffer,
+                        glm::ivec2 offset) = 0;
 };
 
 /// Every method compiled in, in the order Automatic prefers them.
@@ -141,7 +144,8 @@ std::vector<std::unique_ptr<IUpscaler>> createUpscalers();
 
 - What is offered depends on `initialize`, never on the maker's name.
 - Only methods in use hold textures. History is dropped on the events that set
-  `Renderer::dropTemporalHistory` today and on any size change.
+  `Renderer::dropTemporalHistory` today, on a camera cut (`isCameraCut`), and
+  on a change of size or method.
 - The handles are OpenGL ones. The Vulkan backend changes the handle type here
   as it does in the rest of the renderer.
 - Each shader follows `.claude/rules/shaders.md`: vendored files stay
@@ -156,7 +160,8 @@ Today's order was read in `Renderer::endFrame` and `Engine::run`. With a
 1. Scene, effects, anti-aliasing, bloom, exposure, tone mapping, colour
    grading: at the draw size, into `m_outputFbo`.
 2. 2D sprites onto `m_outputFbo`.
-3. **Enlarge to the window, then sharpen.** This replaces the stretch in
+3. **Enlarge, then sharpen**, to the window, or to the output when that is
+   larger, which is then shrunk to the window. This replaces the stretch in
    `blitToScreen` and keeps its black bars.
 4. Game UI, then the editor's frame: already at the window size, so text stays
    sharp whatever is chosen.
@@ -181,7 +186,7 @@ With a **temporal** method, `endFrame` splits at the point where TAA resolves:
 | Exposure | `m_exposure`, unchanged; it lags a few frames and is already the value the composite uses. |
 | Anti-aliasing | A temporal method does it. The saved choice stays in the file and is not run. |
 | Texture detail | With a temporal method, material textures in passes using `getSceneProjection` are read with a mip bias of `log2(draw / output) - 1` [L4]. None is set today. Spatial methods leave it at 0. |
-| Sharpening | Once, last, at the window size, with `cas.frag.glsl`; skipped when the method `sharpens`. When nothing is enlarged, only FXAA's sharpening runs, as today. When something is, FXAA's early one is skipped. |
+| Sharpening | Once, after the last enlarging and at the size it made: by that step itself if it `sharpens`, else with `cas.frag.glsl`. An earlier step gets sharpness 0. When something is enlarged, FXAA's early sharpening is skipped. When nothing is, it is the only one, and the Sharpness setting drives it. |
 | Screenshots | `FrameDiagnostics` reads the window's picture, so F11, `--stills` and `--demo-capture` show the upscaled result. The F11 report gains draw size, output size and method. |
 | Editor viewport | Drawn at the panel's size with no upscaling, so picking and lines stay exact. The settings act in play mode. |
 
@@ -196,30 +201,49 @@ struct FramePlan
     glm::ivec2    draw;
     glm::ivec2    output;
     glm::ivec2    window;
-    std::string   upscaler;     // draw -> output; empty: none
+    std::string   upscaler;     // enlarges `draw`; empty: none
     std::string   fit;          // output -> window; empty: plain copy or shrink
-    AntiAliasMode antiAlias;    // what the scene pass really uses
-    bool          sharpen;
+    AntiAliasMode antiAlias;    // for the scene pass; TAA with a temporal upscaler
+    bool          sharpen;      // the cas pass runs after the last enlarging
     std::string   missing;      // the saved method this computer cannot run, or empty
 };
 
-FramePlan planFrame(const DisplaySettings& display, glm::ivec2 window,
+FramePlan planFrame(const DisplaySettings& effective, glm::ivec2 window,
                     const std::vector<UpscalerInfo>& usable);
+
+/// The § 4.8 flags; empty: not given.
+struct DisplayOverrides
+{
+    std::optional<glm::ivec2>  outputSize;
+    std::optional<float>       renderScale;
+    std::optional<std::string> upscaler;
+};
+
+/// What every caller passes to planFrame, never the saved settings: a saved
+/// output larger than the screen becomes native, then the flags are laid over.
+DisplaySettings effectiveDisplay(const DisplaySettings& saved,
+                                 const DisplayOverrides& flags, glm::ivec2 screen);
+
+/// The scale § 4.5 chooses, before "Method off" raises it. The pages show it,
+/// and leaving a named preset stores it.
+float chosenScale(const DisplaySettings& effective, glm::ivec2 output);
 ```
 
 | Situation | Result | Why |
 |---|---|---|
-| Draw equals output equals window | nothing runs; a plain copy | choosing nothing must cost nothing |
-| Draw above output (Ultra, or a slider above 100 %) | linear shrink, no method | an upscaler has nothing to enlarge |
+| Draw equals output equals window, whatever the method | nothing runs; a plain copy; the saved anti-aliasing runs | choosing nothing must cost nothing |
+| Draw equal to or above output (Ultra, or a slider above 100 %) | `upscaler` empty; a linear shrink to the output if draw is larger; then `fit` if the window is larger | an upscaler has nothing to enlarge |
+| Output larger than the window | the method draws the whole output, which is then shrunk | a timed run must do the work of the size it names |
 | Spatial method, with any anti-aliasing or none | allowed | with none, the page warns: jagged edges are enlarged too |
-| Temporal method, with saved TAA, SMAA, FXAA or MSAA | method runs, saved anti-aliasing does not | two temporal passes blur; the others would be paid for twice |
+| Temporal method, draw below output, any saved anti-aliasing | method runs, saved anti-aliasing does not; `antiAlias` is TAA, so jitter, motion vectors and dynamic lighting (GI) run as with TAA and only its resolve is replaced | two temporal passes blur; the others would be paid for twice |
 | Temporal to the output, then spatial to the window | allowed | each does its own job; this is the combination worth having |
-| Spatial to the output, then spatial to the window | refused: one step, draw to window | the second pass enlarges the first one's mistakes |
+| Spatial to the output, then spatial to the window | refused: one step, draw to window; `upscaler` names the method, `fit` is empty | the second pass enlarges the first one's mistakes |
 | Temporal, then temporal | refused | the second needs jitter that the first has used up; reasoned, not measured |
 | Method off, output smaller than the window | `fit` still runs | something must fill the screen |
 
 *Automatic* takes the first usable entry in `createUpscalers()` order; for
-`fit`, the first usable spatial one. `simple` is last and always usable. A
+`fit`, the first usable spatial one. With a spatial method, any
+`fit` step uses that method and the saved `fit` is not read. `simple` is last and always usable. A
 method moves ahead of another only on the measurements in § 7.
 
 ### 4.5 Sizes
@@ -237,9 +261,9 @@ method moves ahead of another only on the measurements in § 7.
   1, 1/1.5, 1/1.7, 1/2 and 1/3 that keeps output pixels times its square
   within 1.1 x 1920 x 1080, or 1/3 if none does. So a preset draws about as many
   pixels on every screen.
-- **Leaving a named preset**, by any option, first writes the scale in use into
-  `renderScale`. Otherwise turning bloom off on a 4K screen would quadruple the
-  pixels drawn.
+- **Leaving a named preset**, by any option, first writes `chosenScale` into
+  `renderScale`, also while the method is off. Otherwise turning bloom off on
+  a 4K screen would quadruple the pixels drawn.
 
 | Card | Preset (default) | On 1920x1080 | On 2560x1440 | On 3840x2160 |
 |---|---|---|---|---|
@@ -268,8 +292,8 @@ tables, keyboard-adjustable, readable at 2x text.
 | (text line) | "Draws 1920 x 1080, shows 3840 x 2160" and the method running | |
 
 The quality level is not saved: it is the name of the scale, *Custom* when none
-matches. Picking one writes `renderScale` and sets the preset to Custom.
-Under Anti-aliasing, a temporal method shows "Done by <method>". Methods that
+matches. It and the slider show `chosenScale`. Picking one writes
+`renderScale` and sets the preset to Custom. Under Anti-aliasing, a temporal method shows "Done by <method>". Methods that
 cannot run are not listed; the log gives each reason once.
 
 The editor's *Render > Play Mode Resolution* menu goes; its choice becomes
@@ -328,7 +352,7 @@ temporal step gets its own `Upscale` GPU pass, outside `PostProcess` because
 - **INV-2** — A saved method that is unknown or not usable gives what `auto` gives, names itself in `missing`, and stays in the file until the player picks another.
   *Test:* `tests/test_frame_plan.cpp` with a made-up id; `tests/test_settings.cpp` saves and reloads that id.
   *Breaks when:* loading replaces an unknown id with `auto`.
-- **INV-3** — For every named preset and every output from 1280x720 to 3840x2160 the drawn pixels stay within 1.1 x 1920 x 1080 times the row's scale squared, apart from rounding. For Custom the scale is `renderScale` exactly, and going from a named preset to Custom keeps the draw size.
+- **INV-3** — With a method on, for every named preset and every output from 1280x720 to 3840x2160 the drawn pixels stay within 1.1 x 1920 x 1080 times the row's scale squared, apart from rounding. For Custom the scale is `renderScale` exactly, and going from a named preset to Custom keeps the draw size.
   *Test:* `tests/test_frame_plan.cpp` over a list of sizes, 3440x1440 included; `tests/test_graphics_settings_page.cpp` switches bloom off at 3840x2160.
   *Breaks when:* a preset's row is applied to the output size directly, or Custom inherits the row's scale.
 - **INV-4** — The new fields survive save and load. A file without them loads as § 4.7 says. A malformed or non-positive `outputResolution` loads as native, and sharpness is held to 0..1.
@@ -344,7 +368,7 @@ temporal step gets its own `Upscale` GPU pass, outside `PostProcess` because
   *Test:* `tests/test_upscalers.cpp`.
   *Breaks when:* the sharpening or an enlarging pass runs at equal sizes.
 - **INV-8** — Sharpening runs at most once a frame, after the last enlarging.
-  *Test:* `tests/test_upscalers.cpp`: with FXAA and an enlarged picture, sharpness 0 and 1 differ in the window and give the same `m_outputFbo`.
+  *Test:* `tests/test_upscalers.cpp`: with FXAA and an enlarged picture, sharpness 0 and 1 differ in the window and give the same `m_outputFbo`; a stand-in method that `sharpens`, followed by a `fit`, is given sharpness 0.
   *Breaks when:* FXAA's early sharpening still runs when the picture is enlarged.
 - **INV-9** — The size line shows the plan the frame was drawn with.
   *Test:* `tests/test_graphics_settings_page.cpp` compares the text with `planFrame`; by hand, it equals `extra.drawn_size` in a frame log of the same settings.
@@ -453,10 +477,13 @@ untested until 3D_E-1809 finds a card, and the README says so.
 - `docs/specs/3D_E-0035-graphics-settings-menu.md`: slice 1 adds the method and
   sharpness rows to § 4.4 and to INV-2's exceptions and widens the slider;
   slice 2 adds the resolution row and amends § 4.2 and § 4.4: a named preset's
-  `renderScale` is then scaled by § 4.5 here, and picking Custom writes the scale
-  in use instead of only the label. Its INV-1 still holds.
+  `renderScale` is then scaled by § 4.5 here, and picking Custom writes
+  `chosenScale` instead of only the label. Its INV-1 still holds.
 - `docs/phases/phase_10_tier1_render_scale_and_presets_design.md` §§ 3.1 and
   3.2: each slice notes that this spec replaces the matching clause.
+- `CLAUDE.md` § Performance: from slice 2 the 60 FPS command adds
+  `--output-size=1920x1080`; today its size is the fixed play resolution, and
+  Native would follow the window.
 - `README.md`: the new flags, the methods, the untested Intel card.
 - `THIRD_PARTY_NOTICES.md` and `external/`: one entry per vendored method,
   with a pin reason where there is no release (`.claude/rules/dependency-pins.md`).
@@ -480,11 +507,11 @@ No CPU copy of any upscaler is kept, so no parity test is needed.
 ## 14. Resource cost
 
 Only the methods in use hold memory. A spatial method needs one RGBA8 picture
-at the window size (about 32 MB at 3840x2160). A temporal one adds HDR pictures
+at the window size, or the output size when larger (about 32 MB at 3840x2160). A temporal one adds HDR pictures
 at the output size: history, result, bloom and the composite. AMD gives 90 to
 115 MB for FSR 2 at 1920x1080 in Quality mode [L4]; ours are not measured.
-Everything is freed when the method changes. No new library is linked: only
-shader sources are added.
+Everything is freed when the method changes. Only shader sources are
+added, except for FSR 2, whose port brings C++ code that is compiled in.
 
 ## 15. Open questions
 
