@@ -75,9 +75,9 @@ public:
     /// @brief Returns true if all viewpoints have been captured.
     bool isComplete() const;
 
-    /// @brief True when at least one picture was saved. A finished run without
-    ///        one has failed.
-    bool hasSavedPicture() const { return !m_captures.empty(); }
+    /// @brief True when the run has no picture at all, or could not save one of
+    ///        them. Judge a run by this once it has ended.
+    bool isMissingPictures() const { return m_captures.empty() || m_unsavedPictures > 0; }
 
     /// @brief This run's directory; empty before start() and when it could not
     ///        be created.
@@ -128,6 +128,7 @@ private:
     int m_currentRotation = 0;
     int m_settleCounter = 0;
     int m_captureIndex = 0;
+    int m_unsavedPictures = 0;
 
     /// Frames to wait after scene load before first capture.
     static constexpr int INITIAL_SETTLE_FRAMES = 30;

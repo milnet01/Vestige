@@ -13,6 +13,7 @@
 #include "test_helpers.h"
 
 #include <filesystem>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <string>
@@ -217,13 +218,15 @@ TEST(ProfileLog, TheLogGoesOnAfterAWriteThatStoppedInsideARow)
             log.open(path);
             profiler.endFrame(0.016f);
             log.sample(profiler, 0.0);
+            const std::uintmax_t whole = std::filesystem::file_size(path);
             {
-                const Testing::ScopedFileSizeLimit full(std::filesystem::file_size(path) + 10);
+                const Testing::ScopedFileSizeLimit full(whole + 10);
                 log.sample(profiler, 1.0);
             }
+            const bool isCutBack = std::filesystem::file_size(path) == whole;
             log.sample(profiler, 2.0);
             log.close();
-            std::_Exit(0);
+            std::_Exit(isCutBack ? 0 : 1);
         },
         ::testing::ExitedWithCode(0), "");
 
@@ -237,6 +240,30 @@ TEST(ProfileLog, TheLogGoesOnAfterAWriteThatStoppedInsideARow)
     EXPECT_EQ(lines[0], "time_s,category,name,depth,ms,fps");
     EXPECT_EQ(lines[1], "2.00,frame,total,0,16.000,1.0");
     EXPECT_EQ(lines[2].rfind("2.00,cpu,total,0,", 0), 0u) << lines[2];
+}
+
+// The log was moved away and another file took its name: that one is not ours.
+TEST(ProfileLog, AFailedWriteNeverTouchesAnotherFileOfTheSameName)
+{
+    const Testing::ScopedTempDir temp("profile_log");
+    const std::filesystem::path path = temp.path() / "run.csv";
+    const std::string other(500, 'x');
+    EXPECT_EXIT(
+        {
+            PerformanceProfiler profiler;
+            ProfileLog log;
+            log.open(path.string());
+            profiler.endFrame(0.016f);
+            log.sample(profiler, 0.0);
+            std::filesystem::rename(path, temp.path() / "moved.csv");
+            std::ofstream(path) << other;
+            const Testing::ScopedFileSizeLimit full(
+                std::filesystem::file_size(temp.path() / "moved.csv") + 10);
+            log.sample(profiler, 1.0);
+            std::_Exit(0);
+        },
+        ::testing::ExitedWithCode(0), "");
+    EXPECT_EQ(std::filesystem::file_size(path), other.size());
 }
 #endif
 

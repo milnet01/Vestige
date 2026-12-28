@@ -18,6 +18,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace Vestige
@@ -153,6 +154,37 @@ static std::vector<unsigned char> readFramebufferRgb(int w, int h)
     return pixels;
 }
 
+bool FrameDiagnostics::writeRgbPng(const std::string& pngPath, int width, int height,
+                                   const std::vector<unsigned char>& pixels)
+{
+    // Encoded in memory first: stbi_write_png reports success however little of
+    // the file reached the disk.
+    std::string png;
+    const auto append = [](void* context, void* data, int size)
+    {
+        static_cast<std::string*>(context)->append(static_cast<const char*>(data),
+                                                   static_cast<size_t>(size));
+    };
+    if (!stbi_write_png_to_func(append, &png, width, height, 3, pixels.data(), width * 3))
+    {
+        return false;
+    }
+    std::ofstream out(pngPath, std::ios::binary | std::ios::trunc);
+    if (!out)
+    {
+        return false;
+    }
+    out.write(png.data(), static_cast<std::streamsize>(png.size()));
+    out.close();  // a full disk can show only here
+    if (!out)
+    {
+        std::error_code ignore;
+        std::filesystem::remove(pngPath, ignore);
+        return false;
+    }
+    return true;
+}
+
 bool FrameDiagnostics::savePng(const std::string& pngPath, int width, int height)
 {
     if (width <= 0 || height <= 0)
@@ -160,7 +192,7 @@ bool FrameDiagnostics::savePng(const std::string& pngPath, int width, int height
         return false;
     }
     const std::vector<unsigned char> pixels = readFramebufferRgb(width, height);
-    if (!stbi_write_png(pngPath.c_str(), width, height, 3, pixels.data(), width * 3))
+    if (!writeRgbPng(pngPath, width, height, pixels))
     {
         Logger::error("FrameDiagnostics: failed to write PNG: " + Logger::fileNameForLog(pngPath));
         return false;
@@ -182,10 +214,9 @@ static std::string captureImpl(const Renderer& renderer,
     int w = windowWidth;
     int h = windowHeight;
     std::vector<unsigned char> pixels = readFramebufferRgb(w, h);
-    int rowBytes = w * 3;
 
     // Save PNG
-    if (!stbi_write_png(pngPath.c_str(), w, h, 3, pixels.data(), rowBytes))
+    if (!FrameDiagnostics::writeRgbPng(pngPath, w, h, pixels))
     {
         Logger::error("FrameDiagnostics: failed to write PNG: " + Logger::fileNameForLog(pngPath));
         return "";
@@ -296,6 +327,11 @@ static std::string captureImpl(const Renderer& renderer,
     report.close();
 
     Logger::info("Frame diagnostic saved: " + Logger::fileNameForLog(pngPath));
+    if (!report)
+    {
+        Logger::error("FrameDiagnostics: failed to write report: " + Logger::fileNameForLog(txtPath));
+        return pngPath;
+    }
     Logger::info("Frame report saved: " + Logger::fileNameForLog(txtPath));
 
     return pngPath;

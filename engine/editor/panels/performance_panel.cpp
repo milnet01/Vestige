@@ -355,6 +355,24 @@ void PerformancePanel::drawCpuTab(PerformanceProfiler& profiler)
     }
 }
 
+std::string PerformancePanel::videoMemoryLabel(const MemoryTracker& memory)
+{
+    if (!memory.hasGpuUsed())
+    {
+        return "GPU VRAM data unavailable on this system";
+    }
+    const std::size_t used = memory.getGpuUsedMB();
+    const std::size_t total = memory.getGpuTotalMB();
+    if (total == 0)
+    {
+        return std::to_string(used) + " MB used";
+    }
+    char label[64];
+    snprintf(label, sizeof(label), "%zu / %zu MB (%.0f%%)", used, total,
+             100.0 * static_cast<double>(used) / static_cast<double>(total));
+    return label;
+}
+
 void PerformancePanel::drawMemoryTab(PerformanceProfiler& profiler)
 {
     auto& mem = profiler.getMemoryTracker();
@@ -363,20 +381,20 @@ void PerformancePanel::drawMemoryTab(PerformanceProfiler& profiler)
     // counters (no global operator new/delete override), so they would read
     // zero. 3D_E-0787.
     ImGui::Text("GPU VRAM (this process)");
-    size_t gpuUsed = mem.getGpuUsedMB();
-    size_t gpuTotal = mem.getGpuTotalMB();
-
-    if (gpuTotal > 0 && mem.hasGpuUsed())
+    const std::string label = videoMemoryLabel(mem);
+    if (!mem.hasGpuUsed())
     {
-        float fraction = static_cast<float>(gpuUsed) / static_cast<float>(gpuTotal);
-        char label[64];
-        snprintf(label, sizeof(label), "%zu / %zu MB (%.0f%%)",
-                 gpuUsed, gpuTotal, static_cast<double>(fraction) * 100.0);
-        ImGui::ProgressBar(fraction, ImVec2(-1, 0), label);
+        ImGui::TextDisabled("%s", label.c_str());
+    }
+    else if (mem.getGpuTotalMB() == 0)
+    {
+        ImGui::TextUnformatted(label.c_str());
     }
     else
     {
-        ImGui::TextDisabled("GPU VRAM data unavailable on this system");
+        const float fraction = static_cast<float>(mem.getGpuUsedMB())
+                               / static_cast<float>(mem.getGpuTotalMB());
+        ImGui::ProgressBar(fraction, ImVec2(-1, 0), label.c_str());
     }
 }
 

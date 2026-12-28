@@ -12,6 +12,7 @@
 namespace Vestige
 {
 
+class MemoryTracker;
 class PerformanceProfiler;
 class Renderer;
 class Timer;
@@ -35,6 +36,11 @@ public:
     /// @brief Label for the frame-rate mode: "[VSync]" when vsync is on,
     ///        "[Uncapped]" for cap 0, otherwise "[N FPS cap]" from the real cap.
     static std::string frameCapLabel(int cap, bool vsync);
+
+    /// @brief This process's video memory as text: used and total, used alone
+    ///        when the card's size is unknown (Intel's Linux drivers publish
+    ///        none), or that there is no reading.
+    static std::string videoMemoryLabel(const MemoryTracker& memory);
 
     bool isOpen() const override { return m_open; }
     void setOpen(bool open) override { m_open = open; }

@@ -195,7 +195,8 @@ public:
     bool initialize(const EngineConfig& config);
 
     /// @brief Runs the main engine loop until the window is closed.
-    /// @return False when a --visual-test or --stills run saved no picture.
+    /// @return False when a --visual-test, --stills or --demo-capture run could
+    ///         not save all its pictures.
     bool run();
 
     /// @brief AX3 B5 — bakes the active scene's acoustics (offline image-source
@@ -364,6 +365,7 @@ private:
     static constexpr double DEMO_CAPTURE_FPS = 30.0;  ///< --demo-capture frame rate
     std::string m_demoCaptureDir;        ///< Empty = no frame capture.
     int m_demoCaptureFrame = 0;
+    bool m_isMissingDemoFrames = false;  ///< A frame could not be saved.
     std::string m_assetPath;
 
     /// @brief Persistent user settings loaded from

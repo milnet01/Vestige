@@ -9,10 +9,13 @@
 #include "core/logger.h"
 #include "profiler/performance_profiler.h"
 
-#include <cstdint>
 #include <cstdio>
-#include <filesystem>
-#include <system_error>
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace Vestige
 {
@@ -32,6 +35,20 @@ const char* categoryStr(ProfileCategory c)
         case ProfileCategory::Mem:   return "mem";
     }
     return "?";
+}
+
+/// @brief Cuts the open @p file to @p bytes and goes on writing there. By
+///        handle, not by name: another file may have taken the name.
+void cutOpenFile(std::FILE* file, long bytes)
+{
+    std::fseek(file, bytes, SEEK_SET);
+#ifdef _WIN32
+    const bool cut = _chsize_s(_fileno(file), bytes) == 0;
+#else
+    const bool cut = ::ftruncate(fileno(file), bytes) == 0;
+#endif
+    // Not every file can be cut (a device); nothing more can be done then.
+    (void)cut;
 }
 
 /// @brief snprintf a double into a std::string at fixed precision (no locale
@@ -151,9 +168,7 @@ void ProfileLog::append(const std::string& rows, std::size_t rowCount)
     }
     // A write can stop inside a row; a reader would trip over the piece.
     std::clearerr(m_file);
-    std::error_code ignore;
-    std::filesystem::resize_file(m_path, static_cast<std::uintmax_t>(m_goodBytes), ignore);
-    std::fseek(m_file, m_goodBytes, SEEK_SET);
+    cutOpenFile(m_file, m_goodBytes);
     m_lostRows += rowCount;
     if (!m_warnedOfFailure)
     {

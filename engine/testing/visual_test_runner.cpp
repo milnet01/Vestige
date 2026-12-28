@@ -52,6 +52,7 @@ void VisualTestRunner::start(const std::string& outputBaseDir)
     m_settleCounter = INITIAL_SETTLE_FRAMES;
     m_state = State::INITIAL_SETTLE;
     m_captures.clear();
+    m_unsavedPictures = 0;
 
     // Count total captures for the log message
     int total = 0;
@@ -159,6 +160,10 @@ void VisualTestRunner::captureAndAdvance(Camera& camera, const Renderer& rendere
         Logger::info("Visual test [" + std::to_string(m_captureIndex + 1)
                      + "]: " + basename);
     }
+    else
+    {
+        ++m_unsavedPictures;
+    }
 
     m_captureIndex++;
     m_currentRotation++;
@@ -214,6 +219,11 @@ void VisualTestRunner::writeSummary()
 
     out << "=== End Summary ===\n";
     out.close();
+    if (!out)
+    {
+        Logger::error("VisualTestRunner: failed to write summary: " + path);
+        return;
+    }
 
     Logger::info("Visual test summary written: " + path);
 }

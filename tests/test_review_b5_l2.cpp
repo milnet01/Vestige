@@ -19,10 +19,12 @@
 #include "editor/panels/inspector_panel.h"
 #include "editor/panels/performance_panel.h"
 #include "editor/panels/settings_editor_panel.h"
+#include "profiler/memory_tracker.h"
 #include "scene/entity.h"
 #include "scene/particle_emitter.h"
 #include "scene/scene.h"
 #include "scene/water_surface.h"
+#include "test_helpers.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -98,6 +100,23 @@ TEST(ReviewB5L2Performance, FrameCapLabelFollowsTheRealCap_R1121)
     EXPECT_EQ(PerformancePanel::frameCapLabel(60, false), "[60 FPS cap]");
     EXPECT_EQ(PerformancePanel::frameCapLabel(30, false), "[30 FPS cap]");
     EXPECT_EQ(PerformancePanel::frameCapLabel(144, true), "[VSync]");
+}
+
+// A card whose size the driver does not publish (Intel on Linux) still shows
+// what Vestige uses of it.
+TEST(ReviewB5L2Performance, UsedVideoMemoryShowsWithoutTheCardsSize)
+{
+    const Testing::ScopedTempDir noCards("no_cards");
+    MemoryTracker memory;
+    EXPECT_EQ(PerformancePanel::videoMemoryLabel(memory),
+              "GPU VRAM data unavailable on this system");
+
+    DrmClient client;
+    client.pdev = "0000:03:00.0";
+    client.engineNs = 1000;
+    client.vramBytes = 700ULL * 1024ULL * 1024ULL;
+    memory.readCard({client}, noCards.path().string());
+    EXPECT_EQ(PerformancePanel::videoMemoryLabel(memory), "700 MB used");
 }
 
 // ---------------------------------------------------------------------------

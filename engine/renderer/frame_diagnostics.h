@@ -9,6 +9,7 @@
 #include "renderer/camera.h"
 
 #include <string>
+#include <vector>
 
 namespace Vestige
 {
@@ -54,6 +55,11 @@ public:
     /// @brief Creates the folder (and parents) if missing.
     /// @return True if the folder exists afterwards.
     static bool ensureOutputDir(const std::string& dir);
+
+    /// @brief Writes top-down RGB8 rows to a PNG. True only when the whole file
+    ///        was written; what a failed write (a full disk) left is removed.
+    static bool writeRgbPng(const std::string& pngPath, int width, int height,
+                            const std::vector<unsigned char>& pixels);
 
     /// @brief Writes the current default framebuffer to a PNG, nothing else.
     ///

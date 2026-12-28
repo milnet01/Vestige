@@ -1856,6 +1856,7 @@ bool Engine::run()
                     Logger::error("--demo-capture: cannot create " + m_demoCaptureDir
                                   + ": " + ec.message());
                     m_demoCaptureDir.clear();
+                    m_isMissingDemoFrames = true;
                 }
                 else
                 {
@@ -2816,9 +2817,12 @@ bool Engine::run()
         {
             char name[32];
             std::snprintf(name, sizeof(name), "frame_%05d.png", m_demoCaptureFrame++);
-            FrameDiagnostics::savePng(
-                (std::filesystem::path(m_demoCaptureDir) / name).string(),
-                m_window->getWidth(), m_window->getHeight());
+            if (!FrameDiagnostics::savePng(
+                    (std::filesystem::path(m_demoCaptureDir) / name).string(),
+                    m_window->getWidth(), m_window->getHeight()))
+            {
+                m_isMissingDemoFrames = true;
+            }
         }
 
         // 9. Window — swap buffers (flushes GPU work, making query results available)
@@ -2865,9 +2869,9 @@ bool Engine::run()
 
     Logger::info("Main loop ended");
 
-    if (m_visualTestMode && !m_visualTestRunner.hasSavedPicture())
+    if ((m_visualTestMode && m_visualTestRunner.isMissingPictures()) || m_isMissingDemoFrames)
     {
-        Logger::error("Visual test: no picture was saved, so this run failed");
+        Logger::error("Not every picture was saved, so this run failed");
         return false;
     }
     return true;

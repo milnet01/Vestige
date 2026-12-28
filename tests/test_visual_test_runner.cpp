@@ -60,5 +60,5 @@ TEST(VisualTestRunner, AnUnusableFolderEndsTheRunWithoutThrowing)
     EXPECT_NO_THROW(runner.start((notAFolder / "runs").string()));
     EXPECT_TRUE(runner.isComplete());
     EXPECT_TRUE(runner.outputDir().empty());
-    EXPECT_FALSE(runner.hasSavedPicture());
+    EXPECT_TRUE(runner.isMissingPictures());
 }

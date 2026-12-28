@@ -984,14 +984,14 @@ if(Python3_FOUND)
         set_tests_properties(ProcessLockedScenePathKeepsTheDemo PROPERTIES
                              SKIP_RETURN_CODE 77 LABELS process TIMEOUT 330)
         add_test(
-            NAME ProcessStillsWithoutAPictureFail
+            NAME ProcessStillsOnAFullDiskFail
             COMMAND Python3::Interpreter -I
-                    ${CMAKE_CURRENT_SOURCE_DIR}/process/stills_without_a_picture_fail.py
+                    ${CMAKE_CURRENT_SOURCE_DIR}/process/stills_on_a_full_disk_fail.py
                     $<TARGET_FILE:vestige>
                     ${CMAKE_SOURCE_DIR}/assets
-                    ${CMAKE_CURRENT_BINARY_DIR}/process/stills_without_a_picture_fail
+                    ${CMAKE_CURRENT_BINARY_DIR}/process/stills_on_a_full_disk_fail
         )
-        set_tests_properties(ProcessStillsWithoutAPictureFail PROPERTIES
+        set_tests_properties(ProcessStillsOnAFullDiskFail PROPERTIES
                              LABELS process TIMEOUT 330)
         # An installed copy loads its libraries, has the asset-install rule and
         # ships no third-party files (3D_E-1049). Does not install the assets.
