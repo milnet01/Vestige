@@ -26,6 +26,18 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-28 Fixed — shadows, smearing and bumpy walls
+
+- **Fixed**: shadows cover the whole area they are meant to, and an object or
+  grass between the sun and the view keeps its shadow (3D_E-1629).
+- **Fixed**: height maps raise their bright parts, so bricks stand out from the
+  mortar instead of sinking behind it (3D_E-1644).
+- **Fixed**: terrain, grass, water and particles no longer disturb the motion
+  and lighting data of the objects behind them, which could smear
+  (3D_E-1636).
+- **Fixed**: a still view no longer reports movement to the anti-aliasing, and
+  the sky follows the camera when it turns (3D_E-1637).
+
 ### 2026-12-28 Fixed — menus, key bindings and the model preview
 
 - **Fixed**: menu buttons no longer overlap at large interface scales. A click

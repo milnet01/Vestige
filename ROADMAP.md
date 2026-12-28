@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1776 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1778 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -22183,7 +22183,7 @@ until every batch is done.
   Priority: 3 — controller users; spec promise.
   Lanes: ui, input, accessibility.
 
-- 📋 [3D_E-1629] **Each shadow cascade covers the full depth of the view slice it was fitted to. A mesh between the sun and a shadow cascade still casts into it.**
+- ✅ [3D_E-1629] **Each shadow cascade covers the full depth of the view slice it was fitted to. A mesh between the sun and a shadow cascade still casts into it.**
   Part 1. Each shadow cascade covers the full depth of the view slice it was fitted to.
   Where: engine/renderer/cascaded_shadow_map.cpp computeCascadeMatrix.
   What: minZ and maxZ go to glm::ortho as near and far, mirroring the depth range.
@@ -22195,6 +22195,8 @@ until every batch is done.
   Fix: Use CascadedShadowMap::boundsOverlapCascadeXY for shadow casters.
   Done when: a test keeps a caster far toward the sun inside the cascade XY footprint.
   Review ref: 27-1, 27-2.
+  Shipped 2026-12-28 in 2da997c3. Tests: test_cascaded_shadow_map.cpp,
+  test_grass_renderer_gl_state.cpp.
   **Layman:** Surfaces that should be shaded can look sunlit close to the camera. Sunlight can leak through a roof or other object that is well above the area being viewed.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22279,24 +22281,26 @@ until every batch is done.
   Priority: 3 — Needs the same tree file used both ways.
   Lanes: renderer, foliage.
 
-- 📋 [3D_E-1636] **Only opaque scene objects write the motion, normal and light-bounce buffers.**
+- ✅ [3D_E-1636] **Only opaque scene objects write the motion, normal and light-bounce buffers.**
   Where: engine/renderer/renderer.cpp end of renderScene; engine.cpp main passes.
   What: Attachments 1-3 are writable while shaders without those outputs draw.
   Fix: Keep masks 1-3 off until the last scene-target draw, then restore them.
   Done when: a test reads attachments 1-3 unchanged after a terrain and a water draw.
   Review ref: 29-2.
+  Shipped 2026-12-28 in 9d9cd74b. Tests: test_scene_attachments.cpp.
   **Layman:** Terrain, grass, trees and water may ghost, smear or add stray bounce light, depending on the graphics driver.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — Default TAA; values are undefined by the GL spec.
   Lanes: renderer.
 
-- 📋 [3D_E-1637] **Motion vectors exclude the anti-aliasing jitter.**
+- ✅ [3D_E-1637] **Motion vectors exclude the anti-aliasing jitter.**
   Where: engine/renderer/renderer.cpp renderScene and motion shaders.
   What: With a still camera and scene, motion equals the change in jitter.
   Fix: Compute motion from unjittered current and previous matrices (scene pass and camera motion pass); amend the design.
   Done when: a still camera and scene give zero motion on consecutive jittered frames.
   Review ref: 29-3.
+  Shipped 2026-12-28 in bb24ba57. Tests: test_scene_attachments.cpp.
   **Layman:** With the default anti-aliasing a still picture may wobble very slightly and look soft.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22387,12 +22391,13 @@ until every batch is done.
   Priority: 3 — needs mirrored objects.
   Lanes: renderer, shaders.
 
-- 📋 [3D_E-1644] **Height maps raise the bright parts, matching their self-shadowing.**
+- ✅ [3D_E-1644] **Height maps raise the bright parts, matching their self-shadowing.**
   Where: assets/shaders/scene.frag.glsl parallaxOcclusionMap
   What: the march reads height as depth, while pomSelfShadow reads it as height.
   Fix: march against 1.0 - height, keeping the shadow pass on height.
   Done when: a readback test with one raised white square shows it standing out and shadowed on the matching side.
   Review ref: 30-3.
+  Shipped 2026-12-28 in f7649a8c. Tests: test_pom.cpp.
   **Layman:** Bumpy brick surfaces look pressed in where they should stick out.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24717,6 +24722,31 @@ until every batch is done.
   Source: fixer-2026-12-28.
   Priority: 4 — one test on one machine.
   Lanes: tests, renderer.
+
+- 📋 [3D_E-1777] **Terrain, grass, trees and particles are smoothed by the anti-aliasing like scene objects.**
+  Where: the terrain, grass, foliage, tree and particle draws after renderScene.
+  What: scene objects are drawn with the TAA jitter and these are not, so TAA
+  collects no extra samples for them. Read from the code; the visible size is
+  not measured.
+  Done when: they use the frame's jittered projection, a moving view shows no new
+  shimmer, and the 60 FPS floor holds.
+  **Layman:** Edges of grass and hills may stay rougher than the edges of buildings.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 3 — most of an outdoor picture gets less smoothing than it could.
+  Lanes: renderer.
+
+- 📋 [3D_E-1778] **Light bounce ignores an object hidden behind grass or terrain.**
+  Where: scene target attachments 2 and 3 (normal, light bounce) and their
+  readers.
+  What: a nearer surface drawn later leaves the hidden object's values there.
+  3D_E-1636 solved the same case for motion by comparing depth.
+  Done when: a test shows a covered object adds no bounce light.
+  **Layman:** A hidden object could add a little stray light to what stands in front of it.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 4 — no visible fault seen.
+  Lanes: renderer.
 
 ## 0.3.0 — An editor a builder can use
 
