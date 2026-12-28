@@ -4,7 +4,7 @@
 #include "ui/ui_interaction_prompt.h"
 #include "localization/localization_service.h"
 #include "renderer/camera.h"
-#include "renderer/text_renderer.h"
+#include "ui/ui_text_backing.h"
 #include "ui/ui_world_projection.h"
 
 #include <algorithm>
@@ -46,7 +46,7 @@ const std::string& UIInteractionPrompt::composedText() const
     return m_composed;
 }
 
-void UIInteractionPrompt::render(SpriteBatchRenderer& /*batch*/,
+void UIInteractionPrompt::render(SpriteBatchRenderer& batch,
                                   const glm::vec2& /*parentOffset*/,
                                   int screenWidth, int screenHeight)
 {
@@ -68,8 +68,8 @@ void UIInteractionPrompt::render(SpriteBatchRenderer& /*batch*/,
     if (!proj.visible) return;
 
     const glm::vec2 finalPos = proj.screenPos + screenOffset;
-    textRenderer->renderText2D(composedText(), finalPos.x, finalPos.y,
-                                scale, color, screenWidth, screenHeight, alpha);
+    renderTextOnBacking(batch, *textRenderer, composedText(), finalPos, scale, color,
+                        screenWidth, screenHeight, alpha);
 }
 
 } // namespace Vestige

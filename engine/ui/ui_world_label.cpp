@@ -3,13 +3,13 @@
 
 #include "ui/ui_world_label.h"
 #include "renderer/camera.h"
-#include "renderer/text_renderer.h"
+#include "ui/ui_text_backing.h"
 #include "ui/ui_world_projection.h"
 
 namespace Vestige
 {
 
-void UIWorldLabel::render(SpriteBatchRenderer& /*batch*/,
+void UIWorldLabel::render(SpriteBatchRenderer& batch,
                            const glm::vec2& /*parentOffset*/,
                            int screenWidth, int screenHeight)
 {
@@ -26,8 +26,8 @@ void UIWorldLabel::render(SpriteBatchRenderer& /*batch*/,
     if (!proj.visible) return;
 
     const glm::vec2 finalPos = proj.screenPos + screenOffset;
-    textRenderer->renderText2D(text, finalPos.x, finalPos.y, scale, color,
-                                screenWidth, screenHeight);
+    renderTextOnBacking(batch, *textRenderer, text, finalPos, scale, color,
+                        screenWidth, screenHeight);
 }
 
 } // namespace Vestige

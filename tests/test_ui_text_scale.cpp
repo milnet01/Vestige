@@ -292,6 +292,34 @@ TEST_F(UITextScaleTest, SliderValueGrowsWithTheInterfaceScale)
     expectDoubled(draw(slider(x1)), draw(slider(x2)), "slider value");
 }
 
+// 3D_E-1804: the value was placed by a guessed width, and "100 %" stuck out
+// through the focus ring. The ring is drawn round the control's box.
+TEST_F(UITextScaleTest, SliderValueStaysClearOfTheFocusRing)
+{
+    for (const float scale : {1.0f, 2.0f})
+    {
+        Vestige::UITheme theme = greenTextTheme(scale);
+        theme.textSecondary = glm::vec3(0.0f, 1.0f, 0.0f);
+        theme.textPrimary = glm::vec3(0.0f, 0.0f, 1.0f);
+        for (const char* value : {"100 %", "MMMMMMMM"})
+        {
+            const float width = 600.0f;
+            auto s = std::make_unique<Vestige::UISlider>();
+            s->position = {kLeft, kTop};
+            s->size = {width, theme.sliderHeight};
+            s->formatter = [value](float) { return std::string(value); };
+            s->theme = &theme;
+            s->textRenderer = s_text.get();
+            const GreenExtent text = draw(std::move(s));
+            ASSERT_GT(text.height(), 0) << value;
+            EXPECT_LE(static_cast<float>(text.right), kLeft + width - 6.0f * scale)
+                << value << " at " << scale << "x";
+            EXPECT_GE(static_cast<float>(text.left), kLeft + width - 74.0f * scale)
+                << value << " at " << scale << "x runs into the track";
+        }
+    }
+}
+
 // No drawing in this one: only where the rows of the open list are.
 TEST(UITextScaleLayout, DropdownListRowsGrowWithTheInterfaceScale)
 {

@@ -259,7 +259,8 @@ public:
     /// @brief Sets keyboard focus explicitly.
     ///
     /// Clears the previous focused element's `focused` flag and sets
-    /// the new one's. Passing `nullptr` clears focus. The caller is
+    /// the new one's, and closes the open dropdown list of any other
+    /// element. Passing `nullptr` clears focus. The caller is
     /// responsible for ensuring @a el belongs to either `getCanvas()`
     /// or `getModalCanvas()` — no reachability check is performed.
     void setFocusedElement(UIElement* el);
@@ -282,10 +283,16 @@ public:
     ///   * `GLFW_KEY_ENTER`, `GLFW_KEY_KP_ENTER`, `GLFW_KEY_SPACE`
     ///     → fires the focused element's `onClick` (if any).
     ///
+    /// While a dropdown's list is open, the arrow keys move its highlight,
+    /// Enter / Space picks the highlighted option, and `GLFW_KEY_ESCAPE`
+    /// closes the list without picking (else Escape is not consumed). The
+    /// list closes when the focus leaves its dropdown.
+    ///
     /// Tab order is built by walking the active canvas (modal if any
     /// interactive element sits in the modal canvas, else the root)
     /// in insertion order, descending into children, skipping
-    /// invisible subtrees and non-interactive elements. Modal-active
+    /// invisible subtrees and non-interactive elements, and the focus
+    /// steps over disabled ones. Modal-active
     /// traversal is trapped to the modal canvas — root elements are
     /// unreachable until the modal closes.
     ///
@@ -305,7 +312,8 @@ public:
     bool handleMousePress(const glm::vec2& cursor, int screenWidth, int screenHeight);
 
     /// @brief The mouse wheel turned by @a yOffset notches (positive: away
-    ///        from the user). Scrolls the rows of the open screen, one row a
+    ///        from the user). Scrolls an open dropdown list that is longer than
+    ///        it shows, else the rows of the open screen, one row a
     ///        notch, wheel-up towards the first row. Returns true iff a
     ///        scrolling element is showing, so the wheel is the UI's.
     bool handleMouseScroll(double yOffset);

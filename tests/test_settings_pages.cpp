@@ -99,12 +99,14 @@ UIButton* findCategoryButton(UISystem& ui, const char* key)
     return nullptr;
 }
 
+// Footer buttons sit directly on the canvas. Not by Tab: it steps over a
+// disabled Apply or Revert.
 UIButton* findFooterButton(UISystem& ui, const char* key)
 {
     const std::string label(tr(key));
-    for (UIElement* el : tabOrder(ui))
+    for (std::size_t i = 0; i < ui.getModalCanvas().getElementCount(); ++i)
     {
-        auto* button = dynamic_cast<UIButton*>(el);
+        auto* button = dynamic_cast<UIButton*>(ui.getModalCanvas().getElementAt(i));
         if (button != nullptr && button->label == label)
         {
             return button;

@@ -13,6 +13,7 @@
 #include "core/settings.h"
 #include "core/settings_editor.h"
 #include "localization/localization_service.h"
+#include "renderer/camera.h"
 #include "renderer/text_renderer.h"
 #include "systems/ui_system.h"
 #include "ui/graphics_settings_page.h"
@@ -21,9 +22,12 @@
 #include "ui/ui_canvas.h"
 #include "ui/ui_design_canvas.h"
 #include "ui/ui_dropdown.h"
+#include "ui/ui_fps_counter.h"
+#include "ui/ui_interaction_prompt.h"
 #include "ui/ui_label.h"
 #include "ui/ui_panel.h"
 #include "ui/ui_theme.h"
+#include "ui/ui_world_label.h"
 
 #include <GLFW/glfw3.h>
 #include <glad/gl.h>
@@ -31,6 +35,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -188,7 +193,7 @@ protected:
     }
 
     /// Draws one frame and returns its pixels, bottom row first.
-    std::vector<unsigned char> render(const WindowSize& window)
+    std::vector<unsigned char> render(const WindowSize& window, float background = 0.0f)
     {
         GLuint tex = 0;
         GLuint fbo = 0;
@@ -198,7 +203,7 @@ protected:
         glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, tex, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glViewport(0, 0, window.width, window.height);
-        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClearColor(background, background, background, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         {
             Vestige::Test::ScopedLeakCheckDisable noLeakTracking;  // llvmpipe JIT
@@ -303,6 +308,10 @@ TEST_F(MenuWindowFitGl, EveryButtonIsInsideTheWindowAndTakesClicks_1624)
             {
                 show(screen, scale);
                 render(window);
+                for (const NamedButton& b : buttonsOf(activeCanvas()))
+                {
+                    b.button->disabled = false;  // Tab steps over a disabled one
+                }
                 m_ui->setFocusedElement(nullptr);
                 m_ui->handleKey(GLFW_KEY_TAB, 0);
                 UIElement* first = m_ui->getFocusedElement();
@@ -496,4 +505,133 @@ TEST_F(MenuWindowFitGl, AnOpenListStaysOnTheScreen_1624)
         }
         EXPECT_EQ(lastRow, 4) << "at " << scaleFactorOf(scale) << "x the last rows are off screen";
     }
+}
+
+// 3D_E-1804: a mouse is never needed. Each stop of the Tab key can be used, and
+// shows that it has the focus, at both ends of the interface scale.
+TEST_F(MenuWindowFitGl, EveryTabStopWorksAndShowsTheFocus_1804)
+{
+    const WindowSize window{1280, 720};
+    for (const GameScreen screen :
+         {GameScreen::MainMenu, GameScreen::Paused, GameScreen::Settings})
+    {
+        for (const UIScalePreset scale : {UIScalePreset::X1_0, UIScalePreset::X2_0})
+        {
+            show(screen, scale);
+            m_ui->setFocusedElement(nullptr);
+            render(window);
+            m_ui->handleKey(GLFW_KEY_TAB, 0);
+            UIElement* const first = m_ui->getFocusedElement();
+            ASSERT_NE(first, nullptr);
+            int stop = 0;
+            do
+            {
+                SCOPED_TRACE(testing::Message() << gameScreenLabel(screen) << " at "
+                                                << scaleFactorOf(scale) << "x, stop " << stop);
+                UIElement* const focused = m_ui->getFocusedElement();
+                EXPECT_TRUE(focused->isEnabled());
+                const std::vector<unsigned char> with = render(window);
+                focused->focused = false;  // the look alone; the scroll stays
+                const std::vector<unsigned char> without = render(window);
+                focused->focused = true;
+                int changed = 0;
+                for (std::size_t i = 0; i < with.size(); i += 4)
+                {
+                    const int difference = std::abs(int{with[i]} - int{without[i]})
+                                         + std::abs(int{with[i + 1]} - int{without[i + 1]})
+                                         + std::abs(int{with[i + 2]} - int{without[i + 2]});
+                    changed += difference > 60 ? 1 : 0;
+                }
+                EXPECT_GT(changed, 80) << "nothing shows where the focus is";
+                m_ui->handleKey(GLFW_KEY_TAB, 0);
+            } while (m_ui->getFocusedElement() != first && ++stop < 100);
+            EXPECT_LT(stop, 100);
+        }
+    }
+}
+
+// 3D_E-1804: "PAUSED" and the line under it stood on the dimmed game alone, near
+// unreadable over a bright one.
+TEST_F(MenuWindowFitGl, PauseCaptionsAreReadableOverAnyPicture_1804)
+{
+    for (const UITheme& look : {UITheme::defaultTheme(), UITheme::plumbline(),
+                                UITheme::defaultTheme().withHighContrast()})
+    {
+        for (const float scale : {1.0f, 2.0f, 3.4f})
+        {
+            UICanvas canvas;
+            buildPauseMenu(canvas, look.withScale(scale), s_text.get(), *m_ui);
+            int captions = 0;
+            for (std::size_t i = 0; i < canvas.getElementCount(); ++i)
+            {
+                const auto* label = dynamic_cast<const UILabel*>(canvas.getElementAt(i));
+                if (label == nullptr
+                    || (label->text != tr("ui.pause.title") && label->text != tr("ui.pause.subtitle")))
+                {
+                    continue;
+                }
+                ++captions;
+                const glm::vec2 size(s_text->measureTextWidth(label->text) * label->scale,
+                                     s_text->getFont().getLineHeight() * label->scale);
+                for (const glm::vec2& part : {glm::vec2(0.0f), glm::vec2(1.0f, 0.8f)})
+                {
+                    const glm::vec2 at = label->position + part * size;
+                    for (const float picture : {0.0f, 1.0f})
+                    {
+                        glm::vec3 behind(picture);
+                        for (std::size_t j = 0; j < i; ++j)
+                        {
+                            const auto* panel = dynamic_cast<const UIPanel*>(canvas.getElementAt(j));
+                            if (panel != nullptr && at.x >= panel->position.x && at.y >= panel->position.y
+                                && at.x < panel->position.x + panel->size.x
+                                && at.y < panel->position.y + panel->size.y)
+                            {
+                                behind = ui_contrast::compositeOver(panel->backgroundColor, behind);
+                            }
+                        }
+                        EXPECT_GE(ui_contrast::contrastRatio(label->color, behind), 4.5f)
+                            << label->text << " at " << scale << "x over a picture of " << picture;
+                    }
+                }
+            }
+            EXPECT_EQ(captions, 2);
+        }
+    }
+}
+
+// 3D_E-1804: white words on a bright wall could not be seen at all.
+TEST_F(MenuWindowFitGl, TextOnTheGamePictureIsReadableOverWhite_1804)
+{
+    Camera camera(glm::vec3(0.0f, 0.0f, 2.0f));
+    const auto expectReadable = [this](std::unique_ptr<UIElement> element, const char* what)
+    {
+        m_ui->setRootScreen(GameScreen::None);
+        m_ui->getCanvas().clear();
+        m_ui->getCanvas().addElement(std::move(element));
+        const std::vector<unsigned char> pixels = render({1280, 720}, 1.0f);
+        int plate = 0;
+        for (std::size_t i = 0; i < pixels.size(); i += 4)
+        {
+            const glm::vec3 color = glm::vec3(pixels[i], pixels[i + 1], pixels[i + 2]) / 255.0f;
+            plate += ui_contrast::contrastRatio(glm::vec3(1.0f), color) >= 4.5f ? 1 : 0;
+        }
+        EXPECT_GT(plate, 300) << what << " is white on white";
+        m_ui->getCanvas().clear();
+    };
+
+    auto counter = std::make_unique<UIFpsCounter>();
+    counter->position = {100.0f, 100.0f};
+    counter->textRenderer = s_text.get();
+    expectReadable(std::move(counter), "the frame rate");
+
+    auto label = std::make_unique<UIWorldLabel>();
+    label->text = "Gate";
+    label->camera = &camera;
+    label->textRenderer = s_text.get();
+    expectReadable(std::move(label), "a label in the world");
+
+    auto prompt = std::make_unique<UIInteractionPrompt>();
+    prompt->camera = &camera;
+    prompt->textRenderer = s_text.get();
+    expectReadable(std::move(prompt), "a prompt");
 }

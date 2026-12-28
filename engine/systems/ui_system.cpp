@@ -645,6 +645,10 @@ void UISystem::setFocusedElement(UIElement* el)
     {
         return;
     }
+    if (m_openDropdown != el)
+    {
+        closeOpenDropdown();
+    }
     if (m_focusedElement != nullptr)
     {
         m_focusedElement->focused = false;
@@ -673,35 +677,34 @@ bool UISystem::handleKey(int key, int mods)
         {
             return;
         }
-        auto it = std::find(order.begin(), order.end(), m_focusedElement);
-        size_t next;
-        if (it == order.end())
+        const auto it = std::find(order.begin(), order.end(), m_focusedElement);
+        // No existing focus: a forward step seeds at 0, a backward
+        // step seeds at the end.
+        size_t at = (it != order.end()) ? static_cast<size_t>(it - order.begin())
+                  : (step >= 0)         ? order.size() - 1u
+                                        : 0u;
+        for (size_t tried = 0; tried < order.size(); ++tried)
         {
-            // No existing focus: a forward step seeds at 0, a backward
-            // step seeds at the end.
-            next = (step >= 0) ? 0u : order.size() - 1u;
-        }
-        else
-        {
-            const auto cur = static_cast<size_t>(it - order.begin());
-            if (step >= 0)
+            at = (at + (step >= 0 ? 1u : order.size() - 1u)) % order.size();
+            if (order[at]->isEnabled())
             {
-                next = (cur + 1u) % order.size();
-            }
-            else
-            {
-                next = (cur == 0u) ? order.size() - 1u : cur - 1u;
+                setFocusedElement(order[at]);
+                revealFocusedElement();
+                return;
             }
         }
-        setFocusedElement(order[next]);
-        revealFocusedElement();
     };
 
     const bool shift = (mods & GLFW_MOD_SHIFT) != 0;
+    const bool listOpen = m_openDropdown != nullptr && m_openDropdown->open;
 
     switch (key)
     {
+        case GLFW_KEY_ESCAPE:
+            closeOpenDropdown();
+            return listOpen;
         case GLFW_KEY_TAB:
+            closeOpenDropdown();
             advance(shift ? -1 : +1);
             return true;
         case GLFW_KEY_RIGHT:
@@ -716,11 +719,19 @@ bool UISystem::handleKey(int key, int mods)
             return true;
         }
         case GLFW_KEY_DOWN:
-            advance(+1);
-            return true;
         case GLFW_KEY_UP:
-            advance(-1);
+        {
+            const int direction = (key == GLFW_KEY_DOWN) ? +1 : -1;
+            if (listOpen)
+            {
+                m_openDropdown->adjust(direction);
+            }
+            else
+            {
+                advance(direction);
+            }
             return true;
+        }
         case GLFW_KEY_ENTER:
         case GLFW_KEY_KP_ENTER:
         case GLFW_KEY_SPACE:
@@ -831,8 +842,12 @@ void UISystem::revealFocusedElement()
 
 bool UISystem::handleMouseScroll(double yOffset)
 {
-    const std::vector<UIScrollRows*> scrollers = collectScrollRows(activeCanvas());
     const int rows = -static_cast<int>(std::lround(yOffset));
+    if (m_openDropdown != nullptr && m_openDropdown->open && m_openDropdown->scrollList(rows))
+    {
+        return true;
+    }
+    const std::vector<UIScrollRows*> scrollers = collectScrollRows(activeCanvas());
     for (UIScrollRows* scroller : scrollers)
     {
         if (scroller->scrollRows(rows))

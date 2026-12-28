@@ -27,7 +27,10 @@ struct UIDropdownOption
 ///
 /// A box with a caret; hover brightens its border. `render` draws the box
 /// only, and `renderOpenList` draws the list beside it while `open` is true.
-/// The selected row has an accent bar on its left edge and accent text.
+/// The selected row has an accent bar on its left edge and accent text; the
+/// highlighted row, which the arrow keys move, has an accent outline. A list
+/// longer than the theme's `dropdownMenuMaxHeight` shows whole rows and a
+/// scroll bar, and follows the highlight.
 /// The widget handles its own keys and presses (`activate`, `adjust`,
 /// `pointerPress`): they change `selectedIndex` and fire
 /// `onSelectionChanged`. A caller may also set `selectedIndex` directly,
@@ -57,20 +60,30 @@ public:
     float listTop() const;
 
     /// @brief The option row under @a local (relative to the box's top-left)
-    ///        in the open list, or -1. Rows the list is too short to show
-    ///        are not hit (3D_E-0746).
+    ///        in the open list, or -1. Rows scrolled out of the list are not
+    ///        hit (3D_E-0746).
     int optionAt(const glm::vec2& local) const;
 
     /// @brief Closes the list; selects @a index and fires
     ///        `onSelectionChanged` when it names an option.
     void choose(int index);
 
-    /// @brief Keyboard activation opens or closes the list.
+    /// @brief Keyboard activation opens the list, or picks the highlighted
+    ///        option of an open one.
     void activate() override;
 
+    /// @brief The option the arrow keys are on in the open list, or -1 before
+    ///        the list was opened.
+    int highlightedIndex() const { return m_highlighted; }
+
+    /// @brief Scrolls the open list by @a rows (positive: later options come
+    ///        into view), stopping at either end. False when it all shows.
+    bool scrollList(int rows);
+
     /// @brief Moves the selection one option toward @a direction, clamped,
-    ///        and fires `onSelectionChanged` when it changed. Always returns
-    ///        true (3D_E-0035).
+    ///        and fires `onSelectionChanged` when it changed. With the list
+    ///        open it moves the highlight instead and fires nothing. Always
+    ///        returns true (3D_E-0035).
     bool adjust(int direction) override;
 
     /// @brief A press opens a closed list. On an open list it picks the row
@@ -89,7 +102,12 @@ public:
     const glm::vec2& lastAbsolutePosition() const { return m_lastAbsPos; }
 
 private:
+    int   shownRows() const;          ///< How many rows the open list shows.
     float visibleMenuHeight() const;
+    void  openList();                 ///< Opens it with the selected option highlighted.
+    void  highlight(int index);       ///< Clamped; scrolls the list to show the option.
+    int   m_highlighted = -1;
+    int   m_firstRow    = 0;          ///< The option at the top of the open list.
     glm::vec2 m_lastAbsPos{0.0f};  ///< Where render() last drew the box.
     float m_lastScreenHeight = 0.0f;  ///< Screen height at the last render(); 0 before it.
 };

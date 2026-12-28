@@ -310,12 +310,20 @@ void buildPauseMenuImpl(UICanvas& canvas, const UITheme& theme,
     // Scrim (tinted dark overlay).
     canvas.addElement(makeBackdrop({0.039f, 0.031f, 0.024f, 0.72f}));
 
-    // "PAUSED" caption above the panel, centred on the screen (3D_E-0760).
+    // "PAUSED" caption above the panel, centred on the screen (3D_E-0760), on a
+    // plate of its own: the scrim alone leaves it hard to read over a bright picture.
     const std::string title(Vestige::tr("ui.pause.title"));
+    const std::string subtitle(Vestige::tr("ui.pause.subtitle"));
+    const float captionWidth = std::max(textWidth(title, 0.28f * ui, 200.0f * ui, textRenderer),
+                                        textWidth(subtitle, 0.22f * ui, 480.0f * ui, textRenderer));
+    const float plateWidth  = captionWidth + 48.0f * ui;
+    const float plateTop    = std::max(titleY - 8.0f * ui, 0.0f);
+    const float plateBottom = std::min(subtitleY + (0.22f * kLineHeight + 8.0f) * ui, panelY);
+    canvas.addElement(makePanel({960.0f - 0.5f * plateWidth, plateTop},
+                                {plateWidth, plateBottom - plateTop}, theme.panelBg));
     canvas.addElement(makeLabel(title,
                                   {centredX(title, 0.28f * ui, 960.0f, 200.0f * ui, textRenderer), titleY},
                                   0.28f * ui, glm::vec3(theme.accent), textRenderer));
-    const std::string subtitle(Vestige::tr("ui.pause.subtitle"));
     canvas.addElement(makeLabel(subtitle,
                                   {centredX(subtitle, 0.22f * ui, 960.0f, 480.0f * ui, textRenderer), subtitleY},
                                   0.22f * ui, theme.textSecondary, textRenderer));

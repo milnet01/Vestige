@@ -334,3 +334,159 @@ TEST(UISystemKeys, RightOnAButtonMovesFocus)
     sys.handleKey(GLFW_KEY_RIGHT, 0);
     EXPECT_EQ(sys.getFocusedElement(), second);
 }
+
+// -- 3D_E-1804: every menu works by keyboard alone ----------------------------
+
+TEST(UISystemKeys, TabStepsOverDisabledButtons)
+{
+    UISystem sys;
+    UIButton* buttons[4] = {};
+    for (int i = 0; i < 4; ++i)
+    {
+        buttons[i] = place(sys.getCanvas(), std::make_unique<UIButton>(),
+                           {100.0f, 100.0f * static_cast<float>(i)}, {200.0f, 50.0f});
+    }
+    buttons[1]->disabled = true;
+    buttons[2]->disabled = true;
+    sys.setFocusedElement(buttons[0]);
+
+    sys.handleKey(GLFW_KEY_TAB, 0);
+    EXPECT_EQ(sys.getFocusedElement(), buttons[3]);
+    sys.handleKey(GLFW_KEY_TAB, GLFW_MOD_SHIFT);
+    EXPECT_EQ(sys.getFocusedElement(), buttons[0]);
+
+    // One that is disabled while it has the focus (Apply): Tab goes on from there.
+    sys.setFocusedElement(buttons[2]);
+    sys.handleKey(GLFW_KEY_TAB, 0);
+    EXPECT_EQ(sys.getFocusedElement(), buttons[3]);
+
+    buttons[0]->disabled = buttons[3]->disabled = true;
+    sys.handleKey(GLFW_KEY_TAB, 0);  // nowhere to go: must end
+    EXPECT_EQ(sys.getFocusedElement(), buttons[3]);
+}
+
+namespace
+{
+
+/// A dropdown of @a count options with the focus, and a button after it.
+struct OpenListKeys
+{
+    explicit OpenListKeys(int count)
+    {
+        dropdown = place(sys.getCanvas(), std::make_unique<UIDropdown>(), {100.0f, 100.0f},
+                         {220.0f, 40.0f});
+        for (int i = 0; i < count; ++i)
+        {
+            dropdown->options.push_back({std::to_string(i), "Option " + std::to_string(i)});
+        }
+        dropdown->selectedIndex = 1;
+        dropdown->onSelectionChanged.connect([this](int i) { picked = i; });
+        button = place(sys.getCanvas(), std::make_unique<UIButton>(), {100.0f, 600.0f},
+                       {200.0f, 50.0f});
+        sys.setFocusedElement(dropdown);
+    }
+
+    void press(int key, int times = 1)
+    {
+        for (int i = 0; i < times; ++i)
+        {
+            EXPECT_TRUE(sys.handleKey(key, 0));
+        }
+    }
+
+    UISystem    sys;
+    UIDropdown* dropdown = nullptr;
+    UIButton*   button = nullptr;
+    int         picked = -1;
+};
+
+} // namespace
+
+TEST(UISystemKeys, AnOpenListTakesTheArrowsAndEnter)
+{
+    OpenListKeys list(4);
+    list.press(GLFW_KEY_ENTER);
+    ASSERT_TRUE(list.dropdown->open);
+    EXPECT_EQ(list.dropdown->highlightedIndex(), 1) << "it must open on the option in use";
+
+    list.press(GLFW_KEY_DOWN, 2);
+    EXPECT_EQ(list.sys.getFocusedElement(), list.dropdown) << "Down left the open list";
+    EXPECT_EQ(list.dropdown->highlightedIndex(), 3);
+    list.press(GLFW_KEY_DOWN);
+    EXPECT_EQ(list.dropdown->highlightedIndex(), 3) << "it must stop at the last option";
+    list.press(GLFW_KEY_UP);
+    EXPECT_EQ(list.picked, -1) << "moving the highlight must pick nothing";
+
+    list.press(GLFW_KEY_ENTER);
+    EXPECT_FALSE(list.dropdown->open);
+    EXPECT_EQ(list.picked, 2);
+    EXPECT_EQ(list.dropdown->selectedIndex, 2);
+    EXPECT_EQ(list.sys.getFocusedElement(), list.dropdown);
+
+    list.press(GLFW_KEY_DOWN);
+    EXPECT_EQ(list.sys.getFocusedElement(), list.button) << "closed, Down moves the focus again";
+}
+
+TEST(UISystemKeys, EscapeClosesAnOpenListAndNothingElse)
+{
+    OpenListKeys list(4);
+    EXPECT_FALSE(list.sys.handleKey(GLFW_KEY_ESCAPE, 0)) << "with no list open it is the game's";
+    list.press(GLFW_KEY_ENTER);
+    list.press(GLFW_KEY_DOWN);
+    list.press(GLFW_KEY_ESCAPE);
+    EXPECT_FALSE(list.dropdown->open);
+    EXPECT_EQ(list.dropdown->selectedIndex, 1);
+    EXPECT_EQ(list.picked, -1);
+    EXPECT_FALSE(list.sys.handleKey(GLFW_KEY_ESCAPE, 0));
+}
+
+TEST(UISystemKeys, AnOpenListClosesWhenTheFocusLeavesIt)
+{
+    OpenListKeys list(4);
+    list.press(GLFW_KEY_ENTER);
+    list.press(GLFW_KEY_TAB);
+    EXPECT_FALSE(list.dropdown->open);
+    EXPECT_EQ(list.sys.getFocusedElement(), list.button);
+
+    list.sys.setFocusedElement(list.dropdown);
+    list.press(GLFW_KEY_ENTER);
+    list.sys.setFocusedElement(list.button);
+    EXPECT_FALSE(list.dropdown->open);
+}
+
+// The nine languages: six rows fit, and the last three could not be reached.
+TEST(UISystemKeys, AListLongerThanItShowsScrolls)
+{
+    for (const float scale : {1.0f, 2.0f})
+    {
+        SCOPED_TRACE(scale);
+        const UITheme theme = UITheme::defaultTheme().withScale(scale);
+        OpenListKeys list(9);
+        list.dropdown->theme = &theme;
+        const auto rowIsShown = [&list, scale](int option)
+        {
+            for (float y = 0.0f; y < 600.0f; y += 4.0f)
+            {
+                if (list.dropdown->optionAt({20.0f * scale, y}) == option)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        list.press(GLFW_KEY_ENTER);
+        EXPECT_FALSE(rowIsShown(8));
+        for (int option = 2; option < 9; ++option)
+        {
+            list.press(GLFW_KEY_DOWN);
+            ASSERT_EQ(list.dropdown->highlightedIndex(), option);
+            EXPECT_TRUE(rowIsShown(option)) << "the highlight went out of view at " << option;
+        }
+        list.press(GLFW_KEY_UP, 8);
+        EXPECT_TRUE(rowIsShown(0));
+
+        EXPECT_TRUE(list.sys.handleMouseScroll(-9.0)) << "the wheel must scroll the list";
+        EXPECT_TRUE(rowIsShown(8));
+        EXPECT_TRUE(list.dropdown->open);
+    }
+}

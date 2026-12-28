@@ -30,6 +30,7 @@ namespace
 {
 constexpr float kValueColumnWidth = 72.0f;  ///< Room for the value text, at 1x.
 constexpr float kTrackGap         = 24.0f;  ///< Track to value text, at 1x.
+constexpr float kValueInset       = 8.0f;   ///< Value text to the control's right edge, at 1x.
 }
 
 float UISlider::trackWidth() const
@@ -135,11 +136,14 @@ void UISlider::render(SpriteBatchRenderer& batch,
         {
             formatted = composePercentText(static_cast<int>(value + 0.5f));
         }
-        // Right-align by approximate string width — TextRenderer doesn't expose
-        // measure-text yet; use a per-char heuristic (mono = ~9 px at scale 0.32).
-        const float scale = 0.32f * theme->defaultTextScale;  // grows with the interface scale
-        const float approxWidth = static_cast<float>(formatted.size()) * 9.0f * scale * 2.5f;
-        const float x = absPos.x + size.x - approxWidth;
+        // Right-aligned inside the control, clear of the focus ring round it. It
+        // grows with the interface scale; a value too wide for its column is
+        // drawn smaller.
+        const float ui = theme->defaultTextScale;
+        const float scale = textRenderer->scaleToFit(formatted, 0.32f * ui,
+                                                     (kValueColumnWidth - kValueInset) * ui);
+        const float x = absPos.x + size.x - kValueInset * ui
+                      - textRenderer->measureTextWidth(formatted) * scale;
         const float y = textRenderer->topForCenteredCaps(absPos.y + size.y * 0.5f, scale);
         textRenderer->renderText2D(formatted, x, y, scale,
                                     theme->textSecondary,

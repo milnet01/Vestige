@@ -3,7 +3,7 @@
 
 #include "ui/ui_fps_counter.h"
 #include "localization/localization_service.h"
-#include "renderer/text_renderer.h"
+#include "ui/ui_text_backing.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -27,7 +27,7 @@ void UIFpsCounter::tick(float deltaSeconds)
     m_smoothedFps = m_smoothedFps * (1.0f - w) + instantFps * w;
 }
 
-void UIFpsCounter::render(SpriteBatchRenderer& /*batch*/,
+void UIFpsCounter::render(SpriteBatchRenderer& batch,
                            const glm::vec2& parentOffset,
                            int screenWidth, int screenHeight)
 {
@@ -35,8 +35,8 @@ void UIFpsCounter::render(SpriteBatchRenderer& /*batch*/,
 
     const glm::vec2 absPos = computeAbsolutePosition(parentOffset, screenWidth, screenHeight);
 
-    textRenderer->renderText2D(composeText(m_smoothedFps), absPos.x, absPos.y, scale, color,
-                                screenWidth, screenHeight);
+    renderTextOnBacking(batch, *textRenderer, composeText(m_smoothedFps), absPos, scale, color,
+                        screenWidth, screenHeight);
 }
 
 std::string UIFpsCounter::composeText(float fps)

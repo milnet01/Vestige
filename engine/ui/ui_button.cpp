@@ -114,9 +114,9 @@ void UIButton::render(SpriteBatchRenderer& batch,
     drawUIBorder(batch, absPos, size, borderColor(style, renderState, *theme),
                  theme->panelBorderWidth);
 
-    // Tab skips a disabled button, but a caller can still set `focused` on
-    // one by hand; it shows no ring then, because it cannot be used.
-    if (focused && !disabled)
+    // Tab steps over a disabled button, but one can be disabled while it has the
+    // focus (Apply, once used). It keeps the ring, so the focus is never lost to view.
+    if (focused)
     {
         drawUIFocusRing(batch, absPos, size, *theme);
     }

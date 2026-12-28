@@ -34,10 +34,48 @@ float uiScale(const UITheme* theme)
 }
 }
 
+int UIDropdown::shownRows() const
+{
+    const int all = static_cast<int>(options.size());
+    if (theme == nullptr)
+    {
+        return all;
+    }
+    const int fit = static_cast<int>(theme->dropdownMenuMaxHeight / (kItemHeight * uiScale(theme)));
+    return std::min(std::max(fit, 1), all);
+}
+
 float UIDropdown::visibleMenuHeight() const
 {
-    const float full = kItemHeight * uiScale(theme) * static_cast<float>(options.size());
-    return theme != nullptr ? std::min(theme->dropdownMenuMaxHeight, full) : full;
+    return kItemHeight * uiScale(theme) * static_cast<float>(shownRows());
+}
+
+bool UIDropdown::scrollList(int rows)
+{
+    const int lastFirstRow = static_cast<int>(options.size()) - shownRows();
+    m_firstRow = std::clamp(m_firstRow + rows, 0, lastFirstRow);
+    return lastFirstRow > 0;
+}
+
+void UIDropdown::highlight(int index)
+{
+    if (options.empty())
+    {
+        return;
+    }
+    m_highlighted = std::clamp(index, 0, static_cast<int>(options.size()) - 1);
+    if (m_highlighted < m_firstRow)
+    {
+        m_firstRow = m_highlighted;
+    }
+    m_firstRow = std::max(m_firstRow, m_highlighted - shownRows() + 1);
+}
+
+void UIDropdown::openList()
+{
+    open = true;
+    m_firstRow = 0;
+    highlight(selectedIndex);
 }
 
 float UIDropdown::listTop() const
@@ -64,13 +102,8 @@ int UIDropdown::optionAt(const glm::vec2& local) const
         return -1;
     }
     const float itemH = kItemHeight * uiScale(theme);
-    const auto row = static_cast<std::size_t>((local.y - top) / itemH);
-    const float rowBottom = static_cast<float>(row + 1) * itemH;
-    if (row >= options.size() || rowBottom > visibleMenuHeight())
-    {
-        return -1;
-    }
-    return static_cast<int>(row);
+    const int row = static_cast<int>((local.y - top) / itemH);
+    return row < shownRows() ? m_firstRow + row : -1;
 }
 
 void UIDropdown::choose(int index)
@@ -90,6 +123,11 @@ bool UIDropdown::adjust(int direction)
     {
         return true;
     }
+    if (open)
+    {
+        highlight(m_highlighted + ((direction < 0) ? -1 : 1));
+        return true;
+    }
     const int last = static_cast<int>(options.size()) - 1;
     const int next = std::clamp(selectedIndex + ((direction < 0) ? -1 : 1), 0, last);
     if (next != selectedIndex)
@@ -102,14 +140,21 @@ bool UIDropdown::adjust(int direction)
 
 void UIDropdown::activate()
 {
-    open = !open;
+    if (open)
+    {
+        choose(m_highlighted);
+    }
+    else
+    {
+        openList();
+    }
 }
 
 void UIDropdown::pointerPress(const glm::vec2& local)
 {
     if (!open)
     {
-        open = true;
+        openList();
         return;
     }
     // Open: a press on a row picks it; anywhere else closes the list.
@@ -205,12 +250,33 @@ void UIDropdown::renderOpenList(SpriteBatchRenderer& batch, int screenWidth, int
         drawUIBorder(batch, menuPos, menuSize, theme->panelStrokeStrong,
                      theme->panelBorderWidth);
 
-        for (size_t i = 0; i < options.size(); ++i)
+        const int   shown    = shownRows();
+        const int   all      = static_cast<int>(options.size());
+        const float barWidth = shown < all ? theme->sliderTrackHeight * 2.0f : 0.0f;
+        if (shown < all)
         {
-            const float yOff = static_cast<float>(i) * itemH;
-            if (yOff + itemH > menuH) break;  // Don't overflow visible area.
+            const glm::vec2 track{menuPos.x + menuSize.x - barWidth, menuPos.y};
+            const float perRow = menuH / static_cast<float>(all);
+            batch.drawQuad(track, {barWidth, menuH}, theme->rule);
+            batch.drawQuad(track + glm::vec2(0.0f, perRow * static_cast<float>(m_firstRow)),
+                           {barWidth, perRow * static_cast<float>(shown)}, theme->accent);
+        }
 
-            const bool selected = (static_cast<int>(i) == selectedIndex);
+        for (int row = 0; row < shown; ++row)
+        {
+            const int   option = m_firstRow + row;
+            const float yOff   = static_cast<float>(row) * itemH;
+            const std::string& label = options[static_cast<std::size_t>(option)].label;
+
+            if (option == m_highlighted)
+            {
+                const glm::vec2 rowPos{menuPos.x, menuPos.y + yOff};
+                const glm::vec2 rowSize{menuSize.x - barWidth, itemH};
+                batch.drawQuad(rowPos, rowSize, theme->panelBgHover);
+                drawUIBorder(batch, rowPos, rowSize, theme->accent, theme->focusRingThickness);
+            }
+
+            const bool selected = (option == selectedIndex);
             // The bar marks the chosen row by shape, so it can be told apart
             // without seeing the colour of its text.
             if (selected)
@@ -219,9 +285,9 @@ void UIDropdown::renderOpenList(SpriteBatchRenderer& batch, int screenWidth, int
                                {theme->buttonAccentTickWidth, itemH}, theme->accent);
             }
             const glm::vec3 col = selected ? glm::vec3(theme->accent) : theme->textPrimary;
-            const float scale = textRenderer->scaleToFit(options[i].label, kTextScale * ui,
+            const float scale = textRenderer->scaleToFit(label, kTextScale * ui,
                                                          size.x - 2.0f * pad);
-            textRenderer->renderText2D(options[i].label,
+            textRenderer->renderText2D(label,
                                         menuPos.x + pad,
                                         textRenderer->topForCenteredCaps(
                                             menuPos.y + yOff + itemH * 0.5f, scale),
