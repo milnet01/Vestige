@@ -270,7 +270,8 @@ Per CODING_STANDARDS §11.
 | Failure mode | Reported as | Caller's recourse |
 |--------------|-------------|-------------------|
 | Empty scene (no `MeshRenderer` entities) | `Logger::warning`; `startBakeNavMesh` and `buildFromScene` return `false` | The panel says the bake failed; the navmesh in use stays. |
-| A setting Recast cannot use (such as a cell size of 0), a mesh point that is not a number, or a scene too large for the cell size | `Logger::error("[NavMeshBuilder] Not built: <reason>")` + `false`, before Recast allocates anything | As above. |
+| A setting Recast cannot use (such as a cell size of 0), a mesh point that is not a number, a grid too large for memory, or ground higher above the lowest point than Recast's layers reach | `Logger::error("[NavMeshBuilder] Not built: <reason>")` + `false`, before the grid is allocated | As above. |
+| More walkable ground than Recast can number, or ground too many cells from the edge (`NavMeshBuildLimits`) | The same message, after the walkable filters | As above. |
 | Recast intermediate failure (heightfield / rasterise / compact / erode / regions / contours / polymesh / detail) | `Logger::error("[NavMeshBuilder] Failed to <step>")` + intermediates freed + `false` | The panel says the bake failed; the navmesh in use stays. |
 | Detour data assembly failure (`dtCreateNavMeshData`) | `Logger::error` + intermediates freed + `false` | As above. |
 | Detour navmesh allocation / init failure | `Logger::error` + `dtNavMesh` freed if partially allocated + `false` | As above. |

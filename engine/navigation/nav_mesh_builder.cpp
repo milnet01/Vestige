@@ -16,6 +16,7 @@
 
 #include <glad/gl.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -211,8 +212,12 @@ std::string settingsProblem(const NavMeshBuildConfig& config)
 
 /// What stops Recast from laying its grid over these points; empty when
 /// nothing does.
-std::string gridProblem(const NavMeshBuildConfig& config, const std::vector<float>& vertices)
+std::string gridProblem(const NavMeshBuildConfig& config, const std::vector<float>& vertices,
+                        const NavMeshBuildLimits& limits)
 {
+    static_assert(sizeof(rcSpan*) + sizeof(rcSpan) + sizeof(rcCompactCell)
+                      == NavMeshBuildLimits::BYTES_PER_CELL,
+                  "Recast's grid costs something else now: set BYTES_PER_CELL again");
     glm::dvec3 lo(std::numeric_limits<double>::max());
     glm::dvec3 hi(std::numeric_limits<double>::lowest());
     for (size_t i = 0; i + 2 < vertices.size(); i += 3)
@@ -226,15 +231,14 @@ std::string gridProblem(const NavMeshBuildConfig& config, const std::vector<floa
         hi = glm::max(hi, p);
     }
 
-    // Polygon corners are 16-bit cell numbers. A cell finds its surfaces by a
-    // 24-bit index, so more cells than that cannot all have ground.
-    constexpr double MAX_CELLS_ACROSS = 65534.0;
-    constexpr double MAX_CELLS = 16777216.0;
-    constexpr double MAX_LAYERS = 1.0e9;  // held in an int
+    constexpr double MAX_LAYERS = 1.0e9;  // Recast holds a height in an int
     const glm::dvec3 size = hi - lo;
-    const double across = size.x / static_cast<double>(config.cellSize);
-    const double along = size.z / static_cast<double>(config.cellSize);
-    if (across > MAX_CELLS_ACROSS || along > MAX_CELLS_ACROSS || across * along > MAX_CELLS
+    // Rounded as rcCalcGridSize does. At least 1, so a thin scene's length counts.
+    const auto cellsAlong = [&config](double length)
+    {
+        return std::max(1.0, std::floor(length / static_cast<double>(config.cellSize) + 0.5));
+    };
+    if (cellsAlong(size.x) * cellsAlong(size.z) > static_cast<double>(limits.maxCells)
         || size.y / static_cast<double>(config.cellHeight) > MAX_LAYERS)
     {
         return "the scene is too large for the cell size (" + std::to_string(size.x) + " x "
@@ -244,7 +248,72 @@ std::string gridProblem(const NavMeshBuildConfig& config, const std::vector<floa
     return {};
 }
 
-/// Only for settings and points the two checks above accept.
+/// Recast flattens everything above its highest layer into that layer, so
+/// ground up there would merge. Walls and backdrops may reach higher: they
+/// block the ground below just the same. Empty when all the ground fits.
+std::string heightProblem(const rcConfig& cfg, const TriangleSoup& soup,
+                          const std::vector<unsigned char>& triangleAreas)
+{
+    double highest = 0.0;
+    for (size_t corner = 0; corner < triangleAreas.size() * 3; ++corner)
+    {
+        if (triangleAreas[corner / 3] != RC_NULL_AREA)
+        {
+            const size_t vertex = static_cast<size_t>(soup.indices[corner]);
+            const double height = static_cast<double>(soup.vertices[vertex * 3 + 1])
+                                - static_cast<double>(cfg.bmin[1]);
+            highest = std::max(highest, height);
+        }
+    }
+    const double cellHeight = static_cast<double>(cfg.ch);
+    if (highest / cellHeight < RC_SPAN_MAX_HEIGHT)
+    {
+        return {};
+    }
+    return "there is ground " + std::to_string(highest)
+        + " m above the scene's lowest point, and this cell height reaches only "
+        + std::to_string(cellHeight * RC_SPAN_MAX_HEIGHT)
+        + " m: raise the cell height, or look for an object placed far above or below";
+}
+
+/// What stops Recast from numbering the walkable surfaces left after the
+/// filters; empty when nothing does. Past either limit it wraps round without
+/// an error, and the navmesh is wrong.
+std::string walkableProblem(const rcHeightfield& solid, const NavMeshBuildLimits& limits)
+{
+    size_t walkableSpans = 0;
+    int farthest = 0;
+    for (int z = 0; z < solid.height; ++z)
+    {
+        for (int x = 0; x < solid.width; ++x)
+        {
+            for (const rcSpan* span = solid.spans[x + z * solid.width]; span; span = span->next)
+            {
+                if (span->area != RC_NULL_AREA)
+                {
+                    ++walkableSpans;
+                    farthest = std::max({farthest, x + 1, z + 1});
+                }
+            }
+        }
+    }
+    if (walkableSpans > limits.maxWalkableSpans)
+    {
+        return "the scene has too much ground for the cell size (" + std::to_string(walkableSpans)
+            + " cells of it, at most " + std::to_string(limits.maxWalkableSpans)
+            + "): raise the cell size";
+    }
+    if (static_cast<size_t>(farthest) > limits.maxWalkableCellsAcross)
+    {
+        return "there is ground " + std::to_string(farthest)
+            + " cells from the scene's edge (at most "
+            + std::to_string(limits.maxWalkableCellsAcross)
+            + "): raise the cell size, or look for an object placed far away";
+    }
+    return {};
+}
+
+/// Only for what settingsProblem() and gridProblem() accept.
 rcConfig recastConfig(const NavMeshBuildConfig& config, const std::vector<float>& vertices)
 {
     rcConfig cfg = {};
@@ -321,6 +390,12 @@ std::unique_ptr<dtNavMesh, NavMeshDeleter> createDetourMesh(rcPolyMesh& pmesh,
     return navMesh;
 }
 
+NavMeshBuildResult buildRefused(const std::string& problem)
+{
+    Logger::error("[NavMeshBuilder] Not built: " + problem);
+    return {};
+}
+
 NavMeshBuildResult buildFailed(const char* what)
 {
     Logger::error(std::string("[NavMeshBuilder] Failed to ") + what);
@@ -362,7 +437,8 @@ NavMeshGeometry collectNavMeshGeometry(Scene& scene)
 
 NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
                                 const NavMeshBuildConfig& config,
-                                NavMeshBuildProgress* progress)
+                                NavMeshBuildProgress* progress,
+                                const NavMeshBuildLimits& limits)
 {
     const auto startTime = std::chrono::steady_clock::now();
     /// Counts a finished step; false when the build should stop.
@@ -382,8 +458,7 @@ NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
 
     if (const std::string problem = settingsProblem(config); !problem.empty())
     {
-        Logger::error("[NavMeshBuilder] Not built: " + problem);
-        return {};
+        return buildRefused(problem);
     }
     const TriangleSoup soup = placeInstances(geometry);
     if (soup.vertices.empty() || soup.indices.empty())
@@ -397,13 +472,20 @@ NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
                  std::to_string(nverts) + " vertices, " +
                  std::to_string(ntris) + " triangles");
 
-    if (const std::string problem = gridProblem(config, soup.vertices); !problem.empty())
+    if (const std::string problem = gridProblem(config, soup.vertices, limits); !problem.empty())
     {
-        Logger::error("[NavMeshBuilder] Not built: " + problem);
-        return {};
+        return buildRefused(problem);
     }
     const rcConfig cfg = recastConfig(config, soup.vertices);
     rcContext ctx;
+
+    std::vector<unsigned char> triAreas(static_cast<size_t>(ntris), 0);
+    rcMarkWalkableTriangles(&ctx, cfg.walkableSlopeAngle, soup.vertices.data(), nverts,
+                            soup.indices.data(), ntris, triAreas.data());
+    if (const std::string problem = heightProblem(cfg, soup, triAreas); !problem.empty())
+    {
+        return buildRefused(problem);
+    }
 
     // Step 1: Voxelise the triangles
     HeightfieldPtr solid(rcAllocHeightfield());
@@ -412,9 +494,6 @@ NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
     {
         return buildFailed("create heightfield");
     }
-    std::vector<unsigned char> triAreas(static_cast<size_t>(ntris), 0);
-    rcMarkWalkableTriangles(&ctx, cfg.walkableSlopeAngle, soup.vertices.data(), nverts,
-                            soup.indices.data(), ntris, triAreas.data());
     if (!rcRasterizeTriangles(&ctx, soup.vertices.data(), nverts, soup.indices.data(),
                               triAreas.data(), ntris, *solid, cfg.walkableClimb))
     {
@@ -427,6 +506,11 @@ NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
     rcFilterLedgeSpans(&ctx, cfg.walkableHeight, cfg.walkableClimb, *solid);
     rcFilterWalkableLowHeightSpans(&ctx, cfg.walkableHeight, *solid);
     if (!stepDone()) return {};
+
+    if (const std::string problem = walkableProblem(*solid, limits); !problem.empty())
+    {
+        return buildRefused(problem);
+    }
 
     // Step 3: Build compact heightfield
     CompactHeightfieldPtr chf(rcAllocCompactHeightfield());

@@ -55,11 +55,34 @@ NavMeshGeometry floorGeometry(float halfSize)
     return geometry;
 }
 
-/// True when the bake was refused with a reason, before Recast ran.
-bool isRefused(const NavMeshGeometry& geometry, const NavMeshBuildConfig& config)
+/// Adds a second copy of the first mesh, moved by `offset`.
+void addCopy(NavMeshGeometry& geometry, const glm::vec3& offset)
+{
+    geometry.instances.push_back({0, glm::translate(glm::mat4(1.0f), offset)});
+}
+
+/// Adds an upright triangle, which nobody can walk on.
+void addWall(NavMeshGeometry& geometry, const glm::vec3& foot, float height)
+{
+    NavMeshGeometry::MeshData wall;
+    wall.positions = {foot, foot + glm::vec3(0.0f, height, 0.0f), foot + glm::vec3(0.0f, 0.0f, 1.0f)};
+    wall.indices = {0, 1, 2};
+    geometry.instances.push_back({geometry.meshes.size(), glm::mat4(1.0f)});
+    geometry.meshes.push_back(wall);
+}
+
+/// True when the bake made a navmesh.
+bool isBaked(const NavMeshGeometry& geometry, const NavMeshBuildLimits& limits = {})
+{
+    return buildNavMesh(geometry, NavMeshBuildConfig{}, nullptr, limits).navMesh != nullptr;
+}
+
+/// True when the bake was refused with a reason rather than failing inside Recast.
+bool isRefused(const NavMeshGeometry& geometry, const NavMeshBuildConfig& config,
+               const NavMeshBuildLimits& limits = {})
 {
     Logger::clearEntries();
-    if (buildNavMesh(geometry, config).navMesh)
+    if (buildNavMesh(geometry, config, nullptr, limits).navMesh)
     {
         return false;
     }
@@ -106,6 +129,78 @@ TEST(NavMeshSettings, SceneTooLargeForTheCellSizeIsRefused_1531)
     NavMeshGeometry notANumber = floorGeometry(5.0f);
     notANumber.meshes[0].positions[1].x = std::numeric_limits<float>::infinity();
     EXPECT_TRUE(isRefused(notANumber, NavMeshBuildConfig{}));
+}
+
+// The grid's memory is limited by all its cells: 33 x 33 under a 10 m floor.
+TEST(NavMeshSettings, TheCellLimitCountsEveryCell_1531)
+{
+    const NavMeshGeometry floor = floorGeometry(5.0f);
+    NavMeshBuildLimits limits;
+    limits.maxCells = 33 * 33;
+    EXPECT_TRUE(isBaked(floor, limits));
+    limits.maxCells = 33 * 33 - 1;
+    EXPECT_TRUE(isRefused(floor, NavMeshBuildConfig{}, limits));
+
+    // A walkable site inside a 2 km backdrop is 44 million cells.
+    EXPECT_GT(NavMeshBuildLimits{}.maxCells, 45'000'000u);
+}
+
+// Recast numbers walkable surfaces, not cells: a storey more needs more
+// numbers, and an empty or unwalkable cell needs none.
+TEST(NavMeshSettings, TheIndexLimitCountsWalkableSurfaces_1531)
+{
+    EXPECT_EQ(NavMeshBuildLimits{}.maxWalkableSpans, 16'777'216u);
+    NavMeshGeometry site = floorGeometry(5.0f);
+
+    // The fewest numbers one floor bakes with.
+    NavMeshBuildLimits limits;
+    size_t tooFew = 0;
+    size_t enough = 33 * 33;
+    while (enough - tooFew > 1)
+    {
+        limits.maxWalkableSpans = (tooFew + enough) / 2;
+        (isBaked(site, limits) ? enough : tooFew) = limits.maxWalkableSpans;
+    }
+    const size_t oneFloor = enough;
+    ASSERT_GT(oneFloor, 500u) << "a 10 m floor has about 1000 cells";
+
+    addWall(site, glm::vec3(100.0f, 0.0f, 0.0f), 3.0f);
+    limits.maxWalkableSpans = 34 * 34;
+    EXPECT_TRUE(isBaked(site, limits)) << "the grid has over 10,000 cells, but no more ground";
+
+    NavMeshGeometry twoFloors = floorGeometry(5.0f);
+    addCopy(twoFloors, glm::vec3(0.0f, 4.0f, 0.0f));
+    limits.maxWalkableSpans = 2 * oneFloor;
+    EXPECT_TRUE(isBaked(twoFloors, limits));
+    limits.maxWalkableSpans = 2 * oneFloor - 1;
+    EXPECT_TRUE(isRefused(twoFloors, NavMeshBuildConfig{}, limits));
+}
+
+TEST(NavMeshSettings, OnlyGroundMustLieWithinThePolygonCornersReach_1531)
+{
+    NavMeshBuildLimits limits;
+    limits.maxWalkableCellsAcross = 40;  // 12 m; the floor ends at 10 m
+    NavMeshGeometry site = floorGeometry(5.0f);
+    addWall(site, glm::vec3(30.0f, 0.0f, 0.0f), 3.0f);
+    EXPECT_TRUE(isBaked(site, limits));
+    addCopy(site, glm::vec3(20.0f, 0.0f, 0.0f));
+    EXPECT_TRUE(isRefused(site, NavMeshBuildConfig{}, limits));
+}
+
+// Recast has 8191 layers: 1638.2 m at the default cell height of 0.2 m.
+TEST(NavMeshSettings, GroundAboveTheTopLayerIsRefused_1531)
+{
+    NavMeshGeometry justFits = floorGeometry(5.0f);
+    addCopy(justFits, glm::vec3(0.0f, 1637.9f, 0.0f));
+    EXPECT_TRUE(isBaked(justFits));
+
+    NavMeshGeometry tooHigh = floorGeometry(5.0f);
+    addCopy(tooHigh, glm::vec3(0.0f, 1638.5f, 0.0f));
+    EXPECT_TRUE(isRefused(tooHigh, NavMeshBuildConfig{}));
+
+    NavMeshGeometry tallWall = floorGeometry(5.0f);
+    addWall(tallWall, glm::vec3(4.0f, 0.0f, 0.0f), 5000.0f);
+    EXPECT_TRUE(isBaked(tallWall)) << "the floor is low; only a wall is high";
 }
 
 TEST_F(NavMeshBuilderTest, FloorMeshBakesToNavmeshCoveringTheFloor)

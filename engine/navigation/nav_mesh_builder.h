@@ -79,11 +79,30 @@ struct NavMeshBuildProgress
     std::function<void(int stepsDone)> onStep;
 };
 
+/// @brief How large a bake may be. The defaults are what Recast can hold and a
+///        memory limit; a test passes smaller ones to reach them cheaply.
+struct NavMeshBuildLimits
+{
+    /// What Recast stores for a cell with one surface in it: a pointer and a
+    /// span in the first grid, and an entry in the second.
+    static constexpr size_t BYTES_PER_CELL = 28;
+
+    /// Cells in the grid, empty ones included: 8 GiB with ground or a backdrop
+    /// over every cell, under half of that when most are empty.
+    size_t maxCells = (size_t{8} << 30) / BYTES_PER_CELL;
+    /// Walkable surfaces in all cells together: Recast finds them by a 24-bit index.
+    size_t maxWalkableSpans = size_t{1} << 24;
+    /// How far, in cells, walkable ground may lie from the grid's low edge:
+    /// polygon corners are 16-bit cell numbers.
+    size_t maxWalkableCellsAcross = 65535;
+};
+
 /// @brief Builds a navmesh with Recast. Touches neither the scene nor GL, so
 ///        any thread may call it.
 NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
                                 const NavMeshBuildConfig& config,
-                                NavMeshBuildProgress* progress = nullptr);
+                                NavMeshBuildProgress* progress = nullptr,
+                                const NavMeshBuildLimits& limits = {});
 
 /// @brief Holds the navmesh of a scene, and bakes one on the calling thread.
 ///
