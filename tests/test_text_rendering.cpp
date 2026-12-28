@@ -313,7 +313,6 @@ TEST_F(FontGLTest, AtlasTallerThanTextureLimitFailsTheLoad)
     EXPECT_FALSE(font.isLoaded());
 }
 
-// Range scoping — an ASCII-only load must NOT carry Hebrew/Greek glyphs.
 // A bitmap font stores one bit a pixel, so a glyph is far fewer bytes than its
 // width times its height. Reading it as grayscale ran past its end.
 TEST_F(FontGLTest, AOneBitFontIsRefusedAndNotReadPastItsEnd_1620)
@@ -346,6 +345,7 @@ TEST_F(FontGLTest, AOneBitFontIsRefusedAndNotReadPastItsEnd_1620)
     std::filesystem::remove(path, ec);
 }
 
+// Range scoping — an ASCII-only load must NOT carry Hebrew/Greek glyphs.
 TEST_F(FontGLTest, AsciiLoadExcludesNonAsciiCodepoints)
 {
     Font font;
