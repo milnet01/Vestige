@@ -1476,7 +1476,10 @@ void Renderer::endFrame(float deltaTime)
         Framebuffer::unbind();
     }
     glViewport(0, 0, m_windowWidth, m_windowHeight);
-    glClear(GL_COLOR_BUFFER_BIT);
+    // Sprites and the editor's lines are drawn onto this picture with the depth
+    // test on, so its depth must not be what an earlier frame left.
+    glDepthMask(GL_TRUE);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     m_screenShader.use();
     hdrSourceFbo->bindColorTexture(0);

@@ -17,8 +17,6 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
-#include <glm/glm.hpp>
-
 #include <functional>
 #include <memory>
 #include <string>

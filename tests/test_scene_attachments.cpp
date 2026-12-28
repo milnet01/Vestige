@@ -406,3 +406,23 @@ TEST_F(SceneAttachmentsTest, SkyMovesWhenTheCameraTurnsAndNotWhenItWalks)
     EXPECT_NEAR(pixelAt(turned, 60, 200).r, expected.x, kTolerance);
     EXPECT_NEAR(pixelAt(turned, 60, 200).g, expected.y, kTolerance);
 }
+
+// 3D_E-1645 part 2: the depth buffer of the picture shown on screen was never
+// cleared, so sprites and the editor's lines were tested against what an
+// earlier frame, or unused memory, had left there.
+TEST_F(SceneAttachmentsTest, ThePicturesOwnDepthIsClearedEveryFrame)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    m_renderer->bindOutputFbo();
+    glDepthMask(GL_TRUE);
+    glClearDepth(1.0);  // nearest: hides everything drawn after it
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glClearDepth(0.0);  // the renderer's own value
+    drawOpaqueScene();
+    endFrame();
+    m_renderer->bindOutputFbo();
+    std::vector<float> depth(static_cast<size_t>(kRes) * kRes, -1.0f);
+    glReadPixels(0, 0, kRes, kRes, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+    EXPECT_EQ(*std::max_element(depth.begin(), depth.end()), 0.0f);
+    EXPECT_EQ(*std::min_element(depth.begin(), depth.end()), 0.0f);
+}
