@@ -9,6 +9,7 @@
 #include "scripting/script_instance.h"
 #include "scripting/node_type_registry.h"
 #include "scripting/core_nodes.h"
+#include "scripting/latent_nodes.h"
 #include "scripting/script_value.h"
 
 #include <gtest/gtest.h>
@@ -43,62 +44,32 @@ protected:
     }
 };
 
-TEST_F(ScriptContextTest, BranchTrue)
+TEST_F(ScriptContextTest, BranchFollowsItsCondition)
 {
-    // Build graph: set a property so Branch reads Condition=true
-    ScriptGraph graph;
-    graph.name = "BranchTest";
-    uint32_t branchId = graph.addNode("Branch");
-    uint32_t printId = graph.addNode("PrintToScreen");
+    for (const bool condition : {true, false})
+    {
+        SCOPED_TRACE(condition);
+        ScriptGraph graph;
+        const uint32_t branch = graph.addNode("Branch");
+        graph.findNode(branch)->properties["Condition"] = ScriptValue(condition);
+        for (const char* pin : {"True", "False"})
+        {
+            const uint32_t sink = graph.addNode("SetVariable");
+            graph.findNode(sink)->properties["Name"] = ScriptValue("path");
+            graph.findNode(sink)->properties["Value"] = ScriptValue(pin);
+            ASSERT_NE(graph.addConnection(branch, pin, sink, "Exec"), 0u);
+        }
 
-    // Set Branch condition to true via property
-    auto* branchNode = graph.findNode(branchId);
-    branchNode->properties["Condition"] = ScriptValue(true);
+        ScriptInstance instance;
+        instance.initialize(graph, 1);
+        ScriptContext ctx(instance, m_registry, nullptr);
+        ctx.executeNode(branch);
 
-    // Connect Branch:True -> PrintToScreen:Exec
-    graph.addConnection(branchId, "True", printId, "Exec");
-
-    ScriptInstance instance;
-    instance.initialize(graph, 1);
-    instance.setActive(true);
-
-    // Execute the Branch node
-    ScriptContext ctx(instance, m_registry, nullptr);
-    ctx.executeNode(branchId);
-
-    // The branch should have executed (callDepth back to 0, nodesExecuted > 0)
-    EXPECT_EQ(ctx.callDepth(), 0);
-    EXPECT_GE(ctx.nodesExecuted(), 1);
-}
-
-TEST_F(ScriptContextTest, BranchFalse)
-{
-    ScriptGraph graph;
-    graph.name = "BranchFalseTest";
-    uint32_t branchId = graph.addNode("Branch");
-    uint32_t trueNodeId = graph.addNode("PrintToScreen");
-    uint32_t falseNodeId = graph.addNode("PrintToScreen");
-
-    auto* branchNode = graph.findNode(branchId);
-    branchNode->properties["Condition"] = ScriptValue(false);
-
-    auto* trueNode = graph.findNode(trueNodeId);
-    trueNode->properties["Message"] = ScriptValue(std::string("TRUE PATH"));
-
-    auto* falseNode = graph.findNode(falseNodeId);
-    falseNode->properties["Message"] = ScriptValue(std::string("FALSE PATH"));
-
-    graph.addConnection(branchId, "True", trueNodeId, "Exec");
-    graph.addConnection(branchId, "False", falseNodeId, "Exec");
-
-    ScriptInstance instance;
-    instance.initialize(graph, 1);
-
-    ScriptContext ctx(instance, m_registry, nullptr);
-    ctx.executeNode(branchId);
-
-    // False path should have been taken (2 nodes: Branch + PrintToScreen)
-    EXPECT_EQ(ctx.nodesExecuted(), 2);
+        EXPECT_EQ(instance.graphBlackboard().get("path").asString(),
+                  condition ? "True" : "False");
+        EXPECT_EQ(ctx.nodesExecuted(), 2);
+        EXPECT_EQ(ctx.callDepth(), 0);
+    }
 }
 
 TEST_F(ScriptContextTest, SequenceExecutesAll)
@@ -262,45 +233,29 @@ TEST_F(ScriptContextTest, ScriptInstanceGenerationBumpedOnReinit)
     EXPECT_GT(gen2, gen1);
 }
 
-TEST_F(ScriptContextTest, StaleCallbackDetectedViaGeneration)
+TEST_F(ScriptContextTest, TimelineTickFromBeforeAReinitWritesNothing)
 {
-    // Simulate the pattern from latent_nodes.cpp Timeline: a callback
-    // captures (instance ptr, nodeId, generation). If the instance is
-    // re-initialised between scheduling and firing, generation mismatch
-    // tells the callback to no-op instead of writing to whatever node
-    // happens to live at that ID in the rebuilt graph.
-
+    registerLatentNodeTypes(m_registry);
     ScriptGraph graph;
-    graph.name = "StaleCbTest";
-    uint32_t nodeId = graph.addNode("PrintToScreen");
-
+    const uint32_t timeline = graph.addNode("Timeline");
     ScriptInstance instance;
     instance.initialize(graph, 1);
+    ScriptContext ctx(instance, m_registry, nullptr);
+    ctx.executeNode(timeline);
+    ASSERT_EQ(instance.pendingActions().size(), 1u);
+    const auto tick = instance.pendingActions()[0].onTick;
+    ASSERT_TRUE(tick);
+    const auto outputs = [&]() -> const auto&
+    { return instance.getNodeInstance(timeline)->outputValues; };
 
-    // Schedule: capture the snapshot that Timeline/MoveTo capture.
-    ScriptInstance* inst = &instance;
-    uint32_t capturedGen = inst->generation();
-    uint32_t capturedNode = nodeId;
-    bool fired = false;
+    tick(0.5f);
+    ASSERT_EQ(outputs().count(internPin("Alpha")), 1u);
+    EXPECT_FLOAT_EQ(outputs().at(internPin("Alpha")).asFloat(), 0.5f);
 
-    auto callback = [inst, capturedGen, capturedNode, &fired]()
-    {
-        if (inst->generation() != capturedGen) return;
-        auto* ni = inst->getNodeInstance(capturedNode);
-        if (ni) fired = true;
-    };
-
-    // Fire pre-reinit — should set fired=true.
-    callback();
-    EXPECT_TRUE(fired);
-
-    // Re-init; schedule check should now fail.
-    fired = false;
     instance.initialize(graph, 1);
-    callback();
-    EXPECT_FALSE(fired)
-        << "Callback fired across a re-init — generation check didn't "
-           "catch the stale reference (AUDIT.md §H9)";
+    tick(0.9f);
+    EXPECT_EQ(outputs().count(internPin("Alpha")), 0u)
+        << "a tick scheduled before the re-init wrote into the new instance";
 }
 
 TEST_F(ScriptContextTest, CallDepthLimit)

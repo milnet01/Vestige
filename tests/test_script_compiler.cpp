@@ -77,7 +77,7 @@ TEST(ScriptCompiler, CompilesEveryShippedTemplate)
     const NodeTypeRegistry registry = makeFullRegistry();
 
     for (int i = 0;
-         i < static_cast<int>(GameplayTemplate::DIALOGUE_TRIGGER) + 1;
+         i < static_cast<int>(GameplayTemplate::COUNT);
          ++i)
     {
         const auto gt = static_cast<GameplayTemplate>(i);
@@ -381,9 +381,8 @@ TEST(ScriptCompiler, PureDataCycleIsError)
 
 // Phase 10.9 Sc7: passDetectDataCycles must use an explicit-stack DFS
 // (matching the in-code comment) instead of recursive lambda invocation.
-// A 10k-node pure-chain graph would have blown the C++ stack on the
-// previous std::function-based recursion; the iterative version handles
-// it bounded only by heap.
+// Recursing once per node of this chain needs more than the 8 MB a main
+// thread has; the iterative version is bounded only by heap.
 TEST(ScriptCompiler, DeepPureChainNoStackOverflow_Sc7)
 {
     NodeTypeRegistry registry;
@@ -403,25 +402,25 @@ TEST(ScriptCompiler, DeepPureChainNoStackOverflow_Sc7)
     registry.registerNode(node);
 
     ScriptGraph graph;
-    constexpr int kChainLength = 10000;
+    constexpr uint32_t kChainLength = 100000;
     std::vector<uint32_t> ids;
     ids.reserve(kChainLength);
-    for (int i = 0; i < kChainLength; ++i)
+    for (uint32_t i = 0; i < kChainLength; ++i)
     {
         ids.push_back(graph.addNode("PassThrough"));
     }
-    for (int i = 1; i < kChainLength; ++i)
+    for (uint32_t i = 1; i < kChainLength; ++i)
     {
-        // Each node's input is fed by its predecessor's output — a long
-        // acyclic pure chain. Compilation must succeed without recursing.
-        graph.addConnection(ids[i - 1], "Out", ids[i], "In");
+        // Each node feeds the one added before it. The compiler starts at the
+        // first node, so its walk goes down the whole chain in one descent.
+        // Added directly: addConnection searches every node and connection.
+        graph.connections.push_back({i, ids[i], "Out", ids[i - 1], "In"});
     }
 
     const CompilationResult result =
         ScriptGraphCompiler::compile(graph, registry);
-    EXPECT_FALSE(hasErrorContaining(result.diagnostics,
-                                    "Cycle detected in pure-data flow"))
-        << "10k-node acyclic pure chain misclassified as a cycle";
+    EXPECT_TRUE(result.success) << "a chain without a cycle must compile";
+    EXPECT_EQ(result.compiled.nodes.size(), kChainLength);
 }
 
 TEST(ScriptCompiler, ExecutionCycleIsAllowed)
@@ -432,22 +431,18 @@ TEST(ScriptCompiler, ExecutionCycleIsAllowed)
 
     ScriptGraph graph;
     const uint32_t start = graph.addNode("OnStart");
-    const uint32_t branch = graph.addNode("Branch");
-    graph.addConnection(start, "Started", branch, "Exec");
-    // True output loops back into Branch's own input — pathological but
-    // legal from a compile-time perspective; the runtime's MAX_CALL_DEPTH
-    // catches it. (Branch's Exec input already has one connection from
-    // OnStart, so the duplicate-input rule will fire here too — that's a
-    // separate, correct error; we only care that the cycle *itself* isn't
-    // classified as a pure-data cycle.)
-    graph.addConnection(branch, "True", branch, "Exec");
+    const uint32_t gate = graph.addNode("Gate");
+    const uint32_t print = graph.addNode("PrintToScreen");
+    // Gate -> PrintToScreen -> Gate. Gate has several execution inputs, so
+    // OnStart can enter the loop without two connections on one input.
+    ASSERT_NE(graph.addConnection(start, "Started", gate, "Enter"), 0u);
+    ASSERT_NE(graph.addConnection(gate, "Out", print, "Exec"), 0u);
+    ASSERT_NE(graph.addConnection(print, "Then", gate, "Toggle"), 0u);
 
     const CompilationResult result =
         ScriptGraphCompiler::compile(graph, registry);
-    // Accept success OR a non-ERROR set of diagnostics (e.g., Branch input
-    // fan-in rule may still fire). The cycle itself must NOT be an error.
-    EXPECT_FALSE(hasErrorContaining(result.diagnostics,
-                                    "Cycle detected in pure-data flow"));
+    EXPECT_TRUE(result.success)
+        << (result.diagnostics.empty() ? "" : result.diagnostics.front().message);
 }
 
 // ===========================================================================

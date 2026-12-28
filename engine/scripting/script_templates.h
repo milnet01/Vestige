@@ -25,10 +25,11 @@ namespace Vestige
 enum class GameplayTemplate
 {
     DOOR_OPENS,          ///< Proximity trigger opens + sounds
-    COLLECTIBLE_ITEM,    ///< Pickup on overlap, increments score, destroys self
+    COLLECTIBLE_ITEM,    ///< Pickup on overlap, sets score to 1, destroys self
     DAMAGE_ZONE,         ///< Publishes damage event on trigger enter
     CHECKPOINT,          ///< Records last-saved spawn point on trigger enter
     DIALOGUE_TRIGGER,    ///< Fires a dialogue once when a player enters a volume
+    COUNT                ///< Number of templates; not a template itself
 };
 
 /// @brief Build one of the pre-built gameplay templates.

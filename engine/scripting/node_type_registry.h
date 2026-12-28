@@ -47,18 +47,12 @@ struct NodeTypeDescriptor
 
     /// @brief Whether this pure node's output can be memoized within a chain.
     ///
-    /// Defaults to ``true`` so existing pure nodes (Add, Multiply, Compare)
-    /// keep their M11 per-execution-memo optimization. Set to ``false`` for
-    /// nodes that *read* mutable state mid-chain — e.g. GetVariable reads
-    /// the blackboard, which may be mutated by SetVariable in the same
-    /// chain; FindEntityByName queries the scene, which a spawn/destroy
-    /// elsewhere may change. Memoizing these caused WhileLoop.Condition
-    /// to freeze at its first value and GetVariable inside a loop body
-    /// to return stale reads (AUDIT.md §H7 / §H8, FIXPLAN D3).
-    ///
-    /// Placed at the end of the struct so existing aggregate initializers
-    /// (which use positional construction up through ``execute``) continue
-    /// to compile without touching every call site.
+    /// A memoized result is kept until the next impure node starts
+    /// (ScriptContext::executeNode empties the cache). Leave it ``true`` for
+    /// a node that computes only from its inputs (Add, Multiply, Compare).
+    /// Set it to ``false`` for a node that reads the blackboard or the scene
+    /// (GetVariable, FindEntityByName): the running impure node may change
+    /// those after the result was kept, and before the next one starts.
     bool memoizable = true;
 
     /// @brief Pin-name → index lookup tables (AUDIT.md §M3 / FIXPLAN H2).

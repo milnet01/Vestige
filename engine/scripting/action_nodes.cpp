@@ -597,8 +597,8 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
         false, false,
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
-            // Animator integration reserved for Phase 9E-4. For now this is
-            // a pass-through that preserves the execution chain.
+            // Not yet wired to the animator: a pass-through that preserves
+            // the execution chain.
             ctx.triggerOutput(node, "Then");
         }
     });
@@ -621,7 +621,7 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
         false, false,
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
-            // Particle preset/library hookup reserved for Phase 9E-4.
+            // Not yet wired to the particle presets.
             ctx.triggerOutput(node, "Then");
         }
     });
@@ -644,8 +644,7 @@ void registerActionNodeTypes(NodeTypeRegistry& registry)
         false, false,
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
-            // Material loading requires MaterialLibrary integration, which
-            // is reserved for Phase 9E-4.
+            // Not yet wired to the MaterialLibrary.
             ctx.triggerOutput(node, "Then");
         }
     });

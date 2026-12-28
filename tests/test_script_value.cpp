@@ -161,8 +161,8 @@ TEST(ScriptValue, JsonRoundTrip)
     {
         auto json = original.toJson();
         auto restored = ScriptValue::fromJson(json);
-        EXPECT_EQ(original.getType(), restored.getType())
-            << "Type mismatch for " << original.asString();
+        EXPECT_EQ(original, restored)
+            << original.asString() << " came back as " << restored.asString();
     }
 }
 

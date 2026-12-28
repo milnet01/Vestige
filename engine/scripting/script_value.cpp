@@ -81,11 +81,6 @@ ScriptDataType scriptDataTypeFromString(const std::string& str)
 
 ScriptDataType ScriptValue::getType() const
 {
-    if (m_isEntityId)
-    {
-        return ScriptDataType::ENTITY;
-    }
-
     return std::visit([](const auto& val) -> ScriptDataType
     {
         using T = std::decay_t<decltype(val)>;
@@ -182,7 +177,7 @@ float ScriptValue::asFloat() const
 
 std::string ScriptValue::asString() const
 {
-    return std::visit([this](const auto& val) -> std::string
+    return std::visit([](const auto& val) -> std::string
     {
         using T = std::decay_t<decltype(val)>;
         if constexpr (std::is_same_v<T, bool>)
@@ -204,12 +199,7 @@ std::string ScriptValue::asString() const
         if constexpr (std::is_same_v<T, glm::quat>)
             return "(w=" + std::to_string(val.w) + ", x=" + std::to_string(val.x) +
                    ", y=" + std::to_string(val.y) + ", z=" + std::to_string(val.z) + ")";
-        if constexpr (std::is_same_v<T, uint32_t>)
-        {
-            if (m_isEntityId)
-                return "Entity#" + std::to_string(val);
-            return std::to_string(val);
-        }
+        if constexpr (std::is_same_v<T, uint32_t>)    return "Entity#" + std::to_string(val);
         return "";
     }, m_value);
 }
@@ -304,7 +294,7 @@ nlohmann::json ScriptValue::toJson() const
     nlohmann::json j;
     j["type"] = scriptDataTypeToString(getType());
 
-    std::visit([&j, this](const auto& val)
+    std::visit([&j](const auto& val)
     {
         using T = std::decay_t<decltype(val)>;
         if constexpr (std::is_same_v<T, bool>)
@@ -328,11 +318,7 @@ nlohmann::json ScriptValue::toJson() const
             // glm::quat(w, x, y, z) constructor. Keep in sync if changing.
             j["value"] = {val.w, val.x, val.y, val.z};
         else if constexpr (std::is_same_v<T, uint32_t>)
-        {
             j["value"] = val;
-            if (m_isEntityId)
-                j["type"] = "entity";
-        }
     }, m_value);
 
     return j;

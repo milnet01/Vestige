@@ -20,12 +20,6 @@ namespace Vestige
 
 class Engine;
 
-/// @brief Runtime state for a single pin on a node instance.
-struct ScriptPinState
-{
-    ScriptValue cachedValue; ///< Last evaluated value (for data pins)
-};
-
 /// @brief Runtime state for a single node in an active script.
 struct ScriptNodeInstance
 {

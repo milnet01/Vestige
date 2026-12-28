@@ -706,10 +706,11 @@ TEST(NodeGraph_ExprTree, DoublingChainWithinTheLimitConverts)
     EXPECT_NE(doublingChainExpression(10), nullptr);
 }
 
-// No red run: the symptom is the harm, a tree too large for memory.
+// 18 links ask for about half a million nodes: over the limit, yet small
+// enough to build, so without the limit this fails instead of filling memory.
 TEST(NodeGraph_ExprTree, DoublingChainPastTheLimitIsRefused)
 {
-    EXPECT_EQ(doublingChainExpression(60), nullptr);
+    EXPECT_EQ(doublingChainExpression(18), nullptr);
 }
 
 TEST(NodeGraph_ExprTree, CycleClosingEdgeIsRefused)

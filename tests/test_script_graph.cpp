@@ -12,11 +12,14 @@
 
 #include <gtest/gtest.h>
 
+#include "core/logger.h"
 #include "test_helpers.h"
 #include "utils/atomic_write.h"
 
 #include <filesystem>
 #include <fstream>
+#include <utility>
+#include <vector>
 
 using namespace Vestige;
 
@@ -253,6 +256,33 @@ TEST(ScriptGraphSerialization, NodeCapEnforced)
     EXPECT_LE(r.nodes.size(), ScriptGraph::MAX_NODES);
 }
 
+// 3D_E-1294: a missing or stale counter gave a new node an id already in use,
+// and the saved file then failed to load.
+TEST(ScriptGraphSerialization, NewIdsStartAboveTheHighestLoadedId)
+{
+    ScriptGraph original;
+    const uint32_t a = original.addNode("PrintToScreen");
+    const uint32_t b = original.addNode("PrintToScreen");
+    ASSERT_NE(original.addConnection(a, "Then", b, "Exec"), 0u);
+
+    nlohmann::json missing = original.toJson();
+    missing.erase("nextNodeId");
+    missing.erase("nextConnectionId");
+    nlohmann::json stale = original.toJson();
+    stale["nextNodeId"] = 2;
+    stale["nextConnectionId"] = 1;
+
+    for (const nlohmann::json& j : {missing, stale})
+    {
+        ScriptGraph graph = ScriptGraph::fromJson(j);
+        const uint32_t c = graph.addNode("PrintToScreen");
+        EXPECT_GT(c, b);
+        EXPECT_GT(graph.addConnection(b, "Then", c, "Exec"), original.connections[0].id);
+        std::string error;
+        EXPECT_TRUE(graph.validate(error)) << error;
+    }
+}
+
 TEST(ScriptGraphSerialization, StringBytesCapTruncatesLongNames)
 {
     nlohmann::json j;
@@ -260,38 +290,6 @@ TEST(ScriptGraphSerialization, StringBytesCapTruncatesLongNames)
     j["name"] = huge;
     auto r = ScriptGraph::fromJson(j);
     EXPECT_LE(r.name.size(), ScriptGraph::MAX_STRING_BYTES);
-}
-
-TEST(ScriptGraphLoad, RejectsPathTraversal)
-{
-    // Any path containing a `..` component should be refused.
-    auto r = ScriptGraph::loadFromFile("../evil.vscript", std::filesystem::temp_directory_path());
-    EXPECT_EQ(r.nodes.size(), 0u);
-    auto r2 = ScriptGraph::loadFromFile("assets/../../evil.vscript", std::filesystem::temp_directory_path());
-    EXPECT_EQ(r2.nodes.size(), 0u);
-}
-
-TEST(ScriptGraphLoad, RejectsAbsolutePath)
-{
-    // AUDIT.md §M6 / FIXPLAN: absolute paths bypass the implicit cwd scope
-    // and previously passed the `..`-only check. Now rejected outright.
-    auto r = ScriptGraph::loadFromFile("/etc/passwd", std::filesystem::temp_directory_path());
-    EXPECT_EQ(r.nodes.size(), 0u);
-}
-
-TEST(ScriptGraphLoad, RejectsHomeTildePath)
-{
-    // `~` is shell-only tilde expansion; std::filesystem does not resolve
-    // it. Rejecting avoids a surprise where `~/foo` reads a relative file
-    // named literally "~".
-    auto r = ScriptGraph::loadFromFile("~/evil.vscript", std::filesystem::temp_directory_path());
-    EXPECT_EQ(r.nodes.size(), 0u);
-}
-
-TEST(ScriptGraphLoad, RejectsEmptyPath)
-{
-    auto r = ScriptGraph::loadFromFile("", std::filesystem::temp_directory_path());
-    EXPECT_EQ(r.nodes.size(), 0u);
 }
 
 // A graph path read from data names a .vscript file inside the asset root,
@@ -318,6 +316,8 @@ protected:
         std::ofstream{m_root / "assets" / "good.vscript"} << text;
         std::ofstream{m_root / "assets" / "graph.txt"} << text;
         std::ofstream{m_root / "outside" / "evil.vscript"} << text;
+        fs::create_directories(m_root / "assets" / "~");
+        std::ofstream{m_root / "assets" / "~" / "tilde.vscript"} << text;
         fs::create_directory_symlink(m_root / "outside", m_root / "assets" / "linked", ec);
         m_linked = !ec;
 
@@ -343,6 +343,34 @@ TEST_F(ScriptGraphLoadSandbox, LoadsVscriptInsideRoot)
 TEST_F(ScriptGraphLoadSandbox, RefusesOtherExtensions)
 {
     EXPECT_EQ(ScriptGraph::loadFromFile("graph.txt", m_root / "assets").nodes.size(), 0u);
+}
+
+// Every file named below exists and is a valid graph, so only the path check
+// can refuse it.
+TEST_F(ScriptGraphLoadSandbox, RefusesPathsLeavingTheRoot)
+{
+    for (const char* path : {"../outside/evil.vscript", "~/../../outside/evil.vscript"})
+    {
+        ASSERT_TRUE(std::filesystem::exists(m_root / "assets" / path)) << path;
+        EXPECT_EQ(ScriptGraph::loadFromFile(path, m_root / "assets").nodes.size(), 0u) << path;
+    }
+}
+
+TEST_F(ScriptGraphLoadSandbox, RefusesAbsolutePathEvenInsideTheRoot)
+{
+    const std::string path = (m_root / "assets" / "good.vscript").string();
+    ASSERT_TRUE(std::filesystem::exists(path));
+    EXPECT_EQ(ScriptGraph::loadFromFile(path, m_root / "assets").nodes.size(), 0u);
+}
+
+TEST_F(ScriptGraphLoadSandbox, ReadsTildeAsAFolderNameNotAsHome)
+{
+    EXPECT_EQ(ScriptGraph::loadFromFile("~/tilde.vscript", m_root / "assets").nodes.size(), 1u);
+}
+
+TEST_F(ScriptGraphLoadSandbox, RefusesEmptyPath)
+{
+    EXPECT_EQ(ScriptGraph::loadFromFile("", m_root / "assets").nodes.size(), 0u);
 }
 
 TEST_F(ScriptGraphLoadSandbox, RefusesPathThroughLinkLeavingRoot)
@@ -447,6 +475,82 @@ TEST(ScriptGraphLoad, RefusesAFileOverTheByteCap)
 
     std::error_code ec;
     fs::remove(path, ec);
+}
+
+// 3D_E-1294: a file from a newer engine, or one over a cap, opened with parts
+// missing, and the next save lost them.
+TEST(ScriptGraphLoad, RefusesAFileItCannotLoadWhole)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_graph_whole_" + Testing::vestigeTestStamp() + ".vscript");
+    const Testing::ScopedTempFiles cleanup{{path.string()}};
+    const auto loads = [&path](const nlohmann::json& j)
+    {
+        std::ofstream(path) << j.dump();
+        return ScriptGraph::loadFromChosenFile(path.string()).has_value();
+    };
+    const auto withVariables = [](size_t count)
+    {
+        ScriptGraph graph;
+        graph.variables.resize(count);
+        return graph.toJson();
+    };
+
+    nlohmann::json newer = ScriptGraph{}.toJson();
+    EXPECT_TRUE(loads(newer));
+    newer["version"] = ScriptGraph::CURRENT_VERSION + 1;
+    EXPECT_FALSE(loads(newer));
+
+    EXPECT_TRUE(loads(withVariables(ScriptGraph::MAX_VARIABLES)));
+    EXPECT_FALSE(loads(withVariables(ScriptGraph::MAX_VARIABLES + 1)));
+
+    // The count is checked before the entries are read, so plain numbers do:
+    // parsing this many objects takes seconds.
+    const std::pair<const char*, size_t> caps[] = {
+        {"nodes", ScriptGraph::MAX_NODES}, {"connections", ScriptGraph::MAX_CONNECTIONS}};
+    for (const auto& [key, cap] : caps)
+    {
+        nlohmann::json tooMany = ScriptGraph{}.toJson();
+        tooMany[key] = std::vector<int>(cap + 1, 0);
+        Logger::clearEntries();
+        EXPECT_FALSE(loads(tooMany)) << key;
+        const auto entries = Logger::getEntries();
+        ASSERT_FALSE(entries.empty()) << key;
+        EXPECT_NE(entries.back().message.find("more than the"), std::string::npos)
+            << entries.back().message;
+    }
+
+    for (const char* key : {"nodes", "connections", "variables"})
+    {
+        nlohmann::json notAList = ScriptGraph{}.toJson();
+        notAList[key] = {{"1", "PrintToScreen"}};
+        EXPECT_FALSE(loads(notAList)) << key;
+    }
+}
+
+// 3D_E-1294: a text over the limit was cut without saying where, or not at all.
+TEST(ScriptGraphLoad, WarnsWhichTextIsCut)
+{
+    const std::string tooLong(ScriptGraph::MAX_STRING_BYTES + 1, 'x');
+    ScriptGraph graph;
+    graph.addNode("PrintToScreen");
+    const uint32_t id = graph.addNode("PrintToScreen");
+    graph.findNode(id)->properties["Message"] = ScriptValue(tooLong);
+    graph.variables.push_back({"greeting", ScriptDataType::STRING, ScriptValue(tooLong),
+                               VariableScope::GRAPH});
+
+    Logger::clearEntries();
+    ScriptGraph::fromJson(graph.toJson());
+    EXPECT_EQ(Testing::countWarningsContaining(
+                  "Property 'Message' of node 2 is longer than 256 bytes"), 1u);
+    EXPECT_EQ(Testing::countWarningsContaining(
+                  "Default of variable 'greeting' is longer than 256 bytes"), 1u);
+
+    graph = {};
+    graph.nodes.push_back({5, tooLong, 0.0f, 0.0f, {}});
+    ScriptGraph::fromJson(graph.toJson());
+    EXPECT_EQ(Testing::countWarningsContaining(
+                  "Type name of node 5 is longer than 256 bytes"), 1u);
 }
 
 namespace

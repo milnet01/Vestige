@@ -22,21 +22,20 @@ namespace
 {
 
 /// @brief Safety cap for WhileLoop iteration to prevent runaway scripts.
-/// 10,000 lets legitimate bounded loops (e.g. iterating through entities in
-/// a scene) run comfortably while terminating infinite conditions in milliseconds.
-/// ScriptContext::MAX_NODES_PER_CHAIN (100,000) bounds the whole chain. It is
-/// ten times this cap, so a loop running up to about nine nodes an iteration
-/// reaches this cap first; a heavier loop hits the chain limit, which skips
-/// the remaining Body nodes and the node wired to Completed with a log error.
-/// The cap is hit silently with a warning in the logs — consider expanding to
-/// a dedicated "Aborted" output pin if designers ask for in-graph visibility.
+/// It lets legitimate bounded loops (e.g. iterating through entities in a
+/// scene) run comfortably while terminating infinite conditions in milliseconds.
+/// Reaching it logs a warning and sets the node's "Clamped" output.
 constexpr int MAX_WHILE_ITERATIONS = 10000;
 
 /// @brief Safety cap for ForLoop iteration count. Same reasoning as
 /// MAX_WHILE_ITERATIONS; surfaces through the node's "Clamped" output pin
-/// so designers can branch on the truncation (audit M3). The chain limit
-/// MAX_NODES_PER_CHAIN applies as described above.
+/// so designers can branch on the truncation (audit M3).
 constexpr int MAX_FOR_ITERATIONS = 10000;
+
+// A loop running up to about nine nodes an iteration must reach its own cap,
+// and still run Completed, before the chain limit aborts it (3D_E-0862).
+static_assert(ScriptContext::MAX_NODES_PER_CHAIN >= 10 * MAX_WHILE_ITERATIONS);
+static_assert(ScriptContext::MAX_NODES_PER_CHAIN >= 10 * MAX_FOR_ITERATIONS);
 
 /// @brief Get the mutable runtime state map for a node. Keyed by PinId
 /// (audit M10). Stateful flow nodes (DoOnce, Gate, FlipFlop) write/read
@@ -193,7 +192,7 @@ void registerFlowNodeTypes(NodeTypeRegistry& registry)
                 }
             }
 
-            for (int32_t i = 0; i < count; ++i)
+            for (int32_t i = 0; i < count && !ctx.isAborted(); ++i)
             {
                 int32_t index = first + i;
                 if (mutNode)
@@ -225,8 +224,9 @@ void registerFlowNodeTypes(NodeTypeRegistry& registry)
         "WhileLoop",
         "While Loop",
         "Flow Control",
-        "Repeats Body while Condition is true. Hard safety rail at 10000 "
-        "iterations — when hit, Clamped fires true and Completed still "
+        "Repeats Body while Condition is true. Hard safety rail at " +
+        std::to_string(MAX_WHILE_ITERATIONS) +
+        " iterations — when hit, Clamped fires true and Completed still "
         "runs. Long loops should be paged across frames via WaitForSeconds "
         "or driven by event nodes.",
         {
@@ -251,7 +251,7 @@ void registerFlowNodeTypes(NodeTypeRegistry& registry)
             }
 
             int32_t iterations = 0;
-            while (iterations < MAX_WHILE_ITERATIONS)
+            while (iterations < MAX_WHILE_ITERATIONS && !ctx.isAborted())
             {
                 bool cond = ctx.readInputAs<bool>(node, "Condition");
                 if (!cond)
@@ -384,7 +384,8 @@ void registerFlowNodeTypes(NodeTypeRegistry& registry)
         "FlipFlop",
         "Flip Flop",
         "Flow Control",
-        "Alternates between A and B output each time it fires",
+        "Alternates between A and B output each time it fires. IsA tells whether "
+        "the latest firing took A, also when the chain has looped back into this node.",
         {{PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}}},
         {
             {PinKind::EXECUTION, "A", ScriptDataType::BOOL, {}},
@@ -410,17 +411,10 @@ void registerFlowNodeTypes(NodeTypeRegistry& registry)
                 mutNode->outputValues[pinIsA] = ScriptValue(nextIsA);
             }
 
-            if (nextIsA)
-            {
-                ctx.triggerOutput(node, "A");
-            }
-            else
-            {
-                ctx.triggerOutput(node, "B");
-            }
-
-            // Toggle for next call
+            // Toggle before firing, so a chain that loops back into this node
+            // takes the other branch.
             (*state)[stateIsA] = ScriptValue(!nextIsA);
+            ctx.triggerOutput(node, nextIsA ? "A" : "B");
         }
     });
 }

@@ -65,7 +65,7 @@ ScriptGraph buildDoorTemplate()
 // Template: Collectible Item
 // ---------------------------------------------------------------------------
 //
-//     OnTriggerEnter ─▶ PlaySound("pickup.ogg") ─▶ SetVariable(score += 1) ─▶ DestroyEntity(self)
+//     OnTriggerEnter ─▶ PlaySound("pickup.ogg") ─▶ SetVariable(score = 1) ─▶ DestroyEntity(self)
 //
 // Pattern: an overlap volume on a pickup plays a jingle, sets the
 // scene's "score" variable, then removes the pickup from the scene. The
@@ -127,9 +127,10 @@ ScriptGraph buildDamageZoneTemplate()
 //
 //     OnTriggerEnter ─▶ DoOnce ─▶ SetVariable(lastCheckpoint = entity) ─▶ PrintToScreen
 //
-// Pattern: on first entry, record the checkpoint entity ID in a Saved-
-// scoped variable. PrintToScreen gives the designer visual confirmation
-// while iterating; they can delete it once the checkpoint UI exists.
+// Pattern: on first entry, record the ID of the entity that entered in a
+// graph-scoped variable, which lasts only as long as this script instance.
+// PrintToScreen gives the designer visual confirmation while iterating;
+// they can delete it once the checkpoint UI exists.
 ScriptGraph buildCheckpointTemplate()
 {
     ScriptGraph graph;
@@ -197,6 +198,7 @@ ScriptGraph buildGameplayTemplate(GameplayTemplate which)
     case GameplayTemplate::DAMAGE_ZONE:       return buildDamageZoneTemplate();
     case GameplayTemplate::CHECKPOINT:        return buildCheckpointTemplate();
     case GameplayTemplate::DIALOGUE_TRIGGER:  return buildDialogueTemplate();
+    case GameplayTemplate::COUNT:             break;
     }
     return {};
 }
@@ -210,6 +212,7 @@ const char* gameplayTemplateDisplayName(GameplayTemplate which)
     case GameplayTemplate::DAMAGE_ZONE:       return "Damage Zone";
     case GameplayTemplate::CHECKPOINT:        return "Checkpoint";
     case GameplayTemplate::DIALOGUE_TRIGGER:  return "Dialogue Trigger";
+    case GameplayTemplate::COUNT:             break;
     }
     return "";
 }
@@ -221,13 +224,15 @@ const char* gameplayTemplateDescription(GameplayTemplate which)
     case GameplayTemplate::DOOR_OPENS:
         return "On trigger overlap, plays a door-open animation and sound (once).";
     case GameplayTemplate::COLLECTIBLE_ITEM:
-        return "On overlap, plays a pickup sound, awards score, then destroys self.";
+        return "On overlap, plays a pickup sound, sets the score to 1, then destroys self.";
     case GameplayTemplate::DAMAGE_ZONE:
         return "On overlap, publishes a 'damage' event with a configurable amount.";
     case GameplayTemplate::CHECKPOINT:
         return "On first overlap, records the player entity as the last checkpoint.";
     case GameplayTemplate::DIALOGUE_TRIGGER:
         return "On first overlap, publishes a 'dialogue_started' event with a line ID.";
+    case GameplayTemplate::COUNT:
+        break;
     }
     return "";
 }

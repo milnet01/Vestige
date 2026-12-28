@@ -21,8 +21,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <mutex>
-#include <unordered_set>
 
 namespace Vestige
 {
@@ -42,14 +40,13 @@ inline glm::vec3 sanitize(glm::vec3 v)
     return {sanitize(v.x), sanitize(v.y), sanitize(v.z)};
 }
 
-/// @brief Returns true if this nodeId has not yet logged in this process.
-/// Used to rate-limit per-node warnings so a 60 Hz lambda doesn't flood logs.
-bool shouldLogOnceForNode(uint64_t nodeId)
+/// @brief True the first time it is called for this node of this script
+/// instance. Rate-limits per-node warnings so a 60 Hz node doesn't flood logs.
+bool shouldLogOnceForNode(ScriptContext& ctx, const ScriptNodeInstance& node)
 {
-    static std::mutex s_mu;
-    static std::unordered_set<uint64_t> s_seen;
-    std::lock_guard<std::mutex> lk(s_mu);
-    return s_seen.insert(nodeId).second;
+    static const PinId stateLogged = internPin("_logged");
+    ScriptNodeInstance* mutNode = ctx.instance().getNodeInstance(node.nodeId);
+    return mutNode && mutNode->runtimeState.emplace(stateLogged, ScriptValue(true)).second;
 }
 
 } // namespace
@@ -212,13 +209,13 @@ void registerPureNodeTypes(NodeTypeRegistry& registry)
             }
             if (b == 0.0f)
             {
-                // Rate-limit to first occurrence per nodeId so a 60 Hz
-                // node graph doesn't flood logs with identical warnings.
-                if (shouldLogOnceForNode(node.nodeId))
+                if (shouldLogOnceForNode(ctx, node))
                 {
                     Logger::warning(
                         "[MathDiv] division by zero in node "
-                        + std::to_string(node.nodeId)
+                        + std::to_string(node.nodeId) + " of graph '"
+                        + ctx.instance().graph().name + "' on entity "
+                        + std::to_string(ctx.instance().entityId())
                         + " — returning 0 (further occurrences suppressed)");
                 }
             }

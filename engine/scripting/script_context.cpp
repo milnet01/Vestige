@@ -162,25 +162,37 @@ void ScriptContext::triggerOutput(const ScriptNodeInstance& node,
     triggerOutput(node, internPin(pinNameStr));
 }
 
-void ScriptContext::executeNode(uint32_t nodeId)
+bool ScriptContext::mayRunAnotherNode()
 {
-    // Safety: call depth limit
+    std::string limit;
     if (m_callDepth >= MAX_CALL_DEPTH)
     {
-        Logger::error("[ScriptContext] Max call depth (" +
-                      std::to_string(MAX_CALL_DEPTH) +
-                      ") exceeded — possible infinite recursion in graph '" +
-                      m_instance.graph().name + "'");
-        return;
+        limit = "Max call depth (" + std::to_string(MAX_CALL_DEPTH) +
+                ") exceeded — possible infinite recursion";
+    }
+    else if (m_nodesExecuted >= MAX_NODES_PER_CHAIN)
+    {
+        limit = "Max nodes per chain (" + std::to_string(MAX_NODES_PER_CHAIN) +
+                ") exceeded — possible infinite loop";
+    }
+    else
+    {
+        return true;
     }
 
-    // Safety: node execution count limit
-    if (m_nodesExecuted >= MAX_NODES_PER_CHAIN)
+    if (!m_aborted)
     {
-        Logger::error("[ScriptContext] Max nodes per chain (" +
-                      std::to_string(MAX_NODES_PER_CHAIN) +
-                      ") exceeded — possible infinite loop in graph '" +
-                      m_instance.graph().name + "'");
+        m_aborted = true;
+        Logger::error("[ScriptContext] " + limit + " in graph '" +
+                      m_instance.graph().name + "' — chain aborted");
+    }
+    return false;
+}
+
+void ScriptContext::executeNode(uint32_t nodeId)
+{
+    if (m_aborted || !mayRunAnotherNode())
+    {
         return;
     }
 
@@ -402,26 +414,16 @@ ScriptValue ScriptContext::evaluatePureNode(uint32_t nodeId, PinId outputPinId)
         }
     }
 
-    // Safety check for recursive evaluation
-    if (m_callDepth >= MAX_CALL_DEPTH)
-    {
-        Logger::error("[ScriptContext] Max call depth exceeded evaluating pure node '"
-                      + nodeInst->typeName + "'");
-        return ScriptValue(0.0f);
-    }
-
-    // Pure nodes count towards the same limit as executeNode's. A node that
+    // Pure nodes count towards the same limits as executeNode's. A node that
     // is not memoized and feeds two inputs doubles the work at each link, so
-    // the depth limit alone does not bound it.
-    if (m_nodesExecuted >= MAX_NODES_PER_CHAIN)
+    // the depth limit alone does not bound it. An aborted chain still
+    // evaluates: the node that is running reads its other inputs correctly.
+    if (!mayRunAnotherNode())
     {
-        Logger::error("[ScriptContext] Max nodes per chain (" +
-                      std::to_string(MAX_NODES_PER_CHAIN) +
-                      ") exceeded evaluating pure node '" +
-                      nodeInst->typeName + "' in graph '" +
-                      m_instance.graph().name + "'");
+        ++m_refusedEvaluations;
         return ScriptValue(0.0f);
     }
+    const int refusedBefore = m_refusedEvaluations;
 
     ++m_callDepth;
     ++m_nodesExecuted;
@@ -433,7 +435,9 @@ ScriptValue ScriptContext::evaluatePureNode(uint32_t nodeId, PinId outputPinId)
     ScriptValue result = (it != nodeInst->outputValues.end())
                              ? it->second
                              : ScriptValue(0.0f);
-    if (canMemoize)
+    // A value built on a refused one is wrong; read at a smaller depth, this
+    // node may still evaluate in full.
+    if (canMemoize && m_refusedEvaluations == refusedBefore)
     {
         m_pureCache.emplace(cacheKey, result);
     }

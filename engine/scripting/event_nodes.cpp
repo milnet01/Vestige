@@ -8,10 +8,10 @@
 /// are fired by the ScriptingSystem when a matching EventBus event is
 /// published. See ScriptingSystem::subscribeEventNodes() for wiring.
 ///
-/// The execute() function here is typically a no-op, because execution is
-/// driven by the EventBus callback setting output data pins and triggering
-/// the exec output. Some events still have an execute() for consistency
-/// (e.g. so they could be fired manually for testing).
+/// The EventBus callback sets the output data pins and triggers the execution
+/// output itself; it never calls execute(). The execute() functions here only
+/// trigger that output, for ScriptingSystem::fireEvent() (OnDestroy and manual
+/// firing).
 #include "scripting/event_nodes.h"
 #include "scripting/node_type_registry.h"
 #include "scripting/script_context.h"
@@ -146,10 +146,9 @@ void registerEventNodeTypes(NodeTypeRegistry& registry)
         false, false,
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
-            // Filtering is applied upstream in the EventBus callback —
-            // subscribeFilteredEventNode suppresses the trigger on filter
-            // mismatch, so if this execute fires at all, the event already
-            // passed the name filter. Just forward execution.
+            // Runs only through ScriptingSystem::fireEvent(), which applies
+            // no name filter. Published events are filtered by the EventBus
+            // callback (subscribeFilteredEventNode), which bypasses this.
             ctx.triggerOutput(node, "Fired");
         }
     });

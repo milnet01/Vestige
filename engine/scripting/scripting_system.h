@@ -39,19 +39,15 @@ public:
 
     /// @brief Initialise the scripting system.
     ///
-    /// NOT idempotent in the current implementation (AUDIT.md §L1): calling
-    /// initialize() twice registers the built-in node types twice, which
-    /// NodeTypeRegistry handles without crashing but produces duplicate
-    /// entries. Callers must pair every initialize() with a shutdown()
-    /// before re-initialising. The engine lifecycle guarantees this by
-    /// construction; unit tests that need to re-initialise should call
-    /// shutdown() first.
+    /// Registers the built-in node types. Initialising again replaces each
+    /// entry by its type name, so it makes no duplicates. Call shutdown()
+    /// first: it takes the running scripts off the previous engine's EventBus.
     bool initialize(Engine& engine) override;
 
     /// @brief Tear down the scripting system.
     ///
-    /// Destroys all script instances, blackboards, and node registry
-    /// entries so the system is safe to initialise again.
+    /// Deactivates and forgets every script instance and empties the scene and
+    /// application blackboards. The node types stay registered.
     void shutdown() override;
     void update(float deltaTime) override;
     void onSceneLoad(Scene& scene) override;

@@ -14,6 +14,7 @@
 
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace Vestige;
 
@@ -37,6 +38,16 @@ struct TemplateRegistry : ::testing::Test
 
 namespace
 {
+
+std::vector<GameplayTemplate> allTemplates()
+{
+    std::vector<GameplayTemplate> templates;
+    for (int i = 0; i < static_cast<int>(GameplayTemplate::COUNT); ++i)
+    {
+        templates.push_back(static_cast<GameplayTemplate>(i));
+    }
+    return templates;
+}
 
 // Every node typeName in the graph must resolve in the registry, and every
 // connection must name a pin that the referenced node type actually owns.
@@ -133,11 +144,7 @@ TEST(GameplayTemplateMetadata, DisplayNamesAndDescriptions)
     // Every enumerated template should expose a non-empty display name and
     // description. Keeps the enum-to-metadata mapping honest if a new
     // template is added.
-    for (auto t : {GameplayTemplate::DOOR_OPENS,
-                   GameplayTemplate::COLLECTIBLE_ITEM,
-                   GameplayTemplate::DAMAGE_ZONE,
-                   GameplayTemplate::CHECKPOINT,
-                   GameplayTemplate::DIALOGUE_TRIGGER})
+    for (const GameplayTemplate t : allTemplates())
     {
         EXPECT_STRNE(gameplayTemplateDisplayName(t), "");
         EXPECT_STRNE(gameplayTemplateDescription(t), "");
@@ -162,11 +169,7 @@ TEST_F(TemplateRegistry, AllTemplatesUseTriggerEntryPoint)
     // designers attach the template to a volume entity. If a future
     // template drops this convention the test should be updated
     // intentionally rather than silently regress.
-    for (auto t : {GameplayTemplate::DOOR_OPENS,
-                   GameplayTemplate::COLLECTIBLE_ITEM,
-                   GameplayTemplate::DAMAGE_ZONE,
-                   GameplayTemplate::CHECKPOINT,
-                   GameplayTemplate::DIALOGUE_TRIGGER})
+    for (const GameplayTemplate t : allTemplates())
     {
         ScriptGraph g = buildGameplayTemplate(t);
         bool hasTriggerEnter = false;

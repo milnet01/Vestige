@@ -51,7 +51,7 @@ public:
         glm::vec3,
         glm::vec4,
         glm::quat,
-        uint32_t  // Entity ID
+        uint32_t  // Always an entity ID; integers are int32_t
     >;
 
     ScriptValue() = default;
@@ -73,7 +73,6 @@ public:
     {
         ScriptValue sv;
         sv.m_value = id;
-        sv.m_isEntityId = true;
         return sv;
     }
 
@@ -81,8 +80,7 @@ public:
 
     /// @brief Returns the canonical ScriptDataType of the held value.
     ScriptDataType getType() const;
-    /// @brief True if the held value matches the given type (accounts for
-    /// entity-ID tagging on uint32_t).
+    /// @brief True if the held value matches the given type.
     bool isType(ScriptDataType type) const;
 
     // -- Typed access (returns default if wrong type) --
@@ -106,8 +104,8 @@ public:
     glm::vec4   asVec4() const;
     /// @brief Coerce to quaternion. Returns identity if not a quat.
     glm::quat   asQuat() const;
-    /// @brief Get the held entity ID. Returns 0 if this value is not tagged
-    /// as an entity.
+    /// @brief Get the held entity ID. An int is taken as an ID; any other
+    /// type gives 0.
     uint32_t    asEntityId() const;
 
     // -- Conversion --
@@ -132,7 +130,6 @@ public:
 
 private:
     Variant m_value = false;
-    bool m_isEntityId = false; ///< Disambiguates uint32_t as entity ID vs int
 };
 
 // -- Enum string conversions --

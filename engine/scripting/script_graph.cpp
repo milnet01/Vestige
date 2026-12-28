@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <unordered_set>
 #include <utility>
 
 namespace Vestige
@@ -21,17 +22,71 @@ namespace Vestige
 namespace
 {
 
-/// @brief Truncate a string read from JSON to prevent memory abuse via crafted
-/// .vscript files. Returns a copy clamped to MAX_STRING_BYTES bytes.
-std::string clampString(std::string s, size_t maxBytes)
+void warnTextCut(const std::string& what)
 {
-    if (s.size() > maxBytes)
+    Logger::warning("[ScriptGraph] " + what + " is longer than " +
+                    std::to_string(ScriptGraph::MAX_STRING_BYTES) +
+                    " bytes — the rest is cut");
+}
+
+/// @brief Cuts a string to MAX_STRING_BYTES, to prevent memory abuse via
+/// crafted .vscript files, with a warning that names @a what and @a id (0 for
+/// something that has no id).
+std::string clampString(std::string s, const char* what, uint32_t id = 0)
+{
+    if (s.size() > ScriptGraph::MAX_STRING_BYTES)
     {
-        Logger::warning("[ScriptGraph] String exceeded " +
-                        std::to_string(maxBytes) +
-                        " bytes — truncated");
+        warnTextCut(id == 0 ? what : what + (" " + std::to_string(id)));
     }
-    return utf8::truncated(std::move(s), maxBytes);
+    return utf8::truncated(std::move(s), ScriptGraph::MAX_STRING_BYTES);
+}
+
+/// @brief Whether ScriptValue::fromJson cuts the text in @a value.
+bool holdsTooLongText(const nlohmann::json& value)
+{
+    const auto it = value.find("value");
+    return it != value.end() && it->is_string() &&
+           it->get_ref<const std::string&>().size() > ScriptGraph::MAX_STRING_BYTES;
+}
+
+/// @brief Why a parsed .vscript must not be loaded, or an empty string. Checks
+/// the format version, and that nodes, connections and variables are lists
+/// within their caps: loading only some of the entries would lose the rest at
+/// the next save. Texts that are too long do not refuse the file; fromJson cuts
+/// them with a warning.
+std::string refusalReason(const nlohmann::json& j)
+{
+    const int version = j.value("version", 1);
+    if (version > ScriptGraph::CURRENT_VERSION)
+    {
+        return "format version " + std::to_string(version) +
+               " is newer than this engine reads (" +
+               std::to_string(ScriptGraph::CURRENT_VERSION) + ")";
+    }
+
+    const std::pair<const char*, size_t> caps[] = {
+        {"nodes", ScriptGraph::MAX_NODES},
+        {"connections", ScriptGraph::MAX_CONNECTIONS},
+        {"variables", ScriptGraph::MAX_VARIABLES},
+    };
+    for (const auto& [key, cap] : caps)
+    {
+        const auto it = j.find(key);
+        if (it == j.end())
+        {
+            continue;
+        }
+        if (!it->is_array())
+        {
+            return std::string("\"") + key + "\" is not a list";
+        }
+        if (it->size() > cap)
+        {
+            return std::to_string(it->size()) + " " + key + ", more than the " +
+                   std::to_string(cap) + " allowed";
+        }
+    }
+    return {};
 }
 
 } // namespace
@@ -122,8 +177,8 @@ uint32_t ScriptGraph::addConnection(uint32_t srcNode, const std::string& srcPin,
     // the editor previously did not, leaving unbounded pin-name growth
     // possible via repeated addConnection calls from a scripted editor
     // action.
-    const std::string clampedSrcPin = clampString(srcPin, MAX_STRING_BYTES);
-    const std::string clampedTgtPin = clampString(tgtPin, MAX_STRING_BYTES);
+    const std::string clampedSrcPin = clampString(srcPin, "Output pin name on node", srcNode);
+    const std::string clampedTgtPin = clampString(tgtPin, "Input pin name on node", tgtNode);
 
     // Duplicate check
     for (const auto& c : connections)
@@ -189,35 +244,33 @@ std::vector<const ScriptConnection*> ScriptGraph::getNodeConnections(
 
 bool ScriptGraph::validate(std::string& errorOut) const
 {
+    std::unordered_set<uint32_t> nodeIds;
+    nodeIds.reserve(nodes.size());
+    for (const auto& node : nodes)
+    {
+        if (!nodeIds.insert(node.id).second)
+        {
+            errorOut = "Duplicate node ID: " + std::to_string(node.id);
+            return false;
+        }
+    }
+
     // Check all connections reference valid nodes
     for (const auto& c : connections)
     {
-        if (!findNode(c.sourceNode))
+        if (nodeIds.count(c.sourceNode) == 0)
         {
             errorOut = "Connection " + std::to_string(c.id) +
                        " references missing source node " +
                        std::to_string(c.sourceNode);
             return false;
         }
-        if (!findNode(c.targetNode))
+        if (nodeIds.count(c.targetNode) == 0)
         {
             errorOut = "Connection " + std::to_string(c.id) +
                        " references missing target node " +
                        std::to_string(c.targetNode);
             return false;
-        }
-    }
-
-    // Check for duplicate node IDs
-    for (size_t i = 0; i < nodes.size(); ++i)
-    {
-        for (size_t j = i + 1; j < nodes.size(); ++j)
-        {
-            if (nodes[i].id == nodes[j].id)
-            {
-                errorOut = "Duplicate node ID: " + std::to_string(nodes[i].id);
-                return false;
-            }
         }
     }
 
@@ -286,7 +339,7 @@ ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
 {
     ScriptGraph graph;
     graph.version = j.value("version", 1);
-    graph.name = clampString(j.value("name", std::string{}), MAX_STRING_BYTES);
+    graph.name = clampString(j.value("name", std::string{}), "The graph name");
     graph.nextNodeId = j.value("nextNodeId", static_cast<uint32_t>(1));
     graph.nextConnectionId = j.value("nextConnectionId", static_cast<uint32_t>(1));
 
@@ -309,7 +362,7 @@ ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
             ScriptNodeDef node;
             node.id = nj.value("id", static_cast<uint32_t>(0));
             node.typeName = clampString(nj.value("type", std::string{}),
-                                        MAX_STRING_BYTES);
+                                        "Type name of node", node.id);
             node.posX = nj.value("posX", 0.0f);
             node.posY = nj.value("posY", 0.0f);
 
@@ -318,8 +371,14 @@ ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
                 for (auto it = nj["properties"].begin();
                      it != nj["properties"].end(); ++it)
                 {
-                    std::string key = clampString(it.key(), MAX_STRING_BYTES);
+                    std::string key = clampString(
+                        it.key(), "A property name of node", node.id);
                     node.properties[key] = ScriptValue::fromJson(it.value());
+                    if (holdsTooLongText(it.value()))
+                    {
+                        warnTextCut("Property '" + key + "' of node " +
+                                    std::to_string(node.id));
+                    }
                 }
             }
 
@@ -348,10 +407,10 @@ ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
             c.id = cj.value("id", static_cast<uint32_t>(0));
             c.sourceNode = cj.value("srcNode", static_cast<uint32_t>(0));
             c.sourcePin = clampString(cj.value("srcPin", std::string{}),
-                                       MAX_STRING_BYTES);
+                                      "Output pin name on node", c.sourceNode);
             c.targetNode = cj.value("tgtNode", static_cast<uint32_t>(0));
             c.targetPin = clampString(cj.value("tgtPin", std::string{}),
-                                       MAX_STRING_BYTES);
+                                      "Input pin name on node", c.targetNode);
             graph.connections.push_back(c);
         }
     }
@@ -372,7 +431,23 @@ ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
         for (size_t i = 0; i < varLimit; ++i)
         {
             graph.variables.push_back(VariableDef::fromJson(varsArr[i]));
+            const auto defaultIt = varsArr[i].find("default");
+            if (defaultIt != varsArr[i].end() && holdsTooLongText(*defaultIt))
+            {
+                warnTextCut("Default of variable '" +
+                            utf8::truncated(graph.variables.back().name, MAX_STRING_BYTES) + "'");
+            }
         }
+    }
+
+    // A missing or stale counter would hand out an id already in use.
+    for (const auto& node : graph.nodes)
+    {
+        graph.nextNodeId = std::max(graph.nextNodeId, node.id + 1);
+    }
+    for (const auto& c : graph.connections)
+    {
+        graph.nextConnectionId = std::max(graph.nextConnectionId, c.id + 1);
     }
 
     return graph;
@@ -411,6 +486,11 @@ std::optional<ScriptGraph> ScriptGraph::loadFromChosenFile(const std::string& fi
     try
     {
         const nlohmann::json& j = *parsed;
+        if (const std::string reason = refusalReason(j); !reason.empty())
+        {
+            Logger::error("[ScriptGraph] Refused " + Logger::fileNameForLog(filePath) + ": " + reason);
+            return {};
+        }
         auto graph = fromJson(j);
 
         // Post-load validation: reject graphs with dangling connections or

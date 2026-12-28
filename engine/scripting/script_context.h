@@ -163,8 +163,15 @@ public:
     int callDepth() const { return m_callDepth; }
     int nodesExecuted() const { return m_nodesExecuted; }
 
-    /// @brief Maximum nested executeNode() calls within a single context.
-    /// Prevents infinite recursion via a cycle of execution-pin connections.
+    /// @brief True once the chain has hit MAX_CALL_DEPTH or
+    /// MAX_NODES_PER_CHAIN. No further execution node runs in this context; a
+    /// node that loops over its outputs should stop looping. The input that
+    /// hit the limit was read as if the refused pure node gave 0; the running
+    /// node's other inputs still evaluate, within the same limits.
+    bool isAborted() const { return m_aborted; }
+
+    /// @brief Maximum nested nodes within a single context, pure nodes
+    /// included. Reaching it aborts the whole chain. Prevents infinite recursion via a cycle of execution-pin connections.
     /// 256 leaves plenty of room for legitimate branch/sequence/switch
     /// nesting while catching pathological graphs. Counter is local to one
     /// ScriptContext and resets when the context is destroyed, so latent
@@ -173,16 +180,19 @@ public:
     static constexpr int MAX_CALL_DEPTH = 256;
 
     /// @brief Maximum total nodes executed within a single chain, pure nodes
-    /// included. Guards against runaway non-recursive patterns. Ten times the
-    /// loop nodes' 10,000-iteration caps, so a loop whose Body and Condition
-    /// run up to about nine nodes an iteration reaches its own cap first and
-    /// still runs Completed (3D_E-0862).
+    /// included. Guards against runaway non-recursive patterns. flow_nodes.cpp
+    /// checks at compile time that it leaves the loop nodes room to reach
+    /// their own iteration caps first (3D_E-0862).
     static constexpr int MAX_NODES_PER_CHAIN = 100000;
 
 private:
     /// @brief Find the connection feeding a node's input pin.
     const ScriptConnection* findInputConnection(uint32_t nodeId,
                                                  PinId pinId) const;
+
+    /// @brief Whether the limits allow one more node now. The first refusal
+    /// logs an error and aborts the chain; later ones are silent.
+    bool mayRunAnotherNode();
 
     /// @brief The default the graph declares for a Flow variable, or null.
     const ScriptValue* findFlowDefault(const std::string& name) const;
@@ -196,6 +206,8 @@ private:
 
     int m_callDepth = 0;
     int m_nodesExecuted = 0;
+    bool m_aborted = false;
+    int m_refusedEvaluations = 0; ///< Pure nodes a limit kept from running.
     PinId m_entryPin = INVALID_PIN_ID; ///< Set by triggerOutput before executeNode.
 
     // Blackboard references for non-owned scopes

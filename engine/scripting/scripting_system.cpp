@@ -4,6 +4,12 @@
 /// @file scripting_system.cpp
 /// @brief ScriptingSystem implementation — visual script lifecycle and execution.
 #include "scripting/scripting_system.h"
+#include "scripting/action_nodes.h"
+#include "scripting/core_nodes.h"
+#include "scripting/event_nodes.h"
+#include "scripting/flow_nodes.h"
+#include "scripting/latent_nodes.h"
+#include "scripting/pure_nodes.h"
 #include "scripting/script_compiler.h"
 #include "scripting/script_context.h"
 #include "scripting/script_events.h"
@@ -206,7 +212,7 @@ void ScriptingSystem::onSceneLoad(Scene& /*scene*/)
     // 1. Find all entities with ScriptComponent
     // 2. Load their graph assets
     // 3. Create ScriptInstance objects + call registerInstance() on each
-    // 5. Fire OnStart for all scripts
+    // 4. Fire OnStart for all scripts
     //
     // For now, instances are managed manually (via registerInstance) or by
     // the editor test-play workflow.
@@ -722,15 +728,8 @@ void ScriptingSystem::tickLatentActions(float deltaTime)
 }
 
 // ---------------------------------------------------------------------------
-// Node registration (forward declarations — implemented in category files)
+// Node registration
 // ---------------------------------------------------------------------------
-
-void registerCoreNodeTypes(NodeTypeRegistry& registry);
-void registerEventNodeTypes(NodeTypeRegistry& registry);
-void registerActionNodeTypes(NodeTypeRegistry& registry);
-void registerPureNodeTypes(NodeTypeRegistry& registry);
-void registerFlowNodeTypes(NodeTypeRegistry& registry);
-void registerLatentNodeTypes(NodeTypeRegistry& registry);
 
 void registerAllNodeTypes(NodeTypeRegistry& registry)
 {

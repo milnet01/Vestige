@@ -249,12 +249,13 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 
 - `ScriptInstance::initialize` takes `const ScriptGraph&` by reference but stores a raw pointer (`m_graph`). The graph **must outlive every instance derived from it**. Audit H2 flagged migrating to `shared_ptr<const ScriptGraph>` if this becomes a recurring footgun — currently deferred.
 - `ScriptInstance::generation()` increments on every `initialize()` call. Latent / event callbacks that capture an instance pointer must also capture `generation()` and pair the pointer-liveness check with `ScriptingSystem::isInstanceActive(ptr, gen)` (audit H9). Without the generation token, an editor "stop → restart" cycle re-using the same `ScriptInstance` slot would dispatch stale captures into a rebuilt graph.
-- `ScriptingSystem::initialize` is **not idempotent** — calling it twice without an intervening `shutdown()` registers built-in node types twice. Tests that need to re-initialise call `shutdown()` first; engine code is paired by construction (audit L1).
+- Call `ScriptingSystem::shutdown()` before initialising again: it takes the running scripts off the previous engine's `EventBus`. The node types stay registered, and registering one again replaces it by its type name, so there are no duplicates.
 - `ScriptContext`'s `engine` parameter is **nullable** — unit tests that exercise the interpreter without a full engine pass `nullptr`. Nodes that need engine access must check before deref (`ctx.engine() != nullptr`). The previous reference-typed signature forced tests into a `reinterpret_cast<Engine*>(&nullptr)` Undefined Behaviour (UB) hack — audit H5 fixed it.
 - An entity input pin reads 0, the script's own entity, only while nothing is connected to it. A connected pin that brings 0 (nothing found, a hit on something that is no entity) reads `NO_ENTITY_ID`, which resolves to nothing (`ScriptContext::readEntityId`, 3D_E-1540).
 - Pure-node outputs are memoised inside one `ScriptContext` lifetime (audit M11) — the same `(nodeId, pinId)` runs once until the next impure node runs, which empties the cache because it may change what pure nodes read (3D_E-0861). **Opt-out** via `NodeTypeDescriptor::memoizable = false` for nodes that read mutable state mid-chain (`GetVariable`, `FindEntityByName`); leaving the default `true` for those caused `WhileLoop.Condition` to freeze (audit H7/H8).
 - `ScriptContext::triggerOutput` follows **all** matching connections (Phase 10.9 Sc1 — `forEachOutputConnection` semantics) — execution-pin fan-out is a deliberate template pattern (`DoOnce.Then → PlayAnimation + PlaySound`). Compiler pass 6 forbids duplicate **input** connections, not output fan-out.
 - `EventBus` re-entry into the same instance is capped at `ScriptInstance::MAX_EVENT_REENTRY_DEPTH = 4`; per-chain depth is capped at `ScriptContext::MAX_CALL_DEPTH = 256` and total nodes, pure ones included, at `MAX_NODES_PER_CHAIN = 100000`: ten times the 10,000-iteration caps of `ForLoop` and `WhileLoop`, so a loop running up to about nine nodes an iteration reaches its own cap first and still runs `Completed` (3D_E-0862). Latent / new-dispatch chains start a fresh `ScriptContext` so the per-context counters reset.
+- `FlipFlop` switches before it fires, so a chain that loops back into it takes the other branch. `IsA` reflects the latest firing: after such a loop, the outer branch reads what the inner firing took.
 - Waiting actions are capped at `ScriptInstance::MAX_PENDING_ACTIONS_PER_NODE = 1024` for one node and `MAX_PENDING_ACTIONS = 4096` for the script; past a cap a new one is dropped, and the first drop is logged. No wait lasts longer than `ScriptContext::MAX_LATENT_SECONDS = 3600` (3D_E-1135).
 - `ScriptValue` single-arg constructors are **explicit** (audit M12) — no implicit float-to-pin coercion at call sites; the variant only enters via deliberate `ScriptValue(x)` calls.
 - `ScriptGraph` deserialisation enforces hard caps (`MAX_NODES = 10'000`, etc.) so a crafted `.vscript` can't exhaust memory (Phase 9E audit C1/H6/H7).
@@ -282,7 +283,7 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 
 **Cold start / scene load:**
 
-1. `ScriptingSystem::initialize` registers built-in node types (`registerCoreNodeTypes`, `registerEventNodeTypes`, etc.) into `m_nodeRegistry`. Caches `Engine*`. Resets `m_sceneBlackboard` / `m_appBlackboard`.
+1. `ScriptingSystem::initialize` registers the built-in node types into `m_nodeRegistry` with `registerAllNodeTypes`, the one list of node families, which the editor palette uses too. Caches `Engine*`.
 2. `ScriptingSystem::onSceneLoad(scene)` walks scene entities. For each `ScriptComponent`, loads each `graphAssetPath` via `ScriptGraph::loadFromFile`, runs `ScriptGraphCompiler::compile`, refuses to register on `success == false` (logging diagnostics), and otherwise calls `instance.initialize(graph, entityId)` then `registerInstance(instance, &component.entityBlackboard())`.
 3. `registerInstance` gives the instance the entity, scene and application blackboards it shares, and sets each non-Flow `VariableDef` default whose key is still absent. It then calls `subscribeEventNodes(instance)` — for every node whose descriptor has a non-empty `eventTypeName`, dispatch on the string and call `subscribeOneEventNode<EventT>(...)`. Subscription IDs are appended to `instance.subscriptions()` for later cleanup. Adds the instance to `m_activeInstances`.
 
@@ -293,9 +294,9 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 
 **Shutdown:**
 
-1. `ScriptingSystem::shutdown` calls `unregisterInstance` for all remaining instances, clears `m_activeInstances`, clears the registry, resets blackboards. Engine pointer nulled. Safe to `initialize()` again.
+1. `ScriptingSystem::shutdown` deactivates all remaining instances, clears `m_activeInstances` and the scene and application blackboards. The node registry is kept. Engine pointer nulled. Safe to `initialize()` again.
 
-**Exception path:** none; the compiler returns a `CompilationResult` with diagnostics rather than throwing, the runtime guards the EXECUTION caps (`MAX_CALL_DEPTH` and `MAX_NODES_PER_CHAIN` with a `Logger::error`, `MAX_EVENT_REENTRY_DEPTH` with a `Logger::warning`) + early return — **but not the blackboard `MAX_KEYS` cap, whose insertion is rejected SILENTLY (§10)**, which is why §10's designer recourse has no log line to start from, and EventBus subscribers must not throw (per `engine/core` policy — propagates to publisher otherwise).
+**Exception path:** none; the compiler returns a `CompilationResult` with diagnostics rather than throwing, the runtime guards the EXECUTION caps (`MAX_CALL_DEPTH` and `MAX_NODES_PER_CHAIN` with a `Logger::error`, `MAX_EVENT_REENTRY_DEPTH` with a `Logger::warning`) + early return, the blackboard `MAX_KEYS` cap rejects an insertion with a `Logger::warning`, and EventBus subscribers must not throw (per `engine/core` policy — propagates to publisher otherwise).
 
 ## 6. CPU / GPU placement
 
@@ -351,7 +352,7 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state. Scripting is a runt
 
 | Failure mode | Reported as | Caller's recourse |
 |--------------|-------------|-------------------|
-| Malformed `.vscript` JSON (parse error, missing required field) | `ScriptGraph::loadFromFile` returns a default-constructed graph + `Logger::warning` line. Hard caps (`MAX_NODES` etc.) throw `nlohmann::json` exceptions internally and are caught at the parse boundary. | Scene load skips the broken script; entity continues without its scripts; designer fixes the asset. |
+| Malformed `.vscript` JSON (parse error, missing required field) | `ScriptGraph::loadFromFile` returns a default-constructed graph + `Logger::warning` line. A file with more nodes, connections or variables than the caps allow, or with a `version` above `CURRENT_VERSION`, or whose `nodes`, `connections` or `variables` is not a list, is refused whole with a `Logger::error`. A text over `MAX_STRING_BYTES` is cut, with a `Logger::warning` naming where it is. | Scene load skips the broken script; entity continues without its scripts; designer fixes the asset. |
 | Unknown node type at compile time | `CompilationResult.diagnostics` gets `CompileSeverity::ERROR` with `nodeId` populated; `success = false`. | `ScriptingSystem::onSceneLoad` refuses to register the instance and logs every diagnostic. Designer sees the error in the editor (or in the log) tied to the offending node id. |
 | Missing node reference in connection (target node id not in graph) | `CompileDiagnostic` ERROR with `connectionId` populated. | Same as above — instance not registered. |
 | Pin-kind mismatch (data wired to exec or vice versa) | `CompileDiagnostic` ERROR with `connectionId`. | Same. |
@@ -360,10 +361,10 @@ Per CODING_STANDARDS §11 — no exceptions in steady-state. Scripting is a runt
 | Pure-data cycle | `CompileDiagnostic` ERROR (compiler pass 7). Execution cycles are allowed (loops + re-triggers are legitimate); only **pure-data** edges may not cycle. | Same. |
 | Graph with no entry points | `CompileDiagnostic::WARNING` (compiler pass 8). The graph compiles but never fires — interpreted as a library / helper graph. | Designer can ignore or wire an entry. |
 | Unreachable impure node | `CompileDiagnostic::WARNING` (compiler pass 9). | Designer notice; runtime ignores it. |
-| Runtime call-depth exceeded (`MAX_CALL_DEPTH = 256`) | `Logger::error`, chain aborts (no throw). | Designer simplifies the graph. |
-| Runtime nodes-per-chain exceeded (`MAX_NODES_PER_CHAIN = 100000`) | `Logger::error`, chain aborts. | Same. |
+| Runtime call-depth exceeded (`MAX_CALL_DEPTH = 256`) | One `Logger::error`, and the whole chain aborts (no throw), not only the branch that is too deep: no further execution node runs. A `Sequence` whose `Then 0` leads through 300 nodes never reaches `Then 1`, and a loop does not fire `Completed`. Data inputs count too: an input fed by too long a chain of pure nodes is computed as if the refused node gave 0. The node reading it still acts, its other inputs evaluate correctly, and nothing runs after it. | Designer simplifies the graph. |
+| Runtime nodes-per-chain exceeded (`MAX_NODES_PER_CHAIN = 100000`) | `Logger::error`, chain aborts as above; every pure node read after that gives 0. | Same. |
 | EventBus re-entry exceeded (`MAX_EVENT_REENTRY_DEPTH = 4`) | `Logger::warning`, dispatch dropped. | Designer breaks the publish-loop. |
-| Blackboard cap exceeded (`MAX_KEYS = 1024`) | Insertion silently rejected, updates still succeed. | Designer audits variable usage. |
+| Blackboard cap exceeded (`MAX_KEYS = 1024`) | `Logger::warning` naming the key; insertion rejected, updates still succeed. | Designer audits variable usage. |
 | Use-after-free of `ScriptInstance` from latent / event callback | Guarded by `ScriptingSystem::isInstanceActive(ptr, generation)`. Mismatch → callback no-op. | None — guard is invisible. (Audit H9.) |
 | Subscriber callback throws inside `EventBus::publish` | Propagates to publisher — policy is "callbacks must not throw" (per `engine/core` spec §10). | Fix the callback. |
 | Programmer error (null pointer, invalid pin id) | `assert` (debug) / UB (release). | Fix the caller. |
@@ -444,7 +445,7 @@ Internal cross-references:
 |---|----------|-------|--------|
 | 1 | `Saved`-scope blackboard variables not yet persisted across application restarts — wire through `engine/core/settings.h` or a dedicated `<asset>/saved_scripts.json` slot? | milnet01 | Phase 10.10 entry |
 | 2 | `ScriptInstance::m_graph` is a raw pointer with a "caller must outlive" contract (audit H2). Migrate to `shared_ptr<const ScriptGraph>` if the contract becomes a recurring footgun? | milnet01 | triage |
-| 3 | `OnTriggerEnter` / `OnCollisionEnter` are registered as palette stubs pending `engine/physics/` event-bus emission. Two of the five gameplay templates (DamageZone, Checkpoint) depend on it. | milnet01 | Phase 10.10 entry |
+| 3 | `OnTriggerEnter` / `OnCollisionEnter` are registered as palette stubs pending `engine/physics/` event-bus emission. All five gameplay templates start from `OnTriggerEnter`. | milnet01 | Phase 10.10 entry |
 | 4 | Pin intern table is single-threaded by contract. If a future phase moves graph compilation off-thread (e.g. background re-compile in the editor), add a mutex or partition the table. | milnet01 | triage |
 | 5 | Performance budgets in §8 are placeholders. One-shot Tracy / RenderDoc capture pending. | milnet01 | Phase 11 audit |
 | 6 | Bytecode back-end deferred — `CompiledScriptGraph` is the staging IR, but the runtime still walks `ScriptInstance` directly. Worth re-evaluating once 200+ active scripts per scene becomes a real workload. | milnet01 | post-MIT release (Phase 12+) |

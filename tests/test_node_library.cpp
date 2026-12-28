@@ -18,11 +18,14 @@
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "scene/scene_manager.h"
+#include "core/logger.h"
+#include "test_helpers.h"
 
 #include <gtest/gtest.h>
 
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace Vestige;
@@ -276,8 +279,7 @@ TEST_F(NodeLibraryTest, MathDivProjectsInfiniteResultsToZero_Sc5)
     ctx.executeNode(id);
 
     const float r = f.getOutputFloat(id);
-    EXPECT_TRUE(std::isfinite(r))
-        << "MathDiv must keep the graph in finite-value space";
+    EXPECT_FLOAT_EQ(r, 0.0f);
 }
 
 TEST_F(NodeLibraryTest, MathClampClampsToRange)
@@ -588,25 +590,27 @@ TEST_F(NodeLibraryTest, ExecOutputFansOutToAllTargets_Sc1)
 
 TEST_F(NodeLibraryTest, ExecOutputPreservesEntryPinPerCallee_Sc1)
 {
-    // Each callee in a fan-out must observe its own m_entryPin (the
-    // target-side input pin), not the previous callee's. Wire two
-    // PrintToScreen nodes so both end up observing "Exec" — a regression
-    // would surface as either node observing the *next* node's entry pin.
+    // Each callee in a fan-out must observe its own entry pin. Two gates are
+    // entered through different pins, so each ends in the state its pin asks
+    // for and not the state it started in.
     ScriptGraph graph;
-    const uint32_t doOnceId = graph.addNode("DoOnce");
-    const uint32_t printA = graph.addNode("PrintToScreen");
-    const uint32_t printB = graph.addNode("PrintToScreen");
-    graph.addConnection(doOnceId, "Then", printA, "Exec");
-    graph.addConnection(doOnceId, "Then", printB, "Exec");
+    const uint32_t doOnce = graph.addNode("DoOnce");
+    const uint32_t opened = graph.addNode("Gate");
+    const uint32_t closed = graph.addNode("Gate");
+    graph.findNode(opened)->properties["StartClosed"] = ScriptValue(true);
+    graph.findNode(closed)->properties["StartClosed"] = ScriptValue(false);
+    graph.addConnection(doOnce, "Then", opened, "Open");
+    graph.addConnection(doOnce, "Then", closed, "Close");
 
     ScriptInstance instance;
     instance.initialize(graph, 1);
     ScriptContext ctx(instance, m_registry, nullptr);
-    ctx.executeNode(doOnceId);
-    // No crash, no UB, no skipped target — both callees observed the
-    // correct entry pin. (`nodesExecuted == 3` covers the count;
-    // `m_entryPin` save/restore correctness is implicit if both run.)
-    EXPECT_EQ(ctx.nodesExecuted(), 3);
+    ctx.executeNode(doOnce);
+
+    const PinId open = internPin("_open");
+    EXPECT_TRUE(instance.getNodeInstance(opened)->runtimeState[open].asBool());
+    EXPECT_FALSE(instance.getNodeInstance(closed)->runtimeState[open].asBool());
+    EXPECT_EQ(ctx.entryPin(), INVALID_PIN_ID) << "the caller's entry pin was not restored";
 }
 
 TEST_F(NodeLibraryTest, DoOnceFiresOnlyOnce)
@@ -667,6 +671,164 @@ TEST_F(NodeLibraryTest, FlipFlopAlternatesAB)
         ctx.executeNode(ffId);
     }
     EXPECT_TRUE(ffInst->outputValues[internPin("IsA")].asBool());
+}
+
+// 3D_E-1294: the state changed only after the branch had run, so a chain that
+// came back took the same branch until it hit the call-depth limit.
+TEST_F(NodeLibraryTest, FlipFlopTakesTheOtherBranchWhenItsOwnChainReturns)
+{
+    ScriptGraph graph;
+    const uint32_t flipFlop = graph.addNode("FlipFlop");
+    const uint32_t loopBack = graph.addNode("PrintToScreen");
+    const uint32_t end = graph.addNode("PrintToScreen");
+    ASSERT_NE(graph.addConnection(flipFlop, "A", loopBack, "Exec"), 0u);
+    ASSERT_NE(graph.addConnection(loopBack, "Then", flipFlop, "Exec"), 0u);
+    ASSERT_NE(graph.addConnection(flipFlop, "B", end, "Exec"), 0u);
+
+    ScriptInstance instance;
+    instance.initialize(graph, 1);
+    ScriptContext ctx(instance, m_registry, nullptr);
+    ctx.executeNode(flipFlop);
+
+    // FlipFlop (A), loopBack, FlipFlop (B), end.
+    EXPECT_EQ(ctx.nodesExecuted(), 4);
+}
+
+// 3D_E-1294: a limit skipped one node only, so the loop around it went on and
+// logged the same error at every iteration.
+TEST_F(NodeLibraryTest, HittingALimitStopsTheLoopAndLogsOnce)
+{
+    for (const char* loopType : {"ForLoop", "WhileLoop"})
+    {
+        SCOPED_TRACE(loopType);
+        ScriptGraph graph;
+        const uint32_t loop = graph.addNode(loopType);
+        const uint32_t ping = graph.addNode("PrintToScreen");
+        const uint32_t pong = graph.addNode("PrintToScreen");
+        const uint32_t done = graph.addNode("SetVariable");
+        graph.findNode(loop)->properties["Condition"] = ScriptValue(true);
+        graph.findNode(done)->properties["Name"] = ScriptValue("done");
+        graph.findNode(done)->properties["Value"] = ScriptValue(1);
+        // Body enters a cycle that never ends. Added directly, as
+        // addConnection allows one connection per input.
+        graph.connections.push_back({1, loop, "Body", ping, "Exec"});
+        graph.connections.push_back({2, ping, "Then", pong, "Exec"});
+        graph.connections.push_back({3, pong, "Then", ping, "Exec"});
+        graph.connections.push_back({4, loop, "Completed", done, "Exec"});
+
+        ScriptInstance instance;
+        instance.initialize(graph, 1);
+        ScriptContext ctx(instance, m_registry, nullptr);
+        Logger::clearEntries();
+        ctx.executeNode(loop);
+
+        EXPECT_TRUE(ctx.isAborted());
+        EXPECT_EQ(ctx.nodesExecuted(), ScriptContext::MAX_CALL_DEPTH);
+        EXPECT_FALSE(instance.graphBlackboard().has("done"));
+        // The loop itself stopped at once, and not at its iteration cap.
+        auto& outputs = instance.getNodeInstance(loop)->outputValues;
+        EXPECT_FALSE(outputs[internPin("Clamped")].asBool());
+        EXPECT_EQ(outputs[internPin("Index")].asInt(), 0);
+        EXPECT_EQ(Testing::countWarningsContaining("iteration cap"), 0u);
+        int errors = 0;
+        for (const auto& entry : Logger::getEntries())
+        {
+            errors += entry.level == LogLevel::Error ? 1 : 0;
+        }
+        EXPECT_EQ(errors, 1);
+    }
+}
+
+// 3D_E-1294: node ids repeat between graphs, so one script's warning silenced
+// the same-numbered node of every other script.
+TEST_F(NodeLibraryTest, EachScriptWarnsOnceAboutDivisionByZero)
+{
+    Logger::clearEntries();
+    for (const uint32_t entity : {7u, 8u})
+    {
+        PureNodeFixture f;
+        f.graph.name = "Shared";
+        const uint32_t id = f.addNode("MathDiv");
+        f.setProp(id, "B", ScriptValue(0.0f));
+        f.instance.initialize(f.graph, entity);
+        for (int i = 0; i < 3; ++i)
+        {
+            ScriptContext ctx(f.instance, m_registry, nullptr);
+            ctx.executeNode(id);
+        }
+        EXPECT_EQ(Testing::countWarningsContaining(
+                      "of graph 'Shared' on entity " + std::to_string(entity)), 1u);
+    }
+}
+
+namespace
+{
+
+/// Adds MathAdd nodes that each add 1 to the one before: the nth gives n.
+std::vector<uint32_t> addCountingChain(ScriptGraph& graph, int length)
+{
+    std::vector<uint32_t> ids;
+    for (int i = 0; i < length; ++i)
+    {
+        ids.push_back(graph.addNode("MathAdd"));
+        graph.findNode(ids.back())->properties["B"] = ScriptValue(1.0f);
+        if (i > 0)
+        {
+            graph.addConnection(ids[ids.size() - 2], "Result", ids.back(), "A");
+        }
+    }
+    return ids;
+}
+
+} // namespace
+
+// 3D_E-1294: after one input hit the depth limit, the node's later inputs read
+// 0, so SetVariable wrote to the default scope.
+TEST_F(NodeLibraryTest, AnInputPastTheDepthLimitLeavesTheOtherInputsRight)
+{
+    ScriptGraph graph;
+    graph.variables.push_back({"where", ScriptDataType::STRING, ScriptValue("flow"),
+                               VariableScope::GRAPH});
+    const std::vector<uint32_t> chain = addCountingChain(graph, 300);
+    const uint32_t scope = graph.addNode("GetVariable");
+    const uint32_t write = graph.addNode("SetVariable");
+    const uint32_t next = graph.addNode("PrintToScreen");
+    graph.findNode(scope)->properties["Name"] = ScriptValue("where");
+    graph.findNode(write)->properties["Name"] = ScriptValue("out");
+    ASSERT_NE(graph.addConnection(chain.back(), "Result", write, "Value"), 0u);
+    ASSERT_NE(graph.addConnection(scope, "Value", write, "Scope"), 0u);
+    ASSERT_NE(graph.addConnection(write, "Then", next, "Exec"), 0u);
+
+    ScriptInstance instance;
+    instance.initialize(graph, 1);
+    ScriptContext ctx(instance, m_registry, nullptr);
+    ctx.executeNode(write);
+
+    EXPECT_TRUE(ctx.hasVariable("out", VariableScope::FLOW));
+    EXPECT_FALSE(ctx.hasVariable("out", VariableScope::GRAPH));
+    EXPECT_TRUE(ctx.isAborted());
+    // SetVariable, the pure nodes below it down to the limit, and GetVariable:
+    // the node after SetVariable did not run.
+    EXPECT_EQ(ctx.nodesExecuted(), ScriptContext::MAX_CALL_DEPTH + 1);
+}
+
+// 3D_E-1294: a value computed on top of a refused node must not be kept for a
+// reader that is near enough to get the right one.
+TEST_F(NodeLibraryTest, AValuePastTheDepthLimitIsNotRemembered)
+{
+    ScriptGraph graph;
+    const std::vector<uint32_t> chain = addCountingChain(graph, 300);
+    const uint32_t reader = graph.addNode("MathAdd");
+    ASSERT_NE(graph.addConnection(chain.back(), "Result", reader, "A"), 0u);
+    ASSERT_NE(graph.addConnection(chain[99], "Result", reader, "B"), 0u);
+
+    ScriptInstance instance;
+    instance.initialize(graph, 1);
+    ScriptContext ctx(instance, m_registry, nullptr);
+    const ScriptNodeInstance* node = instance.getNodeInstance(reader);
+    ctx.readInput(*node, internPin("A"));
+    ASSERT_TRUE(ctx.isAborted());
+    EXPECT_FLOAT_EQ(ctx.readInput(*node, internPin("B")).asFloat(), 100.0f);
 }
 
 TEST_F(NodeLibraryTest, TimelineSchedulesLatentWithTickCallback)
@@ -871,12 +1033,22 @@ TEST_F(NodeLibraryTest, ForLoopLastBeforeFirstFiresCompletedOnly)
     uint32_t id = f.addNode("ForLoop");
     f.setProp(id, "First", ScriptValue(10));
     f.setProp(id, "Last", ScriptValue(5));
+    for (const char* pin : {"Body", "Completed"})
+    {
+        const uint32_t sink = f.addNode("SetVariable");
+        f.setProp(sink, "Name", ScriptValue(pin));
+        f.setProp(sink, "Value", ScriptValue(true));
+        f.graph.addConnection(id, pin, sink, "Exec");
+    }
     f.initialize();
 
     ScriptContext ctx(f.instance, m_registry,
                       nullptr);
     ctx.executeNode(id);
     EXPECT_FALSE(f.instance.getNodeInstance(id)->outputValues[internPin("Clamped")].asBool());
+    EXPECT_FALSE(f.instance.graphBlackboard().has("Body"));
+    EXPECT_TRUE(f.instance.graphBlackboard().has("Completed"));
+    EXPECT_EQ(ctx.nodesExecuted(), 2);
 }
 
 TEST_F(NodeLibraryTest, MathAddSanitizesNaNInput)
@@ -997,16 +1169,30 @@ TEST_F(NodeLibraryTest, HasVariableReturnsFalseWhenMissing)
 
 TEST_F(NodeLibraryTest, SwitchStringRoutesByCase)
 {
-    PureNodeFixture f;
-    uint32_t id = f.addNode("SwitchString");
-    f.setProp(id, "Selector", ScriptValue(std::string("greet")));
-    f.initialize();
+    const std::pair<const char*, const char*> cases[] = {
+        {"greet", "Case 1"}, {"unknown", "Default"}};
+    for (const auto& [value, expectedPin] : cases)
+    {
+        SCOPED_TRACE(value);
+        PureNodeFixture f;
+        const uint32_t id = f.addNode("SwitchString");
+        f.setProp(id, "Value", ScriptValue(value));
+        f.setProp(id, "Match 0", ScriptValue("leave"));
+        f.setProp(id, "Match 1", ScriptValue("greet"));
+        for (const char* pin : {"Case 0", "Case 1", "Default"})
+        {
+            const uint32_t sink = f.addNode("SetVariable");
+            f.setProp(sink, "Name", ScriptValue("path"));
+            f.setProp(sink, "Value", ScriptValue(pin));
+            f.graph.addConnection(id, pin, sink, "Exec");
+        }
+        f.initialize();
 
-    ScriptContext ctx(f.instance, m_registry,
-                      nullptr);
-    ctx.executeNode(id);
-    // Should not crash; SwitchString routes to the matching named output or Default.
-    EXPECT_GE(ctx.nodesExecuted(), 1);
+        ScriptContext ctx(f.instance, m_registry, nullptr);
+        ctx.executeNode(id);
+        EXPECT_EQ(f.instance.graphBlackboard().get("path").asString(), expectedPin);
+        EXPECT_EQ(ctx.nodesExecuted(), 2);
+    }
 }
 
 TEST_F(NodeLibraryTest, GateBlocksWhenClosed)
@@ -1113,10 +1299,8 @@ TEST_F(NodeLibraryTest, GateOpenInputOpensTheGate)
     // Now fire Enter directly. Without entry-pin dispatch, this would have
     // been the only way to interact with the gate.
     ctx2.executeNode(gateId);
-    // Pin "didn't infinitely recurse" by checking the per-chain safety
-    // cap was not hit. > 0 also confirms execution actually progressed.
-    EXPECT_GT(ctx2.nodesExecuted(), 0);
-    EXPECT_LT(ctx2.nodesExecuted(), ScriptContext::MAX_NODES_PER_CHAIN);
+    // Trigger, Gate (Open), Gate (Enter), sink: a gate still closed runs three.
+    EXPECT_EQ(ctx2.nodesExecuted(), 4);
 }
 
 TEST_F(NodeLibraryTest, GateCloseInputClosesTheGate)
