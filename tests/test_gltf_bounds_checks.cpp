@@ -1421,6 +1421,18 @@ TEST_F(GltfBoundsChecksTest, AFileOfTooManyListsIsRefusedBeforeItIsParsed_1601)
     EXPECT_EQ(GltfLoader::load(m_gltfPath.string(), rm, limits), nullptr);
 }
 
+TEST_F(GltfBoundsChecksTest, AFileOfTooManyValuesIsRefusedBeforeItIsParsed_1601)
+{
+    // Four numbers, and commas in a text, which do not count.
+    writeGltf(R"({"asset": {"version": "2.0", "extras": [0, 0, 0, 0], "copyright": ",\",,"}})");
+    ResourceManager rm;
+    GltfLoadLimits limits;
+    limits.maxJsonCommas = 5;
+    EXPECT_NE(GltfLoader::load(m_gltfPath.string(), rm, limits), nullptr);
+    limits.maxJsonCommas = 4;
+    EXPECT_EQ(GltfLoader::load(m_gltfPath.string(), rm, limits), nullptr);
+}
+
 TEST_F(GltfIndexRangeTest, IndicesOfSkippedPartsCountTowardsTheLimit_1601)
 {
     // Three primitives share the indices 0, 1, 7 of a mesh of three vertices.

@@ -2329,11 +2329,13 @@ struct GltfFile
 };
 
 /// @brief The arrays and objects of a JSON text: how deep they nest, which
-///        tinygltf walks recursively, and how many there are.
+///        tinygltf walks recursively, and how many there are. The commas
+///        between values stand for how many values they hold.
 struct JsonShape
 {
     size_t depth = 0;
     size_t lists = 0;
+    size_t commas = 0;
 };
 
 static JsonShape measureJson(const GltfFile& file)
@@ -2363,6 +2365,10 @@ static JsonShape measureJson(const GltfFile& file)
         {
             ++shape.lists;
             shape.depth = std::max(shape.depth, ++depth);
+        }
+        else if (c == ',')
+        {
+            ++shape.commas;
         }
         else if ((c == '}' || c == ']') && depth > 0)
         {
@@ -2718,11 +2724,11 @@ static std::unique_ptr<Model> loadModelFile(const std::string& filePath,
     {
         file.findJson(binary);
         const JsonShape shape = measureJson(file);
-        if (shape.lists > limits.maxJsonLists)
+        if (shape.lists > limits.maxJsonLists || shape.commas > limits.maxJsonCommas)
         {
             Logger::error("glTF: more than " + std::to_string(limits.maxJsonLists)
-                + " lists and objects in the file, refusing it: "
-                + Logger::fileNameForLog(filePath));
+                + " lists and objects or " + std::to_string(limits.maxJsonCommas)
+                + " values in the file, refusing it: " + Logger::fileNameForLog(filePath));
             return nullptr;
         }
         if (shape.depth > static_cast<size_t>(JsonSizeCap::MAX_NESTING_DEPTH))

@@ -33,6 +33,9 @@ struct GltfLoadLimits
     /// Lists and objects in the JSON text. Two bytes of text can stand for
     /// hundreds in memory. The largest model tried has 73,436.
     std::size_t maxJsonLists = std::size_t{2} * 1024 * 1024;
+    /// Commas between the values of the JSON text, which counts the plain ones
+    /// too: a number takes 152 bytes. The largest model tried has 266,315.
+    std::size_t maxJsonCommas = std::size_t{8} * 1024 * 1024;
     /// Numbers read for animations: key times, values and rest weights. A
     /// channel that would pass it does not play. The model tried with the most
     /// has 184,608.
