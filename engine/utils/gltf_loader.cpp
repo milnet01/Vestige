@@ -10,6 +10,7 @@
 #include "animation/mirror_generator.h"
 #include "animation/morph_target.h"
 #include "core/logger.h"
+#include "utils/json_size_cap.h"
 #include "utils/path_sandbox.h"
 
 // Must match defines in gltf_loader_impl.cpp to avoid stb_image conflicts
@@ -238,35 +239,92 @@ private:
     size_t m_left;
 };
 
+/// @brief Adds up the sizes of the files beside a model, against the limits for
+///        one file and for all together. The model file itself may be tiny.
+class ExternalFileBudget
+{
+public:
+    explicit ExternalFileBudget(const GltfLoadLimits& limits)
+        : m_perFile(limits.maxExternalFileBytes)
+        , m_left(limits.maxTotalExternalBytes)
+    {
+    }
+
+    /// @brief Takes a file out of the budget. False, with a warning, when it does
+    ///        not fit; nothing is taken. A file whose size cannot be read is
+    ///        left for its reader to report.
+    bool take(const std::string& path)
+    {
+        std::error_code ec;
+        const std::uintmax_t bytes = std::filesystem::file_size(path, ec);
+        if (ec)
+        {
+            return true;
+        }
+        if (bytes > m_perFile || bytes > m_left)
+        {
+            Logger::warning("glTF: a file beside the model is too large, or its files are "
+                "together; left out " + Logger::fileNameForLog(path) + " ("
+                + std::to_string(bytes) + " bytes)");
+            return false;
+        }
+        m_left -= static_cast<size_t>(bytes);
+        return true;
+    }
+
+private:
+    size_t m_perFile;
+    size_t m_left;
+};
+
 /// Bytes per pixel an 8-bit image is counted at, whatever its channels.
 static constexpr size_t RGBA8_BYTES = 4;
 /// Bytes per pixel of an EXR image on the GPU (RGBA16F).
 static constexpr size_t RGBA16F_BYTES = 8;
 
+/// @brief What loading the image files beside one model needs and has done.
+struct ImageFiles
+{
+    const std::string& gltfDir;
+    ResourceManager& resourceManager;
+    ImageBudget& pixels;
+    ExternalFileBudget& files;
+    /// By path and colour space; null for one that was refused.
+    std::map<std::string, std::shared_ptr<Texture>> loaded = {};
+};
+
 /// @brief Loads an image file beside the model. Null when its path is refused
-///        or it does not fit @a budget.
-static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image,
-                                              const std::string& gltfDir, bool linear,
-                                              ResourceManager& resourceManager,
-                                              ImageBudget& budget,
-                                              std::set<std::string>& counted)
+///        or it does not fit a budget.
+static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image, bool linear,
+                                              ImageFiles& context)
 {
     // Phase 10.9 Slice 5 D5: a path that resolveUri rejects gets the default
     // texture without passing "" on to loadTexture, which would log a second
     // warning that names no path.
-    const std::string fullPath = resolveUri(gltfDir, image.uri);
+    const std::string fullPath = resolveUri(context.gltfDir, image.uri);
     if (fullPath.empty())
     {
         return nullptr;
     }
 
-    // One file loads once for each colour space, however many images name it.
-    const bool isNew = counted.insert(fullPath + (linear ? ":linear" : ":srgb")).second;
+    // One file loads, or is refused, once for each colour space, however many
+    // images name it.
+    const auto [entry, isNew] =
+        context.loaded.try_emplace(fullPath + (linear ? ":linear" : ":srgb"));
+    std::shared_ptr<Texture>& result = entry->second;
+    if (!isNew)
+    {
+        return result;
+    }
+    if (!context.files.take(fullPath))
+    {
+        return nullptr;
+    }
     int width = 0;
     int height = 0;
     int channels = 0;
     const bool measured = stbi_info(fullPath.c_str(), &width, &height, &channels) != 0;
-    if (isNew && measured && !budget.take(width, height, RGBA8_BYTES, image.uri))
+    if (measured && !context.pixels.take(width, height, RGBA8_BYTES, image.uri))
     {
         return nullptr;
     }
@@ -276,15 +334,17 @@ static std::shared_ptr<Texture> loadImageFile(const tinygltf::Image& image,
     // linked folder keys its textures below the asset root and a
     // saved scene keeps them (3D_E-0874).
     const std::string lexicalPath =
-        (std::filesystem::path(gltfDir) / image.uri).lexically_normal().string();
-    auto texture = resourceManager.loadTexture(lexicalPath, linear);
+        (std::filesystem::path(context.gltfDir) / image.uri).lexically_normal().string();
+    auto texture = context.resourceManager.loadTexture(lexicalPath, linear);
     // stb cannot measure an EXR file, so that one is counted once it is loaded.
-    if (isNew && !measured && texture
-        && !budget.take(texture->getWidth(), texture->getHeight(), RGBA16F_BYTES, image.uri))
+    if (!measured && texture
+        && !context.pixels.take(texture->getWidth(), texture->getHeight(), RGBA16F_BYTES,
+                                image.uri))
     {
         return nullptr;
     }
-    return texture;
+    result = texture;
+    return result;
 }
 
 /// @brief The part of a buffer that holds an embedded image, or null (with a
@@ -350,10 +410,11 @@ static void loadTextures(const tinygltf::Model& gltfModel,
                           ResourceManager& resourceManager,
                           Model& outModel,
                           const std::set<int>& srgbImageIndices,
-                          const GltfLoadLimits& limits)
+                          const GltfLoadLimits& limits,
+                          ExternalFileBudget& files)
 {
     ImageBudget budget(limits.maxTotalImageBytes);
-    std::set<std::string> countedFiles;
+    ImageFiles imageFiles{gltfDir, resourceManager, budget, files};
     for (size_t imgIdx = 0; imgIdx < gltfModel.images.size(); imgIdx++)
     {
         const auto& image = gltfModel.images[imgIdx];
@@ -370,8 +431,7 @@ static void loadTextures(const tinygltf::Model& gltfModel,
         }
         else if (!image.uri.empty())
         {
-            texture = loadImageFile(image, gltfDir, linear, resourceManager, budget,
-                                    countedFiles);
+            texture = loadImageFile(image, linear, imageFiles);
         }
         else if (!image.image.empty())
         {
@@ -1372,12 +1432,21 @@ static void buildNodeHierarchy(const tinygltf::Model& gltfModel,
             sceneIdx = 0;
         }
         const auto& scene = gltfModel.scenes[static_cast<size_t>(sceneIdx)];
+        size_t repeatedRoots = 0;
         // D10 bounds-check: skip and warn on out-of-range root-node indices.
         for (int nodeIdx : scene.nodes)
         {
             if (nodeIdx >= 0
                 && nodeIdx < static_cast<int>(gltfModel.nodes.size()))
             {
+                // A root listed again, or that is also a child, would place its
+                // whole subtree once more for each listing.
+                if (claimed[static_cast<size_t>(nodeIdx)])
+                {
+                    ++repeatedRoots;
+                    continue;
+                }
+                claimed[static_cast<size_t>(nodeIdx)] = true;
                 outModel.m_rootNodes.push_back(nodeIdx);
             }
             else
@@ -1386,6 +1455,12 @@ static void buildNodeHierarchy(const tinygltf::Model& gltfModel,
                     + std::to_string(nodeIdx) + " in scene "
                     + std::to_string(sceneIdx) + " (skipping)");
             }
+        }
+        if (repeatedRoots > 0)
+        {
+            Logger::warning("glTF: scene " + std::to_string(sceneIdx) + " lists "
+                + std::to_string(repeatedRoots)
+                + " node(s) already placed as a root or a child (skipping)");
         }
     }
     else
@@ -1961,6 +2036,75 @@ void GltfLoader::sanitizeBoneInfluences(glm::ivec4& ids, glm::vec4& weights, int
     }
 }
 
+/// @brief A model file in memory, and where its JSON text lies in it.
+struct GltfFile
+{
+    std::vector<unsigned char> bytes;
+    size_t jsonOffset = 0;
+    size_t jsonSize = 0;
+
+    /// @brief Finds the JSON: the whole file, or the first chunk of a .glb.
+    void findJson(bool binary)
+    {
+        jsonOffset = 0;
+        jsonSize = bytes.size();
+        if (!binary)
+        {
+            return;
+        }
+        // A 12-byte header, then the chunk's length and type. tinygltf refuses
+        // a file too short for them.
+        constexpr size_t LENGTH_OFFSET = 12;
+        jsonOffset = std::min<size_t>(20, bytes.size());
+        jsonSize = bytes.size() - jsonOffset;
+        if (jsonSize > 0)
+        {
+            jsonSize = std::min<size_t>(jsonSize,
+                                        readValue<uint32_t>(bytes.data() + LENGTH_OFFSET));
+        }
+    }
+};
+
+/// @brief Whether the arrays and objects of a JSON text nest deeper than the
+///        engine reads elsewhere. tinygltf walks them recursively, so a deep
+///        file would overflow the stack.
+static bool isNestedTooDeep(const GltfFile& file)
+{
+    int depth = 0;
+    bool inString = false;
+    for (size_t i = file.jsonOffset; i < file.jsonOffset + file.jsonSize; ++i)
+    {
+        const unsigned char c = file.bytes[i];
+        if (inString)
+        {
+            if (c == '\\')
+            {
+                ++i;  // the escaped character does not end the string
+            }
+            else if (c == '"')
+            {
+                inString = false;
+            }
+        }
+        else if (c == '"')
+        {
+            inString = true;
+        }
+        else if (c == '{' || c == '[')
+        {
+            if (++depth > JsonSizeCap::MAX_NESTING_DEPTH)
+            {
+                return true;
+            }
+        }
+        else if (c == '}' || c == ']')
+        {
+            --depth;
+        }
+    }
+    return false;
+}
+
 std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
                                          ResourceManager& resourceManager)
 {
@@ -2028,6 +2172,8 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
     }
 
     const std::vector<std::filesystem::path> kFsRoots { gltfDirPath };
+    ExternalFileBudget externalFiles(limits);
+    bool readingModelFile = true;  // measured above, so not counted as external
     tinygltf::FsCallbacks fsCallbacks {
         // FileExists — tinygltf calls this first when probing where an
         // external URI lives. Returning false on sandbox-escape causes
@@ -2051,8 +2197,9 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
         // the rest).
         &tinygltf::ExpandFilePath,
         // ReadWholeFile
-        [kFsRoots](std::vector<unsigned char>* out, std::string* readErr,
-                   const std::string& path, void*) -> bool
+        [kFsRoots, &externalFiles, &readingModelFile](
+            std::vector<unsigned char>* out, std::string* readErr,
+            const std::string& path, void*) -> bool
         {
             if (PathSandbox::validateInsideRoots(path, kFsRoots).empty())
             {
@@ -2063,6 +2210,14 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
                 }
                 Logger::warning("glTF FsCallbacks: rejected read outside "
                     "gltfDir: " + path);
+                return false;
+            }
+            if (!readingModelFile && !externalFiles.take(path))
+            {
+                if (readErr)
+                {
+                    *readErr = "larger than the loader reads";
+                }
                 return false;
             }
             noteRunInput(path);
@@ -2104,15 +2259,30 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
     std::string extension = filePath;
     std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
 
-    bool success = false;
-    if (extension.size() >= 4
-        && extension.substr(extension.size() - 4) == ".glb")
+    const bool binary = extension.size() >= 4
+        && extension.substr(extension.size() - 4) == ".glb";
+
+    GltfFile file;
+    bool success = fsCallbacks.ReadWholeFile(&file.bytes, &err, filePath, nullptr);
+    readingModelFile = false;
+    if (success)
     {
-        success = loader.LoadBinaryFromFile(&gltfModel, &err, &warn, filePath);
-    }
-    else
-    {
-        success = loader.LoadASCIIFromFile(&gltfModel, &err, &warn, filePath);
+        file.findJson(binary);
+        if (isNestedTooDeep(file))
+        {
+            Logger::error("glTF: JSON nested deeper than "
+                + std::to_string(JsonSizeCap::MAX_NESTING_DEPTH) + " levels: "
+                + Logger::fileNameForLog(filePath));
+            return nullptr;
+        }
+        // The file is at most MAX_GLTF_SIZE long, so its size fits.
+        const auto size = static_cast<unsigned int>(file.bytes.size());
+        success = binary
+            ? loader.LoadBinaryFromMemory(&gltfModel, &err, &warn, file.bytes.data(), size,
+                                          gltfDirPath.string())
+            : loader.LoadASCIIFromString(&gltfModel, &err, &warn,
+                                         reinterpret_cast<const char*>(file.bytes.data()), size,
+                                         gltfDirPath.string());
     }
 
     if (!warn.empty())
@@ -2174,7 +2344,7 @@ std::unique_ptr<Model> GltfLoader::load(const std::string& filePath,
     std::set<int> srgbImages = determineSrgbImages(gltfModel);
 
     // Load in dependency order: textures → materials → meshes → skins → animations → nodes
-    loadTextures(gltfModel, gltfDir, resourceManager, *model, srgbImages, limits);
+    loadTextures(gltfModel, gltfDir, resourceManager, *model, srgbImages, limits, externalFiles);
     warnAboutIgnoredTextureSettings(gltfModel, filePath);
     loadMaterials(gltfModel, *model);
     bool overBudget = false;

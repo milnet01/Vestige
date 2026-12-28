@@ -23,6 +23,7 @@
 #include <stb_image_write.h>
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -911,6 +912,117 @@ TEST_F(GltfIndexRangeTest, ImagesPastTheBudgetGetTheDefaultTexture_1600)
             EXPECT_EQ(model->m_textures[i] == rm.getDefaultTexture(), i >= fits)
                 << "room for " << fits << ", image " << i;
         }
+    }
+}
+
+
+// -- 3D_E-1601: a small model file must not make the loader read, recurse or
+// place without bound.
+
+TEST_F(GltfBoundsChecksTest, BufferFilesPastTheSizeLimitsRefuseTheModel_1601)
+{
+    std::ofstream{m_root / "a.bin", std::ios::binary} << std::string(64, 'x');
+    const auto load = [this](int buffers, std::size_t perFile, std::size_t total)
+    {
+        std::string list;
+        for (int i = 0; i < buffers; ++i)
+        {
+            list += (i == 0 ? "" : ",") + std::string(R"({"uri": "a.bin", "byteLength": 64})");
+        }
+        writeGltf(R"({"asset": {"version": "2.0"}, "buffers": [)" + list + "]}");
+        ResourceManager rm;
+        GltfLoadLimits limits;
+        limits.maxExternalFileBytes = perFile;
+        limits.maxTotalExternalBytes = total;
+        return GltfLoader::load(m_gltfPath.string(), rm, limits) != nullptr;
+    };
+    const std::string refused = "left out a.bin (64 bytes)";
+    const auto before = Testing::countWarningsContaining(refused);
+    EXPECT_TRUE(load(3, 64, 192));
+    EXPECT_EQ(Testing::countWarningsContaining(refused), before);
+    EXPECT_FALSE(load(1, 63, 1000)) << "one file too large";
+    EXPECT_FALSE(load(3, 64, 191)) << "one file read three times";
+    EXPECT_EQ(Testing::countWarningsContaining(refused), before + 2);
+}
+
+TEST_F(GltfBoundsChecksTest, DeeplyNestedJsonIsRefused_1601)
+{
+    // Brackets inside a string, after an escaped quote, are not nesting.
+    const auto nested = [](std::size_t levels)
+    {
+        return R"({"asset": {"version": "2.0"}, "extras": {"text": "\"[[[[", "deep": )"
+            + std::string(levels, '[') + std::string(levels, ']') + "}}";
+    };
+    const auto loadGlb = [this](std::string json)
+    {
+        json.resize((json.size() + 3) / 4 * 4, ' ');
+        const auto jsonSize = static_cast<std::uint32_t>(json.size());
+        const std::array<std::uint32_t, 5> header = {
+            0x46546C67u, 2u, 20u + jsonSize, jsonSize, 0x4E4F534Au};
+        const fs::path path = m_root / "test.glb";
+        {
+            std::ofstream out{path, std::ios::binary};
+            out.write(reinterpret_cast<const char*>(header.data()), sizeof(header));
+            out << json;
+        }
+        ResourceManager rm;
+        return GltfLoader::load(path.string(), rm) != nullptr;
+    };
+    const auto loadGltf = [this](const std::string& json)
+    {
+        writeGltf(json);
+        ResourceManager rm;
+        return GltfLoader::load(m_gltfPath.string(), rm) != nullptr;
+    };
+    // The two objects round the arrays are two of the 512 levels.
+    EXPECT_TRUE(loadGltf(nested(510)));
+    EXPECT_TRUE(loadGlb(nested(510)));
+    EXPECT_FALSE(loadGltf(nested(511)));
+    EXPECT_FALSE(loadGlb(nested(511)));
+}
+
+TEST_F(GltfBoundsChecksTest, ANodeIsPlacedOnceHoweverOftenTheSceneListsIt_1601)
+{
+    writeGltf(R"({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0, 0, 1, 2, 0]}],
+        "nodes": [
+            {"name": "root", "children": [1]},
+            {"name": "child"},
+            {"name": "second root"}
+        ]
+    })");
+    const std::string skipped = "lists 3 node(s) already placed";
+    const auto before = Testing::countWarningsContaining(skipped);
+    ResourceManager rm;
+    const auto model = GltfLoader::load(m_gltfPath.string(), rm);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(model->m_rootNodes, (std::vector<int>{0, 2}));
+    EXPECT_EQ(Testing::countWarningsContaining(skipped), before + 1);
+}
+
+TEST_F(GltfIndexRangeTest, ImageFilesPastTheSizeLimitsGetTheDefaultTexture_1601)
+{
+    const fs::path png = fs::path(m_path).replace_extension(".png");
+    const std::array<unsigned char, 4 * 4 * 4> pixels{};
+    ASSERT_NE(stbi_write_png(png.string().c_str(), 4, 4, 4, pixels.data(), 16), 0);
+    const Testing::ScopedTempFiles cleanup({png.string()});
+    const std::string image = R"({"uri": ")" + png.filename().string() + R"("})";
+    // Named twice in one colour space, so a second naming must not get past the limit.
+    std::ofstream{m_path} << gltfWithImages(kEmbedded + (", " + image + ", " + image), kWholePng);
+
+    const std::size_t bytes = fs::file_size(png);
+    for (const bool fits : {true, false})
+    {
+        ResourceManager rm;
+        GltfLoadLimits limits;
+        limits.maxTotalExternalBytes = fits ? bytes : bytes - 1;
+        const auto model = GltfLoader::load(m_path.string(), rm, limits);
+        ASSERT_NE(model, nullptr);
+        ASSERT_EQ(model->m_textures.size(), 3u);
+        EXPECT_EQ(model->m_textures[1] != rm.getDefaultTexture(), fits);
+        EXPECT_EQ(model->m_textures[2] != rm.getDefaultTexture(), fits);
     }
 }
 

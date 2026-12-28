@@ -29,6 +29,11 @@ struct GltfLoadLimits
     /// Decoded image bytes, across all images. An image that would pass it
     /// gets the default texture.
     std::size_t maxTotalImageBytes = std::size_t{4} * 1024 * 1024 * 1024;
+    /// Bytes of one buffer or image file beside the model, and of all of them
+    /// together. A buffer that would pass a limit refuses the model; an image
+    /// gets the default texture.
+    std::size_t maxExternalFileBytes = std::size_t{256} * 1024 * 1024;
+    std::size_t maxTotalExternalBytes = std::size_t{2} * 1024 * 1024 * 1024;
 };
 
 /// @brief Loads glTF 2.0 files into Model objects.
