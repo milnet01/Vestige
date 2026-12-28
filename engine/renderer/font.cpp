@@ -155,7 +155,8 @@ bool Font::loadFromFile(const std::string& filePath, int pixelSize,
                 continue;
             }
 
-            if (FT_Load_Char(face, static_cast<FT_ULong>(c), FT_LOAD_RENDER))
+            // The outline, not a ready-made bitmap the file may carry.
+            if (FT_Load_Char(face, static_cast<FT_ULong>(c), FT_LOAD_RENDER | FT_LOAD_NO_BITMAP))
             {
                 Logger::warning("Failed to load glyph U+"
                                 + std::to_string(c));
@@ -169,6 +170,18 @@ bool Font::loadFromFile(const std::string& filePath, int pixelSize,
                 continue;
             }
 
+            // A file with nothing but bitmaps still gives those, at one bit
+            // or four bytes a pixel. The atlas holds one grey byte a pixel.
+            const FT_Bitmap& source = face->glyph->bitmap;
+            const bool hasPixels = source.buffer != nullptr && source.width > 0 && source.rows > 0;
+            if (hasPixels && (source.pixel_mode != FT_PIXEL_MODE_GRAY
+                              || source.pitch < static_cast<int>(source.width)))
+            {
+                Logger::warning("Skipping glyph U+" + std::to_string(c)
+                                + ": not a grayscale bitmap");
+                continue;
+            }
+
             GlyphBitmap bmp;
             bmp.codepoint = c;
             bmp.width = static_cast<int>(face->glyph->bitmap.width);
@@ -177,14 +190,12 @@ bool Font::loadFromFile(const std::string& filePath, int pixelSize,
             bmp.bearingY = face->glyph->bitmap_top;
             bmp.advance = static_cast<int>(face->glyph->advance.x);
 
-            // Copy bitmap data
-            size_t bufSize = static_cast<size_t>(bmp.width) * static_cast<size_t>(bmp.height);
-            bmp.buffer.resize(bufSize);
-            if (bufSize > 0 && face->glyph->bitmap.buffer)
+            // Row by row: a row in the source may be padded.
+            bmp.buffer.resize(static_cast<size_t>(bmp.width) * static_cast<size_t>(bmp.height));
+            for (int y = 0; hasPixels && y < bmp.height; ++y)
             {
-                std::copy(face->glyph->bitmap.buffer,
-                          face->glyph->bitmap.buffer + bufSize,
-                          bmp.buffer.begin());
+                std::copy_n(source.buffer + y * source.pitch, bmp.width,
+                            bmp.buffer.begin() + y * bmp.width);
             }
 
             totalWidth += bmp.width + 1;  // +1 for padding

@@ -8,15 +8,20 @@
 #include "renderer/font_stack.h"
 #include "renderer/text_renderer.h"
 #include "utils/utf8.h"
+#include "core/logger.h"
 
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
+#include "test_helpers.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using namespace Vestige;
@@ -309,6 +314,38 @@ TEST_F(FontGLTest, AtlasTallerThanTextureLimitFailsTheLoad)
 }
 
 // Range scoping — an ASCII-only load must NOT carry Hebrew/Greek glyphs.
+// A bitmap font stores one bit a pixel, so a glyph is far fewer bytes than its
+// width times its height. Reading it as grayscale ran past its end.
+TEST_F(FontGLTest, AOneBitFontIsRefusedAndNotReadPastItsEnd_1620)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_one_bit_" + Vestige::Testing::vestigeTestStamp() + ".bdf");
+    {
+        std::ofstream bdf(path);
+        bdf << "STARTFONT 2.1\nFONT -test-onebit-medium-r-normal--16-160-75-75-c-160-iso10646-1\n"
+               "SIZE 16 75 75\nFONTBOUNDINGBOX 16 16 0 0\nSTARTPROPERTIES 5\nPIXEL_SIZE 16\n"
+               "FONT_ASCENT 16\nFONT_DESCENT 0\nCHARSET_REGISTRY \"ISO10646\"\n"
+               "CHARSET_ENCODING \"1\"\nENDPROPERTIES\nCHARS 1\nSTARTCHAR A\nENCODING 65\n"
+               "SWIDTH 1000 0\nDWIDTH 16 0\nBBX 16 16 0 0\nBITMAP\n";
+        for (int row = 0; row < 16; ++row)
+        {
+            bdf << "FFFF\n";
+        }
+        bdf << "ENDCHAR\nENDFONT\n";
+    }
+
+    Logger::clearEntries();
+    Font font;
+    EXPECT_FALSE(font.loadFromFile(path.string(), 16));
+    EXPECT_FALSE(font.isLoaded());
+    const auto entries = Logger::getEntries();
+    EXPECT_TRUE(std::any_of(entries.begin(), entries.end(), [](const LogEntry& entry)
+        { return entry.message.find("U+65: not a grayscale bitmap") != std::string::npos; }))
+        << "the glyph did not get as far as its bitmap";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
 TEST_F(FontGLTest, AsciiLoadExcludesNonAsciiCodepoints)
 {
     Font font;
