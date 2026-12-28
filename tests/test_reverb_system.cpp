@@ -306,6 +306,23 @@ TEST(ReverbSystemProbes, AProbeWhoseFileIsMissingLeavesTheZone)
     reverb.shutdown();
 }
 
+TEST(ReverbSystemProbes, AZonePlaysWhereNoProbeReachesTheListener)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    const Testing::ScopedTempDir dir("reverb_far_probe");
+    addBake(rig, dir.path(), 500.0f, true);
+    addZone(rig, "", 0.0f);
+
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    for (int i = 0; i < 120; ++i) frame(rig, reverb);
+    EXPECT_GT(reverb.currentWetGain(), 0.1f) << "a far probe silenced the zone";
+    EXPECT_EQ(reverb.currentSlot(), kPresetReverbSlot);
+    EXPECT_EQ(rig.device().reverbIrCount(), 1u) << "the probe's IR was not pooled ahead";
+    reverb.shutdown();
+}
+
 // --- What the slot plays in each kind of zone (3D_E-1464) --------------------
 
 using SlotEffect = AudioEngine::ReverbSlotEffect;

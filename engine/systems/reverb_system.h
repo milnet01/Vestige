@@ -189,7 +189,7 @@ private:
     void sendSoundsToReverb(Scene& scene);
 
     /// @brief Lists the IRs to pool ahead of the listener: the baked probes',
-    ///        or with no bake the authored zones'.
+    ///        then the authored zones'.
     void listIrsToPreload(Scene& scene);
 
     /// @brief Pools the next listed IR.
@@ -199,8 +199,8 @@ private:
     ///        scene has a bake, taking precedence over authored zones (§6.3).
     ///        Convolution-only (probes are IR, never parametric params); returns
     ///        false — deferring to the zone path — when reverb is off, the
-    ///        backend is parametric, the scene has no baked probes, or that
-    ///        probe's IR does not load.
+    ///        backend is parametric, or the listener is in the room of no probe
+    ///        whose IR loads.
     bool driveFromBakedProbes(const glm::vec3& listenerPos, float deltaTime, Scene& scene);
 
     static inline const std::string m_name = "Reverb";

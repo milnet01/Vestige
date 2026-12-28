@@ -192,10 +192,6 @@ void ReverbSystem::listIrsToPreload(Scene& scene)
     {
         m_irsToPreload.push_back(probe.irPath);
     }
-    if (!m_bakedProbes.empty())
-    {
-        return;  // Probes drive the slot in preference to zones.
-    }
     scene.forEachEntity([this](Entity& entity)
     {
         const auto* zone = entity.getComponent<ReverbZoneComponent>();
@@ -478,8 +474,9 @@ void ReverbSystem::update(float deltaTime)
     m_regions.clear();
 
     // A baked scene plays the IR of the probe the listener is at, in preference
-    // to authored zones (§6.3). When it declines (reverb off, parametric backend,
-    // or no bake) the authored-zone path below runs unchanged.
+    // to authored zones (§6.3). When it declines (the listener is in no probe's
+    // room, reverb off, parametric backend, or no bake) the authored zones play;
+    // it has then listed the probes' rooms and regions beside theirs.
     if (driveFromBakedProbes(listenerPos, deltaTime, *scene))
     {
         return;
@@ -575,28 +572,33 @@ bool ReverbSystem::driveFromBakedProbes(const glm::vec3& listenerPos, float delt
         return false;
     }
 
-    const int winner = acousticProbeIndexAt(m_bakedProbePositions, m_bakedProbeRadii, listenerPos);
-    if (winner < 0)
+    // The index is of the probe nearest in proportion to its reach, so when
+    // that one does not reach the listener, none does.
+    const int nearest = acousticProbeIndexAt(m_bakedProbePositions, m_bakedProbeRadii, listenerPos);
+    const LoadedAcousticProbe* room = nullptr;  // the probe whose room the listener is in
+    for (std::size_t i = 0; i < m_bakedProbes.size(); ++i)
     {
-        return false;  // Defensive: non-empty above, so unreachable.
+        const LoadedAcousticProbe& probe = m_bakedProbes[i];
+        if (m_audioEngine->isReverbIrKnownToFail(probe.irPath))
+        {
+            continue;  // Its file is missing or damaged, so it has no room to play.
+        }
+        const float toEdge = glm::distance(probe.position, listenerPos) - probe.influenceRadius;
+        const bool holdsListener = static_cast<int>(i) == nearest && toEdge <= 0.0f;
+        if (holdsListener)
+        {
+            room = &probe;
+        }
+        m_regions.push_back({ probe.position, probe.influenceRadius });
+        m_irRooms.push_back({ &probe.irPath, toEdge, holdsListener });
     }
-    const LoadedAcousticProbe& probe = m_bakedProbes[static_cast<std::size_t>(winner)];
-    if (m_audioEngine->isReverbIrKnownToFail(probe.irPath))
+    if (room == nullptr)
     {
-        return false;  // Its file is missing or damaged: the authored zones play.
-    }
-    for (const LoadedAcousticProbe& p : m_bakedProbes)
-    {
-        m_regions.push_back({ p.position, p.influenceRadius });
-        m_irRooms.push_back({ &p.irPath, glm::distance(p.position, listenerPos) - p.influenceRadius,
-                              &p == &probe });
+        return false;
     }
     prepareIrs();
-
-    // Beyond the probe's reach the listener is in no baked room: dry.
-    const bool inside = glm::distance(probe.position, listenerPos) <= probe.influenceRadius;
-    playRoom(inside ? probe.wetGain : 0.0f, probe.irPath, nullptr, deltaTime);
-    m_winningZoneName = inside ? ("probe #" + std::to_string(probe.id)) : std::string();
+    playRoom(room->wetGain, room->irPath, nullptr, deltaTime);
+    m_winningZoneName = "probe #" + std::to_string(room->id);
     sendSoundsToReverb(scene);
 
     return true;

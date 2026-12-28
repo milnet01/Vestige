@@ -636,7 +636,8 @@ defaults; the RT60 tail-shape curve is a
   zone's default wet gain, a warning asks for a new bake, and a bake never counts
   it as up to date.
 - **Runtime:** at scene load, `ReverbSystem` reads the index and (B4) prefers
-  the probes' IRs over any authored zone. The probe the listener is at is the one
+  the IR of the probe whose reach the listener is in over any authored zone;
+  beyond every probe's reach the zones play. The probe the listener is at is the one
   they are nearest to in proportion to its influence radius
   (`acousticProbeIndexAt`), so a large room reaches its own door. That is a cheap
   main-thread distance query each frame (same budget class as zone selection).
