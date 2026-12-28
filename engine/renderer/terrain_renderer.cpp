@@ -307,14 +307,11 @@ void TerrainRenderer::renderShadow(const Terrain& terrain,
 // Grid mesh creation
 // ---------------------------------------------------------------------------
 
-void TerrainRenderer::createGridMesh(int resolution)
+void TerrainRenderer::buildGridMesh(int resolution, std::vector<glm::vec3>& vertices,
+                                    std::vector<uint32_t>& indices)
 {
-    // Clean up existing
-    if (m_gridVao) glDeleteVertexArrays(1, &m_gridVao);
-    if (m_gridVbo) glDeleteBuffers(1, &m_gridVbo);
-    if (m_gridEbo) glDeleteBuffers(1, &m_gridEbo);
-
-    m_gridResolution = resolution;
+    vertices.clear();
+    indices.clear();
 
     // Generate vertices: regular grid from (0,0) to (1,1) + skirt ring.
     // Each vertex is vec3(u, v, skirtFlag). skirtFlag=0 for normal, 1 for skirt.
@@ -324,7 +321,6 @@ void TerrainRenderer::createGridMesh(int resolution)
     int perimeterVerts = (resolution - 1) * 4;  // One skirt vert per perimeter edge vertex
     int totalVertCount = mainVertCount + perimeterVerts;
 
-    std::vector<glm::vec3> vertices;
     vertices.reserve(static_cast<size_t>(totalVertCount));
 
     // Main grid
@@ -369,7 +365,6 @@ void TerrainRenderer::createGridMesh(int resolution)
     int mainIndexCount = quadsPerSide * quadsPerSide * 6;
     int skirtIndexCount = perimeterVerts * 6;  // 2 triangles per skirt segment
     int indexCount = mainIndexCount + skirtIndexCount;
-    std::vector<uint32_t> indices;
     indices.reserve(static_cast<size_t>(indexCount));
 
     // Main grid triangles
@@ -393,7 +388,8 @@ void TerrainRenderer::createGridMesh(int resolution)
     }
 
     // Skirt triangles: connect each perimeter vertex to its skirt duplicate.
-    // For each edge segment, create a quad (2 tris) between the main edge and skirt edge.
+    // For each edge segment, create a quad (2 tris) between the main edge and skirt edge,
+    // wound to face out of the node: that is the side a gap is seen from.
     int skirtBase = mainVertCount;
 
     // Bottom edge skirt
@@ -407,12 +403,12 @@ void TerrainRenderer::createGridMesh(int resolution)
         if (x == resolution - 2) skirtB = static_cast<uint32_t>(skirtBase + resolution - 1);
 
         indices.push_back(mainA);
-        indices.push_back(skirtA);
         indices.push_back(mainB);
+        indices.push_back(skirtA);
 
         indices.push_back(mainB);
-        indices.push_back(skirtA);
         indices.push_back(skirtB);
+        indices.push_back(skirtA);
     }
 
     // Right edge skirt
@@ -446,12 +442,12 @@ void TerrainRenderer::createGridMesh(int resolution)
         if (i == resolution - 2) skirtB = static_cast<uint32_t>(topSkirtBase + resolution - 1);
 
         indices.push_back(mainA);
-        indices.push_back(skirtA);
         indices.push_back(mainB);
+        indices.push_back(skirtA);
 
         indices.push_back(mainB);
-        indices.push_back(skirtA);
         indices.push_back(skirtB);
+        indices.push_back(skirtA);
     }
 
     // Left edge skirt
@@ -474,6 +470,20 @@ void TerrainRenderer::createGridMesh(int resolution)
         indices.push_back(skirtA);
     }
 
+}
+
+void TerrainRenderer::createGridMesh(int resolution)
+{
+    // Clean up existing
+    if (m_gridVao) glDeleteVertexArrays(1, &m_gridVao);
+    if (m_gridVbo) glDeleteBuffers(1, &m_gridVbo);
+    if (m_gridEbo) glDeleteBuffers(1, &m_gridEbo);
+
+    m_gridResolution = resolution;
+
+    std::vector<glm::vec3> vertices;
+    std::vector<uint32_t> indices;
+    buildGridMesh(resolution, vertices, indices);
     m_gridIndexCount = static_cast<int>(indices.size());
 
     // Create VAO/VBO/EBO (DSA)

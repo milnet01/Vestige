@@ -15,6 +15,7 @@
 #include <glad/gl.h>
 #include <glm/glm.hpp>
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -139,6 +140,14 @@ public:
 
     /// @brief Gets the number of triangles from the last frame.
     int getLastTriangleCount() const { return m_lastTriangleCount; }
+
+    /// @brief Builds the grid every terrain node is drawn with: resolution x
+    ///        resolution vertices over the unit square, then a skirt round its
+    ///        edge. Static, with no OpenGL calls, so a test can read it.
+    /// @param vertices Receives (u, v, skirt flag) per vertex.
+    /// @param indices  Receives the triangles, front faces up or outward.
+    static void buildGridMesh(int resolution, std::vector<glm::vec3>& vertices,
+                              std::vector<uint32_t>& indices);
 
 private:
     /// @brief Creates the shared grid mesh (gridResolution x gridResolution vertices).
