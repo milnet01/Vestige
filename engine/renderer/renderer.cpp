@@ -50,6 +50,11 @@ static_assert(static_cast<int>(Renderer::MAX_BONES) == Skeleton::MAX_JOINTS,
 namespace Vestige
 {
 
+// screen_quad.frag.glsl's u_stage: which part of the composite one draw runs.
+static constexpr int COMPOSITE_ALL = 0;
+static constexpr int COMPOSITE_SCENE_EFFECTS = 1;
+static constexpr int COMPOSITE_DISPLAY = 2;
+
 #ifndef NDEBUG
 /// @brief OpenGL debug message callback — routes driver messages to the engine logger.
 static void GLAPIENTRY glDebugCallback(
@@ -884,10 +889,11 @@ void Renderer::endFrame(float deltaTime)
     bool isSMAA = (m_antiAliasMode == AntiAliasMode::SMAA && m_smaa && m_taaSceneFbo);
     bool usesNonMsaaFbo = (isTAA || isSMAA);
 
-    // 1. Resolve scene color → non-multisampled resolve FBO
-    if (usesNonMsaaFbo)
+    // 1. Resolve scene color → non-multisampled resolve FBO. Under TAA step 4
+    //    fills it instead, with the scene effects applied.
+    if (isSMAA)
     {
-        // TAA/SMAA mode: blit from non-MSAA scene FBO to resolve FBO
+        // SMAA mode: blit from non-MSAA scene FBO to resolve FBO
         glBindFramebuffer(GL_READ_FRAMEBUFFER, m_taaSceneFbo->getId());
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_resolveFbo->getId());
         glBlitFramebuffer(0, 0, m_windowWidth, m_windowHeight,
@@ -895,7 +901,7 @@ void Renderer::endFrame(float deltaTime)
                           GL_COLOR_BUFFER_BIT, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
-    else if (m_msaaFbo)
+    else if (!isTAA && m_msaaFbo)
     {
         // MSAA mode: resolve multisampled → non-multisampled
         m_msaaFbo->resolve(*m_resolveFbo);
@@ -981,6 +987,106 @@ void Renderer::endFrame(float deltaTime)
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
+    // 3b. Screen-space contact shadows
+    if (m_contactShadowsEnabled && m_contactShadowFbo && m_resolveDepthFbo
+        && m_hasDirectionalLight)
+    {
+        m_contactShadowFbo->bind();
+        glViewport(0, 0, m_windowWidth, m_windowHeight);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        m_contactShadowShader.use();
+
+        m_resolveDepthFbo->bindDepthTexture(12);
+        m_contactShadowShader.setInt("u_depthTexture", 12);
+
+        m_contactShadowShader.setMat4("u_projection", m_lastProjection);
+        m_contactShadowShader.setMat4("u_invProjection", glm::inverse(m_lastProjection));
+        m_contactShadowShader.setMat4("u_view", m_lastView);
+        m_contactShadowShader.setVec3("u_lightDirection", m_directionalLight.direction);
+        m_contactShadowShader.setVec2("u_texelSize",
+            glm::vec2(1.0f / static_cast<float>(m_windowWidth),
+                      1.0f / static_cast<float>(m_windowHeight)));
+        m_contactShadowShader.setFloat("u_rayLength", m_contactShadowLength);
+        m_contactShadowShader.setInt("u_numSteps", m_contactShadowSteps);
+
+        m_screenQuad->draw();
+    }
+
+    // 3c. Phase 10 volumetric (froxel) fog: three compute passes. dispatch() binds
+    // the CSM shadow map to texture unit 0, so it must not run between a pass
+    // binding its colour to unit 0 and drawing (GL_INVALID_OPERATION: a sampler2D
+    // against a depth array). uploadSceneEffects() binds the integrated volume.
+    const bool volumetricActive = isVolumetricFogPassActive(
+        m_postProcessAccessibility.volumetricFogEnabled,
+        m_qualityHeavyPostEnabled,
+        m_volumetricFogPass.isInitialized());
+    if (volumetricActive)
+    {
+        VolumetricFogPass::FrameParams fp;
+        fp.invProjection   = glm::inverse(m_lastProjection);
+        fp.invView         = glm::inverse(m_lastView);
+        // Toward-sun in view space (matches contact_shadows.frag); the light's
+        // `direction` is the travel direction, so negate before transforming.
+        fp.sunDirViewSpace = glm::normalize(
+            glm::mat3(m_lastView) * (-m_directionalLight.direction));
+        // A surface facing the sun reads diffuse / PI (3D_E-0808); haze scatters on
+        // that same scale.
+        fp.sunRadiance     = m_directionalLight.diffuse / glm::pi<float>();
+        fp.ambient         = m_directionalLight.ambient;
+
+        // Authored froxel medium + density-noise look (slice 11.10 — the Fog
+        // editor panel drives m_volumetricFogParams). The struct defaults
+        // reproduce the prior inlined constants byte-for-byte: ~4× thinner than
+        // the FrameParams neutral default so it reads as haze, not thick fog
+        // (≈22 % extinction at 50 m), a slight forward anisotropy for the
+        // sun-facing soft bloom, and the drifting value-noise field (slice
+        // 11.8) so the haze reads non-uniform rather than a flat wash.
+        fp.scattering     = m_volumetricFogParams.scattering;
+        fp.extinction     = m_volumetricFogParams.extinction;
+        fp.anisotropy     = m_volumetricFogParams.anisotropy;
+        fp.elapsedSeconds = m_volumetricFogElapsed;
+        fp.noise          = m_volumetricFogParams.noise;
+
+        // Accessibility wins each frame: reduce-motion freezes the noise drift
+        // on top of whatever the panel authored (static noise still varies in
+        // space, it just stops scrolling).
+        if (m_postProcessAccessibility.reduceMotionFog)
+        {
+            fp.noise.windVelocity = glm::vec3(0.0f);
+        }
+
+        // Placeable mist / ground-fog volumes (slice 11.11). Empty until the
+        // Fog editor panel (11.10) / scene loading populates them. Reduce-motion
+        // freezes their turbulence scroll (same accessibility rule as the noise
+        // drift) — the spatial falloff still renders, it just stops churning.
+        fp.volumes = m_fogVolumes;
+        if (m_postProcessAccessibility.reduceMotionFog)
+        {
+            for (FogVolume& vol : fp.volumes)
+            {
+                vol.animSpeed = 0.0f;
+            }
+        }
+
+        // Per-froxel sun shadowing (god rays) when a directional light + its
+        // cascaded shadow map exist this frame. Splits are view-space depths,
+        // matching the scatter shader's cascade-select convention.
+        if (m_hasDirectionalLight && m_cascadedShadowMap)
+        {
+            const int cascades = std::min(m_cascadedShadowMap->getCascadeCount(), 4);
+            fp.csmCascadeCount = cascades;
+            for (int i = 0; i < cascades; ++i)
+            {
+                const auto idx = static_cast<size_t>(i);
+                fp.csmCascadeSplits[idx]      = m_cascadedShadowMap->getCascadeSplit(i);
+                fp.csmLightSpaceMatrices[idx] = m_cascadedShadowMap->getLightSpaceMatrix(i);
+            }
+            fp.csmShadowTexture = m_cascadedShadowMap->depthTextureArray();
+        }
+        m_volumetricFogPass.dispatch(fp);
+    }
+
     // 4. Anti-aliasing resolve (TAA or SMAA)
     // The FBO used as the HDR input for bloom and final composite
     Framebuffer* hdrSourceFbo = m_resolveFbo.get();
@@ -1039,6 +1145,24 @@ void Renderer::endFrame(float deltaTime)
     }
     else if (isTAA)
     {
+        // The effects computed per pixel from this frame's depth go onto the
+        // scene here. That depth carries this frame's sub-pixel shift, so applied
+        // after the resolve they would switch on and off along every edge from
+        // frame to frame; here the resolve averages them with the scene.
+        m_resolveFbo->bind();
+        glViewport(0, 0, m_windowWidth, m_windowHeight);
+        m_screenShader.use();
+        m_taaSceneFbo->bindColorTexture(0);
+        m_screenShader.setInt("u_screenTexture", 0);
+        m_screenShader.setInt("u_stage", COMPOSITE_SCENE_EFFECTS);
+        // Not read in this stage, but Mesa needs a texture on every sampler.
+        glBindTextureUnit(9, m_fallbackTexture);
+        m_screenShader.setInt("u_bloomTexture", 9);
+        glBindTextureUnit(13, m_fallbackTex3D);
+        m_screenShader.setInt("u_lutTexture", 13);
+        uploadSceneEffects(volumetricActive);
+        m_screenQuad->draw();
+
         // 4a. Motion vector COMBINE pass (Slice R1). The scene pass already emitted
         // object motion for opaque renderItems into m_taaSceneFbo's attachment 1
         // (with a coverage flag); this single full-screen pass selects that object
@@ -1335,112 +1459,8 @@ void Renderer::endFrame(float deltaTime)
         glNamedFramebufferTexture(m_bloomFbo, GL_COLOR_ATTACHMENT0, m_bloomTexture, 0);
     }
 
-    // 5c. Screen-space contact shadows
-    if (m_contactShadowsEnabled && m_contactShadowFbo && m_resolveDepthFbo
-        && m_hasDirectionalLight)
-    {
-        m_contactShadowFbo->bind();
-        glViewport(0, 0, m_windowWidth, m_windowHeight);
-        glClear(GL_COLOR_BUFFER_BIT);
-
-        m_contactShadowShader.use();
-
-        m_resolveDepthFbo->bindDepthTexture(12);
-        m_contactShadowShader.setInt("u_depthTexture", 12);
-
-        m_contactShadowShader.setMat4("u_projection", m_lastProjection);
-        m_contactShadowShader.setMat4("u_invProjection", glm::inverse(m_lastProjection));
-        m_contactShadowShader.setMat4("u_view", m_lastView);
-        m_contactShadowShader.setVec3("u_lightDirection", m_directionalLight.direction);
-        m_contactShadowShader.setVec2("u_texelSize",
-            glm::vec2(1.0f / static_cast<float>(m_windowWidth),
-                      1.0f / static_cast<float>(m_windowHeight)));
-        m_contactShadowShader.setFloat("u_rayLength", m_contactShadowLength);
-        m_contactShadowShader.setInt("u_numSteps", m_contactShadowSteps);
-
-        m_screenQuad->draw();
-    }
-
-    // Phase 10 volumetric (froxel) fog — run the three compute passes HERE,
-    // before the composite binds its textures. dispatch() binds the CSM shadow
-    // map to texture unit 0; the composite binds the scene colour to unit 0 a
-    // few lines below, so the fog pass must complete first or it would clobber
-    // that binding and the screen-quad draw would sample a sampler2D against a
-    // depth array (GL_INVALID_OPERATION). The integrated volume is sampled in
-    // the composite uniform block further down.
-    const bool volumetricActive = isVolumetricFogPassActive(
-        m_postProcessAccessibility.volumetricFogEnabled,
-        m_qualityHeavyPostEnabled,
-        m_volumetricFogPass.isInitialized());
-    if (volumetricActive)
-    {
-        VolumetricFogPass::FrameParams fp;
-        fp.invProjection   = glm::inverse(m_lastProjection);
-        fp.invView         = glm::inverse(m_lastView);
-        // Toward-sun in view space (matches contact_shadows.frag); the light's
-        // `direction` is the travel direction, so negate before transforming.
-        fp.sunDirViewSpace = glm::normalize(
-            glm::mat3(m_lastView) * (-m_directionalLight.direction));
-        // A surface facing the sun reads diffuse / PI (3D_E-0808); haze scatters on
-        // that same scale.
-        fp.sunRadiance     = m_directionalLight.diffuse / glm::pi<float>();
-        fp.ambient         = m_directionalLight.ambient;
-
-        // Authored froxel medium + density-noise look (slice 11.10 — the Fog
-        // editor panel drives m_volumetricFogParams). The struct defaults
-        // reproduce the prior inlined constants byte-for-byte: ~4× thinner than
-        // the FrameParams neutral default so it reads as haze, not thick fog
-        // (≈22 % extinction at 50 m), a slight forward anisotropy for the
-        // sun-facing soft bloom, and the drifting value-noise field (slice
-        // 11.8) so the haze reads non-uniform rather than a flat wash.
-        fp.scattering     = m_volumetricFogParams.scattering;
-        fp.extinction     = m_volumetricFogParams.extinction;
-        fp.anisotropy     = m_volumetricFogParams.anisotropy;
-        fp.elapsedSeconds = m_volumetricFogElapsed;
-        fp.noise          = m_volumetricFogParams.noise;
-
-        // Accessibility wins each frame: reduce-motion freezes the noise drift
-        // on top of whatever the panel authored (static noise still varies in
-        // space, it just stops scrolling).
-        if (m_postProcessAccessibility.reduceMotionFog)
-        {
-            fp.noise.windVelocity = glm::vec3(0.0f);
-        }
-
-        // Placeable mist / ground-fog volumes (slice 11.11). Empty until the
-        // Fog editor panel (11.10) / scene loading populates them. Reduce-motion
-        // freezes their turbulence scroll (same accessibility rule as the noise
-        // drift) — the spatial falloff still renders, it just stops churning.
-        fp.volumes = m_fogVolumes;
-        if (m_postProcessAccessibility.reduceMotionFog)
-        {
-            for (FogVolume& vol : fp.volumes)
-            {
-                vol.animSpeed = 0.0f;
-            }
-        }
-
-        // Per-froxel sun shadowing (god rays) when a directional light + its
-        // cascaded shadow map exist this frame. Splits are view-space depths,
-        // matching the scatter shader's cascade-select convention.
-        if (m_hasDirectionalLight && m_cascadedShadowMap)
-        {
-            const int cascades = std::min(m_cascadedShadowMap->getCascadeCount(), 4);
-            fp.csmCascadeCount = cascades;
-            for (int i = 0; i < cascades; ++i)
-            {
-                const auto idx = static_cast<size_t>(i);
-                fp.csmCascadeSplits[idx]      = m_cascadedShadowMap->getCascadeSplit(i);
-                fp.csmLightSpaceMatrices[idx] = m_cascadedShadowMap->getLightSpaceMatrix(i);
-            }
-            fp.csmShadowTexture = m_cascadedShadowMap->depthTextureArray();
-        }
-        m_volumetricFogPass.dispatch(fp);
-    }
-
-    // 5b. Dynamic-GI inject (Slice R4, Variant A). Runs in the SAME pre-composite
-    // window as the fog dispatch (before the composite binds unit 0 — the
-    // unit-0-clobber hazard), AFTER the scene pass so m_taaSceneFbo att3 holds
+    // 5c. Dynamic-GI inject (Slice R4, Variant A). Runs before the composite binds
+    // unit 0 (the hazard named at 3c), AFTER the scene pass so m_taaSceneFbo att3 holds
     // THIS frame's diffuse-direct radiance. Reads m_giHistoryTex (reprojected) +
     // writes m_giTex; swapped at end-of-frame below. Active only in TAA/SMAA
     // (att3 + the GI cache live on the non-MSAA scene FBO); when off the dispatch
@@ -1509,103 +1529,8 @@ void Renderer::endFrame(float deltaTime)
         m_screenShader.setInt("u_bloomTexture", 9);
     }
 
-    // SSAO uniforms — ALWAYS bind texture
-    m_screenShader.setBool("u_ssaoEnabled", m_ssaoEnabled);
-    if (m_ssaoBlurFbo)
-    {
-        m_ssaoBlurFbo->bindColorTexture(10);
-        m_screenShader.setInt("u_ssaoTexture", 10);
-    }
-
-    // Contact shadow uniforms — ALWAYS bind texture
-    bool contactShadowActive = m_contactShadowsEnabled && m_hasDirectionalLight;
-    m_screenShader.setBool("u_contactShadowEnabled", contactShadowActive);
-    if (m_contactShadowFbo)
-    {
-        m_contactShadowFbo->bindColorTexture(11);
-        m_screenShader.setInt("u_contactShadowTexture", 11);
-    }
-
-    // Phase 10 fog uniforms — distance / height / sun inscatter.
-    // Composed in linear HDR between contact shadows and bloom; see
-    // docs/phases/phase_10_fog_research.md §5 for the composition order rationale.
-    //
-    // Accessibility transform runs here (slice 11.9): authored state
-    // stays on Renderer; the effective state goes to the GPU. The
-    // pure function in fog.cpp lets tests pin every flag's behaviour
-    // without a GL context.
-    {
-        const FogState authoredFog{
-            m_fogMode,
-            m_fogParams,
-            m_heightFogEnabled,
-            m_heightFogParams,
-            m_sunInscatterEnabled,
-            m_sunInscatterParams,
-        };
-        const FogState effective =
-            applyFogAccessibilitySettings(authoredFog, m_postProcessAccessibility);
-
-        m_screenShader.setInt("u_fogMode", static_cast<int>(effective.fogMode));
-        m_screenShader.setVec3("u_fogColour", effective.fogParams.colour);
-        m_screenShader.setFloat("u_fogStart",   effective.fogParams.start);
-        m_screenShader.setFloat("u_fogEnd",     effective.fogParams.end);
-        m_screenShader.setFloat("u_fogDensity", effective.fogParams.density);
-
-        m_screenShader.setBool("u_heightFogEnabled", effective.heightFogEnabled);
-        m_screenShader.setVec3("u_heightFogColour",  effective.heightFogParams.colour);
-        m_screenShader.setFloat("u_heightFogY",        effective.heightFogParams.fogHeight);
-        m_screenShader.setFloat("u_heightFogDensity",  effective.heightFogParams.groundDensity);
-        m_screenShader.setFloat("u_heightFogFalloff",  effective.heightFogParams.heightFalloff);
-        m_screenShader.setFloat("u_heightFogMaxOpacity", effective.heightFogParams.maxOpacity);
-
-        m_screenShader.setBool("u_sunInscatterEnabled", effective.sunInscatterEnabled);
-        m_screenShader.setVec3("u_sunInscatterColour",  effective.sunInscatterParams.colour);
-        m_screenShader.setFloat("u_sunInscatterExponent", effective.sunInscatterParams.exponent);
-        m_screenShader.setFloat("u_sunInscatterStart",    effective.sunInscatterParams.startDistance);
-        m_screenShader.setVec3("u_sunDirection", m_directionalLight.direction);
-
-        // Depth texture — ALWAYS bind (Mesa declared-sampler safety).
-        // Unit 12 is shared with SSAO / contact-shadow passes, which
-        // have already run by this point; re-bind to guarantee it's
-        // still live for the composite pass.
-        if (m_resolveDepthFbo)
-        {
-            m_resolveDepthFbo->bindDepthTexture(12);
-        }
-        else
-        {
-            glBindTextureUnit(12, m_fallbackTexture);
-        }
-        m_screenShader.setInt("u_fogDepthTexture", 12);
-        m_screenShader.setMat4("u_fogInvViewProj",
-                               glm::inverse(m_lastViewProjection));
-        m_screenShader.setVec3("u_fogCameraWorldPos", m_cameraWorldPosition);
-
-        m_screenShader.setBool("u_underwaterEnabled", m_underwaterEnabled);
-        m_screenShader.setVec3("u_underwaterAbsorption", m_underwaterAbsorption);
-        m_screenShader.setVec3("u_underwaterColour", m_underwaterColour);
-    }
-
-    // Phase 10 volumetric (froxel) fog composite. The three compute passes
-    // already ran above (before the composite bound its textures — dispatch()
-    // uses texture unit 0 for the CSM shadow map, so it must not run between
-    // the unit-0 scene-colour bind and the screen-quad draw). Here we only
-    // bind the integrated volume + its uniforms; the composite sampling REPLACES
-    // the analytic distance/height term — C_out = T*C_scene + S (design §4.2).
-    // When disabled, u_volumetricEnabled is false and the analytic path is kept
-    // byte-for-byte.
-    //
-    // Composite sampler — ALWAYS bind (Mesa declared-sampler safety). Unit 17
-    // is free in the composite (0/9/10/11/12/13 are taken; 14-16 are the
-    // scene pass's IBL maps, already consumed by now).
-    m_screenShader.setBool("u_volumetricEnabled", volumetricActive);
-    const FroxelGridConfig& vcfg = m_volumetricFogPass.config();
-    glBindTextureUnit(17, volumetricActive ? m_volumetricFogPass.integratedTexture()
-                                           : m_fallbackTex3D);
-    m_screenShader.setInt("u_volumetricTexture", 17);
-    m_screenShader.setVec2("u_volNearFar", glm::vec2(vcfg.near, vcfg.far));
-    m_screenShader.setMat4("u_volView", m_lastView);
+    uploadSceneEffects(volumetricActive);
+    m_screenShader.setInt("u_stage", isTAA ? COMPOSITE_DISPLAY : COMPOSITE_ALL);
 
     // Color grading LUT uniforms — ALWAYS bind texture
     bool lutActive = (m_colorGradingLut && m_colorGradingLut->isEnabled());
@@ -1705,6 +1630,101 @@ void Renderer::endFrame(float deltaTime)
     m_currentRenderData = nullptr;
 
     glEnable(GL_DEPTH_TEST);
+}
+
+void Renderer::uploadSceneEffects(bool volumetricActive)
+{
+    // SSAO uniforms — ALWAYS bind texture
+    m_screenShader.setBool("u_ssaoEnabled", m_ssaoEnabled);
+    if (m_ssaoBlurFbo)
+    {
+        m_ssaoBlurFbo->bindColorTexture(10);
+        m_screenShader.setInt("u_ssaoTexture", 10);
+    }
+
+    // Contact shadow uniforms — ALWAYS bind texture
+    bool contactShadowActive = m_contactShadowsEnabled && m_hasDirectionalLight;
+    m_screenShader.setBool("u_contactShadowEnabled", contactShadowActive);
+    if (m_contactShadowFbo)
+    {
+        m_contactShadowFbo->bindColorTexture(11);
+        m_screenShader.setInt("u_contactShadowTexture", 11);
+    }
+
+    // Phase 10 fog uniforms — distance / height / sun inscatter.
+    // Composed in linear HDR between contact shadows and bloom; see
+    // docs/phases/phase_10_fog_research.md §5 for the composition order rationale.
+    //
+    // Accessibility transform runs here (slice 11.9): authored state
+    // stays on Renderer; the effective state goes to the GPU. The
+    // pure function in fog.cpp lets tests pin every flag's behaviour
+    // without a GL context.
+    {
+        const FogState authoredFog{
+            m_fogMode,
+            m_fogParams,
+            m_heightFogEnabled,
+            m_heightFogParams,
+            m_sunInscatterEnabled,
+            m_sunInscatterParams,
+        };
+        const FogState effective =
+            applyFogAccessibilitySettings(authoredFog, m_postProcessAccessibility);
+
+        m_screenShader.setInt("u_fogMode", static_cast<int>(effective.fogMode));
+        m_screenShader.setVec3("u_fogColour", effective.fogParams.colour);
+        m_screenShader.setFloat("u_fogStart",   effective.fogParams.start);
+        m_screenShader.setFloat("u_fogEnd",     effective.fogParams.end);
+        m_screenShader.setFloat("u_fogDensity", effective.fogParams.density);
+
+        m_screenShader.setBool("u_heightFogEnabled", effective.heightFogEnabled);
+        m_screenShader.setVec3("u_heightFogColour",  effective.heightFogParams.colour);
+        m_screenShader.setFloat("u_heightFogY",        effective.heightFogParams.fogHeight);
+        m_screenShader.setFloat("u_heightFogDensity",  effective.heightFogParams.groundDensity);
+        m_screenShader.setFloat("u_heightFogFalloff",  effective.heightFogParams.heightFalloff);
+        m_screenShader.setFloat("u_heightFogMaxOpacity", effective.heightFogParams.maxOpacity);
+
+        m_screenShader.setBool("u_sunInscatterEnabled", effective.sunInscatterEnabled);
+        m_screenShader.setVec3("u_sunInscatterColour",  effective.sunInscatterParams.colour);
+        m_screenShader.setFloat("u_sunInscatterExponent", effective.sunInscatterParams.exponent);
+        m_screenShader.setFloat("u_sunInscatterStart",    effective.sunInscatterParams.startDistance);
+        m_screenShader.setVec3("u_sunDirection", m_directionalLight.direction);
+
+        // Depth texture — ALWAYS bind (Mesa declared-sampler safety).
+        // Unit 12 is shared with SSAO / contact-shadow passes, which
+        // have already run by this point; re-bind to guarantee it's
+        // still live for this draw.
+        if (m_resolveDepthFbo)
+        {
+            m_resolveDepthFbo->bindDepthTexture(12);
+        }
+        else
+        {
+            glBindTextureUnit(12, m_fallbackTexture);
+        }
+        m_screenShader.setInt("u_fogDepthTexture", 12);
+        m_screenShader.setMat4("u_fogInvViewProj",
+                               glm::inverse(m_lastViewProjection));
+        m_screenShader.setVec3("u_fogCameraWorldPos", m_cameraWorldPosition);
+
+        m_screenShader.setBool("u_underwaterEnabled", m_underwaterEnabled);
+        m_screenShader.setVec3("u_underwaterAbsorption", m_underwaterAbsorption);
+        m_screenShader.setVec3("u_underwaterColour", m_underwaterColour);
+    }
+
+    // Phase 10 volumetric (froxel) fog. The integrated volume replaces the
+    // analytic distance/height term: C_out = T*C_scene + S (design §4.2).
+    //
+    // The sampler — ALWAYS bind (Mesa declared-sampler safety). Unit 17
+    // is free in the composite (0/9/10/11/12/13 are taken; 14-16 are the
+    // scene pass's IBL maps, already consumed by now).
+    m_screenShader.setBool("u_volumetricEnabled", volumetricActive);
+    const FroxelGridConfig& vcfg = m_volumetricFogPass.config();
+    glBindTextureUnit(17, volumetricActive ? m_volumetricFogPass.integratedTexture()
+                                           : m_fallbackTex3D);
+    m_screenShader.setInt("u_volumetricTexture", 17);
+    m_screenShader.setVec2("u_volNearFar", glm::vec2(vcfg.near, vcfg.far));
+    m_screenShader.setMat4("u_volView", m_lastView);
 }
 
 void Renderer::bindShadowFluxAlbedo(Shader& shader, const Material* material)
@@ -3500,8 +3520,10 @@ void Renderer::renderScene(const SceneRenderData& renderData, const Camera& came
     m_lastView = hasOverrides ? viewOverride : camera.getViewMatrix();
     m_motionViewProjection = projection * m_lastView;
 
-    // Apply TAA jitter to projection (only for main pass, not cubemap faces)
-    if (!hasOverrides && m_antiAliasMode == AntiAliasMode::TAA && m_taa)
+    // Apply TAA jitter to projection (only for the main pass). Cubemap faces are not
+    // resolved over frames, and the water shader looks its reflection and refraction
+    // pictures up without the shift.
+    if (!hasOverrides && !geometryOnly && m_antiAliasMode == AntiAliasMode::TAA && m_taa)
     {
         projection = m_taa->jitterProjection(projection, m_windowWidth, m_windowHeight);
     }

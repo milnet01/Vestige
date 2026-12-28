@@ -77,12 +77,15 @@ public:
     /// @brief Renders the terrain with lighting and shadows.
     /// @param terrain The terrain data source.
     /// @param camera Current camera.
-    /// @param aspectRatio Viewport aspect ratio.
+    /// @param aspectRatio Viewport aspect ratio (for node selection).
+    /// @param projection The scene's projection (Renderer::getSceneProjection), with the
+    ///        TAA shift.
     /// @param sceneData Scene data for lighting information.
     /// @param csm Cascaded shadow map for shadow receiving (nullptr = no shadows).
     void render(const Terrain& terrain,
                 const Camera& camera,
                 float aspectRatio,
+                const glm::mat4& projection,
                 const SceneRenderData& sceneData,
                 CascadedShadowMap* csm = nullptr,
                 const glm::vec4& clipPlane = glm::vec4(0.0f));

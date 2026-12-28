@@ -50,7 +50,10 @@ public:
     /// @brief Renders all water surface meshes.
     /// @param waterItems Water surfaces to render.
     /// @param camera The main camera.
-    /// @param aspectRatio Viewport aspect ratio.
+    /// @param aspectRatio Viewport aspect ratio, for looking up the reflection and
+    ///        refraction pictures, which are drawn without the TAA shift.
+    /// @param projection The scene's projection (Renderer::getSceneProjection), with the
+    ///        TAA shift.
     /// @param time Current elapsed time for wave animation.
     /// @param lightDir Directional light direction (world space).
     /// @param lightColor Directional light color.
@@ -62,6 +65,7 @@ public:
     void render(const std::vector<WaterRenderItem>& waterItems,
                 const Camera& camera,
                 float aspectRatio,
+                const glm::mat4& projection,
                 float time,
                 const glm::vec3& lightDir,
                 const glm::vec3& lightColor,

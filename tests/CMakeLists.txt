@@ -72,6 +72,7 @@ add_executable(vestige_tests
     test_transparency.cpp
     test_emissive_lighting.cpp
     test_taa.cpp
+    test_taa_resolve.cpp
     test_text_rendering.cpp
     test_text_renderer_perf.cpp
     test_color_grading.cpp

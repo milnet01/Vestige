@@ -63,8 +63,8 @@ TEST_F(WaterRendererGlState, RenderLeavesTheCallersDepthMask)
     {
         // llvmpipe keeps process-lifetime pipe state from the first draw: not ours.
         Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
-        water.render(items, camera, 1.0f, 0.0f, glm::vec3(0.0f, -1.0f, 0.0f),
-                     glm::vec3(1.0f), 0);
+        water.render(items, camera, 1.0f, camera.getProjectionMatrix(1.0f), 0.0f,
+                     glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(1.0f), 0);
     }
 
     GLboolean depthMask = GL_TRUE;

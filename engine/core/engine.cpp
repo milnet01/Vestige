@@ -2321,19 +2321,23 @@ bool Engine::run()
                 m_renderer->renderScene(m_renderData, *m_camera, aspectRatio);
             }
 
+            // Every draw from here to endFrame() goes into the same target, so it takes
+            // its projection from the renderer, never from the camera: only the
+            // renderer's holds the TAA shift.
+
             // Render terrain (after opaques, before foliage/water)
             if (m_terrainEnabled && m_terrain->isInitialized())
             {
                 m_profiler.getGpuTimer().beginPass("Terrain");
-                m_terrainRenderer->render(*m_terrain, *m_camera, aspectRatio, m_renderData,
+                m_terrainRenderer->render(*m_terrain, *m_camera, aspectRatio,
+                                         m_renderer->getSceneProjection(), m_renderData,
                                          m_renderer->getCascadedShadowMap());
                 m_profiler.getGpuTimer().endPass();
             }
 
             // Render foliage (after opaques, before water/particles)
             {
-                glm::mat4 viewProj = m_camera->getProjectionMatrix(aspectRatio)
-                                   * m_camera->getViewMatrix();
+                const glm::mat4& viewProj = m_renderer->getSceneViewProjection();
                 // Out-param form reuses m_scratchVisibleChunks' capacity. (AUDIT H9.)
                 m_foliageManager->getVisibleChunks(viewProj, m_scratchVisibleChunks);
                 auto& visibleChunks = m_scratchVisibleChunks;
@@ -2445,8 +2449,8 @@ bool Engine::run()
                 // Cull the pair against the camera frustum. waterSurfaceWorldBounds is
                 // deliberately conservative, so a surface is never culled while it can
                 // still rasterise — which is what keeps the shader off a stale texture.
-                const FrustumPlanes cameraPlanes = extractFrustumPlanes(
-                    m_camera->getProjectionMatrix(aspectRatio) * m_camera->getViewMatrix());
+                const FrustumPlanes cameraPlanes =
+                    extractFrustumPlanes(m_renderer->getSceneViewProjection());
                 bool anyWaterVisible = false;
                 for (const auto& item : waterItems)
                 {
@@ -2510,7 +2514,8 @@ bool Engine::run()
                         if (m_terrainEnabled && m_terrain->isInitialized())
                         {
                             m_terrainRenderer->setReducedDetail(true);
-                            m_terrainRenderer->render(*m_terrain, *m_camera, aspectRatio, m_renderData,
+                            m_terrainRenderer->render(*m_terrain, *m_camera, aspectRatio,
+                                                     m_renderer->getSceneProjection(), m_renderData,
                                                      m_renderer->getCascadedShadowMap(), refrClipPlane);
                             m_terrainRenderer->setReducedDetail(false);
                         }
@@ -2541,7 +2546,8 @@ bool Engine::run()
                         if (m_terrainEnabled && m_terrain->isInitialized())
                         {
                             m_terrainRenderer->setReducedDetail(true);
-                            m_terrainRenderer->render(*m_terrain, reflectedCamera, aspectRatio, m_renderData,
+                            m_terrainRenderer->render(*m_terrain, reflectedCamera, aspectRatio,
+                                                     m_renderer->getSceneProjection(), m_renderData,
                                                      m_renderer->getCascadedShadowMap(), reflClipPlane);
                             m_terrainRenderer->setReducedDetail(false);
                         }
@@ -2552,8 +2558,7 @@ bool Engine::run()
                         // m_scratchVisibleChunks this frame, so reusing it here is safe.
                         // msaaActive off: the reflection FBO is single-sample, so leave
                         // A2C soft leaf edges to the main pass.
-                        glm::mat4 reflViewProj = reflectedCamera.getProjectionMatrix(aspectRatio)
-                                               * reflectedCamera.getViewMatrix();
+                        const glm::mat4& reflViewProj = m_renderer->getSceneViewProjection();
                         m_foliageManager->getVisibleChunks(reflViewProj, m_scratchVisibleChunks);
                         if (!m_scratchVisibleChunks.empty())
                         {
@@ -2582,16 +2587,15 @@ bool Engine::run()
 
                 m_profiler.getGpuTimer().beginPass("Water");
                 m_waterRenderer->render(waterItems, *m_camera, aspectRatio,
-                                       elapsed, lightDir, lightColor, skyboxTex,
-                                       reflTex, refrTex, refrDepthTex, 0.1f);
+                                       m_renderer->getSceneProjection(), elapsed, lightDir,
+                                       lightColor, skyboxTex, reflTex, refrTex, refrDepthTex, 0.1f);
                 m_profiler.getGpuTimer().endPass();
             }
 
             // Render particles (after scene transparent pass, before post-processing)
             if (!m_renderData.particleEmitters.empty())
             {
-                glm::mat4 viewProj = m_camera->getProjectionMatrix(aspectRatio)
-                                   * m_camera->getViewMatrix();
+                const glm::mat4& viewProj = m_renderer->getSceneViewProjection();
                 GLuint depthTex = m_renderer->getResolvedDepthTexture();
                 int particleW = m_renderer->getRenderWidth();
                 int particleH = m_renderer->getRenderHeight();

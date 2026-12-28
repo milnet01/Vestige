@@ -11,7 +11,8 @@ layout(location = 1) in vec2 a_texCoord;
 
 uniform mat4 u_model;
 uniform mat4 u_view;
-uniform mat4 u_projection;
+uniform mat4 u_projection;        // The scene's, with the TAA shift
+uniform mat4 u_planarProjection;  // Without it, as the planar pictures were drawn
 uniform float u_time;
 
 // Wave parameters: (amplitude, wavelength, speed, direction_radians)
@@ -60,6 +61,8 @@ void main()
 
     v_worldPos = vec3(worldPos);
     v_texCoord = a_texCoord;
-    v_clipSpace = u_projection * u_view * worldPos;
-    gl_Position = v_clipSpace;
+    vec4 viewPos = u_view * worldPos;
+    // Where this point is in the reflection and refraction pictures.
+    v_clipSpace = u_planarProjection * viewPos;
+    gl_Position = u_projection * viewPos;
 }

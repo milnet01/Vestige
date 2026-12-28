@@ -12,6 +12,12 @@ uniform float u_exposure;
 uniform int u_tonemapMode;  // Vestige::TonemapMode (tonemap_mode.h)
 uniform int u_debugMode;
 
+// Which part to run (renderer.cpp's COMPOSITE_*). TAA runs the scene effects on
+// its input and the rest on its output; the other modes run all in one draw.
+uniform int u_stage;
+const int STAGE_SCENE_EFFECTS = 1;
+const int STAGE_DISPLAY = 2;
+
 // Bloom
 uniform bool u_bloomEnabled;
 uniform sampler2D u_bloomTexture;      // Unit 9
@@ -235,32 +241,30 @@ vec3 falseColorLuminance(float luminance)
         return vec3(1.0, 0.0, 1.0);       // Magenta: extreme HDR
 }
 
-void main()
+/// Everything worked out per pixel from the scene depth, in linear HDR.
+vec3 applySceneEffects(vec3 color)
 {
-    // 1. Sample HDR color
-    vec3 color = texture(u_screenTexture, v_texCoord).rgb;
-
-    // 2. Apply SSAO (before exposure, multiplicative darkening)
+    // Apply SSAO (before exposure, multiplicative darkening)
     if (u_ssaoEnabled)
     {
         float ao = texture(u_ssaoTexture, v_texCoord).r;
         color *= ao;
     }
 
-    // 2b. Apply screen-space contact shadows (directional light)
+    // Apply screen-space contact shadows (directional light)
     if (u_contactShadowEnabled)
     {
         float contactShadow = texture(u_contactShadowTexture, v_texCoord).r;
         color *= contactShadow;
     }
 
-    // 2c. Phase 10 fog: distance + height + sun inscatter.
-    //     Composed in linear HDR so bloom samples the fogged radiance
-    //     (UE / HDRP convention, docs/phases/phase_10_fog_design.md §0).
+    // Phase 10 fog: distance + height + sun inscatter.
+    // Composed in linear HDR so bloom samples the fogged radiance
+    // (UE / HDRP convention, docs/phases/phase_10_fog_design.md §0).
     //
-    //     Reverse-Z encoding: sky is at depth == 0.0 → skipped (fog
-    //     on the background goes through the clear colour, which is
-    //     expected to already carry the sky tint).
+    // Reverse-Z encoding: sky is at depth == 0.0 → skipped (fog
+    // on the background goes through the clear colour, which is
+    // expected to already carry the sky tint).
     float fogDepth = texture(u_fogDepthTexture, v_texCoord).r;
     bool fogActive =
            (u_fogMode != 0 || u_heightFogEnabled || u_sunInscatterEnabled)
@@ -312,14 +316,32 @@ void main()
         color = mix(u_heightFogColour, fogged, heightT);
     }
 
-    // 2b. Underwater: the water is nearest the eye, so it tints last. Sky
-    //     (depth == 0) is infinitely far, so it resolves to the murk colour.
+    // Underwater: the water is nearest the eye, so it tints last. Sky
+    // (depth == 0) is infinitely far, so it resolves to the murk colour.
     if (u_underwaterEnabled)
     {
         float thickness = (fogDepth > 0.0)
             ? length(fogWorldPosFromDepth(v_texCoord, fogDepth) - u_fogCameraWorldPos)
             : 1.0e4;
         color = waterColumnTint(color, thickness, u_underwaterAbsorption, u_underwaterColour);
+    }
+    return color;
+}
+
+void main()
+{
+    // 1. Sample HDR color
+    vec3 color = texture(u_screenTexture, v_texCoord).rgb;
+
+    // 2. The effects read from this frame's depth
+    if (u_stage != STAGE_DISPLAY)
+    {
+        color = applySceneEffects(color);
+    }
+    if (u_stage == STAGE_SCENE_EFFECTS)
+    {
+        fragColor = vec4(color, 1.0);
+        return;
     }
 
     // 3. Add bloom (before exposure)

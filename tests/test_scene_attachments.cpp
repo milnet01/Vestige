@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 /// @file test_scene_attachments.cpp
-/// @brief 3D_E-1636, 3D_E-1637: what reaches the motion, normal and
-///        light-bounce attachments of the scene target, and the motion the
-///        temporal anti-aliasing reads from them.
+/// @brief 3D_E-1636, 3D_E-1637, 3D_E-1801: what reaches the motion, normal and
+///        light-bounce attachments of the scene target, the motion the
+///        temporal anti-aliasing reads from them, and the sub-pixel shift every
+///        draw into the target shares.
 ///
 /// Only opaque scene objects write those three attachments. Terrain, water,
 /// foliage and particles draw into the same target with shaders that have one
@@ -35,6 +36,9 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -255,7 +259,8 @@ TEST_F(SceneAttachmentsTest, LaterDrawsLeaveMotionNormalAndBounceAlone)
     ASSERT_TRUE(terrainRenderer.init(assetDir()));
     const Camera above(glm::vec3(32.0f, 40.0f, 32.0f), -90.0f, -60.0f);
     const Image colourBefore = readTexture(m_attachments[0]);
-    terrainRenderer.render(terrain, above, 1.0f, m_data, m_renderer->getCascadedShadowMap());
+    terrainRenderer.render(terrain, above, 1.0f, above.getProjectionMatrix(1.0f), m_data,
+                           m_renderer->getCascadedShadowMap());
     ASSERT_GT(differingPixels(colourBefore, readTexture(m_attachments[0])), 0)
         << "the terrain drew nothing, so nothing was tested";
     expectGeometryAttachments(opaque, "terrain");
@@ -264,7 +269,8 @@ TEST_F(SceneAttachmentsTest, LaterDrawsLeaveMotionNormalAndBounceAlone)
     ASSERT_TRUE(water.init(assetDir()));
     WaterSurfaceComponent surface;
     const std::vector<WaterRenderItem> items = {{&surface, glm::mat4(1.0f)}};
-    water.render(items, Camera(glm::vec3(0.0f, 3.0f, 4.0f), -90.0f, -40.0f), 1.0f, 0.0f,
+    const Camera overWater(glm::vec3(0.0f, 3.0f, 4.0f), -90.0f, -40.0f);
+    water.render(items, overWater, 1.0f, overWater.getProjectionMatrix(1.0f), 0.0f,
                  glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(1.0f), 0);
     expectGeometryAttachments(opaque, "water");
 
@@ -425,4 +431,190 @@ TEST_F(SceneAttachmentsTest, ThePicturesOwnDepthIsClearedEveryFrame)
     glReadPixels(0, 0, kRes, kRes, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
     EXPECT_EQ(*std::max_element(depth.begin(), depth.end()), 0.0f);
     EXPECT_EQ(*std::min_element(depth.begin(), depth.end()), 0.0f);
+}
+
+// 3D_E-1801: terrain was drawn without the anti-aliasing's shift. It was never
+// smoothed, and near-coplanar ground beside it flickered. The depth of flat ground
+// says where each pixel looked: with the matrix it was drawn with, every pixel is at
+// height 0.
+TEST_F(SceneAttachmentsTest, TerrainIsDrawnWithTheSceneProjectionsShift)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    m_data.renderItems.clear();
+    TerrainConfig config;
+    config.width = 65;
+    config.depth = 65;
+    config.maxLodLevels = 3;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(config));
+    TerrainRenderer terrainRenderer;
+    ASSERT_TRUE(terrainRenderer.init(assetDir()));
+    m_camera = Camera(glm::vec3(32.0f, 2.0f, 60.0f), -90.0f, -5.0f);
+    const glm::mat4 unshifted = m_camera.getProjectionMatrix(1.0f) * m_camera.getViewMatrix();
+
+    std::vector<float> depth(static_cast<size_t>(kRes) * kRes);
+    int covered = 0;
+    // The largest height any ground pixel gets under a view-projection.
+    const auto worstHeight = [&](const glm::mat4& viewProjection)
+    {
+        const glm::dmat4 toWorld = glm::inverse(glm::dmat4(viewProjection));
+        double worst = 0.0;
+        covered = 0;
+        for (int i = 0; i < kRes * kRes; ++i)
+        {
+            const double z = depth[static_cast<size_t>(i)];
+            if (z <= 0.0)
+            {
+                continue;  // sky
+            }
+            ++covered;
+            const glm::dvec4 world = toWorld * glm::dvec4((i % kRes + 0.5) / kRes * 2.0 - 1.0,
+                                                          (i / kRes + 0.5) / kRes * 2.0 - 1.0, z, 1.0);
+            worst = std::max(worst, std::abs(world.y / world.w));
+        }
+        return worst;
+    };
+    constexpr double kTolerance = 0.01;
+    for (int frame = 0; frame < 4; ++frame)
+    {
+        SCOPED_TRACE(frame);
+        drawOpaqueScene();
+        terrainRenderer.render(terrain, m_camera, 1.0f, m_renderer->getSceneProjection(), m_data,
+                               m_renderer->getCascadedShadowMap());
+        glReadPixels(0, 0, kRes, kRes, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+        EXPECT_LT(worstHeight(m_renderer->getSceneViewProjection()), kTolerance);
+        EXPECT_GT(covered, kRes * kRes / 4);
+        EXPECT_GT(worstHeight(unshifted), kTolerance) << "no shift, so nothing was tested";
+        endFrame();
+    }
+    terrainRenderer.shutdown();
+    terrain.shutdown();
+}
+
+// 3D_E-1801: the water surface takes the shift too. It finds its place in the
+// reflection and refraction pictures without it, as they are drawn without it.
+TEST_F(SceneAttachmentsTest, WaterTakesTheShiftAndItsPlanarPicturesDoNot)
+{
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    const glm::mat4 camera = m_camera.getProjectionMatrix(1.0f);
+    drawOpaqueScene();
+    const glm::mat4 shifted = m_renderer->getSceneProjection();
+    ASSERT_NE(shifted, camera) << "no shift, so nothing was tested";
+
+    // As the engine draws them: a geometry-only pass between save and restore.
+    m_renderer->saveViewState();
+    m_renderer->renderScene(m_data, m_camera, 1.0f, glm::vec4(0.0f), /*geometryOnly=*/true);
+    EXPECT_EQ(m_renderer->getSceneProjection(), camera);
+    m_renderer->restoreViewState();
+    m_renderer->rebindSceneFbo();
+    EXPECT_EQ(m_renderer->getSceneProjection(), shifted);
+
+    WaterRenderer water;
+    ASSERT_TRUE(water.init(assetDir()));
+    WaterSurfaceComponent surface;
+    const std::vector<WaterRenderItem> items = {{&surface, glm::mat4(1.0f)}};
+    water.render(items, m_camera, 1.0f, m_renderer->getSceneProjection(), 0.0f,
+                 glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(1.0f), 0);
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    const auto uniform = [&](const char* name)
+    {
+        glm::mat4 value(0.0f);
+        const GLint location = glGetUniformLocation(static_cast<GLuint>(program), name);
+        EXPECT_GE(location, 0) << name;
+        glGetUniformfv(static_cast<GLuint>(program), location, &value[0][0]);
+        return value;
+    };
+    EXPECT_EQ(uniform("u_projection"), shifted);
+    EXPECT_EQ(uniform("u_planarProjection"), camera);
+    water.shutdown();
+    endFrame();
+
+    // Without temporal anti-aliasing nothing is shifted.
+    m_renderer->setAntiAliasMode(AntiAliasMode::NONE);
+    m_renderer->beginFrame();
+    m_renderer->renderScene(m_data, m_camera, 1.0f);
+    EXPECT_EQ(m_renderer->getSceneProjection(), camera);
+    endFrame();
+}
+
+// 3D_E-1801: fog is worked out per pixel from this frame's shifted depth. Put on
+// after the temporal resolve, it switched on and off along edges every frame.
+TEST_F(SceneAttachmentsTest, AStillCameraGivesAStillPictureThroughFog)
+{
+    // A cube hidden by bright fog, in front of a dark sky that takes no fog.
+    m_data.renderItems[0].worldMatrix =
+        glm::rotate(glm::mat4(1.0f), 0.4f, glm::normalize(glm::vec3(0.3f, 0.5f, 1.0f)));
+    m_renderer->setClearColor(glm::vec3(0.1f));
+    m_renderer->setAutoExposure(false);
+    m_renderer->setBloomEnabled(false);
+    PostProcessAccessibilitySettings effects;
+    effects.volumetricFogEnabled = false;  // it would replace the fog set here
+    m_renderer->setPostProcessAccessibility(effects);
+    FogParams fog;
+    fog.colour = glm::vec3(0.6f);
+    fog.density = 5.0f;  // hides the cube's own shading
+    m_renderer->setFogMode(FogMode::Exponential);
+    m_renderer->setFogParams(fog);
+
+    constexpr int kSettleFrames = 48;
+    constexpr int kShiftCycle = 16;  // Taa's jitter sequence length
+    Image darkest;
+    Image brightest;
+    for (int frame = 0; frame < kSettleFrames + kShiftCycle; ++frame)
+    {
+        drawOpaqueScene();
+        endFrame();
+        if (frame < kSettleFrames)
+        {
+            continue;
+        }
+        const Image shown = readTexture(m_renderer->getOutputTextureId());
+        if (darkest.empty())
+        {
+            darkest = brightest = shown;
+        }
+        for (size_t i = 0; i < shown.size(); ++i)
+        {
+            darkest[i] = glm::min(darkest[i], shown[i]);
+            brightest[i] = glm::max(brightest[i], shown[i]);
+        }
+    }
+    float widest = 0.0f;
+    float brightestPixel = 0.0f;
+    // Not the outermost pixels: the resolve compares a pixel with its neighbours,
+    // and those have none on one side.
+    for (int y = 1; y < kRes - 1; ++y)
+    {
+        for (int x = 1; x < kRes - 1; ++x)
+        {
+            const float most = pixelAt(brightest, x, y).g;
+            widest = std::max(widest, most - pixelAt(darkest, x, y).g);
+            brightestPixel = std::max(brightestPixel, most);
+        }
+    }
+    EXPECT_GT(brightestPixel, 0.5f) << "no fogged cube in view, so nothing was tested";
+    EXPECT_LT(widest, 0.1f) << "a pixel changed by this share of full brightness";
+}
+
+// 3D_E-1801: Engine::run draws terrain, foliage, trees, grass, water and particles
+// into the scene target after renderScene(). It opens a window, so this reads its
+// source: a projection taken from the camera there would lack the shift.
+TEST(EngineSceneDraws, TakeTheirProjectionFromTheRenderer)
+{
+    const auto path = std::filesystem::path(VESTIGE_ROOT_CMAKELISTS).parent_path()
+                      / "engine/core/engine.cpp";
+    std::ifstream in(path);
+    ASSERT_TRUE(in.is_open()) << path;
+    const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const size_t begin = source.find("m_renderer->renderScene(m_renderData, *m_camera, aspectRatio);");
+    const size_t end = source.find("m_renderer->endFrame(");
+    ASSERT_NE(begin, std::string::npos);
+    ASSERT_NE(end, std::string::npos);
+    ASSERT_LT(begin, end);
+    const std::string draws = source.substr(begin, end - begin);
+    ASSERT_NE(draws.find("m_particleRenderer->render("), std::string::npos)
+        << "the draws moved, so nothing was tested";
+    EXPECT_EQ(draws.find("ProjectionMatrix("), std::string::npos)
+        << "a draw between renderScene() and endFrame() uses the camera's projection";
 }

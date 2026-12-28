@@ -453,6 +453,16 @@ public:
     /// Call after rendering to an external FBO (e.g., water reflection/refraction).
     void rebindSceneFbo();
 
+    /// @brief The projection the last renderScene() drew with. Every later draw into
+    ///        the same target (terrain, foliage, grass, water, particles) must use
+    ///        it: with TAA it holds this frame's sub-pixel shift, and a draw without
+    ///        the shift gets no smoothing and flickers against the ones that have it.
+    ///        The water, probe and cube captures are drawn without the shift.
+    const glm::mat4& getSceneProjection() const { return m_lastProjection; }
+
+    /// @brief getSceneProjection() times the view of the last renderScene().
+    const glm::mat4& getSceneViewProjection() const { return m_lastViewProjection; }
+
     /// @brief Saves view/projection state that geometryOnly renderScene calls overwrite.
     void saveViewState();
 
@@ -676,6 +686,9 @@ public:
 
 private:
     void uploadLightUniforms(const Camera& camera);
+    /// @brief Binds what screen_quad.frag.glsl's scene-effects stage reads:
+    ///        SSAO, contact shadows, fog and the underwater tint.
+    void uploadSceneEffects(bool volumetricActive);
     void uploadMaterialUniforms(const Material& material);
     /// @brief Binds a batch's albedo (texture unit 0 + factor) into a shadow
     ///        shader for the RSM flux term (Phase 13 G1). Shared by the

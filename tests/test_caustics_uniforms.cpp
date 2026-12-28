@@ -315,8 +315,9 @@ TEST_F(CausticsUniformsTest, SceneAndTerrainShadersGetTheSameValues)
         renderer.setCaustics(caustics);
         terrainRenderer.setCaustics(renderer.getCaustics(), renderer.getCausticsTexture());
         renderer.renderScene(data, Camera(glm::vec3(0.0f, 3.0f, 3.0f), -90.0f, -45.0f), 1.0f);
-        terrainRenderer.render(terrain, Camera(glm::vec3(32.0f, 40.0f, 32.0f), -90.0f, -60.0f),
-                               1.0f, data, /*csm=*/nullptr);
+        const Camera above(glm::vec3(32.0f, 40.0f, 32.0f), -90.0f, -60.0f);
+        terrainRenderer.render(terrain, above, 1.0f, above.getProjectionMatrix(1.0f), data,
+                               /*csm=*/nullptr);
     };
 
     frame(onParams());

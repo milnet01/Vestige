@@ -59,7 +59,7 @@ TEST_F(TerrainRenderNoShadowsTest, SunWithoutShadowMapDrawsCleanly)
     scene.directionalLight.direction = glm::normalize(glm::vec3(0.3f, -1.0f, 0.2f));
 
     while (glGetError() != GL_NO_ERROR) {}  // drop errors from before the draw
-    renderer.render(terrain, camera, 1.0f, scene, /*csm=*/nullptr);
+    renderer.render(terrain, camera, 1.0f, camera.getProjectionMatrix(1.0f), scene, /*csm=*/nullptr);
     EXPECT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR))
         << "terrain drew with its shadow sampler unbound";
 

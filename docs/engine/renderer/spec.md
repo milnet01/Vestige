@@ -353,7 +353,8 @@ void updatePrevWorldCache(Cache& cache,   // PrevWorldCache
 // frame_diagnostics.h — satellite renderers.
 class TerrainRenderer    { bool init(const std::string& assetPath);
                            void render(const Terrain&, const Camera&, float aspect,
-                                       const SceneRenderData&, CascadedShadowMap* = nullptr,
+                                       const glm::mat4& projection, const SceneRenderData&,
+                                       CascadedShadowMap* = nullptr,
                                        const glm::vec4& clipPlane = glm::vec4(0.0f)); };
 class FoliageRenderer    { void render(const std::vector<const FoliageChunk*>&,
                                        const Camera&, const glm::mat4& viewProj,
@@ -363,7 +364,8 @@ class TreeRenderer       { void render(const std::vector<const FoliageChunk*>&,
                                        const Camera&, const glm::mat4& viewProj, float time); };
 class WaterRenderer      { bool init(const std::string&); void shutdown();
                            void render(const std::vector<WaterRenderItem>&,
-                                       const Camera&, float aspect, float time); };
+                                       const Camera&, float aspect,
+                                       const glm::mat4& projection, float time, ...); };
 class WaterFbo           { bool init(int rW, int rH, int rfW, int rfH);
                            void bindReflection(); void bindRefraction(); };
 class ParticleRenderer   { /* CPU instanced billboards */ };
@@ -383,6 +385,7 @@ class FrameDiagnostics   { static std::string capture(const Renderer&, const Cam
 
 - `Renderer::initFramebuffers(...)` must be called **after** `loadShaders(...)` and before the first `beginFrame` — the bloom mip chain, SSAO FBOs, TAA scene FBO, and SMAA tables are built here, and `beginFrame` does not re-create them on demand.
 - `renderScene(...)` with `geometryOnly = true` skips the shadow passes and FBO rebind; the caller (water reflection / refraction) **must** have a compatible FBO bound and **must** restore the scene FBO via `rebindSceneFbo()` before `endFrame`. Water uses `saveViewState()` / `restoreViewState()` to bracket the geometry-only call so TAA reprojection sees the correct view-projection on the *real* frame.
+- A draw into the scene target after `renderScene` (terrain, foliage, trees, grass, water, particles) **must** use `getSceneProjection()` or `getSceneViewProjection()`, never the camera's projection: with TAA they hold the frame's sub-pixel shift. Cube, probe and water captures are drawn without the shift.
 - `Renderer::endFrame(deltaTime)` consumes `m_currentRenderData` (set by the last `renderScene` call) for the per-object motion-vector overlay, then **nulls the pointer** — calling `endFrame` twice without a fresh `renderScene` between draws an empty motion buffer, which is the correct degenerate behaviour but worth knowing.
 - `setDirectionalLight`, `clearPointLights` / `addPointLight` and `clearSpotLights` / `addSpotLight` have no caller in `engine/`: the next `renderScene` replaces whatever they set (step 2 of § 5). They are kept on the public surface, unused; a call before `renderScene` has no effect on that frame. An add call returns `false` past the cap (`MAX_POINT_LIGHTS = 8`, `MAX_SPOT_LIGHTS = 4`, `engine/renderer/light.h`) and logs a warning on every refused call.
 - `loadSkyboxHDRI(...)` triggers an IBL regeneration synchronously — the call blocks for ~10–50 ms (5 prefilter mips × 6 faces + irradiance convolution); it is **not** safe to call from the editor's hot-reload tick without a one-frame "regenerating IBL…" UI overlay.
@@ -408,7 +411,7 @@ class FrameDiagnostics   { static std::string capture(const Renderer&, const Cam
    6. **Skybox** (if `m_skyboxEnabled`): `Skybox::draw` with `GL_GEQUAL` (reverse-Z infinite far), after the opaque geometry so covered sky pixels fail the depth test.
    7. **Transparent items**: depth-sorted back-to-front, `GL_BLEND` enabled (RAII'd via `ScopedBlendState`), depth-write off.
    8. **ID buffer** (only on demand, via `renderIdBuffer`): an RGBA8 colour FBO, the entity id packed into the colour, one shader per draw, `glReadPixels` from `pickEntityAt`.
-5. **`endFrame(dt)`.** Resolve MSAA → run depth reduction (compute SDSM bounds for next frame) → SSAO + blur (if enabled) → anti-aliasing resolve, whose output is the HDR input for everything after it: if SMAA, edge → blend-weight → neighborhood passes; if TAA, a full-screen motion-vector combine pass (scene-pass object motion where written, camera reprojection elsewhere) then the resolve into history with neighborhood AABB clamp → screen-space god rays (if enabled) → bloom mip chain (Karis 13-tap downsample, tent upsample, mip 0…BLOOM_MIP_COUNT=6) → auto-exposure luminance pass + double-buffered PBO async readback → contact shadows (currently disabled) → composite pass (tonemap + bloom add + fog + sun-inscatter + color-grade LUT + color-vision matrix + dither) into `m_outputFbo` → swap TAA history. Update `m_prevWorldMatrices` via `updatePrevWorldCache` (emptied outside TAA). Null `m_currentRenderData`. Restore default GL state.
+5. **`endFrame(dt)`.** Resolve MSAA → run depth reduction (compute SDSM bounds for next frame) → SSAO + blur (if enabled) → contact shadows (currently disabled) → volumetric fog compute (if active) → anti-aliasing resolve, whose output is the HDR input for everything after it: if SMAA, edge → blend-weight → neighborhood passes; if TAA, a scene-effects pass (SSAO, contact shadows, fog, underwater tint: they read this frame's jittered depth, so the resolve has to average them), then a full-screen motion-vector combine pass (scene-pass object motion where written, camera reprojection elsewhere) then the resolve into history with neighborhood AABB clamp → screen-space god rays (if enabled) → bloom mip chain (Karis 13-tap downsample, tent upsample, mip 0…BLOOM_MIP_COUNT=6) → auto-exposure luminance pass + double-buffered PBO async readback → composite pass (outside TAA, the same scene effects; then bloom add + tonemap + color-grade LUT + color-vision matrix + dither) into `m_outputFbo` → swap TAA history. Update `m_prevWorldMatrices` via `updatePrevWorldCache` (emptied outside TAA). Null `m_currentRenderData`. Restore default GL state.
 6. **Caller composites.** `Engine::run` chooses: `Renderer::blitToScreen(...)` (play mode) or `getOutputTextureId()` (editor draws into an ImGui viewport).
 
 **Cold start (`Renderer::Renderer(EventBus&)` + `Renderer::loadShaders` + `Renderer::initFramebuffers` in `engine/renderer/renderer.cpp`):**
@@ -450,7 +453,7 @@ This is a GPU-active subsystem (SPEC_TEMPLATE.md §6 pattern C). Multiple worklo
 | Bloom (downsample + upsample mip chain) | GPU (fragment shader) | Per-pixel data-parallel. The CPU mirror in `bloom_downsample_karis.h` exists **only** for the parity test (`tests/test_bloom_downsample_karis.cpp`), not as a runtime path. |
 | SSAO (32-sample kernel + blur) | GPU (fragment shader) | Per-pixel. |
 | Auto-exposure luminance reduction | GPU (mipmap chain) + CPU readback | GPU writes the mipmapped luminance texture; CPU reads via double-buffered PBO async (one frame latency, no GPU stall). |
-| Tone-mapping (Reinhard / ACES Filmic) + color grading + color-vision matrix + fog composite | GPU (fragment shader, single composite pass) | Per-pixel. |
+| Tone-mapping (Reinhard / ACES Filmic) + color grading + color-vision matrix + fog composite | GPU (fragment shader; one composite pass, but fog runs before the resolve under TAA) | Per-pixel. |
 | Depth reduction (SDSM bounds) | GPU (compute) + CPU readback | `glDispatchCompute` writes a double-buffered SSBO; CPU reads with one frame of latency to drive next-frame cascade splits. Same async pattern as auto-exposure. |
 | GPU particle pipeline (Emit / Simulate / Compact / Sort / IndirectDraw) | GPU (compute + indirect draw) | Per-particle data-parallel; bitonic sort scales well on the GPU. |
 | CPU particle billboards | CPU build, GPU draw (instanced) | < 500-particle threshold per `engine/systems/particle_system.cpp`; GPU pipeline kicks in beyond. |

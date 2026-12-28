@@ -69,7 +69,7 @@ private:
     std::unique_ptr<Framebuffer> m_motionVectorFbo;
 
     int m_frameIndex = 0;
-    float m_feedbackFactor = 0.9f;
+    float m_feedbackFactor = 0.95f;
 
     static constexpr int JITTER_SEQUENCE_LENGTH = 16;
 };

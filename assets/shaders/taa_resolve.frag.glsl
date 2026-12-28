@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// @file taa_resolve.frag.glsl
-/// @brief Temporal anti-aliasing resolve — blends current frame with clamped history using YCoCg variance clipping.
+/// @brief Temporal anti-aliasing resolve — blends the current frame with history held
+///        inside the range of colours around the pixel.
 #version 450 core
 
 in vec2 v_texCoord;
@@ -10,7 +11,7 @@ in vec2 v_texCoord;
 uniform sampler2D u_currentTexture;       // Current frame HDR
 uniform sampler2D u_historyTexture;       // Previous frame TAA output
 uniform sampler2D u_motionVectorTexture;  // Per-pixel motion in UV space
-uniform float u_feedbackFactor;           // History blend weight (e.g. 0.9)
+uniform float u_feedbackFactor;           // History blend weight (e.g. 0.95)
 uniform vec2 u_texelSize;                 // 1.0 / resolution
 
 // Slice R2: normal-based disocclusion (V_mask = α(1 − n_cur·n_prev)).
@@ -20,7 +21,7 @@ uniform float u_disocclusionAlpha;        // α — disocclusion strength (Formu
 
 out vec4 fragColor;
 
-// --- Color space conversions (YCoCg gives tighter variance bounds than RGB) ---
+// --- Color space conversions (YCoCg gives a tighter colour range than RGB) ---
 
 vec3 rgbToYCoCg(vec3 rgb)
 {
@@ -74,40 +75,35 @@ vec3 sampleCatmullRom(sampler2D tex, vec2 uv, vec2 texSize)
     return max(result, vec3(0.0));
 }
 
+/// This frame's colour, an overflow to Inf held to the half-float maximum: the
+/// luminance weights below would turn it into NaN.
+vec3 sampleCurrent(vec2 uv)
+{
+    return min(texture(u_currentTexture, uv).rgb, vec3(65504.0));
+}
+
 void main()
 {
     // Sample current frame
-    vec3 currentColor = texture(u_currentTexture, v_texCoord).rgb;
+    vec3 currentColor = sampleCurrent(v_texCoord);
 
-    // --- 3x3 neighborhood sampling in YCoCg for variance clipping ---
-    vec3 samples[9];
-    int idx = 0;
+    // --- Range of the 3x3 neighborhood in YCoCg ---
+    // The full range, not mean +- standard deviation: a leaf or a blade thinner
+    // than a pixel is in one of the nine samples but outside the deviation, and
+    // clipping its history away makes it blink as the sub-pixel shift moves.
+    vec3 currentYCoCg = rgbToYCoCg(currentColor);
+    vec3 clipMin = currentYCoCg;
+    vec3 clipMax = currentYCoCg;
     for (int y = -1; y <= 1; y++)
     {
         for (int x = -1; x <= 1; x++)
         {
             vec2 offset = vec2(float(x), float(y)) * u_texelSize;
-            samples[idx] = rgbToYCoCg(texture(u_currentTexture, v_texCoord + offset).rgb);
-            idx++;
+            vec3 neighbour = rgbToYCoCg(sampleCurrent(v_texCoord + offset));
+            clipMin = min(clipMin, neighbour);
+            clipMax = max(clipMax, neighbour);
         }
     }
-
-    // Compute mean and variance of the 3x3 neighborhood
-    vec3 mean = vec3(0.0);
-    vec3 sqMean = vec3(0.0);
-    for (int i = 0; i < 9; i++)
-    {
-        mean += samples[i];
-        sqMean += samples[i] * samples[i];
-    }
-    mean /= 9.0;
-    sqMean /= 9.0;
-    vec3 stddev = sqrt(max(sqMean - mean * mean, vec3(0.0)));
-
-    // Variance clipping bounds (gamma=1.0 is tight, 1.25 is loose)
-    float gamma = 1.0;
-    vec3 clipMin = mean - gamma * stddev;
-    vec3 clipMax = mean + gamma * stddev;
 
     // --- Reproject and sample history ---
     vec2 motion = texture(u_motionVectorTexture, v_texCoord).rg;
@@ -118,11 +114,13 @@ void main()
     vec3 historyColor = sampleCatmullRom(u_historyTexture, historyUV, texSize);
 
     // Clip history to neighborhood bounds in YCoCg
-    vec3 historyYCoCg = rgbToYCoCg(historyColor);
-    vec3 clippedHistory = clamp(historyYCoCg, clipMin, clipMax);
-    historyColor = yCoCgToRgb(clippedHistory);
+    vec3 historyYCoCg = clamp(rgbToYCoCg(historyColor), clipMin, clipMax);
+    historyColor = yCoCgToRgb(historyYCoCg);
 
     // --- Feedback weight with confidence adjustments ---
+    // Neither motion nor a clipped history lowers it. The motion vectors say where
+    // the history came from and the clip above bounds it where they cannot, while a
+    // low weight shows the raw, shifted frame: the picture shimmers as it moves.
     float feedback = u_feedbackFactor;
 
     // Reduce feedback when reprojected UV is outside the screen
@@ -130,16 +128,6 @@ void main()
     {
         feedback = 0.0;
     }
-
-    // Reduce feedback on fast motion (less reliable history).
-    // TODO: revisit via Formula Workbench (motion falloff 0.5 per pixel and
-    // clip-distance falloff 4.0 below, both hand-picked).
-    float motionLength = length(motion * texSize);  // in pixels
-    feedback *= 1.0 / (1.0 + motionLength * 0.5);
-
-    // Reduce feedback when clipping moved the history color significantly
-    float clipDist = length(historyYCoCg - clippedHistory);
-    feedback *= 1.0 / (1.0 + clipDist * 4.0);
 
     // Slice R2: normal-divergence disocclusion. V_mask = α(1 − n_cur·n_prev) rejects
     // history where the surface normal changed (a swinging limb revealing background, or
@@ -157,13 +145,38 @@ void main()
     // return 0.0 and does not on common drivers.
     if (dot(nCur, nCur) > 0.01 && dot(nPrev, nPrev) > 0.01)
     {
-        float ndot = clamp(dot(normalize(nCur), normalize(nPrev)), 0.0, 1.0);
+        nPrev = normalize(nPrev);
+        float ndot = dot(normalize(nCur), nPrev);
+        // On a silhouette the sub-pixel shift alone swaps which surface the pixel
+        // sees, so history is kept if its surface is still next to the pixel. One
+        // that moves differently (by half a pixel) has left it, and would trail.
+        if (ndot < 0.99)
+        {
+            for (int y = -1; y <= 1; y++)
+            {
+                for (int x = -1; x <= 1; x++)
+                {
+                    vec2 offset = vec2(float(x), float(y)) * u_texelSize;
+                    vec3 n = texture(u_currentNormal, v_texCoord + offset).xyz;
+                    vec2 apart = texture(u_motionVectorTexture, v_texCoord + offset).rg - motion;
+                    if (dot(n, n) > 0.01 && length(apart * texSize) < 0.5)
+                    {
+                        ndot = max(ndot, dot(normalize(n), nPrev));
+                    }
+                }
+            }
+        }
+        ndot = clamp(ndot, 0.0, 1.0);
         vMask = clamp(u_disocclusionAlpha * (1.0 - ndot), 0.0, 1.0);
     }
     feedback *= (1.0 - vMask);
 
-    // Blend
-    vec3 result = mix(currentColor, historyColor, feedback);
+    // Blend, each side weighted by 1 / (1 + luminance): the picture is tone-mapped
+    // later, and without this one bright sample outweighs all the dark ones.
+    float currentWeight = (1.0 - feedback) / (1.0 + max(currentYCoCg.x, 0.0));
+    float historyWeight = feedback / (1.0 + max(historyYCoCg.x, 0.0));
+    vec3 result = (currentColor * currentWeight + historyColor * historyWeight)
+                  / (currentWeight + historyWeight);
 
     // NaN and Inf safety on the final result: one accumulated into history
     // would poison neighbouring samples forever under the reprojection loop.

@@ -83,6 +83,7 @@ void WaterRenderer::shutdown()
 void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
                            const Camera& camera,
                            float aspectRatio,
+                           const glm::mat4& projection,
                            float time,
                            const glm::vec3& lightDir,
                            const glm::vec3& lightColor,
@@ -108,10 +109,10 @@ void WaterRenderer::render(const std::vector<WaterRenderItem>& waterItems,
 
     // Camera and matrices
     glm::mat4 view = camera.getViewMatrix();
-    glm::mat4 projection = camera.getProjectionMatrix(aspectRatio);
 
     m_waterShader.setMat4("u_view", view);
     m_waterShader.setMat4("u_projection", projection);
+    m_waterShader.setMat4("u_planarProjection", camera.getProjectionMatrix(aspectRatio));
     m_waterShader.setVec3("u_cameraPos", camera.getPosition());
     m_waterShader.setFloat("u_time", time);
     m_waterShader.setFloat("u_cameraNear", cameraNear);

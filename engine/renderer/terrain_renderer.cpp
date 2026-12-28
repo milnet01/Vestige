@@ -84,6 +84,7 @@ void TerrainRenderer::shutdown()
 void TerrainRenderer::render(const Terrain& terrain,
                              const Camera& camera,
                              float aspectRatio,
+                             const glm::mat4& projection,
                              const SceneRenderData& sceneData,
                              CascadedShadowMap* csm,
                              const glm::vec4& clipPlane)
@@ -110,8 +111,7 @@ void TerrainRenderer::render(const Terrain& terrain,
 
     // Camera uniforms
     glm::mat4 view = camera.getViewMatrix();
-    glm::mat4 proj = camera.getProjectionMatrix(aspectRatio);
-    glm::mat4 viewProj = proj * view;
+    glm::mat4 viewProj = projection * view;
 
     m_terrainShader.setMat4("u_viewProjection", viewProj);
     m_terrainShader.setMat4("u_view", view);
