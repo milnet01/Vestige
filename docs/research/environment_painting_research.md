@@ -15,6 +15,7 @@
 6. [Brush Tool UX Patterns](#6-brush-tool-ux-patterns)
 7. [Performance Budgets](#7-performance-budgets)
 8. [Recommended Approach for Vestige](#8-recommended-approach-for-vestige)
+9. [All Sources](#all-sources)
 
 ---
 

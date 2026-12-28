@@ -21,6 +21,7 @@
 11. [Performance Budget](#11-performance-budget)
 12. [Testing Strategy](#12-testing-strategy)
 13. [Risk Assessment](#13-risk-assessment)
+14. [Appendix: Research Documents](#appendix-research-documents)
 
 ---
 

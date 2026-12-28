@@ -429,7 +429,7 @@ with that IR; otherwise, or when the IR does not load → parametric `preset`.
 `AudioOcclusionSystem`: `UpdatePhase::PostCamera`, registered **before**
 `AudioSystem`. **Ownership deliberately differs from AX1**:
 `AudioOcclusionSystem::getOwnedComponentTypes()` returns `AudioSourceComponent`
-(`engine/systems/audio_occlusion_system.cpp:498`);
+(`engine/systems/audio_occlusion_system.cpp`);
 `ReverbSystem::getOwnedComponentTypes()`
 returns `{ ReverbZoneComponent }` instead, so it inherits the default
 `isForceActive() == false` and activates when a scene has reverb zones (a scene

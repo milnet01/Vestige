@@ -17,6 +17,7 @@
 7. [Displaying Real-Time Data Without Impacting Performance](#7-displaying-real-time-data-without-impacting-performance)
 8. [ImGui-Based Profiler Widgets](#8-imgui-based-profiler-widgets)
 9. [Recommendations for Vestige](#9-recommendations-for-vestige)
+10. [All Sources (Consolidated)](#all-sources-consolidated)
 
 ---
 

@@ -570,4 +570,3 @@ reviewers per pass, findings verified against source, every actionable severity 
   plumbing-precision items, all fixed above. Per the cap protocol the state was surfaced to the
   user, who chose to apply the loop-5 fixes and proceed to implementation (the invariants + build
   are the final verification). No loop 6 was run.
-```

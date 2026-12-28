@@ -19,6 +19,9 @@
 8. [Implementation Steps](#8-implementation-steps)
 9. [Performance Considerations](#9-performance-considerations)
 10. [Testing Strategy](#10-testing-strategy)
+11. [Appendix A: Preset Design Rationale](#appendix-a-preset-design-rationale)
+12. [Appendix B: Cross-Engine Parameter Mapping Reference](#appendix-b-cross-engine-parameter-mapping-reference)
+13. [Appendix C: Sources](#appendix-c-sources)
 
 ---
 

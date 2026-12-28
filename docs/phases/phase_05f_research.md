@@ -17,6 +17,7 @@
 6. [Screenshot Tool Enhancements](#6-screenshot-tool-enhancements)
 7. [Keyboard Shortcuts Panel/Reference](#7-keyboard-shortcuts-panelreference)
 8. [Recommendations for Vestige](#8-recommendations-for-vestige)
+9. [All Sources Referenced](#all-sources-referenced)
 
 ---
 

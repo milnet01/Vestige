@@ -1,6 +1,6 @@
 # Audit Tool
 
-Automated code audit tool with LLM-optimized reporting. Runs 5 audit tiers mechanically and produces a condensed report (~3K tokens) that an LLM can consume in one shot, cutting audit token usage by ~80-90%.
+Automated code audit tool with LLM-optimized reporting. Runs its audit tiers mechanically and produces a condensed report (~3K tokens) that an LLM can consume in one shot, cutting audit token usage by ~80-90%.
 
 Current version is in `CHANGELOG.md`; major releases are tagged in the file.
 

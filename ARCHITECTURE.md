@@ -27,7 +27,6 @@ while (running)
     float dt = timer.update();
     window.pollEvents();
     inputManager.update();
-    eventBus.dispatchAll();
     sceneManager.update(dt);
     renderer.render(sceneManager.getActiveScene());
     window.swapBuffers();
@@ -47,7 +46,7 @@ Self-contained modules; they communicate through the Event Bus, not direct refer
 | Timer | `core/timer` | Delta time, FPS, elapsed. Queried directly. |
 | Logger | `core/logger` | Trace/Debug/Info/Warning/Error/Fatal → console (+file). |
 | InputManager | `core/input_manager` | Keyboard/mouse/gamepad (Xbox, PS via GLFW). Emits `KeyPressed/Released`, `MouseMoved`, `MouseButtonPressed`, `GamepadConnected/Disconnected`. |
-| EventBus | `core/event_bus` | Synchronous typed pub/sub, one dispatch phase per frame. |
+| EventBus | `core/event_bus` | Synchronous typed pub/sub. |
 | Renderer | `renderer/renderer` | All GL rendering. Listens `WindowResize`. |
 | SceneManager | `scene/scene_manager` | Scenes + entity lifecycle. |
 | ResourceManager | `resource/resource_manager` | Load + cache meshes / textures / shaders / fonts (OBJ, glTF, PNG/JPG, GLSL, TTF). |
@@ -68,7 +67,7 @@ eventBus.subscribe<WindowResizeEvent>([this](const auto& e) {
 eventBus.publish(WindowResizeEvent{1920, 1080});
 ```
 
-**Rules:** dispatched once per frame in `dispatchAll()`; listeners must not mutate the event; handlers must be fast.
+**Rules:** `publish()` calls every subscriber at once, before it returns; listeners must not mutate the event; handlers must be fast.
 
 ---
 
@@ -291,7 +290,7 @@ Rigid-body via Jolt, character controller, XPBD cloth, constraints.
 | `ClothComponent` | Links simulator to `DynamicMesh`. Fixed 60 Hz. Fabric presets (linen, tent, banner, drape, fence). |
 | `PhysicsConstraint` | Hinge, fixed, slider, spring, distance; breakable force thresholds. |
 
-**Rigid-body pipeline.** Accumulate dt → step Jolt @ 60 Hz → `RigidBody::syncToEntity()` writes pose to entity.
+**Rigid-body pipeline.** Accumulate dt → step Jolt @ 60 Hz → `RigidBody::syncTransform()` writes pose to entity.
 
 **Cloth pipeline.** Accumulate dt → 60 Hz step: external forces (gravity, wind) → distance constraints → LRA tethers → collisions → pin constraints → copy positions + recomputed normals to GPU via `glBufferSubData`.
 
@@ -354,9 +353,9 @@ ImGui WYSIWYG, dockable panels.
 
 ## 17. Resource Extensions (Phase 5, planned)
 
-`FileWatcher` — asset-dir change detection + reload callbacks. `AsyncTextureLoader` — background texture load, main-thread GPU upload.
+`FileWatcher` — asset-dir change detection + reload callbacks. Background texture loading — load off the main thread, upload on it.
 
-**Status (as of 2026-05-18):** neither class has shipped yet. `engine/resource/` currently contains `resource_manager`, `model`, and `lru_cache` only. Both classes remain on the roadmap; this section describes the planned shape, not the current state — see `docs/engine/resource/spec.md` §15 Q1.
+Neither is in the engine: `engine/resource/` holds `resource_manager`, `model` and `lru_cache`. See `docs/engine/resource/spec.md` §15 Q1.
 
 ---
 

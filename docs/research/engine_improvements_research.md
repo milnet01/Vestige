@@ -14,6 +14,7 @@ Research into best practices, optimizations, and experimental features for the V
 6. [Shadow Map Improvements](#6-shadow-map-improvements)
 7. [Modern Anti-Aliasing Beyond TAA](#7-modern-anti-aliasing-beyond-taa)
 8. [GPU-Driven Rendering Techniques](#8-gpu-driven-rendering-techniques)
+9. [Summary: Priority Matrix](#summary-priority-matrix)
 
 ---
 

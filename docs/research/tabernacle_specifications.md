@@ -29,6 +29,7 @@ cubit (~44.5 cm / ~17.5 in) and the long cubit (~52.5 cm / ~20.7 in).
 19. [Gemstones of the High Priest's Breastplate](#19-gemstones-of-the-high-priests-breastplate)
 20. [Scholarly Notes and Debates](#20-scholarly-notes-and-debates)
 21. [Sources](#21-sources)
+22. [Quick Reference: All Dimensions Summary Table](#quick-reference-all-dimensions-summary-table)
 
 ---
 

@@ -17,6 +17,7 @@
 8. [Integration with Physics Engines](#8-integration-with-physics-engines)
 9. [Real-World AAA Examples](#9-real-world-aaa-examples)
 10. [Recommended Approach for Vestige](#10-recommended-approach-for-vestige)
+11. [Conclusion](#conclusion)
 
 ---
 

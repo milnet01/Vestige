@@ -21,6 +21,7 @@
 12. [Particle System Performance](#12-particle-system-performance)
 13. [Terrain Rendering Optimization](#13-terrain-rendering-optimization)
 14. [PBR Rendering Correctness](#14-pbr-rendering-correctness)
+15. [Summary: Top Priority Actions for Vestige](#summary-top-priority-actions-for-vestige)
 
 ---
 

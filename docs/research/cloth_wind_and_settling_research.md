@@ -14,6 +14,7 @@
 5. [Realistic Damping Values for Fabric](#5-realistic-damping-values-for-fabric)
 6. [How Game Engines Handle Cloth Settling](#6-how-game-engines-handle-cloth-settling)
 7. [Recommendations for Vestige](#7-recommendations-for-vestige)
+8. [Sources](#sources)
 
 ---
 

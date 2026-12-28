@@ -228,7 +228,7 @@ Per CODING_STANDARDS §13.
 | Caller thread | Allowed APIs | Locks held |
 |---------------|--------------|------------|
 | **Main thread** | `collectNavMeshGeometry`, `NavMeshBuilder`, `NavMeshBakeJob`, `NavMeshQuery`, `NavAgentComponent`, `NavigationSystem`. | None. |
-| **Worker thread** | `buildNavMesh`, on its own copy of the geometry. `NavMeshQuery::findPathWithStatus` is *re-entrant-safe within Detour's own constraints* but is not synchronised here — concurrent queries on the same `dtNavMeshQuery` are undefined. |
+| **Worker thread** | `buildNavMesh`, on its own copy of the geometry. `NavMeshQuery::findPathWithStatus` is *re-entrant-safe within Detour's own constraints* but is not synchronised here — concurrent queries on the same `dtNavMeshQuery` are undefined. | — |
 
 **The hand-over.** Worker and main thread share only a reference-counted state block: atomic progress and cancel flags, and a result the main thread reads once the job is done. The build is one tile, so it is one job; tiles (`dtTileCache`, Open Q2) would let it use several workers.
 

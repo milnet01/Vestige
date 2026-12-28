@@ -26,6 +26,8 @@ Vestige 3D engine.
 13. [Animation Systems](#13-animation-systems)
 14. [Physics Integration](#14-physics-integration)
 15. [Audio Integration](#15-audio-integration)
+16. [Priority Summary](#priority-summary)
+17. [Hardware-Specific Notes (AMD RX 6600 / RDNA2 / Mesa RadeonSI)](#hardware-specific-notes-amd-rx-6600--rdna2--mesa-radeonsi)
 
 ---
 

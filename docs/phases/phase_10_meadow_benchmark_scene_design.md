@@ -162,8 +162,8 @@ path (demonstrated in `terrain_system.cpp:38-76`) fills heights with
   benchmark-scene stopgap.
 
 ### 3.5 CLI plumbing (three sites, mirroring `biblicalDemo`)
-- Arg parse: `app/main.cpp:139` (add `--material-demo` before the unknown-arg
-  `else` at `:144`).
+- Arg parse: `app/main.cpp` (add `--material-demo` before the unknown-arg
+  `else`).
 - Struct field: `struct EngineConfig` at `engine.h:56`; `bool biblicalDemo=false`
   at `engine.h:105` (add `bool materialDemo=false`).
 - Branch: `engine.cpp:248-255` (`if biblicalDemo → setupTabernacleScene else →

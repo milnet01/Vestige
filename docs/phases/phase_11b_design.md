@@ -237,7 +237,7 @@ The 60 frames-per-second (FPS) hard requirement (CLAUDE.md) gives a 16.6 ms / fr
 | Save-state serialize (one-shot, manual save) | < 80 ms (one-shot, off the per-frame budget) | budgeted as a stutter the player asked for; auto-save runs on a worker thread to keep the frame clean |
 | Hazard-volume tick | < 0.10 ms | broadphase overlap + per-entity DoT |
 | Vehicle physics step (1 player car + ≤7 AI / traffic) | < 1.0 ms | Jolt is the cost; scalar Pacejka per wheel adds ~0.05 ms × 32 wheels |
-| Vehicle physics step (Burnout city scene) | **conditional on Q5 (vehicle count ceiling):** < 2.5 ms at 32 vehicles, < 1.25 ms at 16 vehicles. Pick the right cell once Q5 is decided. Upper bound for the demo target — exceeding triggers a vehicle-LOD strategy spike. |
+| Vehicle physics step (Burnout city scene) | **conditional on Q5 (vehicle count ceiling):** < 2.5 ms at 32 vehicles, < 1.25 ms at 16 vehicles. Pick the right cell once Q5 is decided. Upper bound for the demo target — exceeding triggers a vehicle-LOD strategy spike. | — |
 | Boost / takedown / traffic AI tick (arcade) | < 0.30 ms | event-driven + spline walks |
 | Tyre thermal + fuel + lap timer (sim) | < 0.10 ms | scalar |
 | Opponent AI tick (sim, ≤7 cars) | < 0.20 ms | racing-line walk + decision tree |
