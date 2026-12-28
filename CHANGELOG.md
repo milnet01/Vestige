@@ -134,6 +134,23 @@ version that has one.
   window loses neither your typing nor a message on screen (3D_E-1572,
   3D_E-1819, 3D_E-1821).
 
+### 2026-12-29 Fixed — trees, smoke and shadows
+
+- **Fixed**: planted trees stay in their place when the same tree is also placed
+  as an ordinary object (3D_E-1635).
+- **Fixed**: smoke and other see-through particles are drawn from far to near, so
+  layers no longer jump when a particle ends (3D_E-1507).
+- **Fixed**: copies of a mirrored object are lit from the right side, and an
+  object flattened to nothing, or a model without surface directions, no longer
+  turns black (3D_E-1643, 3D_E-1646).
+- **Fixed**: a thin two-sided sheet casts a shadow whichever side faces the
+  light, and ticking *Double Sided* updates a lamp's shadow at once
+  (3D_E-1612).
+- **Fixed**: SMAA smooths edges the same way on any background, and gaps in
+  distant ground are hidden on all four sides (3D_E-1607, 3D_E-1634).
+- **Fixed**: calls that other graphics cards could answer with wrong particles,
+  cloth, leaf edges or depth (3D_E-1505, 3D_E-1632, 3D_E-1642).
+
 ### 2026-12-28 Fixed — captions, notifications and menus
 
 - **Fixed**: captions and notifications that do not fit on the screen wait for
