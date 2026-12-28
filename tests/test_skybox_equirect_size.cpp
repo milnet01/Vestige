@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include <glad/gl.h>
+#include <glm/glm.hpp>
 #include <stb_image_write.h>
 
 #include <cstdint>
@@ -57,6 +58,29 @@ TEST_F(SkyboxEquirectSizeTest, OneRowImageIsRefusedAndTheOldSkyKept)
     EXPECT_FALSE(skybox.loadEquirectangular(oneRow));
     EXPECT_TRUE(skybox.hasTexture());
     EXPECT_EQ(skybox.getTextureId(), before) << "a refused load replaced the sky";
+}
+
+TEST_F(SkyboxEquirectSizeTest, AnExrLoadsTheRightWayUp_1655)
+{
+    Skybox skybox;
+    ASSERT_TRUE(skybox.loadEquirectangular(
+        std::string(VESTIGE_TEXTURE_FIXTURES_DIR) + "/hdr_2x3.exr"));
+
+    // Its three rows give a cubemap of one texel a face. Straight up is midway
+    // between the two pixels of the top row, straight down of the bottom row.
+    const auto face = [&skybox](int layer)
+    {
+        glm::vec4 texel(-1.0f);
+        glGetTextureSubImage(skybox.getTextureId(), 0, 0, 0, layer, 1, 1, 1, GL_RGBA, GL_FLOAT,
+                             static_cast<GLsizei>(sizeof(texel)), &texel[0]);
+        return glm::vec3(texel);
+    };
+    const glm::vec3 up = face(2);
+    const glm::vec3 down = face(3);
+    EXPECT_NEAR(up.b, 0.5f * (1.0f + 8.0f), 0.05f);
+    EXPECT_NEAR(down.b, 0.5f * (32.0f + 0.25f), 0.05f);
+    EXPECT_NEAR(up.r, 0.5f * (0.25f + 2.0f), 0.05f);
+    EXPECT_NEAR(down.r, 0.5f * (0.75f + 64.0f), 0.1f);
 }
 
 TEST_F(SkyboxEquirectSizeTest, ImageWiderThanTheTextureLimitIsRefused)

@@ -5,13 +5,16 @@
 /// @brief Skybox implementation.
 #include "renderer/skybox.h"
 #include "renderer/equirect_to_cubemap.h"
+#include "renderer/texture.h"
 #include "profiler/run_inputs.h"
+#include "utils/load_guard.h"
 #include "core/logger.h"
 
 #include <glm/glm.hpp>
 
 #include <stb_image.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -453,6 +456,35 @@ GLuint buildCubemapOnGpu(const float* hdrData, const unsigned char* ldrData,
     return newCubemap;
 }
 
+/// Reads an EXR as RGB floats, top row first, as stbi_loadf gives an HDR.
+/// Empty when it cannot be read; the log says why.
+std::vector<float> loadExrTopDown(const std::string& path, int& width, int& height)
+{
+    return loadOrRefuse("Texture", path, [&]
+    {
+        std::vector<float> rgba;
+        std::vector<float> rgb;
+        if (!Texture::decodeExr(path, width, height, rgba))
+        {
+            return rgb;
+        }
+        const size_t columns = static_cast<size_t>(width);
+        const size_t rows = static_cast<size_t>(height);
+        rgb.resize(columns * rows * 3);
+        for (size_t y = 0; y < rows; ++y)
+        {
+            // decodeExr() puts the bottom row first.
+            const float* source = rgba.data() + (rows - 1 - y) * columns * 4;
+            float* target = rgb.data() + y * columns * 3;
+            for (size_t x = 0; x < columns; ++x)
+            {
+                std::copy_n(source + x * 4, 3, target + x * 3);
+            }
+        }
+        return rgb;
+    });
+}
+
 } // namespace
 
 bool Skybox::loadEquirectangular(const std::string& path,
@@ -479,11 +511,11 @@ bool Skybox::loadEquirectangular(const std::string& path,
     // The file cap does not bound the decoded size: a small compressed file
     // can name any width and height. Read the header first and refuse what
     // Texture also refuses. One row would give a face size of zero.
+    bool isExr = false;
     {
         int headerW = 0;
         int headerH = 0;
-        int headerCh = 0;
-        if (!stbi_info(path.c_str(), &headerW, &headerH, &headerCh))
+        if (!Texture::readFileSize(path, headerW, headerH, isExr))
         {
             Logger::error("Failed to load equirectangular map: " + path);
             return false;
@@ -504,23 +536,27 @@ bool Skybox::loadEquirectangular(const std::string& path,
     int width = 0;
     int height = 0;
     int channels = 0;
-    bool isHdr = stbi_is_hdr(path.c_str());
+    const bool isHdr = isExr || stbi_is_hdr(path.c_str());
 
-    float* hdrData = nullptr;
+    std::vector<float> exrPixels;
+    float* stbHdrData = nullptr;
     unsigned char* ldrData = nullptr;
 
-    if (isHdr)
+    if (isExr)
+    {
+        exrPixels = loadExrTopDown(path, width, height);
+    }
+    else if (isHdr)
     {
         noteRunInput(path);
-        hdrData = stbi_loadf(path.c_str(), &width, &height, &channels, 3);
-        channels = 3;  // Forced to 3 channels
+        stbHdrData = stbi_loadf(path.c_str(), &width, &height, &channels, 3);
     }
     else
     {
         noteRunInput(path);
         ldrData = stbi_load(path.c_str(), &width, &height, &channels, 3);
-        channels = 3;
     }
+    const float* hdrData = exrPixels.empty() ? stbHdrData : exrPixels.data();
 
     if (!hdrData && !ldrData)
     {
@@ -533,7 +569,7 @@ bool Skybox::loadEquirectangular(const std::string& path,
     if (!equirectSizeAcceptable(width, height))
     {
         Logger::error("Skybox equirect decoded to an unusable size: " + path);
-        if (hdrData) stbi_image_free(hdrData);
+        if (stbHdrData) stbi_image_free(stbHdrData);
         if (ldrData) stbi_image_free(ldrData);
         return false;
     }
@@ -563,7 +599,7 @@ bool Skybox::loadEquirectangular(const std::string& path,
     const double convertMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - convertStart).count();
 
-    if (hdrData) stbi_image_free(hdrData);
+    if (stbHdrData) stbi_image_free(stbHdrData);
     if (ldrData) stbi_image_free(ldrData);
 
     glTextureParameteri(newCubemap, GL_TEXTURE_MIN_FILTER, GL_LINEAR);

@@ -196,7 +196,7 @@ void HdriViewerPanel::draw(Renderer* renderer)
 
     if (!m_equirectTexture || !m_equirectTexture->isLoaded())
     {
-        ImGui::TextDisabled("No HDRI loaded. Double-click an .hdr file in the Asset Browser.");
+        ImGui::TextDisabled("No HDRI loaded. Double-click an .hdr or .exr file in the Asset Browser.");
         ImGui::End();
         return;
     }

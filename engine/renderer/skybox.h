@@ -32,7 +32,7 @@ public:
     bool loadCubemap(const std::vector<std::string>& faces);
 
     /// @brief Loads an equirectangular HDR/LDR image and converts it to a cubemap.
-    /// @param path File path to equirectangular image (.hdr, .jpg, .png, etc.).
+    /// @param path File path to equirectangular image (.hdr, .exr, .jpg, .png, etc.).
     /// @param converter Converts on the GPU when given and ready; otherwise a
     ///        CPU loop converts.
     /// @return True if loaded and converted successfully.
