@@ -16,6 +16,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <limits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -53,8 +54,7 @@ bool holdsTooLongText(const nlohmann::json& value)
 }
 
 /// @brief Whether each entry of the list @a listKey holds usable ids under
-/// @a idKeys. A missing id is left to validate(). The largest number is no id:
-/// the next new one would wrap round to 0.
+/// @a idKeys. A missing id is left to validate().
 bool idsAreInRange(const nlohmann::json& graph, const char* listKey,
                    std::initializer_list<const char*> idKeys)
 {
@@ -70,7 +70,7 @@ bool idsAreInRange(const nlohmann::json& graph, const char* listKey,
             uint32_t id = 0;
             const auto it = entry.find(key);
             if (it != entry.end() && it->is_number() &&
-                (!JsonNumber::toInt(*it, id) || id == std::numeric_limits<uint32_t>::max()))
+                !JsonNumber::toInt(*it, id))
             {
                 return false;
             }
@@ -82,8 +82,8 @@ bool idsAreInRange(const nlohmann::json& graph, const char* listKey,
 /// @brief Why a parsed .vscript must not be loaded, or an empty string. Checks
 /// the format version, that nodes, connections and variables are lists within
 /// their caps, and that ids are in range: loading only some of the entries, or
-/// a node under another id, would lose work at the next save. Texts that are too long do not refuse the file; fromJson cuts
-/// them with a warning.
+/// a node under another id, would lose work at the next save. Texts that are
+/// too long do not refuse the file; fromJson cuts them with a warning.
 std::string refusalReason(const nlohmann::json& j)
 {
     // Of the wrong size counts as newer; of the wrong type throws.
@@ -124,6 +124,88 @@ std::string refusalReason(const nlohmann::json& j)
         return "a node or connection id is out of range";
     }
     return {};
+}
+
+/// @brief The highest id a loaded graph keeps. Half of all numbers stay free
+/// above it, so ids handed out while editing never run out: past the last one
+/// they would start at 0 again, on ids in use.
+constexpr uint32_t MAX_KEPT_ID = std::numeric_limits<uint32_t>::max() / 2;
+
+/// @brief Numbers ids again, from 1. The same id always gets the same number,
+/// so what refers to an id still does. 0, no id, stays 0.
+class IdRenumbering
+{
+public:
+    uint32_t operator()(uint32_t id)
+    {
+        if (id == 0)
+        {
+            return 0;
+        }
+        return m_numbers.emplace(id, static_cast<uint32_t>(m_numbers.size() + 1)).first->second;
+    }
+
+private:
+    std::unordered_map<uint32_t, uint32_t> m_numbers;
+};
+
+/// @brief The highest id in a list of nodes or connections, or 0.
+template <typename T>
+uint32_t highestId(const std::vector<T>& entries)
+{
+    uint32_t highest = 0;
+    for (const T& entry : entries)
+    {
+        highest = std::max(highest, entry.id);
+    }
+    return highest;
+}
+
+/// @brief The id to hand out next. A missing or stale counter would hand out
+/// one already in use; one too high would soon run out of numbers.
+uint32_t repairedCounter(uint32_t counter, uint32_t highest, const std::string& what)
+{
+    if (counter > MAX_KEPT_ID)
+    {
+        Logger::warning("[ScriptGraph] The next " + what + " id, " + std::to_string(counter) +
+                        ", is too high; counting on from the highest id in use");
+        counter = 0;
+    }
+    return std::max(counter, highest + 1);
+}
+
+/// @brief Makes sure new nodes and connections get ids that are free and that
+/// a saved file may hold.
+void makeRoomForNewIds(ScriptGraph& graph)
+{
+    if (highestId(graph.nodes) > MAX_KEPT_ID)
+    {
+        Logger::warning("[ScriptGraph] The node ids of '" + graph.name +
+                        "' left no room for new ones; the nodes were numbered again");
+        IdRenumbering renumbered;
+        for (ScriptNodeDef& node : graph.nodes)
+        {
+            node.id = renumbered(node.id);
+        }
+        for (ScriptConnection& c : graph.connections)
+        {
+            c.sourceNode = renumbered(c.sourceNode);
+            c.targetNode = renumbered(c.targetNode);
+        }
+    }
+    if (highestId(graph.connections) > MAX_KEPT_ID)
+    {
+        Logger::warning("[ScriptGraph] The connection ids of '" + graph.name +
+                        "' left no room for new ones; the connections were numbered again");
+        IdRenumbering renumbered;
+        for (ScriptConnection& c : graph.connections)
+        {
+            c.id = renumbered(c.id);
+        }
+    }
+    graph.nextNodeId = repairedCounter(graph.nextNodeId, highestId(graph.nodes), "node");
+    graph.nextConnectionId =
+        repairedCounter(graph.nextConnectionId, highestId(graph.connections), "connection");
 }
 
 } // namespace
@@ -477,16 +559,7 @@ ScriptGraph ScriptGraph::fromJson(const nlohmann::json& j)
         }
     }
 
-    // A missing or stale counter would hand out an id already in use.
-    for (const auto& node : graph.nodes)
-    {
-        graph.nextNodeId = std::max(graph.nextNodeId, node.id + 1);
-    }
-    for (const auto& c : graph.connections)
-    {
-        graph.nextConnectionId = std::max(graph.nextConnectionId, c.id + 1);
-    }
-
+    makeRoomForNewIds(graph);
     return graph;
 }
 

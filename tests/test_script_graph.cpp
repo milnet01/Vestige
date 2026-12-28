@@ -18,6 +18,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -573,6 +576,71 @@ TEST(ScriptGraphLoad, RefusesAnIdOutOfRange)
     bad = good;
     bad["version"] = 4294967296ull + 1u;
     EXPECT_FALSE(loads(bad)) << "version";
+}
+
+// The last number has no next one: a file with it loaded, handed it out, and
+// was refused after the next save.
+TEST(ScriptGraphLoad, AFileWithNoRoomForNewIdsStaysOpenable)
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("vestige_graph_room_" + Testing::vestigeTestStamp() + ".vscript");
+    const Testing::ScopedTempFiles cleanup{{path.string()}};
+    const auto load = [&path](const nlohmann::json& j)
+    {
+        std::ofstream(path) << j.dump();
+        return ScriptGraph::loadFromChosenFile(path.string());
+    };
+    ScriptGraph original;
+    const uint32_t key = original.addNode("OnKeyPressed");
+    original.addConnection(key, "Pressed", original.addNode("PrintToScreen"), "Exec");
+    const nlohmann::json good = original.toJson();
+
+    constexpr uint32_t last = std::numeric_limits<uint32_t>::max();
+    std::vector<std::pair<std::string, nlohmann::json>> files;
+    for (const uint32_t high : {last, last - 1, last - 2})
+    {
+        const std::string number = std::to_string(high);
+        files.emplace_back("nextNodeId " + number, good);
+        files.back().second["nextNodeId"] = high;
+        files.emplace_back("nextConnectionId " + number, good);
+        files.back().second["nextConnectionId"] = high;
+        files.emplace_back("node " + number, good);
+        files.back().second["nodes"][0]["id"] = high;
+        files.back().second["connections"][0]["srcNode"] = high;
+        files.emplace_back("connection " + number, good);
+        files.back().second["connections"][0]["id"] = high;
+    }
+    for (const auto& [name, json] : files)
+    {
+        SCOPED_TRACE(name);
+        Logger::clearEntries();
+        std::optional<ScriptGraph> graph = load(json);
+        ASSERT_TRUE(graph.has_value());
+        EXPECT_GE(Testing::countWarningsContaining("[ScriptGraph]"), 1u);
+        for (int i = 0; i < 4; ++i)
+        {
+            const uint32_t added = graph->addNode("PrintToScreen");
+            EXPECT_NE(graph->addConnection(graph->nodes[0].id, "Pressed", added, "Exec"), 0u);
+        }
+
+        const std::optional<ScriptGraph> again = load(graph->toJson());
+        ASSERT_TRUE(again.has_value()) << "the saved file no longer opens";
+        ASSERT_EQ(again->nodes.size(), 6u);
+        ASSERT_EQ(again->connections.size(), 5u);
+        for (size_t i = 0; i < again->connections.size(); ++i)
+        {
+            EXPECT_EQ(again->connections[i].sourceNode, again->nodes[0].id);
+            EXPECT_EQ(again->connections[i].targetNode, again->nodes[i + 1].id);
+            for (size_t k = 0; k < i; ++k)
+            {
+                EXPECT_NE(again->connections[i].id, again->connections[k].id);
+            }
+        }
+    }
+
+    Logger::clearEntries();
+    ASSERT_TRUE(load(good).has_value());
+    EXPECT_EQ(Testing::countWarningsContaining("[ScriptGraph]"), 0u);
 }
 
 TEST(ScriptGraphLoad, AnEntityIdOutOfRangeIsNotTheOwner)
