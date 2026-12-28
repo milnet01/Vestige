@@ -26,6 +26,24 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-28 Fixed — 2D games, the ground grid and script lookups
+
+- **Fixed**: sprites and tiles show their pictures, the right way up and also
+  when flipped, and the 2D templates open with simple shapes instead of an
+  empty screen (3D_E-1575, 3D_E-1645). The Sprite panel now takes atlas files
+  only from the asset folders.
+- **Fixed**: moving a 2D object in the editor moves its physics body too, and
+  changed 2D physics settings take effect at once (3D_E-1576, 3D_E-1763).
+- **Fixed**: a 2D player can no longer jump again at the top of a jump, and
+  slides down walls (3D_E-1577).
+- **Added**: in the shoot-'em-up template the movement keys fly the ship and
+  the star field scrolls (3D_E-1580).
+- **Fixed**: the editor's ground grid no longer goes missing, and a sprite no
+  longer cuts holes in the ones behind it (3D_E-1645).
+- **Fixed**: a script that looks for an object and does not find it does
+  nothing. Before, "Destroy Entity" could delete the script's own object
+  (3D_E-1540).
+
 ### 2026-12-28 Fixed — shadows, smearing and bumpy walls
 
 - **Fixed**: shadows cover the whole area they are meant to, and an object or

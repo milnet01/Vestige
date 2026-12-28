@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1778 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1784 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -20822,11 +20822,13 @@ until every batch is done.
   Priority: 1 — a failed save destroys the user's file.
   Lanes: scripting, editor.
 
-- 📋 [3D_E-1540] **A script that finds no entity acts on nothing.**
+- ✅ [3D_E-1540] **A script that finds no entity acts on nothing.**
   Where: engine/scripting/pure_nodes.cpp FindEntityByName; event_nodes.cpp otherEntity; action_nodes.cpp entity inputs; SpawnEntity's failed result.
   What: "not found" is 0, and every entity input reads 0 as the script's own entity.
   Fix: a separate "none" id that resolves to nothing; 0 stays for an unconnected pin.
   Done when: FindEntityByName of a missing name into DestroyEntity leaves the owner alive.
+  Shipped 2026-12-28 in 3c8dfd39. Tests:
+  test_scripting_system_bridge.cpp.
   **Layman:** A script told to destroy an enemy that is not there destroys itself instead.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21334,31 +21336,34 @@ until every batch is done.
   Priority: 1 — destroys user work with a shipped template; 3D_E-1361 names four of the eight.
   Lanes: scene, editor.
 
-- 📋 [3D_E-1575] **Sprites and tiles show their image.**
+- ✅ [3D_E-1575] **Sprites and tiles show their image.**
   Where: engine/editor/panels/sprite_panel.cpp; engine/renderer/sprite_atlas.cpp.
   What: the atlas image is never loaded, so texture 0 is bound.
   Fix: load meta.image with the atlas and set the id.
   Done when: a loaded atlas draws its pixels.
   Review ref: 22-2.
+  Shipped 2026-12-28 in da1742bf. Tests: test_sprite_image.cpp.
   **Layman:** Sprites never show their picture.
   Kind: feature.
   Source: review-code-2026-12-23.
   Priority: 2 — the whole 2D feature, default use.
   Lanes: scene, 2d, renderer.
 
-- 📋 [3D_E-1576] **Moving a 2D object in the editor moves its physics body.**
+- ✅ [3D_E-1576] **Moving a 2D object in the editor moves its physics body.**
   Where: engine/systems/physics2d_system.cpp.
   What: update is not gated by Edit mode and editor moves never reach bodies.
   Fix: in Edit mode push entity pose to body; rebuild on Play.
   Done when: a dragged player stays and a moved platform collides at its new place.
   Review ref: 22-3.
+  Shipped 2026-12-28 in 1decf224. Tests: test_physics2d_system.cpp,
+  Physics2DEditing.
   **Layman:** In the 2D template a dragged player snaps back, and moved platforms collide where they were.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — shipped 2D template, first edit.
   Lanes: scene, physics.
 
-- 📋 [3D_E-1577] **Ground is detected from contact. Wall slide happens when a player hugs a wall.**
+- ✅ [3D_E-1577] **Ground is detected from contact. Wall slide happens when a player hugs a wall.**
   Part 1. Ground is detected from contact.
   Where: engine/systems/scene_2d_runtime.cpp stepScene2D.
   What: a slow vertical speed counts as standing, e.g. after a jump cut near the apex.
@@ -21370,6 +21375,7 @@ until every batch is done.
   Fix: set both from side contacts with the ground fix.
   Done when: falling against a wall is capped.
   Review ref: 22-4, 22-5.
+  Shipped 2026-12-28 in 899e4d2e. Tests: test_scene_2d_runtime.cpp.
   **Layman:** A player can jump again in mid-air. Wall slide never happens.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21400,12 +21406,14 @@ until every batch is done.
   Priority: 3 — every 3D template carries one.
   Lanes: scene, core.
 
-- 📋 [3D_E-1580] **The shoot-em-up template has a moving player and scrolling backdrop.**
+- ✅ [3D_E-1580] **The shoot-em-up template has a moving player and scrolling backdrop.**
   Where: engine/scene/game_templates_2d.cpp; engine/systems/scene_2d_runtime.cpp.
   What: no code drives the player, scrolls the backdrop or reads bulletFrameName.
   Fix: add a shmup movement and scroll step.
   Done when: input moves the player in Play.
   Review ref: 22-9.
+  Shipped 2026-12-28 in 5b71d8d2. Tests: test_scene_2d_runtime.cpp,
+  ShmupTemplateTest.
   **Layman:** The shoot-em-up template opens with a player that never moves.
   Kind: feature.
   Source: review-code-2026-12-23.
@@ -22404,7 +22412,7 @@ until every batch is done.
   Priority: 2 — default scene, any height map.
   Lanes: renderer, shaders.
 
-- 📋 [3D_E-1645] **Flipped sprites and tiles are drawn. Sprites are depth tested against a freshly cleared buffer each frame. Sprites draw the right way up.**
+- ✅ [3D_E-1645] **Flipped sprites and tiles are drawn. Sprites are depth tested against a freshly cleared buffer each frame. Sprites draw the right way up.**
   Part 1. Flipped sprites and tiles are drawn.
   Where: engine/renderer/sprite_renderer.cpp begin/end
   What: a single negated axis reverses the winding and the quad is culled.
@@ -22421,6 +22429,8 @@ until every batch is done.
   Fix: convert V once in the atlas to match the texture upload, and swap it at the corner. Land with 3D_E-1575.
   Done when: a top-marked frame draws its mark at the top.
   Review ref: 30-4, 30-12, 30-13.
+  Shipped 2026-12-28 in da1742bf (parts 1 and 3) and 9dd8d0b0 (part 2).
+  Tests: test_sprite_image.cpp, test_scene_attachments.cpp.
   **Layman:** A sprite turned to face the other way disappears. Opaque moving sprites can cut holes in the sprites behind them. Once sprite pictures load, they will appear upside down or show the wrong part of the sheet.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24565,9 +24575,11 @@ until every batch is done.
   Priority: 3 — defeats the mesh collider on arches and doorways.
   Lanes: physics, scene.
 
-- 📋 [3D_E-1763] **Inspector edits to a 2D body reach the body that already exists.**
+- ✅ [3D_E-1763] **Inspector edits to a 2D body reach the body that already exists.**
   What: 3D_E-1424 fixed this for 3D bodies only. Moves are 3D_E-1576.
   Done when: a test edits a 2D body's settings and sees each take effect.
+  Shipped 2026-12-28 in 1decf224. Tests: test_physics2d_system.cpp,
+  Physics2DEditing.
   **Layman:** In 2D scenes, changing an object's physics settings does nothing until the scene is reloaded.
   Kind: fix.
   Source: physics-lane-2026-12-27.
@@ -24747,6 +24759,76 @@ until every batch is done.
   Source: fixer-2026-12-28.
   Priority: 4 — no visible fault seen.
   Lanes: renderer.
+
+- 📋 [3D_E-1779] **A 2D game can have pits.**
+  Where: the wide ground body the engine makes in every scene; see
+  createSideScrollerTemplate.
+  What: 2D bodies collide with it, so a gap in the drawn floor still holds the
+  player up.
+  Done when: a 2D body falls through a gap in the floor, and 3D scenes keep their
+  ground.
+  **Layman:** Nothing in a 2D game can fall below height 0, because an invisible floor is always there.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 3 — 2D games only; pits are basic to a platformer.
+  Lanes: physics, 2d.
+
+- 📋 [3D_E-1780] **The move handles sit on the 2D object they move.**
+  Where: the editor viewport with a 2D camera in the scene.
+  What: sprites are drawn with the 2D camera and the handles with the editor's 3D
+  camera.
+  Done when: with the player of the side-scroller template selected, the handles
+  are drawn on it and dragging them moves it under the mouse.
+  **Layman:** In the editor the move arrows appear away from the 2D object you picked.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 3 — 2D editing only; typed positions work.
+  Lanes: editor, 2d.
+
+- 📋 [3D_E-1781] **The Inspector shows and edits 2D components.**
+  Where: engine/editor/panels/inspector_panel.cpp.
+  What: RigidBody2D, Collider2D, CharacterController2D, ShmupController2D,
+  Camera2D, Sprite and Tilemap have no section. Physics2DSystem already follows
+  edited settings (3D_E-1763).
+  Done when: each has a section whose edits can be undone.
+  **Layman:** You cannot change the settings of a 2D object, such as jump height, in the editor.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 3 — 2D settings can be changed only by editing the scene file.
+  Lanes: editor, 2d.
+
+- 📋 [3D_E-1782] **2D bodies follow the disabled state, collision masks and scale.**
+  Where: engine/systems/physics2d_system.cpp ensureBody, syncBodies.
+  What: a body stays when its entity is inactive or its component disabled, the
+  collision masks are not read, and the shape ignores the entity's scale.
+  Done when: a test shows each one changing what the body touches.
+  **Layman:** Turning a 2D object off, or resizing it, does not change what it bumps into.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 3 — 2D games only; settings that do nothing.
+  Lanes: physics, 2d.
+
+- 📋 [3D_E-1783] **The shoot-'em-up template fires bullets.**
+  Where: engine/scene/game_templates_2d.h bulletFrameName, which nothing reads.
+  Done when: a key in Play fires a visible bullet that goes away off screen, or
+  the setting is removed.
+  **Layman:** The ship can fly but not shoot.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 4 — new feature.
+  Lanes: scene, 2d.
+
+- 📋 [3D_E-1784] **The 2D pass allocates nothing per frame, and the pivot comment is right.**
+  Where: engine/systems/sprite_system.cpp render; engine/scene/sprite_component.h
+  pivot.
+  What: the draw lists are built anew each frame. The comment says the pivot
+  counts from the top left; the code counts from the bottom left.
+  Done when: the lists are reused and the comment matches the code.
+  **Layman:** Small tidying in the 2D drawing code.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 4 — no measured cost.
+  Lanes: renderer, 2d.
 
 ## 0.3.0 — An editor a builder can use
 
