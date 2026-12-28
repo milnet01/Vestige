@@ -297,10 +297,14 @@ TEST_F(FontGLTest, AtlasTallerThanTextureLimitFailsTheLoad)
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTex);
     ASSERT_GT(maxTex, 0);
 
-    // 26 glyphs, about one per row, each row about 1.1 * pixelSize tall.
-    const std::vector<CodepointRange> upper = {{'A', 'Z'}};
+    // About one glyph a row, and none wider than a row: a wider one is left out,
+    // which is what a size of maxTex / 10 did on a card that allows 32768.
+    // 82 capitals, each about 0.7 * PIXEL_SIZE tall, pass 100000 pixels.
+    constexpr int PIXEL_SIZE = 1900;
+    const std::vector<CodepointRange> capitals = {{'A', 'Z'}, {0x0391, 0x03A9}, {0x0410, 0x042F}};
+    ASSERT_LT(maxTex, 82 * PIXEL_SIZE / 2) << "this card needs more letters to go over its limit";
     Font font;
-    EXPECT_FALSE(font.loadFromFile(arimoPath(), maxTex / 10, upper));
+    EXPECT_FALSE(font.loadFromFile(arimoPath(), PIXEL_SIZE, capitals));
     EXPECT_FALSE(font.isLoaded());
 }
 

@@ -682,13 +682,6 @@ if(Python3_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_tool_lints.py
     )
 
-    # What a review settled about the workflow files stays true (3D_E-0635).
-    add_test(
-        NAME WorkflowHardening
-        COMMAND Python3::Interpreter -I
-                ${CMAKE_SOURCE_DIR}/scripts/test_workflow_hardening.py
-    )
-
     # The asset scripts' offline checks. The scripts link into the tree with
     # symlinks and run on the Linux asset machine only.
     if(NOT WIN32)
@@ -720,8 +713,9 @@ if(Python3_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_release_latest.py
     )
 
-    # The release and secret-scan workflows, and the licences that each package
-    # must hold (3D_E-1263, 3D_E-1794). The release packs with bash.
+    # What a review settled about the workflow files stays true (3D_E-0635), and
+    # each package holds the licences it must (3D_E-1263, 3D_E-1794). The
+    # release packs with bash.
     if(NOT WIN32)
         add_test(
             NAME WorkflowHardening

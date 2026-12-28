@@ -243,6 +243,10 @@ TEST(AddComponent, ANewComponentHasTheDefaultsOfItsClass_1806)
     for (const std::string& name : AddComponent::addableNames(blank, resources))
     {
         SCOPED_TRACE(name);
+        if (name.rfind("Test", 0) == 0)
+        {
+            continue;  // another test of this program registered it, for itself
+        }
         const auto maker = makers.find(name);
         ASSERT_NE(maker, makers.end()) << "add the new type to this test";
         const auto* entry = ComponentSerializerRegistry::instance().findByName(name);

@@ -59,6 +59,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -1786,7 +1787,7 @@ TEST(UpdateRestart, WorkSinceDontSaveIsKeptBeforeIt)
 {
     struct FakeInstaller : Update::IInstaller
     {
-        std::string apply(const std::vector<std::uint8_t>&, const std::string&) override { return {}; }
+        std::string apply(std::string_view, const std::string&) override { return {}; }
         std::string relaunch() override
         {
             ++relaunches;

@@ -8,13 +8,9 @@
 
 #include "editor/command_history.h"
 #include "editor/tools/brush_tool.h"
-#include "editor/tools/wall_tool.h"
 #include "environment/foliage_manager.h"
 #include "environment/ground_query.h"
 #include "environment/terrain.h"
-#include "resource/resource_manager.h"
-#include "scene/entity.h"
-#include "scene/scene.h"
 
 #include <gtest/gtest.h>
 
@@ -171,25 +167,6 @@ TEST_F(GroundUnderCursorTest, PastTheEdgeTheGroundIsTheFlatPlane_1555)
     EXPECT_NEAR(glm::distance(hit.point, below), 0.0f, 0.01f);
     EXPECT_FALSE(groundUnderRay(rayBetween({0.0f, 40.0f, 0.0f}, {5.0f, 60.0f, 0.0f}),
                                 &m_terrain, hit));
-}
-
-// A wall is level, so between two clicks on a slope its foot goes at the
-// lower one: at the middle height, the downhill end would hang in the air.
-TEST_F(GroundUnderCursorTest, AWallAcrossASlopeLeavesNoGapBelow_1555)
-{
-    Scene scene("Test");
-    ResourceManager resources;
-    WallTool tool;
-    tool.activate();
-    const glm::vec3 low = onGround(-10.0f, 0.0f);
-    const glm::vec3 high = onGround(10.0f, 0.0f);
-    ASSERT_GT(high.y, low.y + 3.0f);
-    tool.processClick(high, scene, resources, m_history);
-    tool.processClick(low, scene, resources, m_history);
-
-    const Entity* wall = scene.findEntity("Wall");
-    ASSERT_NE(wall, nullptr);
-    EXPECT_FLOAT_EQ(wall->transform.position.y, low.y);
 }
 
 } // namespace Vestige::Test

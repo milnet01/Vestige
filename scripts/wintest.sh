@@ -95,6 +95,7 @@ SOURCE_DATA=(
     external/smaa
     assets/shaders
     assets/fonts
+    assets/audio
     assets/localization
     assets/hdri
     assets/models/CesiumMan.glb
