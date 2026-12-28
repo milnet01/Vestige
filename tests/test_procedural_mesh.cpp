@@ -436,6 +436,23 @@ TEST(ProceduralMeshTest, SpiralStairStepsAreClosedSolids)
     EXPECT_NEAR(volume, stepArea * height, 1e-4f);
 }
 
+TEST(ProceduralMeshTest, PathWithTooFewSamplesIsMadeWithOnePerSegment)
+{
+    const std::vector<glm::vec3> points = {{0, 0, 0}, {5, 0, 3}, {10, 0, 0}, {12, 0, 6}};
+    const auto one = ProceduralMeshBuilder::generatePath(points, 2.0f, 1);
+    ASSERT_EQ(one.vertices.size(), points.size() * 2);
+    for (const int samples : {0, -3})
+    {
+        const auto path = ProceduralMeshBuilder::generatePath(points, 2.0f, samples);
+        ASSERT_EQ(path.vertices.size(), one.vertices.size()) << samples;
+        for (size_t i = 0; i < one.vertices.size(); ++i)
+        {
+            EXPECT_EQ(path.vertices[i].position, one.vertices[i].position)
+                << samples << " samples, vertex " << i;
+        }
+    }
+}
+
 // Slice 18 Ts1 cleanup: renamed from `AllVerticesHaveNormals` —
 // the body actually verifies the unit-length invariant, not the
 // "has a normal" invariant.

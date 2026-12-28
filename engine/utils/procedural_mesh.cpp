@@ -935,6 +935,8 @@ ProceduralMeshData ProceduralMeshBuilder::generatePath(const std::vector<glm::ve
         spline.addPoint(p);
     }
 
+    // As sample() does. The division for t below needs at least 1.
+    samplesPerSegment = std::max(samplesPerSegment, 1);
     std::vector<glm::vec3> samples = spline.sample(samplesPerSegment);
     if (samples.size() < 2)
     {
