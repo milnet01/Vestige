@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1814 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1816 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9277,6 +9277,25 @@ shipped that have no invocation path at all.
   Source: review-3D_E-1795-2026-12-28.
   Priority: 1 — an accessibility setting that does nothing for the editor.
   Lanes: editor.
+
+- 📋 [3D_E-1815] **The menus can be used with a gamepad.**
+  Found 2026-12-28 by reading: KeyPressedEvent is published only by the keyboard callback, so no gamepad input reaches UISystem, while docs/engine/ui/spec.md speaks of gamepad parity.
+  Wanted: the stick or D-pad moves the focus, A activates, B goes back, Start opens and closes the pause menu; an open list and a slider work too; the gamepad's move and look input stays out of the game while a menu is open.
+  Done when: a test drives each menu with gamepad events only, and prompts name the button of the pad in use.
+  **Layman:** You can walk around with a gamepad, but its buttons do nothing in the menus.
+  Kind: accessibility.
+  Source: review-play-lane-2026-12-28.
+  Priority: 2 — the documents promise it and it does not exist.
+  Lanes: ui, input.
+
+- 📋 [3D_E-1816] **Small menu texts are large enough, and the pause menu stays behind Settings.**
+  menu_prefabs.cpp, seen in pictures 2026-12-28: at 1x in 1920x1080 "INPUT SUSPENDED" and "ALL CHANGES SAVED" are about 10 pixels high. The pause menu shows past the edges of Settings (a dark strip at the top at 2x, two gold corners at 1x).
+  Done when: no menu text is under 14 pixels high at 1x, in a test over every menu, and nothing of the pause menu shows around Settings.
+  **Layman:** Some small menu texts are hard to read, and a strip of the pause menu shows around the Settings page.
+  Kind: fix.
+  Source: review-play-lane-2026-12-28.
+  Priority: 3.
+  Lanes: ui.
 
 ### Full-codebase review, 2026-12-03
 
