@@ -15,6 +15,7 @@
 #include "animation/animation_clip.h"
 #include "editor/material_preview.h"
 #include "editor/panels/model_viewer_panel.h"
+#include "renderer/debug_draw.h"
 #include "renderer/material.h"
 #include "renderer/mesh.h"
 #include "resource/model.h"
@@ -146,6 +147,8 @@ protected:
         {
             return;
         }
+        // Lines an earlier test queued and never drew would land in the first picture.
+        DebugDraw().flush(glm::mat4(1.0f));
         ASSERT_TRUE(m_panel.initialize(std::string(VESTIGE_FONT_DIR) + "/.."));
         m_driver = std::make_unique<Vestige::Test::PanelDriver>([this]() { m_panel.draw(nullptr, nullptr, 0.0f); },
                                                        ImVec2(600.0f, 600.0f));
