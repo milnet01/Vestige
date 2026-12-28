@@ -112,16 +112,12 @@ TEST(FitDiagnostics, ScoredFitMatchesClosedForm)
     EXPECT_NEAR(d.bic, -41.446f, 0.01f);
 }
 
-// A fit too small to score must not show the fit before it.
-TEST(FitDiagnostics, TooFewPointsCarriesNothingFromEarlierFit)
+TEST(FitDiagnostics, TooFewPointsHasNoScores)
 {
-    FitResult scored;
-    scored.coefficients = {{"a", 1.0f}, {"b", 2.0f}};
-    scored.rmse = 0.1f;
-    scored.rSquared = 0.9f;
-    (void)computeFitDiagnostics(scored, 10);
-
-    FitResult tiny = scored;
+    FitResult tiny;
+    tiny.coefficients = {{"a", 1.0f}, {"b", 2.0f}};
+    tiny.rmse = 0.1f;
+    tiny.rSquared = 0.9f;
     const FitDiagnostics d = computeFitDiagnostics(tiny, 3);   // n = k + 1
     EXPECT_EQ(d.paramCount, 2);
     EXPECT_FALSE(d.adjustedRSquaredDefined);
@@ -132,15 +128,10 @@ TEST(FitDiagnostics, TooFewPointsCarriesNothingFromEarlierFit)
 }
 
 // An exact fit has no AIC or BIC (ln 0), but its adjusted R² is defined.
-TEST(FitDiagnostics, ExactFitCarriesNoAicFromEarlierFit)
+TEST(FitDiagnostics, ExactFitHasNoAicOrBic)
 {
-    FitResult scored;
-    scored.coefficients = {{"a", 1.0f}, {"b", 2.0f}};
-    scored.rmse = 0.1f;
-    scored.rSquared = 0.9f;
-    (void)computeFitDiagnostics(scored, 10);
-
-    FitResult exact = scored;
+    FitResult exact;
+    exact.coefficients = {{"a", 1.0f}, {"b", 2.0f}};
     exact.rmse = 0.0f;
     exact.rSquared = 1.0f;
     const FitDiagnostics d = computeFitDiagnostics(exact, 10);

@@ -478,17 +478,10 @@ TEST(CurveFitter, BailsOnNonFiniteInitialResiduals)
 
     auto result = CurveFitter::fit(def, data, def.coefficients);
 
-    // With the non-finite guard: either we bail immediately with a clear
-    // message, or we converge legitimately. We must NOT run to maxIterations
-    // with a NaN/Inf finalError (the pre-fix silent-garbage behaviour).
-    if (!result.converged)
-    {
-        EXPECT_TRUE(std::isfinite(result.finalError) ||
-                    result.statusMessage.find("non-finite") !=
-                        std::string::npos)
-            << "Non-finite residuals must be reported explicitly, not "
-               "silently accumulated. statusMessage: " << result.statusMessage;
-    }
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.iterations, 0);
+    EXPECT_NE(result.statusMessage.find("non-finite residual on initial evaluation"),
+              std::string::npos) << result.statusMessage;
 }
 
 // Regression: a normal well-conditioned fit still converges after the
