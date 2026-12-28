@@ -3,16 +3,19 @@
 
 #include "reference_harness.h"
 
+#include "fit_diagnostics.h"
 #include "formula/expression_eval.h"
 #include "formula/formula.h"
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
-#include <limits>
 #include <sstream>
+#include <stdexcept>
 
 namespace Vestige
 {
@@ -20,14 +23,38 @@ namespace Vestige
 namespace
 {
 
-InputSweep parseInputSweep(const nlohmann::json& j)
+/// Throws unless @a j is an object whose keys are all in @a known or start with
+/// '$', as "$comment" does. An ignored key would leave a case checking less
+/// than its author thinks.
+void requireKnownKeys(const nlohmann::json& j, const std::string& where,
+                      std::initializer_list<const char*> known)
 {
-    InputSweep s;
-    if (j.contains("values") && j["values"].is_array())
+    if (!j.is_object())
+        throw std::runtime_error(where + " is not an object");
+    for (const auto& entry : j.items())
     {
-        for (const auto& v : j["values"])
-            s.values.push_back(v.get<float>());
+        const std::string& key = entry.key();
+        const bool isKnown = key.rfind('$', 0) == 0
+            || std::find(known.begin(), known.end(), key) != known.end();
+        if (!isKnown)
+            throw std::runtime_error("unknown key '" + key + "' in " + where);
     }
+}
+
+/// The member @a key, or an empty object without one. Throws unless it is an object.
+nlohmann::json objectMember(const nlohmann::json& j, const char* key)
+{
+    const nlohmann::json member = j.value(key, nlohmann::json::object());
+    if (!member.is_object())
+        throw std::runtime_error(std::string("'") + key + "' is not an object");
+    return member;
+}
+
+InputSweep parseInputSweep(const nlohmann::json& j, const std::string& input)
+{
+    requireKnownKeys(j, "the sweep of '" + input + "'", {"values", "min", "max", "step", "count"});
+    InputSweep s;
+    if (j.contains("values")) s.values = j["values"].get<std::vector<float>>();
     if (j.contains("min"))   s.min   = j["min"].get<float>();
     if (j.contains("max"))   s.max   = j["max"].get<float>();
     if (j.contains("step"))  s.step  = j["step"].get<float>();
@@ -35,74 +62,69 @@ InputSweep parseInputSweep(const nlohmann::json& j)
     return s;
 }
 
-CoefficientBound parseCoefficientBound(const nlohmann::json& j)
+CoefficientBound parseCoefficientBound(const nlohmann::json& j, const std::string& coefficient)
 {
+    requireKnownKeys(j, "the bound of '" + coefficient + "'",
+                     {"expected", "tolerance", "relative_tolerance"});
     CoefficientBound b;
-    b.expected = j.value("expected", 0.0f);
-    if (j.contains("tolerance") && j["tolerance"].is_number())
+    b.expected = j.at("expected").get<float>();
+    if (j.contains("tolerance"))
         b.absolute_tolerance = j["tolerance"].get<float>();
-    if (j.contains("relative_tolerance") && j["relative_tolerance"].is_number())
+    if (j.contains("relative_tolerance"))
         b.relative_tolerance = j["relative_tolerance"].get<float>();
     return b;
 }
 
 EvaluationPoint parseEvaluationPoint(const nlohmann::json& j)
 {
+    requireKnownKeys(j, "an evaluation point", {"inputs", "expected_output", "tolerance"});
     EvaluationPoint p;
-    if (j.contains("inputs") && j["inputs"].is_object())
-    {
-        for (const auto& it : j["inputs"].items())
-            p.inputs[it.key()] = it.value().get<float>();
-    }
-    p.expected_output = j.value("expected_output", 0.0f);
-    if (j.contains("tolerance") && j["tolerance"].is_number())
+    const nlohmann::json inputs = objectMember(j, "inputs");
+    for (const auto& it : inputs.items())
+        p.inputs[it.key()] = it.value().get<float>();
+    p.expected_output = j.at("expected_output").get<float>();
+    if (j.contains("tolerance"))
         p.tolerance = j["tolerance"].get<float>();
     return p;
 }
 
-/// Throws nlohmann::json::exception on a field of the wrong type.
+/// Throws on a field of the wrong type and on a key it does not know.
 ReferenceCase parseReferenceCase(const nlohmann::json& j)
 {
+    requireKnownKeys(j, "the case",
+                     {"formula_name", "notes", "reference_formula", "canonical_coefficients",
+                      "input_sweep", "expected", "weights", "evaluation_points"});
     ReferenceCase c;
     c.formula_name = j.value("formula_name", "");
     c.notes = j.value("notes", "");
     c.reference_formula = j.value("reference_formula", "");
 
-    if (j.contains("canonical_coefficients") &&
-        j["canonical_coefficients"].is_object())
-    {
-        for (const auto& it : j["canonical_coefficients"].items())
-            c.canonical_coefficients[it.key()] = it.value().get<float>();
-    }
+    const nlohmann::json coefficients = objectMember(j, "canonical_coefficients");
+    for (const auto& it : coefficients.items())
+        c.canonical_coefficients[it.key()] = it.value().get<float>();
 
-    if (j.contains("input_sweep") && j["input_sweep"].is_object())
-    {
-        for (const auto& it : j["input_sweep"].items())
-            c.input_sweep[it.key()] = parseInputSweep(it.value());
-    }
+    const nlohmann::json sweeps = objectMember(j, "input_sweep");
+    for (const auto& it : sweeps.items())
+        c.input_sweep[it.key()] = parseInputSweep(it.value(), it.key());
 
-    if (j.contains("expected") && j["expected"].is_object())
-    {
-        const auto& e = j["expected"];
-        c.r_squared_min     = e.value("r_squared_min",     0.0f);
-        c.rmse_max          = e.value("rmse_max",          std::numeric_limits<float>::infinity());
-        c.max_abs_error_max = e.value("max_abs_error_max", std::numeric_limits<float>::infinity());
-        c.must_converge     = e.value("must_converge",     false);
-        if (e.contains("coefficients") && e["coefficients"].is_object())
-        {
-            for (const auto& it : e["coefficients"].items())
-                c.coefficient_bounds[it.key()] = parseCoefficientBound(it.value());
-        }
-    }
+    const nlohmann::json e = objectMember(j, "expected");
+    requireKnownKeys(e, "'expected'", {"r_squared_min", "rmse_max", "max_abs_error_max",
+                                       "must_converge", "coefficients"});
+    c.r_squared_min     = e.value("r_squared_min",     c.r_squared_min);
+    c.rmse_max          = e.value("rmse_max",          c.rmse_max);
+    c.max_abs_error_max = e.value("max_abs_error_max", c.max_abs_error_max);
+    c.must_converge     = e.value("must_converge",     c.must_converge);
+    const nlohmann::json bounds = objectMember(e, "coefficients");
+    for (const auto& it : bounds.items())
+        c.coefficient_bounds[it.key()] = parseCoefficientBound(it.value(), it.key());
 
-    if (j.contains("weights") && j["weights"].is_array())
-    {
-        for (const auto& v : j["weights"])
-            c.weights.push_back(v.get<float>());
-    }
+    if (j.contains("weights"))
+        c.weights = j["weights"].get<std::vector<float>>();
 
-    if (j.contains("evaluation_points") && j["evaluation_points"].is_array())
+    if (j.contains("evaluation_points"))
     {
+        if (!j["evaluation_points"].is_array())
+            throw std::runtime_error("'evaluation_points' is not a list");
         for (const auto& ep : j["evaluation_points"])
             c.evaluation_points.push_back(parseEvaluationPoint(ep));
     }
@@ -310,6 +332,24 @@ synthesizeDataset(const ReferenceCase& c, const FormulaLibrary& library)
 // executeReferenceCase
 // ---------------------------------------------------------------------------
 
+namespace
+{
+
+/// True when a bad fit could fail the case. must_converge alone is no such
+/// limit: a fit can settle far from the data.
+bool limitsTheFit(const ReferenceCase& c)
+{
+    return c.r_squared_min > 0.0f || std::isfinite(c.rmse_max) || std::isfinite(c.max_abs_error_max)
+        || std::any_of(c.coefficient_bounds.begin(), c.coefficient_bounds.end(),
+                       [](const auto& entry)
+                       {
+                           return entry.second.absolute_tolerance.has_value()
+                               || entry.second.relative_tolerance.has_value();
+                       });
+}
+
+} // namespace
+
 ReferenceResult
 executeReferenceCase(const ReferenceCase& c, const FormulaLibrary& library)
 {
@@ -433,6 +473,14 @@ executeReferenceCase(const ReferenceCase& c, const FormulaLibrary& library)
         weights = c.weights;
     }
 
+    if (!limitsTheFit(c))
+    {
+        r.failures.push_back("the case sets no limit on the fit, so it checks nothing: 'expected' "
+                             "needs r_squared_min, rmse_max, max_abs_error_max or a coefficient "
+                             "with a tolerance");
+        return r;
+    }
+
     // Start the fit from the formula library's default coefficients
     // (NOT from the canonical ones — that would be tautological).
     // The fitter's job is to recover the canonical values from
@@ -445,13 +493,19 @@ executeReferenceCase(const ReferenceCase& c, const FormulaLibrary& library)
                                    formula->coefficients,
                                    QualityTier::FULL, {});
     r.fit = fit;
+    if (!hasFitNumbers(fit))
+    {
+        r.failures.push_back("the fit did not run: " + fit.statusMessage);
+        return r;
+    }
 
     if (c.must_converge && !fit.converged)
     {
         r.failures.push_back("did not converge: " + fit.statusMessage);
     }
 
-    if (fit.rSquared < c.r_squared_min)
+    // Each limit is written as !(within it), so a NaN fails.
+    if (!(fit.rSquared >= c.r_squared_min))
     {
         std::ostringstream oss;
         oss << "r_squared " << fit.rSquared << " < "
@@ -459,14 +513,14 @@ executeReferenceCase(const ReferenceCase& c, const FormulaLibrary& library)
         r.failures.push_back(oss.str());
     }
 
-    if (fit.rmse > c.rmse_max)
+    if (!(fit.rmse <= c.rmse_max))
     {
         std::ostringstream oss;
         oss << "rmse " << fit.rmse << " > " << c.rmse_max << " (maximum)";
         r.failures.push_back(oss.str());
     }
 
-    if (fit.maxError > c.max_abs_error_max)
+    if (!(fit.maxError <= c.max_abs_error_max))
     {
         std::ostringstream oss;
         oss << "max_abs_error " << fit.maxError << " > "

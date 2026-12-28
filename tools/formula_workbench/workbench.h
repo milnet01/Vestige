@@ -26,6 +26,8 @@
 #include "formula/formula_preset.h"
 
 #include <deque>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -53,7 +55,11 @@ public:
     /// `ImGui::DestroyContext()`.
     void shutdownGui();
 
-    /// @brief True once the user picked Quit in the File menu.
+    /// @brief Ends the Workbench, or asks first when that would lose work.
+    ///        Quit in the File menu and closing the window both come here.
+    void requestQuit();
+
+    /// @brief True once the Workbench may close.
     bool quitRequested() const { return m_quitRequested; }
 
     /// @brief One row of the PySR symbolic-regression leaderboard.
@@ -83,6 +89,7 @@ private:
     void renderSuggestionsPanel();   ///< §3.6 GUI — LLM-ranked formula shortlist.
     void renderPySRPanel();          ///< §3.5 GUI — PySR symbolic regression discovery.
     void renderNodeEditor();         ///< Phase 9E — visual formula composition panel.
+    void renderQuestions();          ///< The box that asks before work is lost or data goes to another formula.
 
     // -- Actions --------------------------------------------------------------
     void selectFormula(const std::string& name);
@@ -109,8 +116,12 @@ private:
     void pollFileDialog();          ///< Imports the file picked, once the dialog has closed
     void batchFitCategory();        ///< Fit all formulas in the current category
     /// Writes a preset's values into the library and into the shown coefficients.
-    /// The loaded data and the fit stay.
+    /// The loaded data stay. A fit goes when the preset changes the selected
+    /// formula: Export and Copy would otherwise write the fit's values.
     void applyPresetToLibrary(const FormulaPreset& preset);
+    void dropFit();
+    /// @return What closing now would lose, one line each; empty when nothing.
+    std::string listUnsavedWork() const;
 
     // -- Formula library & presets --------------------------------------------
     FormulaLibrary m_library;
@@ -121,7 +132,18 @@ private:
     const FormulaDefinition* m_selectedFormula = nullptr;
     std::string m_categoryFilter = "All";
     bool m_quitRequested = false;
+    bool m_isAskingToQuit = false;
     AsyncDriverJob m_fileDialogJob;  ///< The open file dialog, if there is one.
+    std::string m_fileDialogFormula; ///< The formula that was selected when it opened.
+    std::string m_csvToConfirm;      ///< A picked file waiting for an answer: another formula is selected now.
+
+    // -- What closing would lose ----------------------------------------------
+    bool m_hasHandEditedData = false;
+    bool m_isFitExported = false;
+    std::map<std::string, float> m_startingCoefficients;  ///< As the Workbench last set or exported them.
+    std::map<std::string, float> m_exportedCoefficients;
+    std::set<std::string> m_unexportedImports;            ///< PySR formulas that are only in memory.
+    bool m_hasUnusedPysrResult = false;                   ///< A search found equations and none was imported.
     char m_searchBuf[128] = "";
 
     // -- Data -----------------------------------------------------------------
@@ -231,11 +253,23 @@ private:
     void sampleReferenceCurve();
 
     // -- Undo/redo for coefficients (improvement #9) --------------------------
+    struct LibraryValues
+    {
+        std::map<std::string, float> coefficients;
+        std::string source;
+    };
     struct CoeffSnapshot
     {
         std::map<std::string, float> values;
         std::string description;
+        /// The library formulas a preset changed, by name, as they were.
+        std::map<std::string, LibraryValues> library;
     };
+    /// Puts @a snapshot back.
+    /// @return The state it replaced, for the opposite step.
+    CoeffSnapshot swapIn(const CoeffSnapshot& snapshot);
+    /// What the library holds for these formulas.
+    std::map<std::string, LibraryValues> libraryValuesOf(const std::vector<std::string>& names) const;
     std::deque<CoeffSnapshot> m_undoStack;
     std::deque<CoeffSnapshot> m_redoStack;
     static constexpr size_t MAX_UNDO = 50;

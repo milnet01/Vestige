@@ -65,7 +65,6 @@ int main(int argc, char** argv)
     if (auto rc = Vestige::runReferenceCasesCli(argc, argv))
         return *rc;
 
-
     // A mistyped command would otherwise open the window, which a script
     // that calls this cannot see.
     if (argc > 1)
@@ -127,9 +126,15 @@ int main(int argc, char** argv)
     workbench.initializeGui();
 
     // Main loop
-    while (!glfwWindowShouldClose(window) && !workbench.quitRequested())
+    while (!workbench.quitRequested())
     {
         glfwPollEvents();
+        if (glfwWindowShouldClose(window))
+        {
+            // The Workbench decides: it may have to ask first.
+            glfwSetWindowShouldClose(window, GLFW_FALSE);
+            workbench.requestQuit();
+        }
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();

@@ -261,6 +261,28 @@ TEST(BenchmarkAicBic, AnErrorThatIsNotANumberIsDegenerate_1132)
     EXPECT_TRUE(computeAicBic(INFINITY, 10, 2).degenerate);
 }
 
+TEST(BenchmarkRun, AFinishedFitWithAHugeErrorIsStillRanked_1132)
+{
+    // Residuals near 1e20: their squares overflow a float, their RMSE does not.
+    FormulaDefinition line;
+    line.name = "line";
+    line.inputs = {{"x", FormulaValueType::FLOAT, "", 1.0f}};
+    line.output = {FormulaValueType::FLOAT, ""};
+    line.coefficients = {{"a", 1.0f}};
+    line.expressions[QualityTier::FULL] =
+        ExprNode::binaryOp("*", ExprNode::variable("a"), ExprNode::variable("x"));
+    FormulaLibrary library;
+    library.registerFormula(std::move(line));
+
+    std::vector<DataPoint> data;
+    for (int i = 1; i <= 6; ++i)
+        data.push_back({{{"x", static_cast<float>(i)}}, i % 2 == 0 ? 1e20f : -1e20f});
+    const auto entries = runBenchmark(library, data);
+    ASSERT_EQ(entries.size(), 1u);
+    EXPECT_TRUE(entries[0].aic_defined) << entries[0].status;
+    EXPECT_GT(entries[0].rmse, 1e19f);
+}
+
 TEST(BenchmarkRun, AFormulaWithNoFiniteValueIsSkippedWithTheReason_1132)
 {
     // a * 1e38 * x overflows a float at x = 1e6, so no fit can start.

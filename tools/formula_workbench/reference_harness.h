@@ -67,8 +67,8 @@ namespace Vestige
 /// Absolute tolerance (``tolerance``) or relative
 /// (``relative_tolerance``, expressed as a fraction of ``expected``).
 /// Caller picks the appropriate form per spec; specifying neither
-/// makes the coefficient pass automatically (useful when only
-/// fit-quality matters).
+/// makes the coefficient pass automatically, and does not count as a
+/// limit on the fit.
 struct CoefficientBound
 {
     float expected = 0.0f;
@@ -164,7 +164,8 @@ struct ReferenceResult
 /// @brief Parse a ``reference_cases/*.json`` file.
 ///
 /// Returns ``std::nullopt`` and populates ``errorOut`` on parse or
-/// I/O error. On success the returned ``ReferenceCase`` is
+/// I/O error, and names a key it does not know (one that starts with
+/// ``$``, as ``$comment`` does, is a remark). On success the returned ``ReferenceCase`` is
 /// ready to run through ``executeReferenceCase``.
 std::optional<ReferenceCase>
 loadReferenceCase(const std::string& path, std::string& errorOut);
@@ -184,7 +185,8 @@ synthesizeDataset(const ReferenceCase& c, const FormulaLibrary& library);
 ///
 /// Never throws; all failures go into ``result.failures`` with a
 /// short message. A case that can't locate its formula is a
-/// ``failed`` result, not an exception.
+/// ``failed`` result, not an exception. So is a fit case that sets no
+/// limit on the fit, or whose fit could not run.
 ReferenceResult
 executeReferenceCase(const ReferenceCase& c, const FormulaLibrary& library);
 

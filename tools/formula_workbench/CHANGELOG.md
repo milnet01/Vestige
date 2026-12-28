@@ -9,8 +9,10 @@ All notable changes to the Formula Workbench are documented in this file.
 ### Fixed
 
 - **Applying a preset keeps your data (3D_E-1134).** `Apply Preset to
-  Library` cleared the loaded data points and the fit. It now changes only
-  the coefficients the preset names, and Undo restores them.
+  Library` cleared the loaded data points. It now changes only the
+  coefficients the preset names. Undo restores them, in the library too. A
+  fit goes when the preset changes its formula: Export wrote the fit's values
+  while the window showed the preset's.
 - **Pressing Fit does less work (3D_E-1198).** The convergence chart
   repeated the whole fit for every iteration cap up to the maximum. It now
   stops at the iteration the fit ended on and reuses the fit's own result.
@@ -26,6 +28,17 @@ All notable changes to the Formula Workbench are documented in this file.
 - **The window no longer freezes while the file dialog is open (3D_E-1299).**
   Where `kdialog` is installed, Cancel no longer opens a second dialog.
 - **Quit in the File menu closes the Workbench (3D_E-1299).** It did nothing.
+- **Quit and closing the window ask before work is lost (3D_E-1299).** They
+  list what no file holds: data points you typed, a fit or coefficients you
+  did not export, and PySR's search and formulas. Cancel is the default.
+- **A file opened for one formula does not land in another (3D_E-1299).** The
+  Workbench asks when you selected another formula while the dialog was open.
+- **A reference case that checks nothing fails (3D_E-1300).** This is a fit
+  case with no limit on the fit, or one whose fit could not run. A key the
+  Workbench does not know is an error that names it; keys that start with
+  `$` stay free for remarks.
+- **`--self-benchmark` keeps a finished fit with a very large error
+  (3D_E-1132).** It was listed as skipped.
 - **A number PySR's text cuts short, or one too large, is refused
   (3D_E-1299).** `1e` and `1e99` were imported as other numbers.
 - **A reference case with a field of the wrong type is reported

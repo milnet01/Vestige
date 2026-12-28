@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <string>
 #include <thread>
@@ -50,6 +51,15 @@ struct WorkbenchTestAccess
     void pollFileDialog() { workbench.pollFileDialog(); }
     bool dialogIsOpen() const { return workbench.m_fileDialogJob.isRunning(); }
     void drawMenuBar() { workbench.renderMenuBar(); }
+    void drawQuestions() { workbench.renderQuestions(); }
+    void requestQuit() { workbench.requestQuit(); }
+    std::string unsavedWork() const { return workbench.listUnsavedWork(); }
+    bool importEquation(const std::string& text)
+    {
+        Workbench::PySREquation equation;
+        equation.equation = text;
+        return workbench.importPySREquationAsLibrary(equation);
+    }
     bool quitRequested() const { return workbench.quitRequested(); }
     std::uint64_t dataRevision() const { return workbench.m_dataPoints.revision(); }
     void copyAsCpp() { workbench.copyFormulaAs(Workbench::CodeLanguage::CPP); }
@@ -88,6 +98,20 @@ std::string readFile(const std::filesystem::path& path)
 {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// Eight rows whose columns are named by @a header; the last is the observed one.
+void writeCsv(const std::string& path, const std::string& header)
+{
+    std::ofstream out(path);
+    out << header << '\n';
+    const auto columns = std::count(header.begin(), header.end(), ',') + 1;
+    for (int row = 1; row <= 8; ++row)
+    {
+        for (long c = 0; c < columns; ++c)
+            out << (c > 0 ? "," : "") << static_cast<float>(row) * 0.25f + static_cast<float>(c);
+        out << '\n';
+    }
 }
 
 /// Runs in an empty folder: the Workbench keeps its history in the current one.
@@ -215,7 +239,82 @@ TEST_F(WorkbenchActions, UndoStillWorksWhenTheSameFormulaIsSelectedAgain)
     EXPECT_EQ(m_bench.coefficients()["alpha"], 0.75f);
 }
 
-TEST_F(WorkbenchActions, ApplyingAPresetKeepsTheLoadedDataAndTheFit_1134)
+namespace
+{
+
+FormulaPreset presetFor(const std::string& formula, const std::string& coefficient, float value)
+{
+    FormulaPreset preset;
+    preset.name = "test_preset";
+    preset.displayName = "Test preset";
+    preset.overrides.push_back({formula, {{coefficient, value}}, ""});
+    return preset;
+}
+
+} // namespace
+
+TEST_F(WorkbenchActions, AFitOfOtherValuesDoesNotOutliveAPreset_1299)
+{
+    m_bench.select("gerstner_wave");
+    m_bench.generateData();
+    m_bench.fit();
+    m_bench.validate();
+    m_bench.applyPreset(presetFor("beer_lambert", "alpha", 0.5f));
+    EXPECT_TRUE(m_bench.hasFit()) << "the preset did not touch the fitted formula";
+
+    m_bench.applyPreset(presetFor("gerstner_wave", "amplitude", 3.25f));
+    EXPECT_FALSE(m_bench.hasFit());
+    EXPECT_FALSE(m_bench.hasValidation());
+    EXPECT_TRUE(m_bench.convergence().empty());
+    m_bench.exportTo("out.json");
+    EXPECT_EQ(exportedCoefficients("out.json").at("amplitude").get<float>(), 3.25f);
+}
+
+TEST_F(WorkbenchActions, APresetTheLibraryRefusesLeavesTheFit_1299)
+{
+    m_bench.select("beer_lambert");
+    m_bench.generateData();
+    m_bench.fit();
+    const auto before = m_bench.coefficients();
+    FormulaPreset preset = presetFor("beer_lambert", "alpha", 9.0f);
+    preset.overrides[0].coefficients["depth"] = 1.0f;  // the name of an input
+    m_bench.applyPreset(preset);
+    EXPECT_TRUE(m_bench.hasFit());
+    EXPECT_EQ(m_bench.coefficients(), before);
+}
+
+TEST_F(WorkbenchActions, UndoTakesAPresetBackOutOfTheLibrary_1299)
+{
+    writeCsv("points.csv", "I0,depth,seen");
+    m_bench.select("beer_lambert");
+    const float alpha = m_bench.library().findByName("beer_lambert")->coefficients.at("alpha");
+    const float amplitude = m_bench.library().findByName("gerstner_wave")->coefficients.at("amplitude");
+    const std::string source = m_bench.library().findByName("beer_lambert")->source;
+    FormulaPreset preset = presetFor("beer_lambert", "alpha", 9.0f);
+    preset.overrides.push_back({"gerstner_wave", {{"amplitude", 3.25f}}, ""});
+    m_bench.applyPreset(preset);
+    const auto inLibrary = [this](const char* formula, const char* coefficient)
+    { return m_bench.library().findByName(formula)->coefficients.at(coefficient); };
+    ASSERT_EQ(inLibrary("beer_lambert", "alpha"), 9.0f);
+
+    m_bench.undo();
+    EXPECT_EQ(inLibrary("beer_lambert", "alpha"), alpha);
+    EXPECT_EQ(inLibrary("gerstner_wave", "amplitude"), amplitude) << "the formulas not on screen too";
+    EXPECT_EQ(m_bench.library().findByName("beer_lambert")->source, source);
+    // With a history that does not match, an import shows the library's values.
+    std::ofstream(HISTORY_FILE) << R"({"version": 1, "entries": []})";
+    m_bench.importCsv("points.csv");
+    EXPECT_EQ(m_bench.coefficients().at("alpha"), alpha);
+
+    m_bench.redo();
+    EXPECT_EQ(inLibrary("beer_lambert", "alpha"), 9.0f);
+    EXPECT_EQ(inLibrary("gerstner_wave", "amplitude"), 3.25f);
+    EXPECT_EQ(m_bench.coefficients().at("alpha"), 9.0f);
+    m_bench.undo();
+    EXPECT_EQ(inLibrary("beer_lambert", "alpha"), alpha);
+}
+
+TEST_F(WorkbenchActions, ApplyingAPresetKeepsTheLoadedData_1134)
 {
     m_bench.select("gerstner_wave");
     m_bench.generateData();
@@ -225,14 +324,9 @@ TEST_F(WorkbenchActions, ApplyingAPresetKeepsTheLoadedDataAndTheFit_1134)
     ASSERT_TRUE(m_bench.hasFit());
     m_bench.coefficients()["k"] = 42.0f;  // edited, and not in the preset
 
-    FormulaPreset preset;
-    preset.name = "test_waves";
-    preset.displayName = "Test waves";
-    preset.overrides.push_back({"gerstner_wave", {{"amplitude", 3.25f}}, ""});
-    m_bench.applyPreset(preset);
+    m_bench.applyPreset(presetFor("gerstner_wave", "amplitude", 3.25f));
 
     EXPECT_EQ(m_bench.data().size(), points);
-    EXPECT_TRUE(m_bench.hasFit());
     EXPECT_EQ(m_bench.coefficients().at("amplitude"), 3.25f);
     EXPECT_EQ(m_bench.coefficients().at("k"), 42.0f);
 
@@ -289,25 +383,6 @@ TEST_F(WorkbenchActions, ExportLeavesAHistoryItCannotReadAsItIs)
         EXPECT_NE(m_bench.status().find("history"), std::string::npos) << m_bench.status();
     }
 }
-
-namespace
-{
-
-/// Eight rows whose columns are named by @a header; the last is the observed one.
-void writeCsv(const std::string& path, const std::string& header)
-{
-    std::ofstream out(path);
-    out << header << '\n';
-    const auto columns = std::count(header.begin(), header.end(), ',') + 1;
-    for (int row = 1; row <= 8; ++row)
-    {
-        for (long c = 0; c < columns; ++c)
-            out << (c > 0 ? "," : "") << static_cast<float>(row) * 0.25f + static_cast<float>(c);
-        out << '\n';
-    }
-}
-
-} // namespace
 
 TEST_F(WorkbenchActions, ACsvWithoutTheFormulasColumnsShowsAnErrorInsteadOfFitting_1119)
 {
@@ -392,8 +467,10 @@ TEST_F(WorkbenchActions, ACellOfTheDataTableCanBeEdited_1215)
     ASSERT_NE(table, nullptr);
     const int secondRow = 1;
     const ImGuiID row = ImHashData(&secondRow, sizeof(secondRow), table->ID);
+    EXPECT_EQ(m_bench.unsavedWork(), "");
     ASSERT_TRUE(panel.type(ImHashStr("##observed", 0, row), "7.5"));
 
+    EXPECT_NE(m_bench.unsavedWork().find("data points"), std::string::npos);
     EXPECT_FLOAT_EQ(m_bench.data()[1].observed, 7.5f);
     EXPECT_FLOAT_EQ(m_bench.data()[0].observed, 0.0f);
 }
@@ -416,14 +493,14 @@ TEST_F(WorkbenchActions, OnlyAChangeOfTheDataRaisesItsRevision_1299)
     EXPECT_NE(m_bench.dataRevision(), generated) << "the plot would not show the new rows";
 }
 
-TEST_F(WorkbenchActions, QuitInTheFileMenuAsksToClose_1299)
+namespace
 {
-    Vestige::Test::PanelDriver panel([this]
-    {
-        ImGui::Begin("Menu", nullptr, ImGuiWindowFlags_MenuBar);
-        m_bench.drawMenuBar();
-        ImGui::End();
-    });
+
+const char* const QUIT_BOX = "Quit the Workbench?";
+
+/// Draws the menu bar and the questions, and picks Quit in the File menu.
+void pickQuit(Vestige::Test::PanelDriver& panel, WorkbenchTestAccess& bench)
+{
     panel.frames(3);
     ImGuiWindow* window = ImGui::FindWindowByName("Menu");
     ASSERT_NE(window, nullptr);
@@ -433,7 +510,7 @@ TEST_F(WorkbenchActions, QuitInTheFileMenuAsksToClose_1299)
         if (open->Active && (open->Flags & ImGuiWindowFlags_ChildMenu || open->Flags & ImGuiWindowFlags_Popup))
             menu = open;
     ASSERT_NE(menu, nullptr) << "the File menu did not open";
-    EXPECT_FALSE(m_bench.quitRequested());
+    EXPECT_FALSE(bench.quitRequested());
     // Straight to the last entry: panel.click() sweeps over the menu bar, and
     // hovering another menu there closes this one.
     ImGuiIO& io = ImGui::GetIO();
@@ -444,8 +521,81 @@ TEST_F(WorkbenchActions, QuitInTheFileMenuAsksToClose_1299)
     io.AddMouseButtonEvent(0, true);
     panel.frames();
     io.AddMouseButtonEvent(0, false);
-    panel.frames();
+    panel.frames(3);
+}
+
+std::function<void()> menuAndQuestions(WorkbenchTestAccess& bench)
+{
+    return [&bench]
+    {
+        ImGui::Begin("Menu", nullptr, ImGuiWindowFlags_MenuBar);
+        bench.drawMenuBar();
+        ImGui::End();
+        bench.drawQuestions();
+    };
+}
+
+} // namespace
+
+TEST_F(WorkbenchActions, QuitWithNothingToLoseClosesAtOnce_1299)
+{
+    writeCsv("points.csv", "I0,depth,seen");
+    m_bench.select("beer_lambert");
+    m_bench.importCsv("points.csv");  // the file still holds these
+    Vestige::Test::PanelDriver panel(menuAndQuestions(m_bench));
+    ASSERT_NO_FATAL_FAILURE(pickQuit(panel, m_bench));
     EXPECT_TRUE(m_bench.quitRequested());
+}
+
+TEST_F(WorkbenchActions, QuitWithAnUnexportedFitAsksFirst_1299)
+{
+    m_bench.select("beer_lambert");
+    m_bench.generateData();
+    m_bench.fit();
+    Vestige::Test::PanelDriver panel(menuAndQuestions(m_bench));
+    ASSERT_NO_FATAL_FAILURE(pickQuit(panel, m_bench));
+    EXPECT_FALSE(m_bench.quitRequested()) << "the fit was thrown away";
+    ASSERT_TRUE(ImGui::IsPopupOpen(QUIT_BOX, ImGuiPopupFlags_AnyPopupId));
+
+    // Enter gives the default answer: go on working.
+    panel.press(ImGuiKey_Enter);
+    EXPECT_FALSE(m_bench.quitRequested());
+    EXPECT_FALSE(ImGui::IsPopupOpen(QUIT_BOX, ImGuiPopupFlags_AnyPopupId));
+    EXPECT_TRUE(m_bench.hasFit());
+
+    m_bench.requestQuit();  // as closing the window does
+    panel.frames(3);
+    EXPECT_FALSE(m_bench.quitRequested());
+    panel.press(ImGuiKey_Escape);
+    panel.frames(3);
+    EXPECT_FALSE(m_bench.quitRequested());
+    EXPECT_FALSE(ImGui::IsPopupOpen(QUIT_BOX, ImGuiPopupFlags_AnyPopupId));
+
+    m_bench.requestQuit();
+    panel.frames(3);
+    ASSERT_TRUE(panel.click(panel.idIn(QUIT_BOX, "Quit and lose it")));
+    EXPECT_TRUE(m_bench.quitRequested());
+}
+
+TEST_F(WorkbenchActions, UnsavedWorkIsWhatNoFileHolds_1299)
+{
+    EXPECT_EQ(m_bench.unsavedWork(), "");
+    m_bench.select("beer_lambert");
+    EXPECT_EQ(m_bench.unsavedWork(), "");
+    m_bench.coefficients()["alpha"] = 0.75f;
+    EXPECT_NE(m_bench.unsavedWork().find("coefficients"), std::string::npos);
+    m_bench.exportTo("edited.json");
+    EXPECT_EQ(m_bench.unsavedWork(), "");
+
+    m_bench.generateData();
+    EXPECT_EQ(m_bench.unsavedWork(), "");
+    m_bench.fit();
+    EXPECT_NE(m_bench.unsavedWork().find("fit of 'beer_lambert'"), std::string::npos);
+    m_bench.exportTo("fitted.json");
+    EXPECT_EQ(m_bench.unsavedWork(), "");
+
+    ASSERT_TRUE(m_bench.importEquation("2.5 * x"));
+    EXPECT_NE(m_bench.unsavedWork().find("imported formula 'pysr_"), std::string::npos);
 }
 
 namespace
@@ -504,6 +654,33 @@ TEST_F(WorkbenchActions, TheFileDialogDoesNotHoldTheWindow_1299)
 
     std::ofstream("close") << "x";
     ASSERT_TRUE(waitForDialog(m_bench));
+    EXPECT_EQ(m_bench.data().size(), 8u) << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, AFilePickedForAnotherFormulaIsAskedAbout_1299)
+{
+    writeCsv("picked.csv", "I0,depth,seen");
+    const char* const box = "Load into another formula?";
+    const FakeDialogs dialogs("echo picked.csv", "exit 1");
+    const auto pickAcrossASelection = [this]
+    {
+        m_bench.select("exponential_fog");
+        m_bench.openFileDialog();
+        m_bench.select("beer_lambert");
+        return waitForDialog(m_bench);
+    };
+    Vestige::Test::PanelDriver panel([this] { m_bench.drawQuestions(); });
+    ASSERT_TRUE(pickAcrossASelection());
+    EXPECT_TRUE(m_bench.data().empty()) << "the file went to a formula it was not opened for";
+    panel.frames(3);
+    ASSERT_TRUE(ImGui::IsPopupOpen(box, ImGuiPopupFlags_AnyPopupId));
+    panel.press(ImGuiKey_Enter);
+    EXPECT_TRUE(m_bench.data().empty());
+    EXPECT_FALSE(ImGui::IsPopupOpen(box, ImGuiPopupFlags_AnyPopupId));
+
+    ASSERT_TRUE(pickAcrossASelection());
+    panel.frames(3);
+    ASSERT_TRUE(panel.click(panel.idIn(box, "Load into beer_lambert")));
     EXPECT_EQ(m_bench.data().size(), 8u) << m_bench.status();
 }
 

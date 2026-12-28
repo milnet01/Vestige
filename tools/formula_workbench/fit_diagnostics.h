@@ -35,6 +35,11 @@ bool clampFitToBounds(const FormulaDefinition& formula,
                       const std::map<std::string, CoeffBound>& bounds,
                       FitResult& result);
 
+/// @brief True when the fitter ran and `result` holds its numbers. False when
+/// it could not start, which leaves RMSE and R² at 0 as an exact fit would.
+/// A finished fit's `finalError` may be infinite: it is a sum of squares.
+bool hasFitNumbers(const FitResult& result);
+
 /// @brief Model-selection statistics for one fit.
 struct FitDiagnostics
 {

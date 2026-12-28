@@ -8,6 +8,7 @@
 #include "benchmark.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Vestige
 {
@@ -34,6 +35,12 @@ bool clampFitToBounds(const FormulaDefinition& formula,
     if (moved)
         CurveFitter::rescore(formula, data, result);
     return moved;
+}
+
+bool hasFitNumbers(const FitResult& result)
+{
+    const bool isUnscored = !std::isfinite(result.finalError) && result.rmse == 0.0f;
+    return !result.coefficients.empty() && std::isfinite(result.rmse) && !isUnscored;
 }
 
 FitDiagnostics computeFitDiagnostics(const FitResult& result, int nPoints)

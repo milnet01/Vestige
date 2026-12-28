@@ -3,6 +3,7 @@
 
 #include "benchmark.h"
 
+#include "fit_diagnostics.h"
 #include "fit_history.h"
 #include "parse_number.h"
 #include "reference_harness.h"
@@ -328,10 +329,10 @@ runBenchmark(const FormulaLibrary& library,
 
         FitResult fr = CurveFitter::fit(
             *formula, data, initial, QualityTier::FULL, {});
-        if (fr.coefficients.empty() || !std::isfinite(fr.finalError))
+        if (!hasFitNumbers(fr))
         {
-            // The fitter could not start: too few points, for example, or a
-            // formula that gives no finite value at the starting guess.
+            // Too few points, for example, or a formula that gives no finite
+            // value at the starting guess.
             out.push_back(skipEntry(formula->name, fr.statusMessage));
             continue;
         }

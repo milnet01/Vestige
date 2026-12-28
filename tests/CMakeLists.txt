@@ -645,6 +645,19 @@ if(WIN32)
     target_compile_options(update_swap_stand_in PRIVATE /W4 /WX)
 endif()
 
+# The built Workbench refuses an argument no command takes; it used to open its
+# window, which the timeout ends.
+if(TARGET formula_workbench)
+    add_test(
+        NAME WorkbenchRefusesAnUnknownArgument
+        COMMAND sh -c "\"$0\" --no-such-command || echo \"exit $?\""
+                $<TARGET_FILE:formula_workbench>
+    )
+    set_tests_properties(WorkbenchRefusesAnUnknownArgument PROPERTIES
+                         TIMEOUT 60
+                         PASS_REGULAR_EXPRESSION "unknown argument '--no-such-command'.*exit 2")
+endif()
+
 # --- Phase 10 Localization L6 — string-coverage lint (design § 5.7) ----------
 # The audit is a standalone Python regex line-scan, so it runs as its own ctest
 # entries rather than inside the gtest binary.
@@ -684,6 +697,18 @@ if(Python3_FOUND)
             )
         endforeach()
     endif()
+
+    # The Formula Workbench's Python drivers.
+    add_test(
+        NAME WorkbenchDatasetCsv
+        COMMAND Python3::Interpreter -I
+                ${CMAKE_SOURCE_DIR}/tools/formula_workbench/tests/test_dataset_csv.py
+    )
+    add_test(
+        NAME WorkbenchLlmRankDisclosure
+        COMMAND Python3::Interpreter -I
+                ${CMAKE_SOURCE_DIR}/tools/formula_workbench/tests/test_llm_rank_disclosure.py
+    )
 
     # Which release may be marked Latest (3D_E-1099).
     add_test(

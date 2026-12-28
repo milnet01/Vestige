@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace Vestige;
@@ -177,7 +178,9 @@ TEST(ReferenceCaseLoad, FieldsOfTheWrongTypeAreAnErrorNotAThrow_1299)
              R"({"formula_name": 5})",
              R"({"formula_name": "beer_lambert", "canonical_coefficients": {"alpha": "one"}})",
              R"({"formula_name": "beer_lambert", "input_sweep": {"depth": {"count": "ten"}}})",
-             R"({"formula_name": "beer_lambert", "weights": ["heavy"]})"})
+             R"({"formula_name": "beer_lambert", "weights": ["heavy"]})",
+             R"({"formula_name": "beer_lambert", "expected": 3})",
+             R"({"formula_name": "beer_lambert", "evaluation_points": {"inputs": {}}})"})
     {
         std::ofstream(path) << text;
         std::string err;
@@ -200,6 +203,81 @@ TEST(ReferenceCaseEval, AMissingInputIsAFailureNotAThrow_1299)
     EXPECT_FALSE(result.passed);
     ASSERT_EQ(result.failures.size(), 1u);
     EXPECT_NE(result.failures[0].find("cannot be evaluated"), std::string::npos);
+}
+
+TEST(ReferenceCaseLoad, AnUnknownKeyIsNamed_1300)
+{
+    const Testing::ScopedTempDir dir("reference_unknown_key");
+    const auto path = dir.path() / "case.json";
+    const auto errorOf = [&path](const std::string& text)
+    {
+        std::ofstream(path) << text;
+        std::string err;
+        return loadReferenceCase(path.string(), err).has_value() ? std::string("loaded") : err;
+    };
+    const std::string start = R"({"$comment": "x", "formula_name": "beer_lambert", )";
+    EXPECT_EQ(errorOf(start + R"("expected": {"$comment": "x", "rmse_max": 0.1}})"), "loaded");
+    for (const auto& [rest, key] : std::vector<std::pair<std::string, std::string>>{
+             {R"("expcted": {"rmse_max": 0.1}})", "expcted"},
+             {R"("expected": {"rmse_maximum": 0.1}})", "rmse_maximum"},
+             {R"("expected": {"coefficients": {"alpha": {"expected": 1, "tolerence": 1}}}})", "tolerence"},
+             {R"("input_sweep": {"depth": {"minimum": 1}}})", "minimum"},
+             {R"("evaluation_points": [{"inputs": {}, "expected_output": 1, "tol": 1}]})", "tol"}})
+    {
+        const std::string error = errorOf(start + rest);
+        EXPECT_NE(error.find("unknown key '" + key + "'"), std::string::npos) << error;
+    }
+}
+
+namespace
+{
+
+/// A fit of the fog density to its own curve, with no limits.
+ReferenceCase fogCaseWithoutLimits()
+{
+    ReferenceCase c;
+    c.formula_name = "exponential_fog";
+    c.canonical_coefficients["density"] = 0.02f;
+    InputSweep sweep;
+    sweep.min = 1.0f;
+    sweep.max = 100.0f;
+    sweep.count = 10;
+    c.input_sweep["distance"] = sweep;
+    return c;
+}
+
+} // namespace
+
+TEST(ReferenceCaseExec, AFitCaseThatSetsNoLimitFails_1300)
+{
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    ReferenceCase c = fogCaseWithoutLimits();
+    c.must_converge = true;                    // says nothing about how good the fit is
+    c.coefficient_bounds["density"].expected = 0.5f;  // no tolerance, so nothing is compared
+    const ReferenceResult unlimited = executeReferenceCase(c, library);
+    EXPECT_FALSE(unlimited.passed);
+    ASSERT_FALSE(unlimited.failures.empty());
+    EXPECT_NE(unlimited.failures[0].find("no limit"), std::string::npos) << unlimited.failures[0];
+
+    c.coefficient_bounds.clear();
+    c.rmse_max = 1e-3f;
+    const ReferenceResult limited = executeReferenceCase(c, library);
+    EXPECT_TRUE(limited.passed) << (limited.failures.empty() ? "" : limited.failures[0]);
+}
+
+TEST(ReferenceCaseExec, AFitThatNeverRanFails_1300)
+{
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    ReferenceCase c = fogCaseWithoutLimits();
+    c.rmse_max = 1e-3f;
+    // Every curve value is infinite, so the fitter has nowhere to start.
+    c.canonical_coefficients["density"] = -100.0f;
+    const ReferenceResult r = executeReferenceCase(c, library);
+    EXPECT_FALSE(r.passed);
+    ASSERT_FALSE(r.failures.empty());
+    EXPECT_NE(r.failures[0].find("did not run"), std::string::npos) << r.failures[0];
 }
 
 TEST(ReferenceCaseLoad, ACaseWithoutAnExpectedBlockSetsNoErrorLimit_1300)
