@@ -89,7 +89,7 @@ Status by system (shipping behaviour as of Phase 10.9):
 | `FacialAnimationSystem` | `facial_animation_system.{h,cpp}` | active | none (drives `FacialAnimationComponent`, `LipSyncComponent`) | `PostCamera`, after `AudioSystem` |
 | `FootstepSystem` | `footstep_system.{h,cpp}` | active | none (plays through `AudioEngine`) | `Update` |
 | `AudioOcclusionSystem` | `audio_occlusion_system.{h,cpp}` | active | none (writes `AudioSourceComponent`) | `PostCamera`, before `AudioSystem` |
-| `ReverbSystem` | `reverb_system.{h,cpp}` | active | none (drives the reverb slot of `AudioEngine`) | `PostCamera`, before `AudioSystem` |
+| `ReverbSystem` | `reverb_system.{h,cpp}` | active | none (drives the reverb slots of `AudioEngine`) | `PostCamera`, before `AudioSystem` |
 | `AmbientSystem` | `ambient_system.{h,cpp}` | active | none (plays through `AudioEngine`) | `PostCamera`, before `AudioSystem` |
 | `MusicSystem` | `music_system.{h,cpp}` | active | none (drives the engine's `AudioMusicPlayer`) | `Update` |
 | `ImpactAudioSystem` | `impact_audio_system.{h,cpp}` | active | none (plays through `AudioEngine`) | `Update` |
@@ -115,7 +115,7 @@ Key abstractions (small per-class surface; one-line each):
 | `AudioOcclusionSystem` | `ISystem` impl | Measures with rays how much of each playing sound the scene blocks. `engine/systems/audio_occlusion_system.h` |
 | `ImpactAudioSystem` | `ISystem` impl | Synthesises the loudest few impacts of a frame, by surface material. `engine/systems/impact_audio_system.h` |
 | `MusicSystem` | `ISystem` impl | Updates the music player each frame. `engine/systems/music_system.h` |
-| `ReverbSystem` | `ISystem` impl | Drives the one reverb slot from baked probes, or else the authored zones, and pools their impulse responses ahead. `engine/systems/reverb_system.h` |
+| `ReverbSystem` | `ISystem` impl | Drives the reverb slots from baked probes, or else the authored zones, and prepares their impulse responses ahead. `engine/systems/reverb_system.h` |
 | `AtmosphereSystem` | `ISystem` impl | Wraps `EnvironmentForces` for global wind / weather. `engine/systems/atmosphere_system.h:21` |
 | `AudioSystem` | `ISystem` impl | Wraps `AudioEngine`; per-frame listener sync + ducking + per-source state push. `engine/systems/audio_system.h:23` |
 | `CharacterSystem` | `ISystem` impl | Wraps `PhysicsCharacterController`; lifecycle only — controller is stepped from `Engine::run`. `engine/systems/character_system.h:22` |
@@ -532,7 +532,7 @@ Per CODING_STANDARDS §11. Wrapper-layer policy is **uniform across every system
 | `AudioSystem` listener / mixer / per-source state push | `tests/test_audio_attenuation.cpp`, `test_audio_doppler.cpp`, `test_audio_occlusion.cpp`, `test_audio_source_state.cpp`, `test_audio_source_component.cpp`, `test_audio_engine_sandbox.cpp`, `test_audio_mixer.cpp`, `test_audio_music.cpp`, `test_audio_music_stream.cpp`, `test_audio_reverb.cpp`, `test_audio_hrtf.cpp`, `test_audio_ambient.cpp`, `test_audio_panel.cpp`, `test_audio_stop_sound.cpp` | Full mixer + per-component pipeline |
 | `Physics2DSystem` body lifecycle + impulse / velocity / transform | `tests/test_physics2d_system.cpp` | Body create / destroy, deleted and restored entities, collision and trigger events, scene-load auto-spawn, helpers |
 | `AudioSystem`, `AmbientSystem`, `AudioOcclusionSystem`, `ImpactAudioSystem` frame by frame | `tests/test_audio_systems_engine.cpp`, `test_ambient_system.cpp`, `test_audio_occlusion_system.cpp`, `test_impact_audio_system.cpp` | Captions of failing clips, rays only for sounds with a voice, the impact limit, no copying of zones |
-| `ReverbSystem` | `tests/test_reverb_system.cpp` | Pooling zone impulse responses ahead; the fade on entering a zone |
+| `ReverbSystem` | `tests/test_reverb_system.cpp` | Preparing zone impulse responses ahead; the fade on entering a zone; walking between rooms; which sounds get reverb |
 | `SpriteSystem` collect / sort / pack | `tests/test_sprite_renderer.cpp`, `test_sprite_atlas.cpp`, `test_sprite_animation.cpp`, `test_sprite_panel.cpp` | Headless sort + batch helpers; renderer pump |
 | `UISystem` accessibility / focus / hit / theme / runtime / world projection / screen stack | `tests/test_ui_system_input.cpp`, `test_ui_system_screen_stack.cpp`, `test_ui_focus_navigation.cpp`, `test_ui_hit_test.cpp`, `test_ui_widgets.cpp`, `test_ui_design_widgets.cpp`, `test_ui_layout_panel.cpp`, `test_ui_runtime_panel.cpp`, `test_ui_theme_accessibility.cpp`, `test_ui_world_projection.cpp`, `test_ui_accessible.cpp` | Modal / focus / hit / accessibility batch / state machine |
 | `NavigationSystem` bake + query | `tests/test_nav_mesh_query.cpp`, `test_nav_mesh_builder.cpp`, `test_nav_mesh_bake_job.cpp`, `test_navigation_panel.cpp` | Query API correctness, the bake and its worker, editor panel |

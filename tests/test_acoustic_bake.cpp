@@ -101,7 +101,7 @@ TEST(AcousticBake, SealedBoxRt60WithinTenPercent)
     // RT60 is a room property, independent of the listening point. Probe placed
     // off-centre (a realistic listener spot; the exact centre piles many
     // reflections into identical delay bins — a symmetry artifact, not a bug).
-    const std::vector<float> ir = bakeProbeIr(facets, glm::vec3(0.5f, 0.3f, 0.2f), 48.0f, BakeParams{});
+    const std::vector<float> ir = bakeProbeIr(facets, glm::vec3(0.5f, 0.3f, 0.2f), sabine, BakeParams{});
     ASSERT_FALSE(ir.empty());
 
     const float measured = estimateRt60(ir, 48000);
@@ -114,8 +114,8 @@ TEST(AcousticBake, SealedBoxRt60WithinTenPercent)
 TEST(AcousticBake, ReBakeIsDeterministic)
 {
     const auto facets = boxFacets(2.0f, 2.0f, 1.5f, SurfaceMaterial::Stone);
-    const std::vector<float> a = bakeProbeIr(facets, glm::vec3(0.3f, 0.1f, -0.2f), 48.0f, BakeParams{});
-    const std::vector<float> b = bakeProbeIr(facets, glm::vec3(0.3f, 0.1f, -0.2f), 48.0f, BakeParams{});
+    const std::vector<float> a = bakeProbeIr(facets, glm::vec3(0.3f, 0.1f, -0.2f), 3.2f, BakeParams{});
+    const std::vector<float> b = bakeProbeIr(facets, glm::vec3(0.3f, 0.1f, -0.2f), 3.2f, BakeParams{});
     ASSERT_EQ(a.size(), b.size());
     EXPECT_EQ(a, b);  // bit-identical tail (deterministic seed) + early taps
 }
@@ -141,4 +141,38 @@ TEST(AcousticBake, ImageSourcesStopAtTheCap)
     // (6 facets) to order 2 is 1 + 6 + 6*5 = 37 sources.
     EXPECT_EQ(countImageSources(boxFacets(4.0f, 3.0f, 5.0f, SurfaceMaterial::Default),
                                 glm::vec3(0.0f), 2), 37u);
+}
+
+// A room that rings longer than the longest response kept is faded out at the
+// end, not cut off while it can be heard (3D_E-1789).
+TEST(AcousticBake, ATailCutShortEndsInSilence)
+{
+    BakeParams params;
+    params.maxIrSeconds = 1.0f;
+    const std::vector<float> ir = bakeProbeIr({}, glm::vec3(0.0f), 12.0f, params);
+    ASSERT_EQ(ir.size(), 48000u);
+    const auto loudest = [&ir](std::size_t from, std::size_t to)
+    {
+        float peak = 0.0f;
+        for (std::size_t i = from; i < to; ++i) peak = std::max(peak, std::abs(ir[i]));
+        return peak;
+    };
+    EXPECT_LT(loudest(47900, 48000), 0.01f * loudest(0, 4800));
+    EXPECT_GT(loudest(19200, 24000), 0.5f * loudest(0, 4800)) << "the fade starts too early";
+}
+
+// A room answers the louder the harder and the closer its walls are, and never
+// beyond the ceiling (3D_E-1789).
+TEST(AcousticBake, WetGainFollowsTheRoom)
+{
+    const float chamber = roomWetGain({60.0f, 94.0f, 94.0f * 0.03f});
+    const float hall    = roomWetGain({4800.0f, 2000.0f, 2000.0f * 0.03f});
+    const float tent    = roomWetGain({60.0f, 94.0f, 94.0f * 0.55f});
+    const float field   = roomWetGain({800.0f, 770.0f, 480.0f});
+    EXPECT_LT(chamber, 0.5f);
+    EXPECT_GT(chamber, hall);
+    EXPECT_GT(hall, 0.25f);
+    EXPECT_LT(tent, chamber);
+    EXPECT_LT(field, 0.15f) << "open air must hardly answer";
+    EXPECT_FLOAT_EQ(roomWetGain({}), 0.0f);
 }

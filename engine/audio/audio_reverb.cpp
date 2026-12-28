@@ -168,4 +168,11 @@ float slewReverbWetGain(float current, float target, float slewAmount)
     return current + (target - current) * a;
 }
 
+bool isInsideReverb(const std::vector<ReverbRegion>& regions, const glm::vec3& position)
+{
+    return std::any_of(regions.begin(), regions.end(),
+                       [&position](const ReverbRegion& region)
+                       { return glm::distance(region.center, position) <= region.radius; });
+}
+
 } // namespace Vestige

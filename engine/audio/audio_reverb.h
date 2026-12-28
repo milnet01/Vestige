@@ -28,6 +28,8 @@
 /// adjustments stay grounded.
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include <string_view>
 #include <vector>
 
@@ -175,5 +177,25 @@ ReverbSelection selectReverbZone(const std::vector<ReverbZoneEval>& zones);
 ///        per-frame smoothing that turns entering/leaving a zone into a fade
 ///        rather than a step.
 float slewReverbWetGain(float current, float target, float slewAmount);
+
+/// @brief How many rooms the engine can keep ready to be heard, each in an
+///        effect slot of its own: one for the presets, the rest for rooms with
+///        an impulse response. Preparing such a room costs tens of
+///        milliseconds, so the next ones along are held as well as the one the
+///        listener is in. More of them cost the audio thread more: about 4% of
+///        a core for each 6 s response held.
+inline constexpr int kReverbSlots = 4;
+/// @brief The slot that plays the presets (`setReverbParams`).
+inline constexpr int kPresetReverbSlot = 0;
+
+/// @brief A sphere in which sounds are given reverb.
+struct ReverbRegion
+{
+    glm::vec3 center{0.0f};
+    float radius = 0.0f;
+};
+
+/// @brief True when @p position is inside any of @p regions.
+bool isInsideReverb(const std::vector<ReverbRegion>& regions, const glm::vec3& position);
 
 } // namespace Vestige

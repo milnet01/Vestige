@@ -360,6 +360,8 @@ set(ENGINE_SOURCES
     audio/reverb_ir_pool.cpp
     audio/acoustic_bake.cpp
     audio/acoustic_baker.cpp
+    audio/ir_level.cpp
+    audio/room_estimate.cpp
     audio/acoustic_bake_job.cpp
     audio/acoustics_stale_tracker.cpp
     audio/audio_ambient.cpp

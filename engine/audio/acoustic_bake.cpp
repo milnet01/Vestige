@@ -133,18 +133,45 @@ float surfaceMaterialAbsorption(SurfaceMaterial material)
     return absorptionFor(material);
 }
 
-float sabineRt60(float roomVolumeM3, const std::vector<ReflectingFacet>& facets)
+RoomAcoustics roomOfFacets(float roomVolumeM3, const std::vector<ReflectingFacet>& facets)
 {
-    double absorptionArea = 0.0;  // Σ Sᵢ·αᵢ
+    double surface = 0.0;
+    double absorption = 0.0;
     for (const ReflectingFacet& f : facets)
     {
-        absorptionArea += static_cast<double>(f.area) * static_cast<double>(absorptionFor(f.material));
+        surface += static_cast<double>(f.area);
+        absorption += static_cast<double>(f.area) * static_cast<double>(absorptionFor(f.material));
     }
-    if (roomVolumeM3 <= 1e-6f || absorptionArea <= 1e-6)
+    return { roomVolumeM3, static_cast<float>(surface), static_cast<float>(absorption) };
+}
+
+float sabineRt60(const RoomAcoustics& room)
+{
+    if (room.volumeM3 <= 1e-6f || room.absorptionM2 <= 1e-6f)
     {
         return 0.0f;
     }
-    return static_cast<float>(0.161 * static_cast<double>(roomVolumeM3) / absorptionArea);
+    return 0.161f * room.volumeM3 / room.absorptionM2;
+}
+
+float sabineRt60(float roomVolumeM3, const std::vector<ReflectingFacet>& facets)
+{
+    return sabineRt60(roomOfFacets(roomVolumeM3, facets));
+}
+
+float roomWetGain(const RoomAcoustics& room)
+{
+    if (room.surfaceM2 <= 0.0f || room.absorptionM2 <= 0.0f)
+    {
+        return 0.0f;
+    }
+    // TODO: revisit via Formula Workbench — the ceiling is hand-picked, equal
+    // to the default `reverbWetCap`; fit it against listening tests.
+    constexpr float LOUDEST = 0.5f;
+    constexpr float SIXTEEN_PI = 50.26548f;
+    const float reflected = 1.0f - std::min(room.absorptionM2 / room.surfaceM2, 1.0f);
+    const float ratio = SIXTEEN_PI * reflected / room.absorptionM2;
+    return LOUDEST * std::sqrt(ratio / (1.0f + ratio));
 }
 
 float estimateRt60(const std::vector<float>& ir, int sampleRate)
@@ -214,7 +241,7 @@ float estimateRt60(const std::vector<float>& ir, int sampleRate)
 
 std::vector<float> bakeProbeIr(const std::vector<ReflectingFacet>& facets,
                                const glm::vec3& probePos,
-                               float roomVolumeM3,
+                               float rt60,
                                const BakeParams& params)
 {
     const int order = std::clamp(params.reflectionOrder, 0, kMaxReflectionOrder);
@@ -251,8 +278,7 @@ std::vector<float> bakeProbeIr(const std::vector<ReflectingFacet>& facets,
         lastEarlySample = std::max(lastEarlySample, sample);
     }
 
-    // --- Late tail length from the room's Sabine RT60.
-    const float rt60 = sabineRt60(roomVolumeM3, facets);
+    // --- Late tail length.
     const bool hasTail = rt60 > 1e-3f;
     int totalSamples = lastEarlySample + 1;
     if (hasTail)
@@ -285,6 +311,20 @@ std::vector<float> bakeProbeIr(const std::vector<ReflectingFacet>& facets,
             const float env = static_cast<float>(std::pow(10.0, decay * t));
             const float noise = static_cast<float>(static_cast<double>(rng()) * invMax * 2.0 - 1.0);
             ir[static_cast<size_t>(i)] = kTailGain * env * noise;
+        }
+
+        // Cut short by the length cap, the tail would stop dead while it can
+        // still be heard.
+        constexpr float kCutFadeSeconds = 0.5f;
+        const int fade = std::min(totalSamples,
+                                  static_cast<int>(kCutFadeSeconds * static_cast<float>(sampleRate)));
+        if (rt60 > params.maxIrSeconds)
+        {
+            for (int i = 0; i < fade; ++i)
+            {
+                ir[static_cast<size_t>(totalSamples - 1 - i)] *=
+                    static_cast<float>(i) / static_cast<float>(fade);
+            }
         }
     }
 

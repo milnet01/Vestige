@@ -349,6 +349,7 @@ add_executable(vestige_tests
     test_reverb_zone_select.cpp
     test_acoustic_bake.cpp
     test_acoustic_baker.cpp
+    test_room_estimate.cpp
     test_acoustic_bake_job.cpp
     test_acoustics_stale_tracker.cpp
     test_acoustics_index_load.cpp

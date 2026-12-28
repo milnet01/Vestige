@@ -264,11 +264,11 @@ game still reverberates via presets.
   parametric backend. *Verify:* with a bundled reference IR, the tail matches
   the IR (not the preset); extension-absent path falls back to R1; parity test;
   loading IRs past the 64 MB pool ceiling (§7) triggers LRU eviction while the
-  slot's currently-attached IR is never evicted.
+  slots' attached IRs are never evicted.
 - **R3 — `ReverbZoneComponent` + `ReverbSystem` (selection + blend).** Real
   serialized zones; per-frame highest-weighted-zone + neighbour selection;
-  parametric zones blend params continuously, convolution zones swap IR with a
-  glitch-free transition (§5.2). *Verify:* walking through a doorway crossfades
+  parametric zones blend params continuously, convolution zones crossfade
+  (§5.2). *Verify:* walking through a doorway crossfades
   reverb; zones persist across save/load; a Release-gated micro-benchmark asserts
   per-frame zone-selection main-thread cost ≤ 0.05 ms (§7, the AX8/AX9
   perf-benchmark precedent).
@@ -316,11 +316,12 @@ bundled/authored IRs before any AX3 work begins.
 - **Dedicated load path**, not `loadBuffer`: `AudioEngine::loadReverbIr(const
   std::string& path)` reuses `AudioClip::loadFromFile` for decode (WAV → s16
   PCM), then `alGenBuffers` + `alBufferData`. It **skips** the LRU source cache
-  and the AX9 LUFS measurement (an IR is not a played clip). IR buffers are held
+  and the AX9 LUFS measurement (an IR is not a played clip). Every IR is brought
+  to unit energy (`engine/audio/ir_level.h`), so a room's wet gain alone sets how
+  loud its reverb is, whatever level the file was written at. IR buffers are held
   in a small `std::unordered_map<std::string, ALuint> m_reverbIrBuffers`,
   deleted only at shutdown or on explicit eviction — **never while attached to
-  the slot** (the extension forbids modifying/deleting an attached IR buffer —
-  the glitch-free swap in §5.2 is built around this constraint).
+  a slot** (the extension forbids modifying/deleting an attached IR buffer).
 - Sandbox: IR paths go through the same `validatePath` gate as clips.
 
 ### 4.2 OpenAL aux effect slot + convolution / reverb effect
@@ -332,8 +333,12 @@ Mirror the AX6 EFX block (`audio_engine.cpp:139–170`) exactly:
    `alAuxiliaryEffectSloti`, `alAuxiliaryEffectSlotf`, `alGenEffects`,
    `alDeleteEffects`, `alEffecti`, `alEffectf`. Any null → no reverb (dry), same
    as the AX6 gain-only fallback.
-2. `alGenAuxiliaryEffectSlots(1, &m_reverbSlot)` + `alGenEffects(1, &m_reverbEffect)`,
-   which is always the parametric `AL_EFFECT_REVERB`.
+2. `alGenAuxiliaryEffectSlots(1, …)` for the presets' slot
+   (`kPresetReverbSlot`) + `alGenEffects(1, &m_reverbEffect)`, which is always
+   the parametric `AL_EFFECT_REVERB`. The convolution backend adds slots for
+   IRs, `kReverbSlots` in all. Attaching an IR costs the main thread about 5 ms
+   per second of IR on the dev CPU, several times that when it is busy, so the
+   rooms ahead are prepared in slots of their own (§5.2 step 3).
 3. **Backend selection (once, at init):**
    - If `alIsExtensionPresent("AL_SOFTX_convolution_effect")`:
      `m_reverbBackend = Convolution`; locally define
@@ -377,8 +382,8 @@ deletion, IR buffers after the slot is detached.
   `audio_system.cpp` plus the 22 in `tests/test_audio_source_state.cpp` —
   compile unchanged; the AX6 / AX9 pattern).
 - In `applySourceState`, for a spatial source with `reverbSend > 0` and a live
-  slot: `alSource3i(source, AL_AUXILIARY_SEND_FILTER, m_reverbSlot, 0,
-  AL_FILTER_NULL)`. For `reverbSend == 0` or no slot: clear with
+  slot: `alSource3i(source, AL_AUXILIARY_SEND_FILTER, slot, send,
+  AL_FILTER_NULL)` for the two slots `setReverbSends` names, one per send. For `reverbSend == 0` or no slot: clear with
   `alSource3i(source, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0,
   AL_FILTER_NULL)` (mirrors how the direct filter clears to `AL_FILTER_NULL`).
 - **Aux-send availability.** At init, probe `alcGetIntegerv(device,
@@ -444,20 +449,23 @@ spatial `AudioSourceComponent`s inside its update via `Scene::forEachEntity`, as
    `t` derives from the relative weights, and push to the effect every frame the
    blend changes — continuous crossfade through doorways (the exact use the
    `audio_reverb.h` comment describes).
-3. **Convolution backend:** IRs cannot be lerped cheaply (that needs two slots
-   convolving in parallel). v1 **snaps to the winning zone's IR** and, on a
-   change, performs a **short wet-gain dip** (ramp slot gain → 0, swap
-   `AL_BUFFER`, ramp back over a few frames) so there is no click. A dual-slot
-   crossfade is a documented refinement, not v1. The dip is honest, cheap, and
-   inaudible at walking speed; documented per Rule 5. A winning zone with no IR
-   plays its blended `preset` as in step 2, with the same dip on a change from or
-   to an IR. With no winning zone the slot keeps what it has and fades out.
-4. Set the winning `wetGain` on the slot; set `reverbSend` on sources within any
+3. **Convolution backend:** the IRs of the winner and of the nearest other rooms
+   are held in slots of their own, prepared one per frame from scene load on and
+   given up again when others are nearer. On a change of winner the slot of the
+   new room fades in while the last one's fades out: only gains change. Sounds
+   feed the current slot and the one fading out, or else the next room's, so that
+   one already rings on entry. In a scene with more rooms than IR slots, a room
+   coming near still costs one preparation, on the way and not at the door. A
+   winning zone with no IR plays its blended `preset` as in step 2, from the
+   presets' slot. With no winning zone the last room fades out.
+4. Set the winning `wetGain` on its slot; set `reverbSend` on sources within any
    zone (via the compose path). Sources outside every zone → `reverbSend = 0`.
-5. **Slew** the slot gain (reuse the AX1 per-frame slew idiom) so entering /
+   Sounds the engine places itself (footsteps, impacts, one-shots) follow the same
+   regions, through `AudioEngine::setReverbRegions`.
+5. **Slew** the slot gains (reuse the AX1 per-frame slew idiom) so entering /
    leaving a zone fades rather than steps.
 
-No zones present, or reverb disabled → slot gain 0 / sends cleared → dry, exactly
+No zones present, or reverb disabled → slot gains 0 / sends cleared → dry, exactly
 today's behaviour.
 
 ### 5.3 Settings + editor
@@ -519,8 +527,11 @@ Float3* outVerts, const PhysicsMaterial**)` (verified in the pinned Jolt 5.3.0,
 region; request ≥ 32 triangles per call — `cGetTrianglesMinTrianglesRequested`,
 `Shape.h:351`), with the material from `PhysicsWorld::getSurfaceMaterial(bodyId)`
 (main-thread, `physics_world.h:117`) — not Jolt's per-triangle `PhysicsMaterial`.
-Because triangles are finite, the enclosing **volume `V`** for Sabine is the
-facets' AABB volume. **Untagged geometry:** a body with no tag reads back
+The enclosing volume and surface for Sabine are those of the **probe's own room**,
+estimated from rays cast from the probe against the triangles
+(`engine/audio/room_estimate.h`). A ray into the open sky meets a wall that
+absorbs everything; one that leaves by a doorway is left out. The box round the
+whole scene would give a small room its neighbour's echo. **Untagged geometry:** a body with no tag reads back
 `SurfaceMaterial::Default`; consistent with AX1's convention
 (`engine/audio/occlusion_material_map.h:49` maps `Default → Concrete`, a hard
 reflective bucket), the bake assigns `Default` a **reflective α** and **logs a
@@ -586,10 +597,12 @@ brush primitive); the geometry source is the static collision mesh.
    coarse planar facets for early reflections + a longer statistical tail —
    documented as lower-fidelity than true ray tracing (an honest boundary, per
    Rule 5).
-3. Output mono float PCM at the bake sample rate (`BakeParams`), keeping
-   physical amplitudes (not peak-normalised: the inter-reflection levels carry
-   meaning and the AX2 wet gain is calibrated against them), written to a `.wav`
-   sidecar. Note the round-trip: the baker writes float-in-WAV, and
+3. Output mono float PCM at the bake sample rate (`BakeParams`), written to a
+   `.wav` sidecar. Only the levels within an IR carry meaning: loading brings it
+   to unit energy (§4.1). How loud the room is comes from its wet gain, which the
+   bake works out from the room's surface and absorption (`roomWetGain`: the ratio
+   of reverberant to direct sound at 1 m) and writes to the index. A tail longer
+   than the longest IR is faded out at the end. Note the round-trip: the baker writes float-in-WAV, and
    the runtime load path (`AudioClip`, §4.1) decodes WAV back to **s16 PCM** —
    the quantisation is acceptable for a reverb IR (it is not the dry signal).
 
@@ -606,20 +619,22 @@ defaults; the RT60 tail-shape curve is a
   `<scene>_acoustics/` with one IR `.wav` per probe
   (`probe_<id>_g<generation>_<pid>x<counter>.wav`: each bake writes new files,
   so the live index never names a file being written) plus
-  `acoustics_index.json` mapping probe id → position + influence + IR filename,
-  the bake generation, and two staleness hashes: the geometry fingerprint
-  (merged facets + probe positions) and a fingerprint of `BakeParams`. Renaming
+  `acoustics_index.json` mapping probe id → position + influence + IR filename +
+  room volume, decay time and wet gain, the format version, the bake generation,
+  and two staleness hashes: the geometry fingerprint (triangles, merged facets +
+  probe positions) and a fingerprint of `BakeParams`. Renaming
   a temporary index over the old one commits the bake; older generations' IRs
   are removed afterwards.
+  An index of an earlier version still loads: its rooms play at an authored
+  zone's default wet gain, a warning asks for a new bake, and a bake never counts
+  it as up to date.
 - **Runtime:** at scene load, `ReverbSystem` reads the index and (B4) prefers
-  the nearest probe's IR over any authored zone. Nearest-probe lookup is a cheap
-  main-thread distance query each frame (O(probes-near-listener), same budget
-  class as zone selection). Since every baked probe carries an IR (never
-  parametric params), transitioning between the two nearest probes uses the
-  `LightProbe` blend-weight pattern only to pick which probe wins, then takes the
-  **IR snap-with-dip** path from §5.2 — the parametric-blend branch applies to
-  authored parametric zones, not baked probes. Genuine IR-to-IR interpolation
-  (dual-slot crossfade) is a future refinement.
+  the probes' IRs over any authored zone. The probe the listener is at is the one
+  they are nearest to in proportion to its influence radius
+  (`acousticProbeIndexAt`), so a large room reaches its own door. That is a cheap
+  main-thread distance query each frame (same budget class as zone selection).
+  Every baked probe carries an IR, so walking from one to the next is the IR
+  crossfade of §5.2 step 3.
 
 ### 6.4 Bake driver
 
@@ -645,8 +660,8 @@ defaults; the RT60 tail-shape curve is a
 - **Runtime convolution / reverb is OpenAL's cost**, on its own mixer thread,
   driver-managed — it does not touch our frame budget beyond the mix it already
   does. Convolution is heavier than parametric reverb (the research notes higher
-  CPU/memory), but it is *one* convolution for the whole room regardless of
-  source count (N6/§4.3), and the wet cap + backend toggle give the user an
+  CPU/memory), but it is *one* convolution per room held, about 4% of a core for each 6 s
+  IR, regardless of source count (N6/§4.3), and the wet cap + backend toggle give the user an
   escape hatch on weak hardware.
 - **Main-thread per frame:** zone selection O(zones) + nearest-probe O(probes
   near listener) + a handful of `alAuxiliaryEffectSlotf` / `alSource3i` binds on
@@ -658,16 +673,16 @@ defaults; the RT60 tail-shape curve is a
   `m_reverbIrBuffers`). A **runtime IR pool ceiling of 64 MB** (LRU-evict beyond
   it, eviction logged — Rule 5: no silent caps) bounds it — comfortably more
   than any listener's near-probe set (20+ cathedral-scale stereo IRs, or
-  hundreds of small-room IRs, resident at once). **The IR currently attached to
-  the slot is pinned — exempt from LRU eviction** (the extension forbids
+  hundreds of small-room IRs, resident at once). **The IRs attached to
+  slots are pinned — exempt from LRU eviction** (the extension forbids
   deleting an attached buffer, §4.1), so eviction only ever reclaims unattached
   IRs.
 - **Bake is offline** — no frame budget; the CLI bakes MT2-parallel across
   probes, the editor on one background job; skipped when the index still
   matches the scene. Target: minutes for a full scene, not hours (bounded
   reflection order K + statistical tail keep it from exploding).
-- **Transition glitch-freedom:** the wet-gain dip (§5.2) and slot-gain slew keep
-  IR swaps click-free without a second convolution running.
+- **Transition glitch-freedom:** rooms crossfade between slots prepared ahead
+  (§5.2), so the frame that crosses a doorway loads and converts nothing.
 
 ---
 

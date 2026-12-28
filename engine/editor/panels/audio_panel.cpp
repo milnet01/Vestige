@@ -710,9 +710,8 @@ void AudioPanel::drawZonesTab(Scene* scene)
                 else if (r->ok)
                 {
                     ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.4f, 1.0f),
-                                       "Baked %zu probe(s), %zu facet(s), %.0f m^3",
-                                       r->probes.size(), r->facets.size(),
-                                       static_cast<double>(r->roomVolumeM3));
+                                       "Baked %zu probe(s), %zu facet(s)",
+                                       r->probes.size(), r->facets.size());
                 }
                 else
                 {

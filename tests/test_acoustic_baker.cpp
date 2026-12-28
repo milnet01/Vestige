@@ -3,7 +3,7 @@
 
 /// @file test_acoustic_baker.cpp
 /// @brief AX3 B3 — bake driver + sidecar artifact. Covers the pure pieces
-///        (coplanar-merge, AABB volume, geometry fingerprint), the real Jolt
+///        (coplanar-merge, geometry fingerprint), the real Jolt
 ///        triangle decode from a static body, and the design's B3 verify:
 ///        "bake a test scene; artifact round-trips; re-bake is deterministic."
 
@@ -108,17 +108,6 @@ TEST(AcousticBaker, MergeSplitsDifferentMaterialsOnSamePlane)
     ASSERT_EQ(facets.size(), 2u);
 }
 
-// --- Pure: AABB volume ------------------------------------------------------
-
-TEST(AcousticBaker, AabbVolumeSpansTriangleExtent)
-{
-    std::vector<BakeTriangle> tris;
-    pushQuadAtZ(tris, 0.0f, SurfaceMaterial::Stone, false);  // spans x,y ∈ [-1,1]
-    pushQuadAtZ(tris, 3.0f, SurfaceMaterial::Stone, false);  // z ∈ [0,3]
-    EXPECT_FLOAT_EQ(trianglesAabbVolume(tris), 2.0f * 2.0f * 3.0f);  // 2×2×3 = 12
-    EXPECT_FLOAT_EQ(trianglesAabbVolume({}), 0.0f);
-}
-
 // --- Pure: geometry fingerprint ---------------------------------------------
 
 TEST(AcousticBaker, FingerprintIsDeterministicAndSensitive)
@@ -167,7 +156,6 @@ TEST(AcousticBaker, ExtractsSixCleanFacetsFromStaticBox)
     {
         EXPECT_EQ(f.material, SurfaceMaterial::Stone);
     }
-    EXPECT_NEAR(trianglesAabbVolume(tris), 48.0f, 1e-3f);  // 4×4×3
 
     world.shutdown();
 }
@@ -200,7 +188,7 @@ TEST(AcousticBaker, BakeAndWriteRoundTripsAndIsDeterministic)
     int untagged = 0;
     const auto tris = extractStaticTriangles(world, { id }, untagged);
     const auto facets = mergeTrianglesToFacets(tris, 1.0f);
-    const float volume = trianglesAabbVolume(tris);
+    const float volume = 48.0f;  // 4×4×3
 
     const std::vector<BakeProbe> probes = {
         { 1u, glm::vec3(0.5f, 0.3f, 0.2f), 10.0f },
@@ -233,7 +221,7 @@ TEST(AcousticBaker, BakeAndWriteRoundTripsAndIsDeterministic)
         std::ifstream idxIn((fs::path(dirA) / "acoustics_index.json").string());
         nlohmann::json idx;
         idxIn >> idx;
-        EXPECT_EQ(idx["version"].get<int>(), 1);
+        EXPECT_EQ(idx["version"].get<int>(), kAcousticsIndexVersion);
         EXPECT_EQ(idx["sampleRate"].get<int>(), BakeParams{}.sampleRate);
         EXPECT_EQ(idx["geometryFingerprint"].get<std::uint64_t>(), ra.geometryFingerprint);
         ASSERT_EQ(idx["probes"].size(), 2u);
@@ -550,4 +538,95 @@ TEST(AcousticBaker, IrNamesAndTheTemporaryIndexCarryAProcessUniqueTag)
                           && entry.message.find(tmpIndex.filename().string()) != std::string::npos);
     }
     EXPECT_TRUE(named) << "no index-write error names " << tmpIndex.filename().string();
+}
+
+// --- 3D_E-1789: every probe rings like its own room --------------------------
+
+namespace
+{
+
+/// A closed stone box between two corners.
+void pushBox(std::vector<BakeTriangle>& out, const glm::vec3& lo, const glm::vec3& hi)
+{
+    const auto quad = [&out](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d)
+    {
+        out.push_back({ a, b, c, SurfaceMaterial::Stone });
+        out.push_back({ a, c, d, SurfaceMaterial::Stone });
+    };
+    quad({lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, hi.y, lo.z}, {lo.x, hi.y, lo.z});
+    quad({lo.x, lo.y, hi.z}, {hi.x, lo.y, hi.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z});
+    quad({lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, lo.y, hi.z}, {lo.x, lo.y, hi.z});
+    quad({lo.x, hi.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z});
+    quad({lo.x, lo.y, lo.z}, {lo.x, hi.y, lo.z}, {lo.x, hi.y, hi.z}, {lo.x, lo.y, hi.z});
+    quad({hi.x, lo.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, hi.y, hi.z}, {hi.x, lo.y, hi.z});
+}
+
+/// A chamber (4×3×5 m) beside a hall (20×8×30 m), with a probe in each.
+AcousticBakeInputs chamberAndHall()
+{
+    AcousticBakeInputs inputs;
+    pushBox(inputs.triangles, {-2.0f, 0.0f, -5.0f}, {2.0f, 3.0f, 0.0f});
+    pushBox(inputs.triangles, {-10.0f, 0.0f, -35.0f}, {10.0f, 8.0f, -5.0f});
+    inputs.probes = { { 1u, glm::vec3(0.0f, 1.7f, -2.5f), 2.5f },
+                      { 2u, glm::vec3(0.0f, 1.7f, -20.0f), 15.0f } };
+    return inputs;
+}
+
+} // namespace
+
+TEST(AcousticBaker, EachProbeRingsForItsOwnRoomsTime)
+{
+    const Testing::ScopedTempDir dirScope = stampedTempDir("rooms");
+    const std::string dir = dirScope.path().string();
+    const AcousticBakeResult r = bakeInputsAndWrite(chamberAndHall(), BakeParams{}, dir, nullptr, false);
+    ASSERT_TRUE(r.ok);
+    ASSERT_EQ(r.probes.size(), 2u);
+
+    // Sabine: 0.161·60/(94·0.03) = 3.4 s and 0.161·4800/(2000·0.03) = 12.9 s.
+    EXPECT_NEAR(r.probes[0].roomVolumeM3, 60.0f, 6.0f);
+    EXPECT_NEAR(r.probes[0].rt60Seconds, 3.4f, 0.4f) << "the chamber rings like something else";
+    EXPECT_NEAR(r.probes[1].roomVolumeM3, 4800.0f, 480.0f);
+    EXPECT_NEAR(r.probes[1].rt60Seconds, 12.9f, 1.3f);
+    EXPECT_GT(r.probes[0].wetGain, 0.0f);
+
+    // What was written decays as the index says.
+    const auto clip = AudioClip::loadFromFile((dirScope.path() / r.probes[0].irFile).string());
+    ASSERT_TRUE(clip.has_value());
+    std::vector<float> ir(clip->getSamples().begin(), clip->getSamples().end());
+    EXPECT_NEAR(estimateRt60(ir, 48000), 3.4f, 0.4f);
+}
+
+TEST(AcousticBaker, ABakeOfAnEarlierVersionIsOutOfDate)
+{
+    const Testing::ScopedTempDir dirScope = stampedTempDir("old_version");
+    const std::string dir = dirScope.path().string();
+    const AcousticBakeInputs inputs = chamberAndHall();
+    ASSERT_TRUE(bakeInputsAndWrite(inputs, BakeParams{}, dir, nullptr, false).ok);
+    EXPECT_TRUE(bakeInputsAndWrite(inputs, BakeParams{}, dir, nullptr, true).upToDate);
+
+    const fs::path path = dirScope.path() / "acoustics_index.json";
+    nlohmann::json idx;
+    {
+        std::ifstream in(path);
+        in >> idx;
+    }
+    idx["version"] = 1;
+    std::ofstream(path, std::ios::trunc) << idx.dump(2);
+    EXPECT_FALSE(bakeInputsAndWrite(inputs, BakeParams{}, dir, nullptr, true).upToDate);
+}
+
+// A screen shifted sideways keeps its plane and area, yet changes the room.
+TEST(AcousticBaker, AWallMovedInItsOwnPlaneIsNoticed)
+{
+    const Testing::ScopedTempDir dirScope = stampedTempDir("moved_wall");
+    const std::string dir = dirScope.path().string();
+    AcousticBakeInputs inputs = chamberAndHall();
+    pushQuadAtZ(inputs.triangles, -12.0f, SurfaceMaterial::Stone, false);
+    ASSERT_TRUE(bakeInputsAndWrite(inputs, BakeParams{}, dir, nullptr, false).ok);
+    for (std::size_t i = inputs.triangles.size() - 2; i < inputs.triangles.size(); ++i)
+    {
+        BakeTriangle& t = inputs.triangles[i];
+        for (glm::vec3* v : { &t.v0, &t.v1, &t.v2 }) v->x += 4.0f;
+    }
+    EXPECT_FALSE(bakeInputsAndWrite(inputs, BakeParams{}, dir, nullptr, true).upToDate);
 }

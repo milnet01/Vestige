@@ -48,6 +48,11 @@ std::vector<unsigned int> ReverbIrPool::insert(const std::string& path,
     return evicted;
 }
 
+bool ReverbIrPool::isPinned(unsigned int buffer) const
+{
+    return std::find(m_pinned.begin(), m_pinned.end(), buffer) != m_pinned.end();
+}
+
 std::vector<unsigned int> ReverbIrPool::setLimit(std::size_t bytes)
 {
     m_limitBytes = bytes;
@@ -67,7 +72,7 @@ std::vector<unsigned int> ReverbIrPool::clear()
     m_entries.clear();
     m_order.clear();
     m_totalBytes = 0;
-    m_pinned     = 0;
+    m_pinned.clear();
     return all;
 }
 
@@ -84,7 +89,7 @@ void ReverbIrPool::evictInto(std::vector<unsigned int>& out)
 {
     // Walk the LRU tail toward the front, deleting the oldest evictable entry
     // each pass, until within the limit. Never touch the MRU-front (the loop
-    // stops before `begin()`) nor the pinned buffer. If only those remain,
+    // stops before `begin()`) nor a pinned buffer. If only those remain,
     // stop even if still over the limit — the caller logs the overflow.
     while (m_totalBytes > m_limitBytes && m_order.size() > 1)
     {
@@ -93,7 +98,7 @@ void ReverbIrPool::evictInto(std::vector<unsigned int>& out)
              cand != m_order.begin(); --cand)
         {
             auto entry = m_entries.find(*cand);
-            if (entry != m_entries.end() && entry->second.buffer != m_pinned)
+            if (entry != m_entries.end() && !isPinned(entry->second.buffer))
             {
                 out.push_back(entry->second.buffer);
                 m_totalBytes -= entry->second.bytes;

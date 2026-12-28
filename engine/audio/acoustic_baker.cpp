@@ -7,6 +7,7 @@
 #include "audio/acoustic_baker.h"
 
 #include "audio/acoustic_probe_component.h"
+#include "audio/room_estimate.h"
 #include "core/job_system.h"
 #include "core/logger.h"
 #include "physics/physics_scene_sync.h"
@@ -33,6 +34,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <unordered_set>
 
@@ -125,6 +127,7 @@ std::uint64_t bakeParamsFingerprint(const BakeParams& p)
 struct ExistingIndex
 {
     bool valid = false;
+    int version = 0;
     bool hasParamsFingerprint = false;  ///< False for an index written before it was recorded.
     std::uint64_t geometryFingerprint = 0;
     std::uint64_t paramsFingerprint = 0;
@@ -153,6 +156,7 @@ ExistingIndex readExistingIndex(const fs::path& dir)
     {
         out.geometryFingerprint = j.at("geometryFingerprint").get<std::uint64_t>();
         out.sampleRate = j.at("sampleRate").get<int>();
+        out.version = j.value("version", 0);
         if (j.contains("paramsFingerprint"))
         {
             out.paramsFingerprint = j.at("paramsFingerprint").get<std::uint64_t>();
@@ -168,6 +172,9 @@ ExistingIndex readExistingIndex(const fs::path& dir)
                                    pos.at(2).get<float>());
             r.influenceRadius = p.at("influenceRadius").get<float>();
             r.irFile = p.at("ir").get<std::string>();
+            r.roomVolumeM3 = p.value("roomVolumeM3", 0.0f);
+            r.rt60Seconds = p.value("rt60Seconds", 0.0f);
+            r.wetGain = p.value("wetGain", 0.0f);
             out.records.push_back(std::move(r));
         }
         out.valid = true;
@@ -191,7 +198,8 @@ bool isUpToDate(const ExistingIndex& existing, const fs::path& dir,
                 std::uint64_t geometryFp, std::uint64_t paramsFp, int sampleRate,
                 const std::vector<BakeProbe>& probes)
 {
-    if (!existing.valid || !existing.hasParamsFingerprint ||
+    if (!existing.valid || existing.version != kAcousticsIndexVersion ||
+        !existing.hasParamsFingerprint ||
         existing.geometryFingerprint != geometryFp || existing.paramsFingerprint != paramsFp ||
         existing.sampleRate != sampleRate || existing.records.size() != probes.size())
     {
@@ -286,16 +294,15 @@ bool cancelRequested(const AcousticBakeProgress* progress)
 /// the whole old index or the whole new one. Nothing is flushed to disk
 /// first, so a power loss is not covered. A cancel seen just before the
 /// rename stops it (`cancelled` set) and leaves the old index.
-bool writeAcousticsIndex(const std::string& outputDir, int sampleRate, float roomVolumeM3,
+bool writeAcousticsIndex(const std::string& outputDir, int sampleRate,
                          std::uint64_t fingerprint, std::uint64_t paramsFingerprint,
                          std::uint64_t generation, const std::vector<BakedProbeRecord>& records,
                          const std::string& tag, const AcousticBakeProgress* progress,
                          bool& cancelled)
 {
     json j;
-    j["version"] = 1;
+    j["version"] = kAcousticsIndexVersion;
     j["sampleRate"] = sampleRate;
-    j["roomVolumeM3"] = roomVolumeM3;
     j["geometryFingerprint"] = fingerprint;
     j["paramsFingerprint"] = paramsFingerprint;
     j["generation"] = generation;
@@ -308,6 +315,9 @@ bool writeAcousticsIndex(const std::string& outputDir, int sampleRate, float roo
         p["position"] = { r.position.x, r.position.y, r.position.z };
         p["influenceRadius"] = r.influenceRadius;
         p["ir"] = r.irFile;
+        p["roomVolumeM3"] = r.roomVolumeM3;
+        p["rt60Seconds"] = r.rt60Seconds;
+        p["wetGain"] = r.wetGain;
         arr.push_back(std::move(p));
     }
     j["probes"] = std::move(arr);
@@ -379,10 +389,33 @@ void removeOlderGenerationIrs(const fs::path& dir, const std::vector<BakedProbeR
     }
 }
 
+/// The room a probe at the given position stands in. Called from any thread.
+using RoomAtFn = std::function<RoomAcoustics(const glm::vec3&)>;
+
+/// Fingerprint of where every triangle is. The merged facets do not tell: a
+/// wall moved along its own plane, or a doorway cut in it elsewhere, leaves
+/// them the same and changes the rooms.
+std::uint64_t trianglesFingerprint(const std::vector<BakeTriangle>& tris)
+{
+    Fnv1a fnv;
+    for (const BakeTriangle& t : tris)
+    {
+        for (const glm::vec3& v : { t.v0, t.v1, t.v2 })
+        {
+            fnv.mixFloat(v.x);
+            fnv.mixFloat(v.y);
+            fnv.mixFloat(v.z);
+        }
+    }
+    return fnv.h;
+}
+
 /// The shared bake: up-to-date check, per-probe bake (across `jobs` when given,
-/// else one after another on this thread), then the commit.
+/// else one after another on this thread), then the commit. `shapeFingerprint`
+/// stands for whatever `roomAt` reads that the facets do not show.
 AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets,
-                                      float roomVolumeM3,
+                                      const RoomAtFn& roomAt,
+                                      std::uint64_t shapeFingerprint,
                                       const std::vector<BakeProbe>& probes,
                                       const BakeParams& params,
                                       JobSystem* jobs,
@@ -392,7 +425,6 @@ AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets
 {
     AcousticBakeResult result;
     result.facets = facets;
-    result.roomVolumeM3 = roomVolumeM3;
 
     std::vector<glm::vec3> probePositions;
     probePositions.reserve(probes.size());
@@ -400,7 +432,7 @@ AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets
     {
         probePositions.push_back(p.position);
     }
-    result.geometryFingerprint = geometryFingerprint(facets, probePositions);
+    result.geometryFingerprint = geometryFingerprint(facets, probePositions) ^ shapeFingerprint;
     if (progress != nullptr)
     {
         progress->probesTotal.store(static_cast<int>(probes.size()));
@@ -447,17 +479,23 @@ AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets
 
     const auto bakeStart = std::chrono::steady_clock::now();
     std::vector<std::vector<float>> irs(probes.size());
+    std::vector<RoomAcoustics> rooms(probes.size());
+    const auto bakeProbe = [&](std::size_t i)
+    {
+        rooms[i] = roomAt(probes[i].position);
+        irs[i] = bakeProbeIr(facets, probes[i].position, sabineRt60(rooms[i]), params);
+    };
     if (jobs != nullptr)
     {
         // Pure per-probe bake across MT2 workers — probes are independent and
-        // each worker writes a disjoint `irs[i]`, so no synchronisation is needed.
+        // each worker writes a disjoint `irs[i]` and `rooms[i]`, so no synchronisation is needed.
         const JobHandle handle = jobs->parallelFor(
             static_cast<std::uint32_t>(probes.size()),
             [&](std::uint32_t begin, std::uint32_t end)
             {
                 for (std::uint32_t i = begin; i < end; ++i)
                 {
-                    irs[i] = bakeProbeIr(facets, probes[i].position, roomVolumeM3, params);
+                    bakeProbe(i);
                 }
             });
         jobs->wait(handle);
@@ -470,7 +508,7 @@ AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets
             {
                 break;
             }
-            irs[i] = bakeProbeIr(facets, probes[i].position, roomVolumeM3, params);
+            bakeProbe(i);
             if (progress != nullptr)
             {
                 const int done = progress->probesDone.fetch_add(1) + 1;
@@ -503,7 +541,8 @@ AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets
         const fs::path path = dir / fname;
         written.push_back(path);
         allOk = writeIrWav(path.string(), irs[i], sampleRate);
-        records.push_back({ probes[i].id, probes[i].position, probes[i].influenceRadius, fname });
+        records.push_back({ probes[i].id, probes[i].position, probes[i].influenceRadius, fname,
+                            rooms[i].volumeM3, sabineRt60(rooms[i]), roomWetGain(rooms[i]) });
     }
     if (allOk && cancelRequested(progress))
     {
@@ -513,8 +552,8 @@ AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets
     if (allOk)
     {
         bool cancelledAtCommit = false;
-        allOk = writeAcousticsIndex(outputDir, sampleRate, roomVolumeM3, result.geometryFingerprint,
-                                    paramsFp, generation, records, tag, progress,
+        allOk = writeAcousticsIndex(outputDir, sampleRate, result.geometryFingerprint, paramsFp,
+                                    generation, records, tag, progress,
                                     cancelledAtCommit);
         result.cancelled = result.cancelled || cancelledAtCommit;
     }
@@ -537,6 +576,12 @@ AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets
     }
 
     removeOlderGenerationIrs(dir, records, generation);
+    for (const BakedProbeRecord& r : records)
+    {
+        Logger::info("[AcousticBaker] probe " + std::to_string(r.id) + ": room of "
+                     + std::to_string(r.roomVolumeM3) + " m^3, rings for "
+                     + std::to_string(r.rt60Seconds) + " s, wet gain " + std::to_string(r.wetGain));
+    }
     result.probes = std::move(records);
     result.ok = true;
     Logger::info("[AcousticBaker] baked and wrote " + std::to_string(probes.size()) +
@@ -544,7 +589,7 @@ AcousticBakeResult bakeFacetsAndWrite(const std::vector<ReflectingFacet>& facets
     return result;
 }
 
-/// Merge, volume, then the shared bake.
+/// Merge, then the shared bake with each probe's own room.
 AcousticBakeResult bakeGathered(const AcousticBakeInputs& inputs,
                                 const BakeParams& params,
                                 JobSystem* jobs,
@@ -555,7 +600,6 @@ AcousticBakeResult bakeGathered(const AcousticBakeInputs& inputs,
     const auto mergeStart = std::chrono::steady_clock::now();
     const std::vector<ReflectingFacet> facets =
         mergeTrianglesToFacets(inputs.triangles, params.coplanarMergeToleranceDeg);
-    const float volume = trianglesAabbVolume(inputs.triangles);
     Logger::info("[AcousticBaker] merged " + std::to_string(inputs.triangles.size()) +
                  " triangle(s) into " + std::to_string(facets.size()) + " facet(s) in " +
                  std::to_string(millisecondsSince(mergeStart)) + " ms");
@@ -563,8 +607,10 @@ AcousticBakeResult bakeGathered(const AcousticBakeInputs& inputs,
     {
         Logger::warning("[AcousticBaker] no static geometry found — probes bake open-room IRs");
     }
-    return bakeFacetsAndWrite(facets, volume, inputs.probes, params, jobs, outputDir, progress,
-                              checkOnly);
+    const RoomAtFn roomAt = [&inputs](const glm::vec3& probePos)
+    { return estimateRoom(inputs.triangles, probePos); };
+    return bakeFacetsAndWrite(facets, roomAt, trianglesFingerprint(inputs.triangles), inputs.probes,
+                              params, jobs, outputDir, progress, checkOnly);
 }
 
 } // namespace
@@ -619,26 +665,6 @@ std::vector<ReflectingFacet> mergeTrianglesToFacets(const std::vector<BakeTriang
         }
     }
     return facets;
-}
-
-float trianglesAabbVolume(const std::vector<BakeTriangle>& tris)
-{
-    if (tris.empty())
-    {
-        return 0.0f;
-    }
-    glm::vec3 lo = tris[0].v0;
-    glm::vec3 hi = tris[0].v0;
-    for (const BakeTriangle& t : tris)
-    {
-        for (const glm::vec3& v : { t.v0, t.v1, t.v2 })
-        {
-            lo = glm::min(lo, v);
-            hi = glm::max(hi, v);
-        }
-    }
-    const glm::vec3 ext = hi - lo;
-    return ext.x * ext.y * ext.z;
 }
 
 std::uint64_t geometryFingerprint(const std::vector<ReflectingFacet>& facets,
@@ -751,7 +777,9 @@ AcousticBakeResult bakeAndWrite(const std::vector<ReflectingFacet>& facets,
                                 JobSystem& jobs,
                                 const std::string& outputDir)
 {
-    return bakeFacetsAndWrite(facets, roomVolumeM3, probes, params, &jobs, outputDir, nullptr, false);
+    const RoomAcoustics room = roomOfFacets(roomVolumeM3, facets);
+    return bakeFacetsAndWrite(facets, [room](const glm::vec3&) { return room; }, 0, probes, params,
+                              &jobs, outputDir, nullptr, false);
 }
 
 AcousticBakeInputs gatherBakeInputs(Scene& scene, const PhysicsWorld& world)

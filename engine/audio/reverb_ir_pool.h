@@ -10,6 +10,7 @@
 #include <list>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Vestige
@@ -28,12 +29,12 @@ namespace Vestige
 ///
 /// Invariants:
 ///  - After any `insert` / `setLimit`, total resident bytes ≤ limit, EXCEPT
-///    when the only entries left are the pinned (attached) IR and/or the
-///    MRU-front entry — neither is ever evicted. The pinned buffer must not be
+///    when the only entries left are the pinned (attached) IRs and/or the
+///    MRU-front entry — neither is ever evicted. A pinned buffer must not be
 ///    deleted (the convolution extension forbids deleting an attached buffer);
 ///    the MRU-front is the just-requested IR, so a load always yields a live
 ///    buffer even when it alone exceeds the limit.
-///  - The pinned buffer ID is never returned for deletion.
+///  - A pinned buffer ID is never returned for deletion.
 class ReverbIrPool
 {
 public:
@@ -53,17 +54,17 @@ public:
     std::vector<unsigned int> insert(const std::string& path,
                                      unsigned int buffer, std::size_t bytes);
 
-    /// @brief Pin @a buffer (the IR currently attached to the slot) so it is
-    ///        exempt from eviction. Pass 0 to unpin.
-    void setPinned(unsigned int buffer) { m_pinned = buffer; }
-    unsigned int pinned() const { return m_pinned; }
+    /// @brief The buffers attached to an effect slot now, in place of the
+    ///        last list: exempt from eviction.
+    void setPinned(std::vector<unsigned int> buffers) { m_pinned = std::move(buffers); }
+    bool isPinned(unsigned int buffer) const;
 
     /// @brief Set the byte ceiling, evicting down to it.
     /// @return The buffer IDs evicted, for the caller to delete.
     std::vector<unsigned int> setLimit(std::size_t bytes);
     std::size_t limitBytes() const { return m_limitBytes; }
 
-    /// @brief Drop every entry (and unpin).
+    /// @brief Drop every entry (and unpin all).
     /// @return Every buffer ID that was resident, for the caller to delete.
     std::vector<unsigned int> clear();
 
@@ -81,7 +82,7 @@ private:
     std::list<std::string> m_order;   ///< front = MRU
     std::size_t  m_totalBytes = 0;
     std::size_t  m_limitBytes = kDefaultLimitBytes;
-    unsigned int m_pinned     = 0;
+    std::vector<unsigned int> m_pinned;
 
     void touch(const std::string& path);
     void evictInto(std::vector<unsigned int>& out);

@@ -371,25 +371,36 @@ TEST(EntitySerializerRegistry, AcousticProbeAbsentFieldsTakeDefaults)
     EXPECT_TRUE(probe->bakedIrPath.empty());
 }
 
-TEST(AcousticProbe, NearestProbeIndexPicksClosestAndBreaksTiesLow)
+TEST(AcousticProbe, ProbeIndexAtPicksTheRoomTheListenerIsInAndBreaksTiesLow)
 {
     // Empty list ⇒ no probe.
-    EXPECT_EQ(nearestAcousticProbeIndex({}, glm::vec3(0.0f)), -1);
+    EXPECT_EQ(acousticProbeIndexAt({}, {}, glm::vec3(0.0f)), -1);
 
     const std::vector<glm::vec3> probes = {
         {0.0f, 0.0f, 0.0f},   // 0
         {10.0f, 0.0f, 0.0f},  // 1
         {0.0f, 3.0f, 0.0f},   // 2 — nearest to the listener below
     };
-    EXPECT_EQ(nearestAcousticProbeIndex(probes, glm::vec3(0.0f, 2.0f, 0.0f)), 2);
-    EXPECT_EQ(nearestAcousticProbeIndex(probes, glm::vec3(9.0f, 0.0f, 0.0f)), 1);
+    const std::vector<float> alike = {10.0f, 10.0f, 10.0f};
+    EXPECT_EQ(acousticProbeIndexAt(probes, alike, glm::vec3(0.0f, 2.0f, 0.0f)), 2);
+    EXPECT_EQ(acousticProbeIndexAt(probes, alike, glm::vec3(9.0f, 0.0f, 0.0f)), 1);
+
+    // Just inside the hall's reach, out of the chamber's though nearer to it.
+    const std::vector<glm::vec3> rooms = {{0.0f, 0.0f, -2.5f}, {0.0f, 0.0f, -20.0f}};
+    const std::vector<float> reaches = {2.5f, 15.0f};
+    EXPECT_EQ(acousticProbeIndexAt(rooms, reaches, glm::vec3(0.0f, 0.0f, -4.5f)), 0);
+    EXPECT_EQ(acousticProbeIndexAt(rooms, reaches, glm::vec3(0.0f, 0.0f, -6.0f)), 1)
+        << "the hall is dry by its door";
+    // A chamber within the hall's reach is its own room.
+    EXPECT_EQ(acousticProbeIndexAt({{5.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}}, reaches,
+                                   glm::vec3(5.0f, 0.0f, 0.0f)), 0);
 
     // Equidistant probes ⇒ the lower index wins (deterministic bake selection).
     const std::vector<glm::vec3> tie = {
         {-1.0f, 0.0f, 0.0f},  // 0
         {1.0f, 0.0f, 0.0f},   // 1 — same distance from the origin
     };
-    EXPECT_EQ(nearestAcousticProbeIndex(tie, glm::vec3(0.0f)), 0);
+    EXPECT_EQ(acousticProbeIndexAt(tie, {5.0f, 5.0f}, glm::vec3(0.0f)), 0);
 }
 
 // ---------------------------------------------------------------------------

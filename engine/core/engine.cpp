@@ -1736,7 +1736,7 @@ bool Engine::bakeActiveSceneAcoustics()
     {
         Logger::info("Bake acoustics: wrote " + std::to_string(result.probes.size())
             + " probe IR(s) from " + std::to_string(result.facets.size())
-            + " facet(s), room volume " + std::to_string(result.roomVolumeM3) + " m^3.");
+            + " facet(s).");
     }
     else
     {

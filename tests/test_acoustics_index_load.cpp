@@ -267,14 +267,46 @@ TEST(AcousticsIndexLoad, NearestLookupSelectsClosestBakedProbe)
     ASSERT_EQ(probes.size(), 2u);
 
     std::vector<glm::vec3> positions;
+    std::vector<float> reaches;
     for (const LoadedAcousticProbe& p : probes)
     {
         positions.push_back(p.position);
+        reaches.push_back(p.influenceRadius);
     }
 
-    // The runtime picks the nearest probe (same pure lookup the placement/bake
-    // code uses): near the origin → probe 0; near x=10 → probe 1.
-    EXPECT_EQ(nearestAcousticProbeIndex(positions, glm::vec3(1.0f, 0.0f, 0.0f)), 0);
-    EXPECT_EQ(nearestAcousticProbeIndex(positions, glm::vec3(9.0f, 0.0f, 0.0f)), 1);
+    // Near the origin → probe 0; near x=10 → probe 1.
+    EXPECT_EQ(acousticProbeIndexAt(positions, reaches, glm::vec3(1.0f, 0.0f, 0.0f)), 0);
+    EXPECT_EQ(acousticProbeIndexAt(positions, reaches, glm::vec3(9.0f, 0.0f, 0.0f)), 1);
+}
 
+// 3D_E-1789: a bake names each room's wet gain; one of an earlier version
+// still loads, at a moderate one, and says that it should be baked again.
+TEST(AcousticsIndexLoad, WetGainIsReadAndAnEarlierVersionStillLoads)
+{
+    const Testing::ScopedTempDir dirScope = uniqueDir("version");
+    const fs::path& dir = dirScope.path();
+    const auto indexOf = [](const nlohmann::json& version)
+    {
+        nlohmann::json idx;
+        idx["version"] = version;
+        idx["probes"] = nlohmann::json::array({
+            { { "id", 1 }, { "position", { 0.0, 0.0, 0.0 } }, { "ir", "p.wav" }, { "wetGain", 0.45 } } });
+        return idx;
+    };
+    Logger::clearEntries();
+    const auto now = loadAcousticsIndex(writeIndexBeside(dir / "now.json", indexOf(kAcousticsIndexVersion)));
+    ASSERT_EQ(now.size(), 1u);
+    EXPECT_FLOAT_EQ(now[0].wetGain, 0.45f);
+    EXPECT_EQ(Testing::countWarningsContaining("Bake acoustics again"), 0u);
+
+    nlohmann::json old = indexOf(1);
+    old["probes"][0].erase("wetGain");
+    const auto then = loadAcousticsIndex(writeIndexBeside(dir / "then.json", old));
+    ASSERT_EQ(then.size(), 1u);
+    EXPECT_FLOAT_EQ(then[0].wetGain, 0.30f);
+    EXPECT_EQ(Testing::countWarningsContaining("Bake acoustics again"), 1u);
+
+    // A version of the wrong type is no reason to throw.
+    EXPECT_NO_THROW(EXPECT_EQ(
+        loadAcousticsIndex(writeIndexBeside(dir / "odd.json", indexOf("two"))).size(), 1u));
 }

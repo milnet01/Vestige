@@ -10,6 +10,8 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -24,8 +26,8 @@ namespace Vestige
 /// (which is authored by hand), a probe carries a **baked** impulse response:
 /// the offline image-source baker (B2/B3) walks the static geometry, computes
 /// the room's echo at this point, and writes a `.wav` sidecar whose path lands
-/// in `bakedIrPath`. At runtime (B4) `ReverbSystem` picks the nearest probe and
-/// convolves its baked IR, preferring it over any authored zone.
+/// in `bakedIrPath`. At runtime (B4) `ReverbSystem` picks the probe the listener is at
+/// (`acousticProbeIndexAt`) and convolves its baked IR, preferring it over any authored zone.
 ///
 /// The probe's reach is a scalar `influenceRadius` (a deliberate simplification
 /// of `LightProbe`'s influence AABB — probes are point-like), used later by the
@@ -50,23 +52,28 @@ public:
     }
 };
 
-/// @brief Index of the probe position nearest `listener`, or -1 if the list is
-///        empty. Pure and header-only so the placement tests (B1) and the
-///        runtime lookup (B4) share one definition. Ties resolve to the lower
-///        index, keeping probe selection deterministic across a bake.
-inline int nearestAcousticProbeIndex(const std::vector<glm::vec3>& probePositions,
-                                     const glm::vec3& listener)
+/// @brief Index of the probe whose room @p listener is in: the one they are
+///        nearest to in proportion to its reach, so the edge of a large room
+///        does not give way to a small one next door, nor a small room inside
+///        a large one's reach to the large one. -1 if the list is empty. They
+///        may still be out of its reach. Ties resolve to the lower index,
+///        keeping probe selection deterministic across a bake.
+/// @param influenceRadii The reach of each probe, one per position.
+inline int acousticProbeIndexAt(const std::vector<glm::vec3>& probePositions,
+                                const std::vector<float>& influenceRadii,
+                                const glm::vec3& listener)
 {
     int best = -1;
-    float bestDistSq = 0.0f;
-    for (int i = 0; i < static_cast<int>(probePositions.size()); ++i)
+    float bestDepth = 0.0f;
+    for (std::size_t i = 0; i < probePositions.size() && i < influenceRadii.size(); ++i)
     {
-        const glm::vec3 d = probePositions[static_cast<size_t>(i)] - listener;
-        const float distSq = glm::dot(d, d);
-        if (best < 0 || distSq < bestDistSq)
+        constexpr float SMALLEST_REACH = 1e-3f;
+        const float depth = glm::distance(probePositions[i], listener)
+                          / std::max(influenceRadii[i], SMALLEST_REACH);
+        if (best < 0 || depth < bestDepth)
         {
-            best = i;
-            bestDistSq = distSq;
+            best = static_cast<int>(i);
+            bestDepth = depth;
         }
     }
     return best;

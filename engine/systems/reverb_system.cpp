@@ -31,6 +31,8 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace Vestige
@@ -92,6 +94,12 @@ std::vector<LoadedAcousticProbe> loadAcousticsIndex(const std::string& sceneSour
     {
         return probes;
     }
+    if (const auto version = j.find("version"); version == j.end() || *version != kAcousticsIndexVersion)
+    {
+        Logger::warning("[ReverbSystem] " + indexPath.string() + " is from an earlier version: its "
+                        "rooms play at a usual level but ring for the wrong time. Bake acoustics "
+                        "again.");
+    }
 
     for (const auto& p : j["probes"])
     {
@@ -125,6 +133,7 @@ std::vector<LoadedAcousticProbe> loadAcousticsIndex(const std::string& sceneSour
                                               p["position"][2].get<float>());
             probe.influenceRadius = p.value("influenceRadius", 10.0f);
             probe.id              = p.value("id", 0u);
+            probe.wetGain         = std::clamp(p.value("wetGain", probe.wetGain), 0.0f, 1.0f);
         }
         catch (const nlohmann::json::exception&)
         {
@@ -163,6 +172,8 @@ void ReverbSystem::shutdown()
     // worker holds its own copies, so it outlives this system safely.
     m_bakeJob.cancel();
     m_staleCheckJob.cancel();
+    m_slots       = {};
+    m_currentSlot = -1;
     m_engine      = nullptr;
     m_audioEngine = nullptr;
 }
@@ -210,41 +221,174 @@ void ReverbSystem::preloadNextIr()
     }
 }
 
-bool ReverbSystem::playIr(const std::string& irPath)
+float ReverbSystem::currentWetGain() const
 {
-    if (irPath == m_attachedIrPath)
-    {
-        return true;
-    }
-    const unsigned int buffer = m_audioEngine->loadReverbIr(irPath);
-    if (buffer == 0)
-    {
-        return false;
-    }
-    m_audioEngine->attachReverbIr(buffer);
-    m_attachedIrPath = irPath;
-    m_slotWetGain    = 0.0f;
-    return true;
+    return m_currentSlot >= 0 ? m_slots[static_cast<std::size_t>(m_currentSlot)].wetGain : 0.0f;
 }
 
-void ReverbSystem::driveSlot(float targetWetGain, const std::string& irPath,
-                             const ReverbParams* preset, float deltaTime)
+int ReverbSystem::slotHolding(const std::string& irPath) const
 {
-    const float target = std::min(targetWetGain, m_audioEngine->reverbWetCap());
-    const float slew   = std::clamp(deltaTime * kReverbGainSlewPerSec, 0.0f, 1.0f);
-    m_slotWetGain      = slewReverbWetGain(m_slotWetGain, target, slew);
-
-    const bool playsIr = !irPath.empty() && playIr(irPath);
-    if (!playsIr && preset != nullptr)
+    for (int slot = kPresetReverbSlot + 1; slot < kReverbSlots; ++slot)
     {
-        if (!m_attachedIrPath.empty())
+        if (!irPath.empty() && m_slots[static_cast<std::size_t>(slot)].irPath == irPath)
         {
-            m_attachedIrPath.clear();
-            m_slotWetGain = 0.0f;
+            return slot;
         }
-        m_audioEngine->setReverbParams(*preset);
     }
-    m_audioEngine->setReverbWetGain(m_slotWetGain);
+    return -1;
+}
+
+void ReverbSystem::prepareIrs()
+{
+    // One a frame: to read and prepare an IR takes milliseconds, so to do them
+    // all at once, or on the frame the listener first reaches one, would miss
+    // the frame budget.
+    if (!prepareNearestRooms())
+    {
+        preloadNextIr();
+    }
+}
+
+bool ReverbSystem::prepareNearestRooms()
+{
+    // A room that holds a slot keeps it until another is clearly nearer, so a
+    // listener between two rooms does not have them prepared in turn.
+    constexpr float HELD_ROOM_LEAD_METRES = 2.0f;
+    for (IrRoom& room : m_irRooms)
+    {
+        if (slotHolding(*room.irPath) >= 0)
+        {
+            room.distance -= HELD_ROOM_LEAD_METRES;
+        }
+    }
+    std::sort(m_irRooms.begin(), m_irRooms.end(), [](const IrRoom& a, const IrRoom& b)
+    {
+        return std::tie(b.winner, a.distance, *a.irPath) < std::tie(a.winner, b.distance, *b.irPath);
+    });
+    // Several rooms may share one IR; the nearest of them stands for all.
+    std::size_t rooms = 0;
+    for (std::size_t i = 0; i < m_irRooms.size(); ++i)
+    {
+        const auto kept = m_irRooms.begin() + static_cast<std::ptrdiff_t>(rooms);
+        if (std::none_of(m_irRooms.begin(), kept, [&](const IrRoom& room)
+                         { return *room.irPath == *m_irRooms[i].irPath; }))
+        {
+            m_irRooms[rooms++] = m_irRooms[i];
+        }
+    }
+    constexpr std::size_t IR_SLOTS = kReverbSlots - kPresetReverbSlot - 1;
+    m_irRooms.resize(std::min(rooms, IR_SLOTS));
+
+    int freeSlot = -1;
+    for (int slot = kPresetReverbSlot + 1; slot < kReverbSlots; ++slot)
+    {
+        Slot& held = m_slots[static_cast<std::size_t>(slot)];
+        const bool wanted = std::any_of(m_irRooms.begin(), m_irRooms.end(), [&held](const IrRoom& room)
+                                        { return *room.irPath == held.irPath; });
+        if (!held.irPath.empty() && !wanted && held.wetGain == 0.0f)
+        {
+            m_audioEngine->attachReverbIr(slot, 0);
+            held.irPath.clear();
+        }
+        if (held.irPath.empty())
+        {
+            freeSlot = slot;
+        }
+    }
+    for (const IrRoom& room : m_irRooms)
+    {
+        if (freeSlot < 0)
+        {
+            return false;
+        }
+        const unsigned int buffer =
+            slotHolding(*room.irPath) < 0 ? m_audioEngine->loadReverbIr(*room.irPath) : 0;
+        if (buffer != 0)
+        {
+            m_audioEngine->attachReverbIr(freeSlot, buffer);
+            m_slots[static_cast<std::size_t>(freeSlot)].irPath = *room.irPath;
+            return true;
+        }
+    }
+    return false;
+}
+
+void ReverbSystem::playRoom(float targetWetGain, const std::string& irPath,
+                            const ReverbParams* preset, float deltaTime)
+{
+    int slot = slotHolding(irPath);
+    if (slot < 0 && preset != nullptr)
+    {
+        m_audioEngine->setReverbParams(*preset);
+        slot = kPresetReverbSlot;
+    }
+    const bool nothingToPlay = slot < 0;
+    const bool entered = !nothingToPlay && slot != m_currentSlot;
+    if (entered)
+    {
+        m_currentSlot = slot;
+    }
+
+    const float slew = std::clamp(deltaTime * kReverbGainSlewPerSec, 0.0f, 1.0f);
+    int fading = -1;
+    for (int i = 0; i < kReverbSlots; ++i)
+    {
+        constexpr float SILENT = 1e-4f;  // -80 dB: done fading out
+        float& gain = m_slots[static_cast<std::size_t>(i)].wetGain;
+        const bool current = i == m_currentSlot;
+        const float target =
+            current && !nothingToPlay ? std::min(targetWetGain, m_audioEngine->reverbWetCap()) : 0.0f;
+        if (!(current && entered))
+        {
+            gain = slewReverbWetGain(gain, target, slew);
+        }
+        if (target <= 0.0f && gain < SILENT)
+        {
+            gain = 0.0f;
+        }
+        m_audioEngine->setReverbWetGain(i, gain);
+        if (!current && gain > 0.0f)
+        {
+            fading = i;
+        }
+    }
+
+    // Sounds feed the room being left until it is silent, and otherwise the
+    // next one along, so that one already rings when the listener enters it.
+    int other = fading;
+    for (const IrRoom& room : m_irRooms)
+    {
+        const int held = slotHolding(*room.irPath);
+        if (other < 0 && held != m_currentSlot)
+        {
+            other = held;
+        }
+    }
+    // A slot keeps its send while it has one: a sound moved to another send
+    // would start in it anew.
+    const bool swapped = m_currentSlot >= 0 && m_currentSlot == m_sends[1];
+    const bool otherIsFirst = other >= 0 && other == m_sends[0];
+    m_sends = {{m_currentSlot, other}};
+    if ((swapped || otherIsFirst) && m_audioEngine->reverbSendCount() > 1)
+    {
+        std::swap(m_sends[0], m_sends[1]);
+    }
+    m_audioEngine->setReverbSends(m_sends[0], m_sends[1]);
+}
+
+void ReverbSystem::sendSoundsToReverb(Scene& scene)
+{
+    m_audioEngine->setReverbRegions(m_regions);
+    scene.forEachEntity([this](Entity& entity)
+    {
+        if (auto* source = entity.getComponent<AudioSourceComponent>())
+        {
+            // Unity or nothing (v1 policy, audio_source_state.h). AudioSystem's
+            // compose loop reads it the same frame.
+            source->reverbSend =
+                source->spatial && isInsideReverb(m_regions, entity.getWorldPosition()) ? 1.0f : 0.0f;
+        }
+    });
 }
 
 void ReverbSystem::update(float deltaTime)
@@ -279,10 +423,11 @@ void ReverbSystem::update(float deltaTime)
         m_bakedScenePath = scene->getSourcePath();
         m_bakedProbes    = loadAcousticsIndex(m_bakedScenePath);
         m_bakedProbePositions.clear();
-        m_bakedProbePositions.reserve(m_bakedProbes.size());
+        m_bakedProbeRadii.clear();
         for (const LoadedAcousticProbe& p : m_bakedProbes)
         {
             m_bakedProbePositions.push_back(p.position);
+            m_bakedProbeRadii.push_back(p.influenceRadius);
         }
 
         // A new scene or a re-bake may have written IRs that failed before.
@@ -297,17 +442,17 @@ void ReverbSystem::update(float deltaTime)
         startOwedStaleCheck();
     }
 
-    // Pool the IRs ahead of the listener, one per frame: a read and decode
-    // takes milliseconds, so loading them all at once, or on the frame the
-    // listener first reaches one, would miss the frame budget.
     if (m_preloadListStale)
     {
         listIrsToPreload(*scene);
     }
-    preloadNextIr();
 
-    // A baked scene drives the slot from the nearest probe IR, in preference to
-    // authored zones (§6.3). When it declines (reverb off, parametric backend,
+    // Both paths below list the rooms and regions of this frame anew.
+    m_irRooms.clear();
+    m_regions.clear();
+
+    // A baked scene plays the IR of the probe the listener is at, in preference
+    // to authored zones (§6.3). When it declines (reverb off, parametric backend,
     // or no bake) the authored-zone path below runs unchanged.
     if (driveFromBakedProbes(listenerPos, deltaTime, *scene))
     {
@@ -328,7 +473,7 @@ void ReverbSystem::update(float deltaTime)
     };
     std::vector<GatheredZone> zones;
     // AX2 R4 — the master toggle simply short-circuits the gather: an empty zone
-    // set makes selectReverbZone report dry, so the slot slews to 0 and no source
+    // set makes selectReverbZone report dry, so the slots slew to 0 and no source
     // gets a send. No separate "disabled" branch needed.
     if (m_audioEngine->isReverbEnabled())
     {
@@ -366,49 +511,29 @@ void ReverbSystem::update(float deltaTime)
         m_winningZoneName = *zones[static_cast<std::size_t>(sel.winner)].name;
     }
 
-    // --- Drive the slot: character (params or IR swap) + slewed wet gain.
-    // Outside every zone the slot keeps its room, so the tail fades out as it
-    // was. The blended preset costs nothing when unchanged, and setReverbParams
-    // itself no-ops when there is no slot.
-    static const std::string NO_IR;
-    const std::string* winnerIr = &NO_IR;
-    const ReverbParams* preset  = nullptr;
-    if (sel.winner >= 0)
+    // --- Drive the slots: character (params or IR) + slewed wet gain. Outside
+    // every zone the last room fades out as it was. The blended preset costs
+    // nothing when unchanged, and setReverbParams itself no-ops when there is
+    // no slot.
+    const bool playsIrs = m_audioEngine->reverbBackend() == AudioEngine::ReverbBackend::Convolution;
+    for (std::size_t i = 0; i < zones.size(); ++i)
     {
-        preset = &sel.blendedParams;
-        if (m_audioEngine->reverbBackend() == AudioEngine::ReverbBackend::Convolution)
+        const GatheredZone& z = zones[i];
+        const float reach = z.coreRadius + std::max(z.falloffBand, 0.0f);
+        m_regions.push_back({ z.center, reach });
+        if (playsIrs && !z.irPath->empty())
         {
-            winnerIr = zones[static_cast<std::size_t>(sel.winner)].irPath;
+            m_irRooms.push_back({ z.irPath, evals[i].distance - reach,
+                                  static_cast<int>(i) == sel.winner });
         }
     }
-    driveSlot(sel.targetWetGain, *winnerIr, preset, deltaTime);
-
-    // --- Per-source send: unity for any spatial source inside any zone, else 0
-    //     (v1 policy — audio_source_state.h). ReverbSystem writes reverbSend;
-    //     AudioSystem's compose loop reads it the same frame (AX1 pattern).
-    scene->forEachEntity([&](Entity& entity)
-    {
-        auto* s = entity.getComponent<AudioSourceComponent>();
-        if (s == nullptr)
-        {
-            return;
-        }
-        float send = 0.0f;
-        if (s->spatial)
-        {
-            const glm::vec3 sourcePos = entity.getWorldPosition();
-            for (const GatheredZone& z : zones)
-            {
-                if (computeReverbZoneWeight(z.coreRadius, z.falloffBand,
-                                            glm::length(z.center - sourcePos)) > 0.0f)
-                {
-                    send = 1.0f;
-                    break;
-                }
-            }
-        }
-        s->reverbSend = send;
-    });
+    prepareIrs();
+    static const std::string NO_IR;
+    const bool winnerHasIr = playsIrs && sel.winner >= 0;
+    playRoom(sel.targetWetGain,
+             winnerHasIr ? *zones[static_cast<std::size_t>(sel.winner)].irPath : NO_IR,
+             sel.winner >= 0 ? &sel.blendedParams : nullptr, deltaTime);
+    sendSoundsToReverb(*scene);
 }
 
 bool ReverbSystem::driveFromBakedProbes(const glm::vec3& listenerPos, float deltaTime,
@@ -424,45 +549,25 @@ bool ReverbSystem::driveFromBakedProbes(const glm::vec3& listenerPos, float delt
         return false;
     }
 
-    // Nearest probe wins (the pure lookup shared with the placement/bake code).
-    const int winner = nearestAcousticProbeIndex(m_bakedProbePositions, listenerPos);
+    const int winner = acousticProbeIndexAt(m_bakedProbePositions, m_bakedProbeRadii, listenerPos);
     if (winner < 0)
     {
         return false;  // Defensive: non-empty above, so unreachable.
     }
     const LoadedAcousticProbe& probe = m_bakedProbes[static_cast<std::size_t>(winner)];
-    const bool inside =
-        glm::length(probe.position - listenerPos) <= probe.influenceRadius;
-
-    // Inside the nearest probe's reach the slot is fully wet, beyond it dry.
-    driveSlot(inside ? 1.0f : 0.0f, probe.irPath, nullptr, deltaTime);
-
-    m_winningZoneName = inside ? ("probe #" + std::to_string(probe.id)) : std::string();
-
-    // Per-source send: unity for any spatial source inside any probe's influence,
-    // else 0 — the baked analogue of the zone send loop.
-    scene.forEachEntity([&](Entity& entity)
+    for (const LoadedAcousticProbe& p : m_bakedProbes)
     {
-        auto* s = entity.getComponent<AudioSourceComponent>();
-        if (s == nullptr)
-        {
-            return;
-        }
-        float send = 0.0f;
-        if (s->spatial)
-        {
-            const glm::vec3 sourcePos = entity.getWorldPosition();
-            for (const LoadedAcousticProbe& p : m_bakedProbes)
-            {
-                if (glm::length(p.position - sourcePos) <= p.influenceRadius)
-                {
-                    send = 1.0f;
-                    break;
-                }
-            }
-        }
-        s->reverbSend = send;
-    });
+        m_regions.push_back({ p.position, p.influenceRadius });
+        m_irRooms.push_back({ &p.irPath, glm::distance(p.position, listenerPos) - p.influenceRadius,
+                              &p == &probe });
+    }
+    prepareIrs();
+
+    // Beyond the probe's reach the listener is in no baked room: dry.
+    const bool inside = glm::distance(probe.position, listenerPos) <= probe.influenceRadius;
+    playRoom(inside ? probe.wetGain : 0.0f, probe.irPath, nullptr, deltaTime);
+    m_winningZoneName = inside ? ("probe #" + std::to_string(probe.id)) : std::string();
+    sendSoundsToReverb(scene);
 
     return true;
 }

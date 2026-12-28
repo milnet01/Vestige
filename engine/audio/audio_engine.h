@@ -21,6 +21,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -669,7 +670,7 @@ public:
     void setOcclusionSourceRadius(float r)   { m_occlusionSourceRadius = r; }
     float occlusionSourceRadius() const      { return m_occlusionSourceRadius; }
 
-    /// @brief AX2 R2 — which OpenAL backend drives the reverb aux slot.
+    /// @brief AX2 R2 — which OpenAL backend drives the reverb.
     ///        `Convolution` when the driver advertises the experimental
     ///        `AL_SOFTX_convolution_effect` (IRs loaded via `loadReverbIr` +
     ///        `attachReverbIr`, and `setReverbParams` where there is no IR);
@@ -677,7 +678,7 @@ public:
     ///        `setReverbParams`). Selected once at `initialize()`.
     enum class ReverbBackend { Parametric, Convolution };
 
-    /// @brief What the reverb slot plays now. See reverbSlotEffect().
+    /// @brief What a reverb slot plays now. See reverbSlotEffect().
     enum class ReverbSlotEffect
     {
         None,            ///< Nothing: no reverb is heard, whatever the wet gain.
@@ -688,31 +689,46 @@ public:
     /// @name AX2 reverb (R1 aux-slot + parametric; R2 IR convolution)
     /// @{
     /// @brief Push a `ReverbParams` set onto the parametric `AL_EFFECT_REVERB`
-    ///        object and attach it to the aux slot, in place of an attached IR.
-    ///        Works on both backends. Silent no-op when the reverb slot/effect
-    ///        are unavailable (EFX absent or driver-refused). There is one
-    ///        engine-wide reverb; the zone-selection layer (R3) calls this with
-    ///        the blended per-frame params.
+    ///        object and attach it to `kPresetReverbSlot`. Works on both
+    ///        backends. Silent no-op when the reverb slot/effect are
+    ///        unavailable (EFX absent or driver-refused). The zone-selection
+    ///        layer (R3) calls this with the blended per-frame params.
     void setReverbParams(const ReverbParams& params);
-    /// @brief Set the reverb aux-slot wet gain in [0, 1] (clamped). 0 (the
-    ///        default) is fully dry — the pre-AX2 behaviour. Stored even when
-    ///        the slot is unavailable so a getter reflects the request.
-    void setReverbWetGain(float gain);
-    float reverbWetGain() const   { return m_reverbWetGain; }
+    /// @brief Set the wet gain of reverb slot @a slot (0 to kReverbSlots - 1)
+    ///        in [0, 1] (clamped). 0 (the default) is fully dry. Stored even
+    ///        when the slot is unavailable so a getter reflects the request.
+    void setReverbWetGain(int slot, float gain);
+    float reverbWetGain(int slot) const;
+    /// @brief The two slots that sounds inside a reverb region feed from now
+    ///        on; -1 for none. A slot takes in sound whatever its wet gain, so
+    ///        a room fed before the listener enters it is heard in full from
+    ///        the first moment. A device with a single send feeds only
+    ///        @a first.
+    void setReverbSends(int first, int second);
+    /// @brief How many of the two the device can feed.
+    int reverbSendCount() const { return std::min(m_maxAuxSends, 2); }
+    /// @brief Where sounds are given reverb: every positioned sound, a
+    ///        synthesised strike included, whose position is inside a region.
+    ///        A component-driven sound goes by its own `reverbSend` instead.
+    void setReverbRegions(const std::vector<ReverbRegion>& regions) { m_reverbRegions = regions; }
+    /// @brief Whether a sound at @a position is given reverb.
+    bool isInReverb(const glm::vec3& position) const { return isInsideReverb(m_reverbRegions, position); }
+    /// @brief Whether playing source @a source was last given reverb.
+    bool isSourceInReverb(unsigned int source) const;
     /// @brief How many times `setReverbParams` reached the effect. A call with
     ///        the parameters last sent is skipped and not counted.
     std::uint64_t reverbParamPushCount() const { return m_reverbParamPushes; }
     /// @brief True once an EFX aux-effect slot + reverb effect exist and the
     ///        device advertises ≥ 1 auxiliary send. False ⟹ reverb degrades to
     ///        dry and `applySourceState` never sets an aux send.
-    bool  isReverbAvailable() const { return m_reverbSlot != 0 && m_maxAuxSends > 0; }
+    bool  isReverbAvailable() const { return m_reverbSlots[kPresetReverbSlot] != 0 && m_maxAuxSends > 0; }
     /// @brief AX2 R2 — the backend chosen at init. Convolution ⟹ IRs, and
     ///        `ReverbParams` where a room has none; Parametric ⟹
     ///        `ReverbParams` only. Defaults Parametric before init.
     ReverbBackend reverbBackend() const { return m_reverbBackend; }
-    /// @brief Asks the driver what the reverb slot plays. For tests and
-    ///        debugging, not for every frame.
-    ReverbSlotEffect reverbSlotEffect() const;
+    /// @brief Asks the driver what reverb slot @a slot plays; None for a slot
+    ///        there is not. For tests and debugging, not for every frame.
+    ReverbSlotEffect reverbSlotEffect(int slot) const;
 
     /// @brief AX2 R4 — reverb master toggle (default on). When off, the
     ///        `ReverbSystem` gathers no zones, so the slot fades to dry and no
@@ -742,6 +758,8 @@ public:
     ///        `AudioClip` decoder + the `validatePath` sandbox; deliberately
     ///        skips the clip LRU cache and AX9 loudness (an IR is not a played
     ///        clip). A cache hit returns the existing buffer (promoted to MRU).
+    ///        The buffer holds it at unit energy (`irAtUnitEnergy`), whatever
+    ///        level the file was written at.
     ///        Returns 0 on sandbox rejection, decode failure, upload error, or
     ///        when the engine is unavailable. The returned buffer is NOT
     ///        attached — call `attachReverbIr` (R3 drives that per winning zone).
@@ -758,20 +776,23 @@ public:
     ///        the preload never evicts an IR; one that does not fit is skipped.
     ///        Returns how many IRs this call found or put in the pool.
     size_t preloadReverbIrs(const std::vector<std::string>& paths);
-    /// @brief AX2 R2 — attach an IR buffer (from `loadReverbIr`) to the aux
-    ///        slot as the active convolution response, in place of the
-    ///        parametric reverb. No-op unless the
-    ///        convolution backend is active and the slot is live. The attached
-    ///        IR is pinned — exempt from LRU eviction (the extension forbids
-    ///        deleting an attached buffer). Pass 0 to detach.
-    void attachReverbIr(unsigned int irBuffer);
-    /// @brief AX2 R2 — the IR currently attached to the slot (0 = none).
-    unsigned int attachedReverbIr() const { return m_reverbIrPool.pinned(); }
+    /// @brief AX2 R2 — make reverb slot @a slot (any but `kPresetReverbSlot`)
+    ///        play an IR buffer (from `loadReverbIr`). The driver prepares it
+    ///        here and now, for about 5 ms per second of IR, so do it before
+    ///        the room is needed. No-op unless the convolution backend is
+    ///        active and the slot is live. An attached IR is pinned — exempt
+    ///        from LRU eviction (the extension forbids deleting an attached
+    ///        buffer). Pass 0 to empty the slot, which then costs nothing.
+    void attachReverbIr(int slot, unsigned int irBuffer);
+    /// @brief AX2 R2 — the IR attached to reverb slot @a slot (0 = none).
+    unsigned int attachedReverbIr(int slot) const;
+    /// @brief How many IRs `attachReverbIr` has had the driver prepare.
+    std::uint64_t reverbIrAttachCount() const { return m_reverbIrAttaches; }
     /// @brief AX2 R2 — resident IR-buffer count / their total PCM bytes.
     size_t reverbIrCount() const     { return m_reverbIrPool.count(); }
     size_t reverbIrPoolBytes() const { return m_reverbIrPool.bytes(); }
     /// @brief AX2 R2 — set the IR-pool byte ceiling; tightening evicts LRU-tail
-    ///        IRs immediately (never the attached one). Default 64 MB
+    ///        IRs immediately (never an attached one). Default 64 MB
     ///        (`ReverbIrPool::kDefaultLimitBytes`).
     void   setReverbIrPoolLimitBytes(size_t bytes);
     size_t reverbIrPoolLimitBytes() const { return m_reverbIrPool.limitBytes(); }
@@ -992,15 +1013,15 @@ private:
     void*        m_alFilterf       = nullptr;
     unsigned int m_lowPassFilter   = 0;
 
-    // AX2 R1 — ALC_EXT_EFX auxiliary effect slot + one AL_EFFECT_REVERB
-    // effect object for engine-wide room reverb. Entry points load via
+    // AX2 R1 — ALC_EXT_EFX auxiliary effect slots + one AL_EFFECT_REVERB
+    // effect object for room reverb. Entry points load via
     // alGetProcAddress inside the same ALC_EXT_EFX gate as the AX6 filter.
     // A null proc / 0 slot / 0 aux-sends means reverb is unavailable — the
     // AL_AUXILIARY_SEND_FILTER path in applySourceState is a silent no-op and
-    // every source stays dry (pre-AX2 behaviour). R2 swaps the effect type to
-    // the native convolution effect when the experimental extension is present;
-    // a room without an IR keeps the AL_EFFECT_REVERB one. The slot plays one
-    // of the two at a time.
+    // every source stays dry (pre-AX2 behaviour). Slot
+    // kPresetReverbSlot plays the AL_EFFECT_REVERB one; the others play IRs
+    // through the native convolution effect (R2) and exist only when the
+    // experimental extension is present.
     void*        m_alGenAuxiliaryEffectSlots    = nullptr;
     void*        m_alDeleteAuxiliaryEffectSlots = nullptr;
     void*        m_alAuxiliaryEffectSloti       = nullptr;
@@ -1009,12 +1030,16 @@ private:
     void*        m_alDeleteEffects              = nullptr;
     void*        m_alEffecti                    = nullptr;
     void*        m_alEffectf                    = nullptr;
-    unsigned int m_reverbSlot   = 0;
+    std::array<unsigned int, kReverbSlots> m_reverbSlots{};    ///< 0 = no such slot.
+    std::array<unsigned int, kReverbSlots> m_attachedIrs{};    ///< IR buffer in each; 0 = none.
+    std::array<float, kReverbSlots>        m_reverbWetGains{}; ///< Slot gain [0,1]; 0 = dry.
+    std::array<int, 2>                     m_reverbSends{{-1, -1}};  ///< See setReverbSends.
+    std::vector<ReverbRegion>              m_reverbRegions;
+    std::uint64_t                          m_reverbIrAttaches = 0;
     unsigned int m_reverbEffect = 0;       ///< AL_EFFECT_REVERB.
     unsigned int m_convolutionEffect = 0;  ///< Convolution backend only.
     std::optional<ReverbParams> m_lastReverbParams;  ///< Last set pushed to m_reverbEffect.
     std::uint64_t m_reverbParamPushes = 0;
-    float        m_reverbWetGain = 0.0f;  ///< Slot gain [0,1]; 0 = dry (default).
     int          m_maxAuxSends   = 0;     ///< ALC_MAX_AUXILIARY_SENDS probe.
     ReverbBackend m_reverbBackend = ReverbBackend::Parametric;  ///< AX2 R2 backend.
     bool          m_reverbEnabled  = true;   ///< AX2 R4 master toggle (read by ReverbSystem).
@@ -1023,7 +1048,7 @@ private:
 
     // AX2 R2 — convolution IR pool: an LRU, byte-bounded store of decoded IR
     // buffers (device-free bookkeeping in `ReverbIrPool`; this class performs
-    // the alGenBuffers/alDeleteBuffers around it and pins the attached IR so the
+    // the alGenBuffers/alDeleteBuffers around it and pins the attached IRs so the
     // extension's "don't delete an attached buffer" rule holds — design §4.1/§7).
     ReverbIrPool m_reverbIrPool;
     bool         m_airAbsorptionEnabled = true;  ///< AX6 master toggle (read by AudioSystem).
@@ -1101,6 +1126,8 @@ private:
         /// bus/volume mix.
         bool             componentDriven = false;
         float            audibleGain     = 1.0f;
+        /// Whether `applyReverbSends` last fed it to a reverb slot.
+        bool             inReverb        = false;
         /// Held by `setWorldPaused`, or started while the world was paused.
         bool             heldByPause     = false;
     };
@@ -1294,8 +1321,17 @@ private:
 
     /// @brief Deletes a reverb effect object and zeroes @a effect; 0 is none.
     void deleteReverbEffect(unsigned int& effect);
-    /// @brief Makes the reverb slot play @a effect, in place of its last one.
-    void attachReverbEffect(unsigned int effect);
+    /// @brief Makes reverb slot @a slot play @a effect, in place of its last one.
+    void attachReverbEffect(int slot, unsigned int effect);
+    /// @brief Creates the IR slots beside the preset's; none on refusal.
+    /// @return Whether every slot was made.
+    bool createIrSlots();
+    /// @brief Deletes the reverb slots, which no source may still feed.
+    void deleteReverbSlots();
+    /// @brief Feeds @a source to the current reverb sends, or to none.
+    void applyReverbSends(unsigned int source, bool inReverb);
+    /// @brief The same for one the engine places itself, by where it is.
+    void applyRegionReverb(unsigned int source, SourceMix& mix);
 
     /// @brief AX2 R2 — deletes the evicted IR buffer IDs a pool operation
     ///        returned, then logs if the pool still exceeds its cap because the

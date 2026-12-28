@@ -90,14 +90,14 @@ TEST(ReverbIrPool, PinnedIrIsNeverEvicted)
     ReverbIrPool pool;
     pool.setLimit(2 * kIr + 50);
     pool.insert("a.wav", 1u, kIr);
-    pool.setPinned(1u);                // pin the oldest (the attached IR)
+    pool.setPinned({1u});                // pin the oldest (the attached IR)
     pool.insert("b.wav", 2u, kIr);
     const auto evicted = pool.insert("c.wav", 3u, kIr);
 
     ASSERT_EQ(evicted.size(), 1u);
     EXPECT_EQ(evicted[0], 2u);         // B evicted; pinned A survives at the tail
     EXPECT_EQ(pool.find("a.wav"), 1u);
-    EXPECT_EQ(pool.pinned(), 1u);
+    EXPECT_TRUE(pool.isPinned(1u));
 }
 
 TEST(ReverbIrPool, MruFrontSurvivesEvenWhenItAloneExceedsLimit)
@@ -116,7 +116,7 @@ TEST(ReverbIrPool, PinnedPlusMruOverflowIsNotEvicted)
     ReverbIrPool pool;
     pool.setLimit(kIr + 50);           // fits only one IR
     pool.insert("a.wav", 1u, kIr);
-    pool.setPinned(1u);
+    pool.setPinned({1u});
     const auto evicted = pool.insert("b.wav", 2u, kIr);  // B=MRU front, A=pinned tail
 
     EXPECT_TRUE(evicted.empty());      // both protected → overflow tolerated
@@ -145,13 +145,13 @@ TEST(ReverbIrPool, ClearReturnsAllAndResets)
     ReverbIrPool pool;
     pool.insert("a.wav", 1u, kIr);
     pool.insert("b.wav", 2u, kIr);
-    pool.setPinned(2u);
+    pool.setPinned({2u});
 
     const auto all = pool.clear();
     EXPECT_EQ(all.size(), 2u);         // both IDs returned for deletion
     EXPECT_EQ(pool.count(), 0u);
     EXPECT_EQ(pool.bytes(), 0u);
-    EXPECT_EQ(pool.pinned(), 0u);      // unpinned
+    EXPECT_FALSE(pool.isPinned(2u));      // unpinned
     EXPECT_EQ(pool.find("a.wav"), 0u);
 }
 

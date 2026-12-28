@@ -4,6 +4,7 @@
 /// @file audio_engine.cpp
 /// @brief AudioEngine implementation — OpenAL device, source pool, buffer cache.
 #include "audio/audio_engine.h"
+#include "audio/ir_level.h"
 #include "audio/pcm_resample.h"
 #include "audio/audio_source_state.h"
 #include "audio/procedural/audio_curves.h"
@@ -19,6 +20,7 @@
 #include "core/job_system.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 
@@ -230,7 +232,7 @@ bool AudioEngine::initialize()
                 m_alGenAuxiliaryEffectSlots);
             auto genEffects = reinterpret_cast<LPALGENEFFECTS>(m_alGenEffects);
             auto effecti    = reinterpret_cast<LPALEFFECTI>(m_alEffecti);
-            genSlots(1, &m_reverbSlot);
+            genSlots(1, &m_reverbSlots[kPresetReverbSlot]);
             genEffects(1, &m_reverbEffect);
             effecti(m_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_REVERB);
             const bool parametricOk = (alGetError() == AL_NO_ERROR);
@@ -254,7 +256,7 @@ bool AudioEngine::initialize()
                 constexpr ALenum AL_EFFECT_CONVOLUTION_SOFT = 0xA000;
                 genEffects(1, &m_convolutionEffect);
                 effecti(m_convolutionEffect, AL_EFFECT_TYPE, AL_EFFECT_CONVOLUTION_SOFT);
-                if (alGetError() == AL_NO_ERROR)
+                if (alGetError() == AL_NO_ERROR && createIrSlots())
                 {
                     m_reverbBackend = ReverbBackend::Convolution;
                 }
@@ -263,20 +265,13 @@ bool AudioEngine::initialize()
                     deleteReverbEffect(m_convolutionEffect);
                 }
             }
-            if (!parametricOk || m_reverbSlot == 0 || m_reverbEffect == 0)
+            if (!parametricOk || m_reverbSlots[kPresetReverbSlot] == 0 || m_reverbEffect == 0)
             {
                 // Even plain reverb refused — drop the objects and degrade to
                 // dry (applySourceState skips the aux-send path).
                 deleteReverbEffect(m_reverbEffect);
                 deleteReverbEffect(m_convolutionEffect);
-                if (m_reverbSlot != 0)
-                {
-                    auto delSlots =
-                        reinterpret_cast<LPALDELETEAUXILIARYEFFECTSLOTS>(
-                            m_alDeleteAuxiliaryEffectSlots);
-                    delSlots(1, &m_reverbSlot);
-                }
-                m_reverbSlot    = 0;
+                deleteReverbSlots();
                 m_reverbBackend = ReverbBackend::Parametric;
             }
             else
@@ -285,12 +280,15 @@ bool AudioEngine::initialize()
                 // convolution backend waits for ReverbSystem to choose an IR
                 // (attachReverbIr) or a preset (setReverbParams). Wet gain
                 // starts at 0 for both backends, so the engine is dry until a
-                // zone/setting raises it (R3/R4).
+                // zone/setting raises it (R3/R4); the driver's own default is 1.
                 if (m_reverbBackend == ReverbBackend::Parametric)
                 {
                     setReverbParams(reverbPresetParams(ReverbPreset::Generic));
                 }
-                setReverbWetGain(m_reverbWetGain);
+                for (int slot = 0; slot < kReverbSlots; ++slot)
+                {
+                    setReverbWetGain(slot, reverbWetGain(slot));
+                }
             }
         }
     }
@@ -402,21 +400,14 @@ void AudioEngine::shutdown()
         m_lowPassFilter = 0;
     }
 
-    // AX2 R1 — release the reverb aux-effect slot + effect (detach the effect
-    // from the slot first) while the context is still current.
-    if (m_reverbSlot != 0 && m_alAuxiliaryEffectSloti && m_alDeleteAuxiliaryEffectSlots)
-    {
-        reinterpret_cast<LPALAUXILIARYEFFECTSLOTI>(m_alAuxiliaryEffectSloti)(
-            m_reverbSlot, AL_EFFECTSLOT_EFFECT, AL_EFFECT_NULL);
-        reinterpret_cast<LPALDELETEAUXILIARYEFFECTSLOTS>(
-            m_alDeleteAuxiliaryEffectSlots)(1, &m_reverbSlot);
-        m_reverbSlot = 0;
-    }
+    // AX2 R1 — release the reverb aux-effect slots + effects while the context
+    // is still current.
+    deleteReverbSlots();
     deleteReverbEffect(m_reverbEffect);
     deleteReverbEffect(m_convolutionEffect);
     m_lastReverbParams.reset();
 
-    // AX2 R2 — delete the convolution IR buffers. The slot is already gone
+    // AX2 R2 — delete the convolution IR buffers. The slots are already gone
     // (deleted just above), so no IR is attached and every buffer is free to
     // delete. Ordinary AL buffers, released with the core alDeleteBuffers.
     for (unsigned int id : m_reverbIrPool.clear())
@@ -837,11 +828,7 @@ unsigned int AudioEngine::claimFreeSource()
             {
                 alSourcei(source, AL_DIRECT_FILTER, AL_FILTER_NULL);
             }
-            if (m_reverbSlot != 0 && m_maxAuxSends > 0)
-            {
-                alSource3i(source, AL_AUXILIARY_SEND_FILTER,
-                           AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
-            }
+            applyReverbSends(source, false);
             return source;
         }
     }
@@ -1135,6 +1122,19 @@ void AudioEngine::recordPlacement(unsigned int source, const glm::vec3& position
     it->second.position    = position;
     it->second.model       = m_distanceModel;  // claimFreeSource set this curve
     it->second.attenuation = params;
+    applyRegionReverb(source, it->second);
+}
+
+void AudioEngine::applyRegionReverb(unsigned int source, SourceMix& mix)
+{
+    mix.inReverb = isInReverb(mix.position);
+    applyReverbSends(source, mix.inReverb);
+}
+
+bool AudioEngine::isSourceInReverb(unsigned int source) const
+{
+    const auto it = m_livePlaybacks.find(source);
+    return it != m_livePlaybacks.end() && it->second.inReverb;
 }
 
 float AudioEngine::beginPlayback(unsigned int source, unsigned int buffer, AudioBus bus,
@@ -1827,24 +1827,60 @@ void AudioEngine::applySourceState(unsigned int source,
         }
     }
 
-    // AX2 R1 — route this source into the reverb aux-effect slot when it has
-    // a send and the slot is live. Pool sources are reused, so a source that
-    // is now dry (or 2D) must be cleared to AL_EFFECTSLOT_NULL or it would
-    // linger on the slot from a previous owner. Send 0 is the only send used
-    // in R1 (one engine-wide reverb).
-    if (m_reverbSlot != 0 && m_maxAuxSends > 0)
+    const bool inReverb = state.spatial && state.reverbSend > 0.0f;
+    applyReverbSends(source, inReverb);
+    if (const auto it = m_livePlaybacks.find(source); it != m_livePlaybacks.end())
     {
-        if (state.spatial && state.reverbSend > 0.0f)
+        it->second.inReverb = inReverb;
+    }
+}
+
+void AudioEngine::applyReverbSends(unsigned int source, bool inReverb)
+{
+    // Pool sources are reused, so one that is dry (or 2D) must be cleared, or
+    // it would still feed the slots of its last owner.
+    for (int send = 0; isReverbAvailable() && send < reverbSendCount(); ++send)
+    {
+        const int slot = inReverb ? m_reverbSends[static_cast<std::size_t>(send)] : -1;
+        const unsigned int slotId = slot >= 0 ? m_reverbSlots[static_cast<std::size_t>(slot)] : 0;
+        alSource3i(source, AL_AUXILIARY_SEND_FILTER, static_cast<ALint>(slotId), send,
+                   AL_FILTER_NULL);
+    }
+}
+
+void AudioEngine::setReverbSends(int first, int second)
+{
+    const auto valid = [](int slot) { return slot >= 0 && slot < kReverbSlots ? slot : -1; };
+    m_reverbSends = {{valid(first), valid(second)}};
+}
+
+bool AudioEngine::createIrSlots()
+{
+    constexpr ALsizei COUNT = kReverbSlots - kPresetReverbSlot - 1;
+    unsigned int* slots = &m_reverbSlots[kPresetReverbSlot + 1];
+    reinterpret_cast<LPALGENAUXILIARYEFFECTSLOTS>(m_alGenAuxiliaryEffectSlots)(COUNT, slots);
+    if (alGetError() == AL_NO_ERROR)
+    {
+        return true;
+    }
+    std::fill(slots, slots + COUNT, 0u);
+    return false;
+}
+
+void AudioEngine::deleteReverbSlots()
+{
+    for (int slot = 0; slot < kReverbSlots; ++slot)
+    {
+        unsigned int& id = m_reverbSlots[static_cast<std::size_t>(slot)];
+        if (id != 0)
         {
-            alSource3i(source, AL_AUXILIARY_SEND_FILTER,
-                       static_cast<ALint>(m_reverbSlot), 0, AL_FILTER_NULL);
-        }
-        else
-        {
-            alSource3i(source, AL_AUXILIARY_SEND_FILTER,
-                       AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
+            attachReverbEffect(slot, AL_EFFECT_NULL);  // or the effect could not be deleted
+            reinterpret_cast<LPALDELETEAUXILIARYEFFECTSLOTS>(m_alDeleteAuxiliaryEffectSlots)(1, &id);
+            id = 0;
         }
     }
+    m_attachedIrs.fill(0);
+    m_reverbSends = {{-1, -1}};
 }
 
 void AudioEngine::deleteReverbEffect(unsigned int& effect)
@@ -1856,22 +1892,25 @@ void AudioEngine::deleteReverbEffect(unsigned int& effect)
     effect = 0;
 }
 
-void AudioEngine::attachReverbEffect(unsigned int effect)
+void AudioEngine::attachReverbEffect(int slot, unsigned int effect)
 {
     reinterpret_cast<LPALAUXILIARYEFFECTSLOTI>(m_alAuxiliaryEffectSloti)(
-        m_reverbSlot, AL_EFFECTSLOT_EFFECT, static_cast<ALint>(effect));
+        m_reverbSlots[static_cast<std::size_t>(slot)], AL_EFFECTSLOT_EFFECT,
+        static_cast<ALint>(effect));
 }
 
-AudioEngine::ReverbSlotEffect AudioEngine::reverbSlotEffect() const
+AudioEngine::ReverbSlotEffect AudioEngine::reverbSlotEffect(int slot) const
 {
+    const unsigned int slotId =
+        slot >= 0 && slot < kReverbSlots ? m_reverbSlots[static_cast<std::size_t>(slot)] : 0;
     auto getSloti = reinterpret_cast<LPALGETAUXILIARYEFFECTSLOTI>(
-        m_reverbSlot != 0 ? alGetProcAddress("alGetAuxiliaryEffectSloti") : nullptr);
+        slotId != 0 ? alGetProcAddress("alGetAuxiliaryEffectSloti") : nullptr);
     if (getSloti == nullptr)
     {
         return ReverbSlotEffect::None;
     }
     ALint effect = 0;
-    getSloti(m_reverbSlot, AL_EFFECTSLOT_EFFECT, &effect);
+    getSloti(slotId, AL_EFFECTSLOT_EFFECT, &effect);
     if (effect == 0)
     {
         return ReverbSlotEffect::None;
@@ -1885,7 +1924,7 @@ void AudioEngine::setReverbParams(const ReverbParams& params)
     // Push the standard (non-EAX) AL_REVERB_* properties onto the effect,
     // then re-attach the effect to the slot so the change takes hold. No-op
     // until the slot + effect exist (EFX absent or driver-refused).
-    if (m_reverbEffect == 0 || m_reverbSlot == 0)
+    if (m_reverbEffect == 0 || m_reverbSlots[kPresetReverbSlot] == 0)
     {
         return;
     }
@@ -1902,21 +1941,36 @@ void AudioEngine::setReverbParams(const ReverbParams& params)
     effectf(m_reverbEffect, AL_REVERB_GAINHF,            params.gainHf);
     effectf(m_reverbEffect, AL_REVERB_REFLECTIONS_DELAY, params.reflectionsDelay);
     effectf(m_reverbEffect, AL_REVERB_LATE_REVERB_DELAY, params.lateReverbDelay);
-    attachReverbEffect(m_reverbEffect);
+    attachReverbEffect(kPresetReverbSlot, m_reverbEffect);
     m_lastReverbParams = params;
     ++m_reverbParamPushes;
 }
 
-void AudioEngine::setReverbWetGain(float gain)
+void AudioEngine::setReverbWetGain(int slot, float gain)
 {
-    m_reverbWetGain = std::clamp(gain, 0.0f, 1.0f);
-    if (m_reverbSlot == 0)
+    if (slot < 0 || slot >= kReverbSlots)
+    {
+        return;
+    }
+    const auto index = static_cast<std::size_t>(slot);
+    m_reverbWetGains[index] = std::clamp(gain, 0.0f, 1.0f);
+    if (m_reverbSlots[index] == 0)
     {
         return;
     }
     auto slotf =
         reinterpret_cast<LPALAUXILIARYEFFECTSLOTF>(m_alAuxiliaryEffectSlotf);
-    slotf(m_reverbSlot, AL_EFFECTSLOT_GAIN, m_reverbWetGain);
+    slotf(m_reverbSlots[index], AL_EFFECTSLOT_GAIN, m_reverbWetGains[index]);
+}
+
+float AudioEngine::reverbWetGain(int slot) const
+{
+    return slot >= 0 && slot < kReverbSlots ? m_reverbWetGains[static_cast<std::size_t>(slot)] : 0.0f;
+}
+
+unsigned int AudioEngine::attachedReverbIr(int slot) const
+{
+    return slot >= 0 && slot < kReverbSlots ? m_attachedIrs[static_cast<std::size_t>(slot)] : 0;
 }
 
 unsigned int AudioEngine::loadReverbIr(const std::string& path)
@@ -1960,15 +2014,18 @@ unsigned int AudioEngine::loadReverbIrWithin(const std::string& path, size_t bud
         return 0;
     }
     // Stored at the device's rate: attaching an IR of another rate makes the
-    // driver convert it there and then, which stops the main thread for tens
-    // of milliseconds as the listener walks into the room.
+    // driver convert it there and then, which takes it several times longer.
     ALCint deviceRate = 0;
     alcGetIntegerv(m_device, ALC_FREQUENCY, 1, &deviceRate);
     const std::uint32_t rate = deviceRate > 0
         ? static_cast<std::uint32_t>(deviceRate) : clip->getSampleRate();
     const std::vector<std::int16_t> samples = resamplePcm16(
         clip->getSamples(), clip->getChannels(), clip->getSampleRate(), rate);
-    const size_t bytes = samples.size() * sizeof(std::int16_t);
+    // Mono and stereo, all that a room is recorded or baked in, as floats; more
+    // channels as 16-bit, for which the loader has the format and layout.
+    const std::vector<float> levelled = irAtUnitEnergy(samples, clip->getChannels());
+    const bool asFloat = clip->getChannels() <= 2;
+    const size_t bytes = samples.size() * (asFloat ? sizeof(float) : sizeof(std::int16_t));
     if (m_reverbIrPool.bytes() + bytes > budgetBytes)
     {
         return 0;  // would push the pool past the caller's budget
@@ -1977,7 +2034,22 @@ unsigned int AudioEngine::loadReverbIrWithin(const std::string& path, size_t bud
     ALuint buffer = 0;
     alGetError();  // clear an earlier, unrelated error so the check below is this upload's
     alGenBuffers(1, &buffer);
-    uploadPcm16(buffer, clip->getChannels(), samples.data(), bytes, rate);
+    if (asFloat)
+    {
+        alBufferData(buffer,
+                     clip->getChannels() == 1 ? AL_FORMAT_MONO_FLOAT32 : AL_FORMAT_STEREO_FLOAT32,
+                     levelled.data(), static_cast<ALsizei>(bytes), static_cast<ALsizei>(rate));
+    }
+    else
+    {
+        std::vector<std::int16_t> pcm;
+        pcm.reserve(levelled.size());
+        for (const float s : levelled)
+        {
+            pcm.push_back(static_cast<std::int16_t>(std::lround(s * 32767.0f)));
+        }
+        uploadPcm16(buffer, clip->getChannels(), pcm.data(), bytes, rate);
+    }
     if (alGetError() != AL_NO_ERROR)
     {
         // Not remembered, as in loadBuffer.
@@ -2012,24 +2084,36 @@ size_t AudioEngine::preloadReverbIrs(const std::vector<std::string>& paths)
     return pooled;
 }
 
-void AudioEngine::attachReverbIr(unsigned int irBuffer)
+void AudioEngine::attachReverbIr(int slot, unsigned int irBuffer)
 {
-    // Only the convolution backend consumes IRs; on the parametric backend (or
-    // no slot) this is a silent no-op. Attaching pins the buffer against LRU
-    // eviction (the extension forbids deleting an attached buffer). Passing 0
-    // detaches, unpinning the previously-attached IR.
-    if (m_reverbSlot == 0 || m_reverbBackend != ReverbBackend::Convolution)
+    // Only the convolution backend consumes IRs, and only it has these slots.
+    if (slot <= kPresetReverbSlot || slot >= kReverbSlots
+        || m_reverbSlots[static_cast<std::size_t>(slot)] == 0)
     {
         return;
     }
-    reinterpret_cast<LPALAUXILIARYEFFECTSLOTI>(m_alAuxiliaryEffectSloti)(
-        m_reverbSlot, AL_BUFFER, static_cast<ALint>(irBuffer));
-    // The slot plays whichever effect it holds, so an IR is heard only once the
-    // convolution effect replaces a preset's (or nothing). Attached after the
-    // buffer: the driver then prepares the IR once.
-    attachReverbEffect(m_convolutionEffect);
-    m_lastReverbParams.reset();  // the preset must be attached again to be heard
-    m_reverbIrPool.setPinned(irBuffer);
+    const auto index = static_cast<std::size_t>(slot);
+    const auto setBuffer = [this, index](unsigned int buffer)
+    {
+        reinterpret_cast<LPALAUXILIARYEFFECTSLOTI>(m_alAuxiliaryEffectSloti)(
+            m_reverbSlots[index], AL_BUFFER, static_cast<ALint>(buffer));
+    };
+    // The driver prepares the IR when the slot has both it and the convolution
+    // effect, so the effect comes last on the way in and goes first on the way
+    // out: the work is then done once, and not at all to empty the slot.
+    if (irBuffer != 0)
+    {
+        setBuffer(irBuffer);
+        attachReverbEffect(slot, m_convolutionEffect);
+        ++m_reverbIrAttaches;
+    }
+    else
+    {
+        attachReverbEffect(slot, AL_EFFECT_NULL);
+        setBuffer(0);
+    }
+    m_attachedIrs[index] = irBuffer;
+    m_reverbIrPool.setPinned({m_attachedIrs.begin(), m_attachedIrs.end()});
 }
 
 void AudioEngine::setReverbIrPoolLimitBytes(size_t bytes)
@@ -2051,7 +2135,7 @@ void AudioEngine::reapEvictedReverbIrs(const std::vector<unsigned int>& evicted)
                         std::to_string(m_reverbIrPool.bytes()) +
                         " B exceeds limit " +
                         std::to_string(m_reverbIrPool.limitBytes()) +
-                        " B (attached + MRU IR pinned).");
+                        " B (attached + MRU IRs pinned).");
     }
 }
 
@@ -2063,7 +2147,7 @@ void AudioEngine::updateGains()
     // on a source that is about to drop out of m_livePlaybacks.
     reclaimFinishedSources();
 
-    for (const auto& [source, mix] : m_livePlaybacks)
+    for (auto& [source, mix] : m_livePlaybacks)
     {
         // A component-driven voice gets its whole gain (duck, occlusion, LOD
         // tier, mute) from applySourceState. AudioSystem calls it after this
@@ -2084,6 +2168,11 @@ void AudioEngine::updateGains()
         // callers of it remain solo-agnostic.
         alSourcef(source, AL_GAIN,
                   gain * busSoloMultiplier(currentMixer(), mix.bus));
+        // The listener may have walked into another room since it started.
+        if (mix.positioned)
+        {
+            applyRegionReverb(source, mix);
+        }
     }
 }
 

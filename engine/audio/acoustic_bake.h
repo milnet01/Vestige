@@ -38,7 +38,7 @@ struct ReflectingFacet
 float surfaceMaterialAbsorption(SurfaceMaterial material);
 
 /// @brief Offline bake parameters (design defaults). Not per-room geometry —
-///        that flows in through `bakeProbeIr`'s facet list + volume.
+///        that flows in through `bakeProbeIr`'s facet list + reverb time.
 struct BakeParams
 {
     int reflectionOrder = 2;              ///< Image-source order K (clamped [0, kMaxReflectionOrder]).
@@ -50,10 +50,31 @@ struct BakeParams
     float coplanarMergeToleranceDeg = 1.0f;  ///< Max normal-angle delta under which adjacent triangles fold into one facet (§6.2). Trades facet count against image-source fidelity.
 };
 
+/// @brief What decides how one room rings: its size and how much it absorbs.
+struct RoomAcoustics
+{
+    float volumeM3 = 0.0f;
+    float surfaceM2 = 0.0f;
+    float absorptionM2 = 0.0f;  ///< Σ(Sᵢ·αᵢ): open window of the same effect.
+};
+
+/// @brief The room of a known volume that @p facets enclose.
+RoomAcoustics roomOfFacets(float roomVolumeM3, const std::vector<ReflectingFacet>& facets);
+
 /// @brief Sabine reverberation time RT60 (s): `0.161·V / Σ(Sᵢ·αᵢ)`. Returns 0
 ///        for degenerate/open geometry (no absorbing surface, or zero volume) —
 ///        the caller then bakes early reflections only, no statistical tail.
+float sabineRt60(const RoomAcoustics& room);
 float sabineRt60(float roomVolumeM3, const std::vector<ReflectingFacet>& facets);
+
+/// @brief Reverb gain [0, 0.5) for a room, for an impulse response of unit
+///        energy (`irAtUnitEnergy`).
+///
+/// Follows the diffuse-field level relative to a source 1 m away, `16π/R`
+/// with the room constant `R = A/(1−ᾱ)`: a hard room answers loudly, open air
+/// hardly at all. That ratio is without limit for a small hard room, so it is
+/// bent to stay under 1, and two neighbouring rooms end up at similar levels.
+float roomWetGain(const RoomAcoustics& room);
 
 /// @brief Schroeder backward-integration RT60 estimate of an impulse response
 ///        (T30: linear fit of the energy-decay curve over −5…−35 dB,
@@ -79,26 +100,25 @@ std::size_t countImageSources(const std::vector<ReflectingFacet>& facets,
                               const glm::vec3& probePos, int reflectionOrder);
 
 /// @brief Bake a mono impulse response at `probePos` for a room described by
-///        `facets` (+ its AABB volume `roomVolumeM3`, computed at facet
-///        extraction — B3). Pure: no engine/physics access, so it runs across
-///        MT2 workers over probes.
+///        `facets` that rings for `rt60` seconds (`sabineRt60` of the room
+///        round the probe; 0 for no tail). Pure: no engine/physics access, so
+///        it runs across MT2 workers over probes.
 ///
 /// Early reflections use the image-source method (Allen & Berkley 1979) up to
 /// `params.reflectionOrder`: each image contributes an impulse at delay
 /// `distance / speedOfSound`, scaled by `1/distance` and the product of
 /// per-bounce reflection factors `√(1−αᵢ)`. Beyond order K, a statistical
 /// exponentially-decaying-noise late tail (deterministic per probe) whose
-/// envelope reaches −60 dB over the room's Sabine RT60 stands in for the
-/// diffuse field.
+/// envelope reaches −60 dB over `rt60` stands in for the diffuse field. A room
+/// that rings longer than `params.maxIrSeconds` has the end of it faded out.
 ///
 /// The direct (order-0) path is deliberately omitted — this IR feeds the reverb
 /// aux slot, where the dry signal is the source's own. Output is float PCM in
-/// the [-1,1] convention at `params.sampleRate` (physical amplitudes, not
-/// peak-normalised — the inter-reflection levels are meaningful and the AX2 wet
-/// gain is calibrated against them).
+/// the [-1,1] convention at `params.sampleRate`. Only the levels within it
+/// mean anything: `AudioEngine::loadReverbIr` brings the whole to one energy.
 std::vector<float> bakeProbeIr(const std::vector<ReflectingFacet>& facets,
                                const glm::vec3& probePos,
-                               float roomVolumeM3,
+                               float rt60,
                                const BakeParams& params);
 
 } // namespace Vestige

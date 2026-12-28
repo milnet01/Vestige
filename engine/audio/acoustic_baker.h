@@ -8,8 +8,8 @@
 /// impulse-response `.wav` sidecars plus an `acoustics_index.json`, so the
 /// runtime (B4) can feed the nearest probe's IR to the reverb convolution slot.
 ///
-/// Split into pure/testable pieces (triangle → facet merge, AABB volume,
-/// geometry fingerprint, WAV write) and two physics/scene-facing drivers. The
+/// Split into pure/testable pieces (triangle → facet merge, geometry
+/// fingerprint, WAV write; `estimateRoom` in `room_estimate.h`) and two physics/scene-facing drivers. The
 /// heavy per-probe math is the pure `bakeProbeIr` (`acoustic_bake.h`): the
 /// synchronous `bakeScene` (CLI) runs it across MT2 workers, while the editor's
 /// background bake (`AcousticBakeJob`) runs it probe after probe on a single
@@ -71,17 +71,25 @@ struct BakedProbeRecord
     glm::vec3 position = glm::vec3(0.0f);
     float influenceRadius = 10.0f;
     std::string irFile;                 ///< Bare filename, e.g. "probe_7_g3_4120x1.wav" (probe 7, bake generation 3, bake tag).
+    float roomVolumeM3 = 0.0f;          ///< Of the room round this probe.
+    float rt60Seconds = 0.0f;           ///< How long that room rings (Sabine).
+    float wetGain = 0.0f;               ///< How loud its reverb is (`roomWetGain`).
 };
 
-/// @brief The product of a bake: the merged facets (for debug/inspection), the
-///        Sabine volume, the staleness fingerprint, and the written probe
+/// @brief `version` in the `acoustics_index.json` a bake writes. Version 1 has
+///        no `wetGain` and gave every probe the size of the whole scene, so
+///        its rooms ring for the wrong time: such a bake still plays, but
+///        counts as out of date.
+inline constexpr int kAcousticsIndexVersion = 2;
+
+/// @brief The product of a bake: the merged facets (for debug/inspection),
+///        the staleness fingerprint, and the written probe
 ///        records. `ok` is false (with empty vectors) when the scene has no
 ///        static geometry or no probes — logged, not a hard error.
 struct AcousticBakeResult
 {
     bool ok = false;
     std::vector<ReflectingFacet> facets;
-    float roomVolumeM3 = 0.0f;
     std::uint64_t geometryFingerprint = 0;
     std::vector<BakedProbeRecord> probes;
     /// The sidecar already matched this geometry, probe set and `BakeParams`,
@@ -124,10 +132,6 @@ struct AcousticBakeInputs
 std::vector<ReflectingFacet> mergeTrianglesToFacets(const std::vector<BakeTriangle>& tris,
                                                     float mergeToleranceDeg);
 
-/// @brief Axis-aligned bounding-box volume of a triangle soup — the enclosing
-///        volume `V` Sabine's equation uses (design §6.2). Zero for < 1 tri.
-float trianglesAabbVolume(const std::vector<BakeTriangle>& tris);
-
 /// @brief Deterministic 64-bit fingerprint of the baked geometry + probe set,
 ///        so an unchanged scene re-bake can be skipped (§6.4). Order-sensitive
 ///        by construction (facets/probes come from a stable scene walk).
@@ -153,8 +157,8 @@ std::vector<BakeTriangle> extractStaticTriangles(const PhysicsWorld& world,
 /// @brief Bake every probe (MT2 `parallelFor` over the pure `bakeProbeIr`) and
 ///        write `<outputDir>/probe_<id>_g<generation>.wav` +
 ///        `<outputDir>/acoustics_index.json`. `facets`/`roomVolumeM3` are the
-///        already-extracted geometry; probes are independent so they
-///        parallelise cleanly. Returns the populated result (`ok` false + no
+///        already-extracted geometry, one room that every probe stands
+///        in; probes are independent so they parallelise cleanly. Returns the populated result (`ok` false + no
 ///        files written if `probes` is empty).
 ///
 /// Skips the bake (`upToDate`, nothing written) when the existing index has
@@ -186,8 +190,8 @@ AcousticBakeResult bakeAndWrite(const std::vector<ReflectingFacet>& facets,
 AcousticBakeInputs gatherBakeInputs(Scene& scene, const PhysicsWorld& world);
 
 /// @brief Any thread. The rest of `bakeScene` from gathered inputs: facet merge,
-///        volume, then `bakeAndWrite`'s up-to-date check, bake and commit, with
-///        the probes baked one after another on the calling thread. `progress`
+///        then `bakeAndWrite`'s up-to-date check, bake and commit, each probe
+///        with its own room (`estimateRoom`), and the probes baked one after another on the calling thread. `progress`
 ///        (may be null) counts probes and carries the cancel request.
 ///        `checkOnly` stops after the up-to-date check and writes nothing:
 ///        `upToDate` then says whether the sidecar still matches the scene.

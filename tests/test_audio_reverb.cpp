@@ -208,18 +208,18 @@ TEST(AudioReverb, EngineIsDryAndReverbUnavailableWhenUninitialised)
 {
     AudioEngine engine;  // never initialised — no audio device / EFX slot
     EXPECT_FALSE(engine.isReverbAvailable());
-    EXPECT_NEAR(engine.reverbWetGain(), 0.0f, kEps);
+    EXPECT_NEAR(engine.reverbWetGain(kPresetReverbSlot), 0.0f, kEps);
 }
 
 TEST(AudioReverb, SetReverbWetGainStoresAndClampsToUnitRange)
 {
     AudioEngine engine;
-    engine.setReverbWetGain(0.4f);
-    EXPECT_NEAR(engine.reverbWetGain(), 0.4f, kEps);
-    engine.setReverbWetGain(1.5f);
-    EXPECT_NEAR(engine.reverbWetGain(), 1.0f, kEps);
-    engine.setReverbWetGain(-0.3f);
-    EXPECT_NEAR(engine.reverbWetGain(), 0.0f, kEps);
+    engine.setReverbWetGain(kPresetReverbSlot, 0.4f);
+    EXPECT_NEAR(engine.reverbWetGain(kPresetReverbSlot), 0.4f, kEps);
+    engine.setReverbWetGain(kPresetReverbSlot, 1.5f);
+    EXPECT_NEAR(engine.reverbWetGain(kPresetReverbSlot), 1.0f, kEps);
+    engine.setReverbWetGain(kPresetReverbSlot, -0.3f);
+    EXPECT_NEAR(engine.reverbWetGain(kPresetReverbSlot), 0.0f, kEps);
 }
 
 // -- AX2 R4: reverb settings storage (read by ReverbSystem / init) ---------
@@ -272,15 +272,15 @@ TEST(AudioReverb, LoadReverbIrReturnsZeroAndAddsNothingWhenUnavailable)
     EXPECT_EQ(engine.loadReverbIr("assets/audio/ir/any.wav"), 0u);
     EXPECT_EQ(engine.reverbIrCount(), 0u);
     EXPECT_EQ(engine.reverbIrPoolBytes(), 0u);
-    EXPECT_EQ(engine.attachedReverbIr(), 0u);
+    EXPECT_EQ(engine.attachedReverbIr(1), 0u);
 }
 
 TEST(AudioReverb, AttachReverbIrIsANoOpOnParametricBackend)
 {
     // Parametric backend (and no slot) headless: attach must not pin anything.
     AudioEngine engine;
-    engine.attachReverbIr(42u);
-    EXPECT_EQ(engine.attachedReverbIr(), 0u);
+    engine.attachReverbIr(1, 42u);
+    EXPECT_EQ(engine.attachedReverbIr(1), 0u);
 }
 
 TEST(AudioReverb, ReverbIrPoolLimitDefaultsTo64MiB)

@@ -20,10 +20,10 @@
 
 #include <gtest/gtest.h>
 
-#include <string>
-
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // --- Sample-rate conversion of an IR (3D_E-1464) -----------------------------
@@ -191,10 +191,10 @@ TEST(ReverbSystemZones, AZoneWithoutAnIrPlaysItsPreset)
     addZone(rig, "", 0.0f);
     ReverbSystem reverb;
     reverb.initialize(rig.engine);
-    ASSERT_EQ(rig.device().reverbSlotEffect(), SlotEffect::None);
+    ASSERT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), SlotEffect::None);
     for (int i = 0; i < 120; ++i) reverb.update(kFrame);
     EXPECT_GT(reverb.currentWetGain(), 0.1f);
-    EXPECT_EQ(rig.device().reverbSlotEffect(), SlotEffect::Preset)
+    EXPECT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), SlotEffect::Preset)
         << "the zone's reverb is turned up but nothing plays it";
     reverb.shutdown();
 }
@@ -209,7 +209,7 @@ TEST(ReverbSystemZones, AZoneWithAnIrPlaysIt)
     ReverbSystem reverb;
     reverb.initialize(rig.engine);
     for (int i = 0; i < 10; ++i) reverb.update(kFrame);
-    EXPECT_EQ(rig.device().reverbSlotEffect(), SlotEffect::ImpulseResponse)
+    EXPECT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), SlotEffect::ImpulseResponse)
         << "the IR is loaded but nothing plays it";
     reverb.shutdown();
 }
@@ -222,12 +222,12 @@ TEST(ReverbSystemZones, AnIrThatDoesNotLoadLeavesThePreset)
     ReverbSystem reverb;
     reverb.initialize(rig.engine);
     for (int i = 0; i < 120; ++i) reverb.update(kFrame);
-    EXPECT_EQ(rig.device().reverbSlotEffect(), SlotEffect::Preset);
+    EXPECT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), SlotEffect::Preset);
     EXPECT_GT(reverb.currentWetGain(), 0.1f);
     reverb.shutdown();
 }
 
-TEST(ReverbSystemZones, WalkingBetweenRoomsSwapsTheEffectWhileDry)
+TEST(ReverbSystemZones, WalkingBetweenRoomsTurnsToTheirReverbFromSilence)
 {
     AudioRig rig;
     if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
@@ -244,11 +244,11 @@ TEST(ReverbSystemZones, WalkingBetweenRoomsSwapsTheEffectWhileDry)
     {
         rig.engine.getCamera().setPosition(room);
         reverb.update(kFrame);
-        EXPECT_EQ(rig.device().reverbSlotEffect(), expected);
-        EXPECT_FLOAT_EQ(reverb.currentWetGain(), 0.0f) << "the swap frame must be dry";
+        EXPECT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), expected);
+        EXPECT_FLOAT_EQ(reverb.currentWetGain(), 0.0f) << "it must fade in";
         for (int i = 0; i < 120; ++i) reverb.update(kFrame);
         EXPECT_GT(reverb.currentWetGain(), 0.1f);
-        EXPECT_EQ(rig.device().reverbSlotEffect(), expected);
+        EXPECT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), expected);
     };
     walkInto(hall, SlotEffect::ImpulseResponse);
     walkInto(chamber, SlotEffect::Preset);
@@ -259,7 +259,111 @@ TEST(ReverbSystemZones, WalkingBetweenRoomsSwapsTheEffectWhileDry)
     rig.engine.getCamera().setPosition(hall + glm::vec3(0.0f, 0.0f, 500.0f));
     for (int i = 0; i < 240; ++i) reverb.update(kFrame);
     EXPECT_LT(reverb.currentWetGain(), 0.001f);
-    EXPECT_EQ(rig.device().reverbSlotEffect(), SlotEffect::Preset);
+    EXPECT_EQ(rig.device().reverbSlotEffect(reverb.currentSlot()), SlotEffect::Preset);
+    reverb.shutdown();
+}
+
+// --- 3D_E-1794: no room is prepared on the way through its door -------------
+
+TEST(ReverbSystemRooms, WalkingBetweenTwoRoomsPreparesNothing)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    const auto a = TestAudio::writeTestWav("walk_a.wav", 0.2f);
+    const auto b = TestAudio::writeTestWav("walk_b.wav", 0.2f);
+    Testing::ScopedTempFiles files({a.string(), b.string()});
+    addZone(rig, a.string(), 0.0f);
+    addZone(rig, b.string(), 12.0f);
+    const glm::vec3 start = rig.engine.getCamera().getPosition();
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    for (int i = 0; i < 60; ++i) reverb.update(kFrame);
+
+    const int first = reverb.currentSlot();
+    EXPECT_EQ(rig.device().reverbIrAttachCount(), 2u) << "both rooms are ready before the walk";
+    float quietest = 1.0f;
+    for (int i = 0; i <= 240; ++i)
+    {
+        const float x = 12.0f * static_cast<float>(i) / 240.0f;
+        rig.engine.getCamera().setPosition(start + glm::vec3(x, 0.0f, 0.0f));
+        reverb.update(kFrame);
+        float loudest = 0.0f;
+        for (int slot = 0; slot < kReverbSlots; ++slot)
+        {
+            loudest = std::max(loudest, rig.device().reverbWetGain(slot));
+        }
+        quietest = std::min(quietest, loudest);
+    }
+    EXPECT_NE(reverb.currentSlot(), first);
+    EXPECT_EQ(rig.device().reverbIrAttachCount(), 2u) << "the walk stopped to prepare a room";
+    EXPECT_GT(quietest, 0.05f) << "the reverb went away in the doorway";
+    reverb.shutdown();
+}
+
+TEST(ReverbSystemRooms, OnlyTheNearestRoomsAreHeldAndTheirSlotsAreGivenBack)
+{
+    AudioRig rig;
+    if (!hasConvolution(rig)) GTEST_SKIP() << "no device with convolution reverb";
+    std::vector<std::string> paths;
+    for (int i = 0; i < 5; ++i)
+    {
+        paths.push_back(TestAudio::writeTestWav("row_" + std::to_string(i) + ".wav", 0.1f).string());
+        addZone(rig, paths.back(), 20.0f * static_cast<float>(i));
+    }
+    Testing::ScopedTempFiles files({paths[0], paths[1], paths[2], paths[3], paths[4]});
+    const glm::vec3 start = rig.engine.getCamera().getPosition();
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    const auto held = [&](const std::string& path)
+    {
+        const unsigned int buffer = rig.device().loadReverbIr(path);
+        for (int slot = 0; slot < kReverbSlots; ++slot)
+        {
+            if (buffer != 0 && rig.device().attachedReverbIr(slot) == buffer) return true;
+        }
+        return false;
+    };
+    const auto stay = [&] { for (int i = 0; i < 180; ++i) reverb.update(kFrame); };
+    stay();
+    EXPECT_TRUE(held(paths[0]) && held(paths[1]) && held(paths[2]));
+    EXPECT_FALSE(held(paths[3]) || held(paths[4]));
+    rig.engine.getCamera().setPosition(start + glm::vec3(80.0f, 0.0f, 0.0f));
+    stay();
+    EXPECT_TRUE(held(paths[4]) && held(paths[3]) && held(paths[2]));
+    EXPECT_FALSE(held(paths[0]) || held(paths[1]));
+    EXPECT_GT(reverb.currentWetGain(), 0.1f);
+
+    rig.device().setReverbEnabled(false);
+    stay();
+    for (const std::string& path : paths) EXPECT_FALSE(held(path)) << "reverb is off";
+    reverb.shutdown();
+}
+
+// --- 3D_E-1792: synthesised sounds ring in a room ----------------------------
+
+TEST(ReverbSystemRooms, AStepInsideAZoneIsGivenReverbAndOneOutsideIsNot)
+{
+    AudioRig rig;
+    if (!rig.ready || !rig.device().isReverbAvailable()) GTEST_SKIP() << "no device with reverb";
+    addZone(rig, "", 0.0f);  // 5 m core and 2 m band
+    const glm::vec3 here = rig.engine.getCamera().getPosition();
+    ReverbSystem reverb;
+    reverb.initialize(rig.engine);
+    reverb.update(kFrame);
+
+    AudioEngine& device = rig.device();
+    const unsigned int inside = device.playSynth(SurfaceMaterial::Stone, 3.0f, here);
+    const unsigned int outside =
+        device.playSynth(SurfaceMaterial::Stone, 3.0f, here + glm::vec3(9.0f, 0.0f, 0.0f));
+    ASSERT_NE(inside, 0u);
+    ASSERT_NE(outside, 0u);
+    EXPECT_TRUE(device.isSourceInReverb(inside)) << "a step in the hall is dry";
+    EXPECT_FALSE(device.isSourceInReverb(outside));
+
+    device.setReverbEnabled(false);
+    reverb.update(kFrame);
+    device.updateGains();
+    EXPECT_FALSE(device.isSourceInReverb(inside));
     reverb.shutdown();
 }
 
