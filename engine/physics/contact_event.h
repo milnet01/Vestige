@@ -45,7 +45,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -57,11 +59,24 @@ namespace Vestige
 class ContactEventListener final : public JPH::ContactListener
 {
 public:
+    /// @brief One body of a contact pair.
+    enum class Side : std::uint8_t { None, A, B };
+
     /// @brief A contact as it waits in the queue.
     struct QueuedContact : PendingContact
     {
         JPH::SubShapeIDPair pair;
         bool onStandIn = false;  ///< Enter only: one of the two is the stand-in ground.
+        Side fixed = Side::None; ///< Which of the two is static; None for a trigger.
+        glm::vec3 standInPoint{0.0f};  ///< With onStandIn: where that was met.
+    };
+
+    /// @brief Ground of the scene's own, for takeDrained().
+    struct Ground
+    {
+        JPH::BodyID body;
+        EntityId entity = 0;
+        SurfaceMaterial material = SurfaceMaterial::Default;
     };
 
     ContactEventListener() = default;
@@ -70,27 +85,33 @@ public:
     ///        draining. Reuses the internal buffer across frames (no per-frame
     ///        allocation in steady state). Must be called every frame even
     ///        when there is no EventBus, or the queue would grow unbounded.
-    /// @param isRealGroundAt Whether the scene has ground of its own at a
-    ///        point. There a contact with the stand-in ground is left out, its
-    ///        Enter and its Exit: the hit is on the ground lying in it.
-    template <typename IsRealGroundAt>
-    const std::vector<QueuedContact>& takeDrained(IsRealGroundAt&& isRealGroundAt)
+    /// @param realGroundAt The scene's own ground at a point, as an
+    ///        std::optional<Ground>. A hit on the stand-in ground there is a
+    ///        hit on that ground, and is told as one. A body may meet the
+    ///        stand-in a step before the ground just below it, and be stopped
+    ///        or bounce off: only the first of the two has the speed of the
+    ///        hit. So what meets both gives one Enter, with the greater speed,
+    ///        and one Exit.
+    template <typename RealGroundAt>
+    const std::vector<QueuedContact>& takeDrained(RealGroundAt&& realGroundAt)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_drained.clear();
         m_drained.swap(m_pending);
-        for (std::size_t i = 0; i < m_drained.size();)
+        m_told.clear();
+        ++m_drains;
+        for (QueuedContact& contact : m_drained)
         {
-            if (m_drained[i].onStandIn && isRealGroundAt(m_drained[i].point))
+            const bool isEnter = contact.phase == PendingContact::Phase::Enter;
+            const std::optional<Ground> real = isEnter && contact.onStandIn
+                ? realGroundAt(contact.standInPoint) : std::nullopt;
+            if (real ? enterThroughStandIn(contact, *real)
+                     : isEnter ? enter(contact) : leave(contact))
             {
-                dropContact(i);
-            }
-            else
-            {
-                ++i;
+                m_told.push_back(contact);
             }
         }
-        return m_drained;
+        return m_told;
     }
 
     /// @brief Names the body that stands in for ground the scene does not have.
@@ -141,6 +162,10 @@ public:
         QueuedContact pc;
         pc.pair = key;
         pc.onStandIn = !isTrigger && (b1.GetID() == m_standInGround || b2.GetID() == m_standInGround);
+        // The body may be up to 2 cm from the ground it is said to touch.
+        const JPH::RVec3 standInPoint = b2.GetID() == m_standInGround
+            ? manifold.GetWorldSpaceContactPointOn2(0) : worldPoint;
+        pc.standInPoint = glm::vec3(standInPoint.GetX(), standInPoint.GetY(), standInPoint.GetZ());
         pc.entityA = eA;
         pc.entityB = eB;
         pc.point = glm::vec3(worldPoint.GetX(), worldPoint.GetY(), worldPoint.GetZ());
@@ -155,9 +180,12 @@ public:
         pc.matB = unpackMaterial(ud2);
         pc.isTrigger = isTrigger;
         pc.phase = PendingContact::Phase::Enter;
+        pc.fixed = isTrigger ? Side::None
+            : b1.IsStatic() ? Side::A
+            : b2.IsStatic() ? Side::B : Side::None;
 
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_pairCache[key] = PairInfo{eA, eB, isTrigger};  // remember the pair for the Exit.
+        m_pairCache[key] = PairInfo{eA, eB, isTrigger, pc.fixed};  // remember the pair for the Exit.
         m_pending.push_back(pc);
     }
 
@@ -178,29 +206,159 @@ public:
         pc.entityA = it->second.entityA;
         pc.entityB = it->second.entityB;
         pc.isTrigger = it->second.isTrigger;
+        pc.fixed = it->second.fixed;
         pc.phase = PendingContact::Phase::Exit;
         m_pending.push_back(pc);
         m_pairCache.erase(it);
     }
 
 private:
-    /// @brief Takes the Enter at @a index out of m_drained together with its
-    ///        Exit, whether that is there too or still to come.
-    void dropContact(std::size_t index)
+    /// @brief A part of a body on a static body.
+    struct Footing
     {
-        const JPH::SubShapeIDPair pair = m_drained[index].pair;
-        const auto enter = m_drained.begin() + static_cast<std::ptrdiff_t>(index);
-        const auto exit = std::find_if(enter + 1, m_drained.end(), [&pair](const QueuedContact& c)
-                                       { return c.phase == PendingContact::Phase::Exit && c.pair == pair; });
-        if (exit != m_drained.end())
+        JPH::BodyID body;
+        JPH::SubShapeID part;
+        JPH::BodyID ground;
+
+        bool operator==(const Footing& o) const
         {
-            m_drained.erase(exit);
+            return body == o.body && part == o.part && ground == o.ground;
         }
-        else
+    };
+    struct FootingHash
+    {
+        std::size_t operator()(const Footing& f) const
         {
-            m_pairCache.erase(pair);
+            const std::uint64_t bodies =
+                (std::uint64_t{f.body.GetIndexAndSequenceNumber()} << 32)
+                | f.ground.GetIndexAndSequenceNumber();
+            return std::hash<std::uint64_t>{}(bodies)
+                ^ (std::hash<std::uint32_t>{}(f.part.GetValue()) << 1);
         }
-        m_drained.erase(enter);
+    };
+
+    /// @brief The live contacts of one Footing, those with the stand-in ground
+    ///        in its place among them.
+    struct Contacts
+    {
+        int  own = 0;      ///< With the ground itself.
+        int  standIn = 0;  ///< With the stand-in.
+        /// The stand-in was met first: its Enter speaks for them all, and one
+        /// Exit is owed. Else each contact with the ground itself is told, and
+        /// none with the stand-in.
+        bool throughStandIn = false;
+        std::uint64_t drain = 0;     ///< The m_drains of the last Enter told,
+        std::size_t   toldIndex = 0; ///< and where in m_told it is.
+    };
+
+    /// @brief What a live contact with the stand-in ground counts as.
+    struct Redirected
+    {
+        Footing  footing;
+        EntityId entity = 0;
+    };
+
+    static Footing footingOf(const QueuedContact& c)
+    {
+        return c.fixed == Side::A
+            ? Footing{c.pair.GetBody2ID(), c.pair.GetSubShapeID2(), c.pair.GetBody1ID()}
+            : Footing{c.pair.GetBody1ID(), c.pair.GetSubShapeID1(), c.pair.GetBody2ID()};
+    }
+
+    /// @brief Counts an Enter on the ground itself.
+    /// @return Whether to tell it.
+    bool enter(const QueuedContact& contact)
+    {
+        if (m_standInGround.IsInvalid() || contact.fixed == Side::None)
+        {
+            return true;
+        }
+        Contacts& contacts = m_contacts[footingOf(contact)];
+        ++contacts.own;
+        if (contacts.throughStandIn)
+        {
+            raiseSpeed(contacts, contact);
+            return false;
+        }
+        contacts.drain = m_drains;
+        contacts.toldIndex = m_told.size();
+        return true;
+    }
+
+    /// @brief Counts an Enter on the stand-in ground as one on @a real, and
+    ///        makes @a contact name that.
+    /// @return Whether to tell it.
+    bool enterThroughStandIn(QueuedContact& contact, const Ground& real)
+    {
+        Footing footing = footingOf(contact);
+        footing.ground = real.body;
+        m_redirected[contact.pair] = Redirected{footing, real.entity};
+        (contact.fixed == Side::A ? contact.entityA : contact.entityB) = real.entity;
+        (contact.fixed == Side::A ? contact.matA : contact.matB) = real.material;
+        Contacts& contacts = m_contacts[footing];
+        if (++contacts.standIn > 1 || contacts.own > 0)
+        {
+            raiseSpeed(contacts, contact);
+            return false;
+        }
+        contacts.throughStandIn = true;
+        contacts.drain = m_drains;
+        contacts.toldIndex = m_told.size();
+        return true;
+    }
+
+    /// @brief Counts an Exit, and makes one from the stand-in ground name the
+    ///        ground it counted as.
+    /// @return Whether to tell it.
+    bool leave(QueuedContact& contact)
+    {
+        Footing footing = footingOf(contact);
+        const auto redirected = m_redirected.find(contact.pair);
+        const bool wasStandIn = redirected != m_redirected.end();
+        if (wasStandIn)
+        {
+            footing = redirected->second.footing;
+            (contact.fixed == Side::A ? contact.entityA : contact.entityB) = redirected->second.entity;
+            m_redirected.erase(redirected);
+        }
+        const auto it = contact.fixed == Side::None ? m_contacts.end() : m_contacts.find(footing);
+        if (it == m_contacts.end())
+        {
+            return true;
+        }
+        Contacts& contacts = it->second;
+        --(wasStandIn ? contacts.standIn : contacts.own);
+        // What still touches the stand-in may have moved off this ground, so
+        // the last contact with the ground itself settles the Exit.
+        const bool settles =
+            contacts.throughStandIn && contacts.own == 0 && (!wasStandIn || contacts.standIn == 0);
+        const bool tell = contacts.throughStandIn ? settles : !wasStandIn;
+        if (settles)
+        {
+            contacts.throughStandIn = false;
+        }
+        if (contacts.own == 0 && contacts.standIn == 0)
+        {
+            m_contacts.erase(it);
+        }
+        return tell;
+    }
+
+    /// @brief Gives the Enter told for @a contacts the speed of @a contact when
+    ///        that is greater and both are of this drain.
+    void raiseSpeed(const Contacts& contacts, const QueuedContact& contact)
+    {
+        if (contacts.drain != m_drains
+            || m_told[contacts.toldIndex].approachSpeed >= contact.approachSpeed)
+        {
+            return;
+        }
+        QueuedContact& told = m_told[contacts.toldIndex];
+        const bool sameOrder = told.fixed == contact.fixed;
+        told.approachSpeed = contact.approachSpeed;
+        told.impulse = contact.impulse;
+        told.ownSpeedA = sameOrder ? contact.ownSpeedA : contact.ownSpeedB;
+        told.ownSpeedB = sameOrder ? contact.ownSpeedB : contact.ownSpeedA;
     }
 
     /// @brief 0 for a body no hit can push (static or kinematic).
@@ -222,6 +380,7 @@ private:
         EntityId entityA = 0;
         EntityId entityB = 0;
         bool     isTrigger = false;
+        Side     fixed = Side::None;
     };
 
     JPH::Vec3 m_gravityStep = JPH::Vec3::sZero();  ///< Written between steps only.
@@ -230,6 +389,11 @@ private:
     std::mutex m_mutex;
     std::vector<QueuedContact> m_pending;    ///< Filled on job threads.
     std::vector<QueuedContact> m_drained;    ///< Reused main-thread swap buffer.
+    std::vector<QueuedContact> m_told;       ///< What takeDrained() returned last.
+    std::uint64_t m_drains = 0;              ///< Calls of takeDrained() so far.
+    /// Live contacts with static bodies, kept while there is a stand-in ground.
+    std::unordered_map<Footing, Contacts, FootingHash> m_contacts;
+    std::unordered_map<JPH::SubShapeIDPair, Redirected> m_redirected;
     std::unordered_map<JPH::SubShapeIDPair, PairInfo> m_pairCache;  ///< Live contacts.
 };
 

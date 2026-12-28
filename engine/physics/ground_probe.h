@@ -40,9 +40,9 @@ struct GroundHit
 std::optional<GroundHit> findGround(const PhysicsWorld& physics, const glm::vec3& from, float reach,
                                     const Entity* self, EntityId other = 0);
 
-/// @brief Whether a static body other than the stand-in ground has its surface
-///        at @a point: up to a few centimetres above, or so little below that
-///        what rests at @a point touches it.
-bool isRealGroundAt(const PhysicsWorld& physics, const glm::vec3& point);
+/// @brief The static body other than the stand-in ground whose surface lies at
+///        @a point: up to a few centimetres above, or so little below that
+///        what rests at @a point touches it. Nothing when there is none.
+std::optional<GroundHit> realGroundAt(const PhysicsWorld& physics, const glm::vec3& point);
 
 } // namespace Vestige

@@ -18,6 +18,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 using namespace Vestige;
@@ -34,11 +35,11 @@ void step(PhysicsWorld& world, int frames)
     }
 }
 
-/// Sets @a floor up as a static floor whose top sits at Y=0, tagged Stone.
+/// Sets @a floor up as a static floor whose top sits at Y=@a top, tagged Stone.
 /// Takes the entity by reference — Entity is non-copyable/non-movable.
-void setupFloor(Entity& floor, PhysicsWorld& world)
+void setupFloor(Entity& floor, PhysicsWorld& world, float top = 0.0f)
 {
-    floor.transform.position = glm::vec3(0.0f, -0.5f, 0.0f);
+    floor.transform.position = glm::vec3(0.0f, top - 0.5f, 0.0f);
     auto* rb = floor.addComponent<RigidBody>();
     rb->motionType = BodyMotionType::STATIC;
     rb->shapeType = CollisionShapeType::BOX;
@@ -283,16 +284,16 @@ void setupStandIn(PhysicsWorld& world, float height = 0.0f)
     world.setStandInGround(world.createStaticBody(plane.GetPtr(), glm::vec3(0.0f, height - 0.5f, 0.0f)));
 }
 
-/// Drops a box on @a world and returns what the bus heard, up to and including
-/// its removal.
-std::vector<CollisionEvent> dropABox(PhysicsWorld& world)
+/// Drops a box on @a world with its underside at @a height and returns what the
+/// bus heard, up to and including its removal.
+std::vector<CollisionEvent> dropABox(PhysicsWorld& world, float height = 1.25f)
 {
     EventBus bus;
     world.setEventBus(bus);
     std::vector<CollisionEvent> events;
     bus.subscribe<CollisionEvent>([&events](const CollisionEvent& e) { events.push_back(e); });
     const JPH::Ref<JPH::BoxShape> shape = new JPH::BoxShape(JPH::Vec3(0.25f, 0.25f, 0.25f));
-    const JPH::BodyID box = world.createDynamicBody(shape.GetPtr(), glm::vec3(0.0f, 1.5f, 0.0f));
+    const JPH::BodyID box = world.createDynamicBody(shape.GetPtr(), glm::vec3(0.0f, height + 0.25f, 0.0f));
     step(world, 120);
     world.destroyBody(box);
     step(world, 2);
@@ -322,6 +323,61 @@ TEST(StandInGround, ABoxOnAFloorAtItsHeightHitsTheFloorOnly)
     EXPECT_GE(enters, 1);
     EXPECT_EQ(enters, exits) << "each Enter has its Exit";
     world.shutdown();
+}
+
+// The box meets the stand-in a step before a floor just below it, and only the
+// first contact has the speed of the fall: without it a breakable box held.
+TEST(StandInGround, ABoxHitsAFloorJustBelowItAsHardAsWithoutIt)
+{
+    const auto drop = [](float top, float height, bool standIn, EntityId& floorId)
+    {
+        PhysicsWorld world;
+        EXPECT_TRUE(world.initialize());
+        if (standIn) setupStandIn(world);
+        Entity floor("Floor");
+        setupFloor(floor, world, top);
+        floorId = floor.getId();
+        const std::vector<CollisionEvent> events = dropABox(world, height);
+        world.shutdown();
+        return events;
+    };
+    const auto hardest = [](const std::vector<CollisionEvent>& events)
+    {
+        CollisionEvent most;
+        for (const CollisionEvent& e : events)
+        {
+            if (e.isEnter && e.approachSpeed > most.approachSpeed) most = e;
+        }
+        return most;
+    };
+    for (const float top : {0.0f, -0.005f, -0.01f, -0.015f, -0.019f})
+    {
+        for (float height = 0.05f; height < 4.0f; height += 0.083f)
+        {
+            SCOPED_TRACE("floor at " + std::to_string(top) + ", drop from " + std::to_string(height));
+            EntityId floorId = 0;
+            const std::vector<CollisionEvent> without = drop(top, height, false, floorId);
+            const std::vector<CollisionEvent> with = drop(top, height, true, floorId);
+            const CollisionEvent expected = hardest(without);
+            const CollisionEvent actual = hardest(with);
+            // A step of gravity more or less: the stand-in is up to 1.5 cm nearer.
+            EXPECT_NEAR(actual.approachSpeed, expected.approachSpeed, 0.35f);
+            EXPECT_NEAR(actual.impulse / expected.impulse,
+                        actual.approachSpeed / expected.approachSpeed, 0.01f);
+            long enters = 0;
+            long hard = 0;
+            for (const CollisionEvent& e : with)
+            {
+                enters += e.isEnter ? 1 : 0;
+                hard += e.isEnter && e.approachSpeed > 0.6f * expected.approachSpeed ? 1 : 0;
+                EXPECT_TRUE(e.entityA == floorId || e.entityB == floorId) << "not on the floor";
+                EXPECT_TRUE(!e.isEnter || e.matA == SurfaceMaterial::Stone
+                            || e.matB == SurfaceMaterial::Stone);
+            }
+            EXPECT_EQ(hard, 1) << "one hit, told once";
+            EXPECT_EQ(static_cast<long>(with.size()), 2 * enters) << "each Enter has its Exit";
+        }
+    }
 }
 
 TEST(StandInGround, WithoutAFloorItIsHit)

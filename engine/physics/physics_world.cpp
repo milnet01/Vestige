@@ -329,7 +329,16 @@ void PhysicsWorld::drainContactEvents()
     }
     // Always drain (even with no bus) so the listener's queue stays bounded.
     const auto& pending = m_contactListener->takeDrained(
-        [this](const glm::vec3& point) { return isRealGroundAt(*this, point); });
+        [this](const glm::vec3& point) -> std::optional<ContactEventListener::Ground>
+        {
+            const auto hit = realGroundAt(*this, point);
+            if (!hit)
+            {
+                return std::nullopt;
+            }
+            const JPH::uint64 owner = getBodyInterface().GetUserData(hit->body);
+            return ContactEventListener::Ground{hit->body, unpackEntity(owner), unpackMaterial(owner)};
+        });
     if (!m_eventBus)
     {
         return;

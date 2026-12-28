@@ -35,7 +35,7 @@ bool isInBranch(const Entity& root, EntityId entity)
 constexpr float SAME_LEVEL = 0.05f;
 /// A body that rests on the stand-in touches ground this far below it too (m):
 /// Jolt reports a contact from 2 cm away.
-constexpr float TOUCHED_BELOW = 0.015f;
+constexpr float TOUCHED_BELOW = 0.02f;
 
 /// Lets a ray find what a character can stand on. See findGround().
 class GroundFilter final : public JPH::BodyFilter
@@ -146,13 +146,12 @@ std::optional<GroundHit> findGround(const PhysicsWorld& physics, const glm::vec3
     return real ? real : hit;
 }
 
-bool isRealGroundAt(const PhysicsWorld& physics, const glm::vec3& point)
+std::optional<GroundHit> realGroundAt(const PhysicsWorld& physics, const glm::vec3& point)
 {
     GroundFilter filter(nullptr, 0);
     filter.leaveOut(physics.getStandInGround());
     filter.onlyStatic();
-    return nearestGround(physics, point + glm::vec3(0.0f, SAME_LEVEL, 0.0f), SAME_LEVEL + TOUCHED_BELOW, filter)
-        .has_value();
+    return nearestGround(physics, point + glm::vec3(0.0f, SAME_LEVEL, 0.0f), SAME_LEVEL + TOUCHED_BELOW, filter);
 }
 
 } // namespace Vestige
