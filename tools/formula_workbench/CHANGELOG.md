@@ -4,6 +4,8 @@ All notable changes to the Formula Workbench are documented in this file.
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-28
+
 ### Fixed
 
 - **Applying a preset keeps your data (3D_E-1134).** `Apply Preset to
