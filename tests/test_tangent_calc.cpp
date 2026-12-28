@@ -209,3 +209,46 @@ TEST(TangentCalcTest, ZeroTangentAndZeroNormalStayFinite_C074)
         EXPECT_NEAR(glm::length(v.bitangent), 1.0f, 1e-4f);
     }
 }
+
+TEST(TangentCalcTest, ADenseMeshGetsItsTangentsFromItsUVs_1648)
+{
+    // One quad of a 1024 x 1024 grid over the whole texture, U along +X. An
+    // unusable UV gives this normal a tangent along +Y.
+    constexpr float STEP = 1.0f / 1023.0f;
+    std::vector<Vertex> vertices(4);
+    for (int i = 0; i < 4; ++i)
+    {
+        const glm::vec2 uv(0.5f + STEP * static_cast<float>(i % 2),
+                           0.5f + STEP * static_cast<float>(i / 2));
+        vertices[static_cast<size_t>(i)].position = glm::vec3(uv, 0.0f);
+        vertices[static_cast<size_t>(i)].normal = glm::vec3(0.0f, 0.0f, 1.0f);
+        vertices[static_cast<size_t>(i)].texCoord = uv;
+    }
+    calculateTangents(vertices, {0, 1, 3, 0, 3, 2});
+
+    for (const Vertex& v : vertices)
+    {
+        EXPECT_GT(glm::dot(v.tangent, glm::vec3(1.0f, 0.0f, 0.0f)), 0.999f);
+        EXPECT_GT(glm::dot(v.bitangent, glm::vec3(0.0f, 1.0f, 0.0f)), 0.999f);
+    }
+}
+
+TEST(TangentCalcTest, UVsInOneLineStillGetTheDefaultTangent_1648)
+{
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    createSimpleTriangle(vertices, indices);
+    // On one line but for float rounding.
+    vertices[0].texCoord = glm::vec2(0.1f, 0.1f);
+    vertices[1].texCoord = glm::vec2(0.4f, 0.4f);
+    vertices[2].texCoord = glm::vec2(0.7f, std::nextafter(0.7f, 1.0f));
+    std::vector<Vertex> sameUV = vertices;
+    for (Vertex& v : sameUV) v.texCoord = glm::vec2(0.5f);
+
+    calculateTangents(vertices, indices);
+    calculateTangents(sameUV, indices);
+    for (size_t i = 0; i < vertices.size(); ++i)
+    {
+        EXPECT_EQ(vertices[i].tangent, sameUV[i].tangent);
+    }
+}

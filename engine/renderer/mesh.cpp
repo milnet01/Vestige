@@ -45,8 +45,14 @@ void calculateTangents(std::vector<Vertex>& vertices, const std::vector<uint32_t
 
         float denom = deltaUV1.x * deltaUV2.y - deltaUV2.x * deltaUV1.y;
 
-        // Handle degenerate UVs — fall back to a default tangent
-        if (std::abs(denom) < 1e-6f)
+        // Handle degenerate UVs — fall back to a default tangent. denom is the
+        // two UV edges' lengths times the sine of their angle, so only its size
+        // against those lengths tells edges in line from the short edges of a
+        // finely divided mesh. The least float keeps 1 / denom finite.
+        static constexpr float SMALLEST_SINE = 1e-4f;
+        const float smallest = std::max(std::numeric_limits<float>::min(),
+            SMALLEST_SINE * glm::length(deltaUV1) * glm::length(deltaUV2));
+        if (!(std::abs(denom) >= smallest))
         {
             // Choose a tangent perpendicular to the normal
             glm::vec3 n = (glm::dot(v0.normal, v0.normal) >= 1e-12f)
