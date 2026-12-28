@@ -1403,76 +1403,6 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         float dt = timer ? timer->getDeltaTime() : (1.0f / 60.0f);
         m_modelViewerPanel.draw(scene, m_resourceManager, dt);
 
-        // --- Template dialog ---
-        m_templateDialog.draw(scene, m_resourceManager, renderer,
-                               m_selection, m_fileMenu);
-
-        // --- First-run wizard (Phase 10.5 slice 14.4) ---
-        // Runs after the TemplateDialog draw so the two modals don't
-        // fight for popup ID. The wizard only renders when opened
-        // (auto on first launch, or on-demand from Help → First-Run
-        // Wizard). Dispatches the chosen SceneOp here since Editor
-        // owns scene + resources + renderer + the applyDemo callback.
-        if (scene && m_resourceManager)
-        {
-            const bool wasOpen = m_firstRunWizard.isOpen();
-            FirstRunWizardSceneOp op = m_firstRunWizard.draw();
-            // Each op replaces the scene wholesale. Reopened from the Help
-            // menu over edited work, it asks to save first, as File > New
-            // does (3D_E-1108). Afterwards the old undo entries no longer
-            // apply; the sticky "unsaved change" makes quitting prompt.
-            const auto replaceScene = [this, scene](std::function<void()> build)
-            {
-                m_fileMenu.runAfterUnsavedCheck([this, scene, build = std::move(build)]()
-                {
-                    m_fileMenu.giveUpWork(scene, [this, build]()
-                    {
-                        m_fileMenu.clearSceneIdentity();
-                        build();
-                        m_commandHistory.clear();
-                        m_commandHistory.markUnsavedChange();
-                        m_selection.clearSelection();
-                        return true;
-                    });
-                });
-            };
-            ResourceManager* resources = m_resourceManager;
-            switch (op)
-            {
-                case FirstRunWizardSceneOp::None:
-                    break;
-                case FirstRunWizardSceneOp::ApplyEmpty:
-                    replaceScene([scene, resources]() { applyEmptyScene(*scene, *resources); });
-                    break;
-                case FirstRunWizardSceneOp::ApplyDemo:
-                    if (m_applyDemoCallback)
-                    {
-                        replaceScene([this]() { m_applyDemoCallback(); });
-                    }
-                    break;
-                case FirstRunWizardSceneOp::ApplyTemplate:
-                {
-                    if (const auto picked = m_firstRunWizard.selectedTemplate())
-                    {
-                        replaceScene([picked = *picked, scene, resources, renderer]()
-                        {
-                            TemplateDialog::applyTemplate(picked, scene, resources, renderer);
-                        });
-                    }
-                    break;
-                }
-            }
-
-            // Edge-trigger the "wizard just closed" flag so the engine
-            // layer can save Settings on the next poll.
-            const bool isOpen = m_firstRunWizard.isOpen();
-            if (wasOpen && !isOpen)
-            {
-                m_wizardJustClosedThisFrame = true;
-            }
-            m_wizardWasOpenLastFrame = isOpen;
-        }
-
         // --- Asset browser double-click routing ---
         if (m_assetBrowserPanel.hasPendingOpen())
         {
@@ -1586,6 +1516,76 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
 
         // --- Script editor panel (Phase 9E-3) ---
         m_scriptEditorPanel.draw();
+
+        // --- Template dialog ---
+        m_templateDialog.draw(scene, m_resourceManager, renderer,
+                               m_selection, m_fileMenu);
+
+        // --- First-run wizard (Phase 10.5 slice 14.4) ---
+        // Runs after the TemplateDialog draw so the two modals don't
+        // fight for popup ID. The wizard only renders when opened
+        // (auto on first launch, or on-demand from Help → First-Run
+        // Wizard). Dispatches the chosen SceneOp here since Editor
+        // owns scene + resources + renderer + the applyDemo callback.
+        if (scene && m_resourceManager)
+        {
+            const bool wasOpen = m_firstRunWizard.isOpen();
+            FirstRunWizardSceneOp op = m_firstRunWizard.draw();
+            // Each op replaces the scene wholesale. Reopened from the Help
+            // menu over edited work, it asks to save first, as File > New
+            // does (3D_E-1108). Afterwards the old undo entries no longer
+            // apply; the sticky "unsaved change" makes quitting prompt.
+            const auto replaceScene = [this, scene](std::function<void()> build)
+            {
+                m_fileMenu.runAfterUnsavedCheck([this, scene, build = std::move(build)]()
+                {
+                    m_fileMenu.giveUpWork(scene, [this, build]()
+                    {
+                        m_fileMenu.clearSceneIdentity();
+                        build();
+                        m_commandHistory.clear();
+                        m_commandHistory.markUnsavedChange();
+                        m_selection.clearSelection();
+                        return true;
+                    });
+                });
+            };
+            ResourceManager* resources = m_resourceManager;
+            switch (op)
+            {
+                case FirstRunWizardSceneOp::None:
+                    break;
+                case FirstRunWizardSceneOp::ApplyEmpty:
+                    replaceScene([scene, resources]() { applyEmptyScene(*scene, *resources); });
+                    break;
+                case FirstRunWizardSceneOp::ApplyDemo:
+                    if (m_applyDemoCallback)
+                    {
+                        replaceScene([this]() { m_applyDemoCallback(); });
+                    }
+                    break;
+                case FirstRunWizardSceneOp::ApplyTemplate:
+                {
+                    if (const auto picked = m_firstRunWizard.selectedTemplate())
+                    {
+                        replaceScene([picked = *picked, scene, resources, renderer]()
+                        {
+                            TemplateDialog::applyTemplate(picked, scene, resources, renderer);
+                        });
+                    }
+                    break;
+                }
+            }
+
+            // Edge-trigger the "wizard just closed" flag so the engine
+            // layer can save Settings on the next poll.
+            const bool isOpen = m_firstRunWizard.isOpen();
+            if (wasOpen && !isOpen)
+            {
+                m_wizardJustClosedThisFrame = true;
+            }
+            m_wizardWasOpenLastFrame = isOpen;
+        }
 
         // --- Import dialog (file browser + settings modal) ---
         m_importDialog.draw(scene, m_resourceManager, m_selection,

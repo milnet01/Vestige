@@ -305,6 +305,9 @@ public:
     /// @brief Gets the first-run wizard (Phase 10.5 slice 14.2 / 14.4).
     FirstRunWizard& getFirstRunWizard() { return m_firstRunWizard; }
 
+    /// @brief The File > New from Template box.
+    TemplateDialog& getTemplateDialog() { return m_templateDialog; }
+
     /// @brief The self-update UI (3D_E-0729); the Engine wires its hooks.
     UpdateDialog& getUpdateDialog() { return m_updateDialog; }
 

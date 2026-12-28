@@ -97,6 +97,7 @@ add_executable(vestige_tests
     test_panel_registry.cpp
     test_panel_edit_undo.cpp
     test_edit_left_by_selecting.cpp
+    test_editor_frame.cpp
     test_scene_envelope_atomicity.cpp
     test_particle_data.cpp
     test_animation_curve.cpp
