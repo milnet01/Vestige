@@ -11,10 +11,14 @@
 #include "environment/scene_environment_reset.h"
 #include "environment/terrain.h"
 #include "gl_test_fixture.h"
+#include "physics/physics_world.h"
 #include "renderer/grass_renderer.h"
 #include "scene/scene.h"
 
 #include <gtest/gtest.h>
+
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <string>
 
@@ -68,7 +72,18 @@ TEST_F(SceneEnvironmentResetTest, SceneReplacementEmptiesTheRendererOwnedWorld)
     grass.buildField(terrain, GrassConfig{});
     ASSERT_TRUE(grass.hasField());
 
-    SceneEnvironmentReset reset(bus, &foliage, &terrain, &grass);
+    PhysicsWorld physics;
+    ASSERT_TRUE(physics.initialize());
+    const auto addGround = [&physics]()
+    {
+        return physics.createStaticBody(new JPH::BoxShape(JPH::Vec3(5.0f, 0.5f, 5.0f)),
+                                        glm::vec3(0.0f));
+    };
+    const JPH::BodyID ground = addGround();
+    const JPH::BodyID other = addGround();
+    JPH::BodyID terrainBody = ground;
+
+    SceneEnvironmentReset reset(bus, &foliage, &terrain, &grass, &physics, &terrainBody);
     {
         Scene::Replacement replacement(scene);  // what Start empty / a template / an open does
     }
@@ -76,6 +91,10 @@ TEST_F(SceneEnvironmentResetTest, SceneReplacementEmptiesTheRendererOwnedWorld)
     EXPECT_EQ(foliage.getChunkCount(), 0) << "trees and foliage survived the scene replacement";
     EXPECT_FALSE(terrain.isInitialized()) << "terrain survived the scene replacement";
     EXPECT_FALSE(grass.hasField()) << "the grass field survived the scene replacement";
+    // Unseen ground would hold a new 2D scene's player up over every pit.
+    EXPECT_FALSE(physics.getBodyInterface().IsAdded(ground)) << "the terrain can still be stood on";
+    EXPECT_TRUE(terrainBody.IsInvalid());
+    EXPECT_TRUE(physics.getBodyInterface().IsAdded(other));
 }
 
 // 3D_E-1367: leaving Play puts the same scene back. Terrain and foliage are
@@ -105,7 +124,12 @@ TEST_F(SceneEnvironmentResetTest, RestoringTheSameSceneKeepsTheWorld)
         sawRestoring = e.restoring;
     });
 
-    SceneEnvironmentReset reset(bus, &foliage, &terrain, nullptr);
+    PhysicsWorld physics;
+    ASSERT_TRUE(physics.initialize());
+    JPH::BodyID terrainBody = physics.createStaticBody(
+        new JPH::BoxShape(JPH::Vec3(5.0f, 0.5f, 5.0f)), glm::vec3(0.0f));
+
+    SceneEnvironmentReset reset(bus, &foliage, &terrain, nullptr, &physics, &terrainBody);
     {
         Scene::Replacement replacement(scene, Scene::Replacement::Kind::Restore);
     }
@@ -113,6 +137,7 @@ TEST_F(SceneEnvironmentResetTest, RestoringTheSameSceneKeepsTheWorld)
     EXPECT_TRUE(sawRestoring);
     EXPECT_GT(foliage.getChunkCount(), 0) << "a Play restore emptied the foliage";
     EXPECT_TRUE(terrain.isInitialized()) << "a Play restore shut the terrain down";
+    EXPECT_TRUE(physics.getBodyInterface().IsAdded(terrainBody)) << "a Play restore took its body";
 }
 
 TEST_F(SceneEnvironmentResetTest, NullPartsAreSkipped)
@@ -120,7 +145,7 @@ TEST_F(SceneEnvironmentResetTest, NullPartsAreSkipped)
     EventBus bus;
     Scene scene;
     scene.attachEventBus(&bus);
-    SceneEnvironmentReset reset(bus, nullptr, nullptr, nullptr);
+    SceneEnvironmentReset reset(bus, nullptr, nullptr, nullptr, nullptr, nullptr);
     Scene::Replacement replacement(scene);
     SUCCEED();
 }

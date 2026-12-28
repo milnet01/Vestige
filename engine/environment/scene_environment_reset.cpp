@@ -6,17 +6,19 @@
 #include "core/system_events.h"
 #include "environment/foliage_manager.h"
 #include "environment/terrain.h"
+#include "physics/physics_world.h"
 #include "renderer/grass_renderer.h"
 
 namespace Vestige
 {
 
 SceneEnvironmentReset::SceneEnvironmentReset(EventBus& bus, FoliageManager* foliage,
-                                             Terrain* terrain, GrassRenderer* grass)
+                                             Terrain* terrain, GrassRenderer* grass,
+                                             PhysicsWorld* physics, JPH::BodyID* terrainBody)
     : m_bus(bus)
 {
     m_subscription = m_bus.subscribe<SceneUnloadedEvent>(
-        [foliage, terrain, grass](const SceneUnloadedEvent& event)
+        [foliage, terrain, grass, physics, terrainBody](const SceneUnloadedEvent& event)
         {
             // Leaving Play puts the same scene back; its world stays (3D_E-1367).
             if (event.restoring)
@@ -30,6 +32,11 @@ SceneEnvironmentReset::SceneEnvironmentReset(EventBus& bus, FoliageManager* foli
             if (terrain && terrain->isInitialized())
             {
                 terrain->shutdown();
+            }
+            if (physics && terrainBody)
+            {
+                physics->destroyBody(*terrainBody);  // ignores an invalid id
+                *terrainBody = JPH::BodyID();
             }
             if (grass)
             {

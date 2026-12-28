@@ -1517,7 +1517,8 @@ bool Engine::initialize(const EngineConfig& config)
     // the scene, so a replaced scene must empty them itself. Subscribed only now:
     // the start-up meadow is built before any scene announces anything.
     m_sceneEnvironmentReset = std::make_unique<SceneEnvironmentReset>(
-        m_eventBus, m_foliageManager, m_terrain, m_grassRenderer);
+        m_eventBus, m_foliageManager, m_terrain, m_grassRenderer, &m_physicsWorld,
+        &m_terrainBodyId);
 
     // Post-init wiring: give the controller terrain reference for walk-mode
     // collision. A startup scene without terrain may be followed by one with it.
