@@ -1484,4 +1484,22 @@ TEST_F(GltfBoundsChecksTest, ABufferFileNameKeepsItsPlus_1599)
     EXPECT_NE(GltfLoader::load(m_gltfPath.string(), rm), nullptr);
 }
 
+TEST_F(GltfBoundsChecksTest, ARootIsLeftOutOnlyWhenAnotherRootReachesIt_1601)
+{
+    const auto rootsOf = [this](const std::string& nodes, const std::string& scene)
+    {
+        writeGltf(R"({"asset": {"version": "2.0"}, "nodes": [)" + nodes
+            + R"(], "scenes": [{"nodes": [)" + scene + "]}]}");
+        ResourceManager rm;
+        const auto model = GltfLoader::load(m_gltfPath.string(), rm);
+        return model ? model->m_rootNodes : std::vector<int>{-1};
+    };
+    const std::string chain = R"({"children": [1]}, {"children": [2]}, {"name": "last"})";
+    EXPECT_EQ(rootsOf(chain, "1"), std::vector<int>{1}) << "its parent is outside the scene";
+    EXPECT_EQ(rootsOf(chain, "2, 1"), std::vector<int>{1});
+    EXPECT_EQ(rootsOf(chain, "2, 0"), std::vector<int>{0}) << "reached through node 1";
+    const std::string ring = R"({"children": [1]}, {"children": [0]})";
+    EXPECT_EQ(rootsOf(ring, "0, 1"), std::vector<int>{0});
+}
+
 }  // namespace Vestige::GltfBoundsChecks::Test

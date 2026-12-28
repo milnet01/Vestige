@@ -1535,6 +1535,52 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
     return ranges;
 }
 
+/// @brief Leaves out each root that is listed twice or that another root of the
+///        scene reaches: its whole subtree would be placed once more for each
+///        listing. glTF allows neither.
+/// @param nodes Where a node and its children form a ring, the link back to the
+///        ring's root is removed.
+static std::vector<int> uniqueRoots(const std::vector<int>& roots, std::vector<ModelNode>& nodes)
+{
+    std::vector<bool> isRoot(nodes.size(), false);
+    std::vector<bool> isBelow(nodes.size(), false);  // some root reaches it
+    std::vector<int> kept;
+    std::vector<int> open;
+    for (const int root : roots)
+    {
+        if (isRoot[static_cast<size_t>(root)])
+        {
+            continue;
+        }
+        isRoot[static_cast<size_t>(root)] = true;
+        kept.push_back(root);
+        if (isBelow[static_cast<size_t>(root)])
+        {
+            continue;  // so is everything under it
+        }
+        open.assign(1, root);
+        while (!open.empty())
+        {
+            std::vector<int>& children = nodes[static_cast<size_t>(open.back())].childIndices;
+            open.pop_back();
+            children.erase(std::remove(children.begin(), children.end(), root), children.end());
+            for (const int child : children)
+            {
+                if (!isBelow[static_cast<size_t>(child)])
+                {
+                    isBelow[static_cast<size_t>(child)] = true;
+                    open.push_back(child);
+                }
+            }
+        }
+    }
+    // Only now is it known what the later roots reach.
+    kept.erase(std::remove_if(kept.begin(), kept.end(),
+                   [&isBelow](int root) { return isBelow[static_cast<size_t>(root)]; }),
+               kept.end());
+    return kept;
+}
+
 /// @brief Builds the node hierarchy from glTF nodes.
 ///
 /// `meshRanges` is `loadMeshes`'s authoritative `{startIdx, count}` per
@@ -1650,22 +1696,14 @@ static void buildNodeHierarchy(const tinygltf::Model& gltfModel,
             sceneIdx = 0;
         }
         const auto& scene = gltfModel.scenes[static_cast<size_t>(sceneIdx)];
-        size_t repeatedRoots = 0;
+        std::vector<int> roots;
         // D10 bounds-check: skip and warn on out-of-range root-node indices.
         for (int nodeIdx : scene.nodes)
         {
             if (nodeIdx >= 0
                 && nodeIdx < static_cast<int>(gltfModel.nodes.size()))
             {
-                // A root listed again, or that is also a child, would place its
-                // whole subtree once more for each listing.
-                if (claimed[static_cast<size_t>(nodeIdx)])
-                {
-                    ++repeatedRoots;
-                    continue;
-                }
-                claimed[static_cast<size_t>(nodeIdx)] = true;
-                outModel.m_rootNodes.push_back(nodeIdx);
+                roots.push_back(nodeIdx);
             }
             else
             {
@@ -1674,10 +1712,11 @@ static void buildNodeHierarchy(const tinygltf::Model& gltfModel,
                     + std::to_string(sceneIdx) + " (skipping)");
             }
         }
-        if (repeatedRoots > 0)
+        outModel.m_rootNodes = uniqueRoots(roots, outModel.m_nodes);
+        if (outModel.m_rootNodes.size() < roots.size())
         {
             Logger::warning("glTF: scene " + std::to_string(sceneIdx) + " lists "
-                + std::to_string(repeatedRoots)
+                + std::to_string(roots.size() - outModel.m_rootNodes.size())
                 + " node(s) already placed as a root or a child (skipping)");
         }
     }
