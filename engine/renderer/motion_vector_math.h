@@ -29,6 +29,50 @@ inline glm::vec2 safeClipDivide(const glm::vec4& clip)
                                       : glm::vec2(0.0f);
 }
 
+/// @brief The motion of a point that had no place on the previous screen, being
+///        beside or behind that camera. It points off the screen, where the TAA
+///        resolve takes no history. Mirrored in the motion fragment shaders.
+inline constexpr glm::vec2 OFF_SCREEN_MOTION{2.0f, 2.0f};
+
+/// @brief Screen-space motion between two clip positions of one point. Mirrors the
+///        motion block of scene.frag.glsl.
+inline glm::vec2 clipMotionUV(const glm::vec4& currentClip, const glm::vec4& prevClip)
+{
+    if (prevClip.w <= 1e-6f)
+    {
+        return OFF_SCREEN_MOTION;
+    }
+    const glm::vec2 currUV = safeClipDivide(currentClip) * 0.5f + 0.5f;
+    const glm::vec2 prevUV = safeClipDivide(prevClip) * 0.5f + 0.5f;
+    return currUV - prevUV;
+}
+
+/// @brief How far the camera moves (metres) or turns in one frame before it counts
+///        as a cut. Above any walk, sprint or mouse turn: a sprint covers 3 m in
+///        half a second. Below it the motion vectors follow the camera.
+inline constexpr float CAMERA_CUT_DISTANCE = 3.0f;
+inline constexpr float CAMERA_CUT_DEGREES = 45.0f;
+
+/// @brief True when the camera jumped between two frames, as in a teleport or a
+///        change of view, so the previous picture says nothing about the new one.
+/// @param prevView The previous frame's view matrix (rotation and translation only).
+/// @param view     This frame's.
+inline bool isCameraCut(const glm::mat4& prevView, const glm::mat4& view)
+{
+    const glm::mat3 prevAxes(prevView);
+    const glm::mat3 axes(view);
+    const glm::vec3 prevPosition = -(glm::transpose(prevAxes) * glm::vec3(prevView[3]));
+    const glm::vec3 position = -(glm::transpose(axes) * glm::vec3(view[3]));
+    if (glm::distance(prevPosition, position) > CAMERA_CUT_DISTANCE)
+    {
+        return true;
+    }
+    // The turn that takes one set of axes to the other has a trace of 1 + 2 cos(angle).
+    const glm::mat3 turn = axes * glm::transpose(prevAxes);
+    const float cosAngle = (turn[0][0] + turn[1][1] + turn[2][2] - 1.0f) * 0.5f;
+    return cosAngle < glm::cos(glm::radians(CAMERA_CUT_DEGREES));
+}
+
 /// @brief Screen-space motion vector (currentUV - previousUV) for a single
 ///        object-space point, the value the geometry pass writes to the motion
 ///        attachment's `.rg`.
@@ -41,7 +85,7 @@ inline glm::vec2 safeClipDivide(const glm::vec4& clip)
 /// @param objSpacePos        The **base** (pre-skin / pre-morph) object-space position —
 ///                           skinned/morph meshes deliberately get rigid-body motion in R1,
 ///                           matching the overlay (R2 adds animated-pose motion).
-/// @return UV-space motion in [-1,1]-ish range; (0,0) when both clip ws are degenerate.
+/// @return UV-space motion, or OFF_SCREEN_MOTION when the point was behind the previous camera.
 inline glm::vec2 computeMotionVectorUV(const glm::mat4& model,
                                        const glm::mat4& prevModel,
                                        const glm::mat4& viewProjection,
@@ -51,11 +95,7 @@ inline glm::vec2 computeMotionVectorUV(const glm::mat4& model,
     const glm::vec4 basePos(objSpacePos, 1.0f);
     const glm::vec4 currentClip = viewProjection * (model * basePos);
     const glm::vec4 prevClip = prevViewProjection * (prevModel * basePos);
-
-    const glm::vec2 currUV = safeClipDivide(currentClip) * 0.5f + 0.5f;
-    const glm::vec2 prevUV = safeClipDivide(prevClip) * 0.5f + 0.5f;
-
-    return currUV - prevUV;
+    return clipMotionUV(currentClip, prevClip);
 }
 
 /// @brief Morph + skin a single base object-space position, mirroring the GLSL
@@ -117,23 +157,23 @@ inline glm::vec2 computeAnimatedMotionVectorUV(const glm::mat4& model,
 {
     const glm::vec4 currentClip = viewProjection * (model * glm::vec4(currentPosedPos, 1.0f));
     const glm::vec4 prevClip = prevViewProjection * (prevModel * glm::vec4(prevPosedPos, 1.0f));
-
-    const glm::vec2 currUV = safeClipDivide(currentClip) * 0.5f + 0.5f;
-    const glm::vec2 prevUV = safeClipDivide(prevClip) * 0.5f + 0.5f;
-
-    return currUV - prevUV;
+    return clipMotionUV(currentClip, prevClip);
 }
 
 /// @brief Normal-divergence disocclusion confidence, V_mask = α(1 − n_cur·n_prev).
-///        Mirrors the block in taa_resolve.frag.glsl: a zero-length nCur (the cleared
-///        sentinel for cloth/terrain/sky/transparent) yields 0 (history untouched);
+///        The rule for one pair of normals, as taa_resolve.frag.glsl applies it: a
+///        zero-length normal on either side (the cleared sentinel for
+///        cloth/terrain/sky/transparent) yields 0 (history untouched);
 ///        otherwise α scales (1 − clamped normalized dot), itself clamped to [0,1].
+///        The shader's nCur is not always the pixel's own: where that one disagrees
+///        with nPrev it takes the best match among the pixels around it that move
+///        alike. test_taa_resolve.cpp covers that search on the shader itself.
 ///        feedback is multiplied by (1 − V_mask), so larger V_mask ⇒ more history rejection.
 inline float computeDisocclusionVMask(float alpha,
                                       const glm::vec3& nCur,
                                       const glm::vec3& nPrev)
 {
-    if (glm::dot(nCur, nCur) <= 0.01f)
+    if (glm::dot(nCur, nCur) <= 0.01f || glm::dot(nPrev, nPrev) <= 0.01f)
     {
         return 0.0f;   // zero-length sentinel ⇒ disabled (R1 behaviour preserved)
     }

@@ -13,6 +13,7 @@
 #include "renderer/tree_renderer.h"
 #include "renderer/mirrored_winding.h"
 #include "renderer/motion_overlay_prev_world.h"
+#include "renderer/motion_vector_math.h"
 #include "renderer/cube_capture_target.h"
 #include "renderer/normal_matrix.h"
 #include "renderer/sampler_fallback.h"
@@ -889,7 +890,7 @@ void Renderer::endFrame(float deltaTime)
     bool isSMAA = (m_antiAliasMode == AntiAliasMode::SMAA && m_smaa && m_taaSceneFbo);
     bool usesNonMsaaFbo = (isTAA || isSMAA);
 
-    // 1. Resolve scene color → non-multisampled resolve FBO. Under TAA step 4
+    // 1. Resolve scene color → non-multisampled resolve FBO. Under TAA step 4.7
     //    fills it instead, with the scene effects applied.
     if (isSMAA)
     {
@@ -1087,9 +1088,9 @@ void Renderer::endFrame(float deltaTime)
         m_volumetricFogPass.dispatch(fp);
     }
 
-    // 4. Anti-aliasing resolve (TAA or SMAA)
-    // The FBO used as the HDR input for bloom and final composite
-    Framebuffer* hdrSourceFbo = m_resolveFbo.get();
+    // 4. SMAA resolve. TAA resolves in 4.7, once the scene effects are on its input.
+    // The FBO holding the HDR picture as it goes from pass to pass.
+    Framebuffer* hdrSourceFbo = isTAA ? m_taaSceneFbo.get() : m_resolveFbo.get();
 
     if (isSMAA)
     {
@@ -1143,97 +1144,13 @@ void Renderer::endFrame(float deltaTime)
         // Use SMAA output as bloom/composite input
         hdrSourceFbo = m_taaSceneFbo.get();
     }
-    else if (isTAA)
-    {
-        // The effects computed per pixel from this frame's depth go onto the
-        // scene here. That depth carries this frame's sub-pixel shift, so applied
-        // after the resolve they would switch on and off along every edge from
-        // frame to frame; here the resolve averages them with the scene.
-        m_resolveFbo->bind();
-        glViewport(0, 0, m_windowWidth, m_windowHeight);
-        m_screenShader.use();
-        m_taaSceneFbo->bindColorTexture(0);
-        m_screenShader.setInt("u_screenTexture", 0);
-        m_screenShader.setInt("u_stage", COMPOSITE_SCENE_EFFECTS);
-        // Not read in this stage, but Mesa needs a texture on every sampler.
-        glBindTextureUnit(9, m_fallbackTexture);
-        m_screenShader.setInt("u_bloomTexture", 9);
-        glBindTextureUnit(13, m_fallbackTex3D);
-        m_screenShader.setInt("u_lutTexture", 13);
-        uploadSceneEffects(volumetricActive);
-        m_screenQuad->draw();
 
-        // 4a. Motion vector COMBINE pass (Slice R1). The scene pass already emitted
-        // object motion for opaque renderItems into m_taaSceneFbo's attachment 1
-        // (with a coverage flag); this single full-screen pass selects that object
-        // motion where present, else the camera-reprojection motion (cloth/terrain/
-        // water/particles + behind transparent), else (0,0) on sky. This replaces
-        // the old per-object geometry re-draw. Depth test off (full-screen quad).
-        m_taa->getMotionVectorFbo().bind();
-        glViewport(0, 0, m_windowWidth, m_windowHeight);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glDisable(GL_DEPTH_TEST);
-
-        m_motionVectorShader.use();
-        m_resolveDepthFbo->bindDepthTexture(0);
-        m_motionVectorShader.setInt("u_depthTexture", 0);
-        // Scene-pass motion attachment (attachment 1 of the TAA scene FBO). It
-        // survives the colour blit (which copies attachment 0 + depth only).
-        m_taaSceneFbo->bindColorTexture(1, 1);
-        m_motionVectorShader.setInt("u_sceneMotion", 1);
-        m_motionVectorShader.setMat4("u_currentInvViewProjection",
-            glm::inverse(m_motionViewProjection));
-        m_motionVectorShader.setMat4("u_prevViewProjection", m_prevMotionViewProjection);
-        m_screenQuad->draw();
-
-        // 4b. TAA resolve pass
-        m_taa->getCurrentFbo().bind();
-        glViewport(0, 0, m_windowWidth, m_windowHeight);
-        glClear(GL_COLOR_BUFFER_BIT);
-
-        m_taaResolveShader.use();
-        m_resolveFbo->bindColorTexture(0);
-        m_taaResolveShader.setInt("u_currentTexture", 0);
-        m_taa->getHistoryFbo().bindColorTexture(1);
-        m_taaResolveShader.setInt("u_historyTexture", 1);
-        m_taa->getMotionVectorFbo().bindColorTexture(2);
-        m_taaResolveShader.setInt("u_motionVectorTexture", 2);
-        // Slice R2: normal buffers for the V_mask disocclusion term. Current normal =
-        // m_taaSceneFbo attachment 2 (survives the colour blit, like the motion attachment);
-        // previous normal = m_prevNormalFbo (blitted from att2 at the end of last frame).
-        m_taaSceneFbo->bindColorTexture(3, 2);
-        m_taaResolveShader.setInt("u_currentNormal", 3);
-        m_prevNormalFbo->bindColorTexture(4, 0);
-        m_taaResolveShader.setInt("u_prevNormal", 4);
-        // TODO: revisit u_disocclusionAlpha via Formula Workbench (§9.5) — α trades
-        // ghosting suppression against temporal stability; α = 1.0 is the conservative
-        // placeholder until disocclusion reference captures are fitted in the Workbench.
-        m_taaResolveShader.setFloat("u_disocclusionAlpha", 1.0f);
-        m_taaResolveShader.setFloat("u_feedbackFactor", m_taa->getFeedbackFactor());
-        m_taaResolveShader.setVec2("u_texelSize",
-            glm::vec2(1.0f / static_cast<float>(m_windowWidth),
-                      1.0f / static_cast<float>(m_windowHeight)));
-        m_screenQuad->draw();
-
-        // Slice R2: retain this frame's normal as "previous" for next frame's resolve.
-        // Blit m_taaSceneFbo attachment 2 → m_prevNormalFbo attachment 0. Done after the
-        // resolve has read the old m_prevNormalFbo, so the prev buffer is one frame old.
-        glNamedFramebufferReadBuffer(m_taaSceneFbo->getId(), GL_COLOR_ATTACHMENT2);
-        glBlitNamedFramebuffer(m_taaSceneFbo->getId(), m_prevNormalFbo->getId(),
-            0, 0, m_windowWidth, m_windowHeight,
-            0, 0, m_windowWidth, m_windowHeight,
-            GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        glNamedFramebufferReadBuffer(m_taaSceneFbo->getId(), GL_COLOR_ATTACHMENT0);
-
-        // Use TAA output as bloom/composite input
-        hdrSourceFbo = &m_taa->getCurrentFbo();
-    }
-
-    // 4.9 Screen-space god rays (slice 11.5) — crepuscular light shafts as a
+    // 4.5 Screen-space god rays (slice 11.5) — crepuscular light shafts as a
     // cheap fallback for when the volumetric froxel path isn't producing them.
     // Runs BEFORE bloom (and before auto-exposure) so the shafts bloom and feed
-    // exposure; gated off when volumetric fog is active (that path gives god
-    // rays for free via per-froxel sun shadowing) to avoid double shafts.
+    // exposure, and before the scene effects, so fog and water dim them. Gated off
+    // when volumetric fog is active (that path gives god rays for free via
+    // per-froxel sun shadowing) to avoid double shafts.
     {
         // Gate on isGodRaysActive rather than a local copy of "is the
         // volumetric pass running" — the copy that used to live here never
@@ -1266,8 +1183,8 @@ void Renderer::endFrame(float deltaTime)
                 m_screenQuad->draw();
 
                 // Pass B — additive upsample-combine into the pre-bloom HDR scene.
-                // Colour only: under SMAA this is the MRT scene FBO, whose
-                // GI injection source (att3) is read later this frame.
+                // Colour only: under SMAA and TAA this is the MRT scene FBO,
+                // whose other attachments are read later this frame.
                 glBindFramebuffer(GL_FRAMEBUFFER, hdrSourceFbo->getId());
                 hdrSourceFbo->setDrawFirstAttachmentOnly(true);
                 glViewport(0, 0, m_windowWidth, m_windowHeight);
@@ -1281,6 +1198,185 @@ void Renderer::endFrame(float deltaTime)
                 hdrSourceFbo->setDrawFirstAttachmentOnly(false);
             }
         }
+    }
+
+    // 4.6 Auto-exposure: compute average scene luminance from dedicated texture.
+    //     Uses async PBO readback to avoid GPU→CPU sync stall. Every mode meters
+    //     the scene before fog, ambient shading and the underwater tint, so the
+    //     anti-aliasing setting does not change the brightness.
+    if (m_autoExposure && m_luminanceTexture != 0 && m_luminancePbo[0] != 0)
+    {
+        // Blit the HDR scene to the 256x256 luminance texture (hardware downscale)
+        glNamedFramebufferTexture(m_bloomFbo, GL_COLOR_ATTACHMENT0, m_luminanceTexture, 0);
+
+        glBlitNamedFramebuffer(hdrSourceFbo->getId(), m_bloomFbo,
+                               0, 0, m_windowWidth, m_windowHeight,
+                               0, 0, 256, 256, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+
+        // Generate mipmaps — hardware averages down to 1x1
+        glGenerateTextureMipmap(m_luminanceTexture);
+
+        // Take the newest copy whose fence has signalled; a copy still in
+        // flight is left for a later frame instead of waited on. The poll
+        // needs no flush bit: each frame's buffer swap flushes the fence.
+        // The callback deletes the fence of each slot it reports finished.
+        const int readIndex = m_luminanceQueue.takeFinished([this](int slot)
+        {
+            const GLenum state = glClientWaitSync(m_luminanceFence[slot], 0, 0);
+            if (state == GL_WAIT_FAILED && !m_luminanceWaitFailedLogged)
+            {
+                Logger::warning("Auto-exposure: fence wait failed; "
+                                "exposure stops adapting");
+                m_luminanceWaitFailedLogged = true;
+            }
+            if (state != GL_ALREADY_SIGNALED && state != GL_CONDITION_SATISFIED)
+            {
+                return false;
+            }
+            glDeleteSync(m_luminanceFence[slot]);
+            m_luminanceFence[slot] = nullptr;
+            return true;
+        });
+
+        if (readIndex >= 0)
+        {
+            // A failed map skips this frame's update; the slot is free again.
+            auto* data = static_cast<const float*>(
+                glMapNamedBufferRange(m_luminancePbo[readIndex], 0,
+                                      3 * sizeof(float), GL_MAP_READ_BIT));
+            if (data)
+            {
+                float avgLuminance = 0.2126f * data[0] + 0.7152f * data[1] + 0.0722f * data[2];
+                // std::max returns its FIRST argument when the comparison is
+                // false, and every comparison against NaN is false -- so a NaN
+                // passes straight through, std::clamp below passes it too, and
+                // m_exposure is NaN for the rest of the process with no
+                // recovery path. One non-finite texel anywhere in the HDR scene
+                // reaches the 1x1 mip and ends the session's rendering.
+                if (!std::isfinite(avgLuminance))
+                {
+                    Logger::warning("Auto-exposure: non-finite scene luminance — "
+                                    "keeping previous exposure");
+                }
+                else
+                {
+                avgLuminance = std::max(avgLuminance, 0.001f);
+
+                m_targetExposure = m_autoExposureTarget / avgLuminance;
+                m_targetExposure = std::clamp(m_targetExposure, m_autoExposureMin, m_autoExposureMax);
+
+                float adaptSpeed = 1.0f - std::exp(-m_autoExposureSpeed * deltaTime);
+                m_exposure += (m_targetExposure - m_exposure) * adaptSpeed;
+                }
+
+                glUnmapNamedBuffer(m_luminancePbo[readIndex]);
+            }
+        }
+
+        // Queue this frame's copy, unless every slot is still in flight.
+        const int writeIndex = m_luminanceQueue.writeSlot();
+        if (writeIndex >= 0)
+        {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, m_luminancePbo[writeIndex]);
+            glGetTextureImage(m_luminanceTexture, 8, GL_RGB, GL_FLOAT,
+                              3 * static_cast<GLsizei>(sizeof(float)), nullptr);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            m_luminanceFence[writeIndex] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            m_luminanceQueue.markWritten();
+        }
+
+        // Restore bloom FBO attachment to bloom texture mip 0
+        glNamedFramebufferTexture(m_bloomFbo, GL_COLOR_ATTACHMENT0, m_bloomTexture, 0);
+    }
+
+    // 4.7 TAA: the scene effects, then the resolve
+    if (isTAA)
+    {
+        // The effects computed per pixel from this frame's depth go onto the
+        // scene here. That depth carries this frame's sub-pixel shift, so applied
+        // after the resolve they would switch on and off along every edge from
+        // frame to frame; here the resolve averages them with the scene.
+        m_resolveFbo->bind();
+        glViewport(0, 0, m_windowWidth, m_windowHeight);
+        m_screenShader.use();
+        m_taaSceneFbo->bindColorTexture(0);
+        m_screenShader.setInt("u_screenTexture", 0);
+        m_screenShader.setInt("u_stage", COMPOSITE_SCENE_EFFECTS);
+        // Not read in this stage, but Mesa needs a texture on every sampler.
+        glBindTextureUnit(9, m_fallbackTexture);
+        m_screenShader.setInt("u_bloomTexture", 9);
+        glBindTextureUnit(13, m_fallbackTex3D);
+        m_screenShader.setInt("u_lutTexture", 13);
+        uploadSceneEffects(volumetricActive);
+        m_screenQuad->draw();
+
+        // 4.7a. Motion vector COMBINE pass (Slice R1). The scene pass already emitted
+        // object motion for opaque renderItems into m_taaSceneFbo's attachment 1
+        // (with a coverage flag); this single full-screen pass selects that object
+        // motion where present, else the camera-reprojection motion (cloth/terrain/
+        // water/particles + behind transparent). This replaces
+        // the old per-object geometry re-draw. Depth test off (full-screen quad).
+        m_taa->getMotionVectorFbo().bind();
+        glViewport(0, 0, m_windowWidth, m_windowHeight);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_DEPTH_TEST);
+
+        m_motionVectorShader.use();
+        m_resolveDepthFbo->bindDepthTexture(0);
+        m_motionVectorShader.setInt("u_depthTexture", 0);
+        // Scene-pass motion attachment (attachment 1 of the TAA scene FBO). It
+        // survives the colour blit (which copies attachment 0 + depth only).
+        m_taaSceneFbo->bindColorTexture(1, 1);
+        m_motionVectorShader.setInt("u_sceneMotion", 1);
+        m_motionVectorShader.setMat4("u_currentInvViewProjection",
+            glm::inverse(m_motionViewProjection));
+        m_motionVectorShader.setMat4("u_prevViewProjection", m_prevMotionViewProjection);
+        m_screenQuad->draw();
+
+        // 4.7b. TAA resolve pass
+        m_taa->getCurrentFbo().bind();
+        glViewport(0, 0, m_windowWidth, m_windowHeight);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        m_taaResolveShader.use();
+        m_resolveFbo->bindColorTexture(0);
+        m_taaResolveShader.setInt("u_currentTexture", 0);
+        m_taa->getHistoryFbo().bindColorTexture(1);
+        m_taaResolveShader.setInt("u_historyTexture", 1);
+        m_taa->getMotionVectorFbo().bindColorTexture(2);
+        m_taaResolveShader.setInt("u_motionVectorTexture", 2);
+        // Slice R2: normal buffers for the V_mask disocclusion term. Current normal =
+        // m_taaSceneFbo attachment 2 (survives the colour blit, like the motion attachment);
+        // previous normal = m_prevNormalFbo (blitted from att2 at the end of last frame).
+        m_taaSceneFbo->bindColorTexture(3, 2);
+        m_taaResolveShader.setInt("u_currentNormal", 3);
+        m_prevNormalFbo->bindColorTexture(4, 0);
+        m_taaResolveShader.setInt("u_prevNormal", 4);
+        // TODO: revisit u_disocclusionAlpha via Formula Workbench (§9.5) — α trades
+        // ghosting suppression against temporal stability; α = 1.0 is the conservative
+        // placeholder until disocclusion reference captures are fitted in the Workbench.
+        m_taaResolveShader.setFloat("u_disocclusionAlpha", 1.0f);
+        const bool keepHistory = !m_dropTemporalHistory && !isCameraCut(m_prevView, m_lastView);
+        m_taaResolveShader.setFloat("u_feedbackFactor",
+                                    keepHistory ? m_taa->getFeedbackFactor() : 0.0f);
+        m_dropTemporalHistory = false;
+        m_taaResolveShader.setVec2("u_texelSize",
+            glm::vec2(1.0f / static_cast<float>(m_windowWidth),
+                      1.0f / static_cast<float>(m_windowHeight)));
+        m_screenQuad->draw();
+
+        // Slice R2: retain this frame's normal as "previous" for next frame's resolve.
+        // Blit m_taaSceneFbo attachment 2 → m_prevNormalFbo attachment 0. Done after the
+        // resolve has read the old m_prevNormalFbo, so the prev buffer is one frame old.
+        glNamedFramebufferReadBuffer(m_taaSceneFbo->getId(), GL_COLOR_ATTACHMENT2);
+        glBlitNamedFramebuffer(m_taaSceneFbo->getId(), m_prevNormalFbo->getId(),
+            0, 0, m_windowWidth, m_windowHeight,
+            0, 0, m_windowWidth, m_windowHeight,
+            GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glNamedFramebufferReadBuffer(m_taaSceneFbo->getId(), GL_COLOR_ATTACHMENT0);
+
+        // Use TAA output as bloom/composite input
+        hdrSourceFbo = &m_taa->getCurrentFbo();
     }
 
     // 5. Mip-chain bloom (CoD: Advanced Warfare style)
@@ -1372,94 +1468,7 @@ void Renderer::endFrame(float deltaTime)
         glTextureParameteri(m_bloomTexture, GL_TEXTURE_MAX_LEVEL, BLOOM_MIP_COUNT - 1);
     }
 
-    // 5b. Auto-exposure: compute average scene luminance from dedicated texture.
-    //     Uses async PBO readback to avoid GPU→CPU sync stall.
-    if (m_autoExposure && m_luminanceTexture != 0 && m_luminancePbo[0] != 0)
-    {
-        // Blit the HDR scene to the 256x256 luminance texture (hardware downscale)
-        glNamedFramebufferTexture(m_bloomFbo, GL_COLOR_ATTACHMENT0, m_luminanceTexture, 0);
-
-        glBlitNamedFramebuffer(hdrSourceFbo->getId(), m_bloomFbo,
-                               0, 0, m_windowWidth, m_windowHeight,
-                               0, 0, 256, 256, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-
-        // Generate mipmaps — hardware averages down to 1x1
-        glGenerateTextureMipmap(m_luminanceTexture);
-
-        // Take the newest copy whose fence has signalled; a copy still in
-        // flight is left for a later frame instead of waited on. The poll
-        // needs no flush bit: each frame's buffer swap flushes the fence.
-        // The callback deletes the fence of each slot it reports finished.
-        const int readIndex = m_luminanceQueue.takeFinished([this](int slot)
-        {
-            const GLenum state = glClientWaitSync(m_luminanceFence[slot], 0, 0);
-            if (state == GL_WAIT_FAILED && !m_luminanceWaitFailedLogged)
-            {
-                Logger::warning("Auto-exposure: fence wait failed; "
-                                "exposure stops adapting");
-                m_luminanceWaitFailedLogged = true;
-            }
-            if (state != GL_ALREADY_SIGNALED && state != GL_CONDITION_SATISFIED)
-            {
-                return false;
-            }
-            glDeleteSync(m_luminanceFence[slot]);
-            m_luminanceFence[slot] = nullptr;
-            return true;
-        });
-
-        if (readIndex >= 0)
-        {
-            // A failed map skips this frame's update; the slot is free again.
-            auto* data = static_cast<const float*>(
-                glMapNamedBufferRange(m_luminancePbo[readIndex], 0,
-                                      3 * sizeof(float), GL_MAP_READ_BIT));
-            if (data)
-            {
-                float avgLuminance = 0.2126f * data[0] + 0.7152f * data[1] + 0.0722f * data[2];
-                // std::max returns its FIRST argument when the comparison is
-                // false, and every comparison against NaN is false -- so a NaN
-                // passes straight through, std::clamp below passes it too, and
-                // m_exposure is NaN for the rest of the process with no
-                // recovery path. One non-finite texel anywhere in the HDR scene
-                // reaches the 1x1 mip and ends the session's rendering.
-                if (!std::isfinite(avgLuminance))
-                {
-                    Logger::warning("Auto-exposure: non-finite scene luminance — "
-                                    "keeping previous exposure");
-                }
-                else
-                {
-                avgLuminance = std::max(avgLuminance, 0.001f);
-
-                m_targetExposure = m_autoExposureTarget / avgLuminance;
-                m_targetExposure = std::clamp(m_targetExposure, m_autoExposureMin, m_autoExposureMax);
-
-                float adaptSpeed = 1.0f - std::exp(-m_autoExposureSpeed * deltaTime);
-                m_exposure += (m_targetExposure - m_exposure) * adaptSpeed;
-                }
-
-                glUnmapNamedBuffer(m_luminancePbo[readIndex]);
-            }
-        }
-
-        // Queue this frame's copy, unless every slot is still in flight.
-        const int writeIndex = m_luminanceQueue.writeSlot();
-        if (writeIndex >= 0)
-        {
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, m_luminancePbo[writeIndex]);
-            glGetTextureImage(m_luminanceTexture, 8, GL_RGB, GL_FLOAT,
-                              3 * static_cast<GLsizei>(sizeof(float)), nullptr);
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-            m_luminanceFence[writeIndex] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-            m_luminanceQueue.markWritten();
-        }
-
-        // Restore bloom FBO attachment to bloom texture mip 0
-        glNamedFramebufferTexture(m_bloomFbo, GL_COLOR_ATTACHMENT0, m_bloomTexture, 0);
-    }
-
-    // 5c. Dynamic-GI inject (Slice R4, Variant A). Runs before the composite binds
+    // 5b. Dynamic-GI inject (Slice R4, Variant A). Runs before the composite binds
     // unit 0 (the hazard named at 3c), AFTER the scene pass so m_taaSceneFbo att3 holds
     // THIS frame's diffuse-direct radiance. Reads m_giHistoryTex (reprojected) +
     // writes m_giTex; swapped at end-of-frame below. Active only in TAA/SMAA
@@ -2380,6 +2389,8 @@ void Renderer::setAntiAliasMode(AntiAliasMode mode)
     m_antiAliasMode = mode;
     if (changed)
     {
+        // TAA's history is from the last time it ran.
+        m_dropTemporalHistory = true;
         const char* names[] = {"None", "MSAA 4x", "TAA", "SMAA", "FXAA"};
         Logger::info("Anti-aliasing: " + std::string(names[static_cast<int>(mode)]));
     }
@@ -5044,6 +5055,7 @@ void Renderer::resizeRenderTarget(int width, int height)
     if (m_taaSceneFbo) m_taaSceneFbo->resize(width, height);
     if (m_prevNormalFbo) m_prevNormalFbo->resize(width, height);
     if (m_taa) m_taa->resize(width, height);
+    m_dropTemporalHistory = true;
 
     // Resize SMAA FBOs
     if (m_smaa) m_smaa->resize(width, height);

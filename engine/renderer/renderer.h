@@ -109,6 +109,13 @@ public:
     /// @brief True while warm-up frames are still owed.
     bool isWarmingUp() const { return m_warmupFramesLeft > 0; }
 
+    /// @brief Makes the next frame's temporal anti-aliasing start afresh, so
+    ///        nothing of the old picture shows through the new one. Call this
+    ///        when what the camera sees was replaced, as by a scene load. The
+    ///        renderer does it itself on a camera cut (isCameraCut), a resize
+    ///        and a change of anti-aliasing mode.
+    void dropTemporalHistory() { m_dropTemporalHistory = true; }
+
     /// @brief Renders a mesh with material and lighting.
     /// @param boneMatrices Optional bone matrices for skeletal animation (nullptr for static).
     /// @param morphWeights Optional morph target weights (nullptr if no morphs).
@@ -883,6 +890,7 @@ private:
 
     // TAA
     std::unique_ptr<Taa> m_taa;
+    bool m_dropTemporalHistory = true;  ///< See dropTemporalHistory(). At first there is none.
     std::unique_ptr<Framebuffer> m_taaSceneFbo;  // Non-MSAA scene FBO for TAA mode
     std::unique_ptr<Framebuffer> m_prevNormalFbo; // Persistent prev-frame normal buffer (Slice R2); att2 blitted here end-of-frame
     glm::mat4 m_prevViewProjection = glm::mat4(1.0f);

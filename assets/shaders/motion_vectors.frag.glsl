@@ -29,6 +29,10 @@ out vec4 fragColor;
 // Mirrors MOTION_DEPTH_TOLERANCE in motion_vector_math.h.
 const float MOTION_DEPTH_TOLERANCE = 0.005;
 
+// Points off the screen, where the TAA resolve takes no history. Mirrors
+// OFF_SCREEN_MOTION in motion_vector_math.h.
+const vec2 OFF_SCREEN_MOTION = vec2(2.0);
+
 void main()
 {
     float depth = texture(u_depthTexture, v_texCoord).r;
@@ -56,7 +60,7 @@ void main()
     if (prevClip.w <= 1e-6)
     {
         // Beside or behind the previous camera: no place on its screen.
-        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        fragColor = vec4(OFF_SCREEN_MOTION, 0.0, 1.0);
         return;
     }
     prevClip /= prevClip.w;

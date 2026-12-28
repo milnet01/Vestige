@@ -1111,7 +1111,10 @@ void main()
     // colour mask discards this for cloth/transparent/skybox passes.
     vec2 currUV = safeClipDivide(v_currentClip_motion) * 0.5 + 0.5;
     vec2 prevUV = safeClipDivide(v_prevClip_motion) * 0.5 + 0.5;
-    motionOut = vec4(currUV - prevUV, u_writeMotion ? 1.0 : 0.0, gl_FragCoord.z);
+    // Behind the previous camera there is no previous place: point off the screen, where
+    // the TAA resolve takes no history (OFF_SCREEN_MOTION in motion_vector_math.h).
+    vec2 motion = (v_prevClip_motion.w > 1e-6) ? currUV - prevUV : vec2(2.0);
+    motionOut = vec4(motion, u_writeMotion ? 1.0 : 0.0, gl_FragCoord.z);
 
     // --- Geometric world normal (Slice R2) ---
     // Written FIRST (like motionOut), before any early return, so attachment 2 is never

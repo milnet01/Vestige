@@ -21,6 +21,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
+#include <cmath>
 
 #include <gtest/gtest.h>
 
@@ -327,4 +328,47 @@ TEST(MotionVectorMath, VMaskDisabledWhereNoNormal)
     const glm::vec3 anyPrev(1.0f, 0.0f, 0.0f);
     EXPECT_NEAR(computeDisocclusionVMask(1.0f, sentinel, anyPrev), 0.0f, kTol);
     EXPECT_NEAR(computeDisocclusionVMask(1.0f, sentinel, glm::vec3(0.0f)), 0.0f, kTol);
+}
+
+// 3D_E-1801: the shader never compares with a missing previous normal either.
+TEST(MotionVectorMath, VMaskDisabledWhereThePreviousNormalIsMissing)
+{
+    EXPECT_NEAR(computeDisocclusionVMask(1.0f, glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f)),
+                0.0f, kTol);
+}
+
+// 3D_E-1801: a point behind the previous camera was given a mirrored place on its
+// screen, or no motion, so the resolve blended in a picture of something else.
+TEST(MotionVectorMath, APointBehindThePreviousCameraPointsOffTheScreen)
+{
+    const glm::mat4 same(1.0f);
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::vec3 eye(0.0f);
+    const glm::mat4 vp = testProjection() * glm::lookAt(eye, glm::vec3(0.0f, 0.0f, -1.0f), up);
+    const glm::mat4 prevVp = testProjection() * glm::lookAt(eye, glm::vec3(0.0f, 0.0f, 1.0f), up);
+    const glm::vec3 ahead(0.2f, 0.1f, -5.0f);
+    EXPECT_EQ(computeMotionVectorUV(same, same, vp, prevVp, ahead), OFF_SCREEN_MOTION);
+    EXPECT_EQ(computeAnimatedMotionVectorUV(same, same, vp, prevVp, ahead, ahead),
+              OFF_SCREEN_MOTION);
+    // Whatever the pixel, uv - motion is outside 0..1, where no history is taken.
+    EXPECT_LT(1.0f - OFF_SCREEN_MOTION.x, 0.0f);
+}
+
+// 3D_E-1801: the picture from before a jump of the camera must not show after it.
+TEST(MotionVectorMath, OnlyAJumpOfTheCameraIsACut)
+{
+    const auto look = [](const glm::vec3& eye, float yawDegrees)
+    {
+        const float yaw = glm::radians(yawDegrees);
+        return glm::lookAt(eye, eye + glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)),
+                           glm::vec3(0.0f, 1.0f, 0.0f));
+    };
+    const glm::vec3 place(100.0f, 2.0f, -40.0f);
+    const glm::mat4 before = look(place, 20.0f);
+    EXPECT_FALSE(isCameraCut(before, before));
+    // A sprint at 6 m/s and a hard mouse turn, at 10 frames per second.
+    EXPECT_FALSE(isCameraCut(before, look(place + glm::vec3(0.6f, 0.0f, 0.0f), 50.0f)));
+    EXPECT_TRUE(isCameraCut(before, look(place + glm::vec3(0.0f, 0.0f, 4.0f), 20.0f)));
+    EXPECT_TRUE(isCameraCut(before, look(place, 110.0f)));
+    EXPECT_TRUE(isCameraCut(before, look(place, 200.0f)));
 }

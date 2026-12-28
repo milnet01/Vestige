@@ -43,7 +43,8 @@ uniform mat3 u_colorVisionMatrix;
 
 // Phase 10 fog: distance + height + sun inscatter.
 // Applied after contact shadows, before bloom add — radiance contribution
-// in linear HDR so bloom samples the fogged result (UE / HDRP convention).
+// in linear HDR (UE / HDRP convention). What bloom itself was made from is the
+// fogged picture under TAA and the scene before fog in the other modes.
 // Composition order: docs/phases/phase_10_fog_design.md §0 (slice 11.2) and
 // docs/phases/phase_10_fog_research.md ("HDR composition order").
 uniform int       u_fogMode;               // 0=None, 1=Linear, 2=Exp, 3=Exp2
@@ -259,8 +260,8 @@ vec3 applySceneEffects(vec3 color)
     }
 
     // Phase 10 fog: distance + height + sun inscatter.
-    // Composed in linear HDR so bloom samples the fogged radiance
-    // (UE / HDRP convention, docs/phases/phase_10_fog_design.md §0).
+    // Composed in linear HDR (UE / HDRP convention,
+    // docs/phases/phase_10_fog_design.md §0).
     //
     // Reverse-Z encoding: sky is at depth == 0.0 → skipped (fog
     // on the background goes through the clear colour, which is
@@ -311,7 +312,7 @@ vec3 applySceneEffects(vec3 color)
         // Composite — first mix surface with distance fog, then with height fog.
         // Preserves each layer's distinct colour under partial cover;
         // multiplying the two visibilities produces an implicit combined
-        // extinction that bloom then samples in linear HDR.
+        // extinction.
         vec3 fogged = mix(distanceFogColour, color, surfaceVisibility);
         color = mix(u_heightFogColour, fogged, heightT);
     }
@@ -330,8 +331,9 @@ vec3 applySceneEffects(vec3 color)
 
 void main()
 {
-    // 1. Sample HDR color
-    vec3 color = texture(u_screenTexture, v_texCoord).rgb;
+    // 1. Sample HDR color. An overflow to Inf is held to the half-float maximum:
+    // fog that hides it would make NaN of it (Inf * 0), a black patch.
+    vec3 color = min(texture(u_screenTexture, v_texCoord).rgb, vec3(65504.0));
 
     // 2. The effects read from this frame's depth
     if (u_stage != STAGE_DISPLAY)

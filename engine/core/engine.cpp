@@ -1028,6 +1028,7 @@ bool Engine::initialize(const EngineConfig& config)
         if (m_renderer)
         {
             m_renderer->requestWarmup();
+            m_renderer->dropTemporalHistory();
         }
     });
 

@@ -43,7 +43,9 @@ vec3 yCoCgToRgb(vec3 ycocg)
 // --- Catmull-Rom bicubic sampling (5 bilinear taps, sharper than bilinear) ---
 // Based on Matt Pettineo's optimized 5-tap Catmull-Rom using hardware bilinear.
 
-vec3 sampleCatmullRom(sampler2D tex, vec2 uv, vec2 texSize)
+// `peakLuma` gets the brightest luma among the five taps: the sampled place and the
+// pixels beside it.
+vec3 sampleCatmullRom(sampler2D tex, vec2 uv, vec2 texSize, out float peakLuma)
 {
     vec2 samplePos = uv * texSize;
     vec2 texPos1 = floor(samplePos - 0.5) + 0.5;
@@ -64,15 +66,38 @@ vec3 sampleCatmullRom(sampler2D tex, vec2 uv, vec2 texSize)
     vec2 texPos12 = (texPos1 + offset12) / texSize;
 
     // 5-tap pattern (center + 4 cardinal)
-    vec3 result = vec3(0.0);
-    result += texture(tex, vec2(texPos12.x, texPos0.y)).rgb  * w12.x * w0.y;
-    result += texture(tex, vec2(texPos0.x,  texPos12.y)).rgb * w0.x  * w12.y;
-    result += texture(tex, vec2(texPos12.x, texPos12.y)).rgb * w12.x * w12.y;
-    result += texture(tex, vec2(texPos3.x,  texPos12.y)).rgb * w3.x  * w12.y;
-    result += texture(tex, vec2(texPos12.x, texPos3.y)).rgb  * w12.x * w3.y;
+    vec3 up     = texture(tex, vec2(texPos12.x, texPos0.y)).rgb;
+    vec3 left   = texture(tex, vec2(texPos0.x,  texPos12.y)).rgb;
+    vec3 centre = texture(tex, vec2(texPos12.x, texPos12.y)).rgb;
+    vec3 right  = texture(tex, vec2(texPos3.x,  texPos12.y)).rgb;
+    vec3 down   = texture(tex, vec2(texPos12.x, texPos3.y)).rgb;
+    vec3 result = up     * w12.x * w0.y
+                + left   * w0.x  * w12.y
+                + centre * w12.x * w12.y
+                + right  * w3.x  * w12.y
+                + down   * w12.x * w3.y;
+
+    const vec3 TO_LUMA = vec3(0.25, 0.5, 0.25);  // the Y of rgbToYCoCg
+    peakLuma = max(max(max(dot(up, TO_LUMA), dot(left, TO_LUMA)),
+                       max(dot(right, TO_LUMA), dot(down, TO_LUMA))),
+                   dot(centre, TO_LUMA));
 
     // Clamp to prevent negative values from the cubic filter
     return max(result, vec3(0.0));
+}
+
+// When light counts as new, in the 0..1 brightness of shownShare(), and the history
+// weight it gets.
+// TODO: revisit via Formula Workbench. Set from the shimmer of leaves and the
+// brightness of a moving one-pixel spot; no reference data exists.
+const float NEW_LIGHT_FROM = 0.1;
+const float NEW_LIGHT_FULL = 0.3;
+const float NEW_LIGHT_FEEDBACK = 0.9;
+
+/// Roughly how bright a luminance is once tone-mapped (Reinhard).
+float shownShare(float luma)
+{
+    return luma / (1.0 + luma);
 }
 
 /// This frame's colour, an overflow to Inf held to the half-float maximum: the
@@ -111,7 +136,8 @@ void main()
 
     // Catmull-Rom bicubic sampling of history (sharper than bilinear)
     vec2 texSize = 1.0 / u_texelSize;
-    vec3 historyColor = sampleCatmullRom(u_historyTexture, historyUV, texSize);
+    float historyPeak;
+    vec3 historyColor = sampleCatmullRom(u_historyTexture, historyUV, texSize, historyPeak);
 
     // Clip history to neighborhood bounds in YCoCg
     vec3 historyYCoCg = clamp(rgbToYCoCg(historyColor), clipMin, clipMax);
@@ -171,10 +197,19 @@ void main()
     }
     feedback *= (1.0 - vMask);
 
+    // Light the history knows nothing of, here or beside: a spark, a raindrop or a
+    // glint that has just arrived. Such things carry no motion of their own and are
+    // gone by the next frame, so one frame has to show them.
+    float currentLuma = max(currentYCoCg.x, 0.0);
+    float newLight = smoothstep(NEW_LIGHT_FROM, NEW_LIGHT_FULL,
+                                shownShare(currentLuma) - shownShare(max(historyPeak, 0.0)));
+    feedback = min(feedback, mix(1.0, NEW_LIGHT_FEEDBACK, newLight));
+
     // Blend, each side weighted by 1 / (1 + luminance): the picture is tone-mapped
-    // later, and without this one bright sample outweighs all the dark ones.
-    float currentWeight = (1.0 - feedback) / (1.0 + max(currentYCoCg.x, 0.0));
-    float historyWeight = feedback / (1.0 + max(historyYCoCg.x, 0.0));
+    // later, and without this one bright sample outweighs all the dark ones. For new
+    // light that is the aim, so the weighting fades out.
+    float currentWeight = (1.0 - feedback) * mix(1.0 / (1.0 + currentLuma), 1.0, newLight);
+    float historyWeight = feedback * mix(1.0 / (1.0 + max(historyYCoCg.x, 0.0)), 1.0, newLight);
     vec3 result = (currentColor * currentWeight + historyColor * historyWeight)
                   / (currentWeight + historyWeight);
 

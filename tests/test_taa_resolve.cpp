@@ -153,3 +153,31 @@ TEST_F(TaaResolveTest, APixelTooBrightForItsFormatIsNotShownBlack)
     in.history = image([](int) { return 0.5f; });
     EXPECT_GT(at(resolve(in), 8), 0.45f);
 }
+
+// A spark, a raindrop or a glint crosses more than its width per frame and has no
+// motion vector, so its history is the dark behind it. The history's large share and
+// the weighting by luminance together showed it at a two-hundredth of its brightness.
+TEST_F(TaaResolveTest, AFastBrightSpotKeepsATenthOfItsLight)
+{
+    for (const float light : {2.0f, 10.0f, 100.0f})
+    {
+        SCOPED_TRACE(light);
+        Inputs in;
+        in.current = image([light](int column) { return column == 8 ? light : 0.0f; });
+        in.history = image([](int) { return 0.0f; });
+        EXPECT_GT(at(resolve(in), 8), 0.099f * light);
+    }
+}
+
+// The same brightness where the history already holds light, there or in the next
+// pixel, is a thin still thing the shift moved: it keeps its history.
+TEST_F(TaaResolveTest, ABrightLineThatOnlyShiftedIsNotNewLight)
+{
+    Inputs in;
+    in.current = image([](int column) { return column == 8 ? 2.0f : 0.0f; });
+    in.history = image([](int column) { return column == 7 || column == 8 ? 1.0f : 0.0f; });
+    const float held = at(resolve(in), 8);
+    EXPECT_LT(held, 1.05f);
+    in.history = image([](int column) { return column == 7 ? 1.0f : 0.0f; });
+    EXPECT_LT(at(resolve(in), 8), 0.099f * 2.0f);
+}
