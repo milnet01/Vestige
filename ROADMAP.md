@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1809 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1810 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9226,6 +9226,18 @@ shipped that have no invocation path at all.
   Kind: test.
   Source: user-request-2026-12-28.
   Lanes: renderer, editor.
+
+- 📋 [3D_E-1810] **Hebrew menus and captions are laid out from the right, not only written from the right.**
+  Left over from the Hebrew text-order fix (3D_E-1614):
+  - Menu rows, labels and the rows of a wrapped caption stand at the left of their box in Hebrew.
+  - A Hebrew caption with a Latin speaker name reads left to right. composeSubtitleText (subtitle_renderer.cpp) can add U+200F when the caption itself is Hebrew; the mark must not go into he.json, because it would break an English caption.
+  - A long "press key" text (French) shrinks to about 4 pixels in the key-binding row; the box should grow. "Clear" is not fitted to its column.
+  Done when: the pause menu, settings and captions in Hebrew stand at the right with the controls mirrored, seen in pictures at 1x and 2x text, and no key-binding text is smaller than the other rows' text.
+  **Layman:** Hebrew text now reads correctly, but the menus still start on the left as in English, and a Hebrew reader expects them to start on the right.
+  Kind: fix.
+  Source: lane-hebrew-2026-12-28.
+  Priority: 3.
+  Lanes: ui, localization.
 
 ### Full-codebase review, 2026-12-03
 
