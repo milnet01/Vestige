@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1813 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1814 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9265,6 +9265,18 @@ shipped that have no invocation path at all.
   Source: readme-review-2026-12-28.
   Priority: 4.
   Lanes: docs.
+
+- 📋 [3D_E-1814] **The UI scale setting also makes the editor's own text larger.**
+  Found 2026-12-28 while reviewing 3D_E-1795, by reading: the editor loads one font at 18 px (editor.cpp), and nothing in engine/ or app/ sets ImGui's FontScaleMain, FontScaleDpi, FontGlobalScale or ScaleAllSizes. The setting (accessibility.uiScalePreset, up to 2.0x) only reaches UISystem. The screen's own scale is not read either (no GetWindowContentScale).
+  Wanted: the chosen scale sets the editor's font scale and its spacing at once, without a restart. With no choice made, start from the screen's own scale. Panels, dialogs, gizmo handles and the node editors stay usable at 2x; 3D_E-1795 already made the dialogs' buttons fit.
+  A first part of 3D_E-0886.
+  CPU / GPU placement: CPU; ImGui makes glyphs of the needed size by itself.
+  Done when: changing the setting makes the editor's text larger at once, the choice survives a restart, and pictures of each panel at 1x, 1.5x and 2x show no cut-off text.
+  **Layman:** The "UI scale" setting makes the game menus larger but leaves the editor's own text small. This makes it work for the editor too.
+  Kind: accessibility.
+  Source: review-3D_E-1795-2026-12-28.
+  Priority: 1 — an accessibility setting that does nothing for the editor.
+  Lanes: editor.
 
 ### Full-codebase review, 2026-12-03
 
