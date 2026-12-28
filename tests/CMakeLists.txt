@@ -427,6 +427,7 @@ add_executable(vestige_tests
     test_node_type_registry.cpp
     test_script_graph.cpp
     test_script_context.cpp
+    test_script_variable_scopes.cpp
     test_node_library.cpp
     test_scripting_system_bridge.cpp
     test_script_component.cpp

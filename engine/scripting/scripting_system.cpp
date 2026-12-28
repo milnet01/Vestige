@@ -184,6 +184,7 @@ void ScriptingSystem::deactivateAllInstances()
             }
             instance->clearSubscriptions();
             instance->pendingActions().clear();
+            instance->setSharedBlackboards({});
             instance->setActive(false);
         }
     }
@@ -250,7 +251,25 @@ void ScriptingSystem::onSceneUnload(Scene& scene)
 // Instance registration
 // ---------------------------------------------------------------------------
 
-void ScriptingSystem::registerInstance(ScriptInstance& instance)
+void ScriptingSystem::shareBlackboards(ScriptInstance& instance, Blackboard* entityBlackboard)
+{
+    instance.setSharedBlackboards({entityBlackboard, &m_sceneBlackboard, &m_appBlackboard});
+    for (const VariableDef& def : instance.graph().variables)
+    {
+        // ScriptContext gives Flow variables their default.
+        if (def.scope == VariableScope::FLOW)
+        {
+            continue;
+        }
+        Blackboard& store = instance.blackboard(def.scope);
+        if (!store.has(def.name))
+        {
+            store.set(def.name, def.defaultValue);
+        }
+    }
+}
+
+void ScriptingSystem::registerInstance(ScriptInstance& instance, Blackboard* entityBlackboard)
 {
     if (!m_engine)
     {
@@ -301,6 +320,7 @@ void ScriptingSystem::registerInstance(ScriptInstance& instance)
         return;
     }
 
+    shareBlackboards(instance, entityBlackboard);
     subscribeEventNodes(instance);
     instance.setActive(true);
     m_activeInstances.push_back(&instance);
@@ -317,6 +337,7 @@ void ScriptingSystem::unregisterInstance(ScriptInstance& instance)
     }
     instance.clearSubscriptions();
     instance.pendingActions().clear();
+    instance.setSharedBlackboards({});
     instance.setActive(false);
 
     m_activeInstances.erase(

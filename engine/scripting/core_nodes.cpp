@@ -167,11 +167,12 @@ void registerCoreNodeTypes(NodeTypeRegistry& registry)
         "SetVariable",
         "Set Variable",
         "Variables",
-        "Writes a value to a variable in the specified scope",
+        "Writes a value to a variable. Scope is graph, entity, scene, application or flow.",
         {
             {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
             {PinKind::DATA, "Name", ScriptDataType::STRING, ScriptValue(std::string(""))},
             {PinKind::DATA, "Value", ScriptDataType::ANY, ScriptValue(0.0f)},
+            {PinKind::DATA, "Scope", ScriptDataType::STRING, ScriptValue(std::string("graph"))},
         },
         {
             {PinKind::EXECUTION, "Then", ScriptDataType::BOOL, {}},
@@ -185,8 +186,7 @@ void registerCoreNodeTypes(NodeTypeRegistry& registry)
             auto name = ctx.readInputAs<std::string>(node, "Name");
             auto value = ctx.readInput(node, "Value");
 
-            // Default to graph scope
-            ctx.setVariable(name, VariableScope::GRAPH, value);
+            ctx.setVariable(name, ctx.readVariableScope(node), value);
 
             // Pass through the value for chaining
             ctx.setOutput(node, "Value", value);
@@ -201,9 +201,10 @@ void registerCoreNodeTypes(NodeTypeRegistry& registry)
         "GetVariable",
         "Get Variable",
         "Variables",
-        "Reads a variable value from the specified scope",
+        "Reads the value of a variable. Scope is graph, entity, scene, application or flow.",
         {
             {PinKind::DATA, "Name", ScriptDataType::STRING, ScriptValue(std::string(""))},
+            {PinKind::DATA, "Scope", ScriptDataType::STRING, ScriptValue(std::string("graph"))},
         },
         {
             {PinKind::DATA, "Value", ScriptDataType::ANY, ScriptValue(0.0f)},
@@ -214,7 +215,7 @@ void registerCoreNodeTypes(NodeTypeRegistry& registry)
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
             auto name = ctx.readInputAs<std::string>(node, "Name");
-            auto value = ctx.getVariable(name, VariableScope::GRAPH);
+            auto value = ctx.getVariable(name, ctx.readVariableScope(node));
             ctx.setOutput(node, "Value", value);
         },
         false, // memoizable — NO: blackboard reads depend on call-time state (AUDIT.md §H7)

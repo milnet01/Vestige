@@ -115,6 +115,24 @@ public:
         return m_nodeInstances;
     }
 
+    // -- Variables --
+
+    /// @brief The stores this script shares with others. ScriptingSystem sets
+    /// them while the instance is registered; null means there is none.
+    struct SharedBlackboards
+    {
+        Blackboard* entity = nullptr;
+        Blackboard* scene = nullptr;
+        Blackboard* application = nullptr;
+    };
+    void setSharedBlackboards(const SharedBlackboards& shared) { m_shared = shared; }
+
+    /// @brief The store that holds the variables of @a scope. The script's own
+    /// one stands in where there is no other: for a shared store that is null,
+    /// for Saved, which nothing keeps on disk yet, and for Flow, whose
+    /// variables live in the ScriptContext.
+    Blackboard& blackboard(VariableScope scope);
+
     // -- Graph-scope blackboard --
 
     Blackboard& graphBlackboard() { return m_graphBlackboard; }
@@ -244,6 +262,7 @@ private:
 
     std::unordered_map<uint32_t, ScriptNodeInstance> m_nodeInstances;
     Blackboard m_graphBlackboard;
+    SharedBlackboards m_shared;
     std::vector<PendingLatentAction> m_pendingActions;
     bool m_pendingLimitReported = false;  ///< One log line per initialize().
     std::vector<uint32_t> m_subscriptions; ///< EventBus subscription IDs

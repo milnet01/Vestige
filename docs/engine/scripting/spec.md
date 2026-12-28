@@ -148,7 +148,7 @@ class ScriptingSystem : public ISystem
     void onSceneLoad(Scene&) override;
     void onSceneUnload(Scene&) override;
 
-    void registerInstance(ScriptInstance&);
+    void registerInstance(ScriptInstance&, Blackboard* entityBlackboard = nullptr);
     void unregisterInstance(ScriptInstance&);
     bool isInstanceActive(const ScriptInstance*) const;
     bool isInstanceActive(const ScriptInstance*, uint32_t expectedGeneration) const;  // ABA guard, audit H9
@@ -258,6 +258,7 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 - Waiting actions are capped at `ScriptInstance::MAX_PENDING_ACTIONS_PER_NODE = 1024` for one node and `MAX_PENDING_ACTIONS = 4096` for the script; past a cap a new one is dropped, and the first drop is logged. No wait lasts longer than `ScriptContext::MAX_LATENT_SECONDS = 3600` (3D_E-1135).
 - `ScriptValue` single-arg constructors are **explicit** (audit M12) — no implicit float-to-pin coercion at call sites; the variant only enters via deliberate `ScriptValue(x)` calls.
 - `ScriptGraph` deserialisation enforces hard caps (`MAX_NODES = 10'000`, etc.) so a crafted `.vscript` can't exhaust memory (Phase 9E audit C1/H6/H7).
+- `SetVariable`, `GetVariable`, `HasVariable` and `WaitForCondition` take a `Scope` text input: `graph` (the default, and what a graph saved without the pin gets), `entity`, `scene`, `application` or `flow`. The compiler warns about any other text, about `saved`, which behaves as `graph` until Open Q1 is settled, and about `flow` on a node that waits (3D_E-1083).
 - `Blackboard` insertions are **capped at 1024 keys per scope** — once full, new keys are rejected; updates to existing keys still succeed.
 - `ScriptCustomEvent` carries one `ScriptValue` payload — multi-payload events compose by passing a struct via the variant's `std::string` slot encoded as JSON, or by extending `ScriptCustomEvent` (the Phase 9E design accepted the single-payload limitation).
 
@@ -282,8 +283,8 @@ const char* gameplayTemplateDisplayName(GameplayTemplate);
 **Cold start / scene load:**
 
 1. `ScriptingSystem::initialize` registers built-in node types (`registerCoreNodeTypes`, `registerEventNodeTypes`, etc.) into `m_nodeRegistry`. Caches `Engine*`. Resets `m_sceneBlackboard` / `m_appBlackboard`.
-2. `ScriptingSystem::onSceneLoad(scene)` walks scene entities. For each `ScriptComponent`, loads each `graphAssetPath` via `ScriptGraph::loadFromFile`, runs `ScriptGraphCompiler::compile`, refuses to register on `success == false` (logging diagnostics), and otherwise calls `instance.initialize(graph, entityId)` then `registerInstance(instance)`.
-3. `registerInstance` calls `subscribeEventNodes(instance)` — for every node whose descriptor has a non-empty `eventTypeName`, dispatch on the string and call `subscribeOneEventNode<EventT>(...)`. Subscription IDs are appended to `instance.subscriptions()` for later cleanup. Adds the instance to `m_activeInstances`.
+2. `ScriptingSystem::onSceneLoad(scene)` walks scene entities. For each `ScriptComponent`, loads each `graphAssetPath` via `ScriptGraph::loadFromFile`, runs `ScriptGraphCompiler::compile`, refuses to register on `success == false` (logging diagnostics), and otherwise calls `instance.initialize(graph, entityId)` then `registerInstance(instance, &component.entityBlackboard())`.
+3. `registerInstance` gives the instance the entity, scene and application blackboards it shares, and sets each non-Flow `VariableDef` default whose key is still absent. It then calls `subscribeEventNodes(instance)` — for every node whose descriptor has a non-empty `eventTypeName`, dispatch on the string and call `subscribeOneEventNode<EventT>(...)`. Subscription IDs are appended to `instance.subscriptions()` for later cleanup. Adds the instance to `m_activeInstances`.
 
 **Scene unload:**
 

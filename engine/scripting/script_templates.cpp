@@ -67,8 +67,8 @@ ScriptGraph buildDoorTemplate()
 //
 //     OnTriggerEnter ─▶ PlaySound("pickup.ogg") ─▶ SetVariable(score += 1) ─▶ DestroyEntity(self)
 //
-// Pattern: an overlap volume on a pickup plays a jingle, increments a
-// scoped "score" variable, then removes the pickup from the scene. The
+// Pattern: an overlap volume on a pickup plays a jingle, sets the
+// scene's "score" variable, then removes the pickup from the scene. The
 // SetVariable uses its Any-type ``Value`` pin with a literal 1 — live
 // games typically chain a GetVariable + MathAdd for "+= 1", but the
 // simpler form here keeps the starter graph readable.
@@ -90,6 +90,7 @@ ScriptGraph buildCollectibleTemplate()
     setNodeProperty(graph, playSound, "volume",   ScriptValue(1.0f));
     setNodeProperty(graph, setScore,  "Name",     ScriptValue(std::string("score")));
     setNodeProperty(graph, setScore,  "Value",    ScriptValue(1.0f));
+    setNodeProperty(graph, setScore,  "Scope",    ScriptValue(std::string("scene")));
 
     return graph;
 }

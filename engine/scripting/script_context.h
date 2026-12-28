@@ -94,9 +94,16 @@ public:
 
     // -- Variable access --
 
+    /// @brief The variable's value. A Flow variable not set in this chain has
+    /// the default the graph declares for it; anything else unset reads 0.
     ScriptValue getVariable(const std::string& name, VariableScope scope) const;
+    bool hasVariable(const std::string& name, VariableScope scope) const;
     void setVariable(const std::string& name, VariableScope scope,
                      const ScriptValue& value);
+
+    /// @brief Reads the node's "Scope" pin: "flow", "graph", "entity", "scene"
+    /// or "application". Any other text means "graph"; the compiler warns.
+    VariableScope readVariableScope(const ScriptNodeInstance& node);
 
     // -- Latent support --
 
@@ -176,6 +183,9 @@ private:
     /// @brief Find the connection feeding a node's input pin.
     const ScriptConnection* findInputConnection(uint32_t nodeId,
                                                  PinId pinId) const;
+
+    /// @brief The default the graph declares for a Flow variable, or null.
+    const ScriptValue* findFlowDefault(const std::string& name) const;
 
     /// @brief Evaluate a pure node's output value by calling its execute function.
     ScriptValue evaluatePureNode(uint32_t nodeId, PinId outputPinId);

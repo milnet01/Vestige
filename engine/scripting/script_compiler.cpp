@@ -530,6 +530,52 @@ void passReachability(CompilationResult& result,
     }
 }
 
+/// @brief Warns about a variable scope that will not do what its author expects.
+void checkVariableScopes(const ScriptGraph& graph, const NodeTypeRegistry& registry,
+                         CompilationResult& result)
+{
+    const std::string notKept =
+        " has the scope 'saved', which is not kept yet: it lasts as long as this script";
+    for (const VariableDef& def : graph.variables)
+    {
+        if (def.scope == VariableScope::SAVED)
+        {
+            addDiag(result, CompileSeverity::WARNING, "Variable '" + def.name + "'" + notKept);
+        }
+    }
+    for (const ScriptNodeDef& node : graph.nodes)
+    {
+        const NodeTypeDescriptor* desc = registry.findNode(node.typeName);
+        const auto property = node.properties.find("Scope");
+        if (!desc || property == node.properties.end()
+            || indexOfPin(desc->inputDefs, "Scope") == std::numeric_limits<std::size_t>::max())
+        {
+            continue;
+        }
+        const std::string text = property->second.asString();
+        const VariableScope scope = variableScopeFromString(text);
+        const std::string where =
+            "Node " + std::to_string(node.id) + " ('" + node.typeName + "')";
+        if (text != variableScopeToString(scope))
+        {
+            addDiag(result, CompileSeverity::WARNING,
+                    where + ": unknown variable scope '" + text + "', so 'graph' is used",
+                    node.id);
+        }
+        else if (scope == VariableScope::SAVED)
+        {
+            addDiag(result, CompileSeverity::WARNING, where + notKept, node.id);
+        }
+        else if (scope == VariableScope::FLOW && desc->isLatent)
+        {
+            addDiag(result, CompileSeverity::WARNING,
+                    where + ": a 'flow' variable is gone once the script waits, so "
+                            "'graph' is used",
+                    node.id);
+        }
+    }
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -592,6 +638,7 @@ CompilationResult ScriptGraphCompiler::compile(
     passResolveConnections(graph, result, idToIndex);
     passDetectDataCycles(result);
     passReachability(result, graph);
+    checkVariableScopes(graph, registry, result);
 
     // Pass 9 — entry-point existence is a warning, not an error. A helper
     // library graph may be pure-data-only by design.

@@ -219,39 +219,50 @@ void ScriptContext::executeNode(uint32_t nodeId)
 // Variable access
 // ---------------------------------------------------------------------------
 
+const ScriptValue* ScriptContext::findFlowDefault(const std::string& name) const
+{
+    for (const VariableDef& def : m_instance.graph().variables)
+    {
+        if (def.scope == VariableScope::FLOW && def.name == name)
+        {
+            return &def.defaultValue;
+        }
+    }
+    return nullptr;
+}
+
 ScriptValue ScriptContext::getVariable(const std::string& name,
                                        VariableScope scope) const
 {
-    switch (scope)
+    if (scope != VariableScope::FLOW)
     {
-    case VariableScope::FLOW:
-        return m_flowBlackboard.get(name);
-    case VariableScope::GRAPH:
-        return m_instance.graphBlackboard().get(name);
-    // Entity, Scene, Application, and Saved scopes are managed by
-    // ScriptingSystem and accessed through ScriptComponent / global blackboards.
-    // For now, fall through to graph scope as a placeholder.
-    default:
-        return m_instance.graphBlackboard().get(name);
+        return m_instance.blackboard(scope).get(name);
     }
+    const ScriptValue* initial = m_flowBlackboard.has(name) ? nullptr : findFlowDefault(name);
+    return initial ? *initial : m_flowBlackboard.get(name);
+}
+
+bool ScriptContext::hasVariable(const std::string& name, VariableScope scope) const
+{
+    if (scope != VariableScope::FLOW)
+    {
+        return m_instance.blackboard(scope).has(name);
+    }
+    return m_flowBlackboard.has(name) || findFlowDefault(name) != nullptr;
 }
 
 void ScriptContext::setVariable(const std::string& name, VariableScope scope,
                                 const ScriptValue& value)
 {
-    switch (scope)
-    {
-    case VariableScope::FLOW:
-        m_flowBlackboard.set(name, value);
-        break;
-    case VariableScope::GRAPH:
-        m_instance.graphBlackboard().set(name, value);
-        break;
-    default:
-        // Entity/Scene/Application/Saved will be routed through ScriptingSystem
-        m_instance.graphBlackboard().set(name, value);
-        break;
-    }
+    Blackboard& store = (scope == VariableScope::FLOW) ? m_flowBlackboard
+                                                       : m_instance.blackboard(scope);
+    store.set(name, value);
+}
+
+VariableScope ScriptContext::readVariableScope(const ScriptNodeInstance& node)
+{
+    static const PinId pinScope = internPin("Scope");
+    return variableScopeFromString(readInputAs<std::string>(node, pinScope));
 }
 
 // ---------------------------------------------------------------------------

@@ -95,6 +95,21 @@ const ScriptNodeInstance* ScriptInstance::getNodeInstance(uint32_t nodeId) const
     return it != m_nodeInstances.end() ? &it->second : nullptr;
 }
 
+Blackboard& ScriptInstance::blackboard(VariableScope scope)
+{
+    Blackboard* shared = nullptr;
+    switch (scope)
+    {
+    case VariableScope::ENTITY:      shared = m_shared.entity; break;
+    case VariableScope::SCENE:       shared = m_shared.scene; break;
+    case VariableScope::APPLICATION: shared = m_shared.application; break;
+    case VariableScope::FLOW:
+    case VariableScope::GRAPH:
+    case VariableScope::SAVED:       break;
+    }
+    return shared ? *shared : m_graphBlackboard;
+}
+
 void ScriptInstance::addLatentAction(PendingLatentAction action)
 {
     const auto isSameNode = [&action](const PendingLatentAction& waiting)

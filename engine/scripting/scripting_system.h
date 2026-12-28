@@ -83,7 +83,12 @@ public:
     ///
     /// Call this after the instance's graph has been assigned to make the
     /// script live. Call unregisterInstance() before destroying the instance.
-    void registerInstance(ScriptInstance& instance);
+    ///
+    /// @param entityBlackboard Where its Entity variables live: the owning
+    ///        ScriptComponent's entityBlackboard(), which must outlive the
+    ///        registration. Null, for a script on no entity, keeps them in
+    ///        the script's own store.
+    void registerInstance(ScriptInstance& instance, Blackboard* entityBlackboard = nullptr);
 
     /// @brief Unregister a script instance. Unsubscribes event nodes, cancels
     /// pending latent actions, and removes it from the active list.
@@ -106,6 +111,11 @@ public:
 private:
     /// @brief Register all built-in node types.
     void registerCoreNodes();
+
+    /// @brief Gives the instance the stores it shares with other scripts, and
+    ///        gives each variable it declares there its default, unless the
+    ///        variable has a value already.
+    void shareBlackboards(ScriptInstance& instance, Blackboard* entityBlackboard);
 
     /// @brief Subscribe all event nodes in the given instance's graph to the
     /// EventBus. Handled by eventTypeName string dispatch.

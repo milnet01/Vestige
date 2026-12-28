@@ -68,16 +68,18 @@ void registerLatentNodeTypes(NodeTypeRegistry& registry)
     });
 
     // -----------------------------------------------------------------------
-    // WaitForCondition — polls a graph-scope bool variable each frame.
+    // WaitForCondition — polls a bool variable each frame. Flow scope makes
+    // no sense here: its variables are gone when the chain stops to wait.
     // -----------------------------------------------------------------------
     registry.registerNode({
         "WaitForCondition",
         "Wait For Condition",
         "Flow Control",
-        "Suspends until the named boolean variable evaluates true",
+        "Suspends until the named boolean variable evaluates true. Scope is graph, entity, scene or application.",
         {
             {PinKind::EXECUTION, "Exec", ScriptDataType::BOOL, {}},
             {PinKind::DATA, "VarName", ScriptDataType::STRING, ScriptValue(std::string(""))},
+            {PinKind::DATA, "Scope", ScriptDataType::STRING, ScriptValue(std::string("graph"))},
         },
         {{PinKind::EXECUTION, "Done", ScriptDataType::BOOL, {}}},
         "",
@@ -85,12 +87,13 @@ void registerLatentNodeTypes(NodeTypeRegistry& registry)
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
             auto varName = ctx.readInputAs<std::string>(node, "VarName");
+            const VariableScope scope = ctx.readVariableScope(node);
             ScriptInstance* inst = &ctx.instance();
             ctx.scheduleWaitForCondition(
                 node, "Done",
-                [inst, varName]() -> bool
+                [inst, varName, scope]() -> bool
                 {
-                    return inst->graphBlackboard().get(varName).asBool();
+                    return inst->blackboard(scope).get(varName).asBool();
                 });
         }
     });

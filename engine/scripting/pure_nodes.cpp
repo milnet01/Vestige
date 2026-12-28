@@ -461,14 +461,17 @@ void registerPureNodeTypes(NodeTypeRegistry& registry)
     // -----------------------------------------------------------------------
     registry.registerNode({
         "HasVariable", "Has Variable", "Variables",
-        "Returns true if a graph-scope variable exists",
-        {{PinKind::DATA, "Name", ScriptDataType::STRING, ScriptValue(std::string(""))}},
+        "Returns true if the variable exists. Scope is graph, entity, scene, application or flow.",
+        {
+            {PinKind::DATA, "Name", ScriptDataType::STRING, ScriptValue(std::string(""))},
+            {PinKind::DATA, "Scope", ScriptDataType::STRING, ScriptValue(std::string("graph"))},
+        },
         {{PinKind::DATA, "Exists", ScriptDataType::BOOL, ScriptValue(false)}},
         "", true, false,
         [](ScriptContext& ctx, const ScriptNodeInstance& node)
         {
             auto name = ctx.readInputAs<std::string>(node, "Name");
-            bool exists = ctx.instance().graphBlackboard().has(name);
+            bool exists = ctx.hasVariable(name, ctx.readVariableScope(node));
             ctx.setOutput(node, "Exists", ScriptValue(exists));
         },
         false, // memoizable — NO: blackboard state can change mid-chain (AUDIT.md §H7)
