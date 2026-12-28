@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1810 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1813 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9238,6 +9238,33 @@ shipped that have no invocation path at all.
   Source: lane-hebrew-2026-12-28.
   Priority: 3.
   Lanes: ui, localization.
+
+- 📋 [3D_E-1811] **The key list and the first-start window say what the program does.**
+  editor.cpp: the Controls Reference lists Space as "Jump"; the key labels read "Move up / jump" and "Move down / crouch", while first_person_controller.cpp only flies up and down. first_run_wizard.cpp: "Show me the demo" is described as four textured blocks; it loads the meadow; ASSET_LICENSES.md says the same. engine.cpp: the comment "Play mode: match the full window size" contradicts the code below it.
+  Done when: each text matches the code, in every language it is translated into.
+  **Layman:** Vestige itself calls Space "Jump" though it flies up, and describes the first demo as "four textured blocks" though it opens the meadow.
+  Kind: fix.
+  Source: readme-review-2026-12-28.
+  Priority: 3.
+  Lanes: editor, ui.
+
+- 📋 [3D_E-1812] **The chosen play resolution is remembered.**
+  Render menu, Play Mode Resolution (editor.cpp, m_playModeWidth): offers up to 3840x2160, starts at 1920x1080 every time and is not in the settings file. A first step of 3D_E-1807, which will replace the menu.
+  Done when: the choice is in the settings file, survives a restart, and an old settings file still loads.
+  **Layman:** You can pick a sharper picture for play mode in the Render menu, but Vestige forgets it when you close it.
+  Kind: fix.
+  Source: readme-review-2026-12-28.
+  Priority: 3.
+  Lanes: editor, core.
+
+- 📋 [3D_E-1813] **Contributor and research documents match what is built.**
+  CONTRIBUTING.md: the quick build uses an unlimited -j, and it sends contributors to CLAUDE.md, which cites a file outside the repository. docs/research/gi_roadmap.md lists screen-space GI as planned; it has shipped. TESTING.md asks for NVIDIA reports without naming the GTX 1050 already tried. SECURITY.md: check the review date (2026-08-18). README: find out whether the AppImage needs FUSE on common Linux systems, and say so.
+  Done when: each is corrected or found true.
+  **Layman:** A few documents for helpers still describe the project as it was.
+  Kind: doc-fix.
+  Source: readme-review-2026-12-28.
+  Priority: 4.
+  Lanes: docs.
 
 ### Full-codebase review, 2026-12-03
 
