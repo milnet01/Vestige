@@ -417,7 +417,7 @@ Identical XPBD math, dispatched as a chain of compute shaders per substep:
 6. `cloth_lra.comp` — single dispatch (each LRA writes only its own particle).
 7. `cloth_velocity.comp` — the CPU's rest-pose blend, then `vel = (pos - prevPos) / dtSub * (1 - damping)`, zero for pins (the CPU's velocity update, adaptive damping included).
 
-Once per frame: before the substeps, the wind clock advances and a sleeping cloth either wakes (gust above 0.1) or skips every dispatch; with adaptive damping on, `cloth_velocity_stats.comp` sums the frame-start speeds for step 7. After the substeps: `cloth_normals.comp` (recompute per-vertex normals), then the sleep check — `cloth_velocity_stats.comp` sums the squared speeds on the GPU and the CPU reads back one `vec4` to decide, as in CPU step 4.
+Once per frame: before the substeps, the wind clock advances and a sleeping cloth either wakes (gust above 0.1) or skips every dispatch; with adaptive damping on, `cloth_velocity_stats.comp` sums the frame-start speeds for step 7. After the substeps: `cloth_normals.comp` (recompute per-vertex normals), then the sleep check — `cloth_velocity_stats.comp` sums the squared speeds on the GPU and the CPU reads back one `vec4` to decide, as in CPU step 4, always `SLEEP_STATS_SLOTS` frames later, so that equal cloths stop at the same frame however busy the GPU is.
 
 `getPositions()` / `getNormals()` lazily refresh CPU mirror via `glGetNamedBufferSubData` when called between simulate steps; the renderer reads the SSBOs directly once Phase 9B Step 8 lands.
 

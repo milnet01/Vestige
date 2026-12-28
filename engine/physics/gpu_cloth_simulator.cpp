@@ -1037,16 +1037,18 @@ void GpuClothSimulator::simulate(float deltaTime)
 
 void GpuClothSimulator::queueSleepStatistics()
 {
-    judgeFinishedSleepStatistics(/*waitForOldest=*/false);
-    if (!m_sleeping && m_sleepStatsQueue.writeSlot() < 0)
+    if (m_sleepStatsQueue.writeSlot() < 0)
     {
-        // The GPU is a whole ring behind: wait for the oldest copy only.
-        judgeFinishedSleepStatistics(/*waitForOldest=*/true);
+        judgeOldestSleepStatistics();
     }
-    if (m_sleeping) return;  // Asleep from this frame: its sums are moot.
+    if (m_sleeping)
+    {
+        discardQueuedSleepStatistics();  // Asleep from this frame: they are moot.
+        return;
+    }
 
     const int slot = m_sleepStatsQueue.writeSlot();
-    if (slot < 0) return;  // The wait failed to free a slot; skip this frame.
+    if (slot < 0) return;
     dispatchVelocityStats();
     glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);  // The copy reads the sums.
     glCopyNamedBufferSubData(m_velocityStatsSSBO, m_sleepStatsCopy[slot], 0, 0,
@@ -1059,42 +1061,30 @@ void GpuClothSimulator::queueSleepStatistics()
     glFlush();
 }
 
-void GpuClothSimulator::judgeFinishedSleepStatistics(bool waitForOldest)
+void GpuClothSimulator::judgeOldestSleepStatistics()
 {
-    // Oldest first, so the consecutive-frame count sees the frames in order.
-    m_sleepStatsQueue.takeFinished([this, &waitForOldest](int slot)
+    bool judged = false;
+    m_sleepStatsQueue.takeFinished([this, &judged](int slot)
     {
+        if (judged) return false;  // Only the oldest.
+        judged = true;
         GLsync& fence = m_sleepStatsFence[slot];
-        if (!m_sleeping)
-        {
-            const GLuint64 timeout = waitForOldest ? GL_TIMEOUT_IGNORED : 0;
-            waitForOldest = false;
-            const GLenum state = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, timeout);
-            if (state == GL_TIMEOUT_EXPIRED) return false;  // Still running: later.
-            if (state == GL_WAIT_FAILED)
-            {
-                m_sleepFrames = 0;  // A frame went unjudged: the run is broken.
-            }
-            else
-            {
-                const GLuint copy = m_sleepStatsCopy[slot];
-                const auto* stats = static_cast<const glm::vec4*>(
-                    glMapNamedBufferRange(copy, 0, sizeof(glm::vec4), GL_MAP_READ_BIT));
-                if (stats == nullptr)
-                {
-                    m_sleepFrames = 0;  // As for a failed wait.
-                }
-                else
-                {
-                    const glm::vec4 sums = *stats;
-                    glUnmapNamedBuffer(copy);
-                    judgeSleep(sums, m_sleepStatsGust[slot]);
-                }
-            }
-        }
-        // Once asleep, the copies still queued are dropped unread.
+        const GLenum state =
+            glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED);
         glDeleteSync(fence);
         fence = nullptr;
+
+        const GLuint copy = m_sleepStatsCopy[slot];
+        const auto* stats = state == GL_WAIT_FAILED ? nullptr : static_cast<const glm::vec4*>(
+            glMapNamedBufferRange(copy, 0, sizeof(glm::vec4), GL_MAP_READ_BIT));
+        if (stats == nullptr)
+        {
+            m_sleepFrames = 0;  // A frame went unjudged: the run is broken.
+            return true;
+        }
+        const glm::vec4 sums = *stats;
+        glUnmapNamedBuffer(copy);
+        judgeSleep(sums, m_sleepStatsGust[slot]);
         return true;
     });
 }
@@ -1109,7 +1099,7 @@ void GpuClothSimulator::judgeSleep(const glm::vec4& stats, float gust)
         m_sleepFrames = 0;
         return;
     }
-    // The sums are a frame or more old; like the CPU, sleep only while the
+    // The sums are SLEEP_STATS_SLOTS frames old; like the CPU, sleep only while the
     // wind is calm now, too.
     if (++m_sleepFrames >= CLOTH_SLEEP_FRAME_COUNT && m_windModel.gustCurrent() < 0.05f)
     {

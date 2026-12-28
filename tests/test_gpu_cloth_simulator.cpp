@@ -1351,6 +1351,68 @@ TEST_F(GpuClothSleepReadbackTest, SimulateDoesNotWaitForTheFrameBefore_1229)
     expectStillQueued(queuedBefore);
 }
 
+// 3D_E-1501: the sleep check judged the speed sums as soon as the GPU had them,
+// so equal cloths, still moving a little, stopped at different places.
+TEST_F(GpuClothSleepReadbackTest, ItFallsAsleepAtTheSameFrameHoweverFarBehindTheGpuIs_1501)
+{
+    struct Sleep
+    {
+        int frame = -1;
+        std::vector<glm::vec3> positions;
+    };
+    const auto settle = [](bool gpuKeepsUp)
+    {
+        Sleep sleep;
+        ClothConfig cfg;
+        cfg.width = 6;
+        cfg.height = 6;
+        cfg.spacing = 0.2f;
+        cfg.particleMass = 0.05f;
+        GpuClothSimulator sim;
+        sim.setShaderPath(VESTIGE_SHADER_DIR);
+        sim.initialize(cfg, /*seed=*/11);
+        if (!sim.isInitialized() || !sim.hasShaders())
+        {
+            return sleep;
+        }
+        for (uint32_t x = 0; x < cfg.width; ++x)
+        {
+            sim.pinParticle(x, sim.getPositions()[x]);
+        }
+        GlBuffer load;
+        load.create();
+        glNamedBufferStorage(load, GLsizeiptr(64) << 20, nullptr, 0);
+        for (int frame = 0; frame < 900 && !sim.isSleeping(); ++frame)
+        {
+            for (int i = 0; !gpuKeepsUp && i < 8; ++i)
+            {
+                glClearNamedBufferData(load, GL_R32F, GL_RED, GL_FLOAT, nullptr);
+            }
+            sim.simulate(1.0f / 60.0f);
+            if (gpuKeepsUp)
+            {
+                glFinish();
+            }
+            sleep.frame = frame;
+        }
+        EXPECT_TRUE(sim.isSleeping());
+        sleep.positions.assign(sim.getPositions(), sim.getPositions() + sim.getParticleCount());
+        return sleep;
+    };
+
+    const Sleep prompt = settle(true);
+    if (prompt.frame < 0)
+        GTEST_SKIP() << "GPU cloth compute pipeline not available in this environment";
+    const Sleep late = settle(false);
+    EXPECT_EQ(prompt.frame, late.frame);
+    float apart = 0.0f;
+    for (size_t i = 0; i < prompt.positions.size(); ++i)
+    {
+        apart = std::max(apart, glm::distance(prompt.positions[i], late.positions[i]));
+    }
+    EXPECT_LT(apart, 1e-5f);
+}
+
 // 3D_E-1229 — the FULL tier's per-triangle turbulence is computed on the GPU
 // (cloth_wind_turbulence.comp.glsl); ClothWindModel keeps the CPU twin. The
 // noise hashes the floats' bits, so the twins must round every step alike: both

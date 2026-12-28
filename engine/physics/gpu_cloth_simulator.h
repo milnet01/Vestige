@@ -88,9 +88,10 @@ public:
     void setAdaptiveDamping(float factor) override;
     float getAdaptiveDamping() const override { return m_adaptiveDampingFactor; }
     bool isSleeping() const override { return m_sleeping; }
-    /// The sleep check judges each frame's speed sums once the GPU
-    /// has finished them, so up to this many frames after the CPU backend would
-    /// (3D_E-1229); a GPU further behind makes `simulate()` wait.
+    /// The sleep check judges each frame's speed sums this many frames later,
+    /// when the GPU has mostly finished them (3D_E-1229); a GPU further behind
+    /// makes `simulate()` wait. Never sooner on a faster GPU: the cloth still
+    /// moves a little, so where it stops would depend on the timing.
     static constexpr int SLEEP_STATS_SLOTS = 4;
 
     // Wind (IClothSolverBackend). Gust state and the per-particle FBM live in
@@ -295,12 +296,12 @@ private:
     /// Phase 10.9 Cl10 — sum speed² and the free-particle count
     /// into `m_velocityStatsSSBO` (one workgroup, no readback).
     void dispatchVelocityStats();
-    /// Judges every earlier frame's sums the GPU has finished, then queues this
-    /// frame's, so `simulate()` waits for no GPU work (3D_E-1229).
+    /// Judges the sums of SLEEP_STATS_SLOTS frames ago, then queues this
+    /// frame's, so `simulate()` waits only for a GPU that far behind
+    /// (3D_E-1229).
     void queueSleepStatistics();
-    /// Judges finished copies oldest first. With @p waitForOldest it waits for
-    /// the oldest copy: only when the ring is full.
-    void judgeFinishedSleepStatistics(bool waitForOldest);
+    /// Judges the oldest queued copy, and waits for it if need be.
+    void judgeOldestSleepStatistics();
     /// The sleep state machine, given one frame's speed / count sums
     /// and that frame's gust strength.
     void judgeSleep(const glm::vec4& stats, float gust);
@@ -429,10 +430,10 @@ private:
     // read-back vec4 (docs/phases/phase_10_9_cloth_gpu_parity_design.md).
     GlBuffer m_restPositionsSSBO;
     GlBuffer m_velocityStatsSSBO;  ///< One vec4: x = sum speed², z = free count.
-    /// The sleep check reads each frame's sums once the GPU has finished them
-    /// (3D_E-1229): a frame copies them into a ring slot behind a fence, and
-    /// later frames judge the finished slots in order. Only a GPU a whole ring
-    /// behind makes a frame wait, for the oldest slot.
+    /// The sleep check reads each frame's sums a whole ring later (3D_E-1229):
+    /// a frame copies them into a ring slot behind a fence, and the frame that
+    /// needs the slot again judges it first. Only a GPU that far behind makes
+    /// a frame wait.
     GlBuffer      m_sleepStatsCopy[SLEEP_STATS_SLOTS];
     GLsync        m_sleepStatsFence[SLEEP_STATS_SLOTS] = {};
     float         m_sleepStatsGust[SLEEP_STATS_SLOTS]  = {};  ///< Gust when each copy was taken.

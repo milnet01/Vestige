@@ -168,6 +168,38 @@ TEST(ClothSimulator, EveryPresetHangsStillInCalmAir_1501)
     }
 }
 
+// Nor if one that lies on something never does. Tent fabric is among the slowest.
+TEST(ClothSimulator, AClothOnAColliderComesToRest_1501)
+{
+    for (const bool onBall : {true, false})
+    {
+        SCOPED_TRACE(onBall ? "ball" : "box");
+        ClothConfig cfg = ClothPresets::getPresetConfig(static_cast<ClothPresetType>(2)).solver;
+        cfg.width = 14;
+        cfg.height = 14;
+        cfg.spacing = 0.1f;
+        ClothSimulator sim;
+        sim.initialize(cfg);
+        const float top = sim.getPositions()[0].y;
+        sim.setGroundPlane(top - 3.0f);
+        if (onBall)
+        {
+            sim.addSphereCollider(glm::vec3(0.0f, top - 0.8f, 0.0f), 0.5f);
+        }
+        else
+        {
+            sim.addBoxCollider(glm::vec3(-0.6f, top - 1.0f, -0.4f), glm::vec3(0.6f, top - 0.3f, 0.4f));
+        }
+        for (int frame = 0; frame < 300 && !sim.isSleeping(); ++frame)
+        {
+            sim.simulate(1.0f / 60.0f);
+        }
+        EXPECT_TRUE(sim.isSleeping());
+        const uint32_t middle = 7 * 14 + 7;
+        EXPECT_GT(sim.getPositions()[middle].y, top - 0.5f) << "it slid off";
+    }
+}
+
 TEST(ClothSimulator, MultipleFramesFallFurther)
 {
     ClothSimulator sim;
