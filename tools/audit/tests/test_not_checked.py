@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -38,6 +39,8 @@ class TestCrashedTier:
     def _main(self, tmp_path: Path, monkeypatch, *flags: str) -> int:
         cfg = tmp_path / "audit_config.yaml"
         cfg.write_text(yaml.safe_dump({"tiers": [2, 6], "report": {"output_path": "out/R.md"}}))
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "a.cpp").write_text("int a;\n")
         monkeypatch.setattr(tier2_patterns, "run", _boom)
         monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
         monkeypatch.setenv("NO_COLOR", "1")
@@ -77,6 +80,7 @@ class TestCrashedTier:
 
     def test_runner_does_not_carry_gaps_between_runs(self, tmp_path: Path, monkeypatch):
         config = _config(tmp_path, tiers=[2])
+        (tmp_path / "a.cpp").write_text("int a;\n")
         monkeypatch.setattr(tier2_patterns, "run", _boom)
         assert AuditRunner(config).run().incomplete
         monkeypatch.setattr(tier2_patterns, "run", lambda c: [])
@@ -95,6 +99,33 @@ class TestCrashedTier:
         config = _config(tmp_path, tiers=[5])
         monkeypatch.setattr("lib.tier5_research.run", _boom)
         assert AuditRunner(config).run().incomplete
+
+
+class TestSourceFolders:
+    """3D_E-1683: a run with nothing to read looked clean."""
+
+    @pytest.mark.parametrize("project, check, named", [
+        ({"source_dirs": ["src/", "scr/"]}, "source folder", "scr/"),
+        ({"source_dirs": ["src/"], "shader_dirs": ["shadres/"]}, "source folder", "shadres/"),
+        ({"source_dirs": ["src/"], "source_extensions": [".cxx"]}, "source files", "no source"),
+    ])
+    @pytest.mark.parametrize("is_git", [True, False])
+    def test_nothing_to_read_exits_3(self, tmp_path: Path, monkeypatch, capsys,
+                                     project, check, named, is_git):
+        if is_git:
+            subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        cfg = tmp_path / "audit_config.yaml"
+        cfg.write_text(yaml.safe_dump({
+            "project": project, "tiers": [2], "report": {"output_path": "out/R.md"},
+            "patterns": {"x": [{"name": "x", "pattern": "never there"}]}}))
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "a.cpp").write_text("int a;\n")
+        monkeypatch.setenv("NO_COLOR", "1")
+        monkeypatch.setattr(sys, "argv", ["audit.py", "-c", str(cfg), "--json"])
+        assert audit.main() == 3
+        gaps = json.loads(capsys.readouterr().out)["not_checked"]
+        assert [g["check"] for g in gaps if g["failed"]] == [check]
+        assert named in gaps[0]["reason"]
 
 
 class TestTier1:

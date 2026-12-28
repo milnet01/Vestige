@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
 import re
 from pathlib import Path
 
@@ -922,9 +923,27 @@ def detect_project(root: Path) -> dict:
     return config
 
 
+def _root_setting(root: Path, config_dir: Path) -> str:
+    """``project.root`` for a config in ``config_dir``: ``load_config`` reads it
+    from there. An absolute path on Windows when the two are on other drives."""
+    root, config_dir = root.resolve(), config_dir.resolve()
+    try:
+        return Path(os.path.relpath(root, config_dir)).as_posix()
+    except ValueError:
+        return root.as_posix()
+
+
+def detected_config_text(root: Path, output_path: Path) -> str:
+    """The text of a generated config for the project at ``root``, to be saved
+    as ``output_path``."""
+    config = detect_project(root)
+    config["project"]["root"] = _root_setting(root, output_path.parent)
+    return config_text(config)
+
+
 def generate_config(root: Path, output_path: Path) -> None:
     """Auto-detect project and write audit_config.yaml."""
-    output_path.write_text(config_text(detect_project(root)), encoding="utf-8")
+    output_path.write_text(detected_config_text(root, output_path), encoding="utf-8")
     log.info("Config written to %s", output_path)
 
 

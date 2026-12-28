@@ -165,6 +165,21 @@ def test_a_new_config_holds_detection_and_the_edited_settings(client, root):
     assert saved["project"]["language"] == "python"
 
 
+def test_a_new_config_in_a_subfolder_points_at_the_project(client, root):
+    (root / "tools").mkdir()
+    config = root / "tools" / "audit_config.yaml"
+    assert client.put("/api/config/settings", json={
+        "path": str(config), "project_root": str(root), "settings": {}}).status_code == 200
+    assert yaml.safe_load(config.read_text(encoding="utf-8"))["project"]["root"] == ".."
+
+
+def test_a_mistyped_default_config_gives_the_page_a_message(client, root, monkeypatch):
+    (root / "audit_config.yaml").write_text("report: here\n")
+    monkeypatch.setattr("web.app.DEFAULT_CONFIG", str(root / "audit_config.yaml"))
+    response = client.get("/api/reports")
+    assert response.status_code == 400 and "report must be" in response.get_json()["error"]
+
+
 @pytest.mark.parametrize("path, status", [
     ("/etc/passwd", 403), ("/etc/x.yaml", 403), ("../../../x.yaml", 403), ("a.py", 400)])
 def test_settings_routes_check_the_path(client, root, path, status):

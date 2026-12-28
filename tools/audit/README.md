@@ -264,7 +264,8 @@ rules surface and get tuned without a human hand-triaging every report.
 
 A check that failed, crashed or could not run is listed under **NOT CHECKED** in
 the report, the HTML page, the SARIF notifications and the JSON
-(`complete`, `not_checked`). A deliberate limit, such as a file cap or a skipped
+(`complete`, `not_checked`). A configured source or shader folder that does not
+exist, or a project with no source files, counts as such a failure. A deliberate limit, such as a file cap or a skipped
 tier, is listed there too and does not change the exit code. `--init` refuses to
 overwrite an existing config unless `--force` is given.
 

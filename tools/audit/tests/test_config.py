@@ -84,6 +84,41 @@ class TestLoadConfigYAML:
         assert cfg.root == tmp_path.resolve()
 
 
+class TestEmptyAndMistypedSections:
+    """3D_E-1683: a section with every line commented out crashed the audit."""
+
+    def _load(self, tmp_path: Path, text: str) -> Config:
+        config = tmp_path / "audit.yaml"
+        config.write_text(text)
+        return load_config(config)
+
+    @pytest.mark.parametrize("section", sorted(DEFAULTS))
+    def test_an_empty_section_keeps_the_defaults(self, tmp_path: Path, section):
+        loaded = self._load(tmp_path, f"{section}:\n  # all commented out\n")
+        assert loaded.raw == load_config(None).raw
+
+    def test_an_empty_section_or_list_inside_another_does_too(self, tmp_path: Path):
+        loaded = self._load(
+            tmp_path, "static_analysis:\n  cppcheck:\nproject:\n  name: X\n  source_dirs:\n")
+        assert loaded.raw["static_analysis"] == load_config(None).raw["static_analysis"]
+        assert (loaded.project_name, loaded.source_dirs) == ("X", ["src/"])
+
+    @pytest.mark.parametrize("text, named", [
+        ("static_analysis: true\n", "static_analysis must be a set of keys and values, not bool"),
+        ("project:\n  source_dirs: src/\n", "project.source_dirs must be a list, not str"),
+        ("tiers: 2\n", "tiers must be a list, not int")])
+    def test_the_wrong_type_is_named(self, tmp_path: Path, text, named):
+        with pytest.raises(ConfigError, match=named):
+            self._load(tmp_path, text)
+
+    def test_what_older_files_may_hold_still_loads(self, tmp_path: Path):
+        loaded = self._load(tmp_path, "patterns: []\nbuild:\n  build_cmd: null\n"
+                            "static_analysis:\n  cppcheck:\n    targets: engine/ app/\n")
+        assert loaded.patterns == {}
+        assert loaded.get("build", "build_cmd", default="?") is None
+        assert loaded.get("static_analysis", "cppcheck", "targets") == "engine/ app/"
+
+
 # ---------------------------------------------------------------------------
 # Config.get() dot-path access
 # ---------------------------------------------------------------------------

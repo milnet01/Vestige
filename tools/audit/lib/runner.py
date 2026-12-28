@@ -15,6 +15,7 @@ from typing import Any, Callable
 from .config import Config
 from .findings import AuditData, ChangeSummary, Finding, Gap, ResearchResult
 from .report import ReportBuilder
+from .utils import enumerate_files
 
 log = logging.getLogger("audit")
 
@@ -80,6 +81,19 @@ class AuditRunner:
         if self._progress_cb:
             self._progress_cb(event, data)
 
+    def _check_source_folders(self) -> None:
+        """Record a gap for a configured folder that is not there, and for a
+        project with no source files: either reads as a clean result."""
+        config = self.config
+        folders = list(config.source_dirs) + list(config.shader_dirs)
+        for folder in folders:
+            if not (config.root / folder).is_dir():
+                log.warning("Source directory not found: %s", config.root / folder)
+                config.add_gap(0, "source folder", f"{folder} is not under {config.root}")
+        if not enumerate_files(config.root, folders, config.source_extensions + [".glsl"],
+                               config.exclude_dirs):
+            config.add_gap(0, "source files", f"no source files found in {config.root}")
+
     def run(self, cancel_event: threading.Event | None = None) -> AuditResults:
         """Run all enabled audit tiers."""
         results = AuditResults()
@@ -88,6 +102,8 @@ class AuditRunner:
         # Gaps found while loading the config (a missing tool) are recorded by
         # the tier that wanted it, so a re-used config starts empty.
         self.config.gaps.clear()
+        if {1, 2, 4} & set(tiers):  # the tiers that read the source folders
+            self._check_source_folders()
 
         def cancelled() -> bool:
             return bool(cancel_event and cancel_event.is_set())

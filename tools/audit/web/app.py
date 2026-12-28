@@ -37,6 +37,7 @@ _GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/~^-]{1,128}$")
 AUDIT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(AUDIT_ROOT))
 
+from lib.config import ConfigError
 from lib.utils import atomic_write_text, backup_once, backup_replaced
 from web.audit_bridge import AuditSession
 
@@ -100,7 +101,8 @@ class BadRequestBody(ValueError):
 
 
 @app.errorhandler(BadRequestBody)
-def bad_request_body(error: BadRequestBody):
+@app.errorhandler(ConfigError)
+def bad_request_body(error: Exception):
     return jsonify({"error": str(error)}), 400
 
 
@@ -498,7 +500,7 @@ def api_config_settings_save():
     A file that exists keeps everything the builder does not show. A new one
     starts from what detection finds in the project.
     """
-    from lib.auto_config import config_text, detect_project
+    from lib.auto_config import detected_config_text
     from lib.config_builder import ConfigEditError, apply_settings
 
     data = _json_body("path", "project_root")
@@ -510,7 +512,7 @@ def api_config_settings_save():
     if path.exists():
         text = _config_text(path)
     else:
-        text = config_text(detect_project(_project_dir(data.get("project_root"))))
+        text = detected_config_text(_project_dir(data.get("project_root")), path)
     try:
         changed = apply_settings(text, settings)
     except ConfigEditError as e:

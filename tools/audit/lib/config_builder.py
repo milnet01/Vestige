@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from .config import DEFAULTS, _deep_merge
+from .config import DEFAULTS, ConfigError, _deep_merge
 
 
 class ConfigEditError(ValueError):
@@ -73,7 +73,10 @@ def _shown_value(config: dict, setting: _Setting) -> Any:
 
 def builder_view(config: dict) -> dict:
     """What the builder shows for ``config``, with the tool's defaults under it."""
-    merged = _deep_merge(DEFAULTS, config)
+    try:
+        merged = _deep_merge(DEFAULTS, config)
+    except ConfigError as e:
+        raise ConfigEditError(f"{e}. Change it with Edit Raw YAML.") from e
 
     def listed(*path: str) -> list:
         value = _lookup(merged, path)

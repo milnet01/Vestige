@@ -19,8 +19,16 @@ from .findings import Gap
 log = logging.getLogger("audit")
 
 
-def _deep_merge(base: dict, overlay: dict) -> dict:
+# Lists that may also be written as one line of text (see tier1_cppcheck).
+_LIST_OR_TEXT = {"static_analysis.cppcheck.targets"}
+
+
+def _deep_merge(base: dict, overlay: dict, section: str = "") -> dict:
     """Recursively merge overlay into base, returning a new dict.
+
+    A section or list with nothing under it (every line commented out) reads
+    as None in YAML and keeps the default. One of the wrong type raises
+    ``ConfigError`` naming it; ``section`` is the dotted name of ``base``.
 
     ``base`` is deep-copied, not shallow-copied. ``dict(base)`` left every
     nested dict shared with the caller's ``base``, so a key the overlay did
@@ -31,10 +39,19 @@ def _deep_merge(base: dict, overlay: dict) -> dict:
     """
     result = copy.deepcopy(base)
     for key, val in overlay.items():
-        if key in result and isinstance(result[key], dict) and isinstance(val, dict):
-            result[key] = _deep_merge(result[key], val)
-        else:
+        default = result.get(key)
+        name = f"{section}.{key}" if section else str(key)
+        if not isinstance(default, (dict, list)):
             result[key] = val
+        elif val is None or (val == [] and isinstance(default, dict)):
+            continue
+        elif isinstance(val, dict) and isinstance(default, dict):
+            result[key] = _deep_merge(default, val, name)
+        elif isinstance(val, type(default)) or name in _LIST_OR_TEXT:
+            result[key] = val
+        else:
+            wanted = "a set of keys and values" if isinstance(default, dict) else "a list"
+            raise ConfigError(f"{name} must be {wanted}, not {type(val).__name__}")
     return result
 
 
@@ -397,7 +414,11 @@ def load_config(path: str | Path | None, project_root: str | Path | None = None)
                        f"not a {type(user_raw).__name__}")
             log.error(message)
             raise ConfigError(message)
-        raw = _deep_merge(raw, user_raw)
+        try:
+            raw = _deep_merge(raw, user_raw)
+        except ConfigError as e:
+            log.error("Config %s: %s", config_path, e)
+            raise ConfigError(f"Config {config_path}: {e}") from e
 
     # Resolve project root
     if project_root:

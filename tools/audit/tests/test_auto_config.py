@@ -546,3 +546,21 @@ class TestDetectCmakeDeps:
         deps = _detect_cmake_deps(tmp_path)
         names = {d["name"] for d in deps}
         assert names == {"real"}
+
+
+@pytest.mark.parametrize("saved_as", [
+    "project/audit_config.yaml", "project/tools/audit/audit_config.yaml", "configs/a.yaml"])
+def test_a_generated_config_finds_the_project_from_where_it_is_saved(
+        tmp_path: Path, saved_as, monkeypatch):
+    """3D_E-1683: root is read from the config's own folder."""
+    from lib.auto_config import generate_config
+    from lib.config import load_config
+
+    project = tmp_path / "project"
+    project.mkdir()
+    config = tmp_path / saved_as
+    config.parent.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(tmp_path)  # the paths a person types are relative
+    generate_config(Path("project"), Path(saved_as))
+    assert load_config(config).root == project.resolve()
+    assert str(tmp_path) not in config.read_text()  # works in another checkout
