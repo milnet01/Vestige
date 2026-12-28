@@ -20963,12 +20963,13 @@ until every batch is done.
   Priority: 2 — a health and safety setting that does not hold.
   Lanes: particles, accessibility.
 
-- 📋 [3D_E-1505] **Every GL read or write after compute writes has the buffer-update barrier.**
+- ✅ [3D_E-1505] **Every GL read or write after compute writes has the buffer-update barrier.**
   Where: engine/physics/gpu_cloth_simulator.cpp; engine/renderer/gpu_particle_system.cpp
   What: missing GL_BUFFER_UPDATE_BARRIER_BIT on non-default paths.
   Fix: add the bit as depth_reducer.cpp:76 does.
   Done when: each API access after a dispatch follows a barrier with the bit.
   Review ref: 08-3.
+  Fixed 2026-12-29: b2685047, cfb1d76b.
   **Layman:** On a strict graphics driver, cloth or particle data could be stale for a frame.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -20993,7 +20994,7 @@ until every batch is done.
   Priority: 4 — latent: path unused (3D_E-1213).
   Lanes: particles.
 
-- 📋 [3D_E-1507] **Particle draws bind a valid texture to every declared sampler. Alpha-blended CPU particles draw back to front.**
+- ✅ [3D_E-1507] **Particle draws bind a valid texture to every declared sampler. Alpha-blended CPU particles draw back to front.**
   Part 1. Particle draws bind a valid texture to every declared sampler.
   Where: engine/renderer/particle_renderer.cpp render, renderGPU
   What: samplers may be left without a valid texture.
@@ -21005,6 +21006,7 @@ until every batch is done.
   Fix: sort by view depth for ALPHA_BLEND emitters.
   Done when: a test sees far particles drawn first.
   Review ref: 08-6, 08-7.
+  Fixed 2026-12-29: ca36cedf, f1ed777b.
   **Layman:** On some AMD drivers untextured particles may raise graphics errors. Smoke and incense layers can visibly pop when a particle dies.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22561,12 +22563,13 @@ until every batch is done.
   Priority: 3 — narrow; out-of-range index half already filed (3D_E-1291 C-268).
   Lanes: resource, loaders.
 
-- 📋 [3D_E-1607] **SMAA targets are cleared to zero.**
+- ✅ [3D_E-1607] **SMAA targets are cleared to zero.**
   Where: engine/renderer/renderer.cpp endFrame SMAA passes
   What: edge and blend targets inherit the scene clear colour.
   Fix: clear both with glClearNamedFramebufferfv to zero.
   Done when: a test reads zero in a non-edge texel with a non-black clear colour.
   Review ref: 26-1.
+  Fixed 2026-12-29: 7e5d8980.
   **Layman:** With SMAA selected, long edges stay jagged.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22638,12 +22641,13 @@ until every batch is done.
   Priority: 3 — editor only, cloth scenes.
   Lanes: renderer, editor.
 
-- 📋 [3D_E-1612] **Two-sided meshes cast shadows from either side.**
+- ✅ [3D_E-1612] **Two-sided meshes cast shadows from either side.**
   Where: engine/renderer/renderer.cpp drawShadowBatch
   What: double-sided materials are back-face culled in shadow passes.
   Fix: disable culling for such batches.
   Done when: a two-sided plane facing away casts a shadow.
   Review ref: 26-9.
+  Fixed 2026-12-29: f4f8155f, a66ea691.
   **Layman:** Thin sheets facing away from the light cast no shadow.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22936,12 +22940,14 @@ until every batch is done.
   Priority: 3 — Needs more than two shadow-casting lamps.
   Lanes: renderer.
 
-- 📋 [3D_E-1632] **Tree shaders take texture samples and derivatives before any per-pixel discard.**
+- ✅ [3D_E-1632] **Tree shaders take texture samples and derivatives before any per-pixel discard.**
   Where: assets/shaders/tree_mesh.frag.glsl and tree_shadow.frag.glsl main.
   What: The crossfade discard comes before implicit-derivative operations.
   Fix: Sample and take derivatives first, then discard. See 3D_E-1167, which met the same trap in scene.frag.
   Done when: no discard precedes an implicit-derivative operation in either shader.
   Review ref: 27-5.
+  Fixed 2026-12-29: cc788906. Timed in the meadow the same night: no
+  slower.
   **Layman:** Possibly speckled leaf edges while a tree changes detail level; not seen.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22966,24 +22972,26 @@ until every batch is done.
   Priority: 3 — Visible while moving in grass scenes.
   Lanes: renderer, foliage.
 
-- 📋 [3D_E-1634] **All four terrain skirts face outward.**
+- ✅ [3D_E-1634] **All four terrain skirts face outward.**
   Where: engine/renderer/terrain_renderer.cpp grid mesh build.
   What: The two z-edge skirts are wound inward and are back-face culled from outside.
   Fix: Reverse the index order of the z=0 and z=1 skirts.
   Done when: a test finds every skirt triangle normal pointing out of the node.
   Review ref: 27-7.
+  Fixed 2026-12-29: 14118f74.
   **Layman:** Thin gaps can show between terrain detail levels along two of the four edges.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 3 — Shows only at detail-level joins.
   Lanes: terrain, renderer.
 
-- 📋 [3D_E-1635] **Tree draws use the tree instance buffers even after the same mesh was batch-drawn as ordinary objects.**
+- ✅ [3D_E-1635] **Tree draws use the tree instance buffers even after the same mesh was batch-drawn as ordinary objects.**
   Where: engine/renderer/tree_renderer.cpp bindInstanceBuffers and draws.
   What: Models are cached, so both paths share one mesh VAO. The scene path also re-points attribute 12, which trees use for fade.
   Fix: Rebind the instance streams and attribute 12 before each tree draw, or give trees their own VAO.
   Done when: a test batch-draws the shared mesh, then the tree draw still reads tree buffers.
   Review ref: 27-9.
+  Fixed 2026-12-29: 99c6b3b6.
   **Layman:** Placing several copies of a tree model as ordinary objects may scramble the planted trees of that species.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23070,19 +23078,20 @@ until every batch is done.
   Priority: 3 — Low/Medium presets or volumetric fog off; trails not observed.
   Lanes: renderer, shaders.
 
-- 📋 [3D_E-1642] **Depth blits use matching source and destination formats.**
+- ✅ [3D_E-1642] **Depth blits use matching source and destination formats.**
   Where: engine/renderer/framebuffer.cpp depth attachment.
   What: The resolve depth format differs from the scene depth format.
   Fix: Use one depth or depth-stencil format on both ends.
   Done when: glGetError is clean after the depth resolve and the two formats match.
   Review ref: 29-10.
+  Fixed 2026-12-29: 9ac9c072.
   **Layman:** Nothing on the development card; a stricter driver could break shadows and several effects.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 4 — Latent; strict drivers only, untested.
   Lanes: renderer.
 
-- 📋 [3D_E-1643] **Mirrored objects drawn in batches are lit the right way out. An object with a zero scale on one axis is shaded without black patches.**
+- ✅ [3D_E-1643] **Mirrored objects drawn in batches are lit the right way out. An object with a zero scale on one axis is shaded without black patches.**
   Part 1. Mirrored objects drawn in batches are lit the right way out.
   Where: assets/shaders/scene.vert.glsl cofactorMatrix; also model_preview.vert.glsl and material_preview.vert.glsl
   What: the determinant sign is kept in the cofactor matrix, so mirrored batched normals point inward.
@@ -23094,6 +23103,7 @@ until every batch is done.
   Fix: use a determinant-sign-corrected cofactor matrix for the non-uniform path.
   Done when: a unit test with Scale X = 0 returns finite normals along X.
   Review ref: 30-2, 30-7.
+  Fixed 2026-12-29: 652a8cff.
   **Layman:** Two copies of a mirrored object are lit inside out. Flattening an object to zero thickness turns it black.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -23138,7 +23148,7 @@ until every batch is done.
   Priority: 3 — flips and negative scale only.
   Lanes: renderer, 2d.
 
-- 📋 [3D_E-1646] **A model with zero-length normals renders without invalid pixels.**
+- ✅ [3D_E-1646] **A model with zero-length normals renders without invalid pixels.**
   Where: assets/shaders/scene.frag.glsl surface normal; engine/utils/gltf_loader.cpp NORMAL read
   What: a zero vertex normal is normalised.
   Fix: use safeNormalize at the fragment normal, or repair zero normals at load.
@@ -23146,6 +23156,7 @@ until every batch is done.
   Review ref: 30-8.
   2026-12-29: the loader replaces zero and invalid normals (75533e4a).
   The shader part is on the render lane, ready for the next upload.
+  Fixed 2026-12-29: 75533e4a, 3178a74d.
   **Layman:** A badly made model can show broken black or flickering pixels.
   Kind: fix.
   Source: review-code-2026-12-23.
