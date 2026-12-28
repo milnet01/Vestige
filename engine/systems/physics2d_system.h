@@ -55,7 +55,8 @@ public:
 
     /// @brief Ensures a body exists for the entity. Idempotent — safe to
     /// call if the entity already has a live body. Returns the body id
-    /// (invalid if creation failed).
+    /// (invalid if creation failed, or while the entity or one of its 2D
+    /// components is switched off).
     JPH::BodyID ensureBody(Entity& entity);
 
     /// @brief Removes the body associated with the entity. Idempotent.
@@ -81,7 +82,8 @@ public:
     };
 
     /// @brief Looks at where the entity's body is now for solid bodies that
-    /// touch it. Sensors count for nothing, and a body it is moving away from,
+    /// touch it. Sensors and bodies it does not collide with count for nothing,
+    /// and a body it is moving away from,
     /// as at the start of a jump, is no ground.
     SurfaceContacts findSurfaceContacts(const Entity& entity) const;
 
@@ -96,10 +98,11 @@ public:
     void syncTransforms(Scene& scene);
 
     /// @brief Brings the bodies in line with @a scene: destroys the body of an
-    /// entity that has left it or lost its 2D components, and makes one again
-    /// when that entity is back (the editor's undo), or when another entity
-    /// has taken its id. An edited surface goes to the body that exists; other
-    /// edited settings make a new body, which keeps a moving one's place and
+    /// entity that has left it, lost its 2D components or been switched off, and
+    /// makes one again when that entity is back (the editor's undo) or on
+    /// again, or when another entity has taken its id. An edited surface goes to
+    /// the body that exists; other edited settings, and a new scale of the
+    /// entity, make a new body, which keeps a moving one's place and
     /// speed. A static body is moved when its entity is. In the editor's Edit
     /// mode every body is held where its entity is, and an entity that has just
     /// got its 2D components gets a body. update() calls it for the active
@@ -125,14 +128,16 @@ public:
     std::size_t liveBodyCount() const;
 
 private:
-    /// @brief The settings a body was made from.
+    /// @brief The settings a body was made from, and its entity's scale.
     struct BodySource
     {
         BodySource() = default;
-        BodySource(const RigidBody2DComponent& rb, const Collider2DComponent& cc);
+        BodySource(const RigidBody2DComponent& rb, const Collider2DComponent& cc,
+                   const glm::vec2& entityScale);
 
         /// @brief False when a setting that only a new body can take on differs.
-        bool isStillFor(const RigidBody2DComponent& rb, const Collider2DComponent& cc) const;
+        bool isStillFor(const RigidBody2DComponent& rb, const Collider2DComponent& cc,
+                        const glm::vec2& entityScale) const;
 
         BodyType2D type = BodyType2D::Dynamic;
         float mass = 0.0f;
@@ -140,6 +145,8 @@ private:
         float angularDamping = 0.0f;
         float gravityScale = 0.0f;
         bool fixedRotation = false;
+        uint32_t categoryBits = 0;
+        uint32_t maskBits = 0;
         ColliderShape2D shape = ColliderShape2D::Box;
         glm::vec2 halfExtents = glm::vec2(0.0f);
         float radius = 0.0f;
@@ -148,6 +155,7 @@ private:
         bool isSensor = false;
         float zThickness = 0.0f;
         float zOffset = 0.0f;
+        glm::vec2 scale = glm::vec2(0.0f);  ///< In the scene; negative = mirrored.
     };
 
     /// @brief The body made for one entity.
@@ -175,8 +183,10 @@ private:
 
     /// @brief Gives a body whose settings are unchanged its entity's edited
     ///        surface, and its entity's place where the entity decides it.
+    /// @param world The entity's world matrix now.
     void followEntity(TrackedBody& tracked, const Entity& entity,
-                      const RigidBody2DComponent& rb, const Collider2DComponent& cc);
+                      const RigidBody2DComponent& rb, const Collider2DComponent& cc,
+                      const glm::mat4& world);
 
     /// @brief Makes bodies for the entities of @a scene that have none yet.
     void makeMissingBodies(Scene& scene);

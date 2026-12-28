@@ -21,8 +21,6 @@
 #include "systems/scene_2d_runtime.h"
 #include "systems/sprite_system.h"
 
-#include <Jolt/Physics/Collision/Shape/BoxShape.h>
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -400,8 +398,7 @@ TEST_F(ShmupTemplateTest, TheStarsMoveDownAndStillFillTheScreen)
     }
 }
 
-// 3D_E-1805: the engine's floor goes on past the level, so the player could walk
-// off its end and out of the picture.
+// 3D_E-1805: the player could walk off the end of the level.
 TEST(SideScrollerTemplateWalls, ThePlayerCannotLeaveTheLevelAtEitherEnd)
 {
     PhysicsWorld world;
@@ -411,9 +408,6 @@ TEST(SideScrollerTemplateWalls, ThePlayerCannotLeaveTheLevelAtEitherEnd)
     {
         Scene scene("SideScroller");
         createSideScrollerTemplate(scene);
-        // As Engine::createPhysicsStaticBodies lays it in every scene.
-        world.createStaticBody(new JPH::BoxShape(JPH::Vec3(500.0f, 0.5f, 500.0f)),
-                               glm::vec3(0.0f, -0.5f, 0.0f));
         system.onSceneLoad(scene);
         Entity* player = nullptr;
         float groundEnd = 0.0f;

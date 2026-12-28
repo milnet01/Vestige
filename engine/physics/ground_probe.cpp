@@ -5,6 +5,7 @@
 /// @brief findGround implementation.
 #include "physics/ground_probe.h"
 
+#include "physics/collision_groups.h"
 #include "physics/jolt_helpers.h"
 #include "scene/entity.h"
 
@@ -54,8 +55,11 @@ public:
         {
             return false;
         }
-        // Only the parts of a ragdoll have a group filter.
-        if (body.IsSensor() || body.GetCollisionGroup().GetGroupFilter() != nullptr)
+        // Only the parts of a ragdoll and 2D bodies have a group filter.
+        const JPH::CollisionGroup& group = body.GetCollisionGroup();
+        const bool isRagdollPart = group.GetGroupFilter() != nullptr
+                                   && group.GetGroupID() != CollisionGroups::BODY_2D;
+        if (body.IsSensor() || isRagdollPart)
         {
             return false;
         }

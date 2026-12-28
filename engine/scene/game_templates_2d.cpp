@@ -132,8 +132,6 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
     constexpr float GROUND_HALF_WIDTH = 20.0f;
     {
         auto ground = std::make_unique<Entity>("Ground");
-        // Its top is at height 0: the engine keeps a wide invisible floor there
-        // in every scene, and on a lower one the player would stand on air.
         ground->transform.position = glm::vec3(0.0f, -0.5f, 0.0f);
         auto* rb = ground->addComponent<RigidBody2DComponent>();
         rb->type = BodyType2D::Static;
@@ -148,8 +146,7 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
         root->addChild(std::move(ground));
     }
 
-    // --- End walls: the engine's floor goes on past the drawn ground, and the
-    // camera does not. Taller than a full jump from the highest platform.
+    // --- End walls: past them the player would fall for ever. Taller than a full jump from the highest platform.
     constexpr float WALL_HALF_WIDTH = 0.5f;
     constexpr float WALL_HALF_HEIGHT = 10.0f;
     constexpr float WALL_X = GROUND_HALF_WIDTH + WALL_HALF_WIDTH;

@@ -7,7 +7,9 @@
 /// The collider is a shape *description*; Physics2DSystem translates it
 /// into a `JPH::Shape` at body-creation time (box / circle / capsule /
 /// convex polygon / edge chain, all extruded to a thin Z-slab so the
-/// shared 3D Jolt world can collide against them).
+/// shared 3D Jolt world can collide against them). The entity's scale in the
+/// scene stretches the shape as it does the sprite; a circle keeps its form and
+/// takes the larger of the two.
 #pragma once
 
 #include "scene/component.h"

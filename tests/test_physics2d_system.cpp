@@ -14,6 +14,7 @@
 #include "core/system_events.h"
 #include "editor/commands/delete_entity_command.h"
 #include "physics/collision_event.h"
+#include "physics/ground_probe.h"
 #include "physics/physics_layers.h"
 #include "physics/physics_world.h"
 #include "scene/collider_2d_component.h"
@@ -32,8 +33,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace Vestige;
@@ -799,6 +802,255 @@ TEST(Physics2DEditing, AnObjectAddedInEditModeGetsABody)
     frames(rig, 2);
     EXPECT_EQ(rig.system.liveBodyCount(), 2u);
     EXPECT_TRUE(rig.exists(copy->getComponent<RigidBody2DComponent>()->bodyId));
+}
+
+// --- What a body touches (3D_E-1583, 3D_E-1782, 3D_E-1779) --------------------
+
+namespace
+{
+
+/// A floor whose top is at 0.5 and a box dropped on it, which then rests at 1.
+struct BoxOnFloor : EngineRig
+{
+    Entity* floor = addFloor(*this, {0.0f, 0.0f});
+    Entity* box = scene->createEntity("Box");
+    RigidBody2DComponent* boxBody = nullptr;
+    RigidBody2DComponent* floorBody = floor->getComponent<RigidBody2DComponent>();
+
+    BoxOnFloor()
+    {
+        box->transform.position = glm::vec3(0.0f, 1.2f, 0.0f);
+        addBox2D(*box);
+        boxBody = box->getComponent<RigidBody2DComponent>();
+        system.ensureBody(*box);
+    }
+
+    float restingHeight()
+    {
+        frames(*this, 180);
+        return box->transform.position.y;
+    }
+};
+
+/// Half the size of an entity's body in the world.
+glm::vec2 bodyHalfSize(EngineRig& rig, const Entity& entity)
+{
+    const JPH::Vec3 half = rig.engine.getPhysicsWorld().getBodyInterface()
+        .GetTransformedShape(entity.getComponent<RigidBody2DComponent>()->bodyId)
+        .GetWorldSpaceBounds().GetExtent();
+    return {half.GetX(), half.GetY()};
+}
+
+}  // namespace
+
+TEST(Physics2DContacts, TheMasksOfBothBodiesDecideWhetherTheyTouch)
+{
+    struct Case
+    {
+        const char* name;
+        uint32_t boxCategory, boxMask, floorCategory, floorMask;
+        bool touches;
+    };
+    for (const Case& c : {Case{"defaults", 1, 0xFFFFFFFFu, 1, 0xFFFFFFFFu, true},
+                          Case{"the box touches nothing", 1, 0, 1, 0xFFFFFFFFu, false},
+                          Case{"the floor touches nothing", 1, 0xFFFFFFFFu, 1, 0, false},
+                          Case{"the box's mask lacks the floor", 1, 1, 2, 0xFFFFFFFFu, false},
+                          Case{"they name each other", 4, 2, 2, 4, true}})
+    {
+        SCOPED_TRACE(c.name);
+        BoxOnFloor rig;
+        rig.boxBody->categoryBits = c.boxCategory;
+        rig.boxBody->maskBits = c.boxMask;
+        rig.floorBody->categoryBits = c.floorCategory;
+        rig.floorBody->maskBits = c.floorMask;
+        const float height = rig.restingHeight();
+        EXPECT_EQ(rig.system.findSurfaceContacts(*rig.box).ground, c.touches);
+        if (c.touches)
+        {
+            EXPECT_NEAR(height, 1.0f, 0.05f);
+        }
+        else
+        {
+            EXPECT_LT(height, -5.0f);
+        }
+    }
+}
+
+TEST(Physics2DContacts, ABodyThatTouchesNothingIsNoGroundWhileItIsThere)
+{
+    BoxOnFloor rig;
+    ASSERT_NEAR(rig.restingHeight(), 1.0f, 0.05f);
+    ASSERT_TRUE(rig.system.findSurfaceContacts(*rig.box).ground);
+    rig.boxBody->maskBits = 0;
+    rig.system.update(0.016f);  // it still stands in the floor's place
+    EXPECT_FALSE(rig.system.findSurfaceContacts(*rig.box).ground);
+}
+
+TEST(Physics2DContacts, AMaskOfNothingLetsA3DFloorThroughToo)
+{
+    for (const uint32_t mask : {0xFFFFFFFFu, 0u})
+    {
+        EngineRig rig;
+        rig.engine.getPhysicsWorld().createStaticBody(
+            new JPH::BoxShape(JPH::Vec3(5.0f, 0.5f, 5.0f)), glm::vec3(0.0f));
+        Entity* box = rig.scene->createEntity("Box");
+        box->transform.position = glm::vec3(0.0f, 1.2f, 0.0f);
+        addBox2D(*box);
+        box->getComponent<RigidBody2DComponent>()->maskBits = mask;
+        rig.system.ensureBody(*box);
+        frames(rig, 180);
+        EXPECT_EQ(box->transform.position.y > 0.9f, mask != 0) << box->transform.position.y;
+    }
+}
+
+TEST(Physics2DContacts, ASwitchedOffFloorHoldsNothingUntilItIsOnAgain)
+{
+    const std::vector<std::pair<std::string, std::function<void(Entity&, bool)>>> switches = {
+        {"object", [](Entity& e, bool on) { e.setActive(on); }},
+        {"parent", [](Entity& e, bool on) { e.getParent()->setActive(on); }},
+        {"body", [](Entity& e, bool on) { e.getComponent<RigidBody2DComponent>()->setEnabled(on); }},
+        {"collider", [](Entity& e, bool on) { e.getComponent<Collider2DComponent>()->setEnabled(on); }},
+    };
+    for (const auto& [name, setOn] : switches)
+    {
+        SCOPED_TRACE(name);
+        BoxOnFloor rig;
+        Entity* group = rig.scene->createEntity("Group");
+        ASSERT_TRUE(rig.scene->reparentEntity(rig.floor->getId(), group->getId()));
+        ASSERT_NEAR(rig.restingHeight(), 1.0f, 0.05f);
+
+        setOn(*rig.floor, false);
+        frames(rig, 30);
+        EXPECT_LT(rig.box->transform.position.y, 0.5f) << "an unseen floor holds it up";
+        EXPECT_TRUE(rig.floorBody->bodyId.IsInvalid());
+        EXPECT_EQ(rig.system.liveBodyCount(), 1u);
+
+        setOn(*rig.floor, true);
+        rig.system.setTransform(*rig.box, {0.0f, 1.2f}, 0.0f);
+        rig.system.setLinearVelocity(*rig.box, {0.0f, 0.0f});
+        EXPECT_NEAR(rig.restingHeight(), 1.0f, 0.05f) << "it did not come back";
+    }
+}
+
+TEST(Physics2DContacts, AnObjectThatStartsSwitchedOffGetsItsBodyInPlay)
+{
+    EngineRig rig;
+    Entity* door = rig.scene->createEntity("Door");
+    addBox2D(*door);
+    door->setActive(false);
+    rig.system.onSceneLoad(*rig.scene);
+    frames(rig, 2);
+    EXPECT_EQ(rig.system.liveBodyCount(), 0u);
+    door->setActive(true);
+    frames(rig, 1);
+    EXPECT_EQ(rig.system.liveBodyCount(), 1u);
+}
+
+TEST(Physics2DContacts, AStretchedFloorHoldsABoxWhereItIsDrawn)
+{
+    BoxOnFloor rig;
+    rig.box->transform.position.y = 3.0f;
+    rig.system.setTransform(*rig.box, {0.0f, 3.0f}, 0.0f);
+    rig.floor->transform.scale = glm::vec3(1.0f, 4.0f, 1.0f);
+    EXPECT_NEAR(rig.restingHeight(), 2.5f, 0.05f);  // the floor's half height is 0.5
+}
+
+TEST(Physics2DContacts, EveryShapeTakesTheScaleOfItsObjectAndItsParent)
+{
+    EngineRig rig;
+    Entity* parent = rig.scene->createEntity("Parent");
+    parent->transform.scale = glm::vec3(2.0f, 1.0f, 1.0f);
+    auto owned = std::make_unique<Entity>("Shape");
+    owned->transform.scale = glm::vec3(-1.0f, 3.0f, 1.0f);  // twice as wide, mirrored
+    addBox2D(*owned);
+    auto* cc = owned->getComponent<Collider2DComponent>();
+    cc->halfExtents = glm::vec2(0.5f, 0.25f);
+    cc->radius = 0.5f;
+    cc->height = 2.0f;
+    cc->vertices = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}};
+    Entity* entity = parent->addChild(std::move(owned));
+    entity->getComponent<RigidBody2DComponent>()->type = BodyType2D::Static;
+    rig.scene->rebuildEntityIndex();
+
+    const std::vector<std::pair<ColliderShape2D, glm::vec2>> halfSizes = {
+        {ColliderShape2D::Box, {1.0f, 0.75f}},
+        {ColliderShape2D::Circle, {1.5f, 1.5f}},
+        {ColliderShape2D::Capsule, {1.0f, 3.0f}},
+        {ColliderShape2D::Polygon, {1.0f, 1.5f}},
+        {ColliderShape2D::EdgeChain, {1.0f, 1.5f}},
+    };
+    rig.system.ensureBody(*entity);
+    for (const auto& [shape, half] : halfSizes)
+    {
+        SCOPED_TRACE(static_cast<int>(shape));
+        cc->shape = shape;
+        rig.system.update(0.016f);
+        EXPECT_NEAR(bodyHalfSize(rig, *entity).x, half.x, 0.06f);
+        EXPECT_NEAR(bodyHalfSize(rig, *entity).y, half.y, 0.06f);
+    }
+    // The chain runs from 0 to 1 along x, so mirrored it lies left of its object.
+    const JPH::Vec3 centre = rig.engine.getPhysicsWorld().getBodyInterface()
+        .GetTransformedShape(entity->getComponent<RigidBody2DComponent>()->bodyId)
+        .GetWorldSpaceBounds().GetCenter();
+    EXPECT_NEAR(centre.GetX(), -1.0f, 0.06f);
+}
+
+TEST(Physics2DContacts, ATurningStretchedBodyIsNotMadeAnew)
+{
+    EngineRig rig;
+    Entity* wheel = rig.scene->createEntity("Wheel");
+    wheel->transform.scale = glm::vec3(3.0f, 0.7f, 1.0f);
+    addBox2D(*wheel);
+    auto* rb = wheel->getComponent<RigidBody2DComponent>();
+    rb->gravityScale = 0.0f;
+    const JPH::BodyID id = rig.system.ensureBody(*wheel);
+    rig.engine.getPhysicsWorld().getBodyInterface().SetAngularVelocity(
+        id, JPH::Vec3(0.0f, 0.0f, 5.0f));
+    frames(rig, 120);
+    EXPECT_EQ(rb->bodyId, id);
+    EXPECT_GT(std::abs(rb->angularVelocity), 1.0f) << "it never turned";
+}
+
+// 3D_E-1779: the ground every scene is given held a 2D player up over a gap.
+TEST(Physics2DContacts, A2DBodyFallsIntoAPitAnd3DOnesKeepTheirGround)
+{
+    EngineRig rig;
+    PhysicsWorld& world = rig.engine.getPhysicsWorld();
+    // As Engine::createPhysicsStaticBodies lays it in every scene.
+    world.setStandInGround(world.createStaticBody(
+        new JPH::BoxShape(JPH::Vec3(500.0f, 0.5f, 500.0f)), glm::vec3(0.0f, -0.5f, 0.0f)));
+    addFloor(rig, {-6.0f, -0.5f});  // the gap goes from -1 to 1
+    addFloor(rig, {6.0f, -0.5f});
+    const auto drop = [&rig](float x)
+    {
+        Entity* box = rig.scene->createEntity("Box");
+        box->transform.position = glm::vec3(x, 1.0f, 0.0f);
+        addBox2D(*box);
+        rig.system.ensureBody(*box);
+        return box;
+    };
+    const Entity* overTheGap = drop(0.0f);
+    const Entity* onTheFloor = drop(4.0f);
+    const JPH::BodyID box3D = world.createBody(JPH::BodyCreationSettings(
+        new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f)), JPH::RVec3(0.0f, 1.0f, 20.0f),
+        JPH::Quat::sIdentity(), JPH::EMotionType::Dynamic, ObjectLayers::DYNAMIC));
+    frames(rig, 180);
+
+    EXPECT_LT(overTheGap->transform.position.y, -5.0f) << "it stands on nothing";
+    EXPECT_NEAR(onTheFloor->transform.position.y, 0.5f, 0.05f);
+    EXPECT_NEAR(world.getBodyPosition(box3D).y, 0.5f, 0.05f);
+}
+
+TEST(Physics2DContacts, AMoving2DPlatformIsGroundForA3DWalker)
+{
+    EngineRig rig;
+    Entity* lift = rig.scene->createEntity("Lift");
+    addBox2D(*lift);
+    lift->getComponent<RigidBody2DComponent>()->type = BodyType2D::Kinematic;
+    const JPH::BodyID id = rig.system.ensureBody(*lift);
+    const auto hit = findGround(rig.engine.getPhysicsWorld(), glm::vec3(0.0f, 1.5f, 0.0f), 3.0f, nullptr);
+    ASSERT_TRUE(hit.has_value());
+    EXPECT_EQ(hit->body, id);
 }
 
 // --- Collision events of 2D bodies (3D_E-1295) -------------------------------

@@ -4,6 +4,7 @@
 /// @file physics_world.cpp
 /// @brief Jolt PhysicsSystem wrapper implementation.
 #include "physics/physics_world.h"
+#include "physics/collision_groups.h"
 #include "physics/jolt_helpers.h"
 #include "physics/contact_event.h"
 #include "physics/ground_probe.h"
@@ -623,6 +624,12 @@ void PhysicsWorld::setStandInGround(JPH::BodyID bodyId)
     }
     m_standInGround = bodyId;
     m_contactListener->setStandInGround(bodyId);
+    if (!bodyId.IsInvalid())
+    {
+        m_physicsSystem->GetBodyInterface().SetCollisionGroup(
+            bodyId, JPH::CollisionGroup(nullptr, CollisionGroups::STAND_IN_GROUND,
+                                        JPH::CollisionGroup::cInvalidSubGroup));
+    }
 }
 
 EntityId PhysicsWorld::getBodyEntity(JPH::BodyID bodyId) const

@@ -6,6 +6,7 @@
 #include "systems/physics2d_system.h"
 #include "core/engine.h"
 #include "core/logger.h"
+#include "physics/collision_groups.h"
 #include "physics/jolt_helpers.h"
 #include "physics/physics_layers.h"
 #include "physics/physics_world.h"
@@ -21,6 +22,7 @@
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/GroupFilter.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -68,6 +70,64 @@ float zAngleOf(const glm::mat4& matrix, float scaleX)
     return std::atan2(matrix[0][1] * sign, matrix[0][0] * sign);
 }
 
+/// @brief How much a world matrix stretches along the axes of a body turned by
+/// zAngleOf(matrix, scaleX); negative where it mirrors.
+glm::vec2 scaleOf(const glm::mat4& matrix, float scaleX)
+{
+    const glm::vec2 x(matrix[0]);
+    const glm::vec2 y(matrix[1]);
+    const float signX = scaleX < 0.0f ? -1.0f : 1.0f;
+    const float signXY = x.x * y.y - x.y * y.x < 0.0f ? -1.0f : 1.0f;
+    return {signX * glm::length(x), signX * signXY * glm::length(y)};
+}
+
+/// @brief True when two scales differ by no more than the rounding of a turning
+/// body's matrix.
+bool isSameScale(const glm::vec2& a, const glm::vec2& b)
+{
+    constexpr float ROUNDING = 1e-3f;
+    return std::abs(a.x - b.x) <= ROUNDING * std::abs(a.x)
+        && std::abs(a.y - b.y) <= ROUNDING * std::abs(a.y);
+}
+
+/// @brief True when nothing switches the entity's body off.
+bool isSwitchedOn(const Entity& entity, const RigidBody2DComponent& rb,
+                  const Collider2DComponent& cc)
+{
+    return rb.isEnabled() && cc.isEnabled() && entity.isActiveInScene();
+}
+
+/// @brief Lets a 2D body touch what the masks of both allow, and never the
+/// stand-in ground: it would close every pit in a level.
+class Body2DFilter final : public JPH::GroupFilter
+{
+public:
+    Body2DFilter(uint32_t category, uint32_t mask) : m_category(category), m_mask(mask) {}
+
+    bool CanCollide(const JPH::CollisionGroup& a, const JPH::CollisionGroup& b) const override
+    {
+        if (a.GetGroupID() == CollisionGroups::STAND_IN_GROUND
+            || b.GetGroupID() == CollisionGroups::STAND_IN_GROUND)
+        {
+            return false;
+        }
+        const Body2DFilter& first = filterOf(a);
+        const Body2DFilter& second = filterOf(b);
+        return (first.m_category & second.m_mask) != 0 && (second.m_category & first.m_mask) != 0;
+    }
+
+private:
+    static const Body2DFilter& filterOf(const JPH::CollisionGroup& group)
+    {
+        static const Body2DFilter BODY_3D(0x0001u, 0xFFFFFFFFu);
+        return group.GetGroupID() == CollisionGroups::BODY_2D
+            ? static_cast<const Body2DFilter&>(*group.GetGroupFilter()) : BODY_3D;
+    }
+
+    uint32_t m_category;
+    uint32_t m_mask;
+};
+
 /// @brief Where an entity puts its body: its place, at the collider's zOffset,
 /// and its angle about Z.
 struct BodyPose
@@ -92,16 +152,21 @@ constexpr float FACING = 0.7f;
 /// It keeps the seams of a wall made of stacked boxes from being ground.
 constexpr float MAX_STANDING_SPEED = 0.5f;
 
-/// @brief Every body but one, and no sensor.
+/// @brief Every body but one that collides with that one, and no sensor.
 class OtherSolidBodies final : public JPH::BodyFilter
 {
 public:
-    explicit OtherSolidBodies(JPH::BodyID self) : m_self(self) {}
+    OtherSolidBodies(JPH::BodyID self, const JPH::CollisionGroup& group)
+        : m_self(self), m_group(group) {}
     bool ShouldCollide(const JPH::BodyID& id) const override { return id != m_self; }
-    bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
+    bool ShouldCollideLocked(const JPH::Body& body) const override
+    {
+        return !body.IsSensor() && m_group.CanCollide(body.GetCollisionGroup());
+    }
 
 private:
     JPH::BodyID m_self;
+    JPH::CollisionGroup m_group;  ///< Of that one body.
 };
 
 /// @brief Sorts what a body touches into ground and walls.
@@ -143,11 +208,13 @@ private:
     JPH::Vec3 m_otherSpin = JPH::Vec3::sZero();
 };
 
-/// @brief Builds a refcounted Jolt shape matching a 2D collider.
+/// @brief Builds a refcounted Jolt shape matching a 2D collider whose entity
+/// has @a scale in the scene. The Z slab is not scaled.
 /// Returns an empty Ref on malformed input. Z-extrusion makes the shape
 /// thin but finite so it interacts with the shared 3D broadphase.
-JPH::ShapeRefC makeShape(const Collider2DComponent& collider)
+JPH::ShapeRefC makeShape(const Collider2DComponent& collider, const glm::vec2& scale)
 {
+    const glm::vec2 size = glm::abs(scale);
     // Jolt's default convex radius is 0.05 m. Box / cylinder shapes
     // require every half-extent to be ≥ that radius or Create() rejects
     // the settings, so clamp the extruded Z slab thickness above it.
@@ -159,8 +226,8 @@ JPH::ShapeRefC makeShape(const Collider2DComponent& collider)
     {
         case ColliderShape2D::Box:
         {
-            JPH::Vec3 extents(std::max(0.01f, collider.halfExtents.x),
-                              std::max(0.01f, collider.halfExtents.y),
+            JPH::Vec3 extents(std::max(0.01f, collider.halfExtents.x * size.x),
+                              std::max(0.01f, collider.halfExtents.y * size.y),
                               halfZ);
             JPH::BoxShapeSettings settings(extents);
             auto result = settings.Create();
@@ -174,7 +241,8 @@ JPH::ShapeRefC makeShape(const Collider2DComponent& collider)
             // is closer to the actual 2D semantics (hard edges on the
             // Z faces instead of a rounded sphere surface).
             JPH::CylinderShapeSettings settings(halfZ,
-                                                std::max(0.01f, collider.radius));
+                                                std::max(0.01f, collider.radius
+                                                                    * std::max(size.x, size.y)));
             auto cylinder = settings.Create();
             if (cylinder.HasError()) { return {}; }
             // Rotate the cylinder so its axis lies along Z (default Jolt
@@ -189,11 +257,11 @@ JPH::ShapeRefC makeShape(const Collider2DComponent& collider)
         }
         case ColliderShape2D::Capsule:
         {
-            const float halfH = std::max(collider.radius,
-                                         collider.height * 0.5f);
+            const float radius = collider.radius * size.x;
+            const float halfH = std::max(radius, collider.height * size.y * 0.5f);
             JPH::CapsuleShapeSettings settings(
-                std::max(0.01f, halfH - collider.radius),
-                std::max(0.01f, collider.radius));
+                std::max(0.01f, halfH - radius),
+                std::max(0.01f, radius));
             auto result = settings.Create();
             if (result.HasError()) { return {}; }
             return result.Get();
@@ -206,8 +274,9 @@ JPH::ShapeRefC makeShape(const Collider2DComponent& collider)
             }
             JPH::Array<JPH::Vec3> points;
             points.reserve(collider.vertices.size() * 2);
-            for (const auto& v : collider.vertices)
+            for (const auto& vertex : collider.vertices)
             {
+                const glm::vec2 v = vertex * scale;
                 points.emplace_back(v.x, v.y, -halfZ);
                 points.emplace_back(v.x, v.y,  halfZ);
             }
@@ -229,8 +298,8 @@ JPH::ShapeRefC makeShape(const Collider2DComponent& collider)
             triangles.reserve((collider.vertices.size() - 1) * 2);
             for (std::size_t i = 0; i + 1 < collider.vertices.size(); ++i)
             {
-                const auto& a = collider.vertices[i];
-                const auto& b = collider.vertices[i + 1];
+                const glm::vec2 a = collider.vertices[i] * scale;
+                const glm::vec2 b = collider.vertices[i + 1] * scale;
                 JPH::Float3 fa(a.x, a.y, -halfZ);
                 JPH::Float3 fb(b.x, b.y, -halfZ);
                 JPH::Float3 fc(b.x, b.y,  halfZ);
@@ -262,13 +331,16 @@ JPH::EAllowedDOFs resolveDofs(const RigidBody2DComponent& rb)
 } // namespace
 
 Physics2DSystem::BodySource::BodySource(const RigidBody2DComponent& rb,
-                                        const Collider2DComponent& cc)
+                                        const Collider2DComponent& cc,
+                                        const glm::vec2& entityScale)
     : type(rb.type)
     , mass(rb.mass)
     , linearDamping(rb.linearDamping)
     , angularDamping(rb.angularDamping)
     , gravityScale(rb.gravityScale)
     , fixedRotation(rb.fixedRotation)
+    , categoryBits(rb.categoryBits)
+    , maskBits(rb.maskBits)
     , shape(cc.shape)
     , halfExtents(cc.halfExtents)
     , radius(cc.radius)
@@ -277,18 +349,22 @@ Physics2DSystem::BodySource::BodySource(const RigidBody2DComponent& rb,
     , isSensor(cc.isSensor)
     , zThickness(cc.zThickness)
     , zOffset(cc.zOffset)
+    , scale(entityScale)
 {
 }
 
 bool Physics2DSystem::BodySource::isStillFor(const RigidBody2DComponent& rb,
-                                             const Collider2DComponent& cc) const
+                                             const Collider2DComponent& cc,
+                                             const glm::vec2& entityScale) const
 {
     return type == rb.type && mass == rb.mass && linearDamping == rb.linearDamping
         && angularDamping == rb.angularDamping && gravityScale == rb.gravityScale
-        && fixedRotation == rb.fixedRotation && shape == cc.shape
+        && fixedRotation == rb.fixedRotation && categoryBits == rb.categoryBits
+        && maskBits == rb.maskBits && shape == cc.shape
         && halfExtents == cc.halfExtents && radius == cc.radius && height == cc.height
         && vertices == cc.vertices && isSensor == cc.isSensor
-        && zThickness == cc.zThickness && zOffset == cc.zOffset;
+        && zThickness == cc.zThickness && zOffset == cc.zOffset
+        && isSameScale(scale, entityScale);
 }
 
 bool Physics2DSystem::initialize(Engine& engine)
@@ -400,7 +476,7 @@ Physics2DSystem::Motion Physics2DSystem::motionOf(JPH::BodyID id) const
 
 void Physics2DSystem::followEntity(TrackedBody& tracked, const Entity& entity,
                                    const RigidBody2DComponent& rb,
-                                   const Collider2DComponent& cc)
+                                   const Collider2DComponent& cc, const glm::mat4& world)
 {
     if (rb.friction != tracked.friction || rb.restitution != tracked.restitution)
     {
@@ -415,7 +491,6 @@ void Physics2DSystem::followEntity(TrackedBody& tracked, const Entity& entity,
     {
         return;  // physics moves it
     }
-    const glm::mat4 world = currentWorldMatrix(entity);
     const BodyPose pose(world, entity.transform.scale.x, cc.zOffset);
     if (!isStatic)
     {
@@ -460,13 +535,15 @@ void Physics2DSystem::syncBodies(Scene& scene)
         Entity* entity = scene.findEntityById(it->first);
         auto* rb = entity ? entity->getComponent<RigidBody2DComponent>() : nullptr;
         const auto* cc = entity ? entity->getComponent<Collider2DComponent>() : nullptr;
-        const bool complete = rb && cc;
-        const bool hasOwnBody = complete && !tracked.id.IsInvalid() && rb->bodyId == tracked.id;
-        if (complete && (hasOwnBody || tracked.isRefused) && tracked.madeFrom.isStillFor(*rb, *cc))
+        const bool wantsBody = rb && cc && isSwitchedOn(*entity, *rb, *cc);
+        const bool hasOwnBody = wantsBody && !tracked.id.IsInvalid() && rb->bodyId == tracked.id;
+        const glm::mat4 world = wantsBody ? currentWorldMatrix(*entity) : glm::mat4(1.0f);
+        if (wantsBody && (hasOwnBody || tracked.isRefused)
+            && tracked.madeFrom.isStillFor(*rb, *cc, scaleOf(world, entity->transform.scale.x)))
         {
             if (hasOwnBody)
             {
-                followEntity(tracked, *entity, *rb, *cc);
+                followEntity(tracked, *entity, *rb, *cc, world);
             }
             ++it;
             continue;
@@ -483,7 +560,7 @@ void Physics2DSystem::syncBodies(Scene& scene)
         {
             rb->bodyId = JPH::BodyID();
         }
-        if (complete)
+        if (wantsBody)
         {
             toRemake.push_back({entity, motion});  // ensureBody tracks it again
             it = m_bodyByEntity.erase(it);
@@ -494,7 +571,7 @@ void Physics2DSystem::syncBodies(Scene& scene)
         }
         else
         {
-            ++it;  // undo can still bring the entity or its components back
+            ++it;  // it can be switched on, or undo bring it or its components back
         }
     }
     for (const Remake& remake : toRemake)
@@ -610,15 +687,21 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
         destroyTracked(existing->second);  // made for an earlier owner of this id
     }
 
-    // Until a body is made, the settings count as refused: syncBodies then
-    // tries again only when they change.
+    // Until a body is made, the settings of an entity that is switched on count
+    // as refused: syncBodies then tries again only when they change.
+    const glm::mat4 world = currentWorldMatrix(entity);
+    const glm::vec2 scale = scaleOf(world, entity.transform.scale.x);
     TrackedBody tracked;
-    tracked.madeFrom = BodySource(*rb, *cc);
-    tracked.isRefused = true;
+    tracked.madeFrom = BodySource(*rb, *cc, scale);
+    tracked.isRefused = isSwitchedOn(entity, *rb, *cc);
     rb->bodyId = {};
     rb->lifeToken = std::make_shared<char>();
     tracked.owner = rb->lifeToken;
     m_bodyByEntity[entity.getId()] = tracked;
+    if (!tracked.isRefused)
+    {
+        return {};  // syncBodies makes it when the entity is switched on
+    }
 
     if (cc->shape == ColliderShape2D::EdgeChain && rb->type == BodyType2D::Dynamic)
     {
@@ -628,7 +711,7 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
         return {};
     }
 
-    JPH::ShapeRefC shape = makeShape(*cc);
+    JPH::ShapeRefC shape = makeShape(*cc, scale);
     if (shape == nullptr)
     {
         Logger::warning("[Physics2DSystem] Collider on entity '" +
@@ -637,7 +720,6 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
         return {};
     }
 
-    const glm::mat4 world = currentWorldMatrix(entity);
     const BodyPose pose(world, entity.transform.scale.x, cc->zOffset);
 
     JPH::EMotionType motion = JPH::EMotionType::Dynamic;
@@ -664,6 +746,9 @@ JPH::BodyID Physics2DSystem::ensureBody(Entity& entity)
     settings.mAngularDamping = rb->angularDamping;
     settings.mGravityFactor = rb->gravityScale;
     settings.mIsSensor = cc->isSensor;
+    settings.mCollisionGroup = JPH::CollisionGroup(
+        new Body2DFilter(rb->categoryBits, rb->maskBits), CollisionGroups::BODY_2D,
+        JPH::CollisionGroup::cInvalidSubGroup);
     if (rb->type == BodyType2D::Dynamic)
     {
         settings.mOverrideMassProperties =
@@ -776,7 +861,8 @@ Physics2DSystem::SurfaceContacts Physics2DSystem::findSurfaceContacts(
     physics.GetNarrowPhaseQuery().CollideShape(
         shape, JPH::Vec3::sReplicate(1.0f), bodies.GetCenterOfMassTransform(rb->bodyId), settings,
         JPH::RVec3::sZero(), collector, physics.GetDefaultBroadPhaseLayerFilter(layer),
-        physics.GetDefaultLayerFilter(layer), OtherSolidBodies(rb->bodyId));
+        physics.GetDefaultLayerFilter(layer),
+        OtherSolidBodies(rb->bodyId, bodies.GetCollisionGroup(rb->bodyId)));
     return collector.contacts;
 }
 

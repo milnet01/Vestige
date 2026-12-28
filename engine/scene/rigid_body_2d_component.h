@@ -53,7 +53,9 @@ public:
     /// characters that should stay upright regardless of contacts.
     bool fixedRotation = false;
 
-    /// @brief Collision category bits (masked against other bodies' maskBits).
+    /// @brief What this body is, and what it collides with. Two bodies touch
+    /// only when each one's maskBits holds a bit of the other's categoryBits. A
+    /// 3D body counts as category 1 with every mask bit set.
     uint32_t categoryBits = 0x0001;
     uint32_t maskBits     = 0xFFFFFFFFu;
 

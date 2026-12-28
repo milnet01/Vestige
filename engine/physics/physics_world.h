@@ -178,7 +178,8 @@ public:
     ///        (invalid for none). Where the scene has ground of its own at the
     ///        same height, that is what a foot stands on and what a falling
     ///        object hits: findGround() finds it first, and no CollisionEvent
-    ///        reports the stand-in there. Call after initialize().
+    ///        reports the stand-in there. 2D bodies fall through it, so that a
+    ///        2D level can have pits. Call after initialize().
     void setStandInGround(JPH::BodyID bodyId);
     JPH::BodyID getStandInGround() const { return m_standInGround; }
 
