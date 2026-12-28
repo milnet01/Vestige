@@ -373,6 +373,33 @@ TEST(AudioEngineCaptionAnnouncer, UnmappedClipEnqueuesNothing_P4)
     EXPECT_EQ(queue.size(), 0u);
 }
 
+TEST(CaptionMap, AnOversizeCaptionIsCutBetweenLettersWithAWarning_1618)
+{
+    std::string huge;
+    for (std::size_t i = 0; i < MAX_CAPTION_LETTERS + 50; ++i)
+    {
+        huge += "ש";
+    }
+    CaptionMap map;
+    Logger::clearEntries();
+    ASSERT_TRUE(map.loadFromString(R"({"a.wav": {"text": ")" + huge + R"(", "speaker": ")" + huge
+                                   + R"("}, "b.wav": {"text": "short"}})"));
+    const Subtitle* cut = map.lookup("a.wav");
+    ASSERT_NE(cut, nullptr);
+    EXPECT_EQ(cut->text.size(), MAX_CAPTION_LETTERS * 2);  // two bytes a letter
+    EXPECT_TRUE(cut->text == huge.substr(0, cut->text.size()));
+    EXPECT_TRUE(cut->speaker == cut->text);
+    ASSERT_NE(map.lookup("b.wav"), nullptr);
+    EXPECT_EQ(map.lookup("b.wav")->text, "short");
+
+    const auto entries = Logger::getEntries();
+    EXPECT_EQ(std::count_if(entries.begin(), entries.end(), [](const LogEntry& entry)
+    {
+        return entry.level == LogLevel::Warning
+            && entry.message.find("[CaptionMap]") != std::string::npos;
+    }), 1);
+}
+
 // 3D_E-1535: a number no double can hold is refused, not thrown.
 TEST(CaptionMap, NumberTooLargeIsRefused_1535)
 {

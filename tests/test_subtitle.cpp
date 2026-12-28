@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "ui/subtitle.h"
+#include "ui/text_wrap.h"
 #include "subtitle_test_helpers.h"
 
 using namespace Vestige;
@@ -23,6 +24,31 @@ TEST(SubtitleSize, PresetFactorsMatchUiScaleLadder)
     EXPECT_FLOAT_EQ(subtitleScaleFactorOf(SubtitleSizePreset::Medium), 1.25f);
     EXPECT_FLOAT_EQ(subtitleScaleFactorOf(SubtitleSizePreset::Large),  1.50f);
     EXPECT_FLOAT_EQ(subtitleScaleFactorOf(SubtitleSizePreset::XL),     2.00f);
+}
+
+// The lines past the limit are not shown, so they must not be worked out: a
+// caption is wrapped every frame.
+TEST(TextWrap, StopsOnceThereAreMoreLinesThanAllowed_1618)
+{
+    int asked = 0;
+    const auto fits = [&asked](const std::string& line)
+    {
+        ++asked;
+        return line.size() <= 40;
+    };
+    const auto lines = wrapText(std::string(4000, 'x'), fits, 2);
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_EQ(lines[0], std::string(40, 'x'));
+    EXPECT_LT(asked, 200) << "it went on past the last line shown";
+
+    asked = 0;
+    std::string words;
+    for (int i = 0; i < 2000; ++i)
+    {
+        words += "word ";
+    }
+    EXPECT_EQ(wrapText(words, fits, 2).size(), 2u);
+    EXPECT_LT(asked, 200);
 }
 
 // -- Empty queue baseline --

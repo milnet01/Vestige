@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include "utils/json_size_cap.h"
+#include "utils/utf8.h"
 
 #include <filesystem>
 #include <nlohmann/json.hpp>
@@ -26,6 +27,23 @@ SubtitleCategory parseSubtitleCategory(const std::string& s)
 
 namespace
 {
+
+// Cuts @a text to MAX_CAPTION_LETTERS, between letters. Returns true if it was
+// longer.
+bool cutToCaptionLimit(std::string& text)
+{
+    std::size_t end = 0;
+    for (std::size_t letters = 0; end < text.size() && letters < MAX_CAPTION_LETTERS; ++letters)
+    {
+        end = utf8::letterEnd(text, end);
+    }
+    if (end == text.size())
+    {
+        return false;
+    }
+    text.resize(end);
+    return true;
+}
 
 bool populateFromJson(const nlohmann::json& j,
                       std::unordered_map<std::string, Subtitle>& entries)
@@ -81,6 +99,14 @@ bool populateFromJson(const nlohmann::json& j,
             Logger::warning("[CaptionMap] Entry for '" + clipPath +
                             "' has empty text; skipped.");
             continue;
+        }
+
+        const bool textCut    = cutToCaptionLimit(sub.text);
+        const bool speakerCut = cutToCaptionLimit(sub.speaker);
+        if (textCut || speakerCut)
+        {
+            Logger::warning("[CaptionMap] Entry for '" + clipPath + "' is longer than "
+                            + std::to_string(MAX_CAPTION_LETTERS) + " letters; cut.");
         }
 
         entries.emplace(clipPath, std::move(sub));

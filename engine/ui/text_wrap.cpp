@@ -106,6 +106,10 @@ std::vector<std::string> wrapText(const std::string& text,
     std::string current;
     for (std::string& word : splitWords(text))
     {
+        if (lines.size() > maxLines)
+        {
+            break;  // nothing after this is shown
+        }
         if (!current.empty())
         {
             const std::string joined = current + ' ' + word;
@@ -117,7 +121,7 @@ std::vector<std::string> wrapText(const std::string& text,
             lines.push_back(std::move(current));
             current.clear();
         }
-        while (!fits(word))
+        while (lines.size() <= maxLines && !fits(word))
         {
             const std::size_t cut = fittingPrefix(word, fits);
             if (cut >= word.size())

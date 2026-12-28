@@ -27,11 +27,13 @@
 /// `"Narrator"`, or `"SoundCue"`. `speaker` is optional (empty for
 /// non-dialogue). `duration` is in seconds; non-positive values fall
 /// back to a sensible default so authors do not need to think about
-/// timing when writing a placeholder caption.
+/// timing when writing a placeholder caption. `text` and `speaker` are each
+/// cut to `MAX_CAPTION_LETTERS`, with a warning.
 #pragma once
 
 #include "ui/subtitle.h"
 
+#include <cstddef>
 #include <string>
 #include <unordered_map>
 
@@ -41,6 +43,11 @@ namespace Vestige
 /// @brief Fallback duration used when the JSON entry omits `duration`
 ///        or specifies a non-positive value.
 constexpr float DEFAULT_CAPTION_DURATION_SECONDS = 3.0f;
+
+/// @brief The most letters kept of a caption's text or speaker. Far more than a
+///        caption shows, so only a broken file meets it; it bounds the
+///        per-frame work of laying the caption out.
+constexpr std::size_t MAX_CAPTION_LETTERS = 1000;
 
 /// @brief A lookup table from audio clip path to caption template.
 ///

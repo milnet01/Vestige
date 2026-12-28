@@ -105,7 +105,7 @@ std::vector<std::string> wrapCaption(const std::string& text,
         return utf8::letterCount(row) <= SUBTITLE_SOFT_WRAP_CHARS;
     };
     std::string kept = text;
-    if (wrapText(text, fitsLetters, kUnlimitedLines).size() > rows.size())
+    if (wrapText(text, fitsLetters, rows.size() + 1).size() > rows.size())
     {
         // Longer than the reading limit: only what that leaves is shown.
         kept.clear();
