@@ -54,7 +54,8 @@ public:
     /// reference language ("en") and finally to the key itself. The returned
     /// view aliases table storage on a hit (valid until the next setLanguage)
     /// or the caller's `key` on a miss — materialise to std::string at the
-    /// call site (design § 5.5 / § 5.6).
+    /// call site (design § 5.5 / § 5.6). A missing key is logged as
+    /// `StringTable::get` says; a word without a dot is not a key.
     std::string_view tr(std::string_view key) const;
 
     /// @brief Keys present in the reference language ("en") but absent from the

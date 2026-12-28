@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "core/engine.h"
+#include "core/logger.h"
 #include "core/settings.h"
 #include "core/settings_apply.h"
 #include "core/settings_editor.h"
@@ -16,6 +17,7 @@
 
 #include "test_helpers.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -98,6 +100,35 @@ TEST(LocalizationService, FallbackToEnglish)
     // Unknown key → last-resort passthrough (active → English → key).
     EXPECT_EQ(svc.tr("does.not.exist"), "does.not.exist");
 }
+
+#if defined(VESTIGE_LOCALIZATION_WARN_MISSING)
+TEST(LocalizationService, AMissingKeyIsLoggedOnce_1619)
+{
+    Engine engine;
+    const PartialTables tables;
+    LocalizationService svc = makePartialService(engine, tables);
+    ASSERT_TRUE(svc.setLanguage("he"));
+    const auto warningsAbout = [](const std::string& key)
+    {
+        const auto entries = Logger::getEntries();
+        return std::count_if(entries.begin(), entries.end(), [&key](const LogEntry& entry)
+        {
+            return entry.level == LogLevel::Warning
+                && entry.message.find(key) != std::string::npos;
+        });
+    };
+
+    Logger::clearEntries();
+    EXPECT_EQ(svc.tr("ui.menu.absent"), "ui.menu.absent");
+    EXPECT_EQ(svc.tr("ui.menu.absent"), "ui.menu.absent");
+    EXPECT_EQ(warningsAbout("ui.menu.absent"), 1);
+
+    svc.tr("ui.menu.quit");  // English has it
+    svc.tr("open");          // a plain word, shown as written
+    EXPECT_EQ(warningsAbout("ui.menu.quit"), 0);
+    EXPECT_EQ(warningsAbout("open"), 0);
+}
+#endif
 
 // Test 17 — setLanguage publishes a LanguageChangedEvent exactly once.
 TEST(LocalizationService, LanguageChangedEvent)

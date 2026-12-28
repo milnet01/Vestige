@@ -103,7 +103,13 @@ std::string_view LocalizationService::tr(std::string_view key) const
     {
         return *value;
     }
-    return key;
+    // Every key has a dot; a game's plain word (a prompt's "open") has none
+    // and is not a mistake.
+    if (key.find('.') == std::string_view::npos)
+    {
+        return key;
+    }
+    return m_reference.get(key);  // the key, with one warning in debug builds
 }
 
 std::vector<std::string> LocalizationService::missingKeys() const
