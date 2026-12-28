@@ -66,6 +66,12 @@ public:
         return readInputAs<T>(node, internPin(pinName));
     }
 
+    /// @brief Read an entity input pin. 0, the script's own entity, comes only
+    /// from a pin with nothing connected. A connected pin that brings 0 (a
+    /// search that found nothing, a hit on something that is no entity, a
+    /// variable never set) gives NO_ENTITY_ID.
+    uint32_t readEntityId(const ScriptNodeInstance& node, PinId pinId);
+
     // -- Output value setting --
 
     /// @brief Set a data output pin's value (called from node execute functions).
@@ -124,7 +130,8 @@ public:
 
     /// @brief Resolve an entity reference: value 0 means "owner entity"
     /// (the entity this script instance is attached to). Any other value is
-    /// treated as a raw entity ID looked up in the active scene.
+    /// treated as a raw entity ID looked up in the active scene, where
+    /// NO_ENTITY_ID is never found.
     class Entity* resolveEntity(uint32_t entityId);
 
     // -- Multi-input dispatch (audit L6) --
@@ -242,7 +249,7 @@ template <>
 inline uint32_t ScriptContext::readInputAs<uint32_t>(
     const ScriptNodeInstance& node, PinId pinId)
 {
-    return readInput(node, pinId).asEntityId();
+    return readEntityId(node, pinId);
 }
 
 } // namespace Vestige

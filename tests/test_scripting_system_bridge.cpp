@@ -17,8 +17,14 @@
 #include "core/engine.h"
 #include "core/event.h"
 #include "physics/collision_event.h"
+#include "scene/entity.h"
+#include "scene/scene.h"
+#include "scene/scene_manager.h"
 
 #include <gtest/gtest.h>
+
+#include <functional>
+#include <string>
 
 using namespace Vestige;
 
@@ -535,4 +541,97 @@ TEST(ScriptingSystemBridge, ShutdownRemovesEventBusHandlers_0874)
     }
     EXPECT_EQ(engine.getEventBus().getListenerCount(), before)
         << "a handler outlived the system it points at";
+}
+
+// --- An entity that is not there is no entity (3D_E-1540) -------------------
+
+namespace
+{
+
+/// Runs a graph on an entity called "Owner" and tells whether it is still in
+/// the scene afterwards. @a wire adds the nodes; @a run fires the graph.
+bool ownerSurvives(const std::function<void(ScriptGraph&)>& wire,
+                   const std::function<void(Engine&, uint32_t owner)>& run)
+{
+    Engine engine;
+    engine.getSceneManager().createScene("s");
+    engine.getSceneManager().setActiveScene("s");
+    Scene& scene = *engine.getSceneManager().getActiveScene();
+    const uint32_t owner = scene.createEntity("Owner")->getId();
+
+    ScriptingSystem sys;
+    EXPECT_TRUE(sys.initialize(engine));
+    ScriptGraph graph;
+    wire(graph);
+    ScriptInstance instance;
+    instance.initialize(graph, owner);
+    sys.registerInstance(instance);
+    run(engine, owner);
+    sys.unregisterInstance(instance);
+    sys.shutdown();
+    return scene.findEntityById(owner) != nullptr;
+}
+
+void pressKey(Engine& engine, uint32_t /*owner*/)
+{
+    engine.getEventBus().publish(KeyPressedEvent(42, false));
+}
+
+}  // namespace
+
+TEST(ScriptingSystemBridge, DestroyingAnEntityThatWasNotFoundLeavesTheOwner)
+{
+    EXPECT_TRUE(ownerSurvives(
+        [](ScriptGraph& graph)
+        {
+            const uint32_t key = graph.addNode("OnKeyPressed");
+            const uint32_t find = graph.addNode("FindEntityByName");
+            graph.findNode(find)->properties["name"] = ScriptValue(std::string("NoSuchEnemy"));
+            const uint32_t destroy = graph.addNode("DestroyEntity");
+            graph.addConnection(key, "Pressed", destroy, "Exec");
+            graph.addConnection(find, "entity", destroy, "entity");
+        },
+        pressKey));
+}
+
+TEST(ScriptingSystemBridge, DestroyingAnUnsetVariableLeavesTheOwner)
+{
+    EXPECT_TRUE(ownerSurvives(
+        [](ScriptGraph& graph)
+        {
+            const uint32_t key = graph.addNode("OnKeyPressed");
+            const uint32_t get = graph.addNode("GetVariable");
+            graph.findNode(get)->properties["Name"] = ScriptValue(std::string("target"));
+            const uint32_t destroy = graph.addNode("DestroyEntity");
+            graph.addConnection(key, "Pressed", destroy, "Exec");
+            graph.addConnection(get, "Value", destroy, "entity");
+        },
+        pressKey));
+}
+
+// Terrain and other bodies with no entity hit with id 0.
+TEST(ScriptingSystemBridge, DestroyingWhatIsNoEntityOnAHitLeavesTheOwner)
+{
+    EXPECT_TRUE(ownerSurvives(
+        [](ScriptGraph& graph)
+        {
+            const uint32_t hit = graph.addNode("OnCollisionEnter");
+            const uint32_t destroy = graph.addNode("DestroyEntity");
+            graph.addConnection(hit, "Hit", destroy, "Exec");
+            graph.addConnection(hit, "otherEntity", destroy, "entity");
+        },
+        [](Engine& engine, uint32_t owner)
+        { engine.getEventBus().publish(collisionEvent(owner, 0, /*isEnter*/ true)); }));
+}
+
+TEST(ScriptingSystemBridge, AnUnconnectedEntityPinStillMeansTheOwner)
+{
+    EXPECT_FALSE(ownerSurvives(
+        [](ScriptGraph& graph)
+        {
+            const uint32_t key = graph.addNode("OnKeyPressed");
+            const uint32_t destroy = graph.addNode("DestroyEntity");
+            graph.addConnection(key, "Pressed", destroy, "Exec");
+        },
+        pressKey));
 }

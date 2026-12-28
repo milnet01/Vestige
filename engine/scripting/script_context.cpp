@@ -100,6 +100,13 @@ ScriptValue ScriptContext::readInput(const ScriptNodeInstance& node,
     return readInput(node, internPin(pinNameStr));
 }
 
+uint32_t ScriptContext::readEntityId(const ScriptNodeInstance& node, PinId pinId)
+{
+    const uint32_t id = readInput(node, pinId).asEntityId();
+    const bool isConnected = findInputConnection(node.nodeId, pinId) != nullptr;
+    return id == 0 && isConnected ? NO_ENTITY_ID : id;
+}
+
 // ---------------------------------------------------------------------------
 // Output value setting
 // ---------------------------------------------------------------------------

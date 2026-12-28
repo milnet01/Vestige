@@ -16,6 +16,9 @@
 namespace Vestige
 {
 
+/// @brief An entity id that names no entity, not even the script's own.
+constexpr uint32_t NO_ENTITY_ID = 0xFFFFFFFFu;
+
 /// @brief Data types that can flow through script data pins.
 enum class ScriptDataType
 {
