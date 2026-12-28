@@ -25,6 +25,33 @@ namespace Vestige
 
 Window* Window::s_instance = nullptr;
 
+namespace
+{
+
+/// Writes each GLFW error to the log as it happens.
+void logGlfwError(int code, const char* description)
+{
+    const std::string text = std::string("GLFW: ") + (description ? description : "unknown error");
+    // Some displays lack a feature by design (Wayland tells no window its
+    // position), so asking for one there is no fault.
+    if (code == GLFW_FEATURE_UNAVAILABLE)
+    {
+        Logger::debug(text);
+        return;
+    }
+    Logger::warning(text);
+}
+
+/// @a what, followed by the reason GLFW gave for its last failure.
+std::runtime_error glfwFailure(const std::string& what)
+{
+    const char* description = nullptr;
+    glfwGetError(&description);
+    return std::runtime_error(description ? what + ": " + description : what);
+}
+
+} // namespace
+
 Window::Window(const WindowConfig& config, EventBus& eventBus)
     : m_handle(nullptr)
     , m_width(config.width)
@@ -32,9 +59,10 @@ Window::Window(const WindowConfig& config, EventBus& eventBus)
     , m_eventBus(eventBus)
 {
     Logger::info("Initializing GLFW...");
+    glfwSetErrorCallback(logGlfwError);
     if (!glfwInit())
     {
-        throw std::runtime_error("Failed to initialize GLFW");
+        throw glfwFailure("Failed to initialize GLFW");
     }
 
     // Request OpenGL 4.5 Core Profile
@@ -62,8 +90,9 @@ Window::Window(const WindowConfig& config, EventBus& eventBus)
     m_handle = glfwCreateWindow(m_width, m_height, config.title.c_str(), nullptr, nullptr);
     if (!m_handle)
     {
+        const std::runtime_error failure = glfwFailure("Failed to create GLFW window");
         glfwTerminate();
-        throw std::runtime_error("Failed to create GLFW window");
+        throw failure;
     }
 
     glfwMakeContextCurrent(m_handle);

@@ -3,15 +3,21 @@
 
 /// @file test_window_state.cpp
 /// @brief Saved window state: parsing never throws, negative positions
-///        restore (lane-02 leads window.cpp:258 and :274). No GLFW.
+///        restore (lane-02 leads window.cpp:258 and :274). A window that
+///        cannot open says why.
 
+#include "core/logger.h"
+#include "core/window.h"
 #include "core/window_state.h"
 
+#include "gl_test_fixture.h"
 #include "test_helpers.h"
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -27,6 +33,37 @@ TEST(WindowState, ReadsAWellFormedFile)
     EXPECT_TRUE(s->hasPosition);
     EXPECT_EQ(s->x, -1820);
     EXPECT_TRUE(s->maximized);
+}
+
+// The failed window shuts GLFW down, so it gets a process of its own.
+TEST(WindowFailure, SaysWhatGlfwSaid_1565)
+{
+    if (!Vestige::Test::GLTestEnvironment::wasInitialized())
+    {
+        GTEST_SKIP() << "no display";
+    }
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT(
+        {
+            EventBus bus;
+            WindowConfig config;
+            config.width = 0;
+            try
+            {
+                Window window(config, bus);
+            }
+            catch (const std::exception& e)
+            {
+                for (const LogEntry& entry : Logger::getEntries())
+                {
+                    std::fprintf(stderr, "log: %s\n", entry.message.c_str());
+                }
+                std::fprintf(stderr, "caught: %s\n", e.what());
+                std::_Exit(3);
+            }
+            std::_Exit(0);
+        },
+        ::testing::ExitedWithCode(3), "log: GLFW: Invalid window size.*\ncaught: .*Invalid window size");
 }
 
 TEST(WindowState, FileOverTheSizeCapIsIgnored)
