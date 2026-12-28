@@ -24,9 +24,13 @@
     "watch": "tsc -p ./ --watch",
     "test": "tsc -p ./ && node --test dist/*.test.js"
   },
+  "//": {
+    "@types/node": "Held at 18.19: VS Code 1.85, the oldest editor engines.vscode admits, runs the extension on Node 18, and newer types would let code call what it lacks. Row in DEPENDENCY_STANDARDS.md.",
+    "@types/vscode": "Held at engines.vscode: vsce refuses to package types newer than it. Raise both together."
+  },
   "devDependencies": {
-    "@types/node": "^20.0.0",
-    "@types/vscode": "^1.85.0",
-    "typescript": "^5.3.0"
+    "@types/node": "~18.19.130",
+    "@types/vscode": "~1.85.0",
+    "typescript": "^7.1.2"
   }
 }

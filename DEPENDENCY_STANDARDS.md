@@ -89,6 +89,8 @@ history + the CHANGELOG).
 | Dependency | Latest avail. | Pinned at | Breaking version | What breaks (evidence) | Re-test when | Last checked |
 |------------|---------------|-----------|------------------|------------------------|--------------|--------------|
 | GLFW | 3.5.1 | 3.4 | 3.5.1 | 3.5.1 now unloads libXext at glfwTerminate (its changelog: "The `libXext` library was not unloaded at termination"). Memory libXext still holds is then reported by LeakSanitizer as ~92 KB leaked from `<unknown module>`, so the Debug+ASan `vestige_tests` gate fails with all tests passing. Verified 2026-09-25: 3.4 exits clean; with dlclose stubbed out the report vanishes. A teardown false positive, not a runtime leak, but it fails the gate. | A GLFW release after 3.5.1 ships, or the gate gains a way to attribute leaks in unloaded modules | 2026-09-25 |
+| `@types/vscode` (cursor bridge) | 1.150.0 | ~1.85.0 | 1.86.0 | `vsce package` refuses: "@types/vscode ~1.86.0 greater than engines.vscode ^1.85.0". | `engines.vscode` in `tools/cursor_bridge/extension/package.json` is raised | 2026-12-28 |
+| `@types/node` (cursor bridge extension) | 26.6.12 | ~18.19 | 19 | VS Code 1.85, the oldest editor `engines.vscode` admits, runs the extension on Node 18; newer types compile calls that fail there. | `engines.vscode` is raised to an editor on a newer Node | 2026-12-28 |
 
 The first entry (`awalsh128/cache-apt-pkgs-action`, held at 1.6.1 while 1.6.2
 reddened CI via a new `empty_packages_behavior: error` default) was **lifted
