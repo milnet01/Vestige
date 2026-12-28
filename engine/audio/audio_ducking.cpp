@@ -71,8 +71,23 @@ std::vector<DuckingRoute> parseDuckingRoutes(const nlohmann::json& j)
             continue;
         }
 
-        const std::string sourceName = entry.value("source", std::string{});
-        const std::string targetName = entry.value("target", std::string{});
+        std::string sourceName;
+        std::string targetName;
+        DuckingParams params;
+        try
+        {
+            sourceName = entry.value("source", std::string{});
+            targetName = entry.value("target", std::string{});
+            params.attackSeconds = JsonNumber::valueOr(entry, "attack", params.attackSeconds);
+            params.releaseSeconds = JsonNumber::valueOr(entry, "release", params.releaseSeconds);
+            params.duckFactor = JsonNumber::valueOr(entry, "duckFactor", params.duckFactor);
+        }
+        catch (const nlohmann::json::exception& e)
+        {
+            Logger::warning(std::string("[Ducking] mix_graph.json: a value has the wrong type (")
+                            + e.what() + ") — route dropped");
+            continue;
+        }
 
         AudioBus source{};
         AudioBus target{};
@@ -100,12 +115,7 @@ std::vector<DuckingRoute> parseDuckingRoutes(const nlohmann::json& j)
         DuckingRoute route;
         route.source = source;
         route.target = target;
-        route.params.attackSeconds =
-            JsonNumber::valueOr(entry, "attack", route.params.attackSeconds);
-        route.params.releaseSeconds =
-            JsonNumber::valueOr(entry, "release", route.params.releaseSeconds);
-        route.params.duckFactor =
-            JsonNumber::valueOr(entry, "duckFactor", route.params.duckFactor);
+        route.params = params;
         routes.push_back(route);
     }
 

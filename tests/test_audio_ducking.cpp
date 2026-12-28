@@ -203,6 +203,21 @@ TEST(AudioDucking, ParseRejectsUnknownBus)
     EXPECT_TRUE(parseDuckingRoutes(j).empty());
 }
 
+TEST(AudioDucking, AWrongTypedValueDropsOnlyItsRoute)
+{
+    json j = {
+        {"routes", json::array({
+            {{"source", 3}, {"target", "music"}},
+            {{"source", "voice"}, {"target", "sfx"}, {"attack", "fast"}},
+            {{"source", "voice"}, {"target", "music"}},
+        })},
+    };
+    std::vector<DuckingRoute> routes;
+    ASSERT_NO_THROW(routes = parseDuckingRoutes(j));
+    ASSERT_EQ(routes.size(), 1u);
+    EXPECT_EQ(routes[0].target, AudioBus::Music);
+}
+
 TEST(AudioDucking, ParseMissingRoutesArrayIsEmpty)
 {
     EXPECT_TRUE(parseDuckingRoutes(json::object()).empty());
