@@ -579,6 +579,64 @@ TEST(ExportGlsl, WritesPerFormulaAndCombinedDeterministically)
     fs::remove_all(outDir);
 }
 
+TEST(ExportGlsl, AFormulaThatCannotBeGlslIsAnErrorAndWritesNothing_1280)
+{
+    const Testing::ScopedTempDir dir("export_refused");
+    const auto library = dir.path() / "library.json";
+    const auto out = dir.path() / "out";
+    const std::string good = R"({ "name": "foo_bar", "category": "color",
+        "inputs": [ { "name": "c", "type": "float" } ],
+        "output": { "type": "float" }, "expression": { "var": "c" } })";
+    // "fooBar" makes the same function name; "ghost" is neither input nor coefficient.
+    for (const char* bad : {
+             R"({ "name": "fooBar", "category": "color",
+                  "inputs": [ { "name": "c", "type": "float" } ],
+                  "output": { "type": "float" }, "expression": { "var": "c" } })",
+             R"({ "name": "undeclared", "category": "color",
+                  "inputs": [ { "name": "c", "type": "float" } ],
+                  "output": { "type": "float" }, "expression": { "var": "ghost" } })"})
+    {
+        std::ofstream(library) << "[" << good << "," << bad << "]";
+        std::optional<int> rc;
+        EXPECT_NO_THROW(rc = runExport({"formula_workbench", "--export-glsl", library.string(),
+                                        "--out", out.string()})) << bad;
+        EXPECT_EQ(rc, 1) << bad;
+        EXPECT_FALSE(std::filesystem::exists(out)) << bad;
+    }
+}
+
+TEST(ExportGlsl, SaysHowManyFormulasTheLibraryRefused_1280)
+{
+    const Testing::ScopedTempDir dir("export_skipped");
+    const auto library = dir.path() / "library.json";
+    const std::string good = R"({ "name": "good", "category": "color",
+        "inputs": [ { "name": "c", "type": "float" } ],
+        "output": { "type": "float" }, "expression": { "var": "c" } })";
+    // A coefficient named like an input is refused.
+    const std::string refused = R"({ "name": "refused", "category": "color",
+        "inputs": [ { "name": "c", "type": "float" } ], "coefficients": { "c": 1.0 },
+        "output": { "type": "float" }, "expression": { "var": "c" } })";
+    const auto exportOf = [&](const std::string& text)
+    {
+        std::ofstream(library) << text;
+        ::testing::internal::CaptureStderr();
+        const auto rc = runExport({"formula_workbench", "--export-glsl", library.string(),
+                                   "--out", (dir.path() / "out").string()});
+        return std::make_pair(rc, ::testing::internal::GetCapturedStderr());
+    };
+
+    const auto some = exportOf("[" + good + "," + refused + "]");
+    EXPECT_EQ(some.first, 0);
+    EXPECT_NE(some.second.find("warning: 1 of 2 formulas"), std::string::npos) << some.second;
+
+    const auto none = exportOf("[" + refused + "]");
+    EXPECT_EQ(none.first, 1);
+    EXPECT_NE(none.second.find("error: 1 of 1 formulas"), std::string::npos) << none.second;
+
+    const auto malformed = exportOf("[" + good);
+    EXPECT_EQ(malformed.first, 1);
+}
+
 TEST(ExportGlsl, RejectsHostileFormulaNameAndWritesNothingOutside)
 {
     namespace fs = std::filesystem;

@@ -9,6 +9,7 @@
 #include "workbench.h"
 #include "formula/codegen_glsl.h"
 #include "formula/formula.h"
+#include "utils/json_size_cap.h"
 
 #include <nlohmann/json.hpp>
 
@@ -870,6 +871,37 @@ nlohmann::json formulaDumpToJson(const FormulaDefinition& f)
     return j;
 }
 
+// Loads a library file named on the command line, strictly. Says on stderr how
+// many of its formulas were refused; the library logged the reason for each.
+// False when none was loaded.
+bool loadLibraryArgument(const std::string& path, FormulaLibrary& library)
+{
+    const auto json = JsonSizeCap::loadJsonWithSizeCap(
+        path, "FormulaLibrary", JsonSizeCap::DEFAULT_MAX_BYTES, /*strict=*/true);
+    if (!json)
+    {
+        std::fprintf(stderr, "error: cannot read a formula library from %s "
+                             "(missing, too large or malformed)\n", path.c_str());
+        return false;
+    }
+
+    const nlohmann::json& entries =
+        json->is_object() && json->contains("formulas") ? (*json)["formulas"] : *json;
+    const size_t total = entries.is_array() ? entries.size() : 1;
+    const size_t loaded = library.loadFromJson(*json);
+    if (loaded < total)
+    {
+        std::fprintf(stderr, "%s: %zu of %zu formulas in %s were skipped; "
+                             "the warnings above say why\n",
+                     loaded == 0 ? "error" : "warning", total - loaded, total, path.c_str());
+    }
+    else if (total == 0)
+    {
+        std::fprintf(stderr, "error: %s holds no formulas\n", path.c_str());
+    }
+    return loaded > 0;
+}
+
 // A GLSL name prefix: an identifier start, no reserved gl_ start and no '__'.
 bool isValidGlslPrefix(const std::string& prefix)
 {
@@ -1010,15 +1042,8 @@ std::optional<int> runExportGlslCli(int argc, char** argv)
         // errors) and inherit the JSON size cap. Hostile formula/input names
         // are rejected at load (FormulaDefinition::fromJson, AUDIT §H11), so a
         // name can never inject GLSL tokens or escape the --out directory.
-        const size_t n = library.loadFromFile(libraryPath, /*strict=*/true);
-        if (n == 0)
-        {
-            std::fprintf(stderr,
-                "error: no formulas loaded from %s (missing, too large, "
-                "malformed, or all rejected by name validation)\n",
-                libraryPath.c_str());
+        if (!loadLibraryArgument(libraryPath, library))
             return 1;
-        }
     }
 
     // Deterministic, name-sorted ordering so regenerated artifacts diff
@@ -1053,6 +1078,23 @@ std::optional<int> runExportGlslCli(int argc, char** argv)
         + WORKBENCH_VERSION + "\n"
         + "// library hash: " + toHex64(fnv1a64(libJson)) + "\n";
 
+    // One self-contained file per formula (banner + prelude + one function),
+    // plus a combined include (banner + one prelude + every function). All of
+    // them are made before the first is written, so a formula that cannot be
+    // written as GLSL leaves no half set behind.
+    std::vector<std::pair<std::string, std::string>> files;  // name, text
+    try
+    {
+        for (const auto* f : formulas)
+            files.emplace_back(f->name + ".glsl", CodegenGlsl::generateFile({f}, tier, banner, prefix));
+        files.emplace_back("formulas.glsl", CodegenGlsl::generateFile(formulas, tier, banner, prefix));
+    }
+    catch (const std::exception& e)
+    {
+        std::fprintf(stderr, "error: %s. No file was written.\n", e.what());
+        return 1;
+    }
+
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::create_directories(outDir, ec);
@@ -1082,19 +1124,11 @@ std::optional<int> runExportGlslCli(int argc, char** argv)
         return static_cast<bool>(f);
     };
 
-    // One self-contained file per formula (banner + prelude + one function),
-    // plus a combined include (banner + one prelude + every function). Both
-    // reuse CodegenGlsl::generateFile — no new codegen logic.
-    for (const auto* f : formulas)
+    for (const auto& [name, code] : files)
     {
-        if (!f) continue;
-        const std::string code = CodegenGlsl::generateFile({f}, tier, banner, prefix);
-        if (!writeFile(fs::path(outDir) / (f->name + ".glsl"), code))
+        if (!writeFile(fs::path(outDir) / name, code))
             return 1;
     }
-    const std::string combined = CodegenGlsl::generateFile(formulas, tier, banner, prefix);
-    if (!writeFile(fs::path(outDir) / "formulas.glsl", combined))
-        return 1;
 
     std::fprintf(stderr, "Exported %zu formula file(s) + formulas.glsl to %s\n",
                  formulas.size(), outDir.c_str());
@@ -1126,9 +1160,8 @@ std::optional<int> runReferenceCasesCli(int argc, char** argv)
     {
         library.registerBuiltinTemplates();
     }
-    else if (library.loadFromFile(libraryPath, /*strict=*/true) == 0)
+    else if (!loadLibraryArgument(libraryPath, library))
     {
-        std::fprintf(stderr, "error: no formulas loaded from %s\n", libraryPath.c_str());
         return 1;
     }
 

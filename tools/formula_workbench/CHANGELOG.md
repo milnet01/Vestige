@@ -38,6 +38,10 @@ All notable changes to the Formula Workbench are documented in this file.
   stopped before reading its input, for example with no API key set, could
   close the whole program. A suggestion holding a table of 512 or more columns
   could too.
+- **`--export-glsl` reports a formula it cannot write (3D_E-1280).** A name
+  that is neither input nor coefficient, or two formulas with one function
+  name, exits non-zero with the reason and writes no file. When the library
+  file holds formulas that were refused, it says how many.
 - **Smaller faults (3D_E-1300).** `--self-benchmark` exits non-zero when
   the report could not be written. An argument no command takes is refused; it
   used to open the window. `--help` lists every command. The PySR and
