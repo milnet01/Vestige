@@ -74,7 +74,7 @@ public:
     void setMotorStrength(float strength);       // 0=limp, 1=full tracking
     void setPartMotionType(int jointIndex, bool dynamic);  // Partial ragdoll
 
-    void syncToEntiy(Entity& entity);           // Update entity transform from ragdoll root
+    void syncToEntity(Entity& entity);          // Update entity transform from ragdoll root
     void getBoneMatrices(std::vector<glm::mat4>& outMatrices) const;  // For skinned rendering
 
     RagdollState getState() const;
