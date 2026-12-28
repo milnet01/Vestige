@@ -13290,7 +13290,7 @@ until every batch is done.
   Source: full-review-2026-12-03.
   Lanes: dependencies.
 
-- 📋 [3D_E-1245] **The softprops release action is updated to v3.0.5.**
+- ✅ [3D_E-1245] **The softprops release action is updated to v3.0.5.**
   Review type: Debt. Finding DEP-10 in
   docs/private/reviews/2026-12-03/00-check-dependencies.md.
   Where: .github/workflows/release.yml.
@@ -13298,6 +13298,8 @@ until every batch is done.
   Fix: Bump, rebuild, run the full suite; record any hold reason at the
   pin site.
   Done when: built and the full suite passes on the new version.
+  Done 2026-12-28 by update request #30 (711625c9):
+  softprops/action-gh-release 3.1.1, newer than the 3.0.5 named here.
   **Layman:** None; a build-tool update.
   Kind: chore.
   Source: full-review-2026-12-03.
