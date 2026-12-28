@@ -33,7 +33,7 @@ below.
 | tinygltf         | v3.0.0 (held; see DEPENDENCY_STANDARDS §4)      | MIT                                               | <https://github.com/syoyo/tinygltf> |
 | nlohmann/json    | v3.12.0 (URL tarball; see `external/CMakeLists.txt`)     | MIT                                      | <https://github.com/nlohmann/json> |
 | Jolt Physics     | v5.7.0                                          | MIT                                               | <https://github.com/jrouwe/JoltPhysics> |
-| OpenAL Soft      | 1.25.2                                          | LGPL v2.1 (dynamic linking)                       | <https://github.com/kcat/openal-soft> |
+| OpenAL Soft      | 1.25.2                                          | LGPL v2 or later (dynamic linking)                | <https://github.com/kcat/openal-soft> |
 | libebur128       | v1.2.6                                          | MIT (© Jan Kokemüller; static link)               | <https://github.com/jiixyj/libebur128> |
 | Recast Navigation| v1.6.0                                          | zlib                                              | <https://github.com/recastnavigation/recastnavigation> |
 | enkiTS           | v1.12                                           | zlib (© Doug Binks; static link)                  | <https://github.com/dougbinks/enkiTS> |
@@ -52,12 +52,15 @@ rule 8 (`CLAUDE.md`), each non-tag pin carries a written reason:
 
 ### Notes on the LGPL dependency
 
-OpenAL Soft is LGPL v2.1, which is **compatible with MIT distribution
+OpenAL Soft is LGPL v2 or later, which is **compatible with MIT distribution
 when linked dynamically**. The Vestige build links OpenAL dynamically
 (default CMake target) so the engine's MIT licensing is preserved.
 The build changes one of its files, `alc/effects/convolution.cpp`, to
-prepare impulse responses faster; `external/openal_fast_ir.cmake` holds
-the change and stays under OpenAL Soft's LGPL.
+prepare impulse responses faster. The change is in
+<https://github.com/milnet01/Vestige/blob/main/external/openal_fast_ir.cmake>
+and stays under OpenAL Soft's LGPL; the source of the rest is at the URL in the
+table above. Every release package holds the licence text, and those of the code
+OpenAL Soft is built from, in `licenses/openal-soft/`.
 Static linking would propagate LGPL constraints to consumers; do not
 change the link mode without a license review.
 

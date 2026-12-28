@@ -346,6 +346,7 @@ add_executable(vestige_tests
     test_audio_reverb.cpp
     test_reverb_ir_pool.cpp
     test_reverb_system.cpp
+    test_openal_convolution.cpp
     test_reverb_zone_select.cpp
     test_acoustic_bake.cpp
     test_acoustic_baker.cpp
@@ -717,6 +718,16 @@ if(Python3_FOUND)
         COMMAND Python3::Interpreter -I
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_release_latest.py
     )
+
+    # The release and secret-scan workflows, and the licences that each package
+    # must hold (3D_E-1263, 3D_E-1794). The release packs with bash.
+    if(NOT WIN32)
+        add_test(
+            NAME WorkflowHardening
+            COMMAND Python3::Interpreter -I
+                    ${CMAKE_SOURCE_DIR}/scripts/test_workflow_hardening.py
+        )
+    endif()
 
     # STRICT gate on the real tree — must pass (no hardcoded user-visible
     # strings, every literal tr() key present in en.json). Reviewer decision 4.

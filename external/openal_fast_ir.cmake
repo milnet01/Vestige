@@ -9,12 +9,15 @@
 # single-precision transform which OpenAL runs on the live sound anyway. The
 # output differs by 137 dB below the signal: rounding.
 #
-# This is a change to an LGPL library: THIRD_PARTY_NOTICES.md names it. On an
-# update of OpenAL that moves the code, configuring stops here. Measure then
-# whether upstream still needs it.
+# This is a change to an LGPL library: THIRD_PARTY_NOTICES.md names it, and the
+# file built says so at its top, with a date. Whoever changes _transform or what
+# it replaces also changes that date.
+# On an update of OpenAL that changes the code replaced, configuring stops here.
+# Measure then whether upstream still needs this, and carry over what changed.
 
 get_target_property(_openal_dir OpenAL SOURCE_DIR)
 file(READ "${_openal_dir}/alc/effects/convolution.cpp" _convolution)
+string(REPLACE "\r\n" "\n" _convolution "${_convolution}")  # git on Windows may add them
 
 set(_begin "            /* Apply a double-precision forward FFT")
 set(_end   "            std::advance(filteriter, ConvolveUpdateSize);")
@@ -24,6 +27,13 @@ set(_own_header "#include \"base.h\"")
 string(FIND "${_convolution}" "${_own_header}" _header_at)
 if(_begin_at LESS 0 OR _end_at LESS _begin_at OR _header_at LESS 0)
     message(FATAL_ERROR "external/openal_fast_ir.cmake does not fit this version of OpenAL Soft.")
+endif()
+
+math(EXPR _replaced_length "${_end_at} - ${_begin_at}")
+string(SUBSTRING "${_convolution}" ${_begin_at} ${_replaced_length} _replaced_code)
+string(SHA256 _replaced_hash "${_replaced_code}")
+if(NOT _replaced_hash STREQUAL "18ccc933a36f1f6465ab32b9879a3b77b9f8930b3b97781b48ef875a12371a3e")
+    message(FATAL_ERROR "OpenAL Soft changed the code that external/openal_fast_ir.cmake replaces (now ${_replaced_hash}). Read what it does now before replacing it.")
 endif()
 
 string(SUBSTRING "${_convolution}" 0 ${_begin_at} _before)
@@ -40,7 +50,15 @@ set(_transform [=[
             std::ranges::fill(iter, ffttmp.end(), 0.0f);
             mFft.transform(ffttmp.begin(), filteriter, mFftWorkBuffer.begin(), PFFFT_FORWARD);
 ]=])
-set(_convolution "${_before}${_transform}${_after}")
+# The LGPL, section 2(b): a changed file says who changed it, and when.
+set(_notice "/* This file is not the one OpenAL Soft publishes. Changed by the Vestige project,
+ * 2026-12-28: the impulse response goes through PFFFT's single-precision forward
+ * transform in place of a double-precision one.
+ * https://github.com/milnet01/Vestige/blob/main/external/openal_fast_ir.cmake
+ * makes the change; it is under the same licence as OpenAL Soft.
+ */
+")
+set(_convolution "${_notice}${_before}${_transform}${_after}")
 # The copy lies in another folder than the header beside the original.
 string(REPLACE "${_own_header}" "#include \"alc/effects/base.h\"" _convolution "${_convolution}")
 

@@ -162,6 +162,7 @@ jobs:
         #     lib/libopenal.so.1*, ...          (bundled shared libs)
         #     assets/                           (demo assets)
         #     LICENSE, README.md, TESTING.md, THIRD_PARTY_NOTICES.md, ASSET_LICENSES.md
+        #     licenses/openal-soft/             (its LGPL text, and its parts' licences)
         # rpath on vestige is set to $ORIGIN/lib so the bundled .so's
         # are found without the user touching LD_LIBRARY_PATH.
         env:
@@ -196,6 +197,7 @@ jobs:
           # Shipped demo assets + license/notice docs.
           cp -R assets/. "$STAGE/assets/"
           cp LICENSE README.md TESTING.md THIRD_PARTY_NOTICES.md ASSET_LICENSES.md "$STAGE/"
+          bash packaging/copy_openal_licences.sh build/_deps/openal-soft-src "$STAGE/licenses/openal-soft"
 
           # Tarball it. --sort=name + --mtime for reproducibility.
           tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
@@ -238,6 +240,7 @@ jobs:
           cp packaging/vestige.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/vestige.png"
           cp packaging/AppRun "$APPDIR/AppRun"; chmod +x "$APPDIR/AppRun"
           cp LICENSE README.md TESTING.md THIRD_PARTY_NOTICES.md ASSET_LICENSES.md "$APPDIR/usr/share/vestige/"
+          bash packaging/copy_openal_licences.sh build/_deps/openal-soft-src "$APPDIR/usr/share/vestige/licenses/openal-soft"
 
           # Bundle shared-lib deps (OpenAL Soft, etc.) + patch rpath. --custom-apprun
           # keeps our launcher (which passes --assets) instead of the default.
@@ -406,6 +409,7 @@ jobs:
           # Shipped assets + license docs.
           cp -R assets/. "$STAGE/assets/"
           cp LICENSE README.md TESTING.md THIRD_PARTY_NOTICES.md ASSET_LICENSES.md "$STAGE/"
+          bash packaging/copy_openal_licences.sh build/_deps/openal-soft-src "$STAGE/licenses/openal-soft"
 
           # Windows testers double-click the .exe, but a tiny .cmd
           # wrapper helps when they want an obvious "launch" entry.

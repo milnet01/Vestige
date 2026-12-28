@@ -6,11 +6,14 @@
 * Release builds do not compile the test suite or the test-only seam (C-324).
 * The step that holds the update signing key installs only hashed packages (C-672).
 * The gitleaks download is checked against a pinned sha256 before it is unpacked (C-673).
+* Every package that ships OpenAL Soft also ships its LGPL text (3D_E-1794).
 
 Run: python3 -I scripts/test_workflow_hardening.py
 """
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -51,6 +54,41 @@ class ReleaseWorkflow(unittest.TestCase):
         for chunk in re.split(r"\n\s*\n", text):
             if "==" in chunk:
                 self.assertRegex(chunk, r"--hash=sha256:[0-9a-f]{64}")
+
+
+class PackagedLicences(unittest.TestCase):
+    SCRIPT = ROOT / "packaging" / "copy_openal_licences.sh"
+    LICENCES = ["COPYING", "BSD-3Clause", "LICENSE-pffft", "fmt-1.0/LICENSE", "gsl/LICENSE"]
+
+    def test_every_package_gets_the_licences_before_it_is_packed(self):
+        packing = [("Stage release tree", 'tar --sort=name'), ("Build AppImage", '"$APPDIR" "$OUT"'),
+                   ("Stage release tree", "Compress-Archive -Path")]
+        for step, pack in packing:
+            with self.subTest(pack=pack):
+                blocks = [b for b in step_run_block(RELEASE, step) if pack in b]
+                self.assertEqual(len(blocks), 1)
+                copy = blocks[0].find("packaging/copy_openal_licences.sh build/_deps/openal-soft-src")
+                self.assertGreater(copy, -1, "ships OpenAL Soft without its licence")
+                self.assertLess(copy, blocks[0].find(pack))
+                self.assertIn("set -euo pipefail", blocks[0])
+
+    def test_the_copy_stops_when_a_licence_is_missing(self):
+        for missing in [None] + self.LICENCES:
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as tmp:
+                source, target = pathlib.Path(tmp, "openal"), pathlib.Path(tmp, "out")
+                for name in self.LICENCES:
+                    if name != missing:
+                        path = source / name
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text("licence " + name, encoding="utf-8")
+                run = subprocess.run(["bash", str(self.SCRIPT), str(source), str(target)],
+                                     capture_output=True, check=False)
+                if missing is None:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual((target / "LGPL.txt").read_text(encoding="utf-8"), "licence COPYING")
+                    self.assertEqual(len(list(target.iterdir())), len(self.LICENCES))
+                else:
+                    self.assertNotEqual(run.returncode, 0)
 
 
 class SecretScanWorkflow(unittest.TestCase):
