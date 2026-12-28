@@ -207,8 +207,7 @@ FormulaDefinition FormulaDefinition::fromJson(const nlohmann::json& j)
     def.category = j.value("category", "");
     def.description = j.value("description", "");
 
-    // AUDIT.md §H11 (codegen-injection hardening), extended to FormulaDefinition
-    // metadata: name and input names splice verbatim into generated GLSL
+    // The name and input names splice verbatim into generated GLSL
     // identifiers (toGlslFunctionName / parameter list) and the name also forms
     // the --export-glsl output filename. Validate them here — the same layer and
     // the same rule already applied to ExprNode — so every load path rejects a
@@ -218,7 +217,7 @@ FormulaDefinition FormulaDefinition::fromJson(const nlohmann::json& j)
     {
         throw std::runtime_error(
             "FormulaDefinition: invalid formula name '" + def.name +
-            "' — must match [A-Za-z_][A-Za-z0-9_]* (AUDIT.md §H11; prevents "
+            "' — must match [A-Za-z_][A-Za-z0-9_]* (prevents "
             "GLSL-identifier injection and export-path traversal)");
     }
 
@@ -234,7 +233,7 @@ FormulaDefinition FormulaDefinition::fromJson(const nlohmann::json& j)
                 throw std::runtime_error(
                     "FormulaDefinition: invalid input name '" + inp.name +
                     "' in formula '" + def.name + "' — must match "
-                    "[A-Za-z_][A-Za-z0-9_]* (AUDIT.md §H11)");
+                    "[A-Za-z_][A-Za-z0-9_]*");
             }
             inp.type = formulaValueTypeFromString(ij.value("type", "float"));
             inp.unit = ij.value("unit", "");

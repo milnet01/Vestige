@@ -74,10 +74,9 @@ std::string CodegenCpp::emitExpression(const ExprNode& node,
         {
             return "(" + l + " " + node.op + " " + r + ")";
         }
-        // AUDIT.md §H12 / FIXPLAN E4: emit safe division to match evaluator
-        // semantics (divide-by-zero → 0, not NaN/inf). Without this, the
-        // LM fitter validates coefficients under safe math, then the emitted
-        // header crashes on degenerate inputs with different semantics.
+        // Safe division, to match the evaluator (divide-by-zero → 0, not
+        // NaN/inf): the LM fitter validates coefficients under safe math, so
+        // the emitted header must give the same answers.
         if (node.op == "/")
         {
             return "Vestige::SafeMath::safeDiv(" + l + ", " + r + ")";
@@ -102,11 +101,11 @@ std::string CodegenCpp::emitExpression(const ExprNode& node,
         {
             return "glm::dot(" + l + ", " + r + ")";
         }
-        // Validated at ExprNode construction (AUDIT.md §H11); reaching here
+        // Validated at ExprNode construction; reaching here
         // means the tree was mutated post-construction with a disallowed op.
         throw std::runtime_error(
             "CodegenCpp: unknown binary op '" + node.op +
-            "' — not in allowlist (AUDIT.md §H11)");
+            "' — not in allowlist");
     }
 
     case ExprNodeType::UNARY_OP:
@@ -125,7 +124,7 @@ std::string CodegenCpp::emitExpression(const ExprNode& node,
             return "glm::sign(" + arg + ")";
 
         // Safe-math wrappers for ops that the evaluator guards against
-        // degenerate inputs (AUDIT.md §H12 / FIXPLAN E4).
+        // degenerate inputs.
         if (node.op == "sqrt")
             return "Vestige::SafeMath::safeSqrt(" + arg + ")";
         if (node.op == "log")
@@ -139,7 +138,7 @@ std::string CodegenCpp::emitExpression(const ExprNode& node,
         {
             throw std::runtime_error(
                 "CodegenCpp: unknown unary op '" + node.op +
-                "' — not in allowlist (AUDIT.md §H11)");
+                "' — not in allowlist");
         }
         return "std::" + node.op + "(" + arg + ")";
     }
@@ -219,7 +218,7 @@ std::string CodegenCpp::generateHeader(const std::vector<const FormulaDefinition
     // floatLiteral() writes an infinite or NaN value as std::numeric_limits.
     out << "#include <limits>\n";
     out << "#include <glm/glm.hpp>\n";
-    // AUDIT.md §H12 / FIXPLAN E4: safe-math helpers keep emitted functions
+    // The safe-math helpers keep emitted functions
     // behaviourally identical to the tree-walking evaluator the LM curve
     // fitter validates coefficients against.
     out << "#include \"formula/safe_math.h\"\n\n";
@@ -243,36 +242,7 @@ std::string CodegenCpp::generateHeader(const std::vector<const FormulaDefinition
 
 std::string CodegenCpp::toCppFunctionName(const std::string& formulaName)
 {
-    std::string result;
-    result.reserve(formulaName.size());
-
-    // One leading underscore stays, so "_1foo" and "_" remain identifiers.
-    const size_t start = (!formulaName.empty() && formulaName[0] == '_') ? 1 : 0;
-    if (start == 1)
-        result += '_';
-
-    bool capitalizeNext = false;
-    for (size_t i = start; i < formulaName.size(); ++i)
-    {
-        const char c = formulaName[i];
-        if (c == '_')
-        {
-            capitalizeNext = true;
-        }
-        else
-        {
-            if (capitalizeNext)
-            {
-                result += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                capitalizeNext = false;
-            }
-            else
-            {
-                result += c;
-            }
-        }
-    }
-    return result;
+    return CodegenGlsl::toGlslFunctionName(formulaName);
 }
 
 // ---------------------------------------------------------------------------

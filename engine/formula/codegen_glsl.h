@@ -67,6 +67,8 @@ public:
     /// @param tier Quality tier to generate.
     /// @return The snippet, or an empty string when the formula has no
     ///         expression for @a tier.
+    /// @throws std::runtime_error if the expression is malformed or uses a
+    ///         variable that is neither an input nor in @a coefficients.
     static std::string generateSnippet(const FormulaDefinition& formula,
                                        const std::map<std::string, float>& coefficients,
                                        QualityTier tier = QualityTier::FULL);
@@ -94,7 +96,7 @@ public:
     /// Prepended automatically by generateFile(). Exposed publicly so
     /// ad-hoc callers (tests, tools) that splice an individual emitted
     /// function into a larger shader can include the same prelude and
-    /// keep evaluator/GLSL semantics aligned (AUDIT.md §H12).
+    /// keep evaluator/GLSL semantics aligned.
     static std::string safeMathPrelude();
 
     /// @brief safeMathPrelude() with @a namePrefix before each function name.

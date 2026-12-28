@@ -603,7 +603,7 @@ std::unique_ptr<ExprNode> NodeGraph::nodeToExpr(NodeId nodeId,
     // Conditional (ternary) node: 3 inputs (Condition, Then, Else), 1 output.
     // Dispatched by operation name before the generic input-count branches
     // because 3-input nodes would otherwise fall through to the literal(0)
-    // fallback and silently drop logic on round-trip (former AUDIT §M10).
+    // fallback and silently drop logic on round-trip.
     if (node->operation == "conditional" && node->inputs.size() == 3)
     {
         auto cond = resolveInput(node->inputs[0]);
@@ -879,8 +879,7 @@ Node NodeGraph::createFunctionNode(const std::string& function)
     else
     {
         // Covers abs/sqrt/negate and any future unknown function — all
-        // classified as MATH_ADVANCED. (Previously had a redundant elif
-        // for abs/sqrt/negate that set the same category — AUDIT L29.)
+        // classified as MATH_ADVANCED.
         node.category = NodeCategory::MATH_ADVANCED;
     }
 
@@ -1103,12 +1102,9 @@ NodeGraph NodeGraph::fromJson(const nlohmann::json& j)
 
     // Deserialize nodes.
     //
-    // AUDIT.md §M9 / FIXPLAN: previously `m_nodes[node.id] = std::move(node)`
-    // silently overwrote duplicate IDs and any serialised m_nextNodeId
-    // smaller than a present id could cause future addNode() to collide
-    // with existing nodes. Now: duplicate IDs throw; m_nextNodeId is
-    // recomputed as max(id)+1 after the load to guarantee forward
-    // uniqueness regardless of the serialised counter value.
+    // Duplicate IDs throw, as one node would overwrite the other.
+    // m_nextNodeId is recomputed as max(id)+1 after the load, so a wrong
+    // serialised counter cannot make addNode() reuse the ID of a node.
     if (j.contains("nodes"))
     {
         NodeId maxId = 0;
@@ -1160,7 +1156,7 @@ NodeGraph NodeGraph::fromJson(const nlohmann::json& j)
             {
                 throw std::runtime_error(
                     "NodeGraph::fromJson: duplicate node id " +
-                    std::to_string(node.id) + " (AUDIT.md §M9)");
+                    std::to_string(node.id));
             }
             if (node.id > maxId) maxId = node.id;
             for (const auto& port : node.inputs)
@@ -1232,41 +1228,6 @@ void NodeGraph::clear()
     m_nextNodeId = 1;
     m_nextPortId = 1;
     m_nextConnectionId = 1;
-}
-
-// ---------------------------------------------------------------------------
-// NodeGraph — Internal helpers (unused DFS variant kept for reference)
-// ---------------------------------------------------------------------------
-
-bool NodeGraph::hasCycleDFS(NodeId current, NodeId target,
-                            std::vector<bool>& visited) const
-{
-    if (current == target)
-    {
-        return true;
-    }
-    if (current >= visited.size())
-    {
-        visited.resize(static_cast<size_t>(current) + 1, false);
-    }
-    if (visited[current])
-    {
-        return false;
-    }
-    visited[current] = true;
-
-    for (const auto& c : m_connections)
-    {
-        if (c.sourceNode == current)
-        {
-            if (hasCycleDFS(c.targetNode, target, visited))
-            {
-                return true;
-            }
-        }
-    }
-
-    return false;
 }
 
 } // namespace Vestige

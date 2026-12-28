@@ -1445,6 +1445,29 @@ TEST(PhysicsTemplates, PolynomialDistanceFalloffApproximate)
     EXPECT_NEAR(approx5, 1.0f / 1.8f, 1e-5f);
 }
 
+// 3D_E-1332: these tiers held a literal where FULL reads a coefficient, so a
+// preset that changed the coefficient had no effect on them.
+TEST(PhysicsTemplates, ApproximateTiersReadTheirCoefficients_1332)
+{
+    const auto approximate = [](const FormulaDefinition& def,
+                                const ExpressionEvaluator::VariableMap& inputs,
+                                const std::unordered_map<std::string, float>& coefficients)
+    {
+        return ExpressionEvaluator().evaluate(
+            *def.getExpression(QualityTier::APPROXIMATE), inputs, coefficients);
+    };
+    EXPECT_FLOAT_EQ(approximate(PhysicsTemplates::createWetDarkening(),
+                                {{"albedo", 0.8f}, {"wetness", 1.0f}}, {{"darkFactor", 0.0f}}),
+                    0.8f);
+    EXPECT_FLOAT_EQ(approximate(PhysicsTemplates::createPolynomialDistanceFalloff(),
+                                {{"distance", 0.0f}},
+                                {{"constant", 2.0f}, {"linear", 0.0f}, {"quadratic", 0.1f}}),
+                    0.5f);
+    EXPECT_FLOAT_EQ(approximate(PhysicsTemplates::createExposureEV(),
+                                {{"ev", 1.0f}}, {{"calibration", 2.0f}}),
+                    0.25f);
+}
+
 TEST(PhysicsTemplates, ExponentialFogApproximate)
 {
     auto def = PhysicsTemplates::createExponentialFog();
@@ -1811,17 +1834,17 @@ TEST(PhysicsTemplates, ExposureEVEvaluates)
     float ev1 = eval.evaluate(*def.getExpression(QualityTier::FULL), vars, coeffs);
     EXPECT_NEAR(ev1, 1.0f / 2.4f, 0.01f);
 
-    // APPROXIMATE at EV=0: pow(2, 0) * 0.833 = 0.833
+    // APPROXIMATE at EV=0: pow(2, 0) / 1.2
     vars["ev"] = 0.0f;
     float approx0 = eval.evaluate(
         *def.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
-    EXPECT_NEAR(approx0, 0.833f, 0.01f);
+    EXPECT_NEAR(approx0, 1.0f / 1.2f, 1e-5f);
 
-    // APPROXIMATE at EV=1: pow(2, -1) * 0.833 = 0.5 * 0.833 = 0.4165
+    // APPROXIMATE at EV=1: pow(2, -1) / 1.2
     vars["ev"] = 1.0f;
     float approx1 = eval.evaluate(
         *def.getExpression(QualityTier::APPROXIMATE), vars, coeffs);
-    EXPECT_NEAR(approx1, 0.5f * 0.833f, 0.01f);
+    EXPECT_NEAR(approx1, 0.5f / 1.2f, 1e-5f);
 }
 
 TEST(PhysicsTemplates, DofCoCExists)

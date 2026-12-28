@@ -94,12 +94,12 @@ struct ExprNode
     /// @brief Deserializes an expression tree from JSON.
     ///
     /// Validates variable names against [A-Za-z_][A-Za-z0-9_]* and operators
-    /// against an allowlist, per AUDIT.md §H11 / FIXPLAN E3 (codegen-injection
-    /// hardening). Throws std::runtime_error on unrecognised format,
+    /// against an allowlist, so hostile text cannot reach generated code.
+    /// Throws std::runtime_error on unrecognised format,
     /// disallowed operator, or invalid identifier.
     static std::unique_ptr<ExprNode> fromJson(const nlohmann::json& j);
 
-    // -- Validation helpers (AUDIT.md §H11, FIXPLAN E3) ---------------------
+    // -- Validation helpers -------------------------------------------------
     //
     // These are the single source of truth used by factory functions and
     // fromJson so that every path building an ExprNode rejects hostile

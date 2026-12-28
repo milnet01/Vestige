@@ -51,7 +51,7 @@ public:
     bool loadFromResult(const LutGenerateResult& result);
 
     /// @brief Sample a 1D LUT with linear interpolation.
-    /// @param x Normalized or world-space input (clamped to axis range).
+    /// @param x Input in the axis's own units (clamped to the axis range).
     /// @return Interpolated value.
     float sample1D(float x) const;
 

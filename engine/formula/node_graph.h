@@ -180,8 +180,6 @@ private:
 
     // -- Internal helpers --
     PortId assignPortIds(Node& node);
-    bool hasCycleDFS(NodeId current, NodeId target,
-                     std::vector<bool>& visited) const;
     std::unique_ptr<ExprNode> nodeToExpr(NodeId nodeId,
                                           std::vector<bool>& visited,
                                           size_t& visitsLeft,

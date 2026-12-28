@@ -46,7 +46,7 @@ struct FitResult
 {
     bool converged = false;                       ///< True if algorithm converged
     std::map<std::string, float> coefficients;    ///< Fitted coefficient values
-    float rSquared = 0.0f;                        ///< Coefficient of determination [0,1]
+    float rSquared = 0.0f;                        ///< Coefficient of determination: 1 is exact, negative is worse than the mean
     float rmse = 0.0f;                            ///< Root mean square error
     float maxError = 0.0f;                        ///< Maximum absolute error
     int iterations = 0;                           ///< Iterations performed

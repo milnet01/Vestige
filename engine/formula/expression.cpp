@@ -15,7 +15,7 @@ namespace Vestige
 {
 
 // ---------------------------------------------------------------------------
-// Identifier and operator allowlists (AUDIT.md §H11, FIXPLAN E3)
+// Identifier and operator allowlists
 // ---------------------------------------------------------------------------
 //
 // ExprNode.name (VARIABLE) and .op (BINARY_OP/UNARY_OP) flow through
@@ -99,8 +99,7 @@ std::unique_ptr<ExprNode> ExprNode::variable(const std::string& varName)
     {
         throw std::runtime_error(
             "ExprNode::variable: invalid identifier '" + varName +
-            "' (must match [A-Za-z_][A-Za-z0-9_]*, <=128 chars) "
-            "— see AUDIT.md §H11");
+            "' (must match [A-Za-z_][A-Za-z0-9_]*, <=128 chars)");
     }
     auto node = std::make_unique<ExprNode>();
     node->type = ExprNodeType::VARIABLE;
@@ -116,8 +115,7 @@ std::unique_ptr<ExprNode> ExprNode::binaryOp(const std::string& opName,
     {
         throw std::runtime_error(
             "ExprNode::binaryOp: operator '" + opName + "' is not in the "
-            "allowlist (+, -, *, /, pow, min, max, mod, dot) "
-            "— see AUDIT.md §H11");
+            "allowlist (+, -, *, /, pow, min, max, mod, dot)");
     }
     auto node = std::make_unique<ExprNode>();
     node->type = ExprNodeType::BINARY_OP;
@@ -135,7 +133,7 @@ std::unique_ptr<ExprNode> ExprNode::unaryOp(const std::string& fnName,
         throw std::runtime_error(
             "ExprNode::unaryOp: function '" + fnName + "' is not in the "
             "allowlist (sin, cos, sqrt, abs, exp, log, floor, ceil, "
-            "negate, saturate, sign) — see AUDIT.md §H11");
+            "negate, saturate, sign)");
     }
     auto node = std::make_unique<ExprNode>();
     node->type = ExprNodeType::UNARY_OP;
@@ -229,7 +227,7 @@ void ExprNode::collectVariables(std::vector<std::string>& out) const
 
 nlohmann::json ExprNode::toJson() const
 {
-    // Guard against malformed in-memory trees (AUDIT.md §M12). A crash on
+    // Guard against malformed in-memory trees. A crash on
     // save is a worse outcome than losing a bad sub-tree: emit a null
     // placeholder so the error surfaces via a round-trip rather than
     // dereferencing a null child.
@@ -278,7 +276,7 @@ namespace
 /// Phase 10.9 Sc2 — recursion-depth cap for JSON-to-tree builds. 256
 /// levels matches `expression_eval.cpp::kMaxFormulaDepth` and rejects
 /// hostile preset payloads (the file already validates op/identifier
-/// strings at this gate per AUDIT §H11).
+/// strings at this gate).
 constexpr int kMaxFromJsonDepth = 256;
 
 std::unique_ptr<ExprNode> fromJsonImpl(const nlohmann::json& j, int depth)

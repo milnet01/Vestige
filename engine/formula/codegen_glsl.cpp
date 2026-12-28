@@ -23,9 +23,8 @@ namespace
 // Collapse a free-text field to a single line for safe embedding in a GLSL
 // `//` comment. description/source/name come from the (possibly untrusted)
 // library JSON; a `\n`/`\r` would terminate the comment and turn the
-// remainder into emitted code. Replace CR/LF with a space (AUDIT.md §H11
-// comment-injection sibling to the identifier validation in
-// FormulaDefinition::fromJson).
+// remainder into emitted code. Replace CR/LF with a space, as
+// FormulaDefinition::fromJson validates the identifiers.
 std::string sanitizeComment(const std::string& text)
 {
     std::string out;
@@ -89,7 +88,7 @@ std::string CodegenGlsl::emitExpression(const ExprNode& node,
         {
             return "(" + l + " " + node.op + " " + r + ")";
         }
-        // AUDIT.md §H12 / FIXPLAN E4: safe division to match evaluator.
+        // Safe division to match the evaluator.
         if (node.op == "/")
         {
             return namePrefix + "safeDiv(" + l + ", " + r + ")";
@@ -114,11 +113,11 @@ std::string CodegenGlsl::emitExpression(const ExprNode& node,
         {
             return "dot(" + l + ", " + r + ")";
         }
-        // Validated at ExprNode construction (AUDIT.md §H11); reaching here
+        // Validated at ExprNode construction; reaching here
         // means the tree was mutated post-construction with a disallowed op.
         throw std::runtime_error(
             "CodegenGlsl: unknown binary op '" + node.op +
-            "' — not in allowlist (AUDIT.md §H11)");
+            "' — not in allowlist");
     }
 
     case ExprNodeType::UNARY_OP:
@@ -134,8 +133,8 @@ std::string CodegenGlsl::emitExpression(const ExprNode& node,
         if (node.op == "sign")
             return "sign(" + arg + ")";
 
-        // AUDIT.md §H12 / FIXPLAN E4: safe-math wrappers prefixed from the
-        // generated prelude (see CodegenGlsl::generateFile).
+        // Safe-math wrappers, defined by the generated prelude
+        // (see CodegenGlsl::generateFile).
         if (node.op == "sqrt")
             return namePrefix + "safeSqrt(" + arg + ")";
         if (node.op == "log")
@@ -149,7 +148,7 @@ std::string CodegenGlsl::emitExpression(const ExprNode& node,
         {
             throw std::runtime_error(
                 "CodegenGlsl: unknown unary op '" + node.op +
-                "' — not in allowlist (AUDIT.md §H11)");
+                "' — not in allowlist");
         }
         return node.op + "(" + arg + ")";
     }
@@ -171,6 +170,31 @@ std::string CodegenGlsl::emitExpression(const ExprNode& node,
 // Function generation
 // ---------------------------------------------------------------------------
 
+namespace
+{
+
+/// The function's signature and body, with these coefficient values inlined.
+std::string functionText(const FormulaDefinition& formula,
+                         const ExprNode& expr,
+                         const std::map<std::string, float>& coefficients,
+                         const std::string& namePrefix)
+{
+    formula.requireDeclaredVariables(expr, coefficients);
+
+    std::string parameters;
+    for (const auto& input : formula.inputs)
+    {
+        if (!parameters.empty())
+            parameters += ", ";
+        parameters += CodegenGlsl::toGlslType(input.type) + " " + input.name;
+    }
+    return CodegenGlsl::toGlslType(formula.output.type) + " " + namePrefix
+        + CodegenGlsl::toGlslFunctionName(formula.name) + "(" + parameters + ")\n{\n"
+        + "    return " + CodegenGlsl::emitExpression(expr, coefficients, namePrefix) + ";\n}\n";
+}
+
+} // namespace
+
 std::string CodegenGlsl::generateFunction(const FormulaDefinition& formula,
                                             QualityTier tier,
                                             const std::string& namePrefix)
@@ -178,8 +202,6 @@ std::string CodegenGlsl::generateFunction(const FormulaDefinition& formula,
     const ExprNode* expr = formula.getExpression(tier);
     if (!expr)
         return "// No expression for formula: " + formula.name + "\n";
-
-    formula.requireDeclaredVariables(*expr, formula.coefficients);
 
     std::ostringstream out;
 
@@ -195,26 +217,7 @@ std::string CodegenGlsl::generateFunction(const FormulaDefinition& formula,
             << "   R²: " << formatAccuracy(formula.accuracy) << "\n";
     }
 
-    // Function signature
-    std::string funcName = namePrefix + toGlslFunctionName(formula.name);
-    std::string retType = toGlslType(formula.output.type);
-    out << retType << " " << funcName << "(";
-
-    bool first = true;
-    for (const auto& input : formula.inputs)
-    {
-        if (!first)
-            out << ", ";
-        out << toGlslType(input.type) << " " << input.name;
-        first = false;
-    }
-    out << ")\n{\n";
-
-    // Function body
-    std::string body = emitExpression(*expr, formula.coefficients, namePrefix);
-    out << "    return " << body << ";\n";
-    out << "}\n";
-
+    out << functionText(formula, *expr, formula.coefficients, namePrefix);
     return out.str();
 }
 
@@ -233,8 +236,8 @@ std::string CodegenGlsl::generateFile(const std::vector<const FormulaDefinition*
         out << fileBanner;
     out << "\n";
 
-    // AUDIT H12 / M11: prelude defines the safe-math helpers matching engine/formula/safe_math.h so the emitted shader produces
-    // identical output to the tree-walking evaluator the LM fitter uses.
+    // The prelude defines the safe-math helpers of safe_math.h, so the emitted
+    // shader gives the answers of the tree-walking evaluator the LM fitter uses.
     //
     // The prelude and every function sit in their own #ifndef guard, so a
     // shader may include the combined file and single-formula files together
@@ -295,17 +298,7 @@ std::string CodegenGlsl::generateSnippet(const FormulaDefinition& formula,
     out << "#ifndef VESTIGE_FORMULA_PRELUDE\n#define VESTIGE_FORMULA_PRELUDE\n"
         << SafeMath::glslPrelude() << "#endif\n";
 
-    out << toGlslType(formula.output.type) << " "
-        << toGlslFunctionName(formula.name) << "(";
-    bool first = true;
-    for (const auto& input : formula.inputs)
-    {
-        if (!first)
-            out << ", ";
-        out << toGlslType(input.type) << " " << input.name;
-        first = false;
-    }
-    out << ")\n{\n    return " << emitExpression(*expr, coefficients) << ";\n}\n";
+    out << functionText(formula, *expr, coefficients, "");
     return out.str();
 }
 
@@ -335,7 +328,7 @@ std::string CodegenGlsl::safeMathPrelude(const std::string& namePrefix)
 }
 
 // ---------------------------------------------------------------------------
-// Name conversion: snake_case -> camelCase (same logic as C++)
+// Name conversion: snake_case -> camelCase (CodegenCpp uses it too)
 // ---------------------------------------------------------------------------
 
 std::string CodegenGlsl::toGlslFunctionName(const std::string& formulaName)

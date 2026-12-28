@@ -9,11 +9,10 @@
 ///   2. CodegenCpp (emits `.h` consumed by runtime C++)
 ///   3. CodegenGlsl (emits shader source for runtime GLSL)
 ///
-/// Prior to AUDIT.md §H12 / FIXPLAN E4, these paths diverged on degenerate
-/// inputs: the evaluator guarded `/0`, `sqrt(negative)` and `log(<=0)`;
-/// codegen emitted bare `/`, `std::sqrt`, `std::log`. The LM fitter thus
-/// reported R² = 0.99 on coefficients tuned against safe math, and the
-/// runtime C++/GLSL produced NaN / black pixels on the same inputs.
+/// All three must treat degenerate inputs (`/0`, `sqrt(negative)`,
+/// `log(<=0)`) alike. If only the evaluator guarded them, the LM fitter could
+/// report R² = 0.99 for coefficients with which the runtime C++/GLSL gives
+/// NaN and black pixels.
 ///
 /// This header centralises the semantics. The C++ helpers live in this
 /// namespace; the GLSL helpers are emitted verbatim by
@@ -68,9 +67,7 @@ inline float safeLog(float x)
 /// through the LM fitter residuals and poisons R² / AIC / BIC. Mirror the
 /// safeDiv/Sqrt/Log convention: degenerate math is projected to 0 so the
 /// optimiser stays in finite-value space. Integer exponents (including 0)
-/// are passed through unchanged — `pow(-2, 3)` remains defined. (AUDIT
-/// M11; authored alongside the Workbench harness so the three evaluation
-/// paths never drift again.)
+/// are passed through unchanged — `pow(-2, 3)` remains defined.
 inline float safePow(float base, float exp)
 {
     if (base < 0.0f)

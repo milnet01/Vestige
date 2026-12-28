@@ -201,7 +201,7 @@ public:
     static std::string generateFunction(const FormulaDefinition&, QualityTier = FULL);
     static std::string generateFile    (const std::vector<const FormulaDefinition*>&, QualityTier = FULL);
     static std::string emitExpression  (const ExprNode&, const std::map<std::string,float>& coeffs);
-    static std::string safeMathPrelude();  // public for ad-hoc shader splicing — AUDIT.md §H12
+    static std::string safeMathPrelude();  // public for ad-hoc shader splicing
 };
 ```
 

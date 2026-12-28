@@ -190,7 +190,7 @@ double CurveFitter::computeStatistics(const ExprNode& expr,
 
     // RMSE, max error, and r² accumulators use double precision — matches
     // the workbench v1.3.0 fix; single-precision accumulation over large
-    // datasets loses low-order bits (AUDIT.md §L3).
+    // datasets loses low-order bits.
     double sumSqResid = 0.0;
     float maxErr = 0.0f;
     for (size_t i = 0; i < M; ++i)
@@ -339,7 +339,7 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
     std::vector<float> residuals;
     computeResiduals(*expr, data, coeffNames, coeffValues, residuals);
 
-    // AUDIT.md §H13 / FIXPLAN E1: bail on non-finite initial residuals.
+    // Bail on non-finite initial residuals.
     // Without this check, NaN propagates through the iteration loop,
     // `trialError < NaN` is always false so no step is ever accepted,
     // and we silently run to maxIterations reporting `converged=false`
@@ -362,7 +362,7 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
 
     // Accumulate error in double precision — matches workbench v1.3.0 fix.
     // Single-precision sums over thousands of squared residuals lose bits
-    // in the low end (AUDIT.md §L3). In weighted mode the sum of squares
+    // in the low end. In weighted mode the sum of squares
     // is weighted: sum_i (w_i · r_i²).
     double currentError = 0.0;
     for (size_t i = 0; i < residuals.size(); ++i)
@@ -456,7 +456,7 @@ FitResult CurveFitter::runLevenbergMarquardt(const FormulaDefinition& formula,
         std::vector<float> trialResiduals;
         computeResiduals(*expr, data, coeffNames, trialCoeffs, trialResiduals);
 
-        // AUDIT.md §H13: reject trial steps that produce non-finite
+        // Reject trial steps that produce non-finite
         // residuals rather than letting NaN pollute the accumulator.
         bool trialFinite = true;
         for (float r : trialResiduals)

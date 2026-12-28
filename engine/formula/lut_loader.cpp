@@ -125,7 +125,7 @@ bool LutLoader::loadFromFile(const std::string& path)
         totalSamples *= axis.size;
     }
 
-    // AUDIT M24: hard ceiling independent of streamsize. A 3-axis LUT with
+    // Hard ceiling independent of streamsize. A 3-axis LUT with
     // 2000 samples per axis header-declared would be 8 GB of float storage
     // but still within streamsize bounds on 64-bit. Cap at 64 M samples
     // (256 MB), comfortably above legitimate use (e.g. 256³ = 16.7 M).

@@ -6,8 +6,8 @@
 ///
 /// The FormulaLibrary stores FormulaDefinition objects indexed by name.
 /// It supports loading from JSON files/directories, saving, and lookup
-/// by name or category. Built-in physics templates are registered via
-/// registerBuiltinTemplates().
+/// by name or category. Built-in physics, rendering and audio templates are
+/// registered via registerBuiltinTemplates().
 #pragma once
 
 #include "formula/formula.h"
@@ -74,7 +74,7 @@ public:
 
     // -- Built-in templates -------------------------------------------------
 
-    /// @brief Registers all built-in physics/rendering formula templates.
+    /// @brief Registers all built-in physics, rendering and audio formula templates.
     void registerBuiltinTemplates();
 
 private:

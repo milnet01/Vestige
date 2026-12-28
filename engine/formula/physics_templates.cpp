@@ -338,9 +338,9 @@ FormulaDefinition PhysicsTemplates::createBuoyancy()
 
 FormulaDefinition PhysicsTemplates::createCausticDepthFade()
 {
-    // fade = saturate(1 - depth / maxDepth)
-    // Caustics intensity fades linearly with depth below water surface.
-    // FULL tier matches the smoothstep in scene.frag.glsl; APPROXIMATE uses linear.
+    // fade = 1 - t^2 * (3 - 2t), with t = saturate(depth / maxDepth)
+    // Caustics intensity fades with depth below the water surface. FULL matches
+    // the smoothstep in scene.frag.glsl; APPROXIMATE is linear, 1 - t.
     FormulaDefinition def;
     def.name = "caustic_depth_fade";
     def.category = "water";
@@ -446,12 +446,12 @@ FormulaDefinition PhysicsTemplates::createPolynomialDistanceFalloff()
                     binOp("*", var("quadratic"),
                         binOp("pow", var("distance"), lit(2.0f))))));
 
-    // APPROXIMATE: drop the linear term — 1 / (1 + quadratic * d^2).
+    // APPROXIMATE: drop the linear term — 1 / (constant + quadratic * d^2).
     // Saves one multiply-add per light per pixel. Slightly sharper falloff
     // near the light but identical asymptotic behavior.
     def.expressions[QT::APPROXIMATE] =
         binOp("/", lit(1.0f),
-            binOp("+", lit(1.0f),
+            binOp("+", var("constant"),
                 binOp("*", var("quadratic"),
                     binOp("pow", var("distance"), lit(2.0f)))));
 
@@ -609,12 +609,9 @@ FormulaDefinition PhysicsTemplates::createWetDarkening()
             binOp("-", lit(1.0f),
                 binOp("*", var("wetness"), var("darkFactor"))));
 
-    // APPROXIMATE: inline default darkFactor=0.5 as literal — albedo * (1 - wetness * 0.5).
-    // Avoids one coefficient lookup per evaluation.
-    def.expressions[QT::APPROXIMATE] =
-        binOp("*", var("albedo"),
-            binOp("-", lit(1.0f),
-                binOp("*", var("wetness"), lit(0.5f))));
+    // APPROXIMATE: the same expression. It has no term to drop, and it reads
+    // darkFactor because presets change it.
+    def.expressions[QT::APPROXIMATE] = def.expressions[QT::FULL]->clone();
 
     def.source = "Common PBR technique; physically based on Snell/Fresnel at water-surface interface";
     return def;
@@ -957,10 +954,8 @@ FormulaDefinition PhysicsTemplates::createEaseInSine()
             fn("cos",
                 binOp("*", var("t"), lit(1.5707963f))));
 
-    // APPROXIMATE: polynomial fit — t^2 is the simplest approximation.
-    // Max error ~0.09 at t≈0.7. Use the workbench curve fitter to find
-    // better coefficients: a*t^2 + b*t^3 with a≈1.23, b≈-0.23 reduces
-    // max error to ~0.004.
+    // APPROXIMATE: the cubic 1.233*t^2 - 0.233*t^3, which is exact at t = 0
+    // and t = 1. Largest error on [0, 1]: 0.022, near t = 0.74.
     // TODO: revisit via Formula Workbench — hand-set coefficients.
     def.expressions[QT::APPROXIMATE] =
         binOp("+",
@@ -1170,12 +1165,12 @@ FormulaDefinition PhysicsTemplates::createExposureEV()
                 binOp("pow", lit(2.0f), var("ev")),
                 var("calibration")));
 
-    // APPROXIMATE: pow(2, -ev) * 0.833 — precomputed 1/1.2 ~ 0.833.
-    // Avoids the division; uses a single pow and multiply.
+    // APPROXIMATE: pow(2, -ev) / calibration — the same value with a sign
+    // change in place of a multiply.
     def.expressions[QT::APPROXIMATE] =
-        binOp("*",
+        binOp("/",
             binOp("pow", lit(2.0f), fn("negate", var("ev"))),
-            lit(0.833f));
+            var("calibration"));
 
     def.source = "Standard EV exposure model; matches camera exposure calculations";
     return def;
