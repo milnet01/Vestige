@@ -1,7 +1,7 @@
 <!-- ants-spec-format: 1 -->
 # 3D_E-1807 — Let players choose their resolution and how the picture is upscaled
 
-**Status:** spec draft (2026-12-28).
+**Status:** accepted (2026-12-28).
 **Kind:** feature.
 **Source:** ROADMAP 3D_E-1807 (user-request-2026-12-28).
 **Pairs with:** 3D_E-0659 (temporal method), 3D_E-S0562 (FSR 2/3), 3D_E-S0563 (own simple method), 3D_E-1812 (play resolution is remembered), 3D_E-1809 (other makers' cards).
@@ -224,8 +224,8 @@ struct DisplayOverrides
 DisplaySettings effectiveDisplay(const DisplaySettings& saved,
                                  const DisplayOverrides& flags, glm::ivec2 screen);
 
-/// The scale § 4.5 chooses, before "Method off" raises it. The pages show it,
-/// and leaving a named preset stores it.
+/// The scale § 4.5 chooses, before "Method off" raises it. The pages show it.
+/// Leaving a named preset stores the one worked out without the flags.
 float chosenScale(const DisplaySettings& effective, glm::ivec2 output);
 ```
 
@@ -243,8 +243,8 @@ float chosenScale(const DisplaySettings& effective, glm::ivec2 output);
 
 *Automatic* takes the first usable entry in `createUpscalers()` order; for
 `fit`, the first usable spatial one. With a spatial method, any
-`fit` step uses that method and the saved `fit` is not read. `simple` is last and always usable. A
-method moves ahead of another only on the measurements in § 7.
+`fit` step uses that method and the saved `fit` is not read. `simple` is last
+and always usable. A method moves ahead of another only on the measurements in § 7.
 
 ### 4.5 Sizes
 
@@ -259,11 +259,12 @@ method moves ahead of another only on the measurements in § 7.
 - **Custom preset.** Scale is the stored `renderScale`.
 - **Named preset.** Scale is the row's `renderScale` times the largest of
   1, 1/1.5, 1/1.7, 1/2 and 1/3 that keeps output pixels times its square
-  within 1.1 x 1920 x 1080, or 1/3 if none does. So a preset draws about as many
-  pixels on every screen.
-- **Leaving a named preset**, by any option, first writes `chosenScale` into
-  `renderScale`, also while the method is off. Otherwise turning bloom off on
-  a 4K screen would quadruple the pixels drawn.
+  within 1.1 x 1920 x 1080, or 1/3 if none does, and never below 0.25, the
+  load clamp of `renderScale`. So a preset draws about as many pixels on every
+  screen.
+- **Leaving a named preset**, by any option, first writes `chosenScale`,
+  without the § 4.8 flags, into `renderScale`, also while the method is off.
+  Otherwise turning bloom off on a 4K screen would quadruple the pixels drawn.
 
 | Card | Preset (default) | On 1920x1080 | On 2560x1440 | On 3840x2160 |
 |---|---|---|---|---|
@@ -292,9 +293,10 @@ tables, keyboard-adjustable, readable at 2x text.
 | (text line) | "Draws 1920 x 1080, shows 3840 x 2160" and the method running | |
 
 The quality level is not saved: it is the name of the scale, *Custom* when none
-matches. It and the slider show `chosenScale`. Picking one writes
-`renderScale` and sets the preset to Custom. Under Anti-aliasing, a temporal method shows "Done by <method>". Methods that
-cannot run are not listed; the log gives each reason once.
+matches within 0.005. It and the slider show `chosenScale`. Picking one writes
+1/1.5, 1/1.7, 1/2 or 1/3 to `renderScale` and sets the preset to Custom. Under
+Anti-aliasing, a temporal method shows "Done by <method>". Methods that cannot
+run are not listed; the log gives each reason once.
 
 The editor's *Render > Play Mode Resolution* menu goes; its choice becomes
 Resolution.
@@ -374,7 +376,7 @@ temporal step gets its own `Upscale` GPU pass, outside `PostProcess` because
   *Test:* `tests/test_graphics_settings_page.cpp` compares the text with `planFrame`; by hand, it equals `extra.drawn_size` in a frame log of the same settings.
   *Breaks when:* the page works the size out by itself.
 - **INV-10** — The three flags never reach the settings file.
-  *Test:* `tests/test_cli_args.cpp` for parsing; `tests/test_settings.cpp` applies them, saves, and compares the file.
+  *Test:* `tests/test_cli_args.cpp` for parsing; `tests/test_settings.cpp` applies them, saves, and compares the file, then again after leaving a named preset.
   *Breaks when:* a flag is written into the settings editor's pending copy.
 - **INV-11** — With a temporal method the jitter sequence has at least `ceil(8 * n * n)` steps.
   *Test:* `tests/test_taa.cpp` at each quality level.
