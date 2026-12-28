@@ -56,8 +56,8 @@ inline void touchCache(Cache<T>& /*cache*/, std::list<std::string>& order,
     order.splice(order.begin(), order, it->second.order);
 }
 
-/// @brief Inserts a freshly-loaded entry at MRU-front of @a order, then
-///        evicts from the LRU tail until `cache.size() <= limit`,
+/// @brief Puts a freshly-loaded entry at MRU-front of @a order, replacing any
+///        value @a key already has, then evicts from the LRU tail until `cache.size() <= limit`,
 ///        skipping entries with `use_count > 1`. The cache size can
 ///        exceed @a limit when every entry is in use; that's a deliberate
 ///        soft-cap to preserve the shared-instance invariant.
@@ -66,8 +66,17 @@ inline void insertAndEnforceCache(Cache<T>& cache, std::list<std::string>& order
                                   const std::string& key,
                                   std::shared_ptr<T> value, size_t limit)
 {
-    order.push_front(key);
-    cache[key] = { std::move(value), order.begin() };
+    const auto existing = cache.find(key);
+    if (existing != cache.end())
+    {
+        existing->second.value = std::move(value);
+        touchCache(cache, order, existing);
+    }
+    else
+    {
+        order.push_front(key);
+        cache[key] = { std::move(value), order.begin() };
+    }
 
     while (cache.size() > limit)
     {

@@ -151,13 +151,14 @@ TEST(LruCacheHelpers, EnforceCacheLimitTightensRetroactively)
 TEST(LruCacheHelpers, ReinsertExistingKeyDoesNotEvict)
 {
     LruFixture f;
-    auto a1 = insert(f, "a", 1, 2);  // cache holds value once we drop a1.
-    auto b1 = insert(f, "b", 2, 2);
+    // No handle is kept, so an eviction could take either.
+    insert(f, "a", 1, 2);
+    insert(f, "b", 2, 2);
 
-    // Re-insert "a" with a new value. The previous entry is overwritten;
-    // the new entry should claim a fresh order-list slot. Net cache size
-    // stays at 2 (no eviction needed).
-    auto a2 = insert(f, "a", 99, 2);
+    // Re-inserting "a" replaces its value and makes it the most recent. A
+    // second place in the order list would let a later eviction drop it early.
+    insert(f, "a", 99, 2);
+    EXPECT_EQ(f.order, (std::list<std::string>{"a", "b"}));
     EXPECT_EQ(f.cache.size(), 2u);
     EXPECT_TRUE(f.cache.count("a"));
     EXPECT_TRUE(f.cache.count("b"));
