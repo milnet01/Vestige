@@ -151,18 +151,19 @@ TEST_F(MaterialJsonTest, PresetNameCannotLeaveTheMaterialsFolder)
                                                    assetDir.string())) << bad;
     }
 
-    // A file planted beside materials/ must not load through "../".
-    {
-        std::ofstream planted(assetDir / "planted.json");
-        planted << "{\"name\": \"planted\"}";
-    }
-    EXPECT_FALSE(MaterialLibrary::loadMaterial("../planted", material, resources,
-                                               assetDir.string()));
-
-    // A plain name still saves.
+    // A plain name still saves and loads.
     EXPECT_TRUE(MaterialLibrary::saveMaterial("plain", material, resources,
                                               assetDir.string()));
-    EXPECT_TRUE(std::filesystem::exists(assetDir / "materials" / "plain.json"));
+    ASSERT_TRUE(std::filesystem::exists(assetDir / "materials" / "plain.json"));
+    EXPECT_TRUE(MaterialLibrary::loadMaterial("plain", material, resources,
+                                              assetDir.string()));
+
+    // A good preset beside materials/ must not load through "../". It is
+    // there to be opened by that path, so only the name can refuse it.
+    std::filesystem::copy_file(assetDir / "materials" / "plain.json", assetDir / "planted.json");
+    ASSERT_TRUE(std::filesystem::exists(assetDir / "materials" / ".." / "planted.json"));
+    EXPECT_FALSE(MaterialLibrary::loadMaterial("../planted", material, resources,
+                                               assetDir.string()));
     std::filesystem::remove_all(assetDir);
 }
 

@@ -91,15 +91,18 @@ TEST(AcousticsIndexLoad, OversizedIndexAndExcessProbesAreBounded)
     const Testing::ScopedTempDir dirScope = uniqueDir("bounded");
     const fs::path& dir = dirScope.path();
 
-    // Over the file-size cap: refused whole.
+    // Over the file-size cap: refused whole. The same index loads until it is
+    // padded, so only its size can be the reason.
     {
-        const fs::path scene = dir / "big.json";
-        const fs::path sidecar = dir / "big_acoustics";
-        fs::create_directories(sidecar);
-        std::ofstream out(sidecar / "acoustics_index.json", std::ios::binary);
-        out << R"({"probes":[]})" << std::string(5u * 1024u * 1024u, ' ');
-        out.close();
-        EXPECT_TRUE(loadAcousticsIndex(scene.string()).empty());
+        nlohmann::json idx;
+        idx["probes"] = nlohmann::json::array({
+            { { "id", 1 }, { "position", { 0.0, 0.0, 0.0 } }, { "ir", "p.wav" } } });
+        const std::string scene = writeIndexBeside(dir / "big.json", idx);
+        ASSERT_EQ(loadAcousticsIndex(scene).size(), 1u);
+        std::ofstream(dir / "big_acoustics" / "acoustics_index.json",
+                      std::ios::binary | std::ios::app)
+            << std::string(5u * 1024u * 1024u, ' ');
+        EXPECT_TRUE(loadAcousticsIndex(scene).empty());
     }
 
     // Under the file-size cap but with far more probes than a bake holds.

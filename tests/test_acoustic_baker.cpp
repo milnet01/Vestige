@@ -451,6 +451,23 @@ TEST(AcousticBaker, MissingIrForcesRebake)
     EXPECT_TRUE(fs::exists(dir / r.probes[0].irFile));
 }
 
+TEST(AcousticBaker, AnIndexOverTheSizeCapIsBakedAgain_1732)
+{
+    JobSystem jobs(JobSystemConfig{ 0 });
+    const Testing::ScopedTempDir dirScope = stampedTempDir("index_cap_test");
+    const fs::path& dir = dirScope.path();
+    const std::vector<BakeProbe> probes = { { 1u, glm::vec3(0.5f, 0.2f, 0.1f), 6.0f } };
+    ASSERT_TRUE(bakeAndWrite(oneWall(), 40.0f, probes, BakeParams{}, jobs, dir.string()).ok);
+    ASSERT_TRUE(bakeAndWrite(oneWall(), 40.0f, probes, BakeParams{}, jobs, dir.string()).upToDate);
+
+    // Spaces after the JSON: only the size of the file is wrong.
+    std::ofstream(dir / "acoustics_index.json", std::ios::binary | std::ios::app)
+        << std::string(5u * 1024u * 1024u, ' ');
+    const AcousticBakeResult r = bakeAndWrite(oneWall(), 40.0f, probes, BakeParams{}, jobs, dir.string());
+    EXPECT_TRUE(r.ok);
+    EXPECT_FALSE(r.upToDate);
+}
+
 TEST(AcousticBaker, ProbeIdOrRadiusChangeForcesRebake)
 {
     JobSystem jobs(JobSystemConfig{ 0 });
