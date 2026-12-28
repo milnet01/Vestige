@@ -30,6 +30,19 @@ version that has one.
 
 ## [Unreleased]
 
+### 2026-12-28 Fixed — a calmer picture
+
+- **Fixed**: with temporal anti-aliasing, the default, trees, grass, land, water
+  and particles get the same edge smoothing as everything else. Trees shimmer
+  about six times less while the camera turns, and edges in fog no longer
+  flicker when it stands still. Some tree edges still flicker a little, and
+  fast movement looks slightly softer (3D_E-1801).
+- **Fixed**: after a scene load, a teleport or a change of anti-aliasing mode,
+  nothing of the old picture shows through (3D_E-1801).
+- **Fixed**: a frame log states the size the frames were drawn at, with the
+  window's size beside it. Vestige warns when the window did not get the size
+  asked for with `--window-size` (3D_E-1802).
+
 ### 2026-12-28 Changed — steps, room echo and headphones
 
 - **Fixed**: rooms with a baked echo are no longer much too loud, and each rings
