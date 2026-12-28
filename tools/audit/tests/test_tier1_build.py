@@ -66,6 +66,27 @@ def test_an_excluded_folder_is_matched_under_the_project_only(tmp_path, monkeypa
     assert summary["warnings"] == 2
 
 
+def test_an_excluded_folder_is_matched_from_the_build_folder_too(tmp_path, monkeypatch):
+    """3D_E-1688: Meson runs the compiler in the build folder, and a linker
+    names a library with no line number."""
+    for folder in ("builddir", "external", "src"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "external" / "x.c").touch()
+    (tmp_path / "src" / "a.c").touch()
+    monkeypatch.setattr(tier1_build, "run_shell_cmd", lambda *_a, **_k: (0, (
+        "../external/x.c:1:2: warning: theirs\n"
+        "../src/a.c:1:2: warning: ours\n"
+        "ld: warning: external/libx.a: theirs\n"
+        "ld: warning: ours\n"), ""))
+    config = Config(raw=_deep_merge(DEFAULTS, {
+        # The build folder is excluded too: a source path must not count as in it.
+        "project": {"name": "test", "exclude_dirs": ["external/", "builddir/"]},
+        "build": {"build_cmd": "meson", "build_dir": "builddir"}}), root=tmp_path)
+    findings, summary = tier1_build.run_build(config)
+    assert [f.file for f in findings] == ["../src/a.c"]
+    assert summary["warnings"] == 2
+
+
 def _run_tests(tmp_path, monkeypatch, output: str):
     monkeypatch.setattr(tier1_build, "run_shell_cmd", lambda *_a, **_k: (8, output, ""))
     return [f.title for f in tier1_build.run_tests(_config(tmp_path))[0]]

@@ -1005,7 +1005,7 @@ def _detect_build_system(root: Path, language: str) -> tuple[str | None, dict]:
 
 
 def _detect_source_dirs(root: Path, extensions: list[str]) -> list[str]:
-    """Find directories containing source files."""
+    """The top-level folders with source files, and the source files beside them."""
     source_dirs: set[str] = set()
     exclude_names = {".git", "build", "node_modules", "target", "external",
                      "third_party", "vendor", ".cache", ".claude", "__pycache__",
@@ -1020,7 +1020,7 @@ def _detect_source_dirs(root: Path, extensions: list[str]) -> list[str]:
             except ValueError:
                 continue
             if rel.parts and rel.parts[0] not in exclude_names:
-                source_dirs.add(f"{rel.parts[0]}/")
+                source_dirs.add(rel.parts[0] if len(rel.parts) == 1 else f"{rel.parts[0]}/")
 
     return sorted(source_dirs) or ["src/"]
 

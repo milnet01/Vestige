@@ -374,6 +374,10 @@ class Config:
         return self.get("project", "exclude_dirs", default=[])
 
     @property
+    def build_dir(self) -> str:
+        return self.get("build", "build_dir", default="build")
+
+    @property
     def enabled_tiers(self) -> list[int]:
         return self.get("tiers", default=[1, 2, 3, 4, 5, 6])
 
@@ -469,7 +473,7 @@ def apply_pattern_preset(raw: dict, preset: str, language: str) -> None:
 
     Presets: strict (all), relaxed (HIGH+ only), security, performance.
     """
-    from .findings import Severity
+    from .findings import SECRETS_CATEGORY, Severity
     from .auto_config import _get_language_defaults
 
     lang_defaults = _get_language_defaults(language)
@@ -487,7 +491,7 @@ def apply_pattern_preset(raw: dict, preset: str, language: str) -> None:
         raw["patterns"] = filtered
     elif preset == "security":
         raw["patterns"] = {k: v for k, v in all_patterns.items()
-                           if k in ("memory_safety", "security")}
+                           if k in ("memory_safety", "security", SECRETS_CATEGORY)}
     elif preset == "performance":
         raw["patterns"] = {k: v for k, v in all_patterns.items()
                            if k in ("performance",)}

@@ -127,6 +127,33 @@ class TestSourceFolders:
         assert [g["check"] for g in gaps if g["failed"]] == [check]
         assert named in gaps[0]["reason"]
 
+    @pytest.mark.parametrize("source_dirs", [None, ["main.cpp"], ["main.cpp/", "src/"]],
+                             ids=["--init", "by hand", "as an older --init wrote it"])
+    @pytest.mark.parametrize("is_git", [True, False])
+    def test_a_source_file_in_the_project_root_is_read(self, tmp_path: Path, monkeypatch,
+                                                       capsys, source_dirs, is_git):
+        if is_git:
+            subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "a.cpp").write_text("int a;\n")
+        (tmp_path / "main.cpp").write_text("int danger;\n")
+        cfg = tmp_path / "audit_config.yaml"
+        monkeypatch.setenv("NO_COLOR", "1")
+        if source_dirs is None:
+            monkeypatch.setattr(sys, "argv", ["audit.py", "--init", "-r", str(tmp_path)])
+            assert audit.main() == 0
+            source_dirs = yaml.safe_load(cfg.read_text())["project"]["source_dirs"]
+            assert source_dirs == ["main.cpp", "src/"]
+        cfg.write_text(yaml.safe_dump({
+            "project": {"source_dirs": source_dirs}, "report": {"output_path": "out/R.md"},
+            "patterns": {"x": [{"name": "x", "pattern": "danger"}]}}))
+        monkeypatch.setattr(sys, "argv", ["audit.py", "-c", str(cfg), "-t", "2", "--json"])
+        capsys.readouterr()
+        assert audit.main() == 0
+        shown = json.loads(capsys.readouterr().out)
+        assert [g for g in shown["not_checked"] if g["failed"]] == []
+        assert [f["file"] for f in shown["findings"]] == ["main.cpp"]
+
 
 class TestTier1:
     def test_ctest_crash_and_timeout_lines_are_findings(self, tmp_path: Path, monkeypatch):

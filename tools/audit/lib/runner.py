@@ -82,12 +82,12 @@ class AuditRunner:
             self._progress_cb(event, data)
 
     def _check_source_folders(self) -> None:
-        """Record a gap for a configured folder that is not there, and for a
-        project with no source files: either reads as a clean result."""
+        """Record a gap for a configured folder or file that is not there, and
+        for a project with no source files: either reads as a clean result."""
         config = self.config
         folders = list(config.source_dirs) + list(config.shader_dirs)
         for folder in folders:
-            if not (config.root / folder).is_dir():
+            if not (config.root / folder).exists():
                 log.warning("Source directory not found: %s", config.root / folder)
                 config.add_gap(0, "source folder", f"{folder} is not under {config.root}")
         if not enumerate_files(config.root, folders, config.source_extensions + [".glsl"],
@@ -153,10 +153,12 @@ class AuditRunner:
         # Dedup is idempotent; ReportBuilder.build() calling it again is
         # harmless but avoids regressions if future callers bypass the
         # runner pipeline.
-        from .findings import apply_severity_overrides, deduplicate, hide_secret_lines
+        from .findings import apply_severity_overrides, deduplicate
+        from .secret_lines import hide_secrets
         from .corroboration import corroborate
         results.findings = deduplicate(results.findings)
-        hide_secret_lines(results.findings, results.audit_data)
+        # Before the statistics, the proposals and every output below.
+        hide_secrets(self.config, results.findings, results.audit_data, self.config.gaps)
         corr_cfg = self.config.get("corroboration", default={}) or {}
         results.findings = corroborate(results.findings, corr_cfg)
 

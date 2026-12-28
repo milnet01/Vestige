@@ -217,6 +217,10 @@ def enumerate_files(
         if not base.exists():
             log.warning("Source directory not found: %s", base)
             continue
+        if base.is_file():  # a source file named by itself, as in the project root
+            if base.suffix.lower() in ext_set and not _excluded(base):
+                files.append(base)
+            continue
         for ext in extensions:
             for path in base.rglob(f"*{ext}"):
                 if _excluded(path):
@@ -225,15 +229,30 @@ def enumerate_files(
     return sorted(set(files))
 
 
-def in_excluded_dir(path: str, root: Path, exclude_dirs: list[str]) -> bool:
+def tool_path(path: str, root: Path, build_dir: str) -> Path:
+    """The file a tool's diagnostic names.
+
+    A relative path is taken from ``root``, or from the build folder when only
+    that finds the file: a compiler that runs there prints it that way. A tool
+    on Windows may write "\\" where git and Tier 2 write "/".
+    """
+    relative = path.replace("\\", "/")
+    from_root = Path(os.path.normpath(root / relative))
+    from_build = Path(os.path.normpath(root / build_dir / relative))
+    if not from_root.exists() and from_build.exists():
+        return from_build
+    return from_root
+
+
+def in_excluded_dir(path: str, root: Path, exclude_dirs: list[str], build_dir: str) -> bool:
     """Whether a tool's diagnostic about ``path`` is about an excluded folder.
 
     ``exclude_dirs`` are folders under ``root``, as in ``enumerate_files``: a
     folder of the same name above ``root``, or deeper inside the project, does
-    not count. A relative ``path`` is taken from ``root``.
+    not count.
     """
     # Both as written and with links followed: the tool may print either.
-    written = Path(os.path.normpath(root / path))
+    written = tool_path(path, root, build_dir)
     resolved_root = root.resolve()
     return any(
         written.is_relative_to(os.path.normpath(root / d))

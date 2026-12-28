@@ -460,7 +460,8 @@ def _parse_output(output: str, config: Config) -> list[Finding]:
         check_name = m.group(5) or ""
 
         # Skip external files and notes
-        if level == "note" or in_excluded_dir(file_path, config.root, config.exclude_dirs):
+        if level == "note" or in_excluded_dir(file_path, config.root, config.exclude_dirs,
+                                      config.build_dir):
             continue
 
         # Dedup by file:line:check

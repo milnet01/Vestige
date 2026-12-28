@@ -180,7 +180,7 @@ tiers: [1, 2, 3, 4, 5]
 | `search_strings` | With `skip_comments`, skip the comments only. Needed by a pattern that looks for quoted text |
 | `multiline` | Enable cross-line matching with `re.DOTALL` (1MB file cap) |
 
-A finding from a category named `secrets` gives the file and line and never quotes the line, and no other finding quotes that line either.
+The rules in a category named `secrets` find passwords and keys. Such a finding gives the file and line and never quotes the line. No other finding, and no message a tool printed about that line, shows its text either. This works in every tier, but only for what the config's `secrets` rules match.
 
 ## CLI Reference
 
@@ -277,7 +277,7 @@ overwrite an existing config unless `--force` is given.
 |--------|-----------------|
 | `strict` | All patterns from the language library |
 | `relaxed` | Only HIGH and CRITICAL severity patterns |
-| `security` | Memory safety and security categories only |
+| `security` | Memory safety, security and secrets categories only |
 | `performance` | Performance category only |
 
 ### Finding Suppression
@@ -482,6 +482,7 @@ lib/runner.py  <-- progress_callback --> web/audit_bridge.py
     +-- verified.py      (D3 — human-review [VERIFIED] tagging)
     +-- suppress.py      (finding suppression)
     +-- diff_report.py   (differential reporting)
+    +-- secret_lines.py  (keeps passwords and keys out of every output)
     +-- ci_output.py     (GitHub Actions annotations)
     |
     v

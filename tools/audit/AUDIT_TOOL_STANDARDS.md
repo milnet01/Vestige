@@ -649,6 +649,7 @@ tools/audit/
         auto_config.py          # Project auto-detection and config generation
         config.py               # Config loading, validation, defaults
         findings.py             # Finding, Severity, ChangeSummary, AuditData, ResearchResult
+        secret_lines.py         # Keeps passwords and keys out of every output
         report.py               # ReportBuilder — markdown + JSON report assembly
         runner.py               # AuditRunner — tier orchestration with callbacks
         tier1_build.py          # Tier 1: Build warnings, test suite

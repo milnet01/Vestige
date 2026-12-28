@@ -9,20 +9,22 @@ A major version: a script that calls the web UI's `/api` routes must now send a 
 ### Security
 
 - **The web UI answers only the browser tab that opened the address it printed.** The address holds a token, new at each start. The page sends it in a request header and never as a cookie, which a browser would also send to another program's port. A script sends it as `X-Audit-Token`. (3D_E-1681)
-- **No output quotes a line that holds a password or key.** The report, JSON, SARIF, HTML, web page and console say where the secret is, and hide its text. (3D_E-1687)
+- **No output quotes a line that holds a password or key.** The report, JSON, SARIF, HTML, web page and console say where the secret is, and hide its text, a compiler's or cppcheck's message about that line included. A resolved finding from an older results file is listed without the code it quoted. The config's `secrets` rules decide what counts. (3D_E-1687)
+- **`--patterns security` looks for passwords and keys too.** (3D_E-1687)
 
 ### Fixed
 
 - **Rules that look for quoted text can match**: such a rule sets `search_strings: true`. Before, the text in quotes was blanked first, so hardcoded passwords were never found. (3D_E-1678)
 - **An analyser that dies, a crashed test and a missing test are all reported.** (3D_E-1688)
+- **An excluded folder is matched under the project only**, also when the compiler prints paths from the build folder, as Meson's does. (3D_E-1688)
 - **The report names failed tests and build errors, and lists every finding it counts.** (3D_E-1680)
 - **Regenerating a config keeps every version it replaces**, each later one as a dated `.bak` file. (3D_E-1682)
-- **A source folder that does not exist, or a project with no source files, is NOT CHECKED**, and an empty config section keeps its defaults. (3D_E-1683)
+- **A source folder that does not exist, or a project with no source files, is NOT CHECKED**, and an empty config section keeps its defaults. `source_dirs` may name a source file, and `--init` does so for one in the project root. (3D_E-1683)
 - **Adding a suppression never joins it to the line before.** (3D_E-1684)
 
 ### Changed
 
-- **A broken audit exits 3, never a findings code**, and `--ci` gives the same code with `--json` as without. (3D_E-1660)
+- **A broken audit exits 3, never a findings code**, and `--ci` gives the same code with `--json` as without. That includes a missing Python package. (3D_E-1660)
 
 ### 2026-12-28 Changed — the project's own linters read this folder cleanly
 

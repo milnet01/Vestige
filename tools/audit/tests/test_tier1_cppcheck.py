@@ -22,7 +22,7 @@ _XML_ALL_FILTERED = (
 def _config() -> SimpleNamespace:
     settings = {"enabled": True, "targets": ["engine"]}
     return SimpleNamespace(
-        root=Path("."), exclude_dirs=[], add_gap=lambda *a, **k: None,
+        root=Path("."), exclude_dirs=[], build_dir="build", add_gap=lambda *a, **k: None,
         get=lambda *keys, default=None: settings)
 
 

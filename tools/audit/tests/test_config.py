@@ -11,7 +11,8 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from lib.config import ConfigError, Config, DEFAULTS, _deep_merge, _detect_tools, load_config
+from lib.config import (ConfigError, Config, DEFAULTS, _deep_merge, _detect_tools,
+                        apply_pattern_preset, load_config)
 
 
 # ---------------------------------------------------------------------------
@@ -299,3 +300,9 @@ def test_load_config_without_a_file_leaves_defaults_alone():
             config = load_config(None, project_root=".")
         assert config.raw["static_analysis"]["cppcheck"]["enabled"] is False
         assert DEFAULTS == before
+
+
+def test_the_security_preset_looks_for_secrets():
+    raw: dict = {}
+    apply_pattern_preset(raw, "security", "cpp")
+    assert sorted(raw["patterns"]) == ["memory_safety", "secrets", "security"]

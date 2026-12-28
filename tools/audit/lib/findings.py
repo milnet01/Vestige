@@ -38,10 +38,8 @@ class Severity(IntEnum):
         return mapping.get(s.lower(), cls.INFO)
 
 
-# A rule in this category matches passwords and keys. The report, the JSON and
-# the web page are shared more widely than the code, so its findings say where
-# the secret is and never quote the line.
-CREDENTIALS_CATEGORY = "secrets"
+# The rules in this category match passwords and keys (see secret_lines.py).
+SECRETS_CATEGORY = "secrets"
 HIDDEN_TEXT = "[text hidden: this line holds a secret]"
 
 
@@ -70,8 +68,6 @@ class Finding:
     _dedup_key: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
-        if self.category == CREDENTIALS_CATEGORY and self.detail:
-            self.detail = HIDDEN_TEXT
         if not self._dedup_key:
             raw = f"{self.file}:{self.line}:{self.category}:{self.title}"
             self._dedup_key = hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -131,21 +127,6 @@ class Finding:
         if self.verified:
             d["verified"] = True
         return d
-
-
-def hide_secret_lines(findings: list[Finding], audit_data: AuditData | None = None) -> None:
-    """Hide what else quotes a line that holds a secret: the detail of any
-    other finding there, and the source text in Tier 4's own results."""
-    secret_lines = {(f.file, f.line) for f in findings if f.category == CREDENTIALS_CATEGORY}
-    for f in findings:
-        if f.detail and (f.file, f.line) in secret_lines:
-            f.detail = HIDDEN_TEXT
-    if audit_data is None:
-        return
-    for result in (audit_data.per_frame_alloc, audit_data.file_read_gcount):
-        for item in (result or {}).get("findings", []):
-            if (item["file"], item["line"]) in secret_lines:
-                item["text"] = HIDDEN_TEXT
 
 
 def deduplicate(findings: list[Finding]) -> list[Finding]:

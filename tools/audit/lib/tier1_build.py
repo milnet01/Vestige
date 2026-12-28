@@ -52,7 +52,13 @@ def run_build(config: Config) -> tuple[list[Finding], dict]:
         if re.search(warning_regex, line, re.IGNORECASE):
             # Skip diagnostics from excluded directories
             where = re.match(r"(.+?):\d+:", line)
-            if where and in_excluded_dir(where.group(1), config.root, config.exclude_dirs):
+            if where:
+                excluded = in_excluded_dir(where.group(1), config.root, config.exclude_dirs,
+                                           config.build_dir)
+            else:
+                # Such as a linker's message: it names a library, not a source line.
+                excluded = any(folder in line for folder in config.exclude_dirs)
+            if excluded:
                 continue
             is_error = "error:" in line.lower()
             if is_error:

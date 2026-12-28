@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .findings import CREDENTIALS_CATEGORY, HIDDEN_TEXT, Finding
+from .findings import Finding
 
 log = logging.getLogger("audit")
 
@@ -80,6 +81,20 @@ def load_previous_results(
         return None
 
 
+# A quoted string, or the start of one where the title was cut off.
+_STRING_LITERAL_RE = re.compile(r'"(?:\\.|[^"\\])*"?')
+
+
+def _without_source_text(entry: dict) -> dict:
+    """An entry of an older results file without what it quotes from the code.
+
+    An older version may have written a line that holds a password or key, and
+    the line is gone now, so nothing can say whether it did.
+    """
+    title = _STRING_LITERAL_RE.sub('"..."', entry.get("title", ""))
+    return {**entry, "title": title, "detail": ""}
+
+
 def compute_diff(
     previous: list[dict],
     current: list[Finding],
@@ -89,17 +104,7 @@ def compute_diff(
     Returns a :class:`ReportDiff` describing new, resolved, and persistent
     findings.
     """
-    # A results file from an older version quotes the lines that hold a secret.
-    secret_lines = {(entry.get("file"), entry.get("line")) for entry in previous
-                    if entry.get("category") == CREDENTIALS_CATEGORY}
-
-    prev_by_key: dict[str, dict] = {}
-    for entry in previous:
-        key = entry.get("dedup_key", "")
-        if key:
-            if entry.get("detail") and (entry.get("file"), entry.get("line")) in secret_lines:
-                entry = {**entry, "detail": HIDDEN_TEXT}
-            prev_by_key[key] = entry
+    prev_by_key = {entry["dedup_key"]: entry for entry in previous if entry.get("dedup_key")}
 
     curr_by_key: dict[str, dict] = {}
     for f in current:
@@ -114,6 +119,6 @@ def compute_diff(
 
     return ReportDiff(
         new_findings=[curr_by_key[k] for k in sorted(new_keys)],
-        resolved_findings=[prev_by_key[k] for k in sorted(resolved_keys)],
+        resolved_findings=[_without_source_text(prev_by_key[k]) for k in sorted(resolved_keys)],
         persistent_count=len(persistent_keys),
     )

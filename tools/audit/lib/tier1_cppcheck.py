@@ -127,7 +127,8 @@ def _parse_xml(xml_text: str, config: Config) -> list[Finding]:
         line_num = location.get("@line")
 
         # Skip external files
-        if in_excluded_dir(file_path, config.root, config.exclude_dirs):
+        if in_excluded_dir(file_path, config.root, config.exclude_dirs,
+                                      config.build_dir):
             continue
 
         # Skip certain noisy IDs
@@ -163,7 +164,8 @@ def _parse_text(text: str, config: Config) -> list[Finding]:
             continue
 
         file_path = m.group(1)
-        if in_excluded_dir(file_path, config.root, config.exclude_dirs):
+        if in_excluded_dir(file_path, config.root, config.exclude_dirs,
+                                      config.build_dir):
             continue
 
         findings.append(Finding(
