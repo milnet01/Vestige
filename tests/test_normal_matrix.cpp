@@ -9,9 +9,9 @@
 ///       canonical `mat3(transpose(inverse(model)))` *after*
 ///       per-column normalize() — that's the equivalence the vertex
 ///       shader's `normalize(N * normal)` step requires.
-///   (b) For non-uniform-scale model matrices the helper takes the
-///       full inverse-transpose path so the result is a true
-///       inverse-transpose, not a faster-but-wrong shortcut.
+///   (b) For non-uniform-scale model matrices the result has the
+///       inverse-transpose's directions, not the fast path's wrong ones,
+///       and stays finite when an axis is scaled to zero.
 
 #include <gtest/gtest.h>
 
@@ -89,12 +89,29 @@ TEST(NormalMatrix, NonUniformScaleTakesInverseTransposePath_Pe6)
                                         glm::vec3(2.0f, 1.0f, 0.5f));
     const glm::mat3 result = computeNormalMatrix(model);
 
-    // Diagonal entries should be 0.5, 1.0, 2.0 (inverse-transpose of a
-    // diagonal matrix is diag(1/s)). Pinned exactly so a regression
-    // that returns mat3(model) instead would visibly fail.
-    EXPECT_FLOAT_EQ(result[0][0], 0.5f);
-    EXPECT_FLOAT_EQ(result[1][1], 1.0f);
-    EXPECT_FLOAT_EQ(result[2][2], 2.0f);
+    // The inverse-transpose of a diagonal matrix is diag(1/s), here
+    // (0.5, 1, 2); the helper scales it to a longest column of 1. Pinned
+    // exactly so a regression that returns mat3(model) would visibly fail.
+    EXPECT_FLOAT_EQ(result[0][0], 0.25f);
+    EXPECT_FLOAT_EQ(result[1][1], 0.5f);
+    EXPECT_FLOAT_EQ(result[2][2], 1.0f);
+}
+
+// 3D_E-1643: a flattened object keeps the normals along its flat axis.
+TEST(NormalMatrix, ZeroScaleOnOneAxisGivesFiniteNormalsAlongIt)
+{
+    const glm::mat4 model = glm::scale(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 2.0f));
+    const glm::vec3 n = computeNormalMatrix(model) * glm::normalize(glm::vec3(1.0f, 1.0f, 1.0f));
+    ASSERT_FALSE(glm::any(glm::isnan(n)) || glm::any(glm::isinf(n)))
+        << n.x << ", " << n.y << ", " << n.z;
+    EXPECT_TRUE(nearlyParallel(n, glm::vec3(1.0f, 0.0f, 0.0f)));
+}
+
+TEST(NormalMatrix, MirroredNonUniformScaleKeepsNormalsOutward)
+{
+    const glm::mat4 model = glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 2.0f, 3.0f));
+    const glm::vec3 up = computeNormalMatrix(model) * glm::vec3(0.0f, 1.0f, 0.0f);
+    EXPECT_TRUE(nearlyParallel(up, glm::vec3(0.0f, 1.0f, 0.0f)));
 }
 
 TEST(NormalMatrix, TranslationOnlyKeepsIdentity_Pe6)

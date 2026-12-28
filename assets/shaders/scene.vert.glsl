@@ -119,14 +119,17 @@ out mat3 v_TBN;
 out vec4 v_currentClip_motion;
 out vec4 v_prevClip_motion;
 
-/// Compute cofactor matrix (equivalent to transpose(inverse(m)) * det(m)).
-/// Since we normalize the result, the determinant scaling cancels out.
+/// Compute the cofactor matrix, equivalent to transpose(inverse(m)) * abs(det(m)).
+/// Since we normalize the result, the scaling cancels out.
 /// 3 cross products — much cheaper than inverse() on the GPU.
 mat3 cofactorMatrix(mat3 m)
 {
-    return mat3(cross(m[1], m[2]),
-                cross(m[2], m[0]),
-                cross(m[0], m[1]));
+    mat3 c = mat3(cross(m[1], m[2]),
+                  cross(m[2], m[0]),
+                  cross(m[0], m[1]));
+    // The determinant is negative for a mirrored object. Without its sign
+    // every normal of a mirrored object would point inward.
+    return dot(m[0], c[0]) < 0.0 ? -c : c;
 }
 
 void main()

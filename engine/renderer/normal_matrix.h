@@ -18,13 +18,14 @@
 /// upper-left 3×3 of the model matrix. We return that directly and
 /// avoid the 4×4 inverse + 3×3 transpose entirely. A non-uniform scale
 /// (squash-and-stretch animations, anisotropic billboards) or a shear
-/// (a rotated child under a non-uniformly scaled parent) falls through
-/// to the full inverse-transpose path.
+/// (a rotated child under a non-uniformly scaled parent) takes the
+/// cofactor matrix instead: the inverse-transpose times |det|, which has
+/// the same directions and stays finite when one axis is scaled to zero.
 #pragma once
 
 #include <glm/glm.hpp>
-#include <glm/gtc/matrix_inverse.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace Vestige
@@ -55,7 +56,22 @@ inline glm::mat3 computeNormalMatrix(const glm::mat4& modelMatrix)
     {
         return m3;
     }
-    return glm::mat3(glm::transpose(glm::inverse(modelMatrix)));
+    // The same arithmetic as cofactorMatrix() in scene.vert.glsl, so a mesh
+    // is lit alike drawn alone and in a batch.
+    const glm::mat3 cofactor(glm::cross(m3[1], m3[2]),
+                             glm::cross(m3[2], m3[0]),
+                             glm::cross(m3[0], m3[1]));
+    const float largest = std::sqrt(std::max(glm::dot(cofactor[0], cofactor[0]),
+                                    std::max(glm::dot(cofactor[1], cofactor[1]),
+                                             glm::dot(cofactor[2], cofactor[2]))));
+    if (largest == 0.0f)
+    {
+        return cofactor;  // Two or more axes are zero: no surface is left to light.
+    }
+    // Scaled to a longest column of 1, so a tiny object's normals do not
+    // underflow. The sign keeps a mirrored object's normals pointing outward.
+    const float determinant = glm::dot(m3[0], cofactor[0]);
+    return cofactor * ((determinant < 0.0f ? -1.0f : 1.0f) / largest);
 }
 
 } // namespace Vestige

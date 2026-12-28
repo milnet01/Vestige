@@ -20,9 +20,12 @@ out vec2 v_texCoord;
 /// Computes the cofactor matrix for correct non-uniform scale normal transform.
 mat3 cofactorMatrix(mat3 m)
 {
-    return mat3(cross(m[1], m[2]),
-                cross(m[2], m[0]),
-                cross(m[0], m[1]));
+    mat3 c = mat3(cross(m[1], m[2]),
+                  cross(m[2], m[0]),
+                  cross(m[0], m[1]));
+    // The determinant is negative for a mirrored object. Without its sign
+    // every normal of a mirrored object would point inward.
+    return dot(m[0], c[0]) < 0.0 ? -c : c;
 }
 
 void main()

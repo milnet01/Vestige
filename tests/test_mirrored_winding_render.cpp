@@ -92,7 +92,8 @@ protected:
     /// One plane with this model matrix, lit by a sun from almost overhead.
     /// The bounds are wider than the plane, so a shadow bake fitted to them
     /// leaves the plane in the middle of the layer with empty texels round it.
-    SceneRenderData sceneWith(const glm::mat4* model) const
+    /// @p copies above 1 makes the renderer draw them as one batch.
+    SceneRenderData sceneWith(const glm::mat4* model, int copies = 1) const
     {
         SceneRenderData data;
         data.hasDirectionalLight = true;
@@ -104,16 +105,19 @@ protected:
             item.material = &m_material;
             item.worldMatrix = *model;
             item.worldBounds = AABB{glm::vec3(-4.0f, -1.0f, -4.0f), glm::vec3(4.0f, 1.0f, 4.0f)};
-            item.entityId = 1;
-            data.renderItems.push_back(item);
+            for (int copy = 1; copy <= copies; ++copy)
+            {
+                item.entityId = static_cast<uint32_t>(copy);
+                data.renderItems.push_back(item);
+            }
         }
         return data;
     }
 
     /// The centre pixel of the scene pass, seen from above and in front.
-    glm::vec4 sceneCentre(const glm::mat4* model)
+    glm::vec4 sceneCentre(const glm::mat4* model, int copies = 1)
     {
-        const SceneRenderData data = sceneWith(model);
+        const SceneRenderData data = sceneWith(model, copies);
         // Above and in front of the plane, looking down 45 degrees at its centre.
         Camera camera(glm::vec3(0.0f, 3.0f, 3.0f), -90.0f, -45.0f);
 
@@ -179,6 +183,22 @@ TEST_F(MirroredWindingRenderTest, MirroredPlaneShowsItsFrontInTheScenePass)
         << "mirrored centre (" << mirrored.r << ", " << mirrored.g << ", " << mirrored.b
         << ") differs from its twin (" << plain.r << ", " << plain.g << ", " << plain.b
         << "); empty scene is (" << empty.r << ", " << empty.g << ", " << empty.b << ")";
+}
+
+// 3D_E-1643: a batched draw works out its normals in the vertex shader. They
+// must point outward for a mirrored object, as a single draw's do.
+TEST_F(MirroredWindingRenderTest, MirroredBatchIsLitLikeItsSingleDrawTwin)
+{
+    const glm::vec4 empty = sceneCentre(nullptr);
+    const glm::vec4 single = sceneCentre(&kMirrorX);
+    const glm::vec4 batched = sceneCentre(&kMirrorX, 2);
+
+    ASSERT_GT(distance(single, empty), 0.05f)
+        << "the single plane did not draw, so nothing was tested";
+    EXPECT_LT(distance(batched, single), 0.02f)
+        << "batched centre (" << batched.r << ", " << batched.g << ", " << batched.b
+        << ") differs from the single draw (" << single.r << ", " << single.g << ", "
+        << single.b << ")";
 }
 
 TEST_F(MirroredWindingRenderTest, MirroredPlaneCastsItsTwinsShadow)
