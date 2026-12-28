@@ -28222,6 +28222,11 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   Checked 2026-12-28 on the RX 6600, Mesa 26.2.8: the driver lists
   GL_EXT_memory_object_fd and GL_EXT_semaphore_fd, so OpenGL-Vulkan
   sharing is possible there on Linux (listed, not tried).
+  User, 2026-12-28: "this engine / editor needs to run on other graphics cards as well." So:
+  - The default upscaler must work on every card Vestige supports (AMD, NVIDIA, Intel), Linux and Windows. A method for one maker's cards is an extra, never the only good choice.
+  - What is offered is decided by asking the driver for the features a method needs, not by the maker's name.
+  - Settings copied to another computer, or a changed card, fall back to the default method with a message.
+  - Done when also: the default method is seen working on an AMD, an NVIDIA and an Intel card; a card not available for testing is named as untested.
   **Layman:** In the settings you pick the resolution you want on your screen, and whether Vestige may draw smaller and enlarge the picture, with which method and at which quality.
   Kind: feature.
   Source: user-request-2026-12-28.
