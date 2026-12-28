@@ -19,6 +19,7 @@
 
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
+#include "shader_parity_helpers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -657,6 +658,51 @@ TEST_F(CascadedShadowMapGLTest, SkippedCascadeIsPickedOnlyInsideTheRangeItsMatri
                 << frame;
         }
     }
+}
+
+// 3D_E-1376: a skipped cascade can keep a matrix that does not reach back to
+// the seam. Its map reads as lit there, so blending it in faded real shadows.
+TEST_F(CascadedShadowMapGLTest, SeamBlendsOnlyWithACascadeThatHoldsThePoint)
+{
+    // The shipped blend over two stand-in cascades: the first says shadowed,
+    // the second lit.
+    const std::string scene = Vestige::Test::readShaderFile("scene.frag.glsl");
+    std::string shader =
+        "#version 450 core\n"
+        "layout(location = 0) out vec4 outColor;\n"
+        "const int u_cascadeCount = 2;\n"
+        "const float u_cascadeSplits[4] = float[4](10.0, 100.0, 0.0, 0.0);\n"
+        "const vec3 v_fragPosition = vec3(0.5, 0.0, 0.0);\n"
+        "uniform float v_viewDepth;\n"
+        "uniform float u_nextCascadeScale;\n"
+        "mat4 u_cascadeLightSpaceMatrices[4];\n"
+        "float calcShadowForCascade(int cascade, vec3 normal, vec3 lightDir)"
+        " { return cascade == 0 ? 1.0 : 0.0; }\n";
+    for (const char* name : {"getCascadeIndex", "cascadeCovers", "calcShadow"})
+    {
+        shader += Vestige::Test::extractGlslFunction(scene, name) + "\n";
+    }
+    shader +=
+        "void main()\n"
+        "{\n"
+        "    for (int i = 0; i < 4; i++) u_cascadeLightSpaceMatrices[i] = mat4(1.0);\n"
+        "    u_cascadeLightSpaceMatrices[1] ="
+        " mat4(mat3(u_nextCascadeScale));\n"
+        "    outColor = vec4(calcShadow(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0)));\n"
+        "}\n";
+    Vestige::Test::ShaderProgram program(shader);
+    ASSERT_TRUE(program.valid());
+
+    const auto shadowAt = [&program](float viewDepth, float nextCascadeScale)
+    {
+        return program.run({{"v_viewDepth", viewDepth},
+                            {"u_nextCascadeScale", nextCascadeScale}}).r;
+    };
+    // The blend runs over the last fifth of the first cascade: 8 to 10.
+    EXPECT_NEAR(shadowAt(5.0f, 1.0f), 1.0f, 1e-4f);
+    EXPECT_NEAR(shadowAt(9.5f, 1.0f), 0.25f, 1e-4f) << "the seam is no longer blended";
+    EXPECT_NEAR(shadowAt(9.5f, 4.0f), 1.0f, 1e-4f)
+        << "a map that does not hold the point faded the shadow";
 }
 
 // =============================================================================

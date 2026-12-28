@@ -458,6 +458,14 @@ float calcShadowForCascade(int cascade, vec3 normal, vec3 lightDir)
     return shadow;
 }
 
+/// True where a cascade's shadow map holds the point. Outside it the map reads
+/// as fully lit.
+bool cascadeCovers(int cascade, vec3 worldPosition)
+{
+    vec3 clip = (u_cascadeLightSpaceMatrices[cascade] * vec4(worldPosition, 1.0)).xyz;
+    return all(lessThanEqual(abs(clip), vec3(1.0)));
+}
+
 /// Calculates shadow factor from cascaded shadow maps with cascade blending.
 /// Returns 0.0 (fully lit) to 1.0 (fully in shadow).
 float calcShadow(vec3 normal, vec3 lightDir)
@@ -484,7 +492,9 @@ float calcShadow(vec3 normal, vec3 lightDir)
         float cascadeRange = splitDist - prevSplit;
         float blendStart = splitDist - cascadeRange * 0.2;
 
-        if (depth > blendStart)
+        // The next cascade may keep an older matrix for a few frames while the
+        // split moves, and then not reach back this far.
+        if (depth > blendStart && cascadeCovers(cascade + 1, v_fragPosition))
         {
             float blendFactor = (depth - blendStart) / (splitDist - blendStart);
             float nextShadow = calcShadowForCascade(cascade + 1, normal, lightDir);
