@@ -29,6 +29,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -199,6 +200,41 @@ TEST_F(MirroredWindingRenderTest, MirroredBatchIsLitLikeItsSingleDrawTwin)
         << "batched centre (" << batched.r << ", " << batched.g << ", " << batched.b
         << ") differs from the single draw (" << single.r << ", " << single.g << ", "
         << single.b << ")";
+}
+
+// 3D_E-1646: a model file may hold zero-length normals. The plane without
+// normals gets the shader's stand-in, straight up, which is the plane's own.
+TEST_F(MirroredWindingRenderTest, PlaneWithZeroNormalsIsLitNotInvalid)
+{
+    const auto corner = [](float x, float z)
+    {
+        Vertex v{};
+        v.position = glm::vec3(x, 0.0f, z);
+        v.color = glm::vec3(1.0f);
+        return v;
+    };
+    const std::vector<Vertex> corners = {corner(-1.0f, -1.0f), corner(-1.0f, 1.0f),
+                                         corner(1.0f, 1.0f), corner(1.0f, -1.0f)};
+    const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
+    std::vector<Vertex> withNormals = corners;
+    for (Vertex& v : withNormals)
+    {
+        v.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+    }
+
+    m_plane->upload(withNormals, indices);
+    const glm::vec4 plain = sceneCentre(&kIdentity);
+    m_plane = std::make_unique<Mesh>();
+    m_plane->upload(corners, indices);
+    const glm::vec4 zeroNormals = sceneCentre(&kIdentity);
+
+    ASSERT_GT(plain.r, 0.05f) << "the plane with normals did not draw lit";
+    ASSERT_TRUE(std::isfinite(zeroNormals.r) && std::isfinite(zeroNormals.g)
+                && std::isfinite(zeroNormals.b))
+        << zeroNormals.r << ", " << zeroNormals.g << ", " << zeroNormals.b;
+    EXPECT_LT(distance(zeroNormals, plain), 0.02f)
+        << "(" << zeroNormals.r << ", " << zeroNormals.g << ", " << zeroNormals.b
+        << ") against (" << plain.r << ", " << plain.g << ", " << plain.b << ")";
 }
 
 TEST_F(MirroredWindingRenderTest, MirroredPlaneCastsItsTwinsShadow)

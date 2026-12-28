@@ -1175,7 +1175,11 @@ void main()
     }
     else
     {
-        norm = normalize(v_normal);
+        // A badly made model can carry zero-length normals, which cannot be
+        // normalised; it gets the loader's own stand-in, straight up. Not
+        // safeNormalize: a batch of tiny objects has normals below its limit.
+        float normalLenSq = dot(v_normal, v_normal);
+        norm = normalLenSq > 0.0 ? v_normal * inversesqrt(normalLenSq) : vec3(0.0, 1.0, 0.0);
     }
 
     // safeNormalize so a fragment coincident with the camera origin
