@@ -26,6 +26,29 @@ may change any interface without notice.
 
 ## [Unreleased]
 
+### 2026-12-28 Fixed — menus, key bindings and the model preview
+
+- **Fixed**: menu buttons no longer overlap at large interface scales. A click
+  on Settings could quit the game before (3D_E-1623).
+- **Fixed**: the main, pause and settings menus fit the window at any size, and
+  a click lands on the button drawn there. Text keeps its size in a smaller
+  window for as long as there is room, and buttons that do not fit scroll
+  (3D_E-1624).
+- **Fixed**: header, sidebar and footer text in Settings grows with the
+  interface scale (3D_E-1623).
+- **Fixed**: clicking a key binding in the editor's Settings opens the capture
+  dialog, so it can be changed (3D_E-1591).
+- **Fixed**: numbers typed into water, particle, fog octave and terrain brush
+  fields stop at the field's limits. A large wave count could hang the editor
+  before (3D_E-1585).
+- **Fixed, lost settings**: water reflection mode, the refraction switch and
+  each texture's filter are saved with the scene (3D_E-1586).
+- **Fixed**: the model preview puts each part in its place, plays animation
+  clips, hides surfaces behind others and zooms to suit the model's size. The
+  material preview shows the near side of its ball (3D_E-1592).
+- **Changed**: a model's overall size now counts where its parts are placed
+  (3D_E-1592).
+
 ### 2026-12-28 Fixed — painting and placing in the editor
 
 - **Fixed**: painted plants, scattered objects and trees land under the cursor

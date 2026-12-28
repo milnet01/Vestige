@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1771 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1776 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -21473,7 +21473,7 @@ until every batch is done.
   Priority: 2 — loses work silently.
   Lanes: editor.
 
-- 📋 [3D_E-1585] **A typed wave count cannot go past four. Typed particle values stay inside their limits.**
+- ✅ [3D_E-1585] **A typed wave count cannot go past four. Typed particle values stay inside their limits.**
   Part 1. A typed wave count cannot go past four.
   Where: engine/editor/panels/inspector_panel.cpp water section.
   What: Ctrl+click input is unclamped and indexes past the array.
@@ -21485,13 +21485,15 @@ until every batch is done.
   Fix: AlwaysClamp the section.
   Done when: 2000000000 becomes the maximum.
   Review ref: 16-5, 16-12.
+  Shipped 2026-12-28 in 0d2268d5. Tests:
+  test_inspector_typed_limits.cpp.
   **Layman:** Typing a large wave count can hang or corrupt the editor. Typing a huge particle count can close the editor.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — memory write and hang from one typed value.
   Lanes: editor, scene.
 
-- 📋 [3D_E-1586] **Water reflection mode and refraction are saved. A texture filter choice is saved.**
+- ✅ [3D_E-1586] **Water reflection mode and refraction are saved. A texture filter choice is saved.**
   Part 1. Water reflection mode and refraction are saved.
   Where: engine/utils/entity_serializer.cpp serializeWaterSurface.
   What: neither field is written or read.
@@ -21503,6 +21505,8 @@ until every batch is done.
   Fix: save it per texture slot.
   Done when: reload keeps Nearest.
   Review ref: 16-6, 16-11.
+  Shipped 2026-12-28 in b40d9377. Tests: test_material_json.cpp,
+  test_entity_serializer_registry.cpp.
   **Layman:** Water reflection settings reset on reload and after Play then Stop. The texture filter choice is forgotten on reload.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -21570,19 +21574,21 @@ until every batch is done.
   Priority: 2 — loses work for keyboard users.
   Lanes: editor.
 
-- 📋 [3D_E-1591] **Clicking a key binding opens the capture dialog.**
+- ✅ [3D_E-1591] **Clicking a key binding opens the capture dialog.**
   Where: engine/editor/panels/settings_editor_panel.cpp.
   What: the popup is opened under one ID and drawn under another.
   Fix: set a flag in the cell and open after EndTable.
   Done when: a UI test sees the modal open.
   Review ref: 18-1.
+  Shipped 2026-12-28 in 11d5364a. Tests:
+  test_settings_editor_rebind.cpp.
   **Layman:** Keys cannot be rebound: clicking does nothing.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — the whole feature is dead.
   Lanes: editor.
 
-- 📋 [3D_E-1592] **The model preview places each part where the model does. Playing a clip moves the previewed mesh. The model preview hides back parts behind front parts. Zooming a large model is smooth.**
+- ✅ [3D_E-1592] **The model preview places each part where the model does. Playing a clip moves the previewed mesh. The model preview hides back parts behind front parts. Zooming a large model is smooth.**
   Part 1. The model preview places each part where the model does.
   Where: engine/editor/panels/model_viewer_panel.cpp.
   What: node transforms are ignored in drawing and framing.
@@ -21604,6 +21610,7 @@ until every batch is done.
   Fix: derive limits and far plane from bounds.
   Done when: a 200 m model zooms stepwise.
   Review ref: 18-2, 18-3, 18-4, 18-19.
+  Shipped 2026-12-28 in 13276c79. Tests: test_model_preview.cpp.
   **Layman:** Models with several parts show them piled together. Play runs the timeline but the model stays still. Rear parts of a model show through the front. One scroll step on a large model jumps inside it.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -22096,7 +22103,7 @@ until every batch is done.
   Priority: 3 — accessibility setting, partial until rebuild.
   Lanes: ui, accessibility.
 
-- 📋 [3D_E-1623] **Footer button text grows with interface scale. Menu buttons never overlap at any interface scale.**
+- ✅ [3D_E-1623] **Footer button text grows with interface scale. Menu buttons never overlap at any interface scale.**
   Part 1. Footer button text grows with interface scale.
   Where: engine/ui/menu_prefabs.cpp Settings header and footer
   What: widths do not scale.
@@ -22108,18 +22115,20 @@ until every batch is done.
   Fix: step by drawnHeight plus gap, keeping the stack on screen.
   Done when: no two menu button rectangles intersect at any preset.
   Review ref: 24-5, 24-6.
+  Shipped 2026-12-28 in 44ef364a. Tests: test_menu_window_fit.cpp.
   **Layman:** At the largest size, Apply and Revert have smaller text than at normal size. At large sizes, clicking Settings can quit the game.
   Kind: fix.
   Source: review-code-2026-12-23.
   Priority: 2 — an ordinary click closes the game at 1.5x-2x.
   Lanes: ui, accessibility.
 
-- 📋 [3D_E-1624] **Menus fit and can be clicked at any window size.**
+- ✅ [3D_E-1624] **Menus fit and can be clicked at any window size.**
   Where: engine/ui/menu_prefabs.cpp; engine/systems/ui_system.cpp
   What: no mapping from the design canvas to the window.
   Fix: scale and centre a 1920x1080 canvas for drawing and hit tests.
   Done when: at 1280x720 every menu button lies inside the window and takes clicks.
   Review ref: 24-7.
+  Shipped 2026-12-28 in 44ef364a. Tests: test_menu_window_fit.cpp.
   **Layman:** In a window smaller than 1920x1080, some menu buttons are off screen.
   Kind: fix.
   Source: review-code-2026-12-23.
@@ -24652,6 +24661,62 @@ until every batch is done.
   Source: fixer-2026-12-28.
   Priority: 4 — shows only on bumpy ground.
   Lanes: editor, environment.
+
+- 📋 [3D_E-1772] **Every choice in a long list can be reached with the mouse.**
+  Where: engine/ui/ui_dropdown.cpp visibleMenuHeight, optionAt, renderOpenList.
+  What: the open list is cut at the theme's largest height and does not scroll.
+  Done when: each language can be picked with the wheel and a click.
+  **Layman:** The language list shows six of its nine languages to the mouse; the rest need the keyboard.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 3 — some languages cannot be picked with a mouse.
+  Lanes: ui, accessibility.
+
+- 📋 [3D_E-1773] **Typed values stay inside their limits in every editor panel.**
+  Where: navigation bake, most fog fields, slope and noise settings, and the
+  inspector sections that 3D_E-1585 did not cover.
+  Fix: ImGuiSliderFlags_AlwaysClamp, or a reason at the field.
+  Done when: typing a value past each limit gives the limit.
+  **Layman:** Some boxes still accept a number outside their range.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 3 — needs an odd typed value; the water and particle ones are fixed.
+  Lanes: editor.
+
+- 📋 [3D_E-1774] **Menu clicks land correctly on a scaled Wayland desktop.**
+  What: the mouse position and the window size may use different units there.
+  A suspicion from reading the code; check it first.
+  Done when: a click at 150% scaling hits the button drawn under it, or the
+  suspicion is shown wrong.
+  **Layman:** On a scaled desktop, clicks might land beside the button.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 4 — not checked yet; needs a scaled desktop.
+  Lanes: ui, core.
+
+- 📋 [3D_E-1775] **A part without bone weights keeps its shape under an animated model.**
+  Where: assets/shaders/scene.vert.glsl, the u_hasBones branches.
+  What: weights of zero give a zero matrix, so such a part would collapse to a
+  point if u_hasBones is set for it. model_preview.vert.glsl guards this.
+  Check first whether any mesh reaches it, and look at the shadow shaders too.
+  Done when: a rigid part under an animator draws, or cannot get there.
+  **Layman:** A rigid part of an animated model might vanish.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 4 — not checked yet.
+  Lanes: renderer, animation.
+
+- 📋 [3D_E-1776] **The oversized font test passes on the Windows box.**
+  Where: tests/test_text_rendering.cpp,
+  FontGLTest.AtlasTallerThanTextureLimitFailsTheLoad, on the GTX 1050.
+  What: the test expects the load to fail, and it fails there. Cause not looked
+  into.
+  Done when: it passes there, or the loader's fault behind it is fixed.
+  **Layman:** One font test fails on the Windows PC.
+  Kind: fix.
+  Source: fixer-2026-12-28.
+  Priority: 4 — one test on one machine.
+  Lanes: tests, renderer.
 
 ## 0.3.0 — An editor a builder can use
 
