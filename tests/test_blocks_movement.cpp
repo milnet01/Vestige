@@ -80,8 +80,8 @@ TEST(BlocksMovement, CollidersCarryTheirEntityAndSurfaceMaterial)
     EXPECT_EQ(tags[1].material, SurfaceMaterial::Wood);
 }
 
-// A moving body stands for its mesh, so the mesh gets no static box. A shape too
-// thin for Jolt makes no body: without its box nothing would stop at it.
+// A moving body stands for its mesh, so the mesh gets no static box. A shape under
+// the smallest size makes no body: without its box nothing would stop at it.
 TEST(BlocksMovement, OnlyAMadeMovingBodyReplacesTheBox)
 {
     PhysicsWorld world;
@@ -96,7 +96,7 @@ TEST(BlocksMovement, OnlyAMadeMovingBodyReplacesTheBox)
         return entity;
     };
     addMoving("Crate", glm::vec3(0.5f));
-    const Entity* sheet = addMoving("Sheet", glm::vec3(0.5f, 0.01f, 0.5f));
+    const Entity* sheet = addMoving("Sheet", glm::vec3(0.5f, 0.0005f, 0.5f));
     PhysicsSceneSync::step(scene, world);
 
     std::vector<AABB> colliders;

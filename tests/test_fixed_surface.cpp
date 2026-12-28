@@ -134,17 +134,17 @@ TEST(FixedSurface, ACrateBehavesTheSameOnEveryKind)
     }
 }
 
-// The bounce left unset follows the motion type, and says the same as
-// PhysicsWorld::createDynamicBody does.
-TEST(FixedSurface, ABodyWithNoBounceOfItsOwnBouncesOnlyWhenItMoves)
+// The bounce left unset follows the motion type: only a dynamic body has some,
+// the same as PhysicsWorld::createDynamicBody gives.
+TEST(FixedSurface, ABodyWithNoBounceOfItsOwnBouncesOnlyWhenDynamic)
 {
     PhysicsWorld world;
     ASSERT_TRUE(world.initialize());
     {
         const JPH::BodyID plain = world.createDynamicBody(
             new JPH::BoxShape(JPH::Vec3(0.5f, 0.5f, 0.5f)), glm::vec3(0.0f, 5.0f, 0.0f));
-        const float ofMoving = world.getBodyInterface().GetRestitution(plain);
-        EXPECT_FLOAT_EQ(ofMoving, 0.3f);
+        const float ofDynamic = world.getBodyInterface().GetRestitution(plain);
+        EXPECT_FLOAT_EQ(ofDynamic, 0.3f);
         for (const BodyMotionType motion :
              {BodyMotionType::STATIC, BodyMotionType::DYNAMIC, BodyMotionType::KINEMATIC})
         {
@@ -153,7 +153,7 @@ TEST(FixedSurface, ABodyWithNoBounceOfItsOwnBouncesOnlyWhenItMoves)
             body->motionType = motion;
             body->createBody(world);
             EXPECT_FLOAT_EQ(world.getBodyInterface().GetRestitution(body->getBodyId()),
-                            motion == BodyMotionType::STATIC ? 0.0f : ofMoving)
+                            motion == BodyMotionType::DYNAMIC ? ofDynamic : 0.0f)
                 << static_cast<int>(motion);
             body->destroyBody();
         }
