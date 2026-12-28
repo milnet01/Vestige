@@ -78,6 +78,24 @@ void registerPureNodeTypes(NodeTypeRegistry& registry)
     });
 
     registry.registerNode({
+        "GetWorldPosition",
+        "Get World Position",
+        "Entity",
+        "Gets where an entity is in the world, also when it is part of another",
+        {{PinKind::DATA, "entity", ScriptDataType::ENTITY, ScriptValue::entityId(0)}},
+        {{PinKind::DATA, "position", ScriptDataType::VEC3, ScriptValue(glm::vec3(0.0f))}},
+        "",
+        true, false,
+        [](ScriptContext& ctx, const ScriptNodeInstance& node)
+        {
+            const uint32_t id = ctx.readInputAs<uint32_t>(node, "entity");
+            const Entity* e = ctx.resolveEntity(id);
+            ctx.setOutput(node, "position",
+                          ScriptValue(e ? e->getWorldPosition() : glm::vec3(0.0f)));
+        }
+    });
+
+    registry.registerNode({
         "GetRotation",
         "Get Rotation",
         "Entity",

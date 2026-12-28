@@ -120,7 +120,7 @@ TEST_F(NodeLibraryTest, RegistersExpectedActionNodes)
 TEST_F(NodeLibraryTest, RegistersExpectedPureNodes)
 {
     const char* expected[] = {
-        "GetPosition", "GetRotation", "FindEntityByName",
+        "GetPosition", "GetWorldPosition", "GetRotation", "FindEntityByName",
         "MathAdd", "MathSub", "MathMul", "MathDiv",
         "MathClamp", "MathLerp",
         "GetDistance", "VectorNormalize", "DotProduct", "CrossProduct",

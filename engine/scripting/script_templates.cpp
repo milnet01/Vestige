@@ -29,6 +29,13 @@ void setNodeProperty(ScriptGraph& graph, uint32_t nodeId,
     }
 }
 
+/// @brief Makes a PlaySound node play where the script's own entity is.
+void playAtOwner(ScriptGraph& graph, uint32_t playSound, float posX, float posY)
+{
+    const uint32_t position = graph.addNode("GetWorldPosition", posX, posY);
+    graph.addConnection(position, "position", playSound, "position");
+}
+
 // ---------------------------------------------------------------------------
 // Template: Door Opens
 // ---------------------------------------------------------------------------
@@ -52,6 +59,7 @@ ScriptGraph buildDoorTemplate()
     graph.addConnection(onEnter, "Entered", doOnce, "Exec");
     graph.addConnection(doOnce,  "Then",   playAnim,  "Exec");
     graph.addConnection(doOnce,  "Then",   playSound, "Exec");
+    playAtOwner(graph, playSound, 220.0f, 160.0f);
 
     setNodeProperty(graph, playAnim,  "clipName", ScriptValue(std::string("DoorOpen")));
     setNodeProperty(graph, playAnim,  "blendTime", ScriptValue(0.2f));
@@ -65,13 +73,13 @@ ScriptGraph buildDoorTemplate()
 // Template: Collectible Item
 // ---------------------------------------------------------------------------
 //
-//     OnTriggerEnter ─▶ PlaySound("pickup.ogg") ─▶ SetVariable(score = 1) ─▶ DestroyEntity(self)
+//     OnTriggerEnter ─▶ PlaySound("pickup.ogg") ─▶ SetVariable(score) ─▶ DestroyEntity(self)
+//                                 GetVariable(score) ─▶ MathAdd(+ 1) ─▶ Value
 //
-// Pattern: an overlap volume on a pickup plays a jingle, sets the
+// Pattern: an overlap volume on a pickup plays a jingle, adds 1 to the
 // scene's "score" variable, then removes the pickup from the scene. The
-// SetVariable uses its Any-type ``Value`` pin with a literal 1 — live
-// games typically chain a GetVariable + MathAdd for "+= 1", but the
-// simpler form here keeps the starter graph readable.
+// score belongs to the scene, so it outlives the pickup and every pickup
+// adds to the same one.
 ScriptGraph buildCollectibleTemplate()
 {
     ScriptGraph graph;
@@ -81,16 +89,24 @@ ScriptGraph buildCollectibleTemplate()
     uint32_t playSound = graph.addNode("PlaySound", 220.0f, 0.0f);
     uint32_t setScore  = graph.addNode("SetVariable", 440.0f, 0.0f);
     uint32_t destroy   = graph.addNode("DestroyEntity", 660.0f, 0.0f);
+    uint32_t getScore  = graph.addNode("GetVariable", 0.0f, 160.0f);
+    uint32_t addOne    = graph.addNode("MathAdd", 220.0f, 160.0f);
 
     graph.addConnection(onEnter,   "Entered", playSound, "Exec");
     graph.addConnection(playSound, "Then",    setScore,  "Exec");
     graph.addConnection(setScore,  "Then",    destroy,   "Exec");
+    graph.addConnection(getScore,  "Value",   addOne,    "A");
+    graph.addConnection(addOne,    "Result",  setScore,  "Value");
+    playAtOwner(graph, playSound, 0.0f, 320.0f);
 
     setNodeProperty(graph, playSound, "clipPath", ScriptValue(std::string("sounds/pickup.ogg")));
     setNodeProperty(graph, playSound, "volume",   ScriptValue(1.0f));
-    setNodeProperty(graph, setScore,  "Name",     ScriptValue(std::string("score")));
-    setNodeProperty(graph, setScore,  "Value",    ScriptValue(1.0f));
-    setNodeProperty(graph, setScore,  "Scope",    ScriptValue(std::string("scene")));
+    setNodeProperty(graph, addOne,    "B",        ScriptValue(1.0f));
+    for (const uint32_t node : {getScore, setScore})
+    {
+        setNodeProperty(graph, node, "Name",  ScriptValue(std::string("score")));
+        setNodeProperty(graph, node, "Scope", ScriptValue(std::string("scene")));
+    }
 
     return graph;
 }
@@ -127,8 +143,9 @@ ScriptGraph buildDamageZoneTemplate()
 //
 //     OnTriggerEnter ─▶ DoOnce ─▶ SetVariable(lastCheckpoint = entity) ─▶ PrintToScreen
 //
-// Pattern: on first entry, record the ID of the entity that entered in a
-// graph-scoped variable, which lasts only as long as this script instance.
+// Pattern: on first entry, record the ID of the entity that entered in the
+// scene's "lastCheckpoint" variable, where other scripts can read it until
+// the scene closes.
 // PrintToScreen gives the designer visual confirmation while iterating;
 // they can delete it once the checkpoint UI exists.
 ScriptGraph buildCheckpointTemplate()
@@ -148,6 +165,7 @@ ScriptGraph buildCheckpointTemplate()
     graph.addConnection(onEnter, "otherEntity", setVar, "Value");
 
     setNodeProperty(graph, setVar, "Name",    ScriptValue(std::string("lastCheckpoint")));
+    setNodeProperty(graph, setVar, "Scope",   ScriptValue(std::string("scene")));
     setNodeProperty(graph, print,  "Message", ScriptValue(std::string("Checkpoint reached.")));
 
     return graph;
@@ -224,11 +242,11 @@ const char* gameplayTemplateDescription(GameplayTemplate which)
     case GameplayTemplate::DOOR_OPENS:
         return "On trigger overlap, plays a door-open animation and sound (once).";
     case GameplayTemplate::COLLECTIBLE_ITEM:
-        return "On overlap, plays a pickup sound, sets the score to 1, then destroys self.";
+        return "On overlap, plays a pickup sound, adds 1 to the scene's score, then destroys self.";
     case GameplayTemplate::DAMAGE_ZONE:
         return "On overlap, publishes a 'damage' event with a configurable amount.";
     case GameplayTemplate::CHECKPOINT:
-        return "On first overlap, records the player entity as the last checkpoint.";
+        return "On first overlap, records who entered in the scene's lastCheckpoint variable.";
     case GameplayTemplate::DIALOGUE_TRIGGER:
         return "On first overlap, publishes a 'dialogue_started' event with a line ID.";
     case GameplayTemplate::COUNT:

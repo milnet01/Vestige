@@ -9,6 +9,12 @@
 #include "scripting/event_nodes.h"
 #include "scripting/action_nodes.h"
 #include "scripting/flow_nodes.h"
+#include "scripting/pure_nodes.h"
+#include "scripting/script_context.h"
+#include "scripting/scripting_system.h"
+#include "core/engine.h"
+#include "scene/entity.h"
+#include "scene/scene.h"
 
 #include <gtest/gtest.h>
 
@@ -31,6 +37,7 @@ struct TemplateRegistry : ::testing::Test
         registerEventNodeTypes(m_registry);
         registerActionNodeTypes(m_registry);
         registerFlowNodeTypes(m_registry);
+        registerPureNodeTypes(m_registry);
     }
 
     NodeTypeRegistry m_registry;
@@ -178,5 +185,95 @@ TEST_F(TemplateRegistry, AllTemplatesUseTriggerEntryPoint)
             if (n.typeName == "OnTriggerEnter") { hasTriggerEnter = true; break; }
         }
         EXPECT_TRUE(hasTriggerEnter) << gameplayTemplateDisplayName(t);
+    }
+}
+
+// --- What the templates do when they run (3D_E-1548, 3D_E-1788) -------------
+
+namespace
+{
+
+/// Runs a template on the entity "Prop", which stands at (10, 2, -3) as a child
+/// of another entity. `soundPlaces` holds where its sounds played.
+struct RunningTemplate
+{
+    Engine engine;
+    Scene* scene = nullptr;
+    ScriptingSystem sys;
+    std::vector<glm::vec3> soundPlaces;
+    uint32_t propId = 0;
+
+    RunningTemplate()
+    {
+        engine.getSceneManager().attachEventBus(engine.getEventBus());
+        engine.getSceneManager().createScene("s");
+        engine.getSceneManager().setActiveScene("s");
+        scene = engine.getSceneManager().getActiveScene();
+        EXPECT_TRUE(sys.initialize(engine));
+
+        NodeTypeDescriptor playSound = *sys.nodeRegistry().findNode("PlaySound");
+        playSound.execute = [this](ScriptContext& ctx, const ScriptNodeInstance& node)
+        {
+            soundPlaces.push_back(ctx.readInputAs<glm::vec3>(node, "position"));
+            ctx.triggerOutput(node, "Then");
+        };
+        sys.nodeRegistry().registerNode(playSound);
+    }
+
+    ~RunningTemplate() { sys.shutdown(); }
+
+    /// @a visitor walks into the template's trigger zone.
+    void enter(GameplayTemplate which, uint32_t visitor)
+    {
+        Entity* parent = scene->createEntity("Building");
+        parent->transform.position = glm::vec3(10.0f, 0.0f, 0.0f);
+        Entity* prop = parent->addChild(std::make_unique<Entity>("Prop"));
+        prop->transform.position = glm::vec3(0.0f, 2.0f, -3.0f);
+        scene->registerEntityRecursive(prop);
+        parent->update(0.0f);
+        propId = prop->getId();
+
+        const ScriptGraph graph = buildGameplayTemplate(which);
+        ScriptInstance instance;
+        instance.initialize(graph, propId);
+        Blackboard entityStore;
+        sys.registerInstance(instance, &entityStore);
+        ASSERT_TRUE(sys.isInstanceActive(&instance)) << graph.name << " does not compile";
+        ScriptNodeInstance* zone =
+            instance.getNodeInstance(instance.nodesByType("OnTriggerEnter").at(0));
+        zone->outputValues[internPin("otherEntity")] = ScriptValue::entityId(visitor);
+        sys.triggerOutput(instance, *zone, "Entered");
+        sys.unregisterInstance(instance);
+    }
+};
+
+}  // namespace
+
+TEST(RunningGameplayTemplates, EachPickupAddsToTheScenesScore_1548)
+{
+    RunningTemplate rig;
+    rig.enter(GameplayTemplate::COLLECTIBLE_ITEM, 7);
+    EXPECT_FLOAT_EQ(rig.sys.sceneBlackboard().get("score").asFloat(), 1.0f);
+    EXPECT_EQ(rig.scene->findEntityById(rig.propId), nullptr);
+    rig.enter(GameplayTemplate::COLLECTIBLE_ITEM, 7);
+    EXPECT_FLOAT_EQ(rig.sys.sceneBlackboard().get("score").asFloat(), 2.0f);
+}
+
+TEST(RunningGameplayTemplates, TheCheckpointIsReadableElsewhere_1548)
+{
+    RunningTemplate rig;
+    rig.enter(GameplayTemplate::CHECKPOINT, 7);
+    EXPECT_EQ(rig.sys.sceneBlackboard().get("lastCheckpoint").asEntityId(), 7u);
+}
+
+TEST(RunningGameplayTemplates, SoundsPlayWhereTheirEntityIs_1548)
+{
+    for (const GameplayTemplate which :
+         {GameplayTemplate::DOOR_OPENS, GameplayTemplate::COLLECTIBLE_ITEM})
+    {
+        RunningTemplate rig;
+        rig.enter(which, 7);
+        EXPECT_EQ(rig.soundPlaces, std::vector<glm::vec3>{glm::vec3(10.0f, 2.0f, -3.0f)})
+            << gameplayTemplateDisplayName(which);
     }
 }
