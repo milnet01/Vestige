@@ -302,6 +302,7 @@ grab, throw and freeze keys, F1, F2, F11, F12 and O can be changed under
 | left **Ctrl**    | Hold to move faster                                |
 | **Space** / left **Shift** | Fly up / down                            |
 | **G**            | Switch between flying and walking on the ground    |
+| **P**            | Switch between the simple movement you start with and movement that uses the physics engine |
 | **E**            | Push the object you look at                        |
 | **R**            | Grab the object you look at; press again to drop it |
 | **T**            | Throw the object you hold                          |
