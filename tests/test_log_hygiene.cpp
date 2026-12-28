@@ -222,6 +222,19 @@ TEST_F(LogHygieneTest, LipSyncRejectionDoesNotLogTheRejectedFolder)
     EXPECT_FALSE(anyEntryContains(m_dir.string()));
 }
 
+// 3D_E-1489
+TEST_F(LogHygieneTest, AMissingLipSyncTrackDoesNotLogItsFolder)
+{
+    LipSyncPlayer::setSandboxRoots({m_dir});
+    LipSyncPlayer player;
+    EXPECT_FALSE(player.loadTrack((m_dir / "missing.json").string()));
+    EXPECT_FALSE(player.loadTrack((m_dir / "missing.tsv").string()));
+    LipSyncPlayer::setSandboxRoots({});
+    EXPECT_TRUE(anyEntryContains("missing.json"));
+    EXPECT_TRUE(anyEntryContains("missing.tsv"));
+    EXPECT_FALSE(anyEntryContains(m_dir.string()));
+}
+
 // C-692
 TEST_F(LogHygieneTest, ScriptGraphLogsDoNotCarryTheFolder)
 {

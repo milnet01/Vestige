@@ -10,6 +10,8 @@
 #include "animation/viseme_map.h"
 #include "utils/spsc_ring.h"
 
+#include <nlohmann/json_fwd.hpp>
+
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -228,6 +230,10 @@ public:
     const AudioAnalyzer& getAnalyzer() const;
 
 private:
+    /// @brief Takes a Rhubarb track out of a parsed document. On failure the
+    ///        loaded track is kept.
+    bool loadTrackFromJson(const nlohmann::json& doc);
+
     /// @brief Finds the cue index active at the given time (binary search).
     int findCueAtTime(float time) const;
 

@@ -11,18 +11,19 @@
 /// Output is fed to FacialAnimator::setLipSyncWeights() which handles the
 /// emotion/lip-sync merge in mergeAndApply().
 #include "animation/lip_sync.h"
-#include "utils/json_number.h"
 
 #include "animation/facial_animation.h"
 #include "core/logger.h"
+#include "utils/json_number.h"
+#include "utils/json_size_cap.h"
 #include "utils/path_sandbox.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <sstream>
 
 namespace Vestige
@@ -172,41 +173,33 @@ bool LipSyncPlayer::loadTrack(const std::string& trackPath)
 
     // Rhubarb tracks are small (seconds of audio → KB of JSON); cap at 16 MB
     // to reject pathological inputs without eliminating legitimate tracks.
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    const std::uintmax_t sz = fs::file_size(safePath, ec);
-    if (ec)
-    {
-        Logger::error("LipSyncPlayer: Failed to stat track file: " + trackPath);
-        return false;
-    }
     constexpr std::uintmax_t MAX_LIPSYNC_BYTES = 16ULL * 1024ULL * 1024ULL;
-    if (sz > MAX_LIPSYNC_BYTES)
+    if (isTsv)
     {
-        Logger::error("LipSyncPlayer: Track file exceeds "
-            + std::to_string(MAX_LIPSYNC_BYTES) + "-byte cap: " + trackPath
-            + " (" + std::to_string(sz) + " bytes)");
-        return false;
+        const auto text =
+            JsonSizeCap::loadTextFileWithSizeCap(safePath, "LipSyncPlayer", MAX_LIPSYNC_BYTES);
+        return text && loadTrackFromTSV(*text);
     }
-
-    std::ifstream file(safePath);
-    if (!file.is_open())
-    {
-        Logger::error("LipSyncPlayer: Failed to open track file: " + trackPath);
-        return false;
-    }
-
-    std::string content((std::istreambuf_iterator<char>(file)),
-                         std::istreambuf_iterator<char>());
-    return isTsv ? loadTrackFromTSV(content) : loadTrackFromString(content);
+    const auto document =
+        JsonSizeCap::loadJsonWithSizeCap(safePath, "LipSyncPlayer", MAX_LIPSYNC_BYTES, true);
+    return document && loadTrackFromJson(*document);
 }
 
 bool LipSyncPlayer::loadTrackFromString(const std::string& json)
 {
+    const auto document = nlohmann::json::parse(json, nullptr, false);
+    if (document.is_discarded())
+    {
+        Logger::error("LipSyncPlayer: Failed to parse JSON");
+        return false;
+    }
+    return loadTrackFromJson(document);
+}
+
+bool LipSyncPlayer::loadTrackFromJson(const nlohmann::json& doc)
+{
     try
     {
-        auto doc = nlohmann::json::parse(json);
-
         // Build into a local track: a failure part-way keeps the loaded one.
         LipSyncTrack track;
 
@@ -308,7 +301,7 @@ bool LipSyncPlayer::loadTrackFromString(const std::string& json)
     }
     catch (const std::exception& e)
     {
-        Logger::error(std::string("LipSyncPlayer: Failed to parse JSON: ") + e.what());
+        Logger::error(std::string("LipSyncPlayer: Failed to read track: ") + e.what());
         return false;
     }
 }

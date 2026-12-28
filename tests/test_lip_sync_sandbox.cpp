@@ -112,4 +112,17 @@ TEST_F(LipSyncSandboxTest, LoadTrackRefusesOtherExtensions)
     EXPECT_FALSE(player.loadTrack(other.string()));
 }
 
+// 3D_E-1489: nested brackets cost memory and time out of all proportion.
+TEST_F(LipSyncSandboxTest, ADeeplyNestedTrackIsRefused_1489)
+{
+    constexpr std::size_t DEPTH = 5000;
+    const fs::path deep = m_root / "assets" / "deep.json";
+    std::ofstream{deep} << R"({"mouthCues": [{"start": 0.0, "end": 0.5, "value": "A"}], "extra": )"
+                        << std::string(DEPTH, '[') << std::string(DEPTH, ']') << "}";
+    LipSyncPlayer::setSandboxRoots({m_root / "assets"});
+    LipSyncPlayer player;
+    EXPECT_FALSE(player.loadTrack(deep.string()));
+    EXPECT_EQ(player.getTrack(), nullptr);
+}
+
 }  // namespace Vestige::LipSyncSandbox::Test
