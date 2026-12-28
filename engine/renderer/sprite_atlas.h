@@ -10,9 +10,9 @@
 /// its UV rectangle inside the source texture and the original pixel size
 /// before packing.
 ///
-/// The atlas is a data-only container — no GL calls. The GL texture is
-/// owned separately (typically by ResourceManager or a Texture object); the
-/// atlas stores only its id so the SpriteRenderer can bind it at draw time.
+/// Reading an atlas file makes no GL calls. ResourceManager::loadSpriteAtlas
+/// also loads the image the file names and gives it to the atlas, which keeps
+/// it for as long as the atlas is used.
 #pragma once
 
 #include <glad/gl.h>
@@ -21,10 +21,13 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Vestige
 {
+
+class Texture;
 
 /// @brief A single frame entry inside a SpriteAtlas.
 ///
@@ -46,16 +49,17 @@ class SpriteAtlas
 public:
     /// @brief Loads an atlas from a TexturePacker JSON-Array file.
     ///
-    /// The texture associated with the atlas is not loaded here — callers
-    /// pass the already-loaded GL texture id via @ref setTextureId. The
-    /// atlas records the `meta.image` name from the JSON for introspection
-    /// so editor tooling can correlate an atlas with its source image.
+    /// The image the atlas names is not loaded here, so nothing draws from
+    /// it: load an atlas to draw with ResourceManager::loadSpriteAtlas.
     ///
     /// @param jsonPath Path to the TexturePacker JSON file.
+    /// @param sourcePath The path to know the atlas by, as sourcePath() and
+    ///        findInUse() take it. Empty means @p jsonPath.
     /// @return A populated atlas on success, nullptr on malformed input or
     ///         missing file. The first parse error is logged via
     ///         `Logger::error` so failures surface in the console.
-    static std::shared_ptr<SpriteAtlas> loadFromJson(const std::string& jsonPath);
+    static std::shared_ptr<SpriteAtlas> loadFromJson(const std::string& jsonPath,
+                                                     const std::string& sourcePath = "");
 
     /// @brief The atlas last loaded from @p jsonPath, while something still
     ///        uses it; nullptr otherwise. Main thread only, as loadFromJson is.
@@ -76,11 +80,19 @@ public:
     /// @brief Returns the number of frames.
     std::size_t frameCount() const { return m_frames.size(); }
 
-    /// @brief Sets the GL texture id the atlas should bind at draw time.
+    /// @brief Gives the atlas its image, uploaded bottom row first as Texture
+    ///        does.
+    void setTexture(std::shared_ptr<Texture> texture) { m_texture = std::move(texture); }
+
+    /// @brief The atlas's own image; null when it has none.
+    const std::shared_ptr<Texture>& texture() const { return m_texture; }
+
+    /// @brief Sets a GL texture id owned elsewhere, for an atlas with no image
+    ///        of its own.
     void setTextureId(GLuint id) { m_textureId = id; }
 
-    /// @brief Returns the bound GL texture id (0 if none).
-    GLuint textureId() const { return m_textureId; }
+    /// @brief The GL texture id to bind at draw time (0 if none).
+    GLuint textureId() const;
 
     /// @brief Returns the pixel size of the atlas texture as declared in JSON.
     glm::vec2 atlasSize() const { return m_atlasSize; }
@@ -97,6 +109,7 @@ private:
     glm::vec2 m_atlasSize = glm::vec2(0.0f);
     std::string m_imageName;
     std::string m_sourcePath;
+    std::shared_ptr<Texture> m_texture;
     GLuint m_textureId = 0;
 };
 

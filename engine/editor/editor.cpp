@@ -1314,7 +1314,7 @@ void Editor::drawPanels(Renderer* renderer, Scene* scene, Camera* camera,
         // --- Sprite + Tilemap panels (Phase 9F-6 — wired by Phase 10.9 W14) ---
         // Both classes shipped + tested in Phase 9F-6 but were never reachable
         // from the editor; W14 closes that gap.
-        m_spritePanel.draw(scene, &m_selection, &m_commandHistory);
+        m_spritePanel.draw(scene, &m_selection, &m_commandHistory, m_resourceManager);
         m_tilemapPanel.draw(scene, &m_selection);
 
         // --- UI Layout panel ---

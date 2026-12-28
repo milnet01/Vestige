@@ -4,6 +4,7 @@
 /// @file sprite_atlas.cpp
 /// @brief SpriteAtlas — TexturePacker JSON-Array atlas loader.
 #include "renderer/sprite_atlas.h"
+#include "renderer/texture.h"
 #include "profiler/run_inputs.h"
 #include "core/logger.h"
 
@@ -28,7 +29,8 @@ std::unordered_map<std::string, std::weak_ptr<SpriteAtlas>>& loadedAtlases()
 
 } // namespace
 
-std::shared_ptr<SpriteAtlas> SpriteAtlas::loadFromJson(const std::string& jsonPath)
+std::shared_ptr<SpriteAtlas> SpriteAtlas::loadFromJson(const std::string& jsonPath,
+                                                       const std::string& sourcePath)
 try
 {
     // An atlas of thousands of frames is a few MB; a file far over that is
@@ -49,7 +51,7 @@ try
     }
 
     auto atlas = std::make_shared<SpriteAtlas>();
-    atlas->m_sourcePath = jsonPath;
+    atlas->m_sourcePath = sourcePath.empty() ? jsonPath : sourcePath;
 
     // --- meta block ---
     const auto& meta = root["meta"];
@@ -166,7 +168,7 @@ try
 
     Logger::info("[SpriteAtlas] Loaded " + std::to_string(atlas->m_frames.size()) +
                  " frames from " + jsonPath);
-    loadedAtlases()[jsonPath] = atlas;
+    loadedAtlases()[atlas->m_sourcePath] = atlas;
     return atlas;
 }
 catch (const nlohmann::json::exception& e)
@@ -188,6 +190,12 @@ std::shared_ptr<SpriteAtlas> SpriteAtlas::makeMissing(const std::string& jsonPat
     auto atlas = std::make_shared<SpriteAtlas>();
     atlas->m_sourcePath = jsonPath;
     return atlas;
+}
+
+GLuint SpriteAtlas::textureId() const
+{
+    // Asked for at each draw: reloading an image file gives it a new id.
+    return m_texture ? m_texture->getId() : m_textureId;
 }
 
 const SpriteAtlasFrame* SpriteAtlas::find(const std::string& name) const

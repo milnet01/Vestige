@@ -35,9 +35,8 @@ bool SpriteRenderer::initialize(const std::string& assetPath)
         return false;
     }
 
-    // Corner quad — 4 vertices, drawn as a triangle fan. UV corners double
-    // as normalised frame coords so the vertex shader can do
-    // `mix(uvRect.xy, uvRect.zw, aCornerUv)` to compute the atlas UV.
+    // Corner quad — 4 vertices, drawn as a triangle fan, y up. The vertex
+    // shader also finds each corner's place in the atlas frame from it.
     constexpr float kCorners[] = {
         0.0f, 0.0f,
         1.0f, 0.0f,
@@ -138,6 +137,8 @@ void SpriteRenderer::begin(const glm::mat4& viewProj)
     // blend / depth assumptions.
     glGetBooleanv(GL_DEPTH_WRITEMASK, &m_savedDepthMask);
     m_savedBlend = glIsEnabled(GL_BLEND);
+    m_savedCullFace = glIsEnabled(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE);
     glGetIntegerv(GL_BLEND_SRC_RGB, &m_savedBlendSrcRgb);
     glGetIntegerv(GL_BLEND_DST_RGB, &m_savedBlendDstRgb);
     glGetIntegerv(GL_BLEND_SRC_ALPHA, &m_savedBlendSrcAlpha);
@@ -216,6 +217,10 @@ void SpriteRenderer::end()
     else
     {
         glDisable(GL_BLEND);
+    }
+    if (m_savedCullFace)
+    {
+        glEnable(GL_CULL_FACE);
     }
 }
 

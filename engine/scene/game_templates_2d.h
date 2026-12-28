@@ -9,10 +9,9 @@
 /// world geometry, a 2D camera configured to follow, and optional
 /// genre-specific helpers (e.g. a bullet spawner for the shmup).
 ///
-/// The templates do NOT load real art assets — they attach sprite /
-/// tilemap components with atlases passed in by the caller (or
-/// unassigned, for designers to fill in). Art binding happens in the
-/// editor's 2D panel (Phase 9F-6).
+/// The templates load no art: the caller passes an atlas, and without one
+/// nothing is drawn until a designer adds it. The editor's template dialog
+/// passes the plain shapes that ship with the engine.
 #pragma once
 
 #include <memory>
@@ -32,7 +31,7 @@ struct GameTemplate2DConfig
 {
     /// @brief Optional sprite atlas the template binds to sprites /
     /// tilemaps. Templates still instantiate all entities when this is
-    /// null; the SpriteComponents simply have no atlas yet.
+    /// null, without anything to draw them with.
     std::shared_ptr<SpriteAtlas> atlas;
 
     /// @brief Optional frame name for the player sprite. Ignored if
@@ -41,6 +40,9 @@ struct GameTemplate2DConfig
 
     /// @brief Optional frame name for a generic ground / platform tile.
     std::string platformFrameName = "platform";
+
+    /// @brief Frame name for the tile the side-scroller's floor is laid with.
+    std::string groundFrameName = "ground";
 
     /// @brief Optional frame name for a shmup bullet.
     std::string bulletFrameName = "bullet";
@@ -54,8 +56,8 @@ struct GameTemplate2DConfig
 ///   "SideScrollerWorld"  (root)
 ///     ├── "Player"       (sprite + RB2D dynamic + Collider2D capsule
 ///     │                   + CharacterController2D)
-///     ├── "Ground"       (RB2D static + Collider2D box, 40×1 floor;
-///     │                   no sprite)
+///     ├── "Ground"       (RB2D static + Collider2D box, 40×1 floor)
+///     │     └── "GroundTiles"  (tilemap over the floor; only with an atlas)
 ///     ├── "Platform_A"   (RB2D static + Collider2D box, 3×0.5 unit)
 ///     ├── "Platform_B"   (as above)
 ///     └── "Camera"       (Camera2D — follows Player, deadzone, bounds).

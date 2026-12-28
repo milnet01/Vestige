@@ -99,6 +99,8 @@ TEST(GameTemplates2D, SideScrollerGroundIsStaticBox)
     auto* cc = ground->getComponent<Collider2DComponent>();
     ASSERT_NE(cc, nullptr);
     EXPECT_EQ(cc->shape, ColliderShape2D::Box);
+    // Level with the engine's own floor, or the player stands above the drawn one.
+    EXPECT_FLOAT_EQ(ground->transform.position.y + cc->halfExtents.y, 0.0f);
 }
 
 TEST(GameTemplates2D, ShmupSpawnsExpectedEntities)

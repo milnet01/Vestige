@@ -9,6 +9,7 @@
 #include "editor/commands/add_component_command.h"
 #include "editor/selection.h"
 #include "renderer/sprite_atlas.h"
+#include "resource/resource_manager.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
 #include "scene/sprite_component.h"
@@ -21,22 +22,29 @@
 namespace Vestige
 {
 
-bool SpritePanel::loadAtlasFromPath(const std::string& jsonPath)
+bool SpritePanel::loadAtlasFromPath(const std::string& jsonPath, ResourceManager* resources)
 {
-    auto atlas = SpriteAtlas::loadFromJson(jsonPath);
+    auto atlas = resources ? resources->loadSpriteAtlas(jsonPath)
+                           : SpriteAtlas::loadFromJson(jsonPath);
     if (!atlas)
     {
-        m_lastLoadError = "Failed to parse " + jsonPath;
+        m_lastLoadError = "Could not load " + jsonPath
+                          + " (it must be an atlas file in the asset folders)";
         return false;
     }
     m_atlas = std::move(atlas);
     m_frameNames = m_atlas->frameNames();
     m_lastLoadedPath = jsonPath;
     m_lastLoadError.clear();
+    if (resources && resources->isDefaultTexture(m_atlas->texture()))
+    {
+        m_lastLoadError = "Could not load its image: " + m_atlas->imageName();
+    }
     return true;
 }
 
-void SpritePanel::draw(Scene* scene, Selection* selection, CommandHistory* history)
+void SpritePanel::draw(Scene* scene, Selection* selection, CommandHistory* history,
+                       ResourceManager* resources)
 {
     if (!m_visible)
     {
@@ -55,7 +63,7 @@ void SpritePanel::draw(Scene* scene, Selection* selection, CommandHistory* histo
     ImGui::SameLine();
     if (ImGui::Button("Load"))
     {
-        loadAtlasFromPath(pathBuf);
+        loadAtlasFromPath(pathBuf, resources);
     }
 
     if (!m_lastLoadError.empty())

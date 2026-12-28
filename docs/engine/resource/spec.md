@@ -66,6 +66,7 @@ Key abstractions:
 |-------------|------|---------|
 | `ResourceManager` | class | Owns every cache map; sole legal entry point for asset loading. `engine/resource/resource_manager.h:24` |
 | `loadTexture(path, linear)` | method | Sandbox-validate → cache-lookup → `Texture::loadFromFile` → cache. Cache key includes `:srgb`/`:linear`. `engine/resource/resource_manager.cpp:40` |
+| `loadSpriteAtlas(path)` / `getSpriteAtlas(path)` | method | A 2D atlas file and the image it names, both sandbox-validated. `getSpriteAtlas` returns the one already in use, if any. `engine/resource/resource_manager.h` |
 | `loadMesh(path)` / `loadModel(path)` | method | Same shape as `loadTexture`, dispatches to OBJ / glTF loader. `engine/resource/resource_manager.cpp:84,220` |
 | `getCubeMesh` / `getPlaneMesh` / `getSphereMesh` / `getCylinderMesh` / `getConeMesh` / `getWedgeMesh` | method | Procedural built-ins keyed by `__builtin_<shape>[_<params>]`. `engine/resource/resource_manager.cpp:112+` |
 | `findMeshKey` / `findTexturePath` / `getMeshByKey` / `getTextureByKey` | method | Reverse-lookup for `engine/scene/scene_serializer` (round-trip preservation of built-in vs. file-loaded primitives). `engine/resource/resource_manager.cpp:249,261,356` |
@@ -93,6 +94,8 @@ size_t                     getMeshCount() const;
 /// Texture / mesh / material / model loaders.
 std::shared_ptr<Texture>   loadTexture(const std::string& path, bool linear = false);
 std::shared_ptr<Texture>   getDefaultTexture();        // solid white, lazy-created
+std::shared_ptr<SpriteAtlas> loadSpriteAtlas(const std::string& path);  // with its image
+std::shared_ptr<SpriteAtlas> getSpriteAtlas(const std::string& path);   // shared while in use
 std::shared_ptr<Mesh>      loadMesh(const std::string& path);  // OBJ
 std::shared_ptr<Mesh>      getCubeMesh();
 std::shared_ptr<Mesh>      getPlaneMesh(float size = 10.0f);

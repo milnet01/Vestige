@@ -170,6 +170,12 @@ exception, unsafe for a commercially-bound engine). See
 | ~~`everytexture-com-stock-rocks-*`~~ | ~~everytexture.com~~ | **Excluded — see below** | Was used as ground texture; license forbids redistribution |
 | ~~`*_4k.jpg`, `*_4k.blend.zip`, `*_4k.blend/`~~ | Poly Haven CC0 4K variants | **Moved to VestigeAssets repo** | Pulled in at configure time via CMake `FetchContent`; engine clones stay small |
 
+### 2D template shapes — `assets/textures/template_2d/`
+
+| Files | Source | License | Attribution required |
+|-------|--------|---------|----------------------|
+| `shapes.{png,json}` | Drawn for Vestige by `tools/asset_prep/make_2d_template_shapes.py`, from no outside material | **MIT**, as the engine | None |
+
 ### Terrain ground layers — `assets/textures/terrain/`
 
 PBR ground materials for the terrain renderer (Phase 10 / 3D_E-0031). Each layer

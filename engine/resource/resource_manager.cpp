@@ -5,6 +5,7 @@
 /// @brief ResourceManager implementation.
 #include "resource/resource_manager.h"
 #include "resource/model.h"
+#include "renderer/sprite_atlas.h"
 #include "utils/obj_loader.h"
 #include "utils/gltf_loader.h"
 #include "utils/path_sandbox.h"
@@ -137,6 +138,42 @@ std::shared_ptr<Texture> ResourceManager::getTextureByKey(const std::string& key
         return getDefaultTexture();
     }
     return model->m_textures[index];
+}
+
+std::shared_ptr<SpriteAtlas> ResourceManager::loadSpriteAtlas(const std::string& filePath)
+{
+    const std::string key = AssetPath::toKey(m_assetRoot, filePath);
+    const std::string safePath = validatePath(openPathFor(key));
+    if (safePath.empty())
+    {
+        return nullptr;
+    }
+    auto atlas = SpriteAtlas::loadFromJson(safePath, key);
+    if (!atlas)
+    {
+        return nullptr;
+    }
+
+    // The name comes from the file, so it may only point below its folder.
+    const std::string& image = atlas->imageName();
+    if (image.empty() || !PathSandbox::isSafeRelativeAsset(image))
+    {
+        Logger::warning("Sprite atlas '" + Logger::fileNameForLog(key)
+                        + "' names no image that may be loaded");
+        atlas->setTexture(getDefaultTexture());
+        return atlas;
+    }
+    // Sprites are drawn after tone mapping, onto the picture as it is shown,
+    // so the image's colours are used unconverted (linear = true).
+    const std::filesystem::path folder = std::filesystem::path(key).parent_path();
+    atlas->setTexture(loadTexture((folder / image).generic_string(), true));
+    return atlas;
+}
+
+std::shared_ptr<SpriteAtlas> ResourceManager::getSpriteAtlas(const std::string& filePath)
+{
+    auto inUse = SpriteAtlas::findInUse(AssetPath::toKey(m_assetRoot, filePath));
+    return inUse ? inUse : loadSpriteAtlas(filePath);
 }
 
 std::shared_ptr<Texture> ResourceManager::getDefaultTexture()

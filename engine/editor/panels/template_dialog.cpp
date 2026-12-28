@@ -355,14 +355,21 @@ void TemplateDialog::applyTemplate(const GameTemplateConfig& config,
 
     // 2D template dispatch — route to createSideScrollerTemplate /
     // createShmupTemplate instead of the 3D-oriented flow below.
-    if (config.type == GameTemplateType::SIDE_SCROLLER_2D)
+    if (config.type == GameTemplateType::SIDE_SCROLLER_2D
+        || config.type == GameTemplateType::SHMUP_2D)
     {
-        createSideScrollerTemplate(*scene);
-        return;
-    }
-    if (config.type == GameTemplateType::SHMUP_2D)
-    {
-        createShmupTemplate(*scene);
+        GameTemplate2DConfig config2D;
+        // Made by tools/asset_prep/make_2d_template_shapes.py.
+        config2D.atlas = resources->getSpriteAtlas("textures/template_2d/shapes.json");
+        if (config.type == GameTemplateType::SIDE_SCROLLER_2D)
+        {
+            createSideScrollerTemplate(*scene, config2D);
+        }
+        else
+        {
+            config2D.playerFrameName = "ship";
+            createShmupTemplate(*scene, config2D);
+        }
         return;
     }
 

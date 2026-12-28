@@ -42,6 +42,10 @@ void main()
     gl_Position = u_viewProj * vec4(world.xy, 0.0, 1.0);
     gl_Position.z = a_depth * 2.0 - 1.0;
 
-    v_uv = mix(a_uvRect.xy, a_uvRect.zw, a_corner);
+    // a_uvRect counts v down from the image's top edge, as atlas files do. The
+    // quad's corners count up, and so does the texture: Texture uploads the
+    // image bottom row first.
+    vec2 fromTopLeft = mix(a_uvRect.xy, a_uvRect.zw, vec2(a_corner.x, 1.0 - a_corner.y));
+    v_uv = vec2(fromTopLeft.x, 1.0 - fromTopLeft.y);
     v_tint = a_tint;
 }

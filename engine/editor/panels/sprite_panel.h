@@ -19,6 +19,7 @@ namespace Vestige
 {
 
 class CommandHistory;
+class ResourceManager;
 class Scene;
 class Selection;
 class SpriteAtlas;
@@ -38,14 +39,19 @@ public:
     /// "no scene" / "no selection" messaging.
     /// @param history Adding a SpriteComponent is an undo step in it; null
     ///        records nothing.
-    void draw(Scene* scene, Selection* selection, CommandHistory* history = nullptr);
+    /// @param resources Loads the atlases and their images; null reads the
+    ///        frames only.
+    void draw(Scene* scene, Selection* selection, CommandHistory* history = nullptr,
+              ResourceManager* resources = nullptr);
 
     /// @brief Returns the atlas currently loaded in the panel, if any.
     std::shared_ptr<SpriteAtlas> getLoadedAtlas() const { return m_atlas; }
 
     /// @brief Programmatic load path — bypasses the file dialog so
     /// tests + scripted flows can reach the same post-load state.
-    bool loadAtlasFromPath(const std::string& jsonPath);
+    /// @param resources Loads the atlas with its image, from the asset
+    ///        folders. Null reads the frames only, so nothing can draw them.
+    bool loadAtlasFromPath(const std::string& jsonPath, ResourceManager* resources = nullptr);
 
 private:
     bool m_visible = false;

@@ -17,7 +17,7 @@
 /// - Depth test on, LEQUAL. Depth write on for the opaque pass, off for
 ///   the transparent pass.
 /// - Blend off for opaque, `SRC_ALPHA / ONE_MINUS_SRC_ALPHA` for transparent.
-/// - Backface culling is left alone — sprites are always camera-facing quads.
+/// - Backface culling off: a flipped or mirrored sprite winds the other way.
 #pragma once
 
 #include "renderer/shader.h"
@@ -87,8 +87,8 @@ public:
                    const std::vector<SpriteInstance>& instances,
                    bool isTransparent);
 
-    /// @brief End a frame. Restores the depth mask and blend state the
-    /// renderer changed. The bound shader program is not restored.
+    /// @brief End a frame. Restores the depth mask, culling and blend state
+    /// the renderer changed. The bound shader program is not restored.
     void end();
 
     /// @brief Largest number of instances one draw call takes. Larger
@@ -111,6 +111,7 @@ private:
     // GL state we restore on end().
     GLboolean m_savedDepthMask = GL_TRUE;
     GLboolean m_savedBlend     = GL_FALSE;
+    GLboolean m_savedCullFace  = GL_FALSE;
     GLint     m_savedBlendSrcRgb   = GL_ONE;
     GLint     m_savedBlendDstRgb   = GL_ZERO;
     GLint     m_savedBlendSrcAlpha = GL_ONE;

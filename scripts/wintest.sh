@@ -96,6 +96,7 @@ SOURCE_DATA=(
     assets/fonts
     assets/localization
     assets/hdri
+    assets/textures/template_2d
     tests/fixtures
     tools/formula_workbench/reference_cases
 )

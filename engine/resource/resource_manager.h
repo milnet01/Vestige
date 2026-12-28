@@ -18,7 +18,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Vestige { class Model; }  // Forward declaration
+namespace Vestige { class Model; class SpriteAtlas; }  // Forward declarations
 
 namespace Vestige
 {
@@ -61,6 +61,18 @@ public:
     {
         return texture && texture == m_defaultTexture;
     }
+
+    /// @brief Loads a sprite atlas file and the image it names, which is looked
+    ///        for beside the file.
+    ///
+    /// Both paths pass the sandbox. An image that cannot be loaded leaves the
+    /// atlas with the default texture, so its sprites show as plain shapes.
+    /// Always reads the file; an atlas in use keeps what it has.
+    /// @return The atlas, or nullptr when the file cannot be read as one.
+    std::shared_ptr<SpriteAtlas> loadSpriteAtlas(const std::string& filePath);
+
+    /// @brief The atlas already in use for this file, or else loadSpriteAtlas().
+    std::shared_ptr<SpriteAtlas> getSpriteAtlas(const std::string& filePath);
 
     /// @brief Gets a solid-color fallback texture.
     std::shared_ptr<Texture> getDefaultTexture();

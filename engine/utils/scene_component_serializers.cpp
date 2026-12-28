@@ -8,6 +8,7 @@
 #include "animation/sprite_animation.h"
 #include "core/logger.h"
 #include "renderer/sprite_atlas.h"
+#include "resource/resource_manager.h"
 #include "scene/camera_2d_component.h"
 #include "scene/camera_component.h"
 #include "scene/character_controller_2d_component.h"
@@ -120,7 +121,8 @@ json writeAtlas(const std::shared_ptr<SpriteAtlas>& atlas, const Entity& owner)
 
 /// @brief The atlas the file names. One that cannot be read comes back empty
 ///        but keeps its path, so saving again does not lose the reference.
-std::shared_ptr<SpriteAtlas> readAtlas(const json& j, const Entity& owner)
+std::shared_ptr<SpriteAtlas> readAtlas(const json& j, const Entity& owner,
+                                       ResourceManager& resources)
 {
     const std::string path = JsonString::valueOr(j, "atlas", "");
     if (path.empty())
@@ -134,7 +136,7 @@ std::shared_ptr<SpriteAtlas> readAtlas(const json& j, const Entity& owner)
     std::shared_ptr<SpriteAtlas> atlas;
     if (PathSandbox::isSafeRelativeAsset(path))
     {
-        atlas = SpriteAtlas::loadFromJson(path);
+        atlas = resources.getSpriteAtlas(path);
     }
     if (!atlas)
     {
@@ -279,10 +281,10 @@ json writeSprite(const SpriteComponent& c)
     return out;
 }
 
-void readSprite(const json& j, Entity& e)
+void readSprite(const json& j, Entity& e, ResourceManager& resources)
 {
     auto* c = e.addComponent<SpriteComponent>();
-    c->atlas = readAtlas(j, e);
+    c->atlas = readAtlas(j, e, resources);
     c->frameName = JsonString::valueOr(j, "frame", c->frameName);
     c->tint = readVec(j, "tint", c->tint);
     c->pivot = readVec(j, "pivot", c->pivot);
@@ -376,10 +378,10 @@ TilemapLayer readTilemapLayer(const json& j, const Entity& owner)
     return layer;
 }
 
-void readTilemap(const json& j, Entity& e)
+void readTilemap(const json& j, Entity& e, ResourceManager& resources)
 {
     auto* c = e.addComponent<TilemapComponent>();
-    c->atlas = readAtlas(j, e);
+    c->atlas = readAtlas(j, e, resources);
     // Tiles are numbered by their place, so an entry of the wrong type still
     // takes one.
     for (const json& tile : arrayAt(j, "tiles"))
@@ -560,8 +562,8 @@ void readCharacterController2D(const json& j, Entity& e)
 }
 
 template <typename T>
-void add(ComponentSerializerRegistry& registry, const char* name,
-         json (*write)(const T&), void (*read)(const json&, Entity&))
+void addWithResources(ComponentSerializerRegistry& registry, const char* name,
+                      json (*write)(const T&), ComponentSerializerRegistry::DeserializeFn read)
 {
     registry.registerEntry({
         name,
@@ -570,8 +572,17 @@ void add(ComponentSerializerRegistry& registry, const char* name,
             const T* c = e.getComponent<T>();
             return c ? write(*c) : json();
         },
-        [read](const json& j, Entity& e, ResourceManager&) { read(j, e); }
+        std::move(read)
     });
+}
+
+/// @brief As above, for a component that loads no asset.
+template <typename T>
+void add(ComponentSerializerRegistry& registry, const char* name,
+         json (*write)(const T&), void (*read)(const json&, Entity&))
+{
+    addWithResources<T>(registry, name, write,
+                        [read](const json& j, Entity& e, ResourceManager&) { read(j, e); });
 }
 
 } // namespace
@@ -580,8 +591,8 @@ void registerSceneComponentSerializers(ComponentSerializerRegistry& registry)
 {
     add<CameraComponent>(registry, "Camera", writeCamera, readCamera);
     add<PressurePlateComponent>(registry, "PressurePlate", writePressurePlate, readPressurePlate);
-    add<SpriteComponent>(registry, "Sprite", writeSprite, readSprite);
-    add<TilemapComponent>(registry, "Tilemap", writeTilemap, readTilemap);
+    addWithResources<SpriteComponent>(registry, "Sprite", writeSprite, readSprite);
+    addWithResources<TilemapComponent>(registry, "Tilemap", writeTilemap, readTilemap);
     add<RigidBody2DComponent>(registry, "RigidBody2D", writeRigidBody2D, readRigidBody2D);
     add<Collider2DComponent>(registry, "Collider2D", writeCollider2D, readCollider2D);
     add<Camera2DComponent>(registry, "Camera2D", writeCamera2D, readCamera2D);

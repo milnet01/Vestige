@@ -14,6 +14,8 @@
 #include "scene/sprite_component.h"
 #include "scene/tilemap_component.h"
 
+#include <algorithm>
+
 namespace Vestige
 {
 
@@ -41,6 +43,24 @@ Entity* addPlatform(Entity& parent, const std::string& name,
         sprite->orderInLayer = 0;
     }
     return parent.addChild(std::move(child));
+}
+
+/// @brief Lays one row of floor tiles over a floor of @p halfExtents.
+void addGroundTiles(Entity& ground, const glm::vec2& halfExtents,
+                    const GameTemplate2DConfig& config)
+{
+    auto tiles = std::make_unique<Entity>("GroundTiles");
+    // A tilemap starts at its entity, so that goes to the floor's lower left.
+    tiles->transform.position = glm::vec3(-halfExtents, 0.0f);
+    auto* tm = tiles->addComponent<TilemapComponent>();
+    tm->atlas = config.atlas;
+    tm->tileWorldSize = 2.0f * halfExtents.y;
+    tm->pixelsPerUnit = config.pixelsPerUnit;
+    tm->tileDefs = {{}, {config.groundFrameName, false, 0}};
+    const int columns = static_cast<int>(2.0f * halfExtents.x / tm->tileWorldSize);
+    TilemapLayer& floor = tm->layers[tm->addLayer("ground", columns, 1)];
+    std::fill(floor.tiles.begin(), floor.tiles.end(), TileId{1});
+    ground.addChild(std::move(tiles));
 }
 
 } // namespace
@@ -87,13 +107,19 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
     // --- Ground: wide static box (frictional floor) ---
     {
         auto ground = std::make_unique<Entity>("Ground");
-        ground->transform.position = glm::vec3(0.0f, -1.0f, 0.0f);
+        // Its top is at height 0: the engine keeps a wide invisible floor there
+        // in every scene, and on a lower one the player would stand on air.
+        ground->transform.position = glm::vec3(0.0f, -0.5f, 0.0f);
         auto* rb = ground->addComponent<RigidBody2DComponent>();
         rb->type = BodyType2D::Static;
         auto* cc = ground->addComponent<Collider2DComponent>();
         cc->shape = ColliderShape2D::Box;
         cc->halfExtents = glm::vec2(20.0f, 0.5f);
         cc->zThickness = 0.2f;
+        if (config.atlas)
+        {
+            addGroundTiles(*ground, cc->halfExtents, config);
+        }
         root->addChild(std::move(ground));
     }
 

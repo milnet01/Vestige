@@ -1,0 +1,102 @@
+{
+  "frames": [
+    {
+      "filename": "player",
+      "frame": {
+        "x": 16,
+        "y": 16,
+        "w": 80,
+        "h": 180
+      },
+      "sourceSize": {
+        "w": 80,
+        "h": 180
+      }
+    },
+    {
+      "filename": "platform",
+      "frame": {
+        "x": 128,
+        "y": 16,
+        "w": 300,
+        "h": 50
+      },
+      "sourceSize": {
+        "w": 300,
+        "h": 50
+      }
+    },
+    {
+      "filename": "ground",
+      "frame": {
+        "x": 128,
+        "y": 98,
+        "w": 100,
+        "h": 100
+      },
+      "sourceSize": {
+        "w": 100,
+        "h": 100
+      }
+    },
+    {
+      "filename": "ship",
+      "frame": {
+        "x": 260,
+        "y": 98,
+        "w": 100,
+        "h": 100
+      },
+      "sourceSize": {
+        "w": 100,
+        "h": 100
+      }
+    },
+    {
+      "filename": "star_small",
+      "frame": {
+        "x": 392,
+        "y": 98,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    {
+      "filename": "star_large",
+      "frame": {
+        "x": 392,
+        "y": 162,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    },
+    {
+      "filename": "space",
+      "frame": {
+        "x": 456,
+        "y": 98,
+        "w": 32,
+        "h": 32
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 32
+      }
+    }
+  ],
+  "meta": {
+    "image": "shapes.png",
+    "size": {
+      "w": 512,
+      "h": 256
+    }
+  }
+}
