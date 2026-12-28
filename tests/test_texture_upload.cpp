@@ -19,6 +19,7 @@
 #include <stb_image_write.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -301,6 +302,33 @@ TEST_F(TextureUploadTest, GreyAlphaInMemoryLoadsAsRgba)
 }
 
 // createRepeatingTexture builds the procedural water and caustics textures.
+// 3D_E-1653: one channel was stored as red alone, so a grey image looked red.
+TEST_F(TextureUploadTest, GreyImageIsGreyInEveryChannel)
+{
+    const std::string path = (std::filesystem::temp_directory_path()
+        / ("vestige_texture_grey_" + Testing::vestigeTestStamp() + ".png")).string();
+    const std::vector<uint8_t> grey = {10, 20, 30, 40, 50, 60, 70, 80, 90};
+    ASSERT_NE(stbi_write_png(path.c_str(), kW, kH, 1, grey.data(), kW), 0);
+    const Testing::ScopedTempFiles cleanup({path});
+
+    Texture colour;
+    ASSERT_TRUE(colour.loadFromFile(path, /*linear=*/false));
+    const std::vector<uint8_t> bottomRowFirst = {70, 70, 70, 80, 80, 80, 90, 90, 90,
+                                                 40, 40, 40, 50, 50, 50, 60, 60, 60,
+                                                 10, 10, 10, 20, 20, 20, 30, 30, 30};
+    EXPECT_EQ(readBack(colour), bottomRowFirst);
+    GLint format = 0;
+    glGetTextureLevelParameteriv(colour.getId(), 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    EXPECT_EQ(format, GL_SRGB8);
+
+    // Data stays one channel, which a shader reads as red, green and blue.
+    Texture data;
+    ASSERT_TRUE(data.loadFromFile(path, /*linear=*/true));
+    std::array<GLint, 4> swizzle{};
+    glGetTextureParameteriv(data.getId(), GL_TEXTURE_SWIZZLE_RGBA, swizzle.data());
+    EXPECT_EQ(swizzle, (std::array<GLint, 4>{GL_RED, GL_RED, GL_RED, GL_ONE}));
+}
+
 TEST_F(TextureUploadTest, RepeatingTextureHasFullMipChainAndRepeatWrap)
 {
     constexpr int size = 8;

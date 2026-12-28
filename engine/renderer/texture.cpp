@@ -161,7 +161,8 @@ GLenum Texture::selectInternalFormat(int channels, bool linear)
     }
     else
     {
-        // Single-channel textures are always linear (no sRGB variant for GL_R8)
+        // Always linear: GL has no sRGB format of one channel. An image file
+        // meant as colour never gets here with one: see decodeForUpload.
         return GL_R8;
     }
 }
@@ -237,16 +238,18 @@ bool Texture::createAndUpload(GLenum internalFormat, GLenum dataFormat, GLenum d
 /// Decodes through @p decode (stb: the channel count wanted, 0 for the
 /// image's own), which writes the image's channel count to @p channels.
 /// Grey + alpha has no upload format, so it is decoded again as RGBA: GL_RGB
-/// would read w*h*3 bytes from a w*h*2 buffer and drop the alpha.
+/// would read w*h*3 bytes from a w*h*2 buffer and drop the alpha. A grey
+/// colour image is decoded again as RGB: GL has no sRGB format of one channel.
 template <typename Decode>
-static unsigned char* decodeForUpload(Decode decode, int& channels)
+static unsigned char* decodeForUpload(Decode decode, int& channels, bool linear)
 {
     unsigned char* data = decode(0);
-    if (data && channels == 2)
+    const int wanted = channels == 2 ? 4 : (channels == 1 && !linear ? 3 : 0);
+    if (data && wanted != 0)
     {
         stbi_image_free(data);
-        data = decode(4);
-        channels = 4;
+        data = decode(wanted);
+        channels = wanted;
     }
     return data;
 }
@@ -272,6 +275,12 @@ bool Texture::uploadDecoded(unsigned char* data, int channels, bool linear,
     if (!uploaded)
     {
         return false;
+    }
+    if (channels == 1)
+    {
+        // A grey image is grey in every channel a shader reads, not only in red.
+        static constexpr GLint GREY[] = {GL_RED, GL_RED, GL_RED, GL_ONE};
+        glTextureParameteriv(m_textureId, GL_TEXTURE_SWIZZLE_RGBA, GREY);
     }
 
     Logger::debug("Texture loaded: " + source + " ("
@@ -300,7 +309,7 @@ bool Texture::loadFromFile(const std::string& filePath, bool linear)
     unsigned char* data = decodeForUpload(
         [&](int wanted)
         { return stbi_load(filePath.c_str(), &m_width, &m_height, &channels, wanted); },
-        channels);
+        channels, linear);
     if (!data)
     {
         Logger::error("Failed to load texture: " + filePath + " — " + stbi_failure_reason());
@@ -336,7 +345,7 @@ bool Texture::loadFromMemory(const unsigned char* compressedData, size_t dataSiz
             return stbi_load_from_memory(compressedData, static_cast<int>(dataSize),
                                          &m_width, &m_height, &channels, wanted);
         },
-        channels);
+        channels, linear);
     if (!data)
     {
         Logger::error("Failed to decode texture from memory — " + std::string(stbi_failure_reason()));
