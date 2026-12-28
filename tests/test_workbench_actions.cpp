@@ -4,6 +4,7 @@
 /// @file test_workbench_actions.cpp
 /// @brief 3D_E-1119, 3D_E-1705, 3D_E-1707: the Workbench's Fit, Validate, Undo and Export
 ///        keep the program running and the user's values and history whole.
+#include "benchmark.h"
 #include "fit_history.h"
 #include "imgui_panel_helpers.h"
 #include "test_helpers.h"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -105,6 +107,16 @@ protected:
         return nlohmann::json::parse(readFile(path)).at(0).at("coefficients");
     }
 
+    /// Data that beer_lambert fits exactly with this alpha.
+    void loadDecay(float alpha)
+    {
+        for (int i = 0; i < 20; ++i)
+        {
+            const float depth = 0.25f * static_cast<float>(i);
+            m_bench.data().push_back({{{"I0", 1.0f}, {"depth", depth}}, std::exp(-alpha * depth)});
+        }
+    }
+
     Testing::ScopedTempDir m_folder{"workbench_actions"};
     std::filesystem::path m_before;
     WorkbenchTestAccess m_bench;
@@ -141,16 +153,16 @@ TEST_F(WorkbenchActions, AFitThatCouldNotRunDoesNotShowTheOneBefore)
 TEST_F(WorkbenchActions, TheConvergenceChartEndsWhereTheFitEnded_1198)
 {
     m_bench.select("beer_lambert");
-    m_bench.generateData();
-    m_bench.coefficients()["alpha"] *= 1.5f;
+    loadDecay(0.9f);
     m_bench.fit();
     ASSERT_TRUE(m_bench.hasFit());
     ASSERT_TRUE(m_bench.fitResult().converged);
+    ASSERT_GT(m_bench.fitResult().iterations, 2) << "too short a fit for earlier points";
 
     // Each point costs one fit of that many iterations, so a point past the
     // iteration the fit ended on repeats the whole fit for nothing.
     const auto chart = m_bench.convergence();
-    ASSERT_FALSE(chart.empty());
+    ASSERT_GT(chart.size(), 2u);
     EXPECT_EQ(chart.back().first, m_bench.fitResult().iterations + 1);
     EXPECT_EQ(chart.back().second, m_bench.fitResult().rSquared);
     for (size_t i = 1; i < chart.size(); ++i)
@@ -418,7 +430,17 @@ TEST_F(WorkbenchActions, QuitInTheFileMenuAsksToClose_1299)
             menu = open;
     ASSERT_NE(menu, nullptr) << "the File menu did not open";
     EXPECT_FALSE(m_bench.quitRequested());
-    ASSERT_TRUE(panel.click(menu->GetID("Quit")));
+    // Straight to the last entry: panel.click() sweeps over the menu bar, and
+    // hovering another menu there closes this one.
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(menu->Pos.x + 20.0f,
+                        menu->Pos.y + menu->Size.y - menu->WindowPadding.y - ImGui::GetFontSize() / 2.0f);
+    panel.frames(3);
+    ASSERT_EQ(ImGui::GetHoveredID(), menu->GetID("Quit"));
+    io.AddMouseButtonEvent(0, true);
+    panel.frames();
+    io.AddMouseButtonEvent(0, false);
+    panel.frames();
     EXPECT_TRUE(m_bench.quitRequested());
 }
 
@@ -479,4 +501,40 @@ TEST_F(WorkbenchActions, TheFileDialogDoesNotHoldTheWindow_1299)
     std::ofstream("close") << "x";
     ASSERT_TRUE(waitForDialog(m_bench));
     EXPECT_EQ(m_bench.data().size(), 8u) << m_bench.status();
+}
+
+TEST_F(WorkbenchActions, CancellingTheFileDialogOpensNoSecondOne_1300)
+{
+    const FakeDialogs dialogs("exit 1", "echo opened > second_dialog");
+    m_bench.select("beer_lambert");
+    m_bench.openFileDialog();
+    ASSERT_TRUE(waitForDialog(m_bench));
+    EXPECT_FALSE(std::filesystem::exists("second_dialog"));
+    EXPECT_TRUE(m_bench.data().empty());
+}
+
+TEST_F(WorkbenchActions, TheBenchmarkCanIgnoreTheFitHistoryOfThisFolder_1300)
+{
+    m_bench.select("beer_lambert");
+    loadDecay(0.9f);
+    m_bench.fit();
+    m_bench.exportTo("out.json");  // the history now holds the values that fit this data
+
+    const std::vector<DataPoint> data = m_bench.data();
+    FormulaLibrary library;
+    library.registerBuiltinTemplates();
+    const auto iterations = [&](bool seedFromHistory)
+    {
+        for (const BenchmarkEntry& entry : runBenchmark(library, data, seedFromHistory))
+            if (entry.formula_name == "beer_lambert")
+                return entry.iterations;
+        return -1;
+    };
+    const int seeded = iterations(true);
+    std::filesystem::remove(HISTORY_FILE);
+    const int withoutFile = iterations(true);
+    ASSERT_LT(seeded, withoutFile) << "the history made no difference, so this tests nothing";
+
+    m_bench.exportTo("out.json");
+    EXPECT_EQ(iterations(false), withoutFile);
 }

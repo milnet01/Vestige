@@ -20,5 +20,5 @@
     "must_converge": true
   },
 
-  "notes": "30-point sweep (10 masses × 3 areas × 1 air density). v_t ranges ≈4–18 m/s across the sweep. No coefficient bounds because g and Cd alias through the g/Cd ratio — a regression that breaks the sqrt or the ratio structure shows up as an R²/RMSE breach instead."
+  "notes": "30-point sweep (10 masses × 3 areas × 1 air density). v_t ranges ≈4–26 m/s across the sweep. No coefficient bounds because g and Cd alias through the g/Cd ratio — a regression that breaks the sqrt or the ratio structure shows up as an R²/RMSE breach instead."
 }

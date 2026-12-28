@@ -28,7 +28,6 @@
 #include <limits>
 #include <optional>
 #include <random>
-#include <set>
 #include <sstream>
 #ifdef _WIN32
 #include <process.h>   // _getpid
@@ -601,6 +600,7 @@ void Workbench::renderFittingControls()
     if (ImGui::CollapsingHeader("Algorithm Config"))
     {
         ImGui::InputInt("Max Iterations", &m_fitConfig.maxIterations);
+        m_fitConfig.maxIterations = std::max(1, m_fitConfig.maxIterations);
         ImGui::InputFloat("Convergence Threshold", &m_fitConfig.convergenceThreshold,
                           0.0f, 0.0f, "%.1e");
         ImGui::InputFloat("Initial Lambda", &m_fitConfig.initialLambda,
@@ -2468,51 +2468,15 @@ void Workbench::runLlmSuggestions()
         return;
     }
 
-    // Materialise the current dataset as a temp CSV. The driver
-    // takes a path, so we need a real file — but it lives in /tmp
-    // and gets written / overwritten on every run; no persistence
-    // concerns. Header: every variable name + "observed" as the
-    // last column (matches the driver's loader expectations).
-    std::ostringstream out;
-    {
-        // Union of variable names across all data points — handles the
-        // (rare) case where different points have different variable
-        // sets. Stable alphabetical order so the CSV is deterministic.
-        std::set<std::string> names;
-        for (const auto& dp : m_dataPoints.points())
-            for (const auto& [k, _] : dp.variables) names.insert(k);
-        std::vector<std::string> ordered(names.begin(), names.end());
-
-        bool first = true;
-        for (const auto& n : ordered)
-        {
-            if (!first) out << ",";
-            out << n;
-            first = false;
-        }
-        out << (ordered.empty() ? "" : ",") << "observed\n";
-
-        for (const auto& dp : m_dataPoints.points())
-        {
-            first = true;
-            for (const auto& n : ordered)
-            {
-                if (!first) out << ",";
-                auto it = dp.variables.find(n);
-                out << (it != dp.variables.end() ? it->second : 0.0f);
-                first = false;
-            }
-            out << (ordered.empty() ? "" : ",") << dp.observed << "\n";
-        }
-    }
-
     if (m_suggestionsJob.isRunning())
     {
         m_suggestionsError = "A previous suggestion run is still in flight.";
         return;
     }
     removeTempCsv(m_suggestionsCsv);
-    m_suggestionsCsv = writePrivateTempFile("workbench_suggest", ".csv", out.str());
+    // The driver takes a path, so the data goes to it as a file.
+    m_suggestionsCsv = writePrivateTempFile("workbench_suggest", ".csv",
+                                            datasetToCsv(m_dataPoints.points()));
     if (m_suggestionsCsv.empty())
     {
         m_suggestionsError = "Cannot write temp CSV in the temp folder.";
@@ -2728,48 +2692,14 @@ void Workbench::runPySR()
         return;
     }
 
-    // Materialise the dataset to a temp CSV — pysr_driver.py takes
-    // a path. Same shape as the Suggestions panel: variable columns
-    // in stable alphabetical order, then "observed" as the last
-    // column. Stable ordering matters so a fit on the same dataset
-    // reproduces byte-identically.
-    std::ostringstream out;
-    {
-        std::set<std::string> names;
-        for (const auto& dp : m_dataPoints.points())
-            for (const auto& [k, _] : dp.variables) names.insert(k);
-        std::vector<std::string> ordered(names.begin(), names.end());
-
-        bool first = true;
-        for (const auto& n : ordered)
-        {
-            if (!first) out << ",";
-            out << n;
-            first = false;
-        }
-        out << (ordered.empty() ? "" : ",") << "observed\n";
-
-        for (const auto& dp : m_dataPoints.points())
-        {
-            first = true;
-            for (const auto& n : ordered)
-            {
-                if (!first) out << ",";
-                auto it = dp.variables.find(n);
-                out << (it != dp.variables.end() ? it->second : 0.0f);
-                first = false;
-            }
-            out << (ordered.empty() ? "" : ",") << dp.observed << "\n";
-        }
-    }
-
     if (m_pysrJob.isRunning())
     {
         m_pysrError = "A previous PySR run is still in flight.";
         return;
     }
     removeTempCsv(m_pysrCsv);
-    m_pysrCsv = writePrivateTempFile("workbench_pysr", ".csv", out.str());
+    m_pysrCsv = writePrivateTempFile("workbench_pysr", ".csv",
+                                     datasetToCsv(m_dataPoints.points()));
     if (m_pysrCsv.empty())
     {
         m_pysrError = "Cannot write temp CSV in the temp folder.";

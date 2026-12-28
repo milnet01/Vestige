@@ -17,12 +17,16 @@
 
 #include <chrono>
 #include <cstddef>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <system_error>
 #include <thread>
 #include <utility>
+
+#include <sys/wait.h>
+#include <unistd.h>
 
 using namespace Vestige;
 
@@ -507,4 +511,21 @@ TEST(AsyncDriverJob, KillWithoutCancelIsNotLabelledCancelled)
     const auto result = job.takeResult();
     EXPECT_EQ(result.exit_code, -1);
     EXPECT_EQ(result.error, "terminated by signal 9");
+}
+
+// ---------------------------------------------------------------------------
+// A second driver started while the first still reads its stdin must not hold
+// the first one's pipe: the first would never see the end of its input.
+// ---------------------------------------------------------------------------
+
+TEST(DriverProcess, OtherChildrenDoNotInheritThePipes_1300)
+{
+    const DriverProcess child = spawnCommandProcess({"cat"}, /*wantStdin=*/true);
+    ASSERT_GT(child.pid, 0) << child.error;
+    EXPECT_NE(::fcntl(child.stdin_fd, F_GETFD) & FD_CLOEXEC, 0);
+    EXPECT_NE(::fcntl(child.stdout_fd, F_GETFD) & FD_CLOEXEC, 0);
+    ::close(child.stdin_fd);
+    ::close(child.stdout_fd);
+    int status = 0;
+    ::waitpid(child.pid, &status, 0);
 }

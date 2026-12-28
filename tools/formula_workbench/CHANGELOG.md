@@ -31,6 +31,12 @@ All notable changes to the Formula Workbench are documented in this file.
 - **Large data sets and the node editor cost less per frame (3D_E-1299).** The
   plot no longer compares every data point, and the node preview no longer
   recomputes, on frames where nothing changed.
+- **Smaller faults (3D_E-1300).** `--self-benchmark` exits non-zero when
+  the report could not be written. An argument no command takes is refused; it
+  used to open the window. `--help` lists every command. The PySR and
+  suggestion drivers read the same CSV rows as the window, and the window
+  passes them the data at full precision with column names that hold a comma
+  quoted. A reference case without error limits no longer fails on them.
 - **The windows open side by side (3D_E-1064).** With no saved layout,
   the Workbench docks its panels into left, right, centre and bottom
   areas instead of piling them on one spot. A saved layout is kept.
@@ -67,6 +73,11 @@ All notable changes to the Formula Workbench are documented in this file.
   the row's last cell as the observed value.
 
 ### Added
+
+- **`--self-benchmark ... --no-history` (3D_E-1300).** Fits start from the
+  library's own coefficients, so a CSV gives the same leaderboard in every
+  folder. Without it they start from the last exported values in the current
+  folder's `.fit_history.json`, as before.
 
 - **`--run-reference-cases <dir> [--library <library.json>]`
   (3D_E-1299).** Runs a folder of reference cases without a window and exits

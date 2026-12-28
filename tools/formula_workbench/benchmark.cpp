@@ -21,7 +21,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
+#include <locale>
+#include <set>
 #include <sstream>
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -57,10 +61,7 @@ InformationCriteria computeAicBic(float rmse, int nPoints, int paramCount)
 }
 
 // ---------------------------------------------------------------------------
-// CSV loader — a separate copy of Workbench::importCsv, not shared with it.
-// The two differ: a bad cell drops the row here but is stored as 0 there,
-// and a row with extra cells takes the last cell as observed here but the
-// header's last column there.
+// CSV loader, shared by benchmark mode and Workbench::importCsv
 // ---------------------------------------------------------------------------
 
 namespace
@@ -269,7 +270,8 @@ BenchmarkEntry skipEntry(const std::string& name, const std::string& reason)
 
 std::vector<BenchmarkEntry>
 runBenchmark(const FormulaLibrary& library,
-             const std::vector<DataPoint>& data)
+             const std::vector<DataPoint>& data,
+             bool seedFromHistory)
 {
     std::vector<BenchmarkEntry> out;
 
@@ -281,7 +283,7 @@ runBenchmark(const FormulaLibrary& library,
     // missing / corrupt / absent file silently falls back to
     // library defaults.
     FitHistory history(".fit_history.json");
-    const bool have_history = history.load();
+    const bool have_history = seedFromHistory && history.load();
 
     const auto all = library.getAll();
     for (const auto* formula : all)
@@ -520,11 +522,47 @@ int missingValue(const std::string& flag)
 
 }  // namespace
 
+const char* workbenchUsage()
+{
+    return
+        "Usage: formula_workbench [one of the commands below]\n"
+        "With no arguments the window opens.\n"
+        "\n"
+        "  --self-benchmark <csv|dir> [--output <md>] [--no-history]\n"
+        "      Fit every library formula to a CSV, or to each *.csv of a folder,\n"
+        "      and print a markdown leaderboard, or write it to <md>. Fits start\n"
+        "      from your last exported values, read from .fit_history.json in the\n"
+        "      current folder; --no-history starts from the library's own, so a\n"
+        "      CSV gives the same leaderboard everywhere.\n"
+        "  --run-reference-cases <dir> [--library <library.json>]\n"
+        "      Run each *.json reference case of a folder; exit 1 if one fails.\n"
+        "  --export-glsl [<library.json>] --out <dir> [--tier full|approx] [--prefix <P>]\n"
+        "      Write the formulas as GLSL functions.\n"
+        "  --dump-library\n"
+        "      Print the built-in library as JSON.\n"
+        "  --symbolic-regression <csv>\n"
+        "      Search for a formula that fits the CSV. Needs PySR.\n"
+        "  --suggest-formulas <csv>\n"
+        "      Ask Claude which library formulas suit the CSV. Sends part of it to\n"
+        "      api.anthropic.com. Needs ANTHROPIC_API_KEY and the anthropic SDK.\n"
+        "  --help, -h\n"
+        "      Print this text.\n";
+}
+
+int refuseArgument(const std::string& argument)
+{
+    std::fprintf(stderr, "error: unknown argument '%s'. --help lists the commands.\n",
+                 argument.c_str());
+    return 2;
+}
+
 std::optional<int> runBenchmarkCli(int argc, char** argv)
 {
     std::string csvPath;
     std::string outputPath;
+    std::string unknown;
     bool requested = false;
+    bool seedFromHistory = true;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -542,25 +580,25 @@ std::optional<int> runBenchmarkCli(int argc, char** argv)
         {
             outputPath = argv[++i];
         }
+        else if (a == "--no-history")
+        {
+            seedFromHistory = false;
+        }
         else if (a == "--help" || a == "-h")
         {
-            std::fprintf(stderr,
-                "Usage: formula_workbench [--self-benchmark <csv|dir>] "
-                "[--output <md>]\n"
-                "  --self-benchmark <csv>   Fit every library formula to "
-                "<csv> and emit a markdown leaderboard.\n"
-                "  --self-benchmark <dir>   Batch: fit against every *.csv in "
-                "<dir> (sorted) and emit one combined report, a section "
-                "per dataset.\n"
-                "  --output <md>            Write report to <md> "
-                "(default: stdout).\n"
-                "  No flags                 Start the GUI as usual.\n");
+            std::fputs(workbenchUsage(), stderr);
             return 0;
+        }
+        else if (unknown.empty())
+        {
+            unknown = a;
         }
     }
 
     if (!requested)
         return std::nullopt;
+    if (!unknown.empty())
+        return refuseArgument(unknown);
 
     FormulaLibrary library;
     library.registerBuiltinTemplates();
@@ -610,7 +648,7 @@ std::optional<int> runBenchmarkCli(int argc, char** argv)
                 exitCode = 1;
                 continue;
             }
-            const auto entries = runBenchmark(library, *data);
+            const auto entries = runBenchmark(library, *data, seedFromHistory);
             // Reuse the single-dataset renderer, demoting its H1 title to an
             // H2 dataset heading so the combined doc has one top-level title.
             std::string body = renderBenchmarkMarkdown(entries);
@@ -631,7 +669,7 @@ std::optional<int> runBenchmarkCli(int argc, char** argv)
             std::fprintf(stderr, "error: %s\n", err.c_str());
             return 1;
         }
-        const auto entries = runBenchmark(library, *data);
+        const auto entries = runBenchmark(library, *data, seedFromHistory);
         md = renderBenchmarkMarkdown(entries);
     }
 
@@ -649,6 +687,12 @@ std::optional<int> runBenchmarkCli(int argc, char** argv)
             return 1;
         }
         f << md;
+        f.close();
+        if (!f)
+        {
+            std::fprintf(stderr, "error: could not write all of %s\n", outputPath.c_str());
+            return 1;
+        }
     }
     return exitCode;
 }
@@ -717,6 +761,16 @@ std::vector<std::string> pythonCommand(const std::string& script,
     return command;
 }
 
+// The argument array exec takes. Points into @a command, and is made before
+// the fork: a child of a process with several threads must not allocate.
+std::vector<char*> execArguments(const std::vector<std::string>& command)
+{
+    std::vector<char*> arguments;
+    for (const std::string& a : command) arguments.push_back(const_cast<char*>(a.c_str()));
+    arguments.push_back(nullptr);
+    return arguments;
+}
+
 // Fork + exec a driver script with optional stdin pipe. Returns the
 // child's exit code, or -1 on spawn failure. The parent's stdout/
 // stderr are inherited, so the driver's output lands on our TTY
@@ -728,12 +782,15 @@ int runDriver(const std::string& script,
     int pipefd[2] = {-1, -1};
     if (!stdinContents.empty())
     {
-        if (pipe(pipefd) != 0)
+        if (pipe2(pipefd, O_CLOEXEC) != 0)
         {
             std::fprintf(stderr, "error: pipe() failed\n");
             return -1;
         }
     }
+
+    const std::vector<std::string> command = pythonCommand(script, argv);
+    const std::vector<char*> c_argv = execArguments(command);
 
     pid_t pid = fork();
     if (pid < 0)
@@ -749,15 +806,8 @@ int runDriver(const std::string& script,
         if (pipefd[0] >= 0)
         {
             dup2(pipefd[0], STDIN_FILENO);
-            close(pipefd[0]);
-            close(pipefd[1]);
         }
-        std::vector<char*> c_argv;
-        c_argv.push_back(const_cast<char*>("python3"));
-        c_argv.push_back(const_cast<char*>(script.c_str()));
-        for (const auto& a : argv) c_argv.push_back(const_cast<char*>(a.c_str()));
-        c_argv.push_back(nullptr);
-        execvp("python3", c_argv.data());
+        execvp(c_argv[0], c_argv.data());
         std::fprintf(stderr, "error: exec python3 failed\n");
         _exit(127);
     }
@@ -1027,7 +1077,13 @@ std::optional<int> runExportGlslCli(int argc, char** argv)
             return false;
         }
         f << content;
-        return f.good();
+        f.close();
+        if (!f)
+        {
+            std::fprintf(stderr, "error: could not write all of %s\n",
+                         path.string().c_str());
+        }
+        return static_cast<bool>(f);
     };
 
     // One self-contained file per formula (banner + prelude + one function),
@@ -1063,10 +1119,7 @@ std::optional<int> runReferenceCasesCli(int argc, char** argv)
     {
         const std::string a = argv[i];
         if (a != "--run-reference-cases" && a != "--library")
-        {
-            std::fprintf(stderr, "error: unknown argument '%s'\n", a.c_str());
-            return 2;
-        }
+            return refuseArgument(a);
         if (i + 1 >= argc)
             return missingValue(a);
         (a == "--library" ? libraryPath : casesDir) = argv[++i];
@@ -1196,6 +1249,42 @@ std::optional<int> runSuggestFormulasCli(int argc, char** argv)
 std::string findDriverScriptPath(const char* name)
 {
     return findDriverScript(name);
+}
+
+std::string datasetToCsv(const std::vector<DataPoint>& data)
+{
+    // Points can have different variables, so the columns are all of them.
+    std::set<std::string> names;
+    for (const DataPoint& point : data)
+        for (const auto& [name, value] : point.variables)
+            names.insert(name);
+
+    const auto quoted = [](const std::string& name)
+    {
+        if (name.find_first_of(",\"\r\n") == std::string::npos)
+            return name;
+        std::string cell = "\"";
+        for (const char c : name)
+            cell += c == '"' ? std::string("\"\"") : std::string(1, c);
+        return cell + "\"";
+    };
+
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out.precision(std::numeric_limits<float>::max_digits10);
+    for (const std::string& name : names)
+        out << quoted(name) << ',';
+    out << "observed\n";
+    for (const DataPoint& point : data)
+    {
+        for (const std::string& name : names)
+        {
+            const auto value = point.variables.find(name);
+            out << (value != point.variables.end() ? value->second : 0.0f) << ',';
+        }
+        out << point.observed << '\n';
+    }
+    return out.str();
 }
 
 std::string writePrivateTempFile(const std::string& stem,
@@ -1332,20 +1421,26 @@ DriverProcess spawnCommandProcess(const std::vector<std::string>& command,
     // want python import errors visible in the launching terminal
     // so users can diagnose missing packages without having to
     // squint at a string field in the GUI.
+    //
+    // Close-on-exec keeps our ends out of every child. A child started while
+    // another still reads its stdin would otherwise hold that stdin open, and
+    // the other would never see its end.
     DriverProcess proc;
     int in_pipe[2]  = {-1, -1};
     int out_pipe[2] = {-1, -1};
-    if (wantStdin && pipe(in_pipe) != 0)
+    if (wantStdin && pipe2(in_pipe, O_CLOEXEC) != 0)
     {
         proc.error = "pipe() for stdin failed";
         return proc;
     }
-    if (pipe(out_pipe) != 0)
+    if (pipe2(out_pipe, O_CLOEXEC) != 0)
     {
         if (wantStdin) { close(in_pipe[0]); close(in_pipe[1]); }
         proc.error = "pipe() for stdout failed";
         return proc;
     }
+
+    const std::vector<char*> c_argv = execArguments(command);
 
     pid_t pid = fork();
     if (pid < 0)
@@ -1361,16 +1456,8 @@ DriverProcess spawnCommandProcess(const std::vector<std::string>& command,
         if (wantStdin)
         {
             dup2(in_pipe[0], STDIN_FILENO);
-            close(in_pipe[0]);
-            close(in_pipe[1]);
         }
         dup2(out_pipe[1], STDOUT_FILENO);
-        close(out_pipe[0]);
-        close(out_pipe[1]);
-
-        std::vector<char*> c_argv;
-        for (const auto& a : command) c_argv.push_back(const_cast<char*>(a.c_str()));
-        c_argv.push_back(nullptr);
         execvp(c_argv[0], c_argv.data());
         _exit(127);
     }

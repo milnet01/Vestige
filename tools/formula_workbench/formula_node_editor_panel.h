@@ -59,7 +59,8 @@ struct FormulaCurveSample
 /// @param sweepVariable  Name of the variable to sweep on the X axis. If
 ///                       empty, the first variable discovered in the
 ///                       expression tree is chosen; if the tree references
-///                       no variables, returns an error.
+///                       no variables, the curve is a flat line and
+///                       `FormulaCurveSample::sweepVariable` is empty.
 /// @param sweepMin       Start of the sweep range (inclusive).
 /// @param sweepMax       End of the sweep range (inclusive).
 /// @param sampleCount    Number of samples; clamped to [2, 4096].

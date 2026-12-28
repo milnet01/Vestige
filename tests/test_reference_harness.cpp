@@ -202,6 +202,20 @@ TEST(ReferenceCaseEval, AMissingInputIsAFailureNotAThrow_1299)
     EXPECT_NE(result.failures[0].find("cannot be evaluated"), std::string::npos);
 }
 
+TEST(ReferenceCaseLoad, ACaseWithoutAnExpectedBlockSetsNoErrorLimit_1300)
+{
+    const Testing::ScopedTempDir dir("reference_no_expected");
+    const auto path = dir.path() / "case.json";
+    std::ofstream(path) << R"({"formula_name": "exponential_fog",
+        "canonical_coefficients": {"density": 0.02},
+        "input_sweep": {"distance": {"min": 1.0, "max": 100.0, "count": 10}}})";
+    std::string err;
+    const auto c = loadReferenceCase(path.string(), err);
+    ASSERT_TRUE(c.has_value()) << err;
+    EXPECT_TRUE(std::isinf(c->rmse_max));
+    EXPECT_TRUE(std::isinf(c->max_abs_error_max));
+}
+
 TEST(ReferenceCaseExec, UnknownFormulaFailsCleanly)
 {
     ReferenceCase c;

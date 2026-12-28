@@ -29,7 +29,6 @@ shortlisting, not novel-expression discovery.
 from __future__ import annotations
 
 import argparse
-import csv
 import datetime
 import json
 import os
@@ -37,8 +36,13 @@ import statistics
 import sys
 from pathlib import Path
 
+# Isolated mode (python3 -I) leaves the script's own folder off the search path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dataset_csv import load_csv  # noqa: E402
 
-# W7 — per-call cost log. Appended as JSONL at the project root.
+
+# W7 — per-call cost log. Appended as JSONL in the folder the program was
+# started from.
 # Entries accumulate across invocations so the user can audit spend
 # without logging into the dashboard. Format is additive-only: adding
 # new fields is safe, renaming fields is a breaking change.
@@ -105,21 +109,6 @@ Output ONLY the markdown — no preamble, no post-commentary outside the table +
 """
 
 
-def _load_csv(path: Path) -> tuple[list[str], list[list[float]]]:
-    with path.open() as f:
-        reader = csv.reader(f)
-        headers = next(reader)
-        rows = []
-        for row in reader:
-            if not row:
-                continue
-            try:
-                rows.append([float(v) for v in row])
-            except ValueError:
-                continue
-    return headers, rows
-
-
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="LLM-guided formula hypothesis ranking",
@@ -176,7 +165,7 @@ def main() -> int:
         return 1
     library_raw = sys.stdin.read()
 
-    headers, rows = _load_csv(args.csv_path)
+    headers, rows = load_csv(args.csv_path)
     if len(headers) < 2 or len(rows) < 3:
         sys.stderr.write(
             "error: CSV needs ≥2 columns and ≥3 rows.\n")

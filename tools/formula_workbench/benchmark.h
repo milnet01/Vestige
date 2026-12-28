@@ -91,9 +91,14 @@ loadCsvDataset(const std::string& path, std::string& errorOut,
 /// variable, empty expression, LM failed) still appear with ``status``
 /// explaining why, so the leaderboard is a complete picture of the
 /// attempt, not just the successes.
+///
+/// With ``seedFromHistory`` each fit starts from the formula's last exported
+/// coefficients in ``.fit_history.json`` of the current folder, so the result
+/// can depend on that folder; without it, from the library defaults.
 std::vector<BenchmarkEntry>
 runBenchmark(const FormulaLibrary& library,
-             const std::vector<DataPoint>& data);
+             const std::vector<DataPoint>& data,
+             bool seedFromHistory = true);
 
 /// @brief Sort ``entries`` into leaderboard order and fill each
 /// ``delta_aic``: perfect fits first (fewest parameters first), then
@@ -109,6 +114,12 @@ void rankBenchmarkEntries(std::vector<BenchmarkEntry>& entries);
 /// are grouped in a trailing "Skipped" section with the reason.
 std::string renderBenchmarkMarkdown(const std::vector<BenchmarkEntry>& entries);
 
+/// @brief The --help text: every command the program takes.
+const char* workbenchUsage();
+
+/// @brief Reports an argument no command takes and returns the exit code, 2.
+int refuseArgument(const std::string& argument);
+
 /// @brief Parse argv for the ``--self-benchmark`` flag and run the
 /// CLI path if present. Returns the process exit code if the flag was
 /// handled (caller should exit with that code), or ``std::nullopt`` if
@@ -117,8 +128,10 @@ std::string renderBenchmarkMarkdown(const std::vector<BenchmarkEntry>& entries);
 /// Usage:
 ///   formula_workbench --self-benchmark data.csv
 ///   formula_workbench --self-benchmark data.csv --output report.md
+///   formula_workbench --self-benchmark data.csv --no-history
 ///
-/// A flag given last, with no value, prints an error and returns 2. The
+/// An argument it does not know beside ``--self-benchmark`` is refused with
+/// exit code 2. A flag given last, with no value, prints an error and returns 2. The
 /// symbolic-regression and suggest-formulas CLIs below do the same.
 std::optional<int> runBenchmarkCli(int argc, char** argv);
 
@@ -263,6 +276,11 @@ DriverProcess spawnCommandProcess(const std::vector<std::string>& command,
 /// Returns an empty string when not found. Exposed so GUI paths
 /// can emit a precise "install the driver" error before spawning.
 std::string findDriverScriptPath(const char* name);
+
+/// @brief The data as CSV text that loadCsvDataset reads back unchanged: every
+///        variable in name order, then ``observed``. A variable a point does
+///        not have is written as 0.
+std::string datasetToCsv(const std::vector<DataPoint>& data);
 
 /// @brief Writes @a contents to a new file only the current user can read
 ///        (mode 0600, created exclusively) and returns its path, or an empty

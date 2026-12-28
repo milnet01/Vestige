@@ -31,28 +31,13 @@ API wrapper.
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import sys
 from pathlib import Path
 
-
-def _load_csv(path: Path) -> tuple[list[str], list[list[float]]]:
-    """Return (headers, rows). Last column is treated as the observation."""
-    with path.open() as f:
-        reader = csv.reader(f)
-        headers = next(reader)
-        rows: list[list[float]] = []
-        for row in reader:
-            if not row:
-                continue
-            try:
-                rows.append([float(v) for v in row])
-            except ValueError:
-                # Skip non-numeric rows silently — matches the C++
-                # loader's tolerance for mixed headers.
-                continue
-    return headers, rows
+# Isolated mode (python3 -I) leaves the script's own folder off the search path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dataset_csv import load_csv  # noqa: E402
 
 
 def main() -> int:
@@ -93,7 +78,7 @@ def main() -> int:
         sys.stderr.write(f"error: CSV not found: {args.csv_path}\n")
         return 1
 
-    headers, rows = _load_csv(args.csv_path)
+    headers, rows = load_csv(args.csv_path)
     if len(headers) < 2 or len(rows) < 3:
         sys.stderr.write(
             "error: CSV needs ≥2 columns and ≥3 rows (got "
@@ -104,7 +89,7 @@ def main() -> int:
     # Last column is the observation; the rest are inputs.
     input_names = headers[:-1]
     obs_name = headers[-1]
-    X = [[r[i] for i in range(len(r) - 1)] for r in rows]
+    X = [r[:-1] for r in rows]
     y = [r[-1] for r in rows]
 
     model = PySRRegressor(

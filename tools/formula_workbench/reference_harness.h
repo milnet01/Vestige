@@ -55,6 +55,7 @@
 #include "formula/curve_fitter.h"
 #include "formula/formula_library.h"
 
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -134,14 +135,14 @@ struct ReferenceCase
     /// the fit path entirely.
     std::vector<EvaluationPoint> evaluation_points;
     float r_squared_min = 0.0f;
-    float rmse_max = 0.0f;
+    float rmse_max = std::numeric_limits<float>::infinity();  ///< Infinite when the case sets no limit.
     /// Maximum absolute residual across the synthetic dataset. Strictly
     /// tighter than ``rmse_max`` for rendering-formula fits where the
     /// user-visible artefact is the worst-case error, not the mean
     /// (e.g. a tonemap or BRDF approximation with good RMSE but a
     /// visible seam at one region of input). Defaults to ``+infinity``
     /// — the field is optional and backwards-compatible.
-    float max_abs_error_max = 0.0f;
+    float max_abs_error_max = std::numeric_limits<float>::infinity();
     bool must_converge = false;
     std::map<std::string, CoefficientBound> coefficient_bounds;
     /// Optional per-sample weights — parallel to the synthesized

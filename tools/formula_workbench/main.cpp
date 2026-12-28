@@ -65,6 +65,12 @@ int main(int argc, char** argv)
     if (auto rc = Vestige::runReferenceCasesCli(argc, argv))
         return *rc;
 
+
+    // A mistyped command would otherwise open the window, which a script
+    // that calls this cannot see.
+    if (argc > 1)
+        return Vestige::refuseArgument(argv[1]);
+
     // GLFW init
     glfwSetErrorCallback(glfwErrorCallback);
     if (!glfwInit())

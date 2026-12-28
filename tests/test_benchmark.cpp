@@ -714,6 +714,52 @@ TEST(ReferenceCasesCli, ExitsNonZeroWhenACaseFails_1299)
                      {"formula_workbench", "--run-reference-cases", cases}), 1);
 }
 
+TEST(WorkbenchCliArgs, SelfBenchmarkRefusesAnArgumentItDoesNotKnow_1300)
+{
+    EXPECT_EQ(runCli(runBenchmarkCli, {"formula_workbench", "--self-benchmark", "no_such.csv",
+                                       "--ouput", "r.md"}), 2);
+    // The other commands read their own arguments.
+    EXPECT_FALSE(runCli(runBenchmarkCli, {"formula_workbench", "--dump-library"}).has_value());
+}
+
+TEST(WorkbenchCliArgs, HelpNamesEveryCommand_1300)
+{
+    const std::string help = workbenchUsage();
+    for (const char* flag : {"--self-benchmark", "--output", "--no-history", "--run-reference-cases",
+                             "--library", "--export-glsl", "--out", "--tier", "--prefix",
+                             "--dump-library", "--symbolic-regression", "--suggest-formulas", "--help"})
+        EXPECT_NE(help.find(flag), std::string::npos) << flag;
+}
+
+TEST(SelfBenchmark, AReportThatCannotBeWrittenIsAnError_1300)
+{
+    if (!std::filesystem::exists("/dev/full"))
+        GTEST_SKIP() << "no /dev/full, the file that is always full";
+    const auto path = writeTempCsv("bench_full_disk.csv", "zz_no_formula_reads_this,y\n1,2\n2,4\n3,6\n");
+    const auto rc = runCli(runBenchmarkCli, {"formula_workbench", "--self-benchmark", path,
+                                             "--output", "/dev/full"});
+    std::filesystem::remove(path);
+    EXPECT_EQ(rc, 1);
+}
+
+TEST(DatasetCsv, ReadsBackUnchanged_1300)
+{
+    const std::vector<DataPoint> data = {
+        {{{"flow, mean", 0.1234567891f}, {"a \"b\"", 1.0f / 3.0f}}, 16777215.0f},
+        {{{"flow, mean", 1.17549435e-38f}, {"a \"b\"", 3.4028234e38f}}, -7.654321e-5f}};
+    const auto path = writeTempCsv("dataset_round_trip.csv", datasetToCsv(data));
+    std::string err;
+    const auto back = loadCsvDataset(path, err);
+    std::filesystem::remove(path);
+    ASSERT_TRUE(back.has_value()) << err;
+    ASSERT_EQ(back->size(), data.size());
+    for (size_t i = 0; i < data.size(); ++i)
+    {
+        EXPECT_EQ((*back)[i].variables, data[i].variables);
+        EXPECT_EQ((*back)[i].observed, data[i].observed);
+    }
+}
+
 TEST(WorkbenchCliArgs, NoVerbStillOpensTheGui)
 {
     EXPECT_FALSE(runCli(runBenchmarkCli, {"formula_workbench"}).has_value());
