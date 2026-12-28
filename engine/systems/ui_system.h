@@ -410,7 +410,8 @@ private:
 
     /// @brief Rebuilds the root canvas and the top modal's in place, each when
     ///        asked for and it has a builder. The keyboard focus and the
-    ///        scrolled rows stay where they were. Emits `onScreenRebuilt`.
+    ///        scrolled rows stay where they were; a focused row that showed
+    ///        still shows, though fewer may fit. Emits `onScreenRebuilt`.
     void rebuildScreens(bool rebuildRoot, bool rebuildModal);
 
 private:

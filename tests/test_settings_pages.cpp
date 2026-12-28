@@ -637,6 +637,51 @@ TEST(SettingsScreen, ARebuildKeepsTheScrolledRows_1621)
     EXPECT_EQ(showingRows(f.ui)->firstRow(), 3);
 }
 
+// The wheel moves the list and not the focus, so the focus can be on a row out
+// of view. A rebuild must not take the player back to it.
+TEST(SettingsScreen, ARebuildDoesNotScrollBackToAFocusOutOfView_1621)
+{
+    ScreenFixture f;
+    f.ui.setScalePreset(UIScalePreset::X2_0);
+    f.ui.update(0.0f);
+    f.select("ui.settings.category.accessibility");
+    const std::vector<UIElement*> order = tabOrder(f.ui);
+    const auto firstControl = std::find_if(order.begin(), order.end(), [](UIElement* el)
+        { return dynamic_cast<UIDropdown*>(el) != nullptr; });
+    ASSERT_NE(firstControl, order.end());
+    f.ui.setFocusedElement(*firstControl);
+    f.ui.handleMouseScroll(100.0);
+    f.ui.handleMouseScroll(-3.0);
+    ASSERT_EQ(showingRows(f.ui)->firstRow(), 3);
+    ASSERT_NE(f.ui.getFocusedElement(), nullptr);
+
+    f.ui.markTextStale();
+    f.ui.update(0.0f);
+    EXPECT_EQ(showingRows(f.ui)->firstRow(), 3);
+    EXPECT_NE(f.ui.getFocusedElement(), nullptr);
+}
+
+// Fewer rows fit at a larger scale: the one in use stays in view.
+TEST(SettingsScreen, AFocusedRowThatShowedStillShowsAfterARebuild_1621)
+{
+    ScreenFixture f;
+    f.select("ui.settings.category.accessibility");
+    UIElement* last = nullptr;
+    for (UIElement* el : tabOrder(f.ui))
+    {
+        last = dynamic_cast<UIButton*>(el) == nullptr ? el : last;
+    }
+    ASSERT_NE(last, nullptr);
+    f.ui.handleMouseScroll(-100.0);
+    f.ui.setFocusedElement(last);
+    ASSERT_TRUE(showingRows(f.ui)->shows(last));
+
+    f.ui.setScalePreset(UIScalePreset::X2_0);
+    f.ui.update(0.0f);
+    ASSERT_NE(f.ui.getFocusedElement(), nullptr);
+    EXPECT_TRUE(showingRows(f.ui)->shows(f.ui.getFocusedElement()));
+}
+
 // At the default scale the Display page fits, so nothing moves.
 TEST(SettingsScreen, WheelMovesNothingWhenEveryRowFits)
 {

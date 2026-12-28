@@ -84,6 +84,7 @@ std::vector<UIElement*> collectTabOrderFromCanvas(const UICanvas& canvas)
 struct ScreenPlace
 {
     int focusIndex = -1;          // in tab order; -1: the focus is not on this canvas
+    bool focusShows = false;      // it is not in a row that is scrolled out of view
     std::vector<int> firstRows;   // of each showing UIScrollRows
 };
 
@@ -96,9 +97,11 @@ ScreenPlace placeOn(UICanvas& canvas, const UIElement* focused)
     {
         place.focusIndex = static_cast<int>(it - order.begin());
     }
+    place.focusShows = place.focusIndex >= 0;
     for (const UIScrollRows* rows : collectScrollRows(canvas))
     {
         place.firstRows.push_back(rows->firstRow());
+        place.focusShows = place.focusShows && rows->shows(focused);
     }
     return place;
 }
@@ -349,7 +352,10 @@ void UISystem::rebuildScreens(bool rebuildRoot, bool rebuildModal)
     UIElement* rootFocus  = returnToPlace(m_canvas, rootPlace);
     UIElement* modalFocus = returnToPlace(m_modalCanvas, modalPlace);
     setFocusedElement(modalFocus != nullptr ? modalFocus : rootFocus);
-    revealFocusedElement();  // fewer rows may fit than before
+    if (rootPlace.focusShows || modalPlace.focusShows)
+    {
+        revealFocusedElement();  // fewer rows may fit than before
+    }
 
     if (rebuildRoot)
     {

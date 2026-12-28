@@ -46,6 +46,10 @@ public:
     ///        the view moved; false when @a child is not a row of this element.
     bool reveal(const UIElement* child);
 
+    /// @brief False when @a child is a row of this element that is scrolled out
+    ///        of view.
+    bool shows(const UIElement* child) const;
+
     /// @brief How many rows fit in the view: at least one.
     int visibleRows() const;
 

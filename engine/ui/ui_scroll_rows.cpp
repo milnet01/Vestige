@@ -59,19 +59,20 @@ bool UIScrollRows::scrollRows(int rows)
     return true;
 }
 
+bool UIScrollRows::shows(const UIElement* child) const
+{
+    const bool isOurs = std::any_of(m_children.begin(), m_children.end(),
+        [child](const std::unique_ptr<UIElement>& c) { return c.get() == child; });
+    return !isOurs || rowShows(rowOf(*child));
+}
+
 bool UIScrollRows::reveal(const UIElement* child)
 {
-    const auto it = std::find_if(m_children.begin(), m_children.end(),
-        [child](const std::unique_ptr<UIElement>& c) { return c.get() == child; });
-    if (it == m_children.end())
+    if (shows(child))
     {
         return false;
     }
     const int row = rowOf(*child);
-    if (row < 0 || rowShows(row))
-    {
-        return false;
-    }
     m_firstRow = (row < m_firstRow) ? row : row - visibleRows() + 1;
     return true;
 }
