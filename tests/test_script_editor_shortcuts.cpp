@@ -159,4 +159,30 @@ TEST_F(ScriptEditorShortcutsTest, CtrlNElsewhereStillReachesTheScene)
     EXPECT_TRUE(unsavedPromptOpen()) << "Ctrl+N no longer reaches the scene";
 }
 
+// 3D_E-1821: as in the scene's Save As.
+TEST_F(ScriptEditorShortcutsTest, EscapeWhileTypingAFileNameKeepsSaveAs_1821)
+{
+    const auto press = [this](ImGuiKey key)
+    {
+        ImGui::GetIO().AddKeyEvent(key, true);
+        frame();
+        ImGui::GetIO().AddKeyEvent(key, false);
+        idle(2);
+    };
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    idle(2);
+    focusScriptEditor();
+    pressCtrl(ImGuiKey_S);  // the script has no file yet
+    ASSERT_NE(ImGui::GetTopMostPopupModal(), nullptr);
+    for (int i = 0; i < 20 && !ImGui::GetIO().WantTextInput; ++i)
+    {
+        press(ImGuiKey_Tab);
+    }
+    ASSERT_TRUE(ImGui::GetIO().WantTextInput) << "no name field to type in";
+    press(ImGuiKey_Escape);
+    EXPECT_NE(ImGui::GetTopMostPopupModal(), nullptr) << "the box closed with the typing";
+    press(ImGuiKey_Escape);
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "Save As stayed";
+}
+
 } // namespace Vestige::Test

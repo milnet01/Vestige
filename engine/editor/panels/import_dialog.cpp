@@ -27,7 +27,7 @@ namespace Vestige
 {
 
 ImportDialog::ImportDialog()
-    : m_fileBrowser(ImGuiFileBrowserFlags_CloseOnEsc)
+    : m_fileBrowser(0)
 {
     m_fileBrowser.SetTitle("Import Model");
     m_fileBrowser.SetTypeFilters({".gltf", ".glb", ".obj"});
@@ -54,6 +54,7 @@ void ImportDialog::draw(Scene* scene, ResourceManager* resources, Selection& sel
 {
     // Always display the file browser (no-op when closed)
     fitFileBrowser(m_fileBrowser);
+    closeFileBrowserOnEscape(m_fileBrowser);
     m_fileBrowser.Display();
 
     if (m_fileBrowser.HasSelected())

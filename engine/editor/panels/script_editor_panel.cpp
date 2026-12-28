@@ -72,9 +72,8 @@ uintptr_t ScriptEditorPanel::editorNodeId(uint32_t nodeId) const
 }
 
 ScriptEditorPanel::ScriptEditorPanel()
-    : m_openBrowser(ImGuiFileBrowserFlags_CloseOnEsc)
-    , m_saveBrowser(ImGuiFileBrowserFlags_CloseOnEsc |
-                    ImGuiFileBrowserFlags_EnterNewFilename |
+    : m_openBrowser(0)
+    , m_saveBrowser(ImGuiFileBrowserFlags_EnterNewFilename |
                     ImGuiFileBrowserFlags_CreateNewDir)
 {
     m_openBrowser.SetTitle("Open Script");
@@ -119,6 +118,7 @@ void ScriptEditorPanel::draw()
     // File dialogs are modal — display them outside the panel window so
     // they remain interactive even when the panel is small or undocked.
     fitFileBrowser(m_openBrowser);
+    closeFileBrowserOnEscape(m_openBrowser);
     m_openBrowser.Display();
     if (m_openBrowser.HasSelected())
     {
@@ -127,6 +127,7 @@ void ScriptEditorPanel::draw()
     }
 
     fitFileBrowser(m_saveBrowser);
+    closeFileBrowserOnEscape(m_saveBrowser);
     m_saveBrowser.Display();
     if (m_saveBrowser.HasSelected())
     {

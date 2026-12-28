@@ -1463,6 +1463,58 @@ TEST_P(FileDialogs, EscapeClosesOpenAndSaveAs_1821)
     EXPECT_TRUE(editing.menu.shouldQuit());
 }
 
+// What lies on top of the browser goes first: the New Folder box and the list
+// of file types.
+TEST_P(FileDialogs, EscapeInAListOrTheNewFolderBoxKeepsSaveAs_1821)
+{
+    Editing editing;
+    Vestige::Test::DialogDriver driver(GetParam(), [&]()
+    { editing.menu.drawDialogs(&editing.scene, editing.selection); });
+    const auto pressEscape = [&driver]()
+    {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+        driver.frames(2);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+        driver.frames(3);
+    };
+    const auto isListOrBoxOpen = []()
+    {
+        const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+        return !popups.empty() && popups.back().Window != nullptr
+            && (popups.back().Window->Flags & ImGuiWindowFlags_Modal) == 0;
+    };
+    editing.menu.saveScene(&editing.scene);  // it has no file, so Save As opens
+    driver.frames(3);
+    ASSERT_NE(ImGui::GetTopMostPopupModal(), nullptr);
+    const std::string browser = ImGui::GetTopMostPopupModal()->Name;
+
+    for (const char* opener : {"+", "##type_filters"})
+    {
+        SCOPED_TRACE(opener);
+        driver.click(browser.c_str(), opener);
+        driver.frames(3);
+        ASSERT_TRUE(isListOrBoxOpen());
+        pressEscape();
+        ASSERT_FALSE(isListOrBoxOpen()) << "Escape did not close what is on top";
+        ASSERT_NE(ImGui::GetTopMostPopupModal(), nullptr) << "Save As closed with it";
+    }
+
+    // Typing a folder's name: the first Escape ends that, the second the box.
+    driver.click(browser.c_str(), "+");
+    driver.frames(3);
+    ASSERT_TRUE(isListOrBoxOpen());
+    ImGui::ActivateItemByID(ImGui::GetCurrentContext()->OpenPopupStack.back().Window->GetID("name"));
+    driver.frames(3);
+    ASSERT_TRUE(ImGui::GetIO().WantTextInput);
+    pressEscape();
+    EXPECT_TRUE(isListOrBoxOpen()) << "the box closed with the typing";
+    pressEscape();
+    EXPECT_FALSE(isListOrBoxOpen());
+    ASSERT_NE(ImGui::GetTopMostPopupModal(), nullptr) << "Save As closed with the box";
+    pressEscape();
+    EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr) << "Save As stayed";
+}
+
 TEST_P(FileDialogs, SceneProblemWrapsInAVeryNarrowWindow_1821)
 {
     Editing editing;

@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 /// @file dialog_layout.cpp
-/// @brief beginPanel(), the part of dialog_layout.h that needs ImGui's internals.
+/// @brief The parts of dialog_layout.h that need ImGui's internals.
 #include "editor/dialog_layout.h"
 
 #include <imgui_internal.h>
+
+#include <algorithm>
 
 namespace Vestige
 {
@@ -32,6 +34,16 @@ bool beginPanel(const char* title, bool* isOpen, ImVec2 firstSize)
     window->DC.ItemWidth =
         std::max(scaledPx(90.0f), std::min(window->DC.ItemWidth, roomBesideLabel));
     return isVisible;
+}
+
+bool wasPopupShown()
+{
+    const auto& windows = ImGui::GetCurrentContext()->Windows;
+    return std::any_of(windows.begin(), windows.end(), [](const ImGuiWindow* window)
+    {
+        return window->WasActive && (window->Flags & ImGuiWindowFlags_Popup) != 0
+            && (window->Flags & ImGuiWindowFlags_Modal) == 0;
+    });
 }
 
 } // namespace Vestige

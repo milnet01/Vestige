@@ -108,14 +108,21 @@ inline bool isBoxEscaped()
         && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantTextInput;
 }
 
+/// @brief True when a list or small box, such as a combo's, was on show in the
+///        last frame. The Escape that closes one closes it before the frame
+///        starts, so asking what is open now misses it.
+bool wasPopupShown();
+
 /// @brief Closes a file browser when Escape is pressed in it, as its Cancel
-///        button does. While a name is being typed, Escape only ends the typing.
-///        Call before its Display().
+///        button does. What is on top of it goes first: while a name is being
+///        typed Escape only ends the typing, and with a list or the New Folder
+///        box open it only closes that. Call before the browser's Display(), and
+///        leave out its own CloseOnEsc flag, which asks for neither.
 template <typename FileBrowser>
 void closeFileBrowserOnEscape(FileBrowser& browser)
 {
     if (browser.IsOpened() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)
-        && !ImGui::GetIO().WantTextInput)
+        && !ImGui::GetIO().WantTextInput && !wasPopupShown())
     {
         browser.Close();
     }
