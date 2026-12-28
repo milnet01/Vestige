@@ -401,8 +401,10 @@ private:
     ///        canvas, shown or not, so one that is switched on is up to date.
     void tickFpsCounters(float deltaTime);
 
-    /// @brief Rebuilds the root canvas and the top modal in place (3D_E-0024).
-    void rebuildOpenScreens();
+    /// @brief Rebuilds the root canvas and the top modal's in place, each when
+    ///        asked for. The keyboard focus and the scrolled rows stay where
+    ///        they were.
+    void rebuildScreens(bool rebuildRoot, bool rebuildModal);
 
 private:
     /// @brief Recomputes `m_theme` from `m_baseTheme` with the current

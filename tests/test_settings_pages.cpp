@@ -7,6 +7,7 @@
 ///        switches pages; Restore defaults resets only the page on show.
 
 #include "core/settings.h"
+#include "core/settings_apply.h"
 #include "core/settings_editor.h"
 #include "localization/localization_service.h"
 #include "systems/ui_system.h"
@@ -571,6 +572,69 @@ TEST(SettingsScreen, WheelScrollsRowsThatDoNotFit)
     EXPECT_GE(pressableTop(f.ui, controls.back()), 0.0f);
     f.ui.handleMouseScroll(100.0);
     EXPECT_FLOAT_EQ(pressableTop(f.ui, controls.front()), firstTop);
+}
+
+// The rows of the page on show.
+static UIScrollRows* showingRows(UISystem& ui)
+{
+    for (std::size_t i = 0; i < ui.getModalCanvas().getElementCount(); ++i)
+    {
+        auto* rows = dynamic_cast<UIScrollRows*>(ui.getModalCanvas().getElementAt(i));
+        if (rows != nullptr && rows->visible)
+        {
+            return rows;
+        }
+    }
+    return nullptr;
+}
+
+// A new interface scale rebuilds the screen it is chosen on.
+TEST(SettingsScreen, TheInterfaceScaleGoesOnByKeyboardAfterItsRebuild_1621)
+{
+    UISystem ui;
+    UISystemAccessibilityApplySink sink(ui);
+    SettingsEditor::ApplyTargets targets;
+    targets.uiAccessibility = &sink;
+    Settings start;
+    start.accessibility.uiScalePreset = "1.0x";
+    SettingsEditor editor(start, targets);
+    wireSettingsScreen(ui, editor, std::filesystem::path("unused-settings.json"));
+    ui.pushModalScreen(GameScreen::Settings);
+    ui.setFocusedElement(findCategoryButton(ui, "ui.settings.category.accessibility"));
+    ui.handleKey(GLFW_KEY_ENTER, 0);
+
+    const std::vector<UIElement*> order = tabOrder(ui);
+    const auto scale = std::find_if(order.begin(), order.end(), [](UIElement* el)
+        { return dynamic_cast<UIDropdown*>(el) != nullptr; });
+    ASSERT_NE(scale, order.end());
+    ui.setFocusedElement(*scale);
+
+    for (const char* expected : {"1.25x", "1.5x"})
+    {
+        ASSERT_NE(showingRows(ui), nullptr);
+        runFrameHooks(showingRows(ui));
+        ui.handleKey(GLFW_KEY_RIGHT, 0);
+        EXPECT_EQ(editor.pending().accessibility.uiScalePreset, expected);
+        ui.update(0.0f);
+        ASSERT_NE(ui.getFocusedElement(), nullptr) << "the focus was lost at " << expected;
+        EXPECT_TRUE(ui.getFocusedElement()->focused);
+    }
+}
+
+TEST(SettingsScreen, ARebuildKeepsTheScrolledRows_1621)
+{
+    ScreenFixture f;
+    f.ui.setScalePreset(UIScalePreset::X2_0);
+    f.ui.update(0.0f);
+    f.select("ui.settings.category.accessibility");
+    f.ui.setFocusedElement(nullptr);
+    f.ui.handleMouseScroll(100.0);
+    f.ui.handleMouseScroll(-3.0);
+    ASSERT_EQ(showingRows(f.ui)->firstRow(), 3);
+
+    f.ui.markTextStale();
+    f.ui.update(0.0f);
+    EXPECT_EQ(showingRows(f.ui)->firstRow(), 3);
 }
 
 // At the default scale the Display page fits, so nothing moves.

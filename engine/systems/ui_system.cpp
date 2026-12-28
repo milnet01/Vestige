@@ -78,6 +78,46 @@ std::vector<UIElement*> collectTabOrderFromCanvas(const UICanvas& canvas)
     return out;
 }
 
+// Where the player is on a screen: what the keyboard has reached and how far
+// each list is scrolled. A rebuilt screen has the same controls in the same
+// order, so their numbers find the place again.
+struct ScreenPlace
+{
+    int focusIndex = -1;          // in tab order; -1: the focus is not on this canvas
+    std::vector<int> firstRows;   // of each showing UIScrollRows
+};
+
+ScreenPlace placeOn(UICanvas& canvas, const UIElement* focused)
+{
+    ScreenPlace place;
+    const std::vector<UIElement*> order = collectTabOrderFromCanvas(canvas);
+    const auto it = std::find(order.begin(), order.end(), focused);
+    if (it != order.end())
+    {
+        place.focusIndex = static_cast<int>(it - order.begin());
+    }
+    for (const UIScrollRows* rows : collectScrollRows(canvas))
+    {
+        place.firstRows.push_back(rows->firstRow());
+    }
+    return place;
+}
+
+// Scrolls @a canvas back to @a place and returns the element that had the
+// focus there, or null.
+UIElement* returnToPlace(UICanvas& canvas, const ScreenPlace& place)
+{
+    const std::vector<UIScrollRows*> scrollers = collectScrollRows(canvas);
+    for (std::size_t i = 0; i < std::min(scrollers.size(), place.firstRows.size()); ++i)
+    {
+        scrollers[i]->scrollRows(place.firstRows[i] - scrollers[i]->firstRow());
+    }
+    const std::vector<UIElement*> order = collectTabOrderFromCanvas(canvas);
+    return place.focusIndex >= 0 && place.focusIndex < static_cast<int>(order.size())
+        ? order[static_cast<std::size_t>(place.focusIndex)]
+        : nullptr;
+}
+
 bool hasVisibleElement(const UICanvas& canvas)
 {
     for (size_t i = 0; i < canvas.getElementCount(); ++i)
@@ -233,7 +273,7 @@ void UISystem::update(float deltaTime)
     if (m_textStale)
     {
         m_textStale = false;
-        rebuildOpenScreens();
+        rebuildScreens(true, !m_modalStack.empty());
     }
 }
 
@@ -258,16 +298,30 @@ void UISystem::tickFpsCounters(float deltaTime)
     }
 }
 
-void UISystem::rebuildOpenScreens()
+void UISystem::rebuildScreens(bool rebuildRoot, bool rebuildModal)
 {
+    if (!rebuildRoot && !rebuildModal)
+    {
+        return;
+    }
+    const ScreenPlace rootPlace  = placeOn(m_canvas, m_focusedElement);
+    const ScreenPlace modalPlace = placeOn(m_modalCanvas, m_focusedElement);
     dropInputTargets();  // the elements they may point at are rebuilt
-    m_canvas.clear();
-    buildScreen(m_rootScreen, m_canvas);
-    if (!m_modalStack.empty())
+    if (rebuildRoot)
+    {
+        m_canvas.clear();
+        buildScreen(m_rootScreen, m_canvas);
+    }
+    if (rebuildModal)
     {
         m_modalCanvas.clear();
         buildScreen(m_modalStack.back(), m_modalCanvas);
     }
+
+    UIElement* rootFocus  = returnToPlace(m_canvas, rootPlace);
+    UIElement* modalFocus = returnToPlace(m_modalCanvas, modalPlace);
+    setFocusedElement(modalFocus != nullptr ? modalFocus : rootFocus);
+    revealFocusedElement();  // fewer rows may fit than before
 }
 
 void UISystem::buildScreen(GameScreen screen, UICanvas& canvas)
@@ -296,23 +350,7 @@ void UISystem::fitMenusToWindow(int windowWidth, int windowHeight)
         return;
     }
     rebuildMenuTheme();
-    const bool rootIsMenu  = usesDesignCanvas(m_rootScreen);
-    const bool modalIsMenu = usesDesignCanvas(getTopModalScreen());
-    if (!rootIsMenu && !modalIsMenu)
-    {
-        return;
-    }
-    dropInputTargets();  // the elements they may point at are rebuilt
-    if (rootIsMenu)
-    {
-        m_canvas.clear();
-        buildScreen(m_rootScreen, m_canvas);
-    }
-    if (modalIsMenu)
-    {
-        m_modalCanvas.clear();
-        buildScreen(m_modalStack.back(), m_modalCanvas);
-    }
+    rebuildScreens(usesDesignCanvas(m_rootScreen), usesDesignCanvas(getTopModalScreen()));
 }
 
 void UISystem::setBaseTheme(const UITheme& base)
