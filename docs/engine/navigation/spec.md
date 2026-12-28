@@ -188,7 +188,7 @@ class NavigationSystem : public ISystem
 1. `NavigationPanel` → `NavigationSystem::startBakeNavMesh(scene, config)`. While a bake runs a second is refused; the panel shows its progress and a cancel button.
 2. `collectNavMeshGeometry` walks every `Entity` with a `MeshRenderer` on the main thread, reads each distinct mesh back once, and notes where each entity stands. With no geometry the bake fails here.
 3. `NavMeshBakeJob` hands the copy to a worker. `buildNavMesh` puts the positions in world space.
-4. AABB derived → `rcConfig` populated from `NavMeshBuildConfig`.
+4. Settings and scene size checked (§ 10) → AABB derived → `rcConfig` populated from `NavMeshBuildConfig`.
 5. **Recast pipeline (10 steps):** create heightfield → mark walkable triangles by slope → rasterise → filter low-hanging obstacles + ledges + low-height spans → build compact heightfield → erode by agent radius → distance field → regions → contours → poly mesh → detail mesh.
 6. **Detour build:** flag every poly walkable (flags=1), `dtCreateNavMeshData` packs the binary blob, `dtAllocNavMesh` + `dtNavMesh::init(... DT_TILE_FREE_DATA)` takes ownership of the blob.
 7. The Recast intermediates are freed. A cancelled build stops after its running step and gives nothing.
@@ -270,6 +270,7 @@ Per CODING_STANDARDS §11.
 | Failure mode | Reported as | Caller's recourse |
 |--------------|-------------|-------------------|
 | Empty scene (no `MeshRenderer` entities) | `Logger::warning`; `startBakeNavMesh` and `buildFromScene` return `false` | The panel says the bake failed; the navmesh in use stays. |
+| A setting Recast cannot use (such as a cell size of 0), a mesh point that is not a number, or a scene too large for the cell size | `Logger::error("[NavMeshBuilder] Not built: <reason>")` + `false`, before Recast allocates anything | As above. |
 | Recast intermediate failure (heightfield / rasterise / compact / erode / regions / contours / polymesh / detail) | `Logger::error("[NavMeshBuilder] Failed to <step>")` + intermediates freed + `false` | The panel says the bake failed; the navmesh in use stays. |
 | Detour data assembly failure (`dtCreateNavMeshData`) | `Logger::error` + intermediates freed + `false` | As above. |
 | Detour navmesh allocation / init failure | `Logger::error` + `dtNavMesh` freed if partially allocated + `false` | As above. |
@@ -291,6 +292,7 @@ Per CODING_STANDARDS §11.
 | `isPartialPathStatus` bit-extraction (partial and full-buffer bits, with success and failure) | `tests/test_nav_mesh_query.cpp` | Unit — no live navmesh required |
 | A path too long for one query is partial | `tests/test_nav_mesh_query.cpp` | Unit, over a hand-made navmesh |
 | Bake from a scene, shared meshes, GL bindings, polygon edges | `tests/test_nav_mesh_builder.cpp` | GL context |
+| Settings and scene sizes the bake refuses | `tests/test_nav_mesh_builder.cpp` | Unit |
 | Bake on a worker: progress, second click, cancel, scene change, shutdown, failure, panel | `tests/test_nav_mesh_bake_job.cpp` | Unit + GL context |
 | `NavMeshQuery::findPathWithStatus` empty / uninitialised query → empty `PathResult` with `partial = false` | `tests/test_nav_mesh_query.cpp` | Unit |
 | Navigation editor panel state | `tests/test_navigation_panel.cpp` | Unit |

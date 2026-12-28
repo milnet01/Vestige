@@ -9,6 +9,7 @@
 /// on that floor (y = 0) and reaching close to its edges. The walkable area
 /// stops one agent radius short of each edge, so "close" allows 2 m.
 
+#include "core/logger.h"
 #include "gl_test_fixture.h"
 #include "navigation/nav_mesh_builder.h"
 #include "navigation/nav_mesh_overlay_cache.h"
@@ -21,12 +22,14 @@
 #include <DetourNavMesh.h>
 #include <glad/gl.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <string>
 #include <vector>
 
 using namespace Vestige;
@@ -35,6 +38,75 @@ using Vestige::Test::GLTestFixture;
 class NavMeshBuilderTest : public GLTestFixture
 {
 };
+
+namespace
+{
+
+/// A square floor at the origin, `halfSize` metres from middle to edge.
+NavMeshGeometry floorGeometry(float halfSize)
+{
+    NavMeshGeometry geometry;
+    NavMeshGeometry::MeshData mesh;
+    mesh.positions = {{-halfSize, 0.0f, -halfSize}, {-halfSize, 0.0f, halfSize},
+                      {halfSize, 0.0f, halfSize}, {halfSize, 0.0f, -halfSize}};
+    mesh.indices = {0, 1, 2, 0, 2, 3};
+    geometry.meshes.push_back(mesh);
+    geometry.instances.push_back({0, glm::mat4(1.0f)});
+    return geometry;
+}
+
+/// True when the bake was refused with a reason, before Recast ran.
+bool isRefused(const NavMeshGeometry& geometry, const NavMeshBuildConfig& config)
+{
+    Logger::clearEntries();
+    if (buildNavMesh(geometry, config).navMesh)
+    {
+        return false;
+    }
+    const auto entries = Logger::getEntries();
+    return std::any_of(entries.begin(), entries.end(), [](const LogEntry& entry)
+    {
+        return entry.level == LogLevel::Error
+            && entry.message.find("Not built: ") != std::string::npos;
+    });
+}
+
+} // namespace
+
+TEST(NavMeshSettings, UnusableSettingsAreRefused_1531)
+{
+    const NavMeshGeometry floor = floorGeometry(5.0f);
+    ASSERT_TRUE(buildNavMesh(floor, NavMeshBuildConfig{}).navMesh);
+
+    const auto refusedWith = [&floor](auto NavMeshBuildConfig::*setting, auto value)
+    {
+        NavMeshBuildConfig config;
+        config.*setting = value;
+        return isRefused(floor, config);
+    };
+    constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_TRUE(refusedWith(&NavMeshBuildConfig::cellSize, 0.0f));
+    EXPECT_TRUE(refusedWith(&NavMeshBuildConfig::cellSize, -0.3f));
+    EXPECT_TRUE(refusedWith(&NavMeshBuildConfig::cellHeight, 0.0f));
+    EXPECT_TRUE(refusedWith(&NavMeshBuildConfig::agentHeight, NOT_A_NUMBER));
+    EXPECT_TRUE(refusedWith(&NavMeshBuildConfig::agentHeight, 1.0e9f));
+    EXPECT_TRUE(refusedWith(&NavMeshBuildConfig::agentRadius, 100.0f));
+    EXPECT_TRUE(refusedWith(&NavMeshBuildConfig::regionMinSize, 1.0e6f));
+    EXPECT_TRUE(refusedWith(&NavMeshBuildConfig::vertsPerPoly, 2));
+    EXPECT_TRUE(refusedWith(&NavMeshBuildConfig::vertsPerPoly, 7));
+}
+
+TEST(NavMeshSettings, SceneTooLargeForTheCellSizeIsRefused_1531)
+{
+    NavMeshGeometry strayObject = floorGeometry(5.0f);
+    strayObject.instances.push_back(
+        {0, glm::translate(glm::mat4(1.0f), glm::vec3(100000.0f, 0.0f, 100000.0f))});
+    EXPECT_TRUE(isRefused(strayObject, NavMeshBuildConfig{}));
+
+    NavMeshGeometry notANumber = floorGeometry(5.0f);
+    notANumber.meshes[0].positions[1].x = std::numeric_limits<float>::infinity();
+    EXPECT_TRUE(isRefused(notANumber, NavMeshBuildConfig{}));
+}
 
 TEST_F(NavMeshBuilderTest, FloorMeshBakesToNavmeshCoveringTheFloor)
 {

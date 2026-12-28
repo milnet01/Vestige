@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -153,6 +154,97 @@ using ContourSetPtr = std::unique_ptr<rcContourSet, RecastDeleter<rcFreeContourS
 using PolyMeshPtr = std::unique_ptr<rcPolyMesh, RecastDeleter<rcFreePolyMesh>>;
 using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, RecastDeleter<rcFreePolyMeshDetail>>;
 
+/// What stops Recast from using these settings; empty when nothing does.
+/// Recast checks none of them: a zero cell size divides by zero, and a ratio
+/// too large for an int overflows.
+std::string settingsProblem(const NavMeshBuildConfig& config)
+{
+    for (const float value : {config.cellSize, config.cellHeight, config.agentHeight,
+                              config.agentRadius, config.agentMaxClimb, config.agentMaxSlope,
+                              config.regionMinSize, config.regionMergeSize, config.edgeMaxLen,
+                              config.edgeMaxError, config.detailSampleDist,
+                              config.detailSampleMaxError})
+    {
+        if (!std::isfinite(value) || value < 0.0f)
+        {
+            return "every setting must be a number, and none may be negative";
+        }
+    }
+    if (config.cellSize <= 0.0f || config.cellHeight <= 0.0f)
+    {
+        return "the cell size and cell height must be above 0";
+    }
+    if (config.agentMaxSlope > 90.0f)
+    {
+        return "the agent's max slope must be at most 90 degrees";
+    }
+    if (config.vertsPerPoly < 3 || config.vertsPerPoly > DT_VERTS_PER_POLYGON)
+    {
+        return "the vertices per polygon must be 3 to " + std::to_string(DT_VERTS_PER_POLYGON);
+    }
+    // Recast takes the squares of the region sizes as ints.
+    constexpr float MAX_REGION_SIZE = 46340.0f;
+    if (config.regionMinSize > MAX_REGION_SIZE || config.regionMergeSize > MAX_REGION_SIZE)
+    {
+        return "the region sizes are too large";
+    }
+
+    // Recast erodes by comparing twice the radius with a one-byte distance.
+    constexpr double MAX_RADIUS_CELLS = 127.0;
+    constexpr double MAX_EDGE_CELLS = 1.0e9;  // held in an int
+    const auto cells = [](float length, float cell)
+    {
+        return static_cast<double>(length) / static_cast<double>(cell);
+    };
+    if (cells(config.agentRadius, config.cellSize) > MAX_RADIUS_CELLS
+        || cells(config.edgeMaxLen, config.cellSize) > MAX_EDGE_CELLS)
+    {
+        return "the cell size is too small for the agent radius or the edge max length";
+    }
+    if (cells(config.agentHeight, config.cellHeight) > RC_SPAN_MAX_HEIGHT
+        || cells(config.agentMaxClimb, config.cellHeight) > RC_SPAN_MAX_HEIGHT)
+    {
+        return "the cell height is too small for the agent height or max climb";
+    }
+    return {};
+}
+
+/// What stops Recast from laying its grid over these points; empty when
+/// nothing does.
+std::string gridProblem(const NavMeshBuildConfig& config, const std::vector<float>& vertices)
+{
+    glm::dvec3 lo(std::numeric_limits<double>::max());
+    glm::dvec3 hi(std::numeric_limits<double>::lowest());
+    for (size_t i = 0; i + 2 < vertices.size(); i += 3)
+    {
+        const glm::dvec3 p(vertices[i], vertices[i + 1], vertices[i + 2]);
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+        {
+            return "a mesh has a point whose position is not a number";
+        }
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
+    }
+
+    // Polygon corners are 16-bit cell numbers. A cell finds its surfaces by a
+    // 24-bit index, so more cells than that cannot all have ground.
+    constexpr double MAX_CELLS_ACROSS = 65534.0;
+    constexpr double MAX_CELLS = 16777216.0;
+    constexpr double MAX_LAYERS = 1.0e9;  // held in an int
+    const glm::dvec3 size = hi - lo;
+    const double across = size.x / static_cast<double>(config.cellSize);
+    const double along = size.z / static_cast<double>(config.cellSize);
+    if (across > MAX_CELLS_ACROSS || along > MAX_CELLS_ACROSS || across * along > MAX_CELLS
+        || size.y / static_cast<double>(config.cellHeight) > MAX_LAYERS)
+    {
+        return "the scene is too large for the cell size (" + std::to_string(size.x) + " x "
+            + std::to_string(size.y) + " x " + std::to_string(size.z)
+            + " m): raise the cell size, or look for an object placed far away";
+    }
+    return {};
+}
+
+/// Only for settings and points the two checks above accept.
 rcConfig recastConfig(const NavMeshBuildConfig& config, const std::vector<float>& vertices)
 {
     rcConfig cfg = {};
@@ -288,6 +380,11 @@ NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
         return !progress->cancelRequested.load();
     };
 
+    if (const std::string problem = settingsProblem(config); !problem.empty())
+    {
+        Logger::error("[NavMeshBuilder] Not built: " + problem);
+        return {};
+    }
     const TriangleSoup soup = placeInstances(geometry);
     if (soup.vertices.empty() || soup.indices.empty())
     {
@@ -300,6 +397,11 @@ NavMeshBuildResult buildNavMesh(const NavMeshGeometry& geometry,
                  std::to_string(nverts) + " vertices, " +
                  std::to_string(ntris) + " triangles");
 
+    if (const std::string problem = gridProblem(config, soup.vertices); !problem.empty())
+    {
+        Logger::error("[NavMeshBuilder] Not built: " + problem);
+        return {};
+    }
     const rcConfig cfg = recastConfig(config, soup.vertices);
     rcContext ctx;
 
