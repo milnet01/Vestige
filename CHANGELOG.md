@@ -134,6 +134,27 @@ version that has one.
   window loses neither your typing nor a message on screen (3D_E-1572,
   3D_E-1819, 3D_E-1821).
 
+### 2026-12-28 Fixed — captions, notifications and menus
+
+- **Fixed**: captions and notifications that do not fit on the screen wait for
+  room instead of running off it. A caption comes back only while there is time
+  to read it (3D_E-1441, 3D_E-1442).
+- **Fixed**: the dark plate behind a caption covers whole letters, also the
+  tails of g and y. Hebrew text of several lines lines up on the right
+  (3D_E-1615, 3D_E-1747).
+- **Fixed**: high contrast changes an open menu and any notification at once
+  (3D_E-1442, 3D_E-1622).
+- **Fixed**: changing the text size or the language by keyboard keeps your place
+  in the menu, and closing Settings brings you back to the button that opened it
+  (3D_E-1621).
+- **Fixed**: a font with only ready-made bitmaps is refused, instead of being
+  read past its end. A caption of more than 1000 letters is cut, with a warning
+  (3D_E-1618, 3D_E-1620).
+- **For game makers**: a change of contrast rebuilds the open screen, as a change
+  of language or scale does. Put elements of your own back in
+  `UISystem::onScreenRebuilt`. Debug builds log a missing translation once
+  (3D_E-1619, 3D_E-1622).
+
 ### 2026-12-28 Fixed — sound and the world
 
 - **Fixed**: a stereo sound placed in the world fades with distance. Voices you
