@@ -397,28 +397,29 @@ build_and_test_msvc() {
         # test .exe so Wine resolves them — WINEPATH alone doesn't chain the
         # inter-DLL deps. Same DLLs vc_redist installs beside a shipped app.
         cp "$msvc_root"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/*.dll build-msvc/bin/ 2>/dev/null || true
-        # Only the compiled engine suite runs under Wine; -E excludes the host-Python
-        # tests — the Wine emulator mangles their exit code (a passing host-python3
-        # test exits 0 but Wine reports non-zero → false ctest failure). They run
-        # natively in the Linux stages and don't exercise MSVC-compiled code, so
-        # excluding them loses no signal. ANY new host-Python ctest test must be added
-        # here (PerfGate joined LocalizationAudit/ShaderLint when 3D_E-0030 landed;
-        # InputPollAudit joined when 3D_E-0628 landed; ShaderCompile when 3D_E-0638
-        # landed; FpsFloor when 3D_E-0792 landed).
-        #
-        # The failure is inverted and therefore easy to misread: a host-Python test
-        # that PASSES (exit 0) is reported ***Failed under Wine, while a WILL_FAIL
-        # one is reported Passed, because the mangled code happens to match its
-        # inverted expectation. So a new audit's negative fixtures go green and only
-        # its positive cases go red — measured on InputPollAudit, 3 green / 2 red.
-        #
+        # Only the compiled programs run under Wine. Tests that start host Python
+        # do not: Wine mangles their exit code, so one that passes is reported as
+        # failed, and a WILL_FAIL one as passed. They run natively in the Linux
+        # stages and exercise no MSVC-compiled code. ctest itself says which they
+        # are, so a new one needs no change here.
+        local host_python
+        host_python="$(ctest --test-dir build-msvc --show-only=json-v1 | python3 -I -c '
+import json, os, re, sys
+tests = json.load(sys.stdin)["tests"]
+names = [t["name"] for t in tests
+         if any(os.path.basename(part).startswith("python") for part in t.get("command", [])[:2])]
+print("^(" + "|".join(map(re.escape, names)) + ")$" if names else "")')" || exit 1
+        if [[ -z "$host_python" ]]; then
+            echo "  no test that starts Python was found; the way they are recognised is out of date."
+            exit 1
+        fi
         # --timeout fails a test that hangs under Wine (3D_E-0768 hung in glfwInit
         # and blocked a push) instead of stalling the push. A shard takes about a
         # minute. ctest's kill ends the .exe under Wine too (checked 2026-10-19
         # with a forced 3 s limit: nothing was left running).
         VESTIGE_TEST_NO_GL=1 "${GL_WRAP[@]}" ctest --test-dir build-msvc --output-on-failure -j "$JOBS" -LE perf \
             --timeout "$MSVC_TEST_TIMEOUT" \
-            -E 'LocalizationAudit|ShaderLint|ShaderCompile|PerfGate|InputPollAudit|FpsFloor|ReleaseManifest' || exit 1
+            -E "$host_python" || exit 1
     )
     local rc=$?
     if [[ $rc -eq 0 ]]; then record "$label" ok $((SECONDS - start)); else record "$label" fail $((SECONDS - start)); fi
