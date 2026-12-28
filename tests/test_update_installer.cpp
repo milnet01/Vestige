@@ -56,12 +56,8 @@ protected:
     {
         std::ofstream(p, std::ios::binary) << text;
     }
-    static std::vector<std::uint8_t> bytes(const std::string& s)
-    {
-        return {s.begin(), s.end()};
-    }
     /// A zip in memory holding @a files (name -> contents).
-    static std::vector<std::uint8_t> makeZip(const std::vector<std::pair<std::string, std::string>>& files)
+    static std::string makeZip(const std::vector<std::pair<std::string, std::string>>& files)
     {
         mz_zip_archive zip{};
         EXPECT_TRUE(mz_zip_writer_init_heap(&zip, 0, 0));
@@ -73,8 +69,7 @@ protected:
         void* buf = nullptr;
         size_t size = 0;
         EXPECT_TRUE(mz_zip_writer_finalize_heap_archive(&zip, &buf, &size));
-        std::vector<std::uint8_t> out(static_cast<std::uint8_t*>(buf),
-                                      static_cast<std::uint8_t*>(buf) + size);
+        const std::string out(static_cast<const char*>(buf), size);
         mz_free(buf);
         mz_zip_writer_end(&zip);
         return out;
@@ -97,7 +92,7 @@ TEST_F(UpdateInstallerTest, AppImageIsReplacedAndExecutable)
     InstallContext ctx;
     ctx.appimagePath = image;
     auto installer = installerFor(InstallKind::AppImage, ctx);
-    ASSERT_EQ(installer->apply(bytes("new build"), "0.1.76"), "");
+    ASSERT_EQ(installer->apply("new build", "0.1.76"), "");
     EXPECT_EQ(read(image), "new build");
     EXPECT_NE(fs::status(image).permissions() & fs::perms::owner_exec, fs::perms::none);
     EXPECT_EQ(std::distance(fs::directory_iterator(m_root), fs::directory_iterator{}), 1)
@@ -116,7 +111,7 @@ TEST_F(UpdateInstallerTest, FailedAppImageInstallLeavesTheOldFileWhole)
     }
     InstallContext ctx;
     ctx.appimagePath = image;
-    EXPECT_NE(installerFor(InstallKind::AppImage, ctx)->apply(bytes("new"), "0.1.76"), "");
+    EXPECT_NE(installerFor(InstallKind::AppImage, ctx)->apply("new", "0.1.76"), "");
     fs::permissions(m_root, fs::perms::owner_write, fs::perm_options::add);
     EXPECT_EQ(read(image), "old");
     EXPECT_EQ(std::distance(fs::directory_iterator(m_root), fs::directory_iterator{}), 1);
@@ -192,7 +187,7 @@ TEST_F(UpdateInstallerTest, AppImageTempFileIsNotAPlantedLink)
     fs::create_symlink(victim, m_root / ".vestige-update-0.1.76.part");
     InstallContext ctx;
     ctx.appimagePath = image;
-    ASSERT_EQ(installerFor(InstallKind::AppImage, ctx)->apply(bytes("new build"), "0.1.76"), "");
+    ASSERT_EQ(installerFor(InstallKind::AppImage, ctx)->apply("new build", "0.1.76"), "");
     EXPECT_EQ(read(victim), "precious") << "the update wrote through a link at the temp name";
     EXPECT_EQ(read(image), "new build");
 }

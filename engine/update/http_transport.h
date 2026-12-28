@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
 
 namespace Vestige::Update
@@ -40,6 +41,9 @@ public:
 
 /// @brief libcurl implementation: https only (redirects included), TLS 1.2+,
 ///        15 s connect timeout, aborts below 1 KB/s for 30 s.
+///
+/// Requests to one host share a connection, so the second skips the TLS
+/// handshake. Use one object from one thread at a time.
 class CurlTransport final : public IHttpTransport
 {
 public:
@@ -50,7 +54,14 @@ public:
                    const ProgressFn& progress) override;
 
 private:
+    /// A CURL handle, kept void so that only the .cpp includes libcurl (INV-4).
+    struct HandleDeleter
+    {
+        void operator()(void* handle) const;
+    };
+
     std::string m_userAgent;
+    std::unique_ptr<void, HandleDeleter> m_handle;  ///< Made by the first get().
 };
 
 }  // namespace Vestige::Update

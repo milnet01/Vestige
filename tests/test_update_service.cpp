@@ -31,6 +31,10 @@ class FakeTransport final : public IHttpTransport
 public:
     std::map<std::string, HttpResult> routes;
     std::vector<std::string> requested;
+    /// A size to claim for a URL in place of its body's, for a download too
+    /// large to hold in a test.
+    std::map<std::string, std::size_t> claimedSizes;
+    const void* lastBody = nullptr;  ///< Where the last body handed out lives.
 
     HttpResult get(const std::string& url, std::size_t maxBytes, const ProgressFn&) override
     {
@@ -41,10 +45,12 @@ public:
             return HttpResult{404, {}, {}};
         }
         HttpResult r = it->second;
-        if (r.body.size() > maxBytes)
+        const auto claimed = claimedSizes.find(url);
+        if ((claimed != claimedSizes.end() ? claimed->second : r.body.size()) > maxBytes)
         {
             return HttpResult{r.status, {}, "the download is larger than allowed"};
         }
+        lastBody = r.body.data();
         return r;
     }
 };
@@ -178,7 +184,7 @@ TEST(UpdateService, DownloadReturnsOnlyVerifiedBytes)
     UpdateService ok(good, installed(), InstallKind::AppImage, key.pub);
     const DownloadResult d = ok.download(ok.check("", false), {});
     EXPECT_TRUE(d.error.empty()) << d.error;
-    EXPECT_EQ(std::string(d.bytes.begin(), d.bytes.end()), "payload");
+    EXPECT_EQ(d.bytes, "payload");
 
     auto tampered = offering(key, "payload");
     tampered.routes[kAssetUrl].body = "paylOad";
@@ -191,6 +197,17 @@ TEST(UpdateService, DownloadReturnsOnlyVerifiedBytes)
     auto retagged = offering(key, "payload", "0.1.75");
     UpdateService t2(retagged, installed(), InstallKind::AppImage, key.pub);
     EXPECT_TRUE(t2.download(t2.check("", false), {}).bytes.empty());
+}
+
+// A download can be 200 MB, so it is handed on, not copied.
+TEST(UpdateService, DownloadIsHeldInMemoryOnce)
+{
+    TestKey key;
+    auto t = offering(key, std::string(4096, 'x'));  // too long to live inside the string object
+    UpdateService service(t, installed(), InstallKind::AppImage, key.pub);
+    const DownloadResult d = service.download(service.check("", false), {});
+    ASSERT_EQ(d.bytes.size(), 4096u) << d.error;
+    EXPECT_EQ(static_cast<const void*>(d.bytes.data()), t.lastBody);
 }
 
 // INV-4: an http:// asset is refused before any request for it.
@@ -211,7 +228,12 @@ TEST(UpdateService, HttpAssetIsNeverRequested)
 TEST(UpdateService, OversizedAssetIsRefused)
 {
     TestKey key;
-    auto t = offering(key, std::string(kMaxAssetBytes + 1, 'x'));
+    auto t = offering(key, "payload");
+    t.claimedSizes[kAssetUrl] = kMaxAssetBytes;
+    UpdateService allowed(t, installed(), InstallKind::AppImage, key.pub);
+    EXPECT_EQ(allowed.download(allowed.check("", false), {}).error, "");
+
+    t.claimedSizes[kAssetUrl] = kMaxAssetBytes + 1;
     UpdateService service(t, installed(), InstallKind::AppImage, key.pub);
     const DownloadResult d = service.download(service.check("", false), {});
     EXPECT_FALSE(d.error.empty());

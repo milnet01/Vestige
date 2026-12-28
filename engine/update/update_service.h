@@ -5,8 +5,8 @@
 /// @brief Checks GitHub for a newer release, gathers what changed, and
 ///        downloads and verifies the update (3D_E-0729, spec §4.3-§4.5).
 ///
-/// Synchronous: the editor runs these on a job-system worker and hands the
-/// result back with JobSystem::runOnMainThread. Tests drive them directly
+/// Synchronous: UpdateDialog runs these on a std::thread of its own and hands
+/// the result back with JobSystem::runOnMainThread. Tests drive them directly
 /// with a fake IHttpTransport.
 #pragma once
 
@@ -16,7 +16,6 @@
 #include "update/update_signature.h"
 #include "update/update_version.h"
 
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -57,8 +56,8 @@ struct CheckResult
 /// @brief A downloaded, verified update.
 struct DownloadResult
 {
-    std::vector<std::uint8_t> bytes;  ///< Exactly the bytes that verified.
-    std::string error;                ///< Empty on success.
+    std::string bytes;  ///< Exactly the bytes that verified.
+    std::string error;  ///< Empty on success.
 };
 
 class UpdateService

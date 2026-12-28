@@ -5,6 +5,8 @@
 #include "update/update_service.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <utility>
 
 namespace Vestige::Update
 {
@@ -105,7 +107,7 @@ DownloadResult UpdateService::download(const CheckResult& offer, const ProgressF
     if (!sig.ok())
     {
         // A completed transfer with a bad status has no error text: name the
-        // status, as the asset download below does (lane-23 lead).
+        // status, as the asset download below does.
         result.error = "the signature could not be downloaded: "
             + (sig.error.empty() ? "status " + std::to_string(sig.status) : sig.error);
         return result;
@@ -118,7 +120,7 @@ DownloadResult UpdateService::download(const CheckResult& offer, const ProgressF
     Signature signature{};
     std::copy(sig.body.begin(), sig.body.end(), signature.begin());
 
-    const HttpResult file = m_transport.get(chosen.asset.url, kMaxAssetBytes, progress);
+    HttpResult file = m_transport.get(chosen.asset.url, kMaxAssetBytes, progress);
     if (!file.ok())
     {
         result.error = file.error.empty()
@@ -133,7 +135,7 @@ DownloadResult UpdateService::download(const CheckResult& offer, const ProgressF
         result.error = "the download could not be verified, so it was not installed";
         return result;
     }
-    result.bytes.assign(data, data + file.body.size());
+    result.bytes = std::move(file.body);  // up to kMaxAssetBytes: never held twice
     return result;
 }
 

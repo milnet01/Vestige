@@ -28,6 +28,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #else
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -157,7 +158,7 @@ InstallContext currentInstallContext()
 
 // ---------------------------------------------------------------- zip
 
-std::string extractZip(const std::vector<std::uint8_t>& zip, const std::filesystem::path& dest)
+std::string extractZip(std::string_view zip, const std::filesystem::path& dest)
 {
     namespace fs = std::filesystem;
     mz_zip_archive archive{};
@@ -219,8 +220,7 @@ class AppImageInstaller final : public IInstaller
 public:
     explicit AppImageInstaller(InstallContext ctx) : m_ctx(std::move(ctx)) {}
 
-    std::string apply(const std::vector<std::uint8_t>& verified,
-                      const std::string& version) override
+    std::string apply(std::string_view verified, const std::string& version) override
     {
         namespace fs = std::filesystem;
         if (m_ctx.appimagePath.empty())
@@ -243,7 +243,7 @@ public:
                 return "the AppImage's folder is not writable";
             }
             temp = pattern;
-            const char* data = reinterpret_cast<const char*>(verified.data());
+            const char* data = verified.data();
             std::size_t left = verified.size();
             bool ok = true;
             while (left > 0 && ok)
@@ -260,6 +260,9 @@ public:
                     left -= static_cast<std::size_t>(n);
                 }
             }
+            // On the disk before the rename below puts it in place: otherwise a
+            // power cut could keep the rename and lose the contents.
+            ok = ok && ::fsync(fd) == 0;
             ok = (::close(fd) == 0) && ok;
             if (!ok)
             {
@@ -275,8 +278,7 @@ public:
             {
                 return "the AppImage's folder is not writable";
             }
-            out.write(reinterpret_cast<const char*>(verified.data()),
-                      static_cast<std::streamsize>(verified.size()));
+            out.write(verified.data(), static_cast<std::streamsize>(verified.size()));
             out.flush();
             if (!out)
             {
@@ -301,6 +303,17 @@ public:
             fs::remove(temp, ignore);
             return "could not replace the AppImage: " + ec.message();
         }
+#ifndef _WIN32
+        // The rename reaches the disk with the folder. The new version is in
+        // place whatever this returns, so a failure is not a failed update.
+        const fs::path folder = m_ctx.appimagePath.parent_path();
+        const int folderFd = ::open(folder.empty() ? "." : folder.c_str(), O_RDONLY | O_DIRECTORY);
+        if (folderFd >= 0)
+        {
+            ::fsync(folderFd);
+            ::close(folderFd);
+        }
+#endif
         return {};
     }
 
@@ -311,7 +324,7 @@ public:
 #else
         // The new AppImage's runtime sets these for itself; the old runtime's
         // values would point it at our mount. Saved first, so a failed execv
-        // leaves this running copy as it was (lane-23 lead).
+        // leaves this running copy as it was.
         const char* const kRuntimeVars[] = {"APPDIR", "APPIMAGE", "ARGV0", "OWD"};
         std::vector<std::pair<const char*, std::string>> saved;
         for (const char* name : kRuntimeVars)
@@ -449,8 +462,7 @@ class WindowsZipInstaller final : public IInstaller
 public:
     explicit WindowsZipInstaller(InstallContext ctx) : m_ctx(std::move(ctx)) {}
 
-    std::string apply(const std::vector<std::uint8_t>& verified,
-                      const std::string& version) override
+    std::string apply(std::string_view verified, const std::string& version) override
     {
         namespace fs = std::filesystem;
         const fs::path install = m_ctx.installDir;
@@ -474,7 +486,7 @@ public:
             for (const auto& entry : fs::directory_iterator(m_stagingRoot, ec))
             {
                 // The error_code overload: a stat failure must not throw out
-                // of a function that reports errors as strings (lane-23 lead).
+                // of a function that reports errors as strings.
                 std::error_code entryEc;
                 if (entry.is_directory(entryEc))
                 {
@@ -507,7 +519,12 @@ public:
             std::filesystem::remove_all(m_stagingRoot, ignore);
             return std::string(message);
         };
-        const fs::path script = fs::temp_directory_path(ec) / "vestige-update-swap.ps1";
+        const fs::path temp = fs::temp_directory_path(ec);
+        if (ec)
+        {
+            return fail("could not find the temporary folder");
+        }
+        const fs::path script = temp / "vestige-update-swap.ps1";
         {
             std::ofstream out(script, std::ios::trunc);
             out << kSwapScript;
@@ -593,20 +610,27 @@ bool openInBrowser(const std::string& url)
     const pid_t pid = fork();
     if (pid == 0)
     {
-        if (fork() == 0)
+        const pid_t launcher = fork();
+        if (launcher == 0)
         {
             execlp("xdg-open", "xdg-open", url.c_str(), static_cast<char*>(nullptr));
             _exit(127);
         }
-        _exit(0);
+        _exit(launcher < 0 ? 1 : 0);  // 1: nothing was started
     }
     if (pid < 0)
     {
         return false;
     }
     int status = 0;
-    waitpid(pid, &status, 0);
-    return true;
+    while (waitpid(pid, &status, 0) < 0)
+    {
+        if (errno != EINTR)
+        {
+            return false;
+        }
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 #endif
 }
 

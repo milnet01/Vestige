@@ -7,8 +7,10 @@
 
 #include <curl/curl.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <mutex>
+#include <utility>
 
 namespace Vestige::Update
 {
@@ -18,6 +20,7 @@ namespace
 
 struct Transfer
 {
+    CURL* curl = nullptr;
     std::string body;
     std::size_t maxBytes = 0;
     bool overCap = false;
@@ -32,6 +35,18 @@ size_t onData(char* data, size_t size, size_t count, void* user)
     {
         t->overCap = true;
         return 0;  // makes curl fail the transfer with CURLE_WRITE_ERROR
+    }
+    if (t->body.empty())
+    {
+        // One allocation of the announced size, where growing would copy the
+        // body over and over. The announcement is not trusted past the cap.
+        curl_off_t announced = 0;
+        if (curl_easy_getinfo(t->curl, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &announced) == CURLE_OK
+            && announced > 0)
+        {
+            t->body.reserve(static_cast<std::size_t>(
+                std::min<curl_off_t>(announced, static_cast<curl_off_t>(t->maxBytes))));
+        }
     }
     t->body.append(data, n);
     return n;
@@ -83,6 +98,11 @@ void globalInitOnce()
 
 CurlTransport::CurlTransport(std::string userAgent) : m_userAgent(std::move(userAgent)) {}
 
+void CurlTransport::HandleDeleter::operator()(void* handle) const
+{
+    curl_easy_cleanup(static_cast<CURL*>(handle));
+}
+
 HttpResult CurlTransport::get(const std::string& url, std::size_t maxBytes,
                               const ProgressFn& progress)
 {
@@ -93,7 +113,11 @@ HttpResult CurlTransport::get(const std::string& url, std::size_t maxBytes,
         return result;
     }
     globalInitOnce();
-    CURL* curl = curl_easy_init();
+    if (!m_handle)
+    {
+        m_handle.reset(curl_easy_init());
+    }
+    CURL* curl = static_cast<CURL*>(m_handle.get());
     if (!curl)
     {
         result.error = "could not start a transfer";
@@ -101,6 +125,7 @@ HttpResult CurlTransport::get(const std::string& url, std::size_t maxBytes,
     }
 
     Transfer transfer;
+    transfer.curl = curl;
     transfer.maxBytes = maxBytes;
     transfer.progress = &progress;
 
@@ -148,8 +173,8 @@ HttpResult CurlTransport::get(const std::string& url, std::size_t maxBytes,
     {
         result.body = std::move(transfer.body);
     }
+    curl_easy_reset(curl);  // drops the options, which point at locals; keeps the connection
     curl_slist_free_all(headers);
-    curl_easy_cleanup(curl);
     return result;
 }
 

@@ -211,8 +211,10 @@ asset suffix for each kind is `-x86_64.AppImage`, `-windows-x86_64.zip` and
 **Before any install**, *Update now* runs the editor's existing unsaved-changes
 flow (`FileMenu::isDirty` and its modal); cancelling there cancels the update.
 
-**AppImage.** Download to a temporary file created in the directory of
-`$APPIMAGE` (same filesystem), verify, `chmod 0755`, `rename()` over `$APPIMAGE`.
+**AppImage.** Download into memory, verify, write to a temporary file created in
+the directory of `$APPIMAGE` (same filesystem), `fsync`, `chmod 0755`, `rename()`
+over `$APPIMAGE`, then `fsync` that directory, so a power cut leaves the old
+version or the new one, never a cut-off file.
 Then remove `APPDIR`, `APPIMAGE`, `ARGV0` and `OWD` from the environment and
 `execv()` the new file with the user's own arguments: `packaging/AppRun` puts
 `--assets <old mount>/usr/share/vestige/assets` in front of them, and that pair
@@ -222,9 +224,9 @@ our parent, unmounts when we exit; no helper process is needed. Any failure
 before the rename deletes the temporary file and leaves the install untouched.
 
 **Windows zip.** Needs the install folder's parent to be writable; if it is not,
-the dialog says so and offers the download page. Download next to the install
-folder, verify, extract with miniz (already built as tinyexr's `miniz` target)
-into `<install>.update-<version>`. The zip holds one top-level folder,
+the dialog says so and offers the download page. Download into memory, verify,
+extract with miniz (already built as tinyexr's `miniz` target) into
+`<install>.update-<version>`. The zip holds one top-level folder,
 `vestige-<ver>-windows-x86_64/` (`Compress-Archive -Path $STAGE` in
 `release.yml`); that inner folder must hold `vestige.exe`, and it is what gets
 renamed into place. Write a
@@ -470,8 +472,8 @@ Rows live in `../reviews/3D_E-0729-self-update-loop-log.md`.
 Two new dependencies: libcurl (latest `curl-8_22_0`; system package on Linux
 and bundled into the AppImage by linuxdeploy; built from source with Schannel
 on Windows) and Monocypher 4.0.3 (two vendored C files). miniz is already
-built. At run time: one worker job per check, the download buffered to disk,
-the 64-byte signature and the notes text in memory.
+built. At run time: one thread per check or download, and the download (at most
+200 MB, held once), the 64-byte signature and the notes text in memory.
 
 ## 14. Migration / compatibility
 

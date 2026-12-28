@@ -6,7 +6,6 @@
 ///        can update itself in place (3D_E-0729, spec §4.6).
 #pragma once
 
-#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -60,8 +59,7 @@ public:
     /// @brief AppImage: replaces the file. Windows: stages the new folder
     ///        beside the install. Returns an error, or empty on success; on
     ///        error the installed version is untouched (INV-5).
-    virtual std::string apply(const std::vector<std::uint8_t>& verified,
-                              const std::string& version) = 0;
+    virtual std::string apply(std::string_view verified, const std::string& version) = 0;
 
     /// @brief Starts the new version. AppImage: execv, which does not return
     ///        on success. Windows: starts the swap helper; the caller then
@@ -89,7 +87,7 @@ std::vector<std::string> userArguments(const std::vector<std::string>& argv,
 /// @brief Extracts a zip held in memory under @a dest. An entry whose path
 ///        would land outside @a dest is refused and nothing more is written.
 ///        Returns an error, or empty on success.
-std::string extractZip(const std::vector<std::uint8_t>& zip, const std::filesystem::path& dest);
+std::string extractZip(std::string_view zip, const std::filesystem::path& dest);
 
 /// @brief Opens an https page in the user's browser (xdg-open / the Windows
 ///        shell). Anything but https:// is refused. Returns false on failure.

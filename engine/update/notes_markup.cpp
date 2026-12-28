@@ -31,7 +31,7 @@ std::string stripInlineMarkup(const std::string& text)
                 const size_t paren = text.find(')', close + 2);
                 if (paren != std::string::npos)
                 {
-                    // The link text gets the same stripping (lane-23 lead).
+                    // The link text gets the same stripping.
                     out += stripInlineMarkup(text.substr(i + 1, close - i - 1));
                     i = paren;
                     continue;
