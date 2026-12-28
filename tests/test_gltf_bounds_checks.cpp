@@ -423,21 +423,49 @@ TEST_F(GltfBoundsChecksTest, ChildClaimedTwiceOrBySelfIsKeptOnce)
 }
 
 // -- 3D_E-1025: JOINTS_0 values index the bone buffer in the skinning shaders
-// unchecked, so one past the skin's joints is zeroed with its weight.
+// unchecked, so one past the skin's joints is dropped. The weights still sum to
+// one, or the vertex would be pulled to the model's origin (3D_E-1603).
 
-TEST(GltfBoneInfluence, JointIndexPastTheSkinIsZeroedWithItsWeight)
+TEST(GltfBoneInfluence, JointIndexPastTheSkinIsDroppedAndTheWeightsStillSumToOne)
 {
     glm::ivec4 ids(1, 200, 3, 127);
     glm::vec4 weights(0.25f);
     GltfLoader::sanitizeBoneInfluences(ids, weights, 4);
     EXPECT_EQ(ids, glm::ivec4(1, 0, 3, 0));
-    EXPECT_EQ(weights, glm::vec4(0.25f, 0.0f, 0.25f, 0.0f));
+    EXPECT_EQ(weights, glm::vec4(0.5f, 0.0f, 0.5f, 0.0f));
 
     glm::ivec4 negative(-1, 0, 0, 0);
     glm::vec4 w2(1.0f, 0.0f, 0.0f, 0.0f);
     GltfLoader::sanitizeBoneInfluences(negative, w2, 4);
-    EXPECT_EQ(negative.x, 0);
-    EXPECT_EQ(w2.x, 0.0f);
+    EXPECT_EQ(negative, glm::ivec4(0));
+    EXPECT_EQ(w2, glm::vec4(1.0f, 0.0f, 0.0f, 0.0f)) << "none left: it follows joint 0";
+
+    // Nothing is lost with an index that has no weight, and a model without a
+    // skin has no joint to follow.
+    glm::ivec4 unweighted(2, 99, 0, 0);
+    glm::vec4 w3(0.9f, 0.0f, 0.0f, 0.0f);
+    GltfLoader::sanitizeBoneInfluences(unweighted, w3, 4);
+    EXPECT_EQ(w3, glm::vec4(0.9f, 0.0f, 0.0f, 0.0f));
+    glm::vec4 w4(1.0f, 0.0f, 0.0f, 0.0f);
+    GltfLoader::sanitizeBoneInfluences(negative, w4, 0);
+    EXPECT_EQ(w4, glm::vec4(0.0f));
+}
+
+TEST_F(GltfBoundsChecksTest, ASkinTheFirstCannotStandInForIsNamed_1603)
+{
+    const auto load = [this](const std::string& skins)
+    {
+        writeGltf(R"({"asset": {"version": "2.0"}, "nodes": [{"name": "a"}, {"name": "b"}],
+            "skins": [)" + skins + R"(], "scenes": [{"nodes": [0, 1]}], "scene": 0})");
+        ResourceManager rm;
+        return GltfLoader::load(m_gltfPath.string(), rm) != nullptr;
+    };
+    const std::string warning = "only the first of the model's 2 skins is used";
+    const auto before = Testing::countWarningsContaining(warning);
+    ASSERT_TRUE(load(R"({"joints": [0, 1]}, {"joints": [0, 1]})"));
+    EXPECT_EQ(Testing::countWarningsContaining(warning), before);
+    ASSERT_TRUE(load(R"({"joints": [0, 1]}, {"joints": [1, 0]})"));
+    EXPECT_EQ(Testing::countWarningsContaining(warning), before + 1);
 }
 
 // -- 3D_E-1037: three primitives share one 3-vertex accessor, so per-accessor

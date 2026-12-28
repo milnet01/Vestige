@@ -53,9 +53,11 @@ public:
                                         ResourceManager& resourceManager,
                                         const GltfLoadLimits& limits);
 
-    /// @brief Zeroes each bone influence whose joint index is outside
+    /// @brief Drops each bone influence whose joint index is outside
     ///        [0, @p jointLimit): the skinning shaders index the bone buffer
-    ///        with it unchecked.
+    ///        with it unchecked. The other weights are scaled up to sum to 1.
+    ///        With none left, the vertex follows joint 0, or no joint when
+    ///        @p jointLimit is 0.
     static void sanitizeBoneInfluences(glm::ivec4& ids, glm::vec4& weights, int jointLimit);
 };
 

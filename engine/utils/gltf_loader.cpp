@@ -1744,6 +1744,34 @@ static glm::mat4 computeGltfNodeMatrix(const tinygltf::Node& node)
          * glm::scale(glm::mat4(1.0f), s);
 }
 
+/// @brief Warns when the model has a skin that the first one cannot stand in for.
+///        Only the first becomes the skeleton, and every mesh's joint numbers
+///        are read as that one's.
+static void warnAboutOtherSkins(const tinygltf::Model& gltfModel)
+{
+    const auto bindMatrices = [&gltfModel](const tinygltf::Skin& skin)
+    {
+        return skin.inverseBindMatrices < 0 ? std::vector<float>{}
+            : readFloatAccessor(gltfModel, skin.inverseBindMatrices, 16, "inverseBindMatrices",
+                                skin.joints.size());
+    };
+    const auto& skins = gltfModel.skins;
+    std::vector<float> firstMatrices;
+    for (size_t i = 1; i < skins.size(); ++i)
+    {
+        if (i == 1)
+        {
+            firstMatrices = bindMatrices(skins[0]);
+        }
+        if (skins[i].joints != skins[0].joints || bindMatrices(skins[i]) != firstMatrices)
+        {
+            Logger::warning("glTF: only the first of the model's " + std::to_string(skins.size())
+                + " skins is used, and another differs from it; a mesh of that one deforms wrongly");
+            return;
+        }
+    }
+}
+
 /// @brief Loads skeletal data from the first glTF skin.
 static void loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
 {
@@ -1751,6 +1779,8 @@ static void loadSkin(const tinygltf::Model& gltfModel, Model& outModel)
     {
         return;
     }
+
+    warnAboutOtherSkins(gltfModel);
 
     const auto& skin = gltfModel.skins[0];
     auto skeleton = std::make_shared<Skeleton>();
@@ -2143,13 +2173,29 @@ static void loadAnimations(const tinygltf::Model& gltfModel, Model& outModel)
 
 void GltfLoader::sanitizeBoneInfluences(glm::ivec4& ids, glm::vec4& weights, int jointLimit)
 {
+    bool lostWeight = false;
     for (int k = 0; k < 4; ++k)
     {
         if (ids[k] < 0 || ids[k] >= jointLimit)
         {
+            lostWeight = lostWeight || weights[k] != 0.0f;
             ids[k] = 0;
             weights[k] = 0.0f;
         }
+    }
+    if (!lostWeight || jointLimit <= 0)
+    {
+        return;
+    }
+    const float sum = weights.x + weights.y + weights.z + weights.w;
+    if (sum > 0.0f)
+    {
+        weights /= sum;
+    }
+    else
+    {
+        ids = glm::ivec4(0);
+        weights = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
     }
 }
 
