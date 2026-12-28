@@ -4,6 +4,7 @@
 /// @file test_skeleton.cpp
 /// @brief Unit tests for Skeleton and Joint.
 #include "animation/skeleton.h"
+#include "animation/skeleton_pose.h"
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
@@ -198,4 +199,35 @@ TEST(SkeletonTest, BuildUpdateOrderParentPositionLessThanChild_A1)
                 << "parent " << p << " must precede child " << i;
         }
     }
+}
+
+// 3D_E-1481: under a joint scaled to nothing, a joint's own place is lost.
+TEST(SkeletonPoseTest, BlendingFromAHiddenJointIsFinite_1481)
+{
+    Skeleton skeleton;
+    for (int i = 0; i < 3; ++i)
+    {
+        Joint joint;
+        joint.parentIndex = i - 1;
+        joint.localBindTransform =
+            glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, i > 0 ? 1.0f : 0.0f, 0.0f));
+        joint.inverseBindMatrix =
+            glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -static_cast<float>(i), 0.0f));
+        skeleton.m_joints.push_back(joint);
+    }
+    skeleton.m_rootJoints = {0};
+    skeleton.buildUpdateOrder();
+    std::vector<glm::mat4> shown;
+    bindPoseInMeshSpace(skeleton, shown);
+    const std::vector<glm::mat4> hidden(3, glm::scale(glm::mat4(1.0f), glm::vec3(0.0f)));
+
+    std::vector<glm::mat4> blended;
+    blendPoses(skeleton, hidden, shown, 0.5f, blended);
+    ASSERT_EQ(blended.size(), 3u);
+    // Half way it has half its size.
+    EXPECT_NEAR(blended[0][0][0], 0.5f, 1e-5f);
+    EXPECT_NEAR(blended[1][3].y, 0.5f, 1e-5f);
+    EXPECT_NEAR(blended[2][3].y, 1.0f, 1e-5f);
+    blendPoses(skeleton, hidden, shown, 1.0f, blended);
+    EXPECT_NEAR(blended[2][3].y, 2.0f, 1e-5f);
 }

@@ -172,7 +172,9 @@ public:
     /// @brief Returns true if looping.
     bool isLooping() const;
 
-    /// @brief Sets playback speed multiplier (1.0 = normal).
+    /// @brief Sets playback speed multiplier (1.0 = normal; negative plays
+    ///        backward). A clip that does not loop stops at the edge it runs to;
+    ///        a speed that leads away from that edge sets it going again.
     void setSpeed(float speed);
 
     /// @brief Gets playback speed.
@@ -319,7 +321,7 @@ public:
 
     /// @brief Changes each time the pose is recomputed from the local pose:
     /// every computeBoneMatrices() call, which a playing update() makes once
-    /// (IK adds one), update(0) included. Unchanged while paused, stopped
+    /// (IK adds one), update(0) included, and each return to the bind pose. Unchanged while paused, stopped
     /// or finished, and by setJointGlobalTransforms(), so a post-pass can
     /// tell a fresh pose from one it has already edited.
     uint64_t getPoseGeneration() const { return m_poseGeneration; }
@@ -372,26 +374,31 @@ private:
     ///        and makes room for them.
     void noteClipDrivesWeights(const AnimationChannel& channel, size_t targetCount);
 
-    /// @brief The root travel a clip's loop points add to this frame's delta.
-    ///
-    /// A wrap jumps the root from its end pose back to its start pose. The travel
-    /// lost there is the clip's whole start-to-end root motion, once per wrap, so
-    /// this adds it back, scaled by the clip's blend weight.
-    void addRootWrapTravel(int clipIndex, int wraps, float weight,
-                           glm::vec3& offset, glm::quat& turn) const;
+    /// @brief How far a clip moves and turns its root joint in one update.
+    struct RootStep
+    {
+        glm::vec3 travel{0.0f};
+        glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
+    };
 
-    /// @brief Extracts root motion delta and takes the root bone's horizontal place
-    /// and its turn from the bind pose's heading out of the pose. Its height and
-    /// lean stay.
-    /// @param wrapOffset Travel lost at loop points this frame (addRootWrapTravel).
-    /// @param wrapTurn Turn lost at loop points this frame (addRootWrapTravel).
-    void extractRootMotion(const glm::vec3& wrapOffset, const glm::quat& wrapTurn);
+    /// @brief A clip's own root step between two of its times, whole loops
+    ///        included. No step while root motion is ignored, or without a clip.
+    /// @param wraps advanceAndSample()'s answer for the step.
+    RootStep rootStepOf(int clipIndex, float before, float after, int wraps) const;
+
+    /// @brief Reports the root's step as this update's delta, and takes the root
+    /// bone's horizontal place and its turn from the bind pose's heading out of
+    /// the pose. Its height and lean stay.
+    void extractRootMotion(const RootStep& step);
 
     /// @brief Allocates pose buffers and initializes from bind pose.
     void initializeBuffers();
 
     /// @brief Puts every joint's local transform back to the bind pose.
     void resetToBindPose();
+
+    /// @brief Shows the mesh as modelled, and puts the joints in the bind pose.
+    void showBindPose();
 
     /// @brief Poses the skeleton at the current time of the active clip. A clip
     ///        without length is a still pose.
@@ -427,6 +434,7 @@ private:
     bool m_looping = true;
     bool m_paused = false;
     bool m_playing = false;
+    bool m_stoppedAtClipEdge = false;  ///< A clip that does not loop ran to its end. See setSpeed().
     bool m_passedClipEnd = false;    ///< See hasPassedClipEnd().
 
     // Per-joint local transforms (written by sampler each frame)
@@ -481,9 +489,7 @@ private:
     int m_rootMotionBone = 0;
     glm::vec3 m_rootMotionDeltaPos = glm::vec3(0.0f);
     glm::quat m_rootMotionDeltaRot = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    glm::vec3 m_prevRootPos = glm::vec3(0.0f);
-    glm::quat m_prevRootRot = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    bool m_rootMotionInitialized = false;
+    bool m_rootMotionInitialized = false;  ///< An update has run since the start or a seek.
 };
 
 } // namespace Vestige

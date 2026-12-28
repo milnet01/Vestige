@@ -22,10 +22,13 @@
 #include "physics_test_helpers.h"
 #include "skeleton_test_helpers.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <utility>
 
 using namespace Vestige;
 
@@ -141,6 +144,139 @@ TEST(PhysicsAnimationComponents, IkMovesTheEndJointToTheTarget)
     scene.update(0.016f);
     const glm::vec3 after(animator->getJointGlobalTransforms()[2][3]);
     EXPECT_LT(glm::length(after - ik->targetPosition), 1e-3f);
+}
+
+namespace
+{
+
+/// A limb below a body joint, turned a different way at every joint.
+struct TwistedLimb
+{
+    Scene scene{"Limb"};
+    Entity* entity = scene.createEntity("Limb");
+    SkeletonAnimator* animator = entity->addComponent<SkeletonAnimator>();
+    IKComponent* ik = entity->addComponent<IKComponent>();
+
+    /// @param bodyScale, hipScale The scale of the body joint and of the first limb joint.
+    TwistedLimb(const glm::vec3& bodyScale, const glm::vec3& hipScale)
+    {
+        const char* names[] = {"body", "hip", "knee", "foot"};
+        const glm::vec3 places[] = {{0, 1, 0}, {0.2f, 0, 0}, {0, 1, 0.1f}, {0, 1, -0.1f}};
+        const glm::vec3 scales[] = {bodyScale, hipScale, glm::vec3(1.0f), glm::vec3(1.0f)};
+        auto skeleton = std::make_shared<Skeleton>();
+        glm::mat4 global(1.0f);
+        for (int i = 0; i < 4; ++i)
+        {
+            Joint joint;
+            joint.name = names[i];
+            joint.parentIndex = i - 1;
+            const float angle = 0.3f + 0.4f * static_cast<float>(i);
+            joint.localBindTransform = glm::translate(glm::mat4(1.0f), places[i])
+                * glm::rotate(glm::mat4(1.0f), angle, glm::normalize(glm::vec3(1, 2, i)))
+                * glm::scale(glm::mat4(1.0f), scales[i]);
+            global = global * joint.localBindTransform;
+            joint.inverseBindMatrix = glm::inverse(global);
+            skeleton->m_joints.push_back(joint);
+        }
+        skeleton->m_rootJoints = {0};
+        skeleton->buildUpdateOrder();
+        animator->setSkeleton(skeleton);
+        ik->startJoint = "hip";
+        ik->midJoint = "knee";
+        ik->endJoint = "foot";
+    }
+
+    /// Plays a clip that scales one joint and moves nothing else.
+    void playScaleClip(int joint, const glm::vec3& scale)
+    {
+        auto clip = std::make_shared<AnimationClip>();
+        clip->m_name = "scale";
+        AnimationChannel channel;
+        channel.jointIndex = joint;
+        channel.targetPath = AnimTargetPath::SCALE;
+        channel.timestamps = {0.0f, 1.0f};
+        channel.values = {scale.x, scale.y, scale.z, scale.x, scale.y, scale.z};
+        clip->m_channels.push_back(channel);
+        clip->computeDuration();
+        animator->addClip(clip);
+        animator->playIndex(0);
+    }
+
+    glm::mat4 joint(int index) const
+    {
+        return animator->getJointGlobalTransforms()[static_cast<size_t>(index)];
+    }
+
+    void expectFinite() const
+    {
+        for (const glm::mat4& bone : animator->getBoneMatrices())
+        {
+            for (int i = 0; i < 16; ++i)
+            {
+                ASSERT_TRUE(std::isfinite(bone[i / 4][i % 4]));
+            }
+        }
+    }
+};
+
+const glm::vec3 ONE(1.0f);
+const glm::vec3 MIRRORED(-1.0f, 1.0f, 1.0f);
+
+} // namespace
+
+// 3D_E-1481: the joints below a mirrored one, or a mirrored joint itself.
+TEST(PhysicsAnimationComponents, IkReachesOnAMirroredLimb_1481)
+{
+    const std::pair<glm::vec3, glm::vec3> scales[] = {
+        {ONE, ONE}, {MIRRORED, ONE}, {ONE, MIRRORED}, {MIRRORED, MIRRORED}};
+    for (const auto& [body, hip] : scales)
+    {
+        SCOPED_TRACE(body.x < 0.0f ? "mirrored body" : "plain body");
+        SCOPED_TRACE(hip.x < 0.0f ? "mirrored hip" : "plain hip");
+        TwistedLimb limb(body, hip);
+        limb.playScaleClip(3, ONE);
+        limb.ik->targetPosition = glm::vec3(0.6f, 0.4f, 0.9f);
+        limb.scene.update(0.016f);
+        EXPECT_LT(glm::length(glm::vec3(limb.joint(3)[3]) - limb.ik->targetPosition), 1e-3f);
+
+        // What pointed forward at rest points at the target.
+        TwistedLimb looking(body, hip);
+        const glm::vec3 front = glm::inverse(glm::mat3(looking.joint(1))) * glm::vec3(0, 0, 1);
+        looking.playScaleClip(3, ONE);
+        looking.ik->mode = IKComponent::Mode::LOOK_AT;
+        looking.ik->maxAngleDeg = 180.0f;
+        looking.ik->targetPosition = glm::vec3(3.0f, 2.0f, 1.0f);
+        looking.scene.update(0.016f);
+        const glm::vec3 wanted =
+            glm::normalize(looking.ik->targetPosition - glm::vec3(looking.joint(1)[3]));
+        EXPECT_GT(glm::dot(glm::normalize(glm::mat3(looking.joint(1)) * front), wanted), 0.9999f);
+    }
+}
+
+// 3D_E-1481: a joint scaled to nothing hides what hangs from it.
+TEST(PhysicsAnimationComponents, IkOnAHiddenJointStaysFinite_1481)
+{
+    for (const auto mode : {IKComponent::Mode::TWO_BONE, IKComponent::Mode::LOOK_AT})
+    {
+        for (const glm::vec3& scale : {glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 1.0f)})
+        {
+            for (const int hidden : {0, 1})
+            {
+                for (const bool driven : {false, true})
+                {
+                    TwistedLimb limb(ONE, ONE);
+                    limb.playScaleClip(hidden, scale);
+                    limb.ik->mode = mode;
+                    limb.ik->targetPosition = glm::vec3(0.6f, 0.4f, 0.9f);
+                    // A driver has the pose read back from its matrices first.
+                    limb.animator->setDriven(driven);
+                    limb.scene.update(0.016f);
+                    limb.animator->finishDrivenPose();
+                    limb.expectFinite();
+                }
+            }
+        }
+    }
 }
 
 class SceneSyncTest : public ::Vestige::Testing::PhysicsWorldFixture {};

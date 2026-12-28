@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cstddef>
 #include <vector>
 
 namespace Vestige
@@ -25,6 +26,11 @@ void bindPoseInModelSpace(const Skeleton& skeleton, std::vector<glm::mat4>& outG
 
 /// @brief One joint of bindPoseInModelSpace.
 glm::mat4 jointBindInModelSpace(const Skeleton& skeleton, int joint);
+
+/// @brief One joint of a pose of global transforms, in its parent's space. Under
+///        a parent scaled to nothing, where that is lost, its bind transform.
+glm::mat4 jointInParentSpace(const Skeleton& skeleton, const std::vector<glm::mat4>& globals,
+                             std::size_t joint);
 
 /// @brief Blends two poses of global joint transforms, joint by joint in each
 ///        parent's space, so bones keep their length on the way.

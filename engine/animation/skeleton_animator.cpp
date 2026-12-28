@@ -7,6 +7,7 @@
 #include "animation/animation_sampler.h"
 #include "animation/feature_vector.h"
 #include "animation/ik_component.h"
+#include "animation/skeleton_pose.h"
 #include "scene/entity.h"
 
 #include <algorithm>
@@ -186,9 +187,9 @@ int SkeletonAnimator::advanceAndSample(
             time += clip->getDuration();
         }
     }
-    else if (time >= clip->getDuration())
+    else
     {
-        time = clip->getDuration();
+        time = std::clamp(time, 0.0f, clip->getDuration());
     }
 
     // A joint this clip does not move shows its bind pose, not what the clip
@@ -273,9 +274,7 @@ void SkeletonAnimator::update(float deltaTime)
         return;
     }
 
-    // Root travel lost at loop points this frame (3D_E-0859).
-    glm::vec3 wrapOffset(0.0f);
-    glm::quat wrapTurn(1.0f, 0.0f, 0.0f, 0.0f);
+    RootStep rootStep;
     const float timeBefore = m_currentTime;
 
     if (m_crossfading)
@@ -287,6 +286,7 @@ void SkeletonAnimator::update(float deltaTime)
 
         // Sample source (outgoing) clip into source buffers
         // If m_sourceClipIndex == -1, buffers hold a frozen pose — skip sampling
+        const float sourceBefore = m_sourceTime;
         int sourceWraps = advanceAndSample(m_sourceClipIndex, m_sourceTime, deltaTime,
                                            m_sourceSpeed, m_sourceLooping,
                                            m_sourceTranslations, m_sourceRotations,
@@ -295,10 +295,14 @@ void SkeletonAnimator::update(float deltaTime)
         // Sample target (incoming) clip into primary buffers
         int targetWraps = sampleActiveClip(deltaTime);
         m_passedClipEnd = m_passedClipEnd || targetWraps > 0;
-        addRootWrapTravel(m_sourceClipIndex, sourceWraps, 1.0f - blendFactor,
-                          wrapOffset, wrapTurn);
-        addRootWrapTravel(m_activeClipIndex, targetWraps, blendFactor,
-                          wrapOffset, wrapTurn);
+        // Each clip's own step is blended, not the step of the blended root:
+        // that would count the gap between the two roots as travel.
+        const RootStep sourceStep =
+            rootStepOf(m_sourceClipIndex, sourceBefore, m_sourceTime, sourceWraps);
+        const RootStep targetStep =
+            rootStepOf(m_activeClipIndex, timeBefore, m_currentTime, targetWraps);
+        rootStep.travel = glm::mix(sourceStep.travel, targetStep.travel, blendFactor);
+        rootStep.turn = glm::slerp(sourceStep.turn, targetStep.turn, blendFactor);
         notePassedEvents(timeBefore, m_currentTime, deltaTime * m_speed, targetWraps);
 
         // Blend per-bone: source → target
@@ -335,22 +339,25 @@ void SkeletonAnimator::update(float deltaTime)
         // Single clip playback
         int wraps = sampleActiveClip(deltaTime);
         m_passedClipEnd = m_passedClipEnd || wraps > 0;
-        addRootWrapTravel(m_activeClipIndex, wraps, 1.0f, wrapOffset, wrapTurn);
+        rootStep = rootStepOf(m_activeClipIndex, timeBefore, m_currentTime, wraps);
         notePassedEvents(timeBefore, m_currentTime, deltaTime * m_speed, wraps);
 
         // Check if non-looping clip finished
         if (!m_looping && m_activeClipIndex >= 0)
         {
             const auto& clip = m_clips[static_cast<size_t>(m_activeClipIndex)];
-            if (clip && m_currentTime >= clip->getDuration())
+            const bool ended = clip && (m_speed < 0.0f ? m_currentTime <= 0.0f
+                                                       : m_currentTime >= clip->getDuration());
+            if (ended)
             {
                 m_playing = false;
+                m_stoppedAtClipEdge = true;
             }
         }
     }
 
     // Root motion extraction (after sampling/blending, before bone matrix computation)
-    extractRootMotion(wrapOffset, wrapTurn);
+    extractRootMotion(rootStep);
 
     computeBoneMatrices();
 
@@ -412,12 +419,8 @@ void SkeletonAnimator::takeLocalsFromGlobals()
 {
     for (size_t i = 0; i < m_globalTransforms.size(); ++i)
     {
-        const int parent = m_skeleton->m_joints[i].parentIndex;
-        const glm::mat4 local = parent >= 0
-            ? glm::inverse(m_globalTransforms[static_cast<size_t>(parent)]) * m_globalTransforms[i]
-            : m_globalTransforms[i];
-        decomposeJointTransform(local, m_localTranslations[i], m_localRotations[i],
-                                m_localScales[i]);
+        decomposeJointTransform(jointInParentSpace(*m_skeleton, m_globalTransforms, i),
+                                m_localTranslations[i], m_localRotations[i], m_localScales[i]);
     }
 }
 
@@ -455,16 +458,18 @@ void SkeletonAnimator::notePassedEvents(float before, float after, float step, i
         return;
     }
     // Each step takes the instant it starts from and leaves the one it ends at
-    // to the next, but for the end of a clip that stops there.
-    const bool stopsAtEnd = !m_looping && after >= clip->getDuration() && before < after;
+    // to the next, but for the edge a clip stops at.
     const bool forward = step > 0.0f;
+    const bool stopsAtEdge = !m_looping
+        && (forward ? after >= clip->getDuration() && before < after
+                    : after <= 0.0f && before > after);
     const auto sinceBefore = [&](const ClipEvent& event)
     {
         return forward ? event.time >= before : event.time <= before;
     };
     const auto untilAfter = [&](const ClipEvent& event)
     {
-        return forward ? event.time < after || stopsAtEnd : event.time > after;
+        return stopsAtEdge || (forward ? event.time < after : event.time > after);
     };
     const auto noteEach = [&](const auto& passed)
     {
@@ -545,12 +550,18 @@ void SkeletonAnimator::applyPose()
     initializeBuffers();
     if (m_activeClipIndex < 0)
     {
-        // No clip: the mesh as modelled, as an animator never updated shows it.
         restClipDrivenWeights();
-        std::fill(m_boneMatrices.begin(), m_boneMatrices.end(), glm::mat4(1.0f));
+        showBindPose();
         return;
     }
     sampleHeldPose();
+}
+
+void SkeletonAnimator::showBindPose()
+{
+    std::fill(m_boneMatrices.begin(), m_boneMatrices.end(), glm::mat4(1.0f));
+    bindPoseInModelSpace(*m_skeleton, m_globalTransforms);
+    ++m_poseGeneration;
 }
 
 void SkeletonAnimator::sampleHeldPose()
@@ -559,61 +570,61 @@ void SkeletonAnimator::sampleHeldPose()
     // As update() shows it, root motion taken out; the next update() starts
     // its own baseline.
     m_rootMotionInitialized = false;
-    extractRootMotion(glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    extractRootMotion(RootStep{});
     m_rootMotionInitialized = false;
     computeBoneMatrices();
 }
 
 // ---------------------------------------------------------------------------
-// Root motion: loop travel and extraction
+// Root motion: a clip's step and its extraction
 // ---------------------------------------------------------------------------
-void SkeletonAnimator::addRootWrapTravel(int clipIndex, int wraps, float weight,
-                                         glm::vec3& offset, glm::quat& turn) const
+SkeletonAnimator::RootStep SkeletonAnimator::rootStepOf(int clipIndex, float before, float after,
+                                                        int wraps) const
 {
-    if (wraps == 0 || m_rootMotionMode == RootMotionMode::IGNORE
-        || clipIndex < 0 || clipIndex >= static_cast<int>(m_clips.size()))
+    RootStep step;
+    const auto& clip = getClip(clipIndex);
+    if (!clip || m_rootMotionMode == RootMotionMode::IGNORE)
     {
-        return;
-    }
-    const auto& clip = m_clips[static_cast<size_t>(clipIndex)];
-    if (!clip)
-    {
-        return;
+        return step;
     }
 
+    const float duration = clip->getDuration();
     for (const auto& channel : clip->m_channels)
     {
-        if (channel.jointIndex != m_rootMotionBone)
+        if (channel.jointIndex != m_rootMotionBone || channel.timestamps.empty())
         {
             continue;
         }
         if (channel.targetPath == AnimTargetPath::TRANSLATION)
         {
-            glm::vec3 travel = sampleVec3(channel, clip->getDuration())
-                             - sampleVec3(channel, 0.0f);
-            offset += travel * static_cast<float>(wraps) * weight;
+            // A loop point jumps the root back to its start pose, so each wrap
+            // adds the loop's whole travel.
+            const glm::vec3 loopTravel = sampleVec3(channel, duration) - sampleVec3(channel, 0.0f);
+            step.travel = sampleVec3(channel, after) - sampleVec3(channel, before)
+                        + loopTravel * static_cast<float>(wraps);
         }
         else if (channel.targetPath == AnimTargetPath::ROTATION)
         {
             // One loop's turn, end relative to start; a backward wrap undoes it.
-            glm::quat loopTurn = sampleQuat(channel, clip->getDuration())
+            glm::quat loopTurn = sampleQuat(channel, duration)
                                * glm::inverse(sampleQuat(channel, 0.0f));
             if (wraps < 0)
             {
                 loopTurn = glm::inverse(loopTurn);
             }
-            glm::quat total(1.0f, 0.0f, 0.0f, 0.0f);
+            glm::quat wrapTurn(1.0f, 0.0f, 0.0f, 0.0f);
             for (int i = 0; i < std::abs(wraps); ++i)
             {
-                total = loopTurn * total;
+                wrapTurn = loopTurn * wrapTurn;
             }
-            turn = glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), total, weight) * turn;
+            step.turn = glm::inverse(sampleQuat(channel, before)) * wrapTurn
+                      * sampleQuat(channel, after);
         }
     }
+    return step;
 }
 
-void SkeletonAnimator::extractRootMotion(const glm::vec3& wrapOffset,
-                                         const glm::quat& wrapTurn)
+void SkeletonAnimator::extractRootMotion(const RootStep& step)
 {
     m_rootMotionDeltaPos = glm::vec3(0.0f);
     m_rootMotionDeltaRot = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
@@ -630,25 +641,13 @@ void SkeletonAnimator::extractRootMotion(const glm::vec3& wrapOffset,
     }
     size_t ridx = static_cast<size_t>(ri);
 
-    if (!m_rootMotionInitialized)
+    // The first update after a start or a seek reports no travel.
+    if (m_rootMotionInitialized)
     {
-        // First frame: just capture current as baseline, no delta
-        m_prevRootPos = m_localTranslations[ridx];
-        m_prevRootRot = m_localRotations[ridx];
-        m_rootMotionInitialized = true;
+        m_rootMotionDeltaPos = step.travel;
+        m_rootMotionDeltaRot = step.turn;
     }
-    else
-    {
-        // Compute delta from previous frame. A loop point jumps the root back to
-        // its start pose, so add back the travel and turn that jump lost.
-        m_rootMotionDeltaPos = m_localTranslations[ridx] - m_prevRootPos + wrapOffset;
-        m_rootMotionDeltaRot = glm::inverse(m_prevRootRot) * wrapTurn
-                             * m_localRotations[ridx];
-
-        // Save current as previous for next frame
-        m_prevRootPos = m_localTranslations[ridx];
-        m_prevRootRot = m_localRotations[ridx];
-    }
+    m_rootMotionInitialized = true;
 
     // Zero out the root bone's horizontal motion so the skeleton stays centered
     // Keep Y translation for vertical movement (jumps, stairs)
@@ -883,6 +882,7 @@ void SkeletonAnimator::setSkeleton(std::shared_ptr<Skeleton> skeleton)
     if (m_skeleton)
     {
         initializeBuffers();
+        showBindPose();
     }
     else
     {
@@ -956,6 +956,7 @@ void SkeletonAnimator::playIndex(int index)
     m_currentTime = 0.0f;
     m_passedClipEnd = false;
     m_playing = true;
+    m_stoppedAtClipEdge = false;
     m_paused = false;
     m_crossfading = false;
     m_rootMotionInitialized = false;
@@ -966,6 +967,7 @@ void SkeletonAnimator::stop()
     m_passedEvents.clear();
     m_missingClip.reset();
     m_playing = false;
+    m_stoppedAtClipEdge = false;
     m_currentTime = 0.0f;
     m_passedClipEnd = false;
     m_activeClipIndex = -1;
@@ -996,6 +998,18 @@ bool SkeletonAnimator::isLooping() const
 void SkeletonAnimator::setSpeed(float speed)
 {
     m_speed = speed;
+    if (!m_stoppedAtClipEdge)
+    {
+        return;
+    }
+    const auto& clip = getClip(m_activeClipIndex);
+    const bool leavesStart = speed > 0.0f && m_currentTime <= 0.0f;
+    const bool leavesEnd = speed < 0.0f && clip && m_currentTime >= clip->getDuration();
+    if (leavesStart || leavesEnd)
+    {
+        m_playing = true;
+        m_stoppedAtClipEdge = false;
+    }
 }
 
 float SkeletonAnimator::getSpeed() const
@@ -1016,6 +1030,7 @@ float SkeletonAnimator::getCurrentTime() const
 void SkeletonAnimator::setCurrentTime(float time)
 {
     m_currentTime = time;
+    m_stoppedAtClipEdge = false;
     m_passedClipEnd = false;
     m_rootMotionInitialized = false;
 }
@@ -1089,8 +1104,8 @@ void SkeletonAnimator::crossfadeToIndex(int index, float duration)
     m_crossfadeTime = 0.0f;
     m_crossfadeDuration = duration;
     m_playing = true;
+    m_stoppedAtClipEdge = false;
     m_paused = false;
-    m_rootMotionInitialized = false;
 }
 
 bool SkeletonAnimator::isCrossfading() const

@@ -9,7 +9,10 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 
 namespace Vestige
 {
@@ -54,6 +57,30 @@ glm::mat4 jointBindInModelSpace(const Skeleton& skeleton, int joint)
         * glm::inverse(skeleton.m_joints[static_cast<std::size_t>(joint)].inverseBindMatrix);
 }
 
+/// Whether a matrix can be inverted, however small its scale is.
+static bool isInvertible(const glm::mat4& matrix)
+{
+    constexpr float LEAST_VOLUME_SHARE = 1e-6f;
+    const glm::mat3 axes(matrix);
+    const float boxVolume = glm::length(axes[0]) * glm::length(axes[1]) * glm::length(axes[2]);
+    // Written so that NaN fails too.
+    return std::abs(glm::determinant(axes))
+        > std::max(LEAST_VOLUME_SHARE * boxVolume, std::numeric_limits<float>::min());
+}
+
+glm::mat4 jointInParentSpace(const Skeleton& skeleton, const std::vector<glm::mat4>& globals,
+                             std::size_t joint)
+{
+    const int parentIndex = skeleton.m_joints[joint].parentIndex;
+    if (parentIndex < 0)
+    {
+        return globals[joint];
+    }
+    const glm::mat4& parent = globals[static_cast<std::size_t>(parentIndex)];
+    return isInvertible(parent) ? glm::inverse(parent) * globals[joint]
+                                : skeleton.m_joints[joint].localBindTransform;
+}
+
 void blendPoses(const Skeleton& skeleton, const std::vector<glm::mat4>& from,
                 const std::vector<glm::mat4>& to, float amount,
                 std::vector<glm::mat4>& outGlobals)
@@ -68,16 +95,10 @@ void blendPoses(const Skeleton& skeleton, const std::vector<glm::mat4>& from,
     {
         const auto joint = static_cast<std::size_t>(index);
         const int parentIndex = skeleton.m_joints[joint].parentIndex;
-        glm::mat4 fromLocal = from[joint];
-        glm::mat4 toLocal = to[joint];
-        glm::mat4 parent(1.0f);
-        if (parentIndex >= 0)
-        {
-            const auto p = static_cast<std::size_t>(parentIndex);
-            fromLocal = glm::inverse(from[p]) * fromLocal;
-            toLocal = glm::inverse(to[p]) * toLocal;
-            parent = outGlobals[p];
-        }
+        const glm::mat4 fromLocal = jointInParentSpace(skeleton, from, joint);
+        const glm::mat4 toLocal = jointInParentSpace(skeleton, to, joint);
+        const glm::mat4 parent = parentIndex >= 0
+            ? outGlobals[static_cast<std::size_t>(parentIndex)] : glm::mat4(1.0f);
         glm::vec3 fromPosition, toPosition, fromScale, toScale;
         glm::quat fromRotation, toRotation;
         decomposeJointTransform(fromLocal, fromPosition, fromRotation, fromScale);

@@ -597,3 +597,67 @@ TEST(SkeletonAnimatorTest, DecomposeJointTransformRebuildsAReflection)
         }
     }
 }
+
+// 3D_E-1482: a ragdoll or a cut reads the joints of a model that plays nothing.
+TEST(SkeletonAnimatorTest, WithoutAClipTheJointsAreInTheBindPose_1482)
+{
+    const auto expectBindPose = [](const SkeletonAnimator& animator)
+    {
+        const auto& joints = animator.getJointGlobalTransforms();
+        ASSERT_EQ(joints.size(), 2u);
+        EXPECT_NEAR(glm::length(joints[0][3] - glm::vec4(0, 0, 0, 1)), 0.0f, 1e-5f);
+        EXPECT_NEAR(glm::length(joints[1][3] - glm::vec4(0, 1, 0, 1)), 0.0f, 1e-5f);
+        EXPECT_NEAR(joints[1][0][0], 1.0f, 1e-5f);
+    };
+    SkeletonAnimator animator;
+    animator.setSkeleton(makeSimpleSkeleton());
+    expectBindPose(animator);
+
+    // Nor does a clip that was taken away leave its pose behind.
+    animator.addClip(makeSimpleClip());
+    animator.play("Walk");
+    animator.update(0.5f);
+    ASSERT_GT(animator.getJointGlobalTransforms()[0][3].x, 2.0f);
+    const uint64_t played = animator.getPoseGeneration();
+    animator.stop();
+    animator.applyPose();
+    expectBindPose(animator);
+    EXPECT_NE(animator.getPoseGeneration(), played);
+}
+
+// 3D_E-1483: a clip that does not loop stops at its start as it does at its end.
+TEST(SkeletonAnimatorTest, AOneShotPlayedBackwardStopsAtItsStart_1483)
+{
+    SkeletonAnimator animator;
+    animator.setSkeleton(makeSimpleSkeleton());
+    auto clip = makeSimpleClip();
+    clip->m_events.push_back({0.0f, "start", "start", ""});
+    animator.addClip(clip);
+    animator.setLooping(false);
+    animator.play("Walk");
+    animator.setCurrentTime(0.5f);
+    animator.setSpeed(-1.0f);
+
+    animator.update(0.25f);
+    EXPECT_TRUE(animator.isPlaying());
+    EXPECT_TRUE(animator.getPassedEvents().empty());
+    animator.update(5.0f);
+    EXPECT_FALSE(animator.isPlaying());
+    EXPECT_EQ(animator.getCurrentTime(), 0.0f);
+    EXPECT_EQ(animator.getPassedEvents().size(), 1u) << "the event at the very start";
+
+    animator.setSpeed(-2.0f);
+    EXPECT_FALSE(animator.isPlaying()) << "there is nothing before the start";
+    animator.setSpeed(1.0f);
+    animator.update(0.1f);
+    EXPECT_NEAR(animator.getJointGlobalTransforms()[0][3].x, 0.5f, 1e-4f)
+        << "forward again, it moves at once";
+
+    animator.update(5.0f);
+    EXPECT_FALSE(animator.isPlaying());
+    animator.setSpeed(1.0f);
+    EXPECT_FALSE(animator.isPlaying()) << "it has ended";
+    animator.stop();
+    animator.setSpeed(-1.0f);
+    EXPECT_FALSE(animator.isPlaying()) << "stopped by hand, it stays stopped";
+}

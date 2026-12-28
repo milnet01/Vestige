@@ -12,9 +12,11 @@
 #include "animation/skeleton_pose.h"
 #include "scene/entity.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <memory>
+#include <vector>
 
 namespace Vestige
 {
@@ -38,11 +40,36 @@ Entity* findInTree(Entity& node, uint32_t id)
     return nullptr;
 }
 
-glm::quat rotationOf(const glm::mat4& m)
+/// The turn in a joint's global transform, fit to be multiplied by the turns of
+/// the joints below it. For a mirrored transform that is the turn of its
+/// negative: jointRotation() alone puts the mirroring on the x axis, and then
+/// parent * child no longer gives the child's turn.
+glm::quat turnOf(const glm::mat4& global)
 {
-    return glm::normalize(glm::quat_cast(glm::mat3(glm::normalize(glm::vec3(m[0])),
-                                                   glm::normalize(glm::vec3(m[1])),
-                                                   glm::normalize(glm::vec3(m[2])))));
+    return jointRotation(glm::determinant(glm::mat3(global)) < 0.0f ? -global : global);
+}
+
+/// A joint's turn in model space. It comes from its parent and its own local
+/// turn, because its own scale, which may be zero or mirrored, does not turn it.
+glm::quat posedTurn(const Skeleton& skeleton, const std::vector<glm::mat4>& globals,
+                    const std::vector<glm::quat>& locals, size_t joint)
+{
+    const int parent = skeleton.m_joints[joint].parentIndex;
+    return parent >= 0 ? turnOf(globals[static_cast<size_t>(parent)]) * locals[joint]
+                       : locals[joint];
+}
+
+/// The same turn at rest.
+glm::quat bindTurn(const Skeleton& skeleton, int joint)
+{
+    glm::vec3 position;
+    glm::quat rotation;
+    glm::vec3 scale;
+    decomposeJointTransform(skeleton.m_joints[static_cast<size_t>(joint)].localBindTransform,
+                            position, rotation, scale);
+    const glm::vec3 ownMirroring(scale.x < 0.0f ? -1.0f : 1.0f, 1.0f, 1.0f);
+    return turnOf(jointBindInModelSpace(skeleton, joint)
+                  * glm::scale(glm::mat4(1.0f), ownMirroring));
 }
 
 } // namespace
@@ -91,12 +118,11 @@ bool IKComponent::apply(SkeletonAnimator& animator) const
     {
         LookAtIKRequest req;
         req.jointPos = glm::vec3(globals[si][3]);
-        req.jointGlobalRot = rotationOf(globals[si]);
+        req.jointGlobalRot = posedTurn(*skeleton, globals, locals, si);
         req.jointLocalRot = locals[si];
         req.target = target;
         // A rig's joints point any way; at rest the character faces its front.
-        req.forwardAxis = glm::inverse(rotationOf(jointBindInModelSpace(*skeleton, start)))
-            * CHARACTER_FORWARD;
+        req.forwardAxis = glm::inverse(bindTurn(*skeleton, start)) * CHARACTER_FORWARD;
         req.maxAngle = glm::radians(maxAngleDeg);
         req.weight = weight;
         locals[si] = solveLookAtIK(req).localRot;
@@ -120,8 +146,8 @@ bool IKComponent::apply(SkeletonAnimator& animator) const
     req.startPos = glm::vec3(globals[si][3]);
     req.midPos = glm::vec3(globals[mi][3]);
     req.endPos = glm::vec3(globals[ei][3]);
-    req.startGlobalRot = rotationOf(globals[si]);
-    req.midGlobalRot = rotationOf(globals[mi]);
+    req.startGlobalRot = posedTurn(*skeleton, globals, locals, si);
+    req.midGlobalRot = posedTurn(*skeleton, globals, locals, mi);
     req.startLocalRot = locals[si];
     req.midLocalRot = locals[mi];
     req.target = target;

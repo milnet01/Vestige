@@ -233,11 +233,10 @@ TEST_F(RootMotionTest, CrossfadeWrapIsWeightedByBlend)
     m_animator.update(0.7f);                 // walk at 0.8
     m_animator.crossfadeTo("walk2", 10.0f);  // slow blend into walk2 at 0.0
 
-    m_animator.update(0.1f);  // baseline: walk 0.9, walk2 0.1, blend 0.01
-    m_animator.update(0.2f);  // walk wraps to 0.1, walk2 at 0.3, blend 0.03
-    // Blended root: mix(9, 1, 0.01) = 8.92, then mix(1, 3, 0.03) = 1.06.
-    // The wrap adds walk's 10 units at weight 0.97: 1.06 - 8.92 + 9.7.
-    EXPECT_NEAR(m_animator.getRootMotionDeltaPosition().x, 1.84f, 1e-3f);
+    m_animator.update(0.1f);  // walk 0.9, walk2 0.1
+    m_animator.update(0.2f);  // walk wraps to 0.1, walk2 at 0.3
+    // Both walk 10 units a second, so whatever the blend the step is 2.
+    EXPECT_NEAR(m_animator.getRootMotionDeltaPosition().x, 2.0f, 1e-3f);
 }
 
 /// @brief A clip turning joint 0 a quarter turn about Y over its duration.
@@ -299,4 +298,40 @@ TEST_F(RootMotionTest, SetModeResetsInitialization)
     glm::vec3 delta = m_animator.getRootMotionDeltaPosition();
     // On first frame after re-init, delta is 0 (baseline capture)
     EXPECT_NEAR(delta.x, 0.0f, 0.001f);
+}
+
+// 3D_E-1479: the gap between the two clips' roots is not travel, and the first
+// frame of a fade travels like any other.
+TEST_F(RootMotionTest, AFadeBetweenRootsApartAddsNoTravel_1479)
+{
+    const auto addClip = [this](const char* name, float from, float to)
+    {
+        auto clip = makeWalkClip(1.0f);
+        clip->m_name = name;
+        clip->m_channels[0].values = {from, 0, 0, to, 0, 0};
+        m_animator.addClip(clip);
+    };
+    addClip("standHere", 0.0f, 0.0f);
+    addClip("standThere", 5.0f, 5.0f);
+    addClip("walkThere", 100.0f, 110.0f);
+    m_animator.setRootMotionMode(RootMotionMode::APPLY_TO_TRANSFORM);
+    m_animator.setLooping(true);
+
+    m_animator.play("standHere");
+    m_animator.update(0.1f);
+    m_animator.crossfadeTo("standThere", 0.5f);
+    for (int i = 0; i < 8; ++i)
+    {
+        m_animator.update(0.1f);
+        EXPECT_NEAR(m_animator.getRootMotionDeltaPosition().x, 0.0f, 1e-4f) << "frame " << i;
+    }
+
+    m_animator.play("walk");
+    m_animator.update(0.1f);
+    m_animator.crossfadeTo("walkThere", 0.5f);
+    for (int i = 0; i < 8; ++i)
+    {
+        m_animator.update(0.1f);
+        EXPECT_NEAR(m_animator.getRootMotionDeltaPosition().x, 1.0f, 1e-3f) << "frame " << i;
+    }
 }
