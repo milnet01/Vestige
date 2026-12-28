@@ -1,6 +1,6 @@
 <!-- ants-roadmap-format: 1 -->
 <!-- Generated from the Ants Terminal roadmap store. Edit it with roadmap_log; hand edits are discarded by the next write. -->
-<!-- ants-roadmap-id-high-water: 3D_E=1794 3D_E#S=989 -->
+<!-- ants-roadmap-id-high-water: 3D_E=1800 3D_E#S=989 -->
 
 # Vestige Engine Roadmap
 
@@ -9085,6 +9085,66 @@ shipped that have no invocation path at all.
   Source: user-check-by-recording-2026-12-28.
   Priority: 2 — frames of 45 and 57 ms break the 60 FPS rule.
   Lanes: audio.
+
+- 📋 [3D_E-1795] **Cancel in the Unsaved Changes box never throws the work away.**
+  Seen twice on 2026-12-28 with real mouse clicks. FileMenu::drawDialogs (engine/editor/file_menu.cpp) places four 120 px buttons in a box that can be 420 px wide once the scene has a file: Cancel is drawn over Don't Save, which takes the click; quitNow then deletes the autosave too.
+  Fix: a box that fits its buttons at every text size.
+  Done when: a test shows no two buttons of any file dialog overlap at 1x and 2x text, and a click on Cancel keeps the program, the scene and the autosave.
+  **Layman:** When you close the editor with unsaved work and click Cancel, it can quit and lose everything since your last save.
+  Kind: fix.
+  Source: user-check-by-driving-the-editor-2026-12-28.
+  Priority: 1 — one click loses unsaved work, in released versions.
+  Lanes: editor.
+
+- 📋 [3D_E-1796] **The gizmo keeps the last movement when the mouse button is released at once.**
+  Editor::drawGizmo (engine/editor/editor.cpp) applies the result only while ImGuizmo::IsUsing() is true, and ImGuizmo has cleared that in the release frame although it computed the final position. A flick did nothing 9 of 9 times; when the editor stalled, whole drags were lost.
+  Also: clicking a handle without moving records an undo step and marks the scene unsaved, by a rounding of about 1e-7 (makeGizmoDragCommand compares exactly).
+  Done when: a drag that ends in its release frame lands where the mouse was, and a click without movement records nothing.
+  **Layman:** A quick drag of an object is sometimes ignored completely.
+  Kind: fix.
+  Source: user-check-by-driving-the-editor-2026-12-28.
+  Priority: 2 — a quick drag does nothing.
+  Lanes: editor.
+
+- 📋 [3D_E-1797] **Ctrl+Q works while the scene plays.**
+  The shortcut is read only in Edit mode (Editor::drawPanels calls processShortcuts). Engine::requestEditorQuit, which leaves Play and restores the scene first, is reached only by closing the window. 3D_E-1367 INV-9 fails as written because of this; its restore works (crate back in place, 11 to 22 ms on the meadow).
+  Also: Escape with the wall tool active starts Play instead of only cancelling the tool.
+  Done when: Ctrl+Q in Play asks to save and restores the scene as closing the window does.
+  **Layman:** Ctrl+Q does nothing in play mode; you must leave it first or close the window.
+  Kind: fix.
+  Source: user-check-by-driving-the-editor-2026-12-28.
+  Priority: 3.
+  Lanes: editor.
+
+- 📋 [3D_E-1798] **A wall stands on the ground along its whole length.**
+  WallTool::processClick (engine/editor/tools/wall_tool.cpp) uses only the lower of the two clicked heights. On a 45 degree slope the gap was up to 7.5 cm on the downhill face and a 10.3 m uphill wall ended with its top 3.8 m underground; across a valley the gap was 1.06 m.
+  Fix: take the lowest ground under the whole footprint and extend the wall down to it, and keep the height above ground along the wall (stepped or sloped base).
+  Done when: tests on a slope and across a valley find no gap and the asked height above ground at both ends.
+  **Layman:** A wall drawn on a slope or across a dip has gaps under it, or one end sinks into the hill.
+  Kind: fix.
+  Source: user-check-by-driving-the-editor-2026-12-28.
+  Priority: 3.
+  Lanes: editor.
+
+- 📋 [3D_E-1799] **Turning a part under an unevenly scaled parent does not distort it.**
+  applyGizmoMatrix (engine/editor/entity_actions.cpp) keeps only position, rotation and scale, so it cannot store skew, and the loss repeats every frame of the drag: 27 to 28 degrees became 21 to 32 and the skew grew from 0.43 to 0.56. Undo is exact.
+  Fix: compute from the pose at the start of the drag.
+  Done when: a drag under a 2:1:1 parent turns the local rotation by the asked angle and leaves the local scale alone.
+  **Layman:** Rotating a part of a stretched model bends its shape a little.
+  Kind: fix.
+  Source: user-check-by-driving-the-editor-2026-12-28.
+  Priority: 4.
+  Lanes: editor.
+
+- 📋 [3D_E-1800] **Importing a model from outside the assets folder says what went wrong, or copies it in.**
+  The Import dialog lets the user pick any file; the loader then refuses it with a log line "path rejected (escapes sandbox)".
+  Fix: offer to copy the file and what it refers to into the assets folder, or show the reason.
+  Done when: picking an outside model ends in an imported model or a message on screen.
+  **Layman:** If you pick a model from another folder, nothing seems to happen; only the log explains why.
+  Kind: ux.
+  Source: user-check-by-driving-the-editor-2026-12-28.
+  Priority: 3.
+  Lanes: editor.
 
 ### Full-codebase review, 2026-12-03
 
