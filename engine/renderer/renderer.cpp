@@ -4055,7 +4055,7 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
         }
     }
 
-    // Render geometry into each cascade layer with per-cascade frustum culling.
+    // Render geometry into each cascade layer, culled to the cascade's footprint.
     int totalCascadeCulled = 0;
 
     for (int c = 0; c < cascadeCount; c++)
@@ -4065,16 +4065,14 @@ void Renderer::renderShadowPass(const std::vector<SceneRenderData::RenderItem>& 
         if (!cascadeRebuildsThisFrame(c)) continue;
         const glm::mat4& lightSpaceMatrix = m_cascadedShadowMap->getLightSpaceMatrix(c);
 
-        // Extract frustum planes from the cascade's orthographic light-space matrix
-        auto cascadePlanes = extractFrustumPlanes(lightSpaceMatrix);
-
-        // Cull shadow casters against this cascade's frustum
+        // Cull shadow casters against the cascade's sides only: one between the
+        // sun and the near plane still casts, because the pass clamps its depth.
         m_cascadeCulledCasters.clear();
         m_cascadeCulledCasters.reserve(shadowCasterItems.size());
         for (const auto& item : shadowCasterItems)
         {
             if (isWarmingUp() || item.worldBounds.getSize() == glm::vec3(0.0f)
-                || isAabbInFrustum(item.worldBounds, cascadePlanes))
+                || CascadedShadowMap::boundsOverlapCascadeXY(lightSpaceMatrix, item.worldBounds))
             {
                 m_cascadeCulledCasters.push_back(item);
             }

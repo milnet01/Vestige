@@ -268,6 +268,7 @@ void GrassRenderer::uploadBlades(const std::vector<GrassBlade>& blades)
 
 std::size_t GrassRenderer::drawField(Shader& shader,
                                      const glm::mat4& clipFromWorld,
+                                     CullVolume cullVolume,
                                      const glm::mat4& view,
                                      const glm::vec3& cameraPos,
                                      float time,
@@ -306,9 +307,12 @@ std::size_t GrassRenderer::drawField(Shader& shader,
     for (const GrassChunk& c : m_chunks)
     {
         const AABB box{c.aabbMin, c.aabbMax};
-        if (!isAabbInFrustum(box, planes))
+        const bool inside = (cullVolume == CullVolume::ShadowCascade)
+            ? CascadedShadowMap::boundsOverlapCascadeXY(clipFromWorld, box)
+            : isAabbInFrustum(box, planes);
+        if (!inside)
         {
-            continue;   // outside the view (or, in the shadow pass, the light) frustum
+            continue;
         }
 
         // Nearest point of the AABB to the camera → the LOD distance (§5.3 precondition).
@@ -379,7 +383,7 @@ void GrassRenderer::render(const glm::mat4& viewProjection,
     // so the GPU grass and billboard foliage share one sun/shadow look.
     setDirectionalLightUniforms(m_shader, dirLight);
     setCascadeShadowUniforms(m_shader, dirLight != nullptr ? csm : nullptr);
-    m_drawnChunks = drawField(m_shader, viewProjection, view, cameraPos, time,
+    m_drawnChunks = drawField(m_shader, viewProjection, CullVolume::ViewFrustum, view, cameraPos, time,
                               std::numeric_limits<float>::max());
 
     glDepthMask(savedDepthMask);
@@ -410,10 +414,10 @@ void GrassRenderer::renderShadow(const Camera& camera,
     // pass's prior cull state so the caller stays composable (same guard TreeRenderer uses).
     ScopedCullFace cullGuard{false};
 
-    // The chunk cull runs against the LIGHT frustum (lightSpaceMatrix) while the LOD still
+    // The chunk cull runs against the LIGHT volume (lightSpaceMatrix) while the LOD still
     // keys on the CAMERA, so a chunk behind the viewer can cast into view but every cast
     // blade is exactly the blade the viewer would see.
-    drawField(m_shadowShader, lightSpaceMatrix, camera.getViewMatrix(),
+    drawField(m_shadowShader, lightSpaceMatrix, CullVolume::ShadowCascade, camera.getViewMatrix(),
               camera.getPosition(), time, maxCastDistance);
 }
 

@@ -11,6 +11,7 @@
 #include "environment/terrain.h"
 #include "gl_test_fixture.h"
 #include "lsan_guard.h"
+#include "renderer/camera.h"
 #include "renderer/grass_renderer.h"
 
 #include <glad/gl.h>
@@ -166,6 +167,52 @@ TEST_F(GrassRendererGlState, ChunkSeamsPlaceEachLatticeRowOnce)
     const long long rowsZ = static_cast<long long>(spanZ / 0.25f) + 1;
     EXPECT_EQ(static_cast<long long>(grass.bladeCount()), rowsX * rowsZ)
         << "seam rows were placed more than once";
+
+    grass.shutdown();
+    terrain.shutdown();
+}
+
+// 3D_E-1629: the shadow pass clamps depth, so grass between the sun and the
+// cascade's near plane still casts. The chunk cull tested the near plane too.
+TEST_F(GrassRendererGlState, GrassTowardTheSunFromTheCascadeStillCasts)
+{
+    TerrainConfig terrainConfig;
+    terrainConfig.width = 65;
+    terrainConfig.depth = 65;
+    terrainConfig.maxLodLevels = 3;
+    Terrain terrain;
+    ASSERT_TRUE(terrain.initialize(terrainConfig));
+
+    GrassRenderer grass;
+    ASSERT_TRUE(grass.init(assetDir()));
+    grass.buildField(terrain, GrassConfig{});
+    ASSERT_TRUE(grass.hasField()) << "no blades were placed, so nothing was drawn";
+
+    const Camera camera(glm::vec3(32.0f, 6.0f, 20.0f), 90.0f, -20.0f);
+    // A sun straight overhead. The cascade's box is 100 m wide round `centreX`
+    // and starts 500 m below the grass.
+    const auto trianglesDrawn = [&](float centreX)
+    {
+        const glm::vec3 top(centreX, -500.0f, 32.0f);
+        const glm::mat4 cascade =
+            glm::ortho(-50.0f, 50.0f, -50.0f, 50.0f, 0.0f, 100.0f)
+            * glm::lookAt(top, top - glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        GLuint query = 0;
+        glCreateQueries(GL_PRIMITIVES_GENERATED, 1, &query);
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        {
+            Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+            grass.renderShadow(camera, cascade, 0.0f, glm::vec3(1.0f),
+                               glm::vec3(0.0f, -1.0f, 0.0f), 100.0f);
+        }
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        GLuint count = 0;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        glDeleteQueries(1, &query);
+        return count;
+    };
+    EXPECT_GT(trianglesDrawn(32.0f), 0u) << "grass above the cascade cast nothing";
+    EXPECT_EQ(trianglesDrawn(1000.0f), 0u) << "grass beside the cascade was drawn into it";
 
     grass.shutdown();
     terrain.shutdown();

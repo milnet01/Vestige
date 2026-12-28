@@ -7,16 +7,24 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "core/event_bus.h"
 #include "renderer/camera.h"
 #include "renderer/cascaded_shadow_map.h"
+#include "renderer/debug_draw.h"
 #include "renderer/light.h"
+#include "renderer/material.h"
+#include "renderer/mesh.h"
+#include "renderer/renderer.h"
+#include "scene/scene.h"
 
 #include "gl_test_fixture.h"
+#include "lsan_guard.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -232,6 +240,40 @@ TEST(CascadedShadowMapTest, CascadeMatrixEncompassesFrustum)
         EXPECT_LE(ndc.x,  1.1f) << "Corner outside right: " << ndc.x;
         EXPECT_GE(ndc.y, -1.1f) << "Corner outside bottom: " << ndc.y;
         EXPECT_LE(ndc.y,  1.1f) << "Corner outside top: " << ndc.y;
+    }
+}
+
+// 3D_E-1629: the depth range handed to glm::ortho was mirrored, so a small
+// slice (cascade 0 close to the camera) lay outside it and drew unshadowed.
+TEST(CascadedShadowMapTest, EveryCornerOfASmallSliceIsInsideTheDepthRange)
+{
+    const std::pair<float, float> slices[] = {{0.1f, 0.6f}, {0.1f, 2.0f}, {2.0f, 5.0f},
+                                              {40.0f, 150.0f}};
+    const glm::vec3 suns[] = {{0.0f, -1.0f, 0.0f}, {-0.2f, -1.0f, -0.3f}, {0.9f, -0.3f, 0.2f}};
+    const glm::mat4 view = glm::lookAt(glm::vec3(3.0f, 1.7f, -4.0f), glm::vec3(0.0f, 1.0f, 0.0f),
+                                       glm::vec3(0.0f, 1.0f, 0.0f));
+    for (const auto& [nearDepth, farDepth] : slices)
+    {
+        const glm::mat4 proj =
+            glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, nearDepth, farDepth);
+        const auto corners = CascadedShadowMap::computeFrustumCorners(proj * view);
+        for (const glm::vec3& sun : suns)
+        {
+            DirectionalLight light;
+            light.direction = sun;
+            const glm::mat4 cascade =
+                CascadedShadowMap::computeCascadeMatrix(light, corners, 2048);
+            for (const glm::vec3& corner : corners)
+            {
+                const float depth = (cascade * glm::vec4(corner, 1.0f)).z;
+                EXPECT_GE(depth, -1.0f) << "slice " << nearDepth << " to " << farDepth;
+                EXPECT_LE(depth, 1.0f) << "slice " << nearDepth << " to " << farDepth;
+            }
+            // Farther along the light is deeper.
+            const glm::vec3 lit = corners[0] + glm::normalize(sun) * 0.1f;
+            EXPECT_GT((cascade * glm::vec4(lit, 1.0f)).z,
+                      (cascade * glm::vec4(corners[0], 1.0f)).z);
+        }
     }
 }
 
@@ -615,4 +657,65 @@ TEST_F(CascadedShadowMapGLTest, SkippedCascadeIsPickedOnlyInsideTheRangeItsMatri
                 << frame;
         }
     }
+}
+
+// =============================================================================
+// Casters between the sun and a cascade (3D_E-1629)
+// =============================================================================
+
+// The shadow pass clamps depth, so a roof far above the view must still land in
+// the map. It was culled against the cascade's near plane instead.
+TEST_F(CascadedShadowMapGLTest, CasterFarTowardTheSunIsDrawnIntoTheCascade)
+{
+    // llvmpipe keeps process-lifetime pipe state from the first draw: not ours.
+    Vestige::Test::ScopedLeakCheckDisable noLeakTracking;
+    // Lines an earlier test queued and never drew must not reach this test.
+    DebugDraw().flush(glm::mat4(1.0f));
+    std::string assets = VESTIGE_SHADER_DIR;
+    assets = assets.substr(0, assets.rfind('/'));
+    EventBus bus;
+    Renderer renderer(bus);
+    ASSERT_TRUE(renderer.loadShaders(assets));
+    renderer.initFramebuffers(256, 256, 1);
+
+    Material material;
+    Mesh roof = Mesh::createCube();
+    SceneRenderData data;
+    data.hasDirectionalLight = true;
+    data.directionalLight.direction = glm::vec3(0.0f, -1.0f, 0.0f);
+    SceneRenderData::RenderItem item{};
+    item.mesh = &roof;
+    item.material = &material;
+    item.entityId = 1;
+    const Camera camera(glm::vec3(0.0f, 1.7f, 0.0f), -90.0f, 0.0f);
+
+    // Texels of cascade 0 (rebuilt every frame) that hold a caster.
+    const auto shadowedTexels = [&](const glm::vec3& centre)
+    {
+        const glm::vec3 half(200.0f, 0.5f, 200.0f);
+        item.worldMatrix = glm::scale(glm::translate(glm::mat4(1.0f), centre), half * 2.0f);
+        item.worldBounds = AABB{centre - half, centre + half};
+        data.renderItems.assign(1, item);
+        // The first frames after start-up skip culling.
+        do
+        {
+            renderer.beginFrame();
+            renderer.renderScene(data, camera, 1.0f);
+            renderer.endFrame();
+        } while (renderer.isWarmingUp());
+        renderer.beginFrame();
+        renderer.renderScene(data, camera, 1.0f);
+        const GLuint texture = renderer.getCascadedShadowMap()->depthTextureArray();
+        const int size = renderer.getCascadedShadowMap()->getConfig().resolution;
+        std::vector<float> depth(static_cast<size_t>(size) * static_cast<size_t>(size));
+        glGetTextureSubImage(texture, 0, 0, 0, 0, size, size, 1, GL_DEPTH_COMPONENT, GL_FLOAT,
+                             static_cast<GLsizei>(depth.size() * sizeof(float)), depth.data());
+        renderer.endFrame();
+        return std::count_if(depth.begin(), depth.end(), [](float d) { return d < 0.999f; });
+    };
+
+    EXPECT_GT(shadowedTexels(glm::vec3(0.0f, 5000.0f, 0.0f)), 0)
+        << "a roof 5 km up, over the whole view, cast no shadow";
+    EXPECT_EQ(shadowedTexels(glm::vec3(3000.0f, 5000.0f, 0.0f)), 0)
+        << "a caster beside the cascade was drawn into it";
 }

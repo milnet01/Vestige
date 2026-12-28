@@ -285,7 +285,9 @@ glm::mat4 CascadedShadowMap::computeCascadeMatrix(
     minZ -= zRange * 0.5f;
     maxZ += zRange * 0.5f;
 
-    glm::mat4 lightProjection = glm::ortho(minX, maxX, minY, maxY, minZ, maxZ);
+    // The light looks down -Z and glm::ortho takes distances in front of it, so
+    // the end nearest the light is -maxZ and the far end is -minZ.
+    glm::mat4 lightProjection = glm::ortho(minX, maxX, minY, maxY, -maxZ, -minZ);
     glm::mat4 shadowMatrix = lightProjection * lightView;
 
     // Snap the shadow matrix origin to the texel grid. Without this, sub-texel
