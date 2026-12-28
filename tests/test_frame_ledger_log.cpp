@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include "core/engine.h"
 #include "core/settings.h"
 #include "profiler/cpu_profiler.h"
 #include "profiler/frame_ledger_log.h"
@@ -508,6 +509,64 @@ TEST(FrameLedgerLogOpen, AShortWriteEndsTheFileOnAWholeRow)
     EXPECT_EQ(text.find("# frameledger-close"), std::string::npos);
 #else
     GTEST_SKIP() << "needs a POSIX file-size limit to cut a write short";
+#endif
+}
+
+// 3D_E-1802: a first frame slower than the opening second ended it before the window
+// manager had answered, and the run's size was marked unknown.
+TEST(FrameLedgerSizes, ASlowFirstFrameDoesNotEndTheWindowsOpening)
+{
+    EXPECT_TRUE(Engine::isWindowOpening(0.0, 0));
+    EXPECT_TRUE(Engine::isWindowOpening(3.0, 1));
+    EXPECT_TRUE(Engine::isWindowOpening(0.5, 200));
+    EXPECT_FALSE(Engine::isWindowOpening(3.0, 60));
+}
+
+// 3D_E-1802: a header rewrite that failed left the file standing inside its
+// header, so the rows written next went over the first ones.
+TEST_F(FrameLedgerLogTest, AFailedHeaderRewriteLeavesTheRowsAlone)
+{
+#if defined(__unix__) || defined(__APPLE__)
+    const auto writeFramesUntilTheFileGrows = [this](double startSec)
+    {
+        const auto size = std::filesystem::file_size(m_path);
+        for (int i = 0; i < 40000 && m_log.isOpen() && std::filesystem::file_size(m_path) == size; ++i)
+        {
+            m_log.writeFrame(frameAt(startSec + i * 0.01));
+        }
+    };
+    writeFramesUntilTheFileGrows(1.0);
+    const auto read = [this]()
+    {
+        std::ifstream in(m_path, std::ios::binary);
+        std::stringstream text;
+        text << in.rdbuf();
+        return text.str();
+    };
+    const std::string before = read();
+    ASSERT_NE(before.find("run,,0,frame,cpu_span"), std::string::npos) << "no rows to lose";
+
+    // No byte of the header may be written while the limit holds.
+    rlimit saved{};
+    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &saved), 0);
+    void (*savedSignal)(int) = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit capped = saved;
+    capped.rlim_cur = 1;
+    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &capped), 0);
+    m_log.rewriteHeader("{\"schema\":2}");
+    setrlimit(RLIMIT_FSIZE, &saved);
+    std::signal(SIGXFSZ, savedSignal);
+
+    writeFramesUntilTheFileGrows(1000.0);
+    const std::string after = finish();
+    // The header itself may be the old one or the new one.
+    const std::size_t rows = before.find('\n');
+    ASSERT_NE(rows, std::string::npos);
+    ASSERT_GE(after.size(), before.size());
+    EXPECT_TRUE(after.compare(rows, before.size() - rows, before, rows) == 0)
+        << "the rows now begin: " << after.substr(rows, 200);
+#else
+    GTEST_SKIP() << "needs a POSIX file-size limit to make a write fail";
 #endif
 }
 

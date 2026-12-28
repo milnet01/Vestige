@@ -145,7 +145,7 @@ public:
 
     /// @brief Writes @p headerJson over the header now, so a run that is killed
     ///        later still states its size. One that does not fit the room `open`
-    ///        kept is dropped with a warning.
+    ///        kept is dropped with a warning. A failed write ends the logging.
     void rewriteHeader(const std::string& headerJson);
 
     bool isOpen() const { return m_file != nullptr; }

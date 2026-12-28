@@ -219,7 +219,11 @@ void FrameLedgerLog::rewriteHeader(const std::string& headerJson)
         || std::fwrite(line.data(), 1, line.size(), m_file) != line.size()
         || std::fflush(m_file) != 0 || std::fseek(m_file, 0, SEEK_END) != 0)
     {
-        Logger::warning("Frame log: rewriting the header failed");
+        // The file may still stand inside its header, where the next rows would
+        // overwrite it and the first rows. Stop, as writePending() does.
+        Logger::warning("Frame log: rewriting the header failed; logging stopped");
+        std::fclose(m_file);
+        m_file = nullptr;
     }
 }
 

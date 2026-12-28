@@ -1867,16 +1867,16 @@ void Engine::openFrameLog()
 
 void Engine::checkFrameSize()
 {
-    // A window manager gives a new window its size some frames after it is asked,
-    // and may give another one than was asked for. The editor lays its panels out
-    // in its first frames.
-    constexpr double WINDOW_OPENING_SECONDS = 1.0;
     const double nowSec = m_timer->getFrameStartSeconds();
     if (m_firstFrameSec < 0.0)
     {
         m_firstFrameSec = nowSec;
     }
-    const bool opening = nowSec - m_firstFrameSec < WINDOW_OPENING_SECONDS;
+    const bool opening = isWindowOpening(nowSec - m_firstFrameSec, m_openingFrames);
+    if (opening)
+    {
+        ++m_openingFrames;
+    }
 
     const int width = m_window->getWidth();
     const int height = m_window->getHeight();

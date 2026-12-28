@@ -231,6 +231,19 @@ public:
     ///        once when --window-size was not honoured.
     void checkFrameSize();
 
+    /// @brief True while a new window may still be getting its size. A window
+    ///        manager answers some frames after it is asked, and the editor lays
+    ///        its panels out in its first frames, so a slow first frame alone
+    ///        must not end this.
+    /// @param seconds Since the first frame started.
+    /// @param frames  Frames finished before this one.
+    static constexpr bool isWindowOpening(double seconds, int frames)
+    {
+        constexpr double OPENING_SECONDS = 1.0;
+        constexpr int OPENING_FRAMES = 10;
+        return seconds < OPENING_SECONDS || frames < OPENING_FRAMES;
+    }
+
 private:
     /// @brief True while a game menu takes the keyboard and mouse: the root
     ///        screen is a menu (MainMenu / Paused / Settings) or a modal is open.
@@ -340,6 +353,7 @@ private:
     int m_askedWindowWidth = 0;          ///< --window-size, until it has been checked; or 0.
     int m_askedWindowHeight = 0;
     double m_firstFrameSec = -1.0;       ///< When the first frame started; negative before it.
+    int m_openingFrames = 0;             ///< Frames checked while isWindowOpening().
     double m_profileElapsedSec = 0.0;    ///< Cumulative time_s passed to sample().
     PhysicsWorld m_physicsWorld;
     WorldClock m_worldClock;  ///< Stops the world behind a pause menu.
