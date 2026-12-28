@@ -28196,6 +28196,15 @@ Outdoor landscapes surrounding the Temple complex — hills, valleys, and the Ki
   CPU / GPU placement: GPU (compute or full-screen passes); the choice itself on the CPU.
   Needs a spec (settings format, several subsystems).
   Done when: each choice survives a restart, changes the picture at once, falls back safely on a card that cannot run it, and the size shown is the size drawn.
+  User, 2026-12-28 (second message): offer ideally every upscaling technique, and possibly let users combine upscalers.
+  Offer: every method whose licence allows an MIT open-source program to ship it and whose graphics API the engine has. A vendor's binary-only method can be a separate optional plug-in the user adds, if its licence allows that; to be checked per method. Methods that need Vulkan wait for the Vulkan backend.
+  Combine: a chain of stages, each with one job, instead of any upscaler after any other:
+  1. one temporal or machine-learning upscaler (uses motion, needs the raw jittered picture);
+  2. optionally a spatial upscaler from there to the screen size (for example draw 960x540, temporal to 1920x1080, spatial to 3840x2160);
+  3. optionally sharpening;
+  4. optionally frame generation (3D_E-S0564), which may come from another maker than stage 1.
+  Two temporal upscalers in a row are not offered: the second gets a picture whose jitter and history the first has already used up, so it adds blur and ghosts. Test this claim once when two methods exist, and record the pictures.
+  Ready-made sets (Quality, Balanced, Performance) stay the normal choice; the chain is under Custom.
   **Layman:** In the settings you pick the resolution you want on your screen, and whether Vestige may draw smaller and enlarge the picture, with which method and at which quality.
   Kind: feature.
   Source: user-request-2026-12-28.
