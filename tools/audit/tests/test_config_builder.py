@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -266,6 +267,16 @@ def run_page(scenario: str):
                             encoding="utf-8", timeout=60, check=False)
     assert result.returncode == 0 and result.stdout, result.stderr
     return json.loads(result.stdout)
+
+
+def test_the_tabs_are_there_before_a_run():
+    """3D_E-1785: the Config and History tabs need no results; the others say there are none."""
+    assert re.search(r"#results-section\{[^}]*display:none", PAGE) is None
+    section = PAGE[PAGE.index('<section id="results-section">'):]
+    section = section[:section.index("</section>")]
+    without_results = re.findall(
+        r'<div id="tab-(\w+)" class="tab-content[^"]*"><p[^>]*>No results yet\.', section)
+    assert without_results == ["summary", "findings", "changes", "stats", "research"]
 
 
 DETECT = ("answers['/api/detect'] = {body: {builder: BUILDER, "

@@ -64,7 +64,8 @@ button{font-family:var(--font);font-size:13px;padding:8px 16px;border-radius:4px
 .tier-step{font-size:11px;color:var(--text2);margin-left:212px;padding:2px 0}
 
 /* Results tabs */
-#results-section{display:none;overflow:hidden}
+#results-section{overflow:hidden}
+.no-results{color:var(--text2)}
 .tab-nav{display:flex;border-bottom:1px solid var(--border);background:var(--surface2)}
 .tab-btn{padding:10px 20px;background:none;border:none;color:var(--text2);cursor:pointer;font-size:13px;font-weight:500;border-bottom:2px solid transparent;transition:all .15s}
 .tab-btn:hover{color:var(--text)}
@@ -237,11 +238,11 @@ td.file{font-family:var(--mono);font-size:12px;max-width:300px;overflow:hidden;t
       <button class="tab-btn" data-tab="history">History</button>
       <button class="tab-btn" data-tab="config">Config</button>
     </div>
-    <div id="tab-summary" class="tab-content active"></div>
-    <div id="tab-findings" class="tab-content"></div>
-    <div id="tab-changes" class="tab-content"></div>
-    <div id="tab-stats" class="tab-content"></div>
-    <div id="tab-research" class="tab-content"></div>
+    <div id="tab-summary" class="tab-content active"><p class="no-results">No results yet. Run an audit to see them here.</p></div>
+    <div id="tab-findings" class="tab-content"><p class="no-results">No results yet. Run an audit to see them here.</p></div>
+    <div id="tab-changes" class="tab-content"><p class="no-results">No results yet. Run an audit to see them here.</p></div>
+    <div id="tab-stats" class="tab-content"><p class="no-results">No results yet. Run an audit to see them here.</p></div>
+    <div id="tab-research" class="tab-content"><p class="no-results">No results yet. Run an audit to see them here.</p></div>
     <div id="tab-history" class="tab-content"></div>
     <div id="tab-config" class="tab-content"></div>
   </section>
@@ -470,7 +471,6 @@ function onComplete(ev){
   $('#btn-copy-prompt').disabled = false;
   if(state.eventSource) state.eventSource.close();
   renderResults(ev.results);
-  $('#results-section').style.display = 'block';
 }
 function onError(ev){
   setRunning(false);
@@ -482,7 +482,7 @@ function onError(ev){
 function onCancelled(ev){
   setRunning(false);
   if(ev?.results){ state.results = ev.results; state.findings = ev.results.findings||[];
-    renderResults(ev.results); $('#results-section').style.display='block'; }
+    renderResults(ev.results); }
   const badge = $('#status-badge');
   badge.textContent='Cancelled'; badge.className='badge badge-idle';
   if(state.eventSource) state.eventSource.close();
@@ -1066,7 +1066,7 @@ document.addEventListener('click', e=>{
   else if(s.results) { state.results=s.results; state.findings=s.results.findings||[];
     const badge=$('#status-badge'); badge.textContent=s.cancelled?'Cancelled':'Done';
     badge.className=s.cancelled?'badge badge-idle':'badge badge-done';
-    $('#btn-report').disabled=false; renderResults(s.results); $('#results-section').style.display='block'; }
+    $('#btn-report').disabled=false; renderResults(s.results); }
 })();
 </script>
 </body>
