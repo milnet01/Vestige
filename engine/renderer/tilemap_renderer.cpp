@@ -7,8 +7,29 @@
 #include "renderer/sprite_atlas.h"
 #include "scene/tilemap_component.h"
 
+#include <cmath>
+
 namespace Vestige
 {
+
+namespace
+{
+
+/// Where a cell is in a line of @a count cells after moving by @a shift cells
+/// and wrapping round, from 0 to below count.
+float wrapCell(int cell, float shift, int count)
+{
+    if (shift == 0.0f)
+    {
+        return static_cast<float>(cell);
+    }
+    const float size = static_cast<float>(count);
+    const float moved = static_cast<float>(cell) + shift;
+    const float wrapped = moved - std::floor(moved / size) * size;
+    return wrapped < size ? wrapped : 0.0f;  // rounding can give size itself
+}
+
+} // namespace
 
 const SpriteAtlas* buildTilemapInstances(
     const TilemapComponent& tilemap,
@@ -25,11 +46,12 @@ const SpriteAtlas* buildTilemapInstances(
     const float tileSize = tilemap.tileWorldSize;
     const glm::vec3 origin(worldMatrix[3]);
     const glm::vec4 tint(1.0f);
+    const glm::vec2 shift = tilemap.scrollOffset / tileSize;  // in cells
 
     std::size_t addedBefore = outInstances.size();
 
     tilemap.forEachVisibleTile(
-        [&](std::size_t /*layerIdx*/, int col, int row, const std::string& frame)
+        [&](std::size_t layerIdx, int col, int row, const std::string& frame)
         {
             const auto* f = atlas->find(frame);
             if (!f)
@@ -40,8 +62,9 @@ const SpriteAtlas* buildTilemapInstances(
             // Each tile is a unit-size quad in world space. The sprite
             // shader centres on (0.5, 0.5), so the affine translates the
             // tile's centre to (origin + (col + 0.5) * tileSize, origin + (row + 0.5) * tileSize).
-            const float cx = origin.x + (static_cast<float>(col) + 0.5f) * tileSize;
-            const float cy = origin.y + (static_cast<float>(row) + 0.5f) * tileSize;
+            const TilemapLayer& layer = tilemap.layers[layerIdx];
+            const float cx = origin.x + (wrapCell(col, shift.x, layer.width) + 0.5f) * tileSize;
+            const float cy = origin.y + (wrapCell(row, shift.y, layer.height) + 0.5f) * tileSize;
 
             SpriteInstance inst{};
             // Scale = tileSize in X and Y, no rotation, centre at (cx, cy).

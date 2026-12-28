@@ -8,6 +8,8 @@
 #include "scene/camera_2d_component.h"
 #include "scene/entity.h"
 #include "scene/scene.h"
+#include "scene/shmup_controller_2d_component.h"
+#include "scene/tilemap_component.h"
 #include "systems/physics2d_system.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -53,8 +55,21 @@ void stepScene2D(Scene& scene, Physics2DSystem* physics,
 
     scene.forEachEntity([&](Entity& e)
     {
+        if (!e.isActive())
+        {
+            return;
+        }
+        if (auto* map = e.getComponent<TilemapComponent>(); map && map->isEnabled())
+        {
+            map->scrollOffset += map->scrollSpeed * deltaTime;
+        }
+        const auto* ship = e.getComponent<ShmupController2DComponent>();
+        if (physics && ship && ship->isEnabled())
+        {
+            stepShmupController2D(*ship, e, *physics, input, deltaTime);
+        }
         auto* cc = e.getComponent<CharacterController2DComponent>();
-        if (!cc || !cc->isEnabled() || !e.isActive())
+        if (!cc || !cc->isEnabled())
         {
             return;
         }

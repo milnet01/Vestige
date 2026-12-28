@@ -16,6 +16,7 @@
 #include "scene/entity.h"
 #include "scene/pressure_plate_component.h"
 #include "scene/rigid_body_2d_component.h"
+#include "scene/shmup_controller_2d_component.h"
 #include "scene/sprite_component.h"
 #include "scene/tilemap_component.h"
 #include "utils/component_serializer_registry.h"
@@ -342,6 +343,7 @@ json writeTilemap(const TilemapComponent& c)
         {"tileWorldSize", c.tileWorldSize},
         {"pixelsPerUnit", c.pixelsPerUnit},
         {"layers", std::move(layers)},
+        {"scrollSpeed", vecJson(c.scrollSpeed)},
         {"sortingLayer", c.sortingLayer},
         {"orderInLayer", c.orderInLayer}
     };
@@ -423,6 +425,8 @@ void readTilemap(const json& j, Entity& e, ResourceManager& resources)
     }
     c->sortingLayer = JsonNumber::valueOr(j, "sortingLayer", c->sortingLayer);
     c->orderInLayer = JsonNumber::valueOr(j, "orderInLayer", c->orderInLayer);
+    c->scrollSpeed = glm::clamp(readVec(j, "scrollSpeed", c->scrollSpeed),
+                                glm::vec2(-kMaxExtent), glm::vec2(kMaxExtent));
 }
 
 // --- RigidBody2D ---
@@ -561,6 +565,24 @@ void readCharacterController2D(const json& j, Entity& e)
     read("wallSlideMaxSpeed", c->wallSlideMaxSpeed, kMaxExtent);
 }
 
+// --- ShmupController2D ---
+json writeShmupController2D(const ShmupController2DComponent& c)
+{
+    return {
+        {"moveSpeed", c.moveSpeed},
+        {"areaMin", vecJson(c.areaMin)},
+        {"areaMax", vecJson(c.areaMax)}
+    };
+}
+
+void readShmupController2D(const json& j, Entity& e)
+{
+    auto* c = e.addComponent<ShmupController2DComponent>();
+    c->moveSpeed = readClamped(j, "moveSpeed", c->moveSpeed, 0.0f, kMaxExtent);
+    c->areaMin = readVec(j, "areaMin", c->areaMin);
+    c->areaMax = glm::max(readVec(j, "areaMax", c->areaMax), c->areaMin);
+}
+
 template <typename T>
 void addWithResources(ComponentSerializerRegistry& registry, const char* name,
                       json (*write)(const T&), ComponentSerializerRegistry::DeserializeFn read)
@@ -598,6 +620,8 @@ void registerSceneComponentSerializers(ComponentSerializerRegistry& registry)
     add<Camera2DComponent>(registry, "Camera2D", writeCamera2D, readCamera2D);
     add<CharacterController2DComponent>(registry, "CharacterController2D",
                                         writeCharacterController2D, readCharacterController2D);
+    add<ShmupController2DComponent>(registry, "ShmupController2D",
+                                    writeShmupController2D, readShmupController2D);
 }
 
 } // namespace Vestige

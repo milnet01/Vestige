@@ -15,6 +15,7 @@
 #include "scene/entity.h"
 #include "scene/pressure_plate_component.h"
 #include "scene/rigid_body_2d_component.h"
+#include "scene/shmup_controller_2d_component.h"
 #include "scene/scene.h"
 #include "scene/sprite_component.h"
 #include "scene/tilemap_component.h"
@@ -65,13 +66,14 @@ void fillTilemap(TilemapComponent& map, const std::shared_ptr<SpriteAtlas>& atla
     map.pixelsPerUnit = 16.0f;
     map.sortingLayer = 5;
     map.orderInLayer = 6;
+    map.scrollSpeed = glm::vec2(0.5f, -2.0f);
     TilemapLayer& layer = map.layers[map.addLayer("Ground", 3, 2)];
     layer.zOrder = 9;
     layer.set(0, 0, 1);
     layer.set(2, 1, 2);
 }
 
-/// All eight components on one entity, no field at its default.
+/// All nine components on one entity, no field at its default.
 Entity* fill(Scene& scene, const std::string& atlasPath)
 {
     Entity* e = scene.createEntity("Everything");
@@ -135,6 +137,11 @@ Entity* fill(Scene& scene, const std::string& atlasPath)
     controller->coyoteTimeSec = 0.7f;
     controller->jumpBufferSec = 0.8f;
     controller->wallSlideMaxSpeed = 0.9f;
+
+    auto* ship = e->addComponent<ShmupController2DComponent>();
+    ship->moveSpeed = 3.0f;
+    ship->areaMin = glm::vec2(-1.0f, -2.0f);
+    ship->areaMax = glm::vec2(4.0f, 5.0f);
     return e;
 }
 
@@ -187,6 +194,7 @@ void expectTilemap(const Entity& e)
     EXPECT_FLOAT_EQ(map->pixelsPerUnit, 16.0f);
     EXPECT_EQ(map->sortingLayer, 5);
     EXPECT_EQ(map->orderInLayer, 6);
+    EXPECT_EQ(map->scrollSpeed, glm::vec2(0.5f, -2.0f));
     ASSERT_EQ(map->layers.size(), 1u);
     EXPECT_EQ(map->layers[0].name, "Ground");
     EXPECT_EQ(map->layers[0].width, 3);
@@ -265,6 +273,11 @@ void expectPlayer2D(const Entity& e)
     EXPECT_FLOAT_EQ(controller->coyoteTimeSec, 0.7f);
     EXPECT_FLOAT_EQ(controller->jumpBufferSec, 0.8f);
     EXPECT_FLOAT_EQ(controller->wallSlideMaxSpeed, 0.9f);
+    const auto* ship = e.getComponent<ShmupController2DComponent>();
+    ASSERT_NE(ship, nullptr);
+    EXPECT_FLOAT_EQ(ship->moveSpeed, 3.0f);
+    EXPECT_EQ(ship->areaMin, glm::vec2(-1.0f, -2.0f));
+    EXPECT_EQ(ship->areaMax, glm::vec2(4.0f, 5.0f));
 }
 
 void expectFilled(const Entity& e, const std::string& atlasPath)

@@ -85,8 +85,9 @@ std::unique_ptr<Component> TilemapComponent::clone() const
     c->layers        = layers;
     c->sortingLayer  = sortingLayer;
     c->orderInLayer  = orderInLayer;
-    // Animation time intentionally NOT cloned — clones start at 0 so
-    // duplicates don't inherit a mid-cycle offset.
+    c->scrollSpeed   = scrollSpeed;
+    // Animation time and scrollOffset intentionally NOT cloned — clones start
+    // at 0 so duplicates don't inherit a mid-cycle offset.
     c->animationElapsedSec = 0.0f;
     c->setEnabled(m_isEnabled);
     return c;

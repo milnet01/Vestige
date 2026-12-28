@@ -11,10 +11,12 @@
 #include "scene/entity.h"
 #include "scene/rigid_body_2d_component.h"
 #include "scene/scene.h"
+#include "scene/shmup_controller_2d_component.h"
 #include "scene/sprite_component.h"
 #include "scene/tilemap_component.h"
 
 #include <algorithm>
+#include <random>
 
 namespace Vestige
 {
@@ -61,6 +63,20 @@ void addGroundTiles(Entity& ground, const glm::vec2& halfExtents,
     TilemapLayer& floor = tm->layers[tm->addLayer("ground", columns, 1)];
     std::fill(floor.tiles.begin(), floor.tiles.end(), TileId{1});
     ground.addChild(std::move(tiles));
+}
+
+/// @brief Puts a star in about one cell in ten, the same ones each time.
+/// Tile 1 is the small star and tile 2, one star in four, the large one.
+void scatterStars(TilemapLayer& layer)
+{
+    std::minstd_rand random(7);
+    for (TileId& tile : layer.tiles)
+    {
+        if (random() % 10 == 0)
+        {
+            tile = random() % 4 == 0 ? TileId{2} : TileId{1};
+        }
+    }
 }
 
 } // namespace
@@ -157,7 +173,7 @@ Entity* createShmupTemplate(Scene& scene, const GameTemplate2DConfig& config)
         return nullptr;
     }
 
-    // --- Player (kinematic; input drives velocity directly) ---
+    // --- Player (kinematic: its controller sets the velocity) ---
     {
         auto owned = std::make_unique<Entity>("Player");
         owned->transform.position = glm::vec3(0.0f, -5.0f, 0.0f);
@@ -170,6 +186,8 @@ Entity* createShmupTemplate(Scene& scene, const GameTemplate2DConfig& config)
         cc->shape = ColliderShape2D::Box;
         cc->halfExtents = glm::vec2(0.4f, 0.4f);
 
+        owned->addComponent<ShmupController2DComponent>();
+
         if (config.atlas)
         {
             auto* sprite = owned->addComponent<SpriteComponent>();
@@ -181,7 +199,26 @@ Entity* createShmupTemplate(Scene& scene, const GameTemplate2DConfig& config)
         root->addChild(std::move(owned));
     }
 
-    // --- Scrolling backdrop (tilemap stub — designer paints tiles later) ---
+    // The view is 16 units high and as wide as the window makes it. This covers
+    // a 21:9 one, with the spare tiles that scrolling needs.
+    constexpr int COLUMNS = 40;
+    constexpr int ROWS = 20;
+
+    // --- The sky, which stands still. Tilemaps are drawn in this order ---
+    {
+        auto owned = std::make_unique<Entity>("Space");
+        owned->transform.position = glm::vec3(-0.5f * COLUMNS, -0.5f * COLUMNS, 0.0f);
+        auto* tm = owned->addComponent<TilemapComponent>();
+        tm->atlas = config.atlas;
+        tm->tileWorldSize = static_cast<float>(COLUMNS);
+        tm->pixelsPerUnit = config.pixelsPerUnit;
+        tm->sortingLayer = -101;
+        tm->tileDefs = {{}, {config.spaceFrameName, false, 0}};
+        tm->layers[tm->addLayer("space", 1, 1)].set(0, 0, 1);
+        root->addChild(std::move(owned));
+    }
+
+    // --- Scrolling backdrop ---
     {
         auto owned = std::make_unique<Entity>("ScrollingBackdrop");
         auto* tm = owned->addComponent<TilemapComponent>();
@@ -189,7 +226,11 @@ Entity* createShmupTemplate(Scene& scene, const GameTemplate2DConfig& config)
         tm->tileWorldSize = 1.0f;
         tm->pixelsPerUnit = config.pixelsPerUnit;
         tm->sortingLayer = -100;  // behind everything
-        tm->addLayer("stars", 16, 32);
+        tm->tileDefs = {{}, {config.smallStarFrameName, false, 0},
+                        {config.largeStarFrameName, false, 0}};
+        tm->scrollSpeed = glm::vec2(0.0f, -2.0f);  // the ship seems to fly up
+        owned->transform.position = glm::vec3(-0.5f * COLUMNS, -0.5f * ROWS, 0.0f);
+        scatterStars(tm->layers[tm->addLayer("stars", COLUMNS, ROWS)]);
         root->addChild(std::move(owned));
     }
 

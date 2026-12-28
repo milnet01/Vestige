@@ -411,6 +411,7 @@ public:
     std::vector<TilemapLayer>             layers;
     float tileWorldSize = 1.0f, pixelsPerUnit = 100.0f;
     int   sortingLayer = 0, orderInLayer = 0;
+    glm::vec2 scrollSpeed;  // units a second in Play; each layer wraps round
     std::size_t addLayer(const std::string&, int w, int h);
     std::string resolveFrameName(TileId id) const;
     void        forEachVisibleTile(const std::function<bool(std::size_t,int,int,
@@ -456,6 +457,7 @@ enum class ColliderShape2D { Box, Circle, Capsule, Polygon, EdgeChain };
 class RigidBody2DComponent  : public Component { /* type, mass, friction, ..., JPH::BodyID */ };
 class Collider2DComponent   : public Component { /* shape, halfExtents, radius, height, vertices */ };
 class CharacterController2DComponent : public Component { /* coyote / buffer / wall-slide tuning + runtime state */ };
+class ShmupController2DComponent : public Component { /* speed, and the area the ship stays in */ };
 class Camera2DComponent     : public Component { /* deadzone + critical-damped spring + world-bounds clamp */ };
 
 bool stepCharacterController2D(CharacterController2DComponent&, Entity&,

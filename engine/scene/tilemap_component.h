@@ -17,6 +17,8 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <glm/glm.hpp>
+
 #include <functional>
 #include <memory>
 #include <string>
@@ -112,9 +114,18 @@ public:
     /// tile's zOrder).
     int orderInLayer = 0;
 
-    // ---- Runtime (per-frame) — updated by TilemapComponent::update ----
+    /// @brief How fast the tiles move in Play, in world units a second. Each
+    /// layer wraps round: what leaves one edge comes back at the opposite one.
+    /// So a backdrop must be a tile larger than the view, or the edge shows.
+    glm::vec2 scrollSpeed = glm::vec2(0.0f);
 
-    /// @brief Global animation timer — wraps at a large period so every
+    // ---- Runtime (per-frame) ----
+
+    /// @brief How far the tiles have moved, in world units. stepScene2D
+    /// advances it, so nothing moves while editing.
+    glm::vec2 scrollOffset = glm::vec2(0.0f);
+
+    /// @brief Global animation timer, advanced by update() — wraps at a large period so every
     /// animated tile's mod is stable regardless of scene duration.
     float animationElapsedSec = 0.0f;
 

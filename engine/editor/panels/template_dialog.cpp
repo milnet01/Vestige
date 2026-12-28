@@ -176,8 +176,8 @@ std::vector<GameTemplateConfig> TemplateDialog::getTemplates()
         GameTemplateConfig t;
         t.type = GameTemplateType::SHMUP_2D;
         t.displayName = "2D Shmup";
-        t.description = "Vertical-scroll shoot-'em-up: kinematic player, "
-                        "scrolling-background tilemap, locked ortho "
+        t.description = "Vertical-scroll shoot-'em-up: a ship the movement "
+                        "keys fly, a scrolling star backdrop, locked ortho "
                         "camera. Bullet spawning hooks into the Phase "
                         "9E SpawnEntity node.";
         t.projectionType = ProjectionType::ORTHOGRAPHIC;

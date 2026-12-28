@@ -47,6 +47,11 @@ struct GameTemplate2DConfig
     /// @brief Optional frame name for a shmup bullet.
     std::string bulletFrameName = "bullet";
 
+    /// @brief Frame names for the shmup's backdrop: the empty sky, and stars.
+    std::string spaceFrameName = "space";
+    std::string smallStarFrameName = "star_small";
+    std::string largeStarFrameName = "star_large";
+
     /// @brief Pixels per world unit for spawned sprites.
     float pixelsPerUnit = 100.0f;
 };
@@ -69,10 +74,11 @@ Entity* createSideScrollerTemplate(Scene& scene, const GameTemplate2DConfig& con
 /// @brief Populates @p scene with a 2D vertical-shmup starter:
 ///
 ///   "ShmupWorld"        (root)
-///     ├── "Player"      (sprite + RB2D kinematic + Collider2D box;
-///     │                  no gravity, no character controller — player
-///     │                  moves with direct velocity from input)
-///     ├── "ScrollingBackdrop" (tilemap — star field, scrolls downward)
+///     ├── "Player"      (sprite + RB2D kinematic + Collider2D box
+///     │                  + ShmupController2D: the movement keys fly it)
+///     ├── "Space"       (tilemap — one large tile, the sky behind the stars)
+///     ├── "ScrollingBackdrop" (tilemap — star field, scrolls downward
+///     │                  in Play; invisible without an atlas)
 ///     └── "Camera"      (Camera2D — fixed, no follow, world-bounded).
 ///
 /// The bullet entity is *not* created — shmup logic spawns bullets at

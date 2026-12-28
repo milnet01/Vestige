@@ -10,15 +10,21 @@
 #include "scene/collider_2d_component.h"
 #include "scene/entity.h"
 #include "scene/rigid_body_2d_component.h"
+#include "scene/game_templates_2d.h"
 #include "scene/scene.h"
+#include "scene/shmup_controller_2d_component.h"
 #include "scene/tilemap_component.h"
 #include "renderer/sprite_atlas.h"
+#include "renderer/tilemap_renderer.h"
 #include "sprite_test_helpers.h"
 #include "systems/physics2d_system.h"
 #include "systems/scene_2d_runtime.h"
 #include "systems/sprite_system.h"
 
 #include <gtest/gtest.h>
+
+#include <cmath>
+#include <vector>
 
 using namespace Vestige;
 
@@ -257,4 +263,108 @@ TEST(Scene2DRuntime, TilemapsBecomeDrawBatches)
     EXPECT_EQ(SpriteSystem::collectTilemapBatches(scene, batches), 2u);
     ASSERT_EQ(batches.size(), 1u);
     EXPECT_EQ(batches[0].instances.size(), 2u);
+}
+
+// 3D_E-1580: the shoot-em-up template's player flies and its sky moves.
+class ShmupTemplateTest : public ::testing::Test
+{
+protected:
+    PhysicsWorld world;
+    Physics2DSystem system;
+    Scene scene{"s"};
+    Entity* player = nullptr;
+    TilemapComponent* backdrop = nullptr;
+
+    void SetUp() override
+    {
+        ASSERT_TRUE(world.initialize());
+        system.setPhysicsWorldForTesting(&world);
+        const auto atlas = SpriteAtlas::loadFromJson(
+            Testing::writeAtlasJsonScratch("shmup_template", "stars.json", R"JSON({
+              "frames": [
+                { "filename": "star_small", "frame": {"x":0,"y":0,"w":32,"h":32}},
+                { "filename": "star_large", "frame": {"x":32,"y":0,"w":32,"h":32}}
+              ],
+              "meta": {"image":"stars.png", "size":{"w":64,"h":32}}
+            })JSON"));
+        ASSERT_NE(atlas, nullptr);
+        GameTemplate2DConfig config;
+        config.atlas = atlas;
+        createShmupTemplate(scene, config);
+        scene.forEachEntity([this](Entity& e)
+        {
+            player = e.getName() == "Player" ? &e : player;
+            backdrop = e.getName() == "ScrollingBackdrop"
+                ? e.getComponent<TilemapComponent>() : backdrop;
+        });
+        ASSERT_NE(player, nullptr);
+        ASSERT_NE(backdrop, nullptr);
+        system.onSceneLoad(scene);
+    }
+
+    void TearDown() override
+    {
+        system.onSceneUnload(scene);
+        world.shutdown();
+    }
+
+    void hold(float inputX, float inputY, int frames)
+    {
+        CharacterControl2DInput in;
+        in.inputX = inputX;
+        in.inputY = inputY;
+        for (int i = 0; i < frames; ++i)
+        {
+            stepScene2D(scene, &system, in, 1.0f / 60.0f);
+            world.update(1.0f / 60.0f);
+            system.syncTransforms(scene);
+        }
+    }
+};
+
+TEST_F(ShmupTemplateTest, TheMovementKeysFlyThePlayer)
+{
+    const glm::vec3 start = player->transform.position;
+    hold(1.0f, 1.0f, 30);
+    const glm::vec3 moved = player->transform.position - start;
+    EXPECT_GT(moved.x, 2.0f);
+    EXPECT_GT(moved.y, 2.0f);
+    EXPECT_LT(glm::length(moved), 5.2f) << "a diagonal is faster than straight on";
+
+    hold(0.0f, 0.0f, 2);
+    const glm::vec3 stopped = player->transform.position;
+    hold(0.0f, 0.0f, 10);
+    EXPECT_NEAR(player->transform.position.x, stopped.x, 1e-3f) << "it drifts with no key held";
+}
+
+TEST_F(ShmupTemplateTest, ThePlayerStopsAtTheEdgeOfTheScreen)
+{
+    hold(-1.0f, -1.0f, 240);
+    EXPECT_NEAR(player->transform.position.x, -8.0f, 0.01f);
+    EXPECT_NEAR(player->transform.position.y, -7.0f, 0.01f);
+}
+
+TEST_F(ShmupTemplateTest, TheStarsMoveDownAndStillFillTheScreen)
+{
+    const auto instancesNow = [this]
+    {
+        std::vector<SpriteInstance> out;
+        buildTilemapInstances(*backdrop, backdrop->getOwner()->getWorldMatrix(), 0.99f, out);
+        return out;
+    };
+    scene.update(0.0f);
+    const auto before = instancesNow();
+    ASSERT_GT(before.size(), 20u) << "an empty sky";
+    hold(0.0f, 0.0f, 30);  // half a second at 2 units a second
+    const auto after = instancesNow();
+    ASSERT_EQ(after.size(), before.size());
+    for (std::size_t i = 0; i < after.size(); ++i)
+    {
+        const float fell = before[i].transformRow1.z - after[i].transformRow1.z;
+        // 1 down, or the 20 rows less that 1 back up to the top.
+        EXPECT_TRUE(std::abs(fell - 1.0f) < 0.01f || std::abs(fell + 19.0f) < 0.01f) << fell;
+        EXPECT_FLOAT_EQ(after[i].transformRow0.z, before[i].transformRow0.z);
+        EXPECT_GE(after[i].transformRow1.z, -9.5f);
+        EXPECT_LT(after[i].transformRow1.z, 10.5f);
+    }
 }

@@ -38,7 +38,8 @@ class SpriteAtlas;
 ///
 /// The tilemap origin sits at the entity's world position; each tile is
 /// laid out in the XY plane with column 0 / row 0 at the origin and
-/// increasing col → +X, increasing row → +Y.
+/// increasing col → +X, increasing row → +Y. A map that has scrolled is moved
+/// by its scrollOffset, each layer wrapping round within its own size.
 ///
 /// @param tilemap     The source tilemap.
 /// @param worldMatrix Parent entity's world transform (position taken

@@ -2087,6 +2087,10 @@ void Engine::run()
                 const bool left  = m_inputManager->isActionDown(m_inputActionMap, MovementActions::Left);
                 const bool right = m_inputManager->isActionDown(m_inputActionMap, MovementActions::Right);
                 in2D.inputX = (right ? 1.0f : 0.0f) - (left ? 1.0f : 0.0f);
+                // Up the screen is the way forward for a ship seen from above.
+                const bool ahead = m_inputManager->isActionDown(m_inputActionMap, MovementActions::Forward);
+                const bool back  = m_inputManager->isActionDown(m_inputActionMap, MovementActions::Backward);
+                in2D.inputY = (ahead ? 1.0f : 0.0f) - (back ? 1.0f : 0.0f);
                 in2D.jumpHeld = m_inputManager->isActionDown(m_inputActionMap, MovementActions::Up);
                 in2D.wantsJump = in2D.jumpHeld && !m_wasJump2DHeld;
                 m_wasJump2DHeld = in2D.jumpHeld;

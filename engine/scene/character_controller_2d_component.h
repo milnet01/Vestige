@@ -23,10 +23,11 @@ namespace Vestige
 class Entity;
 class Physics2DSystem;
 
-/// @brief Per-frame input snapshot fed to the controller.
+/// @brief Per-frame input snapshot fed to the 2D player controllers.
 struct CharacterControl2DInput
 {
     float inputX     = 0.0f;   ///< -1 = full left, +1 = full right.
+    float inputY     = 0.0f;   ///< -1 = full down, +1 = full up; ships only.
     bool  wantsJump  = false;  ///< Edge-triggered: true the frame the
                                ///< jump button was pressed.
     bool  jumpHeld   = false;  ///< Sustained: true while the button is down.

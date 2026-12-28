@@ -31,11 +31,13 @@ bool computeCamera2DViewProj(const Scene& scene, float aspectRatio,
 ///
 /// For every CharacterController2DComponent: sets its ground and wall flags
 /// from what the body touches, then calls `stepCharacterController2D` with
-/// @p input. Then moves every
+/// @p input. Steps every ShmupController2DComponent with the same input, and
+/// scrolls every tilemap that has a scrollSpeed. Then moves every
 /// Camera2DComponent with `updateCamera2DFollow` toward the first
-/// controller entity (or stays on its own entity when there is none).
+/// CharacterController2DComponent's entity (or stays on its own entity when
+/// there is none).
 ///
-/// @param physics The 2D physics system; null skips the controller step
+/// @param physics The 2D physics system; null skips the controller steps
 ///                (the camera still follows).
 void stepScene2D(Scene& scene, Physics2DSystem* physics,
                  const CharacterControl2DInput& input, float deltaTime);

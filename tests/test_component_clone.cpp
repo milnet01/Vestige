@@ -55,6 +55,7 @@
 #include "scene/particle_emitter.h"
 #include "scene/pressure_plate_component.h"
 #include "scene/rigid_body_2d_component.h"
+#include "scene/shmup_controller_2d_component.h"
 #include "scene/sprite_component.h"
 #include "scene/tilemap_component.h"
 #include "scene/water_surface.h"
@@ -82,6 +83,7 @@ using CloneableComponentTypes = ::testing::Types<
     Collider2DComponent,
     RigidBody2DComponent,
     CharacterController2DComponent,
+    ShmupController2DComponent,
     ParticleEmitterComponent,
     GPUParticleEmitter,
     WaterSurfaceComponent,
