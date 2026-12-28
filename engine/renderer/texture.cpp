@@ -17,8 +17,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
+#include <new>
 #include <system_error>
 #include <vector>
 
@@ -415,11 +417,144 @@ bool Texture::loadFromMemory(const unsigned char* rawData, int width, int height
     return true;
 }
 
-/// Reads the size of an EXR image. False, with the reason in the log, for a
-/// file whose header asks for more memory than the image can need: tinyexr
-/// takes all of it before it reads any pixels.
-static bool readExrSize(const std::string& filePath, int& width, int& height)
+/// The most numbers an EXR image may be decoded to: those of an RGBA image of
+/// the largest size. One with more channels must be smaller.
+static constexpr long long MOST_EXR_NUMBERS = 4LL * kMaxTextureSize * kMaxTextureSize;
+
+/// How many tiles an EXR file has, over all the smaller copies of the image it
+/// may hold; 0 when it names a kind of copies that does not exist. Counted the
+/// way tinyexr does.
+static long long countExrTiles(long long w, long long h, const EXRHeader& header)
 {
+    const bool roundUp = header.tile_rounding_mode == TINYEXR_TILE_ROUND_UP;
+    // Each copy is half the size of the one before it, down to one pixel.
+    const auto countLevels = [roundUp](long long size)
+    {
+        int last = 0;
+        while (roundUp ? (1LL << last) < size : (2LL << last) <= size)
+        {
+            ++last;
+        }
+        return last + 1;
+    };
+    const auto tilesAlong = [roundUp](long long size, int level, long long tile)
+    {
+        const long long rounding = roundUp ? (1LL << level) - 1 : 0;
+        const long long levelSize = std::max((size + rounding) >> level, 1LL);
+        return (levelSize + tile - 1) / tile;
+    };
+    const long long tileW = header.tile_size_x;
+    const long long tileH = header.tile_size_y;
+    long long tiles = 0;
+    switch (header.tile_level_mode)
+    {
+    case TINYEXR_TILE_ONE_LEVEL:
+        return tilesAlong(w, 0, tileW) * tilesAlong(h, 0, tileH);
+    case TINYEXR_TILE_MIPMAP_LEVELS:
+        for (int level = 0; level < countLevels(std::max(w, h)); ++level)
+        {
+            tiles += tilesAlong(w, level, tileW) * tilesAlong(h, level, tileH);
+        }
+        return tiles;
+    case TINYEXR_TILE_RIPMAP_LEVELS:
+        // A copy for every width with every height.
+        for (int levelY = 0; levelY < countLevels(h); ++levelY)
+        {
+            for (int levelX = 0; levelX < countLevels(w); ++levelX)
+            {
+                tiles += tilesAlong(w, levelX, tileW) * tilesAlong(h, levelY, tileH);
+            }
+        }
+        return tiles;
+    default:
+        return 0;
+    }
+}
+
+/// Whether an EXR header asks only for what its image can need. If not, says in
+/// the log why. tinyexr takes the memory a header names without a check, and
+/// writes to address 0 when it gets none: a crash that no catch stops.
+/// @param memory Receives the bytes that decoding the image takes.
+static bool isExrHeaderSane(const EXRHeader& header, const std::string& filePath,
+                            std::size_t& memory)
+{
+    const auto refuse = [&filePath](const char* why)
+    {
+        Logger::error(std::string(why) + ": " + filePath);
+        return false;
+    };
+    const long long w = static_cast<long long>(header.data_window.max_x)
+                      - header.data_window.min_x + 1;
+    const long long h = static_cast<long long>(header.data_window.max_y)
+                      - header.data_window.min_y + 1;
+    if (w < 1 || h < 1 || w > kMaxTextureSize || h > kMaxTextureSize)
+    {
+        return refuse("EXR texture dimensions invalid or too large");
+    }
+    // tinyexr compares each channel's layer name with all the others.
+    static constexpr int MOST_CHANNELS = 1024;
+    const long long channels = header.num_channels;
+    if (channels < 1 || channels > MOST_CHANNELS || channels > MOST_EXR_NUMBERS / (w * h))
+    {
+        return refuse("EXR image has too many channels for its size");
+    }
+    long long numbers = w * h * channels;
+    long long chunks = header.chunk_count;
+    if (header.tiled != 0)
+    {
+        // Every tile is decoded whole, however little of it the image covers.
+        // Smaller copies add a third to an image.
+        static constexpr long long MOST_TILE_NUMBERS = MOST_EXR_NUMBERS / 2 * 3;
+        const long long tileW = header.tile_size_x;
+        const long long tileH = header.tile_size_y;
+        const bool sizeFits = tileW >= 1 && tileH >= 1 && tileW <= kMaxTextureSize
+            && tileH <= kMaxTextureSize;
+        const long long tiles = sizeFits ? countExrTiles(w, h, header) : 0;
+        if (tiles < 1 || tiles > MOST_TILE_NUMBERS / (tileW * tileH * channels))
+        {
+            return refuse("EXR tiles invalid or too large");
+        }
+        numbers = tiles * tileW * tileH * channels;
+        chunks = tiles;
+    }
+    // Each chunk has an entry of eight bytes in the file, and holds at least one
+    // row unless it is a tile.
+    std::error_code ec;
+    const std::uintmax_t bytes = std::filesystem::file_size(filePath, ec);
+    if (ec || (header.tiled == 0 && chunks > h)
+        || (chunks > 0 && static_cast<std::uintmax_t>(chunks) > bytes / 8))
+    {
+        return refuse("EXR file lists more chunks than it can hold");
+    }
+    memory = static_cast<std::size_t>(numbers) * sizeof(float)
+        + static_cast<std::size_t>(w * h) * 4 * sizeof(float)
+        + static_cast<std::size_t>(std::max(chunks, 0LL)) * sizeof(EXRTile);
+    return true;
+}
+
+/// Reads the size of an EXR image, and the memory that decoding it takes. False,
+/// with the reason in the log, for a file that must not be given to LoadEXR.
+static bool readExrSize(const std::string& filePath, int& width, int& height,
+                        std::size_t& memory)
+{
+    // The header is read from the start of the file only. tinyexr takes many
+    // times its size, and a real one, thumbnail and all, is far below this.
+    static constexpr std::size_t MOST_HEADER_BYTES = std::size_t{16} * 1024 * 1024;
+    std::vector<unsigned char> start;
+    {
+        std::error_code ec;
+        const std::uintmax_t bytes = std::filesystem::file_size(filePath, ec);
+        std::ifstream file(filePath, std::ios::binary);
+        if (!ec && file)
+        {
+            start.resize(static_cast<std::size_t>(
+                std::min<std::uintmax_t>(bytes, MOST_HEADER_BYTES)));
+            file.read(reinterpret_cast<char*>(start.data()),
+                      static_cast<std::streamsize>(start.size()));
+            start.resize(static_cast<std::size_t>(file.gcount()));
+        }
+    }
+
     EXRVersion version;
     EXRHeader header;
     InitEXRHeader(&header);
@@ -427,9 +562,10 @@ static bool readExrSize(const std::string& filePath, int& width, int& height)
     // Multi-part and deep files are refused before any header parse, as
     // LoadEXR refuses them: tinyexr's multi-part header parser carries
     // an unfixed advisory (CVE-2026-110597, SECURITY.md).
-    if (ParseEXRVersionFromFile(&version, filePath.c_str()) != TINYEXR_SUCCESS
+    if (start.empty()
+        || ParseEXRVersionFromMemory(&version, start.data(), start.size()) != TINYEXR_SUCCESS
         || version.multipart != 0 || version.non_image != 0
-        || ParseEXRHeaderFromFile(&header, &version, filePath.c_str(), &headerErr)
+        || ParseEXRHeaderFromMemory(&header, &version, start.data(), start.size(), &headerErr)
                != TINYEXR_SUCCESS)
     {
         Logger::error("Failed to read EXR header: " + filePath
@@ -438,40 +574,23 @@ static bool readExrSize(const std::string& filePath, int& width, int& height)
         FreeEXRHeader(&header);
         return false;
     }
-    const long long w = static_cast<long long>(header.data_window.max_x)
-                      - header.data_window.min_x + 1;
-    const long long h = static_cast<long long>(header.data_window.max_y)
-                      - header.data_window.min_y + 1;
-    const long long channels = header.num_channels;
-    const bool tiled = header.tiled != 0;
-    const long long tileW = std::max(header.tile_size_x, 1);
-    const long long tileH = std::max(header.tile_size_y, 1);
-    long long chunks = header.chunk_count;
+    const bool sane = isExrHeaderSane(header, filePath, memory);
+    if (sane)
+    {
+        width = header.data_window.max_x - header.data_window.min_x + 1;
+        height = header.data_window.max_y - header.data_window.min_y + 1;
+    }
     FreeEXRHeader(&header);
-    // An RGBA image of the largest size is the most that may be decoded; one
-    // with more channels must be smaller.
-    static constexpr long long MOST_NUMBERS = 4LL * kMaxTextureSize * kMaxTextureSize;
-    if (w < 1 || h < 1 || w > kMaxTextureSize || h > kMaxTextureSize
-        || channels > MOST_NUMBERS / (w * h))
-    {
-        Logger::error("EXR texture dimensions invalid or too large: " + filePath);
-        return false;
-    }
-    if (tiled)
-    {
-        chunks = std::max(chunks, ((w + tileW - 1) / tileW) * ((h + tileH - 1) / tileH));
-    }
-    // Each chunk has an entry of eight bytes in the file.
-    std::error_code ec;
-    const std::uintmax_t bytes = std::filesystem::file_size(filePath, ec);
-    if (ec || (chunks > 0 && static_cast<std::uintmax_t>(chunks) > bytes / 8))
-    {
-        Logger::error("EXR file lists more chunks than it can hold: " + filePath);
-        return false;
-    }
-    width = static_cast<int>(w);
-    height = static_cast<int>(h);
-    return true;
+    return sane;
+}
+
+/// Whether this much memory can be had now.
+static bool isMemoryFree(std::size_t bytes)
+{
+    void* const probe = ::operator new(bytes, std::nothrow);
+    const bool isFree = probe != nullptr;
+    ::operator delete(probe);
+    return isFree;
 }
 
 bool Texture::readFileSize(const std::string& filePath, int& width, int& height, bool& isFloat)
@@ -480,7 +599,11 @@ bool Texture::readFileSize(const std::string& filePath, int& width, int& height,
     if (isFloat)
     {
         return loadOrRefuse("Texture", filePath,
-                            [&] { return readExrSize(filePath, width, height); });
+                            [&]
+        {
+            std::size_t memory = 0;
+            return readExrSize(filePath, width, height, memory);
+        });
     }
     int channels = 0;
     return stbi_info(filePath.c_str(), &width, &height, &channels) != 0;
@@ -499,9 +622,15 @@ static bool readExrPixels(const std::string& filePath, int& width, int& height,
     noteRunInput(filePath);
 
     // LoadEXR allocates the whole image before the size check below could
-    // refuse it (3D_E-1035).
-    if (!readExrSize(filePath, width, height))
+    // refuse it (3D_E-1035), and does not notice when it gets no memory.
+    std::size_t memory = 0;
+    if (!readExrSize(filePath, width, height, memory))
     {
+        return false;
+    }
+    if (!isMemoryFree(memory))
+    {
+        Logger::error("Not enough memory for EXR texture: " + filePath);
         return false;
     }
 

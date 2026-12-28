@@ -40,6 +40,88 @@ constexpr std::array<std::array<float, 8>, 3> kTopDownRows = {{
     {0.75f, 0.0625f, 32.0f, 1.0f, 64.0f, 0.5f, 0.25f, 0.75f},
 }};
 
+/// A number's bytes, as an EXR file holds them.
+template <typename T>
+std::string raw(const T& value)
+{
+    return std::string(reinterpret_cast<const char*>(&value), sizeof(value));
+}
+
+/// One entry of an EXR header.
+std::string attribute(const std::string& name, const std::string& type, const std::string& value)
+{
+    return name + '\0' + type + '\0' + raw(static_cast<std::int32_t>(value.size())) + value;
+}
+
+/// What the header of a tiledExr() says. The file always holds one tile of one
+/// pixel, which is right for the values below.
+struct TiledExr
+{
+    std::int32_t width = 1;
+    std::int32_t height = 1;
+    std::uint32_t tileWidth = 1;
+    std::uint32_t tileHeight = 1;
+    std::uint8_t levelMode = 0;  ///< 1 when the file has smaller copies too.
+    std::vector<std::string> channels = {"B", "G", "R"};
+};
+
+/// An uncompressed tiled image of floats: 1 in the first channel, 2 in the next.
+std::string tiledExr(const TiledExr& exr)
+{
+    std::string channels;
+    std::string pixel;
+    for (const std::string& name : exr.channels)
+    {
+        channels += name + '\0' + raw(std::int32_t{2}) + raw(std::int32_t{0})
+            + raw(std::int32_t{1}) + raw(std::int32_t{1});
+        pixel += raw(1.0f + static_cast<float>(pixel.size() / sizeof(float)));
+    }
+    const std::string window = raw(std::int32_t{0}) + raw(std::int32_t{0})
+        + raw(exr.width - 1) + raw(exr.height - 1);
+    std::string bytes("\x76\x2f\x31\x01\x02\x02\x00\x00", 8);  // the version, and tiled
+    bytes += attribute("channels", "chlist", channels + '\0');
+    bytes += attribute("compression", "compression", std::string(1, '\0'));
+    bytes += attribute("dataWindow", "box2i", window);
+    bytes += attribute("displayWindow", "box2i", window);
+    bytes += attribute("lineOrder", "lineOrder", std::string(1, '\0'));
+    bytes += attribute("pixelAspectRatio", "float", raw(1.0f));
+    bytes += attribute("screenWindowCenter", "v2f", raw(0.0f) + raw(0.0f));
+    bytes += attribute("screenWindowWidth", "float", raw(1.0f));
+    bytes += attribute("tiles", "tiledesc",
+                       raw(exr.tileWidth) + raw(exr.tileHeight) + raw(exr.levelMode));
+    bytes += '\0';
+    bytes += raw(static_cast<std::uint64_t>(bytes.size() + 8));  // where the tile starts
+    bytes += std::string(16, '\0');  // it is tile 0, 0 of the image itself
+    return bytes + raw(static_cast<std::int32_t>(pixel.size())) + pixel;
+}
+
+/// A file with these bytes, for as long as this lives.
+struct TempExr
+{
+    explicit TempExr(const std::string& bytes)
+        : path((std::filesystem::temp_directory_path()
+                / ("vestige_exr_" + Vestige::Testing::vestigeTestStamp() + ".exr")).string())
+        , cleanup({path})
+    {
+        std::ofstream(path, std::ios::binary) << bytes;
+    }
+
+    std::string path;
+    Vestige::Testing::ScopedTempFiles cleanup;
+};
+
+/// Expects that decodeExr() refuses a file, for a reason that holds this text.
+void expectRefused(const std::string& bytes, const std::string& reason)
+{
+    const TempExr file(bytes);
+    int width = 0;
+    int height = 0;
+    std::vector<float> rgba;
+    EXPECT_FALSE(Texture::decodeExr(file.path, width, height, rgba));
+    const std::string last = Vestige::Logger::getEntries().back().message;
+    EXPECT_NE(last.find(reason), std::string::npos) << last;
+}
+
 }  // namespace
 
 TEST(TextureExr, DecodesFixtureExactlyAndFlipsRowsForOpenGL)
@@ -96,20 +178,64 @@ TEST(TextureExr, AFileThatNamesMoreChunksThanItHoldsIsRefusedByItsHeader_1601)
         bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
     ASSERT_GT(bytes.size(), 8u);
-    const std::array<std::int32_t, 2> sizeAndCount = {4, 1'000'000};
-    std::string attribute("chunkCount\0int\0", 15);
-    attribute.append(reinterpret_cast<const char*>(sizeAndCount.data()), sizeof(sizeAndCount));
-    bytes.insert(8, attribute);  // after the magic number and the version
+    // The image has three rows, so it cannot have four chunks either.
+    for (const std::int32_t count : {4, 1'000'000})
+    {
+        std::string changed = bytes;
+        // After the magic number and the version.
+        changed.insert(8, attribute("chunkCount", "int", raw(count)));
+        expectRefused(changed, "more chunks than it can hold");
+    }
+}
 
-    const std::string path = (std::filesystem::temp_directory_path()
-        / ("vestige_chunks_" + Vestige::Testing::vestigeTestStamp() + ".exr")).string();
-    const Vestige::Testing::ScopedTempFiles cleanup({path});
-    std::ofstream(path, std::ios::binary) << bytes;
-
+// 3D_E-1601: tinyexr decodes whole tiles, and never checks that it got the memory.
+TEST(TextureExr, ATiledImageLoads)
+{
+    const TempExr file(tiledExr({}));
     int width = 0;
     int height = 0;
     std::vector<float> rgba;
-    EXPECT_FALSE(Texture::decodeExr(path, width, height, rgba));
-    const std::string last = Vestige::Logger::getEntries().back().message;
-    EXPECT_NE(last.find("more chunks than it can hold"), std::string::npos) << last;
+    ASSERT_TRUE(Texture::decodeExr(file.path, width, height, rgba));
+    EXPECT_EQ(width, 1);
+    EXPECT_EQ(height, 1);
+    EXPECT_EQ(rgba, (std::vector<float>{3.0f, 2.0f, 1.0f, 1.0f}));
+}
+
+TEST(TextureExr, ATileOfTerabytesIsRefused_1601)
+{
+    TiledExr exr;
+    exr.tileWidth = exr.tileHeight = 8'388'608;  // the most that tinyexr accepts
+    expectRefused(tiledExr(exr), "EXR tiles invalid or too large");
+}
+
+TEST(TextureExr, ATileOfNoSizeIsRefused_1601)
+{
+    TiledExr exr;
+    exr.tileWidth = exr.tileHeight = 0;
+    expectRefused(tiledExr(exr), "EXR tiles invalid or too large");
+}
+
+TEST(TextureExr, ATileWiderThanATextureIsRefused_1601)
+{
+    TiledExr exr;
+    exr.tileWidth = 16385;
+    expectRefused(tiledExr(exr), "EXR tiles invalid or too large");
+}
+
+// One row of pixels in tiles of the largest size: 800 million numbers for the
+// image itself, and as many again for each of its 14 smaller copies.
+TEST(TextureExr, WholeTilesOfEveryCopyCountAsMemory_1601)
+{
+    TiledExr exr;
+    exr.width = 16384;
+    exr.tileWidth = exr.tileHeight = 16384;
+    exr.levelMode = 1;
+    expectRefused(tiledExr(exr), "EXR tiles invalid or too large");
+}
+
+TEST(TextureExr, AHeaderOfMoreThan16MegabytesIsRefused_1601)
+{
+    std::string bytes = tiledExr({});
+    bytes.insert(8, attribute("note", "text", std::string(17'000'000, 'x')));
+    expectRefused(bytes, "Failed to read EXR header");
 }
