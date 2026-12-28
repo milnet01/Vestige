@@ -1647,7 +1647,11 @@ TEST(DiscardedWork, WorkThatCannotBeKeptIsAskedAboutAgain)
     ASSERT_NE(box, nullptr) << "nothing was said";
     EXPECT_EQ(ImGui::GetCurrentContext()->NavId, box->GetID("Cancel"));
     EXPECT_TRUE(ImGui::GetCurrentContext()->NavCursorVisible);
-    driver.expectButtonsShown("Work Not Kept", {"Discard Anyway", "Cancel"});
+    driver.expectButtonsShown("Work Not Kept", {"Cancel", "Discard Anyway"});
+    const auto discard = driver.buttonRect("Work Not Kept", "Discard Anyway");
+    ASSERT_TRUE(discard.has_value());
+    EXPECT_FALSE(discard->Contains(ImGui::GetIO().MousePos))
+        << "a second click on Don't Save would lose the work";
     driver.click("Work Not Kept", "Cancel");
     EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr);
     EXPECT_NE(editing.scene.findEntity("Bench"), nullptr);

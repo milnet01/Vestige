@@ -1294,6 +1294,8 @@ fs::path FileMenu::writeDiscardedCopy(const Scene& scene, std::string& problem) 
     {
         problem = e.what();
     }
+    problem = "Vestige could not write to this folder. The disk may be full.\n"
+        + autoSavePath.parent_path().string() + "\n(" + problem + ")";
     return {};
 }
 
@@ -1444,17 +1446,19 @@ void FileMenu::drawUnkeptWorkModal()
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
+        // Cancel comes first: this box opens under the mouse that has just
+        // clicked Don't Save, perhaps twice.
+        if (cancelButton("Cancel", 120.0f))
+        {
+            ImGui::CloseCurrentPopup();
+            m_replaceWithoutCopy = nullptr;
+        }
+        sameLineInBox(fittedButtonWidth("Discard Anyway", 120.0f), ImGui::GetFontSize() * 2.0f);
         if (fittedButton("Discard Anyway", 120.0f))
         {
             ImGui::CloseCurrentPopup();
             const std::function<bool()> replace = std::exchange(m_replaceWithoutCopy, nullptr);
             replace();
-        }
-        sameLineInBox(fittedButtonWidth("Cancel", 120.0f), ImGui::GetFontSize() * 2.0f);
-        if (cancelButton("Cancel", 120.0f))
-        {
-            ImGui::CloseCurrentPopup();
-            m_replaceWithoutCopy = nullptr;
         }
         ImGui::EndPopup();
     }
