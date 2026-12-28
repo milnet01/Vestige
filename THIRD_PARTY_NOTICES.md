@@ -78,7 +78,7 @@ small-payload libraries that don't warrant a `FetchContent` pull).
 |-------------|------------------|--------------------|--------|
 | glad (OpenGL loader) | `external/glad/` | MIT (generator) + Public Domain (output) | <https://github.com/Dav1dde/glad> |
 | stb (stb_image, stb_image_write, etc.) | `external/stb/` | MIT or Public Domain (dual) | <https://github.com/nothings/stb> |
-| dr_libs (dr_wav, dr_flac, dr_mp3) | `external/dr_libs/` | MIT-0 or Public Domain (dual) | <https://github.com/mackron/dr_libs> |
+| dr_libs (dr_wav 0.14.6, dr_flac 0.13.4, dr_mp3 0.7.4) | `external/dr_libs/` | MIT-0 or Public Domain (dual) | <https://github.com/mackron/dr_libs> |
 | tl::expected (v1.3.1) | `external/tl_expected/tl/expected.hpp` | CC0 1.0 (public domain) | <https://github.com/TartanLlama/expected> |
 | tinyfiledialogs (v3.21.3) | `external/tinyfiledialogs/` | Zlib | <https://sourceforge.net/projects/tinyfiledialogs/> |
 | Monocypher (4.0.3) | `external/monocypher/` | BSD-2-Clause or CC0-1.0 | <https://monocypher.org/> |
