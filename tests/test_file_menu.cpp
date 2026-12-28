@@ -3,6 +3,7 @@
 
 /// @file test_file_menu.cpp
 /// @brief Unit tests for FileMenu, RecentFiles, and auto-save.
+#include "core/logger.h"
 #include "editor/file_menu.h"
 #include "editor/recent_files.h"
 #include "editor/command_history.h"
@@ -646,17 +647,28 @@ TEST_F(RecentFilesTest, QuittingDuringAnAutosaveLeavesNoFile_1187)
 }
 
 // Two autosaves in a row, and closing the menu, each wait for the write before
-// them: the file left behind is whole and is the later one.
+// them: the file left behind is whole and is the later one. Two writes at once
+// would share the file's temporary copy.
 TEST_F(RecentFilesTest, SecondAutosaveWaitsAndTheLaterSceneWins_1187)
 {
     const fs::path file = RecentFiles::getConfigDir() / "autosave.scene";
+    const LogLevel levelBefore = Logger::getLevel();
+    Logger::setLevel(LogLevel::Debug);
+    Logger::clearEntries();
     {
         HeavyAutoSave heavy;
         heavy.menu.performAutoSave(heavy.scene);
         heavy.scene.createEntity("Later");
         heavy.menu.performAutoSave(heavy.scene);
-        EXPECT_TRUE(fs::exists(file)) << "the first write had to finish first";
     }
+    Logger::setLevel(levelBefore);
+    std::string order;
+    for (const LogEntry& entry : Logger::getEntries())
+    {
+        order += entry.message == "Auto-save: started" ? "start " : "";
+        order += entry.message.rfind("Auto-saved to", 0) == 0 ? "written " : "";
+    }
+    EXPECT_EQ(order, "start written start written ");
     Scene loaded;
     ResourceManager resources;
     FoliageManager foliage;

@@ -13,6 +13,7 @@
 #include "core/first_person_controller.h"
 #include "core/input_manager.h"
 #include "core/logger.h"
+#include "core/settings_apply.h"
 #include "input/input_bindings.h"
 #include "input/input_bindings_wire.h"
 #include "test_helpers.h"
@@ -834,21 +835,34 @@ TEST(BindingDisplayLabel, GamepadAxisTriggerSuppressesSignSuffix_I3)
 
 TEST(InputBindingsWire, GamepadAxisRoundTripsAsGamepadAxisWireDevice_I3)
 {
-    // Slice 9 I3 wire-format gap closure — `"gamepadaxis"` is the device
-    // string. Round-trip via the settings_apply translation surface; the
-    // canonical conversion lives there but the contract is exercised via
-    // a literal JSON snippet here so the wire string can't drift silently.
-    nlohmann::json j = {
-        {"device", "gamepadaxis"},
-        {"scancode", packGamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_Y, -1)},
-    };
-    InputBindingWire w = bindingFromJson(j);
-    EXPECT_EQ(w.device, "gamepadaxis");
-    EXPECT_EQ(w.scancode, packGamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_Y, -1));
+    // "gamepadaxis" is what settings files on disk hold, so it is spelled out
+    // here for the write and for the read: a rename of either loses the
+    // stick settings a user already has.
+    const int stickUp = packGamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_Y, -1);
+    InputAction moveForward;
+    moveForward.id      = "MoveForward";
+    moveForward.gamepad = InputBinding::gamepadAxis(GLFW_GAMEPAD_AXIS_LEFT_Y, -1);
+    InputActionMap saved;
+    saved.addAction(moveForward);
 
-    nlohmann::json out = bindingToJson(w);
-    EXPECT_EQ(out["device"].get<std::string>(), "gamepadaxis");
-    EXPECT_EQ(out["scancode"].get<int>(), w.scancode);
+    const std::vector<ActionBindingWire> wires = extractInputBindings(saved);
+    ASSERT_EQ(wires.size(), 1u);
+    const nlohmann::json out = actionBindingToJson(wires[0]);
+    EXPECT_EQ(out["gamepad"]["device"].get<std::string>(), "gamepadaxis");
+    EXPECT_EQ(out["gamepad"]["scancode"].get<int>(), stickUp);
+
+    const nlohmann::json onDisk = {
+        {"id", "MoveForward"},
+        {"gamepad", {{"device", "gamepadaxis"}, {"scancode", stickUp}}},
+    };
+    moveForward.gamepad = InputBinding::none();
+    InputActionMap loaded;
+    loaded.addAction(moveForward);
+    applyInputBindings({actionBindingFromJson(onDisk)}, loaded);
+    const InputAction* action = loaded.findAction("MoveForward");
+    ASSERT_NE(action, nullptr);
+    EXPECT_EQ(action->gamepad.device, InputDevice::GamepadAxis);
+    EXPECT_EQ(action->gamepad.code, stickUp);
 }
 
 TEST(AxisValue, ReturnsZeroWhenActionMissing_I3)

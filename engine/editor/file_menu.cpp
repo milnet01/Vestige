@@ -991,6 +991,7 @@ void FileMenu::performAutoSave(const Scene& scene)
     }
 
     waitForAutoSave();
+    Logger::debug("Auto-save: started");
     try
     {
         FogSceneSettings fogStorage;
