@@ -300,6 +300,12 @@ void UISystem::tickFpsCounters(float deltaTime)
 
 void UISystem::rebuildScreens(bool rebuildRoot, bool rebuildModal)
 {
+    // With no builder the elements are the game's own, and nothing would put
+    // them back.
+    const GameScreen root  = m_rootScreen;
+    const GameScreen modal = getTopModalScreen();
+    rebuildRoot  = rebuildRoot && resolveBuilder(root);
+    rebuildModal = rebuildModal && resolveBuilder(modal);
     if (!rebuildRoot && !rebuildModal)
     {
         return;
@@ -310,18 +316,27 @@ void UISystem::rebuildScreens(bool rebuildRoot, bool rebuildModal)
     if (rebuildRoot)
     {
         m_canvas.clear();
-        buildScreen(m_rootScreen, m_canvas);
+        buildScreen(root, m_canvas);
     }
     if (rebuildModal)
     {
         m_modalCanvas.clear();
-        buildScreen(m_modalStack.back(), m_modalCanvas);
+        buildScreen(modal, m_modalCanvas);
     }
 
     UIElement* rootFocus  = returnToPlace(m_canvas, rootPlace);
     UIElement* modalFocus = returnToPlace(m_modalCanvas, modalPlace);
     setFocusedElement(modalFocus != nullptr ? modalFocus : rootFocus);
     revealFocusedElement();  // fewer rows may fit than before
+
+    if (rebuildRoot)
+    {
+        onScreenRebuilt.emit(root);
+    }
+    if (rebuildModal)
+    {
+        onScreenRebuilt.emit(modal);
+    }
 }
 
 void UISystem::buildScreen(GameScreen screen, UICanvas& canvas)
@@ -359,14 +374,27 @@ void UISystem::setBaseTheme(const UITheme& base)
     rebuildTheme();
 }
 
+void UISystem::markOpenScreensStale()
+{
+    m_textStale = m_textStale || m_rootScreen != GameScreen::None || !m_modalStack.empty();
+}
+
 void UISystem::changeScalePreset(UIScalePreset preset)
 {
-    const bool screenOpen = m_rootScreen != GameScreen::None || !m_modalStack.empty();
-    if (preset != m_scalePreset && screenOpen)
+    if (preset != m_scalePreset)
     {
-        m_textStale = true;
+        markOpenScreensStale();
     }
     m_scalePreset = preset;
+}
+
+void UISystem::changeHighContrast(bool enabled)
+{
+    if (enabled != m_highContrast)
+    {
+        markOpenScreensStale();
+    }
+    m_highContrast = enabled;
 }
 
 void UISystem::setScalePreset(UIScalePreset preset)
@@ -377,7 +405,7 @@ void UISystem::setScalePreset(UIScalePreset preset)
 
 void UISystem::setHighContrastMode(bool enabled)
 {
-    m_highContrast = enabled;
+    changeHighContrast(enabled);
     rebuildTheme();
 }
 
@@ -392,7 +420,7 @@ void UISystem::applyAccessibilityBatch(UIScalePreset scale,
                                         bool reducedMotion)
 {
     changeScalePreset(scale);
-    m_highContrast  = highContrast;
+    changeHighContrast(highContrast);
     m_reducedMotion = reducedMotion;
     rebuildTheme();
 }

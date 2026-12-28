@@ -137,7 +137,8 @@ public:
     ///
     /// Swaps the palette for a pure-black-on-white register with saturated
     /// accent colours. Sizing stays under scale-preset control so users can
-    /// combine high-contrast + 2.0× if needed.
+    /// combine high-contrast + 2.0× if needed. A change rebuilds the open
+    /// screens on the next `update`.
     void setHighContrastMode(bool enabled);
 
     /// @brief True when high-contrast mode is currently applied.
@@ -275,7 +276,9 @@ public:
 
     /// @brief 3D_E-0024 — marks the open screens' text stale; the next
     ///        `update` rebuilds the root screen and the top modal with their
-    ///        current builders, emitting no screen-change signal. Called by the
+    ///        current builders, emitting `onScreenRebuilt` and no
+    ///        screen-change signal. A screen with no builder is left as it is.
+    ///        Called by the
     ///        `LanguageChangedEvent` handler, which is published synchronously
     ///        inside `setLanguage` — rebuilding there could clear a canvas a
     ///        click callback is iterating.
@@ -354,6 +357,10 @@ public:
     Signal<GameScreen> onRootScreenChanged;
     Signal<GameScreen> onModalPushed;
     Signal<GameScreen> onModalPopped;
+    /// An open screen was built again in place, for a new language, scale,
+    /// contrast or window size. Elements added to its canvas outside its
+    /// builder are gone; a game that adds some puts them back here.
+    Signal<GameScreen> onScreenRebuilt;
 
 private:
     /// @brief Returns the registered builder for @a screen, falling back to
@@ -402,8 +409,8 @@ private:
     void tickFpsCounters(float deltaTime);
 
     /// @brief Rebuilds the root canvas and the top modal's in place, each when
-    ///        asked for. The keyboard focus and the scrolled rows stay where
-    ///        they were.
+    ///        asked for and it has a builder. The keyboard focus and the
+    ///        scrolled rows stay where they were. Emits `onScreenRebuilt`.
     void rebuildScreens(bool rebuildRoot, bool rebuildModal);
 
 private:
@@ -470,13 +477,17 @@ private:
     ///        scrolled-out row.
     void revealFocusedElement();
 
-    /// @brief Stores the scale. When it changed with a screen open, the next
-    ///        `update` rebuilds the open screens: a screen's layout is fixed
-    ///        from the theme when built. The caller rebuilds the theme.
-    void changeScalePreset(UIScalePreset preset);
+    /// @brief Makes the next `update` rebuild the open screens, if any: a
+    ///        screen's layout and colours are fixed from the theme when built.
+    void markOpenScreensStale();
 
-    // 3D_E-0024 — set by markTextStale() and by a scale change; update()
-    // then rebuilds the open screens.
+    /// @brief Each stores its setting and marks the open screens stale when it
+    ///        changed. The caller rebuilds the theme.
+    void changeScalePreset(UIScalePreset preset);
+    void changeHighContrast(bool enabled);
+
+    // 3D_E-0024 — set by markTextStale() and by a change of scale or contrast;
+    // update() then rebuilds the open screens.
     bool          m_textStale   = false;
     std::uint32_t m_languageSub = 0;  ///< LanguageChangedEvent subscription (0 = none).
 };

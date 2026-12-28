@@ -18,8 +18,10 @@
 #include "ui/menu_prefabs.h"
 #include "ui/ui_button.h"
 #include "ui/ui_canvas.h"
+#include "ui/ui_label.h"
 #include "ui/ui_theme.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -428,4 +430,48 @@ TEST_F(UISystemScreenStackTest, MarkTextStaleRebuildsOpenScreensOnNextUpdate)
 
     sys.update(0.016f);
     EXPECT_EQ(rootBuilds, 2) << "the rebuild repeated without a new language change";
+}
+
+TEST_F(UISystemScreenStackTest, AnOpenScreenTakesTheHighContrastColours_1622)
+{
+    sys.setScreenBuilder(GameScreen::Playing,
+        [](UICanvas& c, const UITheme& theme, TextRenderer*, UISystem&)
+        {
+            auto label = std::make_unique<UILabel>();
+            label->color = theme.textSecondary;
+            c.addElement(std::move(label));
+        });
+    sys.setRootScreen(GameScreen::Playing);
+    const auto shown = [this]
+    { return dynamic_cast<UILabel*>(sys.getCanvas().getElementAt(0))->color; };
+    const glm::vec3 normal = shown();
+
+    sys.setHighContrastMode(true);
+    sys.update(0.016f);
+    EXPECT_EQ(shown(), sys.getTheme().textSecondary);
+    EXPECT_NE(shown(), normal);
+
+    sys.applyAccessibilityBatch(sys.getScalePreset(), false, false);  // as Settings does
+    sys.update(0.016f);
+    EXPECT_EQ(shown(), normal);
+}
+
+TEST_F(UISystemScreenStackTest, ARebuildKeepsOrAnnouncesAGamesOwnElements_1622)
+{
+    std::vector<GameScreen> rebuilt;
+    sys.onScreenRebuilt.connect([&](GameScreen screen) { rebuilt.push_back(screen); });
+
+    // No builder: nothing would put the element back, so it stays.
+    sys.getCanvas().addElement(std::make_unique<UILabel>());
+    sys.markTextStale();
+    sys.update(0.016f);
+    EXPECT_EQ(sys.getCanvas().getElementCount(), 1u);
+    EXPECT_TRUE(rebuilt.empty());
+
+    // With one, the game is told that its elements are gone.
+    sys.setRootScreen(GameScreen::Playing);
+    ASSERT_TRUE(rebuilt.empty()) << "a new screen is not a rebuilt one";
+    sys.markTextStale();
+    sys.update(0.016f);
+    EXPECT_EQ(rebuilt, std::vector<GameScreen>{GameScreen::Playing});
 }

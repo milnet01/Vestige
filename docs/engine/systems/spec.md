@@ -342,7 +342,7 @@ class UISystem : public ISystem {
     bool       handleKey(int glfwKey, int mods, bool isRepeat = false);
 
     NotificationQueue& getNotifications();
-    Signal<GameScreen> onRootScreenChanged, onModalPushed, onModalPopped;
+    Signal<GameScreen> onRootScreenChanged, onModalPushed, onModalPopped, onScreenRebuilt;
     // see engine/systems/ui_system.h:33 for full surface (~50 entry points).
 };
 ```
