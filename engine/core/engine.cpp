@@ -2870,15 +2870,6 @@ bool Engine::run()
             m_editor->drawPanels(m_renderer.get(), activeScene, m_camera.get(),
                                  m_timer.get(), m_window.get());
 
-            // Handle menu-triggered screenshot (same as F11)
-            if (m_editor->consumeScreenshotRequest())
-            {
-                notifyScreenshotSaved(m_uiSystem, FrameDiagnostics::capture(
-                    *m_renderer, *m_camera,
-                    m_window->getWidth(), m_window->getHeight(),
-                    m_timer->getFps(), m_timer->getDeltaTime()));
-            }
-
             // Tools > Bake Global Illumination (3D_E-1062): size the SH probe
             // grid to the open scene, capture it, then bounce light through
             // it. Runs between frames; the next frame rebinds its own state.
@@ -2909,6 +2900,13 @@ bool Engine::run()
 
             m_editor->endFrame();
             m_profiler.getGpuTimer().endPass();
+
+            // Handle menu-triggered screenshot (same as F11). Until endFrame()
+            // draws the panels, the window holds only the clear colour.
+            if (m_editor->consumeScreenshotRequest())
+            {
+                runEngineHotkey("Screenshot");
+            }
         }
         else
         {
