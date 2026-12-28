@@ -276,7 +276,7 @@ The one indirect connection: when a texture load fails, `Logger::warning` writes
 | `engine/renderer/material.h` | engine subsystem | `Material` type stored in cache. |
 | `engine/animation/skeleton.h` | engine subsystem | `Model::m_skeleton` storage for glTF rigs. |
 | `engine/animation/animation_clip.h` | engine subsystem | `Model::m_animationClips` storage. |
-| `engine/animation/morph_target.h` | engine subsystem | `ModelPrimitive::morphTargets` storage. |
+| `engine/animation/morph_target.h` | engine subsystem | `ModelPrimitive::morphTargets`: target names and default weights. The deltas live in the `Mesh`'s GPU buffer. |
 | `engine/utils/aabb.h` | engine subsystem | `ModelPrimitive::bounds` + `Model::getBounds()`. |
 | `engine/utils/obj_loader.h` | engine subsystem | OBJ parser called from `loadMesh`. |
 | `engine/utils/gltf_loader.h` | engine subsystem | glTF parser called from `loadModel`. |

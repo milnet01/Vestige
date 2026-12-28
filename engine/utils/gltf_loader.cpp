@@ -1258,10 +1258,15 @@ static std::vector<MeshPrimRange> loadMeshes(const tinygltf::Model& gltfModel,
             auto mesh = std::make_shared<Mesh>();
             mesh->upload(vertices, indices);
 
-            // Upload morph target deltas to GPU SSBO (if present)
+            // Upload morph target deltas to GPU SSBO (if present), then free
+            // them here: nothing reads them from the loaded model.
             if (!morphData.empty())
             {
                 mesh->uploadMorphTargets(morphData);
+                for (MorphTarget& target : morphData.targets)
+                {
+                    target = MorphTarget{std::move(target.name), {}, {}, {}};
+                }
             }
 
             ModelPrimitive modelPrim;

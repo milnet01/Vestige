@@ -19,6 +19,7 @@
 #include "resource/model.h"
 #include "resource/resource_manager.h"
 
+#include <glad/gl.h>
 #include <stb_image_write.h>
 
 #include <array>
@@ -509,6 +510,18 @@ static std::string gltfTriangleWithSparseMorph(size_t targetCount, const std::st
 static const char* const kGoodSparse = R"({"count": 1,
     "indices": {"bufferView": 2, "componentType": 5121}, "values": {"bufferView": 3}})";
 
+/// Where a morph target moves a vertex, read back from the GPU: the loaded
+/// model keeps no copy.
+static glm::vec3 uploadedMove(const Mesh& mesh, int target, int vertex)
+{
+    glm::vec4 move(-1.0f);
+    glGetNamedBufferSubData(mesh.getMorphSSBO(),
+        static_cast<GLintptr>(target * mesh.getMorphVertexCount() + vertex)
+            * static_cast<GLintptr>(sizeof(glm::vec4)),
+        sizeof(move), &move);
+    return glm::vec3(move);
+}
+
 TEST_F(GltfIndexRangeTest, MorphTargetsPastWhatAMeshKeepsAreNotRead)
 {
     std::ofstream{m_path} << gltfTriangleWithSparseMorph(70, kGoodSparse);
@@ -518,8 +531,24 @@ TEST_F(GltfIndexRangeTest, MorphTargetsPastWhatAMeshKeepsAreNotRead)
     ASSERT_EQ(model->m_primitives.size(), 1u);
     const MorphTargetData& morphs = model->m_primitives[0].morphTargets;
     ASSERT_EQ(morphs.targets.size(), static_cast<size_t>(Mesh::MAX_MORPH_TARGETS));
-    ASSERT_EQ(morphs.targets[63].positionDeltas.size(), 3u);
-    EXPECT_EQ(morphs.targets[63].positionDeltas[2], glm::vec3(0.5f, 0.0f, 0.0f));
+    const Mesh& mesh = *model->m_primitives[0].mesh;
+    ASSERT_EQ(mesh.getMorphTargetCount(), Mesh::MAX_MORPH_TARGETS);
+    EXPECT_EQ(uploadedMove(mesh, 63, 1), glm::vec3(0.0f));
+    EXPECT_EQ(uploadedMove(mesh, 63, 2), glm::vec3(0.5f, 0.0f, 0.0f));
+}
+
+TEST_F(GltfIndexRangeTest, LoadedModelKeepsNoCopyOfTheUploadedMorphMoves)
+{
+    std::ofstream{m_path} << gltfTriangleWithSparseMorph(2, kGoodSparse);
+    ResourceManager rm;
+    const auto model = GltfLoader::load(m_path.string(), rm);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(model->m_primitives.size(), 1u);
+    const auto& targets = model->m_primitives[0].morphTargets.targets;
+    ASSERT_EQ(targets.size(), 2u);
+    EXPECT_EQ(targets[1].name, "target_1");
+    EXPECT_EQ(targets[0].positionDeltas.capacity(), 0u);
+    EXPECT_EQ(targets[1].positionDeltas.capacity(), 0u);
 }
 
 // Each target costs the file a few bytes, whatever its vertex count.
@@ -564,9 +593,12 @@ TEST_F(GltfIndexRangeTest, MalformedSparseMorphDataIsIgnored)
         const auto model = GltfLoader::load(m_path.string(), rm);
         ASSERT_NE(model, nullptr) << sparse;
         ASSERT_EQ(model->m_primitives.size(), 1u) << sparse;
-        const MorphTargetData& morphs = model->m_primitives[0].morphTargets;
-        ASSERT_EQ(morphs.targets.size(), 1u) << sparse;
-        EXPECT_TRUE(morphs.targets[0].positionDeltas.empty()) << sparse;
+        const Mesh& mesh = *model->m_primitives[0].mesh;
+        ASSERT_EQ(mesh.getMorphTargetCount(), 1) << sparse;
+        for (int vertex = 0; vertex < 3; ++vertex)
+        {
+            EXPECT_EQ(uploadedMove(mesh, 0, vertex), glm::vec3(0.0f)) << sparse;
+        }
     }
 }
 
