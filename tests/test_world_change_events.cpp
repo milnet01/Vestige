@@ -114,9 +114,11 @@ TEST_F(TerrainModifiedEvents, AFramesHeightEditsAreAnnouncedAsOneArea)
     system.update(0.1f);
     system.update(0.1f);
     ASSERT_EQ(heard.size(), 1u);
-    EXPECT_FLOAT_EQ(heard[0].minX, -32.0f + 4.0f * 2.0f);
-    EXPECT_FLOAT_EQ(heard[0].maxX, -32.0f + 10.0f * 2.0f);
-    EXPECT_FLOAT_EQ(heard[0].minZ, -16.0f + 3.0f);
-    EXPECT_FLOAT_EQ(heard[0].maxZ, -16.0f + 7.0f);
+    // cppcheck-suppress containerOutOfBounds  ; FP: update() refills heard through the bus callback
+    const TerrainModifiedEvent& area = heard[0];
+    EXPECT_FLOAT_EQ(area.minX, -32.0f + 4.0f * 2.0f);
+    EXPECT_FLOAT_EQ(area.maxX, -32.0f + 10.0f * 2.0f);
+    EXPECT_FLOAT_EQ(area.minZ, -16.0f + 3.0f);
+    EXPECT_FLOAT_EQ(area.maxZ, -16.0f + 7.0f);
     system.shutdown();
 }

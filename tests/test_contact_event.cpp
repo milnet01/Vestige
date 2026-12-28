@@ -362,7 +362,8 @@ TEST(ContactEvent, ASleeperInASensorIsTestedAgainOnlyWhenSomethingChanged_1546)
     box.rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisY(), 0.5f);
     drain();
     EXPECT_EQ(tests, 1) << "turned";
-    box.shape = new JPH::BoxShape(JPH::Vec3(0.2f, 0.2f, 0.2f));
+    const JPH::Ref<JPH::BoxShape> smaller = new JPH::BoxShape(JPH::Vec3(0.2f, 0.2f, 0.2f));
+    box.shape = smaller;
     drain();
     EXPECT_EQ(tests, 1) << "another shape";
     box.isAwake = true;
