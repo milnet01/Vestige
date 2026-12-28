@@ -39,7 +39,7 @@ TEST(TextureFilterTest, SetFilterModeWithoutGlContextDoesNotCrash)
 TEST(TextureFilterTest, MoveConstructorPreservesFilterMode)
 {
     Texture a;
-    // Can't actually set filter mode without GL context, but verify move semantics
+    a.setFilterMode(TextureFilterMode::NEAREST);  // not the default
     Texture b(std::move(a));
-    EXPECT_EQ(b.getFilterMode(), TextureFilterMode::TRILINEAR);
+    EXPECT_EQ(b.getFilterMode(), TextureFilterMode::NEAREST);
 }

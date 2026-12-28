@@ -98,6 +98,20 @@ TEST_F(JsonSizeCapTest, LoadTextAcceptsExactlyAtCap)
     EXPECT_EQ(contents->size(), 64u);
 }
 
+TEST_F(JsonSizeCapTest, OneByteOverTheCapIsRejected)
+{
+    const fs::path text = writeFile("over.txt", std::string(65, 'B'));
+    EXPECT_FALSE(JsonSizeCap::loadTextFileWithSizeCap(
+        text.string(), "JsonSizeCapTest", /*maxBytes=*/64).has_value());
+
+    // Valid JSON of 65 bytes: only its size can refuse it.
+    const fs::path document = writeFile("over.json", "\"" + std::string(63, 'X') + "\"");
+    EXPECT_FALSE(JsonSizeCap::loadJsonWithSizeCap(
+        document.string(), "JsonSizeCapTest", /*maxBytes=*/64).has_value());
+    EXPECT_TRUE(JsonSizeCap::loadJsonWithSizeCap(
+        document.string(), "JsonSizeCapTest", /*maxBytes=*/65).has_value());
+}
+
 // -- loadJsonWithSizeCap --
 
 TEST_F(JsonSizeCapTest, LoadJsonParsesValidDocumentUnderCap)

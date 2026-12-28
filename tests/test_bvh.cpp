@@ -76,8 +76,10 @@ TEST(BVHTriangle, PointNearEdgeBC)
     glm::vec3 a(0, 0, 0), b(1, 0, 0), c(0, 0, 1);
     glm::vec3 p(0.8f, 0.0f, 0.8f);
     glm::vec3 closest = BVH::closestPointOnTriangle(p, a, b, c);
-    // Should snap to edge BC (x + z = 1 line)
-    EXPECT_NEAR(closest.x + closest.z, 1.0f, 1e-4f);
+    // The nearest point of edge BC (the line x + z = 1) is its middle.
+    EXPECT_NEAR(closest.x, 0.5f, 1e-4f);
+    EXPECT_NEAR(closest.y, 0.0f, 1e-4f);
+    EXPECT_NEAR(closest.z, 0.5f, 1e-4f);
 }
 
 // ===========================================================================

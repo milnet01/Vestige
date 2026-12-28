@@ -70,8 +70,9 @@ protected:
     }
 };
 
-TEST_F(CubeLoaderHardeningTest, GetSandboxRootsStartsEmpty_D3)
+TEST_F(CubeLoaderHardeningTest, SettingNoSandboxRootsClearsThem_D3)
 {
+    CubeLoader::setSandboxRoots({m_root / "assets"});
     CubeLoader::setSandboxRoots({});
     EXPECT_TRUE(CubeLoader::getSandboxRoots().empty());
 }

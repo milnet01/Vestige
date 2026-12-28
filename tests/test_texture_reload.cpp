@@ -48,22 +48,40 @@ void bumpWriteTime(const fs::path& file)
     fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(10));
 }
 
-fs::path makeRoot(const char* name)
-{
-    const fs::path root = fs::temp_directory_path()
-        / (std::string(name) + Testing::vestigeTestStamp());
-    fs::remove_all(root);
-    fs::create_directories(root);
-    return root;
-}
-
 } // namespace
 
-class TextureReloadTest : public GLTestFixture {};
+/// Removes its folder and any ImGui context even when a test stops at a failed
+/// ASSERT, which would otherwise leave them to the tests after it.
+class TextureReloadTest : public GLTestFixture
+{
+protected:
+    void TearDown() override
+    {
+        if (m_imguiCreated)
+        {
+            ImGui::DestroyContext();
+        }
+    }
+
+    void createImGui()
+    {
+        ImGui::CreateContext();
+        m_imguiCreated = true;
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.DisplaySize = ImVec2(640.0f, 480.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.Fonts->AddFontDefault();
+    }
+
+    Testing::ScopedTempDir m_temp{"texture_reload"};
+    bool m_imguiCreated = false;
+};
 
 TEST_F(TextureReloadTest, ReloadRefreshesBothCachedFormsInPlace)
 {
-    const fs::path root = makeRoot("vestige_texture_reload_");
+    const fs::path& root = m_temp.path();
     const fs::path png = root / "a.png";
     ASSERT_TRUE(writeSquarePng(png, 2));
 
@@ -86,13 +104,11 @@ TEST_F(TextureReloadTest, ReloadRefreshesBothCachedFormsInPlace)
     EXPECT_EQ(linear->getWidth(), 4);
     EXPECT_EQ(srgb->getFilterMode(), TextureFilterMode::NEAREST);
     EXPECT_EQ(resources.findTexturePath(srgb), "a.png");
-
-    fs::remove_all(root);
 }
 
 TEST_F(TextureReloadTest, AFailedReloadKeepsTheOldImage)
 {
-    const fs::path root = makeRoot("vestige_texture_reload_bad_");
+    const fs::path& root = m_temp.path();
     const fs::path png = root / "a.png";
     ASSERT_TRUE(writeSquarePng(png, 2));
 
@@ -110,13 +126,11 @@ TEST_F(TextureReloadTest, AFailedReloadKeepsTheOldImage)
     EXPECT_FALSE(resources.reloadTexture(png.string()));
     EXPECT_TRUE(tex->isLoaded());
     EXPECT_EQ(tex->getWidth(), 2);
-
-    fs::remove_all(root);
 }
 
 TEST_F(TextureReloadTest, AnUncachedFileIsLeftAlone)
 {
-    const fs::path root = makeRoot("vestige_texture_reload_uncached_");
+    const fs::path& root = m_temp.path();
     const fs::path png = root / "a.png";
     ASSERT_TRUE(writeSquarePng(png, 2));
 
@@ -125,8 +139,6 @@ TEST_F(TextureReloadTest, AnUncachedFileIsLeftAlone)
     resources.setAssetRoot(root);
     EXPECT_FALSE(resources.reloadTexture(png.string()));
     EXPECT_EQ(resources.getTextureCount(), 0u);
-
-    fs::remove_all(root);
 }
 
 /// The texture ids the last ImGui frame drew with ImGui::Image.
@@ -149,17 +161,11 @@ std::set<ImTextureID> drawnImageIds()
 
 TEST_F(TextureReloadTest, AssetBrowserShowsAChangedImage)
 {
-    const fs::path root = makeRoot("vestige_texture_reload_browser_");
+    const fs::path& root = m_temp.path();
     const fs::path png = root / "a.png";
     ASSERT_TRUE(writeSquarePng(png, 2));
 
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr;
-    io.DisplaySize = ImVec2(640.0f, 480.0f);
-    io.DeltaTime = 1.0f / 60.0f;
-    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-    io.Fonts->AddFontDefault();
+    createImGui();
 
     ResourceManager resources;
     resources.setSandboxRoots({root});
@@ -198,9 +204,6 @@ TEST_F(TextureReloadTest, AssetBrowserShowsAChangedImage)
     EXPECT_EQ(after->getWidth(), 4);
     EXPECT_EQ(drawnImageIds().count(static_cast<ImTextureID>(after->getId())), 1u)
         << "the browser must draw the reloaded texture";
-
-    ImGui::DestroyContext();
-    fs::remove_all(root);
 }
 
 } // namespace Vestige::Test

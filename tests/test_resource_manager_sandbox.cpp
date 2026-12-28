@@ -4,11 +4,8 @@
 /// @file test_resource_manager_sandbox.cpp
 /// @brief Phase 10.9 Slice 5 D1 — pin ResourceManager's path-sandbox choke-point.
 ///
-/// Tests run without GL context: `Texture::loadFromFile` will fail in
-/// the no-context environment, but the sandbox check runs *before* the
-/// load attempt, so we can observe rejection by checking that the
-/// returned texture is the default fallback (not nullptr) and the
-/// cache wasn't populated.
+/// The tests that load a file need a GL context, because an accepted file is
+/// uploaded; the others do not.
 
 #include <gtest/gtest.h>
 
@@ -19,6 +16,7 @@
 #include <fstream>
 #include <string>
 
+#include "gl_test_fixture.h"
 #include "test_helpers.h"
 
 namespace fs = std::filesystem;
@@ -30,7 +28,6 @@ class ResourceManagerSandboxTest : public ::testing::Test
 {
 protected:
     fs::path m_root;
-    fs::path m_outsidePath;
 
     void SetUp() override
     {
@@ -41,10 +38,7 @@ protected:
         std::error_code ec;
         fs::remove_all(m_root, ec);
         fs::create_directories(m_root / "assets");
-        fs::create_directories(m_root / "outside");
         std::ofstream{m_root / "assets" / "ok.txt"} << "ok";
-        std::ofstream{m_root / "outside" / "evil.txt"} << "evil";
-        m_outsidePath = m_root / "outside" / "evil.txt";
     }
 
     void TearDown() override
@@ -68,20 +62,49 @@ TEST_F(ResourceManagerSandboxTest, SetSandboxRootsRecordsRoots_D1)
     EXPECT_EQ(rm.getSandboxRoots()[0], m_root / "assets");
 }
 
-TEST_F(ResourceManagerSandboxTest, LoadMeshOutsideRootReturnsNullptr_D1)
+/// Needs GL: only a file that loads when it is allowed shows that the sandbox,
+/// and not the loader, refused it.
+class ResourceManagerSandboxLoadTest : public ::Vestige::Test::GLTestFixture
 {
-    ResourceManager rm;
-    rm.setSandboxRoots({m_root / "assets"});
-    auto mesh = rm.loadMesh(m_outsidePath.string());
-    EXPECT_EQ(mesh, nullptr);
+protected:
+    void SetUp() override
+    {
+        GLTestFixture::SetUp();
+        if (IsSkipped())
+        {
+            return;
+        }
+        for (const char* folder : {"assets", "outside"})
+        {
+            fs::create_directories(m_temp.path() / folder);
+            std::ofstream{m_temp.path() / folder / "triangle.obj"}
+                << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+            std::ofstream{m_temp.path() / folder / "scene.gltf"}
+                << R"({"asset": {"version": "2.0"}, "nodes": [{"name": "Root"}],
+                       "scenes": [{"nodes": [0]}], "scene": 0})";
+        }
+        m_resources.setSandboxRoots({m_temp.path() / "assets"});
+    }
+
+    std::string pathOf(const char* folder, const char* name) const
+    {
+        return (m_temp.path() / folder / name).string();
+    }
+
+    Testing::ScopedTempDir m_temp{"rm_sandbox_load"};
+    ResourceManager m_resources;
+};
+
+TEST_F(ResourceManagerSandboxLoadTest, MeshLoadsOnlyFromInsideTheRoot_D1)
+{
+    EXPECT_NE(m_resources.loadMesh(pathOf("assets", "triangle.obj")), nullptr);
+    EXPECT_EQ(m_resources.loadMesh(pathOf("outside", "triangle.obj")), nullptr);
 }
 
-TEST_F(ResourceManagerSandboxTest, LoadModelOutsideRootReturnsNullptr_D1)
+TEST_F(ResourceManagerSandboxLoadTest, ModelLoadsOnlyFromInsideTheRoot_D1)
 {
-    ResourceManager rm;
-    rm.setSandboxRoots({m_root / "assets"});
-    auto model = rm.loadModel(m_outsidePath.string());
-    EXPECT_EQ(model, nullptr);
+    EXPECT_NE(m_resources.loadModel(pathOf("assets", "scene.gltf")), nullptr);
+    EXPECT_EQ(m_resources.loadModel(pathOf("outside", "scene.gltf")), nullptr);
 }
 
 // Slice 18 Ts1 cleanup: renamed from `NoSandboxConfiguredAcceptsAnyPath_D1`
