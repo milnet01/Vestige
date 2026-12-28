@@ -619,7 +619,11 @@ vec3 evaluateSHGridIrradiance(vec3 worldPos, vec3 normal)
 
     // Convert world position to grid UV [0,1]
     vec3 gridUV = (biasedPos - u_shGridWorldMin) / (u_shGridWorldMax - u_shGridWorldMin);
-    gridUV = clamp(gridUV, vec3(0.001), vec3(0.999));
+    gridUV = clamp(gridUV, vec3(0.0), vec3(1.0));
+    // The first and last probes stand on the grid's faces, but a texture's first
+    // and last texel centres lie half a texel inside its edges.
+    vec3 gridRes = vec3(textureSize(u_shTex[0], 0));
+    gridUV = (gridUV * (gridRes - 1.0) + 0.5) / gridRes;
 
     // Sample 7 textures (hardware trilinear interpolation between 8 probes)
     vec4 t0 = texture(u_shTex[0], gridUV);

@@ -20,6 +20,7 @@
 #include "renderer/renderer.h"
 #include "renderer/sh_probe_grid.h"
 #include "scene/scene.h"
+#include "shader_parity_helpers.h"
 
 #include <glad/gl.h>
 #include <glm/glm.hpp>
@@ -221,4 +222,71 @@ TEST_F(SHCapturePipelinedTest, ASecondBakeStartsFromDarkness_1652)
     glm::vec3 coeffs[9];
     grid->getProbeIrradiance(1, 1, 1, coeffs);
     EXPECT_EQ(coeffs[0], glm::vec3(0.0f));
+}
+
+class SHGridLookupTest : public GLTestFixture {};
+
+TEST_F(SHGridLookupTest, ASurfaceAtAProbeGetsThatProbesLight_1651)
+{
+    // u_shTex takes SHProbeGrid::FIRST_TEXTURE_UNIT and the six after it.
+    Vestige::Test::ShaderProgram lookup(
+        "#version 450 core\n"
+        "layout(location = 0) out vec4 outColor;\n"
+        "layout(binding = 17) uniform sampler3D u_shTex[7];\n"
+        "uniform vec3 u_shGridWorldMin;\n"
+        "uniform vec3 u_shGridWorldMax;\n"
+        "uniform float u_shNormalBias;\n"
+        "uniform vec3 u_position;\n"
+        + Vestige::Test::extractGlslFunction(Vestige::Test::readShaderFile("scene.frag.glsl"),
+                                             "evaluateSHGridIrradiance")
+        + "\nvoid main() { outColor = vec4(evaluateSHGridIrradiance("
+          "u_position, vec3(0.0, 1.0, 0.0)), 1.0); }\n");
+    ASSERT_TRUE(lookup.valid());
+
+    SHGridConfig config;
+    config.worldMin = glm::vec3(-3.0f, 0.0f, 10.0f);
+    config.worldMax = glm::vec3(3.0f, 4.0f, 16.0f);
+    config.resolution = glm::ivec3(4, 2, 3);
+    SHProbeGrid grid;
+    ASSERT_TRUE(grid.initialize(config));
+    const auto light = [](int x, int y, int z, glm::vec3 (&coeffs)[9])
+    {
+        coeffs[0] = glm::vec3(1.0f + static_cast<float>(x * x), 1.0f + 5.0f * static_cast<float>(y),
+                              1.0f + 3.0f * static_cast<float>(z * z));
+    };
+    const auto forEachProbe = [&config](const auto& visit)
+    {
+        for (int z = 0; z < config.resolution.z; ++z)
+            for (int y = 0; y < config.resolution.y; ++y)
+                for (int x = 0; x < config.resolution.x; ++x)
+                    visit(x, y, z);
+    };
+    forEachProbe([&](int x, int y, int z)
+    {
+        glm::vec3 coeffs[9] = {};
+        light(x, y, z, coeffs);
+        grid.setProbeIrradiance(x, y, z, coeffs);
+    });
+    grid.upload();
+    grid.bind();
+
+    // Where Renderer::captureSHGrid stands to bake each probe.
+    const glm::vec3 step = (config.worldMax - config.worldMin)
+        / glm::vec3(config.resolution - 1);
+    forEachProbe([&](int x, int y, int z)
+    {
+        glm::vec3 coeffs[9] = {};
+        light(x, y, z, coeffs);
+        const glm::vec3 expected =
+            SHProbeGrid::evaluateIrradianceCpu(coeffs, glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::vec3 position = config.worldMin + step * glm::vec3(x, y, z);
+        const glm::vec4 got = lookup.run({{"u_shGridWorldMin", config.worldMin},
+                                          {"u_shGridWorldMax", config.worldMax},
+                                          {"u_shNormalBias", 0.0f}, {"u_position", position}});
+        for (int c = 0; c < 3; ++c)
+        {
+            EXPECT_NEAR(got[c], expected[c], 0.01f * expected[c])
+                << "probe (" << x << ", " << y << ", " << z << ") channel " << c;
+        }
+    });
 }
