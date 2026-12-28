@@ -16,6 +16,7 @@
 
 #include "test_helpers.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -270,6 +271,27 @@ TEST(BenchmarkRun, FittableEntriesRankedBeforeSkipped)
                    << "' appeared after a skipped entry — "
                       "sort order is broken.";
     }
+}
+
+// 3D_E-1705 — a fit that could not start has no error to score; it was
+// reported as a perfect fit.
+TEST(BenchmarkRun, TooFewPointsToFitIsSkippedWithTheReason)
+{
+    FormulaLibrary lib;
+    lib.registerBuiltinTemplates();
+    const FormulaDefinition* formula = lib.findByName("gerstner_wave");
+    ASSERT_NE(formula, nullptr);
+    ASSERT_GT(formula->coefficients.size(), 2u);
+    DataPoint dp;
+    for (const auto& input : formula->inputs)
+        dp.variables[input.name] = input.defaultValue;
+
+    const auto out = runBenchmark(lib, {dp, dp});
+    const auto entry = std::find_if(out.begin(), out.end(), [](const BenchmarkEntry& e)
+                                    { return e.formula_name == "gerstner_wave"; });
+    ASSERT_NE(entry, out.end());
+    EXPECT_FALSE(entry->perfect_fit);
+    EXPECT_NE(entry->status.find("Insufficient data"), std::string::npos) << entry->status;
 }
 
 TEST(BenchmarkRun, DeltaAicZeroForWinner)

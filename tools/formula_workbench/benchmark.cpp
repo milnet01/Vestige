@@ -323,6 +323,12 @@ runBenchmark(const FormulaLibrary& library,
 
         FitResult fr = CurveFitter::fit(
             *formula, data, initial, QualityTier::FULL, {});
+        if (fr.coefficients.empty())
+        {
+            // The fitter could not start, for example with too few points.
+            out.push_back(skipEntry(formula->name, fr.statusMessage));
+            continue;
+        }
 
         BenchmarkEntry e;
         e.formula_name = formula->name;

@@ -65,6 +65,9 @@ public:
     };
 
 private:
+    /// The tests run the actions below without a window (test_workbench_actions.cpp).
+    friend struct WorkbenchTestAccess;
+
     // -- Panel renderers ------------------------------------------------------
     void renderMenuBar();
     void renderTemplateBrowser();

@@ -16,6 +16,8 @@
 #include "fit_history.h"
 #include "test_helpers.h"
 
+#include "utils/atomic_write.h"
+
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -96,6 +98,24 @@ TEST(FitHistoryRoundTrip, EntryPersistsAcrossLoadSave)
     EXPECT_FLOAT_EQ(e.r_squared, 0.99f);
     EXPECT_EQ(e.coefficients.at("a"), 1.0f);
     std::filesystem::remove(path);
+}
+
+TEST(FitHistorySave, AFailedSaveKeepsTheOldFile)
+{
+    const Testing::ScopedTempDir dir("fit_history_failed_save");
+    const std::string path = (dir.path() / "history.json").string();
+    FitHistory h(path);
+    h.record(makeEntry("beer_lambert"));
+    ASSERT_TRUE(h.save());
+
+    h.record(makeEntry("beer_lambert"));
+    AtomicWrite::TestHooks::forceNextWriteFailure(AtomicWrite::Status::TempWriteFailed);
+    EXPECT_FALSE(h.save());
+    AtomicWrite::TestHooks::clearForcedFailure();
+
+    FitHistory reloaded(path);
+    ASSERT_TRUE(reloaded.load());
+    EXPECT_EQ(reloaded.entries().size(), 1u);
 }
 
 TEST(FitHistoryLoad, CorruptJsonReturnsFalseAndClears)

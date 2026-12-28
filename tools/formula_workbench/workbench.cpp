@@ -9,6 +9,8 @@
 #include "formula/codegen_cpp.h"
 #include "formula/codegen_glsl.h"
 #include "formula/expression_eval.h"
+#include "utils/atomic_write.h"
+#include "utils/json_dump.h"
 
 #include <imgui.h>
 #include <implot.h>
@@ -1151,6 +1153,12 @@ void Workbench::renderPresetBrowser()
 
 void Workbench::selectFormula(const std::string& name)
 {
+    if (name != m_selectedFormulaName)
+    {
+        // These hold the coefficients of the formula being left.
+        m_undoStack.clear();
+        m_redoStack.clear();
+    }
     m_selectedFormulaName = name;
     m_selectedFormula = m_library.findByName(name);
 
@@ -1307,8 +1315,6 @@ void Workbench::runFit()
     if (!m_selectedFormula || m_dataPoints.empty() || m_coefficients.empty())
         return;
 
-    pushUndo("Before curve fit");
-
     // Convergence history: run fitter with exponentially increasing max iters
     // to observe how R-squared improves (Improvement #5)
     m_convergenceHistory.clear();
@@ -1339,6 +1345,19 @@ void Workbench::runFit()
     m_fitResult = fitWithEmphasis(*m_selectedFormula, m_dataPoints,
                                   m_coefficients, QualityTier::FULL,
                                   m_fitConfig, m_fitEmphasis);
+
+    // The fitter returns no coefficients when it could not start, for example
+    // with fewer points than coefficients. There is then no curve to evaluate.
+    if (m_fitResult.coefficients.empty())
+    {
+        m_hasFitResult = false;
+        m_convergenceHistory.clear();
+        m_stabilityWarnings.clear();
+        m_statusMessage = "Fit could not run: " + m_fitResult.statusMessage;
+        m_statusTimer = 5.0f;
+        return;
+    }
+    pushUndo("Before curve fit");
 
     // Clamp coefficients to bounds if enabled (Improvement #4). A clamp
     // that moves a value re-scores the fit, so everything below reads
@@ -1389,6 +1408,14 @@ void Workbench::runValidation()
     m_trainResult = CurveFitter::fit(*m_selectedFormula, trainData,
                                      m_coefficients, QualityTier::FULL,
                                      m_fitConfig);
+    if (m_trainResult.coefficients.empty())
+    {
+        m_hasValidation = false;
+        m_statusMessage = "Validation could not run on the " + std::to_string(trainSize)
+                        + " training points: " + m_trainResult.statusMessage;
+        m_statusTimer = 5.0f;
+        return;
+    }
 
     // Evaluate on test data using fitted coefficients
     ExpressionEvaluator eval;
@@ -1736,13 +1763,12 @@ void Workbench::exportFormula(const std::string& path)
         return;
     }
 
-    // Clone the formula with fitted coefficients
+    // Clone the formula with the fitted coefficients or, before a fit, the
+    // starting values as the user left them ("Copy as C++" chooses the same way).
     FormulaDefinition exported = m_selectedFormula->clone();
+    exported.coefficients = m_hasFitResult ? m_fitResult.coefficients : m_coefficients;
     if (m_hasFitResult)
     {
-        exported.coefficients.clear();
-        for (const auto& [name, val] : m_fitResult.coefficients)
-            exported.coefficients[name] = val;
         exported.accuracy = m_fitResult.rSquared;
         exported.source = "Fitted by FormulaWorkbench";
     }
@@ -1751,15 +1777,14 @@ void Workbench::exportFormula(const std::string& path)
     nlohmann::json j = nlohmann::json::array();
     j.push_back(exported.toJson());
 
-    std::ofstream file(path);
-    if (!file.is_open())
+    const AtomicWrite::Status written = AtomicWrite::writeFile(path, JsonDump::toText(j, 2));
+    if (written != AtomicWrite::Status::Ok && written != AtomicWrite::Status::DirFsyncFailed)
     {
         m_statusMessage = "Cannot write to: " + path;
         m_statusTimer = 3.0f;
         return;
     }
 
-    file << j.dump(2);
     m_statusMessage = "Exported formula to: " + path;
     m_statusTimer = 3.0f;
 
@@ -1768,12 +1793,20 @@ void Workbench::exportFormula(const std::string& path)
     // (§3.2) and so the planned --self-benchmark rank-by-AIC flow
     // (§3.3) has data to work with. Only exported fits are recorded
     // — ephemeral in-session tweaking isn't worth polluting the
-    // history with. Failures are logged to the status bar but don't
+    // history with. A failure is shown in the status bar but doesn't
     // block the export.
     if (m_hasFitResult && !m_dataPoints.empty())
     {
         FitHistory history(".fit_history.json");
-        history.load();  // OK if absent
+        if (!history.load())
+        {
+            // Damaged, or written by a newer Workbench: saving would replace
+            // every fit in it with this one.
+            m_statusMessage += ". The fit history file could not be read, so it was left "
+                               "unchanged and this fit was not added to it.";
+            m_statusTimer = 5.0f;
+            return;
+        }
 
         FitHistoryEntry entry;
         // ISO-8601 UTC timestamp, seconds resolution — matches the
@@ -1805,7 +1838,11 @@ void Workbench::exportFormula(const std::string& path)
         entry.user_action  = m_rememberFitForSeeding ? "exported" : "discarded";
 
         history.record(entry);
-        history.save();
+        if (!history.save())
+        {
+            m_statusMessage += ". The fit history could not be saved.";
+            m_statusTimer = 5.0f;
+        }
     }
 }
 

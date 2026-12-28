@@ -127,12 +127,14 @@ public:
     /// successful parse (including empty/missing file, which
     /// populates an empty history). Returns ``false`` only when the
     /// file exists but is corrupt or has an unknown schema version —
-    /// in that case the in-memory history is cleared so the caller
-    /// starts fresh.
+    /// in that case the in-memory history is cleared, and a ``save()``
+    /// would replace the file, so the caller should not make one.
     bool load();
 
     /// Write the current entries to the configured path. Returns
-    /// ``true`` on success, ``false`` on I/O failure.
+    /// ``true`` on success, ``false`` on I/O failure, which leaves the
+    /// old file as it was. Bytes in a name that are not UTF-8 are
+    /// written as U+FFFD.
     bool save() const;
 
     /// Append an entry. If the formula already has

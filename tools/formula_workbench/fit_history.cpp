@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 #include "fit_history.h"
+#include "utils/atomic_write.h"
+#include "utils/json_dump.h"
 #include "utils/json_number.h"
 
 #include <nlohmann/json.hpp>
@@ -191,11 +193,11 @@ bool FitHistory::save() const
         arr.push_back(entryToJson(e));
     j["entries"] = arr;
 
-    std::ofstream out(m_path);
-    if (!out)
-        return false;
-    out << j.dump(2);
-    return static_cast<bool>(out);
+    // A name from a CSV header can hold bytes that are not UTF-8. The text is
+    // complete before the file is touched, and the old file stays until the
+    // new one is whole.
+    const AtomicWrite::Status status = AtomicWrite::writeFile(m_path, JsonDump::toText(j, 2));
+    return status == AtomicWrite::Status::Ok || status == AtomicWrite::Status::DirFsyncFailed;
 }
 
 void FitHistory::record(const FitHistoryEntry& entry)

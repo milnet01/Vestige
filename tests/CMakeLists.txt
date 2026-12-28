@@ -472,6 +472,9 @@ if(NOT WIN32)
         test_plot_cache_guard.cpp
         test_workbench_layout.cpp
         test_workbench_fit_options.cpp
+        test_workbench_actions.cpp
+        ${CMAKE_SOURCE_DIR}/tools/formula_workbench/workbench.cpp
+        ${CMAKE_SOURCE_DIR}/tools/formula_workbench/formula_node_editor_panel.cpp
         ${CMAKE_SOURCE_DIR}/tools/formula_workbench/workbench_fit_options.cpp
         ${CMAKE_SOURCE_DIR}/tools/formula_workbench/workbench_layout.cpp
         ${CMAKE_SOURCE_DIR}/tools/formula_workbench/plot_cache_guard.cpp
