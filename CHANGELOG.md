@@ -33,9 +33,9 @@ version that has one.
 
 - **Fixed, lost work**: in the Unsaved Changes box, a click on Cancel could
   close the editor and throw away everything since the last save, the automatic
-  copy included. The buttons no longer lie over each other, and Enter now means
-  Cancel there and in the box that asks before a file is replaced. Version
-  0.1.77 has this fault (3D_E-1795).
+  copy included. The buttons no longer lie over each other. When you move
+  through the box with the keys, it starts on Cancel, as does the box that asks
+  before a file is replaced. Version 0.1.77 has this fault (3D_E-1795).
 - **Fixed**: buttons in the editor's other dialogs are as wide as their text,
   and move to the next line when the window is narrow (3D_E-1795).
 
