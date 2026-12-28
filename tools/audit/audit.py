@@ -16,9 +16,10 @@ Usage:
 
 Exit codes:
     0  completed, no critical findings
-    1  config or infrastructure error; with --ci, HIGH findings
+    1  with --ci, HIGH findings; without a run, a command that failed
     2  critical findings
-    3  incomplete: a check that should have run did not (outranks 0-2)
+    3  incomplete: a check that should have run did not, or the audit could
+       not start or crashed (outranks 0-2)
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ import os
 import sys
 from collections.abc import MutableMapping
 from pathlib import Path
+from typing import NoReturn
 
 # Ensure the lib package is importable
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -37,6 +39,18 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from lib.config import ConfigError, load_config
 from lib.runner import AuditRunner
+
+# The audit checked less than it should have, or nothing. Never a severity
+# code: the nightly job lets those pass with a warning.
+EXIT_INCOMPLETE = 3
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse exits 2 on a wrong option, the code for critical findings."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_INCOMPLETE, f"{self.prog}: error: {message}\n")
 
 
 def find_default_config() -> Path:
@@ -92,7 +106,7 @@ def apply_no_color(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         description="Automated code audit tool with LLM-optimized reporting",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
@@ -467,7 +481,7 @@ def main() -> int:
     try:
         config = load_config(config_path, project_root=args.project_root)
     except ConfigError:
-        return 1
+        return EXIT_INCOMPLETE
 
     # Apply CLI overrides
     if args.tiers:
@@ -548,24 +562,25 @@ def main() -> int:
         if diff is not None:
             output_data["diff"] = diff.to_dict()
         print(json.dumps(output_data, indent=2))
-    elif args.ci:
+    if args.ci:
         # CI mode: emit annotations. The exit code is CI's own (HIGH fails
         # too); --html and --sarif below still run.
         from lib.ci_output import format_github_annotations, write_step_summary, get_exit_code
         annotations = format_github_annotations(results.findings, gaps=results.gaps)
         if annotations:
-            print(annotations)
+            # GitHub reads both streams; with --json, stdout is the JSON alone.
+            print(annotations, file=sys.stderr if args.json_output else sys.stdout)
         write_step_summary(results.to_dict())
         # Still generate the markdown report
         runner.build_report(results, diff=diff)
         ci_exit_code = get_exit_code(results.findings)
-    else:
+    elif not args.json_output:
         # Build markdown report
         runner.build_report(results, diff=diff)
         log.info("Done. Report: %s", config.report_path)
 
     # Generate HTML report if requested
-    if args.html and not args.json_output:
+    if args.html:
         from lib.html_report import generate_html_report
         try:
             from lib.trends import load_snapshots, compute_trends
@@ -584,7 +599,7 @@ def main() -> int:
         log.info("HTML report written to %s", html_path)
 
     # Generate SARIF report if requested
-    if args.sarif and not args.json_output:
+    if args.sarif:
         from lib.sarif_output import write_sarif
         sarif_path = config.report_path.with_suffix(".sarif")
         write_sarif(results.findings, sarif_path, gaps=results.gaps)
@@ -595,7 +610,7 @@ def main() -> int:
     if results.incomplete:
         log.error("Audit INCOMPLETE: %s",
                   "; ".join(g.describe() for g in results.gaps if g.failed))
-        return 3
+        return EXIT_INCOMPLETE
     if ci_exit_code is not None:
         return ci_exit_code
     if results.has_critical:
@@ -603,5 +618,15 @@ def main() -> int:
     return 0
 
 
+def run_command() -> int:
+    """``main``, with a crash as exit 3: Python's own code for one is 1, which
+    a caller would read as HIGH findings."""
+    try:
+        return main()
+    except Exception:
+        logging.getLogger("audit").exception("The audit crashed")
+        return EXIT_INCOMPLETE
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_command())

@@ -180,7 +180,7 @@ tiers: [1, 2, 3, 4, 5]
 | `search_strings` | With `skip_comments`, skip the comments only. Needed by a pattern that looks for quoted text |
 | `multiline` | Enable cross-line matching with `re.DOTALL` (1MB file cap) |
 
-A finding from a category named `secrets` gives the file and line and never quotes the line, and neither does any other pattern finding on that line.
+A finding from a category named `secrets` gives the file and line and never quotes the line, and no other finding quotes that line either.
 
 ## CLI Reference
 
@@ -203,7 +203,7 @@ Options:
   --no-research           Skip Tier 5 (web research)
   --verbose, -v           Print progress and timing to stderr
   --dry-run               Show what would run without executing
-  --json                  Output raw JSON instead of markdown report
+  --json                  Print raw JSON instead of writing the markdown report
   --list-patterns         Print all configured grep patterns and exit
   --init                  Auto-detect project and generate audit_config.yaml
   --force                 With --init, overwrite an existing config (kept as .bak,
@@ -258,9 +258,11 @@ rules surface and get tuned without a human hand-triaging every report.
 | Code | Meaning |
 |------|---------|
 | 0 | Audit completed, no critical findings |
-| 1 | Config error or infrastructure failure; with `--ci`, HIGH findings |
+| 1 | With `--ci`, HIGH findings. Without an audit run, a command such as `--init` or `--verified-remove` failed |
 | 2 | Audit completed with critical findings (useful for CI) |
-| 3 | Audit incomplete: a check that should have run did not. Outranks the codes above |
+| 3 | Audit incomplete: a check that should have run did not, or the audit could not start (config error, wrong option) or crashed. Outranks the codes above |
+
+`--ci` gives the same exit code with every output option. `--json` prints the JSON alone on stdout, so CI annotations then go to stderr; `--html`, `--sarif` and `--ci` still write their files.
 
 A check that failed, crashed or could not run is listed under **NOT CHECKED** in
 the report, the HTML page, the SARIF notifications and the JSON

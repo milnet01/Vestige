@@ -94,7 +94,7 @@ class TestCommandLine:
         cfg.write_text(text)
         with pytest.raises(ConfigError):
             load_config(cfg)
-        assert _main(monkeypatch, "-c", str(cfg)) == 1
+        assert _main(monkeypatch, "-c", str(cfg)) == 3  # not a severity code (3D_E-1660)
 
 
 class TestDetectors:

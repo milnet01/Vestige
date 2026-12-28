@@ -12,6 +12,8 @@ the preference. See https://no-color.org.
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -226,3 +228,53 @@ class TestCiModeStillWritesRequestedReports:
         assert result.returncode == 0, result.stderr
         assert list(tmp_path.rglob("*.sarif")), result.stderr
         assert list(tmp_path.rglob("*.html")), result.stderr
+
+
+class TestExitCodes:
+    """3D_E-1660: the nightly job tells findings from a broken audit by the
+    exit code, and CI reads the same code whatever the output format."""
+
+    def _run(self, tmp_path: Path, *flags: str, config: str = "") -> subprocess.CompletedProcess:
+        (tmp_path / "src").mkdir(exist_ok=True)
+        (tmp_path / "src" / "a.cpp").write_text("int danger;\n")
+        cfg = tmp_path / "audit_config.yaml"
+        cfg.write_text(config or (
+            "project: {source_dirs: [src/]}\n"
+            "tiers: [2]\n"
+            "patterns: {x: [{name: x, pattern: danger, severity: high, description: Danger}]}\n"
+            "report: {output_path: out/R.md}\n"))
+        env = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"}
+        return subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "audit.py"), "-c", str(cfg), *flags],
+            capture_output=True, text=True, timeout=30, env=env)
+
+    @pytest.mark.parametrize("flags", [[], ["--json"], ["--html"], ["--sarif"],
+                                       ["--json", "--html", "--sarif"]])
+    def test_high_findings_fail_ci_with_any_output(self, tmp_path, flags):
+        done = self._run(tmp_path, "--ci", *flags)
+        assert done.returncode == 1, done.stderr
+        if "--json" in flags:
+            assert json.loads(done.stdout)["findings"][0]["severity"] == "high"
+            assert "::error" in done.stderr
+        else:
+            assert "::error" in done.stdout
+        written = {p.suffix for p in (tmp_path / "out").iterdir()}
+        assert {f".{flag[2:]}" for flag in flags} - {".json"} <= written
+        assert ".md" in written
+
+    def test_json_alone_writes_no_report_and_passes(self, tmp_path):
+        done = self._run(tmp_path, "--json")
+        assert done.returncode == 0
+        assert list((tmp_path / "out").glob("*.md")) == []
+
+    @pytest.mark.parametrize("config", [
+        "tiers: 2\n", "a: [\n",
+        # A cap that is not a number: it crashes outside the tiers' own guard.
+        "project: {source_dirs: [src/], exclude_dirs: [5]}\ntiers: [2]\n"])
+    def test_a_broken_config_is_not_a_severity_code(self, tmp_path, config):
+        assert self._run(tmp_path, "--ci", config=config).returncode == 3
+
+    def test_a_missing_config_or_wrong_option_is_not_a_severity_code(self, tmp_path):
+        assert self._run(tmp_path, "-c", str(tmp_path / "none.yaml")).returncode == 3
+        wrong = self._run(tmp_path, "--no-such-option")
+        assert wrong.returncode == 3 and "--no-such-option" in wrong.stderr
